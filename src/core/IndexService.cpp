@@ -1360,6 +1360,13 @@ void IndexService::resyncFoldersSoon(bool lost)
         lost ? m_lostBackoff.next(std::chrono::steady_clock::now()) : std::chrono::milliseconds(kFolderResync));
 }
 
+void IndexService::resyncWholeSoon()
+{
+    if (m_stopped || m_resyncTimer.isActive())
+        return;
+    m_resyncTimer.start(m_wholeLostBackoff.next(std::chrono::steady_clock::now()));
+}
+
 void IndexService::resetFolderStatuses()
 {
     const auto scope = this->scope();
@@ -2585,7 +2592,7 @@ bool IndexService::walkFolders(std::stop_token stop, FileIndex& index, const Cra
                         if (!contains(m_overflowed, path))
                             m_overflowed.push_back(path);
                     }
-                    QMetaObject::invokeMethod(this, [this] { resyncFoldersSoon(false); }, Qt::QueuedConnection);
+                    QMetaObject::invokeMethod(this, [this] { resyncFoldersSoon(true); }, Qt::QueuedConnection);
                     setFolderStates({{path, State::Waiting}});
                     continue;
                 }
@@ -2868,7 +2875,7 @@ bool IndexService::syncWithDisk(std::stop_token stop, const std::vector<std::siz
         }
         if (m_resyncAfter) {
             m_resyncAfter = false;
-            QMetaObject::invokeMethod(this, [this] { m_resyncTimer.start(); }, Qt::QueuedConnection);
+            QMetaObject::invokeMethod(this, [this] { resyncWholeSoon(); }, Qt::QueuedConnection);
         }
     }
     notifyContent(replayNotify.written, replayNotify.closed);
@@ -3833,7 +3840,7 @@ void IndexService::onChanges(std::vector<FsChange>&& changes)
         if (m_journaling)
             m_resyncAfter = true;
         else
-            QMetaObject::invokeMethod(this, [this] { m_resyncTimer.start(); }, Qt::QueuedConnection);
+            QMetaObject::invokeMethod(this, [this] { resyncWholeSoon(); }, Qt::QueuedConnection);
     }
     if (changes.empty())
         return;

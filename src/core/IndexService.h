@@ -437,6 +437,9 @@ private:
     // GUI thread: chosen folders owed a walk in a moment (m_overflowed);
     // `lost`: their watcher lost events, which backs off (LostEventsBackoff).
     void resyncFoldersSoon(bool lost);
+    // GUI thread: a whole walked volume's watcher lost events; backs off via
+    // m_wholeLostBackoff so persistent overflows never rewalk & rewrite index.bin every 3 s.
+    void resyncWholeSoon();
     void verifyDueFolders(); // GUI thread, every Options::folderVerifyCheckMs: those foldersDue() says
     void scheduleUnreadyRetry(std::vector<std::wstring> roots); // GUI thread
     void armUnreadyTimer(); // GUI thread
@@ -635,6 +638,7 @@ private:
     std::atomic<std::chrono::steady_clock::time_point> m_lastSave {std::chrono::steady_clock::now()};
     std::atomic<std::uint64_t> m_garbageAfterSave {0}; // ContentIndex::obsoleteBytes() after the last save
     QTimer m_resyncTimer;
+    LostEventsBackoff m_wholeLostBackoff; // GUI thread
     QTimer m_volumesTimer;
     QTimer m_unreadyTimer; // re-probes local volumes that were unready during the last pass
     std::vector<std::wstring> m_unreadyRetryRoots; // GUI thread: sorted roots being retried

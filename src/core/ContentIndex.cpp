@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <cstring>
@@ -1504,8 +1505,19 @@ std::shared_ptr<const ContentIndex::Segment> ContentIndex::Segment::open(
     std::shared_ptr<Segment> s(new Segment(number));
     const std::wstring native = win32::longPath(QDir::toNativeSeparators(path).toStdWString());
     // Shared for writing too: makeDurable() opens it so, for a moment.
-    s->m_file.reset(::CreateFileW(native.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-        nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    // A freshly written segment may briefly be held by an antivirus scanner
+    // right after SegmentWriter closes it (ERROR_SHARING_VIOLATION /
+    // ERROR_ACCESS_DENIED); retry briefly instead of discarding the merge.
+    for (int attempt = 0;; ++attempt) {
+        s->m_file.reset(::CreateFileW(native.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+        if (s->m_file.valid() || !written || attempt >= 20)
+            break;
+        const DWORD err = ::GetLastError();
+        if (err != ERROR_SHARING_VIOLATION && err != ERROR_ACCESS_DENIED)
+            break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+    }
     if (written) {
         s->m_path = native;
         s->m_durable.store(false, std::memory_order_relaxed);
@@ -2593,7 +2605,8 @@ bool ContentIndex::flush(std::unique_lock<std::shared_mutex>& lock)
     SegmentWriter writer(path, begin, end, 0, prints);
     for (const EncodedKeys& e : encoded)
         writer.add(e);
-    auto segment = writer.finish() ? Segment::open(path, number, true) : nullptr;
+    const bool wrote = writer.finish();
+    auto segment = wrote ? Segment::open(path, number, true) : nullptr;
 
     lock.lock();
     m_flushing = false;
@@ -2604,6 +2617,8 @@ bool ContentIndex::flush(std::unique_lock<std::shared_mutex>& lock)
     }
     m_writing.reset();
     if (!segment) { // the pairs go back to memory, before those that came since
+        qWarning("WinShun: content index flush segment %llu failed (%s)", static_cast<unsigned long long>(number),
+            wrote ? "open" : "write");
         m_memory.insert(m_memory.begin(), writing->begin(), writing->end());
         m_obsolete.push_back(number);
         return false;
@@ -2781,7 +2796,8 @@ bool ContentIndex::mergeTail(std::size_t count)
     SegmentWriter writer(path, segments.front()->contentBegin(), segments.back()->contentEnd(), level, prints);
     forEachKey(segments, {}, 0, std::numeric_limits<grams::Key>::max(),
         [&](grams::Key key, const std::vector<ContentId>& contents) { writer.add(key, contents); });
-    auto merged = writer.finish() ? Segment::open(path, number, true) : nullptr;
+    const bool wrote = writer.finish();
+    auto merged = wrote ? Segment::open(path, number, true) : nullptr;
 
     std::unique_lock lock(m_mutex);
     // The same segments must still be there, side by side: clear() may have
@@ -2789,6 +2805,8 @@ bool ContentIndex::mergeTail(std::size_t count)
     const auto at = std::find(m_segments.begin(), m_segments.end(), segments.front());
     if (!merged || static_cast<std::size_t>(m_segments.end() - at) < count
         || !std::equal(segments.begin(), segments.end(), at)) {
+        qWarning("WinShun: content index tail merge segment %llu failed (%s)", static_cast<unsigned long long>(number),
+            !wrote ? "write" : !merged ? "open" : "segments-changed");
         m_obsolete.push_back(number);
         return false;
     }
@@ -3074,11 +3092,14 @@ bool ContentIndex::merge(int threads)
             readyChanged.notify_all();
         }
     } // joins
-    auto merged = writer.finish() ? Segment::open(path, number, true) : nullptr;
+    const bool wrote = writer.finish();
+    auto merged = wrote ? Segment::open(path, number, true) : nullptr;
 
     std::unique_lock lock(m_mutex);
     const std::size_t inMemory = m_memory.size() + (m_writing ? m_writing->size() : 0); // what it took, unless more came
     if (!merged || m_docEntry.size() != docCount || inMemory != memory.size() || m_contentEnd != contentEnd) {
+        qWarning("WinShun: content index full merge segment %llu failed (%s)", static_cast<unsigned long long>(number),
+            !wrote ? "write" : !merged ? "open" : "concurrent-update");
         m_obsolete.push_back(number);
         return false;
     }
@@ -3170,6 +3191,8 @@ bool ContentIndex::compactTexts()
     }
     std::unique_lock lock(m_mutex);
     if (!ok || m_textFile != old) {
+        qWarning("WinShun: content index text compaction %llu failed (%s)", static_cast<unsigned long long>(number),
+            !ok ? "write" : "file-changed");
         fresh.reset();
         m_obsoleteTexts.push_back(number);
         return false;

@@ -14652,6 +14652,34 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>WinShun is running in the background</translation>
     </message>
     <message>
+        <source>Win顺 检测到后台异常写盘</source>
+        <translation>WinShun detected unusual background disk writes</translation>
+    </message>
+    <message>
+        <source>Win顺 检测到后台持续高占用</source>
+        <translation>WinShun detected sustained high background CPU usage</translation>
+    </message>
+    <message>
+        <source>过去 %1 分钟写入了约 %2 MB，已自动暂停后台内容索引以保护硬盘。点这里导出诊断日志发给开发者排查。</source>
+        <translation>About %2 MB were written in the past %1 min. Background content indexing was paused automatically to protect your drive. Click here to export diagnostics for the developer.</translation>
+    </message>
+    <message>
+        <source>过去 %1 分钟写入了约 %2 MB，请点这里导出诊断日志发给开发者排查。</source>
+        <translation>About %2 MB were written in the past %1 min. Click here to export diagnostics for the developer.</translation>
+    </message>
+    <message>
+        <source>过去 %1 分钟持续占用约 %2 个核心，已自动暂停后台内容索引。点这里导出诊断日志发给开发者排查。</source>
+        <translation>Used about %2 CPU cores continuously for the past %1 min. Background content indexing was paused automatically. Click here to export diagnostics for the developer.</translation>
+    </message>
+    <message>
+        <source>过去 %1 分钟持续占用约 %2 个核心，请点这里导出诊断日志发给开发者排查。</source>
+        <translation>Used about %2 CPU cores continuously for the past %1 min. Click here to export diagnostics for the developer.</translation>
+    </message>
+    <message>
+        <source>导出诊断失败</source>
+        <translation>Could not export diagnostics</translation>
+    </message>
+    <message>
         <source>正在保存文件索引</source>
         <translation>Saving the file index</translation>
     </message>

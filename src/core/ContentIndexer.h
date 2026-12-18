@@ -9,6 +9,8 @@
 #include <QStringList>
 #include <QJsonObject>
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -162,7 +164,9 @@ public:
     // after the wait for more changes: a share's contents turned on or off
     // (its documents read, or let go at once; GitHub #114).
     void volumesChanged();
-    bool reading() const noexcept { return m_reading.load(); } // files are being read now
+    bool reading() const noexcept { return m_reading.load(); }
+    // Milliseconds since the current pass last made progress (0 when idle).
+    std::int64_t noProgressMs() const noexcept; // files are being read now
     // Of the files the pass under way looks at: how many it has done, of how
     // many; and of those, the ones in crowded folders (read last).
     struct Progress {
@@ -370,6 +374,50 @@ public:
         const std::vector<Volume>& volumes, const std::function<bool(EntryId)>& readLately,
         const std::vector<EntryId>* only = nullptr);
 
+    // Exponential backoff when a merge or text compaction fails, so a
+    // persistent failure (disk full, locked file, 4 GB segment limit) never
+    // turns the 250 ms coordinator loop into a full-CPU write storm.
+    class MergeBackoff {
+    public:
+        using Clock = std::chrono::steady_clock;
+        static constexpr std::array<Clock::duration, 4> kSteps {
+            std::chrono::seconds(30),
+            std::chrono::minutes(2),
+            std::chrono::minutes(10),
+            std::chrono::minutes(30),
+        };
+        bool ready(Clock::time_point now) const noexcept { return !m_until || now >= *m_until; }
+        Clock::duration fail(Clock::time_point now) noexcept
+        {
+            const std::size_t idx = std::min<std::size_t>(static_cast<std::size_t>(m_failures), kSteps.size() - 1);
+            ++m_failures;
+            const Clock::duration delay = kSteps[idx];
+            m_until = now + delay;
+            return delay;
+        }
+        void reset() noexcept
+        {
+            m_failures = 0;
+            m_until.reset();
+        }
+        int failures() const noexcept { return m_failures; }
+
+    private:
+        int m_failures = 0;
+        std::optional<Clock::time_point> m_until;
+    };
+
+    // Whether tidy() should fold the index into a single top-level segment.
+    // Rewriting a large top-level segment (and then index.bin via SaveDue
+    // garbage) after a small batch of changed files causes severe write
+    // amplification: wait for a real segment to flush or a substantial
+    // share of the index, and rate-limit steady-state full merges.
+    static constexpr std::size_t kTidyMergeFiles = 1024;
+    static constexpr std::chrono::minutes kTidyMergeInterval {30};
+    static bool shouldTidyMerge(const ContentIndex::Stats& stats, std::size_t added,
+        std::chrono::steady_clock::time_point now,
+        std::optional<std::chrono::steady_clock::time_point> lastMerge) noexcept;
+
     // The files a pass has to look at (plan()'s `only`), from one pass to the
     // next: those changed since the last (FileIndex::takeChanges), those
     // whose document is due (ContentIndex::dueEntries), those the last pass
@@ -423,6 +471,9 @@ private:
     static int documentProcessLimit() noexcept; // extractors this computer can keep, before memory is looked at
     static int documentProcesses() noexcept; // documents read at once, at most
     static std::uint64_t largeDocumentBytes() noexcept; // documents this large are read one at a time
+    void beginMergeScope() noexcept; // marks m_merging and drains in-flight Intake::take() calls
+    void endMergeScope() noexcept { m_merging = false; }
+    void recordMergeFailure(const char* kind, std::chrono::steady_clock::duration backoff);
     void tidy(std::size_t added); // merges after `added` files were read (by passes or searches)
 
     std::shared_ptr<ContentIndex> m_content;
@@ -464,6 +515,10 @@ private:
     std::atomic<std::int64_t> m_passStartedMs {0};
     std::atomic<std::int64_t> m_lastProgressMs {0};
     std::atomic<bool> m_merging {false};
+    MergeBackoff m_mergeBackoff; // worker thread only
+    MergeBackoff m_textCompactBackoff; // worker thread only
+    std::optional<std::chrono::steady_clock::time_point> m_lastFullMerge; // worker thread only
+    std::size_t m_tidyAdded = 0; // accumulated files since the last full tidy merge; worker thread only
     std::atomic<std::size_t> m_copies {0};
     struct BulkCounters {
         std::atomic<std::size_t> sessions {0}, sessionsFailed {0}, files {0}, tooLarge {0}, recent {0}, noRecord {0},

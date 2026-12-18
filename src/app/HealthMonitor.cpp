@@ -157,6 +157,11 @@ QJsonObject HealthMonitor::snapshot(Blocks fileIndex, std::uint64_t fileIndexTab
             counters[u"uptime_minutes"_s] = static_cast<qint64>((ticks(now) - ticks(created)) / 600'000'000ULL);
             counters[u"cpu_seconds"_s] = static_cast<qint64>((ticks(kernel) + ticks(user)) / 10'000'000ULL);
         }
+        IO_COUNTERS io {};
+        if (::GetProcessIoCounters(self, &io)) {
+            counters[u"read_mb"_s] = tenths(static_cast<double>(io.ReadTransferCount));
+            counters[u"write_mb"_s] = tenths(static_cast<double>(io.WriteTransferCount));
+        }
         out[u"main_counters"_s] = counters;
     }
     double main = static_cast<double>(m.total); // the map's own total, should the look fail
@@ -164,10 +169,14 @@ QJsonObject HealthMonitor::snapshot(Blocks fileIndex, std::uint64_t fileIndexTab
         const std::vector<const memory::Process*> mine = memory::family(look.processes, look.self);
         QJsonArray processes;
         std::uint64_t plugins = 0, documents = 0, service = 0;
-        const auto add = [&processes](const memory::Process& p, const char* kind) {
+        const auto add = [&processes, atFt = look.atFt](const memory::Process& p, const char* kind) {
+            const qint64 uptimeMin = p.created > 0 && atFt > p.created ? (atFt - p.created) / 600'000'000LL : 0;
             processes.append(QJsonObject {{u"exe"_s, QString::fromWCharArray(p.exe)}, {u"kind"_s, QLatin1StringView(kind)},
                 {u"private_mb"_s, tenths(p.privateBytes)}, {u"working_set_mb"_s, tenths(p.workingSetBytes)},
-                {u"private_commit_mb"_s, tenths(p.privateCommitBytes)}});
+                {u"private_commit_mb"_s, tenths(p.privateCommitBytes)},
+                {u"uptime_minutes"_s, uptimeMin},
+                {u"cpu_seconds"_s, static_cast<qint64>(p.cpu / 10'000'000ULL)},
+                {u"read_mb"_s, tenths(p.readBytes)}, {u"write_mb"_s, tenths(p.writeBytes)}});
         };
         for (const memory::Process* p : mine) {
             if (p->pid == look.self) {

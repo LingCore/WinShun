@@ -19,6 +19,7 @@ struct Process {
     std::uint64_t privateBytes = 0; // the private working set: Task Manager's Memory column
     std::uint64_t cpu = 0; // user + kernel time, 100 ns
     std::uint64_t readBytes = 0; // all reads since it started (files, the volume, pipes)
+    std::uint64_t writeBytes = 0; // all writes since it started
     wchar_t exe[40] {}; // "WinShunExtract.exe"; cut if longer
     std::uint64_t workingSetBytes = 0; // all resident pages, including mapped files
     std::uint64_t privateCommitBytes = 0; // committed private memory, resident or not

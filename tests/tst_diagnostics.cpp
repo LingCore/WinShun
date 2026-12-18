@@ -4,6 +4,7 @@
 #include "Log.h"
 #include "RepeatFilter.h"
 #include "Wtf8.h"
+#include "platform/CpuBusy.h"
 
 #include <QDir>
 #include <QElapsedTimer>
@@ -506,6 +507,45 @@ private slots:
         filter.check(u"a"_s, QtWarningMsg, start);
         QVERIFY(filter.check(u"never seen fatal"_s, QtFatalMsg, start + 8ms).write);
         QVERIFY(filter.check(u"never seen fatal 2"_s, QtFatalMsg, start + 9ms).write);
+    }
+
+    void writeWindowDetectsWriteAmplificationNotNormalIndexing()
+    {
+        using W = CpuBusyWatch::WriteWindow;
+        constexpr std::uint64_t kMB = 1ULL << 20;
+        constexpr std::uint64_t kLogBytes = 512 * kMB;
+        constexpr std::uint64_t kUnconditional = 2048 * kMB;
+
+        // Rolling 10-minute window prunes samples older than the window.
+        W win(600'000);
+        win.push(0, 100 * kMB, 10 * kMB);
+        win.push(300'000, 400 * kMB, 20 * kMB);
+        win.push(600'000, 700 * kMB, 30 * kMB);
+        auto d = win.delta();
+        QCOMPARE(d.ms, qint64(600'000));
+        QCOMPARE(d.writeBytes, 600 * kMB);
+        QCOMPARE(d.readBytes, 20 * kMB);
+        QVERIFY(W::isWriteStorm(d.writeBytes, d.readBytes, kLogBytes, kUnconditional));
+
+        // 5 minutes later, the t=0 sample drops out: remaining delta is 300 MB (below 512 MB).
+        win.push(900'000, 700 * kMB, 30 * kMB);
+        d = win.delta();
+        QCOMPARE(d.writeBytes, 300 * kMB);
+        QVERIFY(!W::isWriteStorm(d.writeBytes, d.readBytes, kLogBytes, kUnconditional));
+
+        // Legitimate first-time content indexing reads far more than it writes: never flagged.
+        QVERIFY(!W::isWriteStorm(600 * kMB, 10'000 * kMB, kLogBytes, kUnconditional));
+        // Legitimate backup (1:1 read:write below unconditional ceiling): never flagged.
+        QVERIFY(!W::isWriteStorm(1500 * kMB, 1500 * kMB, kLogBytes, kUnconditional));
+        // Runaway write amplification (Write >= 4x Read): flagged immediately.
+        QVERIFY(W::isWriteStorm(512 * kMB, 128 * kMB, kLogBytes, kUnconditional));
+        QVERIFY(!W::isWriteStorm(512 * kMB, 129 * kMB, kLogBytes, kUnconditional));
+        // Unconditional cap (>= 2 GB in 10 min) always flags.
+        QVERIFY(W::isWriteStorm(kUnconditional, kUnconditional, kLogBytes, kUnconditional));
+
+        // Backward clock jump resets safely without underflow.
+        win.push(100, 50 * kMB, 5 * kMB);
+        QCOMPARE(win.delta().writeBytes, std::uint64_t(0));
     }
 };
 QTEST_GUILESS_MAIN(DiagnosticsTest)

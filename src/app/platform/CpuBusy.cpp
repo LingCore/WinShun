@@ -43,6 +43,24 @@ qint64 threadMs(HANDLE thread)
     return ::GetThreadTimes(thread, &created, &exited, &kernel, &user) ? milliseconds(kernel, user) : 0;
 }
 
+struct ProcessIo {
+    std::uint64_t readBytes = 0;
+    std::uint64_t writeBytes = 0;
+};
+
+ProcessIo processIo()
+{
+    IO_COUNTERS io {};
+    if (!::GetProcessIoCounters(::GetCurrentProcess(), &io))
+        return {};
+    return {io.ReadTransferCount, io.WriteTransferCount};
+}
+
+double megabytes(std::uint64_t bytes)
+{
+    return std::round(static_cast<double>(bytes) / (1024.0 * 1024.0) * 10.0) / 10.0;
+}
+
 double hundredths(double value)
 {
     return std::round(value * 100) / 100;
@@ -89,62 +107,143 @@ bool CpuBusyWatch::stopped(std::chrono::milliseconds wait) const
 
 void CpuBusyWatch::run()
 {
-    const auto totals = [this] { return m_options.context ? m_options.context() : QJsonObject(); };
-    const qint64 every = m_options.every.count();
-    int episodes = 0;
-    int busyReadings = 0; // in a row
-    int samples = 0; // of this episode, written down
-    qint64 beganAt = 0, beganCpu = 0, writtenAt = 0; // the busy readings' start; the last time written down
-    QJsonObject beganTotals, lastTotals = totals();
-    qint64 lastAt = awakeMs(), lastCpu = processMs();
-    for (;;) {
-        if (stopped(m_options.every))
-            return;
-        const qint64 at = awakeMs(), cpu = processMs();
-        const QJsonObject nowTotals = totals();
-        // Slept through (the clock stood still): no reading, and nothing ends.
-        const bool read = at - lastAt >= every * 9 / 10;
-        const bool busy = read && static_cast<double>(cpu - lastCpu) >= m_options.cores * static_cast<double>(at - lastAt);
-        if (read && busy) {
-            if (busyReadings++ == 0) {
-                beganAt = lastAt;
-                beganCpu = lastCpu;
-                beganTotals = lastTotals;
-                samples = 0;
+    try {
+        const auto totals = [this] { return m_options.context ? m_options.context() : QJsonObject(); };
+        const auto isExpectedBusy = [this] { return m_options.expectedBusy && m_options.expectedBusy(); };
+        const qint64 every = m_options.every.count();
+        int episodes = 0;
+        int busyReadings = 0; // in a row
+        int samples = 0; // of this episode, written down
+        qint64 beganAt = 0, beganCpu = 0, writtenAt = 0; // the busy readings' start; the last time written down
+        ProcessIo beganIo {};
+        QJsonObject beganTotals, lastTotals = totals();
+        qint64 lastAt = awakeMs(), lastCpu = processMs();
+        ProcessIo lastIo = processIo();
+        WriteWindow writeWindow(m_options.writeWindow.count());
+        writeWindow.push(lastAt, lastIo.writeBytes, lastIo.readBytes);
+        int writeEpisodes = 0;
+        qint64 writeLoggedAt = 0;
+        bool anomalyFired = false;
+
+        for (;;) {
+            if (stopped(m_options.every))
+                return;
+            const qint64 at = awakeMs(), cpu = processMs();
+            const ProcessIo io = processIo();
+            const QJsonObject nowTotals = totals();
+            writeWindow.push(at, io.writeBytes, io.readBytes);
+            bool sampledStacks = false;
+            // Slept through (the clock stood still): no reading, and nothing ends.
+            const bool read = at - lastAt >= every * 9 / 10;
+            const bool busy = read && static_cast<double>(cpu - lastCpu) >= m_options.cores * static_cast<double>(at - lastAt);
+            const double recentCores = read && at > lastAt
+                ? hundredths(static_cast<double>(cpu - lastCpu) / static_cast<double>(at - lastAt))
+                : 0.0;
+            if (read && busy) {
+                if (busyReadings++ == 0) {
+                    beganAt = lastAt;
+                    beganCpu = lastCpu;
+                    beganIo = lastIo;
+                    beganTotals = lastTotals;
+                    samples = 0;
+                }
+                const bool first = busyReadings == m_options.readings;
+                if (first)
+                    ++episodes;
+                if (episodes <= m_options.episodes && busyReadings >= m_options.readings
+                    && (first || at - writtenAt >= m_options.again.count())) {
+                    writtenAt = at;
+                    ++samples;
+                    SYSTEM_INFO system {};
+                    ::GetSystemInfo(&system);
+                    const std::uint64_t dWrite = io.writeBytes >= beganIo.writeBytes ? io.writeBytes - beganIo.writeBytes : 0;
+                    const std::uint64_t dRead = io.readBytes >= beganIo.readBytes ? io.readBytes - beganIo.readBytes : 0;
+                    m_sink(QStringLiteral("cpu-busy"), {{QStringLiteral("episode"), episodes}, {QStringLiteral("sample"), samples},
+                        {QStringLiteral("seconds"), (at - beganAt) / 1000},
+                        {QStringLiteral("cores"), hundredths(static_cast<double>(cpu - beganCpu) / static_cast<double>(at - beganAt))},
+                        {QStringLiteral("processors"), static_cast<qint64>(system.dwNumberOfProcessors)},
+                        {QStringLiteral("write_mb"), megabytes(dWrite)},
+                        {QStringLiteral("read_mb"), megabytes(dRead)},
+                        {QStringLiteral("counted"), grown(beganTotals, nowTotals)}});
+                    lookAtThreads(episodes, samples);
+                    sampledStacks = true;
+                }
+            } else if (read) {
+                if (busyReadings >= m_options.readings && episodes <= m_options.episodes) {
+                    const std::uint64_t dWrite = lastIo.writeBytes >= beganIo.writeBytes ? lastIo.writeBytes - beganIo.writeBytes : 0;
+                    const std::uint64_t dRead = lastIo.readBytes >= beganIo.readBytes ? lastIo.readBytes - beganIo.readBytes : 0;
+                    m_sink(QStringLiteral("cpu-busy-end"), {{QStringLiteral("episode"), episodes},
+                        {QStringLiteral("seconds"), (lastAt - beganAt) / 1000}, {QStringLiteral("cpu_seconds"), (lastCpu - beganCpu) / 1000},
+                        {QStringLiteral("write_mb"), megabytes(dWrite)}, {QStringLiteral("read_mb"), megabytes(dRead)},
+                        {QStringLiteral("samples"), samples}});
+                }
+                busyReadings = 0;
             }
-            const bool first = busyReadings == m_options.readings;
-            if (first)
-                ++episodes;
-            if (episodes <= m_options.episodes && busyReadings >= m_options.readings
-                && (first || at - writtenAt >= m_options.again.count())) {
-                writtenAt = at;
-                ++samples;
-                SYSTEM_INFO system {};
-                ::GetSystemInfo(&system);
-                m_sink(QStringLiteral("cpu-busy"), {{QStringLiteral("episode"), episodes}, {QStringLiteral("sample"), samples},
-                    {QStringLiteral("seconds"), (at - beganAt) / 1000},
-                    {QStringLiteral("cores"), hundredths(static_cast<double>(cpu - beganCpu) / static_cast<double>(at - beganAt))},
-                    {QStringLiteral("processors"), static_cast<qint64>(system.dwNumberOfProcessors)},
-                    {QStringLiteral("counted"), grown(beganTotals, nowTotals)}});
-                lookAtThreads(episodes, samples);
+
+            // Rolling disk-write storm detection (catches write amplification
+            // even when CPU stays below `m_options.cores`).
+            const WriteWindow::Delta wd = writeWindow.delta();
+            const bool writeStorm = read && wd.ms > 0
+                && WriteWindow::isWriteStorm(wd.writeBytes, wd.readBytes, m_options.writeLogBytes, m_options.writeUnconditionalBytes);
+            if (writeStorm && writeEpisodes < m_options.episodes
+                && (writeEpisodes == 0 || at - writeLoggedAt >= m_options.again.count())) {
+                ++writeEpisodes;
+                writeLoggedAt = at;
+                m_sink(QStringLiteral("io-write-busy"),
+                    {{QStringLiteral("episode"), writeEpisodes}, {QStringLiteral("seconds"), wd.ms / 1000},
+                        {QStringLiteral("write_mb"), megabytes(wd.writeBytes)},
+                        {QStringLiteral("read_mb"), megabytes(wd.readBytes)},
+                        {QStringLiteral("cores"), recentCores},
+                        {QStringLiteral("counted"), grown(lastTotals, nowTotals)}});
+                if (!sampledStacks) {
+                    lookAtThreads(1000 + writeEpisodes, 1, "io-write");
+                    sampledStacks = true;
+                }
             }
-        } else if (read) {
-            if (busyReadings >= m_options.readings && episodes <= m_options.episodes) {
-                m_sink(QStringLiteral("cpu-busy-end"), {{QStringLiteral("episode"), episodes},
-                    {QStringLiteral("seconds"), (lastAt - beganAt) / 1000}, {QStringLiteral("cpu_seconds"), (lastCpu - beganCpu) / 1000},
-                    {QStringLiteral("samples"), samples}});
+
+            // Self-protection & proactive alert: at most once per run.
+            if (read && !anomalyFired && m_options.onAnomaly) {
+                const bool writeAmpAlert = wd.ms > 0 && wd.writeBytes >= m_options.writeAlertBytes
+                    && (wd.writeBytes / 4) >= wd.readBytes;
+                const bool writeHugeAlert = wd.ms > 0 && wd.writeBytes >= m_options.writeUnconditionalBytes && !isExpectedBusy();
+                const bool cpuSustainedAlert = busy && busyReadings >= m_options.readings
+                    && m_options.cpuAlertAfter.count() > 0 && (at - beganAt) >= m_options.cpuAlertAfter.count()
+                    && !isExpectedBusy();
+                if (writeAmpAlert || writeHugeAlert || cpuSustainedAlert) {
+                    anomalyFired = true;
+                    if (!sampledStacks)
+                        lookAtThreads(2000, 1, (writeAmpAlert || writeHugeAlert) ? "io-write-anomaly" : "cpu-anomaly");
+                    Anomaly a;
+                    if (writeAmpAlert || writeHugeAlert) {
+                        a.kind = Anomaly::Kind::DiskWrite;
+                        a.seconds = wd.ms / 1000;
+                        a.cores = recentCores;
+                        a.writeBytes = wd.writeBytes;
+                        a.readBytes = wd.readBytes;
+                    } else {
+                        a.kind = Anomaly::Kind::SustainedCpu;
+                        a.seconds = (at - beganAt) / 1000;
+                        a.cores = hundredths(static_cast<double>(cpu - beganCpu) / static_cast<double>(at - beganAt));
+                        a.writeBytes = io.writeBytes >= beganIo.writeBytes ? io.writeBytes - beganIo.writeBytes : 0;
+                        a.readBytes = io.readBytes >= beganIo.readBytes ? io.readBytes - beganIo.readBytes : 0;
+                    }
+                    m_options.onAnomaly(a);
+                }
             }
-            busyReadings = 0;
+
+            // After the look, which took its own time and computed a little itself.
+            lastAt = awakeMs();
+            lastCpu = processMs();
+            lastIo = processIo();
+            lastTotals = nowTotals;
         }
-        // After the look, which took its own time and computed a little itself.
-        lastAt = awakeMs();
-        lastCpu = processMs();
-        lastTotals = nowTotals;
+    } catch (...) {
+        // Never abort the app from the background health watchdog.
     }
 }
 
 // The threads that computed the most over `look`, and the calls each is in.
-void CpuBusyWatch::lookAtThreads(int episode, int sample)
+void CpuBusyWatch::lookAtThreads(int episode, int sample, const char* trigger)
 {
     struct Thread {
         HANDLE handle = nullptr;
@@ -200,6 +299,8 @@ void CpuBusyWatch::lookAtThreads(int episode, int sample)
         QJsonObject details {{QStringLiteral("episode"), episode}, {QStringLiteral("sample"), sample},
             {QStringLiteral("rank"), static_cast<qint64>(i + 1)}, {QStringLiteral("ms"), all[i].spent},
             {QStringLiteral("of_ms"), over}, {QStringLiteral("calls"), calls[i]}};
+        if (trigger)
+            details.insert(QStringLiteral("trigger"), QString::fromLatin1(trigger));
         if (const QString name = threadcalls::nameOf(all[i].handle); !name.isEmpty())
             details.insert(QStringLiteral("name"), name);
         m_sink(QStringLiteral("cpu-busy-thread"), std::move(details));

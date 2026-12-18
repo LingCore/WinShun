@@ -620,7 +620,7 @@ const Entry* Host::entry(const QString& id) const
     return e && e->manifest ? e : nullptr;
 }
 
-void Host::log(const QString& line)
+void Host::writeLogLine(const QString& line)
 {
     const QString stamped = QDateTime::currentDateTime().toString(u"yyyy-MM-dd HH:mm:ss.zzz "_s) + line;
     emit logged(stamped);
@@ -633,6 +633,26 @@ void Host::log(const QString& line)
     QFile file(m_options.logPath);
     if (file.open(QIODevice::Append | QIODevice::Text))
         file.write((stamped + u'\n').toUtf8());
+}
+
+void Host::flushLogRepeats(const std::vector<ws::diagnostics::RepeatFilter::Repeat>& repeats)
+{
+    for (const auto& repeat : repeats) {
+        const double seconds
+            = static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(repeat.span).count()) / 1000.0;
+        writeLogLine(
+            repeat.message + u" [%1 more times in %2 s, not written]"_s.arg(repeat.times).arg(seconds, 0, 'f', 1));
+    }
+}
+
+void Host::log(const QString& line)
+{
+    // Collapse stderr/log floods from a misbehaving plugin so it cannot peg
+    // the host thread or churn plugins.log through endless 1 MB rotations.
+    const auto verdict = m_logRepeats.check(line, QtInfoMsg, std::chrono::steady_clock::now());
+    flushLogRepeats(verdict.repeats);
+    if (verdict.write)
+        writeLogLine(line);
 }
 
 void Host::setEnabled(const QString& id, bool on)
@@ -2619,6 +2639,7 @@ void Host::shutdown(bool grace)
     }
     m_owners.clear();
     failCommandCalls({}, u"Win顺 正在退出"_s);
+    flushLogRepeats(m_logRepeats.takeAll());
 }
 
 namespace {

@@ -871,12 +871,73 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
         m_uiStall = std::make_unique<UiStallWatch>(
             [](const QString& event, QJsonObject details) { diagnostics::record(event, std::move(details)); },
             UiStallWatch::Options {.others = true});
-        // And what keeps the processor busy while nothing is asked of Win顺:
-        // the busiest threads' calls, and which window kept drawing.
+        // And what keeps the processor busy or writes heavily while nothing is
+        // asked of Win顺: the busiest threads' calls, which window kept drawing,
+        // and automatic self-protection + one-click diagnostics alert if a
+        // runaway CPU or disk-write storm persists.
         diagnostics::countFrames();
         m_cpuBusy = std::make_unique<CpuBusyWatch>(
             [](const QString& event, QJsonObject details) { diagnostics::record(event, std::move(details)); },
-            CpuBusyWatch::Options {.context = &diagnostics::framesDrawn});
+            CpuBusyWatch::Options {
+                .context = &diagnostics::framesDrawn,
+                .expectedBusy = [index = m_index.get()] {
+                    if (!index)
+                        return false;
+                    if (index->state() != IndexService::State::Ready)
+                        return true;
+                    if (const auto* content = index->contentIndexer(); content && content->reading())
+                        return content->noProgressMs() < 3 * 60 * 1000; // active progressing build; stalled passes still alert
+                    return false;
+                },
+                .onAnomaly = [this](const CpuBusyWatch::Anomaly& anomaly) {
+                    QMetaObject::invokeMethod(this, [this, anomaly] {
+                        bool autoPaused = false;
+                        if (m_index && m_index->contentIndexer() && m_index->contentIndexer()->reading()
+                            && !m_index->contentIndexer()->userPaused()) {
+                            m_index->contentIndexer()->setUserPaused(true);
+                            autoPaused = true;
+                        }
+                        const qint64 mins = std::max<qint64>(1, (anomaly.seconds + 30) / 60);
+                        const qint64 writeMb = static_cast<qint64>(anomaly.writeBytes >> 20);
+                        const qint64 readMb = static_cast<qint64>(anomaly.readBytes >> 20);
+                        const QString kind = anomaly.kind == CpuBusyWatch::Anomaly::Kind::DiskWrite
+                            ? u"disk-write"_s : u"sustained-cpu"_s;
+                        qWarning("WinShun: background health anomaly (%ls): %lld s, %.2f cores, write %lld MB, read %lld MB, auto_paused_content=%d",
+                            qUtf16Printable(kind), static_cast<long long>(anomaly.seconds), anomaly.cores,
+                            static_cast<long long>(writeMb), static_cast<long long>(readMb), autoPaused ? 1 : 0);
+                        diagnostics::record(u"health-anomaly"_s,
+                            {{u"kind"_s, kind}, {u"seconds"_s, anomaly.seconds}, {u"cores"_s, anomaly.cores},
+                                {u"write_mb"_s, writeMb}, {u"read_mb"_s, readMb},
+                                {u"auto_paused_content"_s, autoPaused}});
+                        if (!m_messages)
+                            return;
+                        const QString title = anomaly.kind == CpuBusyWatch::Anomaly::Kind::DiskWrite
+                            ? tr("Win顺 检测到后台异常写盘")
+                            : tr("Win顺 检测到后台持续高占用");
+                        const QString body = anomaly.kind == CpuBusyWatch::Anomaly::Kind::DiskWrite
+                            ? (autoPaused
+                                      ? tr("过去 %1 分钟写入了约 %2 MB，已自动暂停后台内容索引以保护硬盘。点这里导出诊断日志发给开发者排查。")
+                                            .arg(mins)
+                                            .arg(writeMb)
+                                      : tr("过去 %1 分钟写入了约 %2 MB，请点这里导出诊断日志发给开发者排查。")
+                                            .arg(mins)
+                                            .arg(writeMb))
+                            : (autoPaused
+                                      ? tr("过去 %1 分钟持续占用约 %2 个核心，已自动暂停后台内容索引。点这里导出诊断日志发给开发者排查。")
+                                            .arg(mins)
+                                            .arg(QString::number(anomaly.cores, 'f', 1))
+                                      : tr("过去 %1 分钟持续占用约 %2 个核心，请点这里导出诊断日志发给开发者排查。")
+                                            .arg(mins)
+                                            .arg(QString::number(anomaly.cores, 'f', 1)));
+                        m_messages->showNotification(title, body, [this] {
+                            exportDiagnostics([this](const QString& error) {
+                                if (!error.isEmpty() && m_messages)
+                                    m_messages->showNotification(tr("导出诊断失败"), error);
+                            });
+                        });
+                    }, Qt::QueuedConnection);
+                },
+            });
     }
     // Loaded, caught up, done reading: emptied now, not at the next recheck.
     connect(m_index.get(), &IndexService::stateChanged, m_idleTrim.get(), &IdleTrim::poke);

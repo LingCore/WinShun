@@ -33,6 +33,7 @@ namespace ws {
 namespace {
 
 constexpr auto kRetryDelay = 1min; // after a pass was cut short
+
 // Per-extension document extraction outcome counts for a pass (privacy-safe:
 // extension and status counts only, never file names, paths or content).
 class DocumentOutcomes {
@@ -111,7 +112,6 @@ private:
     std::map<std::string, std::array<std::uint64_t, kStatuses>> m_counts;
 };
 constexpr auto kLookAround = 250ms; // a pass looks at merges due, the power and the user this often
-constexpr std::size_t kMergeAfter = 1024; // files read (by passes or searches) before the segments become one
 constexpr int kHardDiskReads = 2; // files read from one hard disk at once: more would make its heads jump about
 // ... while someone uses the computer: one, at very low I/O priority (HardDisk::quiet)
 constexpr int kHardDiskReadsQuiet = 1;
@@ -647,6 +647,13 @@ ContentIndexer::Status ContentIndexer::status() const noexcept
     s.pause = batterySaverOn() ? 3 : m_searchBoxOpen.load() || searchBoxHolds() ? 1 : m_content->searching() ? 2
         : m_userHere.load() && m_hardDiskPass.load() ? 4 : 0; // only a mechanical disk is slowed by someone being there
     return s;
+}
+
+std::int64_t ContentIndexer::noProgressMs() const noexcept
+{
+    if (!m_reading.load())
+        return 0;
+    return std::max<std::int64_t>(0, steadyMs() - m_lastProgressMs.load());
 }
 
 QJsonObject ContentIndexer::diagnosticStatus() const
@@ -1243,9 +1250,7 @@ bool ContentIndexer::pass(const Options& options, std::stop_token stop)
         return false;
     }
     if (work.empty()) {
-        m_merging = true; // the shares' threads wait meanwhile (mayReadRemote)
         tidy(m_taken.exchange(0)); // what searches and shares' threads handed over
-        m_merging = false;
         return true;
     }
 
@@ -2060,7 +2065,10 @@ bool ContentIndexer::pass(const Options& options, std::stop_token stop)
                 if (processes > documents.room.exchange(processes))
                     letGo = true;
                 if (!m_content->searching() && !searchBoxHolds()) {
-                    if (m_content->needsFullMerge() || m_content->needsTextCompaction()) {
+                    const auto now = std::chrono::steady_clock::now();
+                    const bool doFull = m_content->needsFullMerge() && m_mergeBackoff.ready(now);
+                    const bool doTexts = m_content->needsTextCompaction() && m_textCompactBackoff.ready(now);
+                    if (doFull || doTexts) {
                         // Merging everything (or rewriting the text file)
                         // cannot take in documents added meanwhile: the files
                         // being read are finished first, no other started.
@@ -2079,25 +2087,43 @@ bool ContentIndexer::pass(const Options& options, std::stop_token stop)
                             std::this_thread::sleep_for(10ms);
                         }
                         if (busy.load() == 0) {
-                            m_merging = true;
+                            beginMergeScope();
                             report(u"content-merge-start"_s);
-                            if (m_content->needsMerge())
-                                m_content->mergeDue(readers(away));
-                            if (m_content->needsTextCompaction())
-                                m_content->compactTexts();
-                            m_merging = false;
+                            if (doFull && m_content->needsMerge()) {
+                                const bool fullMerge = m_content->needsFullMerge();
+                                if (m_content->mergeDue(readers(away))) {
+                                    m_mergeBackoff.reset();
+                                    if (fullMerge) {
+                                        m_lastFullMerge = std::chrono::steady_clock::now();
+                                        m_tidyAdded = 0;
+                                    }
+                                } else {
+                                    recordMergeFailure(
+                                        fullMerge ? "full" : "tails", m_mergeBackoff.fail(std::chrono::steady_clock::now()));
+                                }
+                            }
+                            if (doTexts && m_content->needsTextCompaction()) {
+                                if (m_content->compactTexts())
+                                    m_textCompactBackoff.reset();
+                                else
+                                    recordMergeFailure("texts", m_textCompactBackoff.fail(std::chrono::steady_clock::now()));
+                            }
+                            endMergeScope();
                             report(u"content-merge-finished"_s);
                         }
                         hold = false;
                         letGo = true;
-                    } else if (m_content->needsMerge()) {
+                    } else if (m_content->needsMerge() && m_mergeBackoff.ready(now)) {
                         // Small segments into larger ones while files are
                         // read: holding the readers for it cost the first run
                         // 14 s of 75 (most of it waiting for documents being
                         // read to finish: wsbench --service --content).
                         m_merging = true;
                         report(u"content-merge-tails"_s);
-                        m_content->mergeTails();
+                        if (m_content->mergeTails())
+                            m_mergeBackoff.reset();
+                        else
+                            recordMergeFailure("tails", m_mergeBackoff.fail(std::chrono::steady_clock::now()));
                         m_merging = false;
                     }
                 }
@@ -2117,13 +2143,51 @@ bool ContentIndexer::pass(const Options& options, std::stop_token stop)
         report(backForIdle ? u"content-waiting-for-idle"_s : u"content-interrupted"_s);
         return false;
     }
-    m_merging = true;
     report(u"content-finalizing"_s);
     tidy(added.load() + m_taken.exchange(0));
-    m_merging = false;
     m_reading = false;
     report(u"content-finished"_s);
     return true;
+}
+
+bool ContentIndexer::shouldTidyMerge(const ContentIndex::Stats& stats, std::size_t added,
+    std::chrono::steady_clock::time_point now,
+    std::optional<std::chrono::steady_clock::time_point> lastMerge) noexcept
+{
+    if (added < kTidyMergeFiles)
+        return false;
+    const std::size_t pieces = stats.segments + (stats.memoryPairs > 0 ? 1 : 0);
+    if (pieces <= 1)
+        return false;
+    // A major batch (>= 1/4 of the whole index, e.g. the first build or a
+    // massive checkout) is worth compacting into one segment right away, even
+    // when only one segment and memory exist.
+    if (added >= std::max<std::size_t>(kTidyMergeFiles, stats.documents / 4))
+        return true;
+    // Never rewrite the sole top-level segment just to fold a small in-memory
+    // buffer: wait until at least one new segment flushed on top of it.
+    if (stats.segments < 2)
+        return false;
+    const std::size_t needed = std::max<std::size_t>(kTidyMergeFiles, stats.documents / 16);
+    if (added < needed)
+        return false;
+    return !lastMerge || now - *lastMerge >= kTidyMergeInterval;
+}
+
+void ContentIndexer::beginMergeScope() noexcept
+{
+    // Wait for any Intake::take() already inside ContentIndex::add() to finish;
+    // new ones see m_merging and return false immediately without blocking.
+    std::unique_lock gate(m_intakeGate);
+    m_merging = true;
+}
+
+void ContentIndexer::recordMergeFailure(const char* kind, std::chrono::steady_clock::duration backoff)
+{
+    const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(backoff).count();
+    qWarning("WinShun: content index %s merge failed; backing off for %lld s", kind, static_cast<long long>(seconds));
+    diagnostics::record(u"content-merge-failed"_s,
+        {{u"kind"_s, QString::fromLatin1(kind)}, {u"backoff_seconds"_s, static_cast<qint64>(seconds)}});
 }
 
 // After many files were read (the first time, say, or by a search that the
@@ -2132,16 +2196,46 @@ bool ContentIndexer::pass(const Options& options, std::stop_token stop)
 // files over, which a merge started before them cannot take in.
 void ContentIndexer::tidy(std::size_t added)
 {
+    m_tidyAdded += added;
     const int threads = readers(win32::userAway()); // as many as read files
-    if (m_content->needsMerge())
-        m_content->mergeDue(threads);
-    if (m_content->needsTextCompaction())
-        m_content->compactTexts();
-    if (added >= kMergeAfter) {
-        const ContentIndex::Stats stats = m_content->stats();
-        if (stats.segments + (stats.memoryPairs > 0 ? 1 : 0) > 1
-            && (m_content->searching() || !m_content->merge(threads)))
-            m_taken += added; // the next pass tries again
+    const auto now = std::chrono::steady_clock::now();
+    if (m_content->needsMerge() && m_mergeBackoff.ready(now)) {
+        const bool fullMerge = m_content->needsFullMerge();
+        beginMergeScope();
+        const bool ok = m_content->mergeDue(threads);
+        endMergeScope();
+        if (ok) {
+            m_mergeBackoff.reset();
+            if (fullMerge) {
+                m_lastFullMerge = std::chrono::steady_clock::now();
+                m_tidyAdded = 0;
+            }
+        } else {
+            recordMergeFailure(fullMerge ? "full" : "tails", m_mergeBackoff.fail(std::chrono::steady_clock::now()));
+        }
+    }
+    if (m_content->needsTextCompaction() && m_textCompactBackoff.ready(std::chrono::steady_clock::now())) {
+        beginMergeScope();
+        const bool ok = m_content->compactTexts();
+        endMergeScope();
+        if (ok)
+            m_textCompactBackoff.reset();
+        else
+            recordMergeFailure("texts", m_textCompactBackoff.fail(std::chrono::steady_clock::now()));
+    }
+    const auto afterDue = std::chrono::steady_clock::now();
+    if (m_mergeBackoff.ready(afterDue) && shouldTidyMerge(m_content->stats(), m_tidyAdded, afterDue, m_lastFullMerge)
+        && !m_content->searching()) {
+        beginMergeScope();
+        const bool ok = m_content->merge(threads);
+        endMergeScope();
+        if (ok) {
+            m_mergeBackoff.reset();
+            m_lastFullMerge = std::chrono::steady_clock::now();
+            m_tidyAdded = 0;
+        } else {
+            recordMergeFailure("tidy", m_mergeBackoff.fail(std::chrono::steady_clock::now()));
+        }
     }
     ::HeapCompact(::GetProcessHeap(), 0); // hand back the read buffers and gram lists
 }
@@ -2446,7 +2540,7 @@ bool ContentIndexer::Intake::take(EntryId entry, const FileText& text, std::uint
     {
         std::lock_guard lock(m_indexer->m_mutex);
         if (m_indexer->still() || !m_indexer->m_options.enabled || m_indexer->m_stopping.load()
-            || m_scopeRevision != m_indexer->m_scopeRevision)
+            || m_indexer->m_merging.load() || m_scopeRevision != m_indexer->m_scopeRevision)
             return false;
     }
     if (!m_indexer->m_content->add(

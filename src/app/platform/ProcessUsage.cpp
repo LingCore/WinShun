@@ -104,6 +104,7 @@ bool readAgain(HANDLE h, Process& p)
         return false;
     p.cpu = fileTime(kernel) + fileTime(user);
     p.readBytes = io.ReadTransferCount;
+    p.writeBytes = io.WriteTransferCount;
     p.privateBytes = memory.privateWorkingSetSize;
     p.workingSetBytes = memory.base.WorkingSetSize;
     p.privateCommitBytes = memory.base.PrivateUsage;
@@ -182,6 +183,7 @@ Look look(std::size_t& sizeHint)
                     }
                     one.cpu = static_cast<std::uint64_t>(p->UserTime.QuadPart + p->KernelTime.QuadPart);
                     one.readBytes = static_cast<std::uint64_t>(p->ReadTransferCount.QuadPart);
+                    one.writeBytes = static_cast<std::uint64_t>(p->WriteTransferCount.QuadPart);
                     const std::size_t chars = std::min<std::size_t>(p->ImageName.Length / sizeof(wchar_t), std::size(one.exe) - 1);
                     if (p->ImageName.Buffer)
                         std::wmemcpy(one.exe, p->ImageName.Buffer, chars);

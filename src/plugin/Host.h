@@ -13,6 +13,7 @@
 #include "Items.h"
 #include "JsonRpc.h"
 #include "McpTools.h"
+#include "RepeatFilter.h"
 #include "Runner.h"
 #include "SearchTypes.h"
 
@@ -413,6 +414,8 @@ private:
     std::optional<Items> cached(const QString& key);
     void remember(const QString& pluginId, const Pending& query, const QueryResult& result);
     void log(const QString& line);
+    void writeLogLine(const QString& line);
+    void flushLogRepeats(const std::vector<ws::diagnostics::RepeatFilter::Repeat>& repeats);
     void touch(Plugin& p);
     // Developer mode's trace of a line (see traced()); `line` is a JSON-RPC
     // message or anything else.
@@ -446,6 +449,7 @@ private:
     double m_backoffScale = 1;
     bool m_shuttingDown = false;
     bool m_developerMode = false;
+    ws::diagnostics::RepeatFilter m_logRepeats;
 };
 
 } // namespace ws::plugin
