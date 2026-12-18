@@ -1133,6 +1133,74 @@ private slots:
         QVERIFY(StyleMemory::fromJson(rig.calls.styles.last()).forTool(Kind::Arrow, 1).taperedArrow);
     }
 
+    // Curve mode (#785): clicking on empty space builds a live multi-node S-curve
+    // spline until double-click/Enter, while dragging still draws a 4-point Bezier
+    // and clicking an existing shape still selects it.
+    void clickBuildsLiveSplineWhileDragKeepsBezier()
+    {
+        Rig rig(QSize(500, 360), false);
+        QVERIFY(rig.editor.openHistory(7));
+        AnnotationModel* model = rig.editor.model();
+        model->setTool(rig.toolIndex(Kind::Arrow));
+        model->setPanel({{u"lineMode"_s, u"bezier"_s}, {u"width"_s, 6}});
+        QVERIFY(!model->pathActive());
+
+        // Click-click-click-double-click builds a 4-node S-curve spline live.
+        rig.click(QPoint(50, 60));
+        QVERIFY(model->pathActive());
+        model->move(QPoint(120, 180), Qt::NoModifier);
+        QCOMPARE(model->document().items.size(), qsizetype(1));
+        QCOMPARE(model->document().items.first().style.lineMode, LineMode::Spline);
+        QCOMPARE(model->document().items.first().points.size(), qsizetype(2));
+
+        rig.click(QPoint(120, 180));
+        model->move(QPoint(260, 120), Qt::NoModifier);
+        QCOMPARE(model->document().items.first().points.size(), qsizetype(3));
+
+        rig.click(QPoint(260, 120));
+        model->move(QPoint(340, 260), Qt::NoModifier);
+        QCOMPARE(model->document().items.first().points.size(), qsizetype(4));
+
+        // Double-click (with 1 px jitter on second press) finishes without adding a stub.
+        rig.click(QPoint(340, 260));
+        rig.click(QPoint(341, 260));
+        QVERIFY(model->doubleClick(QPoint(341, 260)));
+        QVERIFY(!model->pathActive());
+        QCOMPARE(model->document().items.size(), qsizetype(1));
+        QCOMPARE(model->document().items.first().style.lineMode, LineMode::Spline);
+        QCOMPARE(model->document().items.first().points.size(), qsizetype(4));
+        // Style panel keeps 曲线 ("bezier") highlighted and remembers Bezier (not Spline).
+        QCOMPARE(model->panel().value(u"lineMode"_s).toString(), u"bezier"_s);
+        // Interior bend points expose circular control handles; endpoints are square.
+        const QVariantList handles = model->selection().first().toMap().value(u"handles"_s).toList();
+        QCOMPARE(handles.size(), 4);
+        QVERIFY(!handles[0].toMap().value(u"control"_s).toBool());
+        QVERIFY(handles[1].toMap().value(u"control"_s).toBool());
+        QVERIFY(handles[2].toMap().value(u"control"_s).toBool());
+        QVERIFY(!handles[3].toMap().value(u"control"_s).toBool());
+
+        // Dragging with the same 曲线 tool still draws a classic 4-point Bezier.
+        rig.drag(QPoint(60, 310), QPoint(360, 310));
+        QVERIFY(!model->pathActive());
+        QCOMPARE(model->document().items.size(), qsizetype(2));
+        QCOMPARE(model->document().items.last().style.lineMode, LineMode::Bezier);
+        QCOMPARE(model->document().items.last().points.size(), qsizetype(4));
+
+        // Clicking on the earlier spline while 曲线 is active selects it instead of starting a path.
+        rig.click(QPoint(120, 180));
+        QVERIFY(!model->pathActive());
+        QCOMPARE(model->selection().size(), 1);
+        QCOMPARE(model->selection().first().toMap().value(u"id"_s).toUInt(), model->document().items.first().id);
+
+        // Single undo removes the whole finished spline cleanly; redo restores it.
+        rig.editor.done();
+        const auto project = readProject(rig.calls.copiedProjects.first(), nullptr);
+        QVERIFY(project.has_value());
+        QCOMPARE(project->doc.items.first().style.lineMode, LineMode::Spline);
+        QCOMPARE(project->doc.items.last().style.lineMode, LineMode::Bezier);
+        QCOMPARE(StyleMemory::fromJson(rig.calls.styles.last()).forTool(Kind::Arrow, 1).lineMode, LineMode::Bezier);
+    }
+
     void stylesAreRememberedWhenClosing()
     {
         Rig rig;

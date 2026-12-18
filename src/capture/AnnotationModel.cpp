@@ -930,7 +930,7 @@ QVariantMap AnnotationModel::panel() const
         m[u"widths"_s] = variantList(annot::sizePresets(kind));
     }
     if (annot::isLine(kind))
-        m[u"lineMode"_s] = annot::lineModeName(t.lineMode);
+        m[u"lineMode"_s] = annot::lineModeName(t.lineMode == annot::LineMode::Spline ? annot::LineMode::Bezier : t.lineMode);
     if (usesLineStyle(kind) && !(kind == Kind::Arrow && t.taperedArrow))
         m[u"lineStyle"_s] = annot::lineStyleName(t.lineStyle);
     if (kind == Kind::Rect || (kind == Kind::Marker && markerMode == annot::MarkerMode::Rectangle)) {
@@ -1007,12 +1007,17 @@ QVariantList AnnotationModel::selection() const
         // Handles reshape one object; several are moved, restyled, deleted together.
         const QList<QPointF> points = one ? annot::handles(*item) : QList<QPointF>();
         QVariantList handles;
-        for (qsizetype i = 0; i < points.size(); ++i)
+        const bool bezierCurve = annot::isLine(item->kind) && item->style.lineMode == annot::LineMode::Bezier;
+        const bool splineCurve = annot::isLine(item->kind) && item->style.lineMode == annot::LineMode::Spline;
+        for (qsizetype i = 0; i < points.size(); ++i) {
+            const bool isControl = (bezierCurve && i >= 2)
+                || (splineCurve && (item->closed || (i > 0 && i + 1 < points.size())));
             handles.append(QVariantMap {{u"x"_s, points[i].x()}, {u"y"_s, points[i].y()}, {u"index"_s, int(i)},
-                {u"control"_s, annot::isLine(item->kind) && item->style.lineMode == annot::LineMode::Bezier && i >= 2}});
+                {u"control"_s, isControl}});
+        }
         list.append(QVariantMap {{u"id"_s, int(item->id)}, {u"kind"_s, int(item->kind)}, {u"x"_s, outline.x()},
             {u"y"_s, outline.y()}, {u"width"_s, outline.width()}, {u"height"_s, outline.height()},
-            {u"box"_s, annot::isBoxItem(*item)}, {u"curve"_s, annot::isLine(item->kind) && item->style.lineMode == annot::LineMode::Bezier},
+            {u"box"_s, annot::isBoxItem(*item)}, {u"curve"_s, bezierCurve},
             {u"handles"_s, handles}});
     }
     return list;
@@ -1555,7 +1560,10 @@ bool AnnotationModel::pressFirst(QPoint p, Qt::KeyboardModifiers modifiers)
         if (modifiers & Qt::ShiftModifier && joined == at)
             vertex = annot::snapAngle(d->pathNodes.last(), vertex);
         vertex = annot::pixelCentre(clampToSelection(annot::pixelAt(vertex)));
-        if (vertex != d->pathNodes.last())
+        const bool tooClose = d->before.style.lineMode == annot::LineMode::Spline
+            ? QLineF(vertex, d->pathNodes.last()).length() < dragStart()
+            : vertex == d->pathNodes.last();
+        if (!tooClose)
             d->pathNodes.append(vertex);
         d->last = annot::pixelAt(vertex);
         d->modifiers = modifiers;
@@ -2138,6 +2146,24 @@ void AnnotationModel::release(QPoint p)
             d->dragging = true;
         updateGesture();
     }
+    // A click on empty space with 曲线 (LineMode::Bezier) enters click-by-click
+    // smooth spline mode (#785); a drag still draws a single cubic Bezier.
+    if (m_gesture == Gesture::Draw && d->command && !d->applied && !d->dragging
+        && annot::isLine(d->before.kind) && d->before.style.lineMode == annot::LineMode::Bezier
+        && !itemAt(d->pressAt)) {
+        auto* add = static_cast<annot::AddItems*>(d->command.get());
+        add->items[0].style.lineMode = annot::LineMode::Spline;
+        d->before.style.lineMode = annot::LineMode::Spline;
+        d->pathNodes = {add->items[0].points.first()};
+        touched(add->apply(m_document));
+        d->applied = true;
+        m_picked = {add->items[0].id};
+        emit notice(d->before.kind == Kind::Arrow
+            ? tr("单击添加节点 · 双击/回车结束，箭头在最后一点 · 退格撤回 · Esc 取消")
+            : tr("单击添加节点 · 点击起点闭合 · 双击/回车结束 · 退格撤回 · Esc 取消"));
+        sync();
+        return;
+    }
     finishGesture();
     sync();
 }
@@ -2227,8 +2253,9 @@ void AnnotationModel::finishGesture()
         annot::Item& item = add->items[0];
         // A shape is its press and its release: those closer than a drag
         // are a click, not a shape (a stroke shows its path instead).
-        const bool polyline = annot::isLine(item.kind) && item.style.lineMode == annot::LineMode::Polyline;
-        bool nothing = item.kind != Kind::Number && !annot::isStrokeItem(item) && !polyline && shortDrag;
+        const bool multiNode = annot::isLine(item.kind)
+            && (item.style.lineMode == annot::LineMode::Polyline || item.style.lineMode == annot::LineMode::Spline);
+        bool nothing = item.kind != Kind::Number && !annot::isStrokeItem(item) && !multiNode && shortDrag;
         if (annot::isLine(item.kind))
             nothing = nothing || item.points.value(0) == item.points.value(1);
         // An outline that goes round nothing (a click, a stroke there and back) lights nothing.

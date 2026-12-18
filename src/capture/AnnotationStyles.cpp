@@ -257,8 +257,10 @@ StyleMemory StyleMemory::fromJson(const QString& json)
         const QJsonObject o = it.value().toObject();
         Tool& t = memory.m_tools[std::size_t(*kind)];
         const Fields f = fieldsOf(*kind);
-        if (isLine(*kind))
-            t.lineMode = lineModeFromName(o.value(u"lineMode"_s).toString()).value_or(LineMode::Straight);
+        if (isLine(*kind)) {
+            const LineMode mode = lineModeFromName(o.value(u"lineMode"_s).toString()).value_or(LineMode::Straight);
+            t.lineMode = mode == LineMode::Spline ? LineMode::Bezier : mode;
+        }
         if (f.lineStyle)
             t.lineStyle = lineStyleFromName(o.value(u"lineStyle"_s).toString()).value_or(LineStyle::Solid);
         if (f.cornerRadius) {
@@ -459,7 +461,7 @@ void StyleMemory::remember(Kind kind, const Style& style, qreal dpr)
     Tool& t = m_tools[std::size_t(kind)];
     const Fields f = fieldsOf(kind);
     if (isLine(kind))
-        t.lineMode = style.lineMode;
+        t.lineMode = style.lineMode == LineMode::Spline ? LineMode::Bezier : style.lineMode;
     if (f.lineStyle)
         t.lineStyle = style.lineStyle;
     if (f.cornerRadius)

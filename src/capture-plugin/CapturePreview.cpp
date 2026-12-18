@@ -2469,6 +2469,39 @@ int runCaptureTools(const QStringList& args)
         taperedModel.setPanel({{u"lineMode"_s, u"straight"_s}, {u"hollowArrow"_s, false}, {u"taperedArrow"_s, true}});
         engine.rootContext()->setContextProperty(u"previewAnnotation"_s, &taperedModel);
         grab(u"arrow-tapered");
+
+        // Multi-node smooth spline curves (#785): click-by-click S-curve and U-curve
+        // arrows (dashed, tapered, hollow) plus a smooth closed spline loop.
+        AnnotationModel splineModel;
+        splineModel.begin(taperedBase, 1, StyleMemory{});
+        splineModel.setSelection(taperedBase.rect());
+        const auto clickS = [&](QPoint point) {
+            if (!splineModel.pressFirst(point, {}))
+                splineModel.pressSecond(point, {});
+            splineModel.release(point);
+        };
+        splineModel.setTool(arrowIndex);
+        splineModel.setPanel({{u"lineMode"_s, u"bezier"_s}, {u"lineStyle"_s, u"dashed"_s}, {u"width"_s, 6}, {u"color"_s, u"#E53935"_s}});
+        for (QPoint p : {QPoint(60, 50), QPoint(95, 195), QPoint(245, 175), QPoint(325, 310)})
+            clickS(p);
+        splineModel.finishPath();
+        splineModel.escape(false);
+        splineModel.setPanel({{u"lineStyle"_s, u"dashed"_s}, {u"width"_s, 6}, {u"color"_s, u"#E53935"_s}});
+        for (QPoint p : {QPoint(370, 95), QPoint(545, 110), QPoint(540, 265), QPoint(710, 320), QPoint(785, 220), QPoint(695, 125)})
+            clickS(p);
+        splineModel.finishPath();
+        splineModel.escape(false);
+        splineModel.setPanel({{u"taperedArrow"_s, true}, {u"width"_s, 8}, {u"color"_s, u"#1E88E5"_s}});
+        for (QPoint p : {QPoint(80, 340), QPoint(180, 260), QPoint(280, 360), QPoint(420, 280)})
+            clickS(p);
+        splineModel.finishPath();
+        splineModel.escape(false);
+        splineModel.setPanel({{u"taperedArrow"_s, false}, {u"lineStyle"_s, u"solid"_s}, {u"hollowArrow"_s, true}, {u"width"_s, 8}, {u"color"_s, u"#43A047"_s}});
+        for (QPoint p : {QPoint(600, 45), QPoint(700, 90), QPoint(780, 45), QPoint(860, 110)})
+            clickS(p);
+        splineModel.finishPath();
+        engine.rootContext()->setContextProperty(u"previewAnnotation"_s, &splineModel);
+        grab(u"arrow-spline");
         engine.rootContext()->setContextProperty(u"previewAnnotation"_s, &model);
     }
     // The line's 尺寸线: a bar across each end, level, upright and slanted.

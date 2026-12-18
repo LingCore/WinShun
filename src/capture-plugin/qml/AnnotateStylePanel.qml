@@ -157,7 +157,7 @@ Item {
                     tip: modelData[0] === "polyline"
                         ? (panel.kind === 3 ? qsTr("单击加点，点击起点闭合；双击/回车结束，退格撤回节点")
                                             : qsTr("单击加点，双击/回车结束，箭头在最后一点；退格撤回节点"))
-                        : modelData[0] === "bezier" ? qsTr("拖出曲线，再拖动两个圆形控制点调整弧度") : qsTr("拖动绘制直线，Shift 吸附角度")
+                        : modelData[0] === "bezier" ? qsTr("单击逐点画连续曲线（双击/回车结束），或直接拖动再调控制点") : qsTr("拖动绘制直线，Shift 吸附角度")
                     onClicked: panel.change({lineMode: modelData[0]})
                     onWheeled: (step) => panel.change({lineMode: panel.cycle(["straight", "polyline", "bezier"], panel.p.lineMode, step)})
                 }

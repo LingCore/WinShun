@@ -897,6 +897,112 @@ private slots:
             straightUs, bezierUs, hollowBezierUs);
     }
 
+    // Smooth multi-node spline (#785): passes through every bend node with C1
+    // continuity across open S/U-curves, closed loops, hollow/dashed/tapered
+    // arrows, endBars, ArrowMemo caching, tile boundaries, and .wsedit format.
+    void splineCurveGeometryAndTiling()
+    {
+        Item sCurve = lineItem(Kind::Arrow, {40.5, 60.5}, {120.5, 160.5});
+        sCurve.style.lineMode = LineMode::Spline;
+        sCurve.style.width = 6;
+        sCurve.points << QPointF(260.5, 120.5) << QPointF(340.5, 240.5);
+        const QPainterPath curveLine = linePath(sCurve);
+        QVERIFY(!curveLine.isEmpty());
+        // Curve passes through every clicked bend node (within sub-pixel tolerance).
+        for (const QPointF& node : sCurve.points) {
+            bool near = false;
+            for (const QPolygonF& poly : curveLine.toSubpathPolygons()) {
+                for (const QPointF& p : poly) {
+                    if (QLineF(p, node).length() <= 2.0) {
+                        near = true;
+                        break;
+                    }
+                }
+            }
+            QVERIFY(near);
+        }
+        const QPainterPath solid = arrowPath(sCurve, 1);
+        QVERIFY(!solid.isEmpty());
+        QVERIFY(bounds(sCurve, 1).contains(solid.boundingRect()));
+
+        Item dashed = translated(sCurve, {0, 80});
+        dashed.style.lineStyle = LineStyle::Dashed;
+        QVERIFY(!arrowPath(dashed, 1).isEmpty());
+
+        Item hollow = translated(sCurve, {120, 0});
+        hollow.style.hollowArrow = true;
+        const QPainterPath hollowPath = arrowPath(hollow, 1);
+        QVERIFY(!hollowPath.isEmpty());
+        QVERIFY(arrowPath(translated(sCurve, {120, 0}), 1).boundingRect().adjusted(-0.01, -0.01, 0.01, 0.01).contains(hollowPath.boundingRect()));
+
+        Item tapered = translated(sCurve, {120, 80});
+        tapered.style.taperedArrow = true;
+        QVERIFY(!arrowPath(tapered, 1).isEmpty());
+
+        Item closedLoop = lineItem(Kind::Line, {50.5, 320.5}, {140.5, 280.5});
+        closedLoop.style.lineMode = LineMode::Spline;
+        closedLoop.style.width = 4;
+        closedLoop.points << QPointF(180.5, 360.5) << QPointF(90.5, 390.5);
+        closedLoop.closed = true;
+        QVERIFY(!linePath(closedLoop).isEmpty());
+        QVERIFY(endBars(closedLoop, 1).isEmpty()); // closed spline has no end bars
+
+        Item openMeasure = closedLoop;
+        openMeasure.closed = false;
+        openMeasure.style.endBars = true;
+        QCOMPARE(endBars(openMeasure, 1).size(), 2);
+
+        Document doc = emptyDoc(QSize(560, 440));
+        addItem(doc, sCurve);
+        addItem(doc, dashed);
+        addItem(doc, hollow);
+        addItem(doc, tapered);
+        addItem(doc, closedLoop);
+
+        // Warm memo, verify hitTest + bounds build zero extra shapes.
+        for (const Item& item : doc.items) {
+            if (item.kind == Kind::Arrow)
+                QVERIFY(!arrowPath(item, 1).isEmpty());
+        }
+        const qint64 before = arrowShapesBuilt();
+        QVERIFY(hitTest(doc, QPointF(120.5, 160.5), 2));
+        for (const Item& item : doc.items)
+            QVERIFY(!bounds(item, 1).isEmpty());
+        QCOMPARE(arrowShapesBuilt(), before);
+
+        // Pixel-exact parity across tile sizes and .wsedit round-trip.
+        const QImage base = plainImage(doc.canvas, kWhite);
+        Compositor wholeCompositor;
+        const QImage whole = renderArea(wholeCompositor, doc, base, base.rect(), base.rect());
+        for (int tile : {64, 127, 256}) {
+            Compositor tiledCompositor;
+            QCOMPARE(renderTiled(tiledCompositor, doc, base, base.rect(), base.rect(), {11, -17}, tile), whole);
+        }
+        const auto reopened = fromJson(toJson(doc), nullptr);
+        QVERIFY(reopened);
+        QCOMPARE(reopened->items.first().style.lineMode, LineMode::Spline);
+        QVERIFY(reopened->items.last().closed);
+        Compositor loadedCompositor;
+        QCOMPARE(loadedCompositor.exportImage(*reopened, base, base.rect()), whole);
+
+        // Measure uncached spline arrow build speed.
+        const auto measureAvgUs = [](Item sample, int runs) -> double {
+            QElapsedTimer timer;
+            timer.start();
+            for (int i = 0; i < runs; ++i) {
+                sample.points.last().rx() += 1.0;
+                if (arrowPath(sample, 1).isEmpty())
+                    return -1.0;
+            }
+            return timer.nsecsElapsed() / (1000.0 * runs);
+        };
+        const double solidUs = measureAvgUs(sCurve, 100);
+        const double hollowUs = measureAvgUs(hollow, 50);
+        const double taperedUs = measureAvgUs(tapered, 100);
+        QVERIFY(solidUs >= 0 && hollowUs >= 0 && taperedUs >= 0);
+        qInfo("Spline arrow build avg: solid %.1f us, hollow %.1f us, tapered %.1f us", solidUs, hollowUs, taperedUs);
+    }
+
     // --- geometry -----------------------------------------------------------
 
     void geometryBoxes()

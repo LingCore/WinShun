@@ -57,7 +57,7 @@ enum class RedactShape : quint8 { Box, Brush };
 // Spotlight cutout shape: multiple spotlights union into one veil (discontinuous selection).
 // Freehand: any shape, the area inside an outline drawn by hand (isLasso()).
 enum class SpotlightShape : quint8 { Rect, Ellipse, Freehand };
-enum class LineMode : quint8 { Straight, Polyline, Bezier };
+enum class LineMode : quint8 { Straight, Polyline, Bezier, Spline };
 enum class LineStyle : quint8 { Solid, Dashed, Dotted };
 enum class MarkerMode : quint8 { Freehand, Line, Rectangle };
 QString lineModeName(LineMode mode);

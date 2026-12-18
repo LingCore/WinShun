@@ -333,8 +333,8 @@
         <translation>Click to add points; double-click or Enter to finish, the head goes on the last point; Backspace to remove a point</translation>
     </message>
     <message>
-        <source>拖出曲线，再拖动两个圆形控制点调整弧度</source>
-        <translation>Drag a curve, then move its two round control points to adjust the bend</translation>
+        <source>单击逐点画连续曲线（双击/回车结束），或直接拖动再调控制点</source>
+        <translation>Click to add bend points for a smooth curve (double-click/Enter to finish), or drag to draw a single curve with control points</translation>
     </message>
     <message>
         <source>拖动绘制直线，Shift 吸附角度</source>

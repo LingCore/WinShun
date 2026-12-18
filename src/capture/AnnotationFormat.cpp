@@ -219,7 +219,9 @@ std::optional<Item> itemFrom(const QJsonObject& o)
         item.points.append(QPointF(x, y));
     }
     item.style = styleFrom(item.kind, o.value(u"style"_s).toObject());
-    item.closed = item.kind == Kind::Line && item.style.lineMode == LineMode::Polyline && o.value(u"closed"_s).toBool();
+    item.closed = item.kind == Kind::Line
+        && (item.style.lineMode == LineMode::Polyline || item.style.lineMode == LineMode::Spline)
+        && o.value(u"closed"_s).toBool();
     if (isLine(item.kind) && item.style.lineMode == LineMode::Bezier && item.points.size() != 4)
         return std::nullopt;
     item.text = o.value(u"text"_s).toString();
