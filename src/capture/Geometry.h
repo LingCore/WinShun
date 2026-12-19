@@ -238,6 +238,8 @@ inline constexpr int kRunningColumns = 24;
 // A window of `box` beside `anchor`: right of it, else left, else under,
 // else over, else inside the area's middle; always in `area`.
 QPoint placeBeside(const QRect& anchor, QSize box, const QRect& area, int gap);
+// A window of `box` with its point `corner` on `anchor`'s top left corner; always in `area`.
+QPoint placeOver(const QRect& anchor, QSize box, QPoint corner, const QRect& area);
 
 // ---- the Start menu (it is not among the windows EnumWindows lists) ---------
 

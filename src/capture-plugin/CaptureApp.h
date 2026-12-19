@@ -138,7 +138,8 @@ private:
     void placeOcrBubble();
     bool closeOcrBubble(); // whether it was up
     // `window` (logical size) beside `where` (physical, virtual desktop) on its monitor.
-    void placeNear(QQuickWindow* window, const QRect& where);
+    // `picture`: the size of the one an OCR window shows; over it when it is shown as large as it is there.
+    void placeNear(QQuickWindow* window, const QRect& where, QSize picture = {});
     void notifySaved(const QString& path, const QString& error, bool toSource = false, bool silent = false);
     void saveToSource(capture::PinWindow* pin, const QImage& image, const QString& path);
     // `slot`: its place among several pinned at once (pinimage::cascaded).

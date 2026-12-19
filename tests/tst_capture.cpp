@@ -676,6 +676,16 @@ private slots:
         QCOMPARE(ocrUpscale({}, 1.0), 1.0);
     }
 
+    void placeOverPutsThePictureWhereItWas()
+    {
+        const QRect area(0, 0, 1000, 800);
+        const QSize box(620, 300);
+        QCOMPARE(placeOver({100, 200, 596, 80}, box, {12, 60}, area), QPoint(88, 140));
+        QCOMPARE(placeOver({100, 20, 596, 80}, box, {12, 60}, area), QPoint(88, 0)); // no room for the bar over it
+        QCOMPARE(placeOver({390, 700, 596, 80}, box, {12, 60}, area), QPoint(378, 500)); // nor for the words under it
+        QCOMPARE(placeOver({-1900, 200, 596, 80}, box, {12, 60}, {-1920, 0, 1920, 1080}), QPoint(-1912, 140)); // a screen at the left
+    }
+
     void placeBesideTriesEachSide()
     {
         const QRect area(0, 0, 1000, 800);

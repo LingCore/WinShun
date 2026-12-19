@@ -860,14 +860,94 @@ int runFormula(const QStringList& args)
     return finish(window, all);
 }
 
+// The words of pictures of several shapes, read for real and shown with their
+// picture: over them when it is wide, at their left when not (GitHub #779).
+// ocr-picture-<shape>.png, and the wide one with words selected and translated.
+bool previewOcrPictures(QQuickWindow* window, capture::CaptureOcr& reader, const QDir& out)
+{
+    const auto drawn = [window](QSize size, int fontPx, const QString& text) {
+        const double dpr = window->devicePixelRatio();
+        QImage image(size * dpr, QImage::Format_RGB32);
+        image.fill(Qt::white);
+        QPainter painter(&image);
+        QFont font = QGuiApplication::font();
+        font.setPixelSize(qRound(fontPx * dpr));
+        painter.setFont(font);
+        painter.setPen(QColor(30, 30, 30));
+        const int margin = qRound(16 * dpr);
+        painter.drawText(image.rect().adjusted(margin, margin, -margin, -margin), Qt::TextWordWrap, text);
+        return image;
+    };
+    const QString notice = u"会议改到周四下午三点，地点不变，还是三楼的大会议室。请各组提前把本月的进度表发给李老师，"
+                           u"表里写清楚已经完成的部分、正在做的部分，以及需要别人配合的地方。\n"
+                           u"没有时间参加的同事，请在周三下班前说一声，会后会把记录发到群里。\n"
+                           u"The projector in that room takes HDMI and USB-C. Please bring your own adapter if you need another one."_s;
+    const struct {
+        QString name;
+        QSize size;
+        int fontPx;
+        QString text;
+        bool over;
+    } shapes[] {
+        {u"wide"_s, {908, 190}, 16, notice, true},
+        {u"line"_s, {900, 52}, 16, u"订单已发出，预计周五送达；如有问题，请在订单页面联系店家，我们会尽快回复你。"_s, true},
+        {u"small"_s, {420, 110}, 16, u"取件码 4-2-3087，请在今天 21:00 前到东门快递柜领取。"_s, false},
+        {u"tall"_s, {420, 620}, 18, notice + u"\n\n"_s + notice, false},
+        {u"screen"_s, {1900, 1000}, 22, notice + u"\n\n"_s + notice, false},
+    };
+    auto* words = window->findChild<QObject*>(u"ocrWords"_s);
+    auto* view = window->findChild<QQuickItem*>(u"ocrPictureView"_s);
+    auto* translate = window->findChild<QObject*>(u"translateWords"_s);
+    if (!words || !view || !translate) {
+        say(u"FAIL: parts of the window are missing"_s);
+        return false;
+    }
+    bool all = true;
+    for (const auto& shape : shapes) {
+        reader.read(drawn(shape.size, shape.fontPx, shape.text), window->devicePixelRatio());
+        QElapsedTimer reading;
+        for (reading.start(); reader.busy() && reading.elapsed() < 20'000;)
+            pump(30);
+        settle(window);
+        const QPointF corner = window->property("pictureCorner").toPointF();
+        const double scale = view->property("scale").toDouble();
+        const bool over = window->property("stacked").toBool();
+        const bool right = !reader.busy() && !reader.text().isEmpty() && over == shape.over && (corner.x() >= 0) == (over && scale > 0.9999);
+        say(u"%1 %2x%3: %4, shown at %5 %, window %6x%7, corner %8,%9, %10 characters -> %11"_s.arg(shape.name).arg(shape.size.width())
+                .arg(shape.size.height()).arg(over ? u"over the words"_s : u"beside the words"_s).arg(scale * 100, 0, 'f', 0)
+                .arg(window->width()).arg(window->height()).arg(corner.x()).arg(corner.y()).arg(reader.text().size())
+                .arg(right ? u"ok"_s : u"FAIL"_s));
+        all = saveGrab(window, out.filePath(u"ocr-picture-%1.png"_s.arg(shape.name))) && right && all;
+        if (shape.name != u"wide")
+            continue;
+        QMetaObject::invokeMethod(words, "select", Q_ARG(int, 2), Q_ARG(int, 40));
+        settle(window);
+        all = saveGrab(window, out.filePath(u"ocr-picture-wide-selected.png"_s)) && all;
+        QMetaObject::invokeMethod(words, "deselect");
+        int ticket = 0;
+        const auto asked = QObject::connect(&reader, &capture::CaptureOcr::translateRequested, &reader, [&](const QString&, int t) { ticket = t; });
+        QMetaObject::invokeMethod(translate, "clicked");
+        reader.setTranslation(ticket, capture::CaptureOcr::Translated::Done,
+            u"The meeting has moved to Thursday at 3 pm, in the same large room on the third floor.\nIf you cannot come, please say so before the end of Wednesday."_s);
+        QObject::disconnect(asked);
+        settle(window);
+        all = saveGrab(window, out.filePath(u"ocr-picture-wide-translated.png"_s)) && reader.translationShown() && all;
+        reader.closeTranslation();
+    }
+    return all;
+}
+
 int runOcr(const QStringList& args)
 {
     const QDir out(valueAfter(args, kOcrFlag));
     QTranslator translator;
-    if (args.contains(u"--english"_s) && translator.load(u":/i18n/capture_en.qm"_s))
+    if ((args.contains(u"--english"_s) && translator.load(u":/i18n/capture_en.qm"_s))
+        || (args.contains(u"--russian"_s) && translator.load(u":/i18n/capture_ru.qm"_s)))
         QCoreApplication::installTranslator(&translator);
     ocr::setComponentsRoot(out.filePath(u"components"_s));
-    capture::CaptureOcr::setProgramFolder(out.filePath(u"no-bundled-copy"_s));
+    // --pictures reads with what is in this build's own folder; the others have no reader.
+    const bool pictures = args.contains(u"--pictures"_s);
+    capture::CaptureOcr::setProgramFolder(pictures ? QCoreApplication::applicationDirPath() : out.filePath(u"no-bundled-copy"_s));
     capture::CaptureOcr reader;
     WindowFrame frame(false);
     QQmlApplicationEngine engine;
@@ -929,6 +1009,11 @@ int runOcr(const QStringList& args)
         {u"ocr"_s, QVariant::fromValue(&reader)}, {u"frame"_s, QVariant::fromValue(&frame)}}));
     if (!window) { say(component.errorString()); return 3; }
     frame.setWindow(window);
+    if (pictures) {
+        showOffScreen(window);
+        settle(window);
+        return finish(window, previewOcrPictures(window, reader, out));
+    }
     // --translation: 翻译's part under the words (#191) in its states, ocr-translation-<state>.png.
     if (args.contains(u"--translation"_s)) {
         using Translated = capture::CaptureOcr::Translated;

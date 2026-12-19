@@ -15,9 +15,10 @@ import WinShun
 // at least. Esc or ✕ closes the window; so does Ctrl+C with
 // nothing selected, all the words copied (Ctrl+Enter: the selection, else all).
 //
-// Words read from a picture have it at their left (原图对照, the header's
-// button puts it away; kept for next time): fitted, Ctrl+wheel or its
-// percentage makes it larger. The two go together (CaptureOcr, OcrTextMap):
+// Words read from a picture have it at their left, or over them when it is
+// wide and would be small there (GitHub #779): the way that shows it larger
+// (原图对照, the header's button puts it away; kept for next time). Fitted,
+// Ctrl+wheel or its percentage makes it larger. The two go together (CaptureOcr, OcrTextMap):
 // what is selected in the words is marked on the picture, and a drag over
 // the picture's words selects them at the right, as in a text: a double
 // click a word, Shift+click up to there. Ctrl+C then copies the selection.
@@ -41,15 +42,34 @@ Window {
     readonly property int pictureMargin: 12
     // Its part of the window: as wide and as high as the picture where that
     // is neither cramped nor a window too large to stand beside a capture.
-    readonly property int pictureWidth: pictureShown
-        ? Math.round(Math.max(240, Math.min(520, natural.width))) + 2 * pictureMargin : 0
+    readonly property size roomBeside: Qt.size(520, 516 - 2 * pictureMargin)
+    readonly property size roomOver: Qt.size(Math.min(936, Math.max(400, Screen.width - 64)), Math.min(320, Screen.height * 0.4))
+    function fitted(room: size): real {
+        return Math.min(1, room.width / Math.max(1, natural.width), room.height / Math.max(1, natural.height))
+    }
+    // Over the words only where that shows it clearly larger, as with a line
+    // or a few across the screen; else beside them, where more of both is in
+    // sight (a whole screen's picture is small either way).
+    readonly property bool stacked: pictureShown && fitted(roomOver) > 1.3 * fitted(roomBeside)
+    readonly property int pictureWidth: !pictureShown ? 0
+        : stacked ? Math.ceil(natural.width * fitted(roomOver)) + 2 * pictureMargin
+        : Math.round(Math.max(240, Math.min(roomBeside.width, natural.width))) + 2 * pictureMargin
+    readonly property int pictureHeight: !pictureShown ? 0
+        : stacked ? Math.ceil(natural.height * fitted(roomOver)) + 2 * pictureMargin
+        : Math.min(roomBeside.height, Math.round(natural.height)) + 2 * pictureMargin
+    // Where the picture's corner is in the window when it is over the words in
+    // its own size: the window can then stand so that it does not move from
+    // where it was on the screen (CaptureApp::placeOcr). Else (-1, -1).
+    readonly property point pictureCorner: stacked && view.scale > 0.9999 && view.zoom === 0
+        ? Qt.point(view.x + picture.x, header.height + view.y + picture.y) : Qt.point(-1, -1)
     // As high as its words (three lines at least, then they scroll), or as the picture beside them.
     readonly property int wordsMargin: 12
+    readonly property int wordsMost: !pictureShown ? 436 : !stacked ? 516
+        : Math.max(84, Math.min(280, Screen.height * 0.9 - header.height - pictureHeight - (ocr.translationShown ? translationHeight : 0)))
     readonly property int wordsHeight: flick.visible
-        ? Math.max(84, Math.min(pictureShown ? 516 : 436, Math.ceil(words.contentHeight) + 2 * wordsMargin))
+        ? Math.max(84, Math.min(wordsMost, Math.ceil(words.contentHeight) + 2 * wordsMargin))
         : window.ocr.needsPackage ? 132 : 84
-    readonly property int plainHeight: header.height
-        + Math.max(wordsHeight, pictureShown ? Math.min(516, Math.round(natural.height) + 2 * pictureMargin) : 0)
+    readonly property int plainHeight: header.height + (stacked ? pictureHeight + wordsHeight : Math.max(wordsHeight, pictureHeight))
     // The bar's buttons in a row (wider in English), and no narrower than a line of words reads well.
     readonly property int wordsWidth: Math.max(400, actions.x + actions.width + 16 + tools.width + 8)
     // What is selected in the words, on the picture: its pixels, a box a line's part.
@@ -69,7 +89,7 @@ Window {
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
     color: Theme.backdrop && SystemTheme.materials ? "transparent" : Theme.background
     title: qsTr("识别结果") // Qt adds " - Win顺"
-    width: wordsWidth + pictureWidth
+    width: stacked ? Math.max(wordsWidth, pictureWidth) : wordsWidth + pictureWidth
     height: ocr.translationShown ? plainHeight + translationHeight : plainHeight
 
     readonly property int translationHeight: 200
@@ -483,9 +503,9 @@ Window {
     Item {
         id: picturePart
         objectName: "ocrPicturePart"
-        anchors.top: header.bottom
-        anchors.bottom: parent.bottom
-        width: window.pictureWidth
+        y: header.height
+        width: window.stacked ? window.width : window.pictureWidth
+        height: window.stacked ? window.pictureHeight : window.height - header.height
         visible: window.pictureShown
 
         Flickable {
@@ -662,11 +682,13 @@ Window {
         }
 
         Hook { // the style's separator, between the picture and its words
-            anchors.right: parent.right
-            height: parent.height
-            width: Theme.edge(window.dpr)
+            readonly property real edge: Theme.edge(window.dpr)
+            x: window.stacked ? 0 : parent.width - edge
+            y: window.stacked ? parent.height - edge : 0
+            width: window.stacked ? parent.width : edge
+            height: window.stacked ? edge : parent.height
             part: Theme.separator
-            orientation: Qt.Vertical
+            orientation: window.stacked ? Qt.Horizontal : Qt.Vertical
             dpr: window.dpr
         }
     }
@@ -676,7 +698,9 @@ Window {
     Item {
         id: field
         anchors.top: header.bottom
-        anchors.left: picturePart.right
+        anchors.topMargin: window.stacked ? window.pictureHeight : 0
+        anchors.left: parent.left
+        anchors.leftMargin: window.stacked ? 0 : window.pictureWidth
         anchors.right: parent.right
         anchors.bottom: translated.top
 

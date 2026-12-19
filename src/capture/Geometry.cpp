@@ -854,6 +854,12 @@ QPoint placeBeside(const QRect& anchor, QSize box, const QRect& area, int gap)
         clampStart(area.top() + (area.height() - box.height()) / 2, box.height(), area.top(), areaBottom));
 }
 
+QPoint placeOver(const QRect& anchor, QSize box, QPoint corner, const QRect& area)
+{
+    return QPoint(clampStart(anchor.left() - corner.x(), box.width(), area.left(), area.left() + area.width()),
+        clampStart(anchor.top() - corner.y(), box.height(), area.top(), area.top() + area.height()));
+}
+
 // ---- the Start menu ---------------------------------------------------------------
 
 namespace {
