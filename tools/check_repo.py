@@ -515,6 +515,32 @@ def theme_names_exist(repo):
                 yield f, line_of(code, m.start()), f"Theme.qml has no {m[1]}; one that only the styles have is Theme.tok(\"{m[1]}\", <what the others get>)"
 
 
+# What Qt 6.12's events have for QML (plugins.qmltypes) under the name this code gives them all.
+EVENT_MEMBERS = set("accepted angleDelta button buttons count device inverted isAutoRepeat key matches modifiers nativeScanCode phase pixelDelta"
+                    " point points position source text wasHeld x y".split())
+
+
+@rule
+def key_event_names_exist(repo):
+    """every event.<name> in QML is one Qt's events have there: another (C++'s nativeVirtualKey) is undefined, and says nothing"""
+    for f in repo.under("src/", ".qml"):
+        code = without_comments(repo.text(f))
+        for m in re.finditer(r"\bevent\.([A-Za-z]\w*)", code):
+            if m[1] not in EVENT_MEMBERS:
+                yield f, line_of(code, m.start()), f"a QML event has no {m[1]}"
+
+
+@rule
+def views_outlive_no_text(repo):
+    """no view kept of a text that is gone at the line's end: std::wstring_view host = unc::host(path.toStdWString())"""
+    made = r"\.(?:toStdWString|toStdString|toStdU16String|toUtf8|toLatin1|toLocal8Bit|LanguageTag)\(\)"
+    for ending in (".cpp", ".h"):
+        for f in repo.under("src/", ending):
+            code = without_comments(repo.text(f))
+            for m in re.finditer(r"\b(?:\w*string_view|QStringView|QByteArrayView)\s+(\w+)\s*[=({][^;{}]*?" + made, code):
+                yield f, line_of(code, m.start(1)), f"{m[1]} looks at a text that no longer exists: keep the text in a variable first"
+
+
 @rule
 def qml_processes_collect_at_once(repo):
     """a program with a QML engine calls qmlruntime::prepare() before it (Qt's incremental collector crashes when idle, #490)"""

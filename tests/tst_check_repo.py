@@ -45,6 +45,8 @@ BROKEN = {
     "translations-are-finished": [{"src/app/i18n/a.ts": '<translation type="unfinished"></translation>'}],
     "colours-come-from-the-theme": [{"src/app/qml/A.qml": 'Rectangle { color: "#FF0000" }'}],
     "theme-names-exist": [{"src/app/qml/Theme.qml": "QtObject {\n  readonly property color text: look.text\n}", "src/x-plugin/qml/A.qml": "Item { width: Theme.checkSize }"}],
+    "key-event-names-exist": [{"src/app/qml/A.qml": "Item { Keys.onPressed: event => go(event.nativeVirtualKey) }"}],
+    "views-outlive-no-text": [{"src/app/A.cpp": "const std::wstring_view host = unc::host(path.toStdWString());"}, {"src/app/A.cpp": "std::string_view name(text.toUtf8());"}],
     "qml-processes-collect-at-once": [{"src/x-plugin/XMain.cpp": "QGuiApplication app(argc, argv); QQmlApplicationEngine engine;"}],
 }
 
