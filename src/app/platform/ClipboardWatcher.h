@@ -61,8 +61,9 @@ struct ClipWrite {
 //
 // Skipped: what password managers and Windows mark as not for clipboard
 // history or monitoring (ExcludeClipboardContentFromMonitorProcessing,
-// CanIncludeInClipboardHistory = 0, Clipboard Viewer Ignore), copies from
-// the excluded programs, what this class wrote itself on this computer (see
+// CanIncludeInClipboardHistory = 0 but for Remote Desktop's, which puts it on
+// every copy (GitHub #788), Clipboard Viewer Ignore), copies from the
+// excluded programs, what this class wrote itself on this computer (see
 // ClipWrite::id), and text a remote-desktop sync garbled into the ANSI bytes
 // read as UTF-16 right after a copy (ClipMisread.h, GitHub #181).
 //

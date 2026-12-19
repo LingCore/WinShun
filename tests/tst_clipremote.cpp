@@ -16,6 +16,10 @@
 #include <QGuiApplication>
 #include <QFile>
 #include <QImage>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QProcess>
+#include <QTemporaryDir>
 #include <QTest>
 
 #include <atomic>
@@ -231,6 +235,21 @@ std::wstring ownMark()
     return found;
 }
 
+// This program as another one, by the name of its file: puts text and marks on
+// the clipboard and keeps them there until its input ends (runAsAnother).
+int copyAsAnother(const QStringList& args)
+{
+    Owner owner;
+    std::vector<std::pair<QString, QByteArray>> marks;
+    for (const QString& mark : args.mid(3))
+        marks.emplace_back(mark, QByteArray(4, '\0'));
+    owner.offerFormats(args.at(2), marks);
+    std::puts("copied");
+    std::fflush(stdout);
+    while (std::getchar() != EOF) { }
+    return 0;
+}
+
 bool onTheUsersStation()
 {
     wchar_t name[256] {};
@@ -331,6 +350,48 @@ private slots:
         QTest::qWait(1500);
         QCOMPARE(remote.asked(), asked); // no asking without end
         QVERIFY(heard.texts().isEmpty());
+    }
+
+    // Remote Desktop, at both its ends, marks every copy it brings across as
+    // not for the clipboard history, whatever the program over there said
+    // (GitHub #788, #694): nothing copied there was recorded here, nor the
+    // other way. From any other program the mark is its own wish, and a
+    // password manager's second mark comes across and still counts.
+    void remoteDesktopsMarkIsNotTheProgramsWish_data()
+    {
+        QTest::addColumn<QString>("program");
+        QTest::addColumn<QStringList>("marks");
+        QTest::addColumn<QString>("outcome");
+        const QStringList history {u"CanIncludeInClipboardHistory"_s, u"CanUploadToCloudClipboard"_s};
+        QTest::newRow("from there") << u"mstsc.exe"_s << history << u"captured"_s;
+        QTest::newRow("in the session") << u"rdpclip.exe"_s << history << u"captured"_s;
+        QTest::newRow("a password, from there") << u"mstsc.exe"_s
+                                                << (history + QStringList {u"ExcludeClipboardContentFromMonitorProcessing"_s})
+                                                << u"monitoring-excluded"_s;
+        QTest::newRow("another program") << u"vault.exe"_s << history << u"history-excluded"_s;
+    }
+    void remoteDesktopsMarkIsNotTheProgramsWish()
+    {
+        QFETCH(QString, program);
+        QFETCH(QStringList, marks);
+        QFETCH(QString, outcome);
+        QTemporaryDir dir;
+        QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), dir.filePath(program)));
+        Heard heard;
+        ClipboardWatcher watcher({true}, heard.callbacks());
+        QTRY_VERIFY(watcher.listening());
+
+        QProcess other;
+        other.start(dir.filePath(program), QStringList {u"--copy"_s, u"copied over there"_s} + marks);
+        QVERIFY(other.waitForStarted());
+        QTRY_VERIFY_WITH_TIMEOUT(other.canReadLine(), 10000);
+        const auto last = [&] {
+            return watcher.diagnosticStatus()[u"recent_reads"_s].toArray().last().toObject()[u"outcome"_s].toString();
+        };
+        QTRY_COMPARE_WITH_TIMEOUT(last(), outcome, 5000);
+        QTRY_COMPARE(heard.texts(), outcome == u"captured"_s ? QStringList {u"copied over there"_s} : QStringList {});
+        other.closeWriteChannel();
+        QVERIFY(other.waitForFinished(10000));
     }
 
     // The other computer's Win顺 pastes from its history: its mark comes
@@ -523,6 +584,8 @@ int main(int argc, char** argv)
         return runOnOwnStation();
     qputenv("QT_QPA_PLATFORM", "offscreen"); // no window: only the fonts a text document wants
     QGuiApplication app(argc, argv);
+    if (app.arguments().value(1) == u"--copy"_s)
+        return copyAsAnother(app.arguments());
     ClipRemoteTest test;
     return QTest::qExec(&test, argc, argv);
 }

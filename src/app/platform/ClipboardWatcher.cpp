@@ -651,6 +651,19 @@ QStringView appName(QStringView exe)
     return exe.endsWith(u".exe", Qt::CaseInsensitive) ? exe.chopped(4) : exe;
 }
 
+// Windows' own Remote Desktop: its windows on this side (Hyper-V's too), and
+// the program that puts copies on the clipboard inside a session. Both write
+// CanIncludeInClipboardHistory = 0 beside every copy they bring across, and
+// leave out what the program over there had put there (seen in rdpclip.exe and
+// mstscax.dll 10.0.26100): from them it says nothing about the copy. The marks
+// password managers add for clipboard monitors are not among those left out.
+bool isRemoteDesktop(QStringView exe)
+{
+    constexpr std::array names {"mstsc"_L1, "msrdc"_L1, "rdpclip"_L1, "vmconnect"_L1, "RDCMan"_L1};
+    return std::ranges::any_of(
+        names, [name = appName(exe)](QLatin1StringView each) { return name.compare(each, Qt::CaseInsensitive) == 0; });
+}
+
 // The formats `nameOf` keeps, in the order the program put them (the
 // clipboard is open); none if one is too big, or all of them more than
 // kMaxObjectBytes: some of them might paste as something else.
@@ -1301,7 +1314,10 @@ void ClipboardWatcher::read()
         DWORD value = 1;
         if (flag.size() >= static_cast<qsizetype>(sizeof value))
             std::memcpy(&value, flag.constData(), sizeof value);
-        if (value == 0 && !testCopy) {
+        const bool remoteDesktop = value == 0 && fromOwner && isRemoteDesktop(sourceExe);
+        if (remoteDesktop)
+            diagnostic[u"remote_desktop"_s] = true;
+        if (value == 0 && !testCopy && !remoteDesktop) {
             diagnostic[u"outcome"_s] = u"history-excluded"_s;
             // This flag alone (a password manager's copy has the monitoring
             // one too and left above): who wrote the copy and with which
