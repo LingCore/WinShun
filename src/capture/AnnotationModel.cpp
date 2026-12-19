@@ -1679,6 +1679,13 @@ bool AnnotationModel::pressSecond(QPoint p, Qt::KeyboardModifiers modifiers)
         return true;
     }
     d->reopenWords = false;
+    // Shift beside the selection, nothing drawn there: the session outlines
+    // the element under it and adds that, whatever is taken up (GitHub #776).
+    if (!m_editor && (modifiers & Qt::ShiftModifier) && !room().contains(p) && !itemAt(p) && !onSelected(p)) {
+        m_picked.clear();
+        sync();
+        return false;
+    }
     if (m_erasing) {
         startErase(p);
         sync();

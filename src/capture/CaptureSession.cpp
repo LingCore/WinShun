@@ -541,7 +541,9 @@ void CaptureSession::syncAnnotation()
         }
         if (m_annot.active())
             m_annot.setSelection(m_selection.rect);
-    } else if (m_annot.active() && !m_parked && !m_annot.hasItems()) {
+    } else if (m_annot.active() && !m_parked && !m_annot.hasItems() && !(m_phase == Phase::Pressed && m_previous.screen >= 0)) {
+        // (A press beside the selection may be a click that only makes it
+        // larger: the tool in hand would be put down by it, #776.)
         retireAnnotation();
     }
     // The codes in it are looked for once it holds still; a region picked for one purpose has no use for them.
@@ -1319,6 +1321,15 @@ void CaptureSession::pointerMove(int screen, QPoint p, Qt::KeyboardModifiers mod
             m_pressShift = false;
             m_phase = Phase::Selected;
             showNotice(tr("已有标注：拖边框调整选区，Esc 放弃标注"));
+            break;
+        }
+        if (m_previous.screen >= 0 && (m_annot.tool() >= 0 || m_annot.erasing())) {
+            // Something in hand to draw with, so a drawing begun beside the
+            // selection (Shift for a square), not a new selection in its place.
+            m_selection = std::exchange(m_previous, {});
+            m_pressShift = false;
+            m_phase = Phase::Selected;
+            showNotice(AnnotationModel::tr("只能在选区里画"));
             break;
         }
         m_phase = Phase::Dragging;
