@@ -27,6 +27,7 @@
 #include <QStringList>
 #include <QTimer>
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -266,6 +267,8 @@ public:
 
     // Tests: the backoff delays multiplied by this (1 = the real ones).
     void setBackoffScale(double scale) { m_backoffScale = scale; }
+    // Tests: how long a crash counts (five minutes).
+    void setCrashWindow(std::chrono::milliseconds window) { m_crashWindow = window; }
     // Tests: requests still waiting for a reply in the resident session.
     int pendingRequestsForTests(const QString& id) const;
     static int backoffDelayMs(int step); // 1000, 5000, 30000, 30000 …
@@ -447,6 +450,7 @@ private:
     std::map<std::uint64_t, std::unique_ptr<CommandCall>> m_commandCalls;
     std::uint64_t m_nextCommandCall = std::uint64_t {1} << 40; // apart from the launcher's query ids
     double m_backoffScale = 1;
+    std::chrono::milliseconds m_crashWindow = std::chrono::minutes(5); // three crashes in it: off
     bool m_shuttingDown = false;
     bool m_developerMode = false;
     ws::diagnostics::RepeatFilter m_logRepeats;

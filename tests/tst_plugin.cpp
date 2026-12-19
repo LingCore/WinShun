@@ -6861,6 +6861,26 @@ private slots:
         QCOMPARE(Host::backoffDelayMs(5), 30000);
     }
 
+    // Crashes far apart (GitHub #791): each waits the shortest time. The waits
+    // grew for as long as Win顺 ran, for a plugin no query goes to: the
+    // screenshot's third crash of the day left its hotkey dead for 30 s.
+    void crashesFarApartWaitTheShortestTime()
+    {
+        Fixture f;
+        f.host->setCrashWindow(std::chrono::milliseconds(50));
+        Spec spec;
+        spec.args = {u"--crash"_s, u"1"_s};
+        QVERIFY(!f.install(spec).isEmpty());
+        for (std::size_t crash = 1; crash <= 4; ++crash) {
+            QVERIFY(f.host->query(u"fk %1"_s.arg(crash), Scope::All, crash));
+            QVERIFY(QTest::qWaitFor([&] { return f.restarts.size() == crash; }, 5000));
+            QCOMPARE(f.restarts.back(), 1000);
+            QVERIFY(QTest::qWaitFor([&] { return f.host->state(u"test.fake"_s).status != Host::State::Status::Backoff; }, 5000));
+            QTest::qWait(100); // out of the window
+        }
+        QVERIFY(f.disabled.empty());
+    }
+
     // A start Windows refuses (error 5): the runner looks at who refused and
     // the card says it in words, not "连续崩溃" (2026-11-30: a reporter's
     // screenshot plugin refused at every start, a security program's doing,

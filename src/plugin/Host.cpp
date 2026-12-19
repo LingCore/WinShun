@@ -34,8 +34,7 @@ namespace ws::plugin {
 
 namespace {
 
-constexpr qint64 kCrashWindowMs = 5 * 60 * 1000; // three crashes in it: off
-constexpr int kCrashesToDisable = 3;
+constexpr int kCrashesToDisable = 3; // in m_crashWindow
 constexpr int kTimeoutsToRestart = 3; // a resident plugin that misses three in a row is hung
 constexpr int kShutdownGraceMs = 2000;
 constexpr qint64 kLogRotateBytes = 1 << 20;
@@ -1838,12 +1837,12 @@ void Host::crashed(Plugin& p, const QString& why)
     p.error = why;
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     p.crashTimes.push_back(now);
-    p.crashTimes.removeIf([now](qint64 t) { return now - t > kCrashWindowMs; });
+    p.crashTimes.removeIf([now, window = m_crashWindow.count()](qint64 t) { return now - t > window; });
     if (p.crashTimes.size() >= kCrashesToDisable) {
         p.disabledByCrashes = true;
         p.phase = Plugin::Phase::Stopped;
         const QString reason = disabledReason(p);
-        log(u"%1: %2 分钟内%3 %4 次，已停用"_s.arg(p.id).arg(kCrashWindowMs / 60000)
+        log(u"%1: %2 分钟内%3 %4 次，已停用"_s.arg(p.id).arg(std::chrono::duration_cast<std::chrono::minutes>(m_crashWindow).count())
                 .arg(p.startFailed ? u"启动失败"_s : u"崩溃"_s).arg(p.crashTimes.size()));
         if (p.pending) {
             emit queryFailed(p.pending->queryId, p.id, reason);
@@ -1856,6 +1855,8 @@ void Host::crashed(Plugin& p, const QString& why)
         return;
     }
     failCommandCalls(p.id, why);
+    if (p.crashTimes.size() == 1)
+        p.backoffStep = 0; // none before it for five minutes: the waits start again (a query answered is not the only sign of health, GitHub #791)
     const int delay = backoffDelayMs(p.backoffStep++);
     p.phase = Plugin::Phase::Backoff;
     p.backoff.start(static_cast<int>(delay * m_backoffScale));
@@ -2740,7 +2741,7 @@ Host::State Host::state(const QString& id) const
     s.report = p.report;
     s.elevated = p.elevated && (p.phase == Plugin::Phase::Starting || p.phase == Plugin::Phase::Ready);
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    s.crashes = static_cast<int>(std::count_if(p.crashTimes.begin(), p.crashTimes.end(), [now](qint64 t) { return now - t <= kCrashWindowMs; }));
+    s.crashes = static_cast<int>(std::count_if(p.crashTimes.begin(), p.crashTimes.end(), [now, window = m_crashWindow.count()](qint64 t) { return now - t <= window; }));
     if (p.disabledByCrashes)
         s.status = State::Status::Crashed;
     else if (p.phase == Plugin::Phase::Backoff)
