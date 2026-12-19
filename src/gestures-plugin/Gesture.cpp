@@ -2253,6 +2253,20 @@ bool chordSet(const std::vector<Rule>& rules, MouseButton held, Context context)
         [&](MouseButton second) { return second != held && chordMatches(rules, "", second, context); });
 }
 
+// Whether the wheel does something there while `held` is held: also with keys, which may be pressed after it.
+bool wheelSet(const std::vector<Rule>& rules, MouseButton held, Context context)
+{
+    context.button = held;
+    for (Modifiers keys = 0; keys <= (kModCtrl | kModAlt | kModShift); ++keys) {
+        context.modifiers = keys;
+        for (const std::string_view on : {kWheelUp, kWheelDown}) {
+            if (const Rule* rule = match(rules, on, context); rule && rule->action.kind != Action::Kind::Nothing)
+                return true;
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 bool GestureSession::wantsTriggerCheck(MouseButton btn, const std::vector<MouseButton>& enabledButtons, bool activeStillDown) const
@@ -2287,6 +2301,7 @@ SessionResult GestureSession::onButtonDown(MouseButton btn, int x, int y, int st
         m_startDistance = std::max(startDistance, 1);
         m_wheelDelta = 0;
         m_chordsSet = chordSet(settings.rules, btn, context);
+        m_wheelSet = wheelSet(settings.rules, btn, context);
         m_recognizer.reset(x, y, stroke);
         res.startHoldTimer = true;
         res.swallow = true;
@@ -2398,6 +2413,7 @@ SessionResult GestureSession::onMove(int x, int y)
             // Held still, then moved: an ordinary drag. This move is held
             // back, so the press goes through where it was.
             m_state = State::Through;
+            res.stopHoldTimer = true;
             res.event = SessionResult::Event::PressThrough;
             res.button = m_activeButton;
             res.swallow = true;
@@ -2463,13 +2479,23 @@ SessionResult GestureSession::onHoldTimer()
 {
     SessionResult res;
     res.stopHoldTimer = true;
-    if (m_state != State::Pressed)
+    if (m_state != State::Pressed && m_state != State::Held)
         return res;
     // A chord set for this button: holding still is how one waits to press
     // the second (GitHub #436: past the hold time a side button went
     // through, and the browser went back).
     if (m_chordsSet) {
         m_state = State::Held;
+        return res;
+    }
+    // The wheel set for it: the finger is not on it yet after the hold time,
+    // and the press had gone through with the wheel after it (GitHub #769).
+    // It is by default, so not for good as with a chord: a program that does
+    // something while its button is held still gets it, a little later.
+    if (m_wheelSet && m_state == State::Pressed) {
+        m_state = State::Held;
+        res.startHoldTimer = true;
+        res.longHold = true;
         return res;
     }
     m_state = State::Through;
@@ -2500,6 +2526,7 @@ void GestureSession::reset()
     m_swallowedButtons = 0;
     m_wheelDelta = 0;
     m_chordsSet = false;
+    m_wheelSet = false;
 }
 
 void WindowDrag::press(int x, int y, int startDistance) noexcept

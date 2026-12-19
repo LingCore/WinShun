@@ -549,6 +549,7 @@ struct SessionResult {
     bool swallow = false; // hook should return 1
     bool startHoldTimer = false;
     bool stopHoldTimer = false;
+    bool longHold = false; // the hold timer started is the second, longer one (onHoldTimer())
     bool resetScreenWatches = false;
     bool watchScreen = false;
     bool cancelBefore = false; // cancel an earlier stale or gesturing session before proceeding
@@ -568,8 +569,9 @@ struct SessionResult {
 // release and repeat rockers), wheel gestures, and Esc / unmatched-left cancel.
 class GestureSession {
 public:
-    // Held: still past the hold time with a chord set for the button: it
-    // waits for the second button, and goes through once the pointer moves.
+    // Held: still past the hold time with a chord or the wheel set for the
+    // button: it waits for the second button, or a while for the wheel, and
+    // goes through once the pointer moves.
     enum class State { Idle, Pressed, Held, Gesturing, Wheeling, Rocked, Through, Canceled };
 
     State state() const { return m_state; }
@@ -600,6 +602,7 @@ private:
     int m_startDistance = 6;
     int m_wheelDelta = 0;
     bool m_chordsSet = false; // a chord is set for the button pressed, there: held still, it waits (State::Held)
+    bool m_wheelSet = false; // ... the wheel is: it waits too, though not for good (SessionResult::longHold)
     Recognizer m_recognizer;
 };
 

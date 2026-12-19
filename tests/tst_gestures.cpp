@@ -1665,10 +1665,12 @@ private slots:
             QCOMPARE(s.state(), GestureSession::State::Idle);
         }
 
-        // 2. Hold-still pass-through (350ms) for a button with no chord set (Middle: autoscroll, push-to-talk).
+        // 2. Hold-still pass-through for a button with no chord set (Middle: autoscroll, push-to-talk),
+        //    after the longer wait as the wheel is set for it (wheelAfterAPauseIsStillTheGestures).
         {
             GestureSession s;
             QVERIFY(s.onButtonDown(MouseButton::Middle, 100, 100, 6, 24, true, settings, ctx).swallow);
+            QVERIFY(s.onHoldTimer().longHold);
             auto hold = s.onHoldTimer();
             QCOMPARE(hold.event, SessionResult::Event::PressThrough);
             QCOMPARE(hold.button, MouseButton::Middle);
@@ -1724,6 +1726,7 @@ private slots:
             Context game;
             game.program = L"game.exe";
             QVERIFY(s.onButtonDown(MouseButton::X1, 100, 100, 6, 24, true, quiet, game).swallow);
+            QVERIFY(s.onHoldTimer().longHold); // ... once the wheel has had its time
             QCOMPARE(s.onHoldTimer().event, SessionResult::Event::PressThrough);
             QVERIFY(!s.onButtonUp(MouseButton::X1, 100, 100).swallow);
         }
@@ -1883,6 +1886,70 @@ private slots:
             auto mUp = s.onButtonUp(MouseButton::Middle, 100, 100);
             QVERIFY(mUp.swallow);
             QCOMPARE(mUp.event, SessionResult::Event::None);
+        }
+    }
+
+    // GitHub #769: the button pressed, a moment's pause, then the wheel. The
+    // press had gone through to the program by then, and the wheel with it,
+    // unless the pointer had moved a little first.
+    void wheelAfterAPauseIsStillTheGestures()
+    {
+        Settings settings;
+        settings.buttons = {MouseButton::Right};
+        settings.rules = defaultRules(); // the wheel: the tab before, the next one
+        const Context ctx {.zone = Zone::Anywhere, .selection = false, .program = L"wps.exe", .button = MouseButton::Right};
+        const auto held = [&](GestureSession& s) {
+            QVERIFY(s.onButtonDown(MouseButton::Right, 100, 100, 6, 24, true, settings, ctx).swallow);
+            const auto still = s.onHoldTimer();
+            QCOMPARE(still.event, SessionResult::Event::None); // not to the program yet
+            QVERIFY(still.stopHoldTimer && still.startHoldTimer && still.longHold); // a while longer
+            QCOMPARE(s.state(), GestureSession::State::Held);
+        };
+        {
+            GestureSession s;
+            held(s);
+            const auto wheel = s.onWheel(-WHEEL_DELTA, true, settings, ctx);
+            QVERIFY(wheel.swallow && wheel.stopHoldTimer);
+            QCOMPARE(wheel.event, SessionResult::Event::Wheel);
+            QVERIFY(!s.onHoldTimer().startHoldTimer); // one already on its way: nothing
+            const auto up = s.onButtonUp(MouseButton::Right, 100, 100);
+            QVERIFY(up.swallow);
+            QCOMPARE(up.event, SessionResult::Event::None); // no menu
+        }
+        {
+            // Moved instead: the drag it always was after a pause.
+            GestureSession s;
+            held(s);
+            const auto move = s.onMove(120, 100);
+            QCOMPARE(move.event, SessionResult::Event::PressThrough);
+            QVERIFY(move.stopHoldTimer);
+            QCOMPARE(s.state(), GestureSession::State::Through);
+        }
+        {
+            // Neither: the program gets its press, for what it does with one held.
+            GestureSession s;
+            held(s);
+            const auto through = s.onHoldTimer();
+            QCOMPARE(through.event, SessionResult::Event::PressThrough);
+            QVERIFY(through.stopHoldTimer && !through.startHoldTimer);
+            QCOMPARE(s.state(), GestureSession::State::Through);
+        }
+        {
+            // No wheel set in this program: at the first timer, as ever.
+            for (Rule& r : settings.rules) {
+                if (triggerKind(r.on) == TriggerKind::Wheel)
+                    r.apps = {L"chrome.exe"};
+            }
+            GestureSession s;
+            QVERIFY(s.onButtonDown(MouseButton::Right, 100, 100, 6, 24, true, settings, ctx).swallow);
+            QCOMPARE(s.onHoldTimer().event, SessionResult::Event::PressThrough);
+        }
+        {
+            // Only with Ctrl: it may be pressed after the button, so this waits too.
+            settings.rules.back().on = "ctrl:wheel:down";
+            settings.rules.back().apps = {L"wps.exe"};
+            GestureSession s;
+            held(s);
         }
     }
 

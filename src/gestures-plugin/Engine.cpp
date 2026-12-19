@@ -22,6 +22,7 @@ constexpr WORD kMaskKey = 0xE8; // unassigned VK: breaks bare Alt/Win/Shift rele
 constexpr ULONG_PTR kTouchMask = 0xFFFFFF00; // mouse messages made from touch or a pen
 constexpr ULONG_PTR kTouchSignature = 0xFF515700;
 constexpr UINT kHoldMs = 350; // held still this long: the press goes through
+constexpr UINT kWheelHoldMs = 850; // ... this much longer where the wheel is set for it (SessionResult::longHold, #769)
 constexpr int kStartDistance = 6; // logical pixels moved: a gesture
 constexpr int kStroke = 24; // logical pixels along a direction: it counts
 constexpr UINT kSelectionWaitMs = 250; // let go before the selection is known: waited for this long at most
@@ -850,7 +851,7 @@ void Engine::applySessionResult(const SessionResult& res, POINT at, Modifiers wh
     if (res.cancelBefore)
         ::PostMessageW(m_window, kCancel, 0, 0);
     if (res.startHoldTimer)
-        m_holdTimer = ::SetTimer(nullptr, 0, kHoldMs, nullptr);
+        m_holdTimer = ::SetTimer(nullptr, 0, res.longHold ? kWheelHoldMs : kHoldMs, nullptr);
     if (res.startBeforeMove) {
         auto* payload = new StartPayload {m_down, m_under, res.button, m_modifiers};
         if (!::PostMessageW(m_window, kStart, 0, reinterpret_cast<LPARAM>(payload)))
