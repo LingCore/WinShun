@@ -1927,6 +1927,8 @@ private slots:
         QCOMPARE(QDir::cleanPath(result.value(u"cwd"_s).toString()), QDir::cleanPath(working));
         QCOMPARE(result.value(u"arguments"_s).toArray().last().toString(), query);
         qInfo() << "Launched by" << result.value(u"parent"_s).toString() << "with the requested arguments and folder";
+        file.close();
+        QTRY_VERIFY_WITH_TIMEOUT(temporary.remove(), 5000); // once the program has quit
     }
 
     // No working folder given: the program's own, as when its file is opened,
@@ -1987,6 +1989,8 @@ private slots:
         QVERIFY(written.open(QIODevice::ReadOnly));
         const QString cwd = QJsonDocument::fromJson(written.readAll()).object().value(u"cwd"_s).toString();
         QCOMPARE(QDir::cleanPath(cwd).toLower(), QDir::cleanPath(temporary.filePath(expected)).toLower());
+        written.close();
+        QTRY_VERIFY_WITH_TIMEOUT(temporary.remove(), 5000); // once the program has quit
     }
 
     // Elevated, with Secondary Logon off (WINSHUN_TEST_NO_SECLOGON), a silent
