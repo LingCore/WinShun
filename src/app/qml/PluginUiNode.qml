@@ -1253,8 +1253,8 @@ Item {
                 Item {
                     id: chkBox
                     anchors.verticalCenter: parent.verticalCenter
-                    width: Theme.checkSize
-                    height: Theme.checkSize
+                    width: Theme.tok("checkSize", 18)
+                    height: width
 
                     Hook {
                         anchors.fill: parent

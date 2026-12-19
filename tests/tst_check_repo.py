@@ -44,6 +44,7 @@ BROKEN = {
     "translated-text-has-no-backslash": [{"src/app/qml/A.qml": 'Text { text: qsTr("如 D:\\\\Work") }'}],
     "translations-are-finished": [{"src/app/i18n/a.ts": '<translation type="unfinished"></translation>'}],
     "colours-come-from-the-theme": [{"src/app/qml/A.qml": 'Rectangle { color: "#FF0000" }'}],
+    "theme-names-exist": [{"src/app/qml/Theme.qml": "QtObject {\n  readonly property color text: look.text\n}", "src/x-plugin/qml/A.qml": "Item { width: Theme.checkSize }"}],
     "qml-processes-collect-at-once": [{"src/x-plugin/XMain.cpp": "QGuiApplication app(argc, argv); QQmlApplicationEngine engine;"}],
 }
 
@@ -63,6 +64,8 @@ FINE = {
     "white-stands-on-the-deep-accent": {"src/app/qml/A.qml": "Rectangle {\n  color: on ? Theme.accentFill : Theme.control\n  Text { color: Theme.accentText }\n}"},
     "qml-lines-do-not-run-together": {"src/app/qml/A.qml": "Item {\n  property var a: [\n    [1, 2],\n    [3, 4]\n  ]\n}"},
     "colours-come-from-the-theme": {"src/app/qml/themes/new/Look.qml": 'Item { property color a: "#112233" }'},
+    "theme-names-exist": {"src/app/qml/Theme.qml": "QtObject {\n  property list<real> sizes: []\n  function tok(name: string, fallback: var): var {}\n}",
+                          "src/app/qml/A.qml": "Item {\n  width: Theme.tok(\"checkSize\", 18) + Theme.sizes[0]\n  // Theme.gone\n}"},
 }
 
 

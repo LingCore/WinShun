@@ -68,7 +68,7 @@ QJsonObject sampleSettingsSpec()
   "subtitle": "插件设置",
   "icon": "ph:sliders-horizontal",
   "width": 720,
-  "height": 580,
+  "height": 700,
   "body": [
     {
       "type": "tabs",

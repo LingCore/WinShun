@@ -503,6 +503,19 @@ def colours_come_from_the_theme(repo):
 
 
 @rule
+def theme_names_exist(repo):
+    """every Theme.<name> in QML is one of Theme.qml's: QML takes another as undefined, a size of 0, and says so only at run time"""
+    if not repo.has("src/app/qml/Theme.qml"):
+        return
+    known = set(re.findall(r"\b(?:property\s+[\w<>.]+|function)\s+(\w+)", without_comments(repo.text("src/app/qml/Theme.qml"))))
+    for f in repo.under("src/", ".qml"):
+        code = without_comments(repo.text(f))
+        for m in re.finditer(r"\bTheme\.([a-z]\w*)", code):
+            if m[1] not in known:
+                yield f, line_of(code, m.start()), f"Theme.qml has no {m[1]}; one that only the styles have is Theme.tok(\"{m[1]}\", <what the others get>)"
+
+
+@rule
 def qml_processes_collect_at_once(repo):
     """a program with a QML engine calls qmlruntime::prepare() before it (Qt's incremental collector crashes when idle, #490)"""
     for f in repo.under("src/", ".cpp"):

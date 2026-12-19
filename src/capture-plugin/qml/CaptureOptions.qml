@@ -1088,7 +1088,7 @@ Column {
                             required property int index
                             readonly property var choices: modelData.withBack ? card.rightChoices : card.mouseChoices
                             readonly property string value: card.mouseValues[index]
-                            readonly property int current: choices.findIndex(c => c.value === value)
+                            readonly property int chosen: choices.findIndex(c => c.value === value)
 
                             title: modelData.title
 
@@ -1096,7 +1096,7 @@ Column {
                                 dpr: card.dpr
                                 id: pick
                                 implicitWidth: card.pickWidth
-                                text: mouseRow.current >= 0 ? mouseRow.choices[mouseRow.current].text : ""
+                                text: mouseRow.chosen >= 0 ? mouseRow.choices[mouseRow.chosen].text : ""
                                 trailingGlyph: String.fromCharCode(0xE70D) // ChevronDown
                                 onClicked: pickMenu.open = !pickMenu.open
                                 onVisibleChanged: if (!visible) pickMenu.open = false
@@ -1106,7 +1106,7 @@ Column {
                                     anchor: pick
                                     entries: mouseRow.choices.map((c, i) => ({
                                         text: c.text,
-                                        glyph: i === mouseRow.current ? String.fromCharCode(0xE73E) : "" // CheckMark
+                                        glyph: i === mouseRow.chosen ? String.fromCharCode(0xE73E) : "" // CheckMark
                                     }))
                                     onActivated: (i) => card.editor[mouseRow.modelData.prop] = mouseRow.choices[i].value
                                 }
