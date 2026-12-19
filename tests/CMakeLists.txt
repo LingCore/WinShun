@@ -167,6 +167,11 @@ winshun_test(tst_preferred LIBRARIES wscore)
 winshun_test(tst_panelcolumns SOURCES app/PanelColumns.cpp app/platform/IniStore.cpp INCLUDES app LIBRARIES wscore Qt6::Qml)
 
 winshun_test(tst_explorerview SOURCES app/platform/FolderViewHit.cpp INCLUDES app LIBRARIES oleacc oleaut32 ole32 user32)
+winshun_test(tst_explorerselection
+    SOURCES app/platform/ExplorerSelection.cpp app/platform/FileManagers.cpp app/platform/IniStore.cpp app/platform/FolderViewHit.cpp
+        app/platform/Integrity.cpp app/platform/Shell.cpp
+    INCLUDES app
+    LIBRARIES wscore Qt6::Gui ole32 oleaut32 oleacc shell32 shlwapi user32 advapi32 taskschd userenv)
 
 add_test(NAME tst_previewinteractions COMMAND WinShun --preview-results
     "${CMAKE_CURRENT_BINARY_DIR}/preview-interactions" --preview-interactions)

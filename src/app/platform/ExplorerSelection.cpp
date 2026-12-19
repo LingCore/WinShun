@@ -91,8 +91,22 @@ std::wstring nameOf(IShellItem* item, SIGDN kind)
     return name;
 }
 
-// The item with the focus rectangle when it is one of those selected (the one
-// last clicked or moved to), else the first selected.
+} // namespace
+
+// The count first, then Items, not GetSelection: the same thing in Windows' own
+// view, but 酷呆桌面 2 draws the desktop's icons itself and answers only these
+// two with what is picked there, the rest with the file last opened from it
+// (Items too while nothing is picked).
+ComPtr<IShellItemArray> selectionOf(IFolderView2* view)
+{
+    int count = 0;
+    ComPtr<IShellItemArray> selected;
+    if (FAILED(view->ItemCount(SVGIO_SELECTION, &count)) || count <= 0
+        || FAILED(view->Items(SVGIO_SELECTION, IID_PPV_ARGS(&selected))))
+        return nullptr;
+    return selected;
+}
+
 ComPtr<IShellItem> chosenIn(IFolderView2* view)
 {
     ComPtr<IShellItem> item;
@@ -107,14 +121,11 @@ ComPtr<IShellItem> chosenIn(IFolderView2* view)
         }
     }
     if (!item) {
-        ComPtr<IShellItemArray> selected;
-        if (view->GetSelection(FALSE, &selected) == S_OK && selected)
+        if (const ComPtr<IShellItemArray> selected = selectionOf(view))
             selected->GetItemAt(0, &item);
     }
     return item;
 }
-
-} // namespace
 
 std::optional<std::vector<std::wstring>> selectedFiles(HWND front)
 {
@@ -160,9 +171,8 @@ std::optional<std::vector<std::wstring>> selectedFiles(HWND front)
     if (!browser || FAILED(browser->QueryActiveShellView(&shellView)) || !shellView || FAILED(shellView.As(&view)))
         return std::nullopt;
     std::vector<std::wstring> files;
-    ComPtr<IShellItemArray> selected;
     DWORD count = 0;
-    if (view->GetSelection(FALSE, &selected) == S_OK && selected && SUCCEEDED(selected->GetCount(&count))) {
+    if (const ComPtr<IShellItemArray> selected = selectionOf(view.Get()); selected && SUCCEEDED(selected->GetCount(&count))) {
         for (DWORD i = 0; i < count && !limit.passed(); ++i) {
             ComPtr<IShellItem> item;
             if (FAILED(selected->GetItemAt(i, &item)))

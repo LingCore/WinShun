@@ -2,12 +2,24 @@
 
 #include <windows.h>
 
+#include <wrl/client.h>
+
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
+struct IFolderView2;
+struct IShellItem;
+struct IShellItemArray;
+
 namespace ws::explorerselection {
+
+// What is selected in a view of the shell's; null: nothing.
+Microsoft::WRL::ComPtr<IShellItemArray> selectionOf(IFolderView2* view);
+// The item with the focus rectangle when it is one of those selected (the one
+// last clicked or moved to), else the first selected.
+Microsoft::WRL::ComPtr<IShellItem> chosenIn(IFolderView2* view);
 
 struct Item {
     std::wstring path; // on disk; empty for what is not (a phone's files, the inside of a zip, 此电脑 on the desktop)
