@@ -35,6 +35,7 @@
 #include "WinShunUri.h"
 #include "platform/ComWorker.h"
 #include "platform/Credentials.h"
+#include "platform/DialogJump.h"
 #include "platform/DisplaySetup.h"
 #include "platform/SecuritySetup.h"
 #include "platform/ExternalPreview.h"
@@ -130,12 +131,7 @@ void App::holdPreviewKeys(unsigned keys)
 void App::applyQuickLook()
 {
     if (!m_settings.spacePreview && !m_externalPreview) {
-        if (m_quickLook) {
-            m_quickLook->close();
-            delete m_quickLook->preview()->window(); // before what it shows goes
-            m_quickLook.reset();
-            m_quickLookFrame.reset();
-        }
+        dropQuickLook();
         return;
     }
     if (m_quickLook) {
@@ -153,6 +149,33 @@ void App::applyQuickLook()
     connect(m_quickLook.get(), &QuickLook::openRequested, this, [](const QString& path) { shell::open(path); });
     // Queued: turning it off deletes the object that asks.
     connect(m_quickLook.get(), &QuickLook::turnOffRequested, this, &App::turnOffSpacePreview, Qt::QueuedConnection);
+}
+
+void App::dropQuickLook()
+{
+    if (!m_quickLook)
+        return;
+    m_quickLook->close();
+    delete m_quickLook->preview()->window(); // before what it shows goes
+    m_quickLook.reset();
+    m_quickLookFrame.reset();
+}
+
+// From File Explorer's crash on, Space and the bar by file dialogs were dead
+// for a user until their switches had been turned off and on again. Why, is
+// not known: killed, hung first, on a second desktop, Win顺 with the user's
+// rights or an administrator's, they lived on here. So what the switches do
+// is done for the user. A preview Arke asked for stays.
+void App::renewFolderWatch()
+{
+    qInfo() << "File Explorer started again: the preview, typing in folders and the file dialogs' bar made anew";
+    if (m_quickLook && !(m_quickLook->external() && m_quickLook->isShowing()))
+        dropQuickLook();
+    m_typing.reset();
+    applyTypeToSearch();
+    m_dialogJump.reset();
+    dropDialogBar();
+    applyDialogs();
 }
 
 void App::tellTypingPreview()

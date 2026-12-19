@@ -44,6 +44,8 @@ public:
     // of several selected, that one stays.
     void startAt(const std::wstring& path);
     void clear();
+    // read() found none because Explorer would not hand out its view.
+    bool unanswered() const { return m_unanswered; }
 
 private:
     struct Found;

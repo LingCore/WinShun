@@ -1524,6 +1524,7 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
             applyClipboardHotkeys();
             applyTaskbarHotkeys();
             applyWinKeyedHotkeys(); // ours, as the user chose them, if Explorer left them
+            renewFolderWatch();
         });
     };
     callbacks.commandReceived = [this](const QString& command) { handleCommand(command); };

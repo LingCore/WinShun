@@ -318,6 +318,16 @@ QString copyOnlyHint(ServiceDialogNav::Reach reach)
 
 } // namespace
 
+void App::dropDialogBar()
+{
+    if (!m_dialogBar)
+        return;
+    delete m_barWindow;
+    m_dialogBar.reset();
+    tellTypingDialog();
+    updateCompanions();
+}
+
 void App::applyDialogs()
 {
     if (m_settings.dialogBar && !m_dialogBar) {
@@ -390,11 +400,8 @@ void App::applyDialogs()
                 m_settingsEditor->setHistoryCount(
                     static_cast<int>(m_history->items().size()) + m_launcher->queryHistoryCount());
         });
-    } else if (!m_settings.dialogBar && m_dialogBar) {
-        delete m_barWindow;
-        m_dialogBar.reset();
-        tellTypingDialog();
-        updateCompanions();
+    } else if (!m_settings.dialogBar) {
+        dropDialogBar();
     }
     if (m_dialogBar) {
         m_dialogBar->setRecordHistory(m_settings.recordHistory);

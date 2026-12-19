@@ -1,5 +1,6 @@
 #include "QuickLook.h"
 
+#include "DiagnosticLog.h"
 #include "FilePreview.h"
 #include "PreviewPlacement.h"
 #include "platform/ComWorker.h"
@@ -42,6 +43,11 @@ constexpr auto kAfterKey = 30ms;
 // A video or a document let go of the file before Delete reaches Explorer.
 constexpr auto kLetGo = 250ms;
 constexpr int kHintTimes = 3;
+// Space pressed and no word of what is selected: the worker waits on
+// something (Explorer is given up after half a second and a bit).
+constexpr auto kAnswerLate = 4s;
+// A preview just shown is on the screen by then.
+constexpr auto kSeenBy = 500ms;
 
 void sendOwnKey(WORD vk, bool extended)
 {
@@ -308,6 +314,23 @@ void QuickLook::open(HWND root, HWND tab)
     m_preview->setStandalone(screen ? screen : QGuiApplication::primaryScreen());
     emit stateChanged();
     look();
+    QTimer::singleShot(kAnswerLate, this, [this, session = m_session] {
+        if (session == m_session && m_waiting)
+            journal(u"no-answer"_s);
+    });
+}
+
+// Space taken and no preview to be seen: where that ended, for the diagnostics
+// (two reports, after File Explorer had crashed and after Windows' Photos, and
+// nothing in the package to tell by). Each way once a run; no file's name.
+void QuickLook::journal(const QString& step, QJsonObject details)
+{
+    if (m_journaled.contains(step))
+        return;
+    m_journaled.append(step);
+    details[u"step"_s] = step;
+    details[u"desktop"_s] = m_tab == nullptr;
+    diagnostics::record(u"space-preview"_s, std::move(details));
 }
 
 void QuickLook::close()
@@ -362,12 +385,14 @@ void QuickLook::look()
         clock.start();
         std::optional<explorerselection::Item> item = reader->read(tab);
         const int took = static_cast<int>(clock.elapsed());
+        const bool unanswered = !item && reader->unanswered();
         QMetaObject::invokeMethod(
-            this, [this, session, item = std::move(item), took] { looked(session, item, took); }, Qt::QueuedConnection);
+            this, [this, session, item = std::move(item), took, unanswered] { looked(session, item, took, unanswered); },
+            Qt::QueuedConnection);
     });
 }
 
-void QuickLook::looked(quint64 session, std::optional<explorerselection::Item> item, int tookMs)
+void QuickLook::looked(quint64 session, std::optional<explorerselection::Item> item, int tookMs, bool unanswered)
 {
     m_looking = false;
     const bool again = std::exchange(m_lookAgain, false);
@@ -399,12 +424,25 @@ void QuickLook::looked(quint64 session, std::optional<explorerselection::Item> i
             m_preview->show(shown);
             m_watch.start();
             emit stateChanged();
+            QTimer::singleShot(kSeenBy, this, [this, session] {
+                const QQuickWindow* window = session == m_session && m_preview->isOpen() ? m_preview->window() : nullptr;
+                const HWND hwnd = window && window->handle() ? reinterpret_cast<HWND>(window->winId()) : nullptr;
+                if (!hwnd)
+                    return;
+                DWORD cloaked = 0;
+                ::DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof cloaked);
+                const bool topmost = (::GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+                if (!::IsWindowVisible(hwnd) || cloaked || !topmost)
+                    journal(u"not-on-screen"_s, {{u"window"_s, ::IsWindow(hwnd) != FALSE}, {u"visible"_s, ::IsWindowVisible(hwnd) != FALSE},
+                        {u"cloaked"_s, static_cast<int>(cloaked)}, {u"topmost"_s, topmost}});
+            });
         } else {
             m_preview->follow(shown);
             if (layoutChanged)
                 emit stateChanged();
         }
     } else if (m_waiting) {
+        journal(unanswered ? u"no-view"_s : u"nothing-selected"_s, {{u"milliseconds"_s, tookMs}});
         close(); // nothing selected: nothing to show
         return;
     }
