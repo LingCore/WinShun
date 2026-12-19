@@ -281,7 +281,9 @@ void connect(const QString& id, QObject* context, std::function<void(Result)> do
         process->setProgram(claude);
         process->setArguments({u"mcp"_s, u"remove"_s, u"-s"_s, u"user"_s, QString(kServerKey)});
         process->setProcessChannelMode(QProcess::MergedChannels);
-        QObject::connect(process, &QProcess::finished, context, [process, claude, done = std::move(done)](int, QProcess::ExitStatus) {
+        // Either of the two ends says how it went: each has a copy of `done`.
+        // (errorOccurred also tells of a crash, which finished() tells as well.)
+        QObject::connect(process, &QProcess::finished, context, [process, claude, done](int, QProcess::ExitStatus) {
             auto* add = new QProcess(process->parent());
             add->setProgram(claude);
             add->setArguments({u"mcp"_s, u"add"_s, u"--scope"_s, u"user"_s, QString(kServerKey), u"--"_s, relayPath()});
@@ -294,14 +296,18 @@ void connect(const QString& id, QObject* context, std::function<void(Result)> do
                     done({false, Tr::tr("claude mcp add 没有成功：%1").arg(output.isEmpty() ? QString::number(code) : output)});
                 add->deleteLater();
             });
-            QObject::connect(add, &QProcess::errorOccurred, add, [add, done](QProcess::ProcessError) {
+            QObject::connect(add, &QProcess::errorOccurred, add, [add, done](QProcess::ProcessError error) {
+                if (error != QProcess::FailedToStart)
+                    return;
                 done({false, Tr::tr("运行不了 claude 命令：%1").arg(add->errorString())});
                 add->deleteLater();
             });
             add->start();
             process->deleteLater();
         });
-        QObject::connect(process, &QProcess::errorOccurred, context, [process, done](QProcess::ProcessError) {
+        QObject::connect(process, &QProcess::errorOccurred, context, [process, done](QProcess::ProcessError error) {
+            if (error != QProcess::FailedToStart)
+                return;
             done({false, Tr::tr("运行不了 claude 命令：%1").arg(process->errorString())});
             process->deleteLater();
         });

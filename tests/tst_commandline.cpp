@@ -652,6 +652,28 @@ private slots:
         }
     }
 
+    // A claude that does not start (blocked, broken, gone meanwhile) is said, once.
+    void claudeThatDoesNotStart()
+    {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        QFile broken(temporary.filePath(u"claude.exe"_s));
+        QVERIFY(broken.open(QIODevice::WriteOnly));
+        broken.write("not a program");
+        broken.close();
+        // The only one there is to find, never the real one of this PC.
+        const QString oldPath = qEnvironmentVariable("PATH");
+        const auto restore = qScopeGuard([&] { setEnvironment(L"PATH", oldPath); });
+        setEnvironment(L"PATH", QDir::toNativeSeparators(temporary.path()));
+        std::vector<ws::mcpclients::Result> said;
+        ws::mcpclients::connect(u"claude-code"_s, this, [&](const ws::mcpclients::Result& result) { said.push_back(result); });
+        QTRY_COMPARE(said.size(), std::size_t(1));
+        QTest::qWait(50);
+        QCOMPARE(said.size(), std::size_t(1));
+        QVERIFY(!said.front().ok);
+        QVERIFY2(said.front().message.contains(u"claude"), qPrintable(said.front().message));
+    }
+
     void claudeCodesSkill()
     {
         if (ws::integrity::processElevated())
