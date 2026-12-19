@@ -318,7 +318,8 @@ bool Launcher::matchesShownRows() const
         && fileExtensions() == m_shownExtensions && fileTypeFolders() == m_shownTypeFolders
         && rankBy() == m_shownRankBy && nameOrder() == m_shownOrder && (m_panel || sort() == m_shownSort)
         && m_kindOrder == m_shownKindOrder
-        && m_preferredTypes == m_shownPreferredTypes && keywordKey == m_shownKeyword
+        && m_preferredTypes == m_shownPreferredTypes && m_preferredFolders == m_shownPreferredFolders
+        && keywordKey == m_shownKeyword
         && (m_scope != Content || (m_contentFolder == m_shownContentFolder && pickKey(m_contentPick) == m_shownPick
                                    && contentTypesKey() == m_shownContentTypes))
         && (!text.isEmpty() || (m_startList == m_shownStartList && m_favoriteGroup == m_shownFavoriteGroup))
@@ -547,6 +548,7 @@ void Launcher::search(bool more)
     request.kindOrder = m_kindOrder;
     request.rankBy = rankBy();
     request.preferredTypes = m_preferredTypes;
+    request.preferredFolders = m_preferredFolders;
     request.excludedTypes = m_excludedTypes;
     request.excludedFileNames = m_excludedFileNames;
     request.startList = m_startList == RecentlyModified ? ws::StartList::Modified : ws::StartList::Opened;
@@ -722,6 +724,7 @@ void Launcher::showRows(SearchResults rows, QStringList highlights, QStringList 
     m_shownFavoriteGroup = m_favoriteGroup;
     m_shownKindOrder = m_kindOrder;
     m_shownPreferredTypes = m_preferredTypes;
+    m_shownPreferredFolders = m_preferredFolders;
     m_shownKeyword = m_keyword ? m_keyword->pluginId + u'/' + m_keyword->commandId : QString();
     m_shownContentFolder = m_contentFolder;
     m_shownContentTypes = contentTypesKey();
@@ -808,6 +811,7 @@ void Launcher::searchSuggestedPaths()
     request.kindOrder = m_kindOrder;
     request.rankBy = rankBy();
     request.preferredTypes = m_preferredTypes;
+    request.preferredFolders = m_preferredFolders;
     request.excludedTypes = m_excludedTypes;
     request.excludedFileNames = m_excludedFileNames;
     request.limit = kPage;

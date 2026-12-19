@@ -549,6 +549,7 @@ void Launcher::searchLeftOut(const QString& kind)
     SearchEngine::Request request;
     request.rankBy = rankBy();
     request.preferredTypes = m_preferredTypes;
+    request.preferredFolders = m_preferredFolders;
     request.excludedTypes = m_excludedTypes;
     request.excludedFileNames = m_excludedFileNames;
     if (kind == kHiddenFoldersHint || kind == kExcludedFilesHint) {

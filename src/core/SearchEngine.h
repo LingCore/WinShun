@@ -248,6 +248,13 @@ public:
         // those named just what was typed ("curl": curl.exe before the folder
         // curl and curl.h); see PreferredTypes. Empty: none.
         QStringList preferredTypes;
+        // Ranked by match too: what lies in these folders, at any depth, and
+        // the folders themselves, before the rest (优先显示的文件夹, GitHub
+        // #784; NameSearchOptions::preferredFolders) but after what is named
+        // just what was typed, and before what was only opened lately
+        // elsewhere. Full paths, %variables% allowed; one the index does not
+        // hold does nothing. Empty: none.
+        QStringList preferredFolders;
         StartList startList = StartList::Opened; // nothing typed: what was opened, or written, last
         // Names; with nothing typed, the files written last. Asked again with
         // a higher one (the launcher, as its user scrolls down), the list

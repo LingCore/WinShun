@@ -291,6 +291,7 @@ int memoryLoad() noexcept
 constexpr std::size_t kModifiedPerFolder = 10;
 constexpr std::size_t kModifiedPerTree = 30;
 constexpr int kRecentPromoted = 3;
+constexpr int kFolderRowsBeforeRecent = 5; // foldersBeforeRecent: the recent ones stay in sight
 // Places in 全部: the best few. Windows lists over a thousand, and words like
 // 设置 or 显示 are in hundreds of their names.
 constexpr std::size_t kPlacesShown = 5;
@@ -980,10 +981,13 @@ void markRecent(SearchResults& results, const QStringList& history)
 // Those of `rows` named just what was typed first, in their order; among
 // them the files of the types listed first (Request::preferredTypes), so
 // that "curl" lists curl.exe before the folder curl and curl.h, whichever
-// of files and folders goes first after them (KindOrder). Returns where the
-// others start.
+// of files and folders goes first after them (KindOrder). With folders to
+// list first (`folders`, Request::preferredFolders) the search has put them
+// on top itself, but for those that go after what the folders hold
+// (NameSearchOptions::preferredFolders): the ones on top, the folders' own
+// first. Returns where the others start.
 SearchResults::iterator exactFirst(SearchResults::iterator begin, SearchResults::iterator end, const NameMatcher& matcher,
-    const PreferredTypes& preferred)
+    const PreferredTypes& preferred, const QStringList& folders = {})
 {
     // A matching stem (".pdf.txt") must not displace a real suffix after
     // the index or the live directory listing selected the best hits.
@@ -1001,12 +1005,15 @@ SearchResults::iterator exactFirst(SearchResults::iterator begin, SearchResults:
         }
         return false;
     };
-    const auto exactEnd = std::stable_partition(begin, end, isExactRow);
+    const auto exactEnd
+        = folders.isEmpty() ? std::stable_partition(begin, end, isExactRow) : std::find_if_not(begin, end, isExactRow);
     if (!preferred.empty()) {
         std::stable_partition(begin, exactEnd, [&](const SearchResult& r) {
             return !r.isDir && !r.isApp() && preferred.hasName(wtf8::fromUtf16(wtf8::view(r.name)));
         });
     }
+    if (!folders.isEmpty()) // chosen one by one: before the types, which most never touched
+        std::stable_partition(begin, exactEnd, [&](const SearchResult& r) { return pathtext::inChosenFolders(folders, r.path); });
     return exactEnd;
 }
 
@@ -1049,7 +1056,7 @@ void arrangePart(SearchResults& results, const SearchEngine::Request& request, c
     auto rest = results.begin() + promoted; // after promoteHistory: it puts `results` together anew
     if (rankBy == RankBy::Match && !ordered) {
         const auto exactBegin = rest;
-        rest = exactFirst(rest, results.end(), matcher, preferred);
+        rest = exactFirst(rest, results.end(), matcher, preferred, request.preferredFolders);
         for (auto it = exactBegin; it != rest; ++it)
             it->exact = true; // a plugin's rows keep below them (plugin::Merge)
     } else {
@@ -1124,6 +1131,37 @@ bool sortedByChoice(const SearchEngine::Request& request)
     return request.rankBy != RankBy::Match || request.order.key != SortKey::Rank;
 }
 
+// With folders to list first (Request::preferredFolders): a file or folder
+// from elsewhere that is on top only for having been opened lately goes after
+// the first few rows those folders hold. One chosen for this text, or one
+// like it, stays where it is: that is the better guess. Asked once the list is
+// whole, for whatever put it on top (promoteHistory, what was learned).
+void foldersBeforeRecent(SearchResults::iterator begin, SearchResults::iterator end, const SearchEngine::Request& request)
+{
+    const auto ofDisk = [](const SearchResult& r) { return r.app == AppKind::None && !r.favorite; };
+    const auto inFolders = [&](const SearchResult& r) { return pathtext::inChosenFolders(request.preferredFolders, r.path); };
+    const auto affinity = [&](const SearchResult& r) { return History::affinity(request.historyAffinity, r.path); };
+    const auto opened = [&](const SearchResult& r) { return r.recent || affinity(r).learned(); };
+    const auto onlyRecent = [&](const SearchResult& r) {
+        return ofDisk(r) && opened(r) && !inFolders(r) && !(affinity(r).learned() && affinity(r).group < 3);
+    };
+    auto last = begin; // past the last of their rows that go first
+    int rows = 0; // theirs, and those elsewhere named just so
+    for (auto it = begin; it != end && rows < kFolderRowsBeforeRecent; ++it) {
+        if (!ofDisk(*it))
+            continue;
+        if (inFolders(*it)) {
+            ++rows;
+            last = it + 1;
+        } else if (it->exact) {
+            ++rows;
+        } else if (!opened(*it)) {
+            break; // the rest
+        }
+    }
+    std::stable_partition(begin, last, [&](const SearchResult& r) { return !onlyRecent(r); });
+}
+
 // #141: index roots use UNC paths, while Explorer can hand us a mapped
 // letter. Resolve before matching, grouping and merging disk/index rows.
 // One lookup per letter per request, on the search worker; never per result
@@ -1152,6 +1190,8 @@ SearchEngine::Request resolveMappedPaths(SearchEngine::Request request)
     for (QString& folder : request.folders)
         folder = resolve(pathtext::pathFromText(folder));
     for (QString& folder : request.typeFolders)
+        folder = resolve(pathtext::pathFromText(folder));
+    for (QString& folder : request.preferredFolders)
         folder = resolve(pathtext::pathFromText(folder));
     QSet<QString> seen;
     QStringList history;
@@ -1729,7 +1769,7 @@ void SearchEngine::runNameSearch(const Job& job)
 {
     QElapsedTimer timer;
     timer.start();
-    const Request request = resolveMappedPaths(job.request);
+    Request request = resolveMappedPaths(job.request);
     const ParsedQuery query = parseQuery(request.text, request.regex);
     if (!query.error.isEmpty() && !typedKeyword(request.web, request.text)) {
         emit resultsReady(job.id, {}, 0, 0);
@@ -1924,6 +1964,7 @@ void SearchEngine::runNameSearch(const Job& job)
         EntryFilter filter = request.filter;
         filter.merge(query.filter);
         std::vector<EntryId> typeFolders;
+        std::vector<EntryId> preferredFolders;
         const NameSearchOptions::SkipMode skipMode = request.nameSet == NameSet::HiddenFolders
             ? NameSearchOptions::SkipMode::OnlyHiddenFolders
             : request.nameSet == NameSet::ExcludedFiles ? NameSearchOptions::SkipMode::OnlyExcludedFiles
@@ -1957,6 +1998,13 @@ void SearchEngine::runNameSearch(const Job& job)
                 typeFolders.push_back(id == kNoEntry ? kNoEntry - 1 : id);
             }
             std::ranges::sort(typeFolders);
+            request.preferredFolders.removeIf([&](const QString& path) { // one not in it: as if not chosen
+                const EntryId id = index->findPath(path.toStdWString());
+                if (id != kNoEntry)
+                    preferredFolders.push_back(id);
+                return id == kNoEntry;
+            });
+            std::ranges::sort(preferredFolders);
             // Counted by kind too: in this very pass when no kind narrows it;
             // else in a pass of its own without the kind, once the results
             // are out (they never wait for the numbers).
@@ -1989,6 +2037,7 @@ void SearchEngine::runNameSearch(const Job& job)
                 .order = request.order,
                 .trustedUntil = trustedUntil(),
                 .preferred = preferred,
+                .preferredFolders = preferredFolders,
                 .skipMode = skipMode,
                 .tally = countNow ? &tally : nullptr,
                 .leaveOut = unasked.data.empty() ? nullptr : &unasked};
@@ -2457,7 +2506,8 @@ void SearchEngine::runNameSearch(const Job& job)
                     .insideFirst = insideFirst ? insideFolder : kNoEntry,
                     .order = request.order,
                     .trustedUntil = trustedUntil(),
-                    .preferred = preferred};
+                    .preferred = preferred,
+                    .preferredFolders = preferredFolders};
                 const NameSearchOutput out = searchNames(*index, spoken, options, m_pool, [&] { return isStale(job.id); });
                 if (out.cancelled || isStale(job.id))
                     return;
@@ -2525,7 +2575,8 @@ void SearchEngine::runNameSearch(const Job& job)
                     .insideFirst = insideFirst ? insideFolder : kNoEntry,
                     .order = request.order,
                     .trustedUntil = trustedUntil(),
-                    .preferred = preferred};
+                    .preferred = preferred,
+                    .preferredFolders = preferredFolders};
                 out = searchNames(*index, fuzzyMatcher, options, m_pool, [&] { return isStale(job.id); });
                 if (out.cancelled || isStale(job.id))
                     return;
@@ -2542,6 +2593,12 @@ void SearchEngine::runNameSearch(const Job& job)
             }
             markOfflineShares(results, *m_index);
         }
+    }
+
+    if (!query.isEmpty() && !listing && !request.preferredFolders.isEmpty() && !sortedByChoice(request)) {
+        const auto elsewhere = std::ranges::find_if(results, [](const SearchResult& r) { return r.elsewhere; });
+        foldersBeforeRecent(results.begin(), elsewhere, request);
+        foldersBeforeRecent(elsewhere, results.end(), request);
     }
 
     // Nothing typed: every favorite (or those in the chosen group) first, in
@@ -2727,6 +2784,11 @@ void SearchEngine::runDriveWalk(const Job& job)
     std::optional<PreferredTypes> preferred;
     if (rankBy == RankBy::Match && !request.preferredTypes.isEmpty())
         preferred.emplace(foldedExtensions(request.preferredTypes));
+    QStringList preferredFolders;
+    if (rankBy == RankBy::Match) {
+        for (const QString& folder : request.preferredFolders)
+            preferredFolders.append(pathtext::pathFromText(folder));
+    }
 
     // Normalize and deduplicate roots while preserving priority order: a child
     // of another listed root is dropped so nothing is walked or returned twice.
@@ -2853,13 +2915,15 @@ void SearchEngine::runDriveWalk(const Job& job)
             return;
         if (prev + 1 >= request.limit && !request.countWalk)
             stopWalk.store(true, std::memory_order_relaxed);
-        int score = match.score - std::min(depth + 1, 12); // as a name search ranks depth
+        int score = match.score - std::min(depth + 1, kDeepest); // as a name search ranks depth
         SearchResult r;
         r.exact = rankBy == RankBy::Match && match.exactSuffix;
         r.path = qpath;
         r.name = QString::fromWCharArray(name.data(), static_cast<qsizetype>(name.size()));
         if (preferred && !isDir && preferred->hasName(wtf8::fromUtf16(wtf8::view(r.name))))
             score += PreferredTypes::kBonus; // as a name search ranks the types listed first
+        if (!preferredFolders.isEmpty() && pathtext::inChosenFolders(preferredFolders, qpath))
+            score += kPreferredFolderBonus; // and the folders
         r.isDir = isDir;
         if (isDir)
             r.icon = shellname::folderIcon(qpath);

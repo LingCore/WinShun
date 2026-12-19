@@ -226,6 +226,7 @@ public:
     // The installed apps: beside a dialog that takes programs, an app's name
     // finds its program (dialogbar::appPrograms, GitHub #569).
     void setApps(AppCatalog* apps) { m_apps = apps; }
+    void setPreferredFolders(const QStringList& folders) { m_preferredFolders = folders; } // Settings::preferredFolders
     void setExcludedFiles(const QStringList& types, const QStringList& names) // Settings::excludedTypes, excludedFileNames
     {
         m_excludedTypes = types;
@@ -481,6 +482,7 @@ private:
     bool m_dragged = false; // m_dialog is being moved or sized by its frame
     bool m_recordHistory = true;
     FuzzyMode m_fuzzyMode = FuzzyMode::Fallback;
+    QStringList m_preferredFolders;
     AppCatalog* m_apps = nullptr;
     int m_appPrograms = 0; // the first rows are apps' programs, tagged with the apps' names
     int m_foundAppPrograms = 0; // of the rows onResults is handing to setRows

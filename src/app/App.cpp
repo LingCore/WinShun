@@ -790,6 +790,7 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     connect(m_index.get(), &IndexService::stateChanged, this, &App::applyIndexFolder);
     connect(m_index.get(), &IndexService::sharesChanged, this, &App::refreshShareStatuses);
     connect(m_index.get(), &IndexService::foldersChanged, this, &App::refreshFolderStatuses);
+    connect(m_index.get(), &IndexService::stateChanged, this, &App::refreshPreferredFolders);
     // Shares that could not be reached are tried again when the network changes.
     m_network = std::make_unique<NetworkNotifier>([index = m_index.get()] { index->shares().networkChanged(); });
     m_idleTrim = std::make_unique<IdleTrim>([this]() -> const char* {
@@ -2638,6 +2639,10 @@ void App::applySettings(bool initial)
     m_launcher->results()->setShowModifiedTime(m_settings.showModifiedTime);
     if (changed([](const Settings& s) { return s.preferredTypes; }))
         m_launcher->setPreferredTypes(m_settings.preferredTypes);
+    if (changed([](const Settings& s) { return s.preferredFolders; })) {
+        m_launcher->setPreferredFolders(m_settings.preferredFolders);
+        refreshPreferredFolders();
+    }
     m_launcher->setFolderKeyword(m_settings.folderKeyword);
     if (changed([](const Settings& s) { return std::tie(s.excludedTypes, s.excludedFileNames); }))
         m_launcher->setExcludedFiles(m_settings.excludedTypes, m_settings.excludedFileNames);

@@ -1012,6 +1012,15 @@ void Launcher::setPreferredTypes(const QStringList& types)
         search();
 }
 
+void Launcher::setPreferredFolders(const QStringList& folders)
+{
+    if (folders == m_preferredFolders)
+        return;
+    m_preferredFolders = folders;
+    if (m_window && m_window->isVisible() && m_scope != Content && rankBy() == RankBy::Match)
+        search();
+}
+
 void Launcher::setExcludedFiles(const QStringList& types, const QStringList& names)
 {
     if (types == m_excludedTypes && names == m_excludedFileNames)

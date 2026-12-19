@@ -1135,6 +1135,10 @@
         <translation>File types shown first</translation>
     </message>
     <message>
+        <source>优先显示的文件夹</source>
+        <translation>Folders shown first</translation>
+    </message>
+    <message>
         <source>不输入时显示</source>
         <translation>With nothing typed, show</translation>
     </message>
@@ -10049,6 +10053,26 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Among names that match as well, these types come first: curl.exe before the folder curl</translation>
     </message>
     <message>
+        <source>优先显示的文件夹</source>
+        <translation>Folders shown first</translation>
+    </message>
+    <message>
+        <source>收藏;常用;优先;排在前面;目录;路径;folder;Listary</source>
+        <translation>favorite;favourite;frequent;priority;first;top;folder;directory;path;Listary</translation>
+    </message>
+    <message>
+        <source>按“最匹配”排序时生效，搜索框和“打开/另存为”窗口里都一样。名字和输入的一模一样的，和以前搜同样的字打开过的，仍在最前面。在某个文件夹窗口里打字时，先列那个文件夹里的，再列这些文件夹里的</source>
+        <translation>Applies when sorted by best match, in the search box and beside Open/Save windows alike. A name that is exactly what you typed, and what you opened before for the same text, still come first. When you type in a folder&apos;s window, what is in that folder comes first, then what is in these</translation>
+    </message>
+    <message>
+        <source>搜到的文件里，这些文件夹（包括子文件夹）里的排在前面</source>
+        <translation>Of the files found, those in these folders (subfolders included) come first</translation>
+    </message>
+    <message>
+        <source>不在索引里，暂时不起作用：文件夹不存在、被排除了，或它所在的磁盘没有收录</source>
+        <translation>Not in the index, so it does nothing for now: the folder is missing, excluded, or on a disk that is not indexed</translation>
+    </message>
+    <message>
         <source>按“最匹配”排序时生效，例如搜 curl 时 curl.exe 排在文件夹 curl 和 curl.h 前面。用分号或逗号隔开，留空就不优先</source>
         <translation>Applies when sorted by best match: searching for curl lists curl.exe before the folder curl and curl.h. Separate them with semicolons or commas; leave it empty to prefer none</translation>
     </message>
@@ -12399,8 +12423,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Index engine and service</translation>
     </message>
     <message>
-        <source>排序与类型优先级</source>
-        <translation>Sorting and type priority</translation>
+        <source>排序与优先级</source>
+        <translation>Sorting and priority</translation>
     </message>
     <message>
         <source>附加搜索源与匹配模式</source>
@@ -22256,6 +22280,14 @@ Run it with normal rights to preview this file</translation>
     <message>
         <source>已经添加过了</source>
         <translation>Added already</translation>
+    </message>
+    <message>
+        <source>选择优先显示的文件夹</source>
+        <translation>Choose a folder to show first</translation>
+    </message>
+    <message>
+        <source>它在已经添加的 %1 里面，不用再加</source>
+        <translation>It is inside %1, which is already added, so there is no need to add it</translation>
     </message>
     <message>
         <source>选择内容搜索文件夹</source>

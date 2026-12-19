@@ -1,13 +1,17 @@
 #include "FileIndex.h"
+#include "History.h"
 #include "IndexService.h"
 #include "NameSearch.h"
+#include "PathText.h"
 #include "Query.h"
 #include "SearchEngine.h"
 
+#include <QSet>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <algorithm>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -15,8 +19,8 @@
 using namespace ws;
 using namespace Qt::StringLiterals;
 
-// What goes first among names that match about as well: the file types chosen
-// in 设置 › 结果列表 (Settings::preferredTypes).
+// What goes first among names that match about as well: the file types and the
+// folders chosen in 设置 › 结果列表 (Settings::preferredTypes, preferredFolders).
 class PreferredTest : public QObject {
     Q_OBJECT
 
@@ -198,6 +202,172 @@ private slots:
         // Newest first: the list does not care.
         QCOMPARE(search(u"curl"_s, Scope::Files, programs, KindOrder::FilesFirst, RankBy::Newest),
             search(u"curl"_s, Scope::Files, {}, KindOrder::FilesFirst, RankBy::Newest));
+    }
+
+    // The folders listed first (优先显示的文件夹, GitHub #784) in the search
+    // over the index: what is named just so, then what lies in them, however
+    // deep it is and wherever the word stands in its name, then the rest.
+    // What they hold is found even when the best of everything is full
+    // without it. Only by match.
+    void nameSearchPreferredFolders()
+    {
+        FileIndex index;
+        const EntryId d = index.addRoot("D:");
+        const EntryId downloads = index.add(d, "Downloads", EntryFlag::Directory);
+        EntryId deep = index.add(d, "Work", EntryFlag::Directory);
+        const EntryId work = deep;
+        for (const char* name : {"2026", "clients", "north", "drafts"})
+            deep = index.add(deep, name, EntryFlag::Directory);
+        const EntryId copy = index.add(d, "report.docx", 0);
+        const EntryId mine = index.add(deep, "report.docx", 0);
+        const EntryId old = index.add(work, "old report.docx", 0); // at a later word's start
+        const EntryId start = index.add(downloads, "report of all.docx", 0); // at the start
+        const EntryId inWord = index.add(work, "myreports archive of everything.docx", 0);
+        const auto aside = static_cast<std::uint8_t>(EntryFlag::Directory | EntryFlag::LowPriority);
+        const EntryId tool = index.add(index.add(d, "Program Files", aside), "Tool", aside);
+        const EntryId toolReport = index.add(tool, "report.docx", EntryFlag::LowPriority);
+        const EntryId modules = index.add(work, "node_modules", aside);
+        const EntryId moduleReport = index.add(modules, "report.docx", EntryFlag::LowPriority);
+        for (int i = 0; i < 300; ++i) // better than most of what Work holds
+            index.add(downloads, "report " + std::to_string(i) + ".docx", 0);
+        WorkerPool pool(4);
+        const NameMatcher matcher(ws::parseQuery(u"report"_s));
+        const auto order = [&](const NameSearchOptions& options) {
+            std::vector<EntryId> ids;
+            for (const NameHit& hit : searchNames(index, matcher, options, pool, {}).hits)
+                ids.push_back(hit.id);
+            return ids;
+        };
+        const auto at = [](const std::vector<EntryId>& ids, EntryId id) { return std::ranges::find(ids, id) - ids.begin(); };
+
+        const std::vector<EntryId> plain = order({.limit = 1000});
+        QCOMPARE(plain.front(), copy); // the one nearest the drive's root
+        QVERIFY(at(plain, old) > at(plain, start));
+        const std::vector<EntryId> all = order({.limit = 1000, .preferredFolders = {work}});
+        QCOMPARE(all.size(), plain.size());
+        QCOMPARE(all.front(), mine); // named the same, four folders down
+        QCOMPARE(all[1], copy); // named just so: before what only holds the word
+        QCOMPARE(all[2], old); // the word at a later word's start, inside one: before any elsewhere
+        QCOMPARE(all[3], inWord);
+        // Not what a tool folder in it holds, nor what is named just so in one
+        // elsewhere, unless it is a program; a tool folder chosen itself counts.
+        QVERIFY(at(all, moduleReport) > 3 && at(all, toolReport) > 3);
+        QCOMPARE(at(order({.limit = 1000, .preferred = PreferredTypes({"docx"}), .preferredFolders = {work}}), old), 4);
+        QCOMPARE(order({.limit = 1000, .preferredFolders = {tool}}).front(), toolReport);
+
+        // Full without them: the same list, cut. With files and folders apart too.
+        const std::vector<EntryId> best = order({.limit = 5, .preferredFolders = {work}});
+        QCOMPARE(best, std::vector<EntryId>(all.begin(), all.begin() + 5));
+        QVERIFY(std::ranges::find(best, old) != best.end());
+        QVERIFY(at(order({.limit = 5}), old) == 5); // not among them otherwise
+        QCOMPARE(order({.limit = 5, .kindsApart = true, .preferredFolders = {work}}), best);
+        // The count is of all there are.
+        QCOMPARE(searchNames(index, matcher, {.limit = 5, .preferredFolders = {work}}, pool, {}).totalMatches, plain.size());
+        // A folder chosen that is itself named so.
+        const EntryId named = index.add(d, "report of the year", EntryFlag::Directory);
+        QCOMPARE(at(order({.limit = 1000, .preferredFolders = {named}}), named), 2); // after the two named just so
+
+        // By time or by a column, as without.
+        QCOMPARE(order({.limit = 50, .rankBy = RankBy::Newest, .preferredFolders = {work}}),
+            order({.limit = 50, .rankBy = RankBy::Newest}));
+        QCOMPARE(order({.limit = 50, .order = {SortKey::Name, false}, .preferredFolders = {work}}),
+            order({.limit = 50, .order = {SortKey::Name, false}}));
+    }
+
+    // The same through the engine: in every scope, files or folders first;
+    // typed in a folder's window, after what that folder holds and before the
+    // rest. What was opened lately elsewhere comes after the first of them,
+    // unless it was opened for this text.
+    void preferredFoldersFirst()
+    {
+        QTemporaryDir dir;
+        IndexService::Options options;
+        options.content.enabled = false;
+        IndexService service(dir.path() + u"/index"_s, options);
+        {
+            const auto index = service.index();
+            const auto lock = index->writeLock();
+            const EntryId f = index->addRoot("F:");
+            const EntryId test = index->add(f, "wsfolderstest", EntryFlag::Directory);
+            const EntryId elsewhere = index->add(test, "other", EntryFlag::Directory);
+            const EntryId chosen = index->add(index->add(test, "deep", EntryFlag::Directory), "chosen", EntryFlag::Directory);
+            const EntryId current = index->add(test, "current", EntryFlag::Directory);
+            for (const EntryId folder : {elsewhere, chosen, current}) {
+                index->add(folder, "plan.txt", 0);
+                index->add(folder, "plan", EntryFlag::Directory);
+                index->add(folder, "plan of work.txt", 0);
+            }
+            index->add(elsewhere, "plan.exe", 0);
+            index->add(elsewhere, "plan opened.txt", 0);
+            index->add(elsewhere, "plans", 0);
+            EntryId tool = test; // deep in a tool folder: named just so, but scored under "plans"
+            for (const char* name : {"node_modules", "a", "lib", "b", "lib", "c", "lib", "d", "lib"})
+                tool = index->add(tool, name, EntryFlag::Directory | EntryFlag::LowPriority);
+            index->add(tool, "plan.txt", EntryFlag::LowPriority);
+        }
+        SearchEngine engine(&service);
+        QSignalSpy spy(&engine, &SearchEngine::resultsReady);
+        const QString root = u"F:\\wsfolderstest\\"_s;
+        const auto search = [&](SearchEngine::Request request) {
+            spy.clear();
+            request.text = u"plan"_s;
+            engine.submit(std::move(request));
+            QStringList paths;
+            if (!spy.wait(5000))
+                return QStringList {u"(no results)"_s};
+            for (const SearchResult& r : spy.at(0).at(1).value<SearchResults>())
+                paths.append(r.path.mid(root.size()));
+            return paths;
+        };
+        const QStringList chosen {u"F:/wsfolderstest/deep/chosen/"_s, u"F:\\not there"_s}; // as typed in the settings
+
+        for (const Scope scope : {Scope::All, Scope::Files}) {
+            for (const KindOrder kinds : {KindOrder::FilesFirst, KindOrder::FoldersFirst, KindOrder::Mixed}) {
+                // Named just so: theirs first, before even the types listed first.
+                const QStringList found
+                    = search({.scope = scope, .kindOrder = kinds, .preferredTypes = {u"exe"_s}, .preferredFolders = chosen});
+                QCOMPARE(found.size(), 13);
+                QCOMPARE(QSet<QString>(found.begin(), found.begin() + 2),
+                    (QSet<QString> {u"deep\\chosen\\plan"_s, u"deep\\chosen\\plan.txt"_s}));
+                QCOMPARE(found[2], u"other\\plan.exe"_s);
+                // Every one named just so, then the folders' own.
+                QVERIFY(found.indexOf(u"current\\plan"_s) < 7 && found.indexOf(u"other\\plan.txt"_s) < 7);
+                QCOMPARE(found[7], u"deep\\chosen\\plan of work.txt"_s); // before one named so in a tool folder
+            }
+        }
+        QCOMPARE(search({.scope = Scope::Folders, .preferredFolders = chosen}).first(), u"deep\\chosen\\plan"_s);
+        // Newest first: the list does not care. Nor for a folder the index does not hold.
+        QCOMPARE(search({.rankBy = RankBy::Newest, .preferredFolders = chosen}), search({.rankBy = RankBy::Newest}));
+        QCOMPARE(search({.preferredFolders = {u"F:\\not there"_s}}), search({}));
+
+        // Typed in a folder's window: that folder, then these, then the rest.
+        const QStringList inWindow = search({.currentFolder = root + u"current"_s, .preferredFolders = chosen});
+        QCOMPARE(inWindow.size(), 13);
+        for (int i = 0; i < 3; ++i)
+            QVERIFY2(inWindow[i].startsWith(u"current\\"_s), qPrintable(inWindow.join(u'\n')));
+        QVERIFY(inWindow[3].startsWith(u"deep\\chosen\\"_s) && inWindow[4].startsWith(u"deep\\chosen\\"_s));
+
+        // Opened lately, elsewhere: first without these folders, after the first of them with.
+        const QString openedName = u"other\\plan opened.txt"_s;
+        const QString opened = root + openedName;
+        SearchEngine::Request recent {.history = {opened}, .historyAffinity = {{pathtext::pathKey(opened), {3, 1.0, 1}}}};
+        QCOMPARE(search(recent).first(), openedName);
+        recent.preferredFolders = {u"F:\\not there"_s};
+        QCOMPARE(search(recent).first(), openedName);
+        recent.preferredFolders = chosen;
+        const QStringList mixed = search(recent);
+        QVERIFY2(mixed[0].startsWith(u"deep\\chosen\\"_s) && mixed[1].startsWith(u"deep\\chosen\\"_s),
+            qPrintable(mixed.join(u'\n')));
+        QCOMPARE(mixed[2], openedName);
+        // In a folder's window too.
+        recent.currentFolder = root + u"current"_s;
+        const QStringList mixedInWindow = search(recent);
+        QVERIFY(mixedInWindow[3].startsWith(u"deep\\chosen\\"_s) && mixedInWindow[4].startsWith(u"deep\\chosen\\"_s));
+        QCOMPARE(mixedInWindow[5], openedName);
+        // Opened for this text: what was chosen goes first.
+        recent.currentFolder.clear();
+        recent.historyAffinity = {{pathtext::pathKey(opened), {0, 1.0, 1}}};
+        QCOMPARE(search(recent).first(), openedName);
     }
 };
 

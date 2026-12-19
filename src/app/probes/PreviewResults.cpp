@@ -1498,6 +1498,118 @@ bool checkExcludeFolderMenu(QQmlEngine* qml, const QDir& output)
     return passed;
 }
 
+// --preferred-folders (GitHub #784): production Main.qml/Launcher/SearchEngine
+// over a made-up index. A word found all over the disk, then with the folder of
+// the user's work among 优先显示的文件夹: the list on screen is put in the new
+// order at once, what that folder holds first, the one named just what was
+// typed still on top; taken out again, it is as it was.
+bool checkPreferredFolders(QQmlEngine* qml, const QDir& output)
+{
+    QTemporaryDir temporary;
+    if (!temporary.isValid()) return false;
+    IndexService::Options opts;
+    opts.content.enabled = false;
+    opts.volumeAccess = std::make_shared<ntfs::NoVolumeAccess>();
+    opts.selectedDrives = std::vector<std::wstring> {}; // no local disk: none is read
+    opts.rescanOnStartup = false;
+    IndexService index(temporary.filePath(u"index"_s), opts);
+    AppCatalog apps;
+    SystemCatalog places;
+    apps.setApps(std::make_shared<const AppList>());
+    places.setPlaces(std::make_shared<const PlaceList>());
+    History history(temporary.filePath(u"history.tsv"_s));
+    SearchEngine search(&index, &apps, &places);
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    launcher.setContentOptions(false, {u"txt"_s}, ContentSizeLimits {}, false, false);
+    ClipStore store(temporary.filePath(u"clipboard"_s));
+    if (!store.open(QDateTime::currentMSecsSinceEpoch())) return false;
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Launcher"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(qml, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { say(component.errorString()); return false; }
+    window->create();
+    launcher.setWindow(window);
+    frame.setWindow(window);
+    placement.setWindow(window);
+
+    bool passed = true;
+    const auto check = [&](const QString& what, bool okay) {
+        say((okay ? u"ok: "_s : u"FAIL: "_s) + what);
+        passed = passed && okay;
+    };
+    const auto settled = [&] {
+        QElapsedTimer timer;
+        for (timer.start(); (launcher.searching() || launcher.stale()) && timer.elapsed() < 10'000;)
+            pump(10);
+        pump(60);
+    };
+    index.start();
+    {
+        QElapsedTimer timer;
+        for (timer.start(); index.state() != IndexService::State::Ready && timer.elapsed() < 30'000;)
+            pump(10);
+        const auto files = index.index();
+        const auto lock = files->writeLock();
+        const auto folder = [&](EntryId parent, std::initializer_list<const char*> names) {
+            for (const char* name : names)
+                parent = files->add(parent, name, EntryFlag::Directory);
+            return parent;
+        };
+        const EntryId d = files->addRoot("D:");
+        const EntryId downloads = folder(d, {"Downloads"});
+        for (const char* name : {"合同模板.docx", "合同扫描.pdf", "合同范本大全.docx", "合同法全文.pdf"})
+            files->add(downloads, name, 0);
+        for (int i = 1; i <= 200; ++i) // more than one page of the list
+            files->add(downloads, "合同模板 (" + std::to_string(i) + ").docx", 0);
+        files->add(folder(d, {"归档"}), "合同.docx", 0);
+        const EntryId work = folder(d, {"Work", "客户资料"});
+        files->add(work, "合同 签字版.pdf", 0);
+        const EntryId year = folder(work, {"2026", "华东区"});
+        files->add(year, "合同补充协议.docx", 0);
+        files->add(year, "采购合同 最终版.docx", 0);
+        FileTime t = 1'700'000'000;
+        for (std::size_t i = 0; i < files->slotCount(); ++i)
+            files->setModified(static_cast<EntryId>(i), t += 86'400);
+    }
+    launcher.setScope(Launcher::All);
+    showOffScreen(window);
+    launcher.handleShown();
+    settled();
+    const QString work = u"D:\\Work\\客户资料"_s;
+    const auto first = [&](int count) {
+        QStringList paths;
+        for (int i = 0; i < std::min(count, launcher.results()->count()); ++i)
+            paths.append(launcher.results()->pathAt(i));
+        return paths;
+    };
+    launcher.setQuery(u"合同"_s);
+    settled();
+    const QStringList before = first(8);
+    check(u"without it, none of the folder's is among the first"_s,
+        before.size() == 8 && !std::ranges::any_of(before, [&](const QString& path) { return path.startsWith(work); }));
+    check(u"pictured"_s, saveGrab(window, output.filePath(u"preferred-folders-without.png"_s)));
+    launcher.setPreferredFolders({work});
+    settled();
+    const QStringList with = first(8);
+    say(with.join(u'\n'));
+    check(u"the one named just so is still on top"_s, with.value(0) == u"D:\\归档\\合同.docx");
+    check(u"then the folder's three, in folders of its own too"_s,
+        with.size() == 8 && std::ranges::all_of(with.mid(1, 3), [&](const QString& path) { return path.startsWith(work); })
+            && !with[4].startsWith(work));
+    check(u"pictured"_s, saveGrab(window, output.filePath(u"preferred-folders-with.png"_s)));
+    launcher.setPreferredFolders({});
+    settled();
+    check(u"taken out, the list is as it was"_s, first(8) == before);
+    window->hide();
+    return passed;
+}
+
 // --plugin-favorite-reopen: production Main.qml/Launcher/SearchEngine. A
 // plugin's function kept in the favorites (局域网传输, the command's own row)
 // came once more each time the window was closed and opened again
@@ -2076,6 +2188,10 @@ int runResults(const QStringList& args)
     if (args.contains(u"--exclude-folder-menu"_s)) {
         engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
         return checkExcludeFolderMenu(&engine, out) ? std::min(g_warnings, 100) : 4;
+    }
+    if (args.contains(u"--preferred-folders"_s)) {
+        engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
+        return checkPreferredFolders(&engine, out) ? std::min(g_warnings, 100) : 4;
     }
     if (args.contains(u"--plugin-favorite-reopen"_s)) {
         engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);

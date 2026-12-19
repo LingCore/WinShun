@@ -1286,6 +1286,7 @@ void DialogBar::search()
     request.conditions = named.conditions;
     request.browse = named.named();
     request.kindOrder = m_kind == filedialog::Kind::Save ? KindOrder::FoldersFirst : KindOrder::FilesFirst;
+    request.preferredFolders = m_preferredFolders;
     request.excludedTypes = m_excludedTypes;
     request.excludedFileNames = m_excludedFileNames;
     request.fuzzyMode = m_fuzzyMode;

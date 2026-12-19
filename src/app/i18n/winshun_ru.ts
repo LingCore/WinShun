@@ -1135,6 +1135,10 @@
         <translation>Приоритетные типы файлов</translation>
     </message>
     <message>
+        <source>优先显示的文件夹</source>
+        <translation>Приоритетные папки</translation>
+    </message>
+    <message>
         <source>不输入时显示</source>
         <translation>Если ничего не введено, показывать</translation>
     </message>
@@ -10075,6 +10079,26 @@
         <translation>Когда имена совпадают примерно, эти типы идут первыми: curl.exe перед папкой с именем curl</translation>
     </message>
     <message>
+        <source>优先显示的文件夹</source>
+        <translation>Приоритетные папки</translation>
+    </message>
+    <message>
+        <source>收藏;常用;优先;排在前面;目录;路径;folder;Listary</source>
+        <translation>избранное;частые;приоритет;первыми;папка;каталог;путь;folder;Listary</translation>
+    </message>
+    <message>
+        <source>按“最匹配”排序时生效，搜索框和“打开/另存为”窗口里都一样。名字和输入的一模一样的，和以前搜同样的字打开过的，仍在最前面。在某个文件夹窗口里打字时，先列那个文件夹里的，再列这些文件夹里的</source>
+        <translation>Действует при сортировке по совпадению — и в строке поиска, и рядом с окнами «Открыть» и «Сохранить». Имена, точно совпадающие с запросом, и то, что вы уже открывали по такому же запросу, остаются первыми. При вводе в окне папки сначала идёт содержимое этой папки, затем — этих</translation>
+    </message>
+    <message>
+        <source>搜到的文件里，这些文件夹（包括子文件夹）里的排在前面</source>
+        <translation>Среди найденных файлов первыми идут те, что в этих папках (включая вложенные)</translation>
+    </message>
+    <message>
+        <source>不在索引里，暂时不起作用：文件夹不存在、被排除了，或它所在的磁盘没有收录</source>
+        <translation>Нет в индексе, поэтому пока не действует: папка не существует, исключена или её диск не индексируется</translation>
+    </message>
+    <message>
         <source>按“最匹配”排序时生效，例如搜 curl 时 curl.exe 排在文件夹 curl 和 curl.h 前面。用分号或逗号隔开，留空就不优先</source>
         <translation>Работает при сортировке «Лучшее совпадение»: поиск по curl показывает curl.exe перед папкой curl и curl.h. Разделяйте их точкой с запятой или запятой; оставьте пустым, чтобы не приоритетнировать</translation>
     </message>
@@ -12427,8 +12451,8 @@
         <translation>Двигатель индексации и служба</translation>
     </message>
     <message>
-        <source>排序与类型优先级</source>
-        <translation>Сортировка и приоритет типов</translation>
+        <source>排序与优先级</source>
+        <translation>Сортировка и приоритет</translation>
     </message>
     <message>
         <source>附加搜索源与匹配模式</source>
@@ -22414,6 +22438,14 @@
     <message>
         <source>已经添加过了</source>
         <translation>Уже добавлено</translation>
+    </message>
+    <message>
+        <source>选择优先显示的文件夹</source>
+        <translation>Выберите папку, которую показывать первой</translation>
+    </message>
+    <message>
+        <source>它在已经添加的 %1 里面，不用再加</source>
+        <translation>Она находится внутри уже добавленной папки %1, добавлять её не нужно</translation>
     </message>
     <message>
         <source>选择内容搜索文件夹</source>

@@ -10,11 +10,13 @@
 #include <array>
 #include <atomic>
 #include <cstring>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace ws {
@@ -1521,7 +1523,7 @@ NameSearchOutput search(const FileIndex& index, const NameMatcher& matcher, cons
                             if (!hit.inside && !heap.mayAccept(hit))
                                 return;
                         }
-                        hit.score -= std::min(index.depth(id), 12);
+                        hit.score -= std::min(index.depth(id), kDeepest);
                         heap.push(hit);
                     };
 
@@ -1659,7 +1661,7 @@ NameSearchOutput search(const FileIndex& index, const NameMatcher& matcher, cons
                                         if (!hit.inside && !heap.mayAccept(hit))
                                             continue;
                                     }
-                                    hit.score -= std::min(index.depth(id), 12);
+                                    hit.score -= std::min(index.depth(id), kDeepest);
                                     heap.push(hit);
                                 }
                             } else {
@@ -1987,7 +1989,7 @@ NameSearchOutput search(const FileIndex& index, const NameMatcher& matcher, cons
                         if (grouped && !hit.inside && !heap.mayAccept(hit))
                             continue;
                     }
-                    hit.score -= std::min(index.depth(id), 12);
+                    hit.score -= std::min(index.depth(id), kDeepest);
                     heap.push(hit);
                     if (useSharedFloor && heap.full()) {
                         const int f = heap.worstScore();
@@ -2073,7 +2075,7 @@ NameSearchOutput search(const FileIndex& index, const NameMatcher& matcher, cons
                     if (!hit.inside && !heap.mayAccept(hit))
                         continue;
                 }
-                hit.score -= std::min(index.depth(id), 12);
+                hit.score -= std::min(index.depth(id), kDeepest);
                 heap.push(hit);
             }
         }
@@ -2231,7 +2233,7 @@ void mergeDisplayNameHits(const FileIndex& index, const NameMatcher& matcher, co
             continue;
 
         NameHit hit {.id = alias.id,
-            .score = aliasMatch.score + staticBonus(e) - std::min(index.depth(alias.id), 12),
+            .score = aliasMatch.score + staticBonus(e) - std::min(index.depth(alias.id), kDeepest),
             .modified = modified > options.trustedUntil ? FileTime {0} : modified,
             .inside = inside ? (*inside)(e) : false,
             .fuzzy = aliasMatch.fuzzy,
@@ -2295,6 +2297,61 @@ NameSearchOutput searchIn(const FileIndex& index, const NameMatcher& matcher, co
     NameSearchOutput out = search(index, matcher, options, pool, isCancelled, wrapped);
     if (!out.cancelled && options.matchDisplayNames && index.hasDisplayNames())
         mergeDisplayNameHits(index, matcher, options, wrapped(index), out);
+    return out;
+}
+
+// By match, with folders listed first (NameSearchOptions::preferredFolders).
+// Asked of the hits alone, not of every match: a search without such folders
+// pays nothing. A list cut at the limit may have lost what now belongs in it,
+// so those folders are then searched on their own too; nothing outside them
+// can come up by this (what is named just so leads the list by its own score).
+NameSearchOutput searchPreferring(const FileIndex& index, const NameMatcher& matcher, const NameSearchOptions& options,
+    WorkerPool& pool, const std::function<bool()>& isCancelled)
+{
+    const auto byMatch = [](const FileIndex&) { return RankOrder<RankBy::Match> {}; };
+    const std::vector<EntryId>& folders = options.preferredFolders;
+    NameSearchOutput out = searchIn(index, matcher, options, pool, isCancelled, byMatch);
+    if (out.cancelled || out.hits.empty())
+        return out;
+    if (out.totalMatches > out.hits.size()) {
+        NameSearchOptions inThem = options;
+        inThem.within = folders;
+        inThem.tally = nullptr;
+        const NameSearchOutput more = searchIn(index, matcher, inThem, pool, isCancelled, byMatch);
+        if (more.cancelled) {
+            out.cancelled = true;
+            return out;
+        }
+        std::unordered_set<EntryId> listed;
+        listed.reserve(out.hits.size());
+        for (const NameHit& hit : out.hits)
+            listed.insert(hit.id);
+        std::ranges::copy_if(more.hits, std::back_inserter(out.hits), [&](const NameHit& hit) { return !listed.contains(hit.id); });
+    }
+    for (NameHit& hit : out.hits) {
+        const EntryScan& e = index.scan(hit.id);
+        const bool aside = e.flags & EntryFlag::LowPriority;
+        EntryId in = hit.id;
+        while (in != kNoEntry && !std::ranges::binary_search(folders, in))
+            in = index.parent(in);
+        const bool first = in != kNoEntry && (!aside || (index.scan(in).flags & EntryFlag::LowPriority));
+        if (first)
+            hit.score += kPreferredFolderBonus;
+        if ((first || !aside || preferredBonus(index, e, matcher, options.preferred) > 0)
+            && (matcher.isExactName(index.name(e), e.isDir())
+                || (e.isDir() && matcher.isExactName(index.displayName(hit.id), true))))
+            hit.score += 2 * kPreferredFolderBonus;
+    }
+    if (options.insideFirst == kNoEntry)
+        std::ranges::sort(out.hits, byMatch(index));
+    else
+        std::ranges::sort(out.hits, InsideFirst<RankOrder<RankBy::Match>> {byMatch(index)});
+    if (options.kindsApart && !options.foldersOnly) { // the best of each kind
+        std::array<std::size_t, 2> kept {};
+        std::erase_if(out.hits, [&](const NameHit& hit) { return ++kept[index.scan(hit.id).isDir()] > options.limit; });
+    } else if (out.hits.size() > options.limit) {
+        out.hits.resize(options.limit);
+    }
     return out;
 }
 
@@ -2391,6 +2448,8 @@ NameSearchOutput searchNames(const FileIndex& index, const NameMatcher& matcher,
     case RankBy::Match:
         break;
     }
+    if (!options.preferredFolders.empty() && options.within.empty() && !options.countOnly)
+        return searchPreferring(index, matcher, options, pool, isCancelled);
     return searchIn(index, matcher, options, pool, isCancelled, [](const FileIndex&) { return RankOrder<RankBy::Match> {}; });
 }
 

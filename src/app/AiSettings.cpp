@@ -757,6 +757,9 @@ std::vector<Entry> buildCatalog()
     add(list({"Results/PreferredTypes", QT_TRANSLATE_NOOP("AiSettings", "优先显示的文件类型"), "results", 0,
                  "File extensions (without dot, like exe) listed before others that match about as well; the first among those named just what was typed."},
         &Settings::preferredTypes, ListKind::Extensions));
+    add(list({"Results/PreferredFolders", QT_TRANSLATE_NOOP("AiSettings", "优先显示的文件夹"), "results", 0,
+                 "Folders (full paths like D:\\Work, subfolders included) whose files and folders are listed before those found elsewhere, when ordered best match first. Only a name that is exactly what was typed goes before them."},
+        &Settings::preferredFolders, ListKind::Folders));
     add(choice({"Results/StartList", QT_TRANSLATE_NOOP("AiSettings", "不输入时显示"), "results", 1,
                    "What the search box lists while nothing is typed."},
         &Settings::startList,

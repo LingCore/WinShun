@@ -253,6 +253,9 @@ class SettingsEditor : public QObject {
     // Settings::fileExtensions does (dots, spaces, commas, any case).
     Q_PROPERTY(QString preferredTypes READ preferredTypes WRITE setPreferredTypes NOTIFY changed FINAL)
     Q_PROPERTY(bool preferredTypesDefault READ preferredTypesDefault NOTIFY changed FINAL)
+    Q_PROPERTY(QStringList preferredFolders READ preferredFolders NOTIFY changed FINAL)
+    // Those of them the index does not hold (gone, left out, on a disk not indexed): no use now.
+    Q_PROPERTY(QStringList idlePreferredFolders READ idlePreferredFolders NOTIFY idlePreferredFoldersChanged FINAL)
     Q_PROPERTY(bool showModified READ showModified WRITE setShowModified NOTIFY changed FINAL)
     Q_PROPERTY(bool showModifiedTime READ showModifiedTime WRITE setShowModifiedTime NOTIFY changed FINAL)
     Q_PROPERTY(bool showFileSize READ showFileSize WRITE setShowFileSize NOTIFY changed FINAL)
@@ -1086,6 +1089,11 @@ public:
     void setPreferredTypes(const QString& text);
     bool preferredTypesDefault() const { return m_settings.preferredTypes == Settings::defaultPreferredTypes(); }
     Q_INVOKABLE void resetPreferredTypes();
+    QStringList preferredFolders() const { return m_settings.preferredFolders; }
+    QStringList idlePreferredFolders() const { return m_idlePreferredFolders; }
+    void setIdlePreferredFolders(const QStringList& folders); // set by the app, which has the index
+    Q_INVOKABLE QString addPreferredFolder(); // asks for one; what is wrong with it, if anything
+    Q_INVOKABLE void removePreferredFolder(int index);
     bool showModified() const { return m_settings.showModified; }
     void setShowModified(bool on);
     bool showModifiedTime() const { return m_settings.showModifiedTime; }
@@ -1618,6 +1626,7 @@ signals:
     void foldersChanged();
     void drivesChanged();
     void folderVerifyRequested(const QString& path); // as IndexService has it (FolderStatus::path)
+    void idlePreferredFoldersChanged();
     void signInRequested(const QString& path); // a share, or "\\host"
     void signedIn(const QString& path, const QString& problem); // empty problem: connected
     void mcpStatusChanged();
@@ -1735,6 +1744,7 @@ private:
     QStringList m_wslStarting;
     QHash<QString, QString> m_wslStartProblems;
     std::vector<IndexService::FolderStatus> m_folderStatuses;
+    QStringList m_idlePreferredFolders;
     std::vector<Settings::KnownFolder> m_knownFolders; // read with the window, again as it opens (refreshKnownPlaces)
     QStringList m_foldersAnnounced; // as foldersChanged() last had them
     QList<NetworkShare> m_sharesAnnounced;

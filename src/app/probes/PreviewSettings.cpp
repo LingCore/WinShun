@@ -976,6 +976,10 @@ int runSettings(const QStringList& args)
     const QString shareSignIn = u"\\\\nas\\photos"_s;
     const QString shareWsl = u"\\\\wsl.localhost\\Ubuntu-24.04\\home\\me\\项目"_s;
     settings.shares = {{shareOnline, u"公司资料"_s}, {shareSignIn, {}}, {shareWsl, {}}};
+    if (args.contains(u"--preferred-folders"_s)) { // 优先显示的文件夹 filled in: one too long for its line, one not in the index
+        settings.preferredFolders = {u"D:\\Work\\客户资料"_s, u"%USERPROFILE%\\Documents\\2026 年度合同与补充协议\\华东区\\已签署\\扫描件与归档副本"_s,
+            u"E:\\旧项目"_s};
+    }
     if (args.contains(u"--share-excluded"_s)) { // a share in a folder of 排除目录: its card says so
         settings.shares.append({u"\\\\nas\\video"_s, {}});
         settings.excludedPaths.append(u"\\\\nas\\video"_s);
@@ -1105,6 +1109,8 @@ int runSettings(const QStringList& args)
     editor->setMonitor(HealthMonitor::demo(editor, args.contains(u"--health-idle"_s), memoryLoad, held));
     editor->setHistoryCount(128);
     editor->setClipboardCount(args.contains(u"--clipboard-disabled"_s) ? -1 : 57);
+    if (!settings.preferredFolders.isEmpty())
+        editor->setIdlePreferredFolders({settings.preferredFolders.last()});
     { // 打开时显示's list, as Clipboard::openTabChoices gives it with two groups of the user's
         QVariantList tabs;
         for (const auto& [value, text] : std::initializer_list<std::pair<QString, QString>> {{u"all"_s, u"全部"_s},

@@ -722,6 +722,7 @@ public:
     void setResultOptions(KindOrder kindOrder, bool showModified, bool showFileSize, bool thumbnails, const QString& numberKeys);
     // 优先显示的文件类型 (Settings::preferredTypes): searched again in the new order when shown.
     void setPreferredTypes(const QStringList& types);
+    void setPreferredFolders(const QStringList& folders); // 优先显示的文件夹 (Settings::preferredFolders), as the types
     // Files with these extensions, or so named (wildcards), are left out of
     // every list and search.
     void setExcludedFiles(const QStringList& types, const QStringList& names);
@@ -1716,6 +1717,7 @@ private:
     StartList m_shownStartList = RecentlyOpened;
     KindOrder m_shownKindOrder = KindOrder::FilesFirst;
     QStringList m_shownPreferredTypes;
+    QStringList m_shownPreferredFolders;
     QStringList m_shownExtensions; // of the kind of file chosen (fileExtensions())
     QStringList m_shownTypeFolders;
     // The command whose list the rows are ("<plugin>/<command>"; empty: the
@@ -1953,6 +1955,7 @@ private:
     std::optional<bool> m_adminNote; // perform() to remember(): how the row is being run, to keep with it
     KindOrder m_kindOrder = KindOrder::FilesFirst;
     QStringList m_preferredTypes; // files of these types first among those that match about as well
+    QStringList m_preferredFolders; // what lies in these, the same
     QStringList m_excludedTypes; // files of these types never listed (Settings::excludedTypes)
     QStringList m_excludedFileNames; // ... nor so named (Settings::excludedFileNames)
     Sort m_sort = BestMatch;

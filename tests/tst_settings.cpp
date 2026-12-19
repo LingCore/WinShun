@@ -82,6 +82,28 @@ private slots:
         QVERIFY(settings.contentFolders.isEmpty());
     }
 
+    // 优先显示的文件夹 (GitHub #784): none as it comes, kept as written, and
+    // emptied for good.
+    void preferredFoldersPreference()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.load();
+        QVERIFY(settings.preferredFolders.isEmpty());
+        const QStringList folders {u"D:\\项目甲,2026"_s, u"%USERPROFILE%\\Documents"_s};
+        settings.preferredFolders = folders;
+        QVERIFY(settings.saveChecked());
+        ws::Settings restored;
+        restored.load();
+        QCOMPARE(restored.preferredFolders, folders);
+        restored.preferredFolders.clear();
+        QVERIFY(restored.saveChecked());
+        settings.load();
+        QVERIFY(settings.preferredFolders.isEmpty());
+    }
+
     void pureSearchPreference()
     {
         QTemporaryDir profile;

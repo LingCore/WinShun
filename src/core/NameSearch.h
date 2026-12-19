@@ -54,6 +54,15 @@ private:
     std::array<Key, kMax> m_keys {};
 };
 
+// The depth past which a match loses nothing more for being deep.
+inline constexpr int kDeepest = 12;
+
+// What a match in a folder listed first scores more
+// (NameSearchOptions::preferredFolders), past whatever names differ by: a
+// smaller one put 采购合同 of the user's own folder under two hundred
+// 合同模板 (1), (2)… elsewhere, for the word at their start.
+inline constexpr int kPreferredFolderBonus = 200;
+
 struct NameHit {
     EntryId id = kNoEntry;
     int score = 0;
@@ -116,6 +125,13 @@ struct NameSearchOptions {
     // programs are, C:\Windows\System32\curl.exe. Only for the best match
     // (RankBy::Match, SortKey::Rank): by time or by a column, left aside.
     PreferredTypes preferred;
+    // The folders listed first (优先显示的文件夹, GitHub #784; sorted ids):
+    // what is named just what was typed, then these folders and what lies in
+    // them, at any depth, then the rest, each in its order. A system, program
+    // or tool folder in one of them (node_modules) is the rest's, unless the
+    // folder chosen is one itself; so is what is named just so in one
+    // elsewhere, but a program (`preferred`). Only for the best match.
+    std::vector<EntryId> preferredFolders;
     // Normally only shown entries are returned (while counting matches left
     // out by hiddenFolders or excluded file rules); the other modes return
     // one of those left-out sets alone on demand.

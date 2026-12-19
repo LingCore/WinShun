@@ -1274,6 +1274,7 @@ void Settings::load()
         : d.preferredTypes;
     if (preferredTypes == d.preferredTypes)
         s.remove(kPreferredTypesKey); // as the first build with it wrote it
+    preferredFolders = readOrDefault(s, u"Results/PreferredFolders"_s, d.preferredFolders);
     showModified = readOrDefault(s, u"Results/ShowModified"_s, d.showModified);
     showModifiedTime = readOrDefault(s, u"Results/ShowModifiedTime"_s, d.showModifiedTime);
     showFileSize = readOrDefault(s, u"Results/ShowFileSize"_s, d.showFileSize);
@@ -1879,6 +1880,7 @@ void Settings::writeTo(QSettings& s) const
         s.remove(kPreferredTypesKey);
     else
         s.setValue(kPreferredTypesKey, preferredTypes);
+    s.setValue(u"Results/PreferredFolders"_s, preferredFolders);
     s.setValue(u"Results/ShowModified"_s, showModified);
     s.setValue(u"Results/ShowModifiedTime"_s, showModifiedTime);
     s.setValue(u"Results/ShowFileSize"_s, showFileSize);

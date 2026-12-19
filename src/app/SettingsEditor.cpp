@@ -366,6 +366,39 @@ void SettingsEditor::resetPreferredTypes()
     setPreferredTypes(Settings::defaultPreferredTypes().join(u' '));
 }
 
+QString SettingsEditor::addPreferredFolder()
+{
+    const QString folder = Settings::cleanFolderPath(pickFolder(tr("选择优先显示的文件夹")));
+    if (folder.isEmpty())
+        return {};
+    for (const QString& existing : m_settings.preferredFolders) {
+        const QString known = pathtext::pathFromText(existing);
+        if (pathtext::samePath(known, pathtext::pathFromText(folder)))
+            return tr("已经添加过了");
+        if (pathtext::inChosenFolders({known}, folder))
+            return tr("它在已经添加的 %1 里面，不用再加").arg(existing);
+    }
+    m_settings.preferredFolders.append(folder);
+    commit();
+    return {};
+}
+
+void SettingsEditor::removePreferredFolder(int index)
+{
+    if (index < 0 || index >= m_settings.preferredFolders.size())
+        return;
+    m_settings.preferredFolders.removeAt(index);
+    commit();
+}
+
+void SettingsEditor::setIdlePreferredFolders(const QStringList& folders)
+{
+    if (folders == m_idlePreferredFolders)
+        return;
+    m_idlePreferredFolders = folders;
+    emit idlePreferredFoldersChanged();
+}
+
 void SettingsEditor::setShowModified(bool on)
 {
     if (m_settings.showModified == on)
