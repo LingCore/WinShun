@@ -214,6 +214,12 @@ void SavedWindowSize::placeOn(QScreen* screen, bool restoreMaximized)
         // as it is shown. Else it opened as an ordinary window over the whole
         // work area, with nothing but its top left corner to be restored to.
         m_window->setWindowStates(Qt::WindowNoState);
+        // Only hidden (the settings window), Windows has it maximized still, and
+        // Qt would add the frame hanging over the screen's edges to its size.
+        if (m_window->handle()) {
+            const HWND hwnd = reinterpret_cast<HWND>(m_window->winId());
+            ::SetWindowLongPtrW(hwnd, GWL_STYLE, ::GetWindowLongPtrW(hwnd, GWL_STYLE) & ~WS_MAXIMIZE);
+        }
         if (wasMaximized && !screen)
             screen = m_window->screen();
     }

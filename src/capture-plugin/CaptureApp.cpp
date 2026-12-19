@@ -150,7 +150,7 @@ bool isDarkMode()
 }
 
 // Before create(): see-through where the window's background is, for the
-// Mica behind it (App's prepareBackdrop: the alpha stays in the format).
+// Mica behind it (win::keepAlpha: the alpha stays in the format).
 void prepareBackdrop(QQuickWindow* window)
 {
     if (!SystemTheme::backdropAvailable())

@@ -2,6 +2,7 @@
 
 #include <QQuickWindow>
 #include <QSGRendererInterface>
+#include <QSurfaceFormat>
 #include <QTimer>
 
 #include <d3d11.h>
@@ -13,6 +14,43 @@
 #include <utility>
 
 namespace ws::win {
+
+// Whether the processor draws the windows (Settings::renderer). Not
+// QQuickWindow::graphicsApi(): that names the Direct3D there would be, then too.
+inline bool drawnByProcessor()
+{
+    return QQuickWindow::sceneGraphBackend() == QLatin1StringView("software");
+}
+
+// Before create(): an alpha channel, for the Mica behind the window, and kept.
+// Its colour turns opaque while it is inactive, QQuickWindow::setColor() then
+// takes the alpha out of the format, though the swap chain made with it keeps
+// its own, and Qt's D3D11 backend logged a warning on every resize after.
+//
+// Without Mica too (Windows 10): a swap chain without alpha is not scaled, and
+// the frame in which its size and the window's differ (every time the window
+// grows or shrinks) had the difference filled black: the box typed open in a
+// folder flashed black under its rows (GitHub #234). With alpha it is a
+// composition swap chain, stretched for that frame.
+//
+// Drawn by the processor, alpha makes it a layered window. That lets it fade
+// (Placement), but once maximized, with a picture smaller than the window by
+// the frame that hangs over the screen's edges, the old picture stays on the
+// screen, in its corner: none for a window that `maximizes`.
+inline void keepAlpha(QQuickWindow* window, bool maximizes = false)
+{
+    if (maximizes && drawnByProcessor())
+        return;
+    const auto keep = [window] {
+        QSurfaceFormat format = window->requestedFormat();
+        if (format.alphaBufferSize() < 8) {
+            format.setAlphaBufferSize(8);
+            window->setFormat(format);
+        }
+    };
+    keep();
+    QObject::connect(window, &QQuickWindow::colorChanged, window, keep);
+}
 
 // Returns temporary Direct3D 11 driver command/staging buffers on a hidden
 // QQuickWindow back to Windows without destroying the device or scene graph

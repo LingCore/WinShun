@@ -247,27 +247,6 @@ bool isDarkMode()
     return QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
 }
 
-void prepareBackdrop(QQuickWindow* window)
-{
-    // Without Mica too (Windows 10) wherever Direct3D draws: a swap chain
-    // without alpha is not scaled, and the frame in which its size and the
-    // window's differ (every time the window grows or shrinks) had the
-    // difference filled black: the box typed open in a folder flashed black
-    // under its rows (GitHub #234). With alpha it is a composition swap
-    // chain, stretched for that frame. The software renderer has none.
-    if (!SystemTheme::backdropAvailable() && QQuickWindow::graphicsApi() != QSGRendererInterface::Direct3D11)
-        return;
-    const auto keepAlpha = [window] {
-        QSurfaceFormat format = window->requestedFormat();
-        if (format.alphaBufferSize() < 8) {
-            format.setAlphaBufferSize(8);
-            window->setFormat(format);
-        }
-    };
-    keepAlpha();
-    QObject::connect(window, &QQuickWindow::colorChanged, window, keepAlpha);
-}
-
 QString statePath()
 {
     return Settings::dataDir() + u"\\state.ini"_s;
@@ -1807,7 +1786,7 @@ bool App::createWindow()
         format.setSwapInterval(0);
         m_window->setFormat(format);
     }
-    prepareBackdrop(m_window);
+    win::keepAlpha(m_window);
     m_window->create(); // native handle now, so DWM styling applies before the first show
     m_window->installEventFilter(this);
     diagnostics::watchWindow(m_window, u"launcher"_s);
@@ -1963,7 +1942,7 @@ bool App::createClipWindow()
     connect(window, &QQuickWindow::sceneGraphInitialized, this, [] {
         qos::keepCurrentThreadResponsive(); // QSGRenderThread: stay off EcoQoS after long idle
     }, Qt::DirectConnection);
-    prepareBackdrop(window);
+    win::keepAlpha(window);
     window->create();
     window->installEventFilter(this); // the Menu key, pasting into its search box
     styleWindow(window, SystemTheme::backdropAvailable());
@@ -2064,7 +2043,7 @@ QQuickWindow* App::makePreviewWindow(
         delete object;
         return nullptr;
     }
-    prepareBackdrop(window);
+    win::keepAlpha(window);
     window->create();
     styleWindow(window, SystemTheme::backdropAvailable());
     win::setDarkFrame(window, isDarkMode());

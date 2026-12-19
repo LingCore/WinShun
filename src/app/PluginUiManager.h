@@ -244,7 +244,6 @@ private:
     void destroyEntry(const WindowKey& key, bool notifyPlugin, bool immediate = false);
     void showWindow(Entry& entry, bool activate, bool initial);
     void applyWindowState(Entry& entry, const plugin::ui::WindowSpec& spec, bool resize);
-    static void prepareBackdrop(QQuickWindow* window);
     static QString sizeGroupFor(const QString& pluginId, const QString& windowId);
 
     Options m_options;

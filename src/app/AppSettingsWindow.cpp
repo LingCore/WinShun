@@ -524,7 +524,7 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
         editor->setSearchBoxForm(searchBoxFormName(m_searchBoxForm));
         editor->setClassicTaskbar(m_classicTaskbar);
 
-        prepareBackdrop(window); // once: the format is the window's for good
+        win::keepAlpha(window, true); // once: the format is the window's for good
         window->create();
         win::attachIdleGraphics(window, 3s); // return D3D11 staging/command buffers 3s after hide while keeping instant reopen
         window->installEventFilter(this); // pasting into its fields

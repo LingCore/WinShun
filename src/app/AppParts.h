@@ -86,12 +86,6 @@ AccessChoice chooseVolumeAccess(const QString& mode);
 
 bool isDarkMode();
 
-// Before create(): see-through where the window's background is (Theme.qml),
-// for the Mica behind it. And it stays so: the window's color turns opaque
-// while it is inactive, QQuickWindow::setColor() then takes the alpha out of
-// the format, though the swap chain made with it keeps its alpha, and Qt's
-// D3D11 backend logged a warning about that on every resize after.
-void prepareBackdrop(QQuickWindow* window);
 
 // What is remembered between runs that is not a setting: the windows'
 // spots and sizes, the launcher's last choices.

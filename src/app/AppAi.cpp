@@ -274,7 +274,7 @@ void App::confirmScreenshot(const mcp::ScreenshotRequest& request, std::function
         ask->done({u"Win顺 could not ask the user, so no screenshot was taken."_s});
         return;
     }
-    prepareBackdrop(window);
+    win::keepAlpha(window);
     window->create();
     styleWindow(window, SystemTheme::backdropAvailable());
     win::setDarkFrame(window, isDarkMode());
@@ -897,7 +897,7 @@ void App::confirmSettingsChange(const mcp::SettingsAsk& ask, std::function<void(
         slot->done(mcp::SettingsAnswer::Unavailable, false);
         return;
     }
-    prepareBackdrop(window);
+    win::keepAlpha(window);
     window->create();
     styleWindow(window, SystemTheme::backdropAvailable());
     win::setDarkFrame(window, isDarkMode());
@@ -1018,7 +1018,7 @@ void App::showSettingsChangedNotice(const SettingsBatch& batch)
             m_messages->showNotification(tr("设置已被 AI 修改"), tr("可以在设置里改回来。"));
             return;
         }
-        prepareBackdrop(window);
+        win::keepAlpha(window);
         window->create();
         styleWindow(window, SystemTheme::backdropAvailable());
         win::setDarkFrame(window, isDarkMode());

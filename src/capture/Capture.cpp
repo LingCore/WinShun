@@ -1632,7 +1632,7 @@ void Capture::recordCapture(CaptureSession::Action action, const QRect& rect)
         if ((device.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) && !cards.contains(name))
             cards.append(name);
     }
-    const bool software = QQuickWindow::graphicsApi() == QSGRendererInterface::Software;
+    const bool software = QQuickWindow::sceneGraphBackend() == "software"_L1; // graphicsApi() says Direct3D then too
     const QRect selected = !rect.isEmpty() ? rect : m_session.hasSelection() ? m_session.selectionRect() : QRect();
     QJsonObject details {{u"overlay_up_ms"_s, m_reported && m_upClock.isValid() ? m_clock.elapsed() - m_upClock.elapsed() : -1},
         {u"grab_ms"_s, m_grabMs}, {u"begun_ms"_s, m_beginMs}, {u"shown_ms"_s, m_showMs},

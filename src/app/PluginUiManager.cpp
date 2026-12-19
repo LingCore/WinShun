@@ -6,6 +6,7 @@
 #include "WindowFrame.h"
 #include "platform/Shell.h"
 #include "platform/WindowEffects.h"
+#include "platform/WindowGraphics.h"
 
 #include <QClipboard>
 #include <QCoreApplication>
@@ -557,21 +558,6 @@ PluginUiManager::~PluginUiManager()
     closeAll();
 }
 
-void PluginUiManager::prepareBackdrop(QQuickWindow* window)
-{
-    if (!SystemTheme::backdropAvailable() && QQuickWindow::graphicsApi() != QSGRendererInterface::Direct3D11)
-        return;
-    const auto keepAlpha = [window] {
-        QSurfaceFormat format = window->requestedFormat();
-        if (format.alphaBufferSize() < 8) {
-            format.setAlphaBufferSize(8);
-            window->setFormat(format);
-        }
-    };
-    keepAlpha();
-    QObject::connect(window, &QQuickWindow::colorChanged, window, keepAlpha);
-}
-
 QString PluginUiManager::sizeGroupFor(const QString& pluginId, const QString& windowId)
 {
     return u"PluginUi."_s + pluginId + u"."_s + windowId;
@@ -710,7 +696,7 @@ QJsonObject PluginUiManager::openWindow(const QString& pluginId, const QString& 
     window->resize(initW, initH);
 
     if (!m_options.offscreen)
-        prepareBackdrop(window);
+        win::keepAlpha(window, true);
     window->create();
     frame->setWindow(window);
     connect(frame, &WindowFrame::doubleClicked, controller, [controller] {
