@@ -645,7 +645,10 @@ bool launchCustom(const QString& command, const QString& directory, const QStrin
     const auto [file, arguments] = splitCommand(command);
     if (file.isEmpty())
         return false;
-    const std::wstring dir = win32::expandEnvironment(directory.toStdWString());
+    // Left to Windows it would be System32, or for a console program the
+    // folder Win顺 was started in (GitHub #792).
+    const std::wstring dir = directory.trimmed().isEmpty() ? commandlaunch::ownFolder(file).toStdWString()
+                                                           : win32::expandEnvironment(directory.toStdWString());
     commandlaunch::Plan plan;
     bool script = false; // .bat, .cmd, .ps1
     if (options.silent || options.administrator) {

@@ -147,6 +147,7 @@ struct CommandOptions {
 };
 // User-defined command. Expands environment variables before inserting the
 // query as one argument; never implicitly starts cmd.exe or PowerShell.
+// `directory`: its working folder; empty for the program's own.
 // Neither option: through Explorer, with the user's normal rights, as it was
 // (Foxit warns about a caller it does not know, #64).
 void runCustom(const QString& command, const QString& directory, const QString& query,

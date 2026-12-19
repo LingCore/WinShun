@@ -197,6 +197,12 @@ QString resolveProgram(const QString& program, const QString& directory)
     return appPath(name + u".exe"_s);
 }
 
+QString ownFolder(const QString& program)
+{
+    const QString file = resolveProgram(program);
+    return file.isEmpty() ? QString() : QDir::toNativeSeparators(QFileInfo(file).absolutePath());
+}
+
 Tools systemTools()
 {
     wchar_t folder[MAX_PATH] = {};

@@ -550,7 +550,7 @@ Item {
             label: qsTr("工作文件夹")
             // The path outside qsTr: lupdate reads "\\" in QML strings wrongly (docs/pitfalls.md).
             placeholder: qsTr("可选，例如 %1").arg("D:\\Projects")
-            hint: qsTr("不填则由 Windows 决定；路径不用加引号")
+            hint: qsTr("不填就用程序自己所在的文件夹；路径不用加引号")
             onTextChanged: { form.changed(); previewDelay.restart() }
             onAccepted: form.save()
         }

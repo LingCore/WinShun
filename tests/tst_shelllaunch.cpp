@@ -1929,6 +1929,66 @@ private slots:
         qInfo() << "Launched by" << result.value(u"parent"_s).toString() << "with the requested arguments and folder";
     }
 
+    // No working folder given: the program's own, as when its file is opened,
+    // not System32 (where Explorer and rundll32 start things). A shortcut
+    // keeps the one set in it.
+    void customCommandInItsOwnFolder_data()
+    {
+        QTest::addColumn<QString>("file");
+        QTest::addColumn<bool>("silent");
+        QTest::addColumn<QString>("expected");
+        QTest::newRow("program") << u"window-probe.exe"_s << false << QString();
+        QTest::newRow("console program") << u"console-probe.exe"_s << false << QString();
+        QTest::newRow("console program, silent") << u"console-probe.exe"_s << true << QString();
+        QTest::newRow("batch file, silent") << u"where.bat"_s << true << QString();
+        QTest::newRow("shortcut with a folder set in it") << u"links/set.lnk"_s << false << u"start"_s;
+        QTest::newRow("shortcut without") << u"links/unset.lnk"_s << false << u"links"_s;
+    }
+
+    void customCommandInItsOwnFolder()
+    {
+        QFETCH(QString, file);
+        QFETCH(bool, silent);
+        QFETCH(QString, expected);
+        if (!::GetShellWindow())
+            QSKIP("No desktop shell in this test session");
+        QTemporaryDir temporary(QDir::tempPath() + u"/WinShun launch-XXXXXX"_s);
+        QVERIFY(temporary.isValid());
+        stage(temporary, temporary.filePath(u"window-probe.exe"_s), false);
+        stage(temporary, temporary.filePath(u"console-probe.exe"_s), true);
+        if (QTest::currentTestFailed())
+            return;
+        QVERIFY(QDir(temporary.path()).mkpath(u"links"_s) && QDir(temporary.path()).mkpath(u"start"_s));
+        QFile batch(temporary.filePath(u"where.bat"_s));
+        QVERIFY(batch.open(QIODevice::WriteOnly) && batch.write("@\"%~dp0console-probe.exe\" %*\r\n") > 0);
+        batch.close();
+        QVERIFY(SUCCEEDED(::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)));
+        const auto uninitialize = qScopeGuard([] { ::CoUninitialize(); });
+        for (const bool set : {true, false}) {
+            Microsoft::WRL::ComPtr<IShellLinkW> link;
+            Microsoft::WRL::ComPtr<IPersistFile> saved;
+            QCOMPARE(::CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link)), S_OK);
+            const auto native = [&temporary](const QString& name) {
+                return QDir::toNativeSeparators(temporary.filePath(name)).toStdWString();
+            };
+            QCOMPARE(link->SetPath(native(u"window-probe.exe"_s).c_str()), S_OK);
+            if (set)
+                QCOMPARE(link->SetWorkingDirectory(native(u"start"_s).c_str()), S_OK);
+            QCOMPARE(link.As(&saved), S_OK);
+            QCOMPARE(saved->Save(native(set ? u"links/set.lnk"_s : u"links/unset.lnk"_s).c_str(), TRUE), S_OK);
+        }
+        const QString output = temporary.filePath(u"result.json"_s);
+        const auto done = std::make_shared<std::atomic<int>>(-1);
+        ws::shell::runCustom(u'"' + QDir::toNativeSeparators(temporary.filePath(file)) + u"\" --probe \""_s + output + u"\" end"_s, {}, {},
+            [done](bool ok) { done->store(ok ? 1 : 0); }, {.silent = silent});
+        QTRY_COMPARE_WITH_TIMEOUT(done->load(), 1, 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(output).size() > 0, 10000);
+        QFile written(output);
+        QVERIFY(written.open(QIODevice::ReadOnly));
+        const QString cwd = QJsonDocument::fromJson(written.readAll()).object().value(u"cwd"_s).toString();
+        QCOMPARE(QDir::cleanPath(cwd).toLower(), QDir::cleanPath(temporary.filePath(expected)).toLower());
+    }
+
     // Elevated, with Secondary Logon off (WINSHUN_TEST_NO_SECLOGON), a silent
     // custom command is created with the desktop shell as the parent: a
     // console program must still not see explorer.exe there (#139), and

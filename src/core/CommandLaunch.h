@@ -38,6 +38,11 @@ int peSubsystem(const QString& path);
 // variables are expanded. Empty when there is none.
 QString resolveProgram(const QString& program, const QString& directory = {});
 
+// The folder `program`'s file is in, found as above: where a custom command
+// with no working folder of its own runs, as a program does when its file is
+// opened. Empty for what is no file (an address, a shell: location).
+QString ownFolder(const QString& program);
+
 // `name` in a list of folders written as PATH is (";" between them), with
 // the same extensions tried: the first folder that has one, a program's file
 // before a shortcut of the same name. Empty when none has.

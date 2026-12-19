@@ -163,6 +163,10 @@ private slots:
         QCOMPARE(QFileInfo(resolveProgram(u"tool"_s, folder)).fileName(), u"tool.bat"_s);
         QCOMPARE(QFileInfo(resolveProgram(u"tool.bat"_s, folder)).fileName(), u"tool.bat"_s);
         QVERIFY(resolveProgram(u"tool"_s, QString()).isEmpty());
+        QCOMPARE(ownFolder(folder + u"\\tool.bat"_s), QDir::toNativeSeparators(QFileInfo(folder).absoluteFilePath()));
+        QCOMPARE(ownFolder(u"notepad"_s), QFileInfo(resolveProgram(u"notepad"_s)).absolutePath().replace(u'/', u'\\'));
+        for (const QString& none : {QString(), u"https://example.com/a.exe"_s, u"shell:AppsFolder\\x!App"_s, folder, folder + u"\\gone.exe"_s})
+            QVERIFY2(ownFolder(none).isEmpty(), qPrintable(none));
         QVERIFY(!resolveProgram(folder + u"\\tool"_s).isEmpty()); // a path: .bat tried
     }
 

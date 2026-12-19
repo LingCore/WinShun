@@ -3274,8 +3274,8 @@
         <translation>Необязательно, например %1</translation>
     </message>
     <message>
-        <source>不填则由 Windows 决定；路径不用加引号</source>
-        <translation>Оставьте пустым, чтобы Windows выбрала сама. Путь не нужно брать в кавычки.</translation>
+        <source>不填就用程序自己所在的文件夹；路径不用加引号</source>
+        <translation>Оставьте пустым, чтобы использовать папку самой программы. Путь не нужно брать в кавычки.</translation>
     </message>
     <message>
         <source>显示在文件和文件夹的右键菜单里</source>
