@@ -992,6 +992,7 @@ target_compile_definitions(tst_plugin PRIVATE
     WINSHUN_TEST_PLUGINS="${CMAKE_CURRENT_SOURCE_DIR}/plugins"
     WINSHUN_SOURCE_PLUGINS="${PROJECT_SOURCE_DIR}/plugins"
     WINSHUN_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
+target_compile_options(tst_plugin PRIVATE /bigobj) # as tst_core
 add_dependencies(tst_plugin WinShunPluginHost plugin_fake)
 
 # The Python SDK (src/plugins-sdk/winshun.py), driven over its pipes as Win顺

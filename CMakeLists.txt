@@ -172,7 +172,7 @@ if(WINSHUN_ASAN AND MSVC)
     target_include_directories(wsfuzz PRIVATE src/core src/extract)
     target_compile_options(wsfuzz PRIVATE /fsanitize=fuzzer)
     set_target_properties(wsfuzz PROPERTIES DISABLE_PRECOMPILE_HEADERS ON) # other compiler settings
-    target_link_libraries(wsfuzz PRIVATE Qt6::Core winshun_options miniz bcrypt) # bcrypt: grams::fingerprint
+    target_link_libraries(wsfuzz PRIVATE Qt6::Core winshun_options wscore miniz) # wscore: what the parsers call besides
 endif()
 
 if(WINSHUN_BUILD_TESTS)
