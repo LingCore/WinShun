@@ -14,7 +14,7 @@
 | 文件 / 目录 | 作用 |
 | --- | --- |
 | `poster_pipeline.py` | 公共离屏预览采集（`capture_previews`）与方形海报导出（`export_posters`）模块 |
-| `release098.py`–`release09910.py` | 最近几版补拍海报的脚本，新版照最近一份写；海报出完就没用了，只留最近三份，更早的在 git 历史里 |
+| `release0999.py`–`release09911.py` | 最近几版补拍海报的脚本，新版照最近一份写；海报出完就没用了，只留最近三份，更早的在 git 历史里 |
 | `shots.py` | 命令行总入口：`scene` / `restore` / `profile` / `shoot` / `matte` / `compose` / `cover` / `taskbar` / `sheet` / `render` |
 | `art.py` | 海报排版、背景、去原生阴影（`lifted`）与三层柔和阴影合成 |
 | `capture.py` | 黑/白背板两次抠图还原真实透明通道，第三张黑背板检测闪烁光标或未停止动画 |
@@ -32,10 +32,10 @@
 ```powershell
 # 用构建目录里的主程序：部署出来的是发给用户的那份，不带预览。Qt 从 QTDIR 找。
 # 1. 仅渲染原图到新的工作目录，检查原图与 preview.log
-python tools/screenshots/release098.py --exe build\release\WinShun.exe --work build\release098-shots --capture-only
+python tools/screenshots/release0999.py --exe build\release\WinShun.exe --work build\release0999-shots --capture-only
 
 # 2. 逐张核对标题、裁切、清晰度与隐私信息后，导出到 docs/images/*.jpg
-python tools/screenshots/release098.py --exe build\release\WinShun.exe --work build\release098-shots --export-only
+python tools/screenshots/release0999.py --exe build\release\WinShun.exe --work build\release0999-shots --export-only
 ```
 
 - 涉及截图插件界面（工具条、截图设置、录屏、白板等）时额外传 `--capture <BuildDir>\library-plugins\winshun.capture\WinShunCapture.exe`（与 `--exe` 同源 Qt）。

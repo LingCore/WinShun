@@ -2501,9 +2501,17 @@ int runEditWindow(const QStringList& args)
         QFont font = QGuiApplication::font();
         font.setPixelSize(22);
         painter.setFont(font);
-        painter.drawText(32, 52, u"贴图编辑 · 界面风格预览"_s);
+        painter.drawText(32, 52, u"门店销售 · 本周"_s);
         painter.fillRect(QRect(32, 90, 300, 180), QColor(79, 157, 255));
         painter.fillRect(QRect(360, 90, 300, 180), QColor(63, 191, 127));
+        // Two buttons, where --align draws its frames.
+        painter.fillRect(QRect(70, 309, 140, 42), QColor(228, 232, 238));
+        painter.fillRect(QRect(290, 309, 140, 42), QColor(228, 232, 238));
+        painter.drawText(QRect(70, 309, 140, 42), Qt::AlignCenter, u"导出报表"_s);
+        painter.drawText(QRect(290, 309, 140, 42), Qt::AlignCenter, u"打印清单"_s);
+        painter.setPen(Qt::white);
+        painter.drawText(QRect(32, 90, 300, 180), Qt::AlignCenter, u"线上 128 单"_s);
+        painter.drawText(QRect(360, 90, 300, 180), Qt::AlignCenter, u"到店 96 单"_s);
     }
     bool ok = editor.openImage(picture);
     if (!ok)
