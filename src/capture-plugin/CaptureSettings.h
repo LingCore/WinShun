@@ -35,7 +35,7 @@ struct CaptureOptions {
     QString screenAction = QStringLiteral("copy");
     bool gridLines = false; // the selection shows lines at its thirds
     bool keepTool = false; // a selection made has the annotation tool last in hand on at once
-    QString lastTool; // that tool (annot::kindName()); the capture writes it, not the settings window
+    QStringList lastTools; // that tool (annot::kindName()) and those before it; the capture writes them, not the settings window
     bool magnifier = true;
     bool keyHints = true; // the shortcut hints in a corner of the capture (CaptureKeyHints.qml)
     bool ocrBubble = true; // 识别屏幕文字 / 识别屏幕表格 / Shift+C says what it copied in a tip card (OcrBubble.qml); off: only failures/fallbacks show
@@ -67,6 +67,7 @@ struct CaptureOptions {
     QString toolbarHidden;
     // The toolbar's buttons by row, "pen,rect|ocr" (capture/ToolbarLayout.h); empty: its own order (#579).
     QString toolbarOrder;
+    bool toolbarFamilies = false; // 同类按钮合在一起: those of a kind in one place (toolbar::kFamilies, #790)
     QString annotateStyles;
     bool smartPrescan = true;
     bool smartIpMac = false;
@@ -194,6 +195,7 @@ class CaptureSettings : public QObject {
     Q_PROPERTY(QString captureToolbarHidden READ captureToolbarHidden WRITE setCaptureToolbarHidden NOTIFY changed FINAL)
     // The toolbar's rows as they are now, "rect,…|line,…" (never empty); set, kept only when not its own order (#579).
     Q_PROPERTY(QString captureToolbarOrder READ captureToolbarOrder WRITE setCaptureToolbarOrder NOTIFY changed FINAL)
+    Q_PROPERTY(bool captureToolbarFamilies READ captureToolbarFamilies WRITE setCaptureToolbarFamilies NOTIFY changed FINAL)
     Q_PROPERTY(bool captureToolbarChanged READ captureToolbarChanged NOTIFY changed FINAL)
     Q_PROPERTY(bool captureSmartPrescan READ captureSmartPrescan WRITE setCaptureSmartPrescan NOTIFY changed FINAL)
     Q_PROPERTY(bool captureSmartIpMac READ captureSmartIpMac WRITE setCaptureSmartIpMac NOTIFY changed FINAL)
@@ -324,6 +326,8 @@ public:
     void setCaptureToolbarHidden(const QString& v) { change(m_options.toolbarHidden, CaptureOptions::normalizedToolbarHidden(v)); }
     QString captureToolbarOrder() const;
     void setCaptureToolbarOrder(const QString& v) { change(m_options.toolbarOrder, CaptureOptions::normalizedToolbarOrder(v)); }
+    bool captureToolbarFamilies() const { return m_options.toolbarFamilies; }
+    void setCaptureToolbarFamilies(bool v) { change(m_options.toolbarFamilies, v); }
     bool captureToolbarChanged() const { return !m_options.toolbarOrder.isEmpty() || !m_options.toolbarHidden.isEmpty(); }
     Q_INVOKABLE void resetCaptureToolbar(); // every button shown, in the toolbar's own order
     bool captureSmartPrescan() const { return m_options.smartPrescan; }

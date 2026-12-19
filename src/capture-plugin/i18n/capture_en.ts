@@ -1938,6 +1938,18 @@
         <translation>This is the toolbar as it is in a capture; the upper row is the one next to the selection. Hold a button and drag it to another place or into the other row; click it to hide or show it. A hidden button&apos;s key still works. Read text has no key: once hidden, give it to a mouse button under Mouse.</translation>
     </message>
     <message>
+        <source>同类按钮合在一起</source>
+        <translation>Put similar buttons together</translation>
+    </message>
+    <message>
+        <source>矩形和椭圆、箭头和直线、画笔和荧光笔，以及识别文字、表格、公式、二维码，各合成一个按钮。鼠标停上去就展开，点哪个用哪个</source>
+        <translation>One button each for rectangle and ellipse, arrow and line, pen and highlighter, and for reading text, tables, formulas and QR codes. Rest the pointer on it to see them all, and click the one you want</translation>
+    </message>
+    <message>
+        <source>直接点按钮就用它正显示的那个：画图工具显示上次用的，识别类显示上面排在最前的。快捷键不变</source>
+        <translation>A click on the button itself uses the one it shows: for drawing tools the last one used, for reading the first in the order above. Keyboard shortcuts stay the same</translation>
+    </message>
+    <message>
         <source>按钮的顺序和显示</source>
         <translation>Order and visibility</translation>
     </message>
@@ -2310,6 +2322,24 @@
     <message>
         <source>%1（已隐藏）</source>
         <translation>%1 (hidden)</translation>
+    </message>
+</context>
+<context>
+    <name>CaptureFamilyMenu</name>
+    <message>
+        <source>同类的按钮</source>
+        <translation>Buttons of a kind</translation>
+    </message>
+</context>
+<context>
+    <name>CaptureFamilyButton</name>
+    <message>
+        <source>同类的还有：%1</source>
+        <translation>Also here: %1</translation>
+    </message>
+    <message>
+        <source>、</source>
+        <translation>, </translation>
     </message>
 </context>
 <context>

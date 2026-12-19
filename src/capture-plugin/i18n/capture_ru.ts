@@ -1938,6 +1938,18 @@
         <translation>Это панель инструментов при захвате; верхняя строка — та, что рядом с выделением. Удерживайте кнопку и перетаскивайте её в другое место или во вторую строку; нажмите, чтобы скрыть или показать. Скрытая кнопка всё ещё работает. Распознавание текста не имеет горячей клавиши: после скрытия назначьте действие кнопкой мыши в разделе Mouse.</translation>
     </message>
     <message>
+        <source>同类按钮合在一起</source>
+        <translation>Объединять похожие кнопки</translation>
+    </message>
+    <message>
+        <source>矩形和椭圆、箭头和直线、画笔和荧光笔，以及识别文字、表格、公式、二维码，各合成一个按钮。鼠标停上去就展开，点哪个用哪个</source>
+        <translation>Одна кнопка для прямоугольника и эллипса, одна для стрелки и линии, одна для пера и маркера и одна для распознавания текста, таблиц, формул и QR-кодов. Наведите на неё указатель, чтобы увидеть все, и щёлкните нужную</translation>
+    </message>
+    <message>
+        <source>直接点按钮就用它正显示的那个：画图工具显示上次用的，识别类显示上面排在最前的。快捷键不变</source>
+        <translation>Щелчок по самой кнопке использует то, что на ней показано: для рисования — последний инструмент, для распознавания — первый в порядке выше. Сочетания клавиш не меняются</translation>
+    </message>
+    <message>
         <source>按钮的顺序和显示</source>
         <translation>Порядок и видимость</translation>
     </message>
@@ -2310,6 +2322,24 @@
     <message>
         <source>%1（已隐藏）</source>
         <translation>%1 (скрыто)</translation>
+    </message>
+</context>
+<context>
+    <name>CaptureFamilyMenu</name>
+    <message>
+        <source>同类的按钮</source>
+        <translation>Похожие кнопки</translation>
+    </message>
+</context>
+<context>
+    <name>CaptureFamilyButton</name>
+    <message>
+        <source>同类的还有：%1</source>
+        <translation>Также здесь: %1</translation>
+    </message>
+    <message>
+        <source>、</source>
+        <translation>, </translation>
     </message>
 </context>
 <context>

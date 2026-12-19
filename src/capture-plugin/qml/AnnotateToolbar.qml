@@ -33,6 +33,7 @@ Item {
     // capture (CaptureSession.toolbarRows, GitHub #579), the editing window's
     // own one row. After the grip and 选择, which stay first.
     readonly property CaptureToolbarButtons buttons: CaptureToolbarButtons {}
+    // With 同类按钮合在一起 on, "rect+ellipse" is one place for both (GitHub #790).
     readonly property var rowIds: session ? session.toolbarRows.map(row => row.split(",")) : [buttons.editorRow]
     // A row as its Repeater takes it: the ids that show, and "|" where one
     // group ends and the next begins (the tools; undo and redo; reading;
@@ -45,7 +46,7 @@ Item {
             if (id.length === 0 || !shows(id) || (id === "pin" && !pinnable) || (id === "hang" && !hangable)
                     || ((id === "round" || id === "cursor") && session === null)) // a capture's, not the editing window's
                 continue
-            const group = buttons.group(id)
+            const group = buttons.group(id.split("+")[0])
             if (last >= 0 && group !== last)
                 out.push("|")
             out.push(id)
@@ -125,6 +126,36 @@ Item {
             action(which)
     }
 
+    // ---- one place for several buttons (CaptureFamilyButton, #790) ----
+    // Which of them it shows. Tools: the one in hand, else the one last in
+    // hand. Actions: always the first (the settings' order says which), so
+    // that a click there does today what it did yesterday.
+    function faceOf(members) {
+        const kinds = members.map(id => buttons.toolKinds[id] ?? -1)
+        if (annot !== null && annot.tool >= 0 && kinds.indexOf(annot.tool) >= 0)
+            return members[kinds.indexOf(annot.tool)]
+        return (session ? session.lastTools : []).find(id => members.indexOf(id) >= 0) ?? members[0]
+    }
+    // As a click on the button of its own. `pick`: out of the list, where the
+    // tool in hand stays in hand; its button puts it away.
+    function pressed(id, pick) {
+        const kind = buttons.toolKinds[id] ?? -1
+        if (kind >= 0)
+            annot.tool = annot.tool === kind && !pick ? -1 : kind
+        else
+            act({ ocr: CaptureSession.Ocr, table: CaptureSession.OcrTable, formula: CaptureSession.Formula, qr: CaptureSession.Qr }[id])
+    }
+    function toolKeys(kind) {
+        const t = annot ? annot.tools[kind] : null
+        if (!t)
+            return ""
+        // The digit alone: R and A pick the area in a capture, and a letter may be the user's own key's (#455).
+        if ((!editor && (t.digit === 1 || t.digit === 3)) || t.letter.length === 0)
+            return String(t.digit)
+        return t.digit > 0 ? t.letter + " / " + t.digit : t.letter
+    }
+    readonly property CaptureFamilyMenu familyMenu: familyMenuLoader.item as CaptureFamilyMenu
+
     // The tool or button the mouse is on, for the one HoverTip.
     property var tip: null // item and tool change together, including when a drag crosses buttons
     property bool keysOpen: false
@@ -167,8 +198,12 @@ Item {
     function shows(id) { return hidden.indexOf(id) < 0 }
     // Logical to whole device pixels.
     function snap(v) { return Math.round(v * dpr) / dpr }
-    // Esc while the key list is open closes it (CaptureOverlay asks first).
+    // Esc while the key list, or a button's list, is open closes it (CaptureOverlay asks first).
     function closeKeys() {
+        if (familyMenu !== null && familyMenu.owner !== null) {
+            familyMenu.dismiss()
+            return true
+        }
         if (!keysOpen)
             return false
         keysOpen = false
@@ -293,7 +328,7 @@ Item {
 
         Repeater {
             model: bar.firstRow
-            delegate: Slot {}
+            delegate: Slot { nearSelection: true }
         }
     }
 
@@ -307,6 +342,23 @@ Item {
         Repeater {
             model: bar.secondRow
             delegate: Slot {}
+        }
+    }
+
+    // The list of a button that stands for several, over everything on the window.
+    Loader {
+        id: familyMenuLoader
+        parent: bar.Window.contentItem
+        z: 890
+        active: bar.firstRow.concat(bar.secondRow).some(id => id.indexOf("+") > 0)
+        sourceComponent: CaptureFamilyMenu {
+            area: bar.Window.contentItem
+            buttons: bar.buttons
+            keyOf: (id) => bar.buttons.isTool(id) ? bar.toolKeys(bar.buttons.toolKinds[id]) : ({ formula: "Shift+F", qr: "Q" })[id] ?? ""
+            opensDown: bar.opensDown
+            allowed: bar.visible && bar.enabled && !bar.keysOpen && !bar.dragging
+            dpr: bar.dpr
+            onPicked: (id) => bar.pressed(id, true)
         }
     }
 
@@ -534,14 +586,33 @@ Item {
         Separator {}
     }
 
-    // One place in a row: the line between two groups, a tool, or an action's button.
+    // One place in a row: the line between two groups, a tool, an action's button, or several's.
     component Slot: Loader {
         id: slot
 
         required property string modelData
+        property bool nearSelection: false
         readonly property int kind: bar.buttons.toolKinds[modelData] ?? -1
 
-        sourceComponent: modelData === "|" ? separatorPart : kind >= 0 ? toolPart : (bar.parts[modelData] ?? null)
+        sourceComponent: modelData === "|" ? separatorPart : modelData.indexOf("+") > 0 ? familyPart
+            : kind >= 0 ? toolPart : (bar.parts[modelData] ?? null)
+
+        Component {
+            id: familyPart
+            CaptureFamilyButton {
+                width: bar.toolWidth
+                height: bar.buttonHeight
+                members: slot.modelData.split("+")
+                face: bar.faceOf(members)
+                buttons: bar.buttons
+                menu: bar.familyMenu
+                checked: bar.annot !== null && bar.annot.tool >= 0 && bar.buttons.toolKinds[face] === bar.annot.tool
+                nearSelection: slot.nearSelection
+                iconSize: bar.iconSize
+                dpr: bar.dpr
+                onClicked: bar.pressed(face, false)
+            }
+        }
 
         Component {
             id: toolPart
@@ -562,16 +633,8 @@ Item {
             return t ? t.item.tipText : ""
         }
         shortcut: {
-            const a = bar.annot
             const tip = bar.tip
-            if (tip && tip.tool >= 0 && a) {
-                const t = a.tools[tip.tool]
-                // The digit alone: R and A pick the area in a capture, and a letter may be the user's own key's (#455).
-                if ((!bar.editor && (t.digit === 1 || t.digit === 3)) || t.letter.length === 0)
-                    return String(t.digit)
-                return t.digit > 0 ? t.letter + " / " + t.digit : t.letter
-            }
-            return tip ? tip.item.tipKeys : ""
+            return !tip ? "" : tip.tool >= 0 ? bar.toolKeys(tip.tool) : tip.item.tipKeys
         }
         host: bar.popupHost
     }

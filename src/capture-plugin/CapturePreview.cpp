@@ -475,6 +475,18 @@ int runSettings(const QStringList& args)
         }
         say(u"captureToolbarEditor: %1"_s.arg(toolbar ? u"ok"_s : u"WRONG"_s));
         choices = choices && toolbar;
+        // 同类按钮合在一起 (#790): off by default, on and off again through the switch.
+        QObject* families = window->findChild<QObject*>(u"captureToolbarFamiliesSwitch"_s);
+        bool together = families && !stored().toolbarFamilies && !families->property("checked").toBool();
+        for (const bool enabled : {true, false}) {
+            if (!together)
+                break;
+            QMetaObject::invokeMethod(families, "toggled", Q_ARG(bool, enabled));
+            settle(window);
+            together = stored().toolbarFamilies == enabled && families->property("checked").toBool() == enabled;
+        }
+        say(u"captureToolbarFamiliesSwitch: %1"_s.arg(together ? u"ok"_s : u"WRONG"_s));
+        choices = choices && together;
         if (options)
             options->setProperty("currentGroup", previousGroup);
     } else {
@@ -1557,6 +1569,184 @@ int runShiftAside(const QStringList& args)
     return finish(window, ok);
 }
 
+// --preview-capture-tools <dir> --families (GitHub #790): the real overlay with
+// 同类按钮合在一起 on, under real mouse input. The pointer resting on a button of
+// several brings its list, out of the toolbar's other row and on the window; a
+// click in it picks, and the button then shows that tool and takes it up with
+// one click; the list goes when the pointer does and with Esc. With the
+// toolbar below the selection and above it.
+int runFamilies(const QStringList& args)
+{
+    using namespace capture;
+    const QDir out(valueAfter(args, kCaptureToolsFlag));
+    QDir().mkpath(out.path());
+    QTranslator translator;
+    if ((args.contains(u"--english"_s) && translator.load(u":/i18n/capture_en.qm"_s))
+        || (args.contains(u"--russian"_s) && translator.load(u":/i18n/capture_ru.qm"_s)))
+        QCoreApplication::installTranslator(&translator);
+    const qreal dpr = QGuiApplication::primaryScreen()->devicePixelRatio();
+    const QSize logical(1120, 800);
+    const QSize pixels(qRound(logical.width() * dpr), qRound(logical.height() * dpr));
+    QImage image(pixels, QImage::Format_RGB32);
+    {
+        QPainter painter(&image);
+        QLinearGradient sky(0, 0, 0, pixels.height());
+        sky.setColorAt(0, QColor(118, 166, 205));
+        sky.setColorAt(1, QColor(226, 232, 228));
+        painter.fillRect(image.rect(), sky);
+    }
+    CaptureScreen screen(0);
+    screen.setGeometry(QRect(QPoint(), pixels), dpr, logical);
+    screen.setImage(image);
+    CaptureSession session;
+    session.setLineAvailable(true);
+    session.setButtonFamilies(true);
+    session.begin({&screen}, {{QRect(QPoint(), pixels)}, [](std::size_t) { return std::vector<QRect>(); }});
+    QQmlApplicationEngine engine;
+    QQmlComponent component(&engine, u"WinShun"_s, u"CaptureOverlay"_s);
+    auto* window = qobject_cast<QQuickWindow*>(component.createWithInitialProperties({
+        {u"session"_s, QVariant::fromValue(&session)}, {u"screenModel"_s, QVariant::fromValue(&screen)}}));
+    if (!window) { say(component.errorString()); return 3; }
+    window->resize(logical);
+    window->setFlags(Qt::Window | Qt::WindowStaysOnTopHint);
+    showOffScreen(window);
+    settle(window);
+    bool ok = true;
+    const auto check = [&](bool condition, const QString& what) {
+        say((condition ? u"ok: "_s : u"FAIL: "_s) + what);
+        ok = ok && condition;
+    };
+    int timestamp = 0;
+    const auto mouse = [&](QEvent::Type type, QPointF at, Qt::MouseButtons held) {
+        timestamp += type == QEvent::MouseButtonRelease ? 1000 : 16;
+        qt_handleMouseEvent(window, at, window->mapToGlobal(at), held, type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+            type, Qt::NoModifier, timestamp);
+        QCoreApplication::processEvents();
+    };
+    const auto click = [&](QPointF at) {
+        mouse(QEvent::MouseMove, at, Qt::NoButton);
+        mouse(QEvent::MouseButtonPress, at, Qt::LeftButton);
+        mouse(QEvent::MouseButtonRelease, at, Qt::NoButton);
+        settle(window);
+    };
+    const auto drag = [&](QPointF from, QPointF to) {
+        mouse(QEvent::MouseMove, from, Qt::NoButton);
+        mouse(QEvent::MouseButtonPress, from, Qt::LeftButton);
+        for (int i = 1; i <= 8; ++i)
+            mouse(QEvent::MouseMove, from + (to - from) * (i / 8.0), Qt::LeftButton);
+        mouse(QEvent::MouseButtonRelease, to, Qt::NoButton);
+        settle(window);
+    };
+    const auto middle = [](QQuickItem* item) { return item->mapToScene(QPointF(item->width() / 2, item->height() / 2)); };
+    const auto boxOf = [](QQuickItem* item) { return item->mapRectToScene(QRectF(0, 0, item->width(), item->height())); };
+    const auto part = [&](const QString& name) { return visualItem(window->contentItem(), name); };
+    const auto menu = [&]() -> QQuickItem* {
+        QQuickItem* item = part(u"captureFamilyMenu"_s);
+        return item && item->isVisible() ? item : nullptr;
+    };
+    const auto face = [&](const QString& family) {
+        QQuickItem* button = part(u"captureFamily_"_s + family);
+        return button ? button->property("face").toString() : QString();
+    };
+    const auto grab = [&](const QString& name) { ok = saveGrab(window, out.filePath(name + u".png"_s)) && ok; };
+    const auto rest = [&](int ms) { pump(ms); settle(window); };
+    const auto tool = [&] {
+        const int at = session.annotation()->tool();
+        return at < 0 ? QString() : annot::kindName(annot::tools()[at].kind);
+    };
+    // The list's place: on the window, off its own button and off the other row.
+    const auto placed = [&](const QString& family, const QString& otherRow) {
+        QQuickItem* list = menu();
+        QQuickItem* button = part(u"captureFamily_"_s + family);
+        QQuickItem* other = part(otherRow);
+        if (!list || !button || !other)
+            return false;
+        const QRectF box = boxOf(list);
+        return QRectF(QPointF(), QSizeF(logical)).contains(box) && !box.intersects(boxOf(button)) && !box.intersects(boxOf(other));
+    };
+
+    for (const bool below : {true, false}) {
+        const QString side = below ? u"below"_s : u"above"_s;
+        if (below)
+            drag({160, 160}, {960, 480});
+        else
+            drag({160, 360}, {960, 790});
+        QQuickItem* rect = part(u"captureFamily_rect"_s);
+        QQuickItem* ocr = part(u"captureFamily_ocr"_s);
+        check(rect && ocr && part(u"captureFamily_arrow"_s) && part(u"captureFamily_pen"_s), side + u": four buttons of several"_s);
+        if (!rect || !ocr)
+            break;
+        grab(u"families-%1-1"_s.arg(side));
+        mouse(QEvent::MouseMove, middle(rect), Qt::NoButton);
+        pump(80);
+        check(!menu(), side + u": no list while the pointer only crosses"_s);
+        rest(300);
+        check(placed(u"rect"_s, u"captureToolbarRow2"_s), side + u": resting there brings the list, clear of both rows"_s);
+        grab(u"families-%1-2-shapes"_s.arg(side));
+        // Over into the list, as a hand does it, and the second of them.
+        const QString other = face(u"rect"_s) == u"rect" ? u"ellipse"_s : u"rect"_s;
+        if (QQuickItem* line = part(u"captureFamilyMenu_"_s + other)) {
+            const QPointF from = middle(rect), beside = middle(part(u"captureFamily_arrow"_s)), to = middle(line);
+            for (int i = 1; i <= 4; ++i) // over the next button of several on the way
+                mouse(QEvent::MouseMove, from + (beside - from) * (i / 4.0), Qt::NoButton);
+            for (int i = 1; i <= 4; ++i)
+                mouse(QEvent::MouseMove, beside + (to - beside) * (i / 4.0), Qt::NoButton);
+            rest(400);
+            check(menu() != nullptr, side + u": it stays while the pointer is in it, and over the next button on the way"_s);
+            click(to);
+        }
+        check(tool() == other && face(u"rect"_s) == other && !menu(), side + u": one click there takes up "_s + other);
+        grab(u"families-%1-3-picked"_s.arg(side));
+        click(middle(rect));
+        rest(400);
+        check(tool().isEmpty() && face(u"rect"_s) == other && !menu(), side + u": a click on the button puts it away, and brings no list"_s);
+        click(middle(rect));
+        check(tool() == other, side + u": the next takes it up again"_s);
+        session.annotation()->setTool(-1);
+        mouse(QEvent::MouseMove, middle(ocr), Qt::NoButton);
+        rest(300);
+        check(placed(u"ocr"_s, u"captureToolbarRow1"_s), side + u": the reading ones' list, clear of both rows"_s);
+        grab(u"families-%1-4-reading"_s.arg(side));
+        mouse(QEvent::MouseMove, middle(part(u"captureFamily_pen"_s)), Qt::NoButton);
+        rest(300);
+        check(menu() && part(u"captureFamilyMenu_marker"_s), side + u": resting on another such button: its list instead"_s);
+        // As a hand goes there: the list it leaves closes just after it has arrived.
+        mouse(QEvent::MouseMove, (middle(ocr) + middle(part(u"captureFamily_pen"_s))) / 2, Qt::NoButton);
+        pump(130);
+        mouse(QEvent::MouseMove, middle(ocr), Qt::NoButton);
+        rest(500);
+        check(menu() && part(u"captureFamilyMenu_table"_s), side + u": and so when it took its time on the way"_s);
+        mouse(QEvent::MouseMove, QPointF(1080, 20), Qt::NoButton);
+        rest(400);
+        check(!menu(), side + u": it goes when the pointer has gone"_s);
+        mouse(QEvent::MouseMove, middle(ocr), Qt::NoButton);
+        rest(300);
+        QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        const bool listed = menu() != nullptr;
+        QCoreApplication::sendEvent(window, &escape);
+        settle(window);
+        check(listed && !menu() && session.hasSelection(), side + u": Esc closes the list alone"_s);
+        session.pointerPress(0, QPoint(qRound(300 * dpr), qRound(600 * dpr)), Qt::RightButton); // back to choosing
+        settle(window);
+    }
+    // No room on that side (the toolbar near the screen's bottom): on the window all the same, over the other row.
+    drag({160, 160}, {960, 660});
+    mouse(QEvent::MouseMove, middle(part(u"captureFamily_ocr"_s)), Qt::NoButton);
+    rest(300);
+    check(menu() && QRectF(QPointF(), QSizeF(logical)).contains(boxOf(menu()))
+            && !boxOf(menu()).intersects(boxOf(part(u"captureFamily_ocr"_s))), u"no room there: on the other side, on the window"_s);
+    grab(u"families-cramped"_s);
+    int asked = -1;
+    QObject::connect(&session, &CaptureSession::finished, &session, [&](CaptureSession::Action action) { asked = int(action); });
+    mouse(QEvent::MouseMove, QPointF(1080, 20), Qt::NoButton);
+    mouse(QEvent::MouseMove, middle(part(u"captureFamily_ocr"_s)), Qt::NoButton);
+    rest(300);
+    if (QQuickItem* line = part(u"captureFamilyMenu_table"_s))
+        click(middle(line));
+    check(asked == int(CaptureSession::Action::OcrTable), u"识别表格 out of the list reads a table"_s);
+    return finish(window, ok);
+}
+
 int runToolbarDrag(const QStringList& args)
 {
     using namespace capture;
@@ -2523,6 +2713,8 @@ int runCaptureTools(const QStringList& args)
         return runToolbarDrag(args);
     if (args.contains(u"--shift-aside"_s))
         return runShiftAside(args);
+    if (args.contains(u"--families"_s))
+        return runFamilies(args);
     using namespace capture;
     using namespace capture::annot;
     const QDir out(valueAfter(args, kCaptureToolsFlag));

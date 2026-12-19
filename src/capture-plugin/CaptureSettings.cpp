@@ -172,7 +172,7 @@ CaptureOptions CaptureOptions::load(const QString& file)
     o.gridLines = readOrDefault(s, u"Capture/GridLines"_s, d.gridLines);
     o.windowAction = normalizedWholeAction(readOrDefault(s, u"Capture/WindowAction"_s, d.windowAction));
     o.screenAction = normalizedWholeAction(readOrDefault(s, u"Capture/ScreenAction"_s, d.screenAction));
-    o.lastTool = readOrDefault(s, u"Capture/LastTool"_s, d.lastTool).trimmed();
+    o.lastTools = listOrText(s, u"Capture/LastTool"_s, {}).split(u',', Qt::SkipEmptyParts); // one name before #790
     o.magnifier = readOrDefault(s, u"Capture/Magnifier"_s, d.magnifier);
     o.keyHints = readOrDefault(s, u"Capture/KeyHints"_s, d.keyHints);
     o.ocrBubble = readOrDefault(s, u"Capture/OcrBubble"_s, d.ocrBubble);
@@ -205,6 +205,7 @@ CaptureOptions CaptureOptions::load(const QString& file)
     o.mouseForward = mouse(u"Capture/MouseForward"_s, d.mouseForward, false);
     o.toolbarHidden = normalizedToolbarHidden(listOrText(s, u"Capture/ToolbarHidden"_s, d.toolbarHidden));
     o.toolbarOrder = normalizedToolbarOrder(listOrText(s, u"Capture/ToolbarOrder"_s, d.toolbarOrder));
+    o.toolbarFamilies = readOrDefault(s, u"Capture/ToolbarFamilies"_s, d.toolbarFamilies);
     o.annotateStyles = readOrDefault(s, u"Capture/AnnotateStyles"_s, d.annotateStyles).trimmed();
     o.smartPrescan = readOrDefault(s, u"Capture/SmartPrescan"_s, d.smartPrescan);
     o.smartIpMac = readOrDefault(s, u"Capture/SmartIpMac"_s, d.smartIpMac);
@@ -313,7 +314,7 @@ void CaptureOptions::writeTo(QSettings& s) const
     s.setValue(u"Capture/GridLines"_s, gridLines);
     s.setValue(u"Capture/WindowAction"_s, windowAction);
     s.setValue(u"Capture/ScreenAction"_s, screenAction);
-    s.setValue(u"Capture/LastTool"_s, lastTool);
+    s.setValue(u"Capture/LastTool"_s, lastTools.join(u','));
     s.setValue(u"Capture/Magnifier"_s, magnifier);
     s.setValue(u"Capture/KeyHints"_s, keyHints);
     s.setValue(u"Capture/OcrBubble"_s, ocrBubble);
@@ -338,6 +339,7 @@ void CaptureOptions::writeTo(QSettings& s) const
     s.setValue(u"Capture/MouseForward"_s, mouseForward);
     s.setValue(u"Capture/ToolbarHidden"_s, toolbarHidden);
     s.setValue(u"Capture/ToolbarOrder"_s, toolbarOrder);
+    s.setValue(u"Capture/ToolbarFamilies"_s, toolbarFamilies);
     s.setValue(u"Capture/AnnotateStyles"_s, annotateStyles);
     s.setValue(u"Capture/SmartPrescan"_s, smartPrescan);
     s.setValue(u"Capture/SmartIpMac"_s, smartIpMac);

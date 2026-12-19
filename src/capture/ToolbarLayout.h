@@ -3,6 +3,7 @@
 #include <QString>
 #include <QStringList>
 
+#include <algorithm>
 #include <array>
 
 // The capture toolbar's buttons: which there are, and the rows and the order
@@ -93,6 +94,45 @@ inline Rows rowsFrom(const QString& text)
             rows[button.row].append(button.id);
     }
     return rows;
+}
+
+// Buttons that do much the same: one place on the toolbar for each family
+// while 同类按钮合在一起 is on (GitHub #790).
+inline constexpr QChar kFamilySeparator = u'+';
+inline constexpr std::array<std::array<QLatin1StringView, 4>, 4> kFamilies {{
+    {QLatin1StringView("rect"), QLatin1StringView("ellipse")},
+    {QLatin1StringView("arrow"), QLatin1StringView("line")},
+    {QLatin1StringView("pen"), QLatin1StringView("marker")},
+    {QLatin1StringView("ocr"), QLatin1StringView("table"), QLatin1StringView("formula"), QLatin1StringView("qr")},
+}};
+
+// The rows with each family as one entry, "rect+ellipse", where the first of
+// it stands, its buttons in the order the rows have them. One left off the
+// toolbar is none of it; a family with one button left is that button.
+inline Rows inFamilies(const Rows& rows, const QStringList& hidden)
+{
+    Rows out;
+    QStringList placed;
+    for (int row = 0; row < kRows; ++row) {
+        for (const QString& id : rows[row]) {
+            if (placed.contains(id))
+                continue;
+            const auto family = std::ranges::find_if(
+                kFamilies, [&](const auto& members) { return std::ranges::find(members, id) != members.end(); });
+            QStringList together;
+            if (family != kFamilies.end() && !hidden.contains(id)) {
+                for (const QStringList& each : rows) {
+                    for (const QString& other : each) {
+                        if (std::ranges::find(*family, other) != family->end() && !hidden.contains(other))
+                            together.append(other);
+                    }
+                }
+            }
+            placed += together;
+            out[row].append(together.isEmpty() ? id : together.join(kFamilySeparator));
+        }
+    }
+    return out;
 }
 
 // As the settings keep it: empty for the order the toolbar has by itself, so

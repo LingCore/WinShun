@@ -2257,15 +2257,16 @@ private slots:
     void aNewSelectionHasNoToolByDefault()
     {
         Rig rig;
-        rig.session.setLastTool(u"arrow"_s);
+        rig.session.setLastTools({u"arrow"_s, u"bogus"_s, u"rect"_s, u"arrow"_s});
+        QCOMPARE(rig.session.lastTools(), (QStringList {u"arrow"_s, u"rect"_s}));
         rig.begin();
         rig.drag({100, 100}, {499, 399});
         QCOMPARE(rig.session.annotation()->tool(), -1);
-        // The tool last in hand is kept all the same, for the day the switch goes on.
+        // The tool last in hand is kept all the same, for the day the switch goes on, the ones before after it (#790).
         rig.session.key(Qt::Key_E, Qt::NoModifier);
-        QCOMPARE(rig.session.lastTool(), u"ellipse"_s);
+        QCOMPARE(rig.session.lastTools(), (QStringList {u"ellipse"_s, u"arrow"_s, u"rect"_s}));
         rig.session.key(Qt::Key_E, Qt::NoModifier);
-        QCOMPARE(rig.session.lastTool(), u"ellipse"_s);
+        QCOMPARE(rig.session.lastTools().value(0), u"ellipse"_s);
     }
 
     void keepToolPutsTheLastToolInHand()
@@ -2276,7 +2277,7 @@ private slots:
         };
         Rig rig;
         rig.session.setKeepTool(true);
-        rig.session.setLastTool(u"arrow"_s);
+        rig.session.setLastTools({u"arrow"_s});
         rig.begin();
         QSignalSpy finished(&rig.session, &CaptureSession::finished);
         rig.drag({100, 100}, {499, 399});
@@ -2290,7 +2291,7 @@ private slots:
         rig.session.key(Qt::Key_Escape, Qt::NoModifier);
         QCOMPARE(kindOn(rig), QString());
         QCOMPARE(finished.count(), 0);
-        QCOMPARE(rig.session.lastTool(), u"arrow"_s);
+        QCOMPARE(rig.session.lastTools().value(0), u"arrow"_s);
     }
 
     // The tool nobody took up, nothing drawn with it: a bare selection still, one Esc leaves (#580).
@@ -2298,7 +2299,7 @@ private slots:
     {
         Rig rig;
         rig.session.setKeepTool(true);
-        rig.session.setLastTool(u"pen"_s);
+        rig.session.setLastTools({u"pen"_s});
         rig.begin();
         QSignalSpy finished(&rig.session, &CaptureSession::finished);
         rig.drag({100, 100}, {499, 399});
@@ -2314,7 +2315,7 @@ private slots:
     {
         Rig rig;
         rig.session.setKeepTool(true);
-        rig.session.setLastTool(u"rect"_s);
+        rig.session.setLastTools({u"rect"_s});
         rig.begin();
         rig.drag({100, 100}, {499, 399});
         QVERIFY(rig.session.annotation()->tool() >= 0);
@@ -2330,9 +2331,9 @@ private slots:
         QVERIFY(!rig.session.hasSelection());
         rig.drag({200, 200}, {599, 499});
         QCOMPARE(rig.session.annotation()->tool(), -1);
-        QCOMPARE(rig.session.lastTool(), u"rect"_s);
+        QCOMPARE(rig.session.lastTools().value(0), u"rect"_s);
         rig.session.key(Qt::Key_E, Qt::NoModifier);
-        QCOMPARE(rig.session.lastTool(), u"ellipse"_s);
+        QCOMPARE(rig.session.lastTools().value(0), u"ellipse"_s);
         // The next capture.
         rig.session.end();
         rig.begin();

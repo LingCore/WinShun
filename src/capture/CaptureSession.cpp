@@ -1,7 +1,6 @@
 #include "CaptureSession.h"
 #include "PictureElements.h"
 #include "RoundedCorners.h"
-#include "ToolbarLayout.h"
 
 #include <QColor>
 #include <QDateTime>
@@ -286,8 +285,15 @@ CaptureSession::CaptureSession(QObject* parent)
         if (m_annot.erasing())
             return; // no tool to keep for the next capture: the one before stays
         m_handTool = m_annot.tool();
-        if (m_handTool >= 0)
-            m_lastTool = m_handTool;
+        if (m_handTool < 0)
+            return;
+        m_lastTool = m_handTool;
+        const QString name = annot::kindName(annot::tools()[m_handTool].kind);
+        if (m_lastTools.value(0) == name)
+            return;
+        m_lastTools.removeAll(name);
+        m_lastTools.prepend(name);
+        emit lastToolsChanged();
     });
     // panelChanged: the tool's width or colour, which its tip at the pointer shows (GitHub #461).
     for (const auto change : {&AnnotationModel::toolChanged, &AnnotationModel::gestureChanged,
@@ -477,21 +483,21 @@ bool CaptureSession::stylesChanged() const
     return m_stylesChanged || (m_annot.active() && m_annot.stylesChanged());
 }
 
-void CaptureSession::setLastTool(const QString& name)
+void CaptureSession::setLastTools(const QStringList& names)
 {
+    const QList<annot::ToolInfo>& tools = annot::tools();
+    QStringList known;
     m_lastTool = -1;
-    const auto kind = annot::kindFromName(name);
-    const QList<annot::ToolInfo>& tools = annot::tools();
-    for (int i = 0; kind && i < int(tools.size()); ++i) {
-        if (tools[i].kind == *kind)
-            m_lastTool = i;
+    for (const QString& name : names) {
+        const auto tool = std::ranges::find_if(tools, [&](const annot::ToolInfo& info) { return annot::kindName(info.kind) == name; });
+        if (tool == tools.end() || known.contains(name))
+            continue;
+        if (known.isEmpty())
+            m_lastTool = int(tool - tools.begin());
+        known.append(name);
     }
-}
-
-QString CaptureSession::lastTool() const
-{
-    const QList<annot::ToolInfo>& tools = annot::tools();
-    return m_lastTool >= 0 && m_lastTool < int(tools.size()) ? annot::kindName(tools[m_lastTool].kind) : QString();
+    if (std::exchange(m_lastTools, known) != known)
+        emit lastToolsChanged();
 }
 
 void CaptureSession::setToolHintSeen(bool seen)
@@ -753,19 +759,33 @@ void CaptureSession::setHiddenButtons(const QStringList& ids)
     m_hiddenButtons = ids;
     qInfo() << "Screen capture: toolbar buttons left off:" << ids;
     emit hiddenButtonsChanged();
+    refreshToolbarRows();
 }
 
-QStringList CaptureSession::toolbarRowsOf(const QString& order)
+QStringList CaptureSession::toolbarRowsOf(const toolbar::Rows& buttons)
 {
     QStringList rows;
-    for (const QStringList& row : toolbar::rowsFrom(order))
+    for (const QStringList& row : buttons)
         rows.append(row.join(u','));
     return rows;
 }
 
 void CaptureSession::setToolbarOrder(const QString& order)
 {
-    const QStringList rows = toolbarRowsOf(order);
+    m_toolbarOrder = order;
+    refreshToolbarRows();
+}
+
+void CaptureSession::setButtonFamilies(bool together)
+{
+    m_buttonFamilies = together;
+    refreshToolbarRows();
+}
+
+void CaptureSession::refreshToolbarRows()
+{
+    const toolbar::Rows buttons = toolbar::rowsFrom(m_toolbarOrder);
+    const QStringList rows = toolbarRowsOf(m_buttonFamilies ? toolbar::inFamilies(buttons, m_hiddenButtons) : buttons);
     if (m_toolbarRows == rows)
         return;
     m_toolbarRows = rows;

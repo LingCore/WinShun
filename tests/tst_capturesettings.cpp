@@ -985,6 +985,28 @@ private slots:
         QCOMPARE(read[1].first(), u"ocr"_s);
     }
 
+    // 同类按钮合在一起 (GitHub #790): each family is one place, the first of
+    // it in the user's own order; a button left off is none of it.
+    void toolbarFamilies()
+    {
+        namespace toolbar = ws::capture::toolbar;
+        const toolbar::Rows own = toolbar::inFamilies(toolbar::defaultRows(), {});
+        QCOMPARE(own[0], (QStringList {u"rect+ellipse"_s, u"arrow+line"_s, u"pen+marker"_s, u"text"_s, u"number"_s, u"mosaic"_s,
+                             u"eraser"_s, u"undo"_s, u"redo"_s, u"round"_s, u"pin"_s, u"hang"_s, u"save"_s, u"cancel"_s, u"copy"_s}));
+        QCOMPARE(own[1], (QStringList {u"spotlight"_s, u"ocr+table+formula+qr"_s, u"translate"_s, u"long"_s, u"record"_s, u"delay"_s,
+                             u"cursor"_s, u"help"_s}));
+        // 二维码 first in the first row, the line before the arrow, and 椭圆, 表格 left off.
+        const toolbar::Rows moved = toolbar::inFamilies(toolbar::rowsFrom(u"qr,line,pen|ocr,arrow"_s), {u"ellipse"_s, u"table"_s});
+        QCOMPARE(moved[0].first(3), (QStringList {u"qr+ocr+formula"_s, u"line+arrow"_s, u"pen+marker"_s}));
+        QVERIFY(moved[0].contains(u"rect"_s) && moved[0].contains(u"ellipse"_s) && moved[1].contains(u"table"_s)); // the toolbar leaves those two off itself
+        // Every button is there once.
+        for (const toolbar::Rows& rows : {own, moved}) {
+            QStringList all = (rows[0] + rows[1]).join(u'+').split(u'+');
+            QCOMPARE(all.size(), qsizetype(toolbar::kButtons.size()));
+            QCOMPARE(all.removeDuplicates(), 0);
+        }
+    }
+
     // The OCR choices of the mouse buttons and the toolbar's buttons left
     // off (#57), stage 7's options and smart redaction's.
     void toolbarStageSevenAndRedaction()
@@ -995,6 +1017,7 @@ private slots:
         const CaptureOptions fresh = CaptureOptions::load(file);
         QVERIFY(fresh.toolbarHidden.isEmpty()); // all shown
         QVERIFY(fresh.toolbarOrder.isEmpty()); // in the toolbar's own order
+        QVERIFY(!fresh.toolbarFamilies); // each button in a place of its own
 
         CaptureOptions o = fresh;
         o.mouseDoubleLeft = u"ocrcopy"_s;
@@ -1028,7 +1051,7 @@ private slots:
         QCOMPARE(typed.toolbarHidden, u"undo,ocr"_s);
 
         QVERIFY(!typed.cursor && typed.controlsUia && typed.delay == 5);
-        QVERIFY(!typed.keepTool && typed.lastTool.isEmpty()); // 选好区域后直接拿起上次的工具: off, no tool yet
+        QVERIFY(!typed.keepTool && typed.lastTools.isEmpty()); // 选好区域后直接拿起上次的工具: off, no tool yet
         QVERIFY(!typed.gridLines);
         QCOMPARE(typed.windowAction, u"copy"_s); // 截当前窗口 / 截当前屏幕: copied at once
         QCOMPARE(typed.screenAction, u"copy"_s);
@@ -1039,7 +1062,8 @@ private slots:
         typed.screenAction = u"save"_s;
         typed.gridLines = true;
         typed.keepTool = true;
-        typed.lastTool = u"arrow"_s;
+        typed.lastTools = {u"arrow"_s, u"rect"_s};
+        typed.toolbarFamilies = true;
         QCOMPARE(typed.colorFormat, u"hex"_s);
         QVERIFY(typed.pinsHotkey.isEmpty() && typed.pinsRestoreHotkey.isEmpty());
         QCOMPARE(typed.pinDoubleClick, u"reset"_s);
@@ -1056,7 +1080,8 @@ private slots:
         QVERIFY(seven.keepTool && seven.gridLines);
         QCOMPARE(seven.windowAction, u"none"_s);
         QCOMPARE(seven.screenAction, u"save"_s);
-        QCOMPARE(seven.lastTool, u"arrow"_s);
+        QCOMPARE(seven.lastTools, (QStringList {u"arrow"_s, u"rect"_s}));
+        QVERIFY(seven.toolbarFamilies);
         QCOMPARE(seven.delay, 10);
         QCOMPARE(seven.colorFormat, u"hsl"_s);
         QCOMPARE(seven.pinsHotkey, u"Ctrl+Alt+H"_s);

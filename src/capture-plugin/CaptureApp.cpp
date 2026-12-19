@@ -757,9 +757,9 @@ void CaptureApp::apply()
             if (json != m_settings.options().annotateStyles)
                 m_settings.update([&](CaptureOptions& next) { next.annotateStyles = json; });
         };
-        callbacks.lastTool = [this] { return m_settings.options().lastTool; };
-        callbacks.lastToolChanged = [this](const QString& name) {
-            m_settings.update([&](CaptureOptions& next) { next.lastTool = name; });
+        callbacks.lastTools = [this] { return m_settings.options().lastTools; };
+        callbacks.lastToolsChanged = [this](const QStringList& names) {
+            m_settings.update([&](CaptureOptions& next) { next.lastTools = names; });
         };
         callbacks.copyColor = [this](const QString& hex) { copyText(hex); };
         callbacks.saveFolder = [this] { return m_settings.options().saveFolder; };
@@ -948,6 +948,7 @@ void CaptureApp::apply()
     m_capture->setHiddenButtons(o.toolbarHidden.split(u',', Qt::SkipEmptyParts));
     m_capture->setLineAvailable(o.line);
     m_capture->setToolbarOrder(o.toolbarOrder);
+    m_capture->setButtonFamilies(o.toolbarFamilies);
     m_capture->setIncludeCursor(o.cursor);
     m_capture->setHdrFile(o.hdrFile);
     m_capture->setElementDetection(o.controlsUia);

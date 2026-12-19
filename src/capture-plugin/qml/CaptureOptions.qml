@@ -1517,6 +1517,19 @@ Column {
                             onToggled: (id, shown) => card.setButtonShown(id, shown)
                         }
                     }
+                    SettingRow { // GitHub #790
+                        objectName: "captureToolbarFamiliesRow"
+                        title: qsTr("同类按钮合在一起")
+                        description: qsTr("矩形和椭圆、箭头和直线、画笔和荧光笔，以及识别文字、表格、公式、二维码，各合成一个按钮。鼠标停上去就展开，点哪个用哪个")
+                        tip: qsTr("直接点按钮就用它正显示的那个：画图工具显示上次用的，识别类显示上面排在最前的。快捷键不变")
+
+                        ToggleSwitch {
+                            objectName: "captureToolbarFamiliesSwitch"
+                            dpr: card.dpr
+                            checked: card.editor.captureToolbarFamilies
+                            onToggled: (on) => card.editor.captureToolbarFamilies = on
+                        }
+                    }
                 }
             }
         }

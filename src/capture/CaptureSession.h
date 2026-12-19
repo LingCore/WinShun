@@ -7,6 +7,7 @@
 #include "HoverMotion.h"
 #include "KeyHintPolicy.h"
 #include "SizePresets.h"
+#include "ToolbarLayout.h"
 
 #include <QElapsedTimer>
 #include <QImage>
@@ -247,7 +248,11 @@ class CaptureSession : public QObject {
     // them, the tools' too): their keys still work.
     Q_PROPERTY(QStringList hiddenButtons READ hiddenButtons NOTIFY hiddenButtonsChanged FINAL)
     // The toolbar's two rows, each its buttons' ids in their order, "undo,redo,…" (settings, GitHub #579).
+    // With 同类按钮合在一起 on, those of a kind are one entry: "rect+ellipse" (toolbar::inFamilies, #790).
     Q_PROPERTY(QStringList toolbarRows READ toolbarRows NOTIFY toolbarRowsChanged FINAL)
+    // The tools last in hand, newest first, by their names (annot::kindName()):
+    // the button of several shows the one of them used last.
+    Q_PROPERTY(QStringList lastTools READ lastTools NOTIFY lastToolsChanged FINAL)
     // The hint about the tool keys has been shown (once per run).
     Q_PROPERTY(bool toolHintSeen READ toolHintSeen WRITE setToolHintSeen NOTIFY toolHintSeenChanged FINAL)
     Q_PROPERTY(int selectionHistoryCount READ selectionHistoryCount NOTIFY selectionHistoryChanged FINAL)
@@ -391,6 +396,7 @@ public:
     void setHiddenButtons(const QStringList& ids);
     QStringList toolbarRows() const { return m_toolbarRows; }
     void setToolbarOrder(const QString& order); // as the settings keep it (toolbar::normalizedOrder)
+    void setButtonFamilies(bool together); // those of a kind in one place (#790)
     bool active() const { return m_active; }
     bool hasSelection() const { return m_selection.screen >= 0; }
     int selectionScreen() const { return m_selection.screen; } // a monitor's index, or kDesktop
@@ -441,11 +447,11 @@ public:
         if (std::exchange(m_gridLines, on) != on)
             emit gridLinesChanged();
     }
-    // The tool last in hand, by its name in the settings (annot::kindName();
-    // empty: none yet). Kept whether the switch is on or not, so turning it
-    // on brings the tool the user had just now.
-    void setLastTool(const QString& name);
-    QString lastTool() const;
+    // The tools last in hand, newest first, by their names in the settings
+    // (annot::kindName(); empty: none yet). Kept whether the switch is on or
+    // not, so turning it on brings the tool the user had just now.
+    void setLastTools(const QStringList& names);
+    QStringList lastTools() const { return m_lastTools; }
     void setMagnifier(bool on) { m_magnifier = on; } // takes effect with the next publish()
     void setPinOnCopy(bool on) { m_pinOnCopy = on; }
     // One-shot picking (set before begin(), cleared on end()): a drag let go
@@ -607,6 +613,7 @@ signals:
     void lineAvailableChanged();
     void hiddenButtonsChanged();
     void toolbarRowsChanged();
+    void lastToolsChanged();
     void toolbarHiddenChanged();
     void toolsAsideChanged();
     void toolHintSeenChanged();
@@ -698,7 +705,8 @@ private:
     void back(bool leave = false);
     enum class MouseAct { None, Copy, Save, Pin, Ocr, Cancel, Back, OcrCopy, OcrSearch, OcrWeb, CopyPin, OcrTranslate, Hang };
     static MouseAct parseMouseAct(const QString& name, MouseAct fallback);
-    static QStringList toolbarRowsOf(const QString& order);
+    static QStringList toolbarRowsOf(const toolbar::Rows& buttons);
+    void refreshToolbarRows();
     bool buttonMayAct() const; // a mouse button's action from the settings may run now
     void mouseButton(Qt::MouseButton button, int screen, QPoint p); // right, middle, X1, X2
     void perform(MouseAct act);
@@ -729,11 +737,14 @@ private:
     bool m_ocrAvailable = false;
     bool m_lineAvailable = false;
     QStringList m_hiddenButtons;
-    QStringList m_toolbarRows = toolbarRowsOf({});
+    QStringList m_toolbarRows = toolbarRowsOf(toolbar::defaultRows());
+    QString m_toolbarOrder; // the settings'
+    bool m_buttonFamilies = false;
     bool m_copyOnSelect = false;
     bool m_keepTool = false;
     bool m_gridLines = false;
-    int m_lastTool = -1; // index into annot::tools(): the tool last in hand, in this capture or an earlier one
+    QStringList m_lastTools; // in this capture or an earlier one
+    int m_lastTool = -1; // the first of them, an index into annot::tools()
     int m_handTool = -1; // what a new selection of this capture starts with (m_keepTool)
     bool m_toolArmed = false; // the tool on is the one we put there, not yet changed by the user
     bool m_toolQuiet = false; // our own setTool() and the model's begin and end: not the user's choice
