@@ -1142,7 +1142,6 @@ void UiaWorker::clearSession()
 
 void UiaWorker::run()
 {
-    winfind::threadnote::guardThread();
     try {
         UiaSession session;
         for (;;) {

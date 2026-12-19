@@ -15,7 +15,6 @@
 
 #include "winshun.h"
 
-#include "CrashNote.h"
 #include "FocusWatch.h"
 #include "IdleTrim.h"
 #include "Matcher.h"
@@ -336,8 +335,6 @@ private:
 
 int main()
 {
-    wsplugin::crashnote::install();
-    wsplugin::crashnote::guardThread();
     WindowFind plugin;
     return plugin.serve();
 }

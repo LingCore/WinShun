@@ -1,6 +1,5 @@
 #include "FocusWatch.h"
 
-#include "ThreadNote.h"
 #include "Matcher.h"
 
 #include <algorithm>
@@ -159,7 +158,6 @@ FocusWatch::FocusWatch(OnListTyped onTyped, OnBufferedKey onBuffered)
     std::promise<void> ready;
     auto fut = ready.get_future();
     m_thread = std::thread([this, &ready] {
-        winfind::threadnote::guardThread();
         try {
             t_watch = this;
             MSG msg;

@@ -204,6 +204,7 @@ WindowOps realWindowOps()
 
 // The journal the crash filter and the terminate handlers show again.
 std::wstring g_crashJournal;
+LPTOP_LEVEL_EXCEPTION_FILTER g_beforeCrash = nullptr;
 
 [[noreturn]] void onTerminate()
 {
@@ -211,11 +212,11 @@ std::wstring g_crashJournal;
     std::abort();
 }
 
-LONG WINAPI onCrash(EXCEPTION_POINTERS*)
+LONG WINAPI onCrash(EXCEPTION_POINTERS* info)
 {
     // Whatever this process hid is shown again before it goes.
     Engine::restoreJournal(g_crashJournal);
-    return EXCEPTION_CONTINUE_SEARCH;
+    return g_beforeCrash ? g_beforeCrash(info) : EXCEPTION_CONTINUE_SEARCH; // CrashNote's: where it was
 }
 
 // std::set_terminate is per thread with the MSVC runtime: each thread that
@@ -1808,7 +1809,7 @@ void Engine::start()
     // Whatever this process hides is shown again if it crashes or ends in
     // std::terminate (this thread here, the engine's two in their loops).
     g_crashJournal = m->options.journal;
-    ::SetUnhandledExceptionFilter(onCrash);
+    g_beforeCrash = ::SetUnhandledExceptionFilter(onCrash);
     guardThread();
     if (const int shown = restoreJournal(m->options.journal))
         m->log("shown again " + std::to_string(shown) + " window(s) left hidden last time");

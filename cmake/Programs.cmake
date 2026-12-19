@@ -119,7 +119,7 @@ endfunction()
 # An official plugin of the plugin library (设置 › 插件 › 插件库), from its own CMakeLists.txt: the build
 # puts together in library-plugins/<id> what its package will hold, the files of package/ with its
 # programs and FILES. scripts/release.ps1 zips each folder into <id>-<version>.wsplugin; wsbench reads
-# them there. NEEDS_THIS_VERSION: plugin.json's minWinShun becomes the version being built, for a
+# them there. Each program notes where it crashed (CrashNote.h), one with a window in its DLL. NEEDS_THIS_VERSION: plugin.json's minWinShun becomes the version being built, for a
 # plugin that uses what came with it, or is built on its Qt.
 set_property(GLOBAL PROPERTY winshun_library_plugins "")
 set_property(GLOBAL PROPERTY winshun_library_programs "")
@@ -138,6 +138,11 @@ function(winshun_library_plugin id)
     endif()
     foreach(program IN LISTS arg_PROGRAMS)
         list(APPEND stage FILE "$<TARGET_FILE:${program}>" "${to}/$<TARGET_FILE_NAME:${program}>")
+        get_target_property(type ${program} TYPE)
+        if(program MATCHES "App$" OR (type STREQUAL "EXECUTABLE" AND NOT TARGET ${program}App)) # not a window's starter
+            target_sources(${program} PRIVATE "${PROJECT_SOURCE_DIR}/src/plugins-common/CrashNote.cpp"
+                "${PROJECT_SOURCE_DIR}/src/app/platform/CodeAddress.cpp")
+        endif()
     endforeach()
     while(arg_FILES)
         list(POP_FRONT arg_FILES from name)

@@ -2,7 +2,6 @@
 
 #include "HighlightMark.h"
 #include "IdleTrim.h"
-#include "ThreadNote.h"
 
 #include <commctrl.h>
 #include <d2d1.h>
@@ -1001,7 +1000,6 @@ struct PopupController::Impl {
         std::promise<void> ready;
         auto fut = ready.get_future();
         thread = std::thread([this, &ready] {
-            winfind::threadnote::guardThread();
             try {
                 uiMain(ready);
             } catch (...) {

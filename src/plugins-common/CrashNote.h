@@ -6,28 +6,30 @@
 // plugins.log, and the diagnostics package carries that file. Before this the
 // log held an exit code (c0000005 …) and nothing of where.
 //
-//   wsplugin::crashnote::install();      // once, first thing in main()
-//   wsplugin::crashnote::guardThread();  // first thing in every thread of its own
+// Every official plugin of the library has it (CrashNote.cpp, which
+// cmake/Programs.cmake adds to its program). Of its own accord a plugin adds:
+//
 //   wsplugin::crashnote::doing("…");     // a string literal: what this thread is at
 //
 // Two ends are written: an unhandled exception (a bad address, a mapped
-// file's page that could not be read) and std::terminate (a thread threw and
-// nobody caught: the exception's what()). A fast-fail of the C runtime and a
-// stack that ran out give nobody a chance to write: the exit code is all
-// there is then.
+// file's page that could not be read) and abort(), which is std::terminate's
+// end too (a thread threw and nobody caught: the exception's what()). Other
+// fast-fails (a check of the C runtime, qFatal) and a stack that ran out give
+// nobody a chance to write: the exit code is all there is then.
 //
 // Plain buffers and no allocation on the way out: the process may be in no
 // state to ask for memory. The offsets are read with the symbols of that
 // version of the plugin (docs/pitfalls/installer-build-and-testing.md, the
 // section on crashes, stalls and symbols).
 
-#include "CodeAddress.h" // src/app/platform; its .cpp is built into the plugin
+#include "../app/platform/CodeAddress.h" // its .cpp is built into the plugin
 
 #include <windows.h>
 
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -81,7 +83,7 @@ inline void write(const char* detail, const EXCEPTION_RECORD* exception) noexcep
             out(std::snprintf(line.data(), line.size(), "crash: exception %08lx at %s\n", code, where.data()));
         }
     } else {
-        out(std::snprintf(line.data(), line.size(), "crash: terminate: %s\n", detail ? detail : ""));
+        out(std::snprintf(line.data(), line.size(), "crash: abort: %s\n", detail ? detail : ""));
     }
     out(std::snprintf(line.data(), line.size(), "crash: thread %lu, doing: %s\n", static_cast<unsigned long>(::GetCurrentThreadId()),
         t_doing ? t_doing : "(nothing noted)"));
@@ -106,7 +108,8 @@ inline LONG WINAPI onException(EXCEPTION_POINTERS* info) noexcept
     return g_previous ? g_previous(info) : EXCEPTION_CONTINUE_SEARCH;
 }
 
-[[noreturn]] inline void onTerminate()
+// The process's, whichever thread: abort() goes on to end it once this returns.
+inline void onAbort(int)
 {
     std::array<char, 300> what {};
     if (const std::exception_ptr current = std::current_exception()) {
@@ -118,27 +121,19 @@ inline LONG WINAPI onException(EXCEPTION_POINTERS* info) noexcept
             std::snprintf(what.data(), what.size(), "an exception that is not a std::exception");
         }
     } else {
-        std::snprintf(what.data(), what.size(), "called with no exception in flight");
+        std::snprintf(what.data(), what.size(), "no exception in flight");
     }
     write(what.data(), nullptr);
-    std::abort();
 }
 
 } // namespace detail
-
-// std::set_terminate is per thread with the MSVC runtime: each thread that
-// may end in std::terminate installs it.
-inline void guardThread()
-{
-    std::set_terminate(detail::onTerminate);
-}
 
 inline void install()
 {
     std::array<char, 64> warm {}; // the look-ups' one-time set-up, here rather than on the way out
     ws::codeaddress::describe(reinterpret_cast<std::uintptr_t>(&install), warm.data(), warm.size());
     detail::g_previous = ::SetUnhandledExceptionFilter(detail::onException);
-    guardThread();
+    std::signal(SIGABRT, detail::onAbort); // of the C runtime this is linked to: Qt's, in a plugin's window
 }
 
 // What this thread is at, as a string literal (only the pointer is kept).

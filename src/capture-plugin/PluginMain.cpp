@@ -6,7 +6,6 @@
 #include "../app/UiLanguage.h"
 #include "CaptureApp.h"
 #include "CapturePreview.h"
-#include "CrashNote.h"
 #include "DiagnosticLog.h"
 #include "Phosphor.h"
 #include "QmlRuntime.h"
@@ -56,7 +55,6 @@ extern "C" __declspec(dllexport) int winshunCaptureWorker(const wchar_t* appDirN
 {
     const QString appDir = QString::fromWCharArray(appDirName);
     qInstallMessageHandler(ws::pluginwindow::logToStderrAsUtf8);
-    wsplugin::crashnote::install();
     ::SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
     QCoreApplication::setLibraryPaths({appDir});
     int argc = 1;
@@ -75,7 +73,6 @@ extern "C" __declspec(dllexport) int winshunCaptureMain(const wchar_t* appDirNam
 {
     const QString appDir = QString::fromWCharArray(appDirName);
     qInstallMessageHandler(ws::pluginwindow::logToStderrAsUtf8);
-    wsplugin::crashnote::install(); // where it died, in plugins.log (GitHub #791: an exit code was all there was)
     _setmaxstdio(8192); // FreeType's font faces, one C runtime stream each (main.cpp, raiseStreamLimit)
     ::SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
     // High QoS, as TypeToSearch's hook thread: what the plugin does is asked
@@ -147,7 +144,6 @@ extern "C" __declspec(dllexport) int winshunCaptureMain(const wchar_t* appDirNam
 extern "C" __declspec(dllexport) int winshunCapturePreview(const wchar_t* appDirName)
 {
     const QString appDir = QString::fromWCharArray(appDirName);
-    wsplugin::crashnote::install();
     _setmaxstdio(8192);
     ::SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
     const QStringList args = ws::pluginwindow::arguments();

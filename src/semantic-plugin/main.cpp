@@ -318,7 +318,6 @@ private:
 
     void read()
     {
-        wsplugin::crashnote::guardThread();
         winshun::detail::LineReader reader(::GetStdHandle(STD_INPUT_HANDLE));
         std::string line;
         while (reader.next(line)) {
@@ -995,7 +994,6 @@ private:
 
     void indexLoop()
     {
-        wsplugin::crashnote::guardThread();
         std::string openedFor;
         int failures = 0;
         int threw = 0;
@@ -1454,6 +1452,5 @@ private:
 
 int main()
 {
-    wsplugin::crashnote::install(); // where it died, in plugins.log
     return semantic::Semantic().run();
 }

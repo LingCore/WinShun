@@ -20,7 +20,6 @@ add_executable(WinShunWindowFind
     ${PROJECT_SOURCE_DIR}/src/core/Pinyin.cpp ${PROJECT_SOURCE_DIR}/src/core/Pinyin.h
     ${PROJECT_SOURCE_DIR}/src/core/PinyinTable.cpp
     ${PROJECT_SOURCE_DIR}/src/core/TextUtil.cpp ${PROJECT_SOURCE_DIR}/src/core/TextUtil.h
-    ${PROJECT_SOURCE_DIR}/src/app/platform/CodeAddress.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/CodeAddress.h
 )
 target_compile_definitions(WinShunWindowFind PRIVATE WINSHUN_WITH_CRASHNOTE)
 target_include_directories(WinShunWindowFind PRIVATE

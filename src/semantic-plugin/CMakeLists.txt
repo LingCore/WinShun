@@ -9,8 +9,6 @@ add_executable(WinShunSemantic
     Chunker.cpp Chunker.h
     Embedder.cpp Embedder.h
     Store.cpp Store.h
-    # Where it was when it died, in plugins.log (plugins-common/CrashNote.h)
-    ${PROJECT_SOURCE_DIR}/src/app/platform/CodeAddress.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/CodeAddress.h
 )
 target_include_directories(WinShunSemantic PRIVATE ${PROJECT_SOURCE_DIR}/src/plugins-sdk ${PROJECT_SOURCE_DIR}/src/plugins-common
     ${PROJECT_SOURCE_DIR}/src/app/platform)
