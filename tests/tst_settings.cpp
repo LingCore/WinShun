@@ -2901,6 +2901,7 @@ private slots:
         QVERIFY(!fresh.clipboardPreviewRestore); // the clipboard's closes with it (GitHub #174), unless turned on
         QVERIFY(fresh.clipboardLinkTitles); // a link's preview says what page it is (GitHub #573), unless turned off
         QVERIFY(!fresh.clipboardMaskSecrets); // a key copied is listed as any text (GitHub #590), unless turned on
+        QVERIFY(!fresh.clipboardPrivateWindows); // what is copied in a private window stays out (GitHub #789), unless turned on
         QVERIFY(fresh.searchWindows); // the open windows are listed (GitHub #591), unless turned off
         QCOMPARE(fresh.pluginMaxResident, 8); // GitHub #252
 
@@ -2921,6 +2922,7 @@ private slots:
             s.clipboardPreviewRestore = true;
             s.clipboardLinkTitles = false;
             s.clipboardMaskSecrets = true;
+            s.clipboardPrivateWindows = true;
             s.searchWindows = false;
             s.pluginMaxResident = 0; // no limit
             s.save();
@@ -2940,6 +2942,7 @@ private slots:
             QVERIFY(back.clipboardPreviewRestore);
             QVERIFY(!back.clipboardLinkTitles);
             QVERIFY(back.clipboardMaskSecrets);
+            QVERIFY(back.clipboardPrivateWindows);
             QVERIFY(!back.searchWindows);
             QCOMPARE(back.pluginMaxResident, 0);
         }

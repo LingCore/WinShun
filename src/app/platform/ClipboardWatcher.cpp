@@ -4,6 +4,7 @@
 
 #include "ClipImage.h"
 #include "ClipMisread.h"
+#include "Favorites.h"
 #include "Mojibake.h"
 #include "OleClipboard.h"
 
@@ -131,6 +132,9 @@ struct Formats {
     // Chrome, Edge and every program built on Chromium, and Firefox.
     UINT chromiumData = ::RegisterClipboardFormatW(L"Chromium Web Custom MIME Data Format");
     UINT firefoxData = ::RegisterClipboardFormatW(L"application/x-moz-custom-clipdata");
+    // Which page a copy in a Chromium browser was made on.
+    UINT chromiumPage = ::RegisterClipboardFormatW(L"Chromium internal source URL");
+    UINT chromiumFrame = ::RegisterClipboardFormatW(L"Chromium internal source RFH token");
     // Not for clipboard history (Windows' own documented formats).
     UINT excludeMonitoring = ::RegisterClipboardFormatW(L"ExcludeClipboardContentFromMonitorProcessing");
     UINT canIncludeInHistory = ::RegisterClipboardFormatW(L"CanIncludeInClipboardHistory");
@@ -171,7 +175,8 @@ QJsonArray diagnosticFormats(const Formats& f, bool& truncated, DWORD& error)
         {f.embeddedObject, "Embedded Object"}, {f.embedSource, "Embed Source"},
         {f.wpsDocument, "Kingsoft WPS 9.0 Format"}, {f.officeTable, "Art::Table ClipFormat"},
         {f.chromiumData, "Chromium Web Custom MIME Data Format"},
-        {f.firefoxData, "application/x-moz-custom-clipdata"}, {f.excludeMonitoring, "ExcludeClipboardContentFromMonitorProcessing"},
+        {f.firefoxData, "application/x-moz-custom-clipdata"}, {f.chromiumPage, "Chromium internal source URL"},
+        {f.chromiumFrame, "Chromium internal source RFH token"}, {f.excludeMonitoring, "ExcludeClipboardContentFromMonitorProcessing"},
         {f.canIncludeInHistory, "CanIncludeInClipboardHistory"}, {f.viewerIgnore, "Clipboard Viewer Ignore"},
         {f.ours, "WinShun.ClipboardEntry"},
     };
@@ -662,6 +667,22 @@ bool isRemoteDesktop(QStringView exe)
     constexpr std::array names {"mstsc"_L1, "msrdc"_L1, "rdpclip"_L1, "vmconnect"_L1, "RDCMan"_L1};
     return std::ranges::any_of(
         names, [name = appName(exe)](QLatin1StringView each) { return name.compare(each, Qt::CaseInsensitive) == 0; });
+}
+
+// What a copy marked as not for the history is, when a browser made it: words
+// of a page in a private window, or that window's address bar's, not a password
+// out of the browser's own password manager. Chrome and Edge put the same marks
+// on all of them (GitHub #789; seen in both, and in Chromium's source): a
+// page's copy says which page it is from, and a password is bare words, as an
+// address is, which no password looks like. The clipboard is open.
+bool isFromPrivateWindow(const Formats& f)
+{
+    if (::IsClipboardFormatAvailable(f.chromiumPage) || ::IsClipboardFormatAvailable(f.chromiumFrame))
+        return true;
+    QJsonObject unused;
+    qint64 tooBig = 0;
+    bool refused = false;
+    return ::IsClipboardFormatAvailable(CF_UNICODETEXT) && isWebAddress(readText(&tooBig, unused, &refused));
 }
 
 // The formats `nameOf` keeps, in the order the program put them (the
@@ -1317,7 +1338,12 @@ void ClipboardWatcher::read()
         const bool remoteDesktop = value == 0 && fromOwner && isRemoteDesktop(sourceExe);
         if (remoteDesktop)
             diagnostic[u"remote_desktop"_s] = true;
-        if (value == 0 && !testCopy && !remoteDesktop) {
+        // Only a browser's: from another program the flag may well mark a password.
+        const bool privateWindow = value == 0 && options.privateWindows && fromOwner && m_callbacks.isBrowser
+            && isFromPrivateWindow(f) && m_callbacks.isBrowser(sourceExe);
+        if (privateWindow)
+            diagnostic[u"private_window"_s] = true;
+        if (value == 0 && !testCopy && !remoteDesktop && !privateWindow) {
             diagnostic[u"outcome"_s] = u"history-excluded"_s;
             // This flag alone (a password manager's copy has the monitoring
             // one too and left above): who wrote the copy and with which

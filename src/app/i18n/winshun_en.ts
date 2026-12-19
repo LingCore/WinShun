@@ -1475,6 +1475,10 @@
         <translation>Show the search box</translation>
     </message>
     <message>
+        <source>记录浏览器无痕窗口里的复制</source>
+        <translation>Keep copies from private browser windows</translation>
+    </message>
+    <message>
         <source>不记录这些程序复制的内容</source>
         <translation>Don’t keep copies from these programs</translation>
     </message>
@@ -9563,6 +9567,26 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>自动清理</source>
         <translation>Clean up</translation>
+    </message>
+    <message>
+        <source>记录浏览器无痕窗口里的复制</source>
+        <translation>Keep copies from private browser windows</translation>
+    </message>
+    <message>
+        <source>无痕;隐私;隐身;无痕模式;隐私窗口;浏览器;Chrome;Edge;InPrivate;incognito;private</source>
+        <translation>private;incognito;InPrivate;private window;browser;Chrome;Edge</translation>
+    </message>
+    <message>
+        <source>Chrome、Edge 等浏览器的无痕窗口里复制的内容也记进历史；密码管理器里的密码仍然不记</source>
+        <translation>What you copy in a private window of Chrome, Edge and the like goes into the history too; passwords copied from a password manager still stay out</translation>
+    </message>
+    <message>
+        <source>现在不记，和 Win+V 一样；打开后，密码管理器里的密码仍然不记</source>
+        <translation>Left out now, as Win+V does; once this is on, passwords copied from a password manager still stay out</translation>
+    </message>
+    <message>
+        <source>Firefox 的隐私窗口除外：它的复制和密码在剪贴板上一模一样，分不出来，所以一直不记</source>
+        <translation>Except Firefox’s private windows: what they copy looks just like a password on the clipboard, so it is never kept</translation>
     </message>
     <message>
         <source>不记录这些程序复制的内容</source>

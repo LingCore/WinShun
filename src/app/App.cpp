@@ -1198,6 +1198,7 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
         const std::shared_ptr<const AppList> apps = m_apps->apps();
         return apps ? startMenuNameOf(*apps, programPath) : QString();
     };
+    clipCallbacks.isBrowser = &shell::isBrowser;
     clipCallbacks.reused = [this](qint64 id) { // pasted from the history: it moves up
         QMetaObject::invokeMethod(this, [this, id] {
             if (!m_settings.clipboard || !m_clipStore->isOpen())
@@ -2531,7 +2532,7 @@ void App::applySettings(bool initial)
     const bool clipboardCoreChanged = globalHotkeysChanged
         || changed([](const Settings& s) {
             return std::tie(s.clipboard, s.clipboardMaxItems, s.clipboardMaxDays, s.clipboardKeepPlace,
-                s.clipboardDuplicates, s.clipboardMissingFiles, s.clipboardImages, s.clipboardExcludedApps,
+                s.clipboardDuplicates, s.clipboardMissingFiles, s.clipboardImages, s.clipboardPrivateWindows, s.clipboardExcludedApps,
                 s.clipboardDoubleTap, s.clipboardKeys);
         });
     const bool taskbarChanged = globalHotkeysChanged

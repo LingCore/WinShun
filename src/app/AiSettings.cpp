@@ -1049,6 +1049,9 @@ std::vector<Entry> buildCatalog()
     add(recording({"Clipboard/Images", QT_TRANSLATE_NOOP("AiSettings", "记录图片"), "clipboard", 0,
                     "The clipboard history keeps copied pictures too (independent of Win顺 screenshots when the screenshot plugin is on). Turning it on starts recording them, so that asks the user."},
         &Settings::clipboardImages));
+    add(recording({"Clipboard/PrivateWindows", QT_TRANSLATE_NOOP("AiSettings", "记录浏览器无痕窗口里的复制"), "clipboard", 0,
+                    "The clipboard history keeps what is copied in a browser's private window too (InPrivate, incognito; not Firefox's, whose private copies cannot be told from passwords). Passwords copied from the browser's password manager or a password program stay out. Turning it on starts recording them, so that asks the user."},
+        &Settings::clipboardPrivateWindows));
     add(boolean({"Clipboard/CopySound", QT_TRANSLATE_NOOP("AiSettings", "复制提示音"), "clipboard", 0,
                     "A soft sound as something is copied and taken into the clipboard history, so the user hears that the copy worked. Windows' system sounds volume sets how loud."},
         &Settings::clipboardCopySound));

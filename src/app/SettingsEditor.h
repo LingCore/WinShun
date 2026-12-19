@@ -368,6 +368,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(int clipboardMaxDays READ clipboardMaxDays WRITE setClipboardMaxDays NOTIFY changed FINAL)
     Q_PROPERTY(QString clipboardMissingFiles READ clipboardMissingFiles WRITE setClipboardMissingFiles NOTIFY changed FINAL) // keep | hide | clean
     Q_PROPERTY(bool clipboardImages READ clipboardImages WRITE setClipboardImages NOTIFY changed FINAL)
+    Q_PROPERTY(bool clipboardPrivateWindows READ clipboardPrivateWindows WRITE setClipboardPrivateWindows NOTIFY changed FINAL)
     Q_PROPERTY(bool clipboardCopySound READ clipboardCopySound WRITE setClipboardCopySound NOTIFY changed FINAL)
     Q_PROPERTY(QString clipboardScreenshots READ clipboardScreenshots WRITE setClipboardScreenshots NOTIFY changed FINAL) // all | copied | off
     Q_PROPERTY(QString clipboardClickAction READ clipboardClickAction WRITE setClipboardClickAction NOTIFY changed FINAL) // none | select | copy | paste
@@ -1004,6 +1005,8 @@ public:
     void setClipboardMissingFiles(const QString& mode);
     bool clipboardImages() const { return m_settings.clipboardImages; }
     void setClipboardImages(bool on);
+    bool clipboardPrivateWindows() const { return m_settings.clipboardPrivateWindows; }
+    void setClipboardPrivateWindows(bool on);
     bool clipboardCopySound() const { return m_settings.clipboardCopySound; }
     void setClipboardCopySound(bool on);
     QString clipboardScreenshots() const { return m_settings.clipboardScreenshots; }

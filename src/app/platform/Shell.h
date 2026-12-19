@@ -97,6 +97,8 @@ struct InstalledBrowser {
     QString program;
 };
 std::vector<InstalledBrowser> installedBrowsers();
+// Whether a program file ("msedge.exe") is one of them. Reads the registry.
+bool isBrowser(const QString& exe);
 // A command prompt (cmd.exe; in Windows Terminal when that is the default)
 // in `folder`, with the user's normal rights (or as administrator when
 // `asAdministrator` is true, keeping `folder` instead of System32). On a

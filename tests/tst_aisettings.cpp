@@ -680,7 +680,7 @@ private slots:
         state.settings.contentInLowPriority = false;
         state.settings.contentSearch = false;
         state.settings.contentDocuments = false;
-        for (const char* key : {"Clipboard/Enabled", "Clipboard/Images", "Index/IncludeRemovableDrives",
+        for (const char* key : {"Clipboard/Enabled", "Clipboard/Images", "Clipboard/PrivateWindows", "Index/IncludeRemovableDrives",
                  "Content/IncludeSystemFolders", "Content/Enabled", "Content/Documents"}) {
             QVERIFY2(makePlan(state, one(QString::fromLatin1(key), true), env).askAlways(), key); // turning on
             State on = state;

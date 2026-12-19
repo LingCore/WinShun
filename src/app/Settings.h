@@ -745,6 +745,9 @@ struct Settings {
     // left as they are, hidden from the list, or cleaned out (MissingFiles, GitHub #54)
     QString clipboardMissingFiles = QStringLiteral("keep");
     bool clipboardImages = true;
+    // What is copied in a browser's private window is kept too (GitHub #789).
+    // Off, as with Win+V: the browser asks for that by marking those copies.
+    bool clipboardPrivateWindows = false;
     bool clipboardCopySound = false; // a soft pop as something is copied (CopySound), while the history is on
     // Win顺 screenshots handed over via clipboard_add_image (winshun.capture):
     // "all" (copy, pin and save), "copied" (only screenshots explicitly copied),

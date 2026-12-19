@@ -1475,6 +1475,10 @@
         <translation>Показывать строку поиска</translation>
     </message>
     <message>
+        <source>记录浏览器无痕窗口里的复制</source>
+        <translation>Сохранять копии из приватных окон браузера</translation>
+    </message>
+    <message>
         <source>不记录这些程序复制的内容</source>
         <translation>Не сохранять копии из этих программ</translation>
     </message>
@@ -9589,6 +9593,26 @@
     <message>
         <source>自动清理</source>
         <translation>Авто-очистка</translation>
+    </message>
+    <message>
+        <source>记录浏览器无痕窗口里的复制</source>
+        <translation>Сохранять копии из приватных окон браузера</translation>
+    </message>
+    <message>
+        <source>无痕;隐私;隐身;无痕模式;隐私窗口;浏览器;Chrome;Edge;InPrivate;incognito;private</source>
+        <translation>приватное окно;инкогнито;InPrivate;браузер;Chrome;Edge;incognito;private</translation>
+    </message>
+    <message>
+        <source>Chrome、Edge 等浏览器的无痕窗口里复制的内容也记进历史；密码管理器里的密码仍然不记</source>
+        <translation>Скопированное в приватных окнах Chrome, Edge и подобных браузеров тоже попадает в историю; пароли из менеджеров паролей по-прежнему не сохраняются</translation>
+    </message>
+    <message>
+        <source>现在不记，和 Win+V 一样；打开后，密码管理器里的密码仍然不记</source>
+        <translation>Сейчас не сохраняются, как и в Win+V; после включения пароли из менеджеров паролей по-прежнему не сохраняются</translation>
+    </message>
+    <message>
+        <source>Firefox 的隐私窗口除外：它的复制和密码在剪贴板上一模一样，分不出来，所以一直不记</source>
+        <translation>Кроме приватных окон Firefox: скопированное в них неотличимо от пароля, поэтому оно не сохраняется никогда</translation>
     </message>
     <message>
         <source>不记录这些程序复制的内容</source>

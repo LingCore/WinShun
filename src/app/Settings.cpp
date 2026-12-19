@@ -1564,6 +1564,7 @@ void Settings::load()
     if (clipboardMissingFiles != u"hide" && clipboardMissingFiles != u"clean")
         clipboardMissingFiles = d.clipboardMissingFiles;
     clipboardImages = readOrDefault(s, u"Clipboard/Images"_s, d.clipboardImages);
+    clipboardPrivateWindows = readOrDefault(s, u"Clipboard/PrivateWindows"_s, d.clipboardPrivateWindows);
     clipboardCopySound = readOrDefault(s, u"Clipboard/CopySound"_s, d.clipboardCopySound);
     // Clipboard/Images used to gate Win顺 screenshots too; an upgrade with it off keeps them off.
     const QString screenshotDefault = clipboardImages ? d.clipboardScreenshots : u"off"_s;
@@ -2034,6 +2035,7 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Clipboard/MaxDays"_s, clipboardMaxDays);
     s.setValue(u"Clipboard/MissingFiles"_s, clipboardMissingFiles);
     s.setValue(u"Clipboard/Images"_s, clipboardImages);
+    s.setValue(u"Clipboard/PrivateWindows"_s, clipboardPrivateWindows);
     s.setValue(u"Clipboard/CopySound"_s, clipboardCopySound);
     s.setValue(u"Clipboard/Screenshots"_s, clipboardScreenshots);
     s.setValue(u"Clipboard/ClickAction"_s, clipboardClickAction);

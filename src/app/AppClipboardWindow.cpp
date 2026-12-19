@@ -104,7 +104,10 @@ void App::restorePrintScreen()
 
 ClipboardWatcher::Options App::clipboardOptions() const
 {
-    return {m_settings.clipboard && !m_clipboardPaused, m_settings.clipboardImages, m_settings.clipboardExcludedApps};
+    return {.record = m_settings.clipboard && !m_clipboardPaused,
+        .images = m_settings.clipboardImages,
+        .excludedApps = m_settings.clipboardExcludedApps,
+        .privateWindows = m_settings.clipboardPrivateWindows};
 }
 
 void App::applyClipboard(bool initial)

@@ -394,6 +394,57 @@ private slots:
         QVERIFY(other.waitForFinished(10000));
     }
 
+    // Chrome and Edge mark what is copied in a private window as not for the
+    // history, and a password from their password manager with the same marks.
+    // With the setting on the first is recorded and the second is not: a page's
+    // copy names its page, an address is an address, a password is bare words.
+    // Another program's marks are obeyed all the same (GitHub #789).
+    void aPrivateWindowsCopyIsRecordedWhenAsked_data()
+    {
+        QTest::addColumn<QString>("program");
+        QTest::addColumn<bool>("wanted");
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<QStringList>("more");
+        QTest::addColumn<QString>("outcome");
+        const QStringList page {u"Chromium internal source URL"_s, u"Chromium internal source RFH token"_s};
+        QTest::newRow("not asked for") << u"chrome.exe"_s << false << u"words"_s << page << u"history-excluded"_s;
+        QTest::newRow("a page's") << u"chrome.exe"_s << true << u"words"_s << page << u"captured"_s;
+        QTest::newRow("the address bar's") << u"chrome.exe"_s << true << u"https://example.com/a?b=c"_s << QStringList {} << u"captured"_s;
+        QTest::newRow("a password") << u"chrome.exe"_s << true << u"httpS3cret!"_s << QStringList {} << u"history-excluded"_s;
+        QTest::newRow("marked twice") << u"chrome.exe"_s << true << u"words"_s
+                                      << (page + QStringList {u"ExcludeClipboardContentFromMonitorProcessing"_s})
+                                      << u"monitoring-excluded"_s;
+        QTest::newRow("another program") << u"vault.exe"_s << true << u"words"_s << page << u"history-excluded"_s;
+    }
+    void aPrivateWindowsCopyIsRecordedWhenAsked()
+    {
+        QFETCH(QString, program);
+        QFETCH(bool, wanted);
+        QFETCH(QString, text);
+        QFETCH(QStringList, more);
+        QFETCH(QString, outcome);
+        QTemporaryDir dir;
+        QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), dir.filePath(program)));
+        Heard heard;
+        ClipboardWatcher::Callbacks callbacks = heard.callbacks();
+        callbacks.isBrowser = [](const QString& exe) { return exe.compare(u"chrome.exe"_s, Qt::CaseInsensitive) == 0; };
+        ClipboardWatcher watcher({.record = true, .privateWindows = wanted}, std::move(callbacks));
+        QTRY_VERIFY(watcher.listening());
+
+        QProcess other;
+        other.start(dir.filePath(program),
+            QStringList {u"--copy"_s, text, u"CanIncludeInClipboardHistory"_s, u"CanUploadToCloudClipboard"_s} + more);
+        QVERIFY(other.waitForStarted());
+        QTRY_VERIFY_WITH_TIMEOUT(other.canReadLine(), 10000);
+        const auto last = [&] {
+            return watcher.diagnosticStatus()[u"recent_reads"_s].toArray().last().toObject()[u"outcome"_s].toString();
+        };
+        QTRY_COMPARE_WITH_TIMEOUT(last(), outcome, 5000);
+        QTRY_COMPARE(heard.texts(), outcome == u"captured"_s ? QStringList {text} : QStringList {});
+        other.closeWriteChannel();
+        QVERIFY(other.waitForFinished(10000));
+    }
+
     // The other computer's Win顺 pastes from its history: its mark comes
     // along. Taken for this one's own write it was not recorded, and another
     // entry of this history moved to the top.

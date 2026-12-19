@@ -753,6 +753,16 @@ std::vector<InstalledBrowser> installedBrowsers()
     return found;
 }
 
+bool isBrowser(const QString& exe)
+{
+    // Chrome run from a folder of its own (a portable one) is registered nowhere.
+    if (exe.compare(u"chrome.exe"_s, Qt::CaseInsensitive) == 0)
+        return true;
+    return std::ranges::any_of(installedBrowsers(), [&exe](const InstalledBrowser& browser) {
+        return QFileInfo(browser.program).fileName().compare(exe, Qt::CaseInsensitive) == 0;
+    });
+}
+
 void openTerminal(const QString& folder, std::function<void(bool)> done, bool asAdministrator)
 {
     ::AllowSetForegroundWindow(ASFW_ANY);

@@ -3520,6 +3520,14 @@ void SettingsEditor::setClipboardImages(bool on)
     commit();
 }
 
+void SettingsEditor::setClipboardPrivateWindows(bool on)
+{
+    if (m_settings.clipboardPrivateWindows == on)
+        return;
+    m_settings.clipboardPrivateWindows = on;
+    commit();
+}
+
 void SettingsEditor::setClipboardCopySound(bool on)
 {
     if (m_settings.clipboardCopySound == on)

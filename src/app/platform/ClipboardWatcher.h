@@ -62,7 +62,8 @@ struct ClipWrite {
 // Skipped: what password managers and Windows mark as not for clipboard
 // history or monitoring (ExcludeClipboardContentFromMonitorProcessing,
 // CanIncludeInClipboardHistory = 0 but for Remote Desktop's, which puts it on
-// every copy (GitHub #788), Clipboard Viewer Ignore), copies from the
+// every copy (GitHub #788), and a browser's private window's when the user
+// wants those (Options::privateWindows), Clipboard Viewer Ignore), copies from the
 // excluded programs, what this class wrote itself on this computer (see
 // ClipWrite::id), and text a remote-desktop sync garbled into the ANSI bytes
 // read as UTF-16 right after a copy (ClipMisread.h, GitHub #181).
@@ -104,6 +105,9 @@ public:
         // with it, so a target that takes the picture (a pin, a chat) shows
         // what was copied, not the words drawn again from the HTML.
         QStringList copiesAsPicture {QStringLiteral("OneNote.exe")};
+        // What is copied in a browser's private window too (GitHub #789), but
+        // not what its own password manager copies (isFromPrivateWindow).
+        bool privateWindows = false;
     };
     // Both run on the watcher's thread; post to the GUI thread from them.
     struct Callbacks {
@@ -113,6 +117,9 @@ public:
         // What the Start menu calls the program at this path, empty if it
         // has none: asked for a program whose own description is garbled.
         std::function<QString(const QString& programPath)> startMenuName;
+        // Whether a program file ("msedge.exe") is a browser: asked with
+        // Options::privateWindows, for a copy marked as not for the history.
+        std::function<bool(const QString& exe)> isBrowser;
     };
 
     ClipboardWatcher(Options options, Callbacks callbacks);
