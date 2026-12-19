@@ -881,6 +881,10 @@
 <context>
     <name>CaptureKeyHints</name>
     <message>
+        <source>按住不自动对齐</source>
+        <translation>Hold to switch off alignment</translation>
+    </message>
+    <message>
         <source>滚轮</source>
         <translation>Wheel</translation>
     </message>
@@ -1043,6 +1047,14 @@
 </context>
 <context>
     <name>CaptureKeyList</name>
+    <message>
+        <source>画框、拖动标注时按住 Alt</source>
+        <translation>Hold Alt while drawing or dragging a box</translation>
+    </message>
+    <message>
+        <source>不自动对齐（平时靠近别的标注，会对齐它的边和中线，或变得一样大）</source>
+        <translation>No automatic alignment (otherwise a box near another one lines up with its edges and middle, or takes its size)</translation>
+    </message>
     <message>
         <source>完成：贴图换成改好的图</source>
         <translation>Done: the pin shows the edited picture</translation>
@@ -2344,6 +2356,10 @@
 </context>
 <context>
     <name>EditWindow</name>
+    <message>
+        <source>拖动边或角，裁剪图片</source>
+        <translation>Drag an edge or a corner to crop the picture</translation>
+    </message>
     <message>
         <source>编辑图片</source>
         <translation>Edit picture</translation>

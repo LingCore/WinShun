@@ -139,6 +139,17 @@ Item {
         }
     }
 
+    // ---- what a box being dragged lines up with ----
+
+    AnnotateGuides {
+        anchors.fill: parent
+        guides: over.here && over.annot ? over.annot.guides : []
+        sx: over.sx
+        sy: over.sy
+        unitX: over.unitX
+        unitY: over.unitY
+    }
+
     // ---- the text being typed ----
 
     Item {

@@ -168,7 +168,7 @@ Window {
                                             || crop.height !== image.height
             readonly property real sx: window.editor.scaleX
             readonly property real sy: window.editor.scaleY
-            // The pointer is near the crop's edge: its handles show.
+            // The pointer is near the crop's edge: its marks stand out.
             readonly property real near: 28
             readonly property bool nearEdge: {
                 if (!hover.hovered || window.annotation.tool >= 0 || window.annotation.erasing)
@@ -241,49 +241,22 @@ Window {
                 }
             }
 
-            Item { // the crop's frame, just outside it, and its eight handles
+            EditCropFrame {
                 id: frameBox
 
-                readonly property int handle: Math.round(7 * window.dpr) | 1 // odd: centred on the edge line
-                readonly property real ux: window.editor.unitX
-                readonly property real uy: window.editor.unitY
-
-                visible: content.framed
                 x: content.crop.x * content.sx
                 y: content.crop.y * content.sy
                 width: content.crop.width * content.sx
                 height: content.crop.height * content.sy
-
-                Rectangle {
-                    x: -frameBox.ux
-                    y: -frameBox.uy
-                    width: parent.width + 2 * frameBox.ux
-                    height: parent.height + 2 * frameBox.uy
-                    color: "transparent"
-                    border.width: frameBox.ux
-                    border.color: Theme.accent
-                }
-
-                Repeater {
-                    // Corners and edge middles, as fractions of the crop.
-                    model: content.nearEdge || window.annotation.cropping ? [[0, 0], [0.5, 0], [1, 0], [0, 0.5], [1, 0.5], [0, 1], [0.5, 1], [1, 1]] : []
-
-                    delegate: Rectangle {
-                        required property var modelData
-
-                        // Centred on the edge line (between two pixels), on whole device pixels.
-                        readonly property real lineX: Math.round(content.crop.width * modelData[0]) * content.sx
-                        readonly property real lineY: Math.round(content.crop.height * modelData[1]) * content.sy
-
-                        x: Math.round(lineX / frameBox.ux - frameBox.handle / 2) * frameBox.ux
-                        y: Math.round(lineY / frameBox.uy - frameBox.handle / 2) * frameBox.uy
-                        width: frameBox.handle * frameBox.ux
-                        height: frameBox.handle * frameBox.uy
-                        color: Theme.accentFill
-                        border.width: frameBox.ux
-                        border.color: Theme.accentText
-                    }
-                }
+                unitX: window.editor.unitX
+                unitY: window.editor.unitY
+                view: Qt.rect(-content.x - x, -content.y - y, view.width, view.height)
+                active: content.framed
+                line: content.framed
+                // With a tool the edge is dragged from outside the picture only: no marks. On a pin they
+                // would lie on its picture all the time: as the pointer nears the edge.
+                marks: window.annotation.cropping || content.nearEdge
+                       || (!window.pin && window.annotation.tool < 0 && !window.annotation.erasing)
             }
 
             AnnotateObjects { // the selected objects' handles, the text box, the number box
@@ -370,11 +343,21 @@ Window {
         }
 
         AnnotateSmartHint { // 智能打码's offer, in the style panel's place while no tool is on
+            id: smartHint
             annot: window.annotation
             dpr: window.dpr
             visible: !panel.visible && found > 0
             x: window.margin
             y: window.onPixel((strip.height - height) / 2)
+        }
+
+        Text { // at the crop's edge, where nothing else is said
+            visible: !window.pin && !panel.visible && !smartHint.visible && (content.nearEdge || window.annotation.cropping)
+            x: window.margin
+            anchors.verticalCenter: parent.verticalCenter
+            text: qsTr("拖动边或角，裁剪图片")
+            color: Theme.subtext
+            font.pixelSize: Theme.fontCaption
         }
 
         AnnotateStylePanel {

@@ -57,6 +57,7 @@ add_library(wscapture STATIC
     WindowSnapshot.cpp WindowSnapshot.h
     Grabber.cpp Grabber.h
     EditView.cpp EditView.h
+    Align.cpp Align.h
     Annotation.cpp Annotation.h
     AnnotationCommands.cpp AnnotationCommands.h
     AnnotationRender.cpp AnnotationRender.h

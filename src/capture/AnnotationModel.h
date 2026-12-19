@@ -103,6 +103,11 @@ class AnnotationModel : public QObject {
     // What the gesture is changing (image px, set 16 logical px wider): the
     // toolbar steps aside when it reaches it (3.5). Null when no gesture.
     Q_PROPERTY(QRectF gestureBounds READ gestureBounds NOTIFY gestureChanged FINAL)
+    // What the box being dragged holds to now (Align.h), empty most of the
+    // time: [{x, y, length (image px, from the first edge to the last),
+    // upright, size (true: a mark under or beside a box as large; false: a
+    // line through edges that are level)}].
+    Q_PROPERTY(QVariantList guides READ guides NOTIFY guidesChanged FINAL)
     // The pin and save keys as tips and key lists show them ("F3"); empty: none (#187).
     Q_PROPERTY(QString pinKeyText READ pinKeyText NOTIFY keysChanged FINAL)
     Q_PROPERTY(QString saveKeyText READ saveKeyText NOTIFY keysChanged FINAL)
@@ -277,6 +282,7 @@ public:
     QVariantMap numberEdit() const;
     bool gestureActive() const { return m_gesture != Gesture::None; }
     QRectF gestureBounds() const;
+    QVariantList guides() const;
     QRectF marquee() const;
     bool picking() const { return m_picking; }
     bool cropping() const { return m_gesture == Gesture::Crop; }
@@ -424,6 +430,7 @@ signals:
     void editorChanged();
     void cropChanged();
     void marqueeChanged();
+    void guidesChanged();
     void pickingChanged();
     void smartChanged();
     void textTargetChanged();
@@ -496,7 +503,16 @@ private:
     void carryGesture(QPoint delta);
     void updateGesture();
     void finishGesture();
-    annot::Item shapeTo(QPoint p, bool constrain) const;
+    annot::Item shapeTo(QPoint p, bool constrain);
+    // The box others line up with; none for what is drawn freely, for lines
+    // (they have Ctrl and Shift) and for redactions, which must cover what
+    // they were put on to the pixel.
+    std::optional<QRect> alignBox(const annot::Item& item) const;
+    // For the gesture that begins: what `moving` (the objects it changes) may
+    // hold to. Nothing when there are none or one does not line up with others.
+    void alignFrom(const QList<annot::Item>& moving);
+    bool aligns() const; // the gesture holds to other objects now (not with Alt)
+    int alignReach() const;
     // Ctrl held: the pixel of the end or corner of another line or arrow within
     // reach of `p` (the nearest), so that lines can be joined exactly; `p`
     // itself otherwise. `except`: the line being drawn or dragged.

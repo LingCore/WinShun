@@ -459,6 +459,10 @@ winshun_test(tst_annotmodel
     # Qt6::Qml only for QML_ELEMENT's macros: no QML imports to look for.
     PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 
+# Boxes lining up with one another as they are dragged (src/capture/Align).
+winshun_test(tst_align SOURCES capture/AnnotationModel.cpp LIBRARIES wscapture Qt6::Qml
+    PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
 # The presenter (GitHub #189): its rules
 # (PresenterState), the session with no window (Presenter: boards, back,
 # through, undo across screens, styles), the transparent compositor, and how

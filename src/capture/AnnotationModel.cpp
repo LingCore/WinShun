@@ -1,6 +1,7 @@
 #include "AnnotationModel.h"
 #include <QLineF>
 
+#include "Align.h"
 #include "Geometry.h"
 
 #include <QCoreApplication>
@@ -11,6 +12,7 @@
 #include <QPointer>
 #include <QRandomGenerator>
 #include <QRegion>
+#include <QSet>
 #include <QTimer>
 
 #include <algorithm>
@@ -482,6 +484,10 @@ struct AnnotationModel::Private {
     QRect cropStart; // Crop: the crop as the press found it
     QList<quint32> marqueeBase; // Marquee: the selected ones before it (Shift keeps them)
     QRect marqueeBox; // Marquee: the pixels spanned from the press to the mouse
+    QList<QRect> alignTo; // Draw, Move, Reshape: the boxes it may hold to; none: it does not
+    QList<QRect> alignAlike; // those of its own kind: it may be as large as one of them
+    QRect alignBox; // Move: the box round what moves, as the press found it
+    QList<align::Guide> guides; // what it holds to now
 
     int wheelSum = 0;
     bool notched = false;
@@ -525,6 +531,7 @@ struct AnnotationModel::Private {
         bool editor = false;
         QRect crop;
         QRectF marquee;
+        QVariantList guides;
         bool picking = false;
         int selectedCount = 0;
         int smartFound = -1;
@@ -678,6 +685,8 @@ void AnnotationModel::reset()
     d->moveIds.clear();
     d->marqueeBase.clear();
     d->marqueeBox = QRect();
+    d->alignTo.clear();
+    d->guides.clear();
 }
 
 void AnnotationModel::setSelection(const QRect& selection)
@@ -1151,6 +1160,18 @@ QRectF AnnotationModel::gestureBounds() const
     return r.adjusted(-m, -m, m, m);
 }
 
+QVariantList AnnotationModel::guides() const
+{
+    QVariantList list;
+    for (const align::Guide& guide : std::as_const(d->guides)) {
+        const bool upright = guide.from.x() == guide.to.x();
+        list.append(QVariantMap {{u"x"_s, guide.from.x()}, {u"y"_s, guide.from.y()},
+            {u"length"_s, upright ? guide.to.y() - guide.from.y() : guide.to.x() - guide.from.x()}, {u"upright"_s, upright},
+            {u"size"_s, guide.kind != align::Guide::Kind::Edge}});
+    }
+    return list;
+}
+
 QRectF AnnotationModel::marquee() const
 {
     return m_gesture == Gesture::Marquee && d->dragging ? QRectF(d->marqueeBox) : QRectF();
@@ -1193,6 +1214,54 @@ int AnnotationModel::dragStart() const
 {
     // Whole image pixels are the least a mouse position can differ by.
     return std::max(m_zoom > 1 ? 1 : 2, static_cast<int>(std::lround(3 * factor()))); // as CaptureSession starts a drag
+}
+
+int AnnotationModel::alignReach() const
+{
+    return std::max(1, static_cast<int>(std::lround(5 * factor()))); // logical px on the screen, at any zoom
+}
+
+std::optional<QRect> AnnotationModel::alignBox(const annot::Item& item) const
+{
+    std::optional<QRect> box;
+    if (item.kind == Kind::Number)
+        box = geometryOf(item).disc.toAlignedRect();
+    else if (item.kind == Kind::Text)
+        box = annot::textGeometry(item).box;
+    else if (item.kind != Kind::Redact && annot::isBoxItem(item))
+        box = annot::itemBox(item);
+    return box && !box->isEmpty() ? box : std::nullopt;
+}
+
+void AnnotationModel::alignFrom(const QList<annot::Item>& moving)
+{
+    d->alignTo.clear();
+    d->alignAlike.clear();
+    d->alignBox = QRect();
+    if (moving.isEmpty())
+        return;
+    QSet<quint32> own;
+    for (const annot::Item& item : moving) {
+        const std::optional<QRect> box = alignBox(item);
+        if (!box)
+            return;
+        own.insert(item.id);
+        d->alignBox |= *box;
+    }
+    for (const annot::Item& item : std::as_const(m_document.items)) {
+        if (own.contains(item.id))
+            continue;
+        if (const std::optional<QRect> box = alignBox(item)) {
+            d->alignTo.append(*box);
+            if (item.kind == moving.first().kind)
+                d->alignAlike.append(*box);
+        }
+    }
+}
+
+bool AnnotationModel::aligns() const
+{
+    return !d->alignTo.isEmpty() && !(d->modifiers & Qt::AltModifier);
 }
 
 QPoint AnnotationModel::clampToSelection(QPoint p) const
@@ -1271,7 +1340,29 @@ int AnnotationModel::cropHandleAt(QPoint p) const
     if (crop.contains(p) && (m_tool >= 0 || m_erasing || itemAt(p)))
         return 0;
     const Handle h = ws::capture::handleAt(crop, p, reach());
-    return h == Handle::None || h == Handle::Move ? 0 : int(h);
+    // A corner's marks run along its two sides (EditCropFrame): the corner all the way.
+    const int arm = static_cast<int>(std::lround(18 * factor()));
+    const auto end = [arm](int at, int from, int length) { // -1: by the first edge, 1: by the last, 0: between
+        const int near = std::min(arm, length / 4);
+        return at < from + near ? -1 : at >= from + length - near ? 1 : 0;
+    };
+    const int x = end(p.x(), crop.x(), crop.width());
+    const int y = end(p.y(), crop.y(), crop.height());
+    switch (h) {
+    case Handle::None:
+    case Handle::Move:
+        return 0;
+    case Handle::Left:
+        return int(y < 0 ? Handle::TopLeft : y > 0 ? Handle::BottomLeft : h);
+    case Handle::Right:
+        return int(y < 0 ? Handle::TopRight : y > 0 ? Handle::BottomRight : h);
+    case Handle::Top:
+        return int(x < 0 ? Handle::TopLeft : x > 0 ? Handle::TopRight : h);
+    case Handle::Bottom:
+        return int(x < 0 ? Handle::BottomLeft : x > 0 ? Handle::BottomRight : h);
+    default:
+        return int(h);
+    }
 }
 
 QRgb AnnotationModel::colorAt(QPoint p) const
@@ -1561,6 +1652,11 @@ void AnnotationModel::sync()
     if (box != s.marquee) {
         s.marquee = box;
         emit marqueeChanged();
+    }
+    QVariantList guidesNow = guides();
+    if (guidesNow != s.guides) {
+        s.guides = std::move(guidesNow);
+        emit guidesChanged();
     }
     if (m_picking != s.picking) {
         s.picking = m_picking;
@@ -1858,6 +1954,7 @@ void AnnotationModel::startDraw(Kind kind, QPoint p, Qt::KeyboardModifiers modif
     if (annot::isStrokeItem(item) && !annot::isBrush(item))
         d->strokeSampler = annot::StrokeSampler(item.points.first(), 4 * factor(), 4 * factor());
     d->before = item;
+    alignFrom({item});
     d->command = std::make_unique<annot::AddItems>(QList<annot::Item> {item});
     d->applied = false;
     d->dragging = false;
@@ -1889,6 +1986,12 @@ void AnnotationModel::startMove(const QList<quint32>& ids, QPoint p, Qt::Keyboar
     move->merge = false; // a drag is a step of its own
     d->before = *item;
     d->moveIds = ids;
+    QList<annot::Item> moving;
+    for (const quint32 id : ids) {
+        if (const annot::Item* one = find(id))
+            moving.append(*one);
+    }
+    alignFrom(moving);
     d->command = std::move(move);
     d->applied = true; // moved by nothing: the document is as it would be
     d->dragging = false;
@@ -1952,6 +2055,7 @@ void AnnotationModel::startReshape(int handle, QPoint p, Qt::KeyboardModifiers m
     auto reshape = std::make_unique<annot::Reshape>(item->id, *item, *item);
     reshape->merge = false;
     d->before = *item;
+    alignFrom(annot::isBoxItem(*item) ? QList<annot::Item> {*item} : QList<annot::Item>());
     d->handle = handle;
     d->own = handlePixel(*item, handle);
     d->command = std::move(reshape);
@@ -1986,7 +2090,7 @@ QPoint AnnotationModel::lineEndNear(QPoint p, quint32 except, Qt::KeyboardModifi
     return found;
 }
 
-annot::Item AnnotationModel::shapeTo(QPoint p, bool constrain) const
+annot::Item AnnotationModel::shapeTo(QPoint p, bool constrain)
 {
     const QRect room = this->room();
     QPoint to = clampToSelection(p);
@@ -2000,8 +2104,13 @@ annot::Item AnnotationModel::shapeTo(QPoint p, bool constrain) const
     if (annot::isBoxItem(start)) {
         // The press's pixel and the one under the mouse, both inside (3.4):
         // the box as reshaped() spans it from its 1 x 1 start.
-        const QPoint target = constrain ? fitSquare(d->pressAt, to, room) : to;
-        return annot::reshaped(start, int(annot::BoxHandle::BottomRight), QPointF(target), constrain);
+        if (constrain || !aligns())
+            return annot::reshaped(start, int(annot::BoxHandle::BottomRight),
+                QPointF(constrain ? fitSquare(d->pressAt, to, room) : to), constrain);
+        align::Spanned held = align::spanned({d->pressAt, to}, {.alike = d->alignAlike}, d->alignTo, alignReach(), room);
+        d->guides = std::move(held.guides);
+        return annot::reshaped(annot::translated(start, held.span.anchor - d->pressAt), int(annot::BoxHandle::BottomRight),
+            QPointF(held.span.to), false);
     }
     if (annot::isLineItem(start)) {
         annot::Item made = annot::reshaped(start, int(annot::LineHandle::End), QPointF(to), constrain);
@@ -2116,6 +2225,7 @@ void AnnotationModel::carryGesture(QPoint delta)
 {
     if (delta.isNull())
         return;
+    d->guides.clear();
     switch (m_gesture) {
     case Gesture::Draw: {
         auto* add = static_cast<annot::AddItems*>(d->command.get());
@@ -2221,6 +2331,7 @@ void AnnotationModel::updateGesture()
     if (!d->command && m_gesture != Gesture::Marquee && m_gesture != Gesture::MoveEditing)
         return;
     const bool constrain = d->modifiers & Qt::ShiftModifier;
+    d->guides.clear();
     switch (m_gesture) {
     case Gesture::Draw: {
         auto* add = static_cast<annot::AddItems*>(d->command.get());
@@ -2293,7 +2404,12 @@ void AnnotationModel::updateGesture()
         if (!d->dragging)
             return;
         auto* move = static_cast<annot::MoveItems*>(d->command.get());
-        const QPoint delta = d->last - d->pressAt;
+        QPoint delta = d->last - d->pressAt;
+        if (aligns()) {
+            align::Moved held = align::moved(d->alignBox.translated(delta), d->alignTo, alignReach());
+            delta += held.by;
+            d->guides = std::move(held.guides);
+        }
         if (delta == move->delta)
             return;
         annot::Change change = move->revert(m_document);
@@ -2320,6 +2436,20 @@ void AnnotationModel::updateGesture()
             const QPoint joined = clampInto(lineEndNear(to, d->before.id, d->modifiers), canvas);
             angled = angled && joined == to;
             to = joined;
+        }
+        if (!constrain && aligns()) {
+            const QRect box = annot::itemBox(d->before);
+            const auto h = annot::BoxHandle(d->handle);
+            using enum annot::BoxHandle;
+            align::Spanning spanning {.anchor = false, .box = box, .alike = d->alignAlike};
+            spanning.x = h != Top && h != Bottom;
+            spanning.y = h != Left && h != Right;
+            const bool left = h == TopLeft || h == Left || h == BottomLeft;
+            const bool top = h == TopLeft || h == Top || h == TopRight;
+            const QPoint anchor(left ? box.right() : box.left(), top ? box.bottom() : box.top());
+            align::Spanned held = align::spanned({anchor, to}, spanning, d->alignTo, alignReach(), canvas);
+            to = held.span.to;
+            d->guides = std::move(held.guides);
         }
         annot::Item after = annot::reshaped(d->before, d->handle, QPointF(to), angled);
         if (after == reshape->after)
@@ -2406,6 +2536,7 @@ bool AnnotationModel::finishPath(bool closed)
 void AnnotationModel::finishGesture()
 {
     d->pathNodes.clear();
+    d->guides.clear();
     const bool wasSpaceHeld = std::exchange(d->spaceHeld, false);
     const bool wasSpaceMoved = std::exchange(d->spaceMoved, false);
     std::unique_ptr<annot::Command> command = std::move(d->command);
@@ -2575,6 +2706,7 @@ void AnnotationModel::finishGesture()
 void AnnotationModel::cancelGesture()
 {
     d->pathNodes.clear();
+    d->guides.clear();
     d->spaceHeld = false;
     d->spaceMoved = false;
     if (m_gesture == Gesture::None)
@@ -2778,15 +2910,16 @@ bool AnnotationModel::key(int key, Qt::KeyboardModifiers modifiers)
             return true;
         }
     }
-    if (m_gesture != Gesture::None && key == Qt::Key_Shift) {
-        // Shift pressed while the mouse holds still: the square or the 15
-        // degree step shows at once, not at the next move (held back while Space carries).
-        d->modifiers |= Qt::ShiftModifier;
+    if (m_gesture != Gesture::None && (key == Qt::Key_Shift || key == Qt::Key_Alt)) {
+        // Pressed while the mouse holds still: the square or the 15 degree
+        // step (Shift), or the box let go of what it held to (Alt), shows at
+        // once, not at the next move (held back while Space carries).
+        d->modifiers |= key == Qt::Key_Alt ? Qt::AltModifier : Qt::ShiftModifier;
         if (!d->spaceHeld) {
             updateGesture();
             sync();
         }
-        return false;
+        return key == Qt::Key_Alt; // Windows' key for a window's menu otherwise
     }
     if (!ctrl && !other && key == Qt::Key_Space && setSpaceHeld(true))
         return true;

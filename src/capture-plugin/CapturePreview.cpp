@@ -2461,7 +2461,9 @@ int runKeyHints(const QStringList& args)
 // the editing window (EditWindow, 编辑 on a pin or a picture) over a plain
 // picture, off the screen, in the 界面风格 asked for: its title bar, toolbar
 // and canvas (edit-window.png). With --arrow, selects the Arrow tool (and
-// snaps to the window's minimum width) to inspect the arrow style panel.
+// snaps to the window's minimum width) to inspect the arrow style panel. With
+// --align, frames being dragged near one another (edit-align-*.png); with
+// --crop, the pointer at the picture's edge and a part cut off (edit-crop-*.png).
 int runEditWindow(const QStringList& args)
 {
     using namespace capture;
@@ -2523,6 +2525,57 @@ int runEditWindow(const QStringList& args)
     pump(400);
     settle(window, 2);
     ok = saveGrab(window, out.filePath(u"edit-window.png"_s)) && ok;
+    AnnotationModel* model = editor.model();
+    const auto grab = [&](const QString& name) {
+        settle(window);
+        ok = saveGrab(window, out.filePath(name + u".png"_s)) && ok;
+    };
+    const auto press = [&](QPoint p) {
+        if (!model->pressFirst(p, {}))
+            model->pressSecond(p, {});
+    };
+    if (args.contains(u"--align"_s)) {
+        for (qsizetype i = 0; i < annot::tools().size(); ++i) {
+            if (annot::tools()[i].kind == annot::Kind::Rect)
+                model->setTool(int(i));
+        }
+        const auto draw = [&](QPoint from, QPoint to, bool release) {
+            press(from);
+            model->move((from + to) / 2, {});
+            model->move(to, {});
+            if (release)
+                model->release(to);
+        };
+        draw(QPoint(60, 300), QPoint(219, 359), true);
+        draw(QPoint(280, 303), QPoint(436, 356), false); // a hand a few pixels off
+        ok = model->guides().size() == 4 && ok; // its top, its bottom, and a mark at each for the width
+        grab(u"edit-align-draw"_s);
+        model->release(QPoint(436, 356));
+        press(QPoint(280, 315));
+        model->move(QPoint(500, 333), {});
+        grab(u"edit-align-apart"_s);
+        model->move(QPoint(500, 318), {});
+        ok = model->guides().size() == 2 && ok;
+        grab(u"edit-align-move"_s);
+        model->cancelGesture();
+    }
+    if (args.contains(u"--crop"_s)) {
+        model->setTool(-1);
+        const auto hover = [&](QPointF image) {
+            const QPointF at = editor.contentOrigin() + QPointF(image.x() * editor.scaleX(), image.y() * editor.scaleY());
+            QMouseEvent event(QEvent::MouseMove, at, window->mapToGlobal(at), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &event);
+        };
+        grab(u"edit-crop-rest"_s);
+        hover(QPointF(400, 416));
+        grab(u"edit-crop-near"_s);
+        press(QPoint(719, 419));
+        model->move(QPoint(560, 330), {});
+        grab(u"edit-crop-drag"_s);
+        model->release(QPoint(560, 330));
+        hover(QPointF(200, 200));
+        grab(u"edit-crop-cut"_s);
+    }
     say(u"edit window: %1"_s.arg(ok ? u"passed"_s : u"failed"_s));
     editor.close();
     return finish(window, ok);

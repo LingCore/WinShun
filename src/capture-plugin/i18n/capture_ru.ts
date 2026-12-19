@@ -881,6 +881,10 @@
 <context>
     <name>CaptureKeyHints</name>
     <message>
+        <source>按住不自动对齐</source>
+        <translation>Зажмите, чтобы не выравнивать</translation>
+    </message>
+    <message>
         <source>滚轮</source>
         <translation>Колесо</translation>
     </message>
@@ -1043,6 +1047,14 @@
 </context>
 <context>
     <name>CaptureKeyList</name>
+    <message>
+        <source>画框、拖动标注时按住 Alt</source>
+        <translation>Зажать Alt при рисовании или перетаскивании рамки</translation>
+    </message>
+    <message>
+        <source>不自动对齐（平时靠近别的标注，会对齐它的边和中线，或变得一样大）</source>
+        <translation>Без автоматического выравнивания (обычно рамка рядом с другой встаёт по её краям и середине или принимает её размер)</translation>
+    </message>
     <message>
         <source>完成：贴图换成改好的图</source>
         <translation>Готово: пин показывает отредактированную картинку</translation>
@@ -2344,6 +2356,10 @@
 </context>
 <context>
     <name>EditWindow</name>
+    <message>
+        <source>拖动边或角，裁剪图片</source>
+        <translation>Потяните край или угол, чтобы обрезать изображение</translation>
+    </message>
     <message>
         <source>编辑图片</source>
         <translation>Редактировать изображение</translation>

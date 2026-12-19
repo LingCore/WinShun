@@ -1043,7 +1043,7 @@ private slots:
         click(m, pointOn(m, ellipse));
         QCOMPARE(selectedId(m), ellipse);
         QVERIFY(m.onHandle(QPoint(221, 91)));
-        drag(m, QPoint(221, 91), QPoint(241, 101)); // the bottom right handle
+        drag(m, QPoint(221, 91), QPoint(241, 101), Qt::AltModifier); // the bottom right handle, free of the rectangle's edge
         QCOMPARE(itemBox(*findItem(m.document(), ellipse)), QRect(QPoint(150, 40), QPoint(240, 100)));
         step(); // 6: reshaped
         click(m, pointOn(m, arrow));
@@ -2024,7 +2024,7 @@ private slots:
         // Shift pressed while the mouse holds still shows at once.
         m.setTool(toolIndex(Kind::Rect));
         press(m, QPoint(200, 30));
-        m.move(QPoint(260, 50), {});
+        m.move(QPoint(260, 50), Qt::AltModifier);
         QCOMPARE(itemBox(m.document().items.last()), QRect(QPoint(200, 30), QPoint(260, 50)));
         QVERIFY(!m.key(Qt::Key_Shift, Qt::ShiftModifier));
         QCOMPARE(itemBox(m.document().items.last()), QRect(QPoint(200, 30), QPoint(260, 90)));
@@ -2985,6 +2985,10 @@ private slots:
         drag(m, QPoint(want.right() + 4, 100), QPoint(2000, 100));
         QCOMPARE(m.cropRect().right(), canvas.right());
         QCOMPARE(m.cropRect().height(), want.height());
+        // A corner's marks are 18 px long: along all of them it is the corner.
+        drag(m, QPoint(m.cropRect().right() - 14, m.cropRect().bottom()), QPoint(m.cropRect().right() - 24, m.cropRect().bottom() - 20));
+        QCOMPARE(m.cropRect().size(), QSize(canvas.width() - 10, want.height() - 20));
+        m.undo();
         // Esc mid-drag puts it back.
         const QRect before = m.cropRect();
         press(m, QPoint(0, 0));
@@ -3759,7 +3763,7 @@ private slots:
 
         // Dragging unselected A directly from its outer border moves A without spawning a new text box
         // and without exiting the Text tool.
-        drag(m, borderA, borderA + QPoint(50, 20));
+        drag(m, borderA, borderA + QPoint(50, 20), Qt::AltModifier);
         QVERIFY(!m.editingText());
         QCOMPARE(m.itemCount(), 2);
         QCOMPARE(selectedId(m), a);

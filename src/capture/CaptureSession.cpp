@@ -339,6 +339,9 @@ QStringList CaptureSession::keyHintRows() const
         const auto kind = annot::tools().value(m_annot.tool()).kind;
         if (kind != annot::Kind::Text && kind != annot::Kind::Number && kind != annot::Kind::Redact)
             rows.append(u"shift"_s);
+        // Something is there to line up with (Align.h).
+        if (m_annot.hasItems() && (kind == annot::Kind::Rect || kind == annot::Kind::Ellipse || kind == annot::Kind::Spotlight))
+            rows.append(u"free"_s);
         rows.append({u"width"_s, u"undo"_s, u"delete"_s, u"toolOff"_s, u"hide"_s});
     } else if (m_annot.active() && m_annot.erasing()) {
         rows = {u"undo"_s, u"eraserOff"_s, u"hide"_s};
