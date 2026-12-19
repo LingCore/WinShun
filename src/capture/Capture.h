@@ -360,7 +360,7 @@ private:
     // those that read words.
     static std::optional<CaptureSession::Action> pictureAction(QuickPurpose purpose);
 
-    Grabber& grabber();
+    const std::shared_ptr<Grabber>& grabber();
     void buildOverlays(bool warmWithGrab = false);
     void destroyOverlays();
     void screensChanged(); // monitors came, went or changed: everything made again
@@ -418,7 +418,7 @@ private:
 
     QQmlEngine* m_engine;
     Callbacks m_callbacks;
-    std::unique_ptr<Grabber> m_grabber;
+    std::shared_ptr<Grabber> m_grabber; // let go of by releaseOverlayGraphics; a long capture keeps its own until it ends
     // After the grabber: its thread streams the frames, so it goes first.
     CaptureKeys m_keys;
     std::unique_ptr<LongCapture> m_long;

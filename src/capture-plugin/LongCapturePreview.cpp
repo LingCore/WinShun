@@ -350,7 +350,16 @@ int runLongCapture(const QStringList& args)
         QFile diagnostics(out.filePath(u"diagnostics.txt"_s));
         if (diagnostics.open(QIODevice::WriteOnly)) diagnostics.write(text.toUtf8());
     };
+    int givenBack = 0; // a capture's end trims the graphics, then (--idle) lets go of them
+    callbacks.graphicsReleased = [&] { ++givenBack; };
     Capture capture(&engine, std::move(callbacks));
+    // --idle, --again (GitHub #791): what a capture keeps for the next one,
+    // given back after 2 minutes of none, goes after 0.2 s here: while this
+    // long capture runs, and (--again) between one before it and this one.
+    const bool again = args.contains(u"--again"_s);
+    const bool idle = again || args.contains(u"--idle"_s);
+    if (idle)
+        capture.setGraphicsKeptFor(std::chrono::milliseconds(200));
     capture.trigger();
     pump(300);
     CaptureSession* session = nullptr;
@@ -364,9 +373,33 @@ int runLongCapture(const QStringList& args)
         }
     }
     if (!session || !screen) { qWarning("long capture: no capture overlay"); return 3; }
-    session->pointerPress(screen->index(), region.topLeft() - screen->origin(), Qt::LeftButton);
-    session->pointerMove(screen->index(), region.bottomRight() - screen->origin());
-    session->pointerRelease(screen->index(), region.bottomRight() - screen->origin(), Qt::LeftButton);
+    const auto select = [&] { // overlays are reused; their screen/session objects stay alive
+        session->pointerPress(screen->index(), region.topLeft() - screen->origin(), Qt::LeftButton);
+        session->pointerMove(screen->index(), region.bottomRight() - screen->origin());
+        session->pointerRelease(screen->index(), region.bottomRight() - screen->origin(), Qt::LeftButton);
+    };
+    const auto givenBackBy = [&](int count) { // trimmed 1.5 s after the overlays went, gone 0.2 s later
+        for (int i = 0; i < 500 && givenBack < count; ++i) pump(10);
+        return givenBack >= count;
+    };
+    select();
+    if (again) {
+        session->act(static_cast<int>(CaptureSession::Action::Long));
+        for (int i = 0; i < 300 && !capture.busy(); ++i) pump(10);
+        pump(500);
+        LongCapture* before = nullptr;
+        for (QWindow* window : QGuiApplication::topLevelWindows())
+            if (!before) before = window->property("capture").value<LongCapture*>();
+        if (!before || !before->running()) { qWarning("long capture: the one before did not start"); return 3; }
+        before->cancel();
+        for (int i = 0; i < 500 && before->running(); ++i) pump(10);
+        check(!before->running(), "the long capture before must end");
+        check(givenBackBy(2), "what an idle capture keeps must be given back");
+        givenBack = 0;
+        capture.trigger();
+        pump(300);
+        select();
+    }
     if (args.contains(u"--preceding-capture"_s)) {
         precedingCapture = true;
         session->act(static_cast<int>(CaptureSession::Action::Copy));
@@ -376,10 +409,7 @@ int runLongCapture(const QStringList& args)
         pump(400);
         capture.trigger();
         pump(300);
-        // Overlays are reused; their screen/session objects stay alive.
-        session->pointerPress(screen->index(), region.topLeft() - screen->origin(), Qt::LeftButton);
-        session->pointerMove(screen->index(), region.bottomRight() - screen->origin());
-        session->pointerRelease(screen->index(), region.bottomRight() - screen->origin(), Qt::LeftButton);
+        select();
     }
     session->act(static_cast<int>(CaptureSession::Action::Long));
     LongCapture* controller = nullptr;
@@ -662,6 +692,8 @@ int runLongCapture(const QStringList& args)
         // Move during the old initial settling period, then finish on a
         // frame that has only just been presented to the compositor.
         pump(100);
+        if (idle)
+            check(givenBackBy(2), "what an idle capture keeps must be given back during a long capture too");
         if (up) {
             for (int y = start - 120; y >= 0; y -= 120) move(y);
         } else if (both) {

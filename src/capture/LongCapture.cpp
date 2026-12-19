@@ -242,6 +242,7 @@ private:
 // ---- what the engine thread and the GUI share ----------------------------------
 
 struct LongCapture::Run {
+    std::shared_ptr<Grabber> grabber;
     QRect region; // physical px, virtual desktop
     double dpr = 1;
     QString dump; // WINSHUN_SCROLL_DUMP: every frame stitched and what came of it, there
@@ -267,10 +268,9 @@ struct LongCapture::Update {
     QImage preview; // null: as it was
 };
 
-LongCapture::LongCapture(QQmlEngine* engine, Grabber& grabber, Hooks hooks, QObject* parent)
+LongCapture::LongCapture(QQmlEngine* engine, Hooks hooks, QObject* parent)
     : QObject(parent)
     , m_engine(engine)
-    , m_grabber(grabber)
     , m_hooks(std::move(hooks))
 {
     m_copiedTimer.setSingleShot(true);
@@ -559,7 +559,7 @@ void LongCapture::hotkeyPressed(int id)
     }
 }
 
-void LongCapture::start(const QRect& wanted, HMONITOR monitor, double dpr)
+void LongCapture::start(const QRect& wanted, HMONITOR monitor, double dpr, std::shared_ptr<Grabber> grabber)
 {
     if (m_run)
         return;
@@ -578,6 +578,7 @@ void LongCapture::start(const QRect& wanted, HMONITOR monitor, double dpr)
     if (m_previewWindow)
         panelShadowReach(m_previewWindow);
     m_run = std::make_unique<Run>();
+    m_run->grabber = std::move(grabber);
     m_run->region = region;
     m_run->dpr = dpr;
     if (const QString dump = qEnvironmentVariable("WINSHUN_SCROLL_DUMP"); !dump.isEmpty())
@@ -794,7 +795,7 @@ void LongCapture::engine(Run& r)
         const int ignoreRight = qRound(kOverlayLogical * r.dpr);
         const int cursorMoveThreshold = std::max(16, qRound(kUserCursorMoveLogical * r.dpr));
         bool sideways = r.horizontal;
-        ScrollGrabber grabber(m_grabber, r.region, ignoreRight, sideways);
+        ScrollGrabber grabber(*r.grabber, r.region, ignoreRight, sideways);
         auto input = std::make_unique<ScrollInput>(r.region, sideways);
         const bool elevated = input->content() && integrity::higherThanOurs(input->content());
         const bool pageScrollWheel = ScrollInput::pageScrollWheel();

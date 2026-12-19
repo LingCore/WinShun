@@ -106,11 +106,14 @@ public:
         std::function<void()> graphicsReleased;
     };
 
-    LongCapture(QQmlEngine* engine, Grabber& grabber, Hooks hooks, QObject* parent = nullptr);
+    LongCapture(QQmlEngine* engine, Hooks hooks, QObject* parent = nullptr);
     ~LongCapture() override;
 
     // `region`: physical pixels, virtual desktop, on `monitor` (at `dpr`).
-    void start(const QRect& region, HMONITOR monitor, double dpr);
+    // `grabber` gives its frames and is kept until it is over: the capture
+    // lets go of its own after a while of none (GitHub #791), which may come
+    // while this runs or between two of them.
+    void start(const QRect& region, HMONITOR monitor, double dpr, std::shared_ptr<Grabber> grabber);
     void setKeys(const CaptureKeys& keys);
     bool running() const { return m_run != nullptr; }
 
@@ -173,7 +176,6 @@ private:
     };
 
     QQmlEngine* m_engine;
-    Grabber& m_grabber;
     Hooks m_hooks;
     CaptureKeys m_keys;
     std::unique_ptr<Run> m_run;
