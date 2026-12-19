@@ -116,6 +116,46 @@ private slots:
         QCOMPARE((segments.canConvert<QJSValue>() ? segments.value<QJSValue>().toVariant() : segments).toList().size(), qsizetype(2));
     }
 
+    // The settings window has a QML engine of its own: what is chosen there
+    // reaches the search box's engine too, whichever of the two was made
+    // last, and once the settings' is gone.
+    void aChangeReachesEveryEngine()
+    {
+        qmlFolder();
+        const auto restore = qScopeGuard([style = SystemTheme::uiStyle(), size = SystemTheme::uiSize()] {
+            SystemTheme::setUiStyle(style);
+            SystemTheme::setUiSize(size);
+        });
+        const auto bound = [](QQmlEngine& engine) {
+            QQmlComponent component(&engine);
+            component.setData("import QtQml\nimport WinShun\n"
+                              "QtObject { property string style: SystemTheme.uiStyle; property string size: SystemTheme.uiSize }",
+                QUrl());
+            return std::unique_ptr<QObject>(component.create());
+        };
+        QQmlEngine search;
+        const std::unique_ptr<QObject> box = bound(search);
+        QVERIFY(box);
+        QObject listener; // C++ that draws for itself
+        int told = 0;
+        SystemTheme::onAppearanceChanged(&listener, [&told] { ++told; });
+        {
+            QQmlEngine settings;
+            const std::unique_ptr<QObject> window = bound(settings);
+            QVERIFY(window);
+            SystemTheme::setUiStyle(u"brand"_s);
+            SystemTheme::setUiSize(u"compact"_s);
+            QCOMPARE(window->property("style").toString(), u"brand"_s);
+            QCOMPARE(box->property("style").toString(), u"brand"_s);
+            QCOMPARE(box->property("size").toString(), u"compact"_s);
+        }
+        SystemTheme::setUiStyle(u"tactile"_s);
+        SystemTheme::setUiSize(u"roomy"_s);
+        QCOMPARE(box->property("style").toString(), u"tactile"_s);
+        QCOMPARE(box->property("size").toString(), u"roomy"_s);
+        QCOMPARE(told, 2);
+    }
+
     void styleRoundTrip()
     {
         QTemporaryDir profile;

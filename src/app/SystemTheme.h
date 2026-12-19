@@ -5,21 +5,39 @@
 #include <QHash>
 #include <QJsonObject>
 #include <QObject>
-#include <QPointer>
 #include <QRawFont>
 #include <QVariant>
 #include <QtQml/qqmlregistration.h>
 
 #include <functional>
 
-class QJSEngine;
-class QQmlEngine;
-
 namespace ws {
 
+// Where every change of the appearance is told, Windows' and the settings':
+// one for the process, there as long as the application. Each QML engine
+// makes a SystemTheme of its own (the launcher's, the settings window's),
+// and C++ that draws for itself listens too: told to the one made last, a
+// style chosen in the settings showed there and never in the search box.
+class AppearanceHub : public QObject, public QAbstractNativeEventFilter {
+    Q_OBJECT
+
+public:
+    static AppearanceHub* instance(); // null with no application
+    bool eventFilter(QObject* watched, QEvent* event) override;
+    bool nativeEventFilter(const QByteArray& eventType, void* message, qintptr* result) override;
+
+signals:
+    void changed();
+    void uiSizeChanged(); // not changed(): the colours stay
+
+private:
+    AppearanceHub();
+};
+
 // System appearance for QML: light/dark mode, accent colour, icon font.
-// Colours derived from these live in Theme.qml.
-class SystemTheme : public QObject, public QAbstractNativeEventFilter {
+// Colours derived from these live in Theme.qml. What is set is the process's;
+// the object only tells its own engine.
+class SystemTheme : public QObject {
     Q_OBJECT
     QML_ELEMENT
     QML_SINGLETON
@@ -71,10 +89,6 @@ class SystemTheme : public QObject, public QAbstractNativeEventFilter {
 
 public:
     explicit SystemTheme(QObject* parent = nullptr);
-    ~SystemTheme() override;
-
-    // Shared across every QML engine in this process (e.g. main + dedicated settings engine).
-    static SystemTheme* create(QQmlEngine* qmlEngine, QJSEngine* jsEngine);
 
     bool dark() const;
     QColor accent() const;
@@ -158,10 +172,6 @@ signals:
     void changed();
     void uiSizeChanged(); // not changed(): the colours stay
 
-protected:
-    bool eventFilter(QObject* watched, QEvent* event) override;
-    bool nativeEventFilter(const QByteArray& eventType, void* message, qintptr* result) override;
-
 private:
     static inline bool s_backdropAvailable = false;
     static inline bool s_backdropOn = true;
@@ -175,7 +185,6 @@ private:
     static inline bool s_hoverTipsPaths = true;
     static inline int s_searchShadow = 0; // win::WindowShadow::Standard
     static inline QVariantMap s_nativeLook;
-    static inline QPointer<SystemTheme> s_instance; // the QML singleton
     QString m_iconFont;
     mutable QRawFont m_iconRaw; // made the first time hasGlyph asks
     mutable QHash<QString, bool> m_glyphs; // hasGlyph's answers
