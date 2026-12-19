@@ -599,7 +599,7 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
         // Isolated runtime QA: on screen, never activated or brought to the
         // front (bringToFront may send an empty mouse event).
         m_settingsWindow->setProperty("_q_showWithoutActivating", true);
-        m_settingsWindow->show();
+        win::showInItsState(m_settingsWindow);
         return;
     }
     if (opening) {
@@ -608,7 +608,7 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
         win::expectActivation(m_settingsWindow);
         win::setCloaked(m_settingsWindow, true); // until that frame
     }
-    m_settingsWindow->show();
+    win::showInItsState(m_settingsWindow);
     m_settingsWindow->raise();
     win::bringToFront(m_settingsWindow);
     m_settingsWindow->requestActivate();

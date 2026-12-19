@@ -268,6 +268,70 @@ private slots:
         QCOMPARE(size.wanted(), QSize(920, 720));
     }
 
+    // Maximized and closed (✕ takes the native window with it), the settings
+    // window came back as an ordinary one lying over the whole work area, and
+    // its maximise button put it in the top left corner from then on.
+    void maximizedOutlivesClosing()
+    {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const auto window = settingsLikeWindow();
+        ws::SavedWindowSize size(temporary.filePath(u"state.ini"_s), u"Settings"_s);
+        size.setWindow(window.get());
+        size.placeOn(QGuiApplication::primaryScreen());
+        ws::win::showInItsState(window.get());
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        const QRect normal = window->geometry();
+        const auto command = [&](int show) { ::ShowWindow(reinterpret_cast<HWND>(window->winId()), show); };
+
+        // Qt has been told both, as it has before anyone could press ✕.
+        const auto maximized = [&] { return window->width() > normal.width() && window->windowState() == Qt::WindowMaximized; };
+
+        command(SW_MAXIMIZE);
+        for (int opened = 0; opened < 2; ++opened) {
+            QTRY_VERIFY(maximized());
+            window->close();
+            QVERIFY(!window->isVisible());
+            size.placeOn();
+            ws::win::showInItsState(window.get());
+            QVERIFY(zoomed(*window));
+        }
+        QTRY_VERIFY(maximized());
+        command(SW_RESTORE);
+        QTRY_COMPARE(window->geometry(), normal);
+        QTRY_COMPARE(window->windowState(), Qt::WindowNoState);
+        // Left as it is now, it opens so.
+        window->close();
+        size.placeOn();
+        ws::win::showInItsState(window.get());
+        QTRY_COMPARE(window->geometry(), normal);
+        QVERIFY(!zoomed(*window));
+    }
+
+    // Asked for again while it is up (the tray's 设置, another file handed to
+    // it): QWindow::show() would put a maximized one back to its normal size.
+    void askedForAgainStaysMaximized()
+    {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const auto window = settingsLikeWindow();
+        ws::SavedWindowSize size(temporary.filePath(u"state.ini"_s), u"Settings"_s);
+        size.setWindow(window.get());
+        size.placeOn(QGuiApplication::primaryScreen());
+        ws::win::showInItsState(window.get());
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        ::ShowWindow(reinterpret_cast<HWND>(window->winId()), SW_MAXIMIZE);
+        QTRY_COMPARE(window->windowState(), Qt::WindowMaximized);
+        ws::win::showInItsState(window.get());
+        QCoreApplication::processEvents();
+        QVERIFY(zoomed(*window));
+        ::ShowWindow(reinterpret_cast<HWND>(window->winId()), SW_MINIMIZE);
+        QTRY_VERIFY(window->windowStates() & Qt::WindowMinimized);
+        ws::win::showInItsState(window.get()); // minimized: back as it was
+        QTRY_VERIFY(zoomed(*window));
+        QVERIFY(!::IsIconic(reinterpret_cast<HWND>(window->winId())));
+    }
+
 private:
     static bool zoomed(QWindow& window) { return ::IsZoomed(reinterpret_cast<HWND>(window.winId())) != FALSE; }
 };

@@ -36,9 +36,10 @@ public:
     // (the default).
     void setWindow(QWindow* window);
     // Before showing it, on `screen` (none: the one under the mouse).
-    // Minimized, it is restored; maximized while it was up before, it stays
-    // so, where it is, as the system's own windows reopen. Left maximized the
-    // last run, the first show() maximizes it there.
+    // Minimized, it is restored; maximized while it was up before, it opens
+    // so again, on the screen it was on, as the system's own windows reopen.
+    // Left maximized the last run, it is maximized there the first time.
+    // Then shown by win::showInItsState.
     void placeOn(QScreen* screen = nullptr, bool restoreMaximized = true);
     QSize wanted() const { return m_wanted; } // its user's size, else the default
     bool maximizedWanted() const { return m_maximized; }

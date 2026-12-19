@@ -935,6 +935,15 @@ void moveToMonitorOf(QWindow* window, const QPoint& logicalPoint)
         SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
 }
 
+void showInItsState(QWindow* window)
+{
+    if (!window)
+        return;
+    if (window->windowStates() & Qt::WindowMinimized)
+        window->setWindowStates(window->windowStates() & ~Qt::WindowMinimized);
+    window->setVisible(true);
+}
+
 void disableTransitions(QWindow* window)
 {
     if (const HWND hwnd = handleOf(window)) {

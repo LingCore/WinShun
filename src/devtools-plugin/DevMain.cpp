@@ -283,7 +283,7 @@ extern "C" __declspec(dllexport) int winshunDevToolsMain(const wchar_t* host, in
         }
         if (!window->isVisible())
             place();
-        window->show();
+        ws::win::showInItsState(window);
         window->raise();
         window->requestActivate();
         QMetaObject::invokeMethod(window, "focusTree");

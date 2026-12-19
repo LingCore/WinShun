@@ -830,13 +830,11 @@ void PluginUiManager::showWindow(Entry& entry, bool activate, bool initial)
     }
     if (!activate) {
         window->setProperty("_q_showWithoutActivating", true);
-        window->show();
+        win::showInItsState(window);
         return;
     }
     window->setProperty("_q_showWithoutActivating", false);
-    if (window->windowStates().testFlag(Qt::WindowMinimized))
-        window->setWindowStates(window->windowStates() & ~Qt::WindowMinimized);
-    window->show();
+    win::showInItsState(window);
     window->raise();
     win::bringToFront(window);
     window->requestActivate();

@@ -261,13 +261,17 @@ extern "C" __declspec(dllexport) int winshunGesturesEditorMain(const wchar_t* ho
         editor.setWindow(window);
         return true;
     };
-    // On the screen with the pointer, in its middle.
+    // On the screen with the pointer, in its middle. Closed maximized, it opens
+    // so again, over the size it had before: all Qt has then is the maximized one.
+    QSize normal;
     const auto place = [&] {
+        if (!window->windowStates().testFlag(Qt::WindowMaximized))
+            normal = window->size();
         QScreen* screen = QGuiApplication::screenAt(QCursor::pos());
         if (!screen)
             screen = QGuiApplication::primaryScreen();
         const QRect area = screen->availableGeometry();
-        const QSize size = window->size().boundedTo(area.size() - QSize(32, 32)).expandedTo(window->minimumSize());
+        const QSize size = normal.boundedTo(area.size() - QSize(32, 32)).expandedTo(window->minimumSize());
         window->setScreen(screen);
         window->setGeometry(QRect(area.center() - QPoint(size.width() / 2, size.height() / 2), size));
     };
@@ -276,9 +280,7 @@ extern "C" __declspec(dllexport) int winshunGesturesEditorMain(const wchar_t* ho
             return false;
         if (!window->isVisible())
             place();
-        if (window->windowStates().testFlag(Qt::WindowMinimized))
-            window->showNormal();
-        window->show();
+        ws::win::showInItsState(window);
         window->raise();
         window->requestActivate();
         ::SetForegroundWindow(reinterpret_cast<HWND>(window->winId()));

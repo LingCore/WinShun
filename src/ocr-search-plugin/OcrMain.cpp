@@ -180,9 +180,7 @@ extern "C" __declspec(dllexport) int winshunOcrSearchMain(const wchar_t* host, i
         // it, the last run too (as Win顺's settings, GitHub #401).
         if (!window->isVisible())
             savedSize->placeOn();
-        else if (window->windowStates() & Qt::WindowMinimized)
-            window->setWindowStates(window->windowStates() & ~Qt::WindowMinimized);
-        window->show();
+        ws::win::showInItsState(window);
         window->raise();
         window->requestActivate();
         return true;

@@ -144,6 +144,10 @@ bool fadeOutCopy(QWindow* window, std::chrono::milliseconds duration, std::funct
 // so that a change of scale reaches Qt as WM_DPICHANGED does for a window
 // dragged across.
 void moveToMonitorOf(QWindow* window, const QPoint& logicalPoint);
+// Shown as it is, or up already: a maximized one stays so, a minimized one
+// comes back to what it was. For windows with a maximise button, instead of
+// QWindow::show(): that is showNormal(), which ends a maximized state.
+void showInItsState(QWindow* window);
 // A window about to be shown and put in front: its frame is active for DWM
 // already, so its backdrop is there with the first frame. Left to the
 // activation that follows, Windows fades the backdrop in over a quarter of

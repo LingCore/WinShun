@@ -202,16 +202,26 @@ void SavedWindowSize::placeOn(QScreen* screen, bool restoreMaximized)
 {
     if (!m_window)
         return;
+    if (m_window->windowStates() & Qt::WindowMinimized)
+        m_window->setWindowStates(m_window->windowStates() & ~Qt::WindowMinimized);
+    const bool first = !std::exchange(m_shown, true);
+    const bool wasMaximized = m_window->windowStates() & Qt::WindowMaximized;
+    if (m_window->windowStates() & (Qt::WindowMaximized | Qt::WindowFullScreen)) {
+        if (m_window->isVisible())
+            return;
+        // Closed, its native window is gone, and all Qt has for the next one is
+        // the maximized geometry: placed anew below, and maximized over that
+        // as it is shown. Else it opened as an ordinary window over the whole
+        // work area, with nothing but its top left corner to be restored to.
+        m_window->setWindowStates(Qt::WindowNoState);
+        if (wasMaximized && !screen)
+            screen = m_window->screen();
+    }
     if (!screen)
         screen = QGuiApplication::screenAt(QCursor::pos());
     if (!screen)
         screen = QGuiApplication::primaryScreen();
     if (!screen)
-        return;
-    const bool first = !std::exchange(m_shown, true);
-    if (m_window->windowStates() & Qt::WindowMinimized)
-        m_window->setWindowStates(m_window->windowStates() & ~Qt::WindowMinimized);
-    if (m_window->windowStates() & (Qt::WindowMaximized | Qt::WindowFullScreen))
         return;
     // Onto that screen first, as a window dragged there arrives: Windows tells
     // Qt of the other scale and Qt sizes the window for it. Sent there by its
@@ -224,7 +234,7 @@ void SavedWindowSize::placeOn(QScreen* screen, bool restoreMaximized)
     m_window->setGeometry(QRect(area.center() - QPoint(size.width() / 2, size.height() / 2), size));
     // Maximized over that as it is shown (eventFilter): un-maximized, it comes
     // back to the size above.
-    m_maximizeOnShow = first && m_maximized && restoreMaximized;
+    m_maximizeOnShow = restoreMaximized && (first ? m_maximized : wasMaximized);
 }
 
 void SavedWindowSize::sized(QSize from, QSize size)
@@ -279,7 +289,9 @@ void SavedWindowSize::stateChanged(Qt::WindowState state)
     // Only what its user does on screen; minimized, maximized or not it still is when it comes back.
     if (state == Qt::WindowMinimized || !m_window || !m_window->isVisible())
         return;
-    const bool maximized = state == Qt::WindowMaximized;
+    // Not `state`: where the taskbar hides itself, a maximized window covers
+    // the screen, and Qt calls it full screen as well.
+    const bool maximized = m_window->windowStates() & Qt::WindowMaximized;
     if (maximized == m_maximized)
         return;
     m_maximized = maximized;

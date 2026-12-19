@@ -357,7 +357,7 @@ extern "C" __declspec(dllexport) int winshunModelsMain(const wchar_t* host, int 
         }
         if (!window->isVisible())
             place();
-        window->show(); // Qt's word that it is open: what hangs on closing it works only then
+        ws::win::showInItsState(window); // Qt's word that it is open: what hangs on closing it works only then
         if (!preview)
             ws::win::bringToFront(window);
         return true;

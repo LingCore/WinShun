@@ -39,7 +39,8 @@ Item {
 
     signal closeRequested()
 
-    readonly property bool maximized: Window.visibility === Window.Maximized
+    // Full screen too: what Qt calls a maximized window where the taskbar hides itself.
+    readonly property bool maximized: Window.visibility === Window.Maximized || Window.visibility === Window.FullScreen
     // Dimmed while the window is inactive, as Windows does.
     readonly property color ink: Window.active ? foreground : Qt.alpha(foreground, 0.4)
 

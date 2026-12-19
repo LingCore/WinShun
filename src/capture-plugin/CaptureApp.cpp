@@ -3230,9 +3230,7 @@ void CaptureApp::showSettings()
     // only brought back if minimized.
     if (!m_settingsWindow->isVisible())
         m_settingsSize->placeOn();
-    else if (m_settingsWindow->windowStates() & Qt::WindowMinimized)
-        m_settingsWindow->setWindowStates(m_settingsWindow->windowStates() & ~Qt::WindowMinimized);
-    m_settingsWindow->show();
+    win::showInItsState(m_settingsWindow);
     m_settingsWindow->raise();
     win::bringToFront(m_settingsWindow);
     m_settingsWindow->requestActivate();
