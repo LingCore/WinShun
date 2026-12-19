@@ -22,6 +22,7 @@
 #include "platform/OcrFiles.h"
 #include "platform/OcrPackage.h"
 
+#include <QAbstractNativeEventFilter>
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
@@ -47,6 +48,7 @@
 #include <QUuid>
 
 #include <windows.h>
+#include <dwmapi.h>
 #include <dbt.h>
 #include <winioctl.h>
 #include <ncrypt.h>
@@ -251,6 +253,32 @@ void showOffScreen(QQuickWindow* window)
     window->setPosition(offscreen, offscreen);
     window->show();
     keepRendering(window);
+}
+
+void keepWindowsUnseen()
+{
+    static constexpr auto cloak = [](HWND window) {
+        const BOOL on = TRUE;
+        ::DwmSetWindowAttribute(window, DWMWA_CLOAK, &on, sizeof on);
+    };
+    struct Filter final : QAbstractNativeEventFilter {
+        bool nativeEventFilter(const QByteArray&, void* message, qintptr*) override
+        {
+            const MSG* msg = static_cast<MSG*>(message);
+            if (msg->message == WM_WINDOWPOSCHANGING && !(::GetWindowLongPtrW(msg->hwnd, GWL_STYLE) & WS_CHILD))
+                cloak(msg->hwnd);
+            return false;
+        }
+    };
+    static Filter filter;
+    QCoreApplication::instance()->installNativeEventFilter(&filter);
+    // One that uncloaks itself with its first frame (WindowPlacer) is cloaked again.
+    ::SetWinEventHook(EVENT_OBJECT_UNCLOAKED, EVENT_OBJECT_UNCLOAKED, nullptr,
+        [](HWINEVENTHOOK, DWORD, HWND window, LONG object, LONG, DWORD, DWORD) {
+            if (object == OBJID_WINDOW)
+                cloak(window);
+        },
+        ::GetCurrentProcessId(), 0, WINEVENT_OUTOFCONTEXT);
 }
 
 int finish(QQuickWindow* window, bool saved, QObject* controller)

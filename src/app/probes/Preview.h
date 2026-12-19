@@ -154,6 +154,11 @@ void pump(int ms);
 // and loads every picture again for each grab. Told that it was asked, the window keeps its own.
 void keepRendering(QQuickWindow* window);
 
+// For a probe with a Placement: it brings its window onto the screen, where
+// somebody is working. From this on the process' windows are there for Windows
+// and for the program, cloaked: not seen, and the pointer passes through them.
+void keepWindowsUnseen();
+
 inline constexpr auto kPluginsFlag = u"--preview-plugins";
 inline constexpr auto kSettingsFlag = u"--preview-settings";
 inline constexpr auto kResultsFlag = u"--preview-results";

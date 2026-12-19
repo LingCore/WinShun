@@ -1505,6 +1505,7 @@ bool checkExcludeFolderMenu(QQmlEngine* qml, const QDir& output)
 // typed still on top; taken out again, it is as it was.
 bool checkPreferredFolders(QQmlEngine* qml, const QDir& output)
 {
+    keepWindowsUnseen();
     QTemporaryDir temporary;
     if (!temporary.isValid()) return false;
     IndexService::Options opts;

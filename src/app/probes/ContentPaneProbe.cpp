@@ -118,6 +118,7 @@ QByteArray richSpreadsheet()
 
 bool checkContentPane(QQmlEngine* qml, const QDir& output)
 {
+    keepWindowsUnseen();
     QTemporaryDir temp;
     IndexService index(temp.filePath(u"index"_s), IndexService::Options{});
     AppCatalog apps;

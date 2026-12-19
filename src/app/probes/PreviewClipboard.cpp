@@ -1267,6 +1267,7 @@ bool checkClipboardHoldPick(QQmlEngine* engine, const QDir& output)
 
 bool checkClipboardClear(QQmlEngine* engine, const QDir& output)
 {
+    keepWindowsUnseen();
     QTemporaryDir temporary;
     ClipStore store(temporary.filePath(u"history"_s));
     bool ok = true;
