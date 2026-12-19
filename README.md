@@ -207,6 +207,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.99.10**
+
+- 🎨 **设置里换的界面风格、界面大小和圆角马上用到搜索框**，不用重启；🖼️ **修复截图闲置后再开长截图崩溃**（#791，截图与录屏 1.1.95）；📋 **剪贴板记录远程桌面里复制的内容**（#788、#694）。
+- 🛡️ **文件被杀毒、备份软件占用时不再当成空的**：设置、收藏和贴图不会因此丢失；另修复设置窗口最大化跑到左上角、笔记本休眠后半夜被唤醒（#760）、本地模型“只用 CPU”仍卡在显卡驱动（#733）。
+- 📁 **常用的文件夹排在最前**（#784）；🧰 **截图工具条同类按钮可以合在一起**（#790，默认关）、识别文字宽图上下对照（#779）；记录无痕窗口里的复制（#789，默认关）；文件夹菜单按住 `Ctrl+Shift` 以管理员身份打开终端（#170）。
+
+详见 [0.99.10 发布说明](docs/release-notes/v0.99.10.md)。
+
 **0.99.9**
 
 - 🎨 **截图标注新增渐宽箭头、逐点实时 S 形曲线与拖动按住空格整体移动**（#783、#785，截图与录屏 1.1.94）：支持直线 / 折线 / 曲线 / 空心渐宽箭头、单击逐点实时平滑弯折曲线，以及框选、调选区与画标注时按住空格整体挪动。
@@ -229,15 +237,7 @@ winget install LingCore.WinShun
 - 📊 **修复表格识别合并窄相邻单元格**（#765，截图与录屏 1.1.92 / 图片文字搜索 1.0.52）；📋 **剪贴板短暂占用自动等待重试并记录占用进程**（#768，主程序 / 截图与录屏 / 鼠标手势 2.12.1）。
 - ✨ 微调截图悬停识别框落点节奏，并在设置与提示中明确贴图快捷键支持直接贴复制的图片文件（#766）。
 
-详见 [0.98.2 发布说明](docs/release-notes/v0.98.2.md)。
-
-**0.98.1**
-
-- ✨ **截图识别蓝框升级速度感知与落点预测**（截图与录屏 1.1.91），高速扫屏不乱跳、减速直达目标，并修复 1.1.89 启动崩溃（`0xc0000409`）。
-- 🔄 **修复崩溃停用插件更新后不自动恢复**：更新插件后自动清除旧版崩溃停用状态并重启新版本。
-- 📦 离线插件库补齐“窗内定位”分类，发布脚本新增构建依赖完整性守卫。
-
-详见 [0.98.1 发布说明](docs/release-notes/v0.98.1.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.98.2 发布说明](docs/release-notes/v0.98.2.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -498,6 +498,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.99.10**
+
+- 🎨 **Style, interface size and corners chosen in the settings reach the search box at once**, with no restart; 🖼️ **fixed a crash in long screenshots started a while after the last capture** (#791; Screenshot and recording 1.1.95); 📋 **what you copy over Remote Desktop is recorded** (#788, #694).
+- 🛡️ **A file held by antivirus or a backup is no longer taken for an empty one**, which lost settings, favorites and pins; also fixed: the settings window maximizing into the top-left corner, hibernated laptops waking at night (#760), and Local models' “CPU only” stuck in the graphics driver (#733).
+- 📁 **Your folders first in the results** (#784); 🧰 **similar screenshot toolbar buttons in one place** (#790, off by default) and wide pictures above the words read from them (#779); copies from private browser windows (#789, off by default); `Ctrl+Shift` for a terminal as administrator in the folder menu (#170).
+
+See the [0.99.10 release notes](docs/release-notes/v0.99.10.md).
+
 **0.99.9**
 
 - 🎨 **Tapered arrows, click-to-bend smooth spline curves & Space-to-reposition while dragging** (#783, #785; Screenshot and recording 1.1.94): tapered straight/polyline/curved/hollow arrows, click-by-click S/U-shaped smooth splines, and holding Space to move selections or in-progress annotations without resizing.
@@ -520,15 +528,7 @@ See the [0.99.0 release notes](docs/release-notes/v0.99.0.md).
 - 📊 **Fixed ruled table OCR merging narrow adjacent cells** (#765; Screenshot and recording 1.1.92 / Text in pictures 1.0.52); 📋 **wait out transient clipboard locks and log blocking processes** (#768; host / Capture / Mouse gestures 2.12.1).
 - ✨ Refined capture hover outline landing rhythm and clarified that the pin shortcut also pins copied image files (#766).
 
-See the [0.98.2 release notes](docs/release-notes/v0.98.2.md).
-
-**0.98.1**
-
-- ✨ **Velocity-aware, predictive capture hover rhythm** (Screenshot and recording 1.1.91): calm during fast sweeps, decisive glide on landing, and fixes the 1.1.89 startup crash (`0xc0000409`).
-- 🔄 **Updating a crash-disabled plugin now automatically clears its crash state and restarts it** without manual reload or restarting WinShun.
-- 📦 Added category metadata for “Find in window” in the offline plugin library and `.ninja_deps` integrity check in release builds.
-
-See the [0.98.1 release notes](docs/release-notes/v0.98.1.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.98.2 release notes](docs/release-notes/v0.98.2.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
