@@ -1,5 +1,6 @@
 #include "History.h"
 
+#include "HeldFile.h"
 #include "Query.h"
 #include "PathText.h"
 
@@ -48,6 +49,7 @@ void History::load()
 {
     m_items.clear();
     m_uses.clear();
+    m_held = fileHeld(QDir::toNativeSeparators(m_filePath).toStdWString(), std::chrono::milliseconds(500));
     QFile file(m_filePath);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
         return;
@@ -282,6 +284,8 @@ QStringList History::ranked(const QString& query, qint64 now) const
 
 void History::save() const
 {
+    if (m_held)
+        return;
     QDir().mkpath(QFileInfo(m_filePath).absolutePath());
     QSaveFile file(m_filePath);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text))

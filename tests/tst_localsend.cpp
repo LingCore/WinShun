@@ -10,6 +10,7 @@
 #include <winsock2.h>
 
 #include "Background.h"
+#include "FileHold.h"
 #include "Client.h"
 #include "Discovery.h"
 #include "HttpLite.h"
@@ -550,6 +551,14 @@ private slots:
         m_receiverIdentity = Identity::loadOrCreate(native(m_dir.path() + u"/id-receiver"_s), &error);
         QVERIFY2(m_receiverIdentity, error.c_str());
         QVERIFY(!m_receiverIdentity->created());
+        QCOMPARE(m_receiverIdentity->fingerprint(), fingerprint);
+        {
+            FileHold hold(m_dir.path() + u"/id-receiver/identity.der"_s);
+            QVERIFY(hold.held()); // by another program: no new identity in its place
+            QVERIFY(!Identity::loadOrCreate(native(m_dir.path() + u"/id-receiver"_s), &error));
+        }
+        m_receiverIdentity = Identity::loadOrCreate(native(m_dir.path() + u"/id-receiver"_s), &error);
+        QVERIFY2(m_receiverIdentity, error.c_str());
         QCOMPARE(m_receiverIdentity->fingerprint(), fingerprint);
         m_serverCredentials = Credentials::acquire(*m_receiverIdentity, Credentials::Role::Server, &error);
         QVERIFY2(m_serverCredentials, error.c_str());

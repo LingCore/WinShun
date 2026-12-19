@@ -1,5 +1,6 @@
 #include "PinKeep.h"
 
+#include "../core/HeldFile.h"
 #include "PinHistory.h"
 #include "PinTools.h"
 
@@ -127,6 +128,11 @@ void Store::load()
     m_dirty = false;
     const QDir dir(m_folder);
     const QString indexPath = dir.filePath(QLatin1StringView(kIndex));
+    m_held = fileHeld(QDir::toNativeSeparators(indexPath).toStdWString(), std::chrono::seconds(2));
+    if (m_held) {
+        qWarning().noquote() << u"PinKeep: another program holds %1, the pins are kept for the next start"_s.arg(indexPath);
+        return;
+    }
     QFile file(indexPath);
     QJsonObject root;
     if (file.open(QIODevice::ReadOnly)) {
@@ -246,7 +252,11 @@ bool Store::setState(quint64 id, const State& state)
 Files Store::reserve(quint64 id, const Content& content)
 {
     const QDir dir(m_folder);
-    const QString stem = u"pin-%1-%2"_s.arg(id).arg(m_nextFile++);
+    // Never over a file that is there: of a list that could not be read.
+    QString stem;
+    do
+        stem = u"pin-%1-%2"_s.arg(id).arg(m_nextFile++);
+    while (QFileInfo::exists(dir.filePath(stem + u".png"_s)));
     Files files;
     files.picture = dir.filePath(stem + u".png"_s);
     if (!content.translated.isNull())
@@ -327,7 +337,7 @@ bool Store::removeOwn(const QString& path) const
 
 void Store::save()
 {
-    if (!m_dirty)
+    if (!m_dirty || m_held)
         return;
     QJsonArray items;
     for (const Item& item : std::as_const(m_items)) {

@@ -5,6 +5,7 @@
 // Win顺 speaks to it, where it offers the 本地模型 plugin on its card.
 
 #include "Chunker.h"
+#include "FileHold.h"
 #include "Embedder.h"
 #include "Store.h"
 
@@ -178,6 +179,16 @@ private slots:
             QCOMPARE(store.stamps().at("C:\\docs\\a.docx"), 2u);
             QVERIFY(!store.stamps().contains("C:\\docs\\b.pdf"));
             QCOMPARE(store.search(c, 1).front().path, std::string("C:\\docs\\a.docx"));
+        }
+        // Which model it was held by another program: that is not another model.
+        {
+            FileHold hold(dir.path() + QStringLiteral("/semantic/model.txt"));
+            QVERIFY(hold.held());
+            Store store(folder);
+            QVERIFY(!store.open("model-1"));
+            hold.let();
+            QVERIFY(store.open("model-1"));
+            QCOMPARE(store.files(), std::size_t {2});
         }
         // Another model: nothing of the old one is kept.
         {

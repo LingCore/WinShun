@@ -21627,6 +21627,10 @@ Run it with normal rights to preview this file</translation>
         <translation>Cannot write %1</translation>
     </message>
     <message>
+        <source>收藏或同步记录正被别的程序占用，稍后会自动再试</source>
+        <translation>The favorites or the sync records are in use by another program; trying again shortly</translation>
+    </message>
+    <message>
         <source>收藏是更新版本的 Win顺 存的，这台电脑更新后才能同步</source>
         <translation>The favorites were saved by a newer Win顺; update this computer to sync</translation>
     </message>

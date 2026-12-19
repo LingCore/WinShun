@@ -19,6 +19,7 @@ public:
 private:
     bool save() const;
     QString m_fileName;
+    bool m_held = false; // load() found the file held by another program (HeldFile.h): not written over
     QStringList m_items;
     QString m_draft;
     int m_capacity;

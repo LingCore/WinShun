@@ -2,6 +2,8 @@
 
 #include "Util.h"
 
+#include "../core/HeldFile.h"
+
 #include <ncrypt.h>
 #include <objbase.h>
 
@@ -98,6 +100,11 @@ std::unique_ptr<Identity> Identity::loadOrCreate(const std::wstring& folder, std
     Provider provider;
     if (!provider.h) {
         *error = "no key storage provider";
+        return nullptr;
+    }
+    // Held by another program: the identity there is, not none. A new one would be a stranger to every device.
+    if (ws::fileHeld(folder + kKeyNameFile, std::chrono::seconds(3)) || ws::fileHeld(folder + kCertFile, std::chrono::seconds(3))) {
+        *error = "the identity file in the data folder is in use by another program";
         return nullptr;
     }
     std::unique_ptr<Identity> identity(new Identity);

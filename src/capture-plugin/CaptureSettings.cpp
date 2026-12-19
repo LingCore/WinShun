@@ -1,6 +1,7 @@
 #include "CaptureSettings.h"
 
 #include "FileNameTemplate.h"
+#include "HeldFile.h"
 #include "HoverMotion.h"
 #include "RecordingFolder.h"
 #include "ToolbarLayout.h"
@@ -9,8 +10,10 @@
 #include "platform/Shell.h"
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QRegularExpression>
 #include <QSettings>
+#include <QTimer>
 #include <QWindow>
 
 #include <algorithm>
@@ -155,12 +158,17 @@ QStringList CaptureOptions::normalizedSmartWords(const QString& text)
     return words;
 }
 
-CaptureOptions CaptureOptions::load(const QString& file)
+CaptureOptions CaptureOptions::load(const QString& file, std::chrono::milliseconds patience)
 {
     const CaptureOptions d;
     CaptureOptions o;
     ini::flush(file, std::chrono::seconds(3)); // what save() asked for, read back
+    const bool held = fileHeld(QDir::toNativeSeparators(file).toStdWString(), patience);
     QSettings s(file, QSettings::IniFormat);
+    if (held || s.status() == QSettings::AccessError) {
+        o.unread = true; // and not one key asked of it: readOrDefault writes back those missing, which all are now
+        return o;
+    }
     o.hotkey = readOrDefault(s, u"Capture/Hotkey"_s, d.hotkey).trimmed();
     o.printScreen = readOrDefault(s, u"Capture/PrintScreen"_s, d.printScreen);
     o.guardedKeys = s.contains(u"Capture/GuardedKeys"_s)
@@ -299,7 +307,8 @@ CaptureOptions CaptureOptions::load(const QString& file)
 // (Win顺 writes capture.ini too, and the welcome screen does).
 void CaptureOptions::save(const QString& file) const
 {
-    ini::write(file, [options = *this](QSettings& s) { options.writeTo(s); });
+    if (!unread)
+        ini::write(file, [options = *this](QSettings& s) { options.writeTo(s); });
 }
 
 void CaptureOptions::writeTo(QSettings& s) const
@@ -402,6 +411,23 @@ CaptureSettings::CaptureSettings(QString file, QObject* parent)
     , m_file(std::move(file))
     , m_options(CaptureOptions::load(m_file))
 {
+    if (m_options.unread) {
+        qWarning("Screen capture: another program holds the settings file, not read yet; nothing is saved over it");
+        readAgain();
+    }
+}
+
+void CaptureSettings::readAgain()
+{
+    QTimer::singleShot(std::chrono::seconds(1), this, [this] {
+        const CaptureOptions fresh = CaptureOptions::load(m_file, {});
+        if (fresh.unread) {
+            readAgain();
+            return;
+        }
+        m_options = fresh;
+        emit changed();
+    });
 }
 
 void CaptureSettings::update(const std::function<void(CaptureOptions&)>& change)

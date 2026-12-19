@@ -1,5 +1,6 @@
 #include "Clothesline.h"
 
+#include "../core/HeldFile.h"
 #include "Geometry.h"
 
 #include <QDateTime>
@@ -280,19 +281,22 @@ Store::Store(QString folder)
 {
 }
 
-void Store::load()
+bool Store::load()
 {
     m_items.clear();
     m_next = 1;
     const QDir dir(m_folder);
     const QString indexPath = dir.filePath(QLatin1StringView(kIndex));
+    m_held = fileHeld(QDir::toNativeSeparators(indexPath).toStdWString(), std::chrono::seconds(1));
+    if (m_held)
+        return false;
     QFile file(indexPath);
     if (!file.open(QIODevice::ReadOnly))
-        return;
+        return true;
     const QByteArray bytes = file.readAll();
     file.close();
     if (bytes.trimmed().isEmpty())
-        return;
+        return true;
     QJsonParseError parseError {};
     const QJsonDocument doc = QJsonDocument::fromJson(bytes, &parseError);
     if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
@@ -300,7 +304,7 @@ void Store::load()
         QFile::copy(indexPath, backup);
         qWarning().noquote() << u"Clothesline: corrupt %1 (%2), backed up to %3"_s
                                     .arg(indexPath, parseError.errorString(), backup);
-        return;
+        return true;
     }
     const QJsonObject root = doc.object();
     bool changed = false;
@@ -346,6 +350,7 @@ void Store::load()
     }
     if (changed)
         save();
+    return true;
 }
 
 const Item* Store::find(quint64 id) const
@@ -500,6 +505,8 @@ bool Store::removeOwn(const QString& path) const
 
 void Store::save() const
 {
+    if (m_held)
+        return;
     QDir().mkpath(m_folder);
     QJsonArray items;
     for (const Item& item : m_items) {

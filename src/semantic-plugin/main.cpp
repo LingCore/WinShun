@@ -1083,7 +1083,7 @@ private:
             wsplugin::crashnote::doing("indexer: opening the stored vectors");
             if (!m_store->open(p.signature())) {
                 setPhase(Phase::Failed, zh("数据文件夹不能用", "The data folder cannot be used"));
-                rest(24h);
+                rest(10min);
                 return true;
             }
             openedFor = p.signature();

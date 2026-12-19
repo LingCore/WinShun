@@ -38,6 +38,7 @@ private:
     void save() const;
 
     std::string m_file;
+    bool m_held = false; // open() found the file held by another program (HeldFile.h): not written over
     std::vector<Record> m_records; // newest first
 };
 

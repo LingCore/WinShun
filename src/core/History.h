@@ -94,6 +94,7 @@ private:
     static QString key(const QString& path);
 
     QString m_filePath;
+    bool m_held = false; // load() found the file held by another program (HeldFile.h): not written over
     int m_capacity;
     QStringList m_items;
     QHash<QString, Entry> m_uses; // by key()

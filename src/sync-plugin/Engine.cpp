@@ -5,6 +5,8 @@
 #include "Util.h"
 #include "winshun.h"
 
+#include "../core/HeldFile.h"
+
 #include <ws2tcpip.h>
 
 #include <objbase.h>
@@ -416,7 +418,11 @@ bool Engine::start(std::string* problem)
             *problem = "WSAStartup";
         return false;
     }
-    loadIdentity();
+    if (!loadIdentity()) {
+        if (problem)
+            *problem = "identity.json is in use by another program";
+        return false;
+    }
     const SOCKET listener = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (listener == INVALID_SOCKET) {
         if (problem)
@@ -523,9 +529,11 @@ void Engine::setOptions(const Options& options)
 
 // ---- identity -------------------------------------------------------------------
 
-void Engine::loadIdentity()
+bool Engine::loadIdentity()
 {
     const std::wstring path = joinPath(m_options.dataDir, L"identity.json");
+    if (ws::fileHeld(path, std::chrono::seconds(3)))
+        return false; // taken for none, this computer would be a new one, out of its group
     std::string text;
     if (localsend::Handle file(::CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr));
         file.valid()) {
@@ -566,9 +574,10 @@ void Engine::loadIdentity()
         m_deviceId = newUuid();
     if (m_groupKey.size() != kKeyBytes) {
         newGroupLocked(randomBytes(kKeyBytes), false); // a group of one until another device joins
-        return;
+        return true;
     }
     m_groupId = groupIdOf(m_groupKey);
+    return true;
 }
 
 void Engine::saveIdentityLocked() const

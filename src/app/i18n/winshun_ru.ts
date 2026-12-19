@@ -21770,6 +21770,10 @@
         <translation>Не удалось записать %1</translation>
     </message>
     <message>
+        <source>收藏或同步记录正被别的程序占用，稍后会自动再试</source>
+        <translation>Избранное или записи синхронизации заняты другой программой; скоро будет повторная попытка</translation>
+    </message>
+    <message>
         <source>收藏是更新版本的 Win顺 存的，这台电脑更新后才能同步</source>
         <translation>Избранное сохранено в более новой версии WinShun; обновите компьютер для синхронизации</translation>
     </message>

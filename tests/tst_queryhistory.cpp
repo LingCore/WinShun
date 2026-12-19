@@ -1,4 +1,5 @@
 #include "QueryHistory.h"
+#include "FileHold.h"
 #include <QFile>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -34,6 +35,21 @@ private slots:
         QVERIFY(restored.clear());
         history.load();
         QVERIFY(history.items().isEmpty());
+    }
+    void heldFileIsNotEmpty()
+    {
+        QTemporaryDir profile;
+        const QString file = profile.filePath(u"queries.json"_s);
+        ws::QueryHistory history(file, 3);
+        QVERIFY(history.record(u"kept"_s));
+        FileHold hold(file);
+        QVERIFY(hold.held());
+        ws::QueryHistory unread(file, 3);
+        unread.load();
+        hold.let();
+        unread.record(u"new"_s);
+        history.load();
+        QVERIFY(history.items().contains(u"kept"_s));
     }
     void navigationRestoresDraft()
     {

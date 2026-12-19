@@ -2,6 +2,7 @@
 #include "App.h"
 #include "AppParts.h"
 #include "DoubleTapAction.h"
+#include "HeldFile.h"
 #include "UiSize.h"
 #include "AdminDialogHint.h"
 #include "AdminTapHint.h"
@@ -153,6 +154,10 @@ void App::reloadSettings()
     // it is written, and is read then. Not waited for here, on the GUI thread.
     if (ini::pending(file))
         return;
+    if (fileHeld(QDir::toNativeSeparators(file).toStdWString(), 0ms)) { // looked at again soon, not taken for an empty one
+        m_settingsReload.start();
+        return;
+    }
     Settings fresh;
     fresh.load();
     if (fresh == m_settings)

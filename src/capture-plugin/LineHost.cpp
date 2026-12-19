@@ -177,8 +177,7 @@ void LineHost::setOptions(bool on, bool edge, bool peek, int count)
         m_timer.stop();
         return;
     }
-    if (!std::exchange(m_loaded, true))
-        m_store.load();
+    m_loaded = m_loaded || m_store.load();
     m_store.setLimit(count);
     refresh();
     pace();
@@ -373,8 +372,11 @@ void LineHost::hang(const QImage& image, const QByteArray& project, bool show)
 {
     if (!m_on || image.isNull())
         return;
-    if (!std::exchange(m_loaded, true))
-        m_store.load();
+    m_loaded = m_loaded || m_store.load();
+    if (!m_loaded) {
+        qWarning("Screen capture: another program holds the line's list, the picture is not hung");
+        return;
+    }
     const line::Item item = m_store.reserve(image.size(), !project.isEmpty(), QDateTime::currentMSecsSinceEpoch());
     QPointer<LineHost> self(this);
     std::thread([self, item, image, project, show] {

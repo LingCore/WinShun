@@ -1,5 +1,7 @@
 #include "CalcHistory.h"
 
+#include "../core/HeldFile.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <ctime>
@@ -56,6 +58,7 @@ void History::open(const std::string& file, long long now)
 {
     m_file = file;
     m_records.clear();
+    m_held = !m_file.empty() && ws::fileHeld(pathOf(m_file).wstring(), std::chrono::milliseconds(500));
     if (m_file.empty())
         return;
     std::ifstream in(pathOf(m_file), std::ios::binary);
@@ -105,7 +108,7 @@ void History::clear()
 
 void History::save() const
 {
-    if (m_file.empty())
+    if (m_file.empty() || m_held)
         return;
     // Whole, beside it, then put in its place: a write cut short leaves the old file.
     const std::filesystem::path file = pathOf(m_file);

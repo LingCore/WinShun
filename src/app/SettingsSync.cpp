@@ -2,6 +2,7 @@
 
 #include "BackupFiles.h"
 #include "Favorites.h"
+#include "HeldFile.h"
 #include "platform/IniStore.h"
 
 #include <QCoreApplication>
@@ -85,10 +86,12 @@ QString SettingsSync::statePath() const
     return QDir(m_host.dataDir).filePath(u"sync/state.json"_s);
 }
 
-void SettingsSync::load()
+bool SettingsSync::load()
 {
     if (m_loaded)
-        return;
+        return true;
+    if (fileHeld(QDir::toNativeSeparators(statePath()).toStdWString(), 500ms))
+        return false;
     m_loaded = true;
     m_state = settingssync::readState(statePath());
     // A data folder copied from another computer: two must not write one file.
@@ -97,13 +100,13 @@ void SettingsSync::load()
     m_state.computer = m_computer;
     if (m_state.ledger.device.isEmpty())
         m_state.ledger.device = QUuid::createUuid().toString(QUuid::Id128);
+    return true;
 }
 
 void SettingsSync::forget()
 {
-    if (!QFile::exists(statePath()))
+    if (!QFile::exists(statePath()) || !load())
         return;
-    load();
     // The name of its file stays: turned on again, it writes over its own.
     const QString device = m_state.ledger.device;
     m_state = {};
@@ -140,8 +143,7 @@ void SettingsSync::configure(bool on, const QString& folder, bool cloud, bool fa
             soon();
         }
         // Forgotten at once: what is changed from here on is this computer's.
-        if (!favorites && QFile::exists(statePath())) {
-            load();
+        if (!favorites && QFile::exists(statePath()) && load()) {
             settingssync::forgetFavorites(m_state.ledger);
             settingssync::writeState(statePath(), m_state);
         }
@@ -218,7 +220,10 @@ settingssync::Values SettingsSync::here(QStringList* kept) const
 
 bool SettingsSync::take(const QList<settingssync::Published>& others)
 {
-    load();
+    if (!load() || (m_favorites && m_host.favorites->held())) {
+        m_problem = tr("收藏或同步记录正被别的程序占用，稍后会自动再试");
+        return false;
+    }
     if (m_favorites && m_host.favorites->readOnly()) {
         m_problem = tr("收藏是更新版本的 Win顺 存的，这台电脑更新后才能同步");
         return false;

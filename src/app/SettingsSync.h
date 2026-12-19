@@ -64,7 +64,7 @@ signals:
 
 private:
     QString statePath() const;
-    void load(); // the ledger, once
+    bool load(); // the ledger, once; false: another program holds it (HeldFile.h), nothing may be taken or written
     void forget();
     settingssync::Values here(QStringList* kept) const;
     // What is here noted, `others` merged and applied. False when what is

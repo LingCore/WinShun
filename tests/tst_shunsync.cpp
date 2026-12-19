@@ -7,6 +7,7 @@
 // a device removed.
 
 #include "Engine.h"
+#include "FileHold.h"
 #include "Crypto.h"
 #include "Protocol.h"
 
@@ -192,6 +193,35 @@ class TestShunSync : public QObject {
     QJsonObject m_vectors;
 
 private slots:
+    // Its identity held by another program as it is read: the group and the name are there the next time.
+    void heldIdentityIsKept()
+    {
+        QTemporaryDir dir;
+        Options options;
+        options.dataDir = QDir::toNativeSeparators(dir.path()).toStdWString();
+        options.bindAddress = "127.0.0.1";
+        options.preferredPort = 0;
+        options.discovery = false;
+        RecordingSink sink;
+        const auto id = [&] {
+            Engine engine(options, sink, Events {});
+            engine.start();
+            const std::string own = engine.deviceId();
+            engine.stop();
+            return own;
+        };
+        const std::string first = id();
+        const QString file = dir.filePath(QStringLiteral("identity.json"));
+        const QByteArray had = readAll(file.toStdWString());
+        QVERIFY(!had.isEmpty());
+        FileHold hold(file);
+        QVERIFY(hold.held());
+        (void)id();
+        hold.let();
+        QCOMPARE(readAll(file.toStdWString()), had);
+        QCOMPARE(id(), first);
+    }
+
     void initTestCase()
     {
         QFile file(QStringLiteral(SHUNSYNC_VECTORS));

@@ -12,6 +12,7 @@
 #include <QtQml/qqmlregistration.h>
 
 #include <algorithm>
+#include <chrono>
 #include <functional>
 
 class QSettings;
@@ -22,6 +23,7 @@ namespace ws::captureplugin {
 // plugin's data folder, with the keys WinShun.ini had (Settings::capture*)
 // up to 0.16, so moving them over is a copy (MovedPlugins).
 struct CaptureOptions {
+    bool unread = false; // the file was held by another program (HeldFile.h): the defaults, not saved over it
     QString hotkey; // no default (PixPin and Snipaste have the usual ones): the user records one
     bool printScreen = false; // PrtScn captures too, taken from the Snipping Tool (printscreen::)
     // The capture hotkeys in a game or over a full-screen program (GameGuard.h's GuardedKeys): 0 at once,
@@ -145,7 +147,7 @@ struct CaptureOptions {
     // only those not at their default; an empty value is no key.
     capture::CaptureKeys keys;
 
-    static CaptureOptions load(const QString& file);
+    static CaptureOptions load(const QString& file, std::chrono::milliseconds patience = std::chrono::seconds(3));
     void save(const QString& file) const; // written off the GUI thread (ini::write); load() reads it back
     void writeTo(QSettings& s) const;
     static QString normalizedToolbarHidden(const QString& text);
@@ -483,6 +485,7 @@ private:
     void setMouse(QString& field, const QString& action, bool allowBack);
     void setKey(const QString& id, const std::function<QKeyCombination(capture::KeyAction)>& key);
     void commit();
+    void readAgain(); // while m_options.unread
 
     const QString m_file;
     CaptureOptions m_options;

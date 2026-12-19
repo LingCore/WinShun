@@ -290,7 +290,7 @@ private:
     void reap(bool all);
 
     // Group
-    void loadIdentity();
+    bool loadIdentity(); // false: another program holds the file (HeldFile.h)
     void saveIdentityLocked() const;
     void newGroupLocked(Bytes key, bool keepPeers);
     void rotate(const Bytes& key, const std::vector<std::string>& revoked);

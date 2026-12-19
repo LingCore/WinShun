@@ -5,6 +5,7 @@
 
 #include "CaptureSettings.h"
 #include "FeatureWords.h"
+#include "FileHold.h"
 #include "FileNameTemplate.h"
 #include "GameGuard.h"
 #include "KeyPresses.h"
@@ -75,6 +76,23 @@ class CaptureSettingsTest : public QObject {
     Q_OBJECT
 
 private slots:
+    // Held by another program as it is read: not saved over, and read once it is let go.
+    void heldFileIsNotEmpty()
+    {
+        QTemporaryDir dir;
+        const QString file = dir.filePath(u"capture.ini"_s);
+        captureplugin::CaptureSettings before(file);
+        before.setCaptureHotkey(u"Ctrl+Alt+A"_s);
+        writeByHand(file, "Hotkey", "Ctrl+Alt+Shift+A"); // Qt has not read this one yet, as at a start
+        FileHold hold(file);
+        QVERIFY(hold.held());
+        captureplugin::CaptureSettings unread(file);
+        hold.let();
+        unread.setCaptureKeepTool(!unread.options().keepTool);
+        QCOMPARE(CaptureOptions::load(settled(file)).hotkey, u"Ctrl+Alt+Shift+A"_s);
+        QTRY_COMPARE_WITH_TIMEOUT(unread.options().hotkey, u"Ctrl+Alt+Shift+A"_s, 10'000);
+    }
+
     // The screenshot's functions found in the search box by their own words
     // (FeatureWords.h): Win顺 asks the plugin only when plugin.json's regex
     // matches, so it lists the same words as the plugin answers to.

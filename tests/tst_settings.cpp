@@ -1,6 +1,7 @@
 #include "Settings.h"
 #include "platform/IniStore.h"
 #include "DoubleTapAction.h"
+#include "FileHold.h"
 #include "TrayAction.h"
 #include "WebSearchConfig.h"
 #include "PreviewShortcut.h"
@@ -60,6 +61,36 @@ private slots:
         QCOMPARE(restored.language, u"ru"_s);
         QCOMPARE(ws::Settings::resolveLanguage(restored.language), u"ru"_s);
         QCOMPARE(ws::Settings::resolveLanguage(u"unknown"_s), ws::Settings::resolveLanguage(u"system"_s));
+    }
+
+    // Held by another program as it is read: not a new install, and what is
+    // saved later does not put the defaults over it.
+    void heldFileIsNotANewInstall()
+    {
+        QTemporaryDir profile;
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.load();
+        settings.onboardingComplete = true;
+        settings.language = u"ru"_s;
+        settings.hotkey = u"Ctrl+Alt+Space"_s;
+        QVERIFY(settings.saveChecked());
+        QFile file(ws::Settings::filePath());
+        QVERIFY(file.open(QIODevice::Append) && file.write("\r\n[Other]\r\nkey=1\r\n") > 0); // Qt has not read this one yet, as at a start
+        file.close();
+        FileHold hold(ws::Settings::filePath());
+        QVERIFY(hold.held());
+        ws::Settings unread;
+        unread.load();
+        QVERIFY(unread.onboardingComplete); // no welcome window
+        hold.let();
+        unread.theme = u"dark"_s;
+        unread.save();
+        settled(ws::Settings::filePath());
+        ws::Settings after;
+        after.load();
+        QCOMPARE(after.language, u"ru"_s);
+        QCOMPARE(after.hotkey, u"Ctrl+Alt+Space"_s);
     }
 
     void localContentFoldersPreference()

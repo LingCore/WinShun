@@ -1,4 +1,5 @@
 #include "Clothesline.h"
+#include "FileHold.h"
 
 #include <QDir>
 #include <QFile>
@@ -286,6 +287,26 @@ private slots:
         store.discard(item);
         QVERIFY(QFileInfo(item.file).isDir());
         QVERIFY(QFileInfo::exists(inside.fileName()));
+    }
+
+    // Held by another program as it is read: not an empty line, and nothing is hung over it.
+    void aHeldIndexIsNotAnEmptyLine()
+    {
+        QTemporaryDir temp;
+        line::Store store(temp.path());
+        store.load();
+        const line::Item a = hang(store, QSize(40, 30), kNoon);
+        QVERIFY(a.id != 0);
+        FileHold hold(temp.filePath(u"index.json"_s));
+        QVERIFY(hold.held());
+        line::Store unread(temp.path());
+        unread.load();
+        hold.let();
+        unread.add(unread.reserve(QSize(50, 20), false, kNoon + 1000));
+        line::Store again(temp.path());
+        again.load();
+        QVERIFY(again.find(a.id));
+        QCOMPARE(again.find(a.id)->file, a.file);
     }
 
     void anUnreadableIndexIsAnEmptyLine()

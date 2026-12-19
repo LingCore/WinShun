@@ -4,6 +4,7 @@
 // tools. Nothing of the user's is read or written.
 
 #include "BackupFiles.h"
+#include "FileHold.h"
 #include "Favorites.h"
 #include "Settings.h"
 #include "SettingsSync.h"
@@ -12,6 +13,7 @@
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QTemporaryDir>
 #include <QTest>
@@ -355,6 +357,36 @@ private slots:
         QCOMPARE(p.office.favorites->items().size(), 1);
         for (const QString& name : QDir(p.shared).entryList(QDir::Files))
             QVERIFY(!readFile(p.shared + u'/' + name).contains("photos"));
+    }
+
+    // Nor is one another program holds as it is read, nor the sync's own notes: the round is put off.
+    void heldFilesPutTheRoundOff()
+    {
+        Pair p;
+        p.office.favorite(u"D:\\work"_s);
+        QVERIFY(p.start());
+        QCOMPARE(p.home.favorites->items().size(), 1);
+        FileHold favorites(p.home.profile + u"/favorites.json"_s);
+        QVERIFY(favorites.held());
+        p.home.favorites->load();
+        favorites.let();
+        QVERIFY(p.home.round() && p.office.round());
+        QCOMPARE(p.office.favorites->items().size(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(p.home.favorites->items().size(), 1, 10'000);
+
+        const QString notes = p.home.profile + u"/sync/state.json"_s;
+        const QByteArray had = readFile(notes);
+        SettingsSync again(SettingsSync::Host {p.home.profile + u"/WinShun/WinShun.ini"_s, p.home.profile, p.home.favorites.get(), {}}, u"HOME"_s);
+        FileHold state(notes);
+        QVERIFY(state.held());
+        again.configure(true, p.shared, false);
+        state.let();
+        bool done = false;
+        p.home.use();
+        again.syncNow([&] { done = true; });
+        QTRY_VERIFY(done);
+        const auto device = [](const QByteArray& json) { return QJsonDocument::fromJson(json).object().value(u"device"_s).toString(); };
+        QCOMPARE(device(readFile(notes)), device(had));
     }
 
     // A favorites file gone bad is not its user removing every favorite.

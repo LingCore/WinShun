@@ -1,5 +1,7 @@
 #include "QueryHistory.h"
 
+#include "HeldFile.h"
+
 #include <QDir>
 #include <QDebug>
 #include <QFile>
@@ -26,6 +28,7 @@ void QueryHistory::load()
 {
     m_items.clear();
     resetNavigation();
+    m_held = fileHeld(QDir::toNativeSeparators(m_fileName).toStdWString(), std::chrono::milliseconds(500));
     QFile file(m_fileName);
     if (!file.open(QIODevice::ReadOnly) || file.size() > 1024 * 1024) return;
     const auto document = QJsonDocument::fromJson(file.readAll());
@@ -79,6 +82,7 @@ std::optional<QString> QueryHistory::step(const QString& draft, int direction)
 
 bool QueryHistory::save() const
 {
+    if (m_held) return false;
     if (!QDir().mkpath(QFileInfo(m_fileName).absolutePath())) return false;
     QSaveFile file(m_fileName);
     if (!file.open(QIODevice::WriteOnly)) return false;

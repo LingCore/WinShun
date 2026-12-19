@@ -1,5 +1,6 @@
 #include "DialogRuleStore.h"
 
+#include "HeldFile.h"
 #include "platform/FileDialog.h"
 
 #include <QDebug>
@@ -153,6 +154,8 @@ void DialogRuleStore::look()
 bool DialogRuleStore::add(const QString& path, const dialogrules::Seen& seen)
 {
     QJsonObject root;
+    if (fileHeld(QDir::toNativeSeparators(path).toStdWString(), 500ms))
+        return false; // the same: not taken for an empty one
     if (QFile file(path); file.open(QIODevice::ReadOnly)) {
         QJsonParseError error {};
         const QByteArray text = file.readAll();

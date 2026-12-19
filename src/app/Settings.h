@@ -92,6 +92,9 @@ struct PluginConfig {
 // (%APPDATA%\WinShun\WinShun.ini). Missing keys are written back with
 // their defaults so every option is discoverable in the file.
 struct Settings {
+    // load() found the file held by another program (HeldFile.h): these are
+    // the defaults, and save() leaves the file alone until it was read.
+    bool unread = false;
     // Existing profiles and deliberately prepared profiles skip the welcome
     // screen. load() marks an empty profile incomplete before writing defaults.
     bool onboardingComplete = true;

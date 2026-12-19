@@ -2,6 +2,8 @@
 
 #include "winshun.h"
 
+#include "../core/HeldFile.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -178,6 +180,8 @@ bool Store::open(const std::string& signature)
         return false;
     m_signature = signature;
     const std::wstring model = m_folder + L"\\model.txt";
+    if (ws::fileHeld(model, std::chrono::seconds(3)))
+        return false; // not another model's vectors: to be opened another time
     std::string was;
     {
         std::ifstream in(model, std::ios::binary);

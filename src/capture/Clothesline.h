@@ -230,8 +230,10 @@ public:
     explicit Store(QString folder);
 
     const QString& folder() const { return m_folder; }
-    // What index.json names, less what is no longer there.
-    void load();
+    // What index.json names, less what is no longer there. False: another
+    // program holds it (HeldFile.h), and the line can be neither shown nor
+    // changed; to be asked again.
+    bool load();
     // Left to right.
     const QList<Item>& items() const { return m_items; }
     int count() const { return int(m_items.size()); }
@@ -262,6 +264,7 @@ private:
     void save() const;
 
     QString m_folder;
+    bool m_held = false; // see load()
     QList<Item> m_items; // left to right
     QStringList m_reserved; // the pictures being written: their names are taken
     quint64 m_next = 1;

@@ -3,6 +3,7 @@
 
 #include "Calc.h"
 #include "CalcHistory.h"
+#include "FileHold.h"
 #include "Codec.h"
 #include "Color.h"
 #include "Units.h"
@@ -214,6 +215,18 @@ private slots:
         QVERIFY(!again.remove(now - 30, "something else"));
         QVERIFY(again.remove(now - 30, "1050 + 1490 × 2"));
         QCOMPARE(again.records().size(), 1u);
+        // Held by another program as it is read: what was kept is not written over.
+        {
+            FileHold hold(QString::fromStdString(file));
+            QVERIFY(hold.held());
+            calc::History unread;
+            unread.open(file, now);
+            hold.let();
+            unread.add({now, "2+2", "4", "4"});
+            again.open(file, now);
+            QCOMPARE(again.records().size(), 1u);
+            QCOMPARE(again.records()[0].expression, std::string("3633+1414+1698"));
+        }
         // A month on, the old one is gone; what is added then stays.
         calc::History later;
         later.open(file, now + calc::History::kKeepSeconds + 1);
