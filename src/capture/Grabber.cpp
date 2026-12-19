@@ -432,9 +432,12 @@ struct Grabber::Worker {
 
     void keepCurrent()
     {
-        if (monitorsCurrent())
+        // Lost since the last picture (a driver update, a card reset): found
+        // here, not by a picture of an HDR monitor washed out by BitBlt.
+        const bool lost = d3d && d3d->GetDeviceRemovedReason() != S_OK;
+        if (!lost && monitorsCurrent())
             return;
-        qInfo() << "Screen capture: the monitors changed with no word of it; listed again";
+        qInfo().noquote() << "Screen capture:" << (lost ? "the graphics device was lost; made again" : "the monitors changed with no word of it; listed again");
         releaseDevice(); // its items were the old list's
         prepare();
     }
