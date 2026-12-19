@@ -8827,6 +8827,8 @@ private slots:
         QVERIFY(unc::isUnc(L"\\\\nas\\docs") && !unc::isUnc(L"\\\\.\\C:") && !unc::isUnc(L"C:\\"));
         QCOMPARE(unc::host(L"\\\\nas\\docs\\a"), std::wstring_view(L"nas"));
         QCOMPARE(unc::host(L"\\\\192.168.1.10"), std::wstring_view(L"192.168.1.10")); // signing in to a server
+        QVERIFY(unc::sameHost(L"\\\\Synology-NAS\\docs\\a", L"\\\\synology-nas")); // all of its shares, after signing in
+        QVERIFY(!unc::sameHost(L"\\\\nas\\docs", L"\\\\nas2\\docs") && !unc::sameHost(L"C:\\a", L"C:\\a"));
         QVERIFY(unc::shareRoot(L"\\\\192.168.1.10").empty());
         QCOMPARE(unc::shareRoot(L"\\\\nas\\docs\\a\\b"), std::wstring_view(L"\\\\nas\\docs"));
         QVERIFY(unc::contains(L"\\\\nas\\docs", L"\\\\NAS\\Docs\\a"));

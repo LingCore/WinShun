@@ -230,10 +230,9 @@ void App::signInToServer(const QString& path, unsigned long error, const QString
             if (result != NO_ERROR)
                 return;
             // Every share on the server is worth trying again now.
-            const std::wstring_view host = unc::host(path.toStdWString());
+            const std::wstring signedIn = path.toStdWString();
             for (const ShareIndexer::Status& s : m_index->shares().statuses()) {
-                if (s.state == ShareIndexer::State::Problem && unc::host(s.path).size() == host.size()
-                    && ::_wcsnicmp(unc::host(s.path).data(), host.data(), host.size()) == 0)
+                if (s.state == ShareIndexer::State::Problem && unc::sameHost(s.path, signedIn))
                     m_index->shares().verifyNow(s.path);
             }
         });

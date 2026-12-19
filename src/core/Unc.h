@@ -40,6 +40,7 @@ std::wstring canonical(std::wstring_view path);
 std::wstring canonicalRoot(std::wstring_view path);
 
 std::wstring_view host(std::wstring_view path) noexcept; // "\\host\share\a" -> "host"
+bool sameHost(std::wstring_view a, std::wstring_view b) noexcept; // two paths on one server
 std::wstring_view shareRoot(std::wstring_view path) noexcept; // -> "\\host\share"
 
 // Whether `path` is `folder` or lies inside it. Linux components in WSL

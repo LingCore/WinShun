@@ -151,6 +151,12 @@ std::wstring_view host(std::wstring_view path) noexcept
     return path.substr(2, slash == std::wstring_view::npos ? std::wstring_view::npos : slash - 2);
 }
 
+bool sameHost(std::wstring_view a, std::wstring_view b) noexcept
+{
+    const std::wstring_view server = host(a);
+    return !server.empty() && win32::equalsIgnoreCase(server, host(b));
+}
+
 std::wstring_view shareRoot(std::wstring_view path) noexcept
 {
     if (!isUnc(path))

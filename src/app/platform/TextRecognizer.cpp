@@ -84,7 +84,8 @@ OcrEngine pickEngine()
         const Language wanted(tag);
         for (const Language& language : available) {
             // "zh-CN" in the list is "zh-Hans-CN" here: by language and script.
-            const std::wstring_view have = language.LanguageTag();
+            const winrt::hstring own = language.LanguageTag();
+            const std::wstring_view have = own;
             if (have.substr(0, 2) != t.substr(0, 2) || (!wanted.Script().empty() && language.Script() != wanted.Script()))
                 continue;
             if (OcrEngine engine = OcrEngine::TryCreateFromLanguage(language))
