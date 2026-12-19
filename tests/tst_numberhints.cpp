@@ -126,7 +126,13 @@ private slots:
                 width: 200; height: 60
                 property alias hints: hints
                 property alias field: field
+                property alias reader: reader
                 NumberHints { id: hints; listening: true; key: Qt.Key_Control; mode: "always" }
+                Item {
+                    id: reader
+                    property int offset: -2
+                    Keys.onPressed: event => offset = hints.offsetOf(event)
+                }
                 TextInput {
                     id: field
                     anchors.fill: parent
@@ -158,12 +164,13 @@ private slots:
             QMetaObject::invokeMethod(hints, "letterOf", Q_RETURN_ARG(QString, out), Q_ARG(int, offset));
             return out;
         };
-        // As a key event comes to QML: Qt's key and the virtual key (0: none, a key made up in Qt).
-        const auto offset = [&](int key, int vk = 0) {
-            int out = -2;
-            const QVariantMap event {{u"key"_s, key}, {u"nativeVirtualKey"_s, vk}};
-            QMetaObject::invokeMethod(hints, "offsetOf", Q_RETURN_ARG(int, out), Q_ARG(QVariant, event));
-            return out;
+        // A real key event, with Qt's key and the key's place (its scan code; 0: a key made up in Qt).
+        const auto offset = [&](int key, quint32 scanCode = 0, Qt::KeyboardModifiers modifiers = {}) {
+            auto* reader = root->property("reader").value<QObject*>();
+            reader->setProperty("offset", -2);
+            QKeyEvent event(QEvent::KeyPress, key, modifiers, scanCode, 0, 0);
+            QCoreApplication::sendEvent(reader, &event);
+            return reader->property("offset").toInt();
         };
         // Off (the default): a tap is nothing.
         tap();
@@ -266,12 +273,15 @@ private slots:
         QCOMPARE(letter(0), u"Q"_s);
         QCOMPARE(letter(5), u"1"_s);
         QCOMPARE(letter(7), QString());
-        QCOMPARE(offset(Qt::Key_Q, 0x51), 0);
-        QCOMPARE(offset(Qt::Key_1, 0x31), 5);
-        QCOMPARE(offset(Qt::Key_Exclam, 0x31), 5);
-        QCOMPARE(offset(Qt::Key_1, 0x61), 5);
-        QCOMPARE(offset(Qt::Key_2), 6); // no virtual key: Qt's
-        QCOMPARE(offset(Qt::Key_A, 0x41), -1); // not one of them
+        QCOMPARE(offset(Qt::Key_Q, 0x10), 0);
+        QCOMPARE(offset(Qt::Key_Q, 0x10, Qt::ShiftModifier), 0);
+        QCOMPARE(offset(Qt::Key_1, 0x02), 5);
+        QCOMPARE(offset(Qt::Key_Exclam, 0x02, Qt::ShiftModifier), 5);
+        QCOMPARE(offset(Qt::Key_1, 0x4F, Qt::KeypadModifier), 5);
+        QCOMPARE(offset(Qt::Key_2), 6); // no place: Qt's
+        QCOMPARE(offset(Qt::Key_A, 0x1E), -1); // not one of them
+        QCOMPARE(offset(Qt::Key_Minus, 0x0C), -1); // beside the digits
+        QCOMPARE(offset(Qt::Key_Escape, 0x01), -1);
         // Shift+letter picks a row: the letters go to its buttons; the tap leaves.
         QMetaObject::invokeMethod(hints, "pick");
         QVERIFY(!jumping());

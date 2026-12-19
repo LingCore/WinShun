@@ -8,8 +8,8 @@ import WinShun
 // puts a letter on every row in view; the letter then opens (or pastes) its
 // row with one hand, also the rows past the ninth. The tap again, Esc or
 // any other key puts the numbers back. Which key (`trigger`) and which
-// letters (`letters`, digits allowed) are the user's (GitHub #357); a key
-// counts by its place on the keyboard (the virtual key), so Shift+1 is 1.
+// letters (`letters`, digits allowed) are the user's (GitHub #357); Shift+1
+// is 1, whatever sign the layout puts there.
 //
 // 打开即直达 (GitHub #494, #508; `startOnOpen`, off unless set per panel):
 // the panel calls opened() as it comes up, and the letters are there as if
@@ -140,17 +140,16 @@ Item {
     function letterOf(offset: int): string {
         return lettersShown && offset >= 0 && offset < letters.length ? letters[offset] : ""
     }
-    // The letter or digit of a key event ("" for none): by its virtual key,
-    // so that Shift (or a layout) does not make 1 a "!"; by Qt's key for a
-    // key that has none.
-    function charOf(event): string {
-        const vk = event.nativeVirtualKey
-        if ((vk >= 0x30 && vk <= 0x39) || (vk >= 0x41 && vk <= 0x5A))
-            return String.fromCharCode(vk)
-        if (vk >= 0x60 && vk <= 0x69) // the number pad's
-            return String.fromCharCode(vk - 0x30)
+    // The letter or digit of a key event ("" for none). Qt names a letter's
+    // key A–Z in every layout (Russian and Greek too), but with Shift a
+    // digit's by its sign ("!"): that one is told by its place on the digit
+    // row (scan codes 2–11: 1–9, 0), as SearchKeys.shiftDigit does.
+    function charOf(event: KeyEvent): string {
         const key = event.key
-        return (key >= Qt.Key_A && key <= Qt.Key_Z) || (key >= Qt.Key_0 && key <= Qt.Key_9) ? String.fromCharCode(key) : ""
+        if ((key >= Qt.Key_A && key <= Qt.Key_Z) || (key >= Qt.Key_0 && key <= Qt.Key_9))
+            return String.fromCharCode(key)
+        const place = event.nativeScanCode
+        return place >= 2 && place <= 11 ? String((place - 1) % 10) : ""
     }
     // How many rows after the first in view that key's letter picks; -1: not one of the letters.
     function offsetOf(event): int {
