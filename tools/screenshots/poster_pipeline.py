@@ -1,6 +1,6 @@
 """Shared offscreen preview capture and square brand poster export helpers.
 
-Used by release poster scripts (e.g. release097.py) so each release only declares
+Used by release poster scripts (e.g. release0999.py) so each release only declares
 its RUNS, SOURCES and POSTERS without chaining imports across older release scripts.
 """
 import hashlib
