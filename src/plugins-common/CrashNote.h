@@ -38,7 +38,8 @@ namespace wsplugin::crashnote {
 namespace detail {
 
 constexpr DWORD kCppException = 0xE06D7363; // MSVC's throw: std::terminate has it next
-constexpr USHORT kFrames = 12;
+constexpr USHORT kFrames = 12; // written
+constexpr USHORT kFramesRead = 48; // Windows' own way from an exception to the filter is ten of them
 
 inline thread_local const char* t_doing = nullptr;
 inline std::atomic<bool> g_written {false};
@@ -84,11 +85,14 @@ inline void write(const char* detail, const EXCEPTION_RECORD* exception) noexcep
     }
     out(std::snprintf(line.data(), line.size(), "crash: thread %lu, doing: %s\n", static_cast<unsigned long>(::GetCurrentThreadId()),
         t_doing ? t_doing : "(nothing noted)"));
-    std::array<void*, kFrames> frames {};
-    const USHORT count = ::RtlCaptureStackBackTrace(1, kFrames, frames.data(), nullptr); // not this function
-    for (USHORT i = 0; i < count; ++i) {
-        ws::codeaddress::describe(reinterpret_cast<std::uintptr_t>(frames[i]), where.data(), where.size());
-        out(std::snprintf(line.data(), line.size(), "crash: frame %u %s\n", static_cast<unsigned>(i), where.data()));
+    std::array<void*, kFramesRead> frames {};
+    const USHORT count = ::RtlCaptureStackBackTrace(1, kFramesRead, frames.data(), nullptr); // not this function
+    const auto last = frames.begin() + count;
+    const auto at = exception ? std::find(frames.begin(), last, exception->ExceptionAddress) : last;
+    const auto first = at == last ? frames.begin() : at; // from where it happened on, where that is among them
+    for (auto frame = first; frame != last && frame - first < kFrames; ++frame) {
+        ws::codeaddress::describe(reinterpret_cast<std::uintptr_t>(*frame), where.data(), where.size());
+        out(std::snprintf(line.data(), line.size(), "crash: frame %u %s\n", static_cast<unsigned>(frame - first), where.data()));
     }
 }
 
