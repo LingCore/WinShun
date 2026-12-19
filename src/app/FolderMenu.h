@@ -125,6 +125,11 @@ public:
     // How a file chosen, or a folder chosen from a window that is no file
     // manager's, is opened: by the shell unless a test says otherwise.
     void setOpener(std::function<void(const QString&)> opener) { m_opener = std::move(opener); }
+    // How a terminal is opened in a folder: by the shell unless a test says otherwise.
+    void setTerminalOpener(std::function<void(const QString& folder, bool powerShell, bool asAdministrator)> opener)
+    {
+        m_terminalOpener = std::move(opener);
+    }
     void setBlocked(std::function<bool()> blocked) { m_blocked = std::move(blocked); }
     // Where the pointer is (cursorPos()): the system's unless a test says
     // otherwise (QTest moves Qt's pointer, not the system's).
@@ -195,7 +200,11 @@ public:
     // level with the row it came from (GitHub #348).
     Q_INVOKABLE void placeColumn(QWindow* column, QWindow* before, QPointF at, int side, qreal rowOffset, bool level,
         QRectF area) const;
-    Q_INVOKABLE void trigger(int index);
+    // `asAdministrator`: a program, a command or a terminal is run so; the rest as ever.
+    Q_INVOKABLE void trigger(int index, bool asAdministrator = false);
+    // Ctrl and Shift, and nothing else, are down: run it as administrator
+    // (GitHub #170). The keyboard's own state: the menu never has the focus.
+    Q_INVOKABLE bool administratorKeysHeld() const;
     // Toggles a collapsible section (e.g. "apps") in place without dismissing
     // the menu, keeping action IDs intact and notifying to persist the choice.
     Q_INVOKABLE void toggleSection(const QString& id);
@@ -283,6 +292,7 @@ private:
     std::uint64_t m_columnShows = 0; // which showing of a column its first frame reveals
     std::function<void(const QString&)> m_clipboardWriter;
     std::function<void(const QString&)> m_opener;
+    std::function<void(const QString&, bool, bool)> m_terminalOpener;
     std::function<bool(HWND, const QString&)> m_dialogGo;
     std::function<HWND(HWND)> m_dialogOf;
     std::function<QString(HWND, HWND)> m_hostedFolder;

@@ -978,10 +978,13 @@ void FolderMenu::populate(const QString& folder, const QStringList& recent, cons
             m_folderActionEntries.append(action(Kind::Search, folder, tr("在“%1”里搜索").arg(nameOf(folder)), {}, u"\uE721"_s));
         if (m_itemCopyPath) // plain text, no quotes (#137); not offered where there is no folder path
             m_folderActionEntries.append(action(Kind::CopyPath, folder, tr("复制路径"), {}, u"\uE8C8"_s));
+        const QString administrator = tr("按住 Ctrl+Shift 点，以管理员身份打开");
         if (m_itemCmd)
-            m_folderActionEntries.append(action(Kind::Terminal, folder, tr("在此打开命令提示符"), {}, u"\uE756"_s));
+            m_folderActionEntries.append(
+                action(Kind::Terminal, folder, tr("在此打开命令提示符"), {}, u"\uE756"_s, {}, administrator));
         if (m_itemPowerShell)
-            m_folderActionEntries.append(action(Kind::PowerShell, folder, tr("在此打开 PowerShell"), {}, u"\uE756"_s));
+            m_folderActionEntries.append(
+                action(Kind::PowerShell, folder, tr("在此打开 PowerShell"), {}, u"\uE756"_s, {}, administrator));
         if (m_itemFavorite) {
             if (m_favorites && m_favorites->contains(folder))
                 m_folderActionEntries.append(action(Kind::RemoveFavorite, folder, tr("从收藏夹移除这个文件夹"), {}, u"\uE8D9"_s));
@@ -1133,7 +1136,12 @@ void FolderMenu::dismiss()
     emit hideRequested();
 }
 
-void FolderMenu::trigger(int index)
+bool FolderMenu::administratorKeysHeld() const
+{
+    return QGuiApplication::queryKeyboardModifiers() == (Qt::ControlModifier | Qt::ShiftModifier);
+}
+
+void FolderMenu::trigger(int index, bool asAdministrator)
 {
     if (index < 0 || index >= static_cast<int>(m_actions.size()))
         return;
@@ -1175,10 +1183,11 @@ void FolderMenu::trigger(int index)
             m_favorites->remove(entry.path);
         break;
     case Kind::Terminal:
-        shell::openTerminal(entry.path, done);
-        break;
     case Kind::PowerShell:
-        shell::openPowerShell(entry.path, done);
+        if (const bool powerShell = entry.kind == Kind::PowerShell; m_terminalOpener)
+            m_terminalOpener(entry.path, powerShell, asAdministrator);
+        else
+            (powerShell ? shell::openPowerShell : shell::openTerminal)(entry.path, done, asAdministrator);
         break;
     case Kind::Favorite: {
         const auto favoriteIndex = m_favorites ? indexOfFavorite(m_favorites->items(), entry.path) : -1;
@@ -1198,7 +1207,7 @@ void FolderMenu::trigger(int index)
                 shell::open(favorite.path);
             break;
         case Favorite::Kind::App:
-            shell::launchApp(favorite.path);
+            shell::launchApp(favorite.path, asAdministrator);
             break;
         case Favorite::Kind::Place: {
             const auto places = m_places ? m_places->places() : nullptr;
@@ -1243,7 +1252,7 @@ void FolderMenu::trigger(int index)
                 break;
             }
             shell::runCustom(favorite.command, favorite.workingDirectory.isEmpty() ? m_folder : favorite.workingDirectory,
-                m_folder, done, {favorite.silent, favorite.runAsAdmin});
+                m_folder, done, {favorite.silent, favorite.runAsAdmin || asAdministrator});
             break;
         case Favorite::Kind::Plugin: // by the plugin, as Enter on its row in the launcher
             emit pluginFavoriteRequested(favorite.path);

@@ -534,6 +534,27 @@ private slots:
         QCOMPARE(opened, workDoc);
     }
 
+    // Ctrl+Shift on 在此打开命令提示符 or PowerShell: as administrator (GitHub #170).
+    void terminalAsAdministrator()
+    {
+        QTemporaryDir dir;
+        FolderMenu menu(nullptr, nullptr);
+        QStringList opened;
+        menu.setTerminalOpener([&opened](const QString& folder, bool powerShell, bool asAdministrator) {
+            opened.append((powerShell ? u"ps "_s : u"cmd "_s) + (asAdministrator ? u"admin "_s : u"user "_s) + folder);
+        });
+        for (const bool asAdministrator : {false, true}) {
+            for (const char* row : {"在此打开命令提示符", "在此打开 PowerShell"}) {
+                menu.previewMenu(dir.path());
+                const int action = entry(menu, FolderMenu::tr(row));
+                QVERIFY2(action >= 0, row);
+                menu.trigger(action, asAdministrator);
+            }
+        }
+        const QString folder = dir.path();
+        QCOMPARE(opened, (QStringList {u"cmd user "_s + folder, u"ps user "_s + folder, u"cmd admin "_s + folder, u"ps admin "_s + folder}));
+    }
+
 };
 
 QTEST_MAIN(FolderMenuTest)

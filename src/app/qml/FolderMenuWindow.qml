@@ -417,7 +417,7 @@ Window {
         if (level >= depth || !selectable(level, i)) return
         const entry = rowsOf(level)[i]
         if (entry.toggle !== undefined) toggle(level, i)
-        else if (entry.action !== undefined) folderMenu.trigger(entry.action)
+        else if (entry.action !== undefined) folderMenu.trigger(entry.action, folderMenu.administratorKeysHeld())
         else open(level, i, byPointer)
     }
     function back() {

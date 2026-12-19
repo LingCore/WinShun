@@ -230,6 +230,14 @@ private slots:
         key = {.key = Qt::Key_F5, .modifiers = Qt::NoModifier, .vk = VK_F5};
         QVERIFY(!KeyRouter::wantsKey(key)); // the program's (refresh)
 
+        // The folder menu: Enter, with Ctrl+Shift as administrator; Ctrl+Enter is the program's.
+        key = {.key = Qt::Key_Return, .modifiers = Qt::NoModifier, .vk = VK_RETURN};
+        QVERIFY(KeyRouter::wantsKey(key, Qt::NoModifier, KeyRouter::Policy::Menu));
+        key.modifiers = Qt::ControlModifier | Qt::ShiftModifier;
+        QVERIFY(KeyRouter::wantsKey(key, Qt::NoModifier, KeyRouter::Policy::Menu));
+        key.modifiers = Qt::ControlModifier;
+        QVERIFY(!KeyRouter::wantsKey(key, Qt::NoModifier, KeyRouter::Policy::Menu));
+
         // Ctrl++ / Ctrl+= / Ctrl+- / Ctrl+0 (main and numpad) route for UI & picture zoom.
         for (const UINT vk : {UINT(VK_OEM_PLUS), UINT(VK_ADD), UINT(VK_OEM_MINUS), UINT(VK_SUBTRACT), UINT('0'), UINT(VK_NUMPAD0)}) {
             key = {.key = Qt::Key_Equal, .modifiers = Qt::ControlModifier, .vk = vk};

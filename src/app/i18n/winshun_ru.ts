@@ -18344,6 +18344,10 @@
         <translation>Еще…</translation>
     </message>
     <message>
+        <source>按住 Ctrl+Shift 点，以管理员身份打开</source>
+        <translation>Ctrl+Shift+щелчок: от имени администратора</translation>
+    </message>
+    <message>
         <source>在此打开命令提示符</source>
         <translation>Открыть командную строку здесь</translation>
     </message>

@@ -96,6 +96,9 @@ bool typesCharacter(UINT vk)
 // A menu's keys: to move, choose, close and jump by a first letter.
 bool wantedByMenu(const KeyRouter::Key& key)
 {
+    // Run as administrator, as in the launcher and in Windows' Start menu (GitHub #170).
+    if (key.vk == VK_RETURN && key.modifiers == (Qt::ControlModifier | Qt::ShiftModifier))
+        return true;
     if (key.modifiers.testFlag(Qt::ControlModifier) || key.modifiers.testFlag(Qt::AltModifier))
         return false;
     switch (key.vk) {

@@ -18258,6 +18258,10 @@ Run it with normal rights to preview this file</translation>
         <translation>More…</translation>
     </message>
     <message>
+        <source>按住 Ctrl+Shift 点，以管理员身份打开</source>
+        <translation>Ctrl+Shift+click: as administrator</translation>
+    </message>
+    <message>
         <source>在此打开命令提示符</source>
         <translation>Open Command Prompt here</translation>
     </message>
