@@ -119,6 +119,10 @@ ToolbarPlace placeToolbar(const QRect& selection, QSize bar, const QRect& screen
 // stitch takes the top quarter of the frame from the first frame only,
 // taken before the panel shows (GitHub #519).
 QPoint placeLongCapturePanel(const QRect& selection, QSize panel, const QRect& screen, int gap);
+// How thick the line round a selection is, in screen pixels: a logical pixel
+// and a half, and never a single one, hard to see on a large or dense screen
+// (GitHub #592). CaptureOverlay.qml's `line` is the same.
+int selectionLine(double dpr);
 // Long capture's four click-through strips: outside the selection where
 // there is room, inside the screen edge when the selection touches it.
 std::array<QRect, 4> longCaptureBorder(const QRect& selection, const QRect& screen, int thickness);

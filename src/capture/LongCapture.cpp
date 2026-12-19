@@ -153,11 +153,10 @@ public:
     // The window the temporary hotkeys go to.
     HWND keys() const { return m_strips[0]; }
 
-    // Round `region` (physical): 1 logical px of `edge`, then 1 px of half-white outside it.
+    // Round `region` (physical): selectionLine() of `edge`, then 1 px of half-white outside it.
     void show(const QRect& region, const QRect& screen, double dpr, QColor edge)
     {
-        const int g = std::max(1, qRound(dpr));
-        const int t = g + 1;
+        const int t = selectionLine(dpr) + 1;
         const auto strips = longCaptureBorder(region, screen, t);
         const uint32_t grey = 0xFF000000u | (uint32_t(edge.red()) << 16) | (uint32_t(edge.green()) << 8) | uint32_t(edge.blue());
         const uint32_t white = 0x99999999u; // premultiplied white at 0.6

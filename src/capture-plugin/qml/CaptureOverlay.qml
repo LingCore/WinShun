@@ -21,8 +21,9 @@ Window {
     readonly property real sx: screenModel.scaleX
     readonly property real sy: screenModel.scaleY
     readonly property real dpr: screenModel.dpr
-    // Lines one logical pixel thick, as a whole number of screen pixels.
-    readonly property int line: Math.max(1, Math.round(dpr))
+    // The line round what is chosen, in whole screen pixels: as Geometry.h's
+    // selectionLine(), which draws it while a long screenshot or a recording runs.
+    readonly property int line: Math.max(2, Math.round(1.5 * dpr))
     readonly property rect selection: screenModel.selection
     readonly property bool selectedHere: selection.width > 0
     readonly property bool hoverMotionOn: SystemTheme.animations && session.hoverAnimation !== "off"

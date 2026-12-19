@@ -161,6 +161,14 @@ private slots:
         QCOMPARE(action.keyToValue("Ocr"), int(CaptureSession::Action::Ocr));
     }
 
+    // Never one screen pixel thick (GitHub #592), and no bar at any scaling.
+    void selectionLineIsSeen()
+    {
+        for (const auto& [dpr, pixels] : {std::pair {1.0, 2}, std::pair {1.25, 2}, std::pair {1.5, 2}, std::pair {1.75, 3},
+                 std::pair {2.0, 3}, std::pair {3.0, 5}})
+            QCOMPARE(selectionLine(dpr), pixels);
+    }
+
     void longCaptureFrameStaysOnScreen()
     {
         for (const QRect screen : {QRect(0, 0, 2560, 1600), QRect(-1920, -1080, 1920, 1080)}) {
