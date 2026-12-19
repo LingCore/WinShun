@@ -15,7 +15,6 @@
 #include "platform/ContentOpen.h"
 #include "platform/PreviewHost.h"
 
-#include <QClipboard>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -162,6 +161,8 @@ bool checkContentPane(QQmlEngine* qml, const QDir& output)
     window->contentItem()->setSize(QSizeF(window->size()));
     auto* pane = launcher.contentPane();
     pane->loadPreferences(temp.filePath(u"pane.ini"_s));
+    QString copied;
+    pane->setCopier([&copied](const QString& text) { copied = text; });
     const auto files = index.index();
     const EntryId root = files->addRoot(QDir::toNativeSeparators(temp.path()).toUtf8().toStdString());
     const auto write = [&](const QString& name, const QByteArray& bytes) {
@@ -404,6 +405,8 @@ bool checkContentPane(QQmlEngine* qml, const QDir& output)
         auto* list = named(window->contentItem(), u"panelResultList"_s);
         return narrowHeader && narrowHeader->isVisible() && list && list->width() >= 180 && list->width() < 280;
     }));
+    if (auto* list = named(window->contentItem(), u"panelResultList"_s)) // 2026-12-19: failed while the screen was locked or off
+        qInfo() << "narrow list:" << list->width() << "wide in a window of" << window->size() << "at" << window->devicePixelRatio();
     check(u"narrow_list_screenshot"_s, snap(u"narrow-list"_s));
     pane->setLayout(u"bottom"_s);
     pane->setPreferredHeight(360);
@@ -749,22 +752,22 @@ bool checkContentPane(QQmlEngine* qml, const QDir& output)
         check(u"table_rich_hits_screenshot"_s, snap(u"table-rich-hits"_s));
 
         pane->copyText(true);
-        const QString copiedWithHdr = QGuiApplication::clipboard()->text();
+        const QString copiedWithHdr = copied;
         check(u"table_lossless_tsv_copy_with_header"_s,
             copiedWithHdr.startsWith(u"订单编号\t客户名称\t产品型号\t区域\t下单日期\t金额(元)\t负责人\t备注\n"_s)
             && copiedWithHdr.contains(u"SO-260301\t星辰精密制造\tPLC-400 Pro\t上海\t2026-03-14\t128500\t林工\t首批交付完成\n"_s)
             && !pane->copyFeedback().isEmpty());
         pane->setCopyWithHeader(false);
         pane->copyText(true);
-        const QString copiedNoHdr = QGuiApplication::clipboard()->text();
+        const QString copiedNoHdr = copied;
         check(u"table_copy_without_header"_s, !copiedNoHdr.startsWith(u"订单编号"_s) && copiedNoHdr.contains(u"SO-260301\t星辰精密制造"_s));
         pane->setCopyWithHeader(true);
 
         // Copy single cell & copy entire column values.
         pane->copyTableCell(0, 1, false);
-        check(u"table_copy_cell"_s, QGuiApplication::clipboard()->text() == u"星辰精密制造"_s);
+        check(u"table_copy_cell"_s, copied == u"星辰精密制造"_s);
         pane->copyTableColumn(0, false);
-        const QString colA = QGuiApplication::clipboard()->text();
+        const QString colA = copied;
         check(u"table_copy_column"_s, colA.contains(u"SO-260301"_s) && colA.contains(u"SO-260303"_s));
 
         // Manual header override & restore.

@@ -14,6 +14,7 @@
 #include <QWindow>
 #include <QtQml/qqmlregistration.h>
 #include <atomic>
+#include <functional>
 #include <memory>
 
 class QQuickItem;
@@ -141,6 +142,8 @@ public:
     bool copyWithHeader() const { return m_copyWithHeader; }
     void setCopyWithHeader(bool value);
     QString copyFeedback() const { return m_copyFeedback; }
+    // What is copied goes here in place of the clipboard: a test's must not cost the user what they copied.
+    void setCopier(std::function<void(const QString&)> copier) { m_copier = std::move(copier); }
     bool wordWrap() const;
     void setWordWrap(bool value);
     int tab() const { return m_tab; }
@@ -233,6 +236,7 @@ private:
     void load();
     void showRows();
     void flashCopyFeedback(const QString& text);
+    void copyOut(const QString& text);
     void savePreferences();
     void buildReport(SearchResults files, bool full, bool complete, bool includeFiles, bool includeMatches, bool context);
     void startPreview();
@@ -249,6 +253,7 @@ private:
     bool m_wrapTable = false;
     bool m_tableMode = true;
     bool m_copyWithHeader = true;
+    std::function<void(const QString&)> m_copier;
     QString m_copyFeedback;
     QTimer m_copyFeedbackTimer;
     int m_tab = 1;

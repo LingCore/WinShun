@@ -805,6 +805,11 @@ void ContentPane::refresh()
     schedule();
     startPreview();
 }
+void ContentPane::copyOut(const QString& text)
+{
+    if (m_copier) m_copier(text);
+    else QGuiApplication::clipboard()->setText(text);
+}
 void ContentPane::copyText(bool matchesOnly)
 {
     if (m_busy || !m_matches || !m_matches->document) return;
@@ -813,7 +818,7 @@ void ContentPane::copyText(bool matchesOnly)
         int copiedRows = 0;
         const QString tsv = model.formatTsv(m_copyWithHeader, -1, &copiedRows);
         if (!tsv.isEmpty()) {
-            QGuiApplication::clipboard()->setText(tsv);
+            copyOut(tsv);
             flashCopyFeedback(m_copyWithHeader && model.headerRowNumber() > 0
                 ? tr("已复制 %1 行（含表头）").arg(copiedRows)
                 : tr("已复制 %1 行（TSV）").arg(copiedRows));
@@ -842,7 +847,7 @@ void ContentPane::copyText(bool matchesOnly)
         }
         QMetaObject::invokeMethod(this, [this, state, ticket, matchesOnly, text = std::move(text)] {
             if (state->generation.load() == ticket) {
-                QGuiApplication::clipboard()->setText(text);
+                copyOut(text);
                 flashCopyFeedback(matchesOnly ? tr("已复制匹配") : tr("已复制文本"));
             }
         }, Qt::QueuedConnection);
@@ -854,7 +859,7 @@ void ContentPane::copyTableCell(int row, int col, bool textView)
     const ContentTableModel& model = textView ? m_textTable : m_hitTable;
     const QString text = model.cellTextAt(row, col);
     if (text.isEmpty()) return;
-    QGuiApplication::clipboard()->setText(text);
+    copyOut(text);
     flashCopyFeedback(tr("已复制单元格"));
 }
 void ContentPane::copyTableRow(int row, bool textView, bool withHeader)
@@ -864,7 +869,7 @@ void ContentPane::copyTableRow(int row, bool textView, bool withHeader)
     int copied = 0;
     const QString tsv = model.formatTsv(withHeader, row, &copied);
     if (tsv.isEmpty()) return;
-    QGuiApplication::clipboard()->setText(tsv);
+    copyOut(tsv);
     flashCopyFeedback(withHeader ? tr("已复制整行（含表头）") : tr("已复制整行（TSV）"));
 }
 void ContentPane::copyTableColumn(int col, bool textView)
@@ -874,7 +879,7 @@ void ContentPane::copyTableColumn(int col, bool textView)
     int count = 0;
     const QString values = model.formatColumnValues(col, &count);
     if (values.isEmpty()) return;
-    QGuiApplication::clipboard()->setText(values);
+    copyOut(values);
     flashCopyFeedback(tr("已复制 %1 列 · %2 项").arg(model.columnLetterAt(col)).arg(count));
 }
 void ContentPane::setTableHeaderRow(int sheetIndex, int rowNumber)
@@ -1118,8 +1123,8 @@ void ContentPane::copyReport()
     m_reportWorker->post([this, report, state, ticket] {
         if (state->generation.load() != ticket) return;
         const QString text = contentreport::text(*report);
-        QMetaObject::invokeMethod(this, [text, state, ticket] {
-            if (state->generation.load() == ticket) QGuiApplication::clipboard()->setText(text);
+        QMetaObject::invokeMethod(this, [this, text, state, ticket] {
+            if (state->generation.load() == ticket) copyOut(text);
         }, Qt::QueuedConnection);
     });
 }
