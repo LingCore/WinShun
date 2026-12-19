@@ -5125,6 +5125,10 @@
         <translation>No shortcut recorded yet</translation>
     </message>
     <message>
+        <source>愿你所爱，皆得顺心</source>
+        <translation>Warm wishes, smooth days</translation>
+    </message>
+    <message>
         <source>第 %1 步，共 2 步</source>
         <translation>Step %1 of 2</translation>
     </message>

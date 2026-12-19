@@ -5136,6 +5136,10 @@
         <translation>Горячая клавиша еще не назначена</translation>
     </message>
     <message>
+        <source>愿你所爱，皆得顺心</source>
+        <translation>Тепла и лёгких дел</translation>
+    </message>
+    <message>
         <source>第 %1 步，共 2 步</source>
         <translation>Шаг %1 из 2</translation>
     </message>

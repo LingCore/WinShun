@@ -523,6 +523,7 @@ qt_add_qml_module(WinShun
         Backup.cpp Backup.h BackupFiles.cpp BackupFiles.h BackupSecrets.cpp BackupSecrets.h
         SettingsSync.cpp SettingsSync.h SettingsSyncFiles.cpp SettingsSyncFiles.h # 多台电脑同步
         ClipBackupFiles.cpp ClipBackupFiles.h
+        WarmMotto.cpp WarmMotto.h # onboarding rail's warm gradient greeting and gleam
         WindowFrame.cpp WindowFrame.h
         WindowPlacer.cpp WindowPlacer.h # moved and sized in one go; resized, off the screen until drawn so (GitHub #414)
         PopupReveal.cpp PopupReveal.h # menus and tips seen once drawn, drawn ahead (prewarm)

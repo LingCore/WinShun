@@ -76,7 +76,7 @@ Item {
 
         x: 24
         width: parent.width - 48
-        y: Theme.snap((parent.height - height) / 2 - 12, rail.dpr)
+        y: Theme.snap(Math.max(82, (parent.height - height) / 2 - 26), rail.dpr)
         spacing: 14
         Accessible.role: Accessible.StaticText
         Accessible.name: how.text
@@ -155,6 +155,117 @@ Item {
                 color: rail.passed ? Theme.success : rail.trying ? Theme.accent : Theme.subtext
                 font.pixelSize: Theme.fontCaption
             }
+        }
+    }
+
+    WarmMotto {
+        id: motto
+        objectName: "onboardingMotto"
+        readonly property bool lively: SystemTheme.animations && rail.visible && (rail.Window.window?.active ?? false)
+        property bool revealedOnce: false
+
+        function startSweep() {
+            mottoStart.stop()
+            mottoRest.stop()
+            phase = 0
+            mottoSweep.start()
+        }
+
+        x: 16
+        y: Theme.snap(hero.y + hero.height + 16, rail.dpr)
+        width: parent.width - 32
+        height: Theme.snapUp(46, rail.dpr)
+        text: qsTr("愿你所爱，皆得顺心")
+        dark: Theme.dark
+        pixelSize: Theme.fontBody
+        dpr: rail.dpr
+        reveal: 1
+        hovered: mottoArea.containsMouse
+        Accessible.role: Accessible.StaticText
+        Accessible.name: text
+
+        onLivelyChanged: {
+            if (lively) {
+                if (!revealedOnce) {
+                    revealedOnce = true
+                    reveal = 0
+                    mottoReveal.start()
+                } else {
+                    mottoStart.restart()
+                }
+            } else {
+                mottoReveal.stop()
+                mottoStart.stop()
+                mottoSweep.stop()
+                mottoRest.stop()
+                reveal = 1
+                phase = -1
+            }
+        }
+        Component.onCompleted: {
+            if (lively && !revealedOnce) {
+                revealedOnce = true
+                reveal = 0
+                mottoReveal.start()
+            }
+        }
+
+        Timer { // gentle left-to-right unfurl once on open, then kicks off the first sheen
+            id: mottoReveal
+            interval: 33
+            repeat: true
+            onTriggered: {
+                if (!motto.lively) {
+                    stop()
+                    motto.reveal = 1
+                    return
+                }
+                const next = motto.reveal + 33 / 620
+                if (next >= 1) {
+                    stop()
+                    motto.reveal = 1
+                    mottoStart.restart()
+                } else {
+                    motto.reveal = next
+                }
+            }
+        }
+        Timer {
+            id: mottoStart
+            interval: 220
+            onTriggered: if (motto.lively) motto.startSweep()
+        }
+        Timer { // 30 fps only while the gleam passes; 0 redraws during rest (docs/pitfalls/ui-qml-and-windows.md)
+            id: mottoSweep
+            interval: 33
+            repeat: true
+            onTriggered: {
+                if (!motto.lively) {
+                    stop()
+                    motto.phase = -1
+                    return
+                }
+                const next = motto.phase + 33 / 1500
+                if (next >= 1) {
+                    stop()
+                    motto.phase = -1
+                    mottoRest.restart()
+                } else {
+                    motto.phase = next
+                }
+            }
+        }
+        Timer {
+            id: mottoRest
+            interval: 3400
+            onTriggered: if (motto.lively) motto.startSweep()
+        }
+
+        MouseArea {
+            id: mottoArea
+            anchors.fill: parent
+            hoverEnabled: true
+            onEntered: if (motto.lively && motto.revealedOnce && !mottoSweep.running) motto.startSweep()
         }
     }
 
