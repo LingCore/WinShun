@@ -228,30 +228,14 @@ Item {
                 pressed: area.pressed || key.dragged
                 dpr: editor.dpr
             }
-            Loader { // its icon, faint while it is left off
+            CaptureButtonIcon { // faint while it is left off
                 x: editor.snap((key.width - editor.iconSize) / 2)
                 y: editor.snap((key.height - editor.iconSize) / 2 + face.out("contentOffsetY", 0))
                 opacity: key.off ? 0.35 : 1
-                sourceComponent: editor.buttons.isTool(key.button) ? toolIcon : actionIcon
-
-                Component {
-                    id: toolIcon
-                    AnnotateToolIcon {
-                        kind: editor.buttons.toolKinds[key.button]
-                        size: editor.iconSize
-                        color: face.out("foreground", Theme.text)
-                    }
-                }
-                Component {
-                    id: actionIcon
-                    Glyph {
-                        width: editor.iconSize
-                        height: editor.iconSize
-                        glyph: editor.buttons.glyphs[key.button] ?? ""
-                        size: editor.iconSize
-                        color: face.out("foreground", key.primary ? Theme.accentText : Theme.text)
-                    }
-                }
+                buttons: editor.buttons
+                button: key.button
+                size: editor.iconSize
+                color: face.out("foreground", key.primary ? Theme.accentText : Theme.text)
             }
             Rectangle { // the keyboard is on this one
                 anchors.fill: parent
