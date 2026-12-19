@@ -275,6 +275,7 @@ set(qml_files
     qml/HoverTipBody.qml
     qml/HoverTipWindow.qml
     qml/InfoDot.qml
+    qml/FolderRows.qml
     qml/ShortcutTip.qml
     qml/Shortcuts.qml
     qml/SearchSyntax.qml

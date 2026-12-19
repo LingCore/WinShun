@@ -5631,52 +5631,12 @@ Window {
                             color: Theme.danger
                             font.pixelSize: Theme.fontCaption
                         },
-                        Column {
-                            width: parent.width
-                            spacing: 2
-
-                            Repeater {
-                                model: window.editor.contentFolders
-
-                                delegate: RowLayout {
-                                    id: contentPathRow
-                                    required property int index
-                                    required property string modelData
-
-                                    width: parent.width
-                                    spacing: 8
-
-                                    Glyph {
-                                        glyph: "\uE8B7"
-                                        size: 18
-                                    }
-                                    Text {
-                                        id: contentPathLabel
-                                        Layout.fillWidth: true
-                                        text: contentPathRow.modelData
-                                        textFormat: Text.PlainText
-                                        color: contentFoldersRow.valueFound(text) ? Theme.accent : Theme.text
-                                        font.pixelSize: Theme.fontBody
-                                        elide: Text.ElideMiddle
-
-                                        HoverHandler { id: contentPathHover }
-                                        HoverTip {
-                                            target: contentPathHover.hovered && contentPathLabel.truncated ? contentPathLabel : null
-                                            text: contentPathLabel.text
-                                        }
-                                    }
-                                    FlatButton {
-                                        dpr: window.dpr
-                                        objectName: "removeContentFolder-" + contentPathRow.index
-                                        flat: true
-                                        text: qsTr("移除")
-                                        Accessible.name: qsTr("移除 %1").arg(contentPathRow.modelData)
-                                        onClicked: {
-                                            contentFoldersRow.problem = ""
-                                            window.editor.removeContentFolder(contentPathRow.index)
-                                        }
-                                    }
-                                }
+                        FolderRows {
+                            row: contentFoldersRow
+                            folders: window.editor.contentFolders
+                            onRemoveClicked: (index) => {
+                                contentFoldersRow.problem = ""
+                                window.editor.removeContentFolder(index)
                             }
                         }
                     ]

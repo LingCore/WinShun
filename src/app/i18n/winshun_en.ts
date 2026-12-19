@@ -3957,6 +3957,17 @@
     </message>
 </context>
 <context>
+    <name>FolderRows</name>
+    <message>
+        <source>移除</source>
+        <translation>Remove</translation>
+    </message>
+    <message>
+        <source>移除 %1</source>
+        <translation>Remove %1</translation>
+    </message>
+</context>
+<context>
     <name>FontPicker</name>
     <message>
         <source>默认（阿里巴巴普惠体）</source>
