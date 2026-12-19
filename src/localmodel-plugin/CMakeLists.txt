@@ -29,8 +29,9 @@ file(GLOB llama_cpu_backends "${LLAMA_CPP_DIR}/ggml-cpu-*.dll")
 set(llama_files
     "${LLAMA_CPP_DIR}/llama-server.exe" "${LLAMA_CPP_DIR}/llama-server-impl.dll" "${LLAMA_CPP_DIR}/llama-common.dll"
     "${LLAMA_CPP_DIR}/llama.dll" "${LLAMA_CPP_DIR}/mtmd.dll" "${LLAMA_CPP_DIR}/ggml.dll" "${LLAMA_CPP_DIR}/ggml-base.dll"
-    "${LLAMA_CPP_DIR}/ggml-vulkan.dll" "${LLAMA_CPP_DIR}/libomp.dll" ${llama_cpu_backends})
-foreach(file IN LISTS llama_files)
+    "${LLAMA_CPP_DIR}/libomp.dll" ${llama_cpu_backends})
+set(llama_gpu_backend "${LLAMA_CPP_DIR}/ggml-vulkan.dll") # in a folder of its own: lm::startFolder
+foreach(file IN LISTS llama_files llama_gpu_backend)
     if(NOT EXISTS "${file}")
         message(FATAL_ERROR "llama.cpp ${LLAMA_CPP_BUILD} lacks ${file}")
     endif()
@@ -84,4 +85,8 @@ foreach(file IN LISTS llama_files llama_crt)
     cmake_path(GET file FILENAME name)
     list(APPEND package_files "${file}" "llama/${name}")
 endforeach()
+list(APPEND package_files "${llama_gpu_backend}" "llama/gpu/ggml-vulkan.dll")
 winshun_library_plugin(winshun.localmodel PROGRAMS WinShunLocalModel FILES ${package_files})
+# Beside the program, where it was up to 1.2.6, it would be loaded for the CPU
+# too; staging leaves a file there that is no longer listed.
+file(REMOVE "${library_plugins_dir}/winshun.localmodel/llama/ggml-vulkan.dll")

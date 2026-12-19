@@ -330,15 +330,20 @@ struct Pieces {
 //   stuck-on-gpu  never answers unless started with --device none
 //   never         never answers
 //   stuck-at-start  as stuck-on-gpu, but before it gets to the model
+//   driver-hangs  as llama-server with a graphics driver that hangs: never gets
+//                 to the model where it finds the Vulkan backend, beside itself
+//                 or in its current folder, whatever --device says
 //   slow-start    503 to /health until it has been asked sixteen times
 int fakeLlamaServer(const QStringList& args)
 {
     const auto after = [&](const QString& name) { return args.value(args.indexOf(name) + 1); };
     const QString how = QFileInfo(after(u"--model"_s)).completeBaseName();
-    const bool gpu = after(u"--device"_s) != u"none";
-    std::fputs(how == u"stuck-at-start" && gpu ? "llama_server: initializing ...\n" : "load_tensors: loading model tensors\n", stderr);
+    const bool gpu = how == u"driver-hangs" ? QFile::exists(u"ggml-vulkan.dll"_s)
+            || QFile::exists(QCoreApplication::applicationDirPath() + u"/ggml-vulkan.dll"_s)
+                                            : after(u"--device"_s) != u"none";
+    std::fputs((how == u"stuck-at-start" || how == u"driver-hangs") && gpu ? "llama_server: initializing ...\n" : "load_tensors: loading model tensors\n", stderr);
     std::fflush(stderr);
-    if (how == u"never" || (how.startsWith(u"stuck-") && gpu))
+    if (how == u"never" || ((how.startsWith(u"stuck-") || how == u"driver-hangs") && gpu))
         ::Sleep(INFINITE);
     WSADATA wsa {};
     ::WSAStartup(MAKEWORD(2, 2), &wsa);
@@ -963,6 +968,38 @@ private slots:
         QVERIFY(engine.state().cpuFallback);
         QCOMPARE(reports.size(), std::size_t(1));
         QVERIFY2(reports[0].find("timed out before it got to the model") != std::string::npos, reports[0].c_str());
+    }
+
+    // The driver hangs as the Vulkan backend is loaded, which llama.cpp does
+    // with --device none too: the fallback to the CPU, and "CPU only" chosen in
+    // the settings, hung as the GPU had (GitHub #733, 1.2.6).
+    void cpuStartsAwayFromTheGraphicsDriver()
+    {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath(u"llama/gpu"_s));
+        const QString program = dir.filePath(u"llama/llama-server.exe"_s);
+        QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), program));
+        QFile backend(dir.filePath(u"llama/gpu/ggml-vulkan.dll"_s)); // where the package has it
+        QVERIFY(backend.open(QIODevice::WriteOnly));
+        backend.close();
+
+        lm::EngineConfig config = fakeModel(dir, "driver-hangs");
+        config.program = pathOf(program);
+        config.loadTimeoutMs = 20000;
+        config.beginTimeoutMs = 1500;
+        std::vector<std::string> reports;
+        lm::Engine engine([] {}, [&](const std::string& report) { reports.push_back(report); });
+        engine.configure(config, true);
+        const lm::Target fallback = engine.acquire();
+        QVERIFY2(fallback.port != 0, fallback.message.c_str());
+        QVERIFY(engine.state().cpuFallback);
+        QCOMPARE(reports.size(), std::size_t(1));
+        QVERIFY2(reports[0].starts_with("driver-hangs (GPU): timed out before it got to the model"), reports[0].c_str());
+
+        config.gpu = false; // chosen: no GPU to wait for
+        engine.configure(config, true);
+        QVERIFY(engine.acquire().port != 0);
+        QCOMPARE(reports.size(), std::size_t(1));
     }
 
     // The CPU no better: said as what happened, without guessing at why.

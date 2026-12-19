@@ -103,3 +103,7 @@
 - **判断“全屏”要排除普通的最大化窗口（#635）**：任务栏设了自动隐藏、或副屏上没有任务栏时，最大化窗口的矩形同样盖住整个显示器，只比矩形会让手势在这些程序里整个失效 → `coversAsFullScreen`：带 `WS_MAXIMIZE` 且还留着标题栏（`WS_CAPTION`）或调整边框（`WS_THICKFRAME`）的不算全屏。主程序的 `foreground::coversMonitor` 同理。
 - **手势的“搜索框”不要借任务栏按钮的事件（#605）**：原先用 `Local\WinShun.TaskbarSearch` 事件开关搜索框，宿主当成“从任务栏打开”：贴着任务栏出现、带“常用应用”一行，和快捷键打开的位置、样子都不一样 → 改用宿主工具 `show_launcher` 的 `toggle: true`（0.74.0 起），和托盘图标一样走 `toggleLauncher()`；旧宿主不认这个参数时只打开、不收起。
 - **右键钩子共存、管理员窗口 UIPI 与虚拟机测试**：钩子吞按下后移动超 6 逻辑像素判手势，未动松开补发按下+抬起弹菜单，按住 350 ms 补发按下还右键拖动；补发带 `dwExtraInfo` 标记、见 `LLMHF_INJECTED` 放行；按住修饰键、触摸/笔（`0xFF5157`）或目标窗口、前台窗口完整性高于自身时直接放行；全局钩子测试在 Win10 虚拟机用 Hyper-V `Msvm_SyntheticMouse` 模拟真实硬件输入。
+
+### 本地模型（`winshun.localmodel`）
+
+- **“只用 CPU”也卡在显卡驱动上（#733）**：llama.cpp 启动时把程序旁边和当前文件夹里的 `ggml-*.dll` 全部加载，`--device none` 不影响这一步；`ggml-vulkan.dll` 一加载就去初始化显卡驱动，驱动卡死时日志只有一行 `initializing ...`，占满一个核。改用 CPU 重试和“只用 CPU”都会同样卡住 → `ggml-vulkan.dll` 放在 `llama\gpu\`，只有用显卡时才以它为当前文件夹启动（`lm::startFolder`）；升级 llama.cpp 时别把它放回程序旁边。复现：放一个在 `DllMain` 里死循环的同名 DLL。

@@ -124,6 +124,14 @@ std::wstring commandLine(const Launch& launch)
     return line;
 }
 
+std::filesystem::path startFolder(const Launch& launch)
+{
+    const std::filesystem::path folder = launch.program.parent_path();
+    const std::filesystem::path gpu = folder / L"gpu";
+    std::error_code ec;
+    return launch.gpu && std::filesystem::is_directory(gpu, ec) ? gpu : folder;
+}
+
 void readLogLine(const std::string& line, LogFacts& facts)
 {
     // tools/server: "srv    load_model: loading model '…'"
@@ -431,7 +439,7 @@ bool LlamaServer::start(const Launch& launch, const std::filesystem::path& log, 
     startup.StartupInfo.hStdError = writeEnd;
     startup.lpAttributeList = listed ? attributes : nullptr;
     std::wstring line = commandLine(launch);
-    const std::wstring folder = launch.program.parent_path().wstring();
+    const std::wstring folder = startFolder(launch).wstring();
     PROCESS_INFORMATION info {};
     const BOOL started = listed
         && ::CreateProcessW(launch.program.c_str(), line.data(), nullptr, nullptr, TRUE,

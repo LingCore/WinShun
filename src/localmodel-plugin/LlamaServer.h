@@ -38,6 +38,11 @@ struct Launch {
 // no web downloads, a fixed context, the device.
 std::vector<std::wstring> arguments(const Launch& launch);
 std::wstring commandLine(const Launch& launch); // quoted as CreateProcess wants it
+// The folder it is started in. llama.cpp loads each backend it finds there and
+// beside the program, whatever --device says, and Vulkan's starts the graphics
+// driver as it loads: one that hangs there hung the CPU's start as well
+// (GitHub #733). So Vulkan's lies in gpu\, where only a start for the GPU is.
+std::filesystem::path startFolder(const Launch& launch);
 
 // What the log says (the lines are llama.cpp's own).
 struct LogFacts {
