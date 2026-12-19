@@ -207,6 +207,13 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.99.11**
+
+- 📐 **截图标注自动对齐**（截图与录屏 1.1.96）：画框、挪框时靠近别的框就对齐，也会变得一样大，按住 `Alt` 不对齐；✂️ **编辑图片的裁剪标记更显眼**，拖四角或四边就能裁剪。
+- 🛠️ **自定义命令没填工作文件夹时，在程序自己所在的文件夹里运行**，和直接打开它一样；🖥️ **修复空格预览在酷呆桌面 2 的盒子里看错文件**。
+
+详见 [0.99.11 发布说明](docs/release-notes/v0.99.11.md)。
+
 **0.99.10**
 
 - 🎨 **设置里换的界面风格、界面大小和圆角马上用到搜索框**，不用重启；🖼️ **修复截图闲置后再开长截图崩溃**（#791，截图与录屏 1.1.95）；📋 **剪贴板记录远程桌面里复制的内容**（#788、#694）。
@@ -229,15 +236,7 @@ winget install LingCore.WinShun
 - 📋 **剪贴板自定义保留天数与终端 `Shift+Insert` 粘贴**（#772、#771，含管理员窗口代按）；🖱️ **鼠标手势滚轮支持 `Ctrl / Shift / Alt` 修饰键**（#769，鼠标手势 2.12.2）。
 - 🔍 **搜索面板补齐“打开过”标记、钉住态最小化按钮与 Rustyfiles 内置支持**；🛠️ 修复微信 4.x 从应用唤起无响应（#774）与打字搜文件干扰 AutoHotkey（#770）。
 
-详见 [0.99.0 发布说明](docs/release-notes/v0.99.0.md)。
-
-**0.98.2**
-
-- ⚡ **Markdown 预览彻底重构为后台分块与虚拟化按屏渲染**：长文档首屏排版与改窗宽耗时从上百毫秒降至毫秒级，本地图片异步解码，上限提升至 1 MB。
-- 📊 **修复表格识别合并窄相邻单元格**（#765，截图与录屏 1.1.92 / 图片文字搜索 1.0.52）；📋 **剪贴板短暂占用自动等待重试并记录占用进程**（#768，主程序 / 截图与录屏 / 鼠标手势 2.12.1）。
-- ✨ 微调截图悬停识别框落点节奏，并在设置与提示中明确贴图快捷键支持直接贴复制的图片文件（#766）。
-
-详见 [0.98.2 发布说明](docs/release-notes/v0.98.2.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.99.0 发布说明](docs/release-notes/v0.99.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -498,6 +497,13 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.99.11**
+
+- 📐 **Screenshot marks line up by themselves** (Screenshot and recording 1.1.96): a box drawn or moved near another holds to its edges and takes its size, `Alt` lets go; ✂️ **crop marks that can be seen** on the picture being edited: drag a corner or a side.
+- 🛠️ **A custom command with no working folder runs in its program's own folder**, as when the program itself is opened; 🖥️ **fixed the Space preview showing the wrong file in the boxes of 酷呆桌面 2**.
+
+See the [0.99.11 release notes](docs/release-notes/v0.99.11.md).
+
 **0.99.10**
 
 - 🎨 **Style, interface size and corners chosen in the settings reach the search box at once**, with no restart; 🖼️ **fixed a crash in long screenshots started a while after the last capture** (#791; Screenshot and recording 1.1.95); 📋 **what you copy over Remote Desktop is recorded** (#788, #694).
@@ -520,15 +526,7 @@ See the [0.99.9 release notes](docs/release-notes/v0.99.9.md).
 - 📋 **Custom clipboard retention days (1–3650) & terminal `Shift+Insert` paste** (#772, #771, including elevated relay); 🖱️ **Ctrl/Shift/Alt modifiers for mouse-wheel gestures** (#769; Mouse gestures 2.12.2).
 - 🔍 **Opened badges in panel list & gallery, pinned minimize button & built-in Rustyfiles support**; 🛠️ fixed waking WeChat 4.x from Apps (#774) and Type-to-Search interfering with AutoHotkey (#770).
 
-See the [0.99.0 release notes](docs/release-notes/v0.99.0.md).
-
-**0.98.2**
-
-- ⚡ **Virtualized block-level Markdown preview**: worker-thread parsing, on-demand list rendering, async local image decoding and a 1 MB cap cut long-document open and resize stalls from hundreds of milliseconds to ~1 ms.
-- 📊 **Fixed ruled table OCR merging narrow adjacent cells** (#765; Screenshot and recording 1.1.92 / Text in pictures 1.0.52); 📋 **wait out transient clipboard locks and log blocking processes** (#768; host / Capture / Mouse gestures 2.12.1).
-- ✨ Refined capture hover outline landing rhythm and clarified that the pin shortcut also pins copied image files (#766).
-
-See the [0.98.2 release notes](docs/release-notes/v0.98.2.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.99.0 release notes](docs/release-notes/v0.99.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
