@@ -142,6 +142,35 @@ private slots:
         QVERIFY(!toMathMl(tidy(parse(deep))).isEmpty());
     }
 
+    // Nested further than any formula, as a paste gone wrong is: refused, where
+    // MicroTeX ran out of stack at about 1 000 and took the program along.
+    void deepFormulas_data()
+    {
+        QTest::addColumn<QString>("open");
+        QTest::addColumn<QString>("close");
+        QTest::newRow("fractions") << u"\\frac{"_s << u"}"_s;
+        QTest::newRow("groups") << u"{"_s << u"}"_s;
+        QTest::newRow("scripts") << u"x^{"_s << u"}"_s;
+        QTest::newRow("fences") << u"\\left("_s << u"\\right)"_s;
+        QTest::newRow("matrices") << u"\\begin{matrix}"_s << u"\\end{matrix}"_s;
+        QTest::newRow("no braces") << u"\\sqrt"_s << u""_s;
+        QTest::newRow("script of a script") << u"x^"_s << u""_s;
+    }
+
+    void deepFormulas()
+    {
+        QFETCH(QString, open);
+        QFETCH(QString, close);
+        const auto nested = [&](int times) { return open.repeated(times) + u"x"_s + close.repeated(times); };
+        const ws::capture::FormulaPicture deep(nested(20), 20, Qt::black);
+        if (!close.isEmpty())
+            QVERIFY2(deep.isValid(), qPrintable(deep.error()));
+        const ws::capture::FormulaPicture tooDeep(nested(5000), 20, Qt::black);
+        QVERIFY(!tooDeep.isValid());
+        QVERIFY(!tooDeep.error().isEmpty());
+        QVERIFY(!toMathMl(tidy(parse(nested(5000)))).isEmpty());
+    }
+
     void mathMl_data()
     {
         QTest::addColumn<QString>("latex");

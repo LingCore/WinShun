@@ -111,10 +111,29 @@ public:
     }
 
 private:
+    // A formula is never this deep. Past it, whatever it is, it is not read further: each level is a call here and in
+    // what is made of it, and the thread has 1 MB of stack.
+    static constexpr int kDeepest = 120;
+
+    struct Level {
+        explicit Level(Parser& parser)
+            : p(parser)
+            , tooDeep(++p.m_depth > kDeepest)
+        {
+            if (tooDeep)
+                p.m_pos = p.m_s.size();
+        }
+        ~Level() { --p.m_depth; }
+        Level(const Level&) = delete;
+        Level& operator=(const Level&) = delete;
+        Parser& p;
+        const bool tooDeep;
+    };
+
     QStringView m_s;
     qsizetype m_pos = 0;
     bool m_model = false;
-    int m_depth = 0;
+    int m_depth = 0; // of row() and command(), which everything nested goes through
     int m_fences = 0; // \left ... being read: \right closes it
     int m_environments = 0; // \begin ... being read: & \\ \end end its cells
 
@@ -229,11 +248,9 @@ private:
     Node row(bool optional = false)
     {
         std::vector<Node> items;
-        if (++m_depth > 200) { // a formula is never this deep: whatever it is, it is not read further
-            --m_depth;
-            m_pos = m_s.size();
+        const Level level(*this);
+        if (level.tooDeep)
             return Node::row();
-        }
         for (;;) {
             const Token t = peek();
             if (stops(t, optional))
@@ -297,7 +314,6 @@ private:
             Node withScripts = scripts(std::move(*item));
             appendRow(items, std::move(withScripts));
         }
-        --m_depth;
         return Node::row(std::move(items));
     }
 
@@ -332,6 +348,7 @@ private:
     {
         Node s;
         bool any = false;
+        int onOthers = 0;
         QString limits;
         for (;;) {
             const Token t = peek();
@@ -360,6 +377,10 @@ private:
             const bool primesOnly = std::ranges::all_of(sup.items, [](const Node& n) { return n.kind == Kind::Atom && n.text == u"\\prime"; });
             Node& target = t.type == T::Sub ? sub : sup;
             if (!target.isEmpty() && !(t.type == T::Sup && primesOnly)) {
+                if (++onOthers > kDeepest) { // as Level
+                    m_pos = m_s.size();
+                    break;
+                }
                 // A second one (x^2^3): the scripts so far are the base of new ones.
                 Node outer;
                 outer.kind = Kind::Scripts;
@@ -472,6 +493,9 @@ private:
         Node c;
         c.kind = Kind::Command;
         c.text = name;
+        const Level level(*this);
+        if (level.tooDeep)
+            return c;
         if (name == u"\\left") {
             Node fence;
             fence.kind = Kind::Fence;

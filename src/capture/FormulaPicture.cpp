@@ -15,7 +15,9 @@
 #include <QSvgGenerator>
 #include <QtMath>
 
+#include <algorithm>
 #include <mutex>
+#include <utility>
 
 using namespace Qt::StringLiterals;
 
@@ -248,6 +250,56 @@ void Words::draw(tex::Graphics2D& g2, float x, float y)
     painter.restore();
 }
 
+// How deep things stand in one another: braces, \left and \begin, and
+// commands and scripts that each take the next (\sqrt\sqrt x, x^y^z).
+// MicroTeX calls itself for each, and with a thread's 1 MB of stack that ends
+// the program somewhere past 400 (a paste gone wrong: no formula is deeper
+// than a few dozen).
+constexpr int kDeepest = 200;
+
+int nesting(QStringView latex)
+{
+    int open = 0;
+    int chain = 0;
+    int deepest = 0;
+    bool takes = false; // the last thing takes the next one
+    bool taken = false; // the last thing was taken by the one before it
+    for (qsizetype i = 0; i < latex.size(); ++i) {
+        const char16_t c = latex[i].unicode();
+        if (latex[i].isSpace())
+            continue;
+        if (c == u'\\') {
+            qsizetype end = i + 1;
+            while (end < latex.size() && latex[end].isLetter())
+                ++end;
+            const QStringView name = latex.sliced(i + 1, end - i - 1);
+            i = std::max(end, i + 2) - 1; // \{ is one thing too
+            if (name == u"left" || name == u"begin")
+                ++open;
+            else if (name == u"right" || name == u"end")
+                --open;
+            else
+                chain = takes ? chain + 1 : 1;
+            takes = !name.isEmpty();
+            taken = false;
+        } else if (c == u'^' || c == u'_') {
+            chain = taken ? chain + 1 : 1;
+            takes = true;
+            taken = false;
+        } else if (c == u'{' || c == u'}') {
+            open += c == u'{' ? 1 : -1;
+            chain = 0;
+            takes = taken = false;
+        } else {
+            taken = std::exchange(takes, false);
+            if (!taken)
+                chain = 0;
+        }
+        deepest = std::max(deepest, open + chain);
+    }
+    return deepest;
+}
+
 // MicroTeX with Latin Modern Math, once; the reason when it could not start.
 // Under texLock().
 const QString& start()
@@ -283,6 +335,10 @@ FormulaPicture::FormulaPicture(const QString& latex, qreal size, const QColor& c
 {
     if (latex.trimmed().isEmpty())
         return;
+    if (nesting(latex) > kDeepest) {
+        m_error = u"Nested too deep"_s;
+        return;
+    }
     const std::lock_guard lock(texLock());
     if (m_error = start(); !m_error.isEmpty())
         return;
