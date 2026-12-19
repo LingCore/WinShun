@@ -1714,8 +1714,11 @@ int runSettings(const QStringList& args)
                 section->setProperty("addingCommand", true);
                 flick->setProperty("contentY", 0);
                 settle(window, 3);
+                QQuickItem* form = visualNamed(qobject_cast<QQuickItem*>(section), u"favoriteForm"_s);
+                if (form) // the rows above it fill the window
+                    flick->setProperty("contentY", std::max(0.0, form->mapToItem(flick->property("contentItem").value<QQuickItem*>(), QPointF()).y() - 16));
+                settle(window, 3);
                 saved = saveGrab(window, out.filePath(u"command-new.png"_s)) && saved;
-                QObject* form = visualNamed(qobject_cast<QQuickItem*>(section), u"favoriteForm"_s);
                 QObject* name = form ? form->findChild<QObject*>(u"favoriteName"_s) : nullptr;
                 QObject* keyword = form ? form->findChild<QObject*>(u"favoriteKeyword"_s) : nullptr;
                 QObject* commandBox = form ? form->findChild<QObject*>(u"favoriteCommand"_s) : nullptr;
