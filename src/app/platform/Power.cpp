@@ -102,8 +102,10 @@ QString performForReal(Action action)
             return QCoreApplication::translate("ws::power", "这台电脑没开休眠");
         if (!hibernate && !::IsPwrSuspendAllowed())
             return QCoreApplication::translate("ws::power", "这台电脑不支持睡眠");
+        SYSTEM_POWER_STATUS power {};
+        const bool still = ::GetSystemPowerStatus(&power) && wakesOff(action, power.BatteryFlag);
         // Returns after the computer has woken up (true), or at once with an error.
-        if (!::SetSuspendState(hibernate ? TRUE : FALSE, FALSE, FALSE))
+        if (!::SetSuspendState(hibernate ? TRUE : FALSE, FALSE, still ? TRUE : FALSE))
             return windowsError(::GetLastError());
         return {};
     }
@@ -164,6 +166,13 @@ std::optional<Action> parseAction(const QString& name)
     if (name == u"signout")
         return Action::SignOut;
     return std::nullopt;
+}
+
+bool wakesOff(Action action, unsigned char batteryFlag)
+{
+    constexpr unsigned char kNoBattery = 128;
+    constexpr unsigned char kUnknown = 255;
+    return action == Action::Hibernate && batteryFlag != kUnknown && !(batteryFlag & kNoBattery);
 }
 
 QString actionName(Action action)

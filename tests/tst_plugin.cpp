@@ -5583,6 +5583,17 @@ private slots:
             QCOMPARE(power::parseAction(power::actionName(a)), std::optional(a));
     }
 
+    // A laptop hibernated stays so till its user comes back (GitHub #760).
+    void hibernatedLaptopIsNotWoken()
+    {
+        using power::Action;
+        for (const unsigned char battery : {0, 1, 2, 4, 8, 9}) // between, high, low, critical, charging
+            QVERIFY(power::wakesOff(Action::Hibernate, battery));
+        QVERIFY(!power::wakesOff(Action::Hibernate, 128)); // no battery: a desktop PC
+        QVERIFY(!power::wakesOff(Action::Hibernate, 255)); // not known
+        QVERIFY(!power::wakesOff(Action::Sleep, 8)); // asleep it may wake, as by Windows' own 睡眠
+    }
+
     // Launcher-initiated power/session commands (GitHub #428): all six actions
     // run through power::execute while plugin tool `power` stays on its four
     // documented actions.

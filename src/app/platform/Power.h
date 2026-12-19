@@ -21,6 +21,14 @@ enum class Action { Shutdown, Restart, Sleep, Hibernate, Lock, SignOut };
 std::optional<Action> parseAction(const QString& name);
 QString actionName(Action action);
 
+// Whether the computer is put down with its wake events off: hibernated, where
+// it can run on a battery (`batteryFlag`: SYSTEM_POWER_STATUS's). A timer of
+// Windows' or of a program woke such a laptop in the night, and it then slept
+// or ran on (GitHub #760: 70 % of the battery gone by the morning, and none
+// with the user's own script, which turns them off). One without a battery
+// keeps them: woken over the network, or for a backup at night.
+bool wakesOff(Action action, unsigned char batteryFlag);
+
 // Does it for real and says why not: empty when it is done, or for sleep and
 // hibernate when it is under way (the call returns after the computer woke).
 // Shutdown, restart and sign-out force nothing, so a program with unsaved work
