@@ -2062,9 +2062,14 @@ void Engine::sweepCache()
         WIN32_FILE_ATTRIBUTE_DATA data;
         if (::GetFileAttributesExW(f.path.c_str(), GetFileExInfoStandard, &data))
             f.modifiedMs = unixMsOf(data.ftCreationTime);
-        for (const auto& file : fs::recursive_directory_iterator(longPath(f.path.wstring()), error)) {
-            if (file.is_regular_file(error))
-                f.bytes += file.file_size(error);
+        // increment(), not a range for: that one throws when a folder below is gone or does not open.
+        fs::recursive_directory_iterator file(longPath(f.path.wstring()), fs::directory_options::skip_permission_denied, error);
+        for (; !error && file != fs::recursive_directory_iterator(); file.increment(error)) {
+            std::error_code unread;
+            if (!file->is_regular_file(unread))
+                continue;
+            if (const std::uintmax_t size = file->file_size(unread); !unread)
+                f.bytes += size;
         }
         folders.push_back(std::move(f));
     }
