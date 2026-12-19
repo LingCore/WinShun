@@ -1102,60 +1102,6 @@ private slots:
         QCOMPARE(rig.session.selectionRect(), QRect(100, 100, 400, 128));
     }
 
-    // GitHub #776: with a tool taken up the element under Shift is outlined
-    // as without one, and the click adds it; it said 只能在选区里画.
-    void shiftClickAddsAnElementWithAToolToo()
-    {
-        using annot::Kind;
-        for (const bool eraser : {false, true}) {
-            Rig rig;
-            rig.begin();
-            CaptureSession::Windows w {{QRect(0, 0, 1000, 700)},
-                [](std::size_t) { return std::vector<QRect> {{100, 100, 400, 40}, {100, 144, 400, 40}, {100, 188, 400, 40}}; }};
-            rig.session.begin({&rig.screen}, std::move(w));
-            rig.click({150, 120});
-            AnnotationModel* annot = rig.session.annotation();
-            if (eraser)
-                annot->setErasing(true);
-            else
-                annot->setTool(toolOf(Kind::Rect));
-            QSignalSpy notice(annot, &AnnotationModel::notice);
-            const auto shiftPress = [&](QPoint pt) {
-                rig.session.pointerMove(0, pt, Qt::ShiftModifier);
-                rig.session.pointerPress(0, pt, Qt::LeftButton, Qt::ShiftModifier);
-            };
-            shiftPress({150, 160});
-            rig.session.pointerRelease(0, {150, 160}, Qt::LeftButton);
-            QCOMPARE(rig.session.selectionRect(), QRect(100, 100, 400, 84));
-            QCOMPARE(notice.count(), 0);
-            // Dragged there instead: a drawing begun beside it, not a new selection.
-            shiftPress({600, 300});
-            rig.session.pointerMove(0, {700, 400}, Qt::ShiftModifier);
-            QVERIFY(!rig.screen.notice().isEmpty());
-            rig.session.pointerRelease(0, {700, 400}, Qt::LeftButton);
-            QCOMPARE(rig.session.selectionRect(), QRect(100, 100, 400, 84));
-            QCOMPARE(annot->erasing(), eraser); // still taken up
-            QCOMPARE(annot->tool(), eraser ? -1 : toolOf(Kind::Rect));
-            if (eraser)
-                continue;
-            // Inside, Shift is the shape's own: a square.
-            shiftPress({200, 110});
-            rig.session.pointerMove(0, {240, 130}, Qt::ShiftModifier);
-            rig.session.pointerRelease(0, {240, 130}, Qt::LeftButton);
-            QCOMPARE(rig.session.selectionRect(), QRect(100, 100, 400, 84));
-            QCOMPARE(annot->itemCount(), 1);
-            // What is drawn stays, and the next one is added to the selection round it.
-            shiftPress({150, 200});
-            rig.session.pointerRelease(0, {150, 200}, Qt::LeftButton);
-            QCOMPARE(rig.session.selectionRect(), QRect(100, 100, 400, 128));
-            QCOMPARE(annot->itemCount(), 1);
-            // Without Shift it is said as before.
-            rig.click({700, 500});
-            QCOMPARE(rig.session.selectionRect(), QRect(100, 100, 400, 128));
-            QCOMPARE(notice.count(), 1);
-        }
-    }
-
     // The second click of a double click beside the selection lands on the
     // edge the first one moved there: it must not copy (or drag that edge).
     void doubleClickOutsideGrowsOnceAndDoesNotCopy()

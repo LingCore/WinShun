@@ -9,7 +9,8 @@
 //     The real annotation model, canvas, handles and style panel over a
 //     synthetic document. --toolbar-drag: the capture toolbar's grip
 //     dragged over a made-up screen (--interactive: on the screen, for a
-//     real mouse).
+//     real mouse). --shift-aside: the toolbar and the size box out of the way
+//     of an element to add with Shift (GitHub #776).
 //     --brush: real overlay mouse routing, stabilized traces and pixel equality
 //     with the export compositor; --interactive accepts the real mouse instead.
 //     --brush-performance: visible 12-second, up-to-500-Hz stroke; records

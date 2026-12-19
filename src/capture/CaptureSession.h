@@ -239,6 +239,10 @@ class CaptureSession : public QObject {
     Q_PROPERTY(QVariantList codeMarks READ codeMarks NOTIFY codeMarksChanged FINAL)
     // H hides the toolbar (the selection may sit under it).
     Q_PROPERTY(bool toolbarHidden READ toolbarHidden NOTIFY toolbarHiddenChanged FINAL)
+    // With Shift held to add an element to the selection (#776), the toolbar
+    // and the size box are out of the way: the element may lie under them.
+    // From the pointer coming onto one, or an element added, until Shift is let go.
+    Q_PROPERTY(bool toolsAside READ toolsAside NOTIFY toolsAsideChanged FINAL)
     // The buttons left off the toolbar (settings; ids as ToolbarLayout.h has
     // them, the tools' too): their keys still work.
     Q_PROPERTY(QStringList hiddenButtons READ hiddenButtons NOTIFY hiddenButtonsChanged FINAL)
@@ -522,6 +526,7 @@ public:
     annot::StyleMemory styles() const;
     bool stylesChanged() const;
     bool toolbarHidden() const { return m_toolbarHidden; }
+    bool toolsAside() const { return m_toolsAside; }
     bool toolHintSeen() const { return m_toolHintSeen; }
     void setToolHintSeen(bool seen);
 
@@ -553,6 +558,8 @@ public:
     Q_INVOKABLE void keepKeyHints(bool on);
 
     void pointerMove(int screen, QPoint p, Qt::KeyboardModifiers modifiers = {});
+    // Over the toolbar or the size box, which keep the picture from seeing it.
+    void pointerOverTools(int screen, QPoint p, Qt::KeyboardModifiers modifiers);
     void pointerPress(int screen, QPoint p, Qt::MouseButton button, Qt::KeyboardModifiers modifiers = {});
     void pointerRelease(int screen, QPoint p, Qt::MouseButton button);
     void doubleClick(int screen, QPoint p);
@@ -571,6 +578,7 @@ public:
     Q_INVOKABLE void mouseDoubleClicked(int screen, qreal x, qreal y);
     // The picture lost the mouse: the toolbar above it took it, or another monitor.
     Q_INVOKABLE void mouseLeft(int screen);
+    Q_INVOKABLE void mouseOverTools(int screen, qreal x, qreal y);
     Q_INVOKABLE void wheeled(int screen, qreal x, qreal y, int angleDeltaY, int angleDeltaX = 0, int modifiers = 0);
     Q_INVOKABLE bool keyPressed(int key, int modifiers, bool autoRepeat = false);
     Q_INVOKABLE void keyReleased(int key); // a Shift alone, let go of: the colour's next format
@@ -600,6 +608,7 @@ signals:
     void hiddenButtonsChanged();
     void toolbarRowsChanged();
     void toolbarHiddenChanged();
+    void toolsAsideChanged();
     void toolHintSeenChanged();
     void gridLinesChanged();
     void selectionHistoryChanged();
@@ -700,6 +709,7 @@ private:
     void growToElement(int screen, QPoint p); // Shift+click beside the selection: union with the element under it (#776)
     bool shiftPickingAt(int screen, QPoint p, Qt::KeyboardModifiers modifiers) const;
     bool shiftPicking() const;
+    void setToolsAside(bool aside);
     void showNotice(const QString& text);
     // keyHints follows keyHintRows, keyHintsShown the policy (its stage, its
     // timers); told only when either changed.
@@ -770,6 +780,12 @@ private:
     int m_moveScreen = -1;
     QPoint m_moveAt;
     Qt::KeyboardModifiers m_moveModifiers;
+    // Where the pointer last was without Shift, on the picture or on the tools
+    // over it: Shift pressed for a key (Shift+C) with the mouse at rest on the
+    // toolbar moves nothing out of the way.
+    int m_plainScreen = -1;
+    QPoint m_plainAt;
+    bool m_toolsAside = false;
     // Space is down in a drag (the mouse's release ends it, as does Space's own),
     // and where the pointer was at the last move of the drag, in the space of
     // the screen pressed (m_pressAt's).

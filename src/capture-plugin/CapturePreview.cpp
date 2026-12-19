@@ -1331,6 +1331,147 @@ int runBrushPerformance(QQuickWindow* window, capture::CaptureSession& session, 
     return finish(window, measured && saved && picture);
 }
 
+// --preview-capture-tools <dir> --shift-aside (GitHub #776): the real overlay,
+// off the screen, over a list whose next lines lie under the toolbar and the
+// size box. Real mouse input with Shift held: the pointer comes onto each,
+// which is gone from under it, the line there outlined and a click adding it;
+// Shift let go brings both back. Without Shift, and with Shift but the mouse
+// at rest, nothing moves.
+int runShiftAside(const QStringList& args)
+{
+    using namespace capture;
+    const QDir out(valueAfter(args, kCaptureToolsFlag));
+    QDir().mkpath(out.path());
+    const qreal dpr = QGuiApplication::primaryScreen()->devicePixelRatio();
+    const QSize logical(1120, 620);
+    const QSize pixels(qRound(logical.width() * dpr), qRound(logical.height() * dpr));
+    const auto line = [&](int i) { return QRectF(120, 60 + i * 44, 700, 40); }; // logical
+    const auto physical = [&](const QRectF& r) {
+        return QRect(QPoint(qRound(r.left() * dpr), qRound(r.top() * dpr)), QPoint(qRound(r.right() * dpr) - 1, qRound(r.bottom() * dpr) - 1));
+    };
+    QImage image(pixels, QImage::Format_RGB32);
+    image.fill(QColor(248, 249, 251));
+    std::vector<QRect> lines;
+    {
+        QPainter painter(&image);
+        painter.scale(dpr, dpr);
+        painter.setFont(QFont(QGuiApplication::font().family(), 13));
+        for (int i = 0; i < 11; ++i) {
+            painter.setPen(QColor(205, 210, 216));
+            painter.setBrush(QColor(255, 255, 255));
+            painter.drawRoundedRect(line(i), 6, 6);
+            painter.setPen(QColor(35, 40, 45));
+            painter.drawText(line(i).adjusted(14, 0, -14, 0), Qt::AlignVCenter, u"第 %1 行 · 列表里的一项 / item %1 of the list"_s.arg(i + 1));
+            lines.push_back(physical(line(i)));
+        }
+    }
+    CaptureScreen screen(0);
+    screen.setGeometry(QRect(QPoint(), pixels), dpr, logical);
+    screen.setImage(image);
+    CaptureSession session;
+    session.begin({&screen}, {{QRect(QPoint(), pixels)}, [lines](std::size_t) { return lines; }});
+    QQmlApplicationEngine engine;
+    QQmlComponent component(&engine, u"WinShun"_s, u"CaptureOverlay"_s);
+    auto* window = qobject_cast<QQuickWindow*>(component.createWithInitialProperties({
+        {u"session"_s, QVariant::fromValue(&session)}, {u"screenModel"_s, QVariant::fromValue(&screen)}}));
+    if (!window) { say(component.errorString()); return 3; }
+    window->resize(logical);
+    window->setFlags(Qt::Window | Qt::WindowStaysOnTopHint);
+    showOffScreen(window);
+    settle(window);
+    auto* toolbar = window->findChild<QQuickItem*>(u"captureToolbar"_s);
+    auto* bar = window->findChild<QQuickItem*>(u"captureToolbarBar"_s);
+    auto* sizeBox = window->findChild<QQuickItem*>(u"captureSizeBox"_s);
+    if (!toolbar || !bar || !sizeBox) return finish(window, false);
+    bool ok = true;
+    const auto check = [&](bool condition, const QString& what) {
+        say((condition ? u"ok: "_s : u"FAIL: "_s) + what);
+        ok = ok && condition;
+    };
+    int timestamp = 0;
+    const auto mouse = [&](QEvent::Type type, QPointF at, Qt::MouseButtons held, Qt::KeyboardModifiers modifiers) {
+        timestamp += type == QEvent::MouseButtonRelease ? 1000 : 16;
+        qt_handleMouseEvent(window, at, window->mapToGlobal(at), held, type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+            type, modifiers, timestamp);
+        QCoreApplication::processEvents();
+    };
+    const auto click = [&](QPointF at, Qt::KeyboardModifiers modifiers) {
+        mouse(QEvent::MouseMove, at, Qt::NoButton, modifiers);
+        mouse(QEvent::MouseButtonPress, at, Qt::LeftButton, modifiers);
+        mouse(QEvent::MouseButtonRelease, at, Qt::NoButton, modifiers);
+        settle(window);
+    };
+    const auto shiftKey = [&](bool down) {
+        QKeyEvent event(down ? QEvent::KeyPress : QEvent::KeyRelease, Qt::Key_Shift, down ? Qt::ShiftModifier : Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &event);
+        settle(window);
+    };
+    const auto middle = [](QQuickItem* item) { return item->mapToScene(QPointF(item->width() / 2, item->height() / 2)); };
+    const auto gone = [&] { return toolbar->opacity() == 0 && !toolbar->isEnabled() && sizeBox->opacity() == 0 && !sizeBox->isEnabled(); };
+    const auto there = [&] { return toolbar->opacity() == 1 && toolbar->isEnabled() && sizeBox->opacity() == 1 && sizeBox->isEnabled(); };
+    const auto fade = [&] {
+        QElapsedTimer clock;
+        for (clock.start(); clock.elapsed() < 250;)
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+        settle(window);
+    };
+    const auto lineAt = [&](QPointF at) {
+        const auto i = std::ranges::find_if(lines, [&](const QRect& r) { return r.contains((at * dpr).toPoint()); });
+        return i == lines.end() ? QRect() : *i;
+    };
+    const auto grab = [&](QStringView name) { ok = saveGrab(window, out.filePath(name.toString() + u".png"_s)) && ok; };
+
+    click(line(3).center(), Qt::NoModifier);
+    check(session.selectionRect() == lines[3] && toolbar->isVisible(), u"one line picked, the toolbar by it"_s);
+    // On a line of the list, not in the gap between two.
+    QPointF overBar = middle(bar);
+    while (lineAt(overBar).isEmpty())
+        overBar.ry() += 1;
+    grab(u"shift-1-picked");
+
+    mouse(QEvent::MouseMove, overBar, Qt::NoButton, Qt::NoModifier);
+    fade();
+    check(there() && bar->contains(bar->mapFromScene(overBar)), u"the pointer on the toolbar without Shift: it stays"_s);
+    shiftKey(true);
+    mouse(QEvent::MouseMove, overBar + QPointF(1, 0), Qt::NoButton, Qt::ShiftModifier);
+    fade();
+    check(there(), u"Shift pressed with the mouse at rest there: it stays"_s);
+    const QPointF onward = overBar + QPointF(24, 0);
+    mouse(QEvent::MouseMove, onward, Qt::NoButton, Qt::ShiftModifier);
+    fade();
+    check(gone(), u"moved on with Shift held: the toolbar and the size box are gone"_s);
+    check(screen.hoverAdds() && screen.hover() == lineAt(onward), u"the line under the toolbar is outlined"_s);
+    grab(u"shift-2-aside");
+    const QRect added = lines[3] | lineAt(onward);
+    click(onward, Qt::ShiftModifier);
+    fade();
+    check(session.selectionRect() == added, u"a click there adds it"_s);
+    check(gone(), u"they stay away while Shift is held"_s);
+    grab(u"shift-3-added");
+    shiftKey(false);
+    fade();
+    check(there(), u"Shift let go: both are back"_s);
+
+    grab(u"shift-4-back");
+
+    // The size box over the line above, a button of the toolbar with the keys.
+    if (auto* button = visualItem(bar, u"captureToolbarHelp"_s))
+        button->forceActiveFocus(Qt::TabFocusReason);
+    mouse(QEvent::MouseMove, QPointF(1000, 300), Qt::NoButton, Qt::NoModifier);
+    const QPointF overSize = middle(sizeBox);
+    mouse(QEvent::MouseMove, QPointF(1000, 200), Qt::NoButton, Qt::ShiftModifier);
+    mouse(QEvent::MouseMove, overSize, Qt::NoButton, Qt::ShiftModifier);
+    fade();
+    check(gone(), u"the pointer on the size box with Shift held: both are gone"_s);
+    check(screen.hoverAdds() && screen.hover() == lineAt(overSize), u"the line under the size box is outlined"_s);
+    grab(u"shift-5-size-box");
+    shiftKey(false);
+    fade();
+    check(there(), u"back again, the keys having been on one of the toolbar's buttons"_s);
+    check(!screen.magnifierShown(), u"the pointer is on the size box again: no magnifier over it"_s);
+    return finish(window, ok);
+}
+
 int runToolbarDrag(const QStringList& args)
 {
     using namespace capture;
@@ -2295,6 +2436,8 @@ int runCaptureTools(const QStringList& args)
     if (args.contains(u"--toolbar-drag"_s) || args.contains(u"--brush"_s) || args.contains(u"--brush-performance"_s)
         || args.contains(u"--arrow-performance"_s))
         return runToolbarDrag(args);
+    if (args.contains(u"--shift-aside"_s))
+        return runShiftAside(args);
     using namespace capture;
     using namespace capture::annot;
     const QDir out(valueAfter(args, kCaptureToolsFlag));

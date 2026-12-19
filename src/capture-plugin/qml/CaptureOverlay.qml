@@ -45,6 +45,27 @@ Window {
     function px(v) { return v * sx }
     function py(v) { return v * sy }
 
+    // The pointer on the toolbar, the style panel or the size box: with Shift
+    // held they step aside for the element under them (#776).
+    component OverTools: HoverHandler {
+        onPointChanged: if (hovered) overlay.session.mouseOverTools(overlay.screenModel.index, point.scenePosition.x, point.scenePosition.y)
+    }
+    Connections {
+        target: overlay.session
+        function onToolsAsideChanged() {
+            if (overlay.session.toolsAside) {
+                keys.forceActiveFocus() // not left on a button that is gone: Shift's release brings them back
+                return
+            }
+            // Back under the pointer: it is on them now, not on the picture (the magnifier would lie over them).
+            const at = Qt.point(overlay.px(overlay.screenModel.cursor.x), overlay.py(overlay.screenModel.cursor.y))
+            const within = (r) => at.x >= r.x && at.x < r.x + r.width && at.y >= r.y && at.y < r.y + r.height
+            if (overlay.screenModel.cursorHere && ((toolbar.visible && toolbar.visibleRects.some(within))
+                                                   || (sizeLabel.visible && within(sizeLabel))))
+                overlay.session.mouseLeft(overlay.screenModel.index)
+        }
+    }
+
     flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
     color: "black"
     title: qsTr("截图")
@@ -336,8 +357,11 @@ Window {
         readonly property AnnotateStylePanel panel: stylePanelLoader.item as AnnotateStylePanel
         readonly property AnnotateSmartHint smartHint: smartHintLoader.item as AnnotateSmartHint
         // A drawing, moving or reshaping gesture reaching the rows in view
-        // (3.5): the toolbar fades out of the way until it ends.
+        // (3.5): the toolbar fades out of the way until it ends. For an
+        // element to add under it too (CaptureSession.toolsAside).
         readonly property bool stepAside: {
+            if (overlay.session.toolsAside)
+                return true
             const m = overlay.annotation
             if (!m || !m.gestureActive)
                 return false
@@ -413,6 +437,8 @@ Window {
                 toolbar.beginMove()
             }
             onMoveBy: (dx, dy) => toolbar.moveBy(dx, dy)
+
+            OverTools { enabled: !bar.keysOpen && !bar.dragging }
         }
 
         Loader { // 智能打码's offer, loaded only when smart redact finds items
@@ -424,6 +450,8 @@ Window {
                 visible: !toolbar.panelShown && found > 0
                 x: toolbar.rowX(width)
                 y: toolbar.panelY + Math.round((toolbar.panelHeight - height) / 2 * overlay.dpr) / overlay.dpr
+
+                OverTools {}
             }
         }
 
@@ -440,6 +468,8 @@ Window {
                 annot: overlay.annotation
                 dpr: overlay.dpr
                 direction: toolbar.side === "below" ? 1 : -1
+
+                OverTools {}
             }
         }
     }
@@ -457,6 +487,12 @@ Window {
         areaWidth: overlay.width
         areaHeight: overlay.height
         avoid: toolbar.visible ? Qt.rect(toolbar.x, toolbar.y, toolbar.width, toolbar.height) : Qt.rect(0, 0, 0, 0)
+        opacity: overlay.session.toolsAside ? 0 : 1
+        enabled: !overlay.session.toolsAside
+
+        Behavior on opacity { NumberAnimation { duration: 100 } }
+
+        OverTools {}
     }
 
     Rectangle { // the magnifier: the pixels round the cursor, where it is, its colour

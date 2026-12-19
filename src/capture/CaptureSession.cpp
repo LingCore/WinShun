@@ -623,6 +623,8 @@ void CaptureSession::begin(std::vector<CaptureScreen*> screens, Windows windows)
     m_adjustShift = {};
     m_cursorScreen = -1;
     m_cursorCovered = false;
+    m_plainScreen = -1;
+    setToolsAside(false);
     m_shiftAlone = false;
     m_hoverScreen = -1;
     m_chain.clear();
@@ -939,11 +941,50 @@ void CaptureSession::modifierChanged(Qt::KeyboardModifier modifier, bool down)
 {
     if (!screenAt(m_moveScreen))
         return;
+    if (m_phase == Phase::Pressed)
+        m_moveModifiers.setFlag(modifier, down); // for the release (pointerRelease)
     if (m_phase != Phase::Adjusting
         && !(m_phase == Phase::Dragging && modifier == Qt::ShiftModifier)
-        && !(m_phase == Phase::Selected && modifier == Qt::ShiftModifier))
+        && !(m_phase == Phase::Selected && modifier == Qt::ShiftModifier)) {
+        if (modifier == Qt::ShiftModifier && !down)
+            setToolsAside(false);
         return;
+    }
+    // The mouse did not move: where it was without Shift stays.
+    const int plainScreen = m_plainScreen;
+    const QPoint plainAt = m_plainAt;
     pointerMove(m_moveScreen, m_moveAt, m_moveModifiers.setFlag(modifier, down));
+    m_plainScreen = plainScreen;
+    m_plainAt = plainAt;
+}
+
+void CaptureSession::setToolsAside(bool aside)
+{
+    if (aside == m_toolsAside)
+        return;
+    m_toolsAside = aside;
+    emit toolsAsideChanged();
+}
+
+void CaptureSession::pointerOverTools(int screen, QPoint p, Qt::KeyboardModifiers modifiers)
+{
+    if (!m_active || m_toolsAside || !screenAt(screen))
+        return;
+    if (!modifiers.testFlag(Qt::ShiftModifier)) {
+        m_plainScreen = screen;
+        m_plainAt = p;
+        return;
+    }
+    if (screen == m_plainScreen && (p - m_plainAt).manhattanLength() < dragStart(screen))
+        return;
+    const bool covered = std::exchange(m_cursorCovered, false);
+    if (m_phase != Phase::Selected || !shiftPickingAt(screen, clampTo(screen, p), modifiers)) {
+        m_cursorCovered = covered; // no element to add here: the tools stay
+        return;
+    }
+    m_shiftAlone = false; // held to pick, not for the colour's next format
+    setToolsAside(true);
+    pointerMove(screen, p, modifiers);
 }
 
 bool CaptureSession::shiftPickingAt(int screen, QPoint p, Qt::KeyboardModifiers modifiers) const
@@ -1297,6 +1338,10 @@ void CaptureSession::pointerMove(int screen, QPoint p, Qt::KeyboardModifiers mod
     m_moveScreen = screen;
     m_moveAt = p;
     m_moveModifiers = modifiers;
+    if (!modifiers.testFlag(Qt::ShiftModifier)) {
+        m_plainScreen = screen;
+        m_plainAt = p;
+    }
     m_cursorCovered = false;
     // Windows sends moves without a move too (a window shown, a timer):
     // only a real one counts as the user's input for the hints.
@@ -1416,6 +1461,8 @@ void CaptureSession::pointerMove(int screen, QPoint p, Qt::KeyboardModifiers mod
     if (moved)
         m_hintPolicy.input(hintNow()); // publish() below shows that
     publish(m_phase != Phase::Hover && m_phase != Phase::Pressed && !shiftPicking());
+    if (!modifiers.testFlag(Qt::ShiftModifier))
+        setToolsAside(false); // last: the overlay says when they come back under the pointer (mouseLeft)
 }
 
 void CaptureSession::pointerPress(int screen, QPoint p, Qt::MouseButton button, Qt::KeyboardModifiers modifiers)
@@ -1599,10 +1646,13 @@ void CaptureSession::pointerRelease(int screen, QPoint p, Qt::MouseButton button
         if (m_previous.screen >= 0) {
             m_selection = std::exchange(m_previous, {});
             m_phase = Phase::Selected;
-            if (std::exchange(m_pressShift, false))
+            if (std::exchange(m_pressShift, false)) {
                 growToElement(m_pressScreen, m_pressAt);
-            else
+                // The next one is often right beside it, where the toolbar would go now.
+                setToolsAside(m_moveModifiers.testFlag(Qt::ShiftModifier));
+            } else {
                 growTo(m_pressScreen, m_pressAt);
+            }
             break;
         }
         dropParked();
@@ -2673,9 +2723,17 @@ void CaptureSession::mouseLeft(int screen)
     // With a button held the picture keeps the mouse (and its moves) beyond its edges.
     if (!m_active || screen != m_cursorScreen || (m_phase != Phase::Hover && m_phase != Phase::Selected))
         return;
+    if (m_toolsAside)
+        return; // onto tools that are gone by now: Qt tells them of the pointer before it tells the picture
     m_cursorCovered = true;
     m_annot.pointerAt(QPoint(-1, -1));
     publish();
+}
+
+void CaptureSession::mouseOverTools(int screen, qreal x, qreal y)
+{
+    if (const CaptureScreen* s = screenAt(screen))
+        pointerOverTools(screen, QPoint(toPhysical(x, s->dpr()), toPhysical(y, s->dpr())), QGuiApplication::keyboardModifiers());
 }
 
 void CaptureSession::wheeled(int screen, qreal x, qreal y, int angleDeltaY, int angleDeltaX, int modifiers)

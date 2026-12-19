@@ -399,6 +399,9 @@ winshun_test(tst_capture SOURCES capture/CaptureSession.cpp capture/AnnotationMo
 # Space-hold-to-move gestures in CaptureSession (selection drag, resize, annotations).
 winshun_test(tst_capturespace SOURCES capture/CaptureSession.cpp capture/AnnotationModel.cpp LIBRARIES wscapture Qt6::Qml)
 
+# Elements added to the selection with Shift held, the toolbar out of their way (GitHub #776).
+winshun_test(tst_captureshift SOURCES capture/CaptureSession.cpp capture/AnnotationModel.cpp LIBRARIES wscapture Qt6::Qml)
+
 # The Band-2 UIAccess capture surface protocol and plugin-side bridge.
 winshun_test(tst_capturesurface
     SOURCES capture/CaptureSurfaceBridge.cpp capture/CaptureSurfaceBridge.h
