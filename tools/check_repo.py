@@ -552,6 +552,17 @@ def qml_processes_collect_at_once(repo):
             yield f, 1, "call ws::qmlruntime::prepare() (QmlRuntime.h) before the engine is made"
 
 
+@rule
+def small_canvases_hold_no_graphics_device(repo):
+    """a Direct2D canvas in ordinary memory (a DC or WIC render target) is drawn by the processor, not on a Direct3D device of its own"""
+    for f in repo.under("src/", ".cpp", ".h"):
+        code = without_comments(repo.text(f))
+        if not re.search(r"\bCreate(?:DC|WicBitmap)RenderTarget\s*\(", code):
+            continue
+        for m in re.finditer(r"\bRenderTargetProperties\s*\((?!\s*D2D1_RENDER_TARGET_TYPE_SOFTWARE\b)", code):
+            yield f, line_of(code, m.start()), "D2D1_RENDER_TARGET_TYPE_SOFTWARE: faster for a picture fetched back each frame, and a device costs memory, threads and 65 wake-ups a second while idle"
+
+
 def check(repo) -> list[str]:
     found = []
     for name, function in RULES.items():

@@ -1754,7 +1754,14 @@ struct SearchBox::Impl {
         }
         oldBitmap = ::SelectObject(memory, bitmap);
         bitmapSize = size;
-        const D2D1_RENDER_TARGET_PROPERTIES properties = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
+        // Drawn by the processor: the picture goes to the taskbar through
+        // ordinary memory (UpdateLayeredWindow), so the graphics card's had to
+        // be fetched back each frame. This small, that was the slower way (0.9
+        // ms a frame against 0.25, the first 200 ms against 33), and for it
+        // the box held a Direct3D device of its own for as long as it was on
+        // the taskbar: 14 MB, 7 threads, one of them NVIDIA's that wakes 65
+        // times a second for each device there is, drawing or not.
+        const D2D1_RENDER_TARGET_PROPERTIES properties = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE,
             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96);
         if (FAILED(d2d->CreateDCRenderTarget(&properties, &renderTarget))) {
             releaseSurface();

@@ -48,6 +48,10 @@ BROKEN = {
     "key-event-names-exist": [{"src/app/qml/A.qml": "Item { Keys.onPressed: event => go(event.nativeVirtualKey) }"}],
     "views-outlive-no-text": [{"src/app/A.cpp": "const std::wstring_view host = unc::host(path.toStdWString());"}, {"src/app/A.cpp": "std::string_view name(text.toUtf8());"}],
     "qml-processes-collect-at-once": [{"src/x-plugin/XMain.cpp": "QGuiApplication app(argc, argv); QQmlApplicationEngine engine;"}],
+    "small-canvases-hold-no-graphics-device": [
+        {"src/app/A.cpp": "const auto p = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT, f);\nd2d->CreateDCRenderTarget(&p, &t);"},
+        {"src/app/A.cpp": "const auto p = D2D1::RenderTargetProperties();\nd2d->CreateDCRenderTarget(&p, &t);"},
+    ],
 }
 
 FINE = {
@@ -66,6 +70,8 @@ FINE = {
     "white-stands-on-the-deep-accent": {"src/app/qml/A.qml": "Rectangle {\n  color: on ? Theme.accentFill : Theme.control\n  Text { color: Theme.accentText }\n}"},
     "qml-lines-do-not-run-together": {"src/app/qml/A.qml": "Item {\n  property var a: [\n    [1, 2],\n    [3, 4]\n  ]\n}"},
     "colours-come-from-the-theme": {"src/app/qml/themes/new/Look.qml": 'Item { property color a: "#112233" }'},
+    "small-canvases-hold-no-graphics-device": {"src/app/A.cpp": "const auto p = D2D1::RenderTargetProperties(\n    D2D1_RENDER_TARGET_TYPE_SOFTWARE, f);\nd2d->CreateDCRenderTarget(&p, &t);",
+                                               "src/app/B.cpp": "d2d->CreateHwndRenderTarget(D2D1::RenderTargetProperties(), w, &t);"},
     "theme-names-exist": {"src/app/qml/Theme.qml": "QtObject {\n  property list<real> sizes: []\n  function tok(name: string, fallback: var): var {}\n}",
                           "src/app/qml/A.qml": "Item {\n  width: Theme.tok(\"checkSize\", 18) + Theme.sizes[0]\n  // Theme.gone\n}"},
 }
