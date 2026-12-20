@@ -4281,8 +4281,8 @@
         </translation>
     </message>
     <message>
-        <source>每一个作品，都是认真生活留下的痕迹</source>
-        <translation>Каждая работа — это след жизни, прожитой с заботой</translation>
+        <source>怀一腔热忱赴生活，留几分温情暖人间</source>
+        <translation>Жить с горячим сердцем и оставлять в мире частичку тепла</translation>
     </message>
     <message>
         <source>作者</source>

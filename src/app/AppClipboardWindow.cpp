@@ -23,6 +23,7 @@
 #include "Secrets.h"
 #include "ShortcutAgain.h"
 #include "SettingsEditor.h"
+#include "SystemTheme.h"
 #include "TextField.h"
 #include "TriggerJournal.h"
 #include "Unc.h"
@@ -229,6 +230,7 @@ void App::showClipboard()
     m_pendingSettings.reset();
     if (!m_clipWindow && !createClipWindow())
         return;
+    SystemTheme::refreshSeasonalDate();
     reconcileScreenScale("clipboard");
     m_idleTrim->used(); // it never takes the focus, which would tell IdleTrim
     // Digits that are Win顺's own shortcuts stay so (KeyRouter passes them

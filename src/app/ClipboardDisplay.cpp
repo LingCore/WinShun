@@ -388,7 +388,7 @@ void ClipboardDisplay::synchronize()
         {u"room"_s, m_placement->room()}, {u"above"_s, m_placement->above()},
         {u"dark"_s, QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark},
         {u"uiSize"_s, SystemTheme::uiSize()}, {u"language"_s, QLocale().name()},
-        {u"rounded"_s, win::roundedCorners()}, {u"uiStyle"_s, SystemTheme::uiStyle()}, {u"backdrop"_s, SystemTheme::backdrop()},
+        {u"rounded"_s, win::roundedCorners()}, {u"uiStyle"_s, SystemTheme::uiStyle()}, {u"seasonalMode"_s, SystemTheme::seasonalMode()}, {u"seasonalFullTheme"_s, SystemTheme::seasonalFullTheme()}, {u"backdrop"_s, SystemTheme::backdrop()},
         {u"glassTransparency"_s, SystemTheme::glassTransparency()}, {u"glassClarity"_s, SystemTheme::glassClarity()},
         {u"hoverTips"_s, SystemTheme::hoverTips()}, {u"hoverTipsInterface"_s, SystemTheme::hoverTipsInterface()},
         {u"hoverTipsActions"_s, SystemTheme::hoverTipsActions()}, {u"hoverTipsPaths"_s, SystemTheme::hoverTipsPaths()}});

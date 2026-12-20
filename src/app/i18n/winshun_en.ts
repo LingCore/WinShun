@@ -4270,8 +4270,8 @@
         </translation>
     </message>
     <message>
-        <source>每一个作品，都是认真生活留下的痕迹</source>
-        <translation>Every work is a trace of a life lived with care</translation>
+        <source>怀一腔热忱赴生活，留几分温情暖人间</source>
+        <translation>Live with a full heart, leave the world a little warmer</translation>
     </message>
     <message>
         <source>作者</source>

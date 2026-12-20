@@ -345,7 +345,7 @@ Flickable {
         }
         Text {
             topPadding: 2
-            text: qsTr("每一个作品，都是认真生活留下的痕迹")
+            text: qsTr("怀一腔热忱赴生活，留几分温情暖人间")
             color: WarmPalette.inkSoft
             font.pixelSize: Theme.fontBody
         }

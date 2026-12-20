@@ -639,6 +639,16 @@ std::vector<Entry> buildCatalog()
             {u"brand"_s, u"Win顺's brand colours"_s, QT_TRANSLATE_NOOP("AiSettings", "品牌色彩")},
             {u"tactile"_s, u"raised keys, light depth"_s, QT_TRANSLATE_NOOP("AiSettings", "轻拟物质感")},
             {u"liquid"_s, u"liquid glass, Acrylic backdrop, clear highlights"_s, QT_TRANSLATE_NOOP("AiSettings", "液态玻璃")}}));
+    add(choice({"Appearance/SeasonalTheme", QT_TRANSLATE_NOOP("AiSettings", "节日装饰"), "appearance", -1,
+                   "Subtle Christmas and Spring Festival search-bar mascot and festive logo overlays; auto enables them during holiday windows only."},
+        &Settings::seasonalTheme,
+        {{u"auto"_s, u"automatic during Christmas and Spring Festival"_s, QT_TRANSLATE_NOOP("AiSettings", "自动")},
+            {u"off"_s, u"never show seasonal decorations"_s, QT_TRANSLATE_NOOP("AiSettings", "关闭")},
+            {u"christmas"_s, u"preview Christmas decorations"_s, QT_TRANSLATE_NOOP("AiSettings", "圣诞节")},
+            {u"spring"_s, u"preview Spring Festival decorations"_s, QT_TRANSLATE_NOOP("AiSettings", "春节")}}));
+    add(boolean({"Appearance/SeasonalFullTheme", QT_TRANSLATE_NOOP("AiSettings", "完整节日主题"), "appearance", -1,
+                    "Switch the full window palette to the warm Christmas or Spring Festival theme during active holiday windows, restoring the normal style afterward."},
+        &Settings::seasonalFullTheme));
     add(integer({"Appearance/GlassTransparency", QT_TRANSLATE_NOOP("AiSettings", "透明程度"), "appearance", -1,
                     "Liquid glass transparency of the whole window, search row and status bar included. 50 is the theme default; higher reveals more background. Requires transparency on."},
         &Settings::glassTransparency, 0, 100));

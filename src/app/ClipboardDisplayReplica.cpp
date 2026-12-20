@@ -257,6 +257,8 @@ void DisplayReplica::applyState(const QJsonObject& object)
     SystemTheme::setUiSize(object.value(u"uiSize"_s).toString());
     SystemTheme::setRoundedCorners(object.value(u"rounded"_s).toBool(true));
     SystemTheme::setUiStyle(object.value(u"uiStyle"_s).toString());
+    SystemTheme::setSeasonalMode(object.value(u"seasonalMode"_s).toString(u"off"_s));
+    SystemTheme::setSeasonalFullTheme(object.value(u"seasonalFullTheme"_s).toBool(false));
     SystemTheme::setGlassAppearance(object.value(u"glassTransparency"_s).toInt(50), object.value(u"glassClarity"_s).toInt(50));
     SystemTheme::setBackdropOn(object.value(u"backdrop"_s).toBool());
     SystemTheme::setHoverTips(object.value(u"hoverTips"_s).toBool(true));
