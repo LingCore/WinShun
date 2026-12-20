@@ -314,7 +314,14 @@ bool checkContentPane(QQmlEngine* qml, const QDir& output)
         };
         const auto clickAt = [&](const QString& name, bool twice) {
             auto* item = named(window->contentItem(), name);
-            if (!item) return false;
+            if (!item || !list) return false;
+            // Past the list's end a separator lies under the pane, whose buttons would take the click (its layout's
+            // did, now and then: the path column is as wide as this run's temporary folder is long).
+            const qreal past = item->mapToItem(list, QPointF(item->width(), 0)).x() - list->width();
+            if (past > 0) {
+                list->setProperty("contentX", list->property("contentX").toReal() + past);
+                wait(30);
+            }
             const QPointF at = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
             const auto send = [&](QEvent::Type type, Qt::MouseButtons held) {
                 QMouseEvent event(type, at, window->mapToGlobal(at), Qt::LeftButton, held, {});
@@ -328,7 +335,8 @@ bool checkContentPane(QQmlEngine* qml, const QDir& output)
                 send(QEvent::MouseButtonRelease, {});
             }
             wait(80);
-            return true;
+            list->setProperty("contentX", 0);
+            return pane->layout() == u"right";
         };
         const auto allPathsWhole = [&] {
             auto* rows = list ? list->property("contentItem").value<QQuickItem*>() : nullptr;
@@ -407,7 +415,9 @@ bool checkContentPane(QQmlEngine* qml, const QDir& output)
         return narrowHeader && narrowHeader->isVisible() && list && list->width() >= 180 && list->width() < 280;
     }));
     if (auto* list = named(window->contentItem(), u"panelResultList"_s)) // 2026-12-19: failed while the screen was locked or off
-        qInfo() << "narrow list:" << list->width() << "wide in a window of" << window->size() << "at" << window->devicePixelRatio();
+        qInfo() << "narrow list:" << list->width() << "wide in a window of" << window->size() << "at" << window->devicePixelRatio()
+                << "scope" << launcher.scope() << "pane open" << pane->opened() << "focused" << pane->focused() << pane->layout()
+                << "preview open" << launcher.panelPreviewOpen();
     check(u"narrow_list_screenshot"_s, snap(u"narrow-list"_s));
     pane->setLayout(u"bottom"_s);
     pane->setPreferredHeight(360);
