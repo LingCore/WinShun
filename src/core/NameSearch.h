@@ -168,6 +168,13 @@ NameSearchOutput searchNames(const FileIndex& index, const NameMatcher& matcher,
 // Caller holds index.readLock() or index.longReadLock().
 bool warmSearchAccel(const FileIndex& index, WorkerPool& pool = WorkerPool::sharedNamesPool());
 
+// For tests: the distinct-name pass with an explicit limit (0 = unlimited;
+// search() derives it as max(distinctNames / 4, 4096)). Returns the number of
+// matched names held; overLimit says the pass stopped past maxMatches without
+// materializing the result vector.
+std::size_t matchDistinctNamesAccelForTest(const FileIndex& index, const NameMatcher& matcher, std::size_t maxMatches,
+    WorkerPool& pool, bool& overLimit);
+
 struct NewestOptions {
     std::size_t limit = 5;
     // The folders those files are in instead, each once (a folder's own time

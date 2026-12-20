@@ -643,18 +643,64 @@ std::shared_ptr<NameMatchCache> acquireNameMatchCache(const FileIndex& index)
     return std::static_pointer_cast<NameMatchCache>(index.searchCache());
 }
 
+struct DistinctNameMatchResult {
+    std::shared_ptr<const std::vector<std::uint32_t>> names;
+    bool cancelled = false;
+    bool overLimit = false;
+};
+
+struct MatchBudget {
+    std::size_t limit = 0; // 0 = unlimited
+    std::size_t flushStep = 0;
+    std::atomic<std::size_t> count {0};
+    char pad[64] {}; // keep read-mostly `exceeded` off `count`'s cache line
+    std::atomic<bool> exceeded {false};
+
+    explicit MatchBudget(std::size_t maxMatches) noexcept
+        : limit(maxMatches)
+        , flushStep(maxMatches > 0 ? std::clamp<std::size_t>(maxMatches / 32, 1, 256) : 0)
+    {
+    }
+
+    bool isExceeded() const noexcept
+    {
+        return limit > 0 && exceeded.load(std::memory_order_relaxed);
+    }
+
+    bool add(std::size_t n) noexcept
+    {
+        if (limit == 0 || n == 0)
+            return true;
+        if (exceeded.load(std::memory_order_relaxed))
+            return false;
+        if (count.fetch_add(n, std::memory_order_relaxed) + n > limit) {
+            exceeded.store(true, std::memory_order_relaxed);
+            return false;
+        }
+        return true;
+    }
+};
+
 // Pass 1 using SearchAccel: returns packed NameIds (bit 31 = FuzzyOnly) for all
-// matching distinct names in `accel`, or nullopt if cancelled.
-std::optional<std::shared_ptr<const std::vector<std::uint32_t>>> matchDistinctNamesAccel(const FileIndex& index,
+// matching distinct names in `accel`, cancelled=true if cancelled, or
+// overLimit=true (with null names) when matched names exceed maxMatches (>0).
+// When bounded, scans stop mid-chunk/mid-pass once the budget is exceeded so
+// the caller can fall back to EntryScan without scanning or holding the rest.
+// Note: multi-term / pinyin+initials chunk-stream queries count pre-dedup hits
+// against maxMatches, which is a safe conservative upper bound for fallback.
+DistinctNameMatchResult matchDistinctNamesAccel(const FileIndex& index,
     const std::shared_ptr<const SearchAccel>& accel, const NameMatcher& matcher, WorkerPool& pool,
-    const std::function<bool()>& isCancelled)
+    const std::function<bool()>& isCancelled, std::size_t maxMatches)
 {
     const auto cache = acquireNameMatchCache(index);
     const NameMatcher::CacheSignature sig = matcher.cacheSignature();
 
     // 1. Exact cache hit (instant on sort/filter/limit change or backspace).
-    if (auto exact = cache->findExact(accel, sig))
-        return exact;
+    if (auto exact = cache->findExact(accel, sig)) {
+        if (maxMatches > 0 && exact->size() > maxMatches)
+            return {.overLimit = true};
+        return {.names = std::move(exact)};
+    }
 
     const auto packId = [](std::uint32_t nid, NameMatcher::NameCandidate kind) noexcept -> std::uint32_t {
         return kind == NameMatcher::NameCandidate::FuzzyOnly ? (nid | NameMatchCache::kFuzzyFlag) : nid;
@@ -672,43 +718,65 @@ std::optional<std::shared_ptr<const std::vector<std::uint32_t>>> matchDistinctNa
                 bool han = false;
                 const std::string_view nm = index.nameWithTraits(accel->nameOffsets[nid], extLen, han);
                 const auto kind = matcher.classifyName(nm, extLen, han);
-                if (kind != NameMatcher::NameCandidate::None)
+                if (kind != NameMatcher::NameCandidate::None) {
+                    if (maxMatches > 0 && out->size() >= maxMatches)
+                        return {.overLimit = true};
                     out->push_back(packId(nid, kind));
+                }
             }
         } else {
             const std::size_t block = 2048;
             const std::size_t batches = (n + block - 1) / block;
             std::vector<std::vector<std::uint32_t>> local(batches);
             std::atomic<bool> cancelled {false};
+            MatchBudget budget(maxMatches > 0 && n > maxMatches ? maxMatches : 0);
             pool.parallelFor(batches, [&](std::size_t b) {
                 if (cancelled.load(std::memory_order_relaxed) || (isCancelled && isCancelled())) {
                     cancelled.store(true, std::memory_order_relaxed);
                     return;
                 }
+                if (budget.isExceeded())
+                    return;
                 const std::size_t from = b * block;
                 const std::size_t to = std::min(n, from + block);
                 std::vector<std::uint32_t>& dst = local[b];
+                std::size_t pending = 0;
                 for (std::size_t i = from; i < to; ++i) {
+                    if (budget.isExceeded())
+                        break;
                     const std::uint32_t nid = (*parent)[i] & NameMatchCache::kNameMask;
                     std::size_t extLen = 0;
                     bool han = false;
                     const std::string_view nm = index.nameWithTraits(accel->nameOffsets[nid], extLen, han);
                     const auto kind = matcher.classifyName(nm, extLen, han);
-                    if (kind != NameMatcher::NameCandidate::None)
+                    if (kind != NameMatcher::NameCandidate::None) {
                         dst.push_back(packId(nid, kind));
+                        if (budget.flushStep && ++pending >= budget.flushStep) {
+                            const std::size_t k = pending;
+                            pending = 0;
+                            if (!budget.add(k))
+                                break;
+                        }
+                    }
                 }
+                if (pending > 0)
+                    budget.add(pending);
             });
             if (cancelled.load())
-                return std::nullopt;
+                return {.cancelled = true};
+            if (budget.isExceeded())
+                return {.overLimit = true};
             std::size_t total = 0;
             for (const auto& v : local)
                 total += v.size();
+            if (maxMatches > 0 && total > maxMatches)
+                return {.overLimit = true};
             out->reserve(total);
             for (const auto& v : local)
                 out->insert(out->end(), v.begin(), v.end());
         }
         cache->store(accel, sig, out);
-        return out;
+        return {.names = std::move(out)};
     }
 
     // 3. Extension bucket fast path (ext:pdf, *.pdf, ext:docx 合同, report*.pdf).
@@ -724,16 +792,23 @@ std::optional<std::shared_ptr<const std::vector<std::uint32_t>>> matchDistinctNa
                 totalCand += span.size();
             }
         }
-        auto out = std::make_shared<std::vector<std::uint32_t>>();
         if (totalCand == 0) {
+            auto out = std::make_shared<std::vector<std::uint32_t>>();
             cache->store(accel, sig, out);
-            return out;
+            return {.names = std::move(out)};
         }
         if (extPath.decides) {
+            if (maxMatches > 0 && totalCand > maxMatches)
+                return {.overLimit = true};
+            auto out = std::make_shared<std::vector<std::uint32_t>>();
             out->reserve(totalCand);
             for (const auto span : buckets)
                 out->insert(out->end(), span.begin(), span.end());
-        } else if (totalCand <= 4096) {
+            cache->store(accel, sig, out);
+            return {.names = std::move(out)};
+        }
+        auto out = std::make_shared<std::vector<std::uint32_t>>();
+        if (totalCand <= 4096) {
             out->reserve(std::min<std::size_t>(totalCand, 512));
             for (const auto span : buckets) {
                 for (const std::uint32_t nid : span) {
@@ -741,49 +816,77 @@ std::optional<std::shared_ptr<const std::vector<std::uint32_t>>> matchDistinctNa
                     bool han = false;
                     const std::string_view nm = index.nameWithTraits(accel->nameOffsets[nid], extLen, han);
                     const auto kind = matcher.classifyName(nm, extLen, han);
-                    if (kind != NameMatcher::NameCandidate::None)
+                    if (kind != NameMatcher::NameCandidate::None) {
+                        if (maxMatches > 0 && out->size() >= maxMatches)
+                            return {.overLimit = true};
                         out->push_back(packId(nid, kind));
+                    }
                 }
             }
         } else {
-            // Flatten candidates and classify in parallel.
+            // Classify candidates in parallel (avoid flattening when there is a single bucket).
             std::vector<std::uint32_t> flat;
-            flat.reserve(totalCand);
-            for (const auto span : buckets)
-                flat.insert(flat.end(), span.begin(), span.end());
+            std::span<const std::uint32_t> candSpan;
+            if (buckets.size() == 1) {
+                candSpan = buckets[0];
+            } else {
+                flat.reserve(totalCand);
+                for (const auto span : buckets)
+                    flat.insert(flat.end(), span.begin(), span.end());
+                candSpan = flat;
+            }
             const std::size_t block = 2048;
             const std::size_t batches = (totalCand + block - 1) / block;
             std::vector<std::vector<std::uint32_t>> local(batches);
             std::atomic<bool> cancelled {false};
+            MatchBudget budget(maxMatches > 0 && totalCand > maxMatches ? maxMatches : 0);
             pool.parallelFor(batches, [&](std::size_t b) {
                 if (cancelled.load(std::memory_order_relaxed) || (isCancelled && isCancelled())) {
                     cancelled.store(true, std::memory_order_relaxed);
                     return;
                 }
+                if (budget.isExceeded())
+                    return;
                 const std::size_t from = b * block;
                 const std::size_t to = std::min(totalCand, from + block);
                 std::vector<std::uint32_t>& dst = local[b];
+                std::size_t pending = 0;
                 for (std::size_t i = from; i < to; ++i) {
-                    const std::uint32_t nid = flat[i];
+                    if (budget.isExceeded())
+                        break;
+                    const std::uint32_t nid = candSpan[i];
                     std::size_t extLen = 0;
                     bool han = false;
                     const std::string_view nm = index.nameWithTraits(accel->nameOffsets[nid], extLen, han);
                     const auto kind = matcher.classifyName(nm, extLen, han);
-                    if (kind != NameMatcher::NameCandidate::None)
+                    if (kind != NameMatcher::NameCandidate::None) {
                         dst.push_back(packId(nid, kind));
+                        if (budget.flushStep && ++pending >= budget.flushStep) {
+                            const std::size_t k = pending;
+                            pending = 0;
+                            if (!budget.add(k))
+                                break;
+                        }
+                    }
                 }
+                if (pending > 0)
+                    budget.add(pending);
             });
             if (cancelled.load())
-                return std::nullopt;
+                return {.cancelled = true};
+            if (budget.isExceeded())
+                return {.overLimit = true};
             std::size_t total = 0;
             for (const auto& v : local)
                 total += v.size();
+            if (maxMatches > 0 && total > maxMatches)
+                return {.overLimit = true};
             out->reserve(total);
             for (const auto& v : local)
                 out->insert(out->end(), v.begin(), v.end());
         }
         cache->store(accel, sig, out);
-        return out;
+        return {.names = std::move(out)};
     }
 
     // 4. Contiguous chunk-stream AVX2 scan + Han pinyin bitmask + program initials subset.
@@ -795,6 +898,7 @@ std::optional<std::shared_ptr<const std::vector<std::uint32_t>>> matchDistinctNa
         const std::size_t chunks = accel->indexedNameChunks;
         std::vector<std::vector<std::uint32_t>> chunkHits(chunks);
         std::atomic<bool> cancelled {false};
+        MatchBudget budget(maxMatches);
 
         struct ChunkScanCtx {
             const SearchAccel* accel;
@@ -805,9 +909,13 @@ std::optional<std::shared_ptr<const std::vector<std::uint32_t>>> matchDistinctNa
             bool decides;
             std::uint32_t lastValidId;
             std::vector<std::uint32_t>* out;
+            MatchBudget* budget;
+            std::size_t pending;
         };
         const auto onHit = [](std::uint32_t pos, void* raw) noexcept -> bool {
             auto* ctx = static_cast<ChunkScanCtx*>(raw);
+            if (ctx->budget->isExceeded())
+                return false;
             const std::uint32_t nid = ctx->accel->locateInChunk(ctx->chunk, pos);
             if (nid == SearchAccel::kNoName || nid == ctx->lastValidId)
                 return true;
@@ -818,13 +926,23 @@ std::optional<std::shared_ptr<const std::vector<std::uint32_t>>> matchDistinctNa
             if (pos < textStart || pos + ctx->termLen > textStart + nm.size())
                 return true; // match overlapped record header or crossed into next record
             ctx->lastValidId = nid;
+            bool pushed = false;
             if (ctx->decides) {
                 ctx->out->push_back(nid);
+                pushed = true;
             } else {
                 const auto traits = static_cast<unsigned char>(nm.data()[-1]);
                 const auto kind = ctx->matcher->classifyName(nm, traits & 0x7Fu, (traits & 0x80u) != 0);
-                if (kind != NameMatcher::NameCandidate::None)
+                if (kind != NameMatcher::NameCandidate::None) {
                     ctx->out->push_back(kind == NameMatcher::NameCandidate::FuzzyOnly ? (nid | NameMatchCache::kFuzzyFlag) : nid);
+                    pushed = true;
+                }
+            }
+            if (pushed && ctx->budget->flushStep && ++ctx->pending >= ctx->budget->flushStep) {
+                const std::size_t k = ctx->pending;
+                ctx->pending = 0;
+                if (!ctx->budget->add(k))
+                    return false;
             }
             return true;
         };
@@ -834,18 +952,27 @@ std::optional<std::shared_ptr<const std::vector<std::uint32_t>>> matchDistinctNa
                 cancelled.store(true, std::memory_order_relaxed);
                 return;
             }
+            if (budget.isExceeded())
+                return;
             const std::uint32_t used = accel->chunkUsedBytes[c];
             if (used == 0)
                 return;
             const char* const base = index.nameChunkData(c);
             std::vector<std::uint32_t>& dst = chunkHits[c];
             for (const NameMatcher::LiteralTermRef& term : litPath.terms) {
-                ChunkScanCtx ctx {accel.get(), &matcher, base, c, term.text.size(), litPath.decides, SearchAccel::kNoName, &dst};
+                if (budget.isExceeded())
+                    break;
+                ChunkScanCtx ctx {accel.get(), &matcher, base, c, term.text.size(), litPath.decides,
+                    SearchAccel::kNoName, &dst, &budget, 0};
                 text::scanFoldedPaddedChunk(base, used, term.text, onHit, &ctx);
+                if (ctx.pending > 0 && !budget.add(ctx.pending))
+                    break;
             }
         });
         if (cancelled.load())
-            return std::nullopt;
+            return {.cancelled = true};
+        if (budget.isExceeded())
+            return {.overLimit = true};
 
         const bool anyPinyin = !accel->hanNames.empty()
             && std::ranges::any_of(litPath.terms, [](const NameMatcher::LiteralTermRef& t) { return t.pinyin != nullptr; });
@@ -863,11 +990,16 @@ std::optional<std::shared_ptr<const std::vector<std::uint32_t>>> matchDistinctNa
                     cancelled.store(true, std::memory_order_relaxed);
                     return;
                 }
+                if (budget.isExceeded())
+                    return;
                 const std::size_t from = b * kHanBlock;
                 const std::size_t to = std::min(hanCount, from + kHanBlock);
                 std::vector<std::uint32_t>& dst = hanHits[b];
                 const SearchAccel::HanName* const hans = accel->hanNames.data();
+                std::size_t pending = 0;
                 for (std::size_t i = from; i < to; ++i) {
+                    if (budget.isExceeded())
+                        break;
                     const SearchAccel::HanName& h = hans[i];
                     bool maskHit = false;
                     for (const NameMatcher::LiteralTermRef& term : litPath.terms) {
@@ -889,17 +1021,31 @@ std::optional<std::shared_ptr<const std::vector<std::uint32_t>>> matchDistinctNa
                     }
                     if (!matchedPinyin)
                         continue;
+                    bool pushed = false;
                     if (litPath.decides) {
                         dst.push_back(h.nameId);
+                        pushed = true;
                     } else {
                         const auto kind = matcher.classifyName(nm, extLen, true);
-                        if (kind != NameMatcher::NameCandidate::None)
+                        if (kind != NameMatcher::NameCandidate::None) {
                             dst.push_back(packId(h.nameId, kind));
+                            pushed = true;
+                        }
+                    }
+                    if (pushed && budget.flushStep && ++pending >= budget.flushStep) {
+                        const std::size_t k = pending;
+                        pending = 0;
+                        if (!budget.add(k))
+                            break;
                     }
                 }
+                if (pending > 0)
+                    budget.add(pending);
             });
             if (cancelled.load())
-                return std::nullopt;
+                return {.cancelled = true};
+            if (budget.isExceeded())
+                return {.overLimit = true};
         }
 
         std::vector<std::uint32_t> progHits;
@@ -920,13 +1066,19 @@ std::optional<std::shared_ptr<const std::vector<std::uint32_t>>> matchDistinctNa
                     }
                     if (!matchedInit)
                         continue;
+                    bool pushed = false;
                     if (litPath.decides) {
                         progHits.push_back(nid);
+                        pushed = true;
                     } else {
                         const auto kind = matcher.classifyName(nm, extLen, han);
-                        if (kind != NameMatcher::NameCandidate::None)
+                        if (kind != NameMatcher::NameCandidate::None) {
                             progHits.push_back(packId(nid, kind));
+                            pushed = true;
+                        }
                     }
+                    if (pushed && !budget.add(1))
+                        return {.overLimit = true};
                 }
             } else {
                 constexpr std::size_t kProgBlock = 4096;
@@ -937,10 +1089,15 @@ std::optional<std::shared_ptr<const std::vector<std::uint32_t>>> matchDistinctNa
                         cancelled.store(true, std::memory_order_relaxed);
                         return;
                     }
+                    if (budget.isExceeded())
+                        return;
                     const std::size_t from = b * kProgBlock;
                     const std::size_t to = std::min(progCount, from + kProgBlock);
                     std::vector<std::uint32_t>& dst = localProg[b];
+                    std::size_t pending = 0;
                     for (std::size_t i = from; i < to; ++i) {
+                        if (budget.isExceeded())
+                            break;
                         const std::uint32_t nid = accel->programNames[i];
                         std::size_t extLen = 0;
                         bool han = false;
@@ -955,17 +1112,31 @@ std::optional<std::shared_ptr<const std::vector<std::uint32_t>>> matchDistinctNa
                         }
                         if (!matchedInit)
                             continue;
+                        bool pushed = false;
                         if (litPath.decides) {
                             dst.push_back(nid);
+                            pushed = true;
                         } else {
                             const auto kind = matcher.classifyName(nm, extLen, han);
-                            if (kind != NameMatcher::NameCandidate::None)
+                            if (kind != NameMatcher::NameCandidate::None) {
                                 dst.push_back(packId(nid, kind));
+                                pushed = true;
+                            }
+                        }
+                        if (pushed && budget.flushStep && ++pending >= budget.flushStep) {
+                            const std::size_t k = pending;
+                            pending = 0;
+                            if (!budget.add(k))
+                                break;
                         }
                     }
+                    if (pending > 0)
+                        budget.add(pending);
                 });
                 if (cancelled.load())
-                    return std::nullopt;
+                    return {.cancelled = true};
+                if (budget.isExceeded())
+                    return {.overLimit = true};
                 for (const auto& v : localProg)
                     progHits.insert(progHits.end(), v.begin(), v.end());
             }
@@ -976,6 +1147,8 @@ std::optional<std::shared_ptr<const std::vector<std::uint32_t>>> matchDistinctNa
             total += v.size();
         for (const auto& v : hanHits)
             total += v.size();
+        if (maxMatches > 0 && total > maxMatches)
+            return {.overLimit = true};
         auto out = std::make_shared<std::vector<std::uint32_t>>();
         out->reserve(total);
         for (const auto& v : chunkHits)
@@ -990,7 +1163,7 @@ std::optional<std::shared_ptr<const std::vector<std::uint32_t>>> matchDistinctNa
             out->erase(std::unique(out->begin(), out->end()), out->end());
         }
         cache->store(accel, sig, out);
-        return out;
+        return {.names = std::move(out)};
     }
 
     // 5. General parallel name scan over indexed chunks (1-char queries like "a",
@@ -998,11 +1171,14 @@ std::optional<std::shared_ptr<const std::vector<std::uint32_t>>> matchDistinctNa
     const std::size_t chunks = accel->indexedNameChunks;
     std::vector<std::vector<std::uint32_t>> chunkHits(chunks);
     std::atomic<bool> cancelled {false};
+    MatchBudget budget(maxMatches);
     pool.parallelFor(chunks, [&](std::size_t c) {
         if (cancelled.load(std::memory_order_relaxed) || (isCancelled && isCancelled())) {
             cancelled.store(true, std::memory_order_relaxed);
             return;
         }
+        if (budget.isExceeded())
+            return;
         const std::uint32_t used = accel->chunkUsedBytes[c];
         if (used == 0)
             return;
@@ -1010,27 +1186,43 @@ std::optional<std::shared_ptr<const std::vector<std::uint32_t>>> matchDistinctNa
         std::uint32_t nid = accel->chunkFirstName[c];
         std::vector<std::uint32_t>& dst = chunkHits[c];
         std::size_t at = 0;
+        std::size_t pending = 0;
         while (at < used && base[at] != 0) {
+            if (budget.isExceeded())
+                break;
             const std::string_view nm = FileIndex::storedNameView(base + at);
             const auto traits = static_cast<unsigned char>(nm.data()[-1]);
             const auto kind = matcher.classifyName(nm, traits & 0x7Fu, (traits & 0x80u) != 0);
-            if (kind != NameMatcher::NameCandidate::None)
+            if (kind != NameMatcher::NameCandidate::None) {
                 dst.push_back(packId(nid, kind));
+                if (budget.flushStep && ++pending >= budget.flushStep) {
+                    const std::size_t k = pending;
+                    pending = 0;
+                    if (!budget.add(k))
+                        break;
+                }
+            }
             ++nid;
             at = static_cast<std::size_t>(nm.data() + nm.size() - base);
         }
+        if (pending > 0)
+            budget.add(pending);
     });
     if (cancelled.load())
-        return std::nullopt;
+        return {.cancelled = true};
+    if (budget.isExceeded())
+        return {.overLimit = true};
     std::size_t total = 0;
     for (const auto& v : chunkHits)
         total += v.size();
+    if (maxMatches > 0 && total > maxMatches)
+        return {.overLimit = true};
     auto out = std::make_shared<std::vector<std::uint32_t>>();
     out->reserve(total);
     for (const auto& v : chunkHits)
         out->insert(out->end(), v.begin(), v.end());
     cache->store(accel, sig, out);
-    return out;
+    return {.names = std::move(out)};
 }
 
 // The best `limit` of `hits`, best first. Picked, then only those sorted:
@@ -1332,16 +1524,18 @@ NameSearchOutput search(const FileIndex& index, const NameMatcher& matcher, cons
     if (matcher.filtersNames() && !denseSingleByte && index.accelEligible()) {
         std::vector<EntryId> moved;
         if (const auto accel = acquireSearchAccel(index, pool, moved)) {
-            const auto matchedNamesOpt = matchDistinctNamesAccel(index, accel, matcher, pool, isCancelled);
-            if (!matchedNamesOpt) {
+            const std::size_t maxMatched = std::max<std::size_t>(accel->distinctNames / 4, 4096);
+            const DistinctNameMatchResult matched
+                = matchDistinctNamesAccel(index, accel, matcher, pool, isCancelled, maxMatched);
+            if (matched.cancelled) {
                 output.cancelled = true;
                 return output;
             }
-            const auto& matchedNames = *matchedNamesOpt;
+            const auto& matchedNames = matched.names;
             const std::size_t tailCount = slotCount - accel->indexedSlots;
 
             // Zero-match immediate exit: avoids waking any Pass-2 workers.
-            if (matchedNames->empty() && tailCount == 0 && moved.empty()) {
+            if (!matched.overLimit && matchedNames && matchedNames->empty() && tailCount == 0 && moved.empty()) {
                 if (tally)
                     output.typeCounts.types.assign(tallied, 0);
                 return output;
@@ -1349,7 +1543,7 @@ NameSearchOutput search(const FileIndex& index, const NameMatcher& matcher, cons
 
             // Only use CSR when matching distinct names are sparse enough that
             // indexed lookup beats a linear sequential scan of EntryScan.
-            if (matchedNames->size() <= std::max<std::size_t>(accel->distinctNames / 4, 4096)) {
+            if (!matched.overLimit && matchedNames && matchedNames->size() <= maxMatched) {
                 const bool usePreScore = matcher.canPreScoreName();
                 const HiddenFolders* hiddenFolders = matcher.hiddenFolders();
 
@@ -2457,6 +2651,19 @@ bool warmSearchAccel(const FileIndex& index, WorkerPool& pool)
 {
     std::vector<EntryId> moved;
     return acquireSearchAccel(index, pool, moved) != nullptr;
+}
+
+std::size_t matchDistinctNamesAccelForTest(const FileIndex& index, const NameMatcher& matcher, std::size_t maxMatches,
+    WorkerPool& pool, bool& overLimit)
+{
+    overLimit = false;
+    std::vector<EntryId> moved;
+    const auto accel = acquireSearchAccel(index, pool, moved);
+    if (!accel)
+        return 0;
+    const DistinctNameMatchResult res = matchDistinctNamesAccel(index, accel, matcher, pool, {}, maxMatches);
+    overLimit = res.overLimit;
+    return res.names ? res.names->size() : 0;
 }
 
 namespace {
