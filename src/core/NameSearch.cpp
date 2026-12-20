@@ -2473,6 +2473,18 @@ bool warmSearchAccel(const FileIndex& index, WorkerPool& pool)
     return acquireSearchAccel(index, pool, moved) != nullptr;
 }
 
+std::size_t matchDistinctNamesAccelForTest(const FileIndex& index, const NameMatcher& matcher, std::size_t maxMatches,
+    WorkerPool& pool, bool& overLimit)
+{
+    overLimit = false;
+    std::vector<EntryId> moved;
+    const auto accel = acquireSearchAccel(index, pool, moved);
+    if (!accel)
+        return 0;
+    const auto names = matchDistinctNamesAccel(index, accel, matcher, pool, {}, maxMatches, overLimit);
+    return names ? (*names)->size() : 0;
+}
+
 namespace {
 
 // Flat open-addressing EntryId -> uint8_t map (zero per-node heap allocations,
