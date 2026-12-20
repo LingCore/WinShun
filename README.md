@@ -208,6 +208,13 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.99.13**
+
+- 🎄 **节日主题切换更顺**：圣诞、春节完整主题下切换搜索范围不再闪灰，抖动也少了很多，其他主题的展开动画同样更整齐；🔳 **截图工具条的二维码按钮有码才出现**（截图与录屏 1.1.98），斜的、小的码也能认出来。
+- 🧠 **图标缓存更合理**（#798）：按真实大小计算，同样的内存能多留不少图标；截图结束后不再留着整屏画面（约 16 MB）。
+
+详见 [0.99.13 发布说明](docs/release-notes/v0.99.13.md)。
+
 **0.99.12**
 
 - 🎨 **截图标注可调透明度、工具条支持默认收起第二行、长截图新增改选区与编辑入口**（#793、#794、#796，截图与录屏 1.1.97）；⌨️ **空格预览与搜索框预览支持键盘滚动、翻页与图片缩放**（#795）。
@@ -229,15 +236,7 @@ winget install LingCore.WinShun
 - 🛡️ **文件被杀毒、备份软件占用时不再当成空的**：设置、收藏和贴图不会因此丢失；另修复设置窗口最大化跑到左上角、笔记本休眠后半夜被唤醒（#760）、本地模型“只用 CPU”仍卡在显卡驱动（#733）。
 - 📁 **常用的文件夹排在最前**（#784）；🧰 **截图工具条同类按钮可以合在一起**（#790，默认关）、识别文字宽图上下对照（#779）；记录无痕窗口里的复制（#789，默认关）；文件夹菜单按住 `Ctrl+Shift` 以管理员身份打开终端（#170）。
 
-详见 [0.99.10 发布说明](docs/release-notes/v0.99.10.md)。
-
-**0.99.9**
-
-- 🎨 **截图标注新增渐宽箭头、逐点实时 S 形曲线与拖动按住空格整体移动**（#783、#785，截图与录屏 1.1.94）：支持直线 / 折线 / 曲线 / 空心渐宽箭头、单击逐点实时平滑弯折曲线，以及框选、调选区与画标注时按住空格整体挪动。
-- 📁 **搜索结果与预览支持 `desktop.ini` 自定义文件夹图标**（#780，只读提取不锁 DLL）；📌 **剪贴板关键词搜索自动置顶最多 3 条匹配固定项**（#781）；📄 **内容搜索原生支持 `.rtf` 并补齐旧版 `.doc` 多格式提取**（含 RTF / MHTML / Word XML / Word 6/95，按意思找 1.3.6）。
-- 🔄 **应用内更新新增实时插件同步进度与“先安装 Win顺”按钮**；🛡️ **集中修复静态审计 39 项确定性问题**（#786，同步更新 8 个官方插件）并加入写放大防护与异常 CPU / 写入自保护。
-
-详见 [0.99.9 发布说明](docs/release-notes/v0.99.9.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.99.10 发布说明](docs/release-notes/v0.99.10.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -499,6 +498,13 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.99.13**
+
+- 🎄 **Smoother holiday themes**: switching the search scope in the full Christmas and Spring Festival themes no longer flashes grey and shakes far less, and the motion is tidier in every theme; 🔳 **the screenshot toolbar has its QR button only when the selection holds a code** (Screenshot and recording 1.1.98), turned and small ones included.
+- 🧠 **A fairer icon cache** (#798): it counts what icons really take, so the same memory keeps more of them; a finished capture no longer keeps the whole screen's picture (about 16 MB).
+
+See the [0.99.13 release notes](docs/release-notes/v0.99.13.md).
+
 **0.99.12**
 
 - 🎨 **Adjustable opacity for screenshot markup, optional collapsed second toolbar row, and Reselect / Edit in long screenshots** (#793, #794, #796; Screenshot and recording 1.1.97); ⌨️ **keyboard scrolling, paging and picture zoom in Space and launcher previews** (#795).
@@ -520,15 +526,7 @@ See the [0.99.11 release notes](docs/release-notes/v0.99.11.md).
 - 🛡️ **A file held by antivirus or a backup is no longer taken for an empty one**, which lost settings, favorites and pins; also fixed: the settings window maximizing into the top-left corner, hibernated laptops waking at night (#760), and Local models' “CPU only” stuck in the graphics driver (#733).
 - 📁 **Your folders first in the results** (#784); 🧰 **similar screenshot toolbar buttons in one place** (#790, off by default) and wide pictures above the words read from them (#779); copies from private browser windows (#789, off by default); `Ctrl+Shift` for a terminal as administrator in the folder menu (#170).
 
-See the [0.99.10 release notes](docs/release-notes/v0.99.10.md).
-
-**0.99.9**
-
-- 🎨 **Tapered arrows, click-to-bend smooth spline curves & Space-to-reposition while dragging** (#783, #785; Screenshot and recording 1.1.94): tapered straight/polyline/curved/hollow arrows, click-by-click S/U-shaped smooth splines, and holding Space to move selections or in-progress annotations without resizing.
-- 📁 **Custom `desktop.ini` folder icons in search results & previews** (#780, read-only extraction); 📌 **promote up to 3 matching pinned items in clipboard keyword search** (#781); 📄 **native `.rtf` content search & broader legacy `.doc` extraction** (RTF / MHTML / Word XML / Word 6/95; Search by meaning 1.3.6).
-- 🔄 **Live plugin-sync progress & “Install WinShun now” button in the updater**; 🛡️ **fixed all 39 deterministic bugs from the v0.99.0 static audit** (#786, updating 8 official plugins) plus write-amplification and runaway CPU/IO self-protection.
-
-See the [0.99.9 release notes](docs/release-notes/v0.99.9.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.99.10 release notes](docs/release-notes/v0.99.10.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
