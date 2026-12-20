@@ -423,6 +423,7 @@ App::App()
     connect(&m_idleCacheTrim, &QTimer::timeout, this, [this] {
         ThumbnailProvider::trimCache(4LL * 1024 * 1024);
         ClipThumbnailProvider::trimCache(4LL * 1024 * 1024);
+        FileIconProvider::trimCache(2LL * 1024 * 1024);
         PhosphorGlyph::clearMaskCache();
         QPixmapCache::clear();
         if (m_qml)
@@ -2806,6 +2807,13 @@ void App::applySettings(bool initial)
     m_appliedPluginHost = static_cast<bool>(m_pluginHost);
 }
 
+void App::trimImageCaches()
+{
+    ThumbnailProvider::trimCache(4LL * 1024 * 1024);
+    ClipThumbnailProvider::trimCache(4LL * 1024 * 1024);
+    FileIconProvider::trimCache(2LL * 1024 * 1024);
+}
+
 // 〔现在就归还〕: this process and Win顺's own under it, busy or not (what the
 // background reads next comes back by itself). Off the GUI thread: ~10 ms per
 // 100 MB, a little more with several processes.
@@ -2815,6 +2823,7 @@ void App::giveMemoryBack()
         QMetaObject::invokeMethod(m_settingsWindow, "trimUnusedPagesNow");
     ThumbnailProvider::trimCache(2LL * 1024 * 1024);
     ClipThumbnailProvider::trimCache(2LL * 1024 * 1024);
+    FileIconProvider::trimCache(2LL * 1024 * 1024);
     PhosphorGlyph::clearMaskCache();
     QPixmapCache::clear();
     win::trimD3d11Device(m_window);
