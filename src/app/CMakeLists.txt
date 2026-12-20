@@ -175,6 +175,7 @@ qt_add_executable(WinShun WIN32
     platform/ShellMenu.cpp platform/ShellMenu.h
     platform/ShortcutCapture.cpp platform/ShortcutCapture.h
     platform/SiteIcons.cpp platform/SiteIcons.h
+    platform/ReadAhead.cpp platform/ReadAhead.h
     platform/RegistryWatch.cpp platform/RegistryWatch.h
     platform/SettingBroadcast.cpp platform/SettingBroadcast.h
     platform/TypeToSearch.cpp platform/TypeToSearch.h

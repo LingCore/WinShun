@@ -30,6 +30,7 @@
 #include "SystemCatalog.h"
 #include "platform/MessageWindow.h"
 #include "platform/PreviewHelper.h"
+#include "platform/ReadAhead.h"
 #include "platform/Shell.h"
 #include "platform/ThreadQos.h"
 #include "platform/WinV.h"
@@ -225,6 +226,41 @@ bool startAgain(const QStringList& arguments, ws::App::Elevation elevation)
     return true;
 }
 
+constexpr wchar_t kInstanceMutex[] = L"Local\\WinShun.Instance";
+
+// The copy that will run, not one that hands its command to it, nor its
+// helpers: theirs is all in memory already.
+void readAhead()
+{
+    if (const HANDLE running = ::OpenMutexW(SYNCHRONIZE, FALSE, kInstanceMutex)) {
+        ::CloseHandle(running);
+        return;
+    }
+    std::wstring program(1024, L'\0');
+    program.resize(::GetModuleFileNameW(nullptr, program.data(), static_cast<DWORD>(program.size())));
+    if (const std::size_t end = program.find_last_of(L'\\'); end != std::wstring::npos)
+        ws::readahead::start(program.substr(0, end));
+}
+
+// For the journal: how long this start took until the program answers, from
+// the process being made ("ms"), how long Windows had been up, and what was
+// read ahead (left out while that is still under way).
+QJsonObject startFacts()
+{
+    FILETIME created {};
+    FILETIME now {};
+    FILETIME other {};
+    const auto ticks = [](const FILETIME& t) { return static_cast<qint64>((quint64(t.dwHighDateTime) << 32) | t.dwLowDateTime); };
+    ::GetProcessTimes(::GetCurrentProcess(), &created, &other, &other, &other);
+    ::GetSystemTimeAsFileTime(&now);
+    QJsonObject facts {{u"ms"_s, (ticks(now) - ticks(created)) / 10'000}, {u"windows_up_s"_s, static_cast<qint64>(::GetTickCount64() / 1000)}};
+    if (const auto read = ws::readahead::done()) {
+        facts.insert(u"read_ahead"_s,
+            QJsonObject {{u"ms"_s, read->ms}, {u"files"_s, read->files}, {u"mb"_s, static_cast<qint64>(read->bytes >> 20)}});
+    }
+    return facts;
+}
+
 } // namespace
 
 int main(int argc, char* argv[])
@@ -239,6 +275,7 @@ int main(int argc, char* argv[])
     // also from an elevated uninstaller). Nothing else is set up or read.
     if (explorerRestartAsked())
         return ws::winv::canRestartExplorer() && ws::winv::restartExplorer() ? 0 : 1;
+    readAhead(); // as early as can be: the first second reads the most
     const bool manyStreams = raiseStreamLimit(); // before any font is read (see there)
     // Never show "insert a disk" dialogs while probing drives.
     ::SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
@@ -323,7 +360,7 @@ int main(int argc, char* argv[])
         QGuiApplication::clipboard()->blockSignals(true); // no text field reads what the user copies meanwhile (below)
         QGuiApplication::setApplicationDisplayName(u"Win顺"_s);
         ws::preview::note(u"loading the font"_s);
-        ws::uifont::initialize();
+        ws::uifont::initialize(!qEnvironmentVariable("QT_QPA_PLATFORM").contains(u"gdi"));
         ws::phosphor::loadFonts();
         setWindowIcon();
         if (clipboardDisplay) return ws::runClipboardDisplay(wideArgs);
@@ -443,7 +480,7 @@ int main(int argc, char* argv[])
     // it ever be closed to it, access denied means one runs as well. The
     // command gets through to an elevated copy too (MessageWindow lets
     // WM_COPYDATA in).
-    const HANDLE instanceMutex = ::CreateMutexW(nullptr, FALSE, L"Local\\WinShun.Instance");
+    const HANDLE instanceMutex = ::CreateMutexW(nullptr, FALSE, kInstanceMutex);
     const DWORD mutexError = ::GetLastError();
     if ((instanceMutex && mutexError == ERROR_ALREADY_EXISTS) || (!instanceMutex && mutexError == ERROR_ACCESS_DENIED)) {
         QString command = u"show"_s;
@@ -526,7 +563,7 @@ int main(int argc, char* argv[])
     if (!manyStreams)
         qWarning("Fonts: only %d C runtime streams; with many fonts installed, text may turn into boxes", _getmaxstdio());
 
-    QJsonObject uiFont = ws::uifont::initialize(); // bundled fallback and font-loading diagnostics
+    QJsonObject uiFont = ws::uifont::initialize(!platform.contains(u"gdi")); // bundled fallback and font-loading diagnostics
     ws::phosphor::loadFonts(); // the icons
     setWindowIcon();
     uiFont[u"platform"_s] = platform;
@@ -547,8 +584,10 @@ int main(int argc, char* argv[])
         options.settings = parser.isSet(settings);
         options.settingsAt = parser.value(settingsAt);
         options.elevateAfterUpdate = elevateAfterUpdate;
-        if (application.start(options))
+        if (application.start(options)) {
+            ws::diagnostics::record(u"app-ready"_s, startFacts());
             code = QGuiApplication::exec();
+        }
         restart = application.restartArguments();
         elevation = application.restartElevation();
         if (restart && !ws::Settings::profile().isEmpty())

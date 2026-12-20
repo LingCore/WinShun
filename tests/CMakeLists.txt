@@ -45,6 +45,7 @@ endfunction()
 winshun_test(tst_windowsearch SOURCES app/platform/WindowSearch.cpp INCLUDES app LIBRARIES wscore user32 dwmapi)
 
 winshun_test(tst_queryhistory LIBRARIES wscore)
+winshun_test(tst_startup SOURCES app/UiFont.cpp app/platform/ReadAhead.cpp INCLUDES app LIBRARIES wscore Qt6::Gui dwrite gdi32 user32)
 # The programs kept in the notification area, listed in 应用 › 运行 (GitHub #738).
 winshun_test(tst_trayprograms LIBRARIES wscore)
 winshun_test(tst_pluginreadme SOURCES app/PluginReadme.cpp INCLUDES app LIBRARIES wscore Qt6::Gui)

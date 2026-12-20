@@ -12,6 +12,7 @@
 #include <QImage>
 #include <QJsonObject>
 #include <QQuickImageProvider>
+#include <QQuickWindow>
 #include <QStringList>
 #include <QStyleHints>
 
@@ -86,12 +87,12 @@ private:
     const QString m_exe;
 };
 
-// Win顺's UI font (main.cpp, applyUiFont): Alibaba PuHuiTi from its fonts\, read as
-// data: FreeType opens files through the C runtime, which a path outside the ANSI
-// code page defeats.
+// Win顺's UI font (main.cpp, applyUiFont): Alibaba PuHuiTi from its fonts\.
+// After setGraphicsApi(): the software renderer goes with GDI's fonts.
 inline bool useUiFont(const QString& file)
 {
-    const QStringList families = QFontDatabase::applicationFontFamilies(ws::addFontFromFile(file));
+    const QStringList families = QFontDatabase::applicationFontFamilies(
+        ws::addInterfaceFont(file, QQuickWindow::graphicsApi() != QSGRendererInterface::Software));
     if (families.isEmpty()) {
         qWarning("UI font: nothing loaded from %s, using the system font", qUtf8Printable(QDir::toNativeSeparators(file)));
         return false;

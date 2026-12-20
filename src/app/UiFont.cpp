@@ -8,6 +8,7 @@
 #include <QDebug>
 #include <QFontDatabase>
 #include <QFontInfo>
+#include <QFontMetrics>
 #include <QGuiApplication>
 #include <QHash>
 #include <QJsonArray>
@@ -230,31 +231,29 @@ Drawn drawnAs(const QString& listed)
 }
 }
 
-QJsonObject initialize()
+QJsonObject initialize(bool freeType)
 {
     if (defaultFont)
         return loaded;
     const QString folder = QCoreApplication::applicationDirPath() + u"/fonts/"_s;
     const QString file = u"AlibabaPuHuiTi-3-55-Regular.ttf"_s;
-    const bool ascii = std::all_of(folder.cbegin(), folder.cend(), [](QChar c) { return c.unicode() < 128; });
-    int id = -1;
-    if (ascii) {
-        id = QFontDatabase::addApplicationFont(folder + file);
-    } else {
-        // FreeType opens paths through the ANSI C runtime. Data also works
-        // when the portable program lives in a Chinese-named directory.
-        id = addFontFromFile(folder + file);
-    }
+    const int id = addInterfaceFont(folder + file, freeType);
     const auto bundled = QFontDatabase::applicationFontFamilies(id);
     defaultFont = bundled.isEmpty() ? QGuiApplication::font() : QFont(bundled.first());
     defaultFont->setHintingPreference(QFont::PreferVerticalHinting);
     if (bundled.isEmpty())
         qWarning("UI font: nothing loaded from %s, using the system font", qUtf8Printable(QDir::toNativeSeparators(folder)));
     QGuiApplication::setFont(*defaultFont);
-    loaded = {{u"by"_s, ascii ? u"file"_s : u"data"_s},
-        {u"files"_s, QJsonArray {QJsonObject {{u"file"_s, file}, {u"loaded"_s, id >= 0}}}},
+    loaded = {{u"files"_s, QJsonArray {QJsonObject {{u"file"_s, file}, {u"loaded"_s, id >= 0}}}},
         {u"family"_s, defaultFont->family()}};
     return loaded;
+}
+
+void listEveryFont()
+{
+    QFont font = *defaultFont;
+    font.setItalic(true);
+    static_cast<void>(QFontMetrics(font).height()); // has Qt look for the font
 }
 
 QStringList families()

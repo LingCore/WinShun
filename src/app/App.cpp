@@ -1739,6 +1739,8 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
         showLauncher(options.query);
     QTimer::singleShot(1s, this, &App::prewarmLauncher);
     QTimer::singleShot(1500ms, this, &App::prewarmClipboard);
+    // Once the rush of a computer starting up is over.
+    QTimer::singleShot(60s, this, [this] { m_fontListing = std::jthread(&uifont::listEveryFont); });
     return true;
 }
 

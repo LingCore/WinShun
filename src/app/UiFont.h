@@ -6,7 +6,13 @@
 namespace ws::uifont {
 
 // Load the bundled face once; an empty preference always returns to it.
-QJsonObject initialize();
+// `freeType`: the font engine QT_QPA_PLATFORM asked for (main.cpp).
+QJsonObject initialize(bool freeType = true);
+// Asked for a style it has not listed (an italic, a bold sign only a font
+// without a bold has), Qt opens the file of every installed font, the first
+// time (addInterfaceFont, FontFile.h). Done here, on the calling thread, at a
+// time nobody waits for it: 0.5 s with 600 fonts. After initialize().
+void listEveryFont();
 // The installed fonts, by the names Windows lists them under for this user.
 QStringList families();
 // The name among families() of the font `family` names, in whichever of its
