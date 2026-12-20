@@ -2601,10 +2601,6 @@
         <translation>Скорость автоскролла: %1, клик для переключения</translation>
     </message>
     <message>
-        <source>复制诊断信息</source>
-        <translation>Копировать диагностику</translation>
-    </message>
-    <message>
         <source>取消</source>
         <translation>Отмена</translation>
     </message>
@@ -2619,10 +2615,6 @@
     <message>
         <source>预览</source>
         <translation>Превью</translation>
-    </message>
-    <message>
-        <source>诊断</source>
-        <translation>Диагностика</translation>
     </message>
     <message>
         <source>贴图</source>
@@ -2643,6 +2635,14 @@
     <message>
         <source>长图预览</source>
         <translation>Превью длинного изображения</translation>
+    </message>
+    <message>
+        <source>改选区</source>
+        <translation>Изменить область</translation>
+    </message>
+    <message>
+        <source>回到截图界面，选区还在：拖边框改好后重新开始，已截取的部分不保留</source>
+        <translation>Вернуться к захвату с той же областью: перетащите границы и начните заново; снятое не сохранится</translation>
     </message>
 </context>
 <context>
@@ -3487,6 +3487,14 @@
         <source>截图已保存，但 HDR 图片没能保存到 %1</source>
         <translation>Снимок сохранен, но HDR-картинка не удалось сохранить в %1</translation>
     </message>
+    <message>
+        <source>拖边框改好选区，再按 %1 重新开始长截图</source>
+        <translation>Перетащите границы, чтобы изменить область, затем нажмите %1, чтобы начать длинный скриншот заново</translation>
+    </message>
+    <message>
+        <source>拖边框改好选区，再点工具条上的“长截图”重新开始</source>
+        <translation>Перетащите границы, чтобы изменить область, затем нажмите «Длинный скриншот» на панели, чтобы начать заново</translation>
+    </message>
 </context>
 <context>
     <name>ws::capture::CaptureEditor</name>
@@ -3815,11 +3823,11 @@
         <translation>Авто-прокрутка (переместите мышь, чтобы поставить на паузу). Ctrl+C — копировать, Enter — редактировать (обрезка, маскировка), Esc — отменить</translation>
     </message>
     <message>
-        <source>在区域内向左或向右滚动（Shift+滚轮），滚完按 Ctrl+C 复制，Enter 编辑（可裁剪、打码）</source>
+        <source>在区域内左右滚动（Shift+滚轮），滚完按 Ctrl+C 复制，Enter 编辑（可裁剪、打码）</source>
         <translation>Прокрутите влево или вправо в области (Shift+колесо). Ctrl+C — копировать, Enter — редактировать (обрезка, маскировка)</translation>
     </message>
     <message>
-        <source>在区域内向上或向下滚动，滚完按 Ctrl+C 复制，Enter 编辑（可裁剪、打码），Esc 取消</source>
+        <source>在区域内上下滚动，滚完按 Ctrl+C 复制，Enter 编辑（可裁剪、打码），Esc 取消</source>
         <translation>Прокрутите вверх или вниз в области. Ctrl+C — копировать, Enter — редактировать (обрезка, маскировка), Esc — отменить</translation>
     </message>
     <message>
@@ -3853,10 +3861,6 @@
     <message>
         <source>无法生成长截图。请检查可用内存和系统临时文件夹的剩余空间</source>
         <translation>Не удалось создать длинный скриншот. Проверьте доступную память и свободное место в системной папке временных файлов.</translation>
-    </message>
-    <message>
-        <source>诊断信息已复制</source>
-        <translation>Диагностическая информация скопирована</translation>
     </message>
 </context>
 <context>

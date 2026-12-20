@@ -155,10 +155,9 @@ public:
         // The pins (the app's: they outlive the capture's pictures, and a
         // file can be pinned with the capture off). Made when first asked for.
         std::function<PinManager*()> pins;
-        // 长截图: the stitched picture, for the editing window; 复制诊断信息's text;
-        // its frames are about to begin (a notice of ours on the screen goes).
+        // 长截图: the stitched picture, for the editing window; its frames are
+        // about to begin (a notice of ours on the screen goes).
         std::function<void(const QImage&)> longCapture;
-        std::function<void(const QString&)> copyText;
         std::function<void()> longStarting;
         // 二维码: the texts of the QR codes read in the selection (empty: none was
         // found) and where the selection was (physical, virtual desktop).
@@ -367,6 +366,7 @@ private:
     void triggerQuick(QuickPurpose purpose);
     void start(QuickPurpose purpose = QuickPurpose::None);
     QString quickNotice() const; // what the picking says by the pointer
+    void selectAgain(const QRect& region); // 改选区 on a long screenshot: a capture with its region selected
     void show();
     void frameDrawn(QQuickWindow* window);
     void finish(CaptureSession::Action action, int screen, const QRect& rect);
@@ -457,6 +457,8 @@ private:
     QuickPurpose m_quickPurpose = QuickPurpose::None; // this capture is triggerOcr()'s, triggerPin()'s or triggerCopy()'s
     Whole m_whole = Whole::None; // the capture about to start is triggerWhole()'s
     std::optional<CaptureSession::Action> m_wholeAfter; // what it does once its selection is on the screen
+    QRect m_again; // the capture about to start is selectAgain()'s: its region
+    QString m_openingNotice; // said by the selection once the overlays show
     QElapsedTimer m_countClock;
     QTimer m_countTimer;
     int m_countTotal = 0;

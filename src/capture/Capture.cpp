@@ -876,6 +876,18 @@ bool Capture::pinByHotkey()
     return true;
 }
 
+void Capture::selectAgain(const QRect& region)
+{
+    if (m_state != State::Idle)
+        return;
+    // Its strip, preview and border hid just now: off the screen, too, before the screen is frozen.
+    ::DwmFlush();
+    ::DwmFlush();
+    m_again = region;
+    start();
+    m_again = {}; // a start that gave up before choosing does not leave it to the next capture
+}
+
 void Capture::triggerQuick(QuickPurpose purpose)
 {
     if (purpose == QuickPurpose::None)
@@ -938,6 +950,7 @@ void Capture::start(QuickPurpose purpose)
     if (m_callbacks.starting)
         m_callbacks.starting();
     m_quickPurpose = purpose;
+    m_openingNotice.clear();
     const bool ocrOnly = purpose == QuickPurpose::ReadText || purpose == QuickPurpose::ReadTable || purpose == QuickPurpose::Translate;
     m_clock.start();
     m_faultsBefore = pageFaults();
@@ -1111,6 +1124,11 @@ void Capture::start(QuickPurpose purpose)
             m_wholeAfter.reset(); // nothing chosen: an ordinary capture
     } else {
         m_wholeAfter.reset();
+        if (const QRect again = std::exchange(m_again, {}); m_session.selectGlobal(again)) {
+            const QString key = m_keys.text(KeyAction::Long);
+            m_openingNotice = key.isEmpty() ? tr("拖边框改好选区，再点工具条上的“长截图”重新开始")
+                                            : tr("拖边框改好选区，再按 %1 重新开始长截图").arg(key);
+        }
     }
     if (quiet)
         m_session.quietKeyHints(); // a delayed capture is for a passing moment (KeyHintPolicy rule 7)
@@ -1414,6 +1432,8 @@ void Capture::show()
         m_session.pointerMove(underIndex, underAt); // the hover and the magnifier before the mouse moves
     if (m_quickPurpose != QuickPurpose::None) // where the pointer is, at the top: what this capture is for
         m_session.notify(quickNotice());
+    else if (const QString notice = std::exchange(m_openingNotice, {}); !notice.isEmpty())
+        m_session.notify(notice);
     if (!m_usingSurface)
         startWatch();
     // 截当前窗口, 截当前屏幕: what they do with the selection made for them,
@@ -2412,10 +2432,7 @@ LongCapture& Capture::longCapture()
             if (m_callbacks.saved)
                 m_callbacks.saved({}, error);
         };
-        hooks.copyText = [this](const QString& text) {
-            if (m_callbacks.copyText)
-                m_callbacks.copyText(text);
-        };
+        hooks.reselect = [this](const QRect& region) { selectAgain(region); };
         hooks.ended = [this] {
             if (m_callbacks.ended)
                 m_callbacks.ended();

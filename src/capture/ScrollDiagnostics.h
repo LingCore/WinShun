@@ -11,8 +11,7 @@
 #include <map>
 
 // What the long screenshot keeps to say what happened: the last 2000 events
-// in memory, counts, and the text "复制诊断信息" puts on the clipboard and the
-// diagnostics log gets.
+// in memory, counts, and the text the diagnostics log gets.
 // Only sizes, counts and the program's exe name: never pixels, never a
 // window's title.
 namespace ws::capture {

@@ -55,6 +55,11 @@ int runLongCapture(const QStringList& args)
             QThread::msleep(5);
         } while (clock.elapsed() < ms);
     };
+    const auto saveDiagnostics = [&out](const LongCapture& capture) {
+        const QString text = capture.diagnostics();
+        QFile file(out.filePath(u"diagnostics.txt"_s));
+        if (!text.isEmpty() && file.open(QIODevice::WriteOnly)) file.write(text.toUtf8());
+    };
     int failed = 0;
     const auto check = [&](bool good, const char* message) {
         if (!good) {
@@ -90,10 +95,6 @@ int runLongCapture(const QStringList& args)
         QImage result;
         Capture::Callbacks callbacks;
         callbacks.longCapture = [&](const QImage& picture) { result = picture; };
-        callbacks.copyText = [&](const QString& text) {
-            QFile diagnostics(out.filePath(u"diagnostics.txt"_s));
-            if (diagnostics.open(QIODevice::WriteOnly)) diagnostics.write(text.toUtf8());
-        };
         PinManager pins({});
         callbacks.pins = [&] { return &pins; };
         Capture capture(&engine, std::move(callbacks));
@@ -128,9 +129,9 @@ int runLongCapture(const QStringList& args)
         const qint64 limit = args.contains(u"--auto"_s) ? 30'000 : 60'000; // by hand: Enter or Esc
         while (controller->running() && clock.elapsed() < limit) {
             pump(10);
-            if (clock.elapsed() % 1000 < 12) controller->copyDiagnostics();
+            if (clock.elapsed() % 1000 < 12) saveDiagnostics(*controller);
         }
-        controller->copyDiagnostics();
+        saveDiagnostics(*controller);
         if (controller->running()) controller->finish();
         for (int i = 0; i < 500 && controller->running(); ++i) pump(10);
         for (int i = 0; i < 100 && result.isNull(); ++i) pump(10);
@@ -346,10 +347,6 @@ int runLongCapture(const QStringList& args)
     callbacks.saved = [&](const QString&, const QString& error) { check(error.isEmpty(), "save exported image"); fileSaved = true; };
     PinManager pins({});
     callbacks.pins = [&] { return &pins; };
-    callbacks.copyText = [&](const QString& text) {
-        QFile diagnostics(out.filePath(u"diagnostics.txt"_s));
-        if (diagnostics.open(QIODevice::WriteOnly)) diagnostics.write(text.toUtf8());
-    };
     int givenBack = 0; // a capture's end trims the graphics, then (--idle) lets go of them
     callbacks.graphicsReleased = [&] { ++givenBack; };
     Capture capture(&engine, std::move(callbacks));
@@ -373,16 +370,95 @@ int runLongCapture(const QStringList& args)
         }
     }
     if (!session || !screen) { qWarning("long capture: no capture overlay"); return 3; }
+    const auto dragOver = [&](QPoint from, QPoint to) {
+        session->pointerPress(screen->index(), from - screen->origin(), Qt::LeftButton);
+        session->pointerMove(screen->index(), to - screen->origin());
+        session->pointerRelease(screen->index(), to - screen->origin(), Qt::LeftButton);
+    };
     const auto select = [&] { // overlays are reused; their screen/session objects stay alive
-        session->pointerPress(screen->index(), region.topLeft() - screen->origin(), Qt::LeftButton);
-        session->pointerMove(screen->index(), region.bottomRight() - screen->origin());
-        session->pointerRelease(screen->index(), region.bottomRight() - screen->origin(), Qt::LeftButton);
+        dragOver(region.topLeft(), region.bottomRight());
     };
     const auto givenBackBy = [&](int count) { // trimmed 1.5 s after the overlays went, gone 0.2 s later
         for (int i = 0; i < 500 && givenBack < count; ++i) pump(10);
         return givenBack >= count;
     };
-    select();
+    const auto stripHint = [](const QQuickWindow* strip) -> const QQuickItem* {
+        return strip->findChild<QQuickItem*>(u"longCaptureHint"_s);
+    };
+    // --reselect (GitHub #794): begun over an area too narrow and scrolled on,
+    // then 改选区: the capture is back with that area selected and nothing of
+    // the long screenshot's in its picture; its right edge dragged to where it
+    // should be, it starts again, and the whole page comes out.
+    if (args.contains(u"--reselect"_s)) {
+        const QRect narrow = region.adjusted(0, 0, -qRound(120 * dpr), 0);
+        dragOver(narrow.topLeft(), narrow.bottomRight());
+        session->act(static_cast<int>(CaptureSession::Action::Long));
+        LongCapture* first = nullptr;
+        QQuickWindow* strip = nullptr;
+        for (int i = 0; i < 300 && !(strip && strip->isVisible()); ++i) {
+            pump(10);
+            for (QWindow* window : QGuiApplication::topLevelWindows()) {
+                if (auto* found = window->property("capture").value<LongCapture*>()) {
+                    first = found;
+                    strip = qobject_cast<QQuickWindow*>(window);
+                }
+            }
+        }
+        if (!first || !strip || !strip->isVisible()) { qWarning("long capture: the narrow one did not start"); return 3; }
+        for (int y = 120; y <= 480; y += 120) {
+            fixture->setProperty("scrollY", y);
+            pump(150);
+        }
+        RECT r {};
+        ::GetWindowRect(reinterpret_cast<HWND>(strip->winId()), &r);
+        const QRect stood(r.left, r.top, r.right - r.left, r.bottom - r.top);
+        auto* button = strip->findChild<QQuickItem*>(u"longCaptureReselect"_s);
+        if (!button) { qWarning("long capture: no 改选区 button"); return 3; }
+        // A real click (SendInput), the pointer put back once the capture is there.
+        const QPointF middle = button->mapToScene(QPointF(button->width() / 2, button->height() / 2)) * strip->devicePixelRatio();
+        POINT at {LONG(middle.x()), LONG(middle.y())};
+        ::ClientToScreen(reinterpret_cast<HWND>(strip->winId()), &at);
+        POINT was {};
+        ::GetCursorPos(&was);
+        ::SetCursorPos(at.x, at.y);
+        pump(200);
+        const auto* words = stripHint(strip);
+        check(words && words->property("text") == strip->property("reselectHint"), "what 改选区 does must be said while the pointer is on it");
+        strip->grabWindow().save(out.filePath(u"reselect-strip.png"_s));
+        INPUT clicks[2] {};
+        clicks[0].type = clicks[1].type = INPUT_MOUSE;
+        clicks[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+        clicks[1].mi.dwFlags = MOUSEEVENTF_LEFTUP;
+        ::SendInput(2, clicks, sizeof(INPUT));
+        for (int i = 0; i < 300 && !session->hasSelection(); ++i) pump(10);
+        pump(300);
+        ::SetCursorPos(was.x, was.y);
+        pump(100);
+        check(!first->running() && !strip->isVisible(), "choosing the area again must end the long capture");
+        check(result.isNull() && !ended, "choosing the area again must export nothing");
+        check(session->hasSelection() && session->selectionRect().translated(screen->origin()) == narrow, "the area must be selected again as it was");
+        check(!screen->notice().isEmpty(), "what to do next must be said");
+        qInfo().noquote() << "long capture: said" << screen->notice();
+        const QImage frozen = screen->image();
+        const QRgb background = QColor(u"#f8f9fb"_s).rgb();
+        int marks = 0;
+        const QRect below = stood.translated(-screen->origin()).intersected(QRect(region.topLeft() - screen->origin(),
+            QSize(region.width(), qRound(fixture->height() * dpr) - (region.y() - origin.y))));
+        for (int y = std::max(below.top(), region.bottom() - screen->origin().y() + qRound(4 * dpr)); y <= below.bottom(); ++y)
+            for (int x = below.left(); x <= below.right(); ++x)
+                marks += (frozen.pixel(x, y) & 0xffffffu) != (background & 0xffffffu);
+        qInfo("long capture: %d px of the strip in the picture frozen after it (%d rows read)", marks, below.height());
+        check(below.height() > 20 && marks == 0, "nothing of the strip may be in the new picture");
+        // The fixture's part of the screen only: the rest is the user's.
+        const QRect own(origin.x, origin.y, qRound(fixture->width() * dpr), qRound(fixture->height() * dpr));
+        check(fixture->screen()->grabWindow(0).toImage().copy(own).save(out.filePath(u"reselect.png"_s)), "save the capture with the area back");
+        dragOver(QPoint(narrow.right(), narrow.center().y()), QPoint(region.right(), narrow.center().y()));
+        check(session->selectionRect().translated(screen->origin()) == region, "its edge must follow the mouse");
+        fixture->setProperty("scrollY", start);
+        pump(200);
+    } else {
+        select();
+    }
     if (again) {
         session->act(static_cast<int>(CaptureSession::Action::Long));
         for (int i = 0; i < 300 && !capture.busy(); ++i) pump(10);
@@ -426,6 +502,9 @@ int runLongCapture(const QStringList& args)
     // Shown once the first frame is in (GitHub #519).
     for (int i = 0; i < 100 && !panel->isVisible(); ++i) pump(10);
     check(panel->isVisible(), "the panel must show once the first frame is in");
+    if (args.contains(u"--reselect"_s)) // hidden under the pointer, the button must not still think it is there
+        check(stripHint(panel) && stripHint(panel)->property("text") == panel->property("hintText"),
+            "the strip must say how to go on again, not what 改选区 does");
     // Left out of the frames only where it, or the shadow it has, lies on the
     // region; one that merely stands by it without a shadow shows to every
     // program that takes the screen (GitHub #581).
@@ -460,7 +539,7 @@ int runLongCapture(const QStringList& args)
     check(!controller->horizontal(), "up and down must be the default");
     // --turn: 横向 chosen on the panel; without it, sideways is for the engine to see.
     const QSize controlSize = panel->size();
-    for (const auto* name : {"longCaptureDirection", "longCaptureSpeed", "longCapturePin", "longCaptureSave", "longCaptureDone", "longCaptureCancel", "longCaptureCopy"}) {
+    for (const auto* name : {"longCaptureDirection", "longCaptureSpeed", "longCaptureReselect", "longCapturePin", "longCaptureSave", "longCaptureDone", "longCaptureCancel", "longCaptureCopy"}) {
         auto* button = panel->findChild<QQuickItem*>(QString::fromLatin1(name));
         check(button && button->isVisible() && button->isEnabled(), "output and mode buttons must remain visible during capture");
     }
@@ -668,7 +747,7 @@ int runLongCapture(const QStringList& args)
         while (controller->running() && clock.elapsed() < 20'000) {
             pump(10);
             if (clock.elapsed() - told >= 500) { // what it did, for when it does not end
-                controller->copyDiagnostics();
+                saveDiagnostics(*controller);
                 told = clock.elapsed();
             }
         }
@@ -707,7 +786,7 @@ int runLongCapture(const QStringList& args)
         if (previewOver)
             dragPreviewOff();
         check(panel->size() == controlSize, "status changes must not move or resize the action strip");
-        controller->copyDiagnostics();
+        saveDiagnostics(*controller);
         if (args.contains(u"--cancel"_s)) clickAction("longCaptureCancel");
         else {
             if (!up && !both) move(1560, 20);

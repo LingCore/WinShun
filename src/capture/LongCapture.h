@@ -100,8 +100,8 @@ public:
 
     struct Hooks {
         std::function<void(const QImage&, Output, QPoint)> done;
-        std::function<void(const QString&)> copyText; // 复制诊断信息
         std::function<void()> ended; // over and the memory let go of
+        std::function<void(const QRect&)> reselect; // 改选区, after ended(): the region, physical pixels, virtual desktop
         std::function<void(const QString&)> failed;
         std::function<void()> graphicsReleased;
     };
@@ -138,10 +138,14 @@ public:
     Q_INVOKABLE void finish(); // 编辑 (it opens in the editing window), Enter, the capture hotkey
     Q_INVOKABLE void exportTo(Output output); // the toolbar's copy, save and pin
     Q_INVOKABLE void cancel(); // 取消, Esc
-    Q_INVOKABLE void copyDiagnostics();
+    // 改选区 (GitHub #794): over with nothing kept, and the region goes back
+    // to the capture to be changed. Widened half way, what had scrolled by
+    // would lack the new part, so it starts again from there.
+    Q_INVOKABLE void reselect();
+    QString diagnostics() const; // what happened so far, as the diagnostics log gets it at the end
 
     // What the panel says under the picture (engine → GUI).
-    enum class Hint { None, Auto, Manual, MouseOutside, Elevated, NothingWorks, Reconnect, NoFrames, AtLimit, Copied };
+    enum class Hint { None, Auto, Manual, MouseOutside, Elevated, NothingWorks, Reconnect, NoFrames, AtLimit };
     Q_ENUM(Hint)
     // `elevated`: we run as administrator too. The panel has two lines for it (--long-panel checks every one).
     static QString hintText(Hint hint, bool horizontal, bool elevated);
@@ -198,10 +202,8 @@ private:
     bool m_horizontal = false;
     bool m_horizontalChosen = false; // the panel's, for the next run; a turn the engine saw is that run's
     Hint m_hint = Hint::None;
-    Hint m_hintBefore = Hint::None; // under Copied, for a moment
     bool m_partial = false;
     QImage m_preview;
-    QTimer m_copiedTimer;
     QTimer m_panelTimer; // fallback timer to reveal panel after kPanelLateMs; stopped on cancel/wrapUp
 };
 

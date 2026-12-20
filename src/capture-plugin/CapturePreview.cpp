@@ -2804,6 +2804,7 @@ int runLongPanel(const QStringList& args)
         {u"reconnect"_s, LongCapture::hintText(Hint::Reconnect, false, false)},
         {u"no-frames"_s, LongCapture::hintText(Hint::NoFrames, false, false)},
         {u"limit"_s, LongCapture::hintText(Hint::AtLimit, false, false)},
+        {u"reselect"_s, window->property("reselectHint").toString()}, // while the pointer is on 改选区
     };
     for (const auto& [name, text] : hints) {
         window->setProperty("hintText", text);

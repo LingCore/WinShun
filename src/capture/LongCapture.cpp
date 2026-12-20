@@ -60,7 +60,6 @@ constexpr double kOverlayLogical = 16; // the overlay scroll bar's strip on the 
 constexpr double kUserCursorMoveLogical = 24; // cursor travel indicating the user took back the mouse
 constexpr int kHotkeyBase = 0x5701;
 constexpr int kChunk = 3000; // characters of the diagnostics a log entry (entries are cut at 8 KB)
-constexpr auto kCopiedShown = 1500ms;
 const wchar_t* const kBorderClass = L"WinShunLongCaptureEdge";
 
 QRect toRect(const RECT& r)
@@ -255,6 +254,7 @@ struct LongCapture::Run {
     std::vector<QRect> ownRects; // visible screen rects of panel & preview
     quint64 ownRectsSeq = 0;
     Output output = Output::Edit; // GUI thread only, used once the worker has finished
+    bool reselect = false; // the same: cancelled by 改选区
 };
 
 struct LongCapture::Update {
@@ -272,14 +272,6 @@ LongCapture::LongCapture(QQmlEngine* engine, Hooks hooks, QObject* parent)
     , m_engine(engine)
     , m_hooks(std::move(hooks))
 {
-    m_copiedTimer.setSingleShot(true);
-    m_copiedTimer.setInterval(kCopiedShown);
-    connect(&m_copiedTimer, &QTimer::timeout, this, [this] {
-        if (m_hint == Hint::Copied) {
-            m_hint = m_hintBefore;
-            emit changed();
-        }
-    });
     m_panelTimer.setSingleShot(true);
     connect(&m_panelTimer, &QTimer::timeout, this, &LongCapture::showPanel);
 }
@@ -363,8 +355,8 @@ QString LongCapture::hintText(Hint hint, bool horizontal, bool elevated)
     case Hint::Auto:
         return tr("正在自动滚动，移动鼠标可暂停。Ctrl+C 复制，Enter 编辑（可裁剪、打码），Esc 取消");
     case Hint::Manual:
-        return horizontal ? tr("在区域内向左或向右滚动（Shift+滚轮），滚完按 Ctrl+C 复制，Enter 编辑（可裁剪、打码）")
-                          : tr("在区域内向上或向下滚动，滚完按 Ctrl+C 复制，Enter 编辑（可裁剪、打码），Esc 取消");
+        return horizontal ? tr("在区域内左右滚动（Shift+滚轮），滚完按 Ctrl+C 复制，Enter 编辑（可裁剪、打码）")
+                          : tr("在区域内上下滚动，滚完按 Ctrl+C 复制，Enter 编辑（可裁剪、打码），Esc 取消");
     case Hint::MouseOutside:
         return tr("已暂停：把鼠标移回要滚动的区域继续，截够了就点“编辑”或“复制”");
     case Hint::Elevated:
@@ -385,8 +377,6 @@ QString LongCapture::hintText(Hint hint, bool horizontal, bool elevated)
         return tr("5 秒没有新画面");
     case Hint::AtLimit:
         return tr("已到图像或存储上限。点“编辑”或“复制”保留已截取的部分，或按 Esc 取消");
-    case Hint::Copied:
-        return tr("诊断信息已复制");
     case Hint::None:
         break;
     }
@@ -688,22 +678,20 @@ void LongCapture::cancel()
         m_panel->hide();
 }
 
-void LongCapture::copyDiagnostics()
+void LongCapture::reselect()
+{
+    if (!m_run || m_run->stop)
+        return;
+    m_run->reselect = true;
+    cancel();
+}
+
+QString LongCapture::diagnostics() const
 {
     if (!m_run)
-        return;
-    QString text;
-    {
-        const std::lock_guard lock(m_run->mutex);
-        text = m_run->diag.text();
-    }
-    if (m_hooks.copyText)
-        m_hooks.copyText(text);
-    if (m_hint != Hint::Copied)
-        m_hintBefore = m_hint;
-    m_hint = Hint::Copied;
-    m_copiedTimer.start();
-    emit changed();
+        return {};
+    const std::lock_guard lock(m_run->mutex);
+    return m_run->diag.text();
 }
 
 void LongCapture::apply(const Update& u)
@@ -716,12 +704,9 @@ void LongCapture::apply(const Update& u)
     m_canAuto = u.canAuto;
     m_horizontal = u.horizontal; // as the engine has it: turned by the panel, or by how it was scrolled
     m_autoScroll = m_run->autoScroll; // the engine turns it off when lost or yielded
-    if (u.hint != (m_hint == Hint::Copied ? m_hintBefore : m_hint))
+    if (u.hint != m_hint)
         qInfo().noquote() << "Long screenshot:" << QMetaEnum::fromType<Hint>().valueToKey(int(u.hint));
-    if (m_hint == Hint::Copied)
-        m_hintBefore = u.hint;
-    else
-        m_hint = u.hint;
+    m_hint = u.hint;
     emit changed();
     if (!u.preview.isNull()) {
         m_preview = u.preview;
@@ -736,19 +721,14 @@ void LongCapture::wrapUp()
         m_border->hide();
     if (m_panel)
         m_panel->hide();
-    m_copiedTimer.stop();
     m_panelTimer.stop();
     m_preview = QImage();
     emit previewChanged();
     // Both windows release their scene graphs after the idle interval.
     if (!m_run)
         return;
-    QString text;
-    {
-        const std::lock_guard lock(m_run->mutex);
-        text = m_run->diag.text();
-    }
-    // Into the diagnostics log too (the exported bundle has it), in parts under its 8 KB an entry.
+    const QString text = diagnostics();
+    // Into the diagnostics log (the exported bundle has it), in parts under its 8 KB an entry.
     const int parts = int((text.size() + kChunk - 1) / kChunk);
     for (int i = 0; i < parts; ++i)
         diagnostics::record(u"long-capture"_s, {{u"part"_s, i + 1}, {u"of"_s, parts}, {u"text"_s, text.mid(qsizetype(i) * kChunk, kChunk)}});
@@ -762,18 +742,21 @@ void LongCapture::ended(const QImage& picture, const QString& how)
         m_thread.join();
     dumpPanel(); // when it ended by itself
     const Output output = m_run->output;
-    const QPoint origin = m_run->region.topLeft();
+    const QRect region = m_run->region;
+    const bool reselect = m_run->reselect;
     wrapUp();
     m_run.reset();
     updateExclusion(); // the border's strips; the panel and the preview keep theirs, hidden
     qInfo().noquote() << u"Long screenshot: %1, %2x%3"_s.arg(how).arg(picture.width()).arg(picture.height());
     emit changed();
     if (!picture.isNull() && m_hooks.done)
-        m_hooks.done(picture, output, origin);
+        m_hooks.done(picture, output, region.topLeft());
     else if ((how == u"image allocation failed" || how == u"failed") && m_hooks.failed)
         m_hooks.failed(tr("无法生成长截图。请检查可用内存和系统临时文件夹的剩余空间"));
     if (m_hooks.ended)
         m_hooks.ended();
+    if (reselect && m_hooks.reselect)
+        m_hooks.reselect(region);
 }
 
 // ---- the engine thread ----------------------------------------------------------
