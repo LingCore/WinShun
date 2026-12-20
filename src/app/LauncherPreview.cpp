@@ -347,6 +347,38 @@ bool Launcher::selectAllPreviewText()
     return false;
 }
 
+bool Launcher::scrollPreview(int action)
+{
+    const auto scrollAction = static_cast<FilePreview::ScrollAction>(action);
+    if (m_preview && m_preview->isOpen() && m_preview->canScroll())
+        return m_preview->scroll(scrollAction);
+    if ((m_panelPreviewOpen || (detailsShown() && m_contentPane->tab() == ContentPane::PreviewTab))
+        && m_contentPane->filePreview()->canScroll())
+        return m_contentPane->filePreview()->scroll(scrollAction);
+    return false;
+}
+
+bool Launcher::previewTakesZoom() const
+{
+    if (m_preview && m_preview->isOpen() && m_preview->canZoom()) {
+        if (const QQuickWindow* window = m_preview->window(); window && window->isVisible()
+            && window->geometry().contains(QCursor::pos()))
+            return true;
+    }
+    return false;
+}
+
+bool Launcher::zoomPreview(int action)
+{
+    const auto zoomAction = static_cast<FilePreview::ZoomAction>(action);
+    if (m_preview && m_preview->isOpen() && m_preview->canZoom())
+        return m_preview->zoom(zoomAction);
+    if ((m_panelPreviewOpen || (detailsShown() && m_contentPane->tab() == ContentPane::PreviewTab))
+        && m_contentPane->filePreview()->canZoom())
+        return m_contentPane->filePreview()->zoom(zoomAction);
+    return false;
+}
+
 void Launcher::clearPreviewTextInteracted()
 {
     if (m_preview)

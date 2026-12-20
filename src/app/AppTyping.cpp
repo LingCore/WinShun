@@ -104,24 +104,13 @@ void App::holdPreviewKeys(unsigned keys)
 {
     if (!m_messages)
         return;
-    const struct {
-        int id;
-        unsigned when;
-        UINT modifiers;
-        UINT vk;
-    } holds[] {
-        {kPreviewHotkeyId, QuickLook::HoldEscape, 0, VK_ESCAPE},
-        {kPreviewHotkeyId + 1, QuickLook::HoldFileKeys, 0, VK_DELETE},
-        {kPreviewHotkeyId + 2, QuickLook::HoldFileKeys, 0, VK_F2},
-        {kPreviewHotkeyId + 3, QuickLook::HoldCopy, MOD_CONTROL, 'C'},
-        {kPreviewHotkeyId + 4, QuickLook::HoldSelectAll, MOD_CONTROL, 'A'},
-    };
     // RegisterHotKey itself, not plainkeys: those are relayed past programs
     // run as administrator, and listening for that starts anew at each change.
-    for (const auto& hold : holds) {
-        ::UnregisterHotKey(m_messages->hwnd(), hold.id);
+    for (int i = 0; i < int(std::size(kPreviewHolds)); ++i) {
+        const PreviewHold& hold = kPreviewHolds[i];
+        ::UnregisterHotKey(m_messages->hwnd(), kPreviewHotkeyId + i);
         if (keys & hold.when)
-            ::RegisterHotKey(m_messages->hwnd(), hold.id, hold.modifiers | MOD_NOREPEAT, hold.vk);
+            ::RegisterHotKey(m_messages->hwnd(), kPreviewHotkeyId + i, hold.modifiers | (hold.repeats ? 0u : MOD_NOREPEAT), hold.vk);
     }
 }
 
@@ -184,7 +173,7 @@ void App::tellTypingPreview()
     const QuickLook* look = m_quickLook && !m_quickLook->external() ? m_quickLook.get() : nullptr;
     if (m_typing)
         m_typing->setPreview(look && look->isShowing(), look && look->hasTextPicked(), look && look->holdsFile(),
-            look && look->hasText(), look && look->singleColumn());
+            look && look->hasText(), look && look->singleColumn(), look && look->canScroll(), look && look->canZoom());
 }
 
 // 关掉空格预览, pressed under a preview.

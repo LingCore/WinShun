@@ -197,14 +197,16 @@ public:
     }
     // How 空格预览 stands, as App tells: up or not, text picked in it, the
     // file still open in it, whether selectable text/Markdown is shown (#755),
-    // and whether the file list is single-column (#762). The hook takes Space
-    // as showing it from the press on, until told otherwise. Any thread.
-    void setPreview(
-        bool showing, bool textPicked, bool holdsFile, bool hasText = false, bool singleColumn = false) noexcept
+    // whether the file list is single-column (#762), and whether the preview
+    // can scroll/page or zoom (#795). The hook takes Space as showing it from
+    // the press on, until told otherwise. Any thread.
+    void setPreview(bool showing, bool textPicked, bool holdsFile, bool hasText = false, bool singleColumn = false,
+        bool canScroll = false, bool canZoom = false) noexcept
     {
         m_previewState = (showing ? kPreviewShowing : 0u) | (textPicked ? kPreviewTextPicked : 0u)
             | (holdsFile ? kPreviewHoldsFile : 0u) | (hasText ? kPreviewHasText : 0u)
-            | (singleColumn ? kPreviewSingleColumn : 0u);
+            | (singleColumn ? kPreviewSingleColumn : 0u) | (canScroll ? kPreviewCanScroll : 0u)
+            | (canZoom ? kPreviewCanZoom : 0u);
     }
     // A delayed folder query belongs only to the hold that asked for it,
     // even after a timeout or a settings change made a new hook instance.
@@ -268,7 +270,7 @@ private:
     std::atomic<unsigned> m_routed = 0; // Router bits
     std::atomic<HWND> m_dialogGiven = nullptr; // setDialog
     static constexpr unsigned kPreviewShowing = 1, kPreviewTextPicked = 2, kPreviewHoldsFile = 4, kPreviewHasText = 8,
-                              kPreviewSingleColumn = 16;
+                              kPreviewSingleColumn = 16, kPreviewCanScroll = 32, kPreviewCanZoom = 64;
     std::atomic<unsigned> m_previewState = 0; // setPreview
     // timing(): steady_clock ticks, written on the hook's thread.
     std::atomic<std::chrono::steady_clock::rep> m_firstKeyAt = 0;

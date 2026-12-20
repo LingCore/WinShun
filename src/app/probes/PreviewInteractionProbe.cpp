@@ -496,6 +496,51 @@ bool checkPreviewInteractions(QQmlEngine* engine, const QDir& output)
                 u"#755: plain text preview shows copy-all button"_s);
             check(look->selectAll() && look->selectedText() == expectedBody && look->allText() == expectedBody,
                 u"#755: selectAll and allText include off-screen lines of long txt"_s);
+            // GitHub #795: scroll / page text preview without taking focus.
+            auto* textView = named(lookWindow->contentItem(), u"previewTextLines");
+            check(look->canScroll() && textView, u"#795: long txt preview is scrollable"_s);
+            if (textView) {
+                const qreal y0 = textView->property("contentY").toReal();
+                check(look->scroll(FilePreview::PageDown), u"#795: PageDown on txt"_s);
+                wait(40);
+                const qreal y1 = textView->property("contentY").toReal();
+                check(y1 > y0 + 40, u"#795: PageDown moved txt contentY"_s);
+                check(look->scroll(FilePreview::Bottom), u"#795: Bottom on txt"_s);
+                wait(40);
+                const qreal yEnd = textView->property("contentY").toReal();
+                check(yEnd >= y1, u"#795: Bottom reached end of txt"_s);
+                check(look->scroll(FilePreview::Top), u"#795: Top on txt"_s);
+                wait(40);
+                check(std::abs(textView->property("contentY").toReal() - y0) < 2, u"#795: Top returned txt to start"_s);
+            }
+            quickLook.close();
+
+            // GitHub #795: zoom and pan picture preview with Ctrl++ / Ctrl+- / Ctrl+0 and Ctrl+scroll.
+            const QString picPath = QDir::toNativeSeparators(profile.filePath(u"图.png"_s));
+            QImage sample(1200, 900, QImage::Format_RGB32);
+            sample.fill(QColor(0x3a, 0x6b, 0x9c));
+            check(sample.save(picPath), u"#795: write sample png"_s);
+            look->show({.path = picPath, .name = u"图.png"_s});
+            for (int i = 0; i < 100 && (look->reading() || !lookWindow->isVisible()); ++i)
+                wait(20);
+            wait(120);
+            auto* picFlick = named(lookWindow->contentItem(), u"previewPictureFlick");
+            check(look->canZoom() && look->canScroll() && picFlick, u"#795: picture preview supports zoom and scroll"_s);
+            if (picFlick) {
+                const qreal fit = picFlick->property("scale").toReal();
+                quickLook.key(spacepreview::Act::Zoom, nullptr, nullptr, spacepreview::kVkOemPlus);
+                quickLook.key(spacepreview::Act::Zoom, nullptr, nullptr, spacepreview::kVkOemPlus);
+                wait(40);
+                const qreal zoomedIn = picFlick->property("scale").toReal();
+                check(zoomedIn > fit * 1.2, u"#795: Ctrl++ zoomed picture in"_s);
+                quickLook.key(spacepreview::Act::Zoom, nullptr, nullptr, spacepreview::kVkOemMinus);
+                wait(40);
+                const qreal zoomedOut = picFlick->property("scale").toReal();
+                check(zoomedOut < zoomedIn && zoomedOut > fit * 1.05, u"#795: Ctrl+- zoomed picture out"_s);
+                quickLook.key(spacepreview::Act::Zoom, nullptr, nullptr, '0');
+                wait(40);
+                check(picFlick->property("zoom").toReal() == 0.0, u"#795: Ctrl+0 reset picture zoom to fitted"_s);
+            }
             quickLook.close();
         }
 

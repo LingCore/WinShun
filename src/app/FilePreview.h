@@ -130,6 +130,10 @@ class FilePreview : public QObject {
 public:
     enum Kind { Loading, Picture, Text, Handler, Facts, Message, Video, Archive };
     Q_ENUM(Kind)
+    enum ScrollAction { LineDown, LineUp, PageDown, PageUp, LineLeft, LineRight, Top, Bottom };
+    Q_ENUM(ScrollAction)
+    enum ZoomAction { ZoomIn = 1, ZoomOut = -1, ZoomReset = 0 };
+    Q_ENUM(ZoomAction)
     // Formatted: nothing to say. NoHandler: nothing on this PC draws its
     // kind. HandlerFailed: what does would not, this time. FromInternet:
     // downloaded, so not handed to it until unblocked (showFormatted).
@@ -250,6 +254,10 @@ public:
     Q_INVOKABLE void copySelection() const; // to the clipboard; nothing picked: nothing
     Q_INVOKABLE bool copyAllText() const; // all loaded text/Markdown to the clipboard (GitHub #755)
     Q_INVOKABLE bool selectAll(); // selects all loaded text/Markdown (GitHub #755)
+    bool canScroll() const { return m_open && (m_kind == Handler || m_kind == Text || m_kind == Archive || m_kind == Picture); }
+    bool canZoom() const { return m_open && m_kind == Picture; }
+    Q_INVOKABLE bool scroll(ScrollAction action); // scroll/page preview content without taking focus (#795)
+    Q_INVOKABLE bool zoom(ZoomAction action); // zoom previewed picture (#795)
     Q_INVOKABLE void markTextInteracted() { m_textInteracted = true; }
     Q_INVOKABLE void setPointerInText(bool inside) { m_pointerInText = inside; }
     Q_INVOKABLE bool textInteracted() const { return m_textInteracted || m_pointerInText || hasSelection(); }
@@ -343,6 +351,8 @@ signals:
     void enlargedChanged();
     void selectionChanged(); // text picked, or none any more (hasSelection)
     void selectAllRequested(); // PreviewBody selects every row or the rendered Markdown (GitHub #755)
+    void scrollRequested(int action); // PreviewBody scrolls/pages text, Markdown, archive or zoomed picture (#795)
+    void zoomRequested(int action); // PreviewBody zooms picture (#795)
     void closedByUser();
     void openRequested(const QString& path); // 打开: the launcher opens it, as Enter would
     void spotChosen(const QPointF& spot); // its user moved 空格预览's window there

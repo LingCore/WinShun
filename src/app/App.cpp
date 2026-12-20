@@ -1520,10 +1520,9 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
             settingsHotkey();
         else if (id == kDropPieHotkeyId)
             dropPieForSelection();
-        else if (id >= kPreviewHotkeyId && id < kPreviewHotkeyId + 5) {
-            constexpr UINT kKeys[] {VK_ESCAPE, VK_DELETE, VK_F2, 'C', 'A'};
+        else if (id >= kPreviewHotkeyId && id < kPreviewHotkeyId + int(std::size(kPreviewHolds))) {
             if (m_quickLook)
-                m_quickLook->heldKey(kKeys[id - kPreviewHotkeyId]);
+                m_quickLook->heldKey(kPreviewHolds[id - kPreviewHotkeyId].vk);
         } else if (id != kDialogJumpHotkeyId) {
             beginTrigger(TriggerSource::Hotkey, pressedAt);
             toggleLauncher(true, pressedAt);

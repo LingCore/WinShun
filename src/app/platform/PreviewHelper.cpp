@@ -31,6 +31,7 @@ constexpr UINT kReady = WM_APP + 4; // lParam: the helper's window
 constexpr UINT kShown = WM_APP + 5; // wParam: the ticket; lParam: the popup
 constexpr UINT kFailed = WM_APP + 6; // wParam: the ticket; lParam: the step and the error
 constexpr UINT kFallback = WM_APP + 7; // wParam/lParam: 128-bit GUID of the alternate handler used for the next kShown
+constexpr UINT kScroll = WM_APP + 8; // wParam: PreviewHost::Scroll action (#795)
 
 static_assert(sizeof(WPARAM) == 8 && sizeof(LPARAM) == 8 && sizeof(GUID) == 16);
 
@@ -95,6 +96,9 @@ struct Served {
         }
         case kMove:
             host.move(firstOf(wParam), secondOf(wParam), firstOf(quint64(lParam)), secondOf(quint64(lParam)));
+            break;
+        case kScroll:
+            host.scroll(static_cast<PreviewHost::Scroll>(wParam));
             break;
         case kHide:
             host.hide();
@@ -236,6 +240,12 @@ void PreviewHelper::move(const RECT& rect)
 {
     if (m_window)
         ::PostMessageW(m_window, kMove, pair(rect.left, rect.top), LPARAM(pair(rect.right, rect.bottom)));
+}
+
+void PreviewHelper::scroll(int action)
+{
+    if (m_window)
+        ::PostMessageW(m_window, kScroll, static_cast<WPARAM>(action), 0);
 }
 
 void PreviewHelper::hide()

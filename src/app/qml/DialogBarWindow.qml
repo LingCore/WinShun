@@ -530,10 +530,27 @@ Window {
             anchors.verticalCenter: parent.verticalCenter
             width: 20
             height: width
+            opacity: Theme.seasonalActive ? 0 : 1
             source: "qrc:/branding/logo.svg"
             sourceSize.width: width
             sourceSize.height: height
             smooth: false
+            Accessible.ignored: true
+        }
+        Image {
+            visible: searchIcon.visible && Theme.seasonalActive
+            readonly property real dressedSize: Math.round(searchIcon.width * 1.45)
+            width: dressedSize
+            height: dressedSize
+            anchors.right: searchIcon.right
+            anchors.bottom: searchIcon.bottom
+            anchors.bottomMargin: -1
+            source: Theme.seasonalActive ? Theme.logoSource : ""
+            sourceSize.width: Math.max(1, Math.round(width * window.dpr))
+            sourceSize.height: Math.max(1, Math.round(height * window.dpr))
+            asynchronous: true
+            smooth: true
+            cache: true
             Accessible.ignored: true
         }
 

@@ -718,6 +718,24 @@ bool FilePreview::selectAll()
     return hasSelection();
 }
 
+bool FilePreview::scroll(ScrollAction action)
+{
+    if (!canScroll())
+        return false;
+    if (m_kind == Handler)
+        return m_host && m_host->scroll(static_cast<PreviewHost::Scroll>(action));
+    emit scrollRequested(static_cast<int>(action));
+    return true;
+}
+
+bool FilePreview::zoom(ZoomAction action)
+{
+    if (!canZoom())
+        return false;
+    emit zoomRequested(static_cast<int>(action));
+    return true;
+}
+
 void FilePreview::setPickedText(const QString& text)
 {
     const bool had = hasSelection();

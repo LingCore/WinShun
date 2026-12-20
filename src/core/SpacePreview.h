@@ -33,7 +33,9 @@ inline constexpr std::uint32_t kPeekMs = 600;
 inline constexpr std::uint32_t kRepeatMs = 1500;
 
 inline constexpr unsigned kVkBack = 0x08, kVkReturn = 0x0D, kVkEscape = 0x1B, kVkSpace = 0x20, kVkPrior = 0x21,
-                          kVkLeft = 0x25, kVkRight = 0x27, kVkDown = 0x28, kVkDelete = 0x2E, kVkF2 = 0x71;
+                          kVkNext = 0x22, kVkEnd = 0x23, kVkHome = 0x24, kVkLeft = 0x25, kVkUp = 0x26,
+                          kVkRight = 0x27, kVkDown = 0x28, kVkDelete = 0x2E, kVkNumpad0 = 0x60, kVkAdd = 0x6B,
+                          kVkSubtract = 0x6D, kVkF2 = 0x71, kVkOemPlus = 0xBB, kVkOemMinus = 0xBD;
 
 // The keys that move Explorer's selection: Page Up, Page Down, End, Home and the arrows.
 inline constexpr bool moves(unsigned vk) noexcept
@@ -48,11 +50,38 @@ inline constexpr bool steps(unsigned vk) noexcept
     return vk == kVkLeft || vk == kVkRight;
 }
 
+// Ctrl+J/N/K/P/U/D (matching WinShun's Ctrl navigation keys) and
+// Ctrl+arrows/PageUp/PageDown/Home/End scroll or page the preview (#795).
+inline constexpr bool scrollKey(unsigned vk) noexcept
+{
+    return vk == 'J' || vk == 'N' || vk == 'K' || vk == 'P' || vk == 'U' || vk == 'D' || moves(vk);
+}
+
+inline constexpr bool zoomInKey(unsigned vk) noexcept
+{
+    return vk == kVkOemPlus || vk == kVkAdd;
+}
+
+inline constexpr bool zoomOutKey(unsigned vk) noexcept
+{
+    return vk == kVkOemMinus || vk == kVkSubtract;
+}
+
+inline constexpr bool zoomResetKey(unsigned vk) noexcept
+{
+    return vk == '0' || vk == kVkNumpad0;
+}
+
+inline constexpr bool zoomKey(unsigned vk) noexcept
+{
+    return zoomInKey(vk) || zoomOutKey(vk) || zoomResetKey(vk);
+}
+
 // Whether the key is looked at at all (the rest cost the hook nothing).
 inline constexpr bool concerns(unsigned vk) noexcept
 {
     return vk == kVkSpace || vk == kVkEscape || vk == kVkReturn || vk == kVkBack || vk == kVkDelete || vk == kVkF2 || moves(vk)
-        || searchtyping::startsTyping(vk);
+        || zoomKey(vk) || searchtyping::startsTyping(vk);
 }
 
 enum class Act : unsigned char {
@@ -64,6 +93,8 @@ enum class Act : unsigned char {
     SelectAll, // select all text in the preview, not Explorer's files (GitHub #755)
     Release,   // the preview has the file open (a video, a document): closed, then the key typed again
     Step,      // Left / Right in a single-column list: taken and stepped to the previous / next item (#762)
+    Scroll,    // Ctrl+J/K/N/P/U/D or Ctrl+arrows/PageUp/PageDown/Home/End: scroll/page preview content (#795)
+    Zoom,      // Ctrl++ / Ctrl+= / Ctrl+- / Ctrl+0: zoom previewed picture (#795)
 };
 
 struct Decision {
@@ -85,6 +116,8 @@ struct Context {
     bool hasText = false; // ... showing selectable text or Markdown (GitHub #755)
     bool holdsFile = false; // ... and the file still open
     bool singleColumn = false; // ... over a single-column list (Details, Content) where Left/Right do not switch files
+    bool canScroll = false; // ... showing scrollable/pageable content (PDF/document, text, archive, picture; #795)
+    bool canZoom = false; // ... showing zoomable content (picture; #795)
 };
 
 class Keys {
@@ -108,6 +141,10 @@ public:
                 const bool plain = !now.ctrl && !now.shift && !now.altOrWin;
                 if (steps(vk) && now.files && now.showing && now.singleColumn && plain && !now.dragging)
                     return {Act::Step, true}; // held Left / Right keeps stepping through files
+                if (now.files && now.showing && matchesScroll(vk, now) && vk != kVkHome && vk != kVkEnd)
+                    return {Act::Scroll, true}; // held Ctrl+scroll key keeps scrolling/paging (#795)
+                if (now.files && now.showing && matchesZoom(vk, now) && !zoomResetKey(vk))
+                    return {Act::Zoom, true}; // held Ctrl++ / Ctrl+- keeps zooming (#795)
                 return {Act::None, true}; // held down: once for one press
             }
             m_taken[vk] = false; // let go unseen
@@ -134,6 +171,10 @@ public:
             return took(vk, Act::Copy, ticks);
         if (vk == 'A' && now.ctrl && !now.shift && !now.altOrWin && now.hasText)
             return took(vk, Act::SelectAll, ticks);
+        if (matchesScroll(vk, now))
+            return took(vk, Act::Scroll, ticks);
+        if (matchesZoom(vk, now))
+            return took(vk, Act::Zoom, ticks);
         if ((vk == kVkDelete || vk == kVkF2) && now.holdsFile && !now.ctrl && !now.altOrWin)
             return took(vk, Act::Release, ticks);
         if (steps(vk) && plain && !now.dragging && now.singleColumn)
@@ -148,6 +189,16 @@ public:
     void frontChanged() noexcept { m_typing = false; }
 
 private:
+    static constexpr bool matchesScroll(unsigned vk, const Context& now) noexcept
+    {
+        return now.canScroll && now.ctrl && !now.shift && !now.altOrWin && !now.dragging && scrollKey(vk);
+    }
+
+    static constexpr bool matchesZoom(unsigned vk, const Context& now) noexcept
+    {
+        return now.canZoom && now.ctrl && !now.altOrWin && !now.dragging
+            && (zoomInKey(vk) || (!now.shift && (zoomOutKey(vk) || zoomResetKey(vk))));
+    }
     Decision took(unsigned vk, Act act, std::uint32_t ticks) noexcept
     {
         m_taken[vk] = true;

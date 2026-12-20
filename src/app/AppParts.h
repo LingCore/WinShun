@@ -6,6 +6,7 @@
 #include "Catalog.h"
 #include "Favorites.h"
 #include "HealthMonitor.h"
+#include "QuickLook.h"
 #include "ServiceVolumeAccess.h"
 #include "platform/HotPages.h"
 #include "platform/WinV.h"
@@ -29,11 +30,47 @@ constexpr int kFolderMenuHotkeyId = 7; // the folder menu in the window in front
 constexpr int kPanelHotkeyId = 8; // directly open the full search panel (#206)
 constexpr int kPastePlainHotkeyId = 9; // the clipboard pasted as plain text into the window in front (#408)
 constexpr int kSettingsHotkeyId = 10; // directly open or toggle the settings window
-constexpr int kPreviewHotkeyId = 11; // + 0…4: Esc, Delete, F2, Ctrl+C, Ctrl+A while another program's preview is up
 constexpr int kDropPieHotkeyId = 16; // the drop pie for the files selected (GitHub #687)
 constexpr int kQuickPasteHotkeyId = 20; // + 1…9: paste without opening the clipboard
+// + 0…std::size(kPreviewHolds)-1: hotkeys held while another program's preview is up (#669, #755, #795).
+constexpr int kPreviewHotkeyId = 40;
+struct PreviewHold {
+    unsigned when;
+    UINT modifiers;
+    UINT vk;
+    bool repeats = false;
+};
+inline constexpr PreviewHold kPreviewHolds[] {
+    {QuickLook::HoldEscape, 0, VK_ESCAPE, false},
+    {QuickLook::HoldFileKeys, 0, VK_DELETE, false},
+    {QuickLook::HoldFileKeys, 0, VK_F2, false},
+    {QuickLook::HoldCopy, MOD_CONTROL, 'C', false},
+    {QuickLook::HoldSelectAll, MOD_CONTROL, 'A', false},
+    {QuickLook::HoldScroll, MOD_CONTROL, 'J', true},
+    {QuickLook::HoldScroll, MOD_CONTROL, 'N', true},
+    {QuickLook::HoldScroll, MOD_CONTROL, 'K', true},
+    {QuickLook::HoldScroll, MOD_CONTROL, 'P', true},
+    {QuickLook::HoldScroll, MOD_CONTROL, 'U', true},
+    {QuickLook::HoldScroll, MOD_CONTROL, 'D', true},
+    {QuickLook::HoldScroll, MOD_CONTROL, VK_DOWN, true},
+    {QuickLook::HoldScroll, MOD_CONTROL, VK_UP, true},
+    {QuickLook::HoldScroll, MOD_CONTROL, VK_LEFT, true},
+    {QuickLook::HoldScroll, MOD_CONTROL, VK_RIGHT, true},
+    {QuickLook::HoldScroll, MOD_CONTROL, VK_NEXT, true},
+    {QuickLook::HoldScroll, MOD_CONTROL, VK_PRIOR, true},
+    {QuickLook::HoldScroll, MOD_CONTROL, VK_HOME, false},
+    {QuickLook::HoldScroll, MOD_CONTROL, VK_END, false},
+    {QuickLook::HoldZoom, MOD_CONTROL, VK_OEM_PLUS, true},
+    {QuickLook::HoldZoom, MOD_CONTROL | MOD_SHIFT, VK_OEM_PLUS, true},
+    {QuickLook::HoldZoom, MOD_CONTROL, VK_ADD, true},
+    {QuickLook::HoldZoom, MOD_CONTROL, VK_OEM_MINUS, true},
+    {QuickLook::HoldZoom, MOD_CONTROL, VK_SUBTRACT, true},
+    {QuickLook::HoldZoom, MOD_CONTROL, '0', false},
+    {QuickLook::HoldZoom, MOD_CONTROL, VK_NUMPAD0, false},
+};
 // + 0…kEntryHotkeys - 1: entries' own shortcuts (Clip::hotkey), pasting each anywhere.
 constexpr int kEntryHotkeyId = 100;
+static_assert(kPreviewHotkeyId + int(std::size(kPreviewHolds)) <= kEntryHotkeyId);
 constexpr int kEntryHotkeys = 200;
 // PluginHotkeys' owner of the commands' shortcuts (applyCommandHotkeys): no
 // plugin's id, which has no colon. As many as one owner may register.

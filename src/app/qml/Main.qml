@@ -1117,10 +1117,27 @@ Window {
         }
         const zoom = searchBar.composition.length === 0 ? SearchKeys.uiZoomAction(event.key, event.modifiers) : SearchKeys.zoomNone
         if (zoom !== SearchKeys.zoomNone) {
-            if (!event.isAutoRepeat)
+            if (window.launcher.previewTakesZoom()) {
+                if (!event.isAutoRepeat || zoom !== SearchKeys.zoomReset)
+                    window.launcher.zoomPreview(zoom === SearchKeys.zoomReset ? FilePreview.ZoomReset
+                                                : zoom === SearchKeys.zoomIn ? FilePreview.ZoomIn : FilePreview.ZoomOut)
+            } else if (!event.isAutoRepeat) {
                 window.launcher.adjustUiSize(zoom === SearchKeys.zoomReset ? 0 : zoom)
+            }
             event.accepted = true
             return
+        }
+        // Ctrl+PageUp/PageDown/Home/End scroll or page an open preview without moving the result list (#795).
+        if (ctrl && !shift && (event.modifiers & Qt.AltModifier) === 0 && searchBar.composition.length === 0
+                && (event.key === Qt.Key_PageDown || event.key === Qt.Key_PageUp
+                    || event.key === Qt.Key_Home || event.key === Qt.Key_End)) {
+            const action = event.key === Qt.Key_PageDown ? FilePreview.PageDown
+                         : event.key === Qt.Key_PageUp ? FilePreview.PageUp
+                         : event.key === Qt.Key_Home ? FilePreview.Top : FilePreview.Bottom
+            if (window.launcher.scrollPreview(action)) {
+                event.accepted = true
+                return
+            }
         }
         const key = SearchKeys.navigationKey(event.key, event.modifiers, searchBar.composition.length > 0)
         // Ctrl+T: pinned, or not (the pin at the box's corner; Lertaro's key,

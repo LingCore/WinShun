@@ -1119,6 +1119,10 @@ public:
     // Ctrl+A while interacting with or hovering a text/Markdown preview (GitHub #755).
     Q_INVOKABLE bool previewTakesSelectAll() const;
     Q_INVOKABLE bool selectAllPreviewText();
+    // Ctrl+PageUp/PageDown/Home/End and picture Ctrl++/Ctrl+-/Ctrl+0 in an open preview (#795).
+    Q_INVOKABLE bool scrollPreview(int action);
+    Q_INVOKABLE bool previewTakesZoom() const;
+    Q_INVOKABLE bool zoomPreview(int action);
     Q_INVOKABLE void clearPreviewTextInteracted();
     Q_INVOKABLE bool closePreview();
     bool panelPreviewOpen() const { return m_panelPreviewOpen; }

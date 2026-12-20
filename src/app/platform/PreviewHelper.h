@@ -48,6 +48,7 @@ public:
 
     void show(const Request& request); // once it answers, when that is still to come
     void move(const RECT& rect);
+    void scroll(int action);
     void hide();
     void kill(); // it hangs
     bool answered() const { return m_window != nullptr; }

@@ -20,6 +20,32 @@ Item {
     property int padding: 16
 
     function onPixel(v) { return Math.round(v * dpr) / dpr }
+    function scrollList(view, action, lineStep) {
+        if (!view || !view.visible)
+            return
+        view.cancelFlick()
+        const minY = view.originY
+        const maxY = minY + Math.max(0, view.contentHeight - view.height)
+        if (maxY <= minY)
+            return
+        const pageStep = Math.max(lineStep, Math.round(view.height * 0.85))
+        let next = view.contentY
+        if (action === FilePreview.LineDown)
+            next += lineStep
+        else if (action === FilePreview.LineUp)
+            next -= lineStep
+        else if (action === FilePreview.PageDown)
+            next += pageStep
+        else if (action === FilePreview.PageUp)
+            next -= pageStep
+        else if (action === FilePreview.Top)
+            next = minY
+        else if (action === FilePreview.Bottom)
+            next = maxY
+        else
+            return
+        view.contentY = Math.max(minY, Math.min(maxY, next))
+    }
 
     clip: true
 
@@ -38,6 +64,7 @@ Item {
     // double click toggles fitted and its own size.
     Flickable {
         id: picture
+        objectName: "previewPictureFlick"
         readonly property bool shown: body.preview.kind === FilePreview.Picture
         readonly property size natural: Qt.size(body.preview.imageSize.width / body.dpr,
                                                 body.preview.imageSize.height / body.dpr)
@@ -70,6 +97,45 @@ Item {
         Connections {
             target: body.preview
             function onContentChanged() { picture.zoom = 0; picture.contentX = 0; picture.contentY = 0 }
+            function onZoomRequested(action) {
+                if (!picture.shown)
+                    return
+                if (action === FilePreview.ZoomIn)
+                    picture.zoomAt(1.2, picture.width / 2, picture.height / 2)
+                else if (action === FilePreview.ZoomOut)
+                    picture.zoomAt(1 / 1.2, picture.width / 2, picture.height / 2)
+                else if (action === FilePreview.ZoomReset) {
+                    picture.zoom = 0
+                    picture.contentX = 0
+                    picture.contentY = 0
+                }
+            }
+            function onScrollRequested(action) {
+                if (!picture.shown || picture.zoom <= 0)
+                    return
+                picture.cancelFlick()
+                const maxX = Math.max(0, picture.contentWidth - picture.width)
+                const maxY = Math.max(0, picture.contentHeight - picture.height)
+                const stepY = Math.max(40, Math.round(picture.height * 0.15))
+                const pageY = Math.max(stepY, Math.round(picture.height * 0.75))
+                const stepX = Math.max(40, Math.round(picture.width * 0.15))
+                if (action === FilePreview.LineDown)
+                    picture.contentY = Math.min(maxY, picture.contentY + stepY)
+                else if (action === FilePreview.LineUp)
+                    picture.contentY = Math.max(0, picture.contentY - stepY)
+                else if (action === FilePreview.PageDown)
+                    picture.contentY = Math.min(maxY, picture.contentY + pageY)
+                else if (action === FilePreview.PageUp)
+                    picture.contentY = Math.max(0, picture.contentY - pageY)
+                else if (action === FilePreview.LineLeft)
+                    picture.contentX = Math.max(0, picture.contentX - stepX)
+                else if (action === FilePreview.LineRight)
+                    picture.contentX = Math.min(maxX, picture.contentX + stepX)
+                else if (action === FilePreview.Top)
+                    picture.contentY = 0
+                else if (action === FilePreview.Bottom)
+                    picture.contentY = maxY
+            }
         }
 
         Image {
@@ -204,6 +270,9 @@ Item {
                     const last = lines.count - 1
                     lines.pick(0, 0, last, body.preview.lineAt(last).length)
                 }
+            }
+            function onScrollRequested(action) {
+                body.scrollList(lines, action, Math.max(40, Math.round(lines.height * 0.12)))
             }
         }
 
@@ -448,6 +517,9 @@ Item {
                     markdown.focusBlock = markdown.count - 1
                     markdown.focusPos = 1000000000
                 }
+            }
+            function onScrollRequested(action) {
+                body.scrollList(markdown, action, Math.max(48, Math.round(markdown.height * 0.12)))
             }
         }
 
@@ -801,6 +873,9 @@ Item {
             Connections {
                 target: body.preview
                 function onContentChanged() { archiveList.positionViewAtBeginning() }
+                function onScrollRequested(action) {
+                    body.scrollList(archiveList, action, archive.rowHeight * 3)
+                }
             }
 
             delegate: Item {

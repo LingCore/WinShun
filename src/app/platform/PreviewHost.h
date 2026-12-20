@@ -59,6 +59,9 @@ public:
     void show(quint64 ticket, const QString& path, const QUuid& handler, int left, int top, int right, int bottom,
         HWND window, bool dark);
     void move(int left, int top, int right, int bottom);
+    enum class Scroll : int { LineDown, LineUp, PageDown, PageUp, LineLeft, LineRight, Top, Bottom };
+    // Scroll/page the hosted document handler without taking keyboard focus (#795).
+    bool scroll(Scroll action);
     void hide(); // and the handler unloaded
     // The popup, a window in it, or one of the handler's program (Word
     // taking the focus as it starts).

@@ -809,6 +809,8 @@ bool TypeToSearch::handlePreviewKey(UINT vk, bool press)
         now.hasText = (state & kPreviewHasText) != 0;
         now.holdsFile = (state & kPreviewHoldsFile) != 0;
         now.singleColumn = (state & kPreviewSingleColumn) != 0;
+        now.canScroll = (state & kPreviewCanScroll) != 0;
+        now.canZoom = (state & kPreviewCanZoom) != 0;
     }
     const spacepreview::Decision decision = m_previewKeys.key(vk, press, now, ::GetTickCount());
     if (decision.act != spacepreview::Act::None) {

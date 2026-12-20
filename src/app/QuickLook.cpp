@@ -172,6 +172,16 @@ bool QuickLook::singleColumn() const
     return m_preview->isOpen() && m_singleColumn;
 }
 
+bool QuickLook::canScroll() const
+{
+    return m_preview->isOpen() && m_preview->canScroll();
+}
+
+bool QuickLook::canZoom() const
+{
+    return m_preview->isOpen() && m_preview->canZoom();
+}
+
 void QuickLook::key(spacepreview::Act act, HWND root, HWND tab, unsigned vk)
 {
     switch (act) {
@@ -218,6 +228,33 @@ void QuickLook::key(spacepreview::Act act, HWND root, HWND tab, unsigned vk)
             }
             stepSelection(vk);
         }
+        break;
+    case spacepreview::Act::Scroll:
+        switch (vk) {
+        case 'J':
+        case 'N':
+        case VK_DOWN: m_preview->scroll(FilePreview::LineDown); break;
+        case 'K':
+        case 'P':
+        case VK_UP: m_preview->scroll(FilePreview::LineUp); break;
+        case 'D':
+        case VK_NEXT: m_preview->scroll(FilePreview::PageDown); break;
+        case 'U':
+        case VK_PRIOR: m_preview->scroll(FilePreview::PageUp); break;
+        case VK_LEFT: m_preview->scroll(FilePreview::LineLeft); break;
+        case VK_RIGHT: m_preview->scroll(FilePreview::LineRight); break;
+        case VK_HOME: m_preview->scroll(FilePreview::Top); break;
+        case VK_END: m_preview->scroll(FilePreview::Bottom); break;
+        default: break;
+        }
+        break;
+    case spacepreview::Act::Zoom:
+        if (spacepreview::zoomInKey(vk))
+            m_preview->zoom(FilePreview::ZoomIn);
+        else if (spacepreview::zoomOutKey(vk))
+            m_preview->zoom(FilePreview::ZoomOut);
+        else if (spacepreview::zoomResetKey(vk))
+            m_preview->zoom(FilePreview::ZoomReset);
         break;
     case spacepreview::Act::None:
         break;
@@ -273,6 +310,10 @@ void QuickLook::heldKey(unsigned vk)
         key(spacepreview::Act::Copy, m_root, m_tab, vk);
     else if (vk == 'A')
         key(spacepreview::Act::SelectAll, m_root, m_tab, vk);
+    else if (spacepreview::scrollKey(vk))
+        key(spacepreview::Act::Scroll, m_root, m_tab, vk);
+    else if (spacepreview::zoomKey(vk))
+        key(spacepreview::Act::Zoom, m_root, m_tab, vk);
     else
         typeAfterClosing(vk); // Delete, F2
 }
@@ -290,7 +331,7 @@ void QuickLook::holdKeys()
     unsigned keys = 0;
     if (externalInFront())
         keys = HoldEscape | (holdsFile() ? HoldFileKeys : 0u) | (hasTextPicked() ? HoldCopy : 0u)
-            | (hasText() ? HoldSelectAll : 0u);
+            | (hasText() ? HoldSelectAll : 0u) | (canScroll() ? HoldScroll : 0u) | (canZoom() ? HoldZoom : 0u);
     if (std::exchange(m_held, keys) != keys)
         emit heldKeysChanged(keys);
 }

@@ -347,6 +347,63 @@ void wakeWheel(HWND popup)
         ::PostMessageW(child, WM_SETFOCUS, 0, 0);
 }
 
+std::wstring classNameOf(HWND hwnd)
+{
+    wchar_t name[96] {};
+    const int n = ::GetClassNameW(hwnd, name, static_cast<int>(std::size(name)));
+    return n > 0 ? std::wstring(name, static_cast<size_t>(n)) : std::wstring();
+}
+
+HWND deepestChildAt(HWND top, POINT at)
+{
+    HWND window = top;
+    for (int depth = 0; depth < 32; ++depth) {
+        POINT client = at;
+        ::ScreenToClient(window, &client);
+        const HWND child
+            = ::ChildWindowFromPointEx(window, client, CWP_SKIPINVISIBLE | CWP_SKIPDISABLED | CWP_SKIPTRANSPARENT);
+        if (!child || child == window)
+            break;
+        window = child;
+    }
+    return window;
+}
+
+// Chromium/Edge PDF previewers place "Intermediate D3D Window" over
+// "Chrome_RenderWidgetHostHWND"; post wheel messages to the render host so they
+// are not dropped (same rule as capture::ScrollInput).
+HWND wheelTargetAt(HWND top, POINT at)
+{
+    const HWND deep = deepestChildAt(top, at);
+    const std::wstring cls = classNameOf(deep);
+    if (cls != L"Intermediate D3D Window" && cls != L"D3DProxyWindow")
+        return deep;
+    struct Search {
+        POINT at;
+        HWND found = nullptr;
+    } search {at, nullptr};
+    ::EnumChildWindows(
+        top,
+        [](HWND child, LPARAM param) -> BOOL {
+            auto* s = reinterpret_cast<Search*>(param);
+            if (!::IsWindowVisible(child) || !::IsWindowEnabled(child))
+                return TRUE;
+            RECT r {};
+            if (!::GetWindowRect(child, &r) || !::PtInRect(&r, s->at))
+                return TRUE;
+            if (classNameOf(child) == L"Chrome_RenderWidgetHostHWND") {
+                s->found = child;
+                return FALSE;
+            }
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&search));
+    if (search.found)
+        return search.found;
+    const HWND parent = ::GetParent(deep);
+    return parent ? parent : top;
+}
+
 // The file name of the program that serves the handler (lower case): its
 // LocalServer32 ("WINWORD.EXE" -Embedding), else the surrogate its AppID
 // names (prevhost.exe, or dllhost.exe when DllSurrogate is empty); empty when
@@ -1517,6 +1574,61 @@ void PreviewHost::move(int left, int top, int right, int bottom)
         m_worker->moveTo = RECT {left, top, right, bottom};
     }
     m_worker->post(kMove);
+}
+
+bool PreviewHost::scroll(Scroll action)
+{
+    if (m_helper) {
+        if (!m_helperPopup || !::IsWindowVisible(m_helperPopup))
+            return false;
+        m_helper->scroll(static_cast<int>(action));
+        return true;
+    }
+    const HWND hwnd = m_worker ? m_worker->popup.load() : nullptr;
+    if (!hwnd || !::IsWindowVisible(hwnd))
+        return false;
+    RECT rect {};
+    if (!::GetWindowRect(hwnd, &rect) || rect.right <= rect.left || rect.bottom <= rect.top)
+        return false;
+    const POINT center {(rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2};
+    const HWND target = wheelTargetAt(hwnd, center);
+    if (!target)
+        return false;
+    const LPARAM pos = MAKELPARAM(static_cast<short>(center.x), static_cast<short>(center.y));
+    const auto postWheel = [&](UINT message, int delta, int repeat = 1) {
+        for (int i = 0; i < repeat; ++i)
+            ::PostMessageW(target, message, MAKEWPARAM(0, static_cast<WORD>(static_cast<short>(delta))), pos);
+    };
+    const bool slideBySlide = m_server == u"powerpnt.exe"_s;
+    const int pageNotches = slideBySlide ? 1 : std::clamp(static_cast<int>(((rect.bottom - rect.top) * 3) / 400), 3, 12);
+    switch (action) {
+    case Scroll::LineDown:
+        postWheel(WM_MOUSEWHEEL, -WHEEL_DELTA);
+        return true;
+    case Scroll::LineUp:
+        postWheel(WM_MOUSEWHEEL, WHEEL_DELTA);
+        return true;
+    case Scroll::PageDown:
+        postWheel(WM_MOUSEWHEEL, -WHEEL_DELTA, pageNotches);
+        return true;
+    case Scroll::PageUp:
+        postWheel(WM_MOUSEWHEEL, WHEEL_DELTA, pageNotches);
+        return true;
+    case Scroll::LineLeft:
+        postWheel(WM_MOUSEHWHEEL, -WHEEL_DELTA);
+        return true;
+    case Scroll::LineRight:
+        postWheel(WM_MOUSEHWHEEL, WHEEL_DELTA);
+        return true;
+    case Scroll::Top:
+    case Scroll::Bottom:
+        if ((::GetWindowLongPtrW(target, GWL_STYLE) & WS_VSCROLL) != 0)
+            ::PostMessageW(target, WM_VSCROLL, action == Scroll::Top ? SB_TOP : SB_BOTTOM, 0);
+        else
+            postWheel(WM_MOUSEWHEEL, action == Scroll::Top ? WHEEL_DELTA * 20 : -WHEEL_DELTA * 20, 4);
+        return true;
+    }
+    return false;
 }
 
 void PreviewHost::hide()

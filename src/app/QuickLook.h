@@ -81,6 +81,8 @@ public:
         HoldFileKeys = 2, // Delete, F2: the file is let go of first
         HoldCopy = 4, // Ctrl+C: text is picked in the preview
         HoldSelectAll = 8, // Ctrl+A: text or Markdown is shown in the preview (GitHub #755)
+        HoldScroll = 16, // Ctrl+J/K/N/P/U/D, Ctrl+arrows/PgUp/PgDn/Home/End: scroll/page preview (#795)
+        HoldZoom = 32, // Ctrl++ / Ctrl+= / Ctrl+- / Ctrl+0: zoom picture preview (#795)
     };
     void heldKey(unsigned vk);
     void holdKeys(); // on foreground changes too: never hold another program's keys
@@ -90,6 +92,8 @@ public:
     bool hasTextPicked() const;
     bool holdsFile() const; // a video or a document: the file is still open
     bool singleColumn() const; // the list shown is single-column (Details / Content; #762)
+    bool canScroll() const; // scrollable/pageable preview content (#795)
+    bool canZoom() const; // zoomable picture preview (#795)
 
     bool hint() const { return m_hint; }
     Q_INVOKABLE void dismissHint();
