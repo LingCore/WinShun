@@ -1967,6 +1967,10 @@
         <source>加入收藏夹</source>
         <translation>Add to favorites</translation>
     </message>
+    <message>
+        <source>%1，在托盘里</source>
+        <translation>%1, in the tray</translation>
+    </message>
 </context>
 <context>
     <name>BuiltinCard</name>

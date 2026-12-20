@@ -1968,6 +1968,10 @@
         <source>加入收藏夹</source>
         <translation>Добавить в избранное</translation>
     </message>
+    <message>
+        <source>%1，在托盘里</source>
+        <translation>%1, в области уведомлений</translation>
+    </message>
 </context>
 <context>
     <name>BuiltinCard</name>

@@ -127,6 +127,7 @@ namespace {
 // matches apps, the star, and the keys along the tiles.
 bool checkAppsGrid(QQmlEngine* qmlEngine, const QDir& output)
 {
+    keepWindowsUnseen(); // its Placement brings it onto the screen, under the PC's own pointer
     bool ok = true;
     const auto check = [&](bool condition, const QString& reason) {
         ok = condition && ok;
@@ -249,19 +250,134 @@ bool checkAppsGrid(QQmlEngine* qmlEngine, const QDir& output)
     check(grid->property("contentY").toReal() > 0, u"the grid did not scroll to the current tile"_s);
     check(saveGrab(window, output.filePath(u"apps-all-paged.png"_s)), u"render a page down"_s);
 
+    // Another scope and back: the tiles are the same ones, not made again, and the
+    // list of rows makes none of the apps (both were, 32 ms at each change to 应用).
+    grid->setProperty("currentIndex", 0);
+    settle(window, 2);
+    const auto tileAt = [&](int index) {
+        QQuickItem* tile = nullptr;
+        QMetaObject::invokeMethod(grid, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, tile), index);
+        return QPointer<QQuickItem>(tile);
+    };
+    const QList<QPointer<QQuickItem>> made {tileAt(0), tileAt(1), tileAt(columns), tileAt(columns * 3 + 1)};
+    check(std::ranges::all_of(made, [](const auto& tile) { return tile; }), u"the first rows of tiles were not made"_s);
+    auto* list = visualNamed(window->contentItem(), u"launcherResults"_s);
+    check(list && list->property("count").toInt() == 0, u"the list of rows took the apps too"_s);
+    for (const Launcher::Scope other : {Launcher::Content, Launcher::All}) {
+        launcher.setScope(other);
+        settle(window, 4);
+        check(!grid->isVisible() && list->property("count").toInt() == count(), u"the next scope's rows are not in the list"_s);
+        launcher.setScope(Launcher::Apps);
+        settle(window, 4);
+        check(grid->isVisible() && list->property("count").toInt() == 0 && grid->property("count").toInt() == totalApps, u"the apps did not come back"_s);
+        check(made == QList<QPointer<QQuickItem>> {tileAt(0), tileAt(1), tileAt(columns), tileAt(columns * 3 + 1)}, u"the tiles were made again"_s);
+    }
+
+    const auto waitFor = [&](const std::function<bool()>& done, int limit = 5000) {
+        QElapsedTimer waited;
+        waited.start();
+        while (!done() && waited.elapsed() < limit)
+            pump(20);
+        settle(window, 2);
+        return done();
+    };
+    // The rows follow a change of the favorites at most once a second (Launcher::searchFor).
+    const auto starred = [&](int favorites) { return waitFor([&] { return launcher.appCounts().value(1) == favorites; }, 3000); };
+
+    // The mouse: the tile under it, its star, a click on each.
+    auto* star = visualNamed(window->contentItem(), u"appsGridStar"_s);
+    // No event loop between a move and what is looked at or clicked: Windows, whose pointer is
+    // elsewhere, has the window told that the mouse left it.
+    const auto hover = [&](QPointF at) {
+        for (const QPointF step : {at - QPointF(3, 3), at})
+            qt_handleMouseEvent(window, step, window->mapToGlobal(step), Qt::NoButton, Qt::NoButton, QEvent::MouseMove, Qt::NoModifier, 0);
+    };
+    // A click on the star, and only there: anywhere else on a tile it would start the app on this PC.
+    const auto clickStar = [&](QQuickItem* tile) {
+        const QPointF at = tile->mapToScene({tile->width() - 16, 16});
+        hover(at);
+        if (!star || !star->isVisible() || QLineF(star->mapToScene({12, 12}), at).length() > 0.01)
+            return false;
+        systemMouse(window, QEvent::MouseButtonPress, at);
+        systemMouse(window, QEvent::MouseButtonRelease, at);
+        return true;
+    };
+    auto* under = visualNamed(window->contentItem(), u"appsGridHover"_s);
+    check(star && under && !star->isVisible() && !under->isVisible(), u"a star or a hover with no mouse on a tile"_s);
+    if (star && under && made.at(2)) {
+        QQuickItem* second = made.at(2); // the first tile of the second line
+        hover(second->mapToScene({second->width() / 2, second->height() / 2}));
+        const auto isAt = [&](QQuickItem* item, QPointF place) {
+            const QPointF at = item->mapToItem(second, QPointF());
+            say(u"%1 at %2, %3 in its tile"_s.arg(item->objectName()).arg(at.x()).arg(at.y()));
+            return item->isVisible() && QLineF(at, place).length() < 0.01;
+        };
+        check(isAt(under, {2, 2}), u"the hover is not on the tile under the mouse"_s);
+        check(isAt(star, {second->width() - 28, 4}), u"the star is not at that tile's corner"_s);
+        check(saveGrab(window, output.filePath(u"apps-hover.png"_s)), u"render the hovered tile"_s);
+        for (const QPointF edge : {QPointF(1, 1), QPointF(second->width() - 1, 1), QPointF(1, second->height() - 1), QPointF(second->width() - 1, second->height() - 1)}) {
+            hover(second->mapToScene(edge));
+            check(grid->property("pointed").value<QQuickItem*>() == second, u"at %1, %2 in a tile the mouse is on another one"_s.arg(edge.x()).arg(edge.y()));
+        }
+        // A name cut off: its tip is asked for; one that fits has none.
+        for (int i = 0; i < 2 * columns; ++i) {
+            QQuickItem* tile = tileAt(i);
+            const auto* label = tile ? tile->property("label").value<QQuickItem*>() : nullptr;
+            if (!label)
+                continue;
+            hover(tile->mapToScene({tile->width() / 2, 40}));
+            check((grid->property("tipped").value<QQuickItem*>() == tile) == label->property("truncated").toBool(), u"tile %1's tip is not for a name cut off"_s.arg(i));
+        }
+        // The wheel over a tile: a line of tiles a notch.
+        const auto wheel = [&](int angle) {
+            const qreal before = grid->property("contentY").toReal();
+            const QPointF at = second->mapToScene({second->width() / 2, 40});
+            QWheelEvent event(at, window->mapToGlobal(at), {}, {0, angle}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(window, &event);
+            settle(window, 2);
+            return grid->property("contentY").toReal() - before;
+        };
+        check(qFuzzyCompare(wheel(-120), second->height()) && qFuzzyCompare(wheel(120), -second->height()), u"a notch of the wheel does not move the grid by a line of tiles"_s);
+        check(clickStar(second), u"the star went as the mouse came onto it"_s);
+        check(starred(1) && favorite(columns), u"a click on the star did not make the tile's app a favorite"_s);
+        check(saveGrab(window, output.filePath(u"apps-hover-star.png"_s)), u"render the star clicked"_s);
+        launcher.trigger(columns, Launcher::RemoveFavorite);
+        check(starred(0) && !favorite(columns), u"the star did not go from the app"_s);
+        hover({4, 4});
+        check(!star->isVisible() && !under->isVisible(), u"the hover stayed as the mouse left"_s);
+        // A right click, its menu on that tile (a left one would start the app here).
+        const QPointF middle = second->mapToScene({second->width() / 2, second->height() / 2});
+        qt_handleMouseEvent(window, middle, window->mapToGlobal(middle), Qt::RightButton, Qt::RightButton, QEvent::MouseButtonPress, Qt::NoModifier, 5000);
+        qt_handleMouseEvent(window, middle, window->mapToGlobal(middle), Qt::NoButton, Qt::RightButton, QEvent::MouseButtonRelease, Qt::NoModifier, 5050);
+        settle(window, 2);
+        check(window->property("menuOpen").toBool() && grid->property("currentIndex").toInt() == columns, u"a right click did not open the menu of the tile under it"_s);
+        QMetaObject::invokeMethod(window, "closeContextMenu", Q_ARG(QVariant, false));
+        settle(window, 2);
+    }
+
     // The star: the row's own favorite action.
     grid->setProperty("currentIndex", 0);
-    const QString starred = name(0);
+    const QString starredApp = name(0);
     launcher.trigger(0, Launcher::AddFavorite);
-    settle(window, 4);
-    check(favorite(0) && launcher.appCounts().value(1) == 1, u"the star did not make the first app a favorite"_s);
+    check(starred(1) && favorite(0), u"the star did not make the first app a favorite"_s);
     launcher.setAppsView(Launcher::FavoriteApps);
     settle(window, 4);
-    check(count() == 1 && name(0) == starred && favorite(0), u"收藏 does not list the starred app"_s);
+    check(count() == 1 && name(0) == starredApp && favorite(0), u"收藏 does not list the starred app"_s);
     check(saveGrab(window, output.filePath(u"apps-favorites.png"_s)), u"render 收藏"_s);
-    launcher.trigger(0, Launcher::RemoveFavorite);
-    settle(window, 4);
-    check(count() == 0 && launcher.appCounts().value(1) == 0, u"the star taken away, the app is still in 收藏"_s);
+    auto* area = visualNamed(window->contentItem(), u"appsGridArea"_s);
+    if (QQuickItem* only = tileAt(0); only && area) {
+        // A finger's tap, with no mouse over the tile: on the star that shows, for the star. Asked, not tapped.
+        hover({4, 4});
+        const auto forStar = [&](QPointF inTile) {
+            const QPointF at = only->mapToItem(area, inTile);
+            bool yes = false;
+            QMetaObject::invokeMethod(area, "onStar", Q_RETURN_ARG(bool, yes), Q_ARG(QVariant, (QVariantMap {{u"x"_s, at.x()}, {u"y"_s, at.y()}})));
+            return yes;
+        };
+        check(forStar({only->width() - 16, 16}) && !forStar({only->width() / 2, 40}), u"a tap on a favorite's star is not the star's"_s);
+        check(clickStar(only), u"收藏's tile has no star under the mouse"_s); // clicked: gone from here
+    }
+    check(starred(0) && count() == 0, u"the star taken away, the app is still in 收藏"_s);
 
     // Words typed: as 全部 finds apps, among the ones chosen.
     launcher.setAppsView(Launcher::AllApps);
@@ -270,6 +386,21 @@ bool checkAppsGrid(QQmlEngine* qmlEngine, const QDir& output)
     say(u"jsq: %1 tile(s), first \"%2\""_s.arg(count()).arg(count() > 0 ? name(0) : QString()));
     check(count() > 0 && count() < counts.value(2), u"the pinyin initials jsq did not narrow the apps"_s);
     check(saveGrab(window, output.filePath(u"apps-typed.png"_s)), u"render the typed search"_s);
+    // To a scope whose rows are still to come: the tiles stay until they are in,
+    // never as rows of the list; with no tile there is nothing to keep.
+    const auto leave = [&](Launcher::Scope next, bool tilesStay) {
+        launcher.setScope(next);
+        const bool waits = launcher.results()->count() > 0 && launcher.rowsAreApps();
+        check(grid->isVisible() == waits && (!waits || list->property("count").toInt() == 0) && (tilesStay || !waits),
+            u"the apps were shown as rows on the way to another scope"_s);
+        settle(window, 4);
+        check(!grid->isVisible() && !launcher.rowsAreApps() && list->property("count").toInt() == count(), u"the tiles stayed over the next scope's rows"_s);
+        launcher.setScope(Launcher::Apps);
+        settle(window, 4);
+        check(grid->isVisible() && grid->property("count").toInt() == count(), u"typed, the apps did not come back"_s);
+    };
+    leave(Launcher::All, true);
+    leave(Launcher::Content, true);
     // What Windows lists the software under, not what its shortcuts are called
     // (said, not checked: it is this PC's own software).
     for (const QString& typed : {u"microsoft office"_s, u"office ltsc"_s, u"visio"_s, u"blender foundation"_s}) {
@@ -284,6 +415,7 @@ bool checkAppsGrid(QQmlEngine* qmlEngine, const QDir& output)
     settle(window, 4);
     check(count() == 0 && !window->property("showEmptyState").toBool(), u"nothing found is not the grid's own line alone"_s);
     check(saveGrab(window, output.filePath(u"apps-none.png"_s)), u"render nothing found"_s);
+    leave(Launcher::Content, false);
     launcher.setQuery({});
     settle(window, 4);
     check(count() == counts.value(2), u"the words gone, the apps are not all back"_s);
@@ -305,14 +437,6 @@ bool checkAppsGrid(QQmlEngine* qmlEngine, const QDir& output)
     const auto setInTray = [&](std::vector<std::size_t> apps) {
         const std::scoped_lock hold(trayLock);
         inTray = std::move(apps);
-    };
-    const auto waitFor = [&](const std::function<bool()>& done, int limit = 5000) {
-        QElapsedTimer waited;
-        waited.start();
-        while (!done() && waited.elapsed() < limit)
-            pump(20);
-        settle(window, 2);
-        return done();
     };
     launcher.setAppsView(Launcher::RunningApps);
     settle(window, 6);

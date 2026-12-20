@@ -175,6 +175,13 @@ class Launcher : public QObject {
     // the ones chosen, matched as 全部 matches apps.
     Q_PROPERTY(AppsView appsView READ appsView WRITE setAppsView NOTIFY appsViewChanged FINAL)
     Q_PROPERTY(QList<int> appCounts READ appCounts NOTIFY appCountsChanged FINAL)
+    // What the grid draws: copies of 应用's rows. They stay while another
+    // scope is on, so its tiles are there to come back to. rowsAreApps: the
+    // rows in `results` are 应用's, so it is the grid that shows them and the
+    // list (Main.qml) has none. Not the scope: after 应用 its tiles stay in
+    // sight until the next scope's rows are in, as any rows do.
+    Q_PROPERTY(ws::ResultModel* appTiles READ appTiles CONSTANT FINAL)
+    Q_PROPERTY(bool rowsAreApps READ rowsAreApps NOTIFY rowsAreAppsChanged FINAL)
     // Files and folders, and content matches: best match first, or by when
     // last written (the footer's switch, Ctrl+S). 全部 keeps its apps,
     // places and web shortcuts first.
@@ -850,6 +857,8 @@ public:
     void setAppsView(AppsView view);
     Q_INVOKABLE void cycleAppsView(int delta); // Ctrl+Tab in 程序
     QList<int> appCounts() const { return m_appCounts; }
+    ResultModel* appTiles() { return &m_appTiles; }
+    bool rowsAreApps() const { return m_rowsAreApps; }
     bool canClearHistory() const;
     Q_INVOKABLE void clearHistory();
     void markHistoryDirty(); // History was updated outside Launcher (e.g., DialogBar)
@@ -1264,6 +1273,7 @@ signals:
     void contentIndexRequested(bool on);
     void frequentAppsChanged();
     void appsViewChanged();
+    void rowsAreAppsChanged();
     void appCountsChanged();
     void webSettingsRequested(); // the settings window, on its 网页搜索 page
     void fileTypeSettingsRequested(); // ... on its 结果列表 page, at the file types
@@ -2074,6 +2084,11 @@ private:
     void runningTicked();
     bool m_appsLeft = false; // 程序 was left because its tab went for a while (the panel, a dialog's bar)
     void showApps(); // search() in 程序
+    ResultModel m_appTiles; // appTiles
+    bool m_rowsAreApps = false;
+    bool m_replacingRows = false; // in showRows, which sees to both itself
+    void setRowsAreApps(bool apps);
+    void followRows(); // m_results changed where it is
     void appsTabMoved();
     void refreshWindowsUsesAsync();
     std::vector<AppUse> m_windowsUses; // Windows' record of what was started, read off the GUI thread at most every minute

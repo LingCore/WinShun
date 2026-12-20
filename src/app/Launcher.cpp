@@ -414,6 +414,13 @@ Launcher::Launcher(IndexService* index, AppCatalog* apps, SystemCatalog* places,
     });
 
     connect(&m_results, &ResultModel::selectionChanged, this, &Launcher::refreshStatus);
+    connect(&m_results, &ResultModel::dataChanged, this, &Launcher::followRows);
+    connect(&m_results, &ResultModel::rowsInserted, this, &Launcher::followRows);
+    connect(&m_results, &ResultModel::rowsRemoved, this, &Launcher::followRows);
+    connect(this, &Launcher::scopeChanged, this, [this] {
+        if (m_scope != Apps && m_results.count() == 0)
+            setRowsAreApps(false); // no tile to keep in sight: not "没有找到应用" over the next scope's search
+    });
     connect(&m_suggester, &WebSuggester::answered, this, &Launcher::onSuggestions);
     connect(m_engine, &SearchEngine::resultsReady, this, &Launcher::onResults);
     connect(m_engine, &SearchEngine::nameLeftOut, this, &Launcher::onNameLeftOut);
@@ -1433,6 +1440,7 @@ void Launcher::retranslate()
 {
     m_columns.retranslate();
     m_results.retranslate();
+    m_appTiles.retranslate();
     if (m_merge) {
         m_merge->setLocale(uiLocale());
         m_merge->setMoreText(tr("（%1 查看全部）"));

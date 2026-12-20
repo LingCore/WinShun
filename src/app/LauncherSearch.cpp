@@ -495,6 +495,7 @@ void Launcher::search(bool more)
         if (text.isEmpty() || pureEmpty) {
             m_replacePending = false;
             m_results.clear();
+            setRowsAreApps(false);
             m_haveResults = false;
             m_shownStale = false;
             m_historyDirty = false;
@@ -712,7 +713,17 @@ void Launcher::showRows(SearchResults rows, QStringList highlights, QStringList 
         m_tileRows = tileRows;
         emit tileRowsChanged(); // before the rows: the list counts them out as it takes these
     }
+    // 应用's rows are for its tiles alone: the list lets go of its own before
+    // they come in, and takes the next scope's once those are there.
+    if (m_scope == Apps)
+        setRowsAreApps(true);
+    m_replacingRows = true;
     m_results.assign(std::move(rows), std::move(highlights), std::move(fuzzyHighlights));
+    m_replacingRows = false;
+    if (m_scope == Apps)
+        m_appTiles.assign(m_results.items(), {});
+    else
+        setRowsAreApps(false);
     m_shownText = searchText();
     m_shownScope = m_scope;
     m_shownExtensions = fileExtensions();

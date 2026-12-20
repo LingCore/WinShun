@@ -522,6 +522,26 @@ void Launcher::setAppsView(AppsView view)
     }
 }
 
+void Launcher::setRowsAreApps(bool apps)
+{
+    if (m_rowsAreApps == apps)
+        return;
+    m_rowsAreApps = apps;
+    emit rowsAreAppsChanged();
+}
+
+// Rows changed outside showRows: of 应用's, one with a new name or one
+// uninstalled, and their tiles do too; else another scope's coming in.
+void Launcher::followRows()
+{
+    if (m_replacingRows)
+        return;
+    if (m_scope == Apps && m_rowsAreApps)
+        m_appTiles.assign(m_results.items(), {});
+    else if (m_scope != Apps)
+        setRowsAreApps(false);
+}
+
 void Launcher::cycleAppsView(int delta)
 {
     static constexpr AppsView kOrder[] {RunningApps, FrequentApps, FavoriteApps, AllApps}; // as the strip shows them

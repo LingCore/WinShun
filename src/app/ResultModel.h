@@ -129,6 +129,7 @@ public:
     int count() const noexcept { return static_cast<int>(m_items.size()); }
     int elsewhereRow() const noexcept { return m_elsewhereRow; }
     const SearchResult* at(int row) const;
+    const SearchResults& items() const noexcept { return m_items; }
     Q_INVOKABLE int indexOf(const QString& path) const; // -1 if no row has that path
     Q_INVOKABLE QString pathAt(int row) const; // empty if out of range
     // The row the highlight starts on when rows are new: the first, but not
