@@ -14,7 +14,7 @@
 | 文件 / 目录 | 作用 |
 | --- | --- |
 | `poster_pipeline.py` | 公共离屏预览采集（`capture_previews`）与方形海报导出（`export_posters`）模块 |
-| `release09910.py`–`release09912.py` | 最近几版补拍海报的脚本，新版照最近一份写；海报出完就没用了，只留最近三份，更早的在 git 历史里 |
+| `release09911.py`–`release09913.py` | 最近几版补拍海报的脚本，新版照最近一份写；海报出完就没用了，只留最近三份，更早的在 git 历史里 |
 | `shots.py` | 命令行总入口：`scene` / `restore` / `profile` / `shoot` / `matte` / `compose` / `cover` / `taskbar` / `sheet` / `render` |
 | `art.py` | 海报排版、背景、去原生阴影（`lifted`）与三层柔和阴影合成 |
 | `capture.py` | 黑/白背板两次抠图还原真实透明通道，第三张黑背板检测闪烁光标或未停止动画 |
@@ -27,15 +27,15 @@
 
 ## 推荐流程：独立预览补拍（不打扰正在运行的 Win顺）
 
-新版发布优先使用 `--preview-*` 离屏渲染脚本（复用 `poster_pipeline.py`，参考 `release0999.py`），使用真实新版程序、生产 QML 与隔离配置，不会退出用户正在运行的 Win顺，也不改系统主题、缩放和剪贴板：
+新版发布优先使用 `--preview-*` 离屏渲染脚本（复用 `poster_pipeline.py`，参考 `release09913.py`），使用真实新版程序、生产 QML 与隔离配置，不会退出用户正在运行的 Win顺，也不改系统主题、缩放和剪贴板：
 
 ```powershell
-# 用构建目录里的主程序：部署出来的是发给用户的那份，不带预览。Qt 从 QTDIR 找。
+# 用构建目录里的程序（主程序的脚本传 --exe，截图插件的传 --capture 和 --app-dir）：部署出来的是发给用户的那份，不带预览。Qt 从 QTDIR 找。
 # 1. 仅渲染原图到新的工作目录，检查原图与 preview.log
-python tools/screenshots/release0999.py --exe build\release\WinShun.exe --work build\release0999-shots --capture-only
+python tools/screenshots/release09913.py --capture build\release\WinShunCapture.exe --app-dir dist\WinShun --work build\release09913-shots --capture-only
 
 # 2. 逐张核对标题、裁切、清晰度与隐私信息后，导出到 docs/images/*.jpg
-python tools/screenshots/release0999.py --exe build\release\WinShun.exe --work build\release0999-shots --export-only
+python tools/screenshots/release09913.py --capture build\release\WinShunCapture.exe --work build\release09913-shots --export-only
 ```
 
 - 涉及截图插件界面（工具条、截图设置、录屏、白板等）时额外传 `--capture <BuildDir>\library-plugins\winshun.capture\WinShunCapture.exe`（与 `--exe` 同源 Qt）。
