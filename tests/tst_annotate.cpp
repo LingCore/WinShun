@@ -3824,6 +3824,103 @@ private slots:
         QCOMPARE(round.tool(Kind::Marker).cornerRadius, 12);
         QCOMPARE(round.tool(Kind::Rect).cornerRadius, 16); // each tool its own
     }
+
+    // #793: a pen stroke, an arrow and a line see-through as one shape each,
+    // no darker where they cross themselves; the soft fill at its own opacity
+    // under a full border.
+    void strokeAndFillOpacity()
+    {
+        QImage white(300, 200, QImage::Format_RGB32);
+        white.fill(Qt::white);
+        const auto document = [&](const QList<Item>& items) {
+            Document doc;
+            doc.canvas = white.size();
+            doc.crop = white.rect();
+            for (Item item : items) {
+                item.id = item.seq = quint32(doc.items.size() + 1);
+                doc.items.append(item);
+            }
+            return doc;
+        };
+        const auto drawn = [&](const Item& item) {
+            Compositor comp;
+            return comp.exportImage(document({item}), white, white.rect());
+        };
+        const auto over = [](QRgb ink, int percent) { // on white
+            const auto channel = [&](int c) { return 255 + qRound((c - 255) * qRound(percent * 2.55) / 255.0); };
+            return qRgb(channel(qRed(ink)), channel(qGreen(ink)), channel(qBlue(ink)));
+        };
+        const auto near = [](QRgb a, QRgb b) {
+            return std::abs(qRed(a) - qRed(b)) <= 1 && std::abs(qGreen(a) - qGreen(b)) <= 1 && std::abs(qBlue(a) - qBlue(b)) <= 1;
+        };
+        Style style;
+        style.color = kRed;
+        style.width = 12;
+        style.opacity = 40;
+
+        // A loop drawn by hand: across at y 100, round and down over itself at x 150.
+        const Item pen {.kind = Kind::Pen,
+            .points = {QPointF(30, 100), QPointF(150, 100), QPointF(260, 100), QPointF(260, 30), QPointF(150, 30), QPointF(150, 100), QPointF(150, 180)},
+            .style = style};
+        const QImage loop = drawn(pen);
+        QVERIFY2(near(loop.pixel(60, 100), over(kRed, 40)), qPrintable(QColor(loop.pixel(60, 100)).name()));
+        QCOMPARE(loop.pixel(150, 100), loop.pixel(60, 100)); // where it crosses itself
+        QCOMPARE(loop.pixel(150, 160), loop.pixel(60, 100));
+
+        // A dimension line: a bar and the line meet at each end; an arrow: the shaft and the head.
+        Item line {.kind = Kind::Line, .points = {QPointF(40, 100), QPointF(260, 100)}, .style = style};
+        line.style.endBars = true;
+        const QImage measured = drawn(line);
+        QVERIFY(near(measured.pixel(150, 100), over(kRed, 40)));
+        QCOMPARE(measured.pixel(44, 100), measured.pixel(150, 100));
+        for (const bool tapered : {false, true}) {
+            Item arrow {.kind = Kind::Arrow, .points = {QPointF(40, 100), QPointF(260, 100)}, .style = style};
+            arrow.style.taperedArrow = tapered;
+            const QImage pointed = drawn(arrow);
+            int other = 0;
+            for (int x = 100; x < 250; ++x)
+                other += !near(pointed.pixel(x, 100), over(kRed, 40));
+            QCOMPARE(other, 0);
+        }
+
+        // The soft fill: 20 % as ever until it is changed; the border stays full, square and round, rect and ellipse.
+        for (const Kind kind : {Kind::Rect, Kind::Ellipse}) {
+            for (const int radius : {0, 14}) {
+                Item box {.kind = kind, .points = {QPointF(50, 40), QPointF(250, 160)}};
+                box.style.color = kRed;
+                box.style.width = 8;
+                box.style.fill = Fill::Soft;
+                box.style.cornerRadius = kind == Kind::Rect ? radius : 0;
+                QVERIFY(near(drawn(box).pixel(150, 100), over(kRed, 20)));
+                box.style.fillOpacity = 70;
+                const QImage filled = drawn(box);
+                QVERIFY(near(filled.pixel(150, 100), over(kRed, 70)));
+                QCOMPARE(filled.pixel(150, 43), kRed | 0xff000000u);
+            }
+        }
+
+        // Kept in the project and by the tools, left out where nothing was changed.
+        Item soft {.kind = Kind::Rect, .points = {QPointF(50, 40), QPointF(250, 160)}};
+        soft.style.fill = Fill::Soft;
+        soft.style.fillOpacity = 70;
+        QString err;
+        const auto loaded = readProject(writeProject(document({pen, soft}), white), &err);
+        QVERIFY2(loaded.has_value(), qPrintable(err));
+        QCOMPARE(loaded->doc.items[0].style, pen.style);
+        QCOMPARE(loaded->doc.items[1].style, soft.style);
+        StyleMemory memory;
+        QVERIFY(!memory.toJson().contains(u"pacity"));
+        memory.remember(Kind::Pen, pen.style, 1.0);
+        memory.remember(Kind::Rect, soft.style, 1.0);
+        const StyleMemory back = StyleMemory::fromJson(memory.toJson());
+        QCOMPARE(back, memory);
+        QCOMPARE(back.forTool(Kind::Pen, 1.5).opacity, 40);
+        QCOMPARE(back.forTool(Kind::Rect, 1.5).fillOpacity, 70);
+        QCOMPARE(back.forTool(Kind::Arrow, 1.5).opacity, 100); // each tool its own
+        const StyleMemory odd = StyleMemory::fromJson(u"{\"version\":1,\"pen\":{\"opacity\":3},\"rect\":{\"fillOpacity\":40.5}}"_s);
+        QCOMPARE(odd.tool(Kind::Pen).opacity, 100);
+        QCOMPARE(odd.tool(Kind::Rect).fillOpacity, 20);
+    }
 };
 
 int main(int argc, char** argv)

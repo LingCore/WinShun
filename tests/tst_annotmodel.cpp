@@ -2319,6 +2319,24 @@ private slots:
         QCOMPARE(m.styles().tool(Kind::Arrow), StyleMemory::defaults(Kind::Arrow));
         m.setPanel({{u"color"_s, u"#43A047"_s}});
         QCOMPARE(m.styles().tool(Kind::Arrow).color, qRgb(0x43, 0xA0, 0x47));
+        // #793: the arrow's opacity, and the light fill's for a box, each with its presets.
+        QCOMPARE(m.panel().value(u"opacity"_s).toInt(), 100);
+        QCOMPARE(m.panel().value(u"opacities"_s).toList().size(), opacityPresets().size());
+        QVERIFY(!m.panel().contains(u"fillOpacity"_s));
+        m.setPanel({{u"opacity"_s, 45}, {u"fillOpacity"_s, 80}});
+        QCOMPARE(m.styles().tool(Kind::Arrow).opacity, 45);
+        QCOMPARE(m.styles().tool(Kind::Arrow).fillOpacity, 20);
+        m.setPanel({{u"opacity"_s, 2}});
+        QCOMPARE(m.panel().value(u"opacity"_s).toInt(), 10);
+        m.setTool(toolIndex(Kind::Rect));
+        QVERIFY(!m.panel().contains(u"opacity"_s));
+        m.setPanel({{u"fill"_s, u"soft"_s}, {u"fillOpacity"_s, 60}});
+        QCOMPARE(m.panel().value(u"fillOpacity"_s).toInt(), 60);
+        drag(m, QPoint(150, 40), QPoint(220, 100));
+        QCOMPARE(lastOf(m, Kind::Rect)->style.fillOpacity, 60);
+        m.setPanel({{u"fillOpacity"_s, 30}}); // the box just drawn is selected: it and the tool
+        QCOMPARE(lastOf(m, Kind::Rect)->style.fillOpacity, 30);
+        QCOMPARE(m.styles().tool(Kind::Rect).fillOpacity, 30);
         // The redaction's panel: mode and cell.
         m.setTool(toolIndex(Kind::Redact));
         p = m.panel();

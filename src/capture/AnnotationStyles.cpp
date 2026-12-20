@@ -36,7 +36,8 @@ constexpr int kMaxLogical = 500;
 struct Fields {
     bool color = true;
     bool width = false;
-    bool fill = false;
+    bool opacity = false; // Arrow, Line, Pen
+    bool fill = false; // and the soft fill's opacity
     bool lineStyle = false; // Rect, Ellipse, Line, Arrow
     bool cornerRadius = false; // Rect, and the Marker's rectangle
     bool size = false;
@@ -69,10 +70,12 @@ Fields fieldsOf(Kind kind)
     case Kind::Arrow:
     case Kind::Line:
         f.width = true;
+        f.opacity = true;
         f.lineStyle = true;
         break;
     case Kind::Pen:
         f.width = true;
+        f.opacity = true;
         break;
     case Kind::Marker:
         f.width = true;
@@ -100,6 +103,16 @@ Fields fieldsOf(Kind kind)
         break;
     }
     return f;
+}
+
+// A whole percentage the panel can set; anything else leaves `out` as it is.
+void readPercent(const QJsonValue& value, int& out)
+{
+    if (!value.isDouble())
+        return;
+    const double d = value.toDouble();
+    if (std::isfinite(d) && d == std::floor(d) && d >= 10 && d <= 100)
+        out = int(d);
 }
 
 void readSize(const QJsonValue& value, int& out)
@@ -153,6 +166,16 @@ QList<int> spotlightOpacities()
 QList<int> markerOpacities()
 {
     return {40, 60, 80, 100};
+}
+
+QList<int> opacityPresets()
+{
+    return {100, 80, 60, 40};
+}
+
+QList<int> fillOpacityPresets()
+{
+    return {20, 40, 60, 80};
 }
 
 QList<int> cornerRadiusPresets()
@@ -273,14 +296,10 @@ StyleMemory StyleMemory::fromJson(const QString& json)
         }
         if (*kind == Kind::Marker)
             t.markerMode = markerModeFromName(o.value(u"markerMode"_s).toString()).value_or(MarkerMode::Freehand);
-        if (f.markerOpacity) {
-            const QJsonValue op = o.value(u"markerOpacity"_s);
-            if (op.isDouble()) {
-                const double d = op.toDouble();
-                if (std::isfinite(d) && d == std::floor(d) && d >= 10 && d <= 100)
-                    t.markerOpacity = int(d);
-            }
-        }
+        if (f.markerOpacity)
+            readPercent(o.value(u"markerOpacity"_s), t.markerOpacity);
+        if (f.opacity)
+            readPercent(o.value(u"opacity"_s), t.opacity);
         if (*kind == Kind::Arrow) {
             t.hollowArrow = o.value(u"hollowArrow"_s).toBool();
             t.taperedArrow = o.value(u"taperedArrow"_s).toBool();
@@ -296,6 +315,7 @@ StyleMemory StyleMemory::fromJson(const QString& json)
         if (f.fill) {
             if (const auto fill = fillFromName(o.value(u"fill"_s).toString()))
                 t.fill = *fill;
+            readPercent(o.value(u"fillOpacity"_s), t.fillOpacity);
         }
         if (f.size)
             readSize(o.value(u"size"_s), t.size);
@@ -333,12 +353,7 @@ StyleMemory StyleMemory::fromJson(const QString& json)
         if (f.spotlight) {
             if (const auto shape = spotlightShapeFromName(o.value(u"spotlightShape"_s).toString()))
                 t.spotlightShape = *shape;
-            const QJsonValue op = o.value(u"spotlightOpacity"_s);
-            if (op.isDouble()) {
-                const double d = op.toDouble();
-                if (std::isfinite(d) && d == std::floor(d) && d >= 10 && d <= 100)
-                    t.spotlightOpacity = int(d);
-            }
+            readPercent(o.value(u"spotlightOpacity"_s), t.spotlightOpacity);
         }
     }
     return memory;
@@ -375,8 +390,12 @@ QString StyleMemory::toJson() const
             o[u"color"_s] = colorHex(t.color);
         if (f.width)
             o[u"width"_s] = t.width;
+        if (f.opacity && t.opacity != 100)
+            o[u"opacity"_s] = t.opacity;
         if (f.fill)
             o[u"fill"_s] = fillName(t.fill);
+        if (f.fill && t.fillOpacity != 20)
+            o[u"fillOpacity"_s] = t.fillOpacity;
         if (f.size)
             o[u"size"_s] = t.size;
         if (f.bold)
@@ -431,8 +450,12 @@ Style StyleMemory::forTool(Kind kind, qreal dpr) const
         s.color = t.color;
     if (f.width)
         s.width = toImagePx(t.width, dpr); // a box redaction is given Style's width when it is made
-    if (f.fill)
+    if (f.opacity)
+        s.opacity = std::clamp(t.opacity, 10, 100);
+    if (f.fill) {
         s.fill = t.fill;
+        s.fillOpacity = std::clamp(t.fillOpacity, 10, 100);
+    }
     if (f.size)
         s.fontPx = toImagePx(t.size, dpr);
     if (f.bold)
@@ -480,8 +503,12 @@ void StyleMemory::remember(Kind kind, const Style& style, qreal dpr)
         t.color = style.color | 0xff000000u;
     if (f.width && (kind != Kind::Redact || style.shape == RedactShape::Brush))
         t.width = std::min(kMaxLogical, toLogicalPx(style.width, dpr));
-    if (f.fill)
+    if (f.opacity)
+        t.opacity = std::clamp(style.opacity, 10, 100);
+    if (f.fill) {
         t.fill = style.fill;
+        t.fillOpacity = std::clamp(style.fillOpacity, 10, 100);
+    }
     if (f.size)
         t.size = std::min(kMaxLogical, toLogicalPx(style.fontPx, dpr));
     if (f.bold)

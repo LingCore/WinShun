@@ -352,6 +352,14 @@
         <source>新荧光笔标注的绘制方式；叠在文字上仍可读</source>
         <translation>Shape of new highlights; text stays readable underneath</translation>
     </message>
+    <message>
+        <source>不透明度 %1%（点一下换一档，滚轮微调）</source>
+        <translation>Opacity %1% (click for the next step, wheel to fine-tune)</translation>
+    </message>
+    <message>
+        <source>浅色填充的不透明度 %1%（点一下换一档，滚轮微调）</source>
+        <translation>Light fill opacity %1% (click for the next step, wheel to fine-tune)</translation>
+    </message>
 </context>
 <context>
     <name>AnnotateToolbar</name>

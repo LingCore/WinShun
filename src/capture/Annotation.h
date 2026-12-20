@@ -48,7 +48,7 @@ class QFont;
 namespace ws::capture::annot {
 
 enum class Kind : quint8 { Rect, Ellipse, Arrow, Line, Pen, Marker, Text, Number, Redact, Spotlight };
-// Soft is the stroke's colour at 20 % opacity.
+// Soft is the stroke's colour at Style::fillOpacity.
 enum class Fill : quint8 { None, Soft, Solid };
 // Smooth fills the area from the background around it, with no noise.
 enum class RedactMode : quint8 { Mosaic, Blur, Solid, Smooth };
@@ -82,7 +82,9 @@ constexpr int kNumberFormatCount = 5;
 struct Style {
     QRgb color = qRgb(0xE5, 0x39, 0x35);
     int width = 6; // line width, image px
+    int opacity = 100; // Arrow, Line, Pen: 10..100 %
     Fill fill = Fill::None;
+    int fillOpacity = 20; // Rect, Ellipse: the soft fill's, 10..100 %
     int fontPx = 27; // Text and Number, image px
     bool bold = false;
     bool boxed = false; // Text: a coloured box behind white words

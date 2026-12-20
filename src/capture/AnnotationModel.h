@@ -249,7 +249,9 @@ public:
     //   color       "#RRGGBB" (for a redaction: the solid colour)
     //   colors      the palette
     //   width, widths   line width and its presets (Rect, Ellipse, Arrow, Line, Pen, Marker)
+    //   opacity, opacities      10..100 % and its presets (Arrow, Line, Pen)
     //   fill        "none" | "soft" | "solid" (Rect, Ellipse)
+    //   fillOpacity, fillOpacities      the soft fill's, 10..100 %, and its presets (Rect, Ellipse)
     //   size, sizes     font size and presets (Text, Number)
     //   bold, boxed     Text
     //   stroke, strokes     Text: the outline's width (0: none) and its presets, logical px

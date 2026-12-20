@@ -37,6 +37,9 @@ const QList<QRgb>& spotlightColors();
 QList<int> spotlightOpacities();
 // Highlighter (Marker) opacity presets (%).
 QList<int> markerOpacities();
+// The pen's, arrow's and line's opacity (%), and the soft fill's: what a click on the panel's number goes round.
+QList<int> opacityPresets();
+QList<int> fillOpacityPresets();
 // Rectangle corner radius presets, logical px (0 = sharp).
 QList<int> cornerRadiusPresets();
 // The widths of a text's outline, logical px (the panel adds "none").
@@ -62,7 +65,9 @@ public:
     struct Tool {
         QRgb color = 0;
         int width = 4;
+        int opacity = 100; // Arrow, Line, Pen: 10..100 %
         Fill fill = Fill::None;
+        int fillOpacity = 20; // Rect, Ellipse: the soft fill's, 10..100 %
         int size = 18;
         bool bold = false;
         bool boxed = false;

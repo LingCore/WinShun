@@ -86,8 +86,12 @@ QJsonObject styleJson(Kind kind, const Style& s)
         o[u"color"_s] = colorHex(s.color);
     if (strokes || s.width != defaults.width)
         o[u"width"_s] = s.width;
+    if (s.opacity != defaults.opacity)
+        o[u"opacity"_s] = s.opacity;
     if (box || s.fill != defaults.fill)
         o[u"fill"_s] = fillName(s.fill);
+    if (s.fillOpacity != defaults.fillOpacity)
+        o[u"fillOpacity"_s] = s.fillOpacity;
     if (words || s.fontPx != defaults.fontPx)
         o[u"fontPx"_s] = s.fontPx;
     if (kind == Kind::Text || s.bold != defaults.bold)
@@ -137,8 +141,12 @@ Style styleFrom(Kind kind, const QJsonObject& o)
         s.color = *color;
     if (const auto width = wholeFrom(o.value(u"width"_s), 1, kMaxStyleValue))
         s.width = int(*width);
+    if (const auto opacity = wholeFrom(o.value(u"opacity"_s), 10, 100))
+        s.opacity = int(*opacity);
     if (const auto fill = fillFromName(o.value(u"fill"_s).toString()))
         s.fill = *fill;
+    if (const auto opacity = wholeFrom(o.value(u"fillOpacity"_s), 10, 100))
+        s.fillOpacity = int(*opacity);
     if (const auto fontPx = wholeFrom(o.value(u"fontPx"_s), 1, kMaxStyleValue))
         s.fontPx = int(*fontPx);
     if (o.value(u"bold"_s).isBool())

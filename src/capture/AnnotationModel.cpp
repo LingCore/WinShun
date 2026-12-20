@@ -72,6 +72,11 @@ bool usesWidth(Kind kind)
         || kind == Kind::Marker;
 }
 
+bool usesOpacity(Kind kind)
+{
+    return annot::isLine(kind) || kind == Kind::Pen;
+}
+
 bool usesFill(Kind kind)
 {
     return kind == Kind::Rect || kind == Kind::Ellipse;
@@ -196,6 +201,12 @@ bool applyPanel(const QVariantMap& change, Kind kind, annot::Style& style, qreal
         } else if (key == u"width" && (usesWidth(kind) || kind == Kind::Redact)) {
             style.width = annot::toImagePx(logicalValue(value), scale);
             any = true;
+        } else if ((key == u"opacity" && usesOpacity(kind)) || (key == u"fillOpacity" && usesFill(kind))) {
+            const double v = value.toDouble();
+            if (std::isfinite(v)) {
+                (key == u"opacity" ? style.opacity : style.fillOpacity) = static_cast<int>(std::lround(std::clamp(v, 10.0, 100.0)));
+                any = true;
+            }
         } else if (key == u"fill" && usesFill(kind)) {
             if (const std::optional<annot::Fill> fill = annot::fillFromName(value.toString())) {
                 style.fill = *fill;
@@ -928,7 +939,9 @@ QVariantMap AnnotationModel::panel() const
         const qreal dpr = this->dpr();
         t.color = s.color;
         t.width = annot::toLogicalPx(s.width, dpr);
+        t.opacity = s.opacity;
         t.fill = s.fill;
+        t.fillOpacity = s.fillOpacity;
         t.lineStyle = s.lineStyle;
         t.cornerRadius = s.cornerRadius > 0 ? std::min(64, annot::toLogicalPx(s.cornerRadius, dpr)) : 0;
         t.hollowArrow = s.hollowArrow;
@@ -1000,8 +1013,15 @@ QVariantMap AnnotationModel::panel() const
         m[u"markerOpacity"_s] = t.markerOpacity;
         m[u"markerOpacities"_s] = variantList(annot::markerOpacities());
     }
-    if (usesFill(kind))
+    if (usesOpacity(kind)) {
+        m[u"opacity"_s] = t.opacity;
+        m[u"opacities"_s] = variantList(annot::opacityPresets());
+    }
+    if (usesFill(kind)) {
         m[u"fill"_s] = annot::fillName(t.fill);
+        m[u"fillOpacity"_s] = t.fillOpacity;
+        m[u"fillOpacities"_s] = variantList(annot::fillOpacityPresets());
+    }
     if (usesSize(kind)) {
         m[u"size"_s] = t.size;
         m[u"sizes"_s] = variantList(annot::sizePresets(kind));

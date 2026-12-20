@@ -51,10 +51,10 @@ int cachedGlyphLimit()
     return limit;
 }
 
-QColor softColor(QRgb color)
+QColor seeThrough(QRgb color, int percent)
 {
     QColor c = QColor::fromRgb(color);
-    c.setAlpha(51); // 20 %
+    c.setAlpha(static_cast<int>(std::lround(std::clamp(percent, 10, 100) * 2.55)));
     return c;
 }
 
@@ -417,6 +417,9 @@ std::shared_ptr<const Recipe> buildRecipe(const Item& item, qreal dpr, int numbe
     recipe->number = number;
     recipe->format = format;
     const QColor color = QColor::fromRgb(item.style.color);
+    // An arrow, a line and a pen stroke are one shape each, filled once:
+    // see-through, they are no darker where they cross themselves.
+    const QColor stroke = seeThrough(item.style.color, item.style.opacity);
     const int w = std::max(1, item.style.width);
     switch (item.kind) {
     case Kind::Rect: {
@@ -431,7 +434,7 @@ std::shared_ptr<const Recipe> buildRecipe(const Item& item, qreal dpr, int numbe
                 break;
             }
             if (item.style.fill == Fill::Soft)
-                addRects(*recipe, {box.adjusted(w, w, -w, -w)}, softColor(item.style.color));
+                addRects(*recipe, {box.adjusted(w, w, -w, -w)}, seeThrough(item.style.color, item.style.fillOpacity));
             // The stroke inside the box (3.4, rule 4): whole pixels, so its
             // outer edge is exactly the edge that was drawn.
             const int innerHeight = box.height() - 2 * w;
@@ -461,7 +464,7 @@ std::shared_ptr<const Recipe> buildRecipe(const Item& item, qreal dpr, int numbe
                 soft.addRoundedRect(mid, midRadius, midRadius);
             else
                 soft.addRect(mid);
-            addFill(*recipe, soft, anchor, softColor(item.style.color));
+            addFill(*recipe, soft, anchor, seeThrough(item.style.color, item.style.fillOpacity));
         }
         QPainterPath centre;
         if (midRadius > 0.0)
@@ -492,7 +495,7 @@ std::shared_ptr<const Recipe> buildRecipe(const Item& item, qreal dpr, int numbe
             // To the stroke's middle: its edge is under the opaque ring.
             QPainterPath soft;
             soft.addEllipse(outer.adjusted(half, half, -half, -half));
-            addFill(*recipe, soft, anchor, softColor(item.style.color));
+            addFill(*recipe, soft, anchor, seeThrough(item.style.color, item.style.fillOpacity));
         }
         if (item.style.lineStyle == LineStyle::Solid) {
             // The stroke inside the box: its outer edge is the ellipse drawn.
@@ -516,14 +519,14 @@ std::shared_ptr<const Recipe> buildRecipe(const Item& item, qreal dpr, int numbe
             break;
         const QPoint anchor = pixelAt(item.points[0]);
         const QPainterPath path = arrowPath(translated(item, -anchor), dpr);
-        addFill(*recipe, path, anchor, color);
+        addFill(*recipe, path, anchor, stroke);
         break;
     }
     case Kind::Line: {
         if (item.points.size() < 2)
             break;
         const QPoint anchor = pixelAt(item.points[0]);
-        addFill(*recipe, lineShape(translated(item, -anchor), dpr), anchor, color);
+        addFill(*recipe, lineShape(translated(item, -anchor), dpr), anchor, stroke);
         break;
     }
     case Kind::Pen:
@@ -549,10 +552,7 @@ std::shared_ptr<const Recipe> buildRecipe(const Item& item, qreal dpr, int numbe
             path = strokeOf(strokeCentreline(points), w);
         // A marker multiplies, one path per stroke: where the stroke crosses
         // itself it does not get darker.
-        QColor strokeColor = color;
-        if (item.kind == Kind::Marker && item.style.markerOpacity < 100)
-            strokeColor.setAlpha(static_cast<int>(std::lround(std::clamp(item.style.markerOpacity, 10, 100) * 2.55)));
-        addFill(*recipe, path, anchor, strokeColor,
+        addFill(*recipe, path, anchor, item.kind == Kind::Marker ? seeThrough(item.style.color, item.style.markerOpacity) : stroke,
             item.kind == Kind::Marker ? QPainter::CompositionMode_Multiply : QPainter::CompositionMode_SourceOver);
         break;
     }

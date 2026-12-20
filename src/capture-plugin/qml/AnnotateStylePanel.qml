@@ -96,6 +96,18 @@ Item {
     function clampStep(current, delta, lo, hi) {
         return Math.max(lo, Math.min(hi, current + delta))
     }
+    // What a click on an opacity's number goes to: the preset after it, or from between two the next one along.
+    function nextPreset(list, value) {
+        const at = list.indexOf(value)
+        if (at >= 0)
+            return list[(at + 1) % list.length]
+        const down = list.length > 1 && list[0] > list[1]
+        for (const v of list) {
+            if (down ? v < value : v > value)
+                return v
+        }
+        return list[0]
+    }
     // The words and marks on a swatch of the user's colour: dark on yellow and
     // white, where white would not show (annot::inkOn); white elsewhere.
     function inkOn(c) {
@@ -417,6 +429,15 @@ Item {
             }
         }
 
+        OpacityButton { // the stroke's, beside its width (#793)
+            objectName: "strokeOpacity"
+            visible: panel.p.opacity !== undefined
+            value: panel.p.opacity ?? 100
+            presets: panel.p.opacities ?? []
+            tip: qsTr("不透明度 %1%（点一下换一档，滚轮微调）").arg(value)
+            onChosen: (percent) => panel.change({opacity: percent})
+        }
+
         Separator { visible: panel.showLineStyle }
         Row { // line style: solid, dashed, dotted (Rect, Ellipse, Line, Arrow; #625)
             visible: panel.showLineStyle
@@ -542,6 +563,14 @@ Item {
                         border.color: fillButton.foreground
                     }
                 }
+            }
+            OpacityButton { // the light fill's (#793); touched while there is none, that fill is what is wanted
+                objectName: "fillOpacity"
+                active: panel.p.fill === "soft"
+                value: panel.p.fillOpacity ?? 20
+                presets: panel.p.fillOpacities ?? []
+                tip: qsTr("浅色填充的不透明度 %1%（点一下换一档，滚轮微调）").arg(value)
+                onChosen: (percent) => panel.change({fill: "soft", fillOpacity: percent})
             }
         }
 
@@ -981,6 +1010,48 @@ Item {
             anchors.verticalCenterOffset: wordButton.markOffsetY
             text: wordButton.words
             color: wordButton.foreground
+            font.pixelSize: Theme.fontCaption
+        }
+    }
+
+    // An opacity: a click goes to its next preset, the wheel by 5 %. Always as
+    // wide as at 100 %, so that nothing moves while the wheel turns.
+    component OpacityButton: PanelButton {
+        id: opacityButton
+
+        property int value: 100
+        property var presets: []
+        property bool active: true // what it sets shows now; else a click puts the number it has to use
+        readonly property color ink: active ? foreground : Theme.subtext
+        readonly property int gap: 4
+
+        signal chosen(int percent)
+
+        width: Math.ceil((panel.layerGlyph + gap + widestPercent.advanceWidth + 2 * panel.textPad) / 4) * 4
+        onClicked: chosen(active ? panel.nextPreset(presets, value) : value)
+        onWheeled: (step) => chosen(panel.clampStep(value, step * 5, 10, 100))
+
+        TextMetrics {
+            id: widestPercent
+            text: "100%"
+            font.pixelSize: Theme.fontCaption
+        }
+        Glyph {
+            id: opacityGlyph
+            x: panel.snap((opacityButton.width - panel.layerGlyph - opacityButton.gap - percentText.implicitWidth) / 2)
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.verticalCenterOffset: opacityButton.markOffsetY
+            iconName: "drop-half"
+            size: panel.layerGlyph
+            color: opacityButton.ink
+        }
+        Text {
+            id: percentText
+            x: opacityGlyph.x + panel.layerGlyph + opacityButton.gap
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.verticalCenterOffset: opacityButton.markOffsetY
+            text: opacityButton.value + "%"
+            color: opacityButton.ink
             font.pixelSize: Theme.fontCaption
         }
     }

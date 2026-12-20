@@ -352,6 +352,14 @@
         <source>新荧光笔标注的绘制方式；叠在文字上仍可读</source>
         <translation>Форма новых подсветок; текст остается читаемым под ними</translation>
     </message>
+    <message>
+        <source>不透明度 %1%（点一下换一档，滚轮微调）</source>
+        <translation>Непрозрачность %1% (щелчок — следующий шаг, колесо — точная настройка)</translation>
+    </message>
+    <message>
+        <source>浅色填充的不透明度 %1%（点一下换一档，滚轮微调）</source>
+        <translation>Непрозрачность светлой заливки %1% (щелчок — следующий шаг, колесо — точная настройка)</translation>
+    </message>
 </context>
 <context>
     <name>AnnotateToolbar</name>

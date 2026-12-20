@@ -251,7 +251,9 @@ void AnnotationCanvas::updatePolish()
     if (m_live && !software && !model->pathActive()) {
         if (const std::optional<quint32> id = model->drawing()) {
             const annot::Item* item = itemOf(*id);
-            if (item && item->kind == annot::Kind::Pen && !item->points.isEmpty())
+            // See-through, it is the tiles' from the start, as the marker is: the triangles lie over one
+            // another, and each would show through the next.
+            if (item && item->kind == annot::Kind::Pen && item->style.opacity >= 100 && !item->points.isEmpty())
                 liveNow = *id;
         }
     }

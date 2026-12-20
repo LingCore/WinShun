@@ -1823,7 +1823,8 @@ int runToolbarDrag(const QStringList& args)
             if (annot::tools()[i].kind == annot::Kind::Pen)
                 session.annotation()->setTool(int(i));
         }
-        session.annotation()->setPanel({{u"color"_s, u"#8E24AA"_s}, {u"width"_s, 4}});
+        session.annotation()->setPanel({{u"color"_s, u"#8E24AA"_s}, {u"width"_s, 4},
+            {u"opacity"_s, valueAfter(args, u"--opacity", u"100"_s).toInt()}});
     }
     if (performance) {
         // Measuring only: the toolbar's checks are the other modes' (over the taller selection its rows sit elsewhere).
@@ -2458,11 +2459,12 @@ int runKeyHints(const QStringList& args)
     return finish(window, ok);
 }
 
-// --preview-capture-tools <dir> --edit-window [--english|--russian] [--arrow]:
+// --preview-capture-tools <dir> --edit-window [--english|--russian] [--tool <kind>]:
 // the editing window (EditWindow, 编辑 on a pin or a picture) over a plain
 // picture, off the screen, in the 界面风格 asked for: its title bar, toolbar
-// and canvas (edit-window.png). With --arrow, selects the Arrow tool (and
-// snaps to the window's minimum width) to inspect the arrow style panel. With
+// and canvas (edit-window.png). With --tool <kind> (arrow, rect, pen …), that
+// tool's style panel at the window's minimum width; with --opacity, strokes
+// and light fills see-through over the words (edit-opacity.png, #793). With
 // --align, frames being dragged near one another (edit-align-*.png); with
 // --crop, the pointer at the picture's edge and a part cut off (edit-crop-*.png).
 int runEditWindow(const QStringList& args)
@@ -2519,13 +2521,14 @@ int runEditWindow(const QStringList& args)
         say(u"edit window: the picture did not open"_s);
     if (!window->isVisible())
         showOffScreen(window);
-    if (args.contains(u"--arrow"_s)) {
+    const auto setTool = [&editor](annot::Kind kind) {
         for (qsizetype i = 0; i < annot::tools().size(); ++i) {
-            if (annot::tools()[i].kind == annot::Kind::Arrow) {
+            if (annot::tools()[i].kind == kind)
                 editor.model()->setTool(int(i));
-                break;
-            }
         }
+    };
+    if (const auto kind = annot::kindFromName(valueAfter(args, u"--tool"))) {
+        setTool(*kind);
         settle(window);
         if (const int minW = window->minimumWidth(); minW > 0)
             window->resize(minW, window->height());
@@ -2543,11 +2546,25 @@ int runEditWindow(const QStringList& args)
         if (!model->pressFirst(p, {}))
             model->pressSecond(p, {});
     };
+    if (args.contains(u"--opacity"_s)) {
+        const auto draw = [&](annot::Kind kind, const QVariantMap& panel, const QList<QPoint>& points) {
+            model->setTool(-1);
+            setTool(kind);
+            model->setPanel(panel);
+            press(points.first());
+            for (const QPoint& p : points.sliced(1))
+                model->move(p, {});
+            model->release(points.last());
+        };
+        draw(annot::Kind::Pen, {{u"width"_s, 12}, {u"opacity"_s, 50}},
+            {QPoint(50, 180), QPoint(120, 130), QPoint(200, 120), QPoint(230, 180), QPoint(170, 230), QPoint(120, 180), QPoint(160, 110), QPoint(300, 100)});
+        draw(annot::Kind::Arrow, {{u"width"_s, 10}, {u"opacity"_s, 40}, {u"color"_s, u"#212121"_s}}, {QPoint(380, 250), QPoint(500, 200), QPoint(620, 130)});
+        draw(annot::Kind::Rect, {{u"fill"_s, u"soft"_s}, {u"fillOpacity"_s, 50}}, {QPoint(60, 295), QPoint(150, 330), QPoint(225, 365)});
+        draw(annot::Kind::Ellipse, {{u"fill"_s, u"soft"_s}, {u"fillOpacity"_s, 20}}, {QPoint(280, 295), QPoint(350, 330), QPoint(445, 365)});
+        grab(u"edit-opacity"_s);
+    }
     if (args.contains(u"--align"_s)) {
-        for (qsizetype i = 0; i < annot::tools().size(); ++i) {
-            if (annot::tools()[i].kind == annot::Kind::Rect)
-                model->setTool(int(i));
-        }
+        setTool(annot::Kind::Rect);
         const auto draw = [&](QPoint from, QPoint to, bool release) {
             press(from);
             model->move((from + to) / 2, {});
