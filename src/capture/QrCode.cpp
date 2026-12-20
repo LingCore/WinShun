@@ -46,7 +46,7 @@ QList<QrCode> readOnce(const QImage& grey, const ZXing::ReaderOptions& options, 
 
 } // namespace
 
-QList<QrCode> findQrCodes(const QImage& image, bool thorough)
+QList<QrCode> findQrCodes(const QImage& image)
 {
     if (image.isNull())
         return {};
@@ -55,7 +55,7 @@ QList<QrCode> findQrCodes(const QImage& image, bool thorough)
     ZXing::ReaderOptions options;
     options.setFormats(ZXing::BarcodeFormat::QRCode | ZXing::BarcodeFormat::MicroQRCode);
     options.setTryHarder(true);
-    options.setTryRotate(thorough);
+    options.setTryRotate(true);
     options.setTryInvert(true);
     options.setMaxNumberOfSymbols(8);
     QList<QrCode> found = readOnce(grey, options);
@@ -65,7 +65,7 @@ QList<QrCode> findQrCodes(const QImage& image, bool thorough)
     // with nothing found, and never one that would grow past 12 megapixels
     // or have a side longer than the reader takes (a long strip a user
     // copied, 32 739 x 35, was drawn 98 217 wide, and the reader threw).
-    for (int factor = 2; thorough && found.isEmpty() && factor <= 3; ++factor) {
+    for (int factor = 2; found.isEmpty() && factor <= 3; ++factor) {
         const QSize size = grey.size() * factor;
         if (qint64(size.width()) * size.height() > 12'000'000 || std::max(size.width(), size.height()) > kMaxSide)
             break;

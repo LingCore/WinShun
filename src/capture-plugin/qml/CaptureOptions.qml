@@ -1472,7 +1472,7 @@ Column {
                     width: parent.width
                     title: qsTr("工具条上的按钮")
                     glyph: "" // ViewAll
-                    note: qsTr("下面就是截图时的工具条，上面一行靠近选区。按住按钮拖动可以换位置，也能拖到另一行；点一下隐藏或显示，隐藏后快捷键仍可使用。识别文字没有快捷键，隐藏后可在“鼠标”分类设置动作。")
+                    note: qsTr("下面就是截图时的工具条，上面一行靠近选区。按住按钮拖动可以换位置，也能拖到另一行；点一下隐藏或显示，隐藏后快捷键仍可使用。“二维码”只在选区里有二维码时出现。识别文字没有快捷键，隐藏后可在“鼠标”分类设置动作。")
 
                     SettingRow { // #589: looked for here by who turned 选好就复制 on and then found no toolbar
                         objectName: "captureToolbarNeverShown"

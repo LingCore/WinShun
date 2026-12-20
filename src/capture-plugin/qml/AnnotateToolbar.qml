@@ -474,6 +474,7 @@ Item {
     Component {
         id: qrPart
         ActionButton {
+            objectName: "captureToolbarQr"
             glyph: bar.buttons.glyphs.qr
             name: qsTr("二维码")
             tipText: qsTr("二维码：识别选区里的二维码，可复制文字或打开链接")

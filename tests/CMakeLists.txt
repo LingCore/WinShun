@@ -409,6 +409,9 @@ winshun_test(tst_capturespace SOURCES capture/CaptureSession.cpp capture/Annotat
 # Elements added to the selection with Shift held, the toolbar out of their way (GitHub #776).
 winshun_test(tst_captureshift SOURCES capture/CaptureSession.cpp capture/AnnotationModel.cpp LIBRARIES wscapture Qt6::Qml)
 
+# The QR codes in the selection: the marks by them and 二维码 on the toolbar.
+winshun_test(tst_capturecodes SOURCES capture/CaptureSession.cpp capture/AnnotationModel.cpp LIBRARIES wscapture Qt6::Qml ZXing::ZXing)
+
 # The Band-2 UIAccess capture surface protocol and plugin-side bridge.
 winshun_test(tst_capturesurface
     SOURCES capture/CaptureSurfaceBridge.cpp capture/CaptureSurfaceBridge.h

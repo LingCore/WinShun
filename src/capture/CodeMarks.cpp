@@ -4,7 +4,6 @@
 #include <QPointer>
 
 #include <thread>
-#include <utility>
 
 namespace ws::capture {
 
@@ -18,13 +17,20 @@ CodeMarks::CodeMarks(QObject* parent)
 
 void CodeMarks::watch(const QImage& picture, const QRect& rect)
 {
-    if (rect == m_rect && picture.cacheKey() == m_picture.cacheKey())
+    const bool samePicture = picture.cacheKey() == m_picture.cacheKey();
+    if (rect == m_rect && samePicture)
         return;
-    clear();
+    ++m_ticket;
     m_picture = picture;
     m_rect = rect;
-    if (!picture.isNull() && rect.width() >= kSmallest && rect.height() >= kSmallest)
+    const bool readable = !picture.isNull() && rect.width() >= kSmallest && rect.height() >= kSmallest;
+    QList<QrCode> still = samePicture && readable ? m_codes : QList<QrCode>();
+    still.removeIf([&](const QrCode& code) { return !rect.contains(code.box); });
+    show(std::move(still));
+    if (readable)
         m_settle.start();
+    else
+        m_settle.stop();
 }
 
 void CodeMarks::clear()
@@ -33,8 +39,7 @@ void CodeMarks::clear()
     ++m_ticket;
     m_picture = QImage();
     m_rect = QRect();
-    if (!std::exchange(m_codes, {}).isEmpty())
-        emit changed();
+    show({});
 }
 
 void CodeMarks::read()
@@ -44,21 +49,21 @@ void CodeMarks::read()
         return;
     // The answer comes back through the application object, which outlives this.
     std::thread([self = QPointer<CodeMarks>(this), ticket = m_ticket, pixels = m_picture.copy(rect), origin = rect.topLeft()] {
-        QList<QrCode> codes = findQrCodes(pixels, false);
+        QList<QrCode> codes = findQrCodes(pixels);
         if (codes.size() > kMost)
             codes.resize(kMost);
         for (QrCode& code : codes)
             code.box.translate(origin);
         QMetaObject::invokeMethod(qApp, [self, ticket, codes = std::move(codes)]() mutable {
-            if (self)
-                self->found(ticket, std::move(codes));
+            if (self && ticket == self->m_ticket)
+                self->show(std::move(codes));
         }, Qt::QueuedConnection);
     }).detach();
 }
 
-void CodeMarks::found(int ticket, QList<QrCode> codes)
+void CodeMarks::show(QList<QrCode> codes)
 {
-    if (ticket != m_ticket || codes == m_codes)
+    if (codes == m_codes)
         return;
     m_codes = std::move(codes);
     emit changed();

@@ -11,22 +11,24 @@
 namespace ws::capture {
 
 // The QR codes in a capture's selection, looked for without being asked:
-// each gets a small button by it (CaptureCodeMarks.qml), so reading one
-// needs no memory of the Q key. Once the selection has held still for
-// kSettleMs the pixels inside it are read on a thread of its own, one quick
-// reading (findQrCodes, not thorough: Q and the toolbar's button stay the
-// thorough way). A selection too small to hold a code is not read.
+// each gets a small button by it (CaptureCodeMarks.qml), and the toolbar has
+// its 二维码 only with one there (CaptureSession::refreshCodeButton). Once the
+// selection has held still for kSettleMs the pixels inside it are read on a
+// thread of its own, as Q reads them: what Q would find is found here. A
+// selection too small to hold a code is not read.
 class CodeMarks : public QObject {
     Q_OBJECT
 
 public:
-    static constexpr int kSettleMs = 300;
+    static constexpr int kSettleMs = 120; // past a held arrow key's steps; found before the hand is at the toolbar
     static constexpr int kSmallest = 40; // px: a side shorter than this holds no code a screen shows
     static constexpr int kMost = 5; // more than a glance can choose from: only the first are marked
 
     explicit CodeMarks(QObject* parent = nullptr);
 
-    // The selection is `rect` of `picture` (its pixels). The same again changes nothing.
+    // The selection is `rect` of `picture` (its pixels). The same again
+    // changes nothing; moved or sized, the codes still whole inside it stay
+    // while it is read again.
     void watch(const QImage& picture, const QRect& rect);
     // No selection: nothing marked, a reading under way is for nothing.
     void clear();
@@ -38,7 +40,7 @@ signals:
 
 private:
     void read();
-    void found(int ticket, QList<QrCode> codes);
+    void show(QList<QrCode> codes);
 
     QTimer m_settle;
     QImage m_picture;

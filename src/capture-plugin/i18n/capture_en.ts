@@ -1970,8 +1970,8 @@
         <translation>Toolbar buttons</translation>
     </message>
     <message>
-        <source>下面就是截图时的工具条，上面一行靠近选区。按住按钮拖动可以换位置，也能拖到另一行；点一下隐藏或显示，隐藏后快捷键仍可使用。识别文字没有快捷键，隐藏后可在“鼠标”分类设置动作。</source>
-        <translation>This is the toolbar as it is in a capture; the upper row is the one next to the selection. Hold a button and drag it to another place or into the other row; click it to hide or show it. A hidden button&apos;s key still works. Read text has no key: once hidden, give it to a mouse button under Mouse.</translation>
+        <source>下面就是截图时的工具条，上面一行靠近选区。按住按钮拖动可以换位置，也能拖到另一行；点一下隐藏或显示，隐藏后快捷键仍可使用。“二维码”只在选区里有二维码时出现。识别文字没有快捷键，隐藏后可在“鼠标”分类设置动作。</source>
+        <translation>This is the toolbar as it is in a capture; the upper row is the one next to the selection. Hold a button and drag it to another place or into the other row; click it to hide or show it. A hidden button&apos;s key still works. QR code is there only when the selection has one. Read text has no key: once hidden, give it to a mouse button under Mouse.</translation>
     </message>
     <message>
         <source>同类按钮合在一起</source>

@@ -267,6 +267,7 @@ CaptureSession::CaptureSession(QObject* parent)
     : QObject(parent)
     , m_annot(this)
 {
+    refreshToolbarRows();
     m_noticeTimer.setSingleShot(true);
     m_noticeTimer.setInterval(2500);
     connect(&m_noticeTimer, &QTimer::timeout, this, [this] {
@@ -275,6 +276,7 @@ CaptureSession::CaptureSession(QObject* parent)
     });
     connect(&m_annot, &AnnotationModel::notice, this, &CaptureSession::showNotice);
     connect(&m_codes, &CodeMarks::changed, this, &CaptureSession::codeMarksChanged);
+    connect(&m_codes, &CodeMarks::changed, this, &CaptureSession::refreshCodeButton);
     // The toolbar sets the tool on the model itself, not through publish():
     // a tool chosen counts as input (KeyHintPolicy rule 3).
     connect(&m_annot, &AnnotationModel::toolChanged, this, &CaptureSession::hintInput);
@@ -805,9 +807,23 @@ void CaptureSession::setToolbarSecondRowExpanded(bool expanded)
     emit toolbarSecondRowExpandedChanged();
 }
 
+void CaptureSession::refreshCodeButton()
+{
+    const bool code = !m_codes.codes().isEmpty();
+    // With the pointer on the toolbar it waits: the buttons beside it would move as they are clicked.
+    if (m_codeButton == code || (m_active && m_cursorCovered))
+        return;
+    m_codeButton = code;
+    refreshToolbarRows();
+}
+
 void CaptureSession::refreshToolbarRows()
 {
-    const toolbar::Rows buttons = toolbar::rowsFrom(m_toolbarOrder);
+    toolbar::Rows buttons = toolbar::rowsFrom(m_toolbarOrder);
+    if (!m_codeButton) {
+        for (QStringList& row : buttons)
+            row.removeAll(u"qr"_s);
+    }
     const QStringList rows = toolbarRowsOf(m_buttonFamilies ? toolbar::inFamilies(buttons, m_hiddenButtons) : buttons);
     if (m_toolbarRows == rows)
         return;
@@ -856,6 +872,7 @@ void CaptureSession::end()
     }
     if (std::exchange(m_active, false))
         emit activeChanged();
+    m_codes.clear(); // and the picture it read, a whole monitor's
     emit selectionChanged();
     refreshKeyHints();
 }
@@ -1388,6 +1405,7 @@ void CaptureSession::pointerMove(int screen, QPoint p, Qt::KeyboardModifiers mod
         m_plainAt = p;
     }
     m_cursorCovered = false;
+    refreshCodeButton(); // it waited while the pointer was on the toolbar
     // Windows sends moves without a move too (a window shown, a timer):
     // only a real one counts as the user's input for the hints.
     const bool moved = screen != m_cursorScreen || clampTo(screen, p) != m_cursorAt;

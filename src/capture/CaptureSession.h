@@ -249,6 +249,7 @@ class CaptureSession : public QObject {
     Q_PROPERTY(QStringList hiddenButtons READ hiddenButtons NOTIFY hiddenButtonsChanged FINAL)
     // The toolbar's two rows, each its buttons' ids in their order, "undo,redo,…" (settings, GitHub #579).
     // With 同类按钮合在一起 on, those of a kind are one entry: "rect+ellipse" (toolbar::inFamilies, #790).
+    // 二维码 only while the selection has a code (refreshCodeButton).
     Q_PROPERTY(QStringList toolbarRows READ toolbarRows NOTIFY toolbarRowsChanged FINAL)
     // 默认收起第二行 (GitHub #796): the second row starts folded and expands on click for this capture.
     Q_PROPERTY(bool toolbarFoldSecondRow READ toolbarFoldSecondRow NOTIFY toolbarFoldSecondRowChanged FINAL)
@@ -716,6 +717,7 @@ private:
     static MouseAct parseMouseAct(const QString& name, MouseAct fallback);
     static QStringList toolbarRowsOf(const toolbar::Rows& buttons);
     void refreshToolbarRows();
+    void refreshCodeButton(); // 二维码 is on the toolbar with a code in the selection only; Q reads all the same
     bool buttonMayAct() const; // a mouse button's action from the settings may run now
     void mouseButton(Qt::MouseButton button, int screen, QPoint p); // right, middle, X1, X2
     void perform(MouseAct act);
@@ -746,8 +748,9 @@ private:
     bool m_ocrAvailable = false;
     bool m_lineAvailable = false;
     QStringList m_hiddenButtons;
-    QStringList m_toolbarRows = toolbarRowsOf(toolbar::defaultRows());
+    QStringList m_toolbarRows; // refreshToolbarRows
     QString m_toolbarOrder; // the settings'
+    bool m_codeButton = false; // refreshCodeButton
     bool m_buttonFamilies = false;
     bool m_toolbarFoldSecondRow = false;
     bool m_toolbarSecondRowExpanded = false;

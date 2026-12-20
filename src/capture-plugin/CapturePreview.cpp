@@ -2862,6 +2862,140 @@ int runLongPanel(const QStringList& args)
     return finish(window, ok);
 }
 
+// --preview-capture-tools <dir> --code-button <a QR code's picture>: 二维码 on
+// the toolbar under real mouse input. A selection without a code has none of
+// it, one with a code gets it and the button by the code, in the second row
+// and in the reading ones' list; found while the pointer is on the toolbar it
+// waits until that has left, no button there having moved.
+int runCodeButton(const QStringList& args)
+{
+    using namespace capture;
+    const QDir out(valueAfter(args, kCaptureToolsFlag));
+    QDir().mkpath(out.path());
+    const QImage code(valueAfter(args, u"--code-button"));
+    if (code.isNull()) {
+        say(u"--code-button needs a picture of a QR code"_s);
+        return 2;
+    }
+    const qreal dpr = QGuiApplication::primaryScreen()->devicePixelRatio();
+    const QSize logical(1120, 720);
+    const QSize pixels(qRound(logical.width() * dpr), qRound(logical.height() * dpr));
+    QImage image(pixels, QImage::Format_RGB32);
+    {
+        QPainter painter(&image);
+        QLinearGradient sky(0, 0, 0, pixels.height());
+        sky.setColorAt(0, QColor(118, 166, 205));
+        sky.setColorAt(1, QColor(226, 232, 228));
+        painter.fillRect(image.rect(), sky);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.scale(dpr, dpr);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor(252, 251, 248));
+        painter.drawRoundedRect(QRectF(150, 90, 820, 360), 14, 14);
+        const auto words = [&](const QRectF& at, int px, const QString& text, QColor ink) {
+            QFont font(QGuiApplication::font().family());
+            font.setPixelSize(px);
+            painter.setFont(font);
+            painter.setPen(ink);
+            painter.drawText(at, Qt::AlignLeft | Qt::AlignVCenter, text);
+        };
+        words({200, 130, 380, 44}, 30, u"周末市集"_s, QColor(52, 46, 40));
+        words({200, 190, 380, 30}, 18, u"12 月 26 日  10:00 – 18:00"_s, QColor(110, 98, 86));
+        words({200, 226, 380, 30}, 18, u"河滨公园东门，凭码入场"_s, QColor(110, 98, 86));
+        words({200, 380, 380, 30}, 16, u"扫右边的码看摊位地图"_s, QColor(150, 136, 122));
+        painter.drawImage(QRectF(690, 140, 240, 240), code);
+    }
+    CaptureScreen screen(0);
+    screen.setGeometry(QRect(QPoint(), pixels), dpr, logical);
+    screen.setImage(image);
+    CaptureSession session;
+    session.begin({&screen}, {{QRect(QPoint(), pixels)}, [](std::size_t) { return std::vector<QRect>(); }});
+    QQmlApplicationEngine engine;
+    QQmlComponent component(&engine, u"WinShun"_s, u"CaptureOverlay"_s);
+    auto* window = qobject_cast<QQuickWindow*>(component.createWithInitialProperties({
+        {u"session"_s, QVariant::fromValue(&session)}, {u"screenModel"_s, QVariant::fromValue(&screen)}}));
+    if (!window) { say(component.errorString()); return 3; }
+    window->resize(logical);
+    window->setFlags(Qt::Window | Qt::WindowStaysOnTopHint);
+    showOffScreen(window);
+    settle(window);
+    bool ok = true;
+    const auto check = [&](bool condition, const QString& what) {
+        say((condition ? u"ok: "_s : u"FAIL: "_s) + what);
+        ok = ok && condition;
+    };
+    int timestamp = 0;
+    const auto mouse = [&](QEvent::Type type, QPointF at, Qt::MouseButtons held) {
+        timestamp += type == QEvent::MouseButtonRelease ? 1000 : 16;
+        qt_handleMouseEvent(window, at, window->mapToGlobal(at), held, type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+            type, Qt::NoModifier, timestamp);
+        QCoreApplication::processEvents();
+    };
+    const auto select = [&](QPointF from, QPointF to) {
+        if (session.hasSelection())
+            session.pointerPress(0, QPoint(qRound(20 * dpr), qRound(20 * dpr)), Qt::RightButton); // back to choosing
+        mouse(QEvent::MouseMove, from, Qt::NoButton);
+        mouse(QEvent::MouseButtonPress, from, Qt::LeftButton);
+        for (int i = 1; i <= 8; ++i)
+            mouse(QEvent::MouseMove, from + (to - from) * (i / 8.0), Qt::LeftButton);
+        mouse(QEvent::MouseButtonRelease, to, Qt::NoButton); // not settled here: the code is found meanwhile
+    };
+    const auto part = [&](const QString& name) { return visualItem(window->contentItem(), name); };
+    const auto middle = [](QQuickItem* item) { return item->mapToScene(QPointF(item->width() / 2, item->height() / 2)); };
+    const auto button = [&] { return part(u"captureToolbarQr"_s) != nullptr; };
+    const auto mark = [&] { return part(u"captureCodeMark"_s) != nullptr; };
+    const auto rest = [&](int ms) { pump(ms); settle(window); };
+    const auto grab = [&](const QString& name) { ok = saveGrab(window, out.filePath(name + u".png"_s)) && ok; };
+    const auto found = [&] { // the reading's answer, or long past one
+        QElapsedTimer clock;
+        clock.start();
+        while (!mark() && clock.elapsed() < 3000)
+            pump(20);
+        return clock.elapsed();
+    };
+
+    select({170, 110}, {600, 430});
+    rest(CodeMarks::kSettleMs + 600);
+    check(!button() && !mark(), u"no code in the selection: no 二维码 on the toolbar"_s);
+    grab(u"code-none"_s);
+
+    select({170, 110}, {950, 430});
+    check(!button(), u"nor before the selection has been read"_s);
+    const qint64 took = found();
+    settle(window);
+    check(button() && mark(), u"a code in it: 二维码 on the toolbar and the button by the code, %1 ms on"_s.arg(took));
+    grab(u"code-found"_s);
+    if (QQuickItem* by = part(u"captureCodeMark"_s)) { // what it holds, for a picture without the magnifier and the notice of the step back
+        mouse(QEvent::MouseMove, middle(by), Qt::NoButton);
+        rest(3000);
+        grab(u"code-tip"_s);
+        mouse(QEvent::MouseMove, {560, 300}, Qt::NoButton);
+        settle(window);
+    }
+    QQuickItem* tableButton = part(u"captureToolbarTable"_s); // one that stands elsewhere without 二维码
+    if (!tableButton)
+        return finish(window, false);
+    const QPointF table = middle(tableButton);
+
+    select({170, 110}, {600, 430});
+    rest(CodeMarks::kSettleMs + 600);
+    check(!button(), u"another selection without one: gone again"_s);
+
+    select({170, 110}, {950, 430});
+    mouse(QEvent::MouseMove, table, Qt::NoButton); // on the toolbar before the code is found
+    const QPointer<QQuickItem> under = part(u"captureToolbarTable"_s);
+    found();
+    settle(window);
+    check(mark() && !button() && under && middle(under) != table, u"the pointer on the toolbar: no button comes or goes under it"_s);
+    mouse(QEvent::MouseMove, {560, 300}, Qt::NoButton);
+    settle(window);
+    check(button(), u"it has left: 二维码 is there"_s);
+
+    session.setButtonFamilies(true);
+    settle(window);
+    check(session.toolbarRows().join(u',').contains(u"ocr+table+formula+qr"), u"同类按钮合在一起: in the reading ones' list"_s);
+    return finish(window, ok);
+}
 int runCaptureTools(const QStringList& args)
 {
     if (args.contains(u"--long-panel"_s))
@@ -2891,6 +3025,8 @@ int runCaptureTools(const QStringList& args)
         return runShiftAside(args);
     if (args.contains(u"--families"_s))
         return runFamilies(args);
+    if (args.contains(u"--code-button"_s))
+        return runCodeButton(args);
     using namespace capture;
     using namespace capture::annot;
     const QDir out(valueAfter(args, kCaptureToolsFlag));

@@ -21,10 +21,9 @@ struct QrCode {
 // in the order they are read (QR and Micro QR only; a screenshot's lines of
 // text are not barcodes); one of the same text is given once. Empty when
 // there is none. Nothing the picture says is logged.
-// Thorough: turned codes too, and a picture with none is read again drawn
-// larger (the user asked for a code). Not thorough: one reading of the
-// picture as it is, for a look nobody asked for (CodeMarks).
-QList<QrCode> findQrCodes(const QImage& image, bool thorough = true);
+// Turned codes too, and a picture with none is read again drawn larger:
+// 5 to 70 ms for a selection, a whole 4K screen about 50.
+QList<QrCode> findQrCodes(const QImage& image);
 // Their texts.
 QStringList readQrCodes(const QImage& image);
 // What a picture says for the search: the words read in it (`words`, lines
