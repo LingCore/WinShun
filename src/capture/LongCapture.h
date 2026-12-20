@@ -42,7 +42,7 @@ class Grabber;
 // alone (on a reporter's Windows the strip came out black, GitHub #519):
 // the strip shows only once the first frame is in, sits inside the region
 // only at its top (scrolling down, the stitch keeps the first frame's rows
-// there), and goes before the last frames, at 完成 and at auto-scroll's end. Esc,
+// there), and goes before the last frames, at 编辑 or 复制 and at auto-scroll's end. Esc,
 // Enter, Ctrl+C and the capture Save/Pin keys are global hotkeys for as long as
 // it runs (cancel, finish, copy, save, pin), always given back; the capture
 // hotkey finishes too (Capture::trigger).
@@ -135,7 +135,7 @@ public:
     QSize previewSize() const { return m_preview.size(); }
     QSize previewBox() const;
 
-    Q_INVOKABLE void finish(); // 完成, Enter, the capture hotkey
+    Q_INVOKABLE void finish(); // 编辑 (it opens in the editing window), Enter, the capture hotkey
     Q_INVOKABLE void exportTo(Output output); // the toolbar's copy, save and pin
     Q_INVOKABLE void cancel(); // 取消, Esc
     Q_INVOKABLE void copyDiagnostics();
@@ -143,6 +143,8 @@ public:
     // What the panel says under the picture (engine → GUI).
     enum class Hint { None, Auto, Manual, MouseOutside, Elevated, NothingWorks, Reconnect, NoFrames, AtLimit, Copied };
     Q_ENUM(Hint)
+    // `elevated`: we run as administrator too. The panel has two lines for it (--long-panel checks every one).
+    static QString hintText(Hint hint, bool horizontal, bool elevated);
 
     static constexpr int kPreviewWidth = 260; // vertical mode logical px
     static constexpr int kPreviewHeight = 340;

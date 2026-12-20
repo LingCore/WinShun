@@ -14,6 +14,7 @@
 #include "CapturePointer.h"
 #include "AnnotationStyles.h"
 #include "CaptureEditor.h"
+#include "LongCapture.h"
 #include "PinKeyCard.h"
 #include "PinKeyLook.h"
 #include "WindowFrame.h"
@@ -2751,8 +2752,58 @@ int runPinKeys(const QStringList& args)
     return ok ? 0 : 1;
 }
 
+// --preview-capture-tools <dir> --long-panel [--english|--russian]: the long
+// screenshot's action strip off the screen with nothing running, every hint
+// it can say in turn (long-panel-*.png). Two lines are all a hint has, and
+// the rest would go without a word: none may be cut.
+int runLongPanel(const QStringList& args)
+{
+    using namespace capture;
+    const QDir out(valueAfter(args, kCaptureToolsFlag));
+    QDir().mkpath(out.path());
+    QTranslator translator;
+    if ((args.contains(u"--english"_s) && translator.load(u":/i18n/capture_en.qm"_s))
+        || (args.contains(u"--russian"_s) && translator.load(u":/i18n/capture_ru.qm"_s)))
+        QCoreApplication::installTranslator(&translator);
+    QQmlApplicationEngine engine;
+    LongCapture capture(&engine, {});
+    QQmlComponent component(&engine, u"WinShun"_s, u"LongCapturePanel"_s);
+    auto* window = qobject_cast<QQuickWindow*>(component.createWithInitialProperties(
+        {{u"capture"_s, QVariant::fromValue(&capture)}, {u"previewVisible"_s, false}}));
+    if (!window) { say(component.errorString()); return 3; }
+    showOffScreen(window);
+    settle(window);
+    const QQuickItem* words = visualItem(window->contentItem(), u"longCaptureHint"_s);
+    bool ok = words != nullptr;
+    using Hint = LongCapture::Hint;
+    const std::pair<QString, QString> hints[] {
+        {u"manual"_s, LongCapture::hintText(Hint::Manual, false, false)},
+        {u"sideways"_s, LongCapture::hintText(Hint::Manual, true, false)},
+        {u"auto"_s, LongCapture::hintText(Hint::Auto, false, false)},
+        {u"outside"_s, LongCapture::hintText(Hint::MouseOutside, false, false)},
+        {u"administrator"_s, LongCapture::hintText(Hint::Elevated, false, false)},
+        {u"administrator-both"_s, LongCapture::hintText(Hint::Elevated, false, true)},
+        {u"nothing-works"_s, LongCapture::hintText(Hint::NothingWorks, false, false)},
+        {u"reconnect"_s, LongCapture::hintText(Hint::Reconnect, false, false)},
+        {u"no-frames"_s, LongCapture::hintText(Hint::NoFrames, false, false)},
+        {u"limit"_s, LongCapture::hintText(Hint::AtLimit, false, false)},
+    };
+    for (const auto& [name, text] : hints) {
+        window->setProperty("hintText", text);
+        settle(window, 2);
+        const bool cut = !words || words->property("truncated").toBool();
+        say(u"long panel %1: %2 logical px wide, %3 line(s)%4"_s.arg(name).arg(window->width())
+                .arg(words ? words->property("lineCount").toInt() : 0).arg(cut ? u", CUT SHORT: "_s + text : QString()));
+        ok = saveGrab(window, out.filePath(u"long-panel-%1.png"_s.arg(name))) && !cut && ok;
+    }
+    say(u"long panel: %1"_s.arg(ok ? u"passed"_s : u"failed"_s));
+    return finish(window, ok);
+}
+
 int runCaptureTools(const QStringList& args)
 {
+    if (args.contains(u"--long-panel"_s))
+        return runLongPanel(args);
     if (args.contains(u"--edit-window"_s) && args.contains(u"--pin"_s))
         return runEditPin(args);
     if (args.contains(u"--pin-keys"_s))

@@ -34,6 +34,8 @@
 //     closed by Esc only once Ctrl is up, and the overlay in front; a window brought to the front
 //     over it likewise (win::bringToFront: the launcher, the clipboard). --frames: the screen
 //     every 60 ms (frame-*.jpg; they show the user's windows, never into the repository).
+//     --long-panel [--english|--russian]: the long screenshot's action strip off the screen,
+//     every hint in turn (long-panel-*.png); none may be cut short in its two lines.
 //   --preview-capture-settings <folder> [--english] [--dark] [--scale 1.5]
 //     Real settings QML at minimum width; checks the full-screen toggle,
 //     binding and persistence in a temporary profile. Registers no hotkeys.

@@ -750,7 +750,7 @@ int runLongCapture(const QStringList& args)
     }
     check(copied == args.contains(u"--copy"_s), "copy button must use the copy callback");
     check(edited == (!args.contains(u"--copy"_s) && !args.contains(u"--save"_s)
-        && !args.contains(u"--pin"_s) && !args.contains(u"--cancel"_s)), "only Done opens the editor");
+        && !args.contains(u"--pin"_s) && !args.contains(u"--cancel"_s)), "only Edit opens the editor");
     if (args.contains(u"--save"_s)) {
         for (int i = 0; i < 300 && !fileSaved; ++i) pump(10);
         check(fileSaved, "save must complete before the test ends");

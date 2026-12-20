@@ -354,23 +354,28 @@ void LongCapture::setHorizontal(bool on)
 
 QString LongCapture::hint() const
 {
-    switch (m_hint) {
+    return hintText(m_hint, m_horizontal, integrity::processElevated());
+}
+
+QString LongCapture::hintText(Hint hint, bool horizontal, bool elevated)
+{
+    switch (hint) {
     case Hint::Auto:
-        return tr("正在自动滚动，移动鼠标可暂停。Ctrl+C 复制，Enter 完成，Esc 取消");
+        return tr("正在自动滚动，移动鼠标可暂停。Ctrl+C 复制，Enter 编辑（可裁剪、打码），Esc 取消");
     case Hint::Manual:
-        return m_horizontal ? tr("在区域内向左或向右滚动（Shift+滚轮），滚完按 Ctrl+C 复制，Enter 完成")
-                            : tr("在区域内向上或向下滚动，滚完按 Ctrl+C 复制，Enter 完成，Esc 取消");
+        return horizontal ? tr("在区域内向左或向右滚动（Shift+滚轮），滚完按 Ctrl+C 复制，Enter 编辑（可裁剪、打码）")
+                          : tr("在区域内向上或向下滚动，滚完按 Ctrl+C 复制，Enter 编辑（可裁剪、打码），Esc 取消");
     case Hint::MouseOutside:
-        return tr("已暂停：把鼠标移回要滚动的区域继续，或点“完成”");
+        return tr("已暂停：把鼠标移回要滚动的区域继续，截够了就点“编辑”或“复制”");
     case Hint::Elevated:
         // Not Enter: with an administrator's window in front, Windows gives
         // our hotkeys only with Ctrl, Alt, Shift or Win (tested 2026-10-22),
         // and the Enter goes to that program. Run with normal rights, the
         // plugin can be run as administrator with Win顺 (its `elevated`
         // permission, GitHub #517): said, with where.
-        if (integrity::processElevated())
-            return tr("这个程序以管理员身份运行，请手动滚动，滚完点“完成”");
-        return tr("这个程序以管理员身份运行，请手动滚动，滚完点“完成”。要自动滚动：以管理员身份运行 Win顺，"
+        if (elevated)
+            return tr("这个程序以管理员身份运行，请手动滚动，滚完点“编辑”或“复制”");
+        return tr("这个程序以管理员身份运行，请手动滚动，滚完点“编辑”或“复制”。要自动滚动：以管理员身份运行 Win顺，"
                   "再到“设置 › 插件”确认截图插件");
     case Hint::NothingWorks:
         return tr("自动滚动不起作用，请自己滚动");
@@ -379,7 +384,7 @@ QString LongCapture::hint() const
     case Hint::NoFrames:
         return tr("5 秒没有新画面");
     case Hint::AtLimit:
-        return tr("已到图像或存储上限。点“完成”保留已截取的部分，或按 Esc 取消");
+        return tr("已到图像或存储上限。点“编辑”或“复制”保留已截取的部分，或按 Esc 取消");
     case Hint::Copied:
         return tr("诊断信息已复制");
     case Hint::None:
@@ -430,7 +435,7 @@ QQuickWindow* LongCapture::panel()
 // The panel, the preview and the border are left out of the frames while the
 // capture runs and they (or the two windows' shadows, where they have one:
 // panelShadowReach) lie over its region; otherwise they show in a screenshot
-// and to remote control. Running until ended(): after 完成 the engine still takes frames
+// and to remote control. Running until ended(): after 编辑 or 复制 the engine still takes frames
 // briefly, so a window hidden meanwhile keeps its setting until then.
 // After that the panel and the preview keep theirs, hidden: cleared on both
 // once both were hidden (the panel owns the preview), DWM left the preview's
@@ -799,7 +804,7 @@ void LongCapture::engine(Run& r)
         const bool elevated = input->content() && integrity::higherThanOurs(input->content());
         const bool pageScrollWheel = ScrollInput::pageScrollWheel();
         quint64 ownRectsSeq = 0;
-        // Kept for the run: the panel hides at 完成, and the top quarter it
+        // Kept for the run: the panel hides at 编辑 or 复制, and the top quarter it
         // stood in (its shadow too) stays the first frame's
         // (ScrollStitcher::setCoveredTop).
         bool coveredTop = false;
@@ -1049,7 +1054,7 @@ void LongCapture::engine(Run& r)
 
             qint64 lostSince = -1;
             bool watchdog = false;
-            bool atEnd = false; // auto-scroll's end, finished as 完成 is
+            bool atEnd = false; // auto-scroll's end, finished as 编辑 is
             std::optional<std::pair<ScrollMethod, int>> lastTransientScroll;
             for (;;) {
                 if (r.stop) {
@@ -1247,7 +1252,7 @@ void LongCapture::engine(Run& r)
 
                 case ScrollAutoEngine::CommandKind::FinishAtEnd: {
                     input->releaseParkedCursor(true);
-                    // As 完成: the panel goes at once, and the frames after it
+                    // As 编辑: the panel goes at once, and the frames after it
                     // (drained below) give the end without it.
                     if (!atEnd) {
                         atEnd = true;

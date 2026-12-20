@@ -23,6 +23,8 @@ Window {
     readonly property bool liveAuto: panel.capture.autoScroll && panel.capture.canAutoScroll
         && panel.capture.status !== LongCapture.Lost && panel.capture.status !== LongCapture.Full
     property bool previewVisible: true
+    property string hintText: panel.capture.partial && panel.capture.status !== LongCapture.Lost && panel.capture.status !== LongCapture.Full
+        ? qsTr("有一段是推测着接上的，请检查预览") : panel.capture.hint
 
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
     color: Theme.background
@@ -134,10 +136,10 @@ Window {
             }
         }
         Text {
+            objectName: "longCaptureHint"
             width: parent.width
             height: 2 * Math.ceil(captionMetrics.height)
-            text: panel.capture.partial && panel.capture.status !== LongCapture.Lost && panel.capture.status !== LongCapture.Full
-                  ? qsTr("有一段是推测着接上的，请检查预览") : panel.capture.hint
+            text: panel.hintText
             color: panel.capture.status === LongCapture.Lost ? Theme.danger : Theme.subtext
             font.pixelSize: Theme.fontCaption
             wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
@@ -176,7 +178,7 @@ Window {
             FlatButton {
                 dpr: panel.dpr
                 objectName: "longCaptureDone"
-                text: qsTr("完成"); keyboardActivation: false
+                text: qsTr("编辑"); glyph: "ph:pencil-simple"; keyboardActivation: false
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("完成并编辑")
                 onClicked: panel.capture.finish()
             }
