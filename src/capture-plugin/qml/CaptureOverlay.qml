@@ -431,6 +431,16 @@ Window {
             blockRect: toolbar.visibleRows
             opensDown: toolbar.side === "below"
             atEnd: toolbar.atEnd
+            property bool hadSecond: false
+            Component.onCompleted: hadSecond = secondShown
+            onSecondShownChanged: {
+                if (toolbar.manuallyPlaced && toolbar.manualSide !== "below" && hadSecond !== secondShown) {
+                    const delta = secondRowExtent
+                    toolbar.manualPosition = Qt.point(toolbar.manualPosition.x,
+                        toolbar.bounded(toolbar.manualPosition.y + (secondShown ? -delta : delta), overlay.height, toolbar.height))
+                }
+                hadSecond = secondShown
+            }
             onKeyForwarded: (event) => keys.handleKey(event)
             onKeyReleased: (event) => keys.handleRelease(event)
             onMoveStarted: {

@@ -520,6 +520,22 @@
         <translation>All keys</translation>
     </message>
     <message>
+        <source>展开第二行</source>
+        <translation>Expand second row</translation>
+    </message>
+    <message>
+        <source>收起第二行</source>
+        <translation>Collapse second row</translation>
+    </message>
+    <message>
+        <source>展开第二行工具条</source>
+        <translation>Expand second toolbar row</translation>
+    </message>
+    <message>
+        <source>收起第二行工具条</source>
+        <translation>Collapse second toolbar row</translation>
+    </message>
+    <message>
         <source>撤销 %1</source>
         <translation>Undo %1</translation>
     </message>
@@ -1968,6 +1984,18 @@
     <message>
         <source>直接点按钮就用它正显示的那个：画图工具显示上次用的，识别类显示上面排在最前的。快捷键不变</source>
         <translation>A click on the button itself uses the one it shows: for drawing tools the last one used, for reading the first in the order above. Keyboard shortcuts stay the same</translation>
+    </message>
+    <message>
+        <source>默认收起第二行</source>
+        <translation>Collapse second row by default</translation>
+    </message>
+    <message>
+        <source>截图时先只显示第一行，需要时点第一行末尾的展开按钮再显示第二行</source>
+        <translation>Show only the first row when capturing; click the expand button at the end of the first row to reveal the second row when needed</translation>
+    </message>
+    <message>
+        <source>展开后本次截图保持展开，下次截图再自动收起；第二行里的按钮移空或全部隐藏时不显示展开按钮。收起时第二行功能的快捷键照常可用</source>
+        <translation>Stays expanded for the rest of the capture and collapses again on the next capture. The expand button is hidden if the second row is empty or all its buttons are hidden; shortcuts for second-row actions still work while collapsed</translation>
     </message>
     <message>
         <source>按钮的顺序和显示</source>

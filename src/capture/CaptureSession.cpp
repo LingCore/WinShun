@@ -644,6 +644,8 @@ void CaptureSession::begin(std::vector<CaptureScreen*> screens, Windows windows)
     m_annotScreen = -1;
     if (std::exchange(m_sizeEditing, false))
         emit sizeEditingChanged();
+    if (std::exchange(m_toolbarSecondRowExpanded, false))
+        emit toolbarSecondRowExpandedChanged();
     setRatio({}); // a shape is held for the capture it was chosen in
     if (std::exchange(m_toolbarHidden, false))
         emit toolbarHiddenChanged();
@@ -785,6 +787,24 @@ void CaptureSession::setButtonFamilies(bool together)
     refreshToolbarRows();
 }
 
+void CaptureSession::setToolbarFoldSecondRow(bool folded)
+{
+    if (m_toolbarFoldSecondRow == folded)
+        return;
+    m_toolbarFoldSecondRow = folded;
+    if (std::exchange(m_toolbarSecondRowExpanded, false))
+        emit toolbarSecondRowExpandedChanged();
+    emit toolbarFoldSecondRowChanged();
+}
+
+void CaptureSession::setToolbarSecondRowExpanded(bool expanded)
+{
+    if (m_toolbarSecondRowExpanded == expanded)
+        return;
+    m_toolbarSecondRowExpanded = expanded;
+    emit toolbarSecondRowExpandedChanged();
+}
+
 void CaptureSession::refreshToolbarRows()
 {
     const toolbar::Rows buttons = toolbar::rowsFrom(m_toolbarOrder);
@@ -824,6 +844,8 @@ void CaptureSession::end()
     m_wheelExpandNotched = false;
     if (std::exchange(m_sizeEditing, false))
         emit sizeEditingChanged();
+    if (std::exchange(m_toolbarSecondRowExpanded, false))
+        emit toolbarSecondRowExpandedChanged();
     setRatio({});
     setCornerRadius(0);
     const QuickMode previousMode = std::exchange(m_quickMode, QuickMode::None);
@@ -2500,6 +2522,8 @@ void CaptureSession::finish(Action action)
         m_annot.commitPending(); // the words typed so far are part of the picture
     if (std::exchange(m_sizeEditing, false))
         emit sizeEditingChanged();
+    if (std::exchange(m_toolbarSecondRowExpanded, false))
+        emit toolbarSecondRowExpandedChanged();
     Pick pick;
     if (action != Action::Cancel && action != Action::Delay)
         pick = m_selection.screen >= 0 ? m_selection : hovered();

@@ -520,6 +520,22 @@
         <translation>Все клавиши</translation>
     </message>
     <message>
+        <source>展开第二行</source>
+        <translation>Развернуть вторую строку</translation>
+    </message>
+    <message>
+        <source>收起第二行</source>
+        <translation>Свернуть вторую строку</translation>
+    </message>
+    <message>
+        <source>展开第二行工具条</source>
+        <translation>Развернуть вторую строку панели</translation>
+    </message>
+    <message>
+        <source>收起第二行工具条</source>
+        <translation>Свернуть вторую строку панели</translation>
+    </message>
+    <message>
         <source>撤销 %1</source>
         <translation>Отменить %1</translation>
     </message>
@@ -1968,6 +1984,18 @@
     <message>
         <source>直接点按钮就用它正显示的那个：画图工具显示上次用的，识别类显示上面排在最前的。快捷键不变</source>
         <translation>Щелчок по самой кнопке использует то, что на ней показано: для рисования — последний инструмент, для распознавания — первый в порядке выше. Сочетания клавиш не меняются</translation>
+    </message>
+    <message>
+        <source>默认收起第二行</source>
+        <translation>Сворачивать вторую строку по умолчанию</translation>
+    </message>
+    <message>
+        <source>截图时先只显示第一行，需要时点第一行末尾的展开按钮再显示第二行</source>
+        <translation>При захвате показывать только первую строку; нажмите кнопку раскрытия в конце первой строки, чтобы показать вторую при необходимости</translation>
+    </message>
+    <message>
+        <source>展开后本次截图保持展开，下次截图再自动收起；第二行里的按钮移空或全部隐藏时不显示展开按钮。收起时第二行功能的快捷键照常可用</source>
+        <translation>Остаётся развёрнутой до конца текущего захвата и снова сворачивается при следующем. Кнопка раскрытия скрывается, если вторая строка пуста или все её кнопки скрыты; горячие клавиши второй строки продолжают работать</translation>
     </message>
     <message>
         <source>按钮的顺序和显示</source>

@@ -220,9 +220,26 @@ Item {
     // Two cards in the overlay, one in the editor. The first is the row next
     // to the selection (opensDown: the toolbar lies below it, so it is on top).
     readonly property bool twoRows: !editor
-    // The second card, while it has a button: all of them may be in the first row, or left off.
-    readonly property bool secondShown: twoRows && secondRow.length > 0
+    readonly property bool hasSecondRow: twoRows && secondRow.length > 0
+    readonly property bool foldSecondRow: session !== null && session.toolbarFoldSecondRow
+    readonly property bool secondExpanded: session !== null && session.toolbarSecondRowExpanded
+    readonly property bool canFoldSecondRow: hasSecondRow && foldSecondRow
+    // The second card, while it has a button and is not folded away (#796).
+    readonly property bool secondShown: hasSecondRow && (!foldSecondRow || secondExpanded)
+    readonly property int secondRowExtent: buttonHeight + 2 * pad + rowGap
     readonly property bool flipped: secondShown && !opensDown
+    function toggleSecondRow() {
+        if (session)
+            session.toolbarSecondRowExpanded = !session.toolbarSecondRowExpanded
+    }
+    onSecondShownChanged: {
+        if (!secondShown) {
+            if (familyMenu !== null && familyMenu.owner !== null)
+                familyMenu.dismiss()
+            if (secondRow.indexOf("help") >= 0)
+                keysOpen = false
+        }
+    }
     // The narrower card at the box's right end, not its left: the end the
     // pointer is at when the selection is made (CaptureOverlay; GitHub #586).
     property bool atEnd: false
@@ -329,6 +346,12 @@ Item {
         Repeater {
             model: bar.firstRow
             delegate: Slot { nearSelection: true }
+        }
+
+        Separator { visible: bar.canFoldSecondRow }
+        SecondRowToggleButton {
+            objectName: "captureToolbarExpandRow2"
+            visible: bar.canFoldSecondRow
         }
     }
 
@@ -793,6 +816,43 @@ Item {
             x: bar.pad
             y: bar.pad
             spacing: bar.spacing
+        }
+    }
+
+    // Expand / collapse the second toolbar row when 默认收起第二行 is on (#796).
+    component SecondRowToggleButton: Item {
+        id: toggleRow2
+
+        property string tipText: bar.secondExpanded ? qsTr("收起第二行") : qsTr("展开第二行")
+        property string tipKeys: ""
+
+        onVisibleChanged: if (!visible) bar.hover(toggleRow2, false, -1)
+
+        width: bar.helpWidth
+        height: bar.buttonHeight
+        Accessible.role: Accessible.Button
+        Accessible.name: bar.secondExpanded ? qsTr("收起第二行工具条") : qsTr("展开第二行工具条")
+        Accessible.onPressAction: bar.toggleSecondRow()
+
+        KeyFace {
+            id: toggleRow2Face
+            hovered: toggleRow2Area.containsMouse
+            pressed: toggleRow2Area.pressed
+            current: bar.secondExpanded
+        }
+        Glyph {
+            anchors.centerIn: parent
+            anchors.verticalCenterOffset: toggleRow2Face.out("contentOffsetY", 0)
+            iconName: (bar.opensDown !== bar.secondExpanded) ? "caret-down" : "caret-up"
+            size: 16
+            color: toggleRow2Face.out("foreground", toggleRow2Area.containsMouse || bar.secondExpanded ? Theme.text : Theme.subtext)
+        }
+        MouseArea {
+            id: toggleRow2Area
+            anchors.fill: parent
+            hoverEnabled: true
+            onClicked: bar.toggleSecondRow()
+            onContainsMouseChanged: bar.hover(toggleRow2, containsMouse, -1)
         }
     }
 

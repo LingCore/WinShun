@@ -207,6 +207,7 @@ public:
     void setLineAvailable(bool on) { m_session.setLineAvailable(on); }
     void setToolbarOrder(const QString& order) { m_session.setToolbarOrder(order); }
     void setButtonFamilies(bool together) { m_session.setButtonFamilies(together); }
+    void setToolbarFoldSecondRow(bool folded) { m_session.setToolbarFoldSecondRow(folded); }
     // The shortcut hints in a corner of the capture ([Capture] KeyHints).
     void setKeyHints(bool on) { m_session.setKeyHints(on); }
     void setKeys(const CaptureKeys& keys)

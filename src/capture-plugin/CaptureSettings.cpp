@@ -214,6 +214,7 @@ CaptureOptions CaptureOptions::load(const QString& file, std::chrono::millisecon
     o.toolbarHidden = normalizedToolbarHidden(listOrText(s, u"Capture/ToolbarHidden"_s, d.toolbarHidden));
     o.toolbarOrder = normalizedToolbarOrder(listOrText(s, u"Capture/ToolbarOrder"_s, d.toolbarOrder));
     o.toolbarFamilies = readOrDefault(s, u"Capture/ToolbarFamilies"_s, d.toolbarFamilies);
+    o.toolbarFoldSecondRow = readOrDefault(s, u"Capture/ToolbarFoldSecondRow"_s, d.toolbarFoldSecondRow);
     o.annotateStyles = readOrDefault(s, u"Capture/AnnotateStyles"_s, d.annotateStyles).trimmed();
     o.smartPrescan = readOrDefault(s, u"Capture/SmartPrescan"_s, d.smartPrescan);
     o.smartIpMac = readOrDefault(s, u"Capture/SmartIpMac"_s, d.smartIpMac);
@@ -349,6 +350,7 @@ void CaptureOptions::writeTo(QSettings& s) const
     s.setValue(u"Capture/ToolbarHidden"_s, toolbarHidden);
     s.setValue(u"Capture/ToolbarOrder"_s, toolbarOrder);
     s.setValue(u"Capture/ToolbarFamilies"_s, toolbarFamilies);
+    s.setValue(u"Capture/ToolbarFoldSecondRow"_s, toolbarFoldSecondRow);
     s.setValue(u"Capture/AnnotateStyles"_s, annotateStyles);
     s.setValue(u"Capture/SmartPrescan"_s, smartPrescan);
     s.setValue(u"Capture/SmartIpMac"_s, smartIpMac);

@@ -1530,6 +1530,19 @@ Column {
                             onToggled: (on) => card.editor.captureToolbarFamilies = on
                         }
                     }
+                    SettingRow { // GitHub #796
+                        objectName: "captureToolbarFoldSecondRowRow"
+                        title: qsTr("默认收起第二行")
+                        description: qsTr("截图时先只显示第一行，需要时点第一行末尾的展开按钮再显示第二行")
+                        tip: qsTr("展开后本次截图保持展开，下次截图再自动收起；第二行里的按钮移空或全部隐藏时不显示展开按钮。收起时第二行功能的快捷键照常可用")
+
+                        ToggleSwitch {
+                            objectName: "captureToolbarFoldSecondRowSwitch"
+                            dpr: card.dpr
+                            checked: card.editor.captureToolbarFoldSecondRow
+                            onToggled: (on) => card.editor.captureToolbarFoldSecondRow = on
+                        }
+                    }
                 }
             }
         }

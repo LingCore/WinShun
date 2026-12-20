@@ -250,6 +250,9 @@ class CaptureSession : public QObject {
     // The toolbar's two rows, each its buttons' ids in their order, "undo,redo,…" (settings, GitHub #579).
     // With 同类按钮合在一起 on, those of a kind are one entry: "rect+ellipse" (toolbar::inFamilies, #790).
     Q_PROPERTY(QStringList toolbarRows READ toolbarRows NOTIFY toolbarRowsChanged FINAL)
+    // 默认收起第二行 (GitHub #796): the second row starts folded and expands on click for this capture.
+    Q_PROPERTY(bool toolbarFoldSecondRow READ toolbarFoldSecondRow NOTIFY toolbarFoldSecondRowChanged FINAL)
+    Q_PROPERTY(bool toolbarSecondRowExpanded READ toolbarSecondRowExpanded WRITE setToolbarSecondRowExpanded NOTIFY toolbarSecondRowExpandedChanged FINAL)
     // The tools last in hand, newest first, by their names (annot::kindName()):
     // the button of several shows the one of them used last.
     Q_PROPERTY(QStringList lastTools READ lastTools NOTIFY lastToolsChanged FINAL)
@@ -397,6 +400,10 @@ public:
     QStringList toolbarRows() const { return m_toolbarRows; }
     void setToolbarOrder(const QString& order); // as the settings keep it (toolbar::normalizedOrder)
     void setButtonFamilies(bool together); // those of a kind in one place (#790)
+    bool toolbarFoldSecondRow() const { return m_toolbarFoldSecondRow; }
+    void setToolbarFoldSecondRow(bool folded);
+    bool toolbarSecondRowExpanded() const { return m_toolbarSecondRowExpanded; }
+    void setToolbarSecondRowExpanded(bool expanded);
     bool active() const { return m_active; }
     bool hasSelection() const { return m_selection.screen >= 0; }
     int selectionScreen() const { return m_selection.screen; } // a monitor's index, or kDesktop
@@ -613,6 +620,8 @@ signals:
     void lineAvailableChanged();
     void hiddenButtonsChanged();
     void toolbarRowsChanged();
+    void toolbarFoldSecondRowChanged();
+    void toolbarSecondRowExpandedChanged();
     void lastToolsChanged();
     void toolbarHiddenChanged();
     void toolsAsideChanged();
@@ -740,6 +749,8 @@ private:
     QStringList m_toolbarRows = toolbarRowsOf(toolbar::defaultRows());
     QString m_toolbarOrder; // the settings'
     bool m_buttonFamilies = false;
+    bool m_toolbarFoldSecondRow = false;
+    bool m_toolbarSecondRowExpanded = false;
     bool m_copyOnSelect = false;
     bool m_keepTool = false;
     bool m_gridLines = false;

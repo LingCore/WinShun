@@ -951,6 +951,7 @@ void CaptureApp::apply()
     m_capture->setLineAvailable(o.line);
     m_capture->setToolbarOrder(o.toolbarOrder);
     m_capture->setButtonFamilies(o.toolbarFamilies);
+    m_capture->setToolbarFoldSecondRow(o.toolbarFoldSecondRow);
     m_capture->setIncludeCursor(o.cursor);
     m_capture->setHdrFile(o.hdrFile);
     m_capture->setElementDetection(o.controlsUia);

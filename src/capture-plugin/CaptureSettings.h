@@ -70,6 +70,7 @@ struct CaptureOptions {
     // The toolbar's buttons by row, "pen,rect|ocr" (capture/ToolbarLayout.h); empty: its own order (#579).
     QString toolbarOrder;
     bool toolbarFamilies = false; // 同类按钮合在一起: those of a kind in one place (toolbar::kFamilies, #790)
+    bool toolbarFoldSecondRow = false; // 默认收起第二行: second row starts folded and expands on click (#796)
     QString annotateStyles;
     bool smartPrescan = true;
     bool smartIpMac = false;
@@ -198,6 +199,7 @@ class CaptureSettings : public QObject {
     // The toolbar's rows as they are now, "rect,…|line,…" (never empty); set, kept only when not its own order (#579).
     Q_PROPERTY(QString captureToolbarOrder READ captureToolbarOrder WRITE setCaptureToolbarOrder NOTIFY changed FINAL)
     Q_PROPERTY(bool captureToolbarFamilies READ captureToolbarFamilies WRITE setCaptureToolbarFamilies NOTIFY changed FINAL)
+    Q_PROPERTY(bool captureToolbarFoldSecondRow READ captureToolbarFoldSecondRow WRITE setCaptureToolbarFoldSecondRow NOTIFY changed FINAL)
     Q_PROPERTY(bool captureToolbarChanged READ captureToolbarChanged NOTIFY changed FINAL)
     Q_PROPERTY(bool captureSmartPrescan READ captureSmartPrescan WRITE setCaptureSmartPrescan NOTIFY changed FINAL)
     Q_PROPERTY(bool captureSmartIpMac READ captureSmartIpMac WRITE setCaptureSmartIpMac NOTIFY changed FINAL)
@@ -330,6 +332,8 @@ public:
     void setCaptureToolbarOrder(const QString& v) { change(m_options.toolbarOrder, CaptureOptions::normalizedToolbarOrder(v)); }
     bool captureToolbarFamilies() const { return m_options.toolbarFamilies; }
     void setCaptureToolbarFamilies(bool v) { change(m_options.toolbarFamilies, v); }
+    bool captureToolbarFoldSecondRow() const { return m_options.toolbarFoldSecondRow; }
+    void setCaptureToolbarFoldSecondRow(bool v) { change(m_options.toolbarFoldSecondRow, v); }
     bool captureToolbarChanged() const { return !m_options.toolbarOrder.isEmpty() || !m_options.toolbarHidden.isEmpty(); }
     Q_INVOKABLE void resetCaptureToolbar(); // every button shown, in the toolbar's own order
     bool captureSmartPrescan() const { return m_options.smartPrescan; }

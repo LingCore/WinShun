@@ -1036,6 +1036,7 @@ private slots:
         QVERIFY(fresh.toolbarHidden.isEmpty()); // all shown
         QVERIFY(fresh.toolbarOrder.isEmpty()); // in the toolbar's own order
         QVERIFY(!fresh.toolbarFamilies); // each button in a place of its own
+        QVERIFY(!fresh.toolbarFoldSecondRow); // both rows shown by default
 
         CaptureOptions o = fresh;
         o.mouseDoubleLeft = u"ocrcopy"_s;
@@ -1082,6 +1083,7 @@ private slots:
         typed.keepTool = true;
         typed.lastTools = {u"arrow"_s, u"rect"_s};
         typed.toolbarFamilies = true;
+        typed.toolbarFoldSecondRow = true;
         QCOMPARE(typed.colorFormat, u"hex"_s);
         QVERIFY(typed.pinsHotkey.isEmpty() && typed.pinsRestoreHotkey.isEmpty());
         QCOMPARE(typed.pinDoubleClick, u"reset"_s);
@@ -1100,6 +1102,7 @@ private slots:
         QCOMPARE(seven.screenAction, u"save"_s);
         QCOMPARE(seven.lastTools, (QStringList {u"arrow"_s, u"rect"_s}));
         QVERIFY(seven.toolbarFamilies);
+        QVERIFY(seven.toolbarFoldSecondRow);
         QCOMPARE(seven.delay, 10);
         QCOMPARE(seven.colorFormat, u"hsl"_s);
         QCOMPARE(seven.pinsHotkey, u"Ctrl+Alt+H"_s);

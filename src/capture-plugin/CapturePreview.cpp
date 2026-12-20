@@ -488,6 +488,18 @@ int runSettings(const QStringList& args)
         }
         say(u"captureToolbarFamiliesSwitch: %1"_s.arg(together ? u"ok"_s : u"WRONG"_s));
         choices = choices && together;
+        // 默认收起第二行 (#796): off by default, on and off again through the switch.
+        QObject* foldRow2 = window->findChild<QObject*>(u"captureToolbarFoldSecondRowSwitch"_s);
+        bool folded = foldRow2 && !stored().toolbarFoldSecondRow && !foldRow2->property("checked").toBool();
+        for (const bool enabled : {true, false}) {
+            if (!folded)
+                break;
+            QMetaObject::invokeMethod(foldRow2, "toggled", Q_ARG(bool, enabled));
+            settle(window);
+            folded = stored().toolbarFoldSecondRow == enabled && foldRow2->property("checked").toBool() == enabled;
+        }
+        say(u"captureToolbarFoldSecondRowSwitch: %1"_s.arg(folded ? u"ok"_s : u"WRONG"_s));
+        choices = choices && folded;
         if (options)
             options->setProperty("currentGroup", previousGroup);
     } else {
@@ -1891,6 +1903,37 @@ int runToolbarDrag(const QStringList& args)
         session.setHiddenButtons({});
         settle(window);
         check(row2->isVisible() && std::abs(row1->width() - ownWidth) < 1 / dpr, "the toolbar's own order did not come back");
+        // 默认收起第二行 (#796): starts collapsed with a toggle at the end of row 1, expands on click,
+        // closes row 2's key list when folded back, and hides the toggle when row 2 has no buttons.
+        const auto expandVisible = [&] {
+            QQuickItem* button = row1 ? visualItem(row1, u"captureToolbarExpandRow2"_s) : nullptr;
+            return button && button->isVisible();
+        };
+        check(!expandVisible(), "the second-row toggle shows while folding is off");
+        session.setToolbarFoldSecondRow(true);
+        settle(window);
+        check(!row2->isVisible() && bar->height() == row1->height() && expandVisible(),
+            "folding did not hide the second row or show its toggle");
+        grab(u"toolbar-row2-folded");
+        session.setToolbarSecondRowExpanded(true);
+        settle(window);
+        check(row2->isVisible() && bar->height() == row1->height() + 4 + row2->height(),
+            "expanding did not show the second row");
+        grab(u"toolbar-row2-expanded");
+        bar->setProperty("keysOpen", true);
+        settle(window);
+        session.setToolbarSecondRowExpanded(false);
+        settle(window);
+        check(!row2->isVisible() && !bar->property("keysOpen").toBool(),
+            "folding back did not hide the second row or close its key list");
+        session.setToolbarOrder((own[0] + own[1]).join(u',') + capture::toolbar::kRowSeparator);
+        settle(window);
+        check(!expandVisible(), "the second-row toggle still shows with an empty second row");
+        session.setToolbarOrder({});
+        session.setToolbarFoldSecondRow(false);
+        settle(window);
+        check(row2->isVisible() && !expandVisible() && std::abs(row1->width() - ownWidth) < 1 / dpr,
+            "turning folding off did not restore both rows");
     }
     // `atEnd`: the selection was dragged to the right, so the shorter card is at the first one's right end (#586).
     const auto checkRows = [&](bool above, bool atEnd = true) {
