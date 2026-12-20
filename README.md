@@ -106,6 +106,7 @@
 | [云备份](docs/使用说明.md#外观设置和备份) | 设置自动备份到 WebDAV（坚果云、NAS）或 GitHub 私有仓库，`cloud` 立即备份；云端的备份可选内容恢复、存到本机或删除 | 插件库 |
 | 开发工具 | `json` 格式化、压缩、转义剪贴板里的 JSON，`Enter` 打开树形窗口查看、搜索键名和值；直接粘贴 JSON 也认 | 插件库 |
 | [模型预览](src/modelview-plugin/package/README.md) | 打开 FBX、OBJ 模型，旋转、平移、缩放着看；在搜索结果里右键选“预览模型”，也可以在窗口里打开开关，让双击直接打开；`模型` 开窗 | 插件库 |
+| [麦克风反馈](src/mic-feedback-plugin/package/README.md) | 说话时在屏幕底部实时显示紧凑的本机麦克风波形条与占用程序图标；仅本机信号，不录制、不上传 | 插件库 |
 
 想自己写插件：零代码的 `plugin.json`、任意语言的脚本都行，附 Python / PowerShell / C++ SDK，并支持零依赖的主程序原生界面（`hostUi`），见 [插件文档](docs/plugins.md)。
 
@@ -207,6 +208,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.99.12**
+
+- 🎨 **截图标注可调透明度、工具条支持默认收起第二行、长截图新增改选区与编辑入口**（#793、#794、#796，截图与录屏 1.1.97）；⌨️ **空格预览与搜索框预览支持键盘滚动、翻页与图片缩放**（#795）。
+- ⚡ **启动提速与任务栏搜索框轻量化**：多线程预读文件、粗体字不再遍历系统字体，任务栏搜索框改由 CPU 绘制不再占 Direct3D 设备；搜索超限时中途早停（#797），截图闲置后首帧更快。
+- 💴 **数字金额转人民币财务大写**（内置计算器、鼠标手势 2.12.5）；🎄 新增圣诞与春节限时节日彩蛋（按日期自动生效、节后恢复，可随时关闭）。
+
+详见 [0.99.12 发布说明](docs/release-notes/v0.99.12.md)。
+
 **0.99.11**
 
 - 📐 **截图标注自动对齐**（截图与录屏 1.1.96）：画框、挪框时靠近别的框就对齐，也会变得一样大，按住 `Alt` 不对齐；✂️ **编辑图片的裁剪标记更显眼**，拖四角或四边就能裁剪。
@@ -228,15 +237,7 @@ winget install LingCore.WinShun
 - 📁 **搜索结果与预览支持 `desktop.ini` 自定义文件夹图标**（#780，只读提取不锁 DLL）；📌 **剪贴板关键词搜索自动置顶最多 3 条匹配固定项**（#781）；📄 **内容搜索原生支持 `.rtf` 并补齐旧版 `.doc` 多格式提取**（含 RTF / MHTML / Word XML / Word 6/95，按意思找 1.3.6）。
 - 🔄 **应用内更新新增实时插件同步进度与“先安装 Win顺”按钮**；🛡️ **集中修复静态审计 39 项确定性问题**（#786，同步更新 8 个官方插件）并加入写放大防护与异常 CPU / 写入自保护。
 
-详见 [0.99.9 发布说明](docs/release-notes/v0.99.9.md)。
-
-**0.99.0**
-
-- 🖼️ **截图自定义文件名模板、Shift+点击合并相邻元素与单次切换光标**（#778、#776、#758，截图与录屏 1.1.93）：支持占位符与实时预览、选区外按住 `Shift` 点击连续并入兄弟节点、工具条或 `Ctrl+M` 临时显隐本次光标。
-- 📋 **剪贴板自定义保留天数与终端 `Shift+Insert` 粘贴**（#772、#771，含管理员窗口代按）；🖱️ **鼠标手势滚轮支持 `Ctrl / Shift / Alt` 修饰键**（#769，鼠标手势 2.12.2）。
-- 🔍 **搜索面板补齐“打开过”标记、钉住态最小化按钮与 Rustyfiles 内置支持**；🛠️ 修复微信 4.x 从应用唤起无响应（#774）与打字搜文件干扰 AutoHotkey（#770）。
-
-详见 [0.99.0 发布说明](docs/release-notes/v0.99.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.99.9 发布说明](docs/release-notes/v0.99.9.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -396,6 +397,7 @@ Some plugins come with WinShun; the rest are installed when you want them from *
 | [Cloud backup](docs/features.en.md#looks-and-settings) | Keeps the settings backup on a WebDAV server or in a private GitHub repository; `cloud` backs up; the cloud's backups restore with a choice of parts, save to this PC or are removed | Plugin library |
 | Developer tools | `json` formats, minifies or escapes the JSON on the clipboard, `Enter` opens a tree to browse and search it; JSON pasted into the box works too | Plugin library |
 | [Model preview](src/modelview-plugin/package/README.md) | Look at an FBX or OBJ model: turn, move and zoom it; right-click a result for Preview model, or turn on the switch in the window to have a double-click open it; `model` opens the window | Plugin library |
+| [Microphone feedback](src/mic-feedback-plugin/package/README.md) | Shows a compact live local microphone waveform overlay and active app icon at the bottom of the screen; local input only, never records or uploads | Plugin library |
 
 Write your own: a zero-code `plugin.json` or scripts in any language, with SDKs for Python, PowerShell and C++ plus zero-SDK host-rendered native UI (`hostUi`). See [docs/plugins.en.md](docs/plugins.en.md).
 
@@ -497,6 +499,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.99.12**
+
+- 🎨 **Adjustable opacity for screenshot markup, optional collapsed second toolbar row, and Reselect / Edit in long screenshots** (#793, #794, #796; Screenshot and recording 1.1.97); ⌨️ **keyboard scrolling, paging and picture zoom in Space and launcher previews** (#795).
+- ⚡ **Faster startup and lighter taskbar search box**: parallel file read-ahead, bold text no longer opens every installed font, and the taskbar search box draws on the CPU without holding a Direct3D device; mid-pass early stop for dense name searches (#797) and faster capture wake-up after idle.
+- 💴 **Chinese financial uppercase RMB** (built-in calculator; Mouse gestures 2.12.5); 🎄 seasonal holiday touch for Christmas and Spring Festival (automatic by date, restores afterwards, can be turned off anytime).
+
+See the [0.99.12 release notes](docs/release-notes/v0.99.12.md).
+
 **0.99.11**
 
 - 📐 **Screenshot marks line up by themselves** (Screenshot and recording 1.1.96): a box drawn or moved near another holds to its edges and takes its size, `Alt` lets go; ✂️ **crop marks that can be seen** on the picture being edited: drag a corner or a side.
@@ -518,15 +528,7 @@ See the [0.99.10 release notes](docs/release-notes/v0.99.10.md).
 - 📁 **Custom `desktop.ini` folder icons in search results & previews** (#780, read-only extraction); 📌 **promote up to 3 matching pinned items in clipboard keyword search** (#781); 📄 **native `.rtf` content search & broader legacy `.doc` extraction** (RTF / MHTML / Word XML / Word 6/95; Search by meaning 1.3.6).
 - 🔄 **Live plugin-sync progress & “Install WinShun now” button in the updater**; 🛡️ **fixed all 39 deterministic bugs from the v0.99.0 static audit** (#786, updating 8 official plugins) plus write-amplification and runaway CPU/IO self-protection.
 
-See the [0.99.9 release notes](docs/release-notes/v0.99.9.md).
-
-**0.99.0**
-
-- 🖼️ **Custom screenshot filename templates, `Shift`+click sibling element merging & per-capture cursor toggle** (#778, #776, #758; Screenshot and recording 1.1.93) with placeholder chips, live preview and `Ctrl+M` toggle.
-- 📋 **Custom clipboard retention days (1–3650) & terminal `Shift+Insert` paste** (#772, #771, including elevated relay); 🖱️ **Ctrl/Shift/Alt modifiers for mouse-wheel gestures** (#769; Mouse gestures 2.12.2).
-- 🔍 **Opened badges in panel list & gallery, pinned minimize button & built-in Rustyfiles support**; 🛠️ fixed waking WeChat 4.x from Apps (#774) and Type-to-Search interfering with AutoHotkey (#770).
-
-See the [0.99.0 release notes](docs/release-notes/v0.99.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.99.9 release notes](docs/release-notes/v0.99.9.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
