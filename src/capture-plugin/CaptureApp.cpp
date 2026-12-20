@@ -320,9 +320,11 @@ CaptureApp::CaptureApp(Protocol& protocol, QString appDir, QString dataDir, QObj
         // the next one starts (callbacks.starting). Windows short of memory,
         // keep a compact cap (24 MiB) of hot UI/code pages so overlays stay
         // snappy without pinning 64+ MiB of standby RAM on busy machines.
-        return keep == IdleTrim::Keep::ShortOfMemory
-            ? HotPages::kept({m_hotPages.get()}, std::size_t {24} << 20)
-            : PageSet();
+        if (keep != IdleTrim::Keep::ShortOfMemory)
+            return PageSet();
+        if (m_capture) // asked here as Windows gets short, whatever there is to give back
+            m_capture->releaseStandby();
+        return HotPages::kept({m_hotPages.get()}, std::size_t {24} << 20);
     });
     // Trim even modest idle working sets (e.g. 28 MB on 1080p monitors) instead
     // of inheriting the main launcher's 32 MiB threshold.
@@ -931,6 +933,7 @@ void CaptureApp::apply()
                 m_idleTrim->poke();
         };
         callbacks.graphicsReleased = [this] { reclaimMemory(); };
+        callbacks.memoryShort = [this] { return m_idleTrim && m_idleTrim->shortOfMemory(); };
         callbacks.prewarming = [this] { ensureUiFonts(); };
         m_capture = std::make_unique<capture::Capture>(&m_qml, std::move(callbacks));
         // A moment after the start, out of sight: the first hotkey of the run

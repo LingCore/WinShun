@@ -30,6 +30,8 @@
 //     magnifier and the toolbar); drawn, the screen must be what the capture copies
 //     (composed()) in the selection and the dimmed frozen picture around it, the toolbar's
 //     two rows aside.
+//     --overlay-latency [--rounds 5] (on the screen for some 40 seconds): how long the hotkey
+//     takes to the overlay, by what was kept since the last capture, and what that holds.
 //     --task-view (on the screen for a few seconds: opens Task View twice with Win+Tab): the
 //     hotkey over Task View, Ctrl held as Ctrl+1 holds it. Task View must be in the picture,
 //     closed by Esc only once Ctrl is up, and the overlay in front; a window brought to the front
@@ -95,6 +97,7 @@ int run(const QStringList& args); // after it; the exit code
 int runLongCapture(const QStringList& args); // generated scroll fixture through real WGC (LongCapturePreview.cpp)
 int runOverlayPixels(const QStringList& args); // the overlay's picture read back off the screen (OverlayPixelsPreview.cpp)
 int runLine(const QStringList& args); // 晾衣绳 on the real screen, read back (LinePreview.cpp)
+int runOverlayLatency(const QStringList& args); // how fast the overlay comes, by what was kept since the last capture (OverlayLatencyPreview.cpp)
 int runStartSearch(const QStringList& args); // the hotkey, and a window of ours, over Start with words in its search box (TaskViewPreview.cpp)
 int runTaskView(const QStringList& args); // the hotkey over Task View, a window of ours brought over it (TaskViewPreview.cpp)
 

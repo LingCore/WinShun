@@ -27,6 +27,8 @@
 #include <QTimer>
 
 #include <windows.h>
+#include <d3d11.h>
+#include <wrl/client.h>
 
 #include <chrono>
 #include <functional>
@@ -183,6 +185,8 @@ public:
         // graphics resources: memory can be returned to Windows.
         std::function<void()> historyWritten;
         std::function<void()> graphicsReleased;
+        // Windows is short of memory: nothing is kept only to be quicker.
+        std::function<bool()> memoryShort;
     };
 
     Capture(QQmlEngine* engine, Callbacks callbacks, QObject* parent = nullptr);
@@ -297,14 +301,17 @@ public:
     void prewarm(std::chrono::milliseconds after);
     // How long the overlays' graphics devices are kept after the last
     // capture: captures until then show in 0.1 s; after it the devices go too
-    // (two monitors, NVIDIA: 65 MB of commit) and the next capture makes them
-    // again. Startup prewarm without a capture releases much sooner (15 s).
+    // (two monitors, NVIDIA: 65 MB of commit), but for an empty one that keeps
+    // the driver loaded, and the next capture makes them again. Startup
+    // prewarm without a capture releases much sooner (15 s).
     void setGraphicsKeptFor(std::chrono::milliseconds idle)
     {
         m_graphicsKeptFor = idle;
         m_graphicsKeptCustom = true;
         m_release.setInterval(idle);
     }
+    // Windows got short of memory: the empty device goes as well.
+    void releaseStandby() { m_standby.Reset(); }
 
     // 贴上最近一次截图 (the tray menu). When PinHistory is enabled the app
     // already keeps a compressed history and never calls pinLast(), so the
@@ -485,6 +492,8 @@ private:
     bool m_capturedOnce = false;
     bool m_builtAtHotkey = false; // this capture made its overlays (none prewarmed): the diagnostics
     bool m_graphicsMade = false; // this capture made the overlays' graphics devices again: the diagnostics
+    bool m_driverKept = false; // with the driver still loaded: the diagnostics
+    Microsoft::WRL::ComPtr<ID3D11Device> m_standby; // while the overlays have none: releaseOverlayGraphics
     HWND m_flyout = nullptr; // the Start menu or a shell flyout in front at the hotkey, closing
     HMONITOR m_flyoutMonitor = nullptr;
     // Task View (Win+Tab) or its kind in front at the hotkey (win::isShellView):

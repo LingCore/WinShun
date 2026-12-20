@@ -28,10 +28,8 @@
 #include <QSGRendererInterface>
 #include <QUuid>
 
-#include <d3d11.h>
 #include <dxgi1_3.h>
 #include <dwmapi.h>
-#include <wrl/client.h>
 #include <psapi.h>
 #include <knownfolders.h>
 #include <shlobj.h>
@@ -627,6 +625,34 @@ void Capture::warmed()
         m_trim.start();
 }
 
+namespace {
+
+// The window's Direct3D device; none with the software renderer, or while the window has no graphics.
+ID3D11Device* graphicsDevice(QQuickWindow* window)
+{
+    QSGRendererInterface* graphics = window->rendererInterface();
+    if (!graphics || graphics->graphicsApi() != QSGRendererInterface::Direct3D11)
+        return nullptr;
+    return static_cast<ID3D11Device*>(graphics->getResource(window, QSGRendererInterface::DeviceResource));
+}
+
+// A device of its own on the same graphics card, nothing made with it and no
+// threads of the driver's for it; null when that fails.
+Microsoft::WRL::ComPtr<ID3D11Device> emptyDeviceBeside(ID3D11Device* device)
+{
+    using Microsoft::WRL::ComPtr;
+    ComPtr<IDXGIDevice> dxgi;
+    ComPtr<IDXGIAdapter> card;
+    ComPtr<ID3D11Device> empty;
+    if (FAILED(device->QueryInterface(IID_PPV_ARGS(&dxgi))) || FAILED(dxgi->GetAdapter(&card))
+        || FAILED(::D3D11CreateDevice(card.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr,
+            D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS, nullptr, 0, D3D11_SDK_VERSION, &empty, nullptr, nullptr)))
+        return nullptr;
+    return empty;
+}
+
+} // namespace
+
 void Capture::prewarm(std::chrono::milliseconds after)
 {
     m_prewarmWanted = true;
@@ -684,20 +710,20 @@ void Capture::trimOverlayGraphics()
     for (const Overlay& overlay : m_overlays) {
         if (!overlay.window || overlay.window->isVisible())
             continue;
-        QSGRendererInterface* graphics = overlay.window->rendererInterface();
-        if (!graphics || graphics->graphicsApi() != QSGRendererInterface::Direct3D11)
+        ID3D11Device* device = graphicsDevice(overlay.window);
+        if (!device)
             continue;
-        auto* device = static_cast<ID3D11Device*>(graphics->getResource(overlay.window, QSGRendererInterface::DeviceResource));
         auto* context = static_cast<ID3D11DeviceContext*>(
-            graphics->getResource(overlay.window, QSGRendererInterface::DeviceContextResource));
+            overlay.window->rendererInterface()->getResource(overlay.window, QSGRendererInterface::DeviceContextResource));
         Microsoft::WRL::ComPtr<IDXGIDevice3> dxgi;
-        if (!device || !context || FAILED(device->QueryInterface(IID_PPV_ARGS(&dxgi))))
+        if (!context || FAILED(device->QueryInterface(IID_PPV_ARGS(&dxgi))))
             continue;
         context->ClearState(); // as Trim asks of Direct3D 11; Qt binds all of it again each frame
         context->Flush();
         dxgi->Trim();
         trimmed = true;
     }
+    m_standby.Reset(); // the overlays have devices of their own again
     const auto delay = m_graphicsKeptCustom ? m_graphicsKeptFor
                                             : (m_capturedOnce ? m_graphicsKeptFor : std::chrono::seconds(15));
     m_release.start(delay);
@@ -708,14 +734,22 @@ void Capture::trimOverlayGraphics()
 // No capture for a while (setGraphicsKeptFor): the devices go too, with
 // their swap chains and the scene graphs; the windows and QML stay. Made
 // again at the next show (show() keeps them again from then on).
+// An empty one takes their place (m_standby): with the last device Windows
+// unloads the graphics driver, and loading it again was 135 of the 225 ms the
+// next capture took to show (NVIDIA, 2026-12-20), and two captures in three
+// come after such a wait. With it a device is made in 15 ms. Not one of the
+// overlays' own: what the driver had gathered for it stayed with it.
 void Capture::releaseOverlayGraphics()
 {
     if (m_state != State::Idle)
         return; // a capture again: its end starts the wait anew
     bool released = false;
+    const bool standby = !m_callbacks.memoryShort || !m_callbacks.memoryShort();
     for (Overlay& overlay : m_overlays) {
         if (!overlay.window || overlay.window->isVisible() || !overlay.initialized)
             continue;
+        if (ID3D11Device* device = standby && !m_standby ? graphicsDevice(overlay.window) : nullptr)
+            m_standby = emptyDeviceBeside(device); // while the driver is loaded: 15 ms
         overlay.window->setPersistentSceneGraph(false);
         overlay.window->setPersistentGraphics(false);
         overlay.window->releaseResources();
@@ -739,6 +773,7 @@ void Capture::destroyOverlays()
         delete overlay.model;
     }
     m_overlays.clear();
+    m_standby.Reset(); // the monitors changed, the graphics card with them perhaps
 }
 
 void Capture::trigger()
@@ -1392,7 +1427,8 @@ void Capture::show()
     const bool needsCopySwap = std::ranges::any_of(m_overlays, [](const Overlay& o) {
         return o.window && !o.model->image().isNull() && !o.initialized;
     });
-    m_graphicsMade = needsCopySwap; // the diagnostics: why this one took 0.3 s
+    m_graphicsMade = needsCopySwap; // the diagnostics: why this one took longer
+    m_driverKept = m_standby != nullptr;
     if (needsCopySwap && !qEnvironmentVariableIsSet("QT_D3D_NO_FLIP")
         && !qEnvironmentVariableIsSet("WINSHUN_CAPTURE_FLIP")) {
         qputenv("QT_D3D_NO_FLIP", "1");
@@ -1661,6 +1697,7 @@ void Capture::recordCapture(CaptureSession::Action action, const QRect& rect)
         {u"monitors"_s, static_cast<int>(m_overlays.size())}, {u"dpr"_s, dprs},
         {u"overlays_made"_s, m_builtAtHotkey}, // none prewarmed: made while the screen stood frozen
         {u"graphics_made"_s, m_graphicsMade}, // their devices made again (unused for long, or just made)
+        {u"driver_kept"_s, m_driverKept}, // by the device on standby: made again in 15 ms, not 135
         {u"wgc"_s, m_wgcShots}, {u"hdr"_s, m_hdrShots}, {u"magnifier"_s, m_magnifierOn},
         {u"windows_only"_s, m_session.windowsOnly()}, // 只检测窗口 (#360): why no control is picked
         {u"copy_on_select"_s, m_session.copyOnSelect()}, // 选好就复制: why no toolbar came (#589)

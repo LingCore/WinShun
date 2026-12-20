@@ -43,7 +43,7 @@ winshun_window(WinShunCaptureApp
         LineWindow.cpp LineWindow.h
         LineZoom.cpp LineZoom.h
         PinImage.cpp PinImage.h
-        CapturePreview.cpp CapturePreview.h LongCapturePreview.cpp OverlayPixelsPreview.cpp LinePreview.cpp TaskViewPreview.cpp PinKeyLook.h
+        CapturePreview.cpp CapturePreview.h LongCapturePreview.cpp OverlayPixelsPreview.cpp OverlayLatencyPreview.cpp LinePreview.cpp TaskViewPreview.cpp PinKeyLook.h
         RawClicks.cpp RawClicks.h
         RawKeys.cpp RawKeys.h
         Protocol.cpp Protocol.h
