@@ -25,6 +25,7 @@ param(
     # Also the tests with this in their name (a regular expression; '.' for all), of them those the change can have
     # broken (test.ps1); none without it.
     [string] $Tests,
+    [int] $Jobs, # optional override for parallel compile jobs (default set conservatively by devshell.ps1)
     [switch] $IncludeOcr # full offline deployment; the standard package downloads enhanced OCR on demand
 )
 $ErrorActionPreference = 'Stop'
@@ -81,7 +82,8 @@ try {
                 ForEach-Object { "src/$($_.Name)/all" }) + @('bundled_plugins', 'library_plugins', 'WinShunDelta')
         if (-not $Probes) { $what += 'WinShunShipped' } # the program users get (src/app/CMakeLists.txt)
     }
-    cmake --build $binary --config $Config @what
+    $parallel = if ($Jobs -gt 0) { @('--parallel', $Jobs) } else { @() }
+    cmake --build $binary --config $Config @parallel @what
     if ($LASTEXITCODE) { throw 'build failed' }
     if ($Tests) {
         & (Join-Path $PSScriptRoot 'test.ps1') $Tests -BuildDir $binary

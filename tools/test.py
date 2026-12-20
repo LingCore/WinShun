@@ -646,6 +646,30 @@ def ninja(*targets: str, quiet: bool = True) -> None:
         raise SystemExit("the build failed")
 
 
+def default_test_jobs() -> int:
+    by_cpu = max(2, (os.cpu_count() or 8) // 3)
+    try:
+        class _MemoryStatusEx(ctypes.Structure):
+            _fields_ = [
+                ("dwLength", ctypes.c_ulong),
+                ("dwMemoryLoad", ctypes.c_ulong),
+                ("ullTotalPhys", ctypes.c_ulonglong),
+                ("ullAvailPhys", ctypes.c_ulonglong),
+                ("ullTotalPageFile", ctypes.c_ulonglong),
+                ("ullAvailPageFile", ctypes.c_ulonglong),
+                ("ullTotalVirtual", ctypes.c_ulonglong),
+                ("ullAvailVirtual", ctypes.c_ulonglong),
+                ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+            ]
+        status = _MemoryStatusEx(dwLength=ctypes.sizeof(_MemoryStatusEx))
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+            by_ram = max(2, int(status.ullTotalPhys // (4 * 1024 ** 3)))
+            return min(by_cpu, by_ram)
+    except Exception:
+        pass
+    return by_cpu
+
+
 def main() -> int:
     global BUILD
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -654,7 +678,7 @@ def main() -> int:
     parser.add_argument("--list", action="store_true", help="say what would run and why; run nothing")
     parser.add_argument("--again", action="store_true", help="also those known to pass")
     parser.add_argument("--once", action="store_true", help="do not try a failed one a second time")
-    parser.add_argument("--jobs", type=int, default=max(2, (os.cpu_count() or 8) // 3))
+    parser.add_argument("--jobs", type=int, default=default_test_jobs())
     options = parser.parse_args()
     BUILD = options.build_dir.resolve()
     begin = time.perf_counter()
