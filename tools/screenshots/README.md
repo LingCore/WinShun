@@ -14,7 +14,7 @@
 | 文件 / 目录 | 作用 |
 | --- | --- |
 | `poster_pipeline.py` | 公共离屏预览采集（`capture_previews`）与方形海报导出（`export_posters`）模块 |
-| `release0999.py`–`release09911.py` | 最近几版补拍海报的脚本，新版照最近一份写；海报出完就没用了，只留最近三份，更早的在 git 历史里 |
+| `release09910.py`–`release09912.py` | 最近几版补拍海报的脚本，新版照最近一份写；海报出完就没用了，只留最近三份，更早的在 git 历史里 |
 | `shots.py` | 命令行总入口：`scene` / `restore` / `profile` / `shoot` / `matte` / `compose` / `cover` / `taskbar` / `sheet` / `render` |
 | `art.py` | 海报排版、背景、去原生阴影（`lifted`）与三层柔和阴影合成 |
 | `capture.py` | 黑/白背板两次抠图还原真实透明通道，第三张黑背板检测闪烁光标或未停止动画 |

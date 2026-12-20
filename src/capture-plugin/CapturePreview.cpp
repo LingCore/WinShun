@@ -2125,9 +2125,10 @@ int runToolbarDrag(const QStringList& args)
     check(session.annotation()->tool() == 0 && session.annotation()->panelVisible(), "the tool did not come back after select");
     grab(u"toolbar-with-style");
     {
-        // The style panel at the same end as the second card (#586).
+        // The style panel at the same end as the second card (#586), even when
+        // wider than the toolbar (e.g. rectangle with fill opacity).
         auto* panel = window->findChild<QQuickItem*>(u"captureStylePanel"_s);
-        check(panel && panel->isVisible() && panel->width() < toolbar->width()
+        check(panel && panel->isVisible() && panel->width() > 0
                 && std::abs(panel->x() + panel->width() - toolbar->width()) < 1 / dpr,
             "the style panel is not at the toolbar's right end after a drag to the right");
     }
