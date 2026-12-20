@@ -58,6 +58,7 @@ qt_add_library(wscore STATIC
     Query.cpp Query.h
     QueryHistory.cpp QueryHistory.h
     Release.cpp Release.h
+    SeasonalTheme.cpp SeasonalTheme.h
     RemoteContent.cpp RemoteContent.h
     RepeatFilter.h
     ResultColumns.h

@@ -74,6 +74,13 @@ class SystemTheme : public QObject {
     Q_PROPERTY(int headerHeight READ headerHeight NOTIFY uiSizeChanged FINAL)
     // 界面风格: fluent | brand | tactile | liquid (Theme.style; Settings::uiStyle).
     Q_PROPERTY(QString uiStyle READ uiStyle NOTIFY changed FINAL)
+    // Active seasonal holiday decoration: "" | "christmas" | "spring" (Settings::seasonalTheme).
+    Q_PROPERTY(QString seasonalHoliday READ seasonalHoliday NOTIFY changed FINAL)
+    // Current calendar holiday on the user's PC clock ("" outside Christmas / Spring Festival).
+    // Controls whether Settings shows the seasonal decoration & full-theme switches.
+    Q_PROPERTY(QString seasonalCalendarHoliday READ seasonalCalendarHoliday NOTIFY changed FINAL)
+    // Whether full warm holiday UI palette is active during a holiday window (Settings::seasonalFullTheme).
+    Q_PROPERTY(bool seasonalFullTheme READ seasonalFullTheme NOTIFY changed FINAL)
     // How long the mouse rests before a tip shows (SPI_GETMOUSEHOVERTIME, ms).
     Q_PROPERTY(int hoverTime READ hoverTime NOTIFY changed FINAL)
     // Tips come up on the icons and buttons the mouse rests on (HoverTip;
@@ -140,6 +147,13 @@ public:
     static void setUiSize(const QString& size);
     static QString uiStyle() { return s_uiStyle; }
     static void setUiStyle(const QString& style); // unknown names are fluent
+    static QString seasonalMode() { return s_seasonalMode; }
+    static QString seasonalHoliday() { return s_seasonalHoliday; }
+    static QString seasonalCalendarHoliday() { return s_seasonalCalendarHoliday; }
+    static bool seasonalFullTheme() { return s_seasonalFullTheme; }
+    static void setSeasonalMode(const QString& mode); // auto | off | christmas | spring
+    static void setSeasonalFullTheme(bool on);
+    static void refreshSeasonalDate(); // re-evaluates date when seasonalMode is "auto"
     static bool hoverTips() { return s_hoverTips; }
     static void setHoverTips(bool on);
     static bool hoverTipsInterface() { return s_hoverTipsInterface; }
@@ -179,6 +193,10 @@ private:
     static inline int s_glassClarity = 50;
     static inline QString s_uiSize = QStringLiteral("standard");
     static inline QString s_uiStyle = QStringLiteral("fluent");
+    static inline QString s_seasonalMode = QStringLiteral("off");
+    static inline QString s_seasonalHoliday;
+    static inline QString s_seasonalCalendarHoliday;
+    static inline bool s_seasonalFullTheme = false;
     static inline bool s_hoverTips = true;
     static inline bool s_hoverTipsInterface = true;
     static inline bool s_hoverTipsActions = true;

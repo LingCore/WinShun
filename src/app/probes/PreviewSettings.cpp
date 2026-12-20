@@ -957,6 +957,8 @@ int runSettings(const QStringList& args)
         settings.corners = corners;
     SystemTheme::setRoundedCorners(settings.corners == u"round");
     settings.uiStyle = SystemTheme::uiStyle();
+    settings.seasonalTheme = SystemTheme::seasonalMode();
+    settings.seasonalFullTheme = SystemTheme::seasonalFullTheme();
     settings.uiSize = valueAfter(args, u"--size", settings.uiSize);
     settings.uiFont = valueAfter(args, u"--font", settings.uiFont);
     uifont::apply(settings.uiFont);
@@ -1006,6 +1008,8 @@ int runSettings(const QStringList& args)
     QObject::connect(editor, &SettingsEditor::changed, editor, [editor] {
         SystemTheme::setRoundedCorners(editor->corners() == u"round");
         SystemTheme::setUiStyle(editor->uiStyle());
+        SystemTheme::setSeasonalMode(editor->seasonalTheme());
+        SystemTheme::setSeasonalFullTheme(editor->seasonalFullTheme());
         SystemTheme::setGlassAppearance(editor->glassTransparency(), editor->glassClarity());
         SystemTheme::setBackdropOn(editor->transparency() == u"on");
         SystemTheme::setUiSize(editor->uiSize());

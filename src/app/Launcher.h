@@ -312,6 +312,9 @@ class Launcher : public QObject {
     Q_PROPERTY(bool pinned READ pinned WRITE setPinned NOTIFY pinnedChanged FINAL)
     // Fading out (App::hideLauncher): tooltips and menus dismiss at once.
     Q_PROPERTY(bool closing READ closing NOTIFY closingChanged FINAL)
+    // First-open floating prompt above the search box inviting the user to switch
+    // to the full warm Christmas / Spring Festival UI theme for this season.
+    Q_PROPERTY(bool seasonalPromptPending READ seasonalPromptPending NOTIFY seasonalPromptChanged FINAL)
     // Regex mode (Ctrl+R, as Everything's): every word typed is a regular
     // expression on names (parseQuery's regexTerms), in 全部 and 文件; 内容
     // is as ever. Kept in the settings (regexModeChanged).
@@ -1162,6 +1165,10 @@ public:
     Q_INVOKABLE void togglePin() { setPinned(!m_pinned); } // Ctrl+T
     bool closing() const { return m_closing; }
     void setClosing(bool on);
+    bool seasonalPromptPending() const { return m_seasonalPromptPending; }
+    void setSeasonalPromptPending(bool on);
+    Q_INVOKABLE void acceptSeasonalFullTheme();
+    Q_INVOKABLE void dismissSeasonalPrompt();
     bool regexMode() const { return m_regexMode; }
     void setRegexMode(bool on);
     Q_INVOKABLE void toggleRegexMode(); // Ctrl+R: says so in the footer
@@ -1326,6 +1333,9 @@ signals:
     void expandOnAgainRequested(); // the footer's 启用: the shortcut pressed again expands (the app saves it)
     void pinnedChanged();
     void closingChanged();
+    void seasonalPromptChanged();
+    void seasonalFullThemeAccepted();
+    void seasonalPromptDismissed();
     void settingsRequested();
     void shortcutSettingsRequested(); // the settings' overview of all shortcuts
     void updateVersionChanged();
@@ -1928,6 +1938,7 @@ private:
     PanelColumns m_columns;
     bool m_pinned = false;
     bool m_closing = false;
+    bool m_seasonalPromptPending = false;
     int m_dateChoice = 0;
     QString m_dateFrom;
     QString m_dateTo;

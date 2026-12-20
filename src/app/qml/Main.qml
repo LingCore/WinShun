@@ -1836,6 +1836,7 @@ Window {
         // window's base (Theme.layer), the rows on the base itself.
         Item {
             id: chrome
+            z: 2
             width: parent.width
             height: boxBar.height + typeStrip.height
 
@@ -1846,6 +1847,7 @@ Window {
 
             SearchBar {
                 id: boxBar
+                z: 1
                 minimal: window.pureEmpty
                 keysOnly: numberHints.jumping || numberHints.picking
                 width: parent.width
@@ -2866,6 +2868,23 @@ Window {
     }
 
     onPureEmptyChanged: if (!pureEmpty) uiSizeToast.dismiss()
+
+    SeasonalOrnament {
+        id: seasonalOrnament
+        parent: window.contentItem
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.rightMargin: 4
+        z: 50
+        maxHeight: Math.min(68, Math.max(40, window.height - 4))
+        dpr: window.dpr
+    }
+
+    SeasonalPrompt {
+        id: seasonalPrompt
+        launcher: window.launcher
+        anchorWindow: window
+    }
 
     UiSizeToast {
         id: uiSizeToast

@@ -951,6 +951,22 @@
         <translation>Interface style</translation>
     </message>
     <message>
+        <source>节日装饰</source>
+        <translation>Seasonal decorations</translation>
+    </message>
+    <message>
+        <source>完整节日主题</source>
+        <translation>Full holiday theme</translation>
+    </message>
+    <message>
+        <source>圣诞节</source>
+        <translation>Christmas</translation>
+    </message>
+    <message>
+        <source>春节</source>
+        <translation>Spring Festival</translation>
+    </message>
+    <message>
         <source>精修原生</source>
         <translation>Refined native</translation>
     </message>
@@ -7519,6 +7535,14 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Search %1</translation>
     </message>
     <message>
+        <source>冬日安暖，圣诞快乐…</source>
+        <translation>Warm winter wishes, Merry Christmas…</translation>
+    </message>
+    <message>
+        <source>岁岁常欢愉，万事皆顺意…</source>
+        <translation>Joy every year, ease in every step…</translation>
+    </message>
+    <message>
         <source>搜索历史</source>
         <translation>Search history</translation>
     </message>
@@ -11445,6 +11469,46 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>风格;外观;样式;皮肤;精修原生;品牌色彩;轻拟物;拟物;质感;液态玻璃;玻璃;Fluent;Liquid Glass;style;skin;look</source>
         <translation>style;interface style;look;skin;appearance;refined native;brand colours;soft tactile;tactile;fluent;liquid glass;glass;风格;皮肤;玻璃</translation>
+    </message>
+    <message>
+        <source>节日装饰</source>
+        <translation>Seasonal decorations</translation>
+    </message>
+    <message>
+        <source>完整节日主题</source>
+        <translation>Full holiday theme</translation>
+    </message>
+    <message>
+        <source>圣诞节期间在搜索框展示圣诞帽 Logo、挂饰、彩带与麋鹿，过节自动隐藏</source>
+        <translation>Shows a Santa-hat logo, hanging ornament, festive ribbon, and reindeer in the search bar during Christmas, hiding automatically afterward</translation>
+    </message>
+    <message>
+        <source>春节期间在搜索框展示瑞羊帽 Logo、宫灯、丝绸与小瑞羊，过节自动隐藏</source>
+        <translation>Shows a festive-hat logo, palace lantern, silk ribbon, and auspicious sheep in the search bar during Spring Festival, hiding automatically afterward</translation>
+    </message>
+    <message>
+        <source>同时切换为暖色圣诞暖冬主题，过节自动恢复原界面风格</source>
+        <translation>Also switches to the warm Christmas UI theme and restores your regular style once the holiday ends</translation>
+    </message>
+    <message>
+        <source>同时切换为暖色春节瑞金主题，过节自动恢复原界面风格</source>
+        <translation>Also switches to the warm Spring Festival UI theme and restores your regular style once the holiday ends</translation>
+    </message>
+    <message>
+        <source>完整主题;圣诞主题;春节主题;暖色;节日配色;seasonal;theme;christmas;spring</source>
+        <translation>full theme;christmas theme;spring festival theme;warm;holiday palette;seasonal;圣诞;春节</translation>
+    </message>
+    <message>
+        <source>节日;圣诞;春节;羊年;萌宠;小羊;麋鹿;装饰;主题;holiday;seasonal;christmas;spring</source>
+        <translation>holiday;seasonal;christmas;spring festival;lunar new year;mascot;theme;decoration;节日;圣诞;春节;萌宠</translation>
+    </message>
+    <message>
+        <source>圣诞节</source>
+        <translation>Christmas</translation>
+    </message>
+    <message>
+        <source>春节</source>
+        <translation>Spring Festival</translation>
     </message>
     <message>
         <source>所有窗口的样子；浅色、深色仍按上面的主题</source>
@@ -23550,6 +23614,25 @@ Run it with normal rights to preview this file</translation>
     <message>
         <source>换一招</source>
         <translation>Next tip</translation>
+    </message>
+</context>
+<context>
+    <name>SeasonalPrompt</name>
+    <message>
+        <source>圣诞快乐！是否切换到完整的圣诞暖冬主题？</source>
+        <translation>Merry Christmas! Switch to the full warm Christmas theme?</translation>
+    </message>
+    <message>
+        <source>新春快乐！是否切换到完整的春节瑞金主题？</source>
+        <translation>Happy Spring Festival! Switch to the full warm Spring Festival theme?</translation>
+    </message>
+    <message>
+        <source>切换主题</source>
+        <translation>Switch theme</translation>
+    </message>
+    <message>
+        <source>暂不</source>
+        <translation>Not now</translation>
     </message>
 </context>
 <context>

@@ -42,6 +42,11 @@ Item {
     // it the words start where it was drawn, the grip alone moves the window,
     // and a pinned box says so by the pin key at the right, as over the taskbar box.
     readonly property bool logoShown: launcher.searchLogo
+    // Set when the user clicks inside the search field; cleared on blur or hide.
+    // While engaged (or while text is present), the seasonal mascot ducks down
+    // to show only the top of its head / horns / antlers.
+    property bool fieldEngaged: false
+    readonly property bool mascotDucked: fieldEngaged || input.text.length > 0 || input.preeditText.length > 0
     readonly property bool menuOpen: headerMenu.item !== null && headerMenu.item.visible
     readonly property bool editMenuOpen: menuOpen && headerMenu.item.key === "edit"
     readonly property bool favoritesMenuOpen: menuOpen && headerMenu.item.key === "favorites"
@@ -224,7 +229,9 @@ Item {
     readonly property real fieldInsetY: Theme.fieldInsetYIn(height)
     readonly property real keyInset: Theme.fieldKeyInsetIn(fieldPart.height, dpr)
     readonly property real keyHeight: Math.min(tabs.implicitHeight, fieldPart.height - 2 * keyInset)
-    readonly property real keysRight: Math.max(10, Theme.fieldInset + keyInset)
+    readonly property real ornamentReserve: Theme.seasonalActive && !inBox && !minimal && !pureKeys
+        ? (Theme.seasonalHoliday === "christmas" ? 36 : 30) : 0
+    readonly property real keysRight: Math.max(10, Theme.fieldInset + keyInset) + ornamentReserve
 
     Hook {
         id: fieldPart
@@ -238,6 +245,27 @@ Item {
         hovered: bar.hovered
         corner: Theme.fieldRadius
         dpr: bar.dpr
+    }
+
+    SeasonalFieldMascot {
+        id: seasonalMascot
+        x: fieldPart.x
+        y: fieldPart.y
+        width: Math.max(0, fieldPart.width)
+        fieldHeight: Math.max(0, fieldPart.height)
+        z: 10
+        allowed: !bar.inBox && !bar.folderMode && input.width >= 150
+        rightEdge: Math.max(0, input.x + input.width - x - 2)
+        ducked: bar.mascotDucked
+        dpr: bar.dpr
+    }
+
+    Connections {
+        target: bar.Window.window
+        function onVisibleChanged() {
+            if (!bar.Window.window?.visible)
+                bar.fieldEngaged = false
+        }
     }
 
     function focusAndSelect() {
@@ -362,16 +390,20 @@ Item {
         readonly property bool pointed: visible && !handle.pointed && (contains(mapFromItem(null, bar.frame.pointer))
             || dragStrip.contains(dragStrip.mapFromItem(null, bar.frame.pointer)))
         readonly property bool held: bar.placement.moving
+        readonly property bool seasonalRibbon: Theme.seasonalActive && bar.width >= 360
+        readonly property real ribbonHeight: Theme.seasonalHoliday === "christmas" ? 16 : 18
+        readonly property real ribbonWidth: Math.round(ribbonHeight * (Theme.seasonalHoliday === "christmas" ? 1024 / 134 : 1024 / 179))
 
         visible: !bar.inBox
         anchors.top: parent.top
         // Above a style's field, as far from it however near the top it comes.
-        anchors.topMargin: Theme.fieldInset > 0 ? bar.fieldInsetY - Theme.fieldInset : 4
+        anchors.topMargin: seasonalRibbon ? 0 : (Theme.fieldInset > 0 ? bar.fieldInsetY - Theme.fieldInset : 4)
         anchors.horizontalCenter: parent.horizontalCenter
-        width: 48
-        height: 10
+        width: seasonalRibbon ? ribbonWidth : 48
+        height: seasonalRibbon ? ribbonHeight : 10
 
         Rectangle {
+            visible: !grip.seasonalRibbon
             anchors.horizontalCenter: parent.horizontalCenter
             y: 4
             width: grip.held || grip.pointed ? 48 : 36
@@ -381,6 +413,26 @@ Item {
             opacity: grip.held || grip.pointed ? 1 : 0.5
             Behavior on width { enabled: SystemTheme.animations && (bar.Window.window?.visible ?? false); NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
             Behavior on color { enabled: SystemTheme.animations && (bar.Window.window?.visible ?? false); ColorAnimation { duration: 150 } }
+            Behavior on opacity { enabled: SystemTheme.animations && (bar.Window.window?.visible ?? false); NumberAnimation { duration: 150 } }
+        }
+
+        Image {
+            objectName: "seasonalGripRibbon"
+            visible: grip.seasonalRibbon
+            anchors.centerIn: parent
+            width: grip.ribbonWidth
+            height: grip.ribbonHeight
+            source: grip.seasonalRibbon ? Theme.seasonalRibbonSource : ""
+            sourceSize.width: Math.max(1, Math.round(width * bar.dpr))
+            sourceSize.height: Math.max(1, Math.round(height * bar.dpr))
+            asynchronous: true
+            mipmap: true
+            smooth: true
+            cache: true
+            scale: grip.held ? 1.07 : grip.pointed ? 1.03 : 1.0
+            opacity: grip.held || grip.pointed ? 1.0 : 0.90
+            Accessible.ignored: true
+            Behavior on scale { enabled: SystemTheme.animations && (bar.Window.window?.visible ?? false); NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
             Behavior on opacity { enabled: SystemTheme.animations && (bar.Window.window?.visible ?? false); NumberAnimation { duration: 150 } }
         }
     }
@@ -437,14 +489,34 @@ Item {
         }
 
         Image {
+            id: plainLogoImage
             objectName: "searchLogoImage"
             anchors.centerIn: parent
             width: Theme.searchIconSize
             height: width
+            opacity: Theme.seasonalActive ? 0 : 1
             source: "qrc:/branding/logo.svg"
             sourceSize.width: width
             sourceSize.height: height
             smooth: false
+            Accessible.ignored: true
+        }
+        Image {
+            objectName: "searchSeasonalLogoImage"
+            visible: Theme.seasonalActive
+            readonly property real dressedSize: Math.round(Theme.searchIconSize * 1.54)
+            width: dressedSize
+            height: dressedSize
+            anchors.right: plainLogoImage.right
+            anchors.bottom: plainLogoImage.bottom
+            anchors.bottomMargin: -2
+            source: Theme.seasonalActive ? Theme.logoSource : ""
+            sourceSize.width: Math.max(1, Math.round(width * bar.dpr))
+            sourceSize.height: Math.max(1, Math.round(height * bar.dpr))
+            asynchronous: true
+            mipmap: true
+            smooth: true
+            cache: true
             Accessible.ignored: true
         }
 
@@ -548,8 +620,12 @@ Item {
         }
         TapHandler {
             acceptedButtons: Qt.LeftButton
-            onPressedChanged: if (pressed) bar.editingRequested()
+            onPressedChanged: if (pressed) {
+                bar.fieldEngaged = true
+                bar.editingRequested()
+            }
         }
+        onActiveFocusChanged: if (!activeFocus) bar.fieldEngaged = false
         MouseArea {
             anchors.fill: parent
             acceptedButtons: Qt.RightButton
@@ -567,12 +643,18 @@ Item {
 
         Text {
             anchors.fill: parent
+            anchors.rightMargin: seasonalMascot.shown && !seasonalMascot.ducked ? seasonalMascot.mascotWidth + 4 : 0
             verticalAlignment: Text.AlignVCenter
             text: bar.folderMode && bar.launcher.typingFolder.length > 0
-                  ? qsTr("搜索 %1").arg(bar.launcher.typingFolder) : bar.launcher.placeholder
+                  ? qsTr("搜索 %1").arg(bar.launcher.typingFolder)
+                  : Theme.seasonalHoliday === "christmas" ? qsTr("冬日安暖，圣诞快乐…")
+                  : Theme.seasonalHoliday === "spring" ? qsTr("岁岁常欢愉，万事皆顺意…")
+                  : bar.launcher.placeholder
             color: fieldPart.out("placeholderColor", Theme.faint)
             opacity: 0.55
-            font: input.font
+            font.family: input.font.family
+            font.pixelSize: Theme.seasonalActive && !(bar.folderMode && bar.launcher.typingFolder.length > 0)
+                            ? Math.max(14, input.font.pixelSize - 3) : input.font.pixelSize
             elide: Text.ElideRight
             visible: input.text.length === 0 && input.preeditText.length === 0
         }

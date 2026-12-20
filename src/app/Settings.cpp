@@ -1444,6 +1444,10 @@ void Settings::load()
     uiStyle = readOrDefault(s, u"Appearance/UiStyle"_s, d.uiStyle).trimmed().toLower();
     if (uiStyle != u"brand" && uiStyle != u"tactile" && uiStyle != u"liquid")
         uiStyle = d.uiStyle;
+    const QString rawSeasonal = readOrDefault(s, u"Appearance/SeasonalTheme"_s, d.seasonalTheme).trimmed().toLower();
+    seasonalTheme = rawSeasonal == u"off" ? u"off"_s : u"auto"_s;
+    seasonalFullTheme = readOrDefault(s, u"Appearance/SeasonalFullTheme"_s, d.seasonalFullTheme);
+    seasonalPrompted = readOrDefault(s, u"Appearance/SeasonalPrompted"_s, d.seasonalPrompted).trimmed().toLower();
     if (transparency == u"false" || transparency == u"true") {
         transparency = transparency == u"false" ? u"off"_s : d.transparency;
         s.setValue(u"Appearance/Transparency"_s, transparency);
@@ -1992,6 +1996,9 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Appearance/UiFont"_s, uiFont);
     s.setValue(u"Appearance/Corners"_s, corners);
     s.setValue(u"Appearance/UiStyle"_s, uiStyle);
+    s.setValue(u"Appearance/SeasonalTheme"_s, seasonalTheme);
+    s.setValue(u"Appearance/SeasonalFullTheme"_s, seasonalFullTheme);
+    s.setValue(u"Appearance/SeasonalPrompted"_s, seasonalPrompted);
     s.setValue(u"Update/Automatic"_s, autoUpdate);
     s.setValue(u"Update/Notify"_s, updateNotify);
     s.setValue(u"Update/Plugins"_s, pluginAutoUpdate);

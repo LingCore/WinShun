@@ -14,6 +14,35 @@ QtObject {
     readonly property bool dark: SystemTheme.dark
     // fluent | brand | tactile | liquid
     readonly property string style: SystemTheme.uiStyle
+    // Seasonal holiday decoration: "" | "christmas" | "spring" (Settings::seasonalTheme).
+    readonly property string seasonalHoliday: SystemTheme.seasonalHoliday
+    readonly property bool seasonalActive: seasonalHoliday.length > 0
+    readonly property bool seasonalFullTheme: SystemTheme.seasonalFullTheme && seasonalActive
+    readonly property string effectiveStyle: seasonalFullTheme ? seasonalHoliday : style
+    readonly property url logoSource: seasonalHoliday === "christmas" ? "qrc:/branding/logo-christmas.png"
+        : seasonalHoliday === "spring" ? "qrc:/branding/logo-spring.png"
+        : "qrc:/branding/logo.svg"
+    readonly property url seasonalMascotSource: seasonalHoliday === "christmas" ? "qrc:/branding/mascot-christmas.png"
+        : seasonalHoliday === "spring" ? "qrc:/branding/mascot-spring.png"
+        : ""
+    readonly property url seasonalOrnamentSource: seasonalHoliday === "christmas" ? "qrc:/branding/ornament-christmas.png"
+        : seasonalHoliday === "spring" ? "qrc:/branding/ornament-spring.png"
+        : ""
+    readonly property url seasonalRibbonSource: seasonalHoliday === "christmas" ? "qrc:/branding/ribbon-christmas.png"
+        : seasonalHoliday === "spring" ? "qrc:/branding/ribbon-spring.png"
+        : ""
+    // Warm invitation card palette for the first-open floating prompt above the search bar.
+    readonly property color seasonalPromptBg: seasonalHoliday === "spring"
+        ? (dark ? "#2E1C18" : "#FFF8EC")
+        : (dark ? "#2A1E1A" : "#FFF7EE")
+    readonly property color seasonalPromptBorder: seasonalHoliday === "spring"
+        ? (dark ? "#754636" : "#E4C18D")
+        : (dark ? "#69483B" : "#DFC3A5")
+    readonly property color seasonalPromptText: dark ? "#FFF3E2" : "#2C1B14"
+    readonly property color seasonalPromptSubtext: dark ? "#D4B69D" : "#705141"
+    readonly property color seasonalPromptButton: seasonalHoliday === "spring" ? "#BA241B" : "#B32823"
+    readonly property color seasonalPromptButtonHover: seasonalHoliday === "spring" ? "#CE2D23" : "#C7302A"
+    readonly property color seasonalPromptGhostHover: dark ? Qt.rgba(1, 0.92, 0.82, 0.10) : Qt.rgba(0.45, 0.20, 0.10, 0.08)
 
     // Each style's Look, made the first time it is the one in effect. One
     // that cannot be made (a broken file) falls back to fluent, which must.
@@ -30,7 +59,7 @@ QtObject {
         looks[name] = made
         return made
     }
-    readonly property QtObject look: lookFor(style)
+    readonly property QtObject look: lookFor(effectiveStyle)
     // fluent's Look holds every token; a style's Look that leaves one out
     // gets fluent's.
     readonly property QtObject base: lookFor("fluent")

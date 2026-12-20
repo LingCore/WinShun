@@ -951,6 +951,22 @@
         <translation>Стиль интерфейса</translation>
     </message>
     <message>
+        <source>节日装饰</source>
+        <translation>Праздничный декор</translation>
+    </message>
+    <message>
+        <source>完整节日主题</source>
+        <translation>Полная праздничная тема</translation>
+    </message>
+    <message>
+        <source>圣诞节</source>
+        <translation>Рождество</translation>
+    </message>
+    <message>
+        <source>春节</source>
+        <translation>Праздник весны</translation>
+    </message>
+    <message>
         <source>精修原生</source>
         <translation>Улучшенный нативный</translation>
     </message>
@@ -7533,6 +7549,14 @@
         <translation>Поиск %1</translation>
     </message>
     <message>
+        <source>冬日安暖，圣诞快乐…</source>
+        <translation>Тёплой зимы и счастливого Рождества…</translation>
+    </message>
+    <message>
+        <source>岁岁常欢愉，万事皆顺意…</source>
+        <translation>Радости каждый год и лёгкости во всём…</translation>
+    </message>
+    <message>
         <source>搜索历史</source>
         <translation>История поиска</translation>
     </message>
@@ -11471,6 +11495,46 @@
     <message>
         <source>风格;外观;样式;皮肤;精修原生;品牌色彩;轻拟物;拟物;质感;液态玻璃;玻璃;Fluent;Liquid Glass;style;skin;look</source>
         <translation>стиль;интерфейс;вид;скин;внешний вид;точная натуральная тема;цветовая гамма бренда;мягкая тактильность;тактильность;Fluent;Жидкое стекло;стили;скин;внешний вид</translation>
+    </message>
+    <message>
+        <source>节日装饰</source>
+        <translation>Праздничный декор</translation>
+    </message>
+    <message>
+        <source>完整节日主题</source>
+        <translation>Полная праздничная тема</translation>
+    </message>
+    <message>
+        <source>圣诞节期间在搜索框展示圣诞帽 Logo、挂饰、彩带与麋鹿，过节自动隐藏</source>
+        <translation>На Рождество показывает логотип в шапочке, подвеску, ленту и оленёнка в строке поиска, а затем автоматически скрывает их</translation>
+    </message>
+    <message>
+        <source>春节期间在搜索框展示瑞羊帽 Logo、宫灯、丝绸与小瑞羊，过节自动隐藏</source>
+        <translation>На Праздник весны показывает праздничный логотип, фонарь, шёлковую ленту и овечку в строке поиска, а затем автоматически скрывает их</translation>
+    </message>
+    <message>
+        <source>同时切换为暖色圣诞暖冬主题，过节自动恢复原界面风格</source>
+        <translation>Также включает тёплую рождественскую тему интерфейса и возвращает обычный стиль после праздника</translation>
+    </message>
+    <message>
+        <source>同时切换为暖色春节瑞金主题，过节自动恢复原界面风格</source>
+        <translation>Также включает тёплую тему Праздника весны и возвращает обычный стиль после праздника</translation>
+    </message>
+    <message>
+        <source>完整主题;圣诞主题;春节主题;暖色;节日配色;seasonal;theme;christmas;spring</source>
+        <translation>полная тема;рождественская тема;праздник весны;тёплая;палитра;seasonal;圣诞;春节</translation>
+    </message>
+    <message>
+        <source>节日;圣诞;春节;羊年;萌宠;小羊;麋鹿;装饰;主题;holiday;seasonal;christmas;spring</source>
+        <translation>праздник;рождество;новый год;декор;талисман;оформление;holiday;seasonal;christmas;spring</translation>
+    </message>
+    <message>
+        <source>圣诞节</source>
+        <translation>Рождество</translation>
+    </message>
+    <message>
+        <source>春节</source>
+        <translation>Праздник весны</translation>
     </message>
     <message>
         <source>所有窗口的样子；浅色、深色仍按上面的主题</source>
@@ -23716,6 +23780,25 @@
     <message>
         <source>换一招</source>
         <translation>Ещё совет</translation>
+    </message>
+</context>
+<context>
+    <name>SeasonalPrompt</name>
+    <message>
+        <source>圣诞快乐！是否切换到完整的圣诞暖冬主题？</source>
+        <translation>С Рождеством! Переключить на полную тёплую рождественскую тему?</translation>
+    </message>
+    <message>
+        <source>新春快乐！是否切换到完整的春节瑞金主题？</source>
+        <translation>С Праздником весны! Переключить на полную тёплую новогоднюю тему?</translation>
+    </message>
+    <message>
+        <source>切换主题</source>
+        <translation>Переключить</translation>
+    </message>
+    <message>
+        <source>暂不</source>
+        <translation>Позже</translation>
     </message>
 </context>
 <context>

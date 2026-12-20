@@ -19,8 +19,10 @@
 #include "MovedPlugins.h"
 #include "Placement.h"
 #include "SavedFile.h"
+#include "SeasonalTheme.h"
 #include "Secrets.h"
 #include "ShortcutAgain.h"
+#include "SystemTheme.h"
 #include "TextField.h"
 #include "TriggerJournal.h"
 #include "UpdatePackage.h"
@@ -513,6 +515,14 @@ void App::showLauncher(const QString& asked, const std::optional<taskbar::Spot>&
         return;
     m_pendingSettings.reset();
     m_launcher->setOpenedByShortcut(false, false); // toggleLauncher says it when a shortcut did
+    SystemTheme::refreshSeasonalDate();
+    {
+        const QString holiday = SystemTheme::seasonalHoliday();
+        const QString key = seasonal::holidayKey(holiday);
+        const bool shouldPrompt = !inBox && !holiday.isEmpty() && !key.isEmpty()
+            && !m_settings.seasonalFullTheme && m_settings.seasonalPrompted != key;
+        m_launcher->setSeasonalPromptPending(shouldPrompt);
+    }
     reconcileScreenScale("launcher");
     // Opened for nothing in particular just after a copy (GitHub #171): the
     // copy is what is searched, selected so that typing replaces it.

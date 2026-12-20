@@ -608,6 +608,9 @@ struct Settings {
     QString uiFont; // empty: bundled default; otherwise an installed font family
     QString corners; // round | square: defaults() picks by Windows version
     QString uiStyle = QStringLiteral("fluent"); // fluent | brand | tactile | liquid: 界面风格 (Theme.style, themes/)
+    QString seasonalTheme = QStringLiteral("auto"); // auto | off | christmas | spring: 节日装饰 (SeasonalTheme.h)
+    bool seasonalFullTheme = false; // during active holiday, switch full UI palette to warm christmas/spring theme
+    QString seasonalPrompted; // e.g. "christmas-2026" | "spring-2027": last holiday season prompt answered/dismissed
 
     // [Update]
     bool autoUpdate = true; // look for new versions of Win顺 now and then, and remind (see Updater)

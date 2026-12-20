@@ -36,6 +36,8 @@
 //     --glass-controls checks liquid sliders, drag preview versus persistence,
 //     keyboard/accessibility, reset, visibility and narrow/default layouts.
 //     --composited-frame shows Windows 10's square frame on any OS.
+//     --seasonal <auto|off|christmas|spring> [--seasonal-full] enables seasonal
+//     decorations (and optionally the full warm holiday UI theme) in previews.
 //     --glass [--glass-levels 透明程度,卡片清晰度] (any preview that writes a
 //     folder): the windows see-through as a user has them, each picture laid
 //     over a made-up desktop, so whatever hides it shows as solid.

@@ -1075,7 +1075,17 @@ Item {
             // The pointer over the header: Windows takes its drag area as a
             // title bar, so QML hears of the pointer there only from the frame.
             readonly property bool hovered: headerHover.hovered || contains(mapFromItem(null, page.frame.pointer))
+            property bool fieldEngaged: false
+            readonly property bool mascotDucked: fieldEngaged || input.text.length > 0 || input.preeditText.length > 0
             HoverHandler { id: headerHover }
+
+            Connections {
+                target: header.Window.window
+                function onVisibleChanged() {
+                    if (!header.Window.window?.visible)
+                        header.fieldEngaged = false
+                }
+            }
 
             Component.onCompleted: {
                 page.frame.addDragArea(header)
@@ -1104,6 +1114,20 @@ Item {
                 dpr: page.dpr
             }
 
+            SeasonalFieldMascot {
+                id: clipboardMascot
+                x: fieldPart.x
+                y: fieldPart.y
+                width: Math.max(0, fieldPart.width)
+                fieldHeight: Math.max(0, fieldPart.height)
+                z: 10
+                maxHeight: 38
+                allowed: !header.dragOnly && page.fieldShown && input.width >= 120
+                rightEdge: Math.max(0, input.x + input.width - x - 2)
+                ducked: header.mascotDucked
+                dpr: page.dpr
+            }
+
             Image {
                 id: icon
                 objectName: "clipboardSearchLogo"
@@ -1113,10 +1137,27 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 width: page.metrics.searchIconSize
                 height: width
+                opacity: Theme.seasonalActive ? 0 : 1
                 source: "qrc:/branding/logo.svg"
                 sourceSize.width: width
                 sourceSize.height: height
                 smooth: false
+                Accessible.ignored: true
+            }
+            Image {
+                visible: icon.visible && Theme.seasonalActive
+                readonly property real dressedSize: Math.round(page.metrics.searchIconSize * 1.48)
+                width: dressedSize
+                height: dressedSize
+                anchors.right: icon.right
+                anchors.bottom: icon.bottom
+                anchors.bottomMargin: -1
+                source: Theme.seasonalActive ? Theme.logoSource : ""
+                sourceSize.width: Math.max(1, Math.round(width * page.dpr))
+                sourceSize.height: Math.max(1, Math.round(height * page.dpr))
+                asynchronous: true
+                smooth: true
+                cache: true
                 Accessible.ignored: true
             }
 
@@ -1161,11 +1202,20 @@ Item {
                     if (event.key === Qt.Key_Alt)
                         event.accepted = true
                 }
-                onActiveFocusChanged: numberHints.reset()
+                TapHandler {
+                    acceptedButtons: Qt.LeftButton
+                    onPressedChanged: if (pressed) header.fieldEngaged = true
+                }
+                onActiveFocusChanged: {
+                    numberHints.reset()
+                    if (!activeFocus)
+                        header.fieldEngaged = false
+                }
 
                 Text {
                     objectName: "clipboardSearchPlaceholder"
                     anchors.fill: parent
+                    anchors.rightMargin: clipboardMascot.shown && !clipboardMascot.ducked ? clipboardMascot.mascotWidth + 6 : 0
                     verticalAlignment: Text.AlignVCenter
                     text: page.findingGroup ? qsTr("输入分组名，回车进入")
                         : (page.currentCategory.group ?? 0) > 0 ? qsTr("在“%1”中搜索").arg(page.currentCategory.title)

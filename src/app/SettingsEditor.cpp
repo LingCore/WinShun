@@ -1899,6 +1899,23 @@ void SettingsEditor::setUiStyle(const QString& style)
     commit();
 }
 
+void SettingsEditor::setSeasonalTheme(const QString& mode)
+{
+    const QString normalized = mode == u"off" ? u"off"_s : u"auto"_s;
+    if (m_settings.seasonalTheme == normalized)
+        return;
+    m_settings.seasonalTheme = normalized;
+    commit();
+}
+
+void SettingsEditor::setSeasonalFullTheme(bool on)
+{
+    if (m_settings.seasonalFullTheme == on)
+        return;
+    m_settings.seasonalFullTheme = on;
+    commit();
+}
+
 void SettingsEditor::setRecordHistory(bool on)
 {
     if (m_settings.recordHistory == on)

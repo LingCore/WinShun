@@ -1,6 +1,7 @@
 #include "SystemTheme.h"
 
 #include "Phosphor.h"
+#include "SeasonalTheme.h"
 #include "UiSize.h"
 #include "platform/WindowEffects.h"
 
@@ -224,6 +225,40 @@ void SystemTheme::setUiStyle(const QString& style)
         return;
     s_uiStyle = known;
     win::setBackdropMaterial(known == u"liquid" ? win::BackdropMaterial::Acrylic : win::BackdropMaterial::Mica);
+    tellChanged();
+}
+
+void SystemTheme::setSeasonalMode(const QString& mode)
+{
+    const QString known = seasonal::normalizeMode(mode);
+    const QString cal = (known == u"christmas" || known == u"spring")
+        ? known
+        : seasonal::holidayForDate(QDate::currentDate());
+    const QString holiday = seasonal::activeHoliday(known);
+    if (s_seasonalMode == known && s_seasonalHoliday == holiday && s_seasonalCalendarHoliday == cal)
+        return;
+    s_seasonalMode = known;
+    s_seasonalHoliday = holiday;
+    s_seasonalCalendarHoliday = cal;
+    tellChanged();
+}
+
+void SystemTheme::setSeasonalFullTheme(bool on)
+{
+    if (s_seasonalFullTheme == on)
+        return;
+    s_seasonalFullTheme = on;
+    tellChanged();
+}
+
+void SystemTheme::refreshSeasonalDate()
+{
+    const QString cal = seasonal::holidayForDate(QDate::currentDate());
+    const QString holiday = s_seasonalMode == u"auto" ? cal : s_seasonalHoliday;
+    if (s_seasonalCalendarHoliday == cal && s_seasonalHoliday == holiday)
+        return;
+    s_seasonalCalendarHoliday = cal;
+    s_seasonalHoliday = holiday;
     tellChanged();
 }
 

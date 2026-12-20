@@ -1521,6 +1521,26 @@ void Launcher::setThumbnailSize(int size)
     emit galleryChanged();
 }
 
+void Launcher::setSeasonalPromptPending(bool on)
+{
+    if (m_seasonalPromptPending == on)
+        return;
+    m_seasonalPromptPending = on;
+    emit seasonalPromptChanged();
+}
+
+void Launcher::acceptSeasonalFullTheme()
+{
+    setSeasonalPromptPending(false);
+    emit seasonalFullThemeAccepted();
+}
+
+void Launcher::dismissSeasonalPrompt()
+{
+    setSeasonalPromptPending(false);
+    emit seasonalPromptDismissed();
+}
+
 void Launcher::dismiss()
 {
     disarmPower();

@@ -539,8 +539,11 @@ int run(const QStringList& args)
     const bool cardsMode = args.contains(kAiCardsFlag);
     const bool pluginUiMode = args.contains(kPluginUiFlag);
     const bool runtimeMode = args.contains(kRuntimeFlag);
-    // --style fluent|brand|tactile: every preview in that 界面风格.
+    // --style fluent|brand|tactile|liquid: every preview in that 界面风格.
     SystemTheme::setUiStyle(valueAfter(args, u"--style", u"fluent"_s));
+    // --seasonal auto|off|christmas|spring: seasonal search-bar decorations in previews (off by default for deterministic tests).
+    SystemTheme::setSeasonalMode(valueAfter(args, u"--seasonal", u"off"_s));
+    SystemTheme::setSeasonalFullTheme(args.contains(u"--seasonal-full"_s));
     // QML singletons may still watch components/ after the window and its
     // controller are gone. Clean up only after the preview's engine unwinds.
     const QString profile = Settings::profile();

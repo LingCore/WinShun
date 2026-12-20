@@ -204,6 +204,9 @@ set(qml_files
     qml/UiSizeToast.qml
     qml/WindowEdge.qml
     qml/SearchBar.qml
+    qml/SeasonalFieldMascot.qml
+    qml/SeasonalOrnament.qml
+    qml/SeasonalPrompt.qml
     qml/ScopeTabs.qml
     qml/ScopeTabSub.qml
     qml/ScopeTabPluginSub.qml
@@ -557,12 +560,84 @@ set_source_files_properties("${PROJECT_SOURCE_DIR}/resources/ocr/package.json" P
 qt_add_resources(WinShun "ocr_component"
     PREFIX /components
     FILES "${PROJECT_SOURCE_DIR}/resources/ocr/package.json")
+set_source_files_properties(
+    "${PROJECT_SOURCE_DIR}/resources/seasonal/logo-christmas.png"
+    PROPERTIES QT_RESOURCE_ALIAS logo-christmas.png)
+set_source_files_properties(
+    "${PROJECT_SOURCE_DIR}/resources/seasonal/logo-spring.png"
+    PROPERTIES QT_RESOURCE_ALIAS logo-spring.png)
+set_source_files_properties(
+    "${PROJECT_SOURCE_DIR}/resources/seasonal/mascot-christmas.png"
+    PROPERTIES QT_RESOURCE_ALIAS mascot-christmas.png)
+set_source_files_properties(
+    "${PROJECT_SOURCE_DIR}/resources/seasonal/mascot-spring.png"
+    PROPERTIES QT_RESOURCE_ALIAS mascot-spring.png)
+set_source_files_properties(
+    "${PROJECT_SOURCE_DIR}/resources/seasonal/ornament-christmas.png"
+    PROPERTIES QT_RESOURCE_ALIAS ornament-christmas.png)
+set_source_files_properties(
+    "${PROJECT_SOURCE_DIR}/resources/seasonal/ornament-spring.png"
+    PROPERTIES QT_RESOURCE_ALIAS ornament-spring.png)
+set_source_files_properties(
+    "${PROJECT_SOURCE_DIR}/resources/seasonal/ribbon-christmas.png"
+    PROPERTIES QT_RESOURCE_ALIAS ribbon-christmas.png)
+set_source_files_properties(
+    "${PROJECT_SOURCE_DIR}/resources/seasonal/ribbon-spring.png"
+    PROPERTIES QT_RESOURCE_ALIAS ribbon-spring.png)
+set_source_files_properties(
+    "${PROJECT_SOURCE_DIR}/resources/seasonal/bg-christmas-light-tr.png"
+    PROPERTIES QT_RESOURCE_ALIAS bg-christmas-light-tr.png)
+set_source_files_properties(
+    "${PROJECT_SOURCE_DIR}/resources/seasonal/bg-christmas-light-bl.png"
+    PROPERTIES QT_RESOURCE_ALIAS bg-christmas-light-bl.png)
+set_source_files_properties(
+    "${PROJECT_SOURCE_DIR}/resources/seasonal/bg-christmas-dark-tl.png"
+    PROPERTIES QT_RESOURCE_ALIAS bg-christmas-dark-tl.png)
+set_source_files_properties(
+    "${PROJECT_SOURCE_DIR}/resources/seasonal/bg-christmas-dark-tr.png"
+    PROPERTIES QT_RESOURCE_ALIAS bg-christmas-dark-tr.png)
+set_source_files_properties(
+    "${PROJECT_SOURCE_DIR}/resources/seasonal/bg-christmas-dark-bl.png"
+    PROPERTIES QT_RESOURCE_ALIAS bg-christmas-dark-bl.png)
+set_source_files_properties(
+    "${PROJECT_SOURCE_DIR}/resources/seasonal/bg-christmas-dark-br.png"
+    PROPERTIES QT_RESOURCE_ALIAS bg-christmas-dark-br.png)
+set_source_files_properties(
+    "${PROJECT_SOURCE_DIR}/resources/seasonal/bg-spring-light-tr.png"
+    PROPERTIES QT_RESOURCE_ALIAS bg-spring-light-tr.png)
+set_source_files_properties(
+    "${PROJECT_SOURCE_DIR}/resources/seasonal/bg-spring-light-bl.png"
+    PROPERTIES QT_RESOURCE_ALIAS bg-spring-light-bl.png)
+set_source_files_properties(
+    "${PROJECT_SOURCE_DIR}/resources/seasonal/bg-spring-dark-tr.png"
+    PROPERTIES QT_RESOURCE_ALIAS bg-spring-dark-tr.png)
+set_source_files_properties(
+    "${PROJECT_SOURCE_DIR}/resources/seasonal/bg-spring-dark-bl.png"
+    PROPERTIES QT_RESOURCE_ALIAS bg-spring-dark-bl.png)
 qt_add_resources(WinShun "branding"
     PREFIX /branding
     BASE "${PROJECT_SOURCE_DIR}/resources"
     FILES "${PROJECT_SOURCE_DIR}/resources/logo.svg"
           "${PROJECT_SOURCE_DIR}/resources/onboarding-rail-light.svg"
-          "${PROJECT_SOURCE_DIR}/resources/onboarding-rail-dark.svg")
+          "${PROJECT_SOURCE_DIR}/resources/onboarding-rail-dark.svg"
+          "${PROJECT_SOURCE_DIR}/resources/seasonal/logo-christmas.png"
+          "${PROJECT_SOURCE_DIR}/resources/seasonal/logo-spring.png"
+          "${PROJECT_SOURCE_DIR}/resources/seasonal/mascot-christmas.png"
+          "${PROJECT_SOURCE_DIR}/resources/seasonal/mascot-spring.png"
+          "${PROJECT_SOURCE_DIR}/resources/seasonal/ornament-christmas.png"
+          "${PROJECT_SOURCE_DIR}/resources/seasonal/ornament-spring.png"
+          "${PROJECT_SOURCE_DIR}/resources/seasonal/ribbon-christmas.png"
+          "${PROJECT_SOURCE_DIR}/resources/seasonal/ribbon-spring.png"
+          "${PROJECT_SOURCE_DIR}/resources/seasonal/bg-christmas-light-tr.png"
+          "${PROJECT_SOURCE_DIR}/resources/seasonal/bg-christmas-light-bl.png"
+          "${PROJECT_SOURCE_DIR}/resources/seasonal/bg-christmas-dark-tl.png"
+          "${PROJECT_SOURCE_DIR}/resources/seasonal/bg-christmas-dark-tr.png"
+          "${PROJECT_SOURCE_DIR}/resources/seasonal/bg-christmas-dark-bl.png"
+          "${PROJECT_SOURCE_DIR}/resources/seasonal/bg-christmas-dark-br.png"
+          "${PROJECT_SOURCE_DIR}/resources/seasonal/bg-spring-light-tr.png"
+          "${PROJECT_SOURCE_DIR}/resources/seasonal/bg-spring-light-bl.png"
+          "${PROJECT_SOURCE_DIR}/resources/seasonal/bg-spring-dark-tr.png"
+          "${PROJECT_SOURCE_DIR}/resources/seasonal/bg-spring-dark-bl.png")
 # The icons: Phosphor Icons 2.1.2 (MIT), Regular and Fill (see Phosphor.h).
 qt_add_resources(WinShun "phosphor"
     PREFIX /fonts
