@@ -17,7 +17,7 @@ add_library(wstools STATIC
     Color.cpp Color.h
     Units.cpp Units.h
 )
-target_include_directories(wstools PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${PROJECT_SOURCE_DIR}/src/plugins-sdk)
+target_include_directories(wstools PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${PROJECT_SOURCE_DIR}/src/plugins-sdk ${PROJECT_SOURCE_DIR}/src/plugins-common)
 target_link_libraries(wstools PUBLIC winshun_options bcrypt)
 winshun_standalone(wstools)
 

@@ -33,7 +33,7 @@ enum class BubbleState { Result, NoService, NoPlugin, Failed };
 
 // A button of the bar by words just selected (划词工具条): its icon (a
 // builtin's own, or its kind of action) and its name.
-enum class BarIcon { Copy, Cut, Paste, Undo, Redo, SelectAll, Search, Find, Translate, QrCode, Keys, Open, Type, Run, Other };
+enum class BarIcon { Copy, Cut, Paste, Undo, Redo, SelectAll, Search, Find, Translate, QrCode, ChineseAmount, Keys, Open, Type, Run, Other };
 struct BarButton {
     BarIcon icon = BarIcon::Other;
     std::wstring title;

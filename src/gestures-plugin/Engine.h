@@ -201,6 +201,7 @@ private:
     void excludeProgram(const Target& target); // 这个程序里不用手势
     void textAction(Builtin builtin, const Target& target);
     void showQrCode(const Target& target);
+    void copyChineseAmount(const Target& target);
     void offerBar(); // the bar of buttons by words just selected (m_span)
     void screenOff(); // 关闭屏幕: the display off, or black where that would sleep the PC
     void askFirst(Builtin builtin, const Target& target);

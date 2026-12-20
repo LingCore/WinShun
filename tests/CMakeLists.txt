@@ -776,7 +776,7 @@ winshun_test(tst_cli
 # overflow, bad input) worth pinning down.
 winshun_test(tst_tools
     SOURCES tools-plugin/Calc.cpp tools-plugin/Units.cpp tools-plugin/CalcHistory.cpp tools-plugin/Color.cpp tools-plugin/Codec.cpp
-    INCLUDES tools-plugin
+    INCLUDES tools-plugin plugins-common
     LIBRARIES bcrypt
     DEFINITIONS WINSHUN_TOOLS_MANIFEST="${PROJECT_SOURCE_DIR}/plugins/winshun.tools/plugin.json")
 

@@ -29,6 +29,7 @@ ICONS = [
     "moon",  # 睡眠
     "translate",  # the translation bubble's header
     "qr-code",  # the QR code card's
+    "currency-cny",  # 大写金额
     "check",  # a note: done (已复制, 已剪切, 已置顶)
     "info",  # a note or a bubble: nothing to do, or what went wrong
     "copy",

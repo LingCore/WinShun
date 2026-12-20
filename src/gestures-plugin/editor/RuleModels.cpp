@@ -147,6 +147,7 @@ QString actionIcon(const gestures::Action& action)
         case gestures::Builtin::FindInWinShun: return u"ph:file-magnifying-glass"_s;
         case gestures::Builtin::Translate: return u"ph:translate"_s;
         case gestures::Builtin::QrCode: return u"ph:qr-code"_s;
+        case gestures::Builtin::ChineseAmount: return u"ph:currency-cny"_s;
         case gestures::Builtin::LeftClick: return u"ph:mouse-left-click"_s;
         case gestures::Builtin::RightClick: return u"ph:mouse-right-click"_s;
         case gestures::Builtin::MiddleClick: return u"ph:mouse-middle-click"_s;

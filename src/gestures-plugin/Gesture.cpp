@@ -67,6 +67,7 @@ const std::vector<BuiltinInfo> kBuiltins = {
     {Builtin::FindInWinShun, "findwinshun", Category::Text, L"用 Win顺 搜", L"Find with WinShun"},
     {Builtin::Translate, "translate", Category::Text, L"翻译", L"Translate"},
     {Builtin::QrCode, "qrcode", Category::Text, L"生成二维码", L"Show a QR code"},
+    {Builtin::ChineseAmount, "chineseamount", Category::Text, L"大写金额", L"Chinese RMB uppercase"},
     {Builtin::LeftClick, "leftclick", Category::Mouse, L"左键单击", L"Left click"},
     {Builtin::RightClick, "rightclick", Category::Mouse, L"右键单击", L"Right click"},
     {Builtin::MiddleClick, "middleclick", Category::Mouse, L"中键单击", L"Middle click"},
@@ -697,7 +698,7 @@ const wchar_t* categoryTitle(Category category, bool chinese)
 bool takesSelection(Builtin builtin)
 {
     return builtin == Builtin::WebSearch || builtin == Builtin::FindInWinShun || builtin == Builtin::Translate
-        || builtin == Builtin::QrCode;
+        || builtin == Builtin::QrCode || builtin == Builtin::ChineseAmount;
 }
 
 int wheelNotches(Builtin builtin)

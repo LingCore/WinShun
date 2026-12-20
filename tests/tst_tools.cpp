@@ -3,6 +3,7 @@
 
 #include "Calc.h"
 #include "CalcHistory.h"
+#include "ChineseAmount.h"
 #include "FileHold.h"
 #include "Codec.h"
 #include "Color.h"
@@ -607,6 +608,84 @@ private slots:
         QVERIFY(iso.startsWith(u"2023-11-1"));
         QVERIFY(iso.contains(u'T'));
         QVERIFY(iso.endsWith(u":00") || iso.endsWith(u":30") || iso.endsWith(u":45"));
+    }
+
+    void chineseAmount()
+    {
+        const auto ok = [&](std::string_view input, const QString& expected) {
+            const winshun::ChineseAmountResult r = winshun::toChineseAmount(input);
+            QVERIFY2(r.ok(), std::string(input).c_str());
+            QCOMPARE(qs(r.text), expected);
+        };
+        const auto fail = [&](std::string_view input, winshun::ChineseAmountError expected) {
+            const winshun::ChineseAmountResult r = winshun::toChineseAmount(input);
+            QVERIFY2(!r.ok(), std::string(input).c_str());
+            QCOMPARE(r.error, expected);
+        };
+
+        ok("123.02", u"壹佰贰拾叁元零贰分"_s);
+        ok("0", u"零元整"_s);
+        ok("0.00", u"零元整"_s);
+        ok("-0.00", u"零元整"_s);
+        ok("10", u"壹拾元整"_s);
+        ok("15", u"壹拾伍元整"_s);
+        ok("100", u"壹佰元整"_s);
+        ok("100.5", u"壹佰元伍角整"_s);
+        ok("100.50", u"壹佰元伍角整"_s);
+        ok("100.05", u"壹佰元零伍分"_s);
+        ok("100.45", u"壹佰元肆角伍分"_s);
+        ok("0.5", u"伍角整"_s);
+        ok("0.50", u"伍角整"_s);
+        ok("0.05", u"伍分"_s);
+        ok("0.52", u"伍角贰分"_s);
+        ok(".5", u"伍角整"_s);
+        ok("105", u"壹佰零伍元整"_s);
+        ok("110", u"壹佰壹拾元整"_s);
+        ok("1005", u"壹仟零伍元整"_s);
+        ok("1010", u"壹仟零壹拾元整"_s);
+        ok("10000", u"壹万元整"_s);
+        ok("10005", u"壹万零伍元整"_s);
+        ok("100000", u"壹拾万元整"_s);
+        ok("100500", u"壹拾万零伍佰元整"_s);
+        ok("107000.53", u"壹拾万柒仟元伍角叁分"_s);
+        ok("10050000", u"壹仟零伍万元整"_s);
+        ok("10000500", u"壹仟万零伍佰元整"_s);
+        ok("100000000", u"壹亿元整"_s);
+        ok("100000005", u"壹亿零伍元整"_s);
+        ok("100050000", u"壹亿零伍万元整"_s);
+        ok("1000000000000", u"壹万亿元整"_s);
+        ok("1000200000000", u"壹万零贰亿元整"_s);
+        ok("1000000000005", u"壹万亿零伍元整"_s);
+        ok("9999999999999999.99", u"玖仟玖佰玖拾玖万玖仟玖佰玖拾玖亿玖仟玖佰玖拾玖万玖仟玖佰玖拾玖元玖角玖分"_s);
+
+        // Currency symbols, thousands separators, sign, unit suffix, fullwidth digits, trailing zero decimals.
+        ok("  ¥1,234.50  ", u"壹仟贰佰叁拾肆元伍角整"_s);
+        ok("￥12,345,678.90", u"壹仟贰佰叁拾肆万伍仟陆佰柒拾捌元玖角整"_s);
+        ok("RMB 123.02元", u"壹佰贰拾叁元零贰分"_s);
+        ok("cny 88.00圆", u"捌拾捌元整"_s);
+        ok("人民币 500", u"伍佰元整"_s);
+        ok("-123.02", u"负壹佰贰拾叁元零贰分"_s);
+        ok("-¥123.02", u"负壹佰贰拾叁元零贰分"_s);
+        ok("¥-123.02", u"负壹佰贰拾叁元零贰分"_s);
+        ok("１２３．０２", u"壹佰贰拾叁元零贰分"_s);
+        ok("123.0200", u"壹佰贰拾叁元零贰分"_s);
+        ok("100.000", u"壹佰元整"_s);
+
+        // Reject invalid inputs, sub-fen decimals (never silently round), and overflow.
+        fail("", winshun::ChineseAmountError::Invalid);
+        fail("   ", winshun::ChineseAmountError::Invalid);
+        fail(".", winshun::ChineseAmountError::Invalid);
+        fail("¥", winshun::ChineseAmountError::Invalid);
+        fail("abc", winshun::ChineseAmountError::Invalid);
+        fail("123abc", winshun::ChineseAmountError::Invalid);
+        fail("1.2.3", winshun::ChineseAmountError::Invalid);
+        fail("1,23", winshun::ChineseAmountError::Invalid);
+        fail(",123", winshun::ChineseAmountError::Invalid);
+        fail("1000,000", winshun::ChineseAmountError::Invalid);
+        fail("123.4,5", winshun::ChineseAmountError::Invalid);
+        fail("123.456", winshun::ChineseAmountError::TooManyDecimals);
+        fail("0.001", winshun::ChineseAmountError::TooManyDecimals);
+        fail("10000000000000000", winshun::ChineseAmountError::TooLarge);
     }
 };
 

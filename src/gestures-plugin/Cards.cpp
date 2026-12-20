@@ -557,6 +557,7 @@ enum class Icon : wchar_t {
     Moon = 0xE330,
     Translate = 0xE4A2,
     QrCode = 0xE3E6,
+    ChineseAmount = 0xE54E, // currency-cny
     Check = 0xE182,
     Info = 0xE2CE,
     Up = 0xE08E,
@@ -674,6 +675,7 @@ Icon iconOf(BarIcon icon)
     case BarIcon::Find: return Icon::Find;
     case BarIcon::Translate: return Icon::Translate;
     case BarIcon::QrCode: return Icon::QrCode;
+    case BarIcon::ChineseAmount: return Icon::ChineseAmount;
     case BarIcon::Keys: return Icon::Keys;
     case BarIcon::Open: return Icon::Open;
     case BarIcon::Type: return Icon::Type;

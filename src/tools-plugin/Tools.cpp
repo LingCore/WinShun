@@ -23,6 +23,7 @@
 
 #include "Calc.h"
 #include "CalcHistory.h"
+#include "ChineseAmount.h"
 #include "Codec.h"
 #include "Color.h"
 #include "Units.h"
@@ -257,6 +258,11 @@ private:
         if (!commanded(q))
             items.back().withData(Json::Object {{"sum", text}}); // Enter keeps it: action()
         if (!pushed(q)) {
+            if (chinese()) {
+                const winshun::ChineseAmountResult rmb = winshun::toChineseAmount(plain);
+                if (rmb.ok())
+                    items.push_back(Item("rmb", rmb.text, zh("人民币大写", "Chinese RMB uppercase")).withIcon("ph:currency-cny").withCopy(rmb.text).withScore(75));
+            }
             const std::string hex = tools::calc::hex(result.value);
             if (!hex.empty() && result.value != 0) {
                 items.push_back(Item("hex", hex, zh("十六进制", "Hexadecimal")).withIcon(kCalcIcon).withCopy(hex).withScore(70));

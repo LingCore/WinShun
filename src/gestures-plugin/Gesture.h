@@ -145,7 +145,7 @@ enum class Builtin {
     // 窗口
     Close, Minimize, Maximize, Topmost, Desktop, TaskView, LastWindow, ExcludeProgram,
     // 文字
-    Copy, Cut, Paste, Undo, Redo, SelectAll, WebSearch, FindInWinShun, Translate, QrCode,
+    Copy, Cut, Paste, Undo, Redo, SelectAll, WebSearch, FindInWinShun, Translate, QrCode, ChineseAmount,
     // 鼠标 (GitHub #721): where the gesture began
     LeftClick, RightClick, MiddleClick, MouseBack, MouseForward, WheelUp, WheelDown, ScrollUp, ScrollDown,
     // Win顺

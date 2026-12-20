@@ -2168,6 +2168,25 @@ private slots:
         QCOMPARE(grabAt(0, 0, window, 800, 600).x, 0);
         QCOMPARE(grabAt(5000, 5000, window, 800, 600).x, 800);
     }
+
+    void chineseAmountBuiltin()
+    {
+        QCOMPARE(builtinById("chineseamount"), std::optional<Builtin>(Builtin::ChineseAmount));
+        QCOMPARE(info(Builtin::ChineseAmount).category, Category::Text);
+        QVERIFY(takesSelection(Builtin::ChineseAmount));
+        QVERIFY(needsWords(builtinAction(Builtin::ChineseAmount)));
+        const Action parsed = parseAction(L"chineseamount");
+        QCOMPARE(parsed, builtinAction(Builtin::ChineseAmount));
+        QCOMPARE(actionTitle(parsed, true), std::wstring(L"大写金额"));
+        // Round-trips through JSON rules storage.
+        const auto loaded = parseRules("{\"version\": 2, \"rules\": [{\"on\": \"bar:1\", \"do\": \"chineseamount\"}]}");
+        QVERIFY(loaded && loaded->size() == 1);
+        QCOMPARE((*loaded)[0].action, parsed);
+        QVERIFY(parseRules(rulesJson(*loaded)).value() == *loaded);
+        // Opt-in on the selection bar: not pushed into the default bar buttons.
+        for (const Rule& r : defaultBarRules())
+            QVERIFY(r.action != parsed);
+    }
 };
 
 QTEST_GUILESS_MAIN(GesturesTest)

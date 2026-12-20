@@ -1,5 +1,7 @@
 #include "Engine.h"
 
+#include "ChineseAmount.h"
+
 #include <shellscalingapi.h>
 
 #include <algorithm>
@@ -264,6 +266,7 @@ BarButton barButton(const Rule& rule, bool chinese)
         case Builtin::FindInWinShun: set(BarIcon::Find, L"找文件", L"Find"); break;
         case Builtin::Translate: set(BarIcon::Translate); break;
         case Builtin::QrCode: set(BarIcon::QrCode, L"二维码", L"QR code"); break;
+        case Builtin::ChineseAmount: set(BarIcon::ChineseAmount, L"大写金额", L"RMB"); break;
         default: break;
         }
         break;
@@ -2479,6 +2482,7 @@ void Engine::performBuiltin(Builtin builtin, const Target& target)
         textAction(builtin, target);
         break;
     case Builtin::QrCode: showQrCode(target); break;
+    case Builtin::ChineseAmount: copyChineseAmount(target); break;
     case Builtin::Search: m_options.showSearch(); break;
     case Builtin::Screenshot:
     case Builtin::PinPicture:
@@ -2579,6 +2583,36 @@ void Engine::showQrCode(const Target& target)
             note(at, NoteIcon::Info, zh ? L"没能复制：剪贴板正被别的程序占用" : L"Not copied: another program holds the clipboard");
     });
     m_bubbleShown = m_cards.bubbleShown();
+}
+
+// Converts the selected numeric amount to Chinese financial uppercase RMB,
+// copies it straight to the clipboard, and flashes the full result by the
+// pointer so the user can verify every character before pasting.
+void Engine::copyChineseAmount(const Target& target)
+{
+    const bool zh = shared()->look.chinese;
+    const winshun::ChineseAmountResult res = winshun::toChineseAmount(utf8(target.words));
+    if (!res.ok()) {
+        std::wstring msg;
+        switch (res.error) {
+        case winshun::ChineseAmountError::TooManyDecimals:
+            msg = zh ? L"最多支持两位小数（分）" : L"Amounts support at most two decimal places";
+            break;
+        case winshun::ChineseAmountError::TooLarge:
+            msg = zh ? L"金额超出支持范围" : L"Amount is too large to convert";
+            break;
+        case winshun::ChineseAmountError::Invalid:
+        case winshun::ChineseAmountError::None:
+            msg = zh ? L"选中的文字不是有效金额" : L"Selected text is not a valid amount";
+            break;
+        }
+        m_cards.flash(target.at, NoteIcon::Info, {}, msg, 2000);
+        return;
+    }
+    const std::wstring upper = fromUtf8(res.text);
+    if (m_options.copy)
+        m_options.copy(upper);
+    m_cards.flash(target.at, NoteIcon::Check, zh ? L"已复制 · " : L"Copied · ", upper, 2400);
 }
 
 // Searched, found or translated: the words selected where the gesture was
