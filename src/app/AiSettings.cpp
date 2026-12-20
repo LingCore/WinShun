@@ -643,9 +643,7 @@ std::vector<Entry> buildCatalog()
                    "Subtle Christmas and Spring Festival search-bar mascot and festive logo overlays; auto enables them during holiday windows only."},
         &Settings::seasonalTheme,
         {{u"auto"_s, u"automatic during Christmas and Spring Festival"_s, QT_TRANSLATE_NOOP("AiSettings", "自动")},
-            {u"off"_s, u"never show seasonal decorations"_s, QT_TRANSLATE_NOOP("AiSettings", "关闭")},
-            {u"christmas"_s, u"preview Christmas decorations"_s, QT_TRANSLATE_NOOP("AiSettings", "圣诞节")},
-            {u"spring"_s, u"preview Spring Festival decorations"_s, QT_TRANSLATE_NOOP("AiSettings", "春节")}}));
+            {u"off"_s, u"never show seasonal decorations"_s, QT_TRANSLATE_NOOP("AiSettings", "关闭")}}));
     add(boolean({"Appearance/SeasonalFullTheme", QT_TRANSLATE_NOOP("AiSettings", "完整节日主题"), "appearance", -1,
                     "Switch the full window palette to the warm Christmas or Spring Festival theme during active holiday windows, restoring the normal style afterward."},
         &Settings::seasonalFullTheme));
