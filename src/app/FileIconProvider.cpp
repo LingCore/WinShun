@@ -682,6 +682,9 @@ QImage commandImage(const QStringList& parts, int px)
 
 } // namespace
 
+std::mutex FileIconProvider::g_cachesMutex;
+std::vector<std::weak_ptr<FileIconProvider::Cache>> FileIconProvider::g_caches;
+
 QString FileIconProvider::pluginIconUrl(const QString& pluginId, const QString& icon, bool dark)
 {
     const QString theme = dark ? u"/dark"_s : u"/light"_s;
@@ -791,7 +794,35 @@ QImage FileIconProvider::pluginImage(const QString& id, int px)
     return fitTo(premul, px);
 }
 
-FileIconProvider::FileIconProvider() = default;
+FileIconProvider::FileIconProvider()
+{
+    std::lock_guard lock(g_cachesMutex);
+    std::erase_if(g_caches, [](const auto& cache) { return cache.expired(); });
+    g_caches.push_back(m_cache);
+}
+
+void FileIconProvider::trimCache(qint64 maxBytes)
+{
+    std::vector<std::shared_ptr<Cache>> live;
+    {
+        std::lock_guard lock(g_cachesMutex);
+        std::erase_if(g_caches, [](const auto& cache) { return cache.expired(); });
+        live.reserve(g_caches.size());
+        for (const auto& weak : g_caches) {
+            if (auto cache = weak.lock())
+                live.push_back(std::move(cache));
+        }
+    }
+    for (const auto& cache : live) {
+        QMutexLocker lock(&cache->mutex);
+        const qsizetype limit = cache->images.maxCost();
+        const qsizetype keep = static_cast<qsizetype>(std::clamp<qint64>(maxBytes, 0, limit));
+        if (cache->images.totalCost() > keep) {
+            cache->images.setMaxCost(keep);
+            cache->images.setMaxCost(limit);
+        }
+    }
+}
 
 QString FileIconProvider::iconUrl(const QString& path, bool isDir)
 {

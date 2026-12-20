@@ -7,6 +7,8 @@
 #include <QQuickAsyncImageProvider>
 
 #include <memory>
+#include <mutex>
+#include <vector>
 
 namespace ws {
 
@@ -84,6 +86,10 @@ public:
     using LoadHook = void (*)(const QString& id);
     static void setLoadHook(LoadHook hook);
 
+    // Drops the icons each live provider keeps beyond maxBytes (what the
+    // launcher's rows held is not needed once they are gone). Any thread.
+    static void trimCache(qint64 maxBytes);
+
 private:
     // Bound pixels as well as entries: 256 icons at 256 px would hold
     // 64 MiB. The minimum cost below keeps the ordinary list's 256 slots.
@@ -95,6 +101,8 @@ private:
         QMutex mutex;
         QCache<QString, QImage> images {kCacheBytes};
     };
+    static std::mutex g_cachesMutex;
+    static std::vector<std::weak_ptr<Cache>> g_caches;
 
     // From `cache`, else made on this thread and kept there; with
     // `keptOnly`, null instead of making it.

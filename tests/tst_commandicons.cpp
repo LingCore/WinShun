@@ -246,6 +246,26 @@ private slots:
             QCOMPARE(load(provider, url).cacheKey(), key);
     }
 
+    void trimCacheDropsCachedIcons()
+    {
+        FileIconProvider provider;
+        std::vector<std::pair<QString, qint64>> keys;
+        for (int i = 0; i < 256; ++i) {
+            const QString url
+                = FileIconProvider::pluginIconUrl({}, u"color:#%1"_s.arg(i, 6, 16, QLatin1Char('0')), false);
+            const QImage image = load(provider, url);
+            QCOMPARE(image.size(), QSize(32, 32));
+            keys.emplace_back(url, image.cacheKey());
+        }
+        FileIconProvider::trimCache(2LL * 1024 * 1024);
+        int kept = 0;
+        for (const auto& [url, key] : keys)
+            kept += load(provider, url).cacheKey() == key;
+        QVERIFY(kept > 0);
+        QVERIFY(kept < static_cast<int>(keys.size()));
+        qInfo("trimCache kept %d of %d icons", kept, static_cast<int>(keys.size()));
+    }
+
     void resolvesProgramsWithoutRunningThem()
     {
         const QString cmd = QStandardPaths::findExecutable(u"cmd.exe"_s);
