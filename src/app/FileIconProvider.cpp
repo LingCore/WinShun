@@ -1116,7 +1116,7 @@ QImage FileIconProvider::load(Cache& cache, const QString& id, const QSize& requ
     if (image.isNull()) // not even its type's: asked again the next time, not kept as nothing
         return image;
     QMutexLocker lock(&cache.mutex);
-    cache.images.insert(key, new QImage(image), std::max(kCacheBytes / kCacheIcons, image.sizeInBytes()));
+    cache.images.insert(key, new QImage(image), std::max<qsizetype>(1, image.sizeInBytes()));
     return image;
 }
 

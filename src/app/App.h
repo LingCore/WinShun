@@ -721,7 +721,6 @@ private:
     void typedRowsShown();
     void revealLauncher(); // slides in (Placement::slideIn) unless it went away meanwhile
     void finishHidingLauncher(); // slid out (Placement::slideOut), or at once
-    void trimImageCaches(); // icons and thumbnails kept past what the rows need when hidden
     bool launcherShown() const; // up, and not on its way out
     void prewarmLauncher();
     void finishPrewarm();

@@ -1353,7 +1353,6 @@ void App::finishHidingLauncher()
     if (!m_window || !m_window->isVisible())
         return;
     m_window->hide();
-    trimImageCaches();
     m_lastActivityMs[static_cast<std::size_t>(TriggerWindow::Launcher)] = ::GetTickCount64();
     ++m_revealArmSeq;
     m_namesRevealWait.stop();
