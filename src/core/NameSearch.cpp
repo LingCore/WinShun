@@ -644,11 +644,14 @@ std::shared_ptr<NameMatchCache> acquireNameMatchCache(const FileIndex& index)
 }
 
 // Pass 1 using SearchAccel: returns packed NameIds (bit 31 = FuzzyOnly) for all
-// matching distinct names in `accel`, or nullopt if cancelled.
+// matching distinct names in `accel`, or nullopt if cancelled. Stops early when
+// matched names exceed maxMatches (>0): the caller then falls back to EntryScan
+// and the overLimit flag says the empty result is not a real zero-match.
 std::optional<std::shared_ptr<const std::vector<std::uint32_t>>> matchDistinctNamesAccel(const FileIndex& index,
     const std::shared_ptr<const SearchAccel>& accel, const NameMatcher& matcher, WorkerPool& pool,
-    const std::function<bool()>& isCancelled)
+    const std::function<bool()>& isCancelled, std::size_t maxMatches, bool& overLimit)
 {
+    overLimit = false;
     const auto cache = acquireNameMatchCache(index);
     const NameMatcher::CacheSignature sig = matcher.cacheSignature();
 
@@ -976,6 +979,10 @@ std::optional<std::shared_ptr<const std::vector<std::uint32_t>>> matchDistinctNa
             total += v.size();
         for (const auto& v : hanHits)
             total += v.size();
+        if (total > maxMatches) {
+            overLimit = true;
+            return std::make_shared<std::vector<std::uint32_t>>();
+        }
         auto out = std::make_shared<std::vector<std::uint32_t>>();
         out->reserve(total);
         for (const auto& v : chunkHits)
@@ -1025,6 +1032,10 @@ std::optional<std::shared_ptr<const std::vector<std::uint32_t>>> matchDistinctNa
     std::size_t total = 0;
     for (const auto& v : chunkHits)
         total += v.size();
+    if (total > maxMatches) {
+        overLimit = true;
+        return std::make_shared<std::vector<std::uint32_t>>();
+    }
     auto out = std::make_shared<std::vector<std::uint32_t>>();
     out->reserve(total);
     for (const auto& v : chunkHits)
@@ -1332,7 +1343,10 @@ NameSearchOutput search(const FileIndex& index, const NameMatcher& matcher, cons
     if (matcher.filtersNames() && !denseSingleByte && index.accelEligible()) {
         std::vector<EntryId> moved;
         if (const auto accel = acquireSearchAccel(index, pool, moved)) {
-            const auto matchedNamesOpt = matchDistinctNamesAccel(index, accel, matcher, pool, isCancelled);
+            const std::size_t maxMatched = std::max<std::size_t>(accel->distinctNames / 4, 4096);
+            bool overLimit = false;
+            const auto matchedNamesOpt
+                = matchDistinctNamesAccel(index, accel, matcher, pool, isCancelled, maxMatched, overLimit);
             if (!matchedNamesOpt) {
                 output.cancelled = true;
                 return output;
@@ -1341,7 +1355,7 @@ NameSearchOutput search(const FileIndex& index, const NameMatcher& matcher, cons
             const std::size_t tailCount = slotCount - accel->indexedSlots;
 
             // Zero-match immediate exit: avoids waking any Pass-2 workers.
-            if (matchedNames->empty() && tailCount == 0 && moved.empty()) {
+            if (!overLimit && matchedNames->empty() && tailCount == 0 && moved.empty()) {
                 if (tally)
                     output.typeCounts.types.assign(tallied, 0);
                 return output;
@@ -1349,7 +1363,7 @@ NameSearchOutput search(const FileIndex& index, const NameMatcher& matcher, cons
 
             // Only use CSR when matching distinct names are sparse enough that
             // indexed lookup beats a linear sequential scan of EntryScan.
-            if (matchedNames->size() <= std::max<std::size_t>(accel->distinctNames / 4, 4096)) {
+            if (!overLimit && matchedNames->size() <= maxMatched) {
                 const bool usePreScore = matcher.canPreScoreName();
                 const HiddenFolders* hiddenFolders = matcher.hiddenFolders();
 
@@ -2457,6 +2471,18 @@ bool warmSearchAccel(const FileIndex& index, WorkerPool& pool)
 {
     std::vector<EntryId> moved;
     return acquireSearchAccel(index, pool, moved) != nullptr;
+}
+
+std::size_t matchDistinctNamesAccelForTest(const FileIndex& index, const NameMatcher& matcher, std::size_t maxMatches,
+    WorkerPool& pool, bool& overLimit)
+{
+    overLimit = false;
+    std::vector<EntryId> moved;
+    const auto accel = acquireSearchAccel(index, pool, moved);
+    if (!accel)
+        return 0;
+    const auto names = matchDistinctNamesAccel(index, accel, matcher, pool, {}, maxMatches, overLimit);
+    return names ? (*names)->size() : 0;
 }
 
 namespace {

@@ -35,6 +35,7 @@
 #include "IndexFolder.h"
 #include "IndexService.h"
 #include "NameSearch.h"
+#include "SearchAccel.h"
 #include "Ntfs.h"
 #include "NtfsBulk.h"
 #include "NtfsIndexer.h"
@@ -10652,6 +10653,64 @@ private slots:
 
         const auto cancelled = searchNames(index, matcher, {.limit = 10}, pool, [] { return true; });
         QVERIFY(cancelled.cancelled);
+    }
+
+    void nameSearchDenseBoundaryAtMaxMatched()
+    {
+        // maxMatched = max(distinctNames / 4, 4096) = 4096 for this small
+        // index (the root name and 4096 file names): exactly that many
+        // distinct names match, which the distinct-name pass may hold.
+        FileIndex index;
+        const EntryId root = index.addRoot("C:");
+        for (int i = 0; i < 4096; ++i)
+            index.add(root, "dense" + std::to_string(i), 0);
+        WorkerPool pool(4);
+        QVERIFY(warmSearchAccel(index, pool));
+        std::vector<EntryId> moved;
+        std::uint64_t epoch = 0;
+        const auto accel = index.cachedSearchAccel(moved, epoch);
+        QVERIFY(accel);
+        QCOMPARE(accel->distinctNames, std::uint32_t {4097});
+        const std::size_t maxMatched = std::max<std::size_t>(accel->distinctNames / 4, 4096);
+        QCOMPARE(maxMatched, std::size_t {4096});
+
+        const NameMatcher matcher(ws::parseQuery(u"dense"_s));
+        bool overLimit = false;
+        QCOMPARE(matchDistinctNamesAccelForTest(index, matcher, maxMatched, pool, overLimit), std::size_t {4096});
+        QVERIFY(!overLimit);
+        const auto out = searchNames(index, matcher, {.limit = 10}, pool, {});
+        QVERIFY(!out.cancelled);
+        QCOMPARE(out.totalMatches, maxMatched);
+        QCOMPARE(out.hits.size(), std::size_t {10});
+    }
+
+    void nameSearchDenseBoundaryMaxMatchedPlusOne()
+    {
+        // One more distinct matching name than maxMatched: the pass stops at
+        // the limit -- overLimit set, no names held -- and search() still
+        // finds every match through the EntryScan fallback.
+        FileIndex index;
+        const EntryId root = index.addRoot("C:");
+        for (int i = 0; i < 4097; ++i)
+            index.add(root, "dense" + std::to_string(i), 0);
+        WorkerPool pool(4);
+        QVERIFY(warmSearchAccel(index, pool));
+        std::vector<EntryId> moved;
+        std::uint64_t epoch = 0;
+        const auto accel = index.cachedSearchAccel(moved, epoch);
+        QVERIFY(accel);
+        QCOMPARE(accel->distinctNames, std::uint32_t {4098});
+        const std::size_t maxMatched = std::max<std::size_t>(accel->distinctNames / 4, 4096);
+        QCOMPARE(maxMatched, std::size_t {4096});
+
+        const NameMatcher matcher(ws::parseQuery(u"dense"_s));
+        bool overLimit = false;
+        QCOMPARE(matchDistinctNamesAccelForTest(index, matcher, maxMatched, pool, overLimit), std::size_t {0});
+        QVERIFY(overLimit);
+        const auto out = searchNames(index, matcher, {.limit = 10}, pool, {});
+        QVERIFY(!out.cancelled);
+        QCOMPARE(out.totalMatches, std::size_t {4097});
+        QCOMPARE(out.hits.size(), std::size_t {10});
     }
 
     void nameSearchTestsNamesFirst()
