@@ -874,6 +874,17 @@ winshun_test(tst_windowfind
                 WINSHUN_WINDOWFIND_MANIFEST="${PROJECT_SOURCE_DIR}/src/window-find-plugin/package/plugin.json"
     DEPENDS WinShunWindowFind)
 
+# winshun.mic-feedback (src/mic-feedback-plugin): audio level/gating DSP
+# (Meter), bottom overlay geometry/colors (Overlay), manifest validation, and
+# end-to-end JSON-RPC lifecycle of WinShunMicFeedback.exe.
+winshun_test(tst_micfeedback
+    SOURCES mic-feedback-plugin/Meter.cpp mic-feedback-plugin/Overlay.cpp mic-feedback-plugin/SessionMonitor.cpp
+    INCLUDES mic-feedback-plugin plugin
+    LIBRARIES wsplugin d2d1 dwrite ole32 shell32 shcore user32 gdi32
+    DEFINITIONS WINSHUN_MICFEEDBACK_EXE="$<TARGET_FILE:WinShunMicFeedback>"
+                WINSHUN_MICFEEDBACK_MANIFEST="${PROJECT_SOURCE_DIR}/src/mic-feedback-plugin/package/plugin.json"
+    DEPENDS WinShunMicFeedback)
+
 # winshun.archive (src/archive-plugin): its index of the names inside archives
 # (Index), built in again; the reading of archives (libarchive, linked into
 # the plugin's program with the C runtime) is asked of WinShunArchive.exe

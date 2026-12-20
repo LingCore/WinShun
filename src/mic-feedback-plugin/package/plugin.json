@@ -1,0 +1,141 @@
+{
+  "manifest": 1,
+  "id": "winshun.mic-feedback",
+  "name": {"zh": "麦克风反馈", "en": "Microphone feedback"},
+  "version": "1.0.0",
+  "description": {
+    "zh": "说话时在屏幕底部实时显示紧凑的本机麦克风波形条，并在左侧显示当前使用该麦克风的程序图标。仅反映本机麦克风信号，不录制、不上传，不代表任何应用已收到或理解语音",
+    "en": "Shows a compact live waveform at the bottom of the screen when local microphone input is detected, with the active app icon when identifiable. Local input only; never records or uploads audio, and does not prove any app received or understood speech"
+  },
+  "author": "LingCore",
+  "homepage": "https://github.com/LingCore/WinShun",
+  "license": "MIT",
+  "minWinShun": "0.46.0",
+  "runtime": {
+    "mode": "resident",
+    "program": "WinShunMicFeedback.exe",
+    "start": "eager",
+    "sandbox": "normal",
+    "timeoutMs": 1500,
+    "idleExitSec": 0,
+    "memoryMB": 64
+  },
+  "permissions": ["ui"],
+  "commands": [{
+    "id": "mic",
+    "keyword": ["麦", "麦克风", "mic"],
+    "title": {"zh": "麦克风反馈", "en": "Microphone feedback"},
+    "description": {
+      "zh": "查看本机麦克风输入状态，暂停或恢复监听、切换显示模式、预览底部波形",
+      "en": "Check local microphone input status, pause or resume monitoring, switch display mode, or preview the waveform"
+    },
+    "icon": "ph:waveform",
+    "hint": {"zh": "选一项按 Enter", "en": "Pick an item, Enter"}
+  }],
+  "settings": [
+    {
+      "key": "displayMode",
+      "type": "choice",
+      "title": {"zh": "波形显示时机", "en": "When to show the waveform"},
+      "hint": {
+        "zh": "“仅说话时显示”在检测到本机麦克风声音时自动浮现，停顿约 1 秒后淡出；“始终显示”常驻屏幕底部",
+        "en": "Show while speaking appears automatically on local voice input and fades out ~1 s after silence; Always show keeps it visible"
+      },
+      "options": [
+        {"value": "speaking", "title": {"zh": "仅说话时显示", "en": "Show while speaking"}},
+        {"value": "always", "title": {"zh": "始终显示", "en": "Always show"}}
+      ],
+      "default": "speaking"
+    },
+    {
+      "key": "visualStyle",
+      "type": "choice",
+      "title": {"zh": "波形样式", "en": "Waveform style"},
+      "options": [
+        {"value": "bars", "title": {"zh": "竖条频谱波", "en": "Vertical bars"}},
+        {"value": "wave", "title": {"zh": "连续波形曲线", "en": "Smooth wave"}}
+      ],
+      "default": "bars"
+    },
+    {
+      "key": "sensitivity",
+      "type": "choice",
+      "title": {"zh": "声音灵敏度", "en": "Sensitivity"},
+      "hint": {
+        "zh": "环境较吵时选“低”；离麦克风较远或声音较轻时选“高”",
+        "en": "Use Low in noisy rooms, or High for quiet speech"
+      },
+      "options": [
+        {"value": "low", "title": {"zh": "低（过滤更多环境声）", "en": "Low (filters more noise)"}},
+        {"value": "medium", "title": {"zh": "标准", "en": "Standard"}},
+        {"value": "high", "title": {"zh": "高（轻声也能触发）", "en": "High (picks up quiet speech)"}}
+      ],
+      "default": "medium"
+    },
+    {
+      "key": "deviceRole",
+      "type": "choice",
+      "title": {"zh": "监听的麦克风", "en": "Microphone to monitor"},
+      "hint": {
+        "zh": "跟随 Windows 当前的默认录音设备或默认通信设备，插拔耳机后自动切换",
+        "en": "Follows Windows default recording or default communications microphone and rebinds automatically on plug/unplug"
+      },
+      "options": [
+        {"value": "console", "title": {"zh": "系统默认麦克风", "en": "Default microphone"}},
+        {"value": "communications", "title": {"zh": "默认通信麦克风", "en": "Default communications microphone"}}
+      ],
+      "default": "console"
+    },
+    {
+      "key": "deviceId",
+      "type": "text",
+      "title": {"zh": "指定麦克风设备 ID", "en": "Pinned microphone device ID"},
+      "hidden": true,
+      "default": ""
+    },
+    {
+      "key": "monitor",
+      "type": "choice",
+      "title": {"zh": "显示在哪个屏幕", "en": "Screen placement"},
+      "options": [
+        {"value": "primary", "title": {"zh": "主屏幕底部", "en": "Bottom of primary screen"}},
+        {"value": "active", "title": {"zh": "当前活动窗口所在屏幕底部", "en": "Bottom of active window's screen"}}
+      ],
+      "default": "primary"
+    },
+    {
+      "key": "bottomMargin",
+      "type": "number",
+      "title": {"zh": "距屏幕底部边距", "en": "Distance from bottom"},
+      "hint": {"zh": "在任务栏上方留出的像素距离", "en": "Logical pixels above the taskbar / work area bottom"},
+      "default": 18,
+      "min": 4,
+      "max": 120,
+      "step": 2,
+      "unit": "px"
+    },
+    {
+      "key": "showLabel",
+      "type": "bool",
+      "title": {"zh": "在波形左侧显示“本机麦克风”标识", "en": "Show “Local mic” label beside the waveform"},
+      "default": false
+    },
+    {
+      "key": "showAppIcon",
+      "type": "bool",
+      "title": {"zh": "左侧显示当前使用该麦克风的程序图标", "en": "Show icon of the app using this microphone"},
+      "hint": {
+        "zh": "基于 Windows 本设备音频会话识别（排除本插件自身）；多程序同时使用时显示数量角标，无法识别或权限受限时显示“?”，不靠前台窗口猜测，也不代表该程序已收到语音",
+        "en": "Uses Windows per-device audio sessions (excluding this plugin); shows a count badge for multiple apps and “?” when unidentified/restricted; never guesses from foreground windows and does not prove speech was received"
+      },
+      "default": true
+    },
+    {
+      "key": "hotkey",
+      "type": "hotkey",
+      "title": {"zh": "暂停 / 恢复监听快捷键", "en": "Pause / resume monitoring shortcut"},
+      "hint": {"zh": "留空则不注册快捷键；暂停后会立即释放麦克风占用", "en": "Leave empty for no shortcut; pausing releases the microphone immediately"},
+      "default": ""
+    }
+  ]
+}
