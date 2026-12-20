@@ -146,7 +146,7 @@ QtObject {
     readonly property color scrim: Qt.rgba(0.12, 0.05, 0.03, dark ? 0.56 : 0.30)
     readonly property color menuHoverEdge: "transparent"
     readonly property int animFast: animations ? 100 : 0
-    readonly property int animMove: animations ? 160 : 0
+    readonly property int animMove: animations ? 200 : 0
 
     // ---- Parts ----
     readonly property Component windowFrame: Component { Festive.WindowBody { look: root } }

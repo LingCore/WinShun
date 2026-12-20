@@ -329,5 +329,9 @@ QtObject {
         dangerFill: theme.dangerFill
     })
     onNativeLookChanged: SystemTheme.setNativeLook(nativeLook)
-    Component.onCompleted: SystemTheme.setNativeLook(nativeLook)
+    onBackdropChanged: SystemTheme.setLookBackdrop(backdrop)
+    Component.onCompleted: {
+        SystemTheme.setNativeLook(nativeLook)
+        SystemTheme.setLookBackdrop(backdrop)
+    }
 }

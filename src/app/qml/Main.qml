@@ -533,7 +533,7 @@ Window {
         property: "height"
         // In a file list's corner the placement moves and sizes the window
         // in one step first (Placement.fitHeight, GitHub #234).
-        value: window.placement.fitHeight(layout.implicitHeight)
+        value: window.placement.fitHeight(layout.implicitHeight, typeStrip.moves)
         // Once the panel's minimumHeight has gone too: both follow `panel` in
         // no set order, and set while it still held, a box shorter than the
         // panel stayed 360 tall, empty under its footer.
@@ -1886,6 +1886,7 @@ Window {
                 y: boxBar.height
                 width: parent.width
                 launcher: window.launcher
+                placement: window.placement
                 frame: window.frame
                 dpr: window.dpr
                 shown: (window.launcher.mergeFileScope || window.launcher.scope === Launcher.Files || window.launcher.scope === Launcher.Folders
@@ -2893,7 +2894,7 @@ Window {
         anchors.right: parent.right
         anchors.rightMargin: 4
         z: 50
-        maxHeight: Math.min(68, Math.max(40, window.height - 4))
+        maxHeight: window.height < 64 ? 52 : 68
         dpr: window.dpr
     }
 
@@ -2918,6 +2919,7 @@ Window {
         id: windowEdge
         objectName: "windowEdge"
         fill: Theme.background
+        contentHeight: window.panel ? 0 : layout.implicitHeight
         nativeEdge: window.panel ? SystemTheme.nativeWindowBorder : SystemTheme.searchNativeBorder // 搜索框阴影 (GitHub #412): the box's
     }
 }

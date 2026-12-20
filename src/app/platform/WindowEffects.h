@@ -24,13 +24,27 @@ namespace ws::win {
 // separate, see setDarkFrame.
 void styleFramelessWindow(QWindow* window, bool backdrop = false);
 
-enum class BackdropMaterial { Mica, Acrylic };
+// None: an opaque look's. From a window growing until its next frame DWM
+// shows the material in the new part: grey Mica on a warm window. With none it
+// shows nothing there, as if the window had not grown yet (a colour painted
+// under it came a frame too late, measured).
+enum class BackdropMaterial { None, Mica, Acrylic };
 // Updates existing backdrop windows as well as windows created afterwards.
 // Opaque menus and windows never opt into a backdrop here.
 void setBackdropMaterial(BackdropMaterial material);
 // Visual activation only; never changes the foreground window or input focus.
 // Liquid Acrylic keeps its material while inactive; Mica follows activation.
 bool backdropFrameActive(HWND window, bool active);
+
+// For a motion that sizes a window, at each step: the time (ms, of a clock
+// that only goes on) of the screen's next frame, to work the size out for; and,
+// just before the window is given it, a wait until DWM has composed the frame
+// before that. Sized and drawn right after, both are in the next one; at any
+// other time DWM often composes after the one and before the other, the new
+// edge around the old picture. GUI thread. No wait while the steps take longer
+// than the screen's frames, or where DWM is not composing.
+double nextFrameTime();
+void waitForComposition();
 
 // Whether DWM rounds the corners (Windows 11), see styleFramelessWindow.
 bool nativeWindowCorners();

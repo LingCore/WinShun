@@ -156,6 +156,46 @@ private slots:
         QCOMPARE(told, 2);
     }
 
+    // A window that grows shows the system's material in the new part until
+    // it has drawn that: a grey strip under the warm opaque holiday looks.
+    // They have none, and the looks that stand on it have it back.
+    void anOpaqueLookHasNoMaterial()
+    {
+        if (!win::backdropSupported())
+            QSKIP("This Windows has no material for windows");
+        qmlFolder();
+        const auto restore = qScopeGuard([available = SystemTheme::backdropAvailable(), mode = SystemTheme::seasonalMode(),
+                                             full = SystemTheme::seasonalFullTheme()] {
+            SystemTheme::setSeasonalFullTheme(full);
+            SystemTheme::setSeasonalMode(mode);
+            SystemTheme::setBackdropAvailable(available);
+        });
+        SystemTheme::setBackdropAvailable(true);
+        QWindow window;
+        window.setFlags(Qt::Window | Qt::FramelessWindowHint);
+        win::styleFramelessWindow(&window, true);
+        window.create();
+        const auto material = [&window] {
+            int value = -1;
+            ::DwmGetWindowAttribute(reinterpret_cast<HWND>(window.winId()), 38 /* DWMWA_SYSTEMBACKDROP_TYPE */, &value, sizeof value);
+            return value;
+        };
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData("import QtQml\nimport WinShun\nQtObject { property bool backdrop: Theme.backdrop }", QUrl());
+        const std::unique_ptr<QObject> look(component.create());
+        QVERIFY2(look, qPrintable(component.errorString()));
+        QVERIFY(look->property("backdrop").toBool());
+        QCOMPARE(material(), 2); // Mica
+        for (const QString& holiday : {u"christmas"_s, u"spring"_s}) {
+            SystemTheme::setSeasonalMode(holiday);
+            SystemTheme::setSeasonalFullTheme(true);
+            QVERIFY(!look->property("backdrop").toBool());
+            QTRY_COMPARE_WITH_TIMEOUT(material(), 1, 3000); // none, once the opaque look is drawn
+            SystemTheme::setSeasonalFullTheme(false);
+            QCOMPARE(material(), 2);
+        }
+    }
     void styleRoundTrip()
     {
         QTemporaryDir profile;

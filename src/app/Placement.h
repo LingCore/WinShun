@@ -137,7 +137,11 @@ public:
     // made that tall and moved in one step, here, before the height is
     // returned: made taller first and moved up after, it hung below the
     // list for a frame, the new part not drawn yet, black (GitHub #234).
-    Q_INVOKABLE int fitHeight(int height);
+    // `moving`: a step of a motion (TypeStrip), given to the window just after
+    // one of the screen's frames (win::waitForComposition); nextFrameTime, the
+    // time such a step is worked out for.
+    Q_INVOKABLE int fitHeight(int height, bool moving = false);
+    Q_INVOKABLE static double nextFrameTime();
     // Geometry supplied by the ordinary-process peer to its UIAccess display.
     void placeDisplay(const QRect& geometry, int room, bool above);
     // A user move in the display peer; retain the usual temporary/home rules.

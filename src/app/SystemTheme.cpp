@@ -224,8 +224,26 @@ void SystemTheme::setUiStyle(const QString& style)
     if (s_uiStyle == known)
         return;
     s_uiStyle = known;
-    win::setBackdropMaterial(known == u"liquid" ? win::BackdropMaterial::Acrylic : win::BackdropMaterial::Mica);
+    applyMaterial();
     tellChanged();
+}
+
+void SystemTheme::setLookBackdrop(bool on)
+{
+    if (s_lookBackdrop == on)
+        return;
+    s_lookBackdrop = on;
+    if (on || !qApp)
+        applyMaterial();
+    else // once the opaque look is drawn: the windows are see-through until then, and would show the desktop
+        QTimer::singleShot(500, qApp, &SystemTheme::applyMaterial);
+}
+
+void SystemTheme::applyMaterial()
+{
+    win::setBackdropMaterial(!s_lookBackdrop ? win::BackdropMaterial::None
+            : s_uiStyle == u"liquid"         ? win::BackdropMaterial::Acrylic
+                                             : win::BackdropMaterial::Mica);
 }
 
 void SystemTheme::setSeasonalMode(const QString& mode)

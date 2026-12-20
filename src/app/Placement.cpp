@@ -976,8 +976,15 @@ int Placement::roomRight() const
     return int(std::floor((native.work.x() + native.work.width() - right) / native.scale));
 }
 
-int Placement::fitHeight(int height)
+double Placement::nextFrameTime()
 {
+    return win::nextFrameTime();
+}
+
+int Placement::fitHeight(int height, bool moving)
+{
+    if (moving && m_window && m_window->isExposed() && height != m_window->height())
+        win::waitForComposition();
     if (!m_window || !m_window->isVisible() || !m_avoid || !m_avoidInside || m_panel || m_moving || m_sizing || m_windowSizing
         || m_glide.state() == QAbstractAnimation::Running || height <= 0 || height == m_window->height())
         return height;

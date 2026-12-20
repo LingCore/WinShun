@@ -17,6 +17,12 @@ Item {
     // DWM draws this window's edge (Windows 11). The search box without its
     // shadow has none (SystemTheme.searchNativeBorder, GitHub #412).
     property bool nativeEdge: SystemTheme.nativeWindowBorder
+    // The height of what is in the window, where that is what sizes the window
+    // (the launcher); 0: the window's. As it changes, the window's first frame
+    // is drawn before its content item hears of the new size: the rows and the
+    // footer stood in their new places, the body in its old one, its pictures
+    // a frame behind the edge at every step.
+    property real contentHeight: 0
     readonly property bool maximized: Window.window !== null && (Window.window.visibility === Window.Maximized
                                                                 || Window.window.visibility === Window.FullScreen)
     readonly property real dpr: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
@@ -26,11 +32,13 @@ Item {
     // Nothing to draw under DWM's edge on Windows 11, nor maximized (the body
     // Hook below is the window's child, not this one's).
     visible: !nativeEdge && !maximized
+    Accessible.ignored: true
 
     // A style's window body (fluent's is the window's colour itself: none).
     Hook {
         parent: edge.parent
-        anchors.fill: parent
+        width: parent.width
+        height: edge.contentHeight > 0 ? edge.contentHeight : parent.height
         z: -1000
         visible: part !== null
         part: edge.body && Theme.windowFrame !== Theme.base.windowFrame ? Theme.windowFrame : null
@@ -39,6 +47,7 @@ Item {
         maximized: edge.maximized
         active: edge.Window.active
         dpr: edge.dpr
+        Accessible.ignored: true
     }
 
     // Windows 10's edge, the same in every style.
@@ -51,5 +60,6 @@ Item {
         maximized: edge.maximized
         active: edge.Window.active
         dpr: edge.dpr
+        Accessible.ignored: true
     }
 }

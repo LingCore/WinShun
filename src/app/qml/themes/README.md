@@ -52,6 +52,7 @@ themes/
   部件里不要硬编码圆角，从 `look` 取。
 - **透明**：`backdrop` 为 true 时窗口下面是 Mica，层是半透明的（fluent 的那套 rgba，brand 用原型的窗口底色 86 % / 88 %）。
   按设计不透明的风格（tactile）写 `backdrop: false`、`backdropCapable: false`，窗口底和大块表面全用不透明色。
+  `backdrop` 为 false 时窗口下面没有任何系统材质（`SystemTheme.setLookBackdrop`），漏画的地方会露出桌面。
 - 主要 token（完整列表和含义看 `fluent/Look.qml` 的注释）：
   - 窗口：`windowRadius`（DWM 的，只读来对齐）、`dwmEdge`、`backdrop`、`backdropCapable`
   - 圆角：`cardRadius` `largeCardRadius` `insetCardRadius` `controlRadius` `largeControlRadius` `smallControlRadius` `smallRadius` `lineRadius`

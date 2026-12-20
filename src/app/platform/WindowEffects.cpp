@@ -59,7 +59,10 @@ std::atomic<BackdropMaterial> g_backdropMaterial {BackdropMaterial::Mica};
 
 void applyBackdrop(HWND window)
 {
-    const int value = g_backdropMaterial.load() == BackdropMaterial::Acrylic ? kBackdropAcrylic : kBackdropMica;
+    const BackdropMaterial material = g_backdropMaterial.load();
+    const int value = material == BackdropMaterial::None ? kBackdropNone
+        : material == BackdropMaterial::Acrylic          ? kBackdropAcrylic
+                                                         : kBackdropMica;
     ::DwmSetWindowAttribute(window, kSystemBackdropType, &value, sizeof value);
     ::DefWindowProcW(window, WM_NCACTIVATE,
         backdropFrameActive(window, ::GetForegroundWindow() == window
@@ -708,6 +711,59 @@ void setBackdropMaterial(BackdropMaterial material)
             applyBackdrop(window);
         return TRUE;
     }, 0);
+}
+
+static qint64 clockTicks()
+{
+    LARGE_INTEGER ticks {};
+    ::QueryPerformanceCounter(&ticks);
+    return ticks.QuadPart;
+}
+
+static qint64 ticksPerSecond()
+{
+    static const qint64 frequency = [] {
+        LARGE_INTEGER ticks {};
+        ::QueryPerformanceFrequency(&ticks);
+        return ticks.QuadPart;
+    }();
+    return frequency;
+}
+
+// DWM's last frame and how long one takes, in clockTicks; a frame of 0: it does not say.
+static std::pair<qint64, qint64> compositionTiming()
+{
+    DWM_TIMING_INFO timing {};
+    timing.cbSize = sizeof timing;
+    if (FAILED(::DwmGetCompositionTimingInfo(nullptr, &timing)))
+        return {};
+    return {static_cast<qint64>(timing.qpcVBlank), static_cast<qint64>(timing.qpcRefreshPeriod)};
+}
+
+double nextFrameTime()
+{
+    qint64 time = clockTicks();
+    if (const auto [last, frame] = compositionTiming(); frame > 0 && time >= last)
+        time += frame - (time - last) % frame;
+    return 1000.0 * static_cast<double>(time) / static_cast<double>(ticksPerSecond());
+}
+
+void waitForComposition()
+{
+    static qint64 returned = 0; // the last time
+    static qint64 notBefore = 0;
+    const qint64 frame = compositionTiming().second;
+    if (frame <= 0)
+        return;
+    const qint64 from = clockTicks();
+    const qint64 since = from - returned;
+    // Steps slower than the screen: waiting too would cost every other one. Not on a fast screen, its frames are short.
+    const bool late = since > std::max(frame * 3 / 2, ticksPerSecond() / 60) && since < ticksPerSecond() / 5; // past that, another motion
+    if (!late && from >= notBefore)
+        ::DwmFlush();
+    returned = clockTicks();
+    if (returned - from > ticksPerSecond() / 8) // a screen asleep, or a full-screen game's: not again for a while
+        notBefore = returned + 10 * ticksPerSecond();
 }
 
 bool backdropFrameActive(HWND window, bool active)

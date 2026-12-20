@@ -21,6 +21,7 @@ Item {
 
     required property Launcher launcher
     required property WindowFrame frame
+    required property Placement placement
     property bool shown: false
     property bool showKeywords: false
 
@@ -134,20 +135,52 @@ Item {
     // Whole logical pixels, also while it moves: the native window's height
     // and its contents use the same steps, without fractional layout slack.
     // Both directions use the current height, including a reversal halfway
-    // through. Enable the Behavior only after the initial height is set.
+    // through. Moves only after the initial height is set.
     property real opening: 0
     property bool animated: false
     onTargetHeightChanged: {
-        opening = targetHeight
+        if (animated && SystemTheme.animations && Window.window !== null && Window.window.visible) {
+            motion.begin()
+        } else {
+            motion.stop()
+            opening = targetHeight
+        }
         if (targetHeight > 0)
             scheduleReveal()
         else
             cancelReveal()
     }
-    Behavior on opening {
-        enabled: strip.animated && SystemTheme.animations && strip.Window.window !== null && strip.Window.window.visible
-        NumberAnimation { duration: 200; easing.type: Easing.OutCubic } // as fast as Windows' own
+    // Every step sizes the window, so it goes by the screen's frames: worked
+    // out for the time of the next one, given to the window as the one before
+    // has been composed (Placement.fitHeight, `moves`). An animation of Qt's
+    // steps at no set time between two of them: the window was seen at its new
+    // height with the old picture in it, what stands at its bottom a few
+    // pixels off the edge, in every third frame. And its steps are all of one
+    // length, however long the last one took.
+    FrameAnimation {
+        id: motion
+        readonly property int duration: 200 // as fast as Windows' own
+        property real from: 0
+        property real since: -1 // when it began; -1: with the next step, the chips and rows of the new scope made by then
+        function begin() {
+            from = strip.opening
+            since = -1
+            restart()
+        }
+        onTriggered: {
+            if (strip.opening === strip.targetHeight) { // a frame after the last step: that one is still a step
+                stop()
+                return
+            }
+            const now = strip.placement.nextFrameTime()
+            if (since < 0)
+                since = now - 8 // this step already moves
+            const left = 1 - Math.max(0, Math.min(1, (now - since) / duration))
+            const rest = (from - strip.targetHeight) * left * left * left // OutCubic
+            strip.opening = Math.abs(rest) < 0.5 ? strip.targetHeight : strip.targetHeight + rest
+        }
     }
+    readonly property bool moves: motion.running
     height: Math.round(opening)
     clip: true
     enabled: shown

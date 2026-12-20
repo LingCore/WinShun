@@ -51,7 +51,7 @@ Item {
         y: root.ducked ? root.duckY : root.peekY
         width: root.mascotWidth
         height: root.mascotHeight
-        source: root.shown ? Theme.seasonalMascotSource : ""
+        source: Theme.seasonalActive ? Theme.seasonalMascotSource : ""
         // PNG sourceSize is physical pixels (docs/pitfalls/ui-qml-and-windows.md).
         sourceSize.width: Math.max(1, Math.round(width * root.dpr))
         sourceSize.height: Math.max(1, Math.round(height * root.dpr))

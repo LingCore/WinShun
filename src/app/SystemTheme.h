@@ -173,6 +173,10 @@ public:
     // Empty until a Theme is made: readers keep their own defaults then.
     // The process's, shared by every QML engine in it; GUI thread.
     Q_INVOKABLE void setNativeLook(const QVariantMap& look);
+    // Whether the look in effect stands on the system's material (its
+    // `backdrop`), by Theme.qml as nativeLook: windows of an opaque one have
+    // no material at all (win::BackdropMaterial::None says why).
+    Q_INVOKABLE void setLookBackdrop(bool on);
     static QVariantMap nativeLook() { return s_nativeLook; }
     static QColor nativeColor(const char* name, const QColor& fallback);
     static qreal nativeReal(const char* name, qreal fallback);
@@ -189,6 +193,8 @@ signals:
 private:
     static inline bool s_backdropAvailable = false;
     static inline bool s_backdropOn = true;
+    static inline bool s_lookBackdrop = true;
+    static void applyMaterial();
     static inline int s_glassTransparency = 50;
     static inline int s_glassClarity = 50;
     static inline QString s_uiSize = QStringLiteral("standard");

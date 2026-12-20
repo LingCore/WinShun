@@ -22,8 +22,12 @@ Item {
     readonly property color baseTone: !look ? "transparent" : ownTone ? look.background : fill
     readonly property bool compactBar: height > 0 && height < 140
     readonly property real scaleW: Math.min(1.06, Math.max(0.56, width / 760))
-    readonly property real scaleH: Math.min(1.00, Math.max(0.56, height / 560))
-    readonly property real cornerScale: compactBar ? Math.min(scaleW, 0.62) : Math.min(scaleW, scaleH)
+    // Keep corner scale constant across all normal expanded heights (>= 260 px)
+    // so switching scope tabs or animating TypeStrip never rescales the 4 corner
+    // artworks frame-by-frame.
+    readonly property real cornerScale: compactBar ? Math.min(scaleW, 0.62)
+        : height < 260 ? Math.min(scaleW, Math.max(0.62, height / 295))
+        : Math.min(scaleW, 0.88)
     // Keep illustrated corners subordinate to foreground text, app tiles, filter
     // controls, and toolbar icons (WCAG-safe watercolor wash in light mode, soft
     // hearth/lantern ambient glow in dark mode). Single-bar windows sit under
@@ -35,6 +39,24 @@ Item {
         : 0.24
     readonly property bool hasGradient: ownTone && look !== null && look.bgGradTop !== undefined
     readonly property bool hasSnowDots: ownTone && look !== null && look.bgSnowDots === true
+    // The gradient's colour at `at` (0 the top, 1 the bottom) with the two tints
+    // worked into it, one layer instead of three: the top one gone by a sixth
+    // of the height (a single bar: at its bottom), the other coming in over
+    // the last sixth.
+    readonly property real tintReach: 0.16
+    function shade(at: real): color {
+        if (!hasGradient)
+            return baseTone
+        const upper = at < 0.52
+        const from = upper ? look.bgGradTop : look.bgGradMid
+        const to = upper ? look.bgGradMid : look.bgGradBot
+        const part = upper ? at / 0.52 : (at - 0.52) / 0.48
+        const plain = Qt.rgba(from.r + (to.r - from.r) * part, from.g + (to.g - from.g) * part, from.b + (to.b - from.b) * part, 1)
+        const top = look.bgTintTR === undefined ? 0 : 1 - at / (compactBar ? 1 : tintReach)
+        const bottom = look.bgTintBL === undefined || compactBar ? 0 : 1 - (1 - at) / tintReach
+        return top > 0 ? Qt.tint(plain, Qt.alpha(look.bgTintTR, look.bgTintTR.a * top))
+             : bottom > 0 ? Qt.tint(plain, Qt.alpha(look.bgTintBL, look.bgTintBL.a * bottom)) : plain
+    }
 
     readonly property url srcTL: look && look.bgCornerTL ? look.bgCornerTL : ""
     readonly property url srcTR: look && look.bgCornerTR ? look.bgCornerTR : ""
@@ -42,73 +64,57 @@ Item {
     readonly property url srcBR: look && look.bgCornerBR ? look.bgCornerBR : ""
 
     visible: paint !== "edge"
-    clip: true
+    Accessible.ignored: true
 
     Rectangle {
         anchors.fill: parent
         color: frame.baseTone
         gradient: frame.hasGradient ? warmGrad : null
+        Accessible.ignored: true
         Gradient {
             id: warmGrad
-            GradientStop { position: 0.0; color: frame.hasGradient ? frame.look.bgGradTop : frame.baseTone }
-            GradientStop { position: 0.52; color: frame.hasGradient ? frame.look.bgGradMid : frame.baseTone }
-            GradientStop { position: 1.0; color: frame.hasGradient ? frame.look.bgGradBot : frame.baseTone }
+            GradientStop { position: 0.0; color: frame.shade(0) }
+            GradientStop { position: frame.tintReach; color: frame.shade(frame.tintReach) }
+            GradientStop { position: 0.52; color: frame.shade(0.52) }
+            GradientStop { position: 1 - frame.tintReach; color: frame.shade(1 - frame.tintReach) }
+            GradientStop { position: 1.0; color: frame.shade(1) }
         }
     }
 
-    // Subtle warm burgundy top-edge blush & pine-green bottom-edge mist
-    // fading vertically to transparent (zero hard seams; middle zone stays clean).
-    Rectangle {
-        visible: frame.hasGradient && frame.look.bgTintTR !== undefined
-        anchors.top: parent.top
-        anchors.left: parent.left
-        anchors.right: parent.right
-        height: Math.min(parent.height, frame.compactBar ? parent.height : Math.round(92 * frame.scaleH))
-        gradient: Gradient {
-            GradientStop { position: 0.0; color: frame.hasGradient && frame.look.bgTintTR !== undefined ? frame.look.bgTintTR : "transparent" }
-            GradientStop { position: 1.0; color: "transparent" }
-        }
-    }
-    Rectangle {
-        visible: !frame.compactBar && frame.hasGradient && frame.look.bgTintBL !== undefined
-        anchors.bottom: parent.bottom
-        anchors.left: parent.left
-        anchors.right: parent.right
-        height: Math.min(parent.height, Math.round(88 * frame.scaleH))
-        gradient: Gradient {
-            GradientStop { position: 0.0; color: "transparent" }
-            GradientStop { position: 1.0; color: frame.hasGradient && frame.look.bgTintBL !== undefined ? frame.look.bgTintBL : "transparent" }
-        }
-    }
-
-    // Sparse delicate snow dots tucked strictly near outer margins (never behind central text).
+    // Sparse delicate snow dots tucked strictly near outer corners (anchored by
+    // fixed vertical offset from top/bottom so they stay steady when the window
+    // grows or shrinks during tab switching).
     Repeater {
         model: frame.hasSnowDots ? [
-            { rx: 0.84, ry: 0.08, s: 3.5, o: 0.88, bar: true },
-            { rx: 0.91, ry: 0.24, s: 2.5, o: 0.80, bar: true },
-            { rx: 0.77, ry: 0.14, s: 2.5, o: 0.72, bar: true },
-            { rx: 0.16, ry: 0.12, s: 2.5, o: 0.68, bar: true },
-            { rx: 0.08, ry: 0.74, s: 3.5, o: 0.85, bar: false },
-            { rx: 0.18, ry: 0.88, s: 3.0, o: 0.80, bar: false },
-            { rx: 0.05, ry: 0.56, s: 2.5, o: 0.65, bar: false },
-            { rx: 0.94, ry: 0.42, s: 2.5, o: 0.68, bar: false },
-            { rx: 0.88, ry: 0.86, s: 3.0, o: 0.72, bar: false }
+            { rx: 0.84, top: 28, bottom: -1, s: 3.5, o: 0.88, bar: true },
+            { rx: 0.91, top: 42, bottom: -1, s: 2.5, o: 0.80, bar: true },
+            { rx: 0.77, top: 18, bottom: -1, s: 2.5, o: 0.72, bar: true },
+            { rx: 0.16, top: 22, bottom: -1, s: 2.5, o: 0.68, bar: true },
+            { rx: 0.08, top: -1, bottom: 112, s: 3.5, o: 0.85, bar: false },
+            { rx: 0.18, top: -1, bottom: 52, s: 3.0, o: 0.80, bar: false },
+            { rx: 0.05, top: -1, bottom: 168, s: 2.5, o: 0.65, bar: false },
+            { rx: 0.94, top: 160, bottom: -1, s: 2.5, o: 0.68, bar: false },
+            { rx: 0.88, top: -1, bottom: 64, s: 3.0, o: 0.72, bar: false }
         ] : []
         delegate: Rectangle {
             required property var modelData
             visible: !frame.compactBar || modelData.bar
             x: Math.round(frame.width * modelData.rx)
-            y: frame.compactBar ? Math.round(frame.height * Math.min(0.78, modelData.ry * 2.4)) : Math.round(frame.height * modelData.ry)
+            y: modelData.top >= 0
+                ? (frame.compactBar ? Math.min(Math.round(frame.height * 0.78), modelData.top) : modelData.top)
+                : Math.max(0, frame.height - modelData.bottom)
             width: modelData.s
             height: modelData.s
             radius: modelData.s / 2
             color: frame.look && frame.look.dark ? "#FFF6E6" : "#FFFFFF"
             opacity: modelData.o * (frame.look && frame.look.dark ? 0.65 : 0.92)
+            Accessible.ignored: true
         }
     }
 
     // Top-left subtle corner accent (e.g., dark Christmas pine needles).
-    // Fixed per-DPR sourceSize + mipmap avoids re-decoding PNGs on window resize.
+    // Keep `source` bound to the URL (never cleared on compactBar/visible flips)
+    // so GPU textures stay resident with zero re-decode or mipmap-upload stalls.
     Image {
         visible: frame.srcTL.toString().length > 0 && frame.width > 0 && frame.height > 0
         anchors.top: parent.top
@@ -117,9 +123,9 @@ Item {
         anchors.leftMargin: -Math.round(6 * frame.cornerScale)
         width: Math.round(180 * frame.cornerScale)
         height: Math.round(width * 306 / 420)
-        source: visible ? frame.srcTL : ""
-        sourceSize.width: Math.min(420, Math.max(1, Math.round(195 * frame.dpr)))
-        sourceSize.height: Math.min(306, Math.max(1, Math.round(142 * frame.dpr)))
+        source: frame.srcTL
+        sourceSize.width: Math.min(420, Math.max(1, Math.round(160 * frame.dpr)))
+        sourceSize.height: Math.min(306, Math.max(1, Math.round(117 * frame.dpr)))
         fillMode: Image.PreserveAspectFit
         horizontalAlignment: Image.AlignLeft
         verticalAlignment: Image.AlignTop
@@ -128,6 +134,7 @@ Item {
         smooth: true
         cache: true
         opacity: frame.artOpacity
+        Accessible.ignored: true
     }
 
     // Top-right corner vignette (tucked cleanly into the outer corner so top
@@ -140,9 +147,9 @@ Item {
         anchors.rightMargin: -Math.round(6 * frame.cornerScale)
         width: Math.round(265 * frame.cornerScale)
         height: Math.round(width * 340 / 560)
-        source: visible ? frame.srcTR : ""
-        sourceSize.width: Math.min(560, Math.max(1, Math.round(285 * frame.dpr)))
-        sourceSize.height: Math.min(340, Math.max(1, Math.round(173 * frame.dpr)))
+        source: frame.srcTR
+        sourceSize.width: Math.min(560, Math.max(1, Math.round(234 * frame.dpr)))
+        sourceSize.height: Math.min(340, Math.max(1, Math.round(142 * frame.dpr)))
         fillMode: Image.PreserveAspectFit
         horizontalAlignment: Image.AlignRight
         verticalAlignment: Image.AlignTop
@@ -151,6 +158,7 @@ Item {
         smooth: true
         cache: true
         opacity: frame.artOpacity
+        Accessible.ignored: true
     }
 
     // Bottom-left corner vignette (hidden on single-bar compact windows; tucked
@@ -163,9 +171,9 @@ Item {
         anchors.leftMargin: -Math.round(6 * frame.cornerScale)
         width: Math.round(245 * frame.cornerScale)
         height: Math.round(width * 340 / 560)
-        source: visible ? frame.srcBL : ""
-        sourceSize.width: Math.min(560, Math.max(1, Math.round(265 * frame.dpr)))
-        sourceSize.height: Math.min(340, Math.max(1, Math.round(161 * frame.dpr)))
+        source: frame.srcBL
+        sourceSize.width: Math.min(560, Math.max(1, Math.round(216 * frame.dpr)))
+        sourceSize.height: Math.min(340, Math.max(1, Math.round(131 * frame.dpr)))
         fillMode: Image.PreserveAspectFit
         horizontalAlignment: Image.AlignLeft
         verticalAlignment: Image.AlignBottom
@@ -174,6 +182,7 @@ Item {
         smooth: true
         cache: true
         opacity: frame.artOpacity
+        Accessible.ignored: true
     }
 
     // Bottom-right secondary corner accent (e.g., dark Christmas pine + warm hearth bokeh).
@@ -185,9 +194,9 @@ Item {
         anchors.rightMargin: -Math.round(8 * frame.cornerScale)
         width: Math.round(205 * frame.cornerScale)
         height: Math.round(width * 294 / 480)
-        source: visible ? frame.srcBR : ""
-        sourceSize.width: Math.min(480, Math.max(1, Math.round(220 * frame.dpr)))
-        sourceSize.height: Math.min(294, Math.max(1, Math.round(135 * frame.dpr)))
+        source: frame.srcBR
+        sourceSize.width: Math.min(480, Math.max(1, Math.round(181 * frame.dpr)))
+        sourceSize.height: Math.min(294, Math.max(1, Math.round(111 * frame.dpr)))
         fillMode: Image.PreserveAspectFit
         horizontalAlignment: Image.AlignRight
         verticalAlignment: Image.AlignBottom
@@ -196,5 +205,6 @@ Item {
         smooth: true
         cache: true
         opacity: frame.artOpacity
+        Accessible.ignored: true
     }
 }

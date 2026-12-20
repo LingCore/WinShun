@@ -422,7 +422,7 @@ Item {
             anchors.centerIn: parent
             width: grip.ribbonWidth
             height: grip.ribbonHeight
-            source: grip.seasonalRibbon ? Theme.seasonalRibbonSource : ""
+            source: Theme.seasonalActive ? Theme.seasonalRibbonSource : ""
             sourceSize.width: Math.max(1, Math.round(width * bar.dpr))
             sourceSize.height: Math.max(1, Math.round(height * bar.dpr))
             asynchronous: true

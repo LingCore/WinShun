@@ -41,7 +41,7 @@ Item {
         objectName: "seasonalHangingOrnament"
         anchors.fill: parent
         transformOrigin: Item.Top
-        source: root.shown ? Theme.seasonalOrnamentSource : ""
+        source: Theme.seasonalActive ? Theme.seasonalOrnamentSource : ""
         // Fixed per-DPR physical sourceSize + mipmap avoids re-decoding when the
         // launcher grows from single bar (56px) to expanded results list.
         sourceSize.width: Math.max(1, Math.round(72 * root.aspect * root.dpr))
