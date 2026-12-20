@@ -10713,6 +10713,94 @@ private slots:
         QCOMPARE(out.hits.size(), std::size_t {10});
     }
 
+    void nameSearchDenseOverLimitPaths()
+    {
+        // Multi-chunk index exercising every distinct-name fast path with
+        // bounded and unbounded limits: zero-match, maxMatches==0, exact cache,
+        // prefix narrowing, extension buckets (decides & parallel classify),
+        // multi-chunk chunk-stream scan, and general parallel chunk scan.
+        FileIndex index;
+        const EntryId root = index.addRoot("C:");
+        constexpr std::size_t kDense = 12000;
+        for (std::size_t i = 0; i < kDense; ++i)
+            index.add(root, "dense_long_name_padding_" + std::to_string(i) + ".jpg", 0);
+        for (int i = 0; i < 64; ++i)
+            index.add(root, "other_" + std::to_string(i) + ".txt", 0);
+
+        WorkerPool pool(4);
+        QVERIFY(warmSearchAccel(index, pool));
+        std::vector<EntryId> moved;
+        std::uint64_t epoch = 0;
+        const auto accel = index.cachedSearchAccel(moved, epoch);
+        QVERIFY(accel);
+        QVERIFY(accel->indexedNameChunks >= 2);
+
+        bool overLimit = true;
+
+        // Zero-match must never be flagged as overLimit.
+        const NameMatcher zeroMatcher(ws::parseQuery(u"nomatchxyz"_s));
+        QCOMPARE(matchDistinctNamesAccelForTest(index, zeroMatcher, 4096, pool, overLimit), std::size_t {0});
+        QVERIFY(!overLimit);
+        const auto zeroOut = searchNames(index, zeroMatcher, {.limit = 10}, pool, {});
+        QCOMPARE(zeroOut.totalMatches, std::size_t {0});
+
+        // maxMatches == 0 means unlimited; subsequent bounded exact-cache hits
+        // still enforce their limit.
+        const NameMatcher denseMatcher(ws::parseQuery(u"dense"_s));
+        QCOMPARE(matchDistinctNamesAccelForTest(index, denseMatcher, 0, pool, overLimit), kDense);
+        QVERIFY(!overLimit);
+        QCOMPARE(matchDistinctNamesAccelForTest(index, denseMatcher, 4096, pool, overLimit), std::size_t {0});
+        QVERIFY(overLimit);
+        QCOMPARE(matchDistinctNamesAccelForTest(index, denseMatcher, kDense, pool, overLimit), kDense);
+        QVERIFY(!overLimit);
+
+        // Prefix narrowing from the cached "dense" result enforces maxMatches.
+        const NameMatcher narrowMatcher(ws::parseQuery(u"dense_long"_s));
+        QCOMPARE(matchDistinctNamesAccelForTest(index, narrowMatcher, 4096, pool, overLimit), std::size_t {0});
+        QVERIFY(overLimit);
+        QCOMPARE(matchDistinctNamesAccelForTest(index, narrowMatcher, kDense, pool, overLimit), kDense);
+        QVERIFY(!overLimit);
+
+        // Multi-chunk literal chunk-stream early-stop and fallback completeness.
+        const NameMatcher chunkMatcher(ws::parseQuery(u"padding"_s));
+        QCOMPARE(matchDistinctNamesAccelForTest(index, chunkMatcher, 100, pool, overLimit), std::size_t {0});
+        QVERIFY(overLimit);
+        const auto chunkOut = searchNames(index, chunkMatcher, {.limit = 10}, pool, {});
+        QVERIFY(!chunkOut.cancelled);
+        QCOMPARE(chunkOut.totalMatches, kDense);
+
+        // Extension bucket fast path (decides == true).
+        const NameMatcher extDecides(ws::parseQuery(u"ext:jpg"_s));
+        QVERIFY(extDecides.extensionFastPath().decides);
+        QCOMPARE(matchDistinctNamesAccelForTest(index, extDecides, kDense - 1, pool, overLimit), std::size_t {0});
+        QVERIFY(overLimit);
+        QCOMPARE(matchDistinctNamesAccelForTest(index, extDecides, kDense, pool, overLimit), kDense);
+        QVERIFY(!overLimit);
+        const auto extOut = searchNames(index, extDecides, {.limit = 10}, pool, {});
+        QCOMPARE(extOut.totalMatches, kDense);
+
+        // Extension bucket parallel classify path (decides == false, totalCand > 4096).
+        const NameMatcher extFiltered(ws::parseQuery(u"ext:jpg padding"_s));
+        QVERIFY(!extFiltered.extensionFastPath().extensions.empty());
+        QVERIFY(!extFiltered.extensionFastPath().decides);
+        QCOMPARE(matchDistinctNamesAccelForTest(index, extFiltered, 4096, pool, overLimit), std::size_t {0});
+        QVERIFY(overLimit);
+        QCOMPARE(matchDistinctNamesAccelForTest(index, extFiltered, kDense, pool, overLimit), kDense);
+        QVERIFY(!overLimit);
+
+        // General parallel chunk scan (no extension or literal fast path).
+        const NameMatcher generalMatcher(ws::parseQuery(u"regex:[0-9]{4}"_s));
+        QVERIFY(generalMatcher.extensionFastPath().extensions.empty());
+        QVERIFY(generalMatcher.literalFastPath().mode == NameMatcher::LiteralFastPath::Mode::None);
+        QCOMPARE(matchDistinctNamesAccelForTest(index, generalMatcher, 4096, pool, overLimit), std::size_t {0});
+        QVERIFY(overLimit);
+        const auto genOut = searchNames(index, generalMatcher, {.limit = 10}, pool, {});
+        QVERIFY(!genOut.cancelled);
+        QCOMPARE(genOut.totalMatches, std::size_t {11000}); // 1000..11999 have >= 4 digits
+        QCOMPARE(matchDistinctNamesAccelForTest(index, generalMatcher, 11000, pool, overLimit), std::size_t {11000});
+        QVERIFY(!overLimit);
+    }
+
     void nameSearchTestsNamesFirst()
     {
         // A search rules names out first (NameMatcher::nameMayMatch), once per
