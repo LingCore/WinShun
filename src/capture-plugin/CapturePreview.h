@@ -55,7 +55,7 @@
 //     the panel that narrow.
 //
 //   WinShunCapture.exe --preview-long-capture <folder> --renderer d3d11 [--scale 1.5]
-//     [--up|--both|--auto|--interactive] [--copy|--save|--pin|--cancel] [--edge] [--fill] [--black-in-frames] [--bitblt] [--square] [--idle] [--again] [--reselect] [--cut] [--english] [--dark]
+//     [--up|--both|--auto|--interactive] [--copy|--save|--pin|--cancel] [--edge] [--fill] [--black-in-frames] [--bitblt] [--square] [--idle] [--again] [--reselect] [--cut] [--page <png>] [--english] [--dark]
 //     Generated scrolling content through the real Capture/LongCapture WGC
 //     path. Checks complete output, fixed bars, immediate finish and cleanup.
 //     Interactive mode accepts real wheel input; Enter finishes, Esc cancels.
@@ -64,7 +64,9 @@
 //     --reselect (GitHub #794): first over too narrow an area, then 改选区: the capture back with
 //     that area, nothing of the strip in its picture (reselect.png), its edge dragged, started again.
 //     --cut: scrolled too far and back, 截到这里 under the real pointer (it takes the mouse for a
-//     moment): its words and the preview's shade (cut-*.png), then the picture ends there (--up: starts).
+//     moment): its words and the preview's shade (cut-*.png, cut-interface.png the whole of it), then
+//     the picture ends there (--up: starts). --page <png>: a real page instead of the generated one
+//     (the posters), the region's width at this scale; its top 40 logical px stay as the header.
 //     --fill: the selection as tall as the screen, the panel inside it at
 //     its top (GitHub #519); the page must come out whole all the same, also
 //     with --black-in-frames (our left-out windows drawn black in pictures,

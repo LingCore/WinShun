@@ -158,7 +158,20 @@ int runLongCapture(const QStringList& args)
     QImage head = image(header, QColor("#e7edf5"));
     QImage body = image(bodyHeight, Qt::white);
     QImage foot = image(footer, QColor("#dae2ec"));
-    {
+    // --page <picture> (the posters): a real page as wide as the region at
+    // this scale; its first rows, as tall as the header, the bar that stays,
+    // the rest scrolling under it, its last row's colour below its end.
+    QImage page;
+    if (const int at = args.indexOf(u"--page"_s); at >= 0) {
+        page = QImage(args.value(at + 1)).convertToFormat(QImage::Format_RGB32);
+        if (page.width() != pixels || page.height() <= head.height()) {
+            qWarning("long capture: --page needs a picture %d px wide", pixels);
+            return 3;
+        }
+        head = page.copy(0, 0, pixels, head.height());
+        body.fill(page.pixel(0, page.height() - 1));
+        QPainter(&body).drawImage(0, 0, page.copy(0, head.height(), pixels, std::min(body.height(), page.height() - head.height())));
+    } else {
         QPainter painter(&head);
         painter.setFont(QFont(u"Segoe UI"_s, -1, QFont::DemiBold));
         QFont font = painter.font();
@@ -166,7 +179,7 @@ int runLongCapture(const QStringList& args)
         painter.setFont(font);
         painter.drawText(QPointF(16 * dpr, 26 * dpr), u"WinShun · scrolling capture verification"_s);
     }
-    {
+    if (page.isNull()) {
         QPainter painter(&body);
         QFont font(u"Segoe UI"_s);
         font.setPixelSize(qRound(16 * dpr));
@@ -662,7 +675,7 @@ int runLongCapture(const QStringList& args)
         QCoreApplication::sendEvent(panel, &press);
         QCoreApplication::sendEvent(panel, &release);
     };
-    const auto interfacePicture = [&] {
+    const auto interfacePicture = [&](const QString& name) {
         // A developer-only photograph of this generated fixture and its real
         // chrome. The border strips lie outside the recorded region and the
         // panel is left out of the frames while it covers the region; clear
@@ -693,7 +706,7 @@ int runLongCapture(const QStringList& args)
         for (const auto& entry : chrome)
             if (entry.affinity != WDA_NONE) ::SetWindowDisplayAffinity(entry.window, entry.affinity);
         const QRect picture(origin.x, origin.y, qRound(fixture->width() * dpr), qRound(fixture->height() * dpr));
-        check(desktop.copy(picture).save(out.filePath(u"interface.png"_s)), "save actual selection and controls");
+        check(desktop.copy(picture).save(out.filePath(name)), "save actual selection and controls");
     };
     if (sideways && args.contains(u"--turn"_s)) {
         // A real click (SendInput): in the heading's row, where the panel is
@@ -822,6 +835,7 @@ int runLongCapture(const QStringList& args)
                 "the preview must shade what 截到这里 takes off, the bar at that end left as it is");
             panel->grabWindow().save(out.filePath(u"cut-hover-strip.png"_s));
             if (preview) preview->grabWindow().save(out.filePath(u"cut-hover-preview.png"_s));
+            interfacePicture(u"cut-interface.png"_s);
             INPUT clicks[2] {};
             clicks[0].type = clicks[1].type = INPUT_MOUSE;
             clicks[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
@@ -840,7 +854,7 @@ int runLongCapture(const QStringList& args)
         }
         panel->grabWindow().save(out.filePath(u"panel.png"_s));
         if (preview && preview->isVisible()) preview->grabWindow().save(out.filePath(u"preview.png"_s));
-        interfacePicture();
+        interfacePicture(u"interface.png"_s);
         if (previewOver)
             dragPreviewOff();
         check(panel->size() == controlSize, "status changes must not move or resize the action strip");
