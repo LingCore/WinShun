@@ -84,8 +84,9 @@ void putLeb(std::string& out, std::uint64_t v)
     out.push_back(static_cast<char>(v));
 }
 
-// The LEB128 numbers in a column, all of its bytes; none if they are not that.
-bool readLebColumn(const char* p, std::size_t bytes, std::size_t count, std::vector<std::uint64_t>& out)
+// The LEB128 numbers in a column, all of its bytes, into `out` (reused, so its
+// memory is not taken and cleared again for each group); false if they are not that.
+bool lebColumn(const char* p, std::size_t bytes, std::size_t count, std::vector<std::uint64_t>& out)
 {
     if (count > bytes)
         return false; // a byte each at least
@@ -103,14 +104,6 @@ bool readLebColumn(const char* p, std::size_t bytes, std::size_t count, std::vec
         }
     }
     return p == end;
-}
-
-std::optional<std::vector<std::uint64_t>> lebColumn(const char* p, std::size_t bytes, std::size_t count)
-{
-    std::vector<std::uint64_t> out;
-    if (!readLebColumn(p, bytes, count, out))
-        return std::nullopt;
-    return out;
 }
 
 // Tells a damaged block (the coding has no check of its own).
@@ -698,7 +691,6 @@ std::optional<Contents> load(const QString& filePath)
     }
 
     auto index = std::make_unique<FileIndex>();
-    FileIndex::BulkAddScope bulkAdd(*index);
     // Version 5 on: the names once each, stored as they come.
     std::vector<std::uint32_t> names; // where the index stores them
     if (version >= 5) {
@@ -756,40 +748,39 @@ std::optional<Contents> load(const QString& filePath)
         std::uint32_t firstUnused = 0; // the first name no entry so far has
         std::int64_t time = 0; // the entry's before
         const bool hasTimes = version >= 7, hasSizes = version >= 8, hasCreated = version >= 9;
-        // Reused for every group: each column is read before the next, as
-        // that may move the window; the capacity is kept.
-        std::vector<std::uint64_t> backs, codes, times, sizes, created;
+        std::vector<std::uint64_t> backs, codes, times, sizes, created; // for every group
         std::vector<std::uint8_t> flags;
         for (std::uint32_t start = 0; start < count; start += kGroup) {
             const std::size_t n = std::min<std::size_t>(kGroup, count - start);
             // Each column taken out before the next is read: that may move the window.
             const auto backBytes = r.get<std::uint32_t>();
             const char* p = r.ok() ? r.bytes(backBytes) : nullptr;
-            const bool readBacks = p && readLebColumn(p, backBytes, n, backs);
-            const char* f = readBacks ? r.bytes(n) : nullptr;
+            if (!p || !lebColumn(p, backBytes, n, backs))
+                return std::nullopt;
+            const char* f = r.bytes(n);
             if (!f)
                 return std::nullopt;
             flags.assign(f, f + n);
             const auto nameBytes = r.get<std::uint32_t>();
             p = r.ok() ? r.bytes(nameBytes) : nullptr;
-            if (!p || !readLebColumn(p, nameBytes, n, codes))
+            if (!p || !lebColumn(p, nameBytes, n, codes))
                 return std::nullopt;
             if (hasTimes) {
                 const auto timeBytes = r.get<std::uint32_t>();
                 p = r.ok() ? r.bytes(timeBytes) : nullptr;
-                if (!p || !readLebColumn(p, timeBytes, n, times))
+                if (!p || !lebColumn(p, timeBytes, n, times))
                     return std::nullopt;
             }
             if (hasSizes) {
                 const auto sizeBytes = r.get<std::uint32_t>();
                 p = r.ok() ? r.bytes(sizeBytes) : nullptr;
-                if (!p || !readLebColumn(p, sizeBytes, n, sizes))
+                if (!p || !lebColumn(p, sizeBytes, n, sizes))
                     return std::nullopt;
             }
             if (hasCreated) {
                 const auto bytes = r.get<std::uint32_t>();
                 p = r.ok() ? r.bytes(bytes) : nullptr;
-                if (!p || !readLebColumn(p, bytes, n, created))
+                if (!p || !lebColumn(p, bytes, n, created))
                     return std::nullopt;
             }
             for (std::size_t k = 0; k < n; ++k) {
@@ -842,6 +833,7 @@ std::optional<Contents> load(const QString& filePath)
     }
 
     const auto tables = r.get<std::uint32_t>();
+    std::vector<std::uint64_t> folders, records; // a volume's at a time
     for (std::uint32_t t = 0; t < tables && r.ok(); ++t) {
         const auto root = r.get<EntryId>();
         const auto n = r.get<std::uint32_t>();
@@ -850,17 +842,17 @@ std::optional<Contents> load(const QString& filePath)
         if (version >= 6) {
             const auto folderBytes = r.get<std::uint32_t>();
             const char* p = r.ok() ? r.bytes(folderBytes) : nullptr;
-            const auto folders = p ? lebColumn(p, folderBytes, n) : std::nullopt;
-            const auto recordBytes = folders ? r.get<std::uint32_t>() : 0;
-            p = folders && r.ok() ? r.bytes(recordBytes) : nullptr;
-            const auto records = p ? lebColumn(p, recordBytes, n) : std::nullopt;
-            if (!records)
+            if (!p || !lebColumn(p, folderBytes, n, folders))
+                return std::nullopt;
+            const auto recordBytes = r.get<std::uint32_t>();
+            p = r.ok() ? r.bytes(recordBytes) : nullptr;
+            if (!p || !lebColumn(p, recordBytes, n, records))
                 return std::nullopt;
             std::uint64_t folder = 0;
             std::int64_t record = 0;
             for (std::uint32_t k = 0; k < n; ++k) {
-                folder += (*folders)[k];
-                const std::uint64_t z = (*records)[k];
+                folder += folders[k];
+                const std::uint64_t z = records[k];
                 record += z & 1 ? -static_cast<std::int64_t>((z + 1) >> 1) : static_cast<std::int64_t>(z >> 1);
                 if (folder >= count || record < 0 || record > std::numeric_limits<std::uint32_t>::max()
                     || !index->scan(static_cast<EntryId>(folder)).isDir())

@@ -519,20 +519,6 @@ public:
     // The same with a name already stored (storeName), for loading names
     // that are distinct already; a root when parent is kNoEntry.
     EntryId addStored(EntryId parent, std::uint32_t nameOffset, std::uint8_t flags);
-    // While a whole index is being loaded or rebuilt and nothing else can see
-    // it, per-entry live-count atomics and version bumps are batched into one
-    // update at the end of the scope.
-    class BulkAddScope
-    {
-    public:
-        explicit BulkAddScope(FileIndex& index) noexcept : m_index(index) { ++m_index.m_bulkDepth; }
-        BulkAddScope(const BulkAddScope&) = delete;
-        BulkAddScope& operator=(const BulkAddScope&) = delete;
-        ~BulkAddScope() { m_index.endBulk(); }
-
-    private:
-        FileIndex& m_index;
-    };
     std::size_t remove(EntryId id); // removes the whole subtree; returns entries removed
     bool move(EntryId id, EntryId newParent, std::string_view newName);
     void setFlags(EntryId id, std::uint8_t flags);
@@ -544,7 +530,7 @@ public:
             EntryLinks& l = linksMut(id);
             if (l.childOrSize != size) {
                 l.childOrSize = size;
-                bumpSize();
+                bumpVersion(m_sizeVersion);
             }
         }
     }
@@ -740,32 +726,14 @@ private:
         m_changesLost = true;
         std::vector<EntryId>().swap(m_changes);
     }
+    // The versions and m_live change under the write lock only (or in an index
+    // no one else has yet): one writer, so a plain read and write will do. A
+    // locked add would be paid once per entry, a million times in a load.
     static void bumpVersion(std::atomic<std::uint64_t>& v) noexcept
     {
         v.store(v.load(std::memory_order_relaxed) + 1, std::memory_order_release);
     }
-    void bumpTopology() noexcept
-    {
-        if (m_bulkDepth > 0)
-            m_bulkTopology = true;
-        else
-            bumpVersion(m_topologyVersion);
-    }
-    void bumpStructure() noexcept
-    {
-        if (m_bulkDepth > 0)
-            m_bulkStructure = true;
-        else
-            bumpVersion(m_structureVersion);
-    }
-    void bumpSize() noexcept
-    {
-        if (m_bulkDepth > 0)
-            m_bulkSize = true;
-        else
-            bumpVersion(m_sizeVersion);
-    }
-    void endBulk() noexcept;
+    void setLive(std::size_t live) noexcept { m_live.store(live, std::memory_order_relaxed); }
     void noteAccelMoved(EntryId id);
 
     mutable std::shared_mutex m_mutex;
@@ -786,11 +754,6 @@ private:
     std::atomic<std::uint64_t> m_topologyVersion {0};
     std::atomic<std::uint64_t> m_structureVersion {0};
     std::atomic<std::uint64_t> m_sizeVersion {0};
-    std::size_t m_bulkDepth = 0;
-    std::size_t m_bulkLive = 0;
-    bool m_bulkTopology = false;
-    bool m_bulkStructure = false;
-    bool m_bulkSize = false;
     std::vector<EntryId> m_roots;
     std::vector<std::uint64_t> m_intern; // open addressing: offset<<32 | length<<16 | hash tag; 0 = empty
     std::size_t m_internCount = 0;
