@@ -542,6 +542,14 @@ private:
     void prune(qint64 now);
     void dropRows(const std::vector<qint64>& ids); // and their pictures and projects
     void moveToFront(std::size_t index);
+    // Where an entry is in m_clips (m_clips.size() if it is not there), and
+    // the entry to change. A history of tens of thousands looked up entry by
+    // entry held the whole program for seconds (官网反馈 dcc3b147): the places
+    // are kept by id, made again on the first look-up after reshaped() (an
+    // entry came, went or moved), and every answer is checked against m_clips.
+    std::size_t placeOf(qint64 id) const;
+    Clip* entry(qint64 id);
+    void reshaped() { m_placesKnown = false; }
     void saved(qint64 id, bool ok); // from the writer
     QString imagePath(qint64 id, ClipImageFormat format) const;
     void removeImageFiles(qint64 id) const; // also after an entry left memory
@@ -557,6 +565,8 @@ private:
     bool m_keepsDuplicates = false;
     bool m_maskSecrets = false;
     std::vector<Clip> m_clips;
+    mutable QHash<qint64, std::size_t> m_places; // id -> index in m_clips (placeOf)
+    mutable bool m_placesKnown = false;
     std::vector<ClipGroup> m_groups;
     qint64 m_nextId = 1; // ids are never used twice (a removed entry's picture stays for undo)
     QSet<qint64> m_picturesPending;

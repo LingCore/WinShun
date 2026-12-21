@@ -474,6 +474,51 @@ private slots:
         QCOMPARE(model.count(), n);
     }
 
+    // A history of tens of thousands, one imported from Ditto: picking a row
+    // with Ctrl or Shift held stopped the whole program for seconds (官网反馈
+    // dcc3b147), each pick looking every listed entry up in the whole history
+    // again; so did what was done to many picked ones at once.
+    void picksInALongHistoryStayQuick()
+    {
+        QTemporaryDir dir;
+        ClipStore store(dir.path());
+        QVERIFY(store.open(kStart));
+        store.setLimits({0, 0}, kStart);
+        constexpr int n = 30'000;
+        std::vector<ClipImportItem> items(n);
+        for (int i = 0; i < n; ++i) {
+            items[static_cast<std::size_t>(i)].text = u"条目 %1"_s.arg(i);
+            items[static_cast<std::size_t>(i)].created = items[static_cast<std::size_t>(i)].used = kStart - 1000 - i;
+        }
+        QCOMPARE(store.importClips(std::move(items), u"Ditto"_s).added, n);
+        store.add(text(u"刚复制的"_s), kStart);
+        ClipModel model(&store);
+        model.setRows(store.find({}), {});
+        QCOMPARE(model.count(), n + 1);
+
+        QElapsedTimer timer;
+        timer.start();
+        model.toggle(3); // Ctrl+click
+        QCOMPARE(model.keptLeft(), 0); // read again by the page on every pick
+        model.selectRange(3, 40, true); // Shift+click
+        QCOMPARE(model.keptLeft(), 0);
+        QCOMPARE(model.selection().size(), std::size_t(38));
+        QVERIFY2(timer.elapsed() < 200, qPrintable(u"picking took %1 ms"_s.arg(timer.elapsed())));
+
+        // All of them picked, out of their group, listed again.
+        timer.restart();
+        QCOMPARE(model.selectListed(true), n + 1);
+        std::vector<qint64> ids;
+        for (const Clip* c : model.selection())
+            ids.push_back(c->id);
+        QCOMPARE(ids.size(), std::size_t(n + 1));
+        store.setGroup(ids, 0);
+        model.setRows(store.find({}), {});
+        QCOMPARE(model.selectedCount(), n + 1);
+        QCOMPARE(model.listedIds(false).size(), std::size_t(n + 1));
+        QVERIFY2(timer.elapsed() < 1000, qPrintable(u"all of them took %1 ms"_s.arg(timer.elapsed())));
+    }
+
     void batchFilterRemovalsAndInsertions()
     {
         QTemporaryDir dir;
