@@ -646,6 +646,11 @@ int runSettings(const QStringList& args)
             const int width = (std::max)(560, window->minimumWidth());
             window->resize(width, 2400);
             settle(window);
+            // The whole page, the line's rows at its end however long the words before them run (Russian).
+            if (auto* page = window->findChild<QQuickItem*>(u"captureSettingsFlick"_s)) {
+                window->resize(width, static_cast<int>(std::ceil(window->height() - page->height() + page->property("contentHeight").toReal())));
+                settle(window);
+            }
             QQuickItem* autoRow = window->findChild<QQuickItem*>(u"captureLineAutoRow"_s);
             QQuickItem* peekRow = window->findChild<QQuickItem*>(u"captureLinePeekRow"_s);
             const auto stored = [&] { return CaptureOptions::load(temporary.filePath(u"capture.ini"_s)).lineAuto; };
