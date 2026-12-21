@@ -57,7 +57,6 @@ QtObject {
     readonly property url bgCornerBR: ""
     readonly property color background: dark ? "#1E1311" : "#FAF6EB"
     readonly property real bgArtOpacity: dark ? 0.64 : 0.62
-    readonly property real bgCompactOpacity: dark ? 0.78 : 0.76
     readonly property color panelTop: background
     readonly property color panelBottom: background
     // Light warm translucent header/footer veil so corner plum blossoms & lanterns

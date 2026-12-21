@@ -22,41 +22,46 @@ Item {
     readonly property color baseTone: !look ? "transparent" : ownTone ? look.background : fill
     readonly property bool compactBar: height > 0 && height < 140
     readonly property real scaleW: Math.min(1.06, Math.max(0.56, width / 760))
-    // Keep corner scale constant across all normal expanded heights (>= 260 px)
-    // so switching scope tabs or animating TypeStrip never rescales the 4 corner
-    // artworks frame-by-frame.
-    readonly property real cornerScale: compactBar ? Math.min(scaleW, 0.62)
-        : height < 260 ? Math.min(scaleW, Math.max(0.62, height / 295))
-        : Math.min(scaleW, 0.88)
-    // Keep illustrated corners subordinate to foreground text, app tiles, filter
-    // controls, and toolbar icons (WCAG-safe watercolor wash in light mode, soft
-    // hearth/lantern ambient glow in dark mode). Single-bar windows sit under
-    // Theme.layer across their full height, so lift opacity slightly there.
+    // One size and one strength for the corners at every height, by the width
+    // alone: the search box grows and shrinks as the scope changes (全部, 文件,
+    // 内容, 应用) and as words are typed, and corners that went by the height
+    // changed under the user's eyes. The search row and the strip, where the
+    // top ones stand, have Theme.layer over them at every height.
+    readonly property real cornerScale: Math.min(scaleW, 0.72)
+    // Kept under the words, tiles, filters and toolbar icons (a watercolour
+    // wash in light, a hearth glow in dark).
     readonly property real artOpacity: !look ? 0
-        : ownTone ? (compactBar
-            ? (look.bgCompactOpacity !== undefined ? look.bgCompactOpacity : (look.dark ? 0.68 : 0.62))
-            : (look.bgArtOpacity !== undefined ? look.bgArtOpacity : (look.dark ? 0.44 : 0.38)))
+        : ownTone ? (look.bgArtOpacity !== undefined ? look.bgArtOpacity : (look.dark ? 0.44 : 0.38))
         : 0.24
     readonly property bool hasGradient: ownTone && look !== null && look.bgGradTop !== undefined
     readonly property bool hasSnowDots: ownTone && look !== null && look.bgSnowDots === true
-    // The gradient's colour at `at` (0 the top, 1 the bottom) with the two tints
-    // worked into it, one layer instead of three: the top one gone by a sixth
-    // of the height (a single bar: at its bottom), the other coming in over
-    // the last sixth.
-    readonly property real tintReach: 0.16
-    function shade(at: real): color {
+    // The search row and the strip under it (logical px): the bottom's
+    // pictures and dots keep out of them, as the gradient's top keeps to
+    // pixels, so the top looks the same at every height.
+    readonly property real chrome: 96
+    // The gradient's colour `y` px down with the two tints worked into it, one
+    // layer instead of three, in pixels from the top (as a share of the height
+    // the top changed as the box grew): the top colour turned into the middle
+    // one by midPx, as a row or two had it, the top tint gone by tintPx; the
+    // bottom tint coming in over the last tintPx.
+    readonly property real tintPx: 34
+    readonly property real midPx: 112
+    function shade(y: real): color {
         if (!hasGradient)
             return baseTone
-        const upper = at < 0.52
+        const upper = y < midPx
         const from = upper ? look.bgGradTop : look.bgGradMid
         const to = upper ? look.bgGradMid : look.bgGradBot
-        const part = upper ? at / 0.52 : (at - 0.52) / 0.48
+        const part = upper ? y / midPx : (y - midPx) / Math.max(1, height - midPx)
         const plain = Qt.rgba(from.r + (to.r - from.r) * part, from.g + (to.g - from.g) * part, from.b + (to.b - from.b) * part, 1)
-        const top = look.bgTintTR === undefined ? 0 : 1 - at / (compactBar ? 1 : tintReach)
-        const bottom = look.bgTintBL === undefined || compactBar ? 0 : 1 - (1 - at) / tintReach
+        // Held to 0..1: as the height changes a stop may ask with the place it had (below the new bottom).
+        const top = look.bgTintTR === undefined ? 0 : Math.min(1, Math.max(0, 1 - y / tintPx))
+        const bottom = look.bgTintBL === undefined || compactBar ? 0 : Math.min(1, Math.max(0, 1 - (height - y) / tintPx))
         return top > 0 ? Qt.tint(plain, Qt.alpha(look.bgTintTR, look.bgTintTR.a * top))
              : bottom > 0 ? Qt.tint(plain, Qt.alpha(look.bgTintBL, look.bgTintBL.a * bottom)) : plain
     }
+    function stopAt(y: real): real { return height > 0 ? Math.min(1, y / height) : 0 }
+    readonly property real bottomTintFrom: Math.max(Math.min(midPx, height), height - tintPx)
 
     readonly property url srcTL: look && look.bgCornerTL ? look.bgCornerTL : ""
     readonly property url srcTR: look && look.bgCornerTR ? look.bgCornerTR : ""
@@ -74,10 +79,10 @@ Item {
         Gradient {
             id: warmGrad
             GradientStop { position: 0.0; color: frame.shade(0) }
-            GradientStop { position: frame.tintReach; color: frame.shade(frame.tintReach) }
-            GradientStop { position: 0.52; color: frame.shade(0.52) }
-            GradientStop { position: 1 - frame.tintReach; color: frame.shade(1 - frame.tintReach) }
-            GradientStop { position: 1.0; color: frame.shade(1) }
+            GradientStop { position: frame.stopAt(frame.tintPx); color: frame.shade(Math.min(frame.tintPx, frame.height)) }
+            GradientStop { position: frame.stopAt(frame.midPx); color: frame.shade(Math.min(frame.midPx, frame.height)) }
+            GradientStop { position: frame.stopAt(frame.bottomTintFrom); color: frame.shade(frame.bottomTintFrom) }
+            GradientStop { position: 1.0; color: frame.shade(frame.height) }
         }
     }
 
@@ -98,7 +103,8 @@ Item {
         ] : []
         delegate: Rectangle {
             required property var modelData
-            visible: !frame.compactBar || modelData.bar
+            visible: modelData.top >= 0 ? !frame.compactBar || modelData.bar
+                : !frame.compactBar && frame.height - modelData.bottom >= frame.chrome
             x: Math.round(frame.width * modelData.rx)
             y: modelData.top >= 0
                 ? (frame.compactBar ? Math.min(Math.round(frame.height * 0.78), modelData.top) : modelData.top)
@@ -161,10 +167,12 @@ Item {
         Accessible.ignored: true
     }
 
-    // Bottom-left corner vignette (hidden on single-bar compact windows; tucked
-    // low so Panel left-sidebar filter controls and bottom-left app tiles stay clear).
+    // Bottom-left corner vignette (tucked low so Panel left-sidebar filter
+    // controls and bottom-left app tiles stay clear; none in a window too short
+    // to have it below the search row and the strip).
     Image {
-        visible: !frame.compactBar && frame.srcBL.toString().length > 0 && frame.width > 0 && frame.height > 0
+        visible: !frame.compactBar && frame.height - height >= frame.chrome
+            && frame.srcBL.toString().length > 0 && frame.width > 0
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.bottomMargin: -Math.round(6 * frame.cornerScale)
@@ -185,9 +193,11 @@ Item {
         Accessible.ignored: true
     }
 
-    // Bottom-right secondary corner accent (e.g., dark Christmas pine + warm hearth bokeh).
+    // Bottom-right secondary corner accent (e.g., dark Christmas pine + warm
+    // hearth bokeh), below the search row and the strip as the one at the left.
     Image {
-        visible: !frame.compactBar && frame.srcBR.toString().length > 0 && frame.width > 0 && frame.height > 0
+        visible: !frame.compactBar && frame.height - height >= frame.chrome
+            && frame.srcBR.toString().length > 0 && frame.width > 0
         anchors.bottom: parent.bottom
         anchors.right: parent.right
         anchors.bottomMargin: -Math.round(8 * frame.cornerScale)

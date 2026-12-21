@@ -103,7 +103,7 @@ Hook {
 
 | 钩子 | 文件名 | 用在哪里 | 部件可声明的状态 |
 |---|---|---|---|
-| `windowFrame` | `WindowBody.qml` | WindowEdge：所有我们画的窗口。`paint: "back"`（最底层，风格的窗口底，方的，`fill` 是该窗口自己的底色，如设置窗口的 page、启动器的 background；fluent、brand 没有）；`paint: "edge"` 只用 fluent 的（Windows 10 的 1 px 边）。不画圆角、不画阴影 | paint, fill, active, maximized, dpr |
+| `windowFrame` | `WindowBody.qml` | WindowEdge：所有我们画的窗口。`paint: "back"`（最底层，风格的窗口底，方的，`fill` 是该窗口自己的底色，如设置窗口的 page、启动器的 background；fluent、brand 没有）；`paint: "edge"` 只用 fluent 的（Windows 10 的 1 px 边）。不画圆角、不画阴影。搜索框的高度随范围和结果变：顶部的图、渐变和点只按宽度和离顶边的像素定，不按高度的比例，底部的不进搜索行和类型栏（`tst_appearance::holidayCornersStayAsTheWindowGrows`） | paint, fill, active, maximized, dpr |
 | `searchField` | `SearchField.qml` | 启动器搜索行（`flat: true`）、设置搜索框、剪贴板搜索、插件搜索框（`flat: false`） | flat, focused, hovered, dpr |
 | `inputField` | `InputField.qml` | InputBox、表单输入框 | focused, hovered, enabled, error, dpr |
 | `keySurface` | `KeySurface.qml` | FlatButton、RowAction、钉住/展开、底栏按钮、工具条按钮…… | hovered, pressed, checked, current（打开着的东西：行的预览键）, enabled（Item 自带，部件不要重新声明）, highlighted（主按钮）, danger（确认删除）, flat（静止时无底）, corner（宿主要求的圆角，-1 用自己的）, role, dpr |

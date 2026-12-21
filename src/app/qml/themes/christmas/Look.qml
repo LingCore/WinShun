@@ -63,7 +63,6 @@ QtObject {
     readonly property color bgTintTR: dark ? Qt.rgba(0.75, 0.20, 0.22, 0.08) : Qt.rgba(0.68, 0.14, 0.18, 0.075)
     readonly property color bgTintBL: dark ? Qt.rgba(0.14, 0.44, 0.28, 0.08) : Qt.rgba(0.12, 0.38, 0.24, 0.065)
     readonly property real bgArtOpacity: dark ? 0.76 : 0.94
-    readonly property real bgCompactOpacity: dark ? 0.88 : 0.96
     readonly property bool bgSnowDots: true
     readonly property color panelTop: background
     readonly property color panelBottom: background

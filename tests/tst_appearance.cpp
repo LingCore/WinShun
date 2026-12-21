@@ -196,6 +196,68 @@ private slots:
             QCOMPARE(material(), 2);
         }
     }
+
+    // The holiday looks' corner pictures: the search box grows and shrinks
+    // with the scope (全部, 文件, 内容, 应用) and as words are typed; the
+    // pictures at its top stay as they are, in place, size and strength.
+    // They went by the height up to 260 px, so changed under the user's eyes.
+    void holidayCornersStayAsTheWindowGrows()
+    {
+        qmlFolder();
+        const auto restore = qScopeGuard([mode = SystemTheme::seasonalMode(), full = SystemTheme::seasonalFullTheme(),
+                                             scheme = QGuiApplication::styleHints()->colorScheme()] {
+            QGuiApplication::styleHints()->setColorScheme(scheme);
+            SystemTheme::setSeasonalFullTheme(full);
+            SystemTheme::setSeasonalMode(mode);
+        });
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData("import QtQuick\nimport WinShun\n"
+                          "Item { width: 760; height: 215\n"
+                          "    property Item body: frame.item\n"
+                          "    Loader { id: frame; anchors.fill: parent; sourceComponent: Theme.windowFrame } }\n",
+            QUrl());
+        std::unique_ptr<QObject> made(component.create());
+        QVERIFY2(made, qPrintable(component.errorString()));
+        auto* window = qobject_cast<QQuickItem*>(made.get());
+        QVERIFY(window);
+        // The pictures held at the top: from the nearer side, their size and strength.
+        const auto atTheTop = [&] {
+            QStringList seen;
+            const auto* body = made->property("body").value<QQuickItem*>();
+            for (const QQuickItem* child : body ? body->childItems() : QList<QQuickItem*> {}) {
+                if (!child->inherits("QQuickImage") || !child->isVisible() || child->y() > 0)
+                    continue;
+                const qreal side = std::min(child->x(), window->width() - child->x() - child->width());
+                seen << u"%1,%2 %3x%4 %5"_s.arg(side).arg(child->y()).arg(child->width()).arg(child->height()).arg(child->opacity());
+            }
+            return seen;
+        };
+        for (const QString& holiday : {u"christmas"_s, u"spring"_s}) {
+            for (const Qt::ColorScheme scheme : {Qt::ColorScheme::Light, Qt::ColorScheme::Dark}) {
+                SystemTheme::setSeasonalMode(holiday);
+                SystemTheme::setSeasonalFullTheme(true);
+                QGuiApplication::styleHints()->setColorScheme(scheme);
+                QCoreApplication::processEvents();
+                window->setHeight(215); // a row or two
+                const QStringList first = atTheTop();
+                QVERIFY2(!first.isEmpty(), qPrintable(holiday));
+                for (const qreal height : {56.0, 150.0, 260.0, 300.0, 635.0}) { // the box alone ... 应用's grid
+                    window->setHeight(height);
+                    QVERIFY2(atTheTop() == first, qPrintable(u"%1 %2 at %3 px: %4, at 215 px: %5"_s.arg(holiday)
+                                                                  .arg(scheme == Qt::ColorScheme::Dark ? u"dark"_s : u"light"_s)
+                                                                  .arg(height).arg(atTheTop().join(u"; "_s), first.join(u"; "_s))));
+                    // Nor do the bottom's pictures come up into the search row and the strip.
+                    const auto* body = made->property("body").value<QQuickItem*>();
+                    for (const QQuickItem* child : body->childItems()) {
+                        if (child->inherits("QQuickImage") && child->isVisible() && child->y() > 0)
+                            QVERIFY2(child->y() >= 96, qPrintable(u"%1 at %2 px: a picture at %3"_s.arg(holiday).arg(height).arg(child->y())));
+                    }
+                }
+            }
+        }
+    }
+
     void styleRoundTrip()
     {
         QTemporaryDir profile;
