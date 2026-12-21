@@ -82,7 +82,9 @@ function Get-Packaged {
     $packed = Get-Content -LiteralPath $record -Raw | ConvertFrom-Json
     if ($packed.version -ne $version) { return "they are of $($packed.version)" }
     if ($packed.dirty) { return 'made of changes that were not committed' }
-    $since = @(git -C $root diff --name-only $packed.commit HEAD)
+    # Paths as they are: git quotes one with Chinese in it ("docs/\346..."), which no rule below then matches
+    # (0.99.15 was packaged again for docs/截图.md).
+    $since = @(git -C $root -c core.quotePath=false diff --name-only $packed.commit HEAD)
     if ($LASTEXITCODE) { return "their commit $($packed.commit) is not here" }
     $since = @($since | Where-Object { $_ -match $inPackages })
     if ($since) { return "changed since: $($since -join ', ')" }
