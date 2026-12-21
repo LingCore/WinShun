@@ -6692,7 +6692,7 @@ Window {
                 SettingRow {
                     title: qsTr("打开时切换为英文输入")
                     keywords: qsTr("输入法;英文;字母;中文;拼音首字母;IME;English").split(";")
-                    description: qsTr("中文输入法在搜索框里先用英文，直接打字母和拼音首字母；在框里切回中文照常可用，关掉后恢复原样")
+                    description: qsTr("中文输入法在搜索框里先用英文，直接打字母和拼音首字母；在框里切回中文照常可用，关掉后恢复原样；个别输入法不认这个切换，中文状态下直接打拼音字母也能搜")
 
                     ToggleSwitch {
                         checked: window.editor.englishOnOpen

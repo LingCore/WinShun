@@ -947,7 +947,7 @@ std::vector<Entry> buildCatalog()
                     "Pinned (Ctrl+T), the search box stays over every other window, except what is opened from it (a file, a program), which comes up in front. Off: another window clicked covers it like any window, and the shortcut brings it back to the front."},
         &Settings::pinnedOnTop));
     add(boolean({"Launcher/EnglishOnOpen", QT_TRANSLATE_NOOP("AiSettings", "打开时切换为英文输入"), "results", 2,
-                    "Each time the search box opens, a Chinese input method there goes into its English mode, so letters and pinyin initials go straight into the search. Switching back in the box is kept for that opening; on closing it is put back as it was."},
+                    "Each time the search box opens, a Chinese input method there goes into its English mode, so letters and pinyin initials go straight into the search. Switching back in the box is kept for that opening; on closing it is put back as it was. A few input methods ignore the switch; pinyin typed in Chinese mode is searched while it is still being composed, so it is not needed for that."},
         &Settings::englishOnOpen));
     add(integer({"Launcher/ClipboardFill", QT_TRANSLATE_NOOP("AiSettings", "打开时填入刚复制的文字"), "results", 2,
                     "Seconds: one line of text copied in another program at most that long before the search box is opened "
