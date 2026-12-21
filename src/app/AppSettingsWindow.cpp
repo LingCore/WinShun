@@ -978,6 +978,14 @@ void App::exportDiagnostics(std::function<void(const QString&)> done)
         {u"over_administrator_windows"_s, QString::fromLatin1(admintap::name(tapListener()))}};
     if (m_clipWatcher)
         context[u"clipboard"_s] = m_clipWatcher->diagnosticStatus();
+    // "The clipboard stalls" (官网反馈 dcc3b147): how long its history is, a
+    // count only.
+    if (m_clipStore && m_clipStore->isOpen()) {
+        QJsonObject clipboard = context[u"clipboard"_s].toObject();
+        clipboard[u"history_entries"_s] = static_cast<qint64>(m_clipStore->clips().size());
+        clipboard[u"history_groups"_s] = static_cast<qint64>(m_clipStore->groups().size());
+        context[u"clipboard"_s] = clipboard;
+    }
     // "Win顺 uses a lot of memory" (GitHub #459): what holds the memory
     // from going back, here; where it is, on the export thread below.
     if (m_idleTrim)
