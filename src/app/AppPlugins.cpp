@@ -1048,6 +1048,7 @@ void App::createPluginHost()
         m_pluginUpdates = std::make_unique<PluginUpdates>(m_pluginHost.get(), updateOptions);
         m_pluginUpdates->setBusy([this] { return m_pluginRecoveryBusy || (m_updater && !m_updater->installStage().isEmpty()); });
         m_pluginUpdates->setPolicy(m_settings.pluginDeveloperMode, m_settings.plugins);
+        m_pluginUpdates->setChecks(m_settings.autoUpdate);
         m_pluginUpdates->setAutomatic(m_settings.pluginAutoUpdate);
         // A newer version that asks for permissions the user has not agreed to,
         // of a plugin that is on: told once per version, not over the settings

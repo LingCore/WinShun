@@ -1409,13 +1409,11 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     connect(m_sync.get(), &SettingsSync::stateChanged, this, [this] { m_backup->setSync(m_sync->state()); });
     m_updater->setChinese(m_language == u"zh");
     connect(m_updater.get(), &Updater::changed, this, [this] {
-        // Where the tray's badge is, the footer's word is too: the one place
-        // seen with the icon off or folded away, or the notice missed.
+        // Where the tray's badge is for a newer Win顺, the footer's word is
+        // too: the one place seen with the icon off or folded away, or the
+        // notice missed. Not for plugins: most go in by themselves.
         m_launcher->setUpdateVersion(m_updater->badge() ? m_updater->availableVersion() : QString());
-        if (!m_messages)
-            return;
-        m_messages->setTrayIconBadge(m_updater->badge());
-        m_messages->setTrayTooltip(trayTooltip());
+        refreshTrayBadge();
     });
     connect(m_launcher.get(), &Launcher::updateRequested, this, [this] { showUpdate(); });
     // A notice nobody could be shown is not counted as given (the next one
@@ -1458,6 +1456,7 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
             if (m_updater->installStage().isEmpty())
                 m_pluginUpdates->unfollow(); // cancelled or failed: this version stays
         });
+        connect(m_pluginUpdates.get(), &PluginUpdates::changed, this, &App::refreshTrayBadge);
     }
     m_updater->setPluginsUpdated(m_pluginsUpdatedAtStart);
     m_updater->afterStart();
@@ -1641,6 +1640,7 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     m_volumeNotifier = std::make_unique<VolumeNotifier>(m_messages->hwnd(), std::move(volumeCallbacks));
     connect(m_index.get(), &IndexService::volumesChanged, this,
         [this] { m_volumeNotifier->track(m_index->heldVolumeRoots()); });
+    m_messages->setTrayIconBadge(trayBadge());
     m_messages->showTrayIcon(trayTooltip());
 
     // The button on the taskbar (WinShunSearch.exe) sets it: over the taskbar,
@@ -2490,7 +2490,32 @@ QString App::trayTooltip() const
                                     : tr("%1 · 保持唤醒").arg(tip);
     if (m_updater && m_updater->badge())
         tip = tr("%1 · 有新版本 %2").arg(tip, m_updater->availableVersion());
+    else if (const int plugins = m_pluginUpdates ? m_pluginUpdates->count() : 0; plugins > 0)
+        tip = tr("%1 · %n 个插件有新版本", "", plugins).arg(tip);
     return tip;
+}
+
+// The dot on the tray icon: a newer Win顺, or plugin versions waiting for the
+// user (自动更新插件 off, new permissions, a failed try), which the tray
+// menu's first line and the settings' 插件 then show. Only seen in the menu
+// and the open settings before, missed by whoever opened neither.
+bool App::trayBadge() const
+{
+    return (m_updater && m_updater->badge()) || (m_pluginUpdates && m_pluginUpdates->count() > 0);
+}
+
+void App::refreshTrayBadge()
+{
+    if (!m_messages)
+        return;
+    const bool badge = trayBadge();
+    if (badge != m_trayBadge) {
+        m_trayBadge = badge;
+        qInfo().noquote() << "Tray: the dot" << (badge ? u"on"_s : u"off"_s) << "- a newer WinShun:" << (m_updater && m_updater->badge())
+                          << "plugins waiting:" << (m_pluginUpdates ? m_pluginUpdates->count() : 0);
+    }
+    m_messages->setTrayIconBadge(badge);
+    m_messages->setTrayTooltip(trayTooltip());
 }
 
 // "双击 Ctrl", "双击左 Alt", "双击 Shift": the key as set. Without the
@@ -2623,7 +2648,9 @@ void App::applySettings(bool initial)
     m_updater->setAutomatic(m_settings.autoUpdate);
     m_updater->setReporting(m_settings.usageReport);
     if (m_pluginUpdates
-        && (pluginsListChanged || changed([](const Settings& s) { return std::tie(s.pluginAutoUpdate, s.pluginDeveloperMode); }))) {
+        && (pluginsListChanged
+            || changed([](const Settings& s) { return std::tie(s.autoUpdate, s.pluginAutoUpdate, s.pluginDeveloperMode); }))) {
+        m_pluginUpdates->setChecks(m_settings.autoUpdate);
         m_pluginUpdates->setAutomatic(m_settings.pluginAutoUpdate);
         m_pluginUpdates->setPolicy(m_settings.pluginDeveloperMode, m_settings.plugins);
     }

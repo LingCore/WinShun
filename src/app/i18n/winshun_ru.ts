@@ -15079,6 +15079,14 @@
         <source>%1 · 有新版本 %2</source>
         <translation>%1 · %2 доступна</translation>
     </message>
+    <message numerus="yes">
+        <source>%1 · %n 个插件有新版本</source>
+        <translation>
+            <numerusform>%1 · обновления: %n плагин</numerusform>
+            <numerusform>%1 · обновления: %n плагина</numerusform>
+            <numerusform>%1 · обновления: %n плагинов</numerusform>
+        </translation>
+    </message>
     <message>
         <source>保持唤醒（到 %1）</source>
         <translation>Поддерживать бодрствование (до %1)</translation>

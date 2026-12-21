@@ -103,7 +103,11 @@ struct SignedList {
 // Mirrors first; when the pair does not check, both come again from the
 // origin once (a mirror's cache, or an upload in between). A local file with
 // no .sig beside it is trusted (WINSHUN_PLUGIN_INDEX: development).
-SignedList fetchSigned(const QString& source, const gallery::Fetcher& web, const QList<signing::PublicKey>& keys);
+// `originFirst`: the origin has just answered (PluginUpdates asked it for the
+// list's tag), so it is asked first: what it has now, not a relay's copy, and
+// no load on the relays; they come after it if it fails this time.
+SignedList fetchSigned(const QString& source, const gallery::Fetcher& web, const QList<signing::PublicKey>& keys,
+    bool originFirst = false);
 
 // Waits, `waitMs` at most, for `id`'s program to leave once asked
 // (Host::stop). It runs events meanwhile, the user's clicks and keys aside:

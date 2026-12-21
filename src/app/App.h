@@ -713,6 +713,8 @@ private:
     void applyAppearance(); // the chosen theme and language
     void applySearchShadow(); // 搜索框阴影 on the launcher (GitHub #412)
     QString trayTooltip() const;
+    bool trayBadge() const; // a newer Win顺, or plugin versions waiting for the user
+    void refreshTrayBadge(); // the tray icon's dot and its tooltip
     QString doubleCtrlName() const;
     void updateDoubleTapActions();
     bool invokePluginAction(QStringView encoded);
@@ -1308,6 +1310,7 @@ private:
     QString m_pluginRecoveryMessage;
     bool m_pluginRecoveryBusy = false;
     int m_pluginsUpdatedAtStart = 0; // what PluginUpdates::prepare put in place, for the "updated" notice
+    bool m_trayBadge = false; // the dot as last logged (refreshTrayBadge)
     QString m_renderer; // the one in use; changing it takes a restart
     QString m_language; // resolved: zh or en
     QTranslator m_translator; // English; the source strings are Chinese

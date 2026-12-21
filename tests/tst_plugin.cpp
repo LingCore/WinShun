@@ -4618,6 +4618,12 @@ private slots:
         QVERIFY2(got.trusted, qPrintable(got.why));
         QCOMPARE(got.list.body, good); // the origin's
         QVERIFY(web.originCalls >= 2);
+        // The origin has just answered (PluginUpdates asked it for the list's tag): it first, no relay asked.
+        web = Web {other, sigFile, good, sigFile};
+        got = up::fetchSigned(source, web.fetcher(), keys, true);
+        QVERIFY2(got.trusted, qPrintable(got.why));
+        QCOMPARE(got.list.body, good);
+        QCOMPARE(web.mirrorCalls, 0);
         // Nothing checks anywhere: not trusted, the list still comes (for the hints).
         web = Web {other, sigFile, other, sigFile};
         got = up::fetchSigned(source, web.fetcher(), keys);

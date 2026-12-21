@@ -240,7 +240,7 @@ bool developerCopy(const QString& pluginDir)
     return isLink(pluginDir) || QFileInfo::exists(QDir(pluginDir).filePath(u".git"_s));
 }
 
-SignedList fetchSigned(const QString& source, const gallery::Fetcher& web, const QList<signing::PublicKey>& keys)
+SignedList fetchSigned(const QString& source, const gallery::Fetcher& web, const QList<signing::PublicKey>& keys, bool originFirst)
 {
     SignedList out;
     const QString sigSource = source + u".sig"_s;
@@ -274,11 +274,15 @@ SignedList fetchSigned(const QString& source, const gallery::Fetcher& web, const
     // Fetch each source's list and signature together as a coherent pair so
     // an unreachable host is never queried twice and a stale mirror cache
     // cannot pair with another mirror's signature.
-    const QStringList listUrls = gallery::listSources(source);
-    const QStringList sigUrls = gallery::listSources(sigSource);
+    QStringList listUrls = gallery::listSources(source);
+    QStringList sigUrls = gallery::listSources(sigSource);
     if (!web || listUrls.isEmpty() || listUrls.size() != sigUrls.size()) {
         out.why = u"the list could not be fetched"_s;
         return out;
+    }
+    if (const qsizetype origin = listUrls.indexOf(source); originFirst && origin > 0 && sigUrls.value(origin) == sigSource) {
+        listUrls.move(origin, 0);
+        sigUrls.move(origin, 0);
     }
 
     const QString name = QUrl(source).fileName();

@@ -98,6 +98,8 @@ PluginUpdates::PluginUpdates(plugin::Host* host, Options options, QObject* paren
         m_options.appVersion = QStringLiteral(WINSHUN_VERSION);
     if (!m_options.idleMs)
         m_options.idleMs = windowsIdleMs;
+    if (!m_options.listTag && !m_customWeb && m_options.source == gallery::kIndexUrl)
+        m_options.listTag = [url = m_options.source](const QString& known) { return publishedTag(url, known); };
     if (!m_host) {
         m_ownCatalog = std::make_unique<plugin::Catalog>(m_options.userDir, m_options.bundledDir);
         m_ownCatalog->scan();
@@ -129,6 +131,20 @@ QString PluginUpdates::defaultSource()
 {
     const QString given = qEnvironmentVariable("WINSHUN_PLUGIN_INDEX");
     return given.isEmpty() ? QString(gallery::kIndexUrl) : given;
+}
+
+std::optional<QString> PluginUpdates::publishedTag(const QString& url, const QString& known)
+{
+    QList<std::pair<QString, QString>> headers;
+    if (!known.isEmpty())
+        headers.append({u"If-None-Match"_s, known});
+    // Only the head is wanted: a body, should one come, ends the call at its first piece.
+    const http::Response r = http::stream(url, headers, kTimeoutMs, [](const char*, qsizetype) { return false; });
+    if (r.status == 304 && !known.isEmpty())
+        return known;
+    if (r.status == 200 && !r.etag.isEmpty())
+        return r.etag;
+    return std::nullopt;
 }
 
 QList<updates::Applied> PluginUpdates::prepare(const QString& dataDir, const QString& userDir, QStringView appVersion,
@@ -246,22 +262,42 @@ updates::History PluginUpdates::historyOf(const QString& id) const
     return h;
 }
 
+void PluginUpdates::armTimers()
+{
+    if (!checks()) {
+        m_hourly.stop();
+        m_first.stop();
+    } else if (!m_hourly.isActive()) {
+        m_hourly.start();
+        m_first.start(kFirstCheckMs);
+    }
+}
+
 void PluginUpdates::setAutomatic(bool on)
 {
-    if (m_automatic == on && (m_hourly.isActive() == on))
+    if (m_automatic == on && m_hourly.isActive() == checks())
         return;
     const bool switched = m_automatic != on;
     m_automatic = on;
     if (switched)
         emit automaticChanged();
-    if (on) {
-        m_hourly.start();
-        m_first.start(kFirstCheckMs);
-    } else {
-        m_hourly.stop();
-        m_first.stop();
-    }
+    armTimers();
     evaluate(false);
+    // What waited for the user that the list held now allows without asking
+    // (turned on in the settings): checked soon, whatever the list's tag says.
+    if (switched && on
+        && std::any_of(m_verdicts.cbegin(), m_verdicts.cend(), [](const Verdict& v) { return v.decision.action == updates::Action::Install; })) {
+        m_recheck = true;
+        m_first.start(kFirstCheckMs);
+    }
+}
+
+void PluginUpdates::setChecks(bool on)
+{
+    if (m_checks == on)
+        return;
+    m_checks = on;
+    armTimers();
 }
 
 void PluginUpdates::setPolicy(bool developerMode, const QList<PluginConfig>& plugins)
@@ -355,10 +391,34 @@ void PluginUpdates::settleFollow()
 
 void PluginUpdates::setList(const QByteArray& bytes)
 {
-    if (m_trusted)
-        return; // a checked list is better than a hint
-    if (std::optional<gallery::Index> index = gallery::parse(bytes, m_options.source, nullptr))
+    std::optional<gallery::Index> index = gallery::parse(bytes, m_options.source, nullptr);
+    if (!index)
+        return;
+    const bool newer = offersNewer(*index);
+    if (!m_trusted) // a checked list is better than a hint
         setIndex(std::move(*index), false);
+    // The list moved on since the check (or none was made this run): checked
+    // now, so that what it allows goes in by itself, as after any check,
+    // rather than showing as waiting for the user until the next one.
+    if (newer && !m_checking && hasUserPlugins()) {
+        qInfo().noquote() << "Plugin updates: the library tab's list has newer versions: checking now";
+        startCheck();
+    }
+}
+
+bool PluginUpdates::offersNewer(const gallery::Index& index) const
+{
+    for (const plugin::Entry& e : catalog().entries()) {
+        if (e.source != plugin::Entry::Source::User || !e.manifest)
+            continue;
+        const gallery::Item* item = index.find(e.id);
+        if (!item)
+            continue;
+        const gallery::Item* known = m_trusted ? m_index.find(e.id) : nullptr;
+        if (plugin::compareVersions(item->version, known ? known->version : e.manifest->version) > 0)
+            return true;
+    }
+    return false;
 }
 
 int PluginUpdates::count() const
@@ -460,19 +520,52 @@ void PluginUpdates::rescan()
 void PluginUpdates::tick()
 {
     applyStaged();
-    if (!m_automatic || m_checking || m_working)
+    if (!checks() || m_checking || m_probing || m_working)
         return;
     if (m_busy && m_busy())
         return;
     if (!hasUserPlugins())
         return; // nothing of the user's to update: no network
-    // Once a day, and at once when Win顺 is another version than the one
-    // that checked (a newer one may let newer plugins in).
+    // Once a day; at once when Win顺 is another version than the one that
+    // checked (a newer one may let newer plugins in); when the list held came
+    // unchecked (kept from the last run, or the 插件库 tab's) and says
+    // something waits; and when 自动更新插件 was just turned on.
     const ini::Store& s = state();
     const QDateTime checked = s.value(key("Checked")).toDateTime();
-    if (checked.isValid() && checked.secsTo(m_options.now()) < kDaySecs && s.value(key("CheckedBy")).toString() == m_options.appVersion)
+    const bool due = !checked.isValid() || checked.secsTo(m_options.now()) >= kDaySecs
+        || s.value(key("CheckedBy")).toString() != m_options.appVersion
+        || (!m_trusted && !m_fetched && (m_count > 0 || m_unconfirmed)) || m_recheck;
+    if (!m_options.listTag) {
+        if (due)
+            startCheck();
         return;
-    startCheck();
+    }
+    // Else every beat asks whether the published list changed (a 304 of a
+    // few hundred bytes when it did not): a version published after the last
+    // check comes within the hour, not the next day. When that cannot be
+    // asked (GitHub out of reach: the list comes by a relay or the CNB copy),
+    // the daily check alone.
+    m_probing = true;
+    const QString known = s.value(key("ListTag")).toString();
+    QThreadPool::globalInstance()->start([self = QPointer(this), cancel = m_cancel, ask = m_options.listTag, known, due] {
+        auto tag = std::make_shared<std::optional<QString>>(ask(known));
+        if (cancel->load())
+            return;
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [self, tag, known, due] {
+            if (!self)
+                return;
+            self->m_probing = false;
+            const bool moved = tag->has_value() && **tag != known;
+            if (!due && !moved)
+                return;
+            if (self->m_checking || self->m_working)
+                return;
+            if (moved && !due)
+                qInfo().noquote() << "Plugin updates: the published list changed: checking now";
+            self->m_pendingTag = tag->value_or(QString());
+            self->startCheck();
+        }, Qt::QueuedConnection);
+    });
 }
 
 void PluginUpdates::applyWhenQuiet()
@@ -499,8 +592,9 @@ QJsonObject PluginUpdates::facts() const
         const QDateTime at = s.value(key(what, id)).toDateTime();
         return at.isValid() ? at.toString(Qt::ISODate) : QString();
     };
-    QJsonObject out {{u"automatic"_s, m_automatic}, {u"developer_mode"_s, m_developerMode}, {u"checked"_s, time("Checked")},
-        {u"checked_by"_s, s.value(key("CheckedBy")).toString()},
+    QJsonObject out {{u"automatic"_s, m_automatic}, {u"checks"_s, m_checks}, {u"developer_mode"_s, m_developerMode},
+        {u"checked"_s, time("Checked")}, {u"checked_by"_s, s.value(key("CheckedBy")).toString()},
+        {u"list_tag"_s, s.value(key("ListTag")).toString()}, {u"count"_s, m_count},
         {u"list"_s, !m_hasIndex ? u"none"_s : !m_trusted ? u"unchecked"_s : m_signed ? u"signed"_s : u"local"_s}};
     if (!m_target.isEmpty())
         out[u"following"_s] = m_target;
@@ -539,10 +633,13 @@ void PluginUpdates::startCheck()
     if (m_checking)
         return;
     m_checking = true;
+    m_recheck = false;
     const gallery::Fetcher fetcher = (!m_target.isEmpty() && !m_customWeb) ? webFetcher(kFollowListTimeoutMs) : m_options.web;
+    // A tag just had from the origin (tick): the list from there too.
+    const bool originFirst = !m_pendingTag.isEmpty();
     QThreadPool::globalInstance()->start([self = QPointer(this), cancel = m_cancel, source = m_options.source, web = fetcher,
-                                             keys = m_options.keys] {
-        auto list = std::make_shared<updates::SignedList>(updates::fetchSigned(source, web, keys));
+                                             keys = m_options.keys, originFirst] {
+        auto list = std::make_shared<updates::SignedList>(updates::fetchSigned(source, web, keys, originFirst));
         if (cancel->load())
             return;
         QMetaObject::invokeMethod(QCoreApplication::instance(), [self, list] {
@@ -555,6 +652,7 @@ void PluginUpdates::startCheck()
 void PluginUpdates::finishCheck(const updates::SignedList& fetched)
 {
     m_checking = false;
+    const QString tag = std::exchange(m_pendingTag, {});
     const auto settle = qScopeGuard([this] { settleFollow(); });
     if (fetched.list.body.isEmpty()) {
         // Not a check: tried again at the next hourly beat.
@@ -566,10 +664,13 @@ void PluginUpdates::finishCheck(const updates::SignedList& fetched)
         qWarning().noquote() << "Plugin updates: the list from" << m_options.source << "makes no sense";
         return;
     }
+    m_fetched = true;
     {
         ini::Store& s = state();
         s.setValue(key("Checked"), m_options.now());
         s.setValue(key("CheckedBy"), judgedFor());
+        if (!tag.isEmpty())
+            s.setValue(key("ListTag"), tag); // the next beats ask against it
     }
     qInfo().noquote() << "Plugin updates: list of" << index->items.size() << "from" << m_options.source
                       << (fetched.trusted ? u"signed by "_s + fetched.key : u"not trusted: "_s + fetched.why);
@@ -620,9 +721,15 @@ void PluginUpdates::evaluate(bool installs)
                 continue;
             const updates::Installed in = installedOf(e);
             Verdict v;
-            v.decision = updates::decide(*item, in, policy(), historyOf(e.id), now);
+            const updates::History history = historyOf(e.id);
+            v.decision = updates::decide(*item, in, policy(), history, now);
             v.version = item->version;
             v.developerCopy = in.developerCopy;
+            if (!m_trusted && v.decision.action == updates::Action::Ask) {
+                updates::Policy checked = policy();
+                checked.trusted = true;
+                v.forTheCheck = updates::decide(*item, in, checked, history, now).action == updates::Action::Install;
+            }
             m_verdicts.insert(e.id, v);
             if (installs && v.decision.action == updates::Action::Install && s.value(key("Staged", e.id)).toString() != item->version
                 && !m_queue.contains(e.id)) {
@@ -637,6 +744,7 @@ void PluginUpdates::evaluate(bool installs)
     QSet<QString> waiting;
     QStringList consent;
     QStringList signature;
+    bool unconfirmed = false;
     ini::Store& s = state();
     for (auto it = m_verdicts.cbegin(); it != m_verdicts.cend(); ++it) {
         const QString& id = it.key();
@@ -644,6 +752,14 @@ void PluginUpdates::evaluate(bool installs)
         const bool dismissed = s.value(key("Dismissed", id)).toString() == v.version;
         // A copy in development (a link, or a .git folder) is the author's to move; no badge for it.
         if (v.decision.action == updates::Action::Ask && !dismissed && !v.developerCopy && s.value(key("Staged", id)).toString() != v.version) {
+            // In the list kept from the last run or the 插件库 tab's, not yet
+            // checked, one that a check lets in by itself waits for that check
+            // (the next beat), not for the user: no badge for a minute. After a
+            // check whose list failed its signature it does wait for the user.
+            if (v.forTheCheck && !m_fetched) {
+                unconfirmed = true;
+                continue;
+            }
             ++count;
             waiting.insert(id);
             signature.push_back(id + u'=' + v.version);
@@ -658,6 +774,7 @@ void PluginUpdates::evaluate(bool installs)
     m_signature = joined;
     m_count = count;
     m_waiting = std::move(waiting);
+    m_unconfirmed = unconfirmed;
     if (!consent.isEmpty()) {
         consent.sort();
         for (const QString& id : std::as_const(consent))

@@ -2,8 +2,10 @@
 
 // The plugins the user has installed, kept up to date in the background (the
 // plugin updates design, §4.2): the plugin library's list is fetched with its
-// signature now and then (once a day, and soon after Win顺 itself changed
-// version, when the 自动更新插件 switch is on), each installed plugin judged
+// signature now and then (once a day, soon after Win顺 itself changed
+// version, within the hour of the published list changing, and when the
+// 插件库 tab shows a newer version than the list checked; while either the
+// 自动更新插件 or the 自动检查更新 switch is on), each installed plugin judged
 // against it (plugin::updates::decide), and what may be put in place without
 // asking is downloaded, checked again and swapped in -- at once when the
 // plugin is not running, else kept aside (plugin::updates::stage) until it
@@ -14,7 +16,8 @@
 // the version coming, and what it allows kept aside for that version's first
 // start, so that one restart switches both.
 // What needs the user (a newer version that asks for more, an unsigned list,
-// a failure) is counted for the badge and the tray line, and a version that
+// a failure, every newer one with 自动更新插件 off) is counted for the badges
+// (the settings' 插件, the tray icon) and the tray line, and a version that
 // needs a yes to new permissions is told once by a signal.
 
 #include "Download.h"
@@ -65,6 +68,11 @@ public:
         std::function<QDateTime()> now = [] { return QDateTime::currentDateTime(); };
         QString appVersion; // empty: this build's
         std::function<qint64()> idleMs; // since the user's last key or mouse move; empty: Windows'
+        // The published list's tag (its ETag) now, asked with the one known:
+        // whether it changed since, at the cost of an answer's head. Nothing
+        // when it cannot be learnt. Empty: publishedTag() for the published
+        // list, none for another source (the daily check alone).
+        std::function<std::optional<QString>(const QString& known)> listTag;
     };
     // How long the user is away before a running plugin's new version is put in place.
     static constexpr qint64 kAwayMs = 10 * 60 * 1000;
@@ -77,12 +85,18 @@ public:
     ~PluginUpdates() override;
 
     static QString defaultSource(); // WINSHUN_PLUGIN_INDEX, or the published list
+    // `url`'s ETag, asked with If-None-Match `known` (a 304 then, no body):
+    // Options::listTag's default. Blocking: off the GUI thread.
+    static std::optional<QString> publishedTag(const QString& url, const QString& known);
     // At start, before the Host is made (GUI thread): see plugin::updates::prepare.
     static QList<plugin::updates::Applied> prepare(const QString& dataDir, const QString& userDir, QStringView appVersion,
         const std::function<std::pair<bool, QStringList>(const QString&)>& switchOf);
 
     bool automatic() const { return m_automatic; }
-    void setAutomatic(bool on); // the 自动更新插件 switch: the timer, and whether installs are allowed
+    void setAutomatic(bool on); // the 自动更新插件 switch: whether installs are allowed (and checks made)
+    // The 自动检查更新 switch: checks made with 自动更新插件 off too, so that
+    // the user is told of newer versions (counted, not installed).
+    void setChecks(bool on);
     void setPolicy(bool developerMode, const QList<PluginConfig>& plugins); // which are on, and what they were allowed
     void setBusy(std::function<bool()> busy); // true: not now (recovery running, Win顺 updating itself)
     void setRunning(std::function<bool(const QString&)> running); // tests; default: the host's state
@@ -109,11 +123,14 @@ public:
         qint64 itemSize = 0; // expected bytes of the current plugin
     };
     FollowProgress followProgress() const;
-    void setList(const QByteArray& bytes); // the 插件库 tab's list: hints only, never installed from
+    // The 插件库 tab's list: hints only, never installed from. One with a
+    // newer version of a plugin of the user's than the list checked has (or
+    // than the one installed, before any) starts a check at once.
+    void setList(const QByteArray& bytes);
 
     int count() const; // badge and tray line
     bool waiting(const QString& id) const { return m_waiting.contains(id); } // one of those counted (what 只看可更新 shows)
-    bool idle() const { return !m_checking && !m_working && m_queue.isEmpty(); } // no check or download under way
+    bool idle() const { return !m_checking && !m_probing && !m_working && m_queue.isEmpty(); } // no check or download under way
     QString stagedVersion(const QString& id) const;
     QString problem(const QString& id) const;
     QStringList more(const QString& id) const; // permissions the listed version adds
@@ -125,7 +142,10 @@ public:
     QString applyNow(const QString& id); // a staged version, now: its program is stopped. Empty or why not
     void checkNow(); // fetches the list (whatever the clock says)
     void rescan(); // the plugins folder was changed by someone else (tests; the app's Host scans itself)
-    void tick(); // the hourly beat: staged versions of plugins that stopped; the daily check when due
+    // The hourly beat: staged versions of plugins that stopped; the check
+    // when due (daily, another Win顺, an unchecked list saying something
+    // waits, 自动更新插件 just turned on) or when the published list's tag moved.
+    void tick();
     // While versions are kept aside (a few minutes apart): those of plugins
     // that stopped, and, the user away for kAwayMs, those of running plugins
     // that are quiet, put in place (the plugin stopped and started again).
@@ -154,8 +174,12 @@ private:
         plugin::updates::Decision decision;
         QString version; // the listed one
         bool developerCopy = false;
+        bool forTheCheck = false; // asked only because the list is not checked: a check lets it in by itself
     };
     plugin::Catalog& catalog() const;
+    bool checks() const { return m_automatic || m_checks; }
+    void armTimers();
+    bool offersNewer(const plugin::gallery::Index& index) const; // setList: newer than known for a plugin of the user's
     bool isRunning(const QString& id) const;
     bool isQuiet(const QString& id) const;
     QString judgedFor() const { return m_target.isEmpty() ? m_options.appVersion : m_target; } // the Win顺 version the list is judged for
@@ -193,6 +217,11 @@ private:
     qint64 m_followItemSize = 0;
     std::shared_ptr<std::atomic<qint64>> m_followReceived;
     bool m_automatic = false;
+    bool m_checks = false; // 自动检查更新
+    bool m_recheck = false; // the next beat checks whatever the tag says (自动更新插件 turned on)
+    bool m_probing = false; // the list's tag asked for
+    bool m_fetched = false; // a check brought a list this run (trusted or not)
+    QString m_pendingTag; // the tag the check under way was started for: kept once it succeeds
     bool m_developerMode = false;
     QHash<QString, std::pair<bool, QStringList>> m_switches; // id -> enabled, confirmed
     std::function<bool()> m_busy;
@@ -207,6 +236,7 @@ private:
     QString m_signature; // of the verdicts shown, to tell when they changed
     int m_count = 0;
     QSet<QString> m_waiting; // the ids behind m_count
+    bool m_unconfirmed = false; // newer versions in a list kept or hinted, not counted: they wait for a check, not the user
     QSet<QString> m_claims;
     QStringList m_queue;
     bool m_checking = false;

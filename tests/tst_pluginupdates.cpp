@@ -139,6 +139,7 @@ class Tst : public QObject {
         QString appVersion = u"0.12.0"_s;
         std::unique_ptr<PluginUpdates> svc;
         QList<PluginConfig> configs;
+        std::function<std::optional<QString>(const QString&)> listTag; // Options::listTag; none: the daily check alone
         Fixture()
         {
             data = dir.path() + u"/data"_s;
@@ -195,6 +196,7 @@ class Tst : public QObject {
             o.appVersion = appVersion;
             o.now = [this] { return now; };
             o.idleMs = [this] { return idle; };
+            o.listTag = listTag;
             svc = std::make_unique<PluginUpdates>(nullptr, o);
             svc->setRunning([this](const QString& id) { return running.count(id) > 0; });
             svc->setQuiet([this](const QString& id) { return quiet.count(id) > 0; });
@@ -366,7 +368,7 @@ private slots:
         QCOMPARE(f.svc->count(), 1);
     }
 
-    void switchOffMeansNoFetch()
+    void bothSwitchesOffMeansNoFetch()
     {
         Fixture f;
         f.install(u"test.a"_s, u"1.0.0"_s);
@@ -382,7 +384,8 @@ private slots:
         f.svc->tick();
         QVERIFY(f.settle());
         QCOMPARE(fetches, 0);
-        f.svc->setAutomatic(true);
+        // 自动检查更新 alone asks too: the user is told of what 自动更新插件 off leaves waiting.
+        f.svc->setChecks(true);
         f.svc->tick();
         QVERIFY(f.settle());
         QVERIFY(fetches > 0); // asked now
@@ -419,6 +422,74 @@ private slots:
         f.svc->tick();
         QVERIFY(f.settle());
         QVERIFY(fetches > once);
+    }
+
+    // A version published after the last check comes at the next hourly beat,
+    // not the next day: each beat asks for the list's tag, and fetches the
+    // list only when it moved. When the tag cannot be had, the daily check.
+    void publishedListAskedByItsTagEveryBeat()
+    {
+        Fixture f;
+        f.install(u"test.a"_s, u"1.0.0"_s);
+        f.publish({{u"test.a"_s, u"1.0.0"_s, {}, {}}}, &m_key);
+        int fetches = 0;
+        const plugin::gallery::Fetcher web = [&](const QString& url, qint64, const plugin::gallery::Progress&) {
+            ++fetches;
+            const QByteArray bytes = readFile(f.list + u'/' + url.mid(url.lastIndexOf(u'/') + 1));
+            return bytes.isEmpty() ? plugin::gallery::Fetched {404, {}, 0} : plugin::gallery::Fetched {200, bytes, 0};
+        };
+        std::optional<QString> published = u"\"1\""_s;
+        QStringList asked; // the tag each beat asked with
+        f.listTag = [&](const QString& known) {
+            asked.push_back(known);
+            return published;
+        };
+        f.startSigned(m_key, u"https://example.test/list/index.json"_s, web);
+        f.svc->tick(); // never checked: the list
+        QVERIFY(f.settle());
+        const int once = fetches;
+        QVERIFY(once >= 2);
+        f.now = f.now.addSecs(3600);
+        f.svc->tick(); // unchanged: no list
+        QVERIFY(f.settle());
+        QCOMPARE(fetches, once);
+        QCOMPARE(asked.last(), u"\"1\""_s);
+        f.publish({{u"test.a"_s, u"1.1.0"_s, {}, {}}}, &m_key);
+        published = u"\"2\""_s;
+        f.now = f.now.addSecs(3600);
+        f.svc->tick(); // moved: the list, and what it allows
+        QVERIFY(f.settle());
+        QCOMPARE(f.versionOf(u"test.a"_s), u"1.1.0"_s);
+        f.publish({{u"test.a"_s, u"1.2.0"_s, {}, {}}}, &m_key);
+        published.reset(); // GitHub out of reach
+        const int before = fetches;
+        f.now = f.now.addSecs(3600);
+        f.svc->tick();
+        QVERIFY(f.settle());
+        QCOMPARE(fetches, before);
+        f.now = f.now.addSecs(24 * 3600); // a day on: the list all the same
+        f.svc->tick();
+        QVERIFY(f.settle());
+        QCOMPARE(f.versionOf(u"test.a"_s), u"1.2.0"_s);
+    }
+
+    // The 插件库 tab fetched a list newer than the one checked: a check at once,
+    // so that the version goes in by itself instead of showing as waiting.
+    void libraryListNewerThanCheckedStartsACheck()
+    {
+        Fixture f;
+        f.install(u"test.a"_s, u"1.0.0"_s);
+        f.publish({{u"test.a"_s, u"1.1.0"_s, {}, {}}}, &m_key);
+        f.startSigned(m_key);
+        f.svc->setList(readFile(f.source())); // before any check
+        QCOMPARE(f.svc->count(), 0); // it waits for that check, not for the user: no badge meanwhile
+        QVERIFY(f.settle());
+        QCOMPARE(f.versionOf(u"test.a"_s), u"1.1.0"_s);
+        f.publish({{u"test.a"_s, u"1.2.0"_s, {}, {}}}, &m_key); // published since that check
+        f.svc->setList(readFile(f.source()));
+        QVERIFY(f.settle());
+        QCOMPARE(f.versionOf(u"test.a"_s), u"1.2.0"_s);
+        QCOMPARE(f.svc->count(), 0);
     }
 
     void noUserPluginsNoNetwork()
