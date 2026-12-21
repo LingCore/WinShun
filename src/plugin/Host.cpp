@@ -35,10 +35,18 @@ namespace ws::plugin {
 namespace {
 
 constexpr int kCrashesToDisable = 3; // in m_crashWindow
+constexpr int kSessionEndPollMs = 2000; // while Windows ends the session: looked at again then (crashed())
 constexpr int kTimeoutsToRestart = 3; // a resident plugin that misses three in a row is hung
 constexpr int kShutdownGraceMs = 2000;
 constexpr qint64 kLogRotateBytes = 1 << 20;
 constexpr qsizetype kMaxOutputBytes = 16 << 20; // cumulative stdout of one once process
+
+// An exit code as it is looked up: Windows' status codes in hex
+// (0xC0000142, not 3221225794), a program's own (3) as a number.
+QString exitCodeText(quint32 code)
+{
+    return code >= 0x40000000u ? u"0x"_s + QString::number(code, 16).toUpper() : QString::number(code);
+}
 
 // "：目录名称无效。": what Windows says of a start error, in the user's
 // language, so a report says more than a number. Empty when it has nothing.
@@ -591,6 +599,10 @@ Host::Plugin& Host::plugin(const QString& id)
         connect(&raw->backoff, &QTimer::timeout, this, [this, raw] {
             if (raw->phase != Plugin::Phase::Backoff)
                 return;
+            if (sessionEnding()) { // nothing starts while Windows ends the session (crashed())
+                raw->backoff.start(static_cast<int>(kSessionEndPollMs * m_backoffScale));
+                return;
+            }
             raw->phase = Plugin::Phase::Stopped;
             const Entry* e = entry(raw->id);
             const bool eager = e && e->manifest && e->manifest->runtime && e->manifest->runtime->start == StartWhen::Eager;
@@ -1832,9 +1844,28 @@ QString Host::disabledReason(const Plugin& p)
     return p.error.isEmpty() ? u"插件启动不了，已停用"_s : u"插件启动不了，已停用：%1"_s.arg(p.error);
 }
 
+bool Host::sessionEnding() const
+{
+    return m_sessionEnding ? m_sessionEnding() : ::GetSystemMetrics(SM_SHUTTINGDOWN) != 0;
+}
+
 void Host::crashed(Plugin& p, const QString& why)
 {
     p.error = why;
+    // Windows ending the session ends the plugins itself (0x40010004), and
+    // one started meanwhile dies in the loader (0xC0000142, 0xC000026B).
+    // Not the plugin's crash: nothing counts and nothing starts until the
+    // session goes on or ends. 2026-12-21: three such in half a minute of a
+    // shutdown that was then called off left the screenshot plugin
+    // "连续崩溃，已停用" for the rest of the session.
+    if (sessionEnding()) {
+        failCommandCalls(p.id, why);
+        p.phase = Plugin::Phase::Backoff;
+        p.backoff.start(static_cast<int>(kSessionEndPollMs * m_backoffScale));
+        log(u"%1: %2，Windows 正在关机或注销：不算崩溃，会话继续时再启动"_s.arg(p.id, why));
+        emit stateChanged(p.id);
+        return;
+    }
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     p.crashTimes.push_back(now);
     p.crashTimes.removeIf([now, window = m_crashWindow.count()](qint64 t) { return now - t > window; });
@@ -2001,7 +2032,7 @@ void Host::onInstanceExited(std::uint64_t instance, quint32 code, const QStringL
             startResident(p); // asked for again while it was leaving, or reloaded
         return;
     }
-    QString why = was == Plugin::Phase::ShuttingDown ? u"挂死后重启"_s : u"崩溃（退出码 %1）"_s.arg(code);
+    QString why = was == Plugin::Phase::ShuttingDown ? u"挂死后重启"_s : u"崩溃（退出码 %1）"_s.arg(exitCodeText(code));
     if (overlong)
         why = u"一行超过 16 MB"_s;
     if (!stderrTail.isEmpty())
@@ -2167,7 +2198,7 @@ void Host::finishOnce(Plugin& p, std::uint64_t instance, quint32 code, const QSt
         return;
     }
     if (code != 0) {
-        const QString why = u"退出码 %1%2"_s.arg(code).arg(stderrTail.isEmpty() ? QString() : u"：%1"_s.arg(stderrTail.last()));
+        const QString why = u"退出码 %1%2"_s.arg(exitCodeText(code), stderrTail.isEmpty() ? QString() : u"：%1"_s.arg(stderrTail.last()));
         log(u"%1: %2"_s.arg(p.id, why));
         fail(why);
         return;
