@@ -20,4 +20,8 @@ namespace ws::extract {
 // old zip files that do not say theirs (0: the system's).
 extractproto::Status listArchive(HANDLE file, std::uint32_t codePage, std::uint64_t budgetMs, std::string& payload);
 
+// The bytes of the member at `path` (`index` in the list) into `payload`, as
+// Protocol.h's kMemberMagic says; `codePage` as the list's was.
+extractproto::Status readMember(HANDLE file, std::uint32_t codePage, const std::string& path, std::uint64_t index, std::string& payload);
+
 } // namespace ws::extract

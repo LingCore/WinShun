@@ -64,6 +64,7 @@ namespace {
 constexpr std::size_t kTextBytes = 1u << 20; // the start of a text file shown: 1 MB
 constexpr qsizetype kPieceChars = 2000; // a longer line goes in pieces (one row of the list each)
 constexpr int kLargestPicture = 4096; // pixels on the longer side; larger ones are scaled down as decoded
+constexpr qint64 kArchivePicturePixels = 250'000'000; // a picture inside an archive larger than this is not decoded (a bomb)
 constexpr int kThumbnailPx = 512;
 constexpr int kFolderItemsCounted = 10000;
 // How long a followed row (the pointer on it, the arrow keys on it) stays
@@ -427,6 +428,8 @@ struct FilePreview::Loaded {
     int archiveOpen = 0; // ... its folders open above this depth
     QString archiveSummary;
     QString archiveNote;
+    QList<ArchivePicture> archivePictures; // ... the pictures in it a click shows
+    std::wstring archivePath; // ... as it was read
     Plain plain = Formatted;
     QString plainNote;
     QString source; // what was read (FilePreview::source)
@@ -461,7 +464,7 @@ public:
     QImage requestImage(const QString& id, QSize* size, const QSize&) override
     {
         QMutexLocker lock(&m_mutex);
-        const QImage image = id == m_id ? m_image : id == m_beforeId ? m_before : QImage();
+        const QImage image = id == m_id ? m_image : id == m_beforeId ? m_before : id == m_memberId ? m_member : QImage();
         if (size)
             *size = image.size();
         return image;
@@ -471,6 +474,13 @@ public:
         QMutexLocker lock(&m_mutex);
         m_beforeId = std::exchange(m_id, id);
         m_before = std::exchange(m_image, std::move(image));
+    }
+    // A picture in the archive shown (openArchivePicture): its own, beside the archive's.
+    void setMember(const QString& id, QImage image)
+    {
+        QMutexLocker lock(&m_mutex);
+        m_memberId = id;
+        m_member = std::move(image);
     }
     void dropBefore()
     {
@@ -485,6 +495,8 @@ private:
     QImage m_image;
     QString m_beforeId;
     QImage m_before;
+    QString m_memberId;
+    QImage m_member;
 };
 
 namespace {
@@ -771,10 +783,109 @@ bool FilePreview::scroll(ScrollAction action)
 {
     if (!canScroll())
         return false;
+    if (m_kind == Archive && m_archivePicture >= 0) { // a picture of the archive shown: the one before or after
+        const bool back = action == LineLeft || action == LineUp || action == PageUp;
+        if (back || action == LineRight || action == LineDown || action == PageDown)
+            stepArchivePicture(back ? -1 : 1);
+        return true;
+    }
     if (m_kind == Handler)
         return m_host && m_host->scroll(static_cast<PreviewHost::Scroll>(action));
     emit scrollRequested(static_cast<int>(action));
     return true;
+}
+
+QString FilePreview::archivePictureName() const
+{
+    return m_archivePicture >= 0 && m_archivePicture < m_archivePictures.size() ? m_archivePictures[m_archivePicture].name : QString();
+}
+
+void FilePreview::openArchivePicture(int picture)
+{
+    if (m_kind != Archive || picture < 0 || picture >= m_archivePictures.size())
+        return;
+    const quint64 generation = ++m_pictureGeneration;
+    m_archivePicture = picture;
+    m_archivePictureUrl.clear();
+    m_archivePictureNote.clear();
+    m_images->setMember({}, {});
+    emit archivePictureChanged();
+
+    // Taken out where the archive was listed (the archive is anyone's); the
+    // picture decoded here as a picture file is.
+    const ArchivePicture wanted = m_archivePictures[picture];
+    const std::wstring archive = m_archivePath;
+    QPointer<FilePreview> self(this);
+    const auto stale = [self, generation] { return !self || self->m_pictureGeneration.load() != generation; };
+    Lane* const lane = laneForNext();
+    lane->worker.post([self, lane, generation, wanted, archive, stale] {
+        if (stale())
+            return;
+        lane->since = steadyMs(); // busy: the next file is read on another if this takes long
+        lane->step = "a picture inside an archive (the document reader)";
+        const auto tr = [](const char* text) { return QCoreApplication::translate("ws::FilePreview", text); };
+        const DocExtractor::Member read = previewReader().readArchiveMember(archive, wanted.member, wanted.index, stale);
+        QImage image;
+        QString note;
+        switch (read.status) {
+        case extractproto::Status::Ok:
+            lane->step = "decoding a picture inside an archive";
+            image = decodePictureData(QByteArray::fromRawData(read.bytes.data(), static_cast<qsizetype>(read.bytes.size())),
+                kLargestPicture, nullptr, 0, nullptr, kArchivePicturePixels);
+            if (image.isNull())
+                note = tr("这张图片显示不了：这台电脑读不了它的格式，或者它已经损坏");
+            break;
+        case extractproto::Status::Encrypted:
+            note = tr("这张图片加了密码，解压时输入密码才能看");
+            break;
+        case extractproto::Status::Unsupported:
+            note = tr("这张图片太大（超过 64 MB），解压出来再看");
+            break;
+        default:
+            // retry and not given up: the reader did not start (it read the list a moment ago)
+            note = read.retry ? tr("这会儿取不出这张图片：读压缩包的后台程序没能启动，稍后再点一次")
+                              : tr("没能从压缩包里取出这张图片：压缩包可能改动过或已损坏");
+            break;
+        }
+        lane->since = 0;
+        lane->step = "";
+        if (stale())
+            return;
+        if (read.retry)
+            qWarning("WinShun: the document reader did not start for a picture inside an archive");
+        QMetaObject::invokeMethod(self, [self, generation, image = std::move(image), note]() mutable {
+            if (!self || self->m_pictureGeneration.load() != generation)
+                return;
+            if (!image.isNull()) {
+                const QString id = u"member-%1"_s.arg(generation);
+                self->m_images->setMember(id, std::move(image));
+                self->m_archivePictureUrl = u"image://%1/%2"_s.arg(self->m_imageScheme, id);
+            }
+            self->m_archivePictureNote = note;
+            emit self->archivePictureChanged();
+        }, Qt::QueuedConnection);
+    });
+}
+
+void FilePreview::closeArchivePicture()
+{
+    if (m_archivePicture < 0)
+        return;
+    ++m_pictureGeneration;
+    m_archivePicture = -1;
+    m_archivePictureUrl.clear();
+    m_archivePictureNote.clear();
+    m_images->setMember({}, {});
+    emit archivePictureChanged();
+}
+
+void FilePreview::stepArchivePicture(int delta)
+{
+    if (m_archivePicture < 0)
+        return;
+    const int next = std::clamp(m_archivePicture + delta, 0, static_cast<int>(m_archivePictures.size()) - 1);
+    if (next != m_archivePicture)
+        openArchivePicture(next);
 }
 
 bool FilePreview::zoom(ZoomAction action)
@@ -1048,6 +1159,9 @@ void FilePreview::close()
     m_archive.clear();
     m_archiveSummary.clear();
     m_archiveNote.clear();
+    closeArchivePicture();
+    m_archivePictures.clear();
+    m_archivePath.clear();
     m_lineNumbers.clear();
     m_spans.clear();
     m_marks.clear();
@@ -1413,8 +1527,15 @@ void FilePreview::load(const Item& item, bool followed)
                             made.size = sizeText(row.size);
                         if (row.folder)
                             made.items = tr("%n 项", static_cast<int>(row.items));
+                        // A picture (not behind a password): a click shows it (官网 66d5f578).
+                        if (!row.folder && !row.locked && row.member < listed.list.members.size()
+                            && isPicture(QFileInfo(made.name).suffix().toLower())) {
+                            made.picture = static_cast<int>(loaded->archivePictures.size());
+                            loaded->archivePictures.append({listed.list.members[row.member].path, row.member, made.name});
+                        }
                         loaded->archive.append(std::move(made));
                     }
+                    loaded->archivePath = native;
                     loaded->archiveOpen = static_cast<int>(archivetree::openDepth(tree, kArchiveOpenRows));
                     const int files = static_cast<int>(tree.files);
                     const int folders = static_cast<int>(tree.folders);
@@ -1614,6 +1735,9 @@ void FilePreview::apply(quint64 generation, std::shared_ptr<Loaded> loaded)
         m_archive.reset(std::move(loaded->archive), loaded->archiveOpen);
     else
         m_archive.clear();
+    closeArchivePicture();
+    m_archivePictures = std::move(loaded->archivePictures);
+    m_archivePath = std::move(loaded->archivePath);
     const QString id = QString::number(generation);
     m_imageUrl = loaded->image.isNull() ? QString() : u"image://%1/%2"_s.arg(m_imageScheme, id);
     m_images->set(id, std::move(loaded->image));
@@ -1743,7 +1867,9 @@ QRect FilePreview::placeBeside(QSize wanted)
         // As tall as its rows at first (the ones the folders left open), and what is said above them.
         const int step = uisize::fontStep(uisize::parse(SystemTheme::uiSize()));
         const int row = step == 0 ? 26 : step == 2 ? 30 : 28;
-        want = QSize(760, std::clamp(kHeader + kPad + kArchiveHead + m_archive.rowCount() * row, 320, tallest * 85 / 100));
+        // With pictures a click shows in its place: room for one from the start (no window that jumps on a click).
+        const int least = m_archivePictures.isEmpty() ? 320 : std::min(560, tallest * 85 / 100);
+        want = QSize(760, std::clamp(kHeader + kPad + kArchiveHead + m_archive.rowCount() * row, least, tallest * 85 / 100));
         break;
     }
     case Video:
@@ -1877,7 +2003,8 @@ QRect FilePreview::placeCentred(QSize wanted)
     case Archive: {
         const int step = uisize::fontStep(uisize::parse(SystemTheme::uiSize()));
         const int row = step == 0 ? 26 : step == 2 ? 30 : 28;
-        want = QSize(820, std::clamp(chrome + kPad + kArchiveHead + m_archive.rowCount() * row, 360, most.height()));
+        const int least = m_archivePictures.isEmpty() ? 360 : std::min(600, most.height()); // room for a picture (above)
+        want = QSize(820, std::clamp(chrome + kPad + kArchiveHead + m_archive.rowCount() * row, least, most.height()));
         break;
     }
     case Handler:

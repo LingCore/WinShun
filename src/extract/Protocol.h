@@ -14,7 +14,13 @@
 // payload an ArchiveProtocol.h list; the status says what became of it (Ok:
 // listed, though perhaps not all; Encrypted: its names need a password;
 // Unsupported: not an archive it reads; Broken: damaged from its start). A
-// request with kTableMagic asks for a spreadsheet's sparse cells in their real
+// request with kMemberMagic asks for one member of an archive, its bytes as
+// they unpack (the preview of a picture in it): the Request is followed by a
+// MemberPath and that many bytes of the member's path as the list gave it;
+// `maxText` is its index in the list. Ok: the payload is its bytes, at most
+// kMaxMemberBytes; Encrypted: it needs a password; Unsupported: it is larger;
+// Broken: not there any more, damaged, or it took too long. A request with
+// kTableMagic asks for a spreadsheet's sparse cells in their real
 // columns (TableProtocol.h, for the content pane's table preview): `maxText` is
 // the text-byte cap. Qt-free.
 
@@ -28,6 +34,13 @@ inline constexpr std::uint32_t kReadyMagic = 0x59525857; // "WXRY"
 inline constexpr std::uint32_t kRenderMagic = 0x50525857; // "WXRP": a Request for a picture
 inline constexpr std::uint32_t kListMagic = 0x534C5857; // "WXLS": a Request for the members of an archive
 inline constexpr std::uint32_t kTableMagic = 0x42545857; // "WXTB": a Request for structured spreadsheet cells
+inline constexpr std::uint32_t kMemberMagic = 0x424D5857; // "WXMB": a Request for one member of an archive
+inline constexpr std::uint32_t kMaxMemberPath = 64 * 1024; // bytes of UTF-8
+inline constexpr std::uint64_t kMaxMemberBytes = std::uint64_t {64} << 20;
+
+struct MemberPath {
+    std::uint32_t bytes = 0; // of the path that follows, at most kMaxMemberPath
+};
 
 enum class Status : std::uint8_t {
     Ok, // text found

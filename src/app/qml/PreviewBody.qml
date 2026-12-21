@@ -865,6 +865,7 @@ Item {
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 6
+            visible: !archivePicture.shown // kept as it was underneath: back from a picture, the list is where it was left
             clip: true
             model: archive.shown ? body.preview.archiveRows : null
             boundsBehavior: Flickable.StopAtBounds
@@ -889,26 +890,28 @@ Item {
                 required property string items
                 required property bool locked
                 required property bool more
+                required property int picture
                 readonly property real indent: body.padding + Math.min(row.depth, 12) * 16
+                readonly property bool clickable: row.folder || row.picture >= 0
 
                 width: archiveList.width
                 height: archive.rowHeight
 
-                Rectangle { // a folder is a button: it answers the pointer
+                Rectangle { // a folder, or a picture, is a button: it answers the pointer
                     anchors.fill: parent
                     anchors.leftMargin: 6
                     anchors.rightMargin: 6
                     radius: Theme.smallControlRadius
                     color: Theme.hover
-                    visible: row.folder && pointer.hovered
+                    visible: row.clickable && pointer.hovered
                 }
                 HoverHandler {
                     id: pointer
-                    cursorShape: row.folder ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    cursorShape: row.clickable ? Qt.PointingHandCursor : Qt.ArrowCursor
                 }
                 TapHandler {
-                    enabled: row.folder
-                    onTapped: body.preview.toggleArchiveFolder(row.index)
+                    enabled: row.clickable
+                    onTapped: row.folder ? body.preview.toggleArchiveFolder(row.index) : body.preview.openArchivePicture(row.picture)
                 }
 
                 Glyph {
@@ -925,7 +928,7 @@ Item {
                     x: row.indent + 18
                     anchors.verticalCenter: parent.verticalCenter
                     size: 18
-                    iconName: row.folder ? (row.open ? "folder-open" : "folder") : "file"
+                    iconName: row.folder ? (row.open ? "folder-open" : "folder") : row.picture >= 0 ? "image" : "file"
                     color: Theme.subtext
                     visible: !row.more
                 }
@@ -967,11 +970,140 @@ Item {
         }
         ListScrollBar {
             dpr: body.dpr
-            visible: archive.shown && archiveList.contentHeight > archiveList.height
+            visible: archive.shown && !archivePicture.shown && archiveList.contentHeight > archiveList.height
             flickable: archiveList
             anchors.right: parent.right
             anchors.top: archiveList.top
             anchors.bottom: archiveList.bottom
+        }
+
+        // A picture of the archive, where its list was (官网 66d5f578): a bar
+        // to go back with its name and which of how many it is, the one
+        // before and after at its sides. A click on it goes back to the list.
+        Item {
+            id: archivePicture
+            objectName: "previewArchivePicture"
+            readonly property bool shown: archive.shown && body.preview.archivePicture >= 0
+            readonly property bool loading: shown && body.preview.archivePictureUrl.length === 0 && body.preview.archivePictureNote.length === 0
+            visible: shown
+            anchors.top: archiveRule.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+
+            Item {
+                id: pictureBar
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.leftMargin: 6
+                anchors.rightMargin: body.padding
+                height: 40
+
+                FlatButton {
+                    id: backToList
+                    objectName: "previewArchiveBack"
+                    dpr: body.dpr
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: 32
+                    flat: true
+                    keyboardActivation: false
+                    glyph: "ph:arrow-left"
+                    text: qsTr("返回清单")
+                    onClicked: body.preview.closeArchivePicture()
+                }
+                Text {
+                    id: pictureCount
+                    objectName: "previewArchivePictureCount"
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("第 %1 / %2 张").arg(body.preview.archivePicture + 1).arg(body.preview.archivePictureCount)
+                    textFormat: Text.PlainText
+                    color: Theme.faint
+                    font.pixelSize: Theme.uiCaption
+                    font.features: { "tnum": 1 }
+                }
+                Text {
+                    objectName: "previewArchivePictureName"
+                    anchors.left: backToList.right
+                    anchors.leftMargin: 12
+                    anchors.right: pictureCount.left
+                    anchors.rightMargin: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: body.preview.archivePictureName
+                    textFormat: Text.PlainText
+                    elide: Text.ElideMiddle
+                    color: Theme.text
+                    font.pixelSize: Theme.uiBody
+                    font.contextFontMerging: true
+                }
+            }
+
+            Item {
+                id: pictureArea
+                anchors.top: pictureBar.bottom
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.margins: 8
+
+                TapHandler {
+                    onTapped: body.preview.closeArchivePicture()
+                }
+                Image {
+                    id: archiveImage
+                    objectName: "previewArchiveImage"
+                    anchors.fill: parent
+                    anchors.leftMargin: 44
+                    anchors.rightMargin: 44
+                    source: body.preview.archivePictureUrl
+                    fillMode: Image.PreserveAspectFit
+                    cache: false
+                    smooth: true
+                    mipmap: true
+                }
+                Text {
+                    anchors.centerIn: parent
+                    width: parent.width - 2 * 48
+                    visible: archivePicture.loading || body.preview.archivePictureNote.length > 0
+                    text: archivePicture.loading ? qsTr("正在从压缩包里取出图片…") : body.preview.archivePictureNote
+                    textFormat: Text.PlainText
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    color: Theme.faint
+                    font.pixelSize: Theme.uiBody
+                }
+                FlatButton {
+                    objectName: "previewArchivePrevious"
+                    dpr: body.dpr
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 36
+                    height: 36
+                    flat: true
+                    keyboardActivation: false
+                    glyph: "ph:caret-left"
+                    glyphSize: 20
+                    enabled: body.preview.archivePicture > 0
+                    Accessible.name: qsTr("上一张")
+                    onClicked: body.preview.stepArchivePicture(-1)
+                }
+                FlatButton {
+                    objectName: "previewArchiveNext"
+                    dpr: body.dpr
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 36
+                    height: 36
+                    flat: true
+                    keyboardActivation: false
+                    glyph: "ph:caret-right"
+                    glyphSize: 20
+                    enabled: body.preview.archivePicture < body.preview.archivePictureCount - 1
+                    Accessible.name: qsTr("下一张")
+                    onClicked: body.preview.stepArchivePicture(1)
+                }
+            }
         }
     }
     // A document through its preview handler: drawn by the handler in a

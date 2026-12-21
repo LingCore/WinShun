@@ -15,6 +15,7 @@ struct Node {
     std::wstring key; // the name as the file list orders it (compareNames)
     bool folder = false;
     bool locked = false;
+    std::uint32_t member = 0; // a file: its index in the list
     std::uint64_t size = 0;
     std::uint32_t items = 0;
     std::int64_t modified = 0;
@@ -151,6 +152,7 @@ Counted addRows(const Node& node, std::uint32_t depth, Tree& tree)
         row.depth = depth;
         row.folder = child->folder;
         row.locked = child->locked;
+        row.member = child->member;
         row.size = child->size;
         row.items = child->items;
         row.modified = child->modified;
@@ -184,7 +186,8 @@ Tree build(const std::vector<archiveproto::Member>& members, std::size_t maxRows
     Tree tree;
     Node root;
     root.folder = true;
-    for (const archiveproto::Member& member : members) {
+    for (std::size_t index = 0; index < members.size(); ++index) {
+        const archiveproto::Member& member = members[index];
         Node* at = &root;
         std::string_view rest = member.path;
         for (std::size_t depth = 0;; ++depth) {
@@ -203,6 +206,7 @@ Tree build(const std::vector<archiveproto::Member>& members, std::size_t maxRows
                     file->size = member.size;
                     file->modified = member.modified;
                     file->locked = member.locked;
+                    file->member = static_cast<std::uint32_t>(index);
                     tree.bytes += member.size;
                     tree.anyLocked = tree.anyLocked || member.locked;
                     ++tree.files;

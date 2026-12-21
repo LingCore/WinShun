@@ -97,6 +97,7 @@ QVariant ArchiveRows::data(const QModelIndex& index, int role) const
     case ItemsRole: return row.items;
     case LockedRole: return row.locked;
     case MoreRole: return row.more;
+    case PictureRole: return row.picture;
     default: return {};
     }
 }
@@ -104,7 +105,16 @@ QVariant ArchiveRows::data(const QModelIndex& index, int role) const
 QHash<int, QByteArray> ArchiveRows::roleNames() const
 {
     return {{NameRole, "name"}, {DepthRole, "depth"}, {FolderRole, "folder"}, {OpenRole, "open"}, {SizeRole, "size"},
-        {ItemsRole, "items"}, {LockedRole, "locked"}, {MoreRole, "more"}};
+        {ItemsRole, "items"}, {LockedRole, "locked"}, {MoreRole, "more"}, {PictureRole, "picture"}};
+}
+
+int ArchiveRows::visibleRowOfPicture(int picture) const
+{
+    for (qsizetype i = 0; i < m_visible.size(); ++i) {
+        if (m_rows[m_visible[i]].picture == picture)
+            return static_cast<int>(i);
+    }
+    return -1;
 }
 
 } // namespace ws

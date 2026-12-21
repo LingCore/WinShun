@@ -25,6 +25,7 @@ struct Row {
     std::uint32_t depth = 0; // 0: in the archive's top level
     bool folder = false;
     bool locked = false; // a file whose data needs a password
+    std::uint32_t member = 0; // a file: its index in the list built from (members), to take it out
     std::uint64_t size = 0; // a file's; a folder's: everything in it
     std::uint32_t items = 0; // a folder: the files in it, those of its subfolders too
     std::int64_t modified = 0; // seconds since 1970, UTC; 0: not known (a folder the archive has no entry for)

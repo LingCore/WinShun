@@ -4,12 +4,15 @@
 #include "FilePreview.h"
 #include "WindowFrame.h"
 
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QDir>
 #include <QEventLoop>
 #include <QFile>
 #include <QGuiApplication>
+#include <QImage>
 #include <QMouseEvent>
+#include <QPainter>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
@@ -68,6 +71,47 @@ bool writeZip(const QString& path, const QList<QPair<QString, int>>& names)
     mz_free(bytes);
     mz_zip_writer_end(&zip);
     return ok;
+}
+
+// A zip of `files`, each with its bytes.
+bool writeZipOf(const QString& path, const QList<QPair<QString, QByteArray>>& files)
+{
+    mz_zip_archive zip {};
+    if (!mz_zip_writer_init_heap(&zip, 0, 0))
+        return false;
+    bool ok = true;
+    for (const auto& [name, data] : files)
+        ok = ok && mz_zip_writer_add_mem(&zip, name.toUtf8().constData(), data.constData(), static_cast<size_t>(data.size()), MZ_BEST_SPEED);
+    void* bytes = nullptr;
+    size_t size = 0;
+    ok = ok && mz_zip_writer_finalize_heap_archive(&zip, &bytes, &size);
+    if (ok) {
+        QFile out(path);
+        ok = out.open(QIODevice::WriteOnly) && out.write(static_cast<const char*>(bytes), static_cast<qint64>(size)) == static_cast<qint64>(size);
+    }
+    mz_free(bytes);
+    mz_zip_writer_end(&zip);
+    return ok;
+}
+
+// A picture to put in a zip: a sky over a hill, in `tone`, as PNG.
+QByteArray landscape(QSize size, QColor tone)
+{
+    QImage image(size, QImage::Format_RGB32);
+    QPainter p(&image);
+    p.fillRect(image.rect(), tone.lighter(140));
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(0xFF, 0xF2, 0xC8));
+    p.drawEllipse(QPointF(size.width() * 0.72, size.height() * 0.3), size.height() * 0.12, size.height() * 0.12);
+    p.setBrush(tone.darker(160));
+    p.drawEllipse(QPointF(size.width() * 0.3, size.height() * 1.15), size.width() * 0.7, size.height() * 0.6);
+    p.end();
+    QByteArray png;
+    QBuffer buffer(&png);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, "PNG");
+    return png;
 }
 
 } // namespace
@@ -164,6 +208,63 @@ bool checkArchivePreview(QQmlEngine* engine, const QDir& output, const QString& 
         check(!summary->property("truncated").toBool(), u"the summary is not cut: "_s + text(u"previewArchiveSummary"));
     if (auto* list = named(window->contentItem(), u"previewArchiveRows"))
         check(list->height() > 100, u"the list has room: %1 px"_s.arg(list->height()));
+
+    // Pictures in it (官网 66d5f578): a click on one shows it where the list
+    // was, the one before and after a click away; one that cannot be read
+    // says so; a click on the picture is the list again, as it was.
+    const QString album = zips + u"/旅行照片.zip"_s;
+    check(writeZipOf(album, {{u"旅行照片/说明.txt"_s, QByteArray("三张照片，一张坏的。")},
+                                {u"旅行照片/01 海边.png"_s, landscape({1200, 800}, QColor(0x3D, 0x8F, 0xC9))},
+                                {u"旅行照片/02 山里.png"_s, landscape({800, 1000}, QColor(0x4E, 0x9A, 0x5B))},
+                                {u"旅行照片/03 坏的.jpg"_s, QByteArray("not a picture at all").repeated(20)},
+                                {u"旅行照片/04 黄昏.png"_s, landscape({1000, 700}, QColor(0xD9, 0x7B, 0x3A))}}),
+        u"made the zip of pictures"_s);
+    showFile(album);
+    check(look.kind() == FilePreview::Archive && look.archivePictureCount() == 4, u"four pictures to show: %1"_s.arg(look.archivePictureCount()));
+    grab(u"archive-pictures-list.png"_s);
+    const auto pictureShown = [&] {
+        for (int i = 0; i < 300 && look.archivePictureUrl().isEmpty() && look.archivePictureNote().isEmpty(); ++i)
+            wait(20);
+        wait(150);
+    };
+    const int firstRow = static_cast<ArchiveRows*>(look.archiveRows())->visibleRowOfPicture(0);
+    check(firstRow >= 0, u"the first picture's row shows"_s);
+    if (QQuickItem* list = named(window->contentItem(), u"previewArchiveRows"); list && firstRow >= 0) {
+        QQuickItem* item = nullptr;
+        QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(int, firstRow));
+        if (item) {
+            const QPointF at = item->mapToScene({item->width() / 2, item->height() / 2});
+            for (const auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+                QMouseEvent click(type, at, window->mapToGlobal(at), Qt::LeftButton, type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, {});
+                QCoreApplication::sendEvent(window, &click);
+            }
+        }
+    }
+    pictureShown();
+    check(look.archivePicture() == 0 && !look.archivePictureUrl().isEmpty(),
+        u"a click on its row shows the first picture: %1 %2"_s.arg(look.archivePictureName(), look.archivePictureNote()));
+    grab(u"archive-picture.png"_s);
+    look.scroll(FilePreview::PageDown); // Ctrl+PageDown in the launcher, Ctrl+→ in Explorer
+    pictureShown();
+    check(look.archivePicture() == 1 && !look.archivePictureUrl().isEmpty(), u"PageDown is the next one: "_s + look.archivePictureName());
+    grab(u"archive-picture-next.png"_s);
+    look.stepArchivePicture(1);
+    pictureShown();
+    check(look.archivePicture() == 2 && look.archivePictureUrl().isEmpty() && !look.archivePictureNote().isEmpty(),
+        u"a damaged one says so: "_s + look.archivePictureNote());
+    grab(u"archive-picture-damaged.png"_s);
+    look.stepArchivePicture(5);
+    pictureShown();
+    check(look.archivePicture() == 3, u"no further than the last"_s);
+    if (QQuickItem* image = named(window->contentItem(), u"previewArchiveImage")) {
+        const QPointF at = image->mapToScene({image->width() / 2, image->height() / 2});
+        for (const auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+            QMouseEvent click(type, at, window->mapToGlobal(at), Qt::LeftButton, type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, {});
+            QCoreApplication::sendEvent(window, &click);
+        }
+    }
+    wait(50);
+    check(look.archivePicture() < 0, u"a click on the picture is the list again"_s);
 
     // Thousands of files: the tree is cut, and says so.
     showFile(many);

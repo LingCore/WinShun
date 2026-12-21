@@ -15,7 +15,7 @@ class ArchiveRows : public QAbstractListModel {
     Q_OBJECT
 
 public:
-    enum Role { NameRole = Qt::UserRole + 1, DepthRole, FolderRole, OpenRole, SizeRole, ItemsRole, LockedRole, MoreRole };
+    enum Role { NameRole = Qt::UserRole + 1, DepthRole, FolderRole, OpenRole, SizeRole, ItemsRole, LockedRole, MoreRole, PictureRole };
 
     struct Row {
         QString name;
@@ -26,6 +26,7 @@ public:
         bool locked = false;
         bool more = false; // not a member: the row that says some are left out (its name)
         int end = 0; // a folder: the rows in it are the next ones, up to this index (exclusive)
+        int picture = -1; // a picture a click opens in the preview: which of the archive's (FilePreview)
     };
 
     explicit ArchiveRows(QObject* parent = nullptr)
@@ -40,6 +41,8 @@ public:
     Q_INVOKABLE void toggle(int visible);
     // The rows in all, the ones the list shows.
     int total() const { return static_cast<int>(m_rows.size()); }
+    // Where the list shows the row of picture `picture` (Row::picture); -1: in a closed folder.
+    Q_INVOKABLE int visibleRowOfPicture(int picture) const;
 
     int rowCount(const QModelIndex& parent = {}) const override { return parent.isValid() ? 0 : static_cast<int>(m_visible.size()); }
     QVariant data(const QModelIndex& index, int role) const override;

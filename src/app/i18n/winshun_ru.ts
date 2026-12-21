@@ -6827,6 +6827,26 @@
 <context>
     <name>PreviewBody</name>
     <message>
+        <source>返回清单</source>
+        <translation>К списку</translation>
+    </message>
+    <message>
+        <source>第 %1 / %2 张</source>
+        <translation>%1 из %2</translation>
+    </message>
+    <message>
+        <source>正在从压缩包里取出图片…</source>
+        <translation>Извлечение изображения из архива…</translation>
+    </message>
+    <message>
+        <source>上一张</source>
+        <translation>Предыдущее изображение</translation>
+    </message>
+    <message>
+        <source>下一张</source>
+        <translation>Следующее изображение</translation>
+    </message>
+    <message>
         <source>网上下载的文件，解除锁定后才能按原样显示</source>
         <translation>Файлы, скачанные из интернета: после разблокировки отображаются с форматированием</translation>
     </message>
@@ -18223,6 +18243,26 @@
     <message>
         <source>修改时间</source>
         <translation>Дата изменения</translation>
+    </message>
+    <message>
+        <source>这张图片显示不了：这台电脑读不了它的格式，或者它已经损坏</source>
+        <translation>Не удалось показать изображение: этот ПК не читает его формат, или оно повреждено</translation>
+    </message>
+    <message>
+        <source>这张图片加了密码，解压时输入密码才能看</source>
+        <translation>Изображение защищено паролем: извлеките его с паролем, чтобы посмотреть</translation>
+    </message>
+    <message>
+        <source>这张图片太大（超过 64 MB），解压出来再看</source>
+        <translation>Изображение слишком большое (больше 64 МБ): извлеките его, чтобы посмотреть</translation>
+    </message>
+    <message>
+        <source>没能从压缩包里取出这张图片：压缩包可能改动过或已损坏</source>
+        <translation>Не удалось извлечь изображение из архива: архив мог измениться или повредиться</translation>
+    </message>
+    <message>
+        <source>这会儿取不出这张图片：读压缩包的后台程序没能启动，稍后再点一次</source>
+        <translation>Сейчас не удаётся извлечь изображение: фоновая программа чтения архивов не запустилась. Попробуйте ещё раз чуть позже</translation>
     </message>
     <message>
         <source>标题</source>

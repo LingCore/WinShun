@@ -126,6 +126,14 @@ class FilePreview : public QObject {
     Q_PROPERTY(QAbstractItemModel* archiveRows READ archiveRows CONSTANT FINAL)
     Q_PROPERTY(QString archiveSummary READ archiveSummary NOTIFY contentChanged FINAL)
     Q_PROPERTY(QString archiveNote READ archiveNote NOTIFY contentChanged FINAL)
+    // A picture in the archive, shown where its list was (官网 66d5f578): which
+    // of its archivePictureCount (in the list's order; -1: the list shows), its
+    // name, its picture once read (else none), or why it cannot be shown.
+    Q_PROPERTY(int archivePicture READ archivePicture NOTIFY archivePictureChanged FINAL)
+    Q_PROPERTY(int archivePictureCount READ archivePictureCount NOTIFY contentChanged FINAL)
+    Q_PROPERTY(QString archivePictureName READ archivePictureName NOTIFY archivePictureChanged FINAL)
+    Q_PROPERTY(QString archivePictureUrl READ archivePictureUrl NOTIFY archivePictureChanged FINAL)
+    Q_PROPERTY(QString archivePictureNote READ archivePictureNote NOTIFY archivePictureChanged FINAL)
 
 public:
     // Audio: played as a Video is, its cover (imageUrl, if it has one) and
@@ -297,6 +305,17 @@ public:
     QString archiveSummary() const { return m_archiveSummary; }
     QString archiveNote() const { return m_archiveNote; }
     Q_INVOKABLE void toggleArchiveFolder(int row) { m_archive.toggle(row); }
+    int archivePicture() const { return m_archivePicture; }
+    int archivePictureCount() const { return static_cast<int>(m_archivePictures.size()); }
+    QString archivePictureName() const;
+    QString archivePictureUrl() const { return m_archivePictureUrl; }
+    QString archivePictureNote() const { return m_archivePictureNote; }
+    // Picture `picture` of the archive (ArchiveRows' picture role) taken out
+    // in the document reader's process and shown; the list again; the one
+    // before (-1) or after (1), as far as there is one.
+    Q_INVOKABLE void openArchivePicture(int picture);
+    Q_INVOKABLE void closeArchivePicture();
+    Q_INVOKABLE void stepArchivePicture(int delta);
     QStringList facts() const { return m_facts; }
     QString message() const { return m_message; }
     bool slow() const { return m_slow; }
@@ -348,6 +367,7 @@ public:
 
 signals:
     void contentChanged();
+    void archivePictureChanged();
     void diagnosticsChanged();
     void slowChanged();
     void enlargedChanged();
@@ -463,6 +483,19 @@ private:
     ArchiveRows m_archive;
     QString m_archiveSummary;
     QString m_archiveNote;
+    // The pictures in the archive shown (ArchiveRows' picture role): the
+    // member's path and index as listed, and its name.
+    struct ArchivePicture {
+        std::string member;
+        std::uint32_t index = 0;
+        QString name;
+    };
+    std::wstring m_archivePath; // the archive they are in, as it was read
+    QList<ArchivePicture> m_archivePictures;
+    int m_archivePicture = -1; // shown; -1: the list
+    QString m_archivePictureUrl;
+    QString m_archivePictureNote;
+    std::atomic<quint64> m_pictureGeneration {0}; // the picture asked for last
     bool m_slow = false;
     bool m_stalled = false;
     QTimer m_slowTimer; // Loading: slow after a moment, stalled after seconds

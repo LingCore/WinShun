@@ -6813,6 +6813,26 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
 <context>
     <name>PreviewBody</name>
     <message>
+        <source>返回清单</source>
+        <translation>Back to the list</translation>
+    </message>
+    <message>
+        <source>第 %1 / %2 张</source>
+        <translation>%1 of %2</translation>
+    </message>
+    <message>
+        <source>正在从压缩包里取出图片…</source>
+        <translation>Taking the picture out of the archive…</translation>
+    </message>
+    <message>
+        <source>上一张</source>
+        <translation>Previous picture</translation>
+    </message>
+    <message>
+        <source>下一张</source>
+        <translation>Next picture</translation>
+    </message>
+    <message>
         <source>网上下载的文件，解除锁定后才能按原样显示</source>
         <translation>Downloaded from the internet: unblock it to see it with its formatting</translation>
     </message>
@@ -18138,6 +18158,26 @@ Run it with normal rights to preview this file</translation>
     <message>
         <source>修改时间</source>
         <translation>Date modified</translation>
+    </message>
+    <message>
+        <source>这张图片显示不了：这台电脑读不了它的格式，或者它已经损坏</source>
+        <translation>This picture cannot be shown: this PC does not read its format, or it is damaged</translation>
+    </message>
+    <message>
+        <source>这张图片加了密码，解压时输入密码才能看</source>
+        <translation>This picture is behind a password: extract it with the password to see it</translation>
+    </message>
+    <message>
+        <source>这张图片太大（超过 64 MB），解压出来再看</source>
+        <translation>This picture is too large (over 64 MB): extract it to see it</translation>
+    </message>
+    <message>
+        <source>没能从压缩包里取出这张图片：压缩包可能改动过或已损坏</source>
+        <translation>Could not take this picture out of the archive: it may have changed or be damaged</translation>
+    </message>
+    <message>
+        <source>这会儿取不出这张图片：读压缩包的后台程序没能启动，稍后再点一次</source>
+        <translation>This picture cannot be taken out just now: the background reader for archives did not start. Try again in a moment</translation>
     </message>
     <message>
         <source>标题</source>

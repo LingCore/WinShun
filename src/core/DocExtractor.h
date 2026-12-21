@@ -88,6 +88,18 @@ public:
         bool retry = false;
     };
     Listed listArchive(std::wstring_view path, std::chrono::milliseconds budget, const std::function<bool()>& cancelled);
+    // One member of an archive as it unpacks (a picture in it, for the
+    // preview), named as listArchive gave it: its path and its index in the
+    // list. Status: Ok, the bytes; Encrypted, it needs a password;
+    // Unsupported, more than extractproto::kMaxMemberBytes; Broken, gone,
+    // damaged or too slow. As extractFile for an archive that cannot be opened.
+    struct Member {
+        extractproto::Status status = extractproto::Status::Failed;
+        std::string bytes; // when Ok
+        bool retry = false;
+    };
+    Member readArchiveMember(std::wstring_view path, const std::string& member, std::uint32_t index,
+        const std::function<bool()>& cancelled);
     // Structured cells of a spreadsheet (.xlsx, .xls, .et, HTML/XML .xls),
     // preserving column indices and formatted dates for the content pane's
     // table preview. Runs in WinShunExtract.exe, never in WinShun.
@@ -107,10 +119,11 @@ private:
     std::unique_ptr<Process> start();
     // One request and its answer. False: no answer (`retry`: not tried, or
     // cancelled); the process that was asked is ended then, and after an
-    // answer too with `endAfter`.
+    // answer too with `endAfter`. `after`: sent right after the request (a
+    // member's path).
     bool ask(HANDLE file, std::uint64_t size, std::uint32_t magic, std::uint64_t argument, std::uint64_t maxPayload,
         bool endAfter, const std::function<bool()>& cancelled, extractproto::Status& status, std::string& payload,
-        bool& retry);
+        bool& retry, std::string after = {});
     std::unique_ptr<Process> acquire(const std::function<bool()>& cancelled);
     void release(std::unique_ptr<Process> process); // null: it was ended
     void reap(std::stop_token stop);

@@ -52,4 +52,24 @@ extractproto::Status listArchive(HANDLE file, std::uint32_t codePage, std::uint6
     return extractproto::Status::Broken;
 }
 
+extractproto::Status readMember(HANDLE file, std::uint32_t codePage, const std::string& path, std::uint64_t index, std::string& payload)
+{
+    wsarchive::TakeLimits limits;
+    limits.maxBytes = extractproto::kMaxMemberBytes;
+    limits.codePage = codePage;
+    switch (wsarchive::read(file, path, static_cast<std::size_t>(std::min<std::uint64_t>(index, SIZE_MAX)), payload, limits)) {
+    case wsarchive::Taken::Done:
+        return extractproto::Status::Ok;
+    case wsarchive::Taken::Locked:
+        return extractproto::Status::Encrypted;
+    case wsarchive::Taken::TooLarge:
+        return extractproto::Status::Unsupported;
+    case wsarchive::Taken::NotFound:
+    case wsarchive::Taken::TimedOut:
+    case wsarchive::Taken::Failed:
+        break;
+    }
+    return extractproto::Status::Broken;
+}
+
 } // namespace ws::extract
