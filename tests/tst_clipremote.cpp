@@ -397,8 +397,11 @@ private slots:
     // Chrome and Edge mark what is copied in a private window as not for the
     // history, and a password from their password manager with the same marks.
     // With the setting on the first is recorded and the second is not: a page's
-    // copy names its page, an address is an address, a password is bare words.
-    // Another program's marks are obeyed all the same (GitHub #789).
+    // copy names its page, an address is an address, a password is bare words
+    // (GitHub #789). A program built on Chromium (uTools) gets the marks on
+    // every copy from its pages, which it keeps in memory only: those name
+    // their page and are recorded, setting or not (官网 ebdf7a67); its bare
+    // words, a password's look, are still not.
     void aPrivateWindowsCopyIsRecordedWhenAsked_data()
     {
         QTest::addColumn<QString>("program");
@@ -414,7 +417,13 @@ private slots:
         QTest::newRow("marked twice") << u"chrome.exe"_s << true << u"words"_s
                                       << (page + QStringList {u"ExcludeClipboardContentFromMonitorProcessing"_s})
                                       << u"monitoring-excluded"_s;
-        QTest::newRow("another program") << u"vault.exe"_s << true << u"words"_s << page << u"history-excluded"_s;
+        QTest::newRow("a program's page") << u"uTools.exe"_s << false << u"words"_s
+                                          << QStringList {u"Chromium internal source URL"_s} << u"captured"_s;
+        QTest::newRow("a program's page, marked twice") << u"uTools.exe"_s << false << u"words"_s
+                                                        << (page + QStringList {u"ExcludeClipboardContentFromMonitorProcessing"_s})
+                                                        << u"monitoring-excluded"_s;
+        QTest::newRow("a program's bare words") << u"vault.exe"_s << true << u"httpS3cret!"_s << QStringList {}
+                                                << u"history-excluded"_s;
     }
     void aPrivateWindowsCopyIsRecordedWhenAsked()
     {

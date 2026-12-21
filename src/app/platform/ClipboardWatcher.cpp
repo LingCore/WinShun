@@ -1339,11 +1339,21 @@ void ClipboardWatcher::read()
         if (remoteDesktop)
             diagnostic[u"remote_desktop"_s] = true;
         // Only a browser's: from another program the flag may well mark a password.
-        const bool privateWindow = value == 0 && options.privateWindows && fromOwner && m_callbacks.isBrowser
-            && isFromPrivateWindow(f) && m_callbacks.isBrowser(sourceExe);
+        const bool known = fromOwner && m_callbacks.isBrowser; // whose copy it is, and whether that is a browser
+        const bool browser = known && m_callbacks.isBrowser(sourceExe);
+        const bool privateWindow = value == 0 && options.privateWindows && browser && isFromPrivateWindow(f);
         if (privateWindow)
             diagnostic[u"private_window"_s] = true;
-        if (value == 0 && !testCopy && !remoteDesktop && !privateWindow) {
+        // A page shown in a program built on Chromium (uTools' plugins, 官网
+        // ebdf7a67): Chromium marks every copy made in a session it keeps in
+        // memory only, as in a private window, though nobody asked for it. Its
+        // page's formats tell it from a password a program marked itself, which
+        // is bare words; a browser's private window stays the setting's.
+        const bool appPage = value == 0 && known && !browser
+            && (::IsClipboardFormatAvailable(f.chromiumPage) || ::IsClipboardFormatAvailable(f.chromiumFrame));
+        if (appPage)
+            diagnostic[u"app_page"_s] = true;
+        if (value == 0 && !testCopy && !remoteDesktop && !privateWindow && !appPage) {
             diagnostic[u"outcome"_s] = u"history-excluded"_s;
             // This flag alone (a password manager's copy has the monitoring
             // one too and left above): who wrote the copy and with which
