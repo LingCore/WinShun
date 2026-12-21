@@ -796,10 +796,17 @@ bool checkSettingsSearch(QQuickWindow* window, QQuickItem* input, QObject* setti
         int page;
         int tab;
     };
-    const bool english = args.contains(u"--english"_s);
+    // Words in the language the window is in (--english, --russian): a word typed in another
+    // one finds nothing. A probe of Chinese words only is left out in the others (no word).
+    const QString language = previewLanguage(args);
+    const bool chinese = language == u"zh";
+    const bool english = language == u"en";
+    // The English keywords of 命令行 and 终端 keep the Chinese words, typed by those who read
+    // Chinese with the window in English; the Russian ones do not.
+    const bool keepsChinese = chinese || english;
     const QVariantList pages = window->property("pages").toList();
-    const QString quickPasteProbe = english
-        ? QCoreApplication::translate("SettingsWindow", "不打开面板直接粘贴") : u"无需面板"_s;
+    const QString quickPasteProbe = chinese
+        ? u"无需面板"_s : QCoreApplication::translate("SettingsWindow", "不打开面板直接粘贴");
     const int aiPage = window->property("aiPage").toInt();
     const int pluginsPage = window->property("pluginsPage").toInt();
     const int favoritesPage = window->property("favoritesPage").toInt();
@@ -832,12 +839,11 @@ bool checkSettingsSearch(QQuickWindow* window, QQuickItem* input, QObject* setti
         // Apart from 自动检查更新 since 0.56.0; "自动更新" finds both.
         {QCoreApplication::translate("SettingsWindow", "自动更新插件"), window->property("generalPage").toInt(), 0},
         {u"AI"_s, aiPage, 0},
-        {u"命令行"_s, aiPage, 0},
-        {u"ws"_s, aiPage, 0},
+        {keepsChinese ? u"命令行"_s : QString(), aiPage, 0},
+        {u"ws"_s, aiPage, 0}, // the word itself before the WSL folders it starts (Russian: "Команда ws")
         {u"command line"_s, aiPage, 0},
         // A setting titled with the word comes first: 在终端中打开 (GitHub #386), above the AI page's keyword.
-        // In English typed in Chinese too: its keywords keep 终端, as the AI page's do.
-        {u"终端"_s, resultsPage, 2},
+        {keepsChinese ? u"终端"_s : QString(), resultsPage, 2},
         {english ? u"terminal"_s : QCoreApplication::translate("SettingsWindow", "在终端中打开"), resultsPage, 2},
         // "Favorites" also matches the opening-menu option; use this page's exact setting title.
         {QCoreApplication::translate("FavoritesSection", "拖文件时按 ` 键或点中键，弹出收藏圆盘"), favoritesPage, 0},
@@ -853,7 +859,7 @@ bool checkSettingsSearch(QQuickWindow* window, QQuickItem* input, QObject* setti
         {QCoreApplication::translate("SettingsWindow", "收藏图标最多显示行数"), resultsPage, 1}, // feedback 2026-11-28
         {QCoreApplication::translate("SettingsWindow", "每次打开时清空搜索"), resultsPage, 2},
         // "File types" also matches preferred types in English; its visible prefix is unambiguous.
-        {english ? u":folder"_s : u"文件类型"_s, resultsPage, 3},
+        {chinese ? u"文件类型"_s : u":folder"_s, resultsPage, 3},
     };
     QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(u"general"_s)), Q_ARG(QVariant, QVariant(0)));
     window->setHeight(height);
@@ -866,7 +872,7 @@ bool checkSettingsSearch(QQuickWindow* window, QQuickItem* input, QObject* setti
     if (auto* searchObj = qobject_cast<SettingsSearch*>(settingsSearch))
         countsConn = QObject::connect(searchObj, &SettingsSearch::countsChanged, [&countsEmitted] { ++countsEmitted; });
     for (const Probe& probe : probes) {
-        if (onlyPage >= 0 && probe.page != onlyPage)
+        if (probe.word.isEmpty() || (onlyPage >= 0 && probe.page != onlyPage))
             continue;
         ++tried;
         const bool readyBefore = window->property("searchReady").toBool();
