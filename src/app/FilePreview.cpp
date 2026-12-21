@@ -267,6 +267,55 @@ VideoProps videoProps(const std::wstring& path)
     return props;
 }
 
+// Sounds the same media engine plays with what Windows has (MP3, AAC, WAV,
+// WMA, FLAC, ALAC; Ogg and Opus with the Web Media Extensions): played in the
+// preview as a video is. One this PC cannot play says so there.
+bool isAudio(const QString& suffix)
+{
+    static const QStringList kTypes {u"mp3"_s, u"wav"_s, u"flac"_s, u"m4a"_s, u"aac"_s, u"wma"_s, u"ogg"_s, u"oga"_s,
+        u"opus"_s, u"amr"_s, u"3ga"_s, u"adts"_s};
+    return kTypes.contains(suffix);
+}
+
+// A sound's title, artist, album and length (100 ns units) as the shell's
+// property system reads them from its tags.
+struct AudioProps {
+    QString title;
+    QString artist;
+    QString album;
+    qint64 duration = 0;
+};
+AudioProps audioProps(const std::wstring& path)
+{
+    AudioProps props;
+    Microsoft::WRL::ComPtr<IShellItem2> item;
+    if (FAILED(::SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&item))))
+        return props;
+    // Artists are a list ("A; B" as Explorer shows them).
+    const auto text = [&](REFPROPERTYKEY key) {
+        QString read;
+        PROPVARIANT value;
+        ::PropVariantInit(&value);
+        if (SUCCEEDED(item->GetProperty(key, &value)) && value.vt != VT_EMPTY) {
+            PWSTR words = nullptr;
+            if (SUCCEEDED(::PropVariantToStringAlloc(value, &words)) && words)
+                read = QString::fromWCharArray(words).simplified();
+            ::CoTaskMemFree(words);
+        }
+        ::PropVariantClear(&value);
+        return read;
+    };
+    props.title = text(PKEY_Title);
+    props.artist = text(PKEY_Music_Artist);
+    if (props.artist.isEmpty())
+        props.artist = text(PKEY_Music_AlbumArtist);
+    props.album = text(PKEY_Music_AlbumTitle);
+    ULONGLONG duration = 0;
+    if (SUCCEEDED(item->GetUInt64(PKEY_Media_Duration, &duration)))
+        props.duration = static_cast<qint64>(duration);
+    return props;
+}
+
 QString durationText(qint64 hundredNs)
 {
     const qint64 seconds = (hundredNs + 5'000'000) / 10'000'000;
@@ -1279,6 +1328,22 @@ void FilePreview::load(const Item& item, bool followed)
                 if (!stale()) {
                     step("its thumbnail (the shell)");
                     loaded->image = FileIconProvider::largeImage(path, kThumbnailPx);
+                }
+                done = true;
+            } else if (!cloudOnly && isAudio(suffix) && VideoView::available()) {
+                // Played as a video is; its cover (only a real one: none, and
+                // the window draws a note) and its tags where the picture is.
+                step("its tags and length (the shell)");
+                const AudioProps props = audioProps(native);
+                loaded->kind = Audio;
+                if (props.duration > 0)
+                    summary.insert(1, durationText(props.duration));
+                fact(QCoreApplication::translate("ws::FilePreview", "标题"), props.title);
+                fact(QCoreApplication::translate("ws::FilePreview", "艺术家"), props.artist);
+                fact(QCoreApplication::translate("ws::FilePreview", "专辑"), props.album);
+                if (!stale()) {
+                    step("its cover (the shell)");
+                    loaded->image = FileIconProvider::thumbnail(path, kThumbnailPx, false);
                 }
                 done = true;
             } else if (!cloudOnly && isPicture(suffix)) {

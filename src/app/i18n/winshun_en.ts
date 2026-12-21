@@ -14510,6 +14510,10 @@ Double-click grip: expand/collapse search panel</translation>
 <context>
     <name>VideoPreview</name>
     <message>
+        <source>播放不了这个音频：这台电脑没有它的解码器，或者文件已损坏</source>
+        <translation>Cannot play this sound: this PC has no decoder for it, or the file is damaged</translation>
+    </message>
+    <message>
         <source>播放不了这个视频：这台电脑没有它的解码器，或者文件已损坏</source>
         <translation>Cannot play this video: this PC has no decoder for it, or the file is damaged</translation>
     </message>
@@ -18134,6 +18138,18 @@ Run it with normal rights to preview this file</translation>
     <message>
         <source>修改时间</source>
         <translation>Date modified</translation>
+    </message>
+    <message>
+        <source>标题</source>
+        <translation>Title</translation>
+    </message>
+    <message>
+        <source>艺术家</source>
+        <translation>Artist</translation>
+    </message>
+    <message>
+        <source>专辑</source>
+        <translation>Album</translation>
     </message>
     <message>
         <source>创建时间</source>

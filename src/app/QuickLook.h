@@ -90,7 +90,7 @@ public:
     bool isShowing() const; // up, or about to be
     bool hasText() const; // showing selectable text or Markdown
     bool hasTextPicked() const;
-    bool holdsFile() const; // a video or a document: the file is still open
+    bool holdsFile() const; // a video, a sound or a document: the file is still open
     bool singleColumn() const; // the list shown is single-column (Details / Content; #762)
     bool canScroll() const; // scrollable/pageable preview content (#795)
     bool canZoom() const; // zoomable picture preview (#795)

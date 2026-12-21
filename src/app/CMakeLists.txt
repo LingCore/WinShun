@@ -56,6 +56,7 @@ qt_add_executable(WinShun WIN32
     probes/PreviewWaiting.cpp
     probes/ClipScrollBench.cpp probes/ClipScrollBench.h
     probes/ArchivePreviewProbe.cpp probes/ArchivePreviewProbe.h
+    probes/AudioPreviewProbe.cpp probes/AudioPreviewProbe.h
     probes/ContentPaneProbe.cpp probes/ContentPaneProbe.h
     probes/ForegroundMemoryProbe.cpp probes/ForegroundMemoryProbe.h
     probes/ForegroundUseProbe.cpp probes/ForegroundUseProbe.h

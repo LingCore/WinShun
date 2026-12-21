@@ -14538,6 +14538,10 @@
 <context>
     <name>VideoPreview</name>
     <message>
+        <source>播放不了这个音频：这台电脑没有它的解码器，或者文件已损坏</source>
+        <translation>Не удалось воспроизвести этот звук: на этом ПК нет декодера для него, или файл поврежден</translation>
+    </message>
+    <message>
         <source>播放不了这个视频：这台电脑没有它的解码器，或者文件已损坏</source>
         <translation>Не удалось воспроизвести это видео: на этом ПК нет декодера для него, или файл поврежден</translation>
     </message>
@@ -18219,6 +18223,18 @@
     <message>
         <source>修改时间</source>
         <translation>Дата изменения</translation>
+    </message>
+    <message>
+        <source>标题</source>
+        <translation>Название</translation>
+    </message>
+    <message>
+        <source>艺术家</source>
+        <translation>Исполнитель</translation>
+    </message>
+    <message>
+        <source>专辑</source>
+        <translation>Альбом</translation>
     </message>
     <message>
         <source>创建时间</source>

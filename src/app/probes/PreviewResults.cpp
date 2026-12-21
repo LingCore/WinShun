@@ -14,6 +14,7 @@
 #include "platform/IniStore.h"
 #include "ClipScrollBench.h"
 #include "ArchivePreviewProbe.h"
+#include "AudioPreviewProbe.h"
 #include "ContentPaneProbe.h"
 #include "BackupFiles.h"
 #include "BackupSecrets.h"
@@ -2276,6 +2277,8 @@ int runResults(const QStringList& args)
     if (args.contains(u"--archive-preview"_s))
         return checkArchivePreview(&engine, out, valueAfter(args, u"--fixtures"), args.contains(u"--narrow"_s),
                    valueAfter(args, u"--width").toInt()) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--audio-preview"_s))
+        return checkAudioPreview(&engine, out, args.contains(u"--narrow"_s)) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--drop-pie-sources"_s))
         return checkDropPieSources(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--clipboard-sizing"_s))

@@ -1,0 +1,246 @@
+#include "AudioPreviewProbe.h"
+
+#include "FilePreview.h"
+#include "WindowFrame.h"
+
+#include <QBuffer>
+#include <QDir>
+#include <QEventLoop>
+#include <QFile>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QImage>
+#include <QPainter>
+#include <QQmlComponent>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QScreen>
+#include <QTemporaryDir>
+#include <QTimer>
+#include <QtEndian>
+
+#include <cmath>
+#include <memory>
+#include <numbers>
+
+using namespace Qt::StringLiterals;
+
+namespace ws::preview {
+namespace {
+
+void wait(int ms)
+{
+    QEventLoop loop;
+    QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+    loop.exec();
+}
+
+QQuickItem* named(QQuickItem* root, QStringView name)
+{
+    if (!root)
+        return nullptr;
+    if (root->objectName() == name)
+        return root;
+    for (auto* child : root->childItems()) {
+        if (auto* found = named(child, name))
+            return found;
+    }
+    return nullptr;
+}
+
+QByteArray bigEndian32(quint32 n)
+{
+    QByteArray bytes(4, '\0');
+    qToBigEndian(n, bytes.data());
+    return bytes;
+}
+
+QByteArray littleEndian32(quint32 n)
+{
+    QByteArray bytes(4, '\0');
+    qToLittleEndian(n, bytes.data());
+    return bytes;
+}
+
+QByteArray littleEndian16(quint16 n)
+{
+    QByteArray bytes(2, '\0');
+    qToLittleEndian(n, bytes.data());
+    return bytes;
+}
+
+// An ID3v2.3 text frame, in UTF-16 with its byte order mark.
+QByteArray textFrame(const char* id, const QString& text)
+{
+    QByteArray body("\x01\xFF\xFE", 3);
+    body.append(reinterpret_cast<const char*>(text.utf16()), text.size() * 2);
+    return QByteArray(id, 4) + bigEndian32(static_cast<quint32>(body.size())) + QByteArray(2, '\0') + body;
+}
+
+// An MP3 of `seconds` of silence (MPEG-1 layer III frames with nothing in
+// them, 128 kbit/s, mono) after an ID3v2.3 tag with a title, an artist, an
+// album and a front cover.
+QByteArray silentMp3(const QString& title, const QString& artist, const QString& album, const QImage& cover, int seconds)
+{
+    QByteArray png;
+    QBuffer buffer(&png);
+    buffer.open(QIODevice::WriteOnly);
+    cover.save(&buffer, "PNG");
+    QByteArray picture("\x00image/png\x00\x03\x00", 13); // text encoding, MIME type, front cover, no description
+    picture.append(png);
+    QByteArray frames = textFrame("TIT2", title) + textFrame("TPE1", artist) + textFrame("TALB", album) + "APIC"
+        + bigEndian32(static_cast<quint32>(picture.size())) + QByteArray(2, '\0') + picture;
+    const auto size = static_cast<quint32>(frames.size());
+    QByteArray tag("ID3\x03\x00\x00", 6);
+    for (int shift : {21, 14, 7, 0}) // the tag's size, seven bits a byte
+        tag.append(static_cast<char>((size >> shift) & 0x7F));
+    QByteArray mp3 = tag + frames;
+    QByteArray frame(417, '\0'); // 144 × 128000 / 44100
+    frame[0] = '\xFF';
+    frame[1] = '\xFB';
+    frame[2] = '\x90';
+    frame[3] = '\xC4';
+    for (int i = 0; i < seconds * 44100 / 1152; ++i)
+        mp3.append(frame);
+    return mp3;
+}
+
+// A WAV of a soft tone, with an INFO list naming it.
+QByteArray toneWav(const QByteArray& title, const QByteArray& artist, const QByteArray& album, int seconds)
+{
+    constexpr int kRate = 22050;
+    QByteArray samples;
+    for (int i = 0; i < kRate * seconds; ++i) {
+        const auto value = static_cast<qint16>(2000 * std::sin(2 * std::numbers::pi * 440 * i / kRate));
+        samples.append(littleEndian16(static_cast<quint16>(value)));
+    }
+    const auto field = [](const char* id, QByteArray text) {
+        text.append('\0');
+        if (text.size() % 2)
+            text.append('\0');
+        return QByteArray(id, 4) + littleEndian32(static_cast<quint32>(text.size())) + text;
+    };
+    const QByteArray info = "INFO" + field("INAM", title) + field("IART", artist) + field("IPRD", album);
+    const QByteArray format = littleEndian16(1) + littleEndian16(1) + littleEndian32(kRate) + littleEndian32(kRate * 2)
+        + littleEndian16(2) + littleEndian16(16);
+    const QByteArray body = "WAVE" + ("fmt " + littleEndian32(16) + format) + ("LIST" + littleEndian32(static_cast<quint32>(info.size())) + info)
+        + ("data" + littleEndian32(static_cast<quint32>(samples.size())) + samples);
+    return "RIFF" + littleEndian32(static_cast<quint32>(body.size())) + body;
+}
+
+QImage coverArt()
+{
+    QImage image(480, 480, QImage::Format_RGB32);
+    QPainter p(&image);
+    QLinearGradient sky(0, 0, 0, 480);
+    sky.setColorAt(0, QColor(0xF6, 0xB0, 0x5A));
+    sky.setColorAt(1, QColor(0xC8, 0x4B, 0x6C));
+    p.fillRect(image.rect(), sky);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(0xFF, 0xE8, 0xB0));
+    p.drawEllipse(QPointF(240, 250), 90, 90);
+    p.setBrush(QColor(0x3A, 0x2A, 0x4A));
+    p.drawRect(0, 330, 480, 150);
+    return image;
+}
+
+bool writeFile(const QString& path, const QByteArray& bytes)
+{
+    QFile out(path);
+    return out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size();
+}
+
+} // namespace
+
+bool checkAudioPreview(QQmlEngine* engine, const QDir& output, bool narrow)
+{
+    // Windows come up in the middle of the screen: never on the user's.
+    if (QGuiApplication::platformName() != u"offscreen")
+        return false;
+    bool passed = true;
+    const auto check = [&](bool okay, const QString& what) {
+        passed &= okay;
+        qInfo().noquote() << (okay ? u"ok: "_s : u"FAILED: "_s) + what;
+    };
+    QTemporaryDir temp;
+    const QString song = temp.filePath(u"晨间散步.mp3"_s);
+    const QString tone = temp.filePath(u"Evening Rain.wav"_s);
+    const QString broken = temp.filePath(u"会议录音.mp3"_s);
+    check(writeFile(song, silentMp3(u"晨间散步"_s, u"林间乐队"_s, u"四季小品"_s, coverArt(), 12)), u"made the MP3"_s);
+    check(writeFile(tone, toneWav("Evening Rain", "Studio Band", "Demo Tracks", 6)), u"made the WAV"_s);
+    check(writeFile(broken, QByteArray("This is no sound at all, only words in a file called .mp3.\n").repeated(40)), u"made the damaged file"_s);
+
+    FilePreview look;
+    look.setBuiltInOnly(true);
+    engine->addImageProvider(u"preview"_s, look.imageProvider());
+    WindowFrame frame(false);
+    QQmlComponent component(engine, u"WinShun"_s, u"PreviewWindow"_s);
+    std::unique_ptr<QObject> root(component.createWithInitialProperties({
+        {u"preview"_s, QVariant::fromValue(&look)}, {u"frame"_s, QVariant::fromValue(&frame)}}));
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    check(window, u"the preview window loads: "_s + component.errorString());
+    if (!window)
+        return false;
+    window->create();
+    frame.setWindow(window);
+    frame.setResizable(true);
+    look.setWindowFactory([window] { return window; });
+    look.setStandalone(QGuiApplication::primaryScreen());
+    if (narrow)
+        look.setUserSize(QSize(360, 420)); // the narrowest an edge can be dragged to
+    QQuickItem* player = named(window->contentItem(), u"previewVideo");
+    check(player, u"the player is in the window"_s);
+    if (!player)
+        return false;
+    player->setProperty("muted", true); // for the session: nothing is heard from the speakers
+
+    // VideoView::Status: Empty, Loading, Ready, Failed.
+    const auto status = [&] { return player->property("status").toInt(); };
+    const auto showFile = [&](const QString& path) {
+        const QString native = QDir::toNativeSeparators(path);
+        look.show({.path = native, .name = QFileInfo(path).fileName()});
+        for (int i = 0; i < 400 && (look.reading() || !look.isShowing(native) || look.kind() == FilePreview::Loading); ++i)
+            wait(20);
+        for (int i = 0; i < 250 && status() != 2 && status() != 3; ++i)
+            wait(20);
+        wait(400);
+        window->grabWindow();
+    };
+    const auto grab = [&](const QString& file) {
+        wait(50);
+        const QImage image = window->grabWindow();
+        check(!image.isNull() && image.save(output.filePath(file)), u"saved "_s + file);
+    };
+    const auto facts = [&] { return look.facts().join(u" | "_s); };
+
+    showFile(song);
+    check(look.kind() == FilePreview::Audio, u"an MP3 is shown as a sound"_s);
+    check(status() == 2, u"Windows plays it: status %1"_s.arg(status()));
+    check(player->property("playing").toBool() && player->property("duration").toDouble() > 10,
+        u"it plays, %1 s long"_s.arg(player->property("duration").toDouble()));
+    check(facts().contains(u"晨间散步"_s) && facts().contains(u"林间乐队"_s) && facts().contains(u"四季小品"_s), u"its tags: "_s + facts());
+    check(!look.imageUrl().isEmpty(), u"its cover"_s);
+    check(look.summary().contains(u"0:12"_s), u"its length among what is said of it: "_s + look.summary());
+    grab(u"audio-mp3.png"_s);
+
+    showFile(tone);
+    check(look.kind() == FilePreview::Audio, u"a WAV is shown as a sound"_s);
+    check(status() == 2, u"Windows plays it: status %1"_s.arg(status()));
+    check(look.imageUrl().isEmpty(), u"no cover: the note is drawn"_s);
+    qInfo().noquote() << u"the WAV's tags: "_s + facts();
+    grab(u"audio-wav.png"_s);
+
+    showFile(broken);
+    check(look.kind() == FilePreview::Audio, u"a damaged one is still a sound"_s);
+    check(status() == 3, u"Windows cannot play it, and it is said: status %1"_s.arg(status()));
+    grab(u"audio-damaged.png"_s);
+
+    look.close();
+    check(status() == 0 || status() == 3, u"closed: the file is let go (status %1)"_s.arg(status()));
+    root.reset();
+    return passed;
+}
+
+} // namespace ws::preview

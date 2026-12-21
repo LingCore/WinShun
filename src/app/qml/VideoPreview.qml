@@ -9,12 +9,15 @@ import WinShun
 // (the speaker mutes; a click, a drag or the wheel on the track sets it). A
 // click on the picture plays or pauses. One Windows cannot play (no decoder
 // for it here, or a damaged file): says so, without the bar.
+// A sound (FilePreview.Audio) is played the same way, with the same bar; in
+// the picture's place its cover (a note where it has none) and its tags.
 Item {
     id: root
 
     required property FilePreview preview
     required property real dpr
-    readonly property bool shown: preview.kind === FilePreview.Video
+    readonly property bool audio: preview.kind === FilePreview.Audio
+    readonly property bool shown: preview.kind === FilePreview.Video || audio
 
     function onPixel(v) { return Math.round(v * dpr) / dpr }
     function clock(seconds) {
@@ -35,8 +38,8 @@ Item {
             id: poster
             anchors.fill: parent
             anchors.margins: 8
-            visible: !video.hasFrame && video.status !== VideoView.Failed && status === Image.Ready
-            source: root.shown ? root.preview.imageUrl : ""
+            visible: !root.audio && !video.hasFrame && video.status !== VideoView.Failed && status === Image.Ready
+            source: root.shown && !root.audio ? root.preview.imageUrl : ""
             fillMode: Image.PreserveAspectFit
             cache: false
             smooth: true
@@ -49,11 +52,75 @@ Item {
             anchors.margins: 8
             source: root.shown ? root.preview.source : ""
         }
+        // A sound: its cover, or a note on a plain tile, and its title, artist and album.
+        Column {
+            id: sound
+            objectName: "previewAudio"
+            visible: root.audio && video.status !== VideoView.Failed
+            anchors.centerIn: parent
+            width: Math.min(parent.width - 32, 440)
+            spacing: 16
+
+            Item {
+                id: art
+                anchors.horizontalCenter: parent.horizontalCenter
+                readonly property real side: root.onPixel(Math.max(64, Math.min(200, screen.height - tags.height - sound.spacing - 32)))
+                width: side
+                height: side
+
+                Rectangle {
+                    anchors.fill: parent
+                    visible: cover.status !== Image.Ready
+                    radius: 8
+                    color: Theme.tagFill
+                }
+                Glyph {
+                    anchors.centerIn: parent
+                    visible: cover.status !== Image.Ready
+                    size: 48
+                    iconName: "music-notes"
+                    color: Theme.subtext
+                }
+                Image {
+                    id: cover
+                    objectName: "previewAudioCover"
+                    anchors.fill: parent
+                    source: root.audio ? root.preview.imageUrl : ""
+                    fillMode: Image.PreserveAspectFit
+                    cache: false
+                    smooth: true
+                    mipmap: true
+                }
+            }
+            Grid {
+                id: tags
+                anchors.horizontalCenter: parent.horizontalCenter
+                columns: 2
+                columnSpacing: 16
+                rowSpacing: 6
+
+                Repeater {
+                    model: root.audio ? root.preview.facts : []
+                    delegate: Text {
+                        required property var modelData
+                        required property int index
+                        text: modelData
+                        textFormat: Text.PlainText
+                        color: index % 2 === 0 ? Theme.subtext : Theme.text
+                        font.pixelSize: Theme.uiBody
+                        horizontalAlignment: index % 2 === 0 ? Text.AlignRight : Text.AlignLeft
+                        width: index % 2 === 0 ? implicitWidth : Math.min(implicitWidth, sound.width - 96)
+                        elide: Text.ElideRight
+                    }
+                }
+            }
+        }
         Text {
             anchors.centerIn: parent
             width: parent.width - 32
             visible: video.status === VideoView.Failed
-            text: qsTr("播放不了这个视频：这台电脑没有它的解码器，或者文件已损坏")
+            text: root.audio ? qsTr("播放不了这个音频：这台电脑没有它的解码器，或者文件已损坏")
+                             : qsTr("播放不了这个视频：这台电脑没有它的解码器，或者文件已损坏")
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
             color: Theme.faint
@@ -117,7 +184,7 @@ Item {
             anchors.right: speaker.left
             anchors.rightMargin: 4
             anchors.verticalCenter: parent.verticalCenter
-            text: video.duration > 0 ? root.clock(video.duration) : "--:--"
+            text: video.duration > 0 ? root.clock(Math.round(video.duration)) : "--:--" // rounded, as the header's
             color: Theme.subtext
             font.pixelSize: Theme.uiCaption
             font.features: { "tnum": 1 }

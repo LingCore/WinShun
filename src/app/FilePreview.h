@@ -49,8 +49,8 @@ enum class Engine;
 // menu; the forum's #157, #162, #225): QuickLook (QL-Win) or Seer when one of
 // them runs in the background and the settings leave it to them (预览方式:
 // 自动), else Win顺's own window (PreviewWindow.qml): a picture (Windows
-// Imaging Component decodes it, any format Windows reads), a video (played
-// by Windows' media engine, VideoView), the start of a text file (decoded as the content search decodes), a document through
+// Imaging Component decodes it, any format Windows reads), a video or a
+// sound (played by Windows' media engine, VideoView), the start of a text file (decoded as the content search decodes), a document through
 // the preview handler Explorer's preview pane uses (PreviewHost), else a
 // large thumbnail and what is known of the file; a folder, its icon and
 // what it holds.
@@ -128,7 +128,9 @@ class FilePreview : public QObject {
     Q_PROPERTY(QString archiveNote READ archiveNote NOTIFY contentChanged FINAL)
 
 public:
-    enum Kind { Loading, Picture, Text, Handler, Facts, Message, Video, Archive };
+    // Audio: played as a Video is, its cover (imageUrl, if it has one) and
+    // its title, artist and album (facts) where a video's picture would be.
+    enum Kind { Loading, Picture, Text, Handler, Facts, Message, Video, Archive, Audio };
     Q_ENUM(Kind)
     enum ScrollAction { LineDown, LineUp, PageDown, PageUp, LineLeft, LineRight, Top, Bottom };
     Q_ENUM(ScrollAction)
