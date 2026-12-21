@@ -567,7 +567,7 @@ void LongCapture::hotkeyPressed(int id)
         exportTo(Output::Copy);
         break;
     case LongCaptureKeyAction::Save:
-        exportTo(Output::Save);
+        exportTo(m_saveDirect ? Output::Save : Output::SaveAs);
         break;
     case LongCaptureKeyAction::Pin:
         exportTo(Output::Pin);

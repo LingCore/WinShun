@@ -365,6 +365,7 @@ int runLongCapture(const QStringList& args)
     int givenBack = 0; // a capture's end trims the graphics, then (--idle) lets go of them
     callbacks.graphicsReleased = [&] { ++givenBack; };
     Capture capture(&engine, std::move(callbacks));
+    capture.setSaveDirect(args.contains(u"--save"_s)); // a save folder chosen (saveFolder above), as for 保存
     // --idle, --again (GitHub #791): what a capture keeps for the next one,
     // given back after 2 minutes of none, goes after 0.2 s here: while this
     // long capture runs, and (--again) between one before it and this one.
@@ -682,11 +683,24 @@ int runLongCapture(const QStringList& args)
     // another program's. The picker must come up in front; it is answered
     // from a thread of its own, the GUI thread waiting in the picker's loop:
     // a file name typed in and Save, or Cancel (the picture kept for editing).
+    // --by-key: the save key (Ctrl+S) pressed instead of a button: with
+    // --save-as no save folder is chosen and it must ask as 另存为… does; with
+    // --save one is, and it must save straight into it (#194, as the capture).
     const bool saveAs = args.contains(u"--save-as"_s);
+    const bool byKey = args.contains(u"--by-key"_s);
     const bool dialogCancelled = saveAs && args.contains(u"--dialog-cancelled"_s);
     const QString savedAs = QDir::toNativeSeparators(out.filePath(u"saved-as.png"_s));
     struct Answer { std::atomic_bool asked {false}; std::atomic_bool inFront {false}; } answer;
     std::jthread answering;
+    const auto pressSaveKey = [] {
+        INPUT keys[4] {};
+        for (INPUT& key : keys)
+            key.type = INPUT_KEYBOARD;
+        keys[0].ki.wVk = keys[3].ki.wVk = VK_CONTROL;
+        keys[1].ki.wVk = keys[2].ki.wVk = 'S';
+        keys[2].ki.dwFlags = keys[3].ki.dwFlags = KEYEVENTF_KEYUP;
+        ::SendInput(4, keys, sizeof(INPUT));
+    };
     const auto saveAsForReal = [&] {
         auto* button = panel->findChild<QQuickItem*>(u"longCaptureSaveAs"_s);
         if (!button) { check(false, "missing 另存为… button"); return; }
@@ -695,18 +709,20 @@ int runLongCapture(const QStringList& args)
         if (taskbar)
             ::SetForegroundWindow(taskbar);
         pump(100);
-        check(taskbar && ::GetForegroundWindow() == taskbar, "the taskbar must have the keys before 另存为… is clicked");
-        const QPointF middle = button->mapToScene(QPointF(button->width() / 2, button->height() / 2)) * panel->devicePixelRatio();
-        POINT at {LONG(middle.x()), LONG(middle.y())};
-        ::ClientToScreen(reinterpret_cast<HWND>(panel->winId()), &at);
-        POINT was {};
-        ::GetCursorPos(&was);
-        ::SetCursorPos(at.x, at.y);
-        pump(150);
-        if (::WindowFromPoint(at) != reinterpret_cast<HWND>(panel->winId())) {
-            ::SetCursorPos(was.x, was.y);
-            check(false, "the pointer must be on the strip to click 另存为…");
-            return;
+        check(taskbar && ::GetForegroundWindow() == taskbar, "the taskbar must have the keys before 另存为… is asked for");
+        POINT at {}, was {};
+        if (!byKey) {
+            const QPointF middle = button->mapToScene(QPointF(button->width() / 2, button->height() / 2)) * panel->devicePixelRatio();
+            at = {LONG(middle.x()), LONG(middle.y())};
+            ::ClientToScreen(reinterpret_cast<HWND>(panel->winId()), &at);
+            ::GetCursorPos(&was);
+            ::SetCursorPos(at.x, at.y);
+            pump(150);
+            if (::WindowFromPoint(at) != reinterpret_cast<HWND>(panel->winId())) {
+                ::SetCursorPos(was.x, was.y);
+                check(false, "the pointer must be on the strip to click 另存为…");
+                return;
+            }
         }
         answering = std::jthread([&answer, savedAs, dialogCancelled](std::stop_token stop) {
             for (int i = 0; i < 1500 && !stop.stop_requested(); ++i, ::Sleep(10)) {
@@ -743,6 +759,10 @@ int runLongCapture(const QStringList& args)
                 return;
             }
         });
+        if (byKey) {
+            pressSaveKey();
+            return;
+        }
         INPUT clicks[2] {};
         clicks[0].type = clicks[1].type = INPUT_MOUSE;
         clicks[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
@@ -939,7 +959,10 @@ int runLongCapture(const QStringList& args)
         else {
             if (!up && !both && !cutting) move(1560, 20);
             if (args.contains(u"--copy"_s)) clickAction("longCaptureCopy");
-            else if (args.contains(u"--save"_s)) clickAction("longCaptureSave");
+            else if (args.contains(u"--save"_s)) {
+                if (byKey) pressSaveKey();
+                else clickAction("longCaptureSave");
+            }
             else if (args.contains(u"--pin"_s)) clickAction("longCapturePin");
             else if (saveAs) saveAsForReal();
             else clickAction("longCaptureDone");

@@ -2506,8 +2506,16 @@ LongCapture& Capture::longCapture()
         hooks.graphicsReleased = m_callbacks.graphicsReleased;
         m_long = std::make_unique<LongCapture>(m_engine, std::move(hooks));
         m_long->setKeys(m_keys);
+        m_long->setSaveDirect(m_session.saveDirect());
     }
     return *m_long;
+}
+
+void Capture::setSaveDirect(bool on)
+{
+    m_session.setSaveDirect(on);
+    if (m_long)
+        m_long->setSaveDirect(on);
 }
 
 void Capture::captureCursorPatches()
