@@ -208,6 +208,13 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.99.16**
+
+- 🧩 **拼图**（截图与录屏 1.2.0，#802）：截图时按 `Alt+D`，几张截图、贴图拼成一张，竖着排、横着排、留白和背景都能调，再复制、保存或贴图。
+- 💾 **长截图可以另存为**；🔔 **插件有新版本，不打开设置也能知道**，托盘图标上有小红点；🔗 刚复制的长链接也能填进搜索框（#171）；关机被取消后插件不再被停用。
+
+详见 [0.99.16 发布说明](docs/release-notes/v0.99.16.md)。
+
 **0.99.15**
 
 - ✂️ **长截图滚过头了，点“截到这里”**（截图与录屏 1.1.99）：往回滚到想要的结尾，点一下就去掉多出来的那段，鼠标停在按钮上时预览里先压暗给你看。
@@ -226,15 +233,7 @@ winget install LingCore.WinShun
 - 🎄 **节日主题切换更顺**：圣诞、春节完整主题下切换搜索范围不再闪灰，抖动也少了很多，其他主题的展开动画同样更整齐；🔳 **截图工具条的二维码按钮有码才出现**（截图与录屏 1.1.98），斜的、小的码也能认出来。
 - 🧠 **图标缓存更合理**（#798）：按真实大小计算，同样的内存能多留不少图标；截图结束后不再留着整屏画面（约 16 MB）。
 
-详见 [0.99.13 发布说明](docs/release-notes/v0.99.13.md)。
-
-**0.99.12**
-
-- 🎨 **截图标注可调透明度、工具条支持默认收起第二行、长截图新增改选区与编辑入口**（#793、#794、#796，截图与录屏 1.1.97）；⌨️ **空格预览与搜索框预览支持键盘滚动、翻页与图片缩放**（#795）。
-- ⚡ **启动提速与任务栏搜索框轻量化**：多线程预读文件、粗体字不再遍历系统字体，任务栏搜索框改由 CPU 绘制不再占 Direct3D 设备；搜索超限时中途早停（#797），截图闲置后首帧更快。
-- 💴 **数字金额转人民币财务大写**（内置计算器、鼠标手势 2.12.5）；🎄 新增圣诞与春节限时节日彩蛋（按日期自动生效、节后恢复，可随时关闭）。
-
-详见 [0.99.12 发布说明](docs/release-notes/v0.99.12.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.99.13 发布说明](docs/release-notes/v0.99.13.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -496,6 +495,13 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.99.16**
+
+- 🧩 **Collage** (Screenshot and recording 1.2.0, #802): press `Alt+D` in a capture to lay several screenshots and pins out as one picture, down or across, with the space and background you like, then copy, save or pin it.
+- 💾 **Save as for long screenshots**; 🔔 **plugin updates noticed without opening the settings**, with the dot on the tray icon; 🔗 a long link just copied fills the search box too (#171); a shutdown called off no longer leaves plugins turned off.
+
+See the [0.99.16 release notes](docs/release-notes/v0.99.16.md).
+
 **0.99.15**
 
 - ✂️ **Scrolled too far in a long screenshot? Cut here** (Screenshot and recording 1.1.99): scroll back to where it should end and one click drops the extra; with the pointer on the button the preview darkens it first.
@@ -514,15 +520,7 @@ See the [0.99.14 release notes](docs/release-notes/v0.99.14.md).
 - 🎄 **Smoother holiday themes**: switching the search scope in the full Christmas and Spring Festival themes no longer flashes grey and shakes far less, and the motion is tidier in every theme; 🔳 **the screenshot toolbar has its QR button only when the selection holds a code** (Screenshot and recording 1.1.98), turned and small ones included.
 - 🧠 **A fairer icon cache** (#798): it counts what icons really take, so the same memory keeps more of them; a finished capture no longer keeps the whole screen's picture (about 16 MB).
 
-See the [0.99.13 release notes](docs/release-notes/v0.99.13.md).
-
-**0.99.12**
-
-- 🎨 **Adjustable opacity for screenshot markup, optional collapsed second toolbar row, and Reselect / Edit in long screenshots** (#793, #794, #796; Screenshot and recording 1.1.97); ⌨️ **keyboard scrolling, paging and picture zoom in Space and launcher previews** (#795).
-- ⚡ **Faster startup and lighter taskbar search box**: parallel file read-ahead, bold text no longer opens every installed font, and the taskbar search box draws on the CPU without holding a Direct3D device; mid-pass early stop for dense name searches (#797) and faster capture wake-up after idle.
-- 💴 **Chinese financial uppercase RMB** (built-in calculator; Mouse gestures 2.12.5); 🎄 seasonal holiday touch for Christmas and Spring Festival (automatic by date, restores afterwards, can be turned off anytime).
-
-See the [0.99.12 release notes](docs/release-notes/v0.99.12.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.99.13 release notes](docs/release-notes/v0.99.13.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
