@@ -77,6 +77,10 @@ class LongCapture : public QObject {
     Q_PROPERTY(bool hasPreview READ hasPreview NOTIFY previewChanged FINAL)
     Q_PROPERTY(QSize previewSize READ previewSize NOTIFY previewChanged FINAL) // device px
     Q_PROPERTY(QSize previewBox READ previewBox NOTIFY changed FINAL) // logical px: portrait for vertical, landscape for horizontal
+    // 截到这里: the rows it takes off (0: none, it is not offered), and where
+    // they are in the preview (device px).
+    Q_PROPERTY(int pastView READ pastView NOTIFY changed FINAL)
+    Q_PROPERTY(QRect cutShade READ cutShade NOTIFY changed FINAL)
 
 public:
     enum class Status {
@@ -134,7 +138,13 @@ public:
     bool hasPreview() const { return !m_preview.isNull(); }
     QSize previewSize() const { return m_preview.size(); }
     QSize previewBox() const;
+    int pastView() const { return m_past; }
+    QRect cutShade() const { return m_cutShade; }
 
+    // 截到这里: scrolled too far and back, the end grown last goes back to what
+    // the region shows now (ScrollStitcher::cutAtView). Offered while it
+    // shows what was captured already (Status::Behind).
+    Q_INVOKABLE void cutHere();
     Q_INVOKABLE void finish(); // 编辑 (it opens in the editing window), Enter, the capture hotkey
     Q_INVOKABLE void exportTo(Output output); // the toolbar's copy, save and pin
     Q_INVOKABLE void cancel(); // 取消, Esc
@@ -203,6 +213,8 @@ private:
     bool m_horizontalChosen = false; // the panel's, for the next run; a turn the engine saw is that run's
     Hint m_hint = Hint::None;
     bool m_partial = false;
+    int m_past = 0;
+    QRect m_cutShade;
     QImage m_preview;
     QTimer m_panelTimer; // fallback timer to reveal panel after kPanelLateMs; stopped on cancel/wrapUp
 };

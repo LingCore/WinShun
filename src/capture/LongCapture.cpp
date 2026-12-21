@@ -114,6 +114,24 @@ LongCapture::Hint hintFromLadder(ScrollLadder::Hint h, bool fallbackAuto)
     return fallbackAuto ? LongCapture::Hint::Auto : LongCapture::Hint::Manual;
 }
 
+// What 截到这里 takes off, in the preview (device px): the preview is the
+// end it cuts, the frame's width (sideways: its height) scaled to the box.
+// The bar that stays at that end (`band` rows: a footer, a header) stays.
+QRect shadeOf(const QImage& preview, QSize region, bool horizontal, int past, int band, bool atStart)
+{
+    if (past <= 0 || preview.isNull() || region.isEmpty())
+        return {};
+    const QSize size = preview.size();
+    const double scale = horizontal ? double(size.height()) / region.height() : double(size.width()) / region.width();
+    const int length = horizontal ? size.width() : size.height();
+    const int from = std::min(length, qRound(band * scale)); // both counted from the end cut
+    const int to = std::min(length, std::max(from + 1, qRound((band + past) * scale)));
+    if (to <= from)
+        return {};
+    const int start = atStart ? from : length - to;
+    return horizontal ? QRect(start, 0, to - from, size.height()) : QRect(0, start, size.width(), to - from);
+}
+
 } // namespace
 
 // ---- the border: four layered strips just outside the region ----------------
@@ -249,6 +267,7 @@ struct LongCapture::Run {
     std::atomic<int> speed {int(Speed::Normal)};
     std::atomic<bool> horizontal {false}; // the panel's 横向
     std::atomic<bool> turned {false}; // the panel turned it: the engine starts again
+    std::atomic<bool> cut {false}; // 截到这里
     std::mutex mutex; // guards diag, ownRects, ownRectsSeq
     ScrollDiagnostics diag;
     std::vector<QRect> ownRects; // visible screen rects of panel & preview
@@ -264,6 +283,9 @@ struct LongCapture::Update {
     bool canAuto = true;
     bool horizontal = false;
     Hint hint = Hint::None;
+    int past = 0; // what 截到这里 would take off
+    int pastBand = 0; // the bar that stays at that end
+    bool pastAtStart = false;
     QImage preview; // null: as it was
 };
 
@@ -643,6 +665,14 @@ void LongCapture::dumpPanel()
     }
 }
 
+void LongCapture::cutHere()
+{
+    if (!m_run || m_run->stop || m_past <= 0)
+        return;
+    qInfo().noquote() << u"Long screenshot: cut here, %1 px past the view"_s.arg(m_past);
+    m_run->cut = true;
+}
+
 void LongCapture::finish()
 {
     if (!m_run || m_run->stop)
@@ -707,11 +737,13 @@ void LongCapture::apply(const Update& u)
     if (u.hint != m_hint)
         qInfo().noquote() << "Long screenshot:" << QMetaEnum::fromType<Hint>().valueToKey(int(u.hint));
     m_hint = u.hint;
-    emit changed();
-    if (!u.preview.isNull()) {
+    m_past = u.past;
+    if (!u.preview.isNull())
         m_preview = u.preview;
+    m_cutShade = shadeOf(m_preview, m_run->region.size(), m_horizontal, m_past, u.pastBand, u.pastAtStart);
+    emit changed();
+    if (!u.preview.isNull())
         emit previewChanged();
-    }
 }
 
 void LongCapture::wrapUp()
@@ -723,6 +755,8 @@ void LongCapture::wrapUp()
         m_panel->hide();
     m_panelTimer.stop();
     m_preview = QImage();
+    m_past = 0;
+    m_cutShade = QRect();
     emit previewChanged();
     // Both windows release their scene graphs after the idle interval.
     if (!m_run)
@@ -877,6 +911,9 @@ void LongCapture::engine(Run& r)
             u.canAuto = !stitcher->full() && !elevated && autoEngine.canAutoScroll();
             u.horizontal = sideways;
             u.hint = told;
+            u.past = shown == Status::Behind ? stitcher->pastView() : 0;
+            u.pastAtStart = stitcher->previewAtStart();
+            u.pastBand = u.pastAtStart ? stitcher->fixedTop() : stitcher->fixedBottom();
             const qint64 now = clock.elapsed();
             if (stitcher->frames() != previewFrames && now - lastPreview >= kPreviewEveryMs) {
                 u.preview = stitcher->preview(currentPreviewBox());
@@ -884,7 +921,8 @@ void LongCapture::engine(Run& r)
                 lastPreview = now;
             }
             const bool same = everPosted && u.status == posted.status && u.height == posted.height && u.partial == posted.partial
-                && u.canAuto == posted.canAuto && u.horizontal == posted.horizontal && u.hint == posted.hint;
+                && u.canAuto == posted.canAuto && u.horizontal == posted.horizontal && u.hint == posted.hint
+                && u.past == posted.past && u.pastBand == posted.pastBand && u.pastAtStart == posted.pastAtStart;
             if (same && u.preview.isNull())
                 return;
             posted = u;
@@ -1062,6 +1100,22 @@ void LongCapture::engine(Run& r)
                         autoActive = false;
                     }
                     told = elevated ? Hint::Elevated : (autoActive ? Hint::Auto : Hint::Manual);
+                    publish();
+                    continue;
+                }
+
+                // 截到这里: at the end now, the preview shows it at once.
+                if (r.cut.exchange(false)) {
+                    const bool atStart = stitcher->previewAtStart();
+                    if (const int gone = stitcher->cutAtView()) {
+                        log(u"cut here: %1 px off the %2"_s.arg(gone).arg(atStart ? u"start"_s : u"end"_s));
+                        shown = extended() ? Status::Stitching : Status::Waiting;
+                        behindTravel = 0;
+                        previewFrames = -1;
+                        lastPreview = clock.elapsed() - kPreviewEveryMs;
+                    } else {
+                        log(u"cut here: nothing past the view by then"_s);
+                    }
                     publish();
                     continue;
                 }

@@ -368,6 +368,20 @@ std::vector<int> pagePositions()
         2210, 2380, 2380, 2550, 2616, 2676, 2616, 2616};
 }
 
+// The page scrolled from `nearest` to `farthest`: its header, the body's
+// rows shown on the way, its footer.
+QImage pageBetween(const Page& p, int nearest, int farthest)
+{
+    const int rows = farthest - nearest + kViewport;
+    QImage expected(kWidth, kHeader + rows + kFooter, QImage::Format_RGB32);
+    for (int y = 0; y < expected.height(); ++y) {
+        const QImage& source = y < kHeader ? p.header : y < kHeader + rows ? p.body : p.footer;
+        const int row = y < kHeader ? y : y < kHeader + rows ? nearest + y - kHeader : y - kHeader - rows;
+        std::memcpy(expected.scanLine(y), source.constScanLine(row), size_t(kWidth) * 4);
+    }
+    return expected;
+}
+
 } // namespace
 
 class TestStitch : public QObject {
@@ -593,6 +607,73 @@ private slots:
         QCOMPARE(stitcher.height(), 0);
         QCOMPARE(stitcher.add(p.frame(0)).state, ScrollStitcher::State::Appended);
         QCOMPARE(stitcher.result(), p.frame(0));
+    }
+
+    // 截到这里: scrolled too far and back, the end goes back to what the
+    // region shows, its footer as it is there; scrolled on, it grows again
+    // from there. Of two ends grown, the one grown last; nothing while it is
+    // not known where the page is.
+    void cutPastTheView()
+    {
+        Page p;
+        p.withButton = false;
+        ScrollStitcher stitcher(QSize(kWidth, kFrame), {}, {kIgnoreRight});
+        for (int position : {0, 160, 330, 500, 670, 840, 1005, 1170, 1330, 1490})
+            QCOMPARE(stitcher.add(p.frame(position)).state, ScrollStitcher::State::Appended);
+        QCOMPARE(stitcher.pastView(), 0); // at the end
+        for (int position : {1330, 1170, 1000})
+            QCOMPARE(stitcher.add(p.frame(position)).state, ScrollStitcher::State::Behind);
+        QVERIFY(!stitcher.previewAtStart());
+        QCOMPARE(stitcher.pastView(), 490);
+        QCOMPARE(stitcher.cutAtView(), 490);
+        QCOMPARE(stitcher.pastView(), 0);
+        QCOMPARE(stitcher.height(), kFrame + 1000);
+        QCOMPARE(stitcher.result(), pageBetween(p, 0, 1000));
+        QCOMPARE(stitcher.preview(QSize(kWidth, 120)), pageBetween(p, 0, 1000).copy(0, kFrame + 1000 - 120, kWidth, 120));
+        QCOMPARE(stitcher.add(p.frame(1000)).state, ScrollStitcher::State::Unchanged);
+        for (int position : {1170, 1340}) {
+            const auto step = stitcher.add(p.frame(position));
+            QCOMPARE(step.state, ScrollStitcher::State::Appended);
+            QCOMPARE(step.height, kFrame + position);
+        }
+        QCOMPARE(stitcher.result(), pageBetween(p, 0, 1340));
+
+        QCOMPARE(stitcher.add(p.frame(1170)).state, ScrollStitcher::State::Behind);
+        QCOMPARE(stitcher.add(p.frame(2400)).state, ScrollStitcher::State::Lost);
+        QCOMPARE(stitcher.pastView(), 0);
+        QCOMPARE(stitcher.cutAtView(), 0);
+        QCOMPARE(stitcher.result(), pageBetween(p, 0, 1340));
+        QCOMPARE(stitcher.add(p.frame(1170)).state, ScrollStitcher::State::Unchanged);
+        QCOMPARE(stitcher.pastView(), 170);
+
+        ScrollStitcher both(QSize(kWidth, kFrame), {}, {kIgnoreRight});
+        for (int position : {1280, 1120, 960, 1120, 1280, 1440, 1600, 1760, 1600, 1440})
+            both.add(p.frame(position));
+        QCOMPARE(both.result(), pageBetween(p, 960, 1760));
+        QVERIFY(!both.previewAtStart());
+        QCOMPARE(both.cutAtView(), 320);
+        QCOMPARE(both.result(), pageBetween(p, 960, 1440));
+    }
+
+    // The same grown upwards (a chat read back from its end): the start goes,
+    // the header as the region shows it.
+    void cutPastTheViewUpwards()
+    {
+        Page p;
+        p.withButton = false;
+        ScrollStitcher stitcher(QSize(kWidth, kFrame), {}, {kIgnoreRight});
+        const int bottom = kBody - kViewport;
+        for (int position : {bottom, 2456, 2296, 2136, 1976, 1816, 1656, 1496})
+            QCOMPARE(stitcher.add(p.frame(position)).state, ScrollStitcher::State::Appended);
+        for (int position : {1656, 1816})
+            QCOMPARE(stitcher.add(p.frame(position)).state, ScrollStitcher::State::Behind);
+        QVERIFY(stitcher.previewAtStart());
+        QCOMPARE(stitcher.cutAtView(), 320);
+        QCOMPARE(stitcher.result(), pageBetween(p, 1816, bottom));
+        QCOMPARE(stitcher.preview(QSize(kWidth, 120)), pageBetween(p, 1816, bottom).copy(0, 0, kWidth, 120));
+        for (int position : {1656, 1496})
+            QCOMPARE(stitcher.add(p.frame(position)).state, ScrollStitcher::State::Appended);
+        QCOMPARE(stitcher.result(), pageBetween(p, 1496, bottom));
     }
 
     void signedBlockEdgesAndLostRecovery()

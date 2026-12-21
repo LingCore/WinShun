@@ -95,6 +95,16 @@ public:
     QImage result() const;
     // The end most recently extended, scaled to `box`'s width (horizontal: its height).
     QImage preview(QSize box) const;
+    // That end is the result's start (grown upwards, or to the left).
+    bool previewAtStart() const { return m_previewTop; }
+    // 截到这里, for a page scrolled too far and back: the rows of that end
+    // past the frame last stitched, what the region shows now. 0 when that
+    // frame is at the end, or where it is not known (lost, at the limit).
+    int pastView() const;
+    // Those rows go: the result ends (or starts) with that frame as it is,
+    // its footer (header) included. Scrolled on, it grows again from there.
+    // The rows taken off.
+    int cutAtView();
     // Gives the memory back (the result was taken); add() starts over.
     void release();
     // Rows at the frame's top that a window of ours stood over after the

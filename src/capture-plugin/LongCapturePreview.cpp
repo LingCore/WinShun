@@ -780,6 +780,64 @@ int runLongCapture(const QStringList& args)
         } else {
             for (int y = 120; y <= 1440; y += 120) move(y);
         }
+        // --cut: scrolled too far and back, 截到这里 under a real pointer: it
+        // says what it does and the preview shades that, then the picture
+        // ends (with --up: starts) with what the region shows.
+        const bool cutting = args.contains(u"--cut"_s) && !both;
+        if (cutting) {
+            const int back = up ? 360 : 960;
+            const int past = qRound((up ? back - nearest : farthest - back) * dpr);
+            for (int y = up ? nearest + 120 : farthest - 120; up ? y <= back : y >= back; y += up ? 120 : -120) {
+                fixture->setProperty("scrollY", y);
+                pump(150);
+            }
+            for (int i = 0; i < 200 && controller->pastView() == 0; ++i) pump(10);
+            qInfo("long capture: %d px past the view, %d expected", controller->pastView(), past);
+            check(controller->pastView() == past, "截到这里 must be offered with what lies past the view");
+            auto* button = panel->findChild<QQuickItem*>(u"longCaptureCut"_s);
+            if (!button || !button->isVisible()) { qWarning("long capture: no 截到这里 button"); return 3; }
+            panel->grabWindow().save(out.filePath(u"cut-strip.png"_s));
+            const QPointF middle = button->mapToScene(QPointF(button->width() / 2, button->height() / 2)) * panel->devicePixelRatio();
+            POINT at {LONG(middle.x()), LONG(middle.y())};
+            ::ClientToScreen(reinterpret_cast<HWND>(panel->winId()), &at);
+            POINT was {};
+            ::GetCursorPos(&was);
+            ::SetCursorPos(at.x, at.y);
+            pump(200);
+            const auto* words = stripHint(panel);
+            check(words && words->property("text") == panel->property("cutHint"), "what 截到这里 does must be said while the pointer is on it");
+            // What goes, not the bar at that end: it stays (the footer, or --up the header).
+            const auto* shade = preview ? preview->findChild<QQuickItem*>(u"longCaptureCutShade"_s) : nullptr;
+            const auto* picture = preview ? preview->findChild<QQuickItem*>(u"longCapturePreviewImage"_s) : nullptr;
+            const QSize shown = controller->previewSize();
+            const double scale = sideways ? double(shown.height()) / region.height() : double(shown.width()) / region.width();
+            const int length = sideways ? shown.width() : shown.height();
+            const int from = qRound(qRound((up ? header : footer) * dpr) * scale);
+            const int to = std::min(length, qRound((qRound((up ? header : footer) * dpr) + past) * scale));
+            const double wantedFrom = (up ? from : length - to) / dpr, wantedLength = (to - from) / dpr;
+            const double shadedFrom = shade && picture ? (sideways ? shade->x() - picture->x() : shade->y() - picture->y()) : -1;
+            const double shaded = shade ? (sideways ? shade->width() : shade->height()) : 0;
+            qInfo("long capture: %.1f px shaded in the preview from %.1f, %.1f from %.1f expected", shaded, shadedFrom, wantedLength, wantedFrom);
+            check(shade && picture && shade->isVisible() && std::abs(shaded - wantedLength) < 0.01 && std::abs(shadedFrom - wantedFrom) < 0.01,
+                "the preview must shade what 截到这里 takes off, the bar at that end left as it is");
+            panel->grabWindow().save(out.filePath(u"cut-hover-strip.png"_s));
+            if (preview) preview->grabWindow().save(out.filePath(u"cut-hover-preview.png"_s));
+            INPUT clicks[2] {};
+            clicks[0].type = clicks[1].type = INPUT_MOUSE;
+            clicks[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+            clicks[1].mi.dwFlags = MOUSEEVENTF_LEFTUP;
+            const int before = controller->pictureHeight();
+            ::SendInput(2, clicks, sizeof(INPUT));
+            for (int i = 0; i < 200 && controller->pictureHeight() != before - past; ++i) pump(10);
+            pump(150);
+            ::SetCursorPos(was.x, was.y);
+            pump(100);
+            qInfo("long capture: cut from %d to %d px", before, controller->pictureHeight());
+            check(controller->pictureHeight() == before - past && controller->pastView() == 0 && !button->isVisible(),
+                "截到这里 must take off what lay past the view, and go");
+            (up ? nearest : farthest) = back;
+            if (preview) preview->grabWindow().save(out.filePath(u"cut-preview.png"_s));
+        }
         panel->grabWindow().save(out.filePath(u"panel.png"_s));
         if (preview && preview->isVisible()) preview->grabWindow().save(out.filePath(u"preview.png"_s));
         interfacePicture();
@@ -789,7 +847,7 @@ int runLongCapture(const QStringList& args)
         saveDiagnostics(*controller);
         if (args.contains(u"--cancel"_s)) clickAction("longCaptureCancel");
         else {
-            if (!up && !both) move(1560, 20);
+            if (!up && !both && !cutting) move(1560, 20);
             if (args.contains(u"--copy"_s)) clickAction("longCaptureCopy");
             else if (args.contains(u"--save"_s)) clickAction("longCaptureSave");
             else if (args.contains(u"--pin"_s)) clickAction("longCapturePin");

@@ -1480,6 +1480,44 @@ QImage ScrollStitcher::result() const
     return out;
 }
 
+int ScrollStitcher::pastView() const
+{
+    if (!m_prev || m_far.isNull() || m_full || m_lost > 0)
+        return 0;
+    if (m_previewTop)
+        return std::max(0, m_prevOffset - m_nearOffset);
+    const int rows = std::min(m_size.height(), m_nearOffset + limitHeight() - m_prevOffset);
+    return std::max(0, m_farOffset + m_farRows - (m_prevOffset + rows));
+}
+
+// As a bounce is trimmed (add()), at either end: the frame on the screen
+// becomes that end. The canvas keeps the rows past it until they are
+// written over, should the page be scrolled on again.
+int ScrollStitcher::cutAtView()
+{
+    const int gone = pastView();
+    if (gone <= 0)
+        return 0;
+    const int h = m_size.height();
+    const int offset = m_prevOffset;
+    if (m_previewTop) {
+        m_nearOffset = offset;
+        const int to = h - m_bottom - (h - m_top - m_bottom) / 6;
+        write(m_prev->image, offset, 0, to);
+        writeSigs(*m_prev, offset, 0, to);
+        m_farFrom = std::max(m_farFrom, std::min(h - m_bottom, offset + to - m_farOffset));
+        m_nearAnalysis = m_prev;
+    } else {
+        m_far = m_prev->image;
+        m_farOffset = offset;
+        m_farFrom = std::max(m_top, h / 6);
+        m_farRows = std::min(h, m_nearOffset + limitHeight() - offset);
+        writeSigs(*m_prev, offset, m_farFrom, h);
+        m_farAnalysis = m_prev;
+    }
+    return gone;
+}
+
 void ScrollStitcher::setCoveredTop(int rows)
 {
     m_coveredTop = std::clamp(rows, 0, m_size.height() / 4);

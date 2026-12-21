@@ -2672,6 +2672,18 @@
         <source>回到截图界面，选区还在：拖边框改好后重新开始，已截取的部分不保留</source>
         <translation>Go back with this area still selected: drag its edges and start again. The capture so far is discarded</translation>
     </message>
+    <message>
+        <source>滚过头了？停在想要的位置，点“截到这里”去掉多出来的那段</source>
+        <translation>Scrolled too far? Stop where you want it and click “Cut here” to drop the extra part</translation>
+    </message>
+    <message>
+        <source>预览里变暗的那段会去掉，长图以选区里这一屏为界；要找回就再滚过去</source>
+        <translation>The darkened part of the preview is dropped, so the image stops at what the area shows now. To get it back, scroll over it again</translation>
+    </message>
+    <message>
+        <source>截到这里</source>
+        <translation>Cut here</translation>
+    </message>
 </context>
 <context>
     <name>KeyAgainHint</name>

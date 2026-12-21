@@ -2672,6 +2672,18 @@
         <source>回到截图界面，选区还在：拖边框改好后重新开始，已截取的部分不保留</source>
         <translation>Вернуться к захвату с той же областью: перетащите границы и начните заново; снятое не сохранится</translation>
     </message>
+    <message>
+        <source>滚过头了？停在想要的位置，点“截到这里”去掉多出来的那段</source>
+        <translation>Прокрутили лишнее? Остановитесь на нужном месте и нажмите «Обрезать здесь»</translation>
+    </message>
+    <message>
+        <source>预览里变暗的那段会去掉，长图以选区里这一屏为界；要找回就再滚过去</source>
+        <translation>Затемнённая часть превью будет убрана: изображение закончится тем, что видно в области сейчас. Чтобы вернуть её, прокрутите туда снова</translation>
+    </message>
+    <message>
+        <source>截到这里</source>
+        <translation>Обрезать здесь</translation>
+    </message>
 </context>
 <context>
     <name>KeyAgainHint</name>

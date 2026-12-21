@@ -2834,7 +2834,7 @@ int runLongPanel(const QStringList& args)
     if (!window) { say(component.errorString()); return 3; }
     showOffScreen(window);
     settle(window);
-    const QQuickItem* words = visualItem(window->contentItem(), u"longCaptureHint"_s);
+    QQuickItem* words = visualItem(window->contentItem(), u"longCaptureHint"_s);
     bool ok = words != nullptr;
     using Hint = LongCapture::Hint;
     const std::pair<QString, QString> hints[] {
@@ -2852,6 +2852,28 @@ int runLongPanel(const QStringList& args)
     };
     for (const auto& [name, text] : hints) {
         window->setProperty("hintText", text);
+        settle(window, 2);
+        const bool cut = !words || words->property("truncated").toBool();
+        say(u"long panel %1: %2 logical px wide, %3 line(s)%4"_s.arg(name).arg(window->width())
+                .arg(words ? words->property("lineCount").toInt() : 0).arg(cut ? u", CUT SHORT: "_s + text : QString()));
+        ok = saveGrab(window, out.filePath(u"long-panel-%1.png"_s.arg(name))) && !cut && ok;
+    }
+    // 截到这里 beside the hint, scrolled too far and back: what it offers,
+    // then what it says while the pointer is on it (put there by hand: no
+    // pointer here). The strip keeps its size.
+    const QSize strip = window->size();
+    window->setProperty("cutOffered", true);
+    settle(window, 2);
+    const QQuickItem* button = visualItem(window->contentItem(), u"longCaptureCut"_s);
+    const bool shown = button && button->isVisible() && words
+        && words->x() + words->width() <= button->x() && button->x() + button->width() <= words->parentItem()->width();
+    if (!shown)
+        say(u"FAIL: long panel: 截到这里 is not shown beside the hint"_s);
+    ok = shown && window->size() == strip && ok;
+    for (const auto& [name, text] : {std::pair {u"cut"_s, window->property("cutOffer").toString()},
+             std::pair {u"cut-hover"_s, window->property("cutHint").toString()}}) {
+        if (words)
+            words->setProperty("text", text);
         settle(window, 2);
         const bool cut = !words || words->property("truncated").toBool();
         say(u"long panel %1: %2 logical px wide, %3 line(s)%4"_s.arg(name).arg(window->width())
