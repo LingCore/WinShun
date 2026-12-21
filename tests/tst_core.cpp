@@ -22496,6 +22496,23 @@ private slots:
         QVERIFY(score(u"ai"_s, connect) > 0); // a word
         QVERIFY(score(u"mc"_s, connect) > 0); // the start of one
         QCOMPARE(score(u"cp"_s, connect), -1); // not the end of MCP
+        // The word itself before a word it only starts, wherever each stands: in Russian the row
+        // is "Команда ws", and the WSL folders' "Сетевые и WSL папки" came first (both "a word
+        // starts so"), on a page before it.
+        Fields wsRussian;
+        wsRussian.title = u"Команда ws"_s;
+        Fields wslRussian;
+        wslRussian.title = u"Сетевые и WSL папки"_s;
+        QVERIFY(score(u"ws"_s, wsRussian) > score(u"ws"_s, wslRussian));
+        Fields wslChinese;
+        wslChinese.title = u"WSL 文件夹"_s;
+        QVERIFY(score(u"ws"_s, wsRow) > score(u"ws"_s, wslChinese)); // both start the title
+        QVERIFY(score(u"wsl"_s, wslRussian) > score(u"ws"_s, wslRussian));
+        // Still under a title that starts so, and that under the whole of one.
+        Fields wsAlone;
+        wsAlone.title = u"ws"_s;
+        QVERIFY(score(u"ws"_s, wslChinese) > score(u"ws"_s, wsRussian));
+        QVERIFY(score(u"ws"_s, wsAlone) > score(u"ws"_s, wsRow));
         // Three letters and more are found in the middle of a word still.
         QVERIFY(score(u"dows"_s, windows) > 0);
         QVERIFY(score(u"ndo"_s, windows) > 0);
