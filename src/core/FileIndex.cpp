@@ -730,9 +730,9 @@ std::size_t FileIndex::compact(bool always, const std::function<void(const Renum
         loseChanges(); // by old ids too
     trimCaches();
     m_generation.fetch_add(1, std::memory_order_release);
-    bumpVersion(m_topologyVersion);
-    bumpVersion(m_structureVersion);
-    bumpVersion(m_sizeVersion);
+    bumpTopology();
+    bumpStructure();
+    bumpSize();
     if (renumbered)
         renumbered([&](EntryId id) { return id < oldCount ? renumber(id) : kNoEntry; });
     return oldCount - live;
@@ -897,12 +897,30 @@ EntryId FileIndex::addStored(EntryId parent, std::uint32_t nameOffset, std::uint
         if (!e.isDir())
             noteChanged(id);
     }
-    m_live.fetch_add(1, std::memory_order_relaxed);
-    bumpVersion(m_topologyVersion);
+    if (m_bulkDepth > 0)
+        ++m_bulkLive;
+    else
+        m_live.fetch_add(1, std::memory_order_relaxed);
+    bumpTopology();
     if (e.isDir())
-        bumpVersion(m_structureVersion);
-    bumpVersion(m_sizeVersion);
+        bumpStructure();
+    bumpSize();
     return id;
+}
+
+void FileIndex::endBulk() noexcept
+{
+    if (--m_bulkDepth != 0)
+        return;
+    m_live.fetch_add(m_bulkLive, std::memory_order_relaxed);
+    m_bulkLive = 0;
+    if (m_bulkTopology)
+        bumpVersion(m_topologyVersion);
+    if (m_bulkStructure)
+        bumpVersion(m_structureVersion);
+    if (m_bulkSize)
+        bumpVersion(m_sizeVersion);
+    m_bulkTopology = m_bulkStructure = m_bulkSize = false;
 }
 
 std::size_t FileIndex::remove(EntryId id)
@@ -934,10 +952,10 @@ std::size_t FileIndex::remove(EntryId id)
             stack.push_back(c);
     }
     m_live.fetch_sub(removed, std::memory_order_relaxed);
-    bumpVersion(m_topologyVersion);
+    bumpTopology();
     if (wasDir)
-        bumpVersion(m_structureVersion);
-    bumpVersion(m_sizeVersion);
+        bumpStructure();
+    bumpSize();
     return removed;
 }
 
@@ -970,11 +988,11 @@ bool FileIndex::move(EntryId id, EntryId newParent, std::string_view newName)
         e.flags = static_cast<std::uint8_t>((e.flags & ~EntryFlag::Han) | hanFlag(*this, offset));
     }
     link(newParent, id); // under the new one
-    bumpVersion(m_topologyVersion);
+    bumpTopology();
     if (wasDir)
-        bumpVersion(m_structureVersion);
+        bumpStructure();
     if (oldParent != newParent)
-        bumpVersion(m_sizeVersion);
+        bumpSize();
     if (nameChanged && m_hasAccel.load(std::memory_order_acquire))
         noteAccelMoved(id);
     return true;
@@ -988,7 +1006,7 @@ void FileIndex::setFlags(EntryId id, std::uint8_t flags)
     const std::uint8_t before = e.flags;
     e.flags = static_cast<std::uint8_t>((e.flags & kOwn) | (flags & ~kOwn));
     if (e.flags != before) {
-        bumpVersion(m_topologyVersion);
+        bumpTopology();
         if (!e.isDir())
             noteChanged(id);
     }
