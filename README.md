@@ -208,6 +208,12 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.99.14**
+
+- ⚡ **切到“应用”不再顿一下**：界面停住的时间从 15–17 毫秒降到 5 毫秒左右，应用图标切走后也留着，下次直接用。
+
+详见 [0.99.14 发布说明](docs/release-notes/v0.99.14.md)。
+
 **0.99.13**
 
 - 🎄 **节日主题切换更顺**：圣诞、春节完整主题下切换搜索范围不再闪灰，抖动也少了很多，其他主题的展开动画同样更整齐；🔳 **截图工具条的二维码按钮有码才出现**（截图与录屏 1.1.98），斜的、小的码也能认出来。
@@ -228,15 +234,7 @@ winget install LingCore.WinShun
 - 📐 **截图标注自动对齐**（截图与录屏 1.1.96）：画框、挪框时靠近别的框就对齐，也会变得一样大，按住 `Alt` 不对齐；✂️ **编辑图片的裁剪标记更显眼**，拖四角或四边就能裁剪。
 - 🛠️ **自定义命令没填工作文件夹时，在程序自己所在的文件夹里运行**，和直接打开它一样；🖥️ **修复空格预览在酷呆桌面 2 的盒子里看错文件**。
 
-详见 [0.99.11 发布说明](docs/release-notes/v0.99.11.md)。
-
-**0.99.10**
-
-- 🎨 **设置里换的界面风格、界面大小和圆角马上用到搜索框**，不用重启；🖼️ **修复截图闲置后再开长截图崩溃**（#791，截图与录屏 1.1.95）；📋 **剪贴板记录远程桌面里复制的内容**（#788、#694）。
-- 🛡️ **文件被杀毒、备份软件占用时不再当成空的**：设置、收藏和贴图不会因此丢失；另修复设置窗口最大化跑到左上角、笔记本休眠后半夜被唤醒（#760）、本地模型“只用 CPU”仍卡在显卡驱动（#733）。
-- 📁 **常用的文件夹排在最前**（#784）；🧰 **截图工具条同类按钮可以合在一起**（#790，默认关）、识别文字宽图上下对照（#779）；记录无痕窗口里的复制（#789，默认关）；文件夹菜单按住 `Ctrl+Shift` 以管理员身份打开终端（#170）。
-
-详见 [0.99.10 发布说明](docs/release-notes/v0.99.10.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.99.11 发布说明](docs/release-notes/v0.99.11.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -498,6 +496,12 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.99.14**
+
+- ⚡ **No pause when you switch to Apps**: the window stops for about 5 ms instead of 15–17 ms, and the app tiles stay when you leave, ready for the next time.
+
+See the [0.99.14 release notes](docs/release-notes/v0.99.14.md).
+
 **0.99.13**
 
 - 🎄 **Smoother holiday themes**: switching the search scope in the full Christmas and Spring Festival themes no longer flashes grey and shakes far less, and the motion is tidier in every theme; 🔳 **the screenshot toolbar has its QR button only when the selection holds a code** (Screenshot and recording 1.1.98), turned and small ones included.
@@ -518,15 +522,7 @@ See the [0.99.12 release notes](docs/release-notes/v0.99.12.md).
 - 📐 **Screenshot marks line up by themselves** (Screenshot and recording 1.1.96): a box drawn or moved near another holds to its edges and takes its size, `Alt` lets go; ✂️ **crop marks that can be seen** on the picture being edited: drag a corner or a side.
 - 🛠️ **A custom command with no working folder runs in its program's own folder**, as when the program itself is opened; 🖥️ **fixed the Space preview showing the wrong file in the boxes of 酷呆桌面 2**.
 
-See the [0.99.11 release notes](docs/release-notes/v0.99.11.md).
-
-**0.99.10**
-
-- 🎨 **Style, interface size and corners chosen in the settings reach the search box at once**, with no restart; 🖼️ **fixed a crash in long screenshots started a while after the last capture** (#791; Screenshot and recording 1.1.95); 📋 **what you copy over Remote Desktop is recorded** (#788, #694).
-- 🛡️ **A file held by antivirus or a backup is no longer taken for an empty one**, which lost settings, favorites and pins; also fixed: the settings window maximizing into the top-left corner, hibernated laptops waking at night (#760), and Local models' “CPU only” stuck in the graphics driver (#733).
-- 📁 **Your folders first in the results** (#784); 🧰 **similar screenshot toolbar buttons in one place** (#790, off by default) and wide pictures above the words read from them (#779); copies from private browser windows (#789, off by default); `Ctrl+Shift` for a terminal as administrator in the folder menu (#170).
-
-See the [0.99.10 release notes](docs/release-notes/v0.99.10.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.99.11 release notes](docs/release-notes/v0.99.11.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
