@@ -4163,6 +4163,18 @@ click here to cancel</translation>
         <translation>Border and shadow</translation>
     </message>
     <message>
+        <source>透明度</source>
+        <translation>Opacity</translation>
+    </message>
+    <message>
+        <source>透明度 %1%</source>
+        <translation>Opacity %1%</translation>
+    </message>
+    <message>
+        <source>按住 Ctrl 滚动滚轮可微调</source>
+        <translation>Hold Ctrl and scroll to fine-tune</translation>
+    </message>
+    <message>
         <source>关闭</source>
         <translation>Close</translation>
     </message>

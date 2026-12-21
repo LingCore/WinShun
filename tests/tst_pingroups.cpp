@@ -328,6 +328,69 @@ private slots:
         manager.closeAll();
         QCoreApplication::processEvents();
     }
+
+    // 透明度 in a pin's menu, where Ctrl+wheel's opacity can be found: the
+    // steps with the pin's own checked, one the wheel put between them too.
+    void pinMenuSetsTheOpacity()
+    {
+        std::vector<ws::shell::MenuItem> lastMenu;
+        QString pick;
+        PinManager::Callbacks cb;
+        cb.popupMenu = [&](HWND, const std::vector<ws::shell::MenuItem>& items, POINT) {
+            lastMenu = items;
+            for (const auto& item : items) {
+                for (const auto& child : item.children) {
+                    if (!pick.isEmpty() && child.text == pick && child.enabled)
+                        return child.id;
+                }
+            }
+            return 0;
+        };
+        PinManager manager(std::move(cb));
+        PinWindow* pin = manager.pin(sampleImage(Qt::blue), {80, 80});
+        QVERIFY(pin != nullptr);
+        const auto open = [&](const QString& choose) {
+            pick = choose;
+            ::SendMessageW(pin->hwnd(), WM_CONTEXTMENU, reinterpret_cast<WPARAM>(pin->hwnd()), MAKELPARAM(100, 100));
+        };
+        const auto opacityMenu = [&]() -> const ws::shell::MenuItem* {
+            const auto at = std::ranges::find(lastMenu, u"ph:drop-half"_s, &ws::shell::MenuItem::glyph);
+            return at == lastMenu.end() ? nullptr : &*at;
+        };
+        const auto steps = [](const ws::shell::MenuItem& menu) {
+            QStringList shown;
+            for (const auto& step : menu.children) {
+                if (step.id)
+                    shown << (step.checked ? u"*"_s : QString()) + step.text;
+            }
+            return shown;
+        };
+
+        open({});
+        const ws::shell::MenuItem* menu = opacityMenu();
+        QVERIFY(menu);
+        QCOMPARE(menu->text, u"透明度"_s);
+        QCOMPARE(steps(*menu), (QStringList {u"*100%"_s, u"80%"_s, u"60%"_s, u"40%"_s, u"20%"_s}));
+        QVERIFY(!menu->children.back().enabled); // the line that tells of Ctrl+wheel
+        QVERIFY(menu->children.back().text.contains(u"Ctrl"_s));
+
+        open(u"60%"_s);
+        QCOMPARE(pin->opacity(), 0.6);
+
+        // A notch of Ctrl+wheel up: 70 %, between two steps, and checked there.
+        ::SendMessageW(pin->hwnd(), WM_MOUSEWHEEL, MAKEWPARAM(MK_CONTROL, WHEEL_DELTA), MAKELPARAM(100, 100));
+        QCOMPARE(pin->opacity(), 0.7);
+        open({});
+        menu = opacityMenu();
+        QVERIFY(menu);
+        QCOMPARE(menu->text, u"透明度 70%"_s);
+        QCOMPARE(steps(*menu), (QStringList {u"100%"_s, u"80%"_s, u"*70%"_s, u"60%"_s, u"40%"_s, u"20%"_s}));
+
+        open(u"100%"_s);
+        QCOMPARE(pin->opacity(), 1.0);
+        manager.closeAll();
+        QCoreApplication::processEvents();
+    }
 };
 
 QTEST_MAIN(PinGroupsTest)

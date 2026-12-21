@@ -155,6 +155,8 @@ public:
     double dpr() const { return m_dpi / 96.0; }
     double zoom() const { return m_zoom; }
     double opacity() const { return m_opacity; }
+    // 10 %–100 %, from Ctrl+wheel or its menu's 透明度; a full pin says the percent beside it.
+    void setOpacity(double opacity);
     bool topmost() const { return m_topmost; }
     bool clickThrough() const { return m_clickThrough; }
     // Taken with the screen capture (copied, it is a screenshot in the

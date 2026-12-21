@@ -4163,6 +4163,18 @@
         <translation>Граница и тень</translation>
     </message>
     <message>
+        <source>透明度</source>
+        <translation>Прозрачность</translation>
+    </message>
+    <message>
+        <source>透明度 %1%</source>
+        <translation>Прозрачность %1%</translation>
+    </message>
+    <message>
+        <source>按住 Ctrl 滚动滚轮可微调</source>
+        <translation>Ctrl+колесо — точная настройка</translation>
+    </message>
+    <message>
         <source>关闭</source>
         <translation>Закрыть</translation>
     </message>
