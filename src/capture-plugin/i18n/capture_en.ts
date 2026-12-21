@@ -1793,8 +1793,8 @@
         <translation>Mouse buttons after a selection</translation>
     </message>
     <message>
-        <source>选好区域后使用以下动作。标注时右键撤回当前笔画，其他鼠标动作暂停；Esc 可取消选区、重新框选。</source>
-        <translation>These actions apply after selection. While annotating, right-click cancels the current stroke and other mouse actions are paused. Esc clears the selection so you can select again.</translation>
+        <source>选好区域后，或鼠标框住窗口时，使用以下动作；还没选区时右键退出截图。标注时右键撤回当前笔画，其他鼠标动作暂停；Esc 可取消选区、重新框选。</source>
+        <translation>These actions apply to a selection, or to the window the pointer frames before one; with nothing selected yet, right-click leaves the capture. While annotating, right-click cancels the current stroke and other mouse actions are paused. Esc clears the selection so you can select again.</translation>
     </message>
     <message>
         <source>识别出的文字可直接复制、送到 Win顺 搜索，或用网页搜索列表中的第一个网站查询。</source>

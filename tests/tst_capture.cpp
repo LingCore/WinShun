@@ -2817,13 +2817,18 @@ private slots:
         (b == Qt::MiddleButton ? actions.middle : b == Qt::BackButton ? actions.back : b == Qt::ForwardButton ? actions.forward : actions.right) = name;
         rig.session.setMouseActions(actions);
         QSignalSpy finished(&rig.session, &CaptureSession::finished);
-        rig.session.pointerPress(0, {50, 50}, b); // no selection yet: the right button steps back, the others nothing
+        // No selection yet: the right button steps back, out of the capture; the
+        // others take what the pointer frames, as Enter does (here the monitor).
+        rig.session.pointerMove(0, {50, 50});
+        rig.session.pointerPress(0, {50, 50}, b);
         rig.session.pointerRelease(0, {50, 50}, b);
-        QCOMPARE(finished.count(), b == Qt::RightButton ? 1 : 0);
-        if (b == Qt::RightButton) { // the capture ended; start again
-            rig.begin();
-            finished.clear();
-        }
+        QCOMPARE(finished.count(), 1);
+        const auto before = b == Qt::RightButton ? CaptureSession::Action::Cancel : CaptureSession::Action(action);
+        QCOMPARE(finished[0][0].value<CaptureSession::Action>(), before);
+        if (before != CaptureSession::Action::Cancel)
+            QCOMPARE(finished[0][2].toRect(), QRect(0, 0, 1000, 800));
+        rig.begin(); // start again
+        finished.clear();
         rig.drag({100, 100}, {299, 299});
         rig.session.pointerPress(0, {150, 150}, b);
         QCOMPARE(finished.count(), 0); // it acts when the same button is let go of on the capture
@@ -3068,6 +3073,51 @@ private slots:
         rig.session.pointerRelease(0, {150, 150}, Qt::BackButton);
         QCOMPARE(finished.count(), 1);
         QCOMPARE(finished[0][0].value<CaptureSession::Action>(), CaptureSession::Action::Save);
+    }
+
+    // Over a window it frames, before any selection, Enter takes that window:
+    // so do the middle and side buttons. A middle button set to 复制并贴图 did
+    // nothing there. The right button still leaves; a quick capture (pin,
+    // copy...) has its own action on the left button's release, no others.
+    void beforeASelectionTheButtonsTakeTheFramedWindow()
+    {
+        using A = CaptureSession::Action;
+        for (Qt::MouseButton b : {Qt::MiddleButton, Qt::BackButton, Qt::ForwardButton, Qt::RightButton}) {
+            Rig rig;
+            rig.tops = {QRect(200, 150, 400, 300)};
+            rig.begin();
+            CaptureSession::MouseActions actions;
+            actions.middle = actions.back = actions.forward = actions.right = u"copypin"_s;
+            rig.session.setMouseActions(actions);
+            QSignalSpy finished(&rig.session, &CaptureSession::finished);
+            rig.session.pointerMove(0, {300, 250});
+            QVERIFY(!rig.session.hasSelection());
+            rig.session.pointerPress(0, {300, 250}, b);
+            if (b == Qt::RightButton) {
+                QCOMPARE(finished.count(), 1);
+                QCOMPARE(finished[0][0].value<A>(), A::Cancel);
+                continue;
+            }
+            QCOMPARE(finished.count(), 0); // on the release, as on a selection
+            rig.session.pointerRelease(0, {300, 250}, b);
+            QCOMPARE(finished.count(), 1);
+            QCOMPARE(finished[0][0].value<A>(), A::CopyPin);
+            QCOMPARE(finished[0][2].toRect(), QRect(200, 150, 400, 300));
+        }
+        {
+            Rig rig;
+            rig.tops = {QRect(200, 150, 400, 300)};
+            rig.session.setQuickMode(CaptureSession::QuickMode::Pin);
+            rig.begin();
+            CaptureSession::MouseActions actions;
+            actions.middle = u"copypin"_s;
+            rig.session.setMouseActions(actions);
+            QSignalSpy finished(&rig.session, &CaptureSession::finished);
+            rig.session.pointerMove(0, {300, 250});
+            rig.session.pointerPress(0, {300, 250}, Qt::MiddleButton);
+            rig.session.pointerRelease(0, {300, 250}, Qt::MiddleButton);
+            QCOMPARE(finished.count(), 0);
+        }
     }
 
     // ---- stage 7 -----------------------------------------------------------------------------

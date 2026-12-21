@@ -718,7 +718,7 @@ private:
     static QStringList toolbarRowsOf(const toolbar::Rows& buttons);
     void refreshToolbarRows();
     void refreshCodeButton(); // 二维码 is on the toolbar with a code in the selection only; Q reads all the same
-    bool buttonMayAct() const; // a mouse button's action from the settings may run now
+    bool buttonMayAct(Qt::MouseButton button) const; // that button's action from the settings may run now
     void mouseButton(Qt::MouseButton button, int screen, QPoint p); // right, middle, X1, X2
     void perform(MouseAct act);
     void syncAnnotation(); // the model follows the selection
