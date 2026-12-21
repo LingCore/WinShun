@@ -67,6 +67,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJSValue>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QWheelEvent>
@@ -102,6 +103,7 @@
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <numbers>
 
 // Half the time this file takes to compile went into optimizing it, after every edit. On again at the
 // end, where the templates it shares with the rest of the program are made.
@@ -1311,6 +1313,116 @@ int runSettings(const QStringList& args)
             saved = saveGrab(window, out.filePath(u"wsl-bottom.png"_s)) && saved;
         }
         return finish(window, saved);
+    }
+
+    // A file type dragged down two places by its grip (FileTypesSection), on a
+    // page that scrolls: the drag is the row's, not the page's. A page taking
+    // a drag up or down over scrolled instead and left the row where it was.
+    if (args.contains(u"--file-type-drag"_s)) {
+        bool ok = true;
+        const auto check = [&](bool condition, const QString& message) {
+            say((condition ? u"ok: "_s : u"FAILED: "_s) + message);
+            ok = condition && ok;
+        };
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(window->property("resultsPage").toInt())),
+            Q_ARG(QVariant, QVariant(3))); // 结果 › 文件类型
+        window->setWidth(760);
+        window->setHeight(420); // the supported minimum: the page scrolls
+        settle(window, 3);
+        // The handle: the item the DragHandler is in (Repeater rows are in the visual tree only).
+        std::function<QQuickItem*(QQuickItem*, const QString&)> handleOf = [&](QQuickItem* item, const QString& name) -> QQuickItem* {
+            for (QObject* child : item->children())
+                if (child->objectName() == name)
+                    return item;
+            for (QQuickItem* inner : item->childItems())
+                if (QQuickItem* found = handleOf(inner, name))
+                    return found;
+            return nullptr;
+        };
+        const auto nameAt = [&](int row) {
+            QQuickItem* item = visualNamed(window->contentItem(), u"fileTypeRow_%1"_s.arg(row));
+            QVariant data = item ? item->property("modelData") : QVariant();
+            if (data.metaType() == QMetaType::fromType<QJSValue>())
+                data = data.value<QJSValue>().toVariant();
+            return data.toMap().value(u"name"_s).toString();
+        };
+        QQuickItem* grip = handleOf(window->contentItem(), u"fileTypeGrip_0"_s);
+        auto* content = flick ? qvariant_cast<QQuickItem*>(flick->property("contentItem")) : nullptr;
+        if (!grip || !content) {
+            check(false, u"the first file type's handle and the page"_s);
+            return finish(window, false);
+        }
+        // The handle in the middle of the page, room to scroll either way.
+        const qreal handleY = grip->mapToItem(content, QPointF(0, grip->height() / 2)).y();
+        flick->setProperty("contentY", std::clamp(handleY - flick->property("height").toReal() / 2, 1.0,
+                                                  flick->property("contentHeight").toReal() - flick->property("height").toReal() - 1));
+        settle(window, 2);
+        const QString first = nameAt(0);
+        const QString third = nameAt(2);
+        const qreal pageAt = flick->property("contentY").toReal();
+        const QQuickItem* row = visualNamed(window->contentItem(), u"fileTypeRow_0"_s);
+        const qreal down = 2.6 * (row->height() + 6); // past the middle of the third row
+        const QPointF from = grip->mapToScene(QPointF(grip->width() / 2, grip->height() / 2));
+        systemMouse(window, QEvent::MouseMove, from);
+        systemMouse(window, QEvent::MouseButtonPress, from);
+        for (int step = 1; step <= 10; ++step) {
+            systemMouse(window, QEvent::MouseMove, from + QPointF(0, down * step / 10));
+            pump(15);
+        }
+        systemMouse(window, QEvent::MouseButtonRelease, from + QPointF(0, down));
+        settle(window, 3);
+        const qreal pageMoved = flick->property("contentY").toReal() - pageAt;
+        check(qFuzzyIsNull(std::round(pageMoved)), u"the page stayed where it was (moved %1 px)"_s.arg(pageMoved));
+        check(!first.isEmpty() && nameAt(2) == first && nameAt(1) == third,
+            u"%1 went from the first place to the third (%2, %3, %4)"_s.arg(first, nameAt(0), nameAt(1), nameAt(2)));
+        ok = saveGrab(window, out.filePath(u"file-type-drag.png"_s)) && ok;
+        return finish(window, ok);
+    }
+
+    // A key of 结果行按钮 (RowActionsEditor) dragged two places on, the hand
+    // wandering down a little on the way, on a page that scrolls: the key's
+    // drag, not the page's (as with the screenshot settings' toolbar keys).
+    if (args.contains(u"--row-action-drag"_s)) {
+        bool ok = true;
+        const auto check = [&](bool condition, const QString& message) {
+            say((condition ? u"ok: "_s : u"FAILED: "_s) + message);
+            ok = condition && ok;
+        };
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(window->property("resultsPage").toInt())),
+            Q_ARG(QVariant, QVariant(1))); // 结果 › 结果行按钮
+        window->setWidth(760);
+        window->setHeight(420); // the supported minimum: the page scrolls
+        settle(window, 3);
+        const QStringList before = editor->property("rowActions").toStringList();
+        QQuickItem* key = before.isEmpty() ? nullptr : visualNamed(window->contentItem(), u"rowActionKey_"_s + before.first());
+        auto* content = flick ? qvariant_cast<QQuickItem*>(flick->property("contentItem")) : nullptr;
+        if (before.size() < 3 || !key || !content) {
+            check(false, u"three keys shown and the page (%1)"_s.arg(before.join(u',')));
+            return finish(window, false);
+        }
+        const qreal keyY = key->mapToItem(content, QPointF(0, key->height() / 2)).y();
+        flick->setProperty("contentY", std::clamp(keyY - flick->property("height").toReal() / 2, 1.0,
+                                                  flick->property("contentHeight").toReal() - flick->property("height").toReal() - 1));
+        settle(window, 2);
+        const qreal pageAt = flick->property("contentY").toReal();
+        const QPointF from = key->mapToScene(QPointF(key->width() / 2, key->height() / 2));
+        const QQuickItem* third = visualNamed(window->contentItem(), u"rowActionKey_"_s + before.at(2));
+        const QPointF to = third->mapToScene(QPointF(third->width() * 0.75, third->height() / 2));
+        systemMouse(window, QEvent::MouseMove, from);
+        systemMouse(window, QEvent::MouseButtonPress, from);
+        for (int step = 1; step <= 10; ++step) { // down 14 px half way, back up by the end
+            const qreal wander = 14 * std::sin(std::numbers::pi * step / 10);
+            systemMouse(window, QEvent::MouseMove, from + (to - from) * (step / 10.0) + QPointF(0, wander));
+            pump(15);
+        }
+        systemMouse(window, QEvent::MouseButtonRelease, to);
+        settle(window, 3);
+        const QStringList after = editor->property("rowActions").toStringList();
+        const qreal pageMoved = flick->property("contentY").toReal() - pageAt;
+        check(qFuzzyIsNull(std::round(pageMoved)), u"the page stayed where it was (moved %1 px)"_s.arg(pageMoved));
+        check(after.indexOf(before.first()) >= 2, u"%1 went two places on (%2 -> %3)"_s.arg(before.first(), before.join(u','), after.join(u',')));
+        ok = saveGrab(window, out.filePath(u"row-action-drag.png"_s)) && ok;
+        return finish(window, ok);
     }
 
     // GitHub #609: a clipboard history of tens of thousands of entries and

@@ -150,6 +150,9 @@ Window {
         contentWidth: width
         contentHeight: pageLoader.height + 36 + 12
         boundsBehavior: Flickable.StopAtBounds
+        // The wheel, the touchpad, the bar and a finger scroll it, not the mouse dragged:
+        // as Win顺's settings, where a page taking a drag over left a dragged key behind.
+        acceptedButtons: Qt.NoButton
         clip: true
 
         ListWheelScroll {

@@ -274,8 +274,8 @@ Item {
                         if (active)
                             editor.beginDrag(key.button, key.mapFromItem(null, centroid.scenePressPosition),
                                              editor.mapFromItem(null, centroid.scenePosition))
-                        else
-                            editor.endDrag(false)
+                        else // after onCanceled, which comes after this when the drag is called off: put back then
+                            Qt.callLater(editor.endDrag, false)
                     }
                     onCentroidChanged: {
                         if (!active)

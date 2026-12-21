@@ -46,6 +46,9 @@
 //     --command-form and --keys-form (a command of the user's being written, its keys recorded).
 //     --wsl-folders checks WSL folder identity and renders stopped/running
 //     cards; --english and --compact cover translation and minimum size.
+//     --file-type-drag and --row-action-drag: at 760x420, where the page scrolls, a file
+//     type dragged two places down by its grip, a key of 结果行按钮 two places on with the
+//     hand wandering down 14 px; each must land there and the page not move.
 //     The whole settings window (the real SettingsWindow.qml over a real
 //     SettingsEditor, WindowFrame and Updater on a temporary profile): every
 //     page and every tab of it as <folder>\pNN-tT.png, the window as tall

@@ -449,11 +449,17 @@ int runSettings(const QStringList& args)
             drag(u"copy"_s, firstPlace - QPoint(4, 0));
             const bool front = rowsNow().value(0).startsWith(u"copy,"_s) && stored().toolbarOrder == editor.captureToolbarOrder()
                 && editor.captureToolbarHidden() == u"rect"_s; // a drag is no click: nothing switched
-            // 长截图 from the second row up into the first, onto its last place.
+            // 长截图 from the second row up into the first, onto its last place. The
+            // page scrolls (it is longer than the window): the drag is the key's, not
+            // the page's, which would scroll and leave the key half way.
             const QPoint lastPlace = middle(keyOf(rowsNow().value(0).split(u',').last()));
+            QObject* page = window->findChild<QObject*>(u"captureSettingsFlick"_s);
+            const qreal pageAt = page ? page->property("contentY").toReal() : 0;
             drag(u"long"_s, lastPlace + QPoint(20, 0));
+            const qreal pageMoved = page ? page->property("contentY").toReal() - pageAt : 0;
+            say(u"captureToolbarEditor drag up a row: the page moved %1 px"_s.arg(pageMoved));
             const bool lifted = rowsNow().value(0).endsWith(u",long"_s) && !rowsNow().value(1).contains(u"long"_s)
-                && stored().toolbarOrder == editor.captureToolbarOrder();
+                && stored().toolbarOrder == editor.captureToolbarOrder() && qFuzzyIsNull(pageMoved);
             // Where it is drawn is where the settings have it: the first key of the first row at its left end.
             const QPointF copyAt = keyOf(u"copy"_s)->mapToItem(toolbarEditor, QPointF(0, 0));
             const bool drawn = qAbs(copyAt.x() - 4) < 0.5 && qAbs(copyAt.y() - 4) < 0.5;

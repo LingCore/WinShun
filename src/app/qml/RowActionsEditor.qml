@@ -38,6 +38,16 @@ Column {
 
     function onPixel(v) { return Math.round(v * dpr) / dpr }
 
+    // The key dragged let go: to where it was going (back where it was, the drag called off).
+    function drop() {
+        const from = dragFrom
+        const to = dragTo
+        dragFrom = -1
+        dragTo = -1
+        if (from >= 0 && to >= 0 && to !== from)
+            settings.moveRowAction(shown[from], to - from)
+    }
+
     // Where the key dragged would go: before the first of the others that is
     // on a later line than its middle, or on its line and right of it.
     function placeFor(key: Item, dx: real, dy: real): int {
@@ -195,12 +205,8 @@ Column {
                                 editor.dragTo = shownKey.index
                                 return
                             }
-                            const from = editor.dragFrom
-                            const to = editor.dragTo
-                            editor.dragFrom = -1
-                            editor.dragTo = -1
-                            if (from >= 0 && to >= 0 && to !== from)
-                                editor.settings.moveRowAction(shownKey.modelData, to - from)
+                            // After onCanceled, which comes after this when the drag is called off.
+                            Qt.callLater(editor.drop)
                         }
                         onActiveTranslationChanged: {
                             if (active)

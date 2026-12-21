@@ -2280,6 +2280,10 @@ Window {
         contentWidth: width
         contentHeight: page.implicitHeight + 48
         boundsBehavior: Flickable.StopAtBounds
+        // The wheel, the touchpad, the bar and a finger scroll it; the mouse dragged does not:
+        // a key of 结果行按钮 dragged with the hand wandering a little up or down was taken
+        // over, the page scrolled and the key stayed. As Windows' own pages (and Qt's advice).
+        acceptedButtons: Qt.NoButton
         clip: true
         function stopScrolling() {
             wheelScroll.cancel()
