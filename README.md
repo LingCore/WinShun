@@ -208,6 +208,13 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.99.15**
+
+- ✂️ **长截图滚过头了，点“截到这里”**（截图与录屏 1.1.99）：往回滚到想要的结尾，点一下就去掉多出来的那段，鼠标停在按钮上时预览里先压暗给你看。
+- 🪟 **贴图的右键菜单里能调透明度**；🖱️ **还没框选时，鼠标中键、侧键也能对鼠标下的窗口执行设好的动作**，和按 Enter 一样；🎄 圣诞、春节主题切换范围时角上的图片不再跟着变。
+
+详见 [0.99.15 发布说明](docs/release-notes/v0.99.15.md)。
+
 **0.99.14**
 
 - ⚡ **切到“应用”不再顿一下**：界面停住的时间从 15–17 毫秒降到 5 毫秒左右，应用图标切走后也留着，下次直接用。
@@ -227,14 +234,7 @@ winget install LingCore.WinShun
 - ⚡ **启动提速与任务栏搜索框轻量化**：多线程预读文件、粗体字不再遍历系统字体，任务栏搜索框改由 CPU 绘制不再占 Direct3D 设备；搜索超限时中途早停（#797），截图闲置后首帧更快。
 - 💴 **数字金额转人民币财务大写**（内置计算器、鼠标手势 2.12.5）；🎄 新增圣诞与春节限时节日彩蛋（按日期自动生效、节后恢复，可随时关闭）。
 
-详见 [0.99.12 发布说明](docs/release-notes/v0.99.12.md)。
-
-**0.99.11**
-
-- 📐 **截图标注自动对齐**（截图与录屏 1.1.96）：画框、挪框时靠近别的框就对齐，也会变得一样大，按住 `Alt` 不对齐；✂️ **编辑图片的裁剪标记更显眼**，拖四角或四边就能裁剪。
-- 🛠️ **自定义命令没填工作文件夹时，在程序自己所在的文件夹里运行**，和直接打开它一样；🖥️ **修复空格预览在酷呆桌面 2 的盒子里看错文件**。
-
-详见 [0.99.11 发布说明](docs/release-notes/v0.99.11.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.99.12 发布说明](docs/release-notes/v0.99.12.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -496,6 +496,13 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.99.15**
+
+- ✂️ **Scrolled too far in a long screenshot? Cut here** (Screenshot and recording 1.1.99): scroll back to where it should end and one click drops the extra; with the pointer on the button the preview darkens it first.
+- 🪟 **Opacity in a pin's menu**; 🖱️ **before you select an area, the middle and side mouse buttons act on the window under the pointer**, as Enter does; 🎄 in the Christmas and Spring Festival themes the corner pictures no longer change as you switch scope.
+
+See the [0.99.15 release notes](docs/release-notes/v0.99.15.md).
+
 **0.99.14**
 
 - ⚡ **No pause when you switch to Apps**: the window stops for about 5 ms instead of 15–17 ms, and the app tiles stay when you leave, ready for the next time.
@@ -515,14 +522,7 @@ See the [0.99.13 release notes](docs/release-notes/v0.99.13.md).
 - ⚡ **Faster startup and lighter taskbar search box**: parallel file read-ahead, bold text no longer opens every installed font, and the taskbar search box draws on the CPU without holding a Direct3D device; mid-pass early stop for dense name searches (#797) and faster capture wake-up after idle.
 - 💴 **Chinese financial uppercase RMB** (built-in calculator; Mouse gestures 2.12.5); 🎄 seasonal holiday touch for Christmas and Spring Festival (automatic by date, restores afterwards, can be turned off anytime).
 
-See the [0.99.12 release notes](docs/release-notes/v0.99.12.md).
-
-**0.99.11**
-
-- 📐 **Screenshot marks line up by themselves** (Screenshot and recording 1.1.96): a box drawn or moved near another holds to its edges and takes its size, `Alt` lets go; ✂️ **crop marks that can be seen** on the picture being edited: drag a corner or a side.
-- 🛠️ **A custom command with no working folder runs in its program's own folder**, as when the program itself is opened; 🖥️ **fixed the Space preview showing the wrong file in the boxes of 酷呆桌面 2**.
-
-See the [0.99.11 release notes](docs/release-notes/v0.99.11.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.99.12 release notes](docs/release-notes/v0.99.12.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
