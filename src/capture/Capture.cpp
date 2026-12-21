@@ -480,9 +480,10 @@ Capture::Capture(QQmlEngine* engine, Callbacks callbacks, QObject* parent)
     m_prewarm.setSingleShot(true);
     connect(&m_prewarm, &QTimer::timeout, this, &Capture::prewarmNow);
     // Not at once: a capture again straight after (a selection gone wrong)
-    // finds the drivers' memory still there.
+    // finds the drivers' memory still there; half a second later it no
+    // longer does, and the overlays' textures are given back sooner.
     m_trim.setSingleShot(true);
-    m_trim.setInterval(1500);
+    m_trim.setInterval(600);
     connect(&m_trim, &QTimer::timeout, this, &Capture::trimOverlayGraphics);
     m_release.setSingleShot(true);
     m_release.setInterval(m_graphicsKeptFor);
