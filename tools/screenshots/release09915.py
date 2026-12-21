@@ -35,9 +35,10 @@ POSTERS = (
     ("longshot-cut", "L-longshot-cut", "长截图滚过头？[截到这里]", "往回滚到想要的地方，点一下去掉多出来的那段"),
 )
 
-# The region with its border, the strip under it and the preview beside it, on the
-# 1060 x 720 test window (logical px), without the test's own line at the top.
-CUT_CROP = (8, 38, 930, 660)
+# The region with its border, the strip under it and the preview beside it with their
+# shadows whole, on the 1060 x 720 test window (logical px): below the test's own line
+# at the top (it ends at 35) and above the taskbar (from 703 on a 1600 px screen at 2x).
+CUT_CROP = (0, 36, 952, 702)
 PAGE_SIZE = (1200, 5840)  # 600 x 2920 at 2x: the header's 40 and the test page's 2880
 
 
