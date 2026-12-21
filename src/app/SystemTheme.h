@@ -10,6 +10,7 @@
 #include <QtQml/qqmlregistration.h>
 
 #include <functional>
+#include <optional>
 
 namespace ws {
 
@@ -145,6 +146,8 @@ public:
     static QString uiSize() { return s_uiSize; }
     static int headerHeight();
     static void setUiSize(const QString& size);
+    // The off-screen platform keeps no colour scheme: its previews (--dark) say which here.
+    static void setDarkForPreview(bool dark);
     static QString uiStyle() { return s_uiStyle; }
     static void setUiStyle(const QString& style); // unknown names are fluent
     static QString seasonalMode() { return s_seasonalMode; }
@@ -198,6 +201,7 @@ private:
     static inline int s_glassTransparency = 50;
     static inline int s_glassClarity = 50;
     static inline QString s_uiSize = QStringLiteral("standard");
+    static inline std::optional<bool> s_previewDark;
     static inline QString s_uiStyle = QStringLiteral("fluent");
     static inline QString s_seasonalMode = QStringLiteral("off");
     static inline QString s_seasonalHoliday;

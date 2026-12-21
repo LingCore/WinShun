@@ -353,8 +353,16 @@ void SystemTheme::setUiSize(const QString& size)
         emit hub->uiSizeChanged();
 }
 
+void SystemTheme::setDarkForPreview(bool dark)
+{
+    s_previewDark = dark;
+    tellChanged();
+}
+
 bool SystemTheme::dark() const
 {
+    if (s_previewDark)
+        return *s_previewDark;
     return QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
 }
 

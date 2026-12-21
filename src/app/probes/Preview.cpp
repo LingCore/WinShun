@@ -563,6 +563,8 @@ int run(const QStringList& args)
     QGuiApplication::styleHints()->setCursorFlashTime(0); // a caret that blinks makes two pictures of one state
     g_edges = args.contains(u"--edges"_s) || args.contains(u"--tree"_s);
     QGuiApplication::styleHints()->setColorScheme(args.contains(u"--dark"_s) ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
+    if (QGuiApplication::platformName() == u"offscreen") // which keeps no colour scheme of its own
+        SystemTheme::setDarkForPreview(args.contains(u"--dark"_s));
     // --glass [--glass-levels 透明程度,卡片清晰度]: the windows see-through as a
     // user has them, and every picture of the run over a stand-in desktop.
     const bool glass = args.contains(u"--glass"_s);
