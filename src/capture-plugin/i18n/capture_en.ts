@@ -2653,6 +2653,10 @@
         <translation>Save</translation>
     </message>
     <message>
+        <source>另存为…</source>
+        <translation>Save as…</translation>
+    </message>
+    <message>
         <source>复制</source>
         <translation>Copy</translation>
     </message>
@@ -3916,6 +3920,10 @@ click here to cancel</translation>
     <message>
         <source>无法保存到 %1（磁盘空间不足）</source>
         <translation>Could not save to %1 (not enough disk space)</translation>
+    </message>
+    <message>
+        <source>无法保存为 JPEG：JPEG 图片最长 65535 像素，这张有 %1 像素。请存成 PNG 或 PDF</source>
+        <translation>Could not save as JPEG: a JPEG image can be at most 65535 pixels long, and this one is %1. Save it as PNG or PDF</translation>
     </message>
     <message>
         <source>无法保存到 %1</source>

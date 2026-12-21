@@ -99,7 +99,9 @@ public:
     };
     Q_ENUM(Speed)
 
-    enum class Output { Edit, Copy, Save, Pin };
+    // SaveAs: the run ends first, then the picker asks where; cancelled, the
+    // picture opens in the editing window instead of being lost.
+    enum class Output { Edit, Copy, Save, Pin, SaveAs };
     Q_ENUM(Output)
 
     struct Hooks {
@@ -146,7 +148,7 @@ public:
     // shows what was captured already (Status::Behind).
     Q_INVOKABLE void cutHere();
     Q_INVOKABLE void finish(); // 编辑 (it opens in the editing window), Enter, the capture hotkey
-    Q_INVOKABLE void exportTo(Output output); // the toolbar's copy, save and pin
+    Q_INVOKABLE void exportTo(Output output); // the toolbar's copy, save, save as and pin
     Q_INVOKABLE void cancel(); // 取消, Esc
     // 改选区 (GitHub #794): over with nothing kept, and the region goes back
     // to the capture to be changed. Widened half way, what had scrolled by

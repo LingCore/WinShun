@@ -170,6 +170,14 @@ private slots:
         QVERIFY2(leftJpg.red() > 190 && leftJpg.blue() < 50, qPrintable(leftJpg.name()));
         QVERIFY2(rightJpg.blue() > 180 && rightJpg.red() < 50, qPrintable(rightJpg.name()));
 
+        // A long screenshot past JPEG's 65535 px: says so and what to pick instead.
+        QImage tall(8, 65536, QImage::Format_RGB32);
+        tall.fill(Qt::white);
+        const QString tallPath = dir.filePath(u"tall.jpg"_s);
+        const QString tallError = writeImageFile(tall, tallPath);
+        QVERIFY2(tallError.contains(u"65535"_s) && tallError.contains(u"PNG"_s), qPrintable(tallError));
+        QVERIFY(!QFileInfo::exists(tallPath));
+
         // BMP: exact pixel match (24-bit BGR) and real BM header.
         const QString bmpPath = dir.filePath(u"out.bmp"_s);
         QCOMPARE(writeImageFile(pattern, bmpPath), QString());

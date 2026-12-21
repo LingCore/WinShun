@@ -55,10 +55,13 @@
 //     the panel that narrow.
 //
 //   WinShunCapture.exe --preview-long-capture <folder> --renderer d3d11 [--scale 1.5]
-//     [--up|--both|--auto|--interactive] [--copy|--save|--pin|--cancel] [--edge] [--fill] [--black-in-frames] [--bitblt] [--square] [--idle] [--again] [--reselect] [--cut] [--page <png>] [--english] [--dark]
+//     [--up|--both|--auto|--interactive] [--copy|--save|--save-as [--dialog-cancelled]|--pin|--cancel] [--edge] [--fill] [--black-in-frames] [--bitblt] [--square] [--idle] [--again] [--reselect] [--cut] [--page <png>] [--english] [--dark]
 //     Generated scrolling content through the real Capture/LongCapture WGC
 //     path. Checks complete output, fixed bars, immediate finish and cleanup.
 //     Interactive mode accepts real wheel input; Enter finishes, Esc cancels.
+//     --save-as: 另存为… under the real pointer (it takes the mouse for a moment) while the taskbar
+//     has the keys; the picker must come up in front, and is answered with saved-as.png
+//     (--dialog-cancelled: with Cancel, and the picture must open for editing instead).
 //     --idle: what a capture keeps for the next one is given back while this
 //     long capture runs; --again: also between one before it and this one.
 //     --reselect (GitHub #794): first over too narrow an area, then 改选区: the capture back with

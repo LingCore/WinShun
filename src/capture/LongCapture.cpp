@@ -689,7 +689,7 @@ void LongCapture::finish()
 
 void LongCapture::exportTo(Output output)
 {
-    if (!m_run || m_run->stop || output < Output::Edit || output > Output::Pin)
+    if (!m_run || m_run->stop || output < Output::Edit || output > Output::SaveAs)
         return;
     m_run->output = output;
     finish();

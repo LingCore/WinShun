@@ -14,6 +14,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QPainter>
 #include <QPixmap>
@@ -30,6 +31,7 @@
 #include <dwmapi.h>
 
 #include <algorithm>
+#include <atomic>
 #include <memory>
 #include <string_view>
 #include <thread>
@@ -552,7 +554,7 @@ int runLongCapture(const QStringList& args)
     check(!controller->horizontal(), "up and down must be the default");
     // --turn: 横向 chosen on the panel; without it, sideways is for the engine to see.
     const QSize controlSize = panel->size();
-    for (const auto* name : {"longCaptureDirection", "longCaptureSpeed", "longCaptureReselect", "longCapturePin", "longCaptureSave", "longCaptureDone", "longCaptureCancel", "longCaptureCopy"}) {
+    for (const auto* name : {"longCaptureDirection", "longCaptureSpeed", "longCaptureReselect", "longCapturePin", "longCaptureSave", "longCaptureSaveAs", "longCaptureDone", "longCaptureCancel", "longCaptureCopy"}) {
         auto* button = panel->findChild<QQuickItem*>(QString::fromLatin1(name));
         check(button && button->isVisible() && button->isEnabled(), "output and mode buttons must remain visible during capture");
     }
@@ -674,6 +676,80 @@ int runLongCapture(const QStringList& args)
         QMouseEvent release(QEvent::MouseButtonRelease, point, global, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
         QCoreApplication::sendEvent(panel, &press);
         QCoreApplication::sendEvent(panel, &release);
+    };
+    // --save-as [--dialog-cancelled]: 另存为… under the real pointer, with the
+    // keys at another program's window (the taskbar), as when the page is
+    // another program's. The picker must come up in front; it is answered
+    // from a thread of its own, the GUI thread waiting in the picker's loop:
+    // a file name typed in and Save, or Cancel (the picture kept for editing).
+    const bool saveAs = args.contains(u"--save-as"_s);
+    const bool dialogCancelled = saveAs && args.contains(u"--dialog-cancelled"_s);
+    const QString savedAs = QDir::toNativeSeparators(out.filePath(u"saved-as.png"_s));
+    struct Answer { std::atomic_bool asked {false}; std::atomic_bool inFront {false}; } answer;
+    std::jthread answering;
+    const auto saveAsForReal = [&] {
+        auto* button = panel->findChild<QQuickItem*>(u"longCaptureSaveAs"_s);
+        if (!button) { check(false, "missing 另存为… button"); return; }
+        QFile::remove(savedAs);
+        const HWND taskbar = ::FindWindowW(L"Shell_TrayWnd", nullptr);
+        if (taskbar)
+            ::SetForegroundWindow(taskbar);
+        pump(100);
+        check(taskbar && ::GetForegroundWindow() == taskbar, "the taskbar must have the keys before 另存为… is clicked");
+        const QPointF middle = button->mapToScene(QPointF(button->width() / 2, button->height() / 2)) * panel->devicePixelRatio();
+        POINT at {LONG(middle.x()), LONG(middle.y())};
+        ::ClientToScreen(reinterpret_cast<HWND>(panel->winId()), &at);
+        POINT was {};
+        ::GetCursorPos(&was);
+        ::SetCursorPos(at.x, at.y);
+        pump(150);
+        if (::WindowFromPoint(at) != reinterpret_cast<HWND>(panel->winId())) {
+            ::SetCursorPos(was.x, was.y);
+            check(false, "the pointer must be on the strip to click 另存为…");
+            return;
+        }
+        answering = std::jthread([&answer, savedAs, dialogCancelled](std::stop_token stop) {
+            for (int i = 0; i < 1500 && !stop.stop_requested(); ++i, ::Sleep(10)) {
+                HWND dialog = nullptr;
+                ::EnumWindows([](HWND window, LPARAM found) -> BOOL {
+                    DWORD pid = 0;
+                    wchar_t name[16] {};
+                    ::GetWindowThreadProcessId(window, &pid);
+                    if (pid != ::GetCurrentProcessId() || !::IsWindowVisible(window) || !::GetClassNameW(window, name, 16)
+                        || std::wstring_view(name) != L"#32770")
+                        return TRUE;
+                    *reinterpret_cast<HWND*>(found) = window;
+                    return FALSE;
+                }, reinterpret_cast<LPARAM>(&dialog));
+                if (!dialog)
+                    continue;
+                // Ready once its file name box has the keys.
+                HWND box = nullptr;
+                for (int j = 0; j < 300 && !box && !stop.stop_requested(); ++j, ::Sleep(10)) {
+                    GUITHREADINFO info {sizeof info};
+                    wchar_t name[16] {};
+                    if (::GetGUIThreadInfo(::GetWindowThreadProcessId(dialog, nullptr), &info) && info.hwndFocus
+                        && ::GetClassNameW(info.hwndFocus, name, 16) && std::wstring_view(name) == L"Edit")
+                        box = info.hwndFocus;
+                }
+                answer.inFront = ::GetForegroundWindow() == dialog;
+                answer.asked = true;
+                if (dialogCancelled || !box) {
+                    ::PostMessageW(dialog, WM_COMMAND, MAKEWPARAM(IDCANCEL, BN_CLICKED), 0);
+                    return;
+                }
+                ::SendMessageW(box, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(savedAs.utf16()));
+                ::PostMessageW(dialog, WM_COMMAND, MAKEWPARAM(IDOK, BN_CLICKED), 0);
+                return;
+            }
+        });
+        INPUT clicks[2] {};
+        clicks[0].type = clicks[1].type = INPUT_MOUSE;
+        clicks[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+        clicks[1].mi.dwFlags = MOUSEEVENTF_LEFTUP;
+        ::SendInput(2, clicks, sizeof(INPUT));
+        ::Sleep(100); // taken by the panel's window before the pointer goes back
+        ::SetCursorPos(was.x, was.y);
     };
     const auto interfacePicture = [&](const QString& name) {
         // A developer-only photograph of this generated fixture and its real
@@ -865,6 +941,7 @@ int runLongCapture(const QStringList& args)
             if (args.contains(u"--copy"_s)) clickAction("longCaptureCopy");
             else if (args.contains(u"--save"_s)) clickAction("longCaptureSave");
             else if (args.contains(u"--pin"_s)) clickAction("longCapturePin");
+            else if (saveAs) saveAsForReal();
             else clickAction("longCaptureDone");
         }
     }
@@ -900,8 +977,22 @@ int runLongCapture(const QStringList& args)
         }
     }
     check(copied == args.contains(u"--copy"_s), "copy button must use the copy callback");
-    check(edited == (!args.contains(u"--copy"_s) && !args.contains(u"--save"_s)
-        && !args.contains(u"--pin"_s) && !args.contains(u"--cancel"_s)), "only Edit opens the editor");
+    if (saveAs) {
+        for (int i = 0; i < 500 && !answer.asked; ++i) pump(10);
+        if (answering.joinable()) answering.join();
+        check(answer.asked, "另存为… must ask where");
+        check(answer.inFront, "the picker must come up in front of the program that had the keys");
+        if (!dialogCancelled) {
+            for (int i = 0; i < 300 && !fileSaved; ++i) pump(10);
+            const QImage saved(savedAs);
+            qInfo("long capture: saved as %ls, %d x %d", qUtf16Printable(savedAs), saved.width(), saved.height());
+            check(fileSaved && saved.size() == result.size(), "另存为… must write the long picture where it was told");
+        } else {
+            check(!QFileInfo::exists(savedAs), "a cancelled 另存为… must write nothing");
+        }
+    }
+    check(edited == (!args.contains(u"--copy"_s) && !args.contains(u"--save"_s) && !args.contains(u"--pin"_s)
+        && !args.contains(u"--cancel"_s) && (!saveAs || dialogCancelled)), "only Edit, or 另存为… cancelled, opens the editor");
     if (args.contains(u"--save"_s)) {
         for (int i = 0; i < 300 && !fileSaved; ++i) pump(10);
         check(fileSaved, "save must complete before the test ends");

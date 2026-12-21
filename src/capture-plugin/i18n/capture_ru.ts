@@ -2653,6 +2653,10 @@
         <translation>Сохранить</translation>
     </message>
     <message>
+        <source>另存为…</source>
+        <translation>Сохранить как…</translation>
+    </message>
+    <message>
         <source>复制</source>
         <translation>Копировать</translation>
     </message>
@@ -3916,6 +3920,10 @@
     <message>
         <source>无法保存到 %1（磁盘空间不足）</source>
         <translation>Не удалось сохранить в %1 (недостаточно места на диске)</translation>
+    </message>
+    <message>
+        <source>无法保存为 JPEG：JPEG 图片最长 65535 像素，这张有 %1 像素。请存成 PNG 或 PDF</source>
+        <translation>Не удалось сохранить в JPEG: изображение JPEG может быть не длиннее 65535 пикселей, а это — %1. Сохраните его в PNG или PDF</translation>
     </message>
     <message>
         <source>无法保存到 %1</source>

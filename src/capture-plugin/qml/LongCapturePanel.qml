@@ -204,6 +204,13 @@ Window {
             }
             FlatButton {
                 dpr: panel.dpr
+                objectName: "longCaptureSaveAs"
+                text: qsTr("另存为…"); keyboardActivation: false
+                Accessible.role: Accessible.Button; Accessible.name: text
+                onClicked: panel.capture.exportTo(LongCapture.SaveAs)
+            }
+            FlatButton {
+                dpr: panel.dpr
                 objectName: "longCaptureDone"
                 text: qsTr("编辑"); glyph: "ph:pencil-simple"; keyboardActivation: false
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("完成并编辑")

@@ -587,6 +587,11 @@ QString writeImageFile(const QImage& image, const QString& targetPath)
 
     const bool pdf = isPdfExtension(nativeTarget);
     const Format format = formatForPath(nativeTarget).value_or(Format::Png);
+    // JPEG's sides are 16 bits: a long screenshot runs past them.
+    if (!pdf && format == Format::Jpeg && std::max(image.width(), image.height()) > 65535)
+        return QCoreApplication::translate("ws::capture::PictureWrite",
+            "无法保存为 JPEG：JPEG 图片最长 65535 像素，这张有 %1 像素。请存成 PNG 或 PDF")
+            .arg(std::max(image.width(), image.height()));
     const QString ext = info.suffix().isEmpty() ? u"png"_s : info.suffix();
     const QString tempPath = QDir::toNativeSeparators(
         dir.filePath(u".winshun-save-%1.%2"_s.arg(QUuid::createUuid().toString(QUuid::WithoutBraces), ext)));
