@@ -4,6 +4,7 @@
 #include "MarkPlace.h"
 #include "SecretText.h"
 #include "Pinyin.h"
+#include "WebShortcut.h"
 #include "Wtf8.h"
 
 #include <QCoreApplication>
@@ -132,7 +133,9 @@ ClipKind kindOfText(const QString& text)
 QString searchFillOf(const QString& copied)
 {
     const QString words = copied.trimmed();
-    return words.size() > kSearchFillLength || words.contains(u'\n') || words.contains(u'\r') ? QString() : words;
+    if (words.contains(u'\n') || words.contains(u'\r'))
+        return {};
+    return words.size() <= kSearchFillLength || typedWebAddress(words) ? words : QString();
 }
 
 QByteArray clipHash(ClipKind kind, const QString& text)

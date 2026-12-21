@@ -839,6 +839,12 @@ private slots:
         QVERIFY(searchFillOf({}).isEmpty());
         QCOMPARE(searchFillOf(QString(200, u'a')).size(), 200);
         QVERIFY(searchFillOf(QString(201, u'a')).isEmpty());
+        // A link copied from a shop's or a search page's address bar runs
+        // past 200 with its query; it is still one thing to open.
+        const QString link = u"https://item.taobao.com/item.htm?id=1234567890&spm="_s + QString(300, u'x');
+        QCOMPARE(searchFillOf(link + u"\r\n"_s), link);
+        QVERIFY(searchFillOf(u"https://a.com/ "_s + QString(300, u'x')).isEmpty()); // words after it: a sentence
+        QVERIFY(searchFillOf(u"https://a.com/"_s + QString(2048, u'x')).isEmpty()); // longer than a link is
     }
 
     // An entry's text changed by the user (GitHub #267).

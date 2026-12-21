@@ -39,8 +39,9 @@ ClipKind kindOfText(const QString& text);
 
 // What of a text copied a moment ago the search box takes as its words when
 // it opens (GitHub #171): the text without the space around it, if it is
-// one line of at most kSearchFillLength characters; else nothing (a
-// paragraph is not something to search for).
+// one line of at most kSearchFillLength characters, or a web address of any
+// length a browser takes (a shop's or a search page's link runs past 200
+// with its query); else nothing (a paragraph is not something to search for).
 constexpr qsizetype kSearchFillLength = 200;
 QString searchFillOf(const QString& copied);
 
