@@ -85,24 +85,30 @@ void putLeb(std::string& out, std::uint64_t v)
 }
 
 // The LEB128 numbers in a column, all of its bytes; none if they are not that.
-std::optional<std::vector<std::uint64_t>> lebColumn(const char* p, std::size_t bytes, std::size_t count)
+bool readLebColumn(const char* p, std::size_t bytes, std::size_t count, std::vector<std::uint64_t>& out)
 {
     if (count > bytes)
-        return std::nullopt; // a byte each at least
-    std::vector<std::uint64_t> out(count);
+        return false; // a byte each at least
+    out.resize(count);
     const char* const end = p + bytes;
     for (std::uint64_t& v : out) {
         v = 0;
         for (unsigned shift = 0;; shift += 7) {
             if (p == end || shift >= 64)
-                return std::nullopt;
+                return false;
             const auto b = static_cast<unsigned char>(*p++);
             v |= std::uint64_t {b & 0x7Fu} << shift;
             if (!(b & 0x80))
                 break;
         }
     }
-    if (p != end)
+    return p == end;
+}
+
+std::optional<std::vector<std::uint64_t>> lebColumn(const char* p, std::size_t bytes, std::size_t count)
+{
+    std::vector<std::uint64_t> out;
+    if (!readLebColumn(p, bytes, count, out))
         return std::nullopt;
     return out;
 }
@@ -692,6 +698,7 @@ std::optional<Contents> load(const QString& filePath)
     }
 
     auto index = std::make_unique<FileIndex>();
+    FileIndex::BulkAddScope bulkAdd(*index);
     // Version 5 on: the names once each, stored as they come.
     std::vector<std::uint32_t> names; // where the index stores them
     if (version >= 5) {
@@ -748,65 +755,63 @@ std::optional<Contents> load(const QString& filePath)
     if (version >= 6) {
         std::uint32_t firstUnused = 0; // the first name no entry so far has
         std::int64_t time = 0; // the entry's before
+        const bool hasTimes = version >= 7, hasSizes = version >= 8, hasCreated = version >= 9;
+        // Reused for every group: each column is read before the next, as
+        // that may move the window; the capacity is kept.
+        std::vector<std::uint64_t> backs, codes, times, sizes, created;
+        std::vector<std::uint8_t> flags;
         for (std::uint32_t start = 0; start < count; start += kGroup) {
             const std::size_t n = std::min<std::size_t>(kGroup, count - start);
             // Each column taken out before the next is read: that may move the window.
             const auto backBytes = r.get<std::uint32_t>();
             const char* p = r.ok() ? r.bytes(backBytes) : nullptr;
-            const auto backs = p ? lebColumn(p, backBytes, n) : std::nullopt;
-            const char* f = backs ? r.bytes(n) : nullptr;
+            const bool readBacks = p && readLebColumn(p, backBytes, n, backs);
+            const char* f = readBacks ? r.bytes(n) : nullptr;
             if (!f)
                 return std::nullopt;
-            const std::vector<std::uint8_t> flags(f, f + n);
+            flags.assign(f, f + n);
             const auto nameBytes = r.get<std::uint32_t>();
             p = r.ok() ? r.bytes(nameBytes) : nullptr;
-            const auto codes = p ? lebColumn(p, nameBytes, n) : std::nullopt;
-            if (!codes)
+            if (!p || !readLebColumn(p, nameBytes, n, codes))
                 return std::nullopt;
-            std::optional<std::vector<std::uint64_t>> times;
-            if (version >= 7) {
+            if (hasTimes) {
                 const auto timeBytes = r.get<std::uint32_t>();
                 p = r.ok() ? r.bytes(timeBytes) : nullptr;
-                times = p ? lebColumn(p, timeBytes, n) : std::nullopt;
-                if (!times)
+                if (!p || !readLebColumn(p, timeBytes, n, times))
                     return std::nullopt;
             }
-            std::optional<std::vector<std::uint64_t>> sizes;
-            if (version >= 8) {
+            if (hasSizes) {
                 const auto sizeBytes = r.get<std::uint32_t>();
                 p = r.ok() ? r.bytes(sizeBytes) : nullptr;
-                sizes = p ? lebColumn(p, sizeBytes, n) : std::nullopt;
-                if (!sizes)
+                if (!p || !readLebColumn(p, sizeBytes, n, sizes))
                     return std::nullopt;
             }
-            std::optional<std::vector<std::uint64_t>> created;
-            if (version >= 9) {
+            if (hasCreated) {
                 const auto bytes = r.get<std::uint32_t>();
                 p = r.ok() ? r.bytes(bytes) : nullptr;
-                created = p ? lebColumn(p, bytes, n) : std::nullopt;
-                if (!created)
+                if (!p || !readLebColumn(p, bytes, n, created))
                     return std::nullopt;
             }
             for (std::size_t k = 0; k < n; ++k) {
-                const std::uint64_t code = (*codes)[k];
+                const std::uint64_t code = codes[k];
                 const std::uint64_t number = code == 0 ? firstUnused++ : code - 1;
                 const auto id = start + static_cast<std::uint32_t>(k);
                 if (number >= names.size() || (code != 0 && number >= firstUnused)
-                    || !add(id, (*backs)[k], flags[k], names[number]))
+                    || !add(id, backs[k], flags[k], names[number]))
                     return std::nullopt;
-                if (times) {
-                    const std::uint64_t z = (*times)[k];
+                if (hasTimes) {
+                    const std::uint64_t z = times[k];
                     time += z & 1 ? -static_cast<std::int64_t>((z + 1) >> 1) : static_cast<std::int64_t>(z >> 1);
                     if (time < 0 || time > std::numeric_limits<FileTime>::max())
                         return std::nullopt;
                     index->setModified(id, static_cast<FileTime>(time));
                 }
-                if (sizes && (*sizes)[k] != 0)
-                    index->setSize(id, packSize((*sizes)[k] - 1));
-                if (created) {
-                    if ((*created)[k] > std::numeric_limits<FileTime>::max())
+                if (hasSizes && sizes[k] != 0)
+                    index->setSize(id, packSize(sizes[k] - 1));
+                if (hasCreated) {
+                    if (created[k] > std::numeric_limits<FileTime>::max())
                         return std::nullopt;
-                    index->setCreated(id, static_cast<FileTime>((*created)[k]));
+                    index->setCreated(id, static_cast<FileTime>(created[k]));
                 }
             }
         }
