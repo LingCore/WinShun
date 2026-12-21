@@ -92,6 +92,12 @@ struct TakeLimits {
 Taken take(const std::wstring& file, const std::string& path, std::size_t index, const std::wstring& target, const TakeLimits& limits,
     std::string* problem = nullptr);
 
+// ... of a file already open (as list's handle), into `bytes`: for the reader
+// of documents, which is given handles and writes no files (the preview of a
+// picture inside an archive). `bytes` is empty unless Done.
+Taken read(void* file, const std::string& path, std::size_t index, std::string& bytes, const TakeLimits& limits,
+    std::string* problem = nullptr);
+
 // A member's path as shown and searched: '/' and '\' both become '\',
 // "./" and separators at the start are dropped, as one at the end is
 // (`folder` says so then). Empty for the archive's own root.

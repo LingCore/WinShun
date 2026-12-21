@@ -399,8 +399,21 @@ Listing list(void* file, const Limits& limits, const std::function<void(Member&&
     return listOpen(in, limits, member, std::move(out));
 }
 
-Taken take(const std::wstring& file, const std::string& path, std::size_t index, const std::wstring& target, const TakeLimits& limits,
-    std::string* problem)
+namespace {
+
+// Where a member's bytes go as they unpack: `start` once it is found (false:
+// Failed, `why` said), `put` for each block (false: Failed), then `finish`
+// with what became of it (its answer is the outcome).
+struct Sink {
+    std::function<bool(std::string& why)> start;
+    std::function<bool(const char* data, std::size_t size, std::string& why)> put;
+    std::function<Taken(Taken taken, std::string& why)> finish;
+};
+
+// The member at `path` (`index` tells apart members of one name) from the
+// archive `open` starts a reader over, into `sink`.
+Taken unpack(const std::function<Opened(Reader& a, Input& in, std::string& why)>& open, const std::string& path, std::size_t index,
+    const TakeLimits& limits, const Sink& sink, std::string* problem)
 {
     std::string why;
     const auto fail = [&](Taken taken, std::string text) {
@@ -415,7 +428,7 @@ Taken take(const std::wstring& file, const std::string& path, std::size_t index,
         in.until = Clock::now() + limits.time;
         in.canceled = limits.canceled;
         Reader a;
-        if (open(a, in, file, why) != Opened::Yes)
+        if (open(a, in, why) != Opened::Yes)
             return fail(Taken::NotFound, why);
         std::size_t at = 0;
         for (;;) {
@@ -443,10 +456,8 @@ Taken take(const std::wstring& file, const std::string& path, std::size_t index,
             if (archive_entry_size_is_set(entry) && static_cast<std::uint64_t>(archive_entry_size(entry)) > limits.maxBytes)
                 return fail(Taken::TooLarge, "larger than the limit");
 
-            const std::wstring partial = target + L".part";
-            const HANDLE to = ::CreateFileW(openable(partial).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-            if (to == INVALID_HANDLE_VALUE)
-                return fail(Taken::Failed, "cannot write (" + std::to_string(::GetLastError()) + ")");
+            if (!sink.start(why))
+                return fail(Taken::Failed, why);
             Taken taken = Taken::Done;
             std::uint64_t written = 0;
             std::vector<char> block(kBlock);
@@ -461,30 +472,81 @@ Taken take(const std::wstring& file, const std::string& path, std::size_t index,
                     break;
                 }
                 written += static_cast<std::uint64_t>(got);
-                DWORD put = 0;
                 if (written > limits.maxBytes) {
                     why = "larger than the limit";
                     taken = Taken::TooLarge;
                     break;
                 }
-                if (!::WriteFile(to, block.data(), static_cast<DWORD>(got), &put, nullptr) || put != static_cast<DWORD>(got)) {
-                    why = "cannot write (" + std::to_string(::GetLastError()) + ")";
+                if (!sink.put(block.data(), static_cast<std::size_t>(got), why)) {
                     taken = Taken::Failed;
                     break;
                 }
             }
-            ::CloseHandle(to);
-            if (taken == Taken::Done
-                && !::MoveFileExW(openable(partial).c_str(), openable(target).c_str(), MOVEFILE_REPLACE_EXISTING)) {
-                why = "cannot write (" + std::to_string(::GetLastError()) + ")";
-                taken = Taken::Failed;
-            }
-            if (taken != Taken::Done)
-                ::DeleteFileW(openable(partial).c_str());
+            taken = sink.finish(taken, why);
             return fail(taken, why);
         }
     }
     return fail(Taken::NotFound, "no such member");
+}
+
+} // namespace
+
+Taken take(const std::wstring& file, const std::string& path, std::size_t index, const std::wstring& target, const TakeLimits& limits,
+    std::string* problem)
+{
+    const std::wstring partial = target + L".part";
+    HANDLE to = INVALID_HANDLE_VALUE;
+    Sink sink;
+    sink.start = [&](std::string& why) {
+        to = ::CreateFileW(openable(partial).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (to == INVALID_HANDLE_VALUE)
+            why = "cannot write (" + std::to_string(::GetLastError()) + ")";
+        return to != INVALID_HANDLE_VALUE;
+    };
+    sink.put = [&](const char* data, std::size_t size, std::string& why) {
+        DWORD put = 0;
+        if (::WriteFile(to, data, static_cast<DWORD>(size), &put, nullptr) && put == static_cast<DWORD>(size))
+            return true;
+        why = "cannot write (" + std::to_string(::GetLastError()) + ")";
+        return false;
+    };
+    sink.finish = [&](Taken taken, std::string& why) {
+        ::CloseHandle(to);
+        if (taken == Taken::Done && !::MoveFileExW(openable(partial).c_str(), openable(target).c_str(), MOVEFILE_REPLACE_EXISTING)) {
+            why = "cannot write (" + std::to_string(::GetLastError()) + ")";
+            taken = Taken::Failed;
+        }
+        if (taken != Taken::Done)
+            ::DeleteFileW(openable(partial).c_str());
+        return taken;
+    };
+    return unpack([&](Reader& a, Input& in, std::string& why) { return open(a, in, file, why); }, path, index, limits, sink, problem);
+}
+
+Taken read(void* file, const std::string& path, std::size_t index, std::string& bytes, const TakeLimits& limits, std::string* problem)
+{
+    bytes.clear();
+    Sink sink;
+    sink.start = [&](std::string&) { return true; };
+    sink.put = [&](const char* data, std::size_t size, std::string&) {
+        bytes.append(data, size);
+        return true;
+    };
+    sink.finish = [&](Taken taken, std::string&) {
+        if (taken != Taken::Done)
+            bytes.clear();
+        return taken;
+    };
+    const auto rewound = [file](Reader& a, Input& in, std::string& why) {
+        in.file = static_cast<HANDLE>(file);
+        in.owned = false;
+        if (!::SetFilePointerEx(in.file, {}, nullptr, FILE_BEGIN)) {
+            why = "cannot seek (" + std::to_string(::GetLastError()) + ")";
+            return Opened::Unreadable;
+        }
+        return begin(a, in, why);
+    };
+    return unpack(rewound, path, index, limits, sink, problem);
 }
 
 } // namespace wsarchive
