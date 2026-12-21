@@ -314,6 +314,9 @@ class Suite:
         self.build, self.store, self.contents = build, store, contents
         self.entries = []
         for entry in read_tests(build):
+            # A test program not linked yet has no command in ctest's list: its target's file, or it is never built.
+            if not entry.get("command") and entry["name"] in build.targets:
+                entry["command"] = [build.targets[entry["name"]].file.as_posix()]
             if not entry.get("command") or (pattern and not re.search(pattern, entry["name"])):
                 continue
             properties = {p["name"]: p["value"] for p in entry.get("properties", [])}
