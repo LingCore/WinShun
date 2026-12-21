@@ -47,6 +47,7 @@ namespace recording { class ClickStream; }
 
 namespace ws::captureplugin {
 
+class CaptureCollage;
 class LineHost;
 class OcrBubbleWatch;
 class Protocol;
@@ -111,6 +112,16 @@ private:
     capture::CaptureFormula& captureFormula();
     void showFormula(const QImage& image, const QRect& where);
     void closeFormula(bool destroy = false);
+    // 拼图 (#802; CaptureCollage, CollagePanel.qml): one window, made the
+    // first time a picture is sent there (`where`, physical: on its monitor),
+    // brought up each time; closed, its pictures go.
+    CaptureCollage& collage();
+    void addToCollage(const QImage& image, const QRect& where);
+    void addFilesToCollage(const QStringList& files); // dropped on it
+    void pasteIntoCollage(); // its Ctrl+V
+    void saveCollage(const QImage& whole, bool ask);
+    void pinCollage(const QImage& whole);
+    void closeCollage(bool destroy = false);
     // 截图翻译 (GitHub #191): a pin where the picture was taken, its words
     // translated in place once the translation is back (TranslateOverlay).
     // Whatever stands in the way (no reader, no service, an answer that does
@@ -251,6 +262,10 @@ private:
     std::unique_ptr<capture::CaptureFormula> m_captureFormula;
     std::unique_ptr<WindowFrame> m_formulaFrame;
     QPointer<QQuickWindow> m_formulaWindow;
+    std::unique_ptr<CaptureCollage> m_collage;
+    std::unique_ptr<WindowFrame> m_collageFrame;
+    QPointer<QQuickWindow> m_collageWindow;
+    QTimer m_collageKeep; // its layout written down once the user has stopped changing it
     std::unique_ptr<WindowFrame> m_settingsFrame;
     QPointer<QQuickWindow> m_settingsWindow;
     QPointer<SavedWindowSize> m_settingsSize; // owned by m_settingsWindow (state.ini [SettingsWindow])

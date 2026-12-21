@@ -933,7 +933,7 @@ private slots:
                              u"eraser"_s, u"undo"_s, u"redo"_s, u"round"_s, u"pin"_s, u"hang"_s, u"save"_s, u"cancel"_s,
                              u"copy"_s}));
         QCOMPARE(own[1], (QStringList {u"line"_s, u"marker"_s, u"spotlight"_s, u"ocr"_s, u"table"_s, u"formula"_s,
-                             u"translate"_s, u"qr"_s, u"long"_s, u"record"_s, u"delay"_s, u"cursor"_s, u"help"_s}));
+                             u"translate"_s, u"qr"_s, u"long"_s, u"record"_s, u"delay"_s, u"cursor"_s, u"collage"_s, u"help"_s}));
         QCOMPARE(toolbar::rowsFrom({}), own);
         QCOMPARE(CaptureOptions::normalizedToolbarOrder({}), QString());
         QCOMPARE(CaptureOptions::normalizedToolbarOrder(toolbar::joined(own)), QString()); // its own order: nothing to keep
@@ -1012,7 +1012,7 @@ private slots:
         QCOMPARE(own[0], (QStringList {u"rect+ellipse"_s, u"arrow+line"_s, u"pen+marker"_s, u"text"_s, u"number"_s, u"mosaic"_s,
                              u"eraser"_s, u"undo"_s, u"redo"_s, u"round"_s, u"pin"_s, u"hang"_s, u"save"_s, u"cancel"_s, u"copy"_s}));
         QCOMPARE(own[1], (QStringList {u"spotlight"_s, u"ocr+table+formula+qr"_s, u"translate"_s, u"long"_s, u"record"_s, u"delay"_s,
-                             u"cursor"_s, u"help"_s}));
+                             u"cursor"_s, u"collage"_s, u"help"_s}));
         // 二维码 first in the first row, the line before the arrow, and 椭圆, 表格 left off.
         const toolbar::Rows moved = toolbar::inFamilies(toolbar::rowsFrom(u"qr,line,pen|ocr,arrow"_s), {u"ellipse"_s, u"table"_s});
         QCOMPARE(moved[0].first(3), (QStringList {u"qr+ocr+formula"_s, u"line+arrow"_s, u"pen+marker"_s}));

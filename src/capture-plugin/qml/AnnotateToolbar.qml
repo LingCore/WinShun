@@ -44,6 +44,7 @@ Item {
         let last = after
         for (const id of ids) {
             if (id.length === 0 || !shows(id) || (id === "pin" && !pinnable) || (id === "hang" && !hangable)
+                    || (id === "collage" && !collageable)
                     || ((id === "round" || id === "cursor") && session === null)) // a capture's, not the editing window's
                 continue
             const group = buttons.group(id.split("+")[0])
@@ -63,6 +64,8 @@ Item {
     property bool pinnable: true
     // 挂到晾衣绳 has a button: the 晾衣绳 is on (and in the editing window the picture is not a lent one).
     property bool hangable: session ? session.lineAvailable : false
+    // 加入拼图 has a button (#802): not in the editing window on a lent picture.
+    property bool collageable: true
     // The toolbar's rows on the screen now (this one, and the style panel
     // when it shows), logical px in the window, and whether the toolbar
     // lies below the selection: the key list opens on the side away from it.
@@ -88,6 +91,7 @@ Item {
         annot: bar.annot
         pin: bar.pin
         hangable: bar.hangable
+        collageable: bar.collageable
         pinEditKey: bar.pinEditKey
         pinEditFinishes: bar.pinEditFinishes
         sourceFileName: bar.sourceFileName
@@ -390,7 +394,7 @@ Item {
     readonly property var parts: ({
         eraser: eraserPart, undo: undoPart, redo: redoPart, ocr: ocrPart, table: tablePart, formula: formulaPart, translate: translatePart,
         qr: qrPart, long: longPart, record: recordPart, delay: delayPart, cursor: cursorPart, round: roundPart, pin: pinPart, hang: hangPart,
-        save: savePart,
+        collage: collagePart, save: savePart,
         help: helpPart, cancel: cancelPart, copy: copyPart
     })
 
@@ -563,6 +567,17 @@ Item {
             tipText: qsTr("挂到晾衣绳：挂在屏幕顶部，之后单击复制或拖进别的程序；不改剪贴板")
             tipKeys: bar.annot ? bar.annot.hangKeyText : ""
             onClicked: bar.act(CaptureSession.Hang)
+        }
+    }
+    Component {
+        id: collagePart
+        ActionButton {
+            objectName: "captureToolbarCollage"
+            glyph: bar.buttons.glyphs.collage
+            name: qsTr("加入拼图")
+            tipText: qsTr("加入拼图：和别的截图、贴图排成一张，再复制或保存；不改剪贴板")
+            tipKeys: bar.annot ? bar.annot.collageKeyText : ""
+            onClicked: bar.act(CaptureSession.Collage)
         }
     }
     Component {

@@ -1040,6 +1040,10 @@ bool CaptureEditor::keyPressed(int key, int modifiers)
         act(static_cast<int>(Action::Hang));
         return true;
     }
+    if (m_keys.matches(KeyAction::Collage, key, mods)) {
+        act(static_cast<int>(Action::Collage));
+        return true;
+    }
     if (!alt && fixedKey(key, ctrl))
         return true;
     // On a pin, the pin's own 编辑 key again is 完成, as the toolbar's last
@@ -1056,7 +1060,7 @@ bool CaptureEditor::editorTakes(QKeyCombination combination) const
     const int key = combination.key();
     const Qt::KeyboardModifiers mods = combination.keyboardModifiers() & ~Qt::KeypadModifier;
     if (key == Qt::Key_Space || m_keys.matches(KeyAction::Save, key, mods) || m_keys.matches(KeyAction::Pin, key, mods)
-        || m_keys.matches(KeyAction::Hang, key, mods))
+        || m_keys.matches(KeyAction::Hang, key, mods) || m_keys.matches(KeyAction::Collage, key, mods))
         return true;
     if (mods & (Qt::AltModifier | Qt::MetaModifier))
         return key == Qt::Key_F4 && (mods & Qt::AltModifier);
@@ -1280,6 +1284,17 @@ void CaptureEditor::act(int action)
         if (image.isNull())
             break;
         m_hooks.hang(image, packProject());
+        close();
+        break;
+    }
+    case Action::Collage: {
+        // The same: the picture as it is now, into the 拼图 window (#802).
+        if (!collageable() || !m_hooks.collage)
+            break;
+        const QImage image = m_model.composed();
+        if (image.isNull())
+            break;
+        m_hooks.collage(image, canvasOnScreen());
         close();
         break;
     }

@@ -178,6 +178,7 @@ QString outcomeName(CaptureSession::Action action)
     case CaptureSession::Action::SavePdf: return u"saved"_s;
     case CaptureSession::Action::Pin: return u"pinned"_s;
     case CaptureSession::Action::Hang: return u"hung"_s;
+    case CaptureSession::Action::Collage: return u"collage"_s;
     case CaptureSession::Action::Ocr:
     case CaptureSession::Action::OcrCopy:
     case CaptureSession::Action::OcrSearch:
@@ -319,6 +320,7 @@ bool needsDesktopBand(CaptureSession::Action action, bool readsWords)
     case Action::Qr:
     case Action::Long:
     case Action::Record:
+    case Action::Collage: // its window
         return true;
     default:
         return false;
@@ -2120,6 +2122,10 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
     case CaptureSession::Action::Hang:
         if (m_callbacks.hang)
             m_callbacks.hang(picture, project, read);
+        break;
+    case CaptureSession::Action::Collage:
+        if (m_callbacks.collage)
+            m_callbacks.collage(picture, QRect(origin, picture.size()));
         break;
     case CaptureSession::Action::Ocr:
         if (m_callbacks.ocr)

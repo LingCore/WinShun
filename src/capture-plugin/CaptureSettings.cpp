@@ -45,7 +45,7 @@ template <typename T> T readOrDefault(QSettings& s, const QString& key, const T&
 const QStringList& mouseActions()
 {
     static const QStringList known {u"none"_s, u"copy"_s, u"copypin"_s, u"save"_s, u"pin"_s, u"ocr"_s, u"ocrcopy"_s,
-        u"ocrsearch"_s, u"ocrweb"_s, u"ocrtranslate"_s, u"hang"_s, u"cancel"_s};
+        u"ocrsearch"_s, u"ocrweb"_s, u"ocrtranslate"_s, u"hang"_s, u"collage"_s, u"cancel"_s};
     return known;
 }
 
@@ -233,6 +233,20 @@ CaptureOptions CaptureOptions::load(const QString& file, std::chrono::millisecon
     o.colorFormat = format == u"rgb" || format == u"hsl" || format == u"hexbare" ? format : u"hex"_s;
     const QString formula = readOrDefault(s, u"Formula/Format"_s, d.formulaFormat).trimmed().toLower();
     o.formulaFormat = formula == u"markdown" || formula == u"word" || formula == u"typst" ? formula : u"latex"_s;
+    {
+        using namespace capture::collage;
+        const QString direction = readOrDefault(s, u"Collage/Direction"_s, QString()).trimmed().toLower();
+        o.collage.direction = direction == u"across" ? Direction::Across : Direction::Down;
+        const QString align = readOrDefault(s, u"Collage/Align"_s, QString()).trimmed().toLower();
+        o.collage.align = align == u"middle" ? Align::Middle : align == u"end" ? Align::End : Align::Start;
+        o.collage.gap = std::clamp(readOrDefault(s, u"Collage/Gap"_s, d.collage.gap), 0, kMaxSpace);
+        o.collage.margin = std::clamp(readOrDefault(s, u"Collage/Margin"_s, d.collage.margin), 0, kMaxSpace);
+        const QString background = readOrDefault(s, u"Collage/Background"_s, QString()).trimmed().toLower();
+        o.collage.background = background == u"grey" ? Background::Grey
+            : background == u"black"                  ? Background::Black
+            : background == u"clear"                  ? Background::Clear
+                                                      : Background::White;
+    }
     o.sizePresets = capture::sizePresetsText(capture::parseSizePresets(listOrText(s, u"Capture/SizePresets"_s, d.sizePresets)));
     o.pinsHotkey = readOrDefault(s, u"Capture/PinsHotkey"_s, d.pinsHotkey).trimmed();
     o.pinsRestoreHotkey = readOrDefault(s, u"Capture/PinsRestoreHotkey"_s, d.pinsRestoreHotkey).trimmed();
@@ -365,6 +379,17 @@ void CaptureOptions::writeTo(QSettings& s) const
     s.setValue(u"Capture/HistoryCount"_s, historyCount);
     s.setValue(u"Capture/ColorFormat"_s, colorFormat);
     s.setValue(u"Formula/Format"_s, formulaFormat);
+    {
+        using namespace capture::collage;
+        s.setValue(u"Collage/Direction"_s, collage.direction == Direction::Across ? u"across"_s : u"down"_s);
+        s.setValue(u"Collage/Align"_s, collage.align == Align::Middle ? u"middle"_s : collage.align == Align::End ? u"end"_s : u"start"_s);
+        s.setValue(u"Collage/Gap"_s, collage.gap);
+        s.setValue(u"Collage/Margin"_s, collage.margin);
+        s.setValue(u"Collage/Background"_s, collage.background == Background::Grey ? u"grey"_s
+                : collage.background == Background::Black                     ? u"black"_s
+                : collage.background == Background::Clear                     ? u"clear"_s
+                                                                              : u"white"_s);
+    }
     s.setValue(u"Capture/SizePresets"_s, sizePresets);
     s.setValue(u"Capture/PinsHotkey"_s, pinsHotkey);
     s.setValue(u"Capture/PinsRestoreHotkey"_s, pinsRestoreHotkey);

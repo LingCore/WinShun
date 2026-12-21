@@ -14,6 +14,7 @@
 | `plugin-recovery` | 插件的启动、升级恢复、安装并启用、权限确认 | 桌面 |
 | `onboarding` | 首次使用引导里安装截图插件、断网重试 | 桌面 |
 | `capture-hotkeys` | 截图的全局快捷键和 `Esc` | 桌面 |
+| `capture-collage` | 拼图：截图时 `Alt+D` 加入、拼图窗口到前台、`Ctrl+S` 保存、关闭后清空；不写剪贴板 | 桌面 |
 | `topmost` | 窗口置顶插件；`border.py` 查置顶的边线 | 桌面 |
 | `explorer-tabs` | 资源管理器标签页插件：`session`（关掉的窗口恢复）、`wine`（`Win+E`） | 桌面 |
 | `file-dialogs` | “打开/另存为”旁的搜索条：`autojump`（跟随资源管理器）、`bandizip`、`blender`（各要装这个软件）、`measure-dialog-bar-typing.ps1`（逐键耗时） | 桌面 |

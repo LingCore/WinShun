@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CaptureKeys.h"
+#include "Collage.h"
 #include "PinGroups.h"
 #include "SizePresets.h"
 
@@ -91,6 +92,8 @@ struct CaptureOptions {
     QString colorFormat = QStringLiteral("hex");
     // What 公式识别's 复制 copies (CaptureFormula::format), kept as it was left.
     QString formulaFormat = QStringLiteral("latex");
+    // How 拼图 (#802) lays the pictures out ([Collage]), kept as it was left.
+    capture::collage::Layout collage;
     // The sizes and shapes the size panel offers (#308), as capture::parseSizePresets reads them.
     QString sizePresets = capture::kDefaultSizePresets.toString();
     QString pinsHotkey;

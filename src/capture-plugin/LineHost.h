@@ -47,6 +47,8 @@ public:
         std::function<void(const QImage&, double dpr, const QRect& where)> ocr;
         std::function<void(const QImage&)> saveAs;
         std::function<void(const QImage&)> savePdf;
+        // 加入拼图 (#802): into the 拼图 window; `where` the card was (physical).
+        std::function<void(const QImage&, const QRect& where)> collage;
         std::function<int(HWND, const std::vector<shell::MenuItem>&, POINT)> popupMenu;
         // A capture is under way, or a program is in full screen: the line keeps away.
         std::function<bool()> blocked;

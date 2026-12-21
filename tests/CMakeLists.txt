@@ -1129,6 +1129,10 @@ winshun_test(tst_pinhistory LIBRARIES wscapture PROPERTIES ENVIRONMENT "QT_QPA_P
 # down and goes back, and what hangs with its files (only its own are deleted).
 winshun_test(tst_clothesline LIBRARIES wscapture PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+# 拼图 (#802, src/capture/Collage): where each picture goes down or across,
+# the bounds of gaps and size, and the pixels of the whole and its preview.
+winshun_test(tst_collage LIBRARIES wscapture)
+
 # Pin groups (#451): pure group store CRUD/cycling/JSON serialization plus real
 # PinManager visibility switching, moving, non-destructive deletion, and closeOthers.
 winshun_test(tst_pingroups

@@ -38,6 +38,8 @@ inline constexpr std::array kButtons {
     Button {QLatin1StringView("formula"), 1}, Button {QLatin1StringView("translate"), 1},
     Button {QLatin1StringView("qr"), 1}, Button {QLatin1StringView("long"), 1}, Button {QLatin1StringView("record"), 1},
     Button {QLatin1StringView("delay"), 1}, Button {QLatin1StringView("cursor"), 1, QLatin1StringView("delay")},
+    // 加入拼图 (#802): in the second row, the first one being full enough at a small window.
+    Button {QLatin1StringView("collage"), 1, QLatin1StringView("cursor")},
     Button {QLatin1StringView("help"), 1},
 };
 

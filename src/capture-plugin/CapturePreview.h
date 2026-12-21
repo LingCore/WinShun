@@ -40,6 +40,9 @@
 //     --long-panel [--english|--russian]: the long screenshot's action strip off the screen,
 //     every hint in turn (long-panel-*.png); none may be cut short in its two lines, nor
 //     beside 截到这里 (long-panel-cut*.png), which leaves the strip its size.
+//     --collage [--english|--russian] --app-dir <dir>: the 拼图 window (#802) off the screen,
+//     empty, with three pictures down and across, each background, a notice, at its narrowest
+//     and too long to make (collage-*.png); its footer's words whole and its buttons inside it.
 //   --preview-capture-settings <folder> [--english] [--dark] [--scale 1.5]
 //     Real settings QML at minimum width; checks the full-screen toggle,
 //     binding and persistence in a temporary profile. Registers no hotkeys.

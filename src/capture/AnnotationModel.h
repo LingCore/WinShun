@@ -114,6 +114,7 @@ class AnnotationModel : public QObject {
     Q_PROPERTY(QString longKeyText READ longKeyText NOTIFY keysChanged FINAL)
     Q_PROPERTY(QString recordKeyText READ recordKeyText NOTIFY keysChanged FINAL)
     Q_PROPERTY(QString hangKeyText READ hangKeyText NOTIFY keysChanged FINAL)
+    Q_PROPERTY(QString collageKeyText READ collageKeyText NOTIFY keysChanged FINAL)
     Q_PROPERTY(QString cursorKeyText READ cursorKeyText NOTIFY keysChanged FINAL)
     // A save folder was chosen: Save and its key go straight into it, and the
     // menu offers 另存为… instead of 保存到旧路径 (#194).
@@ -353,6 +354,7 @@ public:
     QString saveKeyText() const { return m_keys.text(KeyAction::Save); }
     QString longKeyText() const { return m_keys.text(KeyAction::Long); }
     QString hangKeyText() const { return m_keys.text(KeyAction::Hang); }
+    QString collageKeyText() const { return m_keys.text(KeyAction::Collage); }
     QString recordKeyText() const { return m_keys.text(KeyAction::Record); }
     QString cursorKeyText() const { return m_keys.text(KeyAction::Cursor); }
     void setSaveDirect(bool on)

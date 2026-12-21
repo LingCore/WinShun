@@ -62,15 +62,24 @@ private:
 
 // The picture the formula was read from: centred, made smaller to fit, at
 // most one of its pixels to one of the screen's (a capture's own size).
+// With an edge colour, a line of one logical pixel round it (the 拼图's
+// whole on a card of much its colour); with checker colours, a check board
+// under it, where it is clear.
 class PictureView : public QQuickPaintedItem {
     Q_OBJECT
     QML_ELEMENT
     Q_PROPERTY(QImage image READ image WRITE setImage NOTIFY imageChanged FINAL)
+    Q_PROPERTY(QColor edge MEMBER m_edge WRITE setEdge FINAL)
+    Q_PROPERTY(QColor checker MEMBER m_checker WRITE setChecker FINAL)
+    Q_PROPERTY(QColor checkerAlt MEMBER m_checkerAlt WRITE setCheckerAlt FINAL)
 
 public:
     explicit PictureView(QQuickItem* parent = nullptr);
     QImage image() const { return m_image; }
     void setImage(const QImage& image);
+    void setEdge(const QColor& color) { m_edge = color; update(); }
+    void setChecker(const QColor& color) { m_checker = color; update(); }
+    void setCheckerAlt(const QColor& color) { m_checkerAlt = color; update(); }
     void paint(QPainter* painter) override;
 
 signals:
@@ -78,6 +87,9 @@ signals:
 
 private:
     QImage m_image;
+    QColor m_edge; // invalid: none
+    QColor m_checker; // invalid: none
+    QColor m_checkerAlt;
 };
 
 } // namespace ws::capture

@@ -29,7 +29,7 @@ set(own_qml)
 foreach(name IN ITEMS CaptureOverlay AnnotateToolbar AnnotateToolIcon AnnotateStylePanel AnnotateSmartHint AnnotateLayer AnnotateObjects AnnotateGuides
                       EditWindow EditCropFrame OcrPanel OcrBubble KeyAgainHint LongCapturePanel RecordingPanel RecordingButton RecordingOptions CaptureOptions CaptureSettingsWindow CaptureSaveButton
                       SettingsSearch CaptureKeyHints CaptureKeyList CaptureSizeBox PresenterOverlay PresenterToolbar PinGroupPrompt
-                      FormulaPanel CaptureToolbarButtons CaptureToolbarEditor CaptureCodeMarks
+                      FormulaPanel CollagePanel CaptureToolbarButtons CaptureToolbarEditor CaptureCodeMarks
                       CaptureButtonIcon CaptureFamilyButton CaptureFamilyMenu)
     list(APPEND own_qml "qml/${name}.qml")
 endforeach()
@@ -37,6 +37,7 @@ winshun_window(WinShunCaptureApp
     SOURCES
         PluginMain.cpp
         CaptureApp.cpp CaptureApp.h
+        CaptureCollage.cpp CaptureCollage.h
         OcrBubbleWatch.cpp OcrBubbleWatch.h
         LineHost.cpp LineHost.h
         FileClip.cpp FileClip.h
@@ -87,7 +88,7 @@ winshun_window(WinShunCaptureApp
         ../capture/PinWindow.cpp ../capture/PinWindow.h
         ../capture/Presenter.cpp ../capture/Presenter.h
         ../capture/LaserTrailItem.cpp ../capture/LaserTrailItem.h
-    SHARED ToggleSwitch ToggleGlow InputBox CenteredNumber KeyCap HotkeyRecorder SettingsSection SettingsSectionLead SettingRow
+    SHARED ToggleSwitch ToggleGlow InputBox CenteredNumber KeyCap HotkeyRecorder SettingsSection SettingsSectionLead SettingRow SettingSlider
            SettingRowMarks SettingRowTip PageTabs ScopeTabs ScopeTabSub ScopeTabPluginSub
     OWN ${own_qml}
     LIBRARIES wscapture wsformula wsonnx d2d1 dxgi windowscodecs mfplat mfreadwrite mfuuid delayimp winmm)

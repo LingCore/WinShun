@@ -1883,6 +1883,10 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
                 if (m_host.hang)
                     m_host.hang(this);
                 break;
+            case KeyAction::PinCollage: // the same
+                if (m_host.collage)
+                    m_host.collage(this);
+                break;
             case KeyAction::PinCollapseEdge:
                 if (m_form == PinForm::Full)
                     collapse(PinForm::Edge);

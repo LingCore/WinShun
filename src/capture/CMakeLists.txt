@@ -77,6 +77,7 @@ add_library(wscapture STATIC
     PinGroups.cpp PinGroups.h
     PinKeep.cpp PinKeep.h
     Clothesline.cpp Clothesline.h
+    Collage.cpp Collage.h
     PinHistory.cpp PinHistory.h
     PictureWrite.cpp PictureWrite.h
     RoundedCorners.cpp RoundedCorners.h

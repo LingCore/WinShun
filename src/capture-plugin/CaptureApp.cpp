@@ -5,6 +5,7 @@
 #include "platform/OcrFiles.h"
 #include "platform/PaddleOcr.h"
 
+#include "CaptureCollage.h"
 #include "FeatureWords.h"
 #include "FileClip.h"
 #include "LineHost.h"
@@ -370,7 +371,7 @@ CaptureApp::CaptureApp(Protocol& protocol, QString appDir, QString dataDir, QObj
         const bool dark = isDarkMode();
         win::setMenuTheme(dark);
         for (QQuickWindow* window : {m_editWindow.data(), m_ocrWindow.data(), m_formulaWindow.data(), m_bubbleWindow.data(),
-                 m_settingsWindow.data()}) {
+                 m_settingsWindow.data(), m_collageWindow.data()}) {
             if (window)
                 win::setDarkFrame(window, dark);
         }
@@ -393,6 +394,7 @@ CaptureApp::~CaptureApp()
     m_editFrame.reset();
     closeCaptureOcr(true);
     closeFormula(true);
+    closeCollage(true);
     m_bubbleWatch.reset();
     delete m_bubbleWindow.data();
     m_bubbleFrame.reset();
@@ -415,12 +417,15 @@ void CaptureApp::start(const QJsonObject& appearance, bool hostHotkeys)
 // the HWND and detach their WindowFrame.
 bool CaptureApp::eventFilter(QObject* watched, QEvent* event)
 {
-    if (event->type() == QEvent::Close && (watched == m_ocrWindow || watched == m_formulaWindow || watched == m_settingsWindow)) {
+    if (event->type() == QEvent::Close
+        && (watched == m_ocrWindow || watched == m_formulaWindow || watched == m_settingsWindow || watched == m_collageWindow)) {
         event->ignore();
         if (watched == m_ocrWindow)
             closeCaptureOcr();
         else if (watched == m_formulaWindow)
             closeFormula();
+        else if (watched == m_collageWindow)
+            closeCollage();
         else
             m_settingsWindow->hide();
         return true;
@@ -739,6 +744,7 @@ void CaptureApp::apply()
             copyImage(image, project, false, true, {}, read);
             hangByUser(image, project);
         };
+        callbacks.collage = [this](const QImage& image, const QRect& where) { addToCollage(image, where); };
         callbacks.captured = [this](capture::Capture::CapturedShot shot) {
             m_lastPinnedClipboardSeq = 0; // a new capture supersedes any cached clipboard-unchanged shortcut
             capture::PinHistoryEntry entry;
@@ -988,6 +994,8 @@ void CaptureApp::apply()
         m_editor->setLineAvailable(o.line);
         m_editor->setSaveDirect(!o.saveFolder.isEmpty());
     }
+    if (m_collage)
+        m_collage->setKeys(o.keys.text(capture::KeyAction::Collage), !o.saveFolder.isEmpty());
     if (m_bubbleWindow)
         m_bubbleWindow->setProperty("hideSeconds", o.ocrBubbleSeconds);
     applyLine();
@@ -1335,7 +1343,8 @@ void CaptureApp::applyAppearance(const QJsonObject& a)
         QGuiApplication::setApplicationDisplayName(locale == u"zh" ? u"Win顺"_s : u"WinShun"_s);
         m_qml.retranslate();
     }
-    for (QQuickWindow* window : {m_ocrWindow.data(), m_formulaWindow.data(), m_bubbleWindow.data(), m_settingsWindow.data()}) {
+    for (QQuickWindow* window :
+        {m_ocrWindow.data(), m_formulaWindow.data(), m_bubbleWindow.data(), m_settingsWindow.data(), m_collageWindow.data()}) {
         if (window)
             win::styleFramelessWindow(window, SystemTheme::backdropAvailable());
     }
@@ -1710,6 +1719,215 @@ void CaptureApp::closeFormula(bool destroy)
     if (destroy) {
         m_formulaFrame.reset();
         m_captureFormula.reset(); // its thread, and the reader if still loaded
+    }
+}
+
+CaptureCollage& CaptureApp::collage()
+{
+    if (m_collage)
+        return *m_collage;
+    m_collage = std::make_unique<CaptureCollage>();
+    CaptureCollage* collage = m_collage.get();
+    const CaptureOptions& o = m_settings.options();
+    collage->setLayout(o.collage);
+    collage->setKeys(o.keys.text(capture::KeyAction::Collage), !o.saveFolder.isEmpty());
+    // Kept for next time once the user has stopped changing it (a slider gives a value a frame).
+    m_collageKeep.setSingleShot(true);
+    m_collageKeep.setInterval(1000);
+    connect(&m_collageKeep, &QTimer::timeout, this, [this] {
+        if (m_collage && !(m_settings.options().collage == m_collage->layout()))
+            m_settings.update([layout = m_collage->layout()](CaptureOptions& next) { next.collage = layout; });
+    });
+    connect(collage, &CaptureCollage::optionsEdited, this, [this] { m_collageKeep.start(); });
+    // Into the history as a screenshot, as what a capture copies.
+    connect(collage, &CaptureCollage::copyRequested, this, [this](const QImage& whole) { copyImage(whole, {}, true, true); });
+    connect(collage, &CaptureCollage::saveRequested, this, &CaptureApp::saveCollage);
+    connect(collage, &CaptureCollage::pinRequested, this, &CaptureApp::pinCollage);
+    connect(collage, &CaptureCollage::editRequested, this, [this](const QImage& whole) {
+        capture::CaptureEditor* editor = this->editor();
+        if (!editor || !editor->openImage(whole))
+            m_collage->say(tr("没能打开编辑窗口"), true);
+    });
+    connect(collage, &CaptureCollage::pasteRequested, this, &CaptureApp::pasteIntoCollage);
+    connect(collage, &CaptureCollage::filesDropped, this, &CaptureApp::addFilesToCollage);
+    connect(collage, &CaptureCollage::closeRequested, this, [this] { closeCollage(); });
+    return *collage;
+}
+
+// 加入拼图: the window comes up with it, every time (that is how the user
+// sees it went in); the first time on the monitor the picture was on, in its
+// bottom right corner, out of the way of what is captured next.
+void CaptureApp::addToCollage(const QImage& image, const QRect& where)
+{
+    if (image.isNull())
+        return;
+    ensureUiFonts();
+    if (!m_collageWindow) {
+        collage();
+        m_collageFrame = std::make_unique<WindowFrame>(true);
+        QQmlComponent component(&m_qml, u"WinShun"_s, u"CollagePanel"_s);
+        QObject* object = component.createWithInitialProperties({
+            {u"collage"_s, QVariant::fromValue(m_collage.get())},
+            {u"frame"_s, QVariant::fromValue(m_collageFrame.get())},
+        });
+        auto* window = qobject_cast<QQuickWindow*>(object);
+        if (!window) {
+            qWarning().noquote() << "Screen capture: no collage window:" << component.errorString();
+            delete object;
+            notify(tr("拼图"), tr("没能打开拼图窗口。"));
+            return;
+        }
+        prepareWindow(window, true);
+        m_collageFrame->setWindow(window);
+        window->installEventFilter(this);
+        m_collageWindow = window;
+    }
+    m_collage->add(image);
+    qInfo().noquote() << u"Screen capture: collage, %1 pictures"_s.arg(m_collage->count());
+    if (!m_collageWindow->isVisible()) {
+        const RECT anchor {where.left(), where.top(), where.left() + where.width(), where.top() + where.height()};
+        const HMONITOR monitor = ::MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST);
+        MONITORINFO info {sizeof info};
+        QScreen* screen = nullptr;
+        for (QScreen* s : QGuiApplication::screens()) {
+            const auto* native = s->nativeInterface<QNativeInterface::QWindowsScreen>();
+            if (native && native->handle() == monitor)
+                screen = s;
+        }
+        if (screen && ::GetMonitorInfoW(monitor, &info)) {
+            // Logical px on that screen: as large as it is, or as the work area, a margin left round it.
+            const qreal ratio = screen->devicePixelRatio();
+            const QRect work(screen->geometry().topLeft() + (QPoint(info.rcWork.left, info.rcWork.top)
+                                                                 - QPoint(info.rcMonitor.left, info.rcMonitor.top)) / ratio,
+                QSize(qRound((info.rcWork.right - info.rcWork.left) / ratio), qRound((info.rcWork.bottom - info.rcWork.top) / ratio)));
+            const int margin = 16;
+            m_collageWindow->setScreen(screen);
+            m_collageWindow->resize(std::min(m_collageWindow->width(), work.width() - 2 * margin),
+                std::min(m_collageWindow->height(), work.height() - 2 * margin));
+            m_collageWindow->setPosition(work.right() + 1 - margin - m_collageWindow->width(),
+                work.bottom() + 1 - margin - m_collageWindow->height());
+        }
+    }
+    if (m_collageWindow->windowStates() & Qt::WindowMinimized)
+        m_collageWindow->showNormal();
+    else
+        m_collageWindow->show();
+    m_collageWindow->raise();
+    win::bringToFront(m_collageWindow);
+    m_collageWindow->requestActivate();
+}
+
+void CaptureApp::addFilesToCollage(const QStringList& files)
+{
+    QPointer<CaptureApp> self(this);
+    std::thread([self, files] {
+        std::vector<QImage> images;
+        int unread = 0;
+        for (const QString& file : files) {
+            QImage image;
+            try {
+                image = pinimage::readFile(file);
+            } catch (...) {
+            }
+            if (image.isNull())
+                ++unread;
+            else
+                images.push_back(std::move(image));
+        }
+        QMetaObject::invokeMethod(qApp, [self, images = std::move(images), unread] {
+            if (!self || !self->m_collage)
+                return;
+            for (const QImage& image : images)
+                self->m_collage->add(image);
+            if (unread > 0)
+                self->m_collage->say(tr("有 %n 个文件不是能读出来的图片，没有加进来", "", unread), true);
+        }, Qt::QueuedConnection);
+    }).detach();
+}
+
+void CaptureApp::pasteIntoCollage()
+{
+    QPointer<CaptureApp> self(this);
+    const auto hostWrite = m_hostClipboardWrite;
+    std::thread([self, hostWrite] {
+        pinimage::ClipboardPicture picture;
+        try {
+            // A copy Win顺 is making is read once it is there (pinCurrentImage).
+            pinimage::awaitClipboardWrite([&hostWrite] { return hostWrite->writing.load(); });
+            picture = pinimage::readClipboard({});
+        } catch (...) {
+            picture.status = pinimage::ClipboardStatus::Unreadable;
+        }
+        QMetaObject::invokeMethod(qApp, [self, status = picture.status, image = std::move(picture.image)] {
+            if (!self || !self->m_collage)
+                return;
+            using Status = pinimage::ClipboardStatus;
+            if (status == Status::Image && !image.isNull())
+                self->m_collage->add(image);
+            else if (status == Status::Text)
+                self->m_collage->say(tr("剪贴板里是文字，不是图片"), true);
+            else if (status == Status::Busy)
+                self->m_collage->say(tr("剪贴板正被别的程序占用，请稍后再试"), true);
+            else if (status == Status::Unreadable || status == Status::Image)
+                self->m_collage->say(tr("剪贴板里的图片读不出来，请重新复制"), true);
+            else
+                self->m_collage->say(tr("剪贴板里没有图片"), true);
+        }, Qt::QueuedConnection);
+    }).detach();
+}
+
+// 保存 straight into the screenshot folder, 另存为… asking where; written, it
+// goes into the history as a screenshot saved does. The pictures stay in the
+// window either way: a save that fails loses nothing.
+void CaptureApp::saveCollage(const QImage& whole, bool ask)
+{
+    const CaptureOptions& o = m_settings.options();
+    QString path;
+    if (ask) {
+        path = capture::chooseScreenshotSavePath(m_collageWindow, capture::SaveFormat::Png, {}, o.saveNameFormat, whole.size());
+        if (path.isEmpty())
+            return;
+    }
+    capture::saveImage(m_pinSaver, this, whole, path,
+        [this, whole](const QString& saved, const QString& error) {
+            notifySaved(saved, error);
+            if (error.isEmpty())
+                copyImage(whole, {}, false, true);
+            if (m_idleTrim)
+                m_idleTrim->poke();
+        },
+        o.saveFolder, {}, o.saveNameFormat);
+}
+
+// 贴图: by the pointer (over the window's button), larger than the screen fitted.
+void CaptureApp::pinCollage(const QImage& whole)
+{
+    const auto placement = pinimage::cursorPlacement();
+    if (!placement)
+        return;
+    const pinimage::Prepared prepared = pinimage::prepare(whole, *placement);
+    if (pins().pinFitted(prepared.image, prepared.origin, prepared.anchor, true))
+        copyImage(whole, {}, false, true);
+}
+
+void CaptureApp::closeCollage(bool destroy)
+{
+    if (m_collageKeep.isActive()) {
+        m_collageKeep.stop();
+        if (m_collage && !(m_settings.options().collage == m_collage->layout()))
+            m_settings.update([layout = m_collage->layout()](CaptureOptions& next) { next.collage = layout; });
+    }
+    if (m_collageWindow) {
+        if (destroy)
+            delete m_collageWindow.data(); // before its view-model
+        else
+            m_collageWindow->hide();
+    }
+    if (m_collage)
+        m_collage->clear(); // its pictures go with the window
+    if (destroy) {
+        m_collageFrame.reset();
+        m_collage.reset();
     }
 }
 
@@ -2239,6 +2457,7 @@ capture::PinManager& CaptureApp::pins()
         };
         callbacks.hang = [this](const QImage& image, const QByteArray& project) { hangByUser(image, project); };
         callbacks.lineAvailable = [this] { return lineOn(); };
+        callbacks.collage = [this](const QImage& image, const QRect& where) { addToCollage(image, where); };
         callbacks.edit = [this](capture::PinWindow* pin) { editPin(pin); };
         callbacks.translate = [this](capture::PinWindow* pin) { translatePin(pin, false); };
         callbacks.closing = [this](capture::PinWindow* pin) { onPinClosing(pin); };
@@ -2405,6 +2624,7 @@ void CaptureApp::applyLine()
             }
         };
         callbacks.ocr = [this](const QImage& image, double dpr, const QRect& where) { ocrPressed(image, dpr, where); };
+        callbacks.collage = [this](const QImage& image, const QRect& where) { addToCollage(image, where); };
         callbacks.saveAs = [this](const QImage& image) {
             const QString path = capture::chooseScreenshotSavePath(
                 nullptr, capture::SaveFormat::Png, {}, m_settings.options().saveNameFormat, image.size());
@@ -2518,6 +2738,7 @@ capture::CaptureEditor* CaptureApp::editor()
         copyImage(image, project, false, true);
         hangByUser(image, project);
     };
+    hooks.collage = [this](const QImage& image, const QRect& where) { addToCollage(image, where); };
     hooks.save = [this](const QImage& image, const QString& path) {
         capture::saveImage(m_pinSaver, this, image, path,
             [this](const QString& saved, const QString& error) {

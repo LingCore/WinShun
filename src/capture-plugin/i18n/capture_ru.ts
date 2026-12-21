@@ -771,6 +771,18 @@
         <source>识别表格：安装增强文字识别后继续，安装后可离线使用</source>
         <translation>Чтение таблицы: установите улучшенное распознавание текста, чтобы продолжить, после установки работает офлайн</translation>
     </message>
+    <message>
+        <source>加入拼图</source>
+        <translation>Добавить в коллаж</translation>
+    </message>
+    <message>
+        <source>加入拼图：和别的截图、贴图排成一张，再复制或保存；不改剪贴板</source>
+        <translation>Добавить в коллаж: сложить с другими скриншотами и закреплёнными снимками в одну картинку, затем скопировать или сохранить; буфер обмена не изменится</translation>
+    </message>
+    <message>
+        <source>加入拼图：和别的截图、贴图排成一张，不改剪贴板</source>
+        <translation>Добавить в коллаж: одна картинка с другими скриншотами и снимками, буфер обмена не изменится</translation>
+    </message>
 </context>
 <context>
     <name>Annotation</name>
@@ -2145,6 +2157,10 @@
         <source>贴到屏幕</source>
         <translation>Прикрепить к экрану</translation>
     </message>
+    <message>
+        <source>加入拼图</source>
+        <translation>Добавить в коллаж</translation>
+    </message>
 </context>
 <context>
     <name>CaptureOverlay</name>
@@ -2356,6 +2372,10 @@
         <source>识别表格</source>
         <translation>Распознать таблицу</translation>
     </message>
+    <message>
+        <source>加入拼图</source>
+        <translation>Добавить в коллаж</translation>
+    </message>
 </context>
 <context>
     <name>CaptureToolbarEditor</name>
@@ -2388,6 +2408,161 @@
     <message>
         <source>、</source>
         <translation>, </translation>
+    </message>
+</context>
+<context>
+    <name>CollagePanel</name>
+    <message>
+        <source>拼图</source>
+        <translation>Коллаж</translation>
+    </message>
+    <message>
+        <source>%1 张，拖动调整顺序</source>
+        <translation>Картинок: %1; перетащите, чтобы изменить порядок</translation>
+    </message>
+    <message>
+        <source>图片</source>
+        <translation>Картинки</translation>
+    </message>
+    <message>
+        <source>第 %1 张，%2 像素</source>
+        <translation>Картинка %1, %2 пикс.</translation>
+    </message>
+    <message>
+        <source>第 %1 张</source>
+        <translation>Картинка %1</translation>
+    </message>
+    <message>
+        <source>去掉第 %1 张</source>
+        <translation>Убрать картинку %1</translation>
+    </message>
+    <message>
+        <source>粘贴图片</source>
+        <translation>Вставить картинку</translation>
+    </message>
+    <message>
+        <source>把剪贴板里的图片加进来（Ctrl+V）</source>
+        <translation>Добавить картинку из буфера обмена (Ctrl+V)</translation>
+    </message>
+    <message>
+        <source>截图时按 %1 或点工具条上的“加入拼图”，把截图加进来</source>
+        <translation>При снимке экрана нажмите %1 или «Добавить в коллаж» на панели, чтобы добавить его сюда</translation>
+    </message>
+    <message>
+        <source>截图时点工具条上的“加入拼图”，把截图加进来</source>
+        <translation>При снимке экрана нажмите «Добавить в коллаж» на панели, чтобы добавить его сюда</translation>
+    </message>
+    <message>
+        <source>贴图、晾衣绳的右键菜单里也有；还可以把图片拖到这里，或按 Ctrl+V 粘贴</source>
+        <translation>Это есть и в контекстном меню закреплённых снимков и сушилки; картинки можно также перетащить сюда или вставить через Ctrl+V</translation>
+    </message>
+    <message>
+        <source>排列</source>
+        <translation>Расположение</translation>
+    </message>
+    <message>
+        <source>竖着排</source>
+        <translation>Вертикально</translation>
+    </message>
+    <message>
+        <source>横着排</source>
+        <translation>Горизонтально</translation>
+    </message>
+    <message>
+        <source>对齐</source>
+        <translation>Выравнивание</translation>
+    </message>
+    <message>
+        <source>靠左</source>
+        <translation>Слева</translation>
+    </message>
+    <message>
+        <source>居中</source>
+        <translation>По центру</translation>
+    </message>
+    <message>
+        <source>靠右</source>
+        <translation>Справа</translation>
+    </message>
+    <message>
+        <source>靠上</source>
+        <translation>Сверху</translation>
+    </message>
+    <message>
+        <source>靠下</source>
+        <translation>Снизу</translation>
+    </message>
+    <message>
+        <source>图片之间</source>
+        <translation>Между картинками</translation>
+    </message>
+    <message>
+        <source>像素</source>
+        <translation>пикс.</translation>
+    </message>
+    <message>
+        <source>图片之间的距离</source>
+        <translation>Расстояние между картинками</translation>
+    </message>
+    <message>
+        <source>四周留白</source>
+        <translation>Поля</translation>
+    </message>
+    <message>
+        <source>背景：%1</source>
+        <translation>Фон: %1</translation>
+    </message>
+    <message>
+        <source>背景</source>
+        <translation>Фон</translation>
+    </message>
+    <message>
+        <source>白色</source>
+        <translation>Белый</translation>
+    </message>
+    <message>
+        <source>浅灰</source>
+        <translation>Светло-серый</translation>
+    </message>
+    <message>
+        <source>黑色</source>
+        <translation>Чёрный</translation>
+    </message>
+    <message>
+        <source>透明</source>
+        <translation>Прозрачный</translation>
+    </message>
+    <message>
+        <source>太长了，拼不出来：去掉几张或换个方向</source>
+        <translation>Слишком длинно: уберите несколько картинок или смените направление</translation>
+    </message>
+    <message>
+        <source>拼成 %1 像素</source>
+        <translation>Итог: %1 пикс.</translation>
+    </message>
+    <message>
+        <source>编辑</source>
+        <translation>Редактировать</translation>
+    </message>
+    <message>
+        <source>在编辑窗口里打开拼好的图，加标注、裁剪</source>
+        <translation>Открыть коллаж в окне редактирования, чтобы добавить пометки или обрезать</translation>
+    </message>
+    <message>
+        <source>贴图</source>
+        <translation>Закрепить</translation>
+    </message>
+    <message>
+        <source>另存为…</source>
+        <translation>Сохранить как…</translation>
+    </message>
+    <message>
+        <source>保存</source>
+        <translation>Сохранить</translation>
+    </message>
+    <message>
+        <source>复制</source>
+        <translation>Копировать</translation>
     </message>
 </context>
 <context>
@@ -3720,6 +3895,10 @@
         <source>录屏</source>
         <translation>Запись</translation>
     </message>
+    <message>
+        <source>加入拼图</source>
+        <translation>Добавить в коллаж</translation>
+    </message>
 </context>
 <context>
     <name>ws::capture::CaptureOcr</name>
@@ -4237,6 +4416,10 @@
     <message>
         <source>识别文字（安装增强识别…）</source>
         <translation>Распознать текст (установить улучшенное распознавание…)</translation>
+    </message>
+    <message>
+        <source>加入拼图</source>
+        <translation>Добавить в коллаж</translation>
     </message>
 </context>
 <context>
@@ -4937,6 +5120,65 @@
         <comment>tray submenu</comment>
         <translation>Закреплённые снимки</translation>
     </message>
+    <message>
+        <source>没能打开编辑窗口</source>
+        <translation>Не удалось открыть окно редактирования</translation>
+    </message>
+    <message>
+        <source>拼图</source>
+        <translation>Коллаж</translation>
+    </message>
+    <message>
+        <source>没能打开拼图窗口。</source>
+        <translation>Не удалось открыть окно коллажа.</translation>
+    </message>
+    <message numerus="yes">
+        <source>有 %n 个文件不是能读出来的图片，没有加进来</source>
+        <translation>
+            <numerusform>%n файл не удалось прочитать как картинку, он не добавлен</numerusform>
+            <numerusform>%n файла не удалось прочитать как картинки, они не добавлены</numerusform>
+            <numerusform>%n файлов не удалось прочитать как картинки, они не добавлены</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>剪贴板里是文字，不是图片</source>
+        <translation>В буфере обмена текст, а не картинка</translation>
+    </message>
+    <message>
+        <source>剪贴板正被别的程序占用，请稍后再试</source>
+        <translation>Буфер обмена занят другой программой; попробуйте чуть позже</translation>
+    </message>
+    <message>
+        <source>剪贴板里的图片读不出来，请重新复制</source>
+        <translation>Картинку из буфера обмена не удалось прочитать; скопируйте её снова</translation>
+    </message>
+    <message>
+        <source>剪贴板里没有图片</source>
+        <translation>В буфере обмена нет картинки</translation>
+    </message>
+</context>
+<context>
+    <name>ws::captureplugin::CaptureCollage</name>
+    <message>
+        <source>%1 × %2</source>
+        <translation>%1 × %2</translation>
+    </message>
+    <message>
+        <source>只能拖入电脑上的图片文件</source>
+        <translation>Сюда можно перетащить только файлы картинок с этого компьютера</translation>
+    </message>
+    <message>
+        <source>太长了，拼不出来：去掉几张或换个方向</source>
+        <translation>Слишком длинно: уберите несколько картинок или смените направление</translation>
+    </message>
+    <message>
+        <source>内存不够，拼不出这么大的图，去掉几张再试</source>
+        <translation>Не хватает памяти для такой большой картинки; уберите несколько и попробуйте снова</translation>
+    </message>
+    <message>
+        <source>已复制</source>
+        <translation>Скопировано</translation>
+    </message>
 </context>
 <context>
     <name>ws::captureplugin::CaptureSettings</name>
@@ -5046,6 +5288,10 @@
     <message>
         <source>全部取下（固定的留下）</source>
         <translation>Снять все (закрепленные останутся)</translation>
+    </message>
+    <message>
+        <source>加入拼图</source>
+        <translation>Добавить в коллаж</translation>
     </message>
 </context>
 <context>

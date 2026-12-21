@@ -54,6 +54,8 @@ class CaptureEditor : public QObject {
     Q_PROPERTY(bool ocrAvailable READ ocrAvailable CONSTANT FINAL)
     // 挂到晾衣绳 has a button here: the line is on, and the picture is not one lent by a plugin.
     Q_PROPERTY(bool hangable READ hangable NOTIFY hangableChanged FINAL)
+    // 加入拼图 has a button here (#802): the picture is not one lent by a plugin.
+    Q_PROPERTY(bool collageable READ collageable NOTIFY openChanged FINAL)
     // On a pin (GitHub #343) the window is the pin grown a toolbar: no
     // title bar, the canvas exactly over the pin's picture, the toolbar's
     // row and the style panel's row (the band) above it, or below it when
@@ -146,6 +148,8 @@ public:
         std::function<void(const QImage&, const QByteArray& project)> record;
         // F4, 挂到晾衣绳: in the history as record() puts it, and on the line.
         std::function<void(const QImage&, const QByteArray& project)> hang;
+        // Alt+D, 加入拼图 (#802): into the 拼图 window, `where` (physical) it was on the screen.
+        std::function<void(const QImage&, const QRect& where)> collage;
         std::function<void(const QImage&, const QString& path)> save;
         // Direct save-back to an image file's original path (#427); falls back to `save` if unset.
         std::function<void(const QImage&, const QString& path)> saveSource;
@@ -244,6 +248,7 @@ public:
     QString copyText() const;
     bool ocrAvailable() const { return m_ocrAvailable; }
     bool hangable() const;
+    bool collageable() const { return !fromOwner(); }
     bool pinMode() const { return m_pinMode; }
     bool toolbarBelow() const { return m_pinMode && m_toolbarBelow; }
     int topHeight() const

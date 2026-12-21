@@ -339,7 +339,7 @@ private slots:
         using Action = CaptureSession::Action;
         const QMetaEnum actions = QMetaEnum::fromType<Action>();
         const QList<Action> rounded {Action::Copy, Action::CopyPin, Action::Save, Action::SaveAs, Action::SavePrevious,
-            Action::SavePdf, Action::Pin, Action::Hang};
+            Action::SavePdf, Action::Pin, Action::Hang, Action::Collage};
         for (int i = 0; i < actions.keyCount(); ++i) {
             const auto action = static_cast<Action>(actions.value(i));
             QCOMPARE(CaptureSession::roundsPicture(action), rounded.contains(action));

@@ -2244,6 +2244,173 @@ bool probeCaptureHotkeys(App& app, const QString& original, const QDir& out, QJs
     return passed;
 }
 
+// ---- --capture-collage-probe (runtime probe) ------------------------------------------
+// 拼图 (GitHub #802) through the real App -> plugin host -> capture process:
+// the capture key over a plain window of the probe's own, Alt+D for the
+// window under the pointer, and the 拼图 window comes to the front with it.
+// Ctrl+S saves the whole into the probe's folder (a save folder is chosen,
+// so no picker) and puts nothing on the clipboard. Once more while it is
+// open: two, one under the other. Closed, its pictures go: the next is one.
+bool probeCaptureCollage(App& app, const QString& hotkey, const QDir& out, QJsonObject& report)
+{
+    QJsonObject checks;
+    bool passed = true;
+    const auto check = [&](bool ok, const QString& name) {
+        checks.insert(name, ok);
+        report.insert(u"capture_collage_checks"_s, checks);
+        if (!ok) { qWarning().noquote() << "capture collage:" << name; passed = false; }
+        return ok;
+    };
+    const auto wait = [&](const auto& condition) {
+        QElapsedTimer timer; timer.start();
+        while (!condition() && timer.elapsed() < 8000) pump(20);
+        return condition();
+    };
+    // The plugin's files are this build's, not the library's: developer mode runs them (as probeCaptureHotkeys).
+    app.showSettings();
+    pump(100);
+    SettingsEditor* editor = nullptr;
+    for (auto* window : QGuiApplication::allWindows()) {
+        if (auto* found = window->property("editor").value<SettingsEditor*>()) {
+            editor = found;
+            window->hide();
+            break;
+        }
+    }
+    if (!check(editor != nullptr, u"settings_model"_s)) return false;
+    editor->plugins()->setDeveloperMode(true);
+    const auto keepLog = qScopeGuard([&] { // the profile goes with the run
+        QFile pluginLog(Settings::profile() + u"/plugins.log"_s);
+        QFile copy(out.filePath(u"capture-collage-plugins.log"_s));
+        if (pluginLog.open(QIODevice::ReadOnly) && copy.open(QIODevice::WriteOnly)) copy.write(pluginLog.readAll());
+    });
+    // Nobody else's: the keys sent reach the overlay and the 拼图 window only.
+    for (const auto& [modifiers, vk, name] : {std::tuple {UINT(MOD_ALT), UINT('D'), "alt_d_free"},
+             std::tuple {UINT(MOD_CONTROL), UINT('S'), "ctrl_s_free"}}) {
+        const bool free = ::RegisterHotKey(nullptr, 0x7119, modifiers | MOD_NOREPEAT, vk);
+        if (free) ::UnregisterHotKey(nullptr, 0x7119);
+        if (!check(free, QString::fromLatin1(name))) return false;
+    }
+    const auto keyEvent = [](WORD vk, bool up) {
+        INPUT input {}; input.type = INPUT_KEYBOARD; input.ki.wVk = vk;
+        input.ki.dwFlags = up ? KEYEVENTF_KEYUP : 0;
+        return ::SendInput(1, &input, sizeof input) == 1;
+    };
+    const auto chord = [&](UINT modifiers, WORD vk) {
+        const std::pair<UINT, WORD> modifierKeys[] {{MOD_CONTROL, VK_CONTROL}, {MOD_ALT, VK_MENU}, {MOD_SHIFT, VK_SHIFT}, {MOD_WIN, VK_LWIN}};
+        bool sent = true;
+        for (const auto& [flag, key] : modifierKeys) if (modifiers & flag) sent = keyEvent(key, false) && sent;
+        sent = keyEvent(vk, false) && sent;
+        pump(30);
+        keyEvent(vk, true);
+        for (auto it = std::rbegin(modifierKeys); it != std::rend(modifierKeys); ++it)
+            if (modifiers & it->first) keyEvent(it->second, true);
+        return sent;
+    };
+    const QString root = QDir::toNativeSeparators(Settings::profile() + u"/plugins/winshun.capture/"_s);
+    const auto capturePid = [&]() -> DWORD {
+        HWND found = nullptr;
+        while ((found = ::FindWindowExW(HWND_MESSAGE, found, L"WinShun.Capture.Messages", nullptr))) {
+            DWORD pid = 0; ::GetWindowThreadProcessId(found, &pid);
+            win32::UniqueHandle process(::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
+            wchar_t path[32768]; DWORD size = DWORD(std::size(path));
+            if (process.valid() && ::QueryFullProcessImageNameW(process.get(), 0, path, &size)
+                && QString::fromWCharArray(path, size).startsWith(root, Qt::CaseInsensitive)) return pid;
+        }
+        return 0;
+    };
+    // A shown window of the capture process whose title starts so.
+    const auto windowTitled = [&](std::initializer_list<QStringView> starts) -> HWND {
+        struct Find { DWORD pid; std::initializer_list<QStringView> starts; HWND found = nullptr; } find {capturePid(), starts};
+        ::EnumWindows([](HWND window, LPARAM data) -> BOOL {
+            auto& f = *reinterpret_cast<Find*>(data);
+            DWORD owner = 0; ::GetWindowThreadProcessId(window, &owner);
+            if (!f.pid || owner != f.pid || !::IsWindowVisible(window)) return TRUE;
+            wchar_t text[256]; ::GetWindowTextW(window, text, int(std::size(text)));
+            const QString title = QString::fromWCharArray(text);
+            for (QStringView start : f.starts) {
+                if (title.startsWith(start, Qt::CaseInsensitive) && !title.contains(u"设置") && !title.contains(u"settings", Qt::CaseInsensitive)) {
+                    f.found = window; return FALSE;
+                }
+            }
+            return TRUE;
+        }, reinterpret_cast<LPARAM>(&find));
+        return find.found;
+    };
+    const auto overlay = [&] { return windowTitled({u"截图", u"Screenshot"}); };
+    const auto collage = [&] { return windowTitled({u"拼图", u"Collage"}); };
+    for (int i = 0; i < 2 && !(capturePid() && !captureProbeKeyFree(hotkey)); ++i) // a first start, its QML compiled
+        wait([&] { return capturePid() && !captureProbeKeyFree(hotkey); });
+    report.insert(u"capture_pid"_s, int(capturePid()));
+    if (!check(capturePid() && !captureProbeKeyFree(hotkey), u"registered_at_startup"_s)) return false;
+    pump(500);
+
+    // One colour (the window frame's), on top, where the pointer is put: the window under it is this.
+    const HWND previous = ::GetForegroundWindow();
+    POINT pointer {};
+    ::GetCursorPos(&pointer);
+    const QRect area(120, 120, 640, 400); // physical px, on the primary monitor
+    const HWND fixture = ::CreateWindowExW(WS_EX_TOPMOST, L"STATIC", L"WinShun issue 802 collage fixture", WS_POPUP | SS_BLACKRECT,
+        area.x(), area.y(), area.width(), area.height(), nullptr, nullptr, ::GetModuleHandleW(nullptr), nullptr);
+    if (!check(fixture != nullptr, u"fixture"_s)) return false;
+    ::ShowWindow(fixture, SW_SHOWNORMAL);
+    const auto cleanup = qScopeGuard([&] {
+        if (const HWND window = collage()) ::PostMessageW(window, WM_CLOSE, 0, 0);
+        ::DestroyWindow(fixture);
+        ::SetCursorPos(pointer.x, pointer.y);
+        if (previous && ::IsWindow(previous)) ::SetForegroundWindow(previous);
+    });
+    const DWORD clipboard = ::GetClipboardSequenceNumber();
+    UINT hotkeyModifiers = 0, hotkeyVk = 0;
+    MessageWindow::parseHotkey(hotkey, &hotkeyModifiers, &hotkeyVk);
+
+    // The capture key, Alt+D: the 拼图 window, in front.
+    const auto add = [&](const QString& name) {
+        ::SetForegroundWindow(fixture);
+        ::SetCursorPos(area.center().x(), area.center().y());
+        pump(150);
+        chord(hotkeyModifiers, WORD(hotkeyVk));
+        if (!check(wait([&] { return overlay() && ::GetForegroundWindow() == overlay(); }), name + u"_overlay"_s)) return false;
+        pump(400); // the window under the pointer found
+        chord(MOD_ALT, 'D');
+        return check(wait([&] { return !overlay(); }), name + u"_overlay_gone"_s)
+            && check(wait([&] { return collage() && ::GetForegroundWindow() == collage(); }), name + u"_collage_in_front"_s);
+    };
+    const QDir saved(out.filePath(u"saved"_s));
+    const auto savedFiles = [&] { return saved.entryInfoList({u"*.png"_s}, QDir::Files, QDir::Time | QDir::Reversed); };
+    // Ctrl+S in the 拼图 window: the whole, saved; its size.
+    const auto save = [&](const QString& name) -> QSize {
+        const qsizetype before = savedFiles().size();
+        if (!check(::GetForegroundWindow() == collage(), name + u"_keys_to_collage"_s)) return {};
+        chord(MOD_CONTROL, 'S');
+        if (!check(wait([&] { return savedFiles().size() == before + 1; }), name + u"_saved"_s)) return {};
+        pump(300); // written through
+        const QImage whole(savedFiles().last().absoluteFilePath());
+        // White round it, 16 px; inside, the window's one colour (SS_BLACKRECT's, a grey in Windows 11).
+        const QColor inside = whole.isNull() ? QColor() : whole.pixelColor(16 + area.width() / 2, 16 + area.height() / 2);
+        const bool drawn = !whole.isNull() && whole.pixelColor(4, 4) == Qt::white && whole.pixelColor(15, 15) == Qt::white
+            && whole.pixelColor(whole.width() - 5, whole.height() - 5) == Qt::white && inside != Qt::white
+            && whole.pixelColor(16, 16) == inside && whole.pixelColor(16 + area.width() - 1, 16 + area.height() - 1) == inside;
+        check(drawn, name + u"_white_round_the_window"_s);
+        report.insert(name + u"_size"_s, u"%1x%2"_s.arg(whole.width()).arg(whole.height()));
+        return whole.size();
+    };
+    const QSize one(area.width() + 32, area.height() + 32); // 四周留白 16, as it starts
+    if (add(u"first"_s))
+        check(save(u"first"_s) == one, u"first_one_picture"_s);
+    if (add(u"second"_s)) // while it is open: under the first, 16 between
+        check(save(u"second"_s) == QSize(one.width(), 2 * area.height() + 16 + 32), u"second_two_pictures"_s);
+    if (const HWND window = collage()) {
+        ::PostMessageW(window, WM_CLOSE, 0, 0);
+        check(wait([&] { return !collage(); }), u"closed"_s);
+    }
+    if (add(u"after_close"_s))
+        check(save(u"after_close"_s) == one, u"after_close_one_picture_again"_s);
+    check(::GetClipboardSequenceNumber() == clipboard, u"clipboard_untouched"_s);
+    report.insert(u"capture_collage_passed"_s, passed);
+    return passed;
+}
+
 // ---- --settings-reopen-check (runtime probe) ----------------------------------------
 // The settings window is made once and kept (App::showSettings): closed, it is
 // hidden and puts itself back as a window made anew would be
@@ -3231,6 +3398,8 @@ int runRuntime(const QStringList& args)
                 QSettings capture(Settings::profile() + u"/plugins/winshun.capture.data/capture.ini"_s, QSettings::IniFormat);
                 capture.setValue(u"Capture/Hotkey"_s, probeHotkey);
                 capture.setValue(u"Capture/PrintScreen"_s, false);
+                if (args.contains(u"--capture-collage-probe"_s)) // Ctrl+S saves there, asking nothing
+                    capture.setValue(u"Capture/SaveFolder"_s, QDir::toNativeSeparators(out.filePath(u"saved"_s)));
                 if (args.contains(u"--live"_s)) // the presenter too, for a look at it; a key nobody has
                     capture.setValue(u"Capture/PresentHotkey"_s, u"Ctrl+Alt+Shift+F23"_s);
             }
@@ -3355,13 +3524,14 @@ int runRuntime(const QStringList& args)
         // index or its clipboard on the way out (left in %TEMP%, a run each).
         const auto probeProfile = qScopeGuard([&args] {
             const QFileInfo profile(Settings::profile());
-            if ((args.contains(u"--idle-open-check"_s) || args.contains(u"--foreground-use-check"_s) || args.contains(u"--live"_s) || args.contains(u"--activation-paste-check"_s) || args.contains(u"--dialog-live-check"_s) || args.contains(u"--drop-pie-live-check"_s) || args.contains(u"--field-focus-check"_s) || args.contains(u"--full-screen-game-check"_s) || args.contains(u"--drag-refresh-check"_s) || args.contains(u"--expand-hint-check"_s) || args.contains(u"--settings-memory-check"_s) || args.contains(u"--settings-reopen-check"_s)) && profile.fileName().startsWith(u"WinShun-preview-") && QDir::cleanPath(profile.absolutePath()).compare(QDir::cleanPath(QDir::tempPath()), Qt::CaseInsensitive) == 0)
+            if ((args.contains(u"--idle-open-check"_s) || args.contains(u"--foreground-use-check"_s) || args.contains(u"--live"_s) || args.contains(u"--activation-paste-check"_s) || args.contains(u"--dialog-live-check"_s) || args.contains(u"--drop-pie-live-check"_s) || args.contains(u"--field-focus-check"_s) || args.contains(u"--full-screen-game-check"_s) || args.contains(u"--drag-refresh-check"_s) || args.contains(u"--expand-hint-check"_s) || args.contains(u"--settings-memory-check"_s) || args.contains(u"--settings-reopen-check"_s) || args.contains(u"--capture-collage-probe"_s)) && profile.fileName().startsWith(u"WinShun-preview-") && QDir::cleanPath(profile.absolutePath()).compare(QDir::cleanPath(QDir::tempPath()), Qt::CaseInsensitive) == 0)
                 QDir(profile.absoluteFilePath()).removeRecursively();
         });
         // Before the App is made, so that what it holds from its start is told too.
         if (args.contains(u"--foreground-use-trace"_s) && !(memory::allocationTrace::start() && checkAllocationTrace()))
             return 4;
-        if (args.contains(u"--capture-hotkey-probe"_s) && !captureProbeKeyFree(probeHotkey)) {
+        if ((args.contains(u"--capture-hotkey-probe"_s) || args.contains(u"--capture-collage-probe"_s))
+            && !captureProbeKeyFree(probeHotkey)) {
             qWarning("capture hotkeys: test shortcut unavailable, no input sent");
             return 4;
         }
@@ -3377,6 +3547,13 @@ int runRuntime(const QStringList& args)
             QFile failed(out.filePath(u"capture-hotkey-failed.json"_s));
             if (failed.open(QIODevice::WriteOnly)) failed.write(QJsonDocument(report).toJson());
             return 4;
+        }
+        if (args.contains(u"--capture-collage-probe"_s)) {
+            const bool passed = probeCaptureCollage(app, probeHotkey, out, report);
+            report.insert(u"warnings"_s, g_warnings);
+            QFile json(out.filePath(u"capture-collage.json"_s));
+            const bool written = json.open(QIODevice::WriteOnly) && json.write(QJsonDocument(report).toJson()) > 0;
+            return passed && written ? 0 : 4; // its profile: probeProfile
         }
         report.insert(u"start_ms"_s, static_cast<double>(since.elapsed()));
         pump(std::clamp(valueAfter(args, u"--settle-ms", u"3000"_s).toInt(), 100, 60000));

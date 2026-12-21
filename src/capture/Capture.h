@@ -107,6 +107,9 @@ public:
         // F4, 挂到晾衣绳: in the screenshot history as record() puts it, and on
         // the line whether or not the others hang by themselves.
         std::function<void(const QImage&, const QByteArray& project, const Read& read)> hang;
+        // Alt+D, 加入拼图 (#802): into the 拼图 window; `where` it was on the
+        // screen (physical, virtual desktop). Not in the history: what is made of it is.
+        std::function<void(const QImage&, const QRect& where)> collage;
         // Any completed regular capture or restored draft: fed into PinHistory (#446).
         std::function<void(CapturedShot)> captured;
         // What the annotation tools remember ([Capture] AnnotateStyles, JSON):

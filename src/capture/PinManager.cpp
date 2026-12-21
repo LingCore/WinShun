@@ -53,7 +53,8 @@ enum MenuCommand {
     ShowAllGroupsCommand,
     CopyFileCommand,
     HangCommand,
-    FrameCommand
+    FrameCommand,
+    CollageCommand
 };
 
 constexpr int kMoveGroupBase = 1000;
@@ -182,6 +183,7 @@ PinWindow* PinManager::add(const QImage& image, QPoint origin, bool screenshot, 
     host.ocr = [this](PinWindow* pin) { readWords(pin); };
     host.ocrCopy = [this](PinWindow* pin) { copyWords(pin); };
     host.hang = [this](PinWindow* pin) { hang(pin); };
+    host.collage = [this](PinWindow* pin) { collage(pin); };
     host.formula = [this](PinWindow* pin) {
         if (m_callbacks.formula)
             m_callbacks.formula(pin->readableImage(), pin->pictureRect());
@@ -696,6 +698,12 @@ void PinManager::hang(PinWindow* pin)
         m_callbacks.hang(pin->image(), pin->project());
 }
 
+void PinManager::collage(PinWindow* pin)
+{
+    if (m_callbacks.collage && !pin->image().isNull())
+        m_callbacks.collage(pin->image(), pin->pictureRect());
+}
+
 void PinManager::showMenu(PinWindow* pin, POINT at)
 {
     const bool ocrAvailable = m_callbacks.ocrAvailable && m_callbacks.ocrAvailable();
@@ -767,6 +775,11 @@ void PinManager::showMenu(PinWindow* pin, POINT at)
         shell::MenuItem onLine {HangCommand, tr("挂到晾衣绳") + hint(KeyAction::PinHang)};
         onLine.glyph = u"ph:coat-hanger"_s;
         items.push_back(std::move(onLine));
+    }
+    if (m_callbacks.collage) { // 拼图 (#802): with other pictures into one
+        shell::MenuItem together {CollageCommand, tr("加入拼图") + hint(KeyAction::PinCollage)};
+        together.glyph = u"ph:images"_s;
+        items.push_back(std::move(together));
     }
     const bool hasSource = !pin->sourcePath().isEmpty();
     if (hasSource) {
@@ -855,6 +868,9 @@ void PinManager::showMenu(PinWindow* pin, POINT at)
         break;
     case HangCommand:
         hang(pin);
+        break;
+    case CollageCommand:
+        collage(pin);
         break;
     case SaveSourceCommand:
         if (!pin->sourcePath().isEmpty()) {

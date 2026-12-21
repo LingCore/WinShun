@@ -1832,7 +1832,7 @@ CaptureSession::MouseAct CaptureSession::parseMouseAct(const QString& name, Mous
         {u"save", MouseAct::Save}, {u"pin", MouseAct::Pin}, {u"ocr", MouseAct::Ocr}, {u"cancel", MouseAct::Cancel},
         {u"back", MouseAct::Back}, {u"ocrcopy", MouseAct::OcrCopy}, {u"ocrsearch", MouseAct::OcrSearch},
         {u"ocrweb", MouseAct::OcrWeb}, {u"copypin", MouseAct::CopyPin}, {u"ocrtranslate", MouseAct::OcrTranslate},
-        {u"hang", MouseAct::Hang}};
+        {u"hang", MouseAct::Hang}, {u"collage", MouseAct::Collage}};
     for (const auto& [text, act] : names) {
         if (name == QStringView(text))
             return act;
@@ -1916,6 +1916,9 @@ void CaptureSession::perform(MouseAct act)
         break;
     case MouseAct::Hang:
         finish(Action::Hang);
+        break;
+    case MouseAct::Collage:
+        finish(Action::Collage);
         break;
     case MouseAct::Cancel:
         finish(Action::Cancel);
@@ -2142,6 +2145,7 @@ bool CaptureSession::key(int key, Qt::KeyboardModifiers modifiers)
         case KeyAction::Long: act(static_cast<int>(Action::Long)); break;
         case KeyAction::Record: act(static_cast<int>(Action::Record)); break;
         case KeyAction::Hang: finish(Action::Hang); break;
+        case KeyAction::Collage: finish(Action::Collage); break;
         case KeyAction::Cursor: toggleCursor(); break;
         default: break;
         }
@@ -2612,6 +2616,7 @@ bool CaptureSession::roundsPicture(Action action)
     case Action::SavePdf:
     case Action::Pin:
     case Action::Hang:
+    case Action::Collage:
         return true;
     default:
         return false;

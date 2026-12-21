@@ -15,6 +15,7 @@ QtObject {
     // editor has a use of its own for it (pinEditFinishes; the default E is the ellipse).
     property bool pin: false
     property bool hangable: false // the 晾衣绳 is on: its key is in the list
+    property bool collageable: true // 加入拼图 can be done here (#802): its key is in the list
     property string pinEditKey: ""
     property bool pinEditFinishes: false
     // Original file name when editing a local image file (#427).
@@ -55,7 +56,9 @@ QtObject {
                                                           : qsTranslate("AnnotateToolbar", "另存为：选择保存位置")] : [],
              annot && annot.pinKeyText.length > 0 ? [annot.pinKeyText, qsTranslate("AnnotateToolbar", "贴图")] : [],
              hangable && annot && annot.hangKeyText.length > 0
-                 ? [annot.hangKeyText, qsTranslate("AnnotateToolbar", "挂到晾衣绳：挂在屏幕顶部，不改剪贴板")] : [])
+                 ? [annot.hangKeyText, qsTranslate("AnnotateToolbar", "挂到晾衣绳：挂在屏幕顶部，不改剪贴板")] : [],
+             collageable && annot && annot.collageKeyText.length > 0
+                 ? [annot.collageKeyText, qsTranslate("AnnotateToolbar", "加入拼图：和别的截图、贴图排成一张，不改剪贴板")] : [])
     readonly property var overlayRows: [
         "WASD", qsTranslate("AnnotateToolbar", "微调鼠标光标，每次 1 个物理像素；按住左键拖选区、拖手柄或画标注时也有效"),
         "Shift+WASD", qsTranslate("AnnotateToolbar", "微调鼠标光标，每次 10 个物理像素"),

@@ -35,7 +35,7 @@ constexpr qint64 kPeekMs = 2000; // a new picture is shown this long
 constexpr qint64 kAskedMs = 6000; // brought down on purpose, it waits this long for the pointer
 constexpr int kLeaveMs = 160; // a card taken down fades, then goes
 
-enum MenuId { Copy = 1, Pin, Edit, Ocr, SaveAs, SavePdf, Keep, TakeDown, TakeAll, CopyFile };
+enum MenuId { Copy = 1, Pin, Edit, Ocr, SaveAs, SavePdf, Keep, TakeDown, TakeAll, CopyFile, Collage };
 
 qint64 nowMs()
 {
@@ -501,9 +501,12 @@ void LineHost::menu(quint64 id)
     fileItem.glyph = u"ph:file-image"_s;
     shell::MenuItem pdfItem = menuItem(SavePdf, tr("保存为 PDF…"));
     pdfItem.glyph = u"ph:file-pdf"_s;
+    shell::MenuItem collageItem = menuItem(Collage, tr("加入拼图"));
+    collageItem.glyph = u"ph:images"_s;
     const std::vector<shell::MenuItem> items {copyItem,
         fileItem,
         menuItem(Pin, tr("贴到屏幕")),
+        collageItem,
         menuItem(Edit, tr("编辑"), 0xE70F),
         menuItem(Ocr, tr("识别文字"), 0xE8D2),
         menuItem(SaveAs, tr("另存为…"), 0xE74E),
@@ -538,6 +541,13 @@ void LineHost::menu(quint64 id)
         break;
     case Pin:
         pinToScreen(id);
+        break;
+    case Collage:
+        withPicture(id, [this, card](const QImage& image, const QByteArray&, const line::Item&) {
+            if (m_callbacks.collage)
+                m_callbacks.collage(image, card);
+        });
+        tuck();
         break;
     case Edit:
         edit(id);
