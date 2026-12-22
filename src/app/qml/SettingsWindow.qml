@@ -3929,7 +3929,9 @@ Window {
                 SettingRow {
                     title: qsTr("圆角", "appearance setting")
                     keywords: qsTr("圆角;直角;方角;尖角;Win10;Windows 10;win10风格;经典;corner;rounded;square").split(";")
-                    description: qsTr("直角时窗口、菜单、按钮和输入框都不带圆角，和 Windows 10 一样")
+                    description: SystemTheme.nativeWindowBorder
+                        ? qsTr("直角时窗口、菜单、按钮和输入框都不带圆角，和 Windows 10 一样")
+                        : qsTr("只影响按钮、输入框和卡片；Windows 10 上窗口和菜单外框固定为直角")
 
                     ScopeTabs {
                         readonly property var corners: ["round", "square"]

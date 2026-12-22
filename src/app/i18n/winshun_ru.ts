@@ -9942,6 +9942,10 @@
         <translation>Квадратные углы окон, меню, кнопок и полей ввода, как в Windows 10</translation>
     </message>
     <message>
+        <source>只影响按钮、输入框和卡片；Windows 10 上窗口和菜单外框固定为直角</source>
+        <translation>Действует на кнопки, поля ввода и карточки; рамки окон и меню в Windows 10 всегда с прямыми углами</translation>
+    </message>
+    <message>
         <source>圆角;直角;方角;尖角;Win10;Windows 10;win10风格;经典;corner;rounded;square</source>
         <translation>углы;закругленные;квадратные;острые;Win10;Windows 10;стиль Windows 10;классический;corner;rounded;square</translation>
     </message>

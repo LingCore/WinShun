@@ -628,7 +628,7 @@ std::vector<Entry> buildCatalog()
         &Settings::transparency,
         {{u"on"_s, u"on"_s, QT_TRANSLATE_NOOP("AiSettings", "开")}, {u"off"_s, u"off"_s, QT_TRANSLATE_NOOP("AiSettings", "关")}}));
     add(choice({"Appearance/Corners", QT_TRANSLATE_NOOP("AiSettings", "圆角"), "appearance", -1,
-                   "Round corners (Windows 11's look) or square ones (Windows 10's)."},
+                   "Round corners (Windows 11's look; on Windows 10 only buttons, inputs and cards are rounded because window frames stay square) or square ones."},
         &Settings::corners,
         {{u"round"_s, u"round corners"_s, QT_TRANSLATE_NOOP("AiSettings", "圆角")},
             {u"square"_s, u"square corners"_s, QT_TRANSLATE_NOOP("AiSettings", "直角")}}));

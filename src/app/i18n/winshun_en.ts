@@ -9916,6 +9916,10 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Square corners on windows, menus, buttons and input fields, like Windows 10</translation>
     </message>
     <message>
+        <source>只影响按钮、输入框和卡片；Windows 10 上窗口和菜单外框固定为直角</source>
+        <translation>Applies to buttons, input fields and cards; window and menu frames stay square on Windows 10</translation>
+    </message>
+    <message>
         <source>圆角;直角;方角;尖角;Win10;Windows 10;win10风格;经典;corner;rounded;square</source>
         <translation>corners;rounded;square;sharp;Win10;Windows 10;Windows 10 style;classic</translation>
     </message>
