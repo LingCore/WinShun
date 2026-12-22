@@ -165,6 +165,38 @@
         <translation>Outline colour: while on, the swatches pick the outline&apos;s colour</translation>
     </message>
     <message>
+        <source>水印</source>
+        <translation>Watermark</translation>
+    </message>
+    <message>
+        <source>改回一处文字</source>
+        <translation>Back to a single text</translation>
+    </message>
+    <message>
+        <source>文字斜着铺满整张图，下次一点就用上次的字</source>
+        <translation>The words repeated at a slant over the whole picture; next time one click brings the same words back</translation>
+    </message>
+    <message>
+        <source>水印的不透明度 %1%（点一下换一档，滚轮微调）</source>
+        <translation>Watermark opacity %1% (click for the next step, wheel to fine-tune)</translation>
+    </message>
+    <message>
+        <source>倾斜 %1°</source>
+        <translation>Slant %1°</translation>
+    </message>
+    <message>
+        <source>文字的倾斜角度（点一下换一档，滚轮微调）</source>
+        <translation>How far the words lean (click for the next step, wheel to fine-tune)</translation>
+    </message>
+    <message>
+        <source>间距 %1</source>
+        <translation>Gap %1</translation>
+    </message>
+    <message>
+        <source>两处文字隔多远（点一下换一档，滚轮微调）</source>
+        <translation>How far apart the words are (click for the next step, wheel to fine-tune)</translation>
+    </message>
+    <message>
         <source>自动</source>
         <translation>Auto</translation>
     </message>
@@ -837,6 +869,10 @@
     <message>
         <source>另起一组</source>
         <translation>New group</translation>
+    </message>
+    <message>
+        <source>水印</source>
+        <translation>Watermark</translation>
     </message>
     <message>
         <source>改起始值</source>

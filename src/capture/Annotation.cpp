@@ -228,6 +228,8 @@ bool hits(const Item& item, QPointF q, qreal tolerance, qreal dpr, int number, N
     case Kind::Text: {
         if (item.text.isEmpty())
             return false;
+        if (isTiled(item))
+            return tileGrid(item).onWords(q, tolerance);
         // The outline is part of the text; tolerance covers the selection border around it too.
         const qreal reach = textStrokeWidth(item) + tolerance;
         return QRectF(textGeometry(item).box).adjusted(-reach, -reach, reach, reach).contains(q);
@@ -1760,6 +1762,95 @@ QRgb numberWordsColor(const Item& item)
     return brightness(item.style.color) >= kWhitish ? qRgb(0x21, 0x21, 0x21) : item.style.color | 0xff000000u;
 }
 
+bool isTiled(const Item& item)
+{
+    return item.kind == Kind::Text && item.style.tiled;
+}
+
+QPointF TileGrid::turned(QPointF p) const
+{
+    const qreal a = qDegreesToRadians(angle);
+    const QPointF d = p - QPointF(centre);
+    return {d.x() * std::cos(a) - d.y() * std::sin(a), d.x() * std::sin(a) + d.y() * std::cos(a)};
+}
+
+int TileGrid::rowAt(qreal across) const
+{
+    return qRound(across / stepY);
+}
+
+int TileGrid::columnAt(qreal along, int row) const
+{
+    return qRound(along / stepX - (row % 2 != 0 ? 0.5 : 0.0));
+}
+
+QPoint TileGrid::at(int column, int row) const
+{
+    const qreal a = qDegreesToRadians(angle);
+    const qreal along = (column + (row % 2 != 0 ? 0.5 : 0.0)) * stepX;
+    const qreal across = row * stepY;
+    return centre + QPoint(qFloor(along * std::cos(a) + across * std::sin(a) + 0.5), qFloor(across * std::cos(a) - along * std::sin(a) + 0.5));
+}
+
+QPoint TileGrid::copyAt(QPointF p) const
+{
+    const QPointF t = turned(p);
+    const int row = rowAt(t.y());
+    return at(columnAt(t.x(), row), row);
+}
+
+QList<QPoint> TileGrid::copiesIn(const QRectF& area) const
+{
+    // The rows and columns the turned area reaches, one more all round for the rounding.
+    const QPointF corners[] = {turned(area.topLeft()), turned(area.topRight()), turned(area.bottomLeft()), turned(area.bottomRight())};
+    const auto [left, right] = std::minmax({corners[0].x(), corners[1].x(), corners[2].x(), corners[3].x()});
+    const auto [top, bottom] = std::minmax({corners[0].y(), corners[1].y(), corners[2].y(), corners[3].y()});
+    QList<QPoint> list;
+    for (int row = rowAt(top) - 1; row <= rowAt(bottom) + 1; ++row) {
+        for (int column = columnAt(left, row) - 1; column <= columnAt(right, row) + 1; ++column) {
+            const QPoint middle = at(column, row);
+            if (area.contains(QPointF(middle)))
+                list.append(middle);
+        }
+    }
+    return list;
+}
+
+bool TileGrid::onWords(QPointF p, qreal tolerance) const
+{
+    const QPointF t = turned(p);
+    const int row = rowAt(t.y());
+    const int column = columnAt(t.x(), row);
+    const qreal along = t.x() - (column + (row % 2 != 0 ? 0.5 : 0.0)) * stepX;
+    const qreal across = t.y() - row * stepY;
+    return std::abs(along) <= word.width() / 2.0 + tolerance && std::abs(across) <= word.height() / 2.0 + tolerance;
+}
+
+QRectF TileGrid::frame(QPoint middle) const
+{
+    const qreal a = qDegreesToRadians(angle);
+    const qreal c = std::abs(std::cos(a));
+    const qreal s = std::abs(std::sin(a));
+    const qreal w = word.width() * c + word.height() * s;
+    const qreal h = word.width() * s + word.height() * c;
+    return QRectF(QRectF(middle.x() - w / 2, middle.y() - h / 2, w, h).toAlignedRect());
+}
+
+TileGrid tileGrid(const Item& item)
+{
+    TileGrid g;
+    if (item.points.isEmpty())
+        return g;
+    g.word = textMetrics(item.text, std::max(1, item.style.fontPx), item.style.bold).size;
+    g.centre = pixelAt(item.points[0]) + QPoint(g.word.width() / 2, g.word.height() / 2);
+    g.angle = std::clamp(item.style.tileAngle, -90, 90);
+    // Never closer than this, whatever a file says: millions of dots would take minutes.
+    constexpr qreal kLeast = 8;
+    g.stepX = std::max(kLeast, qreal(g.word.width()) + std::max(0, item.style.tileGap));
+    g.stepY = std::max(kLeast, qreal(g.word.height()) + std::max(0, item.style.tileGap));
+    return g;
+}
+
 NumberGeometry numberGeometry(const Item& item, int number, qreal dpr, NumberFormat format)
 {
     NumberGeometry g;
@@ -1837,6 +1928,9 @@ std::optional<Item> numberLeader(const Item& item, const NumberGeometry& g)
     return leader;
 }
 
+// Past any picture's edges on all sides; whole numbers a QRect holds.
+constexpr QRectF kEverywhere(-1048576, -1048576, 2097152, 2097152);
+
 QRectF bounds(const Item& item, qreal dpr, int number, NumberFormat format)
 {
     const int w = std::max(1, item.style.width);
@@ -1871,6 +1965,8 @@ QRectF bounds(const Item& item, qreal dpr, int number, NumberFormat format)
     case Kind::Text: {
         if (item.points.isEmpty() || item.text.isEmpty())
             return {};
+        if (isTiled(item))
+            return kEverywhere;
         const TextGeometry g = textGeometry(item);
         QRectF r = QRectF(g.box) | QRectF(g.content);
         if (!g.ink.isEmpty())
@@ -1899,6 +1995,8 @@ QRectF bounds(const Item& item, qreal dpr, int number, NumberFormat format)
 
 QRectF bounds(const Document& doc, const Item& item)
 {
+    if (isTiled(item) && !item.text.isEmpty())
+        return QRectF(QPointF(0, 0), QSizeF(doc.canvas));
     const int number = item.kind == Kind::Number ? numbers(doc).value(item.id, 1) : 1;
     return bounds(item, doc.dpr, number, formatOf(doc, item.series));
 }
@@ -1915,7 +2013,12 @@ std::optional<quint32> hitTest(const Document& doc, QPointF p, qreal tolerance)
                 shown = numbers(doc);
             number = shown->value(item.id, 1);
         }
-        if (hits(item, q, tolerance, doc.dpr, number, formatOf(doc, item.series)))
+        if (!isTiled(item) && hits(item, q, tolerance, doc.dpr, number, formatOf(doc, item.series)))
+            return item.id;
+    }
+    for (qsizetype i = doc.items.size() - 1; i >= 0; --i) {
+        const Item& item = doc.items[i];
+        if (isTiled(item) && hits(item, q, tolerance, doc.dpr, 1, NumberFormat::Arabic))
             return item.id;
     }
     return std::nullopt;

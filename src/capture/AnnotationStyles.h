@@ -44,6 +44,12 @@ QList<int> fillOpacityPresets();
 QList<int> cornerRadiusPresets();
 // The widths of a text's outline, logical px (the panel adds "none").
 QList<int> strokePresets();
+// A watermark's opacity (%), slant (degrees) and gap (logical px): what a click on each number goes round.
+QList<int> tileOpacityPresets();
+QList<int> tileAnglePresets();
+QList<int> tileGapPresets();
+constexpr int kMinTileGap = 10;
+constexpr int kMaxTileGap = 400;
 // The panel's sizes for a tool, logical px: widths, font sizes or cells.
 QList<int> sizePresets(Kind kind);
 // The brush redaction's widths, logical px.
@@ -93,6 +99,26 @@ public:
         bool operator==(const Tool&) const = default;
     };
 
+    // The last watermark (水印, #805), apart from the text tool's own style:
+    // a mark made once must not leave the next words grey, nor red words the
+    // next mark red. Kept under "watermark" in the same JSON.
+    struct Watermark {
+        QRgb color = qRgb(0x80, 0x80, 0x80); // reads on white and on black
+        int size = 24;
+        bool bold = true;
+        int opacity = 30;
+        int angle = 30;
+        int gap = 60;
+        QString words; // put down at once the next time; empty: none yet
+        bool operator==(const Watermark&) const = default;
+    };
+    static constexpr int kMaxWatermarkWords = 200;
+    const Watermark& watermark() const { return m_watermark; }
+    Style watermarkStyle(qreal dpr) const;
+    void rememberWatermark(const Style& style, qreal dpr);
+    void setWatermarkWords(const QString& words); // longer than kMaxWatermarkWords: not remembered
+    void resetWatermark(); // its look; the words stay
+
     StyleMemory();
     // Unknown tools and fields, and unusable values, are ignored.
     static StyleMemory fromJson(const QString& json);
@@ -113,5 +139,6 @@ public:
 
 private:
     std::array<Tool, kKindCount> m_tools;
+    Watermark m_watermark;
 };
 }

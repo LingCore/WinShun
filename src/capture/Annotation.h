@@ -104,6 +104,11 @@ struct Style {
     int markerOpacity = 100; // Marker: opacity 10..100 %
     SpotlightShape spotlightShape = SpotlightShape::Rect; // Spotlight: rectangle or ellipse cutout
     int spotlightOpacity = 60; // Spotlight: veil opacity outside cutouts, 10..100 %
+    // Text: a watermark (#805), the words over and over across the whole picture (tileGrid()), neither boxed nor outlined.
+    bool tiled = false;
+    int tileOpacity = 30; // 10..100 %
+    int tileAngle = 30; // degrees, up to the right; -90..90
+    int tileGap = 60; // between two of the words, image px
     bool operator==(const Style&) const = default;
 };
 
@@ -330,6 +335,32 @@ struct TextGeometry {
 };
 TextGeometry textGeometry(const Item& item);
 
+// A Text that is a watermark (Style::tiled).
+bool isTiled(const Item& item);
+// Where a watermark's words are: copies of them turned by Style::tileAngle, in
+// rows along that slope, every other row half a step on. The copy at `centre`
+// (the middle of the item's own words) is one of them; the others lie on whole
+// pixels too, so every tile and the export blend the same picture of the words.
+struct TileGrid {
+    QPoint centre;
+    QSize word; // one copy, not turned
+    qreal angle = 0; // degrees, up to the right
+    qreal stepX = 1; // from one copy to the next in its row
+    qreal stepY = 1; // from row to row
+
+    QPoint at(int column, int row) const;
+    QPoint copyAt(QPointF p) const; // the middle of the copy whose cell holds `p`
+    QList<QPoint> copiesIn(const QRectF& area) const; // those with their middle inside `area`
+    bool onWords(QPointF p, qreal tolerance) const;
+    QRectF frame(QPoint middle) const; // the upright box round the copy at `middle`
+
+private:
+    QPointF turned(QPointF p) const; // from the picture to along and across the rows
+    int rowAt(qreal across) const;
+    int columnAt(qreal along, int row) const;
+};
+TileGrid tileGrid(const Item& item);
+
 // Where a Number item's parts are: a disc about 1.5 x the font size, a
 // capsule for two digits and more.
 struct NumberGeometry {
@@ -357,7 +388,7 @@ QRgb numberWordsColor(const Item& item);
 QRgb numberOutlineColor();
 
 // Every pixel the item may paint (line width, arrow head, text box and glyphs
-// included). Export, dirty regions and hit testing go by it. `dpr` is the
+// included; a watermark's are everywhere). Export, dirty regions and hit testing go by it. `dpr` is the
 // document's (the arrow head), `number` what a Number shows (two digits make
 // a capsule).
 QRectF bounds(const Item& item, qreal dpr, int number = 1, NumberFormat format = NumberFormat::Arabic);
@@ -366,7 +397,8 @@ QRectF bounds(const Document& doc, const Item& item);
 // The topmost item at `p` (the pixel under it). Lines count within half
 // their width plus `tolerance` (4 logical px, given in image px); filled
 // boxes inside, open ones near their edge; texts, numbers and redactions by
-// their box. The redactions are at the bottom, so they come last.
+// their box. The redactions are at the bottom, so they come last; but for a
+// watermark, which is under everything else for the mouse, wherever it lies.
 std::optional<quint32> hitTest(const Document& doc, QPointF p, qreal tolerance);
 
 // The handles of a box (Rect, Ellipse, Redact) in the order handles() lists

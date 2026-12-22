@@ -1579,6 +1579,118 @@ private slots:
         QCOMPARE(findItem(doc, id)->style.textStrokeColor, kBlue);
     }
 
+    // --- the watermark: a text over the whole picture (#805) --------------------
+
+    static Item watermark(QPoint topLeft, const QString& text, int angle = 30, int gap = 40)
+    {
+        Item item = textItem(topLeft, text, 24, true);
+        item.style.tiled = true;
+        item.style.tileAngle = angle;
+        item.style.tileGap = gap;
+        return item;
+    }
+
+    void watermarkFormat()
+    {
+        Document doc = emptyDoc(QSize(300, 200));
+        addItem(doc, watermark(QPoint(20, 20), u"内部资料"_s, -45, 77));
+        addItem(doc, textItem(QPoint(20, 80), u"plain"_s));
+        QJsonObject json = toJson(doc);
+        const std::optional<Document> back = fromJson(json, nullptr);
+        QVERIFY(back);
+        QCOMPARE(*back, doc);
+        QJsonArray items = json.value(u"items"_s).toArray();
+        QVERIFY(!items[1].toObject().value(u"style"_s).toObject().contains(u"tiled"_s)); // as before for every other text
+        // Values no panel can set fall back to the defaults.
+        QJsonObject item = items[0].toObject();
+        QJsonObject style = item.value(u"style"_s).toObject();
+        style[u"tileOpacity"_s] = 0;
+        style[u"tileAngle"_s] = 1000;
+        style[u"tileGap"_s] = -5;
+        item[u"style"_s] = style;
+        items[0] = item;
+        json[u"items"_s] = items;
+        const std::optional<Document> tamed = fromJson(json, nullptr);
+        QVERIFY(tamed);
+        QCOMPARE(tamed->items[0].style.tileOpacity, Style {}.tileOpacity);
+        QCOMPARE(tamed->items[0].style.tileAngle, Style {}.tileAngle);
+        QCOMPARE(tamed->items[0].style.tileGap, Style {}.tileGap);
+    }
+
+    // It reaches every part of the selection and nothing round it, the same in tiles as whole.
+    void watermarkCoversTheSelection()
+    {
+        const QImage base = noiseImage(QSize(900, 700), 5);
+        const QRect all(QPoint(0, 0), base.size());
+        const QRect sample(100, 60, 700, 560);
+        for (const int angle : {0, 30, -45, 90}) {
+            Document doc = emptyDoc(base.size());
+            // Put down off the picture: where its own words are makes no difference.
+            addItem(doc, watermark(QPoint(-3000, 5000), u"内部资料\nWin顺 😀"_s, angle));
+            Compositor compositor;
+            const QImage whole = renderArea(compositor, doc, base, sample, all);
+            Compositor tiles;
+            const Diff d = compare(renderTiled(tiles, doc, base, sample, all, {17, -23}, 256), whole);
+            QVERIFY2(d.count == 0, qPrintable(describe(d)));
+            for (int y = 0; y < base.height(); y += 20) {
+                for (int x = 0; x < base.width(); x += 20) {
+                    const QRect cell(x, y, 20, 20);
+                    if (!cell.intersects(sample))
+                        QCOMPARE(whole.copy(cell), base.copy(cell));
+                }
+            }
+            for (int y = sample.top(); y + 160 <= sample.bottom(); y += 100) {
+                for (int x = sample.left(); x + 280 <= sample.right(); x += 100)
+                    QVERIFY2(compare(whole.copy(x, y, 280, 160), base.copy(x, y, 280, 160)).count > 200, qPrintable(u"%1° at %2,%3"_s.arg(angle).arg(x).arg(y)));
+            }
+        }
+    }
+
+    // The mouse finds it on its words, and only where nothing else is, though it lies on top.
+    void watermarkUnderTheMouse()
+    {
+        Document doc = emptyDoc(QSize(900, 700));
+        const quint32 box = addItem(doc, boxItem(Kind::Redact, QRect(100, 100, 200, 100), kDark));
+        const quint32 mark = addItem(doc, watermark(QPoint(400, 300), u"内部资料"_s));
+        const TileGrid grid = tileGrid(*findItem(doc, mark));
+        QCOMPARE(hitTest(doc, grid.centre, 0), mark);
+        QCOMPARE(hitTest(doc, grid.at(3, 1), 0), mark);
+        QCOMPARE(grid.copyAt(grid.at(-2, 3)), grid.at(-2, 3));
+        const QPoint between = (grid.at(0, 0) + grid.at(1, 0)) / 2;
+        QVERIFY(!hitTest(doc, between, 4));
+        int over = 0;
+        for (const QPoint& copy : grid.copiesIn(QRectF(100, 100, 200, 100))) {
+            QCOMPARE(hitTest(doc, copy, 4), box);
+            ++over;
+        }
+        QVERIFY(over > 0);
+    }
+
+    // Kept apart from the text tool's own style, with its words.
+    void watermarkMemory()
+    {
+        StyleMemory memory;
+        QVERIFY(!memory.toJson().contains(u"watermark"_s));
+        const Style text = memory.forTool(Kind::Text, 1.5);
+        Style s = memory.watermarkStyle(1.5);
+        QVERIFY(s.tiled);
+        s.color = kBlue;
+        s.tileGap = toImagePx(90, 1.5);
+        s.tileAngle = -20;
+        memory.rememberWatermark(s, 1.5);
+        memory.setWatermarkWords(u"样稿"_s);
+        memory.setWatermarkWords(QString(500, u'x')); // too long to keep: the last ones stay
+        QCOMPARE(memory.watermarkStyle(1.5), s);
+        QCOMPARE(memory.forTool(Kind::Text, 1.5), text);
+        const StyleMemory back = StyleMemory::fromJson(memory.toJson());
+        QVERIFY(back == memory);
+        QCOMPARE(back.watermark().words, u"样稿"_s);
+        const StyleMemory odd = StyleMemory::fromJson(u"{\"version\":1,\"watermark\":{\"gap\":-3,\"angle\":999,\"opacity\":1}}"_s);
+        QCOMPARE(odd.watermark().gap, kMinTileGap);
+        QCOMPARE(odd.watermark().angle, 90);
+        QCOMPARE(odd.watermark().opacity, 30);
+    }
+
     // --- tiles == whole ---------------------------------------------------------
 
     // Qt's FreeType engine keeps the last sub-pixel offset of its glyph cache

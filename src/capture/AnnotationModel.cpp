@@ -232,6 +232,15 @@ bool applyPanel(const QVariantMap& change, Kind kind, annot::Style& style, qreal
             const std::optional<QRgb> color = annot::parseColor(value.toString());
             style.textStrokeColor = color ? (*color | 0xff000000u) : 0;
             any = true;
+        } else if (key == u"tileOpacity" && style.tiled) {
+            style.tileOpacity = std::clamp(value.toInt(), 10, 100);
+            any = true;
+        } else if (key == u"tileAngle" && style.tiled) {
+            style.tileAngle = std::clamp(value.toInt(), -90, 90);
+            any = true;
+        } else if (key == u"tileGap" && style.tiled) {
+            style.tileGap = annot::toImagePx(std::clamp(value.toInt(), annot::kMinTileGap, annot::kMaxTileGap), scale);
+            any = true;
         } else if (key == u"mode" && kind == Kind::Redact) {
             if (const std::optional<annot::RedactMode> mode = annot::redactModeFromName(value.toString())) {
                 // The selected object and the remembered tool can start in
@@ -711,11 +720,15 @@ void AnnotationModel::setSelection(const QRect& selection)
         return;
     m_document.crop = selection;
     // Redactions take their colours from inside the selection (3.10), so
-    // every one is made again; nothing else is drawn from it.
+    // every one is made again. A spotlight's veil and a watermark end where the
+    // selection does.
     annot::Change change;
     change.redactions = true;
     for (const QRect& box : annot::redactionBoxes(m_document))
         change.dirty |= QRectF(box);
+    if (std::any_of(m_document.items.cbegin(), m_document.items.cend(),
+            [](const annot::Item& item) { return item.kind == Kind::Spotlight || annot::isTiled(item); }))
+        change.dirty = QRectF(QPointF(0, 0), QSizeF(m_document.canvas));
     touched(change);
     sync();
     smartSchedule();
@@ -1033,7 +1046,18 @@ QVariantMap AnnotationModel::panel() const
         m[u"size"_s] = t.size;
         m[u"sizes"_s] = variantList(annot::sizePresets(kind));
     }
-    if (kind == Kind::Text) {
+    const bool ofText = !target->ids.isEmpty() || target->typing;
+    if (const annot::Style s = kind == Kind::Text && ofText ? targetStyle(*target) : annot::Style {}; s.tiled) {
+        m[u"bold"_s] = t.bold;
+        m[u"tiled"_s] = true;
+        m[u"tileOpacity"_s] = s.tileOpacity;
+        m[u"tileOpacities"_s] = variantList(annot::tileOpacityPresets());
+        m[u"tileAngle"_s] = s.tileAngle;
+        m[u"tileAngles"_s] = variantList(annot::tileAnglePresets());
+        m[u"tileGap"_s] = annot::toLogicalPx(s.tileGap, dpr());
+        m[u"tileGaps"_s] = variantList(annot::tileGapPresets());
+    } else if (kind == Kind::Text) {
+        m[u"tiled"_s] = false;
         m[u"bold"_s] = t.bold;
         m[u"boxed"_s] = t.boxed;
         // The outline: its width (0: none), the presets, and the colour it is
@@ -1082,7 +1106,7 @@ QVariantList AnnotationModel::selection() const
         const annot::Item* item = find(id);
         if (!item)
             continue;
-        const QRectF outline = annot::bounds(m_document, *item);
+        const QRectF outline = frameOf(*item);
         // Handles reshape one object; several are moved, restyled, deleted together.
         const QList<QPointF> points = one ? annot::handles(*item) : QList<QPointF>();
         QVariantList handles;
@@ -1171,15 +1195,15 @@ QRectF AnnotationModel::gestureBounds() const
         const auto* add = static_cast<const annot::AddItems*>(d->command.get());
         if (!add->items.isEmpty()) {
             const annot::Item& item = add->items[0];
-            r = d->applied ? annot::bounds(m_document, item) : annot::bounds(item, dpr());
+            r = d->applied ? frameOf(item) : annot::bounds(item, dpr());
         }
     } else if (m_gesture == Gesture::Move) {
         for (const quint32 id : d->moveIds) {
             if (const annot::Item* item = find(id))
-                r |= annot::bounds(m_document, *item);
+                r |= frameOf(*item);
         }
     } else if (const annot::Item* item = find(d->before.id)) {
-        r = annot::bounds(m_document, *item);
+        r = frameOf(*item);
     }
     if (r.isEmpty())
         r = QRectF(QPointF(d->last), QSizeF(1, 1));
@@ -1253,7 +1277,7 @@ std::optional<QRect> AnnotationModel::alignBox(const annot::Item& item) const
     std::optional<QRect> box;
     if (item.kind == Kind::Number)
         box = geometryOf(item).disc.toAlignedRect();
-    else if (item.kind == Kind::Text)
+    else if (item.kind == Kind::Text && !annot::isTiled(item))
         box = annot::textGeometry(item).box;
     else if (item.kind != Kind::Redact && annot::isBoxItem(item))
         box = annot::itemBox(item);
@@ -1310,7 +1334,30 @@ const annot::Item* AnnotationModel::find(std::optional<quint32> id) const
 
 std::optional<quint32> AnnotationModel::itemAt(QPoint p) const
 {
-    return annot::hitTest(m_document, QPointF(p), tolerance());
+    const std::optional<quint32> hit = annot::hitTest(m_document, QPointF(p), tolerance());
+    // A watermark is there in the selection only, and comes after everything else.
+    if (const annot::Item* item = find(hit); item && annot::isTiled(*item) && !sampleBounds().contains(p))
+        return std::nullopt;
+    return hit;
+}
+
+std::optional<quint32> AnnotationModel::drawnAt(QPoint p) const
+{
+    const std::optional<quint32> hit = itemAt(p);
+    const annot::Item* item = find(hit);
+    return item && !annot::isTiled(*item) ? hit : std::nullopt;
+}
+
+QPoint AnnotationModel::shownCopy(const annot::Item& item) const
+{
+    const annot::TileGrid grid = annot::tileGrid(item);
+    const QRect seen = sampleBounds();
+    return seen.contains(grid.centre) ? grid.centre : grid.copyAt(QRectF(seen).center());
+}
+
+QRectF AnnotationModel::frameOf(const annot::Item& item) const
+{
+    return annot::isTiled(item) ? annot::tileGrid(item).frame(shownCopy(item)) : annot::bounds(m_document, item);
 }
 
 // The selected object under `p`, even where others lie over it (3.6, 4.1):
@@ -1322,7 +1369,7 @@ bool AnnotationModel::onSelected(QPoint p) const
     const QHash<quint32, int> shown = annot::numbers(m_document);
     for (const quint32 id : m_picked) {
         const annot::Item* item = find(id);
-        if (!item)
+        if (!item || (annot::isTiled(*item) && !sampleBounds().contains(p)))
             continue;
         annot::Document probe;
         probe.canvas = m_document.canvas;
@@ -1364,7 +1411,7 @@ int AnnotationModel::cropHandleAt(QPoint p) const
     if (!m_editor || m_gesture != Gesture::None || m_editing || m_document.crop.isEmpty())
         return 0;
     const QRect crop = m_document.crop;
-    if (crop.contains(p) && (m_tool >= 0 || m_erasing || itemAt(p)))
+    if (crop.contains(p) && (m_tool >= 0 || m_erasing || drawnAt(p)))
         return 0;
     const Handle h = ws::capture::handleAt(crop, p, reach());
     // A corner's marks run along its two sides (EditCropFrame): the corner all the way.
@@ -1558,6 +1605,10 @@ std::unique_ptr<annot::Command> AnnotationModel::textCommand(const annot::Docume
         item.points = {QPointF(m_editing->at)};
         item.style = m_editing->style;
         item.text = text;
+        if (annot::isTiled(item)) { // round the middle of the picture, wherever it was typed
+            const QSize size = annot::textMetrics(text, std::max(1, item.style.fontPx), item.style.bold).size;
+            item.points = {QPointF(room().center() - QPoint(size.width() / 2, size.height() / 2))};
+        }
         return std::make_unique<annot::AddItems>(QList<annot::Item> {item});
     }
     const annot::Item* item = annot::findItem(doc, m_editing->id);
@@ -1761,6 +1812,7 @@ bool AnnotationModel::pressFirst(QPoint p, Qt::KeyboardModifiers modifiers)
             return true;
         }
         const bool words = m_editing->words;
+        const bool tiled = editingStyle().tiled; // the click shows the watermark: nobody types over it at once
         d->endedTyping = !m_editing->text.trimmed().isEmpty();
         commitPending();
         sync();
@@ -1772,7 +1824,7 @@ bool AnnotationModel::pressFirst(QPoint p, Qt::KeyboardModifiers modifiers)
         // begins there (or the text under it opens), not a click to end this
         // one and another to begin (GitHub #574). Under any other tool, and
         // with none, the press only ended the text.
-        return !words && !(toolKind() == Kind::Text && room().contains(p));
+        return !words && (tiled || !(toolKind() == Kind::Text && room().contains(p)));
     }
     const int handle = handleAt(p);
     if (handle >= 0) {
@@ -1826,7 +1878,7 @@ bool AnnotationModel::pressSecond(QPoint p, Qt::KeyboardModifiers modifiers)
         // A text under the text tool, a number under the number tool: picked
         // up, so a drag moves it; a click on the text opens it for typing
         // (at the release, finishGesture()).
-        const annot::Item* under = find(itemAt(p));
+        const annot::Item* under = find(drawnAt(p));
         if (under && under->kind == *kind && (*kind == Kind::Text || *kind == Kind::Number)) {
             d->reopenWords = m_picked == QList<quint32> {under->id};
             m_picked = {under->id};
@@ -1904,6 +1956,8 @@ void AnnotationModel::eraseTo(QPoint p)
     d->erasedTo = p;
     const int steps = std::max(1, static_cast<int>(std::ceil(std::hypot(way.x(), way.y()) / radius)));
     annot::Document left = m_document; // what is still there
+    // A watermark is under half of what the eraser goes over: only a click on it takes it (finishGesture()).
+    left.items.removeIf([](const annot::Item& item) { return annot::isTiled(item); });
     QList<quint32> hit;
     for (int i = 1; i <= steps; ++i) {
         const QPointF at = from + way * (qreal(i) / steps);
@@ -2331,7 +2385,7 @@ void AnnotationModel::carryGesture(QPoint delta)
         QList<quint32> picked = d->marqueeBase;
         if (d->dragging) {
             for (const annot::Item& item : std::as_const(m_document.items)) {
-                if (!picked.contains(item.id) && annot::bounds(m_document, item).intersects(QRectF(d->marqueeBox)))
+                if (!picked.contains(item.id) && !annot::isTiled(item) && annot::bounds(m_document, item).intersects(QRectF(d->marqueeBox)))
                     picked.append(item.id);
             }
         }
@@ -2420,7 +2474,7 @@ void AnnotationModel::updateGesture()
         QList<quint32> picked = d->marqueeBase;
         if (d->dragging) {
             for (const annot::Item& item : std::as_const(m_document.items)) {
-                if (!picked.contains(item.id) && annot::bounds(m_document, item).intersects(QRectF(box)))
+                if (!picked.contains(item.id) && !annot::isTiled(item) && annot::bounds(m_document, item).intersects(QRectF(box)))
                     picked.append(item.id);
             }
         }
@@ -2515,7 +2569,7 @@ void AnnotationModel::release(QPoint p)
     // smooth spline mode (#785); a drag still draws a single cubic Bezier.
     if (m_gesture == Gesture::Draw && d->command && !d->applied && !d->dragging
         && annot::isLine(d->before.kind) && d->before.style.lineMode == annot::LineMode::Bezier
-        && !itemAt(d->pressAt)) {
+        && !drawnAt(d->pressAt)) {
         auto* add = static_cast<annot::AddItems*>(d->command.get());
         add->items[0].style.lineMode = annot::LineMode::Spline;
         d->before.style.lineMode = annot::LineMode::Spline;
@@ -2602,6 +2656,11 @@ void AnnotationModel::finishGesture()
     d->dragging = false;
     if (gesture == Gesture::Marquee)
         d->marqueeBox = QRect(); // the objects it touched stay selected
+    if (gesture == Gesture::Erase && !command && shortDrag) {
+        if (const std::optional<quint32> mark = itemAt(d->pressAt)) // nothing else is there: a watermark
+            push(std::make_unique<annot::RemoveItems>(QList<quint32> {*mark}));
+        return;
+    }
     // The redaction tool clicked, not dragged, on a line of the text that
     // was read: the line is hidden, or shown again (GitHub #129).
     // A hand slips a few pixels in a click: on a line that is a click still,
@@ -2620,7 +2679,7 @@ void AnnotationModel::finishGesture()
     // A click that drew nothing, on a shape drawn earlier: that one is
     // picked, the tool staying, to be sized, moved or deleted (GitHub #719).
     const auto pickUnder = [this] {
-        if (const std::optional<quint32> hit = itemAt(d->pressAt))
+        if (const std::optional<quint32> hit = drawnAt(d->pressAt))
             m_picked = {*hit};
     };
     if (!command || !applied) {
@@ -2798,7 +2857,7 @@ int AnnotationModel::cursorAt(QPoint p) const
     if (const std::optional<Kind> kind = toolKind()) {
         if (onSelected(p))
             return Qt::SizeAllCursor;
-        if (const annot::Item* under = find(itemAt(p))) {
+        if (const annot::Item* under = find(drawnAt(p))) {
             if ((*kind == Kind::Text && under->kind == Kind::Text)
                 || (*kind == Kind::Number && under->kind == Kind::Number))
                 return Qt::SizeAllCursor;
@@ -2865,12 +2924,14 @@ bool AnnotationModel::doubleClick(QPoint p, bool finishes)
         undo();
     }
     d->clickMade = 0;
-    const annot::Item* item = find(itemAt(p));
+    // The double click that copies the picture means the picture, watermark and all.
+    const auto under = [&] { return find(finishes ? drawnAt(p) : itemAt(p)); };
+    const annot::Item* item = under();
     if (item && (item->kind == Kind::Text || item->kind == Kind::Number)) {
         // The second press began a gesture that the double click replaces.
         if (m_gesture != Gesture::None)
             cancelGesture();
-        item = find(itemAt(p));
+        item = under();
         if (!item)
             return true;
         if (item->kind == Kind::Text) {
@@ -3176,6 +3237,10 @@ void AnnotationModel::beginEdit(const annot::Item& item, QPoint p)
     editing.at = annot::pixelAt(item.points.value(0));
     editing.text = item.text;
     editing.click = p - editing.at;
+    if (annot::isTiled(item)) { // typed upright, where a copy can be seen; the press says nothing about the caret
+        editing.at += shownCopy(item) - annot::tileGrid(item).centre;
+        editing.click = QPoint(-1, -1);
+    }
     editing.style = item.style;
     m_editing = editing;
     m_picked.clear();
@@ -3268,8 +3333,11 @@ void AnnotationModel::commitText(const QString& typed)
         emit changed(area);
     }
     m_picked.clear();
-    if (id != 0 && find(id))
+    if (id != 0 && find(id)) {
         m_picked = {id};
+        if (annot::isTiled(*find(id)))
+            rememberWatermark(*find(id));
+    }
     sync();
 }
 
@@ -3308,12 +3376,98 @@ void AnnotationModel::commitWords(const QString& typed)
     sync();
 }
 
+void AnnotationModel::rememberWatermark(const annot::Item& item)
+{
+    const annot::StyleMemory before = m_styles;
+    m_styles.rememberWatermark(item.style, dpr());
+    m_styles.setWatermarkWords(item.text);
+    m_stylesChanged = m_stylesChanged || !(m_styles == before);
+}
+
+void AnnotationModel::setTiled(bool on)
+{
+    if (m_editing && m_editing->id == 0 && m_editing->text.trimmed().isEmpty() && !(on && !m_styles.watermark().words.isEmpty())) {
+        m_editing->style = on ? m_styles.watermarkStyle(dpr()) : m_styles.forTool(Kind::Text, dpr());
+        sync();
+        return;
+    }
+    // Words half typed are finished first, so that the picture shows what the switch did.
+    const bool typed = m_editing && !m_editing->text.trimmed().isEmpty();
+    commitPending();
+    if (typed && m_picked.isEmpty())
+        return;
+    if (m_picked.isEmpty()) {
+        const auto there = std::find_if(m_document.items.crbegin(), m_document.items.crend(), annot::isTiled);
+        if (!on) {
+            // nothing to turn off
+        } else if (there != m_document.items.crend()) {
+            m_picked = {there->id};
+        } else if (const QString& words = m_styles.watermark().words; !words.isEmpty()) {
+            annot::Item item;
+            item.id = m_document.nextId;
+            item.seq = m_document.nextSeq;
+            item.kind = Kind::Text;
+            item.style = m_styles.watermarkStyle(dpr());
+            item.text = words;
+            const QSize size = annot::textMetrics(words, item.style.fontPx, item.style.bold).size;
+            item.points = {QPointF(room().center() - QPoint(size.width() / 2, size.height() / 2))};
+            push(std::make_unique<annot::AddItems>(QList<annot::Item> {item}));
+            m_picked = {item.id};
+        } else {
+            beginNewText(room().center());
+            m_editing->style = m_styles.watermarkStyle(dpr());
+        }
+        sync();
+        return;
+    }
+    QList<quint32> ids;
+    QList<annot::Style> styles;
+    std::vector<std::unique_ptr<annot::Command>> steps;
+    const annot::Style mark = m_styles.watermarkStyle(dpr());
+    for (const quint32 id : std::as_const(m_picked)) {
+        const annot::Item* item = find(id);
+        if (!item || item->kind != Kind::Text || item->style.tiled == on)
+            continue;
+        annot::Style style = item->style; // the words keep their colour and size
+        const annot::Style& from = on ? mark : annot::Style {};
+        style.tiled = on;
+        style.tileOpacity = from.tileOpacity;
+        style.tileAngle = from.tileAngle;
+        style.tileGap = from.tileGap;
+        ids.append(id);
+        styles.append(style);
+        // One text again: where it can be seen.
+        if (const QPoint delta = on ? QPoint() : shownCopy(*item) - annot::tileGrid(*item).centre; !delta.isNull())
+            steps.push_back(std::make_unique<annot::MoveItems>(QList<quint32> {id}, delta));
+    }
+    if (ids.isEmpty())
+        return;
+    auto restyle = std::make_unique<annot::Restyle>(m_document, ids, styles);
+    restyle->merge = false; // a step of its own, not one with the slider moves after it
+    restyle->label = QCoreApplication::translate("Annotation", "水印");
+    if (steps.empty()) {
+        push(std::move(restyle));
+    } else {
+        steps.insert(steps.begin(), std::move(restyle));
+        push(std::make_unique<annot::Batch>(std::move(steps)));
+    }
+    if (on)
+        rememberWatermark(*find(ids.first()));
+    sync();
+}
+
 void AnnotationModel::setPanel(const QVariantMap& change)
 {
     finishPath();
     const std::optional<Target> target = styleTarget();
     if (!target || change.isEmpty())
         return;
+    if (change.contains(u"tiled"_s)) {
+        if (target->kind == Kind::Text && !target->mixed)
+            setTiled(change.value(u"tiled"_s).toBool());
+        return;
+    }
+    bool watermark = false; // the change is one of a watermark's, remembered apart from the text tool's
     // How the series writes its numbers: the document's, and the tool's
     // memory, which the next capture starts with.
     if (change.contains(u"format"_s) && target->kind == Kind::Number && !target->mixed) {
@@ -3346,7 +3500,9 @@ void AnnotationModel::setPanel(const QVariantMap& change)
                 const annot::Item* item = find(id);
                 if (!item)
                     continue;
-                if (!kinds.contains(item->kind))
+                if (annot::isTiled(*item))
+                    watermark = true;
+                else if (!kinds.contains(item->kind))
                     kinds.append(item->kind);
                 annot::Style style = item->style;
                 // A box and an outline drawn by hand keep their points differently: neither turns into the other.
@@ -3382,9 +3538,18 @@ void AnnotationModel::setPanel(const QVariantMap& change)
             push(std::make_unique<annot::Restyle>(m_document, ids, styles));
     } else if (target->typing && m_editing) {
         applyPanel(change, Kind::Text, m_editing->style, dpr(), m_styles);
+        watermark = m_editing->style.tiled;
     }
-    if (kinds.isEmpty())
+    if (kinds.isEmpty() && !watermark)
         kinds.append(target->kind);
+    if (watermark) {
+        annot::Style memory = m_styles.watermarkStyle(1.0);
+        if (applyPanel(change, Kind::Text, memory, 1.0, m_styles)) {
+            const annot::StyleMemory before = m_styles;
+            m_styles.rememberWatermark(memory, 1.0);
+            m_stylesChanged = m_stylesChanged || !(m_styles == before);
+        }
+    }
     // A change made on the panel is a preference: the tool remembers it
     // (3.5), the fields changed only, in logical px (StyleMemory at scale
     // 1 keeps them exactly).
@@ -3569,6 +3734,7 @@ void AnnotationModel::resetStyle()
         return;
     static const annot::StyleMemory defaults;
     QList<Kind> kinds;
+    bool watermark = false;
     const bool resetSpotlightVeil = target->kind == Kind::Spotlight && !target->mixed;
     if (!target->ids.isEmpty() || resetSpotlightVeil) {
         QList<quint32> ids;
@@ -3577,9 +3743,12 @@ void AnnotationModel::resetStyle()
             const annot::Item* item = find(id);
             if (!item)
                 continue;
-            if (!kinds.contains(item->kind))
+            const bool tiled = annot::isTiled(*item);
+            if (tiled)
+                watermark = true;
+            else if (!kinds.contains(item->kind))
                 kinds.append(item->kind);
-            annot::Style style = defaults.forTool(item->kind, dpr());
+            annot::Style style = tiled ? defaults.watermarkStyle(dpr()) : defaults.forTool(item->kind, dpr());
             style.lineMode = item->style.lineMode;
             style.markerMode = item->style.markerMode;
             if (annot::isLasso(*item))
@@ -3606,10 +3775,16 @@ void AnnotationModel::resetStyle()
         if (!ids.isEmpty())
             push(std::make_unique<annot::Restyle>(m_document, ids, styles));
     } else if (target->typing && m_editing) {
-        m_editing->style = defaults.forTool(Kind::Text, dpr());
+        watermark = m_editing->style.tiled;
+        m_editing->style = watermark ? defaults.watermarkStyle(dpr()) : defaults.forTool(Kind::Text, dpr());
     }
-    if (kinds.isEmpty())
+    if (kinds.isEmpty() && !watermark)
         kinds.append(target->kind);
+    if (watermark) {
+        const annot::StyleMemory before = m_styles;
+        m_styles.resetWatermark();
+        m_stylesChanged = m_stylesChanged || !(m_styles == before);
+    }
     for (const Kind kind : std::as_const(kinds)) {
         if (m_styles.tool(kind) == annot::StyleMemory::defaults(kind))
             continue;

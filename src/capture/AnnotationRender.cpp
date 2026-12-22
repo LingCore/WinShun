@@ -194,14 +194,15 @@ QPainterPath strokeOf(const QPainterPath& centre, int width)
 }
 
 struct Op {
-    enum Type { Rects, Fill, Layer, Patch };
+    enum Type { Rects, Fill, Layer, Patch, Tiles };
     Type type = Rects;
     QColor color;
     QPainter::CompositionMode mode = QPainter::CompositionMode_SourceOver;
     QList<QRect> rects; // Rects: whole pixels, filled without antialiasing
     std::shared_ptr<const Shape> shape; // Fill
-    QPoint origin; // Layer: the layer's top left
-    QImage layer; // Layer: premultiplied, blended at whole pixels
+    QPoint origin; // Layer: the layer's top left; Tiles: from the middle of a copy to it
+    QImage layer; // Layer, Tiles: premultiplied, blended at whole pixels
+    TileGrid grid; // Tiles
 };
 
 // How to draw one item, made once and kept while the item, the scale and
@@ -265,6 +266,14 @@ QString textLayerKey(const QString& text, int pixelSize, bool bold, QRgb color, 
 {
     return QString::number(pixelSize) + (bold ? u'b' : u'n') + QString::number(color, 16)
         + (stroke > 0 ? u's' + QString::number(stroke) : QString()) + u'|' + text;
+}
+
+// A watermark's words (Style::tiled), turned and see-through already; the
+// layer's offset is from the middle of the words.
+QString tileLayerKey(const Item& item)
+{
+    const Style& s = item.style;
+    return textLayerKey(item.text, std::max(1, s.fontPx), s.bold, s.color).prepend(QStringLiteral("t%1,%2,").arg(s.tileAngle).arg(s.tileOpacity));
 }
 
 using TextLayers = std::function<std::shared_ptr<const TextLayer>(const QString& text, int pixelSize, bool bold, QRgb color, int stroke)>;
@@ -393,6 +402,45 @@ std::shared_ptr<const TextLayer> makeTextLayer(const QString& text, int pixelSiz
     return made;
 }
 
+std::shared_ptr<const TextLayer> makeTileLayer(const Item& item)
+{
+    auto made = std::make_shared<TextLayer>();
+    made->key = tileLayerKey(item);
+    const TextLayout layout = layoutText(item.text, std::max(1, item.style.fontPx), item.style.bold);
+    if (layout.runs.isEmpty())
+        return made;
+    const TileGrid grid = tileGrid(item);
+    QTransform turn;
+    turn.rotate(-grid.angle);
+    turn.translate(-(grid.word.width() / 2), -(grid.word.height() / 2));
+    // Whole pages of words as a watermark: only the middle of them, 64 MB at most.
+    constexpr int kMost = 4096;
+    const QRect ink = turn.mapRect(layout.metrics.ink).toAlignedRect().adjusted(-2, -2, 2, 2)
+        & QRect(-kMost / 2, -kMost / 2, kMost, kMost);
+    QImage layer(ink.size(), QImage::Format_RGBA8888_Premultiplied); // grey glyphs: see makeTextLayer()
+    if (layer.isNull())
+        return made;
+    layer.fill(Qt::transparent);
+    QPainter painter(&layer);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setRenderHint(QPainter::TextAntialiasing);
+    painter.setPen(QColor::fromRgb(item.style.color));
+    painter.setTransform(turn * QTransform::fromTranslate(-ink.left(), -ink.top()));
+    for (const QGlyphRun& run : layout.runs) {
+        QRawFont reset = run.rawFont(); // the face's glyph offset back to zero: see makeTextLayer()
+        reset.setPixelSize(reset.pixelSize() + 1.0 / 4096);
+        painter.drawGlyphRun(QPointF(0, 0), run);
+    }
+    // The opacity over the finished words: letters that touch are no darker there.
+    painter.resetTransform();
+    painter.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+    painter.fillRect(layer.rect(), seeThrough(qRgb(0, 0, 0), item.style.tileOpacity));
+    painter.end();
+    made->offset = ink.topLeft();
+    made->image = std::move(layer).convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    return made;
+}
+
 void addText(Recipe& recipe, const TextLayers& layers, const QString& text, int pixelSize, bool bold, QPoint origin,
     QRgb color, int stroke = 0)
 {
@@ -409,7 +457,7 @@ void addText(Recipe& recipe, const TextLayers& layers, const QString& text, int 
 }
 
 std::shared_ptr<const Recipe> buildRecipe(const Item& item, qreal dpr, int number, NumberFormat format,
-    const TextLayers& layers)
+    const TextLayers& layers, const std::function<std::shared_ptr<const TextLayer>(const Item&)>& tiles)
 {
     auto recipe = std::make_shared<Recipe>();
     recipe->item = item;
@@ -559,6 +607,20 @@ std::shared_ptr<const Recipe> buildRecipe(const Item& item, qreal dpr, int numbe
     case Kind::Text: {
         if (item.points.isEmpty() || item.text.isEmpty())
             break;
+        if (isTiled(item)) {
+            const std::shared_ptr<const TextLayer> layer = tiles(item);
+            if (!layer || layer->image.isNull())
+                break;
+            Op op;
+            op.type = Op::Tiles;
+            op.origin = layer->offset;
+            op.layer = layer->image;
+            op.grid = tileGrid(item);
+            recipe->extent = bounds(item, dpr).toRect();
+            recipe->bytes += qint64(sizeof(Op));
+            recipe->ops.append(op);
+            break;
+        }
         const TextGeometry g = textGeometry(item);
         QRgb ink = item.style.color;
         if (item.style.boxed) {
@@ -1263,7 +1325,11 @@ struct Compositor::Private {
         }
         std::shared_ptr<const Recipe> made = buildRecipe(item, dpr, number, format,
             [this](const QString& text, int pixelSize, bool bold, QRgb color, int stroke) {
-                return textLayer(text, pixelSize, bold, color, stroke);
+                return textLayer(textLayerKey(text, pixelSize, bold, color, stroke),
+                    [&] { return makeTextLayer(text, pixelSize, bold, color, stroke); });
+            },
+            [this](const Item& watermark) {
+                return textLayer(tileLayerKey(watermark), [&] { return makeTileLayer(watermark); });
             });
         Entry entry;
         entry.bytes = made->bytes;
@@ -1274,15 +1340,14 @@ struct Compositor::Private {
 
     // Kept by the words and their look, never by item: nothing an item does
     // makes it stale. Two texts whose keys hash alike take turns.
-    std::shared_ptr<const TextLayer> textLayer(const QString& text, int pixelSize, bool bold, QRgb color, int stroke)
+    std::shared_ptr<const TextLayer> textLayer(const QString& name, const std::function<std::shared_ptr<const TextLayer>()>& make)
     {
-        const QString name = textLayerKey(text, pixelSize, bold, color, stroke);
         const quint64 key = cacheKey(Slot::Text, quint32(qHash(name)));
         if (const Entry* entry = touch(key)) {
             if (entry->text->key == name)
                 return entry->text;
         }
-        std::shared_ptr<const TextLayer> made = makeTextLayer(text, pixelSize, bold, color, stroke);
+        std::shared_ptr<const TextLayer> made = make();
         Entry entry;
         entry.bytes = qint64(sizeof(TextLayer)) + made->key.size() * 2 + made->image.sizeInBytes();
         entry.text = made;
@@ -1538,6 +1603,21 @@ void Compositor::render(const Document& doc, const QImage& base, const QRect& sa
                 painter.setTransform(toTarget);
                 painter.drawImage(op.origin, op.layer);
                 break;
+            case Op::Tiles: {
+                // Over the selection only, as the veil: around it the screen is no part of the picture.
+                const QRect canvasRect(QPoint(0, 0), doc.canvas);
+                const QRect part = area & (sampleBounds.isEmpty() ? canvasRect : (sampleBounds & canvasRect));
+                if (part.isEmpty())
+                    break;
+                painter.setTransform(toTarget);
+                painter.setClipRect(part);
+                const QSize size = op.layer.size();
+                const QRectF middles(QPointF(part.topLeft() - op.origin - QPoint(size.width(), size.height())), QSizeF(part.size() + size));
+                for (const QPoint& middle : op.grid.copiesIn(middles))
+                    painter.drawImage(middle + op.origin, op.layer);
+                painter.setClipping(false);
+                break;
+            }
             case Op::Patch: {
                 if (!redactions)
                     redactions = redactionShapes(doc);

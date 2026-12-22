@@ -165,6 +165,38 @@
         <translation>Цвет обводки: при включении выбирается цвет обводки</translation>
     </message>
     <message>
+        <source>水印</source>
+        <translation>Водяной знак</translation>
+    </message>
+    <message>
+        <source>改回一处文字</source>
+        <translation>Снова одна надпись</translation>
+    </message>
+    <message>
+        <source>文字斜着铺满整张图，下次一点就用上次的字</source>
+        <translation>Текст повторяется под наклоном по всему изображению; в следующий раз тот же текст ставится одним щелчком</translation>
+    </message>
+    <message>
+        <source>水印的不透明度 %1%（点一下换一档，滚轮微调）</source>
+        <translation>Непрозрачность водяного знака %1% (щелчок — следующее значение, колесо — точнее)</translation>
+    </message>
+    <message>
+        <source>倾斜 %1°</source>
+        <translation>Наклон %1°</translation>
+    </message>
+    <message>
+        <source>文字的倾斜角度（点一下换一档，滚轮微调）</source>
+        <translation>Угол наклона текста (щелчок — следующее значение, колесо — точнее)</translation>
+    </message>
+    <message>
+        <source>间距 %1</source>
+        <translation>Шаг %1</translation>
+    </message>
+    <message>
+        <source>两处文字隔多远（点一下换一档，滚轮微调）</source>
+        <translation>Расстояние между надписями (щелчок — следующее значение, колесо — точнее)</translation>
+    </message>
+    <message>
         <source>自动</source>
         <translation>Авто</translation>
     </message>
@@ -837,6 +869,10 @@
     <message>
         <source>另起一组</source>
         <translation>Новая группа</translation>
+    </message>
+    <message>
+        <source>水印</source>
+        <translation>Водяной знак</translation>
     </message>
     <message>
         <source>改起始值</source>

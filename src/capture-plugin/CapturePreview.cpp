@@ -2535,7 +2535,8 @@ int runKeyHints(const QStringList& args)
 // picture, off the screen, in the 界面风格 asked for: its title bar, toolbar
 // and canvas (edit-window.png). With --tool <kind> (arrow, rect, pen …), that
 // tool's style panel at the window's minimum width; with --opacity, strokes
-// and light fills see-through over the words (edit-opacity.png, #793). With
+// and light fills see-through over the words (edit-opacity.png, #793); with
+// --watermark, words over the whole picture (edit-watermark.png, #805). With
 // --align, frames being dragged near one another (edit-align-*.png); with
 // --crop, the pointer at the picture's edge and a part cut off (edit-crop-*.png).
 int runEditWindow(const QStringList& args)
@@ -2633,6 +2634,18 @@ int runEditWindow(const QStringList& args)
         draw(annot::Kind::Rect, {{u"fill"_s, u"soft"_s}, {u"fillOpacity"_s, 50}}, {QPoint(60, 295), QPoint(150, 330), QPoint(225, 365)});
         draw(annot::Kind::Ellipse, {{u"fill"_s, u"soft"_s}, {u"fillOpacity"_s, 20}}, {QPoint(280, 295), QPoint(350, 330), QPoint(445, 365)});
         grab(u"edit-opacity"_s);
+    }
+    if (args.contains(u"--watermark"_s)) {
+        setTool(annot::Kind::Text);
+        model->setPanel({{u"tiled"_s, true}}); // no words yet: typed first
+        grab(u"edit-watermark-type"_s);
+        model->commitText(english ? u"Internal use only"_s : russian ? u"Для служебного пользования"_s : u"仅供内部使用 😀"_s);
+        grab(u"edit-watermark"_s);
+        model->setPanel({{u"tileOpacity"_s, 80}, {u"tileAngle"_s, -90}, {u"tileGap"_s, 400}});
+        grab(u"edit-watermark-widest"_s);
+        model->setPanel({{u"tiled"_s, false}});
+        model->setPanel({{u"stroke"_s, 2}});
+        grab(u"edit-text-widest"_s); // the text tool's panel at its longest
     }
     if (args.contains(u"--align"_s)) {
         setTool(annot::Kind::Rect);

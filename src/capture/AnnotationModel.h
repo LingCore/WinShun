@@ -258,6 +258,8 @@ public:
     //   bold, boxed     Text
     //   stroke, strokes     Text: the outline's width (0: none) and its presets, logical px
     //   strokeColor, strokeAuto     Text: the outline's "#RRGGBB" as drawn, and whether it follows the text's
+    //   tiled       Text: a watermark over the whole picture (#805); then, in place of boxed and stroke:
+    //   tileOpacity, tileAngle, tileGap (and …Opacities, …Angles, …Gaps, their presets)     %, degrees, logical px
     //   mode        "mosaic" | "blur" | "solid" (Redact)
     //   cell            mosaic size or blur strength (Redact)
     //   start       the current series' first number (Number)
@@ -399,6 +401,7 @@ public:
     // A change on the panel: any of color ("#RRGGBB"), width, fill, size,
     // bold, boxed, stroke (0: none; logical px), strokeColor ("#RRGGBB", or "auto"), mode, cell (logical units). Goes to the selected object
     // when there is one, and is remembered as the tool's style either way.
+    // tiled (alone): 水印, see setTiled(); tileOpacity, tileAngle, tileGap go to a watermark.
     Q_INVOKABLE void setPanel(const QVariantMap& change);
     Q_INVOKABLE void undo();
     Q_INVOKABLE void redo();
@@ -464,6 +467,18 @@ private:
         bool words = false; // the words of the Number `id` (in the document), not a Text
         QSize measured; // live TextEdit content size in image px when attached; empty falls back to textMetrics
     };
+    // 水印 on or off for the selected text, or the words being typed. With
+    // only the tool on: the watermark that is there is selected, else the last
+    // one's words are put down, else typing begins.
+    void setTiled(bool on);
+    void rememberWatermark(const annot::Item& item);
+    // What the outline and the toolbar go by: an object's bounds, for a
+    // watermark one copy of its words that can be seen.
+    QRectF frameOf(const annot::Item& item) const;
+    QPoint shownCopy(const annot::Item& item) const; // the middle of that copy
+    // itemAt() without the watermarks: they lie under every click that means something else.
+    std::optional<quint32> drawnAt(QPoint p) const;
+
     // The gesture's command and where it began, the wheel's sum, the clock
     // the undo merges go by, what the change signals were last sent for.
     struct Private;

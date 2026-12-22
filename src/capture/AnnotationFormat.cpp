@@ -104,6 +104,12 @@ QJsonObject styleJson(Kind kind, const Style& s)
         o[u"textStroke"_s] = s.textStroke;
     if (s.textStrokeColor != 0)
         o[u"textStrokeColor"_s] = colorHex(s.textStrokeColor);
+    if (kind == Kind::Text && s.tiled) {
+        o[u"tiled"_s] = true;
+        o[u"tileOpacity"_s] = s.tileOpacity;
+        o[u"tileAngle"_s] = s.tileAngle;
+        o[u"tileGap"_s] = s.tileGap;
+    }
     if (redact || s.redact != defaults.redact)
         o[u"redact"_s] = redactModeName(s.redact);
     if (redact || s.shape != defaults.shape)
@@ -161,6 +167,12 @@ Style styleFrom(Kind kind, const QJsonObject& o)
         s.textStroke = int(std::min<qint64>(*stroke, kMaxTextStroke)); // a crafted file cannot ask for a huge ring
     if (const auto color = parseColor(o.value(u"textStrokeColor"_s).toString()))
         s.textStrokeColor = *color | 0xff000000u;
+    if (kind == Kind::Text && o.value(u"tiled"_s).toBool()) {
+        s.tiled = true;
+        s.tileOpacity = int(wholeFrom(o.value(u"tileOpacity"_s), 10, 100).value_or(s.tileOpacity));
+        s.tileAngle = int(wholeFrom(o.value(u"tileAngle"_s), -90, 90).value_or(s.tileAngle));
+        s.tileGap = int(wholeFrom(o.value(u"tileGap"_s), 0, kMaxStyleValue).value_or(s.tileGap));
+    }
     if (const auto mode = redactModeFromName(o.value(u"redact"_s).toString()))
         s.redact = *mode;
     if (const auto shape = redactShapeFromName(o.value(u"shape"_s).toString()))
