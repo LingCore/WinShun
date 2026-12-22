@@ -8,8 +8,9 @@ import WinShun
 // formula drawn from the LaTeX read in it, and that LaTeX to be corrected,
 // the drawing following each change. 复制 puts it on the clipboard in the
 // format chosen at the right (kept for next time): LaTeX, Markdown, Word's
-// equation (MathML) or Typst; 导出 as a picture. Beside the picture, one
-// window used again each time. Ctrl+Enter copies and closes, Esc closes.
+// equation (MathML) or Typst, shown there as it will be copied when it is
+// not the LaTeX itself (GitHub #810); 导出 as a picture. Beside the picture,
+// one window used again each time. Ctrl+Enter copies and closes, Esc closes.
 Window {
     id: window
 
@@ -27,6 +28,8 @@ Window {
         {value: "typst", title: "Typst", caption: qsTr("Typst 文档")}
     ]
     readonly property string formatTitle: formats.find(f => f.value === formula.format)?.title ?? "LaTeX"
+    // What 复制 would copy, when that is not what the LaTeX field shows; else empty.
+    readonly property string converted: hasFormula && formula.format !== "latex" ? formula.converted(source.text, formula.format) : ""
     property string notice: ""
     property bool noticeFailed: false
 
@@ -41,6 +44,17 @@ Window {
             return
         window.formula.copy(source.text)
         window.formula.close()
+    }
+
+    // Esc and Ctrl+Enter, wherever in the window the focus is.
+    function keyPressed(event) {
+        if (event.key === Qt.Key_Escape)
+            window.formula.close()
+        else if ((event.modifiers & Qt.ControlModifier) && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter))
+            window.copyAndClose()
+        else
+            return
+        event.accepted = true
     }
 
     Timer {
@@ -69,13 +83,7 @@ Window {
     Item {
         anchors.fill: parent
         focus: true
-        Keys.onEscapePressed: window.formula.close()
-        Keys.onPressed: (event) => {
-            if ((event.modifiers & Qt.ControlModifier) && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
-                window.copyAndClose()
-                event.accepted = true
-            }
-        }
+        Keys.onPressed: (event) => window.keyPressed(event)
     }
 
     // ---- the header: what this is, what became of the last copy, close ---------------------
@@ -282,18 +290,9 @@ Window {
                         font.pixelSize: Theme.uiBody
                         Accessible.name: qsTr("LaTeX 源码")
                         onCursorRectangleChanged: flick.ensureVisible(cursorRectangle)
-                        Keys.onEscapePressed: (event) => {
-                            if (source.inputMethodComposing) // Esc while composing belongs to the input method
-                                event.accepted = false
-                            else
-                                window.formula.close()
-                        }
                         Keys.onPressed: (event) => {
-                            if (!source.inputMethodComposing && (event.modifiers & Qt.ControlModifier)
-                                && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
-                                window.copyAndClose()
-                                event.accepted = true
-                            }
+                            if (!source.inputMethodComposing) // while composing they belong to the input method
+                                window.keyPressed(event)
                         }
                     }
                 }
@@ -331,10 +330,64 @@ Window {
                         value: modelData.value
                         title: modelData.title
                         caption: modelData.caption
+                        Keys.onPressed: (event) => window.keyPressed(event)
                     }
                 }
             }
-            Item { Layout.fillHeight: true }
+
+            SectionLabel {
+                Layout.topMargin: 6
+                visible: window.converted.length > 0
+                text: qsTr("将复制的内容")
+            }
+            Panel {
+                id: convertedPanel
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                visible: window.converted.length > 0
+
+                Flickable {
+                    id: convertedFlick
+                    anchors.fill: parent
+                    anchors.margins: 8
+                    anchors.rightMargin: 12 // room for the scroll bar
+                    clip: true
+                    contentWidth: width
+                    contentHeight: convertedText.height
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    TextEdit { // to be read, a part of it selected and copied; changed in the LaTeX
+                        id: convertedText
+                        objectName: "formulaCopied"
+                        width: convertedFlick.width
+                        readOnly: true
+                        text: window.converted
+                        textFormat: TextEdit.PlainText
+                        wrapMode: TextEdit.Wrap
+                        selectByMouse: true
+                        color: Theme.text
+                        selectionColor: Theme.textSelection
+                        selectedTextColor: Theme.text
+                        font.family: "Consolas"
+                        font.pixelSize: Theme.uiCaption
+                        activeFocusOnTab: true
+                        Accessible.name: qsTr("将复制的内容")
+                        Keys.onPressed: (event) => window.keyPressed(event)
+                    }
+                }
+                ListScrollBar {
+                    dpr: window.dpr
+                    flickable: convertedFlick
+                    visible: convertedFlick.contentHeight > convertedFlick.height
+                    anchors.right: parent.right
+                    anchors.top: convertedFlick.top
+                    anchors.bottom: convertedFlick.bottom
+                }
+            }
+            Item {
+                Layout.fillHeight: true
+                visible: window.converted.length === 0
+            }
         }
     }
 

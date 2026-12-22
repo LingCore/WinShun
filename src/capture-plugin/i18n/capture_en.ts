@@ -2643,6 +2643,10 @@
         <translation>Copy as</translation>
     </message>
     <message>
+        <source>将复制的内容</source>
+        <translation>What gets copied</translation>
+    </message>
+    <message>
         <source>导出</source>
         <translation>Export</translation>
     </message>

@@ -2584,11 +2584,11 @@
     <name>FormulaPanel</name>
     <message>
         <source>论文、公式编辑器</source>
-        <translation>Научные статьи, редакторы</translation>
+        <translation>Статьи, редакторы</translation>
     </message>
     <message>
         <source>笔记软件，$$ 包围</source>
-        <translation>Приложения для заметок, в $$</translation>
+        <translation>Заметки, в $$</translation>
     </message>
     <message>
         <source>Word 公式</source>
@@ -2596,7 +2596,7 @@
     </message>
     <message>
         <source>粘贴到 Word 即为公式</source>
-        <translation>Редактируется в Word</translation>
+        <translation>Правится в Word</translation>
     </message>
     <message>
         <source>Typst 文档</source>
@@ -2641,6 +2641,10 @@
     <message>
         <source>复制格式</source>
         <translation>Копировать как</translation>
+    </message>
+    <message>
+        <source>将复制的内容</source>
+        <translation>Что будет скопировано</translation>
     </message>
     <message>
         <source>导出</source>

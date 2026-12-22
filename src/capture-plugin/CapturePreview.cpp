@@ -730,7 +730,7 @@ int runSettings(const QStringList& args)
     return finish(window, ok && saved);
 }
 
-// --preview-formula <folder> [--components <dir>] [--ocr-dir <dir>] [--english] [--dark] [--scale 1.5]:
+// --preview-formula <folder> [--components <dir>] [--ocr-dir <dir>] [--english|--russian] [--dark] [--scale 1.5]:
 // 公式识别's window (FormulaPanel.qml) in its states, formula-<state>.png. Win顺's
 // formula_model tool is played here: the model missing, being downloaded, its
 // download failed. With --components holding the model (formula-mfr-1.5) and
@@ -741,7 +741,8 @@ int runFormula(const QStringList& args)
 {
     const QDir out(valueAfter(args, kFormulaFlag));
     QTranslator translator;
-    if (args.contains(u"--english"_s) && translator.load(u":/i18n/capture_en.qm"_s))
+    if ((args.contains(u"--english"_s) && translator.load(u":/i18n/capture_en.qm"_s))
+        || (args.contains(u"--russian"_s) && translator.load(u":/i18n/capture_ru.qm"_s)))
         QCoreApplication::installTranslator(&translator);
     // No model at first (an empty folder): the states before it is there.
     ocr::setComponentsRoot(out.filePath(u"components"_s));
@@ -867,15 +868,27 @@ int runFormula(const QStringList& args)
         // white, wider than high, 11 pt drawn 3 times over.
         const bool drawn = copiedLook.width() > copiedLook.height() && copiedLook.height() >= 3 * 15
             && copiedLook.pixelColor(0, 0) == Qt::white;
+        // What is copied can be read before it is (GitHub #810): LaTeX in the
+        // field, another format in its own box under the formats.
+        const auto* shown = item("formulaCopied");
+        const bool told = shown && shown->isVisible() == (name != u"latex") && (name == u"latex" || shown->property("text").toString() == copied);
         const bool right = !copied.isEmpty() && (start.isEmpty() ? copied == read : copied.startsWith(start)) && copiedAs == name
-            && drawn;
+            && drawn && told;
         say(u"copy %1: %2, drawn %3x%4 -> %5"_s.arg(name, copied.left(80).replace(u'\n', u' ')).arg(copiedLook.width())
-                .arg(copiedLook.height()).arg(right ? u"ok"_s : u"FAIL"_s));
-        all = right && all;
+                .arg(copiedLook.height()).arg(right ? u"ok"_s : told ? u"FAIL"_s : u"FAIL (not what the window shows)"_s));
+        all = right && shot(name) && all;
         if (name == u"latex")
             all = copiedLook.save(out.filePath(u"formula-look.png"_s)) && all;
     }
-    all = shot(u"word"_s) && all; // 已复制 in the header, Word 公式 chosen
+    // Edited: what would be copied follows each change.
+    if (source)
+        source->setProperty("text", u"\\begin{cases}\\alpha+\\beta & x>0\\\\\\sum_{i=1}^{n} i^{2} & x\\le 0\\end{cases}"_s);
+    formula.setFormat(u"typst"_s);
+    settle(window);
+    const auto* edited = item("formulaCopied");
+    check(u"what is copied follows an edit"_s, source && edited && edited->property("text").toString().contains(u"cases(")
+        && edited->property("text").toString() == capture::CaptureFormula::converted(source->property("text").toString(), u"typst"_s));
+    all = shot(u"edited"_s) && all;
 
     // Edited into one that cannot be drawn: said so, nothing to export.
     if (source)
@@ -4281,7 +4294,7 @@ int run(const QStringList& args)
                              "       WinShunCapture --preview-recording <folder> --renderer d3d11 --auto [--gif] [--clicks]\n"
                              "       WinShunCapture --preview-long-capture <folder> --renderer d3d11 [--auto]\n"
                              "       WinShunCapture --preview-presenter <folder> [--laser] [--scale 2] [--renderer d3d11]\n"
-                             "       WinShunCapture --preview-formula <folder> [--components <dir>] [--english] [--dark] [--scale 1.5]\n"
+                             "       WinShunCapture --preview-formula <folder> [--components <dir>] [--english|--russian] [--dark] [--scale 1.5]\n"
                              "       (with --app-dir <Win顺's folder>, or WS_APP_DIR)\n");
         return 2;
     }
