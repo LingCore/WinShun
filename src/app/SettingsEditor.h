@@ -425,6 +425,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(bool clipboardKeysCustomized READ clipboardKeysCustomized NOTIFY clipboardKeysChanged FINAL)
     // Optional Windows search shortcuts (taskbar::)
     Q_PROPERTY(bool taskbarWinS READ taskbarWinS WRITE setTaskbarWinS NOTIFY changed FINAL)
+    Q_PROPERTY(bool winShiftS READ winShiftS NOTIFY changed FINAL) // Settings::winShiftS: Explorer has given up the S keys for it
     Q_PROPERTY(QString winSState READ winSState NOTIFY winSStateChanged FINAL) // as winVState, for Win+S
     Q_PROPERTY(bool taskbarStartTyping READ taskbarStartTyping WRITE setTaskbarStartTyping NOTIFY changed FINAL)
     // Win顺's own search box on the taskbar: the setting, whether Windows has
@@ -1283,6 +1284,7 @@ public:
     Q_INVOKABLE void refreshNumberKeys();
 
     bool taskbarWinS() const { return m_settings.taskbarWinS; }
+    bool winShiftS() const { return m_settings.winShiftS; }
     void setTaskbarWinS(bool on);
     QString winSState() const { return m_winSState; }
     void setWinSState(const QString& state, bool canRestartExplorer); // set by the app

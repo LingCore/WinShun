@@ -258,6 +258,10 @@ class CaptureSettings : public QObject {
     Q_PROPERTY(QString capturePinCaptureHotkeyError READ capturePinCaptureHotkeyError NOTIFY problemsChanged FINAL)
     Q_PROPERTY(QString captureCopyCaptureHotkeyError READ captureCopyCaptureHotkeyError NOTIFY problemsChanged FINAL)
     Q_PROPERTY(QString capturePinGroupHotkeyError READ capturePinGroupHotkeyError NOTIFY problemsChanged FINAL)
+    // Who has Win+Shift+S (GitHub #820), as Win顺 says it: windows, busy, waiting, failed, taken or lent
+    // (App::winShiftSState); empty: not asked, or a Win顺 that cannot take it. Whether a shortcut here is that key.
+    Q_PROPERTY(QString winShiftS READ winShiftS NOTIFY winShiftSChanged FINAL)
+    Q_PROPERTY(bool winShiftSUsed READ winShiftSUsed NOTIFY changed FINAL)
     Q_PROPERTY(QString captureNote READ captureNote NOTIFY problemsChanged FINAL)
     // The keys of the capture and the pin window (#187), by CaptureKeys' ids:
     // {text ("Ctrl+S"; empty: none), changed (not the default), defaultText,
@@ -436,6 +440,11 @@ public:
     QString capturePinCaptureHotkeyError() const { return m_problems.pinCaptureHotkey; }
     QString captureCopyCaptureHotkeyError() const { return m_problems.copyCaptureHotkey; }
     QString capturePinGroupHotkeyError() const { return m_problems.pinGroupHotkey; }
+    QString winShiftS() const { return m_winShiftS; }
+    void setWinShiftS(const QString& state);
+    bool winShiftSUsed() const;
+    Q_INVOKABLE void takeWinShiftS() { emit winShiftSAsked(QStringLiteral("take")); }
+    Q_INVOKABLE void giveBackWinShiftS(); // no shortcut here is that key any more
     QString captureNote() const { return m_problems.note; }
     // Why each hotkey is not the plugin's now, in words for the user (empty:
     // it is), and a note under 用 PrtScn 键截图.
@@ -492,6 +501,8 @@ public:
 signals:
     void changed();
     void problemsChanged();
+    void winShiftSChanged();
+    void winShiftSAsked(const QString& action); // take, give_back
     void recordingHotkeyChanged();
     void shutterSoundTurnedOn(); // to be heard once
 
@@ -511,6 +522,7 @@ private:
     const QString m_file;
     CaptureOptions m_options;
     Problems m_problems;
+    QString m_winShiftS;
     bool m_recordingHotkey = false;
     QObject* m_window = nullptr;
     std::function<bool(unsigned, unsigned)> m_probe;

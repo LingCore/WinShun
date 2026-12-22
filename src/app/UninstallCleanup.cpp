@@ -250,7 +250,7 @@ int takeBack(const QString& appDir)
         wchar_t key;
         bool on;
         const char* name;
-    } keys[] = {{L'V', settings.clipboardWinV, "Win+V"}, {L'S', settings.taskbarWinS, "Win+S"}};
+    } keys[] = {{L'V', settings.clipboardWinV, "Win+V"}, {L'S', settings.taskbarWinS || settings.winShiftS, "Win+S"}};
     QStringList givenBack;
     for (const auto& k : keys) {
         if (!k.on || !winv::recordedAsOurs(k.key))

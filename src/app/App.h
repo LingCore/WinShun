@@ -533,6 +533,13 @@ private:
     // The taskbar button was clicked (`clicked`), or Win+S pressed: the
     // launcher over the taskbar, or away again.
     void toggleAtTaskbar(bool clicked);
+    void openWindowsSearch(); // Win+S while it is ours only because Win+Shift+S is (Settings::winShiftS)
+    // GitHub #820, for the screenshot plugin's settings (its tool win_shift_s): who has Win+Shift+S now,
+    // "windows", "busy" (Explorer restarting), "waiting" (for it to), "taken" (with Win+S, which opens
+    // Win顺), "lent" (for the plugin alone); taken for it, "failed" when the registry refuses; and back.
+    QString winShiftSState() const;
+    QString takeWinShiftS();
+    void giveBackWinShiftS();
     void startScreenClip(); // Win+Shift+S, which Explorer gives up with Win+S
     void applyTypeToSearch(); // typing in the Start menu, in Explorer, Ctrl+V there (TypeToSearch), as the settings say
     void applyQuickLook(); // 空格预览, as the settings say (applyTypeToSearch)

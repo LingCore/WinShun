@@ -91,6 +91,56 @@ Column {
         }
     }
 
+    // Under a shortcut: what went wrong registering it. Win+Shift+S is Windows' own
+    // (GitHub #820): why, and the button that takes it or gives it back.
+    component HotkeyNote: Column {
+        id: note
+
+        property string hotkey
+        property string error
+        property bool first // the page's first shortcut: also says that the key is still taken when none here uses it
+        readonly property string who: card.editor.winShiftS
+        readonly property string winShiftS: {
+            if (hotkey !== "Win+Shift+S")
+                return first && who === "lent" && !card.editor.winShiftSUsed ? "unused" : ""
+            if (who === "lent")
+                return error.length > 0 ? "" : "lent"
+            return who === "busy" || who === "waiting" || (error.length > 0 && who !== "taken") ? who : ""
+        }
+        readonly property string words: {
+            switch (winShiftS) {
+            case "windows": return qsTr("Win+Shift+S 平时归 Windows 的截图工具。接管后按它就用这里的截图，Win+S 照旧打开 Windows 搜索；Win顺 没运行时，这两个键都没有反应。接管时资源管理器会重启，打开的文件夹窗口会关闭")
+            case "failed": return qsTr("没能修改 Windows 的设置，Win+Shift+S 还归 Windows 的截图工具")
+            case "busy": return qsTr("正在重启资源管理器，马上就好…")
+            case "waiting": return qsTr("资源管理器重启后生效，重新登录 Windows 也行")
+            case "lent": return qsTr("已从 Windows 接管，Win+S 照旧打开 Windows 搜索。还给 Windows 时资源管理器会重启，打开的文件夹窗口会关闭")
+            case "unused": return qsTr("Win+Shift+S 还由 Win顺 接管着，现在按它打开 Windows 的截图工具。还给 Windows 时资源管理器会重启，打开的文件夹窗口会关闭")
+            default: return error
+            }
+        }
+
+        width: parent.width
+        spacing: 8
+
+        Text {
+            objectName: "captureHotkeyNote"
+            width: parent.width
+            text: note.words
+            color: note.winShiftS === "" || note.winShiftS === "failed" ? Theme.danger : Theme.subtext
+            font.pixelSize: Theme.fontCaption
+            wrapMode: Text.Wrap
+        }
+        FlatButton {
+            objectName: "captureWinShiftSButton"
+            readonly property bool back: note.winShiftS === "lent" || note.winShiftS === "unused"
+
+            dpr: card.dpr
+            visible: note.winShiftS !== "" && note.winShiftS !== "busy"
+            text: back ? qsTr("还给 Windows") : note.winShiftS === "waiting" ? qsTr("现在重启资源管理器") : note.winShiftS === "failed" ? qsTr("再试一次") : qsTr("接管")
+            onClicked: back ? card.editor.giveBackWinShiftS() : card.editor.takeWinShiftS()
+        }
+    }
+
     // A shortcut the user records (no default: PixPin and Snipaste have the usual ones), with what went wrong registering it.
     component HotkeyRow: SettingRow {
         id: row
@@ -113,13 +163,11 @@ Column {
             onRecorded: (hotkey) => row.recorded(hotkey)
         }
 
-        bodyShown: row.error.length > 0
-        body: Text {
-            width: parent.width
-            text: row.error
-            color: Theme.danger
-            font.pixelSize: Theme.fontCaption
-            wrapMode: Text.Wrap
+        bodyShown: rowNote.words.length > 0
+        body: HotkeyNote {
+            id: rowNote
+            hotkey: row.hotkey
+            error: row.error
         }
     }
 
@@ -344,13 +392,12 @@ Column {
                             onRecorded: (hotkey) => card.editor.captureHotkey = hotkey
                         }
 
-                        bodyShown: card.editor.captureHotkeyError.length > 0
-                        body: Text {
-                            width: parent.width
-                            text: card.editor.captureHotkeyError
-                            color: Theme.danger
-                            font.pixelSize: Theme.fontCaption
-                            wrapMode: Text.Wrap
+                        bodyShown: captureNote.words.length > 0
+                        body: HotkeyNote {
+                            id: captureNote
+                            first: true
+                            hotkey: card.editor.captureHotkey
+                            error: card.editor.captureHotkeyError
                         }
                     }
 

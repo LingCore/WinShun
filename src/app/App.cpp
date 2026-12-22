@@ -1506,7 +1506,7 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
                 m_holdTimer.start();
             }
         } else if (id == kWinSHotkeyId)
-            toggleAtTaskbar(false);
+            m_settings.taskbarWinS ? toggleAtTaskbar(false) : openWindowsSearch();
         else if (id == kScreenClipHotkeyId)
             startScreenClip();
         else if (id == kFolderMenuHotkeyId)
@@ -2588,7 +2588,7 @@ void App::applySettings(bool initial)
         });
     const bool taskbarChanged = globalHotkeysChanged
         || changed([](const Settings& s) {
-            return std::tie(s.taskbarStartTyping, s.taskbarSearchBox, s.taskbarSearchBoxStyle, s.taskbarSearchBoxSide,
+            return std::tie(s.winShiftS, s.taskbarStartTyping, s.taskbarSearchBox, s.taskbarSearchBoxStyle, s.taskbarSearchBoxSide,
                 s.explorerTyping, s.explorerTypingFrame, s.opusTyping, s.oneCommanderTyping, s.arkeTyping,
                 s.desktopTyping, s.pasteFileEnabled, s.pasteFileCtrlV, s.spacePreview, s.spacePreviewFolders,
                 s.spacePreviewSkipTypes, s.dialogBar, s.dialogTyping);

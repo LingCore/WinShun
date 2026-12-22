@@ -9089,6 +9089,10 @@
         <translation>Win+S;Поиск Windows;скриншот;Win+Shift+S</translation>
     </message>
     <message>
+        <source>截图用着 Win+Shift+S，Win+S 由 Win顺 转给 Windows 搜索。还给 Windows 时资源管理器会重启</source>
+        <translation>Снимки экрана используют Win+Shift+S, а Win+S WinShun передаёт поиску Windows. При возврате проводник перезапустится</translation>
+    </message>
+    <message>
         <source>资源管理器重启后，Win+S 和 Win+Shift+S 回到 Windows 自带的</source>
         <translation>После перезапуска Проводника Win+S и Win+Shift+S снова становятся стандартными</translation>
     </message>

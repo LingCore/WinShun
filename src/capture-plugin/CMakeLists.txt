@@ -44,7 +44,7 @@ winshun_window(WinShunCaptureApp
         LineWindow.cpp LineWindow.h
         LineZoom.cpp LineZoom.h LineHanger.cpp LineHanger.h LayeredPicture.cpp LayeredPicture.h
         PinImage.cpp PinImage.h
-        CapturePreview.cpp CapturePreview.h LongCapturePreview.cpp OverlayPixelsPreview.cpp OverlayLatencyPreview.cpp LinePreview.cpp TaskViewPreview.cpp PinKeyLook.h
+        CapturePreview.cpp CapturePreview.h LongCapturePreview.cpp OverlayPixelsPreview.cpp OverlayLatencyPreview.cpp LinePreview.cpp TaskViewPreview.cpp WinShiftSPreview.cpp PinKeyLook.h
         RawClicks.cpp RawClicks.h
         RawKeys.cpp RawKeys.h
         Protocol.cpp Protocol.h
@@ -55,6 +55,7 @@ winshun_window(WinShunCaptureApp
         ${app_dir}/PictureFile.cpp ${app_dir}/PictureFile.h
         ${app_dir}/ClipImage.cpp ${app_dir}/ClipImage.h
         ${app_dir}/platform/HotkeyText.h
+        ${app_dir}/platform/ShortcutCapture.cpp ${app_dir}/platform/ShortcutCapture.h
         ${app_dir}/platform/Integrity.cpp ${app_dir}/platform/Integrity.h
         ${app_dir}/platform/PaddleOcr.cpp ${app_dir}/platform/PaddleOcr.h
         ${app_dir}/platform/FormulaReader.cpp ${app_dir}/platform/FormulaReader.h

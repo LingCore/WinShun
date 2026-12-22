@@ -1667,6 +1667,7 @@ void Settings::load()
     }
 
     taskbarWinS = readOrDefault(s, u"Taskbar/WinS"_s, d.taskbarWinS);
+    winShiftS = readOrDefault(s, u"Taskbar/WinShiftS"_s, d.winShiftS);
     taskbarStartTyping = readOrDefault(s, u"Taskbar/StartMenuTyping"_s, d.taskbarStartTyping);
     taskbarSearchBox = readOrDefault(s, u"Taskbar/SearchBox"_s, d.taskbarSearchBox);
     taskbarSearchBoxStyle = readOrDefault(s, u"Taskbar/SearchBoxStyle"_s, d.taskbarSearchBoxStyle).trimmed().toLower();
@@ -2111,6 +2112,7 @@ void Settings::writeTo(QSettings& s) const
             s.setValue(name, clipboardKeys.portable(a.action));
     }
     s.setValue(u"Taskbar/WinS"_s, taskbarWinS);
+    s.setValue(u"Taskbar/WinShiftS"_s, winShiftS);
     s.setValue(u"Taskbar/StartMenuTyping"_s, taskbarStartTyping);
     s.setValue(u"Taskbar/SearchBox"_s, taskbarSearchBox);
     s.setValue(u"Taskbar/SearchBoxStyle"_s, taskbarSearchBoxStyle);

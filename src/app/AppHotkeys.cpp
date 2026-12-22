@@ -1219,10 +1219,11 @@ void App::applyTaskbarHotkeys()
     m_messages->unregisterHotkey(kScreenClipHotkeyId);
     if (recordingHotkey())
         return; // the keys being pressed must reach the settings window
-    const bool winS = m_settings.taskbarWinS && m_messages->registerHotkey(kWinSHotkeyId, u"Win+S"_s);
+    const bool wanted = m_settings.taskbarWinS || m_settings.winShiftS;
+    const bool winS = wanted && m_messages->registerHotkey(kWinSHotkeyId, u"Win+S"_s);
     QString state = u"off"_s;
-    if (m_settings.taskbarWinS) {
-        state = winS ? u"on"_s : m_winSRegistryFailed ? u"failed"_s : u"waiting"_s; // waiting: Explorer still has it
+    if (wanted) {
+        state = winS ? (m_settings.taskbarWinS ? u"on"_s : u"lent"_s) : m_winSRegistryFailed ? u"failed"_s : u"waiting"_s; // waiting: Explorer still has it
     } else if (winv::releasedByExplorer(L'S')) {
         // An S that is not ours: Win+S and Win+Shift+S are dead until it goes.
         // Failed: taking it out (还给 Windows, or ours) was not written.
@@ -1245,6 +1246,59 @@ void App::applyTaskbarHotkeys()
     m_winSState = state;
     if (m_settingsEditor)
         m_settingsEditor->setWinSState(state, winv::canRestartExplorer());
+}
+
+void App::openWindowsSearch()
+{
+    // The shell's own item for it: SearchHost on Windows 11, the search app on Windows 10.
+    shell::openUrl(u"shell:::{2559a1f8-21d7-11d4-bdaf-00c04f60b9f0}"_s);
+}
+
+QString App::winShiftSState() const
+{
+    if (m_restartingExplorer)
+        return u"busy"_s;
+    if (m_winSState == u"on")
+        return u"taken"_s;
+    return m_winSState == u"lent" || m_winSState == u"waiting" ? m_winSState : u"windows"_s;
+}
+
+QString App::takeWinShiftS()
+{
+    if (m_restartingExplorer)
+        return winShiftSState();
+    const auto keep = [this](bool on) {
+        m_settings.winShiftS = on;
+        m_settings.save();
+        if (m_settingsEditor)
+            m_settingsEditor->setSettings(m_settings);
+        m_winSRegistryFailed = !winv::reconcile(L'S', m_settings.taskbarWinS || on);
+        applyTaskbarHotkeys();
+    };
+    if (!m_settings.winShiftS)
+        keep(true);
+    if (m_winSRegistryFailed) {
+        qWarning() << "Win+Shift+S: Explorer's DisabledHotkeys could not be written";
+        keep(false);
+        return u"failed"_s;
+    }
+    if (m_winSState == u"waiting" && winv::canRestartExplorer())
+        restartExplorer();
+    return winShiftSState();
+}
+
+void App::giveBackWinShiftS()
+{
+    if (!m_settings.winShiftS || m_restartingExplorer)
+        return;
+    if (!m_settings.taskbarWinS) {
+        giveBackWinKey(u"S"_s);
+        return;
+    }
+    m_settings.winShiftS = false; // Win+S stays Win顺's, and so does the letter
+    m_settings.save();
+    if (m_settingsEditor)
+        m_settingsEditor->setSettings(m_settings);
 }
 
 void App::toggleAtTaskbar(bool clicked)
@@ -1349,6 +1403,12 @@ void App::releaseWinChordsForExplorer()
         if (!winv::releasedByExplorer(static_cast<wchar_t>(vk)))
             m_messages->unregisterHotkey(id);
     }
+    // The plugins' too (a screenshot on Win+Shift+S): held, the new Explorer
+    // would not get them. The plugin asks for them again when it next applies its keys.
+    if (m_pluginKeyRelay && !winv::releasedByExplorer(L'S'))
+        m_pluginKeyRelay->letGo({u"Win+S"_s, u"Win+Shift+S"_s});
+    if (m_pluginKeyRelay && !winv::releasedByExplorer(L'V'))
+        m_pluginKeyRelay->letGo({u"Win+V"_s});
 }
 
 void App::giveBackWinKey(const QString& letter)
@@ -1356,6 +1416,12 @@ void App::giveBackWinKey(const QString& letter)
     const wchar_t key = letter == u"V" ? L'V' : letter == u"S" ? L'S' : L'\0';
     if (key == L'\0')
         return;
+    if (key == L'S' && m_settings.winShiftS) {
+        m_settings.winShiftS = false;
+        m_settings.save();
+        if (m_settingsEditor)
+            m_settingsEditor->setSettings(m_settings);
+    }
     const bool ok = winv::giveBack(key);
     if (key == L'V') {
         m_winVRegistryFailed = !ok;

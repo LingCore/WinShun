@@ -7424,7 +7424,7 @@ Window {
                         onToggled: (on) => {
                             // Explorer takes the change when it starts again: at once.
                             window.editor.taskbarWinS = on
-                            if (window.editor.canRestartExplorer)
+                            if (window.editor.canRestartExplorer && !window.editor.winShiftS)
                                 window.editor.restartExplorer()
                         }
                     }
@@ -7445,7 +7445,8 @@ Window {
                                 switch (window.editor.winSState) {
                                 case "waiting": return qsTr("资源管理器重启后生效，下次登录 Windows 时也会自动生效")
                                 case "releasing": return qsTr("资源管理器重启后，Win+S 和 Win+Shift+S 回到 Windows 自带的")
-                                case "failed": return window.editor.taskbarWinS
+                                case "lent": return qsTr("截图用着 Win+Shift+S，Win+S 由 Win顺 转给 Windows 搜索。还给 Windows 时资源管理器会重启")
+                                case "failed": return window.editor.taskbarWinS || window.editor.winShiftS
                                                       ? qsTr("没能修改 Windows 的设置，Win+S 仍是 Windows 搜索")
                                                       : qsTr("没能修改 Windows 的设置，Win+S 和 Win+Shift+S 仍被禁用")
                                 case "blocked": return qsTr("Windows 的 Win+S 和 Win+Shift+S 仍被禁用（可能是旧版 Win顺 或其他软件设置的）")
@@ -7458,7 +7459,7 @@ Window {
                         }
                         FlatButton {
                             dpr: window.dpr
-                            visible: window.editor.winSState === "blocked"
+                            visible: window.editor.winSState === "blocked" || window.editor.winSState === "lent"
                                      || (window.editor.winSState === "failed" && !window.editor.taskbarWinS)
                             text: qsTr("还给 Windows")
                             onClicked: window.editor.giveBackToWindows("S")

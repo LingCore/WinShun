@@ -32,6 +32,7 @@ class IdleTrim;
 class PresenterHost;
 class RegistryWatch;
 class SavedWindowSize;
+class ShortcutCapture;
 class WindowFrame;
 namespace capture {
 class Capture;
@@ -84,6 +85,8 @@ private:
     // ---- what App did ----
     void apply();
     void applyHotkeys();
+    void lookAtWinShiftS(); // asked while it matters: a shortcut here is it, or the settings window shows
+    void askWinShiftS(const QString& action); // status, take or give_back (Win顺's tool win_shift_s)
     void watchStalls(); // a capture begins: its stalls written down with what they were in
     void printScreenChanged(); // the keyboard settings were written: PrtScn taken again if it went back (#322)
     void reportHotkeyProblems(const CaptureSettings::Problems& problems);
@@ -280,6 +283,8 @@ private:
     std::optional<QString> m_reportedCaptureKey; // and as the command "capture"'s own
     bool m_hostHotkeys = false;
     quint64 m_hotkeyRevision = 0;
+    std::unique_ptr<ShortcutCapture> m_keyCapture; // while the settings window records a shortcut
+    QTimer m_winShiftSPoll; // while Win顺 restarts Explorer for it
     QTimer m_guardWatch; // 再按一次, 不响应: whether a game is in front, while either is the choice (applyHotkeys)
     bool m_keysLetGo = false; // the capture hotkeys (with 不响应 also the pins', the presenter's keys alone) are not held now: the game in front gets those keys
     bool m_presenterSeen = false; // whether the presenter was open as the keys were last applied (the presenter's key stays held while it is)

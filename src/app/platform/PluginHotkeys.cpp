@@ -132,6 +132,20 @@ void PluginHotkeys::remove(const QString& owner)
     replace(owner, {});
 }
 
+void PluginHotkeys::letGo(const QStringList& keys)
+{
+    QStringList wanted;
+    for (const QString& key : keys)
+        wanted.append(hotkeys::normalized(key));
+    std::erase_if(m_keys, [&](const auto& entry) {
+        if (!wanted.contains(entry.second.normalized))
+            return false;
+        if (!m_suspended)
+            plainkeys::unregisterHotkey(m_window, entry.first);
+        return true;
+    });
+}
+
 std::map<QString, QJsonObject> PluginHotkeys::setSuspended(bool suspended)
 {
     std::map<QString, QJsonObject> failed;

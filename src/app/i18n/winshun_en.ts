@@ -9064,6 +9064,10 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Win+S;Windows Search;screenshot;Win+Shift+S</translation>
     </message>
     <message>
+        <source>截图用着 Win+Shift+S，Win+S 由 Win顺 转给 Windows 搜索。还给 Windows 时资源管理器会重启</source>
+        <translation>Screenshots use Win+Shift+S, and WinShun passes Win+S on to Windows search. Giving them back restarts File Explorer</translation>
+    </message>
+    <message>
         <source>资源管理器重启后，Win+S 和 Win+Shift+S 回到 Windows 自带的</source>
         <translation>Once File Explorer restarts, Win+S and Win+Shift+S are Windows’ own again</translation>
     </message>

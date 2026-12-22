@@ -1377,6 +1377,25 @@ private slots:
         QCOMPARE(lineWeightFromName(u"bogus"_s), LineWeight::Thin);
     }
 
+    // Win+Shift+S (GitHub #820) given back to Windows: no shortcut is that key any more, the others stay.
+    void winShiftSGivenBack()
+    {
+        QTemporaryDir dir;
+        const QString file = dir.filePath(u"capture.ini"_s);
+        ws::captureplugin::CaptureSettings settings(file);
+        QVERIFY(!settings.winShiftSUsed());
+        settings.setCaptureHotkey(u"Win+Shift+S"_s);
+        settings.setCaptureOcrHotkey(u"Ctrl+Alt+O"_s);
+        QVERIFY(settings.winShiftSUsed());
+        QSignalSpy asked(&settings, &ws::captureplugin::CaptureSettings::winShiftSAsked);
+        settings.giveBackWinShiftS();
+        QCOMPARE(asked.size(), 1);
+        QCOMPARE(asked.first().first().toString(), u"give_back"_s);
+        QVERIFY(!settings.winShiftSUsed());
+        QVERIFY(CaptureOptions::load(file).hotkey.isEmpty());
+        QCOMPARE(CaptureOptions::load(file).ocrHotkey, u"Ctrl+Alt+O"_s);
+    }
+
     // GitHub #761: hover outline transition speed setting and normalization.
     void hoverAnimationOption()
     {

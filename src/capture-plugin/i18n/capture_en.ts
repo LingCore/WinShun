@@ -1323,6 +1323,46 @@
 <context>
     <name>CaptureOptions</name>
     <message>
+        <source>Win+Shift+S 平时归 Windows 的截图工具。接管后按它就用这里的截图，Win+S 照旧打开 Windows 搜索；Win顺 没运行时，这两个键都没有反应。接管时资源管理器会重启，打开的文件夹窗口会关闭</source>
+        <translation>Win+Shift+S normally belongs to Windows' Snipping Tool. Taken over, it starts this screenshot, and Win+S still opens Windows search; while WinShun is not running, neither key does anything. Taking it over restarts File Explorer and closes open folder windows</translation>
+    </message>
+    <message>
+        <source>没能修改 Windows 的设置，Win+Shift+S 还归 Windows 的截图工具</source>
+        <translation>Windows' setting could not be changed; Win+Shift+S still belongs to the Snipping Tool</translation>
+    </message>
+    <message>
+        <source>正在重启资源管理器，马上就好…</source>
+        <translation>Restarting File Explorer, just a moment…</translation>
+    </message>
+    <message>
+        <source>资源管理器重启后生效，重新登录 Windows 也行</source>
+        <translation>Takes effect once File Explorer restarts, or at your next sign-in</translation>
+    </message>
+    <message>
+        <source>已从 Windows 接管，Win+S 照旧打开 Windows 搜索。还给 Windows 时资源管理器会重启，打开的文件夹窗口会关闭</source>
+        <translation>Taken over from Windows; Win+S still opens Windows search. Giving it back restarts File Explorer and closes open folder windows</translation>
+    </message>
+    <message>
+        <source>Win+Shift+S 还由 Win顺 接管着，现在按它打开 Windows 的截图工具。还给 Windows 时资源管理器会重启，打开的文件夹窗口会关闭</source>
+        <translation>WinShun still holds Win+Shift+S, which now opens the Snipping Tool. Giving it back restarts File Explorer and closes open folder windows</translation>
+    </message>
+    <message>
+        <source>还给 Windows</source>
+        <translation>Give back to Windows</translation>
+    </message>
+    <message>
+        <source>现在重启资源管理器</source>
+        <translation>Restart File Explorer now</translation>
+    </message>
+    <message>
+        <source>再试一次</source>
+        <translation>Try again</translation>
+    </message>
+    <message>
+        <source>接管</source>
+        <translation>Take over</translation>
+    </message>
+    <message>
         <source>重启后恢复贴图</source>
         <translation>Restore pins after a restart</translation>
     </message>

@@ -867,6 +867,29 @@ void App::setUpAppTools()
             }
             done({model->state()});
         }});
+    // Win+Shift+S for the screenshot (GitHub #820): `action` status, take or
+    // give_back; the answer is who has it then (winShiftSState), asked again while "busy".
+    tools.push_back({u"win_shift_s"_s, plugin::Permission::Ui,
+        [this](const QString& pluginId, const QString&, const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done) {
+            if (pluginId != kScreenshotPlugin) {
+                done(toolError(u"win_shift_s is only for winshun.capture"_s));
+                return;
+            }
+            const QString action = arguments.value(u"action"_s).toString(u"status"_s);
+            QString state;
+            if (action == u"take") {
+                state = takeWinShiftS();
+            } else if (action == u"give_back") {
+                giveBackWinShiftS();
+                state = winShiftSState();
+            } else if (action == u"status") {
+                state = winShiftSState();
+            } else {
+                done(toolError(u"action must be status, take or give_back"_s));
+                return;
+            }
+            done({QJsonObject {{u"state"_s, state}}});
+        }});
     tools.push_back({u"show_ocr_setup"_s, plugin::Permission::Ui,
         [this](const QString&, const QString&, const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done) {
             // {"row": "language"}: the row where another language is picked.

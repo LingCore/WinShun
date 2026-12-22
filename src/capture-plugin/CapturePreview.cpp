@@ -361,7 +361,29 @@ int runSettings(const QStringList& args)
         say(u"%1 -> %2: %3"_s.arg(QString::fromLatin1(name)).arg(index).arg(chosen ? u"ok"_s : u"WRONG"_s));
         return chosen;
     };
-    bool choices = choose("captureDelayTabs", 0, "captureDelay", 3, [](const CaptureOptions& o) { return QVariant(o.delay); })
+    bool choices = checkWinShiftS(window, editor, [&] { settle(window); }, [&](const QString& name) { return saveGrab(window, out.filePath(name)); });
+    {
+        // 选区边框粗细 (GitHub #823), still at the narrowest: scrolled to and pictured.
+        QObject* options = window->findChild<QObject*>(u"captureOptions"_s);
+        QObject* page = window->findChild<QObject*>(u"captureSettingsFlick"_s);
+        const int group = options ? options->property("currentGroup").toInt() : 0;
+        if (options && page) {
+            options->setProperty("currentGroup", 2);
+            settle(window);
+            if (QQuickItem* tabs = visualItem(window->contentItem(), u"captureLineWeightTabs"_s)) {
+                page->setProperty("contentY", page->property("contentY").toReal() + tabs->mapToScene(QPointF()).y() - 320);
+                settle(window);
+                saveGrab(window, out.filePath(u"line-weight.png"_s));
+            }
+            page->setProperty("contentY", 0);
+            options->setProperty("currentGroup", group);
+        }
+        window->resize(560, 640);
+        settle(window);
+    }
+    choices = choices && choose("captureLineWeightTabs", 2, "captureLineWeight", u"thick"_s, [](const CaptureOptions& o) { return QVariant(o.lineWeight); })
+        && choose("captureLineWeightTabs", 0, "captureLineWeight", u"thin"_s, [](const CaptureOptions& o) { return QVariant(o.lineWeight); })
+        && choose("captureDelayTabs", 0, "captureDelay", 3, [](const CaptureOptions& o) { return QVariant(o.delay); })
         && choose("captureDelayTabs", 1, "captureDelay", 5, [](const CaptureOptions& o) { return QVariant(o.delay); })
         && choose("captureHistoryTabs", 2, "captureHistoryCount", 30, [](const CaptureOptions& o) { return QVariant(o.historyCount); })
         && choose("captureHistoryTabs", 1, "captureHistoryCount", 10, [](const CaptureOptions& o) { return QVariant(o.historyCount); })

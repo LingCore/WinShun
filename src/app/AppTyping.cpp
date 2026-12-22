@@ -86,7 +86,7 @@ void App::applyTaskbar(bool initial)
 {
     // As Win+V (applyClipboard): Explorer gives Win+S up, or takes it back,
     // when it next starts.
-    m_winSRegistryFailed = !winv::reconcile(L'S', m_settings.taskbarWinS, winKeyOrigin(initial));
+    m_winSRegistryFailed = !winv::reconcile(L'S', m_settings.taskbarWinS || m_settings.winShiftS, winKeyOrigin(initial));
     applyTaskbarHotkeys();
 
     applyTypeToSearch();

@@ -1006,7 +1006,7 @@ void App::exportDiagnostics(std::function<void(const QString&)> done)
         QStringList refused = m_settingHotkeyErrors.keys(); // "plugin/key"
         refused.sort();
         context[u"hotkeys"_s] = QJsonObject {{u"plugins"_s, held},
-            {u"plugin_refused"_s, QJsonArray::fromStringList(refused)}, {u"win_s"_s, m_winSState},
+            {u"plugin_refused"_s, QJsonArray::fromStringList(refused)}, {u"win_s"_s, m_winSState}, {u"win_shift_s"_s, m_settings.winShiftS},
             {u"win_v"_s, m_winVState}, {u"explorer_without_s"_s, winv::releasedByExplorer(L'S')},
             {u"explorer_without_v"_s, winv::releasedByExplorer(L'V')},
             // PrintScreenKeyForSnippingEnabled: anything but 0 is the Snipping Tool's.

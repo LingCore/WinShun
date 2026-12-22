@@ -75,6 +75,21 @@ private slots:
         QVERIFY(available(key));
     }
 
+    // Before Explorer starts and takes its keys back: gone for whoever had it, there for the next asking.
+    void letGoOfAKey()
+    {
+        const QString key = freeKey();
+        if (key.isEmpty() || !available(u"Alt+Home"_s))
+            QSKIP("No free shortcut on this desktop");
+        PluginHotkeys registry({});
+        QVERIFY(registry.replace(u"capture"_s, {key, u"Alt+Home"_s}).isEmpty());
+        registry.letGo({key.toLower()});
+        QVERIFY(available(key) && !available(u"Alt+Home"_s));
+        QVERIFY(registry.holder(key).isEmpty());
+        QVERIFY(registry.replace(u"capture"_s, {key, u"Alt+Home"_s}).isEmpty());
+        QVERIFY(!available(key));
+    }
+
     void validate()
     {
         QVERIFY(PluginHotkeys::valid({u"F1"_s, u"Ctrl+Alt+Z"_s, u"PrintScreen"_s, u"A"_s}));

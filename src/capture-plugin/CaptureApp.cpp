@@ -41,6 +41,7 @@
 #include "RawKeys.h"
 #include "RecordingPointer.h"
 #include "platform/RegistryWatch.h"
+#include "platform/ShortcutCapture.h"
 #include "SavedFile.h"
 #include "SavedWindowSize.h"
 #include "SystemTheme.h"
@@ -335,7 +336,24 @@ CaptureApp::CaptureApp(Protocol& protocol, QString appDir, QString dataDir, QObj
     m_applyLater.setInterval(0);
     connect(&m_applyLater, &QTimer::timeout, this, &CaptureApp::apply);
     connect(&m_settings, &CaptureSettings::changed, &m_applyLater, qOverload<>(&QTimer::start));
-    connect(&m_settings, &CaptureSettings::recordingHotkeyChanged, this, &CaptureApp::applyHotkeys);
+    connect(&m_settings, &CaptureSettings::recordingHotkeyChanged, this, [this] {
+        // The keys straight from the keyboard, as in Win顺's own settings: one Windows
+        // or another program has (Win+Shift+S, GitHub #820) did that program's thing
+        // and was never recorded. After applyHotkeys(): a process that reads the
+        // keyboard's Raw Input (RawKeys) gets no such hook.
+        m_keyCapture.reset();
+        applyHotkeys();
+        if (m_settings.recordingHotkey())
+            m_keyCapture = captureForWindow(m_settingsWindow, [this] { return m_settings.recordingHotkey(); }, {});
+    });
+    m_winShiftSPoll.setSingleShot(true);
+    m_winShiftSPoll.setInterval(500);
+    connect(&m_winShiftSPoll, &QTimer::timeout, this, [this] { askWinShiftS(u"status"_s); });
+    connect(&m_settings, &CaptureSettings::winShiftSAsked, this, [this](const QString& action) {
+        if (action == u"give_back")
+            apply(); // the key let go of first: Explorer takes it as it starts
+        askWinShiftS(action);
+    });
     connect(&m_settings, &CaptureSettings::shutterSoundTurnedOn, this, [] { playShutter(); });
     m_guardWatch.setInterval(250);
     m_guardWatch.setTimerType(Qt::CoarseTimer);
@@ -1266,10 +1284,31 @@ void CaptureApp::applyHotkeys()
                     problems.note = hotkeyProblem(u"PrintScreen"_s);
                 m_settings.setProblems(problems);
                 reportHotkeyProblems(problems);
+                lookAtWinShiftS();
             });
         return;
     }
     reportHotkeyProblems(problems);
+    lookAtWinShiftS();
+}
+
+void CaptureApp::lookAtWinShiftS()
+{
+    if (m_settings.winShiftSUsed() || (m_settingsWindow && m_settingsWindow->isVisible()))
+        askWinShiftS(u"status"_s);
+}
+
+void CaptureApp::askWinShiftS(const QString& action)
+{
+    m_protocol.tool(u"win_shift_s"_s, {{u"action"_s, action}}, [this](const QJsonValue& result, const QString& error) {
+        const QString state = error.isEmpty() ? result.toObject().value(u"state"_s).toString() : QString(); // an older Win顺
+        const QString before = m_settings.winShiftS();
+        m_settings.setWinShiftS(state);
+        if (state == u"busy")
+            m_winShiftSPoll.start();
+        else if (!before.isEmpty() && before != state)
+            applyHotkeys(); // the key may be free now, or Windows' again
+    });
 }
 
 void CaptureApp::reportHotkeyProblems(const CaptureSettings::Problems& problems)
@@ -3484,6 +3523,10 @@ void CaptureApp::showSettings()
         m_settingsFrame->setWindow(window);
         m_settings.setWindow(window);
         window->installEventFilter(this);
+        connect(window, &QWindow::activeChanged, this, [this] { // Win顺's own settings may have given it back meanwhile
+            if (m_settingsWindow && m_settingsWindow->isActive())
+                lookAtWinShiftS();
+        });
         m_settingsSize = new SavedWindowSize(m_dataDir + u"/state.ini"_s, u"SettingsWindow"_s, window);
         m_settingsSize->setWindow(window);
         m_settingsWindow = window;
@@ -3494,6 +3537,7 @@ void CaptureApp::showSettings()
     if (!m_settingsWindow->isVisible())
         m_settingsSize->placeOn();
     win::showInItsState(m_settingsWindow);
+    applyHotkeys(); // what is said beside a shortcut is of now, Win+Shift+S's too (lookAtWinShiftS)
     m_settingsWindow->raise();
     win::bringToFront(m_settingsWindow);
     m_settingsWindow->requestActivate();

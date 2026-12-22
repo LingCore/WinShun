@@ -112,6 +112,11 @@ std::vector<std::pair<QString, const char*>> ownHotkeys(const CaptureOptions& o)
     };
 }
 
+bool isWinShiftS(const QString& hotkey)
+{
+    return !hotkey.isEmpty() && hotkeys::normalized(hotkey) == hotkeys::normalized(u"Win+Shift+S"_s);
+}
+
 // Why the hotkey at `own[index]` cannot be registered too: one of those before it
 // (registered first, they keep it) is the same key.
 QString clashBefore(const std::vector<std::pair<QString, const char*>>& own, std::size_t index)
@@ -576,6 +581,31 @@ void CaptureSettings::setProblems(const Problems& p)
         return;
     m_problems = p;
     emit problemsChanged();
+}
+
+void CaptureSettings::setWinShiftS(const QString& state)
+{
+    if (m_winShiftS == state)
+        return;
+    m_winShiftS = state;
+    emit winShiftSChanged();
+}
+
+bool CaptureSettings::winShiftSUsed() const
+{
+    return std::ranges::any_of(ownHotkeys(m_options), [](const auto& own) { return isWinShiftS(own.first); });
+}
+
+void CaptureSettings::giveBackWinShiftS()
+{
+    for (QString* key : {&m_options.hotkey, &m_options.pinsHotkey, &m_options.pinsRestoreHotkey, &m_options.lastPinHotkey,
+             &m_options.presentHotkey, &m_options.ocrHotkey, &m_options.ocrTableHotkey, &m_options.translateHotkey,
+             &m_options.pinCaptureHotkey, &m_options.pinGroupHotkey, &m_options.copyCaptureHotkey}) {
+        if (isWinShiftS(*key))
+            key->clear();
+    }
+    commit();
+    emit winShiftSAsked(u"give_back"_s);
 }
 
 void CaptureSettings::setRecordingHotkey(bool on)

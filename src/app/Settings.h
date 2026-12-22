@@ -842,6 +842,9 @@ struct Settings {
 
     // [Taskbar]: Win顺 in the place of Windows' search (see taskbar::)
     bool taskbarWinS = false; // Win+S opens it over the taskbar, instead of Windows' search (see winv::)
+    // Win+Shift+S taken from Windows for the screenshot plugin (GitHub #820). Explorer
+    // gives up every Win+S key at once: Win+S itself then goes on to Windows' search.
+    bool winShiftS = false;
     bool taskbarStartTyping = false; // typing in the Start menu searches with Win顺 (TypeToSearch)
     bool taskbarSearchBox = false; // Win顺's own search box on the taskbar (taskbar::SearchBox)
     QString taskbarSearchBoxStyle = QStringLiteral("box"); // box | label | icon: the widest form it takes, as Windows' own
