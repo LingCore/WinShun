@@ -673,27 +673,45 @@ void PinFrame::paintShadow(QImage& canvas) const
     if (shadow < 1 || width <= 2 * shadow || height <= 2 * shadow)
         return;
 
-    // Coverage of a blurred straight edge. Multiplying the horizontal and
-    // vertical coverage makes each corner fade on both axes.
-    const auto coverage = [this](int pos, int extent) {
-        const auto edge = [this](int coordinate) {
-            const double t = std::clamp((coordinate + 0.5) / (2 * shadow), 0.0, 1.0);
+    // Coverage of a straight edge blurred over `reach` pixels either way.
+    // Multiplying the horizontal and vertical coverage makes each corner fade
+    // on both axes.
+    const auto coverage = [this](int extent, double reach) {
+        const auto edge = [this, reach](int coordinate) {
+            const double t = std::clamp((coordinate + 0.5 - shadow + reach) / (2 * reach), 0.0, 1.0);
             return t * t * (3.0 - 2.0 * t);
         };
-        return edge(pos) - edge(pos - (extent - 2 * shadow));
+        std::vector<double> along(extent);
+        for (int pos = 0; pos < extent; ++pos)
+            along[pos] = edge(pos) - edge(pos - (extent - 2 * shadow));
+        return along;
     };
-    std::vector<double> horizontal(width);
-    for (int x = 0; x < width; ++x)
-        horizontal[x] = coverage(x, width);
+    // Black is nothing on a dark page (GitHub #821): a narrower glow lies over
+    // it. What is behind is not asked: over white the shadow shows, over black
+    // the glow, over a middle grey a light rim and the shadow outside it.
+    constexpr double kShade = 150 / 255.0;
+    constexpr double kGlow = 190 / 255.0;
+    const double glowReach = shadow * 5 / 8.0;
+    const std::vector<double> shadeX = coverage(width, shadow);
+    const std::vector<double> shadeY = coverage(height, shadow);
+    const std::vector<double> glowX = coverage(width, glowReach);
+    const std::vector<double> glowY = coverage(height, glowReach);
     for (int y = 0; y < height; ++y) {
         auto* row = reinterpret_cast<QRgb*>(canvas.scanLine(y));
-        const double alpha = 116 * coverage(y, height);
-        const int strip = y < shadow || y >= height - shadow ? width : shadow;
-        for (int x = 0; x < strip; ++x)
-            row[x] = qRgba(0, 0, 0, qRound(alpha * horizontal[x]));
-        if (strip < width)
-            for (int x = width - shadow; x < width; ++x)
-                row[x] = qRgba(0, 0, 0, qRound(alpha * horizontal[x]));
+        const auto paint = [&](int from, int to) {
+            for (int x = from; x < to; ++x) {
+                const double shade = kShade * shadeX[x] * shadeY[y];
+                const double glow = kGlow * glowX[x] * glowY[y];
+                const int light = qRound(255 * glow);
+                row[x] = qRgba(light, light, light, qRound(255 * (glow + shade * (1 - glow))));
+            }
+        };
+        if (y < shadow || y >= height - shadow) {
+            paint(0, width);
+        } else {
+            paint(0, shadow);
+            paint(width - shadow, width);
+        }
     }
 }
 

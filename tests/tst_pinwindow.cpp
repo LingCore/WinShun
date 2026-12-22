@@ -3,6 +3,8 @@
 // does not sit on the bottom line of what one wants to pick; a pick brings
 // it back for a moment. And its key card (GitHub #343, PinKeyCard): the
 // rows, when it shows, where, its picture, and what the pin tells about it.
+// And the shadow round it.
+#include "Geometry.h"
 #include "PinKeyCard.h"
 #include "PinPill.h"
 #include "PinWindow.h"
@@ -12,6 +14,7 @@
 #include <QScopeGuard>
 #include <QTest>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <functional>
@@ -27,6 +30,39 @@ class TestPinWindow : public QObject {
     Q_OBJECT
 
 private slots:
+
+    // A pin stands off what is behind it whatever its colour: a black shadow
+    // alone was nothing on a dark page (GitHub #821). Over white it darkens as
+    // before, and nowhere does the shadow end in a line of its own.
+    void pinShadowIsSeenOnAnyBackground()
+    {
+        const auto over = [](QRgb shade, int back) { return qRed(shade) + back * (255 - qAlpha(shade)) / 255; };
+        for (const double dpr : {1.0, 1.25, 1.5, 1.75, 2.0}) {
+            const PinFrame frame = pinFrame(dpr);
+            QImage canvas(200, 160, QImage::Format_ARGB32_Premultiplied);
+            canvas.fill(Qt::transparent);
+            frame.paintShadow(canvas);
+            const int y = canvas.height() / 2;
+            const QRgb beside = canvas.pixel(frame.shadow - 1, y);
+            for (const int dark : {0, 13, 30}) // black, GitHub's page, VS Code's
+                QVERIFY2(over(beside, dark) - dark >= 40, qPrintable(u"%1 at %2"_s.arg(over(beside, dark)).arg(dpr)));
+            QVERIFY2(255 - over(beside, 255) >= 40, qPrintable(u"%1 at %2"_s.arg(over(beside, 255)).arg(dpr)));
+            int lightest = 0, darkest = 255; // a middle grey: glow and shadow must not cancel out
+            for (int x = 0; x < frame.shadow; ++x) {
+                lightest = std::max(lightest, over(canvas.pixel(x, y), 128));
+                darkest = std::min(darkest, over(canvas.pixel(x, y), 128));
+            }
+            QVERIFY2(lightest - darkest >= 20, qPrintable(u"%1 to %2 at %3"_s.arg(darkest).arg(lightest).arg(dpr)));
+            for (const int back : {0, 255}) {
+                QVERIFY(std::abs(over(canvas.pixel(0, y), back) - back) <= 4);
+                QVERIFY(std::abs(over(canvas.pixel(0, 0), back) - back) <= 4);
+            }
+            // The same on all four sides.
+            QCOMPARE(canvas.pixel(canvas.width() - frame.shadow, y), beside);
+            QCOMPARE(canvas.pixel(canvas.width() / 2, frame.shadow - 1), beside);
+            QCOMPARE(canvas.pixel(canvas.width() / 2, canvas.height() - frame.shadow), beside);
+        }
+    }
 
     // Which pictures a pin shows see-through (透明底的 PNG), and what the ones
     // that read it or collapse it get instead.

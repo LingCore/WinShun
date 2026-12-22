@@ -40,7 +40,8 @@ enum class PinInput { Press, Release, Key };
 // than 90% of it is shown fitted: its own pixels are kept, so zooming in
 // shows detail rather than the blur of a stored fit. Around it a border of one
 // logical pixel (neutral grey, the accent while it has the focus) and a soft
-// shadow drawn into the DIB (DWM draws none round a layered window). On a
+// shadow, a light glow in it for dark backgrounds, drawn into the DIB (DWM
+// draws none round a layered window). On a
 // monitor at another scale the picture keeps its physical size; only the
 // border and shadow follow the DPI (WM_DPICHANGED, per-monitor v2, the
 // suggested rectangle ignored). Without them (setFramed) the window is the

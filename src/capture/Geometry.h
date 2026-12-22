@@ -188,7 +188,8 @@ QPoint zoomAbout(QPoint origin, QPoint cursor, double oldZoom, double newZoom);
 double nextOpacity(double opacity, int steps);
 
 // What surrounds a pin's picture, in physical pixels at a monitor's DPI
-// scale: a 1 logical pixel border and a soft shadow of 8 logical pixels.
+// scale: a 1 logical pixel border and a soft shadow of 8 logical pixels with
+// a light glow in its inner part, so that it shows on dark and on light.
 // Its window is the picture with both around it; the picture keeps its
 // physical size on every monitor, only these follow the DPI. Not `framed`
 // (边框和阴影 turned off for a pin): neither, the window is the picture.
