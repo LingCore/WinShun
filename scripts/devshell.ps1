@@ -9,6 +9,11 @@
 # Builds give way to whatever the user is doing (what is started from here inherits it).
 (Get-Process -Id $PID).PriorityClass = 'BelowNormal'
 
+# cl names the headers it reads in the console's code page, and Ninja looks for
+# that line in UTF-8: in any other one it records no headers at all, and a
+# changed header then leaves old objects in the build for good.
+[Console]::InputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+
 # Cap default Ninja/CMake build concurrency by both CPU and RAM when the caller
 # did not set CMAKE_BUILD_PARALLEL_LEVEL, so 32-thread compiles on 32 GB machines
 # do not exhaust physical memory and push the desktop into the page file.
