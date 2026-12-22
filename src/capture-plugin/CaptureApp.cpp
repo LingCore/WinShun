@@ -2657,9 +2657,26 @@ void CaptureApp::applyLine()
             QObject* theme = m_qml.singletonInstance<QObject*>(u"WinShun"_s, u"Theme"_s);
             return traymenu::popup(owner, items, at, theme);
         };
-        // Not over a capture, the presenter's ink or a program in full screen.
-        callbacks.blocked = [this] {
-            return (m_capture && m_capture->busy()) || presenterOpen() || fullScreenShortcutBlocked(foreground::facts(), true);
+        // Not over a capture, the presenter's ink or a program in full screen
+        // on the pointer's monitor. Asked with the pointer at the edge: each
+        // new reason goes into the log, for "it does not come down".
+        callbacks.blocked = [this, told = QString()]() mutable {
+            QString why;
+            if (m_capture && m_capture->busy()) {
+                why = u"a capture is on"_s;
+            } else if (presenterOpen()) {
+                why = u"the presenter is open"_s;
+            } else if (const ForegroundFacts facts = foreground::facts(); fullScreenShortcutBlocked(facts, true)) {
+                POINT at {};
+                const HWND front = ::GetForegroundWindow();
+                if (!::GetCursorPos(&at) || ::MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST) == ::MonitorFromWindow(front, MONITOR_DEFAULTTONEAREST))
+                    why = u"%1 is in full screen"_s.arg(facts.program);
+            }
+            if (!why.isEmpty() && why != told) {
+                told = why;
+                qInfo().noquote() << u"Screen capture: the line stays up, %1"_s.arg(why);
+            }
+            return !why.isEmpty();
         };
         callbacks.settled = [this] {
             if (m_idleTrim)

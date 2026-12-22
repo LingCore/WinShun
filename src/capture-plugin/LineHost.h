@@ -139,6 +139,7 @@ private:
     bool m_dragging = false;
     bool m_menuOpen = false;
     bool m_loaded = false;
+    QString m_toldState; // in the log (setOptions)
     DoubleClick m_doubleClick = DoubleClick::Edit;
 };
 

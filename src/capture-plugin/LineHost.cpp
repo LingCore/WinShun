@@ -180,6 +180,11 @@ void LineHost::setOptions(bool on, bool edge, bool peek, int count)
     m_loaded = m_loaded || m_store.load();
     m_store.setLimit(count);
     refresh();
+    // For "it does not come down at the edge": what it goes by.
+    const QString state = u"edge %1, key %2, %3 hung%4"_s.arg(edge ? u"on"_s : u"off"_s).arg(int(m_key)).arg(m_store.count())
+                              .arg(m_loaded ? QString() : u", its list held by another program"_s);
+    if (std::exchange(m_toldState, state) != state)
+        qInfo().noquote() << "Screen capture: the line," << state;
     pace();
 }
 
