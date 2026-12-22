@@ -4,6 +4,7 @@
 #include "Pinyin.h"
 #include "TextUtil.h"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
@@ -43,6 +44,8 @@ struct SearchAccel {
     // Chunk metadata & O(1) byte-position / offset -> NameId mapping.
     std::vector<std::uint32_t> chunkFirstName; // size = indexedNameChunks + 1
     std::vector<std::uint32_t> chunkUsedBytes; // size = indexedNameChunks
+    std::vector<std::uint32_t> chunkHanStart;  // size = indexedNameChunks + 1
+    std::vector<std::uint32_t> chunkProgStart; // size = indexedNameChunks + 1
     std::vector<std::uint32_t> blockFirstName; // size = indexedNameChunks * kBlocksPerChunk
     std::vector<std::uint32_t> nameOffsets;    // size = distinctNames (strictly ascending)
 
@@ -64,12 +67,13 @@ struct SearchAccel {
 
     // Lazy segment state. buildSearchAccel() fills only the always-needed name
     // lookup core; names/ext/entries are filled on first use by the matching
-    // ensure helpers in NameSearch.cpp (each takes lazyMutex).
+    // ensure helpers in NameSearch.cpp (lock-free acquire fast path, lazyMutex
+    // on miss, release publish after swap).
     static constexpr std::uint8_t kLazyNames = 1;
     static constexpr std::uint8_t kLazyExt = 2;
     static constexpr std::uint8_t kLazyEntries = 4;
     mutable std::mutex lazyMutex;
-    mutable std::uint8_t lazyBuilt = 0;
+    mutable std::atomic<std::uint8_t> lazyBuilt {0};
 
     static std::uint64_t foldedExtHash(std::string_view ext) noexcept
     {
@@ -94,10 +98,13 @@ struct SearchAccel {
         return false;
     }
 
-    std::size_t memoryBytes() const noexcept
+    std::size_t memoryBytes() const
     {
+        const std::lock_guard lock(lazyMutex);
         return chunkFirstName.capacity() * sizeof(std::uint32_t)
             + chunkUsedBytes.capacity() * sizeof(std::uint32_t)
+            + chunkHanStart.capacity() * sizeof(std::uint32_t)
+            + chunkProgStart.capacity() * sizeof(std::uint32_t)
             + blockFirstName.capacity() * sizeof(std::uint32_t)
             + nameOffsets.capacity() * sizeof(std::uint32_t)
             + hanNames.capacity() * sizeof(HanName)
