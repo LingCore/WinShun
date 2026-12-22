@@ -203,12 +203,14 @@ void LineHost::pace()
 {
     if (!m_revealed && !(m_on && m_edge && m_store.count() > 0)) {
         m_timer.stop();
+        m_hangerWatch.reset();
+        m_hanger.hideNow();
         return;
     }
     int interval = kWatchMs;
     if (m_revealed) {
         interval = kDownMs;
-    } else if (m_edgeWatch.resting()) {
+    } else if (m_edgeWatch.resting() || m_hangerWatch.showing()) {
         interval = kRestingMs;
     } else {
         LASTINPUTINFO last {};
@@ -229,29 +231,66 @@ void LineHost::tick()
     m_watched.ns += spent.nsecsElapsed();
 }
 
+void LineHost::lookAtEdge(const Mouse& mouse, qint64 now)
+{
+    const QPoint at = mouse.at;
+    const HMONITOR monitor = ::MonitorFromPoint(POINT {at.x(), at.y()}, MONITOR_DEFAULTTONULL);
+    const std::optional<Monitor> facts = monitorFacts(monitor);
+    if (!facts) {
+        m_edgeWatch.reset();
+        return;
+    }
+    const auto blocked = [this] { return m_callbacks.blocked && m_callbacks.blocked(); };
+    if (m_hangerWatch.showing()) {
+        switch (m_hangerWatch.feed(at, mouse.button, now)) {
+        case line::HangerWatch::Now::Stay:
+            break;
+        case line::HangerWatch::Now::Gone:
+            m_hangerSpent = true;
+            m_hanger.hide();
+            break;
+        case line::HangerWatch::Now::Down:
+            if (blocked()) {
+                m_hanger.hide();
+                break;
+            }
+            reveal(monitor, Why::Edge, at);
+            m_calledFrom = at;
+            break;
+        }
+        return;
+    }
+    const bool open = ::MonitorFromPoint(POINT {at.x(), facts->rect.top() - 1}, MONITOR_DEFAULTTONULL) != nullptr;
+    QRect band = line::edgeBand(facts->rect, facts->scale, open);
+    const bool middle = line::restBand(facts->rect, facts->scale, open).contains(at);
+    // Holding the key says what is wanted: no hanger to go to first.
+    const bool atOnce = middle || m_key != line::Key::None;
+    if (!band.contains(at))
+        m_hangerSpent = false;
+    // Asked only with the pointer there: what is in front takes a few calls to find out.
+    else if ((m_hangerSpent && !atOnce) || blocked())
+        band = {};
+    const int still = std::max(1, int(std::lround(6 * facts->scale)));
+    if (!m_edgeWatch.feed({at, mouse.button, now, band, still, !band.contains(at) || keyHeld(m_key),
+            atOnce ? line::EdgeWatch::kRestMs : line::EdgeWatch::kSideRestMs}))
+        return;
+    if (atOnce) {
+        reveal(monitor, Why::Edge, middle ? std::nullopt : std::optional(at));
+        m_calledFrom = at;
+        return;
+    }
+    const QRect hanger = line::hangerRect(at, facts->rect, facts->scale);
+    m_hangerWatch.show(at, hanger, facts->rect, facts->scale, now);
+    m_hanger.show(hanger, facts->scale, m_callbacks.look ? m_callbacks.look() : LineWindow::Look {});
+}
+
 void LineHost::look()
 {
-    const QPoint at = pointer();
+    const Mouse mouse = m_mouse ? m_mouse() : Mouse {pointer(), anyButton()};
+    const QPoint at = mouse.at;
     const qint64 now = nowMs();
     if (!m_revealed) {
-        const POINT point {at.x(), at.y()};
-        const HMONITOR monitor = ::MonitorFromPoint(point, MONITOR_DEFAULTTONULL);
-        QRect band;
-        if (const std::optional<Monitor> facts = monitorFacts(monitor)) {
-            const POINT above {at.x(), facts->rect.top() - 1};
-            band = line::restBand(facts->rect, facts->scale, ::MonitorFromPoint(above, MONITOR_DEFAULTTONULL) != nullptr);
-            // Asked only with the pointer there: what is in front takes a few calls to find out.
-            if (band.contains(at) && m_callbacks.blocked && m_callbacks.blocked())
-                band = {};
-            const int still = std::max(1, int(std::lround(6 * facts->scale)));
-            if (m_edgeWatch.feed({at, anyButton(), now, band, still, !band.contains(at) || keyHeld(m_key)})) {
-                reveal(monitor, Why::Edge);
-                m_calledFrom = at;
-                return;
-            }
-        } else {
-            m_edgeWatch.reset();
-        }
+        lookAtEdge(mouse, now);
         pace();
         return;
     }
@@ -288,12 +327,16 @@ void LineHost::place(HMONITOR monitor)
     m_window.place(facts->rect, facts->scale, facts->refresh);
 }
 
-void LineHost::reveal(HMONITOR monitor, Why why)
+void LineHost::reveal(HMONITOR monitor, Why why, std::optional<QPoint> near)
 {
     if (!m_on)
         return;
-    if (!m_revealed || monitor != m_monitor)
+    m_hangerWatch.reset();
+    m_hanger.hide();
+    if (!m_revealed || monitor != m_monitor) {
         place(monitor);
+        m_window.setNear(near ? std::optional(near->x() - m_window.rect().x()) : std::nullopt);
+    }
     m_awayWatch.reset();
     m_edgeWatch.reset();
     m_takenWatch.reset();
@@ -328,7 +371,9 @@ bool LineHost::hideNow()
     m_awayWatch.reset();
     m_edgeWatch.reset();
     m_revealed = false;
-    const bool shown = m_window.visible();
+    const bool shown = m_window.visible() || m_hanger.visible();
+    m_hangerWatch.reset();
+    m_hanger.hideNow();
     m_window.setInput(false);
     m_window.hideNow();
     pace();

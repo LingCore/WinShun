@@ -18,6 +18,7 @@
 #include <windows.h>
 
 #include <functional>
+#include <optional>
 #include <vector>
 
 class QPainter;
@@ -84,6 +85,9 @@ public:
     // Down (shown, sliding in) or up (sliding out, then hidden).
     void setRevealed(bool revealed);
     void hideNow();
+    // Where along the screen the row hangs, from its left edge (physical): near
+    // the pointer that called it from a side. None: about the middle.
+    void setNear(std::optional<int> x);
     // Whether it takes the mouse: only while the pointer is on a card.
     void setInput(bool on);
     void sayCopied(quint64 id);
@@ -104,6 +108,8 @@ public:
     std::vector<QRect> cardRects() const;
     // A frame while something moves: every 8 ms, or the screen's own beat when that is slower.
     static int frameMs(double refreshRate);
+    // A Phosphor icon, its box `box`.
+    static void drawIcon(QPainter& painter, const QString& name, const QRectF& box, const QColor& color);
 
 private:
     struct Hung {
@@ -168,7 +174,8 @@ private:
     double m_scale = 1.0;
     Look m_look;
     std::vector<Hung> m_cards;
-    QList<double> m_places; // the cards' middles after one was taken down, while the line stays down; empty: about the middle
+    QList<double> m_places; // the cards' middles after one was taken down, while the line stays down; empty: about the middle, or m_near
+    std::optional<int> m_near; // setNear
     QHash<quint64, QImage> m_shadows;
     QElapsedTimer m_clock;
     QTimer m_timer;

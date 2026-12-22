@@ -42,7 +42,7 @@ winshun_window(WinShunCaptureApp
         LineHost.cpp LineHost.h
         FileClip.cpp FileClip.h
         LineWindow.cpp LineWindow.h
-        LineZoom.cpp LineZoom.h LayeredPicture.cpp LayeredPicture.h
+        LineZoom.cpp LineZoom.h LineHanger.cpp LineHanger.h LayeredPicture.cpp LayeredPicture.h
         PinImage.cpp PinImage.h
         CapturePreview.cpp CapturePreview.h LongCapturePreview.cpp OverlayPixelsPreview.cpp OverlayLatencyPreview.cpp LinePreview.cpp TaskViewPreview.cpp PinKeyLook.h
         RawClicks.cpp RawClicks.h

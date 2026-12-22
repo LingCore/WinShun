@@ -14,6 +14,7 @@
 #include "CapturePreview.h"
 #include "Capture.h"
 #include "Clothesline.h"
+#include "LayeredPicture.h"
 #include "LineHost.h"
 
 #include <QBuffer>
@@ -149,8 +150,213 @@ QImage sample(QSize size, int number)
 
 } // namespace
 
+// --line --edge: how the edge brings it down, over a made-up browser along the
+// top of the screen (some 15 s, the mouse goes through all of it). The mouse
+// is played; --real-mouse moves the real one instead, and puts it back.
+static int runLineEdge(const QStringList& args)
+{
+    const QDir out(args.value(args.indexOf(u"--preview-capture-tools"_s) + 1));
+    const QString data = out.filePath(u"line-edge-data"_s);
+    const bool real = args.contains(u"--real-mouse"_s);
+    const bool dark = args.contains(u"--dark"_s);
+    const auto pump = [](int ms) {
+        QEventLoop loop;
+        QTimer::singleShot(ms, Qt::PreciseTimer, &loop, &QEventLoop::quit);
+        loop.exec();
+    };
+    bool ok = true;
+    const auto check = [&](bool passed, const QString& what) {
+        note(u"%1: %2"_s.arg(passed ? u"PASS"_s : u"FAIL"_s, what));
+        ok = passed && ok;
+    };
+    MONITORINFO info {};
+    info.cbSize = sizeof info;
+    const HMONITOR monitor = ::MonitorFromPoint(POINT {0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    ::GetMonitorInfoW(monitor, &info);
+    UINT dpi = 96;
+    UINT dpiY = 96;
+    ::GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpi, &dpiY);
+    const double scale = dpi / 96.0;
+    const QRect screen(info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right - info.rcMonitor.left,
+        info.rcMonitor.bottom - info.rcMonitor.top);
+
+    // The browser: a row of tabs, the window's buttons in the corner, the address below.
+    QImage browser(screen.width(), int(std::lround(330 * scale)), QImage::Format_ARGB32_Premultiplied);
+    {
+        browser.fill(dark ? QColor(32, 32, 32) : Qt::white);
+        QPainter painter(&browser);
+        painter.scale(scale, scale);
+        painter.setRenderHint(QPainter::Antialiasing);
+        const double width = screen.width() / scale;
+        const QColor words = dark ? QColor(230, 230, 230) : QColor(40, 40, 40);
+        painter.fillRect(QRectF(0, 0, width, 41), dark ? QColor(20, 20, 20) : QColor(222, 226, 232));
+        painter.fillRect(QRectF(0, 41, width, 40), dark ? QColor(45, 45, 45) : QColor(247, 247, 247));
+        QFont font = QGuiApplication::font();
+        font.setPixelSize(13);
+        painter.setFont(font);
+        const QStringList tabs {u"天气预报"_s, u"今日新闻"_s, u"地图"_s, u"食谱大全"_s, u"在线文档"_s};
+        for (int i = 0; i < tabs.size(); ++i) {
+            const QRectF tab(8 + i * 190, 6, 184, 35);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(i == 0 ? (dark ? QColor(45, 45, 45) : QColor(247, 247, 247)) : QColor(128, 128, 128, 40));
+            painter.drawRoundedRect(tab, 8, 8);
+            painter.setPen(words);
+            painter.drawText(tab.adjusted(14, 0, -8, 0), Qt::AlignVCenter, tabs[i]);
+        }
+        painter.drawText(QRectF(80, 41, 600, 40), Qt::AlignVCenter, u"https://example.com/weather"_s);
+        painter.setPen(QPen(words, 1));
+        const double x = width - 23;
+        painter.drawLine(QPointF(x - 5, 15), QPointF(x + 5, 25));
+        painter.drawLine(QPointF(x + 5, 15), QPointF(x - 5, 25));
+        painter.drawRect(QRectF(x - 51, 15, 10, 10));
+        painter.drawLine(QPointF(x - 97, 20), QPointF(x - 87, 20));
+    }
+    LayeredPicture backdrop;
+    check(backdrop.show(browser, screen.topLeft(), 255), u"the made-up browser"_s);
+    const auto shoot = [&](const QString& name, int fromX, int width) {
+        const QRect part(std::clamp(fromX, screen.left(), screen.right() + 1 - width), screen.top(), width, browser.height());
+        check(screenPixels(part).save(out.filePath(name)), name);
+    };
+
+    POINT start {};
+    ::GetCursorPos(&start);
+    LineHost::Mouse mouse {screen.center(), false};
+    {
+        LineHost::Callbacks callbacks;
+        callbacks.look = [dark] {
+            LineWindow::Look look;
+            look.card = dark ? QColor(0x2C, 0x2C, 0x2C) : QColor(0xF9, 0xF9, 0xF9);
+            look.edge = dark ? QColor(0x6A, 0x6A, 0x6A) : QColor(0xB4, 0xB4, 0xB4);
+            look.text = dark ? QColor(Qt::white) : QColor(0x1A, 0x1A, 0x1A);
+            look.subtext = QColor(0x8A, 0x8A, 0x8A);
+            look.accent = QColor(0x0F, 0x6C, 0xBD);
+            look.danger = QColor(0xC4, 0x2B, 0x1C);
+            look.success = QColor(0x0F, 0x7B, 0x0F);
+            look.font = QGuiApplication::font().family();
+            return look;
+        };
+        LineHost host(data, std::move(callbacks));
+        if (!real)
+            host.playMouse([&mouse] { return mouse; });
+        host.setStyle(line::Style::Glass);
+        host.setOptions(true, true, false, 12);
+        const auto go = [&](QPoint to, int ms) {
+            const QPoint from = mouse.at;
+            const int steps = std::max(1, ms / 15);
+            for (int i = 1; i <= steps; ++i) {
+                mouse.at = from + (to - from) * i / steps;
+                if (real) { // input, as a hand's: SetCursorPos leaves Windows thinking nobody is there
+                    const int width = ::GetSystemMetrics(SM_CXVIRTUALSCREEN);
+                    const int height = ::GetSystemMetrics(SM_CYVIRTUALSCREEN);
+                    INPUT input {.type = INPUT_MOUSE};
+                    input.mi.dx = LONG(std::ceil((mouse.at.x() - ::GetSystemMetrics(SM_XVIRTUALSCREEN)) * 65536.0 / width));
+                    input.mi.dy = LONG(std::ceil((mouse.at.y() - ::GetSystemMetrics(SM_YVIRTUALSCREEN)) * 65536.0 / height));
+                    input.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
+                    ::SendInput(1, &input, sizeof input);
+                }                pump(15);
+            }
+        };
+        const QPoint away = screen.center();
+        go(away, 30);
+        for (int i = 0; i < 3; ++i) {
+            host.hang(sample(QSize(1200, 800), i + 1), {});
+            for (int wait = 0; host.count() <= i && wait < 200; ++wait)
+                pump(10);
+        }
+        const int down = screen.top() + int(std::lround((line::kHangerTop + line::kHangerSize / 2.0) * scale));
+        const auto span = [&] {
+            QRect all;
+            for (const QRect& card : host.window().cardRects())
+                all = all.united(card);
+            return all;
+        };
+
+        // To the corner, as to close a window: clicked soon after.
+        go(screen.topRight(), 120);
+        pump(180);
+        if (!real) { // a real click would go to what is under it
+            mouse.button = true;
+            pump(100);
+            mouse.button = false;
+            pump(900);
+            check(!host.hangerShown() && !host.revealed(), u"the close button clicked: nothing comes"_s);
+        }
+        go(away, 120);
+        pump(300);
+
+        // From each side: the hanger, then the line where the pointer is.
+        const struct {
+            const char* name;
+            QPoint at;
+        } sides[] {{"right", screen.topRight()}, {"left", screen.topLeft()}, {"tab", QPoint(screen.left() + screen.width() / 5, screen.top())}};
+        for (const auto& side : sides) {
+            const QString name = QString::fromLatin1(side.name);
+            go(side.at, 120);
+            pump(700);
+            check(host.hangerShown() && !host.revealed(), name + u": the hanger, not the line"_s);
+            const int width = int(std::lround(640 * scale));
+            shoot(u"edge-%1-hanger.png"_s.arg(name), side.at.x() - width / 2, width);
+            QElapsedTimer clock;
+            clock.start();
+            go(QPoint(side.at.x(), down), 120);
+            while (!host.revealed() && clock.elapsed() < 1000)
+                pump(5);
+            check(host.revealed(), name + u": down to it, and the line comes (%1 ms from the edge)"_s.arg(clock.elapsed()));
+            pump(1200);
+            const QRect row = span();
+            check(host.revealed(), name + u": it stays down with the pointer there"_s);
+            check(std::abs(row.center().x() - side.at.x()) < screen.width() / 4, name + u": the row hangs by the pointer"_s);
+            shoot(u"edge-%1-line.png"_s.arg(name), side.at.x() - width / 2, width);
+            go(away, 150);
+            pump(500);
+            check(!host.revealed() && !host.hangerShown(), name + u": gone with the pointer"_s);
+        }
+
+        // On a tab for its tip: the hanger gives up, and does not come again there.
+        go(sides[2].at, 120);
+        pump(3600);
+        check(!host.hangerShown() && !host.revealed(), u"left alone, the hanger goes"_s);
+        go(sides[2].at + QPoint(60, 0), 60);
+        pump(700);
+        check(!host.hangerShown(), u"and does not come back before the pointer has left the edge"_s);
+        go(away, 100);
+        // From the tab down to the page, over the hanger.
+        go(sides[2].at, 120);
+        pump(600);
+        const bool shown = host.hangerShown();
+        go(QPoint(sides[2].at.x(), screen.top() + int(400 * scale)), 150);
+        pump(500);
+        check(shown && !host.revealed() && !host.hangerShown(), u"passed over on the way down: no line"_s);
+
+        go(QPoint(away.x() + 40, screen.top()), 120);
+        pump(700);
+        check(host.revealed() && !host.hangerShown() && std::abs(span().center().x() - away.x()) <= 2 * scale,
+            u"at the middle the line comes at once, about the middle"_s);
+        go(away, 120);
+        pump(500);
+        host.setKey(line::Key::Ctrl);
+        go(screen.topRight(), 120);
+        pump(700);
+        check(!host.hangerShown() && !host.revealed(), u"a key to hold and not held: neither"_s);
+        host.hideNow();
+    }
+    if (real)
+        ::SetCursorPos(start.x, start.y);
+    {
+        line::Store store(data);
+        store.load();
+        store.clear(true);
+        QFile::remove(QDir(data).filePath(u"index.json"_s));
+        QDir().rmdir(data);
+    }
+    note(u"edge checks: %1"_s.arg(ok ? u"passed"_s : u"failed"_s));
+    return ok ? 0 : 4;
+}
+
 int runLine(const QStringList& args)
 {
+    if (args.contains(u"--edge"_s))
+        return runLineEdge(args);
     const QDir out(args.value(args.indexOf(u"--preview-capture-tools"_s) + 1));
     const QString data = out.filePath(u"line-data"_s);
     // Waiting in the event loop, asleep between events: the CPU measured is the line's own.

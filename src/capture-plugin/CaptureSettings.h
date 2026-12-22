@@ -53,7 +53,7 @@ struct CaptureOptions {
     // menu, Explorer's). On: a screenshot copied, saved or pinned hangs by
     // itself as well, which is every one of them: not unless asked for.
     bool lineAuto = false;
-    bool lineEdge = true; // the pointer resting at the middle of the top edge brings it down
+    bool lineEdge = true; // the pointer resting at the top edge brings it down (off the middle: the hanger first)
     QString lineKey = QStringLiteral("none"); // and only while this key is held: none, ctrl or shift
     bool linePeek = true; // it comes down for a moment with each new screenshot
     bool lineZoom = true; // the pointer resting on a picture shows it at its own size (GitHub #596)

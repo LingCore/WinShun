@@ -108,7 +108,9 @@ void blurAlpha(QImage& image, int radius)
     }
 }
 
-void drawIcon(QPainter& painter, const QString& name, const QRectF& box, const QColor& color)
+} // namespace
+
+void LineWindow::drawIcon(QPainter& painter, const QString& name, const QRectF& box, const QColor& color)
 {
     const std::optional<phosphor::Icon> icon = phosphor::forName(name);
     if (!icon)
@@ -119,8 +121,6 @@ void drawIcon(QPainter& painter, const QString& name, const QRectF& box, const Q
     painter.setPen(color);
     painter.drawText(box, Qt::AlignCenter | Qt::TextDontClip, icon->text);
 }
-
-} // namespace
 
 LineWindow::LineWindow(Hooks hooks, QObject* parent)
     : QObject(parent)
@@ -349,7 +349,15 @@ QList<double> LineWindow::places() const
 {
     return !m_places.isEmpty() && m_places.size() == qsizetype(m_cards.size())
         ? m_places
-        : line::centres(int(m_cards.size()), m_rect.width() / m_scale);
+        : line::centres(int(m_cards.size()), m_rect.width() / m_scale, m_near ? std::optional(*m_near / m_scale) : std::nullopt);
+}
+
+void LineWindow::setNear(std::optional<int> x)
+{
+    if (std::exchange(m_near, x) == x)
+        return;
+    m_places.clear();
+    layout(visible());
 }
 
 double LineWindow::shownX(const Hung& hung, qint64 now) const

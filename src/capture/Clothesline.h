@@ -11,13 +11,14 @@
 #include <QStringList>
 
 #include <algorithm>
+#include <optional>
 #include <vector>
 
 namespace ws::capture::line {
 
 // 晾衣绳: the screenshots just taken hang on a line that comes down from the
-// top of the screen while the pointer rests at the middle of its edge, and
-// goes back up when it leaves. A click copies one, a drag down off the line
+// top of the screen when the pointer rests at its edge (off the middle, once
+// it goes on to the hanger that shows there), and goes back up when it leaves. A click copies one, a drag down off the line
 // takes its file into another program, a drag along the line puts it in
 // another place among the others, a double click opens it for editing. The parts here
 // need no window: where the pictures hang (the geometry), when the line
@@ -68,8 +69,9 @@ int panelHeight(double width);
 // to fit and everything in it is soft (GitHub #510).
 QSize windowPixels(QSize monitor, double scale);
 // The cards' middles, left to right. Closer together than kPitch when they
-// would not fit; never past the margins.
-QList<double> centres(int count, double width);
+// would not fit; never past the margins. `near`: the row about there, as
+// far as the margins let it; none: about the screen's middle.
+QList<double> centres(int count, double width, std::optional<double> near = std::nullopt);
 // The card at `taken` was taken down while the line is down: where the
 // others hang now. They keep to the places there were, and the next one
 // comes to where the taken one hung, under the pointer that took it (the
@@ -101,14 +103,15 @@ QRect zoomRect(QSize picture, const QRect& card, const QRect& monitor, double sc
 
 // ---- when it comes down -----------------------------------------------------------
 
-// The pointer rests at the middle of the screen's top edge: the line comes
-// down. Not when it only passes (a tab or a title bar is being aimed at),
+// The pointer rests at the screen's top edge. At the middle the line comes
+// down; elsewhere a hanger shows first (HangerWatch). Not when it only passes (a tab or a title bar is being aimed at),
 // not with a button down (something is being dragged there), and not after
 // a click at the edge until the pointer has left it. With a key to hold
 // ([Capture] LineKey), only while that key is down: the rest is counted
 // from when both the key and the pointer are there, whichever came first.
 class EdgeWatch {
 public:
+    static constexpr qint64 kRestMs = 250;
     struct Sample {
         QPoint pos; // physical
         bool button = false; // any mouse button down
@@ -116,8 +119,9 @@ public:
         QRect band; // where resting counts on the monitor the pointer is on; null: nowhere now
         int still = 6; // how far the pointer may wander while it rests, physical px
         bool key = true; // the key that has to be held is down, or none has to be
+        qint64 rest = kRestMs; // how long it has to rest here
     };
-    static constexpr qint64 kRestMs = 250;
+    static constexpr qint64 kSideRestMs = 350; // for the hanger: a close button aimed at is clicked before
 
     // True once: the pointer has rested long enough.
     bool feed(const Sample& sample);
@@ -139,6 +143,41 @@ enum class Key { None, Ctrl, Shift };
 // `open`: another monitor lies above, so the pointer does not stop at the
 // edge and the band is a few pixels deep instead of the edge itself.
 QRect restBand(const QRect& monitor, double scale, bool open);
+// The same all along the edge, corners and all.
+QRect edgeBand(const QRect& monitor, double scale, bool open);
+
+// Off the middle of the edge are a maximized window's close button and a
+// browser's tabs, and a line coming down there would be in the way of what
+// is aimed at. So the pointer resting there brings only a small hanger,
+// under the title bar, and the line comes down once the pointer goes on
+// down to it. The mouse goes through it; left alone it goes away.
+inline constexpr int kHangerSize = 40; // logical px
+inline constexpr int kHangerTop = 48; // its top under the screen's: a title bar, a browser's row of tabs
+inline constexpr int kHangerMargin = 8; // from the monitor's sides
+// Where it goes for a pointer at `from`: under it (physical, on the screen).
+QRect hangerRect(QPoint from, const QRect& monitor, double scale);
+
+class HangerWatch {
+public:
+    static constexpr qint64 kOnMs = 120; // on it this long: one passing over it, from a tab to the page, is not
+    static constexpr qint64 kAwayMs = 200;
+    static constexpr qint64 kShownMs = 2500; // the pointer stays at the edge and wants nothing of it
+    enum class Now { Stay, Down, Gone };
+
+    // It shows at `hanger` for the pointer at `from`.
+    void show(QPoint from, const QRect& hanger, const QRect& monitor, double scale, qint64 ms);
+    // Down, Gone: it is over, and showing() no more.
+    Now feed(QPoint pos, bool button, qint64 ms);
+    bool showing() const { return !m_way.isNull(); }
+    void reset() { m_way = {}; }
+
+private:
+    QRect m_target; // where the pointer is on it: a little round it, and the strip between it and the monitor's side
+    QRect m_way; // from the edge down to it; null: it does not show
+    qint64 m_shownAt = 0;
+    qint64 m_onSince = -1;
+    qint64 m_awaySince = -1;
+};
 
 // The line is down: it goes back once the pointer has been away from it for
 // a moment, unless something holds it (a drag, a menu, a new picture being shown).

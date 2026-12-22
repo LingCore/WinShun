@@ -950,8 +950,8 @@ Column {
                         sub: true
                         shown: card.editor.captureLine
                         key: "captureLineEdge"
-                        title: qsTr("鼠标停在屏幕顶边中间时放下")
-                        description: qsTr("鼠标在屏幕顶边中间三分之一处停一下，晾衣绳就滑下来，移开后自动收起。只是路过、按着鼠标键或有程序全屏时不会放下")
+                        title: qsTr("鼠标停在屏幕顶边时放下")
+                        description: qsTr("停在顶边中间，晾衣绳直接滑下来；停在两边或角上，先出现一个小衣架，往下移到它上面才放下，不会误触。移开后自动收起。只是路过、按着鼠标键或有程序全屏时不会放下")
                         unlocks: [lineKeyRow]
                     }
                     SettingRow {
@@ -959,7 +959,7 @@ Column {
                         sub: true
                         shown: card.editor.captureLine && card.editor.captureLineEdge
                         title: qsTr("同时要按住的键")
-                        description: qsTr("选 Ctrl 或 Shift 后，要按住它、鼠标又停在顶边中间才放下，平时鼠标碰到顶边不会放下。放下后可以松开键")
+                        description: qsTr("选 Ctrl 或 Shift 后，要按住它、鼠标又停在顶边才放下，停在哪一段都行；平时鼠标碰到顶边不会放下。放下后可以松开键")
                         keywords: qsTr("按住;按键;误触;不想显示;Ctrl;Shift;hold;key").split(";")
 
                         ScopeTabs {
