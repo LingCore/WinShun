@@ -445,6 +445,47 @@ private slots:
         QVERIFY(!role(plain, ClipModel::DetailRole).contains(u"example.org"_s));
     }
 
+    // GitHub #804: with the pages' titles off a link goes by its address
+    // alone, as the setting says: also one whose title was read before, and
+    // one copied in Edge, which gives the title with the address.
+    void linksListedByTheirAddressWithTitlesOff()
+    {
+        QTemporaryDir dir;
+        ClipStore store(dir.path());
+        QVERIFY(store.open(kStart));
+        const QString readAddress = u"https://www.example.com/news/2026"_s;
+        const QString edgeAddress = u"https://example.org/start"_s;
+        const qint64 read = store.add(text(readAddress), kStart);
+        QVERIFY(store.setPage(read, u"今日要闻"_s, u"每天早上八点更新"_s));
+        store.setLinkTitles(false);
+        ClipCapture edge = text(edgeAddress);
+        edge.html = "<!--StartFragment--><a href=\"https://example.org/start\">新手要闻</a><!--EndFragment-->";
+        const qint64 copied = store.add(edge, kStart + 1);
+
+        ClipModel model(&store);
+        model.setRows(store.find({}), {});
+        const auto role = [&](qint64 id, int which) { return model.data(model.index(model.rowOf(id)), which).toString(); };
+        QCOMPARE(role(read, ClipModel::TitleRole), readAddress);
+        QCOMPARE(role(read, ClipModel::SpokenRole), readAddress);
+        QVERIFY(!role(read, ClipModel::DetailRole).contains(u"example.com"_s)); // the address says it already
+        QCOMPARE(role(copied, ClipModel::TitleRole), edgeAddress);
+
+        // The search does not find what no row shows.
+        ClipFilter filter;
+        filter.query = u"要闻"_s;
+        QVERIFY(store.find(filter).empty());
+        filter.query = u"news"_s;
+        QCOMPARE(store.find(filter).size(), std::size_t(1));
+
+        // On again: the titles known are still there.
+        store.setLinkTitles(true);
+        filter.query = u"要闻"_s;
+        QCOMPARE(store.find(filter).size(), std::size_t(2));
+        model.setRows(store.find({}), {});
+        QCOMPARE(role(read, ClipModel::TitleRole), u"今日要闻"_s);
+        QCOMPARE(role(copied, ClipModel::TitleRole), u"新手要闻"_s);
+    }
+
     void manyEntries()
     {
         QTemporaryDir dir;

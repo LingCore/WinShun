@@ -417,16 +417,18 @@ void Clipboard::setMaskSecrets(bool on)
 
 void Clipboard::setLinkTitles(bool on)
 {
-    if (m_linkTitles == on)
+    if (m_store->linkTitles() == on)
         return;
-    m_linkTitles = on;
+    m_store->setLinkTitles(on);
     if (on)
         m_pagesAsked.removeIf([this](const auto& asked) { return !m_pagesReading.contains(asked.key()); }); // asked again
+    if (m_store->isOpen())
+        refresh(); // the rows go by the other now, and a search finds others
 }
 
 bool Clipboard::pageReading(const Clip& link) const
 {
-    if (!m_linkTitles || link.kind != ClipKind::Link || link.masked || !link.title.isEmpty())
+    if (!m_store->linkTitles() || link.kind != ClipKind::Link || link.masked || !link.title.isEmpty())
         return false;
     if (const auto asked = m_pagesAsked.constFind(link.id); asked != m_pagesAsked.constEnd() && *asked == link.hash)
         return m_pagesReading.contains(link.id);
@@ -2855,8 +2857,8 @@ QVariantMap Clipboard::preview(int row) const
         // now if it is not known (pageRead asks for this again).
         if (c->kind == ClipKind::Link) {
             map.insert(u"pageReading"_s, pageReading(*c));
-            map.insert(u"pageTitle"_s, c->title);
-            map.insert(u"pageSummary"_s, c->summary);
+            map.insert(u"pageTitle"_s, m_store->pageTitle(*c));
+            map.insert(u"pageSummary"_s, m_store->pageSummary(*c));
         }
         const auto lines = static_cast<int>(c->text.count(u'\n') + 1);
         size = tr("%Ln 字", nullptr, static_cast<int>(std::min<qint64>(c->textLength, INT_MAX)));

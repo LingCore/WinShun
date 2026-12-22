@@ -1107,7 +1107,8 @@ std::vector<Entry> buildCatalog()
     add(boolean({"Clipboard/LinkTitles", QT_TRANSLATE_NOOP("AiSettings", "预览链接时读取网页标题"), "clipboard", 0,
                     "Looking at a copied link's preview in the clipboard history asks that address for its page and shows the page's "
                     "title and description; the link's row then lists the title. Nothing is asked for when a link is copied. "
-                    "Off: no page is asked for; titles already known stay."},
+                    "Off: no page is asked for, and links are listed, previewed and searched by their address alone, also those whose "
+                    "title is known already or came with the copy (Edge)."},
         &Settings::clipboardLinkTitles));
     add(boolean({"Clipboard/MaskSecrets", QT_TRANSLATE_NOOP("AiSettings", "自动遮住密钥和令牌"), "clipboard", 0,
                     "A text copied that holds an API key or a token (sk-…, ghp_…, AKIA…, a JWT, a private key, NAME_KEY=value) is "

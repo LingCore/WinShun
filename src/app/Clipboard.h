@@ -345,7 +345,8 @@ public:
     // (ClipStore::setPage), its row then listed by the title. Asked when the
     // user looks at the link's preview and not when it is copied: an address
     // may be the user's alone, and nothing is asked for that nobody looks at.
-    // Off: no page is asked for; what is known already stays.
+    // Off: no page is asked for, and links show their address alone
+    // (ClipStore::setLinkTitles, GitHub #804).
     void setLinkTitles(bool on);
     // A key or a token copied is kept from view as it comes in
     // (Settings::clipboardMaskSecrets, GitHub #590; ClipStore::setMaskSecrets).
@@ -733,7 +734,6 @@ private:
     mutable QHash<qint64, QByteArray> m_pagesAsked;
     mutable QSet<qint64> m_pagesReading;
     PageReader m_pageReader;
-    bool m_linkTitles = true;
     std::unique_ptr<FilePreview> m_filePreview;
     QPointer<QQuickItem> m_fileArea;
     QString m_filePath;

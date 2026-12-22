@@ -336,17 +336,18 @@ bool ClipMatcher::matchesSource(QStringView source) const
     });
 }
 
-bool ClipMatcher::matches(const Clip& clip) const
+bool ClipMatcher::matches(const Clip& clip, bool linkTitles) const
 {
     qsizetype start = 0;
     qsizetype length = 0;
     if (!matchesSource(clip.source))
         return false;
     const QString& text = clip.searchText(); // a picture: the words in it
+    const bool titled = linkTitles && !clip.title.isEmpty();
     for (const Term& term : m_terms) { // each in the entry, or in the user's note for it (GitHub #267)
         // One kept from view: not by what it says (a row found would tell).
         // A link also by its page's title (GitHub #573), which its row shows.
-        if ((clip.masked || !(find(term, text, &start, &length) || (!clip.title.isEmpty() && find(term, clip.title, &start, &length))))
+        if ((clip.masked || !(find(term, text, &start, &length) || (titled && find(term, clip.title, &start, &length))))
             && (clip.note.isEmpty() || !find(term, clip.note, &start, &length)))
             return false;
     }
@@ -2021,7 +2022,7 @@ std::vector<int> ClipStore::find(const ClipFilter& filter, int* pinnedLeading) c
             shown = c.group == filter.group;
             break;
         }
-        if (shown && (matcher.empty() || matcher.matches(c)))
+        if (shown && (matcher.empty() || matcher.matches(c, m_linkTitles)))
             rows.push_back(static_cast<int>(i));
     }
     // A group's entries in their own order; with pinnedFirst, those in

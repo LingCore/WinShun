@@ -493,9 +493,9 @@ QString ClipModel::title(const Clip& clip, bool marked) const
     // A link whose page is known (GitHub #573): the page's title in the
     // address's place. Not when the words searched for are in the address
     // alone: then the address, with them marked.
-    if (clip.kind == ClipKind::Link && !clip.title.isEmpty()
-        && (m_query.isEmpty() || !matcher.spans(clip.title).isEmpty() || matcher.spans(clip.text).isEmpty()))
-        return mark(clip.title);
+    if (const QString page = clip.kind == ClipKind::Link ? m_store->pageTitle(clip) : QString(); !page.isEmpty()
+        && (m_query.isEmpty() || !matcher.spans(page).isEmpty() || matcher.spans(clip.text).isEmpty()))
+        return mark(page);
     // The first line with something in it; or, when the query matched further
     // down, the text from a little before that match.
     QStringView text = clip.text;
@@ -564,7 +564,7 @@ QString ClipModel::detail(const Clip& clip) const
     }
     case ClipKind::Link:
         // Its page's title is the row's line: the site it is on, which the address said.
-        if (const QString site = clip.title.isEmpty() ? QString() : linkpage::host(clip.text); !site.isEmpty())
+        if (const QString site = m_store->pageTitle(clip).isEmpty() ? QString() : linkpage::host(clip.text); !site.isEmpty())
             appendPart(site);
         break;
     default:

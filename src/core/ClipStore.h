@@ -297,7 +297,8 @@ public:
     bool namesSource() const { return m_namesSource; }
     // Whether the program so named may be this one; any, when none is.
     bool matchesSource(QStringView source) const;
-    bool matches(const Clip& clip) const;
+    // Without linkTitles, not by a link's page's title (ClipStore::setLinkTitles).
+    bool matches(const Clip& clip, bool linkTitles = true) const;
     // Whether any content keyword matches the entry's user-written note.
     bool matchesNote(const Clip& clip) const;
     // Where the words occur in `text` (start, length), at most one each.
@@ -440,6 +441,14 @@ public:
     // longer than linkpage's lengths; both empty takes them away. False if
     // there is no such entry or it is not a link.
     bool setPage(qint64 id, const QString& title, const QString& summary);
+    // Whether links go by those pages (Settings::clipboardLinkTitles). Off:
+    // pageTitle and pageSummary are empty and find() does not look there
+    // (GitHub #804); what is known, also what a browser copied with the
+    // address, stays with its entry for when it is on again.
+    void setLinkTitles(bool on) { m_linkTitles = on; }
+    bool linkTitles() const { return m_linkTitles; }
+    QString pageTitle(const Clip& link) const { return m_linkTitles ? link.title : QString(); }
+    QString pageSummary(const Clip& link) const { return m_linkTitles ? link.summary : QString(); }
     // The entry's own text replaced by what the user made of it (GitHub
     // #267): text, a link or paths, whole in memory. It is then what its
     // words say (kindOfText), its formatted versions are gone (they would
@@ -564,6 +573,7 @@ private:
     bool m_keepsPlace = false;
     bool m_keepsDuplicates = false;
     bool m_maskSecrets = false;
+    bool m_linkTitles = true;
     std::vector<Clip> m_clips;
     mutable QHash<qint64, std::size_t> m_places; // id -> index in m_clips (placeOf)
     mutable bool m_placesKnown = false;
