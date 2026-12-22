@@ -2,6 +2,7 @@
 
 #include "DoubleClickDetector.h"
 #include "DoubleTapDetector.h"
+#include "HotkeyPresses.h"
 #include "KeyPresses.h"
 #include "TapTeller.h"
 
@@ -306,6 +307,7 @@ private:
     SIZE m_dragRect {4, 4}; // SM_CXDRAG, SM_CYDRAG at the monitor pressed on
     POINT m_pressedAt {}; // where the primary button went down (physical pixels)
     bool m_dragKeyDown = false; // the drop pie's key, listener thread only: its repeats are not presses
+    HotkeyPresses m_dragKeyPresses; // ... nor those of its hotkeys; likewise
     bool m_dragFound = false; // an OLE drag seen while the button is held; listener thread only
     std::uint32_t m_dragLooked = 0; // when it was last looked for (message time)
     bool m_dragKeyGuarded = false; // the drop pie's key held back from the drag's source

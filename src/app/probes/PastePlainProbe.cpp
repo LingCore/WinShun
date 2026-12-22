@@ -1694,17 +1694,21 @@ bool closeTo(POINT a, POINT b, int pixels)
 
 // The key under Esc (scan code 0x29) as a keyboard sends it, by the layout of
 // the program in front.
-void pressDragKey()
+void dragKey(bool down)
 {
     const HKL layout = ::GetKeyboardLayout(::GetWindowThreadProcessId(::GetForegroundWindow(), nullptr));
-    INPUT keys[2] {};
-    for (int i = 0; i < 2; ++i) {
-        keys[i].type = INPUT_KEYBOARD;
-        keys[i].ki.wVk = static_cast<WORD>(::MapVirtualKeyExW(0x29, MAPVK_VSC_TO_VK, layout));
-        keys[i].ki.wScan = 0x29;
-    }
-    keys[1].ki.dwFlags = KEYEVENTF_KEYUP;
-    ::SendInput(2, keys, sizeof(INPUT));
+    INPUT key {};
+    key.type = INPUT_KEYBOARD;
+    key.ki.wVk = static_cast<WORD>(::MapVirtualKeyExW(0x29, MAPVK_VSC_TO_VK, layout));
+    key.ki.wScan = 0x29;
+    key.ki.dwFlags = down ? 0 : KEYEVENTF_KEYUP;
+    ::SendInput(1, &key, sizeof key);
+}
+
+void pressDragKey()
+{
+    dragKey(true);
+    dragKey(false);
 }
 
 // An OLE drag under way in `window`'s thread: it holds the mouse with OLE's window.
@@ -1737,7 +1741,9 @@ bool seedDropPieLive(const QString& dataDir, const QStringList& args)
 // mouse drags (SendInput), the key under Esc pressed, the pointer taken to
 // 收藏 and let go: it is a favorite, the file where it was. Pressed again
 // and held still, the key pressed with no drag begun: Win顺 begins the drag
-// itself, 收藏 is filled: let go, it is taken out. Whatever fails while the
+// itself, 收藏 is filled: let go, it is taken out. With more than eight
+// folders, a third drag with the key held down, repeating as a keyboard
+// does: the pie comes once and stays. Whatever fails while the
 // button is down, Esc ends the drag before the button goes up: nothing is
 // ever dropped anywhere else. Into drop-pie-live.json, with a picture.
 // <hwnd> may be another file manager's window (Directory Opus's lister);
@@ -1780,7 +1786,7 @@ bool checkDropPieLive(App& app, const QStringList& args, const QDir& output)
     // One drag to 收藏 and let go there; `filled`: whether it should show the
     // file as a favorite already. `heldStill`: the key comes with the file
     // pressed and not moved, and the drag is Win顺's to begin.
-    const auto dragToStar = [&](QJsonObject& part, bool filled, bool heldStill, const QString& picture) {
+    const auto dragToStar = [&](QJsonObject& part, bool filled, bool heldStill, const QString& picture, bool keyHeld = false) {
         waitForQuietInput();
         bringToFront(explorer);
         const bool front = waitFor([&] { return inFront(explorer); }, 3000);
@@ -1832,6 +1838,26 @@ bool checkDropPieLive(App& app, const QStringList& args, const QDir& output)
         check(dragging, heldStill ? "the key on a file held still began no drag" : "the file manager did not start dragging the file");
         if (!ok)
             return;
+        if (keyHeld) {
+            pump(150);
+            int shown = 0;
+            const auto counting = QObject::connect(pieWindow, &QWindow::visibleChanged, pieWindow, [&](bool on) { shown += on; });
+            const POINT rest = cursor();
+            dragKey(true);
+            for (int ms = 0; ms < 1500; ms += 33) { // the keyboard delay, then 30 a second
+                if (ms >= 495)
+                    dragKey(true);
+                moveTo({rest.x + (ms / 33 % 2), rest.y});
+                pump(33);
+            }
+            dragKey(false);
+            pump(100);
+            QObject::disconnect(counting);
+            part.insert(u"times_shown"_s, shown);
+            check(pie->pageCount() > 1, "one page of folders: the pie holds no Tab, nothing shown of a held key");
+            check(shown == 1 && pie->revealed(), "its key held down, the pie did not come once and stay");
+            return; // the guard ends the drag
+        }
         if (!heldStill) {
             pump(150);
             pressDragKey();
@@ -1903,6 +1929,11 @@ bool checkDropPieLive(App& app, const QStringList& args, const QDir& output)
         QJsonObject part;
         dragToStar(part, true, true, QString());
         report.insert(u"remove"_s, part);
+    }
+    if (ok && pie->pageCount() > 1) {
+        QJsonObject part;
+        dragToStar(part, false, false, QString(), true);
+        report.insert(u"key_held"_s, part);
     }
     const QStringList after = folder.entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
     report.insert(u"folder_after"_s, QJsonArray::fromStringList(after));

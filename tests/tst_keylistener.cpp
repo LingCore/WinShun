@@ -2,6 +2,7 @@
 // keystrokes or user files. serviceWorker optionally uses a real SYSTEM
 // --console service on WINSHUN_KEY_TEST_PIPE, without installing/replacing it.
 #include "KeyListener.h"
+#include "HotkeyPresses.h"
 #include "HotkeyRecheck.h"
 #include "KeyListenerProtocol.h"
 #include "LoneAlt.h"
@@ -543,6 +544,81 @@ private slots:
         QVERIFY(!middle.take(WM_MBUTTONUP, false, false)); // a release of no press taken
     }
 
+    // A key held down: Windows' MOD_NOREPEAT lets its repeats through again
+    // once any hotkey is registered or unregistered, which the drop pie does
+    // with Tab each time it comes and goes. It went on and off for as long as
+    // its key was held. Real repeats of a function key nobody uses.
+    void aHeldHotkeyIsOnePress()
+    {
+        const UINT vk = freePlainKey();
+        if (!vk)
+            QSKIP("Every function key F13-F24 is held by some program here.");
+        const auto key = [vk](bool down) {
+            INPUT input {};
+            input.type = INPUT_KEYBOARD;
+            input.ki.wVk = static_cast<WORD>(vk);
+            input.ki.dwFlags = down ? 0 : KEYEVENTF_KEYUP;
+            ::SendInput(1, &input, sizeof input);
+        };
+        HotkeyWindow window;
+        HotkeyPresses presses;
+        int pressed = 0;
+        constexpr UINT kMods = MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT;
+        window.pressed = [&] {
+            if (presses.press(window.lastVk, static_cast<std::uint32_t>(::GetMessageTime())))
+                ++pressed;
+            // As the pie: another hotkey comes with it, and goes.
+            if (!::UnregisterHotKey(window.hwnd, 2))
+                ::RegisterHotKey(window.hwnd, 2, kMods, vk);
+        };
+        QVERIFY(::RegisterHotKey(window.hwnd, 1, MOD_NOREPEAT, vk));
+        const auto cleanup = qScopeGuard([&] {
+            key(false);
+            ::UnregisterHotKey(window.hwnd, 1);
+            ::UnregisterHotKey(window.hwnd, 2);
+        });
+        for (int round = 1; round <= 2; ++round) {
+            window.count = 0;
+            key(true);
+            QTest::qWait(300); // the keyboard delay
+            for (int i = 0; i < 8; ++i) {
+                key(true);
+                QTest::qWait(33);
+            }
+            if (window.count < 2)
+                QSKIP("No key reaches this desktop, or this Windows keeps MOD_NOREPEAT to its word.");
+            QCOMPARE(pressed, round); // let go and pressed again: another
+            key(false);
+            QTest::qWait(60);
+        }
+    }
+
+    void whichHotkeysAreRepeats()
+    {
+        static std::atomic<bool> down;
+        const auto keyState = [](int) -> SHORT { return down ? SHORT(-32768) : SHORT(0); };
+        down = true;
+        HotkeyPresses presses(keyState);
+        const auto start = static_cast<std::uint32_t>(::GetTickCount()) - 1200; // told of late: its thread was busy
+        QVERIFY(presses.press('A', start));
+        QVERIFY(presses.press('A', start + 100)); // sooner than any repeat: a quick second press, its release not seen yet
+        QVERIFY(!presses.press('A', start + 600));
+        QVERIFY(!presses.press('A', start + 633));
+        QVERIFY(presses.press('B', start + 640)); // another key
+        QVERIFY(!presses.press('B', start + 1100));
+        // Let go: a repeat made before that and told of only now is one still,
+        // a press made after it is not.
+        down = false;
+        QThread::msleep(100);
+        QVERIFY(!presses.press('B', start + 1133));
+        QVERIFY(presses.press('B', static_cast<std::uint32_t>(::GetTickCount())));
+        // Down for good, its release lost: not dead.
+        down = true;
+        const auto stuck = static_cast<std::uint32_t>(::GetTickCount());
+        QVERIFY(presses.press('C', stuck));
+        QVERIFY(!presses.press('C', stuck + 1000));
+        QVERIFY(presses.press('C', stuck + 2600));
+    }
     // Registered through plainkeys: a plain function key is relayed, one with
     // a modifier is not (Windows gives it over administrators' windows too);
     // deliver() posts the WM_HOTKEY Windows would have, to its holder.

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "HotkeyPresses.h"
+
 #include <QJsonObject>
 #include <QStringList>
 #include <windows.h>
@@ -52,6 +54,7 @@ private:
     Pressed m_pressed;
     std::map<int, Key> m_keys;
     int m_nextId = 1;
+    HotkeyPresses m_presses; // one held down is one press
     bool m_suspended = false;
 };
 

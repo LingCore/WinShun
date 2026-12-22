@@ -595,6 +595,11 @@ LRESULT MessageWindow::handle(UINT msg, WPARAM wParam, LPARAM lParam)
             m_callbacks.clipboardChanged();
         return 0;
     case WM_HOTKEY: // posted when the keys were pressed
+        // Those registered here work once a press, however long held (the keys of
+        // a preview, App::holdPreviewKeys, are not among them: some repeat).
+        if (m_hotkeys.contains(static_cast<int>(wParam))
+            && !m_hotkeyPresses.press(HIWORD(lParam), static_cast<std::uint32_t>(::GetMessageTime())))
+            return 0;
         plainkeys::maskShiftTap(lParam);
         if (m_callbacks.hotkeyPressed)
             m_callbacks.hotkeyPressed(static_cast<int>(wParam), static_cast<std::uint32_t>(::GetMessageTime()));

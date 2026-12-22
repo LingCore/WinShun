@@ -7,6 +7,7 @@
 #include "SystemCatalog.h"
 #include "platform/DragOut.h"
 #include "platform/Integrity.h"
+#include "platform/WindowEffects.h"
 
 #include <QDebug>
 #include <QDir>
@@ -303,6 +304,7 @@ void DropPie::setWindow(QQuickWindow* window)
     m_window->setColor(Qt::transparent);
     m_window->setProperty("_q_showWithoutActivating", true);
     m_window->create();
+    m_firstFrame.setWindow(m_window, 1s, [this] { windowSeen(); });
     takeDropSite();
     // Do not prewarm a third D3D11 device + render thread at startup: the HWND
     // and OLE drop target are already registered above, and DropPie's graphics
@@ -453,18 +455,38 @@ void DropPie::open(POINT pt)
         if (m_notify) m_notify(tr("收藏圆盘未打开"), tr("暂时无法接收文件拖放，请松开鼠标后重试。"));
         return;
     }
-    m_window->show();
-    m_window->raise();
     m_shownAt = pt;
     m_shownClock.start();
-    // The key pressed with the pointer still: OLE would
-    // not look for a target until it moves.
-    QTimer::singleShot(0, this, [this] {
-        if (m_open && !m_entered)
-            nudge();
-    });
-    m_revealWait.start(150ms);
+    showWindow();
     checkFolders();
+}
+
+// Shown, but kept off the screen by DWM until a frame of this showing is
+// drawn. DWM has the last frame of the showing before until then, and put
+// that up first: the chips where they were then, one lit, a column open
+// (a user's recording, 2026-12-22: seen for a frame, gone, then the pie).
+void DropPie::showWindow()
+{
+    if (!m_cloaked) {
+        win::setCloaked(m_window, true);
+        m_cloaked = true;
+    }
+    m_firstFrame.begin();
+    m_firstFrame.arm();
+    m_window->show();
+    m_window->raise();
+}
+
+void DropPie::windowSeen()
+{
+    if (std::exchange(m_cloaked, false))
+        win::setCloaked(m_window, false);
+    if (!m_open || m_entered)
+        return;
+    // The key pressed with the pointer still: OLE would not look for a target
+    // until it moves. Nor does a drag come over a window not seen yet.
+    nudge();
+    m_revealWait.start(150ms);
 }
 
 // For the pointer at `pt`: the chips and the line under them (above them by
@@ -594,8 +616,7 @@ void DropPie::openFor(POINT pt, const std::vector<std::wstring>& paths)
         return;
     m_before = before;
     qInfo().noquote() << u"Drop pie: picking a folder for %1 files at %2,%3"_s.arg(paths.size()).arg(pt.x).arg(pt.y);
-    m_window->show();
-    m_window->raise();
+    showWindow();
     checkFolders();
     reveal(0, pt);
     // The hotkey just pressed lets this process take the front: Esc works, and
@@ -725,6 +746,8 @@ void DropPie::hide(const char* why)
         m_target->leaveEarly();
     if (m_window)
         m_window->hide();
+    if (std::exchange(m_cloaked, false)) // before its frame came
+        win::setCloaked(m_window, false);
     m_revealWait.stop();
     m_releaseWait.stop();
     m_confirmTimer.stop();

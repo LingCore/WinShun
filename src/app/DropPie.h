@@ -1,5 +1,6 @@
 #pragma once
 
+#include "FrameReveal.h"
 #include "PieGeometry.h"
 #include "platform/ComWorker.h"
 #include "platform/PieDrop.h"
@@ -328,6 +329,8 @@ private:
     void hide(const char* why);
     void nudge() const;
     bool takeDropSite();
+    void showWindow(); // seen with its first frame
+    void windowSeen();
     void prewarm();
     void gatherFolders(); // favorites -> m_folders, places resolved on the worker
     void checkFolders(); // which local ones are missing, on the worker
@@ -475,6 +478,8 @@ private:
     bool m_warp = false; // placed off the pointer by a screen's edge: the pointer goes to the middle at DragEnter
     QElapsedTimer m_warped; // since it went: moves OLE saw before it are still on their way
     QElapsedTimer m_shownClock;
+    FrameReveal m_firstFrame; // the window shown, unseen till a frame of this showing (showWindow)
+    bool m_cloaked = false;
     QTimer m_revealWait; // no DragEnter yet: the pointer still, or the drag elsewhere
     QTimer m_releaseWait; // the button let go without a Drop or a DragLeave
     QTimer m_confirmTimer; // the dropped-on chip shown a moment

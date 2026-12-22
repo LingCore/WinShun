@@ -437,7 +437,9 @@ LRESULT CALLBACK KeyListener::wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
                 self->listenToMouse(false);
         }
         return 0;
-    case WM_HOTKEY: // the drop pie's key during a drag; once a press (MOD_NOREPEAT)
+    case WM_HOTKEY: // the drop pie's key during a drag, and its page keys; once a press
+        if (self && !self->m_dragKeyPresses.press(HIWORD(lParam), static_cast<std::uint32_t>(::GetMessageTime())))
+            return 0; // held down: the pie would go and come with every repeat
         if (self && wParam >= WPARAM {kDragKeyHotkey} && wParam < kDragKeyHotkey + kDragKeyMods.size())
             self->onDragKeyPressed();
         if (self && self->m_callbacks.dragMenuPage && wParam >= WPARAM {kDragPageHotkey}
@@ -1072,7 +1074,10 @@ void KeyListener::onDragKey(const RAWKEYBOARD& key)
         m_dragKeyDown = false;
         return;
     }
-    if (!m_dragKeyGuarded && !std::exchange(m_dragKeyDown, true)) // held down: its repeats
+    // Held down: its repeats. Told to m_dragKeyPresses too: held on into the
+    // drag it has begun, they come as the hotkey's.
+    if (!m_dragKeyGuarded && !std::exchange(m_dragKeyDown, true)
+        && m_dragKeyPresses.press(key.VKey, static_cast<std::uint32_t>(::GetMessageTime())))
         onDragKeyPressed();
 }
 

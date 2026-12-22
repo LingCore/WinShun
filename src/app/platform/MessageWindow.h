@@ -1,5 +1,6 @@
 #pragma once
 
+#include "HotkeyPresses.h"
 #include "HotkeyRecheck.h"
 #include "NotificationTurns.h"
 
@@ -164,6 +165,7 @@ private:
     bool m_trayVisible = false;
     UINT m_taskbarCreated = 0;
     QHash<int, QString> m_hotkeys; // registered, by id, as hotkeys::normalized spells them
+    HotkeyPresses m_hotkeyPresses; // one held down is one press
 };
 
 } // namespace ws
