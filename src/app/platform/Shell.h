@@ -3,6 +3,7 @@
 #include "FileManagers.h"
 #include "Win32Util.h"
 
+#include <QJsonObject>
 #include <QString>
 #include <QStringList>
 
@@ -283,5 +284,17 @@ std::optional<bool> taskElevated();
 // elsewhere keeps it.
 void adoptIfOrphaned();
 void migrateFromQuickFind(); // the autostart of versions still called QuickFind (see Migration.h)
+// PII-free snapshot of the logon task, Run key, StartupApproved and RUNASADMIN
+// compat flag, for summary.json.
+QJsonObject diagnosticStatus();
+
+// Isolated task name and HKCU registry paths for tests; never touches real WinShun entries.
+struct TestTarget {
+    std::wstring taskName;
+    std::wstring runKey;
+    std::wstring approvedKey;
+    std::wstring runValue;
+};
+void setTestTarget(std::optional<TestTarget> target);
 
 } // namespace ws::autostart

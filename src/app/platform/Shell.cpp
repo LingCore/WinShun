@@ -3,6 +3,7 @@
 #include "AppCatalog.h"
 #include "AutostartRun.h"
 #include "CommandLaunch.h"
+#include "DiagnosticLog.h"
 #include "RunLine.h"
 #include "PackagedApp.h"
 #include "PathText.h"
@@ -16,10 +17,12 @@
 #include "Win32Util.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDebug>
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QJsonObject>
 #include <QMimeData>
 #include <QSettings>
 #include <QUrl>
@@ -28,6 +31,7 @@
 
 #include <exdisp.h>
 #include <propkey.h>
+#include <sddl.h>
 #include <shellapi.h>
 #include <shldisp.h>
 #include <shlguid.h>
@@ -1710,6 +1714,31 @@ constexpr wchar_t kTaskName[] = L"WinShun";
 constexpr wchar_t kOldTaskName[] = L"QuickFind";
 constexpr auto kOldRunValue = u"QuickFind";
 
+struct ActiveTarget {
+    std::wstring taskName = kTaskName;
+    std::wstring runKey = kRunKeyPath;
+    std::wstring approvedKey = kStartupApprovedRunKeyPath;
+    std::wstring runValue = kRunValueName;
+    bool isTest = false;
+};
+
+std::mutex g_testTargetMutex;
+std::optional<TestTarget> g_testTarget;
+
+ActiveTarget activeTarget()
+{
+    const std::lock_guard lock(g_testTargetMutex);
+    if (!g_testTarget)
+        return {};
+    return ActiveTarget {
+        g_testTarget->taskName.empty() ? std::wstring(kTaskName) : g_testTarget->taskName,
+        g_testTarget->runKey.empty() ? std::wstring(kRunKeyPath) : g_testTarget->runKey,
+        g_testTarget->approvedKey.empty() ? std::wstring(kStartupApprovedRunKeyPath) : g_testTarget->approvedKey,
+        g_testTarget->runValue.empty() ? std::wstring(kRunValueName) : g_testTarget->runValue,
+        true,
+    };
+}
+
 struct ComScope {
     HRESULT hr = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     ~ComScope()
@@ -1729,56 +1758,376 @@ std::wstring exePath()
     return scoop::stablePath(QString::fromWCharArray(path)).toStdWString();
 }
 
-std::wstring currentUser() // DOMAIN\user
+std::wstring exeFolder(const std::wstring& exe)
 {
-    return (qEnvironmentVariable("USERDOMAIN") + u'\\' + qEnvironmentVariable("USERNAME")).toStdWString();
+    const std::size_t slash = exe.find_last_of(L"\\/");
+    return slash == std::wstring::npos ? std::wstring() : exe.substr(0, slash);
 }
 
-ComPtr<ITaskFolder> taskFolder(ComPtr<ITaskService>& service)
+QString hexHr(HRESULT hr)
+{
+    return u"0x%1"_s.arg(static_cast<unsigned long>(hr), 8, 16, u'0');
+}
+
+struct CurrentUser {
+    std::vector<BYTE> sidBytes;
+    std::wstring sidString; // "S-1-5-21-..."
+    std::wstring samName;   // "DOMAIN\user"
+
+    PSID sid() const noexcept
+    {
+        return sidBytes.empty() ? nullptr : const_cast<BYTE*>(sidBytes.data());
+    }
+};
+
+CurrentUser currentUserInfo()
+{
+    CurrentUser info;
+    HANDLE token = nullptr;
+    if (::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &token)) {
+        DWORD needed = 0;
+        ::GetTokenInformation(token, TokenUser, nullptr, 0, &needed);
+        if (needed > 0) {
+            std::vector<BYTE> buf(needed);
+            if (::GetTokenInformation(token, TokenUser, buf.data(), needed, &needed)) {
+                const auto* user = reinterpret_cast<const TOKEN_USER*>(buf.data());
+                if (user->User.Sid && ::IsValidSid(user->User.Sid)) {
+                    const DWORD sidLen = ::GetLengthSid(user->User.Sid);
+                    info.sidBytes.assign(reinterpret_cast<const BYTE*>(user->User.Sid),
+                        reinterpret_cast<const BYTE*>(user->User.Sid) + sidLen);
+                    LPWSTR rawSid = nullptr;
+                    if (::ConvertSidToStringSidW(user->User.Sid, &rawSid) && rawSid) {
+                        info.sidString = rawSid;
+                        ::LocalFree(rawSid);
+                    }
+                    DWORD nameLen = 0;
+                    DWORD domainLen = 0;
+                    SID_NAME_USE use = SidTypeUnknown;
+                    ::LookupAccountSidW(nullptr, user->User.Sid, nullptr, &nameLen, nullptr, &domainLen, &use);
+                    if (nameLen > 0) {
+                        std::wstring name(nameLen, L'\0');
+                        std::wstring domain(domainLen, L'\0');
+                        if (::LookupAccountSidW(nullptr, user->User.Sid, name.data(), &nameLen,
+                                domainLen > 0 ? domain.data() : nullptr, &domainLen, &use)) {
+                            name.resize(nameLen);
+                            domain.resize(domainLen);
+                            info.samName = domain.empty() ? name : (domain + L"\\" + name);
+                        }
+                    }
+                }
+            }
+        }
+        ::CloseHandle(token);
+    }
+    if (info.samName.empty()) {
+        const QString domain = qEnvironmentVariable("USERDOMAIN");
+        const QString user = qEnvironmentVariable("USERNAME");
+        if (!user.isEmpty())
+            info.samName = (domain.isEmpty() ? user : (domain + u'\\' + user)).toStdWString();
+    }
+    return info;
+}
+
+bool userMatchesCurrent(const CurrentUser& me, std::wstring_view id)
+{
+    if (triggerUserMatches(id, me.sidString, me.samName))
+        return true;
+    const std::wstring_view trimmed = trimSpaces(id);
+    if (trimmed.empty() || !me.sid())
+        return false;
+    const std::wstring lookup(trimmed);
+    DWORD sidLen = 0;
+    DWORD domainLen = 0;
+    SID_NAME_USE use = SidTypeUnknown;
+    ::LookupAccountNameW(nullptr, lookup.c_str(), nullptr, &sidLen, nullptr, &domainLen, &use);
+    if (sidLen == 0)
+        return false;
+    std::vector<BYTE> sidBuf(sidLen);
+    std::wstring domain(domainLen, L'\0');
+    if (!::LookupAccountNameW(nullptr, lookup.c_str(), sidBuf.data(), &sidLen,
+            domainLen > 0 ? domain.data() : nullptr, &domainLen, &use))
+        return false;
+    return ::EqualSid(sidBuf.data(), me.sid()) != FALSE;
+}
+
+ComPtr<ITaskFolder> taskFolder(ComPtr<ITaskService>& service, HRESULT* errorOut = nullptr)
 {
     VARIANT none {};
     ComPtr<ITaskFolder> folder;
-    if (FAILED(::CoCreateInstance(__uuidof(TaskScheduler), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&service)))
-        || FAILED(service->Connect(none, none, none, none)) || FAILED(service->GetFolder(Bstr(L"\\"), &folder)))
-        return nullptr;
-    return folder;
+    HRESULT hr = ::CoCreateInstance(__uuidof(TaskScheduler), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&service));
+    if (SUCCEEDED(hr))
+        hr = service->Connect(none, none, none, none);
+    if (SUCCEEDED(hr))
+        hr = service->GetFolder(Bstr(L"\\"), &folder);
+    if (errorOut)
+        *errorOut = hr;
+    return SUCCEEDED(hr) ? folder : nullptr;
 }
 
 void removeRunKey()
 {
+    const ActiveTarget target = activeTarget();
+    if (target.isTest)
+        return; // never touch the user's legacy QuickFind Run value from tests
     QSettings run(QString::fromLatin1(kRunKey), QSettings::NativeFormat);
     run.remove(QStringView(kOldRunValue).toString());
 }
 
-QString runValueName()
+std::optional<std::wstring> readRegString(HKEY root, const wchar_t* subKey, const wchar_t* valueName)
 {
-    return QString::fromWCharArray(kRunValueName);
+    DWORD bytes = 0;
+    const LONG probe = ::RegGetValueW(root, subKey, valueName, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, nullptr, nullptr, &bytes);
+    if (probe != ERROR_SUCCESS || bytes < sizeof(wchar_t))
+        return std::nullopt;
+    std::wstring value(bytes / sizeof(wchar_t), L'\0');
+    if (::RegGetValueW(root, subKey, valueName, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, nullptr, value.data(), &bytes)
+        != ERROR_SUCCESS)
+        return std::nullopt;
+    while (!value.empty() && value.back() == L'\0')
+        value.pop_back();
+    return value;
 }
 
-// The program the Run value "WinShun" starts; nothing without one.
-std::optional<std::wstring> runValuePath()
+struct RunApproval {
+    bool approved = true;
+    bool valueExists = false;
+    int firstByte = -1;
+};
+
+RunApproval readRunApproval(const ActiveTarget& target)
 {
-    const QSettings run(QString::fromLatin1(kRunKey), QSettings::NativeFormat);
-    const QString command = run.value(runValueName()).toString();
-    if (command.isEmpty())
+    RunApproval approval;
+    BYTE data[64] {};
+    DWORD bytes = sizeof data;
+    const LONG rc = ::RegGetValueW(HKEY_CURRENT_USER, target.approvedKey.c_str(), target.runValue.c_str(),
+        RRF_RT_REG_BINARY, nullptr, data, &bytes);
+    if (rc == ERROR_SUCCESS) {
+        approval.valueExists = true;
+        if (bytes > 0)
+            approval.firstByte = static_cast<int>(data[0]);
+        approval.approved = startupApprovedEnabled(data, bytes);
+    }
+    return approval;
+}
+
+// The program the Run value "WinShun" points to, ignoring StartupApproved\Run.
+std::optional<std::wstring> rawRunValuePath(const ActiveTarget& target)
+{
+    const std::optional<std::wstring> command = readRegString(HKEY_CURRENT_USER, target.runKey.c_str(), target.runValue.c_str());
+    if (!command || command->empty())
         return std::nullopt;
-    const std::wstring program = runCommandProgram(command.toStdWString());
+    const std::wstring program = runCommandProgram(*command);
     return program.empty() ? std::nullopt : std::optional(program);
 }
 
-void writeRunValue(bool on)
+// The program the Run value "WinShun" actually starts at logon: nothing when
+// Windows Task Manager / Settings disabled it in Explorer\StartupApproved\Run.
+std::optional<std::wstring> runValuePath()
 {
-    QSettings run(QString::fromLatin1(kRunKey), QSettings::NativeFormat);
-    if (on)
-        run.setValue(runValueName(), QString::fromStdWString(runCommand(exePath())));
-    else
-        run.remove(runValueName());
-    run.sync();
+    const ActiveTarget target = activeTarget();
+    const std::optional<std::wstring> program = rawRunValuePath(target);
+    if (!program)
+        return std::nullopt;
+    return readRunApproval(target).approved ? program : std::nullopt;
+}
+
+void clearRunApproval(const ActiveTarget& target)
+{
+    HKEY key = nullptr;
+    if (::RegOpenKeyExW(HKEY_CURRENT_USER, target.approvedKey.c_str(), 0, KEY_SET_VALUE, &key) == ERROR_SUCCESS) {
+        ::RegDeleteValueW(key, target.runValue.c_str());
+        ::RegCloseKey(key);
+    }
+}
+
+bool writeRunValue(bool on, DWORD* errorOut = nullptr)
+{
+    const ActiveTarget target = activeTarget();
+    LONG rc = ERROR_SUCCESS;
+    if (on) {
+        HKEY key = nullptr;
+        rc = ::RegCreateKeyExW(HKEY_CURRENT_USER, target.runKey.c_str(), 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr);
+        if (rc == ERROR_SUCCESS) {
+            const std::wstring cmd = runCommand(exePath());
+            const DWORD bytes = static_cast<DWORD>((cmd.size() + 1) * sizeof(wchar_t));
+            rc = ::RegSetValueExW(key, target.runValue.c_str(), 0, REG_SZ, reinterpret_cast<const BYTE*>(cmd.c_str()), bytes);
+            ::RegCloseKey(key);
+        }
+        // Clear any disabled entry in Explorer\StartupApproved\Run so Windows
+        // does not keep skipping the Run value at logon.
+        if (rc == ERROR_SUCCESS)
+            clearRunApproval(target);
+    } else {
+        HKEY key = nullptr;
+        rc = ::RegOpenKeyExW(HKEY_CURRENT_USER, target.runKey.c_str(), 0, KEY_SET_VALUE, &key);
+        if (rc == ERROR_SUCCESS) {
+            rc = ::RegDeleteValueW(key, target.runValue.c_str());
+            ::RegCloseKey(key);
+            if (rc == ERROR_FILE_NOT_FOUND)
+                rc = ERROR_SUCCESS;
+        } else if (rc == ERROR_FILE_NOT_FOUND) {
+            rc = ERROR_SUCCESS;
+        }
+        clearRunApproval(target);
+    }
+    if (errorOut)
+        *errorOut = static_cast<DWORD>(rc);
+    return rc == ERROR_SUCCESS;
+}
+
+bool hasRunAsAdminCompat(const std::wstring& exe)
+{
+    for (HKEY root : {HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE}) {
+        if (const std::optional<std::wstring> flags = readRegString(root, kAppCompatLayersKeyPath, exe.c_str())) {
+            if (hasRunAsAdminLayer(*flags))
+                return true;
+        }
+    }
+    return false;
+}
+
+QString formatTaskDate(DATE date)
+{
+    SYSTEMTIME st {};
+    if (date <= 0 || !::VariantTimeToSystemTime(date, &st) || st.wYear < 2000)
+        return {};
+    const QDateTime dt(QDate(st.wYear, st.wMonth, st.wDay), QTime(st.wHour, st.wMinute, st.wSecond));
+    return dt.isValid() ? dt.toString(Qt::ISODate) : QString();
+}
+
+QString taskStateName(TASK_STATE state)
+{
+    switch (state) {
+    case TASK_STATE_DISABLED:
+        return u"disabled"_s;
+    case TASK_STATE_QUEUED:
+        return u"queued"_s;
+    case TASK_STATE_READY:
+        return u"ready"_s;
+    case TASK_STATE_RUNNING:
+        return u"running"_s;
+    default:
+        return u"unknown"_s;
+    }
+}
+
+struct TaskReport {
+    bool connected = false;
+    HRESULT connectError = S_OK;
+    bool exists = false;
+    HRESULT getError = S_OK;
+    bool enabled = false;
+    TASK_STATE state = TASK_STATE_UNKNOWN;
+    std::wstring path;
+    bool elevated = false;
+    bool principalMatches = false;
+    int logonTriggerCount = 0;
+    bool hasEnabledLogonTrigger = false;
+    bool logonTriggerMatchesUser = false;
+    bool logonTriggerAnyUser = false;
+    bool disallowOnBatteries = false;
+    QString lastRunAt;
+    LONG lastResult = 0;
+    LONG missedRuns = 0;
+
+    bool isEffective() const noexcept
+    {
+        return exists && enabled && !path.empty() && hasEnabledLogonTrigger && logonTriggerMatchesUser;
+    }
+};
+
+TaskReport inspectTask()
+{
+    TaskReport report;
+    const ActiveTarget target = activeTarget();
+    const ComScope com;
+    ComPtr<ITaskService> service;
+    const ComPtr<ITaskFolder> folder = taskFolder(service, &report.connectError);
+    if (!folder)
+        return report;
+    report.connected = true;
+
+    ComPtr<IRegisteredTask> task;
+    report.getError = folder->GetTask(Bstr(target.taskName.c_str()), &task);
+    if (FAILED(report.getError) || !task)
+        return report;
+    report.exists = true;
+
+    VARIANT_BOOL enabled = VARIANT_FALSE;
+    if (SUCCEEDED(task->get_Enabled(&enabled)))
+        report.enabled = enabled != VARIANT_FALSE;
+    task->get_State(&report.state);
+    DATE lastRun = 0;
+    if (SUCCEEDED(task->get_LastRunTime(&lastRun)))
+        report.lastRunAt = formatTaskDate(lastRun);
+    task->get_LastTaskResult(&report.lastResult);
+    task->get_NumberOfMissedRuns(&report.missedRuns);
+
+    ComPtr<ITaskDefinition> definition;
+    if (FAILED(task->get_Definition(&definition)) || !definition)
+        return report;
+
+    ComPtr<IActionCollection> actions;
+    ComPtr<IAction> action;
+    ComPtr<IExecAction> exec;
+    Bstr path;
+    if (SUCCEEDED(definition->get_Actions(&actions)) && actions && SUCCEEDED(actions->get_Item(1, &action)) && action
+        && SUCCEEDED(action.As(&exec)) && SUCCEEDED(exec->get_Path(path.out())) && path)
+        report.path = stripTaskPathQuotes(std::wstring_view(path));
+
+    const CurrentUser me = currentUserInfo();
+    ComPtr<IPrincipal> principal;
+    if (SUCCEEDED(definition->get_Principal(&principal)) && principal) {
+        TASK_RUNLEVEL_TYPE level = TASK_RUNLEVEL_LUA;
+        if (SUCCEEDED(principal->get_RunLevel(&level)))
+            report.elevated = level == TASK_RUNLEVEL_HIGHEST;
+        Bstr principalUser;
+        if (SUCCEEDED(principal->get_UserId(principalUser.out())) && principalUser)
+            report.principalMatches = userMatchesCurrent(me, std::wstring_view(principalUser));
+    }
+
+    ComPtr<ITaskSettings> settings;
+    if (SUCCEEDED(definition->get_Settings(&settings)) && settings) {
+        VARIANT_BOOL onBatteries = VARIANT_FALSE;
+        if (SUCCEEDED(settings->get_DisallowStartIfOnBatteries(&onBatteries)))
+            report.disallowOnBatteries = onBatteries != VARIANT_FALSE;
+    }
+
+    ComPtr<ITriggerCollection> triggers;
+    long count = 0;
+    if (SUCCEEDED(definition->get_Triggers(&triggers)) && triggers && SUCCEEDED(triggers->get_Count(&count))) {
+        for (long i = 1; i <= count; ++i) {
+            ComPtr<ITrigger> trigger;
+            TASK_TRIGGER_TYPE2 type = TASK_TRIGGER_EVENT;
+            if (FAILED(triggers->get_Item(i, &trigger)) || !trigger || FAILED(trigger->get_Type(&type))
+                || type != TASK_TRIGGER_LOGON)
+                continue;
+            ++report.logonTriggerCount;
+            VARIANT_BOOL trigEnabled = VARIANT_FALSE;
+            const bool isOn = SUCCEEDED(trigger->get_Enabled(&trigEnabled)) && trigEnabled != VARIANT_FALSE;
+            if (!isOn)
+                continue;
+            report.hasEnabledLogonTrigger = true;
+            ComPtr<ILogonTrigger> logon;
+            Bstr trigUser;
+            std::wstring_view trigUserView;
+            if (SUCCEEDED(trigger.As(&logon)) && logon && SUCCEEDED(logon->get_UserId(trigUser.out())) && trigUser)
+                trigUserView = trimSpaces(std::wstring_view(trigUser));
+            if (trigUserView.empty()) {
+                report.logonTriggerAnyUser = true;
+                report.logonTriggerMatchesUser = true;
+            } else if (userMatchesCurrent(me, trigUserView)) {
+                report.logonTriggerMatchesUser = true;
+            }
+        }
+    }
+    return report;
 }
 
 // The autostart task as registered: the program it starts, and whether it
-// starts it elevated. Nothing without an enabled task (or one that cannot
-// be read: another user's, registered by the installer of old).
+// starts it elevated. Nothing without an enabled task whose LogonTrigger is
+// enabled and matches the current user (or one that cannot be read: another
+// user's, registered by the installer of old).
 struct Task {
     std::wstring path;
     bool elevated = false;
@@ -1786,26 +2135,10 @@ struct Task {
 
 std::optional<Task> readTask()
 {
-    const ComScope com;
-    ComPtr<ITaskService> service;
-    const ComPtr<ITaskFolder> folder = taskFolder(service);
-    ComPtr<IRegisteredTask> task;
-    VARIANT_BOOL enabled = VARIANT_FALSE;
-    ComPtr<ITaskDefinition> definition;
-    ComPtr<IActionCollection> actions;
-    ComPtr<IAction> action;
-    ComPtr<IExecAction> exec;
-    ComPtr<IPrincipal> principal;
-    TASK_RUNLEVEL_TYPE level = TASK_RUNLEVEL_LUA;
-    Bstr path;
-    if (!folder || FAILED(folder->GetTask(Bstr(kTaskName), &task)) || FAILED(task->get_Enabled(&enabled)) || !enabled
-        || FAILED(task->get_Definition(&definition)) || FAILED(definition->get_Actions(&actions))
-        || FAILED(actions->get_Item(1, &action)) || FAILED(action.As(&exec)) || FAILED(exec->get_Path(path.out()))
-        || !path)
+    const TaskReport report = inspectTask();
+    if (!report.isEffective())
         return std::nullopt;
-    if (SUCCEEDED(definition->get_Principal(&principal)) && principal)
-        principal->get_RunLevel(&level);
-    return Task {std::wstring(path), level == TASK_RUNLEVEL_HIGHEST};
+    return Task {report.path, report.elevated};
 }
 
 std::optional<std::wstring> taskPath()
@@ -1852,6 +2185,106 @@ bool queryEnabled()
     return enabled;
 }
 
+struct WriteResult {
+    bool ok = false;
+    const char* stage = "ok";
+    HRESULT hr = S_OK;
+};
+
+// False when the task could not be registered (enabled) or removed.
+WriteResult writeTask(bool enabled)
+{
+    const ActiveTarget target = activeTarget();
+    const ComScope com;
+    removeRunKey();
+    ComPtr<ITaskService> service;
+    HRESULT hr = S_OK;
+    const ComPtr<ITaskFolder> folder = taskFolder(service, &hr);
+    if (!folder) {
+        qWarning("WinShun: cannot connect to Task Scheduler (0x%08lx)", static_cast<unsigned long>(hr));
+        return {false, "connect", hr};
+    }
+    if (!enabled) {
+        // Refused (E_ACCESSDENIED) for a task that starts Win顺 elevated to a
+        // process with normal rights (removeAsAdministrator), and for another
+        // user's; none at all is fine.
+        hr = folder->DeleteTask(Bstr(target.taskName.c_str()), 0);
+        if (FAILED(hr) && hr != HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)) {
+            qWarning("WinShun: cannot remove the autostart task (0x%08lx)", static_cast<unsigned long>(hr));
+            return {false, "delete", hr};
+        }
+        return {true, "delete", S_OK};
+    }
+
+    const CurrentUser me = currentUserInfo();
+    // Prefer the immutable SID from the current token: Task Scheduler resolves
+    // it through LSA to the authoritative account even if USERDOMAIN/USERNAME
+    // environment variables are stale or on Microsoft/Entra ID accounts.
+    const std::wstring user = !me.sidString.empty() ? me.sidString : me.samName;
+    // Asked for by a process without administrator rights, the highest level
+    // would be refused outright: the task is written with normal rights
+    // instead, so that there is one, and the copy that runs elevated raises
+    // it when it next starts (App::reconcileAutostart).
+    const bool highest = g_elevated && integrity::processElevated();
+    const std::wstring exe = exePath();
+    const std::wstring dir = exeFolder(exe);
+    ComPtr<ITaskDefinition> definition;
+    ComPtr<IPrincipal> principal;
+    ComPtr<ITriggerCollection> triggers;
+    ComPtr<ITrigger> trigger;
+    ComPtr<ILogonTrigger> logon;
+    ComPtr<IActionCollection> actions;
+    ComPtr<IAction> action;
+    ComPtr<IExecAction> exec;
+    auto fail = [&](const char* stage, HRESULT code) -> WriteResult {
+        qWarning("WinShun: cannot prepare the autostart task at %s (0x%08lx)", stage, static_cast<unsigned long>(code));
+        return {false, stage, code};
+    };
+    if (FAILED(hr = service->NewTask(0, &definition)))
+        return fail("new_task", hr);
+    if (FAILED(hr = definition->get_Principal(&principal))
+        || FAILED(hr = principal->put_LogonType(TASK_LOGON_INTERACTIVE_TOKEN))
+        || FAILED(hr = principal->put_RunLevel(highest ? TASK_RUNLEVEL_HIGHEST : TASK_RUNLEVEL_LUA)))
+        return fail("principal", hr);
+    if (FAILED(hr = definition->get_Triggers(&triggers)) || FAILED(hr = triggers->Create(TASK_TRIGGER_LOGON, &trigger))
+        || FAILED(hr = trigger.As(&logon)) || FAILED(hr = logon->put_UserId(Bstr(user.c_str()))))
+        return fail("trigger", hr);
+    if (FAILED(hr = definition->get_Actions(&actions)) || FAILED(hr = actions->Create(TASK_ACTION_EXEC, &action))
+        || FAILED(hr = action.As(&exec)) || FAILED(hr = exec->put_Path(Bstr(exe.c_str())))
+        || FAILED(hr = exec->put_Arguments(Bstr(L"--background"))))
+        return fail("action", hr);
+    if (!dir.empty())
+        exec->put_WorkingDirectory(Bstr(dir.c_str()));
+    ComPtr<IRegistrationInfo> info;
+    if (SUCCEEDED(definition->get_RegistrationInfo(&info)))
+        info->put_Description(Bstr(L"Win顺：登录后在后台启动"));
+    ComPtr<ITaskSettings> settings;
+    if (SUCCEEDED(definition->get_Settings(&settings))) {
+        settings->put_DisallowStartIfOnBatteries(VARIANT_FALSE);
+        settings->put_StopIfGoingOnBatteries(VARIANT_FALSE);
+        settings->put_ExecutionTimeLimit(Bstr(L"PT0S")); // no time limit: it stays in the tray
+        settings->put_Priority(4); // normal; tasks default to below normal
+        settings->put_MultipleInstances(TASK_INSTANCES_IGNORE_NEW);
+    }
+
+    VARIANT userId {};
+    userId.vt = VT_BSTR;
+    userId.bstrVal = ::SysAllocString(user.c_str());
+    VARIANT none {};
+    ComPtr<IRegisteredTask> registered;
+    hr = folder->RegisterTaskDefinition(Bstr(target.taskName.c_str()), definition.Get(), TASK_CREATE_OR_UPDATE, userId,
+        none, TASK_LOGON_INTERACTIVE_TOKEN, none, &registered);
+    ::VariantClear(&userId);
+    // Refused to a process that is not elevated when it asks for the highest
+    // level (E_ACCESSDENIED), and for a task another user registered.
+    if (FAILED(hr)) {
+        qWarning("WinShun: cannot register the autostart task (%s, 0x%08lx)", highest ? "elevated" : "normal rights",
+            static_cast<unsigned long>(hr));
+        return {false, "register", hr};
+    }
+    return {true, "register", S_OK};
+}
+
 } // namespace
 
 bool isEnabled()
@@ -1882,7 +2315,26 @@ bool isSetUp()
 
 void adoptIfOrphaned()
 {
-    const std::optional<std::wstring> path = startupPath();
+    const TaskReport report = inspectTask();
+    // If this user's own enabled task for this copy has an enabled LogonTrigger
+    // whose UserId went stale (e.g. the computer or account was renamed after
+    // registration), rewrite it so logon triggers fire again. Never touch a
+    // disabled task or disabled trigger, and never downgrade a HIGHEST task
+    // from an unelevated process.
+    if (report.exists && report.enabled && startsThisCopy(report.path) && report.principalMatches
+        && report.hasEnabledLogonTrigger && !report.logonTriggerMatchesUser
+        && (!report.elevated || integrity::processElevated())) {
+        const WriteResult repaired = writeTask(true);
+        qWarning("WinShun: repaired autostart logon trigger after user or computer name change (ok=%d, 0x%08lx)",
+            repaired.ok ? 1 : 0, static_cast<unsigned long>(repaired.hr));
+        diagnostics::record(u"autostart-repaired"_s,
+            {{u"reason"_s, u"stale-trigger-user"_s}, {u"ok"_s, repaired.ok},
+                {u"stage"_s, QString::fromLatin1(repaired.stage)}, {u"error"_s, hexHr(repaired.hr)}});
+        queryEnabled();
+        return;
+    }
+
+    const std::optional<std::wstring> path = report.isEffective() ? std::optional(report.path) : runValuePath();
     if (path && !startsThisCopy(path) && ::GetFileAttributesW(path->c_str()) == INVALID_FILE_ATTRIBUTES)
         setEnabled(true);
     else
@@ -1907,110 +2359,53 @@ std::optional<bool> taskElevated()
     return task->elevated;
 }
 
-namespace {
-
-// False when the task could not be registered (enabled) or removed.
-bool writeTask(bool enabled)
-{
-    const ComScope com;
-    removeRunKey();
-    ComPtr<ITaskService> service;
-    const ComPtr<ITaskFolder> folder = taskFolder(service);
-    if (!folder)
-        return false;
-    if (!enabled) {
-        // Refused (E_ACCESSDENIED) for a task that starts Win顺 elevated to a
-        // process with normal rights (removeAsAdministrator), and for another
-        // user's; none at all is fine.
-        const HRESULT hr = folder->DeleteTask(Bstr(kTaskName), 0);
-        if (FAILED(hr) && hr != HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)) {
-            qWarning("WinShun: cannot remove the autostart task (0x%08lx)", static_cast<unsigned long>(hr));
-            return false;
-        }
-        return true;
-    }
-
-    const std::wstring user = currentUser();
-    // Asked for by a process without administrator rights, the highest level
-    // would be refused outright: the task is written with normal rights
-    // instead, so that there is one, and the copy that runs elevated raises
-    // it when it next starts (App::reconcileAutostart).
-    const bool highest = g_elevated && integrity::processElevated();
-    ComPtr<ITaskDefinition> definition;
-    ComPtr<IPrincipal> principal;
-    ComPtr<ITriggerCollection> triggers;
-    ComPtr<ITrigger> trigger;
-    ComPtr<ILogonTrigger> logon;
-    ComPtr<IActionCollection> actions;
-    ComPtr<IAction> action;
-    ComPtr<IExecAction> exec;
-    if (FAILED(service->NewTask(0, &definition)) || FAILED(definition->get_Principal(&principal))
-        || FAILED(principal->put_LogonType(TASK_LOGON_INTERACTIVE_TOKEN))
-        || FAILED(principal->put_RunLevel(highest ? TASK_RUNLEVEL_HIGHEST : TASK_RUNLEVEL_LUA))
-        || FAILED(definition->get_Triggers(&triggers)) || FAILED(triggers->Create(TASK_TRIGGER_LOGON, &trigger))
-        || FAILED(trigger.As(&logon)) || FAILED(logon->put_UserId(Bstr(user.c_str())))
-        || FAILED(definition->get_Actions(&actions)) || FAILED(actions->Create(TASK_ACTION_EXEC, &action))
-        || FAILED(action.As(&exec)) || FAILED(exec->put_Path(Bstr(exePath().c_str())))
-        || FAILED(exec->put_Arguments(Bstr(L"--background"))))
-        return false;
-    ComPtr<IRegistrationInfo> info;
-    if (SUCCEEDED(definition->get_RegistrationInfo(&info)))
-        info->put_Description(Bstr(L"Win顺：登录后在后台启动"));
-    ComPtr<ITaskSettings> settings;
-    if (SUCCEEDED(definition->get_Settings(&settings))) {
-        settings->put_DisallowStartIfOnBatteries(VARIANT_FALSE);
-        settings->put_StopIfGoingOnBatteries(VARIANT_FALSE);
-        settings->put_ExecutionTimeLimit(Bstr(L"PT0S")); // no time limit: it stays in the tray
-        settings->put_Priority(4); // normal; tasks default to below normal
-        settings->put_MultipleInstances(TASK_INSTANCES_IGNORE_NEW);
-    }
-
-    VARIANT userId {};
-    userId.vt = VT_BSTR;
-    userId.bstrVal = ::SysAllocString(user.c_str());
-    VARIANT none {};
-    ComPtr<IRegisteredTask> registered;
-    const HRESULT hr = folder->RegisterTaskDefinition(Bstr(kTaskName), definition.Get(), TASK_CREATE_OR_UPDATE, userId,
-        none, TASK_LOGON_INTERACTIVE_TOKEN, none, &registered);
-    ::VariantClear(&userId);
-    // Refused to a process that is not elevated when it asks for the highest
-    // level (E_ACCESSDENIED), and for a task another user registered.
-    if (FAILED(hr))
-        qWarning("WinShun: cannot register the autostart task (%s, 0x%08lx)", highest ? "elevated" : "normal rights",
-            static_cast<unsigned long>(hr));
-    return SUCCEEDED(hr);
-}
-
-} // namespace
-
 void setEnabled(bool enabled)
 {
     ++g_changes;
     // Off: both go. On: the task, and the Run value only when the task cannot be had.
+    WriteResult taskRes;
+    bool runOk = true;
+    DWORD runErr = ERROR_SUCCESS;
+    QString mechanism = u"none"_s;
     if (!enabled) {
-        writeTask(false);
-        writeRunValue(false);
-    } else if (writeTask(true) || startsThisCopy(taskPath())) {
-        // Refused over this copy's task that starts it elevated (GitHub #67):
-        // that one starts it already, a Run value would start it twice.
-        writeRunValue(false);
+        taskRes = writeTask(false);
+        runOk = writeRunValue(false, &runErr);
     } else {
-        qWarning("WinShun: autostart through the Run key instead");
-        writeRunValue(true);
+        taskRes = writeTask(true);
+        if (taskRes.ok || startsThisCopy(taskPath())) {
+            // Refused over this copy's task that starts it elevated (GitHub #67):
+            // that one starts it already, a Run value would start it twice.
+            runOk = writeRunValue(false, &runErr);
+            mechanism = u"task"_s;
+        } else {
+            qWarning("WinShun: autostart through the Run key instead");
+            runOk = writeRunValue(true, &runErr);
+            mechanism = runOk ? u"run"_s : u"none"_s;
+            if (!runOk)
+                qWarning("WinShun: cannot write Run autostart value (error %lu)", static_cast<unsigned long>(runErr));
+        }
     }
-    queryEnabled(); // what the task says now, written or not
+    const bool result = queryEnabled(); // what the task says now, written or not
+    QJsonObject payload {{u"wanted"_s, enabled}, {u"result"_s, result}, {u"mechanism"_s, mechanism},
+        {u"task_ok"_s, taskRes.ok}, {u"task_stage"_s, QString::fromLatin1(taskRes.stage)},
+        {u"task_error"_s, hexHr(taskRes.hr)}, {u"run_ok"_s, runOk}};
+    if (runErr != ERROR_SUCCESS)
+        payload[u"run_error"_s] = static_cast<qint64>(runErr);
+    diagnostics::record(u"autostart-change"_s, payload);
 }
 
 bool removeIfThisCopy()
 {
     ++g_changes;
     bool removed = false;
-    if (startsThisCopy(taskPath())) {
-        removed = writeTask(false);
+    const TaskReport report = inspectTask();
+    if (report.exists && !report.path.empty() && startsThisCopy(report.path)) {
+        removed = writeTask(false).ok;
         if (removed)
             writeRunValue(false);
     }
-    if (startsThisCopy(runValuePath())) {
+    const ActiveTarget target = activeTarget();
+    if (startsThisCopy(rawRunValuePath(target))) {
         writeRunValue(false);
         removed = true;
     }
@@ -2029,11 +2424,12 @@ bool otherCopyStarts()
 
 void removeAsAdministrator(std::function<void(bool)> done)
 {
+    const ActiveTarget target = activeTarget();
     wchar_t system[MAX_PATH] {};
     ::GetSystemDirectoryW(system, MAX_PATH);
     ++g_changes;
     shell::runElevated(
-        std::wstring(system) + L"\\schtasks.exe", L"/Delete /TN " + std::wstring(kTaskName) + L" /F",
+        std::wstring(system) + L"\\schtasks.exe", L"/Delete /TN " + target.taskName + L" /F",
         [done = std::move(done)](std::optional<unsigned long> code) {
             queryEnabled(); // what the task says now
             done(code.has_value());
@@ -2058,6 +2454,63 @@ void migrateFromQuickFind()
     }
     if (wasEnabled)
         setEnabled(true); // also removes the Run-key value
+}
+
+QJsonObject diagnosticStatus()
+{
+    const ActiveTarget target = activeTarget();
+    const std::wstring exe = exePath();
+    const TaskReport report = inspectTask();
+    const bool taskStartsThis = !report.path.empty() && startsThisCopy(report.path);
+    const bool taskActive = report.isEffective() && taskStartsThis;
+
+    const std::optional<std::wstring> rawRun = rawRunValuePath(target);
+    const RunApproval approval = readRunApproval(target);
+    const bool runStartsThis = startsThisCopy(rawRun);
+    const bool runActive = runStartsThis && approval.approved;
+
+    QJsonObject taskObj {{u"connected"_s, report.connected}, {u"exists"_s, report.exists}};
+    if (!report.connected)
+        taskObj[u"connect_error"_s] = hexHr(report.connectError);
+    else if (!report.exists && report.getError != HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND))
+        taskObj[u"get_error"_s] = hexHr(report.getError);
+    if (report.exists) {
+        taskObj[u"enabled"_s] = report.enabled;
+        taskObj[u"state"_s] = taskStateName(report.state);
+        taskObj[u"starts_this_copy"_s] = taskStartsThis;
+        taskObj[u"target_exists"_s]
+            = !report.path.empty() && ::GetFileAttributesW(report.path.c_str()) != INVALID_FILE_ATTRIBUTES;
+        taskObj[u"elevated"_s] = report.elevated;
+        taskObj[u"principal_matches"_s] = report.principalMatches;
+        taskObj[u"logon_trigger_count"_s] = report.logonTriggerCount;
+        taskObj[u"logon_trigger_enabled"_s] = report.hasEnabledLogonTrigger;
+        taskObj[u"logon_trigger_matches_user"_s] = report.logonTriggerMatchesUser;
+        taskObj[u"logon_trigger_any_user"_s] = report.logonTriggerAnyUser;
+        taskObj[u"disallow_on_batteries"_s] = report.disallowOnBatteries;
+        if (!report.lastRunAt.isEmpty())
+            taskObj[u"last_run_at"_s] = report.lastRunAt;
+        taskObj[u"last_result"_s] = hexHr(report.lastResult);
+        taskObj[u"missed_runs"_s] = static_cast<int>(report.missedRuns);
+    }
+
+    QJsonObject runObj {{u"exists"_s, rawRun.has_value()}, {u"starts_this_copy"_s, runStartsThis},
+        {u"approved"_s, approval.approved}, {u"approved_value_exists"_s, approval.valueExists}};
+    if (approval.firstByte >= 0)
+        runObj[u"approved_first_byte"_s] = approval.firstByte;
+
+    const QString mechanism = taskActive ? u"task"_s : runActive ? u"run"_s : u"none"_s;
+    return {{u"enabled"_s, taskActive || runActive}, {u"mechanism"_s, mechanism}, {u"want_elevated"_s, g_elevated.load()},
+        {u"run_as_admin_compat"_s, hasRunAsAdminCompat(exe)}, {u"task"_s, taskObj}, {u"run"_s, runObj}};
+}
+
+void setTestTarget(std::optional<TestTarget> target)
+{
+    {
+        const std::lock_guard lock(g_testTargetMutex);
+        g_testTarget = std::move(target);
+    }
+    ++g_changes;
+    g_enabled = -1;
 }
 
 } // namespace autostart

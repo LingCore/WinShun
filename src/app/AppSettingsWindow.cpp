@@ -1103,6 +1103,8 @@ void App::exportDiagnostics(std::function<void(const QString&)> done)
             // Who may refuse to start Win顺's programs (a plugin's "错误 5").
             context[u"security"_s] = QJsonObject {{u"products"_s, diagnostics::securityProducts()},
                 {u"blocks"_s, diagnostics::programBlocks()}};
+            // Autostart task, Run key, StartupApproved and RUNASADMIN state (no user names or personal paths).
+            context[u"autostart"_s] = autostart::diagnosticStatus();
             // Office / PDF preview handlers registered on this PC and recent failures (GitHub #764).
             context[u"preview"_s] = FilePreview::diagnosticStatus();
             exported = diagnostics::exportArchive(*log, dataFolder, serviceFolder, std::move(context));

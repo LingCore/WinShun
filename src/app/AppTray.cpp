@@ -444,6 +444,10 @@ void App::setAutostart(bool on)
                 Qt::QueuedConnection);
         });
     }
+    if (on && !autostart::isEnabled()) {
+        m_messages->showNotification(tr("开机自启没有开启"),
+            tr("Windows 或安全软件拦下了启动项设置。请检查安全软件的启动项防护；如仍无法开启，可在 设置 › 常规 › 诊断日志 导出 WinShun-diagnostics.zip 发给开发者。"));
+    }
     showAutostart(); // what it is now, written or not
 }
 

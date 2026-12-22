@@ -15492,6 +15492,14 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>It ran as administrator before the update and now runs with normal rights. Click here to restart it as administrator; Windows will ask you to confirm once.</translation>
     </message>
     <message>
+        <source>开机自启没有开启</source>
+        <translation>Start with Windows could not be turned on</translation>
+    </message>
+    <message>
+        <source>Windows 或安全软件拦下了启动项设置。请检查安全软件的启动项防护；如仍无法开启，可在 设置 › 常规 › 诊断日志 导出 WinShun-diagnostics.zip 发给开发者。</source>
+        <translation>Windows or security software blocked the startup entry. Check your security software&apos;s startup protection; if it still will not turn on, export WinShun-diagnostics.zip from Settings › General › Diagnostics log and send it to the developer.</translation>
+    </message>
+    <message>
         <source>开机自启没有关闭</source>
         <translation>Start with Windows is still on</translation>
     </message>

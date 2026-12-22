@@ -15531,6 +15531,14 @@
         <translation>До обновления оно запускалось от имени администратора, теперь — обычное. Нажмите здесь, чтобы перезапустить от имени администратора; Windows попросит подтвердить один раз.</translation>
     </message>
     <message>
+        <source>开机自启没有开启</source>
+        <translation>Не удалось включить автозапуск</translation>
+    </message>
+    <message>
+        <source>Windows 或安全软件拦下了启动项设置。请检查安全软件的启动项防护；如仍无法开启，可在 设置 › 常规 › 诊断日志 导出 WinShun-diagnostics.zip 发给开发者。</source>
+        <translation>Windows или защитная программа заблокировали запись автозапуска. Проверьте защиту автозагрузки; если включить всё равно не удаётся, экспортируйте WinShun-diagnostics.zip в Настройки › Общие › Журнал диагностики и отправьте разработчику.</translation>
+    </message>
+    <message>
         <source>开机自启没有关闭</source>
         <translation>Автозапуск при входе в систему не отключен</translation>
     </message>

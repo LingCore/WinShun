@@ -740,6 +740,15 @@ winshun_test(tst_switchplugin
 # the registry writes, in HKCU redirected to a scratch key (never the real one).
 winshun_test(tst_winkeys SOURCES app/platform/WinV.cpp app/platform/Integrity.cpp INCLUDES app/platform LIBRARIES wscore advapi32)
 
+# Autostart task, LogonTrigger checks, StartupApproved\Run and diagnostics
+# (platform/Shell.cpp): tested against a temporary task name and scratch HKCU
+# keys, never touching the user's real WinShun autostart entries.
+winshun_test(tst_autostart
+    SOURCES app/platform/Shell.cpp app/platform/FileManagers.cpp app/platform/IniStore.cpp
+            app/platform/FolderViewHit.cpp app/platform/Integrity.cpp
+    INCLUDES app
+    LIBRARIES wscore Qt6::Gui ole32 oleaut32 oleacc shell32 shlwapi user32 advapi32 taskschd userenv)
+
 # Explorer's 贴到屏幕（Win顺）(src/app/platform/ShellMenu): a verb for each
 # picture extension, earlier versions' taken away, nothing empty left behind.
 # In a scratch key that stands in for HKCU; with the stub beside the test, as

@@ -24,6 +24,8 @@ constexpr wchar_t kClassName[] = L"WinShun.MessageWindow";
 constexpr UINT kTrayMessage = WM_APP + 1;
 constexpr UINT kTrayId = 1;
 constexpr UINT_PTR kHeldTimer = 1; // a plugin's notification held back: time to look again (showHeld)
+constexpr UINT_PTR kTrayRetryTimer = 2; // Shell_NotifyIconW(NIM_ADD) failed at logon before Explorer was ready
+constexpr UINT kTrayRetryDelaysMs[] = {1000, 2000, 4000, 8000, 15000};
 constexpr ULONG_PTR kCopyDataTag = 0x5753484E; // "WSHN"
 // The window Explorer's "search here" reaches (WinShunSearch.exe, src/stub).
 constexpr wchar_t kSearchHereClass[] = L"WinShun.SearchHere";
@@ -180,7 +182,13 @@ MessageWindow::~MessageWindow()
 void MessageWindow::showTrayIcon(const QString& tooltip)
 {
     m_tooltip = tooltip;
-    addTrayIcon();
+    m_trayRetryCount = 0;
+    if (!addTrayIcon()) {
+        const DWORD error = ::GetLastError();
+        qWarning("WinShun: Shell_NotifyIconW(NIM_ADD) failed (error %lu); will retry", static_cast<unsigned long>(error));
+        if (m_hwnd)
+            ::SetTimer(m_hwnd, kTrayRetryTimer, kTrayRetryDelaysMs[0], nullptr);
+    }
 }
 
 void MessageWindow::setTrayTooltip(const QString& tooltip)
@@ -209,6 +217,9 @@ bool MessageWindow::addTrayIcon()
     copyTruncated(nid.szTip, std::size(nid.szTip), m_tooltip);
     m_trayVisible = ::Shell_NotifyIconW(NIM_ADD, &nid);
     if (m_trayVisible) {
+        if (m_hwnd)
+            ::KillTimer(m_hwnd, kTrayRetryTimer);
+        m_trayRetryCount = 0;
         nid.uVersion = NOTIFYICON_VERSION_4;
         ::Shell_NotifyIconW(NIM_SETVERSION, &nid);
     }
@@ -217,6 +228,9 @@ bool MessageWindow::addTrayIcon()
 
 void MessageWindow::removeTrayIcon()
 {
+    if (m_hwnd)
+        ::KillTimer(m_hwnd, kTrayRetryTimer);
+    m_trayRetryCount = 0;
     if (!m_trayVisible)
         return;
     NOTIFYICONDATAW nid {sizeof(NOTIFYICONDATAW)};
@@ -548,7 +562,9 @@ LRESULT MessageWindow::handle(UINT msg, WPARAM wParam, LPARAM lParam)
         m_turns.clear(); // the notifications went with the old taskbar
         m_onNotificationClick = nullptr;
         dropHeld();
-        addTrayIcon();
+        m_trayRetryCount = 0;
+        if (!addTrayIcon() && m_hwnd)
+            ::SetTimer(m_hwnd, kTrayRetryTimer, kTrayRetryDelaysMs[0], nullptr);
         if (m_callbacks.shellRestarted)
             m_callbacks.shellRestarted();
         return 0;
@@ -558,6 +574,18 @@ LRESULT MessageWindow::handle(UINT msg, WPARAM wParam, LPARAM lParam)
         if (wParam == kHeldTimer) {
             ::KillTimer(m_hwnd, kHeldTimer);
             showHeld(); // Win顺's own has gone by now, its end told or not
+            return 0;
+        }
+        if (wParam == kTrayRetryTimer) {
+            ::KillTimer(m_hwnd, kTrayRetryTimer);
+            if (!m_trayVisible && !addTrayIcon()) {
+                ++m_trayRetryCount;
+                if (m_trayRetryCount < static_cast<int>(std::size(kTrayRetryDelaysMs)))
+                    ::SetTimer(m_hwnd, kTrayRetryTimer, kTrayRetryDelaysMs[m_trayRetryCount], nullptr);
+                else
+                    qWarning("WinShun: tray icon still unavailable after %d retries (error %lu)", m_trayRetryCount,
+                        static_cast<unsigned long>(::GetLastError()));
+            }
             return 0;
         }
         return ::DefWindowProcW(m_hwnd, msg, wParam, lParam);
