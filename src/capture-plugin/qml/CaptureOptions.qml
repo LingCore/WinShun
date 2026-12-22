@@ -366,7 +366,7 @@ Column {
         group: 0
         content: Component {
             GroupPage {
-                recordingHotkey: hotkeyRecorder.recording || pinCaptureHotkeyRow.recording || copyCaptureHotkeyRow.recording || ocrHotkeyRow.recording || ocrTableHotkeyRow.recording || translateHotkeyRow.recording
+                recordingHotkey: hotkeyRecorder.recording || pinCaptureHotkeyRow.recording || copyCaptureHotkeyRow.recording || ocrHotkeyRow.recording || ocrTableHotkeyRow.recording || translateHotkeyRow.recording || presentHotkeyRow.recording
 
                 SettingsSection {
                     page: 0
@@ -545,6 +545,24 @@ Column {
                         hotkey: card.editor.captureTranslateHotkey
                         error: card.editor.captureTranslateHotkeyError
                         onRecorded: (hotkey) => card.editor.captureTranslateHotkey = hotkey
+                    }
+                }
+
+                SettingsSection { // the presenter (#189): nothing of the pins', among whose shortcuts nobody looked for it
+                    page: 0
+                    tab: 0
+                    width: parent.width
+                    title: qsTr("演示 / 白板")
+                    glyph: String.fromCharCode(0xE70F) // Edit
+
+                    HotkeyRow {
+                        id: presentHotkeyRow
+                        objectName: "capturePresentHotkey"
+                        title: qsTr("快捷键")
+                        description: qsTr("在屏幕上直接画、用激光笔指，W/K 切白板黑板，Esc 让鼠标去操作下面的程序；画的时候再按一次结束。录屏或共享时请选显示器采集或共享整个屏幕")
+                        hotkey: card.editor.capturePresentHotkey
+                        error: card.editor.capturePresentHotkeyError
+                        onRecorded: (hotkey) => card.editor.capturePresentHotkey = hotkey
                     }
                 }
 
@@ -1115,7 +1133,7 @@ Column {
 
                     SettingRow { // the delayed capture's seconds
                         title: qsTr("延时截图")
-                        description: qsTr("从托盘菜单“截图 › 其他截图方式”选几秒后截图，或截图时按 D，适合截菜单和悬停提示。再次按截图快捷键或点击倒计时可取消。")
+                        description: qsTr("从托盘菜单“截图 › 其他截图方式”选几秒后截图，或截图时按 Ctrl+Shift+D，适合截菜单和悬停提示。再次按截图快捷键或点击倒计时可取消。")
 
                         ScopeTabs {
                             objectName: "captureDelayTabs"
@@ -1214,7 +1232,7 @@ Column {
         group: 4
         content: Component {
             GroupPage {
-                recordingHotkey: lastPinHotkeyRow.recording || pinsHotkeyRow.recording || pinGroupHotkeyRow.recording || restoreHotkeyRow.recording || presentHotkeyRow.recording
+                recordingHotkey: lastPinHotkeyRow.recording || pinsHotkeyRow.recording || pinGroupHotkeyRow.recording || restoreHotkeyRow.recording
 
                 SettingsSection {
                     page: 0
@@ -1475,15 +1493,6 @@ Column {
                         hotkey: card.editor.capturePinsRestoreHotkey
                         error: card.editor.capturePinsRestoreHotkeyError
                         onRecorded: (hotkey) => card.editor.capturePinsRestoreHotkey = hotkey
-                    }
-                    HotkeyRow { // the presenter (#189)
-                        id: presentHotkeyRow
-                        objectName: "capturePresentHotkey"
-                        title: qsTr("演示 / 白板的快捷键")
-                        description: qsTr("在屏幕上直接画、用激光笔指，W/K 切白板黑板，Esc 让鼠标去操作下面的程序；画的时候再按一次结束。录屏或共享时请选显示器采集或共享整个屏幕")
-                        hotkey: card.editor.capturePresentHotkey
-                        error: card.editor.capturePresentHotkeyError
-                        onRecorded: (hotkey) => card.editor.capturePresentHotkey = hotkey
                     }
                 }
 
