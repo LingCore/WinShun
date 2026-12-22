@@ -2152,7 +2152,7 @@ private:
     int m_tabBeforePreview = 1; // the details' tab Alt+P left for 预览 (匹配 at first): Alt+P again goes back
     void setPreviewWanted(bool on);
     bool m_switchPageTold = false; // "要打开设置页：Ctrl+Enter", said once for good (state.ini)
-    // A file opened, unpinned, and with which words: back soon with the same,
+    // A file or its folder opened, unpinned, and with which words: back soon with the same,
     // the footer says what pinning is for (tellPinHint), kPinHints times at
     // most (state.ini).
     static constexpr int kPinHints = 2;
@@ -2161,6 +2161,7 @@ private:
     QString m_openedWords; // the words searched for as the rows tagged 已打开 were opened (markOpened)
     int m_pinHintsTold = kPinHints;
     void setPinHintsTold(int told);
+    void leftToLook(); // starts that minute
     void tellPinHint();
     // The box expanded with Ctrl+E or its button, though the shortcut that
     // opened it could do that (and does not yet): the footer says so with a

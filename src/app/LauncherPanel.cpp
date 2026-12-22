@@ -199,7 +199,15 @@ void Launcher::setPinHintsTold(int told)
         ini::Store::of(m_stateFile).setValue(u"Hints/PinAfterOpen"_s, told);
 }
 
-// A file opened from here, and here again within the minute with the same
+void Launcher::leftToLook()
+{
+    if (m_pinned)
+        return;
+    m_lookedAt.start();
+    m_lookedQuery = m_query;
+}
+
+// A file opened from here, or the folder it is in, and here again within the minute with the same
 // words still typed: going through the results one after another, the box
 // closing each time. That is what pinning is for, and Ctrl+T is not found by
 // itself; said in the footer, kPinHints times at most, never once it was pinned.
