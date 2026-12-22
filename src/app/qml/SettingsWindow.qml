@@ -338,8 +338,7 @@ Window {
         revealAfterFrame = ""
         scrollAfterFrame = null
         scrollToBottomAfterFrame = false
-        fadeOut.stop()
-        snapshot.source = ""
+        oldLook.drop()
         pluginGridY = 0
         galleryGridY = 0
         navFlick.contentY = 0
@@ -1753,20 +1752,6 @@ Window {
 
     function navItemAt(index) {
         return index === gleaningPage ? gleaningNav : navItems.itemAt(index)?.item ?? null
-    }
-
-    // Theme and language change everything at once; the old look fades out
-    // over the new one instead of snapping.
-    function changeAppearance(change) {
-        if (!SystemTheme.animations || !window.visible || fadeOut.running) {
-            change()
-            return
-        }
-        window.contentItem.grabToImage(result => {
-            snapshot.source = result.url
-            change()
-            fadeOut.restart()
-        })
     }
 
     onVisibleChanged: {
@@ -3787,7 +3772,7 @@ Window {
                                 mode: modelData
                                 label: themeCards.labels[index]
                                 selected: window.editor.theme === modelData
-                                onActivated: if (!selected) window.changeAppearance(() => window.editor.theme = modelData)
+                                onActivated: if (!selected) oldLook.change(() => window.editor.theme = modelData)
                                 Keys.onLeftPressed: themeRepeater.itemAt(Math.max(0, index - 1)).forceActiveFocus()
                                 Keys.onRightPressed: themeRepeater.itemAt(Math.min(2, index + 1)).forceActiveFocus()
                             }
@@ -3824,7 +3809,7 @@ Window {
                                 look: Theme.lookFor(modelData)
                                 label: styleCards.labels[index]
                                 selected: window.editor.uiStyle === modelData
-                                onActivated: if (!selected) window.changeAppearance(() => window.editor.uiStyle = modelData)
+                                onActivated: if (!selected) oldLook.change(() => window.editor.uiStyle = modelData)
                                 Keys.onLeftPressed: styleRepeater.itemAt(Math.max(0, index - 1)).forceActiveFocus()
                                 Keys.onRightPressed: styleRepeater.itemAt(Math.min(styleCards.styles.length - 1, index + 1)).forceActiveFocus()
                                 Keys.onUpPressed: styleRepeater.itemAt(Math.max(0, index - styleCards.columns)).forceActiveFocus()
@@ -3845,7 +3830,7 @@ Window {
                     ToggleSwitch {
                         dpr: window.dpr; objectName: "seasonalThemeToggle"
                         checked: window.editor.seasonalTheme !== "off"
-                        onToggled: (on) => window.changeAppearance(() => window.editor.seasonalTheme = on ? "auto" : "off")
+                        onToggled: (on) => oldLook.change(() => window.editor.seasonalTheme = on ? "auto" : "off")
                     }
                 }
                 SettingRow {
@@ -3859,7 +3844,7 @@ Window {
                     ToggleSwitch {
                         dpr: window.dpr; objectName: "seasonalFullThemeToggle"
                         checked: window.editor.seasonalFullTheme
-                        onToggled: (on) => window.changeAppearance(() => window.editor.seasonalFullTheme = on)
+                        onToggled: (on) => oldLook.change(() => window.editor.seasonalFullTheme = on)
                     }
                 }
 
@@ -4263,7 +4248,7 @@ Window {
                         current: Math.max(0, window.languages.indexOf(window.editor.language))
                         onActivated: (index) => {
                             if (index !== current)
-                                window.changeAppearance(() => window.editor.language = window.languages[index])
+                                oldLook.change(() => window.editor.language = window.languages[index])
                         }
                     }
                 }
@@ -10467,24 +10452,11 @@ Window {
         Component.onCompleted: window.frame.addPopup(newWorkDialog)
     }
 
-    Image { // the window as it looked before a theme or language change, fading out (see changeAppearance)
-        id: snapshot
+    FadingLook { // the window as it looked before a theme or language change
+        id: oldLook
         z: 2
         anchors.fill: parent
-        visible: fadeOut.running
-        cache: false
-        smooth: true
-
-        NumberAnimation {
-            id: fadeOut
-            target: snapshot
-            property: "opacity"
-            from: 1
-            to: 0
-            duration: 260
-            easing.type: Easing.InOutQuad
-            onFinished: snapshot.source = "" // the picture's memory
-        }
+        content: window.contentItem
     }
 
     UiSizeToast {

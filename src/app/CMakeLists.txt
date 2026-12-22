@@ -315,6 +315,7 @@ set(qml_files
     qml/DonateMoveDialog.qml
     qml/DonateSideKey.qml
     qml/NewWorkDialog.qml
+    qml/FadingLook.qml
     qml/WorkShortcuts.qml
     qml/SettingsSection.qml
     qml/SettingsSectionLead.qml
