@@ -12,7 +12,10 @@
 #include <QCoreApplication>
 #include <QFont>
 #include <QFontMetricsF>
+#include <QMutex>
 #include <QPainter>
+#include <QScopeGuard>
+#include <QSemaphore>
 #include <QSignalSpy>
 #include <QTest>
 #include <QThread>
@@ -550,6 +553,78 @@ private slots:
         QList<ws::OcrPiece> abandoned;
         QVERIFY(!ocr->readPieces(tall, &abandoned, &error, options));
         QCOMPARE(error, u"stopped by the watchdog"_s);
+    }
+
+    // GitHub #808: a reading nobody waits for any more (the capture copied or
+    // given up, its selection changed, the pin closed, another picture asked
+    // for) stops at its next step. It used to run to its end, its memory and
+    // its processor time spent on words that were then dropped.
+    void unwantedReadingStops()
+    {
+        using namespace ws::capture;
+        QStringList lines;
+        for (int i = 0; i < 120; ++i)
+            lines.append(u"第%1行 文字识别"_s.arg(i));
+        const QImage tall = drawn(lines, 14, Qt::black, Qt::white); // looked at in several strips
+        const QImage wanted = drawn({u"Wanted777"_s}, 24, Qt::black, Qt::white);
+
+        // Held at its first strip until it has been given up.
+        static QSemaphore reached, go;
+        static std::atomic_bool hold;
+        static QMutex mutex;
+        static QStringList steps;
+        ws::PaddleOcr::setTrace([](const QString& step) {
+            {
+                QMutexLocker lock(&mutex);
+                steps.append(step);
+            }
+            if (step.startsWith(u"detect ") && hold.exchange(false)) {
+                reached.release();
+                go.acquire();
+            }
+        });
+        const auto untraced = qScopeGuard([] { ws::PaddleOcr::setTrace(nullptr); });
+
+        CaptureOcr reader;
+        const auto pinClosed = std::make_shared<std::atomic<bool>>(false);
+        const auto noText = [](const QString&, const QString&) {};
+        struct Case {
+            const char* what;
+            std::function<void()> ask;
+            std::function<void()> giveUp;
+        };
+        const Case cases[] {
+            {"the capture is over", [&] { reader.scan(tall, tall.rect(), 1.5, [](const RedactScan&) {}); },
+                [&] { reader.cancelScan(); }},
+            {"another selection", [&] { reader.scan(tall, tall.rect(), 1.5, [](const RedactScan&) {}); },
+                [&] { reader.scan(wanted, wanted.rect(), 1.5, [](const RedactScan&) {}); }},
+            {"the pin is closed", [&] { reader.scan(tall, 1.5, [](const QList<RedactLine>&) {}, pinClosed); },
+                [&] { pinClosed->store(true); }},
+            {"another picture's text", [&] { reader.readText(tall, 1.5, noText); }, [&] { reader.readText(wanted, 1.5, noText); }},
+            {"the window is closed", [&] { reader.read(tall, 1.5); }, [&] { reader.releasePicture(); }},
+            {"another picture in the window", [&] { reader.read(tall, 1.5); }, [&] { reader.read(wanted, 1.5); }},
+        };
+        for (const Case& c : cases) {
+            {
+                QMutexLocker lock(&mutex);
+                steps.clear();
+            }
+            hold = true;
+            c.ask();
+            QVERIFY2(reached.tryAcquire(1, 15000), c.what);
+            c.giveUp();
+            go.release();
+            QString text;
+            reader.scan(wanted, 1.5, [&](const QList<RedactLine>& found) { text = found.isEmpty() ? u"<empty>"_s : found.first().text; });
+            QTRY_VERIFY2_WITH_TIMEOUT(!text.isEmpty(), c.what, 15000);
+            QVERIFY2(text.contains(u"Wanted777"_s), c.what); // the reader goes on as before
+            QMutexLocker lock(&mutex);
+            for (const QString& step : std::as_const(steps)) // "cut 120 lines": all of its strips were looked at
+                QVERIFY2(!step.startsWith(u"cut ") || step.section(u' ', 1, 1).toInt() < 5, qPrintable(QLatin1StringView(c.what) + u": "_s + step));
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(!reader.busy(), 15000);
+        QVERIFY(reader.message().isEmpty()); // given up is no failure to tell of
+        QVERIFY(reader.text().contains(u"Wanted777"_s));
     }
 
     // A 24-bit picture (how OCR search hands over its pictures, to hold a big

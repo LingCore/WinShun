@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <stdexcept>
 #include <utility>
 
 using namespace Qt::StringLiterals;
@@ -26,6 +27,16 @@ namespace {
 constexpr auto kKeepLoaded = 30s;
 // The search box takes one line; longer text is cut there.
 constexpr int kMaxQuery = 256;
+
+// The reading `last` belongs to is for nothing now: it stops at its next
+// step. The flag of the one asked for instead.
+std::shared_ptr<std::atomic<bool>> supersede(std::shared_ptr<std::atomic<bool>>& last)
+{
+    if (last)
+        last->store(true, std::memory_order_release);
+    last = std::make_shared<std::atomic<bool>>(false);
+    return last;
+}
 
 } // namespace
 
@@ -63,6 +74,12 @@ void CaptureOcr::setPicture(const QImage& picture)
 
 void CaptureOcr::releasePicture()
 {
+    if (m_busy) {
+        supersede(m_jobUnwanted);
+        ++m_round;
+        m_busy = false;
+        emit changed();
+    }
     setPicture({});
 }
 
@@ -83,6 +100,7 @@ void CaptureOcr::read(const QImage& image, double dpr, bool thenTranslate, const
     m_thenTranslate = thenTranslate && m_knownTranslation.isEmpty();
     m_pendingImage = {};
     ++m_round;
+    const Unwanted unwanted = supersede(m_jobUnwanted);
     m_text.clear();
     m_message.clear();
     m_title.clear();
@@ -107,7 +125,7 @@ void CaptureOcr::read(const QImage& image, double dpr, bool thenTranslate, const
     emit changed();
     {
         std::lock_guard lock(m_mutex);
-        m_job = Job {m_round, image, ocrUpscale(image.size(), dpr)}; // an older one not started yet is dropped
+        m_job = Job {m_round, image, ocrUpscale(image.size(), dpr), unwanted}; // an older one not started yet is dropped
     }
     m_wake.notify_all();
 }
@@ -115,6 +133,7 @@ void CaptureOcr::read(const QImage& image, double dpr, bool thenTranslate, const
 void CaptureOcr::readText(const QImage& image, double dpr, std::function<void(QString text, QString error)> done)
 {
     const int ticket = ++m_textTicket;
+    const Unwanted unwanted = supersede(m_textUnwanted);
     m_textDone = std::move(done);
     m_tableDone = nullptr;
     if (image.isNull()) {
@@ -127,7 +146,7 @@ void CaptureOcr::readText(const QImage& image, double dpr, std::function<void(QS
     }
     {
         std::lock_guard lock(m_mutex);
-        m_textJob = TextJob {ticket, image, ocrUpscale(image.size(), dpr), false}; // a newer request replaces any pending one
+        m_textJob = TextJob {ticket, image, ocrUpscale(image.size(), dpr), false, unwanted}; // a newer request replaces any pending one
     }
     m_wake.notify_all();
 }
@@ -135,6 +154,7 @@ void CaptureOcr::readText(const QImage& image, double dpr, std::function<void(QS
 void CaptureOcr::readTable(const QImage& image, double dpr, std::function<void(TableResult)> done)
 {
     const int ticket = ++m_textTicket;
+    const Unwanted unwanted = supersede(m_textUnwanted);
     m_textDone = nullptr;
     m_tableDone = std::move(done);
     if (image.isNull()) {
@@ -151,7 +171,7 @@ void CaptureOcr::readTable(const QImage& image, double dpr, std::function<void(T
     }
     {
         std::lock_guard lock(m_mutex);
-        m_textJob = TextJob {ticket, image, ocrUpscale(image.size(), dpr), true};
+        m_textJob = TextJob {ticket, image, ocrUpscale(image.size(), dpr), true, unwanted};
     }
     m_wake.notify_all();
 }
@@ -186,7 +206,8 @@ void CaptureOcr::showTexts(const QStringList& texts, const QString& title, const
     m_thenTranslate = false;
     m_knownTranslation.clear();
     m_pendingImage = {};
-    ++m_round; // a reading still under way is for a picture no longer shown
+    ++m_round;
+    supersede(m_jobUnwanted); // a reading still under way is for a picture no longer shown
     m_map = {};
     setPicture({});
     m_busy = false;
@@ -205,6 +226,7 @@ void CaptureOcr::showText(const QString& text)
     m_thenTranslate = false;
     m_pendingImage = {};
     ++m_round;
+    supersede(m_jobUnwanted);
     m_map = {};
     setPicture({});
     m_busy = false;
@@ -265,6 +287,7 @@ void CaptureOcr::scan(const QImage& image, const QRect& region, double dpr, std:
 void CaptureOcr::enqueueScan(const QImage& image, const QRect& region, double dpr, bool grayscale, std::function<void(RedactScan)> done)
 {
     const int ticket = ++m_scanTicket;
+    const Unwanted unwanted = supersede(m_scanUnwanted);
     m_scanDone = std::move(done);
     if (image.isNull() || region.intersected(image.rect()).isEmpty() || !available()) {
         QMetaObject::invokeMethod(this, [this, ticket] { scanDone(ticket, {}); }, Qt::QueuedConnection);
@@ -272,7 +295,7 @@ void CaptureOcr::enqueueScan(const QImage& image, const QRect& region, double dp
     }
     {
         std::lock_guard lock(m_mutex);
-        m_scan = ScanJob {ticket, image, region.intersected(image.rect()), dpr, grayscale}; // an older one not started yet is dropped
+        m_scan = ScanJob {ticket, image, region.intersected(image.rect()), dpr, grayscale, unwanted}; // an older one not started yet is dropped
     }
     m_wake.notify_all();
 }
@@ -280,6 +303,7 @@ void CaptureOcr::enqueueScan(const QImage& image, const QRect& region, double dp
 void CaptureOcr::cancelScan()
 {
     ++m_scanTicket;
+    supersede(m_scanUnwanted);
     m_scanDone = nullptr;
     std::lock_guard lock(m_mutex);
     m_scan.reset();
@@ -440,10 +464,23 @@ void CaptureOcr::work(const std::stop_token& stop)
                 m_lineQueue.pop_front();
             }
         }
-        if (lineJob && lineJob->cancelled && lineJob->cancelled->load(std::memory_order_acquire)) {
-            QMetaObject::invokeMethod(this, [this, ticket = lineJob->ticket] { lineScanDone(ticket, {}); }, Qt::QueuedConnection);
+        const std::shared_ptr<const std::atomic<bool>> flag = textJob ? textJob->unwanted
+            : scan ? scan->unwanted : lineJob ? lineJob->cancelled : job.unwanted;
+        const auto unwanted = [&] { return (flag && flag->load(std::memory_order_acquire)) || stop.stop_requested(); };
+        // Nobody hears of it, but a pin's scan is taken off the list of those waited for.
+        const auto dropped = [&] {
+            if (lineJob)
+                QMetaObject::invokeMethod(this, [this, ticket = lineJob->ticket] { lineScanDone(ticket, {}); }, Qt::QueuedConnection);
+        };
+        if (unwanted()) {
+            dropped();
             continue;
         }
+        OcrOptions options;
+        options.progress = [&] {
+            if (unwanted())
+                throw std::runtime_error("no longer wanted"); // out of the reading, which fails with it
+        };
         QElapsedTimer clock;
         clock.start();
         QString error;
@@ -452,11 +489,22 @@ void CaptureOcr::work(const std::stop_token& stop)
             reader = PaddleOcr::load(folder, threads, &error);
             loadMs = clock.elapsed();
         }
+        // Given up while it was read: said in the log, its time and its picture's size.
+        const auto givenUp = [&](QSize size) {
+            if (!unwanted())
+                return false;
+            qInfo().noquote() << u"Screen capture: a reading no longer wanted stopped after %1 ms, %2x%3"_s.arg(clock.elapsed())
+                                     .arg(size.width()).arg(size.height());
+            dropped();
+            return true;
+        };
         if (textJob) {
             if (textJob->table) {
                 QStringList lines;
                 OcrTable table;
-                if (reader && !reader->readTable(textJob->image, textJob->scale, &lines, &table, &error, nullptr)) {
+                if (reader && !reader->readTable(textJob->image, textJob->scale, &lines, &table, &error, nullptr, options)) {
+                    if (givenUp(textJob->image.size()))
+                        continue;
                     lines.clear();
                     table = {};
                 }
@@ -490,8 +538,11 @@ void CaptureOcr::work(const std::stop_token& stop)
                     picture = picture.scaled(std::max(1, static_cast<int>(std::lround(picture.width() * textJob->scale))),
                         std::max(1, static_cast<int>(std::lround(picture.height() * textJob->scale))), Qt::IgnoreAspectRatio,
                         Qt::SmoothTransformation);
-                if (!reader->read(picture, &lines, &error))
+                if (!reader->read(picture, &lines, &error, nullptr, options)) {
+                    if (givenUp(textJob->image.size()))
+                        continue;
                     lines.clear();
+                }
             }
             qInfo().noquote() << u"Screen capture: quick text read in %1 ms (loading %2 ms), %3x%4 at %5x, %6 lines"_s.arg(clock.elapsed())
                                      .arg(loadMs)
@@ -507,10 +558,6 @@ void CaptureOcr::work(const std::stop_token& stop)
             continue;
         }
         if (lineJob) {
-            if (lineJob->cancelled && lineJob->cancelled->load(std::memory_order_acquire)) {
-                QMetaObject::invokeMethod(this, [this, ticket = lineJob->ticket] { lineScanDone(ticket, {}); }, Qt::QueuedConnection);
-                continue;
-            }
             const double scale = ocrUpscale(lineJob->image.size(), lineJob->dpr);
             QList<RedactLine> lines;
             if (reader) {
@@ -520,7 +567,10 @@ void CaptureOcr::work(const std::stop_token& stop)
                         std::max(1, static_cast<int>(std::lround(picture.height() * scale))), Qt::IgnoreAspectRatio,
                         Qt::SmoothTransformation);
                 QList<OcrPiece> pieces;
-                if (reader->readPieces(picture, &pieces, &error)) {
+                if (!reader->readPieces(picture, &pieces, &error, options)) {
+                    if (givenUp(lineJob->image.size()))
+                        continue;
+                } else {
                     lines.reserve(pieces.size());
                     for (const OcrPiece& p : std::as_const(pieces)) {
                         RedactLine line;
@@ -558,7 +608,10 @@ void CaptureOcr::work(const std::stop_token& stop)
                         std::max(1, static_cast<int>(std::lround(picture.height() * scale))), Qt::IgnoreAspectRatio,
                         Qt::SmoothTransformation);
                 QList<OcrPiece> pieces;
-                if (reader->readPieces(picture, &pieces, &error)) {
+                if (!reader->readPieces(picture, &pieces, &error, options)) {
+                    if (givenUp(region.size()))
+                        continue;
+                } else {
                     for (const OcrPiece& p : std::as_const(pieces)) {
                         RedactLine line;
                         line.text = p.text;
@@ -584,7 +637,9 @@ void CaptureOcr::work(const std::stop_token& stop)
         QStringList lines;
         OcrTable table;
         QList<OcrPiece> placed;
-        if (reader && !reader->readTable(job.image, job.scale, &lines, &table, &error, &placed)) {
+        if (reader && !reader->readTable(job.image, job.scale, &lines, &table, &error, &placed, options)) {
+            if (givenUp(job.image.size()))
+                continue;
             lines.clear();
             placed.clear();
         }

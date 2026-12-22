@@ -949,7 +949,7 @@ table::Structure PaddleOcr::Impl::tableStructure(const QImage& rgb)
 }
 
 bool PaddleOcr::readTable(const QImage& image, double larger, QStringList* lines, OcrTable* table, QString* error,
-    QList<OcrPiece>* placed)
+    QList<OcrPiece>* placed, const OcrOptions& options)
 {
     lines->clear();
     *table = {};
@@ -961,7 +961,7 @@ bool PaddleOcr::readTable(const QImage& image, double larger, QStringList* lines
         if (larger > 1.0)
             enlarged = image.scaled(std::max(1, static_cast<int>(std::lround(image.width() * larger))),
                 std::max(1, static_cast<int>(std::lround(image.height() * larger))), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-        if (!find(larger > 1.0 ? enlarged : image, &found, true, error, {}))
+        if (!find(larger > 1.0 ? enlarged : image, &found, true, error, options))
             return false;
     }
     std::vector<Piece> pieces;
@@ -1282,13 +1282,13 @@ QList<OcrLaidLine> ocrLaidLines(const QList<OcrPiece>& found)
     return lines;
 }
 
-bool PaddleOcr::read(const QImage& image, QStringList* lines, QString* error, QList<QStringList>* table)
+bool PaddleOcr::read(const QImage& image, QStringList* lines, QString* error, QList<QStringList>* table, const OcrOptions& options)
 {
     lines->clear();
     if (table)
         table->clear();
     QList<OcrPiece> found;
-    if (!find(image, &found, false, error, {}))
+    if (!find(image, &found, false, error, options))
         return false;
     *lines = ocrLines(found);
     if (table)

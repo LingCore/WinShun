@@ -47,6 +47,10 @@ namespace ws::capture {
 // (scan()): the lines of a picture with each character's place, for the
 // capture and the editing window. A scan waits for no window and a window
 // for no scan, except that the one running finishes first.
+//
+// A reading nobody waits for any more (the capture copied or given up, its
+// selection changed, the pin or the window closed, a newer picture) stops at
+// its next step, a strip looked at or a batch of lines read (GitHub #808).
 class CaptureOcr : public QObject {
     Q_OBJECT
     QML_ELEMENT
@@ -143,7 +147,8 @@ public:
 
     QImage picture() const { return m_picture; }
     QSize pictureSize() const { return m_picture.size(); }
-    // The window closed: the picture's memory goes, the words stay as they are.
+    // The window closed: the picture's memory goes, a reading still under way
+    // stops, the words stay as they are.
     void releasePicture();
     bool placed() const { return !m_map.isEmpty(); }
     // The words in the window as they are now, after each change to them.
@@ -231,16 +236,20 @@ signals:
 
 private:
     static inline QString s_programFolder;
+    // Set, by the GUI thread, once nobody waits for the reading any more.
+    using Unwanted = std::shared_ptr<std::atomic<bool>>;
     struct Job {
         int round = 0;
         QImage image;
         double scale = 1.0;
+        Unwanted unwanted;
     };
     struct TextJob {
         int ticket = 0;
         QImage image;
         double scale = 1.0;
         bool table = false;
+        Unwanted unwanted;
     };
     struct ScanJob {
         int ticket = 0;
@@ -248,6 +257,7 @@ private:
         QRect region;
         double dpr = 1.0;
         bool grayscale = true;
+        Unwanted unwanted;
     };
     struct LineJob {
         int ticket = 0;
@@ -296,6 +306,10 @@ private:
     std::optional<TextJob> m_textJob;
     std::optional<ScanJob> m_scan;
     std::deque<LineJob> m_lineQueue;
+    // Those of the last reading of each kind asked for (the GUI thread's).
+    Unwanted m_jobUnwanted;
+    Unwanted m_textUnwanted;
+    Unwanted m_scanUnwanted;
     int m_textTicket = 0;
     std::function<void(QString, QString)> m_textDone;
     std::function<void(TableResult)> m_tableDone;

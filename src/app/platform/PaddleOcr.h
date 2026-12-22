@@ -101,7 +101,8 @@ public:
     // words is true with no lines.
     // `table`: the same lines as a table's rows of cells, when they stand as
     // one (ocrTable); else empty.
-    bool read(const QImage& image, QStringList* lines, QString* error = nullptr, QList<QStringList>* table = nullptr);
+    bool read(const QImage& image, QStringList* lines, QString* error = nullptr, QList<QStringList>* table = nullptr,
+        const OcrOptions& options = {});
     // The model that reads a table's rows, columns and merged cells from the
     // picture (SLANet_plus, PaddleOCR's; 7 MB, comes with the screenshot
     // plugin): its file, for every reader made in this process. Unset or
@@ -118,7 +119,7 @@ public:
     // `placed`: the lines as found, their corners and characters' places in
     // the picture as it is (readPieces' pieces), for ocrLaidLines.
     bool readTable(const QImage& image, double larger, QStringList* lines, OcrTable* table, QString* error = nullptr,
-        QList<OcrPiece>* placed = nullptr);
+        QList<OcrPiece>* placed = nullptr, const OcrOptions& options = {});
     // The lines as found, each with its corners and its characters' places,
     // in the picture's own pixels; the same reading as read(), in no order.
     bool readPieces(
