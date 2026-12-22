@@ -213,8 +213,11 @@ public:
     // Out of sight because another pin group is active (#451); independent of setShown and setAllHidden.
     bool groupHidden() const { return m_groupHidden; }
     void setGroupHidden(bool hidden);
+    // Out of sight by itself (隐藏, 隐藏其他, GitHub #806), until PinManager::showPutAway.
+    bool putAway() const { return m_putAway; }
+    void setPutAway(bool away);
     void restyle(); // PinManager::restyle
-    bool visibleNow() const { return m_shown && !m_allHidden && !m_groupHidden; }
+    bool visibleNow() const { return m_shown && !m_allHidden && !m_groupHidden && !m_putAway; }
 
     void setTopmost(bool on);
     // 边框和阴影: the border and the shadow round the picture in full, or the
@@ -377,6 +380,7 @@ private:
     bool m_shown = true;
     bool m_allHidden = false;
     bool m_groupHidden = false;
+    bool m_putAway = false;
     QByteArray m_project;
     QImage m_other; // the side not shown (the original under its translation, or the other way round); null: none
     QString m_translatedWords;

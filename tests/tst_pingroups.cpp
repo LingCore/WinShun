@@ -264,6 +264,72 @@ private slots:
         QCOMPARE(manager.count(), 0);
     }
 
+    // GitHub #806: single pins out of sight without closing them, and the ways back.
+    void singlePinsPutAwayAndBack()
+    {
+        int told = 0;
+        QString pick;
+        QStringList offered;
+        PinManager::Callbacks cb;
+        cb.noneLeft = [&] { ++told; };
+        cb.popupMenu = [&](HWND, const std::vector<ws::shell::MenuItem>& items, POINT) {
+            offered.clear();
+            int chosen = 0;
+            for (const auto& item : items) {
+                if (item.enabled)
+                    offered.append(item.text);
+                if (item.text == pick)
+                    chosen = item.id;
+            }
+            return chosen;
+        };
+        PinManager manager(std::move(cb));
+        const auto menu = [&](PinWindow* pin, const QString& text) {
+            pick = text;
+            ::SendMessageW(pin->hwnd(), WM_CONTEXTMENU, reinterpret_cast<WPARAM>(pin->hwnd()), MAKELPARAM(100, 100));
+        };
+        PinWindow* a = manager.pin(sampleImage(Qt::red), {40, 40});
+        menu(a, {});
+        QVERIFY(offered.contains(u"隐藏"_s) && !offered.contains(u"隐藏其他"_s)); // there are no others
+        PinWindow* b = manager.pin(sampleImage(Qt::green), {120, 40});
+        PinWindow* c = manager.pin(sampleImage(Qt::blue), {200, 40});
+
+        menu(a, u"隐藏"_s);
+        QVERIFY(!a->visibleNow() && !::IsWindowVisible(a->hwnd()) && b->visibleNow() && c->visibleNow());
+        QCOMPARE(manager.count(), 3);
+        QCOMPARE(told, 0); // the others' menus show the way back
+        menu(b, u"隐藏其他"_s);
+        QVERIFY(b->visibleNow() && !c->visibleNow());
+        QCOMPARE(manager.putAwayCount(), 2);
+
+        // A new pin leaves them away; 关闭其他 closes none the user does not see.
+        PinWindow* d = manager.pin(sampleImage(Qt::yellow), {280, 40});
+        QVERIFY(!a->visibleNow() && !c->visibleNow());
+        manager.closeOthers(b);
+        QCoreApplication::processEvents();
+        QVERIFY(!manager.contains(d) && manager.contains(a) && manager.contains(c));
+        menu(b, u"显示隐藏的贴图（2）"_s);
+        QVERIFY(a->visibleNow() && b->visibleNow() && c->visibleNow());
+        QCOMPARE(manager.putAwayCount(), 0);
+
+        // The last in sight: said once where they come back; the one key shows all of them.
+        manager.putOthersAway(a);
+        manager.putAway(a);
+        QVERIFY(manager.noneInSight());
+        manager.toggleAll();
+        QVERIFY(a->visibleNow() && b->visibleNow() && c->visibleNow() && !manager.noneInSight());
+        manager.toggleAll();
+        QVERIFY(manager.allHidden() && !a->visibleNow());
+        manager.toggleAll();
+        QVERIFY(a->visibleNow());
+        manager.putOthersAway(a);
+        manager.putAway(a);
+        QCOMPARE(told, 1);
+        manager.closeAll();
+        QCoreApplication::processEvents();
+        QCOMPARE(manager.count(), 0);
+    }
+
     void pinContextMenuOffersSaveAsPdfAndMultiFormatSaveAs()
     {
         QString menuPickText;

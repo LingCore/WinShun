@@ -4210,6 +4210,18 @@
         <translation>Закрыть остальные</translation>
     </message>
     <message>
+        <source>隐藏</source>
+        <translation>Скрыть</translation>
+    </message>
+    <message>
+        <source>隐藏其他</source>
+        <translation>Скрыть остальные</translation>
+    </message>
+    <message>
+        <source>显示隐藏的贴图（%1）</source>
+        <translation>Показать скрытые пины (%1)</translation>
+    </message>
+    <message>
         <source>展开</source>
         <translation>Развернуть</translation>
     </message>
@@ -5042,6 +5054,18 @@
     <message>
         <source>隐藏全部贴图</source>
         <translation>Скрыть все закрепленные</translation>
+    </message>
+    <message>
+        <source>显示隐藏的贴图（%1）</source>
+        <translation>Показать скрытые пины (%1)</translation>
+    </message>
+    <message>
+        <source>贴图已隐藏</source>
+        <translation>Пин скрыт</translation>
+    </message>
+    <message>
+        <source>要找回来：右键点托盘图标，在“截图 › 贴图”里选“显示全部贴图”</source>
+        <translation>Чтобы вернуть его, щёлкните правой кнопкой значок в трее: «Скриншот › Пины › Показать все»</translation>
     </message>
     <message>
         <source>全部置顶</source>

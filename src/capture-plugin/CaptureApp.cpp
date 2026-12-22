@@ -2496,6 +2496,7 @@ capture::PinManager& CaptureApp::pins()
             return pinKeyCardLook(m_qml.singletonInstance<QObject*>(u"WinShun"_s, u"Theme"_s), isDarkMode(), win::roundedCorners());
         };
         callbacks.groupsChanged = [this] { persistPinGroups(); };
+        callbacks.noneLeft = [this] { notify(tr("贴图已隐藏"), tr("要找回来：右键点托盘图标，在“截图 › 贴图”里选“显示全部贴图”")); };
         callbacks.groupNotice = [this](const QString& text) { notify(tr("贴图分组"), text); };
         callbacks.requestNewGroup = [this](capture::PinWindow* pin) { promptNewPinGroup(pin); };
         m_pins = std::make_unique<capture::PinManager>(std::move(callbacks));
@@ -3630,7 +3631,9 @@ QJsonArray CaptureApp::trayMenu() const
         pinChildren.append(separator());
     }
     pinChildren.append(menuItem(u"hidePins"_s,
-        withKey(m_pins && m_pins->allHidden() ? tr("显示全部贴图") : tr("隐藏全部贴图"), o.pinsHotkey), false, pinCount > 0));
+        withKey(m_pins && m_pins->noneInSight() ? tr("显示全部贴图") : tr("隐藏全部贴图"), o.pinsHotkey), false, pinCount > 0));
+    if (const int away = m_pins && !m_pins->noneInSight() ? m_pins->putAwayCount() : 0; away > 0)
+        pinChildren.append(menuItem(u"showPins"_s, tr("显示隐藏的贴图（%1）").arg(away)));
     pinChildren.append(menuItem(u"pinsTopmost"_s, tr("全部置顶"), m_pins && m_pins->allTopmost(), pinCount > 0));
     pinChildren.append(menuItem(u"clickThrough"_s, withKey(tr("取消所有贴图的穿透（单个：按住 Ctrl 点它）"), o.pinsRestoreHotkey),
         false, m_pins && m_pins->anyClickThrough()));
@@ -3727,7 +3730,9 @@ void CaptureApp::menuChosen(const QString& id)
     } else if (id == u"closePins" && m_pins) {
         m_pins->closeAll();
     } else if (id == u"hidePins" && m_pins) {
-        m_pins->setAllHidden(!m_pins->allHidden());
+        m_pins->toggleAll();
+    } else if (id == u"showPins" && m_pins) {
+        m_pins->showPutAway();
     } else if (id == u"pinsTopmost" && m_pins) {
         m_pins->setAllTopmost(!m_pins->allTopmost());
     } else if (id == u"delay3" || id == u"delay5" || id == u"delay10") {
@@ -3938,7 +3943,7 @@ void CaptureApp::hotkey(int id, bool listened)
         break;
     case PinsKey:
         if (m_pins)
-            m_pins->setAllHidden(!m_pins->allHidden());
+            m_pins->toggleAll();
         break;
     case PinsRestoreKey:
         if (m_pins)

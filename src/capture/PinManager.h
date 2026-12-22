@@ -29,8 +29,8 @@ namespace ws::capture {
 // which need no capture turned on. The app makes it when first wanted;
 // turning the capture off closes them all (the stage 2 rule). Each one's
 // menu (the native popup menu, as the tray's): 复制, 保存, 另存为…, 编辑,
-// 识别文字, 选择文字, 旋转与翻转, 收起, 置顶, 鼠标穿透, 边框和阴影, 关闭, 关闭其他, 关闭
-// 全部贴图, 全部贴图 (隐藏 / 显示, 全部置顶). What leaves (the clipboard, a
+// 识别文字, 选择文字, 旋转与翻转, 收起, 置顶, 鼠标穿透, 边框和阴影, 隐藏, 隐藏其他, 关闭,
+// 关闭其他, 关闭全部贴图, 全部贴图 (隐藏 / 显示, 全部置顶). What leaves (the clipboard, a
 // file, the OCR window) goes through the callbacks.
 class PinManager : public QObject {
     Q_OBJECT
@@ -82,6 +82,7 @@ public:
         std::function<void()> groupsChanged;
         std::function<void(const QString& text)> groupNotice;
         std::function<void(PinWindow* moveTarget)> requestNewGroup;
+        std::function<void()> noneLeft; // 隐藏 took the last pin in sight, the first time: say where they come back
         std::function<QString()> saveNameFormat;
     };
 
@@ -112,11 +113,21 @@ public:
     bool anyClickThrough() const;
     void clearClickThrough(); // the tray menu, the restore hotkey: every pin takes the mouse again
     void closeAll();
-    void closeOthers(const PinWindow* keep); // 关闭其他: only the one kept stays
+    void closeOthers(const PinWindow* keep); // 关闭其他: of those in sight only the one kept stays
     // 隐藏全部贴图 / 显示全部贴图: out of sight without closing them. A pin made
     // while they are hidden shows them again.
     bool allHidden() const { return m_hidden; }
     void setAllHidden(bool hidden);
+    // 隐藏, 隐藏其他 (GitHub #806): single pins out of sight, not closed. A pin
+    // made or a group switched to leaves them away, unlike 隐藏全部贴图.
+    void putAway(PinWindow* pin);
+    void putOthersAway(const PinWindow* keep);
+    int putAwayCount() const; // of the pins of the group that shows: what showPutAway brings back
+    void showPutAway();
+    // The one key for all of them: hides those in sight, or, with none in
+    // sight, shows every one, those put away too.
+    bool noneInSight() const;
+    void toggleAll();
     // Light or dark, or the 界面风格, changed: the pins' borders again.
     void restyle();
     // 全部置顶: every pin on top of other windows, or none.
@@ -227,6 +238,7 @@ private:
     std::vector<std::unique_ptr<PinWindow>> m_pins;
     QTimer m_watch; // a click-through pin under the cursor with Ctrl held takes the mouse (#59)
     bool m_hidden = false; // 隐藏全部贴图
+    bool m_noneLeftTold = false; // Callbacks::noneLeft
     bool m_autoOcr = true;
     bool m_framed = true;
     bool m_mergeLines = false;

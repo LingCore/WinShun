@@ -4210,6 +4210,18 @@ click here to cancel</translation>
         <translation>Close the others</translation>
     </message>
     <message>
+        <source>隐藏</source>
+        <translation>Hide</translation>
+    </message>
+    <message>
+        <source>隐藏其他</source>
+        <translation>Hide the others</translation>
+    </message>
+    <message>
+        <source>显示隐藏的贴图（%1）</source>
+        <translation>Show hidden pins (%1)</translation>
+    </message>
+    <message>
         <source>展开</source>
         <translation>Expand</translation>
     </message>
@@ -5042,6 +5054,18 @@ Original video kept at: %2</translation>
     <message>
         <source>隐藏全部贴图</source>
         <translation>Hide all pins</translation>
+    </message>
+    <message>
+        <source>显示隐藏的贴图（%1）</source>
+        <translation>Show hidden pins (%1)</translation>
+    </message>
+    <message>
+        <source>贴图已隐藏</source>
+        <translation>Pin hidden</translation>
+    </message>
+    <message>
+        <source>要找回来：右键点托盘图标，在“截图 › 贴图”里选“显示全部贴图”</source>
+        <translation>To bring it back, right-click the tray icon and choose Screenshot › Pins › Show all pins</translation>
     </message>
     <message>
         <source>全部置顶</source>

@@ -928,6 +928,14 @@ void PinWindow::setGroupHidden(bool hidden)
     applyVisibility();
 }
 
+void PinWindow::setPutAway(bool away)
+{
+    if (m_putAway == away)
+        return;
+    m_putAway = away;
+    applyVisibility();
+}
+
 void PinWindow::applyVisibility()
 {
     if (m_hwnd)
