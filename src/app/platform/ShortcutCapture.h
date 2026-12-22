@@ -31,6 +31,7 @@ namespace ws {
 // While a process takes the keyboard's Raw Input, Windows never calls its
 // low-level keyboard hook first in line, which it is: KeyListener's is set
 // aside for as long as the capture lives (the double Ctrl rests meanwhile).
+// The screenshot plugin, a process of its own, lets go of its own instead.
 class ShortcutCapture {
 public:
     struct Key {
@@ -41,8 +42,11 @@ public:
         quint32 scanCode; // as QKeyEvent has it: 0x100 on an extended key (the right Ctrl, Alt)
     };
 
+    // Called on the capture thread before the hook comes; what it gives is let go of after the hook went.
+    using Aside = std::function<std::shared_ptr<void>()>;
+
     // `onKey` runs on the capture thread; post to the GUI thread from it.
-    ShortcutCapture(HWND window, std::function<void(const Key&)> onKey);
+    ShortcutCapture(HWND window, std::function<void(const Key&)> onKey, const Aside& aside);
     ~ShortcutCapture();
 
     ShortcutCapture(const ShortcutCapture&) = delete;
@@ -68,6 +72,8 @@ private:
 // to it as ordinary key events, on the GUI thread, while `recording` says so.
 // Null when the hook could not be set: Qt's own key events then, which lack
 // Alt+Space.
+std::unique_ptr<ShortcutCapture> captureForWindow(QWindow* window, std::function<bool()> recording, const ShortcutCapture::Aside& aside);
+// Win顺's own, with KeyListener's Raw Input set aside (ShortcutCaptureAside.cpp).
 std::unique_ptr<ShortcutCapture> captureForWindow(QWindow* window, std::function<bool()> recording);
 
 } // namespace ws

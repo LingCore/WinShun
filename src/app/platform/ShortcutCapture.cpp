@@ -1,14 +1,11 @@
 #include "ShortcutCapture.h"
 
-#include "KeyListener.h" // KeyboardRawInputAside
-
 #include <QCoreApplication>
 #include <QKeyEvent>
 #include <QWindow>
 #include <QtLogging>
 
 #include <latch>
-#include <optional>
 #include <utility>
 
 namespace ws {
@@ -16,29 +13,6 @@ namespace ws {
 namespace {
 
 thread_local ShortcutCapture* t_capture = nullptr; // a low-level hook is called on the thread that set it
-
-// KeyboardRawInputAside's lines: the set-aside itself with WINSHUN_LOG_INFO
-// (main.cpp's logToFile drops info lines without it), what Windows refused
-// always. Written on the GUI thread, as TypeToSearch's are (that one's come
-// from inside its hook): the capture's thread only sets the hook up and takes
-// it down around them, and the settings window waits for it. With no
-// application (a test), here.
-void logRawInput(bool warning, const std::string& line)
-{
-    static const bool info = qEnvironmentVariableIsSet("WINSHUN_LOG_INFO");
-    if (!warning && !info)
-        return;
-    auto write = [warning, line] {
-        if (warning)
-            qWarning("ShortcutCapture: %s", line.c_str());
-        else
-            qInfo("ShortcutCapture: %s", line.c_str());
-    };
-    if (QCoreApplication* app = QCoreApplication::instance())
-        QMetaObject::invokeMethod(app, std::move(write), Qt::QueuedConnection);
-    else
-        write();
-}
 
 // The key as the settings window's recorders know it (see HotkeyRecorder.qml),
 // as Qt names it: the number pad's with Qt::KeypadModifier (`keypad`), the
@@ -117,21 +91,20 @@ QtKey qtKey(UINT vk, Qt::KeyboardModifiers modifiers, bool extended)
 
 } // namespace
 
-ShortcutCapture::ShortcutCapture(HWND window, std::function<void(const Key&)> onKey)
+ShortcutCapture::ShortcutCapture(HWND window, std::function<void(const Key&)> onKey, const Aside& aside)
     : m_window(window)
     , m_onKey(std::move(onKey))
 {
     std::latch ready(1);
-    m_thread = std::jthread([this, &ready] {
+    m_thread = std::jthread([this, &ready, aside] {
         t_capture = this;
         MSG msg;
         ::PeekMessageW(&msg, nullptr, WM_USER, WM_USER, PM_NOREMOVE); // the thread's message queue, for WM_QUIT
         m_threadId = ::GetCurrentThreadId();
         // Every key press in the system waits for the hook's answer.
         ::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
-        // Set aside before the hook comes and until after it went (see the
-        // header); shared with a hold of TypeToSearch's still on.
-        std::optional<KeyboardRawInputAside> rawInputAside(std::in_place, &logRawInput);
+        // Set aside before the hook comes and until after it went (see the header).
+        std::shared_ptr<void> rawInputAside = aside ? aside() : nullptr;
         const HHOOK hook = ::SetWindowsHookExW(WH_KEYBOARD_LL, &ShortcutCapture::hookProc, ::GetModuleHandleW(nullptr), 0);
         m_active = hook != nullptr;
         if (!hook)
@@ -213,7 +186,7 @@ Qt::KeyboardModifiers ShortcutCapture::modifiers() const
     return held;
 }
 
-std::unique_ptr<ShortcutCapture> captureForWindow(QWindow* window, std::function<bool()> recording)
+std::unique_ptr<ShortcutCapture> captureForWindow(QWindow* window, std::function<bool()> recording, const ShortcutCapture::Aside& aside)
 {
     if (!window)
         return nullptr;
@@ -227,7 +200,7 @@ std::unique_ptr<ShortcutCapture> captureForWindow(QWindow* window, std::function
                     key.scanCode, 0, 0, QString(), key.autoRepeat);
                 QCoreApplication::sendEvent(window, &event);
             }, Qt::QueuedConnection);
-        });
+        }, aside);
     return capture->isActive() ? std::move(capture) : nullptr;
 }
 

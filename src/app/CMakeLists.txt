@@ -175,7 +175,7 @@ qt_add_executable(WinShun WIN32
     platform/Shell.cpp platform/Shell.h platform/ShellDialogs.cpp
     platform/ShellContextMenu.cpp platform/ShellContextMenu.h
     platform/ShellMenu.cpp platform/ShellMenu.h
-    platform/ShortcutCapture.cpp platform/ShortcutCapture.h
+    platform/ShortcutCapture.cpp platform/ShortcutCapture.h platform/ShortcutCaptureAside.cpp
     platform/SiteIcons.cpp platform/SiteIcons.h
     platform/ReadAhead.cpp platform/ReadAhead.h
     platform/RegistryWatch.cpp platform/RegistryWatch.h
