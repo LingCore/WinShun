@@ -209,6 +209,13 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.99.17**
+
+- 🔑 **两步验证码**（插件库里的新插件，#812）：输入 `otp github`，回车就复制登录要的 6 位验证码，不进剪贴板历史；能从常用的密码管理器和验证器导入，密钥加密存在本机。
+- 📄 **没装阅读器也能按空格看到原样的 PDF**（#813）；🎵 音乐和录音按空格就能听；💧 截图加水印（#805）、🌫️ 真正糊开的模糊打码（#814）、↔️ 双向箭头（#811）。
+
+详见 [0.99.17 发布说明](docs/release-notes/v0.99.17.md)。
+
 **0.99.16**
 
 - 🧩 **拼图**（截图与录屏 1.2.0，#802）：截图时按 `Alt+D`，几张截图、贴图拼成一张，竖着排、横着排、留白和背景都能调，再复制、保存或贴图。
@@ -227,14 +234,7 @@ winget install LingCore.WinShun
 
 - ⚡ **切到“应用”不再顿一下**：界面停住的时间从 15–17 毫秒降到 5 毫秒左右，应用图标切走后也留着，下次直接用。
 
-详见 [0.99.14 发布说明](docs/release-notes/v0.99.14.md)。
-
-**0.99.13**
-
-- 🎄 **节日主题切换更顺**：圣诞、春节完整主题下切换搜索范围不再闪灰，抖动也少了很多，其他主题的展开动画同样更整齐；🔳 **截图工具条的二维码按钮有码才出现**（截图与录屏 1.1.98），斜的、小的码也能认出来。
-- 🧠 **图标缓存更合理**（#798）：按真实大小计算，同样的内存能多留不少图标；截图结束后不再留着整屏画面（约 16 MB）。
-
-详见 [0.99.13 发布说明](docs/release-notes/v0.99.13.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.99.14 发布说明](docs/release-notes/v0.99.14.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -497,6 +497,13 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.99.17**
+
+- 🔑 **Two-step codes** (a new plugin in the library, #812): type `otp github` and Enter copies the 6-digit sign-in code, out of the clipboard histories; it imports from the usual password managers and authenticators and keeps the keys encrypted on this PC.
+- 📄 **Space shows a PDF as it is, no reader needed** (#813); 🎵 Space plays music and recordings; 💧 watermarks on screenshots (#805), 🌫️ a blur that really blurs (#814) and ↔️ double arrows (#811).
+
+See the [0.99.17 release notes](docs/release-notes/v0.99.17.md).
+
 **0.99.16**
 
 - 🧩 **Collage** (Screenshot and recording 1.2.0, #802): press `Alt+D` in a capture to lay several screenshots and pins out as one picture, down or across, with the space and background you like, then copy, save or pin it.
@@ -515,14 +522,7 @@ See the [0.99.15 release notes](docs/release-notes/v0.99.15.md).
 
 - ⚡ **No pause when you switch to Apps**: the window stops for about 5 ms instead of 15–17 ms, and the app tiles stay when you leave, ready for the next time.
 
-See the [0.99.14 release notes](docs/release-notes/v0.99.14.md).
-
-**0.99.13**
-
-- 🎄 **Smoother holiday themes**: switching the search scope in the full Christmas and Spring Festival themes no longer flashes grey and shakes far less, and the motion is tidier in every theme; 🔳 **the screenshot toolbar has its QR button only when the selection holds a code** (Screenshot and recording 1.1.98), turned and small ones included.
-- 🧠 **A fairer icon cache** (#798): it counts what icons really take, so the same memory keeps more of them; a finished capture no longer keeps the whole screen's picture (about 16 MB).
-
-See the [0.99.13 release notes](docs/release-notes/v0.99.13.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.99.14 release notes](docs/release-notes/v0.99.14.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
