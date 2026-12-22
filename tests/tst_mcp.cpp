@@ -660,7 +660,15 @@ bool elevated()
 class TestMcp : public QObject {
     Q_OBJECT
 
+    QTemporaryDir m_local; // %LOCALAPPDATA% of the relays started here: they keep the tools listed (mcp-tools.json)
+
 private slots:
+    void initTestCase()
+    {
+        QVERIFY(m_local.isValid() && QDir(m_local.path()).mkdir(u"WinShun"_s));
+        qputenv("LOCALAPPDATA", QDir::toNativeSeparators(m_local.path()).toLocal8Bit());
+    }
+
     void channelStopDoesNotWaitForClientRead()
     {
         const std::wstring name = L"\\\\.\\pipe\\WinShun.ChannelStop." + std::to_wstring(::GetCurrentProcessId());

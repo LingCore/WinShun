@@ -46,7 +46,18 @@ QString settled(const QString& file)
 class SettingsTest : public QObject {
     Q_OBJECT
 
+    std::unique_ptr<QTemporaryDir> m_profile; // the function's own, unless it takes another
+
 private slots:
+    // Every function on a profile of its own, run alone too (test.ps1 runs them
+    // so): without one it would be the settings of who runs the tests.
+    void init()
+    {
+        m_profile = std::make_unique<QTemporaryDir>();
+        QVERIFY(m_profile->isValid());
+        ws::Settings::useProfile(m_profile->path());
+    }
+
     void russianLanguagePreference()
     {
         QTemporaryDir profile;
