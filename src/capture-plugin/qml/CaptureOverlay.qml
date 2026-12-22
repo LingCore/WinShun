@@ -21,9 +21,9 @@ Window {
     readonly property real sx: screenModel.scaleX
     readonly property real sy: screenModel.scaleY
     readonly property real dpr: screenModel.dpr
-    // The line round what is chosen, in whole screen pixels: as Geometry.h's
-    // selectionLine(), which draws it while a long screenshot or a recording runs.
-    readonly property int line: Math.max(2, Math.round(1.5 * dpr))
+    // The line round what is chosen, in whole screen pixels: the same one a
+    // long screenshot and a recording have.
+    readonly property int line: session.frameLine(dpr, session.frameWeight)
     readonly property rect selection: screenModel.selection
     readonly property bool selectedHere: selection.width > 0
     readonly property bool hoverMotionOn: SystemTheme.animations && session.hoverAnimation !== "off"
@@ -181,7 +181,7 @@ Window {
     Item { // the selection's frame, just outside it, and its eight handles
         id: frame
 
-        readonly property int handle: Math.round(7 * overlay.dpr) | 1 // odd: centred on the edge line
+        readonly property int handle: overlay.session.frameHandle(overlay.dpr, overlay.session.frameWeight) // odd: centred on the edge line
 
         visible: overlay.selectedHere
         x: overlay.px(overlay.selection.x)

@@ -1735,6 +1735,30 @@
         <translation>Остаться для аннотации</translation>
     </message>
     <message>
+        <source>选区边框粗细</source>
+        <translation>Толщина рамки выделения</translation>
+    </message>
+    <message>
+        <source>框选时选区外面那圈线的粗细，长截图和录屏也一样。屏幕大、分辨率高，觉得边框不好找时选粗一点。只在屏幕上，不会出现在图片里。</source>
+        <translation>Толщина линии вокруг выделения, также для длинных снимков и записи экрана. Выберите рамку потолще, если её трудно заметить на большом экране или при высоком разрешении. Только на экране, на снимок не попадает.</translation>
+    </message>
+    <message>
+        <source>边框;线条;粗细;太细;看不清;加粗;选框;border;thickness;frame</source>
+        <translation>рамка;линия;толщина;тонкая;толстая;граница;выделение;border;thickness;frame</translation>
+    </message>
+    <message>
+        <source>细</source>
+        <translation>Тонкая</translation>
+    </message>
+    <message>
+        <source>中</source>
+        <translation>Средняя</translation>
+    </message>
+    <message>
+        <source>粗</source>
+        <translation>Толстая</translation>
+    </message>
+    <message>
         <source>选区显示三分线</source>
         <translation>Показать третьи линии на выделении</translation>
     </message>

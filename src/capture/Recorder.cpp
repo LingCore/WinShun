@@ -34,7 +34,7 @@ namespace ws::capture {
 
 class Recorder::Border {
 public:
-    Border(const QRect& region, double dpr)
+    Border(const QRect& region, int edge) // `edge` pixels thick, outside the region
     {
         static const bool registered = [] {
             WNDCLASSW wc {};
@@ -54,7 +54,6 @@ public:
             return ::RegisterClassW(&wc) != 0;
         }();
         if (!registered) return;
-        const int edge = std::max(1, qRound(dpr));
         const QRect outer = region.adjusted(-edge, -edge, edge, edge);
         const std::array<QRect, 4> strips {{
             QRect(outer.left(), outer.top(), outer.width(), edge),
@@ -365,7 +364,7 @@ void Recorder::prepare(const QRect& region, HMONITOR monitor, double dpr)
         const QPoint at = placeBeside(region, extent, work, qRound(12 * dpr));
         ::SetWindowPos(reinterpret_cast<HWND>(m_panel->winId()), HWND_TOPMOST, at.x(), at.y(), extent.width(), extent.height(), SWP_NOACTIVATE);
     }
-    m_border = std::make_unique<Border>(region, dpr);
+    m_border = std::make_unique<Border>(region, selectionLine(dpr, m_lineWeight));
     emit changed();
     m_panel->show();
     m_panel->requestActivate();
@@ -390,7 +389,7 @@ void Recorder::setFullScreen(bool on)
     m_region = on ? screen : m_selectedRegion;
     m_fullScreen = on;
     m_error.clear();
-    m_border = std::make_unique<Border>(m_region, m_dpr);
+    m_border = std::make_unique<Border>(m_region, selectionLine(m_dpr, m_lineWeight));
     emit changed();
 }
 

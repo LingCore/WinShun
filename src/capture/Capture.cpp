@@ -2439,6 +2439,7 @@ Recorder& Capture::recorder()
         if (!hooks.graphicsReleased)
             hooks.graphicsReleased = m_callbacks.graphicsReleased;
         m_recorder = std::make_unique<Recorder>(m_engine, std::move(hooks), this);
+        m_recorder->setLineWeight(m_session.lineWeight());
     }
     return *m_recorder;
 }
@@ -2513,8 +2514,18 @@ LongCapture& Capture::longCapture()
         m_long = std::make_unique<LongCapture>(m_engine, std::move(hooks));
         m_long->setKeys(m_keys);
         m_long->setSaveDirect(m_session.saveDirect());
+        m_long->setLineWeight(m_session.lineWeight());
     }
     return *m_long;
+}
+
+void Capture::setLineWeight(LineWeight weight)
+{
+    m_session.setLineWeight(weight);
+    if (m_long)
+        m_long->setLineWeight(weight);
+    if (m_recorder)
+        m_recorder->setLineWeight(weight);
 }
 
 void Capture::setSaveDirect(bool on)

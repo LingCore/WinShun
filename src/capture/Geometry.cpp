@@ -465,11 +465,6 @@ QPoint placeLongCapturePanel(const QRect& selection, QSize panel, const QRect& s
     return place.topLeft;
 }
 
-int selectionLine(double dpr)
-{
-    return std::max(2, static_cast<int>(std::lround(1.5 * dpr)));
-}
-
 std::array<QRect, 4> longCaptureBorder(const QRect& selection, const QRect& screen, int thickness)
 {
     if (selection.isEmpty() || screen.isEmpty())

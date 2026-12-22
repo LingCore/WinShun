@@ -85,6 +85,7 @@ add_library(wscapture STATIC
     RoundedCorners.cpp RoundedCorners.h
     CaptureTools.cpp CaptureTools.h
     HoverMotion.h
+    LineWeight.h
     CaptureHistory.cpp CaptureHistory.h
     UiaProbe.cpp UiaProbe.h
     PictureElements.cpp PictureElements.h

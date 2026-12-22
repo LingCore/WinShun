@@ -948,6 +948,7 @@ void CaptureApp::apply()
     m_capture->setCopyOnSelect(o.copyOnSelect);
     m_capture->setKeepTool(o.keepTool);
     m_capture->setGridLines(o.gridLines);
+    m_capture->setLineWeight(capture::lineWeightFromName(o.lineWeight));
     m_capture->setMagnifier(o.magnifier);
     m_capture->setKeyHints(o.keyHints);
     m_capture->setPinOnCopy(o.pinOnCopy);

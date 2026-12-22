@@ -170,10 +170,10 @@ public:
     // The window the temporary hotkeys go to.
     HWND keys() const { return m_strips[0]; }
 
-    // Round `region` (physical): selectionLine() of `edge`, then 1 px of half-white outside it.
-    void show(const QRect& region, const QRect& screen, double dpr, QColor edge)
+    // Round `region` (physical): `line` pixels of `edge`, then 1 px of half-white outside it.
+    void show(const QRect& region, const QRect& screen, int line, QColor edge)
     {
-        const int t = selectionLine(dpr) + 1;
+        const int t = line + 1;
         const auto strips = longCaptureBorder(region, screen, t);
         const uint32_t grey = 0xFF000000u | (uint32_t(edge.red()) << 16) | (uint32_t(edge.green()) << 8) | uint32_t(edge.blue());
         const uint32_t white = 0x99999999u; // premultiplied white at 0.6
@@ -615,7 +615,7 @@ void LongCapture::start(const QRect& wanted, HMONITOR monitor, double dpr, std::
 
     if (!m_border)
         m_border = std::make_unique<Border>(this);
-    m_border->show(region, toRect(info.rcMonitor), dpr, window->property("edgeColor").value<QColor>());
+    m_border->show(region, toRect(info.rcMonitor), selectionLine(dpr, m_lineWeight), window->property("edgeColor").value<QColor>());
     placePanel(region, monitor);
     // Shown once the engine has the first frame (showPanel), at the latest
     // after kPanelLateMs: that frame, the top of every result and the whole

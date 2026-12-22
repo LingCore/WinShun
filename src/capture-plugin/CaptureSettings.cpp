@@ -178,6 +178,7 @@ CaptureOptions CaptureOptions::load(const QString& file, std::chrono::millisecon
     o.copyOnSelect = readOrDefault(s, u"Capture/CopyOnSelect"_s, d.copyOnSelect);
     o.keepTool = readOrDefault(s, u"Capture/KeepTool"_s, d.keepTool);
     o.gridLines = readOrDefault(s, u"Capture/GridLines"_s, d.gridLines);
+    o.lineWeight = capture::lineWeightName(capture::lineWeightFromName(readOrDefault(s, u"Capture/LineWeight"_s, d.lineWeight)));
     o.windowAction = normalizedWholeAction(readOrDefault(s, u"Capture/WindowAction"_s, d.windowAction));
     o.screenAction = normalizedWholeAction(readOrDefault(s, u"Capture/ScreenAction"_s, d.screenAction));
     o.lastTools = listOrText(s, u"Capture/LastTool"_s, {}).split(u',', Qt::SkipEmptyParts); // one name before #790
@@ -337,6 +338,7 @@ void CaptureOptions::writeTo(QSettings& s) const
     s.setValue(u"Capture/CopyOnSelect"_s, copyOnSelect);
     s.setValue(u"Capture/KeepTool"_s, keepTool);
     s.setValue(u"Capture/GridLines"_s, gridLines);
+    s.setValue(u"Capture/LineWeight"_s, lineWeight);
     s.setValue(u"Capture/WindowAction"_s, windowAction);
     s.setValue(u"Capture/ScreenAction"_s, screenAction);
     s.setValue(u"Capture/LastTool"_s, lastTools.join(u','));

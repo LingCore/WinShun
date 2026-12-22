@@ -1072,6 +1072,7 @@ private slots:
         QVERIFY(!typed.cursor && typed.controlsUia && typed.delay == 5);
         QVERIFY(!typed.keepTool && typed.lastTools.isEmpty()); // 选好区域后直接拿起上次的工具: off, no tool yet
         QVERIFY(!typed.gridLines);
+        QCOMPARE(typed.lineWeight, u"thin"_s);
         QCOMPARE(typed.windowAction, u"copy"_s); // 截当前窗口 / 截当前屏幕: copied at once
         QCOMPARE(typed.screenAction, u"copy"_s);
         QCOMPARE(CaptureOptions::normalizedWholeAction(u" Pin "_s), u"pin"_s);
@@ -1080,6 +1081,7 @@ private slots:
         typed.windowAction = u"none"_s;
         typed.screenAction = u"save"_s;
         typed.gridLines = true;
+        typed.lineWeight = u"thick"_s;
         typed.keepTool = true;
         typed.lastTools = {u"arrow"_s, u"rect"_s};
         typed.toolbarFamilies = true;
@@ -1098,6 +1100,7 @@ private slots:
         const CaptureOptions seven = CaptureOptions::load(file);
         QVERIFY(seven.cursor && !seven.controlsUia);
         QVERIFY(seven.keepTool && seven.gridLines);
+        QCOMPARE(seven.lineWeight, u"thick"_s);
         QCOMPARE(seven.windowAction, u"none"_s);
         QCOMPARE(seven.screenAction, u"save"_s);
         QCOMPARE(seven.lastTools, (QStringList {u"arrow"_s, u"rect"_s}));
@@ -1356,6 +1359,22 @@ private slots:
         QVERIFY(!W::shouldDismissOnForeground(bubble, appA, bubble));
         QVERIFY(!W::shouldDismissOnForeground(bubble, appA, appA));
         QVERIFY(W::shouldDismissOnForeground(bubble, appA, appB));
+    }
+
+    // 选区边框粗细 (GitHub #823): three that differ at every scaling, the handles still seen on the thickest.
+    void selectionLineWeights()
+    {
+        using namespace ws::capture;
+        for (const double dpr : {1.0, 1.25, 1.5, 1.75, 2.0, 3.0}) {
+            const int thin = selectionLine(dpr), medium = selectionLine(dpr, LineWeight::Medium), thick = selectionLine(dpr, LineWeight::Thick);
+            QVERIFY(thin < medium && medium < thick);
+            for (const LineWeight weight : {LineWeight::Thin, LineWeight::Medium, LineWeight::Thick}) {
+                const int side = selectionHandle(dpr, weight);
+                QVERIFY(side % 2 == 1 && side / 2 > selectionLine(dpr, weight));
+                QCOMPARE(lineWeightFromName(lineWeightName(weight)), weight);
+            }
+        }
+        QCOMPARE(lineWeightFromName(u"bogus"_s), LineWeight::Thin);
     }
 
     // GitHub #761: hover outline transition speed setting and normalization.

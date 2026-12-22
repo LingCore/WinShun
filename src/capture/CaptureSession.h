@@ -269,6 +269,8 @@ class CaptureSession : public QObject {
     // a drag, a stroke or a text is under way.
     // 选区显示三分线: two lines each way over the selection, to frame a picture by (CaptureOverlay.qml).
     Q_PROPERTY(bool gridLines READ gridLines NOTIFY gridLinesChanged FINAL)
+    // 选区边框粗细 (#823): Geometry.h's LineWeight, for the two below.
+    Q_PROPERTY(int frameWeight READ frameWeight NOTIFY frameWeightChanged FINAL)
     Q_PROPERTY(bool keyHintsEnabled READ keyHintsEnabled NOTIFY keyHintsChanged FINAL)
     Q_PROPERTY(bool keyHintsShown READ keyHintsShown NOTIFY keyHintsChanged FINAL)
     Q_PROPERTY(QStringList keyHints READ keyHints NOTIFY keyHintsChanged FINAL)
@@ -456,6 +458,16 @@ public:
         if (std::exchange(m_gridLines, on) != on)
             emit gridLinesChanged();
     }
+    LineWeight lineWeight() const { return m_lineWeight; }
+    int frameWeight() const { return static_cast<int>(m_lineWeight); }
+    void setLineWeight(LineWeight weight)
+    {
+        if (std::exchange(m_lineWeight, weight) != weight)
+            emit frameWeightChanged();
+    }
+    // Geometry.h's selectionLine() and selectionHandle(), for the overlay.
+    Q_INVOKABLE static int frameLine(double dpr, int weight) { return selectionLine(dpr, static_cast<LineWeight>(weight)); }
+    Q_INVOKABLE static int frameHandle(double dpr, int weight) { return selectionHandle(dpr, static_cast<LineWeight>(weight)); }
     // The tools last in hand, newest first, by their names in the settings
     // (annot::kindName(); empty: none yet). Kept whether the switch is on or
     // not, so turning it on brings the tool the user had just now.
@@ -629,6 +641,7 @@ signals:
     void toolsAsideChanged();
     void toolHintSeenChanged();
     void gridLinesChanged();
+    void frameWeightChanged();
     void selectionHistoryChanged();
     void keyHintsChanged();
     void keyHintsKept(bool on); // the panel's button: [Capture] KeyHints
@@ -758,6 +771,7 @@ private:
     bool m_copyOnSelect = false;
     bool m_keepTool = false;
     bool m_gridLines = false;
+    LineWeight m_lineWeight = LineWeight::Thin;
     QStringList m_lastTools; // in this capture or an earlier one
     int m_lastTool = -1; // the first of them, an index into annot::tools()
     int m_handTool = -1; // what a new selection of this capture starts with (m_keepTool)

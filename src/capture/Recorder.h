@@ -1,5 +1,6 @@
 #pragma once
 
+#include "LineWeight.h"
 #include "Recording.h"
 
 #include <QObject>
@@ -144,6 +145,7 @@ public:
     void setMouseButtons(bool on);
     void setKeysPlace(KeyPlace value);
     void setFullScreen(bool on);
+    void setLineWeight(LineWeight weight) { m_lineWeight = weight; } // of the frame drawn next
 
     Q_INVOKABLE void start();
     Q_INVOKABLE void skipCountdown();
@@ -202,6 +204,7 @@ private:
     bool m_fullScreen = false;
     HMONITOR m_monitor = nullptr;
     double m_dpr = 1;
+    LineWeight m_lineWeight = LineWeight::Thin;
     Preferences m_preferences;
     Stage m_stage = Ready;
     int m_countdown = 0;

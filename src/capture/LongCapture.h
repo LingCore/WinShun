@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CaptureKeys.h"
+#include "LineWeight.h"
 #include "ScrollAutoEngine.h"
 
 #include <QImage>
@@ -124,6 +125,7 @@ public:
     // The save key as in the capture (#194): a save folder chosen, straight
     // into it (保存); none, it asks where (另存为…). The buttons are both there.
     void setSaveDirect(bool on) { m_saveDirect = on; }
+    void setLineWeight(LineWeight weight) { m_lineWeight = weight; } // the next run's
     bool running() const { return m_run != nullptr; }
 
     Status status() const { return m_status; }
@@ -200,6 +202,7 @@ private:
     Hooks m_hooks;
     CaptureKeys m_keys;
     bool m_saveDirect = false;
+    LineWeight m_lineWeight = LineWeight::Thin;
     std::unique_ptr<Run> m_run;
     std::jthread m_thread;
     std::unique_ptr<Border> m_border;

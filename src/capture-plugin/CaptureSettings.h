@@ -2,6 +2,7 @@
 
 #include "CaptureKeys.h"
 #include "Collage.h"
+#include "LineWeight.h"
 #include "PinGroups.h"
 #include "SavePrefs.h"
 #include "SizePresets.h"
@@ -38,6 +39,7 @@ struct CaptureOptions {
     QString windowAction = QStringLiteral("copy");
     QString screenAction = QStringLiteral("copy");
     bool gridLines = false; // the selection shows lines at its thirds
+    QString lineWeight = QStringLiteral("thin"); // the frame round it: thin, medium or thick (capture::LineWeight, #823)
     bool keepTool = false; // a selection made has the annotation tool last in hand on at once
     QStringList lastTools; // that tool (annot::kindName()) and those before it; the capture writes them, not the settings window
     bool magnifier = true;
@@ -181,6 +183,7 @@ class CaptureSettings : public QObject {
     Q_PROPERTY(QString captureWindowAction READ captureWindowAction WRITE setCaptureWindowAction NOTIFY changed FINAL)
     Q_PROPERTY(QString captureScreenAction READ captureScreenAction WRITE setCaptureScreenAction NOTIFY changed FINAL)
     Q_PROPERTY(bool captureGridLines READ captureGridLines WRITE setCaptureGridLines NOTIFY changed FINAL)
+    Q_PROPERTY(QString captureLineWeight READ captureLineWeight WRITE setCaptureLineWeight NOTIFY changed FINAL)
     Q_PROPERTY(bool captureKeepTool READ captureKeepTool WRITE setCaptureKeepTool NOTIFY changed FINAL)
     Q_PROPERTY(bool captureMagnifier READ captureMagnifier WRITE setCaptureMagnifier NOTIFY changed FINAL)
     Q_PROPERTY(bool captureKeyHints READ captureKeyHints WRITE setCaptureKeyHints NOTIFY changed FINAL)
@@ -285,6 +288,8 @@ public:
     void setCaptureScreenAction(const QString& v) { change(m_options.screenAction, CaptureOptions::normalizedWholeAction(v)); }
     bool captureGridLines() const { return m_options.gridLines; }
     void setCaptureGridLines(bool v) { change(m_options.gridLines, v); }
+    QString captureLineWeight() const { return m_options.lineWeight; }
+    void setCaptureLineWeight(const QString& v) { change(m_options.lineWeight, capture::lineWeightName(capture::lineWeightFromName(v))); }
     bool captureKeepTool() const { return m_options.keepTool; }
     void setCaptureKeepTool(bool v) { change(m_options.keepTool, v); }
     bool captureMagnifier() const { return m_options.magnifier; }

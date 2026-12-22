@@ -2536,6 +2536,12 @@ int runKeyHints(const QStringList& args)
     settle(window);
     check(thirds() == 0, u"thirds: hidden with a tool in hand"_s);
     key(Qt::Key_1);
+    session.setGridLines(false);
+    for (const LineWeight weight : {LineWeight::Medium, LineWeight::Thick, LineWeight::Thin}) { // 选区边框粗细 (#823)
+        session.setLineWeight(weight);
+        settle(window);
+        grab(u"frame-" + lineWeightName(weight));
+    }
     say(u"key hint checks: %1"_s.arg(ok ? u"passed"_s : u"failed"_s));
     return finish(window, ok);
 }

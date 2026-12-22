@@ -1735,6 +1735,30 @@
         <translation>Stay to annotate</translation>
     </message>
     <message>
+        <source>选区边框粗细</source>
+        <translation>Selection frame thickness</translation>
+    </message>
+    <message>
+        <source>框选时选区外面那圈线的粗细，长截图和录屏也一样。屏幕大、分辨率高，觉得边框不好找时选粗一点。只在屏幕上，不会出现在图片里。</source>
+        <translation>How thick the line round the selection is, for long screenshots and recordings too. Pick a thicker one when the frame is hard to find on a large or dense screen. Only on the screen, never in the picture.</translation>
+    </message>
+    <message>
+        <source>边框;线条;粗细;太细;看不清;加粗;选框;border;thickness;frame</source>
+        <translation>border;line;thickness;thin;thick;bold;frame;selection;hard to see</translation>
+    </message>
+    <message>
+        <source>细</source>
+        <translation>Thin</translation>
+    </message>
+    <message>
+        <source>中</source>
+        <translation>Medium</translation>
+    </message>
+    <message>
+        <source>粗</source>
+        <translation>Thick</translation>
+    </message>
+    <message>
         <source>选区显示三分线</source>
         <translation>Show thirds on the selection</translation>
     </message>

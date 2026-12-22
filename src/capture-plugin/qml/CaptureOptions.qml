@@ -693,6 +693,19 @@ Column {
                             onActivated: (index) => card.editor.captureHoverAnimation = values[index]
                         }
                     }
+                    SettingRow { // GitHub #823
+                        title: qsTr("选区边框粗细")
+                        description: qsTr("框选时选区外面那圈线的粗细，长截图和录屏也一样。屏幕大、分辨率高，觉得边框不好找时选粗一点。只在屏幕上，不会出现在图片里。")
+                        keywords: qsTr("边框;线条;粗细;太细;看不清;加粗;选框;border;thickness;frame").split(";")
+
+                        ScopeTabs {
+                            objectName: "captureLineWeightTabs"
+                            readonly property var values: ["thin", "medium", "thick"]
+                            labels: [qsTr("细"), qsTr("中"), qsTr("粗")]
+                            current: Math.max(0, values.indexOf(card.editor.captureLineWeight))
+                            onActivated: (index) => card.editor.captureLineWeight = values[index]
+                        }
+                    }
                     ToggleRow {
                         key: "captureGridLines"
                         title: qsTr("选区显示三分线")
