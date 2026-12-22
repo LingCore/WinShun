@@ -209,6 +209,13 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.99.19**
+
+- ⚡ **首次搜索更快、更省内存**（#822）：搜索加速表改为按需构建，在 317 万项真实索引上冷启动首次搜索内存下降约 11 MB、耗时降低 24%–31%。
+- 🛡️ **开机自启与托盘更稳**：校验计划任务触发器与 `StartupApproved` 拦截并自动修复过期用户标识，登录时托盘图标自动重试；修复截图选中标注变黑（截图与录屏 1.4.1，#824）、Win10 圆角说明（#825），并在备份设置页新增云备份（WebDAV / GitHub）直达入口。
+
+详见 [0.99.19 发布说明](docs/release-notes/v0.99.19.md)。
+
 **0.99.18**
 
 - ⌨️ **用 `Win+Shift+S` 打开 Win顺 截图**（截图与录屏 1.4.0，#820）：在截图设置里点“接管”就行，`Win+S` 照旧打开 Windows 搜索；🗜️ 截图能存成小得多的 WebP，🖼️ 选区边框可以加粗（#823），👕 晾衣绳在屏幕顶边哪里都能叫出来。
@@ -228,14 +235,7 @@ winget install LingCore.WinShun
 - 🧩 **拼图**（截图与录屏 1.2.0，#802）：截图时按 `Alt+D`，几张截图、贴图拼成一张，竖着排、横着排、留白和背景都能调，再复制、保存或贴图。
 - 💾 **长截图可以另存为**；🔔 **插件有新版本，不打开设置也能知道**，托盘图标上有小红点；🔗 刚复制的长链接也能填进搜索框（#171）；关机被取消后插件不再被停用。
 
-详见 [0.99.16 发布说明](docs/release-notes/v0.99.16.md)。
-
-**0.99.15**
-
-- ✂️ **长截图滚过头了，点“截到这里”**（截图与录屏 1.1.99）：往回滚到想要的结尾，点一下就去掉多出来的那段，鼠标停在按钮上时预览里先压暗给你看。
-- 🪟 **贴图的右键菜单里能调透明度**；🖱️ **还没框选时，鼠标中键、侧键也能对鼠标下的窗口执行设好的动作**，和按 Enter 一样；🎄 圣诞、春节主题切换范围时角上的图片不再跟着变。
-
-详见 [0.99.15 发布说明](docs/release-notes/v0.99.15.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.99.16 发布说明](docs/release-notes/v0.99.16.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -498,6 +498,13 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.99.19**
+
+- ⚡ **Faster, lighter first search** (#822): search acceleration tables are built lazily on first use, cutting cold-search peak private memory by ~11 MB and cold query time by 24%–31% on a 3.17M-entry index.
+- 🛡️ **More reliable startup & tray**: verifies logon triggers and `StartupApproved` blocks with automatic repair, retries tray icon registration at logon, fixes selected capture annotations turning black (Screenshot and recording 1.4.1, #824), clarifies Win10 rounded corners (#825), and adds a direct Cloud Backup (WebDAV / GitHub) row in Settings.
+
+See the [0.99.19 release notes](docs/release-notes/v0.99.19.md).
+
 **0.99.18**
 
 - ⌨️ **`Win+Shift+S` for WinShun's screenshot** (Screenshot and recording 1.4.0, #820): click Take over in the capture settings; `Win+S` still opens Windows search. 🗜️ Screenshots can be saved as much smaller WebP files, 🖼️ the selection frame can be thicker (#823), and 👕 the clothesline comes from anywhere along the top edge.
@@ -517,14 +524,7 @@ See the [0.99.17 release notes](docs/release-notes/v0.99.17.md).
 - 🧩 **Collage** (Screenshot and recording 1.2.0, #802): press `Alt+D` in a capture to lay several screenshots and pins out as one picture, down or across, with the space and background you like, then copy, save or pin it.
 - 💾 **Save as for long screenshots**; 🔔 **plugin updates noticed without opening the settings**, with the dot on the tray icon; 🔗 a long link just copied fills the search box too (#171); a shutdown called off no longer leaves plugins turned off.
 
-See the [0.99.16 release notes](docs/release-notes/v0.99.16.md).
-
-**0.99.15**
-
-- ✂️ **Scrolled too far in a long screenshot? Cut here** (Screenshot and recording 1.1.99): scroll back to where it should end and one click drops the extra; with the pointer on the button the preview darkens it first.
-- 🪟 **Opacity in a pin's menu**; 🖱️ **before you select an area, the middle and side mouse buttons act on the window under the pointer**, as Enter does; 🎄 in the Christmas and Spring Festival themes the corner pictures no longer change as you switch scope.
-
-See the [0.99.15 release notes](docs/release-notes/v0.99.15.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.99.16 release notes](docs/release-notes/v0.99.16.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
