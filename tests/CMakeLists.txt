@@ -210,6 +210,9 @@ winshun_app_test(tst_launcherfilters 90 --preview-results --file-type-folder --r
 # temporary profiles and process-local HKCU redirection. No clipboard writes.
 winshun_app_test(tst_onboarding 90 --probe-runtime --onboarding-probe fresh --renderer d3d11)
 
+# The settings search finds, without their pages, what the pages have (GitHub #807); the last few pages stay, no more.
+winshun_app_test(tst_settingssearch 90 --probe-runtime --settings-search-check --renderer d3d11)
+
 # When a portable copy offers to update the index service it installed (GitHub #243).
 winshun_test(tst_serviceupdate INCLUDES app)
 

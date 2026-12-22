@@ -219,24 +219,15 @@ void releaseGraphics(QQuickWindow* window)
 // The pages are put away one per turn of the event loop, and destroy() is a
 // deleteLater: what they held is free a moment later, in the heap and still
 // in the working set. Then the JavaScript side goes (a collection before that
-// finds every object still there), and it is all given back: at once with the
-// window open (IdleTrim::freed), with the next giving back when it is closed.
-void App::settingsPagesWentAway(bool open)
+// finds every object still there), and it is all given back at once, the
+// window open as it is (IdleTrim::freed).
+void App::settingsPagesWentAway()
 {
-    QTimer::singleShot(1s, this, [this, open] {
-        if (m_settingsWindow && !open)
-            releaseGraphics(m_settingsWindow); // nothing if it was opened again meanwhile
-        if (m_settingsQml) {
+    QTimer::singleShot(1s, this, [this] {
+        if (m_settingsQml)
             m_settingsQml->collectGarbage();
-            if (!open)
-                m_settingsQml->trimComponentCache();
-        }
-        if (!m_idleTrim)
-            return;
-        if (open)
+        if (m_idleTrim)
             m_idleTrim->freed();
-        else
-            m_idleTrim->poke();
     });
 }
 
@@ -550,7 +541,7 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
                 QCoreApplication::sendEvent(window, &leave);
                 m_contentStatusTimer.stop();
                 m_idleTrim->poke(); // Qt may stay "active" after this close; do not wait for a focus event
-                m_settingsUnload.start(); // not opened again soon: its pages go (SettingsWindow.unloadPages)
+                m_settingsUnload.start(); // not opened again soon: it goes (unloadClosedSettings)
                 // An entry 设置快捷键 was for, left without keys, is not listed next time.
                 if (m_entryHotkeyPending != 0 || !m_entryHotkeyRefused.second.isEmpty()) {
                     m_entryHotkeyPending = 0;

@@ -44,11 +44,10 @@ Item {
     readonly property SettingsSearch search: section ? section.search : null
     readonly property bool searching: search !== null && search.active
     // The labels on the controls: the choices of a ScopeTabs, the words on
-    // buttons. Read only while searching ([] otherwise: not worked out for
+    // buttons. Kept only while searching ([] otherwise: not worked out for
     // every row as it is made).
-    readonly property var options: {
-        if (!searching)
-            return []
+    readonly property var options: searching ? controlLabels() : []
+    function controlLabels(): var {
         const labels = []
         for (let i = 0; i < trailingRow.children.length; ++i) {
             const control = trailingRow.children[i]
@@ -59,28 +58,34 @@ Item {
         }
         return labels
     }
-    // Its page's title and other words for the page, its section's title (only while searching).
-    readonly property var context: {
-        if (!section || !searching)
-            return []
-        const page = section.pageInfo
-        const words = page ? [page.title].concat(section.pageKeywords) : []
-        if (section.title.length > 0)
-            words.push(section.title)
+    // Its page's title and other words for the page, its section's title (kept only while searching).
+    readonly property var context: searching ? section.contextWords() : []
+    // What it can be found by.
+    function fields(): var {
+        return {
+            title: row.title,
+            description: row.tip.length > 0 ? (row.description.length > 0 ? row.description + " · " + row.tip : row.tip) : row.description,
+            keywords: row.keywords,
+            options: searching ? row.options : controlLabels(),
+            context: searching ? row.context : section.contextWords(),
+            values: row.values,
+            inner: row.inner
+        }
+    }
+    // The same for the time its page is not made (SettingsSearch.learn), and
+    // what else decides whether it is on show; null: not one the search has.
+    function words(): var {
+        if (!search)
+            return null
+        const words = fields()
+        words.shown = shown
+        words.unlocks = []
+        for (let i = 0; i < unlocks.length; ++i)
+            words.unlocks.push(unlocks[i])
         return words
     }
     // How the words typed fit (SettingsSearch.match); undefined when they don't.
-    readonly property var hit: searching
-                               ? search.match(search.revision, {
-                                     title: row.title,
-                                     description: row.tip.length > 0 ? (row.description.length > 0 ? row.description + " · " + row.tip : row.tip) : row.description,
-                                     keywords: row.keywords,
-                                     options: row.options,
-                                     context: row.context,
-                                     values: row.values,
-                                     inner: row.inner
-                                 })
-                               : undefined
+    readonly property var hit: searching ? search.match(search.revision, fields()) : undefined
     readonly property bool found: !!hit
     // The titles of the rows this one keeps away that the words fit.
     readonly property var unlocked: {

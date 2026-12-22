@@ -26,10 +26,16 @@ Column {
     readonly property SettingsSearch search: column && column.search !== undefined ? column.search : null
     readonly property bool searching: search !== null && search.active
     readonly property var pageInfo: column && column.pages !== undefined ? column.pages[page] ?? null : null
-    // Other words people look for the page by (only while searching, the one time they are read).
-    readonly property var pageKeywords: searching && column && column.pageKeywords !== undefined
-                                        ? (column.pageKeywords[page] ?? "").split(";").filter(word => word.length > 0)
-                                        : []
+    // What its rows are found by besides their own words: the page's title and
+    // the other words people look for it by, the section's title.
+    function contextWords(): var {
+        const words = pageInfo ? [pageInfo.title] : []
+        if (pageInfo && column.pageKeywords !== undefined)
+            words.push(...(column.pageKeywords[page] ?? "").split(";").filter(word => word.length > 0))
+        if (title.length > 0)
+            words.push(title)
+        return words
+    }
     // The window's device pixel ratio, for this section and its rows: one
     // Screen attached object for all of them (GitHub #111; docs/pitfalls.md).
     readonly property real dpr: column && column.dpr !== undefined ? column.dpr : Screen.devicePixelRatio
@@ -57,7 +63,9 @@ Column {
         section.forceLayout()
     }
 
-    visible: searching ? found > 0 : shown && !!column && column.currentPage === page && column.currentTab === tab
+    // Searching: not before the results above it are there (SettingsSearch.waiting).
+    visible: searching ? found > 0 && (search.waiting < 0 || page < search.waiting)
+                       : shown && !!column && column.currentPage === page && column.currentTab === tab
     spacing: 8
     // One element for UI Automation (screen readers, input methods, assistants
     // that read the window in front): a section away on another page or tab is

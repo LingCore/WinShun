@@ -10,8 +10,11 @@ Item {
     id: slot
 
     required property int index
+    required property SettingsContext host
     required property Component content
     property SettingsPage item: null
+    // All its rows are there, and answer the search themselves (SettingsSearch.setMade).
+    property bool whole: item !== null
     property var incubator: null // while being made in the background
     property real loadMs: -1 // how long making it took, when made at once
 
@@ -36,9 +39,11 @@ Item {
         return slot.item
     }
 
+    onWholeChanged: slot.host.search.setMade(slot.index, slot.whole)
+    onItemChanged: if (slot.item) slot.host.pageMade(slot.index)
+
     // Starts making the page in the background; nothing when it is made or being made.
-    // `done`, if given: called once the background making has ended (made or failed).
-    function prefetch(done: var): void {
+    function prefetch(): void {
         if (slot.item || slot.incubator)
             return
         const incubator = slot.content.incubateObject(slot, {}, Qt.Asynchronous)
@@ -48,8 +53,6 @@ Item {
         }
         if (incubator.status === Component.Ready) {
             slot.item = incubator.object
-            if (done)
-                done()
             return
         }
         slot.incubator = incubator
@@ -60,18 +63,14 @@ Item {
                 slot.item = incubator.object
             else if (status === Component.Error)
                 console.warn("settings page", slot.index, "could not be made:", slot.content.errorString())
-            if (status !== Component.Loading) {
+            if (status !== Component.Loading)
                 slot.incubator = null
-                if (done)
-                    done()
-            }
         }
     }
 
-    // The page put away (the window was closed a while ago): its memory goes
-    // back, ~20 to 40 MB a page, and it is made again when next needed.
-    // Whether there was one.
-    function unload(): bool {
+    // The page put away (SettingsWindow.putAway): its memory goes back, ~10 to
+    // 25 MB a page, and it is made again when next needed.
+    function unload(): void {
         const pending = slot.incubator
         slot.incubator = null
         if (pending) { // being made: finished first, an incubator cannot be called off from here
@@ -81,11 +80,10 @@ Item {
         }
         const page = slot.item
         if (!page)
-            return false
+            return
         slot.item = null
         slot.loadMs = -1
         page.destroy()
-        return true
     }
 
     function layoutNow(): void {

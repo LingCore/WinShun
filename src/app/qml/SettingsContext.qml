@@ -22,6 +22,7 @@ QtObject {
         return comp
     }
 
+    signal pageMade(int index) // PageSlot's: its page is there
     signal openRequested(var which, var tab)
     signal partRequested(var which, string name)
     // The handler calls change() (SettingsWindow.holdInView).

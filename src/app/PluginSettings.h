@@ -349,6 +349,8 @@ public:
     // The wording of the permission dialog (the plugin design, §3.3).
     Q_INVOKABLE QString permissionsNote() const;
 
+    Q_INVOKABLE QString pluginName(const QString& id) const; // as shown; the id, for one not installed
+
 signals:
     // A plugin's 使用说明, installed or in the library. `about`: name, icon, version.
     void readmeRequested(const QVariantMap& about, const QString& html);
@@ -404,7 +406,6 @@ private:
         const QString& asideForeignTo = {});
     PluginInstalled notInstalled(const QString& id, const QString& message); // said on the page, and to who asked
     void releaseClaim(); // the plugin an install here has been changing
-    QString pluginName(const QString& id) const;
     QVariantList permissionRows(const QString& id) const; // [{name, text, enforced, note}]
     QVariantList permissionRows(const plugin::Manifest& manifest) const;
     void applyPluginSettings(const QString& id); // the host hears the values (secrets included)

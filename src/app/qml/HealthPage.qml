@@ -188,7 +188,7 @@ SettingsPage {
         glyph: "" // Recent: clock
 
         SettingRow {
-            visible: !healthPage.busy
+            shown: !healthPage.busy
             title: healthPage.known ? healthPage.h.idleText : qsTr("正在读取…")
             keywords: qsTr("后台;进度;剩余时间;建立索引;何时结束;progress;busy").split(";")
         }
@@ -332,7 +332,7 @@ SettingsPage {
         }
 
         SettingRow {
-            visible: healthPage.known && healthPage.h.processes.length === 0
+            shown: healthPage.known && healthPage.h.processes.length === 0
             title: qsTr("正在读取…")
         }
     }

@@ -889,9 +889,8 @@ public:
     // 功能一览's rows: "search", "content", "settings" (the search box, as the
     // row says), "clipboard", or a plugin row's winshun:plugin/ link. App does it.
     Q_INVOKABLE void tryFeature(const QString& what) { emit featureRequested(what); }
-    // The window put pages away (SettingsWindow.putPagesAway): `open`, the ones
-    // left behind while it is on show; closed a while, all but the first.
-    Q_INVOKABLE void pagesPutAway(bool open) { emit pagesWentAway(open); }
+    // The window put pages away (SettingsWindow.dropPages).
+    Q_INVOKABLE void pagesPutAway() { emit pagesWentAway(); }
     QString contentIndexStatus() const { return m_contentIndexStatus; }
     QString contentIndexTone() const { return m_contentIndexTone; }
     double contentIndexProgress() const { return m_contentIndexProgress; }
@@ -1590,7 +1589,7 @@ signals:
     void contentIndexStatusChanged();
     void monitorChanged();
     void giveBackMemoryRequested();
-    void pagesWentAway(bool open);
+    void pagesWentAway();
     void indexFolderChanged();
     void recordingHotkeyChanged(); // the app suspends its hotkeys meanwhile
     void autostartChanged();

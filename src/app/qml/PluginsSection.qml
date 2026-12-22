@@ -65,15 +65,6 @@ SettingsSection {
             expandedIds = kept
     }
 
-    // The display name of an installed plugin without instantiating its card.
-    function pluginName(pluginId) {
-        for (let i = 0; i < cardsRepeater.count; ++i) {
-            const slot = cardsRepeater.itemAt(i)
-            if (slot && slot.pluginId === pluginId)
-                return slot.name
-        }
-        return ""
-    }
     // The card of a plugin, or null (SettingsWindow.showPluginPage).
     // Forces that single slot's Loader active on demand so hidden cards stay unloaded.
     function cardOf(pluginId) {
