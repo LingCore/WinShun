@@ -897,6 +897,121 @@ private slots:
             straightUs, bezierUs, hollowBezierUs);
     }
 
+    // Double arrow (#811): the same head at each end, tips on the two points,
+    // for every kind of line, solid, dashed and hollow; short ones share
+    // their length between the heads.
+    void doubleArrowHasAHeadAtEachEnd()
+    {
+        QList<Item> arrows;
+        Item straight = lineItem(Kind::Arrow, {40.5, 60.5}, {240.5, 60.5});
+        straight.style.width = 6;
+        straight.style.doubleArrow = true;
+        arrows.append(straight);
+        Item slanted = lineItem(Kind::Arrow, {40.5, 100.5}, {233.5, 187.5});
+        slanted.style = straight.style;
+        arrows.append(slanted);
+        Item dashed = translated(slanted, {0, 40});
+        dashed.style.lineStyle = LineStyle::Dashed;
+        arrows.append(dashed);
+        Item bent = lineItem(Kind::Arrow, {40.5, 300.5}, {180.5, 300.5});
+        bent.style = straight.style;
+        bent.style.lineMode = LineMode::Polyline;
+        bent.points << QPointF(220.5, 250.5) << QPointF(420.5, 250.5);
+        arrows.append(bent);
+        Item curve = lineItem(Kind::Arrow, {300.5, 60.5}, {500.5, 60.5});
+        curve.style = straight.style;
+        curve.style.lineMode = LineMode::Bezier;
+        curve.points << QPointF(340.5, 10.5) << QPointF(460.5, 110.5);
+        arrows.append(curve);
+        Item spline = lineItem(Kind::Arrow, {300.5, 160.5}, {360.5, 200.5});
+        spline.style = straight.style;
+        spline.style.lineMode = LineMode::Spline;
+        spline.points << QPointF(430.5, 140.5) << QPointF(500.5, 210.5);
+        arrows.append(spline);
+        for (qsizetype i = arrows.size() - 1; i >= 0; --i) {
+            Item hollow = translated(arrows[i], {10, 330});
+            hollow.style.hollowArrow = true;
+            arrows.append(hollow);
+        }
+
+        const qreal head = arrowHeadLength(6, 1);
+        Document doc = emptyDoc(QSize(560, 700));
+        for (const Item& item : std::as_const(arrows)) {
+            Item single = item;
+            single.style.doubleArrow = false;
+            const QPainterPath two = arrowPath(item, 1), one = arrowPath(single, 1);
+            // Drawn the other way round it is the same arrow (a curve's controls change places).
+            Item back = item;
+            if (item.style.lineMode == LineMode::Bezier)
+                back.points = {item.points[1], item.points[0], item.points[3], item.points[2]};
+            else
+                std::ranges::reverse(back.points);
+            single.points = back.points;
+            const QPainterPath oneBack = arrowPath(single, 1);
+            const QRectF box = two.boundingRect();
+            QVERIFY(bounds(item, 1).contains(box));
+            // Each end has the head a single arrow has there. Compared where the
+            // line's own width is left behind: within a head's length of the tip.
+            const QPointF start = item.points.first();
+            const QPointF end = item.style.lineMode == LineMode::Bezier ? item.points[1] : item.points.last();
+            for (const auto& [tip, like] : {std::pair(end, one), std::pair(start, oneBack)}) {
+                int inHead = 0;
+                for (qreal y = -head; y <= head; y += 1.5) {
+                    for (qreal x = -head; x <= head; x += 1.5) {
+                        const QPointF p = tip + QPointF(x, y);
+                        if (std::hypot(x, y) > head * 0.85)
+                            continue;
+                        QCOMPARE(two.contains(p), like.contains(p));
+                        inHead += two.contains(p);
+                    }
+                }
+                QVERIFY(inHead > 10);
+            }
+            addItem(doc, item);
+        }
+
+        // The start is a tip: nothing half a pixel behind it, as a single arrow's tail has.
+        QCOMPARE(arrowPath(straight, 1).boundingRect().left(), alignedPoints(straight)[0].x());
+        // Taken hold of at the wing of either head; a single arrow has none at its start.
+        Document one = emptyDoc(doc.canvas);
+        addItem(one, straight);
+        const QPointF wing(40.5 + head * 0.9, 60.5 + head * 0.36);
+        QVERIFY(hitTest(one, wing, 0));
+        one.items[0].style.doubleArrow = false;
+        QVERIFY(!hitTest(one, wing, 0));
+
+        // Shorter than its two heads: each takes half, tip to tip as drawn.
+        for (const qreal length : {3.0, 20.0, 2 * head - 1}) {
+            for (const LineStyle ls : {LineStyle::Solid, LineStyle::Dashed}) {
+                Item tiny = straight;
+                tiny.style.lineStyle = ls;
+                tiny.points[1] = tiny.points[0] + QPointF(length, 0);
+                const QRectF box = arrowPath(tiny, 1).boundingRect();
+                QVERIFY(std::abs(box.width() - length) < 0.01);
+                QVERIFY(std::abs(box.height() - 0.45 * length) < 0.01);
+            }
+        }
+        Item zero = straight;
+        zero.points[1] = zero.points[0];
+        QVERIFY(arrowPath(zero, 1).isEmpty());
+
+        // Tiles match the whole; an edit file keeps it, and one that asks for a tapered double arrow gets the tapered one.
+        const QImage base = plainImage(doc.canvas, kWhite);
+        Compositor wholeCompositor;
+        const QImage whole = renderArea(wholeCompositor, doc, base, base.rect(), base.rect());
+        for (int tile : {64, 127, 256}) {
+            Compositor tiledCompositor;
+            QCOMPARE(renderTiled(tiledCompositor, doc, base, base.rect(), base.rect(), {13, -19}, tile), whole);
+        }
+        const auto reopened = fromJson(toJson(doc), nullptr);
+        QVERIFY(reopened);
+        Compositor loadedCompositor;
+        QCOMPARE(loadedCompositor.exportImage(*reopened, base, base.rect()), whole);
+        doc.items[0].style.taperedArrow = true;
+        const auto both = fromJson(toJson(doc), nullptr);
+        QVERIFY(both && both->items[0].style.taperedArrow && !both->items[0].style.doubleArrow);
+    }
+
     // Smooth multi-node spline (#785): passes through every bend node with C1
     // continuity across open S/U-curves, closed loops, hollow/dashed/tapered
     // arrows, endBars, ArrowMemo caching, tile boundaries, and .wsedit format.

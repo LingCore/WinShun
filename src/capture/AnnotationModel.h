@@ -251,6 +251,7 @@ public:
     //   colors      the palette
     //   width, widths   line width and its presets (Rect, Ellipse, Arrow, Line, Pen, Marker)
     //   opacity, opacities      10..100 % and its presets (Arrow, Line, Pen)
+    //   hollowArrow, taperedArrow, doubleArrow      Arrow; turning on one of the last two turns the other off
     //   fill        "none" | "soft" | "solid" (Rect, Ellipse)
     //   fillOpacity, fillOpacities      the soft fill's, 10..100 %, and its presets (Rect, Ellipse)
     //   size, sizes     font size and presets (Text, Number)

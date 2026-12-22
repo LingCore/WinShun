@@ -76,6 +76,8 @@ QJsonObject styleJson(Kind kind, const Style& s)
         o[u"hollowArrow"_s] = true;
     if (kind == Kind::Arrow && s.taperedArrow)
         o[u"taperedArrow"_s] = true;
+    if (kind == Kind::Arrow && s.doubleArrow)
+        o[u"doubleArrow"_s] = true;
     if (kind == Kind::Line && s.endBars)
         o[u"endBars"_s] = true;
     if (kind == Kind::Marker && s.markerMode != MarkerMode::Freehand)
@@ -129,6 +131,7 @@ Style styleFrom(Kind kind, const QJsonObject& o)
     if (kind == Kind::Arrow) {
         s.hollowArrow = o.value(u"hollowArrow"_s).toBool();
         s.taperedArrow = o.value(u"taperedArrow"_s).toBool();
+        s.doubleArrow = !s.taperedArrow && o.value(u"doubleArrow"_s).toBool();
     }
     if (kind == Kind::Line)
         s.endBars = o.value(u"endBars"_s).toBool();

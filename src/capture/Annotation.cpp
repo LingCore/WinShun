@@ -205,7 +205,7 @@ bool hits(const Item& item, QPointF q, qreal tolerance, qreal dpr, int number, N
         const ArrowShape shape = arrowShape(item, dpr);
         if (shape.head.isEmpty())
             return false;
-        if (shape.head.containsPoint(q, Qt::OddEvenFill))
+        if (shape.head.containsPoint(q, Qt::OddEvenFill) || shape.back.containsPoint(q, Qt::OddEvenFill))
             return true;
         const QList<QPointF> points = alignedPoints(item);
         return distanceToSegment(q, points[0], points[1]) <= w / 2.0 + tolerance;
@@ -849,15 +849,21 @@ ArrowShape arrowShape(const Item& item, qreal dpr)
     const QPointF u = v / length;
     const QPointF n(-u.y(), u.x());
     const int w = std::max(1, item.style.width);
-    const qreal head = std::min(arrowHeadLength(w, dpr), length);
+    const bool twoHeads = item.style.doubleArrow;
+    const qreal head = std::min(arrowHeadLength(w, dpr), twoHeads ? length / 2 : length);
     const qreal half = 0.45 * head;
     const QPointF root = e - u * head;
     shape.head = QPolygonF{e, root + n * half, root - n * half};
-    if (length > head) {
+    if (twoHeads) {
+        const QPointF backRoot = s + u * head;
+        shape.back = QPolygonF{s, backRoot + n * half, backRoot - n * half};
+        orient(shape.back);
+    }
+    if (length > (twoHeads ? 2 * head : head)) {
         // The tail reaches half a pixel back, to the edge of the pixel it
         // starts on, so that a level arrow's tail is a crisp pixel edge too.
         // The shaft ends halfway into the head: no seam at the head's root.
-        const QPointF tail = s - u * 0.5;
+        const QPointF tail = twoHeads ? s + u * (head / 2) : s - u * 0.5;
         const QPointF end = e - u * (head / 2);
         const qreal r = w / 2.0;
         shape.shaft = QPolygonF{tail + n * r, end + n * r, end - n * r, tail - n * r};
@@ -1316,13 +1322,11 @@ QPainterPath buildArrowPath(const Item& item, qreal dpr)
     const bool dashed = item.style.lineStyle != LineStyle::Solid;
     if (!curve && !spline && !bent && !dashed) {
         const ArrowShape shape = arrowShape(item, dpr);
-        if (!shape.head.isEmpty()) {
-            path.addPolygon(shape.head);
-            path.closeSubpath();
-        }
-        if (!shape.shaft.isEmpty()) {
-            path.addPolygon(shape.shaft);
-            path.closeSubpath();
+        for (const QPolygonF& part : {shape.head, shape.back, shape.shaft}) {
+            if (!part.isEmpty()) {
+                path.addPolygon(part);
+                path.closeSubpath();
+            }
         }
         return item.style.hollowArrow ? outlineArrow(path, item.style.width) : path;
     }
@@ -1333,12 +1337,20 @@ QPainterPath buildArrowPath(const Item& item, qreal dpr)
     const std::optional<LineEnds> ends = lineEnds(item);
     if (!ends)
         return path;
-    const qreal head = std::min(arrowHeadLength(item.style.width, dpr), length);
-    const QPointF normal(-ends->arriving.y(), ends->arriving.x());
-    const QPointF root = ends->end - ends->arriving * head;
-    const QPolygonF tip {ends->end, root + normal * (head * 0.45), root - normal * (head * 0.45)};
-    path.addPolygon(tip);
-    path.closeSubpath();
+    const bool twoHeads = item.style.doubleArrow;
+    const qreal head = std::min(arrowHeadLength(item.style.width, dpr), twoHeads ? length / 2 : length);
+    const auto tipAt = [head](QPointF at, QPointF pointing) {
+        const QPointF normal(-pointing.y(), pointing.x());
+        const QPointF root = at - pointing * head;
+        return QPolygonF {at, root + normal * (head * 0.45), root - normal * (head * 0.45)};
+    };
+    QList<QPolygonF> tips {tipAt(ends->end, ends->arriving)};
+    if (twoHeads)
+        tips.append(tipAt(ends->start, -ends->leaving));
+    for (const QPolygonF& tip : std::as_const(tips)) {
+        path.addPolygon(tip);
+        path.closeSubpath();
+    }
     QPainterPath shaft;
     const auto stroked = [&shaft, &item](qreal width, bool useDash) {
         QPainterPathStroker stroker;
@@ -1349,8 +1361,10 @@ QPainterPath buildArrowPath(const Item& item, qreal dpr)
             applyLineStyle(stroker, item.style.lineStyle);
         return stroker.createStroke(shaft);
     };
-    if (length > head) { // the shaft ends inside the head
+    if (length > (twoHeads ? 2 * head : head)) { // the shaft ends inside the head, and starts inside the other
         shaft = upTo(centre, length - head * 0.55);
+        if (twoHeads)
+            shaft = upTo(shaft.toReversed(), shaft.length() - head * 0.55).toReversed();
         path = path.united(stroked(std::max(1, item.style.width), true));
     }
     if (!item.style.hollowArrow)
@@ -1361,9 +1375,11 @@ QPainterPath buildArrowPath(const Item& item, qreal dpr)
     const qreal ring = outlineWidth(item.style.width);
     QPainterPath inside;
     inside.setFillRule(Qt::WindingFill);
-    if (const QPolygonF in = insetTriangle(tip, ring); !in.isEmpty()) {
-        inside.addPolygon(in);
-        inside.closeSubpath();
+    for (const QPolygonF& tip : std::as_const(tips)) {
+        if (const QPolygonF in = insetTriangle(tip, ring); !in.isEmpty()) {
+            inside.addPolygon(in);
+            inside.closeSubpath();
+        }
     }
     if (!dashed && !shaft.isEmpty() && item.style.width - 2 * ring > 0)
         inside = inside.united(stroked(item.style.width - 2 * ring, false));
@@ -1383,6 +1399,7 @@ struct ArrowMemo {
         int width = 0;
         bool hollow = false;
         bool tapered = false;
+        bool twoHeads = false;
         LineMode mode = LineMode::Straight;
         LineStyle lineStyle = LineStyle::Solid;
         qreal dpr = 0;
@@ -1400,7 +1417,7 @@ thread_local ArrowMemo t_arrows;
 bool sameStyle(const ArrowMemo::Entry& e, const Item& local, qreal dpr)
 {
     if (e.width != local.style.width || e.hollow != local.style.hollowArrow || e.tapered != local.style.taperedArrow
-        || e.mode != local.style.lineMode
+        || e.twoHeads != local.style.doubleArrow || e.mode != local.style.lineMode
         || e.lineStyle != local.style.lineStyle || e.dpr != dpr
         || e.points.size() != local.points.size())
         return false;
@@ -1418,8 +1435,8 @@ ArrowMemo::Entry& arrowEntry(const Item& item, qreal dpr, QPoint& anchor)
     Item local = item;
     for (QPointF& p : local.points)
         p -= QPointF(anchor);
-    size_t h = qHashMulti(0, local.style.width, local.style.hollowArrow, local.style.taperedArrow, int(local.style.lineMode),
-        int(local.style.lineStyle), dpr);
+    size_t h = qHashMulti(0, local.style.width, local.style.hollowArrow, local.style.taperedArrow, local.style.doubleArrow,
+        int(local.style.lineMode), int(local.style.lineStyle), dpr);
     for (const QPointF& p : std::as_const(local.points))
         h = qHashMulti(h, p.x(), p.y());
     ArrowMemo& memo = t_arrows;
@@ -1434,6 +1451,7 @@ ArrowMemo::Entry& arrowEntry(const Item& item, qreal dpr, QPoint& anchor)
         entry.width = local.style.width;
         entry.hollow = local.style.hollowArrow;
         entry.tapered = local.style.taperedArrow;
+        entry.twoHeads = local.style.doubleArrow;
         entry.mode = local.style.lineMode;
         entry.lineStyle = local.style.lineStyle;
         entry.dpr = dpr;

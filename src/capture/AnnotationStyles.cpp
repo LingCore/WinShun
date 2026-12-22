@@ -303,6 +303,7 @@ StyleMemory StyleMemory::fromJson(const QString& json)
         if (*kind == Kind::Arrow) {
             t.hollowArrow = o.value(u"hollowArrow"_s).toBool();
             t.taperedArrow = o.value(u"taperedArrow"_s).toBool();
+            t.doubleArrow = !t.taperedArrow && o.value(u"doubleArrow"_s).toBool();
         }
         if (*kind == Kind::Line)
             t.endBars = o.value(u"endBars"_s).toBool();
@@ -380,6 +381,8 @@ QString StyleMemory::toJson() const
             o[u"hollowArrow"_s] = true;
         if (kind == Kind::Arrow && t.taperedArrow)
             o[u"taperedArrow"_s] = true;
+        if (kind == Kind::Arrow && t.doubleArrow)
+            o[u"doubleArrow"_s] = true;
         if (kind == Kind::Line && t.endBars)
             o[u"endBars"_s] = true;
         if (kind == Kind::Marker && t.markerMode != MarkerMode::Freehand)
@@ -439,6 +442,7 @@ Style StyleMemory::forTool(Kind kind, qreal dpr) const
     if (kind == Kind::Arrow) {
         s.hollowArrow = t.hollowArrow;
         s.taperedArrow = t.taperedArrow;
+        s.doubleArrow = t.doubleArrow;
     }
     if (kind == Kind::Line)
         s.endBars = t.endBars;
@@ -492,6 +496,7 @@ void StyleMemory::remember(Kind kind, const Style& style, qreal dpr)
     if (kind == Kind::Arrow) {
         t.hollowArrow = style.hollowArrow;
         t.taperedArrow = style.taperedArrow;
+        t.doubleArrow = style.doubleArrow;
     }
     if (kind == Kind::Line)
         t.endBars = style.endBars;

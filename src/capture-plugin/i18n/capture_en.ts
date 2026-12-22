@@ -45,6 +45,14 @@
         <translation>Tapered arrow: widens smoothly toward the head</translation>
     </message>
     <message>
+        <source>双向</source>
+        <translation>Double</translation>
+    </message>
+    <message>
+        <source>双向箭头：两头都有箭头</source>
+        <translation>Double arrow: a head at each end</translation>
+    </message>
+    <message>
         <source>尺寸线</source>
         <translation>Dimension</translation>
     </message>

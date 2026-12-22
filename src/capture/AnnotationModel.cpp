@@ -267,6 +267,11 @@ bool applyPanel(const QVariantMap& change, Kind kind, annot::Style& style, qreal
             any = true;
         } else if (key == u"taperedArrow" && kind == Kind::Arrow) {
             style.taperedArrow = value.toBool();
+            style.doubleArrow = style.doubleArrow && !style.taperedArrow; // its tail is its point: one or the other
+            any = true;
+        } else if (key == u"doubleArrow" && kind == Kind::Arrow) {
+            style.doubleArrow = value.toBool();
+            style.taperedArrow = style.taperedArrow && !style.doubleArrow;
             any = true;
         } else if (key == u"endBars" && kind == Kind::Line) {
             style.endBars = value.toBool();
@@ -946,6 +951,7 @@ QVariantMap AnnotationModel::panel() const
         t.cornerRadius = s.cornerRadius > 0 ? std::min(64, annot::toLogicalPx(s.cornerRadius, dpr)) : 0;
         t.hollowArrow = s.hollowArrow;
         t.taperedArrow = s.taperedArrow;
+        t.doubleArrow = s.doubleArrow;
         t.endBars = s.endBars;
         t.markerOpacity = s.markerOpacity;
         t.size = annot::toLogicalPx(s.fontPx, dpr);
@@ -1005,6 +1011,7 @@ QVariantMap AnnotationModel::panel() const
     if (kind == Kind::Arrow) {
         m[u"hollowArrow"_s] = t.hollowArrow;
         m[u"taperedArrow"_s] = t.taperedArrow;
+        m[u"doubleArrow"_s] = t.doubleArrow;
     }
     if (kind == Kind::Line)
         m[u"endBars"_s] = t.endBars;

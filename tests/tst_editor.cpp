@@ -1133,6 +1133,45 @@ private slots:
         QVERIFY(StyleMemory::fromJson(rig.calls.styles.last()).forTool(Kind::Arrow, 1).taperedArrow);
     }
 
+    // Double arrows (#811): on the style panel beside 空心 and 渐宽, which it
+    // and 渐宽 turn off; for the next arrow and for one drawn already.
+    void doubleArrowStyle()
+    {
+        Rig rig(QSize(400, 300), false);
+        QVERIFY(rig.editor.openHistory(7));
+        AnnotationModel* model = rig.editor.model();
+        model->setTool(rig.toolIndex(Kind::Line));
+        QVERIFY(!model->panel().contains(u"doubleArrow"_s));
+        model->setTool(rig.toolIndex(Kind::Arrow));
+        QCOMPARE(model->panel().value(u"doubleArrow"_s), QVariant(false));
+        model->setPanel({{u"taperedArrow"_s, true}});
+        model->setPanel({{u"doubleArrow"_s, true}, {u"width"_s, 10}});
+        QVERIFY(model->panel().value(u"doubleArrow"_s).toBool() && !model->panel().value(u"taperedArrow"_s).toBool());
+        QVERIFY(model->panel().contains(u"lineStyle"_s)); // dashes go with it
+        rig.drag(QPoint(30, 140), QPoint(350, 140));
+        const auto& doc = model->document();
+        QCOMPARE(doc.items.size(), qsizetype(1));
+        QVERIFY(doc.items.first().style.doubleArrow);
+
+        model->setTool(-1);
+        rig.click(QPoint(200, 140));
+        QVERIFY(model->panel().value(u"selected"_s).toBool());
+        model->setPanel({{u"taperedArrow"_s, true}});
+        QVERIFY(doc.items.first().style.taperedArrow && !doc.items.first().style.doubleArrow);
+        model->undo(); // both in one step
+        QVERIFY(!doc.items.first().style.taperedArrow && doc.items.first().style.doubleArrow);
+        rig.editor.done();
+
+        const auto project = readProject(rig.calls.copiedProjects.first(), nullptr);
+        QVERIFY(project && project->doc.items.first().style.doubleArrow);
+        const QImage& painted = rig.calls.copied.first();
+        QVERIFY(painted.pixel(50, 144) != rig.base.pixel(50, 144)); // the head at the start
+        QCOMPARE(painted.pixel(50, 144), painted.pixel(330, 144)); // as the one at the end
+        // Next time the arrow tool starts as it was left: tapered, the last one chosen.
+        const Style next = StyleMemory::fromJson(rig.calls.styles.last()).forTool(Kind::Arrow, 1);
+        QVERIFY(next.taperedArrow != next.doubleArrow);
+    }
+
     // Curve mode (#785): clicking on empty space builds a live multi-node S-curve
     // spline until double-click/Enter, while dragging still draws a 4-point Bezier
     // and clicking an existing shape still selects it.

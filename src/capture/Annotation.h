@@ -98,6 +98,7 @@ struct Style {
     int cornerRadius = 0; // Rect, Marker rectangle: corner radius, image px (0 = sharp corners)
     bool hollowArrow = false;
     bool taperedArrow = false; // Arrow: tapered shaft from pointed tail to swept-back head (#783)
+    bool doubleArrow = false; // Arrow: a head at its start too (#811); not with taperedArrow, whose tail is its point
     bool endBars = false; // Line: a dimension line, a short bar across each end
     MarkerMode markerMode = MarkerMode::Freehand;
     int markerOpacity = 100; // Marker: opacity 10..100 %
@@ -245,8 +246,11 @@ qreal arrowHeadLength(int width, qreal dpr);
 // inside the head's root and never reaches the tip; both wind the same way
 // so that one non-zero fill joins them. The shaft is empty when the arrow is
 // no longer than its head; both are empty for an arrow of zero length.
+// `back`: a double arrow's other head (tip at the start point), else empty;
+// each of the two is at most half the arrow.
 struct ArrowShape {
     QPolygonF head;
+    QPolygonF back;
     QPolygonF shaft;
 };
 ArrowShape arrowShape(const Item& item, qreal dpr);

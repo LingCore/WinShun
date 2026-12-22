@@ -45,6 +45,14 @@
         <translation>Заострённая стрелка: плавно расширяется к острию</translation>
     </message>
     <message>
+        <source>双向</source>
+        <translation>Двойная</translation>
+    </message>
+    <message>
+        <source>双向箭头：两头都有箭头</source>
+        <translation>Двойная стрелка: острие с обоих концов</translation>
+    </message>
+    <message>
         <source>尺寸线</source>
         <translation>Размер</translation>
     </message>
@@ -314,11 +322,11 @@
     </message>
     <message>
         <source>直线</source>
-        <translation>Прямая линия</translation>
+        <translation>Прямая</translation>
     </message>
     <message>
         <source>折线</source>
-        <translation>Ломаная линия</translation>
+        <translation>Ломаная</translation>
     </message>
     <message>
         <source>曲线</source>

@@ -200,6 +200,18 @@ Item {
             onWheeled: () => panel.change({taperedArrow: !checked})
         }
         WordButton {
+            objectName: "doubleArrowButton"
+            visible: panel.p.doubleArrow !== undefined
+            words: qsTr("双向")
+            tip: qsTr("双向箭头：两头都有箭头")
+            checked: panel.p.doubleArrow === true
+            Accessible.checkable: true
+            Accessible.checked: checked
+            Accessible.onPressAction: clicked()
+            onClicked: panel.change({doubleArrow: !checked})
+            onWheeled: () => panel.change({doubleArrow: !checked})
+        }
+        WordButton {
             objectName: "endBarsButton"
             visible: panel.p.endBars !== undefined
             words: qsTr("尺寸线")

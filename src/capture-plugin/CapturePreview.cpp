@@ -3404,6 +3404,47 @@ int runCaptureTools(const QStringList& args)
         engine.rootContext()->setContextProperty(u"previewAnnotation"_s, &taperedModel);
         grab(u"arrow-tapered");
 
+        // Double arrows (#811): straight, slanted, dashed, hollow, a short one, bent and curved.
+        AnnotationModel doubleModel;
+        doubleModel.begin(taperedBase, 1, StyleMemory{});
+        doubleModel.setSelection(taperedBase.rect());
+        const auto pressD = [&](QPoint point) {
+            if (!doubleModel.pressFirst(point, {}))
+                doubleModel.pressSecond(point, {});
+        };
+        const auto drawD = [&](const QVariantMap& panel, const QList<QPoint>& points) {
+            doubleModel.escape(false);
+            doubleModel.setPanel(panel);
+            pressD(points[0]);
+            if (points.size() == 2)
+                doubleModel.move(points[1], {});
+            doubleModel.release(points.size() == 2 ? points[1] : points[0]);
+            for (qsizetype i = 1; i < points.size() && points.size() > 2; ++i) {
+                pressD(points[i]);
+                doubleModel.release(points[i]);
+            }
+            if (points.size() > 2)
+                doubleModel.finishPath();
+        };
+        doubleModel.setTool(arrowIndex);
+        drawD({{u"doubleArrow"_s, true}, {u"width"_s, 4}, {u"color"_s, u"#E53935"_s}}, {{60, 50}, {320, 50}});
+        drawD({{u"width"_s, 6}, {u"color"_s, u"#1E88E5"_s}}, {{60, 160}, {320, 100}});
+        drawD({{u"lineStyle"_s, u"dashed"_s}, {u"color"_s, u"#8E24AA"_s}}, {{60, 220}, {320, 220}});
+        drawD({{u"lineStyle"_s, u"solid"_s}, {u"hollowArrow"_s, true}, {u"width"_s, 16}, {u"color"_s, u"#E53935"_s}}, {{60, 310}, {320, 310}});
+        drawD({{u"hollowArrow"_s, false}, {u"width"_s, 6}, {u"color"_s, u"#212121"_s}}, {{360, 50}, {390, 50}});
+        drawD({{u"lineMode"_s, u"polyline"_s}, {u"color"_s, u"#43A047"_s}}, {{420, 60}, {580, 60}, {580, 150}, {820, 150}});
+        drawD({{u"lineMode"_s, u"bezier"_s}, {u"color"_s, u"#FB8C00"_s}}, {{420, 220}, {560, 300}, {680, 200}, {820, 290}});
+        drawD({{u"hollowArrow"_s, true}, {u"width"_s, 10}, {u"color"_s, u"#1E88E5"_s}}, {{420, 320}, {560, 370}, {680, 320}, {820, 370}});
+        {
+            const auto& items = doubleModel.document().items;
+            const bool ok = items.size() == 8 && std::ranges::all_of(items, [](const annot::Item& item) { return item.style.doubleArrow; });
+            say(u"double arrows: %1"_s.arg(ok ? u"ok"_s : u"FAIL"_s));
+            saved = saved && ok;
+        }
+        doubleModel.escape(false);
+        engine.rootContext()->setContextProperty(u"previewAnnotation"_s, &doubleModel);
+        grab(u"arrow-double");
+
         // Multi-node smooth spline curves (#785): click-by-click S-curve and U-curve
         // arrows (dashed, tapered, hollow) plus a smooth closed spline loop.
         AnnotationModel splineModel;
