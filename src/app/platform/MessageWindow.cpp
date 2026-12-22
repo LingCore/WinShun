@@ -185,7 +185,7 @@ void MessageWindow::showTrayIcon(const QString& tooltip)
     m_trayRetryCount = 0;
     if (!addTrayIcon()) {
         const DWORD error = ::GetLastError();
-        qWarning("WinShun: Shell_NotifyIconW(NIM_ADD) failed (error %lu); will retry", static_cast<unsigned long>(error));
+        qInfo("WinShun: Shell_NotifyIconW(NIM_ADD) failed (error %lu); will retry", static_cast<unsigned long>(error));
         if (m_hwnd)
             ::SetTimer(m_hwnd, kTrayRetryTimer, kTrayRetryDelaysMs[0], nullptr);
     }
