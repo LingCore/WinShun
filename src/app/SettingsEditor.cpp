@@ -736,6 +736,14 @@ void SettingsEditor::setKeepPinned(bool on)
     commit();
 }
 
+void SettingsEditor::setPinnedCloses(bool on)
+{
+    if (m_settings.pinnedCloses == on)
+        return;
+    m_settings.pinnedCloses = on;
+    commit();
+}
+
 void SettingsEditor::setReopenWhereLeft(bool on)
 {
     if (m_settings.reopenWhereLeft == on)

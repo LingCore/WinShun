@@ -946,9 +946,10 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     m_preview = std::make_unique<FilePreview>();
     m_preview->setWindowFactory([this] { return createPreviewWindow(); });
     m_launcher->setPreview(m_preview.get());
-    // Done with it (a result opened, a command run): hidden, unless pinned.
+    // Done with it (a result opened, a command run): hidden, unless pinned to
+    // stay for the next one too.
     connect(m_launcher.get(), &Launcher::dismissRequested, this, [this] {
-        if (!m_launcher->pinned())
+        if (!m_launcher->pinned() || (m_settings.keepPinned && m_settings.pinnedCloses))
             hideLauncher();
         else
             launcherOpenedSomething();

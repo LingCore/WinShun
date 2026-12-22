@@ -415,6 +415,9 @@ struct Settings {
     // Win顺 starts: it stays as results are opened one after another, and goes
     // on Esc (feedback 2026-11-26). Ctrl+T still unpins it until the next start.
     bool keepPinned = false;
+    // With keepPinned: a window clicked leaves it, but it goes once something
+    // is opened from it (官网 9259c3d1).
+    bool pinnedCloses = false;
     // Each time the launcher opens, its input method goes into English mode:
     // letters and pinyin initials find most names (GitHub #201). Switched
     // back in the box, it stays so for that opening; put back on closing.

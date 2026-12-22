@@ -302,6 +302,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(bool reopenWhereLeft READ reopenWhereLeft WRITE setReopenWhereLeft NOTIFY changed FINAL)
     Q_PROPERTY(bool pinnedOnTop READ pinnedOnTop WRITE setPinnedOnTop NOTIFY changed FINAL)
     Q_PROPERTY(bool keepPinned READ keepPinned WRITE setKeepPinned NOTIFY changed FINAL)
+    Q_PROPERTY(bool pinnedCloses READ pinnedCloses WRITE setPinnedCloses NOTIFY changed FINAL)
     Q_PROPERTY(bool englishOnOpen READ englishOnOpen WRITE setEnglishOnOpen NOTIFY changed FINAL)
     Q_PROPERTY(int clipboardFillSeconds READ clipboardFillSeconds WRITE setClipboardFillSeconds NOTIFY changed FINAL) // seconds, 0: off
     Q_PROPERTY(QString numberKeys READ numberKeys WRITE setNumberKeys NOTIFY changed FINAL) // ctrl | alt | off
@@ -1182,6 +1183,8 @@ public:
     void setPinnedOnTop(bool on);
     bool keepPinned() const { return m_settings.keepPinned; }
     void setKeepPinned(bool on);
+    bool pinnedCloses() const { return m_settings.pinnedCloses; }
+    void setPinnedCloses(bool on);
     void setReopenWhereLeft(bool on);
     bool englishOnOpen() const { return m_settings.englishOnOpen; }
     void setEnglishOnOpen(bool on);

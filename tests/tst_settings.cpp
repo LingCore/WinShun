@@ -2926,6 +2926,7 @@ private slots:
         QCOMPARE(fresh.favoriteTileLines, 3);
         QVERIFY(fresh.pinnedOnTop);
         QVERIFY(!fresh.keepPinned);
+        QVERIFY(!fresh.pinnedCloses);
         QVERIFY(!fresh.clipboardKeepPinned);
         QVERIFY(fresh.previewFollowsPointer);
         QVERIFY(fresh.previewRestore); // GitHub #258: a preview left open comes back, unless turned off
@@ -2947,6 +2948,7 @@ private slots:
             s.favoriteTileLines = 6;
             s.pinnedOnTop = false;
             s.keepPinned = true;
+            s.pinnedCloses = true;
             s.clipboardKeepPinned = true;
             s.previewFollowsPointer = false;
             s.previewRestore = false;
@@ -2967,6 +2969,7 @@ private slots:
             QCOMPARE(back.favoriteTileLines, 6);
             QVERIFY(!back.pinnedOnTop);
             QVERIFY(back.keepPinned);
+            QVERIFY(back.pinnedCloses);
             QVERIFY(back.clipboardKeepPinned);
             QVERIFY(!back.previewFollowsPointer);
             QVERIFY(!back.previewRestore);

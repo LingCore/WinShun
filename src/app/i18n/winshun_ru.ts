@@ -1307,8 +1307,12 @@
         <translation>Поверх всех окон при закреплении</translation>
     </message>
     <message>
-        <source>一直钉住搜索框</source>
-        <translation>Всегда закреплять строку поиска</translation>
+        <source>钉住搜索框</source>
+        <translation>Закрепление строки поиска</translation>
+    </message>
+    <message>
+        <source>打开后收起</source>
+        <translation>Закрывать закреплённую строку после открытия</translation>
     </message>
     <message>
         <source>一直显示</source>
@@ -12024,8 +12028,28 @@
         <translation>При повторном открытии оно останавливается на строке, которую вы в последний раз выделили, и список прокручивается до неё; при закрытии: с первой строки. Не работает, если включено «Очищать поиск при каждом открытии»</translation>
     </message>
     <message>
-        <source>一直钉住搜索框</source>
-        <translation>Закрепить поисковую строку</translation>
+        <source>钉住搜索框</source>
+        <translation>Закрепление строки поиска</translation>
+    </message>
+    <message>
+        <source>不钉住</source>
+        <translation>Не закреплять</translation>
+    </message>
+    <message>
+        <source>一直钉住</source>
+        <translation>Всегда</translation>
+    </message>
+    <message>
+        <source>打开后收起</source>
+        <translation>До открытия</translation>
+    </message>
+    <message>
+        <source>点别的窗口或打开结果后自动收起；这一次想留住它，按 Ctrl+T</source>
+        <translation>Закрывается, когда вы щёлкаете другое окно или открываете результат; чтобы оставить её в этот раз, нажмите Ctrl+T</translation>
+    </message>
+    <message>
+        <source>点别的窗口不收起，从它打开了东西才收起，按 Esc 也能关。想先看看别的窗口再选、选好就不用它了，选这个</source>
+        <translation>Остаётся, когда вы щёлкаете другое окно, и закрывается, как только вы что-то из неё открыли, или по Esc. Удобно, если перед выбором нужно посмотреть в другие окна</translation>
     </message>
     <message>
         <source>钉住;一直;保持;不消失;不收起;不关闭;连续打开;Ctrl+T;pin;keep open;stay open</source>

@@ -1342,6 +1342,7 @@ void Settings::load()
     reopenWhereLeft = readOrDefault(s, u"Launcher/ReopenWhereLeft"_s, d.reopenWhereLeft);
     pinnedOnTop = readOrDefault(s, u"Launcher/PinnedOnTop"_s, d.pinnedOnTop);
     keepPinned = readOrDefault(s, u"Launcher/KeepPinned"_s, d.keepPinned);
+    pinnedCloses = readOrDefault(s, u"Launcher/PinnedCloses"_s, d.pinnedCloses);
     englishOnOpen = readOrDefault(s, u"Launcher/EnglishOnOpen"_s, d.englishOnOpen);
     clipboardFillSeconds = std::clamp(readOrDefault(s, u"Launcher/ClipboardFill"_s, d.clipboardFillSeconds), 0, 60);
     numberKeys = readOrDefault(s, u"Results/NumberKeys"_s, d.numberKeys).trimmed().toLower();
@@ -1942,6 +1943,7 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Launcher/ReopenWhereLeft"_s, reopenWhereLeft);
     s.setValue(u"Launcher/PinnedOnTop"_s, pinnedOnTop);
     s.setValue(u"Launcher/KeepPinned"_s, keepPinned);
+    s.setValue(u"Launcher/PinnedCloses"_s, pinnedCloses);
     s.setValue(u"Launcher/EnglishOnOpen"_s, englishOnOpen);
     s.setValue(u"Launcher/ClipboardFill"_s, clipboardFillSeconds);
     s.setValue(u"Results/NumberKeys"_s, numberKeys);

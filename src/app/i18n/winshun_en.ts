@@ -1307,8 +1307,12 @@
         <translation>Stay on top when pinned</translation>
     </message>
     <message>
-        <source>一直钉住搜索框</source>
-        <translation>Keep the search box pinned</translation>
+        <source>钉住搜索框</source>
+        <translation>Pin the search box</translation>
+    </message>
+    <message>
+        <source>打开后收起</source>
+        <translation>Close the pinned box after opening something</translation>
     </message>
     <message>
         <source>一直显示</source>
@@ -11997,8 +12001,28 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>When it opens again it stops on the row you last selected and the list scrolls there; off: it starts at the first row. Has no effect while “Clear the search each time it opens” is on</translation>
     </message>
     <message>
-        <source>一直钉住搜索框</source>
-        <translation>Keep the search box pinned</translation>
+        <source>钉住搜索框</source>
+        <translation>Pin the search box</translation>
+    </message>
+    <message>
+        <source>不钉住</source>
+        <translation>Not pinned</translation>
+    </message>
+    <message>
+        <source>一直钉住</source>
+        <translation>Always pinned</translation>
+    </message>
+    <message>
+        <source>打开后收起</source>
+        <translation>Closes after opening</translation>
+    </message>
+    <message>
+        <source>点别的窗口或打开结果后自动收起；这一次想留住它，按 Ctrl+T</source>
+        <translation>It closes when you click another window or open a result; press Ctrl+T to keep it this once</translation>
+    </message>
+    <message>
+        <source>点别的窗口不收起，从它打开了东西才收起，按 Esc 也能关。想先看看别的窗口再选、选好就不用它了，选这个</source>
+        <translation>It stays when you click another window and closes once you open something from it, or on Esc. For looking at other windows before you pick, and being done with it once you have</translation>
     </message>
     <message>
         <source>钉住;一直;保持;不消失;不收起;不关闭;连续打开;Ctrl+T;pin;keep open;stay open</source>

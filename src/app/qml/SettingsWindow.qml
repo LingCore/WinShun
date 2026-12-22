@@ -6655,16 +6655,20 @@ Window {
                     }
                 }
 
-                SettingRow { // feedback 2026-11-26: results gone through one after another
-                    title: qsTr("一直钉住搜索框")
+                SettingRow { // feedback 2026-11-26: results gone through one after another; 官网 9259c3d1: gone once one is opened
+                    id: pinRow
+                    readonly property int choice: !window.editor.keepPinned ? 0 : window.editor.pinnedCloses ? 2 : 1
+                    title: qsTr("钉住搜索框")
                     keywords: qsTr("钉住;一直;保持;不消失;不收起;不关闭;连续打开;Ctrl+T;pin;keep open;stay open").split(";")
-                    description: qsTr("不用每次按 Ctrl+T：打开结果、点别的窗口，搜索框都不收起，按 Esc 才关。适合连着查看好几个结果；Ctrl+T 可以临时取消，Win顺 重新启动后又是钉住的")
+                    description: [qsTr("点别的窗口或打开结果后自动收起；这一次想留住它，按 Ctrl+T"), qsTr("不用每次按 Ctrl+T：打开结果、点别的窗口，搜索框都不收起，按 Esc 才关。适合连着查看好几个结果；Ctrl+T 可以临时取消，Win顺 重新启动后又是钉住的"), qsTr("点别的窗口不收起，从它打开了东西才收起，按 Esc 也能关。想先看看别的窗口再选、选好就不用它了，选这个")][choice]
 
-                    ToggleSwitch {
-                        objectName: "keepPinnedSwitch"
-                        dpr: window.dpr
-                        checked: window.editor.keepPinned
-                        onToggled: (on) => window.editor.keepPinned = on
+                    ScopeTabs {
+                        labels: [qsTr("不钉住"), qsTr("一直钉住"), qsTr("打开后收起")]
+                        current: pinRow.choice
+                        onActivated: (index) => {
+                            window.editor.pinnedCloses = index === 2
+                            window.editor.keepPinned = index !== 0
+                        }
                     }
                 }
 
