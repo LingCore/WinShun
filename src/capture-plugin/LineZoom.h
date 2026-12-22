@@ -1,5 +1,7 @@
 #pragma once
 
+#include "LayeredPicture.h"
+
 #include <QElapsedTimer>
 #include <QImage>
 #include <QObject>
@@ -13,16 +15,14 @@ namespace ws::captureplugin {
 
 // 晾衣绳: a picture at its own size while the pointer rests on its card
 // (GitHub #596), under the card. A native layered window as the line's is
-// (LineWindow says why), there only while a picture is shown: the mouse goes
-// through it, it never takes the focus, and its picture is let go of when it
-// hides. The file is read and scaled off the GUI thread; the picture comes
+// (LineWindow says why), there only while a picture is shown
+// (LayeredPicture). The file is read and scaled off the GUI thread; the picture comes
 // on the screen when it is ready, unless another was asked for meanwhile.
 class LineZoom : public QObject {
     Q_OBJECT
 
 public:
     explicit LineZoom(QObject* parent = nullptr);
-    ~LineZoom() override;
 
     // `picture`: where the picture itself goes on the screen (physical;
     // line::zoomRect). Round that is its shadow and nothing else.
@@ -30,8 +30,8 @@ public:
     void hide();
     // The picture asked for or on the screen; 0: none.
     quint64 shown() const { return m_id; }
-    bool visible() const;
-    HWND handle() const { return m_hwnd; }
+    bool visible() const { return m_picture.visible(); }
+    HWND handle() const { return m_picture.handle(); }
     QRect rect() const { return m_rect; } // the window, physical; null while hidden
 
     // The window round a picture at `picture`: its shadow's room.
@@ -43,12 +43,10 @@ public:
     static QImage compose(const QImage& picture, QSize pictureSize, double scale);
 
 private:
-    static LRESULT CALLBACK proc(HWND hwnd, UINT message, WPARAM w, LPARAM l);
-    bool ensureWindow();
     void put(const QImage& composed);
     void fade();
 
-    HWND m_hwnd = nullptr;
+    LayeredPicture m_picture;
     QRect m_rect;
     quint64 m_id = 0;
     quint64 m_asked = 0; // counts the pictures asked for: one read late is not shown
