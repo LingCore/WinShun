@@ -279,18 +279,20 @@ int runPluginUi(const QStringList& args)
     QGuiApplication::styleHints()->setColorScheme(dark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
 
     QQmlApplicationEngine engine;
+    // --spec: a window of an official plugin that is called what the window is.
+    const QString given = optionAfter(args, u"--spec");
+    QFile file(given);
+    const QJsonObject spec = !given.isEmpty() && file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject();
     PluginUiManager::Options opts;
     opts.engine = [&engine] { return static_cast<QQmlEngine*>(&engine); };
     opts.offscreen = true;
-    opts.pluginDisplayName = [](const QString&) { return u"正则实验室"_s; };
-    opts.pluginIsOfficial = [](const QString&) { return false; };
+    opts.pluginDisplayName = [&](const QString&) { return given.isEmpty() ? u"正则实验室"_s : spec.value(u"title"_s).toString(); };
+    opts.pluginIsOfficial = [&](const QString&) { return !given.isEmpty(); };
     opts.isDarkMode = [dark] { return dark; };
 
     PluginUiManager manager(std::move(opts));
     QString err;
-    if (const QString given = optionAfter(args, u"--spec"); !given.isEmpty()) {
-        QFile file(given);
-        const QJsonObject spec = file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject();
+    if (!given.isEmpty()) {
         const QString id = manager.openWindow(u"demo.spec"_s, {}, spec, &err).value(u"windowId"_s).toString();
         const bool ok = !id.isEmpty() && grabRendered(manager.windowFor(u"demo.spec"_s, id), QDir(folder).filePath(u"window.png"_s));
         if (!ok)
