@@ -3695,26 +3695,6 @@
         <translation>Сохранить как PDF</translation>
     </message>
     <message>
-        <source>PNG 图片</source>
-        <translation>PNG-картинка</translation>
-    </message>
-    <message>
-        <source>PDF 文档</source>
-        <translation>PDF-документ</translation>
-    </message>
-    <message>
-        <source>JPEG 图片</source>
-        <translation>JPEG-картинка</translation>
-    </message>
-    <message>
-        <source>BMP 图片</source>
-        <translation>BMP-картинка</translation>
-    </message>
-    <message>
-        <source>TIFF 图片</source>
-        <translation>TIFF-картинка</translation>
-    </message>
-    <message>
         <source>找不到“屏幕截图”文件夹</source>
         <translation>Папка «Скриншоты» не найдена</translation>
     </message>
@@ -4165,6 +4145,30 @@
 <context>
     <name>ws::capture::PictureWrite</name>
     <message>
+        <source>PNG 图片</source>
+        <translation>PNG-картинка</translation>
+    </message>
+    <message>
+        <source>PDF 文档</source>
+        <translation>PDF-документ</translation>
+    </message>
+    <message>
+        <source>JPEG 图片</source>
+        <translation>JPEG-картинка</translation>
+    </message>
+    <message>
+        <source>WebP 图片（文件小）</source>
+        <translation>WebP-картинка (малый размер)</translation>
+    </message>
+    <message>
+        <source>BMP 图片</source>
+        <translation>BMP-картинка</translation>
+    </message>
+    <message>
+        <source>TIFF 图片</source>
+        <translation>TIFF-картинка</translation>
+    </message>
+    <message>
         <source>无法保存到 %1（文件只读或没有写入权限）</source>
         <translation>Не удалось сохранить в %1 (файл доступен только для чтения или нет прав на запись)</translation>
     </message>
@@ -4179,6 +4183,10 @@
     <message>
         <source>无法保存为 JPEG：JPEG 图片最长 65535 像素，这张有 %1 像素。请存成 PNG 或 PDF</source>
         <translation>Не удалось сохранить в JPEG: изображение JPEG может быть не длиннее 65535 пикселей, а это — %1. Сохраните его в PNG или PDF</translation>
+    </message>
+    <message>
+        <source>无法保存为 WebP：WebP 图片最长 16383 像素，这张有 %1 像素。请存成 PNG 或 PDF</source>
+        <translation>Не удалось сохранить в WebP: изображение WebP может быть не длиннее 16383 пикселей, а это — %1. Сохраните его в PNG или PDF</translation>
     </message>
     <message>
         <source>无法保存到 %1</source>
@@ -4470,32 +4478,12 @@
         <translation>Закрыть все закрепления</translation>
     </message>
     <message>
-        <source>JPEG 图片</source>
-        <translation>JPEG-картинка</translation>
-    </message>
-    <message>
-        <source>BMP 图片</source>
-        <translation>BMP-картинка</translation>
-    </message>
-    <message>
-        <source>TIFF 图片</source>
-        <translation>TIFF-картинка</translation>
-    </message>
-    <message>
         <source>另存为</source>
         <translation>Сохранить как</translation>
     </message>
     <message>
         <source>保存为 PDF</source>
         <translation>Сохранить как PDF</translation>
-    </message>
-    <message>
-        <source>PDF 文档</source>
-        <translation>PDF-документ</translation>
-    </message>
-    <message>
-        <source>PNG 图片</source>
-        <translation>PNG-картинка</translation>
     </message>
     <message>
         <source>编辑</source>

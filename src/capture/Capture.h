@@ -12,6 +12,7 @@
 #include "GraphicsLoss.h"
 #include "LongCapture.h"
 #include "PictureElements.h"
+#include "PictureSave.h"
 #include "PinManager.h"
 #include "Recorder.h"
 #include "SizePresets.h"
@@ -54,17 +55,6 @@ namespace ws::capture {
 void saveImage(std::jthread& thread, QObject* context, const QImage& image, const QString& path,
     std::function<void(const QString& path, const QString& error)> done, const QString& folder = {},
     std::shared_ptr<const HdrPixels> hdr = {}, const QString& nameFormat = {}, const QString& sourceApp = {});
-
-// Output format preselected in the native Save As dialog (the user can still
-// switch to any other listed format in the dialog's type dropdown).
-enum class SaveFormat { Png, Pdf, Jpeg, Bmp, Tiff };
-
-// Native Save As dialog offering PNG, PDF, JPEG, BMP, and TIFF.
-// `suggestedBaseName` is an optional stem (without extension); when empty, a
-// timestamped screenshot name (from `nameFormat`, default WinShun_yyyyMMdd_HHmmss) is generated.
-QString choosePictureSavePath(HWND owner, const QString& title, SaveFormat defaultFormat = SaveFormat::Png,
-    const QString& suggestedBaseName = {}, const QString& nameFormat = {}, QSize imageSize = {},
-    const QString& sourceApp = {});
 
 // Native Save As for a screenshot window. Empty means cancelled.
 QString chooseScreenshotSavePath(QQuickWindow* owner, SaveFormat defaultFormat = SaveFormat::Png,

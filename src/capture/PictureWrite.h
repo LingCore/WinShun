@@ -11,7 +11,8 @@ bool writeClipboardImageFile(const QString& path, const QImage& image);
 
 // Picture file extensions that Windows Imaging Component (and Qt PNG) can write
 // back reliably without destroying animation frames (.gif) or multi-icon containers (.ico).
-// PDF is an export-only document format and is intentionally excluded here.
+// PDF is an export-only document format and is intentionally excluded here;
+// so is WebP, whose file may be an animation.
 bool isWritableImageExtension(QStringView path);
 
 // Whether `path` ends with ".pdf" (case-insensitive).
@@ -23,7 +24,7 @@ bool isPdfExtension(QStringView path);
 bool isWritableSourceFile(const QString& path, const QString& internalDataDir = {});
 
 // Encodes `image` in the format matching `targetPath`'s extension (PNG, JPEG,
-// BMP, TIFF, or lossless PDF; unknown extensions fall back to PNG) and replaces
+// BMP, TIFF, WebP or lossless PDF; unknown extensions fall back to PNG) and replaces
 // `targetPath` atomically via a same-directory temp file so the original file
 // is never left truncated or corrupted on failure. Returns an empty string on
 // success, or a user-facing error message.

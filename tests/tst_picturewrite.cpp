@@ -4,6 +4,7 @@
 #include "PictureWrite.h"
 
 #include <fpdfview.h>
+#include <webp/decode.h>
 
 #include <QDir>
 #include <QFile>
@@ -198,6 +199,67 @@ private slots:
         QCOMPARE(tifRead.size(), pattern.size());
         QCOMPARE(tifRead.pixelColor(4, 12), QColor(220, 40, 20));
         QCOMPARE(tifRead.pixelColor(24, 12), QColor(20, 80, 210));
+    }
+
+    // Windows and words are kept exactly; what looks like a photo is not, for a
+    // tenth of the size; what cannot be a WebP is told what to be instead.
+    void webpByWhatIsInThePicture()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto saved = [&](const QImage& image, bool* lossy) {
+            const QString path = dir.filePath(u"out.webp"_s);
+            if (const QString error = writeImageFile(image, path); !error.isEmpty()) {
+                qWarning().noquote() << error;
+                return QImage();
+            }
+            QFile file(path);
+            if (!file.open(QIODevice::ReadOnly))
+                return QImage();
+            const QByteArray bytes = file.readAll();
+            const auto* data = reinterpret_cast<const uint8_t*>(bytes.constData());
+            WebPBitstreamFeatures features;
+            if (WebPGetFeatures(data, static_cast<size_t>(bytes.size()), &features) != VP8_STATUS_OK)
+                return QImage();
+            *lossy = features.format == 1;
+            QImage read(features.width, features.height, features.has_alpha ? QImage::Format_ARGB32 : QImage::Format_RGB32);
+            return WebPDecodeBGRAInto(data, static_cast<size_t>(bytes.size()), read.bits(),
+                       static_cast<size_t>(read.sizeInBytes()), static_cast<int>(read.bytesPerLine()))
+                ? read : QImage();
+        };
+
+        bool lossy = true;
+        const QImage plain = testPattern();
+        QCOMPARE(saved(plain, &lossy).convertToFormat(QImage::Format_ARGB32), plain);
+        QVERIFY(!lossy);
+
+        QImage alpha(16, 16, QImage::Format_ARGB32_Premultiplied);
+        alpha.fill(QColor(10, 200, 30, 128));
+        const QImage alphaRead = saved(alpha, &lossy);
+        QCOMPARE(alphaRead.pixelColor(4, 4).alpha(), 128);
+        QCOMPARE(alphaRead, alpha.convertToFormat(QImage::Format_ARGB32));
+
+        QImage photo(320, 240, QImage::Format_RGB32); // soft shapes with a camera's grain
+        quint32 grain = 1;
+        for (int y = 0; y < photo.height(); ++y) {
+            for (int x = 0; x < photo.width(); ++x) {
+                grain = grain * 1664525u + 1013904223u;
+                const int n = static_cast<int>(grain >> 29);
+                photo.setPixel(x, y, qRgb(90 + x / 4 + n, 60 + y / 3 + n, 120 + (x + y) / 8 + n));
+            }
+        }
+        const QImage photoRead = saved(photo, &lossy);
+        QVERIFY(lossy);
+        QCOMPARE(photoRead.size(), photo.size());
+        for (const QPoint at : {QPoint(20, 20), QPoint(160, 120), QPoint(300, 220)})
+            QVERIFY(std::abs(qGreen(photoRead.pixel(at)) - qGreen(photo.pixel(at))) < 12);
+
+        QImage tall(8, 16384, QImage::Format_RGB32);
+        tall.fill(Qt::white);
+        const QString tallPath = dir.filePath(u"tall.webp"_s);
+        const QString error = writeImageFile(tall, tallPath);
+        QVERIFY2(error.contains(u"16383"_s) && error.contains(u"PNG"_s), qPrintable(error));
+        QVERIFY(!QFileInfo::exists(tallPath));
     }
 
     void atomicOverwriteAndReadOnlyProtection()

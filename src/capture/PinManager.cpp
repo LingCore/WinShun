@@ -1,5 +1,6 @@
 #include "PinManager.h"
 
+#include "PictureSave.h"
 #include "PictureWrite.h"
 #include "platform/Shell.h"
 
@@ -950,32 +951,21 @@ void PinManager::showMenu(PinWindow* pin, POINT at)
     case SavePdfCommand: {
         const bool pdf = chosen == SavePdfCommand;
         const QString source = pin->sourcePath();
-        const std::vector<shell::SaveFileFilter> filters {
-            {tr("PNG 图片"), u"*.png"_s, u"png"_s},
-            {tr("PDF 文档"), u"*.pdf"_s, u"pdf"_s},
-            {tr("JPEG 图片"), u"*.jpg;*.jpeg"_s, u"jpg"_s},
-            {tr("BMP 图片"), u"*.bmp"_s, u"bmp"_s},
-            {tr("TIFF 图片"), u"*.tif;*.tiff"_s, u"tiff"_s},
-        };
-        int filterIndex = 0;
-        if (pdf) {
-            filterIndex = 1;
-        } else if (!source.isEmpty()) {
+        SaveFormat format = pdf ? SaveFormat::Pdf : SaveFormat::Png;
+        if (!pdf && !source.isEmpty()) { // as the file it came from
             const QString suffix = QFileInfo(source).suffix().toLower();
             if (suffix == u"jpg" || suffix == u"jpeg" || suffix == u"jpe" || suffix == u"jfif")
-                filterIndex = 2;
+                format = SaveFormat::Jpeg;
+            else if (suffix == u"webp")
+                format = SaveFormat::Webp;
             else if (suffix == u"bmp" || suffix == u"dib")
-                filterIndex = 3;
+                format = SaveFormat::Bmp;
             else if (suffix == u"tif" || suffix == u"tiff")
-                filterIndex = 4;
+                format = SaveFormat::Tiff;
         }
-        const QString nameFormat = m_callbacks.saveNameFormat ? m_callbacks.saveNameFormat() : QString();
-        const QString baseName = source.isEmpty()
-            ? QFileInfo(screenshotFileName(QDateTime::currentDateTime(), {}, nameFormat, pin->image().size())).completeBaseName()
-            : QFileInfo(source).completeBaseName();
-        const QString name = baseName + u'.' + filters[static_cast<std::size_t>(filterIndex)].extension;
-        const QString title = pdf ? tr("保存为 PDF") : tr("另存为");
-        const QString path = shell::pickSaveFile(hwnd, title, name, filters, filterIndex);
+        const QString path = choosePictureSavePath(hwnd, pdf ? tr("保存为 PDF") : tr("另存为"), format,
+            source.isEmpty() ? QString() : QFileInfo(source).completeBaseName(),
+            m_callbacks.saveNameFormat ? m_callbacks.saveNameFormat() : QString(), pin->image().size());
         if (!path.isEmpty() && m_callbacks.save && std::ranges::find(m_pins, pin, &std::unique_ptr<PinWindow>::get) != m_pins.end())
             m_callbacks.save(pin->image(), path);
         break;

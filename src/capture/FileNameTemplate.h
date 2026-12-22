@@ -80,8 +80,8 @@ inline bool isWindowsReservedName(QStringView stem) noexcept
 
 inline QStringView stripKnownImageExtension(QStringView tmpl) noexcept
 {
-    static constexpr std::array<QStringView, 7> kExts {
-        u".png", u".jpg", u".jpeg", u".bmp", u".tif", u".tiff", u".pdf",
+    static constexpr std::array<QStringView, 8> kExts {
+        u".png", u".jpg", u".jpeg", u".bmp", u".tif", u".tiff", u".pdf", u".webp",
     };
     for (const QStringView ext : kExts) {
         if (tmpl.size() > ext.size() && tmpl.endsWith(ext, Qt::CaseInsensitive))

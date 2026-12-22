@@ -2695,25 +2695,6 @@ void Capture::save(const QImage& image, const QString& path, std::shared_ptr<con
         std::move(hdr), m_callbacks.saveNameFormat ? m_callbacks.saveNameFormat() : QString(), m_sourceApp);
 }
 
-QString choosePictureSavePath(HWND owner, const QString& title, SaveFormat defaultFormat, const QString& suggestedBaseName,
-    const QString& nameFormat, QSize imageSize, const QString& sourceApp)
-{
-    const std::vector<shell::SaveFileFilter> filters {
-        {Capture::tr("PNG 图片"), u"*.png"_s, u"png"_s},
-        {Capture::tr("PDF 文档"), u"*.pdf"_s, u"pdf"_s},
-        {Capture::tr("JPEG 图片"), u"*.jpg;*.jpeg"_s, u"jpg"_s},
-        {Capture::tr("BMP 图片"), u"*.bmp"_s, u"bmp"_s},
-        {Capture::tr("TIFF 图片"), u"*.tif;*.tiff"_s, u"tiff"_s},
-    };
-    const int index = static_cast<int>(defaultFormat);
-    const int clamped = std::clamp(index, 0, static_cast<int>(filters.size()) - 1);
-    const QString base = suggestedBaseName.isEmpty()
-        ? QFileInfo(screenshotFileName(QDateTime::currentDateTime(), {}, nameFormat, imageSize, sourceApp)).completeBaseName()
-        : suggestedBaseName;
-    const QString fileName = base + u'.' + filters[static_cast<std::size_t>(clamped)].extension;
-    return shell::pickSaveFile(owner, title, fileName, filters, clamped);
-}
-
 QString chooseScreenshotSavePath(QQuickWindow* owner, SaveFormat defaultFormat, const QString& suggestedBaseName,
     const QString& nameFormat, QSize imageSize, const QString& sourceApp)
 {

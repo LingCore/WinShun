@@ -482,7 +482,7 @@ winshun_test(tst_presenter
     PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 
 winshun_test(tst_traymenu
-    SOURCES capture/PinManager.cpp capture/PinWindow.cpp app/platform/ShellDialogs.cpp app/platform/DragOut.cpp app/TrayMenu.cpp
+    SOURCES capture/PinManager.cpp capture/PictureSave.cpp capture/PinWindow.cpp app/platform/ShellDialogs.cpp app/platform/DragOut.cpp app/TrayMenu.cpp
             app/SystemTheme.cpp app/Phosphor.cpp app/platform/WindowEffects.cpp app/platform/Foreground.cpp
     INCLUDES app
     LIBRARIES wscore wscapture Qt6::Quick comctl32 dwmapi gdi32 imm32 ole32 oleacc oleaut32 shcore shell32 user32
@@ -1164,7 +1164,7 @@ winshun_test(tst_collage LIBRARIES wscapture)
 # Pin groups (#451): pure group store CRUD/cycling/JSON serialization plus real
 # PinManager visibility switching, moving, non-destructive deletion, and closeOthers.
 winshun_test(tst_pingroups
-    SOURCES capture/PinManager.cpp capture/PinWindow.cpp
+    SOURCES capture/PinManager.cpp capture/PictureSave.cpp capture/PinWindow.cpp
     INCLUDES app core
     LIBRARIES wscapture dwmapi gdi32 imm32 shcore user32
     PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
@@ -1174,7 +1174,7 @@ winshun_test(tst_pingroups
 # a pin goes when its monitor is gone, and the real PinManager keeping pins
 # as they change and bringing them back without the focus.
 winshun_test(tst_pinkeep
-    SOURCES capture/PinManager.cpp capture/PinWindow.cpp
+    SOURCES capture/PinManager.cpp capture/PictureSave.cpp capture/PinWindow.cpp
     INCLUDES app core
     LIBRARIES wscapture dwmapi gdi32 imm32 shcore user32
     PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
@@ -1184,7 +1184,7 @@ winshun_test(tst_pinkeep
 winshun_test(tst_picturewrite
     SOURCES app/PictureFile.cpp
     INCLUDES app
-    LIBRARIES wscapture wsextract pdfium ole32 windowscodecs
+    LIBRARIES wscapture wsextract pdfium webp ole32 windowscodecs
     PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
 # Dialog search bar suggestion sources (#438): selective source filtering,

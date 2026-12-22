@@ -3695,26 +3695,6 @@ The unfinished recording is kept at: %1</translation>
         <translation>Save as PDF</translation>
     </message>
     <message>
-        <source>PNG 图片</source>
-        <translation>PNG image</translation>
-    </message>
-    <message>
-        <source>PDF 文档</source>
-        <translation>PDF document</translation>
-    </message>
-    <message>
-        <source>JPEG 图片</source>
-        <translation>JPEG image</translation>
-    </message>
-    <message>
-        <source>BMP 图片</source>
-        <translation>BMP image</translation>
-    </message>
-    <message>
-        <source>TIFF 图片</source>
-        <translation>TIFF image</translation>
-    </message>
-    <message>
         <source>找不到“屏幕截图”文件夹</source>
         <translation>The Screenshots folder was not found</translation>
     </message>
@@ -4165,6 +4145,30 @@ click here to cancel</translation>
 <context>
     <name>ws::capture::PictureWrite</name>
     <message>
+        <source>PNG 图片</source>
+        <translation>PNG image</translation>
+    </message>
+    <message>
+        <source>PDF 文档</source>
+        <translation>PDF document</translation>
+    </message>
+    <message>
+        <source>JPEG 图片</source>
+        <translation>JPEG image</translation>
+    </message>
+    <message>
+        <source>WebP 图片（文件小）</source>
+        <translation>WebP image (small file)</translation>
+    </message>
+    <message>
+        <source>BMP 图片</source>
+        <translation>BMP image</translation>
+    </message>
+    <message>
+        <source>TIFF 图片</source>
+        <translation>TIFF image</translation>
+    </message>
+    <message>
         <source>无法保存到 %1（文件只读或没有写入权限）</source>
         <translation>Could not save to %1 (file is read-only or permission denied)</translation>
     </message>
@@ -4179,6 +4183,10 @@ click here to cancel</translation>
     <message>
         <source>无法保存为 JPEG：JPEG 图片最长 65535 像素，这张有 %1 像素。请存成 PNG 或 PDF</source>
         <translation>Could not save as JPEG: a JPEG image can be at most 65535 pixels long, and this one is %1. Save it as PNG or PDF</translation>
+    </message>
+    <message>
+        <source>无法保存为 WebP：WebP 图片最长 16383 像素，这张有 %1 像素。请存成 PNG 或 PDF</source>
+        <translation>Could not save as WebP: a WebP image can be at most 16383 pixels long, and this one is %1. Save it as PNG or PDF</translation>
     </message>
     <message>
         <source>无法保存到 %1</source>
@@ -4470,32 +4478,12 @@ click here to cancel</translation>
         <translation>Close all pins</translation>
     </message>
     <message>
-        <source>JPEG 图片</source>
-        <translation>JPEG image</translation>
-    </message>
-    <message>
-        <source>BMP 图片</source>
-        <translation>BMP image</translation>
-    </message>
-    <message>
-        <source>TIFF 图片</source>
-        <translation>TIFF image</translation>
-    </message>
-    <message>
         <source>另存为</source>
         <translation>Save as</translation>
     </message>
     <message>
         <source>保存为 PDF</source>
         <translation>Save as PDF</translation>
-    </message>
-    <message>
-        <source>PDF 文档</source>
-        <translation>PDF document</translation>
-    </message>
-    <message>
-        <source>PNG 图片</source>
-        <translation>PNG picture</translation>
     </message>
     <message>
         <source>编辑</source>

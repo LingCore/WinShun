@@ -98,9 +98,9 @@ add_library(wscapture STATIC
     LatexSymbols.cpp LatexSymbols.h
 )
 target_include_directories(wscapture PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-# miniz: the projects' zip (AnnotationFormat). ole32: UI Automation (ScrollInput).
+# miniz: the projects' zip (AnnotationFormat). webp: PictureWrite. ole32: UI Automation (ScrollInput).
 target_link_libraries(wscapture PUBLIC winshun_options Qt6::Gui
-    PRIVATE miniz ZXing::ZXing windowsapp windowscodecs d3d11 d2d1 dxgi mfplat mfreadwrite mfuuid oleaut32 dwmapi user32 gdi32 advapi32 ole32 winmm)
+    PRIVATE miniz webp ZXing::ZXing windowsapp windowscodecs d3d11 d2d1 dxgi mfplat mfreadwrite mfuuid oleaut32 dwmapi user32 gdi32 advapi32 ole32 winmm)
 
 # 公式识别's formulas drawn as TeX draws them (FormulaPicture): MicroTeX with
 # Latin Modern Math (third_party/microtex), the font's outlines in the

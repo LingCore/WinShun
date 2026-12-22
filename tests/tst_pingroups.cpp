@@ -374,22 +374,27 @@ private slots:
         QVERIFY(foundPdfItem);
         QCOMPARE(ws::shell::g_lastSaveCall.title, u"保存为 PDF"_s);
         QCOMPARE(ws::shell::g_lastSaveCall.fileName, u"report.pdf"_s);
-        QCOMPARE(ws::shell::g_lastSaveCall.filters.size(), std::size_t(5));
+        QCOMPARE(ws::shell::g_lastSaveCall.filters.size(), std::size_t(6));
         QCOMPARE(ws::shell::g_lastSaveCall.defaultIndex, 1);
         QCOMPARE(ws::shell::g_lastSaveCall.filters[1].extension, u"pdf"_s);
         QCOMPARE(saveCalls, 1);
         QCOMPARE(savedPath, u"C:\\out\\report.pdf"_s);
 
-        // 2) "另存为…" offers all 5 formats (including PDF) and defaults to source format (JPEG = index 2).
+        // 2) "另存为…" offers all 6 formats (including PDF) and defaults to source format (JPEG = index 2).
         menuPickText = u"另存为…"_s;
         ws::shell::g_lastSaveCall = {};
         ws::shell::g_saveReturn = u"C:\\out\\report.jpg"_s;
         ::SendMessageW(pin->hwnd(), WM_CONTEXTMENU, reinterpret_cast<WPARAM>(pin->hwnd()), MAKELPARAM(100, 100));
         QCOMPARE(ws::shell::g_lastSaveCall.fileName, u"report.jpg"_s);
-        QCOMPARE(ws::shell::g_lastSaveCall.filters.size(), std::size_t(5));
+        QCOMPARE(ws::shell::g_lastSaveCall.filters.size(), std::size_t(6));
         QCOMPARE(ws::shell::g_lastSaveCall.defaultIndex, 2);
         QCOMPARE(saveCalls, 2);
         QCOMPARE(savedPath, u"C:\\out\\report.jpg"_s);
+
+        // A WebP pinned is saved as a WebP.
+        pin->setSourcePath(u"C:\\work\\report.webp"_s);
+        ::SendMessageW(pin->hwnd(), WM_CONTEXTMENU, reinterpret_cast<WPARAM>(pin->hwnd()), MAKELPARAM(100, 100));
+        QCOMPARE(ws::shell::g_lastSaveCall.fileName, u"report.webp"_s);
 
         manager.closeAll();
         QCoreApplication::processEvents();
