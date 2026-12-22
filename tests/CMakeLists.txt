@@ -163,6 +163,7 @@ winshun_app_test(tst_clipboardclear 90 --preview-results --clipboard-clear --ren
 winshun_test(tst_querysyntax LIBRARIES wscore)
 
 winshun_test(tst_fuzzymatch LIBRARIES wscore)
+winshun_test(tst_packagedapp LIBRARIES wscore)
 # The types and folders listed first (Settings::preferredTypes, preferredFolders).
 winshun_test(tst_preferred LIBRARIES wscore)
 

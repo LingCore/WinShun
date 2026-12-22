@@ -1,8 +1,10 @@
 #include "Shell.h"
 
+#include "AppCatalog.h"
 #include "AutostartRun.h"
 #include "CommandLaunch.h"
 #include "RunLine.h"
+#include "PackagedApp.h"
 #include "PathText.h"
 #include "Unc.h"
 
@@ -511,6 +513,20 @@ std::optional<ConsoleApp> consoleApp(const std::wstring& file)
     return ConsoleApp {std::move(program), property(PKEY_Link_Arguments)};
 }
 
+// What to open for `file`: a packaged program's app instead of its file, which
+// Windows may refuse to run (packagedAppIds, GitHub #818). The file itself when
+// its app is not installed for this user, and for any other file.
+std::wstring packagedAppOr(const std::wstring& file)
+{
+    for (const QString& id : packagedAppIds(QString::fromStdWString(file))) {
+        std::wstring app = appLaunchPath(id).toStdWString();
+        ComPtr<IShellItem> item;
+        if (SUCCEEDED(::SHCreateItemFromParsingName(app.c_str(), nullptr, IID_PPV_ARGS(&item))))
+            return app;
+    }
+    return file;
+}
+
 // Starts through Explorer with the user's normal rights. Without Explorer:
 // ShellExecute from a normal process, or the shell token from an elevated
 // one. Only the latter waits briefly for the desktop shell to restart. A
@@ -693,11 +709,13 @@ void open(const QString& path, bool asAdministrator, std::function<void(bool)> d
             const auto file = unc::preferredOpenPath(QDir::toNativeSeparators(path).toStdWString());
             const QFileInfo info(QString::fromStdWString(file));
             const bool folder = info.isDir();
-            const auto dir = folder ? std::wstring() : QDir::toNativeSeparators(info.absolutePath()).toStdWString();
+            const auto target = folder ? file : packagedAppOr(file);
+            const auto dir = folder || target != file ? std::wstring()
+                                                      : QDir::toNativeSeparators(info.absolutePath()).toStdWString();
             const bool ok = asAdministrator
-                ? executeAsAdministrator(file, {}, dir)
+                ? executeAsAdministrator(target, {}, dir)
                 : (folder && manager != filemanager::Kind::Explorer && filemanager::openFolder(manager, file))
-                    || executeUnelevated(file, {}, dir);
+                    || executeUnelevated(target, {}, dir);
             if (done)
                 done(ok);
         });

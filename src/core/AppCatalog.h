@@ -37,6 +37,7 @@ struct AppInfo {
     QString arguments; // desktop: what the shortcut passes its program ("/k vcvars64.bat"); mostly empty
     AppKind kind = AppKind::Desktop;
     bool elevatable = false; // can run as administrator (desktop programs, full-trust packages)
+    QString packagedProgram; // packaged: its program's file name without extension ("WindowsTerminal"); may be empty
 
     // Filled by prepare() from the fields above.
     // From Win顺's list of apps (AppAliases), found by the app's id, package,
@@ -61,7 +62,7 @@ struct AppInfo {
     // it is not that program.
     bool hosted = false;
     std::string nameUtf8;
-    std::string program; // UTF-8 file name of the desktop program without extension ("WINWORD"), matched too
+    std::string program; // UTF-8 file name of the program without extension ("WINWORD"), matched too
     std::string initials; // folded first letters of the name's words ("vsc" for Visual Studio Code)
     std::vector<std::string> words; // folded ASCII words of the name (PowerShell: power, shell), for the word-prefix span match
 

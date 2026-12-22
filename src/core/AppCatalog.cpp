@@ -3,6 +3,7 @@
 #include "FuzzyMatch.h"
 #include "History.h"
 #include "Mojibake.h"
+#include "PackagedApp.h"
 #include "Pinyin.h"
 #include "Query.h"
 #include "TextUtil.h"
@@ -246,7 +247,7 @@ bool sameApps(const AppList& a, const AppList& b)
         return x.name == y.name && x.id == y.id && x.target == y.target && x.arguments == y.arguments
             && x.kind == y.kind && x.elevatable == y.elevatable && x.installedNames == y.installedNames
             && x.portable == y.portable && x.ownName == y.ownName && x.aliases == y.aliases
-            && x.linkTarget == y.linkTarget && x.linkArguments == y.linkArguments;
+            && x.linkTarget == y.linkTarget && x.linkArguments == y.linkArguments && x.packagedProgram == y.packagedProgram;
     });
 }
 
@@ -519,7 +520,7 @@ void AppInfo::prepare(const AppAliases& table)
     const QString stem = kind == AppKind::Desktop && suffix == u"exe" ? file.left(dot) : QString();
     hosted = !stem.isEmpty() && runsSomethingElse(stem, arguments);
     const QString own = hosted ? QString() : stem;
-    program = wtf8::fromUtf16(wtf8::view(own));
+    program = wtf8::fromUtf16(wtf8::view(kind == AppKind::Desktop ? own : packagedProgram));
 
     otherNames.clear();
     otherNamesUtf8.clear();
@@ -1795,6 +1796,7 @@ AppList loadInstalledApps(const std::stop_token& stop)
         if (!packageName.isEmpty()) {
             app.target = stringProperty(properties.Get(), kPackageInstallPath);
             app.kind = packageKind(packageName, app.target, windowsDir);
+            app.packagedProgram = packagedProgramName(readPackageManifest(app.target), app.id);
             ULONG host = 0;
             app.elevatable = SUCCEEDED(properties->GetUInt32(kHostEnvironment, &host)) && host == 2;
         } else {
