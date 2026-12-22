@@ -7819,6 +7819,21 @@
     </message>
 </context>
 <context>
+    <name>SettingsNoResults</name>
+    <message>
+        <source>没有找到“%1”相关的设置</source>
+        <translation>Настроек для «%1» не найдено</translation>
+    </message>
+    <message>
+        <source>要找的可能是 Windows 的设置：</source>
+        <translation>Возможно, вы имели в виду настройку Windows:</translation>
+    </message>
+    <message>
+        <source>换个说法、少输几个字，或者用拼音首字母试试，例如 jtb 找“剪贴板”</source>
+        <translation>Попробуйте другие слова, или меньше символов</translation>
+    </message>
+</context>
+<context>
     <name>SettingsNotice</name>
     <message>
         <source>重启资源管理器后生效</source>
@@ -8584,18 +8599,6 @@
             <numerusform>%n результата</numerusform>
             <numerusform>%n результатов</numerusform>
         </translation>
-    </message>
-    <message>
-        <source>没有找到“%1”相关的设置</source>
-        <translation>Настроек для «%1» не найдено</translation>
-    </message>
-    <message>
-        <source>要找的可能是 Windows 的设置：</source>
-        <translation>Возможно, вы имели в виду настройку Windows:</translation>
-    </message>
-    <message>
-        <source>换个说法、少输几个字，或者用拼音首字母试试，例如 jtb 找“剪贴板”</source>
-        <translation>Попробуйте другие слова, или меньше символов</translation>
     </message>
     <message>
         <source>游戏;蹲下;误触;game</source>

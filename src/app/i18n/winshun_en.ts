@@ -7804,6 +7804,21 @@ Double-click grip: expand/collapse search panel</translation>
     </message>
 </context>
 <context>
+    <name>SettingsNoResults</name>
+    <message>
+        <source>没有找到“%1”相关的设置</source>
+        <translation>No settings found for “%1”</translation>
+    </message>
+    <message>
+        <source>要找的可能是 Windows 的设置：</source>
+        <translation>Perhaps you mean a setting of Windows:</translation>
+    </message>
+    <message>
+        <source>换个说法、少输几个字，或者用拼音首字母试试，例如 jtb 找“剪贴板”</source>
+        <translation>Try other words, or fewer of them</translation>
+    </message>
+</context>
+<context>
     <name>SettingsNotice</name>
     <message>
         <source>重启资源管理器后生效</source>
@@ -8559,18 +8574,6 @@ Double-click grip: expand/collapse search panel</translation>
             <numerusform>%n result</numerusform>
             <numerusform>%n results</numerusform>
         </translation>
-    </message>
-    <message>
-        <source>没有找到“%1”相关的设置</source>
-        <translation>No settings found for “%1”</translation>
-    </message>
-    <message>
-        <source>要找的可能是 Windows 的设置：</source>
-        <translation>Perhaps you mean a setting of Windows:</translation>
-    </message>
-    <message>
-        <source>换个说法、少输几个字，或者用拼音首字母试试，例如 jtb 找“剪贴板”</source>
-        <translation>Try other words, or fewer of them</translation>
     </message>
     <message>
         <source>游戏;蹲下;误触;game</source>

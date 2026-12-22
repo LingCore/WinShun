@@ -387,6 +387,7 @@ set(qml_files
     qml/PasteFileCard.qml
     qml/ScreenshotConfirm.qml
     qml/SettingsConfirm.qml
+    qml/SettingsNoResults.qml
     qml/SettingsNotice.qml
     qml/PointerNote.qml
 )
