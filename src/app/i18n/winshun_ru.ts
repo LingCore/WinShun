@@ -1443,8 +1443,8 @@
         <translation>Восстанавливать предпросмотр при открытии буфера</translation>
     </message>
     <message>
-        <source>预览链接时读取网页标题</source>
-        <translation>Загружать заголовок страницы при предпросмотре ссылок</translation>
+        <source>链接显示网页标题</source>
+        <translation>Показывать заголовки страниц у ссылок</translation>
     </message>
     <message>
         <source>剪贴板大小</source>
@@ -12858,16 +12858,16 @@
         <translation>При открытом пред. закрывать буфер обмена; при следующем открытии пред. снова появится</translation>
     </message>
     <message>
-        <source>预览链接时读取网页标题</source>
-        <translation>При пред. ссылки читать заголовок веб-страницы</translation>
+        <source>链接显示网页标题</source>
+        <translation>Показывать заголовки страниц у ссылок</translation>
     </message>
     <message>
         <source>链接;网址;网页;标题;摘要;简介;联网;预览;link;url;title;summary</source>
         <translation>ссылка;адрес;веб-страница;заголовок;резюме;описание;сеть;пред.</translation>
     </message>
     <message>
-        <source>看链接的预览时访问这个网址，显示网页的标题和简介，之后列表里也按标题显示</source>
-        <translation>При пред. ссылки посещается ее адрес и показывается заголовок и описание веб-страницы; в списке также показывается заголовок</translation>
+        <source>列表里显示网页标题和网址；看预览时访问这个网址，读出标题和简介</source>
+        <translation>В списке видны заголовок страницы и адрес; при предпросмотре страница загружается, чтобы прочитать заголовок и описание</translation>
     </message>
     <message>
         <source>不访问链接的网址，列表和预览只显示网址</source>

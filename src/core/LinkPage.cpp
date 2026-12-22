@@ -205,6 +205,18 @@ QString host(QStringView link)
     return name;
 }
 
+QString shortAddress(QStringView link)
+{
+    QStringView rest = link.trimmed();
+    for (const QStringView lead : {QStringView(u"https://"), QStringView(u"http://"), QStringView(u"www.")}) {
+        if (rest.startsWith(lead, Qt::CaseInsensitive))
+            rest = rest.sliced(lead.size());
+    }
+    if (rest.endsWith(u'/'))
+        rest.chop(1);
+    return rest.toString();
+}
+
 QString copiedTitle(QByteArrayView html, QStringView link)
 {
     if (html.isEmpty() || link.trimmed().isEmpty())

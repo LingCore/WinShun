@@ -271,6 +271,7 @@ QHash<int, QByteArray> ClipModel::roleNames() const
         {FormulaWidthRole, "formulaWidth"},
         {FormulaHeightRole, "formulaHeight"},
         {SpokenRole, "spoken"},
+        {AddressRole, "address"},
     };
 }
 
@@ -295,6 +296,7 @@ QVariant ClipModel::data(const QModelIndex& index, int role) const
         case IconRole:
         case ImageRole:
         case ColorRole:
+        case AddressRole:
             return QString();
         case FileCountRole:
         case FormulaWidthRole:
@@ -350,6 +352,8 @@ QVariant ClipModel::data(const QModelIndex& index, int role) const
         }
         return entry.detail;
     }
+    case AddressRole:
+        return address(*c);
     case IconRole: {
         if (c->kind != ClipKind::Files && c->kind != ClipKind::Path)
             return QString();
@@ -490,12 +494,8 @@ QString ClipModel::title(const Clip& clip, bool marked) const
     default:
         break;
     }
-    // A link whose page is known (GitHub #573): the page's title in the
-    // address's place. Not when the words searched for are in the address
-    // alone: then the address, with them marked.
-    if (const QString page = clip.kind == ClipKind::Link ? m_store->pageTitle(clip) : QString(); !page.isEmpty()
-        && (m_query.isEmpty() || !matcher.spans(page).isEmpty() || matcher.spans(clip.text).isEmpty()))
-        return mark(page);
+    if (titled(clip))
+        return mark(m_store->pageTitle(clip));
     // The first line with something in it; or, when the query matched further
     // down, the text from a little before that match.
     QStringView text = clip.text;
@@ -525,6 +525,23 @@ QString ClipModel::title(const Clip& clip, bool marked) const
     return mark(line);
 }
 
+// A link whose page is known (GitHub #573): the page's title in the address's
+// place. Not when the words searched for are in the address alone: then the
+// address, with them marked.
+bool ClipModel::titled(const Clip& clip) const
+{
+    if (clip.kind != ClipKind::Link)
+        return false;
+    const QString page = m_store->pageTitle(clip);
+    return !page.isEmpty()
+        && (m_query.isEmpty() || !m_matcher.spans(page).isEmpty() || m_matcher.spans(clip.text).isEmpty());
+}
+
+QString ClipModel::address(const Clip& clip) const
+{
+    return clip.masked || !titled(clip) ? QString() : linkpage::shortAddress(oneLine(clip.text));
+}
+
 QString ClipModel::detail(const Clip& clip) const
 {
     QString out;
@@ -536,6 +553,7 @@ QString ClipModel::detail(const Clip& clip) const
             out += u" · "_s;
         out += part;
     };
+    appendPart(address(clip)); // first: what a paste pastes, and two pages can have one title (GitHub #804)
     if (!clip.source.isEmpty())
         appendPart(clip.source);
     appendPart(formatWhenWithToday(clip.used, m_now, m_today, m_yesterday));
@@ -562,11 +580,6 @@ QString ClipModel::detail(const Clip& clip) const
             appendPart(tr("%Ln 个文件", nullptr, files));
         break;
     }
-    case ClipKind::Link:
-        // Its page's title is the row's line: the site it is on, which the address said.
-        if (const QString site = m_store->pageTitle(clip).isEmpty() ? QString() : linkpage::host(clip.text); !site.isEmpty())
-            appendPart(site);
-        break;
     default:
         break;
     }
@@ -776,7 +789,7 @@ void ClipModel::refreshTimes()
     m_fileProbes.clear();
     m_rowCache.clear();
     if (count() > 0)
-        emit dataChanged(index(0), index(count() - 1), {TitleRole, SpokenRole, DetailRole, MissingRole, IconRole, ImageRole, GroupRole, PinnedRole});
+        emit dataChanged(index(0), index(count() - 1), {TitleRole, SpokenRole, DetailRole, AddressRole, MissingRole, IconRole, ImageRole, GroupRole, PinnedRole});
 }
 
 void ClipModel::pictureSaved(qint64 id)
@@ -792,7 +805,7 @@ void ClipModel::pageRead(qint64 id)
     m_rowCache.remove(id);
     const int row = rowOf(id);
     if (row >= 0)
-        emit dataChanged(index(row), index(row), {TitleRole, SpokenRole, DetailRole});
+        emit dataChanged(index(row), index(row), {TitleRole, SpokenRole, DetailRole, AddressRole});
 }
 
 void ClipModel::fileRead(qint64 id)

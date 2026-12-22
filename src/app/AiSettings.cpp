@@ -1104,9 +1104,9 @@ std::vector<Entry> buildCatalog()
     add(boolean({"Clipboard/PreviewRestore", QT_TRANSLATE_NOOP("AiSettings", "剪贴板再次打开时恢复预览"), "clipboard", 0,
                     "A side preview left open when the clipboard window closes opens again with it next time; off: it closes with the window."},
         &Settings::clipboardPreviewRestore));
-    add(boolean({"Clipboard/LinkTitles", QT_TRANSLATE_NOOP("AiSettings", "预览链接时读取网页标题"), "clipboard", 0,
+    add(boolean({"Clipboard/LinkTitles", QT_TRANSLATE_NOOP("AiSettings", "链接显示网页标题"), "clipboard", 0,
                     "Looking at a copied link's preview in the clipboard history asks that address for its page and shows the page's "
-                    "title and description; the link's row then lists the title. Nothing is asked for when a link is copied. "
+                    "title and description; the link's row then lists the title and the address. Nothing is asked for when a link is copied. "
                     "Off: no page is asked for, and links are listed, previewed and searched by their address alone, also those whose "
                     "title is known already or came with the copy (Edge)."},
         &Settings::clipboardLinkTitles));

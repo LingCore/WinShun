@@ -925,7 +925,7 @@ private slots:
             {u"image"_s, ClipThumbnailProvider::url(path)}, {u"swatch"_s, QString()},
             {u"order"_s, 0}, {u"groupName"_s, QString()}, {u"pinned"_s, false},
             {u"missing"_s, false}, {u"movable"_s, false}, {u"afterPinned"_s, false}, {u"screenshot"_s, false}, {u"pasted"_s, false}, {u"hotkey"_s, QString()}, {u"fileCount"_s, 1},
-            {u"formulaWidth"_s, 0.0}, {u"formulaHeight"_s, 0.0}, {u"spoken"_s, QString()},
+            {u"formulaWidth"_s, 0.0}, {u"formulaHeight"_s, 0.0}, {u"spoken"_s, QString()}, {u"address"_s, QString()},
         }));
         QVERIFY2(object, qPrintable(component.errorString()));
         auto* row = qobject_cast<QQuickItem*>(object.get());

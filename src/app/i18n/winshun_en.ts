@@ -1443,8 +1443,8 @@
         <translation>Restore the clipboard preview on reopening</translation>
     </message>
     <message>
-        <source>预览链接时读取网页标题</source>
-        <translation>Read the page title when previewing a link</translation>
+        <source>链接显示网页标题</source>
+        <translation>Show page titles for links</translation>
     </message>
     <message>
         <source>剪贴板大小</source>
@@ -12830,16 +12830,16 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Close the clipboard with the preview open, and the preview comes back with it next time</translation>
     </message>
     <message>
-        <source>预览链接时读取网页标题</source>
-        <translation>Read the page title when previewing a link</translation>
+        <source>链接显示网页标题</source>
+        <translation>Show page titles for links</translation>
     </message>
     <message>
         <source>链接;网址;网页;标题;摘要;简介;联网;预览;link;url;title;summary</source>
         <translation>link;url;address;web page;title;summary;description;network;preview</translation>
     </message>
     <message>
-        <source>看链接的预览时访问这个网址，显示网页的标题和简介，之后列表里也按标题显示</source>
-        <translation>Previewing a link visits its address and shows the page&apos;s title and description; the list then shows the title too</translation>
+        <source>列表里显示网页标题和网址；看预览时访问这个网址，读出标题和简介</source>
+        <translation>The list shows the page&apos;s title and address; previewing a link visits it to read its title and description</translation>
     </message>
     <message>
         <source>不访问链接的网址，列表和预览只显示网址</source>

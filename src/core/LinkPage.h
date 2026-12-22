@@ -24,9 +24,13 @@ struct Page {
 // anything else (ftp, text that is no address).
 QString address(QStringView link);
 
-// The site of a link, as a row says it beside the page's title:
+// The site of a link, a favorite's name until it has one:
 // "mp.weixin.qq.com", without a leading "www."; empty if it has none.
 QString host(QStringView link);
+
+// A link's address as a row says it beside the page's title: whole, without
+// "https://", "www." and a "/" at its end ("localhost:3000/admin").
+QString shortAddress(QStringView link);
 
 // The title a browser copied with the address: `html` is the clipboard's
 // "HTML Format" (with its header) of a copy whose text is `link`. Edge puts

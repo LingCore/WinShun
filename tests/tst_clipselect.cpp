@@ -395,7 +395,7 @@ private slots:
     }
 
     // GitHub #573: a link whose page is known is listed by the page's title,
-    // the site it is on in its details; one not known, by its address.
+    // its address leading its details (GitHub #804); one not known, by its address.
     void linksListedByTheirPage()
     {
         QTemporaryDir dir;
@@ -410,7 +410,9 @@ private slots:
         const auto role = [&](qint64 id, int which) { return model.data(model.index(model.rowOf(id)), which).toString(); };
         QCOMPARE(role(known, ClipModel::TitleRole), u"今日要闻 &lt;快讯&gt; &amp; 更多"_s); // StyledText: its markup is words
         QCOMPARE(role(known, ClipModel::SpokenRole), u"今日要闻 <快讯> & 更多"_s);
-        QVERIFY(role(known, ClipModel::DetailRole).endsWith(u" · example.com"_s));
+        QCOMPARE(role(known, ClipModel::AddressRole), u"example.com/news/2026?id=7"_s);
+        QVERIFY(role(known, ClipModel::DetailRole).startsWith(u"example.com/news/2026?id=7 · 记事本 · "_s));
+        QVERIFY(role(plain, ClipModel::AddressRole).isEmpty()); // the row's line is the address
         QCOMPARE(role(known, ClipModel::KindRole).toInt(), int(ClipKind::Link));
         QCOMPARE(role(plain, ClipModel::TitleRole), u"https://example.org/a?b=1&amp;c=2"_s);
         QVERIFY(!role(plain, ClipModel::DetailRole).contains(u"example.org"_s)); // the address says it already
@@ -426,6 +428,8 @@ private slots:
         model.setRows(store.find(filter), filter.query);
         QCOMPARE(model.count(), 1);
         QVERIFY(role(known, ClipModel::TitleRole).startsWith(u"https://www.example.com/news/<font"_s));
+        QVERIFY(role(known, ClipModel::AddressRole).isEmpty()); // said once
+        QVERIFY(!role(known, ClipModel::DetailRole).contains(u"example.com"_s));
         filter.query = u"要闻 example"_s;
         model.setRows(store.find(filter), filter.query);
         QCOMPARE(model.count(), 1);
@@ -438,11 +442,13 @@ private slots:
         model.pageRead(plain);
         QCOMPARE(changed.size(), 1);
         QVERIFY(changed.front().at(2).value<QList<int>>().contains(ClipModel::TitleRole));
+        QVERIFY(changed.front().at(2).value<QList<int>>().contains(ClipModel::AddressRole));
         QCOMPARE(role(plain, ClipModel::TitleRole), u"Example Org"_s);
         // Kept from view: dots, as anything else.
         store.setMasked(std::array {plain}, true);
         QVERIFY(!role(plain, ClipModel::TitleRole).contains(u"Example"_s));
         QVERIFY(!role(plain, ClipModel::DetailRole).contains(u"example.org"_s));
+        QVERIFY(role(plain, ClipModel::AddressRole).isEmpty());
     }
 
     // GitHub #804: with the pages' titles off a link goes by its address

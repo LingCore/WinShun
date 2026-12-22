@@ -2233,6 +2233,8 @@ private slots:
         QCOMPARE(linkpage::host(u"www.example.com/x"), u"example.com"_s);
         QCOMPARE(linkpage::host(u"https://WWW.Example.com:8080/"), u"example.com"_s);
         QVERIFY(linkpage::host(u"ftp://example.com").isEmpty());
+        QCOMPARE(linkpage::shortAddress(u" HTTPS://www.example.com/ "), u"example.com"_s);
+        QCOMPARE(linkpage::shortAddress(u"http://localhost:3000/admin?a=1#b"), u"localhost:3000/admin?a=1#b"_s);
     }
 
     // Edge copies an address from its bar with the page's title in the HTML Format.

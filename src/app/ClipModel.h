@@ -59,6 +59,9 @@ public:
         // What a screen reader says for the row (ClipRow's Accessible.name):
         // its note, then the words the title shows, plain; a formula's code.
         SpokenRole,
+        // A link listed by its page's title: its address (linkpage::shortAddress,
+        // GitHub #804), which leads the details too; empty for anything else.
+        AddressRole,
     };
 
     // Which rows can be moved in their group's order: none (a search, the
@@ -142,6 +145,8 @@ private:
     QString title(const Clip& clip, bool marked) const;
     QString noteHtml(const Clip& clip) const; // the note leading the title: bold, in its colour
     QString detail(const Clip& clip) const;
+    bool titled(const Clip& clip) const; // a link its row lists by its page's title
+    QString address(const Clip& clip) const;
     QString groupName(qint64 group) const;
     bool fileMissing(const Clip& clip) const;
     void updateNow(qint64 now);

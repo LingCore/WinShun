@@ -35,6 +35,7 @@ Item {
     // 0 for anything else. `image` is its look, black on white.
     required property real formulaWidth
     required property real formulaHeight
+    required property string address // a link listed by its page's title: its address (ClipModel::AddressRole)
     required property string spoken // what a screen reader says (ClipModel::SpokenRole)
     property int hint: 0 // the number that pastes this row (Alt+1...); 0 for none
     property bool reserveHintSpace: false // keep one shared gutter, including rows beyond the nine numbered entries
@@ -56,7 +57,8 @@ Item {
     // or pasted, the mark takes the sign's place); a picture (or a text's
     // look) its thumbnail, at least as high as the row allows, its name only
     // while searching (it says where the words matched); no source and time,
-    // no 截图 tag. A file keeps the icon Explorer shows, a colour its swatch.
+    // no 截图 tag. A link listed by its page's title has its address on the
+    // second line. A file keeps the icon Explorer shows, a colour its swatch.
     property bool simple: false
     property bool searching: false // the list is a search's (Clipboard::query)
     property UiScale metrics: Theme.metrics
@@ -491,15 +493,16 @@ Item {
         }
 
         Text {
+            id: titleText
             objectName: "clipboardRowTitle"
             visible: (!(row.simple && row.picture) || row.searching) && !formulaLine.visible
-            width: parent.width
+            width: parent.width - (besideAddress.visible ? besideAddress.width + 12 : 0)
             height: row.upToPixel(implicitHeight)
             text: row.title
             textFormat: row.title.indexOf("<") < 0 && row.title.indexOf("&") < 0 ? Text.PlainText : Text.StyledText // highlighted; escaped in C++
             elide: Text.ElideRight
             wrapMode: row.wrapped ? Text.Wrap : Text.NoWrap
-            maximumLineCount: row.wrapped ? 2 : 1
+            maximumLineCount: row.wrapped && row.address.length === 0 ? 2 : 1
             color: row.missing ? Theme.subtext : Theme.text
             // Simple: the body's size, as Windows' own history; two lines then keep a margin in the row.
             font.pixelSize: row.titleSize
@@ -508,15 +511,31 @@ Item {
         Text {
             id: detailText
             objectName: "clipboardRowDetail"
-            visible: !row.metrics.dense && !row.simple
+            visible: !row.metrics.dense && (!row.simple || row.address.length > 0)
             width: parent.width
-            text: row.detail
+            text: row.simple ? row.address : row.detail
             textFormat: Text.PlainText
             elide: Text.ElideRight
             maximumLineCount: 1
             color: Theme.subtext
             font.pixelSize: row.metrics.uiCaption
         }
+    }
+
+    Text { // 密集: one line, the address after the title
+        id: besideAddress
+        objectName: "clipboardRowAddress"
+        visible: row.metrics.dense && row.address.length > 0
+        anchors.right: textColumn.right
+        y: row.onPixel((row.height - height) / 2)
+        width: Math.min(row.upToPixel(implicitWidth), Math.max(textColumn.width - titleText.implicitWidth - 12, textColumn.width * 0.45))
+        height: row.upToPixel(implicitHeight)
+        text: row.address
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+        maximumLineCount: 1
+        color: Theme.subtext
+        font.pixelSize: row.metrics.uiCaption
     }
 
     Rectangle { // its own shortcut, else in a group: which; else a screenshot says so, quieter
