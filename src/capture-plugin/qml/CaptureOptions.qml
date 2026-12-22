@@ -773,6 +773,27 @@ Column {
                             }
                         }
                     }
+                    SettingRow {
+                        id: saveFormatRow
+
+                        readonly property var formats: [["png", "PNG", qsTr("和屏幕上一模一样，文件也最大。")],
+                            ["jpg", "JPG", qsTr("什么软件都能打开；文字边缘会稍有损失，透明的地方变成白色。")],
+                            ["webp", "WebP", qsTr("文件最小：窗口和文字一点不变，照片和视频画面看着一样；个别旧软件打不开。")]]
+                        readonly property int current: Math.max(0, formats.findIndex((f) => f[0] === card.editor.captureSaveFormat))
+
+                        objectName: "captureSaveFormatRow"
+                        title: qsTr("截图保存格式")
+                        description: formats[current][2] + (current === 0 ? "" : qsTr("长截图太长、这种格式存不下时，自动存成 PNG。"))
+                            + qsTr("“另存为”也默认用它。")
+                        keywords: ["PNG", "JPG", "JPEG", "WebP", qsTr("图片格式"), qsTr("压缩"), qsTr("文件大小")]
+
+                        ScopeTabs {
+                            objectName: "captureSaveFormatTabs"
+                            labels: saveFormatRow.formats.map((f) => f[1])
+                            current: saveFormatRow.current
+                            onActivated: (index) => card.editor.captureSaveFormat = saveFormatRow.formats[index][0]
+                        }
+                    }
                     SettingRow { // GitHub #778: custom screenshot filename template with live preview and token chips
                         id: saveNameRow
                         objectName: "captureSaveNameRow"
@@ -810,7 +831,7 @@ Column {
                             Text {
                                 objectName: "captureSaveNamePreview"
                                 width: parent ? parent.width : 0
-                                text: qsTr("预览：%1").arg(card.editor.previewSaveName(saveNameInput.text))
+                                text: qsTr("预览：%1").arg(card.editor.previewSaveName(saveNameInput.text, card.editor.captureSaveFormat))
                                 color: Theme.subtext
                                 font.pixelSize: Theme.fontCaption
                                 elide: Text.ElideMiddle
@@ -902,7 +923,7 @@ Column {
                     ToggleRow {
                         key: "captureHdrFile"
                         title: qsTr("HDR 屏幕上同时保存 HDR 图片")
-                        description: qsTr("在开着 HDR 的屏幕上保存截图时，PNG 旁边再存一份同名的 .jxr，亮的地方保持原来的亮度，可用 Windows 自带的“照片”查看。复制和贴图不变。")
+                        description: qsTr("在开着 HDR 的屏幕上保存截图时，图片旁边再存一份同名的 .jxr，亮的地方保持原来的亮度，可用 Windows 自带的“照片”查看。复制和贴图不变。")
                     }
                 }
 

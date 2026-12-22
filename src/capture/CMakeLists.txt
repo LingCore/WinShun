@@ -81,6 +81,7 @@ add_library(wscapture STATIC
     Collage.cpp Collage.h
     PinHistory.cpp PinHistory.h
     PictureWrite.cpp PictureWrite.h
+    SavePrefs.h
     RoundedCorners.cpp RoundedCorners.h
     CaptureTools.cpp CaptureTools.h
     HoverMotion.h

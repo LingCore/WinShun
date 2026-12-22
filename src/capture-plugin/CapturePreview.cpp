@@ -365,6 +365,8 @@ int runSettings(const QStringList& args)
         && choose("captureDelayTabs", 1, "captureDelay", 5, [](const CaptureOptions& o) { return QVariant(o.delay); })
         && choose("captureHistoryTabs", 2, "captureHistoryCount", 30, [](const CaptureOptions& o) { return QVariant(o.historyCount); })
         && choose("captureHistoryTabs", 1, "captureHistoryCount", 10, [](const CaptureOptions& o) { return QVariant(o.historyCount); })
+        && choose("captureSaveFormatTabs", 1, "captureSaveFormat", u"jpg"_s, [](const CaptureOptions& o) { return QVariant(o.saveFormat); })
+        && choose("captureSaveFormatTabs", 0, "captureSaveFormat", u"png"_s, [](const CaptureOptions& o) { return QVariant(o.saveFormat); })
         && choose("capturePinClickTabs", 2, "capturePinDoubleClick", u"collapse"_s, [](const CaptureOptions& o) { return QVariant(o.pinDoubleClick); })
         && choose("capturePinClickTabs", 0, "capturePinDoubleClick", u"reset"_s, [](const CaptureOptions& o) { return QVariant(o.pinDoubleClick); });
     // 录屏保存文件夹: the default one named until a folder is chosen; a chosen
@@ -705,9 +707,11 @@ int runSettings(const QStringList& args)
                 row->property("description").toString()).arg(ok));
         }
     }
-    // --groups: every tab, each in a window tall enough for all of it, as
+    // --groups [--save-format webp]: every tab, each in a window tall enough for all of it, as
     // capture-settings-<n>.png, in a window as wide as it opens (720) or
     // --width (560 is its narrowest).
+    if (args.contains(u"--save-format"_s)) // the row's words with another one chosen
+        editor.setCaptureSaveFormat(valueAfter(args, u"--save-format"));
     if (args.contains(u"--groups"_s)) {
         const int asked = valueAfter(args, u"--width", u"720"_s).toInt();
         QObject* options = window->findChild<QObject*>(u"captureOptions"_s);

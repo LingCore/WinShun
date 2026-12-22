@@ -951,7 +951,8 @@ void PinManager::showMenu(PinWindow* pin, POINT at)
     case SavePdfCommand: {
         const bool pdf = chosen == SavePdfCommand;
         const QString source = pin->sourcePath();
-        SaveFormat format = pdf ? SaveFormat::Pdf : SaveFormat::Png;
+        const SavePrefs prefs = m_callbacks.savePrefs ? m_callbacks.savePrefs() : SavePrefs();
+        SaveFormat format = pdf ? SaveFormat::Pdf : source.isEmpty() ? prefs.format : SaveFormat::Png;
         if (!pdf && !source.isEmpty()) { // as the file it came from
             const QString suffix = QFileInfo(source).suffix().toLower();
             if (suffix == u"jpg" || suffix == u"jpeg" || suffix == u"jpe" || suffix == u"jfif")
@@ -965,7 +966,7 @@ void PinManager::showMenu(PinWindow* pin, POINT at)
         }
         const QString path = choosePictureSavePath(hwnd, pdf ? tr("保存为 PDF") : tr("另存为"), format,
             source.isEmpty() ? QString() : QFileInfo(source).completeBaseName(),
-            m_callbacks.saveNameFormat ? m_callbacks.saveNameFormat() : QString(), pin->image().size());
+            prefs.nameFormat, pin->image().size());
         if (!path.isEmpty() && m_callbacks.save && std::ranges::find(m_pins, pin, &std::unique_ptr<PinWindow>::get) != m_pins.end())
             m_callbacks.save(pin->image(), path);
         break;

@@ -1,4 +1,5 @@
 // --probe-runtime: the real App on a profile of its own.
+#include "PictureFile.h"
 #include "Preview.h"
 #include "PreviewParts.h"
 #include "miniz.h"
@@ -2249,9 +2250,10 @@ bool probeCaptureHotkeys(App& app, const QString& original, const QDir& out, QJs
 // the capture key over a plain window of the probe's own, Alt+D for the
 // window under the pointer, and the 拼图 window comes to the front with it.
 // Ctrl+S saves the whole into the probe's folder (a save folder is chosen,
-// so no picker) and puts nothing on the clipboard. Once more while it is
-// open: two, one under the other. Closed, its pictures go: the next is one.
-bool probeCaptureCollage(App& app, const QString& hotkey, const QDir& out, QJsonObject& report)
+// so no picker; --save-format webp: as that kind of file) and puts nothing on
+// the clipboard. Once more while it is open: two, one under the other.
+// Closed, its pictures go: the next is one.
+bool probeCaptureCollage(App& app, const QString& hotkey, const QString& saveFormat, const QDir& out, QJsonObject& report)
 {
     QJsonObject checks;
     bool passed = true;
@@ -2377,7 +2379,7 @@ bool probeCaptureCollage(App& app, const QString& hotkey, const QDir& out, QJson
             && check(wait([&] { return collage() && ::GetForegroundWindow() == collage(); }), name + u"_collage_in_front"_s);
     };
     const QDir saved(out.filePath(u"saved"_s));
-    const auto savedFiles = [&] { return saved.entryInfoList({u"*.png"_s}, QDir::Files, QDir::Time | QDir::Reversed); };
+    const auto savedFiles = [&] { return saved.entryInfoList({u"*."_s + saveFormat}, QDir::Files, QDir::Time | QDir::Reversed); };
     // Ctrl+S in the 拼图 window: the whole, saved; its size.
     const auto save = [&](const QString& name) -> QSize {
         const qsizetype before = savedFiles().size();
@@ -2385,7 +2387,7 @@ bool probeCaptureCollage(App& app, const QString& hotkey, const QDir& out, QJson
         chord(MOD_CONTROL, 'S');
         if (!check(wait([&] { return savedFiles().size() == before + 1; }), name + u"_saved"_s)) return {};
         pump(300); // written through
-        const QImage whole(savedFiles().last().absoluteFilePath());
+        const QImage whole = decodePictureFile(savedFiles().last().absoluteFilePath(), 0);
         // White round it, 16 px; inside, the window's one colour (SS_BLACKRECT's, a grey in Windows 11).
         const QColor inside = whole.isNull() ? QColor() : whole.pixelColor(16 + area.width() / 2, 16 + area.height() / 2);
         const bool drawn = !whole.isNull() && whole.pixelColor(4, 4) == Qt::white && whole.pixelColor(15, 15) == Qt::white
@@ -3484,8 +3486,10 @@ int runRuntime(const QStringList& args)
                 QSettings capture(Settings::profile() + u"/plugins/winshun.capture.data/capture.ini"_s, QSettings::IniFormat);
                 capture.setValue(u"Capture/Hotkey"_s, probeHotkey);
                 capture.setValue(u"Capture/PrintScreen"_s, false);
-                if (args.contains(u"--capture-collage-probe"_s)) // Ctrl+S saves there, asking nothing
+                if (args.contains(u"--capture-collage-probe"_s)) { // Ctrl+S saves there, asking nothing
                     capture.setValue(u"Capture/SaveFolder"_s, QDir::toNativeSeparators(out.filePath(u"saved"_s)));
+                    capture.setValue(u"Capture/SaveFormat"_s, valueAfter(args, u"--save-format", u"png"_s));
+                }
                 if (args.contains(u"--live"_s)) // the presenter too, for a look at it; a key nobody has
                     capture.setValue(u"Capture/PresentHotkey"_s, u"Ctrl+Alt+Shift+F23"_s);
             }
@@ -3635,7 +3639,7 @@ int runRuntime(const QStringList& args)
             return 4;
         }
         if (args.contains(u"--capture-collage-probe"_s)) {
-            const bool passed = probeCaptureCollage(app, probeHotkey, out, report);
+            const bool passed = probeCaptureCollage(app, probeHotkey, valueAfter(args, u"--save-format", u"png"_s), out, report);
             report.insert(u"warnings"_s, g_warnings);
             QFile json(out.filePath(u"capture-collage.json"_s));
             const bool written = json.open(QIODevice::WriteOnly) && json.write(QJsonDocument(report).toJson()) > 0;

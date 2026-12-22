@@ -265,6 +265,7 @@ CaptureOptions CaptureOptions::load(const QString& file, std::chrono::millisecon
     o.activePinGroup = groups.activeStateToken();
     o.saveFolder = readOrDefault(s, u"Capture/SaveFolder"_s, d.saveFolder).trimmed();
     o.saveNameFormat = readOrDefault(s, u"Capture/SaveNameFormat"_s, d.saveNameFormat).trimmed().left(160);
+    o.saveFormat = normalizedSaveFormat(readOrDefault(s, u"Capture/SaveFormat"_s, d.saveFormat));
     o.recordingFolder = readOrDefault(s, u"Capture/RecordingFolder"_s, d.recordingFolder).trimmed();
     o.recordingSystemAudio = readOrDefault(s, u"Capture/RecordingSystemAudio"_s, d.recordingSystemAudio);
     o.recordingMicrophone = readOrDefault(s, u"Capture/RecordingMicrophone"_s, d.recordingMicrophone);
@@ -405,6 +406,7 @@ void CaptureOptions::writeTo(QSettings& s) const
     s.setValue(u"Capture/ActivePinGroup"_s, activePinGroup);
     s.setValue(u"Capture/SaveFolder"_s, saveFolder);
     s.setValue(u"Capture/SaveNameFormat"_s, saveNameFormat);
+    s.setValue(u"Capture/SaveFormat"_s, saveFormat);
     s.setValue(u"Capture/RecordingFolder"_s, recordingFolder);
     s.setValue(u"Capture/RecordingSystemAudio"_s, recordingSystemAudio);
     s.setValue(u"Capture/RecordingMicrophone"_s, recordingMicrophone);
@@ -533,6 +535,18 @@ void CaptureSettings::setCaptureLineCount(int count)
 {
     if (count == 6 || count == 12 || count == 20)
         change(m_options.lineCount, count);
+}
+
+QString CaptureOptions::normalizedSaveFormat(const QString& text)
+{
+    const QString format = text.trimmed().toLower();
+    return format == u"jpg" || format == u"webp" ? format : u"png"_s;
+}
+
+capture::SavePrefs CaptureOptions::savePrefs() const
+{
+    return {saveFolder, saveNameFormat,
+        saveFormat == u"jpg" ? capture::SaveFormat::Jpeg : saveFormat == u"webp" ? capture::SaveFormat::Webp : capture::SaveFormat::Png};
 }
 
 QString CaptureOptions::normalizedWholeAction(const QString& text)
@@ -785,9 +799,10 @@ QString CaptureSettings::suggestedPinGroupName() const
 
 QString CaptureSettings::captureRecordingDefaultFolder() const { return capture::defaultRecordingFolder(); }
 
-QString CaptureSettings::previewSaveName(const QString& format) const
+QString CaptureSettings::previewSaveName(const QString& format, const QString& saveFormat) const
 {
-    return capture::formatScreenshotStem(format, {QDateTime::currentDateTime(), QSize(1920, 1080), u"Chrome"_s}) + u".png"_s;
+    return capture::formatScreenshotStem(format, {QDateTime::currentDateTime(), QSize(1920, 1080), u"Chrome"_s})
+        + u'.' + CaptureOptions::normalizedSaveFormat(saveFormat);
 }
 
 QString CaptureSettings::pickFolder(const QString& title, const QString& start)

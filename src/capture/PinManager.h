@@ -4,6 +4,7 @@
 #include "PinKeep.h"
 #include "PinKeyCard.h"
 #include "PinWindow.h"
+#include "SavePrefs.h"
 #include "platform/Shell.h"
 
 #include <QColor>
@@ -83,7 +84,7 @@ public:
         std::function<void(const QString& text)> groupNotice;
         std::function<void(PinWindow* moveTarget)> requestNewGroup;
         std::function<void()> noneLeft; // 隐藏 took the last pin in sight, the first time: say where they come back
-        std::function<QString()> saveNameFormat;
+        std::function<SavePrefs()> savePrefs;
     };
 
     explicit PinManager(Callbacks callbacks, QObject* parent = nullptr);

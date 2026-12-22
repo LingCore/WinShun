@@ -357,7 +357,7 @@ int runLongCapture(const QStringList& args)
         copied = true;
     };
     callbacks.record = [&](const QImage& picture, const QByteArray&, const Capture::Callbacks::Read&) { result = picture; ended = true; };
-    callbacks.saveFolder = [&] { return out.absolutePath(); };
+    callbacks.savePrefs = [&] { return SavePrefs {.folder = out.absolutePath()}; };
     bool fileSaved = false;
     callbacks.saved = [&](const QString&, const QString& error) { check(error.isEmpty(), "save exported image"); fileSaved = true; };
     PinManager pins({});
@@ -365,7 +365,7 @@ int runLongCapture(const QStringList& args)
     int givenBack = 0; // a capture's end trims the graphics, then (--idle) lets go of them
     callbacks.graphicsReleased = [&] { ++givenBack; };
     Capture capture(&engine, std::move(callbacks));
-    capture.setSaveDirect(args.contains(u"--save"_s)); // a save folder chosen (saveFolder above), as for 保存
+    capture.setSaveDirect(args.contains(u"--save"_s)); // a save folder chosen (savePrefs above), as for 保存
     // --idle, --again (GitHub #791): what a capture keeps for the next one,
     // given back after 2 minutes of none, goes after 0.2 s here: while this
     // long capture runs, and (--again) between one before it and this one.

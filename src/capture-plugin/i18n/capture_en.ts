@@ -1583,6 +1583,42 @@
         <translation>Use system default</translation>
     </message>
     <message>
+        <source>截图保存格式</source>
+        <translation>Screenshot file format</translation>
+    </message>
+    <message>
+        <source>和屏幕上一模一样，文件也最大。</source>
+        <translation>Exactly what was on the screen; the largest files. </translation>
+    </message>
+    <message>
+        <source>什么软件都能打开；文字边缘会稍有损失，透明的地方变成白色。</source>
+        <translation>Opens everywhere; text edges lose a little, see-through parts turn white. </translation>
+    </message>
+    <message>
+        <source>文件最小：窗口和文字一点不变，照片和视频画面看着一样；个别旧软件打不开。</source>
+        <translation>The smallest files: windows and text stay exact, photos and video look the same; a few old programs cannot open it. </translation>
+    </message>
+    <message>
+        <source>长截图太长、这种格式存不下时，自动存成 PNG。</source>
+        <translation>A scrolling screenshot too long for it is saved as PNG. </translation>
+    </message>
+    <message>
+        <source>“另存为”也默认用它。</source>
+        <translation>Save As starts with it too.</translation>
+    </message>
+    <message>
+        <source>图片格式</source>
+        <translation>picture format</translation>
+    </message>
+    <message>
+        <source>压缩</source>
+        <translation>compress</translation>
+    </message>
+    <message>
+        <source>文件大小</source>
+        <translation>file size</translation>
+    </message>
+    <message>
         <source>截图文件命名格式</source>
         <translation>Screenshot filename format</translation>
     </message>
@@ -1735,8 +1771,8 @@
         <translation>Also save an HDR picture on HDR screens</translation>
     </message>
     <message>
-        <source>在开着 HDR 的屏幕上保存截图时，PNG 旁边再存一份同名的 .jxr，亮的地方保持原来的亮度，可用 Windows 自带的“照片”查看。复制和贴图不变。</source>
-        <translation>When you save a screenshot on a screen with HDR on, a .jxr of the same name goes beside the PNG and keeps the bright parts as bright. Open it in Windows Photos. Copies and pins don&apos;t change.</translation>
+        <source>在开着 HDR 的屏幕上保存截图时，图片旁边再存一份同名的 .jxr，亮的地方保持原来的亮度，可用 Windows 自带的“照片”查看。复制和贴图不变。</source>
+        <translation>When you save a screenshot on a screen with HDR on, a .jxr of the same name goes beside the picture and keeps the bright parts as bright. Open it in Windows Photos. Copies and pins don&apos;t change.</translation>
     </message>
     <message>
         <source>识别窗口里的元素</source>
@@ -4954,6 +4990,10 @@ Original video kept at: %2</translation>
     <message>
         <source>已保存为 PDF</source>
         <translation>Saved as PDF</translation>
+    </message>
+    <message>
+        <source>图片太长，%1 存不下，存成了 PNG。点击打开所在文件夹</source>
+        <translation>The picture is too long for %1, so it is a PNG. Click to open its folder</translation>
     </message>
     <message>
         <source>点击打开所在文件夹</source>

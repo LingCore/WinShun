@@ -1440,12 +1440,37 @@ private slots:
 
         ws::captureplugin::CaptureSettings settings(file);
         QCOMPARE(settings.captureSaveNameFormat(), QString());
-        QVERIFY(settings.previewSaveName(u"bug_{w}x{h}_{app}"_s).endsWith(u"bug_1920x1080_Chrome.png"_s));
+        QVERIFY(settings.previewSaveName(u"bug_{w}x{h}_{app}"_s, u"png"_s).endsWith(u"bug_1920x1080_Chrome.png"_s));
 
         QSignalSpy changed(&settings, &ws::captureplugin::CaptureSettings::changed);
         settings.setCaptureSaveNameFormat(u"  proj_{yyyy}-{MM}-{dd}_{HHmmss}  "_s);
         QCOMPARE(changed.count(), 1);
         QCOMPARE(CaptureOptions::load(file).saveNameFormat, u"proj_{yyyy}-{MM}-{dd}_{HHmmss}"_s);
+    }
+
+    // What 保存 writes: kept, a word it does not know is PNG, and a picture
+    // past what the file can hold is one too.
+    void saveFormatChosenOnceForAll()
+    {
+        using namespace ws::capture;
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(u"capture.ini"_s);
+        QCOMPARE(CaptureOptions::load(file).savePrefs().format, SaveFormat::Png);
+        ws::captureplugin::CaptureSettings settings(file);
+        settings.setCaptureSaveFormat(u"webp"_s);
+        QCOMPARE(CaptureOptions::load(file).savePrefs().format, SaveFormat::Webp);
+        QVERIFY(settings.previewSaveName(u"a"_s, settings.captureSaveFormat()).endsWith(u"a.webp"_s));
+        settings.setCaptureSaveFormat(u"jpg"_s);
+        QCOMPARE(CaptureOptions::load(file).savePrefs().format, SaveFormat::Jpeg);
+        settings.setCaptureSaveFormat(u"heic"_s);
+        QCOMPARE(CaptureOptions::load(file).savePrefs().format, SaveFormat::Png);
+
+        QCOMPARE(fittingFormat(SaveFormat::Webp, {1200, 16383}), SaveFormat::Webp);
+        QCOMPARE(fittingFormat(SaveFormat::Webp, {1200, 16384}), SaveFormat::Png);
+        QCOMPARE(fittingFormat(SaveFormat::Jpeg, {1200, 65535}), SaveFormat::Jpeg);
+        QCOMPARE(fittingFormat(SaveFormat::Jpeg, {65536, 1200}), SaveFormat::Png);
+        QCOMPARE(fittingFormat(SaveFormat::Pdf, {1200, 90000}), SaveFormat::Pdf);
     }
 
     // #786 #10: first 6 global hotkeys also detect self-clashes in exact registration order.

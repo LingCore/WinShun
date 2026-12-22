@@ -1583,6 +1583,42 @@
         <translation>Использовать настройки системы</translation>
     </message>
     <message>
+        <source>截图保存格式</source>
+        <translation>Формат файла скриншота</translation>
+    </message>
+    <message>
+        <source>和屏幕上一模一样，文件也最大。</source>
+        <translation>Точно как на экране; самые большие файлы. </translation>
+    </message>
+    <message>
+        <source>什么软件都能打开；文字边缘会稍有损失，透明的地方变成白色。</source>
+        <translation>Открывается везде; края текста чуть теряют чёткость, прозрачное становится белым. </translation>
+    </message>
+    <message>
+        <source>文件最小：窗口和文字一点不变，照片和视频画面看着一样；个别旧软件打不开。</source>
+        <translation>Самые маленькие файлы: окна и текст без потерь, фото и видео выглядят так же; некоторые старые программы его не открывают. </translation>
+    </message>
+    <message>
+        <source>长截图太长、这种格式存不下时，自动存成 PNG。</source>
+        <translation>Слишком длинный для него снимок сохраняется в PNG. </translation>
+    </message>
+    <message>
+        <source>“另存为”也默认用它。</source>
+        <translation>«Сохранить как» тоже предлагает его.</translation>
+    </message>
+    <message>
+        <source>图片格式</source>
+        <translation>формат изображения</translation>
+    </message>
+    <message>
+        <source>压缩</source>
+        <translation>сжатие</translation>
+    </message>
+    <message>
+        <source>文件大小</source>
+        <translation>размер файла</translation>
+    </message>
+    <message>
         <source>截图文件命名格式</source>
         <translation>Формат имени файла скриншота</translation>
     </message>
@@ -1735,8 +1771,8 @@
         <translation>Сохранять HDR-изображение на экранах с HDR</translation>
     </message>
     <message>
-        <source>在开着 HDR 的屏幕上保存截图时，PNG 旁边再存一份同名的 .jxr，亮的地方保持原来的亮度，可用 Windows 自带的“照片”查看。复制和贴图不变。</source>
-        <translation>При сохранении скриншота на экране с включенным HDR рядом с PNG сохраняется файл .jxr того же имени, яркие участки остаются яркими. Можно открыть в приложении «Фото» Windows. Копии и закрепления не изменяются.</translation>
+        <source>在开着 HDR 的屏幕上保存截图时，图片旁边再存一份同名的 .jxr，亮的地方保持原来的亮度，可用 Windows 自带的“照片”查看。复制和贴图不变。</source>
+        <translation>При сохранении скриншота на экране с включенным HDR рядом с ним сохраняется файл .jxr того же имени, яркие участки остаются яркими. Можно открыть в приложении «Фото» Windows. Копии и закрепления не изменяются.</translation>
     </message>
     <message>
         <source>识别窗口里的元素</source>
@@ -4954,6 +4990,10 @@
     <message>
         <source>已保存为 PDF</source>
         <translation>Сохранено как PDF</translation>
+    </message>
+    <message>
+        <source>图片太长，%1 存不下，存成了 PNG。点击打开所在文件夹</source>
+        <translation>Изображение слишком длинное для %1, сохранено в PNG. Нажмите, чтобы открыть папку</translation>
     </message>
     <message>
         <source>点击打开所在文件夹</source>

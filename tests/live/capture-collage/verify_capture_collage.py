@@ -27,6 +27,7 @@ def main():
     parser.add_argument('--capture-dir', type=Path, required=True, help='the folder with WinShunCapture.exe and its DLL')
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--english', action='store_true')
+    parser.add_argument('--save-format', choices=('png', 'webp'), default='png', help='[Capture] SaveFormat, exact pixels only')
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
@@ -38,7 +39,8 @@ def main():
         for name in ('WinShunCapture.exe', 'WinShunCaptureApp.dll'):
             shutil.copy2(args.capture_dir / name, fixture / name)
         command = [str(args.exe.resolve()), '--probe-runtime', str(args.out.resolve()),
-                   '--runtime-plugins', temporary, '--capture-collage-probe', '--renderer', 'd3d11']
+                   '--runtime-plugins', temporary, '--capture-collage-probe', '--save-format', args.save_format,
+                   '--renderer', 'd3d11']
         if args.english:
             command.append('--english')
         with (args.out / 'process.log').open('w', encoding='utf-8') as log:

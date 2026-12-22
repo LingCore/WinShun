@@ -2,6 +2,7 @@
 
 #include "CaptureOcr.h"
 #include "DiagnosticLog.h"
+#include "FileNameTemplate.h"
 #include "Geometry.h"
 #include "PictureWrite.h"
 #include "QrCode.h"
@@ -1889,9 +1890,9 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
                 disabled.push_back(hwnd);
             }
         }
-        const SaveFormat format = action == CaptureSession::Action::SavePdf ? SaveFormat::Pdf : SaveFormat::Png;
-        const QString nameFormat = m_callbacks.saveNameFormat ? m_callbacks.saveNameFormat() : QString();
-        savePath = chooseScreenshotSavePath(selected->window, format, {}, nameFormat, rect.size(), m_sourceApp);
+        const SavePrefs prefs = m_callbacks.savePrefs ? m_callbacks.savePrefs() : SavePrefs();
+        const SaveFormat format = action == CaptureSession::Action::SavePdf ? SaveFormat::Pdf : prefs.format;
+        savePath = chooseScreenshotSavePath(selected->window, format, {}, prefs.nameFormat, rect.size(), m_sourceApp);
         for (HWND hwnd : disabled)
             if (::IsWindow(hwnd))
                 ::EnableWindow(hwnd, TRUE);
@@ -2458,8 +2459,7 @@ LongCapture& Capture::longCapture()
                     if (!error.isEmpty() && m_callbacks.longCapture)
                         m_callbacks.longCapture(picture);
                 },
-                m_callbacks.saveFolder ? m_callbacks.saveFolder() : QString(), {},
-                m_callbacks.saveNameFormat ? m_callbacks.saveNameFormat() : QString(), sourceApp);
+                m_callbacks.savePrefs ? m_callbacks.savePrefs() : SavePrefs(), {}, sourceApp);
         };
         hooks.done = [this, write](const QImage& picture, LongCapture::Output output, QPoint origin) {
             switch (output) {
@@ -2478,8 +2478,8 @@ LongCapture& Capture::longCapture()
                 // Asked once the run has let go of everything (ended()): the
                 // picker waits in an event loop of its own.
                 QMetaObject::invokeMethod(this, [this, write, picture, sourceApp = m_sourceApp] {
-                    const QString nameFormat = m_callbacks.saveNameFormat ? m_callbacks.saveNameFormat() : QString();
-                    const QString path = chooseScreenshotSavePath(nullptr, SaveFormat::Png, {}, nameFormat, picture.size(), sourceApp);
+                    const SavePrefs prefs = m_callbacks.savePrefs ? m_callbacks.savePrefs() : SavePrefs();
+                    const QString path = chooseScreenshotSavePath(nullptr, prefs.format, {}, prefs.nameFormat, picture.size(), sourceApp);
                     if (path.isEmpty()) {
                         // Kept in the editing window, where every other way out is.
                         qInfo() << "Long screenshot: save as cancelled, opened for editing";
@@ -2691,8 +2691,8 @@ void Capture::cancelCountdown()
 
 void Capture::save(const QImage& image, const QString& path, std::shared_ptr<const HdrPixels> hdr)
 {
-    saveImage(m_saver, this, image, path, m_callbacks.saved, m_callbacks.saveFolder ? m_callbacks.saveFolder() : QString(),
-        std::move(hdr), m_callbacks.saveNameFormat ? m_callbacks.saveNameFormat() : QString(), m_sourceApp);
+    saveImage(m_saver, this, image, path, m_callbacks.saved, m_callbacks.savePrefs ? m_callbacks.savePrefs() : SavePrefs(),
+        std::move(hdr), m_sourceApp);
 }
 
 QString chooseScreenshotSavePath(QQuickWindow* owner, SaveFormat defaultFormat, const QString& suggestedBaseName,
@@ -2704,12 +2704,15 @@ QString chooseScreenshotSavePath(QQuickWindow* owner, SaveFormat defaultFormat, 
 }
 
 void saveImage(std::jthread& thread, QObject* context, const QImage& image, const QString& path,
-    std::function<void(const QString& path, const QString& error)> done, const QString& preferredFolder,
-    std::shared_ptr<const HdrPixels> hdr, const QString& nameFormat, const QString& sourceApp)
+    std::function<void(const QString& path, const QString& error)> done, const SavePrefs& prefs,
+    std::shared_ptr<const HdrPixels> hdr, const QString& sourceApp)
 {
     if (thread.joinable())
         thread.join(); // the last one, done by now
-    const QString folder = path.isEmpty() ? (preferredFolder.isEmpty() ? screenshotsFolder() : preferredFolder) : QString();
+    const QString folder = path.isEmpty() ? (prefs.folder.isEmpty() ? screenshotsFolder() : prefs.folder) : QString();
+    const SaveFormat format = fittingFormat(prefs.format, image.size());
+    if (path.isEmpty() && format != prefs.format)
+        qInfo() << "Screenshot: too long for the chosen format, saved as PNG:" << image.size();
     // The HDR file's name: the picture's, .jxr.
     const auto hdrPath = [](const QString& picture) {
         const QFileInfo info(picture);
@@ -2717,7 +2720,7 @@ void saveImage(std::jthread& thread, QObject* context, const QImage& image, cons
     };
     // Encoding a whole screen takes a moment: not on the GUI thread.
     thread = std::jthread([context, done = std::move(done), image, folder, chosen = path, hdr = std::move(hdr),
-                              nameFormat, sourceApp, hdrPath] {
+                              nameFormat = prefs.nameFormat, format, sourceApp, hdrPath] {
         QString path = chosen;
         QString error;
         try {
@@ -2737,11 +2740,12 @@ void saveImage(std::jthread& thread, QObject* context, const QImage& image, cons
                     error = Capture::tr("无法创建文件夹 %1").arg(QDir::toNativeSeparators(folder));
                 } else {
                     // A name neither file has yet.
-                    path = QDir::toNativeSeparators(dir.filePath(screenshotFileName(QDateTime::currentDateTime(),
+                    path = QDir::toNativeSeparators(dir.filePath(uniqueScreenshotFileName(nameFormat,
+                        {QDateTime::currentDateTime(), image.size(), sourceApp},
                         [&](const QString& name) {
                             return QFileInfo::exists(dir.filePath(name)) || (hdr && QFileInfo::exists(hdrPath(dir.filePath(name))));
                         },
-                        nameFormat, image.size(), sourceApp)));
+                        fileExtension(format))));
                     error = writeImageFile(image, path);
                 }
             }

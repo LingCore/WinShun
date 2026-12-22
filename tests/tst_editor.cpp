@@ -124,7 +124,7 @@ struct Rig {
             calls.saved.append(image);
             calls.savedPaths.append(path);
         };
-        hooks.chooseSavePath = [this](QQuickWindow*) { ++calls.savePickers; return savePath; };
+        hooks.chooseSavePath = [this](QQuickWindow*, QSize) { ++calls.savePickers; return savePath; };
         hooks.pin = [this](const QImage& image, const QByteArray&, QPoint at) {
             calls.pinned.append(image);
             calls.pinnedAt.append(at);
@@ -1539,6 +1539,7 @@ private slots:
             int saveSourceCalls = 0;
             int saveOtherCalls = 0;
             int pickerCalls = 0;
+            QSize pickerSize;
             CaptureEditor::Hooks hooks;
             hooks.save = [&](const QImage&, const QString& path) {
                 ++saveOtherCalls;
@@ -1548,8 +1549,9 @@ private slots:
                 ++saveSourceCalls;
                 savedSourcePath = path;
             };
-            hooks.chooseSavePath = [&](QQuickWindow*) {
+            hooks.chooseSavePath = [&](QQuickWindow*, QSize size) {
                 ++pickerCalls;
+                pickerSize = size;
                 return u"C:\\chosen\\copy.png"_s;
             };
             editor.setHooks(std::move(hooks));
@@ -1573,6 +1575,7 @@ private slots:
             QVERIFY(editor.openImage(pic, u"C:\\work\\diagram.jpg"_s));
             editor.act(int(CaptureSession::Action::SaveAs));
             QCOMPARE(pickerCalls, 1);
+            QCOMPARE(pickerSize, pic.size()); // {w}x{h} in its name, and what kinds of file hold it
             QCOMPARE(saveOtherCalls, 1);
             QCOMPARE(savedOtherPath, u"C:\\chosen\\copy.png"_s);
             QCOMPARE(saveSourceCalls, 1);
@@ -1589,7 +1592,7 @@ private slots:
             QString pdfReturn;
             CaptureEditor pdfEditor;
             CaptureEditor::Hooks pdfHooks;
-            pdfHooks.chooseSavePdfPath = [&](QQuickWindow*, const QString& base) {
+            pdfHooks.chooseSavePdfPath = [&](QQuickWindow*, const QString& base, QSize) {
                 ++pdfPickerCalls;
                 pdfBaseArg = base;
                 return pdfReturn;

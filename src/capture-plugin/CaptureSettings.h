@@ -3,6 +3,7 @@
 #include "CaptureKeys.h"
 #include "Collage.h"
 #include "PinGroups.h"
+#include "SavePrefs.h"
 #include "SizePresets.h"
 
 #include <QObject>
@@ -120,6 +121,9 @@ struct CaptureOptions {
     QString saveFolder;
     // Custom screenshot filename stem template (#778); empty uses WinShun_{yyyyMMdd}_{HHmmss}.
     QString saveNameFormat;
+    // What 保存 writes and 另存为 stands at: png, jpg or webp.
+    QString saveFormat = QStringLiteral("png");
+    capture::SavePrefs savePrefs() const;
     QString recordingFolder;
     bool recordingSystemAudio = false;
     bool recordingMicrophone = false;
@@ -156,6 +160,7 @@ struct CaptureOptions {
     void writeTo(QSettings& s) const;
     static QString normalizedToolbarHidden(const QString& text);
     static QString normalizedWholeAction(const QString& text); // copy, save, pin or none; anything else is copy
+    static QString normalizedSaveFormat(const QString& text); // png, jpg or webp; anything else is png
     static QString normalizedHoverAnimation(const QString& text); // off, fast, normal or slow; anything else is normal
     static QString normalizedToolbarOrder(const QString& text);
     static QStringList normalizedSmartWords(const QString& text);
@@ -229,6 +234,7 @@ class CaptureSettings : public QObject {
     Q_PROPERTY(bool capturePinGroupsShowAll READ capturePinGroupsShowAll NOTIFY changed FINAL)
     Q_PROPERTY(QString captureSaveFolder READ captureSaveFolder WRITE setCaptureSaveFolder NOTIFY changed FINAL)
     Q_PROPERTY(QString captureSaveNameFormat READ captureSaveNameFormat WRITE setCaptureSaveNameFormat NOTIFY changed FINAL)
+    Q_PROPERTY(QString captureSaveFormat READ captureSaveFormat WRITE setCaptureSaveFormat NOTIFY changed FINAL)
     // The recordings' folder (the recording panel's 保存到 as well); empty is the default one.
     Q_PROPERTY(QString captureRecordingFolder READ captureRecordingFolder WRITE setCaptureRecordingFolder NOTIFY changed FINAL)
     Q_PROPERTY(QString captureRecordingDefaultFolder READ captureRecordingDefaultFolder CONSTANT FINAL)
@@ -394,7 +400,10 @@ public:
     void setCaptureSaveFolder(const QString& v) { change(m_options.saveFolder, v.trimmed()); }
     QString captureSaveNameFormat() const { return m_options.saveNameFormat; }
     void setCaptureSaveNameFormat(const QString& v) { change(m_options.saveNameFormat, v.trimmed().left(160)); }
-    Q_INVOKABLE QString previewSaveName(const QString& format) const;
+    QString captureSaveFormat() const { return m_options.saveFormat; }
+    void setCaptureSaveFormat(const QString& v) { change(m_options.saveFormat, CaptureOptions::normalizedSaveFormat(v)); }
+    // The name `format` gives a picture saved as `saveFormat`.
+    Q_INVOKABLE QString previewSaveName(const QString& format, const QString& saveFormat) const;
     QString captureRecordingFolder() const { return m_options.recordingFolder; }
     void setCaptureRecordingFolder(const QString& v) { change(m_options.recordingFolder, v.trimmed()); }
     QString captureRecordingDefaultFolder() const;

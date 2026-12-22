@@ -1253,12 +1253,13 @@ void CaptureEditor::act(int action)
             const bool pdf = kind == Action::SavePdf;
             if (pdf ? (!m_hooks.chooseSavePdfPath && !m_hooks.chooseSavePath) : !m_hooks.chooseSavePath)
                 break;
+            const QSize size = m_model.cropRect().size();
             m_choosingSave = true;
             if (pdf && m_hooks.chooseSavePdfPath) {
                 const QString base = m_sourcePath.isEmpty() ? QString() : QFileInfo(m_sourcePath).completeBaseName();
-                path = m_hooks.chooseSavePdfPath(m_window, base);
+                path = m_hooks.chooseSavePdfPath(m_window, base, size);
             } else {
-                path = m_hooks.chooseSavePath(m_window);
+                path = m_hooks.chooseSavePath(m_window, size);
             }
             m_choosingSave = false;
             if (path.isEmpty() || !m_open)

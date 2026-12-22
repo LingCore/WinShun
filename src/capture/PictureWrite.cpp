@@ -1,5 +1,7 @@
 #include "PictureWrite.h"
 
+#include "SavePrefs.h"
+
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
@@ -418,6 +420,7 @@ QByteArray webpBytes(const QImage& image, bool lossless)
 // a film or a game that way is ten times the size of one that looks the same.
 bool encodeWebp(const QImage& image, const QString& filePath, DWORD* winError)
 {
+    static_assert(kLongestWebp == WEBP_MAX_DIMENSION);
     constexpr qsizetype kExactAtMost = 4; // times the size of the other
     const QImage pixels = image.convertToFormat(image.hasAlphaChannel() ? QImage::Format_ARGB32 : QImage::Format_RGB32);
     if (pixels.isNull())
@@ -647,11 +650,11 @@ QString writeImageFile(const QImage& image, const QString& targetPath)
     const bool pdf = isPdfExtension(nativeTarget);
     const Format format = formatForPath(nativeTarget).value_or(Format::Png);
     // JPEG's sides are 16 bits: a long screenshot runs past them.
-    if (!pdf && format == Format::Jpeg && std::max(image.width(), image.height()) > 65535)
+    if (!pdf && format == Format::Jpeg && std::max(image.width(), image.height()) > kLongestJpeg)
         return QCoreApplication::translate("ws::capture::PictureWrite",
             "无法保存为 JPEG：JPEG 图片最长 65535 像素，这张有 %1 像素。请存成 PNG 或 PDF")
             .arg(std::max(image.width(), image.height()));
-    if (!pdf && format == Format::Webp && std::max(image.width(), image.height()) > WEBP_MAX_DIMENSION)
+    if (!pdf && format == Format::Webp && std::max(image.width(), image.height()) > kLongestWebp)
         return QCoreApplication::translate("ws::capture::PictureWrite",
             "无法保存为 WebP：WebP 图片最长 16383 像素，这张有 %1 像素。请存成 PNG 或 PDF")
             .arg(std::max(image.width(), image.height()));

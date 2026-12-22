@@ -25,7 +25,7 @@ QString choosePictureSavePath(HWND owner, const QString& title, SaveFormat defau
         {QCoreApplication::translate("ws::capture::PictureWrite", "BMP 图片"), u"*.bmp"_s, u"bmp"_s},
         {QCoreApplication::translate("ws::capture::PictureWrite", "TIFF 图片"), u"*.tif;*.tiff"_s, u"tiff"_s},
     };
-    const int index = static_cast<int>(defaultFormat);
+    const int index = static_cast<int>(fittingFormat(defaultFormat, imageSize));
     const int clamped = std::clamp(index, 0, static_cast<int>(filters.size()) - 1);
     const QString base = suggestedBaseName.isEmpty()
         ? QFileInfo(screenshotFileName(QDateTime::currentDateTime(), {}, nameFormat, imageSize, sourceApp)).completeBaseName()

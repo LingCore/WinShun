@@ -770,8 +770,7 @@ void CaptureApp::apply()
             m_settings.update([&](CaptureOptions& next) { next.lastTools = names; });
         };
         callbacks.copyColor = [this](const QString& hex) { copyText(hex); };
-        callbacks.saveFolder = [this] { return m_settings.options().saveFolder; };
-        callbacks.saveNameFormat = [this] { return m_settings.options().saveNameFormat; };
+        callbacks.savePrefs = [this] { return m_settings.options().savePrefs(); };
         callbacks.saved = [this](const QString& path, const QString& error) {
             notifySaved(path, error, false, error.isEmpty() && shutter());
         };
@@ -1884,7 +1883,7 @@ void CaptureApp::saveCollage(const QImage& whole, bool ask)
     const CaptureOptions& o = m_settings.options();
     QString path;
     if (ask) {
-        path = capture::chooseScreenshotSavePath(m_collageWindow, capture::SaveFormat::Png, {}, o.saveNameFormat, whole.size());
+        path = capture::chooseScreenshotSavePath(m_collageWindow, o.savePrefs().format, {}, o.saveNameFormat, whole.size());
         if (path.isEmpty())
             return;
     }
@@ -1896,7 +1895,7 @@ void CaptureApp::saveCollage(const QImage& whole, bool ask)
             if (m_idleTrim)
                 m_idleTrim->poke();
         },
-        o.saveFolder, {}, o.saveNameFormat);
+        o.savePrefs());
 }
 
 // 贴图: by the pointer (over the window's button), larger than the screen fitted.
@@ -2399,7 +2398,12 @@ void CaptureApp::notifySaved(const QString& path, const QString& error, bool toS
     const QString heading = toSource ? tr("已保存到原文件")
         : capture::isPdfExtension(path) ? tr("已保存为 PDF")
                                         : tr("截图已保存");
-    notify(heading, tr("点击打开所在文件夹"), QDir::toNativeSeparators(folder),
+    // A long screenshot runs past what the chosen kind of file holds: say why it is a PNG.
+    const capture::SaveFormat wanted = m_settings.options().savePrefs().format;
+    const bool tooLong = !toSource && wanted != capture::SaveFormat::Png && path.endsWith(u".png"_s, Qt::CaseInsensitive)
+        && capture::fittingFormat(wanted, QImageReader(path).size()) != wanted;
+    notify(heading, tooLong ? tr("图片太长，%1 存不下，存成了 PNG。点击打开所在文件夹").arg(wanted == capture::SaveFormat::Jpeg ? u"JPG"_s : u"WebP"_s)
+                            : tr("点击打开所在文件夹"), QDir::toNativeSeparators(folder),
         target.show == saved::Show::File ? QDir::toNativeSeparators(target.path) : QString(), silent);
 }
 
@@ -2420,8 +2424,7 @@ void CaptureApp::saveToSource(capture::PinWindow* pin, const QImage& image, cons
             }
             if (self->m_idleTrim)
                 self->m_idleTrim->poke();
-        },
-        m_settings.options().saveFolder);
+        });
 }
 
 capture::PinManager& CaptureApp::pins()
@@ -2443,9 +2446,9 @@ capture::PinManager& CaptureApp::pins()
                     if (m_idleTrim)
                         m_idleTrim->poke();
                 },
-                m_settings.options().saveFolder, {}, m_settings.options().saveNameFormat);
+                m_settings.options().savePrefs());
         };
-        callbacks.saveNameFormat = [this] { return m_settings.options().saveNameFormat; };
+        callbacks.savePrefs = [this] { return m_settings.options().savePrefs(); };
         callbacks.saveSource = [this](capture::PinWindow* pin, const QImage& image, const QString& path) {
             saveToSource(pin, image, path);
         };
@@ -2629,7 +2632,7 @@ void CaptureApp::applyLine()
         callbacks.collage = [this](const QImage& image, const QRect& where) { addToCollage(image, where); };
         callbacks.saveAs = [this](const QImage& image) {
             const QString path = capture::chooseScreenshotSavePath(
-                nullptr, capture::SaveFormat::Png, {}, m_settings.options().saveNameFormat, image.size());
+                nullptr, m_settings.options().savePrefs().format, {}, m_settings.options().saveNameFormat, image.size());
             if (path.isEmpty())
                 return;
             capture::saveImage(m_pinSaver, this, image, path,
@@ -2638,7 +2641,7 @@ void CaptureApp::applyLine()
                     if (m_idleTrim)
                         m_idleTrim->poke();
                 },
-                m_settings.options().saveFolder, {}, m_settings.options().saveNameFormat);
+                m_settings.options().savePrefs());
         };
         callbacks.savePdf = [this](const QImage& image) {
             const QString path = capture::chooseScreenshotSavePath(
@@ -2651,7 +2654,7 @@ void CaptureApp::applyLine()
                     if (m_idleTrim)
                         m_idleTrim->poke();
                 },
-                m_settings.options().saveFolder, {}, m_settings.options().saveNameFormat);
+                m_settings.options().savePrefs());
         };
         callbacks.popupMenu = [this](HWND owner, const std::vector<shell::MenuItem>& items, POINT at) {
             ensureTheme();
@@ -2765,14 +2768,15 @@ capture::CaptureEditor* CaptureApp::editor()
                 if (m_idleTrim)
                     m_idleTrim->poke();
             },
-            m_settings.options().saveFolder, {}, m_settings.options().saveNameFormat);
+            m_settings.options().savePrefs());
     };
     hooks.saveSource = [this](const QImage& image, const QString& path) { saveToSource(nullptr, image, path); };
-    hooks.chooseSavePath = [this](QQuickWindow* owner) {
-        return capture::chooseScreenshotSavePath(owner, capture::SaveFormat::Png, {}, m_settings.options().saveNameFormat);
+    hooks.chooseSavePath = [this](QQuickWindow* owner, QSize picture) {
+        const capture::SavePrefs prefs = m_settings.options().savePrefs();
+        return capture::chooseScreenshotSavePath(owner, prefs.format, {}, prefs.nameFormat, picture);
     };
-    hooks.chooseSavePdfPath = [this](QQuickWindow* owner, const QString& base) {
-        return capture::chooseScreenshotSavePath(owner, capture::SaveFormat::Pdf, base, m_settings.options().saveNameFormat);
+    hooks.chooseSavePdfPath = [this](QQuickWindow* owner, const QString& base, QSize picture) {
+        return capture::chooseScreenshotSavePath(owner, capture::SaveFormat::Pdf, base, m_settings.options().saveNameFormat, picture);
     };
     hooks.pin = [this](const QImage& image, const QByteArray& project, QPoint origin) {
         capture::PinWindow* pin = pins().pin(image, origin, true, project);
