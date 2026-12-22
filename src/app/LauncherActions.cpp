@@ -192,12 +192,12 @@ void Launcher::pasteInto(const SearchResult& folder)
     QMetaObject::invokeMethod(this, paste, Qt::QueuedConnection);
 }
 
-void Launcher::copyText(const QString& text)
+void Launcher::copyText(const QString& text, bool secret)
 {
     if (m_textCopier)
-        m_textCopier(text);
+        m_textCopier(text, secret);
     else
-        shell::copyText(text);
+        shell::copyText(text, secret);
 }
 
 void Launcher::recycleFiles(const QStringList& files, std::function<void(bool)> done)

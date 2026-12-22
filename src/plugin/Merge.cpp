@@ -110,6 +110,7 @@ SearchResult toRow(const Entry& entry, const Command& command, const Item& item,
         p->icon = u"glyph:U+EA86"_s; // Puzzle
     p->autocomplete = item.autocomplete;
     p->copy = item.copy;
+    p->secret = item.secret;
     p->preview = item.previewText;
     switch (item.open.kind) {
     case Open::Kind::None: break;

@@ -3465,8 +3465,10 @@ int runRuntime(const QStringList& args)
     if (args.contains(u"--runtime-plugins"_s)) {
         for (const QFileInfo& folder : plugins.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
             auto candidate = plugin::install::inspect(folder.absoluteFilePath());
-            if (!candidate || !candidate->manifest)
+            if (!candidate || !candidate->manifest) {
+                qWarning("runtime probe: %s is no plugin: %s", qPrintable(folder.fileName()), qPrintable(candidate ? candidate->error : QString()));
                 return 4;
+            }
             const QString id = candidate->manifest->id;
             QString error;
             if (plugin::install::place(*candidate, Settings::profile() + u"/plugins"_s, &error).isEmpty()) {

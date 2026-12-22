@@ -266,7 +266,8 @@ int runPluginUi(const QStringList& args)
 {
     const QString folder = optionAfter(args, u"--preview-plugin-ui");
     if (folder.isEmpty()) {
-        std::fprintf(stderr, "usage: WinShun --preview-plugin-ui <folder> [--style fluent|brand|tactile|liquid] [--dark] [--scale 1.5] [--renderer d3d11] [--collapsed]\n");
+        std::fprintf(stderr, "usage: WinShun --preview-plugin-ui <folder> [--style fluent|brand|tactile|liquid] [--dark] [--scale 1.5] [--renderer d3d11] [--collapsed]\n"
+                             "       ... --spec <file>: the window a plugin asks for (winshun/tool ui_open's arguments, JSON), as window.png\n");
         return 2;
     }
     QDir().mkpath(folder);
@@ -287,6 +288,16 @@ int runPluginUi(const QStringList& args)
 
     PluginUiManager manager(std::move(opts));
     QString err;
+    if (const QString given = optionAfter(args, u"--spec"); !given.isEmpty()) {
+        QFile file(given);
+        const QJsonObject spec = file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject();
+        const QString id = manager.openWindow(u"demo.spec"_s, {}, spec, &err).value(u"windowId"_s).toString();
+        const bool ok = !id.isEmpty() && grabRendered(manager.windowFor(u"demo.spec"_s, id), QDir(folder).filePath(u"window.png"_s));
+        if (!ok)
+            std::fprintf(stderr, "--spec: %s\n", qUtf8Printable(err));
+        manager.closeAll();
+        return ok ? 0 : 3;
+    }
     const QJsonObject r1 = manager.openWindow(u"demo.regex"_s, {}, sampleSettingsSpec(), &err);
     if (r1.isEmpty()) {
         std::fprintf(stderr, "openWindow settings failed: %s\n", qUtf8Printable(err));

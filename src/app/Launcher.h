@@ -908,7 +908,7 @@ public:
     quint64 serverChecksStarted() const { return m_serverChecksStarted; }
     void setFileCopier(std::function<void(const QStringList& files)> copier) { m_fileCopier = std::move(copier); }
     void setFileCutter(std::function<void(const QStringList& files)> cutter) { m_fileCutter = std::move(cutter); }
-    void setTextCopier(std::function<void(const QString& text)> copier) { m_textCopier = std::move(copier); }
+    void setTextCopier(std::function<void(const QString& text, bool secret)> copier) { m_textCopier = std::move(copier); }
     void setFileRecycler(std::function<void(const QStringList& files, std::function<void(bool)> done)> recycler)
     {
         m_fileRecycler = std::move(recycler);
@@ -1538,7 +1538,7 @@ private:
     // pastes them there (copied, or moved when they were cut; its own
     // progress, questions and Ctrl+Z). From the event loop.
     void pasteInto(const SearchResult& folder);
-    void copyText(const QString& text); // m_textCopier, else shell::copyText
+    void copyText(const QString& text, bool secret = false); // m_textCopier, else shell::copyText
     void recycleFiles(const QStringList& files, std::function<void(bool)> done); // m_fileRecycler, else shell::recycle
     navigation::TabAction tabAction(int row) const;
     void browseFolder(const SearchResult& folder);
@@ -1769,7 +1769,7 @@ private:
     quint64 m_serverChecksStarted = 0;
     std::function<void(const QStringList& files)> m_fileCopier; // setFileCopier
     std::function<void(const QStringList& files)> m_fileCutter; // setFileCutter
-    std::function<void(const QString& text)> m_textCopier; // setTextCopier
+    std::function<void(const QString& text, bool secret)> m_textCopier; // setTextCopier
     std::function<void(const QStringList& files, std::function<void(bool)> done)> m_fileRecycler; // setFileRecycler
     qint64 m_totalMatches = 0;
     qint64 m_elapsedUs = 0;

@@ -13,6 +13,7 @@
 #include <QEventLoop>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QMimeData>
 #include <QThread>
 
 #include <shobjidl.h>
@@ -22,6 +23,7 @@
 #include <algorithm>
 #include <atomic>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <thread>
 #include <utility>
@@ -137,9 +139,18 @@ QString onDisk(IShellItem* item, PWSTR given, bool existing)
 
 } // namespace
 
-void copyText(const QString& text)
+void copyText(const QString& text, bool secret)
 {
-    QGuiApplication::clipboard()->setText(text);
+    if (!secret) {
+        QGuiApplication::clipboard()->setText(text);
+        return;
+    }
+    auto data = std::make_unique<QMimeData>();
+    data->setText(text);
+    const QByteArray no(sizeof(DWORD), '\0');
+    for (const QLatin1StringView format : {"ExcludeClipboardContentFromMonitorProcessing"_L1, "CanIncludeInClipboardHistory"_L1, "CanUploadToCloudClipboard"_L1})
+        data->setData(u"application/x-qt-windows-mime;value=\"%1\""_s.arg(format), no);
+    QGuiApplication::clipboard()->setMimeData(data.release());
 }
 
 namespace {

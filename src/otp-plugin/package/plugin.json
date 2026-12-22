@@ -1,0 +1,27 @@
+{
+  "manifest": 1,
+  "id": "winshun.otp",
+  "name": {"zh": "两步验证码", "en": "Two-step codes"},
+  "version": "1.0.0",
+  "description": {"zh": "登录网站时要的 6 位验证码：输入 otp 和网站的名字，回车复制。能从 Bitwarden、2FAS、Aegis、谷歌验证器等导入。密钥加密存在这台电脑上，不联网", "en": "The 6-digit codes of two-step sign-in: type otp and the name of the site, Enter copies the code. Imports from Bitwarden, 2FAS, Aegis, Google Authenticator and others. Keys are kept encrypted on this PC, nothing goes online"},
+  "author": "LingCore",
+  "homepage": "https://github.com/LingCore/WinShun",
+  "license": "MIT",
+  "minWinShun": "0.84.0",
+  "runtime": {"mode": "resident", "program": "WinShunOtp.exe", "start": "lazy", "sandbox": "normal", "timeoutMs": 3000, "idleExitSec": 600},
+  "permissions": ["ui", "clipboard:read", "clipboard:write", {"files:read": ["你选择导入的文件 / The files you choose to import"]}, "files:write"],
+  "settingsWindow": true,
+  "commands": [{
+    "id": "otp",
+    "keyword": ["otp", "验证码", "2fa"],
+    "title": {"zh": "两步验证码", "en": "Two-step codes"},
+    "description": {"zh": "复制网站登录时要的验证码；添加、导入、导出账号", "en": "Copy the code a site asks for; add, import and export accounts"},
+    "icon": "ph:password",
+    "hint": {"zh": "网站或账号名", "en": "Site name"},
+    "history": false,
+    "actions": [
+      {"id": "copy", "title": {"zh": "复制验证码", "en": "Copy the code"}, "key": "Enter"},
+      {"id": "manage", "title": {"zh": "管理账号", "en": "Manage the accounts"}, "key": "Ctrl+Enter"}
+    ]
+  }]
+}

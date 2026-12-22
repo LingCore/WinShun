@@ -790,15 +790,15 @@ void Launcher::performPlugin(const SearchResult& result, Action action)
             flash(tr("已复制，可在资源管理器中粘贴"));
             return;
         }
-        copyText(text);
+        copyText(text, p.secret);
         flash(tr("已复制"));
         return;
     case CopyPath:
-        copyText(file.isEmpty() ? text : file);
+        copyText(file.isEmpty() ? text : file, p.secret);
         flash(file.isEmpty() ? tr("已复制") : tr("已复制路径"));
         return;
     case CopyText:
-        copyText(text);
+        copyText(text, p.secret);
         flash(tr("已复制文字"));
         return;
     case Reveal:
@@ -810,7 +810,7 @@ void Launcher::performPlugin(const SearchResult& result, Action action)
         }
         break;
     case CopyName:
-        copyText(result.name);
+        copyText(result.name, p.secret);
         flash(tr("已复制名称"));
         return;
     case RunAsAdmin:
@@ -984,7 +984,7 @@ void Launcher::applyEffects(const QString& pluginId, const QList<ws::plugin::Eff
                 emit unseenNotice(pluginName(pluginId), e.text); // a favorite chosen in the folder menu
             break;
         case plugin::Effect::Kind::Copy:
-            copyText(e.text);
+            copyText(e.text, e.secret);
             break;
         case plugin::Effect::Kind::Open:
             if (e.open.kind == plugin::Open::Kind::Url

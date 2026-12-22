@@ -866,6 +866,7 @@ Item {
             enabled: !Boolean(host.prop("disabled", false))
             Accessible.role: Accessible.Button
             Accessible.name: text.length > 0 ? text : tipText
+            Accessible.onPressAction: btn.clicked()
             activeFocusOnTab: host.tabFocus
 
             onClicked: host.controller.clickButton(

@@ -858,6 +858,15 @@ winshun_test(tst_gesturepad
 # case, the longest, after a word or not) and the programs left alone.
 winshun_test(tst_expander SOURCES expander-plugin/Expander.cpp INCLUDES expander-plugin LIBRARIES user32)
 
+# winshun.otp (src/otp-plugin): the codes, the files it imports, the file it
+# keeps the keys in, built in again; then the program itself over its pipe.
+winshun_test(tst_otp
+    SOURCES otp-plugin/Otp.cpp otp-plugin/Import.cpp otp-plugin/Store.cpp
+    INCLUDES otp-plugin plugins-sdk
+    LIBRARIES bcrypt crypt32 user32
+    DEFINITIONS WINSHUN_OTP_EXE="$<TARGET_FILE:WinShunOtp>"
+    DEPENDS WinShunOtp)
+
 # winshun.topmost's windows (src/topmost-plugin/Pins) and the line round one
 # on top (Border), built in again: which windows are the user's, the switch
 # itself and the line's pieces, on windows of the test's own.

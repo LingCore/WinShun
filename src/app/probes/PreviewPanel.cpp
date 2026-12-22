@@ -1168,7 +1168,7 @@ void checkLauncherFilters(QQuickWindow* window, QQmlEngine* qmlEngine, const QDi
         QStringList filesCopied;
         QStringList textsCopied;
         launcher.setFileCopier([&](const QStringList& files) { filesCopied.append(files); });
-        launcher.setTextCopier([&](const QString& text) { textsCopied.append(text); });
+        launcher.setTextCopier([&](const QString& text, bool) { textsCopied.append(text); });
         const auto pluginRow = [](const QString& name, const QString& copy, const QString& file) {
             auto row = std::make_shared<PluginRow>();
             row->pluginId = u"test.ocr"_s;

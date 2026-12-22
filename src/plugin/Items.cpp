@@ -182,6 +182,7 @@ Item parseItem(const QJsonObject& o)
     item.autocomplete = o.value(u"autocomplete"_s).toString();
     item.open = parseOpen(o.value(u"open"_s));
     item.copy = o.value(u"copy"_s).toString();
+    item.secret = o.value(u"secret"_s).toBool();
     const QJsonValue preview = o.value(u"preview"_s);
     if (preview.isObject())
         item.previewText = preview.toObject().value(u"text"_s).toString();
@@ -287,6 +288,7 @@ Effects parseEffects(const QJsonValue& value)
         } else if (type == u"copy") {
             effect.kind = Effect::Kind::Copy;
             effect.text = o.value(u"text"_s).toString();
+            effect.secret = o.value(u"secret"_s).toBool();
         } else if (type == u"open") {
             effect.kind = Effect::Kind::Open;
             effect.open = parseOpen(o);
@@ -340,6 +342,8 @@ QJsonObject itemToJson(const Item& item)
         o.insert(u"open"_s, openToJson(item.open));
     if (!item.copy.isEmpty())
         o.insert(u"copy"_s, item.copy);
+    if (item.secret)
+        o.insert(u"secret"_s, true);
     if (!item.valid)
         o.insert(u"valid"_s, false);
     if (item.details)

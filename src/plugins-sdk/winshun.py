@@ -97,8 +97,9 @@ def notify(text):
     return {"type": "notify", "text": str(text)}
 
 
-def copy(text):
-    return {"type": "copy", "text": str(text)}
+def copy(text, secret=False):
+    """`secret` (0.99.17): copied without a trace in the clipboard histories, Win顺's and Windows'."""
+    return {"type": "copy", "text": str(text), **({"secret": True} if secret else {})}
 
 
 def set_query(text):

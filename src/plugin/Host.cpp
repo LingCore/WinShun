@@ -2725,6 +2725,9 @@ void Host::noteUserTrigger(const QString& id)
         return;
     it->second->lastUserTrigger.restart();
     touch(*it->second);
+    // A press in its window: what it opens for that (a file dialog) comes to the front.
+    if (it->second->pid)
+        ::AllowSetForegroundWindow(it->second->pid);
 }
 
 bool Host::userRecentlyTriggered(const QString& id, qint64 withinMs) const

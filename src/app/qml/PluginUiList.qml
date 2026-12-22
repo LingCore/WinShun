@@ -311,6 +311,9 @@ Item {
                                     danger: Boolean(modelData && modelData.danger)
                                     text: modelData && modelData.text ? String(modelData.text) : ""
                                     glyph: modelData && modelData.icon ? String(modelData.icon) : ""
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: text.length > 0 ? text : modelData ? String(modelData.tooltip || "") : ""
+                                    Accessible.onPressAction: actionBtn.clicked()
                                     onClicked: {
                                         if (root.controlId.length > 0) {
                                             root.controller.listEvent(root.controlId, "itemAction",

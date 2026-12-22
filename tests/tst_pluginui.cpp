@@ -311,6 +311,24 @@ private slots:
         QCOMPARE(name.pick(u"en"_s), u"Notes"_s);
     }
 
+    // Its new controls take the focus as they are made: whose it is has to be
+    // known by then, or the box asked for last time took it (GitHub #812).
+    void focusIsKnownBeforeTheNewControls()
+    {
+        const auto box = [](const QString& id) { return QJsonArray {QJsonObject {{u"type"_s, u"input"_s}, {u"id"_s, id}}}; };
+        const auto spec = parseOpen({{u"title"_s, u"Note"_s}, {u"focus"_s, u"name"_s}, {u"body"_s, box(u"name"_s)}}, {}, nullptr);
+        const auto update = parseUpdate({{u"focus"_s, u"key"_s}, {u"body"_s, box(u"key"_s)}}, {}, nullptr);
+        QVERIFY(spec && update);
+        PluginUiController ctrl(u"me.test"_s, u"Test"_s, false, {}, *spec, {});
+        QCOMPARE(ctrl.focusTarget(), u"name"_s);
+        QString told;
+        connect(&ctrl, &PluginUiController::treeChanged, this, [&] { told = ctrl.focusTarget(); });
+        QVERIFY(ctrl.applyUpdate(*update, {}, nullptr));
+        QCOMPARE(told, u"key"_s);
+        ctrl.replaceSpec(*spec);
+        QCOMPARE(told, u"name"_s);
+    }
+
     void editedTextNotifiesOnceOnCommit()
     {
         const auto spec = parseOpen({{u"title"_s, u"Note"_s}, {u"body"_s, QJsonArray {

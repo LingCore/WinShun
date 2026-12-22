@@ -614,6 +614,7 @@ struct Item {
     std::string match;
     std::string autocomplete;
     std::string copy;
+    bool secret = false; // what is copied from the row stays out of the clipboard histories (0.99.17)
     std::string preview;
     Json open; // {"path": …} or {"url": …}
     std::vector<Action> actions;
@@ -638,6 +639,7 @@ struct Item {
     Item& withSubtitleAway(std::string s) { subtitleAway = std::move(s); return *this; }
     Item& withScore(int s) { score = s; return *this; }
     Item& withCopy(std::string s) { copy = std::move(s); return *this; }
+    Item& withSecret() { secret = true; return *this; }
     Item& withAutocomplete(std::string s) { autocomplete = std::move(s); return *this; }
     Item& withPreview(std::string s) { preview = std::move(s); return *this; }
     Item& withPath(std::string path) { open = Json::Object {{"path", std::move(path)}}; return *this; }
@@ -675,6 +677,8 @@ struct Item {
             o["autocomplete"] = autocomplete;
         if (!copy.empty())
             o["copy"] = copy;
+        if (secret)
+            o["secret"] = true;
         if (!preview.empty())
             o["preview"] = Json::Object {{"text", preview}};
         if (open.isObject())
@@ -712,6 +716,8 @@ inline Json hide() { return Json::Object {{"type", "hide"}}; }
 inline Json keep() { return Json::Object {{"type", "keep"}}; }
 inline Json notify(std::string text) { return Json::Object {{"type", "notify"}, {"text", std::move(text)}}; }
 inline Json copy(std::string text) { return Json::Object {{"type", "copy"}, {"text", std::move(text)}}; }
+// Copied without a trace in the clipboard histories, Win顺's and Windows' (0.99.17; before it, as copy).
+inline Json copySecret(std::string text) { return Json::Object {{"type", "copy"}, {"text", std::move(text)}, {"secret", true}}; }
 inline Json setQuery(std::string text) { return Json::Object {{"type", "setQuery"}, {"text", std::move(text)}}; }
 // openPath / openUrl (and an item's open): Win顺 carries these out. Without the
 // "processes" permission it opens only a folder or an ordinary (non-program,

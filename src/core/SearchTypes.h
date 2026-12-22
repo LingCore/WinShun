@@ -148,6 +148,7 @@ struct PluginRow {
     QString icon; // as the item wrote it ("file:C:\…", "glyph:U+E8E5", "icon.png"), else the command's or plugin's
     QString autocomplete; // Tab puts this in the box
     QString copy; // Ctrl+C; empty: the title
+    bool secret = false; // copied without a trace in the clipboard histories
     QString preview;
     // Done by Win顺 without asking the plugin (the default action).
     enum class OpenKind : quint8 { None, Path, Url };

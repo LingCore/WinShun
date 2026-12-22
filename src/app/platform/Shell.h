@@ -192,7 +192,9 @@ void recycle(const QStringList& paths, HWND owner, std::function<void(bool)> don
 // the folder needs them). `done` as recycle's.
 void rename(const QString& path, const QString& newName, HWND owner, std::function<void(bool)> done);
 
-void copyText(const QString& text);
+// `secret`: marked so that clipboard histories, Windows' and Win顺's own, and
+// the copies sent to other devices leave it out.
+void copyText(const QString& text, bool secret = false);
 void copyFiles(const QStringList& paths); // the files, as Explorer copies them (no text)
 // As Explorer cuts them: pasted in a folder, they are moved there. They stay
 // where they are until then (nothing marks them: they are not Explorer's rows).

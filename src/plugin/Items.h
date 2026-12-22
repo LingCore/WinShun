@@ -58,6 +58,9 @@ struct Item {
     QString autocomplete; // Tab
     Open open; // the default action, done by Win顺 without asking the plugin
     QString copy; // Ctrl+C; empty: the title
+    // What is copied from the row stays out of the clipboard histories, Win顺's
+    // and Windows' (a one-time code, GitHub #812).
+    bool secret = false;
     QString previewText;
     QList<Action> actions; // overriding the command's
     bool valid = true;
@@ -98,6 +101,7 @@ struct Effect {
     enum class Kind { Hide, Keep, SetQuery, Notify, Copy, Open, Replace, Reveal };
     Kind kind = Kind::Hide;
     QString text; // SetQuery, Notify, Copy
+    bool secret = false; // Copy: as Item::secret
     Open open; // Open; Reveal: a Path, its target only
     Items items; // Replace
     friend bool operator==(const Effect&, const Effect&) = default;
