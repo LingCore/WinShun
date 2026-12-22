@@ -92,4 +92,14 @@ constexpr bool onlyTokenIsAdministrators(bool elevated, int elevationType) noexc
 }
 bool onlyTokenIsAdministrators(HANDLE token);
 
+// How a token holds the Administrators group: "enabled", "deny-only",
+// "disabled" or "absent" ("?" unread).
+std::string administratorsGroup(HANDLE token);
+// Who may open the elevated runner's pipe, as SDDL: administrators and SYSTEM
+// alone, at high integrity, so nothing with the user's normal rights can. An
+// elevated account that is no administrator (`administrators` is not
+// "enabled": elevated by a privilege or another group) could not open it
+// itself, and its runner neither: there the user too, still at high integrity.
+std::wstring elevatedPipeSddl(const std::string& administrators, const std::wstring& userSid);
+
 } // namespace ws::plugin::sandbox

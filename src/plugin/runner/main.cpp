@@ -871,7 +871,7 @@ int run(int argc, wchar_t** argv)
     DWORD error = 0;
     if (!g_uplink.open(pipe, &error)) {
         std::fprintf(stderr, "cannot open the pipe (error %lu)\n", error);
-        return 2;
+        return static_cast<int>(error); // Win顺 logs it (Runner::start)
     }
     json::Value facts = sandbox::collectFacts({});
     json::Value::Object hello = facts.toObject();

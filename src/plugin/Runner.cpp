@@ -78,6 +78,16 @@ bool usableForPlugins(HANDLE token)
     return !sandbox::tokenElevated(token) && sandbox::integrityRid(token) < SECURITY_MANDATORY_HIGH_RID;
 }
 
+// How our token holds the Administrators group (sandbox::administratorsGroup).
+std::string ownAdministratorsGroup()
+{
+    HANDLE token = nullptr;
+    if (!::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &token))
+        return "?";
+    const Handle own(token);
+    return sandbox::administratorsGroup(own.get());
+}
+
 bool ownTokenElevated()
 {
     HANDLE token = nullptr;
@@ -137,10 +147,10 @@ bool Runner::start(QString* error)
 
     // The pipe: one instance, the user's own (Pipe.h's descriptor: the
     // runner runs as the user at medium integrity), a name of ours alone.
-    // The elevated runner's: administrators and SYSTEM alone, high
-    // integrity, so nothing with the user's normal rights can even open it
-    // (it would be the other end of an administrator's process). In a test
-    // that only plays an elevated Win顺 (our token is not), the user's.
+    // The elevated runner's: nothing with the user's normal rights can even
+    // open it (elevatedPipeSddl; it would be the other end of an
+    // administrator's process). In a test that only plays an elevated Win顺
+    // (our token is not), the user's.
     const bool reallyElevated = m_elevated && ownTokenElevated();
     static unsigned counter = 0;
     m_pipeName = L"WinShun.Plugin." + pipe::userSid() + L"." + std::to_wstring(::GetCurrentProcessId()) + L"."
@@ -148,7 +158,7 @@ bool Runner::start(QString* error)
     m_key = QString::number(QRandomGenerator::system()->generate64(), 16);
     PSECURITY_DESCRIPTOR descriptor = nullptr;
     if (reallyElevated)
-        ::ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;;GA;;;SY)(A;;GA;;;BA)S:(ML;;NW;;;HI)", SDDL_REVISION_1, &descriptor, nullptr);
+        ::ConvertStringSecurityDescriptorToSecurityDescriptorW(sandbox::elevatedPipeSddl(ownAdministratorsGroup(), pipe::userSid()).c_str(), SDDL_REVISION_1, &descriptor, nullptr);
     else
         descriptor = pipe::createSecurityDescriptor();
     if (!descriptor)
@@ -260,7 +270,9 @@ bool Runner::start(QString* error)
     pipe::LineChannel* channel = m_channel.get();
     const DWORD expectedPid = m_pid;
     const HANDLE stopEvent = m_stopEvent;
-    m_thread = std::thread([this, channel, expectedPid, stopEvent] {
+    const HANDLE process = m_process; // open until closeAll has joined this thread
+    m_thread = std::thread([this, channel, expectedPid, stopEvent, process] {
+        QString missed; // why it never connected, for the log
         OVERLAPPED overlapped {};
         overlapped.hEvent = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
         bool connected = ::ConnectNamedPipe(channel->handle(), &overlapped) != 0;
@@ -269,14 +281,20 @@ bool Runner::start(QString* error)
             if (code == ERROR_PIPE_CONNECTED)
                 connected = true;
             else if (code == ERROR_IO_PENDING) {
-                const HANDLE events[] = {stopEvent, overlapped.hEvent};
-                if (::WaitForMultipleObjects(2, events, FALSE, 15000) == WAIT_OBJECT_0 + 1) {
+                const HANDLE events[] = {stopEvent, overlapped.hEvent, process};
+                const DWORD woke = ::WaitForMultipleObjects(3, events, FALSE, 15000);
+                if (woke == WAIT_OBJECT_0 + 1) {
                     DWORD unused = 0;
                     connected = ::GetOverlappedResult(channel->handle(), &overlapped, &unused, TRUE) != 0;
                 } else {
                     ::CancelIoEx(channel->handle(), &overlapped);
                     DWORD unused = 0;
                     ::GetOverlappedResult(channel->handle(), &overlapped, &unused, TRUE);
+                    DWORD exitCode = 0;
+                    if (woke == WAIT_OBJECT_0 + 2 && ::GetExitCodeProcess(process, &exitCode))
+                        missed = u"没有连上管道就退出了（代码 %1）"_s.arg(exitCode);
+                    else if (woke == WAIT_TIMEOUT)
+                        missed = u"15 秒没有连上管道"_s;
                 }
             }
         }
@@ -284,7 +302,9 @@ bool Runner::start(QString* error)
         ULONG clientPid = 0;
         if (connected && ::GetNamedPipeClientProcessId(channel->handle(), &clientPid) && clientPid == expectedPid)
             channel->run();
-        QMetaObject::invokeMethod(this, [this] {
+        QMetaObject::invokeMethod(this, [this, missed] {
+            if (!missed.isEmpty())
+                emit logged(missed);
             if (!m_stopping)
                 closeAll();
             emit exited();

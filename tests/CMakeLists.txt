@@ -1012,6 +1012,8 @@ winshun_test(tst_pluginsdk
     INCLUDES plugins-sdk
     DEFINITIONS WINSHUN_SDK_SETTINGS_DEMO="$<TARGET_FILE:sdk_settings_demo>"
     DEPENDS sdk_settings_demo)
+# Who may open the pipe of an elevated runner (website 9af88c2d).
+winshun_test(tst_elevatedpipe LIBRARIES wsplugin advapi32)
 winshun_test(tst_plugin
     # ... and a Scintilla editor's selection
     SOURCES app/platform/Power.cpp # Power: the power tool, with the test's performer

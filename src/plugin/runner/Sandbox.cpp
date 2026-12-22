@@ -39,29 +39,6 @@ Handle ownToken(DWORD access)
     return Handle(token);
 }
 
-// "enabled", "deny-only", "disabled" or "absent": how the token holds the
-// Administrators group.
-std::string administratorsGroup(HANDLE token)
-{
-    BYTE admins[SECURITY_MAX_SID_SIZE];
-    DWORD size = sizeof admins;
-    if (!::CreateWellKnownSid(WinBuiltinAdministratorsSid, nullptr, admins, &size))
-        return "?";
-    TOKEN_GROUPS* groups = nullptr;
-    const auto buffer = tokenInfo(token, TokenGroups, &groups);
-    if (!groups)
-        return "?";
-    for (DWORD i = 0; i < groups->GroupCount; ++i) {
-        if (!::EqualSid(groups->Groups[i].Sid, admins))
-            continue;
-        const DWORD attributes = groups->Groups[i].Attributes;
-        if (attributes & SE_GROUP_USE_FOR_DENY_ONLY)
-            return "deny-only";
-        return attributes & SE_GROUP_ENABLED ? "enabled" : "disabled";
-    }
-    return "absent";
-}
-
 int privilegeCount(HANDLE token)
 {
     TOKEN_PRIVILEGES* privileges = nullptr;
@@ -144,6 +121,35 @@ bool tokenElevated(HANDLE token)
     TOKEN_ELEVATION elevation {};
     DWORD size = 0;
     return ::GetTokenInformation(token, TokenElevation, &elevation, sizeof elevation, &size) && elevation.TokenIsElevated;
+}
+
+std::string administratorsGroup(HANDLE token)
+{
+    BYTE admins[SECURITY_MAX_SID_SIZE];
+    DWORD size = sizeof admins;
+    if (!::CreateWellKnownSid(WinBuiltinAdministratorsSid, nullptr, admins, &size))
+        return "?";
+    TOKEN_GROUPS* groups = nullptr;
+    const auto buffer = tokenInfo(token, TokenGroups, &groups);
+    if (!groups)
+        return "?";
+    for (DWORD i = 0; i < groups->GroupCount; ++i) {
+        if (!::EqualSid(groups->Groups[i].Sid, admins))
+            continue;
+        const DWORD attributes = groups->Groups[i].Attributes;
+        if (attributes & SE_GROUP_USE_FOR_DENY_ONLY)
+            return "deny-only";
+        return attributes & SE_GROUP_ENABLED ? "enabled" : "disabled";
+    }
+    return "absent";
+}
+
+std::wstring elevatedPipeSddl(const std::string& administrators, const std::wstring& userSid)
+{
+    std::wstring sddl = L"D:P(A;;GA;;;SY)(A;;GA;;;BA)";
+    if (administrators != "enabled" && !userSid.empty())
+        sddl += L"(A;;GA;;;" + userSid + L")";
+    return sddl + L"S:(ML;;NWNR;;;HI)";
 }
 
 bool onlyTokenIsAdministrators(HANDLE token)
