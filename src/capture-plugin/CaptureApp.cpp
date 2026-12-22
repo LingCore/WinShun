@@ -2330,6 +2330,7 @@ void CaptureApp::showOcrBubble(const QString& phase, const QString& words, const
     }
     QQuickWindow* window = m_bubbleWindow;
     window->setProperty("hideSeconds", m_settings.options().ocrBubbleSeconds);
+    window->setProperty("unsure", phase != u"reading" && captureOcr().textUnsure());
     if (!window->isVisible() || phase == u"reading")
         m_bubbleMoved = false;
     QMetaObject::invokeMethod(window, "present", Q_ARG(QVariant, phase), Q_ARG(QVariant, words), Q_ARG(QVariant, detail));

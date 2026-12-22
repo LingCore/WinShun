@@ -23,6 +23,7 @@ Window {
     property string words
     property string detail // summary for table/fallback, or why nothing was read
     property int hideSeconds: 2 // 0: no timer; 2 or 4 seconds (CaptureOptions::ocrBubbleSeconds)
+    property bool unsure: false // the words may be another language's (CaptureOcr::textUnsure); set before present()
     property bool pinned: false
     property bool hadHover: false
 
@@ -88,7 +89,7 @@ Window {
     Timer {
         id: hideTimer
         interval: ((bubble.phase === "copied" || bubble.phase === "copiedTable")
-                   ? bubble.hideSeconds : Math.max(bubble.hideSeconds, 3)) * 1000
+                   ? Math.max(bubble.hideSeconds, bubble.unsure ? 4 : 0) : Math.max(bubble.hideSeconds, 3)) * 1000
         running: bubble.visible && bubble.phase !== "reading" && !bubble.pinned
                  && !bubble.hovered && !bubble.hadHover && bubble.hideSeconds > 0
         onTriggered: bubble.dismiss()
@@ -232,6 +233,16 @@ Window {
             maximumLineCount: 3
             elide: Text.ElideRight
             color: bubble.copiedAny ? Theme.text : Theme.subtext
+            font.pixelSize: Theme.uiCaption
+            lineHeight: 1.3
+        }
+        Text {
+            objectName: "ocrBubbleUnsure"
+            width: parent.width
+            visible: bubble.unsure && bubble.copiedAny
+            text: qsTr("认得不太准，可能是日文等别的语言。点“编辑”可以换识别语言")
+            wrapMode: Text.Wrap
+            color: Theme.subtext
             font.pixelSize: Theme.uiCaption
             lineHeight: 1.3
         }

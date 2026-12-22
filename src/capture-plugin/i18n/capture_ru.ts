@@ -2951,7 +2951,7 @@
     </message>
     <message>
         <source>已复制识别的文字</source>
-        <translation>Распознанный текст скопирован</translation>
+        <translation>Текст скопирован</translation>
     </message>
     <message>
         <source>已复制为表格</source>
@@ -2964,6 +2964,10 @@
     <message>
         <source>没识别到文字</source>
         <translation>Текст не найден</translation>
+    </message>
+    <message>
+        <source>认得不太准，可能是日文等别的语言。点“编辑”可以换识别语言</source>
+        <translation>Возможны ошибки: вероятно, это другой язык, например японский. Выбрать его можно через «Редактировать»</translation>
     </message>
     <message>
         <source>编辑</source>
@@ -3075,6 +3079,14 @@
     <message>
         <source>识别语言：认韩文、俄文、阿拉伯文等其他语言…</source>
         <translation>Язык распознавания: читать корейский, русский, арабский и другие языки…</translation>
+    </message>
+    <message>
+        <source>认得不太准，可能是日文等别的语言，也可能是图太糊</source>
+        <translation>Возможны ошибки: другой язык, например японский, или нечёткая картинка</translation>
+    </message>
+    <message>
+        <source>换识别语言…</source>
+        <translation>Выбрать язык…</translation>
     </message>
     <message>
         <source>合并段落内的换行</source>

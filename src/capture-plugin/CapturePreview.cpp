@@ -946,6 +946,7 @@ bool previewOcrPictures(QQuickWindow* window, capture::CaptureOcr& reader, const
         {u"small"_s, {420, 110}, 16, u"取件码 4-2-3087，请在今天 21:00 前到东门快递柜领取。"_s, false},
         {u"tall"_s, {420, 620}, 18, notice + u"\n\n"_s + notice, false},
         {u"screen"_s, {1900, 1000}, 22, notice + u"\n\n"_s + notice, false},
+        {u"japanese"_s, {420, 110}, 18, u"「恋するフォーチュンクッキー」\n「ありがとうの歌」"_s, false}, // another language: said so
     };
     auto* words = window->findChild<QObject*>(u"ocrWords"_s);
     auto* view = window->findChild<QQuickItem*>(u"ocrPictureView"_s);
@@ -964,7 +965,8 @@ bool previewOcrPictures(QQuickWindow* window, capture::CaptureOcr& reader, const
         const QPointF corner = window->property("pictureCorner").toPointF();
         const double scale = view->property("scale").toDouble();
         const bool over = window->property("stacked").toBool();
-        const bool right = !reader.busy() && !reader.text().isEmpty() && over == shape.over && (corner.x() >= 0) == (over && scale > 0.9999);
+        const bool right = !reader.busy() && !reader.text().isEmpty() && over == shape.over && (corner.x() >= 0) == (over && scale > 0.9999)
+            && reader.unsure() == (shape.name == u"japanese");
         say(u"%1 %2x%3: %4, shown at %5 %, window %6x%7, corner %8,%9, %10 characters -> %11"_s.arg(shape.name).arg(shape.size.width())
                 .arg(shape.size.height()).arg(over ? u"over the words"_s : u"beside the words"_s).arg(scale * 100, 0, 'f', 0)
                 .arg(window->width()).arg(window->height()).arg(corner.x()).arg(corner.y()).arg(reader.text().size())
@@ -1016,12 +1018,14 @@ int runOcr(const QStringList& args)
         const std::tuple<QString, QString, QString> states[] {
             {u"reading"_s, QString(), QString()},
             {u"copied"_s, u"识别屏幕文字（#198）：按下快捷键直接框选，松开鼠标就识别并复制。\n第二行：Win顺 WinShun 0.20.0\n第三行，比较长的一行文字，用来看看三行之后是否会被省略号截断。\n第四行不该显示"_s, QString()},
+            {u"unsure"_s, u"「态寸百7才一于工>夕少丰一」"_s, QString()},
             {u"copiedTable"_s, u"项目\t数量\t金额\n苹果\t3\t15.00\n香蕉\t5\t12.50"_s, u"已复制为表格（3 行 × 3 列）"_s},
             {u"copiedFallback"_s, u"第一行普通文字\n第二行普通文字"_s, u"未检测到表格，已复制纯文字"_s},
             {u"none"_s, QString(), QString()},
         };
         for (const auto& [state, words, detail] : states) {
-            QMetaObject::invokeMethod(window, "present", Q_ARG(QVariant, state), Q_ARG(QVariant, words), Q_ARG(QVariant, detail));
+            window->setProperty("unsure", state == u"unsure");
+            QMetaObject::invokeMethod(window, "present", Q_ARG(QVariant, state == u"unsure" ? u"copied"_s : state), Q_ARG(QVariant, words), Q_ARG(QVariant, detail));
             settle(window);
             if (state == u"copied"_s) {
                 const auto* headline = window->findChild<QQuickItem*>(u"ocrBubbleHeadline"_s);

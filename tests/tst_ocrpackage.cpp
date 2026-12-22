@@ -194,8 +194,8 @@ int readJapanese(const QString& root)
     if (reader->own())
         return kana && text.contains(u"2026") ? 20 : 26;
     if (reader->precise())
-        return kana && text.contains(u"2026") ? 0 : 6;
-    return kana ? 7 : 10;
+        return kana && text.contains(u"2026") && !reader->unsure() ? 0 : 6;
+    return kana || !reader->unsure() ? 7 : 10; // no kana: other characters, and it says so
 }
 
 // A line of another language's words drawn and read by what `root` has

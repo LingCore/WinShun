@@ -90,6 +90,10 @@ public:
     bool precise() const;
     // Reads with the user's own model (ocr::ownModel).
     bool own() const;
+    // The last reading guessed a good part of its characters: writing the model does
+    // not know (Japanese kana come out as the nearest Chinese characters,
+    // 官网 ea07a026), or a blurred picture. Not of a line or two among others.
+    bool unsure() const;
     // A file the user picked as their reading model: loaded as one and a
     // line read with it. False with why (not a model, no characters in it and
     // no dictionary given, not a PP-OCR recognition model) in `error`.

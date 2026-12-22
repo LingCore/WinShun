@@ -2966,6 +2966,10 @@
         <translation>No text found</translation>
     </message>
     <message>
+        <source>认得不太准，可能是日文等别的语言。点“编辑”可以换识别语言</source>
+        <translation>Some of it may be wrong: perhaps another language, such as Japanese. Choose it from Edit</translation>
+    </message>
+    <message>
         <source>编辑</source>
         <translation>Edit</translation>
     </message>
@@ -3075,6 +3079,14 @@
     <message>
         <source>识别语言：认韩文、俄文、阿拉伯文等其他语言…</source>
         <translation>Recognition language: read Korean, Russian, Arabic and other languages…</translation>
+    </message>
+    <message>
+        <source>认得不太准，可能是日文等别的语言，也可能是图太糊</source>
+        <translation>Some of it may be wrong: another language, such as Japanese, or a blurred picture</translation>
+    </message>
+    <message>
+        <source>换识别语言…</source>
+        <translation>Choose the language…</translation>
     </message>
     <message>
         <source>合并段落内的换行</source>

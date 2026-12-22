@@ -69,7 +69,8 @@ Window {
     readonly property int wordsHeight: flick.visible
         ? Math.max(84, Math.min(wordsMost, Math.ceil(words.contentHeight) + 2 * wordsMargin))
         : window.ocr.needsPackage ? 132 : 84
-    readonly property int plainHeight: header.height + (stacked ? pictureHeight + wordsHeight : Math.max(wordsHeight, pictureHeight))
+    readonly property int plainHeight: header.height + (stacked ? pictureHeight + wordsHeight + unsure.height
+                                                                 : Math.max(wordsHeight + unsure.height, pictureHeight))
     // The bar's buttons in a row (wider in English), and no narrower than a line of words reads well.
     readonly property int wordsWidth: Math.max(400, actions.x + actions.width + 16 + tools.width + 8)
     // What is selected in the words, on the picture: its pixels, a box a line's part.
@@ -702,7 +703,7 @@ Window {
         anchors.left: parent.left
         anchors.leftMargin: window.stacked ? 0 : window.pictureWidth
         anchors.right: parent.right
-        anchors.bottom: translated.top
+        anchors.bottom: unsure.top
 
         // No field drawn round them: the window is the words, under its bar.
         Flickable {
@@ -803,6 +804,51 @@ Window {
                 text: qsTr("安装增强文字识别…")
                 onClicked: window.ocr.setupRecognition()
             }
+        }
+    }
+
+    // ---- the words may be wrong: another language's, and where to choose it ----------------
+
+    Item {
+        id: unsure
+        objectName: "ocrUnsure"
+        anchors.left: field.left
+        anchors.leftMargin: window.wordsMargin
+        anchors.right: field.right
+        anchors.rightMargin: window.wordsMargin
+        anchors.bottom: translated.top
+        visible: window.ocr.unsure
+        height: visible ? Math.max(unsureText.implicitHeight, unsureButton.height) + 12 : 0
+
+        Glyph {
+            id: unsureMark
+            y: window.onPixel(unsureButton.y + (unsureButton.height - height) / 2)
+            glyph: String.fromCharCode(0xE7BA) // Warning
+            size: 16
+            color: Theme.caution
+        }
+        Text {
+            id: unsureText
+            anchors.left: unsureMark.right
+            anchors.leftMargin: 8
+            anchors.right: unsureButton.left
+            anchors.rightMargin: 8
+            anchors.verticalCenter: unsureButton.verticalCenter
+            wrapMode: Text.Wrap
+            text: qsTr("认得不太准，可能是日文等别的语言，也可能是图太糊")
+            color: Theme.subtext
+            font.pixelSize: Theme.uiCaption
+        }
+        FlatButton {
+            id: unsureButton
+            objectName: "ocrUnsureLanguage"
+            dpr: window.dpr
+            anchors.right: parent.right
+            y: window.onPixel((parent.height - 12 - height) / 2)
+            height: 28
+            fontSize: Theme.uiCaption
+            text: qsTr("换识别语言…")
+            onClicked: window.ocr.chooseLanguage()
         }
     }
 

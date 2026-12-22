@@ -68,6 +68,8 @@ class CaptureOcr : public QObject {
     // as Excel and WPS paste them into cells; empty when they are not one.
     Q_PROPERTY(QString table READ table NOTIFY changed FINAL)
     Q_PROPERTY(bool needsPackage READ needsPackage NOTIFY changed FINAL)
+    // The words may well be wrong: another language's, most likely (PaddleOcr::unsure). 识别语言 is offered with them.
+    Q_PROPERTY(bool unsure READ unsure NOTIFY changed FINAL)
     // [Capture] OcrMergeLines: the window shows the words read with each paragraph's lines joined (合并换行 lit).
     Q_PROPERTY(bool mergeLinesByDefault READ mergeLinesByDefault NOTIFY mergeLinesByDefaultChanged FINAL)
     // The picture the words are read from, for the window to show beside
@@ -117,11 +119,14 @@ public:
         int rows = 0;
         int cols = 0;
         QString error;
+        bool unsure = false;
     };
     void readTable(const QImage& image, double dpr, std::function<void(TableResult)> done);
     void retry(); // continue the original picture after an OCR package is installed
     void discardPending() { m_pendingImage = {}; }
     bool needsPackage() const { return !m_pendingImage.isNull(); }
+    bool unsure() const { return m_unsure; }
+    bool textUnsure() const { return m_textUnsure; } // the same of readText()'s and readTable()'s words, as `done` is called
     Q_INVOKABLE void setupRecognition() { emit setupRequested(); }
     // 识别语言: where another language's reading model is picked, in Win顺's settings.
     Q_INVOKABLE void chooseLanguage() { emit languageRequested(); }
@@ -271,15 +276,17 @@ private:
     };
     void enqueueScan(const QImage& image, const QRect& region, double dpr, bool grayscale, std::function<void(RedactScan)> done);
     void work(const std::stop_token& stop);
-    void done(int round, const QString& text, const OcrTable& table, const QString& error, const QList<OcrTextMap::Run>& runs);
+    void done(int round, const QString& text, const OcrTable& table, const QString& error, const QList<OcrTextMap::Run>& runs, bool unsure);
     void setPicture(const QImage& picture);
-    void textDone(int ticket, const QString& text, const QString& error);
+    void textDone(int ticket, const QString& text, const QString& error, bool unsure = false);
     void tableDone(int ticket, TableResult result);
     void clearTranslation();
     void scanDone(int ticket, RedactScan scan);
     void lineScanDone(int ticket, QList<RedactLine> lines);
 
     bool m_busy = false;
+    bool m_unsure = false;
+    bool m_textUnsure = false;
     QString m_text;
     QString m_message;
     QString m_title;

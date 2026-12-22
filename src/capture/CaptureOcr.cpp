@@ -100,6 +100,7 @@ void CaptureOcr::read(const QImage& image, double dpr, bool thenTranslate, const
     m_thenTranslate = thenTranslate && m_knownTranslation.isEmpty();
     m_pendingImage = {};
     ++m_round;
+    m_unsure = false;
     const Unwanted unwanted = supersede(m_jobUnwanted);
     m_text.clear();
     m_message.clear();
@@ -176,10 +177,11 @@ void CaptureOcr::readTable(const QImage& image, double dpr, std::function<void(T
     m_wake.notify_all();
 }
 
-void CaptureOcr::textDone(int ticket, const QString& text, const QString& error)
+void CaptureOcr::textDone(int ticket, const QString& text, const QString& error, bool unsure)
 {
     if (ticket != m_textTicket || !m_textDone)
         return;
+    m_textUnsure = unsure;
     std::function<void(QString, QString)> cb = std::move(m_textDone);
     m_textDone = nullptr;
     cb(text, error);
@@ -189,6 +191,7 @@ void CaptureOcr::tableDone(int ticket, TableResult result)
 {
     if (ticket != m_textTicket || !m_tableDone)
         return;
+    m_textUnsure = result.unsure;
     std::function<void(TableResult)> cb = std::move(m_tableDone);
     m_tableDone = nullptr;
     cb(std::move(result));
@@ -207,6 +210,7 @@ void CaptureOcr::showTexts(const QStringList& texts, const QString& title, const
     m_knownTranslation.clear();
     m_pendingImage = {};
     ++m_round;
+    m_unsure = false;
     supersede(m_jobUnwanted); // a reading still under way is for a picture no longer shown
     m_map = {};
     setPicture({});
@@ -226,6 +230,7 @@ void CaptureOcr::showText(const QString& text)
     m_thenTranslate = false;
     m_pendingImage = {};
     ++m_round;
+    m_unsure = false;
     supersede(m_jobUnwanted);
     m_map = {};
     setPicture({});
@@ -396,11 +401,13 @@ void CaptureOcr::webSearch(const QString& text)
         emit webSearchRequested(query);
 }
 
-void CaptureOcr::done(int round, const QString& text, const OcrTable& table, const QString& error, const QList<OcrTextMap::Run>& runs)
+void CaptureOcr::done(int round, const QString& text, const OcrTable& table, const QString& error, const QList<OcrTextMap::Run>& runs,
+    bool unsure)
 {
     if (round != m_round)
         return; // a newer picture is being read
     m_busy = false;
+    m_unsure = unsure && !text.isEmpty();
     m_text = text;
     m_map = OcrTextMap(text, runs);
     m_table = error.isEmpty() ? table.tabbed() : QString();
@@ -517,6 +524,7 @@ void CaptureOcr::work(const std::stop_token& stop)
                     result.cols = static_cast<int>(table.rows.first().size());
                 }
                 result.error = error;
+                result.unsure = reader && reader->unsure() && !reader->own();
                 qInfo().noquote() << u"Screen capture: quick table read in %1 ms (loading %2 ms), %3x%4 at %5x, %6 lines"_s.arg(clock.elapsed())
                                          .arg(loadMs)
                                          .arg(textJob->image.width())
@@ -553,7 +561,9 @@ void CaptureOcr::work(const std::stop_token& stop)
             if (!error.isEmpty())
                 qWarning().noquote() << "Screen capture: quick text recognition failed:" << error;
             QMetaObject::invokeMethod(this,
-                [this, ticket = textJob->ticket, text = lines.join(u'\n'), error] { textDone(ticket, text, error); },
+                [this, ticket = textJob->ticket, text = lines.join(u'\n'), error, unsure = reader && reader->unsure() && !reader->own()] {
+                    textDone(ticket, text, error, unsure);
+                },
                 Qt::QueuedConnection);
             continue;
         }
@@ -668,8 +678,9 @@ void CaptureOcr::work(const std::stop_token& stop)
         if (!error.isEmpty())
             qWarning().noquote() << "Screen capture: text recognition failed:" << error;
         QMetaObject::invokeMethod(this,
-            [this, round = job.round, text = lines.join(u'\n'), table = std::move(table), error, runs = std::move(runs)] {
-                done(round, text, table, error, runs);
+            [this, round = job.round, text = lines.join(u'\n'), table = std::move(table), error, runs = std::move(runs),
+                unsure = reader && reader->unsure() && !reader->own()] { // own: the language was chosen already
+                done(round, text, table, error, runs, unsure);
             },
             Qt::QueuedConnection);
     }

@@ -65,6 +65,14 @@ constexpr float kTextThreshold = 0.5f; // a line read with less confidence is dr
 constexpr double kPoorlyKept = 0.6;
 constexpr double kPoorScore = 0.75;
 constexpr double kClearlyMore = 1.3; // what the turned reading must say, times the first
+// PaddleOcr::unsure: the share of characters read with less than kWeakScore.
+// Not a line's mean score, which the characters the model does know hide the
+// others in. Measured with the tiny model on 18 sentences drawn at 16-40 px:
+// Chinese, English, German and code 0-0.14, lines of kana 0.14-0.8 (0.14 with
+// a word or two of it), Korean 0.5-1.
+constexpr float kWeakScore = 0.8f;
+constexpr double kWeakShare = 0.18;
+constexpr int kWeakFrom = 3; // characters: fewer say little
 
 using Quad = std::array<QPointF, 4>; // top left, top right, bottom right, bottom left
 
@@ -615,28 +623,47 @@ QList<QStringList> tableOf(std::vector<Piece> pieces)
     return table;
 }
 
-using Reading = std::vector<std::pair<QString, float>>;
+struct LineRead {
+    QString text;
+    float score = 0; // the mean of its characters'
+    int characters = 0; // as the model read them
+    int weak = 0; // of them, read with less than kWeakScore
+};
+using Reading = std::vector<LineRead>;
 
 // Most lines dropped, or those read unsurely: perhaps upside down.
 bool readsPoorly(const Reading& read)
 {
     int kept = 0;
     double sum = 0;
-    for (const auto& [text, score] : read) {
-        kept += score >= kTextThreshold && !text.trimmed().isEmpty() ? 1 : 0;
-        sum += score;
+    for (const LineRead& line : read) {
+        kept += line.score >= kTextThreshold && !line.text.trimmed().isEmpty() ? 1 : 0;
+        sum += line.score;
     }
     return kept < kPoorlyKept * static_cast<double>(read.size())
         || sum < kPoorScore * static_cast<double>(read.size());
+}
+
+bool readsUnsurely(const Reading& read)
+{
+    int all = 0;
+    int weak = 0;
+    for (const LineRead& line : read) {
+        if (line.score < kTextThreshold)
+            continue; // no text, as often as not: a drawing, an icon
+        all += line.characters;
+        weak += line.weak;
+    }
+    return weak >= kWeakFrom && weak >= kWeakShare * all;
 }
 
 // What a reading says: the characters of the lines kept, by how sure each is.
 double saidBy(const Reading& read)
 {
     double said = 0;
-    for (const auto& [text, score] : read)
-        if (score >= kTextThreshold)
-            said += static_cast<double>(text.trimmed().size()) * score;
+    for (const LineRead& line : read)
+        if (line.score >= kTextThreshold)
+            said += static_cast<double>(line.text.trimmed().size()) * line.score;
     return said;
 }
 
@@ -650,6 +677,7 @@ struct PaddleOcr::Impl {
     QStringList characters; // by the reading model's classes: 0 is none
     bool precise = false; // rec is the larger reading model
     bool own = false; // rec is the user's own
+    bool unsure = false; // the last reading
     Ort::MemoryInfo memory = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
 
     // The table model, loaded when the first table is read (never for the
@@ -668,7 +696,7 @@ struct PaddleOcr::Impl {
     // `places`, when given, gets for each line the (index in the text, middle
     // along the line as a fraction of its width) of every character.
     // `progress`, when set, is called after each batch of lines.
-    void recognize(const std::vector<QImage>& lines, std::vector<std::pair<QString, float>>* read,
+    void recognize(const std::vector<QImage>& lines, Reading* read,
         std::vector<QList<QPair<int, float>>>* places, const std::function<void()>& progress);
 };
 
@@ -686,6 +714,7 @@ void PaddleOcr::setTrace(Trace trace)
 
 bool PaddleOcr::precise() const { return d && d->precise; }
 bool PaddleOcr::own() const { return d && d->own; }
+bool PaddleOcr::unsure() const { return d && d->unsure; }
 
 // A reading model to be tried (tryReadingModel): it or nothing.
 struct PaddleOcr::Trial {
@@ -1041,7 +1070,7 @@ std::vector<Quad> PaddleOcr::Impl::detect(const QImage& strip)
     return boxes;
 }
 
-void PaddleOcr::Impl::recognize(const std::vector<QImage>& lines, std::vector<std::pair<QString, float>>* read,
+void PaddleOcr::Impl::recognize(const std::vector<QImage>& lines, Reading* read,
     std::vector<QList<QPair<int, float>>>* places, const std::function<void()>& progress)
 {
     // A line longer than kLineColumns at the model's height is read in parts
@@ -1083,6 +1112,7 @@ void PaddleOcr::Impl::recognize(const std::vector<QImage>& lines, std::vector<st
         QString text;
         double sum = 0; // of the characters' scores
         int kept = 0;
+        int weak = 0;
         QList<QPair<int, float>> where;
     };
     std::vector<PartRead> partRead(parts.size());
@@ -1121,6 +1151,8 @@ void PaddleOcr::Impl::recognize(const std::vector<QImage>& lines, std::vector<st
             QString text;
             double sum = 0;
             int kept = 0;
+            int weak = 0;
+            float surest = 0; // the character's best step: its first is often its edge
             std::size_t before = 0;
             // A character is a run of steps with the same class; its middle
             // step is where it stands. The padded width is spread over all
@@ -1138,8 +1170,11 @@ void PaddleOcr::Impl::recognize(const std::vector<QImage>& lines, std::vector<st
                 const float* step = scores + (i * steps + s) * classes;
                 const std::size_t best = static_cast<std::size_t>(std::max_element(step, step + classes) - step);
                 if (best != before) {
-                    if (before != 0)
+                    if (before != 0) {
                         close(s - 1);
+                        weak += surest < kWeakScore ? 1 : 0;
+                    }
+                    surest = 0;
                     if (best != 0) {
                         where.append({static_cast<int>(text.size()), -1.f}); // the place is set when the run ends
                         runStart = s;
@@ -1148,11 +1183,14 @@ void PaddleOcr::Impl::recognize(const std::vector<QImage>& lines, std::vector<st
                         ++kept;
                     }
                 }
+                surest = std::max(surest, step[best]);
                 before = best;
             }
-            if (before != 0)
+            if (before != 0) {
                 close(steps - 1);
-            partRead[order[first + i]] = {text, sum, kept, where};
+                weak += surest < kWeakScore ? 1 : 0;
+            }
+            partRead[order[first + i]] = {text, sum, kept, weak, where};
         }
         if (progress)
             progress();
@@ -1164,11 +1202,10 @@ void PaddleOcr::Impl::recognize(const std::vector<QImage>& lines, std::vector<st
     if (places)
         places->assign(lines.size(), {});
     std::vector<double> sums(lines.size(), 0);
-    std::vector<int> kept(lines.size(), 0);
     for (std::size_t k = 0; k < parts.size(); ++k) {
         const Part& part = parts[k];
         const PartRead& r = partRead[k];
-        QString& text = (*read)[part.line].first;
+        QString& text = (*read)[part.line].text;
         if (part.space && !text.isEmpty() && !r.text.isEmpty() && !text.back().isSpace() && !r.text.front().isSpace()
             && !spaceless(text.back()) && !spaceless(r.text.front()))
             text += u' ';
@@ -1180,11 +1217,13 @@ void PaddleOcr::Impl::recognize(const std::vector<QImage>& lines, std::vector<st
         }
         text += r.text;
         sums[part.line] += r.sum;
-        kept[part.line] += r.kept;
+        (*read)[part.line].characters += r.kept;
+        (*read)[part.line].weak += r.weak;
     }
     for (std::size_t i = 0; i < lines.size(); ++i) {
-        (*read)[i].second = kept[i] ? static_cast<float>(sums[i] / kept[i]) : 0.f;
-        ocrSayRightToLeft(&(*read)[i].first, places ? &(*places)[i] : nullptr);
+        LineRead& line = (*read)[i];
+        line.score = line.characters ? static_cast<float>(sums[i] / line.characters) : 0.f;
+        ocrSayRightToLeft(&line.text, places ? &(*places)[i] : nullptr);
     }
 }
 
@@ -1305,6 +1344,7 @@ bool PaddleOcr::readPieces(const QImage& image, QList<OcrPiece>* pieces, QString
 bool PaddleOcr::find(
     const QImage& image, QList<OcrPiece>* found, bool chars, QString* error, const OcrOptions& options)
 {
+    d->unsure = false;
     if (image.isNull())
         return true;
     // See-through parts white: black text there would be read as black on black.
@@ -1437,18 +1477,19 @@ bool PaddleOcr::find(
                         place.second = 1.f - place.second;
             }
         }
+        d->unsure = readsUnsurely(read);
         // Back to the picture that came in, if it was made smaller.
         const double back = static_cast<double>(image.width()) / picture.width();
         for (std::size_t i = 0; i < quads.size(); ++i) {
-            const QString raw = read[i].first;
+            const QString raw = read[i].text;
             const QString text = raw.trimmed();
-            if (text.isEmpty() || read[i].second < kTextThreshold)
+            if (text.isEmpty() || read[i].score < kTextThreshold)
                 continue;
             OcrPiece piece;
             for (const QPointF& p : quads[i])
                 piece.quad.append(p * back);
             piece.text = text;
-            piece.score = read[i].second;
+            piece.score = read[i].score;
             if (chars && upright[i]) {
                 int lead = 0; // the blanks trimmed off the front
                 while (lead < raw.size() && raw[lead].isSpace())
