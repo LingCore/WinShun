@@ -4245,6 +4245,38 @@
         <source>查看剪贴板历史</source>
         <translation>История буфера обмена</translation>
     </message>
+    <message>
+        <source>明尺</source>
+        <translation>Calip</translation>
+    </message>
+    <message>
+        <source>看三维模型、图纸和电路板</source>
+        <translation>3D-модели, чертежи и платы</translation>
+    </message>
+    <message>
+        <source>收到一个 STEP 文件，不装大型 CAD 也能打开看、量尺寸。这是我第一款收费的软件：基础功能免费，Pro 买断一次，Windows 和 Mac 通用。文件只在本机处理，不用注册。</source>
+        <translation>Откройте и измерьте файл STEP без большой САПР. Это моя первая платная программа: основное бесплатно, Pro покупается один раз для Windows и Mac. Файлы остаются на компьютере, без регистрации.</translation>
+    </message>
+    <message>
+        <source>免费打开 STEP、STL、DXF 图纸和 KiCad 电路板</source>
+        <translation>Бесплатно открывает STEP, STL, DXF и платы KiCad</translation>
+    </message>
+    <message>
+        <source>剖开外壳看内部配合，点一下圆边就量出直径</source>
+        <translation>Разрез корпуса и диаметр щелчком по круглой кромке</translation>
+    </message>
+    <message>
+        <source>转成 STL 拿去 3D 打印，转成 GLB 发给同事</source>
+        <translation>Преобразует в STL для 3D-печати или в GLB для коллег</translation>
+    </message>
+    <message>
+        <source>Pro 能直接打开 SolidWorks 等专有格式，还能导出用料清单</source>
+        <translation>Pro открывает SolidWorks и выгружает список деталей</translation>
+    </message>
+    <message>
+        <source>免费 + 买断</source>
+        <translation>Бесплатно + Pro навсегда</translation>
+    </message>
 </context>
 <context>
     <name>GleaningPage</name>

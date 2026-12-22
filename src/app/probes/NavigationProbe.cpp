@@ -2791,17 +2791,17 @@ bool checkGleaningAnnounce(QQuickWindow* window, SettingsEditor* editor, const Q
     check(!added.isEmpty(), u"the page has a work besides this program's to be new"_s);
     if (added.isEmpty())
         return false;
-    const auto forget = [&] {
+    const auto forget = [&](const QString& id) {
         Settings now;
         now.load();
-        now.gleaningSeenWorks.removeAll(added);
+        now.gleaningSeenWorks.removeAll(id);
         now.save();
         editor->setSettings(now);
     };
 
     if (auto* engine = qmlEngine(dialog))
         engine->setIncubationController(window->incubationController());
-    forget();
+    forget(added);
     reopen();
     const qint64 after = waitOpen(2000);
     check(isOpen() && after >= 450, u"a moment after the window opens, not as it comes up, the new work is told of (%1 ms)"_s.arg(after));
@@ -2814,7 +2814,23 @@ bool checkGleaningAnnounce(QQuickWindow* window, SettingsEditor* editor, const Q
     check(visit && visit->isVisible(), u"with 去官网看看, the work having an address"_s);
     check(!badge(), u"no 新 left on the list's entry"_s);
     check(window->grabWindow().save(output.filePath(u"gleaning-announce.png"_s)), u"capture it"_s);
-    if (single && added == u"macshun") {
+    key(dialog, Qt::Key_Escape);
+    wait(300);
+    check(!isOpen(), u"Esc closes it"_s);
+    check(!item(root, u"newWorkCard"_s), u"closing releases the card while settings stays open"_s);
+
+    reopen();
+    wait(1500);
+    check(!isOpen(), u"the next opening tells of nothing"_s);
+
+    // Mac顺's card has shortcut examples to browse.
+    forget(u"macshun"_s);
+    reopen();
+    check(waitOpen(2000) < 2000 && isOpen(), u"Mac顺's card comes up too"_s);
+    wait(600);
+    single = item(root, u"newWorkCard"_s);
+    visit = item(root, u"newWorkVisit"_s);
+    if (single) {
         QPointer<QQuickItem> examples = item(dialog, u"workShortcuts"_s);
         QPointer<QQuickItem> next = item(dialog, u"workNextShortcut"_s);
         check(examples && next && next->isVisible(), u"the work offers shortcut examples"_s);
@@ -2849,14 +2865,8 @@ bool checkGleaningAnnounce(QQuickWindow* window, SettingsEditor* editor, const Q
     }
     key(dialog, Qt::Key_Escape);
     wait(300);
-    check(!isOpen(), u"Esc closes it"_s);
-    check(!item(root, u"newWorkCard"_s), u"closing releases the card while settings stays open"_s);
 
-    reopen();
-    wait(1500);
-    check(!isOpen(), u"the next opening tells of nothing"_s);
-
-    forget();
+    forget(added);
     reopen();
     QMetaObject::invokeMethod(window, "showUpdateDialog"); // as App::showUpdate: right after the window shows
     wait(1500);

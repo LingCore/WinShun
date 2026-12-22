@@ -70,6 +70,7 @@ QtObject {
     //   summary:  one short line (about ten characters), the rest is cut off
     //   url:      homepage, repository or shop page; "" when there is none yet
     //   icon:     the work's own coloured logo without a plate, drawn on a tile
+    //   darkLogo: optional, true for a logo too dark for the dark mode's tile: it gets a light one
     // Optional, for that one telling (NewWorkDialog):
     //   intro:    a sentence or two in the author's own voice, what it is for
     //   features: up to four short lines, what it does
@@ -96,6 +97,23 @@ QtObject {
             openSource: true,
             url: "https://github.com/LingCore/MacShun",
             icon: "qrc:/qt/qml/WinShun/gleaning/macshun.png"
+        },
+        {
+            id: "calip",
+            name: qsTr("明尺"),
+            summary: qsTr("看三维模型、图纸和电路板"),
+            intro: qsTr("收到一个 STEP 文件，不装大型 CAD 也能打开看、量尺寸。这是我第一款收费的软件：基础功能免费，Pro 买断一次，Windows 和 Mac 通用。文件只在本机处理，不用注册。"),
+            features: [
+                qsTr("免费打开 STEP、STL、DXF 图纸和 KiCad 电路板"),
+                qsTr("剖开外壳看内部配合，点一下圆边就量出直径"),
+                qsTr("转成 STL 拿去 3D 打印，转成 GLB 发给同事"),
+                qsTr("Pro 能直接打开 SolidWorks 等专有格式，还能导出用料清单")
+            ],
+            openSource: false,
+            price: qsTr("免费 + 买断"),
+            url: "https://lcstp.com/projects/calip",
+            icon: "qrc:/qt/qml/WinShun/gleaning/calip.png",
+            darkLogo: true
         }
     ]
 }

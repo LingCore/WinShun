@@ -150,6 +150,7 @@ Flickable {
         spacing: 14
 
         IconTile {
+            color: WarmPalette.dark && work.modelData.darkLogo ? WarmPalette.logoPlate : WarmPalette.iconFill
             Image {
                 anchors.fill: parent
                 anchors.margins: page.iconPadding
@@ -679,7 +680,7 @@ Flickable {
                             width: 150
                             height: 46
                             radius: 10
-                            color: thanksArea.containsMouse ? "white" : Qt.rgba(1, 0.98, 0.95, 0.92)
+                            color: thanksArea.containsMouse ? "white" : WarmPalette.logoPlate
                             border.width: 1
                             border.color: WarmPalette.iconStroke
 

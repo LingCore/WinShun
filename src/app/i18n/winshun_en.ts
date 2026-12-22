@@ -4237,6 +4237,38 @@
         <source>查看剪贴板历史</source>
         <translation>Show clipboard history</translation>
     </message>
+    <message>
+        <source>明尺</source>
+        <translation>Calip</translation>
+    </message>
+    <message>
+        <source>看三维模型、图纸和电路板</source>
+        <translation>3D models, drawings and PCBs</translation>
+    </message>
+    <message>
+        <source>收到一个 STEP 文件，不装大型 CAD 也能打开看、量尺寸。这是我第一款收费的软件：基础功能免费，Pro 买断一次，Windows 和 Mac 通用。文件只在本机处理，不用注册。</source>
+        <translation>Open and measure a STEP file without a big CAD package. This is my first paid app: the basics are free, and Pro is a one-time purchase for Windows and Mac. Files stay on your computer; no account needed.</translation>
+    </message>
+    <message>
+        <source>免费打开 STEP、STL、DXF 图纸和 KiCad 电路板</source>
+        <translation>Opens STEP, STL, DXF drawings and KiCad boards for free</translation>
+    </message>
+    <message>
+        <source>剖开外壳看内部配合，点一下圆边就量出直径</source>
+        <translation>Section a housing; click a round edge for its diameter</translation>
+    </message>
+    <message>
+        <source>转成 STL 拿去 3D 打印，转成 GLB 发给同事</source>
+        <translation>Convert to STL for 3D printing, or to GLB for a colleague</translation>
+    </message>
+    <message>
+        <source>Pro 能直接打开 SolidWorks 等专有格式，还能导出用料清单</source>
+        <translation>Pro opens SolidWorks files and exports parts lists</translation>
+    </message>
+    <message>
+        <source>免费 + 买断</source>
+        <translation>Free + one-time Pro</translation>
+    </message>
 </context>
 <context>
     <name>GleaningPage</name>

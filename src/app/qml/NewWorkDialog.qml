@@ -110,7 +110,7 @@ Item {
                 height: width
                 anchors.verticalCenter: parent.verticalCenter
                 radius: width * 0.26
-                color: Theme.control
+                color: Theme.dark && block.modelData.darkLogo ? WarmPalette.logoPlate : Theme.control
                 border.width: Theme.edge(dialog.dpr)
                 border.color: Theme.controlBorder
 

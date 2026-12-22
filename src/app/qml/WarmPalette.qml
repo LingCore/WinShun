@@ -21,6 +21,7 @@ QtObject {
     readonly property color chip: dark ? Qt.rgba(1, 1, 1, 0.2) : Qt.rgba(1, 1, 1, 0.55)
     readonly property color iconFill: dark ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.6) // the works' icon tiles
     readonly property color iconStroke: dark ? Qt.rgba(1, 1, 1, 0.35) : Qt.rgba(1, 1, 1, 0.9)
+    readonly property color logoPlate: Qt.rgba(1, 0.98, 0.95, 0.92) // under a logo that needs a light ground, in either mode
     readonly property color accent: dark ? Qt.rgba(0.95, 0.38, 0.22, 1) : Qt.rgba(0.93, 0.42, 0.22, 1)
     readonly property color accentLight: Qt.lighter(accent, 1.15) // top of the accent gradients
 
