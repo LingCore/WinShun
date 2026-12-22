@@ -2412,8 +2412,9 @@ int runKeyHints(const QStringList& args)
 
     // Rule 2: the left button down on the picture takes even a shown-by-hand panel away, quickly.
     // The selection it begins ends right of the middle: the toolbar under it (two rows, wider
-    // than the selection) then stays clear of the left corner at every 界面大小.
-    const QPointF selectFrom(560, 180), selectTo(1160, 470);
+    // than the selection) then stays clear of the left corner at every 界面大小, and with the
+    // style panel under it, above the tool's rows.
+    const QPointF selectFrom(560, 60), selectTo(1160, 335);
     move(selectFrom);
     send(QEvent::MouseButtonPress, selectFrom, Qt::LeftButton, Qt::LeftButton);
     check(!session.keyHintsShown(), u"a left press hides them at once"_s);
@@ -2444,9 +2445,10 @@ int runKeyHints(const QStringList& args)
     session.annotation()->setTool(0); // 矩形
     check(session.keyHintsShown(), u"F1's show stays as a tool is chosen"_s);
     grab(u"tool");
-    check(rows() == u"shift,width,undo,delete,toolOff,hide", u"tool rows: "_s + rows());
+    check(rows() == u"shift,width,undo,duplicate,delete,toolOff,hide", u"tool rows: "_s + rows());
+    check(opacity() == 1, u"in view beside the tool's panel"_s);
     session.annotation()->setTool(6); // 文字 (T): no Shift
-    check(rows() == u"width,undo,delete,toolOff,hide", u"text tool rows: "_s + rows());
+    check(rows() == u"width,undo,duplicate,delete,toolOff,hide", u"text tool rows: "_s + rows());
     // A text being typed: none, and / is a character there.
     send(QEvent::MouseButtonPress, QPointF(620, 300), Qt::LeftButton, Qt::LeftButton);
     send(QEvent::MouseButtonRelease, QPointF(620, 300), Qt::LeftButton, Qt::NoButton);

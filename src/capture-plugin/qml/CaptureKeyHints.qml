@@ -119,6 +119,7 @@ Item {
                                                        ? (annot.panel.mode === "blur" ? qsTr("模糊弱一档 / 强一档") : qsTr("格子小一档 / 大一档"))
                                                    : toolKind === 9 ? qsTr("遮罩浅一档 / 深一档") : qsTr("细一档 / 粗一档") }
         case "undo": return { keys: ["Ctrl+Z", "Ctrl+Y"], text: qsTr("撤销 / 重做") }
+        case "duplicate": return { keys: ["Ctrl+D"], text: qsTr("把选中的对象复制一份") }
         case "delete": return { keys: ["Delete"], text: qsTr("删除选中的对象") }
         case "toolOff": return { keys: [toolKey, "Esc"], text: tool ? qsTr("关掉“%1”").arg(tool.name) : "" }
         case "eraserOff": return { keys: [annot ? annot.eraserKeyText : "", "Esc"].filter(key => key.length > 0),

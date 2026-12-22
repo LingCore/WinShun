@@ -344,7 +344,7 @@ QStringList CaptureSession::keyHintRows() const
         // Something is there to line up with (Align.h).
         if (m_annot.hasItems() && (kind == annot::Kind::Rect || kind == annot::Kind::Ellipse || kind == annot::Kind::Spotlight))
             rows.append(u"free"_s);
-        rows.append({u"width"_s, u"undo"_s, u"delete"_s, u"toolOff"_s, u"hide"_s});
+        rows.append({u"width"_s, u"undo"_s, u"duplicate"_s, u"delete"_s, u"toolOff"_s, u"hide"_s});
     } else if (m_annot.active() && m_annot.erasing()) {
         rows = {u"undo"_s, u"eraserOff"_s, u"hide"_s};
     } else {

@@ -1093,6 +1093,10 @@
         <translation>Отменить / повторить</translation>
     </message>
     <message>
+        <source>把选中的对象复制一份</source>
+        <translation>Дублировать выбранный объект</translation>
+    </message>
+    <message>
         <source>删除选中的对象</source>
         <translation>Удалить выбранный объект</translation>
     </message>

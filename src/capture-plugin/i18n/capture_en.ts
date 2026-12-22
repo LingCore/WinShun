@@ -1093,6 +1093,10 @@
         <translation>Undo / redo</translation>
     </message>
     <message>
+        <source>把选中的对象复制一份</source>
+        <translation>Duplicate the selected object</translation>
+    </message>
+    <message>
         <source>删除选中的对象</source>
         <translation>Delete the selected object</translation>
     </message>
