@@ -155,6 +155,28 @@ PageSet PageSet::committed() const
     return PageSet(std::move(live));
 }
 
+PageSet PageSet::images() const
+{
+    std::vector<Range> live;
+    live.reserve(m_ranges.size());
+    for (const Range& r : m_ranges) {
+        std::uintptr_t at = r.start;
+        while (at < r.end()) {
+            MEMORY_BASIC_INFORMATION m {};
+            if (!::VirtualQuery(reinterpret_cast<const void*>(at), &m, sizeof m))
+                break;
+            const std::uintptr_t regionEnd = reinterpret_cast<std::uintptr_t>(m.BaseAddress) + m.RegionSize;
+            const std::uintptr_t to = std::min(r.end(), regionEnd);
+            if (to <= at)
+                break;
+            if (m.Type == MEM_IMAGE && readable(m))
+                live.push_back({at, to - at});
+            at = to;
+        }
+    }
+    return PageSet(std::move(live));
+}
+
 void PageSet::release(std::stop_token stop) const
 {
     // VirtualUnlock on pages that are not locked takes them out of the
@@ -315,13 +337,15 @@ std::size_t HotPages::keptBytes() noexcept
     return bytes;
 }
 
-PageSet HotPages::kept(std::initializer_list<const HotPages*> windows, std::size_t most)
+PageSet HotPages::kept(std::initializer_list<const HotPages*> windows, std::size_t most, bool imagesOnly)
 {
     PageSet all;
     for (const HotPages* window : windows) {
         if (window)
             all = all.united(window->pages());
     }
+    if (imagesOnly)
+        all = all.images();
     return all.smallest(most);
 }
 

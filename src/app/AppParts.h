@@ -138,8 +138,10 @@ inline App* g_launcherApp = nullptr; // for foregroundChanged, a hook's callback
 // The pages that stay when the memory is given back (IdleTrim's `keep`), as
 // blocks for the 运行状况 page and the diagnostics package: addresses to ask
 // Windows about, never read. Any thread.
+// `imagesOnly`: as the lean giving back leaves them (only the program images'
+// pages), not those Windows being short of memory leaves (Heap pages too).
 HealthMonitor::Blocks keptBlocks(const std::shared_ptr<HotPages>& launcher, const std::shared_ptr<HotPages>& clipboard,
-    const std::shared_ptr<HotPages>& bar, std::size_t most);
+    const std::shared_ptr<HotPages>& bar, std::size_t most, bool imagesOnly = true);
 
 const plugin::Command* commandOf(const plugin::Catalog& catalog, const QString& pluginId, const QString& commandId);
 

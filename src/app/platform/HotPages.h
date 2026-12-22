@@ -46,6 +46,11 @@ public:
 
     // The subset of ranges that are still committed and readable in this process.
     PageSet committed() const;
+    // The subset of ranges that are an image's pages: the program's own and
+    // the DLLs', mapped from their files. What stays in memory of these is
+    // not private memory (Task Manager's "内存" figure) and takes no page
+    // file, unlike the heap's pages.
+    PageSet images() const;
 
     // Out of the working set, each keeping what it holds: to the standby
     // list, counted as available memory, and back by a soft fault when next
@@ -158,7 +163,10 @@ public:
     // fault each; the long runs go, and are read back in a few large reads
     // when a window is asked for (pages(), PageSet::prefetch). Any thread.
     // `most`: another limit, for a probe that times openings with less kept.
-    static PageSet kept(std::initializer_list<const HotPages*> windows, std::size_t most = kKeptBytes);
+    // `imagesOnly`: only the pages of program images (PageSet::images()),
+    // which are not private memory; the heap's pages go.
+    static PageSet kept(std::initializer_list<const HotPages*> windows, std::size_t most = kKeptBytes,
+        bool imagesOnly = false);
 
     // `used`: in the working set as the window was seen, the first time
     // since the memory was given back, and not among those kept. Any thread.

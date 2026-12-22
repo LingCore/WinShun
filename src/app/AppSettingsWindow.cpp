@@ -1016,10 +1016,11 @@ void App::exportDiagnostics(std::function<void(const QString&)> done)
     const QString dataFolder = Settings::dataDir();
     const QString serviceFolder = QDir(QString::fromStdWString(win32::expandEnvironment(L"%ProgramData%")))
                                       .filePath(u"WinShun"_s);
+    const bool shortNow = m_idleTrim && m_idleTrim->shortOfMemory();
     m_diagnosticsExporting = true;
     m_diagnosticsExport = std::jthread([this, log, context = std::move(context), index, dataFolder, serviceFolder,
                                            launcherPages = m_launcherPages, clipPages = m_clipPages, barPages = m_barPages,
-                                           done = std::move(done)]() mutable {
+                                           shortNow, done = std::move(done)]() mutable {
         diagnostics::Exported exported;
         try {
             context[u"file_index_ready"_s] = index->state() == IndexService::State::Ready;
@@ -1043,7 +1044,7 @@ void App::exportDiagnostics(std::function<void(const QString&)> done)
             // up for this export, so its own share is in "windows").
             context[u"memory"_s] = HealthMonitor::snapshot(std::move(indexBlocks), indexTables,
                 static_cast<std::uint64_t>(ThumbnailProvider::cachedBytes() + ClipThumbnailProvider::cachedBytes()),
-                keptBlocks(launcherPages, clipPages, barPages, m_keptMost.load()));
+                keptBlocks(launcherPages, clipPages, barPages, m_keptMost.load(), !shortNow));
             context[u"file_index_refreshing"_s] = index->isRefreshing();
             context[u"content"_s] = index->contentIndexer()->diagnosticStatus();
             QJsonArray disks;

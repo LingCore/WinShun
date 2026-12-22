@@ -43,6 +43,7 @@ function(winshun_app_test name seconds mode)
 endfunction()
 
 winshun_test(tst_windowsearch SOURCES app/platform/WindowSearch.cpp INCLUDES app LIBRARIES wscore user32 dwmapi)
+winshun_test(tst_hotpages SOURCES app/platform/HotPages.cpp INCLUDES app LIBRARIES psapi)
 
 winshun_test(tst_queryhistory LIBRARIES wscore)
 winshun_test(tst_seasonaltheme LIBRARIES wscore)

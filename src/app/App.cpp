@@ -259,9 +259,9 @@ void styleWindow(QWindow* window, bool backdrop)
 }
 
 HealthMonitor::Blocks keptBlocks(const std::shared_ptr<HotPages>& launcher, const std::shared_ptr<HotPages>& clipboard,
-    const std::shared_ptr<HotPages>& bar, std::size_t most)
+    const std::shared_ptr<HotPages>& bar, std::size_t most, bool imagesOnly)
 {
-    const PageSet kept = HotPages::kept({launcher.get(), clipboard.get(), bar.get()}, most);
+    const PageSet kept = HotPages::kept({launcher.get(), clipboard.get(), bar.get()}, most, imagesOnly);
     HealthMonitor::Blocks blocks;
     blocks.reserve(kept.ranges().size());
     for (const PageSet::Range& r : kept.ranges())
@@ -821,8 +821,10 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
             index->trimCaches();
         // What the launcher and the clipboard need to come up stays (HotPages),
         // up to m_keptMost: HotPages::keptBytes() for this computer, less for a probe.
+        // Of those, the program images' pages (DLLs and Win顺's own code): they
+        // are not private memory, unlike the heap's pages the windows touched.
         if (keep == IdleTrim::Keep::Lean)
-            return HotPages::kept({m_launcherPages.get(), m_clipPages.get(), m_barPages.get()}, m_keptMost.load());
+            return HotPages::kept({m_launcherPages.get(), m_clipPages.get(), m_barPages.get()}, m_keptMost.load(), true);
         // Windows short of memory: more of those, what a use of the launcher
         // needs past its opening (m_usePages), and what every name search
         // reads of the file index from end to end. Given back, they would be
@@ -1384,7 +1386,8 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
         return static_cast<std::uint64_t>(ThumbnailProvider::cachedBytes() + ClipThumbnailProvider::cachedBytes());
     };
     sources.kept = [this, launcher = m_launcherPages, clipboard = m_clipPages, bar = m_barPages] {
-        return keptBlocks(launcher, clipboard, bar, m_keptMost.load()); // asked on the GUI thread, by the App's own monitor
+        // asked on the GUI thread, by the App's own monitor
+        return keptBlocks(launcher, clipboard, bar, m_keptMost.load(), !(m_idleTrim && m_idleTrim->shortOfMemory()));
     };
     sources.tasks = [this] { return m_background->toVariant(); };
     sources.trim = [this] { return m_idleTrim->account(); };

@@ -26,7 +26,7 @@
 | `menu-first-show` | 右键菜单第一次弹出的速度 | 桌面，退出 Win顺 |
 | `dialog-nav-elevated` | 管理员权限程序的“打开”对话框（#143） | 桌面，管理员 |
 | `paste-elevated`、`hold-paste` | 往管理员权限的窗口里粘贴（#277），按住快捷键粘贴（#287） | 桌面，管理员 |
-| `idle-memory` | `--idle-open-check`：内存被别的程序拿走后再呼出 | 管理员，整台电脑会卡一下 |
+| `idle-memory` | `--idle-open-check`：内存被别的程序拿走后再呼出；`keep-images-check.py`：空闲归还后只留程序代码页（4 轮，对照基线） | 管理员，整台电脑会卡一下；`keep-images-check.py` 是桌面 |
 | `share-load` | 读 NAS 时资源管理器卡不卡：在 WSL 里搭一台慢的 Samba | 一个临时的 WSL 系统 |
 
 不用脚本、只用程序自带的检查：`WinShun.exe --probe-runtime <目录> --dialog-live-check --file-dialog-window <窗口句柄>` 让真实的 App 对着一个真实的“打开”对话框工作，参数见 [PastePlainProbe.h](../../src/app/probes/PastePlainProbe.h)。
