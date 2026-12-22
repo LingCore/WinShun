@@ -3921,6 +3921,7 @@ private slots:
     }
 
     void qmlAnnotateObjectsLiveTextBorderDrag();
+    void qmlSelectedOutlineLeavesInteriorClear();
 };
 
 class StubTheme : public QObject {
@@ -4230,6 +4231,92 @@ void TestAnnotModel::qmlAnnotateObjectsLiveTextBorderDrag()
     QCOMPARE(m.itemCount(), 3);
 
     QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(u'\n')));
+}
+
+// GitHub #498, #824: the outline around a selected box (Rect, Ellipse, …)
+// must never place a transparent Rectangle with border.width over the picture:
+// in Qt 6 Quick, QSGDefaultInternalRectangleNode turns Blending off when
+// color.alpha == 0 and border.color is opaque, and when border.width * dpr
+// rounds to 0 it draws an unindexed quad with (0,0,0,0) as a solid black block.
+void TestAnnotModel::qmlSelectedOutlineLeavesInteriorClear()
+{
+    static StubTheme theme;
+    qmlRegisterSingletonInstance("WinShun", 1, 0, "Theme", &theme);
+    qmlRegisterType<StubHook>("WinShun", 1, 0, "Hook");
+    qmlRegisterUncreatableType<AnnotationModel>("WinShun", 1, 0, "AnnotationModel", u"test"_s);
+
+    Rig rig(QSize(320, 240), 1.0, QRect(0, 0, 320, 240));
+    AnnotationModel& m = rig.model;
+    m.setTool(toolIndex(Kind::Rect));
+    press(m, QPoint(40, 40));
+    m.move(QPoint(220, 170), {});
+    m.release(QPoint(220, 170));
+    QCOMPARE(m.selectedCount(), 1);
+
+    QQmlEngine engine;
+    const QUrl objectsUrl = QUrl::fromLocalFile(QStringLiteral(WINSHUN_CAPTURE_QML) + u"/AnnotateObjects.qml"_s);
+    engine.rootContext()->setContextProperty(u"testModel"_s, &m);
+    engine.rootContext()->setContextProperty(u"objectsUrl"_s, objectsUrl);
+
+    QQmlComponent comp(&engine);
+    comp.setData(R"(
+        import QtQuick
+        import WinShun
+        Window {
+            width: 320; height: 240
+            color: "#FFFFFF"
+            Item { id: keys; focus: true }
+            Loader {
+                id: loader
+                objectName: "objectsLoader"
+                anchors.fill: parent
+                Component.onCompleted: setSource(objectsUrl, {
+                    annot: testModel,
+                    keyTarget: keys,
+                    sx: 1,
+                    sy: 1,
+                    dpr: 1,
+                    unitX: 0.4,
+                    unitY: 0.4
+                })
+                onLoaded: item.anchors.fill = loader
+            }
+        }
+    )", QUrl());
+    QVERIFY2(!comp.isError(), qPrintable(comp.errorString()));
+    std::unique_ptr<QQuickWindow> win(qobject_cast<QQuickWindow*>(comp.create()));
+    QVERIFY(win);
+    win->show();
+    QVERIFY(QTest::qWaitForWindowExposed(win.get()));
+    QCoreApplication::processEvents();
+
+    QQuickItem* loader = win->findChild<QQuickItem*>(u"objectsLoader"_s);
+    QVERIFY(loader);
+    QQuickItem* objects = loader->property("item").value<QQuickItem*>();
+    QVERIFY(objects);
+
+    // No single visible QQuickRectangle should span the selected box's interior.
+    QList<QQuickItem*> coversInterior;
+    std::function<void(QQuickItem*)> walk = [&](QQuickItem* item) {
+        if (!item || !item->isVisible())
+            return;
+        if (QString::fromLatin1(item->metaObject()->className()).contains(u"QQuickRectangle"_s)
+            && item->width() > 60 && item->height() > 60) {
+            coversInterior.append(item);
+        }
+        for (QQuickItem* child : item->childItems())
+            walk(child);
+    };
+    walk(objects);
+    QVERIFY2(coversInterior.isEmpty(), "Selected outline must be drawn as thin edges, not a Rectangle covering the interior");
+
+    const QImage shot = win->grabWindow().convertToFormat(QImage::Format_RGB32);
+    const QColor inside = shot.pixelColor(130, 105);
+    QVERIFY2(inside.red() > 240 && inside.green() > 240 && inside.blue() > 240,
+        qPrintable(u"interior covered by "_s + inside.name()));
+    // Top outline edge just above the rectangle (y = 39) is painted in Theme.accent.
+    const QColor edge = shot.pixelColor(130, 39);
+    QVERIFY2(edge.blue() > edge.red() + 40, qPrintable(u"top outline edge missing: "_s + edge.name()));
 }
 
 int main(int argc, char** argv)

@@ -58,15 +58,17 @@ Item {
         return list
     }
 
-    Rectangle {
+    Item { // four solid edges leave the picture uncovered (#498, #824)
         visible: frame.line
         x: -frame.unitX
         y: -frame.unitY
         width: parent.width + 2 * frame.unitX
         height: parent.height + 2 * frame.unitY
-        color: "transparent"
-        border.width: frame.unitX
-        border.color: Theme.accent
+
+        Rectangle { x: 0; y: 0; width: parent.width; height: frame.unitY; color: Theme.accent }
+        Rectangle { x: 0; y: parent.height - frame.unitY; width: parent.width; height: frame.unitY; color: Theme.accent }
+        Rectangle { x: 0; y: frame.unitY; width: frame.unitX; height: Math.max(0, parent.height - 2 * frame.unitY); color: Theme.accent }
+        Rectangle { x: parent.width - frame.unitX; y: frame.unitY; width: frame.unitX; height: Math.max(0, parent.height - 2 * frame.unitY); color: Theme.accent }
     }
 
     Repeater { // a rim round them: they may lie on the picture

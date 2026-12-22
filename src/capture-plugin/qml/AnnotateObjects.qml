@@ -87,15 +87,17 @@ Item {
             readonly property int edgeRight: Math.ceil(modelData.x + modelData.width)
             readonly property int edgeBottom: Math.ceil(modelData.y + modelData.height)
 
-            Rectangle { // a line has only its two end handles
+            Item { // a line has only its two end handles; four solid edges leave the interior uncovered (#498, #824)
                 visible: picked.modelData.box || picked.modelData.handles.length === 0
                 x: over.px(picked.edgeLeft) - over.unitX
                 y: over.py(picked.edgeTop) - over.unitY
                 width: over.px(picked.edgeRight - picked.edgeLeft) + 2 * over.unitX
                 height: over.py(picked.edgeBottom - picked.edgeTop) + 2 * over.unitY
-                color: "transparent"
-                border.width: over.unitX
-                border.color: Theme.accent
+
+                Rectangle { x: 0; y: 0; width: parent.width; height: over.unitY; color: Theme.accent }
+                Rectangle { x: 0; y: parent.height - over.unitY; width: parent.width; height: over.unitY; color: Theme.accent }
+                Rectangle { x: 0; y: over.unitY; width: over.unitX; height: Math.max(0, parent.height - 2 * over.unitY); color: Theme.accent }
+                Rectangle { x: parent.width - over.unitX; y: over.unitY; width: over.unitX; height: Math.max(0, parent.height - 2 * over.unitY); color: Theme.accent }
             }
 
             Repeater {

@@ -170,12 +170,18 @@ Window {
         width: overlay.px(overlay.hover.width)
         height: overlay.py(overlay.hover.height)
 
+        readonly property real lineX: overlay.px(overlay.line)
+        readonly property real lineY: overlay.py(overlay.line)
+
         Rectangle {
+            visible: overlay.addHoverHere
             anchors.fill: parent
-            color: overlay.addHoverHere ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14) : "transparent"
-            border.width: overlay.px(overlay.line)
-            border.color: Theme.accent
+            color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
         }
+        Rectangle { x: 0; y: 0; width: parent.width; height: parent.lineY; color: Theme.accent }
+        Rectangle { x: 0; y: parent.height - parent.lineY; width: parent.width; height: parent.lineY; color: Theme.accent }
+        Rectangle { x: 0; y: parent.lineY; width: parent.lineX; height: Math.max(0, parent.height - 2 * parent.lineY); color: Theme.accent }
+        Rectangle { x: parent.width - parent.lineX; y: parent.lineY; width: parent.lineX; height: Math.max(0, parent.height - 2 * parent.lineY); color: Theme.accent }
     }
 
     Item { // the selection's frame, just outside it, and its eight handles
@@ -189,14 +195,19 @@ Window {
         width: overlay.px(overlay.selection.width)
         height: overlay.py(overlay.selection.height)
 
-        Rectangle {
-            x: -overlay.px(overlay.line)
-            y: -overlay.py(overlay.line)
-            width: parent.width + 2 * overlay.px(overlay.line)
-            height: parent.height + 2 * overlay.py(overlay.line)
-            color: "transparent"
-            border.width: overlay.px(overlay.line)
-            border.color: Theme.accent
+        Item { // four solid edges leave the selection uncovered (#498, #824)
+            readonly property real lineX: overlay.px(overlay.line)
+            readonly property real lineY: overlay.py(overlay.line)
+
+            x: -lineX
+            y: -lineY
+            width: parent.width + 2 * lineX
+            height: parent.height + 2 * lineY
+
+            Rectangle { x: 0; y: 0; width: parent.width; height: parent.lineY; color: Theme.accent }
+            Rectangle { x: 0; y: parent.height - parent.lineY; width: parent.width; height: parent.lineY; color: Theme.accent }
+            Rectangle { x: 0; y: parent.lineY; width: parent.lineX; height: Math.max(0, parent.height - 2 * parent.lineY); color: Theme.accent }
+            Rectangle { x: parent.width - parent.lineX; y: parent.lineY; width: parent.lineX; height: Math.max(0, parent.height - 2 * parent.lineY); color: Theme.accent }
         }
 
         Repeater {
@@ -550,14 +561,19 @@ Window {
                 height: parent.height
                 color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.25)
             }
-            Rectangle { // the pixel under the cursor
+            Item { // the pixel under the cursor
+                readonly property real edgeX: overlay.px(1)
+                readonly property real edgeY: overlay.py(1)
+
                 x: overlay.px((magnifier.cells - 1) / 2 * magnifier.cell)
                 y: overlay.py((magnifier.cells - 1) / 2 * magnifier.cell)
                 width: overlay.px(magnifier.cell)
                 height: overlay.py(magnifier.cell)
-                color: "transparent"
-                border.width: overlay.px(1)
-                border.color: Theme.accentText
+
+                Rectangle { x: 0; y: 0; width: parent.width; height: parent.edgeY; color: Theme.accentText }
+                Rectangle { x: 0; y: parent.height - parent.edgeY; width: parent.width; height: parent.edgeY; color: Theme.accentText }
+                Rectangle { x: 0; y: parent.edgeY; width: parent.edgeX; height: Math.max(0, parent.height - 2 * parent.edgeY); color: Theme.accentText }
+                Rectangle { x: parent.width - parent.edgeX; y: parent.edgeY; width: parent.edgeX; height: Math.max(0, parent.height - 2 * parent.edgeY); color: Theme.accentText }
             }
         }
 
