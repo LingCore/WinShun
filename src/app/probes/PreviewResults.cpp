@@ -46,6 +46,7 @@
 #include "FolderMenu.h"
 #include "Query.h"
 #include "Host.h"
+#include "PdfPreviewProbe.h"
 #include "Secrets.h"
 #include "platform/SiteIcons.h"
 #include "platform/FileDialog.h"
@@ -2277,6 +2278,8 @@ int runResults(const QStringList& args)
     if (args.contains(u"--archive-preview"_s))
         return checkArchivePreview(&engine, out, valueAfter(args, u"--fixtures"), args.contains(u"--narrow"_s),
                    valueAfter(args, u"--width").toInt()) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--pdf-preview"_s))
+        return checkPdfPreview(&engine, out, valueAfter(args, u"--file"), args.contains(u"--narrow"_s)) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--audio-preview"_s))
         return checkAudioPreview(&engine, out, args.contains(u"--narrow"_s)) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--drop-pie-sources"_s))

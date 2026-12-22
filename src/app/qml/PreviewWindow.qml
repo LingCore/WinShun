@@ -197,6 +197,14 @@ Window {
                     dpr: window.dpr
                 }
             }
+            PdfTextButton {
+                id: pdfTextButton
+                dpr: window.dpr
+                preview: window.preview
+                width: 32
+                height: 32
+                Component.onCompleted: window.frame.addControl(pdfTextButton)
+            }
             // 空格预览 固定 (GitHub #691): a preview pane beside the folder.
             FlatButton {
                 id: pinButton

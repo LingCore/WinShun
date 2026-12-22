@@ -15,6 +15,7 @@
 #include "platform/ContentOpen.h"
 #include "platform/PreviewHost.h"
 
+#include <QBuffer>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -24,6 +25,8 @@
 #include <QJsonObject>
 #include <QKeyEvent>
 #include <QMouseEvent>
+#include <QPainter>
+#include <QPdfWriter>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
@@ -43,6 +46,20 @@ void wait(int ms)
     QEventLoop loop;
     QTimer::singleShot(ms, &loop, &QEventLoop::quit);
     loop.exec();
+}
+QByteArray onePagePdf()
+{
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    QPdfWriter writer(&buffer);
+    writer.setPageSize(QPageSize(QPageSize::A4));
+    writer.setResolution(144);
+    QPainter painter(&writer);
+    painter.setFont(QFont(u"Microsoft YaHei"_s, 14));
+    painter.drawText(QRect(0, 0, writer.width(), 400), Qt::TextWordWrap, u"pdfneedle 设备验收单\n\n笔记本电脑 40 台，显示器 40 台，外观完好，通电正常。"_s);
+    painter.end();
+    return bytes;
 }
 template<typename Fn> bool until(Fn ready, int timeout = 15000)
 {
@@ -129,7 +146,7 @@ bool checkContentPane(QQmlEngine* qml, const QDir& output)
     SearchEngine search(&index, &apps, &places);
     Launcher launcher(&index, &apps, &places, &search, &history);
     launcher.setContentOptions(true, {u"txt"_s}, ContentSizeLimits{}, false, true);
-    qml->addImageProvider(u"panepreview"_s, launcher.contentPane()->filePreview()->imageProvider());
+    launcher.contentPane()->filePreview()->addImageProviders(qml);
     // The launcher's own preview, beside the box (no window here: made by the app).
     FilePreview side;
     side.setBuiltInOnly(true); // never QuickLook or Seer, should one run here
@@ -576,6 +593,24 @@ bool checkContentPane(QQmlEngine* qml, const QDir& output)
     check(u"markdown_preview_drawn"_s, previewBody && previewBody->isVisible() && previewLines && previewLines->isVisible()
         && previewLines->property("count").toInt() == 6 && previewLines->width() > 200);
     check(u"markdown_preview_screenshot"_s, snap(u"preview-markdown"_s));
+    // A PDF that was downloaded: no handler gets it, its pages are drawn in the tab (GitHub #813).
+    const QString pdf = write(u"pdfneedle.pdf"_s, onePagePdf());
+    if (QFile mark(pdf + u":Zone.Identifier"_s); mark.open(QIODevice::WriteOnly))
+        mark.write("[ZoneTransfer]\r\nZoneId=3\r\n");
+    launcher.setContentOptions(true, {u"txt"_s, u"md"_s, u"pdf"_s}, ContentSizeLimits{}, false, true);
+    launcher.setQuery(u"pdfneedle"_s);
+    check(u"pdf_found"_s, until([&] { return !launcher.searching() && launcher.results()->indexOf(pdf) >= 0; }));
+    if (resultList) resultList->setProperty("currentIndex", launcher.results()->indexOf(pdf));
+    check(u"pdf_pages_in_tab"_s, until([&] {
+        const QQuickItem* page = named(window->contentItem(), u"previewPageImage"_s);
+        return tabPreview->path() == pdf && tabPreview->kind() == FilePreview::Pages && page && page->implicitWidth() > 200
+            && page->implicitWidth() == qRound(page->width() * window->devicePixelRatio());
+    }));
+    const auto* toText = named(window->contentItem(), u"previewPdfText"_s);
+    check(u"pdf_text_button_in_tab"_s, toText && toText->isVisible());
+    check(u"pdf_preview_screenshot"_s, snap(u"preview-pdf"_s));
+    launcher.setQuery(u"mdneedle"_s);
+    check(u"markdown_found_again"_s, until([&] { return !launcher.searching() && launcher.results()->indexOf(markdown) >= 0; }));
     // The current row moves: the tab follows, no window of its own anywhere.
     if (resultList) resultList->setProperty("currentIndex", launcher.results()->indexOf(markdown));
     check(u"tab_preview_has_no_window"_s, tabPreview->window() == nullptr);

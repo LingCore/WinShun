@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cwchar>
+#include <string_view>
 
 using namespace std::chrono_literals;
 
@@ -19,6 +20,7 @@ namespace {
 constexpr auto kIdleExit = 30s; // an extractor with nothing to read ends after this
 constexpr auto kStartWait = 10s; // for an extractor to say it is ready
 constexpr auto kRetryStart = 60s; // after one could not be started
+constexpr auto kPageTime = 20s; // for one page to be drawn: one of a great many lines takes seconds
 // A ceiling, not a reservation: a PDF page with a huge drawing can take over
 // a gigabyte while it is read (seen: 1.2 GB for a 94 MB manual).
 constexpr std::uint64_t kMaxProcessMemory = 2ull << 30;
@@ -153,6 +155,45 @@ struct DocExtractor::Process {
     win32::UniqueHandle pipe;
     win32::UniqueHandle event;
     std::chrono::steady_clock::time_point idleSince;
+
+    // A request, with `after` right behind it, and its answer. Anything but
+    // Done leaves the pipe in the middle of something: the process is to be
+    // ended. `about`: the bytes of the file it is about, for the log.
+    Io converse(extractproto::Request request, std::string_view after, std::uint64_t maxPayload, std::uint64_t about,
+        std::chrono::milliseconds time, const std::function<bool()>& cancelled, extractproto::Status& status,
+        std::string& payload)
+    {
+        const auto deadline = std::chrono::steady_clock::now() + time;
+        extractproto::ResponseHeader header;
+        header.magic = 0;
+        Io io = transfer(true, pipe.get(), event.get(), &request, sizeof request, deadline, cancelled);
+        if (io == Io::Done && !after.empty())
+            io = transfer(true, pipe.get(), event.get(), const_cast<char*>(after.data()), after.size(), deadline, cancelled);
+        if (io == Io::Done)
+            io = transfer(false, pipe.get(), event.get(), &header, sizeof header, deadline, cancelled);
+        if (io == Io::Done && (header.magic != extractproto::kResponseMagic || header.payloadBytes > maxPayload
+                                  || header.status > extractproto::Status::Broken))
+            io = Io::Failed;
+        if (io == Io::Done && header.payloadBytes > 0) {
+            payload.resize(static_cast<std::size_t>(header.payloadBytes));
+            io = transfer(false, pipe.get(), event.get(), payload.data(), payload.size(), deadline, cancelled);
+        }
+        if (io == Io::Done) {
+            status = header.status;
+        } else if (io != Io::Cancelled) {
+            DWORD exitCode = STILL_ACTIVE;
+            ::WaitForSingleObject(process.get(), 100);
+            ::GetExitCodeProcess(process.get(), &exitCode);
+            qWarning("WinShun: the document reader %s (exit code 0x%08lx)",
+                io == Io::TimedOut ? "took too long" : "stopped", exitCode);
+            diagnostics::record(QStringLiteral("document-extractor-error"),
+                {{QStringLiteral("reason"), io == Io::TimedOut ? QStringLiteral("timeout") : QStringLiteral("stopped")},
+                    {QStringLiteral("file_bytes"), static_cast<qint64>(about)},
+                    {QStringLiteral("timeout_ms"), static_cast<qint64>(time.count())},
+                    {QStringLiteral("exit_code"), static_cast<qint64>(exitCode)}});
+        }
+        return io;
+    }
 
     ~Process()
     {
@@ -427,34 +468,8 @@ bool DocExtractor::ask(HANDLE file, std::uint64_t size, std::uint32_t magic, std
     request.file = reinterpret_cast<std::uintptr_t>(remote);
     request.fileSize = size;
     request.maxText = argument;
-    const auto deadline = std::chrono::steady_clock::now() + timeFor(size);
-    extractproto::ResponseHeader header;
-    header.magic = 0;
-    Io io = transfer(true, p->pipe.get(), p->event.get(), &request, sizeof request, deadline, cancelled);
-    if (io == Io::Done && !after.empty())
-        io = transfer(true, p->pipe.get(), p->event.get(), after.data(), after.size(), deadline, cancelled);
-    if (io == Io::Done)
-        io = transfer(false, p->pipe.get(), p->event.get(), &header, sizeof header, deadline, cancelled);
-    if (io == Io::Done && (header.magic != extractproto::kResponseMagic || header.payloadBytes > maxPayload
-                              || header.status > extractproto::Status::Broken))
-        io = Io::Failed;
-    if (io == Io::Done && header.payloadBytes > 0) {
-        payload.resize(static_cast<std::size_t>(header.payloadBytes));
-        io = transfer(false, p->pipe.get(), p->event.get(), payload.data(), payload.size(), deadline, cancelled);
-    }
+    const Io io = p->converse(request, after, maxPayload, size, timeFor(size), cancelled, status, payload);
     if (io != Io::Done) {
-        if (io != Io::Cancelled) {
-            DWORD exitCode = STILL_ACTIVE;
-            ::WaitForSingleObject(p->process.get(), 100);
-            ::GetExitCodeProcess(p->process.get(), &exitCode);
-            qWarning("WinShun: the document reader %s (exit code 0x%08lx)",
-                io == Io::TimedOut ? "took too long" : "stopped", exitCode);
-            diagnostics::record(QStringLiteral("document-extractor-error"),
-                {{QStringLiteral("reason"), io == Io::TimedOut ? QStringLiteral("timeout") : QStringLiteral("stopped")},
-                    {QStringLiteral("file_bytes"), static_cast<qint64>(size)},
-                    {QStringLiteral("timeout_ms"), timeFor(size).count()},
-                    {QStringLiteral("exit_code"), static_cast<qint64>(exitCode)}});
-        }
         p.reset(); // in the middle of something: ended, and replaced when needed
         release(nullptr);
         retry = io == Io::Cancelled;
@@ -466,8 +481,137 @@ bool DocExtractor::ask(HANDLE file, std::uint64_t size, std::uint32_t magic, std
     } else {
         release(std::move(p));
     }
-    status = header.status;
     return true;
+}
+
+DocExtractor::PageReader::~PageReader() = default;
+
+DocExtractor::Opened DocExtractor::openPages(
+    std::wstring_view path, const std::vector<std::u16string>& words, const std::function<bool()>& cancelled)
+{
+    Opened result;
+    const win32::UniqueHandle file(::CreateFileW(win32::longPath(path).c_str(), GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_RANDOM_ACCESS, nullptr));
+    FILE_BASIC_INFO basic {};
+    LARGE_INTEGER size {};
+    if (!file.valid() || !::GetFileInformationByHandleEx(file.get(), FileBasicInfo, &basic, sizeof basic)
+        || !::GetFileSizeEx(file.get(), &size))
+        return result;
+    constexpr DWORD kNotHere = FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_OPEN
+        | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS;
+    if ((basic.FileAttributes & kNotHere) || size.QuadPart <= 0)
+        return result;
+    auto p = acquire(cancelled);
+    if (!p) {
+        result.retry = true;
+        return result;
+    }
+    release(nullptr); // the reader's from here on: another may be started for the next file
+    HANDLE remote = nullptr;
+    if (!::DuplicateHandle(::GetCurrentProcess(), file.get(), p->process.get(), &remote, FILE_GENERIC_READ, FALSE, 0)) {
+        result.retry = true;
+        return result;
+    }
+    // Someone is looking at what it draws.
+    ::SetPriorityClass(p->process.get(), NORMAL_PRIORITY_CLASS);
+    std::u16string joined;
+    for (const std::u16string& word : words) {
+        if ((joined.size() + word.size() + 1) * 2 > extractproto::kMaxWords)
+            break;
+        joined += word;
+        joined += u'\0';
+    }
+    extractproto::WordsHeader sent;
+    sent.bytes = static_cast<std::uint32_t>(joined.size() * 2);
+    std::string after(reinterpret_cast<const char*>(&sent), sizeof sent);
+    after.append(reinterpret_cast<const char*>(joined.data()), sent.bytes);
+    const auto fileSize = static_cast<std::uint64_t>(size.QuadPart);
+    extractproto::Request request;
+    request.magic = extractproto::kPagesMagic;
+    request.file = reinterpret_cast<std::uintptr_t>(remote);
+    request.fileSize = fileSize;
+    std::string payload;
+    const Io io = p->converse(request, after, std::uint64_t {extractproto::kMaxPages} * sizeof(extractproto::PageSize), fileSize,
+        timeFor(fileSize), cancelled, result.status, payload);
+    if (io != Io::Done) {
+        result.retry = io == Io::Cancelled;
+        return result;
+    }
+    if (result.status != extractproto::Status::Ok)
+        return result;
+    std::vector<extractproto::PageSize> sizes(payload.size() / sizeof(extractproto::PageSize));
+    std::memcpy(sizes.data(), payload.data(), sizes.size() * sizeof(extractproto::PageSize));
+    // The process reads anyone's files: what it says is looked at before it is laid out.
+    const auto usable = [](const extractproto::PageSize& s) {
+        return s.width >= 1 && s.height >= 1 && s.width <= 200'000 && s.height <= 200'000; // false for a NaN too
+    };
+    if (sizes.empty() || !std::ranges::all_of(sizes, usable)) {
+        result.status = extractproto::Status::Failed;
+        return result;
+    }
+    result.reader.reset(new PageReader);
+    result.reader->m_process = std::move(p);
+    result.reader->m_fileSize = fileSize;
+    result.reader->m_sizes = std::move(sizes);
+    return result;
+}
+
+std::shared_ptr<const void> DocExtractor::PageReader::draw(
+    const extractproto::PagePart& part, const std::function<bool()>& cancelled)
+{
+    const std::uint64_t bytes = std::uint64_t {part.partWidth} * part.partHeight * 4;
+    if (!m_process || bytes == 0 || bytes > std::uint64_t {1} << 30)
+        return nullptr;
+    const win32::UniqueHandle section(::CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE,
+        static_cast<DWORD>(bytes >> 32), static_cast<DWORD>(bytes), nullptr));
+    if (!section.valid())
+        return nullptr;
+    const void* const pixels = ::MapViewOfFile(section.get(), FILE_MAP_READ, 0, 0, static_cast<SIZE_T>(bytes));
+    if (!pixels)
+        return nullptr;
+    std::shared_ptr<const void> view(pixels, [](const void* p) { ::UnmapViewOfFile(p); });
+    HANDLE remote = nullptr;
+    if (!::DuplicateHandle(::GetCurrentProcess(), section.get(), m_process->process.get(), &remote, FILE_MAP_WRITE, FALSE, 0)) {
+        m_process.reset(); // it is gone
+        return nullptr;
+    }
+    extractproto::Request request;
+    request.magic = extractproto::kDrawMagic;
+    request.file = reinterpret_cast<std::uintptr_t>(remote);
+    request.fileSize = bytes;
+    extractproto::Status status = extractproto::Status::Failed;
+    std::string payload;
+    if (m_process->converse(request, {reinterpret_cast<const char*>(&part), sizeof part}, 0, m_fileSize, kPageTime, cancelled,
+            status, payload)
+        != Io::Done) {
+        m_process.reset();
+        return nullptr;
+    }
+    return status == extractproto::Status::Ok ? view : nullptr;
+}
+
+std::optional<extractproto::Match> DocExtractor::PageReader::find(
+    std::uint32_t from, std::chrono::milliseconds budget, const std::function<bool()>& cancelled)
+{
+    if (!m_process)
+        return std::nullopt;
+    extractproto::Request request;
+    request.magic = extractproto::kFindMagic;
+    request.codePage = static_cast<std::uint32_t>(budget.count());
+    request.maxText = from;
+    extractproto::Status status = extractproto::Status::Failed;
+    extractproto::Match match;
+    std::string payload;
+    if (m_process->converse(request, {}, sizeof match, m_fileSize, kPageTime, cancelled, status, payload) != Io::Done) {
+        m_process.reset();
+        return std::nullopt;
+    }
+    if (status != extractproto::Status::Ok || payload.size() != sizeof match)
+        return std::nullopt;
+    std::memcpy(&match, payload.data(), sizeof match);
+    if (!(match.y >= 0 && match.y <= 1))
+        match.y = 0;
+    return match;
 }
 
 DocExtractor::Rendered DocExtractor::renderFile(

@@ -6,6 +6,7 @@
 // headings, justified text) are dropped too.
 
 #include "Formats.h"
+#include "PdfFile.h"
 #include "Render.h"
 
 #include "fpdf_text.h"
@@ -33,9 +34,41 @@ bool loadPdfium()
     return loaded;
 }
 
-namespace {
+std::mutex& pdfiumMutex()
+{
+    static std::mutex mutex;
+    return mutex;
+}
 
-std::mutex g_pdfium; // PDFium is not thread-safe (only tools read more than one file at once)
+PdfFile::PdfFile(Source& source, Status& status)
+{
+    const std::lock_guard lock(pdfiumMutex());
+    if (!loadPdfium() || source.size() > 0xFFFFFFFFu) { // FPDF_FILEACCESS takes a 32-bit length
+        status = Status::Unsupported;
+        return;
+    }
+    m_access.m_FileLen = static_cast<unsigned long>(source.size());
+    m_access.m_GetBlock = [](void* param, unsigned long position, unsigned char* buffer, unsigned long size) -> int {
+        return static_cast<Source*>(param)->readExact(position, buffer, size) ? 1 : 0;
+    };
+    m_access.m_Param = &source;
+    m_doc = FPDF_LoadCustomDocument(&m_access, nullptr);
+    if (m_doc) {
+        status = Status::Ok;
+        return;
+    }
+    const unsigned long error = FPDF_GetLastError();
+    status = error == FPDF_ERR_PASSWORD || error == FPDF_ERR_SECURITY ? Status::Encrypted : Status::Broken;
+}
+
+PdfFile::~PdfFile()
+{
+    const std::lock_guard lock(pdfiumMutex());
+    if (m_doc)
+        FPDF_CloseDocument(m_doc);
+}
+
+namespace {
 
 void putPage(std::u16string_view text, Writer& out)
 {
@@ -68,23 +101,12 @@ void putPage(std::u16string_view text, Writer& out)
 
 Status extractPdf(Source& source, Writer& out)
 {
-    const std::lock_guard lock(g_pdfium);
-    if (!loadPdfium())
-        return Status::Unsupported;
-    if (source.size() > 0xFFFFFFFFu)
-        return Status::Unsupported; // FPDF_FILEACCESS takes a 32-bit length
-
-    FPDF_FILEACCESS access {};
-    access.m_FileLen = static_cast<unsigned long>(source.size());
-    access.m_GetBlock = [](void* param, unsigned long position, unsigned char* buffer, unsigned long size) -> int {
-        return static_cast<Source*>(param)->readExact(position, buffer, size) ? 1 : 0;
-    };
-    access.m_Param = &source;
-    FPDF_DOCUMENT doc = FPDF_LoadCustomDocument(&access, nullptr);
-    if (!doc) {
-        const unsigned long error = FPDF_GetLastError();
-        return error == FPDF_ERR_PASSWORD || error == FPDF_ERR_SECURITY ? Status::Encrypted : Status::Broken;
-    }
+    Status status = Status::Failed;
+    const PdfFile file(source, status);
+    FPDF_DOCUMENT doc = file.doc();
+    if (!doc)
+        return status;
+    const std::lock_guard lock(pdfiumMutex());
     const int pages = FPDF_GetPageCount(doc);
     std::u16string text;
     for (int i = 0; i < pages && !out.full(); ++i) {
@@ -106,7 +128,6 @@ Status extractPdf(Source& source, Writer& out)
         }
         FPDF_ClosePage(page);
     }
-    FPDF_CloseDocument(doc);
     return Status::Ok;
 }
 
@@ -116,25 +137,14 @@ Status extractPdf(Source& source, Writer& out)
 // that part is drawn, as large as asked for.
 Status renderPdf(Source& source, std::uint32_t largest, Picture& out)
 {
-    const std::lock_guard lock(g_pdfium);
-    if (!loadPdfium())
-        return Status::Unsupported;
-    if (source.size() > 0xFFFFFFFFu)
-        return Status::Unsupported;
     largest = std::clamp<std::uint32_t>(largest, 64, 8192);
-
-    FPDF_FILEACCESS access {};
-    access.m_FileLen = static_cast<unsigned long>(source.size());
-    access.m_GetBlock = [](void* param, unsigned long position, unsigned char* buffer, unsigned long size) -> int {
-        return static_cast<Source*>(param)->readExact(position, buffer, size) ? 1 : 0;
-    };
-    access.m_Param = &source;
-    FPDF_DOCUMENT doc = FPDF_LoadCustomDocument(&access, nullptr);
-    if (!doc) {
-        const unsigned long error = FPDF_GetLastError();
-        return error == FPDF_ERR_PASSWORD || error == FPDF_ERR_SECURITY ? Status::Encrypted : Status::Broken;
-    }
-    Status status = Status::Broken;
+    Status status = Status::Failed;
+    const PdfFile file(source, status);
+    FPDF_DOCUMENT doc = file.doc();
+    if (!doc)
+        return status;
+    const std::lock_guard lock(pdfiumMutex());
+    status = Status::Broken;
     if (FPDF_PAGE page = FPDF_LoadPage(doc, 0)) {
         const double pageWidth = FPDF_GetPageWidthF(page);
         const double pageHeight = FPDF_GetPageHeightF(page);
@@ -211,7 +221,6 @@ Status renderPdf(Source& source, std::uint32_t largest, Picture& out)
         }
         FPDF_ClosePage(page);
     }
-    FPDF_CloseDocument(doc);
     return status;
 }
 

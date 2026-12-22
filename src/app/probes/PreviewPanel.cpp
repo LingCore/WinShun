@@ -168,9 +168,9 @@ void checkFileGallery(Launcher& launcher, IndexService& index, SystemCatalog& pl
     WindowFrame previewFrame(false);
     std::unique_ptr<QObject> previewObject;
     const QString previewState = temporary.filePath(u"preview-state.ini"_s); // SavedWindowSize: this run's only
-    engine->addImageProvider(u"preview"_s, filePreview.imageProvider());
+    filePreview.addImageProviders(engine);
     auto& panelPreview = *launcher.contentPane()->filePreview();
-    engine->addImageProvider(u"panepreview"_s, panelPreview.imageProvider());
+    panelPreview.addImageProviders(engine);
     filePreview.setBuiltInOnly(true);
     filePreview.setLauncherWindow(window);
     filePreview.setWindowFactory([&]() -> QQuickWindow* {

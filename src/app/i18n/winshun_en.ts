@@ -5633,6 +5633,40 @@
     </message>
 </context>
 <context>
+    <name>PdfPreview</name>
+    <message>
+        <source>PDF 的页面</source>
+        <translation>PDF pages</translation>
+    </message>
+    <message>
+        <source>第 %1 页</source>
+        <translation>Page %1</translation>
+    </message>
+    <message>
+        <source>这一页显示不了，可能已损坏或内容太复杂</source>
+        <translation>This page cannot be shown: it may be damaged or too complex</translation>
+    </message>
+    <message>
+        <source>正在读取…</source>
+        <translation>Reading…</translation>
+    </message>
+    <message>
+        <source>第 %1 / %2 页</source>
+        <translation>Page %1 of %2</translation>
+    </message>
+</context>
+<context>
+    <name>PdfTextButton</name>
+    <message>
+        <source>只看文字，可以选中和复制</source>
+        <translation>Text only, to select and copy</translation>
+    </message>
+    <message>
+        <source>按原样显示</source>
+        <translation>Show the pages</translation>
+    </message>
+</context>
+<context>
     <name>PluginCard</name>
     <message>
         <source>关键字（多个用空格分开）；快捷键在任何地方按下就直接开始，点它到插件的设置里改</source>
@@ -18283,6 +18317,45 @@ Run it with normal rights to preview this file</translation>
     <message>
         <source>里面的文件</source>
         <translation>Inside</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n 页</source>
+        <translation>
+            <numerusform>%n page</numerusform>
+            <numerusform>%n pages</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>这份 PDF 太大（超过 64 MB），没有读取里面的文字</source>
+        <translation>This PDF is too large (over 64 MB) for its text to be read</translation>
+    </message>
+    <message>
+        <source>这份 PDF 里没有可以复制的文字，多半是扫描的图片</source>
+        <translation>There is no text to copy in this PDF: most likely it is a scan</translation>
+    </message>
+    <message>
+        <source>没能读出这份 PDF 里的文字</source>
+        <translation>The text of this PDF could not be read</translation>
+    </message>
+    <message>
+        <source>预览</source>
+        <translation>Preview</translation>
+    </message>
+    <message>
+        <source>读取 PDF 的后台程序没能启动，稍后再试；一直这样，请重启 Win顺</source>
+        <translation>The background program that reads PDFs did not start. Try again in a moment; if it keeps happening, restart WinShun</translation>
+    </message>
+    <message>
+        <source>加了密码，要用 PDF 阅读器打开并输入密码才能看</source>
+        <translation>Password-protected: open it in a PDF reader and enter the password</translation>
+    </message>
+    <message>
+        <source>没能读出来：文件可能正被别的程序占用，或者内容太复杂</source>
+        <translation>It could not be read: another program may be using it, or it is too complex</translation>
+    </message>
+    <message>
+        <source>读不出来：文件已损坏，或者不是真正的 PDF</source>
+        <translation>It cannot be read: the file is damaged, or not really a PDF</translation>
     </message>
     <message>
         <source>%1，%2</source>

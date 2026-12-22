@@ -22,6 +22,7 @@
 
 #include "ArchiveRows.h"
 #include "MarkdownPreview.h"
+#include "PdfPageModel.h"
 #include "PictureFile.h"
 #include "PreviewPlacement.h"
 #include "Unc.h"
@@ -32,6 +33,7 @@
 #include <optional>
 #include <vector>
 
+class QQmlEngine;
 class QQuickItem;
 class QScreen;
 class QWindow;
@@ -51,7 +53,8 @@ enum class Engine;
 // 自动), else Win顺's own window (PreviewWindow.qml): a picture (Windows
 // Imaging Component decodes it, any format Windows reads), a video or a
 // sound (played by Windows' media engine, VideoView), the start of a text file (decoded as the content search decodes), a document through
-// the preview handler Explorer's preview pane uses (PreviewHost), else a
+// the preview handler Explorer's preview pane uses (PreviewHost), a PDF none
+// of those shows drawn page by page here (PdfPageModel, GitHub #813), else a
 // large thumbnail and what is known of the file; a folder, its icon and
 // what it holds.
 //
@@ -134,11 +137,17 @@ class FilePreview : public QObject {
     Q_PROPERTY(QString archivePictureName READ archivePictureName NOTIFY archivePictureChanged FINAL)
     Q_PROPERTY(QString archivePictureUrl READ archivePictureUrl NOTIFY archivePictureChanged FINAL)
     Q_PROPERTY(QString archivePictureNote READ archivePictureNote NOTIFY archivePictureChanged FINAL)
+    // Pages (GitHub #813): a PDF's, laid out for PdfPreview.qml. `paged`: it is
+    // one shown so, or its text in place of them (togglePages).
+    Q_PROPERTY(ws::PdfPageModel* pages READ pages CONSTANT FINAL)
+    Q_PROPERTY(bool paged READ paged NOTIFY contentChanged FINAL)
+    // Text: the row the view begins at (the page its user was at); -1: the first.
+    Q_PROPERTY(int startRow READ startRow NOTIFY contentChanged FINAL)
 
 public:
     // Audio: played as a Video is, its cover (imageUrl, if it has one) and
     // its title, artist and album (facts) where a video's picture would be.
-    enum Kind { Loading, Picture, Text, Handler, Facts, Message, Video, Archive, Audio };
+    enum Kind { Loading, Picture, Text, Handler, Facts, Message, Video, Archive, Audio, Pages };
     Q_ENUM(Kind)
     enum ScrollAction { LineDown, LineUp, PageDown, PageUp, LineLeft, LineRight, Top, Bottom };
     Q_ENUM(ScrollAction)
@@ -264,10 +273,13 @@ public:
     Q_INVOKABLE void copySelection() const; // to the clipboard; nothing picked: nothing
     Q_INVOKABLE bool copyAllText() const; // all loaded text/Markdown to the clipboard (GitHub #755)
     Q_INVOKABLE bool selectAll(); // selects all loaded text/Markdown (GitHub #755)
-    bool canScroll() const { return m_open && (m_kind == Handler || m_kind == Text || m_kind == Archive || m_kind == Picture); }
-    bool canZoom() const { return m_open && m_kind == Picture; }
+    bool canScroll() const
+    {
+        return m_open && (m_kind == Handler || m_kind == Text || m_kind == Archive || m_kind == Picture || m_kind == Pages);
+    }
+    bool canZoom() const { return m_open && (m_kind == Picture || m_kind == Pages); }
     Q_INVOKABLE bool scroll(ScrollAction action); // scroll/page preview content without taking focus (#795)
-    Q_INVOKABLE bool zoom(ZoomAction action); // zoom previewed picture (#795)
+    Q_INVOKABLE bool zoom(ZoomAction action); // zoom previewed picture or pages (#795)
     Q_INVOKABLE void markTextInteracted() { m_textInteracted = true; }
     Q_INVOKABLE void setPointerInText(bool inside) { m_pointerInText = inside; }
     Q_INVOKABLE bool textInteracted() const { return m_textInteracted || m_pointerInText || hasSelection(); }
@@ -316,6 +328,12 @@ public:
     Q_INVOKABLE void openArchivePicture(int picture);
     Q_INVOKABLE void closeArchivePicture();
     Q_INVOKABLE void stepArchivePicture(int delta);
+    PdfPageModel* pages() { return &m_pages; }
+    bool paged() const { return m_kind == Pages || m_pagesAsText; }
+    int startRow() const { return m_startRow; }
+    // A PDF's text instead of its pages (to pick and copy), from the page it
+    // is at; or its pages again, at that one. For as long as it is the file shown.
+    Q_INVOKABLE void togglePages();
     QStringList facts() const { return m_facts; }
     QString message() const { return m_message; }
     bool slow() const { return m_slow; }
@@ -353,8 +371,10 @@ public:
     // Where a handler draws on the screen now (physical), if one does.
     std::optional<QRect> handlerRect() const;
 
-    // "image://preview/<n>": the picture, or the thumbnail, of the file shown.
-    QQuickImageProvider* imageProvider();
+    // Gives `engine` its pictures, "image://<scheme>/<n>" (the picture, or the
+    // thumbnail, of the file shown) and "image://<scheme>-pages/…" (a PDF's
+    // pages), in place of another preview's by that name.
+    void addImageProviders(QQmlEngine* engine);
 
     // For the checks: called on the reading thread with each file's path
     // before it is read (one that does not return is a place that does not
@@ -374,7 +394,7 @@ signals:
     void selectionChanged(); // text picked, or none any more (hasSelection)
     void selectAllRequested(); // PreviewBody selects every row or the rendered Markdown (GitHub #755)
     void scrollRequested(int action); // PreviewBody scrolls/pages text, Markdown, archive or zoomed picture (#795)
-    void zoomRequested(int action); // PreviewBody zooms picture (#795)
+    void zoomRequested(int action); // PreviewBody zooms picture or pages (#795)
     void closedByUser();
     void openRequested(const QString& path); // 打开: the launcher opens it, as Enter would
     void spotChosen(const QPointF& spot); // its user moved 空格预览's window there
@@ -399,6 +419,9 @@ private:
     bool screenRect(QQuickItem* item, int* left, int* top, int* right, int* bottom) const; // physical
     void showExternal(const Item& item);
     void setWaiting(bool slow, bool stalled = false);
+    static QString openPages(Loaded& loaded, const std::wstring& path, const QStringList& words, int at, qreal width, qreal dpr,
+        const std::function<bool()>& stale); // on the reading thread
+    void closePages();
     Lane* laneForNext();
 
     std::function<QQuickWindow*()> m_makeWindow;
@@ -428,6 +451,13 @@ private:
     Lane* m_lane = nullptr; // the one the next file goes to
     std::unique_ptr<PreviewHost> m_host;
     std::shared_ptr<Images> m_images;
+    std::shared_ptr<PdfPageRenderer> m_pageRenderer;
+    PdfPageModel m_pages;
+    QString m_pagesTextFor; // togglePages: the file whose text is shown
+    int m_pagesAt = 0; // ... the page it was at then (from 0)
+    bool m_pagesAsText = false; // ... and it is shown now
+    bool m_keepPlace = false; // ... in the window as it is: the button stays under the pointer
+    int m_startRow = -1;
 
     struct PendingFailure {
         int step = 0;

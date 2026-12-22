@@ -8,7 +8,8 @@ import WinShun
 // (VideoPreview), the start of a text
 // file, the files inside an archive, a document through the handler
 // Explorer's preview pane uses (a
-// window of its own over the content area, see PreviewHost), or a large
+// window of its own over the content area, see PreviewHost), a PDF's pages
+// where there is none (PdfPreview), or a large
 // thumbnail and what is known about the file. In the preview's own window
 // (PreviewWindow.qml) and in the search panel's 预览 tab (ContentPreviewView,
 // GitHub #224), the same.
@@ -260,10 +261,13 @@ Item {
             target: body.preview
             function onContentChanged() {
                 lines.pick(0, 0, 0, 0)
-                // The first line with a word searched for in it, in sight.
-                const row = body.preview.firstMarkRow
+                // The page of a PDF that was being looked at (togglePages);
+                // else the first line with a word searched for in it, in sight.
+                const start = body.preview.startRow
+                const row = start > 0 ? start : body.preview.firstMarkRow
                 if (lines.shown && row > 0)
-                    Qt.callLater(() => lines.positionViewAtIndex(Math.min(row, lines.count - 1), ListView.Center))
+                    Qt.callLater(() => lines.positionViewAtIndex(Math.min(row, lines.count - 1),
+                                                                 start > 0 ? ListView.Beginning : ListView.Center))
             }
             function onSelectAllRequested() {
                 if (lines.shown && lines.count > 0) {
@@ -1122,6 +1126,24 @@ Item {
         onHeightChanged: if (shown) body.preview.setHandlerArea(handlerArea)
     }
 
+    // A PDF's pages.
+    PdfPreview {
+        id: pdf
+        anchors.fill: parent
+        preview: body.preview
+        dpr: body.dpr
+
+        Connections {
+            target: pdf.shown ? body.preview : null
+            function onScrollRequested(action) {
+                if (action === FilePreview.LineLeft || action === FilePreview.LineRight)
+                    pdf.view.moveBy((action === FilePreview.LineLeft ? -1 : 1) * Math.max(40, Math.round(pdf.width * 0.15)), 0)
+                else
+                    body.scrollList(pdf.view, action, Math.max(40, Math.round(pdf.height * 0.12)))
+            }
+        }
+    }
+
     // A video, played by Windows, its controls under it.
     VideoPreview {
         anchors.fill: parent
@@ -1165,6 +1187,7 @@ Item {
         }
         Grid {
             id: factsTable
+            property real labels: 0 // the widest of them, which a narrow window's values leave room for
             anchors.horizontalCenter: parent.horizontalCenter
             visible: !facts.opening
             columns: 2
@@ -1181,11 +1204,13 @@ Item {
                     color: index % 2 === 0 ? Theme.subtext : Theme.text
                     font.pixelSize: Theme.uiBody
                     horizontalAlignment: index % 2 === 0 ? Text.AlignRight : Text.AlignLeft
-                    width: index % 2 === 0 ? implicitWidth : Math.min(implicitWidth, facts.width - 120)
+                    width: index % 2 === 0 ? implicitWidth
+                         : Math.min(implicitWidth, facts.width - Math.max(120, factsTable.labels + factsTable.columnSpacing))
+                    Component.onCompleted: if (index % 2 === 0) factsTable.labels = Math.max(factsTable.labels, implicitWidth)
                     // A long value (a deep folder, the note on a downloaded
                     // file) goes on over a line or two, not cut off.
                     wrapMode: index % 2 === 0 ? Text.NoWrap : Text.WrapAtWordBoundaryOrAnywhere
-                    maximumLineCount: 3
+                    maximumLineCount: 4
                     elide: Text.ElideRight
                 }
             }

@@ -14,6 +14,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stop_token>
 #include <string>
 #include <thread>
@@ -35,6 +36,8 @@ namespace ws {
 // Failed (and the process is replaced); one that could not be tried (no
 // extractor could be started, or `cancelled` said stop) as `retry`.
 class DocExtractor {
+    struct Process;
+
 public:
     enum class Priority { Background, Normal };
     // `alone`: documents of at least this many bytes are read one at a time
@@ -110,12 +113,46 @@ public:
         bool large = false;
     };
     TableResult extractTableFile(std::wstring_view path, std::int64_t maxBytes, const std::function<bool()>& cancelled);
+
+    // A PDF open in a process of its own while its pages are looked at (the
+    // preview, GitHub #813), until this is gone. Used by one thread at a time.
+    // `words` are marked on the pages.
+    class PageReader {
+    public:
+        ~PageReader(); // ends the process, and so lets go of the file
+        PageReader(const PageReader&) = delete;
+        PageReader& operator=(const PageReader&) = delete;
+        const std::vector<extractproto::PageSize>& sizes() const { return m_sizes; }
+        // False once a page crashed it, took too long, or was cancelled: open another.
+        bool alive() const { return m_process != nullptr; }
+        // Part of a page: part.partWidth * part.partHeight * 4 bytes (BGRA,
+        // opaque, top row first), drawn where they are read from. Null: that
+        // page cannot be drawn (or see alive()).
+        std::shared_ptr<const void> draw(const extractproto::PagePart& part, const std::function<bool()>& cancelled);
+        // The first of the words from page `from` on, looked for `budget` long at the most.
+        std::optional<extractproto::Match> find(
+            std::uint32_t from, std::chrono::milliseconds budget, const std::function<bool()>& cancelled);
+
+    private:
+        friend class DocExtractor;
+        PageReader() = default;
+        std::unique_ptr<Process> m_process;
+        std::uint64_t m_fileSize = 0;
+        std::vector<extractproto::PageSize> m_sizes;
+    };
+    struct Opened {
+        extractproto::Status status = extractproto::Status::Failed;
+        std::unique_ptr<PageReader> reader; // when Ok
+        bool retry = false;
+    };
+    // As extractFile for what cannot be opened or is not on this computer.
+    Opened openPages(std::wstring_view path, const std::vector<std::u16string>& words, const std::function<bool()>& cancelled);
+
     void closeIdle(); // ends the extractor processes not reading now
 
     static std::wstring programPath(); // WinShunExtract.exe, next to this program
 
 private:
-    struct Process;
     std::unique_ptr<Process> start();
     // One request and its answer. False: no answer (`retry`: not tried, or
     // cancelled); the process that was asked is ended then, and after an

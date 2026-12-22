@@ -1769,9 +1769,9 @@ bool App::createWindow()
     m_qml->addImageProvider(u"fileicon"_s, new FileIconProvider); // engine takes ownership
     m_qml->addImageProvider(u"thumbnail"_s, new ThumbnailProvider); // result rows' pictures, videos, PDFs
     m_qml->addImageProvider(u"clipthumb"_s, new ClipThumbnailProvider); // clipboard rows' pictures
-    m_qml->addImageProvider(u"preview"_s, m_preview->imageProvider()); // the picture in the preview (Alt+P)
-    m_qml->addImageProvider(u"panepreview"_s, m_launcher->contentPane()->filePreview()->imageProvider()); // the search panel's 预览 tab
-    m_qml->addImageProvider(u"clippreview"_s, m_clipboard->filePreview()->imageProvider()); // a copied file, beside the clipboard's list
+    m_preview->addImageProviders(m_qml.get()); // the picture in the preview (Alt+P)
+    m_launcher->contentPane()->filePreview()->addImageProviders(m_qml.get()); // the search panel's 预览 tab
+    m_clipboard->filePreview()->addImageProviders(m_qml.get()); // a copied file, beside the clipboard's list
     m_placement = std::make_unique<Placement>(Settings::dataDir() + u"\\state.ini"_s, u"Launcher"_s);
     m_placement->setAnimated(m_settings.openAnimation); // 弹出动画 (applySettings came before it)
     m_frame = std::make_unique<WindowFrame>(false);
@@ -2046,8 +2046,7 @@ QQuickWindow* App::createPreviewWindow()
 QQuickWindow* App::createQuickLookWindow()
 {
     // Its pictures from the preview there is now (turned off and on, a new one).
-    m_qml->removeImageProvider(u"quicklook"_s);
-    m_qml->addImageProvider(u"quicklook"_s, m_quickLook->preview()->imageProvider());
+    m_quickLook->preview()->addImageProviders(m_qml.get());
     return makePreviewWindow(*m_quickLook->preview(), m_quickLook.get(), m_quickLookFrame, u"QuickLook"_s);
 }
 

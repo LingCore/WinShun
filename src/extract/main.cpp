@@ -9,7 +9,8 @@
 //
 // Requests and answers go over the pipe (Protocol.h), one at a time, until
 // WinShun closes it. Besides text and pictures it lists what is inside an
-// archive and takes one member out of it (ArchiveList.h), for the preview.
+// archive and takes one member out of it (ArchiveList.h), for the preview,
+// and draws the pages of a PDF it keeps open (PdfPages.h).
 //
 //   WinShunExtract.exe --thumbnails <handle>
 //
@@ -19,6 +20,7 @@
 #include "ArchiveList.h"
 #include "DocText.h"
 #include "Extract.h"
+#include "PdfPages.h"
 #include "Protocol.h"
 #include "Render.h"
 #include "TableProtocol.h"
@@ -27,8 +29,11 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cwchar>
+#include <memory>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -58,6 +63,38 @@ bool writeExact(HANDLE pipe, const void* buffer, std::size_t n)
     return true;
 }
 
+// The PDF whose pages are looked at (kPagesMagic), and the file it is read from.
+struct OpenPdf {
+    OpenPdf(HANDLE handle, std::uint64_t size)
+        : file(handle)
+        , source(handle, size)
+    {
+    }
+    ~OpenPdf()
+    {
+        pages.reset();
+        ::CloseHandle(file);
+    }
+    HANDLE file;
+    ws::extract::HandleSource source;
+    std::unique_ptr<ws::extract::PdfPages> pages;
+};
+
+// Part of a page into the section sent with the request.
+ws::extractproto::Status drawPart(OpenPdf* pdf, const ws::extractproto::PagePart& part, HANDLE section, std::uint64_t bytes)
+{
+    using ws::extractproto::Status;
+    const std::uint64_t needed = std::uint64_t {part.partWidth} * part.partHeight * 4;
+    if (!pdf || needed == 0 || needed > bytes)
+        return Status::Unsupported;
+    void* const pixels = ::MapViewOfFile(section, FILE_MAP_WRITE, 0, 0, static_cast<SIZE_T>(needed));
+    if (!pixels)
+        return Status::Unsupported;
+    const bool drawn = pdf->pages->draw(part, static_cast<unsigned char*>(pixels));
+    ::UnmapViewOfFile(pixels);
+    return drawn ? Status::Ok : Status::Broken;
+}
+
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int)
@@ -82,15 +119,71 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int)
     if (!writeExact(pipe, &ready, sizeof ready))
         return 0;
 
+    std::unique_ptr<OpenPdf> pdf;
     for (;;) {
         ws::extractproto::Request request;
         if (!readExact(pipe, &request, sizeof request))
             return 0; // WinShun closed the pipe
         if (request.magic != ws::extractproto::kRequestMagic && request.magic != ws::extractproto::kRenderMagic
             && request.magic != ws::extractproto::kListMagic && request.magic != ws::extractproto::kTableMagic
-            && request.magic != ws::extractproto::kMemberMagic)
+            && request.magic != ws::extractproto::kMemberMagic && request.magic != ws::extractproto::kPagesMagic
+            && request.magic != ws::extractproto::kDrawMagic && request.magic != ws::extractproto::kFindMagic)
             return 3;
         const auto file = reinterpret_cast<HANDLE>(static_cast<std::uintptr_t>(request.file));
+        const auto answer = [pipe](ws::extractproto::Status status, const void* payload, std::size_t bytes) {
+            ws::extractproto::ResponseHeader header;
+            header.status = status;
+            header.payloadBytes = bytes;
+            return writeExact(pipe, &header, sizeof header) && writeExact(pipe, payload, bytes);
+        };
+        if (request.magic == ws::extractproto::kPagesMagic) { // a PDF opened for its pages
+            pdf.reset();
+            ws::extractproto::WordsHeader sent;
+            if (!readExact(pipe, &sent, sizeof sent) || sent.bytes > ws::extractproto::kMaxWords || sent.bytes % 2 != 0)
+                return 3;
+            std::u16string text(sent.bytes / 2, u'\0');
+            if (sent.bytes > 0 && !readExact(pipe, text.data(), sent.bytes))
+                return 0;
+            std::vector<std::u16string> words;
+            for (std::size_t at = 0; at < text.size();) {
+                const std::size_t end = std::min(text.find(u'\0', at), text.size());
+                words.push_back(text.substr(at, end - at));
+                at = end + 1;
+            }
+            auto opened = std::make_unique<OpenPdf>(file, request.fileSize);
+            ws::extractproto::Status status = ws::extractproto::Status::Broken;
+            opened->pages = ws::extract::PdfPages::open(opened->source, std::move(words), status);
+            if (!opened->pages) {
+                if (!answer(status, nullptr, 0))
+                    return 0;
+                continue;
+            }
+            pdf = std::move(opened);
+            const auto& sizes = pdf->pages->sizes();
+            if (!answer(status, sizes.data(), sizes.size() * sizeof sizes[0]))
+                return 0;
+            continue;
+        }
+        if (request.magic == ws::extractproto::kDrawMagic) { // part of a page of it
+            ws::extractproto::PagePart part;
+            if (!readExact(pipe, &part, sizeof part))
+                return 0;
+            const ws::extractproto::Status status = drawPart(pdf.get(), part, file, request.fileSize);
+            ::CloseHandle(file);
+            if (!answer(status, nullptr, 0))
+                return 0;
+            continue;
+        }
+        if (request.magic == ws::extractproto::kFindMagic) { // where the words begin in it
+            if (!pdf)
+                return 3;
+            const ws::extractproto::Match match
+                = pdf->pages->find(static_cast<std::uint32_t>(std::min<std::uint64_t>(request.maxText, ws::extractproto::kMaxPages)),
+                    std::chrono::milliseconds(request.codePage));
+            if (!answer(ws::extractproto::Status::Ok, &match, sizeof match))
+                return 0;
+            continue;
+        }
         if (request.magic == ws::extractproto::kMemberMagic) { // one member of an archive
             ws::extractproto::MemberPath named;
             if (!readExact(pipe, &named, sizeof named) || named.bytes > ws::extractproto::kMaxMemberPath)

@@ -155,7 +155,7 @@ bool checkArchivePreview(QQmlEngine* engine, const QDir& output, const QString& 
 
     FilePreview look;
     look.setBuiltInOnly(true);
-    engine->addImageProvider(u"preview"_s, look.imageProvider());
+    look.addImageProviders(engine);
     WindowFrame frame(false);
     QQmlComponent component(engine, u"WinShun"_s, u"PreviewWindow"_s);
     std::unique_ptr<QObject> root(component.createWithInitialProperties({

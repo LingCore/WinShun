@@ -109,6 +109,7 @@ COLOUR_FILES = {
     "src/app/qml/DonateCard.qml": "a pixel drawing",
     "src/app/qml/DonateDialog.qml": "a pixel drawing",
     "src/app/qml/HealthPage.qml": "the chart's series",
+    "src/app/qml/PdfPreview.qml": "the paper a document is shown on",
     "src/app/qml/PreviewBody.qml": "the paper a document is shown on",
     "src/app/qml/ThemeCard.qml": "pictures of the other themes",
     "src/capture-plugin/qml/AnnotateObjects.qml": "marks over any picture",

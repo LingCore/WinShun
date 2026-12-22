@@ -5644,6 +5644,40 @@
     </message>
 </context>
 <context>
+    <name>PdfPreview</name>
+    <message>
+        <source>PDF 的页面</source>
+        <translation>Страницы PDF</translation>
+    </message>
+    <message>
+        <source>第 %1 页</source>
+        <translation>Страница %1</translation>
+    </message>
+    <message>
+        <source>这一页显示不了，可能已损坏或内容太复杂</source>
+        <translation>Эту страницу нельзя показать: возможно, она повреждена или слишком сложная</translation>
+    </message>
+    <message>
+        <source>正在读取…</source>
+        <translation>Чтение…</translation>
+    </message>
+    <message>
+        <source>第 %1 / %2 页</source>
+        <translation>Страница %1 из %2</translation>
+    </message>
+</context>
+<context>
+    <name>PdfTextButton</name>
+    <message>
+        <source>只看文字，可以选中和复制</source>
+        <translation>Только текст: можно выделять и копировать</translation>
+    </message>
+    <message>
+        <source>按原样显示</source>
+        <translation>Показать страницы</translation>
+    </message>
+</context>
+<context>
     <name>PluginCard</name>
     <message>
         <source>关键字（多个用空格分开）；快捷键在任何地方按下就直接开始，点它到插件的设置里改</source>
@@ -18370,6 +18404,46 @@
     <message>
         <source>里面的文件</source>
         <translation>Внутри</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n 页</source>
+        <translation>
+            <numerusform>%n страница</numerusform>
+            <numerusform>%n страницы</numerusform>
+            <numerusform>%n страниц</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>这份 PDF 太大（超过 64 MB），没有读取里面的文字</source>
+        <translation>PDF слишком большой (более 64 МБ), текст из него не прочитан</translation>
+    </message>
+    <message>
+        <source>这份 PDF 里没有可以复制的文字，多半是扫描的图片</source>
+        <translation>В этом PDF нет текста, который можно скопировать: скорее всего, это скан</translation>
+    </message>
+    <message>
+        <source>没能读出这份 PDF 里的文字</source>
+        <translation>Не удалось прочитать текст этого PDF</translation>
+    </message>
+    <message>
+        <source>预览</source>
+        <translation>Просмотр</translation>
+    </message>
+    <message>
+        <source>读取 PDF 的后台程序没能启动，稍后再试；一直这样，请重启 Win顺</source>
+        <translation>Фоновая программа, читающая PDF, не запустилась. Попробуйте чуть позже; если это повторяется, перезапустите WinShun</translation>
+    </message>
+    <message>
+        <source>加了密码，要用 PDF 阅读器打开并输入密码才能看</source>
+        <translation>Защищён паролем: откройте файл и введите пароль</translation>
+    </message>
+    <message>
+        <source>没能读出来：文件可能正被别的程序占用，或者内容太复杂</source>
+        <translation>Не прочитан: занят другой программой или слишком сложный</translation>
+    </message>
+    <message>
+        <source>读不出来：文件已损坏，或者不是真正的 PDF</source>
+        <translation>Прочитать нельзя: файл повреждён или на самом деле не PDF</translation>
     </message>
     <message>
         <source>%1，%2</source>

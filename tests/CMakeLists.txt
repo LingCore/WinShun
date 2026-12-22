@@ -912,6 +912,15 @@ winshun_test(tst_archivepreview
     DEFINITIONS WINSHUN_ARCHIVE_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/archives"
     DEPENDS WinShunExtract)
 
+# The pages of a PDF in the preview (GitHub #813): what the document reader
+# draws of them (WinShunExtract.exe, kept open through DocExtractor), the thread
+# that asks for it (src/app/PdfPageRenderer) and where each page is (PdfPageModel).
+winshun_test(tst_pdfpreview
+    SOURCES app/PdfPageModel.cpp app/PdfPageModel.h app/PdfPageRenderer.cpp
+    INCLUDES app
+    LIBRARIES wscore Qt6::Quick
+    DEPENDS WinShunExtract)
+
 # winshun.bookmarks (src/bookmarks-plugin/Bookmarks), built in again: reading
 # Bookmarks files, the folder text, percent-decoding, matching, scoring,
 # the 50-row cap and the "nothing found" rows.

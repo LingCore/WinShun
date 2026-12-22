@@ -165,7 +165,8 @@ bool QuickLook::hasTextPicked() const
 bool QuickLook::holdsFile() const
 {
     const FilePreview::Kind kind = m_preview->kind();
-    return m_preview->isOpen() && (kind == FilePreview::Video || kind == FilePreview::Audio || kind == FilePreview::Handler);
+    return m_preview->isOpen()
+        && (kind == FilePreview::Video || kind == FilePreview::Audio || kind == FilePreview::Handler || kind == FilePreview::Pages);
 }
 
 bool QuickLook::singleColumn() const
