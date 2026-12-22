@@ -9437,16 +9437,20 @@
         <translation>Ctrl+G переходит в папку файловый менеджер</translation>
     </message>
     <message>
-        <source>跳转;转到;对话框;另存为;打开文件;资源管理器;Total Commander;Directory Opus;jump</source>
-        <translation>переход;перейти;диалоговое окно;сохранить как;открыть файл;проводник;Total Commander;Directory Opus;jump</translation>
+        <source>跳转;转到;对话框;另存为;打开文件;资源管理器;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles;jump</source>
+        <translation>переход;перейти;диалоговое окно;сохранить как;открыть файл;проводник;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles;jump</translation>
+    </message>
+    <message>
+        <source>支持资源管理器、Total Commander、Directory Opus、XYplorer、Pulse、OneCommander、Arke（0.11 及以上）、Tessoa（0.22 及以上）和 Rustyfiles；开着多个窗口或标签时，连续按 Ctrl+G 依次切换</source>
+        <translation>Работает с Проводником, Total Commander, Directory Opus, XYplorer, Pulse, OneCommander, Arke (0.11+), Tessoa (0.22+) и Rustyfiles; повторное нажатие Ctrl+G переключает между открытыми окнами и вкладками</translation>
     </message>
     <message>
         <source>对话框自动转到文件管理器的文件夹</source>
         <translation>Диалоговые окна автоматически переходят в папку файловый менеджер</translation>
     </message>
     <message>
-        <source>自动跳转;跟随;对话框;另存为;资源管理器</source>
-        <translation>авто-переход;следование;диалоговое окно;сохранить как;проводник</translation>
+        <source>自动跳转;跟随;对话框;另存为;资源管理器;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles</source>
+        <translation>авто-переход;следование;диалоговое окно;сохранить как;проводник;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles</translation>
     </message>
     <message>
         <source>什么时候转</source>
@@ -10850,12 +10854,36 @@
         <translation>Синхронизирует избранное, настройки (горячие клавиши и внешний вид) и опции плагинов. Не синхронизируется: диски и папки, которые индексируются, прокси-сервер, размер интерфейса, история буфера обмена, установленные плагины и их состояние, а также собственные настройки плагина скриншота. Перед тем как изменения с другой компьютера будут объединены, настройки этой компьютера сохраняются в резервную копию в папке данных.</translation>
     </message>
     <message>
-        <source>同步;多台电脑;公司电脑;家里;换电脑;云;sync</source>
-        <translation>sync;компьютеры;офис;дом;новый ПК;облако</translation>
+        <source>云备份（WebDAV / GitHub）</source>
+        <translation>Облачная копия (WebDAV / GitHub)</translation>
     </message>
     <message>
-        <source>几台电脑的收藏和设置保持一致，改一台，另一台几分钟内跟着变</source>
-        <translation>Держит избранное и настройки одинаковыми на ваших компьютерах: измените один, и остальные обновятся в течение нескольких минут</translation>
+        <source>云备份;WebDAV;坚果云;Nextcloud;NAS;alist;GitHub;云端;备份;同步;cloud;backup;sync</source>
+        <translation>облачная копия;WebDAV;Nutstore;Nextcloud;NAS;alist;GitHub;облако;резервная копия;синхронизация;cloud;backup;sync</translation>
+    </message>
+    <message>
+        <source>安装官方“云备份”插件，可将设置和收藏自动备份并同步到 WebDAV（坚果云、NAS 等）或 GitHub 私有仓库</source>
+        <translation>Установите официальный плагин «Облачная копия», чтобы автоматически сохранять и синхронизировать настройки и избранное через WebDAV или приватный репозиторий GitHub</translation>
+    </message>
+    <message>
+        <source>“云备份”插件未开启：在插件卡片上打开并填好 WebDAV 或 GitHub 私有仓库地址即可使用</source>
+        <translation>Плагин «Облачная копия» выключен: включите его на карточке плагина и укажите адрес WebDAV или приватного репозитория GitHub</translation>
+    </message>
+    <message>
+        <source>已配置 WebDAV / GitHub：在“云备份”插件卡片上可查看状态、立即备份或修改地址</source>
+        <translation>WebDAV / GitHub настроен: откройте карточку плагина «Облачная копия», чтобы проверить статус, сделать копию или изменить адрес</translation>
+    </message>
+    <message>
+        <source>已安装“云备份”插件：填上 WebDAV（坚果云、NAS 等）或 GitHub 私有仓库地址即可使用</source>
+        <translation>Плагин «Облачная копия» установлен: укажите адрес WebDAV или приватного репозитория GitHub на его карточке</translation>
+    </message>
+    <message>
+        <source>同步;多台电脑;公司电脑;家里;换电脑;云;WebDAV;GitHub;坚果云;云备份;sync;cloud</source>
+        <translation>sync;компьютеры;офис;дом;новый ПК;облако;WebDAV;GitHub;облачная копия</translation>
+    </message>
+    <message>
+        <source>几台电脑的收藏和设置保持一致，改一台，另一台几分钟内跟着变；可用同步盘文件夹，或通过上方“云备份”插件走 WebDAV / GitHub</source>
+        <translation>Синхронизирует избранное и настройки между компьютерами за несколько минут через синхронизируемую папку или WebDAV / GitHub с помощью плагина «Облачная копия» выше</translation>
     </message>
     <message>
         <source>没有同步成功：%1</source>
@@ -13642,8 +13670,8 @@
         <translation>Не более одного раза в день отправляется односторонний хеш идентификатора компьютера (невозможно восстановить), версия и версия Windows.</translation>
     </message>
     <message>
-        <source>选同步盘里的文件夹（OneDrive、坚果云，或用 alist、RaiDrive 挂载的 WebDAV 盘），备份就跟着同步到云上。</source>
-        <translation>Выберите папку для синхронизации (OneDrive, Nutstore или диск WebDAV, смонтированный с помощью alist или RaiDrive); резервные копии также будут синхронизироваться в облако.</translation>
+        <source>选同步盘里的文件夹（OneDrive、坚果云等），备份会跟着同步到云上；要直连 WebDAV 或 GitHub 私有仓库，请用下方的“云备份”插件。</source>
+        <translation>Выберите папку на синхронизируемом диске (OneDrive и т. п.), чтобы копии уходили в облако; для прямого подключения к WebDAV или GitHub используйте плагин «Облачная копия» ниже.</translation>
     </message>
     <message>
         <source>双击;连按;呼出;剪切板;自定义;double tap;double ctrl;double alt;double shift;caps lock</source>

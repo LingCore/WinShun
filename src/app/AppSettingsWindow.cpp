@@ -512,6 +512,7 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
         // What the app tells the editor as it changes, from now on (hidden or not):
         // where it stands now.
         updateScreenshotPlugin();
+        updateCloudBackupPlugin();
         applyHotkey(); // shows whether the current hotkey works
         applyClipboardHotkeys(); // ... and where Win+V stands
         applyTaskbarHotkeys(); // ... and Win+S

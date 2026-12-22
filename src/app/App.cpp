@@ -2658,13 +2658,16 @@ void App::applySettings(bool initial)
         m_backup->setKeep(m_settings.backupKeep);
         m_backup->setFolder(m_settings.backupFolder);
     }
+    if (pluginsListChanged)
+        updateCloudBackupPlugin();
     if (m_sync
         && (pluginsListChanged
             || changed([](const Settings& s) { return std::tie(s.settingsSync, s.backupFolder, s.settingsSyncFavorites); }))) {
         // Besides the backup folder, settings sync can go through the cloud
-        // backup plugin once it is on and has an address.
+        // backup plugin once it is installed, on and has an address.
         const PluginConfig* cloud = m_settings.plugin(u"winshun.cloudbackup");
-        const bool throughCloud = cloud && cloud->enabled && std::ranges::any_of(cloud->settings, [](const auto& setting) {
+        const bool installedAndOn = !m_pluginHost || m_pluginHost->catalog().enabled(u"winshun.cloudbackup");
+        const bool throughCloud = installedAndOn && cloud && cloud->enabled && std::ranges::any_of(cloud->settings, [](const auto& setting) {
             return (setting.first == u"webdavUrl" || setting.first == u"githubRepo") && !setting.second.trimmed().isEmpty();
         });
         m_sync->configure(m_settings.settingsSync, m_settings.backupFolder, throughCloud, m_settings.settingsSyncFavorites);

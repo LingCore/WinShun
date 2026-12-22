@@ -445,6 +445,27 @@ private slots:
         Backup::applyRestored();
         QVERIFY(QDir(Settings::dataDir() + u"/backups"_s).removeRecursively());
     }
+
+    void cloudStateDefaultsAndUpdates()
+    {
+        Backup backup;
+        QVERIFY(backup.cloud().contains(u"installed"_s));
+        QCOMPARE(backup.cloud().value(u"installed"_s, true).toBool(), false);
+        QCOMPARE(backup.cloud().value(u"enabled"_s, true).toBool(), false);
+        QCOMPARE(backup.cloud().value(u"ready"_s, true).toBool(), false);
+
+        QSignalSpy spy(&backup, &Backup::cloudChanged);
+        backup.setCloud(backup.cloud());
+        QCOMPARE(spy.count(), 0);
+
+        const QVariantMap configured {{u"installed"_s, true}, {u"enabled"_s, true}, {u"ready"_s, true}};
+        backup.setCloud(configured);
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(backup.cloud(), configured);
+
+        backup.setCloud(configured);
+        QCOMPARE(spy.count(), 1);
+    }
 };
 
 QTEST_MAIN(TestBackupService)

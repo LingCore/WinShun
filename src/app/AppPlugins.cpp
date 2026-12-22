@@ -176,6 +176,7 @@ void App::applyScreenshots()
 namespace {
 
 constexpr QStringView kScreenshotPlugin = u"winshun.capture";
+constexpr QStringView kCloudBackupPlugin = u"winshun.cloudbackup";
 
 // A picture the screenshot plugin hands over (clipboard_add_image): its
 // pixels behind a small header (writeClipboardImageFile), so neither side
@@ -284,6 +285,7 @@ void App::pluginPicturesChanged()
     shellmenu::applyPinPicture(pin && m_settings.explorerPinPicture); // Explorer's 贴到屏幕 on a picture, while enabled and something pins
     shellmenu::applyHangPicture(pin && m_settings.explorerHangPicture); // 挂到晾衣绳 under it: the same plugin's
     updateScreenshotPlugin();
+    updateCloudBackupPlugin();
 }
 
 // What the settings say of the screenshot plugin: the history's keyword (剪贴板
@@ -301,6 +303,19 @@ void App::updateScreenshotPlugin()
     }
     m_settingsEditor->setScreenshotPlugin(m_pluginHost->catalog().find(kScreenshotPlugin) != nullptr,
                                           screenshotPluginOn(), shortcuts);
+}
+
+void App::updateCloudBackupPlugin()
+{
+    if (!m_backup || !m_pluginHost)
+        return;
+    const bool installed = m_pluginHost->catalog().find(kCloudBackupPlugin) != nullptr;
+    const bool enabled = installed && m_pluginHost->catalog().enabled(kCloudBackupPlugin);
+    const PluginConfig* cloud = m_settings.plugin(kCloudBackupPlugin);
+    const bool ready = enabled && cloud && std::ranges::any_of(cloud->settings, [](const auto& setting) {
+        return (setting.first == u"webdavUrl" || setting.first == u"githubRepo") && !setting.second.trimmed().isEmpty();
+    });
+    m_backup->setCloud({{u"installed"_s, installed}, {u"enabled"_s, enabled}, {u"ready"_s, ready}});
 }
 
 // 贴到屏幕 and 编辑 go to the plugin that does them (`picture`), with the

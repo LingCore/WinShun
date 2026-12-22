@@ -91,6 +91,7 @@ Backup::Backup(QObject* parent)
     : QObject(parent)
     , m_sealing(backupsecrets::hasPassword())
     , m_problem(restoreProblem)
+    , m_cloud({{u"installed"_s, false}, {u"enabled"_s, false}, {u"ready"_s, false}})
 {
     m_timer.setSingleShot(true);
     connect(&m_timer, &QTimer::timeout, this, [this] {

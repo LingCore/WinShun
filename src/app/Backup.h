@@ -51,6 +51,9 @@ class Backup : public QObject {
     Q_PROPERTY(bool sealing READ sealing NOTIFY sealingChanged FINAL) // a backup password is set
     // 多台电脑同步, on the same part of the settings page: SettingsSync::state().
     Q_PROPERTY(QVariantMap sync READ sync NOTIFY syncChanged FINAL)
+    // Whether the official cloud backup plugin (winshun.cloudbackup) is
+    // installed, enabled and configured with a WebDAV or GitHub target.
+    Q_PROPERTY(QVariantMap cloud READ cloud NOTIFY cloudChanged FINAL)
 
 public:
     explicit Backup(QObject* parent = nullptr);
@@ -71,6 +74,14 @@ public:
             return;
         m_sync = state;
         emit syncChanged();
+    }
+    QVariantMap cloud() const { return m_cloud; }
+    void setCloud(const QVariantMap& state)
+    {
+        if (state == m_cloud)
+            return;
+        m_cloud = state;
+        emit cloudChanged();
     }
 
     void soon(); // the settings changed: a backup in a minute
@@ -124,6 +135,7 @@ signals:
     void pendingChanged();
     void sealingChanged();
     void syncChanged();
+    void cloudChanged();
     void restartRequested();
     // A plugin's backup waits on the settings page: it is to be shown.
     void restoreOffered();
@@ -150,6 +162,7 @@ private:
     QString m_message;
     QVariantMap m_pending;
     QVariantMap m_sync;
+    QVariantMap m_cloud;
     QTimer m_timer;
 };
 
