@@ -16356,6 +16356,26 @@
         <translation>Сохранить всё в один файл…</translation>
     </message>
     <message>
+        <source>用 %1 比较</source>
+        <translation>Сравнить в %1</translation>
+    </message>
+    <message>
+        <source>1 先复制的</source>
+        <translation>1 скопировано раньше</translation>
+    </message>
+    <message>
+        <source>2 后复制的</source>
+        <translation>2 скопировано позже</translation>
+    </message>
+    <message>
+        <source>没能写入临时文件，无法比较，请检查磁盘空间</source>
+        <translation>Не удалось записать временные файлы для сравнения; проверьте место на диске</translation>
+    </message>
+    <message>
+        <source>%1 没能启动（错误 %2），请确认它能正常打开</source>
+        <translation>%1 не запустился (ошибка %2); проверьте, открывается ли он сам</translation>
+    </message>
+    <message>
         <source>保存到哪个文件夹</source>
         <translation>Сохранить в какую папку</translation>
     </message>

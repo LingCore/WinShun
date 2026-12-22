@@ -1,4 +1,5 @@
 #include "CommandLaunch.h"
+#include "CompareTool.h"
 #include "Favorites.h"
 
 #include <QDir>
@@ -55,6 +56,48 @@ class TestCommandLaunch : public QObject {
     Q_OBJECT
 
 private slots:
+    // GitHub #803: two clipboard entries for the user's compare program.
+    void twoTextsWrittenForAComparison()
+    {
+        QTemporaryDir dir;
+        const QString folder = dir.filePath(u"compared"_s);
+        const QStringList files = comparetool::writePair(folder, u"1 先复制的.txt"_s, u"//div[text()='每日签到']\n"_s,
+            u"2 后复制的.txt"_s, u"//button"_s);
+        QCOMPARE(files.size(), 2);
+        QCOMPARE(readAll(files[0]), QByteArray("\xEF\xBB\xBF//div[text()='每日签到']\n"));
+        QCOMPARE(readAll(files[1]), QByteArray("\xEF\xBB\xBF//button"));
+        QCOMPARE(QFileInfo(files[1]).fileName(), u"2 后复制的.txt"_s);
+        QVERIFY(files[0].startsWith(folder));
+
+        // The next one leaves what a program may still show, and takes what is old.
+        const auto age = [](const QString& path, int seconds) {
+            const HANDLE h = ::CreateFileW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(path).utf16()), FILE_WRITE_ATTRIBUTES,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+            FILETIME now {};
+            ::GetSystemTimeAsFileTime(&now);
+            ULARGE_INTEGER t {{now.dwLowDateTime, now.dwHighDateTime}};
+            t.QuadPart -= quint64(seconds) * 10'000'000;
+            const FILETIME then {t.LowPart, t.HighPart};
+            const bool set = ::SetFileTime(h, nullptr, nullptr, &then);
+            ::CloseHandle(h);
+            return set;
+        };
+        QTest::qWait(2); // the folders are named by the millisecond
+        const QStringList second = comparetool::writePair(folder, u"1.txt"_s, u"a"_s, u"2.txt"_s, u"b"_s);
+        QVERIFY(second.size() == 2 && QFile::exists(files[0]));
+        QVERIFY(age(QFileInfo(files[0]).path(), 2 * 60 * 60));
+        QTest::qWait(2);
+        QCOMPARE(comparetool::writePair(folder, u"1.txt"_s, u"a"_s, u"2.txt"_s, u"b"_s).size(), 2);
+        QVERIFY(!QFile::exists(files[0]) && QFile::exists(second[0]));
+
+        // Nowhere to write: nothing to compare.
+        QVERIFY(writeAll(dir.filePath(u"file"_s), "x"));
+        QVERIFY(comparetool::writePair(dir.filePath(u"file"_s), u"1.txt"_s, {}, u"2.txt"_s, {}).isEmpty());
+
+        QCOMPARE(comparetool::arguments({u"VS Code"_s, {}, u"--diff "_s}, u"C:/a b/1.txt"_s, u"C:/a b/2.txt"_s),
+            uR"(--diff "C:\a b\1.txt" "C:\a b\2.txt")"_s);
+    }
+
     // Typed in a folder, a terminal found among the apps opens in that folder
     // (GitHub #430): which terminal an app row is, by its program or its app id.
     void terminalOfAnAppRow()

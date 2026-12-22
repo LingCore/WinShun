@@ -7,6 +7,7 @@
 #include "QrCode.h"
 #include "ColorText.h"
 #include "Diagnostics.h"
+#include "CompareTool.h"
 #include "FileIconProvider.h"
 #include "FileText.h"
 #include "HotkeySteps.h"
@@ -90,6 +91,12 @@ bool isLocal(const QString& path)
     return path.size() >= 3 && path[1] == u':' && path[0].isLetter();
 }
 
+// Where compare() writes the two texts.
+QString compareFolder(const ClipStore& store)
+{
+    return store.folder() + u"/compared"_s;
+}
+
 } // namespace
 
 Clipboard::Clipboard(ClipStore* store, ClipboardWatcher* watcher, QObject* parent)
@@ -101,6 +108,7 @@ Clipboard::Clipboard(ClipStore* store, ClipboardWatcher* watcher, QObject* paren
     , m_dragFolder(store->folder() + u"/dragged"_s)
 {
     QDir(m_dragFolder).removeRecursively();
+    QDir(compareFolder(*store)).removeRecursively(); // the last run's comparisons
     loadHistoryState();
     m_store->setListener({
         .lost = [this] { historyChanged(); },
@@ -2182,6 +2190,37 @@ void Clipboard::saveAsFiles(int row, bool merged)
     });
 }
 
+bool Clipboard::comparable(const std::vector<const Clip*>& clips)
+{
+    return clips.size() == 2 && std::ranges::all_of(clips, [](const Clip* c) {
+        return !c->masked && (c->kind == ClipKind::Text || c->kind == ClipKind::Link || c->kind == ClipKind::Path);
+    });
+}
+
+void Clipboard::compare(int row)
+{
+    std::vector<const Clip*> clips = targets(row);
+    const std::optional<comparetool::Tool> tool = comparetool::installed();
+    if (!comparable(clips) || !tool)
+        return;
+    std::ranges::stable_sort(clips, {}, &Clip::created); // the earlier on the left, whichever was picked first
+    const auto words = [this](const Clip* c) { return c->truncated() ? m_store->payload(c->id).text : c->text; };
+    const QStringList files = comparetool::writePair(compareFolder(*m_store), tr("1 先复制的") + u".txt"_s, words(clips[0]),
+        tr("2 后复制的") + u".txt"_s, words(clips[1]));
+    if (files.isEmpty()) {
+        flash(tr("没能写入临时文件，无法比较，请检查磁盘空间"));
+        return;
+    }
+    emit focusNeeded(); // as for what opens (trigger): it may then come to the front
+    shell::StartFailure failure;
+    const win32::UniqueHandle started = shell::startUnelevated(tool->program.toStdWString(),
+        comparetool::arguments(*tool, files[0], files[1]).toStdWString(), {}, &failure);
+    qInfo().noquote() << u"Clipboard: compare with %1: %2"_s.arg(tool->name,
+        started.valid() ? u"started"_s : u"%1 failed, error %2"_s.arg(QString::fromLatin1(failure.step)).arg(failure.error));
+    if (!started.valid())
+        flash(tr("%1 没能启动（错误 %2），请确认它能正常打开").arg(tool->name).arg(failure.error));
+}
+
 void Clipboard::sendLan(int row)
 {
     if (!m_lanSendAvailable) {
@@ -2968,6 +3007,10 @@ QVariantList Clipboard::menuItems(int row) const
     if (!many && clips.front()->kind != ClipKind::Files && clips.front()->kind != ClipKind::Image
         && !clips.front()->truncated() && !clips.front()->masked)
         items.append(entry(EditText, tr("修改文字…"), m_keys.text(ClipKeyAction::Edit), u"\uE70F"_s)); // Edit
+    if (comparable(clips)) {
+        if (const std::optional<comparetool::Tool> tool = comparetool::installed())
+            items.append(entry(Compare, tr("用 %1 比较").arg(tool->name), QString(), u"ph:git-diff"_s));
+    }
     items.append(entry(SaveFiles, many ? tr("保存 %Ln 条为文件…", nullptr, n) : tr("保存为文件…"),
         m_keys.text(ClipKeyAction::SaveFiles), u"\uE74E"_s));
     items.append(entry(SendLan, m_lanSendAvailable ? tr("用局域网发送…")
@@ -3138,6 +3181,9 @@ void Clipboard::trigger(int row, int action)
         break;
     case SendLan:
         sendLan(row);
+        break;
+    case Compare:
+        compare(row);
         break;
     case PinImage: {
         const std::vector<const Clip*> clips = targets(row);

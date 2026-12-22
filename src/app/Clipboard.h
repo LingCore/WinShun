@@ -221,6 +221,7 @@ public:
         HideTab, // on a built-in category tab: put it away from the row of tabs
         SetHotkey, // 设置快捷键: the entry's own shortcut, recorded in the settings (hotkeyRequested)
         RemoveHotkey, // 去掉快捷键
+        Compare, // two texts in the user's own compare program (comparetool, GitHub #803)
         OnlySource, // 只看从这个程序复制的: the search names the entry's program ("@微信"; GitHub #598)
         ShowTab = 500, // on a tab, + the hidden tab's place (hiddenTabKeys): back into the row
         MoveToGroup = 1000, // + the group's id
@@ -707,6 +708,8 @@ private:
     // in the one shown by the file manager it was opened over (else the last
     // one); selected there afterwards.
     void saveAsFiles(int row, bool merged);
+    static bool comparable(const std::vector<const Clip*>& clips); // two entries of words, none kept from view
+    void compare(int row);
     void sendLan(int row);
     void placeFile(); // showFile's, as things are now
 
