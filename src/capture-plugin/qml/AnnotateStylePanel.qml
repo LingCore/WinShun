@@ -246,8 +246,9 @@ Item {
         Row {
             visible: panel.redact
             Repeater {
-                model: [["mosaic", qsTr("马赛克"), ""], ["blur", qsTr("模糊"), ""], ["solid", qsTr("纯色"), ""],
-                    ["smooth", qsTr("抹平"), qsTr("用四周的底色盖住，像擦掉了一样")]]
+                model: [["mosaic", qsTr("马赛克"), ""],
+                    ["blur", qsTr("模糊"), qsTr("把画面糊开，还看得出大概的颜色；密码、证件号请用马赛克或纯色")],
+                    ["solid", qsTr("纯色"), ""], ["smooth", qsTr("抹平"), qsTr("用四周的底色盖住，像擦掉了一样")]]
                 delegate: WordButton {
                     required property var modelData
                     words: modelData[1]

@@ -69,6 +69,10 @@
         <translation>Размытие</translation>
     </message>
     <message>
+        <source>把画面糊开，还看得出大概的颜色；密码、证件号请用马赛克或纯色</source>
+        <translation>Размывает картинку, цвета остаются видны; пароли и номера документов лучше закрыть мозаикой или заливкой</translation>
+    </message>
+    <message>
         <source>纯色</source>
         <translation>Сплошная заливка</translation>
     </message>

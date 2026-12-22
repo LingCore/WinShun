@@ -215,6 +215,8 @@ QJsonObject itemJson(const Item& item)
         o[u"pinned"_s] = *item.pinned;
     if (item.kind == Kind::Redact || item.seed != 0)
         o[u"seed"_s] = seedText(item.seed);
+    if (item.ofPicture)
+        o[u"ofPicture"_s] = true;
     return o;
 }
 
@@ -255,6 +257,7 @@ std::optional<Item> itemFrom(const QJsonObject& o)
     const quint64 seed = o.value(u"seed"_s).toString().toULongLong(&ok, 16);
     if (ok)
         item.seed = seed;
+    item.ofPicture = item.kind == Kind::Redact && o.value(u"ofPicture"_s).toBool();
     const qsizetype needed = isLineItem(item) || isBoxItem(item) ? 2 : 1; // a brush and a lasso: any stroke
     if (item.points.size() < needed)
         return std::nullopt;

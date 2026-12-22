@@ -447,7 +447,7 @@ private slots:
                 QVERIFY(selection.value(u"box"_s).toBool());
                 QCOMPARE(selection.value(u"handles"_s).toList().size(), 8);
                 if (kind == Kind::Redact)
-                    QVERIFY(item->seed != 0);
+                    QVERIFY(item->seed != 0 && item->ofPicture);
                 break;
             case Kind::Arrow:
             case Kind::Line:
@@ -1158,6 +1158,7 @@ private slots:
         click(m, onFirst);
         QCOMPARE(m.itemCount(), 1);
         QCOMPARE(annot::redactModeName(m.document().items[0].style.redact), mode);
+        QVERIFY(!m.document().items[0].ofPicture); // words are hidden without a trace, Blur too (#814)
         const QPoint inCrop = line.topLeft() - selection.topLeft();
         QCOMPARE(wordsLeft(m.composed(), line, inCrop), 0);
         // Another kind on the hidden line: changed, still hidden.
@@ -1262,6 +1263,7 @@ private slots:
         QCOMPARE(item.style.redact, RedactMode::Solid);
         QCOMPARE(item.style.color, 0xff112233u);
         QCOMPARE(item.style.shape, RedactShape::Box); // a brush has no place on a line
+        QVERIFY(!item.ofPicture); // nor has a blur of the picture on a phone number (#814)
         QVERIFY(QRect(50, 60, 220, 180).contains(itemBox(item)));
         // Cropping again reads again.
         m.undo();

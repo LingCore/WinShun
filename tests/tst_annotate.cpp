@@ -11,6 +11,7 @@
 #include "AnnotationStyles.h"
 #include "EditView.h"
 #include "Geometry.h"
+#include "PictureBlur.h"
 
 #include <QElapsedTimer>
 #include <QFile>
@@ -36,6 +37,7 @@
 #include <iterator>
 #include <memory>
 #include <numbers>
+#include <numeric>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -373,8 +375,10 @@ Item randomItem(Rng& rng, const QRect& region, const QList<Series>& series)
             item.pinned = rng.range(1, 120);
         break;
     }
-    if (item.kind == Kind::Redact)
+    if (item.kind == Kind::Redact) {
         item.seed = rng.next();
+        item.ofPicture = item.seed & 1;
+    }
     return item;
 }
 
@@ -2896,6 +2900,219 @@ private slots:
                 }
             }
         }
+    }
+
+    // --- a blur of the picture itself (#814) -------------------------------------
+
+    static Item pictureBlur(const QRect& box, int strength, quint64 seed)
+    {
+        Item item = redactItem(box, RedactMode::Blur, strength, seed);
+        item.ofPicture = true;
+        return item;
+    }
+
+    static QImage blurOf(const QImage& base, const Item& item, qreal dpr = 1.0)
+    {
+        Document doc = emptyDoc(base.size());
+        addItem(doc, item);
+        return redactionPatch(base, base.rect(), closedMask(doc, base.rect()), doc.items.first(), dpr);
+    }
+
+    // The largest difference between two pixels at one place.
+    static int farthest(const QImage& a, const QImage& b)
+    {
+        int most = 0;
+        for (int y = 0; y < a.height(); ++y) {
+            for (int x = 0; x < a.width(); ++x) {
+                const QRgb p = a.pixel(x, y);
+                const QRgb q = b.pixel(x, y);
+                most = std::max({most, std::abs(qRed(p) - qRed(q)), std::abs(qGreen(p) - qGreen(q)), std::abs(qBlue(p) - qBlue(q))});
+            }
+        }
+        return most;
+    }
+
+    void pictureBlurShowsColoursNotDetail()
+    {
+        // Red on the left, blue on the right, a fine grid over both.
+        QImage base = plainImage(QSize(400, 260), qRgb(200, 40, 40));
+        QPainter painter(&base);
+        painter.fillRect(QRect(200, 0, 200, 260), QColor(40, 40, 200));
+        painter.end();
+        for (int y = 0; y < base.height(); ++y) {
+            for (int x = y % 2; x < base.width(); x += 2)
+                base.setPixel(x, y, base.pixel(x, y) & 0xff7f7f7fu);
+        }
+        for (const int strength : {3, 12, 64}) {
+            const QImage patch = blurOf(base, pictureBlur(QRect(20, 20, 360, 220), strength, 814));
+            QCOMPARE(patch.size(), QSize(360, 220));
+            QCOMPARE(patch.offset(), QPoint(20, 20));
+            const QRgb left = patch.pixel(20, 110);
+            const QRgb right = patch.pixel(340, 110);
+            QVERIFY(qRed(left) > qBlue(left) + 60 && qBlue(right) > qRed(right) + 60);
+            for (int y = 0; y < patch.height(); ++y) {
+                for (int x = 1; x < patch.width(); ++x)
+                    QVERIFY(std::abs(qRed(patch.pixel(x, y)) - qRed(patch.pixel(x - 1, y))) <= 8);
+            }
+        }
+        // Stronger spreads the edge farther; flat ground stays exactly what it was.
+        const auto edge = [&](int strength) {
+            const QImage patch = blurOf(base, pictureBlur(QRect(20, 20, 360, 220), strength, 814));
+            int between = 0;
+            for (int x = 0; x < patch.width(); ++x)
+                between += std::abs(qRed(patch.pixel(x, 110)) - qBlue(patch.pixel(x, 110))) < 60;
+            return between;
+        };
+        QVERIFY(edge(3) < edge(12) && edge(12) < edge(64));
+        for (const QRgb flat : {qRgb(255, 255, 255), qRgb(0, 0, 0), qRgb(31, 119, 200)}) {
+            const QImage plain = plainImage(QSize(300, 200), flat);
+            QCOMPARE(farthest(blurOf(plain, pictureBlur(QRect(0, 0, 300, 200), 12, 5)), plain), 0);
+        }
+    }
+
+    // Nobody can try every digit and see which one fits: with the seed unknown the weakest blur tells
+    // no more than guessing. With the seed known the same comparison names them all, so it is a real one.
+    void pictureBlurHidesDigits()
+    {
+        QFont font;
+        font.setPixelSize(24);
+        const int width = QFontMetrics(font).horizontalAdvance(u'0');
+        const QRect box(10, 10, 5 * width + 20, 40);
+        const auto picture = [&](int digit) {
+            QImage base = plainImage(QSize(box.width() + 20, 60), qRgb(255, 255, 255));
+            QPainter painter(&base);
+            painter.setFont(font);
+            painter.setPen(Qt::black);
+            painter.drawText(QPoint(20, 40), u"58%1"_s.arg(digit) + u"07"_s);
+            return base;
+        };
+        using Look = std::vector<double>;
+        const auto look = [&](int digit, quint64 seed) {
+            const QImage patch = blurOf(picture(digit), pictureBlur(box, 4, seed), 1.5); // 3 on the panel at 150 %
+            Look out;
+            for (int y = 0; y < patch.height(); y += 4) {
+                for (int x = 0; x < patch.width(); x += 4)
+                    out.push_back(qGreen(patch.pixel(x, y)));
+            }
+            return out;
+        };
+        const auto nearest = [](const std::vector<Look>& known, const Look& seen) {
+            const auto distance = [&](const Look& a) {
+                return std::transform_reduce(a.begin(), a.end(), seen.begin(), 0.0, std::plus(), [](double p, double q) { return (p - q) * (p - q); });
+            };
+            return int(std::ranges::min_element(known, {}, distance) - known.begin());
+        };
+        Rng rng(814);
+        std::vector<Look> usual;
+        for (int digit = 0; digit < 10; ++digit) {
+            Look mean = look(digit, rng.next());
+            constexpr int kSeen = 40;
+            for (int i = 1; i < kSeen; ++i)
+                std::ranges::transform(mean, look(digit, rng.next()), mean.begin(), std::plus());
+            for (double& v : mean)
+                v /= kSeen;
+            usual.push_back(std::move(mean));
+        }
+        int named = 0;
+        int namedWithSeed = 0;
+        constexpr int kTries = 20;
+        for (int digit = 0; digit < 10; ++digit) {
+            for (int i = 0; i < kTries; ++i)
+                named += nearest(usual, look(digit, rng.next())) == digit;
+            const quint64 seed = rng.next();
+            std::vector<Look> exact;
+            for (int other = 0; other < 10; ++other)
+                exact.push_back(look(other, seed));
+            namedWithSeed += nearest(exact, look(digit, seed)) == digit;
+        }
+        QCOMPARE(namedWithSeed, 10);
+        QVERIFY2(named <= 10 * kTries / 4, qPrintable(u"%1 of %2 digits named"_s.arg(named).arg(10 * kTries)));
+    }
+
+    // It shows nothing of what another redaction hides, beside it or under it, and nothing outside S.
+    void pictureBlurKeepsOffWhatOthersHide()
+    {
+        const QImage base = noiseImage(QSize(420, 300), 21);
+        const QRect all(QPoint(0, 0), base.size());
+        const QRect selection(20, 20, 380, 260);
+        for (const RedactMode mode : {RedactMode::Mosaic, RedactMode::Blur, RedactMode::Solid, RedactMode::Smooth}) {
+            Document doc = emptyDoc(base.size());
+            const quint32 blurred = addItem(doc, pictureBlur(QRect(0, 40, 240, 160), 6, 1));
+            addItem(doc, redactItem(QRect(200, 100, 120, 60), mode, 10, 2)); // as 智能打码 puts it
+            addItem(doc, brushItem({{60.5, 220.5}, {200.5, 220.5}}, 24, mode, 10, 3));
+            const QImage closed = closedMask(doc, selection);
+            const Item item = *findItem(doc, blurred);
+            const QImage before = redactionPatch(base, selection, closed, item);
+            QImage changed = base;
+            for (int y = 0; y < base.height(); ++y) {
+                for (int x = 0; x < base.width(); ++x) {
+                    const QPoint in = QPoint(x, y) - selection.topLeft();
+                    if (!selection.contains(x, y) || closed.constScanLine(in.y())[in.x()])
+                        changed.setPixel(x, y, base.pixel(x, y) ^ 0x00ffffffu);
+                }
+            }
+            QCOMPARE(compare(redactionPatch(changed, selection, closed, item), before).count, 0);
+            // Exported the same, whichever of the two lies on top; and what lies under the blur alone does count.
+            QCOMPARE(compare(Compositor().exportImage(doc, changed, selection).copy(QRect(20, 20, 200, 160)),
+                         Compositor().exportImage(doc, base, selection).copy(QRect(20, 20, 200, 160))).count, 0);
+            changed.fill(Qt::black);
+            QVERIFY(farthest(redactionPatch(changed, selection, closed, item), before) > 40);
+        }
+        // Everything near it hidden: the ground, not black.
+        Document doc = emptyDoc(base.size());
+        const quint32 blurred = addItem(doc, pictureBlur(QRect(140, 100, 60, 60), 3, 1));
+        addItem(doc, redactItem(all, RedactMode::Solid, 10, 2));
+        const QImage patch = redactionPatch(base, all, closedMask(doc, all), *findItem(doc, blurred));
+        QCOMPARE(farthest(patch, plainImage(patch.size(), qRgb(128, 128, 128))), 0);
+    }
+
+    // The patches kept are made again when another item stops or starts hiding what is under it.
+    void pictureBlurFollowsTheOthers()
+    {
+        const QImage base = noiseImage(QSize(360, 210), 8);
+        Document doc = emptyDoc(base.size());
+        addItem(doc, pictureBlur(QRect(20, 20, 180, 120), 6, 1));
+        const quint32 other = addItem(doc, pictureBlur(QRect(150, 60, 120, 60), 6, 2));
+        Compositor compositor;
+        compositor.exportImage(doc, base, base.rect());
+        for (const RedactMode mode : {RedactMode::Solid, RedactMode::Blur}) {
+            Style style = findItem(doc, other)->style;
+            style.redact = mode;
+            const Change change = Restyle(doc, {other}, {style}).apply(doc);
+            QVERIFY(change.redactions);
+            compositor.invalidate(change);
+            QCOMPARE(compare(compositor.exportImage(doc, base, base.rect()), Compositor().exportImage(doc, base, base.rect())).count, 0);
+        }
+    }
+
+    // A box drawn larger keeps what it showed but at its edge: the frosted glass stands still over the picture.
+    void pictureBlurStandsStill()
+    {
+        const QImage base = noiseImage(QSize(500, 1500), 13);
+        const QRect small(101, 77, 251, 240);
+        const QRect large(60, 21, 400, 1400); // longer than one band
+        const QImage one = blurOf(base, pictureBlur(small, 9, 4), 1.25);
+        const QImage two = blurOf(base, pictureBlur(large, 9, 4), 1.25);
+        const int edge = 5 * int(PictureBlur::sigmaOf(9, 1.25)); // what lies farther in never saw the edge
+        const QRect inner = small.adjusted(edge, edge, -edge, -edge);
+        QVERIFY(inner.width() > 80 && inner.height() > 80);
+        QVERIFY(farthest(one.copy(inner.translated(-small.topLeft())), two.copy(inner.translated(-large.topLeft()))) <= 1);
+        QVERIFY(farthest(one, two.copy(small.translated(-large.topLeft()))) > 1);
+    }
+
+    // What lies beside the box does not colour it.
+    void pictureBlurTakesNothingFromBeside()
+    {
+        QImage base = noiseImage(QSize(300, 200), 14);
+        const QRect box(80, 60, 140, 80);
+        const QImage before = blurOf(base, pictureBlur(box, 30, 4));
+        for (int y = 0; y < base.height(); ++y) {
+            for (int x = 0; x < base.width(); ++x) {
+                if (!box.contains(x, y))
+                    base.setPixel(x, y, qRgb(0, 90, 255));
+            }
+        }
+        QVERIFY(farthest(blurOf(base, pictureBlur(box, 30, 4)), before) <= 1); // the ground's share, 1 in 4096
     }
 
     // The overlay reads only its selection (S): pixels outside it never matter.

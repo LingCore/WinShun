@@ -1993,10 +1993,12 @@ void AnnotationModel::startDraw(Kind kind, QPoint p, Qt::KeyboardModifiers modif
     case Kind::Ellipse:
     case Kind::Redact:
     case Kind::Spotlight:
-        if (kind == Kind::Redact)
+        if (kind == Kind::Redact) {
             item.seed = QRandomGenerator::global()->generate64();
-        if (kind == Kind::Redact && !annot::isBrush(item))
-            item.style.width = annot::Style {}.width; // the tool's width is the brush's
+            item.ofPicture = true; // whatever its mode is now, Blur chosen later is a real one
+            if (!annot::isBrush(item))
+                item.style.width = annot::Style {}.width; // the tool's width is the brush's
+        }
         if (kind == Kind::Spotlight) {
             // Keep a new cutout's veil aligned with any spotlight already on the canvas.
             for (const annot::Item& existing : m_document.items) {

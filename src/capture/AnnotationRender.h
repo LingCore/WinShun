@@ -79,12 +79,16 @@ private:
 // Union of the actual boxes and strokes, 255 inside and 0 elsewhere.
 // Format_Grayscale8, with the origin at sampleBounds.topLeft().
 QImage coverageMask(const Document& doc, const QRect& sampleBounds);
-// Only pixels inside sampleBounds and outside that union may contribute.
+// The same without the items that blursPicture(): what those must not read either.
+QImage closedMask(const Document& doc, const QRect& sampleBounds);
+// An item that blursPicture() is its own pixels that are 0 in `covered` (closedMask()), softened as blurPicture()
+// says; `dpr` is the document's. For every other one `covered` is coverageMask(): only pixels inside sampleBounds
+// and outside that union may contribute.
 // Mosaic and blur share the median colour of the readable 4 px rim (if
 // empty: all readable pixels' mean, then #808080). The seed controls the
 // brightness of cells (+-16) or a smoothly interpolated grid (+-12). Solid
 // uses the style's colour. Smooth follows the four nearest readable pixels.
 // The patch is opaque RGB32 for a box or ARGB32_Premultiplied for a brush,
 // transparent outside its stroke. Its offset is itemBox(item).topLeft().
-QImage redactionPatch(const QImage& base, const QRect& sampleBounds, const QImage& covered, const Item& item);
+QImage redactionPatch(const QImage& base, const QRect& sampleBounds, const QImage& covered, const Item& item, qreal dpr = 1.0);
 }

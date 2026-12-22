@@ -382,6 +382,11 @@ bool isBrush(const Item& item)
     return item.kind == Kind::Redact && item.style.shape == RedactShape::Brush;
 }
 
+bool blursPicture(const Item& item)
+{
+    return item.kind == Kind::Redact && item.ofPicture && item.style.redact == RedactMode::Blur;
+}
+
 bool isLasso(const Item& item)
 {
     return item.kind == Kind::Spotlight && item.style.spotlightShape == SpotlightShape::Freehand;
@@ -776,6 +781,10 @@ QList<Item> redactionShapes(const Document& doc)
         shape.style.shape = item.style.shape;
         if (isBrush(item))
             shape.style.width = item.style.width;
+        if (blursPicture(item)) {
+            shape.ofPicture = true;
+            shape.style.redact = RedactMode::Blur;
+        }
     }
     return items;
 }

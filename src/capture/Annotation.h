@@ -92,7 +92,7 @@ struct Style {
     QRgb textStrokeColor = 0; // Text: the outline's colour, opaque; 0: automatic (textStrokeColorOf)
     RedactMode redact = RedactMode::Mosaic;
     RedactShape shape = RedactShape::Box;
-    int cell = 18; // mosaic cell or blur strength, image px
+    int cell = 18; // mosaic cell or blur strength, image px (blurs of the picture itself: PictureBlur::sigmaOf())
     LineMode lineMode = LineMode::Straight;
     LineStyle lineStyle = LineStyle::Solid; // Rect, Ellipse, Line, Arrow
     int cornerRadius = 0; // Rect, Marker rectangle: corner radius, image px (0 = sharp corners)
@@ -124,6 +124,10 @@ struct Item {
     quint32 series = 0; // Number: its group
     std::optional<int> pinned; // Number: a number set by hand; the next ones count on from it
     quint64 seed = 0; // Redact: the noise's seed, drawn at random when made and saved with it
+    // Redact: Blur softens the picture itself, so that it still shows what sort of thing is there (#814): a box or
+    // a stroke drawn by hand. Off for what 智能打码 and a click on a line of text hide, which must leave no trace,
+    // and for files saved before there was such a blur: theirs is made up from around the item, as Mosaic.
+    bool ofPicture = false;
     bool closed = false; // a polyline joins its last vertex to its first
     bool operator==(const Item&) const = default;
 };
@@ -154,6 +158,8 @@ bool isLine(Kind kind);
 bool isStroke(Kind kind);
 // A Redact item drawn as a brush stroke.
 bool isBrush(const Item& item);
+// A redaction made of the pixels under it, softened (Item::ofPicture). The others never read theirs.
+bool blursPicture(const Item& item);
 // A Spotlight whose cutout is an outline drawn by hand.
 bool isLasso(const Item& item);
 // The area a lasso lights: its outline closed, every loop of it filled. Empty
@@ -228,8 +234,8 @@ QList<QRect> redactionBoxes(const Document& doc);
 // 255 where a pixel's centre is within half the width of the stroke. Not
 // antialiased: every pixel is covered or not. Null for any other item.
 QImage brushCoverage(const Item& item);
-// Only what determines coverage. A new colour, cell size or seed must
-// not invalidate every other patch or the shared mask.
+// Only what the other patches depend on: the coverage, and whether what is under the item may be read
+// (blursPicture()). A new colour, cell size or seed must not invalidate every other patch or the shared masks.
 QList<Item> redactionShapes(const Document& doc);
 // The two points a box item keeps for `box`.
 QList<QPointF> boxPoints(const QRect& box);

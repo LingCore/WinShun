@@ -61,6 +61,7 @@ add_library(wscapture STATIC
     Annotation.cpp Annotation.h
     AnnotationCommands.cpp AnnotationCommands.h
     AnnotationRender.cpp AnnotationRender.h
+    PictureBlur.cpp PictureBlur.h
     AnnotationFormat.cpp AnnotationFormat.h
     AnnotationStyles.cpp AnnotationStyles.h
     SmartRedact.cpp SmartRedact.h

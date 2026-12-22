@@ -69,6 +69,10 @@
         <translation>Blur</translation>
     </message>
     <message>
+        <source>把画面糊开，还看得出大概的颜色；密码、证件号请用马赛克或纯色</source>
+        <translation>Blurs the picture and leaves its colours; for passwords and ID numbers use Mosaic or Solid</translation>
+    </message>
+    <message>
         <source>纯色</source>
         <translation>Solid</translation>
     </message>

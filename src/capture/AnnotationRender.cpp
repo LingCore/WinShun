@@ -1,5 +1,7 @@
 #include "AnnotationRender.h"
 
+#include "PictureBlur.h"
+
 #include <QColor>
 #include <QHash>
 #include <QPainter>
@@ -767,20 +769,11 @@ QImage maskOf(const QList<Item>& redactions, const QRect& sampleBounds)
     return mask;
 }
 
-// splitmix64's finaliser: the noise must be the same on every computer and
-// with every compiler, which std::*_distribution does not promise (3.10).
-quint64 mix(quint64 z)
+// Those whose pixels no other redaction may read either.
+QList<Item> closedOnes(QList<Item> redactions)
 {
-    z += 0x9E3779B97F4A7C15ull;
-    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
-    z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
-    return z ^ (z >> 31);
-}
-
-int noise(quint64 seed, int a, int b, int amplitude)
-{
-    const quint64 h = mix(seed ^ mix((quint64(quint32(a)) << 32) | quint32(b)));
-    return int(h % quint64(2 * amplitude + 1)) - amplitude;
+    redactions.removeIf(blursPicture);
+    return redactions;
 }
 
 // Blur's noise is drawn apart from the mosaic's.
@@ -793,7 +786,7 @@ int channel(double v, int add)
 
 using Rgb = std::array<double, 3>;
 
-// What a redaction may read: pixels in S, outside U and outside its own box.
+// What a redaction may read (but for one that blursPicture()): pixels in S, outside U and outside its own box.
 // The nearest such pixels in a row or column through the box are the same
 // for every point of the box on it (all the pixels between are the box's),
 // so each row and column is scanned once.
@@ -1188,10 +1181,10 @@ void smooth(QImage& patch, Sampler& sampler, const QRect& box, const QImage* str
     }
 }
 
-// Soft, low-frequency variation in the background, never a blur of the
-// original text. Larger strengths spread the same variation over more pixels.
+// Blur where nothing of the picture may show (Item::ofPicture is off): soft, low-frequency variation in the
+// background, never a blur of the original text. Larger strengths spread the same variation over more pixels.
 // Only two rows of the noise grid are needed, even on a long screenshot.
-void blur(QImage& patch, const Rgb& base, int cell, quint64 seed, const QImage* stroke)
+void blurredGround(QImage& patch, const Rgb& base, int cell, quint64 seed, const QImage* stroke)
 {
     const int step = cell;
     // The old per-pixel grain was barely visible after interpolation.
@@ -1245,6 +1238,7 @@ struct PatchEntry {
     QRect sample;
     qint64 baseKey = 0;
     QList<Item> redactions;
+    qreal dpr = 1;
     QImage image;
 };
 
@@ -1252,6 +1246,7 @@ struct MaskEntry {
     QRect sample;
     QList<Item> redactions;
     QImage image;
+    QImage closed; // closedMask(); null: not one of them blursPicture()
 };
 
 } // namespace
@@ -1366,19 +1361,22 @@ struct Compositor::Private {
         made->sample = sample;
         made->redactions = redactions;
         made->image = maskOf(redactions, sample);
+        if (std::ranges::any_of(redactions, blursPicture))
+            made->closed = maskOf(closedOnes(redactions), sample);
         Entry entry;
-        entry.bytes = qint64(sizeof(MaskEntry)) + made->image.sizeInBytes();
+        entry.bytes = qint64(sizeof(MaskEntry)) + made->image.sizeInBytes() + made->closed.sizeInBytes();
         entry.mask = made;
         put(key, std::move(entry));
         return made;
     }
 
-    std::shared_ptr<const PatchEntry> patch(const Item& item, const QImage& base, const QRect& sample, const QList<Item>& redactions)
+    std::shared_ptr<const PatchEntry> patch(const Item& item, const QImage& base, const QRect& sample, const QList<Item>& redactions,
+        qreal dpr)
     {
         const quint64 key = cacheKey(Slot::Patch, item.id);
         if (const Entry* entry = touch(key)) {
             const PatchEntry& p = *entry->patch;
-            if (p.baseKey == base.cacheKey() && p.sample == sample && p.redactions == redactions && p.item == item)
+            if (p.baseKey == base.cacheKey() && p.sample == sample && p.redactions == redactions && p.item == item && p.dpr == dpr)
                 return entry->patch;
         }
         const std::shared_ptr<const MaskEntry> covered = mask(sample, redactions);
@@ -1387,7 +1385,8 @@ struct Compositor::Private {
         made->sample = sample;
         made->baseKey = base.cacheKey();
         made->redactions = redactions;
-        made->image = redactionPatch(base, sample, covered->image, item);
+        made->dpr = dpr;
+        made->image = redactionPatch(base, sample, blursPicture(item) ? covered->closed : covered->image, item, dpr);
         ++patchesMade;
         Entry entry;
         entry.bytes = qint64(sizeof(PatchEntry)) + made->image.sizeInBytes();
@@ -1621,7 +1620,7 @@ void Compositor::render(const Document& doc, const QImage& base, const QRect& sa
             case Op::Patch: {
                 if (!redactions)
                     redactions = redactionShapes(doc);
-                const std::shared_ptr<const PatchEntry> patch = d->patch(item, base, sampleBounds, *redactions);
+                const std::shared_ptr<const PatchEntry> patch = d->patch(item, base, sampleBounds, *redactions, doc.dpr);
                 if (patch->image.isNull())
                     break;
                 painter.setTransform(toTarget);
@@ -1681,7 +1680,12 @@ QImage coverageMask(const Document& doc, const QRect& sampleBounds)
     return maskOf(redactionShapes(doc), sampleBounds);
 }
 
-QImage redactionPatch(const QImage& base, const QRect& sampleBounds, const QImage& covered, const Item& item)
+QImage closedMask(const Document& doc, const QRect& sampleBounds)
+{
+    return maskOf(closedOnes(redactionShapes(doc)), sampleBounds);
+}
+
+QImage redactionPatch(const QImage& base, const QRect& sampleBounds, const QImage& covered, const Item& item, qreal dpr)
 {
     const QRect box = itemBox(item);
     if (box.isEmpty())
@@ -1704,8 +1708,13 @@ QImage redactionPatch(const QImage& base, const QRect& sampleBounds, const QImag
         const int cell = std::max(1, item.style.cell);
         Sampler sampler(pixels, sampleBounds, mask, box, item);
         const QImage* only = brush ? &stroke : nullptr;
-        if (item.style.redact == RedactMode::Blur)
-            blur(patch, sampler.background(only), cell, item.seed, only);
+        if (blursPicture(item)) {
+            const Rgb ground = sampler.background(only);
+            const PictureBlur how{PictureBlur::sigmaOf(cell, dpr), item.seed,
+                qRgb(channel(ground[0], 0), channel(ground[1], 0), channel(ground[2], 0))};
+            blurPicture(patch, pixels, sampleBounds, mask, how);
+        } else if (item.style.redact == RedactMode::Blur)
+            blurredGround(patch, sampler.background(only), cell, item.seed, only);
         else if (item.style.redact == RedactMode::Smooth)
             smooth(patch, sampler, box, only);
         else

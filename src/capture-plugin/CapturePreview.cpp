@@ -2536,7 +2536,8 @@ int runKeyHints(const QStringList& args)
 // and canvas (edit-window.png). With --tool <kind> (arrow, rect, pen …), that
 // tool's style panel at the window's minimum width; with --opacity, strokes
 // and light fills see-through over the words (edit-opacity.png, #793); with
-// --watermark, words over the whole picture (edit-watermark.png, #805). With
+// --watermark, words over the whole picture (edit-watermark.png, #805); with
+// --blur, a box and a stroke of 模糊 and its button's tip (edit-blur*.png, #814). With
 // --align, frames being dragged near one another (edit-align-*.png); with
 // --crop, the pointer at the picture's edge and a part cut off (edit-crop-*.png).
 int runEditWindow(const QStringList& args)
@@ -2646,6 +2647,41 @@ int runEditWindow(const QStringList& args)
         model->setPanel({{u"tiled"_s, false}});
         model->setPanel({{u"stroke"_s, 2}});
         grab(u"edit-text-widest"_s); // the text tool's panel at its longest
+    }
+    if (args.contains(u"--blur"_s)) {
+        const auto cover = [&](const QString& shape, const QList<QPoint>& points) {
+            setTool(annot::Kind::Redact);
+            model->setPanel({{u"mode"_s, u"blur"_s}, {u"shape"_s, shape}});
+            press(points.first());
+            for (const QPoint& p : points.sliced(1))
+                model->move(p, {});
+            model->release(points.last());
+        };
+        const qsizetype before = model->document().items.size();
+        cover(u"box"_s, {QPoint(120, 130), QPoint(300, 200), QPoint(500, 230)});
+        cover(u"brush"_s, {QPoint(60, 330), QPoint(140, 330), QPoint(240, 330), QPoint(330, 330), QPoint(440, 330)});
+        ok = model->document().items.size() == before + 2 && ok;
+        grab(u"edit-blur"_s);
+        const QString words = QCoreApplication::translate("AnnotateStylePanel", "模糊");
+        QQuickItem* button = nullptr;
+        QList<QQuickItem*> left {window->contentItem()};
+        while (!button && !left.isEmpty()) {
+            QQuickItem* item = left.takeFirst();
+            if (item->property("words").toString() == words && item->isVisible())
+                button = item;
+            left += item->childItems();
+        }
+        ok = button && ok;
+        if (button) {
+            const QPointF at = button->mapToScene(QPointF(button->width() / 2, button->height() / 2));
+            for (const QPointF& p : {at + QPointF(0, 60), at + QPointF(3, 0), at}) {
+                QMouseEvent event(QEvent::MouseMove, p, window->mapToGlobal(p), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+                QCoreApplication::sendEvent(window, &event);
+                pump(60);
+            }
+            pump(1200);
+            grab(u"edit-blur-tip"_s);
+        }
     }
     if (args.contains(u"--align"_s)) {
         setTool(annot::Kind::Rect);
