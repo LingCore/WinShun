@@ -10762,6 +10762,56 @@ private slots:
         QVERIFY(!overLimit);
     }
 
+    void searchAccelLazySections()
+    {
+        // buildSearchAccel fills only the always-needed name lookup core; the
+        // Han and program name tables, the extension index and the NameId ->
+        // EntryId CSR are built by the first query that needs each of them.
+        FileIndex index;
+        const EntryId root = index.addRoot("C:");
+        const EntryId dir = index.add(root, "资料", EntryFlag::Directory);
+        index.add(dir, "报告.txt", 0);
+        index.add(dir, "a_1.md", 0);
+        index.add(dir, "setup.exe", 0);
+        WorkerPool pool(4);
+
+        QVERIFY(ws::warmSearchAccel(index, pool));
+        std::vector<EntryId> moved;
+        std::uint64_t epoch = 0;
+        const auto accel = index.cachedSearchAccel(moved, epoch);
+        QVERIFY(accel);
+        QCOMPARE(accel->lazyBuilt, std::uint8_t {0});
+        QVERIFY(accel->hanNames.empty() && accel->programNames.empty());
+        QVERIFY(accel->extTable.empty() && accel->nameEntryStart.empty() && accel->nameEntries.empty());
+
+        // Plain numeric literal query: only the postings are needed.
+        const auto plain = searchNames(index, NameMatcher(ws::parseQuery(u"a_1"_s)), {.limit = 10}, pool, {});
+        QCOMPARE(plain.totalMatches, std::size_t {1});
+        QCOMPARE(accel->lazyBuilt, SearchAccel::kLazyEntries);
+        QCOMPARE(accel->nameEntryStart.size(), static_cast<std::size_t>(accel->distinctNames + 1));
+        QVERIFY(!accel->nameEntries.empty());
+        QVERIFY(accel->extTable.empty());
+
+        // ext: query: the extension index is made on first use.
+        const auto ext = searchNames(index, NameMatcher(ws::parseQuery(u"ext:md"_s)), {.limit = 10}, pool, {});
+        QCOMPARE(ext.totalMatches, std::size_t {1});
+        QCOMPARE(accel->lazyBuilt, SearchAccel::kLazyEntries | SearchAccel::kLazyExt);
+        QVERIFY(!accel->extTable.empty());
+
+        // Pinyin query: the Han name table is made on first use.
+        const auto pinyin = searchNames(index, NameMatcher(ws::parseQuery(u"baogao"_s)), {.limit = 10}, pool, {});
+        QCOMPARE(pinyin.totalMatches, std::size_t {1});
+        QCOMPARE(accel->lazyBuilt,
+            SearchAccel::kLazyEntries | SearchAccel::kLazyExt | SearchAccel::kLazyNames);
+        QVERIFY(!accel->hanNames.empty());
+
+        // Repeated queries still work and never rebuild anything.
+        const auto again = searchNames(index, NameMatcher(ws::parseQuery(u"ext:md"_s)), {.limit = 10}, pool, {});
+        QCOMPARE(again.totalMatches, std::size_t {1});
+        QCOMPARE(accel->lazyBuilt,
+            SearchAccel::kLazyEntries | SearchAccel::kLazyExt | SearchAccel::kLazyNames);
+    }
+
     void nameSearchTestsNamesFirst()
     {
         // A search rules names out first (NameMatcher::nameMayMatch), once per

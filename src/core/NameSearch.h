@@ -163,8 +163,10 @@ struct NameSearchOutput {
 NameSearchOutput searchNames(const FileIndex& index, const NameMatcher& matcher, const NameSearchOptions& options,
     WorkerPool& pool, const std::function<bool()>& isCancelled);
 
-// Prebuilds SearchAccel ahead of the first search (e.g. while the launcher opens
-// after IdleTrim). Single-flight per FileIndex; no-op when already warm or ineligible.
+// Prebuilds SearchAccel's always-needed core tables ahead of the first search
+// (e.g. while the launcher opens after IdleTrim). Pinyin-name, extension and
+// entry tables are built on first use by NameSearch. Single-flight per FileIndex;
+// no-op when already warm or ineligible.
 // Caller holds index.readLock() or index.longReadLock().
 bool warmSearchAccel(const FileIndex& index, WorkerPool& pool = WorkerPool::sharedNamesPool());
 
