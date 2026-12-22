@@ -119,6 +119,7 @@ private:
     bool externalInFront() const;
     void stepSelection(unsigned vk);
     void typeAfterClosing(unsigned vk);
+    bool giveSpaceBack();
     void countForHint();
     void journal(const QString& step, QJsonObject details = {});
 
@@ -131,6 +132,7 @@ private:
     bool m_waiting = false; // opened, not yet told what is selected
     bool m_looking = false; // asked, no answer yet
     bool m_lookAgain = false;
+    int m_afterSpace = 0; // giveSpaceBack: how often it was asked since
     bool m_buttonWasDown = false; // watchOpus: a click, once the button is up
     bool m_hint = false;
     bool m_pinned = false; // togglePin, until closed

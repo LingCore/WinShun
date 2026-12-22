@@ -18,6 +18,7 @@
 | `topmost` | 窗口置顶插件；`border.py` 查置顶的边线 | 桌面 |
 | `explorer-tabs` | 资源管理器标签页插件：`session`（关掉的窗口恢复）、`wine`（`Win+E`） | 桌面 |
 | `file-dialogs` | “打开/另存为”旁的搜索条：`autojump`（跟随资源管理器）、`bandizip`、`blender`（各要装这个软件）、`measure-dialog-bar-typing.ps1`（逐键耗时） | 桌面 |
+| `space-preview` | 文件夹里什么都没选时按空格（#815）；`-Opus` 在 Directory Opus 里 | 桌面，退出 Win顺 |
 | `ctrl-g` | 对话框里按 `Ctrl+G` 跳到资源管理器的文件夹 | 桌面 |
 | `game-fullscreen` | 独占全屏的游戏上打开剪贴板（#452），要有独立显卡 | 桌面，占用全屏约 20 秒 |
 | `photoshop-paste` | 往 Photoshop 里粘贴（#432），要装 Photoshop | 桌面 |

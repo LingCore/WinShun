@@ -40,6 +40,9 @@ constexpr int kAnswersPerWatch = 10;
 constexpr auto kWatchSlowest = 1000ms;
 // An arrow typed: Explorer has moved its selection by then.
 constexpr auto kAfterKey = 30ms;
+// Space given back to it (giveSpaceBack): asked so often, each time after twice
+// as long, whether it has selected a file. An empty folder has none.
+constexpr int kAsksAfterSpace = 3;
 // A video or a document let go of the file before Delete reaches Explorer.
 constexpr auto kLetGo = 250ms;
 constexpr int kHintTimes = 3;
@@ -60,6 +63,14 @@ void sendOwnKey(WORD vk, bool extended)
     keys[1] = keys[0];
     keys[1].ki.dwFlags |= KEYEVENTF_KEYUP;
     ::SendInput(2, keys, sizeof(INPUT));
+}
+
+bool modifierHeld()
+{
+    return ((::GetAsyncKeyState(VK_CONTROL) | ::GetAsyncKeyState(VK_SHIFT) | ::GetAsyncKeyState(VK_MENU)
+                | ::GetAsyncKeyState(VK_LWIN) | ::GetAsyncKeyState(VK_RWIN))
+               & 0x8000)
+        != 0;
 }
 
 QScreen* screenOfWindow(HWND window)
@@ -349,6 +360,7 @@ void QuickLook::open(HWND root, HWND tab)
     m_tab = tab;
     m_waiting = true;
     m_lookAgain = false;
+    m_afterSpace = 0;
     m_buttonWasDown = false;
     m_rootInFront = true;
     m_singleColumn = false;
@@ -457,8 +469,11 @@ void QuickLook::looked(quint64 session, std::optional<explorerselection::Item> i
             shown.message = tr("“%1”不是电脑上的文件，没法预览").arg(shown.name);
         const bool layoutChanged = std::exchange(m_singleColumn, item->singleColumn) != item->singleColumn;
         if (m_waiting) {
-            if (!m_external && spacepreview::skipped(shown.path, shown.isDir, m_skipTypes, m_folders)) {
-                close(); // not a kind to open (another program's asking is)
+            // Not a kind to open (another program's asking is), or a thing the user
+            // did not pick themselves with nothing to show (此电脑 on the desktop).
+            if ((!m_external && spacepreview::skipped(shown.path, shown.isDir, m_skipTypes, m_folders))
+                || (m_afterSpace > 0 && shown.path.isEmpty())) {
+                close();
                 return;
             }
             m_waiting = false;
@@ -485,6 +500,8 @@ void QuickLook::looked(quint64 session, std::optional<explorerselection::Item> i
                 emit stateChanged();
         }
     } else if (m_waiting) {
+        if (!unanswered && giveSpaceBack())
+            return;
         journal(unanswered ? u"no-view"_s : u"nothing-selected"_s, {{u"milliseconds"_s, tookMs}});
         close(); // nothing selected: nothing to show
         return;
@@ -573,12 +590,26 @@ void QuickLook::stepSelection(unsigned vk)
 {
     if (!isShowing() || ::GetForegroundWindow() != m_root)
         return;
-    if ((::GetAsyncKeyState(VK_CONTROL) | ::GetAsyncKeyState(VK_SHIFT) | ::GetAsyncKeyState(VK_MENU)
-            | ::GetAsyncKeyState(VK_LWIN) | ::GetAsyncKeyState(VK_RWIN))
-        & 0x8000)
+    if (modifierHeld())
         return;
     sendOwnKey(vk == VK_LEFT ? VK_UP : VK_DOWN, true);
     QTimer::singleShot(kAfterKey, this, &QuickLook::look);
+}
+
+// Nothing selected: Space is the file manager's then, and selects the file with
+// the focus (in a folder just opened its first), as it does without Win顺. Taken
+// from it, the key did nothing at all (GitHub #815). It gets it after all (as
+// Win顺's own, which our hook passes on), and what it selects is shown. False:
+// asked often enough, or another window is in front by now.
+bool QuickLook::giveSpaceBack()
+{
+    if (m_external || m_afterSpace >= kAsksAfterSpace || ::GetForegroundWindow() != m_root || modifierHeld())
+        return false;
+    if (m_afterSpace == 0)
+        sendOwnKey(VK_SPACE, false);
+    QTimer::singleShot(kAfterKey * (1 << m_afterSpace), this, &QuickLook::look);
+    ++m_afterSpace;
+    return true;
 }
 
 // Delete or F2 with a video or a document open: Explorer would say the file
