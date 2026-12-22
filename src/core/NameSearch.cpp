@@ -2800,6 +2800,62 @@ private:
     std::vector<EntryId> m_chain;
 };
 
+// Whether a file is in one of the chosen folders (NewestOptions::within), and
+// is of what is listed there: the nearest one chosen says what is.
+class ChosenTrees {
+public:
+    ChosenTrees(const FileIndex& index, const std::vector<EntryId>& chosen, OutputTrees& outputs)
+        : m_index(index)
+        , m_chosen(chosen)
+        , m_outputs(outputs)
+    {
+    }
+
+    bool lists(const EntryScan& file)
+    {
+        const std::uint8_t state = file.parent == m_lastFolder ? m_lastState : stateOf(file.parent);
+        m_lastFolder = file.parent;
+        m_lastState = state;
+        return (state & kInside) && !(file.flags & kAside & ~state) && ((state & kOutput) || !m_outputs.contains(file.parent));
+    }
+
+private:
+    static constexpr std::uint8_t kAside = EntryFlag::LowPriority | EntryFlag::Hidden; // kept as the chosen folder has them
+    static constexpr std::uint8_t kOutside = 0x01;
+    static constexpr std::uint8_t kInside = 0x02;
+    static constexpr std::uint8_t kOutput = 0x04; // the chosen folder is in a build's output itself
+    static_assert(!(kAside & (kOutside | kInside | kOutput)));
+
+    std::uint8_t stateOf(EntryId folder)
+    {
+        m_chain.clear();
+        std::uint8_t state = kOutside;
+        for (EntryId cur = folder; cur != kNoEntry; cur = m_index.parent(cur)) {
+            if (const std::uint8_t known = m_known.get(cur); known != 0) {
+                state = known;
+                break;
+            }
+            m_chain.push_back(cur);
+            if (std::ranges::binary_search(m_chosen, cur)) {
+                state = static_cast<std::uint8_t>(
+                    kInside | (m_index.scan(cur).flags & kAside) | (m_outputs.contains(cur) ? kOutput : 0));
+                break;
+            }
+        }
+        for (const EntryId id : m_chain)
+            m_known.set(id, state);
+        return state;
+    }
+
+    const FileIndex& m_index;
+    const std::vector<EntryId>& m_chosen;
+    OutputTrees& m_outputs;
+    FlatEntryState m_known;
+    std::vector<EntryId> m_chain;
+    EntryId m_lastFolder = kNoEntry;
+    std::uint8_t m_lastState = 0;
+};
+
 // Pre-collects all folders containing any of OutputTrees' 4 marker files in one
 // fast pass so newestFiles(large limit) never traverses folder child lists.
 std::vector<EntryId> collectOutputMarkerFolders(const FileIndex& index, WorkerPool& pool)
@@ -2899,7 +2955,9 @@ NewestOutput newestFiles(const FileIndex& index, const NewestOptions& options, W
     std::vector<std::vector<NameHit>> partial(parts);
     std::atomic<std::size_t> nextSlice {0};
     std::atomic<bool> cancelled {false};
-    const std::uint8_t skipped = EntryFlag::Deleted | EntryFlag::Root | EntryFlag::LowPriority | EntryFlag::Hidden;
+    const bool choosing = !options.within.empty();
+    const std::uint8_t skipped = EntryFlag::Deleted | EntryFlag::Root
+        | (choosing ? 0 : EntryFlag::LowPriority | EntryFlag::Hidden); // else for ChosenTrees to say
 
     pool.parallelFor(parts, [&](std::size_t part) {
         // Flat open-addressing table for folderCap <= 4: zero per-folder heap
@@ -2967,6 +3025,7 @@ NewestOutput newestFiles(const FileIndex& index, const NewestOptions& options, W
 
         TopK<RankBy::Newest> top(kept);
         OutputTrees outputs(index, markerFolders ? &*markerFolders : nullptr);
+        ChosenTrees chosen(index, options.within, outputs);
         const bool useFlat = folderCap <= 4;
         FlatFolderBest flatByFolder(useFlat ? std::min<std::size_t>(kept * 2, 16384) : 16);
         std::unordered_map<EntryId, std::vector<NameHit>> largeByFolder;
@@ -3033,6 +3092,8 @@ NewestOutput newestFiles(const FileIndex& index, const NewestOptions& options, W
                 const FileTime modified = knownTime(index.modified(id));
                 if (modified == 0 || modified > options.notAfter || !top.mayAccept(0, modified))
                     continue;
+                if (choosing && !chosen.lists(e))
+                    continue;
                 if (e.parent == lastOutParent && lastOutResult)
                     continue;
                 const NameHit hit {id, 0, modified};
@@ -3057,7 +3118,9 @@ NewestOutput newestFiles(const FileIndex& index, const NewestOptions& options, W
                 if (isWorkFile(name, false))
                     continue;
                 bool isOut = false;
-                if (e.parent == lastOutParent) {
+                if (choosing) {
+                    // looked at above
+                } else if (e.parent == lastOutParent) {
                     isOut = lastOutResult;
                 } else {
                     isOut = outputs.contains(e.parent);

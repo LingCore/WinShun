@@ -5928,6 +5928,22 @@ int main(int argc, char* argv[])
             std::printf("newest %zu files: %zu listed (%016llx), %.1f ms (best of 10)\n", limit, listed,
                 static_cast<unsigned long long>(hash), best);
         }
+        // The first page from folders chosen for it alone (the arguments left).
+        std::vector<ws::EntryId> within;
+        for (const QString& folder : args)
+            if (const ws::EntryId id = index->findPath(folder.toStdWString()); id != ws::kNoEntry)
+                within.push_back(id);
+        if (!within.empty()) {
+            std::ranges::sort(within);
+            best = 1e9;
+            std::size_t listed = 0;
+            for (int run = 0; run < 10; ++run) {
+                t.start();
+                listed = ws::newestFiles(*index, {.limit = 256, .perFolder = 256, .perTree = 256, .within = within}, pool, {}).hits.size();
+                best = std::min(best, static_cast<double>(t.nsecsElapsed()) / 1e6);
+            }
+            std::printf("newest 256 files of %zu folders: %zu listed, %.1f ms (best of 10)\n", within.size(), listed, best);
+        }
         return 0;
     }
     if (args.removeAll(u"--stats"_s) > 0) {

@@ -125,14 +125,18 @@ private slots:
         QVERIFY(settings.preferredFolders.isEmpty());
         const QStringList folders {u"D:\\项目甲,2026"_s, u"%USERPROFILE%\\Documents"_s};
         settings.preferredFolders = folders;
+        QVERIFY(settings.newestFolders.isEmpty()); // 最近修改's (官网 a9c98ca9), kept the same way
+        settings.newestFolders = folders;
         QVERIFY(settings.saveChecked());
         ws::Settings restored;
         restored.load();
         QCOMPARE(restored.preferredFolders, folders);
+        QCOMPARE(restored.newestFolders, folders);
         restored.preferredFolders.clear();
+        restored.newestFolders.clear();
         QVERIFY(restored.saveChecked());
         settings.load();
-        QVERIFY(settings.preferredFolders.isEmpty());
+        QVERIFY(settings.preferredFolders.isEmpty() && settings.newestFolders.isEmpty());
     }
 
     void pureSearchPreference()

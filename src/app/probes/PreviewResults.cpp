@@ -1628,7 +1628,8 @@ bool checkExcludeFolderMenu(QQmlEngine* qml, const QDir& output)
 // over a made-up index. A word found all over the disk, then with the folder of
 // the user's work among 优先显示的文件夹: the list on screen is put in the new
 // order at once, what that folder holds first, the one named just what was
-// typed still on top; taken out again, it is as it was.
+// typed still on top; taken out again, it is as it was. Then 最近修改 from the
+// folders chosen for it.
 bool checkPreferredFolders(QQmlEngine* qml, const QDir& output)
 {
     keepWindowsUnseen();
@@ -1733,6 +1734,23 @@ bool checkPreferredFolders(QQmlEngine* qml, const QDir& output)
     launcher.setPreferredFolders({});
     settled();
     check(u"taken out, the list is as it was"_s, first(8) == before);
+
+    // Nothing typed, 最近修改 (官网 a9c98ca9): from the folder alone at once, as
+    // the settings change under the open window, and from anywhere again.
+    launcher.setQuery({});
+    launcher.setStartList(Launcher::RecentlyModified);
+    settled();
+    const QStringList anywhere = first(100);
+    launcher.setNewestFolders({work});
+    settled();
+    const QStringList chosen = first(100);
+    say(chosen.join(u'\n'));
+    check(u"最近修改 lists the chosen folder's three files alone"_s,
+        chosen.size() == 3 && std::ranges::all_of(chosen, [&](const QString& path) { return path.startsWith(work); }));
+    check(u"pictured"_s, saveGrab(window, output.filePath(u"newest-folders.png"_s)));
+    launcher.setNewestFolders({});
+    settled();
+    check(u"none chosen, it lists files from anywhere"_s, first(100) == anywhere && anywhere.size() > 3);
     window->hide();
     return passed;
 }

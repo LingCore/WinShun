@@ -662,6 +662,9 @@ winshun_test(tst_savedue INCLUDES core LIBRARIES Qt6::Core)
 # Recent shortcuts listed newest first without touching their targets.
 winshun_test(tst_recentfolders SOURCES app/RecentFolders.cpp INCLUDES app LIBRARIES Qt6::Core ole32 shell32)
 
+# Where chat programs keep the files somebody sent, offered for 最近修改.
+winshun_test(tst_receivedfolders SOURCES app/ReceivedFolders.cpp INCLUDES app LIBRARIES Qt6::Core)
+
 # Backups of the settings: what goes in, unchanged ones skipped, old ones
 # removed, and restoring (a path leaving the folder refused), some parts only
 # (GitHub #502); the plugins' passwords sealed with the backup password, in

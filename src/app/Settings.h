@@ -314,6 +314,10 @@ struct Settings {
     // folders goes before what is found elsewhere, in the launcher and beside 打开/另存为 (SearchEngine::Request::preferredFolders). As
     // chosen or written, %VARS% kept.
     QStringList preferredFolders;
+    // 最近修改 lists the files in these folders alone, all that are new in
+    // them (官网 a9c98ca9; SearchEngine::Request::newestFolders). As chosen or
+    // written, %VARS% kept. Empty: from anywhere.
+    QStringList newestFolders;
     bool showModified = true; // each file and folder found says when it was last written
     bool showModifiedTime = false; // include the time on older dates too
     bool showFileSize = false; // compact results too; size sorting always shows it (GitHub #80)
@@ -1032,11 +1036,14 @@ struct Settings {
     // ... the same known folders by name (桌面, 文档 …), on a network too,
     // for the settings to offer: {name, path, network}.
     struct KnownFolder {
+        enum Id { Other, Desktop, Downloads };
         QString name; // translated
         QString path; // native separators
         bool network = false; // a share or a mapped drive: 网络共享's
+        Id id = Other;
     };
     static std::vector<KnownFolder> knownFolders();
+    static QString localDocuments(); // 文档; empty when it is on a server
     // A share's place, not one of this PC's disks: "\\host\..." or on a mapped drive.
     static bool isNetworkPath(const QString& path);
 

@@ -366,39 +366,6 @@ void SettingsEditor::resetPreferredTypes()
     setPreferredTypes(Settings::defaultPreferredTypes().join(u' '));
 }
 
-QString SettingsEditor::addPreferredFolder()
-{
-    const QString folder = Settings::cleanFolderPath(pickFolder(tr("选择优先显示的文件夹")));
-    if (folder.isEmpty())
-        return {};
-    for (const QString& existing : m_settings.preferredFolders) {
-        const QString known = pathtext::pathFromText(existing);
-        if (pathtext::samePath(known, pathtext::pathFromText(folder)))
-            return tr("已经添加过了");
-        if (pathtext::inChosenFolders({known}, folder))
-            return tr("它在已经添加的 %1 里面，不用再加").arg(existing);
-    }
-    m_settings.preferredFolders.append(folder);
-    commit();
-    return {};
-}
-
-void SettingsEditor::removePreferredFolder(int index)
-{
-    if (index < 0 || index >= m_settings.preferredFolders.size())
-        return;
-    m_settings.preferredFolders.removeAt(index);
-    commit();
-}
-
-void SettingsEditor::setIdlePreferredFolders(const QStringList& folders)
-{
-    if (folders == m_idlePreferredFolders)
-        return;
-    m_idlePreferredFolders = folders;
-    emit idlePreferredFoldersChanged();
-}
-
 void SettingsEditor::setShowModified(bool on)
 {
     if (m_settings.showModified == on)
@@ -5744,6 +5711,7 @@ void SettingsEditor::refreshOnReturnAsync(bool full, bool knownPlaces)
         std::vector<unc::Known> knownShares;
         std::vector<wsl::Distribution> knownWsl;
         std::vector<Settings::KnownFolder> knownFolders;
+        std::vector<receivedfolders::Found> receivedFolders;
     };
 
     QThreadPool::globalInstance()->start([guard = QPointer<SettingsEditor>(this), full, knownPlaces, button, arkeProg,
@@ -5777,6 +5745,7 @@ void SettingsEditor::refreshOnReturnAsync(bool full, bool knownPlaces)
             snap.opus = probeOpusFolderMenu(opusLeft, opusMiddle);
         }
         if (full) {
+            snap.receivedFolders = receivedfolders::in(Settings::localDocuments());
             snap.hasMcp = true;
             snap.mcpClients = mcpclients::toVariant(mcpclients::detect());
             snap.mcpRelayPath = mcpclients::relayPath();
@@ -5805,10 +5774,12 @@ void SettingsEditor::refreshOnReturnAsync(bool full, bool knownPlaces)
                     guard->applyDoubleCtrlClash(snap.powerToysCtrl, snap.pulseCtrl);
                 if (snap.hasOpus)
                     guard->applyOpusFolderMenu(snap.opus.state, snap.opus.taken, snap.opus.running);
-                if (snap.hasMcp)
+                if (snap.hasMcp) {
+                    guard->setReceivedFolders(std::move(snap.receivedFolders));
                     guard->applyMcpClients(std::move(snap.mcpClients), std::move(snap.mcpRelayPath));
-                else if (snap.hasSkill)
+                } else if (snap.hasSkill) {
                     guard->applySkillState(snap.skillFile, snap.skillThere);
+                }
                 if (snap.hasKnownPlaces) {
                     guard->applyKnownPlaces(std::move(snap.knownShares), std::move(snap.knownWsl),
                         std::move(snap.knownFolders));
@@ -5856,8 +5827,10 @@ void SettingsEditor::applyKnownPlaces(std::vector<unc::Known> shares, std::vecto
     m_knownFolders = std::move(folders);
     if (knownShares() != prevShares || wslFolders() != prevDistros)
         emit sharesChanged();
-    if (commonFolders() != prevCommon)
+    if (commonFolders() != prevCommon) {
         emit foldersChanged();
+        emit changed(); // newestFolderOffers
+    }
 }
 
 void SettingsEditor::refreshKnownPlaces()

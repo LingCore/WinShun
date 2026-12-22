@@ -41,7 +41,8 @@ const QString kChosen = u"restore"_s; // in the staged backup.json: the parts ch
 // the [Shares] array. Of the computer more than of the person: a restore
 // from another computer leaves them as they are unless asked.
 constexpr const char16_t* kPlaceKeys[] {u"Index/Scope", u"Index/Folders", u"Index/Drives", u"Index/Folder",
-    u"Index/ExcludedPaths", u"Index/IncludeRemovableDrives", u"Apps/PortableFolders", u"Results/PreferredFolders"};
+    u"Index/ExcludedPaths", u"Index/IncludeRemovableDrives", u"Apps/PortableFolders", u"Results/PreferredFolders",
+    u"Results/NewestFolders"};
 constexpr const char16_t* kLocalSettings[] {
     u"Backup/Folder", u"Sync/Enabled", u"Index/Folder", u"Index/Drives", u"Launcher/FolderMenuOpusBefore",
     u"Launcher/FolderMenuOpusMiddleBefore", u"Launcher/FolderMenuOpusSingleMiddleBefore", u"Capture/PrintScreenBefore"};

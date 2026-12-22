@@ -3,6 +3,7 @@
 
 #include "ClipImport.h"
 #include "IndexService.h"
+#include "ReceivedFolders.h"
 #include "Settings.h"
 #include "Unc.h"
 #include "Wsl.h"
@@ -255,7 +256,13 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(bool preferredTypesDefault READ preferredTypesDefault NOTIFY changed FINAL)
     Q_PROPERTY(QStringList preferredFolders READ preferredFolders NOTIFY changed FINAL)
     // Those of them the index does not hold (gone, left out, on a disk not indexed): no use now.
-    Q_PROPERTY(QStringList idlePreferredFolders READ idlePreferredFolders NOTIFY idlePreferredFoldersChanged FINAL)
+    Q_PROPERTY(QStringList idlePreferredFolders READ idlePreferredFolders NOTIFY idleFoldersChanged FINAL)
+    // 最近修改 lists the files in these alone (Settings::newestFolders), those the
+    // index does not hold, and the usual ones not chosen yet, a click away:
+    // {name, paths}, 微信收到的文件 with a path for each account.
+    Q_PROPERTY(QStringList newestFolders READ newestFolders NOTIFY changed FINAL)
+    Q_PROPERTY(QStringList idleNewestFolders READ idleNewestFolders NOTIFY idleFoldersChanged FINAL)
+    Q_PROPERTY(QVariantList newestFolderOffers READ newestFolderOffers NOTIFY changed FINAL)
     Q_PROPERTY(bool showModified READ showModified WRITE setShowModified NOTIFY changed FINAL)
     Q_PROPERTY(bool showModifiedTime READ showModifiedTime WRITE setShowModifiedTime NOTIFY changed FINAL)
     Q_PROPERTY(bool showFileSize READ showFileSize WRITE setShowFileSize NOTIFY changed FINAL)
@@ -1100,9 +1107,16 @@ public:
     Q_INVOKABLE void resetPreferredTypes();
     QStringList preferredFolders() const { return m_settings.preferredFolders; }
     QStringList idlePreferredFolders() const { return m_idlePreferredFolders; }
-    void setIdlePreferredFolders(const QStringList& folders); // set by the app, which has the index
+    void setIdleFolders(const QStringList& preferred, const QStringList& newest); // set by the app, which has the index
     Q_INVOKABLE QString addPreferredFolder(); // asks for one; what is wrong with it, if anything
     Q_INVOKABLE void removePreferredFolder(int index);
+    QStringList newestFolders() const { return m_settings.newestFolders; }
+    QStringList idleNewestFolders() const { return m_idleNewestFolders; }
+    QVariantList newestFolderOffers() const;
+    void setReceivedFolders(std::vector<receivedfolders::Found> folders);
+    Q_INVOKABLE QString addNewestFolder(); // as addPreferredFolder
+    Q_INVOKABLE void addNewestFolders(const QStringList& folders); // an offer's
+    Q_INVOKABLE void removeNewestFolder(int index);
     bool showModified() const { return m_settings.showModified; }
     void setShowModified(bool on);
     bool showModifiedTime() const { return m_settings.showModifiedTime; }
@@ -1637,7 +1651,7 @@ signals:
     void foldersChanged();
     void drivesChanged();
     void folderVerifyRequested(const QString& path); // as IndexService has it (FolderStatus::path)
-    void idlePreferredFoldersChanged();
+    void idleFoldersChanged();
     void signInRequested(const QString& path); // a share, or "\\host"
     void signedIn(const QString& path, const QString& problem); // empty problem: connected
     void mcpStatusChanged();
@@ -1756,6 +1770,8 @@ private:
     QHash<QString, QString> m_wslStartProblems;
     std::vector<IndexService::FolderStatus> m_folderStatuses;
     QStringList m_idlePreferredFolders;
+    QStringList m_idleNewestFolders;
+    std::vector<receivedfolders::Found> m_receivedFolders; // read as the window opens
     std::vector<Settings::KnownFolder> m_knownFolders; // read with the window, again as it opens (refreshKnownPlaces)
     QStringList m_foldersAnnounced; // as foldersChanged() last had them
     QList<NetworkShare> m_sharesAnnounced;

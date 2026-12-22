@@ -2231,7 +2231,9 @@ Window {
                     height: Theme.labelRowHeight
                     verticalAlignment: Text.AlignVCenter
                     visible: view.count > window.tileRows
-                    text: window.launcher.startList === Launcher.NoStartList ? qsTr("收藏")
+                    text: window.launcher.startList === Launcher.RecentlyModified && window.launcher.newestInFolders
+                          ? window.launcher.hasFavorites && !favoriteTiles.shown ? qsTr("收藏和选定文件夹里最近修改的") : qsTr("选定文件夹里最近修改的")
+                          : window.launcher.startList === Launcher.NoStartList ? qsTr("收藏")
                           : window.launcher.hasFavorites && !favoriteTiles.shown
                           ? (window.launcher.startList === Launcher.RecentlyModified ? qsTr("收藏和最近修改") : qsTr("收藏和最近"))
                           : (window.launcher.startList === Launcher.RecentlyModified ? qsTr("最近修改") : qsTr("最近"))

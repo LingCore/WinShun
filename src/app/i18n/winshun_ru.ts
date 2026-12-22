@@ -435,6 +435,10 @@
 <context>
     <name>AiSettings</name>
     <message>
+        <source>最近修改只看这些文件夹</source>
+        <translation>Недавно измененные: только эти папки</translation>
+    </message>
+    <message>
         <source>悬停预览</source>
         <translation>Просмотр при наведении</translation>
     </message>
@@ -4049,6 +4053,10 @@
         <translation>Сначала старые</translation>
     </message>
     <message>
+        <source>不输入时列出最近打开的，或选定文件夹里最近修改的文件（在 设置 › 结果列表 里选）</source>
+        <translation>Без запроса: недавно открытое или файлы, недавно измененные в выбранных папках (Настройки › Список результатов)</translation>
+    </message>
+    <message>
         <source>不输入时列出最近打开的，或最近修改的文件</source>
         <translation>Без запроса: список недавно открытых или измененных файлов</translation>
     </message>
@@ -4644,6 +4652,14 @@
 <context>
     <name>Main</name>
     <message>
+        <source>选定文件夹里最近修改的</source>
+        <translation>Недавно измененные в выбранных папках</translation>
+    </message>
+    <message>
+        <source>收藏和选定文件夹里最近修改的</source>
+        <translation>Избранное и недавно измененные в выбранных папках</translation>
+    </message>
+    <message>
         <source>没有找到应用</source>
         <translation>Приложения не найдены</translation>
     </message>
@@ -4998,6 +5014,33 @@
     <message>
         <source>去官网看看</source>
         <translation>Открыть сайт</translation>
+    </message>
+</context>
+<context>
+    <name>NewestFoldersRow</name>
+    <message>
+        <source>最近修改只看这些文件夹</source>
+        <translation>Недавно измененные: только эти папки</translation>
+    </message>
+    <message>
+        <source>最近;最近修改;来源;下载;桌面;微信;企业微信;QQ;接收;收到的文件;文件夹;目录;folder;downloads;Listary</source>
+        <translation>недавние;измененные;источник;загрузки;рабочий стол;WeChat;WeCom;QQ;полученные файлы;папка;каталог;folder;downloads;Listary</translation>
+    </message>
+    <message>
+        <source>只列这些文件夹（包括子文件夹）里最近修改的文件；全部移除后，恢复为列出所有位置的</source>
+        <translation>Показаны только недавно измененные файлы из этих папок и их подпапок; удалите все, чтобы снова видеть файлы отовсюду</translation>
+    </message>
+    <message>
+        <source>现在列出所有位置最近修改的文件；只想看下载、桌面或微信收到的文件时，在这里选</source>
+        <translation>Сейчас показаны недавно измененные файлы отовсюду; выберите здесь папки, чтобы видеть только загрузки, рабочий стол или файлы из WeChat</translation>
+    </message>
+    <message>
+        <source>选择文件夹…</source>
+        <translation>Выберите папку…</translation>
+    </message>
+    <message>
+        <source>不在索引里，里面的文件列不出来：文件夹不存在、被排除了，或它所在的磁盘没有收录</source>
+        <translation>Нет в индексе, поэтому файлы из неё не показать: папка не существует, исключена или её диск не индексируется</translation>
     </message>
 </context>
 <context>
@@ -7172,6 +7215,21 @@
     <message>
         <source>添加</source>
         <translation>Добавить</translation>
+    </message>
+</context>
+<context>
+    <name>ReceivedFolders</name>
+    <message>
+        <source>微信收到的文件</source>
+        <translation>Файлы из WeChat</translation>
+    </message>
+    <message>
+        <source>企业微信收到的文件</source>
+        <translation>Файлы из WeCom</translation>
+    </message>
+    <message>
+        <source>QQ 收到的文件</source>
+        <translation>Файлы из QQ</translation>
     </message>
 </context>
 <context>
@@ -22100,6 +22158,10 @@
 </context>
 <context>
     <name>ws::SettingsEditor</name>
+    <message>
+        <source>选择文件夹，“最近修改”只列里面的文件</source>
+        <translation>Выберите папку: в «Недавно измененных» будут только файлы из неё</translation>
+    </message>
     <message>
         <source>没能复制命令，请重试</source>
         <translation>Не удалось скопировать команду. Повторите попытку.</translation>

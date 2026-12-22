@@ -435,6 +435,10 @@
 <context>
     <name>AiSettings</name>
     <message>
+        <source>最近修改只看这些文件夹</source>
+        <translation>Recently modified: only these folders</translation>
+    </message>
+    <message>
         <source>悬停预览</source>
         <translation>Preview on hover</translation>
     </message>
@@ -4041,6 +4045,10 @@
         <translation>Oldest</translation>
     </message>
     <message>
+        <source>不输入时列出最近打开的，或选定文件夹里最近修改的文件（在 设置 › 结果列表 里选）</source>
+        <translation>With nothing typed: what you opened lately, or the files changed lately in the chosen folders (Settings › Result list)</translation>
+    </message>
+    <message>
         <source>不输入时列出最近打开的，或最近修改的文件</source>
         <translation>With nothing typed: what you opened lately, or the files changed lately</translation>
     </message>
@@ -4633,6 +4641,14 @@
 <context>
     <name>Main</name>
     <message>
+        <source>选定文件夹里最近修改的</source>
+        <translation>Recently modified in the chosen folders</translation>
+    </message>
+    <message>
+        <source>收藏和选定文件夹里最近修改的</source>
+        <translation>Favorites and recently modified in the chosen folders</translation>
+    </message>
+    <message>
         <source>没有找到应用</source>
         <translation>No apps found</translation>
     </message>
@@ -4987,6 +5003,33 @@
     <message>
         <source>去官网看看</source>
         <translation>Visit the website</translation>
+    </message>
+</context>
+<context>
+    <name>NewestFoldersRow</name>
+    <message>
+        <source>最近修改只看这些文件夹</source>
+        <translation>Recently modified: only these folders</translation>
+    </message>
+    <message>
+        <source>最近;最近修改;来源;下载;桌面;微信;企业微信;QQ;接收;收到的文件;文件夹;目录;folder;downloads;Listary</source>
+        <translation>recent;recently modified;source;downloads;desktop;WeChat;WeCom;QQ;received files;folder;directory;Listary</translation>
+    </message>
+    <message>
+        <source>只列这些文件夹（包括子文件夹）里最近修改的文件；全部移除后，恢复为列出所有位置的</source>
+        <translation>Lists only files modified recently in these folders and their subfolders; remove them all to list files from everywhere again</translation>
+    </message>
+    <message>
+        <source>现在列出所有位置最近修改的文件；只想看下载、桌面或微信收到的文件时，在这里选</source>
+        <translation>Files modified recently anywhere are listed now; choose folders here to see only downloads, the desktop or files received in WeChat</translation>
+    </message>
+    <message>
+        <source>选择文件夹…</source>
+        <translation>Choose a folder…</translation>
+    </message>
+    <message>
+        <source>不在索引里，里面的文件列不出来：文件夹不存在、被排除了，或它所在的磁盘没有收录</source>
+        <translation>Not in the index, so its files cannot be listed: the folder is missing, excluded, or on a disk that is not indexed</translation>
     </message>
 </context>
 <context>
@@ -7158,6 +7201,21 @@ Send suggestions and problems on our website</translation>
     <message>
         <source>添加</source>
         <translation>Add</translation>
+    </message>
+</context>
+<context>
+    <name>ReceivedFolders</name>
+    <message>
+        <source>微信收到的文件</source>
+        <translation>Files received in WeChat</translation>
+    </message>
+    <message>
+        <source>企业微信收到的文件</source>
+        <translation>Files received in WeCom</translation>
+    </message>
+    <message>
+        <source>QQ 收到的文件</source>
+        <translation>Files received in QQ</translation>
     </message>
 </context>
 <context>
@@ -21955,6 +22013,10 @@ Run it with normal rights to preview this file</translation>
 </context>
 <context>
     <name>ws::SettingsEditor</name>
+    <message>
+        <source>选择文件夹，“最近修改”只列里面的文件</source>
+        <translation>Choose a folder; Recently modified will list only files in it</translation>
+    </message>
     <message>
         <source>没能复制命令，请重试</source>
         <translation>Couldn’t copy the command. Try again.</translation>

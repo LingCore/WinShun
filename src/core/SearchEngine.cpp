@@ -1193,6 +1193,8 @@ SearchEngine::Request resolveMappedPaths(SearchEngine::Request request)
         folder = resolve(pathtext::pathFromText(folder));
     for (QString& folder : request.preferredFolders)
         folder = resolve(pathtext::pathFromText(folder));
+    for (QString& folder : request.newestFolders)
+        folder = resolve(pathtext::pathFromText(folder));
     QSet<QString> seen;
     QStringList history;
     history.reserve(request.history.size());
@@ -1835,10 +1837,13 @@ void SearchEngine::runNameSearch(const Job& job)
     if (request.nameSet == NameSet::Shown && query.isEmpty() && request.startList == StartList::Modified && !listing) {
         // The files written last (in 文件夹, the folders they are in), newest first.
         // A day ahead at most: later is a clock gone wrong, not new work.
-        const NewestOptions options {.limit = static_cast<std::size_t>(request.limit),
+        // In folders chosen for it, all that is new: no share for each.
+        const bool chosen = !request.newestFolders.isEmpty();
+        const auto most = [&](std::size_t share) { return chosen ? static_cast<std::size_t>(request.limit) : share; };
+        NewestOptions options {.limit = static_cast<std::size_t>(request.limit),
             .folders = foldersOnly,
-            .perFolder = kModifiedPerFolder,
-            .perTree = kModifiedPerTree,
+            .perFolder = most(kModifiedPerFolder),
+            .perTree = most(kModifiedPerTree),
             .notAfter = trustedUntil(),
             .extensions = everyFile(types) ? std::vector<std::string>() : types, // files alone, whichever
             .excludedExtensions = hidden.types,
@@ -1849,6 +1854,11 @@ void SearchEngine::runNameSearch(const Job& job)
         const auto lock = index->readLock();
         lockWait = Clock::now() - began;
         phase = "listing the newest files";
+        for (const QString& folder : request.newestFolders) {
+            const EntryId id = index->findPath(folder.toStdWString());
+            options.within.push_back(id == kNoEntry ? kNoEntry - 1 : id);
+        }
+        std::ranges::sort(options.within);
         const NewestOutput out = newestFiles(*index, options, m_pool, [&] { return isStale(job.id); });
         if (out.cancelled || isStale(job.id))
             return;

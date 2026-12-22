@@ -699,7 +699,7 @@ private:
     // (Settings::chooseDefaultIndexFolders), and saved.
     void takeDefaultIndexFolders();
     void refreshFolderStatuses(); // the chosen folders' cards in the settings window
-    void refreshPreferredFolders(); // which of 优先显示的文件夹 the index does not hold
+    void refreshIdleFolders(); // which of the folders chosen in 结果列表 the index does not hold
     // The launcher's notes about what lies outside the chosen folders (GitHub
     // #52): whether only they are indexed, which, and whether the note was closed.
     void tellLauncherFolders();

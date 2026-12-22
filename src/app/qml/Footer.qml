@@ -343,7 +343,9 @@ Item {
                                     !footer.moreSorts ? qsTr("更多")
                                     : footer.shownSort < 0 ? footer.columnSortLabel : footer.sortChipLabels[footer.shownSort - 3]]
         current: footer.compact ? 0 : footer.atStart ? footer.launcher.startList : footer.moreSorts ? 3 : footer.shownSort
-        tip: footer.atStart ? qsTr("不输入时列出最近打开的，或最近修改的文件")
+        tip: footer.atStart ? footer.launcher.newestInFolders
+                              ? qsTr("不输入时列出最近打开的，或选定文件夹里最近修改的文件（在 设置 › 结果列表 里选）")
+                              : qsTr("不输入时列出最近打开的，或最近修改的文件")
                               : qsTr("最匹配的在前，或按修改时间：最新的在前、最早的在前；“更多”里还能按名称、所在文件夹、类型、大小排")
         onActivated: (index) => {
             tip.dismiss() // the click was taken: the list changes, and the footer may move with it (GitHub #576)

@@ -681,31 +681,35 @@ void App::refreshFolderStatuses()
 {
     if (m_settingsEditor)
         m_settingsEditor->setFolderStatuses(m_index->folderStatuses());
-    refreshPreferredFolders();
+    refreshIdleFolders();
 }
 
-// Which of 优先显示的文件夹 the index does not hold, for the settings to say:
-// such a one does nothing. Not known while the index is being read or made.
-void App::refreshPreferredFolders()
+// Which of 优先显示的文件夹, and of those 最近修改 is listed from, the index does
+// not hold, for the settings to say: such a one does nothing. Not known while
+// the index is being read or made.
+void App::refreshIdleFolders()
 {
     if (!m_settingsEditor)
         return;
-    QStringList idle;
-    if (!m_settings.preferredFolders.isEmpty() && m_index->state() == IndexService::State::Ready) {
+    QStringList preferred;
+    QStringList newest;
+    if (!(m_settings.preferredFolders.isEmpty() && m_settings.newestFolders.isEmpty())
+        && m_index->state() == IndexService::State::Ready) {
         const auto index = m_index->index();
         const auto lock = index->tryReadLock(); // never wait for a writer on the GUI thread
         if (!lock.owns_lock())
             return;
-        for (const QString& folder : m_settings.preferredFolders) {
+        const auto held = [&index](const QString& folder) {
             std::wstring path = pathtext::pathFromText(folder).toStdWString();
             if (const std::wstring share = path.size() >= 2 && path[1] == L':' ? unc::fromMappedDrive(path.substr(0, 2)) : std::wstring();
                 !share.empty())
                 path.replace(0, 2, share); // as the search takes it (GitHub #141)
-            if (index->findPath(path) == kNoEntry)
-                idle.append(folder);
-        }
+            return index->findPath(path) != kNoEntry;
+        };
+        std::ranges::remove_copy_if(m_settings.preferredFolders, std::back_inserter(preferred), held);
+        std::ranges::remove_copy_if(m_settings.newestFolders, std::back_inserter(newest), held);
     }
-    m_settingsEditor->setIdlePreferredFolders(idle);
+    m_settingsEditor->setIdleFolders(preferred, newest);
 }
 
 QString App::serviceProblem(ntfs::ServiceState state) const

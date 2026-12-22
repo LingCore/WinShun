@@ -1233,6 +1233,16 @@ void Launcher::setStartList(StartList list)
         search();
 }
 
+void Launcher::setNewestFolders(const QStringList& folders)
+{
+    if (folders == m_newestFolders)
+        return;
+    m_newestFolders = folders;
+    emit newestFoldersChanged();
+    if (m_window && m_window->isVisible() && showsStartList() && m_startList == RecentlyModified)
+        search();
+}
+
 void Launcher::setFavoriteTileLines(int lines)
 {
     lines = std::clamp(lines, 1, 10);

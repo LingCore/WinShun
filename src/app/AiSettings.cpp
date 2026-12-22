@@ -775,6 +775,9 @@ std::vector<Entry> buildCatalog()
             {u"modified"_s, u"the files written last"_s, QT_TRANSLATE_NOOP("AiSettings", "最近修改")},
             {u"none"_s, u"no recent items (favorites follow their own setting)"_s,
                 QT_TRANSLATE_NOOP("AiSettings", "不显示最近项目")}}));
+    add(list({"Results/NewestFolders", QT_TRANSLATE_NOOP("AiSettings", "最近修改只看这些文件夹"), "results", 1,
+                 "With StartList modified: folders (full paths like D:\\Work, subfolders included) whose files alone are listed. Empty: files from anywhere."},
+        &Settings::newestFolders, ListKind::Folders));
     add(integer({"Results/RecentItems", QT_TRANSLATE_NOOP("AiSettings", "最近打开的数量"), "results", 1,
                     "How many recently opened items are listed before typing."},
         &Settings::recentItems, 1, 200));

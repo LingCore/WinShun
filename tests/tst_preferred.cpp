@@ -369,6 +369,72 @@ private slots:
         recent.historyAffinity = {{pathtext::pathKey(opened), {0, 1.0, 1}}};
         QCOMPARE(search(recent).first(), openedName);
     }
+
+    // 最近修改 from chosen folders (官网 a9c98ca9): all that is new in them, at
+    // any depth, nothing from elsewhere; a folder named Cache counts when it is
+    // the one chosen (企业微信 receives its files in one), not one inside another.
+    void newestInChosenFolders()
+    {
+        constexpr FileTime T = 1'700'000'000;
+        QTemporaryDir dir;
+        IndexService::Options options;
+        options.content.enabled = false;
+        IndexService service(dir.path() + u"/index"_s, options);
+        {
+            const auto index = service.index();
+            const auto lock = index->writeLock();
+            const EntryId test = index->add(index->addRoot("F:"), "wsnewesttest", EntryFlag::Directory);
+            const auto folder = [&](EntryId in, const char* name, std::uint8_t flags = 0) {
+                return index->add(in, name, static_cast<std::uint8_t>(EntryFlag::Directory | flags));
+            };
+            const auto file = [&](EntryId in, const std::string& name, FileTime when, std::uint8_t flags = 0) {
+                index->setModified(index->add(in, name, flags), when);
+            };
+            const EntryId downloads = folder(test, "Downloads");
+            for (int i = 0; i < 25; ++i) // more than a folder's share of the usual list
+                file(downloads, "file " + std::to_string(10 + i) + ".pdf", T + 100 + i);
+            file(folder(downloads, "deep"), "inner.docx", T + 500);
+            file(downloads, "half.crdownload", T + 900);
+            file(folder(downloads, "node_modules", EntryFlag::LowPriority), "index.js", T + 900, EntryFlag::LowPriority);
+            const EntryId out = folder(downloads, "source");
+            file(out, "CMakeCache.txt", T + 900);
+            file(out, "made.exe", T + 900);
+            const EntryId cache = folder(folder(folder(test, "WXWork"), "1688"), "Cache", EntryFlag::LowPriority);
+            const EntryId received = folder(folder(cache, "File", EntryFlag::LowPriority), "2026-12", EntryFlag::LowPriority);
+            file(received, "contract.docx", T + 600, EntryFlag::LowPriority);
+            file(folder(test, "elsewhere"), "report.docx", T + 800);
+        }
+        SearchEngine engine(&service);
+        QSignalSpy spy(&engine, &SearchEngine::resultsReady);
+        const QString root = u"F:\\wsnewesttest\\"_s;
+        const auto newest = [&](const QStringList& folders, Scope scope = Scope::All) {
+            spy.clear();
+            engine.submit({.scope = scope, .startList = StartList::Modified, .newestFolders = folders});
+            QStringList paths;
+            if (!spy.wait(5000))
+                return QStringList {u"(no results)"_s};
+            for (const SearchResult& r : spy.at(0).at(1).value<SearchResults>())
+                paths.append(r.path.mid(root.size()));
+            return paths;
+        };
+        const QString contract = u"WXWork\\1688\\Cache\\File\\2026-12\\contract.docx"_s;
+
+        const QStringList anywhere = newest({});
+        QCOMPARE(anywhere.first(), u"elsewhere\\report.docx"_s);
+        QVERIFY(!anywhere.contains(contract));
+
+        const QStringList both = newest({u"F:/wsnewesttest/Downloads/"_s, root + u"WXWork\\1688\\Cache\\File"_s});
+        QCOMPARE(both.size(), 27);
+        QCOMPARE(both.mid(0, 3), (QStringList {contract, u"Downloads\\deep\\inner.docx"_s, u"Downloads\\file 34.pdf"_s}));
+        QCOMPARE(both.last(), u"Downloads\\file 10.pdf"_s);
+
+        QCOMPARE(newest({root + u"Downloads"_s, root + u"Downloads\\deep"_s}).size(), 26); // one in another: each file once
+        QStringList made = newest({root + u"Downloads\\source"_s}); // of one time
+        made.sort();
+        QCOMPARE(made, (QStringList {u"Downloads\\source\\CMakeCache.txt"_s, u"Downloads\\source\\made.exe"_s}));
+        QCOMPARE(newest({root + u"Downloads"_s}, Scope::Folders), (QStringList {u"Downloads\\deep"_s, u"Downloads"_s}));
+        QCOMPARE(newest({root + u"not there"_s}), QStringList());
+    }
 };
 
 QTEST_GUILESS_MAIN(PreferredTest)

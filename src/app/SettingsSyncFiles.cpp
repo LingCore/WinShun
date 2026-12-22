@@ -47,7 +47,7 @@ constexpr const char16_t* kLocalKeys[] {
     u"Index/IncludeRemovableDrives", u"Index/RescanOnStartup", u"Index/Access", u"Index/FolderVerifyHours",
     u"Index/FollowIndexedLinks", u"Index/FolderHintDismissed", u"Apps/PortableFolders", u"Content/Index",
     u"Content/IndexPaused", u"Content/IndexWhenIdle", u"Content/IncludeSystemFolders", u"Content/Folders",
-    u"Content/DefaultsVersion", u"Results/PreferredFolders",
+    u"Content/DefaultsVersion", u"Results/PreferredFolders", u"Results/NewestFolders",
     // what is installed on it, and what Win顺 put into its Windows
     u"Launcher/FileManager", u"Launcher/FileManagerOpenCommand", u"Launcher/FileManagerRevealCommand",
     u"Results/Terminal", u"Results/TerminalCommand", u"Launcher/ExplorerMenu", u"Launcher/UriProtocol",

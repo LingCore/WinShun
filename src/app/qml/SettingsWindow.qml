@@ -6144,7 +6144,7 @@ Window {
 
                 SettingRow {
                     title: qsTr("不输入时显示")
-                    unlocks: [recentItemsRow]
+                    unlocks: [recentItemsRow, newestFoldersRow]
                     keywords: qsTr("最近;最近打开;最近修改;最近使用;历史;recent").split(";")
                     description: qsTr("打开搜索框还没输入时列出最近打开或最近修改的项目；底栏也能切换（Ctrl+S）。收藏由下面的开关单独控制")
 
@@ -6180,6 +6180,12 @@ Window {
                             text = Qt.binding(() => String(window.editor.recentItems))
                         }
                     }
+                }
+
+                NewestFoldersRow {
+                    id: newestFoldersRow
+                    shown: window.editor.startList === "modified"
+                    editor: window.editor
                 }
 
                 SettingRow {

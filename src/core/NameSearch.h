@@ -193,6 +193,11 @@ struct NewestOptions {
     std::vector<std::string> excludedExtensions;
     std::vector<std::string> excludedFileNames;
     std::shared_ptr<const HiddenFolders> hiddenFolders; // ParsedQuery::hiddenFolders
+    // Only files in one of these folders, at any depth; sorted, empty: any
+    // file. A tool folder, build folder or hidden one is left out as
+    // elsewhere, unless the one chosen is such itself or in one: WeCom
+    // (企业微信) keeps the files it receives in a folder named Cache.
+    std::vector<EntryId> within;
 };
 
 struct NewestOutput {

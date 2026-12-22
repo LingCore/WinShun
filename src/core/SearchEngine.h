@@ -256,6 +256,10 @@ public:
         // hold does nothing. Empty: none.
         QStringList preferredFolders;
         StartList startList = StartList::Opened; // nothing typed: what was opened, or written, last
+        // The files written last: only those in these folders, at any depth,
+        // and then all of them, however many are in one. Paths as above; one
+        // the index does not hold has none. Empty: from anywhere.
+        QStringList newestFolders;
         // Names; with nothing typed, the files written last. Asked again with
         // a higher one (the launcher, as its user scrolls down), the list
         // starts as the shorter one did, more after it; so do content matches.
