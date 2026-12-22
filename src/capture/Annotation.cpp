@@ -919,6 +919,93 @@ QList<CubicSegment> splineSegments(const QList<QPointF>& rawPoints, bool closed)
     return segs;
 }
 
+// Where an open line or arrow starts and ends, and the ways it leaves the one
+// and arrives at the other, as unit vectors.
+struct LineEnds {
+    QPointF start;
+    QPointF end;
+    QPointF leaving;
+    QPointF arriving;
+};
+
+// None for a line of no length.
+std::optional<LineEnds> lineEnds(const Item& item)
+{
+    const bool spline = item.style.lineMode == LineMode::Spline;
+    const QList<QPointF> points = spline ? item.points : alignedPoints(item);
+    if (points.size() < 2)
+        return std::nullopt;
+    const bool curve = item.style.lineMode == LineMode::Bezier && points.size() == 4;
+    LineEnds ends {.start = points[0], .end = curve ? points[1] : points.last()};
+    // The first of these that has a length (a curve's control point may lie on its end).
+    const auto direction = [](std::initializer_list<QPointF> candidates) {
+        for (const QPointF& v : candidates) {
+            if (const qreal length = std::hypot(v.x(), v.y()); !qFuzzyIsNull(length))
+                return v / length;
+        }
+        return QPointF();
+    };
+    if (spline) {
+        const QList<CubicSegment> segs = splineSegments(points, false);
+        if (segs.isEmpty())
+            return std::nullopt;
+        const CubicSegment& first = segs.first();
+        const CubicSegment& last = segs.last();
+        ends.leaving = direction({first.c1 - first.p0, first.c2 - first.p0, first.p1 - first.p0});
+        ends.arriving = direction({last.p1 - last.c2, last.p1 - last.c1, last.p1 - last.p0});
+    } else if (curve) {
+        ends.leaving = direction({points[2] - ends.start, points[3] - ends.start, ends.end - ends.start});
+        ends.arriving = direction({ends.end - points[3], ends.end - points[2], ends.end - ends.start});
+    } else {
+        for (qsizetype i = 1; i < points.size() && ends.leaving.isNull(); ++i)
+            ends.leaving = direction({points[i] - ends.start});
+        for (qsizetype i = points.size() - 2; i >= 0 && ends.arriving.isNull(); --i)
+            ends.arriving = direction({ends.end - points[i]});
+    }
+    if (ends.leaving.isNull() || ends.arriving.isNull())
+        return std::nullopt;
+    return ends;
+}
+
+// The first `length` of an open line (linePath()), the curve it stops in split there with de Casteljau.
+QPainterPath upTo(const QPainterPath& line, qreal length)
+{
+    if (line.isEmpty())
+        return {};
+    QPointF from = line.elementAt(0);
+    QPainterPath part(from);
+    for (int i = 1; i < line.elementCount() && length > 0;) {
+        if (line.elementAt(i).isCurveTo()) {
+            const QPointF c1 = line.elementAt(i), c2 = line.elementAt(i + 1), to = line.elementAt(i + 2);
+            QPainterPath piece(from);
+            piece.cubicTo(c1, c2, to);
+            const qreal span = piece.length();
+            if (span > length) {
+                const qreal t = piece.percentAtLength(length);
+                const auto mix = [t](QPointF a, QPointF b) { return a + (b - a) * t; };
+                const QPointF a = mix(from, c1), b = mix(c1, c2), c = mix(c2, to);
+                const QPointF d = mix(a, b), e = mix(b, c);
+                part.cubicTo(a, d, mix(d, e));
+            } else if (span > 0) {
+                part.cubicTo(c1, c2, to);
+            }
+            length -= span;
+            from = to;
+            i += 3;
+        } else {
+            const QPointF to = line.elementAt(i);
+            const QPointF step = to - from;
+            const qreal span = std::hypot(step.x(), step.y());
+            if (span > 0)
+                part.lineTo(span <= length ? to : from + step * (length / span));
+            length -= span;
+            from = to;
+            ++i;
+        }
+    }
+    return part;
+}
+
 } // namespace
 
 QPainterPath linePath(const Item& item)
@@ -954,41 +1041,8 @@ QList<QLineF> endBars(const Item& item, qreal dpr)
 {
     if (item.kind != Kind::Line || !item.style.endBars || item.closed)
         return {};
-    const bool spline = item.style.lineMode == LineMode::Spline;
-    const QList<QPointF> points = spline ? item.points : alignedPoints(item);
-    if (points.size() < 2)
-        return {};
-    const bool curve = item.style.lineMode == LineMode::Bezier && points.size() == 4;
-    const QPointF start = points[0];
-    const QPointF end = curve ? points[1] : points.last();
-    // The way the line leaves its start and arrives at its end: the first of
-    // these that has a length (a curve's control point may lie on its end).
-    const auto direction = [](std::initializer_list<QPointF> candidates) {
-        for (const QPointF& v : candidates) {
-            if (const qreal length = std::hypot(v.x(), v.y()); !qFuzzyIsNull(length))
-                return v / length;
-        }
-        return QPointF();
-    };
-    QPointF leaving, arriving;
-    if (spline) {
-        const QList<CubicSegment> segs = splineSegments(points, false);
-        if (segs.isEmpty())
-            return {};
-        const CubicSegment& first = segs.first();
-        const CubicSegment& last = segs.last();
-        leaving = direction({first.c1 - first.p0, first.c2 - first.p0, first.p1 - first.p0});
-        arriving = direction({last.p1 - last.c2, last.p1 - last.c1, last.p1 - last.p0});
-    } else if (curve) {
-        leaving = direction({points[2] - start, points[3] - start, end - start});
-        arriving = direction({end - points[3], end - points[2], end - start});
-    } else {
-        for (qsizetype i = 1; i < points.size() && leaving.isNull(); ++i)
-            leaving = direction({points[i] - start});
-        for (qsizetype i = points.size() - 2; i >= 0 && arriving.isNull(); --i)
-            arriving = direction({end - points[i]});
-    }
-    if (leaving.isNull() || arriving.isNull())
+    const std::optional<LineEnds> ends = lineEnds(item);
+    if (!ends)
         return {};
     const int w = std::max(1, item.style.width);
     const qreal half = arrowHeadLength(w, dpr) / 2;
@@ -1002,7 +1056,7 @@ QList<QLineF> endBars(const Item& item, qreal dpr)
         const QPointF across(-along.y() * half, along.x() * half);
         return QLineF(at - across, at + across);
     };
-    return {bar(start, leaving), bar(end, arriving)};
+    return {bar(ends->start, ends->leaving), bar(ends->end, ends->arriving)};
 }
 
 QPainterPath lineShape(const Item& item, qreal dpr)
@@ -1276,40 +1330,13 @@ QPainterPath buildArrowPath(const Item& item, qreal dpr)
     const qreal length = centre.length();
     if (length <= 0)
         return path;
-    // The head points the way the line arrives at its end: along a curve's
-    // last control point, along a bent arrow's last segment that has a length.
-    const QList<CubicSegment> splineSegs = spline ? splineSegments(item.points, false) : QList<CubicSegment>();
-    if (spline && splineSegs.isEmpty())
+    const std::optional<LineEnds> ends = lineEnds(item);
+    if (!ends)
         return path;
-    const QList<QPointF> vertices = (curve || spline) ? item.points : alignedPoints(item);
-    const QPointF start = spline ? splineSegs.first().p0 : vertices[0];
-    const QPointF end = spline ? splineSegs.last().p1 : curve ? vertices[1] : vertices.last();
-    const QPointF c1 = curve ? item.points[2] : QPointF(), c2 = curve ? item.points[3] : QPointF();
-    QPointF tangent;
-    if (spline) {
-        tangent = end - splineSegs.last().c2;
-        if (qFuzzyIsNull(std::hypot(tangent.x(), tangent.y())))
-            tangent = end - splineSegs.last().c1;
-        if (qFuzzyIsNull(std::hypot(tangent.x(), tangent.y())))
-            tangent = end - splineSegs.last().p0;
-    } else if (curve) {
-        tangent = end - c2;
-        if (qFuzzyIsNull(std::hypot(tangent.x(), tangent.y())))
-            tangent = end - c1;
-        if (qFuzzyIsNull(std::hypot(tangent.x(), tangent.y())))
-            tangent = end - start;
-    } else {
-        for (qsizetype i = vertices.size() - 2; i >= 0 && qFuzzyIsNull(std::hypot(tangent.x(), tangent.y())); --i)
-            tangent = end - vertices[i];
-    }
-    const qreal magnitude = std::hypot(tangent.x(), tangent.y());
-    if (magnitude <= 0)
-        return path;
-    const QPointF unit = tangent / magnitude;
-    const QPointF normal(-unit.y(), unit.x());
     const qreal head = std::min(arrowHeadLength(item.style.width, dpr), length);
-    const QPointF root = end - unit * head;
-    const QPolygonF tip {end, root + normal * (head * 0.45), root - normal * (head * 0.45)};
+    const QPointF normal(-ends->arriving.y(), ends->arriving.x());
+    const QPointF root = ends->end - ends->arriving * head;
+    const QPolygonF tip {ends->end, root + normal * (head * 0.45), root - normal * (head * 0.45)};
     path.addPolygon(tip);
     path.closeSubpath();
     QPainterPath shaft;
@@ -1322,51 +1349,8 @@ QPainterPath buildArrowPath(const Item& item, qreal dpr)
             applyLineStyle(stroker, item.style.lineStyle);
         return stroker.createStroke(shaft);
     };
-    if (spline && length > head) {
-        qreal left = length - head * 0.55;
-        shaft.moveTo(start);
-        for (const CubicSegment& s : splineSegs) {
-            if (left <= 0)
-                break;
-            QPainterPath sub(s.p0);
-            sub.cubicTo(s.c1, s.c2, s.p1);
-            const qreal segLen = sub.length();
-            if (segLen <= 0)
-                continue;
-            if (segLen <= left) {
-                shaft.cubicTo(s.c1, s.c2, s.p1);
-                left -= segLen;
-            } else {
-                const qreal t = sub.percentAtLength(left);
-                const auto mix = [t](QPointF a, QPointF b) { return a + (b - a) * t; };
-                const QPointF a = mix(s.p0, s.c1), b = mix(s.c1, s.c2), c = mix(s.c2, s.p1);
-                const QPointF d = mix(a, b), e = mix(b, c);
-                shaft.cubicTo(a, d, mix(d, e));
-                left = 0;
-            }
-        }
-        path = path.united(stroked(std::max(1, item.style.width), true));
-    } else if (!curve && !spline && length > head) {
-        // Straight or polyline vertices up to where the shaft ends, inside the head.
-        qreal left = length - head * 0.55;
-        shaft.moveTo(start);
-        for (qsizetype i = 1; i < vertices.size() && left > 0; ++i) {
-            const QPointF step = vertices[i] - vertices[i - 1];
-            const qreal span = std::hypot(step.x(), step.y());
-            if (span <= 0)
-                continue;
-            shaft.lineTo(span <= left ? vertices[i] : vertices[i - 1] + step * (left / span));
-            left -= span;
-        }
-        path = path.united(stroked(std::max(1, item.style.width), true));
-    } else if (curve && length > head) {
-        // Split the cubic with de Casteljau; the shaft ends inside the head.
-        const qreal t = centre.percentAtLength(length - head * 0.55);
-        const auto mix = [t](QPointF a, QPointF b) { return a + (b - a) * t; };
-        const QPointF a = mix(start, c1), b = mix(c1, c2), c = mix(c2, end);
-        const QPointF d = mix(a, b), e = mix(b, c);
-        shaft.moveTo(start);
-        shaft.cubicTo(a, d, mix(d, e));
+    if (length > head) { // the shaft ends inside the head
+        shaft = upTo(centre, length - head * 0.55);
         path = path.united(stroked(std::max(1, item.style.width), true));
     }
     if (!item.style.hollowArrow)
