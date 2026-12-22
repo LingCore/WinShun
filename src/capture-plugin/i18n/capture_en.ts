@@ -1220,6 +1220,14 @@
         <translation>Finish the text; otherwise stop editing and leave the pin as it was</translation>
     </message>
     <message>
+        <source>拖工具条旁的空白处</source>
+        <translation>Drag the empty part beside the toolbar</translation>
+    </message>
+    <message>
+        <source>挪动正在编辑的贴图</source>
+        <translation>Moves the pin being edited</translation>
+    </message>
+    <message>
         <source>贴图的编辑键：再按一次也是完成</source>
         <translation>The pin&apos;s Edit key: pressed again, it is Done too</translation>
     </message>

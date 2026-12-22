@@ -573,9 +573,12 @@ private slots:
             const qreal d = w->devicePixelRatio();
             w->setPosition(qRound(at.x() / d), qRound(at.y() / d));
         };
+        QPoint cursor;
+        hooks.window.cursor = [&cursor] { return cursor; };
         rig.editor.setHooks(hooks);
         rig.editor.attach(&window);
         rig.editor.setChromeWidth(500); // what QML's rows would ask for
+        QPoint pinAt;
         bool shown = true;
         auto open = [&](QPoint at) {
             CaptureEditor::PinTarget target;
@@ -585,6 +588,8 @@ private slots:
             target.alive = [] { return true; };
             target.setShown = [&shown](bool on) { shown = on; };
             target.replace = [](const QImage&, const QByteArray&) {};
+            pinAt = target.picture.topLeft();
+            target.moveTo = [&pinAt](QPoint to) { pinAt = to; };
             return rig.editor.openPin(target);
         };
 
@@ -615,6 +620,37 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!shown, 3000);
         QCOMPARE(hooks.window.nativeRect(&window).topLeft() + rig.editor.imageInWindow(), work.topLeft() + QPoint(200, 20));
         rig.editor.close();
+        QTRY_VERIFY_WITH_TIMEOUT(!window.isVisible(), 3000);
+
+        // The band dragged: the window goes along to the pixel; let go of, the
+        // pin is where the canvas is, also when there was no room for all of
+        // it there. A click moves nothing.
+        const auto canvasAt = [&] { return hooks.window.nativeRect(&window).topLeft() + rig.editor.imageInWindow(); };
+        QVERIFY(open(QPoint(200, 300)));
+        QTRY_VERIFY_WITH_TIMEOUT(!shown, 3000);
+        const QPoint start = canvasAt();
+        cursor = QPoint(5000, 70);
+        rig.editor.bandPressed();
+        rig.editor.bandReleased();
+        QCOMPARE(pinAt, start);
+        rig.editor.bandPressed();
+        cursor += QPoint(-60, -30);
+        rig.editor.bandDragged();
+        QCOMPARE(canvasAt(), start + QPoint(-60, -30));
+        QCOMPARE(pinAt, start); // told once, at the end
+        rig.editor.bandReleased();
+        QCOMPARE(pinAt, start + QPoint(-60, -30));
+        cursor += QPoint(500, 500);
+        rig.editor.bandDragged(); // let go of already
+        QCOMPARE(canvasAt(), pinAt);
+        rig.editor.bandPressed();
+        cursor += QPoint(4000, 0);
+        rig.editor.bandDragged();
+        rig.editor.bandReleased();
+        QCOMPARE(pinAt, canvasAt());
+        QVERIFY(work.contains(QRect(pinAt, picture.size())));
+        rig.editor.close(); // given up: it stays where it was put
+        QCOMPARE(pinAt, canvasAt());
         QTRY_VERIFY_WITH_TIMEOUT(!window.isVisible(), 3000);
 
         // An ordinary picture: an ordinary window again.

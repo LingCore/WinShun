@@ -2756,6 +2756,8 @@ int runEditPin(const QStringList& args)
         return QRect(placedAt, QSize(qRound(window->width() * ratio), qRound(window->height() * ratio)));
     };
     hooks.window.moveTo = [&placedAt](QQuickWindow*, QPoint topLeft) { placedAt = topLeft; };
+    QPoint cursor;
+    hooks.window.cursor = [&cursor] { return cursor; };
     editor.setHooks(std::move(hooks));
     QQmlComponent component(&engine, u"WinShun"_s, u"EditWindow"_s);
     auto* window = qobject_cast<QQuickWindow*>(component.createWithInitialProperties({
@@ -2841,6 +2843,28 @@ int runEditPin(const QStringList& args)
         say(u"edit pin %1: key list %2 (%3 strings, the pin's 编辑 key %4)"_s.arg(name, pinKeys ? u"in its pin form"_s : u"NOT in its pin form"_s)
                 .arg(keyRows.size()).arg(editor.pinEditKeyText()));
         ok = saveGrab(window, out.filePath(name + u".png"_s)) && placed && pinKeys && ok;
+        // The band beside the toolbar and the panel, with a tool on: how much of it there is to take hold of, and a drag there.
+        const QQuickItem* band = visualItem(window->contentItem(), u"editPinBand"_s);
+        const auto send = [&](QEvent::Type type, QPointF at, Qt::MouseButton button, Qt::MouseButtons buttons) {
+            QMouseEvent event(type, at, window->mapToGlobal(at), button, buttons, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &event);
+        };
+        int free = 0;
+        const double rowY = band ? (editor.toolbarBelow() ? band->height() - 20 : 20) : 0; // the panel's row
+        for (double x = 4; band && x < window->width() - 4; x += 8) {
+            const QPoint before = placedAt;
+            send(QEvent::MouseButtonPress, QPointF(x, rowY), Qt::LeftButton, Qt::LeftButton);
+            cursor += QPoint(3, 0);
+            send(QEvent::MouseMove, QPointF(x + 2, rowY), Qt::NoButton, Qt::LeftButton);
+            const bool moved = placedAt == before + QPoint(3, 0);
+            cursor -= QPoint(3, 0);
+            send(QEvent::MouseMove, QPointF(x + 1, rowY), Qt::NoButton, Qt::LeftButton);
+            send(QEvent::MouseButtonRelease, QPointF(x + 1, rowY), Qt::LeftButton, Qt::NoButton);
+            if (moved)
+                free += 8;
+        }
+        say(u"%1: edit pin %2: %3 logical px of the panel's row to move it by"_s.arg(free >= 40 ? u"PASS"_s : u"FAIL"_s, name).arg(free));
+        ok = free >= 40 && ok;
         editor.close();
     };
     shot(u"edit-pin"_s, QRect(work.left() + work.width() / 4, work.top() + work.height() / 3, 1200, 560), false);

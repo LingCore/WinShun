@@ -99,7 +99,8 @@ QtObject {
         qsTranslate("AnnotateToolbar", "空格 + 拖动，或中键拖动"), qsTranslate("AnnotateToolbar", "平移"),
         qsTranslate("AnnotateToolbar", "Esc"), pin ? qsTr("写完文字；否则关闭编辑，贴图保持原样")
                                                    : qsTranslate("AnnotateToolbar", "写完文字；有改动时放弃全部（Ctrl+Z 恢复）；没有改动时关闭")
-    ].concat(pin && pinEditKey.length > 0
+    ].concat(pin ? [qsTr("拖工具条旁的空白处"), qsTr("挪动正在编辑的贴图")] : [],
+             pin && pinEditKey.length > 0
                  ? [pinEditKey, pinEditFinishes ? qsTr("贴图的编辑键：再按一次也是完成")
                                                 : qsTr("贴图的编辑键：在这里和截图时一样选工具，完成按 Enter")] : [])
     readonly property var rows: commonRows.concat(editor ? editorRows : overlayRows)

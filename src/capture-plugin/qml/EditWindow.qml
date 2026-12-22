@@ -77,6 +77,20 @@ Window {
         onCloseRequested: window.editor.close()
     }
 
+    MouseArea { // on a pin: whatever is empty beside the toolbar and the picture moves it all
+        objectName: "editPinBand"
+        enabled: window.pin
+        anchors.fill: parent
+        cursorShape: window.pin ? Qt.SizeAllCursor : Qt.ArrowCursor
+        onPressed: {
+            keys.forceActiveFocus()
+            window.editor.bandPressed()
+        }
+        onPositionChanged: window.editor.bandDragged()
+        onReleased: window.editor.bandReleased()
+        onCanceled: window.editor.bandReleased()
+    }
+
     // ---- the toolbar: the tools, undo, the ways out ----
 
     AnnotateToolbar {

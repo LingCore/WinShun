@@ -120,6 +120,7 @@ public:
         QString sourcePath; // original writable file path (#427), if any
         std::function<bool()> alive;
         std::function<void(bool shown)> setShown;
+        std::function<void(QPoint topLeft)> moveTo; // moved while edited: its picture there from now on
         std::function<void(const QImage&, const QByteArray& project)> replace;
         std::function<void(const QImage&, const QString& path)> saveSource;
     };
@@ -178,6 +179,7 @@ public:
             std::function<void(QQuickWindow*, bool cloaked)> cloak;
             std::function<QRect(QQuickWindow*)> nativeRect;
             std::function<void(QQuickWindow*, QPoint topLeft)> moveTo;
+            std::function<QPoint()> cursor; // physical
             // Called while the window is hidden: on a pin it is a tool window
             // on top of the others like the pin (not in Alt+Tab or the
             // taskbar) and of one size; else an ordinary one again.
@@ -302,6 +304,11 @@ public:
     Q_INVOKABLE void mouseMoved(qreal x, qreal y, int modifiers);
     Q_INVOKABLE void mouseReleased(qreal x, qreal y, int button);
     Q_INVOKABLE void mouseDoubleClicked(qreal x, qreal y);
+    // On a pin: the band taken hold of beside the toolbar moves the window,
+    // and the pin with it, whatever becomes of the changes.
+    Q_INVOKABLE void bandPressed();
+    Q_INVOKABLE void bandDragged();
+    Q_INVOKABLE void bandReleased();
     Q_INVOKABLE void mouseLeft();
     Q_INVOKABLE void wheeled(qreal x, qreal y, int angleDeltaY, int angleDeltaX, int modifiers);
     Q_INVOKABLE bool keyPressed(int key, int modifiers);
@@ -428,6 +435,8 @@ private:
     QRect m_viewDev;
     // On a pin
     bool m_pinMode = false;
+    std::optional<QPoint> m_bandGrab; // the pin's picture from the cursor that moves it
+    bool m_bandMoved = false;
     bool m_toolbarBelow = false;
     int m_pinCanvasX = 0; // device px in the window
     int m_chromeWidth = 0;

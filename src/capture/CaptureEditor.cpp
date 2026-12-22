@@ -742,6 +742,42 @@ QRect CaptureEditor::canvasOnScreen() const
     return QRect(at, editview::shownSize(crop.size(), m_zoom));
 }
 
+void CaptureEditor::bandPressed()
+{
+    const QRect at = canvasOnScreen(); // where it is now: with no room it is not where the pin was
+    if (!m_open || !m_pinMode || m_revealing || at.isEmpty() || !m_hooks.window.cursor)
+        return;
+    m_pin.picture.moveTopLeft(at.topLeft());
+    m_bandGrab = at.topLeft() - m_hooks.window.cursor();
+    m_bandMoved = false;
+}
+
+void CaptureEditor::bandDragged()
+{
+    if (!m_bandGrab || !m_hooks.window.moveTo)
+        return;
+    const QPoint to = m_hooks.window.cursor() + *m_bandGrab;
+    if (to == m_pin.picture.topLeft())
+        return;
+    m_bandMoved = true;
+    m_pin.picture.moveTopLeft(to);
+    m_hooks.window.moveTo(m_window, pinCanvas().topLeft() - imageInWindow());
+}
+
+// Laid out for where it is now (the band on the side with room, another
+// monitor's scale) and inside the work area; the pin where that leaves it.
+void CaptureEditor::bandReleased()
+{
+    if (!std::exchange(m_bandGrab, std::nullopt) || !m_bandMoved)
+        return;
+    layoutPin();
+    alignToPin();
+    if (const QRect at = canvasOnScreen(); !at.isEmpty())
+        m_pin.picture.moveTopLeft(at.topLeft());
+    if (m_pin.moveTo && m_pin.alive && m_pin.alive())
+        m_pin.moveTo(m_pin.picture.topLeft());
+}
+
 // ---- the mouse ---------------------------------------------------------------------------
 
 QPoint CaptureEditor::deviceInViewport(qreal x, qreal y) const
@@ -1395,6 +1431,7 @@ void CaptureEditor::end()
         if (m_origin == Origin::Pin && m_pin.alive && m_pin.alive() && m_pin.setShown)
             m_pin.setShown(true);
         m_pin = PinTarget {};
+        m_bandGrab.reset();
         // A lent picture closed without 完成 (Esc, the window's X, another picture opened over it).
         if (const OwnerTarget owner = std::exchange(m_owner, {}); owner.closed)
             owner.closed();

@@ -2826,6 +2826,11 @@ capture::CaptureEditor* CaptureApp::editor()
     hooks.window.cloak = [](QQuickWindow* window, bool cloaked) { win::setCloaked(window, cloaked); };
     hooks.window.nativeRect = [](QQuickWindow* window) { return clientRectOf(window); };
     hooks.window.moveTo = [](QQuickWindow* window, QPoint topLeft) { moveClientTo(window, topLeft); };
+    hooks.window.cursor = [] {
+        POINT at {};
+        ::GetCursorPos(&at);
+        return QPoint(at.x, at.y);
+    };
     // On a pin (#343): the pin grown a toolbar, so like the pin a tool window
     // on top of the others (not in Alt+Tab or the taskbar; changed while it
     // is hidden, so the taskbar follows) and of one size. The styles are set
@@ -2911,6 +2916,10 @@ void CaptureApp::editPin(capture::PinWindow* pin)
     target.setShown = [alive, pin](bool shown) {
         if (alive())
             pin->setShown(shown);
+    };
+    target.moveTo = [alive, pin](QPoint topLeft) {
+        if (alive())
+            pin->moveTo(topLeft);
     };
     target.replace = [this, alive, pin](const QImage& image, const QByteArray& project) {
         if (!alive())

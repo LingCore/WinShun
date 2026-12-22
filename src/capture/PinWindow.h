@@ -144,6 +144,7 @@ public:
     // The picture for what reads or edits it: a see-through one on a page (pinOnPage).
     QImage readableImage() const;
     QRect pictureRect() const; // physical, virtual desktop, as shown (the tile's while collapsed)
+    void moveTo(QPoint origin); // the picture's top left, window follows
     QSize imageSize() const { return fullSize(); } // the picture's own pixels, whatever the zoom or form
     // Where the full picture sits (or sat before collapsing), physical virtual desktop.
     QPoint fullOrigin() const { return m_form == PinForm::Full ? m_origin : m_savedOrigin; }
@@ -311,7 +312,6 @@ private:
     void releasePixels();
     void applyClickThrough(); // WS_EX_TRANSPARENT = click-through and not reachable
     void applyVisibility();
-    void moveTo(QPoint origin); // the picture's top left, window follows
     void settleEdgeTab(); // a dragged tab let go of: clear of the other pins' tabs
     void updateFrame(); // m_frame for the DPI, the form and m_framed
     QSize fullSize() const;
