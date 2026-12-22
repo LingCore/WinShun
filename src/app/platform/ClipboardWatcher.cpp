@@ -11,6 +11,7 @@
 #include <QBuffer>
 #include <QDebug>
 #include <QDateTime>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
@@ -116,6 +117,7 @@ struct Formats {
     UINT png = ::RegisterClipboardFormatW(L"PNG");
     UINT pngMime = ::RegisterClipboardFormatW(L"image/png");
     UINT dropEffect = ::RegisterClipboardFormatW(CFSTR_PREFERREDDROPEFFECT);
+    UINT shellItems = ::RegisterClipboardFormatW(CFSTR_SHELLIDLIST); // a file manager's copy of files
     // An equation or an embedded object (GitHub #58).
     UINT mathMl = ::RegisterClipboardFormatW(L"MathML");
     UINT objectDescriptor = ::RegisterClipboardFormatW(L"Object Descriptor");
@@ -419,6 +421,34 @@ const QList<UINT>& imageFormats()
 DecodedClipImage decodedImage(UINT format, QByteArray bytes)
 {
     return format == CF_DIBV5 || format == CF_DIB ? encodeClipImage(imageFromDib(bytes)) : decodeClipImage(std::move(bytes));
+}
+
+// In the temporary folder, or in one a program keeps within its own (WeChat's
+// "FileStorage\Temp", "temp\RWTemp"). Not "D:\temp": that is someone's own.
+bool isTemporaryFile(const QString& path)
+{
+    const QString clean = QDir::cleanPath(QDir::fromNativeSeparators(path));
+    if (clean.startsWith("//"_L1)) // a network's: not read while copies wait
+        return false;
+    if (clean.startsWith(QDir::cleanPath(QDir::tempPath()) + u'/', Qt::CaseInsensitive))
+        return true;
+    const QList<QStringView> folders = QStringView(clean).split(u'/'); // the drive first, the file last
+    return folders.size() > 3 && std::any_of(folders.cbegin() + 2, folders.cend() - 1, [](QStringView folder) {
+        return folder.compare("temp"_L1, Qt::CaseInsensitive) == 0 || folder.compare("tmp"_L1, Qt::CaseInsensitive) == 0;
+    });
+}
+
+// The picture in a file; null for any other file, or one gone.
+DecodedClipImage pictureInFile(const QString& path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly) || file.size() > kClipMaxImageBytes)
+        return {};
+    const QByteArray bytes = file.readAll();
+    DecodedClipImage picture = decodeClipImage(bytes);
+    if (picture.firstFrame.isNull() && !picture.tooBig) // a format the history does not keep (WebP): as PNG
+        picture = encodeClipImage(QImage::fromData(bytes));
+    return picture;
 }
 
 // A picture copied alone by a program that copied through OLE, asked of
@@ -1399,8 +1429,11 @@ void ClipboardWatcher::read()
     if (wordDocument)
         diagnostic[u"word_plain_text"_s] = true;
     bool readRichFormats = !wordDocument;
+    QString temporaryFile; // the one file copied, when it may be gone soon
     if (::IsClipboardFormatAvailable(CF_HDROP)) {
         const QStringList files = timedRead(u"file_list", [&] { return readFiles(&refused); }, CF_HDROP);
+        if (options.images && files.size() == 1 && !::IsClipboardFormatAvailable(f.shellItems) && isTemporaryFile(files.front()))
+            temporaryFile = files.front();
         if (!files.isEmpty()) {
             capture.kind = ClipKind::Files;
             capture.text = files.join(u'\n');
@@ -1545,6 +1578,17 @@ void ClipboardWatcher::read()
     if (lock.isOpen()) {
         finishReading();
         lock.close();
+    }
+    if (!temporaryFile.isEmpty()) {
+        // A program's picture handed over as a temporary file (WeChat's from an
+        // article, 官网 b5f94529): kept itself, for the file goes with the
+        // program and the entry would only say it is missing.
+        picture = pictureInFile(temporaryFile);
+        diagnostic[u"temporary_file"_s] = picture.firstFrame.isNull() ? u"kept-as-file"_s : u"kept-as-picture"_s;
+        if (picture.firstFrame.isNull())
+            picture = {};
+        else
+            capture.text.clear();
     }
     if (!object.isEmpty()) {
         // Listed by the picture it came with, else by its metafile drawn
