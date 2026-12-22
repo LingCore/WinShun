@@ -2422,7 +2422,7 @@ void Capture::hideAll()
     if (m_callbacks.ended)
         m_callbacks.ended();
     if (std::exchange(m_delayAfter, false))
-        startDelayed(); // D in the overlay: the wait begins now it is gone
+        startDelayed(); // Ctrl+Shift+D in the overlay: the wait begins now it is gone
     if (const auto region = std::exchange(m_recordRegion, std::nullopt))
         recorder().prepare(region->rect, region->monitor, region->dpr);
     if (const std::optional<LongRegion> region = std::exchange(m_longRegion, std::nullopt)) {

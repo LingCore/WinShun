@@ -3768,7 +3768,7 @@ void CaptureApp::menuChosen(const QString& id)
         m_pins->setAllTopmost(!m_pins->allTopmost());
     } else if (id == u"delay3" || id == u"delay5" || id == u"delay10") {
         const int seconds = id == u"delay3" ? 3 : id == u"delay5" ? 5 : 10;
-        m_settings.setCaptureDelay(seconds); // remembered (D in the overlay uses it)
+        m_settings.setCaptureDelay(seconds); // remembered (Ctrl+Shift+D in the overlay uses it)
         // Once the menu is gone from the screen: the countdown is a window of ours.
         QTimer::singleShot(200ms, this, [this, seconds] {
             if (m_capture)
