@@ -106,6 +106,7 @@ constexpr Named kPermissions[] = {
     {Permission::WinshunBackup, u"winshun:backup"},
     {Permission::SystemPower, u"system:power"},
     {Permission::SelectionRead, u"selection:read"},
+    {Permission::SelectionWrite, u"selection:write"},
 };
 
 // Collects the first error; every check after it is skipped.

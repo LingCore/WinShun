@@ -772,6 +772,16 @@ void App::setUpAppTools()
         [](const QString&, const QString&, const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done) {
             selection::run(arguments, std::move(done));
         }});
+    // ... and written over (selection:write, 0.99.18; the tools plugin's sums).
+    tools.push_back({u"replace_selection"_s, plugin::Permission::SelectionWrite,
+        [](const QString&, const QString&, const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done) {
+            const QString text = arguments.value(u"text"_s).toString();
+            if (text.isEmpty() || text.size() > 2 * selection::kMostCharacters) {
+                done(toolError(u"text must be 1 to 8000 characters"_s));
+                return;
+            }
+            selection::replace(text, arguments.value(u"was"_s).toString(), std::move(done));
+        }});
     // A command set on a mouse gesture (processes; the gestures plugin 2.8):
     // `line` as the Run box runs it, with the user's normal rights, or as
     // administrator (`admin`, UAC asks); `hidden` with no window; `query`, the

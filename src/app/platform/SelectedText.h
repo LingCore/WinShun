@@ -71,4 +71,13 @@ CopyPlan planCopyFallback(bool allowCopy, bool hasText, bool readable, bool know
 // the whole wait, which a caller with something to open need not sit through.
 void run(const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done, std::function<void()> slow = {});
 
+// The `replace_selection` tool (selection:write, 0.99.18): `text` pasted over
+// the words selected in the window in front, through the clipboard, borrowed as
+// above. The answer is {replaced}: false where nothing took it (a web page's
+// text, a terminal, an administrator's window). Told by the program asking for
+// the text: it is offered to be handed over when asked, and a program with
+// nowhere to paste does not ask. A browser asks all the same: there `was`, what
+// selected_text gave, is looked for again, still selected if nothing was written.
+void replace(const QString& text, const QString& was, std::function<void(mcp::ToolResult)> done);
+
 } // namespace ws::selection

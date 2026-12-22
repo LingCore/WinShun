@@ -9,6 +9,8 @@
 //   =      calculator and unit conversion ("= 1+2*3", "12 inch to cm"; both
 //          also without the keyword, by regex); the sums whose result was
 //          taken are kept and listed under it, a row each (CalcHistory)
+//   calc-selection   its shortcut: the sums selected in the program in front
+//          get their results written after them
 //   color  colour notations ("#ff8800", "rgb(255, 136, 0)"; by regex too)
 //   ts     timestamps to dates and back ("ts", "ts 1700000000", "ts 2024-01-02 15:04")
 //   uuid   a new UUID
@@ -23,6 +25,7 @@
 
 #include "Calc.h"
 #include "CalcHistory.h"
+#include "CalcSelection.h"
 #include "ChineseAmount.h"
 #include "Codec.h"
 #include "Color.h"
@@ -53,6 +56,7 @@ constexpr const char* kCodeIcon = "ph:code";
 constexpr const char* kHashIcon = "ph:fingerprint";
 constexpr const char* kClearIcon = "ph:trash";
 constexpr std::uint64_t kMaxHashFile = 64ull << 20;
+constexpr std::size_t kMostSelected = 4000; // bytes; selected_text gives as many characters at most
 constexpr std::size_t kSumsListed = 50; // of the sums kept, under "="
 constexpr std::size_t kSumsBelow = 20; // ... and under a sum being typed
 
@@ -88,6 +92,8 @@ protected:
     {
         if (a.trigger == "files")
             return a.files.size() == 1 ? copyFileDigest(a.command, a.files.front()) : Effects {};
+        if (a.command == "calc-selection")
+            return answerSelection();
         if (a.command != "calc")
             return Plugin::action(a);
         const std::string id = a.item["id"].toString();
@@ -131,6 +137,35 @@ protected:
     }
 
 private:
+    // The shortcut of 算出选中的算式: the words selected in the program in front
+    // read, and pasted over with their results in them, by Win顺. Where nothing
+    // can be written (a web page's text), the result is told and copied.
+    Effects answerSelection()
+    {
+        const Json read = tool("selected_text", Json::Object {{"copy", true}});
+        const std::string selected = read["text"].toString();
+        if (winshun::trim(selected).empty())
+            return {winshun::effect::notify(zh("没有读到选中的算式，先选中算式再按快捷键", "No selected sum found: select one first, then press the shortcut"))};
+        // Cut off at 4,000 characters: what is not all of it is not written over.
+        const auto answered = selected.size() < kMostSelected ? tools::calc::answer(selected) : std::nullopt;
+        if (!answered)
+            return {winshun::effect::notify(zh("选中的内容不全是算式，没有改动。可以选一条，也可以选多行，每行一条",
+                "Not only sums are selected, so nothing was changed. Select one sum, or several lines with one on each"))};
+        for (tools::calc::Record sum : answered->sums) {
+            sum.when = std::time(nullptr);
+            m_sums.add(std::move(sum));
+        }
+        if (tool("replace_selection", Json::Object {{"text", answered->text}, {"was", selected}})["replaced"].toBool())
+            return {winshun::effect::hide()};
+        const tools::calc::Record& first = answered->sums.front();
+        if (answered->sums.size() == 1)
+            return {winshun::effect::copy(first.plain),
+                winshun::effect::notify(first.expression + " = " + first.shown + zh("（这里不能写字，结果已复制）", " (cannot be written here, so it was copied)"))};
+        return {winshun::effect::copy(answered->text),
+            winshun::effect::notify(zh("这里不能写字，算式和结果已复制，共 ", "Cannot be written here, so the sums and results were copied: ")
+                + std::to_string(answered->sums.size()) + zh(" 条", ""))};
+    }
+
     // The file's right-click menu (the hash-md5 / -sha1 / -sha256 commands,
     // one file): that digest straight into the clipboard — Win顺 copies it,
     // the strict sandbox has no clipboard of its own — with a line of status.

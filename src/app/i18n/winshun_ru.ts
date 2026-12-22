@@ -4623,7 +4623,7 @@
     </message>
     <message>
         <source>这个键不能用，换一个试试</source>
-        <translation>Эту клавишу нельзя использовать, попробуйте другую</translation>
+        <translation>Не подходит, нажмите другую</translation>
     </message>
     <message>
         <source>请同时按住 Ctrl、Alt 或 Win</source>
@@ -4639,7 +4639,7 @@
     </message>
     <message>
         <source>点击设置快捷键</source>
-        <translation>Нажмите, чтобы задать горячую клавишу</translation>
+        <translation>Задать горячую клавишу</translation>
     </message>
 </context>
 <context>
@@ -21375,6 +21375,22 @@
     <message>
         <source>关机、重启、睡眠</source>
         <translation>Выключение, перезагрузка, сон</translation>
+    </message>
+    <message>
+        <source>算出选中的算式</source>
+        <translation>Посчитать выделенное</translation>
+    </message>
+    <message>
+        <source>设一个快捷键：在任何程序里选中算式按一下，结果就写在算式后面</source>
+        <translation>Задайте сочетание клавиш: выделите пример в любой программе, нажмите — и ответ появится после него</translation>
+    </message>
+    <message>
+        <source>替换你在其他程序里选中的文字</source>
+        <translation>Заменять текст, выделенный в других программах</translation>
+    </message>
+    <message>
+        <source>由 Win顺 粘贴过去，剪贴板里原来的内容会放回</source>
+        <translation>Вставляет WinShun и возвращает в буфер обмена прежнее содержимое</translation>
     </message>
     <message>
         <source>读取你在其他程序里选中的文字</source>

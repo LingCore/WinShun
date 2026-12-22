@@ -3,6 +3,7 @@
 #include "ClipboardBorrow.h"
 #include "ComWorker.h"
 #include "OwnInput.h"
+#include "Paster.h"
 #include "ScintillaText.h"
 
 #include <QCoreApplication>
@@ -42,6 +43,11 @@ constexpr int kLevelsUp = 8;
 constexpr DWORD kKeysUpMs = 1000;
 constexpr DWORD kCopyWaitMs = 600;
 constexpr DWORD kSlowCopyMs = 100; // of it, before `slow` is told
+// `replace_selection`: how long the program in front has to ask for the text
+// pasted, and how long it keeps it then before what was there comes back.
+constexpr DWORD kPasteWaitMs = 700;
+constexpr DWORD kPasteSettleMs = 150;
+constexpr DWORD kCopyAgainMs = 300; // stillSelected
 constexpr DWORD kSecondWriteWaitMs = 120; // follow-up SetClipboardData after EmptyClipboard in a two-step copy
 constexpr SIZE_T kMostKeptBytes = 64 * 1024 * 1024;
 
@@ -265,6 +271,30 @@ std::optional<KeptClipboard> keep()
     return out;
 }
 
+void putFormat(UINT format, const void* bytes, std::size_t size)
+{
+    const HGLOBAL memory = ::GlobalAlloc(GMEM_MOVEABLE, static_cast<SIZE_T>(size));
+    if (!memory)
+        return;
+    if (void* data = ::GlobalLock(memory)) {
+        std::memcpy(data, bytes, size);
+        ::GlobalUnlock(memory);
+        if (::SetClipboardData(format, memory))
+            return;
+    }
+    ::GlobalFree(memory);
+}
+
+// Not a new copy of the user's: Windows' history (Win+V) and clipboard
+// managers leave it alone.
+void markAsNoCopy()
+{
+    const DWORD zero = 0;
+    for (const wchar_t* name : {L"CanIncludeInClipboardHistory", L"CanUploadToCloudClipboard",
+             L"ExcludeClipboardContentFromMonitorProcessing"})
+        putFormat(::RegisterClipboardFormatW(name), &zero, sizeof zero);
+}
+
 // What was kept, on the clipboard again. Its owner is a window made for it,
 // gone right after: the data stays, owned by nobody (SetClipboardData needs
 // an owner while it is written).
@@ -287,32 +317,15 @@ std::optional<DWORD> putBack(KeptClipboard& kept, Revision borrowed)
     auto close = qScopeGuard([] { ::CloseClipboard(); });
     if (Revision::current() != borrowed || !::EmptyClipboard())
         return std::nullopt;
-    const auto put = [](UINT format, const void* bytes, std::size_t size) {
-        const HGLOBAL memory = ::GlobalAlloc(GMEM_MOVEABLE, static_cast<SIZE_T>(size));
-        if (!memory)
-            return;
-        if (void* data = ::GlobalLock(memory)) {
-            std::memcpy(data, bytes, size);
-            ::GlobalUnlock(memory);
-            if (::SetClipboardData(format, memory))
-                return;
-        }
-        ::GlobalFree(memory);
-    };
     for (Kept& k : kept.formats) {
         if (k.metafile) {
             if (::SetClipboardData(k.format, k.metafile))
                 k.metafile = nullptr; // the clipboard's now
             continue;
         }
-        put(k.format, k.bytes.constData(), static_cast<std::size_t>(k.bytes.size()));
+        putFormat(k.format, k.bytes.constData(), static_cast<std::size_t>(k.bytes.size()));
     }
-    // Not a new copy: Windows' history (Win+V) has it already, and clipboard
-    // managers leave it alone.
-    const DWORD zero = 0;
-    for (const wchar_t* name : {L"CanIncludeInClipboardHistory", L"CanUploadToCloudClipboard",
-             L"ExcludeClipboardContentFromMonitorProcessing"})
-        put(::RegisterClipboardFormatW(name), &zero, sizeof zero);
+    markAsNoCopy(); // the history has it already
     const DWORD lockedSequence = ::GetClipboardSequenceNumber();
     ::CloseClipboard();
     close.dismiss();
@@ -375,6 +388,34 @@ bool pressCopy(bool ctrlInsert)
     return ::SendInput(static_cast<UINT>(std::size(in)), in, sizeof(INPUT)) == std::size(in);
 }
 
+// The top-level window in front, its process, and that of the control with the focus.
+struct Front {
+    HWND window = nullptr;
+    DWORD pid = 0;
+    DWORD focusPid = 0;
+
+    static Front current()
+    {
+        Front front {::GetAncestor(::GetForegroundWindow(), GA_ROOT)};
+        GUITHREADINFO input {sizeof input};
+        const DWORD thread = front.window ? ::GetWindowThreadProcessId(front.window, &front.pid) : 0;
+        if (thread && ::GetGUIThreadInfo(thread, &input) && input.hwndFocus
+            && ::GetAncestor(input.hwndFocus, GA_ROOT) == front.window)
+            ::GetWindowThreadProcessId(input.hwndFocus, &front.focusPid);
+        return front;
+    }
+};
+
+bool waitForKeysUp()
+{
+    // By the clock: a Sleep lasts a tick of Windows' timer (15.6 ms), not what it is asked.
+    for (const ULONGLONG until = ::GetTickCount64() + kKeysUpMs; modifiersHeld(); ::Sleep(5)) {
+        if (::GetTickCount64() >= until)
+            return false;
+    }
+    return true;
+}
+
 // The words selected in the window in front read by copying them: what is
 // on the clipboard kept, Ctrl+C (or Ctrl+Insert in mintty/PuTTY) pressed there,
 // the text it copied read, and what was kept put back at once. Win顺's
@@ -383,24 +424,14 @@ bool pressCopy(bool ctrlInsert)
 // of an administrator's program takes no keys from Win顺 either).
 Answer copied(HWND wanted, bool ctrlInsert, bool readableIfNothing, std::function<void()> slow)
 {
-    // By the clock: a Sleep lasts a tick of Windows' timer (15.6 ms), not what it is asked.
-    for (const ULONGLONG until = ::GetTickCount64() + kKeysUpMs; modifiersHeld(); ::Sleep(5)) {
-        if (::GetTickCount64() >= until)
-            return {QString(), false};
-    }
-    const HWND front = ::GetAncestor(::GetForegroundWindow(), GA_ROOT);
+    if (!waitForKeysUp())
+        return {QString(), false};
+    const auto [front, sourcePid, focusPid] = Front::current();
     if (!front || (wanted && front != wanted))
         return {};
     std::optional<KeptClipboard> kept = keep();
     if (!kept)
         return {QString(), false}; // too much on it to put back as it was: left alone
-    DWORD sourcePid = 0;
-    DWORD focusPid = 0;
-    GUITHREADINFO input {sizeof input};
-    const DWORD frontThread = ::GetWindowThreadProcessId(front, &sourcePid);
-    if (frontThread && ::GetGUIThreadInfo(frontThread, &input) && input.hwndFocus
-        && ::GetAncestor(input.hwndFocus, GA_ROOT) == front)
-        ::GetWindowThreadProcessId(input.hwndFocus, &focusPid);
     clipboard_borrow::begin();
     DWORD through = 0;
     const auto end = qScopeGuard([&through] { clipboard_borrow::end(through); });
@@ -446,6 +477,142 @@ Answer copied(HWND wanted, bool ctrlInsert, bool readableIfNothing, std::functio
     if (copy->text.trimmed().isEmpty())
         return {};
     return {copy->text.left(kMostCharacters), true};
+}
+
+// Text on the clipboard to be handed over when it is asked for (delayed
+// rendering), by a window on the thread that made this.
+class OfferedText {
+public:
+    // Whose asking counts: the program in front (its window's process and that
+    // of the control with the focus). A clipboard manager asks as well.
+    OfferedText(const QString& text, DWORD frontPid, DWORD focusPid)
+        : m_text(text)
+        , m_frontPid(frontPid)
+        , m_focusPid(focusPid)
+    {
+        static const wchar_t* const kClass = [] {
+            WNDCLASSW wc {};
+            wc.lpfnWndProc = &OfferedText::message;
+            wc.hInstance = ::GetModuleHandleW(nullptr);
+            wc.lpszClassName = L"WinShun.SelectionPaste";
+            ::RegisterClassW(&wc);
+            return wc.lpszClassName;
+        }();
+        m_window = ::CreateWindowExW(0, kClass, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, ::GetModuleHandleW(nullptr), nullptr);
+        if (m_window)
+            ::SetWindowLongPtrW(m_window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+    }
+    ~OfferedText()
+    {
+        if (m_window)
+            ::DestroyWindow(m_window);
+    }
+    OfferedText(const OfferedText&) = delete;
+    OfferedText& operator=(const OfferedText&) = delete;
+
+    bool offer(Revision expected)
+    {
+        if (!m_window || !openClipboard(m_window))
+            return false;
+        const auto close = qScopeGuard([] { ::CloseClipboard(); });
+        if (Revision::current() != expected || !::EmptyClipboard())
+            return false;
+        ::SetClipboardData(CF_UNICODETEXT, nullptr);
+        markAsNoCopy();
+        return true;
+    }
+    bool ours() const { return ::GetClipboardOwner() == m_window; }
+    bool taken() const { return m_taken; }
+    bool byNobodyKnown() const { return m_unnamed; } // asked with no window of its own (Chromium)
+    // Answers who asks, for `ms` or until the text was taken.
+    void serve(DWORD ms, bool untilTaken)
+    {
+        for (const ULONGLONG until = ::GetTickCount64() + ms; !(untilTaken && m_taken);) {
+            MSG msg;
+            while (::PeekMessageW(&msg, m_window, 0, 0, PM_REMOVE))
+                ::DispatchMessageW(&msg);
+            const ULONGLONG now = ::GetTickCount64();
+            if (now >= until)
+                return;
+            ::MsgWaitForMultipleObjects(0, nullptr, FALSE, static_cast<DWORD>(until - now), QS_ALLINPUT);
+        }
+    }
+
+private:
+    static LRESULT CALLBACK message(HWND window, UINT what, WPARAM format, LPARAM data)
+    {
+        auto* self = reinterpret_cast<OfferedText*>(::GetWindowLongPtrW(window, GWLP_USERDATA));
+        if (what == WM_RENDERFORMAT && self && format == CF_UNICODETEXT) {
+            DWORD asker = 0;
+            if (const HWND opener = ::GetOpenClipboardWindow())
+                ::GetWindowThreadProcessId(opener, &asker);
+            putFormat(CF_UNICODETEXT, self->m_text.utf16(), static_cast<std::size_t>(self->m_text.size() + 1) * sizeof(char16_t));
+            self->m_unnamed = self->m_unnamed || !asker;
+            self->m_taken = self->m_taken || !asker || asker == self->m_frontPid || asker == self->m_focusPid;
+            return 0;
+        }
+        return ::DefWindowProcW(window, what, format, data);
+    }
+
+    const QString m_text;
+    const DWORD m_frontPid;
+    const DWORD m_focusPid;
+    HWND m_window = nullptr;
+    bool m_taken = false;
+    bool m_unnamed = false;
+};
+
+// Browsers ask for the text whatever has the focus, so that they did says
+// nothing. A page's own text is still selected after the paste, one written
+// over is not: copied again, is it what was selected (`was`)? An editor that
+// copies the caret's line then (VS Code) gives other words.
+bool stillSelected(OfferedText& offered, const Front& front, const QString& was)
+{
+    const DWORD before = ::GetClipboardSequenceNumber();
+    if (!pressCopy(false))
+        return false;
+    for (const ULONGLONG until = ::GetTickCount64() + kCopyAgainMs; ::GetClipboardSequenceNumber() == before;) {
+        if (::GetTickCount64() >= until)
+            return false;
+        offered.serve(5, false); // the program empties the clipboard of what this thread's window has on it: that asks it
+    }
+    offered.serve(kSlowCopyMs / 4, false);
+    const auto copy = clipboardText(before, front.pid, front.focusPid);
+    return copy && copy->text.simplified() == was.simplified();
+}
+
+bool pasteOver(const QString& text, const QString& was)
+{
+    if (!waitForKeysUp())
+        return false;
+    const Front front = Front::current();
+    if (!front.window || isTerminalClass(windowClassName(front.window)))
+        return false; // a terminal's selection is not text to be replaced: a paste is typed at its prompt
+    std::optional<KeptClipboard> kept = keep();
+    if (!kept)
+        return false;
+    clipboard_borrow::begin();
+    DWORD through = 0;
+    const auto end = qScopeGuard([&through] { clipboard_borrow::end(through); });
+    OfferedText offered(text, front.pid, front.focusPid);
+    if (!offered.offer(kept->revision))
+        return false;
+    if (paste::sendPasteKeys(front.window))
+        offered.serve(kPasteWaitMs, true);
+    if (offered.taken())
+        offered.serve(kPasteSettleMs, false); // it may ask again, or have more to read
+    bool replaced = offered.taken();
+    bool ours = offered.ours(); // else copied anew meanwhile: left alone
+    if (replaced && ours && !was.isEmpty() && (offered.byNobodyKnown() || neverAsked(front.window))
+        && ::GetAncestor(::GetForegroundWindow(), GA_ROOT) == front.window) {
+        replaced = !stillSelected(offered, front, was);
+        DWORD owner = 0; // that copy was asked for here
+        ::GetWindowThreadProcessId(::GetClipboardOwner(), &owner);
+        ours = offered.ours() || owner == front.pid || owner == front.focusPid;
+    }
+    const Revision now = Revision::current();
+    through = ours ? putBack(*kept, now).value_or(now.sequence) : now.sequence;
+    return replaced;
 }
 
 // The reader's thread and what lives there: COM's multithreaded apartment and
@@ -534,6 +701,18 @@ void run(const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done
                 done({QJsonObject {{u"text"_s, answer.text}, {u"readable"_s, answer.readable}}});
             },
             Qt::QueuedConnection);
+    });
+}
+
+void replace(const QString& text, const QString& was, std::function<void(mcp::ToolResult)> done)
+{
+    reader().worker.post([text, was, done = std::move(done)]() mutable {
+        const bool replaced = pasteOver(text, was);
+        QCoreApplication* app = QCoreApplication::instance();
+        if (!app)
+            return; // Win顺 is closing
+        QMetaObject::invokeMethod(
+            app, [done = std::move(done), replaced] { done({QJsonObject {{u"replaced"_s, replaced}}}); }, Qt::QueuedConnection);
     });
 }
 

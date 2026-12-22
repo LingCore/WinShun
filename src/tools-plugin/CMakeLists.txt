@@ -13,6 +13,7 @@ add_library(wstools STATIC
     Tools.cpp Tools.h
     Calc.cpp Calc.h
     CalcHistory.cpp CalcHistory.h
+    CalcSelection.cpp CalcSelection.h
     Codec.cpp Codec.h
     Color.cpp Color.h
     Units.cpp Units.h

@@ -158,6 +158,8 @@ void AiBridge::rebuild()
                 offReason = u"The plugin '%1' waits for the user to allow permissions its installed version asks for (%2). Ask the user to allow them in Win顺's settings (设置 → 插件: turn its switch on), then call this again."_s.arg(
                     name, awaiting.join(u", "_s));
             for (const Command& c : e.manifest->commands) {
+                if (!c.shortcutRuns.isEmpty() && c.keywords.isEmpty() && c.triggers.empty())
+                    continue; // only its shortcut runs it, on what the user has selected or in front: nothing to ask it
                 tools.push_back(queryTool(e, c, offered, offReason));
                 if (m_options.actions && !c.zeroCode())
                     tools.push_back(actionTool(e, c, offered, offReason));

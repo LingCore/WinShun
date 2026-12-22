@@ -174,7 +174,7 @@ effects 的辅助：Python `winshun.hide() / keep() / notify(text) / copy(text) 
 | `mode` | `list`（默认）或 `instant`：单独输入关键字、不用加空格，就向插件发 `query`，它返回的结果排在列表最前面，后面照常是按这个词找到的文件和程序（关键字后面加了空格，列表才只剩这个命令的结果；GitHub #242）。打开窗口、改东西这类动作仍然放在 `action` 里（用户按 Enter 时）：`query` 在用户打字时就会来，他可能只是想找名字里有这几个字母的文件 |
 | `contentSearch` | `true`：作为内容检索提供者，必须有 `runtime`；收到 `trigger: "content"`，见下面“内容检索提供者” |
 | `history` | `false`：关键字后面输入的字不记入用户的搜索历史，给常有人输入密码、令牌的命令用（官方小工具的 `md5`、`b64` 就是）。不写就记入（0.39.0 起；之前的版本插件命令都不记） |
-| `shortcutRuns` | 一个条目的 id：用户在插件卡片上给这个命令录的快捷键，按下去直接执行这一条（等于在它那一行按 Enter），不打开搜索框；需要 `runtime`。适合“按一下就做事”的命令（截图插件写的是 `start`）。不写时快捷键打开搜索框并填好关键字；旧版 Win顺 不认这个字段，也是如此 |
+| `shortcutRuns` | 一个条目的 id：用户在插件卡片上给这个命令录的快捷键，按下去直接执行这一条（等于在它那一行按 Enter），不打开搜索框；需要 `runtime`。适合“按一下就做事”的命令（截图插件写的是 `start`）。只有它、没有 `keyword` 和 `triggers` 的命令不列给 AI。不写时快捷键打开搜索框并填好关键字；旧版 Win顺 不认这个字段，也是如此 |
 | `wordLookup` | 布尔，默认 false。为 true 的命令是“查一个词”的命令（翻译插件的 `dict`）：`translate_text` 带 `dictionary: true` 时，翻译成功后用刚翻译的那段文字问它，把词典里有的内容交回给调用的插件。它的答案按词典的样子写：第一行 `presentation` 为 `word`（标题是词和读音），后面 `presentation` 为 `definition` 的行是释义（标题是释义，`partOfSpeech` 是词性）；一个词有几种读音时，`id` 以 `reading` 开头的 `heading` 行把释义分开。第一行不是 `word`（没找到、词库还没下载）就不交回词典。要有插件进程，不能是零代码命令，清单还要声明 `translate`。0.97.0 起，更早的 Win顺 忽略这个字段 |
 | `shortcutTakesSelection` | 布尔，默认 false。为 true 时，按这个命令的快捷键打开搜索框，把最前面程序里选中的文字（并成一行，最多 4000 字）填在关键字后面并选中，直接打字就能换掉（翻译插件这样写）。读法和 `selected_text` 一样：读不到时替用户按一次 `Ctrl+C`，读完把剪贴板原样放回。0.96.0 起，更早的 Win顺 忽略这个字段 |
 | `actions` | `[{"id": "kill", "title": "结束", "key": "Enter"}, …]`：顺序决定 Enter / Ctrl+Enter / Shift+Enter；右键菜单列全部；不写就只有一个 `default` |
@@ -402,6 +402,7 @@ def on_ui_event(ev, plugin):
 | `backup_restore` | `winshun:backup` | `file` | 把 `file`（插件数据文件夹里的一份备份）交给 Win顺 恢复，和“从备份恢复”一样：先校验，再打开 **设置 › 常规 › 备份**，由用户选恢复哪些内容（设置、搜索的位置、收藏、插件、密码和密钥）、点“恢复并重启”，Win顺 先把现在的设置在本机 `backups` 里存一份再重启换上。回 `{pending: true}` 时 Win顺 已经留了一份自己的副本，`file` 可以删；用户取消也不另行通知。校验不过或另一个备份正在进行时回错误，什么都不换。0.54.0 起这样；0.26.0～0.53.0 调了就直接恢复并重启，所以插件要让用户先确认，或者清单写 `"minWinShun": "0.54.0"` |
 | `power` | `system:power` | `action` | 让 Win顺 关机、重启、睡眠或休眠：`action` 是 `shutdown`、`restart`、`sleep`、`hibernate` 之一，别的值回错误。插件的令牌没有关机特权，所以由 Win顺 来做，而且不强制：有未保存内容的程序仍能拦住关机和重启，由用户在 Windows 的提示里决定。关机、重启在 Windows 接受后回 `{ok: true}`，不接受时回错误并带 Windows 的说明；休眠没开时回错误“这台电脑没开休眠”。睡眠和休眠要等电脑醒来才会返回，Win顺 不等：请求立刻失败就回错误，否则回 `{ok: true}`，电脑随即睡下去。只在用户明确要求时调用。0.41.0 起 |
 | `selected_text` | `selection:read` | `window`（可选）、`copy`（可选） | 前台窗口里选中的文字，由 Win顺 用 UI 自动化读，只有带 `copy` 时才经过剪贴板：回 `{text, readable}`，`text` 最多 4000 字，没选中（或只选了空白）是空字符串。`window` 是插件说的那个顶层窗口的句柄（数字）；前台不是它时当没选中。浏览器、VS Code、Electron 等 Chromium 程序和 Firefox 的窗口不问（一问它们就打开整套无障碍功能并一直变慢，VS Code 还会进屏幕阅读器模式），回 `readable: false`；以管理员身份运行的窗口和 400 毫秒内没回话的程序也是 `readable: false`。0.41.0 起。`copy: true`（0.42.0 起，更早的版本忽略它）只在用户刚要求对选中的文字做事时用（按下快捷键、画完手势松开之后），手势还在画着时不用：UI 自动化没读到文字时（上面那些窗口、自绘控件，或像 QQ 那样焦点留在输入框里而选中了聊天消息），Win顺 等快捷键的键松开（最多 1 秒），先留下剪贴板里原来的东西，在前台窗口按一下 Ctrl+C（终端窗口不发 Ctrl+C 以免误发中断，mintty/PuTTY 改用 Ctrl+Insert），读 600 毫秒内来的文字，然后马上把原来的放回去。Win顺 自己的剪贴板历史一条都不记；Windows 的剪贴板历史（Win+V）会记下复制出来的字，放回去的不记。剪贴板里超过 64 MB 时不动它（`readable: false`） |
+| `replace_selection` | `selection:write` | `text`（最多 8000 字）、`was`（可选） | 把 `text` 粘贴到前台窗口里，换掉选中的文字，回 `{replaced}`。经过剪贴板，用完把原来的内容放回，Win顺 的和 Windows 的剪贴板历史都不记。没地方可写（网页正文、终端、以管理员身份运行的窗口）时 `replaced` 是 false，剪贴板也已放回，由插件自己显示结果。`was` 填 `selected_text` 刚给的原文：浏览器类程序不管能不能写都会来取粘贴的文字，Win顺 要再按一次 `Ctrl+C`，看原文是不是还选中着才知道写没写进去；不填时在这些程序里可能误报 true。只在用户刚要求改选中的文字时用。0.99.18 起 |
 
 ### 系统开关提供者
 
@@ -529,6 +530,7 @@ manifest 的 `permissions` 是数组：`["processes", "clipboard:read", {"files:
 | `system:settings` | 修改 Windows 用户设置（主题、资源管理器、无线电、音量、保持唤醒） | **否** | 普通用户权限，仅声明；用于系统开关提供者，不授予管理员权限 |
 | `system:power` | 关机、重启、睡眠、休眠（`power` 工具）。0.41.0 起，更早的 Win顺 不认识它，会拒绝整个插件，清单里同时写 `"minWinShun": "0.41.0"` | **否** | `power` 工具按权限放行，Win顺 也不强制关闭程序；插件自己调用系统关机，Windows 不拦 |
 | `selection:read` | 读前台窗口里选中的文字（`selected_text` 工具）。0.41.0 起，更早的 Win顺 不认识它，会拒绝整个插件，清单里同时写 `"minWinShun": "0.41.0"` | **否** | `selected_text` 工具按权限放行，由 Win顺 读，Chromium 程序和 Firefox 不读；插件自己用 UI 自动化去读，Windows 不拦 |
+| `selection:write` | 换掉前台窗口里选中的文字（`replace_selection` 工具）。0.99.18 起，更早的 Win顺 不认识它，会拒绝整个插件，清单里同时写 `"minWinShun": "0.99.18"` | **否** | `replace_selection` 工具按权限放行，由 Win顺 粘贴；插件自己模拟按键，Windows 不拦 |
 | `winshun:search` / `winshun:open` / `winshun:history` | 调 Win顺 的工具 | **是** | `winshun/tool` 按权限放行 |
 | `winshun:backup` | 取得 Win顺 的设置备份，并用备份恢复设置（`backup_export`、`backup_restore`）。备份里有全部设置、收藏和装的插件，设了备份密码时还有加密的插件密码和密钥；恢复前用户在 Win顺 的设置页里选恢复哪些内容，恢复会换掉选中的部分并重启 Win顺。0.26.0 起，更早的 Win顺 不认识它，会拒绝整个插件，清单里同时写 `"minWinShun": "0.26.0"` | **是** | `winshun/tool` 按权限放行；文件只能在插件自己的数据文件夹里 |
 | `winshun:content` | 读 Win顺 从文档和文本文件里取出的文字（`list_documents`、`read_file_text`） | **是** | `winshun/tool` 按权限放行；不用自己解析 Word、PDF，也不用再读一遍硬盘 |

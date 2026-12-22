@@ -62,6 +62,8 @@ enum class Permission : std::uint32_t {
     // 0.41.0). Win顺 reads them: a plugin's job keeps it from other programs'
     // windows (app/platform/SelectedText.h).
     SelectionRead = 1u << 17,
+    // Those words written over (the `replace_selection` tool), by Win顺 again.
+    SelectionWrite = 1u << 18,
 };
 
 struct Permissions {

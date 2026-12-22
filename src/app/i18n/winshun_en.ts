@@ -21235,6 +21235,22 @@ Run it with normal rights to preview this file</translation>
         <translation>Shut down, restart, sleep</translation>
     </message>
     <message>
+        <source>算出选中的算式</source>
+        <translation>Answer the selected sum</translation>
+    </message>
+    <message>
+        <source>设一个快捷键：在任何程序里选中算式按一下，结果就写在算式后面</source>
+        <translation>Set a shortcut: select a sum in any program and press it, and the result is written after it</translation>
+    </message>
+    <message>
+        <source>替换你在其他程序里选中的文字</source>
+        <translation>Replace the text you have selected in other programs</translation>
+    </message>
+    <message>
+        <source>由 Win顺 粘贴过去，剪贴板里原来的内容会放回</source>
+        <translation>WinShun pastes it, and puts back what was on the clipboard</translation>
+    </message>
+    <message>
         <source>读取你在其他程序里选中的文字</source>
         <translation>Read the words you select in other programs</translation>
     </message>

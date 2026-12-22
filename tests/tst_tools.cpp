@@ -3,6 +3,7 @@
 
 #include "Calc.h"
 #include "CalcHistory.h"
+#include "CalcSelection.h"
 #include "ChineseAmount.h"
 #include "FileHold.h"
 #include "Codec.h"
@@ -52,6 +53,38 @@ class TestTools : public QObject {
     Q_OBJECT
 
 private slots:
+    // 算出选中的算式: the results written into what was selected, and nothing
+    // written over that is not a sum.
+    void selectedSums_data()
+    {
+        QTest::addColumn<QString>("selected");
+        QTest::addColumn<QString>("answered"); // empty: left as it is
+        QTest::newRow("typed with =") << u"128 * 7+35="_s << u"128 * 7+35=931"_s;
+        QTest::newRow("without") << u"(1200-380)/4"_s << u"(1200-380)/4=205"_s;
+        QTest::newRow("an old result") << u"128*8+35 = 931"_s << u"128*8+35 = 1059"_s;
+        QTest::newRow("full-width") << u"3×4＝"_s << u"3×4＝12"_s;
+        QTest::newRow("no separators") << u"1000*1000"_s << u"1000*1000=1000000"_s;
+        QTest::newRow("a double click's blank") << u"1+2 "_s << u"1+2=3 "_s;
+        QTest::newRow("a page's blank") << u"1\u00A0+ 2="_s << u"1 + 2=3"_s;
+        QTest::newRow("lines") << u"1+2=\n\n3*4\r"_s << u"1+2=3\r\n\r\n3*4=12\r\n"_s;
+        QTest::newRow("words too") << u"1+2=\n合计"_s << QString();
+        QTest::newRow("a number") << u"1,234.50"_s << QString();
+        QTest::newRow("a word") << u"pi"_s << QString();
+        QTest::newRow("a formula") << u"y=2x+1"_s << QString();
+        QTest::newRow("an assignment") << u"2+3=x"_s << QString();
+        QTest::newRow("by zero") << u"1/0="_s << QString();
+        QTest::newRow("nothing") << u" \n"_s << QString();
+    }
+    void selectedSums()
+    {
+        QFETCH(QString, selected);
+        QFETCH(QString, answered);
+        const auto got = calc::answer(selected.toStdString());
+        QCOMPARE(got ? qs(got->text) : QString(), answered);
+        if (got)
+            QVERIFY(!got->sums.empty() && !got->sums.front().plain.empty());
+    }
+
     void calcArithmetic()
     {
         QCOMPARE(value("1+2*3"), 7.0);

@@ -616,6 +616,8 @@ QVariantList PluginSettings::permissionRows(const plugin::Manifest& m) const
         row(u"system:power"_s, permissionText(P::SystemPower), true, tr("只能通过 Win顺 关机、重启、睡眠，插件自己没有这个权限"));
     if (m.permissions.has(P::SelectionRead))
         row(u"selection:read"_s, permissionText(P::SelectionRead), true, tr("由 Win顺 读前台窗口里选中的字，不经过剪贴板；浏览器等 Chromium 程序不读"));
+    if (m.permissions.has(P::SelectionWrite))
+        row(u"selection:write"_s, permissionText(P::SelectionWrite), true, tr("由 Win顺 粘贴过去，剪贴板里原来的内容会放回"));
     return rows;
 }
 
@@ -641,6 +643,7 @@ QString PluginSettings::permissionText(plugin::Permission p)
     case P::WinshunBackup: return tr("取得 Win顺 的设置备份，并用备份恢复设置");
     case P::SystemPower: return tr("关机、重启、睡眠");
     case P::SelectionRead: return tr("读取你在其他程序里选中的文字");
+    case P::SelectionWrite: return tr("替换你在其他程序里选中的文字");
     }
     return plugin::permissionName(p);
 }
@@ -798,7 +801,9 @@ PluginListModel::Card PluginSettings::cardFor(const QString& id) const
     // Keywords: each command's, as in use, the user's over the manifest's,
     // and who has one the plugin cannot use.
     for (const plugin::Command& command : m.commands) {
-        if (command.keywords.isEmpty() && !(config && std::any_of(config->keywords.cbegin(), config->keywords.cend(),
+        // Only its shortcut starts it (小工具's 算出选中的算式): that to set, what it does said where the keyword would be.
+        const bool keyless = command.keywords.isEmpty() && !command.shortcutRuns.isEmpty();
+        if (command.keywords.isEmpty() && !keyless && !(config && std::any_of(config->keywords.cbegin(), config->keywords.cend(),
                                                 [&](const auto& k) { return k.first == command.id; })))
             continue; // triggered otherwise (regex, push): no keyword to show
         QString user;
@@ -842,6 +847,7 @@ PluginListModel::Card PluginSettings::cardFor(const QString& id) const
             {u"keyword"_s, overridden ? user : command.keywords.join(u' ')}, {u"defaults"_s, command.keywords.join(u' ')},
             {u"inUse"_s, catalog.keywordsOf(id, command.id).join(u' ')}, {u"conflict"_s, conflict}, {u"user"_s, overridden},
             {u"hotkey"_s, hotkey}, {u"runs"_s, !command.shortcutRuns.isEmpty()}, // its shortcut: runs at once
+            {u"keylessNote"_s, keyless ? command.description.pick(m_locale) : QString()},
             {u"takesSelection"_s, command.shortcutTakesSelection},
             {u"hotkeyError"_s, hotkey.isEmpty() ? QString() : m_commandHotkeyErrors.value(id + u'/' + command.id)}});
     }
@@ -1953,7 +1959,7 @@ void PluginSettings::loadPreview(bool elevated, int logPlugins, bool hostNormal)
     const auto keyword = [](const QString& command, const QString& title, const QString& kw, const QString& defaults, const QString& conflict, bool user) {
         return QVariantMap {{u"command"_s, command}, {u"title"_s, title}, {u"keyword"_s, kw}, {u"defaults"_s, defaults}, {u"inUse"_s, conflict.isEmpty() ? kw : QString()},
             {u"conflict"_s, conflict}, {u"user"_s, user}, {u"hotkey"_s, QString()}, {u"hotkeyError"_s, QString()},
-            {u"own"_s, false}, {u"ownHotkey"_s, QString()}};
+            {u"own"_s, false}, {u"ownHotkey"_s, QString()}, {u"keylessNote"_s, QString()}};
     };
     std::vector<PluginListModel::Card> cards;
     {
@@ -2071,7 +2077,9 @@ void PluginSettings::loadPreview(bool elevated, int logPlugins, bool hostNormal)
         c.error = tr("崩溃（退出码 %1）").arg(3);
         c.status = tr("连续崩溃，已停用：%1").arg(c.error);
         c.tone = u"error"_s;
-        c.keywords = {keyword(u"calc"_s, tr("计算"), u"="_s, u"="_s, {}, false), keyword(u"ts"_s, tr("时间戳"), u"ts"_s, u"ts"_s, {}, false)};
+        QVariantMap selection = keyword(u"calc-selection"_s, tr("算出选中的算式"), {}, {}, {}, false);
+        selection[u"keylessNote"_s] = tr("设一个快捷键：在任何程序里选中算式按一下，结果就写在算式后面");
+        c.keywords = {keyword(u"calc"_s, tr("计算"), u"="_s, u"="_s, {}, false), selection, keyword(u"ts"_s, tr("时间戳"), u"ts"_s, u"ts"_s, {}, false)};
         c.permissions = {strict, permission(u"clipboard:read"_s, tr("读剪贴板"), true)};
         c.hasReadme = true;
         c.aiExpose = true;

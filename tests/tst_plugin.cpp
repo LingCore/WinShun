@@ -1239,6 +1239,7 @@ private slots:
     {
         QCOMPARE(permissionName(Permission::SelectionRead), u"selection:read"_s);
         QCOMPARE(permissionFromName(u"selection:read"), std::optional(Permission::SelectionRead));
+        QCOMPARE(permissionFromName(u"selection:write"), std::optional(Permission::SelectionWrite));
         QString error;
         const auto m = Manifest::parse(R"({"manifest":1,"id":"a.b","name":"X","version":"1","minWinShun":"0.41.0",
             "permissions":["ui","selection:read"],"runtime":{"mode":"resident","program":"bin\\tool.exe"},"commands":[{"id":"c"}]})", &error);

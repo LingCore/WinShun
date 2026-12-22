@@ -785,7 +785,7 @@ winshun_test(tst_cli
 # again: the calculator and the conversions have edges (division by zero,
 # overflow, bad input) worth pinning down.
 winshun_test(tst_tools
-    SOURCES tools-plugin/Calc.cpp tools-plugin/Units.cpp tools-plugin/CalcHistory.cpp tools-plugin/Color.cpp tools-plugin/Codec.cpp
+    SOURCES tools-plugin/Calc.cpp tools-plugin/Units.cpp tools-plugin/CalcHistory.cpp tools-plugin/CalcSelection.cpp tools-plugin/Color.cpp tools-plugin/Codec.cpp
     INCLUDES tools-plugin plugins-common
     LIBRARIES bcrypt
     DEFINITIONS WINSHUN_TOOLS_MANIFEST="${PROJECT_SOURCE_DIR}/plugins/winshun.tools/plugin.json")
@@ -1020,7 +1020,8 @@ winshun_test(tst_elevatedpipe LIBRARIES wsplugin advapi32)
 winshun_test(tst_plugin
     # ... and a Scintilla editor's selection
     SOURCES app/platform/Power.cpp # Power: the power tool, with the test's performer
-            app/platform/SelectedText.cpp app/platform/ComWorker.cpp # the selected_text tool
+            app/platform/SelectedText.cpp app/platform/ComWorker.cpp # the selected_text and replace_selection tools
+            app/platform/Paster.cpp app/platform/Foreground.cpp
             app/platform/ScintillaText.cpp)
 qt_add_executable(plugin_qt plugin_qt.cpp)
 target_link_libraries(plugin_qt PRIVATE winshun_options Qt6::Quick)

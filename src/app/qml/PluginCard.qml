@@ -627,7 +627,8 @@ Rectangle {
                                 // Where the keyword's box ends: at the shortcut beside it, or the line's end.
                                 readonly property real boxRight: keywordGrid.wide ? hotkeyRecorder.x - 12 : width
                                 // The name's line: the box's height, or a wrapped name's; the box in its middle.
-                                readonly property real rowHeight: Math.max(32, Theme.snapUp(keywordLabel.implicitHeight, card.dpr))
+                                readonly property real rowHeight: Math.max(32, Theme.snapUp(Math.max(keywordLabel.implicitHeight,
+                                                                            keylessNote.visible ? keylessNote.implicitHeight : 0), card.dpr))
                                 readonly property real boxY: Theme.snap((rowHeight - 32) / 2, card.dpr)
 
                                 width: parent.width
@@ -647,6 +648,7 @@ Rectangle {
                                 InputBox {
                                     dpr: card.dpr
                                     id: keywordBox
+                                    visible: !keylessNote.visible
                                     objectName: "pluginKeyword-" + card.pluginId + "/" + keywordCell.modelData.command
                                     x: keywordLabel.width + 8
                                     y: keywordLine.boxY
@@ -660,6 +662,19 @@ Rectangle {
                                         if (text !== keywordCell.modelData.keyword)
                                             keywordCell.rejected = card.plugins.setKeyword(card.pluginId, keywordCell.modelData.command, text)
                                     }
+                                }
+                                Text { // no keyword, its shortcut alone: what it does
+                                    id: keylessNote
+                                    objectName: "pluginKeylessNote-" + card.pluginId + "/" + keywordCell.modelData.command
+                                    visible: text.length > 0
+                                    x: keywordBox.x
+                                    y: Theme.snap((keywordLine.rowHeight - height) / 2, card.dpr)
+                                    width: keywordLine.boxRight - x
+                                    text: keywordCell.modelData.keylessNote
+                                    textFormat: Text.PlainText
+                                    color: Theme.subtext
+                                    font.pixelSize: Theme.fontCaption
+                                    wrapMode: Text.Wrap
                                 }
                                 FlatButton { // the keyword was changed: back to the plugin's
                                     dpr: card.dpr
