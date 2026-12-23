@@ -1934,6 +1934,14 @@
         <translation>By capture time</translation>
     </message>
     <message>
+        <source>贴图快捷键只找回历史截图</source>
+        <translation>Pin shortcut recalls history screenshots only</translation>
+    </message>
+    <message>
+        <source>打开后，贴图快捷键只按上面的顺序找回之前截过或关掉的截图，不再贴剪贴板里的图片或文字；截图时按它仍然直接贴选区。需保留历史记录。</source>
+        <translation>When on, the pin shortcut only restores earlier captures and closed screenshot pins in the order above; it does not pin pictures or text from the clipboard. While capturing, it still pins the selection. Keep pin history on to use this.</translation>
+    </message>
+    <message>
         <source>贴图分组</source>
         <translation>Pin groups</translation>
     </message>
@@ -5006,6 +5014,10 @@ Original video kept at: %2</translation>
     <message>
         <source>历史截图已全部贴在屏幕上。</source>
         <translation>All screenshots in history are already pinned on screen.</translation>
+    </message>
+    <message>
+        <source>还没有可找回的历史截图。请先打开历史记录并截一张图。</source>
+        <translation>There is no screenshot in pin history to restore yet. Keep pin history on and take a screenshot first.</translation>
     </message>
     <message>
         <source>剪贴板里没有可用图片或文字，也没有最近截图。请先复制，或截一张。</source>

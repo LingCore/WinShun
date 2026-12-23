@@ -974,7 +974,7 @@ void CaptureApp::apply()
     m_pinHistory.setLimit(o.pinHistoryCount);
     m_pinHistory.setOrder(capture::pinHistoryOrderFromName(o.pinHistoryOrder));
     m_capture->setKeepLast(!m_pinHistory.enabled());
-    if (!m_pinHistory.enabled())
+    if (!m_pinHistory.enabled() || o.pinHistoryOnly)
         m_lastPinnedClipboardSeq = 0;
     if (m_pins) {
         m_pins->setDoubleClick(capture::pinDoubleClickFromName(o.pinDoubleClick));
@@ -3136,7 +3136,7 @@ capture::PinWindow* CaptureApp::pinText(const QString& text)
 
 quint64 CaptureApp::recordPinHistory(capture::PinHistoryEntry entry, capture::PinWindow* pin)
 {
-    if (!m_pinHistory.enabled())
+    if (!m_pinHistory.enabled() || (m_settings.options().pinHistoryOnly && !entry.screenshot))
         return 0;
     const QImage rawImage = entry.image;
     const bool needsEncode = entry.png.isEmpty() && !rawImage.isNull();
@@ -3228,7 +3228,7 @@ void CaptureApp::restorePinHistoryEntry(const capture::PinHistoryEntry& entry)
 void CaptureApp::pinNextFromHistory(bool clipboardEmpty)
 {
     const auto isOpen = [this](quint64 id) { return m_pins && m_pins->hasHistoryPin(id); };
-    if (const auto entry = m_pinHistory.nextToRestore(isOpen)) {
+    if (const auto entry = m_pinHistory.nextToRestore(isOpen, m_settings.options().pinHistoryOnly)) {
         restorePinHistoryEntry(*entry);
         return;
     }
@@ -3241,7 +3241,9 @@ void CaptureApp::loadNextDiskHistory(bool clipboardEmpty)
         return;
     QString folder;
     QString nextId;
-    if (m_capture && m_pinHistory.count() < m_pinHistory.limit()) {
+    const bool historyOnly = m_settings.options().pinHistoryOnly;
+    const int remembered = historyOnly ? m_pinHistory.screenshotCount() : m_pinHistory.count();
+    if (m_capture && remembered < m_pinHistory.limit()) {
         folder = m_capture->historyFolder();
         for (const QString& id : m_capture->historyIds()) {
             if (!m_pinHistory.containsCaptureHistoryId(id) && !m_diskHistoryTried.contains(id)) {
@@ -3251,7 +3253,9 @@ void CaptureApp::loadNextDiskHistory(bool clipboardEmpty)
         }
     }
     if (nextId.isEmpty()) {
-        if (m_pinHistory.count() > 0)
+        if (historyOnly && m_pinHistory.screenshotCount() == 0)
+            notify(tr("贴图"), tr("还没有可找回的历史截图。请先打开历史记录并截一张图。"));
+        else if (m_pinHistory.count() > 0)
             notify(tr("贴图"), tr("历史截图已全部贴在屏幕上。"));
         else if (clipboardEmpty || !m_capture || !m_capture->hasLast())
             notify(tr("贴图"), tr("剪贴板里没有可用图片或文字，也没有最近截图。请先复制，或截一张。"));
@@ -3299,6 +3303,15 @@ void CaptureApp::pinCurrentImage()
 {
     if (m_pinPending || m_historyLoading)
         return;
+    if (m_settings.options().pinHistoryOnly) {
+        // 只找回截图和关掉的贴图：剪贴板里新复制的图片、文字或文件都不参与。
+        if (!m_pinHistory.enabled()) {
+            notify(tr("贴图"), tr("还没有可找回的历史截图。请先打开历史记录并截一张图。"));
+            return;
+        }
+        pinNextFromHistory(false);
+        return;
+    }
     const DWORD currentSeq = ::GetClipboardSequenceNumber();
     if (m_pinHistory.enabled() && !m_hostClipboardWrite->writing.load() && currentSeq != 0
         && currentSeq == m_lastPinnedClipboardSeq) {
@@ -3338,6 +3351,10 @@ void CaptureApp::pinCurrentImage()
                 if (!self)
                     return;
                 self->m_pinPending = false;
+                if (self->m_settings.options().pinHistoryOnly) {
+                    self->pinCurrentImage(); // the setting changed while the clipboard was being read
+                    return;
+                }
                 if (self->m_capture && self->m_capture->lastClipboardId() != last.id) {
                     self->pinCurrentImage(); // includes an own copy that arrived during this read
                     return;

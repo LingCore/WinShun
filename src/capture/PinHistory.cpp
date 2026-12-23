@@ -149,12 +149,19 @@ quint64 PinHistory::generationOf(quint64 id) const
     return entry ? entry->generation : 0;
 }
 
-std::optional<PinHistoryEntry> PinHistory::nextToRestore(const std::function<bool(quint64)>& isOpen) const
+int PinHistory::screenshotCount() const
+{
+    return static_cast<int>(std::ranges::count_if(m_entries, [](const PinHistoryEntry& entry) { return entry.screenshot; }));
+}
+
+std::optional<PinHistoryEntry> PinHistory::nextToRestore(const std::function<bool(quint64)>& isOpen, bool screenshotsOnly) const
 {
     if (!enabled() || m_entries.empty())
         return std::nullopt;
     const PinHistoryEntry* best = nullptr;
     for (const PinHistoryEntry& entry : m_entries) {
+        if (screenshotsOnly && !entry.screenshot)
+            continue;
         if (isOpen && isOpen(entry.id))
             continue;
         if (!best) {

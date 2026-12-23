@@ -851,14 +851,21 @@ private slots:
         const CaptureOptions fresh = CaptureOptions::load(file);
         QCOMPARE(fresh.pinHistoryCount, 20);
         QCOMPARE(fresh.pinHistoryOrder, u"closed"_s);
+        QVERIFY(!fresh.pinHistoryOnly);
 
         ws::captureplugin::CaptureSettings settings(file);
         QCOMPARE(settings.capturePinHistoryCount(), 20);
         QCOMPARE(settings.capturePinHistoryOrder(), u"closed"_s);
+        QVERIFY(!settings.capturePinHistoryOnly());
         settings.setCapturePinHistoryCount(50);
         settings.setCapturePinHistoryOrder(u"created"_s);
+        settings.setCapturePinHistoryOnly(true);
         QCOMPARE(CaptureOptions::load(file).pinHistoryCount, 50);
         QCOMPARE(CaptureOptions::load(file).pinHistoryOrder, u"created"_s);
+        QVERIFY(CaptureOptions::load(file).pinHistoryOnly);
+        QVERIFY(settings.capturePinHistoryOnly());
+        settings.setCapturePinHistoryOnly(false);
+        QVERIFY(!CaptureOptions::load(file).pinHistoryOnly);
 
         // Out-of-range counts clamp; unknown order names fall back to "closed".
         settings.setCapturePinHistoryCount(999);

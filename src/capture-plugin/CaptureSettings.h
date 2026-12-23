@@ -147,6 +147,8 @@ struct CaptureOptions {
     int pinHistoryCount = 20;
     // "closed": most recently closed or captured first; "created": strictly by capture/creation time.
     QString pinHistoryOrder = QStringLiteral("closed");
+    // 贴图快捷键只找回历史截图和关掉的贴图，不读取剪贴板里的图片或文字。
+    bool pinHistoryOnly = false;
     // The pin and save keys and the pin window's keys (#187): Capture/Keys/<id>,
     // only those not at their default; an empty value is no key.
     capture::CaptureKeys keys;
@@ -238,6 +240,7 @@ class CaptureSettings : public QObject {
     Q_PROPERTY(bool capturePinKeep READ capturePinKeep WRITE setCapturePinKeep NOTIFY changed FINAL)
     Q_PROPERTY(int capturePinHistoryCount READ capturePinHistoryCount WRITE setCapturePinHistoryCount NOTIFY changed FINAL)
     Q_PROPERTY(QString capturePinHistoryOrder READ capturePinHistoryOrder WRITE setCapturePinHistoryOrder NOTIFY changed FINAL)
+    Q_PROPERTY(bool capturePinHistoryOnly READ capturePinHistoryOnly WRITE setCapturePinHistoryOnly NOTIFY changed FINAL)
     Q_PROPERTY(QString captureHotkeyError READ captureHotkeyError NOTIFY problemsChanged FINAL)
     Q_PROPERTY(QString capturePinsHotkeyError READ capturePinsHotkeyError NOTIFY problemsChanged FINAL)
     Q_PROPERTY(QString capturePinsRestoreHotkeyError READ capturePinsRestoreHotkeyError NOTIFY problemsChanged FINAL)
@@ -410,6 +413,8 @@ public:
     void setCapturePinHistoryCount(int count) { change(m_options.pinHistoryCount, std::clamp(count, 0, 100)); }
     QString capturePinHistoryOrder() const { return m_options.pinHistoryOrder; }
     void setCapturePinHistoryOrder(const QString& v);
+    bool capturePinHistoryOnly() const { return m_options.pinHistoryOnly; }
+    void setCapturePinHistoryOnly(bool v) { change(m_options.pinHistoryOnly, v); }
 
     QString captureHotkeyError() const { return m_problems.hotkey; }
     QString capturePinsHotkeyError() const { return m_problems.pinsHotkey; }

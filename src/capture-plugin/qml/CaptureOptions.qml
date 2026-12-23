@@ -1202,6 +1202,13 @@ Column {
                             onActivated: (index) => card.editor.capturePinHistoryOrder = values[index]
                         }
                     }
+
+                    ToggleRow {
+                        key: "capturePinHistoryOnly"
+                        objectName: "capturePinHistoryOnlySwitch"
+                        title: qsTr("贴图快捷键只找回历史截图")
+                        description: qsTr("打开后，贴图快捷键只按上面的顺序找回之前截过或关掉的截图，不再贴剪贴板里的图片或文字；截图时按它仍然直接贴选区。需保留历史记录。")
+                    }
                 }
 
                 SettingsSection { // #451: pin groups by work context

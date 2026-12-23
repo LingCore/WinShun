@@ -67,6 +67,37 @@ private slots:
         QVERIFY(!history.nextToRestore(isOpen).has_value());
     }
 
+    void screenshotOnlyRecallLeavesClipboardItemsAlone()
+    {
+        PinHistory history;
+        history.setLimit(10);
+
+        const quint64 shot = history.record({.image = solidImage({16, 16}, Qt::red), .origin = {10, 10}, .createdMs = 100});
+        history.record({.image = solidImage({16, 16}, Qt::green), .origin = {20, 20},
+            .screenshot = false, .createdMs = 200});
+        const quint64 textCard = history.record({.image = solidImage({16, 16}, Qt::blue), .origin = {30, 30},
+            .screenshot = false, .copiedText = u"copied words"_s, .createdMs = 300});
+        QCOMPARE(history.count(), 3);
+        QCOMPARE(history.screenshotCount(), 1);
+
+        const auto noneOpen = [](quint64) { return false; };
+        const auto shotOnly = history.nextToRestore(noneOpen, true);
+        QVERIFY(shotOnly.has_value());
+        QCOMPARE(shotOnly->id, shot);
+        // The ordinary clipboard-first recall still sees the text card as the newest entry.
+        const auto everything = history.nextToRestore(noneOpen);
+        QVERIFY(everything.has_value());
+        QCOMPARE(everything->id, textCard);
+
+        // Once that screenshot is open there is nothing else for screenshot-only recall,
+        // although clipboard pictures and text cards remain in the history.
+        const auto isOpen = [shot](quint64 id) { return id == shot; };
+        QVERIFY(!history.nextToRestore(isOpen, true).has_value());
+        const auto other = history.nextToRestore(isOpen);
+        QVERIFY(other.has_value());
+        QCOMPARE(other->id, textCard);
+    }
+
     void recentClosedVsCreatedOrder()
     {
         PinHistory history;

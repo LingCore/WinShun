@@ -683,6 +683,27 @@ int runSettings(const QStringList& args)
             qWarning("capture settings: the capture-and-copy hotkey row did not record, report or clear its key");
         ok = ok && copyKey;
     }
+    // 贴图快捷键只找回历史截图: off by default, on and off again through the switch, saved at once.
+    if (QObject* options = window->findChild<QObject*>(u"captureOptions"_s)) {
+        const int previousGroup = options->property("currentGroup").toInt();
+        options->setProperty("currentGroup", 4);
+        settle(window);
+        QObject* row = window->findChild<QObject*>(u"capturePinHistoryOnlySwitch"_s);
+        QObject* historyOnly = row ? row->findChild<QObject*>(u"toggleRowSwitch"_s) : nullptr;
+        bool switched = historyOnly && !editor.capturePinHistoryOnly() && !historyOnly->property("checked").toBool();
+        for (const bool enabled : {true, false}) {
+            if (!switched)
+                break;
+            QMetaObject::invokeMethod(historyOnly, "toggled", Q_ARG(bool, enabled));
+            settle(window);
+            switched = editor.capturePinHistoryOnly() == enabled && historyOnly->property("checked").toBool() == enabled
+                && CaptureOptions::load(temporary.filePath(u"capture.ini"_s)).pinHistoryOnly == enabled;
+        }
+        say(u"capturePinHistoryOnlySwitch: %1"_s.arg(switched ? u"ok"_s : historyOnly ? u"WRONG"_s : u"not found"_s));
+        ok = ok && switched;
+        options->setProperty("currentGroup", previousGroup);
+        settle(window);
+    }
     if (args.contains(u"--pin-image"_s)) {
         if (QObject* options = window->findChild<QObject*>(u"captureOptions"_s))
             options->setProperty("currentGroup", 4);

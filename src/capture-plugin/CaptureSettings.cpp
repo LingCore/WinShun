@@ -300,6 +300,7 @@ CaptureOptions CaptureOptions::load(const QString& file, std::chrono::millisecon
     o.pinHistoryCount = std::clamp(readOrDefault(s, u"Capture/PinHistoryCount"_s, d.pinHistoryCount), 0, 100);
     const QString order = readOrDefault(s, u"Capture/PinHistoryOrder"_s, d.pinHistoryOrder).trimmed().toLower();
     o.pinHistoryOrder = order == u"created" ? u"created"_s : u"closed"_s;
+    o.pinHistoryOnly = readOrDefault(s, u"Capture/PinHistoryOnly"_s, d.pinHistoryOnly);
     // The keys (#187): missing or unreadable, the default; empty, none. One
     // written by hand that the settings window would refuse (a key the capture
     // uses, one an action before it has): the default, or none when that is
@@ -424,6 +425,7 @@ void CaptureOptions::writeTo(QSettings& s) const
     s.setValue(u"Capture/PinKeep"_s, pinKeep);
     s.setValue(u"Capture/PinHistoryCount"_s, pinHistoryCount);
     s.setValue(u"Capture/PinHistoryOrder"_s, pinHistoryOrder);
+    s.setValue(u"Capture/PinHistoryOnly"_s, pinHistoryOnly);
     // Only the keys changed: a default changed later reaches whoever never set one.
     for (const capture::keys::ActionInfo& a : capture::keys::kActions) {
         if (keys.key(a.action) == a.key)

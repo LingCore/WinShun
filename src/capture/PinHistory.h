@@ -66,6 +66,7 @@ public:
     PinHistoryOrder order() const { return m_order; }
 
     int count() const { return static_cast<int>(m_entries.size()); }
+    int screenshotCount() const;
     bool empty() const { return m_entries.empty(); }
     void clear() { m_entries.clear(); }
 
@@ -90,8 +91,10 @@ public:
     quint64 generationOf(quint64 id) const;
 
     // Picks the next entry not currently open on screen according to `m_order`.
-    // Returns nullopt when disabled, empty, or every remembered entry is already open.
-    std::optional<PinHistoryEntry> nextToRestore(const std::function<bool(quint64)>& isOpen) const;
+    // With `screenshotsOnly`, clipboard pictures and text cards are skipped.
+    // Returns nullopt when disabled, empty, or nothing eligible is closed.
+    std::optional<PinHistoryEntry> nextToRestore(const std::function<bool(quint64)>& isOpen,
+        bool screenshotsOnly = false) const;
 
     // Lookup helpers for deduplication against on-disk CaptureHistory and clipboard state.
     bool containsCaptureHistoryId(const QString& captureHistoryId) const;
