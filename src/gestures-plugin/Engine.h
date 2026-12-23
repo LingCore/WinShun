@@ -159,10 +159,11 @@ private:
     // The top-level window under `pt` a press there may be taken from (null:
     // left alone), the window itself in `under` and its program.
     HWND takeableAt(POINT pt, HWND& under, std::wstring& program);
-    // Alt + the middle button moves a window (WindowDrag). No value: the
-    // message is not part of that; else whether it is held back.
+    // Modifier + mouse button moves or resizes a window (WindowDrag, #717, #829).
+    // No value: the message is not part of that; else whether it is held back.
+    enum class DragMode : std::uint8_t { None, Move, Resize };
     std::optional<bool> dragWindow(WPARAM message, const MSLLHOOKSTRUCT& info);
-    HWND movableAt(POINT pt);
+    HWND dragTargetAt(POINT pt, DragMode mode, MouseButton button, Modifiers expectedMods);
     void dragPointerTo(POINT pt);
     bool frontEligible(std::wstring* program);
     void endPress();
@@ -170,8 +171,9 @@ private:
     // The window thread.
     void windowThread(std::promise<bool>* ready);
     LRESULT onWindowMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
-    void dragBegan(HWND root, POINT down);
+    void dragBegan(HWND root, POINT down, DragMode mode, Modifiers modifiers);
     void dragTo(POINT at);
+    void dragEnded(bool restore);
     void began(POINT down, HWND under, MouseButton button, Modifiers modifiers);
     void render();
     void hideTrail();
@@ -263,6 +265,9 @@ private:
     WheelNotches m_edgeNotches;
     SelectWatch m_select; // the left button's presses, while the bar is on
     WindowDrag m_drag;
+    DragMode m_dragMode = DragMode::None;
+    MouseButton m_dragButton = MouseButton::Any;
+    Modifiers m_dragModifiers = 0;
     HWND m_dragRoot = nullptr; // the window it was taken on, and where
     POINT m_dragDown {};
 
@@ -318,8 +323,13 @@ private:
     HBITMAP m_bitmap = nullptr;
     void* m_bits = nullptr;
     SIZE m_capacity {};
-    HWND m_moving = nullptr; // the window being dragged
+    HWND m_moving = nullptr; // the window being moved or resized
+    DragMode m_movingMode = DragMode::None;
     Grab m_grab;
+    ResizeGrab m_resizeGrab;
+    ResizeLimits m_resizeLimits;
+    Rect m_moveOrigin {};
+    bool m_moveWasMaximized = false;
     ULONG_PTR m_gdiplus = 0;
     Cards m_cards;
     EdgeMark m_edgeMark;

@@ -397,12 +397,55 @@
         <translation>Restore defaults</translation>
     </message>
     <message>
-        <source>Alt + 中键拖动移动窗口</source>
-        <translation>Alt + middle-drag moves a window</translation>
+        <source>按住组合键拖动移动窗口</source>
+        <translation>Modifier + drag moves a window</translation>
     </message>
     <message>
-        <source>按住 Alt 和鼠标中键拖动，指针下面的窗口跟着走，最大化的先还原；只点一下不拖，仍是原来的点击。开着时 Alt + 中键拖动不再画手势。不少 3D 软件用它转视角，可以加进下面的排除名单</source>
-        <translation>Hold Alt and drag with the middle button to move the window under the pointer; a maximized one is restored first, and a click without dragging is still a click. Alt + middle-drag draws no gesture then. Many 3D programs use it to turn the view: add them to the list below</translation>
+        <source>当前：%1。按住组合键拖动，指针下的窗口跟着走（最大化的先还原）；只点一下不拖仍按原样放行，拖动中按 Esc 取消。与带修饰键的手势冲突时以此功能优先，需要避开的软件可加进下面的排除名单</source>
+        <translation>Current: %1. Hold and drag to move the window under the pointer (maximized windows restore first); clicking without dragging passes through, and Esc cancels. Takes precedence over modifier gestures; add apps to exclude below</translation>
+    </message>
+    <message>
+        <source>按住组合键拖动调整窗口大小</source>
+        <translation>Modifier + drag resizes a window</translation>
+    </message>
+    <message>
+        <source>当前：%1。按窗口九宫格分区缩放（四角拖对角、四边拖单边、中间拖右下角），最大化或固定大小的窗口不动；只点一下不拖仍按原样放行，拖动中按 Esc 恢复原大小</source>
+        <translation>Current: %1. Resizes by 3×3 window zones (corners resize two edges, sides resize one, center resizes bottom-right); maximized or fixed-size windows stay put, clicking passes through, and Esc restores the original size</translation>
+    </message>
+    <message>
+        <source>修饰键</source>
+        <translation>Modifiers</translation>
+    </message>
+    <message>
+        <source>鼠标键</source>
+        <translation>Mouse button</translation>
+    </message>
+    <message>
+        <source>左键</source>
+        <comment>drag button</comment>
+        <translation>Left</translation>
+    </message>
+    <message>
+        <source>中键</source>
+        <comment>drag button</comment>
+        <translation>Middle</translation>
+    </message>
+    <message>
+        <source>右键</source>
+        <comment>drag button</comment>
+        <translation>Right</translation>
+    </message>
+    <message>
+        <source>侧键 1</source>
+        <translation>X1</translation>
+    </message>
+    <message>
+        <source>侧键 2</source>
+        <translation>X2</translation>
+    </message>
+    <message>
+        <source>与另一项窗口操作相同的按键已禁用</source>
+        <translation>The button already used by the other window drag action is disabled</translation>
     </message>
 </context>
 <context>

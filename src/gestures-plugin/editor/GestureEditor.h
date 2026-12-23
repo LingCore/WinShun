@@ -38,8 +38,11 @@ class GestureEditor : public QObject {
     Q_PROPERTY(int brightnessStep READ brightnessStep WRITE setBrightnessStep NOTIFY brightnessStepChanged)
     // The corners and edges work in the programs left alone too (GitHub #651).
     Q_PROPERTY(bool cornersInExcluded READ cornersInExcluded WRITE setCornersInExcluded NOTIFY cornersInExcludedChanged)
-    // Alt + the middle button drags the window under the pointer (GitHub #717).
+    // Modifier + mouse button moves or resizes the window under the pointer (GitHub #717, #829).
     Q_PROPERTY(bool altDrag READ altDrag WRITE setAltDrag NOTIFY altDragChanged)
+    Q_PROPERTY(QString dragCombo READ dragCombo WRITE setDragCombo NOTIFY dragComboChanged)
+    Q_PROPERTY(bool altResize READ altResize WRITE setAltResize NOTIFY altResizeChanged)
+    Q_PROPERTY(QString resizeCombo READ resizeCombo WRITE setResizeCombo NOTIFY resizeComboChanged)
     // How long the pointer stays in a corner before its rule is done, ms.
     Q_PROPERTY(int cornerDelay READ cornerDelay WRITE setCornerDelay NOTIFY cornerDelayChanged)
     // Enabled trigger mouse buttons ("right", "middle", "x1", "x2"), at least one.
@@ -78,6 +81,9 @@ public:
     int brightnessStep() const { return m_brightnessStep; }
     bool cornersInExcluded() const { return m_cornersInExcluded; }
     bool altDrag() const { return m_altDrag; }
+    QString dragCombo() const { return m_dragCombo; }
+    bool altResize() const { return m_altResize; }
+    QString resizeCombo() const { return m_resizeCombo; }
     int cornerDelay() const { return m_cornerDelay; }
     QStringList buttons() const;
     QStringList excluded() const { return m_excluded; }
@@ -95,6 +101,9 @@ public:
     void setBrightnessStep(int step);
     void setCornersInExcluded(bool on);
     void setAltDrag(bool on);
+    void setDragCombo(const QString& combo);
+    void setAltResize(bool on);
+    void setResizeCombo(const QString& combo);
     void setCornerDelay(int ms);
     void setChinese(bool chinese);
     void setWindow(QWindow* window) { m_window = window; }
@@ -170,6 +179,9 @@ signals:
     void brightnessStepChanged();
     void cornersInExcludedChanged();
     void altDragChanged();
+    void dragComboChanged();
+    void altResizeChanged();
+    void resizeComboChanged();
     void cornerDelayChanged();
     void buttonsChanged();
     void excludedChanged();
@@ -210,6 +222,9 @@ private:
     int m_brightnessStep = 5;
     bool m_cornersInExcluded = false;
     bool m_altDrag = false;
+    QString m_dragCombo = QString::fromStdString(gestures::formatDragCombo(gestures::kDefaultMoveCombo));
+    bool m_altResize = false;
+    QString m_resizeCombo = QString::fromStdString(gestures::formatDragCombo(gestures::kDefaultResizeCombo));
     int m_cornerDelay = gestures::kDefaultCornerDwellMs;
     std::vector<gestures::MouseButton> m_buttons = gestures::defaultTriggerButtons();
     QStringList m_excluded;
@@ -232,6 +247,9 @@ private:
     QStringList m_pendingBrightnessStep;
     QStringList m_pendingCornersInExcluded;
     QStringList m_pendingAltDrag;
+    QStringList m_pendingDragCombo;
+    QStringList m_pendingAltResize;
+    QStringList m_pendingResizeCombo;
     QStringList m_pendingCornerDelay;
     // What the plugin said last, per setting: an answer that still says that carries a change of
     // another setting (the answers are of everything), not a change of this one.
@@ -245,6 +263,9 @@ private:
     QString m_heardBrightnessStep;
     QString m_heardCornersInExcluded;
     QString m_heardAltDrag;
+    QString m_heardDragCombo;
+    QString m_heardAltResize;
+    QString m_heardResizeCombo;
     QString m_heardCornerDelay;
 };
 

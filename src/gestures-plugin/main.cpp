@@ -114,6 +114,9 @@ gestures::Settings settingsFrom(const Json& s)
     if (s["brightnessStep"].isNumber())
         out.brightnessStep = gestures::clampBrightnessStep(static_cast<int>(s["brightnessStep"].toInt()));
     out.altDrag = s["altDrag"].toBool();
+    out.dragCombo = gestures::parseDragComboOr(s["dragCombo"].toString(), gestures::kDefaultMoveCombo);
+    out.altResize = s["altResize"].toBool();
+    out.resizeCombo = gestures::parseDragComboOr(s["resizeCombo"].toString(), gestures::kDefaultResizeCombo);
     out.barOnly = s["barOnly"].toBool();
     out.bar = out.barOnly || s["bar"].toBool();
     return out;
@@ -358,6 +361,9 @@ private:
         state.set("fullScreen", g.fullScreen);
         state.set("cornersInExcluded", g.cornersInExcluded);
         state.set("altDrag", g.altDrag);
+        state.set("dragCombo", gestures::formatDragCombo(g.dragCombo));
+        state.set("altResize", g.altResize);
+        state.set("resizeCombo", gestures::formatDragCombo(g.resizeCombo));
         state.set("cornerDelay", g.cornerDwellMs);
         state.set("brightnessStep", g.brightnessStep);
         state.set("bar", g.bar);

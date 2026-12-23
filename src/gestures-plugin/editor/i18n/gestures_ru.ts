@@ -397,12 +397,55 @@
         <translation>Восстановить стандартные настройки</translation>
     </message>
     <message>
-        <source>Alt + 中键拖动移动窗口</source>
-        <translation>Alt + средняя кнопка перемещает окно</translation>
+        <source>按住组合键拖动移动窗口</source>
+        <translation>Перемещение окна сочетанием с мышью</translation>
     </message>
     <message>
-        <source>按住 Alt 和鼠标中键拖动，指针下面的窗口跟着走，最大化的先还原；只点一下不拖，仍是原来的点击。开着时 Alt + 中键拖动不再画手势。不少 3D 软件用它转视角，可以加进下面的排除名单</source>
-        <translation>Зажмите Alt и тяните средней кнопкой, чтобы переместить окно под указателем; развёрнутое сначала восстанавливается, а нажатие без перетаскивания остаётся обычным щелчком. Alt + средняя кнопка тогда не рисует жесты. Многие 3D-программы вращают так вид: добавьте их в список ниже</translation>
+        <source>当前：%1。按住组合键拖动，指针下的窗口跟着走（最大化的先还原）；只点一下不拖仍按原样放行，拖动中按 Esc 取消。与带修饰键的手势冲突时以此功能优先，需要避开的软件可加进下面的排除名单</source>
+        <translation>Сейчас: %1. Зажмите и потяните, чтобы переместить окно под указателем (развёрнутое сначала восстановится); щелчок без перетаскивания проходит как обычно, Esc отменяет. Имеет приоритет над жестами с клавишами-модификаторами; исключения можно добавить ниже</translation>
+    </message>
+    <message>
+        <source>按住组合键拖动调整窗口大小</source>
+        <translation>Изменение размера окна сочетанием с мышью</translation>
+    </message>
+    <message>
+        <source>当前：%1。按窗口九宫格分区缩放（四角拖对角、四边拖单边、中间拖右下角），最大化或固定大小的窗口不动；只点一下不拖仍按原样放行，拖动中按 Esc 恢复原大小</source>
+        <translation>Сейчас: %1. Изменение размера по сетке 3×3 (углы тянут две стороны, края — одну, центр — правый нижний угол); развёрнутые и окна фиксированного размера не меняются, щелчок проходит как обычно, Esc возвращает размер</translation>
+    </message>
+    <message>
+        <source>修饰键</source>
+        <translation>Клавиши</translation>
+    </message>
+    <message>
+        <source>鼠标键</source>
+        <translation>Кнопка мыши</translation>
+    </message>
+    <message>
+        <source>左键</source>
+        <comment>drag button</comment>
+        <translation>ЛКМ</translation>
+    </message>
+    <message>
+        <source>中键</source>
+        <comment>drag button</comment>
+        <translation>СКМ</translation>
+    </message>
+    <message>
+        <source>右键</source>
+        <comment>drag button</comment>
+        <translation>ПКМ</translation>
+    </message>
+    <message>
+        <source>侧键 1</source>
+        <translation>Бок. 1</translation>
+    </message>
+    <message>
+        <source>侧键 2</source>
+        <translation>Бок. 2</translation>
+    </message>
+    <message>
+        <source>与另一项窗口操作相同的按键已禁用</source>
+        <translation>Кнопка, уже занятая другим действием с окном, недоступна</translation>
     </message>
 </context>
 <context>

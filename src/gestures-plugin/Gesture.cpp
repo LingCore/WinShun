@@ -2622,6 +2622,47 @@ void GestureSession::reset()
     m_wheelSet = false;
 }
 
+std::optional<DragCombo> parseDragCombo(std::string_view text)
+{
+    std::string compact;
+    compact.reserve(text.size());
+    for (const char c : text) {
+        if (c != ' ' && c != '\t' && c != '\r' && c != '\n')
+            compact += c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+    }
+    const std::size_t plus = compact.rfind('+');
+    if (plus == std::string::npos || plus == 0 || plus + 1 >= compact.size())
+        return std::nullopt;
+    const auto mods = parseModifiers(std::string_view(compact).substr(0, plus));
+    const auto btn = buttonById(std::string_view(compact).substr(plus + 1));
+    if (!mods || !btn || !isAllowedDragModifiers(*mods) || !isAllowedDragButton(*btn))
+        return std::nullopt;
+    return DragCombo {*mods, *btn};
+}
+
+DragCombo parseDragComboOr(std::string_view text, DragCombo fallback)
+{
+    return parseDragCombo(text).value_or(fallback);
+}
+
+std::string formatDragCombo(DragCombo combo)
+{
+    if (!isAllowedDragModifiers(combo.modifiers) || !isAllowedDragButton(combo.button))
+        return {};
+    return modifiersId(combo.modifiers) + '+' + buttonId(combo.button);
+}
+
+DragCombo nonConflictingDragCombo(DragCombo preferred, DragCombo taken) noexcept
+{
+    if (preferred != taken)
+        return preferred;
+    for (const MouseButton btn : {MouseButton::Middle, MouseButton::Right, MouseButton::Left, MouseButton::X1, MouseButton::X2}) {
+        if (btn != taken.button)
+            return DragCombo {preferred.modifiers, btn};
+    }
+    return preferred;
+}
+
 void WindowDrag::press(int x, int y, int startDistance) noexcept
 {
     m_state = State::Pressed;
@@ -2643,7 +2684,16 @@ WindowDrag::Step WindowDrag::move(int x, int y) noexcept
 WindowDrag::Step WindowDrag::release() noexcept
 {
     const State was = std::exchange(m_state, State::Idle);
-    return was == State::Moving ? Step::End : was == State::Pressed ? Step::Click : Step::None;
+    return was == State::Moving ? Step::End
+        : was == State::Pressed ? Step::Click
+        : was == State::Canceled ? Step::Cancel
+                                 : Step::None;
+}
+
+void WindowDrag::cancel() noexcept
+{
+    if (m_state == State::Pressed || m_state == State::Moving)
+        m_state = State::Canceled;
 }
 
 Grab grabAt(int x, int y, const Rect& window, int width, int height)
@@ -2661,6 +2711,61 @@ Rect draggedTo(const Grab& grab, int x, int y, int width, int height)
     const int left = x - static_cast<int>(std::lround(static_cast<double>(grab.x) * width / grab.width));
     const int top = y - static_cast<int>(std::lround(static_cast<double>(grab.y) * height / grab.height));
     return {left, top, left + width, top + height};
+}
+
+ResizeEdges resizeEdgesAt(int x, int y, const Rect& window) noexcept
+{
+    const int w = window.right - window.left;
+    const int h = window.bottom - window.top;
+    if (w <= 0 || h <= 0)
+        return kResizeRight | kResizeBottom;
+    const int rx = std::clamp(x - window.left, 0, w);
+    const int ry = std::clamp(y - window.top, 0, h);
+    ResizeEdges edges = 0;
+    if (rx * 3 < w)
+        edges |= kResizeLeft;
+    else if (rx * 3 >= w * 2)
+        edges |= kResizeRight;
+    if (ry * 3 < h)
+        edges |= kResizeTop;
+    else if (ry * 3 >= h * 2)
+        edges |= kResizeBottom;
+    return edges ? edges : static_cast<ResizeEdges>(kResizeRight | kResizeBottom);
+}
+
+Rect resizedTo(const ResizeGrab& grab, int x, int y, const ResizeLimits& limits) noexcept
+{
+    const int dx = x - grab.downX;
+    const int dy = y - grab.downY;
+    const int minW = std::max(limits.minWidth, 1);
+    const int minH = std::max(limits.minHeight, 1);
+    const int maxW = limits.maxWidth > 0 ? std::max(limits.maxWidth, minW) : 0;
+    const int maxH = limits.maxHeight > 0 ? std::max(limits.maxHeight, minH) : 0;
+    const auto clampW = [=](int w) {
+        w = std::max(w, minW);
+        return maxW > 0 ? std::min(w, maxW) : w;
+    };
+    const auto clampH = [=](int h) {
+        h = std::max(h, minH);
+        return maxH > 0 ? std::min(h, maxH) : h;
+    };
+
+    Rect out = grab.origin;
+    if (grab.edges & kResizeLeft) {
+        const int w = clampW(grab.origin.right - (grab.origin.left + dx));
+        out.left = grab.origin.right - w;
+    } else if (grab.edges & kResizeRight) {
+        const int w = clampW((grab.origin.right + dx) - grab.origin.left);
+        out.right = grab.origin.left + w;
+    }
+    if (grab.edges & kResizeTop) {
+        const int h = clampH(grab.origin.bottom - (grab.origin.top + dy));
+        out.top = grab.origin.bottom - h;
+    } else if (grab.edges & kResizeBottom) {
+        const int h = clampH((grab.origin.bottom + dy) - grab.origin.top);
+        out.bottom = grab.origin.top + h;
+    }
+    return out;
 }
 
 } // namespace gestures

@@ -547,6 +547,37 @@ constexpr int clampCornerDwell(int ms) noexcept
     return ms < kMinCornerDwellMs ? kMinCornerDwellMs : ms > kMaxCornerDwellMs ? kMaxCornerDwellMs : ms;
 }
 
+// A constrained modifier + mouse button combination for moving or resizing a
+// window (GitHub #829). Bare buttons and Win are disallowed so normal clicks,
+// selections and Windows shortcuts are never hijacked.
+struct DragCombo {
+    Modifiers modifiers = kModAlt;
+    MouseButton button = MouseButton::Middle;
+    bool operator==(const DragCombo&) const = default;
+};
+
+inline constexpr DragCombo kDefaultMoveCombo {kModAlt, MouseButton::Middle};
+inline constexpr DragCombo kDefaultResizeCombo {kModAlt, MouseButton::Right};
+
+constexpr bool isAllowedDragModifiers(Modifiers mods) noexcept
+{
+    return mods == kModAlt || mods == (kModCtrl | kModAlt) || mods == (kModCtrl | kModShift) || mods == (kModAlt | kModShift);
+}
+
+constexpr bool isAllowedDragButton(MouseButton button) noexcept
+{
+    return button == MouseButton::Left || button == MouseButton::Middle || button == MouseButton::Right
+        || button == MouseButton::X1 || button == MouseButton::X2;
+}
+
+// "alt+middle", "ctrl+alt+left" (case-insensitive, spaces ignored) -> DragCombo;
+// null when invalid or outside the allowed modifier/button set.
+std::optional<DragCombo> parseDragCombo(std::string_view text);
+DragCombo parseDragComboOr(std::string_view text, DragCombo fallback);
+std::string formatDragCombo(DragCombo combo); // canonical "alt+middle", "ctrl+alt+left"
+// When `preferred == taken`, picks another mouse button with the same modifiers.
+DragCombo nonConflictingDragCombo(DragCombo preferred, DragCombo taken) noexcept;
+
 struct Settings {
     std::vector<Rule> rules;
     std::vector<AppGroup> groups;
@@ -565,7 +596,10 @@ struct Settings {
     int brightnessStep = 5; // percent per BrightnessUp / BrightnessDown action (1..25)
     bool bar = false; // the bar of buttons by words just selected (划词工具条)
     bool barOnly = false;
-    bool altDrag = false; // Alt + the middle button moves the window under the pointer (WindowDrag)
+    bool altDrag = false; // modifier + mouse button moves the window under the pointer (WindowDrag)
+    DragCombo dragCombo = kDefaultMoveCombo; // Alt + middle by default (#717, #829)
+    bool altResize = false; // modifier + mouse button resizes the window under the pointer (#829)
+    DragCombo resizeCombo = kDefaultResizeCombo; // Alt + right by default (#829)
 };
 
 // Only the engine and the launcher's status list see this copy. Keep every
@@ -809,22 +843,25 @@ private:
     int m_where = -1;
 };
 
-// ---- Alt + middle button: the window under the pointer follows it ----
+// ---- modifier + mouse button: move or resize the window under the pointer ----
 
-// The setting "altDrag" (GitHub #717). The press is held back; once the
-// pointer has gone `startDistance` pixels the window goes with it until the
-// button is let go; let go before that, the click is sent on to the program.
+// The settings "altDrag" / "altResize" (GitHub #717, #829). The press is held
+// back; once the pointer has gone `startDistance` pixels the window follows
+// until the button is let go; let go before that, the click is sent on to the
+// program; canceled with Esc, moves are ignored and the release is swallowed.
 class WindowDrag {
 public:
-    enum class State { Idle, Pressed, Moving };
-    enum class Step { None, Begin, Move, End, Click };
+    enum class State { Idle, Pressed, Moving, Canceled };
+    enum class Step { None, Begin, Move, End, Click, Cancel };
 
     State state() const noexcept { return m_state; }
     void press(int x, int y, int startDistance) noexcept;
     // The pointer moved: Begin once it has gone far enough, Move from then on.
     Step move(int x, int y) noexcept;
-    // The middle button let go: End when the window was moving, else Click.
+    // The button let go: End when moving, Click before moving, Cancel after cancel().
     Step release() noexcept;
+    // Esc pressed while dragging: stop moving and swallow the eventual release.
+    void cancel() noexcept;
     // The release never came (a secure desktop came up) or another button was
     // pressed: the window stays where it is.
     void drop() noexcept { m_state = State::Idle; }
@@ -851,5 +888,33 @@ Grab grabAt(int x, int y, const Rect& window, int width, int height);
 // `height`: what it is by now may differ (crossed to a screen of another
 // DPI), and the same share of each side stays under the pointer.
 Rect draggedTo(const Grab& grab, int x, int y, int width, int height);
+
+// Which sides of a window a resize drag moves (bitmask, GitHub #829).
+using ResizeEdges = std::uint8_t;
+inline constexpr ResizeEdges kResizeLeft = 1;
+inline constexpr ResizeEdges kResizeRight = 2;
+inline constexpr ResizeEdges kResizeTop = 4;
+inline constexpr ResizeEdges kResizeBottom = 8;
+
+struct ResizeLimits {
+    int minWidth = 120;
+    int minHeight = 80;
+    int maxWidth = 0; // <= 0: unconstrained
+    int maxHeight = 0; // <= 0: unconstrained
+};
+
+struct ResizeGrab {
+    Rect origin; // window rect when the resize began (restored on Esc)
+    int downX = 0;
+    int downY = 0;
+    ResizeEdges edges = kResizeRight | kResizeBottom;
+};
+
+// 3x3 proportional hit-test inside `window`: outer thirds select their edges/corners;
+// the center cell defaults to bottom-right so small windows never have overlapping edges.
+ResizeEdges resizeEdgesAt(int x, int y, const Rect& window) noexcept;
+// New window rect as the pointer moves from (grab.downX, grab.downY) to (x, y),
+// clamping to `limits` while keeping the opposite anchor edges fixed.
+Rect resizedTo(const ResizeGrab& grab, int x, int y, const ResizeLimits& limits = {}) noexcept;
 
 } // namespace gestures

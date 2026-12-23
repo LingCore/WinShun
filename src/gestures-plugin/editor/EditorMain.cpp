@@ -231,9 +231,13 @@ extern "C" __declspec(dllexport) int winshunGesturesEditorMain(const wchar_t* ho
         // --buttons x1 (or right,middle): other trigger buttons enabled than the sample's.
         if (const QString buttons = option(u"--buttons"_s); !buttons.isEmpty())
             editor.applyState({{u"buttons"_s, buttons}}, false);
-        // --on barOnly (or paused): that switch on.
-        if (const QString on = option(u"--on"_s); !on.isEmpty())
-            editor.applyState({{on, true}}, false);
+        // --on barOnly (or altDrag,altResize): those switches on.
+        if (const QString on = option(u"--on"_s); !on.isEmpty()) {
+            QJsonObject flags;
+            for (const QString& key : on.split(u',', Qt::SkipEmptyParts))
+                flags.insert(key.trimmed(), true);
+            editor.applyState(flags, false);
+        }
     }
 
     ws::WindowFrame frame(!preview);

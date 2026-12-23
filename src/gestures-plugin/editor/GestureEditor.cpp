@@ -395,7 +395,73 @@ void GestureEditor::setAltDrag(bool on)
     m_altDrag = on;
     remember(m_pendingAltDrag, onOff(on));
     emit altDragChanged();
-    emit saveRequested({{u"altDrag"_s, on}});
+    QJsonObject out {{u"altDrag"_s, on}};
+    if (on && m_altResize && m_dragCombo == m_resizeCombo) {
+        const auto cur = gestures::parseDragComboOr(m_dragCombo.toStdString(), gestures::kDefaultMoveCombo);
+        const auto other = gestures::parseDragComboOr(m_resizeCombo.toStdString(), gestures::kDefaultResizeCombo);
+        const QString resolved = QString::fromStdString(gestures::formatDragCombo(gestures::nonConflictingDragCombo(cur, other)));
+        if (resolved != m_dragCombo) {
+            m_dragCombo = resolved;
+            remember(m_pendingDragCombo, resolved);
+            emit dragComboChanged();
+            out.insert(u"dragCombo"_s, resolved);
+        }
+    }
+    emit saveRequested(out);
+}
+
+void GestureEditor::setDragCombo(const QString& combo)
+{
+    const auto parsed = gestures::parseDragCombo(combo.toStdString());
+    if (!parsed)
+        return;
+    const QString canonical = QString::fromStdString(gestures::formatDragCombo(*parsed));
+    if (canonical == m_dragCombo)
+        return;
+    if (m_altDrag && m_altResize && canonical == m_resizeCombo)
+        return;
+    m_dragCombo = canonical;
+    remember(m_pendingDragCombo, canonical);
+    emit dragComboChanged();
+    emit saveRequested({{u"dragCombo"_s, canonical}});
+}
+
+void GestureEditor::setAltResize(bool on)
+{
+    if (m_altResize == on)
+        return;
+    m_altResize = on;
+    remember(m_pendingAltResize, onOff(on));
+    emit altResizeChanged();
+    QJsonObject out {{u"altResize"_s, on}};
+    if (on && m_altDrag && m_resizeCombo == m_dragCombo) {
+        const auto cur = gestures::parseDragComboOr(m_resizeCombo.toStdString(), gestures::kDefaultResizeCombo);
+        const auto other = gestures::parseDragComboOr(m_dragCombo.toStdString(), gestures::kDefaultMoveCombo);
+        const QString resolved = QString::fromStdString(gestures::formatDragCombo(gestures::nonConflictingDragCombo(cur, other)));
+        if (resolved != m_resizeCombo) {
+            m_resizeCombo = resolved;
+            remember(m_pendingResizeCombo, resolved);
+            emit resizeComboChanged();
+            out.insert(u"resizeCombo"_s, resolved);
+        }
+    }
+    emit saveRequested(out);
+}
+
+void GestureEditor::setResizeCombo(const QString& combo)
+{
+    const auto parsed = gestures::parseDragCombo(combo.toStdString());
+    if (!parsed)
+        return;
+    const QString canonical = QString::fromStdString(gestures::formatDragCombo(*parsed));
+    if (canonical == m_resizeCombo)
+        return;
+    if (m_altDrag && m_altResize && canonical == m_dragCombo)
+        return;
+    m_resizeCombo = canonical;
+    remember(m_pendingResizeCombo, canonical);
+    emit resizeComboChanged();
+    emit saveRequested({{u"resizeCombo"_s, canonical}});
 }
 
 void GestureEditor::setCornerDelay(int ms)
@@ -497,6 +563,26 @@ void GestureEditor::applyState(const QJsonObject& state, bool first)
     flag("cornersInExcluded", m_cornersInExcluded, m_pendingCornersInExcluded, m_heardCornersInExcluded,
         &GestureEditor::cornersInExcludedChanged);
     flag("altDrag", m_altDrag, m_pendingAltDrag, m_heardAltDrag, &GestureEditor::altDragChanged);
+    flag("altResize", m_altResize, m_pendingAltResize, m_heardAltResize, &GestureEditor::altResizeChanged);
+    const auto comboSetting = [&](const char* key, gestures::DragCombo fallback, QString& value, QStringList& pending, QString& heard,
+                                  void (GestureEditor::*changed)()) {
+        const QString name = QString::fromLatin1(key);
+        if (!state.contains(name))
+            return;
+        const QString incoming = QString::fromStdString(
+            gestures::formatDragCombo(gestures::parseDragComboOr(state.value(name).toString().toStdString(), fallback)));
+        if (first) {
+            pending.clear();
+            heard = incoming;
+        }
+        if ((first || accept(pending, heard, incoming, value)) && value != incoming) {
+            value = incoming;
+            emit(this->*changed)();
+        }
+    };
+    comboSetting("dragCombo", gestures::kDefaultMoveCombo, m_dragCombo, m_pendingDragCombo, m_heardDragCombo, &GestureEditor::dragComboChanged);
+    comboSetting("resizeCombo", gestures::kDefaultResizeCombo, m_resizeCombo, m_pendingResizeCombo, m_heardResizeCombo,
+        &GestureEditor::resizeComboChanged);
     if (state.value(u"cornerDelay"_s).isDouble()) {
         const int incoming = gestures::clampCornerDwell(state.value(u"cornerDelay"_s).toInt(gestures::kDefaultCornerDwellMs));
         const QString text = QString::number(incoming);

@@ -259,6 +259,10 @@ private slots:
                 changed = !changed.toBool();
             else if (changed.typeId() == QMetaType::Int)
                 changed = changed.toInt() + 50; // a clamped one still moves: 5 -> 25, 150 -> 200
+            else if (changed.typeId() == QMetaType::QString && name == u"dragCombo"_s)
+                changed = u"ctrl+alt+left"_s;
+            else if (changed.typeId() == QMetaType::QString && name == u"resizeCombo"_s)
+                changed = u"ctrl+shift+right"_s;
             else
                 QFAIL(qPrintable(u"a writable property of an unknown kind: "_s + name));
 
@@ -302,8 +306,45 @@ private slots:
 
         // The properties this walks are the settings (a guard against walking nothing).
         QVERIFY2(tried.contains(u"cornersInExcluded"_s) && tried.contains(u"cornerDelay"_s) && tried.contains(u"trail"_s)
-                && tried.contains(u"hints"_s) && tried.contains(u"brightnessStep"_s),
+                && tried.contains(u"hints"_s) && tried.contains(u"brightnessStep"_s) && tried.contains(u"altDrag"_s)
+                && tried.contains(u"dragCombo"_s) && tried.contains(u"altResize"_s) && tried.contains(u"resizeCombo"_s),
             qPrintable(tried.join(u',')));
+    }
+
+    // GitHub #829: drag/resize combos normalize, reject unsafe strings, avoid colliding when both enabled.
+    void dragAndResizeCombosAvoidCollisionsAndValidate()
+    {
+        using ws::gestureseditor::GestureEditor;
+        GestureEditor editor;
+        editor.applyState({{u"rules"_s, QString()}, {u"buttons"_s, u"right"_s}, {u"exclude"_s, QString()},
+                              {u"altDrag"_s, false}, {u"dragCombo"_s, u"alt+middle"_s},
+                              {u"altResize"_s, false}, {u"resizeCombo"_s, u"alt+right"_s}},
+            true);
+        QCOMPARE(editor.dragCombo(), u"alt+middle"_s);
+        QCOMPARE(editor.resizeCombo(), u"alt+right"_s);
+
+        // Unsafe combos are ignored.
+        editor.setDragCombo(u"left"_s);
+        editor.setDragCombo(u"ctrl+left"_s);
+        editor.setDragCombo(u"win+left"_s);
+        QCOMPARE(editor.dragCombo(), u"alt+middle"_s);
+
+        // While altResize is off, altDrag can freely switch to alt+right; turning altResize on then auto-resolves.
+        editor.setAltDrag(true);
+        editor.setDragCombo(u"ALT + Right"_s);
+        QCOMPARE(editor.dragCombo(), u"alt+right"_s);
+        QJsonObject lastSaved;
+        connect(&editor, &GestureEditor::saveRequested, this, [&](const QJsonObject& values) { lastSaved = values; });
+        editor.setAltResize(true);
+        QVERIFY(editor.altResize());
+        QVERIFY(editor.resizeCombo() != editor.dragCombo());
+        QCOMPARE(lastSaved.value(u"altResize"_s).toBool(), true);
+        QCOMPARE(lastSaved.value(u"resizeCombo"_s).toString(), editor.resizeCombo());
+
+        // While both are on, attempting to set resizeCombo == dragCombo is rejected.
+        const QString before = editor.resizeCombo();
+        editor.setResizeCombo(editor.dragCombo());
+        QCOMPARE(editor.resizeCombo(), before);
     }
 
     void modifierWheelSlotsEditAndClear()
