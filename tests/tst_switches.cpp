@@ -447,6 +447,7 @@ private slots:
     void keepAwakeEndTimes();
     void keepAwakeHolds();
     void keepAwakeLetsTheScreenOff();
+    void keepAwakeStartsOnConfigure();
     void keepAwakeEndsByTheClock();
     void keepAwakeTimer();
     void keepAwakeThroughSwitches();
@@ -1373,6 +1374,74 @@ void SwitchesTest::keepAwakeLetsTheScreenOff()
     awake.close();
     awake.configure(screenOff);
     QVERIFY(awake.read(kAwake).error.isEmpty()); // not held: nothing to warn of
+}
+
+// “启动 Win顺 时自动保持唤醒”: the first configure() starts keep-awake when
+// set, honoring the screen and lid settings; turning it off manually stays off
+// across later setting changes, and enabling the option mid-session waits for
+// the next start.
+void SwitchesTest::keepAwakeStartsOnConfigure()
+{
+    const bool displayHeldByOthers = executionState() & 2;
+    FakeClock clock;
+    QTemporaryDir dir;
+    const QUuid balanced = QUuid::createUuid();
+    auto plans = std::make_shared<FakePlans::Data>();
+    plans->schemes = {{balanced, {1, 1}}};
+    plans->active = balanced;
+
+    // Default (off): first configure does nothing; turning it on later waits for next start.
+    {
+        SwitchKeepAwake awake(clock.clock(), lidOver(plans, dir.filePath(u"lid-default.json"_s)));
+        std::vector<QString> told;
+        awake.watch([&told](const QString& id) { told.push_back(id); });
+        awake.configure({});
+        QVERIFY(!awake.held());
+        QCOMPARE(awake.read(kAwake).on, Value::Off);
+        QVERIFY(told.empty());
+        awake.configure({{SwitchKeepAwake::kOnStartSetting.toString(), true}});
+        QVERIFY(!awake.held());
+        QCOMPARE(awake.read(kAwake).on, Value::Off);
+        QVERIFY(told.empty());
+    }
+
+    // Enabled at start: holds power request (honoring screen=false) and lid, notifies once.
+    {
+        SwitchKeepAwake awake(clock.clock(), lidOver(plans, dir.filePath(u"lid-start.json"_s)));
+        std::vector<QString> told;
+        awake.watch([&told](const QString& id) { told.push_back(id); });
+        const QJsonObject startSettings {
+            {SwitchKeepAwake::kOnStartSetting.toString(), true},
+            {SwitchKeepAwake::kScreenSetting.toString(), false},
+            {SwitchKeepAwake::kLidSetting.toString(), true},
+        };
+        awake.configure(startSettings);
+        QVERIFY(awake.held());
+        QVERIFY(awake.lidHeld());
+        QCOMPARE(plans->schemes[balanced], (LidActions {0, 0}));
+        QCOMPARE(executionState() & 1, 1UL);
+        if (!displayHeldByOthers)
+            QCOMPARE(executionState() & 2, 0UL);
+        const SwitchState state = awake.read(kAwake);
+        QCOMPARE(state.on, Value::On);
+        QVERIFY(!state.until.isValid());
+        QCOMPARE(told, (std::vector<QString> {kAwake}));
+
+        // User ends it manually: later settings changes do not turn it back on.
+        QVERIFY(awake.write(kAwake, intent(Kind::Off)).wrote);
+        QVERIFY(!awake.held());
+        QVERIFY(!awake.lidHeld());
+        QCOMPARE(plans->schemes[balanced], (LidActions {1, 1}));
+        awake.configure({
+            {SwitchKeepAwake::kOnStartSetting.toString(), true},
+            {SwitchKeepAwake::kScreenSetting.toString(), true},
+            {SwitchKeepAwake::kLidSetting.toString(), true},
+        });
+        QVERIFY(!awake.held());
+        QVERIFY(!awake.lidHeld());
+        QCOMPARE(awake.read(kAwake).on, Value::Off);
+        awake.close();
+    }
 }
 
 void SwitchesTest::keepAwakeEndsByTheClock()

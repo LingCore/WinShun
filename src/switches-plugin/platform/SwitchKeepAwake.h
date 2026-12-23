@@ -23,9 +23,10 @@ namespace ws {
 // and the display too unless the plugin's setting kScreenSetting is off
 // (GitHub #692): the computer does not sleep (and the screen stays on), until
 // the user ends it, the end time asked for comes, or Win顺 exits (the request
-// goes with the process; it is not remembered across a restart). With
-// kLidSetting on, closing a laptop's lid does nothing for as long
-// (LidOverride, GitHub #503).
+// goes with the process; it is not remembered across a restart, unless the
+// plugin's setting kOnStartSetting asks to start keep-awake on each fresh
+// plugin start). With kLidSetting on, closing a laptop's lid does nothing for
+// as long (LidOverride, GitHub #503).
 //
 // The state is Win顺's own, so nothing is read from the system: read() says
 // what is held here. Written on the switch thread (a request is made and
@@ -37,6 +38,7 @@ namespace ws {
 class SwitchKeepAwake final : public SwitchBackend {
 public:
     static constexpr QStringView kId = u"keep-awake";
+    static constexpr QStringView kOnStartSetting = u"keepAwakeOnStart"; // plugin.json
     static constexpr QStringView kLidSetting = u"keepAwakeLidClosed"; // plugin.json
     static constexpr QStringView kScreenSetting = u"keepAwakeScreen"; // plugin.json
     static constexpr int kMaxMinutes = 99 * 60; // "保持唤醒 99小时": the longest
@@ -120,6 +122,7 @@ private:
     QDateTime m_until; // invalid: no end time
     std::unique_ptr<LidOverride> m_lid; // null: left alone
     SleepsAnyway m_sleepsAnyway;
+    bool m_configured = false; // first configure() saw initialize's settings
     bool m_screenOn = true; // the setting
     bool m_lidWanted = false; // the setting
     std::optional<LidOverride::Outcome> m_lidOutcome; // while held with the setting on

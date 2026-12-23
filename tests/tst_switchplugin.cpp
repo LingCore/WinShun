@@ -530,6 +530,46 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(cache.state(u"volume").availability != Availability::Unknown, 20000);
         QTRY_COMPARE_WITH_TIMEOUT(cache.state(u"keep-awake").on, Value::Off, 20000); // the old run let it go
     }
+
+    // “启动 Win顺 时自动保持唤醒”: off by default; when enabled, a fresh
+    // plugin start holds keep-awake automatically, while manual Off stays off
+    // across runtime settings changes.
+    void keepAwakeOnStartRestartsAwake()
+    {
+        Fixture f(true);
+        QVERIFY(f.install(true, kId, true));
+        QVERIFY(f.running());
+        QCOMPARE(f.host->pluginSettings(kId).value(u"keepAwakeOnStart"_s), QJsonValue(false));
+        {
+            SwitchPlugin bridge(f.host.get(), kId);
+            Switches cache(bridge.remote());
+            refreshOnChange(bridge, cache);
+            QTRY_COMPARE_WITH_TIMEOUT(cache.state(u"keep-awake").on, Value::Off, 20000);
+            f.host->setPluginSettings(kId, {{u"keepAwakeOnStart"_s, true}});
+            QTest::qWait(200);
+            QCOMPARE(cache.state(u"keep-awake").on, Value::Off); // waits for next start
+        }
+        f.host->setEnabled(kId, false);
+        QTRY_VERIFY_WITH_TIMEOUT(f.host->state(kId).status != Host::State::Status::Running, 10000);
+        f.host->setEnabled(kId, true);
+        f.host->preload();
+        QVERIFY(f.running());
+        {
+            SwitchPlugin bridge(f.host.get(), kId);
+            Switches cache(bridge.remote());
+            refreshOnChange(bridge, cache);
+            QTRY_COMPARE_WITH_TIMEOUT(cache.state(u"keep-awake").on, Value::On, 20000);
+            QVERIFY(!cache.state(u"keep-awake").until.isValid());
+            QCOMPARE(cache.apply(u"keep-awake", {Kind::Off, 0}), Switches::Outcome::Started);
+            QTRY_VERIFY_WITH_TIMEOUT(!cache.state(u"keep-awake").busy, 20000);
+            QCOMPARE(cache.state(u"keep-awake").on, Value::Off);
+            f.host->setPluginSettings(kId, {{u"keepAwakeOnStart"_s, true}, {u"keepAwakeScreen"_s, false}});
+            QTest::qWait(200);
+            QCOMPARE(cache.state(u"keep-awake").on, Value::Off); // stays off until next start
+        }
+        f.host->setEnabled(kId, false);
+        QTRY_VERIFY_WITH_TIMEOUT(f.host->state(kId).status != Host::State::Status::Running, 10000);
+    }
 };
 
 int main(int argc, char** argv)

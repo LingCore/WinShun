@@ -243,24 +243,37 @@ void SwitchKeepAwake::configure(const QJsonObject& settings)
 {
     const bool lidWanted = settings.value(kLidSetting).toBool(false);
     const bool screenOn = settings.value(kScreenSetting).toBool(true);
+    const bool onStart = settings.value(kOnStartSetting).toBool(false);
+    bool changed = false;
     {
         std::lock_guard lock(m_mutex);
+        const bool first = !std::exchange(m_configured, true);
         const bool lidChanged = lidWanted != std::exchange(m_lidWanted, lidWanted);
         const bool screenChanged = screenOn != std::exchange(m_screenOn, screenOn);
-        if (!lidChanged && !screenChanged)
-            return;
-        if (screenChanged && m_request)
-            m_request->holdScreen(screenOn);
-        if (lidChanged && lidWanted)
-            holdLidLocked();
-        else if (lidChanged) {
-            if (m_lid)
-                m_lid->release();
-            m_lidOutcome.reset();
+        const bool hadRequest = m_request != nullptr;
+        bool started = false;
+        if (first && onStart && !m_request) {
+            if (std::unique_ptr<Request> request = Request::make(m_screenOn)) {
+                m_request = std::move(request);
+                holdLidLocked();
+                started = true;
+            }
         }
+        if (hadRequest && screenChanged)
+            m_request->holdScreen(screenOn);
+        if (hadRequest && lidChanged) {
+            if (lidWanted)
+                holdLidLocked();
+            else {
+                if (m_lid)
+                    m_lid->release();
+                m_lidOutcome.reset();
+            }
+        }
+        changed = started || lidChanged || screenChanged;
     }
-    if (m_changed)
-        m_changed(kId.toString()); // the note says what the screen and the lid do
+    if (changed && m_changed)
+        m_changed(kId.toString()); // the state or the note (screen / lid) changed
 }
 
 void SwitchKeepAwake::close()
