@@ -14,9 +14,11 @@
 #include "platform/FileDialog.h"
 #include "platform/FileManagers.h"
 
+#include <QKeySequence>
 #include <QObject>
 #include <QPointer>
 #include <QQuickWindow>
+#include <QRectF>
 #include <QStringList>
 #include <QTimer>
 #include <QtQml/qqmlregistration.h>
@@ -31,6 +33,7 @@
 
 namespace ws {
 
+class FilePreview;
 class SearchEngine;
 
 // The search bar under an Open or Save dialog of another program, as in
@@ -133,6 +136,9 @@ class DialogBar : public QObject {
     Q_PROPERTY(int letterJumpOnOpenDelayMs READ letterJumpOnOpenDelayMs NOTIFY resultOptionsChanged FINAL)
     Q_PROPERTY(QString letterJumpKey READ letterJumpKey NOTIFY resultOptionsChanged FINAL)
     Q_PROPERTY(QString letterJumpKeys READ letterJumpKeys NOTIFY resultOptionsChanged FINAL)
+    // Preview shortcut (Settings::previewHotkey, GitHub #836); "" disables the
+    // configured shortcut (Space on an empty box and middle-click still work).
+    Q_PROPERTY(QString previewHotkey READ previewHotkey NOTIFY resultOptionsChanged FINAL)
     // Focused empty-query view toggled from the toolbar's Favorites / Recent
     // buttons (or Alt+B / Alt+R); resets to AllView on typing or losing focus.
     Q_PROPERTY(QuickView quickView READ quickView NOTIFY quickViewChanged FINAL)
@@ -176,6 +182,7 @@ public:
     enum Action {
         Go, // the row: there (a file selected in its folder); Ctrl+Enter where Enter opens
         GoAndOpen, // a file in a dialog that opens files: there, and open it (Enter)
+        Preview, // look at the row's file without picking it (GitHub #836)
         Enter, // a folder: its path in the box, to list what it holds (Tab)
         CopyPath,
         Pin, // the row into the favorites (first in the list with nothing typed)
@@ -218,6 +225,26 @@ public:
 
     void setWindow(QQuickWindow* window); // DialogBarWindow.qml, created by the app
     QQuickWindow* window() const { return m_window; }
+    void setPreview(FilePreview* preview); // file quick preview (GitHub #836)
+    QString previewHotkey() const { return m_previewHotkey; }
+    void setPreviewHotkey(const QString& shortcut);
+    void setPreviewFollowsPointer(bool on) { m_previewFollowsPointer = on; }
+    Q_INVOKABLE bool isPreviewKey(int key, int modifiers) const;
+    Q_INVOKABLE bool takesSpacePreview(int key, int modifiers, bool queryEmpty, bool selectionMoved) const;
+    Q_INVOKABLE bool previewOpen() const;
+    Q_INVOKABLE void togglePreview(int row);
+    Q_INVOKABLE bool closePreview();
+    Q_INVOKABLE void chooseRow(int row);
+    Q_INVOKABLE void previewHover(int row);
+    Q_INVOKABLE void previewPointerMoved();
+    Q_INVOKABLE QRectF previewWindowArea() const;
+    Q_INVOKABLE bool copyPreviewSelection();
+    Q_INVOKABLE bool previewTakesSelectAll() const;
+    Q_INVOKABLE bool selectAllPreviewText();
+    Q_INVOKABLE void clearPreviewTextInteracted();
+    Q_INVOKABLE bool scrollPreview(int action);
+    Q_INVOKABLE bool previewTakesZoom() const;
+    Q_INVOKABLE bool zoomPreview(int action);
     // Off: what was opened lately is neither offered nor ranks first.
     void setRecordHistory(bool on);
     void historyCleared(); // Settings cleared History: refresh cached recent folders
@@ -458,10 +485,13 @@ private:
     bool canRevealFile() const;
     bool hidden() const; // not under this dialog: HideHere, HideInApp
     void setFavorite(const QString& path, bool isDir, bool on); // into the favorites, or out
+    bool previewOwnsForeground() const;
+    void followPreview();
 
     SearchEngine* m_engine;
     History* m_history;
     QPointer<Favorites> m_favorites;
+    QPointer<FilePreview> m_preview;
     Mover m_mover;
     ResultModel m_results;
     QStringList m_tags;
@@ -522,6 +552,10 @@ private:
     int m_letterJumpOnOpenDelayMs = 0;
     QString m_letterJumpKey = QStringLiteral("auto");
     QString m_letterJumpKeys = QStringLiteral("ASDFGHJKLQWERTYUIOPZXCVBNM");
+    QString m_previewHotkey = QStringLiteral("Alt+P");
+    QKeySequence m_previewSequence {QStringLiteral("Alt+P")};
+    bool m_previewFollowsPointer = true;
+    int m_currentRow = -1;
     bool m_askAutoJump = false;
     bool m_asking = false;
     bool m_askFits = true; // the line that asks has room by the dialog as it is now

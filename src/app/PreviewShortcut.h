@@ -66,6 +66,21 @@ inline bool matches(const QKeySequence& sequence, int key, int modifiers) noexce
     return !sequence.isEmpty() && sequence[0] == QKeyCombination(mods, Qt::Key(key));
 }
 
+// Whether a plain Space press opens or closes the preview instead of typing a
+// space into the search box.
+// - `hotkeyIsSpace`: Settings::previewHotkey is "Space".
+// - `emptyAllowed`: DialogBar allows Space on an empty box regardless of the
+//   configured preview hotkey (GitHub #836); Launcher only when hotkeyIsSpace.
+// - `queryEmpty`: the box has no typed text.
+// - `selectionMoved`: the user moved the selection or opened a preview since
+//   the last character typed.
+inline constexpr bool spacePreviews(bool hotkeyIsSpace, bool emptyAllowed, bool queryEmpty, bool selectionMoved) noexcept
+{
+    if (queryEmpty && (emptyAllowed || hotkeyIsSpace))
+        return true;
+    return hotkeyIsSpace && selectionMoved;
+}
+
 inline bool usedGlobally(const QString& shortcut, const QStringList& shortcuts)
 {
     const QString normal = hotkeys::normalized(shortcut);

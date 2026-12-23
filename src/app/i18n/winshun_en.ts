@@ -12135,12 +12135,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Click to preview</translation>
     </message>
     <message>
-        <source>在搜索结果里按它预览选中的文件，再按一次关闭</source>
-        <translation>In the search results, press it to preview the selected file, and again to close</translation>
+        <source>在搜索结果和对话框搜索框里按它预览选中的文件，再按一次关闭</source>
+        <translation>In search results and the dialog search bar, press it to preview the selected file, and again to close</translation>
     </message>
     <message>
-        <source>鼠标中键点一行也行。可直接录制空格：刚输入完时空格照常输入，选过结果或打开预览后才开关预览；Shift+空格始终输入空格。Backspace 清除，Esc 取消。</source>
-        <translation>Middle-clicking a row does it too. You can record Space itself: right after typing, Space types a space as usual, and it toggles the preview only after you have selected a result or opened the preview; Shift+Space always types a space. Backspace clears, Esc cancels.</translation>
+        <source>鼠标中键点一行也行，对话框旁的搜索框同样生效（空框时也可直接按空格）。可直接录制空格：刚输入完时空格照常输入，空框、选过结果或打开预览后才开关预览；Shift+空格始终输入空格。Backspace 清除，Esc 取消。</source>
+        <translation>Middle-clicking a row does it too, and it also applies in the dialog search bar (where Space works directly when the box is empty). You can record Space itself: right after typing, Space types a space as usual, and it toggles the preview when the box is empty or after you have selected a result or opened the preview; Shift+Space always types a space. Backspace clears, Esc cancels.</translation>
     </message>
     <message>
         <source>回到上次的位置</source>
@@ -17760,6 +17760,18 @@ Content index: %5</translation>
 </context>
 <context>
     <name>ws::DialogRuleStore</name>
+    <message>
+        <source>预览</source>
+        <translation>Preview</translation>
+    </message>
+    <message>
+        <source>这一行没有可预览的文件</source>
+        <translation>Nothing to preview on this row</translation>
+    </message>
+    <message>
+        <source>没有选中的结果</source>
+        <translation>No result selected</translation>
+    </message>
     <message>
         <source>%1 秒内切到那个窗口，光标点进填文件名的输入框…</source>
         <translation>Within %1 s, switch to that window and click its file name box…</translation>

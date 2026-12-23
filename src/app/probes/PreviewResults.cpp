@@ -2488,6 +2488,15 @@ int runResults(const QStringList& args)
         return finish(window, checkKeywordScope(&engine, out) && saved);
     if (args.contains(u"--style-windows"_s))
         return finish(window, checkStyleWindows(&engine, out) && saved);
+    if (args.contains(u"--search-navigation"_s)) {
+        try {
+            checkLauncherFilters(window, &engine, out, true, true);
+            return finish(window, saved);
+        } catch (const std::exception& error) {
+            say(QString::fromUtf8(error.what()));
+            return finish(window, false);
+        }
+    }
     if (args.contains(u"--file-type-folder"_s)) {
         bool passed = true;
         checkLauncherFilters(window, &engine, out, false, false, &passed);

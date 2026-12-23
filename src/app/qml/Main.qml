@@ -1074,7 +1074,9 @@ Window {
             return
         }
         if (searchBar.composition.length === 0 && window.launcher.isPreviewKey(event.key, event.modifiers)
-                && homeIndex < 0 && hintIndex < 0 && (event.key !== Qt.Key_Space || (spaceTogglesPreview && view.currentIndex >= 0))) {
+                && homeIndex < 0 && hintIndex < 0
+                && (event.key !== Qt.Key_Space
+                    || ((spaceTogglesPreview || searchBar.text.length === 0) && view.count > 0 && view.currentIndex >= 0))) {
             if (!event.isAutoRepeat)
                 togglePreview()
             event.accepted = true

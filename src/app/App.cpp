@@ -528,9 +528,15 @@ App::~App()
     delete m_barWindow;
     delete m_clipWindow;
     m_dialogBar.reset(); // after its window
+    if (m_dialogPreview) {
+        m_dialogPreview->close();
+        delete m_dialogPreview->window();
+    }
     m_serviceNav.reset(); // after the two that use it (members would go the other way round)
 }
 
+    m_dialogPreview.reset(); // after the bar
+    m_dialogPreviewFrame.reset();
 bool App::start(const StartOptions& options)
 {
     if (QThreadPool* global = QThreadPool::globalInstance()) {
@@ -2067,6 +2073,14 @@ QQuickWindow* App::makePreviewWindow(
     if (quickLook)
         properties.insert(u"quickLook"_s, QVariant::fromValue(quickLook));
     QObject* object = component.createWithInitialProperties(properties);
+// DialogBar's preview window (GitHub #836): made lazily the first time a row
+// in a file dialog's search bar is previewed, placed beside or above the bar.
+QQuickWindow* App::createDialogPreviewWindow()
+{
+    m_dialogPreview->addImageProviders(m_qml.get());
+    return makePreviewWindow(*m_dialogPreview, nullptr, m_dialogPreviewFrame, u"DialogPreview"_s);
+}
+
     auto* window = qobject_cast<QQuickWindow*>(object);
     if (!window) {
         qWarning().noquote() << component.errorString();
@@ -2299,6 +2313,11 @@ void App::applyTheme()
 
 // The box's shadow as set. The panel keeps the standard one: sized at its
 // edges, it has a sizing frame (WS_THICKFRAME), and DWM gives any such window
+    if (m_dialogPreview) {
+        if (QQuickWindow* preview = m_dialogPreview->window())
+            styleWindow(preview, SystemTheme::backdropAvailable());
+        m_dialogPreview->setDark(dark);
+    }
 // its full shadow (pitfalls: 搜索框阴影); Main.qml's WindowEdge likewise.
 void App::applySearchShadow()
 {
@@ -2737,6 +2756,8 @@ void App::applySettings(bool initial)
     if (std::exchange(m_keptPinned, m_settings.keepPinned) != m_settings.keepPinned)
         m_launcher->setPinned(m_settings.keepPinned);
     applyLauncherPin();
+    if (m_dialogPreview)
+        m_dialogPreview->setBuiltInOnly(m_settings.previewWith == u"builtin");
     if (changed([](const Settings& s) { return s.contentExtensions; })) {
         m_preview->setTextExtensions(m_settings.contentExtensions);
         if (m_quickLook)
@@ -2753,6 +2774,8 @@ void App::applySettings(bool initial)
     m_launcher->setLetterJumpOnOpen(m_settings.letterJumpLauncherOnOpen);
     m_launcher->setLetterJumpOnOpenDelayMs(m_settings.letterJumpOnOpenDelayMs);
     if (changed([](const Settings& s) { return s.clipboardFillSeconds; }))
+        if (m_dialogPreview)
+            m_dialogPreview->setTextExtensions(m_settings.contentExtensions);
         watchCopies();
     m_launcher->setRowActions(m_settings.rowActions);
     m_launcher->setScopeButton(m_settings.scopeButton);

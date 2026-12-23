@@ -28,6 +28,7 @@
 #include "SettingsEditor.h"
 #include "SystemCatalog.h"
 #include "Unc.h"
+#include "WindowFrame.h"
 #include "WinShunUri.h"
 #include "platform/Credentials.h"
 #include "platform/DialogJump.h"
@@ -38,6 +39,7 @@
 #include "platform/Foreground.h"
 #include "platform/Http.h"
 #include "platform/IdleTrim.h"
+#include "platform/IniStore.h"
 #include "platform/Integrity.h"
 #include "platform/KeyListener.h"
 #include "platform/MessageWindow.h"
@@ -322,8 +324,14 @@ void App::dropDialogBar()
 {
     if (!m_dialogBar)
         return;
+    if (m_dialogPreview) {
+        m_dialogPreview->close();
+        delete m_dialogPreview->window();
+    }
     delete m_barWindow;
     m_dialogBar.reset();
+    m_dialogPreview.reset();
+    m_dialogPreviewFrame.reset();
     tellTypingDialog();
     updateCompanions();
 }
@@ -367,6 +375,22 @@ void App::applyDialogs()
                     m_dialogJump->go(dialog, std::move(path), destination);
             });
         m_dialogBar->setStateFile(Settings::dataDir() + u"\\state.ini"_s);
+        m_dialogPreview = std::make_unique<FilePreview>(u"dialogpreview"_s, false);
+        m_dialogPreview->setWindowFactory([this] { return createDialogPreviewWindow(); });
+        m_dialogPreview->setBuiltInOnly(m_settings.previewWith == u"builtin");
+        m_dialogPreview->setDark(isDarkMode());
+        m_dialogPreview->setTextExtensions(m_settings.contentExtensions);
+        m_dialogPreview->setEnlarged(ini::Store::of(statePath()).value(u"DialogBar/PreviewEnlarged"_s).toBool());
+        connect(m_dialogPreview.get(), &FilePreview::enlargedChanged, this, [this] {
+            if (m_dialogPreview)
+                ini::Store::of(statePath()).setValue(u"DialogBar/PreviewEnlarged"_s, m_dialogPreview->enlarged());
+        });
+        connect(m_dialogPreview.get(), &FilePreview::openRequested, this, [this](const QString& path) {
+            if (m_dialogPreview)
+                m_dialogPreview->close();
+            shell::open(path);
+        });
+        m_dialogBar->setPreview(m_dialogPreview.get());
         connect(m_dialogBar.get(), &DialogBar::excludeAppRequested, this, &App::excludeFromDialogBar);
         connect(m_dialogBar.get(), &DialogBar::typingDialogChanged, this, &App::tellTypingDialog);
         connect(m_dialogBar.get(), &DialogBar::hoverRequested, this, [this](bool on) {
@@ -418,6 +442,8 @@ void App::applyDialogs()
         m_dialogBar->setSuggestionSources({m_settings.dialogBarSuggestOpen, m_settings.dialogBarSuggestClipboard,
             m_settings.dialogBarSuggestFavorites, m_settings.dialogBarSuggestRecent});
         m_dialogBar->setResultOptions(m_settings.showModified, m_settings.thumbnails, m_settings.numberKeys);
+        m_dialogBar->setPreviewHotkey(m_settings.previewHotkey);
+        m_dialogBar->setPreviewFollowsPointer(m_settings.previewFollowsPointer);
         m_dialogBar->setSearchLogo(m_settings.searchLogo);
         m_dialogBar->setNumberHints(m_settings.numberHints);
         m_dialogBar->setLetterJump(m_settings.letterJump, m_settings.letterJumpKey, m_settings.letterJumpKeys);
@@ -496,6 +522,9 @@ void App::applyDialogs()
             if (m_serviceNav)
                 m_serviceNav->navigate(dialog, std::move(folder), {}, {});
         };
+        callbacks.ownsCompanion = [this](HWND window) {
+            return m_dialogPreview && m_dialogPreview->owns(window);
+        };
         m_dialogJump = std::make_unique<DialogJump>(std::move(callbacks));
         updateCompanions();
     } else if (!followDialogs) {
@@ -567,6 +596,8 @@ bool App::createBarWindow()
     connect(window, &QWindow::activeChanged, this, &App::updateNumberKeys);
     m_barWindow = window;
     m_dialogBar->setWindow(window);
+    if (m_dialogPreview)
+        m_dialogPreview->setLauncherWindow(window);
     win::attachIdleGraphics(window, 3s, 60s, [this] {
         if (m_qml)
             m_qml->collectGarbage();

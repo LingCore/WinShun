@@ -1673,6 +1673,23 @@ private slots:
         QVERIFY(!matches(QKeySequence(), Qt::Key_Space, Qt::NoModifier));
         QVERIFY(matches(QKeySequence(u"Alt+P"_s), Qt::Key_P, Qt::AltModifier));
         QVERIFY(!matches(QKeySequence(u"Alt+P"_s), Qt::Key_P, Qt::AltModifier | Qt::ShiftModifier));
+        // DialogBar (#836): Space previews on an empty box even with Alt+P; with
+        // text typed, Space only previews when previewHotkey is Space and the
+        // selection has moved (or a preview was opened).
+        QVERIFY(spacePreviews(false, true, true, false));
+        QVERIFY(spacePreviews(false, true, true, true));
+        QVERIFY(!spacePreviews(false, true, false, false));
+        QVERIFY(!spacePreviews(false, true, false, true));
+        QVERIFY(spacePreviews(true, true, true, false));
+        QVERIFY(!spacePreviews(true, true, false, false));
+        QVERIFY(spacePreviews(true, true, false, true));
+        // Launcher: Space previews only when previewHotkey is Space, either on
+        // an empty box or once the selection has moved.
+        QVERIFY(!spacePreviews(false, false, true, false));
+        QVERIFY(!spacePreviews(false, false, false, true));
+        QVERIFY(spacePreviews(true, false, true, false));
+        QVERIFY(!spacePreviews(true, false, false, false));
+        QVERIFY(spacePreviews(true, false, false, true));
     }
 
     void oneCommander()

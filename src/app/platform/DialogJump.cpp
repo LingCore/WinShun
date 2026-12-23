@@ -258,9 +258,9 @@ void CALLBACK DialogJump::onLocation(HWINEVENTHOOK, DWORD event, HWND hwnd, LONG
 
 void DialogJump::follow(HWND foreground)
 {
-    if (foreground && std::ranges::find(m_companions, foreground) != m_companions.end()) {
-        // The bar, the clipboard: the dialog is still the one. Not back from
-        // a file manager then, whatever is picked there: no going by itself after that.
+    if (isCompanion(foreground)) {
+        // The bar, its preview, the clipboard: the dialog is still the one. Not
+        // back from a file manager then, whatever is picked there: no going by itself after that.
         std::erase(m_wentToManager, m_lastDialog); // m_dialog: null since the file manager came up
         return;
     }
@@ -601,7 +601,7 @@ void DialogJump::jump()
     const bool elevated = integrity::higherThanOurs(dialog);
     if (elevated && !elevatedNav(dialog))
         return;
-    if (std::ranges::find(m_companions, ::GetForegroundWindow()) != m_companions.end())
+    if (isCompanion(::GetForegroundWindow()))
         ::SetForegroundWindow(dialog); // ours is in front, so it may hand that on
     m_worker.post([this, dialog, elevated, told = watchTold(&m_recheck, "ctrl+g"_L1, dialog)] {
         std::vector<std::wstring> folders;

@@ -6508,8 +6508,8 @@ Window {
                     title: qsTr("预览快捷键")
                     keywords: qsTr("预览;快捷键;空格;Space;Alt+P;QuickLook;preview;shortcut").split(";")
                     values: [window.editor.previewHotkey]
-                    tip: qsTr("鼠标中键点一行也行。可直接录制空格：刚输入完时空格照常输入，选过结果或打开预览后才开关预览；Shift+空格始终输入空格。Backspace 清除，Esc 取消。")
-                    description: qsTr("在搜索结果里按它预览选中的文件，再按一次关闭")
+                    tip: qsTr("鼠标中键点一行也行，对话框旁的搜索框同样生效（空框时也可直接按空格）。可直接录制空格：刚输入完时空格照常输入，空框、选过结果或打开预览后才开关预览；Shift+空格始终输入空格。Backspace 清除，Esc 取消。")
+                    description: qsTr("在搜索结果和对话框搜索框里按它预览选中的文件，再按一次关闭")
 
                     FlatButton {
                         dpr: window.dpr

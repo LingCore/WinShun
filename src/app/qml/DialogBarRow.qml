@@ -79,6 +79,8 @@ Item {
     // with Ctrl held, what Ctrl+Enter does: `goOnly`, the dialog only goes there.
     signal clicked(int index, bool goOnly)
     signal menuRequested(int index, point globalPos)
+    signal previewRequested(int index)
+    signal hoverMoved(int index, point globalPos)
 
     Accessible.role: Accessible.ListItem
     Accessible.name: tag.length > 0 ? name + ", " + folder + ", " + tag : name + ", " + folder
@@ -228,7 +230,7 @@ Item {
         id: area
         anchors.fill: parent
         hoverEnabled: true
-        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
         onPressed: {
             if (row.nameTip)
                 row.nameTip.dismiss()
@@ -242,12 +244,23 @@ Item {
             rowTip.dismiss()
             wheel.accepted = false
         }
-        onPositionChanged: if (!pressed) row.offerTip() // moved: a tip dismissed (a key, a scroll) may come again
+        onPositionChanged: (mouse) => {
+            if (!pressed) {
+                row.offerTip() // moved: a tip dismissed (a key, a scroll) may come again
+                row.hoverMoved(row.index, area.mapToGlobal(mouse.x, mouse.y))
+            }
+        }
         onClicked: (mouse) => {
             if (mouse.button === Qt.RightButton)
                 row.menuRequested(row.index, area.mapToGlobal(mouse.x, mouse.y))
+            else if (mouse.button === Qt.MiddleButton)
+                row.previewRequested(row.index)
             else
                 row.clicked(row.index, (mouse.modifiers & Qt.ControlModifier) !== 0)
+        }
+        onDoubleClicked: (mouse) => {
+            if (mouse.button === Qt.MiddleButton)
+                row.previewRequested(row.index)
         }
     }
 
