@@ -10,7 +10,7 @@
   "author": "LingCore",
   "homepage": "https://github.com/LingCore/WinShun",
   "license": "MIT",
-  "minWinShun": "0.99.21",
+  "minWinShun": "0.99.22",
   "runtime": {
     "mode": "once",
     "program": "WinShunMediaDecode.exe",
