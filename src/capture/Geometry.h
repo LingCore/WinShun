@@ -114,6 +114,10 @@ struct ToolbarPlace {
     Where where = Below;
 };
 ToolbarPlace placeToolbar(const QRect& selection, QSize bar, const QRect& screen, int gap);
+// The part of `screen` left free by a taskbar `bar` docked along one of its
+// edges (both in the screen's own coordinates). Fallback when a taskbar window
+// stays above the capture overlay (GitHub #834); returns `screen` otherwise.
+QRect subtractTaskbar(const QRect& screen, const QRect& bar);
 // The long screenshot's panel: as the toolbar, but inside the selection's
 // top when neither below nor above fits (a selection that fills the
 // screen). There it covers the window's own bars and what is captured

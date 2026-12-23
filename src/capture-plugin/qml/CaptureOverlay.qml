@@ -352,12 +352,18 @@ Window {
         }
         onVisibleChanged: chooseEnd()
         Component.onCompleted: chooseEnd()
-        // The x of a row `wide` in this item: at the chosen end, kept on the screen when it is wider than the toolbar.
+        readonly property rect toolbarArea: overlay.screenModel.toolbarBounds
+        // The x of a row `wide` in this item: at the chosen end, kept within toolbarArea when wider than the toolbar.
         function rowX(wide) {
-            return Math.round(Math.max(4 - x, Math.min(atEnd ? width - wide : 0, overlay.width - 4 - x - wide)) * overlay.dpr) / overlay.dpr
+            const left = overlay.px(toolbarArea.x) + 4
+            const right = overlay.px(toolbarArea.x + toolbarArea.width) - 4
+            return Math.round(Math.max(left - x, Math.min(atEnd ? width - wide : 0, right - x - wide)) * overlay.dpr) / overlay.dpr
         }
         // Placed as two rows always, so the toolbar stays put when the panel comes and goes.
-        readonly property point place: overlay.screenModel.placeToolbar(overlay.selection, bar.width, bar.height + gap + panelHeight)
+        readonly property point place: {
+            const area = toolbarArea // re-evaluate if a taskbar above the overlay narrows the free area (#834)
+            return area.width >= 0 ? overlay.screenModel.placeToolbar(overlay.selection, bar.width, bar.height + gap + panelHeight) : Qt.point(0, 0)
+        }
         // Where placeToolbar put it: below the selection, above it, or inside at its bottom.
         readonly property string side: manuallyPlaced ? manualSide
                                       : place.y >= overlay.py(overlay.selection.y + overlay.selection.height) ? "below"

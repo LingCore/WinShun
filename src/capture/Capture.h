@@ -352,6 +352,8 @@ private:
         // the window shrunk (shrinkOverlay).
         int warming = 0;
         int closingFrames = 0; // frames to draw without the picture, shrunk, before hiding
+        int taskbarReasserts = 0; // times re-raised above a taskbar that came back topmost (#834)
+        bool taskbarAboveLogged = false; // warned once when a taskbar stayed above this overlay
     };
 
     enum class QuickPurpose { None, ReadText, ReadTable, Translate, Pin, Copy, Record, Long };
@@ -405,6 +407,7 @@ private:
     void trimOverlayGraphics(); // hidden: what the drivers kept of the captures given back
     void releaseOverlayGraphics(); // long unused: the devices too, made again at the next show
     void watchTick();
+    void keepOverlaysAboveTaskbar(); // full-screen app lost focus and Shell re-raised the taskbar (#834)
     DisplayPulse::Gaps takePulse(); // since the last tick; the capture's longest kept
     bool isOverlay(HWND root) const;
     bool pointerOverOverlay(POINT at) const;
@@ -567,6 +570,7 @@ private:
     QJsonObject m_cursorDragging; // and the first time seen while dragging
     int m_wgcShots = 0;
     int m_hdrShots = 0;
+    int m_taskbarReasserted = 0; // overlays re-raised above Shell_TrayWnd in this capture (#834)
     qint64 m_prescanMs = -1; // the first scan to finish in this capture
     bool m_scanRunning = false;
     int m_scanTicket = 0;

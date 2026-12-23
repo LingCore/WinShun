@@ -75,6 +75,9 @@ constexpr qint64 kPutBackCheckMs = 400;
 // ZBID_DESKTOP: the band of the Z order every desktop program's windows are
 // in, topmost or not.
 constexpr DWORD kDesktopBand = 1;
+// Maximum times an overlay re-asserts HWND_TOPMOST above a taskbar that
+// climbed over it during one capture (#834); past this, the toolbar moves clear.
+constexpr int kMaxTaskbarReasserts = 6;
 
 HMONITOR monitorOf(QScreen* screen)
 {
@@ -228,6 +231,47 @@ DWORD windowBand(HWND window)
         reinterpret_cast<void*>(::GetProcAddress(::GetModuleHandleW(L"user32.dll"), "GetWindowBand")));
     DWORD band = 0;
     return get && get(window, &band) ? band : 0;
+}
+
+bool isTaskbarWindow(HWND hwnd)
+{
+    if (!hwnd)
+        return false;
+    wchar_t name[32] {};
+    if (!::GetClassNameW(hwnd, name, static_cast<int>(std::size(name))))
+        return false;
+    const std::wstring_view cls(name);
+    return cls == L"Shell_TrayWnd" || cls == L"Shell_SecondaryTrayWnd";
+}
+
+struct TaskbarAbove {
+    HWND hwnd = nullptr;
+    QRect rect;
+    DWORD band = 0;
+};
+
+// A visible, uncloaked taskbar sitting above `overlay` in the Z order and
+// overlapping `monitorRect` (physical desktop coordinates); none when the
+// overlay is already above every taskbar on its monitor.
+std::optional<TaskbarAbove> taskbarAboveOverlay(HWND overlay, const QRect& monitorRect)
+{
+    if (!overlay || monitorRect.isEmpty())
+        return std::nullopt;
+    for (HWND above = ::GetWindow(overlay, GW_HWNDPREV); above; above = ::GetWindow(above, GW_HWNDPREV)) {
+        if (!::IsWindowVisible(above) || !isTaskbarWindow(above))
+            continue;
+        DWORD cloaked = 0;
+        if (SUCCEEDED(::DwmGetWindowAttribute(above, DWMWA_CLOAKED, &cloaked, sizeof cloaked)) && cloaked != 0)
+            continue;
+        RECT r {};
+        if (!::GetWindowRect(above, &r) || ::IsRectEmpty(&r))
+            continue;
+        const QRect bar(r.left, r.top, r.right - r.left, r.bottom - r.top);
+        if (!bar.intersects(monitorRect))
+            continue;
+        return TaskbarAbove {above, bar, windowBand(above)};
+    }
+    return std::nullopt;
 }
 
 // A Store app in full screen (a video in the Media Player, F11): its frame
@@ -1037,6 +1081,7 @@ void Capture::start(QuickPurpose purpose)
     m_grabMs = m_clock.elapsed();
     m_wgcShots = static_cast<int>(std::ranges::count_if(m_shots, [](const Grabber::Shot& shot) { return shot.wgc; }));
     m_hdrShots = static_cast<int>(std::ranges::count_if(m_shots, [](const Grabber::Shot& shot) { return shot.hdr; }));
+    m_taskbarReasserted = 0;
     m_prescanMs = -1;
     m_scanRunning = false;
     std::vector<HWND> overlayWindows;
@@ -1066,6 +1111,10 @@ void Capture::start(QuickPurpose purpose)
 
     std::vector<CaptureScreen*> screens;
     for (Overlay& overlay : m_overlays) {
+        overlay.taskbarReasserts = 0;
+        overlay.taskbarAboveLogged = false;
+        if (overlay.model)
+            overlay.model->setToolbarBounds({});
         const HMONITOR monitor = overlay.monitor();
         const auto shot = std::ranges::find(m_shots, monitor, &Grabber::Shot::monitor);
         if (shot == m_shots.end() || !overlay.window) {
@@ -1606,8 +1655,57 @@ bool Capture::pointerOverOverlay(POINT at) const
     return isOverlay(rootAt(at));
 }
 
+void Capture::keepOverlaysAboveTaskbar()
+{
+    if (m_state != State::Showing || m_shellView || m_usingSurface)
+        return;
+    for (Overlay& overlay : m_overlays) {
+        if (!overlay.window || !overlay.window->isVisible() || overlay.cloaked || !overlay.model || !overlay.model->hasImage())
+            continue;
+        const HWND hwnd = reinterpret_cast<HWND>(overlay.window->winId());
+        const QRect monRect = overlay.model->rect();
+        auto above = taskbarAboveOverlay(hwnd, monRect);
+        if (!above) {
+            overlay.model->setToolbarBounds({});
+            continue;
+        }
+        // When a full-screen desktop app (e.g. Electron kiosk) loses focus to
+        // our WS_EX_TOOLWINDOW overlay, Shell asynchronously re-raises
+        // Shell_TrayWnd to HWND_TOPMOST above the overlay (#834). Put the
+        // overlay back on top when the taskbar is in the desktop band.
+        if ((above->band == 0 || above->band == kDesktopBand) && overlay.taskbarReasserts < kMaxTaskbarReasserts) {
+            ++overlay.taskbarReasserts;
+            ::SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            above = taskbarAboveOverlay(hwnd, monRect);
+            if (!above) {
+                ++m_taskbarReasserted;
+                if (m_taskbarReasserted == 1)
+                    qInfo().noquote() << u"Screen capture: reasserted overlay %1 above the taskbar"_s.arg(overlay.model->index());
+                overlay.model->setToolbarBounds({});
+                if (POINT at {}; ::GetCursorPos(&at) && pointerOverOverlay(at))
+                    ::SetCursorPos(at.x, at.y);
+                continue;
+            }
+        }
+        // Fallback: if the taskbar still sits above the overlay (higher band or
+        // refused), keep the toolbar out of its rectangle so every button stays
+        // clickable.
+        const QRect localBar = above->rect.translated(-monRect.topLeft());
+        overlay.model->setToolbarBounds(subtractTaskbar(overlay.model->bounds(), localBar));
+        if (!overlay.taskbarAboveLogged) {
+            overlay.taskbarAboveLogged = true;
+            qWarning().noquote() << u"Screen capture: taskbar (band %1) stayed above overlay %2; keeping toolbar clear of it"_s
+                                        .arg(above->band)
+                                        .arg(overlay.model->index());
+            diagnostics::record(u"capture-taskbar-above"_s, {{u"screen"_s, overlay.model->index()},
+                {u"band"_s, static_cast<qint64>(above->band)}, {u"reasserts"_s, overlay.taskbarReasserts}});
+        }
+    }
+}
+
 void Capture::watchTick()
 {
+    keepOverlaysAboveTaskbar();
     const qint64 interval = m_tickClock.restart();
     ++m_ticks;
     const qint64 sinceShow = m_shownClock.elapsed();
@@ -1716,6 +1814,8 @@ void Capture::recordCapture(CaptureSession::Action action, const QRect& rect)
         details[u"prescan_ms"_s] = m_prescanMs;
     if (m_shellViewMs >= 0) // over Task View: the hotkey to the overlay in front, once Esc closed it
         details[u"shell_view_ms"_s] = m_shellViewMs;
+    if (m_taskbarReasserted > 0)
+        details[u"taskbar_reasserted"_s] = m_taskbarReasserted;
     if (const int lost = m_graphicsLoss.since(); lost > 0)
         details[u"graphics_lost"_s] = lost;
     details[u"vblank_gap_max_ms"_s] = m_pulseLongest.vblankMs; // about a refresh, or -1: not measured
@@ -1839,6 +1939,7 @@ void Capture::frameDrawn(QQuickWindow* window)
         // mouse still). Set to where it is, the mouse "moves" there.
         if (POINT at {}; m_state == State::Showing && ::GetCursorPos(&at) && pointerOverOverlay(at))
             ::SetCursorPos(at.x, at.y);
+        keepOverlaysAboveTaskbar();
         warmed(); // a capture asked for before the hidden first shows were over
         if (m_state == State::Showing)
             afterUp();

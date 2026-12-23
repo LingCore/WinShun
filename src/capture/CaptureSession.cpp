@@ -52,6 +52,24 @@ QRect CaptureScreen::workArea() const
     return work.isEmpty() ? bounds() : work;
 }
 
+QRect CaptureScreen::toolbarBounds() const
+{
+    if (m_toolbarBounds.isEmpty())
+        return bounds();
+    const QRect free = m_toolbarBounds.intersected(bounds());
+    return free.isEmpty() ? bounds() : free;
+}
+
+void CaptureScreen::setToolbarBounds(const QRect& rect)
+{
+    const QRect normalized = rect.isEmpty() ? QRect() : rect.intersected(bounds());
+    const QRect next = normalized == bounds() ? QRect() : normalized;
+    if (next == m_toolbarBounds)
+        return;
+    m_toolbarBounds = next;
+    emit toolbarBoundsChanged();
+}
+
 void CaptureScreen::setImage(const QImage& image)
 {
     m_image = image;
@@ -241,7 +259,7 @@ QPointF CaptureScreen::toLogical(QPoint p) const
 QPointF CaptureScreen::placeToolbar(const QRect& selection, qreal width, qreal height) const
 {
     const int gap = static_cast<int>(std::lround(8 * m_dpr));
-    return toLogical(capture::placeToolbar(selection, toPhysical(width, height), bounds(), gap).topLeft);
+    return toLogical(capture::placeToolbar(selection, toPhysical(width, height), toolbarBounds(), gap).topLeft);
 }
 
 QPointF CaptureScreen::placeSizeLabel(const QRect& selection, qreal width, qreal height, const QRectF& avoid) const

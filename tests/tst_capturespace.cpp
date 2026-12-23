@@ -1,8 +1,10 @@
 // Space-hold-to-move gestures in CaptureSession (selection drawing, edge/corner
 // resizing, multi-monitor carry, and drawing annotations while capturing).
 #include "CaptureSession.h"
+#include "Geometry.h"
 
 #include <QGuiApplication>
+#include <QSignalSpy>
 #include <QTest>
 
 using namespace ws::capture;
@@ -201,6 +203,48 @@ private slots:
         QCOMPARE(arrow.kind, annot::Kind::Arrow);
         QCOMPARE(arrow.points[0], QPointF(160.5, 140.5));
         QCOMPARE(arrow.points[1], QPointF(260.5, 180.5));
+    }
+
+    // Fallback when a taskbar stays above the capture overlay (#834):
+    // subtractTaskbar trims the docked edge and CaptureScreen::placeToolbar
+    // moves the toolbar clear of it.
+    void toolbarAvoidsTaskbarAboveOverlay()
+    {
+        const QRect screen(0, 0, 1920, 1080);
+        QCOMPARE(subtractTaskbar(screen, QRect(0, 1020, 1920, 60)), QRect(0, 0, 1920, 1020)); // bottom
+        QCOMPARE(subtractTaskbar(screen, QRect(0, 0, 1920, 48)), QRect(0, 48, 1920, 1032)); // top
+        QCOMPARE(subtractTaskbar(screen, QRect(0, 0, 64, 1080)), QRect(64, 0, 1856, 1080)); // left
+        QCOMPARE(subtractTaskbar(screen, QRect(1856, 0, 64, 1080)), QRect(0, 0, 1856, 1080)); // right
+        QCOMPARE(subtractTaskbar(screen, QRect()), screen);
+        QCOMPARE(subtractTaskbar(screen, QRect(400, 400, 200, 48)), screen); // floating in the middle
+
+        CaptureScreen cs(0);
+        cs.setGeometry(screen, 1.0, screen.size());
+        QCOMPARE(cs.toolbarBounds(), screen);
+
+        // Selection near the bottom: normally the toolbar fits below it, in the taskbar band.
+        const QRect nearBottom(200, 700, 600, 260); // bottom = 960
+        const QPointF normal = cs.placeToolbar(nearBottom, 300, 90);
+        QCOMPARE(normal.y(), 968.0); // 960 + 8 gap, reaches 1058 (would sit under a 60 px taskbar at y=1020)
+
+        QSignalSpy spy(&cs, &CaptureScreen::toolbarBoundsChanged);
+        cs.setToolbarBounds(subtractTaskbar(screen, QRect(0, 1020, 1920, 60)));
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(cs.toolbarBounds(), QRect(0, 0, 1920, 1020));
+        const QPointF cleared = cs.placeToolbar(nearBottom, 300, 90);
+        // No room below (968 + 90 > 1020), so it moves above the selection (700 - 8 - 90 = 602).
+        QCOMPARE(cleared.y(), 602.0);
+        QVERIFY(cleared.y() + 90 <= 1020.0);
+
+        // Full-height selection: inside at the bottom of the unobstructed area, still above the taskbar.
+        const QPointF fullCleared = cs.placeToolbar(screen, 300, 90);
+        QVERIFY(fullCleared.y() + 90 <= 1020.0);
+
+        // Once the taskbar is back behind the overlay, the full monitor is restored.
+        cs.setToolbarBounds({});
+        QCOMPARE(spy.count(), 2);
+        QCOMPARE(cs.toolbarBounds(), screen);
+        QCOMPARE(cs.placeToolbar(nearBottom, 300, 90), normal);
     }
 };
 

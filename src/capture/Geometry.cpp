@@ -457,6 +457,26 @@ ToolbarPlace placeToolbar(const QRect& selection, QSize bar, const QRect& screen
     return place;
 }
 
+QRect subtractTaskbar(const QRect& screen, const QRect& bar)
+{
+    const QRect hit = screen.intersected(bar);
+    if (screen.isEmpty() || hit.isEmpty() || hit == screen)
+        return screen;
+    QRect free = screen;
+    if (hit.width() >= hit.height()) {
+        if (hit.bottom() == screen.bottom() && hit.top() > screen.top())
+            free = QRect(screen.left(), screen.top(), screen.width(), hit.top() - screen.top());
+        else if (hit.top() == screen.top() && hit.bottom() < screen.bottom())
+            free = QRect(screen.left(), hit.bottom() + 1, screen.width(), screen.bottom() - hit.bottom());
+    } else {
+        if (hit.left() == screen.left() && hit.right() < screen.right())
+            free = QRect(hit.right() + 1, screen.top(), screen.right() - hit.right(), screen.height());
+        else if (hit.right() == screen.right() && hit.left() > screen.left())
+            free = QRect(screen.left(), screen.top(), hit.left() - screen.left(), screen.height());
+    }
+    return free.width() >= 100 && free.height() >= 100 ? free : screen;
+}
+
 QPoint placeLongCapturePanel(const QRect& selection, QSize panel, const QRect& screen, int gap)
 {
     ToolbarPlace place = placeToolbar(selection, panel, screen, gap);

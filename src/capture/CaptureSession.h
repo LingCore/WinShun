@@ -47,6 +47,9 @@ class CaptureScreen : public QObject {
     Q_PROPERTY(QPoint origin READ origin NOTIFY geometryChanged FINAL) // its top left, physical, virtual desktop
     // Without the taskbar: physical, its own (the whole monitor when unknown).
     Q_PROPERTY(QRect workArea READ workArea NOTIFY geometryChanged FINAL)
+    // Where the toolbar may sit (physical, its own): normally the whole monitor,
+    // narrowed if a taskbar window stays above the overlay (GitHub #834).
+    Q_PROPERTY(QRect toolbarBounds READ toolbarBounds NOTIFY toolbarBoundsChanged FINAL)
     // What a click would pick, and the selection; null when none here. One over
     // several monitors (GitHub #409) is given whole, in this monitor's own
     // pixels, beyond its edges: what lies elsewhere is cut by the window.
@@ -97,6 +100,7 @@ public:
     QPoint origin() const { return m_rect.topLeft(); }
     QRect bounds() const { return QRect(QPoint(0, 0), m_rect.size()); } // physical, its own
     QRect workArea() const;
+    QRect toolbarBounds() const;
     qreal dpr() const { return m_dpr; }
     qreal scaleX() const { return m_scaleX; }
     qreal scaleY() const { return m_scaleY; }
@@ -126,6 +130,7 @@ public:
     // window's logical size, which the scale follows.
     void setGeometry(const QRect& rect, qreal dpr, QSize logicalWindow);
     void setWorkArea(const QRect& rect); // physical, virtual desktop (the monitor's rcWork)
+    void setToolbarBounds(const QRect& rect); // physical, its own; empty: whole monitor
     void setImage(const QImage& image);
     // The format the colour is written in; the magnifier shows it at once.
     void setColorFormat(ColorFormat format);
@@ -144,6 +149,7 @@ public:
 signals:
     void imageChanged();
     void geometryChanged();
+    void toolbarBoundsChanged();
     void changed();
     void hoverVisualChanged();
     void cursorChanged();
@@ -166,6 +172,7 @@ private:
     QImage m_image;
     QRect m_rect;
     QRect m_work; // physical, virtual desktop; null: the whole monitor
+    QRect m_toolbarBounds; // physical, its own; null: the whole monitor
     qreal m_dpr = 1;
     qreal m_scaleX = 1;
     qreal m_scaleY = 1;
