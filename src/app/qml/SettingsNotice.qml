@@ -29,6 +29,10 @@ Window {
     readonly property var items: batch.items ?? []
     readonly property var failures: batch.failed ?? []
     readonly property real dpr: Screen.devicePixelRatio
+    // HoverHandler on the window plus button hover states so resting over any
+    // button (MouseArea with hoverEnabled) keeps hideTimer paused (#838).
+    readonly property bool hovered: hover.hovered || closeArea.containsMouse
+                                    || restartButton.hovered || settingsButton.hovered || undoButton.hovered
 
     // Called by the app with each new batch, before it places the window.
     function present(newBatch) {
@@ -71,16 +75,12 @@ Window {
     Timer {
         id: hideTimer
         interval: 8000
-        running: notice.visible && !hover.hovered
+        running: notice.visible && !notice.hovered
         onTriggered: notice.dismiss()
     }
 
-    Item { // the whole window: the timer waits while the mouse is anywhere on it
-        anchors.fill: parent
-
-        HoverHandler {
-            id: hover
-        }
+    HoverHandler {
+        id: hover
     }
 
     Column {
@@ -121,6 +121,7 @@ Window {
             }
             Item {
                 id: closeButton
+                objectName: "settingsNoticeClose"
                 anchors.right: parent.right
                 width: 24
                 height: 24
@@ -234,6 +235,7 @@ Window {
                 spacing: 8
 
                 FlatButton {
+                    id: restartButton
                     dpr: notice.dpr
                     role: "dialog"
                     visible: notice.needsRestart
@@ -244,6 +246,7 @@ Window {
                     }
                 }
                 FlatButton {
+                    id: settingsButton
                     dpr: notice.dpr
                     role: "dialog"
                     visible: notice.outcome.length === 0
@@ -254,6 +257,8 @@ Window {
                     }
                 }
                 FlatButton {
+                    id: undoButton
+                    objectName: "settingsNoticeUndo"
                     dpr: notice.dpr
                     role: "dialog"
                     visible: notice.outcome.length === 0

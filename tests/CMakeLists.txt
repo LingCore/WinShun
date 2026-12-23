@@ -402,7 +402,7 @@ winshun_test(tst_settings
 winshun_test(tst_capturesettings
     SOURCES capture-plugin/CaptureSettings.cpp capture-plugin/OcrBubbleWatch.cpp app/platform/IniStore.cpp capture/PinGroups.cpp
     INCLUDES capture-plugin capture app core
-    LIBRARIES Qt6::Gui Qt6::Qml user32)
+    LIBRARIES Qt6::Gui Qt6::Qml dwmapi user32)
 
 # The screen capture's geometry, HDR mapping and state machine (src/capture),
 # without windows.
@@ -511,7 +511,9 @@ qt_add_executable(tst_appearance tst_appearance.cpp
     ${PROJECT_SOURCE_DIR}/src/app/platform/WindowEffects.cpp
     ${PROJECT_SOURCE_DIR}/src/app/platform/Foreground.cpp)
 target_include_directories(tst_appearance PRIVATE ${PROJECT_SOURCE_DIR}/src/app ${PROJECT_SOURCE_DIR}/src/core)
-target_compile_definitions(tst_appearance PRIVATE WINSHUN_QML_DIR="${PROJECT_SOURCE_DIR}/src/app/qml")
+target_compile_definitions(tst_appearance PRIVATE
+    WINSHUN_QML_DIR="${PROJECT_SOURCE_DIR}/src/app/qml"
+    WINSHUN_CAPTURE_QML_DIR="${PROJECT_SOURCE_DIR}/src/capture-plugin/qml")
 qt_add_resources(tst_appearance "phosphor"
     PREFIX /fonts
     BASE "${PROJECT_SOURCE_DIR}/third_party/phosphor"

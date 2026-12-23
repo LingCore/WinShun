@@ -30,7 +30,8 @@ Window {
     readonly property bool copiedAny: phase === "copied" || phase === "copiedTable" || phase === "copiedFallback"
     readonly property int padding: 14
     readonly property real dpr: Screen.devicePixelRatio
-    readonly property bool hovered: hover.hovered || (frame.pointer.x >= 0 && frame.pointer.y >= 0)
+    readonly property bool hovered: hover.hovered || pinButton.hovered || editButton.hovered || closeButton.hovered
+                                    || (frame.pointer.x >= 0 && frame.pointer.y >= 0)
     // Watched by CaptureApp (OcrBubbleWatch): outside click or foreground change dismisses it.
     readonly property bool dismissOnOutside: visible && phase !== "reading" && !pinned
     readonly property real headerWidth: (mark.visible ? mark.width + 8 : 0) + headline.implicitWidth + 8 + buttons.implicitWidth
@@ -101,16 +102,18 @@ Window {
         onTriggered: if (!bubble.hovered && !bubble.pinned) bubble.dismiss()
     }
 
-    // Whole window is draggable without activating (WindowFrame::setNoActivate + HTCAPTION);
-    // hover is observed both via HoverHandler and frame.pointer over the drag surface.
+    // Whole window is draggable without activating (WindowFrame::setNoActivate + HTCAPTION).
+    // HoverHandler sits on the window (ancestor of dragSurface and body) and is combined with
+    // each button's hovered state so moving onto 编辑/钉住/关闭 (HTCLIENT MouseAreas) never drops
+    // bubble.hovered and triggers leaveTimer/hideTimer under the cursor (#838).
     Item {
         id: dragSurface
         anchors.fill: parent
         Component.onCompleted: bubble.frame.addDragArea(dragSurface)
+    }
 
-        HoverHandler {
-            id: hover
-        }
+    HoverHandler {
+        id: hover
     }
 
     Column {

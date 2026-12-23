@@ -1,10 +1,33 @@
 #include "OcrBubbleWatch.h"
 
+#include <dwmapi.h>
+
 #include <chrono>
 
 using namespace std::chrono_literals;
 
 namespace ws::captureplugin {
+
+namespace {
+
+// A cloaked or hidden window of our own process (such as CaptureOverlay during
+// its two-frame cloaked hide right after quick OCR finishes) is not the user's
+// foreground window: wait until Windows restores the real one before latching.
+bool isTransientOwnForeground(HWND hwnd) noexcept
+{
+    if (!hwnd)
+        return false;
+    DWORD pid = 0;
+    ::GetWindowThreadProcessId(hwnd, &pid);
+    if (pid != ::GetCurrentProcessId())
+        return false;
+    if (!::IsWindowVisible(hwnd))
+        return true;
+    DWORD cloaked = 0;
+    return SUCCEEDED(::DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof cloaked)) && cloaked != 0;
+}
+
+} // namespace
 
 OcrBubbleWatch::OcrBubbleWatch(QObject* parent)
     : QObject(parent)
@@ -24,7 +47,8 @@ void OcrBubbleWatch::start(HWND bubble)
     if (!bubble)
         return;
     m_bubble = bubble;
-    m_initialForeground = ::GetForegroundWindow();
+    const HWND front = ::GetForegroundWindow();
+    m_initialForeground = (front && front != bubble && !isTransientOwnForeground(front)) ? front : nullptr;
     m_wasDown = anyMouseButtonDown();
     m_active = true;
     s_active = this;
@@ -64,7 +88,13 @@ void OcrBubbleWatch::handleForeground(HWND hwnd)
     if (!m_active)
         return;
     const HWND front = ::GetForegroundWindow();
-    if (shouldDismissOnForeground(m_bubble, m_initialForeground, front ? front : hwnd))
+    const HWND current = front ? front : hwnd;
+    if (!m_initialForeground) {
+        if (current && current != m_bubble && !isTransientOwnForeground(current))
+            m_initialForeground = current;
+        return;
+    }
+    if (shouldDismissOnForeground(m_bubble, m_initialForeground, current))
         triggerDismiss();
 }
 
@@ -74,7 +104,11 @@ void OcrBubbleWatch::checkPoll()
         stop();
         return;
     }
-    if (shouldDismissOnForeground(m_bubble, m_initialForeground, ::GetForegroundWindow())) {
+    const HWND front = ::GetForegroundWindow();
+    if (!m_initialForeground) {
+        if (front && front != m_bubble && !isTransientOwnForeground(front))
+            m_initialForeground = front;
+    } else if (shouldDismissOnForeground(m_bubble, m_initialForeground, front)) {
         triggerDismiss();
         return;
     }

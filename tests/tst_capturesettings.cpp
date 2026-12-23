@@ -1375,6 +1375,7 @@ private slots:
         QVERIFY(!W::shouldDismissOnForeground(bubble, appA, nullptr));
         QVERIFY(!W::shouldDismissOnForeground(bubble, appA, bubble));
         QVERIFY(!W::shouldDismissOnForeground(bubble, appA, appA));
+        QVERIFY(!W::shouldDismissOnForeground(bubble, nullptr, appA));
         QVERIFY(W::shouldDismissOnForeground(bubble, appA, appB));
     }
 

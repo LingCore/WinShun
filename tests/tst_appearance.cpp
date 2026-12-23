@@ -52,9 +52,12 @@ QUrl qmlFolder()
             [](QQmlEngine*, QJSEngine*) -> QObject* { return new SystemTheme; });
         qmlRegisterType<PhosphorGlyph>("WinShun", 1, 0, "PhosphorGlyph");
         qmlRegisterType<StyleHook>("WinShun", 1, 0, "StyleHook");
+        qmlRegisterUncreatableType<WindowFrame>("WinShun", 1, 0, "WindowFrame", u"Provided by the test"_s);
         const QUrl url = QUrl::fromLocalFile(QStringLiteral(WINSHUN_QML_DIR) + u'/');
         qmlRegisterSingletonType(url.resolved(QUrl(u"Theme.qml"_s)), "WinShun", 1, 0, "Theme");
         qmlRegisterSingletonType(url.resolved(QUrl(u"SearchKeys.qml"_s)), "WinShun", 1, 0, "SearchKeys");
+        for (const char* name : {"FlatButton", "Glyph", "Hook", "WindowEdge", "FocusRing"})
+            qmlRegisterType(url.resolved(QUrl(QString::fromLatin1(name) + u".qml"_s)), "WinShun", 1, 0, name);
         return url;
     }();
     return folder;
@@ -88,6 +91,13 @@ QString settled(const QString& file)
     ws::ini::flush(std::chrono::seconds(10));
     return file;
 }
+
+class FakeOcrBubbleHost : public QObject {
+    Q_OBJECT
+public:
+    QString edited;
+    Q_INVOKABLE void editOcrText(const QString& text) { edited = text; }
+};
 
 class AppearanceTest : public QObject {
     Q_OBJECT
@@ -708,6 +718,124 @@ private slots:
         QVERIFY(!unknown->property("fontDrawn").toBool()); // nor the system font's
         QVERIFY(!unknown->property("fontPart").value<QQuickItem*>());
         QCOMPARE(unknown->property("implicitWidth").toReal(), 20.0);
+    }
+
+    // GitHub #838: moving the pointer from OcrBubble's draggable body onto its
+    // 编辑 / 钉住 / 关闭 buttons (HTCLIENT FlatButtons with MouseArea) used to
+    // drop bubble.hovered to false and start the 300 ms leaveTimer, dismissing
+    // the card right under the cursor before the click completed. SettingsNotice
+    // had the same sibling-HoverHandler bug over its buttons.
+    void ocrBubbleAndNoticeStayHoveredOverButtons()
+    {
+        const QUrl appQml = qmlFolder();
+        const QUrl captureQml = QUrl::fromLocalFile(QStringLiteral(WINSHUN_CAPTURE_QML_DIR) + u'/');
+        QQmlEngine engine;
+        engine.addImportPath(QStringLiteral(WINSHUN_QML_DIR));
+
+        // --- OcrBubble.qml ---
+        {
+            WindowFrame frame(false);
+            FakeOcrBubbleHost host;
+            QQmlComponent comp(&engine, captureQml.resolved(QUrl(u"OcrBubble.qml"_s)));
+            QVERIFY2(!comp.isError(), qPrintable(comp.errorString()));
+            std::unique_ptr<QObject> obj(comp.createWithInitialProperties({
+                {u"frame"_s, QVariant::fromValue(&frame)},
+                {u"host"_s, QVariant::fromValue<QObject*>(&host)},
+                {u"hideSeconds"_s, 2},
+            }));
+            QVERIFY2(obj, qPrintable(comp.errorString()));
+            auto* window = qobject_cast<QQuickWindow*>(obj.get());
+            QVERIFY(window);
+            window->create();
+            frame.setWindow(window);
+            frame.setNoActivate(true);
+            QVERIFY(QMetaObject::invokeMethod(window, "present",
+                Q_ARG(QVariant, u"copied"_s), Q_ARG(QVariant, u"第一行\n第二行"_s), Q_ARG(QVariant, QString())));
+            window->setPosition(100, 100);
+            window->show();
+            QVERIFY(QTest::qWaitForWindowExposed(window));
+            QTest::qWait(50);
+
+            auto* editBtn = window->findChild<QQuickItem*>(u"ocrBubbleEdit"_s);
+            auto* pinBtn = window->findChild<QQuickItem*>(u"ocrBubblePin"_s);
+            auto* closeBtn = window->findChild<QQuickItem*>(u"ocrBubbleClose"_s);
+            QVERIFY(editBtn && pinBtn && closeBtn);
+            QVERIFY(editBtn->isVisible() && editBtn->width() > 0 && editBtn->height() > 0);
+
+            const auto centerOf = [](QQuickItem* item) {
+                return item->mapToScene(QPointF(item->width() / 2.0, item->height() / 2.0)).toPoint();
+            };
+
+            // Simulate pointer entering the draggable card body (hadHover = true),
+            // then moving onto the 编辑 button and resting 450 ms (> 300 ms leaveTimer).
+            const QPoint bodyPt(20, window->height() - 20);
+            QTest::mouseMove(window, bodyPt);
+            QTest::qWait(30);
+            // Force hadHover as happens over HTCAPTION dragSurface in real Win32 hover.
+            window->setProperty("hadHover", true);
+            const QPoint editPt = centerOf(editBtn);
+            QTest::mouseMove(window, editPt);
+            QTest::qWait(450);
+
+            QVERIFY2(window->property("hovered").toBool(), "OcrBubble lost hovered state over 编辑 button");
+            QVERIFY2(window->isVisible(), "OcrBubble dismissed itself while hovering 编辑 button");
+
+            // Clicking 编辑 must still invoke editOcrText and dismiss the bubble.
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, editPt);
+            QTRY_COMPARE(host.edited, u"第一行\n第二行"_s);
+            QTRY_VERIFY(!window->isVisible());
+
+            // Also verify 钉住 and 关闭 keep hovered == true.
+            QVERIFY(QMetaObject::invokeMethod(window, "present",
+                Q_ARG(QVariant, u"copied"_s), Q_ARG(QVariant, u"hello"_s), Q_ARG(QVariant, QString())));
+            window->show();
+            QVERIFY(QTest::qWaitForWindowExposed(window));
+            QTest::qWait(30);
+            for (QQuickItem* btn : {pinBtn, closeBtn}) {
+                QTest::mouseMove(window, centerOf(btn));
+                QTest::qWait(30);
+                QVERIFY2(window->property("hovered").toBool(), qPrintable(u"OcrBubble lost hovered over "_s + btn->objectName()));
+            }
+            window->hide();
+        }
+
+        // --- SettingsNotice.qml (same sibling HoverHandler pattern) ---
+        {
+            WindowFrame frame(false);
+            QObject host;
+            QQmlComponent comp(&engine, appQml.resolved(QUrl(u"SettingsNotice.qml"_s)));
+            QVERIFY2(!comp.isError(), qPrintable(comp.errorString()));
+            std::unique_ptr<QObject> obj(comp.createWithInitialProperties({
+                {u"frame"_s, QVariant::fromValue(&frame)},
+                {u"host"_s, QVariant::fromValue<QObject*>(&host)},
+            }));
+            QVERIFY2(obj, qPrintable(comp.errorString()));
+            auto* window = qobject_cast<QQuickWindow*>(obj.get());
+            QVERIFY(window);
+            window->create();
+            frame.setWindow(window);
+            frame.setNoActivate(true);
+            const QVariantMap batch {
+                {u"id"_s, 1}, {u"client"_s, u"Test"_s}, {u"count"_s, 1},
+                {u"items"_s, QVariantList {QVariantMap {{u"title"_s, u"设置项"_s}, {u"old_text"_s, u"旧"_s}, {u"new_text"_s, u"新"_s}}}},
+            };
+            QVERIFY(QMetaObject::invokeMethod(window, "present", Q_ARG(QVariant, batch)));
+            window->setPosition(100, 100);
+            window->show();
+            QVERIFY(QTest::qWaitForWindowExposed(window));
+            QTest::qWait(50);
+
+            auto* undoBtn = window->findChild<QQuickItem*>(u"settingsNoticeUndo"_s);
+            auto* closeBtn = window->findChild<QQuickItem*>(u"settingsNoticeClose"_s);
+            QVERIFY(undoBtn && closeBtn);
+            for (QQuickItem* btn : {undoBtn, closeBtn}) {
+                const QPoint pt = btn->mapToScene(QPointF(btn->width() / 2.0, btn->height() / 2.0)).toPoint();
+                QTest::mouseMove(window, pt);
+                QTest::qWait(30);
+                QVERIFY2(window->property("hovered").toBool(), qPrintable(u"SettingsNotice lost hovered over "_s + btn->objectName()));
+            }
+            window->hide();
+        }
     }
 
 };

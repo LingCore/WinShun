@@ -30,7 +30,8 @@ public:
     }
     static bool shouldDismissOnForeground(HWND bubble, HWND initialForeground, HWND currentForeground) noexcept
     {
-        return currentForeground != nullptr && currentForeground != bubble && currentForeground != initialForeground;
+        return initialForeground != nullptr && currentForeground != nullptr
+            && currentForeground != bubble && currentForeground != initialForeground;
     }
 
 signals:

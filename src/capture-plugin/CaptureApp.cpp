@@ -2427,8 +2427,11 @@ bool CaptureApp::closeOcrBubble()
 
 void CaptureApp::editOcrText(const QString& text)
 {
-    if (!m_quickOcrImage.isNull() && capture::CaptureOcr::available()) {
-        showCaptureOcr(std::exchange(m_quickOcrImage, {}), m_quickOcrDpr, m_quickOcrWhere);
+    const QImage image = std::exchange(m_quickOcrImage, {});
+    if (m_bubbleWatch)
+        m_bubbleWatch->stop();
+    if (!image.isNull() && capture::CaptureOcr::available()) {
+        showCaptureOcr(image, m_quickOcrDpr, m_quickOcrWhere);
         return;
     }
     if (text.isEmpty())
