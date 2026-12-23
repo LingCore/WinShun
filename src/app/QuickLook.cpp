@@ -7,6 +7,7 @@
 #include "platform/ExplorerSelection.h"
 #include "platform/FileManagers.h"
 #include "platform/FolderViewHit.h"
+#include "platform/Foreground.h"
 #include "platform/IniStore.h"
 #include "platform/KeyRouter.h" // kOwnInput
 
@@ -212,6 +213,17 @@ void QuickLook::key(spacepreview::Act act, HWND root, HWND tab, unsigned vk)
             look();
             break;
         }
+        // If the hook thought a preview was still showing after it closed
+        // (desynced m_previewState), recover and open instead of silently
+        // dropping Space (#831), unless it closed moments ago.
+        if (vk == VK_SPACE && !isShowing() && root) {
+            const qint64 closedAgo = m_closedAt.isValid() ? m_closedAt.elapsed() : -1;
+            const bool recover = !m_closedAt.isValid() || closedAgo > 250;
+            journal(u"stale-showing"_s, {{u"closed_ms_ago"_s, closedAgo}, {u"recovered"_s, recover}});
+            if (recover)
+                open(root, tab);
+            break;
+        }
         close();
         break;
     case spacepreview::Act::Follow:
@@ -364,6 +376,7 @@ void QuickLook::open(HWND root, HWND tab)
     m_buttonWasDown = false;
     m_rootInFront = true;
     m_singleColumn = false;
+    m_openedAt.restart();
     // The desktop spans every monitor: the one the pointer is on.
     QScreen* screen = tab ? screenOfWindow(root) : QGuiApplication::screenAt(QCursor::pos());
     m_preview->setStandalone(screen ? screen : QGuiApplication::primaryScreen());
@@ -388,9 +401,32 @@ void QuickLook::journal(const QString& step, QJsonObject details)
     diagnostics::record(u"space-preview"_s, std::move(details));
 }
 
+void QuickLook::recordIgnored(const QString& why, QJsonObject details)
+{
+    journal(u"ignored:"_s + why, std::move(details));
+}
+
+QJsonObject QuickLook::diagnosticStatus() const
+{
+    const QQuickWindow* window = m_preview ? m_preview->window() : nullptr;
+    return {
+        {u"showing"_s, isShowing()},
+        {u"waiting"_s, m_waiting},
+        {u"looking"_s, m_looking},
+        {u"pinned"_s, m_pinned},
+        {u"external"_s, m_external},
+        {u"preview_open"_s, m_preview && m_preview->isOpen()},
+        {u"preview_reading"_s, m_preview && m_preview->reading()},
+        {u"preview_kind"_s, m_preview ? static_cast<int>(m_preview->kind()) : -1},
+        {u"window_exists"_s, window != nullptr},
+        {u"window_visible"_s, window != nullptr && window->isVisible()},
+    };
+}
+
 void QuickLook::close()
 {
     const bool was = isShowing();
+    const bool hadRoot = m_root != nullptr;
     ++m_session;
     m_waiting = false;
     m_lookAgain = false;
@@ -400,6 +436,8 @@ void QuickLook::close()
     m_watch.stop();
     m_watch.setInterval(kWatchEvery);
     m_preview->close();
+    if (was || hadRoot)
+        m_closedAt.restart();
     if (std::exchange(m_pinned, false))
         emit pinnedChanged();
     if (was)
@@ -473,6 +511,7 @@ void QuickLook::looked(quint64 session, std::optional<explorerselection::Item> i
             // did not pick themselves with nothing to show (此电脑 on the desktop).
             if ((!m_external && spacepreview::skipped(shown.path, shown.isDir, m_skipTypes, m_folders))
                 || (m_afterSpace > 0 && shown.path.isEmpty())) {
+                journal(u"skipped"_s, {{u"folder"_s, shown.isDir}, {u"after_space"_s, m_afterSpace}});
                 close();
                 return;
             }
@@ -483,10 +522,14 @@ void QuickLook::looked(quint64 session, std::optional<explorerselection::Item> i
             m_watch.start();
             emit stateChanged();
             QTimer::singleShot(kSeenBy, this, [this, session] {
-                const QQuickWindow* window = session == m_session && m_preview->isOpen() ? m_preview->window() : nullptr;
-                const HWND hwnd = window && window->handle() ? reinterpret_cast<HWND>(window->winId()) : nullptr;
-                if (!hwnd)
+                if (session != m_session || !m_preview->isOpen())
                     return;
+                const QQuickWindow* window = m_preview->window();
+                const HWND hwnd = window && window->handle() ? reinterpret_cast<HWND>(window->winId()) : nullptr;
+                if (!hwnd) {
+                    journal(u"no-window"_s, {{u"kind"_s, static_cast<int>(m_preview->kind())}, {u"reading"_s, m_preview->reading()}});
+                    return;
+                }
                 DWORD cloaked = 0;
                 ::DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof cloaked);
                 const bool topmost = (::GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
@@ -513,8 +556,21 @@ void QuickLook::looked(quint64 session, std::optional<explorerselection::Item> i
 
 void QuickLook::watch()
 {
+    const auto noteEarlyClose = [this](const QString& why, HWND front = nullptr) {
+        if (m_pinned || !m_openedAt.isValid() || m_openedAt.elapsed() >= 2000)
+            return;
+        QJsonObject details {{u"why"_s, why}, {u"ms"_s, m_openedAt.elapsed()}};
+        if (front) {
+            wchar_t cls[64] {};
+            if (::GetClassNameW(front, cls, static_cast<int>(std::size(cls))) > 0)
+                details[u"front_class"_s] = QString::fromWCharArray(cls);
+            details[u"front_program"_s] = foreground::programOf(front);
+        }
+        journal(u"closed-by-watch"_s, std::move(details));
+    };
     const auto gone = [this] { return !::IsWindow(m_root) || ::IsIconic(m_root) || !::IsWindowVisible(m_root); };
     if (!m_preview->isOpen() || (!m_pinned && gone()) || (m_follows && !::IsWindow(m_root))) {
+        noteEarlyClose(!m_preview->isOpen() ? u"not-open"_s : u"root-gone"_s);
         close();
         return;
     }
@@ -550,6 +606,7 @@ void QuickLook::watch()
             m_rootInFront = true;
         } else if (m_external ? ::GetAncestor(front, GA_ROOTOWNER) != m_root // its own menus and dialogs: still there
                               : m_tab || folderview::desktopHostOf(front) != folderview::DesktopHost::Shell) {
+            noteEarlyClose(u"front-changed"_s, front);
             close();
             return;
         }

@@ -406,6 +406,7 @@ LRESULT CALLBACK TypeToSearch::keyboardProc(int code, WPARAM wParam, LPARAM lPar
 {
     if (code != HC_ACTION || !t_typing)
         return ::CallNextHookEx(nullptr, code, wParam, lParam);
+    t_typing->m_hookEvents.fetch_add(1, std::memory_order_relaxed);
     const KBDLLHOOKSTRUCT event = *reinterpret_cast<const KBDLLHOOKSTRUCT*>(lParam);
     if (t_typing->handleKey(wParam, event))
         return 1; // seen by nobody else
@@ -594,13 +595,21 @@ void TypeToSearch::foregroundChanged(HWND window, HWND named)
     if (window)
         ::GetWindowThreadProcessId(window, &process);
     m_frontOurs = process != 0 && process == ::GetCurrentProcessId();
+    m_diagFrontOurs.store(m_frontOurs, std::memory_order_relaxed);
+    m_diagExplorerFront.store(m_explorer != nullptr, std::memory_order_relaxed);
+    m_diagOpusFront.store(m_opus != nullptr, std::memory_order_relaxed);
+    m_diagDesktopFront.store(m_desktop != nullptr, std::memory_order_relaxed);
+    m_diagBehind.store(m_behind != nullptr, std::memory_order_relaxed);
     // Focus events while OneCommander, Arke or a desktop-attached organizer is in front
     // (counted from its popups too: rename and search fields).
     if (m_paneWindow || (m_desktop && m_desktopAttached))
         watchFocusProcess(process);
     else if (!process || process != m_focusProcess)
         watchFocusProcess(0);
-    watchOwnFront(m_frontOurs && m_behind != nullptr);
+    // Always watch our own foreground window hide/minimize so the hook re-arms
+    // even if Explorer returns to the front without an EVENT_SYSTEM_FOREGROUND
+    // and m_behind was null (#831).
+    watchOwnFront(m_frontOurs);
     setHooked(wantsHook());
     // Keys waiting for Win顺 to come to the front: maybe now. Looked at from
     // the loop, as the timer's are, not from here: the event can come while
@@ -821,6 +830,64 @@ bool TypeToSearch::handlePreviewKey(UINT vk, bool press)
             m_previewState = 0;
         if (m_callbacks.preview)
             m_callbacks.preview(decision.act, root, tab, vk);
+    } else if (vk == VK_SPACE && press && m_callbacks.previewIgnored && !m_startInFront
+        && (m_explorer || m_opus || (m_desktop && !m_desktopAttached))) {
+        const unsigned routed = m_routed.load();
+        const spacepreview::IgnoreReason reason = m_previewKeys.lastIgnore();
+        const char* why = "unknown";
+        std::uint32_t bit = 1u << 7;
+        if (reason == spacepreview::IgnoreReason::NotFiles) {
+            if (routed != 0) {
+                why = "routed";
+                bit = 1u << 0;
+            } else {
+                why = "focus-not-items";
+                bit = 1u << 1;
+            }
+        } else if (reason == spacepreview::IgnoreReason::Modifiers) {
+            why = "modifiers";
+            bit = 1u << 2;
+        } else if (reason == spacepreview::IgnoreReason::Dragging) {
+            why = "dragging";
+            bit = 1u << 3;
+        } else if (reason == spacepreview::IgnoreReason::OthersRunning) {
+            why = "others-running";
+            bit = 1u << 4;
+        } else if (reason == spacepreview::IgnoreReason::TypingCooldown) {
+            why = "typing-cooldown";
+            bit = 1u << 5;
+        } else if (reason == spacepreview::IgnoreReason::AlreadyTaken) {
+            why = "already-taken";
+            bit = 1u << 6;
+        }
+        if ((m_reportedIgnoreMask & bit) == 0) {
+            m_reportedIgnoreMask |= bit;
+            Callbacks::PreviewIgnored info;
+            info.why = why;
+            info.surface = m_explorer ? "explorer" : m_opus ? "opus" : "desktop";
+            info.routed = routed;
+            info.showing = now.showing;
+            info.modifiers = (held(VK_CONTROL) ? 1u : 0u) | (held(VK_SHIFT) ? 2u : 0u) | (held(VK_MENU) ? 4u : 0u)
+                | ((held(VK_LWIN) || held(VK_RWIN)) ? 8u : 0u) | (m_capsLockHeld ? 16u : 0u)
+                | (held(VK_LBUTTON) ? 32u : 0u) | (held(VK_RBUTTON) ? 64u : 0u) | (held(VK_MBUTTON) ? 128u : 0u);
+            if (reason == spacepreview::IgnoreReason::NotFiles && routed == 0) {
+                const HWND watchedRoot = m_explorer ? m_explorer : m_opus ? m_opus : m_desktop;
+                info.sameRoot = ::GetForegroundWindow() == watchedRoot;
+                GUITHREADINFO gui {sizeof gui};
+                if (watchedRoot && ::GetGUIThreadInfo(::GetWindowThreadProcessId(watchedRoot, nullptr), &gui)) {
+                    info.guiFlags = static_cast<unsigned>(gui.flags);
+                    wchar_t cls[64] {};
+                    if (gui.hwndFocus && ::GetClassNameW(gui.hwndFocus, cls, static_cast<int>(std::size(cls))) > 0)
+                        info.focusClass = cls;
+                    if (const HWND parent = gui.hwndFocus ? ::GetParent(gui.hwndFocus) : nullptr) {
+                        cls[0] = L'\0';
+                        if (::GetClassNameW(parent, cls, static_cast<int>(std::size(cls))) > 0)
+                            info.parentClass = cls;
+                    }
+                }
+            }
+            m_callbacks.previewIgnored(std::move(info));
+        }
     }
     return decision.take;
 }

@@ -244,6 +244,7 @@ Window {
             FlatButton {
                 dpr: window.dpr
                 id: closeButton
+                objectName: "previewClose"
                 flat: true
                 width: 32
                 height: 32

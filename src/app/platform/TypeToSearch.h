@@ -150,6 +150,21 @@ public:
         // was typed in, `tab` the Explorer tab (null on the desktop); both
         // null for a key let go. On the hook's thread.
         std::function<void(spacepreview::Act act, HWND root, HWND tab, unsigned vk)> preview;
+        // Space pressed while Explorer, Opus or the desktop was in front, and
+        // not taken for a preview: privacy-safe reason for diagnostics (#831).
+        // At most once per reason per run. On the hook's thread.
+        struct PreviewIgnored {
+            const char* why = "";
+            const char* surface = "";
+            unsigned routed = 0;
+            unsigned guiFlags = 0;
+            unsigned modifiers = 0; // bit 0:Ctrl 1:Shift 2:Alt 3:Win 4:CapsLock 5:LBtn 6:RBtn 7:MBtn
+            bool showing = false;
+            bool sameRoot = false;
+            std::wstring focusClass;
+            std::wstring parentClass;
+        };
+        std::function<void(PreviewIgnored)> previewIgnored;
         // The keys held for the launcher, handed over (handOver): as
         // KeyRouter routes keys, in order. On the hook's thread.
         std::function<void(std::vector<KeyRouter::Key> keys)> handedOver;
@@ -227,6 +242,32 @@ public:
     void checkFront() noexcept;
     // Whether WH_KEYBOARD_LL is currently installed (diagnostics / tests).
     bool isHooked() const noexcept { return m_hooked.load(std::memory_order_acquire); }
+    // Snapshot for summary.json (any thread, lock-free; no titles or paths).
+    struct DiagnosticStatus {
+        bool hooked = false;
+        std::uint64_t hookEvents = 0;
+        bool frontOurs = false;
+        bool explorerFront = false;
+        bool opusFront = false;
+        bool desktopFront = false;
+        bool waitingBehind = false;
+        unsigned routed = 0;
+        unsigned previewState = 0;
+    };
+    DiagnosticStatus diagnosticStatus() const noexcept
+    {
+        return {
+            .hooked = m_hooked.load(std::memory_order_acquire),
+            .hookEvents = m_hookEvents.load(std::memory_order_relaxed),
+            .frontOurs = m_diagFrontOurs.load(std::memory_order_relaxed),
+            .explorerFront = m_diagExplorerFront.load(std::memory_order_relaxed),
+            .opusFront = m_diagOpusFront.load(std::memory_order_relaxed),
+            .desktopFront = m_diagDesktopFront.load(std::memory_order_relaxed),
+            .waitingBehind = m_diagBehind.load(std::memory_order_relaxed),
+            .routed = m_routed.load(std::memory_order_relaxed),
+            .previewState = m_previewState.load(std::memory_order_relaxed),
+        };
+    }
 
 private:
     static LRESULT CALLBACK keyboardProc(int code, WPARAM wParam, LPARAM lParam);
@@ -277,9 +318,16 @@ private:
     std::atomic<std::chrono::steady_clock::rep> m_sentAt = 0;
     std::atomic<int> m_sentPresses = 0;
     std::atomic<bool> m_hooked = false;
+    std::atomic<std::uint64_t> m_hookEvents = 0;
+    std::atomic<bool> m_diagFrontOurs = false;
+    std::atomic<bool> m_diagExplorerFront = false;
+    std::atomic<bool> m_diagOpusFront = false;
+    std::atomic<bool> m_diagDesktopFront = false;
+    std::atomic<bool> m_diagBehind = false;
 
     // The hook's thread only.
     HHOOK m_hook = nullptr;
+    std::uint32_t m_reportedIgnoreMask = 0; // bit per why, for Callbacks::previewIgnored
     HWND m_front = nullptr; // the window in front as last seen (foregroundChanged), whose the state below is
     bool m_frontOurs = false; // m_front belongs to Win顺's own process (never keep WH_KEYBOARD_LL without RawInputAside, #770)
     // One whose keys count that may come to the front with no event

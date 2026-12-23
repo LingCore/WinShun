@@ -103,6 +103,17 @@ struct Decision {
     bool operator==(const Decision&) const = default;
 };
 
+// Why a Space press returned Act::None (for space-preview diagnostics, #831).
+enum class IgnoreReason : unsigned char {
+    None,
+    AlreadyTaken,   // m_taken[VK_SPACE] was still set (repeat or unseen release)
+    NotFiles,       // file list did not have the keyboard focus
+    Modifiers,      // Ctrl / Shift / Alt / Win / CapsLock held
+    Dragging,       // mouse button held down
+    OthersRunning,  // QuickLook or Seer is running
+    TypingCooldown, // within kTypingMs of typing letters in the folder
+};
+
 // What holds as the key goes down.
 struct Context {
     bool files = false; // the file list of an Explorer tab or the desktop has the keyboard
@@ -127,6 +138,8 @@ public:
     Decision key(unsigned vk, bool press, const Context& now, std::uint32_t ticks) noexcept
     {
         vk &= 0xFF;
+        if (press && vk == kVkSpace)
+            m_lastIgnore = IgnoreReason::None;
         if (!press) {
             if (!m_taken[vk])
                 return {};
@@ -145,12 +158,17 @@ public:
                     return {Act::Scroll, true}; // held Ctrl+scroll key keeps scrolling/paging (#795)
                 if (now.files && now.showing && matchesZoom(vk, now) && !zoomResetKey(vk))
                     return {Act::Zoom, true}; // held Ctrl++ / Ctrl+- keeps zooming (#795)
+                if (vk == kVkSpace)
+                    m_lastIgnore = IgnoreReason::AlreadyTaken;
                 return {Act::None, true}; // held down: once for one press
             }
             m_taken[vk] = false; // let go unseen
         }
-        if (!now.files)
+        if (!now.files) {
+            if (vk == kVkSpace)
+                m_lastIgnore = IgnoreReason::NotFiles;
             return {};
+        }
         const bool plain = !now.ctrl && !now.shift && !now.altOrWin;
         if (vk == kVkSpace)
             return space(now, plain, ticks);
@@ -187,6 +205,7 @@ public:
     // Another window came to the front: the name being typed there is over.
     // Keys taken stay so until they are let go.
     void frontChanged() noexcept { m_typing = false; }
+    IgnoreReason lastIgnore() const noexcept { return m_lastIgnore; }
 
 private:
     static constexpr bool matchesScroll(unsigned vk, const Context& now) noexcept
@@ -208,10 +227,21 @@ private:
 
     Decision space(const Context& now, bool plain, std::uint32_t ticks) noexcept
     {
-        if (!plain || now.dragging || (now.others && !now.showing))
+        if (!plain) {
+            m_lastIgnore = IgnoreReason::Modifiers;
             return {};
+        }
+        if (now.dragging) {
+            m_lastIgnore = IgnoreReason::Dragging;
+            return {};
+        }
+        if (now.others && !now.showing) {
+            m_lastIgnore = IgnoreReason::OthersRunning;
+            return {};
+        }
         if (m_typing && ticks - m_typedAt < kTypingMs) {
             m_typedAt = ticks; // "my report": the name goes on
+            m_lastIgnore = IgnoreReason::TypingCooldown;
             return {};
         }
         m_typing = false;
@@ -226,6 +256,7 @@ private:
     std::uint32_t m_typedAt = 0;
     std::uint32_t m_spaceAt = 0;
     std::uint32_t m_downAt = 0; // the last press taken, or its last repeat
+    IgnoreReason m_lastIgnore = IgnoreReason::None;
 };
 
 // What Space leaves alone (GitHub #691): folders unless they are previewed,

@@ -82,6 +82,7 @@
 #include "SwitchPlugin.h"
 #include "platform/SelectionMark.h"
 #include "platform/TextCaret.h"
+#include "platform/TypeToSearch.h"
 #include "platform/WinV.h"
 #include "platform/WindowEffects.h"
 #include "platform/WindowGraphics.h"
@@ -968,6 +969,30 @@ void App::exportDiagnostics(std::function<void(const QString&)> done)
         {u"key"_s, m_settings.doubleTapKey}, {u"elevated"_s, integrity::processElevated()},
         {u"listening"_s, m_keyListener && m_keyListener->isActive()},
         {u"over_administrator_windows"_s, QString::fromLatin1(admintap::name(tapListener()))}};
+    // Space preview hook & QuickLook state (GitHub #831; no paths or titles).
+    {
+        QJsonObject spacePreview {
+            {u"enabled"_s, m_settings.spacePreview},
+            {u"folders"_s, m_settings.spacePreviewFolders},
+            {u"skip_types_count"_s, static_cast<int>(m_settings.spacePreviewSkipTypes.size())},
+            {u"typing_running"_s, m_typing != nullptr},
+        };
+        if (m_typing) {
+            const TypeToSearch::DiagnosticStatus ts = m_typing->diagnosticStatus();
+            spacePreview[u"hooked"_s] = ts.hooked;
+            spacePreview[u"hook_events"_s] = static_cast<qint64>(ts.hookEvents);
+            spacePreview[u"front_ours"_s] = ts.frontOurs;
+            spacePreview[u"explorer_front"_s] = ts.explorerFront;
+            spacePreview[u"opus_front"_s] = ts.opusFront;
+            spacePreview[u"desktop_front"_s] = ts.desktopFront;
+            spacePreview[u"waiting_behind"_s] = ts.waitingBehind;
+            spacePreview[u"routed"_s] = static_cast<int>(ts.routed);
+            spacePreview[u"preview_state"_s] = static_cast<int>(ts.previewState);
+        }
+        if (m_quickLook)
+            spacePreview[u"quicklook"_s] = m_quickLook->diagnosticStatus();
+        context[u"space_preview"_s] = spacePreview;
+    }
     if (m_clipWatcher)
         context[u"clipboard"_s] = m_clipWatcher->diagnosticStatus();
     // "The clipboard stalls" (官网反馈 dcc3b147): how long its history is, a

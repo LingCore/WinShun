@@ -41,7 +41,9 @@ private slots:
     {
         Keys keys;
         QCOMPARE(keys.key(kVkSpace, true, onFiles(), 1000), kShow);
+        QCOMPARE(keys.lastIgnore(), IgnoreReason::None);
         QCOMPARE(keys.key(kVkSpace, true, upOverFiles(), 1500), kSwallow); // held: once for one press
+        QCOMPARE(keys.lastIgnore(), IgnoreReason::AlreadyTaken);
         QCOMPARE(keys.key(kVkSpace, false, upOverFiles(), 1080), kSwallow); // a tap: stays up
         QCOMPARE(keys.key(kVkSpace, true, upOverFiles(), 3000), kClose);
         QCOMPARE(keys.key(kVkSpace, false, Context {}, 3050), kSwallow); // its release goes with it
@@ -75,16 +77,25 @@ private slots:
     {
         Keys keys;
         QCOMPARE(keys.key(kVkSpace, true, Context {}, 1000), kPass); // a name being renamed, the address bar
-        for (const auto set : {&Context::ctrl, &Context::shift, &Context::altOrWin, &Context::dragging, &Context::others}) {
+        QCOMPARE(keys.lastIgnore(), IgnoreReason::NotFiles);
+        for (const auto& [set, expected] : std::initializer_list<std::pair<bool Context::*, IgnoreReason>> {
+                 {&Context::ctrl, IgnoreReason::Modifiers},
+                 {&Context::shift, IgnoreReason::Modifiers},
+                 {&Context::altOrWin, IgnoreReason::Modifiers},
+                 {&Context::dragging, IgnoreReason::Dragging},
+                 {&Context::others, IgnoreReason::OthersRunning},
+             }) {
             Context c = onFiles();
             c.*set = true;
             QCOMPARE(keys.key(kVkSpace, true, c, 2000), kPass);
+            QCOMPARE(keys.lastIgnore(), expected);
             QCOMPARE(keys.key(kVkSpace, false, c, 2010), kPass);
         }
         // QuickLook started while ours is up: Space still closes ours.
         Context c = upOverFiles();
         c.others = true;
         QCOMPARE(keys.key(kVkSpace, true, c, 3000), kClose);
+        QCOMPARE(keys.lastIgnore(), IgnoreReason::None);
     }
 
     void aSpaceInANameBeingTyped()
@@ -93,9 +104,12 @@ private slots:
         QCOMPARE(keys.key('M', true, onFiles(), 1000), kPass);
         QCOMPARE(keys.key('Y', true, onFiles(), 1200), kPass);
         QCOMPARE(keys.key(kVkSpace, true, onFiles(), 1600), kPass); // "my "
+        QCOMPARE(keys.lastIgnore(), IgnoreReason::TypingCooldown);
         QCOMPARE(keys.key(kVkSpace, false, onFiles(), 1650), kPass);
         QCOMPARE(keys.key(kVkSpace, true, onFiles(), 2500), kPass); // the space went on with the name
+        QCOMPARE(keys.lastIgnore(), IgnoreReason::TypingCooldown);
         QCOMPARE(keys.key(kVkSpace, true, onFiles(), 2500 + kTypingMs), kShow); // a pause: done typing
+        QCOMPARE(keys.lastIgnore(), IgnoreReason::None);
     }
 
     void movingOnEndsTheName()

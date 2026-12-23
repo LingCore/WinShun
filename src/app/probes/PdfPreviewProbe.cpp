@@ -581,7 +581,18 @@ Window {
     // From one to the next, as the arrows do: no empty window between them.
     showFile(contract);
     showFile(slide);
+    // Closing via the × button (closeByUser) and opening another PDF (#831).
+    auto* closeBtn = item(u"previewClose");
+    check(closeBtn && closeBtn->isVisible(), u"close button is visible"_s);
+    if (closeBtn) {
+        click(closeBtn);
+        wait(100);
+        check(!look.isOpen() && !window->isVisible() && pages.pageCount() == 0,
+            u"clicking × closes the PDF preview cleanly"_s);
+    }
     showFile(contract);
+    check(look.isOpen() && window->isVisible() && look.kind() == FilePreview::Pages && sharp(),
+        u"another PDF opens cleanly after closing with ×"_s);
     look.close();
     check(pages.pageCount() == 0 && sheets().isEmpty(), u"closed: nothing of it stays"_s);
     wait(300);
