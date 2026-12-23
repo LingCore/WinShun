@@ -410,7 +410,7 @@ winshun_test(tst_capture SOURCES capture/CaptureSession.cpp capture/AnnotationMo
 # Qt6::Qml only for QML_ELEMENT's macros: no QML imports to look for.
 
 # HDR scRGB -> sRGB tone mapping parity & speed, and warm HDR Grabber trimming.
-winshun_test(tst_hdr LIBRARIES wscapture)
+winshun_test(tst_hdr LIBRARIES wscapture pdh)
 
 # Space-hold-to-move gestures in CaptureSession (selection drag, resize, annotations).
 winshun_test(tst_capturespace SOURCES capture/CaptureSession.cpp capture/AnnotationModel.cpp LIBRARIES wscapture Qt6::Qml)

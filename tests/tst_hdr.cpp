@@ -7,11 +7,17 @@
 #include <QElapsedTimer>
 #include <QScopeGuard>
 #include <QTest>
+#include <QThread>
+
+#include <windows.h>
+#include <pdh.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <optional>
+#include <string>
 #include <vector>
 
 using namespace ws::capture;
@@ -68,6 +74,31 @@ QImage referenceMapScRgbToSdr(const std::uint16_t* pixels, int width, int height
         }
     }
     return out;
+}
+
+std::optional<double> dedicatedVideoMb()
+{
+    PDH_HQUERY query = nullptr;
+    if (::PdhOpenQueryW(nullptr, 0, &query) != ERROR_SUCCESS)
+        return std::nullopt;
+    const auto close = qScopeGuard([query] { ::PdhCloseQuery(query); });
+    const std::wstring path = L"\\GPU Process Memory(pid_" + std::to_wstring(::GetCurrentProcessId()) + L"_*)\\Dedicated Usage";
+    PDH_HCOUNTER counter = nullptr;
+    if (::PdhAddEnglishCounterW(query, path.c_str(), 0, &counter) != ERROR_SUCCESS || ::PdhCollectQueryData(query) != ERROR_SUCCESS)
+        return std::nullopt;
+    DWORD size = 0;
+    DWORD count = 0;
+    ::PdhGetFormattedCounterArrayW(counter, PDH_FMT_LARGE, &size, &count, nullptr);
+    if (!size)
+        return 0.0;
+    std::vector<std::byte> buffer(size);
+    auto* items = reinterpret_cast<PDH_FMT_COUNTERVALUE_ITEM_W*>(buffer.data());
+    if (::PdhGetFormattedCounterArrayW(counter, PDH_FMT_LARGE, &size, &count, items) != ERROR_SUCCESS)
+        return std::nullopt;
+    double total = 0.0;
+    for (DWORD i = 0; i < count; ++i)
+        total += static_cast<double>(items[i].FmtValue.largeValue) / 1048576.0;
+    return total;
 }
 
 } // namespace
@@ -220,6 +251,48 @@ private slots:
         QVERIFY(afterTrim.front().wgc);
         QVERIFY(afterTrim.front().hdr);
         QVERIFY(grabber.hasHdrDevice());
+    }
+
+    // DXGI Desktop Duplication (primary HDR capture path) must not leak a full
+    // screen of dedicated VRAM per capture (Windows 11 WGC StartCapture/Close
+    // leaks ~32.5 MB per R16G16B16A16_FLOAT session on NVIDIA).
+    void dxgiDuplicationDoesNotLeakVram()
+    {
+        const bool hadEnv = qEnvironmentVariableIsSet("WINSHUN_TEST_DXGI_DUP");
+        const QByteArray oldEnv = qgetenv("WINSHUN_TEST_DXGI_DUP");
+        const auto restoreEnv = qScopeGuard([&] {
+            if (hadEnv)
+                qputenv("WINSHUN_TEST_DXGI_DUP", oldEnv);
+            else
+                qunsetenv("WINSHUN_TEST_DXGI_DUP");
+        });
+        qputenv("WINSHUN_TEST_DXGI_DUP", "1");
+        QVERIFY(anyHdrMonitor());
+        Grabber grabber;
+        QString report;
+        const std::vector<Grabber::Shot> first = grabber.grab(&report);
+        if (first.empty() || !report.contains(u"by DXGI"_s))
+            QSKIP("DXGI Desktop Duplication not available here");
+        QVERIFY(!first.front().image.isNull());
+        QVERIFY(grabber.hasHdrDevice());
+        grabber.trim();
+        QThread::msleep(60);
+        const std::optional<double> vramBefore = dedicatedVideoMb();
+        for (int i = 0; i < 8; ++i) {
+            QString r;
+            const std::vector<Grabber::Shot> shots = grabber.grab(&r);
+            QCOMPARE(shots.size(), first.size());
+            QVERIFY(!shots.front().image.isNull());
+            QVERIFY(r.contains(u"by DXGI"_s));
+        }
+        grabber.trim();
+        QThread::msleep(80);
+        const std::optional<double> vramAfter = dedicatedVideoMb();
+        if (vramBefore && vramAfter) {
+            const double delta = *vramAfter - *vramBefore;
+            qInfo("DXGI duplication 8 shots dedicated VRAM: %.1f -> %.1f MB (delta %.1f MB)", *vramBefore, *vramAfter, delta);
+            QVERIFY2(delta < 32.0, qPrintable(u"DXGI duplication leaked %1 MB dedicated VRAM over 8 shots"_s.arg(delta, 0, 'f', 1)));
+        }
     }
 };
 

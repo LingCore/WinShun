@@ -18,7 +18,7 @@
 #include <windows.h>
 
 #include <d3d11.h>
-#include <dxgi1_3.h>
+#include <dxgi1_5.h>
 
 #include <Windows.Graphics.Capture.Interop.h>
 #include <windows.graphics.directx.direct3d11.interop.h>
@@ -26,12 +26,15 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstring>
+#include <cwchar>
 #include <deque>
 #include <functional>
 #include <future>
 #include <mutex>
+#include <string>
 #include <thread>
 
 using namespace Qt::StringLiterals;
@@ -45,10 +48,17 @@ namespace ws::capture {
 namespace {
 
 constexpr DWORD kFrameWaitMs = 1000; // a frame comes in 6–11 ms (stage 0); a second means WGC is stuck
+constexpr qint64 kDupWaitMs = 250; // DXGI Desktop Duplication returns a frame in 5-8 ms; fall back to WGC if stalled
 
 // Borderless WGC access is granted once per process; caching Allowed avoids a
 // cross-process WinRT round-trip if a Grabber is recreated after low-memory release.
 std::atomic<bool> s_borderlessAllowed {false};
+
+std::uint64_t packLuid(LUID luid) noexcept
+{
+    return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(luid.HighPart)) << 32)
+        | static_cast<std::uint32_t>(luid.LowPart);
+}
 
 std::uint64_t adapterLuidOf(ID3D11Device* device) noexcept
 {
@@ -63,8 +73,7 @@ std::uint64_t adapterLuidOf(ID3D11Device* device) noexcept
     DXGI_ADAPTER_DESC desc {};
     if (FAILED(adapter->GetDesc(&desc)))
         return 0;
-    return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(desc.AdapterLuid.HighPart)) << 32)
-        | static_cast<std::uint32_t>(desc.AdapterLuid.LowPart);
+    return packLuid(desc.AdapterLuid);
 }
 
 QRect toRect(const RECT& r)
@@ -196,9 +205,19 @@ private:
 struct Grabber::Worker {
     struct Monitor {
         HMONITOR handle = nullptr;
+        std::wstring deviceName;
         QRect rect;
         DisplayColorMode color;
+        bool simulatedHdr = false; // WINSHUN_TEST_HDR_CAPTURE forced on an SDR screen
         wgc::GraphicsCaptureItem item {nullptr};
+    };
+
+    // Per-adapter D3D11 device for DXGI Desktop Duplication (handles hybrid-GPU
+    // laptops where the internal HDR panel sits on a different adapter from the dGPU).
+    struct DupDevice {
+        std::uint64_t luid = 0;
+        winrt::com_ptr<ID3D11Device> d3d;
+        winrt::com_ptr<ID3D11DeviceContext> context;
     };
 
     std::thread thread;
@@ -212,6 +231,7 @@ struct Grabber::Worker {
     winrt::com_ptr<ID3D11Device> d3d;
     winrt::com_ptr<ID3D11DeviceContext> context;
     wd3d::IDirect3DDevice device {nullptr};
+    std::vector<DupDevice> dupDevices;
     bool borderless = s_borderlessAllowed.load(std::memory_order_relaxed);
     std::vector<Monitor> monitors;
     // Published from the worker thread for lock-free idle retention checks on the GUI thread.
@@ -271,14 +291,32 @@ struct Grabber::Worker {
         return std::ranges::any_of(monitors, [](const Monitor& m) { return m.color.hdr; });
     }
 
+    bool hasRealHdrMonitor() const
+    {
+        return std::ranges::any_of(monitors, [](const Monitor& m) { return m.color.hdr && !m.simulatedHdr; });
+    }
+
+    static bool testDxgiDup()
+    {
+        return qEnvironmentVariableIsSet("WINSHUN_TEST_DXGI_DUP");
+    }
+
+    static void trimOne(ID3D11Device* dev, ID3D11DeviceContext* ctx)
+    {
+        if (!dev || !ctx)
+            return;
+        ctx->ClearState();
+        ctx->Flush();
+        winrt::com_ptr<IDXGIDevice3> dxgi;
+        if (SUCCEEDED(dev->QueryInterface(IID_PPV_ARGS(dxgi.put()))))
+            dxgi->Trim();
+    }
+
     void trimDevice()
     {
-        if (!d3d || !context)
-            return;
-        context->ClearState();
-        context->Flush();
-        if (const auto dxgi = d3d.try_as<IDXGIDevice3>())
-            dxgi->Trim();
+        trimOne(d3d.get(), context.get());
+        for (const DupDevice& dup : dupDevices)
+            trimOne(dup.d3d.get(), dup.context.get());
     }
 
     void releaseDevice()
@@ -288,6 +326,7 @@ struct Grabber::Worker {
         for (Monitor& m : monitors)
             m.item = nullptr;
         trimDevice();
+        dupDevices.clear();
         if (device) {
             try {
                 device.Close();
@@ -299,21 +338,92 @@ struct Grabber::Worker {
         d3d = nullptr;
     }
 
-    // A single SDR picture needs no resident GPU capture device. HDR keeps
-    // WGC warm for correct colours; streams create it on demand.
+    bool findOutput(const Monitor& m, winrt::com_ptr<IDXGIAdapter1>& adapterOut, winrt::com_ptr<IDXGIOutput>& outputOut) const
+    {
+        winrt::com_ptr<IDXGIFactory1> factory;
+        if (FAILED(::CreateDXGIFactory1(IID_PPV_ARGS(factory.put()))))
+            return false;
+        for (UINT ai = 0;; ++ai) {
+            winrt::com_ptr<IDXGIAdapter1> adapter;
+            if (factory->EnumAdapters1(ai, adapter.put()) == DXGI_ERROR_NOT_FOUND)
+                break;
+            for (UINT oi = 0;; ++oi) {
+                winrt::com_ptr<IDXGIOutput> output;
+                if (adapter->EnumOutputs(oi, output.put()) == DXGI_ERROR_NOT_FOUND)
+                    break;
+                DXGI_OUTPUT_DESC desc {};
+                if (FAILED(output->GetDesc(&desc)))
+                    continue;
+                if (desc.Monitor == m.handle || (!m.deviceName.empty() && std::wcscmp(desc.DeviceName, m.deviceName.c_str()) == 0)) {
+                    adapterOut = std::move(adapter);
+                    outputOut = std::move(output);
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    std::pair<ID3D11Device*, ID3D11DeviceContext*> ensureDupDevice(IDXGIAdapter1* adapter)
+    {
+        if (!adapter)
+            return {nullptr, nullptr};
+        DXGI_ADAPTER_DESC1 desc {};
+        if (FAILED(adapter->GetDesc1(&desc)))
+            return {nullptr, nullptr};
+        const std::uint64_t luid = packLuid(desc.AdapterLuid);
+        if (d3d && context && adapterLuidOf(d3d.get()) == luid)
+            return {d3d.get(), context.get()};
+        for (const DupDevice& existing : dupDevices) {
+            if (existing.luid == luid)
+                return {existing.d3d.get(), existing.context.get()};
+        }
+        DupDevice made;
+        made.luid = luid;
+        if (FAILED(::D3D11CreateDevice(adapter, D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0,
+                D3D11_SDK_VERSION, made.d3d.put(), nullptr, made.context.put())))
+            return {nullptr, nullptr};
+        if (adapterLuid.load(std::memory_order_relaxed) == 0)
+            adapterLuid.store(luid, std::memory_order_release);
+        hdrDeviceReady.store(hasHdrMonitor() || testDxgiDup(), std::memory_order_release);
+        dupDevices.push_back(std::move(made));
+        return {dupDevices.back().d3d.get(), dupDevices.back().context.get()};
+    }
+
+    void prepareDuplication()
+    {
+        const bool forceDup = testDxgiDup();
+        for (const Monitor& m : monitors) {
+            if (!forceDup && (!m.color.hdr || m.simulatedHdr))
+                continue;
+            winrt::com_ptr<IDXGIAdapter1> adapter;
+            winrt::com_ptr<IDXGIOutput> output;
+            if (findOutput(m, adapter, output))
+                ensureDupDevice(adapter.get());
+        }
+    }
+
+    // A single SDR picture needs no resident GPU capture device. Real HDR
+    // monitors warm a lightweight per-adapter D3D11 device for DXGI Desktop
+    // Duplication (0 MB VRAM leak, ~6-8 ms capture) and only spin up WGC if
+    // duplication cannot serve a frame or a continuous stream is requested.
     void prepare()
     {
         QElapsedTimer clock;
         clock.start();
         enumerate();
-        if (hasHdrMonitor())
-            ensureDevice();
-        else
+        const bool forceDup = testDxgiDup();
+        if (hasRealHdrMonitor() || forceDup)
+            prepareDuplication();
+        if (hasHdrMonitor() && !hasRealHdrMonitor() && !forceDup)
+            ensureDevice(); // WINSHUN_TEST_HDR_CAPTURE on SDR exercises WGC
+        else if (!hasHdrMonitor() && !forceDup)
             releaseDevice();
-        qInfo().noquote() << u"Screen capture: prepared in %1 ms (%2 monitor(s), WGC %3, borderless %4)"_s
+        qInfo().noquote() << u"Screen capture: prepared in %1 ms (%2 monitor(s), DXGI %3, WGC %4, borderless %5)"_s
                                  .arg(clock.elapsed())
                                  .arg(monitors.size())
-                                 .arg(device ? u"yes"_s : u"no"_s, borderless ? u"yes"_s : u"no"_s);
+                                 .arg(!dupDevices.empty() ? u"yes"_s : u"no"_s, device ? u"yes"_s : u"no"_s,
+                                     borderless ? u"yes"_s : u"no"_s);
     }
 
     bool ensureDevice()
@@ -377,10 +487,13 @@ struct Grabber::Worker {
                     return TRUE;
                 Monitor m;
                 m.handle = handle;
+                m.deviceName = info.szDevice;
                 m.rect = toRect(info.rcMonitor);
                 m.color = displayColorMode(info.szDevice);
-                if (!m.color.hdr && qEnvironmentVariableIsSet("WINSHUN_TEST_HDR_CAPTURE"))
+                if (!m.color.hdr && qEnvironmentVariableIsSet("WINSHUN_TEST_HDR_CAPTURE")) {
                     m.color = {true, 80.0}; // see Grabber::grab
+                    m.simulatedHdr = true;
+                }
                 self->monitors.push_back(std::move(m));
                 return TRUE;
             },
@@ -415,6 +528,26 @@ struct Grabber::Worker {
         wgc::Direct3D11CaptureFrame frame {nullptr};
     };
 
+    static QImage readMappedTexture(const D3D11_MAPPED_SUBRESOURCE& mapped, const D3D11_TEXTURE2D_DESC& desc, const Monitor& m,
+        HdrPixels* keep)
+    {
+        if (desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT) {
+            QImage image = mapScRgbToSdr(static_cast<const std::uint16_t*>(mapped.pData), static_cast<int>(desc.Width),
+                static_cast<int>(desc.Height), static_cast<int>(mapped.RowPitch), m.color.sdrWhiteNits);
+            if (keep) {
+                *keep = HdrPixels::fromScRgb(static_cast<const std::uint16_t*>(mapped.pData), static_cast<int>(desc.Width),
+                    static_cast<int>(desc.Height), static_cast<int>(mapped.RowPitch), m.color.sdrWhiteNits);
+            }
+            return image;
+        }
+        QImage image(static_cast<int>(desc.Width), static_cast<int>(desc.Height), QImage::Format_RGB32);
+        const std::size_t row = std::size_t(desc.Width) * 4;
+        for (UINT y = 0; y < desc.Height; ++y)
+            std::memcpy(image.scanLine(static_cast<int>(y)),
+                static_cast<const std::uint8_t*>(mapped.pData) + std::size_t(mapped.RowPitch) * y, row);
+        return image;
+    }
+
     // `keep`: an HDR monitor's pixels as they are too.
     QImage readFrame(const wgc::Direct3D11CaptureFrame& frame, const Monitor& m, HdrPixels* keep)
     {
@@ -436,42 +569,115 @@ struct Grabber::Worker {
         context->CopyResource(staging.get(), texture.get());
         D3D11_MAPPED_SUBRESOURCE mapped {};
         winrt::check_hresult(context->Map(staging.get(), 0, D3D11_MAP_READ, 0, &mapped));
-        QImage image;
-        if (m.color.hdr) {
-            image = mapScRgbToSdr(static_cast<const std::uint16_t*>(mapped.pData), static_cast<int>(desc.Width),
-                static_cast<int>(desc.Height), static_cast<int>(mapped.RowPitch), m.color.sdrWhiteNits);
-            if (keep) {
-                *keep = HdrPixels::fromScRgb(static_cast<const std::uint16_t*>(mapped.pData), static_cast<int>(desc.Width),
-                    static_cast<int>(desc.Height), static_cast<int>(mapped.RowPitch), m.color.sdrWhiteNits);
-            }
-        } else {
-            image = QImage(static_cast<int>(desc.Width), static_cast<int>(desc.Height), QImage::Format_RGB32);
-            const std::size_t row = std::size_t(desc.Width) * 4;
-            for (UINT y = 0; y < desc.Height; ++y)
-                std::memcpy(image.scanLine(static_cast<int>(y)),
-                    static_cast<const std::uint8_t*>(mapped.pData) + std::size_t(mapped.RowPitch) * y, row);
-        }
+        QImage image = readMappedTexture(mapped, desc, m, keep);
         context->Unmap(staging.get(), 0);
         return image;
     }
 
+    // One frame via DXGI Desktop Duplication (IDXGIOutput5::DuplicateOutput1):
+    // avoids Windows 11's WGC per-session ~32.5 MB VRAM leak on HDR monitors,
+    // captures without the hardware cursor, and returns in ~6-8 ms. Returns a
+    // null image whenever duplication is unavailable or unsupported (rotated
+    // output, RDP, protected desktop, non-FP16 on an HDR monitor) so grabAll
+    // falls back to WGC cleanly.
+    QImage grabByDuplication(const Monitor& m, HdrPixels* keep, bool allowSdrFormat, bool* gotFp16 = nullptr)
+    {
+        winrt::com_ptr<IDXGIAdapter1> adapter;
+        winrt::com_ptr<IDXGIOutput> output;
+        if (!findOutput(m, adapter, output))
+            return {};
+        const auto out5 = output.try_as<IDXGIOutput5>();
+        if (!out5)
+            return {};
+        const auto [dev, ctx] = ensureDupDevice(adapter.get());
+        if (!dev || !ctx)
+            return {};
+        constexpr DXGI_FORMAT formats[] = {DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_B8G8R8A8_UNORM};
+        winrt::com_ptr<IDXGIOutputDuplication> dup;
+        if (FAILED(out5->DuplicateOutput1(dev, 0, 2, formats, dup.put())) || !dup)
+            return {};
+        DXGI_OUTDUPL_DESC duplDesc {};
+        dup->GetDesc(&duplDesc);
+        if (duplDesc.Rotation != DXGI_MODE_ROTATION_IDENTITY && duplDesc.Rotation != DXGI_MODE_ROTATION_UNSPECIFIED)
+            return {}; // let WGC handle rotated outputs
+
+        QElapsedTimer deadline;
+        deadline.start();
+        for (;;) {
+            const qint64 remaining = kDupWaitMs - deadline.elapsed();
+            if (remaining <= 0)
+                return {};
+            DXGI_OUTDUPL_FRAME_INFO info {};
+            winrt::com_ptr<IDXGIResource> resource;
+            const HRESULT hr = dup->AcquireNextFrame(static_cast<UINT>(remaining), &info, resource.put());
+            if (FAILED(hr) || !resource)
+                return {};
+            const auto releaseFrame = qScopeGuard([&] { dup->ReleaseFrame(); });
+            if (info.LastPresentTime.QuadPart == 0)
+                continue; // initial empty handshake frame right after DuplicateOutput1
+            const auto texture = resource.try_as<ID3D11Texture2D>();
+            if (!texture)
+                return {};
+            D3D11_TEXTURE2D_DESC desc {};
+            texture->GetDesc(&desc);
+            if (static_cast<int>(desc.Width) != m.rect.width() || static_cast<int>(desc.Height) != m.rect.height())
+                return {};
+            const bool isFp16 = desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT;
+            const bool isBgra8 = desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM;
+            if (m.color.hdr && !allowSdrFormat && !isFp16)
+                return {}; // HDR monitor must deliver FP16 scRGB; else fall back to WGC
+            if (!isFp16 && !isBgra8)
+                return {};
+            desc.Usage = D3D11_USAGE_STAGING;
+            desc.BindFlags = 0;
+            desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+            desc.MiscFlags = 0;
+            desc.MipLevels = 1;
+            desc.ArraySize = 1;
+            winrt::com_ptr<ID3D11Texture2D> staging;
+            if (FAILED(dev->CreateTexture2D(&desc, nullptr, staging.put())))
+                return {};
+            ctx->CopyResource(staging.get(), texture.get());
+            D3D11_MAPPED_SUBRESOURCE mapped {};
+            if (FAILED(ctx->Map(staging.get(), 0, D3D11_MAP_READ, 0, &mapped)))
+                return {};
+            QImage image = readMappedTexture(mapped, desc, m, isFp16 ? keep : nullptr);
+            ctx->Unmap(staging.get(), 0);
+            if (gotFp16)
+                *gotFp16 = isFp16;
+            ctx->Flush();
+            return image;
+        }
+    }
+
     // Whether the monitors listed are the ones Windows has now: the same
-    // handles at the same places. A monitor that went and came back (asleep,
-    // a cable, a remote session) can have a new handle with nothing to say
-    // so, Qt only updating its own, so no one asks for a new list.
+    // handles, places, and HDR color modes. A monitor that went and came back
+    // (or had Windows HDR toggled on/off) updates without restarting.
     bool monitorsCurrent() const
     {
-        std::vector<std::pair<HMONITOR, QRect>> now;
+        struct Snapshot {
+            HMONITOR handle = nullptr;
+            QRect rect;
+            bool hdr = false;
+            double sdrWhiteNits = 80.0;
+        };
+        std::vector<Snapshot> now;
         ::EnumDisplayMonitors(nullptr, nullptr,
             [](HMONITOR handle, HDC, LPRECT, LPARAM param) -> BOOL {
-                MONITORINFO info {sizeof info};
-                if (::GetMonitorInfoW(handle, &info))
-                    reinterpret_cast<std::vector<std::pair<HMONITOR, QRect>>*>(param)->emplace_back(handle, toRect(info.rcMonitor));
+                MONITORINFOEXW info {};
+                info.cbSize = sizeof info;
+                if (::GetMonitorInfoW(handle, &info)) {
+                    DisplayColorMode color = displayColorMode(info.szDevice);
+                    if (!color.hdr && qEnvironmentVariableIsSet("WINSHUN_TEST_HDR_CAPTURE"))
+                        color = {true, 80.0};
+                    reinterpret_cast<std::vector<Snapshot>*>(param)->push_back({handle, toRect(info.rcMonitor), color.hdr, color.sdrWhiteNits});
+                }
                 return TRUE;
             },
             reinterpret_cast<LPARAM>(&now));
-        return std::ranges::equal(now, monitors, [](const std::pair<HMONITOR, QRect>& n, const Monitor& m) {
-            return n.first == m.handle && n.second == m.rect;
+        return std::ranges::equal(now, monitors, [](const Snapshot& n, const Monitor& m) {
+            return n.handle == m.handle && n.rect == m.rect && n.hdr == m.color.hdr
+                && std::abs(n.sdrWhiteNits - m.color.sdrWhiteNits) < 0.5;
         });
     }
 
@@ -479,7 +685,8 @@ struct Grabber::Worker {
     {
         // Lost since the last picture (a driver update, a card reset): found
         // here, not by a picture of an HDR monitor washed out by BitBlt.
-        const bool lost = d3d && d3d->GetDeviceRemovedReason() != S_OK;
+        const bool lost = (d3d && d3d->GetDeviceRemovedReason() != S_OK)
+            || std::ranges::any_of(dupDevices, [](const DupDevice& d) { return d.d3d && d.d3d->GetDeviceRemovedReason() != S_OK; });
         if (!lost && monitorsCurrent())
             return;
         qInfo().noquote() << "Screen capture:" << (lost ? "the graphics device was lost; made again" : "the monitors changed with no word of it; listed again");
@@ -493,16 +700,43 @@ struct Grabber::Worker {
         QElapsedTimer clock;
         clock.start();
         std::vector<Shot> shots(monitors.size());
-        std::vector<std::unique_ptr<Pending>> pending(monitors.size());
-        std::vector<HANDLE> events;
+        const bool forceDup = testDxgiDup();
+        int viaDxgi = 0;
+        bool needWgc = false;
         for (std::size_t i = 0; i < monitors.size(); ++i) {
             const Monitor& m = monitors[i];
             shots[i].monitor = m.handle;
             shots[i].rect = m.rect;
             shots[i].hdr = m.color.hdr;
-            // Every monitor with an item while the device is up (an HDR
-            // monitor keeps it): all at once rather than BitBlt one by one.
-            if (!device || !m.item)
+            if (!forceDup && (!m.color.hdr || m.simulatedHdr)) {
+                if (m.color.hdr)
+                    needWgc = true;
+                continue;
+            }
+            auto kept = keepHdr && m.color.hdr ? std::make_shared<HdrPixels>() : nullptr;
+            bool gotFp16 = false;
+            shots[i].image = grabByDuplication(m, kept.get(), forceDup, &gotFp16);
+            if (!shots[i].image.isNull()) {
+                shots[i].hdr = gotFp16;
+                if (kept && !kept->isNull())
+                    shots[i].hdrPixels = std::move(kept);
+                ++viaDxgi;
+            } else if (m.color.hdr) {
+                needWgc = true; // DXGI duplication unavailable: fall back to WGC
+            }
+        }
+        if (needWgc && !device)
+            ensureDevice();
+
+        std::vector<std::unique_ptr<Pending>> pending(monitors.size());
+        std::vector<HANDLE> events;
+        for (std::size_t i = 0; i < monitors.size(); ++i) {
+            if (!shots[i].image.isNull())
+                continue;
+            const Monitor& m = monitors[i];
+            // Only use WGC for monitors that still need HDR capture (or if WGC
+            // is already up for simulated HDR), avoiding WGC's per-session VRAM leak on SDR.
+            if (!m.color.hdr || !device || !m.item)
                 continue;
             auto p = std::make_unique<Pending>();
             try {
@@ -536,6 +770,8 @@ struct Grabber::Worker {
         const qint64 framesMs = clock.elapsed();
         int viaWgc = 0;
         for (std::size_t i = 0; i < monitors.size(); ++i) {
+            if (!shots[i].image.isNull())
+                continue;
             Pending* p = pending[i].get();
             if (p) {
                 try {
@@ -551,12 +787,13 @@ struct Grabber::Worker {
                 }
                 try {
                     p->pool.FrameArrived(p->token);
+                    // Close session before frame so WGC does not enqueue another frame into the 1-slot pool.
+                    p->session.Close();
+                    p->session = nullptr;
                     if (p->frame) {
                         p->frame.Close();
                         p->frame = nullptr;
                     }
-                    p->session.Close();
-                    p->session = nullptr;
                     p->pool.Close();
                     p->pool = nullptr;
                 } catch (const winrt::hresult_error&) {
@@ -575,14 +812,23 @@ struct Grabber::Worker {
         if (viaWgc > 0 && context)
             context->Flush();
         if (report) {
-            *report = u"%1 monitor(s), %2 by WGC (frames in %3 ms), the rest by BitBlt, %4 ms in all"_s.arg(monitors.size())
-                          .arg(viaWgc)
-                          .arg(framesMs)
-                          .arg(clock.elapsed());
+            if (viaDxgi > 0) {
+                *report = u"%1 monitor(s), %2 by DXGI, %3 by WGC (frames in %4 ms), the rest by BitBlt, %5 ms in all"_s
+                              .arg(monitors.size())
+                              .arg(viaDxgi)
+                              .arg(viaWgc)
+                              .arg(framesMs)
+                              .arg(clock.elapsed());
+            } else {
+                *report = u"%1 monitor(s), %2 by WGC (frames in %3 ms), the rest by BitBlt, %4 ms in all"_s.arg(monitors.size())
+                              .arg(viaWgc)
+                              .arg(framesMs)
+                              .arg(clock.elapsed());
+            }
         }
         // Every monitor failing through WGC: the device may be lost (a driver
         // update, a GPU reset). Made again for the next time.
-        if (viaWgc == 0 && device && hasHdrMonitor()) {
+        if (viaWgc == 0 && viaDxgi == 0 && device && hasHdrMonitor()) {
             releaseDevice();
             post([this] { prepare(); });
         }

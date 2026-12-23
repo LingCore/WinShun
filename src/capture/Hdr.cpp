@@ -175,7 +175,7 @@ DisplayColorMode displayColorMode(const wchar_t* device)
 
 bool anyHdrMonitor()
 {
-    if (qEnvironmentVariableIsSet("WINSHUN_TEST_HDR_CAPTURE"))
+    if (qEnvironmentVariableIsSet("WINSHUN_TEST_HDR_CAPTURE") || qEnvironmentVariableIsSet("WINSHUN_TEST_DXGI_DUP"))
         return true;
     UINT32 pathCount = 0;
     UINT32 modeCount = 0;
