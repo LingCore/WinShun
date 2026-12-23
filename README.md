@@ -209,6 +209,13 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.99.20**
+
+- 📜 **长截图可读滚动查看**（截图与录屏 1.5.0 与主程序预览）：超长截图贴到屏幕、按空格预览或在剪贴板放大看时按可读宽度带滚动条打开，`Alt`+滚轮上下滚、`Shift`+滚轮横滚；📌 贴图快捷键支持在全部、不贴文字、仅历史截图间切换（#828）。
+- 🗂️ **鼠标手势程序分组与九宫格调窗口大小**（鼠标手势 2.13.0，#826、#829）：多个程序放进分组共用规则且单程序优先覆盖，自定义修饰键加鼠标键拖动移动或九宫格缩放窗口；同步适配 Rustyfiles 1.3.2+（#827）并修复全屏截图任务栏遮挡（#834）、预览提示遮挡（#833）与插件列表返回滚回顶部（#830）等问题。
+
+详见 [0.99.20 发布说明](docs/release-notes/v0.99.20.md)。
+
 **0.99.19**
 
 - ⚡ **首次搜索更快、更省内存**（#822）：搜索加速表改为按需构建，在 317 万项真实索引上冷启动首次搜索内存下降约 11 MB、耗时降低 24%–31%。
@@ -228,14 +235,7 @@ winget install LingCore.WinShun
 - 🔑 **两步验证码**（插件库里的新插件，#812）：输入 `otp github`，回车就复制登录要的 6 位验证码，不进剪贴板历史；能从常用的密码管理器和验证器导入，密钥加密存在本机。
 - 📄 **没装阅读器也能按空格看到原样的 PDF**（#813）；🎵 音乐和录音按空格就能听；💧 截图加水印（#805）、🌫️ 真正糊开的模糊打码（#814）、↔️ 双向箭头（#811）。
 
-详见 [0.99.17 发布说明](docs/release-notes/v0.99.17.md)。
-
-**0.99.16**
-
-- 🧩 **拼图**（截图与录屏 1.2.0，#802）：截图时按 `Alt+D`，几张截图、贴图拼成一张，竖着排、横着排、留白和背景都能调，再复制、保存或贴图。
-- 💾 **长截图可以另存为**；🔔 **插件有新版本，不打开设置也能知道**，托盘图标上有小红点；🔗 刚复制的长链接也能填进搜索框（#171）；关机被取消后插件不再被停用。
-
-详见 [0.99.16 发布说明](docs/release-notes/v0.99.16.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.99.17 发布说明](docs/release-notes/v0.99.17.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -498,6 +498,13 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.99.20**
+
+- 📜 **Scrollable viewports for long screenshots** (Screenshot and recording 1.5.0 and built-in previews): long pictures open at a readable width with scrollbars in pins, Space preview, and Clipboard viewer (`Alt`+wheel vertically, `Shift`+wheel horizontally); 📌 choose All, No text, or Screenshots only for the pin shortcut (#828).
+- 🗂️ **Program groups & 3×3 window resize in Mouse gestures** (Mouse gestures 2.13.0, #826, #829): group apps to share gesture and wheel rules with single-program override, drag to move or 3×3-resize windows with customizable modifier + mouse combos; adds Rustyfiles 1.3.2+ support (#827) and fixes full-screen taskbar overlay (#834), preview header tooltips (#833), and plugin list scroll restore (#830).
+
+See the [0.99.20 release notes](docs/release-notes/v0.99.20.md).
+
 **0.99.19**
 
 - ⚡ **Faster, lighter first search** (#822): search acceleration tables are built lazily on first use, cutting cold-search peak private memory by ~11 MB and cold query time by 24%–31% on a 3.17M-entry index.
@@ -517,14 +524,7 @@ See the [0.99.18 release notes](docs/release-notes/v0.99.18.md).
 - 🔑 **Two-step codes** (a new plugin in the library, #812): type `otp github` and Enter copies the 6-digit sign-in code, out of the clipboard histories; it imports from the usual password managers and authenticators and keeps the keys encrypted on this PC.
 - 📄 **Space shows a PDF as it is, no reader needed** (#813); 🎵 Space plays music and recordings; 💧 watermarks on screenshots (#805), 🌫️ a blur that really blurs (#814) and ↔️ double arrows (#811).
 
-See the [0.99.17 release notes](docs/release-notes/v0.99.17.md).
-
-**0.99.16**
-
-- 🧩 **Collage** (Screenshot and recording 1.2.0, #802): press `Alt+D` in a capture to lay several screenshots and pins out as one picture, down or across, with the space and background you like, then copy, save or pin it.
-- 💾 **Save as for long screenshots**; 🔔 **plugin updates noticed without opening the settings**, with the dot on the tray icon; 🔗 a long link just copied fills the search box too (#171); a shutdown called off no longer leaves plugins turned off.
-
-See the [0.99.16 release notes](docs/release-notes/v0.99.16.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.99.17 release notes](docs/release-notes/v0.99.17.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
