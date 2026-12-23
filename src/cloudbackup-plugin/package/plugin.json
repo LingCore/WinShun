@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "winshun.cloudbackup",
   "name": {"zh": "云备份", "en": "Cloud Backup"},
-  "version": "1.3.2",
+  "version": "1.4.0",
   "description": {"zh": "把 Win顺 的设置备份自动传到 WebDAV（坚果云、NAS 等）或 GitHub 私有仓库，几台电脑的收藏和设置也能通过它保持同步；输入 cloud 查看云端的备份，选内容恢复、存到本机或删除", "en": "Keeps Win顺's settings backup on a WebDAV server or in a private GitHub repository, and carries settings sync between your computers; type cloud to see the backups there, restore what you choose of one, save one to this PC or remove it"},
   "author": "LingCore",
   "homepage": "https://github.com/LingCore/WinShun",
@@ -19,7 +19,8 @@
     "hint": {"zh": "Enter 恢复 · Ctrl+Enter 存到本机 · Shift+Enter 删除", "en": "Enter restores · Ctrl+Enter saves · Shift+Enter removes"}
   }],
   "settings": [
-    {"key": "webdavUrl", "type": "text", "title": {"zh": "WebDAV 文件夹地址", "en": "WebDAV folder address"}, "hint": {"zh": "备份放进这个文件夹，没有会自动建。坚果云填 https://dav.jianguoyun.com/dav/WinShun；不用 WebDAV 就留空", "en": "Backups go into this folder, made when missing, e.g. https://dav.example.com/dav/WinShun; leave empty to not use WebDAV"}, "default": ""},
+    {"key": "webdavUrl", "type": "text", "title": {"zh": "WebDAV 服务器地址", "en": "WebDAV server address"}, "hint": {"zh": "填 WebDAV 地址（坚果云填 https://dav.jianguoyun.com/dav/，AList/NAS 填带 /dav/ 的地址，也可直接写到具体文件夹）；不用 WebDAV 就留空", "en": "WebDAV server or folder URL (e.g. https://dav.example.com/dav/ or .../dav/WinShun); leave empty to not use WebDAV"}, "default": ""},
+    {"key": "webdavPath", "type": "text", "title": {"zh": "WebDAV 备份目录（可选）", "en": "WebDAV backup folder (optional)"}, "hint": {"zh": "拼在上面地址后面的子目录，如 WinShun 或 Backups/WinShun（多层不存在会自动建）；留空时直接用上面的地址（坚果云 /dav/ 根目录会自动放进 WinShun 子目录）", "en": "Subfolder appended to the address above, e.g. WinShun or Backups/WinShun (created automatically); leave empty to use the address as-is"}, "default": ""},
     {"key": "webdavUser", "type": "text", "title": {"zh": "WebDAV 用户名", "en": "WebDAV user name"}, "default": ""},
     {"key": "webdavPassword", "type": "password", "title": {"zh": "WebDAV 密码", "en": "WebDAV password"}, "hint": {"zh": "坚果云等要填“应用密码”。存在 Windows 凭据管理器里，不进设置文件；设了备份密码才加密后进备份", "en": "Some services want an app password. Kept in Windows Credential Manager, not in the settings file; in a backup only encrypted, once a backup password is set"}},
     {"key": "githubRepo", "type": "text", "title": {"zh": "GitHub 私有仓库", "en": "Private GitHub repository"}, "hint": {"zh": "写成 用户名/仓库名，或贴仓库网址。必须是私有仓库，公开仓库不会上传；不用 GitHub 就留空", "en": "owner/name, or the repository's address. It must be private: nothing is uploaded to a public one. Leave empty to not use GitHub"}, "default": ""},

@@ -19,7 +19,8 @@
 namespace cb {
 
 struct Settings {
-    std::string webdavUrl; // the folder: "https://dav.jianguoyun.com/dav/WinShun/"
+    std::string webdavUrl; // server or folder: "https://dav.jianguoyun.com/dav/" or ".../dav/WinShun/"
+    std::string webdavPath; // optional subfolder appended to webdavUrl, e.g. "WinShun" or "Backups/WinShun"
     std::string webdavUser;
     std::string webdavPassword;
     std::string githubRepo; // "owner/name", or the repository's address
@@ -39,6 +40,13 @@ std::string urlEncode(const std::string& segment);
 std::string urlDecode(const std::string& text);
 // An address as typed: spaces and non-ASCII bytes as %XX, the rest as it is.
 std::string encodeAddress(const std::string& url);
+// Normalizes a WebDAV base URL + optional subfolder path: converts dav(s)://
+// and webdav(s):// schemes, normalizes backslashes in subPath, auto-appends
+// WinShun/ for Jianguoyun's unwritable /dav/ root when subPath is empty, and
+// guarantees a trailing '/'.
+std::string resolveWebDavUrl(const std::string& url, const std::string& subPath = {});
+// Whether `xml` contains a WebDAV <multistatus> element (any namespace prefix).
+bool isWebDavMultistatus(const std::string& xml);
 
 // "WinShun-2026-11-12-194700-DESKTOP-ABC.zip"; without the computer's name
 // when it has no letter or digit that fits a file name everywhere.
@@ -76,9 +84,18 @@ public:
     // The backups there, newest first (the folder is made when missing); in
     // `syncFiles`, when asked for, the sync files.
     virtual Outcome list(std::vector<Remote>& out, std::vector<Remote>* syncFiles = nullptr) = 0;
+    // Full connectivity + write-permission check (for the card's "测试连接"):
+    // lists the folder (creating it recursively if needed) and verifies that
+    // writes actually work (WebDAV: tiny probe PUT + DELETE; GitHub: push permission).
+    virtual Outcome verify(std::vector<Remote>& out) { return list(out); }
     // `replacing`: the sha of the file of that name there (GitHub asks for it).
-    virtual Outcome upload(const std::string& name, const std::string& bytes, const std::string& replacing = {}) = 0;
-    virtual Outcome download(const Remote& backup, std::string& bytes) = 0;
+    virtual Outcome upload(const std::string& name, const std::string& bytes, const std::string& replacing = {},
+        ProgressFn onProgress = {}) = 0;
+    // Streams a local UTF-8 file path directly to the cloud when supported
+    // (WebDAV avoids holding a large archive in RAM).
+    virtual Outcome uploadFile(const std::string& name, const std::string& filePath, const std::string& replacing = {},
+        ProgressFn onProgress = {}) = 0;
+    virtual Outcome download(const Remote& backup, std::string& bytes, ProgressFn onProgress = {}) = 0;
     virtual Outcome remove(const Remote& backup) = 0;
 };
 

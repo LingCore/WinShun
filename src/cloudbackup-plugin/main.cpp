@@ -242,7 +242,7 @@ protected:
             m_wantList = true;
             m_cv.notify_all();
         }
-        const bool busy = m_working || m_wantList || m_wantNow;
+        const bool busy = m_working || m_wantList || m_wantTest || m_wantNow;
         return Json::Object {{"items", winshun::itemsJson(rows(q.text))}, {"rerun", busy ? 1 : 30}};
     }
 
@@ -251,20 +251,25 @@ protected:
         const std::lock_guard lock(m_mutex);
         const bool zh = m_zh;
         // The card's buttons (publishStatus): 立即备份; 测试连接 (GitHub
-        // #495), which reads the places and uploads nothing; 查看备份 (GitHub
-        // #502), which shows the list in the launcher (Win顺 0.54.0).
+        // #495), which tests connectivity and write access without uploading a
+        // backup; 查看备份 (GitHub #502), which shows the list in the launcher
+        // (Win顺 0.54.0).
         if (a.trigger == "status") {
             if (a.action == "backup") {
                 m_wantNow = true;
                 m_cv.notify_all();
                 return {winshun::effect::notify(zh ? "正在备份到云端…" : "Backing up to the cloud…")};
             }
-            if (a.action == "test" || a.action == "list") {
+            if (a.action == "test") {
+                m_wantTest = true;
+                m_cv.notify_all();
+                return {};
+            }
+            if (a.action == "list") {
                 m_wantList = true;
                 m_cv.notify_all();
-            }
-            if (a.action == "list")
                 return {winshun::effect::setQuery("cloud ")};
+            }
             return {};
         }
         // Which of a row's actions (a backup's row has three), else what its data says.
@@ -455,63 +460,86 @@ private:
         std::unique_lock lock(m_mutex);
         for (;;) {
             const auto syncDue = [this] { return syncs() && Clock::now() >= m_nextSync; };
-            while (!(m_stop || m_restore || m_save || m_remove || m_wantNow || m_wantList || Clock::now() >= m_nextAuto || syncDue()))
+            while (!(m_stop || m_restore || m_save || m_remove || m_wantNow || m_wantTest || m_wantList || Clock::now() >= m_nextAuto || syncDue()))
                 m_cv.wait_until(lock, syncs() ? std::min(m_nextAuto, m_nextSync) : m_nextAuto);
             if (m_stop)
                 break;
             const cb::Settings config = m_config;
             const bool zh = m_zh;
-            if (m_restore) {
-                const Wanted wanted = *m_restore;
-                m_restore.reset();
-                m_working = true;
-                lock.unlock();
-                restore(config, zh, wanted);
-            } else if (m_save) {
-                const Wanted wanted = *m_save;
-                m_save.reset();
-                m_working = true;
-                lock.unlock();
-                save(config, zh, wanted);
-            } else if (m_remove) {
-                const Wanted wanted = *m_remove;
-                m_remove.reset();
-                m_working = true;
-                lock.unlock();
-                remove(config, zh, wanted);
-            } else if (m_wantNow || Clock::now() >= m_nextAuto) {
-                const bool manual = m_wantNow;
-                m_wantNow = false;
-                m_nextAuto = Clock::now() + (config.automatic ? Clock::duration(kEvery) : Clock::duration(24h));
-                if (!manual && !config.automatic)
-                    continue;
-                m_wantList = false; // a backup lists as well
-                m_working = true;
-                lock.unlock();
-                backUp(config, zh, manual);
-            } else if (syncDue()) {
-                // Quietly: the launcher's rows are about backups.
-                m_nextSync = Clock::now() + m_syncCheck;
-                const bool reset = std::exchange(m_resetSync, false);
-                lock.unlock();
-                if (reset)
-                    m_sync = {};
-                syncSettings(config, zh);
-                lock.lock();
-                continue;
-            } else {
-                m_wantList = false;
-                m_working = true;
-                lock.unlock();
-                for (const auto& target : targets(config, zh)) {
-                    std::vector<cb::Remote> backups;
-                    busy(target->key(), zh ? "正在读取…" : "Reading…");
-                    listed(*target, target->list(backups), backups);
+            bool quietSync = false;
+            try {
+                if (m_restore) {
+                    const Wanted wanted = *m_restore;
+                    m_restore.reset();
+                    m_working = true;
+                    lock.unlock();
+                    restore(config, zh, wanted);
+                } else if (m_save) {
+                    const Wanted wanted = *m_save;
+                    m_save.reset();
+                    m_working = true;
+                    lock.unlock();
+                    save(config, zh, wanted);
+                } else if (m_remove) {
+                    const Wanted wanted = *m_remove;
+                    m_remove.reset();
+                    m_working = true;
+                    lock.unlock();
+                    remove(config, zh, wanted);
+                } else if (m_wantNow || Clock::now() >= m_nextAuto) {
+                    const bool manual = m_wantNow;
+                    m_wantNow = false;
+                    m_nextAuto = Clock::now() + (config.automatic ? Clock::duration(kEvery) : Clock::duration(24h));
+                    if (!manual && !config.automatic)
+                        continue;
+                    m_wantList = false; // a backup lists as well
+                    m_wantTest = false;
+                    m_working = true;
+                    lock.unlock();
+                    backUp(config, zh, manual);
+                } else if (m_wantTest) {
+                    m_wantTest = false;
+                    m_wantList = false;
+                    m_working = true;
+                    lock.unlock();
+                    for (const auto& target : targets(config, zh)) {
+                        std::vector<cb::Remote> backups;
+                        busy(target->key(), zh ? "正在测试连接与写入…" : "Testing connection and write access…");
+                        listed(*target, target->verify(backups), backups);
+                    }
+                } else if (syncDue()) {
+                    // Quietly: the launcher's rows are about backups.
+                    quietSync = true;
+                    m_nextSync = Clock::now() + m_syncCheck;
+                    const bool reset = std::exchange(m_resetSync, false);
+                    lock.unlock();
+                    if (reset)
+                        m_sync = {};
+                    syncSettings(config, zh);
+                } else {
+                    m_wantList = false;
+                    m_working = true;
+                    lock.unlock();
+                    for (const auto& target : targets(config, zh)) {
+                        std::vector<cb::Remote> backups;
+                        busy(target->key(), zh ? "正在读取…" : "Reading…");
+                        listed(*target, target->list(backups), backups);
+                    }
                 }
+            } catch (const std::exception& e) {
+                std::fprintf(stderr, "[cloudbackup] worker threw: %s\n", e.what());
+                std::fflush(stderr);
+            } catch (...) {
+                std::fprintf(stderr, "[cloudbackup] worker threw an unknown exception\n");
+                std::fflush(stderr);
             }
-            lock.lock();
+            if (!lock.owns_lock())
+                lock.lock();
+            if (quietSync)
+                continue;
             m_working = false;
             m_busyPlace.clear();
+            m_busyProgress = -1.0;
             lock.unlock();
             refresh(); // the rows changed: the launcher asks again
             publishStatus();
@@ -532,15 +560,44 @@ private:
         return all;
     }
 
-    void busy(const std::string& place, const std::string& text)
+    void busy(const std::string& place, const std::string& text, double progress = -1.0, bool refreshRows = true)
     {
         {
             const std::lock_guard lock(m_mutex);
             m_busyPlace = place;
             m_busyText = text;
+            m_busyProgress = progress;
         }
-        refresh();
+        if (refreshRows)
+            refresh();
         publishStatus();
+    }
+
+    cb::ProgressFn transferProgress(const std::string& place, const std::string& verb, bool zh)
+    {
+        auto lastEmit = std::make_shared<Clock::time_point>();
+        return [this, place, verb, zh, lastEmit](std::uint64_t done, std::uint64_t total) {
+            const auto now = Clock::now();
+            const bool finished = total > 0 && done >= total;
+            if (!finished && *lastEmit != Clock::time_point {} && now - *lastEmit < 400ms)
+                return;
+            *lastEmit = now;
+            if (total == 0) {
+                busy(place, verb + "…", -1.0, false);
+                return;
+            }
+            const double ratio = std::clamp(static_cast<double>(done) / static_cast<double>(total), 0.0, 1.0);
+            const int percent = static_cast<int>(ratio * 100.0 + 0.5);
+            std::string label = verb + " " + std::to_string(percent) + "%";
+            if (total >= 1024u * 1024u) {
+                char detail[64];
+                std::snprintf(detail, sizeof detail, zh ? "（%.1f / %.1f MB）" : " (%.1f / %.1f MB)",
+                    static_cast<double>(done) / (1024.0 * 1024.0), static_cast<double>(total) / (1024.0 * 1024.0));
+                label += detail;
+            }
+            label += "…";
+            busy(place, label, ratio, false);
+        };
     }
 
     // The line on the plugin's card in the settings (winshun/status): each
@@ -554,6 +611,7 @@ private:
     {
         std::string text;
         std::string tone = "idle";
+        double progress = -1.0;
         std::vector<std::pair<std::string, std::string>> buttons;
         const bool showsList = capabilities()["statusLinks"].toBool();
         const std::lock_guard said(m_statusMutex);
@@ -564,6 +622,7 @@ private:
             if (m_working && !m_busyPlace.empty()) {
                 text = label(m_busyPlace) + " · " + m_busyText;
                 tone = "busy";
+                progress = m_busyProgress;
             } else {
                 bool failed = false;
                 bool reached = true;
@@ -600,11 +659,12 @@ private:
                 }
             }
         }
-        const std::string now = tone + '\n' + text;
+        const int pct = progress >= 0 ? static_cast<int>(progress * 100.0 + 0.5) : -1;
+        const std::string now = tone + '\n' + std::to_string(pct) + '\n' + text;
         if (now == m_statusSaid)
             return;
         m_statusSaid = now;
-        status(text, -1, tone, buttons); // no place set up: an empty text takes the line away
+        status(text, progress, tone, buttons); // no place set up: an empty text takes the line away
     }
 
     // A listing's outcome into the place; the place as it is then.
@@ -808,13 +868,18 @@ private:
         }
         int uploaded = 0;
         if (!live.empty()) {
+            busy(live.front().target->key(), zh ? "正在打包备份…" : "Packing backup…");
             // Win顺 packs what there is now; not written when it is what every
             // place has already.
+            const std::string zipPath = uploadFile();
             const Json packed = tool("backup_export",
-                Json::Object {{"file", uploadFile()}, {"unless", same ? common : std::string()}}, &m_stop);
-            if (m_stop)
+                Json::Object {{"file", zipPath}, {"unless", same ? common : std::string()}}, &m_stop);
+            if (m_stop) {
+                removeFile(zipPath);
                 return;
+            }
             if (packed.has("error")) {
+                removeFile(zipPath);
                 const std::string why = (zh ? "Win顺 没能做出备份：" : "Win顺 could not make the backup: ") + packed["error"]["message"].toString();
                 for (const Live& l : live)
                     failed(*l.target, why);
@@ -822,8 +887,10 @@ private:
                 live.clear();
             }
             const std::string hash = packed["hash"].toString();
-            const std::string bytes = packed["written"].toBool() ? readFile(uploadFile()) : std::string();
-            removeFile(uploadFile());
+            const bool written = packed["written"].toBool();
+            std::error_code sizeErr;
+            const std::uint64_t fileBytes = written ? std::filesystem::file_size(winshun::wide(zipPath), sizeErr) : 0;
+            const bool hasFile = written && !sizeErr && fileBytes > 0;
             SYSTEMTIME now {};
             ::GetLocalTime(&now);
             std::string name = cb::backupName(now, computerName());
@@ -850,16 +917,19 @@ private:
                     if (!l.need && m_places[l.target->key()].hash == hash)
                         continue; // nothing changed since the one there
                 }
-                if (bytes.empty()) {
+                if (!hasFile) {
                     const std::string why = zh ? "备份文件读不出来" : "The backup file could not be read";
                     failed(*l.target, why);
                     errors.push_back(l.target->label() + (zh ? "：" : ": ") + why);
                     continue;
                 }
-                busy(l.target->key(), zh ? "正在上传…" : "Uploading…");
-                const cb::Outcome outcome = l.target->upload(name, bytes);
-                if (m_stop)
+                busy(l.target->key(), zh ? "正在上传…" : "Uploading…", 0.0);
+                const cb::Outcome outcome = l.target->uploadFile(name, zipPath, {},
+                    transferProgress(l.target->key(), zh ? "正在上传" : "Uploading", zh));
+                if (m_stop) {
+                    removeFile(zipPath);
                     return;
+                }
                 if (!outcome.ok()) {
                     failed(*l.target, outcome.error);
                     errors.push_back(l.target->label() + (zh ? "：" : ": ") + outcome.error);
@@ -872,7 +942,7 @@ private:
                     prune(*l.target, backups, name, config.keep);
                 } else {
                     backups = l.backups;
-                    backups.insert(backups.begin(), cb::Remote {name, static_cast<long long>(bytes.size()), {}});
+                    backups.insert(backups.begin(), cb::Remote {name, static_cast<long long>(fileBytes), {}});
                 }
                 const std::lock_guard lock(m_mutex);
                 Place& place = m_places[l.target->key()];
@@ -883,6 +953,7 @@ private:
                 place.listed = true;
                 place.triedAt = Clock::now();
             }
+            removeFile(zipPath);
             const std::lock_guard lock(m_mutex);
             saveState();
         }
@@ -918,9 +989,10 @@ private:
         for (const auto& target : targets(config, zh)) {
             if (target->key() != wanted.place)
                 continue;
-            busy(target->key(), zh ? "正在下载备份…" : "Downloading the backup…");
+            busy(target->key(), zh ? "正在下载备份…" : "Downloading the backup…", 0.0);
             std::string bytes;
-            const cb::Outcome outcome = target->download({wanted.name, -1, wanted.sha}, bytes);
+            const cb::Outcome outcome = target->download({wanted.name, -1, wanted.sha}, bytes,
+                transferProgress(target->key(), zh ? "正在下载备份" : "Downloading", zh));
             if (m_stop)
                 return;
             if (!outcome.ok())
@@ -955,9 +1027,10 @@ private:
         for (const auto& target : targets(config, zh)) {
             if (target->key() != wanted.place)
                 continue;
-            busy(target->key(), zh ? "正在下载备份…" : "Downloading the backup…");
+            busy(target->key(), zh ? "正在下载备份…" : "Downloading the backup…", 0.0);
             std::string bytes;
-            const cb::Outcome outcome = target->download({wanted.name, -1, wanted.sha}, bytes);
+            const cb::Outcome outcome = target->download({wanted.name, -1, wanted.sha}, bytes,
+                transferProgress(target->key(), zh ? "正在下载备份" : "Downloading", zh));
             if (m_stop)
                 return;
             if (!outcome.ok())
@@ -1035,6 +1108,7 @@ private:
     Clock::duration m_syncPoll = kSyncPoll;
     Syncing m_sync; // the worker's alone
     bool m_wantNow = false; // the user asked for a backup
+    bool m_wantTest = false; // the user clicked "测试连接" (real read + write probe)
     bool m_wantList = false; // the launcher shows a listing that is old
     std::optional<Wanted> m_restore;
     std::optional<Wanted> m_save; // into Downloads
@@ -1045,6 +1119,7 @@ private:
     bool m_working = false;
     std::string m_busyPlace; // what the worker is at, for the rows
     std::string m_busyText;
+    double m_busyProgress = -1.0;
     std::string m_toasted; // worker only: the failure a notification told of
     std::mutex m_statusMutex; // m_statusSaid, and the order the lines are sent in
     std::string m_statusSaid; // the card's line as last told (publishStatus)

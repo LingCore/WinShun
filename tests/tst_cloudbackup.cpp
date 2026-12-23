@@ -825,8 +825,13 @@ private slots:
         // How many are there (none), and still 测试连接: this Win顺 opens no launcher from the card.
         QVERIFY(QString::fromStdString(p.statuses.back()["text"].toString()).contains(u"还没有备份"_s));
         QCOMPARE(buttons(p.statuses.back()), backupAndTest);
-        // Read only: nothing was put there, and Win顺 was not asked for a backup.
-        QVERIFY(std::none_of(cloud.requests.cbegin(), cloud.requests.cend(), [](const QByteArray& r) { return r.startsWith("PUT"); }));
+        // Verified write-and-delete probe (tiny .winshun-probe-*.tmp), cleaned up,
+        // and Win顺 was never asked to export a backup.
+        QVERIFY(cloud.dav.isEmpty());
+        QVERIFY(std::any_of(cloud.requests.cbegin(), cloud.requests.cend(),
+            [](const QByteArray& r) { return r.startsWith("PUT /dav/WinShun/.winshun-probe-"); }));
+        QVERIFY(std::any_of(cloud.requests.cbegin(), cloud.requests.cend(),
+            [](const QByteArray& r) { return r.startsWith("DELETE /dav/WinShun/.winshun-probe-"); }));
         QVERIFY(p.tools.empty());
         QVERIFY(p.call("shutdown", Json::Object {}).isObject());
         QTRY_COMPARE(p.process.state(), QProcess::NotRunning);
@@ -949,6 +954,334 @@ private slots:
         QCOMPARE(sameRes.error, DWORD(0));
         QCOMPARE(sameRes.status, DWORD(201));
         QVERIFY(sameOriginFinalReq.contains("Authorization: Bearer secret-token"));
+    }
+
+    void webdavUrlNormalization()
+    {
+        QCOMPARE(cb::resolveWebDavUrl("https://dav.jianguoyun.com/dav/"), std::string("https://dav.jianguoyun.com/dav/WinShun/"));
+        QCOMPARE(cb::resolveWebDavUrl("https://dav.jianguoyun.com/dav"), std::string("https://dav.jianguoyun.com/dav/WinShun/"));
+        QCOMPARE(cb::resolveWebDavUrl("https://dav.jianguoyun.com"), std::string("https://dav.jianguoyun.com/dav/WinShun/"));
+        QCOMPARE(cb::resolveWebDavUrl("https://dav.jianguoyun.com/dav/Custom"), std::string("https://dav.jianguoyun.com/dav/Custom/"));
+        QCOMPARE(cb::resolveWebDavUrl("https://dav.jianguoyun.com/dav/", "My\\Backups/Win顺"),
+            std::string("https://dav.jianguoyun.com/dav/My/Backups/Win%E9%A1%BA/"));
+        QCOMPARE(cb::resolveWebDavUrl("davs://nas:5006/dav", "/../Backups/./WinShun/"),
+            std::string("https://nas:5006/dav/Backups/WinShun/"));
+        QCOMPARE(cb::resolveWebDavUrl("webdav://192.168.1.5:5244/dav/Disk"),
+            std::string("http://192.168.1.5:5244/dav/Disk/"));
+        QVERIFY(cb::isWebDavMultistatus("<D:multistatus xmlns:D=\"DAV:\"></D:multistatus>"));
+        QVERIFY(cb::isWebDavMultistatus("<?xml version=\"1.0\"?><multistatus xmlns=\"DAV:\"/>"));
+        QVERIFY(!cb::isWebDavMultistatus("<!DOCTYPE html><html><body>Login</body></html>"));
+    }
+
+    void webdavRejectsFalseGreenLights()
+    {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QObject::connect(&server, &QTcpServer::newConnection, &server, [&] {
+            while (QTcpSocket* s = server.nextPendingConnection()) {
+                auto buf = std::make_shared<QByteArray>();
+                QObject::connect(s, &QTcpSocket::readyRead, s, [s, buf] {
+                    *buf += s->readAll();
+                    const qsizetype head = buf->indexOf("\r\n\r\n");
+                    if (head < 0)
+                        return;
+                    const QList<QByteArray> lines = buf->first(head).split('\n');
+                    qsizetype len = 0;
+                    for (qsizetype i = 1; i < lines.size(); ++i) {
+                        if (lines[i].toLower().startsWith("content-length:"))
+                            len = lines[i].mid(15).trimmed().toLongLong();
+                    }
+                    if (buf->size() < head + 4 + len)
+                        return;
+                    const QList<QByteArray> start = lines[0].trimmed().split(' ');
+                    const QByteArray method = start.value(0);
+                    const QByteArray path = start.value(1);
+                    buf->remove(0, head + 4 + len);
+                    const auto reply = [&](int code, const QByteArray& body = {}, const QByteArray& ct = "text/plain") {
+                        s->write("HTTP/1.1 " + QByteArray::number(code) + " X\r\nContent-Type: " + ct
+                            + "\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                    };
+                    if (path.startsWith("/html/")) {
+                        // Case 1: regular webpage returns 200 HTML to PROPFIND.
+                        return reply(200, "<html><body>Not WebDAV</body></html>", "text/html");
+                    }
+                    if (path.startsWith("/no-mkcol/")) {
+                        // Case 2: PROPFIND 404, MKCOL 405 (endpoint doesn't support MKCOL).
+                        return reply(method == "MKCOL" ? 405 : 404);
+                    }
+                    if (path.startsWith("/readonly-root/")) {
+                        // Case 3: virtual root (e.g. AList /dav/) returns 207 to PROPFIND, 404 to PUT.
+                        if (method == "PROPFIND")
+                            return reply(207, "<?xml version=\"1.0\"?><d:multistatus xmlns:d=\"DAV:\"></d:multistatus>", "application/xml");
+                        return reply(404, "storage not found");
+                    }
+                    reply(404);
+                });
+                QObject::connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
+            }
+        });
+        const std::string base = "http://127.0.0.1:" + std::to_string(server.serverPort());
+        std::vector<cb::Remote> out;
+
+        // 1) 200 HTML must NOT pass as WebDAV.
+        cb::Settings s1;
+        s1.webdavUrl = base + "/html/";
+        const cb::Outcome o1 = away([&] { return cb::webdavTarget(s1, true, nullptr)->verify(out); });
+        QVERIFY(!o1.ok());
+        QVERIFY2(QString::fromStdString(o1.error).contains(u"不是 WebDAV"_s), o1.error.c_str());
+
+        // 2) PROPFIND 404 + MKCOL 405 must NOT pass as "folder exists".
+        cb::Settings s2;
+        s2.webdavUrl = base + "/no-mkcol/";
+        const cb::Outcome o2 = away([&] { return cb::webdavTarget(s2, true, nullptr)->verify(out); });
+        QVERIFY(!o2.ok());
+        QVERIFY2(QString::fromStdString(o2.error).contains(u"405"_s), o2.error.c_str());
+
+        // 3) PROPFIND 207 + PUT 404 (unwritable root) MUST be caught during verify().
+        cb::Settings s3;
+        s3.webdavUrl = base + "/readonly-root/";
+        const cb::Outcome o3 = away([&] { return cb::webdavTarget(s3, true, nullptr)->verify(out); });
+        QVERIFY(!o3.ok());
+        QVERIFY2(QString::fromStdString(o3.error).contains(u"不能写入"_s) && QString::fromStdString(o3.error).contains(u"404"_s),
+            o3.error.c_str());
+    }
+
+    void webdavRecursiveMkcolAndPutRecovery()
+    {
+        QSet<QByteArray> folders {"/dav/"};
+        QMap<QByteArray, QByteArray> files;
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QObject::connect(&server, &QTcpServer::newConnection, &server, [&] {
+            while (QTcpSocket* s = server.nextPendingConnection()) {
+                auto buf = std::make_shared<QByteArray>();
+                QObject::connect(s, &QTcpSocket::readyRead, s, [s, buf, &folders, &files] {
+                    *buf += s->readAll();
+                    for (;;) {
+                        const qsizetype head = buf->indexOf("\r\n\r\n");
+                        if (head < 0)
+                            return;
+                        const QList<QByteArray> lines = buf->first(head).split('\n');
+                        qsizetype len = 0;
+                        for (qsizetype i = 1; i < lines.size(); ++i) {
+                            if (lines[i].toLower().startsWith("content-length:"))
+                                len = lines[i].mid(15).trimmed().toLongLong();
+                        }
+                        if (buf->size() < head + 4 + len)
+                            return;
+                        const QList<QByteArray> start = lines[0].trimmed().split(' ');
+                        const QByteArray method = start.value(0);
+                        const QByteArray path = start.value(1);
+                        const QByteArray body = buf->mid(head + 4, len);
+                        buf->remove(0, head + 4 + len);
+                        const auto reply = [&](int code, const QByteArray& b = {}, const QByteArray& ct = "application/xml") {
+                            s->write("HTTP/1.1 " + QByteArray::number(code) + " X\r\nContent-Type: " + ct
+                                + "\r\nContent-Length: " + QByteArray::number(b.size()) + "\r\n\r\n" + b);
+                        };
+                        const auto parentOf = [](QByteArray p) {
+                            while (p.size() > 1 && p.endsWith('/'))
+                                p.chop(1);
+                            const qsizetype slash = p.lastIndexOf('/');
+                            return slash <= 0 ? QByteArray("/") : p.first(slash + 1);
+                        };
+                        if (method == "PROPFIND") {
+                            const QByteArray norm = path.endsWith('/') ? path : path + '/';
+                            if (!folders.contains(norm)) {
+                                reply(404);
+                                continue;
+                            }
+                            reply(207, "<?xml version=\"1.0\"?><d:multistatus xmlns:d=\"DAV:\"></d:multistatus>");
+                            continue;
+                        }
+                        if (method == "MKCOL") {
+                            const QByteArray norm = path.endsWith('/') ? path : path + '/';
+                            if (folders.contains(norm)) {
+                                reply(405);
+                                continue;
+                            }
+                            if (!folders.contains(parentOf(norm))) {
+                                reply(409); // RFC 4918: parent missing
+                                continue;
+                            }
+                            folders.insert(norm);
+                            reply(201);
+                            continue;
+                        }
+                        if (method == "PUT") {
+                            if (!folders.contains(parentOf(path))) {
+                                reply(409);
+                                continue;
+                            }
+                            files[path] = body;
+                            reply(201);
+                            continue;
+                        }
+                        if (method == "DELETE") {
+                            files.remove(path);
+                            reply(204);
+                            continue;
+                        }
+                        reply(405);
+                    }
+                });
+                QObject::connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
+            }
+        });
+
+        cb::Settings settings;
+        settings.webdavUrl = "http://127.0.0.1:" + std::to_string(server.serverPort()) + "/dav/";
+        settings.webdavPath = "a/b/WinShun";
+        const auto target = cb::webdavTarget(settings, true, nullptr);
+        std::vector<cb::Remote> out;
+        // Recursive MKCOL creates /dav/a/, /dav/a/b/, /dav/a/b/WinShun/ and verify() succeeds.
+        const cb::Outcome ok = away([&] { return target->verify(out); });
+        QVERIFY2(ok.ok(), ok.error.c_str());
+        QVERIFY(folders.contains("/dav/a/"));
+        QVERIFY(folders.contains("/dav/a/b/"));
+        QVERIFY(folders.contains("/dav/a/b/WinShun/"));
+        QVERIFY(files.isEmpty()); // probe file cleaned up
+
+        // Folder deleted externally before PUT: upload() recreates it recursively and retries PUT.
+        folders.remove("/dav/a/b/WinShun/");
+        folders.remove("/dav/a/b/");
+        const cb::Outcome uploaded = away([&] { return target->upload("WinShun-2026-11-12-194703-PC.zip", "zipdata"); });
+        QVERIFY2(uploaded.ok(), uploaded.error.c_str());
+        QCOMPARE(files.value("/dav/a/b/WinShun/WinShun-2026-11-12-194703-PC.zip"), QByteArray("zipdata"));
+    }
+
+    void streamingUploadProgressAndRetry()
+    {
+        qputenv("WINSHUN_TEST_RETRY_MS", "10");
+        struct Cleanup {
+            ~Cleanup() { qunsetenv("WINSHUN_TEST_RETRY_MS"); }
+        } cleanup;
+
+        int putAttempts = 0;
+        QByteArray stored;
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QObject::connect(&server, &QTcpServer::newConnection, &server, [&] {
+            while (QTcpSocket* s = server.nextPendingConnection()) {
+                auto buf = std::make_shared<QByteArray>();
+                QObject::connect(s, &QTcpSocket::readyRead, s, [s, buf, &putAttempts, &stored] {
+                    *buf += s->readAll();
+                    for (;;) {
+                        const qsizetype head = buf->indexOf("\r\n\r\n");
+                        if (head < 0)
+                            return;
+                        const QList<QByteArray> lines = buf->first(head).split('\n');
+                        qsizetype len = 0;
+                        for (qsizetype i = 1; i < lines.size(); ++i) {
+                            if (lines[i].toLower().startsWith("content-length:"))
+                                len = lines[i].mid(15).trimmed().toLongLong();
+                        }
+                        if (buf->size() < head + 4 + len)
+                            return;
+                        const QList<QByteArray> start = lines[0].trimmed().split(' ');
+                        const QByteArray method = start.value(0);
+                        const QByteArray body = buf->mid(head + 4, len);
+                        buf->remove(0, head + 4 + len);
+                        if (method == "PUT") {
+                            ++putAttempts;
+                            if (putAttempts == 1) {
+                                s->write("HTTP/1.1 503 Busy\r\nRetry-After: 1\r\nContent-Length: 0\r\n\r\n");
+                                continue;
+                            }
+                            stored = body;
+                            s->write("HTTP/1.1 201 Created\r\nContent-Length: 0\r\n\r\n");
+                            continue;
+                        }
+                        if (method == "GET") {
+                            s->write("HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nContent-Length: "
+                                + QByteArray::number(stored.size()) + "\r\n\r\n" + stored);
+                            continue;
+                        }
+                        s->write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+                    }
+                });
+                QObject::connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
+            }
+        });
+
+        // Write a >200 KB file (>3 chunks of 64 KB) to exercise streaming WinHttpWriteData.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString filePath = dir.filePath(u"big.zip"_s);
+        const QByteArray payload = QByteArray("0123456789ABCDEF").repeated(15000); // 240 KB
+        QFile f(filePath);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        QCOMPARE(f.write(payload), payload.size());
+        f.close();
+
+        cb::Settings settings;
+        settings.webdavUrl = "http://127.0.0.1:" + std::to_string(server.serverPort()) + "/dav/WinShun/";
+        const auto target = cb::webdavTarget(settings, true, nullptr);
+
+        int uploadTicks = 0;
+        std::uint64_t uploadLast = 0;
+        const cb::Outcome up = away([&] {
+            return target->uploadFile("WinShun-2026-11-12-194703-PC.zip", QDir::toNativeSeparators(filePath).toStdString(), {},
+                [&](std::uint64_t done, std::uint64_t total) {
+                    QCOMPARE(total, static_cast<std::uint64_t>(payload.size()));
+                    ++uploadTicks;
+                    uploadLast = done;
+                });
+        });
+        QVERIFY2(up.ok(), up.error.c_str());
+        QCOMPARE(putAttempts, 2); // retried after 503
+        QCOMPARE(stored, payload);
+        QVERIFY(uploadTicks >= 3);
+        QCOMPARE(uploadLast, static_cast<std::uint64_t>(payload.size()));
+
+        std::string downloaded;
+        std::uint64_t downLast = 0;
+        const cb::Outcome down = away([&] {
+            return target->download({"WinShun-2026-11-12-194703-PC.zip", payload.size(), ""}, downloaded,
+                [&](std::uint64_t done, std::uint64_t total) {
+                    QCOMPARE(total, static_cast<std::uint64_t>(payload.size()));
+                    downLast = done;
+                });
+        });
+        QVERIFY2(down.ok(), down.error.c_str());
+        QCOMPARE(QByteArray::fromStdString(downloaded), payload);
+        QCOMPARE(downLast, static_cast<std::uint64_t>(payload.size()));
+    }
+
+    void githubVerifyDetectsReadOnlyToken()
+    {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        int putCount = 0;
+        QObject::connect(&server, &QTcpServer::newConnection, &server, [&] {
+            while (QTcpSocket* s = server.nextPendingConnection()) {
+                auto buf = std::make_shared<QByteArray>();
+                QObject::connect(s, &QTcpSocket::readyRead, s, [s, buf, &putCount] {
+                    *buf += s->readAll();
+                    if (!buf->contains("\r\n\r\n"))
+                        return;
+                    if (buf->startsWith("PUT "))
+                        ++putCount;
+                    if (buf->startsWith("GET /repos/me/backups ")) {
+                        const QByteArray body = R"({"private":true,"permissions":{"pull":true,"push":false}})";
+                        s->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                            + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                    } else {
+                        s->write("HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\n\r\n{}");
+                    }
+                    buf->clear();
+                });
+                QObject::connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
+            }
+        });
+        cb::Settings s;
+        s.githubRepo = "me/backups";
+        s.githubToken = "ro-token";
+        s.githubApi = "http://127.0.0.1:" + std::to_string(server.serverPort());
+        std::vector<cb::Remote> out;
+        const cb::Outcome res = away([&] { return cb::githubTarget(s, true, nullptr)->verify(out); });
+        QVERIFY(!res.ok());
+        QVERIFY2(QString::fromStdString(res.error).contains(u"没有写入权限"_s), res.error.c_str());
+        QCOMPARE(putCount, 0); // never makes junk commits on GitHub
     }
 };
 
