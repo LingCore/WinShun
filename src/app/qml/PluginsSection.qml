@@ -567,6 +567,11 @@ SettingsSection {
 
                 width: parent.width
                 height: pluginTiles.height + cards.implicitHeight + (dropHint.visible ? dropHint.height + 8 : 0)
+                function layoutNow() {
+                    if (pluginTiles.visible)
+                        pluginTiles.forceLayout()
+                    cards.forceLayout()
+                }
 
                 TileFlow { // the plugins at a glance: a click opens one
                     id: pluginTiles

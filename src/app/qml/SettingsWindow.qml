@@ -1592,6 +1592,7 @@ Window {
                 return
             }
             plugins.expand(pluginId) // its settings are what was asked for
+            pluginGridY = 0
             layoutNow()
             revealRow(card)
             plugins.reveal(pluginId)
@@ -1617,29 +1618,23 @@ Window {
             return
         const targetTab = tab ?? 0
         const previousY = flick.contentY
+        const onTarget = !searching && currentPage === pluginsPage && currentTab === targetTab
         flick.stopScrolling()
         edgeGate.cancel()
         if (open) {
-            if (targetTab === 1)
-                galleryGridY = previousY
-            else
-                pluginGridY = previousY
+            if (targetTab === 1) galleryGridY = previousY; else pluginGridY = previousY
             flick.contentY = 0
-            if (visible && !searching && currentPage === pluginsPage && currentTab === targetTab) {
-                navHistory.updateScroll(previousY)
-                recordPlace(0)
-                edgeGate.noteSwitched(0)
-            }
+            if (onTarget) { navHistory.updateScroll(previousY); recordPlace(0); edgeGate.noteSwitched(0) }
             return
         }
         const savedY = targetTab === 1 ? galleryGridY : pluginGridY
-        if (visible && !searching && currentPage === pluginsPage && currentTab === targetTab) {
-            navHistory.updateScroll(previousY)
-            recordPlace(savedY)
-            edgeGate.noteSwitched(0)
-        }
-        layoutNow()
-        Qt.callLater(() => flick.contentY = Math.max(0, Math.min(savedY, flick.contentHeight - flick.height)))
+        if (onTarget) { navHistory.updateScroll(previousY); recordPlace(savedY); edgeGate.noteSwitched(0) }
+        Qt.callLater(() => {
+            if (searching || currentPage !== pluginsPage || currentTab !== targetTab || pluginDetailActive) return
+            layoutNow()
+            flick.contentY = Math.max(0, Math.min(savedY, flick.contentHeight - flick.height))
+            navHistory.updateScroll(flick.contentY)
+        })
     }
     function showPluginLibrary(pluginId) {
         pageItem(pluginsPage)?.parts.pluginGallerySection?.closeDetail()

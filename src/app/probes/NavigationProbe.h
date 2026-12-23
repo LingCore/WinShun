@@ -14,6 +14,10 @@ bool checkApproximateNote(QQmlEngine* engine, const QDir& output);
 // The 插件库 tab with only the offline setup's list (--plugin-offline-gallery
 // --offline-library <folder>), and each plugin of it installed from its package.
 bool checkPluginOfflineGallery(QQuickWindow* window, SettingsEditor* editor, const QDir& output, const QString& library);
+// Opening a plugin's card from a scrolled 插件库 or 已安装 grid and going back
+// (via 返回插件库 / 全部插件 or navigateBack) returns to the previous scroll
+// position (--plugin-detail-scroll, GitHub #830).
+bool checkPluginDetailScroll(QQuickWindow* window, SettingsEditor* editor, const QDir& output);
 // Production QML/controller checks on isolated data and non-activating,
 // offscreen windows. No global key injection or clipboard writes.
 bool checkNavigationWorkflows(QQmlEngine* engine, const QDir& output);

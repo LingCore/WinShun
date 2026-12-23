@@ -142,6 +142,27 @@ Item {
             made.flash()
     }
 
+    // Lays out the row's body and content columns now rather than waiting for
+    // the next frame, so SettingsWindow.layoutNow() sees the updated height
+    // immediately after a body switches between a detail card and a tile grid.
+    function layoutNow() {
+        if (bodyColumn.visible) {
+            for (let i = 0; i < bodyColumn.children.length; ++i) {
+                const child = bodyColumn.children[i]
+                if (!child || !child.visible)
+                    continue
+                if (child.layoutNow)
+                    child.layoutNow()
+                else if (child.forceLayout)
+                    child.forceLayout()
+                else if (child.item && child.item.forceLayout)
+                    child.item.forceLayout()
+            }
+            bodyColumn.forceLayout()
+        }
+        content.forceLayout()
+    }
+
     // The parts few rows ever show, made the first time one is needed and
     // then kept; by their files' names, as an inline Component would be one
     // more object in every row (see Glyph.qml).

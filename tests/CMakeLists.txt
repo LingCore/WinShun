@@ -214,6 +214,7 @@ winshun_app_test(tst_onboarding 90 --probe-runtime --onboarding-probe fresh --re
 
 # The settings search finds, without their pages, what the pages have (GitHub #807); the last few pages stay, no more.
 winshun_app_test(tst_settingssearch 90 --probe-runtime --settings-search-check --renderer d3d11)
+winshun_app_test(tst_plugindetailscroll 90 --preview-settings --plugin-detail-scroll --renderer d3d11)
 
 # When a portable copy offers to update the index service it installed (GitHub #243).
 winshun_test(tst_serviceupdate INCLUDES app)

@@ -59,6 +59,11 @@ Column {
     // Lays out the rows now rather than before the next frame, for a
     // position to be read right after they changed.
     function layoutNow() {
+        for (let i = 0; i < card.children.length; ++i) {
+            const child = card.children[i]
+            if (child && child.visible && child.layoutNow)
+                child.layoutNow()
+        }
         card.forceLayout()
         section.forceLayout()
     }

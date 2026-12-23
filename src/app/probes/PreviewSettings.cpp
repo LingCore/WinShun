@@ -1057,7 +1057,7 @@ int runSettings(const QStringList& args)
         editor->userApps()->setCatalog(previewApps);
     }
     editor->plugins()->setLocale(settings.language == u"system" ? u"zh"_s : settings.language);
-    if (!args.contains(u"--plugin-offline-gallery"_s))
+    if (!args.contains(u"--plugin-offline-gallery"_s) && !args.contains(u"--plugin-detail-scroll"_s))
         editor->plugins()->loadPreview(); // a plugin::Host would start WinShunPluginHost.exe: made-up cards instead
     editor->setMcpStatus(u"已连接：Claude Desktop（12 次调用）"_s);
     if (!args.contains(u"--no-cli-tally"_s)) // (the row's text before any run)
@@ -1229,6 +1229,8 @@ int runSettings(const QStringList& args)
         return finish(window, checkNavigationSettings(window, editor, out));
     if (args.contains(u"--plugin-offline-gallery"_s))
         return finish(window, checkPluginOfflineGallery(window, editor, out, valueAfter(args, u"--offline-library")));
+    if (args.contains(u"--plugin-detail-scroll"_s)) // returning from a plugin card keeps the grid scroll position (GitHub #830)
+        return finish(window, checkPluginDetailScroll(window, editor, out));
     if (args.contains(u"--dialog-rule-settings"_s)) // + --fixture tests\fixtures\wpf-file-window.ps1
         return finish(window, checkDialogRuleSettings(window, editor, out, valueAfter(args, u"--fixture")));
     if (args.contains(u"--donate-place"_s)) // the 捐赠 button to the 拾穗计划 page and back (GitHub #402)
