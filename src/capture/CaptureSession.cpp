@@ -31,11 +31,17 @@ void CaptureScreen::setGeometry(const QRect& rect, qreal dpr, QSize logicalWindo
     const qreal scaleY = 1.0 / bufferScale(logicalWindow.height(), dpr);
     if (rect == m_rect && dpr == m_dpr && scaleX == m_scaleX && scaleY == m_scaleY)
         return;
+    const QRect beforeToolbar = toolbarBounds();
+    const QRect beforeAnnotation = annotationArea();
     m_rect = rect;
     m_dpr = dpr;
     m_scaleX = scaleX;
     m_scaleY = scaleY;
     emit geometryChanged();
+    if (toolbarBounds() != beforeToolbar)
+        emit toolbarBoundsChanged();
+    if (annotationArea() != beforeAnnotation)
+        emit changed();
 }
 
 void CaptureScreen::setWorkArea(const QRect& rect)

@@ -123,7 +123,13 @@ public:
     };
     void readTable(const QImage& image, double dpr, std::function<void(TableResult)> done);
     void retry(); // continue the original picture after an OCR package is installed
-    void discardPending() { m_pendingImage = {}; }
+    void discardPending()
+    {
+        if (!m_pendingImage.isNull()) {
+            m_pendingImage = {};
+            emit changed();
+        }
+    }
     bool needsPackage() const { return !m_pendingImage.isNull(); }
     bool unsure() const { return m_unsure; }
     bool textUnsure() const { return m_textUnsure; } // the same of readText()'s and readTable()'s words, as `done` is called

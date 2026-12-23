@@ -869,6 +869,14 @@ private slots:
         QVERIFY(!rig.editor.model()->modified());
         QCOMPARE(rig.editor.notice(), u"已放弃修改 · Ctrl+Z 恢复"_s);
         QVERIFY(notice.count() >= 1);
+        // ocrAvailable notifies QML when OCR becomes available after the editor window was created.
+        QSignalSpy ocrSpy(&rig.editor, &CaptureEditor::ocrAvailableChanged);
+        QVERIFY(!rig.editor.ocrAvailable());
+        rig.editor.setOcrAvailable(true);
+        QVERIFY(rig.editor.ocrAvailable());
+        QCOMPARE(ocrSpy.count(), 1);
+        rig.editor.setOcrAvailable(true);
+        QCOMPARE(ocrSpy.count(), 1);
         // Ctrl+Z gives them back.
         QVERIFY(rig.editor.keyPressed(Qt::Key_Z, Qt::ControlModifier));
         QCOMPARE(rig.editor.model()->document().items.size(), qsizetype(3));

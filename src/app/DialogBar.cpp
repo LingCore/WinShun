@@ -788,8 +788,11 @@ void DialogBar::setStateFile(const QString& file)
     m_stateFile = file;
     const ini::Store& state = ini::Store::of(m_stateFile);
     m_favoriteChoice = state.value(u"DialogBar/FavoriteGroup"_s).toString();
+    const QString beforeRecent = m_recentGroup;
     m_recentGroup = state.value(u"DialogBar/RecentTab"_s).toString() == u"files" ? u"files"_s : QString();
     rebuildFavoriteGroups();
+    if (m_recentGroup != beforeRecent)
+        emit recentGroupChanged();
 }
 
 void DialogBar::setHover(bool on)

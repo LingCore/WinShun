@@ -2772,8 +2772,10 @@ void CaptureApp::togglePresenter()
 capture::CaptureEditor* CaptureApp::editor()
 {
     ensureUiFonts();
-    if (m_editor)
+    if (m_editor) {
+        m_editor->setOcrAvailable(capture::CaptureOcr::available());
         return m_editor.get();
+    }
     auto editor = std::make_unique<capture::CaptureEditor>();
     capture::CaptureEditor::Hooks hooks;
     hooks.project = [this](qint64 id) {

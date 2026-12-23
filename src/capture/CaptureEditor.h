@@ -51,7 +51,7 @@ class CaptureEditor : public QObject {
     Q_PROPERTY(QString copyText READ copyText NOTIFY openChanged FINAL)
     // Short display name of the original image file when opened from a writable file (#427); empty otherwise.
     Q_PROPERTY(QString sourceFileName READ sourceFileName NOTIFY openChanged FINAL)
-    Q_PROPERTY(bool ocrAvailable READ ocrAvailable CONSTANT FINAL)
+    Q_PROPERTY(bool ocrAvailable READ ocrAvailable NOTIFY ocrAvailableChanged FINAL)
     // 挂到晾衣绳 has a button here: the line is on, and the picture is not one lent by a plugin.
     Q_PROPERTY(bool hangable READ hangable NOTIFY hangableChanged FINAL)
     // 加入拼图 has a button here (#802): the picture is not one lent by a plugin.
@@ -208,7 +208,7 @@ public:
     ~CaptureEditor() override;
 
     void setHooks(Hooks hooks);
-    void setOcrAvailable(bool available) { m_ocrAvailable = available; }
+    void setOcrAvailable(bool available);
     void setLineAvailable(bool available);
     // The window EditWindow.qml made; its size, scale and screen are followed.
     void attach(QQuickWindow* window);
@@ -362,6 +362,7 @@ public:
 
 signals:
     void openChanged();
+    void ocrAvailableChanged();
     void hangableChanged();
     void layoutChanged();
     void keysChanged();

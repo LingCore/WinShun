@@ -219,15 +219,33 @@ private slots:
         QCOMPARE(subtractTaskbar(screen, QRect(400, 400, 200, 48)), screen); // floating in the middle
 
         CaptureScreen cs(0);
+        // Capture::buildOverlays instantiates CaptureOverlay.qml before calling
+        // setGeometry(): QML binds toolbarBounds and annotationArea while m_rect
+        // is still empty, so setGeometry() must notify both when the size arrives.
+        QSignalSpy spy(&cs, &CaptureScreen::toolbarBoundsChanged);
+        QSignalSpy areaSpy(&cs, &CaptureScreen::changed);
+        QCOMPARE(cs.toolbarBounds(), QRect(0, 0, 0, 0));
+        QCOMPARE(cs.annotationArea(), QRect(0, 0, 0, 0));
         cs.setGeometry(screen, 1.0, screen.size());
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(areaSpy.count(), 1);
         QCOMPARE(cs.toolbarBounds(), screen);
+        QCOMPARE(cs.annotationArea(), screen);
+        // Moving the monitor origin without changing its size keeps bounds() the same.
+        cs.setGeometry(screen.translated(1920, 0), 1.0, screen.size());
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(areaSpy.count(), 1);
+        QCOMPARE(cs.toolbarBounds(), screen);
+        cs.setGeometry(screen, 1.0, screen.size());
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(areaSpy.count(), 1);
 
         // Selection near the bottom: normally the toolbar fits below it, in the taskbar band.
         const QRect nearBottom(200, 700, 600, 260); // bottom = 960
         const QPointF normal = cs.placeToolbar(nearBottom, 300, 90);
         QCOMPARE(normal.y(), 968.0); // 960 + 8 gap, reaches 1058 (would sit under a 60 px taskbar at y=1020)
 
-        QSignalSpy spy(&cs, &CaptureScreen::toolbarBoundsChanged);
+        spy.clear();
         cs.setToolbarBounds(subtractTaskbar(screen, QRect(0, 1020, 1920, 60)));
         QCOMPARE(spy.count(), 1);
         QCOMPARE(cs.toolbarBounds(), QRect(0, 0, 1920, 1020));
@@ -245,6 +263,12 @@ private slots:
         QCOMPARE(spy.count(), 2);
         QCOMPARE(cs.toolbarBounds(), screen);
         QCOMPARE(cs.placeToolbar(nearBottom, 300, 90), normal);
+
+        // Monitor resolution change also notifies toolbarBounds listeners.
+        const QRect bigger(0, 0, 2560, 1440);
+        cs.setGeometry(bigger, 1.0, bigger.size());
+        QCOMPARE(spy.count(), 3);
+        QCOMPARE(cs.toolbarBounds(), bigger);
     }
 };
 

@@ -1581,8 +1581,10 @@ void Launcher::onDriveResults(quint64 id, const SearchResults& results)
         for (qsizetype i = 0; i < fresh.size(); ++i)
             m_results.insert(at + static_cast<int>(i), fresh[i]);
     }
-    if (hadNoLocal)
+    if (hadNoLocal) {
         emit betterFirstRow();
+        emit statusChanged();
+    }
 }
 
 void Launcher::onDriveProgress(quint64 id, int seen, bool finished, int unlisted, bool incomplete)

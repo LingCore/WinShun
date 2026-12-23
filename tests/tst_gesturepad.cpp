@@ -73,6 +73,15 @@ private slots:
     void aWideVIsRecordedAsDownAndUp()
     {
         PadReader reader;
+        QSignalSpy dprChanged(&reader, &PadReader::dprChanged);
+        reader.begin(0, 0, 1.5);
+        QCOMPARE(reader.dpr(), 1.5);
+        QCOMPARE(dprChanged.count(), 1);
+        reader.begin(0, 0, 1.0);
+        QCOMPARE(reader.dpr(), 1.0);
+        QCOMPARE(dprChanged.count(), 2);
+        reader.begin(0, 0, 1.0);
+        QCOMPARE(dprChanged.count(), 2);
         reader.begin(100, 100, 1);
         for (int i = 1; i <= 100; ++i)
             reader.add(100 + 3.4 * i, 100 + 4 * std::min(i, 100 - i));

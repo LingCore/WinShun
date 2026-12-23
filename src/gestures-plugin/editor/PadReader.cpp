@@ -198,7 +198,9 @@ QString PadReader::arrows() const
 
 void PadReader::begin(double x, double y, double dpr)
 {
-    m_dpr = dpr > 0 ? dpr : 1.0;
+    const double nextDpr = dpr > 0 ? dpr : 1.0;
+    const bool dprChangedNow = !qFuzzyCompare(m_dpr, nextDpr);
+    m_dpr = nextDpr;
     m_primaryButton = gestures::MouseButton::Right;
     m_chordButton = gestures::MouseButton::Any;
     m_chordStroke.clear();
@@ -207,6 +209,8 @@ void PadReader::begin(double x, double y, double dpr)
     m_winHeld = false;
     m_recognizer.reset(static_cast<int>(std::lround(x * m_dpr)), static_cast<int>(std::lround(y * m_dpr)),
         static_cast<int>(std::lround(kStrokeLogical * m_dpr)));
+    if (dprChangedNow)
+        emit dprChanged();
     emit changed();
 }
 

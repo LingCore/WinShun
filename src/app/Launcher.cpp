@@ -1107,6 +1107,7 @@ void Launcher::setMaxRows(int rows)
         return;
     m_maxRows = rows;
     emit resultOptionsChanged();
+    emit statusChanged();
 }
 
 void Launcher::setScopeButton(bool on)

@@ -342,6 +342,12 @@ QString CaptureEditor::sizeText() const
     return size.isEmpty() ? QString() : tr("%1 × %2").arg(size.width()).arg(size.height());
 }
 
+void CaptureEditor::setOcrAvailable(bool available)
+{
+    if (std::exchange(m_ocrAvailable, available) != available)
+        emit ocrAvailableChanged();
+}
+
 void CaptureEditor::setLineAvailable(bool available)
 {
     if (std::exchange(m_lineAvailable, available) != available)
@@ -544,10 +550,13 @@ bool CaptureEditor::begin(annot::Project project, Origin origin)
     m_originDev = QPoint(0, 0);
     m_pressed = m_panning = m_space = false;
     m_wheelZoom = 0;
+    const bool hadNotice = !m_notice.isEmpty();
     m_notice.clear();
     m_noticeTimer.stop();
     setCursor(Qt::ArrowCursor);
     emit openChanged();
+    if (hadNotice)
+        emit noticeChanged();
     emit sizeTextChanged();
     present();
     return true;

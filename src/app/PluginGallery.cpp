@@ -349,6 +349,7 @@ void PluginGallery::setHidden(const QString& id, bool hidden)
 
 void PluginGallery::setUpdates(PluginUpdates* updates)
 {
+    const bool beforeAuto = automaticUpdates();
     if (m_updates)
         disconnect(m_updates, nullptr, this, nullptr);
     m_updates = updates;
@@ -359,6 +360,8 @@ void PluginGallery::setUpdates(PluginUpdates* updates)
         connect(updates, &PluginUpdates::automaticChanged, this, &PluginGallery::stateChanged);
     }
     rebuild(); // (also announces updateCount)
+    if (automaticUpdates() != beforeAuto)
+        emit stateChanged();
 }
 
 int PluginGallery::updateCount() const

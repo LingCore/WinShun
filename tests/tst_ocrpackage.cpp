@@ -144,7 +144,13 @@ int readComponent(const QString& root)
     reader.setupRecognition();
     if (setup.count() != 1)
         return 4;
+    QSignalSpy ocrChanged(&reader, &ws::capture::CaptureOcr::changed);
     reader.discardPending();
+    if (ocrChanged.count() != 1)
+        return 14;
+    reader.discardPending();
+    if (ocrChanged.count() != 1)
+        return 15;
     reader.retry();
     if (reader.needsPackage() || reader.busy())
         return 5;
