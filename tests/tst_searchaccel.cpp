@@ -216,6 +216,38 @@ private slots:
             static_cast<std::uint8_t>(SearchAccel::kLazyEntries | SearchAccel::kLazyExt | SearchAccel::kLazyNames));
     }
 
+    void searchAccelEntriesAcrossSlicesAndChunks()
+    {
+        // The lazy EntryId CSR is built in 16,384-slot slices.  Keep matches
+        // on both slice and 64K chunk boundaries so the direct EntryScan
+        // second pass cannot silently skip a boundary or use the wrong chunk.
+        FileIndex index;
+        const EntryId root = index.addRoot("C:");
+        std::vector<EntryId> expected;
+        for (std::size_t i = 1; i <= 70000; ++i) {
+            const bool boundary = i == 1 || i == 16384 || i == 32768 || i == 65536 || i == 69999;
+            const std::string name = boundary ? "boundary.txt" : "filler_" + std::to_string(i) + ".txt";
+            const EntryId id = index.add(root, name, 0);
+            if (boundary)
+                expected.push_back(id);
+        }
+
+        WorkerPool pool(4);
+        QVERIFY(ws::warmSearchAccel(index, pool));
+        const auto out = searchNames(index, NameMatcher(ws::parseQuery(u"boundary.txt"_s)), {.limit = 100}, pool, {});
+        QVERIFY(!out.cancelled);
+        QCOMPARE(out.totalMatches, expected.size());
+        QCOMPARE(out.hits.size(), expected.size());
+
+        std::vector<EntryId> actual;
+        actual.reserve(out.hits.size());
+        for (const auto& hit : out.hits)
+            actual.push_back(hit.id);
+        std::sort(actual.begin(), actual.end());
+        std::sort(expected.begin(), expected.end());
+        QCOMPARE(actual, expected);
+    }
+
     void searchAccelLazyAfterLiveMutations()
     {
         // Regression test: live mutations (new names appended to the active name
