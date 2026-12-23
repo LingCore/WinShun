@@ -137,6 +137,17 @@ winshun_test(tst_modelview
                 WS_MODELS_MANIFEST="${CMAKE_BINARY_DIR}/generated/winshun.models.json"
     DEPENDS tst_modelview_app WinShunModels)
 
+# winshun.media: MP4/hvcC/LPCM/WAV container probe, plugin manifest, and
+# isolated FFmpeg fallback decoding (Sony 10-bit 4:2:2 HEVC + LPCM MP4, 32-bit float WAV, damaged files).
+winshun_test(tst_mediapreview
+    SOURCES app/MediaProbe.cpp app/MediaProbe.h app/MediaDecoderClient.cpp app/MediaDecoderClient.h
+    INCLUDES app plugins-common
+    LIBRARIES wsplugin Qt6::Gui
+    DEFINITIONS WS_MEDIA_MANIFEST="${CMAKE_BINARY_DIR}/generated/winshun.media.json"
+                WS_MEDIA_HELPER_EXE="$<TARGET_FILE:WinShunMediaDecode>"
+    DEPENDS WinShunMediaDecode
+    PROPERTIES TIMEOUT 90)
+
 winshun_test(tst_ocrsearch
     LIBRARIES wsocrsearch wsplugin miniz
     DEFINITIONS WINSHUN_OCR_MANIFEST="${CMAKE_BINARY_DIR}/generated/winshun.ocr-search.json" WINSHUN_OCR_APP_DIR="${ocr_app_dir}"

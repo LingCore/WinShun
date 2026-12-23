@@ -1,11 +1,16 @@
 #include "VideoView.h"
 
+#include "DiagnosticLog.h"
+#include "MediaDecoderClient.h"
+#include "MediaProbe.h"
+
+#include <QFileInfo>
+#include <QJsonObject>
 #include <QMetaObject>
 #include <QMutex>
 #include <QQuickWindow>
 #include <QSGSimpleTextureNode>
 #include <QSGTexture>
-
 
 #include <d3d11_4.h>
 #include <mfapi.h>
@@ -19,6 +24,7 @@
 #undef GetCurrentTime // windows.h's old macro for GetTickCount; IMFMediaEngine has one of its own
 
 using Microsoft::WRL::ComPtr;
+using namespace Qt::StringLiterals;
 
 namespace ws {
 
@@ -28,6 +34,9 @@ namespace {
 double s_volume = 1.0;
 bool s_muted = false;
 
+std::function<QString()> s_fallbackDecoder;
+std::function<void()> s_pluginOpener;
+
 constexpr QSize kLargestFrame(3840, 2160);
 
 // The picture's node: the frame's texture, replaced with each frame, its own.
@@ -35,6 +44,29 @@ class FrameNode final : public QSGSimpleTextureNode {
 public:
     ~FrameNode() override { delete texture(); }
 };
+
+QString fallbackProgramPath()
+{
+    if (!s_fallbackDecoder)
+        return {};
+    const QString exe = s_fallbackDecoder();
+    if (exe.isEmpty())
+        return {};
+    const QFileInfo info(exe);
+    return (info.exists() && info.isFile()) ? exe : QString();
+}
+
+media::ProbeInfo safeProbeLocal(const QString& path)
+{
+    if (path.isEmpty() || path.startsWith(u"\\\\") || path.startsWith(u"//"))
+        return {};
+    return media::probeFile(path);
+}
+
+QString suffixOf(const QString& path)
+{
+    return QFileInfo(path).suffix().toLower();
+}
 
 } // namespace
 
@@ -114,7 +146,7 @@ VideoView::~VideoView()
     close();
 }
 
-bool VideoView::available()
+bool VideoView::mediaFoundationAvailable()
 {
     // Windows N editions have no Media Foundation without the Media Feature
     // Pack: mfplat.dll is loaded only when used (delay-loaded), so asked first.
@@ -127,15 +159,44 @@ bool VideoView::available()
     return ok;
 }
 
+bool VideoView::hasFallbackDecoder()
+{
+    return !fallbackProgramPath().isEmpty();
+}
+
+bool VideoView::available()
+{
+    return mediaFoundationAvailable() || hasFallbackDecoder();
+}
+
+void VideoView::setFallbackDecoder(std::function<QString()> program)
+{
+    s_fallbackDecoder = std::move(program);
+}
+
+void VideoView::setPluginOpener(std::function<void()> openPlugin)
+{
+    s_pluginOpener = std::move(openPlugin);
+}
+
 void VideoView::setSource(const QString& source)
 {
     if (source == m_source)
         return;
     close();
+    clearError();
     m_source = source;
     setStatus(Empty);
     emit sourceChanged();
     updateActive();
+}
+
+void VideoView::setAudioOnly(bool audioOnly)
+{
+    if (audioOnly == m_audioOnly)
+        return;
+    m_audioOnly = audioOnly;
+    emit audioOnlyChanged();
 }
 
 double VideoView::volume() const
@@ -151,6 +212,8 @@ void VideoView::setVolume(double volume)
     s_volume = volume;
     if (m_engine)
         m_engine->SetVolume(volume);
+    if (m_fallback)
+        m_fallback->setVolume(volume);
     emit volumeChanged();
 }
 
@@ -166,6 +229,8 @@ void VideoView::setMuted(bool muted)
     s_muted = muted;
     if (m_engine)
         m_engine->SetMuted(muted);
+    if (m_fallback)
+        m_fallback->setMuted(muted);
     emit mutedChanged();
 }
 
@@ -183,6 +248,14 @@ QRectF VideoView::videoRect() const
 
 void VideoView::togglePlay()
 {
+    if (m_fallback) {
+        if (m_ended) {
+            m_fallback->setPlaying(true);
+        } else {
+            m_fallback->setPlaying(!m_playing);
+        }
+        return;
+    }
     if (!m_engine) {
         updateActive();
         return;
@@ -200,15 +273,29 @@ void VideoView::togglePlay()
 
 void VideoView::seek(double seconds)
 {
+    seconds = std::max(0.0, m_duration > 0 ? std::min(seconds, m_duration) : seconds);
+    if (m_fallback) {
+        m_fallback->seek(seconds);
+        if (m_position != seconds) {
+            m_position = seconds;
+            emit positionChanged();
+        }
+        return;
+    }
     if (!m_engine)
         return;
-    seconds = std::max(0.0, m_duration > 0 ? std::min(seconds, m_duration) : seconds);
     m_seeking = true;
     m_engine->SetCurrentTime(seconds);
     if (m_position != seconds) {
         m_position = seconds;
         emit positionChanged();
     }
+}
+
+void VideoView::openMediaPlugin()
+{
+    if (s_pluginOpener)
+        s_pluginOpener();
 }
 
 void VideoView::setStatus(Status status)
@@ -219,15 +306,27 @@ void VideoView::setStatus(Status status)
     emit statusChanged();
 }
 
+void VideoView::clearError()
+{
+    if (m_errorDetail.isEmpty() && !m_canInstallPlugin && !m_canExportDiagnostics)
+        return;
+    m_errorDetail.clear();
+    m_canInstallPlugin = false;
+    m_canExportDiagnostics = false;
+    emit errorChanged();
+}
+
 void VideoView::updateActive()
 {
     const bool wanted = !m_source.isEmpty() && isVisible() && window() && window()->isVisible();
-    if (wanted && !m_engine && m_status != Failed) {
+    const bool active = m_engine || m_fallback;
+    if (wanted && !active && m_status != Failed) {
         if (!open()) {
             close();
-            setStatus(Failed);
+            if (m_status != Failed)
+                failPlayback(u"open"_s, 0, 0, {}, false);
         }
-    } else if (!wanted && m_engine) {
+    } else if (!wanted && active) {
         close();
         setStatus(Empty);
     }
@@ -235,10 +334,39 @@ void VideoView::updateActive()
 
 bool VideoView::open()
 {
-    if (!available()) {
-        qWarning("WinShun: video preview: Windows has no Media Foundation here");
-        return false;
+    clearError();
+    // If the media preview plugin is installed, route formats that Windows Media
+    // Foundation either refuses or silently drops audio on (Sony XAVC HS 10-bit
+    // 4:2:2 HEVC and LPCM-in-MP4, or MXF/FLV) straight to the plugin decoder.
+    if (hasFallbackDecoder()) {
+        const QString ext = suffixOf(m_source);
+        const media::ProbeInfo probe = safeProbeLocal(m_source);
+        const bool preferPlugin = !mediaFoundationAvailable()
+            || ext == u"mxf" || ext == u"flv"
+            || probe.isLpcmInMp4()
+            || (probe.isHevc() && probe.isHighBitOr422());
+        if (preferPlugin) {
+            if (openFallback(u"direct"_s, 0, 0))
+                return true;
+            if (!mediaFoundationAvailable())
+                return false;
+        }
     }
+
+    if (mediaFoundationAvailable()) {
+        if (openMediaFoundation())
+            return true;
+    }
+
+    if (hasFallbackDecoder()) {
+        if (openFallback(u"mf-init"_s, 0, 0))
+            return true;
+    }
+    return false;
+}
+
+bool VideoView::openMediaFoundation()
+{
     // A device of our own for the engine (decoding, and scaling the frames);
     // used from its threads and this one, so guarded.
     constexpr UINT flags = D3D11_CREATE_DEVICE_VIDEO_SUPPORT | D3D11_CREATE_DEVICE_BGRA_SUPPORT;
@@ -289,7 +417,181 @@ bool VideoView::open()
     return true;
 }
 
-void VideoView::close()
+bool VideoView::openFallback(const QString& reasonStage, unsigned mfCode, unsigned long mfHr)
+{
+    const QString helperExe = fallbackProgramPath();
+    if (helperExe.isEmpty())
+        return false;
+
+    closeMediaFoundation();
+    closeFallback();
+    ++m_generation;
+    const quint64 generation = m_generation;
+
+    auto client = std::make_unique<MediaDecoderClient>();
+    MediaDecoderClient::Callbacks cb;
+    cb.onReady = [this, generation](const MediaDecoderClient::ReadyInfo& info) {
+        QMetaObject::invokeMethod(this, [this, generation, info] {
+            if (generation != m_generation || !m_fallback)
+                return;
+            if (std::isfinite(info.duration) && info.duration > 0 && info.duration != m_duration) {
+                m_duration = info.duration;
+                emit durationChanged();
+            }
+            if (info.hasVideo && info.width > 0 && info.height > 0) {
+                const QSizeF sz(info.width, info.height);
+                if (sz != m_videoSize) {
+                    m_videoSize = sz;
+                    emit videoSizeChanged();
+                    emit videoRectChanged();
+                }
+            }
+            setStatus(Ready);
+        }, Qt::QueuedConnection);
+    };
+    cb.onFrame = [this, generation](QImage frame, double) {
+        QMetaObject::invokeMethod(this, [this, generation, frame = std::move(frame)]() mutable {
+            if (generation != m_generation || !m_fallback)
+                return;
+            const bool first = m_frame.isNull();
+            m_frame = std::move(frame);
+            m_frameNew = true;
+            update();
+            if (first)
+                emit hasFrameChanged();
+        }, Qt::QueuedConnection);
+    };
+    cb.onState = [this, generation](bool playing, bool ended, double pos) {
+        QMetaObject::invokeMethod(this, [this, generation, playing, ended, pos] {
+            if (generation != m_generation || !m_fallback)
+                return;
+            if (playing != m_playing || ended != m_ended) {
+                m_playing = playing;
+                m_ended = ended;
+                emit playingChanged();
+            }
+            if (std::isfinite(pos) && std::abs(pos - m_position) >= 0.02) {
+                m_position = pos;
+                emit positionChanged();
+            }
+        }, Qt::QueuedConnection);
+    };
+    cb.onError = [this, generation](const QString& stage, int code, const QString& detail) {
+        QMetaObject::invokeMethod(this, [this, generation, stage, code, detail] {
+            if (generation != m_generation || !m_fallback)
+                return;
+            closeFallback();
+            failPlayback(u"fallback:"_s + stage, static_cast<unsigned>(code), 0, detail, true);
+        }, Qt::QueuedConnection);
+    };
+
+    QString launchErr;
+    if (!client->start(helperExe, m_source, desiredViewportPixels(), s_volume, s_muted, std::move(cb), &launchErr)) {
+        qWarning("WinShun: media fallback decoder failed to start (%s)", qPrintable(launchErr));
+        failPlayback(u"fallback:launch"_s, 0, 0, launchErr, true);
+        return false;
+    }
+
+    QJsonObject ev {
+        {u"ext"_s, suffixOf(m_source)},
+        {u"reason"_s, reasonStage},
+        {u"audio_only"_s, m_audioOnly},
+    };
+    if (mfCode != 0)
+        ev[u"mf_code"_s] = static_cast<int>(mfCode);
+    if (mfHr != 0)
+        ev[u"mf_hr"_s] = u"0x%1"_s.arg(mfHr, 8, 16, u'0');
+    diagnostics::record(u"video-preview-fallback"_s, ev);
+
+    m_fallback = std::move(client);
+    setStatus(Loading);
+    return true;
+}
+
+void VideoView::failPlayback(const QString& stage, unsigned code, unsigned long hr, const QString& rawDetail, bool triedFallback)
+{
+    const media::ProbeInfo probe = safeProbeLocal(m_source);
+    const QString ext = suffixOf(m_source);
+    const QString summary = probe.codecSummary();
+    const bool pluginPresent = hasFallbackDecoder();
+
+    qWarning("WinShun: %s preview failed (stage=%s, ext=%s, code=%u, hr=0x%08lx, codec=%s, plugin=%d)",
+        m_audioOnly ? "audio" : "video",
+        qPrintable(stage), qPrintable(ext), code, hr, qPrintable(summary), pluginPresent ? 1 : 0);
+
+    QJsonObject ev {
+        {u"ext"_s, ext},
+        {u"audio_only"_s, m_audioOnly},
+        {u"stage"_s, stage},
+        {u"code"_s, static_cast<qint64>(code)},
+        {u"plugin_installed"_s, pluginPresent},
+        {u"tried_fallback"_s, triedFallback},
+    };
+    if (hr != 0)
+        ev[u"hr"_s] = u"0x%1"_s.arg(hr, 8, 16, u'0');
+    if (!probe.container.isEmpty())
+        ev[u"container"_s] = probe.container;
+    if (!probe.brand.isEmpty())
+        ev[u"brand"_s] = probe.brand;
+    if (!probe.videoCodec.isEmpty())
+        ev[u"video_codec"_s] = probe.videoCodec;
+    if (probe.bitDepth > 0)
+        ev[u"bit_depth"_s] = probe.bitDepth;
+    if (probe.chromaFormat > 0)
+        ev[u"chroma"_s] = probe.chromaLabel();
+    if (!probe.audioCodec.isEmpty())
+        ev[u"audio_codec"_s] = probe.audioCodec;
+    if (!rawDetail.isEmpty())
+        ev[u"detail"_s] = rawDetail;
+    diagnostics::record(u"video-preview-failed"_s, ev);
+
+    QString message;
+    bool offerPlugin = false;
+    bool offerDiag = false;
+
+    if (!triedFallback && !pluginPresent && s_pluginOpener) {
+        offerPlugin = true;
+        if (!summary.isEmpty() && !m_audioOnly) {
+            message = tr("系统解码器不支持这个视频（%1）。在「设置 › 插件 › 插件库」安装「媒体预览增强」插件即可预览。").arg(summary);
+        } else if (!summary.isEmpty() && m_audioOnly) {
+            message = tr("系统解码器不支持这个音频（%1）。在「设置 › 插件 › 插件库」安装「媒体预览增强」插件即可预览。").arg(summary);
+        } else if (m_audioOnly) {
+            message = tr("系统播不了这个音频：这台电脑缺少对应解码器，或文件已损坏。可安装「媒体预览增强」插件重试。");
+        } else {
+            message = tr("系统播不了这个视频：这台电脑缺少对应解码器（如 HEVC / 10-bit 4:2:2 / 相机原片），或文件已损坏。可安装「媒体预览增强」插件重试。");
+        }
+    } else if (triedFallback) {
+        offerDiag = true;
+        if (stage == u"fallback:runtime" || stage == u"fallback:launch") {
+            message = tr("媒体预览增强插件没能启动（%1），请重新安装该插件；若仍失败，请到「设置 › 常规 › 诊断日志」导出 WinShun-diagnostics.zip 发给开发者。")
+                .arg(stage);
+        } else if (!summary.isEmpty()) {
+            message = tr("播放不了这个文件（%1，阶段 %2）：文件可能已损坏或编码不受支持。异常问题请导出诊断日志发给开发者。")
+                .arg(summary, stage);
+        } else {
+            message = m_audioOnly
+                ? tr("播放不了这个音频（阶段 %1）：文件可能已损坏。异常问题请导出诊断日志发给开发者。").arg(stage)
+                : tr("播放不了这个视频（阶段 %1）：文件可能已损坏。异常问题请导出诊断日志发给开发者。").arg(stage);
+        }
+    } else {
+        offerDiag = (hr != 0);
+        if (!summary.isEmpty()) {
+            message = tr("系统解码器不支持这个文件（%1），或者文件已损坏。").arg(summary);
+        } else {
+            message = m_audioOnly
+                ? tr("播放不了这个音频：这台电脑没有它的解码器，或者文件已损坏")
+                : tr("播放不了这个视频：这台电脑没有它的解码器，或者文件已损坏");
+        }
+    }
+
+    m_errorDetail = message;
+    m_canInstallPlugin = offerPlugin;
+    m_canExportDiagnostics = offerDiag;
+    emit errorChanged();
+    setStatus(Failed);
+}
+
+void VideoView::closeMediaFoundation()
 {
     m_tick.stop();
     if (m_notify)
@@ -309,6 +611,21 @@ void VideoView::close()
     m_context.Reset();
     m_device.Reset();
     m_seeking = false;
+}
+
+void VideoView::closeFallback()
+{
+    if (m_fallback) {
+        m_fallback->stop();
+        m_fallback.reset();
+    }
+}
+
+void VideoView::close()
+{
+    ++m_generation;
+    closeMediaFoundation();
+    closeFallback();
     if (!m_frame.isNull()) {
         m_frame = {};
         update();
@@ -341,11 +658,14 @@ void VideoView::onEngineEvent(quint64 generation, DWORD event)
     case MF_MEDIA_ENGINE_EVENT_ERROR: {
         ComPtr<IMFMediaError> error;
         m_engine->GetError(&error);
-        qWarning("WinShun: video preview: Windows cannot play it (media engine error %u, 0x%08lx)",
-            error ? static_cast<unsigned>(error->GetErrorCode()) : 0u,
-            error ? static_cast<unsigned long>(error->GetExtendedErrorCode()) : 0ul);
+        const unsigned errCode = error ? static_cast<unsigned>(error->GetErrorCode()) : 0u;
+        const unsigned long extHr = error ? static_cast<unsigned long>(error->GetExtendedErrorCode()) : 0ul;
+        qWarning("WinShun: video preview: Windows cannot play it (media engine error %u, 0x%08lx)", errCode, extHr);
+        closeMediaFoundation();
+        if (hasFallbackDecoder() && openFallback(u"mf-error"_s, errCode, extHr))
+            return;
         close();
-        setStatus(Failed);
+        failPlayback(u"mf"_s, errCode, extHr, {}, false);
         return;
     }
     case MF_MEDIA_ENGINE_EVENT_CANPLAY:
@@ -420,6 +740,14 @@ QSize VideoView::frameSize() const
     const qreal dpr = window() ? window()->effectiveDevicePixelRatio() : 1.0;
     const QSizeF shown = videoRect().size() * dpr;
     return QSize(qRound(shown.width()), qRound(shown.height())).boundedTo(kLargestFrame);
+}
+
+QSize VideoView::desiredViewportPixels() const
+{
+    const qreal dpr = window() ? window()->effectiveDevicePixelRatio() : 1.0;
+    const int w = width() > 0 ? qRound(width() * dpr) : 960;
+    const int h = height() > 0 ? qRound(height() * dpr) : 540;
+    return QSize(std::clamp(w, 64, kLargestFrame.width()), std::clamp(h, 64, kLargestFrame.height()));
 }
 
 bool VideoView::transferFrame()
@@ -514,6 +842,8 @@ void VideoView::geometryChange(const QRectF& now, const QRectF& before)
     QQuickItem::geometryChange(now, before);
     if (now.size() != before.size()) {
         emit videoRectChanged();
+        if (m_fallback)
+            m_fallback->setTargetSize(desiredViewportPixels());
         update();
     }
 }

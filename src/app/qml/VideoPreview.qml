@@ -50,6 +50,7 @@ Item {
             objectName: "previewVideo"
             anchors.fill: parent
             anchors.margins: 8
+            audioOnly: root.audio
             source: root.shown ? root.preview.source : ""
         }
         // A sound: its cover, or a note on a plain tile, and its title, artist and album.
@@ -115,16 +116,53 @@ Item {
                 }
             }
         }
-        Text {
+        Column {
+            id: failedBox
+            objectName: "previewVideoFailed"
             anchors.centerIn: parent
-            width: parent.width - 32
+            width: Math.min(parent.width - 32, 460)
+            spacing: 12
             visible: video.status === VideoView.Failed
-            text: root.audio ? qsTr("播放不了这个音频：这台电脑没有它的解码器，或者文件已损坏")
-                             : qsTr("播放不了这个视频：这台电脑没有它的解码器，或者文件已损坏")
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.Wrap
-            color: Theme.faint
-            font.pixelSize: Theme.uiBody
+            Accessible.role: Accessible.Grouping
+
+            Text {
+                width: parent.width
+                text: video.errorDetail.length > 0
+                    ? video.errorDetail
+                    : (root.audio ? qsTr("播放不了这个音频：这台电脑没有它的解码器，或者文件已损坏")
+                                  : qsTr("播放不了这个视频：这台电脑没有它的解码器，或者文件已损坏"))
+                textFormat: Text.PlainText
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                color: Theme.faint
+                font.pixelSize: Theme.uiBody
+            }
+            Row {
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: 8
+                visible: video.canInstallPlugin || video.canExportDiagnostics
+
+                FlatButton {
+                    objectName: "previewInstallMediaPlugin"
+                    visible: video.canInstallPlugin
+                    dpr: root.dpr
+                    height: 32
+                    text: qsTr("安装「媒体预览增强」插件")
+                    Accessible.name: text
+                    onClicked: video.openMediaPlugin()
+                }
+                FlatButton {
+                    objectName: "previewMediaExportDiagnostics"
+                    visible: video.canExportDiagnostics
+                    dpr: root.dpr
+                    flat: true
+                    height: 32
+                    enabled: !root.preview.diagnosticsBusy
+                    text: root.preview.diagnosticsBusy ? qsTr("正在导出…") : qsTr("导出诊断")
+                    Accessible.name: text
+                    onClicked: root.preview.exportDiagnostics()
+                }
+            }
         }
         TapHandler {
             enabled: video.status !== VideoView.Failed

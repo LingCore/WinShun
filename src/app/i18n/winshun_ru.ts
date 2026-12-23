@@ -14804,6 +14804,65 @@
         <source>音量</source>
         <translation>Громкость</translation>
     </message>
+    <message>
+        <source>安装「媒体预览增强」插件</source>
+        <translation>Установить плагин «Улучшенный предпросмотр медиа»</translation>
+    </message>
+    <message>
+        <source>正在导出…</source>
+        <translation>Экспорт…</translation>
+    </message>
+    <message>
+        <source>导出诊断</source>
+        <translation>Экспорт диагностики</translation>
+    </message>
+</context>
+<context>
+    <name>ws::VideoView</name>
+    <message>
+        <source>系统解码器不支持这个视频（%1）。在「设置 › 插件 › 插件库」安装「媒体预览增强」插件即可预览。</source>
+        <translation>Windows не может декодировать это видео (%1). Установите плагин «Улучшенный предпросмотр медиа» в разделе Настройки › Плагины › Библиотека.</translation>
+    </message>
+    <message>
+        <source>系统解码器不支持这个音频（%1）。在「设置 › 插件 › 插件库」安装「媒体预览增强」插件即可预览。</source>
+        <translation>Windows не может декодировать этот звук (%1). Установите плагин «Улучшенный предпросмотр медиа» в разделе Настройки › Плагины › Библиотека.</translation>
+    </message>
+    <message>
+        <source>系统播不了这个音频：这台电脑缺少对应解码器，或文件已损坏。可安装「媒体预览增强」插件重试。</source>
+        <translation>Windows не удалось воспроизвести этот звук: на ПК нет нужного декодера или файл поврежден. Попробуйте установить плагин «Улучшенный предпросмотр медиа».</translation>
+    </message>
+    <message>
+        <source>系统播不了这个视频：这台电脑缺少对应解码器（如 HEVC / 10-bit 4:2:2 / 相机原片），或文件已损坏。可安装「媒体预览增强」插件重试。</source>
+        <translation>Windows не удалось воспроизвести это видео: нет нужного декодера (например, HEVC, 10-bit 4:2:2 или видео с камеры) либо файл поврежден. Попробуйте установить плагин «Улучшенный предпросмотр медиа».</translation>
+    </message>
+    <message>
+        <source>媒体预览增强插件没能启动（%1），请重新安装该插件；若仍失败，请到「设置 › 常规 › 诊断日志」导出 WinShun-diagnostics.zip 发给开发者。</source>
+        <translation>Не удалось запустить плагин предпросмотра медиа (%1). Переустановите плагин; если ошибка сохраняется, экспортируйте WinShun-diagnostics.zip из Настройки › Общие › Журнал диагностики.</translation>
+    </message>
+    <message>
+        <source>播放不了这个文件（%1，阶段 %2）：文件可能已损坏或编码不受支持。异常问题请导出诊断日志发给开发者。</source>
+        <translation>Не удалось воспроизвести файл (%1, этап %2): возможно, он поврежден или кодек не поддерживается. При неожиданной ошибке экспортируйте журнал диагностики.</translation>
+    </message>
+    <message>
+        <source>播放不了这个音频（阶段 %1）：文件可能已损坏。异常问题请导出诊断日志发给开发者。</source>
+        <translation>Не удалось воспроизвести этот звук (этап %1): возможно, файл поврежден. При неожиданной ошибке экспортируйте журнал диагностики.</translation>
+    </message>
+    <message>
+        <source>播放不了这个视频（阶段 %1）：文件可能已损坏。异常问题请导出诊断日志发给开发者。</source>
+        <translation>Не удалось воспроизвести это видео (этап %1): возможно, файл поврежден. При неожиданной ошибке экспортируйте журнал диагностики.</translation>
+    </message>
+    <message>
+        <source>系统解码器不支持这个文件（%1），或者文件已损坏。</source>
+        <translation>Windows не может декодировать этот файл (%1), или файл поврежден.</translation>
+    </message>
+    <message>
+        <source>播放不了这个音频：这台电脑没有它的解码器，或者文件已损坏</source>
+        <translation>Не удалось воспроизвести этот звук: на этом ПК нет декодера для него, или файл поврежден</translation>
+    </message>
+    <message>
+        <source>播放不了这个视频：这台电脑没有它的解码器，或者文件已损坏</source>
+        <translation>Не удалось воспроизвести это видео: на этом ПК нет декодера для него, или файл поврежден</translation>
+    </message>
 </context>
 <context>
     <name>WebShortcutForm</name>
@@ -17770,6 +17829,18 @@
         <translation>Раскрыть в списке</translation>
     </message>
     <message>
+        <source>预览</source>
+        <translation>Предпросмотр</translation>
+    </message>
+    <message>
+        <source>这一行没有可预览的文件</source>
+        <translation>На этой строке нет файлов для предпросмотра</translation>
+    </message>
+    <message>
+        <source>没有选中的结果</source>
+        <translation>Ничего не выбрано</translation>
+    </message>
+    <message>
         <source>复制路径</source>
         <translation>Копировать путь</translation>
     </message>
@@ -17828,18 +17899,6 @@
 </context>
 <context>
     <name>ws::DialogRuleStore</name>
-    <message>
-        <source>预览</source>
-        <translation>Предпросмотр</translation>
-    </message>
-    <message>
-        <source>这一行没有可预览的文件</source>
-        <translation>На этой строке нет файлов для предпросмотра</translation>
-    </message>
-    <message>
-        <source>没有选中的结果</source>
-        <translation>Ничего не выбрано</translation>
-    </message>
     <message>
         <source>%1 秒内切到那个窗口，光标点进填文件名的输入框…</source>
         <translation>В течение %1 с переключиться на это окно и кликнуть в поле ввода имени файла…</translation>

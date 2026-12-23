@@ -256,7 +256,7 @@ DocumentLines documentLines(const doctext::DocText& doc, qsizetype maxChars)
 bool isVideo(const QString& suffix)
 {
     static const QStringList kTypes {u"mp4"_s, u"m4v"_s, u"mov"_s, u"mkv"_s, u"webm"_s, u"avi"_s, u"wmv"_s, u"asf"_s,
-        u"3gp"_s, u"3g2"_s, u"ts"_s, u"mts"_s, u"m2ts"_s};
+        u"3gp"_s, u"3g2"_s, u"ts"_s, u"mts"_s, u"m2ts"_s, u"mxf"_s, u"flv"_s};
     return kTypes.contains(suffix);
 }
 

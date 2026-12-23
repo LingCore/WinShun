@@ -107,6 +107,7 @@
 | [云备份](docs/使用说明.md#外观设置和备份) | 设置自动备份到 WebDAV（坚果云、NAS）或 GitHub 私有仓库，`cloud` 立即备份；云端的备份可选内容恢复、存到本机或删除 | 插件库 |
 | 开发工具 | `json` 格式化、压缩、转义剪贴板里的 JSON，`Enter` 打开树形窗口查看、搜索键名和值；直接粘贴 JSON 也认 | 插件库 |
 | [模型预览](src/modelview-plugin/package/README.md) | 打开 FBX、OBJ 模型，旋转、平移、缩放着看；在搜索结果里右键选“预览模型”，也可以在窗口里打开开关，让双击直接打开；`模型` 开窗 | 插件库 |
+| [媒体预览增强](src/media-plugin/package/README.md) | 为空格预览补充独立进程 FFmpeg 解码器：自动接管系统播不了的索尼 H.265 10-bit 4:2:2 + LPCM MP4、MKV/MOV/MXF/ProRes 及高精度 WAV，关窗即释放全部内存 | 插件库 |
 | [麦克风反馈](src/mic-feedback-plugin/package/README.md) | 说话时在屏幕底部实时显示紧凑的本机麦克风波形条与占用程序图标；仅本机信号，不录制、不上传 | 插件库 |
 
 想自己写插件：零代码的 `plugin.json`、任意语言的脚本都行，附 Python / PowerShell / C++ SDK，并支持零依赖的主程序原生界面（`hostUi`），见 [插件文档](docs/plugins.md)。

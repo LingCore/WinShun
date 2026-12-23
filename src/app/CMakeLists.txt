@@ -486,7 +486,9 @@ qt_add_qml_module(WinShun
         PdfPageRenderer.cpp PdfPageRenderer.h # ... and their pictures
         MarkdownPreview.cpp MarkdownPreview.h
         QuickLook.cpp QuickLook.h # 空格预览 over File Explorer and the desktop
-        VideoView.cpp VideoView.h # a video in the preview, by Windows' media engine
+        VideoView.cpp VideoView.h # a video in the preview, by Windows' media engine (or winshun.media fallback)
+        MediaProbe.cpp MediaProbe.h # lightweight MP4/hvcC/LPCM/WAV header probe for codec hints & diagnostics
+        MediaDecoderClient.cpp MediaDecoderClient.h # isolated Job Object IPC client for WinShunMediaDecode.exe
         LineHighlighter.cpp LineHighlighter.h
         TextLineSpacing.cpp TextLineSpacing.h # a TextEdit's lines spaced as a Text's lineHeight
         ReadingStyle.cpp ReadingStyle.h # a plugin's 使用说明 and 更新内容 laid out for reading
@@ -659,7 +661,7 @@ qt_add_resources(WinShun "phosphor"
 
 # IDI_ICON1 is also the icon of its windows (Qt) and of the tray (MessageWindow); 复制提示音: CopySound.
 winshun_version_info(WinShun "Win顺" DATA COPYSOUND WAVE sounds/copy.wav)
-target_include_directories(WinShun PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(WinShun PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src/plugins-common)
 # The QML compiler makes SettingsWindow.qml one C++ file with more sections
 # than an object file holds by default (C1128).
 if(MSVC)

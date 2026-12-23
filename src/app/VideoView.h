@@ -11,6 +11,9 @@
 #include <windows.h>
 #include <wrl/client.h>
 
+#include <functional>
+#include <memory>
+
 struct ID3D11Device;
 struct ID3D11DeviceContext;
 struct ID3D11Texture2D;
@@ -19,13 +22,18 @@ struct IMFMediaEngine;
 
 namespace ws {
 
+class MediaDecoderClient;
 class VideoEngineNotify;
 
-// A video played by Windows itself, for the preview (FilePreview's Video):
-// Media Foundation's media engine with the decoders this PC has (hardware
-// ones where there are), nothing of our own bundled. Each new frame is
-// scaled by the GPU to the size it is shown at (a device of our own), read
-// back and drawn as a picture, so that QML's controls can go over it.
+// A video or sound played for the preview (FilePreview's Video / Audio):
+// Windows' Media Foundation engine is tried first (hardware decoding, nothing
+// bundled in the setup). When Media Foundation cannot decode a file — such as
+// Sony XAVC HS 10-bit 4:2:2 H.265 + LPCM MP4, HEVC without Windows' extension,
+// MKV/MOV/ProRes, or non-standard WAV — VideoView seamlessly hands off to the
+// optional winshun.media plugin helper (WinShunMediaDecode.exe, FFmpeg LGPL) in
+// an isolated Job Object process. When the plugin is not installed, VideoView
+// inspects the container header to explain why playback failed and offers a
+// one-click jump to the plugin library.
 //
 // Plays as soon as it can. Hidden, its window hidden, or another source:
 // the engine goes (and so the sound, and the file is let go); shown again,
@@ -34,6 +42,7 @@ class VideoView : public QQuickItem {
     Q_OBJECT
     QML_ELEMENT
     Q_PROPERTY(QString source READ source WRITE setSource NOTIFY sourceChanged FINAL) // a file's path
+    Q_PROPERTY(bool audioOnly READ audioOnly WRITE setAudioOnly NOTIFY audioOnlyChanged FINAL)
     Q_PROPERTY(Status status READ status NOTIFY statusChanged FINAL)
     Q_PROPERTY(bool playing READ playing NOTIFY playingChanged FINAL)
     Q_PROPERTY(bool ended READ ended NOTIFY playingChanged FINAL)
@@ -44,6 +53,9 @@ class VideoView : public QQuickItem {
     Q_PROPERTY(bool muted READ muted WRITE setMuted NOTIFY mutedChanged FINAL)
     Q_PROPERTY(QSizeF videoSize READ videoSize NOTIFY videoSizeChanged FINAL) // as shown (its pixel shape applied)
     Q_PROPERTY(QRectF videoRect READ videoRect NOTIFY videoRectChanged FINAL) // where the picture is, in the item
+    Q_PROPERTY(QString errorDetail READ errorDetail NOTIFY errorChanged FINAL)
+    Q_PROPERTY(bool canInstallPlugin READ canInstallPlugin NOTIFY errorChanged FINAL)
+    Q_PROPERTY(bool canExportDiagnostics READ canExportDiagnostics NOTIFY errorChanged FINAL)
 
 public:
     enum Status { Empty, Loading, Ready, Failed };
@@ -54,6 +66,8 @@ public:
 
     QString source() const { return m_source; }
     void setSource(const QString& source);
+    bool audioOnly() const { return m_audioOnly; }
+    void setAudioOnly(bool audioOnly);
     Status status() const { return m_status; }
     bool playing() const { return m_playing; }
     bool ended() const { return m_ended; }
@@ -66,16 +80,28 @@ public:
     void setMuted(bool muted);
     QSizeF videoSize() const { return m_videoSize; }
     QRectF videoRect() const;
+    QString errorDetail() const { return m_errorDetail; }
+    bool canInstallPlugin() const { return m_canInstallPlugin; }
+    bool canExportDiagnostics() const { return m_canExportDiagnostics; }
 
     // Paused or at the end: play (from the start, at the end); playing: pause.
     Q_INVOKABLE void togglePlay();
     Q_INVOKABLE void seek(double seconds);
+    Q_INVOKABLE void openMediaPlugin();
 
-    // Whether Windows has a media engine at all (not on N editions without the Media Feature Pack).
+    // Whether Windows' Media Foundation or the winshun.media fallback plugin can play media here.
+    static bool mediaFoundationAvailable();
+    static bool hasFallbackDecoder();
     static bool available();
+
+    // Wired by App: returns the installed & enabled winshun.media helper exe path (or empty).
+    static void setFallbackDecoder(std::function<QString()> program);
+    // Wired by App: opens Settings -> Plugins -> Plugin Library at winshun.media.
+    static void setPluginOpener(std::function<void()> openPlugin);
 
 signals:
     void sourceChanged();
+    void audioOnlyChanged();
     void statusChanged();
     void playingChanged();
     void hasFrameChanged();
@@ -85,6 +111,7 @@ signals:
     void mutedChanged();
     void videoSizeChanged();
     void videoRectChanged();
+    void errorChanged();
 
 protected:
     QSGNode* updatePaintNode(QSGNode* old, UpdatePaintNodeData*) override;
@@ -96,14 +123,22 @@ private:
     void onEngineEvent(quint64 generation, DWORD event);
     void updateActive();
     bool open();
+    bool openMediaFoundation();
+    bool openFallback(const QString& reasonStage, unsigned mfCode, unsigned long mfHr);
+    void failPlayback(const QString& stage, unsigned code, unsigned long hr, const QString& rawDetail, bool triedFallback);
     void close();
+    void closeMediaFoundation();
+    void closeFallback();
     void tick();
     QSize frameSize() const; // the frame's in device pixels: as shown (videoRect)
+    QSize desiredViewportPixels() const;
     bool transferFrame();
     void readState();
     void setStatus(Status status);
+    void clearError();
 
     QString m_source;
+    bool m_audioOnly = false;
     Status m_status = Empty;
     bool m_playing = false;
     bool m_ended = false;
@@ -117,6 +152,10 @@ private:
     QPointer<QQuickWindow> m_window;
     QTimer m_tick;
 
+    QString m_errorDetail;
+    bool m_canInstallPlugin = false;
+    bool m_canExportDiagnostics = false;
+
     Microsoft::WRL::ComPtr<ID3D11Device> m_device;
     Microsoft::WRL::ComPtr<ID3D11DeviceContext> m_context;
     Microsoft::WRL::ComPtr<IMFDXGIDeviceManager> m_manager;
@@ -125,6 +164,8 @@ private:
     Microsoft::WRL::ComPtr<ID3D11Texture2D> m_staging; // ...read back from here
     QSize m_targetSize;
     VideoEngineNotify* m_notify = nullptr;
+
+    std::unique_ptr<MediaDecoderClient> m_fallback;
 };
 
 } // namespace ws

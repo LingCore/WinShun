@@ -29,7 +29,7 @@ import sys
 import zipfile
 from pathlib import Path
 
-DEFAULT_EXCLUDE = ("winshun.capture", "winshun.localmodel")
+DEFAULT_EXCLUDE = ("winshun.capture", "winshun.localmodel", "winshun.media")
 REPO = "LingCore/WinShun-plugins"
 MAX_PACKAGE = 64 << 20  # gallery::kMaxPackageBytes
 

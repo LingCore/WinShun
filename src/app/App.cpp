@@ -34,6 +34,7 @@
 #include "Favorites.h"
 #include "FileIconProvider.h"
 #include "FilePreview.h"
+#include "VideoView.h"
 #include "QuickLook.h"
 #include "ThumbnailProvider.h"
 #include "ClipThumbnailProvider.h"
@@ -446,6 +447,8 @@ App::App()
 App::~App()
 {
     FilePreview::setDiagnosticsExporter({});
+    VideoView::setFallbackDecoder({});
+    VideoView::setPluginOpener({});
     // Hidden first, while everything it reaches is still there: its reset
     // (SettingsWindow.resetForReopen) then, never from inside its destructor.
     if (m_settingsWindow)
@@ -525,18 +528,18 @@ App::~App()
         m_settingsQml->setIncubationController(nullptr);
         m_settingsQml.reset();
     }
-    delete m_barWindow;
-    delete m_clipWindow;
-    m_dialogBar.reset(); // after its window
     if (m_dialogPreview) {
         m_dialogPreview->close();
         delete m_dialogPreview->window();
     }
+    delete m_barWindow;
+    delete m_clipWindow;
+    m_dialogBar.reset(); // after its window
+    m_dialogPreview.reset(); // after the bar
+    m_dialogPreviewFrame.reset();
     m_serviceNav.reset(); // after the two that use it (members would go the other way round)
 }
 
-    m_dialogPreview.reset(); // after the bar
-    m_dialogPreviewFrame.reset();
 bool App::start(const StartOptions& options)
 {
     if (QThreadPool* global = QThreadPool::globalInstance()) {
@@ -946,6 +949,15 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     FilePreview::setDiagnosticsExporter([this](std::function<void(const QString&)> done) {
         exportDiagnostics(std::move(done));
     });
+    // Fallback media decoder (winshun.media plugin, FFmpeg LGPL) for videos and
+    // sounds Windows' Media Foundation cannot play (e.g. Sony 10-bit 4:2:2 H.265 + LPCM).
+    VideoView::setFallbackDecoder([this]() -> QString {
+        if (!m_pluginHost || !m_pluginHost->catalog().enabled(u"winshun.media"_s))
+            return {};
+        const plugin::Entry* entry = m_pluginHost->catalog().find(u"winshun.media"_s);
+        return entry ? QDir(entry->dir).filePath(u"WinShunMediaDecode.exe"_s) : QString();
+    });
+    VideoView::setPluginOpener([this] { showPluginSettings(u"winshun.media"_s); });
     m_launcher
         = std::make_unique<Launcher>(m_index.get(), m_apps.get(), m_places.get(), m_engine.get(), m_history.get());
     m_launcher->setFavorites(m_favorites.get());
@@ -2061,6 +2073,14 @@ QQuickWindow* App::createQuickLookWindow()
     return makePreviewWindow(*m_quickLook->preview(), m_quickLook.get(), m_quickLookFrame, u"QuickLook"_s);
 }
 
+// DialogBar's preview window (GitHub #836): made lazily the first time a row
+// in a file dialog's search bar is previewed, placed beside or above the bar.
+QQuickWindow* App::createDialogPreviewWindow()
+{
+    m_dialogPreview->addImageProviders(m_qml.get());
+    return makePreviewWindow(*m_dialogPreview, nullptr, m_dialogPreviewFrame, u"DialogPreview"_s);
+}
+
 QQuickWindow* App::makePreviewWindow(
     FilePreview& preview, QuickLook* quickLook, std::unique_ptr<WindowFrame>& frame, const QString& sizeGroup)
 {
@@ -2073,14 +2093,6 @@ QQuickWindow* App::makePreviewWindow(
     if (quickLook)
         properties.insert(u"quickLook"_s, QVariant::fromValue(quickLook));
     QObject* object = component.createWithInitialProperties(properties);
-// DialogBar's preview window (GitHub #836): made lazily the first time a row
-// in a file dialog's search bar is previewed, placed beside or above the bar.
-QQuickWindow* App::createDialogPreviewWindow()
-{
-    m_dialogPreview->addImageProviders(m_qml.get());
-    return makePreviewWindow(*m_dialogPreview, nullptr, m_dialogPreviewFrame, u"DialogPreview"_s);
-}
-
     auto* window = qobject_cast<QQuickWindow*>(object);
     if (!window) {
         qWarning().noquote() << component.errorString();
@@ -2301,6 +2313,11 @@ void App::applyTheme()
             styleWindow(preview, SystemTheme::backdropAvailable());
         m_quickLook->preview()->setDark(dark);
     }
+    if (m_dialogPreview) {
+        if (QQuickWindow* preview = m_dialogPreview->window())
+            styleWindow(preview, SystemTheme::backdropAvailable());
+        m_dialogPreview->setDark(dark);
+    }
     if (m_settingsWindow)
         styleWindow(m_settingsWindow, SystemTheme::backdropAvailable());
     if (m_pluginUi)
@@ -2313,11 +2330,6 @@ void App::applyTheme()
 
 // The box's shadow as set. The panel keeps the standard one: sized at its
 // edges, it has a sizing frame (WS_THICKFRAME), and DWM gives any such window
-    if (m_dialogPreview) {
-        if (QQuickWindow* preview = m_dialogPreview->window())
-            styleWindow(preview, SystemTheme::backdropAvailable());
-        m_dialogPreview->setDark(dark);
-    }
 // its full shadow (pitfalls: 搜索框阴影); Main.qml's WindowEdge likewise.
 void App::applySearchShadow()
 {
@@ -2744,6 +2756,8 @@ void App::applySettings(bool initial)
     m_launcher->setFavoriteTiles(m_settings.favoriteTiles);
     m_launcher->setFavoriteTileLines(m_settings.favoriteTileLines);
     m_preview->setBuiltInOnly(m_settings.previewWith == u"builtin");
+    if (m_dialogPreview)
+        m_dialogPreview->setBuiltInOnly(m_settings.previewWith == u"builtin");
     m_launcher->setPreviewHotkey(m_settings.previewHotkey);
     m_launcher->setOpenHotkey(m_settings.openHotkey);
     m_launcher->setFileActions(m_settings.terminalHotkey, m_settings.resultPrograms);
@@ -2756,12 +2770,12 @@ void App::applySettings(bool initial)
     if (std::exchange(m_keptPinned, m_settings.keepPinned) != m_settings.keepPinned)
         m_launcher->setPinned(m_settings.keepPinned);
     applyLauncherPin();
-    if (m_dialogPreview)
-        m_dialogPreview->setBuiltInOnly(m_settings.previewWith == u"builtin");
     if (changed([](const Settings& s) { return s.contentExtensions; })) {
         m_preview->setTextExtensions(m_settings.contentExtensions);
         if (m_quickLook)
             m_quickLook->preview()->setTextExtensions(m_settings.contentExtensions);
+        if (m_dialogPreview)
+            m_dialogPreview->setTextExtensions(m_settings.contentExtensions);
         m_clipboard->filePreview()->setTextExtensions(m_settings.contentExtensions);
     }
     m_clipboard->setNumberKeys(m_settings.clipboardNumberKeys);
@@ -2774,8 +2788,6 @@ void App::applySettings(bool initial)
     m_launcher->setLetterJumpOnOpen(m_settings.letterJumpLauncherOnOpen);
     m_launcher->setLetterJumpOnOpenDelayMs(m_settings.letterJumpOnOpenDelayMs);
     if (changed([](const Settings& s) { return s.clipboardFillSeconds; }))
-        if (m_dialogPreview)
-            m_dialogPreview->setTextExtensions(m_settings.contentExtensions);
         watchCopies();
     m_launcher->setRowActions(m_settings.rowActions);
     m_launcher->setScopeButton(m_settings.scopeButton);
