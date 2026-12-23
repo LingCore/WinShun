@@ -55,6 +55,8 @@ Rectangle {
             lines.push(description, "")
         if (author.length > 0)
             lines.push(qsTr("作者：%1").arg(author))
+        if (bundled)
+            lines.push(qsTr("来源：随 Win顺 提供（关闭即可停用，暂不支持单独卸载）"))
         if (status.length > 0 && !noteworthy)
             lines.push(qsTr("状态：%1").arg(status))
         if (permissions.length > 0) {
@@ -176,6 +178,13 @@ Rectangle {
                         visible: tile.bundled
                         dpr: tile.dpr
                         text: qsTr("随包")
+
+                        HoverHandler { id: bundledHover }
+                        HoverTip {
+                            target: bundledHover.hovered ? bundledTag : null
+                            dpr: tile.dpr
+                            text: qsTr("随 Win顺 一起提供，关闭即可停用，暂不支持单独卸载")
+                        }
                     }
                     Tag {
                         id: aiTag

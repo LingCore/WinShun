@@ -63,7 +63,7 @@ BuiltinCard {
     glyph: String.fromCharCode(0xE77F) // Paste
     title: qsTr("粘贴为文件")
     description: qsTr("把剪贴板里的文字或图片直接存成文件，不用先新建一个文本文档再粘贴")
-    status: !editor.pasteFileEnabled ? qsTr("关着")
+    status: !editor.pasteFileEnabled ? ""
             : editor.pasteFileCtrlV && editor.pasteFileMenu ? qsTr("开着：在资源管理器或桌面按 Ctrl+V，或右键空白处选“粘贴为文件”")
             : editor.pasteFileCtrlV ? qsTr("开着：在资源管理器或桌面按 Ctrl+V")
             : qsTr("开着：在文件夹或桌面的空白处右键，选“粘贴为文件”")

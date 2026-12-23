@@ -498,7 +498,7 @@ SettingsSection {
         objectName: "installedPluginsRow"
 
         title: qsTr("已安装的插件")
-        tip: qsTr("插件给搜索框加关键字命令，结果混进列表。它们用你的普通权限（要跟随 Win顺 管理员权限的，权限里会写明）；启用前会先列出权限，由你决定是否开启。") + "\n\n" + qsTr("把插件文件夹或 .zip / .wsplugin 拖到这一页也能安装。")
+        tip: qsTr("插件给搜索框加关键字命令，结果混进列表。它们用你的普通权限（要跟随 Win顺 管理员权限的，权限里会写明）；启用前会先列出权限，由你决定是否开启。") + "\n\n" + qsTr("标有“随包”的插件随 Win顺 一起提供，关闭后停止对应功能，暂不支持单独卸载。") + "\n\n" + qsTr("把插件文件夹或 .zip / .wsplugin 拖到这一页也能安装。")
         keywords: qsTr("插件;扩展;关键字;命令;安装;位置;路径;文件夹;plugin;extension;folder;path").split(";")
         // What the cards hold, to be found by: the titles there (the names, the
         // commands, the plugins' settings, 给 AI 用) nearly as this row's own,

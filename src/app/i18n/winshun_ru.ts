@@ -5799,6 +5799,18 @@
         <translation>В комплекте</translation>
     </message>
     <message>
+        <source>来源：随 Win顺 提供（关闭即可停用，暂不支持单独卸载）</source>
+        <translation>Источник: входит в состав WinShun (отключите, чтобы не использовать; отдельное удаление пока не поддерживается)</translation>
+    </message>
+    <message>
+        <source>随 Win顺 一起提供，关闭即可停用，暂不支持单独卸载</source>
+        <translation>Входит в состав WinShun; отключите, чтобы не использовать — отдельное удаление пока не поддерживается</translation>
+    </message>
+    <message>
+        <source>随包提供，暂不支持单独卸载</source>
+        <translation>В комплекте — отдельное удаление недоступно</translation>
+    </message>
+    <message>
         <source>以管理员身份重新启动</source>
         <translation>Перезапустить от имени администратора</translation>
     </message>
@@ -6463,6 +6475,14 @@
         <translation>Встроенный</translation>
     </message>
     <message>
+        <source>来源：随 Win顺 提供（关闭即可停用，暂不支持单独卸载）</source>
+        <translation>Источник: входит в состав WinShun (отключите, чтобы не использовать; отдельное удаление пока не поддерживается)</translation>
+    </message>
+    <message>
+        <source>随 Win顺 一起提供，关闭即可停用，暂不支持单独卸载</source>
+        <translation>Входит в состав WinShun; отключите, чтобы не использовать — отдельное удаление пока не поддерживается</translation>
+    </message>
+    <message>
         <source>以管理员身份重新启动</source>
         <translation>Перезапустить от имени администратора</translation>
     </message>
@@ -6643,6 +6663,10 @@
     <message>
         <source>把插件文件夹或 .zip / .wsplugin 拖到这一页也能安装。</source>
         <translation>Перетащите папку с плагинами или .zip / .wsplugin на эту страницу для установки.</translation>
+    </message>
+    <message>
+        <source>标有“随包”的插件随 Win顺 一起提供，关闭后停止对应功能，暂不支持单独卸载。</source>
+        <translation>Плагины с пометкой «Встроенный» входят в состав WinShun; при отключении они перестают работать, отдельное удаление пока не поддерживается.</translation>
     </message>
     <message>
         <source>插件;扩展;关键字;命令;安装;位置;路径;文件夹;plugin;extension;folder;path</source>

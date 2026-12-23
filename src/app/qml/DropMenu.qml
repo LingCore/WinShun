@@ -13,7 +13,7 @@ Item {
     id: dropMenu
 
     required property Item anchor // the button it drops from
-    // {text, glyph, danger}, in order; activated(index) when one is chosen.
+    // {text, glyph, danger, enabled}, in order; activated(index) when an enabled one is chosen.
     property var entries: []
     property real menuWidth: 200
     property bool alignLeft: false
@@ -182,6 +182,7 @@ Item {
 
                     required property var modelData
                     required property int index
+                    readonly property bool entryEnabled: entry.modelData.enabled !== false
                     readonly property real naturalWidth: label.x + label.implicitWidth + 14
 
                     width: column.width
@@ -194,19 +195,20 @@ Item {
                         iconName: entry.modelData.iconName ?? ""
                         glyph: entry.modelData.glyph ?? ""
                         size: 16
-                        color: entry.modelData.danger ? Theme.danger : Theme.text
+                        color: !entry.entryEnabled ? Theme.faint : entry.modelData.danger ? Theme.danger : Theme.text
                     }
                     Text {
                         id: label
                         x: 36
                         anchors.verticalCenter: parent.verticalCenter
                         text: entry.modelData.text
-                        color: entry.modelData.danger ? Theme.danger : Theme.text
+                        color: !entry.entryEnabled ? Theme.faint : entry.modelData.danger ? Theme.danger : Theme.text
                         font.pixelSize: Theme.menuCaptionSize
                     }
                     MouseArea {
                         id: entryArea
                         anchors.fill: parent
+                        enabled: entry.entryEnabled
                         hoverEnabled: true
                         onContainsMouseChanged: {
                             if (containsMouse)

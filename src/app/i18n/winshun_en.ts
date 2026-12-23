@@ -5788,6 +5788,18 @@
         <translation>Bundled</translation>
     </message>
     <message>
+        <source>来源：随 Win顺 提供（关闭即可停用，暂不支持单独卸载）</source>
+        <translation>Source: bundled with WinShun (switch off to disable; cannot be uninstalled separately yet)</translation>
+    </message>
+    <message>
+        <source>随 Win顺 一起提供，关闭即可停用，暂不支持单独卸载</source>
+        <translation>Bundled with WinShun; switch off to disable, cannot be uninstalled separately yet</translation>
+    </message>
+    <message>
+        <source>随包提供，暂不支持单独卸载</source>
+        <translation>Bundled — cannot be uninstalled separately</translation>
+    </message>
+    <message>
         <source>以管理员身份重新启动</source>
         <translation>Restart as administrator</translation>
     </message>
@@ -6451,6 +6463,14 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
         <translation>Bundled</translation>
     </message>
     <message>
+        <source>来源：随 Win顺 提供（关闭即可停用，暂不支持单独卸载）</source>
+        <translation>Source: bundled with WinShun (switch off to disable; cannot be uninstalled separately yet)</translation>
+    </message>
+    <message>
+        <source>随 Win顺 一起提供，关闭即可停用，暂不支持单独卸载</source>
+        <translation>Bundled with WinShun; switch off to disable, cannot be uninstalled separately yet</translation>
+    </message>
+    <message>
         <source>以管理员身份重新启动</source>
         <translation>Restart as administrator</translation>
     </message>
@@ -6631,6 +6651,10 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
     <message>
         <source>把插件文件夹或 .zip / .wsplugin 拖到这一页也能安装。</source>
         <translation>A plugin folder or a .zip / .wsplugin dropped on this page installs too.</translation>
+    </message>
+    <message>
+        <source>标有“随包”的插件随 Win顺 一起提供，关闭后停止对应功能，暂不支持单独卸载。</source>
+        <translation>Plugins marked “Bundled” come with WinShun; switch them off to stop them, as they cannot be uninstalled separately yet.</translation>
     </message>
     <message>
         <source>插件;扩展;关键字;命令;安装;位置;路径;文件夹;plugin;extension;folder;path</source>
