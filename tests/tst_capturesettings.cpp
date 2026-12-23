@@ -851,31 +851,48 @@ private slots:
         const CaptureOptions fresh = CaptureOptions::load(file);
         QCOMPARE(fresh.pinHistoryCount, 20);
         QCOMPARE(fresh.pinHistoryOrder, u"closed"_s);
+        QCOMPARE(fresh.pinSource, u"all"_s);
 
         ws::captureplugin::CaptureSettings settings(file);
         QCOMPARE(settings.capturePinHistoryCount(), 20);
         QCOMPARE(settings.capturePinHistoryOrder(), u"closed"_s);
+        QCOMPARE(settings.capturePinSource(), u"all"_s);
         settings.setCapturePinHistoryCount(50);
         settings.setCapturePinHistoryOrder(u"created"_s);
+        settings.setCapturePinSource(u"no_text"_s);
         QCOMPARE(CaptureOptions::load(file).pinHistoryCount, 50);
         QCOMPARE(CaptureOptions::load(file).pinHistoryOrder, u"created"_s);
+        QCOMPARE(CaptureOptions::load(file).pinSource, u"no_text"_s);
+        settings.setCapturePinSource(u"screenshots"_s);
+        QCOMPARE(CaptureOptions::load(file).pinSource, u"screenshots"_s);
+        QCOMPARE(settings.capturePinSource(), u"screenshots"_s);
 
-        // Out-of-range counts clamp; unknown order names fall back to "closed".
+        // Out-of-range counts clamp; unknown order or source names are rejected / fall back.
         settings.setCapturePinHistoryCount(999);
         QCOMPARE(settings.capturePinHistoryCount(), 100);
         settings.setCapturePinHistoryCount(-5);
         QCOMPARE(settings.capturePinHistoryCount(), 0);
         settings.setCapturePinHistoryOrder(u"invalid"_s);
         QCOMPARE(settings.capturePinHistoryOrder(), u"created"_s); // unchanged
+        settings.setCapturePinSource(u"invalid"_s);
+        QCOMPARE(settings.capturePinSource(), u"screenshots"_s); // unchanged
 
         {
             QSettings ini(settled(file), QSettings::IniFormat);
             ini.setValue(u"Capture/PinHistoryCount"_s, 250);
             ini.setValue(u"Capture/PinHistoryOrder"_s, u"bogus"_s);
+            ini.setValue(u"Capture/PinSource"_s, u"bogus"_s);
         }
         const CaptureOptions loaded = CaptureOptions::load(file);
         QCOMPARE(loaded.pinHistoryCount, 100);
         QCOMPARE(loaded.pinHistoryOrder, u"closed"_s);
+        QCOMPARE(loaded.pinSource, u"all"_s);
+
+        {
+            QSettings ini(settled(file), QSettings::IniFormat);
+            ini.setValue(u"Capture/PinSource"_s, u" SCREENSHOTS "_s);
+        }
+        QCOMPARE(CaptureOptions::load(file).pinSource, u"screenshots"_s);
     }
 
     // The mouse buttons (#46): the old behaviour by default, kept across a

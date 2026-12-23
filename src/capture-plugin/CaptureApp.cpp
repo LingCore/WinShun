@@ -530,7 +530,12 @@ void CaptureApp::requested(const QJsonValue& id, const QString& method, const QJ
                                                            : tr("快捷键 %1").arg(m_settings.options().translateHotkey),
             u"E8C1"_s, u"翻译 截图翻译 屏幕翻译 译文 translate screen ocr"_s);
         add(u"delay"_s, tr("%1 秒后截图").arg(m_settings.options().delay), tr("先打开要截的菜单或提示"), u"E916"_s, u"延时 延迟 定时 delay timer later"_s);
-        add(u"last"_s, tr("贴图"), tr("优先贴剪贴板图片、复制的图片文件或文字，否则贴回最近截图"), u"E718"_s, u"贴 钉 贴图 pin paste sticker"_s);
+        const QString pinDesc = m_settings.options().pinSource == u"screenshots"_s
+            ? tr("按历史顺序找回之前截过或关掉的截图，不读取剪贴板")
+            : m_settings.options().pinSource == u"no_text"_s
+            ? tr("优先贴剪贴板图片或复制的图片文件（不贴文字），否则贴回历史截图")
+            : tr("优先贴剪贴板图片、复制的图片文件或文字，否则贴回最近截图");
+        add(u"last"_s, tr("贴图"), pinDesc, u"E718"_s, u"贴 钉 贴图 pin paste sticker"_s);
         add(u"present"_s, presenterOpen() ? tr("结束演示") : tr("演示 / 白板"),
             m_settings.options().presentHotkey.isEmpty() ? tr("在屏幕上画、激光笔、白板黑板") : tr("快捷键 %1").arg(m_settings.options().presentHotkey),
             u"E70F"_s, u"演示 白板 黑板 激光笔 画笔 present presenter whiteboard blackboard draw pen laser"_s);
@@ -989,10 +994,12 @@ void CaptureApp::apply()
     m_capture->setKeys(o.keys);
     // A save folder chosen: Save goes straight into it, as in 0.16 (#194).
     m_capture->setSaveDirect(!o.saveFolder.isEmpty());
+    const bool screenshotsOnly = o.pinSource == u"screenshots"_s;
     m_pinHistory.setLimit(o.pinHistoryCount);
     m_pinHistory.setOrder(capture::pinHistoryOrderFromName(o.pinHistoryOrder));
+    m_pinHistory.setScreenshotsOnly(screenshotsOnly);
     m_capture->setKeepLast(!m_pinHistory.enabled());
-    if (!m_pinHistory.enabled())
+    if (!m_pinHistory.enabled() || screenshotsOnly)
         m_lastPinnedClipboardSeq = 0;
     if (m_pins) {
         m_pins->setDoubleClick(capture::pinDoubleClickFromName(o.pinDoubleClick));
@@ -3207,7 +3214,7 @@ capture::PinWindow* CaptureApp::pinText(const QString& text)
 
 quint64 CaptureApp::recordPinHistory(capture::PinHistoryEntry entry, capture::PinWindow* pin)
 {
-    if (!m_pinHistory.enabled())
+    if (!m_pinHistory.enabled() || (m_pinHistory.screenshotsOnly() && !entry.screenshot))
         return 0;
     const QImage rawImage = entry.image;
     const bool needsEncode = entry.png.isEmpty() && !rawImage.isNull();
@@ -3312,7 +3319,10 @@ void CaptureApp::loadNextDiskHistory(bool clipboardEmpty)
         return;
     QString folder;
     QString nextId;
-    if (m_capture && m_pinHistory.count() < m_pinHistory.limit()) {
+    const QString pinSource = m_settings.options().pinSource;
+    const bool screenshotsOnly = pinSource == u"screenshots"_s;
+    const int remembered = screenshotsOnly ? m_pinHistory.screenshotCount() : m_pinHistory.count();
+    if (m_capture && remembered < m_pinHistory.limit()) {
         folder = m_capture->historyFolder();
         for (const QString& id : m_capture->historyIds()) {
             if (!m_pinHistory.containsCaptureHistoryId(id) && !m_diskHistoryTried.contains(id)) {
@@ -3322,12 +3332,20 @@ void CaptureApp::loadNextDiskHistory(bool clipboardEmpty)
         }
     }
     if (nextId.isEmpty()) {
-        if (m_pinHistory.count() > 0)
+        if (screenshotsOnly) {
+            if (m_pinHistory.screenshotCount() > 0)
+                notify(tr("贴图"), tr("历史截图已全部贴在屏幕上。"));
+            else
+                notify(tr("贴图"), tr("还没有可找回的历史截图。请先截一张图。"));
+        } else if (m_pinHistory.count() > 0) {
             notify(tr("贴图"), tr("历史截图已全部贴在屏幕上。"));
-        else if (clipboardEmpty || !m_capture || !m_capture->hasLast())
-            notify(tr("贴图"), tr("剪贴板里没有可用图片或文字，也没有最近截图。请先复制，或截一张。"));
-        else
+        } else if (clipboardEmpty || !m_capture || !m_capture->hasLast()) {
+            notify(tr("贴图"), pinSource == u"no_text"_s
+                    ? tr("剪贴板里没有可用图片，也没有最近截图。请先复制图片，或截一张。")
+                    : tr("剪贴板里没有可用图片或文字，也没有最近截图。请先复制，或截一张。"));
+        } else {
             m_capture->pinLast();
+        }
         return;
     }
     m_historyLoading = true;
@@ -3362,6 +3380,8 @@ void CaptureApp::loadNextDiskHistory(bool clipboardEmpty)
             const quint64 id = self->recordPinHistory(entry, nullptr);
             if (const auto* stored = self->m_pinHistory.find(id))
                 self->restorePinHistoryEntry(*stored);
+            else
+                self->m_diskHistoryTried.append(nextId);
         }, Qt::QueuedConnection);
     }).detach();
 }
@@ -3370,6 +3390,17 @@ void CaptureApp::pinCurrentImage()
 {
     if (m_pinPending || m_historyLoading)
         return;
+    if (m_settings.options().pinSource == u"screenshots"_s) {
+        if (!m_pinHistory.enabled()) {
+            if (m_capture && m_capture->hasLast())
+                m_capture->pinLast();
+            else
+                notify(tr("贴图"), tr("还没有可找回的历史截图。请先截一张图。"));
+            return;
+        }
+        pinNextFromHistory(false);
+        return;
+    }
     const DWORD currentSeq = ::GetClipboardSequenceNumber();
     if (m_pinHistory.enabled() && !m_hostClipboardWrite->writing.load() && currentSeq != 0
         && currentSeq == m_lastPinnedClipboardSeq) {
@@ -3409,11 +3440,18 @@ void CaptureApp::pinCurrentImage()
                 if (!self)
                     return;
                 self->m_pinPending = false;
+                const QString pinSource = self->m_settings.options().pinSource;
+                if (pinSource == u"screenshots"_s) {
+                    self->pinCurrentImage(); // switched to screenshots-only while reading the clipboard
+                    return;
+                }
                 if (self->m_capture && self->m_capture->lastClipboardId() != last.id) {
                     self->pinCurrentImage(); // includes an own copy that arrived during this read
                     return;
                 }
                 using Status = pinimage::ClipboardStatus;
+                if (status == Status::Text && pinSource == u"no_text"_s)
+                    status = Status::Empty;
                 switch (status) {
                 case Status::Image:
                     if (prepared.image.isNull()) {
@@ -3475,7 +3513,9 @@ void CaptureApp::pinCurrentImage()
                         self->m_lastPinnedClipboardSeq = seq;
                         self->pinNextFromHistory(status == Status::Empty);
                     } else if (!self->m_capture || !self->m_capture->hasLast()) {
-                        self->notify(tr("贴图"), tr("剪贴板里没有可用图片或文字，也没有最近截图。请先复制，或截一张。"));
+                        self->notify(tr("贴图"), pinSource == u"no_text"_s
+                                ? tr("剪贴板里没有可用图片，也没有最近截图。请先复制图片，或截一张。")
+                                : tr("剪贴板里没有可用图片或文字，也没有最近截图。请先复制，或截一张。"));
                     } else {
                         self->m_capture->pinLast();
                     }

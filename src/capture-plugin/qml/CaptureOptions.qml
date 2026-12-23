@@ -1301,6 +1301,19 @@ Column {
                             onActivated: (index) => card.editor.capturePinHistoryOrder = values[index]
                         }
                     }
+
+                    SettingRow { // #828: what the pin shortcut (and tray/cap Pin) reads
+                        title: qsTr("贴图快捷键内容")
+                        description: qsTr("全部：优先贴剪贴板里的图片或文字，没变时按顺序找回历史贴图；不贴文字：忽略剪贴板里的文字，只贴图片和历史；仅历史截图：不读剪贴板，只找回之前截过或关掉的截图。托盘菜单和 cap 里的“贴图”也按此生效；截图时按它仍直接贴选区")
+
+                        ScopeTabs {
+                            objectName: "capturePinSourceTabs"
+                            readonly property var values: ["all", "no_text", "screenshots"]
+                            labels: [qsTr("全部", "pin source"), qsTr("不贴文字"), qsTr("仅历史截图")]
+                            current: values.indexOf(card.editor.capturePinSource)
+                            onActivated: (index) => card.editor.capturePinSource = values[index]
+                        }
+                    }
                 }
 
                 SettingsSection { // #451: pin groups by work context
@@ -1464,7 +1477,11 @@ Column {
                         id: lastPinHotkeyRow
                         objectName: "capturePinImageHotkey"
                         title: qsTr("贴图的快捷键")
-                        description: qsTr("优先贴剪贴板里的图片、复制的图片文件或文字（本地图片在资源管理器 Ctrl+C 后按此键即可贴图）；连续按下会按顺序贴出之前的历史截图与贴图（并保留标注）。截图时按它直接贴出选区，可以和“截图时 › 贴到屏幕”设成同一个键。不设时仍可从托盘菜单操作")
+                        description: card.editor.capturePinSource === "screenshots"
+                            ? qsTr("当前已设为“仅历史截图”：不读取剪贴板，只按历史顺序找回之前截过或关掉的截图（并保留标注）。截图时按它直接贴出选区，可以和“截图时 › 贴到屏幕”设成同一个键。不设时仍可从托盘菜单操作")
+                            : card.editor.capturePinSource === "no_text"
+                            ? qsTr("优先贴剪贴板里的图片或复制的图片文件，忽略剪贴板里的文字；连续按下会按顺序贴出之前的历史截图与贴图（并保留标注）。截图时按它直接贴出选区，可以和“截图时 › 贴到屏幕”设成同一个键。不设时仍可从托盘菜单操作")
+                            : qsTr("优先贴剪贴板里的图片、复制的图片文件或文字（本地图片在资源管理器 Ctrl+C 后按此键即可贴图）；连续按下会按顺序贴出之前的历史截图与贴图（并保留标注）。截图时按它直接贴出选区，可以和“截图时 › 贴到屏幕”设成同一个键。不设时仍可从托盘菜单操作")
                         hotkey: card.editor.captureLastPinHotkey
                         error: card.editor.captureLastPinHotkeyError
                         onRecorded: (hotkey) => card.editor.captureLastPinHotkey = hotkey

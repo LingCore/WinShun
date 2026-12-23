@@ -714,6 +714,37 @@ int runSettings(const QStringList& args)
         if (!copyKey)
             qWarning("capture settings: the capture-and-copy hotkey row did not record, report or clear its key");
         ok = ok && copyKey;
+        // 贴图快捷键内容 (#828): all by default, switching to no_text / screenshots / all persists
+        // and updates the pin shortcut description.
+        if (options) {
+            const int previousGroup = options->property("currentGroup").toInt();
+            options->setProperty("currentGroup", 4);
+            settle(window);
+            QObject* tabs = window->findChild<QObject*>(u"capturePinSourceTabs"_s);
+            QObject* hotkeyRow = window->findChild<QObject*>(u"capturePinImageHotkey"_s);
+            bool sourceOk = tabs && hotkeyRow && editor.capturePinSource() == u"all"_s
+                && tabs->property("current").toInt() == 0;
+            const QString allDesc = hotkeyRow ? hotkeyRow->property("description").toString() : QString();
+            const std::array<std::pair<int, QString>, 3> choices {{
+                {1, u"no_text"_s},
+                {2, u"screenshots"_s},
+                {0, u"all"_s},
+            }};
+            for (const auto& [index, expected] : choices) {
+                if (!sourceOk)
+                    break;
+                QMetaObject::invokeMethod(tabs, "activated", Q_ARG(int, index));
+                settle(window);
+                const QString desc = hotkeyRow->property("description").toString();
+                const bool descOk = index == 0 ? (desc == allDesc) : (desc != allDesc && !desc.isEmpty());
+                sourceOk = editor.capturePinSource() == expected && tabs->property("current").toInt() == index
+                    && CaptureOptions::load(temporary.filePath(u"capture.ini"_s)).pinSource == expected && descOk;
+            }
+            say(u"capturePinSourceTabs: %1"_s.arg(sourceOk ? u"ok"_s : tabs ? u"WRONG"_s : u"not found"_s));
+            ok = ok && sourceOk;
+            options->setProperty("currentGroup", previousGroup);
+            settle(window);
+        }
     }
     if (args.contains(u"--pin-image"_s)) {
         if (QObject* options = window->findChild<QObject*>(u"captureOptions"_s))

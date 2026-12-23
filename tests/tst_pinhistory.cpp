@@ -67,6 +67,68 @@ private slots:
         QVERIFY(!history.nextToRestore(isOpen).has_value());
     }
 
+    void screenshotsOnlySkipsClipboardAndEvictsNonScreenshotsFirst()
+    {
+        PinHistory history;
+        history.setLimit(10);
+
+        const quint64 shot = history.record({.image = solidImage({16, 16}, Qt::red), .origin = {10, 10}, .createdMs = 100});
+        history.record({.image = solidImage({16, 16}, Qt::green), .origin = {20, 20},
+            .screenshot = false, .createdMs = 200});
+        const quint64 textCard = history.record({.image = solidImage({16, 16}, Qt::blue), .origin = {30, 30},
+            .screenshot = false, .copiedText = u"copied words"_s, .createdMs = 300});
+        QCOMPARE(history.count(), 3);
+        QCOMPARE(history.screenshotCount(), 1);
+
+        const auto noneOpen = [](quint64) { return false; };
+        const auto shotOnly = history.nextToRestore(noneOpen, true);
+        QVERIFY(shotOnly.has_value());
+        QCOMPARE(shotOnly->id, shot);
+        // Ordinary recall still sees the newest entry (the text card).
+        const auto everything = history.nextToRestore(noneOpen);
+        QVERIFY(everything.has_value());
+        QCOMPARE(everything->id, textCard);
+
+        // Once the screenshot is open, screenshot-only recall finds nothing left.
+        const auto isOpen = [shot](quint64 id) { return id == shot; };
+        QVERIFY(!history.nextToRestore(isOpen, true).has_value());
+        QCOMPARE(history.nextToRestore(isOpen)->id, textCard);
+
+        // Switching screenshotsOnly on preserves existing entries, skips non-screenshots,
+        // and evicts non-screenshots first when a full history loads an older disk screenshot.
+        PinHistory full;
+        full.setLimit(2);
+        const quint64 clip1 = full.record({.png = QByteArray(500, '1'), .screenshot = false, .createdMs = 500});
+        const quint64 clip2 = full.record({.png = QByteArray(500, '2'), .screenshot = false, .createdMs = 600});
+        QCOMPARE(full.count(), 2);
+        QCOMPARE(full.screenshotCount(), 0);
+
+        full.setScreenshotsOnly(true);
+        QVERIFY(full.screenshotsOnly());
+        QCOMPARE(full.count(), 2);
+        QVERIFY(!full.nextToRestore(noneOpen).has_value());
+
+        // An older disk screenshot (createdMs=100) must evict clip1 rather than itself.
+        const quint64 diskShot = full.record({
+            .png = QByteArray(500, 's'),
+            .screenshot = true,
+            .captureHistoryId = u"100"_s,
+            .createdMs = 100,
+        });
+        QVERIFY(diskShot != 0);
+        QVERIFY(full.find(diskShot) != nullptr);
+        QVERIFY(full.find(clip1) == nullptr);
+        QVERIFY(full.find(clip2) != nullptr);
+        QCOMPARE(full.screenshotCount(), 1);
+        QCOMPARE(full.nextToRestore(noneOpen)->id, diskShot);
+
+        // Byte-budget pruning also evicts remaining non-screenshot entries before screenshots.
+        full.setMaxBytes(600);
+        QVERIFY(full.find(diskShot) != nullptr);
+        QVERIFY(full.find(clip2) == nullptr);
+        QCOMPARE(full.count(), 1);
+    }
+
     void recentClosedVsCreatedOrder()
     {
         PinHistory history;

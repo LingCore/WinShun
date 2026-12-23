@@ -149,12 +149,20 @@ quint64 PinHistory::generationOf(quint64 id) const
     return entry ? entry->generation : 0;
 }
 
-std::optional<PinHistoryEntry> PinHistory::nextToRestore(const std::function<bool(quint64)>& isOpen) const
+int PinHistory::screenshotCount() const
+{
+    return static_cast<int>(std::ranges::count_if(m_entries, [](const PinHistoryEntry& entry) { return entry.screenshot; }));
+}
+
+std::optional<PinHistoryEntry> PinHistory::nextToRestore(const std::function<bool(quint64)>& isOpen, bool screenshotsOnly) const
 {
     if (!enabled() || m_entries.empty())
         return std::nullopt;
+    const bool onlyShots = screenshotsOnly || m_screenshotsOnly;
     const PinHistoryEntry* best = nullptr;
     for (const PinHistoryEntry& entry : m_entries) {
+        if (onlyShots && !entry.screenshot)
+            continue;
         if (isOpen && isOpen(entry.id))
             continue;
         if (!best) {
@@ -233,6 +241,11 @@ void PinHistory::prune()
     if (!overCount && (!checkBytes || used <= m_maxBytes))
         return;
     std::ranges::sort(m_entries, [this](const PinHistoryEntry& a, const PinHistoryEntry& b) {
+        // In screenshots-only mode, evict non-screenshot entries first so an older
+        // disk screenshot loaded into a full history is never dropped in favour of
+        // clipboard pictures or text cards.
+        if (m_screenshotsOnly && a.screenshot != b.screenshot)
+            return a.screenshot;
         const qint64 ka = sortKey(a);
         const qint64 kb = sortKey(b);
         return ka != kb ? ka > kb : a.id > b.id;

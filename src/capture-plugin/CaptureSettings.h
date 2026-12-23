@@ -153,6 +153,11 @@ struct CaptureOptions {
     int pinHistoryCount = 20;
     // "closed": most recently closed or captured first; "created": strictly by capture/creation time.
     QString pinHistoryOrder = QStringLiteral("closed");
+    // What the pin hotkey (and tray/cap "Pin") reads:
+    // "all": clipboard pictures or text first, then pin history;
+    // "no_text": clipboard pictures and pin history, ignoring clipboard text;
+    // "screenshots": leave the clipboard alone and recall history screenshots only (#828).
+    QString pinSource = QStringLiteral("all");
     // The pin and save keys and the pin window's keys (#187): Capture/Keys/<id>,
     // only those not at their default; an empty value is no key.
     capture::CaptureKeys keys;
@@ -164,6 +169,7 @@ struct CaptureOptions {
     static QString normalizedWholeAction(const QString& text); // copy, save, pin or none; anything else is copy
     static QString normalizedSaveFormat(const QString& text); // png, jpg or webp; anything else is png
     static QString normalizedHoverAnimation(const QString& text); // off, fast, normal or slow; anything else is normal
+    static QString normalizedPinSource(const QString& text); // all, no_text or screenshots; anything else is all
     static QString normalizedToolbarOrder(const QString& text);
     static QStringList normalizedSmartWords(const QString& text);
 };
@@ -247,6 +253,7 @@ class CaptureSettings : public QObject {
     Q_PROPERTY(bool capturePinKeep READ capturePinKeep WRITE setCapturePinKeep NOTIFY changed FINAL)
     Q_PROPERTY(int capturePinHistoryCount READ capturePinHistoryCount WRITE setCapturePinHistoryCount NOTIFY changed FINAL)
     Q_PROPERTY(QString capturePinHistoryOrder READ capturePinHistoryOrder WRITE setCapturePinHistoryOrder NOTIFY changed FINAL)
+    Q_PROPERTY(QString capturePinSource READ capturePinSource WRITE setCapturePinSource NOTIFY changed FINAL)
     Q_PROPERTY(QString captureHotkeyError READ captureHotkeyError NOTIFY problemsChanged FINAL)
     Q_PROPERTY(QString capturePinsHotkeyError READ capturePinsHotkeyError NOTIFY problemsChanged FINAL)
     Q_PROPERTY(QString capturePinsRestoreHotkeyError READ capturePinsRestoreHotkeyError NOTIFY problemsChanged FINAL)
@@ -428,6 +435,8 @@ public:
     void setCapturePinHistoryCount(int count) { change(m_options.pinHistoryCount, std::clamp(count, 0, 100)); }
     QString capturePinHistoryOrder() const { return m_options.pinHistoryOrder; }
     void setCapturePinHistoryOrder(const QString& v);
+    QString capturePinSource() const { return m_options.pinSource; }
+    void setCapturePinSource(const QString& v);
 
     QString captureHotkeyError() const { return m_problems.hotkey; }
     QString capturePinsHotkeyError() const { return m_problems.pinsHotkey; }
