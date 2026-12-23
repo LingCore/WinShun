@@ -121,6 +121,11 @@ int runLine(const QStringList& args); // 晾衣绳 on the real screen, read back
 int runOverlayLatency(const QStringList& args); // how fast the overlay comes, by what was kept since the last capture (OverlayLatencyPreview.cpp)
 int runStartSearch(const QStringList& args); // the hotkey, and a window of ours, over Start with words in its search box (TaskViewPreview.cpp)
 int runTaskView(const QStringList& args); // the hotkey over Task View, a window of ours brought over it (TaskViewPreview.cpp)
+int runPresenter(const QStringList& args); // the presenter's white and black boards off the screen (PresenterPreview.cpp)
+void pump(int ms);
+void settle(QQuickWindow* window, int passes = 4);
+void showOffScreen(QQuickWindow* window);
+int finish(QQuickWindow* window, bool saved);
 // A part of --preview-capture-settings (WinShiftSPreview.cpp): whether what a shortcut's row says of Win+Shift+S is right.
 bool checkWinShiftS(QQuickWindow* window, CaptureSettings& editor, const std::function<void()>& settle,
     const std::function<bool(const QString& name)>& save);
