@@ -306,8 +306,8 @@ public:
         m_graphicsKeptCustom = true;
         m_release.setInterval(idle);
     }
-    // Windows got short of memory: the empty device goes as well.
-    void releaseStandby() { m_standby.Reset(); }
+    // Windows got short of memory: the empty device (and any warm HDR grabber) goes as well.
+    void releaseStandby();
 
     // 贴上最近一次截图 (the tray menu). When PinHistory is enabled the app
     // already keeps a compressed history and never calls pinLast(), so the

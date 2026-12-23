@@ -46,6 +46,27 @@ namespace {
 
 constexpr DWORD kFrameWaitMs = 1000; // a frame comes in 6–11 ms (stage 0); a second means WGC is stuck
 
+// Borderless WGC access is granted once per process; caching Allowed avoids a
+// cross-process WinRT round-trip if a Grabber is recreated after low-memory release.
+std::atomic<bool> s_borderlessAllowed {false};
+
+std::uint64_t adapterLuidOf(ID3D11Device* device) noexcept
+{
+    if (!device)
+        return 0;
+    winrt::com_ptr<IDXGIDevice> dxgi;
+    if (FAILED(device->QueryInterface(IID_PPV_ARGS(dxgi.put()))))
+        return 0;
+    winrt::com_ptr<IDXGIAdapter> adapter;
+    if (FAILED(dxgi->GetAdapter(adapter.put())))
+        return 0;
+    DXGI_ADAPTER_DESC desc {};
+    if (FAILED(adapter->GetDesc(&desc)))
+        return 0;
+    return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(desc.AdapterLuid.HighPart)) << 32)
+        | static_cast<std::uint32_t>(desc.AdapterLuid.LowPart);
+}
+
 QRect toRect(const RECT& r)
 {
     return QRect(r.left, r.top, r.right - r.left, r.bottom - r.top);
@@ -191,8 +212,11 @@ struct Grabber::Worker {
     winrt::com_ptr<ID3D11Device> d3d;
     winrt::com_ptr<ID3D11DeviceContext> context;
     wd3d::IDirect3DDevice device {nullptr};
-    bool borderless = false;
+    bool borderless = s_borderlessAllowed.load(std::memory_order_relaxed);
     std::vector<Monitor> monitors;
+    // Published from the worker thread for lock-free idle retention checks on the GUI thread.
+    std::atomic<bool> hdrDeviceReady {false};
+    std::atomic<std::uint64_t> adapterLuid {0};
 
     Worker()
     {
@@ -237,10 +261,8 @@ struct Grabber::Worker {
             job();
         }
         // The WinRT and D3D objects go on the thread that made them.
+        releaseDevice();
         monitors.clear();
-        device = nullptr;
-        context = nullptr;
-        d3d = nullptr;
         winrt::uninit_apartment();
     }
 
@@ -249,11 +271,30 @@ struct Grabber::Worker {
         return std::ranges::any_of(monitors, [](const Monitor& m) { return m.color.hdr; });
     }
 
+    void trimDevice()
+    {
+        if (!d3d || !context)
+            return;
+        context->ClearState();
+        context->Flush();
+        if (const auto dxgi = d3d.try_as<IDXGIDevice3>())
+            dxgi->Trim();
+    }
+
     void releaseDevice()
     {
+        hdrDeviceReady.store(false, std::memory_order_release);
+        adapterLuid.store(0, std::memory_order_release);
         for (Monitor& m : monitors)
             m.item = nullptr;
-        device = nullptr;
+        trimDevice();
+        if (device) {
+            try {
+                device.Close();
+            } catch (const winrt::hresult_error&) {
+            }
+            device = nullptr;
+        }
         context = nullptr;
         d3d = nullptr;
     }
@@ -309,8 +350,12 @@ struct Grabber::Worker {
                 // without it the session draws a yellow border on the screen.
                 const auto access = wgc::GraphicsCaptureAccess::RequestAccessAsync(wgc::GraphicsCaptureAccessKind::Borderless).get();
                 borderless = access == winrt::Windows::Security::Authorization::AppCapabilityAccess::AppCapabilityAccessStatus::Allowed;
+                if (borderless)
+                    s_borderlessAllowed.store(true, std::memory_order_relaxed);
             }
             createItems();
+            adapterLuid.store(adapterLuidOf(d3d.get()), std::memory_order_release);
+            hdrDeviceReady.store(hasHdrMonitor(), std::memory_order_release);
         } catch (const winrt::hresult_error& e) {
             qWarning().noquote() << u"Screen capture: Windows.Graphics.Capture not ready (0x%1 %2); BitBlt is used"_s
                                         .arg(static_cast<quint32>(e.code().value), 8, 16, QChar(u'0'))
@@ -506,13 +551,18 @@ struct Grabber::Worker {
                 }
                 try {
                     p->pool.FrameArrived(p->token);
-                    if (p->frame)
+                    if (p->frame) {
                         p->frame.Close();
+                        p->frame = nullptr;
+                    }
                     p->session.Close();
+                    p->session = nullptr;
                     p->pool.Close();
+                    p->pool = nullptr;
                 } catch (const winrt::hresult_error&) {
                 }
                 ::CloseHandle(p->arrived);
+                pending[i].reset();
             }
             if (!shots[i].image.isNull()) {
                 shots[i].wgc = true;
@@ -522,6 +572,8 @@ struct Grabber::Worker {
             shots[i].hdr = false;
             shots[i].image = bitblt(shots[i].rect);
         }
+        if (viaWgc > 0 && context)
+            context->Flush();
         if (report) {
             *report = u"%1 monitor(s), %2 by WGC (frames in %3 ms), the rest by BitBlt, %4 ms in all"_s.arg(monitors.size())
                           .arg(viaWgc)
@@ -697,10 +749,7 @@ struct Grabber::Worker {
         staging = nullptr;
         pool = nullptr;
         session = nullptr;
-        context->ClearState();
-        context->Flush();
-        if (const auto dxgi = d3d.try_as<IDXGIDevice3>())
-            dxgi->Trim();
+        trimDevice();
         s->read.notify_all();
         s->finished.set_value();
     }
@@ -719,6 +768,27 @@ void Grabber::refresh()
     worker->post([worker] {
         worker->prepare();
     });
+}
+
+void Grabber::trim()
+{
+    Worker* worker = m_worker.get();
+    worker->post([worker] {
+        worker->trimDevice();
+    });
+}
+
+bool Grabber::hasHdrDevice() const noexcept
+{
+    return m_worker->hdrDeviceReady.load(std::memory_order_acquire);
+}
+
+bool Grabber::keepsAdapter(ID3D11Device* other) const noexcept
+{
+    if (!hasHdrDevice())
+        return false;
+    const std::uint64_t own = m_worker->adapterLuid.load(std::memory_order_acquire);
+    return own != 0 && own == adapterLuidOf(other);
 }
 
 void Grabber::forgetMonitorsForTest()

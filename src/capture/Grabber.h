@@ -11,6 +11,8 @@
 #include <memory>
 #include <vector>
 
+struct ID3D11Device;
+
 namespace ws::capture {
 
 // Pictures of every monitor, as they are on the screen.
@@ -70,6 +72,14 @@ public:
 
     // The monitors changed: their capture items are made again.
     void refresh();
+    // Give the capture device's cached textures back to Windows while keeping
+    // the WGC device and monitor items warm between captures.
+    void trim();
+    // Whether the worker currently holds a warm WGC D3D11 device for an HDR monitor.
+    bool hasHdrDevice() const noexcept;
+    // Whether that warm WGC D3D11 device lives on the same adapter as `other`
+    // (keeping its graphics driver loaded without a second standby device).
+    bool keepsAdapter(ID3D11Device* other) const noexcept;
     // A picture of every monitor; blocks until they are taken. `report`
     // (may be null) tells how, for the log; `keepHdr`: an HDR monitor's
     // frame as captured too (Shot::hdrPixels).

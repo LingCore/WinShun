@@ -15,13 +15,127 @@
 #include <cwchar>
 #include <algorithm>
 #include <array>
+#include <barrier>
 #include <cmath>
 #include <cstring>
+#include <memory>
+#include <mutex>
+#include <thread>
 
 using namespace Qt::StringLiterals;
 using Microsoft::WRL::ComPtr;
 
 namespace ws::capture {
+
+namespace {
+
+// Windows 11 24H2 tells HDR from wide colour gamut; before it, the older
+// call's "advanced colour" on a non-WCG monitor means HDR.
+bool targetIsHdr(const DISPLAYCONFIG_PATH_TARGET_INFO& target)
+{
+    DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO_2 info2 {};
+    info2.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO_2;
+    info2.header.size = sizeof info2;
+    info2.header.adapterId = target.adapterId;
+    info2.header.id = target.id;
+    if (::DisplayConfigGetDeviceInfo(&info2.header) == ERROR_SUCCESS)
+        return info2.activeColorMode == DISPLAYCONFIG_ADVANCED_COLOR_MODE_HDR;
+    DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO info {};
+    info.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO;
+    info.header.size = sizeof info;
+    info.header.adapterId = target.adapterId;
+    info.header.id = target.id;
+    if (::DisplayConfigGetDeviceInfo(&info.header) == ERROR_SUCCESS)
+        return info.advancedColorEnabled && !info.wideColorEnforced;
+    return false;
+}
+
+constexpr float kKnee = 0.8f;
+constexpr float kMaxFiniteHalf = 65504.0f; // largest finite IEEE 754 binary16
+constexpr std::uint16_t kHalfPosInf = 0x7C00u;
+
+struct SdrLut {
+    float scale = 0.0f;
+    std::uint16_t kneeRaw = 0; // largest finite positive half with halfToFloat(raw) * scale <= kKnee
+    std::array<std::uint8_t, 65536> table {};
+};
+
+std::shared_ptr<const SdrLut> sdrLutFor(float scale)
+{
+    static std::mutex mutex;
+    static std::shared_ptr<const SdrLut> cached;
+    {
+        const std::lock_guard lock(mutex);
+        if (cached && cached->scale == scale)
+            return cached;
+    }
+    auto built = std::make_shared<SdrLut>();
+    built->scale = scale;
+    std::uint16_t raw = 0;
+    for (; raw < kHalfPosInf; ++raw) {
+        const float v = halfToFloat(raw) * scale;
+        if (v <= kKnee)
+            built->kneeRaw = raw;
+        if (v >= 1.0f) {
+            std::fill(built->table.begin() + raw, built->table.begin() + kHalfPosInf, std::uint8_t {255});
+            break;
+        }
+        built->table[raw] = encodeSrgb(v);
+    }
+    built->table[kHalfPosInf] = encodeSrgb(kMaxFiniteHalf * scale);
+    // raw > kHalfPosInf (NaNs, negatives, -Inf): zero-initialized in `table`.
+    {
+        const std::lock_guard lock(mutex);
+        cached = built;
+    }
+    return built;
+}
+
+// Non-negative half bits [0..0x7C00] mapped to float (+Inf clamped to kMaxFiniteHalf);
+// built only on demand when an HDR highlight frame actually needs Reinhard roll-off.
+const std::array<float, kHalfPosInf + 1>& positiveHalfFloats()
+{
+    static const std::array<float, kHalfPosInf + 1> table = [] {
+        std::array<float, kHalfPosInf + 1> t {};
+        for (std::uint32_t h = 0; h < kHalfPosInf; ++h)
+            t[h] = halfToFloat(static_cast<std::uint16_t>(h));
+        t[kHalfPosInf] = kMaxFiniteHalf;
+        return t;
+    }();
+    return table;
+}
+
+// Fast sRGB encoding for [0, 1] used on the >kKnee roll-off pixels: exact linear
+// segment below 0.0031308, 4096-step piecewise linear LUT above (max error 0.004 LSB).
+std::uint8_t encodeSrgbFast(float c) noexcept
+{
+    if (c <= 0.0f)
+        return 0;
+    if (c >= 1.0f)
+        return 255;
+    constexpr float kBreak = 0.0031308f;
+    if (c <= kBreak)
+        return static_cast<std::uint8_t>(c * (12.92f * 255.0f) + 0.5f);
+    constexpr int kSteps = 4096;
+    constexpr float kSpan = 1.0f - kBreak;
+    constexpr float kInvStep = static_cast<float>(kSteps) / kSpan;
+    static const std::array<float, kSteps + 1> table = [] {
+        std::array<float, kSteps + 1> t {};
+        for (int i = 0; i <= kSteps; ++i) {
+            const float x = kBreak + kSpan * (static_cast<float>(i) / static_cast<float>(kSteps));
+            t[static_cast<std::size_t>(i)] = (1.055f * std::pow(x, 1.0f / 2.4f) - 0.055f) * 255.0f;
+        }
+        return t;
+    }();
+    const float pos = (c - kBreak) * kInvStep;
+    const int idx = std::min(static_cast<int>(pos), kSteps - 1);
+    const float frac = pos - static_cast<float>(idx);
+    const float scaled = table[static_cast<std::size_t>(idx)]
+        + (table[static_cast<std::size_t>(idx + 1)] - table[static_cast<std::size_t>(idx)]) * frac;
+    return static_cast<std::uint8_t>(scaled + 0.5f);
+}
+
+} // namespace
 
 // Whether the monitor (by its GDI name, "\\.\DISPLAY1") shows HDR, and at
 // which SDR white level Windows composes SDR content there.
@@ -45,24 +159,7 @@ DisplayColorMode displayColorMode(const wchar_t* device)
         source.header.id = path.sourceInfo.id;
         if (::DisplayConfigGetDeviceInfo(&source.header) != ERROR_SUCCESS || std::wcscmp(source.viewGdiDeviceName, device) != 0)
             continue;
-        // Windows 11 24H2 tells HDR from wide colour gamut; before it, the
-        // older call's "advanced colour" on a non-WCG monitor means HDR.
-        DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO_2 info2 {};
-        info2.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO_2;
-        info2.header.size = sizeof info2;
-        info2.header.adapterId = path.targetInfo.adapterId;
-        info2.header.id = path.targetInfo.id;
-        if (::DisplayConfigGetDeviceInfo(&info2.header) == ERROR_SUCCESS) {
-            mode.hdr = info2.activeColorMode == DISPLAYCONFIG_ADVANCED_COLOR_MODE_HDR;
-        } else {
-            DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO info {};
-            info.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO;
-            info.header.size = sizeof info;
-            info.header.adapterId = path.targetInfo.adapterId;
-            info.header.id = path.targetInfo.id;
-            if (::DisplayConfigGetDeviceInfo(&info.header) == ERROR_SUCCESS)
-                mode.hdr = info.advancedColorEnabled && !info.wideColorEnforced;
-        }
+        mode.hdr = targetIsHdr(path.targetInfo);
         // In thousandths of 80 nits (scRGB 1.0).
         DISPLAYCONFIG_SDR_WHITE_LEVEL white {};
         white.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL;
@@ -74,6 +171,21 @@ DisplayColorMode displayColorMode(const wchar_t* device)
         break;
     }
     return mode;
+}
+
+bool anyHdrMonitor()
+{
+    if (qEnvironmentVariableIsSet("WINSHUN_TEST_HDR_CAPTURE"))
+        return true;
+    UINT32 pathCount = 0;
+    UINT32 modeCount = 0;
+    if (::GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &pathCount, &modeCount) != ERROR_SUCCESS)
+        return false;
+    std::vector<DISPLAYCONFIG_PATH_INFO> paths(pathCount);
+    std::vector<DISPLAYCONFIG_MODE_INFO> modes(modeCount);
+    if (::QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &pathCount, paths.data(), &modeCount, modes.data(), nullptr) != ERROR_SUCCESS)
+        return false;
+    return std::ranges::any_of(paths, [](const DISPLAYCONFIG_PATH_INFO& path) { return targetIsHdr(path.targetInfo); });
 }
 
 float halfToFloat(std::uint16_t h)
@@ -118,56 +230,126 @@ QImage mapScRgbToSdr(const std::uint16_t* pixels, int width, int height, int row
     if (!pixels || width <= 0 || height <= 0)
         return {};
     const float scale = static_cast<float>(80.0 / std::max(sdrWhiteNits, 1.0));
-    constexpr float kMaxFiniteHalf = 65504.0f; // largest finite IEEE 754 binary16
+    const std::shared_ptr<const SdrLut> sdrLut = sdrLutFor(scale);
+    const std::uint8_t* const lut = sdrLut->table.data();
+    const std::uint16_t kneeRaw = sdrLut->kneeRaw;
     const auto row = [&](int y) {
         return reinterpret_cast<const std::uint16_t*>(reinterpret_cast<const std::uint8_t*>(pixels) + std::size_t(rowBytes) * y);
     };
-    float brightest = 0;
-    for (int y = 0; y < height; ++y) {
-        const std::uint16_t* p = row(y);
-        for (int x = 0; x < width; ++x) {
-            for (int c = 0; c < 3; ++c) {
-                const float v = halfToFloat(p[x * 4 + c]);
-                if (std::isfinite(v) && v > 0.0f)
-                    brightest = std::max(brightest, v * scale);
-            }
-        }
-    }
-    constexpr float knee = 0.8f;
-    const bool roll = brightest > 1.0f + 1e-4f;
-    // The roll-off's white point, in units of the room above the knee.
-    const float wp = (brightest - knee) / (1.0f - knee);
-    const auto channel = [scale](std::uint16_t raw) noexcept -> float {
-        const float v = halfToFloat(raw);
-        if (std::isnan(v) || v <= 0.0f)
-            return 0.0f;
-        if (!std::isfinite(v))
-            return kMaxFiniteHalf * scale;
-        return std::min(v, kMaxFiniteHalf) * scale;
-    };
-    // The sRGB curve's pow per pixel is the cost: about 150 ms for
-    // 2560x1600 in stage 0, paid only on HDR monitors.
     QImage out(width, height, QImage::Format_RGB32);
-    for (int y = 0; y < height; ++y) {
-        const std::uint16_t* p = row(y);
-        auto* o = reinterpret_cast<QRgb*>(out.scanLine(y));
-        for (int x = 0; x < width; ++x) {
-            // Out-of-gamut (negative) or NaN components clip to 0; +Inf clamps finite before roll-off.
-            float r = channel(p[x * 4]);
-            float g = channel(p[x * 4 + 1]);
-            float b = channel(p[x * 4 + 2]);
-            const float m = std::max({r, g, b});
-            if (roll && m > knee) {
-                const float t = (m - knee) / (1.0f - knee);
-                const float mapped = knee + (1.0f - knee) * (t * (1.0f + t / (wp * wp)) / (1.0f + t));
-                const float f = mapped / m;
-                r *= f;
-                g *= f;
-                b *= f;
+    if (out.isNull())
+        return {};
+
+    // Finite positive IEEE 754 binary16 values (0x0001..0x7BFF) share the exact
+    // ordering of unsigned integers, so finding the brightest channel across
+    // the frame needs no halfToFloat() or floating-point work.
+    const auto scanMaxRaw = [&](int y0, int y1) noexcept -> std::uint16_t {
+        std::uint16_t maxRaw = 0;
+        for (int y = y0; y < y1; ++y) {
+            const std::uint16_t* p = row(y);
+            for (int x = 0; x < width; ++x, p += 4) {
+                const std::uint16_t r = p[0];
+                const std::uint16_t g = p[1];
+                const std::uint16_t b = p[2];
+                if (r < kHalfPosInf && r > maxRaw)
+                    maxRaw = r;
+                if (g < kHalfPosInf && g > maxRaw)
+                    maxRaw = g;
+                if (b < kHalfPosInf && b > maxRaw)
+                    maxRaw = b;
             }
-            o[x] = qRgb(encodeSrgb(r), encodeSrgb(g), encodeSrgb(b));
         }
+        return maxRaw;
+    };
+
+    const auto mapStrip = [&](int y0, int y1, bool roll, float invWp2, const float* halfPos) noexcept {
+        if (!roll) {
+            for (int y = y0; y < y1; ++y) {
+                const std::uint16_t* p = row(y);
+                auto* o = reinterpret_cast<QRgb*>(out.scanLine(y));
+                for (int x = 0; x < width; ++x, p += 4)
+                    o[x] = qRgb(lut[p[0]], lut[p[1]], lut[p[2]]);
+            }
+            return;
+        }
+        constexpr float kRoom = 1.0f - kKnee;
+        constexpr float kInvRoom = 1.0f / kRoom;
+        for (int y = y0; y < y1; ++y) {
+            const std::uint16_t* p = row(y);
+            auto* o = reinterpret_cast<QRgb*>(out.scanLine(y));
+            for (int x = 0; x < width; ++x, p += 4) {
+                const std::uint16_t rRaw = p[0];
+                const std::uint16_t gRaw = p[1];
+                const std::uint16_t bRaw = p[2];
+                const std::uint16_t rPos = rRaw <= kHalfPosInf ? rRaw : 0u;
+                const std::uint16_t gPos = gRaw <= kHalfPosInf ? gRaw : 0u;
+                const std::uint16_t bPos = bRaw <= kHalfPosInf ? bRaw : 0u;
+                const std::uint16_t mPos = std::max({rPos, gPos, bPos});
+                if (mPos <= kneeRaw) {
+                    o[x] = qRgb(lut[rRaw], lut[gRaw], lut[bRaw]);
+                    continue;
+                }
+                float r = halfPos[rPos] * scale;
+                float g = halfPos[gPos] * scale;
+                float b = halfPos[bPos] * scale;
+                const float m = std::max({r, g, b});
+                if (m > kKnee) {
+                    const float t = (m - kKnee) * kInvRoom;
+                    const float mapped = kKnee + kRoom * (t * (1.0f + t * invWp2) / (1.0f + t));
+                    const float f = mapped / m;
+                    r *= f;
+                    g *= f;
+                    b *= f;
+                }
+                o[x] = qRgb(encodeSrgbFast(r), encodeSrgbFast(g), encodeSrgbFast(b));
+            }
+        }
+    };
+
+    const std::int64_t totalPixels = std::int64_t(width) * height;
+    const int hw = static_cast<int>(std::thread::hardware_concurrency());
+    const int threads = totalPixels >= 262'144 && height >= 64 ? std::clamp(hw, 1, 8) : 1;
+
+    if (threads == 1) {
+        const std::uint16_t maxRaw = scanMaxRaw(0, height);
+        const float brightest = maxRaw ? halfToFloat(maxRaw) * scale : 0.0f;
+        const bool roll = brightest > 1.0f + 1e-4f;
+        const float wp = (brightest - kKnee) / (1.0f - kKnee);
+        const float invWp2 = roll ? 1.0f / (wp * wp) : 0.0f;
+        const float* const halfPos = roll ? positiveHalfFloats().data() : nullptr;
+        mapStrip(0, height, roll, invWp2, halfPos);
+        return out;
     }
+
+    std::vector<std::uint16_t> stripMax(static_cast<std::size_t>(threads), 0);
+    bool roll = false;
+    float invWp2 = 0.0f;
+    const float* halfPos = nullptr;
+    // One team of threads runs both passes so thread startup is paid once.
+    std::barrier sync(threads, [&]() noexcept {
+        const std::uint16_t maxRaw = *std::ranges::max_element(stripMax);
+        const float brightest = maxRaw ? halfToFloat(maxRaw) * scale : 0.0f;
+        roll = brightest > 1.0f + 1e-4f;
+        if (roll) {
+            const float wp = (brightest - kKnee) / (1.0f - kKnee);
+            invWp2 = 1.0f / (wp * wp);
+            halfPos = positiveHalfFloats().data();
+        }
+    });
+    const auto runStrip = [&](int i) {
+        const int y0 = height * i / threads;
+        const int y1 = height * (i + 1) / threads;
+        stripMax[static_cast<std::size_t>(i)] = scanMaxRaw(y0, y1);
+        sync.arrive_and_wait();
+        mapStrip(y0, y1, roll, invWp2, halfPos);
+    };
+    std::vector<std::thread> workers;
+    workers.reserve(static_cast<std::size_t>(threads - 1));
+    for (int i = 1; i < threads; ++i)
+        workers.emplace_back(runStrip, i);
+    runStrip(0);
+    for (std::thread& w : workers)
+        w.join();
     return out;
 }
 

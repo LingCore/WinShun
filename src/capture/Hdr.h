@@ -16,6 +16,8 @@ struct DisplayColorMode {
 
 // GDI display device name, as returned by MONITORINFOEX.
 DisplayColorMode displayColorMode(const wchar_t* device);
+// Whether any active monitor currently outputs HDR (or WINSHUN_TEST_HDR_CAPTURE is set).
+bool anyHdrMonitor();
 
 // An HDR monitor's frame as Windows.Graphics.Capture gives it in
 // R16G16B16A16Float (scRGB: linear, sRGB primaries, 1.0 = 80 nits) turned

@@ -724,6 +724,10 @@ void Capture::prewarmNow()
     if (m_callbacks.prewarming)
         m_callbacks.prewarming();
     buildOverlays(true);
+    // Warm WGC on HDR monitors off the hotkey: SDR monitors need no resident
+    // capture device, so do not spin up a worker thread when none is HDR.
+    if (!m_grabber && anyHdrMonitor())
+        grabber();
 }
 
 // A hidden overlay keeps its graphics device (made again, it was most of a
@@ -770,6 +774,8 @@ void Capture::trimOverlayGraphics()
         dxgi->Trim();
         trimmed = true;
     }
+    if (m_grabber)
+        m_grabber->trim();
     m_standby.Reset(); // the overlays have devices of their own again
     const auto delay = m_graphicsKeptCustom ? m_graphicsKeptFor
                                             : (m_capturedOnce ? m_graphicsKeptFor : std::chrono::seconds(15));
@@ -786,17 +792,31 @@ void Capture::trimOverlayGraphics()
 // next capture took to show (NVIDIA, 2026-12-20), and two captures in three
 // come after such a wait. With it a device is made in 15 ms. Not one of the
 // overlays' own: what the driver had gathered for it stayed with it.
+void Capture::releaseStandby()
+{
+    m_standby.Reset();
+    if (m_state == State::Idle && !busy())
+        m_grabber.reset();
+}
+
 void Capture::releaseOverlayGraphics()
 {
     if (m_state != State::Idle)
         return; // a capture again: its end starts the wait anew
     bool released = false;
     const bool standby = !m_callbacks.memoryShort || !m_callbacks.memoryShort();
+    // On HDR monitors Grabber holds a warm WGC D3D11 device + capture items;
+    // dropping it forces a ~140 ms synchronous prepare() on the next hotkey.
+    // Keep it trimmed when memory is plentiful, and reuse it to keep the
+    // graphics driver loaded when it sits on the same adapter.
+    const bool keepGrabber = standby && m_grabber && m_grabber->hasHdrDevice();
     for (Overlay& overlay : m_overlays) {
         if (!overlay.window || overlay.window->isVisible() || !overlay.initialized)
             continue;
-        if (ID3D11Device* device = standby && !m_standby ? graphicsDevice(overlay.window) : nullptr)
-            m_standby = emptyDeviceBeside(device); // while the driver is loaded: 15 ms
+        if (ID3D11Device* device = standby && !m_standby ? graphicsDevice(overlay.window) : nullptr) {
+            if (!keepGrabber || !m_grabber->keepsAdapter(device))
+                m_standby = emptyDeviceBeside(device); // while the driver is loaded: 15 ms
+        }
         overlay.window->setPersistentSceneGraph(false);
         overlay.window->setPersistentGraphics(false);
         overlay.window->releaseResources();
@@ -804,8 +824,12 @@ void Capture::releaseOverlayGraphics()
         released = true;
     }
     if (m_grabber) {
-        m_grabber.reset();
-        released = true;
+        if (keepGrabber) {
+            m_grabber->trim();
+        } else {
+            m_grabber.reset();
+            released = true;
+        }
     }
     if (released && m_callbacks.graphicsReleased)
         m_callbacks.graphicsReleased();
@@ -1480,7 +1504,7 @@ void Capture::show()
         return o.window && !o.model->image().isNull() && !o.initialized;
     });
     m_graphicsMade = needsCopySwap; // the diagnostics: why this one took longer
-    m_driverKept = m_standby != nullptr;
+    m_driverKept = m_standby != nullptr || (m_grabber && m_grabber->hasHdrDevice());
     if (needsCopySwap && !qEnvironmentVariableIsSet("QT_D3D_NO_FLIP")
         && !qEnvironmentVariableIsSet("WINSHUN_CAPTURE_FLIP")) {
         qputenv("QT_D3D_NO_FLIP", "1");
