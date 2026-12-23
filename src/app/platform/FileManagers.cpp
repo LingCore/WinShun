@@ -1630,16 +1630,18 @@ std::optional<Kind> kindOf(HWND window)
         return Kind::OneCommander;
     if (::wcscmp(name, kArkeClass) == 0) // its menus and other popups are ArkeWindow.Popup
         return Kind::Arke;
-    if (::GetAncestor(window, GA_ROOT) == window && !::GetWindow(window, GW_OWNER)
-        && win32::equalsIgnoreCase(baseName(programOf(window)), L"tessoa.exe"))
-        return Kind::Tessoa;
-    // GPUI's windows: a main one is a normal window of its own (its menus and
-    // popups are tool windows; its Open and Save window belongs to the program
-    // that asked).
-    if (::wcscmp(name, L"Zed::Window") == 0 && !::GetWindow(window, GW_OWNER)
+    // GPUI's windows (Zed::Window up to Rustyfiles 1.3.1, GPUI::Window from
+    // 1.3.2): a main one is a normal window of its own (its menus and popups
+    // are tool windows; its Open and Save window belongs to the program that
+    // asked). Checked before Tessoa so Rustyfiles avoids a duplicate programOf.
+    if ((::wcscmp(name, L"GPUI::Window") == 0 || ::wcscmp(name, L"Zed::Window") == 0)
+        && !::GetWindow(window, GW_OWNER)
         && (::GetWindowLongPtrW(window, GWL_EXSTYLE) & (WS_EX_APPWINDOW | WS_EX_TOOLWINDOW)) == WS_EX_APPWINDOW
         && win32::equalsIgnoreCase(baseName(programOf(window)), L"rustyfiles.exe"))
         return Kind::Rustyfiles;
+    if (::GetAncestor(window, GA_ROOT) == window && !::GetWindow(window, GW_OWNER)
+        && win32::equalsIgnoreCase(baseName(programOf(window)), L"tessoa.exe"))
+        return Kind::Tessoa;
     return std::nullopt;
 }
 
@@ -1762,7 +1764,8 @@ std::vector<Folder> openFolders()
         std::vector<Folder> behind; // the others
         std::vector<std::pair<std::size_t, HWND>> oneCommander;
         std::optional<QList<pathtext::ArkeWindow>> arke; // asked at its first window
-        bool rustyfiles = false; // asked, at its first window
+        std::optional<QList<pathtext::RustyfilesWindow>> rustyfiles; // asked at its first window
+        bool rustyfilesAll = false; // older Rustyfiles without hwnd in its answer
         int byAddress = 0; // Explorer windows the shell's list did not tell of
     } search {frames.hung ? std::vector<ExplorerTab>() : explorerTabs(&listing), opusTabs(), pulseShown(), {}, {}, {}, {}};
     // Top-level windows come front to back, and so do a window's children.
@@ -1848,12 +1851,25 @@ std::vector<Folder> openFolders()
                     for (const pathtext::XYplorerTab& folder : window.folders)
                         (folder.state == 1 ? search.onTop : search.behind).push_back({folder.path.toStdWString(), *kind});
                 }
-            } else if (kind == Kind::Rustyfiles && ::IsWindowVisible(hwnd) && !std::exchange(search.rustyfiles, true)) {
-                // Its answer has all its windows (the active one first) and
-                // no handles: all of them where the first one is.
-                for (const pathtext::RustyfilesWindow& window : rustyfilesWindows(hwnd)) {
-                    for (const pathtext::XYplorerTab& folder : window.folders)
-                        (folder.state == 1 ? search.onTop : search.behind).push_back({folder.path.toStdWString(), *kind});
+            } else if (kind == Kind::Rustyfiles && ::IsWindowVisible(hwnd)) {
+                if (!search.rustyfiles)
+                    search.rustyfiles = rustyfilesWindows(hwnd);
+                const bool byHandle = std::ranges::any_of(
+                    *search.rustyfiles, [](const pathtext::RustyfilesWindow& w) { return w.window != 0; });
+                if (byHandle) {
+                    for (const pathtext::RustyfilesWindow& window : std::as_const(*search.rustyfiles)) {
+                        if (window.window != reinterpret_cast<quintptr>(hwnd))
+                            continue;
+                        for (const pathtext::XYplorerTab& folder : window.folders)
+                            (folder.state == 1 ? search.onTop : search.behind).push_back({folder.path.toStdWString(), *kind});
+                    }
+                } else if (!std::exchange(search.rustyfilesAll, true)) {
+                    // Older Rustyfiles (before hwnd in the state answer): all
+                    // windows where the first one is, active first.
+                    for (const pathtext::RustyfilesWindow& window : std::as_const(*search.rustyfiles)) {
+                        for (const pathtext::XYplorerTab& folder : window.folders)
+                            (folder.state == 1 ? search.onTop : search.behind).push_back({folder.path.toStdWString(), *kind});
+                    }
                 }
             }
             return TRUE;
@@ -2350,15 +2366,28 @@ std::wstring frontFolder(HWND window)
         }
         return {};
     case Kind::Rustyfiles: {
-        // Which window is which it does not say: the one with the keyboard
-        // (in front when its user asks), or its only one.
         const QList<pathtext::RustyfilesWindow> windows = rustyfilesWindows(window);
-        if (windows.isEmpty() || !(windows.front().active || windows.size() == 1))
+        if (windows.isEmpty())
             return {};
-        for (const pathtext::XYplorerTab& folder : windows.front().folders) {
-            if (folder.state == 1)
-                return folder.path.toStdWString();
+        const auto activeFolder = [](const pathtext::RustyfilesWindow& shown) -> std::wstring {
+            for (const pathtext::XYplorerTab& folder : shown.folders) {
+                if (folder.state == 1)
+                    return folder.path.toStdWString();
+            }
+            return {};
+        };
+        const bool byHandle = std::ranges::any_of(
+            windows, [](const pathtext::RustyfilesWindow& w) { return w.window != 0; });
+        if (byHandle) {
+            for (const pathtext::RustyfilesWindow& shown : windows) {
+                if (shown.window == reinterpret_cast<quintptr>(window))
+                    return activeFolder(shown);
+            }
+            return {};
         }
+        // Older Rustyfiles without hwnd: the one with the keyboard, or its only one.
+        if (windows.front().active || windows.size() == 1)
+            return activeFolder(windows.front());
         return {};
     }
     case Kind::Custom:

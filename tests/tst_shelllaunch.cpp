@@ -203,11 +203,12 @@ int tessoaFixture(const QString& ready, const QString& folderFile)
     return 0;
 }
 
-// Rustyfiles (GitHub #549) as WinShun sees it: a main window of GPUI's class
-// (a normal window of its own), a popup of the same class (a tool window),
-// and its state pipe as its crates/rf-win/src/statepipe.rs serves it, named
-// here as it names it: answers `stateFile`'s text to each of three clients,
-// then is gone (its switch turned off), the windows staying until closed.
+// Rustyfiles (GitHub #549, #827) as WinShun sees it: main windows of GPUI's
+// current (GPUI::Window) and legacy (Zed::Window) classes, a popup (tool
+// window), an owned picker window, and its state pipe as its
+// crates/rf-win/src/statepipe.rs serves it, named here as it names it: answers
+// `stateFile`'s text to each of six clients, then is gone (its switch turned
+// off), the windows staying until closed.
 int rustyfilesFixture(const QString& ready, const QString& stateFile)
 {
     WNDCLASSEXW wc {sizeof wc};
@@ -217,18 +218,29 @@ int rustyfilesFixture(const QString& ready, const QString& stateFile)
         return ::DefWindowProcW(hwnd, msg, wParam, lParam);
     };
     wc.hInstance = ::GetModuleHandleW(nullptr);
-    wc.lpszClassName = L"Zed::Window";
+    wc.lpszClassName = L"GPUI::Window";
     if (!::RegisterClassExW(&wc))
         return 1;
+    WNDCLASSEXW legacy = wc;
+    legacy.lpszClassName = L"Zed::Window";
+    if (!::RegisterClassExW(&legacy))
+        return 1;
     // Out of sight, shown (only a shown window counts), not activated.
-    const HWND window = ::CreateWindowExW(WS_EX_APPWINDOW | WS_EX_NOACTIVATE, wc.lpszClassName, L"Rustyfiles fixture",
+    const HWND main2 = ::CreateWindowExW(WS_EX_APPWINDOW | WS_EX_NOACTIVATE, legacy.lpszClassName, L"Rustyfiles legacy",
+        WS_OVERLAPPEDWINDOW, -32000, -32000, 100, 100, nullptr, nullptr, wc.hInstance, nullptr);
+    const HWND main1 = ::CreateWindowExW(WS_EX_APPWINDOW | WS_EX_NOACTIVATE, wc.lpszClassName, L"Rustyfiles fixture",
         WS_OVERLAPPEDWINDOW, -32000, -32000, 100, 100, nullptr, nullptr, wc.hInstance, nullptr);
     const HWND popup = ::CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, wc.lpszClassName, L"",
         WS_POPUP, -32000, -32000, 10, 10, nullptr, nullptr, wc.hInstance, nullptr);
-    if (!window || !popup)
+    const HWND owned = ::CreateWindowExW(WS_EX_APPWINDOW | WS_EX_NOACTIVATE, wc.lpszClassName, L"Rustyfiles picker",
+        WS_OVERLAPPEDWINDOW, -32000, -32000, 100, 100, main1, nullptr, wc.hInstance, nullptr);
+    if (!main1 || !main2 || !popup || !owned)
         return 2;
-    ::ShowWindow(window, SW_SHOWNOACTIVATE);
+    ::ShowWindow(main2, SW_SHOWNOACTIVATE);
+    ::ShowWindow(main1, SW_SHOWNOACTIVATE);
     ::ShowWindow(popup, SW_SHOWNOACTIVATE);
+    ::ShowWindow(owned, SW_SHOWNOACTIVATE);
+    ::SetWindowPos(main2, main1, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     DWORD session = 0;
     ::ProcessIdToSessionId(::GetCurrentProcessId(), &session);
     const std::wstring name = L"\\\\.\\pipe\\rustyfiles-state-" + qEnvironmentVariable("USERNAME").toLower().toStdWString()
@@ -240,11 +252,13 @@ int rustyfilesFixture(const QString& ready, const QString& stateFile)
     QFile signal(ready);
     if (!signal.open(QIODevice::WriteOnly))
         return 4;
-    signal.write(QJsonDocument(QJsonObject {{u"main"_s, static_cast<qint64>(reinterpret_cast<quintptr>(window))},
-                                   {u"popup"_s, static_cast<qint64>(reinterpret_cast<quintptr>(popup))}})
+    signal.write(QJsonDocument(QJsonObject {{u"main"_s, static_cast<qint64>(reinterpret_cast<quintptr>(main1))},
+                                   {u"legacy"_s, static_cast<qint64>(reinterpret_cast<quintptr>(main2))},
+                                   {u"popup"_s, static_cast<qint64>(reinterpret_cast<quintptr>(popup))},
+                                   {u"owned"_s, static_cast<qint64>(reinterpret_cast<quintptr>(owned))}})
             .toJson(QJsonDocument::Compact));
     signal.close();
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 6; ++i) {
         if (!::ConnectNamedPipe(pipe.get(), nullptr) && ::GetLastError() != ERROR_PIPE_CONNECTED)
             return 5;
         QFile content(stateFile);
@@ -1391,17 +1405,12 @@ private slots:
         const QString statePath = fixture.filePath(u"state.json"_s);
         const QString front = QDir::toNativeSeparators(fixture.filePath(u"中文 空格"_s));
         const QString behind = QDir::toNativeSeparators(fixture.filePath(u"behind"_s));
-        QVERIFY(QDir().mkpath(front) && QDir().mkpath(behind));
+        const QString second = QDir::toNativeSeparators(fixture.filePath(u"second"_s));
+        QVERIFY(QDir().mkpath(front) && QDir().mkpath(behind) && QDir().mkpath(second));
         const auto writeState = [&](const QByteArray& text) {
             QFile state(statePath);
             return state.open(QIODevice::WriteOnly | QIODevice::Truncate) && state.write(text) == text.size();
         };
-        const QJsonObject shown {{u"version"_s, 1},
-            {u"windows"_s, QJsonArray {QJsonObject {{u"active"_s, false}, {u"active_tab"_s, 1},
-                               {u"tabs"_s, QJsonArray {QJsonObject {{u"path"_s, behind}, {u"kind"_s, u"folder"_s}},
-                                               QJsonObject {{u"path"_s, front}, {u"kind"_s, u"folder"_s},
-                                                   {u"selection"_s, QJsonArray {front + u"\\a.txt"_s}}}}}}}}};
-        QVERIFY(writeState(QJsonDocument(shown).toJson(QJsonDocument::Compact)));
         std::atomic<int> told {0};
         ws::filemanager::setRustyfilesOff([&told] { ++told; });
         const auto forget = qScopeGuard([] { ws::filemanager::setRustyfilesOff({}); });
@@ -1414,9 +1423,13 @@ private slots:
         QVERIFY(handshake.open(QIODevice::ReadOnly));
         const QJsonObject handles = QJsonDocument::fromJson(handshake.readAll()).object();
         const HWND window = reinterpret_cast<HWND>(static_cast<quintptr>(handles.value(u"main"_s).toInteger()));
+        const HWND legacy = reinterpret_cast<HWND>(static_cast<quintptr>(handles.value(u"legacy"_s).toInteger()));
         const HWND popup = reinterpret_cast<HWND>(static_cast<quintptr>(handles.value(u"popup"_s).toInteger()));
+        const HWND owned = reinterpret_cast<HWND>(static_cast<quintptr>(handles.value(u"owned"_s).toInteger()));
         QVERIFY(ws::filemanager::kindOf(window) == ws::filemanager::Kind::Rustyfiles);
+        QVERIFY(ws::filemanager::kindOf(legacy) == ws::filemanager::Kind::Rustyfiles);
         QVERIFY(!ws::filemanager::kindOf(popup));
+        QVERIFY(!ws::filemanager::kindOf(owned));
         QVERIFY(ws::filemanager::installed(ws::filemanager::Kind::Rustyfiles));
 
         // Opening a folder and revealing a file invoke rustyfiles.exe with expected args.
@@ -1445,17 +1458,55 @@ private slots:
         QVERIFY(logged.contains(front));
         QVERIFY(logged.contains(u"--select|"_s + targetFile));
 
-        // Its only window, without the keyboard: still that one.
+        // Two windows, neither active (dialog in front), listed in reverse Z-order
+        // in the pipe JSON: matched by hwnd, so each frontFolder() returns its own
+        // folder and openFolders() follows Z-order (window above legacy).
+        const QJsonObject multi {{u"version"_s, 1},
+            {u"windows"_s, QJsonArray {
+                QJsonObject {{u"hwnd"_s, QString::number(reinterpret_cast<quintptr>(legacy))},
+                    {u"active"_s, false}, {u"active_tab"_s, 0},
+                    {u"tabs"_s, QJsonArray {QJsonObject {{u"path"_s, second}, {u"kind"_s, u"folder"_s}}}}},
+                QJsonObject {{u"hwnd"_s, QString::number(reinterpret_cast<quintptr>(window))},
+                    {u"active"_s, false}, {u"active_tab"_s, 1},
+                    {u"tabs"_s, QJsonArray {QJsonObject {{u"path"_s, behind}, {u"kind"_s, u"folder"_s}},
+                        QJsonObject {{u"path"_s, front}, {u"kind"_s, u"folder"_s},
+                            {u"selection"_s, QJsonArray {front + u"\\a.txt"_s}}}}}}}}};
+        QVERIFY(writeState(QJsonDocument(multi).toJson(QJsonDocument::Compact)));
         QCOMPARE(QString::fromStdWString(ws::filemanager::frontFolder(window)), front);
-        const std::vector<ws::filemanager::Folder> folders = ws::filemanager::openFolders();
-        const auto at = [&](const QString& path) {
-            return std::ranges::find_if(folders, [&](const ws::filemanager::Folder& f) {
-                return f.shownIn == ws::filemanager::Kind::Rustyfiles && QString::fromStdWString(f.path) == path;
-            });
-        };
-        QVERIFY(at(front) != folders.end());
-        QVERIFY(at(behind) != folders.end());
-        QVERIFY(at(front) < at(behind)); // the tab in front first
+        QCOMPARE(QString::fromStdWString(ws::filemanager::frontFolder(legacy)), second);
+        {
+            const std::vector<ws::filemanager::Folder> folders = ws::filemanager::openFolders();
+            const auto at = [&](const QString& path) {
+                return std::ranges::find_if(folders, [&](const ws::filemanager::Folder& f) {
+                    return f.shownIn == ws::filemanager::Kind::Rustyfiles && QString::fromStdWString(f.path) == path;
+                });
+            };
+            QVERIFY(at(front) != folders.end());
+            QVERIFY(at(second) != folders.end());
+            QVERIFY(at(behind) != folders.end());
+            QVERIFY(at(front) < at(second)); // higher in Z-order comes first despite JSON order
+            QVERIFY(at(second) < at(behind)); // active tabs before background tabs
+        }
+
+        // Legacy state without hwnd (Rustyfiles <= 1.3.1): single window without focus still works.
+        const QJsonObject shown {{u"version"_s, 1},
+            {u"windows"_s, QJsonArray {QJsonObject {{u"active"_s, false}, {u"active_tab"_s, 1},
+                               {u"tabs"_s, QJsonArray {QJsonObject {{u"path"_s, behind}, {u"kind"_s, u"folder"_s}},
+                                               QJsonObject {{u"path"_s, front}, {u"kind"_s, u"folder"_s},
+                                                   {u"selection"_s, QJsonArray {front + u"\\a.txt"_s}}}}}}}}};
+        QVERIFY(writeState(QJsonDocument(shown).toJson(QJsonDocument::Compact)));
+        QCOMPARE(QString::fromStdWString(ws::filemanager::frontFolder(window)), front);
+        {
+            const std::vector<ws::filemanager::Folder> folders = ws::filemanager::openFolders();
+            const auto at = [&](const QString& path) {
+                return std::ranges::find_if(folders, [&](const ws::filemanager::Folder& f) {
+                    return f.shownIn == ws::filemanager::Kind::Rustyfiles && QString::fromStdWString(f.path) == path;
+                });
+            };
+            QVERIFY(at(front) != folders.end());
+            QVERIFY(at(behind) != folders.end());
+            QVERIFY(at(front) < at(behind)); // the tab in front first
+        }
         QCOMPARE(told.load(), 0);
 
         // Its switch turned off again, then the pipe gone: nothing, and told so.

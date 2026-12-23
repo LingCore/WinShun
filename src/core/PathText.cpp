@@ -716,7 +716,19 @@ QList<RustyfilesWindow> rustyfilesWindows(const QByteArray& reply)
         const QJsonObject object = value.toObject();
         const QJsonArray tabs = object.value(u"tabs").toArray();
         const qsizetype active = object.value(u"active_tab").toInteger(-1);
-        RustyfilesWindow window {object.value(u"active").toBool(), {}};
+        const QJsonValue hwndValue = object.value(u"hwnd");
+        quintptr hwnd = 0;
+        if (hwndValue.isString()) {
+            const QString text = hwndValue.toString().trimmed();
+            const bool hex = text.startsWith(u"0x", Qt::CaseInsensitive);
+            bool ok = false;
+            const qulonglong parsed = text.toULongLong(&ok, hex ? 16 : 10);
+            if (ok)
+                hwnd = static_cast<quintptr>(parsed);
+        } else if (const qint64 n = hwndValue.toInteger(0); n > 0) {
+            hwnd = static_cast<quintptr>(n);
+        }
+        RustyfilesWindow window {hwnd, object.value(u"active").toBool(), {}};
         QList<XYplorerTab>& folders = window.folders;
         QList<XYplorerTab> behind; // the other tabs'
         for (qsizetype t = 0; t < tabs.size(); ++t) {

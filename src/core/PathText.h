@@ -254,17 +254,18 @@ bool arkeAccepted(const QByteArray& reply);
 // Arke's external_preview runs this copy of WinShunSearch.exe on the selected file.
 bool arkePreviewMatches(const QString& command, const QString& program);
 
-// Rustyfiles (GitHub #549) tells what its windows show through a named pipe,
-// once its user turns that on (Settings › Advanced › "Let scripts read the
-// open folders"), in JSON (version 1: its crates/rf-app/src/state_api.rs).
-// Its windows, the active one first (the one with the keyboard, if any: the
-// answer has no window handles), each with its folders: the active tab's
-// pane with the focus (state 1), its other pane in dual pane (2), the other
-// tabs' panes (0), as XYplorerTab. Only folders ("kind": "folder"): Home, the
-// Recycle Bin, a search, a tag and the like are left out. Nothing when the
-// answer has no windows (the switch turned off again:
+// Rustyfiles (GitHub #549, #827) tells what its windows show through a named
+// pipe, once its user turns that on (Settings › Advanced › "Let scripts read
+// the open folders"), in JSON (version 1: its crates/rf-app/src/state_api.rs).
+// Its windows, the active one first (the one with the keyboard, if any; newer
+// builds also include each window's decimal "hwnd"), each with its folders:
+// the active tab's pane with the focus (state 1), its other pane in dual pane
+// (2), the other tabs' panes (0), as XYplorerTab. Only folders ("kind":
+// "folder"): Home, the Recycle Bin, a search, a tag and the like are left out.
+// Nothing when the answer has no windows (the switch turned off again:
 // {"version":1,"enabled":false}) or is no JSON.
 struct RustyfilesWindow {
+    quintptr window = 0; // native HWND when reported in "hwnd" (0 on older versions)
     bool active = false;
     QList<XYplorerTab> folders;
 };
