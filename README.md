@@ -209,6 +209,13 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.99.21**
+
+- ☁️ **云备份 WebDAV 真读写校验与流式进度上传**（云备份 1.4.0）：测试连接升级为真实读写探针，消除“测试通过、备份报 404”的假绿灯；新增可选 WebDAV 备份目录、逐级递归建目录、64 KB 流式分块上传实时进度条、Digest 认证与 429/5xx 限流重试。
+- 🔋 **启动 Win顺 时可选自动保持唤醒**（系统开关 1.5.0）：插件卡片新增默认关闭的自动保持唤醒开关，沿用屏幕常亮与合盖不睡眠设置；同时修复截图工具条样式面板贴到屏幕左侧（截图与录屏 1.5.1，#834 回归）及多处界面属性刷新遗漏（含鼠标手势 2.13.1）。
+
+详见 [0.99.21 发布说明](docs/release-notes/v0.99.21.md)。
+
 **0.99.20**
 
 - 📜 **长截图可读滚动查看**（截图与录屏 1.5.0 与主程序预览）：超长截图贴到屏幕、按空格预览或在剪贴板放大看时按可读宽度带滚动条打开，`Alt`+滚轮上下滚、`Shift`+滚轮横滚；📌 贴图快捷键支持在全部、不贴文字、仅历史截图间切换（#828）。
@@ -228,14 +235,7 @@ winget install LingCore.WinShun
 - ⌨️ **用 `Win+Shift+S` 打开 Win顺 截图**（截图与录屏 1.4.0，#820）：在截图设置里点“接管”就行，`Win+S` 照旧打开 Windows 搜索；🗜️ 截图能存成小得多的 WebP，🖼️ 选区边框可以加粗（#823），👕 晾衣绳在屏幕顶边哪里都能叫出来。
 - 🧮 **算出选中的算式**：在能打字的地方选中 `128*7+35=`，按一下快捷键，结果就写在后面；🕘 “最近修改”可以只看你选的几个文件夹；拖文件时收藏圆盘不再闪烁。
 
-详见 [0.99.18 发布说明](docs/release-notes/v0.99.18.md)。
-
-**0.99.17**
-
-- 🔑 **两步验证码**（插件库里的新插件，#812）：输入 `otp github`，回车就复制登录要的 6 位验证码，不进剪贴板历史；能从常用的密码管理器和验证器导入，密钥加密存在本机。
-- 📄 **没装阅读器也能按空格看到原样的 PDF**（#813）；🎵 音乐和录音按空格就能听；💧 截图加水印（#805）、🌫️ 真正糊开的模糊打码（#814）、↔️ 双向箭头（#811）。
-
-详见 [0.99.17 发布说明](docs/release-notes/v0.99.17.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.99.18 发布说明](docs/release-notes/v0.99.18.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -498,6 +498,13 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.99.21**
+
+- ☁️ **Real WebDAV verification & streaming progress in Cloud Backup** (Cloud Backup 1.4.0): Test connection now runs a real multistatus + folder + 2-byte write/delete probe (eliminating false-positive 404s on backup); adds an optional WebDAV backup subfolder, recursive `MKCOL`, 64 KB chunked streaming uploads with live progress bars, Digest auth, and 429/5xx retry backoff.
+- 🔋 **Optional keep-awake on startup** (System switches 1.5.0): opt-in Keep awake when WinShun starts switch on the System switches card; also fixes the screenshot style panel sticking to the screen's left edge (Screenshot and recording 1.5.1, #834 regression) and emits missing UI property notifications across Capture, Gestures (2.13.1), and Launcher.
+
+See the [0.99.21 release notes](docs/release-notes/v0.99.21.md).
+
 **0.99.20**
 
 - 📜 **Scrollable viewports for long screenshots** (Screenshot and recording 1.5.0 and built-in previews): long pictures open at a readable width with scrollbars in pins, Space preview, and Clipboard viewer (`Alt`+wheel vertically, `Shift`+wheel horizontally); 📌 choose All, No text, or Screenshots only for the pin shortcut (#828).
@@ -517,14 +524,7 @@ See the [0.99.19 release notes](docs/release-notes/v0.99.19.md).
 - ⌨️ **`Win+Shift+S` for WinShun's screenshot** (Screenshot and recording 1.4.0, #820): click Take over in the capture settings; `Win+S` still opens Windows search. 🗜️ Screenshots can be saved as much smaller WebP files, 🖼️ the selection frame can be thicker (#823), and 👕 the clothesline comes from anywhere along the top edge.
 - 🧮 **Answer the selected sum**: select `128*7+35=` wherever you can type, press a shortcut, and the result is written after it; 🕘 Recently modified can list only the folders you choose; the favorites pie no longer flickers while you drag a file.
 
-See the [0.99.18 release notes](docs/release-notes/v0.99.18.md).
-
-**0.99.17**
-
-- 🔑 **Two-step codes** (a new plugin in the library, #812): type `otp github` and Enter copies the 6-digit sign-in code, out of the clipboard histories; it imports from the usual password managers and authenticators and keeps the keys encrypted on this PC.
-- 📄 **Space shows a PDF as it is, no reader needed** (#813); 🎵 Space plays music and recordings; 💧 watermarks on screenshots (#805), 🌫️ a blur that really blurs (#814) and ↔️ double arrows (#811).
-
-See the [0.99.17 release notes](docs/release-notes/v0.99.17.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.99.18 release notes](docs/release-notes/v0.99.18.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
