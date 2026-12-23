@@ -16,6 +16,17 @@ namespace {
 // Matches CaptureHistory: fast zlib level 1 PNG compression.
 constexpr int kPngQuality = 80;
 
+// A picture the user actually pinned, not a raw screenshot or copied text card.
+bool isImagePin(const PinHistoryEntry& entry)
+{
+    return entry.pinned && entry.copiedText.isEmpty();
+}
+
+bool isClosedImagePin(const PinHistoryEntry& entry)
+{
+    return isImagePin(entry) && entry.closedMs > 0;
+}
+
 } // namespace
 
 PinHistoryOrder pinHistoryOrderFromName(const QString& name)
@@ -61,6 +72,8 @@ quint64 PinHistory::record(PinHistoryEntry entry)
 {
     if (!enabled() || (entry.image.isNull() && entry.png.isEmpty()))
         return 0;
+    if (m_pinsOnly && !isImagePin(entry))
+        return 0;
     if (entry.createdMs <= 0)
         entry.createdMs = QDateTime::currentMSecsSinceEpoch();
     if (!entry.captureHistoryId.isEmpty()) {
@@ -73,13 +86,15 @@ quint64 PinHistory::record(PinHistoryEntry entry)
                 existing.anchor = entry.anchor;
                 existing.fitted = entry.fitted;
                 existing.screenshot = entry.screenshot;
+                existing.pinned = existing.pinned || entry.pinned;
                 existing.sourcePath = std::move(entry.sourcePath);
                 existing.copiedText = std::move(entry.copiedText);
                 existing.clipboardOriginId = std::move(entry.clipboardOriginId);
                 if (entry.clipboardSeq != 0)
                     existing.clipboardSeq = entry.clipboardSeq;
                 existing.createdMs = entry.createdMs;
-                existing.closedMs = entry.closedMs;
+                if (entry.closedMs > 0)
+                    existing.closedMs = entry.closedMs;
                 ++existing.generation;
                 prune();
                 return existing.id;
@@ -100,6 +115,7 @@ void PinHistory::markClosed(quint64 id, qint64 closedMs, const QImage& image, co
     PinHistoryEntry* entry = findMutable(id);
     if (!entry)
         return;
+    entry->pinned = true;
     entry->closedMs = closedMs > 0 ? closedMs : QDateTime::currentMSecsSinceEpoch();
     if (!image.isNull()) {
         entry->image = image;
@@ -149,19 +165,18 @@ quint64 PinHistory::generationOf(quint64 id) const
     return entry ? entry->generation : 0;
 }
 
-int PinHistory::screenshotCount() const
+int PinHistory::pinCount() const
 {
-    return static_cast<int>(std::ranges::count_if(m_entries, [](const PinHistoryEntry& entry) { return entry.screenshot; }));
+    return static_cast<int>(std::ranges::count_if(m_entries, [](const PinHistoryEntry& entry) { return isImagePin(entry); }));
 }
 
-std::optional<PinHistoryEntry> PinHistory::nextToRestore(const std::function<bool(quint64)>& isOpen, bool screenshotsOnly) const
+std::optional<PinHistoryEntry> PinHistory::nextToRestore(const std::function<bool(quint64)>& isOpen) const
 {
     if (!enabled() || m_entries.empty())
         return std::nullopt;
-    const bool onlyShots = screenshotsOnly || m_screenshotsOnly;
     const PinHistoryEntry* best = nullptr;
     for (const PinHistoryEntry& entry : m_entries) {
-        if (onlyShots && !entry.screenshot)
+        if (m_pinsOnly && !isClosedImagePin(entry))
             continue;
         if (isOpen && isOpen(entry.id))
             continue;
@@ -241,11 +256,14 @@ void PinHistory::prune()
     if (!overCount && (!checkBytes || used <= m_maxBytes))
         return;
     std::ranges::sort(m_entries, [this](const PinHistoryEntry& a, const PinHistoryEntry& b) {
-        // In screenshots-only mode, evict non-screenshot entries first so an older
-        // disk screenshot loaded into a full history is never dropped in favour of
-        // clipboard pictures or text cards.
-        if (m_screenshotsOnly && a.screenshot != b.screenshot)
-            return a.screenshot;
+        // In pins-only mode, evict raw screenshots and text cards before pictures
+        // that were actually pinned, so old captures cannot crowd out history pins.
+        if (m_pinsOnly) {
+            const bool aPin = isImagePin(a);
+            const bool bPin = isImagePin(b);
+            if (aPin != bPin)
+                return aPin;
+        }
         const qint64 ka = sortKey(a);
         const qint64 kb = sortKey(b);
         return ka != kb ? ka > kb : a.id > b.id;

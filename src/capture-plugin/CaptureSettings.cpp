@@ -152,7 +152,9 @@ QString CaptureOptions::normalizedHoverAnimation(const QString& text)
 QString CaptureOptions::normalizedPinSource(const QString& text)
 {
     const QString source = text.trimmed().toLower();
-    return source == u"no_text"_s || source == u"screenshots"_s ? source : u"all"_s;
+    if (source == u"screenshots"_s) // 0.99.20's screenshots-only choice now recalls closed picture pins
+        return u"pins"_s;
+    return source == u"no_text"_s || source == u"pins"_s ? source : u"all"_s;
 }
 
 // Words separated by commas (also the Chinese ones, semicolons, line breaks),
@@ -586,8 +588,8 @@ void CaptureSettings::setCapturePinHistoryOrder(const QString& order)
 void CaptureSettings::setCapturePinSource(const QString& source)
 {
     const QString v = source.trimmed().toLower();
-    if (v == u"all" || v == u"no_text" || v == u"screenshots")
-        change(m_options.pinSource, v);
+    if (v == u"all" || v == u"no_text" || v == u"pins" || v == u"screenshots")
+        change(m_options.pinSource, v == u"screenshots" ? u"pins"_s : v);
 }
 
 void CaptureSettings::setProblems(const Problems& p)

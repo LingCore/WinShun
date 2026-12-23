@@ -714,7 +714,7 @@ int runSettings(const QStringList& args)
         if (!copyKey)
             qWarning("capture settings: the capture-and-copy hotkey row did not record, report or clear its key");
         ok = ok && copyKey;
-        // 贴图快捷键内容 (#828): all by default, switching to no_text / screenshots / all persists
+        // 贴图快捷键内容 (#828): all by default, switching to no_text / pins / all persists
         // and updates the pin shortcut description.
         if (options) {
             const int previousGroup = options->property("currentGroup").toInt();
@@ -727,7 +727,7 @@ int runSettings(const QStringList& args)
             const QString allDesc = hotkeyRow ? hotkeyRow->property("description").toString() : QString();
             const std::array<std::pair<int, QString>, 3> choices {{
                 {1, u"no_text"_s},
-                {2, u"screenshots"_s},
+                {2, u"pins"_s},
                 {0, u"all"_s},
             }};
             for (const auto& [index, expected] : choices) {

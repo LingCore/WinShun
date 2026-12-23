@@ -156,7 +156,8 @@ struct CaptureOptions {
     // What the pin hotkey (and tray/cap "Pin") reads:
     // "all": clipboard pictures or text first, then pin history;
     // "no_text": clipboard pictures and pin history, ignoring clipboard text;
-    // "screenshots": leave the clipboard alone and recall history screenshots only (#828).
+    // "pins": leave the clipboard alone and recall only picture pins that were
+    // actually pinned and then closed (#828).
     QString pinSource = QStringLiteral("all");
     // The pin and save keys and the pin window's keys (#187): Capture/Keys/<id>,
     // only those not at their default; an empty value is no key.
@@ -169,7 +170,7 @@ struct CaptureOptions {
     static QString normalizedWholeAction(const QString& text); // copy, save, pin or none; anything else is copy
     static QString normalizedSaveFormat(const QString& text); // png, jpg or webp; anything else is png
     static QString normalizedHoverAnimation(const QString& text); // off, fast, normal or slow; anything else is normal
-    static QString normalizedPinSource(const QString& text); // all, no_text or screenshots; anything else is all
+    static QString normalizedPinSource(const QString& text); // all, no_text or pins; legacy screenshots reads as pins; anything else is all
     static QString normalizedToolbarOrder(const QString& text);
     static QStringList normalizedSmartWords(const QString& text);
 };

@@ -33,6 +33,7 @@ struct PinHistoryEntry {
     QPoint anchor; // physical anchor for pinFitted()
     bool fitted = false;
     bool screenshot = true;
+    bool pinned = false; // true once the entry is, or was, a pin on screen
     QString sourcePath; // original writable image file path (#427), if any
     QString copiedText; // copied-text pin payload (#388), if any
     QString captureHistoryId; // on-disk CaptureHistory id, for deduplication
@@ -65,16 +66,17 @@ public:
     void setOrder(PinHistoryOrder order) { m_order = order; }
     PinHistoryOrder order() const { return m_order; }
 
-    void setScreenshotsOnly(bool on) { m_screenshotsOnly = on; }
-    bool screenshotsOnly() const { return m_screenshotsOnly; }
+    void setPinsOnly(bool on) { m_pinsOnly = on; }
+    bool pinsOnly() const { return m_pinsOnly; }
 
     int count() const { return static_cast<int>(m_entries.size()); }
-    int screenshotCount() const;
+    int pinCount() const; // picture pins, open or closed; raw screenshots and text cards excluded
     bool empty() const { return m_entries.empty(); }
     void clear() { m_entries.clear(); }
 
     // Records a new entry and returns its assigned id (0 when disabled or empty image/png).
     // Deduplicates by non-empty captureHistoryId (updating the existing entry instead).
+    // While pinsOnly is on, unpinned screenshots and text cards are not recorded.
     quint64 record(PinHistoryEntry entry);
 
     // Records that a pin closed: stamps `closedMs`, optionally refreshes its
@@ -94,10 +96,10 @@ public:
     quint64 generationOf(quint64 id) const;
 
     // Picks the next entry not currently open on screen according to `m_order`.
-    // With `screenshotsOnly` (or setScreenshotsOnly(true)), clipboard pictures and
-    // text cards are skipped. Returns nullopt when disabled, empty, or nothing eligible is closed.
-    std::optional<PinHistoryEntry> nextToRestore(const std::function<bool(quint64)>& isOpen,
-        bool screenshotsOnly = false) const;
+    // With pinsOnly, only picture pins that were actually pinned and then closed
+    // are eligible; raw screenshots and text cards are skipped.
+    // Returns nullopt when disabled, empty, or nothing eligible is closed.
+    std::optional<PinHistoryEntry> nextToRestore(const std::function<bool(quint64)>& isOpen) const;
 
     // Lookup helpers for deduplication against on-disk CaptureHistory and clipboard state.
     bool containsCaptureHistoryId(const QString& captureHistoryId) const;
@@ -119,7 +121,7 @@ private:
     int m_limit = kDefaultLimit;
     std::size_t m_maxBytes = kDefaultMaxBytes;
     PinHistoryOrder m_order = PinHistoryOrder::RecentClosed;
-    bool m_screenshotsOnly = false;
+    bool m_pinsOnly = false;
     quint64 m_nextId = 1;
     std::vector<PinHistoryEntry> m_entries;
 };

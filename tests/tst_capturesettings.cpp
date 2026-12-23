@@ -863,9 +863,13 @@ private slots:
         QCOMPARE(CaptureOptions::load(file).pinHistoryCount, 50);
         QCOMPARE(CaptureOptions::load(file).pinHistoryOrder, u"created"_s);
         QCOMPARE(CaptureOptions::load(file).pinSource, u"no_text"_s);
+        settings.setCapturePinSource(u"pins"_s);
+        QCOMPARE(CaptureOptions::load(file).pinSource, u"pins"_s);
+        QCOMPARE(settings.capturePinSource(), u"pins"_s);
+        // 0.99.20 wrote "screenshots"; it now selects closed picture pins instead.
         settings.setCapturePinSource(u"screenshots"_s);
-        QCOMPARE(CaptureOptions::load(file).pinSource, u"screenshots"_s);
-        QCOMPARE(settings.capturePinSource(), u"screenshots"_s);
+        QCOMPARE(CaptureOptions::load(file).pinSource, u"pins"_s);
+        QCOMPARE(settings.capturePinSource(), u"pins"_s);
 
         // Out-of-range counts clamp; unknown order or source names are rejected / fall back.
         settings.setCapturePinHistoryCount(999);
@@ -875,7 +879,7 @@ private slots:
         settings.setCapturePinHistoryOrder(u"invalid"_s);
         QCOMPARE(settings.capturePinHistoryOrder(), u"created"_s); // unchanged
         settings.setCapturePinSource(u"invalid"_s);
-        QCOMPARE(settings.capturePinSource(), u"screenshots"_s); // unchanged
+        QCOMPARE(settings.capturePinSource(), u"pins"_s); // unchanged
 
         {
             QSettings ini(settled(file), QSettings::IniFormat);
@@ -892,7 +896,7 @@ private slots:
             QSettings ini(settled(file), QSettings::IniFormat);
             ini.setValue(u"Capture/PinSource"_s, u" SCREENSHOTS "_s);
         }
-        QCOMPARE(CaptureOptions::load(file).pinSource, u"screenshots"_s);
+        QCOMPARE(CaptureOptions::load(file).pinSource, u"pins"_s);
     }
 
     // The mouse buttons (#46): the old behaviour by default, kept across a
