@@ -730,6 +730,28 @@ Item {
             event.accepted = true
             return
         }
+        if (ctrl && !alt && pictureViewOpen && pictureViewLoader.item) {
+            if (event.key === Qt.Key_PageDown) {
+                pictureViewLoader.item.scrollByPage(1, shift)
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_PageUp) {
+                pictureViewLoader.item.scrollByPage(-1, shift)
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_Home) {
+                pictureViewLoader.item.scrollToEdge(false, shift)
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_End) {
+                pictureViewLoader.item.scrollToEdge(true, shift)
+                event.accepted = true
+                return
+            }
+        }
         if (matchesActionKey("FindGroup", event)) {
             findingGroup ? cancelGroupSearch() : beginGroupSearch()
             event.accepted = true

@@ -90,6 +90,42 @@ struct Resized {
 // to `cursor`: the opposite corner stays, the aspect ratio stays, the zoom
 // is kept in minZoom..maxZoom.
 Resized resizeFromCorner(Corner corner, const QRect& start, QSize image, QPoint cursor, double minZoom, double maxZoom);
+// A scrollable pin's viewport (`start` at the press, showing part of `content`)
+// with `corner` dragged to `cursor`: the opposite corner stays, the viewport
+// stays within `minView..min(content, maxView)` while the picture keeps its zoom.
+QRect resizeViewportFromCorner(Corner corner, const QRect& start, QSize content, QPoint cursor, QSize minView, QSize maxView);
+
+// ---- scrollable pin viewport -----------------------------------------------------
+
+struct PinScrollState {
+    QPoint origin; // viewport top-left, physical virtual desktop
+    QPoint scroll; // top-left of viewport inside the zoomed picture, physical px (>= 0)
+    double zoom = 1.0;
+};
+// The visible viewport for a zoomed picture of `content` pixels under `limit`
+// (empty limit: uncapped).
+QSize pinViewportSize(QSize content, QSize limit);
+// Maximum scroll offset for `content` inside `viewport` (0 on axes that fit).
+QPoint pinMaxScroll(QSize content, QSize viewport);
+QPoint clampPinScroll(QPoint scroll, QSize content, QSize viewport);
+// Zooming a pin from `current` to `newZoom` about `cursor` while capping its
+// window to `limit` (keeping the viewport inside `work` when first crossing
+// into scrollable mode). Identical to zoomAbout when content fits within `limit`.
+PinScrollState zoomPinAbout(const PinScrollState& current, QSize image, double newZoom, QPoint cursor, QSize limit,
+    const QRect& work);
+
+struct PinScrollbar {
+    QRect track; // visual track rect, physical virtual desktop
+    QRect thumb; // visual thumb rect, physical virtual desktop
+    QRect hit; // wider hit zone along the edge, physical virtual desktop
+    bool horizontal = false;
+};
+// Overlay scrollbars along the right / bottom edges of `picture` when `content`
+// overflows `picture` on that axis; clear of the corners' resize grips.
+std::vector<PinScrollbar> pinScrollbars(const QRect& picture, QSize content, QPoint scroll, double dpr);
+// Scroll offset along `bar`'s axis when dragging its thumb to `pointerCoord`
+// (keeping `grabOffset` px from the thumb's start).
+int pinScrollForThumb(const PinScrollbar& bar, int pointerCoord, int maxScroll, int grabOffset);
 
 // ---- the close button shown while the cursor is on it ------------------------------
 

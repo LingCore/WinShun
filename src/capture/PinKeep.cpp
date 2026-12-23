@@ -73,6 +73,10 @@ QJsonObject toJson(const Item& item)
         {u"screenshot"_s, s.screenshot},
         {u"form"_s, formName(s.form)}};
     // Only what a pin has: most have none of these.
+    if (!s.scroll.isNull()) {
+        o.insert(u"scrollX"_s, s.scroll.x());
+        o.insert(u"scrollY"_s, s.scroll.y());
+    }
     if (s.form == PinForm::Edge) {
         o.insert(u"tabX"_s, s.tab.x());
         o.insert(u"tabY"_s, s.tab.y());
@@ -195,6 +199,7 @@ void Store::load()
         s.zoom = std::clamp(o.value(u"zoom"_s).toDouble(1.0), 0.01, 64.0);
         s.fitZoom = std::clamp(o.value(u"fitZoom"_s).toDouble(1.0), 0.01, 1.0);
         s.opacity = std::clamp(o.value(u"opacity"_s).toDouble(1.0), 0.1, 1.0);
+        s.scroll = QPoint(std::max(0, o.value(u"scrollX"_s).toInt()), std::max(0, o.value(u"scrollY"_s).toInt()));
         s.topmost = o.value(u"topmost"_s).toBool(true);
         s.clickThrough = o.value(u"clickThrough"_s).toBool();
         s.framed = o.value(u"framed"_s).toBool(true);

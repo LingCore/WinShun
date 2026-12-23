@@ -69,15 +69,22 @@ Item {
         readonly property bool shown: body.preview.kind === FilePreview.Picture
         readonly property size natural: Qt.size(body.preview.imageSize.width / body.dpr,
                                                 body.preview.imageSize.height / body.dpr)
-        readonly property real fitScale: natural.width > 0 && natural.height > 0
-            ? Math.min(1, (width - 2 * body.padding) / natural.width, (height - 2 * body.padding) / natural.height) : 1
-        property real zoom: 0 // 0: fitted
+        readonly property real acrossScale: natural.width > 0
+            ? Math.min(1, Math.max(1, width - 2 * body.padding) / natural.width) : 1
+        readonly property real downScale: natural.height > 0
+            ? Math.min(1, Math.max(1, height - 2 * body.padding) / natural.height) : 1
+        readonly property real wholeFitScale: natural.width > 0 && natural.height > 0
+            ? Math.min(acrossScale, downScale) : 1
+        readonly property bool longPicture: natural.width > 0 && natural.height > 0
+            && wholeFitScale < 0.5 && Math.max(acrossScale, downScale) >= wholeFitScale * 2.0
+        readonly property real fitScale: longPicture ? Math.max(acrossScale, downScale) : wholeFitScale
+        property real zoom: 0 // 0: fitted (short-side fit for long pictures)
         readonly property real scale: zoom > 0 ? zoom : fitScale
         readonly property bool atNative: Math.abs(scale - 1) < 0.0001
 
         function zoomAt(factor, px, py) { // px, py: in the view
             const old = scale
-            const next = Math.max(Math.min(fitScale, 0.05), Math.min(16, old * factor))
+            const next = Math.max(Math.min(wholeFitScale, 0.05), Math.min(16, old * factor))
             if (Math.abs(next - old) < 0.0001)
                 return
             const cx = (contentX + px - image.x) / old
@@ -93,7 +100,7 @@ Item {
         contentWidth: Math.max(width, natural.width * scale + 2 * body.padding)
         contentHeight: Math.max(height, natural.height * scale + 2 * body.padding)
         boundsBehavior: Flickable.StopAtBounds
-        interactive: zoom > 0 && (contentWidth > width || contentHeight > height)
+        interactive: contentWidth > width || contentHeight > height
 
         Connections {
             target: body.preview
@@ -112,7 +119,7 @@ Item {
                 }
             }
             function onScrollRequested(action) {
-                if (!picture.shown || picture.zoom <= 0)
+                if (!picture.shown || (picture.contentWidth <= picture.width && picture.contentHeight <= picture.height))
                     return
                 picture.cancelFlick()
                 const maxX = Math.max(0, picture.contentWidth - picture.width)
@@ -157,6 +164,24 @@ Item {
         WheelHandler {
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             onWheel: (event) => {
+                const alt = (event.modifiers & Qt.AltModifier) !== 0
+                const shift = (event.modifiers & Qt.ShiftModifier) !== 0
+                const maxX = Math.max(0, picture.contentWidth - picture.width)
+                const maxY = Math.max(0, picture.contentHeight - picture.height)
+                if (alt || (shift && maxX > 0)) {
+                    // Qt turns Alt+wheel sideways (vertical delta arrives in angleDelta.x).
+                    const raw = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x
+                    const delta = -raw / 120 * 108
+                    if ((shift && maxX > 0) || (maxY === 0 && maxX > 0))
+                        picture.contentX = Math.max(0, Math.min(maxX, picture.contentX + delta))
+                    else if (maxY > 0)
+                        picture.contentY = Math.max(0, Math.min(maxY, picture.contentY + delta))
+                    return
+                }
+                if (event.angleDelta.x !== 0 && event.angleDelta.y === 0 && maxX > 0) {
+                    picture.contentX = Math.max(0, Math.min(maxX, picture.contentX - event.angleDelta.x / 120 * 108))
+                    return
+                }
                 const steps = event.angleDelta.y / 120
                 if (steps !== 0)
                     picture.zoomAt(Math.pow(1.2, steps), event.x, event.y)
@@ -164,12 +189,26 @@ Item {
         }
         TapHandler {
             onDoubleTapped: (eventPoint) => {
-                if (picture.zoom > 0)
+                if (picture.zoom > 0) {
                     picture.zoom = 0
-                else
+                    picture.contentX = 0
+                    picture.contentY = 0
+                } else if (picture.longPicture && picture.fitScale >= 0.99) {
+                    picture.zoomAt(picture.wholeFitScale / picture.scale, eventPoint.position.x, eventPoint.position.y)
+                } else {
                     picture.zoomAt(1 / picture.scale, eventPoint.position.x, eventPoint.position.y)
+                }
             }
         }
+    }
+    ListScrollBar {
+        objectName: "previewPictureBar"
+        visible: picture.shown
+        dpr: body.dpr
+        flickable: picture
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
     }
 
     // The start of a text file, a line a row (long ones in pieces): numbered, monospaced, wrapped.

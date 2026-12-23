@@ -1240,8 +1240,16 @@
         <translation>Сместить пин на 1 физический пиксель, с Shift — 10</translation>
     </message>
     <message>
-        <source>缩放；Ctrl+滚轮改透明度</source>
-        <translation>Зум; Ctrl+колесо меняет прозрачность</translation>
+        <source>缩放；Ctrl+滚轮改透明度；长图按住 Alt 滚轮上下滚动，Shift 左右滚动</source>
+        <translation>Зум; Ctrl+колесо меняет прозрачность; Alt+колесо прокручивает длинный пин (Shift по горизонтали)</translation>
+    </message>
+    <message>
+        <source>PageUp / PageDown / Home / End</source>
+        <translation>PageUp / PageDown / Home / End</translation>
+    </message>
+    <message>
+        <source>长图贴图上下翻页、跳回顶部 / 底部</source>
+        <translation>Листать длинный пин или перейти к началу / концу</translation>
     </message>
     <message>
         <source>加号 / 减号</source>
@@ -1256,8 +1264,8 @@
         <translation>Перетащить угол</translation>
     </message>
     <message>
-        <source>按比例缩放</source>
-        <translation>Изменение размера с сохранением пропорций</translation>
+        <source>按比例缩放；长图贴图调整窗口大小</source>
+        <translation>Масштабировать с сохранением пропорций; изменить размер окна длинного пина</translation>
     </message>
     <message>
         <source>中键</source>
@@ -4384,6 +4392,14 @@
         <translation>Зум / прозрачность</translation>
     </message>
     <message>
+        <source>Alt+滚轮</source>
+        <translation>Alt+колесо</translation>
+    </message>
+    <message>
+        <source>滚动浏览</source>
+        <translation>Прокрутка</translation>
+    </message>
+    <message>
         <source>截图设置里可关闭</source>
         <translation>Отключить в настройках захвата</translation>
     </message>
@@ -4672,6 +4688,10 @@
     <message>
         <source>编辑后不再是透明底</source>
         <translation>После редактирования больше не прозрачный фон</translation>
+    </message>
+    <message>
+        <source>Alt+滚轮 滚动 · PgUp/PgDn 翻页</source>
+        <translation>Alt+колесо: прокрутка · PgUp/PgDn: листание</translation>
     </message>
 </context>
 <context>

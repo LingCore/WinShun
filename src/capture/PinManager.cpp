@@ -233,7 +233,7 @@ PinWindow* PinManager::add(const QImage& image, QPoint origin, bool screenshot, 
     // The screenshot flag identifies the source, not the pixel format.
     auto pin = kept
         ? std::make_unique<PinWindow>(image, origin, std::move(host), std::nullopt, kept->framed,
-              PinWindow::Kept {kept->zoom, kept->fitZoom, kept->opacity, kept->topmost})
+              PinWindow::Kept {kept->zoom, kept->fitZoom, kept->opacity, kept->topmost, kept->scroll})
         : std::make_unique<PinWindow>(image, origin, std::move(host), fitAbout, m_framed);
     pin->setScreenshot(screenshot);
     pin->setProject(std::move(project));
@@ -663,7 +663,7 @@ void PinManager::syncHints()
     bool shown = false;
     if (pin && m_hints.shown() && !m_hidden && pin->form() == PinForm::Full && pin->hwnd()) {
         const bool ocr = m_callbacks.readLines && m_callbacks.ocrAvailable && m_callbacks.ocrAvailable();
-        const std::vector<PinKeyRow> rows = pinKeyRows(m_keys, ocr, pin->hasOtherSide(), pin->translationShown(), canHang());
+        const std::vector<PinKeyRow> rows = pinKeyRows(m_keys, ocr, pin->hasOtherSide(), pin->translationShown(), canHang(), pin->canScroll());
         const PinKeyCard::Look look = m_callbacks.keyCardLook ? m_callbacks.keyCardLook()
                                                               : PinKeyCard::Look::fallback(m_callbacks.dark && m_callbacks.dark());
         MONITORINFO monitor {};
@@ -1095,6 +1095,7 @@ pinkeep::State keptState(const PinWindow& pin)
     state.zoom = pin.fullZoom();
     state.fitZoom = pin.pinnedZoom();
     state.opacity = pin.opacity();
+    state.scroll = pin.fullScroll();
     state.topmost = pin.topmost();
     state.clickThrough = pin.clickThrough();
     state.framed = pin.framed();

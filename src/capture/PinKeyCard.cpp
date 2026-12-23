@@ -95,7 +95,8 @@ Columns columns(const std::vector<PinKeyRow>& rows, const Metrics& m, const QStr
 
 } // namespace
 
-std::vector<PinKeyRow> pinKeyRows(const CaptureKeys& keys, bool ocr, bool otherSide, bool translationShown, bool line)
+std::vector<PinKeyRow> pinKeyRows(const CaptureKeys& keys, bool ocr, bool otherSide, bool translationShown, bool line,
+    bool scrollable)
 {
     // The menu's words (PinManager), so they read the same and are translated already.
     const auto menu = [](const char* text) { return QCoreApplication::translate("ws::capture::PinManager", text); };
@@ -131,6 +132,8 @@ std::vector<PinKeyRow> pinKeyRows(const CaptureKeys& keys, bool ocr, bool otherS
     const QString wheel = QCoreApplication::translate("CaptureKeyHints", "滚轮"); // the capture card's word
     const QString ctrlWheel = PinKeyCard::tr("Ctrl+滚轮");
     rows.push_back({{wheel, ctrlWheel}, PinKeyCard::tr("缩放 / 透明度")});
+    if (scrollable)
+        rows.push_back({{PinKeyCard::tr("Alt+滚轮"), u"PgUp / PgDn"_s}, PinKeyCard::tr("滚动浏览")});
     add({KeyAction::PinCollapse}, menu(QT_TRANSLATE_NOOP("ws::capture::PinManager", "收成小块")));
     add({KeyAction::PinClose}, menu(QT_TRANSLATE_NOOP("ws::capture::PinManager", "关闭")));
     return rows;

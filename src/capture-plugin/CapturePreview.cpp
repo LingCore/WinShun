@@ -2950,7 +2950,7 @@ int runEditPin(const QStringList& args)
     return finish(window, ok);
 }
 
-// --preview-capture-tools <dir> --pin-keys: a pin's key card (GitHub #343,
+// --preview-capture-tools <dir> --pin-keys [--english|--russian] [--scrollable]: a pin's key card (GitHub #343,
 // PinKeyCard) in the 界面风格 asked for, with the default keys and text
 // recognition there, over a plain desktop (pin-keys.png): the very pixels
 // its layered window shows, shadow and all.
@@ -2962,13 +2962,15 @@ int runPinKeys(const QStringList& args)
     QTranslator translator;
     if (args.contains(u"--english"_s) && translator.load(u":/i18n/capture_en.qm"_s))
         QCoreApplication::installTranslator(&translator);
+    else if (args.contains(u"--russian"_s) && translator.load(u":/i18n/capture_ru.qm"_s))
+        QCoreApplication::installTranslator(&translator);
     QQmlEngine engine;
     const QObject* theme = engine.singletonInstance<QObject*>(u"WinShun"_s, u"Theme"_s);
     if (!theme) { say(u"pin keys: no Theme"_s); return 3; }
     const bool dark = args.contains(u"--dark"_s);
     const PinKeyCard::Look look = pinKeyCardLook(theme, dark, true);
     const double dpr = valueAfter(args, u"--scale", u"1"_s).toDouble();
-    const std::vector<PinKeyRow> rows = pinKeyRows(CaptureKeys(), true, false, false);
+    const std::vector<PinKeyRow> rows = pinKeyRows(CaptureKeys(), true, false, false, false, args.contains(u"--scrollable"_s));
     const QImage card = PinKeyCard::picture(rows, dpr, look);
     const int margin = qRound(16 * dpr) - PinKeyCard::shadowMargin(dpr);
     QImage desktop(card.width() + 2 * margin + qRound(80 * dpr), card.height() + 2 * margin + qRound(40 * dpr), QImage::Format_RGB32);

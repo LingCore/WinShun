@@ -9,6 +9,7 @@
 #include "PinPill.h"
 #include "PinWindow.h"
 
+#include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QImage>
 #include <QScopeGuard>
@@ -411,6 +412,190 @@ private slots:
         QCOMPARE(originAtClosing, QPoint(140, 160));
         QCOMPARE(sourceAtClosing, u"C:\\pics\\a.png"_s);
         QCOMPARE(historyIdAtClosing, 77ULL);
+    }
+
+    void longPictureDetectionAndInitialZoom()
+    {
+        const QSize room(1920, 1040);
+        QCOMPARE(pinRoomSize(room), QSize(1728, 936));
+        QVERIFY(!isLongPicture({800, 600}, room));
+        QVERIFY(!isLongPicture({1920, 1080}, room));
+        QVERIFY(!isLongPicture({4000, 3000}, room)); // normal 4K photo stays whole-fitted
+        QCOMPARE(pinInitialZoom({4000, 3000}, room), fitZoom({4000, 3000}, room));
+
+        // Vertical long screenshots open readable at width fit (up to 100%).
+        QVERIFY(isLongPicture({800, 6000}, room));
+        QCOMPARE(pinInitialZoom({800, 6000}, room), 1.0);
+        QVERIFY(isLongPicture({2400, 12000}, room));
+        QVERIFY(std::abs(pinInitialZoom({2400, 12000}, room) - (1920 * 0.9 / 2400)) < 1e-9);
+
+        // Horizontal long screenshots open readable at height fit (up to 100%).
+        QVERIFY(isLongPicture({8000, 600}, room));
+        QCOMPARE(pinInitialZoom({8000, 600}, room), 1.0);
+    }
+
+    void pinViewportZoomAndScrollbars()
+    {
+        const QRect work(0, 0, 1920, 1040);
+        const QSize limit = pinRoomSize(work.size()); // 1728 x 936
+        const QSize longImg(800, 6000);
+        QCOMPARE(pinViewportSize(longImg, limit), QSize(800, 936));
+        QCOMPARE(pinMaxScroll(longImg, QSize(800, 936)), QPoint(0, 5064));
+        QCOMPARE(clampPinScroll(QPoint(-50, 99999), longImg, QSize(800, 936)), QPoint(0, 5064));
+
+        // Ordinary pin (within limit): zoomPinAbout matches zoomAbout exactly.
+        const PinScrollState normal {{1000, 500}, {0, 0}, 1.0};
+        const PinScrollState normalZoomed = zoomPinAbout(normal, {400, 300}, 2.0, {1100, 550}, limit, work);
+        QCOMPARE(normalZoomed.origin, zoomAbout({1000, 500}, {1100, 550}, 1.0, 2.0));
+        QCOMPARE(normalZoomed.scroll, QPoint(0, 0));
+
+        // Scrollable long pin: zooming in keeps the pixel under the cursor fixed without moving Y origin off-screen.
+        const PinScrollState scrolled {{300, 50}, {0, 2000}, 1.0};
+        const QPoint cursor(700, 500);
+        const PinScrollState in = zoomPinAbout(scrolled, longImg, 1.5, cursor, limit, work);
+        QCOMPARE(in.origin.y(), 50);
+        const double beforePy = (cursor.y() + 0.5 - scrolled.origin.y() + scrolled.scroll.y()) / scrolled.zoom;
+        const double afterPy = (cursor.y() + 0.5 - in.origin.y() + in.scroll.y()) / in.zoom;
+        QVERIFY(std::abs(beforePy - afterPy) <= 1.0);
+
+        // Zooming all the way out to whole overview clears scroll to (0, 0).
+        const PinScrollState out = zoomPinAbout(scrolled, longImg, 0.15, cursor, limit, work);
+        QCOMPARE(out.scroll, QPoint(0, 0));
+
+        // Viewport corner resize anchors opposite corner and clamps to content/work.
+        const QRect start(300, 50, 800, 936);
+        const QRect shorter = resizeViewportFromCorner(Corner::BottomRight, start, longImg, QPoint(950, 550), QSize(160, 160), work.size());
+        QCOMPARE(shorter.topLeft(), start.topLeft());
+        QCOMPARE(shorter.size(), QSize(650, 500));
+
+        // Scrollbar geometry and thumb-to-scroll mapping.
+        const auto bars = pinScrollbars(start, longImg, QPoint(0, 2532), 1.0);
+        QCOMPARE(bars.size(), std::size_t(1));
+        QVERIFY(!bars[0].horizontal);
+        QVERIFY(start.contains(bars[0].track));
+        QVERIFY(bars[0].track.contains(bars[0].thumb));
+        QCOMPARE(pinScrollForThumb(bars[0], bars[0].track.top(), 5064, 0), 0);
+        QCOMPARE(pinScrollForThumb(bars[0], bars[0].track.bottom() + 1, 5064, bars[0].thumb.height()), 5064);
+    }
+
+    // Long screenshots pinned via fitAbout open readable at 1:1 inside a capped
+    // scrollable viewport, scroll via PageUp/PageDown/Home/End and scrollBy,
+    // keep OCR coordinates aligned, preserve scroll across collapse/expand,
+    // and list the scroll row in PinKeyCard.
+    void longScreenshotPinOpensReadableAndScrolls()
+    {
+        const DPI_AWARENESS_CONTEXT was = ::SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        const auto restoreDpi = qScopeGuard([was] { ::SetThreadDpiAwarenessContext(was); });
+
+        QImage tall(600, 6000, QImage::Format_RGB32);
+        tall.fill(Qt::white);
+        const QPoint anchor(120, 80);
+        PinWindow pin(tall, anchor, PinWindow::Host {}, anchor);
+        QVERIFY(pin.hwnd());
+        QVERIFY(pin.canScrollY());
+        QVERIFY(!pin.canScrollX());
+        QCOMPARE(pin.scrollOffset(), QPoint(0, 0));
+        QVERIFY2(pin.zoom() >= 0.5, qPrintable(u"expected readable zoom, got %1"_s.arg(pin.zoom())));
+        QVERIFY(pin.pictureRect().height() < tall.height());
+        QCOMPARE(pin.hintAlpha(), 255); // opening scroll hint pill
+
+        // PageDown / PageUp / End / Home
+        ::SendMessageW(pin.hwnd(), WM_KEYDOWN, VK_NEXT, 0);
+        const int afterPage = pin.scrollOffset().y();
+        QVERIFY(afterPage > 0);
+        QCOMPARE(pin.hintAlpha(), 0); // dismissed once user starts scrolling
+        ::SendMessageW(pin.hwnd(), WM_KEYDOWN, VK_PRIOR, 0);
+        QCOMPARE(pin.scrollOffset().y(), 0);
+        ::SendMessageW(pin.hwnd(), WM_KEYDOWN, VK_END, 0);
+        QCOMPARE(pin.scrollOffset().y(), pin.maxScroll().y());
+        ::SendMessageW(pin.hwnd(), WM_KEYDOWN, VK_HOME, 0);
+        QCOMPARE(pin.scrollOffset().y(), 0);
+
+        // Collapse / expand preserves scroll offset.
+        pin.scrollTo(QPoint(0, 900));
+        QCOMPARE(pin.scrollOffset().y(), std::min(900, pin.maxScroll().y()));
+        const QPoint keptScroll = pin.scrollOffset();
+        pin.collapse(PinForm::Tile);
+        QCOMPARE(pin.fullScroll(), keptScroll);
+        pin.expand();
+        QCOMPARE(pin.scrollOffset(), keptScroll);
+
+        // OCR line near the scrolled region maps through scrollOffset correctly.
+        RedactLine line;
+        line.text = u"scrolled line"_s;
+        line.quad = QPolygonF({QPointF(20, keptScroll.y() + 40), QPointF(240, keptScroll.y() + 40),
+            QPointF(240, keptScroll.y() + 64), QPointF(20, keptScroll.y() + 64)});
+        pin.setRecognizedLines({line});
+        pin.selectAllText();
+        QCOMPARE(pin.pickedText(), u"scrolled line"_s);
+
+        // Horizontal long screenshot scrolls along X with PageDown / End / Home / WM_MOUSEHWHEEL.
+        QImage wide(6000, 320, QImage::Format_RGB32);
+        wide.fill(Qt::white);
+        PinWindow hpin(wide, anchor, PinWindow::Host {}, anchor);
+        QVERIFY(hpin.hwnd());
+        QVERIFY(hpin.canScrollX());
+        QVERIFY(!hpin.canScrollY());
+        ::SendMessageW(hpin.hwnd(), WM_KEYDOWN, VK_NEXT, 0);
+        QVERIFY(hpin.scrollOffset().x() > 0);
+        ::SendMessageW(hpin.hwnd(), WM_KEYDOWN, VK_END, 0);
+        QCOMPARE(hpin.scrollOffset().x(), hpin.maxScroll().x());
+        ::SendMessageW(hpin.hwnd(), WM_KEYDOWN, VK_HOME, 0);
+        QCOMPARE(hpin.scrollOffset().x(), 0);
+        ::SendMessageW(hpin.hwnd(), WM_MOUSEHWHEEL, MAKEWPARAM(0, WHEEL_DELTA), 0);
+        QVERIFY(hpin.scrollOffset().x() > 0);
+
+        // Scrollbar drag and corner viewport resize + double-click reset.
+        QPoint fakeCursor;
+        PinWindow::Host dragHost;
+        dragHost.cursor = [&] { return fakeCursor; };
+        PinWindow dpin(tall, anchor, std::move(dragHost), anchor);
+        QVERIFY(dpin.hwnd());
+        const auto bars = pinScrollbars(dpin.pictureRect(), dpin.contentSize(), dpin.scrollOffset(), dpin.dpr());
+        QCOMPARE(bars.size(), std::size_t(1));
+        fakeCursor = bars[0].thumb.center();
+        ::SendMessageW(dpin.hwnd(), WM_LBUTTONDOWN, MK_LBUTTON, 0);
+        fakeCursor = QPoint(bars[0].thumb.center().x(), bars[0].track.bottom());
+        ::SendMessageW(dpin.hwnd(), WM_MOUSEMOVE, MK_LBUTTON, 0);
+        ::SendMessageW(dpin.hwnd(), WM_LBUTTONUP, 0, 0);
+        QVERIFY(dpin.scrollOffset().y() > dpin.maxScroll().y() / 2);
+
+        const QRect beforeResize = dpin.pictureRect();
+        fakeCursor = beforeResize.bottomRight();
+        ::SendMessageW(dpin.hwnd(), WM_LBUTTONDOWN, MK_LBUTTON, 0);
+        fakeCursor = QPoint(beforeResize.right() - 80, beforeResize.bottom() - 120);
+        ::SendMessageW(dpin.hwnd(), WM_MOUSEMOVE, MK_LBUTTON, 0);
+        ::SendMessageW(dpin.hwnd(), WM_LBUTTONUP, 0, 0);
+        QCOMPARE(dpin.pictureRect().topLeft(), beforeResize.topLeft());
+        QVERIFY(dpin.pictureRect().height() < beforeResize.height());
+        fakeCursor = dpin.pictureRect().center();
+        ::SendMessageW(dpin.hwnd(), WM_LBUTTONDBLCLK, 0, 0);
+        QCOMPARE(dpin.pictureRect().size(), beforeResize.size());
+        QCOMPARE(dpin.scrollOffset(), QPoint(0, 0));
+
+        // Ultra-tall screenshot (1000 x 30000): stays bounded to viewport even when zoomed to 200%,
+        // keeping DIB size small and scrolling fast.
+        QImage ultra(1000, 30000, QImage::Format_RGB32);
+        ultra.fill(Qt::darkGray);
+        PinWindow upin(ultra, anchor, PinWindow::Host {}, anchor);
+        QVERIFY(upin.hwnd());
+        QVERIFY(upin.pictureRect().height() <= 1600);
+        ::SendMessageW(upin.hwnd(), WM_KEYDOWN, VK_OEM_PLUS, 0);
+        QVERIFY(upin.zoom() > 1.0);
+        QVERIFY(upin.pictureRect().height() <= 1600);
+        QElapsedTimer timer;
+        timer.start();
+        for (int i = 0; i < 40; ++i)
+            upin.scrollBy(QPoint(0, 120));
+        const qint64 elapsedMs = timer.elapsed();
+        qInfo() << "Ultra-tall pin (1000x30000 @" << int(std::lround(upin.zoom() * 100)) << "%) 40 scroll frames:" << elapsedMs << "ms, viewport" << upin.pictureRect().size();
+        QVERIFY(upin.scrollOffset().y() > 0);
+
+        // Key card adds the scroll row only when scrollable.
+        const CaptureKeys keys;
+        const auto normalRows = pinKeyRows(keys, false, false, false, false, false);
+        const auto scrollRows = pinKeyRows(keys, false, false, false, false, true);
+        QCOMPARE(scrollRows.size(), normalRows.size() + 1);
     }
 
 };

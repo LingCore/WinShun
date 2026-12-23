@@ -110,6 +110,35 @@ void copyPicture(const QImage& picture, QImage& canvas, QPoint at, int least)
         copyOpaque(picture, canvas, at);
 }
 
+// Copies a sub-rectangle `src` of `picture` directly into `canvas` at `at`
+// (used for 1:1 scrollable viewports with zero intermediate allocation).
+void copyPictureRect(const QImage& picture, const QRect& src, QImage& canvas, QPoint at, int least)
+{
+    const QRect clipped = src & picture.rect();
+    if (clipped.isEmpty())
+        return;
+    const int w = std::min(clipped.width(), canvas.width() - at.x());
+    const int h = std::min(clipped.height(), canvas.height() - at.y());
+    if (w <= 0 || h <= 0)
+        return;
+    if (picture.hasAlphaChannel()) {
+        const QRgb floor = static_cast<QRgb>(least) << 24;
+        for (int y = 0; y < h; ++y) {
+            const auto* in = reinterpret_cast<const QRgb*>(picture.constScanLine(clipped.top() + y)) + clipped.left();
+            auto* out = reinterpret_cast<QRgb*>(canvas.scanLine(at.y() + y)) + at.x();
+            for (int x = 0; x < w; ++x)
+                out[x] = qAlpha(in[x]) >= least ? in[x] : (in[x] & 0x00FFFFFFu) | floor;
+        }
+    } else {
+        for (int y = 0; y < h; ++y) {
+            const auto* in = reinterpret_cast<const QRgb*>(picture.constScanLine(clipped.top() + y)) + clipped.left();
+            auto* out = reinterpret_cast<QRgb*>(canvas.scanLine(at.y() + y)) + at.x();
+            for (int x = 0; x < w; ++x)
+                out[x] = in[x] | 0xFF000000u;
+        }
+    }
+}
+
 // The key types "?" on the keyboard layout in use (Shift+/ on most, not on all).
 bool typesQuestionMark(UINT virtualKey, LPARAM lParam)
 {
@@ -142,13 +171,23 @@ PinWindow::PinWindow(const QImage& image, QPoint origin, Host host, std::optiona
     // in physical pixels, and WM_DPICHANGED must come.
     const DPI_AWARENESS_CONTEXT previous = ::SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     if (kept) {
+        const QRect work = workAreaAt(m_origin);
+        m_wholeFitZoom = fitZoom(m_imageSize, work.size());
         m_fitZoom = std::clamp(kept->fitZoom, 0.01, 1.0);
-        m_zoom = std::clamp(kept->zoom, minZoom(), maxZoom(m_imageSize, kZoomBudget));
+        m_fittedCap = m_fitZoom < 1.0 || isLongPicture(m_imageSize, work.size());
+        updateViewportBase(m_origin);
+        m_zoom = std::clamp(kept->zoom, minZoom(), maxAllowedZoom());
         m_opacity = std::clamp(kept->opacity, 0.1, 1.0);
         m_topmost = kept->topmost;
+        m_scroll = kept->scroll;
+        clampScroll();
         m_shown = false;
     } else if (fitAbout) {
         fitToWorkArea(*fitAbout);
+    } else {
+        m_fittedCap = false;
+        m_wholeFitZoom = fitZoom(m_imageSize, workAreaAt(m_origin).size());
+        updateViewportBase(m_origin);
     }
     m_hwnd = ::CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | (m_topmost ? WS_EX_TOPMOST : 0), kClassName, L"Win顺 贴图", WS_POPUP,
         m_origin.x(), m_origin.y(), 1, 1, nullptr, nullptr, ::GetModuleHandleW(nullptr), nullptr);
@@ -173,6 +212,10 @@ PinWindow::PinWindow(const QImage& image, QPoint origin, Host host, std::optiona
         return; // shown by its owner, without the focus: nobody asked for it just now
     ::ShowWindow(m_hwnd, SW_SHOW);
     ::SetForegroundWindow(m_hwnd); // Esc closes it at once; Win顺 is in front (the overlay was)
+    if (fitAbout && canScroll()) {
+        showHint(QCoreApplication::translate("ws::capture::PinWindow", "Alt+滚轮 滚动 · PgUp/PgDn 翻页"), 2400);
+        syncPills();
+    }
 }
 
 PinWindow::~PinWindow()
@@ -225,7 +268,41 @@ const QImage& PinWindow::shownImage() const
 
 QRect PinWindow::pictureRect() const
 {
-    return QRect(m_origin, m_form == PinForm::Full ? zoomedSize(fullSize(), m_zoom) : m_thumb.size());
+    if (m_form != PinForm::Full)
+        return QRect(m_origin, m_thumb.size());
+    return QRect(m_origin, pinViewportSize(contentSize(), viewportLimit()));
+}
+
+QPoint PinWindow::maxScroll() const
+{
+    if (m_form != PinForm::Full)
+        return {};
+    return pinMaxScroll(contentSize(), pictureRect().size());
+}
+
+void PinWindow::scrollBy(QPoint delta)
+{
+    if (m_form != PinForm::Full || delta.isNull())
+        return;
+    scrollTo(m_scroll + delta);
+}
+
+void PinWindow::scrollTo(QPoint offset)
+{
+    if (m_form != PinForm::Full)
+        return;
+    const QPoint next = clampPinScroll(offset, contentSize(), pictureRect().size());
+    if (next == m_scroll)
+        return;
+    m_scroll = next;
+    if (!m_hintStays && m_hintAlpha > 0)
+        clearHint();
+    render();
+}
+
+void PinWindow::clampScroll()
+{
+    m_scroll = clampPinScroll(m_scroll, contentSize(), pictureRect().size());
 }
 
 QRect PinWindow::windowRect() const
@@ -268,6 +345,31 @@ QRect PinWindow::workAreaAt(QPoint point) const
     return QRect(0, 0, 1920, 1080);
 }
 
+QRect PinWindow::monitorAreaAt(QPoint point) const
+{
+    const POINT at {point.x(), point.y()};
+    MONITORINFO info {sizeof info};
+    if (::GetMonitorInfoW(::MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), &info))
+        return QRect(info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right - info.rcMonitor.left,
+            info.rcMonitor.bottom - info.rcMonitor.top);
+    return QRect(0, 0, 1920, 1080);
+}
+
+QSize PinWindow::viewportLimit() const
+{
+    constexpr int kMaxSide = 16384; // well under Win32 32767 px signed coord / GDI limits
+    const QSize chosen = !m_customViewportCap.isEmpty() ? m_customViewportCap : m_baseViewportCap;
+    if (chosen.isEmpty())
+        return QSize(kMaxSide, kMaxSide);
+    return QSize(std::clamp(chosen.width(), 1, kMaxSide), std::clamp(chosen.height(), 1, kMaxSide));
+}
+
+void PinWindow::updateViewportBase(QPoint anchor)
+{
+    const QSize base = m_fittedCap ? pinRoomSize(workAreaAt(anchor).size()) : monitorAreaAt(anchor).size();
+    m_baseViewportCap = QSize(std::max(1, base.width()), std::max(1, base.height()));
+}
+
 QRect PinWindow::pillBounds() const
 {
     const QRect p = pictureRect();
@@ -290,16 +392,42 @@ void PinWindow::fitToWorkArea(QPoint anchor)
     // left: a long picture's middle at the cursor starts thousands of pixels
     // above it, nearer a monitor stacked on top.
     const QRect work = workAreaAt(anchor);
-    m_fitZoom = fitZoom(m_imageSize, work.size());
+    m_fittedCap = true;
+    m_customViewportCap = {};
+    updateViewportBase(anchor);
+    m_wholeFitZoom = fitZoom(m_imageSize, work.size());
+    m_fitZoom = pinInitialZoom(m_imageSize, work.size());
     m_zoom = m_fitZoom;
-    m_origin = fitOrigin(m_origin, m_imageSize, m_zoom, anchor, work);
+    m_scroll = {};
+    if (isLongPicture(m_imageSize, work.size())) {
+        const QSize view = pinViewportSize(zoomedSize(m_imageSize, m_zoom), viewportLimit());
+        // Long capture pins pass origin == anchor (top-left of scrolled region);
+        // file/clipboard pins pass origin centered on anchor. Start at the top.
+        QPoint at = m_origin == anchor ? anchor : QPoint(anchor.x() - view.width() / 2, anchor.y() - view.height() / 2);
+        at.setX(std::clamp(at.x(), work.left(), (std::max)(work.left(), work.right() + 1 - view.width())));
+        at.setY(std::clamp(at.y(), work.top(), (std::max)(work.top(), work.bottom() + 1 - view.height())));
+        m_origin = at;
+    } else {
+        m_origin = fitOrigin(m_origin, m_imageSize, m_zoom, anchor, work);
+    }
 }
 
 double PinWindow::minZoom() const
 {
     // Shrinking stays possible down to the smallest step; a picture fitted
-    // under it has the fit as its bottom.
-    return (std::min)(m_fitZoom, zoomSteps().front());
+    // under it (or a long picture whose overview sits under it) can reach its whole fit.
+    return (std::min)({m_wholeFitZoom, m_fitZoom, zoomSteps().front()});
+}
+
+double PinWindow::maxAllowedZoom() const
+{
+    // When viewport-capped, the DIB never exceeds viewportLimit() (~one monitor),
+    // so long pictures can zoom cleanly up to 800% without allocating a giant DIB.
+    const QSize cap = viewportLimit();
+    const qint64 capArea = static_cast<qint64>(cap.width()) * cap.height();
+    if (capArea > 0 && capArea <= kZoomBudget)
+        return 8.0;
+    return maxZoom(fullSize(), kZoomBudget);
 }
 
 std::optional<QRect> PinWindow::edgeTab() const
@@ -395,9 +523,41 @@ void PinWindow::render()
     const int m = m_frame.margin();
     const QRect picture(m, m, window.width() - 2 * m, window.height() - 2 * m);
     m_frame.paintShadow(canvas);
+    const QSize content = m_form == PinForm::Full ? contentSize() : m_thumb.size();
+    const bool scrollable = m_form == PinForm::Full && (content.width() > picture.width() || content.height() > picture.height());
     if (m_form != PinForm::Full) {
         m_scaled = {};
         copyOpaque(m_thumb, canvas, picture.topLeft());
+    } else if (scrollable) {
+        // Render only the visible slice: keeps DIB memory & draw time small even
+        // on 40,000 px long screenshots at high zoom.
+        m_scaled = {};
+        if (std::abs(m_zoom - 1.0) < 1e-9) {
+            copyPictureRect(m_image, QRect(m_scroll, picture.size()), canvas, picture.topLeft(), leastAlpha());
+        } else {
+            const int imgW = m_image.width();
+            const int imgH = m_image.height();
+            const double sx0 = m_scroll.x() / m_zoom;
+            const double sy0 = m_scroll.y() / m_zoom;
+            const double sx1 = (m_scroll.x() + picture.width()) / m_zoom;
+            const double sy1 = (m_scroll.y() + picture.height()) / m_zoom;
+            const int ix0 = std::clamp(static_cast<int>(std::floor(sx0)) - 1, 0, std::max(0, imgW - 1));
+            const int iy0 = std::clamp(static_cast<int>(std::floor(sy0)) - 1, 0, std::max(0, imgH - 1));
+            const int ix1 = std::clamp(static_cast<int>(std::ceil(sx1)) + 1, ix0 + 1, imgW);
+            const int iy1 = std::clamp(static_cast<int>(std::ceil(sy1)) + 1, iy0 + 1, imgH);
+            QImage slice(picture.size(), m_image.format());
+            slice.fill(Qt::transparent);
+            {
+                QPainter p(&slice);
+                const bool whole = m_zoom > 1.0 && std::abs(m_zoom - std::round(m_zoom)) < 1e-9;
+                p.setRenderHint(QPainter::SmoothPixmapTransform, !whole);
+                p.setCompositionMode(QPainter::CompositionMode_Source);
+                const QRectF srcRect(ix0, iy0, ix1 - ix0, iy1 - iy0);
+                const QRectF dstRect((ix0 - sx0) * m_zoom, (iy0 - sy0) * m_zoom, (ix1 - ix0) * m_zoom, (iy1 - iy0) * m_zoom);
+                p.drawImage(dstRect, m_image, srcRect);
+            }
+            copyPicture(slice, canvas, picture.topLeft(), leastAlpha());
+        }
     } else if (std::abs(m_zoom - 1.0) < 1e-9) {
         m_scaled = {};
         copyPicture(m_image, canvas, picture.topLeft(), leastAlpha()); // its pixels as they are
@@ -414,12 +574,83 @@ void PinWindow::render()
     if (m_form == PinForm::Full
         && (!m_picked.isEmpty() || (m_picking && !m_pickDirect && !m_pickBand.isEmpty())))
         drawTextLayer(canvas, picture);
+    if (scrollable && (!m_clickThrough || m_reachable))
+        drawScrollbars(canvas, window);
     if (const QRect button = closeButton(); !button.isEmpty())
         drawCloseButton(canvas, button.translated(-window.topLeft()));
     if (const QRect button = menuButton(); !button.isEmpty())
         drawMenuButton(canvas, button.translated(-window.topLeft()));
     paintBorder();
     syncPills();
+}
+
+void PinWindow::drawScrollbars(QImage& canvas, const QRect& window)
+{
+    const std::vector<PinScrollbar> bars = pinScrollbars(pictureRect(), contentSize(), m_scroll, dpr());
+    if (bars.empty())
+        return;
+    QPainter painter(&canvas);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    const double stroke = std::max(1.0, dpr());
+    const int grow = std::max(1, static_cast<int>(std::lround(2 * dpr())));
+    for (const PinScrollbar& bar : bars) {
+        const int id = bar.horizontal ? 2 : 1;
+        const bool active = m_scrollDrag == id || m_scrollHot == id;
+        QRect thumb = bar.thumb.translated(-window.topLeft());
+        if (active) {
+            if (bar.horizontal)
+                thumb.adjust(0, -grow, 0, 0);
+            else
+                thumb.adjust(-grow, 0, 0, 0);
+        }
+        const qreal radius = std::min(thumb.width(), thumb.height()) * 0.5;
+        painter.setBrush(QColor(0, 0, 0, active ? 185 : 115));
+        painter.setPen(QPen(QColor(255, 255, 255, active ? 160 : 100), stroke));
+        painter.drawRoundedRect(QRectF(thumb).adjusted(stroke * 0.5, stroke * 0.5, -stroke * 0.5, -stroke * 0.5),
+            radius, radius);
+    }
+}
+
+int PinWindow::hitScrollbar(QPoint cursor) const
+{
+    if (m_form != PinForm::Full || m_textMode || (m_clickThrough && !m_reachable))
+        return 0;
+    const std::vector<PinScrollbar> bars = pinScrollbars(pictureRect(), contentSize(), m_scroll, dpr());
+    for (const PinScrollbar& bar : bars) {
+        if (bar.hit.contains(cursor))
+            return bar.horizontal ? 2 : 1;
+    }
+    return 0;
+}
+
+void PinWindow::updateScrollHover(QPoint cursor)
+{
+    const int hot = m_scrollDrag != 0 ? m_scrollDrag
+        : (m_dragging || m_picking || m_closePressed || m_menuPressed || closeButton().contains(cursor) || menuButton().contains(cursor))
+        ? 0
+        : hitScrollbar(cursor);
+    if (hot != m_scrollHot) {
+        m_scrollHot = hot;
+        render();
+    }
+}
+
+void PinWindow::dragScrollbar(QPoint cursor)
+{
+    if (m_scrollDrag == 0 || m_form != PinForm::Full)
+        return;
+    const std::vector<PinScrollbar> bars = pinScrollbars(pictureRect(), contentSize(), m_scroll, dpr());
+    const bool horiz = m_scrollDrag == 2;
+    for (const PinScrollbar& bar : bars) {
+        if (bar.horizontal != horiz)
+            continue;
+        const QPoint most = maxScroll();
+        if (horiz)
+            scrollTo(QPoint(pinScrollForThumb(bar, cursor.x(), most.x(), m_scrollGrab), m_scroll.y()));
+        else
+            scrollTo(QPoint(m_scroll.x(), pinScrollForThumb(bar, cursor.y(), most.y(), m_scrollGrab)));
+        return;
+    }
 }
 
 QRect PinWindow::closeButton() const
@@ -698,8 +929,8 @@ void PinWindow::drawTextLayer(QImage& canvas, const QRect& picture)
     QColor veil = accent;
     veil.setAlpha(110);
     for (const PickedLine& line : std::as_const(m_picked)) {
-        const QRect box = QRect(picture.left() + static_cast<int>(std::floor(line.box.left() * z)),
-            picture.top() + static_cast<int>(std::floor(line.box.top() * z)),
+        const QRect box = QRect(picture.left() + static_cast<int>(std::floor(line.box.left() * z)) - m_scroll.x(),
+            picture.top() + static_cast<int>(std::floor(line.box.top() * z)) - m_scroll.y(),
             std::max(1, static_cast<int>(std::ceil(line.box.width() * z))),
             std::max(1, static_cast<int>(std::ceil(line.box.height() * z))))
             & picture;
@@ -707,12 +938,15 @@ void PinWindow::drawTextLayer(QImage& canvas, const QRect& picture)
             painter.fillRect(box, veil);
     }
     if (m_picking && !m_pickDirect && !m_pickBand.isEmpty()) {
-        const QRect band(picture.left() + static_cast<int>(std::lround(m_pickBand.left() * z)),
-            picture.top() + static_cast<int>(std::lround(m_pickBand.top() * z)),
-            static_cast<int>(std::lround(m_pickBand.width() * z)), static_cast<int>(std::lround(m_pickBand.height() * z)));
-        painter.setPen(QPen(accent, std::max(1, static_cast<int>(std::lround(dpr())))));
-        painter.setBrush(Qt::NoBrush);
-        painter.drawRect(band.adjusted(0, 0, -1, -1));
+        const QRect band = QRect(picture.left() + static_cast<int>(std::lround(m_pickBand.left() * z)) - m_scroll.x(),
+            picture.top() + static_cast<int>(std::lround(m_pickBand.top() * z)) - m_scroll.y(),
+            static_cast<int>(std::lround(m_pickBand.width() * z)), static_cast<int>(std::lround(m_pickBand.height() * z)))
+            & picture;
+        if (!band.isEmpty()) {
+            painter.setPen(QPen(accent, std::max(1, static_cast<int>(std::lround(dpr())))));
+            painter.setBrush(Qt::NoBrush);
+            painter.drawRect(band.adjusted(0, 0, -1, -1));
+        }
     }
 }
 
@@ -759,12 +993,19 @@ void PinWindow::setZoom(double zoom, QPoint cursor)
 {
     if (m_form != PinForm::Full)
         return;
-    zoom = std::clamp(zoom, minZoom(), maxZoom(fullSize(), kZoomBudget));
+    updateViewportBase(pictureRect().center());
+    zoom = std::clamp(zoom, minZoom(), maxAllowedZoom());
     if (m_pillKind == PillKind::AutoReady)
         clearPill();
     if (std::abs(zoom - m_zoom) >= 1e-9) {
-        m_origin = zoomAbout(m_origin, cursor, m_zoom, zoom);
-        m_zoom = zoom;
+        const QRect work = workArea();
+        const PinScrollState next = zoomPinAbout({m_origin, m_scroll, m_zoom}, fullSize(), zoom, cursor, viewportLimit(), work);
+        m_origin = next.origin;
+        m_scroll = next.scroll;
+        m_zoom = next.zoom;
+        // Once the zoomed picture fits comfortably without scrolling, drop any manual viewport cap.
+        if (!canScroll())
+            m_customViewportCap = {};
     }
     // The percent shows at the ends too, where the notch changes nothing.
     showHint(QString::number(static_cast<int>(std::lround(zoom * 100))) + u'%', kHintHoldMs);
@@ -811,6 +1052,8 @@ void PinWindow::setPicture(const QImage& image, QByteArray project)
     m_image = pinPixels(image);
     m_imageSize = m_image.size();
     m_scaled = {};
+    m_wholeFitZoom = fitZoom(m_imageSize, workArea().size());
+    clampScroll();
     m_project = std::move(project);
     m_copiedText.clear(); // edited: a picture now, copied as one
     forgetOtherSide();
@@ -1014,7 +1257,17 @@ void PinWindow::rotate(bool clockwise)
     m_image = turnedImage(m_image, clockwise).convertToFormat(format); // see-through or not, as it was
     m_imageSize = m_image.size();
     m_scaled = {};
-    m_origin = recenteredOrigin(before, zoomedSize(m_imageSize, m_zoom));
+    m_customViewportCap = {};
+    m_scroll = {};
+    const QRect work = workArea();
+    m_wholeFitZoom = fitZoom(m_imageSize, work.size());
+    updateViewportBase(before.center());
+    m_origin = recenteredOrigin(before, pinViewportSize(contentSize(), viewportLimit()));
+    if (canScroll()) {
+        const QSize view = pictureRect().size();
+        m_origin.setX(std::clamp(m_origin.x(), work.left(), (std::max)(work.left(), work.right() + 1 - view.width())));
+        m_origin.setY(std::clamp(m_origin.y(), work.top(), (std::max)(work.top(), work.bottom() + 1 - view.height())));
+    }
     m_project.clear(); // the annotations were drawn on the other way up
     forgetOtherSide();
     render();
@@ -1028,6 +1281,11 @@ void PinWindow::flip(bool horizontal)
     invalidateLines();
     m_image = flippedImage(m_image, horizontal);
     m_scaled = {};
+    const QPoint most = maxScroll();
+    if (horizontal && most.x() > 0)
+        m_scroll.setX(most.x() - m_scroll.x());
+    if (!horizontal && most.y() > 0)
+        m_scroll.setY(most.y() - m_scroll.y());
     m_project.clear();
     forgetOtherSide();
     render();
@@ -1070,6 +1328,10 @@ void PinWindow::collapse(PinForm to)
     }
     m_savedOrigin = m_origin;
     m_savedZoom = m_zoom;
+    m_savedScroll = m_scroll;
+    m_savedViewportCap = m_customViewportCap;
+    m_scrollHot = 0;
+    m_scrollDrag = 0;
     m_form = to;
     updateFrame();
     m_thumb = thumb;
@@ -1126,6 +1388,9 @@ void PinWindow::expand()
     updateFrame();
     m_origin = origin;
     m_zoom = m_savedZoom;
+    m_customViewportCap = m_savedViewportCap;
+    m_scroll = m_savedScroll;
+    clampScroll();
     m_scaled = {};
     render();
     maybeStartAutoOcr();
@@ -1142,7 +1407,7 @@ QPoint PinWindow::toImage(QPoint screen) const
 
 QPointF PinWindow::toImageF(QPoint screen) const
 {
-    return QPointF(screen - m_origin) / m_zoom;
+    return QPointF(screen - m_origin + m_scroll) / m_zoom;
 }
 
 bool PinWindow::ocrAvailable() const
@@ -1496,6 +1761,8 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
     const int reach = std::max(4, static_cast<int>(std::lround(10 * dpr())));
     switch (message) {
     case WM_ACTIVATE:
+        if (LOWORD(wParam) == WA_INACTIVE)
+            m_altWheeled = false;
         if (m_host.focus) {
             // lParam: the window the focus came from (or goes to); null for another thread's.
             const auto other = reinterpret_cast<HWND>(lParam);
@@ -1526,8 +1793,8 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
             shape = IDC_HAND;
         } else if (m_textMode) {
             shape = m_readState == ReadState::Ready ? IDC_IBEAM : IDC_ARROW;
-        } else if (m_closePressed || m_menuPressed
-            || (m_corner == Corner::None && (closeButton().contains(at) || menuButton().contains(at)))) {
+        } else if (m_closePressed || m_menuPressed || m_scrollDrag != 0
+            || (m_corner == Corner::None && (closeButton().contains(at) || menuButton().contains(at) || hitScrollbar(at) != 0))) {
             shape = IDC_ARROW;
         } else if (m_picking) {
             shape = IDC_IBEAM;
@@ -1578,8 +1845,31 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
             ::SetCapture(hwnd);
             return 0;
         }
+        if (const int barId = hitScrollbar(at); barId != 0) {
+            const std::vector<PinScrollbar> bars = pinScrollbars(pictureRect(), contentSize(), m_scroll, dpr());
+            const bool horiz = barId == 2;
+            for (const PinScrollbar& bar : bars) {
+                if (bar.horizontal != horiz)
+                    continue;
+                m_scrollDrag = barId;
+                m_scrollHot = barId;
+                const int ptr = horiz ? at.x() : at.y();
+                const int start = horiz ? bar.thumb.left() : bar.thumb.top();
+                const int len = horiz ? bar.thumb.width() : bar.thumb.height();
+                if (ptr >= start && ptr < start + len) {
+                    m_scrollGrab = ptr - start;
+                    render();
+                } else {
+                    m_scrollGrab = len / 2;
+                    dragScrollbar(at);
+                }
+                ::SetCapture(hwnd);
+                return 0;
+            }
+        }
         if (m_form == PinForm::Full) {
             m_corner = cornerAt(pictureRect(), at, reach);
+            m_scrollResize = m_corner != Corner::None && canScroll();
             if (m_corner == Corner::None && canDirectSelect() && ::GetKeyState(VK_MENU) >= 0 && hitText(at)) {
                 m_picking = true;
                 m_pickDirect = true;
@@ -1607,7 +1897,10 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
     }
     case WM_MOUSEMOVE:
         updateCloseHover(cursorNow());
-        if (m_closePressed || m_menuPressed) {
+        updateScrollHover(cursorNow());
+        if (m_scrollDrag != 0 && ::GetCapture() == hwnd) {
+            dragScrollbar(cursorNow());
+        } else if (m_closePressed || m_menuPressed) {
             // The button stays down on the close or the menu button; nothing moves.
         } else if (m_picking && ::GetCapture() == hwnd) {
             const QPoint at = cursorNow();
@@ -1634,12 +1927,25 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
                 if (m_moved)
                     moveTo(at - m_grab);
             } else if (m_corner != Corner::None) {
-                const Resized r = resizeFromCorner(m_corner, m_resizeStart, fullSize(), at, minZoom(),
-                    maxZoom(fullSize(), kZoomBudget));
-                if (r.origin != m_origin || std::abs(r.zoom - m_zoom) > 1e-9) {
-                    m_origin = r.origin;
-                    m_zoom = r.zoom;
-                    render();
+                if (m_scrollResize) {
+                    const int minPx = std::max(80, static_cast<int>(std::lround(160 * dpr())));
+                    const QRect next = resizeViewportFromCorner(m_corner, m_resizeStart, contentSize(), at,
+                        QSize(minPx, minPx), workArea().size());
+                    if (next != pictureRect()) {
+                        m_origin = next.topLeft();
+                        m_customViewportCap = next.size();
+                        clampScroll();
+                        render();
+                    }
+                } else {
+                    const Resized r = resizeFromCorner(m_corner, m_resizeStart, fullSize(), at, minZoom(),
+                        maxAllowedZoom());
+                    if (r.origin != m_origin || std::abs(r.zoom - m_zoom) > 1e-9) {
+                        m_origin = r.origin;
+                        m_zoom = r.zoom;
+                        clampScroll();
+                        render();
+                    }
                 }
             } else {
                 moveTo(at - m_grab);
@@ -1649,6 +1955,14 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
     case WM_LBUTTONUP:
         if (m_host.input)
             m_host.input(this, PinInput::Release);
+        if (m_scrollDrag != 0) {
+            m_scrollDrag = 0;
+            if (::GetCapture() == hwnd)
+                ::ReleaseCapture();
+            m_scrollHot = hitScrollbar(cursorNow());
+            render();
+            return 0;
+        }
         if (m_closePressed) {
             const bool on = closeButton().contains(cursorNow());
             m_closePressed = false;
@@ -1708,6 +2022,7 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
         }
         m_dragging = false;
         m_corner = Corner::None;
+        m_scrollResize = false;
         if (::GetCapture() == hwnd)
             ::ReleaseCapture();
         settleEdgeTab();
@@ -1728,14 +2043,23 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
         return 0;
     case WM_MOUSELEAVE:
         m_tracking = false;
-        if (m_closeCorner != Corner::None && !m_closePressed && !m_menuPressed) {
-            m_closeCorner = Corner::None;
-            m_closeHot = false;
-            m_menuHot = false;
+        if ((m_closeCorner != Corner::None && !m_closePressed && !m_menuPressed) || (m_scrollHot != 0 && m_scrollDrag == 0)) {
+            if (!m_closePressed && !m_menuPressed) {
+                m_closeCorner = Corner::None;
+                m_closeHot = false;
+                m_menuHot = false;
+            }
+            if (m_scrollDrag == 0)
+                m_scrollHot = 0;
             render();
         }
         return 0;
     case WM_CAPTURECHANGED:
+        if (m_scrollDrag != 0) {
+            m_scrollDrag = 0;
+            m_scrollHot = 0;
+            render();
+        }
         if (m_closePressed || m_menuPressed) {
             m_closePressed = false;
             m_closeHot = false;
@@ -1745,6 +2069,7 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
         }
         m_dragging = false;
         m_corner = Corner::None;
+        m_scrollResize = false;
         settleEdgeTab(); // a drag taken away (Alt+Tab): the tab rests where it got to
         if (m_picking) {
             m_picking = false;
@@ -1784,7 +2109,12 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
             return 0;
         }
         switch (m_doubleClick) {
-        case PinDoubleClick::Reset: setZoom(m_fitZoom, cursorNow()); break; // the size it was pinned at
+        case PinDoubleClick::Reset:
+            m_customViewportCap = {};
+            if (std::abs(m_zoom - m_fitZoom) < 1e-9)
+                m_scroll = {};
+            setZoom(m_fitZoom, cursorNow()); // the size it was pinned at
+            break;
         case PinDoubleClick::Close: close(); break;
         case PinDoubleClick::Collapse:
             collapse(PinForm::Tile);
@@ -1800,19 +2130,56 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
     case WM_MOUSEWHEEL: {
         if (m_host.input)
             m_host.input(this, PinInput::Key);
-        m_wheel += GET_WHEEL_DELTA_WPARAM(wParam);
+        const int delta = GET_WHEEL_DELTA_WPARAM(wParam);
+        const bool ctrl = (GET_KEYSTATE_WPARAM(wParam) & MK_CONTROL) != 0;
+        const bool shift = (GET_KEYSTATE_WPARAM(wParam) & MK_SHIFT) != 0;
+        const bool alt = ::GetKeyState(VK_MENU) < 0;
+        if (!ctrl && m_form == PinForm::Full && (alt || (shift && canScrollX()))) {
+            if (alt)
+                m_altWheeled = true;
+            m_wheel = 0;
+            if (canScroll()) {
+                const int px = static_cast<int>(std::lround(delta * 108.0 * dpr() / WHEEL_DELTA));
+                if (px != 0) {
+                    if ((shift && canScrollX()) || !canScrollY())
+                        scrollBy(QPoint(-px, 0));
+                    else
+                        scrollBy(QPoint(0, -px));
+                }
+            }
+            return 0;
+        }
+        m_wheel += delta;
         const int steps = m_wheel / WHEEL_DELTA;
         m_wheel -= steps * WHEEL_DELTA;
         if (steps == 0)
             return 0;
-        if (GET_KEYSTATE_WPARAM(wParam) & MK_CONTROL) {
+        if (ctrl) {
             setOpacity(nextOpacity(m_opacity, steps));
         } else if (m_form == PinForm::Full) {
             const QPoint cursor(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)); // screen, physical
-            setZoom(nextZoom(m_zoom, steps, maxZoom(fullSize(), kZoomBudget), minZoom()), cursor);
+            setZoom(nextZoom(m_zoom, steps, maxAllowedZoom(), minZoom()), cursor);
         }
         return 0;
     }
+    case WM_MOUSEHWHEEL: {
+        if (m_form == PinForm::Full && canScrollX()) {
+            if (m_host.input)
+                m_host.input(this, PinInput::Key);
+            const int delta = GET_WHEEL_DELTA_WPARAM(wParam);
+            const int px = static_cast<int>(std::lround(delta * 108.0 * dpr() / WHEEL_DELTA));
+            if (px != 0)
+                scrollBy(QPoint(px, 0));
+            return 0;
+        }
+        break;
+    }
+    case WM_SYSCOMMAND:
+        if ((wParam & 0xFFF0) == SC_KEYMENU && m_altWheeled) {
+            m_altWheeled = false;
+            return 0;
+        }
+        break;
     case WM_SYSKEYUP:
     case WM_KEYUP:
         if (wParam == VK_MENU)
@@ -1951,15 +2318,54 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
         case VK_DOWN:
             moveTo(m_origin + QPoint(0, step));
             return 0;
+        case VK_PRIOR:
+            if (m_form == PinForm::Full && canScroll()) {
+                const QSize view = pictureRect().size();
+                if ((shift && canScrollX()) || !canScrollY())
+                    scrollBy(QPoint(-std::max(1, static_cast<int>(std::lround(view.width() * 0.85))), 0));
+                else
+                    scrollBy(QPoint(0, -std::max(1, static_cast<int>(std::lround(view.height() * 0.85)))));
+                return 0;
+            }
+            break;
+        case VK_NEXT:
+            if (m_form == PinForm::Full && canScroll()) {
+                const QSize view = pictureRect().size();
+                if ((shift && canScrollX()) || !canScrollY())
+                    scrollBy(QPoint(std::max(1, static_cast<int>(std::lround(view.width() * 0.85))), 0));
+                else
+                    scrollBy(QPoint(0, std::max(1, static_cast<int>(std::lround(view.height() * 0.85)))));
+                return 0;
+            }
+            break;
+        case VK_HOME:
+            if (m_form == PinForm::Full && canScroll()) {
+                if ((shift && canScrollX()) || !canScrollY())
+                    scrollTo(QPoint(0, m_scroll.y()));
+                else
+                    scrollTo(QPoint(m_scroll.x(), 0));
+                return 0;
+            }
+            break;
+        case VK_END:
+            if (m_form == PinForm::Full && canScroll()) {
+                const QPoint most = maxScroll();
+                if ((shift && canScrollX()) || !canScrollY())
+                    scrollTo(QPoint(most.x(), m_scroll.y()));
+                else
+                    scrollTo(QPoint(m_scroll.x(), most.y()));
+                return 0;
+            }
+            break;
         case VK_OEM_PLUS:
         case VK_ADD:
             if (m_form == PinForm::Full)
-                setZoom(nextZoom(m_zoom, 1, maxZoom(fullSize(), kZoomBudget), minZoom()), pictureRect().center());
+                setZoom(nextZoom(m_zoom, 1, maxAllowedZoom(), minZoom()), pictureRect().center());
             return 0;
         case VK_OEM_MINUS:
         case VK_SUBTRACT:
             if (m_form == PinForm::Full)
-                setZoom(nextZoom(m_zoom, -1, maxZoom(fullSize(), kZoomBudget), minZoom()), pictureRect().center());
+                setZoom(nextZoom(m_zoom, -1, maxAllowedZoom(), minZoom()), pictureRect().center());
             return 0;
         default:
             break;
@@ -1980,6 +2386,8 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
         // Onto a monitor at another scale: the picture keeps its pixels and
         // its place, the border and shadow follow; not the system's rectangle.
         m_dpi = std::max<UINT>(96, HIWORD(wParam));
+        updateViewportBase(pictureRect().center());
+        clampScroll();
         updateFrame();
         render();
         return 0;

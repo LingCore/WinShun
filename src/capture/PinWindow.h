@@ -119,6 +119,7 @@ public:
         double fitZoom = 1.0;
         double opacity = 1.0;
         bool topmost = true;
+        QPoint scroll;
     };
 
     // The largest window a zoom may make, in pixels (~96 MB of DIB).
@@ -155,6 +156,15 @@ public:
     // The zoom in full (kept while collapsed), and the one 复位 goes back to.
     double fullZoom() const { return m_form == PinForm::Full ? m_zoom : m_savedZoom; }
     double pinnedZoom() const { return m_fitZoom; }
+    QSize contentSize() const { return zoomedSize(fullSize(), m_zoom); }
+    QPoint scrollOffset() const { return m_scroll; }
+    QPoint fullScroll() const { return m_form == PinForm::Full ? m_scroll : m_savedScroll; }
+    QPoint maxScroll() const;
+    bool canScrollX() const { return maxScroll().x() > 0; }
+    bool canScrollY() const { return maxScroll().y() > 0; }
+    bool canScroll() const { return canScrollX() || canScrollY(); }
+    void scrollBy(QPoint delta);
+    void scrollTo(QPoint offset);
     double dpr() const { return m_dpi / 96.0; }
     double zoom() const { return m_zoom; }
     double opacity() const { return m_opacity; }
@@ -321,13 +331,23 @@ private:
     int leastAlpha() const; // of a see-through picture's clear places at m_opacity (copySeeThrough)
     QRect workArea() const; // of the monitor nearest to the picture
     QRect workAreaAt(QPoint point) const; // of the monitor nearest to a point
+    QRect monitorAreaAt(QPoint point) const; // full monitor bounds nearest to a point
     QRect pillBounds() const; // work area for floating pills (monitor bounds if the picture sits outside rcWork)
     // Into the work area of the monitor at `anchor`, shown fitted
     // (m_fitZoom) when larger than 90% of it; before the window is made, so
-    // it is made on that monitor.
+    // it is made on that monitor. Long pictures open readable at their short
+    // side's fit inside a scrollable viewport instead of a thin strip.
     void fitToWorkArea(QPoint anchor);
+    QSize viewportLimit() const;
+    void updateViewportBase(QPoint anchor);
+    void clampScroll();
     double minZoom() const; // the smallest step, or the fitted zoom below it
+    double maxAllowedZoom() const;
     void drawTextLayer(QImage& canvas, const QRect& picture);
+    void drawScrollbars(QImage& canvas, const QRect& window);
+    int hitScrollbar(QPoint cursor) const; // 0: none, 1: vertical, 2: horizontal
+    void updateScrollHover(QPoint cursor);
+    void dragScrollbar(QPoint cursor);
     void showHint(const QString& text, qint64 holdMs, bool stay = false); // (re)starts the moment (caller syncs pills)
     void clearHint();
     void forgetOtherSide(); // the picture is another now: one side, the next revision
@@ -365,6 +385,16 @@ private:
     QPoint m_origin; // the picture's top left, physical (the tile's while collapsed)
     double m_zoom = 1.0;
     double m_fitZoom = 1.0; // the zoom it was pinned at: below 1 for a picture shown fitted (复位 goes back to it)
+    double m_wholeFitZoom = 1.0; // zoom that shows the entire image in 90% of work area (floor for zooming out)
+    bool m_fittedCap = false; // true: default viewport cap is 90% of work area; false: monitor bounds (1:1 capture)
+    QSize m_baseViewportCap; // default max viewport size, physical px
+    QSize m_customViewportCap; // set when the user drags a corner on a scrollable pin
+    QPoint m_scroll; // top-left of viewport inside zoomed content, physical px (>= 0)
+    int m_scrollHot = 0; // 0: none, 1: vertical bar, 2: horizontal bar
+    int m_scrollDrag = 0; // active scrollbar drag (1: vertical, 2: horizontal)
+    int m_scrollGrab = 0; // cursor offset from thumb start when drag began
+    bool m_altWheeled = false; // Alt+wheel used: swallow SC_KEYMENU on Alt release
+    bool m_scrollResize = false; // corner drag is resizing the viewport rather than zooming
     double m_opacity = 1.0;
     UINT m_dpi = 96;
     PinFrame m_frame;
@@ -429,6 +459,8 @@ private:
     QByteArray m_png;
     QPoint m_savedOrigin;
     double m_savedZoom = 1.0;
+    QPoint m_savedScroll;
+    QSize m_savedViewportCap;
     QPoint m_tileAtCollapse;
     QPoint m_press; // where the left button went down (a click on a tile opens it)
     bool m_moved = false;

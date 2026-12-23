@@ -108,9 +108,10 @@ QtObject {
     // double click is a setting of its own): the settings' 按键 tab.
     readonly property var pinRows: [
         qsTranslate("AnnotateToolbar", "方向键"), qsTr("移动贴图 1 个物理像素，按住 Shift 一次 10 个"),
-        qsTranslate("AnnotateToolbar", "滚轮"), qsTr("缩放；Ctrl+滚轮改透明度"),
+        qsTranslate("AnnotateToolbar", "滚轮"), qsTr("缩放；Ctrl+滚轮改透明度；长图按住 Alt 滚轮上下滚动，Shift 左右滚动"),
+        qsTr("PageUp / PageDown / Home / End"), qsTr("长图贴图上下翻页、跳回顶部 / 底部"),
         qsTr("加号 / 减号"), qsTr("放大 / 缩小"),
-        qsTr("拖四角"), qsTr("按比例缩放"),
+        qsTr("拖四角"), qsTr("按比例缩放；长图贴图调整窗口大小"),
         qsTr("中键"), qsTr("收成小块 / 展开"),
         qsTr("拖顶边的小条"), qsTr("沿屏幕顶边左右挪开；点一下展开"),
         qsTr("右键、菜单键"), qsTr("贴图菜单：另存为、置顶、鼠标穿透、关闭其他等"),

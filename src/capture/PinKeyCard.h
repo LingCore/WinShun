@@ -152,8 +152,9 @@ struct PinKeyRow {
 // wheel's; a row whose keys are all unset is left out. `ocr`: text
 // recognition is there (识别文字, 选择文字); `otherSide`: a translated pin
 // (Tab turns it over), `translationShown`: the side it shows; `line`: the
-// 晾衣绳 is on (挂到晾衣绳).
-std::vector<PinKeyRow> pinKeyRows(const CaptureKeys& keys, bool ocr, bool otherSide, bool translationShown, bool line = false);
+// 晾衣绳 is on (挂到晾衣绳); `scrollable`: the picture overflows its viewport.
+std::vector<PinKeyRow> pinKeyRows(const CaptureKeys& keys, bool ocr, bool otherSide, bool translationShown, bool line = false,
+    bool scrollable = false);
 
 // Where the card goes (physical): the bottom-left corner of `work`, or the
 // bottom-right one when `avoid` (the pin) comes within `gap` of it there;

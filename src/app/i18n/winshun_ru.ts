@@ -2076,6 +2076,10 @@
         <translation>Загрузка изображения…</translation>
     </message>
     <message>
+        <source>滚轮缩放 · Alt+滚轮 滚动 · 双击原尺寸 · Esc 关闭</source>
+        <translation>Колесо: масштаб · Alt+колесо: прокрутка · Двойной клик: ориг. размер · Esc: закрыть</translation>
+    </message>
+    <message>
         <source>滚轮 / Ctrl+± 缩放 · 双击原尺寸 · Esc 关闭</source>
         <translation>Колесо / Ctrl+±: масштаб · Двойной клик: ориг. размер · Esc: закрыть</translation>
     </message>

@@ -649,6 +649,37 @@ double fitZoom(QSize image, QSize room)
     return std::clamp((std::min)({1.0, roomWidth / image.width(), roomHeight / image.height()}), 0.01, 1.0);
 }
 
+QSize pinRoomSize(QSize room)
+{
+    if (room.isEmpty())
+        return {};
+    return QSize(std::max(1, static_cast<int>(std::lround(room.width() * 0.9))),
+        std::max(1, static_cast<int>(std::lround(room.height() * 0.9))));
+}
+
+bool isLongPicture(QSize image, QSize room)
+{
+    if (image.isEmpty() || room.isEmpty())
+        return false;
+    const double across = (std::min)(1.0, room.width() * 0.9 / image.width());
+    const double down = (std::min)(1.0, room.height() * 0.9 / image.height());
+    const double whole = (std::min)(across, down);
+    const double shortSide = (std::max)(across, down);
+    return whole < 0.5 && shortSide >= whole * 2.0;
+}
+
+double pinInitialZoom(QSize image, QSize room)
+{
+    if (image.isEmpty() || room.isEmpty())
+        return 1.0;
+    if (isLongPicture(image, room)) {
+        const double across = (std::min)(1.0, room.width() * 0.9 / image.width());
+        const double down = (std::min)(1.0, room.height() * 0.9 / image.height());
+        return std::clamp((std::max)(across, down), 0.01, 1.0);
+    }
+    return fitZoom(image, room);
+}
+
 QPoint zoomAbout(QPoint origin, QPoint cursor, double oldZoom, double newZoom)
 {
     if (oldZoom <= 0 || newZoom <= 0)

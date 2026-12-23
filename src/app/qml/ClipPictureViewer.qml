@@ -55,10 +55,13 @@ Window {
     readonly property real roomWidth: side === "right" ? rightRoom : side === "left" ? leftRoom
         : side === "pastList" ? pastListRoom : availableArea.width - 2 * gap
     readonly property real roomHeight: availableArea.height - 2 * gap
-    readonly property real fitted: Math.min(1, (roomWidth - 2 * padding) / natural.width,
-                                            (roomHeight - 2 * padding - footer.height) / natural.height)
-    readonly property real neededWidth: Math.max(420, natural.width * fitted + 2 * padding)
-    readonly property real neededHeight: Math.max(260, natural.height * fitted + 2 * padding + footer.height)
+    readonly property real roomAcross: Math.min(1, Math.max(1, roomWidth - 2 * padding) / natural.width)
+    readonly property real roomDown: Math.min(1, Math.max(1, roomHeight - 2 * padding - footer.height) / natural.height)
+    readonly property real roomWhole: Math.min(roomAcross, roomDown)
+    readonly property bool roomLong: roomWhole < 0.5 && Math.max(roomAcross, roomDown) >= roomWhole * 2.0
+    readonly property real fitted: roomLong ? Math.max(roomAcross, roomDown) : roomWhole
+    readonly property real neededWidth: Math.max(420, Math.min(roomWidth, natural.width * fitted + 2 * padding))
+    readonly property real neededHeight: Math.max(260, Math.min(roomHeight, natural.height * fitted + 2 * padding + footer.height))
     property real grownWidth: 0 // the most the pictures shown so far needed
     property real grownHeight: 0
     readonly property int wantedWidth: Math.ceil(Math.min(roomWidth, Math.max(grownWidth, neededWidth)))
@@ -145,6 +148,22 @@ Window {
     function zoomIn() { view.zoomAt(1.25, view.width / 2, view.height / 2) }
     function zoomOut() { view.zoomAt(1 / 1.25, view.width / 2, view.height / 2) }
     function resetZoom() { view.zoom = 0; view.contentX = 0; view.contentY = 0 }
+    function scrollByPage(direction: int, horizontal: bool) {
+        const maxX = Math.max(0, view.contentWidth - view.width)
+        const maxY = Math.max(0, view.contentHeight - view.height)
+        if ((horizontal && maxX > 0) || (maxY === 0 && maxX > 0))
+            view.contentX = Math.max(0, Math.min(maxX, view.contentX + direction * Math.max(40, Math.round(view.width * 0.75))))
+        else if (maxY > 0)
+            view.contentY = Math.max(0, Math.min(maxY, view.contentY + direction * Math.max(40, Math.round(view.height * 0.75))))
+    }
+    function scrollToEdge(end: bool, horizontal: bool) {
+        const maxX = Math.max(0, view.contentWidth - view.width)
+        const maxY = Math.max(0, view.contentHeight - view.height)
+        if ((horizontal && maxX > 0) || (maxY === 0 && maxX > 0))
+            view.contentX = end ? maxX : 0
+        else if (maxY > 0)
+            view.contentY = end ? maxY : 0
+    }
 
     // One picture: still or moving (a GIF).
     component Slot: Item {
@@ -185,15 +204,19 @@ Window {
     Flickable {
         id: view
         objectName: "clipboardPictureViewerView"
-        readonly property real fitScale: Math.min(1, (width - 2 * viewer.padding) / viewer.natural.width,
-                                                  (height - 2 * viewer.padding) / viewer.natural.height)
-        property real zoom: 0 // 0: fitted
+        readonly property real acrossScale: Math.min(1, Math.max(1, width - 2 * viewer.padding) / viewer.natural.width)
+        readonly property real downScale: Math.min(1, Math.max(1, height - 2 * viewer.padding) / viewer.natural.height)
+        readonly property real wholeFitScale: Math.min(acrossScale, downScale)
+        readonly property bool longPicture: wholeFitScale < 0.5 && Math.max(acrossScale, downScale) >= wholeFitScale * 2.0
+        readonly property real fitScale: longPicture ? Math.max(acrossScale, downScale) : wholeFitScale
+        property real zoom: 0 // 0: fitted (short-side fit for long pictures)
         readonly property real scale: zoom > 0 ? zoom : fitScale
         readonly property bool atNative: Math.abs(scale - 1) < 0.0001
+        readonly property bool scrollable: contentWidth > width || contentHeight > height
 
         function zoomAt(factor, px, py) { // px, py: in the view
             const old = scale
-            const next = Math.max(Math.min(fitScale, 0.05), Math.min(16, old * factor))
+            const next = Math.max(Math.min(wholeFitScale, 0.05), Math.min(16, old * factor))
             if (Math.abs(next - old) < 0.0001)
                 return
             const cx = (contentX + px - picture.x) / old
@@ -210,7 +233,7 @@ Window {
         contentWidth: Math.max(width, viewer.natural.width * scale + 2 * viewer.padding)
         contentHeight: Math.max(height, viewer.natural.height * scale + 2 * viewer.padding)
         boundsBehavior: Flickable.StopAtBounds
-        interactive: zoom > 0 && (contentWidth > width || contentHeight > height)
+        interactive: scrollable
 
         Item {
             id: picture
@@ -239,6 +262,24 @@ Window {
         WheelHandler {
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             onWheel: (event) => {
+                const alt = (event.modifiers & Qt.AltModifier) !== 0
+                const shift = (event.modifiers & Qt.ShiftModifier) !== 0
+                const maxX = Math.max(0, view.contentWidth - view.width)
+                const maxY = Math.max(0, view.contentHeight - view.height)
+                if (alt || (shift && maxX > 0)) {
+                    // Qt turns Alt+wheel sideways (vertical delta arrives in angleDelta.x).
+                    const raw = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x
+                    const delta = -raw / 120 * 108
+                    if ((shift && maxX > 0) || (maxY === 0 && maxX > 0))
+                        view.contentX = Math.max(0, Math.min(maxX, view.contentX + delta))
+                    else if (maxY > 0)
+                        view.contentY = Math.max(0, Math.min(maxY, view.contentY + delta))
+                    return
+                }
+                if (event.angleDelta.x !== 0 && event.angleDelta.y === 0 && maxX > 0) {
+                    view.contentX = Math.max(0, Math.min(maxX, view.contentX - event.angleDelta.x / 120 * 108))
+                    return
+                }
                 const steps = event.angleDelta.y / 120
                 if (steps !== 0)
                     view.zoomAt(Math.pow(1.2, steps), event.x, event.y)
@@ -246,12 +287,25 @@ Window {
         }
         TapHandler {
             onDoubleTapped: (eventPoint) => {
-                if (view.zoom > 0)
+                if (view.zoom > 0) {
                     view.zoom = 0
-                else
+                    view.contentX = 0
+                    view.contentY = 0
+                } else if (view.longPicture && view.fitScale >= 0.99) {
+                    view.zoomAt(view.wholeFitScale / view.scale, eventPoint.position.x, eventPoint.position.y)
+                } else {
                     view.zoomAt(1 / view.scale, eventPoint.position.x, eventPoint.position.y)
+                }
             }
         }
+    }
+    ListScrollBar {
+        objectName: "clipboardPictureViewerBar"
+        dpr: viewer.dpr
+        flickable: view
+        anchors.right: view.right
+        anchors.top: view.top
+        anchors.bottom: view.bottom
     }
 
     Text { // nothing on show yet (a large file being read), or not to be read
@@ -326,7 +380,8 @@ Window {
             // The caption whole first.
             visible: about.x + metrics.advanceWidth(viewer.shownCaption) + zoomText.implicitWidth + 16 + implicitWidth + 8
                      <= closeButton.x
-            text: qsTr("滚轮 / Ctrl+± 缩放 · 双击原尺寸 · Esc 关闭")
+            text: view.scrollable ? qsTr("滚轮缩放 · Alt+滚轮 滚动 · 双击原尺寸 · Esc 关闭")
+                                  : qsTr("滚轮 / Ctrl+± 缩放 · 双击原尺寸 · Esc 关闭")
             color: Theme.faint
             font.pixelSize: Theme.uiCaption
         }

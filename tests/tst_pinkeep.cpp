@@ -143,6 +143,7 @@ private slots:
         full.zoom = 1.5;
         full.fitZoom = 0.5;
         full.opacity = 0.6;
+        full.scroll = QPoint(120, 1450);
         full.topmost = false;
         full.clickThrough = true;
         full.framed = false;

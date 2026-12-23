@@ -29,6 +29,7 @@ struct State {
     double zoom = 1.0;
     double fitZoom = 1.0; // what 复位 goes back to
     double opacity = 1.0;
+    QPoint scroll; // viewport scroll offset in zoomed pixels, when scrollable
     bool topmost = true;
     bool clickThrough = false;
     bool framed = true;

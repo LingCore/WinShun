@@ -240,6 +240,142 @@ Resized resizeFromCorner(Corner corner, const QRect& start, QSize image, QPoint 
     return out;
 }
 
+QRect resizeViewportFromCorner(Corner corner, const QRect& start, QSize content, QPoint cursor, QSize minView, QSize maxView)
+{
+    if (corner == Corner::None || start.isEmpty() || content.isEmpty())
+        return start;
+    const int right = start.right() + 1;
+    const int bottom = start.bottom() + 1;
+    const bool keepLeft = corner == Corner::TopRight || corner == Corner::BottomRight;
+    const bool keepTop = corner == Corner::BottomLeft || corner == Corner::BottomRight;
+    const int anchorX = keepLeft ? start.left() : right;
+    const int anchorY = keepTop ? start.top() : bottom;
+    const int rawW = keepLeft ? cursor.x() - anchorX : anchorX - cursor.x();
+    const int rawH = keepTop ? cursor.y() - anchorY : anchorY - cursor.y();
+    const int highW = maxView.width() > 0 ? std::min(content.width(), maxView.width()) : content.width();
+    const int highH = maxView.height() > 0 ? std::min(content.height(), maxView.height()) : content.height();
+    const int lowW = std::min(highW, std::max(1, minView.width()));
+    const int lowH = std::min(highH, std::max(1, minView.height()));
+    const int w = std::clamp(rawW, lowW, std::max(lowW, highW));
+    const int h = std::clamp(rawH, lowH, std::max(lowH, highH));
+    return QRect(keepLeft ? anchorX : anchorX - w, keepTop ? anchorY : anchorY - h, w, h);
+}
+
+QSize pinViewportSize(QSize content, QSize limit)
+{
+    if (content.isEmpty())
+        return QSize(1, 1);
+    if (limit.isEmpty())
+        return content;
+    return QSize(std::max(1, std::min(content.width(), limit.width())),
+        std::max(1, std::min(content.height(), limit.height())));
+}
+
+QPoint pinMaxScroll(QSize content, QSize viewport)
+{
+    return QPoint(std::max(0, content.width() - viewport.width()), std::max(0, content.height() - viewport.height()));
+}
+
+QPoint clampPinScroll(QPoint scroll, QSize content, QSize viewport)
+{
+    const QPoint most = pinMaxScroll(content, viewport);
+    return QPoint(std::clamp(scroll.x(), 0, most.x()), std::clamp(scroll.y(), 0, most.y()));
+}
+
+PinScrollState zoomPinAbout(const PinScrollState& current, QSize image, double newZoom, QPoint cursor, QSize limit,
+    const QRect& work)
+{
+    PinScrollState out = current;
+    if (current.zoom <= 0 || newZoom <= 0 || image.isEmpty())
+        return out;
+    const QSize oldContent = zoomedSize(image, current.zoom);
+    const QSize newContent = zoomedSize(image, newZoom);
+    const QSize newView = pinViewportSize(newContent, limit);
+    const QPoint maxNewScroll = pinMaxScroll(newContent, newView);
+    const double px = (cursor.x() + 0.5 - current.origin.x() + current.scroll.x()) / current.zoom;
+    const double py = (cursor.y() + 0.5 - current.origin.y() + current.scroll.y()) / current.zoom;
+    const int idealX = static_cast<int>(std::lround(cursor.x() + 0.5 - px * newZoom));
+    const int idealY = static_cast<int>(std::lround(cursor.y() + 0.5 - py * newZoom));
+    const auto resolveAxis = [](int oldOrigin, int oldContentLen, int newViewLen, int limitLen,
+                                 int maxScrollLen, int ideal, int workStart, int workLen) -> std::pair<int, int> {
+        if (maxScrollLen == 0)
+            return {ideal, 0};
+        const bool wasCapped = limitLen > 0 && oldContentLen > limitLen;
+        int origin = oldOrigin;
+        if (!wasCapped) {
+            const int high = std::max(workStart, workStart + workLen - newViewLen);
+            origin = workLen > 0 ? std::clamp(ideal, workStart, high) : ideal;
+        }
+        const int scroll = std::clamp(origin - ideal, 0, maxScrollLen);
+        return {origin, scroll};
+    };
+    const auto [ox, sx] = resolveAxis(current.origin.x(), oldContent.width(), newView.width(), limit.width(),
+        maxNewScroll.x(), idealX, work.left(), work.width());
+    const auto [oy, sy] = resolveAxis(current.origin.y(), oldContent.height(), newView.height(), limit.height(),
+        maxNewScroll.y(), idealY, work.top(), work.height());
+    out.origin = QPoint(ox, oy);
+    out.scroll = QPoint(sx, sy);
+    out.zoom = newZoom;
+    return out;
+}
+
+std::vector<PinScrollbar> pinScrollbars(const QRect& picture, QSize content, QPoint scroll, double dpr)
+{
+    std::vector<PinScrollbar> out;
+    if (picture.isEmpty() || content.isEmpty())
+        return out;
+    const bool hasV = content.height() > picture.height();
+    const bool hasH = content.width() > picture.width();
+    if (!hasV && !hasH)
+        return out;
+    const int barW = std::max(4, static_cast<int>(std::lround(5 * dpr)));
+    const int inset = std::max(3, static_cast<int>(std::lround(4 * dpr)));
+    const int hitW = std::max(12, static_cast<int>(std::lround(14 * dpr)));
+    const int endPad = std::max(12, static_cast<int>(std::lround(14 * dpr)));
+    const int cornerClear = hasV && hasH ? inset + barW + std::max(4, static_cast<int>(std::lround(4 * dpr))) : endPad;
+    const int minThumb = std::max(24, static_cast<int>(std::lround(28 * dpr)));
+
+    if (hasV) {
+        const int top = picture.top() + endPad;
+        const int bottom = picture.top() + picture.height() - std::max(endPad, cornerClear);
+        const int trackLen = bottom - top;
+        if (trackLen >= minThumb && picture.width() >= hitW + inset) {
+            const int maxY = content.height() - picture.height();
+            const int thumbLen = std::clamp(static_cast<int>(std::lround(double(trackLen) * picture.height() / content.height())),
+                minThumb, trackLen);
+            const int y = top + (maxY > 0 ? static_cast<int>(std::lround(double(trackLen - thumbLen) * std::clamp(scroll.y(), 0, maxY) / maxY)) : 0);
+            const int x = picture.left() + picture.width() - inset - barW;
+            const int hitX = picture.left() + picture.width() - hitW;
+            out.push_back({QRect(x, top, barW, trackLen), QRect(x, y, barW, thumbLen), QRect(hitX, top, hitW, trackLen), false});
+        }
+    }
+    if (hasH) {
+        const int left = picture.left() + endPad;
+        const int right = picture.left() + picture.width() - std::max(endPad, cornerClear);
+        const int trackLen = right - left;
+        if (trackLen >= minThumb && picture.height() >= hitW + inset) {
+            const int maxX = content.width() - picture.width();
+            const int thumbLen = std::clamp(static_cast<int>(std::lround(double(trackLen) * picture.width() / content.width())),
+                minThumb, trackLen);
+            const int x = left + (maxX > 0 ? static_cast<int>(std::lround(double(trackLen - thumbLen) * std::clamp(scroll.x(), 0, maxX) / maxX)) : 0);
+            const int y = picture.top() + picture.height() - inset - barW;
+            const int hitY = picture.top() + picture.height() - hitW;
+            out.push_back({QRect(left, y, trackLen, barW), QRect(x, y, thumbLen, barW), QRect(left, hitY, trackLen, hitW), true});
+        }
+    }
+    return out;
+}
+
+int pinScrollForThumb(const PinScrollbar& bar, int pointerCoord, int maxScroll, int grabOffset)
+{
+    const int trackStart = bar.horizontal ? bar.track.left() : bar.track.top();
+    const int span = bar.horizontal ? bar.track.width() - bar.thumb.width() : bar.track.height() - bar.thumb.height();
+    if (span <= 0 || maxScroll <= 0)
+        return 0;
+    const int pos = pointerCoord - grabOffset - trackStart;
+    return std::clamp(static_cast<int>(std::lround(double(pos) * maxScroll / span)), 0, maxScroll);
+}
+
 namespace {
 
 struct OrderedLine {

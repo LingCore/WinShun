@@ -2075,6 +2075,10 @@
         <translation>Loading image…</translation>
     </message>
     <message>
+        <source>滚轮缩放 · Alt+滚轮 滚动 · 双击原尺寸 · Esc 关闭</source>
+        <translation>Wheel to zoom · Alt+wheel to scroll · Double-click for actual size · Esc to close</translation>
+    </message>
+    <message>
         <source>滚轮 / Ctrl+± 缩放 · 双击原尺寸 · Esc 关闭</source>
         <translation>Wheel / Ctrl+± to zoom · Double-click for actual size · Esc to close</translation>
     </message>

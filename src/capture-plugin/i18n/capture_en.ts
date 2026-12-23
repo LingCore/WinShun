@@ -1240,8 +1240,16 @@
         <translation>Move the pin by 1 physical pixel, 10 with Shift</translation>
     </message>
     <message>
-        <source>缩放；Ctrl+滚轮改透明度</source>
-        <translation>Zoom; Ctrl+wheel changes the opacity</translation>
+        <source>缩放；Ctrl+滚轮改透明度；长图按住 Alt 滚轮上下滚动，Shift 左右滚动</source>
+        <translation>Zoom; Ctrl+wheel changes opacity; Alt+wheel scrolls a long pin (Shift sideways)</translation>
+    </message>
+    <message>
+        <source>PageUp / PageDown / Home / End</source>
+        <translation>PageUp / PageDown / Home / End</translation>
+    </message>
+    <message>
+        <source>长图贴图上下翻页、跳回顶部 / 底部</source>
+        <translation>Page through a long pin or jump to its top / bottom</translation>
     </message>
     <message>
         <source>加号 / 减号</source>
@@ -1256,8 +1264,8 @@
         <translation>Drag a corner</translation>
     </message>
     <message>
-        <source>按比例缩放</source>
-        <translation>Resize, keeping the proportions</translation>
+        <source>按比例缩放；长图贴图调整窗口大小</source>
+        <translation>Resize proportionally; resize the viewport on a long pin</translation>
     </message>
     <message>
         <source>中键</source>
@@ -4384,6 +4392,14 @@ click here to cancel</translation>
         <translation>Zoom / opacity</translation>
     </message>
     <message>
+        <source>Alt+滚轮</source>
+        <translation>Alt+wheel</translation>
+    </message>
+    <message>
+        <source>滚动浏览</source>
+        <translation>Scroll</translation>
+    </message>
+    <message>
         <source>截图设置里可关闭</source>
         <translation>Turn off in the capture settings</translation>
     </message>
@@ -4672,6 +4688,10 @@ click here to cancel</translation>
     <message>
         <source>编辑后不再是透明底</source>
         <translation>No longer see-through after editing</translation>
+    </message>
+    <message>
+        <source>Alt+滚轮 滚动 · PgUp/PgDn 翻页</source>
+        <translation>Alt+wheel to scroll · PgUp/PgDn to page</translation>
     </message>
 </context>
 <context>

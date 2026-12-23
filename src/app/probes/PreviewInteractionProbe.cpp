@@ -542,6 +542,37 @@ bool checkPreviewInteractions(QQmlEngine* engine, const QDir& output)
                 check(picFlick->property("zoom").toReal() == 0.0, u"#795: Ctrl+0 reset picture zoom to fitted"_s);
             }
             quickLook.close();
+
+            // Long screenshot preview: opens readable at width fit (not a skinny strip) and scrolls immediately.
+            const QString longPath = QDir::toNativeSeparators(profile.filePath(u"长截图.png"_s));
+            QImage tall(800, 6000, QImage::Format_RGB32);
+            tall.fill(QColor(0xF6, 0xF7, 0xF9));
+            for (int y = 0; y < tall.height(); y += 80) {
+                for (int x = 32; x < tall.width() - 32; ++x)
+                    tall.setPixel(x, y, qRgb(0x2B, 0x5B, 0x84));
+            }
+            check(tall.save(longPath), u"long preview: write tall png"_s);
+            look->show({.path = longPath, .name = u"长截图.png"_s});
+            for (int i = 0; i < 100 && (look->reading() || !lookWindow->isVisible()); ++i)
+                wait(20);
+            wait(120);
+            auto* longFlick = named(lookWindow->contentItem(), u"previewPictureFlick");
+            check(longFlick && longFlick->property("longPicture").toBool(), u"long preview: recognized as long picture"_s);
+            if (longFlick) {
+                check(longFlick->property("scale").toReal() >= 0.5, u"long preview: opens readable at short-side fit"_s);
+                check(longFlick->property("contentHeight").toReal() > longFlick->property("height").toReal(),
+                    u"long preview: overflows vertically for immediate scrolling"_s);
+                quickLook.key(spacepreview::Act::Scroll, nullptr, nullptr, VK_NEXT);
+                wait(40);
+                check(longFlick->property("contentY").toReal() > 0.0, u"long preview: Ctrl+PageDown scrolls without zooming first"_s);
+                quickLook.key(spacepreview::Act::Scroll, nullptr, nullptr, VK_HOME);
+                wait(40);
+                check(longFlick->property("contentY").toReal() == 0.0, u"long preview: Ctrl+Home returns to top"_s);
+                lookWindow->resize(lookWindow->minimumSize());
+                wait(60);
+                check(lookWindow->grabWindow().save(output.filePath(u"long-preview-narrow.png"_s)), u"long preview narrow screenshot"_s);
+            }
+            quickLook.close();
         }
 
         // A background Arke window, without launching Arke or taking the focus.
