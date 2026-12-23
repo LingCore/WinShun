@@ -57,6 +57,20 @@ QQuickItem* findVisual(QQuickItem* root, const QString& objectName)
 
 } // namespace
 
+class FakeTipHost : public QObject {
+    Q_OBJECT
+public:
+    QRectF area {0, 0, 1920, 1080};
+    int prepared = 0;
+    Q_INVOKABLE QRectF screenArea(QPointF) const { return area; }
+    Q_INVOKABLE void prepareMenuWindow(QWindow* w)
+    {
+        if (w)
+            w->setProperty("_q_showWithoutActivating", true);
+        ++prepared;
+    }
+};
+
 class TestPluginUi : public QObject {
     Q_OBJECT
 
@@ -747,6 +761,81 @@ private slots:
         host.stop(u"me.hostuidemo"_s);
         QTRY_VERIFY_WITH_TIMEOUT(!manager.hasVisibleWindow(u"me.hostuidemo"_s), 10000);
         host.shutdown(false);
+    }
+
+    // HoverTip.floor (#833): when a native overlay covers the window below
+    // `floor` (e.g. PreviewHost under PreviewWindow's header), a header tip
+    // detaches into its own top-most window right below the button rather than
+    // dropping behind the native overlay or jumping past the window's bottom.
+    void hoverTipFloorDetachesBelowAnchor()
+    {
+        FakeTipHost tipHost;
+        QQmlApplicationEngine engine;
+        engine.addImportPath(QCoreApplication::applicationDirPath() + u"/tst_pluginui_qml"_s);
+        QQmlComponent comp(&engine);
+        comp.setData(R"QML(
+            import QtQuick
+            import WinShun
+            Window {
+                id: win
+                width: 600
+                height: 500
+                x: 100
+                y: 100
+                flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus
+                property QtObject tipHost: null
+                property real tipFloor: 0
+                property bool hovered: false
+                Item {
+                    id: btn
+                    x: 420
+                    y: 8
+                    width: 32
+                    height: 32
+                    HoverTip {
+                        id: tip
+                        objectName: "testTip"
+                        target: win.hovered ? btn : null
+                        text: "固定在旁边，切到别的窗口也不关"
+                        delay: 0
+                        dpr: 1
+                        host: win.tipHost
+                        floor: win.tipFloor
+                    }
+                }
+            }
+        )QML", QUrl(u"qrc:/test_hovertip_floor.qml"_s));
+        QVERIFY2(comp.isReady(), qPrintable(comp.errorString()));
+        std::unique_ptr<QObject> root(comp.createWithInitialProperties({
+            {u"tipHost"_s, QVariant::fromValue<QObject*>(&tipHost)},
+        }));
+        auto* win = qobject_cast<QQuickWindow*>(root.get());
+        QVERIFY(win);
+        win->setProperty("_q_showWithoutActivating", true);
+        win->show();
+        QTRY_VERIFY(win->contentItem()->height() >= 400);
+        win->setProperty("hovered", true);
+        auto* tip = win->findChild<QObject*>(u"testTip"_s);
+        QVERIFY(tip);
+        QTRY_VERIFY(tip->property("shown").toBool());
+        // Without a floor, the tip stays inside the tall window below the button.
+        QCOMPARE(tip->property("detached").toBool(), false);
+        QVERIFY(tip->property("bubbleY").toReal() >= 40.0);
+
+        // With floor = header height (48), the tip detaches right below the button,
+        // NOT pushed below the 500 px window edge (y = 604).
+        win->setProperty("tipFloor", 48.0);
+        QTRY_VERIFY(tip->property("detached").toBool());
+        QVERIFY(tipHost.prepared >= 1);
+        auto* popup = tip->property("detachedPopup").value<QWindow*>();
+        QVERIFY(popup);
+        const int btnBottom = static_cast<int>(win->y()) + 40;
+        QTRY_VERIFY(popup->y() >= btnBottom && popup->y() < btnBottom + 40);
+
+        // Clearing floor puts the tip back inside the window.
+        win->setProperty("tipFloor", 0.0);
+        QTRY_COMPARE(tip->property("detached").toBool(), false);
+        win->close();
     }
 };
 

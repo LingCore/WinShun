@@ -23,6 +23,9 @@ Window {
     readonly property real dpr: Screen.devicePixelRatio
     // Dragged narrow, or a small picture's size: the header's words give way to the file's name.
     readonly property bool narrow: width < 480
+    // A native COM preview handler floats in its own popup over PreviewBody
+    // (PreviewHost); header tooltips detach instead of dropping behind it (#833).
+    readonly property real tipFloor: window.preview.kind === FilePreview.Handler ? header.height : 0
 
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
     // See-through to Mica, as the launcher; drawn as active though it never is (WindowFrame::setNoActivate).
@@ -116,6 +119,8 @@ Window {
                     target: copyButton.hovered ? copyButton : null
                     text: copyButton.Accessible.name
                     dpr: window.dpr
+                    host: window.preview
+                    floor: window.tipFloor
                 }
             }
             // All loaded text/Markdown in one click (GitHub #755).
@@ -156,6 +161,8 @@ Window {
                     target: copyAllButton.hovered ? copyAllButton : null
                     text: copyAllButton.copied ? qsTr("已复制全部内容") : copyAllButton.Accessible.name
                     dpr: window.dpr
+                    host: window.preview
+                    floor: window.tipFloor
                 }
             }
             FlatButton {
@@ -168,13 +175,19 @@ Window {
                 glyph: "" // OpenInNewWindow
                 text: window.narrow ? "" : qsTr("打开")
                 Accessible.name: qsTr("打开")
-                onClicked: window.preview.openFile()
+                onClicked: {
+                    openTip.dismiss()
+                    window.preview.openFile()
+                }
                 Component.onCompleted: window.frame.addControl(openButton)
 
                 HoverTip {
+                    id: openTip
                     target: window.narrow && openButton.hovered ? openButton : null
                     text: openButton.Accessible.name
                     dpr: window.dpr
+                    host: window.preview
+                    floor: window.tipFloor
                 }
             }
             // A Markdown file's source, or laid out again (GitHub #691).
@@ -188,19 +201,27 @@ Window {
                 height: 32
                 glyph: window.preview.markdownRendered ? "ph:code" : "ph:article"
                 Accessible.name: window.preview.markdownRendered ? qsTr("看源码") : qsTr("按排版显示")
-                onClicked: window.preview.toggleMarkdownSource()
+                onClicked: {
+                    sourceTip.dismiss()
+                    window.preview.toggleMarkdownSource()
+                }
                 Component.onCompleted: window.frame.addControl(sourceButton)
 
                 HoverTip {
+                    id: sourceTip
                     target: sourceButton.hovered ? sourceButton : null
                     text: sourceButton.Accessible.name
                     dpr: window.dpr
+                    host: window.preview
+                    floor: window.tipFloor
                 }
             }
             PdfTextButton {
                 id: pdfTextButton
                 dpr: window.dpr
                 preview: window.preview
+                tipHost: window.preview
+                tipFloor: window.tipFloor
                 width: 32
                 height: 32
                 Component.onCompleted: window.frame.addControl(pdfTextButton)
@@ -217,13 +238,19 @@ Window {
                 height: 32
                 glyph: pinned ? "ph-fill:push-pin" : "ph:push-pin"
                 Accessible.name: pinned ? qsTr("取消固定") : qsTr("固定在旁边，切到别的窗口也不关")
-                onClicked: window.quickLook.togglePin()
+                onClicked: {
+                    pinTip.dismiss()
+                    window.quickLook.togglePin()
+                }
                 Component.onCompleted: window.frame.addControl(pinButton)
 
                 HoverTip {
+                    id: pinTip
                     target: pinButton.hovered ? pinButton : null
                     text: pinButton.Accessible.name
                     dpr: window.dpr
+                    host: window.preview
+                    floor: window.tipFloor
                 }
             }
             // As large as the screen lets it be, and back (a double click on

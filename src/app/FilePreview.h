@@ -366,6 +366,9 @@ public:
     Q_INVOKABLE void showFormatted();
     // The content area, where a preview handler draws (PreviewBody.qml).
     Q_INVOKABLE void setHandlerArea(QQuickItem* area);
+    // Detached HoverTip host for header buttons above a native PreviewHost (#833).
+    Q_INVOKABLE QRectF screenArea(QPointF globalPos) const;
+    Q_INVOKABLE void prepareMenuWindow(QWindow* menu) const;
     // The window holding the area moved: the handler's window goes along.
     void placeHandler();
     // Where a handler draws on the screen now (physical), if one does.

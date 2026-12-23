@@ -32,6 +32,10 @@ Item {
     // The bubble stays below this line of the window: what is above it is not
     // to be covered (the search box, by the tip of a footer right under it).
     property real ceiling: 0
+    // The bubble stays above this line of the window (0: the window's bottom):
+    // what lies below it is not to be entered (a native PreviewHost popup over
+    // PreviewWindow's body, GitHub #833). With `host`, it detaches there instead.
+    property real floor: 0
     property bool detached: false
     // Shown even with 外观 › 悬停提示 off (SystemTheme.hoverTips, GitHub #368):
     // the tip is all the thing is there for (InfoDot's "i", a setting's note).
@@ -68,6 +72,7 @@ Item {
     onTargetChanged: Qt.callLater(sync)
     onTextChanged: Qt.callLater(sync)
     onShortcutChanged: Qt.callLater(sync)
+    onFloorChanged: if (shown) place()
     onFullWidthChanged: if (shown) place()
     onAllowedChanged: {
         if (!allowed) {
@@ -139,7 +144,8 @@ Item {
         const p = anchor.mapToItem(parent, 0, 0)
         placedAt = Qt.point(p.x, p.y)
         const fitsAbove = p.y - bubble.height - gap >= Math.max(4, ceiling)
-        const outside = host !== null && !fitsAbove && p.y + anchor.height + gap + bubble.height > parent.height - 4
+        const limitBelow = floor > 0 ? Math.min(floor, parent.height - 4) : parent.height - 4
+        const outside = host !== null && !fitsAbove && p.y + anchor.height + gap + bubble.height > limitBelow
         if (outside) {
             if (!detachedPopup)
                 detachedPopup = Qt.createComponent("HoverTipWindow.qml").createObject(tip, { tip: tip }) as Window
@@ -148,9 +154,11 @@ Item {
             const popup = detachedPopup
             if (popup) {
                 popup.x = Math.round(Math.max(area.x, Math.min(at.x + (anchor.width - fullWidth) / 2, area.x + area.width - popup.width)))
-                // Clear of the window's own edge, which the target may sit close to.
+                // Clear of the window's own edge when the window itself is too short;
+                // when only `floor` keeps it out of a native overlay below, stay right under the target.
+                const clearsEdge = floor <= 0 || p.y + anchor.height + gap + bubble.height > parent.height - 4
                 const edge = at.y - p.y + parent.height
-                const below = Math.max(at.y + anchor.height + gap, edge + 4)
+                const below = clearsEdge ? Math.max(at.y + anchor.height + gap, edge + 4) : at.y + anchor.height + gap
                 popup.y = Math.round(Math.max(area.y, below + popup.height <= area.y + area.height ? below : at.y - popup.height - gap))
             }
             detached = true // its window is in place before it shows

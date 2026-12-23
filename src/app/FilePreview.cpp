@@ -37,6 +37,7 @@
 #include <QQuickTextDocument>
 #include <QQuickWindow>
 #include <QScreen>
+#include <QStyleHints>
 #include <QTransform>
 #include <QtMath>
 
@@ -2410,6 +2411,27 @@ void FilePreview::showFormatted()
     }
     m_handlerNotBefore = {};
     load(m_item);
+}
+
+QRectF FilePreview::screenArea(QPointF globalPos) const
+{
+    QScreen* screen = QGuiApplication::screenAt(globalPos.toPoint());
+    if (!screen && m_window)
+        screen = m_window->screen();
+    return screen ? QRectF(screen->availableGeometry()) : QRectF();
+}
+
+void FilePreview::prepareMenuWindow(QWindow* menu) const
+{
+    if (!menu)
+        return;
+    menu->setProperty("_q_showWithoutActivating", true);
+    const bool dark = QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
+    win::styleFramelessWindow(menu);
+    win::setDarkFrame(menu, dark);
+    // Keep detached tooltips above a native PreviewHost popup over the preview body (#833).
+    if (const HWND hwnd = reinterpret_cast<HWND>(menu->winId()))
+        ::SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 }
 
 } // namespace ws

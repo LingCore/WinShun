@@ -15,5 +15,6 @@ Window {
     // window grown (the dialog bar's list opening) it would stand empty (#688).
     visible: tip.detached && tip.shown && tip.anchor !== null && tip.anchor.Window.window !== null
              && tip.anchor.Window.window.visible
+    onVisibleChanged: if (visible && tip.host) tip.host.prepareMenuWindow(this)
     Component.onCompleted: { tip.host.prepareMenuWindow(this); Qt.callLater(tip.place) }
 }
