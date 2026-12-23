@@ -97,7 +97,7 @@
 | 局域网传输 | `传`，和开着 [LocalSend](https://localsend.org) 的手机、电脑互传文件 | 插件库 |
 | [剪贴板同步](src/sync-plugin/package/README.md) | 在自己的几台 Windows 电脑和 Mac（[Mac顺](https://github.com/LingCore/MacShun)）之间同步剪贴板：这边复制，那边直接粘贴文字、图片、文件；端到端加密，不用账号；`同步` 看设备、加新设备 | 插件库 |
 | 休息提醒 | 定时提醒休息，`休息` 看还有多久 | 插件库 |
-| [鼠标手势](src/gestures-plugin/package/README.md) | 按住右键（或中键、侧键，还有组合手势）画一下：后退、关窗口、切标签页；选中文字再画或按快捷键：复制、搜索、翻译，也可以让它在选中后弹出工具条；画圈、屏幕角落、屏幕边、贴边滚轮调音量亮度、右键+滚轮、按程序设置，关机重启先倒数；`手势` 暂停 | 插件库 |
+| [鼠标手势](src/gestures-plugin/package/README.md) | 按住右键（或中键、侧键，还有组合手势）画一下：后退、关窗口、切标签页；选中文字再画或按快捷键：复制、搜索、翻译，也可以让它在选中后弹出工具条；画圈、屏幕角落、屏幕边、贴边滚轮调音量亮度、右键+滚轮、按程序/程序分组设置，关机重启先倒数；`手势` 暂停 | 插件库 |
 | 缩写展开 | 在任何地方打 `cmd` 再按空格就换成 `command`，缩写和内容自己设，紧接着按退格撤回；`缩写` 列出、暂停 | 插件库 |
 | [两步验证码](src/otp-plugin/package/README.md) | `otp github` 列出登录要的 6 位验证码和剩余秒数，回车复制，不进剪贴板历史；能从 Bitwarden、2FAS、Aegis、谷歌验证器等导入，密钥加密存在本机，不联网 | 插件库 |
 | 资源管理器标签页 | 新开的资源管理器窗口并成标签页，`Ctrl+Shift+T` 找回刚关掉的标签页，还能在下次登录后打开上次的标签页（Windows 11 22H2 起） | 插件库 |
@@ -386,7 +386,7 @@ Some plugins come with WinShun; the rest are installed when you want them from *
 | LAN transfer | `ls ` to send files to and from phones and PCs running [LocalSend](https://localsend.org) | Plugin library |
 | [Clipboard sync](src/sync-plugin/package/README.md) | Copy on one of your Windows PCs or Macs ([Mac顺](https://github.com/LingCore/MacShun)), paste on another: text, pictures, files; end to end encrypted, no account; `sync` lists the devices and lets a new one in | Plugin library |
 | Break reminder | Reminds you to take breaks; `break` shows the time left | Plugin library |
-| [Mouse gestures](src/gestures-plugin/package/README.md) | Hold the right button (or the middle or a side button, or a chord) and draw: back, close the window, switch tabs; select text, then draw or press a shortcut: copy, search, translate, or have a toolbar come up beside it; circles, screen corners and edges, the wheel at an edge for volume or brightness, the wheel with the right button, rules per program, a countdown before shutting down; `gestures` pauses them | Plugin library |
+| [Mouse gestures](src/gestures-plugin/package/README.md) | Hold the right button (or the middle or a side button, or a chord) and draw: back, close the window, switch tabs; select text, then draw or press a shortcut: copy, search, translate, or have a toolbar come up beside it; circles, screen corners and edges, the wheel at an edge for volume or brightness, the wheel with the right button, rules per program or program group, a countdown before shutting down; `gestures` pauses them | Plugin library |
 | Text expander | Type `cmd` and a space anywhere and it becomes `command`, with abbreviations of your own; Backspace right after takes it back; `expander` lists and pauses them | Plugin library |
 | [Two-step codes](src/otp-plugin/package/README.md) | `otp github` lists the 6-digit sign-in code with the seconds left, Enter copies it, out of the clipboard histories; imports from Bitwarden, 2FAS, Aegis, Google Authenticator and others, the keys encrypted on this PC and never online | Plugin library |
 | Explorer tabs | New File Explorer windows open as tabs, `Ctrl+Shift+T` brings back the tab just closed, and the tabs from last time come back after a logon (Windows 11 22H2 or newer) | Plugin library |

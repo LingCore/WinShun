@@ -298,7 +298,7 @@ extern "C" __declspec(dllexport) int winshunGesturesEditorMain(const wchar_t* ho
                 if (selftest) {
                     say(u"selftest: state trail=%1 hints=%2 fullScreen=%3 paused=%4 buttons=%5 excluded=%6 rules=%7"_s.arg(editor.trail())
                             .arg(editor.hints()).arg(editor.fullScreen()).arg(editor.paused()).arg(editor.buttons().join(u','), editor.excluded().join(u','),
-                                QString::fromStdString(gestures::rulesJson(editor.rules()->saved()))));
+                                QString::fromStdString(gestures::rulesJson(editor.rules()->saved(), editor.appGroups()))));
                 }
             } else if (type == u"appearance") {
                 applyAppearance(message.value(u"appearance"_s).toObject());
@@ -397,7 +397,7 @@ extern "C" __declspec(dllexport) int winshunGesturesEditorMain(const wchar_t* ho
             else
                 QMetaObject::invokeMethod(window, "previewChoose", Q_ARG(QString, then.section(u':', 0, 0)), Q_ARG(QString, then.section(u':', 1)));
             settle(window, 3);
-            say(u"rules now: %1"_s.arg(QString::fromStdString(gestures::rulesJson(editor.rules()->saved()))));
+            say(u"rules now: %1"_s.arg(QString::fromStdString(gestures::rulesJson(editor.rules()->saved(), editor.appGroups()))));
         }
         // --key Ctrl+Shift+T: that key pressed in the window (a recording picker takes it).
         if (const QString keys = option(u"--key"_s); !keys.isEmpty()) {
@@ -407,7 +407,7 @@ extern "C" __declspec(dllexport) int winshunGesturesEditorMain(const wchar_t* ho
             QKeyEvent release(QEvent::KeyRelease, combination.key(), combination.keyboardModifiers());
             QCoreApplication::sendEvent(window, &release);
             settle(window, 2);
-            say(u"rules now: %1"_s.arg(QString::fromStdString(gestures::rulesJson(editor.rules()->saved()))));
+            say(u"rules now: %1"_s.arg(QString::fromStdString(gestures::rulesJson(editor.rules()->saved(), editor.appGroups()))));
         }
         // --click <objectName>: a click on the first such item.
         if (const QString click = option(u"--click"_s); !click.isEmpty()) {
@@ -432,7 +432,7 @@ extern "C" __declspec(dllexport) int winshunGesturesEditorMain(const wchar_t* ho
                     QCoreApplication::sendEvent(window, &enter);
                 }
                 settle(window, 2);
-                say(u"rules now: %1"_s.arg(QString::fromStdString(gestures::rulesJson(editor.rules()->saved()))));
+                say(u"rules now: %1"_s.arg(QString::fromStdString(gestures::rulesJson(editor.rules()->saved(), editor.appGroups()))));
             } else {
                 say(u"no item named pickerNameInput"_s);
             }
@@ -472,7 +472,7 @@ extern "C" __declspec(dllexport) int winshunGesturesEditorMain(const wchar_t* ho
                 window->grabWindow().save(path + u".drag.png"_s, "PNG");
                 sendMouse(window, QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton);
                 settle(window, 3);
-                say(u"rules now: %1"_s.arg(QString::fromStdString(gestures::rulesJson(editor.rules()->saved()))));
+                say(u"rules now: %1"_s.arg(QString::fromStdString(gestures::rulesJson(editor.rules()->saved(), editor.appGroups()))));
             } else {
                 say(u"no item named %1"_s.arg(drag));
             }

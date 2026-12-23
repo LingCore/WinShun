@@ -278,7 +278,7 @@ Rule plainRule(std::string on, Action action)
 // a rule that does nothing is taken out instead (nothing set: the same).
 void setPlain(std::vector<Rule>& rules, const std::string& on, Action action)
 {
-    const auto plain = [&](const Rule& r) { return r.on == on && r.where == Zone::Anywhere && !r.selection && r.apps.empty(); };
+    const auto plain = [&](const Rule& r) { return r.on == on && r.where == Zone::Anywhere && !r.selection && r.apps.empty() && r.group.empty(); };
     const auto found = std::ranges::find_if(rules, plain);
     if (action.kind == Action::Kind::Nothing) {
         if (found != rules.end())
@@ -1445,6 +1445,7 @@ Settings activeSettings(Settings settings)
     if (settings.barOnly) {
         settings.buttons.clear();
         settings.rules = barButtons(settings.rules);
+        settings.groups.clear();
     }
     return settings;
 }
@@ -1640,24 +1641,49 @@ std::wstring ruleTitle(const Rule& rule, bool chinese)
 
 bool Rule::sameCase(const Rule& other) const
 {
-    return on == other.on && where == other.where && selection == other.selection && sameApps(apps, other.apps);
+    return on == other.on && where == other.where && selection == other.selection && group == other.group && sameApps(apps, other.apps);
+}
+
+namespace {
+
+int groupIndex(const std::vector<AppGroup>& groups, std::string_view id)
+{
+    for (std::size_t i = 0; i < groups.size(); ++i) {
+        if (groups[i].id == id)
+            return static_cast<int>(i);
+    }
+    return -1;
+}
+
+} // namespace
+
+bool ruleAppliesToProgram(const Rule& rule, std::wstring_view program, const std::vector<AppGroup>& groups)
+{
+    if (!rule.apps.empty())
+        return listed(rule.apps, program);
+    if (!rule.group.empty()) {
+        const int idx = groupIndex(groups, rule.group);
+        return idx >= 0 && listed(groups[static_cast<std::size_t>(idx)].apps, program);
+    }
+    return true;
 }
 
 std::string settled(const std::vector<Rule>& rules, const std::string& gesture, const std::string& loose, const Context& context,
-    const std::string& shape)
+    const std::string& shape, const std::vector<AppGroup>& groups)
 {
-    if (!shape.empty() && match(rules, shape, context))
+    if (!shape.empty() && match(rules, shape, context, groups))
         return shape;
-    if (loose.empty() || loose == gesture || match(rules, gesture, context) || !match(rules, loose, context))
+    if (loose.empty() || loose == gesture || match(rules, gesture, context, groups) || !match(rules, loose, context, groups))
         return gesture;
     return loose;
 }
 
-const Rule* match(const std::vector<Rule>& rules, std::string_view on, const Context& context)
+const Rule* match(const std::vector<Rule>& rules, std::string_view on, const Context& context, const std::vector<AppGroup>& groups)
 {
     const auto g = parseGestureTrigger(on);
     const auto w = !g ? parseWheelTrigger(on) : std::nullopt;
     const Rule* best = nullptr;
+    int bestGroupOrder = -1;
     for (const Rule& r : rules) {
         if (g) {
             const auto rg = parseGestureTrigger(r.on);
@@ -1690,15 +1716,20 @@ const Rule* match(const std::vector<Rule>& rules, std::string_view on, const Con
             continue;
         if (r.selection && !context.selection)
             continue;
-        if (!r.apps.empty() && !listed(r.apps, context.program))
+        if (!ruleAppliesToProgram(r, context.program, groups))
             continue;
-        if (!best || r.specificity() > best->specificity())
+        const int order = !r.group.empty() ? groupIndex(groups, r.group) : -1;
+        if (!best || r.specificity() > best->specificity()
+            || (r.specificity() == best->specificity() && !r.group.empty() && !best->group.empty() && order > bestGroupOrder)) {
             best = &r;
+            bestGroupOrder = order;
+        }
     }
     return best;
 }
 
-bool chordMatches(const std::vector<Rule>& rules, std::string_view stroke, MouseButton chord, const Context& context)
+bool chordMatches(const std::vector<Rule>& rules, std::string_view stroke, MouseButton chord, const Context& context,
+    const std::vector<AppGroup>& groups)
 {
     if (chord == MouseButton::Any)
         return false;
@@ -1709,17 +1740,17 @@ bool chordMatches(const std::vector<Rule>& rules, std::string_view stroke, Mouse
         return false;
     Context plain = context;
     plain.selection = false;
-    if (const Rule* r = match(rules, probe, plain); r && r->action.kind != Action::Kind::Nothing)
+    if (const Rule* r = match(rules, probe, plain, groups); r && r->action.kind != Action::Kind::Nothing)
         return true;
     Context withWords = context;
     withWords.selection = true;
-    if (const Rule* r = match(rules, probe, withWords); r && r->action.kind != Action::Kind::Nothing)
+    if (const Rule* r = match(rules, probe, withWords, groups); r && r->action.kind != Action::Kind::Nothing)
         return true;
     return false;
 }
 
 bool selectionMatters(const std::vector<Rule>& rules, std::string_view prefix, std::wstring_view program, MouseButton button,
-    Modifiers modifiers)
+    Modifiers modifiers, const std::vector<AppGroup>& groups)
 {
     return std::ranges::any_of(rules, [&](const Rule& r) {
         if (!r.selection || r.action.kind == Action::Kind::Nothing)
@@ -1729,7 +1760,7 @@ bool selectionMatters(const std::vector<Rule>& rules, std::string_view prefix, s
             return false;
         if (parsed->trigger != MouseButton::Any && button != MouseButton::Any && parsed->trigger != button)
             return false;
-        if (!r.apps.empty() && !listed(r.apps, program))
+        if (!ruleAppliesToProgram(r, program, groups))
             return false;
         if (prefix.empty())
             return true;
@@ -1738,7 +1769,8 @@ bool selectionMatters(const std::vector<Rule>& rules, std::string_view prefix, s
     });
 }
 
-bool modifiersMatter(const std::vector<Rule>& rules, Modifiers modifiers, MouseButton button, std::wstring_view program)
+bool modifiersMatter(const std::vector<Rule>& rules, Modifiers modifiers, MouseButton button, std::wstring_view program,
+    const std::vector<AppGroup>& groups)
 {
     return std::ranges::any_of(rules, [&](const Rule& r) {
         if (r.action.kind == Action::Kind::Nothing)
@@ -1758,7 +1790,7 @@ bool modifiersMatter(const std::vector<Rule>& rules, Modifiers modifiers, MouseB
             return false;
         if (ruleTrigger != MouseButton::Any && button != MouseButton::Any && ruleTrigger != button)
             return false;
-        return r.apps.empty() || listed(r.apps, program);
+        return ruleAppliesToProgram(r, program, groups);
     });
 }
 
@@ -1767,7 +1799,7 @@ bool anyFor(const std::vector<Rule>& rules, TriggerKind kind)
     return std::ranges::any_of(rules, [&](const Rule& r) { return r.action.kind != Action::Kind::Nothing && triggerKind(r.on) == kind; });
 }
 
-std::string rulesJson(const std::vector<Rule>& rules)
+std::string rulesJson(const std::vector<Rule>& rules, const std::vector<AppGroup>& groups)
 {
     winshun::Json list = winshun::Json::Array {};
     for (const Rule& r : rules) {
@@ -1777,7 +1809,9 @@ std::string rulesJson(const std::vector<Rule>& rules)
             o.set("where", zoneId(r.where));
         if (r.selection)
             o.set("selection", true);
-        if (!r.apps.empty()) {
+        if (!r.group.empty()) {
+            o.set("group", r.group);
+        } else if (!r.apps.empty()) {
             winshun::Json apps = winshun::Json::Array {};
             for (const std::wstring& app : r.apps)
                 apps.push(winshun::utf8(app));
@@ -1816,15 +1850,55 @@ std::string rulesJson(const std::vector<Rule>& rules)
     winshun::Json root = winshun::Json::Object {};
     root.set("version", 2);
     root.set("rules", list);
+    if (!groups.empty()) {
+        winshun::Json groupList = winshun::Json::Array {};
+        for (const AppGroup& g : groups) {
+            if (g.id.empty())
+                continue;
+            winshun::Json go = winshun::Json::Object {};
+            go.set("id", g.id);
+            go.set("name", winshun::utf8(g.name));
+            winshun::Json apps = winshun::Json::Array {};
+            for (const std::wstring& app : g.apps)
+                apps.push(winshun::utf8(app));
+            go.set("apps", apps);
+            groupList.push(go);
+        }
+        if (!groupList.toArray().empty())
+            root.set("groups", groupList);
+    }
     return root.dump();
 }
 
-std::optional<std::vector<Rule>> parseRules(std::string_view json)
+std::optional<RulesData> parseRulesData(std::string_view json)
 {
     const std::optional<winshun::Json> root = winshun::Json::parse(std::string(json));
     if (!root || !root->isObject() || !(*root)["rules"].isArray())
         return std::nullopt;
-    std::vector<Rule> rules;
+    RulesData data;
+    if ((*root)["groups"].isArray()) {
+        for (const winshun::Json& go : (*root)["groups"].toArray()) {
+            if (!go.isObject())
+                continue;
+            std::string id = winshun::utf8(trimmed(winshun::wide(go["id"].toString())));
+            if (id.empty() || groupIndex(data.groups, id) >= 0)
+                continue;
+            AppGroup g;
+            g.id = std::move(id);
+            g.name = cleanName(winshun::wide(go["name"].toString()));
+            if (g.name.empty())
+                g.name = cleanName(winshun::wide(g.id));
+            if (go["apps"].isArray()) {
+                for (const winshun::Json& app : go["apps"].toArray()) {
+                    for (std::wstring& name : programList(winshun::wide(app.toString()))) {
+                        if (std::ranges::find(g.apps, name) == g.apps.end())
+                            g.apps.push_back(std::move(name));
+                    }
+                }
+            }
+            data.groups.push_back(std::move(g));
+        }
+    }
     for (const winshun::Json& o : (*root)["rules"].toArray()) {
         if (!o.isObject())
             continue;
@@ -1849,10 +1923,21 @@ std::optional<std::vector<Rule>> parseRules(std::string_view json)
         if (kind == TriggerKind::Gesture || kind == TriggerKind::Key)
             r.selection = o["selection"].toBool();
         if (kind == TriggerKind::Gesture || kind == TriggerKind::Wheel || kind == TriggerKind::Key) {
-            for (const winshun::Json& app : o["apps"].toArray()) {
-                for (std::wstring& name : programList(winshun::wide(app.toString()))) {
-                    if (std::ranges::find(r.apps, name) == r.apps.end())
-                        r.apps.push_back(std::move(name));
+            if (o["group"].isString()) {
+                const std::string gid = winshun::utf8(trimmed(winshun::wide(o["group"].toString())));
+                if (!gid.empty()) {
+                    // Never drop an unknown group id silently into a global rule.
+                    if (groupIndex(data.groups, gid) < 0)
+                        continue;
+                    r.group = gid;
+                }
+            }
+            if (r.group.empty()) {
+                for (const winshun::Json& app : o["apps"].toArray()) {
+                    for (std::wstring& name : programList(winshun::wide(app.toString()))) {
+                        if (std::ranges::find(r.apps, name) == r.apps.end())
+                            r.apps.push_back(std::move(name));
+                    }
                 }
             }
         }
@@ -1873,10 +1958,17 @@ std::optional<std::vector<Rule>> parseRules(std::string_view json)
         if (o["name"].isString())
             r.name = cleanName(winshun::wide(o["name"].toString()));
         // The same case twice: the later one, as it would be saved.
-        std::erase_if(rules, [&](const Rule& other) { return other.sameCase(r); });
-        rules.push_back(std::move(r));
+        std::erase_if(data.rules, [&](const Rule& other) { return other.sameCase(r); });
+        data.rules.push_back(std::move(r));
     }
-    return rules;
+    return data;
+}
+
+std::optional<std::vector<Rule>> parseRules(std::string_view json)
+{
+    if (auto data = parseRulesData(json))
+        return std::move(data->rules);
+    return std::nullopt;
 }
 
 std::vector<Rule> defaultBarRules()
@@ -2247,21 +2339,21 @@ std::optional<std::vector<std::uint16_t>> keysUnderHeld(const std::vector<std::u
 namespace {
 
 // Whether another button pressed while `held` is held (nothing drawn) would make a chord there.
-bool chordSet(const std::vector<Rule>& rules, MouseButton held, Context context)
+bool chordSet(const std::vector<Rule>& rules, const std::vector<AppGroup>& groups, MouseButton held, Context context)
 {
     context.button = held;
     return std::ranges::any_of(std::initializer_list<MouseButton> {MouseButton::Left, MouseButton::Right, MouseButton::Middle, MouseButton::X1, MouseButton::X2},
-        [&](MouseButton second) { return second != held && chordMatches(rules, "", second, context); });
+        [&](MouseButton second) { return second != held && chordMatches(rules, "", second, context, groups); });
 }
 
 // Whether the wheel does something there while `held` is held: also with keys, which may be pressed after it.
-bool wheelSet(const std::vector<Rule>& rules, MouseButton held, Context context)
+bool wheelSet(const std::vector<Rule>& rules, const std::vector<AppGroup>& groups, MouseButton held, Context context)
 {
     context.button = held;
     for (Modifiers keys = 0; keys <= (kModCtrl | kModAlt | kModShift); ++keys) {
         context.modifiers = keys;
         for (const std::string_view on : {kWheelUp, kWheelDown}) {
-            if (const Rule* rule = match(rules, on, context); rule && rule->action.kind != Action::Kind::Nothing)
+            if (const Rule* rule = match(rules, on, context, groups); rule && rule->action.kind != Action::Kind::Nothing)
                 return true;
         }
     }
@@ -2301,8 +2393,8 @@ SessionResult GestureSession::onButtonDown(MouseButton btn, int x, int y, int st
         m_downY = y;
         m_startDistance = std::max(startDistance, 1);
         m_wheelDelta = 0;
-        m_chordsSet = chordSet(settings.rules, btn, context);
-        m_wheelSet = wheelSet(settings.rules, btn, context);
+        m_chordsSet = chordSet(settings.rules, settings.groups, btn, context);
+        m_wheelSet = wheelSet(settings.rules, settings.groups, btn, context);
         m_recognizer.reset(x, y, stroke);
         res.startHoldTimer = true;
         res.swallow = true;
@@ -2316,10 +2408,10 @@ SessionResult GestureSession::onButtonDown(MouseButton btn, int x, int y, int st
         Context ctx = context;
         ctx.button = m_activeButton;
         if (m_state == State::Gesturing) {
-            if (const std::string vee = m_recognizer.vee(); !vee.empty() && chordMatches(settings.rules, vee, btn, ctx))
+            if (const std::string vee = m_recognizer.vee(); !vee.empty() && chordMatches(settings.rules, vee, btn, ctx, settings.groups))
                 strokeStr = vee;
         }
-        if (!tooLong && chordMatches(settings.rules, strokeStr, btn, ctx)) {
+        if (!tooLong && chordMatches(settings.rules, strokeStr, btn, ctx, settings.groups)) {
             m_swallowedButtons |= buttonBit(btn);
             res.stopHoldTimer = true;
             res.startBeforeMove = m_state != State::Gesturing;
@@ -2448,7 +2540,7 @@ SessionResult GestureSession::onWheel(int delta, bool hasWheelRules, const Setti
     const bool up = delta > 0;
     Context ctx = context;
     ctx.button = m_activeButton;
-    const Rule* rule = match(settings.rules, up ? kWheelUp : kWheelDown, ctx);
+    const Rule* rule = match(settings.rules, up ? kWheelUp : kWheelDown, ctx, settings.groups);
     if (!rule || rule->action.kind == Action::Kind::Nothing)
         return res;
     if (m_state != State::Wheeling) {

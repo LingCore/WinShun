@@ -710,7 +710,7 @@ bool Engine::eligible(POINT pt, MouseButton button, HWND& under, std::wstring& p
     const std::shared_ptr<const Shared> s = shared();
     if (!s->settings.fullScreen && root == ::GetForegroundWindow() && fullScreen(root))
         return false;
-    return modifiers == 0 || modifiersMatter(s->settings.rules, modifiers, button, program);
+    return modifiers == 0 || modifiersMatter(s->settings.rules, modifiers, button, program, s->settings.groups);
 }
 
 HWND Engine::takeableAt(POINT pt, HWND& under, std::wstring& program)
@@ -1459,11 +1459,11 @@ void Engine::began(POINT down, HWND under, MouseButton button, Modifiers modifie
     m_selectionUnread = false;
     ++m_ask;
     const auto wantsWords = [&] {
-        if (selectionMatters(s->settings.rules, "", m_target.context.program, m_target.context.button, modifiers))
+        if (selectionMatters(s->settings.rules, "", m_target.context.program, m_target.context.button, modifiers, s->settings.groups))
             return true;
         return std::ranges::any_of(s->settings.rules, [&](const Rule& r) {
             return needsWords(r.action) && (r.triggerButton() == MouseButton::Any || r.triggerButton() == m_target.context.button)
-                && r.modifiers() == modifiers && (r.apps.empty() || listed(r.apps, m_target.context.program));
+                && r.modifiers() == modifiers && ruleAppliesToProgram(r, m_target.context.program, s->settings.groups);
         });
     };
     m_selectionAsked = m_target.root && m_target.root == ::GetAncestor(::GetForegroundWindow(), GA_ROOT) && wantsWords();
@@ -1514,13 +1514,13 @@ void Engine::hideTrail()
 std::string Engine::taken(const std::string& gesture, const std::string& loose, const std::string& shape) const
 {
     const std::shared_ptr<const Shared> s = shared();
-    std::string read = settled(s->settings.rules, gesture, loose, m_target.context, shape);
-    if (m_selectionUnread && !match(s->settings.rules, read, m_target.context)) {
+    std::string read = settled(s->settings.rules, gesture, loose, m_target.context, shape, s->settings.groups);
+    if (m_selectionUnread && !match(s->settings.rules, read, m_target.context, s->settings.groups)) {
         // Only a rule for words selected may mean it (ruleFor).
         Context withWords = m_target.context;
         withWords.selection = true;
-        std::string other = settled(s->settings.rules, gesture, loose, withWords, shape);
-        if (match(s->settings.rules, other, withWords))
+        std::string other = settled(s->settings.rules, gesture, loose, withWords, shape, s->settings.groups);
+        if (match(s->settings.rules, other, withWords, s->settings.groups))
             return other;
     }
     return read;
@@ -1530,12 +1530,12 @@ const Rule* Engine::ruleFor(const Shared& s, const std::string& gesture, bool* f
 {
     if (forWords)
         *forWords = false;
-    const Rule* rule = match(s.settings.rules, gesture, m_target.context);
+    const Rule* rule = match(s.settings.rules, gesture, m_target.context, s.settings.groups);
     if (!m_selectionUnread || (rule && rule->action.kind != Action::Kind::Nothing))
         return rule;
     Context withWords = m_target.context;
     withWords.selection = true;
-    const Rule* other = match(s.settings.rules, gesture, withWords);
+    const Rule* other = match(s.settings.rules, gesture, withWords, s.settings.groups);
     if (!other || !other->selection || other->action.kind == Action::Kind::Nothing)
         return rule;
     if (forWords)
@@ -2202,7 +2202,7 @@ void Engine::wheel(bool up, POINT at, HWND root, MouseButton button, Modifiers m
     t.context.button = button;
     t.context.modifiers = modifiers;
     const std::shared_ptr<const Shared> s = shared();
-    if (const Rule* rule = match(s->settings.rules, up ? gestures::kWheelUp : gestures::kWheelDown, t.context))
+    if (const Rule* rule = match(s->settings.rules, up ? gestures::kWheelUp : gestures::kWheelDown, t.context, s->settings.groups))
         perform(*rule, t);
 }
 
@@ -2216,7 +2216,7 @@ void Engine::triggered(std::string_view on, POINT at)
     t.at = at;
     t.context.program = programOfWindow(t.root);
     const std::shared_ptr<const Shared> s = shared();
-    const Rule* rule = match(s->settings.rules, on, t.context);
+    const Rule* rule = match(s->settings.rules, on, t.context, s->settings.groups);
     if (!rule || rule->action.kind == Action::Kind::Nothing)
         return;
     const bool builtin = rule->action.kind == Action::Kind::Builtin;
@@ -2323,11 +2323,11 @@ void Engine::shortcutPressed(const std::string& on)
     t.context.program = programOfWindow(t.root);
     const std::shared_ptr<const Shared> s = shared();
     const bool wantsWords = std::ranges::any_of(s->settings.rules, [&](const Rule& r) {
-        return r.on == on && r.action.kind != Action::Kind::Nothing && (r.apps.empty() || listed(r.apps, t.context.program))
+        return r.on == on && r.action.kind != Action::Kind::Nothing && ruleAppliesToProgram(r, t.context.program, s->settings.groups)
             && (r.selection || needsWords(r.action));
     });
     if (!wantsWords || !t.root) {
-        if (const Rule* rule = match(s->settings.rules, on, t.context); rule && rule->action.kind != Action::Kind::Nothing)
+        if (const Rule* rule = match(s->settings.rules, on, t.context, s->settings.groups); rule && rule->action.kind != Action::Kind::Nothing)
             perform(*rule, t);
         else if (wantsWords)
             noWords(t.at, true);
@@ -2342,7 +2342,7 @@ void Engine::shortcutPressed(const std::string& on)
             target.wordsRead = true;
             target.context.selection = !selected.text.empty();
             const std::shared_ptr<const Shared> s = shared();
-            if (const Rule* rule = match(s->settings.rules, on, target.context); rule && rule->action.kind != Action::Kind::Nothing
+            if (const Rule* rule = match(s->settings.rules, on, target.context, s->settings.groups); rule && rule->action.kind != Action::Kind::Nothing
                 && (!needsWords(rule->action) || !target.words.empty())) {
                 perform(*rule, target);
                 return;

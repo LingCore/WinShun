@@ -440,6 +440,10 @@
         <translation>Gestures with words selected</translation>
     </message>
     <message>
+        <source>这个分组里的手势</source>
+        <translation>Gestures in this group</translation>
+    </message>
+    <message>
         <source>这个程序里的手势</source>
         <translation>Gestures in this program</translation>
     </message>
@@ -452,8 +456,12 @@
         <translation>Select some text, then hold a trigger button and draw: these apply only with text selected, else the gestures of the first page. In browsers, VS Code and WeChat the selection can&apos;t be seen while drawing: a gesture also set on the first page does that one, one set only here still works on release</translation>
     </message>
     <message>
-        <source>这些手势只在这个程序里生效，并且优先于其它页上的同一个手势；设成“什么都不做”可以在这个程序里关掉某个手势</source>
-        <translation>These gestures count only in this program and win over the same gesture on the other pages; set one to “Do nothing” to turn it off in this program</translation>
+        <source>这些手势在分组里的所有程序中生效，并优先于全局手势；单个程序里设了同一个手势时会覆盖分组；设成“什么都不做”可以在分组里关掉某个手势</source>
+        <translation>These gestures count in every program in this group and win over global gestures; a rule for a single program overrides the group; set one to “Do nothing” to turn it off for the group</translation>
+    </message>
+    <message>
+        <source>这些手势只在这个程序里生效，并且优先于分组和其它页上的同一个手势；设成“什么都不做”可以在这个程序里关掉某个手势</source>
+        <translation>These gestures count only in this program and win over groups and the other pages; set one to “Do nothing” to turn it off in this program</translation>
     </message>
     <message>
         <source>还没有手势：在上面的框里画一个</source>
@@ -490,6 +498,10 @@
     <message>
         <source>没设置：沿用通用设置</source>
         <translation>Not set: same as general</translation>
+    </message>
+    <message>
+        <source>没设置：沿用分组或通用设置</source>
+        <translation>Not set: same as group or general</translation>
     </message>
     <message>
         <source>滚轮向上滚一格做一次</source>
@@ -825,8 +837,40 @@
 <context>
     <name>ProgramsPage</name>
     <message>
-        <source>程序</source>
-        <translation>Programs</translation>
+        <source>程序分组</source>
+        <translation>Program groups</translation>
+    </message>
+    <message>
+        <source>%1 个程序 · %2 个手势</source>
+        <translation>%1 app(s) · %2 gesture(s)</translation>
+    </message>
+    <message>
+        <source>还没有程序 · %1 个手势</source>
+        <translation>No apps · %1 gesture(s)</translation>
+    </message>
+    <message>
+        <source>删除这个分组</source>
+        <translation>Delete this group</translation>
+    </message>
+    <message>
+        <source>还没有分组</source>
+        <translation>No groups yet</translation>
+    </message>
+    <message>
+        <source>新建分组</source>
+        <translation>New group</translation>
+    </message>
+    <message>
+        <source>分组名，如 浏览器</source>
+        <translation>Group name, e.g. Browsers</translation>
+    </message>
+    <message>
+        <source>确定新建分组</source>
+        <translation>Create group</translation>
+    </message>
+    <message>
+        <source>单个程序</source>
+        <translation>Single programs</translation>
     </message>
     <message>
         <source>%1 个手势</source>
@@ -849,12 +893,44 @@
         <translation>Add a program</translation>
     </message>
     <message>
-        <source>这个程序里的手势</source>
-        <translation>Gestures in this program</translation>
+        <source>分组设置</source>
+        <translation>Group settings</translation>
     </message>
     <message>
-        <source>这些手势只在这个程序里生效，并且优先于其它页上的同一个手势。先在左边添加一个程序</source>
-        <translation>These gestures count only in this program and win over the same gesture on the other pages. Add a program on the left first</translation>
+        <source>分组名称</source>
+        <translation>Group name</translation>
+    </message>
+    <message>
+        <source>分组里的程序</source>
+        <translation>Programs in group</translation>
+    </message>
+    <message>
+        <source>里面的程序共用下面的手势；单个程序里设了同一个手势时，以单个程序为准</source>
+        <translation>These programs share the gestures below; a rule set for a single program wins over the group</translation>
+    </message>
+    <message>
+        <source>还没有程序，点右上角添加</source>
+        <translation>No programs yet — click Add above</translation>
+    </message>
+    <message>
+        <source>所属分组</source>
+        <translation>Member of</translation>
+    </message>
+    <message>
+        <source>同时使用以下分组的手势</source>
+        <translation>Also uses gestures from</translation>
+    </message>
+    <message>
+        <source>这里设的相同手势会优先覆盖分组；设成“什么都不做”可在这个程序里单独关掉分组手势</source>
+        <translation>Matching gestures set here override the group; set one to “Do nothing” to turn off a group gesture in this program</translation>
+    </message>
+    <message>
+        <source>程序或分组里的手势</source>
+        <translation>Program &amp; group gestures</translation>
+    </message>
+    <message>
+        <source>可以给同类程序新建分组统一设置手势，也可以给单个程序单独设置。先在左边新建分组或添加程序</source>
+        <translation>Create a group to share gestures across similar apps, or add a single program. Start on the left</translation>
     </message>
 </context>
 <context>

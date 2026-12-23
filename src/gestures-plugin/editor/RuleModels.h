@@ -45,6 +45,7 @@ public:
         TriggerButtonDisabledRole, // true when specific trigger button is not enabled in settings
         SelectionRole,
         AppsRole,
+        GroupRole,
         KindRole, // "builtin" "keys" …
         ActionTitleRole,
         ActionNoteRole, // "用选中的文字", "会先倒数 5 秒，可取消"

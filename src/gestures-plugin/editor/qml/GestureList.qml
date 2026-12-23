@@ -14,6 +14,7 @@ Column {
     required property ActionPicker picker
     property int mode: 0
     property string app
+    property bool isGroup: false
     property real dpr: Screen.devicePixelRatio
     property Flickable flick: null // the page's, to scroll the row just drawn into view
     readonly property bool wheel: mode !== 1
@@ -202,10 +203,14 @@ Column {
     SettingsSection {
         id: rowsSection
         width: parent.width
-        title: list.mode === 1 ? qsTr("选中文字时的手势") : list.mode === 2 ? qsTr("这个程序里的手势") : qsTr("画出的手势")
+        title: list.mode === 1 ? qsTr("选中文字时的手势")
+             : list.mode === 2 ? (list.isGroup ? qsTr("这个分组里的手势") : qsTr("这个程序里的手势"))
+             : qsTr("画出的手势")
         glyph: "ph:hand-pointing"
         note: list.mode === 1 ? qsTr("先选中一段文字，再按住手势键画：只在有选中文字时生效，没选中时还是上一页的手势。浏览器、VS Code、微信里画的时候看不到选中的字：上一页也设了的手势按上一页的做，只在这一页设的松手后照样生效")
-            : list.mode === 2 ? qsTr("这些手势只在这个程序里生效，并且优先于其它页上的同一个手势；设成“什么都不做”可以在这个程序里关掉某个手势")
+            : list.mode === 2 ? (list.isGroup
+                ? qsTr("这些手势在分组里的所有程序中生效，并优先于全局手势；单个程序里设了同一个手势时会覆盖分组；设成“什么都不做”可以在分组里关掉某个手势")
+                : qsTr("这些手势只在这个程序里生效，并且优先于分组和其它页上的同一个手势；设成“什么都不做”可以在这个程序里关掉某个手势"))
             : ""
 
         Repeater {
@@ -319,7 +324,7 @@ Column {
             picker: list.picker
             trigger: "wheel:up"
             title: qsTr("向上滚")
-            caption: list.mode === 2 ? qsTr("没设置：沿用通用设置") : qsTr("滚轮向上滚一格做一次")
+            caption: list.mode === 2 ? (list.isGroup ? qsTr("没设置：沿用通用设置") : qsTr("没设置：沿用分组或通用设置")) : qsTr("滚轮向上滚一格做一次")
             app: list.app
             dpr: list.dpr
         }
@@ -328,7 +333,7 @@ Column {
             picker: list.picker
             trigger: "wheel:down"
             title: qsTr("向下滚")
-            caption: list.mode === 2 ? qsTr("没设置：沿用通用设置") : qsTr("滚轮向下滚一格做一次")
+            caption: list.mode === 2 ? (list.isGroup ? qsTr("没设置：沿用通用设置") : qsTr("没设置：沿用分组或通用设置")) : qsTr("滚轮向下滚一格做一次")
             app: list.app
             dpr: list.dpr
         }

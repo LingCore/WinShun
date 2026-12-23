@@ -2187,6 +2187,114 @@ private slots:
         for (const Rule& r : defaultBarRules())
             QVERIFY(r.action != parsed);
     }
+
+    // GitHub #826: named program groups share gestures across programs, while
+    // single-program rules override group rules regardless of rule order.
+    void programGroupsMatchAndOverrideCleanly()
+    {
+        std::vector<AppGroup> groups {
+            {.id = "browsers", .name = L"浏览器", .apps = {L"chrome.exe", L"msedge.exe", L"centbrowser.exe"}},
+            {.id = "chromium", .name = L"Chromium", .apps = {L"centbrowser.exe", L"vivaldi.exe"}},
+            {.id = "empty", .name = L"空分组", .apps = {}},
+        };
+        std::vector<Rule> rules;
+        auto add = [&](const char* on, Action action, std::string group = {}, std::vector<std::wstring> apps = {},
+                       bool selection = false, Zone where = Zone::Anywhere) {
+            Rule r;
+            r.on = on;
+            r.action = std::move(action);
+            r.group = std::move(group);
+            r.apps = std::move(apps);
+            r.selection = selection;
+            r.where = where;
+            rules.push_back(std::move(r));
+        };
+        // Global UD = Search, group "browsers" UD = Refresh, single app centbrowser.exe UD = Ctrl+Shift+R.
+        // Put the single-app rule AFTER the group rule to verify specificity wins regardless of list order.
+        add("UD", builtinAction(Builtin::Search));
+        add("UD", builtinAction(Builtin::Refresh), "browsers");
+        add("UD", keysAction(L"Ctrl+Shift+R"), "", {L"centbrowser.exe"});
+        // Group rule vs single-app Nothing (disable group gesture in msedge.exe).
+        add("LR", builtinAction(Builtin::CloseTab), "browsers");
+        add("LR", Action {}, "", {L"msedge.exe"});
+        // Overlapping groups: "chromium" comes after "browsers" in `groups`, so it overrides "browsers"
+        // even when its rule appears earlier in `rules`.
+        add("DU", keysAction(L"Ctrl+T"), "chromium");
+        add("DU", builtinAction(Builtin::Top), "browsers");
+        // Legacy multi-app rule vs single-app rule: single-app wins even when placed later.
+        add("RL", builtinAction(Builtin::Back), "", {L"chrome.exe", L"msedge.exe"});
+        add("RL", builtinAction(Builtin::Forward), "", {L"chrome.exe"});
+        // Group wheel, modifier-wheel, chord, and selection rules.
+        add("wheel:up", builtinAction(Builtin::PrevTab), "browsers");
+        add("shift:R", builtinAction(Builtin::NextTab), "browsers");
+        add("D+l", builtinAction(Builtin::ReopenTab), "browsers");
+        add("U", builtinAction(Builtin::WebSearch), "browsers", {}, true);
+
+        // Round-trip through JSON, preserving empty groups and dropping dangling group rules.
+        const std::string json = rulesJson(rules, groups);
+        const auto parsed = parseRulesData(json);
+        QVERIFY(parsed.has_value());
+        QVERIFY(parsed->groups == groups);
+        QVERIFY(parsed->rules == rules);
+        QVERIFY(rulesJson(defaultRules()).find("\"groups\"") == std::string::npos);
+
+        const auto dangling = parseRulesData(R"({"version":2,"groups":[{"id":"g1","name":"Browsers","apps":["Chrome","msedge.exe"]}],)"
+                                             R"("rules":[{"on":"UD","group":"g1","do":"refresh"},{"on":"LR","group":"missing","do":"close"}]})");
+        QVERIFY(dangling.has_value());
+        QCOMPARE(dangling->groups.size(), 1u);
+        QCOMPARE(dangling->groups[0].apps, (std::vector<std::wstring> {L"chrome.exe", L"msedge.exe"}));
+        // Unknown group rule must be dropped, never turned into a global rule.
+        QCOMPARE(dangling->rules.size(), 1u);
+        QCOMPARE(dangling->rules[0].group, std::string("g1"));
+
+        const Context notepad {.program = L"notepad.exe", .button = MouseButton::Right};
+        const Context chrome {.program = L"chrome.exe", .button = MouseButton::Right};
+        const Context edge {.program = L"msedge.exe", .button = MouseButton::Right};
+        const Context cent {.program = L"centbrowser.exe", .button = MouseButton::Right};
+
+        // Global < Group < Single app.
+        QCOMPARE(match(rules, "UD", notepad, groups)->action.builtin, Builtin::Search);
+        QCOMPARE(match(rules, "UD", chrome, groups)->action.builtin, Builtin::Refresh);
+        QCOMPARE(match(rules, "UD", edge, groups)->action.builtin, Builtin::Refresh);
+        QCOMPARE(match(rules, "UD", cent, groups)->action.text, std::wstring(L"Ctrl+Shift+R"));
+
+        // Single-app Nothing disables group rule.
+        QCOMPARE(match(rules, "LR", chrome, groups)->action.builtin, Builtin::CloseTab);
+        QCOMPARE(match(rules, "LR", edge, groups)->action.kind, Action::Kind::Nothing);
+        QVERIFY(match(rules, "LR", notepad, groups) == nullptr);
+
+        // Overlapping groups: later group in `groups` wins.
+        QCOMPARE(match(rules, "DU", chrome, groups)->action.builtin, Builtin::Top);
+        QCOMPARE(match(rules, "DU", cent, groups)->action.text, std::wstring(L"Ctrl+T"));
+
+        // Single-app beats legacy multi-app regardless of order.
+        QCOMPARE(match(rules, "RL", chrome, groups)->action.builtin, Builtin::Forward);
+        QCOMPARE(match(rules, "RL", edge, groups)->action.builtin, Builtin::Back);
+
+        // Helpers: selectionMatters, modifiersMatter, chordMatches, settled, GestureSession wheel/chord.
+        QVERIFY(selectionMatters(rules, "U", L"chrome.exe", MouseButton::Right, 0, groups));
+        QVERIFY(!selectionMatters(rules, "U", L"notepad.exe", MouseButton::Right, 0, groups));
+        QVERIFY(modifiersMatter(rules, kModShift, MouseButton::Right, L"chrome.exe", groups));
+        QVERIFY(!modifiersMatter(rules, kModShift, MouseButton::Right, L"notepad.exe", groups));
+        QVERIFY(chordMatches(rules, "D", MouseButton::Left, chrome, groups));
+        QVERIFY(!chordMatches(rules, "D", MouseButton::Left, notepad, groups));
+        QCOMPARE(settled(rules, "UDU", "UD", chrome, "", groups), std::string("UD"));
+
+        Settings settings;
+        settings.rules = rules;
+        settings.groups = groups;
+        GestureSession session;
+        auto down = session.onButtonDown(MouseButton::Right, 100, 100, 6, 20, true, settings, chrome);
+        QVERIFY(down.swallow);
+        auto wheel = session.onWheel(WHEEL_DELTA, true, settings, chrome);
+        QCOMPARE(wheel.event, SessionResult::Event::Wheel);
+        QVERIFY(wheel.wheelUp);
+        session.reset();
+        down = session.onButtonDown(MouseButton::Right, 100, 100, 6, 20, true, settings, notepad);
+        QVERIFY(down.swallow);
+        wheel = session.onWheel(WHEEL_DELTA, true, settings, notepad);
+        QCOMPARE(wheel.event, SessionResult::Event::None);
+    }
 };
 
 QTEST_GUILESS_MAIN(GesturesTest)

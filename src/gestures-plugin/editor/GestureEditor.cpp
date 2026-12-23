@@ -41,9 +41,30 @@ QStringList toList(const std::vector<std::wstring>& programs)
     return out;
 }
 
+constexpr QLatin1StringView kGroupScopePrefix("group:");
+
+bool isGroupScope(const QString& scope)
+{
+    return scope.startsWith(kGroupScopePrefix);
+}
+
+std::string groupIdOf(const QString& scope)
+{
+    return scope.mid(kGroupScopePrefix.size()).toStdString();
+}
+
 bool hasApp(const gestures::Rule& rule, const std::wstring& app)
 {
     return std::ranges::find(rule.apps, app) != rule.apps.end();
+}
+
+bool matchesScope(const gestures::Rule& rule, const QString& scope)
+{
+    if (scope.isEmpty())
+        return rule.apps.empty() && rule.group.empty();
+    if (isGroupScope(scope))
+        return rule.group == groupIdOf(scope);
+    return rule.group.empty() && hasApp(rule, wstr(scope));
 }
 
 void remember(QStringList& pending, const QString& value)
@@ -411,15 +432,17 @@ bool GestureEditor::accept(QStringList& pending, QString& heard, const QString& 
 void GestureEditor::applyState(const QJsonObject& state, bool first)
 {
     if (state.contains(u"rules"_s)) {
-        std::optional<std::vector<gestures::Rule>> parsed = gestures::parseRules(state.value(u"rules"_s).toString().toStdString());
-        std::vector<gestures::Rule> rules = parsed ? std::move(*parsed) : gestures::defaultRules();
-        const QString incoming = QString::fromStdString(gestures::rulesJson(rules));
-        const QString current = QString::fromStdString(gestures::rulesJson(m_rules.saved()));
+        std::optional<gestures::RulesData> parsed = gestures::parseRulesData(state.value(u"rules"_s).toString().toStdString());
+        std::vector<gestures::Rule> rules = parsed ? std::move(parsed->rules) : gestures::defaultRules();
+        std::vector<gestures::AppGroup> groups = parsed ? std::move(parsed->groups) : std::vector<gestures::AppGroup> {};
+        const QString incoming = QString::fromStdString(gestures::rulesJson(rules, groups));
+        const QString current = QString::fromStdString(gestures::rulesJson(m_rules.saved(), m_groups));
         if (first) {
             m_pendingRules.clear();
             m_heardRules = incoming;
         }
         if (first || accept(m_pendingRules, m_heardRules, incoming, current)) {
+            m_groups = std::move(groups);
             m_rules.setRules(std::move(rules));
             ++m_revision;
             emit revisionChanged();
@@ -515,20 +538,29 @@ void GestureEditor::applyState(const QJsonObject& state, bool first)
 void GestureEditor::useSample()
 {
     std::vector<gestures::Rule> rules = gestures::defaultRules();
-    const auto add = [&](const char* on, gestures::Action action, std::vector<std::wstring> apps = {}, gestures::Zone where = gestures::Zone::Anywhere) {
+    const auto add = [&](const char* on, gestures::Action action, std::vector<std::wstring> apps = {}, gestures::Zone where = gestures::Zone::Anywhere,
+                         std::string group = {}) {
         gestures::Rule rule;
         rule.on = on;
         rule.action = std::move(action);
         rule.apps = std::move(apps);
+        rule.group = std::move(group);
         rule.where = where;
         rules.push_back(std::move(rule));
     };
+    m_groups = {
+        {.id = "browsers", .name = m_chinese ? L"浏览器" : L"Browsers",
+            .apps = {L"chrome.exe", L"msedge.exe", L"centbrowser.exe"}},
+    };
+    add("UD", gestures::builtinAction(gestures::Builtin::Refresh), {}, gestures::Zone::Anywhere, "browsers");
+    add("LR", gestures::builtinAction(gestures::Builtin::CloseTab), {}, gestures::Zone::Anywhere, "browsers");
+    add("UD", gestures::keysAction(L"Ctrl+Shift+R"), {L"centbrowser.exe"});
+    rules.back().name = m_chinese ? L"清空缓存并硬性加载" : L"Hard reload";
     add("L", gestures::keysAction(L"Ctrl+Z"), {L"photoshop.exe"});
     add("R", gestures::keysAction(L"Ctrl+Shift+Z"), {L"photoshop.exe"});
     add("DR", gestures::Action {}, {L"photoshop.exe"});
     add(gestures::kWheelUp.data(), gestures::keysAction(L"Ctrl+="), {L"photoshop.exe"});
     add("ctrl:wheel:up", gestures::keysAction(L"Ctrl+="));
-    add("D", gestures::builtinAction(gestures::Builtin::Refresh), {L"chrome.exe"});
     add("D+l", gestures::builtinAction(gestures::Builtin::ReopenTab));
     add("r:+l", gestures::builtinAction(gestures::Builtin::CloseTab));
     add("x1:U", gestures::builtinAction(gestures::Builtin::NewTab));
@@ -585,7 +617,7 @@ void GestureEditor::rulesEdited()
 
 void GestureEditor::saveRules()
 {
-    const QString json = QString::fromStdString(gestures::rulesJson(m_rules.saved()));
+    const QString json = QString::fromStdString(gestures::rulesJson(m_rules.saved(), m_groups));
     remember(m_pendingRules, json);
     emit saveRequested({{u"rules"_s, json}});
 }
@@ -608,6 +640,7 @@ void GestureEditor::rebuildPrograms()
 {
     QStringList names;
     QList<int> counts;
+    std::vector<int> groupCounts(m_groups.size(), 0);
     const std::vector<gestures::Rule> saved = m_rules.saved();
     const auto note = [&](const QString& name, int more) {
         const qsizetype at = names.indexOf(name);
@@ -622,14 +655,54 @@ void GestureEditor::rebuildPrograms()
         const gestures::TriggerKind kind = gestures::triggerKind(rule.on);
         if (kind != gestures::TriggerKind::Gesture && kind != gestures::TriggerKind::Wheel)
             continue;
+        if (!rule.group.empty()) {
+            for (std::size_t i = 0; i < m_groups.size(); ++i) {
+                if (m_groups[i].id == rule.group) {
+                    ++groupCounts[i];
+                    break;
+                }
+            }
+            continue;
+        }
         for (const std::wstring& app : rule.apps)
             note(qstr(app), 1);
     }
     for (const QString& name : std::as_const(m_added))
         note(name, 0);
+
+    QVariantList groupList;
+    for (std::size_t i = 0; i < m_groups.size(); ++i) {
+        const gestures::AppGroup& g = m_groups[i];
+        const QString id = QString::fromStdString(g.id);
+        groupList.append(QVariantMap {
+            {u"id"_s, id},
+            {u"scope"_s, QString(kGroupScopePrefix) + id},
+            {u"name"_s, qstr(g.name)},
+            {u"apps"_s, toList(g.apps)},
+            {u"count"_s, groupCounts[i]},
+        });
+    }
+    if (groupList != m_groupEntries) {
+        m_groupEntries = groupList;
+        emit groupsChanged();
+    }
+
     QVariantList list;
-    for (qsizetype i = 0; i < names.size(); ++i)
-        list.append(QVariantMap {{u"name"_s, names[i]}, {u"count"_s, counts[i]}});
+    for (qsizetype i = 0; i < names.size(); ++i) {
+        const std::wstring program = wstr(names[i]);
+        QVariantList memberGroups;
+        for (const gestures::AppGroup& g : m_groups) {
+            if (gestures::listed(g.apps, program)) {
+                const QString id = QString::fromStdString(g.id);
+                memberGroups.append(QVariantMap {
+                    {u"id"_s, id},
+                    {u"scope"_s, QString(kGroupScopePrefix) + id},
+                    {u"name"_s, qstr(g.name)},
+                });
+            }
+        }
+        list.append(QVariantMap {{u"name"_s, names[i]}, {u"count"_s, counts[i]}, {u"groupRefs"_s, memberGroups}});
+    }
     if (list != m_programs) {
         m_programs = list;
         emit programsChanged();
@@ -638,13 +711,11 @@ void GestureEditor::rebuildPrograms()
 
 int GestureEditor::addOrFind(const QString& on, int where, bool selection, const QString& app)
 {
-    const std::wstring program = wstr(app);
     const auto& rules = m_rules.rules();
     int row = -1;
     for (std::size_t i = 0; i < rules.size(); ++i) {
         const gestures::Rule& r = rules[i];
-        if (r.on == on.toStdString() && static_cast<int>(r.where) == where && r.selection == selection
-            && (program.empty() ? r.apps.empty() : hasApp(r, program))) {
+        if (r.on == on.toStdString() && static_cast<int>(r.where) == where && r.selection == selection && matchesScope(r, app)) {
             row = static_cast<int>(i);
             break;
         }
@@ -655,8 +726,10 @@ int GestureEditor::addOrFind(const QString& on, int where, bool selection, const
         rule.on = on.toStdString();
         rule.where = static_cast<gestures::Zone>(where);
         rule.selection = selection;
-        if (!program.empty())
-            rule.apps = {program};
+        if (isGroupScope(app))
+            rule.group = groupIdOf(app);
+        else if (!app.isEmpty())
+            rule.apps = {wstr(app)};
         row = m_rules.add(std::move(rule), true);
         rebuildPrograms();
     } else {
@@ -664,8 +737,7 @@ int GestureEditor::addOrFind(const QString& on, int where, bool selection, const
         // The one that was provisional may have been above: its row is looked up again.
         for (std::size_t i = 0; i < m_rules.rules().size(); ++i) {
             const gestures::Rule& r = m_rules.rules()[i];
-            if (r.on == on.toStdString() && static_cast<int>(r.where) == where && r.selection == selection
-                && (program.empty() ? r.apps.empty() : hasApp(r, program))) {
+            if (r.on == on.toStdString() && static_cast<int>(r.where) == where && r.selection == selection && matchesScope(r, app)) {
                 row = static_cast<int>(i);
                 break;
             }
@@ -692,7 +764,7 @@ std::optional<std::wstring> nameOf(const QVariant& name)
 
 void GestureEditor::setAction(int row, const QString& kind, const QString& value, const QString& app, const QVariant& name)
 {
-    if (!app.isEmpty())
+    if (!app.isEmpty() && !isGroupScope(app))
         row = m_rules.isolate(row, wstr(app));
     m_rules.setAction(row, makeAction(kind, value), nameOf(name));
 }
@@ -703,14 +775,14 @@ void GestureEditor::setName(int row, const QString& name, const QString& app)
     if (row < 0 || row >= static_cast<int>(rules.size())
         || rules[static_cast<std::size_t>(row)].name == gestures::cleanName(wstr(name)))
         return; // not a copy of its own for the program over nothing
-    if (!app.isEmpty())
+    if (!app.isEmpty() && !isGroupScope(app))
         row = m_rules.isolate(row, wstr(app));
     m_rules.setName(row, wstr(name));
 }
 
 void GestureEditor::setWhere(int row, int zone, const QString& app)
 {
-    if (!app.isEmpty())
+    if (!app.isEmpty() && !isGroupScope(app))
         row = m_rules.isolate(row, wstr(app));
     m_rules.setWhere(row, static_cast<gestures::Zone>(zone));
 }
@@ -742,7 +814,7 @@ void GestureEditor::setTriggerButton(int row, const QString& buttonId, const QSt
     const gestures::MouseButton btn = buttonId.isEmpty()
         ? gestures::MouseButton::Any
         : gestures::buttonById(buttonId.toStdString()).value_or(gestures::MouseButton::Any);
-    if (!app.isEmpty())
+    if (!app.isEmpty() && !isGroupScope(app))
         row = m_rules.isolate(row, wstr(app));
     m_rules.setTriggerButton(row, btn);
 }
@@ -786,7 +858,7 @@ QVariantList GestureEditor::buttonChoices(int row) const
 
 void GestureEditor::remove(int row, const QString& app)
 {
-    if (app.isEmpty())
+    if (app.isEmpty() || isGroupScope(app))
         m_rules.removeAt(row);
     else
         m_rules.removeApp(row, wstr(app));
@@ -795,11 +867,9 @@ void GestureEditor::remove(int row, const QString& app)
 int GestureEditor::slotRow(const QString& on, const QString& app) const
 {
     const auto& rules = m_rules.rules();
-    const std::wstring program = wstr(app);
     for (std::size_t i = 0; i < rules.size(); ++i) {
         const gestures::Rule& r = rules[i];
-        if (r.on == on.toStdString() && r.where == gestures::Zone::Anywhere && !r.selection
-            && (program.empty() ? r.apps.empty() : hasApp(r, program)))
+        if (r.on == on.toStdString() && r.where == gestures::Zone::Anywhere && !r.selection && matchesScope(r, app))
             return static_cast<int>(i);
     }
     return -1;
@@ -832,14 +902,16 @@ void GestureEditor::setSlot(const QString& on, const QString& app, const QString
         return;
     }
     if (row >= 0) {
-        if (!app.isEmpty())
+        if (!app.isEmpty() && !isGroupScope(app))
             row = m_rules.isolate(row, wstr(app));
         m_rules.setAction(row, action, nameOf(name));
         return;
     }
     gestures::Rule rule;
     rule.on = on.toStdString();
-    if (!app.isEmpty())
+    if (isGroupScope(app))
+        rule.group = groupIdOf(app);
+    else if (!app.isEmpty())
         rule.apps = {wstr(app)};
     rule.action = action;
     if (const auto words = nameOf(name))
@@ -858,7 +930,7 @@ void GestureEditor::clearSlot(const QString& on, const QString& app)
     const int row = slotRow(on, app);
     if (row < 0)
         return;
-    if (!app.isEmpty())
+    if (!app.isEmpty() && !isGroupScope(app))
         m_rules.removeApp(row, wstr(app));
     else
         m_rules.removeAt(row);
@@ -867,11 +939,10 @@ void GestureEditor::clearSlot(const QString& on, const QString& app)
 QVariantList GestureEditor::modifierWheelSlots(const QString& app) const
 {
     QVariantList out;
-    const std::wstring program = wstr(app);
     for (const gestures::Rule& r : m_rules.rules()) {
         if (r.where != gestures::Zone::Anywhere || r.selection)
             continue;
-        if (!(program.empty() ? r.apps.empty() : hasApp(r, program)))
+        if (!matchesScope(r, app))
             continue;
         const auto w = gestures::parseWheelTrigger(r.on);
         if (!w || w->modifiers == 0)
@@ -927,6 +998,80 @@ void GestureEditor::removeProgram(const QString& app)
     rebuildPrograms();
 }
 
+QString GestureEditor::addGroup(const QString& name)
+{
+    const std::wstring cleaned = gestures::cleanName(wstr(name));
+    if (cleaned.empty())
+        return {};
+    std::string id;
+    for (int n = 1;; ++n) {
+        std::string candidate = "g" + std::to_string(n);
+        if (std::ranges::none_of(m_groups, [&](const gestures::AppGroup& g) { return g.id == candidate; })) {
+            id = std::move(candidate);
+            break;
+        }
+    }
+    m_groups.push_back(gestures::AppGroup {.id = id, .name = cleaned, .apps = {}});
+    rulesEdited();
+    return QString(kGroupScopePrefix) + QString::fromStdString(id);
+}
+
+bool GestureEditor::renameGroup(const QString& id, const QString& name)
+{
+    const std::wstring cleaned = gestures::cleanName(wstr(name));
+    if (cleaned.empty())
+        return false;
+    const std::string key = id.toStdString();
+    const auto it = std::ranges::find_if(m_groups, [&](const gestures::AppGroup& g) { return g.id == key; });
+    if (it == m_groups.end() || it->name == cleaned)
+        return false;
+    it->name = cleaned;
+    rulesEdited();
+    return true;
+}
+
+void GestureEditor::removeGroup(const QString& id)
+{
+    const std::string key = id.toStdString();
+    const auto it = std::ranges::find_if(m_groups, [&](const gestures::AppGroup& g) { return g.id == key; });
+    if (it == m_groups.end())
+        return;
+    m_rules.discardProvisional();
+    for (int row = static_cast<int>(m_rules.rules().size()) - 1; row >= 0; --row) {
+        if (m_rules.rules()[static_cast<std::size_t>(row)].group == key)
+            m_rules.removeAt(row);
+    }
+    m_groups.erase(it);
+    rulesEdited();
+}
+
+void GestureEditor::addAppToGroup(const QString& id, const QString& program)
+{
+    const std::string key = id.toStdString();
+    const auto it = std::ranges::find_if(m_groups, [&](const gestures::AppGroup& g) { return g.id == key; });
+    if (it == m_groups.end())
+        return;
+    bool changed = false;
+    for (const std::wstring& app : gestures::programList(wstr(program))) {
+        if (std::ranges::find(it->apps, app) == it->apps.end()) {
+            it->apps.push_back(app);
+            changed = true;
+        }
+    }
+    if (changed)
+        rulesEdited();
+}
+
+void GestureEditor::removeAppFromGroup(const QString& id, const QString& program)
+{
+    const std::string key = id.toStdString();
+    const auto it = std::ranges::find_if(m_groups, [&](const gestures::AppGroup& g) { return g.id == key; });
+    if (it == m_groups.end())
+        return;
+    if (std::erase(it->apps, wstr(program)) > 0)
+        rulesEdited();
+}
+
 void GestureEditor::addExcluded(const QString& program)
 {
     bool changed = false;
@@ -959,6 +1104,7 @@ void GestureEditor::restoreDefaults()
             rules.push_back(std::move(rule));
     }
     m_rules.setRules(std::move(rules));
+    m_groups.clear();
     m_added.clear();
     ++m_revision;
     emit revisionChanged();

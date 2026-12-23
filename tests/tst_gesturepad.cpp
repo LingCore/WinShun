@@ -328,11 +328,94 @@ private slots:
         // Per-app modifier wheel rules stay isolated from global rules and can be cleared.
         const QString appTrig = editor.wheelTrigger(false, false, true, false);
         QCOMPARE(appTrig, u"alt:wheel:down"_s);
-        editor.setSlot(appTrig, u"chrome.exe"_s, u"builtin"_s, u"VolumeDown"_s);
+        editor.setSlot(appTrig, u"chrome.exe"_s, u"builtin"_s, u"volumedown"_s);
         QVERIFY(editor.modifierWheelSlots(QString()).isEmpty());
         QCOMPARE(editor.modifierWheelSlots(u"chrome.exe"_s).size(), 1);
+        QCOMPARE(editor.slot(appTrig, u"chrome.exe"_s).value(u"kind"_s).toString(), u"builtin"_s);
+        QCOMPARE(editor.slot(appTrig, u"chrome.exe"_s).value(u"id"_s).toString(), u"volumedown"_s);
         editor.clearSlot(appTrig, u"chrome.exe"_s);
         QVERIFY(editor.modifierWheelSlots(u"chrome.exe"_s).isEmpty());
+    }
+
+    // GitHub #826: creating/editing/removing program groups, filtering group
+    // rules separately from global/single-program rules, and round-tripping
+    // through saveRequested + applyState.
+    void programGroupsEditFilterAndPersist()
+    {
+        using ws::gestureseditor::GestureEditor;
+        using ws::gestureseditor::RulesFilter;
+        GestureEditor editor;
+        editor.applyState({{u"rules"_s, QString()}, {u"buttons"_s, u"right"_s}, {u"exclude"_s, QString()}}, true);
+        QJsonObject saved;
+        connect(&editor, &GestureEditor::saveRequested, this, [&](const QJsonObject& values) { saved = values; });
+
+        const QString scope = editor.addGroup(u"  浏览器  "_s);
+        QCOMPARE(scope, u"group:g1"_s);
+        QCOMPARE(editor.groups().size(), 1);
+        QCOMPARE(editor.groups().first().toMap().value(u"name"_s).toString(), u"浏览器"_s);
+
+        editor.addAppToGroup(u"g1"_s, u"Chrome; C:\\Apps\\CentBrowser.EXE"_s);
+        QCOMPARE(editor.groups().first().toMap().value(u"apps"_s).toStringList(),
+            (QStringList {u"chrome.exe"_s, u"centbrowser.exe"_s}));
+
+        // Add a group gesture and wheel rule.
+        const int groupRow = editor.addOrFind(u"UD"_s, 0, false, scope);
+        editor.setAction(groupRow, u"builtin"_s, u"refresh"_s, scope);
+        editor.setSlot(u"wheel:up"_s, scope, u"builtin"_s, u"prevtab"_s);
+        QCOMPARE(editor.groups().first().toMap().value(u"count"_s).toInt(), 2);
+
+        // Add a single-program override for centbrowser.exe and check groupRefs.
+        const QString cent = editor.addProgram(u"centbrowser.exe"_s);
+        QCOMPARE(cent, u"centbrowser.exe"_s);
+        const int appRow = editor.addOrFind(u"UD"_s, 0, false, cent);
+        editor.setAction(appRow, u"keys"_s, u"Ctrl+Shift+R"_s, cent);
+        QCOMPARE(editor.programs().size(), 1);
+        const QVariantList refs = editor.programs().first().toMap().value(u"groupRefs"_s).toList();
+        QCOMPARE(refs.size(), 1);
+        QCOMPARE(refs.first().toMap().value(u"scope"_s).toString(), scope);
+
+        // RulesFilter keeps global, group, and single-program views cleanly separated.
+        RulesFilter globalFilter;
+        globalFilter.setSourceModel(editor.rules());
+        globalFilter.setMode(0);
+        for (int i = 0; i < globalFilter.rowCount(); ++i)
+            QVERIFY(globalFilter.index(i, 0).data(globalFilter.roleNames().key("group")).toString().isEmpty());
+
+        RulesFilter groupFilter;
+        groupFilter.setSourceModel(editor.rules());
+        groupFilter.setMode(2);
+        groupFilter.setApp(scope);
+        QCOMPARE(groupFilter.rowCount(), 1);
+        QCOMPARE(groupFilter.index(0, 0).data(groupFilter.roleNames().key("on")).toString(), u"UD"_s);
+
+        RulesFilter appFilter;
+        appFilter.setSourceModel(editor.rules());
+        appFilter.setMode(2);
+        appFilter.setApp(cent);
+        QCOMPARE(appFilter.rowCount(), 1);
+        QCOMPARE(appFilter.index(0, 0).data(appFilter.roleNames().key("actionId")).toString(), u"Ctrl+Shift+R"_s);
+
+        // Rename, persist, and reload into a fresh GestureEditor.
+        QVERIFY(editor.renameGroup(u"g1"_s, u"常用浏览器"_s));
+        QTRY_VERIFY(saved.contains(u"rules"_s));
+
+        GestureEditor reloaded;
+        reloaded.applyState({{u"rules"_s, saved.value(u"rules"_s)}}, true);
+        QCOMPARE(reloaded.groups().size(), 1);
+        QCOMPARE(reloaded.groups().first().toMap().value(u"name"_s).toString(), u"常用浏览器"_s);
+        QCOMPARE(reloaded.groups().first().toMap().value(u"count"_s).toInt(), 2);
+        QCOMPARE(reloaded.slot(u"wheel:up"_s, scope).value(u"id"_s).toString(), u"prevtab"_s);
+
+        // Removing the group drops its rules without touching centbrowser.exe's own rule.
+        reloaded.removeGroup(u"g1"_s);
+        QVERIFY(reloaded.groups().isEmpty());
+        QCOMPARE(reloaded.programs().size(), 1);
+        QCOMPARE(reloaded.programs().first().toMap().value(u"count"_s).toInt(), 1);
+        QVERIFY(reloaded.programs().first().toMap().value(u"groupRefs"_s).toList().isEmpty());
+
+        // Restoring defaults clears groups as well.
+        editor.restoreDefaults();
+        QVERIFY(editor.groups().isEmpty());
     }
 
     void actionNoteShowsRunFlagsAndHidesMouseNoteOnCorners()

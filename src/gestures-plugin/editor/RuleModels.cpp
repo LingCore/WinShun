@@ -72,6 +72,8 @@ QString triggerScopeTitle(gestures::MouseButton button, bool chinese, bool disab
     return disabled ? Text::tr("%1（未启用）").arg(label) : label;
 }
 
+constexpr QLatin1StringView kGroupScopePrefix("group:");
+
 bool hasApp(const gestures::Rule& rule, const std::wstring& app)
 {
     return std::ranges::find(rule.apps, app) != rule.apps.end();
@@ -203,7 +205,7 @@ QHash<int, QByteArray> RulesModel::roleNames() const
         {SourceRowRole, "sourceRow"}, {OnRole, "on"}, {ArrowsRole, "arrows"}, {KeysRole, "keys"}, {DescriptionRole, "description"},
         {WhereRole, "where"}, {WhereTitleRole, "whereTitle"},
         {TriggerButtonRole, "triggerButton"}, {TriggerButtonTitleRole, "triggerButtonTitle"}, {TriggerButtonDisabledRole, "triggerButtonDisabled"},
-        {SelectionRole, "selection"}, {AppsRole, "apps"},
+        {SelectionRole, "selection"}, {AppsRole, "apps"}, {GroupRole, "group"},
         {KindRole, "kind"}, {ActionTitleRole, "actionTitle"}, {ActionNoteRole, "actionNote"}, {ActionIconRole, "actionIcon"},
         {ActionIdRole, "actionId"}, {ActionFlagsRole, "actionFlags"}, {ProvisionalRole, "provisional"}, {NameRole, "name"},
     };
@@ -249,6 +251,7 @@ QVariant RulesModel::data(const QModelIndex& index, int role) const
             apps << qstr(app);
         return apps;
     }
+    case GroupRole: return QString::fromStdString(rule.group);
     case KindRole: return kindName(action.kind);
     case ActionTitleRole: return qstr(gestures::actionTitle(action, m_chinese));
     case ActionNoteRole:
@@ -585,16 +588,20 @@ bool RulesFilter::filterAcceptsRow(int sourceRow, const QModelIndex&) const
         return false;
     const gestures::Rule& rule = model->rules()[static_cast<std::size_t>(sourceRow)];
     const gestures::TriggerKind kind = gestures::triggerKind(rule.on);
+    const bool global = rule.apps.empty() && rule.group.empty();
     if (m_mode == 3)
-        return kind == gestures::TriggerKind::Key && rule.apps.empty();
+        return kind == gestures::TriggerKind::Key && global;
     if (m_mode == 4)
         return kind == gestures::TriggerKind::Bar;
     if (kind != gestures::TriggerKind::Gesture)
         return false;
     switch (m_mode) {
-    case 0: return !rule.selection && rule.apps.empty();
-    case 1: return rule.selection && rule.apps.empty();
-    default: return !m_app.isEmpty() && hasApp(rule, wstr(m_app));
+    case 0: return !rule.selection && global;
+    case 1: return rule.selection && global;
+    default:
+        if (m_app.startsWith(kGroupScopePrefix))
+            return rule.group == m_app.mid(kGroupScopePrefix.size()).toStdString();
+        return !m_app.isEmpty() && rule.group.empty() && hasApp(rule, wstr(m_app));
     }
 }
 

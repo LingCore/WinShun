@@ -440,6 +440,10 @@
         <translation>Жесты с выделенным текстом</translation>
     </message>
     <message>
+        <source>这个分组里的手势</source>
+        <translation>Жесты в этой группе</translation>
+    </message>
+    <message>
         <source>这个程序里的手势</source>
         <translation>Жесты в этой программе</translation>
     </message>
@@ -452,8 +456,12 @@
         <translation>Сначала выделите фрагмент текста, затем удерживайте клавишу триггера и рисуйте: жесты работают только при выделении текста, иначе — жесты первой страницы. В браузерах, VS Code и WeChat выделенный текст не виден во время рисования: жест, заданный на первой странице, выполняет ту же функцию, жест, заданный только здесь, срабатывает при отпускании</translation>
     </message>
     <message>
-        <source>这些手势只在这个程序里生效，并且优先于其它页上的同一个手势；设成“什么都不做”可以在这个程序里关掉某个手势</source>
-        <translation>Эти жесты работают только в этой программе и имеют приоритет над тем же жестом на других страницах; установите жест в «Ничего не делать», чтобы отключить его в этой программе</translation>
+        <source>这些手势在分组里的所有程序中生效，并优先于全局手势；单个程序里设了同一个手势时会覆盖分组；设成“什么都不做”可以在分组里关掉某个手势</source>
+        <translation>Эти жесты работают во всех программах группы и имеют приоритет над общими; правило отдельной программы перекрывает группу; выберите «Ничего не делать», чтобы отключить жест для группы</translation>
+    </message>
+    <message>
+        <source>这些手势只在这个程序里生效，并且优先于分组和其它页上的同一个手势；设成“什么都不做”可以在这个程序里关掉某个手势</source>
+        <translation>Эти жесты работают только в этой программе и имеют приоритет над группами и другими страницами; установите жест в «Ничего не делать», чтобы отключить его в этой программе</translation>
     </message>
     <message>
         <source>还没有手势：在上面的框里画一个</source>
@@ -490,6 +498,10 @@
     <message>
         <source>没设置：沿用通用设置</source>
         <translation>Не настроено: такое же, как общие настройки</translation>
+    </message>
+    <message>
+        <source>没设置：沿用分组或通用设置</source>
+        <translation>Не настроено: как в группе или общих</translation>
     </message>
     <message>
         <source>滚轮向上滚一格做一次</source>
@@ -825,8 +837,40 @@
 <context>
     <name>ProgramsPage</name>
     <message>
-        <source>程序</source>
-        <translation>Программы</translation>
+        <source>程序分组</source>
+        <translation>Группы программ</translation>
+    </message>
+    <message>
+        <source>%1 个程序 · %2 个手势</source>
+        <translation>%1 прогр. · %2 жест.</translation>
+    </message>
+    <message>
+        <source>还没有程序 · %1 个手势</source>
+        <translation>Нет прогр. · %1 жест.</translation>
+    </message>
+    <message>
+        <source>删除这个分组</source>
+        <translation>Удалить эту группу</translation>
+    </message>
+    <message>
+        <source>还没有分组</source>
+        <translation>Групп пока нет</translation>
+    </message>
+    <message>
+        <source>新建分组</source>
+        <translation>Новая группа</translation>
+    </message>
+    <message>
+        <source>分组名，如 浏览器</source>
+        <translation>Имя, напр. Браузеры</translation>
+    </message>
+    <message>
+        <source>确定新建分组</source>
+        <translation>Создать группу</translation>
+    </message>
+    <message>
+        <source>单个程序</source>
+        <translation>Отдельные программы</translation>
     </message>
     <message>
         <source>%1 个手势</source>
@@ -849,12 +893,44 @@
         <translation>Добавить программу</translation>
     </message>
     <message>
-        <source>这个程序里的手势</source>
-        <translation>Жесты в этой программе</translation>
+        <source>分组设置</source>
+        <translation>Настройки группы</translation>
     </message>
     <message>
-        <source>这些手势只在这个程序里生效，并且优先于其它页上的同一个手势。先在左边添加一个程序</source>
-        <translation>Эти жесты работают только в этой программе и переопределяют тот же жест на других вкладках. Сначала добавьте программу слева</translation>
+        <source>分组名称</source>
+        <translation>Название группы</translation>
+    </message>
+    <message>
+        <source>分组里的程序</source>
+        <translation>Программы в группе</translation>
+    </message>
+    <message>
+        <source>里面的程序共用下面的手势；单个程序里设了同一个手势时，以单个程序为准</source>
+        <translation>Программы группы делят жесты ниже; правило отдельной программы имеет приоритет над группой</translation>
+    </message>
+    <message>
+        <source>还没有程序，点右上角添加</source>
+        <translation>Программ нет — нажмите «Добавить»</translation>
+    </message>
+    <message>
+        <source>所属分组</source>
+        <translation>Входит в группы</translation>
+    </message>
+    <message>
+        <source>同时使用以下分组的手势</source>
+        <translation>Также использует жесты групп</translation>
+    </message>
+    <message>
+        <source>这里设的相同手势会优先覆盖分组；设成“什么都不做”可在这个程序里单独关掉分组手势</source>
+        <translation>Заданные здесь жесты перекрывают группу; выберите «Ничего не делать», чтобы отключить жест группы здесь</translation>
+    </message>
+    <message>
+        <source>程序或分组里的手势</source>
+        <translation>Жесты программ и групп</translation>
+    </message>
+    <message>
+        <source>可以给同类程序新建分组统一设置手势，也可以给单个程序单独设置。先在左边新建分组或添加程序</source>
+        <translation>Создайте группу для общих жестов похожих программ или добавьте отдельную программу слева</translation>
     </message>
 </context>
 <context>
