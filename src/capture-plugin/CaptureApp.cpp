@@ -304,6 +304,11 @@ CaptureApp::CaptureApp(Protocol& protocol, QString appDir, QString dataDir, QObj
         global->setExpiryTimeout(15'000);
     }
     QDir(m_dataDir).mkpath(u"out"_s);
+    if (QThreadPool* global = QThreadPool::globalInstance()) {
+        const QString outDir = QDir(m_dataDir).filePath(u"out"_s);
+        const quint64 pid = static_cast<quint64>(::GetCurrentProcessId());
+        global->start([outDir, pid] { sweepHandoffFiles(outDir, pid); });
+    }
 
     WNDCLASSW type {};
     type.lpfnWndProc = &CaptureApp::windowProc;
@@ -3147,8 +3152,15 @@ void CaptureApp::handBack(const QString& session, const QImage& image, const QBy
             ok = false;
         }
         QMetaObject::invokeMethod(qApp, [self, session, file, projectFile, ok] {
-            if (!self)
+            const auto discard = [&] {
+                QFile::remove(file);
+                if (!projectFile.isEmpty())
+                    QFile::remove(projectFile);
+            };
+            if (!self) {
+                discard();
                 return;
+            }
             QJsonObject arguments {{u"session"_s, session}};
             if (ok) {
                 arguments.insert(u"file"_s, QDir::toNativeSeparators(file));
@@ -3156,13 +3168,17 @@ void CaptureApp::handBack(const QString& session, const QImage& image, const QBy
                     arguments.insert(u"project"_s, QDir::toNativeSeparators(projectFile));
             } else {
                 qWarning() << "Screen capture: could not write the edited picture for Win顺" << file;
-                QFile::remove(file);
-                if (!projectFile.isEmpty())
-                    QFile::remove(projectFile);
+                discard();
             }
-            self->m_protocol.tool(u"picture_edit_done"_s, arguments);
-            if (self->m_idleTrim)
-                self->m_idleTrim->poke();
+            self->m_protocol.tool(u"picture_edit_done"_s, arguments, [self, file, projectFile](const QJsonValue&, const QString& error) {
+                if (!error.isEmpty()) {
+                    QFile::remove(file);
+                    if (!projectFile.isEmpty())
+                        QFile::remove(projectFile);
+                }
+                if (self && self->m_idleTrim)
+                    self->m_idleTrim->poke();
+            });
         }, Qt::QueuedConnection);
     }).detach();
 }
@@ -3900,8 +3916,12 @@ void CaptureApp::copyImage(const QImage& image, const QByteArray& project, bool 
             ok = false;
         }
         QMetaObject::invokeMethod(qApp, [self, image, copy, screenshot, file, projectFile, ok, imageOrigin, words, quiet] {
-            if (!self)
+            if (!self) {
+                QFile::remove(file);
+                if (!projectFile.isEmpty())
+                    QFile::remove(projectFile);
                 return;
+            }
             const auto fallback = [image, copy, file, projectFile, imageOrigin] {
                 QFile::remove(file);
                 if (!projectFile.isEmpty())

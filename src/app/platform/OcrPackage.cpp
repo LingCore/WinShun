@@ -114,6 +114,54 @@ QString readArchive(const QByteArray& bytes, const Package& spec, const std::ato
         return tr("增强识别包缺少文件，请重新下载。");
     return {};
 }
+
+bool removeWideTree(const std::wstring& wide)
+{
+    const DWORD attrs = ::GetFileAttributesW(wide.c_str());
+    if (attrs == INVALID_FILE_ATTRIBUTES)
+        return ::GetLastError() == ERROR_FILE_NOT_FOUND || ::GetLastError() == ERROR_PATH_NOT_FOUND;
+    if (attrs & FILE_ATTRIBUTE_REPARSE_POINT)
+        return false; // never touch a link at the root of removal
+    if (!(attrs & FILE_ATTRIBUTE_DIRECTORY))
+        return ::DeleteFileW(wide.c_str()) != FALSE;
+
+    const std::wstring pattern = wide + (wide.ends_with(L'\\') ? L"*" : L"\\*");
+    WIN32_FIND_DATAW found {};
+    const HANDLE find = ::FindFirstFileExW(pattern.c_str(), FindExInfoBasic, &found, FindExSearchNameMatch, nullptr, 0);
+    bool ok = true;
+    if (find != INVALID_HANDLE_VALUE) {
+        do {
+            const std::wstring_view name(found.cFileName);
+            if (name == L"." || name == L"..")
+                continue;
+            const std::wstring child = wide + (wide.ends_with(L'\\') ? L"" : L"\\") + found.cFileName;
+            if (found.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
+                if (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+                    ok = ::RemoveDirectoryW(child.c_str()) != FALSE && ok;
+                else
+                    ok = ::DeleteFileW(child.c_str()) != FALSE && ok;
+            } else if (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+                ok = removeWideTree(child) && ok;
+            } else {
+                if (found.dwFileAttributes & FILE_ATTRIBUTE_READONLY)
+                    ::SetFileAttributesW(child.c_str(), found.dwFileAttributes & ~FILE_ATTRIBUTE_READONLY);
+                ok = ::DeleteFileW(child.c_str()) != FALSE && ok;
+            }
+        } while (::FindNextFileW(find, &found));
+        ::FindClose(find);
+    }
+    return ::RemoveDirectoryW(wide.c_str()) != FALSE && ok;
+}
+
+// Removes a component directory tree owned by WinShun without ever following
+// directory junctions or symlinks (nested links are unlinked directly).
+bool removeTreeWithoutFollowingLinks(const QString& path)
+{
+    if (path.isEmpty())
+        return true;
+    const std::wstring wide = win32::longPath(QDir::toNativeSeparators(QFileInfo(path).absoluteFilePath()).toStdWString());
+    return removeWideTree(wide);
+}
 }
 
 QString verify(const QByteArray& bytes, const Package& spec, const std::atomic_bool& cancelled)
@@ -186,8 +234,66 @@ QString install(const QByteArray& bytes, const QString& root, const Package& spe
             return tr("无法完成增强识别安装（Windows 错误 %1），请稍后重试。").arg(error);
         return tr("无法完成增强识别安装（Windows 错误 %1），原来的文件已恢复。").arg(error);
     }
+    if (!previous.isEmpty())
+        removeTreeWithoutFollowingLinks(previous);
     staged.setAutoRemove(false);
     return {};
+}
+
+int sweepLeftovers(const QString& root)
+{
+    if (root.isEmpty())
+        return 0;
+    const QFileInfo rootInfo(root);
+    if (!rootInfo.isDir() || rootInfo.isSymLink() || rootInfo.isJunction())
+        return 0;
+
+    QLockFile ocrLock(root + u"/ocr-install.lock"_s);
+    const bool ocrFree = ocrLock.tryLock(0);
+    QLockFile modelLock(root + u"/ocr-model-install.lock"_s);
+    const bool modelFree = modelLock.tryLock(0);
+    QLockFile formulaLock(root + u"/formula-install.lock"_s);
+    const bool formulaFree = formulaLock.tryLock(0);
+
+    const QDir dir(root);
+    int removed = 0;
+    for (const QFileInfo& entry : dir.entryInfoList(QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot)) {
+        if (entry.isSymLink() || entry.isJunction())
+            continue;
+        const QString name = entry.fileName();
+        const QString path = entry.absoluteFilePath();
+        // Never touch any active component folder (note: kOwnVersion starts with "ocr-own-"
+        // and kFormulaVersion starts with "formula-").
+        if (name.compare(QString(kVersion), Qt::CaseInsensitive) == 0
+            || name.compare(QString(kPreciseVersion), Qt::CaseInsensitive) == 0
+            || name.compare(QString(kOwnVersion), Qt::CaseInsensitive) == 0
+            || name.compare(QString(kFormulaVersion), Qt::CaseInsensitive) == 0) {
+            continue;
+        }
+        bool stale = false;
+        if (ocrFree) {
+            if (name.contains(u".previous-"_s, Qt::CaseInsensitive)
+                || name.startsWith(u"ocr-install-"_s, Qt::CaseInsensitive)
+                || name.startsWith(u"ppocr-"_s, Qt::CaseInsensitive)) {
+                stale = true;
+            }
+        }
+        if (!stale && modelFree) {
+            if (name.startsWith(u"ocr-model-"_s, Qt::CaseInsensitive)
+                || name.startsWith(u"ocr-own-"_s, Qt::CaseInsensitive)) {
+                stale = true;
+            }
+        }
+        if (!stale && formulaFree) {
+            if (name.startsWith(u"formula-"_s, Qt::CaseInsensitive)
+                && !QFileInfo(path + u"/.ready"_s).isFile()) {
+                stale = true;
+            }
+        }
+        if (stale && removeTreeWithoutFollowingLinks(path))
+            ++removed;
+    }
+    return removed;
 }
 
 Model preciseSpec()

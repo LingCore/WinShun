@@ -35,4 +35,9 @@ void copyPictureAsFile(QObject* context, const QImage& image, const QString& fol
 int dropOldCopies(const QString& folder, qint64 olderThanMs);
 inline constexpr qint64 kCopyKeptMs = 24LL * 60 * 60 * 1000; // writePictureCopy's "earlier days"
 
+// Stale raw-picture handoff files (*.wimg, *.wsproj) left in `out/` when an
+// earlier capture process or host exited mid-handoff. Files named "<activePid>-*"
+// (when activePid != 0), other file types, links, and subfolders are left alone.
+int sweepHandoffFiles(const QString& folder, quint64 activePid = 0);
+
 } // namespace ws::captureplugin

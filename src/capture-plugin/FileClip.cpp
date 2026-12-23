@@ -57,6 +57,26 @@ int dropOldCopies(const QString& folder, qint64 olderThanMs)
     return gone;
 }
 
+int sweepHandoffFiles(const QString& folder, quint64 activePid)
+{
+    const QDir dir(folder);
+    if (folder.isEmpty() || !dir.exists())
+        return 0;
+    const QString keepPrefix = activePid != 0 ? QString::number(activePid) + u'-' : QString();
+    int gone = 0;
+    for (const QFileInfo& info : dir.entryInfoList(QDir::Files | QDir::NoSymLinks | QDir::NoDotAndDotDot)) {
+        const QString suffix = info.suffix();
+        if (suffix.compare(u"wimg"_s, Qt::CaseInsensitive) != 0
+            && suffix.compare(u"wsproj"_s, Qt::CaseInsensitive) != 0)
+            continue;
+        if (!keepPrefix.isEmpty() && info.fileName().startsWith(keepPrefix))
+            continue;
+        if (QFile::remove(info.absoluteFilePath()))
+            ++gone;
+    }
+    return gone;
+}
+
 QString stageFileCopy(const QString& sourceFile, const QString& folder)
 {
     const QFileInfo info(sourceFile);

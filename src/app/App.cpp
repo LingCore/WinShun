@@ -541,6 +541,10 @@ bool App::start(const StartOptions& options)
     m_settingsProbe = options.settingsProbe;
     m_mcpPipe = options.mcpPipe;
     ocr::setComponentsRoot(Settings::dataDir() + u"/components"_s);
+    if (QThreadPool* global = QThreadPool::globalInstance()) {
+        const QString root = ocr::componentsRoot();
+        global->start([root] { ocr::sweepLeftovers(root); });
+    }
     const bool firstRun = !Settings::exists();
     // Updated from a version without the clipboard history: tell about it once.
     const bool clipboardIsNew = !firstRun && !Settings::hasClipboardSettings();

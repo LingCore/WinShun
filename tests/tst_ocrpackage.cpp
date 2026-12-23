@@ -11,6 +11,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QGuiApplication>
+#include <QLockFile>
 #include <QMutex>
 #include <QMutexLocker>
 #include <QPainter>
@@ -322,6 +323,72 @@ private slots:
 
         QCOMPARE(ws::ocr::install(bytes, root.path(), spec, cancelled), QString());
         QVERIFY(QFileInfo::exists(QDir(destination).filePath(u".ready"_s)));
+        QVERIFY(QDir(root.path()).entryList({u"*.previous-*"_s}, QDir::Dirs | QDir::NoDotAndDotDot).isEmpty());
+    }
+
+    void sweepLeftoversCleansStaleAndObsoleteComponentFolders()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QDir dir(root.path());
+        const auto touch = [&](const QString& relative) {
+            const QString path = dir.filePath(relative);
+            QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()));
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QCOMPARE(f.write("data"), 4);
+        };
+
+        // Current valid components and unrelated user folder must stay.
+        touch(QString(ws::ocr::kVersion) + u"/.ready"_s);
+        touch(QString(ws::ocr::kPreciseVersion) + u"/.ready"_s);
+        touch(QString(ws::ocr::kOwnVersion) + u"/.ready"_s);
+        touch(QString(ws::ocr::kFormulaVersion) + u"/.ready"_s);
+        touch(u"custom-user-folder/notes.txt"_s);
+
+        // Stale backups, interrupted staging dirs, and obsolete ppocr version should go.
+        touch(QString(ws::ocr::kVersion) + u".previous-1111/onnxruntime.dll"_s);
+        touch(u"ocr-install-abc123/onnxruntime.dll"_s);
+        touch(u"ocr-model-def456/model.onnx"_s);
+        touch(u"ocr-own-ghi789/model.onnx"_s);
+        touch(u"formula-jkl012/encoder_model.onnx"_s);
+        touch(u"ppocr-v5-ort1.20.0-x64/.ready"_s);
+
+        // A lock held for an in-progress install protects its own staging folders.
+        {
+            QLockFile formulaLock(dir.filePath(u"formula-install.lock"_s));
+            QVERIFY(formulaLock.tryLock(0));
+            const int removed = ws::ocr::sweepLeftovers(root.path());
+            QCOMPARE(removed, 5);
+            QVERIFY(QFileInfo::exists(dir.filePath(u"formula-jkl012"_s)));
+        }
+
+        // Once unlocked, the interrupted formula staging dir is swept too.
+        QCOMPARE(ws::ocr::sweepLeftovers(root.path()), 1);
+        QVERIFY(!QFileInfo::exists(dir.filePath(u"formula-jkl012"_s)));
+
+        // Valid components and unrelated folders remain intact.
+        QVERIFY(QFileInfo::exists(dir.filePath(QString(ws::ocr::kVersion) + u"/.ready"_s)));
+        QVERIFY(QFileInfo::exists(dir.filePath(QString(ws::ocr::kPreciseVersion) + u"/.ready"_s)));
+        QVERIFY(QFileInfo::exists(dir.filePath(QString(ws::ocr::kOwnVersion) + u"/.ready"_s)));
+        QVERIFY(QFileInfo::exists(dir.filePath(QString(ws::ocr::kFormulaVersion) + u"/.ready"_s)));
+        QVERIFY(QFileInfo::exists(dir.filePath(u"custom-user-folder/notes.txt"_s)));
+
+        // A junction named like a stale folder is never followed or deleted.
+        QTemporaryDir outside;
+        QVERIFY(outside.isValid());
+        MadeLinks links;
+        const QString precious = outside.filePath(u"keep.txt"_s);
+        {
+            QFile f(precious);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QCOMPARE(f.write("keep"), 4);
+        }
+        const QString link = dir.filePath(u"ppocr-v4-link"_s);
+        links << link;
+        QVERIFY(makeJunction(link, outside.path()));
+        QCOMPARE(ws::ocr::sweepLeftovers(root.path()), 0);
+        QVERIFY(QFileInfo::exists(precious));
     }
 
     void formulaInstallRetriesAfterDirectoryUse()

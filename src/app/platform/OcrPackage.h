@@ -34,6 +34,9 @@ quint32 renameComponentFolder(const QString& source, const QString& destination,
 // Extracts only pinned files; verifies every size and hash before publishing.
 // A failed or cancelled operation leaves the previous installed copy intact.
 QString install(const QByteArray& archive, const QString& root, const Package& package, const std::atomic_bool& cancelled);
+// Removes leftover .previous-* backups, interrupted staging folders, and obsolete
+// ppocr-* runtime folders under `root` without following links or touching locked installs.
+int sweepLeftovers(const QString& root);
 
 // The larger reading model (OcrFiles: ocr::preciseModel), one file fetched
 // from where RapidOCR publishes it and taken only with this size and hash.

@@ -1562,6 +1562,30 @@ private slots:
         QVERIFY(QFile::remove(cachePng));
         QVERIFY(QFileInfo(staged).isFile());
         QCOMPARE(QImageReader(staged).size(), m_image.size());
+
+        // Stale handoff files in out/ (.wimg / .wsproj) from earlier processes are swept;
+        // the current process's files, unrelated files, and subfolders stay.
+        const QString outDir = dir.filePath(u"out"_s);
+        QVERIFY(QDir().mkpath(outDir + u"/nested"_s));
+        const auto writeFile = [](const QString& path) {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QCOMPARE(f.write("raw"), 3);
+        };
+        writeFile(outDir + u"/100-0.wimg"_s);
+        writeFile(outDir + u"/100-0.wsproj"_s);
+        writeFile(outDir + u"/200-1.wimg"_s);
+        writeFile(outDir + u"/200-1.wsproj"_s);
+        writeFile(outDir + u"/keep.png"_s);
+        writeFile(outDir + u"/nested/100-0.wimg"_s);
+        QCOMPARE(sweepHandoffFiles(outDir, 200), 2);
+        QVERIFY(!QFileInfo::exists(outDir + u"/100-0.wimg"_s));
+        QVERIFY(!QFileInfo::exists(outDir + u"/100-0.wsproj"_s));
+        QVERIFY(QFileInfo::exists(outDir + u"/200-1.wimg"_s));
+        QVERIFY(QFileInfo::exists(outDir + u"/200-1.wsproj"_s));
+        QVERIFY(QFileInfo::exists(outDir + u"/keep.png"_s));
+        QVERIFY(QFileInfo::exists(outDir + u"/nested/100-0.wimg"_s));
+        QCOMPARE(sweepHandoffFiles(dir.filePath(u"never-made-out"_s), 200), 0);
     }
 
     // #786 #15: ClipboardWatcher::readPlainText reads CF_UNICODETEXT off the GUI thread and preserves \r\n.

@@ -1038,11 +1038,21 @@ void App::exportDiagnostics(std::function<void(const QString&)> done)
             // PrintScreenKeyForSnippingEnabled: anything but 0 is the Snipping Tool's.
             {u"print_screen_snipping"_s, printscreen::encode(printscreen::read())}};
     }
+    const QString appDir = QDir::toNativeSeparators(QCoreApplication::applicationDirPath());
     const QString dataFolder = Settings::dataDir();
+    const QString indexFolder = m_indexDir.isEmpty() ? m_settings.indexDir() : m_indexDir;
+    const bool portable = !Settings::portableFolder().isEmpty();
+    const auto kind = update::installKind(appDir, portable);
+    const QString installKind = kind == update::Kind::Portable    ? u"portable"_s
+                              : kind == update::Kind::AllUsers    ? u"all-users"_s
+                              : kind == update::Kind::CurrentUser ? u"current-user"_s
+                              : kind == update::Kind::Scoop       ? u"scoop"_s
+                                                                  : u"other"_s;
     const QString serviceFolder = QDir(QString::fromStdWString(win32::expandEnvironment(L"%ProgramData%")))
                                       .filePath(u"WinShun"_s);
     m_diagnosticsExporting = true;
-    m_diagnosticsExport = std::jthread([this, log, context = std::move(context), index, dataFolder, serviceFolder,
+    m_diagnosticsExport = std::jthread([this, log, context = std::move(context), index, appDir, dataFolder, indexFolder,
+                                           portable, installKind, serviceFolder,
                                            launcherPages = m_launcherPages, clipPages = m_clipPages, barPages = m_barPages,
                                            done = std::move(done)]() mutable {
         diagnostics::Exported exported;
@@ -1133,6 +1143,8 @@ void App::exportDiagnostics(std::function<void(const QString&)> done)
             context[u"autostart"_s] = autostart::diagnosticStatus();
             // Office / PDF preview handlers registered on this PC and recent failures (GitHub #764).
             context[u"preview"_s] = FilePreview::diagnosticStatus();
+            // Disk usage by WinShun's own categories (bytes only, no paths or filenames).
+            context[u"storage"_s] = diagnostics::storageSummary(appDir, dataFolder, indexFolder, portable, installKind);
             exported = diagnostics::exportArchive(*log, dataFolder, serviceFolder, std::move(context));
         } catch (...) {
             qWarning("WinShun: diagnostics export threw an unexpected exception");
