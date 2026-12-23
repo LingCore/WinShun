@@ -334,6 +334,32 @@ private slots:
         editor.clearSlot(appTrig, u"chrome.exe"_s);
         QVERIFY(editor.modifierWheelSlots(u"chrome.exe"_s).isEmpty());
     }
+
+    void actionNoteShowsRunFlagsAndHidesMouseNoteOnCorners()
+    {
+        using ws::gestureseditor::RulesModel;
+        RulesModel model;
+        const auto addRule = [&](const char* on, gestures::Action action) {
+            gestures::Rule r;
+            r.on = on;
+            r.action = std::move(action);
+            return model.add(std::move(r), false);
+        };
+        const int hiddenRow = addRule("L", gestures::runAction(L"backup.bat", true, false));
+        const int adminRow = addRule("R", gestures::runAction(L"backup.bat", false, true));
+        const int bothRow = addRule("U", gestures::runAction(L"backup.bat", true, true));
+        const int gestureMouseRow = addRule("D", gestures::builtinAction(gestures::Builtin::LeftClick));
+        const int cornerMouseRow = addRule("corner:tl", gestures::builtinAction(gestures::Builtin::LeftClick));
+
+        const auto noteOf = [&](int row) {
+            return model.data(model.index(row), RulesModel::ActionNoteRole).toString();
+        };
+        QCOMPARE(noteOf(hiddenRow), u"不显示窗口"_s);
+        QCOMPARE(noteOf(adminRow), u"管理员身份"_s);
+        QCOMPARE(noteOf(bothRow), u"不显示窗口，管理员身份"_s);
+        QCOMPARE(noteOf(gestureMouseRow), u"在起笔的地方"_s);
+        QCOMPARE(noteOf(cornerMouseRow), QString());
+    }
 };
 
 QTEST_MAIN(GesturePadTest)
