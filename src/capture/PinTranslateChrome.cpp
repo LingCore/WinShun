@@ -557,6 +557,7 @@ void PinTranslateBar::hide()
     m_trackingLeave = false;
     if (m_hwnd && ::IsWindowVisible(m_hwnd))
         ::ShowWindow(m_hwnd, SW_HIDE);
+    releaseSurface(); // free DIB memory immediately while hidden
 }
 
 bool PinTranslateBar::visible() const
@@ -1007,6 +1008,7 @@ void PinTranslateTip::hide()
     m_alpha = 0;
     if (m_hwnd && ::IsWindowVisible(m_hwnd))
         ::ShowWindow(m_hwnd, SW_HIDE);
+    releaseSurface(); // free DIB memory immediately while hidden
 }
 
 bool PinTranslateTip::visible() const

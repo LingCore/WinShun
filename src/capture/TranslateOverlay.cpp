@@ -152,17 +152,15 @@ int roomBelow(const QImage& image, const QRect& area, QRgb paper, const QList<Te
     return std::max(0, y - 1 - area.bottom() - 2);
 }
 
-// Fast frosted-glass blur of `source` inside `srcRect`: downscaling 4x and
-// upscaling smoothly gives a clean Gaussian-like blur in <0.1 ms on CPU.
-QImage frostedBlur(const QImage& source, const QRect& srcRect)
+// Pre-computes a tiny 1/6-scale blurred patch (~1 KB per block) so painting a
+// frosted card at any zoom needs zero per-frame source copies or double-scales.
+QImage frostedBlurPatch(const QImage& source, const QRect& srcRect)
 {
     const QRect clamped = srcRect.intersected(source.rect());
     if (clamped.isEmpty())
         return {};
-    const QImage patch = source.copy(clamped);
     const QSize small(std::max(2, clamped.width() / 6), std::max(2, clamped.height() / 6));
-    return patch.scaled(small, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
-        .scaled(clamped.size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    return source.copy(clamped).scaled(small, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
 }
 
 } // namespace
@@ -620,6 +618,7 @@ TranslatedLayout buildTranslatedLayout(const QImage& source, const QList<TextBlo
             const int padX = std::clamp(static_cast<int>(std::lround(block.lineHeight * 0.25)), 4, 10);
             const int padY = std::clamp(static_cast<int>(std::lround(block.lineHeight * 0.14)), 2, 6);
             tb.cover = tb.cover.united(area.adjusted(-padX, -padY, padX, padY)).intersected(from.rect());
+            tb.blurred = frostedBlurPatch(from, tb.cover);
         } else {
             tb.cover = tb.cover.united(area.adjusted(-1, -1, 1, 1)).intersected(from.rect());
         }
@@ -686,8 +685,11 @@ void paintTranslatedLayout(QPainter& painter, const QImage& source, const Transl
             path.addRoundedRect(dstCover, radius, radius);
             painter.save();
             painter.setClipPath(path, Qt::IntersectClip);
-            if (!source.isNull()) {
-                const QImage blurred = frostedBlur(source, b.cover);
+            painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+            if (!b.blurred.isNull()) {
+                painter.drawImage(dstCover, b.blurred);
+            } else if (!source.isNull()) {
+                const QImage blurred = frostedBlurPatch(source, b.cover);
                 if (!blurred.isNull())
                     painter.drawImage(dstCover, blurred);
             }

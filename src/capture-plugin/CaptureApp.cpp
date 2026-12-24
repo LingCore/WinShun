@@ -851,10 +851,11 @@ void CaptureApp::apply()
         callbacks.closeCaptureSurface = [this] { m_protocol.tool(u"capture_surface_close"_s, {}); };
         callbacks.ocr = [this](const QImage& image, double dpr, const QRect& where) { ocrPressed(image, dpr, where); };
         callbacks.formula = [this](const QImage& image, const QRect& where) { showFormula(image, where); };
-        callbacks.ocrThen = [this](const QImage& image, double dpr, const QRect& where, capture::CaptureSession::Action then) {
+        callbacks.ocrThen = [this](const QImage& image, double dpr, const QRect& where, capture::CaptureSession::Action then,
+                                const capture::Capture::Callbacks::Read& read) {
             using Action = capture::CaptureSession::Action;
             if (then == Action::OcrTranslate) {
-                translateInPlace(image, dpr, where);
+                translateInPlace(image, dpr, where, read);
                 return;
             }
             if (then == Action::OcrTable) {
@@ -2007,10 +2008,11 @@ void CaptureApp::closeCollage(bool destroy)
     }
 }
 
-void CaptureApp::translateInPlace(const QImage& image, double dpr, const QRect& where)
+void CaptureApp::translateInPlace(const QImage& image, double dpr, const QRect& where,
+    const std::optional<QList<capture::RedactLine>>& prescanned)
 {
     if (capture::PinWindow* pin = capture::CaptureOcr::available() ? pins().pin(image, where.topLeft()) : nullptr)
-        translatePin(pin, true);
+        translatePin(pin, true, {}, prescanned);
     else
         showCaptureOcr(image, dpr, where, nullptr, true);
 }
@@ -2040,7 +2042,8 @@ QStringList splitTranslationLines(const QString& text, qsizetype expected)
 
 } // namespace
 
-void CaptureApp::translatePin(capture::PinWindow* pin, bool own, const QString& target)
+void CaptureApp::translatePin(capture::PinWindow* pin, bool own, const QString& target,
+    const std::optional<QList<capture::RedactLine>>& prescanned)
 {
     Q_UNUSED(own);
     const QImage image = pin->readableOriginal(); // original on a page, even when re-translating into another language
@@ -2063,11 +2066,27 @@ void CaptureApp::translatePin(capture::PinWindow* pin, bool own, const QString& 
 
     const QString normTarget = target.trimmed().toLower() == u"auto"_s ? QString() : target.trimmed().toLower();
 
-    // Already scanned on this pin: reuse cached OCR blocks directly (ZERO re-OCR!).
+    // 1) Already scanned on this pin: reuse cached OCR blocks directly (0 ms OCR).
     if (!pin->translateBlocks().isEmpty()) {
         const QList<capture::TextBlock> cached = pin->translateBlocks();
         pin->setTranslating(tr("正在翻译…"), normTarget);
         translatePinBlocks(pin, ticket, revision, image, cached, normTarget);
+        return;
+    }
+
+    // 2) Prescanned lines from Capture's smartPrescan or PinWindow's background auto-OCR (0 ms OCR!).
+    const std::optional<QList<capture::RedactLine>> knownLines = prescanned
+        ? prescanned
+        : (pin->hasRecognizedLines() && !pin->translationShown() ? std::optional<QList<capture::RedactLine>>(pin->recognizedLines())
+                                                                  : std::nullopt);
+    if (knownLines) {
+        const QList<capture::TextBlock> blocks = capture::ocrBlocks(*knownLines);
+        if (blocks.isEmpty()) {
+            pin->setTranslationError(tr("图片里没有找到文字"), tr("重试"), false, revision);
+            return;
+        }
+        pin->setTranslationPending(*knownLines, blocks, normTarget, tr("正在翻译…"), revision);
+        translatePinBlocks(pin, ticket, revision, image, blocks, normTarget);
         return;
     }
 

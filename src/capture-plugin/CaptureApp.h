@@ -129,10 +129,13 @@ private:
     void closeCollage(bool destroy = false);
     // 截图翻译 (GitHub #191): a pin where the picture was taken, its words
     // translated in place once the translation is back (TranslateOverlay).
-    void translateInPlace(const QImage& image, double dpr, const QRect& where);
+    // Reuses `prescanned` lines from Capture's smartPrescan when available (0 ms OCR).
+    void translateInPlace(const QImage& image, double dpr, const QRect& where,
+        const std::optional<QList<capture::RedactLine>>& prescanned = std::nullopt);
     // The same on a pin that is there (its menu's 翻译 / target switch / retry).
-    // Reuses cached OCR blocks on the pin when already scanned.
-    void translatePin(capture::PinWindow* pin, bool own, const QString& target = {});
+    // Reuses cached OCR blocks or already-recognized pin lines when available.
+    void translatePin(capture::PinWindow* pin, bool own, const QString& target = {},
+        const std::optional<QList<capture::RedactLine>>& prescanned = std::nullopt);
     void translatePinBlocks(capture::PinWindow* pin, int ticket, int revision, const QImage& image,
         const QList<capture::TextBlock>& blocks, const QString& target);
     // Bubble: 识别屏幕文字's, copied and said in the card by the region.

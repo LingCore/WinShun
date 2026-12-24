@@ -2868,6 +2868,75 @@ bank,[bæŋk],"n. a financial institution\nn. land beside a river","n. 银行\n[
         plugin.send("shutdown", Json::Object {}, 99);
         QVERIFY(QTest::qWaitFor([&] { return plugin.process.state() == QProcess::NotRunning; }));
     }
+
+    // Concurrent command queries (e.g. screenshot translation batches / per-block fallback)
+    // must not cancel each other, and repeated identical command queries hit the LRU cache.
+    void concurrentCommandQueriesAndCache()
+    {
+        int requests = 0;
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QObject::connect(&server, &QTcpServer::newConnection, &server, [&] {
+            while (QTcpSocket* socket = server.nextPendingConnection()) {
+                auto buf = std::make_shared<QByteArray>();
+                QObject::connect(socket, &QTcpSocket::readyRead, socket, [socket, buf, &requests] {
+                    buf->append(socket->readAll());
+                    const int sep = buf->indexOf("\r\n\r\n");
+                    if (sep < 0)
+                        return;
+                    const QByteArray raw = *buf;
+                    const int clPos = raw.toLower().indexOf("content-length:");
+                    int need = 0;
+                    if (clPos >= 0 && clPos < sep) {
+                        const int end = raw.indexOf("\r\n", clPos);
+                        need = raw.mid(clPos + 15, end - clPos - 15).trimmed().toInt();
+                    }
+                    if (raw.size() - (sep + 4) < need)
+                        return;
+                    const QByteArray reqBody = raw.mid(sep + 4, need);
+                    ++requests;
+                    const QByteArray answer = reqBody.contains("alpha") ? QByteArray("阿尔法") : QByteArray("贝塔");
+                    const QByteArray body = "{\"choices\":[{\"message\":{\"content\":\"" + answer + "\"}}]}";
+                    // Delay replies slightly so two concurrent command requests genuinely overlap in flight.
+                    QTimer::singleShot(120, socket, [socket, body] {
+                        socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: "
+                            + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                        socket->disconnectFromHost();
+                    });
+                });
+            }
+        });
+
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        Runner plugin;
+        QVERIFY(plugin.process.waitForStarted(3000));
+        const std::string endpoint = "http://127.0.0.1:" + std::to_string(server.serverPort()) + "/v1";
+        plugin.send("initialize", Json::Object {
+            {"dataDir", data.path().toStdString()},
+            {"locale", "zh"},
+            {"settings", Json::Object {{"provider", "openai"}, {"endpoint", endpoint}, {"model", "mock"}}},
+        }, 1);
+        QVERIFY(plugin.answered(1));
+
+        // Fire two command queries back-to-back without waiting for the first to finish.
+        plugin.send("query", Json::Object {{"queryId", 20}, {"command", "tr"}, {"source", "command"}, {"text", "alpha"}}, 2);
+        plugin.send("query", Json::Object {{"queryId", 21}, {"command", "tr"}, {"source", "command"}, {"text", "beta"}}, 3);
+        QVERIFY(plugin.answered(2, 5000));
+        QVERIFY(plugin.answered(3, 5000));
+        QCOMPARE(QString::fromStdString(plugin.item(2, 0)["copy"].toString()), u"阿尔法"_s);
+        QCOMPARE(QString::fromStdString(plugin.item(3, 0)["copy"].toString()), u"贝塔"_s);
+        QCOMPARE(requests, 2);
+
+        // Repeat the exact same query: served immediately from the command LRU cache (0 extra HTTP calls).
+        plugin.send("query", Json::Object {{"queryId", 22}, {"command", "tr"}, {"source", "command"}, {"text", "alpha"}}, 4);
+        QVERIFY(plugin.answered(4, 3000));
+        QCOMPARE(QString::fromStdString(plugin.item(4, 0)["copy"].toString()), u"阿尔法"_s);
+        QCOMPARE(requests, 2);
+
+        plugin.send("shutdown", Json::Object {}, 99);
+        QVERIFY(QTest::qWaitFor([&] { return plugin.process.state() == QProcess::NotRunning; }));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestTranslate)

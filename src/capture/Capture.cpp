@@ -2186,10 +2186,10 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
         if (quickPurpose == QuickPurpose::Translate) {
             // 截图翻译 (#356): what the toolbar's 翻译 does, without the toolbar.
             if (m_callbacks.ocrThen)
-                m_callbacks.ocrThen(picture, dpr, where, CaptureSession::Action::OcrTranslate);
+                m_callbacks.ocrThen(picture, dpr, where, CaptureSession::Action::OcrTranslate, {});
         } else if (quickPurpose == QuickPurpose::ReadTable) {
             if (m_callbacks.ocrThen)
-                m_callbacks.ocrThen(picture, dpr, where, CaptureSession::Action::OcrTable);
+                m_callbacks.ocrThen(picture, dpr, where, CaptureSession::Action::OcrTable, {});
         } else if (m_callbacks.readText) {
             m_callbacks.readText(picture, dpr, where);
         }
@@ -2247,7 +2247,7 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
     case CaptureSession::Action::OcrTranslate:
     case CaptureSession::Action::OcrTable:
         if (m_callbacks.ocrThen)
-            m_callbacks.ocrThen(picture, dpr, QRect(origin, picture.size()), action);
+            m_callbacks.ocrThen(picture, dpr, QRect(origin, picture.size()), action, read);
         break;
     case CaptureSession::Action::Formula:
         if (m_callbacks.formula)

@@ -26,7 +26,8 @@ constexpr UINT_PTR kTranslateTipTimer = 3;
 constexpr UINT_PTR kShimmerTimer = 4;
 constexpr UINT kTranslateBarGraceMs = 420;
 constexpr UINT kTranslateTipDelayMs = 260;
-constexpr UINT kShimmerTickMs = 50;
+constexpr UINT kShimmerTickMs = 80;
+constexpr UINT kShimmerLargeTickMs = 120;
 constexpr qint64 kHintHoldMs = 900; // the zoom or opacity stays this long after the last notch ...
 constexpr qint64 kNoteHoldMs = 1800; // status notes (Tab 看原文, 没有找到文字) float outside and stay readable
 constexpr qint64 kHintFadeMs = 240; // ... then fades out in this
@@ -264,6 +265,8 @@ QSize PinWindow::fullSize() const
 
 QImage PinWindow::image() const
 {
+    if (!m_translateLayout.isEmpty() && m_translationShown)
+        return translatedImage();
     if (!m_image.isNull())
         return m_image;
     if (m_png.isEmpty())
@@ -272,6 +275,33 @@ QImage PinWindow::image() const
     if (!decoded.loadFromData(m_png, "PNG"))
         return {};
     return pinPixels(decoded);
+}
+
+QImage PinWindow::originalImage() const
+{
+    if (!m_translateLayout.isEmpty()) {
+        if (!m_image.isNull())
+            return m_image;
+        if (m_png.isEmpty())
+            return {};
+        QImage decoded;
+        return decoded.loadFromData(m_png, "PNG") ? pinPixels(decoded) : QImage();
+    }
+    return m_translationShown && !m_other.isNull() ? m_other : image();
+}
+
+QImage PinWindow::translatedImage() const
+{
+    if (!m_translateLayout.isEmpty()) {
+        if (m_bakedTranslation.isNull()) {
+            const QImage orig = originalImage();
+            if (!orig.isNull())
+                m_bakedTranslation = renderTranslatedLayout(
+                    orig.format() == QImage::Format_RGB32 ? orig : pinOnPage(orig), m_translateLayout);
+        }
+        return m_bakedTranslation;
+    }
+    return m_other.isNull() ? QImage() : m_translationShown ? image() : m_other;
 }
 
 QImage PinWindow::readableImage() const
@@ -503,6 +533,8 @@ void PinWindow::releasePixels()
     m_bits = nullptr;
     m_dibSize = {};
     m_image = {};
+    m_other = {};
+    m_bakedTranslation = {};
     m_scaled = {};
     m_thumb = {};
     m_png = {};
@@ -1092,10 +1124,12 @@ void PinWindow::syncShimmerTimer()
 {
     if (!m_hwnd)
         return;
-    if (m_form == PinForm::Full && visibleNow() && m_translationShown && m_translateLayout.hasPending())
-        ::SetTimer(m_hwnd, kShimmerTimer, kShimmerTickMs, nullptr);
-    else
+    if (m_form == PinForm::Full && visibleNow() && m_translationShown && m_translateLayout.hasPending()) {
+        const qint64 pixels = static_cast<qint64>(m_imageSize.width()) * m_imageSize.height();
+        ::SetTimer(m_hwnd, kShimmerTimer, pixels > 1'500'000 ? kShimmerLargeTickMs : kShimmerTickMs, nullptr);
+    } else {
         ::KillTimer(m_hwnd, kShimmerTimer);
+    }
 }
 
 void PinWindow::shimmerTick()
@@ -1339,30 +1373,27 @@ bool PinWindow::setTranslationLayout(const TranslatedLayout& layout, const QStri
     m_autoScan = false;
     resetTextInteraction();
 
-    const QImage orig = originalImage();
-    const QImage baked = renderTranslatedLayout(orig.format() == QImage::Format_RGB32 ? orig : pinOnPage(orig), layout);
-    if (baked.isNull())
-        return false;
-
-    if (m_other.isNull()) {
+    // Keep only ONE full bitmap (m_image = original); m_bakedTranslation is
+    // rasterized lazily on copy/save/PinKeep instead of duplicating 8–33 MB per pin.
+    if (!m_other.isNull()) {
+        if (m_translationShown) {
+            std::swap(m_image, m_other);
+            std::swap(m_lines, m_otherLines);
+            std::swap(m_readState, m_otherReadState);
+        }
+        m_other = {};
+    }
+    const bool enteringTranslation = m_translateLayout.isEmpty() || !m_translationShown;
+    if (enteringTranslation && m_otherReadState == ReadState::Unread && m_readState == ReadState::Ready) {
         m_otherLines = std::move(m_lines);
         m_otherReadState = m_readState;
-        m_other = std::exchange(m_image, baked);
-        m_translationShown = true;
-    } else if (m_translationShown) {
-        m_image = baked;
-    } else {
-        // User explicitly switched target language or finished translating: show translated side.
-        std::swap(m_image, m_other);
-        std::swap(m_lines, m_otherLines);
-        std::swap(m_readState, m_otherReadState);
-        m_image = baked;
-        m_translationShown = true;
     }
 
+    m_translationShown = true;
     m_translateActive = true;
     m_translateTarget = targetCode;
     m_translateLayout = layout;
+    m_bakedTranslation = {};
     m_translatedWords = layout.allTranslatedText();
     // Populate selectable text directly from the vector layout: ZERO PaddleOCR re-run!
     m_lines = layout.selectableLines();
@@ -1422,7 +1453,7 @@ QString PinWindow::blockTranslationAt(QPoint screenPoint) const
 
 void PinWindow::showOtherSide()
 {
-    if (!m_hwnd || m_form != PinForm::Full || m_image.isNull() || m_other.isNull())
+    if (!m_hwnd || m_form != PinForm::Full || m_image.isNull() || !hasOtherSide())
         return;
     cancelPendingScan();
     if (m_readState == ReadState::Reading)
@@ -1432,7 +1463,8 @@ void PinWindow::showOtherSide()
     resetTextInteraction();
     if (!m_hintStays && m_hintAlpha > 0)
         clearHint(); // dismiss a stale "Tab 看原文" pill once the user has already flipped
-    std::swap(m_image, m_other);
+    if (!m_other.isNull())
+        std::swap(m_image, m_other);
     std::swap(m_lines, m_otherLines);
     std::swap(m_readState, m_otherReadState);
     m_translationShown = !m_translationShown;
@@ -1450,6 +1482,7 @@ void PinWindow::forgetOtherSide()
 {
     ++m_revision;
     m_other = {};
+    m_bakedTranslation = {};
     m_otherLines.clear();
     m_otherReadState = ReadState::Unread;
     m_translatedWords.clear();
@@ -1597,6 +1630,8 @@ void PinWindow::rotate(bool clockwise)
 {
     if (!m_hwnd || m_form != PinForm::Full || m_image.isNull())
         return;
+    if (!m_translateLayout.isEmpty() && m_translationShown)
+        m_image = translatedImage();
     invalidateLines();
     const QRect before = pictureRect();
     const QImage::Format format = m_image.format();
@@ -1624,6 +1659,8 @@ void PinWindow::flip(bool horizontal)
 {
     if (!m_hwnd || m_form != PinForm::Full || m_image.isNull())
         return;
+    if (!m_translateLayout.isEmpty() && m_translationShown)
+        m_image = translatedImage();
     invalidateLines();
     m_image = flippedImage(m_image, horizontal);
     m_scaled = {};
@@ -1658,20 +1695,22 @@ void PinWindow::collapse(PinForm to)
     QImage thumb;
     // A see-through picture's thumbnail on a checker: opaque, something to click.
     const int checker = std::max(2, static_cast<int>(std::lround(4 * dpr())));
+    const QImage thumbSrc = (!m_translateLayout.isEmpty() && m_translationShown) ? translatedImage() : m_image;
     if (to == PinForm::Tile) {
         const QSize size = tileThumbSize(m_imageSize, dpr());
-        thumb = pinOnChecker(m_image.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation), checker)
+        thumb = pinOnChecker(thumbSrc.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation), checker)
                     .convertToFormat(QImage::Format_RGB32);
         tab = tileRect(before.topLeft(), size, work);
     } else {
         const QSize size = edgeTabSize(dpr());
-        const QImage fitted = m_image.scaled(size, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+        const QImage fitted = thumbSrc.scaled(size, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
         thumb = pinOnChecker(
             fitted.copy((fitted.width() - size.width()) / 2, (fitted.height() - size.height()) / 2, size.width(), size.height()),
             checker)
                     .convertToFormat(QImage::Format_RGB32);
         tab = edgeTabRect(before.center().x(), size, work, m_host.takenTabs ? m_host.takenTabs(this) : std::vector<QRect> {});
     }
+    m_bakedTranslation = {}; // drop any lazy translation bitmap on collapse to save RAM
     m_savedOrigin = m_origin;
     m_savedZoom = m_zoom;
     m_savedScroll = m_scroll;

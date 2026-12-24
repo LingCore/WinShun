@@ -106,6 +106,7 @@ struct TranslatedBlock {
     bool wraps = false;
     bool truncated = false; // true when elided or vertically clipped (hover tooltip shows all)
     bool pending = false; // true while waiting for translation (draws skeleton shimmer)
+    QImage blurred; // tiny 1/6-scale pre-blurred patch for frosted cards (~1 KB; 0 per-frame copy/scale)
     friend bool operator==(const TranslatedBlock&, const TranslatedBlock&) = default;
 };
 

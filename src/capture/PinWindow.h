@@ -228,7 +228,7 @@ public:
         int revision);
     void setTranslationError(const QString& message, const QString& actionLabel, bool isSetup, int revision);
     int revision() const { return m_revision; }
-    bool hasOtherSide() const { return !m_other.isNull(); }
+    bool hasOtherSide() const { return !m_other.isNull() || !m_translateLayout.isEmpty(); }
     bool translationShown() const { return m_translationShown; }
     bool translateActive() const { return m_translateActive; }
     const QList<TextBlock>& translateBlocks() const { return m_translateBlocks; }
@@ -237,10 +237,12 @@ public:
     // Translated text of the block under `screenPoint` (physical), or empty.
     QString blockTranslationAt(QPoint screenPoint) const;
     // The picture as it was taken, whichever side shows: what its words are read from.
-    QImage originalImage() const { return m_translationShown && !m_other.isNull() ? m_other : image(); }
+    QImage originalImage() const;
     QImage readableOriginal() const { return pinOnPage(originalImage()); }
     // Its translation, whichever side shows; null: it has one side.
-    QImage translatedImage() const { return m_other.isNull() ? QImage() : m_translationShown ? image() : m_other; }
+    // For live vector layouts, rendered lazily on demand so normal display keeps
+    // only one full bitmap in memory instead of two.
+    QImage translatedImage() const;
     const QString& translatedWords() const { return m_translatedWords; }
     void showOtherSide();
     // A word in the floating status pill beside the picture; `stay`: until the next one (正在翻译…), else for a moment.
@@ -303,6 +305,7 @@ public:
     // Supplies already-known lines (copied-text card layout or capture prescan) without re-running OCR.
     void setRecognizedLines(QList<RedactLine> lines, bool announce = false);
     bool hasRecognizedLines() const { return m_readState == ReadState::Ready; }
+    const QList<RedactLine>& recognizedLines() const { return m_lines; }
     int recognizedLineCount() const { return static_cast<int>(m_lines.size()); }
     bool textMode() const { return m_textMode; }
     bool canPickText() const { return m_host.readLines != nullptr; }
@@ -449,7 +452,8 @@ private:
     bool m_groupHidden = false;
     bool m_putAway = false;
     QByteArray m_project;
-    QImage m_other; // the side not shown (the original under its translation, or the other way round); null: none
+    QImage m_other; // legacy/PinKeep other side bitmap; stays null for live vector translations (lazy m_bakedTranslation saves a full bitmap)
+    mutable QImage m_bakedTranslation; // lazily rasterized 1x translated image on copy/save/PinKeep/collapse
     QString m_translatedWords;
     bool m_translationShown = false;
     bool m_translateActive = false;

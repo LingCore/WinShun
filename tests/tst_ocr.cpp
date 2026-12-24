@@ -1341,6 +1341,8 @@ private slots:
         QVERIFY(!layout.hasPending());
         QCOMPARE(layout.blocks.size(), 3);
         QVERIFY(layout.blocks[0].frosted);
+        QVERIFY(!layout.blocks[0].blurred.isNull());
+        QVERIFY(layout.blocks[0].blurred.sizeInBytes() < 2048); // tiny pre-blurred patch (~1 KB)
         QCOMPARE(layout.blockAt(QPointF(60, 60)), 0);
         QCOMPARE(layout.blockAt(QPointF(620, 320)), -1);
 

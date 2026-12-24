@@ -123,9 +123,10 @@ public:
         std::function<void(const QImage&, double dpr, const QRect& where)> ocr;
         // 识别文字并复制 / 搜索 / 网页搜索 (the mouse buttons' choices): read, then go
         // on at once with `then` (OcrCopy, OcrSearch or OcrWeb) without the window;
-        // OcrTranslate: a pin with them translated in place (the app decides; the window when that cannot be).
+        // OcrTranslate: a pin with them translated in place (reusing `read` when
+        // smartPrescan already scanned the selection so OCR takes 0 ms).
         // Also what triggerOcr(OcrPurpose::Translate) (#356) hands over, as its picking ends.
-        std::function<void(const QImage&, double dpr, const QRect& where, CaptureSession::Action then)> ocrThen;
+        std::function<void(const QImage&, double dpr, const QRect& where, CaptureSession::Action then, const Read& read)> ocrThen;
         // 公式识别 (Shift+F): the picture and where it is on the screen (physical; the formula window goes beside it).
         std::function<void(const QImage&, const QRect& where)> formula;
         // 识别屏幕文字 (triggerOcr, #198): the region picked, to be read and its
