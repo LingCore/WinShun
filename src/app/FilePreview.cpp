@@ -2113,10 +2113,14 @@ QRect FilePreview::placeBeside(QSize wanted)
             std::max(280, qCeil(wanted.height() / screen->devicePixelRatio()) + kPad + kHeader));
         break;
     case Handler: want = QSize(900, tallest * 90 / 100); break;
-    case Pages: // as tall as they are, up to that: a single slide leaves no bare half of a window under it
+    case Pages: { // as tall as they are, up to that: a single slide leaves no bare half of a window under it
+        const int pageWidth = s_pdfThumbnails && m_pages.pageCount() > 1 && kPagesWidth >= kPdfThumbsMinWidth
+            ? kPagesWidth - kPdfThumbsRailWidth
+            : kPagesWidth;
         want = QSize(kPagesWidth,
-            std::max(320, kHeader + qCeil(m_pages.heightFor(kPagesWidth, screen->devicePixelRatio(), tallest * 90 / 100 - kHeader))));
+            std::max(320, kHeader + qCeil(m_pages.heightFor(pageWidth, screen->devicePixelRatio(), tallest * 90 / 100 - kHeader))));
         break;
+    }
     case Loading:
         if (m_window && m_window->isVisible())
             return m_window->geometry(); // stays as it is until it is known what comes
@@ -2245,9 +2249,13 @@ QRect FilePreview::placeCentred(QSize wanted)
     case Handler:
         want = QSize(1040, most.height());
         break;
-    case Pages: // as tall as they are, up to the most
-        want = QSize(kPagesWidthAlone, std::max(360, chrome + qCeil(m_pages.heightFor(kPagesWidthAlone, dpr, most.height() - chrome))));
+    case Pages: { // as tall as they are, up to the most
+        const int pageWidth = s_pdfThumbnails && m_pages.pageCount() > 1 && kPagesWidthAlone >= kPdfThumbsMinWidth
+            ? kPagesWidthAlone - kPdfThumbsRailWidth
+            : kPagesWidthAlone;
+        want = QSize(kPagesWidthAlone, std::max(360, chrome + qCeil(m_pages.heightFor(pageWidth, dpr, most.height() - chrome))));
         break;
+    }
     case Loading:
         if (m_window && m_window->isVisible())
             return m_window->geometry(); // as it is until it is known what comes

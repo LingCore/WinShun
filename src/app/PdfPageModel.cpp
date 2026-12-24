@@ -235,7 +235,15 @@ QPointF PdfPageModel::jumpToPage(int page)
         return {};
     const int target = std::clamp(page - 1, 0, pageCount() - 1);
     const qreal pad = onPixel(kPad * m_dpr);
-    const qreal y = target == 0 ? 0.0 : m_tops[static_cast<std::size_t>(target)] - pad;
+    qreal y = 0.0;
+    if (target > 0) {
+        // Align tall pages to the top padding; center short pages (e.g.
+        // landscape slides) when top alignment would leave the viewport
+        // midpoint on the next page and steal the current-page highlight.
+        const qreal top = m_tops[static_cast<std::size_t>(target)];
+        const qreal h = m_sizes[static_cast<std::size_t>(target)].height();
+        y = h + pad < m_view.height() / 2.0 ? top + h / 2.0 - m_view.height() / 2.0 : top - pad;
+    }
     m_untouched = false;
     return clamped({m_at.x(), y}) / m_dpr;
 }
@@ -282,7 +290,9 @@ void PdfPageModel::moved()
 {
     updateRows();
     const qreal end = m_height - m_view.height();
-    const int current = end > 0 && m_at.y() >= end - 1 ? pageCount() - 1 : pageAt(m_at.y() + m_view.height() / 2.0);
+    const int current = m_at.y() <= 1 ? 0
+        : end > 0 && m_at.y() >= end - 1 ? pageCount() - 1
+        : pageAt(m_at.y() + m_view.height() / 2.0);
     if (current != m_current) {
         m_current = current;
         m_renderer->setCurrentPage(current);

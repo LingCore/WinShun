@@ -629,6 +629,27 @@ private slots:
         model.found(11, 15, 0.2);
         QCOMPARE(wanted.count(), 0);
     }
+
+    // Multi-page short/landscape PDFs (e.g. 16:9 slides in a tall window):
+    // top of document stays on page 1, and clicking a thumbnail keeps that
+    // exact page selected instead of highlighting the next slide below it.
+    void shortPagesKeepCurrentPageOnOpenAndJump()
+    {
+        PdfPageModel model(std::make_shared<PdfPageRenderer>());
+        PdfPageModel::Document document;
+        document.sizes = pages(10, 960, 540);
+        document.serial = 12;
+        document.scheme = u"test"_s;
+        model.open(std::move(document));
+        model.setView(920, 1200, 1.0);
+        QCOMPARE(model.currentPage(), 1);
+
+        for (const int target : {4, 7, 1, 10}) {
+            const QPointF pos = model.jumpToPage(target);
+            model.moveTo(pos.x(), pos.y());
+            QCOMPARE(model.currentPage(), target);
+        }
+    }
 };
 
 QTEST_GUILESS_MAIN(tst_pdfpreview)

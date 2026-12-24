@@ -119,7 +119,8 @@ Item {
                 Rectangle {
                     id: paperFrame
                     readonly property real imgX: root.onPixel(thumbCard.x + (thumbCard.width - thumbItem.pageBox.width) / 2)
-                    readonly property real imgY: root.onPixel(thumbItem.padTop)
+                    readonly property real imgY: root.onPixel(thumbItem.padTop
+                        + (Math.max(24, thumbItem.pageBox.height) - thumbItem.pageBox.height) / 2)
                     x: imgX - thumbItem.borderThickness
                     y: imgY - thumbItem.borderThickness
                     width: thumbItem.pageBox.width + 2 * thumbItem.borderThickness
