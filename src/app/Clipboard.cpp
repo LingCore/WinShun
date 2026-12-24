@@ -371,6 +371,7 @@ Clipboard::Clipboard(ClipStore* store, ClipboardWatcher* watcher, QObject* paren
         fillField();
     });
     refresh();
+    syncEntryHotkeys();
 }
 
 void Clipboard::setActive(bool active)
@@ -1088,6 +1089,10 @@ void Clipboard::refresh(bool reset)
     m_model.setRows(found, query, reset);
     refreshSourceChoices(query);
     refreshStatus();
+}
+
+void Clipboard::syncEntryHotkeys()
+{
     // The entries' own shortcuts, for App to register: given, taken away,
     // or gone with their entry (deleted, expired, put back by undo).
     std::vector<std::pair<qint64, QString>> hotkeys;
@@ -1172,6 +1177,7 @@ void Clipboard::refreshRecognition()
 void Clipboard::historyChanged()
 {
     refresh();
+    syncEntryHotkeys();
     emit categoriesChanged(); // the sizes of the groups
 }
 
@@ -1252,6 +1258,7 @@ void Clipboard::suspendHistory()
     dropUndo();
     m_model.setRows({}, {}, true);
     m_model.clearSelection();
+    syncEntryHotkeys();
     emit listChanged();
 }
 
@@ -2757,28 +2764,27 @@ void Clipboard::turnOn()
     emit turnOnRequested();
 }
 
-const Clipboard::FileHead* Clipboard::fileHead(qint64 clip, const QFileInfo& file) const
+const Clipboard::FileHead* Clipboard::fileHead(qint64 clip, const QString& path, qint64 size, qint64 modifiedMs) const
 {
-    const QString path = file.absoluteFilePath();
-    const qint64 size = file.size();
-    const QDateTime modified = file.lastModified();
-    const auto same = [&](const FileHead& head) { return head.path == path && head.size == size && head.modified == modified; };
+    const auto same = [&](const FileHead& head) {
+        return head.path == path && head.size == size && head.modifiedMs == modifiedMs;
+    };
     if (const auto known = std::ranges::find_if(m_fileHeads, same); known != m_fileHeads.end())
         return known->ready ? &*known : nullptr;
     if (m_fileHeads.size() >= kFileHeads)
         m_fileHeads.erase(m_fileHeads.begin());
-    m_fileHeads.push_back({path, size, modified});
+    m_fileHeads.push_back({path, size, modifiedMs});
     // readHead never opens a cloud file that is not on this computer, and says NotText of a binary one.
-    QThreadPool::globalInstance()->start([self = QPointer<Clipboard>(const_cast<Clipboard*>(this)), clip, path, size, modified] {
+    QThreadPool::globalInstance()->start([self = QPointer<Clipboard>(const_cast<Clipboard*>(this)), clip, path, size, modifiedMs] {
         const filetext::Head head = filetext::readHead(QDir::toNativeSeparators(path).toStdWString(), kFileHeadBytes);
         const bool text = head.status == filetext::Status::Ok;
         const QString shown = text ? head.text.left(kPreviewChars) : QString();
         const bool cut = text && (head.cut || shown.size() < head.text.size());
-        QMetaObject::invokeMethod(qApp, [self, clip, path, size, modified, shown, cut] {
+        QMetaObject::invokeMethod(qApp, [self, clip, path, size, modifiedMs, shown, cut] {
             if (!self)
                 return;
             const auto mine = std::ranges::find_if(self->m_fileHeads, [&](const FileHead& head) {
-                return head.path == path && head.size == size && head.modified == modified;
+                return head.path == path && head.size == size && head.modifiedMs == modifiedMs;
             });
             if (mine == self->m_fileHeads.end())
                 return; // others were asked for since: read again if this one is
@@ -2842,14 +2848,36 @@ QVariantMap Clipboard::preview(int row) const
     case ClipKind::Path: {
         const QStringList paths = c->files();
         QVariantList files;
-        for (const QString& path : paths.mid(0, kPreviewFiles)) {
-            const QFileInfo info(path);
+        // Reuse ClipModel's async local-file probe cache so hovering/arrowing
+        // onto files on a sleeping HDD never stalls the GUI thread (#846).
+        const auto splitPath = [](const QString& raw) -> std::pair<QString, QString> {
+            const QString native = QDir::toNativeSeparators(raw);
+            qsizetype end = native.size();
+            while (end > 3 && native[end - 1] == u'\\')
+                --end;
+            const QStringView trimmed = QStringView(native).left(end);
+            const qsizetype slash = trimmed.lastIndexOf(u'\\');
+            if (slash < 0)
+                return {native, QString()};
+            const QString name = trimmed.mid(slash + 1).toString();
+            const QString folder = slash == 2 && trimmed[1] == u':' ? trimmed.left(3).toString()
+                                                                    : trimmed.left(slash).toString();
+            return {name.isEmpty() ? native : name, folder};
+        };
+        ClipModel::FileProbe firstProbe;
+        for (qsizetype i = 0; i < std::min<qsizetype>(paths.size(), kPreviewFiles); ++i) {
+            const QString& path = paths.at(i);
+            const auto [name, folder] = splitPath(path);
             const bool local = isLocal(path);
-            const bool exists = !local || info.exists();
+            const ClipModel::FileProbe probe = local ? m_model.fileProbe(path, c->id) : ClipModel::FileProbe {};
+            if (i == 0)
+                firstProbe = probe;
+            const bool exists = !local || !probe.ready || probe.exists;
+            const bool isDir = local && probe.ready && probe.exists && probe.isDir;
             files.append(QVariantMap {
-                {u"name"_s, info.fileName().isEmpty() ? path : info.fileName()},
-                {u"folder"_s, QDir::toNativeSeparators(info.path())},
-                {u"icon"_s, FileIconProvider::iconUrl(path, local && exists && info.isDir())},
+                {u"name"_s, name},
+                {u"folder"_s, folder},
+                {u"icon"_s, FileIconProvider::iconUrl(path, isDir)},
                 {u"missing"_s, !exists},
             });
         }
@@ -2857,21 +2885,19 @@ QVariantMap Clipboard::preview(int row) const
         map.insert(u"more"_s, std::max<qsizetype>(0, paths.size() - kPreviewFiles));
         // One local file or folder that is there: the preview beside the list
         // shows it as the search's does (GitHub #324, showFile).
-        if (paths.size() == 1 && isLocal(paths.constFirst()) && !files.constFirst().toMap().value(u"missing"_s).toBool()) {
+        if (paths.size() == 1 && isLocal(paths.constFirst()) && firstProbe.ready && firstProbe.exists) {
             map.insert(u"filePath"_s, QDir::toNativeSeparators(paths.constFirst()));
-            map.insert(u"fileIsDir"_s, QFileInfo(paths.constFirst()).isDir());
+            map.insert(u"fileIsDir"_s, firstProbe.isDir);
         }
         // The first file's thumbnail, if Explorer has one (a picture, a video,
         // a PDF...); local files only: a network one could keep it waiting.
-        if (!paths.isEmpty() && isLocal(paths.constFirst())) {
-            const QFileInfo first(paths.constFirst());
-            if (first.isFile()) {
-                map.insert(u"thumbnail"_s, FileIconProvider::thumbnailUrl(paths.constFirst()));
-                // One file copied: what it says, as the search's preview shows a text file (GitHub #324).
-                if (const FileHead* head = paths.size() == 1 ? fileHead(c->id, first) : nullptr; head && !head->text.isEmpty()) {
-                    map.insert(u"fileText"_s, head->text);
-                    map.insert(u"fileCut"_s, head->cut);
-                }
+        if (!paths.isEmpty() && isLocal(paths.constFirst()) && firstProbe.ready && firstProbe.exists && !firstProbe.isDir) {
+            map.insert(u"thumbnail"_s, FileIconProvider::thumbnailUrl(paths.constFirst()));
+            // One file copied: what it says, as the search's preview shows a text file (GitHub #324).
+            if (const FileHead* head = paths.size() == 1 ? fileHead(c->id, paths.constFirst(), firstProbe.size, firstProbe.modifiedMs) : nullptr;
+                head && !head->text.isEmpty()) {
+                map.insert(u"fileText"_s, head->text);
+                map.insert(u"fileCut"_s, head->cut);
             }
         }
         if (c->kind == ClipKind::Files)
@@ -3154,6 +3180,7 @@ void Clipboard::trigger(int row, int action)
             const QString keys = c->hotkey;
             m_store->setHotkey(c->id, {});
             refresh();
+            syncEntryHotkeys();
             flash(tr("已去掉快捷键 %1").arg(keys));
         }
         break;

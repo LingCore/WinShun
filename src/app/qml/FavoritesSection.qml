@@ -709,6 +709,7 @@ SettingsSection {
                                 anchors.margins: parent.borderEdge
                                 visible: appPicker.matchedApps.length > 0
                                 clip: true
+                                reuseItems: true
                                 boundsBehavior: Flickable.StopAtBounds
                                 interactive: contentHeight > height + 0.5
                                 model: appPicker.matchedApps

@@ -476,7 +476,8 @@ Item {
         contentHeight: height
         interactive: false // the wheel and Ctrl+Tab move it, by whole chips
         clip: true
-        onWidthChanged: Qt.callLater(() => strip.scrollTo(strip.firstChip, false))
+        function keepFirstChip() { strip.scrollTo(strip.firstChip, false) }
+        onWidthChanged: Qt.callLater(keepFirstChip)
         opacity: strip.shown ? 1 : 0
         Behavior on opacity {
             enabled: strip.animated && SystemTheme.animations && strip.Window.window !== null && strip.Window.window.visible

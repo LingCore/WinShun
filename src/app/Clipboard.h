@@ -657,6 +657,7 @@ private:
     void saveTabs() const;
     bool categoryIsGroup() const; // the tab shown is a group's
     void refresh(bool reset = false);
+    void syncEntryHotkeys(); // only when the history or its shortcuts change, not on every search/tab switch
     void refreshSourceChoices(const QString& query); // namingSource and sourceChoices, for these words
     bool sourceNamed(const QString& word) const; // the search names that program in full ("@微信")
     void refreshStatus();
@@ -721,12 +722,12 @@ private:
     struct FileHead {
         QString path;
         qint64 size = 0;
-        QDateTime modified;
+        qint64 modifiedMs = 0;
         bool ready = false;
         QString text; // none: not a text file, or nothing in it
         bool cut = false; // the file goes on
     };
-    const FileHead* fileHead(qint64 clip, const QFileInfo& file) const; // null: being read, asked again then
+    const FileHead* fileHead(qint64 clip, const QString& path, qint64 size, qint64 modifiedMs) const; // null: being read, asked again then
     mutable std::vector<FileHead> m_fileHeads;
     // A link's page for the preview (setLinkTitles): asked for once in a run
     // per entry as it is (by its text's hash: changed, it is another

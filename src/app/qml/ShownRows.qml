@@ -83,10 +83,15 @@ QtObject {
     readonly property Connections viewWatch: Connections {
         target: rows.view
         function onContentYChanged() { rows.recompute(false) }
-        function onHeightChanged() { rows.recompute(true) }
-        function onContentHeightChanged() { rows.recompute(true) }
-        function onOriginYChanged() { rows.recompute(true) }
-        function onCountChanged() { rows.recompute(true) }
+        function onHeightChanged() { rows.scheduleFull() }
+        function onContentHeightChanged() { rows.scheduleFull() }
+        function onOriginYChanged() { rows.scheduleFull() }
+        function onCountChanged() {
+            if (!rows.view || rows.view.count === 0)
+                rows.recompute(true)
+            else
+                rows.scheduleFull()
+        }
         function onVerticalLayoutDirectionChanged() { rows.recompute(true) }
         function onModelChanged() { rows.recompute(true) }
     }

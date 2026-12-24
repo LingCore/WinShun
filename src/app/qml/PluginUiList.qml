@@ -141,6 +141,7 @@ Item {
                 anchors.margins: Theme.edge(root.dpr) + 4
                 anchors.rightMargin: Theme.edge(root.dpr) + (listScroll.visible ? 10 : 4)
                 clip: true
+                reuseItems: true
                 spacing: 2
                 boundsBehavior: Flickable.StopAtBounds
                 activeFocusOnTab: true

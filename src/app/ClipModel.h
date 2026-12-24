@@ -82,6 +82,21 @@ public:
     int rowOf(qint64 id) const; // -1 if not listed
     Q_INVOKABLE qint64 idAt(int row) const; // 0 if out of range
 
+    struct FileProbe {
+        bool exists = true;
+        bool isDir = false;
+        qint64 size = 0;
+        qint64 modifiedMs = 0;
+        bool ready = false;
+        bool stale = false;
+    };
+
+    // Cached async disk probe for a local file/folder (never blocks the GUI
+    // thread on GetFileAttributesExW). If not cached yet, queues a background
+    // probe and returns optimistic defaults (`ready == false`); once probed,
+    // emits dataChanged for `clipId` so rows and previews refresh cleanly.
+    FileProbe fileProbe(const QString& path, qint64 clipId) const { return probeLocalFile(path, clipId); }
+
     // The rows to show: indexes into the store's clips(); set them again
     // whenever the store changes. Rows that stay keep their delegates (rows
     // that come and go are inserted and removed, not the whole list reset),
@@ -156,7 +171,7 @@ private:
     bool fileMissing(const Clip& clip) const;
     void updateNow(qint64 now);
     void selectionEdited(); // repaints the numbers
-    bool moveOne(const std::vector<qint64>& ids); // m_ids to `ids` as one row moved (signalled); else false
+    bool moveOne(const std::vector<qint64>& ids, const std::vector<int>& rows); // m_ids to `ids` as one row moved (signalled); else false
 
     struct CachedRow {
         std::uint8_t mask = 0;
@@ -167,22 +182,15 @@ private:
         QString image;
         QString swatch;
     };
-    struct FileProbe {
-        bool exists = true;
-        bool isDir = false;
-        qint64 modifiedMs = 0;
-        bool ready = false;
-        bool stale = false;
-    };
     struct FileProbeWorker;
     const FileProbe& probeLocalFile(const QString& path, qint64 clipId) const;
     void queueFileProbe(const QString& path, qint64 clipId) const;
-    void onFileProbed(const QString& path, bool exists, bool isDir, qint64 modifiedMs);
+    void onFileProbed(const QString& path, bool exists, bool isDir, qint64 size, qint64 modifiedMs);
     CachedRow& cacheFor(qint64 id) const;
 
     const ClipStore* m_store;
     std::vector<qint64> m_ids; // of the rows
-    QHash<qint64, int> m_index; // id -> index in the store's clips(), as of the last setRows()
+    std::vector<int> m_storeRows; // parallel to m_ids: index in m_store->clips() (-1 if removed)
     QString m_query;
     ClipMatcher m_matcher {QString()}; // of m_query, for the titles
     QList<qint64> m_selected; // ids, in the order picked

@@ -104,6 +104,7 @@ ChoiceBox {
                 anchors.bottom: parent.bottom
                 width: parent.width
                 clip: true
+                reuseItems: true
                 model: picker.matches
                 currentIndex: picker.cursor
                 highlightMoveDuration: 0

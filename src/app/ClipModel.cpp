@@ -272,25 +272,28 @@ void ClipModel::queueFileProbe(const QString& path, qint64 clipId) const
                     }
                     bool exists = false;
                     bool isDir = false;
+                    qint64 size = 0;
                     qint64 modifiedMs = 0;
                     WIN32_FILE_ATTRIBUTE_DATA data {};
                     const std::wstring wide = next.toStdWString();
                     if (::GetFileAttributesExW(wide.c_str(), GetFileExInfoStandard, &data)) {
                         exists = true;
                         isDir = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+                        size = static_cast<qint64>((static_cast<std::uint64_t>(data.nFileSizeHigh) << 32)
+                            | static_cast<std::uint64_t>(data.nFileSizeLow));
                         const std::uint64_t ticks = (static_cast<std::uint64_t>(data.ftLastWriteTime.dwHighDateTime) << 32)
                             | static_cast<std::uint64_t>(data.ftLastWriteTime.dwLowDateTime);
                         modifiedMs = static_cast<qint64>(ticks / 10000ULL) - kWinEpochDiffMs;
                     }
                     if (QCoreApplication* app = QCoreApplication::instance()) {
-                        QMetaObject::invokeMethod(app, [worker, path = std::move(next), exists, isDir, modifiedMs] {
+                        QMetaObject::invokeMethod(app, [worker, path = std::move(next), exists, isDir, size, modifiedMs] {
                             ClipModel* owner = nullptr;
                             {
                                 std::scoped_lock lock(worker->mu);
                                 owner = worker->owner;
                             }
                             if (owner)
-                                owner->onFileProbed(path, exists, isDir, modifiedMs);
+                                owner->onFileProbed(path, exists, isDir, size, modifiedMs);
                         }, Qt::QueuedConnection);
                     }
                 }
@@ -316,23 +319,24 @@ void ClipModel::queueFileProbe(const QString& path, qint64 clipId) const
     m_probeWorker->cv.notify_one();
 }
 
-void ClipModel::onFileProbed(const QString& path, bool exists, bool isDir, qint64 modifiedMs)
+void ClipModel::onFileProbed(const QString& path, bool exists, bool isDir, qint64 size, qint64 modifiedMs)
 {
     m_pendingProbes.remove(path);
     const QList<qint64> waiters = m_probeWaiters.take(path);
     const auto it = m_fileProbes.find(path);
     const bool unchanged = it != m_fileProbes.end() && it->ready
-        && it->exists == exists && it->isDir == isDir && it->modifiedMs == modifiedMs;
+        && it->exists == exists && it->isDir == isDir && it->size == size && it->modifiedMs == modifiedMs;
     if (it != m_fileProbes.end()) {
         it->exists = exists;
         it->isDir = isDir;
+        it->size = size;
         it->modifiedMs = modifiedMs;
         it->ready = true;
         it->stale = false;
     } else {
         if (m_fileProbes.size() >= kMaxRowCache)
             m_fileProbes.clear();
-        m_fileProbes.insert(path, FileProbe {exists, isDir, modifiedMs, true, false});
+        m_fileProbes.insert(path, FileProbe {exists, isDir, size, modifiedMs, true, false});
     }
     if (unchanged)
         return;
@@ -362,7 +366,7 @@ const Clip* ClipModel::at(int row) const
 {
     if (row < 0 || row >= count())
         return nullptr;
-    const int index = m_index.value(m_ids[static_cast<std::size_t>(row)], -1);
+    const int index = m_storeRows[static_cast<std::size_t>(row)];
     const auto& clips = m_store->clips();
     return index >= 0 && static_cast<std::size_t>(index) < clips.size() ? &clips[static_cast<std::size_t>(index)] : nullptr;
 }
@@ -799,21 +803,19 @@ void ClipModel::setRows(const std::vector<int>& rows, const QString& query, bool
     const auto& clips = m_store->clips();
     std::vector<qint64> ids;
     ids.reserve(rows.size());
-    m_index.clear();
-    for (const int row : rows) {
-        const qint64 id = clips[static_cast<std::size_t>(row)].id;
-        ids.push_back(id);
-        m_index.insert(id, row);
-    }
+    for (const int row : rows)
+        ids.push_back(clips[static_cast<std::size_t>(row)].id);
     const auto resetTo = [&] {
         beginResetModel();
         m_ids = std::move(ids);
+        m_storeRows = rows;
         endResetModel();
     };
     // The same entries in the same places (most refreshes: the times, a
     // pasted mark): no sets of a history of tens of thousands (GitHub #609).
     const bool same = ids == m_ids;
     if (same) {
+        m_storeRows = rows;
         if (count() > 0) // times, titles (the query), groups
             emit dataChanged(index(0), index(count() - 1));
     } else if (reset || m_ids.empty() || ids.empty()) {
@@ -835,26 +837,41 @@ void ClipModel::setRows(const std::vector<int>& rows, const QString& query, bool
         const std::size_t newMid = newSize - prefix - suffix;
         if (oldMid == 0 && newMid <= kMaxIncrementalDelta) {
             // Pure contiguous insertion (e.g. a new entry copied to the top).
+            for (std::size_t i = 0; i < prefix; ++i)
+                m_storeRows[i] = rows[i];
+            for (std::size_t i = 0; i < suffix; ++i)
+                m_storeRows[prefix + i] = rows[prefix + newMid + i];
             const int first = static_cast<int>(prefix);
             const int last = static_cast<int>(prefix + newMid - 1);
             beginInsertRows({}, first, last);
             m_ids.insert(m_ids.begin() + static_cast<std::ptrdiff_t>(prefix),
                 ids.begin() + static_cast<std::ptrdiff_t>(prefix),
                 ids.begin() + static_cast<std::ptrdiff_t>(prefix + newMid));
+            m_storeRows.insert(m_storeRows.begin() + static_cast<std::ptrdiff_t>(prefix),
+                rows.begin() + static_cast<std::ptrdiff_t>(prefix),
+                rows.begin() + static_cast<std::ptrdiff_t>(prefix + newMid));
             endInsertRows();
             if (count() > 0)
                 emit dataChanged(index(0), index(count() - 1));
         } else if (newMid == 0 && oldMid <= kMaxIncrementalDelta) {
             // Pure contiguous removal (e.g. one or a few deleted entries).
+            for (std::size_t i = 0; i < prefix; ++i)
+                m_storeRows[i] = rows[i];
+            for (std::size_t i = 0; i < oldMid; ++i)
+                m_storeRows[prefix + i] = -1;
+            for (std::size_t i = 0; i < suffix; ++i)
+                m_storeRows[prefix + oldMid + i] = rows[prefix + i];
             const int first = static_cast<int>(prefix);
             const int last = static_cast<int>(prefix + oldMid - 1);
             beginRemoveRows({}, first, last);
             m_ids.erase(m_ids.begin() + static_cast<std::ptrdiff_t>(prefix),
                 m_ids.begin() + static_cast<std::ptrdiff_t>(prefix + oldMid));
+            m_storeRows.erase(m_storeRows.begin() + static_cast<std::ptrdiff_t>(prefix),
+                m_storeRows.begin() + static_cast<std::ptrdiff_t>(prefix + oldMid));
             endRemoveRows();
             if (count() > 0)
                 emit dataChanged(index(0), index(count() - 1));
-        } else if (oldMid == newMid && moveOne(ids)) {
+        } else if (oldMid == newMid && moveOne(ids, rows)) {
             // One entry moved (dragged, pasted to the top): the others stay put
             // with their delegates; the view slides it there.
             emit dataChanged(index(0), index(count() - 1));
@@ -892,6 +909,16 @@ void ClipModel::setRows(const std::vector<int>& rows, const QString& query, bool
             if (keptBefore != keptAfter || runs > kMaxIncrementalRuns || changedRows > kMaxIncrementalDelta) {
                 resetTo();
             } else {
+                QHash<qint64, int> midRowOf;
+                midRowOf.reserve(static_cast<qsizetype>(newMid));
+                for (std::size_t i = 0; i < newMid; ++i)
+                    midRowOf.insert(ids[prefix + i], rows[prefix + i]);
+                for (std::size_t i = 0; i < prefix; ++i)
+                    m_storeRows[i] = rows[i];
+                for (std::size_t i = 0; i < oldMid; ++i)
+                    m_storeRows[prefix + i] = midRowOf.value(m_ids[prefix + i], -1);
+                for (std::size_t i = 0; i < suffix; ++i)
+                    m_storeRows[prefix + oldMid + i] = rows[prefix + newMid + i];
                 const int midLast = static_cast<int>(prefix + oldMid) - 1;
                 const int midFirst = static_cast<int>(prefix);
                 for (int row = midLast; row >= midFirst;) {
@@ -904,6 +931,7 @@ void ClipModel::setRows(const std::vector<int>& rows, const QString& query, bool
                         --start;
                     beginRemoveRows({}, start, row);
                     m_ids.erase(m_ids.begin() + start, m_ids.begin() + row + 1);
+                    m_storeRows.erase(m_storeRows.begin() + start, m_storeRows.begin() + row + 1);
                     endRemoveRows();
                     row = start - 1;
                 }
@@ -920,6 +948,7 @@ void ClipModel::setRows(const std::vector<int>& rows, const QString& query, bool
                     const int last = static_cast<int>(end);
                     beginInsertRows({}, first, last);
                     m_ids.insert(m_ids.begin() + first, ids.begin() + first, ids.begin() + last + 1);
+                    m_storeRows.insert(m_storeRows.begin() + first, rows.begin() + first, rows.begin() + last + 1);
                     endInsertRows();
                     row = end + 1;
                 }
@@ -945,7 +974,7 @@ bool ClipModel::movable(int row) const
         && (m_movable == Movable::All || (m_movable == Movable::Pinned && c->group == ClipStore::kPinned));
 }
 
-bool ClipModel::moveOne(const std::vector<qint64>& ids)
+bool ClipModel::moveOne(const std::vector<qint64>& ids, const std::vector<int>& rows)
 {
     if (ids.size() != m_ids.size())
         return false;
@@ -962,9 +991,11 @@ bool ClipModel::moveOne(const std::vector<qint64>& ids)
     if (std::equal(from + 1, to + 1, ids.begin() + i)) { // the one at i went down to j
         beginMoveRows({}, static_cast<int>(i), static_cast<int>(i), {}, static_cast<int>(j) + 1);
         std::rotate(from, from + 1, to + 1);
+        m_storeRows = rows;
     } else if (std::equal(from, to, ids.begin() + i + 1)) { // the one at j came up to i
         beginMoveRows({}, static_cast<int>(j), static_cast<int>(j), {}, static_cast<int>(i));
         std::rotate(from, to, to + 1);
+        m_storeRows = rows;
     } else {
         return false;
     }

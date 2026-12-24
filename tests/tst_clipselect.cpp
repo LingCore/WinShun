@@ -835,6 +835,88 @@ private slots:
         model.setRows(store.find({}), {}, true);
         QCOMPARE(model.data(model.index(0), ClipModel::ImageRole).toString(), thumb);
         QCOMPARE(model.data(model.index(1), ClipModel::MissingRole).toBool(), true);
+        const ClipModel::FileProbe probe = model.fileProbe(presentPath, model.idAt(0));
+        QVERIFY(probe.ready && probe.exists && !probe.isDir);
+        QCOMPARE(probe.size, qint64(11));
+    }
+
+    // m_storeRows must stay aligned with m_store->clips() even when an entry in
+    // another category shifts store indexes while the listed IDs stay identical.
+    void storeRowsStayAlignedWhenUnlistedEntriesShiftStore()
+    {
+        QTemporaryDir dir;
+        ClipStore store(dir.path());
+        QVERIFY(store.open(kStart));
+        const qint64 p1 = store.add(text(u"固定甲"_s), kStart);
+        const qint64 p2 = store.add(text(u"固定乙"_s), kStart + 1);
+        store.setGroup(std::array {p1, p2}, ClipStore::kPinned);
+
+        ClipModel model(&store);
+        const ClipFilter pinnedFilter {ClipFilter::Category::Group, ClipStore::kPinned, {}};
+        model.setRows(store.find(pinnedFilter), {});
+        QCOMPARE(model.count(), 2);
+        // Group tab lists entries in the group's own order; capture their initial texts.
+        const QString first0 = model.data(model.index(0), ClipModel::SpokenRole).toString();
+        const QString second0 = model.data(model.index(1), ClipModel::SpokenRole).toString();
+        QVERIFY((first0 == u"固定甲"_s && second0 == u"固定乙"_s) || (first0 == u"固定乙"_s && second0 == u"固定甲"_s));
+
+        // Add unlisted entries at the front of the store, shifting p1/p2's store indexes.
+        store.add(text(u"新普通1"_s), kStart + 10);
+        store.add(text(u"新普通2"_s), kStart + 11);
+        model.setRows(store.find(pinnedFilter), {});
+        QCOMPARE(model.count(), 2);
+        QCOMPARE(model.data(model.index(0), ClipModel::SpokenRole).toString(), first0);
+        QCOMPARE(model.data(model.index(1), ClipModel::SpokenRole).toString(), second0);
+
+        // Pin one more while store indexes shift again; every row must still read its own text.
+        const qint64 p3 = store.add(text(u"固定丙"_s), kStart + 20);
+        store.setGroup(std::span(&p3, 1), ClipStore::kPinned);
+        store.add(text(u"新普通3"_s), kStart + 21);
+        model.setRows(store.find(pinnedFilter), {});
+        QCOMPARE(model.count(), 3);
+        QStringList shown;
+        for (int i = 0; i < 3; ++i)
+            shown.append(model.data(model.index(i), ClipModel::SpokenRole).toString());
+        QVERIFY(shown.contains(u"固定甲"_s) && shown.contains(u"固定乙"_s) && shown.contains(u"固定丙"_s));
+    }
+
+    // Measure 57,601-row setRows() (same, reset, single prepend) without hash rebuilds.
+    void largeHistorySetRowsStaysFast()
+    {
+        QTemporaryDir dir;
+        ClipStore store(dir.path());
+        QVERIFY(store.open(kStart));
+        store.setLimits({0, 0}, kStart);
+        constexpr int total = 57'601;
+        std::vector<ClipImportItem> items(total);
+        for (int i = 0; i < total; ++i) {
+            items[static_cast<std::size_t>(i)].text = u"条目_%1"_s.arg(i);
+            items[static_cast<std::size_t>(i)].created = items[static_cast<std::size_t>(i)].used = kStart - i;
+        }
+        QCOMPARE(store.importClips(std::move(items), u"CopyQ"_s).added, total);
+        const std::vector<int> all = store.find({});
+
+        ClipModel model(&store);
+        QElapsedTimer timer;
+        timer.start();
+        model.setRows(all, {}, true);
+        const qint64 resetMs = timer.elapsed();
+        timer.restart();
+        model.setRows(all, {}, false);
+        const qint64 sameMs = timer.elapsed();
+        store.add(text(u"最新一条"_s), kStart + 100);
+        const std::vector<int> withOne = store.find({});
+        timer.restart();
+        model.setRows(withOne, {}, false);
+        const qint64 prependMs = timer.elapsed();
+        qInfo("57601-row ClipModel::setRows: reset=%lld ms, same=%lld ms, prepend1=%lld ms",
+            resetMs, sameMs, prependMs);
+        QCOMPARE(model.count(), total + 1);
+        QCOMPARE(model.data(model.index(0), ClipModel::SpokenRole).toString(), u"最新一条"_s);
+        QCOMPARE(model.data(model.index(total), ClipModel::SpokenRole).toString(), u"条目_57600"_s);
+        QVERIFY2(resetMs < 50 && sameMs < 50 && prependMs < 50,
+            qPrintable(u"57601-row setRows too slow: reset=%1 same=%2 prepend=%3"_s
+                           .arg(resetMs).arg(sameMs).arg(prependMs)));
     }
 };
 
