@@ -87,7 +87,7 @@
 | 小工具 | `= 1+2*3` 计算（只打 `=` 列出算过的账），`12 inch to cm` 换算，`#ff8800` 颜色，还有时间戳、UUID、Base64、哈希 | 随包 |
 | 结束进程 | `kill 进程名` | 随包 |
 | [系统开关](docs/使用说明.md#系统开关) | 深色模式、蓝牙、WLAN、音量等一键切换：`关蓝牙`、`静音`、`音量 30`、`保持唤醒 1小时`；还有 `关机`、`重启`、`锁屏`（关机、重启要先确认，可单独关掉） | 随包，默认关 |
-| [截图与录屏](docs/使用说明.md#截图) | 截图、标注、打码、聚光灯、长截图、拼图、贴图（可分组、可屏蔽文字或仅找回历史贴图）、截图翻译、录屏和 GIF、演示白板 | 随安装包附带，插件库更新 |
+| [截图与录屏](docs/使用说明.md#截图) | 截图、标注、打码、聚光灯、长截图、拼图、贴图（可分组、可屏蔽文字或仅找回历史贴图）、原位截图翻译、自动保存与默认圆角、录屏和 GIF、演示白板 | 随安装包附带，插件库更新 |
 | [图片文字搜索](docs/使用说明.md#图片文字搜索) | 搜图片和扫描件里的字，或 `ocr 关键词` | 插件库 |
 | [按意思找](docs/使用说明.md#ai-与模型) | `? 去年报销的规定`，不记得原词也能按意思找到文档 | 插件库 |
 | [翻译](docs/使用说明.md#ai-与模型) | `tr 句子` 翻译，`dict 单词` 查离线英汉词典，`dict ねこ` 查离线日英词典，`aidict 单词` 用 AI 解释；支持智谱 GLM 等免费模型、百度翻译 / DeepL / 微软机器翻译和本地离线模型，截图翻译也用它 | 插件库 |
@@ -108,7 +108,7 @@
 | 开发工具 | `json` 格式化、压缩、转义剪贴板里的 JSON，`Enter` 打开树形窗口查看、搜索键名和值；直接粘贴 JSON 也认 | 插件库 |
 | [模型预览](src/modelview-plugin/package/README.md) | 打开 FBX、OBJ 模型，旋转、平移、缩放着看；在搜索结果里右键选“预览模型”，也可以在窗口里打开开关，让双击直接打开；`模型` 开窗 | 插件库 |
 | [媒体预览增强](src/media-plugin/package/README.md) | 为空格预览补充独立进程 FFmpeg 解码器：自动接管系统播不了的索尼 H.265 10-bit 4:2:2 + LPCM MP4、MKV/MOV/MXF/ProRes 及高精度 WAV，关窗即释放全部内存 | 插件库 |
-| [麦克风反馈](src/mic-feedback-plugin/package/README.md) | 说话时在屏幕底部实时显示紧凑的本机麦克风波形条与占用程序图标；仅本机信号，不录制、不上传 | 插件库 |
+| [语音与麦克风](src/mic-feedback-plugin/package/README.md) | 集纯本地麦克风波形检测（不录音、不联网）与全局语音输入/语音控制 Win顺 于一体；支持离线多模型（含 Vulkan GPU 加速）与云端识别、个人热词多音字纠偏、可选 AI 润色与语音历史 | 插件库 |
 
 想自己写插件：零代码的 `plugin.json`、任意语言的脚本都行，附 Python / PowerShell / C++ SDK，并支持零依赖的主程序原生界面（`hostUi`），见 [插件文档](docs/plugins.md)。
 
@@ -210,6 +210,13 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.99.25**
+
+- 🎙️ **语音与麦克风 2.0.0：全局语音输入与语音控制**：原麦克风反馈升级为语音与麦克风，可保持纯本地波形检测，也可启用零键盘钩子全局语音打字（`右 Alt` 长按/双击免提）与独立指令键语音操控 Win顺 和 Windows（`右 Ctrl` 或口令唤醒），支持离线多模型（Qwen3-ASR GPU/CPU、Parakeet TDT、Whisper Turbo、SenseVoice-Small）与云端识别、多音字热词纠偏、可选 AI 润色及语音历史。
+- 🌐 **截图原位翻译升级、自动保存与默认圆角**（截图与录屏 1.7.0、翻译 2.14.0，#853、#855）：原位截图翻译新增悬浮操作条、目标语言实时切换、毛玻璃圆角卡片、悬停原文对照与 `Shift+T`，并复用预扫描 OCR 显著降内存；新增截图自动保存开关与默认圆角设置；同时修复 Arke 0.14+ 打字搜索漏触发（#856）并支持 Pulse 提权文件对话框。
+
+详见 [0.99.25 发布说明](docs/release-notes/v0.99.25.md)。
+
 **0.99.24**
 
 - 🛠️ **修复 0.99.23 剪贴板列表刷新闪退与上限淘汰错位**：修复剪贴板列表在等长单条替换时触发未配对行移动导致的闪退，以及剪贴板历史达到条数上限后新增记录淘汰旧项时的条目错位，并新增仓库静态检查与单元测试防护。
@@ -228,14 +235,7 @@ winget install LingCore.WinShun
 - 🎬 **媒体预览增强插件**（媒体预览增强 1.0.0）：为空格预览和预览窗补充独立的 FFmpeg（LGPL）解码兜底，自动接管系统播不了的索尼 H.265 10-bit 4:2:2 + LPCM MP4、未装 HEVC/AV1 扩展的视频、MKV/MOV/MXF/ProRes 与高精度 WAV/FLAC，关窗立即退出释放全部内存；👀 打开/另存为对话框旁的搜索栏支持空框按空格、`Alt+P` 或中键快速预览文件（#836）。
 - ⚡ **HDR 截图更稳更快与交互修复**（截图与录屏 1.5.2）：HDR 抓屏改用 DXGI Desktop Duplication 消除显存泄漏，LUT 并行色调映射加预热降低延迟；修复快捷 OCR 气泡移至按钮时意外关闭（#838），并自动清扫遗留的 OCR/截图临时文件。
 
-详见 [0.99.22 发布说明](docs/release-notes/v0.99.22.md)。
-
-**0.99.21**
-
-- ☁️ **云备份 WebDAV 真读写校验与流式进度上传**（云备份 1.4.0）：测试连接升级为真实读写探针，消除“测试通过、备份报 404”的假绿灯；新增可选 WebDAV 备份目录、逐级递归建目录、64 KB 流式分块上传实时进度条、Digest 认证与 429/5xx 限流重试。
-- 🔋 **启动 Win顺 时可选自动保持唤醒**（系统开关 1.5.0）：插件卡片新增默认关闭的自动保持唤醒开关，沿用屏幕常亮与合盖不睡眠设置；同时修复截图工具条样式面板贴到屏幕左侧（截图与录屏 1.5.1，#834 回归）及多处界面属性刷新遗漏（含鼠标手势 2.13.1）。
-
-详见 [0.99.21 发布说明](docs/release-notes/v0.99.21.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.99.22 发布说明](docs/release-notes/v0.99.22.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -397,7 +397,7 @@ Some plugins come with WinShun; the rest are installed when you want them from *
 | Developer tools | `json` formats, minifies or escapes the JSON on the clipboard, `Enter` opens a tree to browse and search it; JSON pasted into the box works too | Plugin library |
 | [Model preview](src/modelview-plugin/package/README.md) | Look at an FBX or OBJ model: turn, move and zoom it; right-click a result for Preview model, or turn on the switch in the window to have a double-click open it; `model` opens the window | Plugin library |
 | [Media preview](src/media-plugin/package/README.md) | Isolated FFmpeg (LGPL) fallback decoder for Space and `Alt+P` previews: takes over Sony H.265 10-bit 4:2:2 + LPCM MP4, MKV/MOV/AV1/ProRes and high-bit-depth WAV/FLAC when Windows cannot play them, exiting on close to free all memory | Plugin library |
-| [Microphone feedback](src/mic-feedback-plugin/package/README.md) | Shows a compact live local microphone waveform overlay and active app icon at the bottom of the screen; local input only, never records or uploads | Plugin library |
+| [Voice & Mic](src/mic-feedback-plugin/package/README.md) | Pure local microphone waveform monitor (no recording/network) plus global voice dictation and voice control for WinShun & Windows, with offline multi-model / Vulkan GPU ASR, cloud ASR, hotword homophone correction, optional AI polish, and voice history | Plugin library |
 
 Write your own: a zero-code `plugin.json` or scripts in any language, with SDKs for Python, PowerShell and C++ plus zero-SDK host-rendered native UI (`hostUi`). See [docs/plugins.en.md](docs/plugins.en.md).
 
@@ -499,6 +499,13 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.99.25**
+
+- 🎙️ **Voice & Mic 2.0.0: global voice dictation & voice control**: upgrades Microphone feedback to Voice & Mic — stay in zero-recording local waveform mode, or turn on zero-hook global voice typing (`Right Alt` hold-to-talk / double-tap hands-free lock) and dedicated voice commands (`Right Ctrl` or wake word) with offline multi-model / Vulkan GPU ASR (Qwen3-ASR, Parakeet TDT, Whisper Turbo, SenseVoice-Small), cloud ASR, polyphonic hotword correction, optional AI polish, and searchable voice history.
+- 🌐 **Modernized in-place screenshot translation, auto-save & default corner radius** (Screenshot and recording 1.7.0, Translate 2.14.0, #853, #855): adds a floating bar, live target language switcher, frosted-glass vector cards, hover Original+Translation comparison, and `Shift+T` while reusing prescan OCR and cutting pin RAM; adds automatic screenshot saving and default corner radius settings; fixes Arke 0.14+ type-to-search misses (#856) and supports elevated Pulse file pickers.
+
+See the [0.99.25 release notes](docs/release-notes/v0.99.25.md).
+
 **0.99.24**
 
 - 🛠️ **Fix 0.99.23 clipboard refresh crash & capacity-eviction misalignment**: fixes a crash on same-length single-slot replacements in the clipboard list and row misalignment when new copies evict the oldest entry at the history limit, with unit tests and a static check guard.
@@ -517,14 +524,7 @@ See the [0.99.23 release notes](docs/release-notes/v0.99.23.md).
 - 🎬 **Media preview plugin with FFmpeg fallback** (Media preview 1.0.0): optional isolated FFmpeg (LGPL) decoder for Space and `Alt+P` previews, automatically taking over Sony H.265 10-bit 4:2:2 + LPCM MP4, HEVC/AV1 without Windows extensions, MKV/MOV/MXF/ProRes, and high-bit-depth WAV/FLAC and freeing all memory on close; 👀 Open / Save dialog search bar now supports quick file preview via empty-box `Space`, `Alt+P`, middle-click, or context menu (#836).
 - ⚡ **Faster, leak-free HDR screenshots & hover fixes** (Screenshot and recording 1.5.2): switches HDR grabs to DXGI Desktop Duplication to eliminate WGC VRAM leaks with LUT + parallel tone mapping and warm-up; keeps the quick OCR bubble and settings notice open while hovering buttons (#838) and sweeps stale OCR/capture temp files with storage breakdown diagnostics.
 
-See the [0.99.22 release notes](docs/release-notes/v0.99.22.md).
-
-**0.99.21**
-
-- ☁️ **Real WebDAV verification & streaming progress in Cloud Backup** (Cloud Backup 1.4.0): Test connection now runs a real multistatus + folder + 2-byte write/delete probe (eliminating false-positive 404s on backup); adds an optional WebDAV backup subfolder, recursive `MKCOL`, 64 KB chunked streaming uploads with live progress bars, Digest auth, and 429/5xx retry backoff.
-- 🔋 **Optional keep-awake on startup** (System switches 1.5.0): opt-in Keep awake when WinShun starts switch on the System switches card; also fixes the screenshot style panel sticking to the screen's left edge (Screenshot and recording 1.5.1, #834 regression) and emits missing UI property notifications across Capture, Gestures (2.13.1), and Launcher.
-
-See the [0.99.21 release notes](docs/release-notes/v0.99.21.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.99.22 release notes](docs/release-notes/v0.99.22.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
