@@ -659,8 +659,8 @@ bool checkPreviewInteractions(QQmlEngine* engine, const QDir& output)
         check(opened == QStringList {onDrive}, u"打开 too, got: "_s + opened.join(u'|'));
         QDir(profile.path()).mkpath(u"in there/folder"_s);
         read({.path = QString(QChar(letter)) + u":\\in there"_s, .name = u"in there"_s});
-        check(look->kind() == FilePreview::Facts && !look->facts().isEmpty(),
-            u"a folder there, got: "_s + look->message());
+        check(look->kind() == FilePreview::Archive && look->archiveRows()->rowCount() > 0,
+            u"a folder there shows its directory tree, got: "_s + look->message());
 
         // A letter Windows keeps no share for: said what can be said.
         drives.mappedDrive = [](std::wstring_view) { return std::wstring(); };

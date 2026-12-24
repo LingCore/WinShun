@@ -1665,6 +1665,65 @@ void FilePreview::load(const Item& item, bool followed)
                                  : QCoreApplication::translate("ws::FilePreview", "%1 个文件夹，%2 个文件").arg(folders).arg(files);
                 summary.insert(1, holds);
                 fact(QCoreApplication::translate("ws::FilePreview", "包含"), holds);
+                // Directory tree preview for non-empty, locally accessible folders (#843).
+                if (!cloudOnly && folders + files > 0 && !stale()) {
+                    step("listing the folder tree");
+                    const bool remote = native.starts_with(L"\\\\")
+                        || (native.size() >= 3 && native[1] == L':' && ::GetDriveTypeW(native.substr(0, 3).c_str()) == DRIVE_REMOTE);
+                    archivetree::FolderScanOptions scanOptions;
+                    if (remote) {
+                        scanOptions.maxEntries = 500;
+                        scanOptions.maxDepth = 2;
+                        scanOptions.timeLimit = std::chrono::milliseconds(500);
+                    }
+                    const archivetree::FolderScan scanned = archivetree::listFolder(native, scanOptions, stale);
+                    if (!scanned.members.empty() && !stale()) {
+                        const auto tr = [](const char* text, int n = -1) {
+                            return QCoreApplication::translate("ws::FilePreview", text, nullptr, n);
+                        };
+                        const archivetree::Tree tree = archivetree::build(scanned.members, kArchiveRows);
+                        loaded->kind = Archive;
+                        loaded->archive.reserve(static_cast<qsizetype>(tree.rows.size()));
+                        for (const archivetree::Row& row : tree.rows) {
+                            ArchiveRows::Row made;
+                            made.name = QString::fromUtf8(row.name.data(), static_cast<qsizetype>(row.name.size()));
+                            made.depth = static_cast<int>(row.depth);
+                            made.folder = row.folder;
+                            made.end = static_cast<int>(row.end);
+                            if (row.more > 0) {
+                                made.more = true;
+                                made.name = tr("还有 %n 项没有显示", static_cast<int>(row.more));
+                                loaded->archive.append(std::move(made));
+                                continue;
+                            }
+                            if (!row.folder || row.size > 0)
+                                made.size = sizeText(row.size);
+                            if (row.folder)
+                                made.items = tr("%n 项", static_cast<int>(row.items));
+                            loaded->archive.append(std::move(made));
+                        }
+                        loaded->archiveOpen = static_cast<int>(archivetree::openDepth(tree, kArchiveOpenRows));
+                        const int treeFiles = static_cast<int>(tree.files);
+                        const int treeFolders = static_cast<int>(tree.folders);
+                        QString treeHolds = treeFolders == 0 ? tr("%n 个文件", treeFiles)
+                            : treeFiles == 0 ? tr("%n 个文件夹", treeFolders)
+                                             : tr("%1，%2").arg(tr("%n 个文件夹", treeFolders)).arg(tr("%n 个文件", treeFiles));
+                        if (tree.bytes > 0)
+                            treeHolds += u"  ·  "_s + sizeText(tree.bytes);
+                        loaded->archiveSummary = treeHolds;
+                        QStringList notes;
+                        if (scanned.cutByTime)
+                            notes << tr("文件夹较大，一时读不完，下面只是已经读到的部分");
+                        else if (scanned.cutByCount)
+                            notes << tr("里面的文件太多，下面只是读到的部分");
+                        if (scanned.cutByDepth)
+                            notes << tr("子目录层级较深，下面只展开到前 %1 层").arg(scanOptions.maxDepth);
+                        if (tree.hidden > 0)
+                            notes << tr("还有 %n 项没有显示", static_cast<int>(tree.hidden));
+                        loaded->archiveNote = notes.join(u"  ·  "_s);
+                        done = true;
+                    }
+                }
             } else if (!cloudOnly && isVideo(suffix) && VideoView::available()) {
                 // Played in the window (VideoView, from the path); here its
                 // size for the window's, its length, and a first picture

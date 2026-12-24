@@ -18701,6 +18701,14 @@
         <translation>Внутри слишком много файлов: ниже только прочитанные</translation>
     </message>
     <message>
+        <source>文件夹较大，一时读不完，下面只是已经读到的部分</source>
+        <translation>Папка большая и прочитана не полностью: ниже только прочитанная часть</translation>
+    </message>
+    <message>
+        <source>子目录层级较深，下面只展开到前 %1 层</source>
+        <translation>Вложенность папок больше показанной: ниже только первые %1 уровней</translation>
+    </message>
+    <message>
         <source>压缩包不完整或已损坏，下面只是读到的部分</source>
         <translation>Архив неполный или повреждён: ниже только то, что удалось прочитать</translation>
     </message>

@@ -18615,6 +18615,14 @@ Run it with normal rights to preview this file</translation>
         <translation>There are too many files inside: only those read are shown</translation>
     </message>
     <message>
+        <source>文件夹较大，一时读不完，下面只是已经读到的部分</source>
+        <translation>This folder is large and was not read in full: only the part read so far is shown</translation>
+    </message>
+    <message>
+        <source>子目录层级较深，下面只展开到前 %1 层</source>
+        <translation>Subfolders go deeper than shown: only the first %1 levels are listed</translation>
+    </message>
+    <message>
         <source>压缩包不完整或已损坏，下面只是读到的部分</source>
         <translation>The archive is incomplete or damaged: only what could be read is shown</translation>
     </message>

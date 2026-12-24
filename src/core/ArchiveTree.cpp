@@ -1,8 +1,11 @@
 #include "ArchiveTree.h"
 
+#include "Win32Util.h"
+
 #include <windows.h>
 
 #include <algorithm>
+#include <deque>
 #include <memory>
 #include <unordered_map>
 
@@ -242,6 +245,114 @@ std::uint32_t openDepth(const Tree& tree, std::size_t limit)
         depth = d;
     }
     return depth;
+}
+
+namespace {
+
+std::string utf8Of(std::wstring_view wideText)
+{
+    if (wideText.empty())
+        return {};
+    const int needed = ::WideCharToMultiByte(CP_UTF8, 0, wideText.data(), static_cast<int>(wideText.size()), nullptr, 0,
+        nullptr, nullptr);
+    if (needed <= 0)
+        return {};
+    std::string out(static_cast<std::size_t>(needed), '\0');
+    ::WideCharToMultiByte(CP_UTF8, 0, wideText.data(), static_cast<int>(wideText.size()), out.data(), needed, nullptr, nullptr);
+    return out;
+}
+
+} // namespace
+
+FolderScan listFolder(std::wstring_view root, const FolderScanOptions& options, const std::function<bool()>& stale)
+{
+    FolderScan out;
+    if (root.empty() || options.maxEntries == 0 || options.maxDepth == 0)
+        return out;
+    std::wstring base(root);
+    while (base.size() > 3 && (base.back() == L'\\' || base.back() == L'/'))
+        base.pop_back();
+    if (base.size() == 2 && base[1] == L':')
+        base.push_back(L'\\');
+
+    constexpr DWORD kCloudOnly = FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS;
+    const auto deadline = std::chrono::steady_clock::now() + options.timeLimit;
+    struct Pending {
+        std::wstring full;
+        std::string relative;
+        std::size_t depth = 0;
+    };
+    std::deque<Pending> queue;
+    queue.push_back({std::move(base), {}, 0});
+
+    while (!queue.empty()) {
+        if (stale && stale())
+            break;
+        if (std::chrono::steady_clock::now() >= deadline) {
+            out.cutByTime = true;
+            break;
+        }
+        const Pending current = std::move(queue.front());
+        queue.pop_front();
+        std::wstring pattern = win32::longPath(current.full);
+        if (!pattern.empty() && pattern.back() != L'\\')
+            pattern.push_back(L'\\');
+        pattern.push_back(L'*');
+
+        WIN32_FIND_DATAW data {};
+        const HANDLE find = ::FindFirstFileExW(pattern.c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr,
+            FIND_FIRST_EX_LARGE_FETCH);
+        if (find == INVALID_HANDLE_VALUE)
+            continue;
+        std::size_t seenInDir = 0;
+        do {
+            const std::wstring_view name(data.cFileName);
+            if (name == L"." || name == L"..")
+                continue;
+            if ((++seenInDir & 0xFFu) == 0) {
+                if (stale && stale())
+                    break;
+                if (std::chrono::steady_clock::now() >= deadline) {
+                    out.cutByTime = true;
+                    break;
+                }
+            }
+            if (out.members.size() >= options.maxEntries) {
+                out.cutByCount = true;
+                break;
+            }
+            const bool isDir = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+            const bool isReparse = (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+            const bool isCloud = (data.dwFileAttributes & kCloudOnly) != 0;
+            const std::string nameUtf8 = utf8Of(name);
+            if (nameUtf8.empty())
+                continue;
+            std::string rel = current.relative.empty() ? nameUtf8 : (current.relative + '\\' + nameUtf8);
+
+            archiveproto::Member member;
+            member.path = rel;
+            member.folder = isDir;
+            if (!isDir)
+                member.size = (static_cast<std::uint64_t>(data.nFileSizeHigh) << 32) | data.nFileSizeLow;
+            out.members.push_back(std::move(member));
+
+            if (isDir && !isReparse && !isCloud) {
+                if (current.depth + 1 < options.maxDepth) {
+                    std::wstring childFull = current.full;
+                    if (!childFull.empty() && childFull.back() != L'\\')
+                        childFull.push_back(L'\\');
+                    childFull.append(name);
+                    queue.push_back({std::move(childFull), std::move(rel), current.depth + 1});
+                } else {
+                    out.cutByDepth = true;
+                }
+            }
+        } while (::FindNextFileW(find, &data));
+        ::FindClose(find);
+        if (out.cutByTime || out.cutByCount)
+            break;
+    }
+    return out;
 }
 
 } // namespace ws::archivetree

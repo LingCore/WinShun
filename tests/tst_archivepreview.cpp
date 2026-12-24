@@ -7,6 +7,7 @@
 #include "ArchiveProtocol.h"
 #include "ArchiveTree.h"
 #include "DocExtractor.h"
+#include "TestJunction.h"
 #include "Win32Util.h"
 
 #include <miniz.h>
@@ -575,6 +576,53 @@ private slots:
         QVERIFY(stopped.retry || stopped.status == extractproto::Status::Ok);
         QVERIFY(stopped.retry == stopped.list.members.empty());
         QCOMPARE(fixture(u"files.7z"_s).status, extractproto::Status::Ok);
+    }
+
+    // GitHub #843: folder directory tree scan builds the same sorted tree,
+    // respects depth/entry caps, and never descends into directory junctions.
+    void listsFolderTreeBoundedWithoutFollowingJunctions()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        MadeLinks links;
+        const QDir root(dir.path());
+        QVERIFY(root.mkpath(u"sample/docs/deep/too-deep"_s));
+        QVERIFY(root.mkpath(u"sample/src"_s));
+        QVERIFY(root.mkpath(u"outside"_s));
+        const auto touch = [](const QString& path, const QByteArray& bytes) {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QCOMPARE(f.write(bytes), bytes.size());
+        };
+        touch(root.filePath(u"sample/README.md"_s), "hello");
+        touch(root.filePath(u"sample/docs/guide.txt"_s), "1234567890");
+        touch(root.filePath(u"sample/docs/deep/too-deep/hidden.txt"_s), "deep");
+        touch(root.filePath(u"outside/secret.txt"_s), "outside");
+        QVERIFY(makeJunction(links << root.filePath(u"sample/link"_s), root.filePath(u"outside"_s)));
+
+        archivetree::FolderScanOptions opts;
+        opts.maxDepth = 3;
+        opts.maxEntries = 100;
+        const archivetree::FolderScan scan = archivetree::listFolder(
+            QDir::toNativeSeparators(root.filePath(u"sample"_s)).toStdWString(), opts);
+        QVERIFY(!scan.cutByTime);
+        QVERIFY(!scan.cutByCount);
+        QVERIFY(scan.cutByDepth);
+        const archivetree::Tree tree = archivetree::build(scan.members, 100);
+        const QStringList names = namesOf(tree);
+        QVERIFY(names.contains(u"docs\\"_s));
+        QVERIFY(names.contains(u"link\\"_s));
+        QVERIFY(names.contains(u"README.md"_s));
+        QVERIFY(names.contains(u"  guide.txt"_s));
+        QVERIFY(!names.contains(u"  secret.txt"_s)); // junction was NOT followed
+        QVERIFY(!names.contains(u"      hidden.txt"_s)); // depth cap respected
+        QCOMPARE(tree.bytes, std::uint64_t {15});
+
+        opts.maxEntries = 2;
+        const archivetree::FolderScan capped = archivetree::listFolder(
+            QDir::toNativeSeparators(root.filePath(u"sample"_s)).toStdWString(), opts);
+        QVERIFY(capped.cutByCount);
+        QCOMPARE(capped.members.size(), std::size_t {2});
     }
 
 private:

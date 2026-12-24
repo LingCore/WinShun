@@ -9,8 +9,10 @@
 
 #include "ArchiveProtocol.h"
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -64,5 +66,22 @@ std::uint32_t openDepth(const Tree& tree, std::size_t limit);
 // Chinese), letters without regard to case, a run of digits by its number
 // (file2 before file10). Negative or positive: zero only for the same name.
 int compareNames(std::string_view a, std::string_view b);
+
+// Breadth-first scan of a folder on disk for directory-tree preview (#843).
+// Never descends into reparse points (junctions / symlinks) or cloud-only
+// folders, and stops cleanly on entry cap, depth cap, timeout, or `stale()`.
+struct FolderScanOptions {
+    std::size_t maxEntries = 5000;
+    std::size_t maxDepth = 8;
+    std::chrono::milliseconds timeLimit {1200};
+};
+struct FolderScan {
+    std::vector<archiveproto::Member> members;
+    bool cutByTime = false;
+    bool cutByCount = false;
+    bool cutByDepth = false;
+};
+FolderScan listFolder(std::wstring_view root, const FolderScanOptions& options = {},
+    const std::function<bool()>& stale = {});
 
 } // namespace ws::archivetree
