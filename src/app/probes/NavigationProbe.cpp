@@ -3551,6 +3551,8 @@ bool checkPanelSortSelection(QQmlEngine* engine, const QDir& output)
         return false;
     QQuickWindow* window = demo.window;
     Launcher& launcher = demo.launcher;
+    const QString sortIni = demo.profile.filePath(u"panel-sort.ini"_s);
+    launcher.loadPanelSort(sortIni);
 
     constexpr FileTime kBase = 1780000000;
     QString middlePath;
@@ -3616,8 +3618,59 @@ bool checkPanelSortSelection(QQmlEngine* engine, const QDir& output)
     check(atTop(panelList),
         u"panel sort selection: Created sort scrolls list to top (contentY=%1)"_s
             .arg(panelList ? panelList->property("contentY").toReal() : -1.0));
+    check(launcher.panelSortCustom(), u"panel sort selection: Created sort marks panelSortCustom"_s);
     check(window->grabWindow().save(output.filePath(u"panel-sort-top.png"_s)),
         u"panel sort selection: saved panel-sort-top.png"_s);
+
+    // 1b. Panel column sort persists across close/reopen and across INI reload,
+    // supports 3-state header cycling (desc -> asc -> Rank), and resets cleanly.
+    launcher.setPanel(false);
+    settle(window);
+    launcher.setPanel(true);
+    waitSearch();
+    check(launcher.panelSortKey() == int(SortKey::Created) && launcher.panelSortDescending(),
+        u"panel sort selection: reopening panel preserves Created desc sort"_s);
+    launcher.loadPanelSort(sortIni);
+    check(launcher.panelSortKey() == int(SortKey::Created) && launcher.panelSortDescending(),
+        u"panel sort selection: reloading Panel/Sort from INI restores Created desc"_s);
+    // Open column header menu to verify "恢复默认排序" entry and render it.
+    if (auto* page = window->property("panelPage").value<QObject*>()) {
+        QMetaObject::invokeMethod(page, "openColumns",
+            Q_ARG(QVariant, QVariant::fromValue(window->mapToGlobal(QPoint(320, 96)))), Q_ARG(QVariant, false));
+        settle(window);
+        if (auto* menu = page->property("columnMenu").value<QQuickWindow*>()) {
+            check(menu->isVisible(), u"panel sort selection: column menu opens"_s);
+            menu->contentItem()->polish();
+            pump(120);
+            check(menu->grabWindow().save(output.filePath(u"panel-columns-menu.png"_s)),
+                u"panel sort selection: saved panel-columns-menu.png"_s);
+        }
+        QMetaObject::invokeMethod(page, "closeColumns");
+        settle(window);
+    }
+    // 2nd click on Created -> Created asc; 3rd click -> back to Rank (default).
+    launcher.sortBy(static_cast<int>(SortKey::Created));
+    waitSearch();
+    check(launcher.panelSortKey() == int(SortKey::Created) && !launcher.panelSortDescending(),
+        u"panel sort selection: 2nd click flips Created to ascending"_s);
+    launcher.sortBy(static_cast<int>(SortKey::Created));
+    waitSearch();
+    check(launcher.panelSortKey() == int(SortKey::Rank) && !launcher.panelSortCustom(),
+        u"panel sort selection: 3rd click returns to default Rank and clears Panel/Sort"_s);
+    // Reset from a saved column sort via resetPanelSort().
+    launcher.sortBy(static_cast<int>(SortKey::Created));
+    waitSearch();
+    check(launcher.panelSortCustom(), u"panel sort selection: saved sort re-enables reset"_s);
+    launcher.resetPanelSort();
+    waitSearch();
+    check(launcher.panelSortKey() == int(SortKey::Rank) && !launcher.panelSortCustom(),
+        u"panel sort selection: resetPanelSort returns to default and clears saved sort"_s);
+    launcher.setPanel(false);
+    settle(window);
+    launcher.setPanel(true);
+    waitSearch();
+    check(launcher.panelSortKey() == int(SortKey::Rank),
+        u"panel sort selection: after reset, reopening panel stays at default Rank"_s);
 
     // 2. A stale startPath (as left by preview handover in setPanel or reopenWhereLeft)
     // must be cleared when the user chooses a new column sort.

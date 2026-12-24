@@ -5545,6 +5545,10 @@
         <translation>Нет файлов, соответствующих фильтрам</translation>
     </message>
     <message>
+        <source>恢复默认排序</source>
+        <translation>Сбросить сортировку</translation>
+    </message>
+    <message>
         <source>恢复默认列</source>
         <translation>Сбросить столбцы</translation>
     </message>

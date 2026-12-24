@@ -1848,6 +1848,7 @@ void checkLauncherFilters(QQuickWindow* window, QQmlEngine* qmlEngine, const QDi
     // resizing, moving and sorting. Its column preferences use only this
     // temporary profile, never the running user's INI file.
     launcher.panelColumns()->load(temporary.filePath(u"panel.ini"_s));
+    launcher.loadPanelSort(temporary.filePath(u"panel.ini"_s));
     launcher.panelColumns()->reset();
     launcher.setPanel(true);
     launcher.chooseFileType(-1);

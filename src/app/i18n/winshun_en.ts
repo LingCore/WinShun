@@ -5534,6 +5534,10 @@
         <translation>No files match the filters</translation>
     </message>
     <message>
+        <source>恢复默认排序</source>
+        <translation>Restore default sort</translation>
+    </message>
+    <message>
         <source>恢复默认列</source>
         <translation>Restore default columns</translation>
     </message>

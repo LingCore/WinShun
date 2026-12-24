@@ -270,6 +270,7 @@ Item {
     readonly property var columnMenu: columnLoader.item
     readonly property bool columnMenuOpen: columnMenu !== null && columnMenu.opened
     readonly property int resetColumnsAction: -1 // the other actions are the column's index
+    readonly property int resetSortAction: -2
 
     // A second call while it is open closes it (the opener toggles what it opened).
     // The pane beside the rows, on the screen (menu aim, Main.qml).
@@ -289,6 +290,7 @@ Item {
             text: column.title, checked: column.visible, enabled: column.id !== "name", action: i
         }))
         entries.push({ separator: true })
+        entries.push({ text: qsTr("恢复默认排序"), enabled: launcher.panelSortCustom, action: resetSortAction })
         entries.push({ text: qsTr("恢复默认列"), action: resetColumnsAction })
         columnLoader.active = true
         columnMenu.popup(-1, "columns", entries, globalPos, fromKeyboard === true)
@@ -309,6 +311,8 @@ Item {
             onTriggered: (row, action) => {
                 if (panelMenu.key !== "columns")
                     panel.filterChosen(panelMenu.key, action)
+                else if (action === panel.resetSortAction)
+                    panel.launcher.resetPanelSort()
                 else if (action === panel.resetColumnsAction)
                     panel.launcher.panelColumns.reset()
                 else
