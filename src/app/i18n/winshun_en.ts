@@ -18769,6 +18769,18 @@ Run it with normal rights to preview this file</translation>
 <context>
     <name>ws::FolderMenu</name>
     <message>
+        <source>本地磁盘 (%1:)</source>
+        <translation>Local Disk (%1:)</translation>
+    </message>
+    <message>
+        <source>可移动磁盘 (%1:)</source>
+        <translation>Removable Disk (%1:)</translation>
+    </message>
+    <message>
+        <source>网络驱动器 (%1:)</source>
+        <translation>Network Drive (%1:)</translation>
+    </message>
+    <message>
         <source>没能执行“%1”：%2</source>
         <translation>Could not run “%1”: %2</translation>
     </message>

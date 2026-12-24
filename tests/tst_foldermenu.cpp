@@ -435,6 +435,40 @@ private slots:
         QCOMPARE(FolderMenu::listing(temporary.path(), false).files, QStringList());
     }
 
+    // GitHub #848: This PC in favorites expands into drives, each opening its folders.
+    void thisPcFavoriteExpandsIntoDrives()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        Favorites favorites(dir.filePath(u"favorites.json"_s));
+        const QString thisPcPath = placePath(u"winshun/this-pc"_s);
+        favorites.add({Favorite::Kind::Place, thisPcPath, u"此电脑"_s, {}});
+        favorites.add({Favorite::Kind::Place, placePath(u"winshun/recycle-bin"_s), u"回收站"_s, {}});
+
+        FolderMenu menu(nullptr, &favorites);
+        menu.setInlineCounts(FolderMenu::kInlineAll, 0, 0);
+        menu.previewMenu();
+
+        QVariantMap thisPcRow;
+        QVariantMap recycleRow;
+        for (const QVariant& item : menu.entries()) {
+            const QVariantMap row = item.toMap();
+            if (row.value(u"text"_s).toString() == u"此电脑"_s)
+                thisPcRow = row;
+            else if (row.value(u"text"_s).toString() == u"回收站"_s)
+                recycleRow = row;
+        }
+        QCOMPARE(thisPcRow.value(u"folder"_s).toString(), thisPcPath);
+        QVERIFY(!recycleRow.contains(u"folder"_s));
+
+        const QList<FolderMenu::Drive> listed = FolderMenu::drives();
+        QVERIFY(!listed.isEmpty());
+        for (const FolderMenu::Drive& d : listed) {
+            QVERIFY(d.root.endsWith(u":\\"_s));
+            QVERIFY(!d.label.isEmpty());
+        }
+    }
+
     void favoriteCustomGroups()
     {
         QTemporaryDir dir;

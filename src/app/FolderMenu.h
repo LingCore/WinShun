@@ -229,8 +229,13 @@ public:
         QStringList files;
         qsizetype moreFiles = 0; // left out past `max`
     };
+    struct Drive {
+        QString root; // "C:\"
+        QString label; // "本地磁盘 (C:)" or "<volume label> (D:)"
+    };
     static Listing listing(const QString& folder, bool files, qsizetype max = 500);
     static QStringList subfolders(const QString& folder, qsizetype max = 500) { return listing(folder, false, max).folders; }
+    static QList<Drive> drives();
     Q_INVOKABLE void dismiss();
 
 signals:

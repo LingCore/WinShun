@@ -18857,6 +18857,18 @@
 <context>
     <name>ws::FolderMenu</name>
     <message>
+        <source>本地磁盘 (%1:)</source>
+        <translation>Локальный диск (%1:)</translation>
+    </message>
+    <message>
+        <source>可移动磁盘 (%1:)</source>
+        <translation>Съёмный диск (%1:)</translation>
+    </message>
+    <message>
+        <source>网络驱动器 (%1:)</source>
+        <translation>Сетевой диск (%1:)</translation>
+    </message>
+    <message>
         <source>没能执行“%1”：%2</source>
         <translation>Не удалось выполнить «%1»: %2</translation>
     </message>

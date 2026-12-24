@@ -54,6 +54,7 @@ namespace {
 
 constexpr int kMaxRecent = 20; // bounded shell history, with room beyond the ten direct rows
 constexpr int kMaxJournal = 24; // different stories of the double click a run (journal())
+constexpr QStringView kThisPcKey = u"winshun/this-pc"; // SystemCatalog / FavoritesSettings: This PC (#848)
 
 // The DPI awareness a window was made with, for the journal.
 const char* awarenessOf(HWND window)
@@ -926,7 +927,8 @@ void FolderMenu::populate(const QString& folder, const QStringList& recent, cons
             QVariantMap row = action(Kind::Favorite, f.path, f.name.isEmpty() ? nameOf(f.path) : f.name, f.keyword,
                 glyph, icon, tooltip);
             row.insert(u"favorite"_s, true); // its right click takes it out of the favorites
-            if (f.kind == Favorite::Kind::Folder)
+            if (f.kind == Favorite::Kind::Folder
+                || (f.kind == Favorite::Kind::Place && placeKeyOf(f.path) == kThisPcKey))
                 row.insert(u"folder"_s, f.path);
             if (!customGroups.isEmpty() && !f.group.isEmpty() && indexOfFavoriteGroup(customGroups, f.group) >= 0) {
                 groupedRows[f.group].append(row);
@@ -1358,10 +1360,76 @@ FolderMenu::Listing FolderMenu::listing(const QString& folder, bool files, qsize
     return found;
 }
 
+QList<FolderMenu::Drive> FolderMenu::drives()
+{
+    QList<Drive> out;
+    const DWORD mask = ::GetLogicalDrives();
+    for (int i = 0; i < 26; ++i) {
+        if (!(mask & (1u << i)))
+            continue;
+        const QChar letter(char16_t(u'A' + i));
+        const QString root = QString(letter) + u":\\"_s;
+        const std::wstring wideRoot = root.toStdWString();
+        const UINT type = ::GetDriveTypeW(wideRoot.c_str());
+        if (type == DRIVE_UNKNOWN || type == DRIVE_NO_ROOT_DIR)
+            continue;
+        QString label;
+        if (type != DRIVE_REMOTE) {
+            wchar_t volumeName[MAX_PATH + 1] {};
+            if (::GetVolumeInformationW(wideRoot.c_str(), volumeName, static_cast<DWORD>(std::size(volumeName)), nullptr,
+                    nullptr, nullptr, nullptr, 0)) {
+                const QString name = QString::fromWCharArray(volumeName).trimmed();
+                if (!name.isEmpty())
+                    label = u"%1 (%2:)"_s.arg(name, QString(letter));
+            } else if ((type == DRIVE_REMOVABLE || type == DRIVE_CDROM) && ::GetLastError() == ERROR_NOT_READY) {
+                continue; // empty optical drive or card-reader slot
+            }
+        }
+        if (label.isEmpty()) {
+            if (type == DRIVE_FIXED)
+                label = tr("本地磁盘 (%1:)").arg(letter);
+            else if (type == DRIVE_REMOVABLE)
+                label = tr("可移动磁盘 (%1:)").arg(letter);
+            else if (type == DRIVE_REMOTE)
+                label = tr("网络驱动器 (%1:)").arg(letter);
+            else
+                label = QString(letter) + u':';
+        }
+        out.append({root, label});
+    }
+    return out;
+}
+
 void FolderMenu::listFolder(const QString& folder)
 {
     if (folder.isEmpty() || !m_open)
         return;
+    if (placeKeyOf(folder) == kThisPcKey) {
+        QThreadPool::globalInstance()->start([guard = QPointer(this), folder, shown = m_shown] {
+            QList<Drive> found = drives();
+            QMetaObject::invokeMethod(qApp, [guard, folder, shown, found = std::move(found)] {
+                FolderMenu* const menu = guard.data();
+                if (!menu || !menu->m_open || menu->m_shown != shown)
+                    return;
+                QVariantList rows;
+                rows.reserve(found.size());
+                for (const Drive& d : found) {
+                    const int index = static_cast<int>(menu->m_actions.size());
+                    menu->m_actions.push_back({Kind::Folder, d.root, d.label});
+                    rows.append(QVariantMap {
+                        {u"text"_s, d.label},
+                        {u"action"_s, index},
+                        {u"glyph"_s, u"ph:hard-drive"_s},
+                        {u"icon"_s, FileIconProvider::iconUrl(d.root, true)},
+                        {u"tooltip"_s, d.root},
+                        {u"folder"_s, d.root},
+                    });
+                }
+                emit menu->folderListed(folder, rows);
+            }, Qt::QueuedConnection);
+        });
+        return;
+    }
     const bool files = m_listFiles && m_hit.surface != folderview::Surface::Dialog;
     // Not on the menu's own worker: a share that does not answer would keep
     // the next menu waiting behind it.
