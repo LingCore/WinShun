@@ -1018,6 +1018,7 @@ private:
         QString folder;
     };
     TypingOrigin m_typingOrigin;
+    QSet<QString> m_arkeTypingSkipped; // privacy-safe diagnostic reasons recorded once per run (#856)
     QTimer m_typingSelectionTimer;
     std::stop_source m_typingSelection;
     std::unique_ptr<win::SelectionMark> m_selectionMark;

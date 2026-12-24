@@ -249,6 +249,7 @@ public:
         bool frontOurs = false;
         bool explorerFront = false;
         bool opusFront = false;
+        bool paneFront = false;
         bool desktopFront = false;
         bool dialogFront = false;
         bool waitingBehind = false;
@@ -263,6 +264,7 @@ public:
             .frontOurs = m_diagFrontOurs.load(std::memory_order_relaxed),
             .explorerFront = m_diagExplorerFront.load(std::memory_order_relaxed),
             .opusFront = m_diagOpusFront.load(std::memory_order_relaxed),
+            .paneFront = m_diagPaneFront.load(std::memory_order_relaxed),
             .desktopFront = m_diagDesktopFront.load(std::memory_order_relaxed),
             .dialogFront = m_diagDialogFront.load(std::memory_order_relaxed),
             .waitingBehind = m_diagBehind.load(std::memory_order_relaxed),
@@ -325,6 +327,7 @@ private:
     std::atomic<bool> m_diagFrontOurs = false;
     std::atomic<bool> m_diagExplorerFront = false;
     std::atomic<bool> m_diagOpusFront = false;
+    std::atomic<bool> m_diagPaneFront = false;
     std::atomic<bool> m_diagDesktopFront = false;
     std::atomic<bool> m_diagDialogFront = false;
     std::atomic<bool> m_diagBehind = false;
@@ -341,6 +344,7 @@ private:
     HWINEVENTHOOK m_ownHideHook = nullptr;
     HWINEVENTHOOK m_ownMinHook = nullptr;
     UINT_PTR m_ownFrontCheckTimer = 0;
+    int m_ownFrontCheckAttempts = 0;
     UINT_PTR m_dialogCheckTimer = 0;
     int m_dialogCheckAttempts = 0;
     bool m_startInFront = false;

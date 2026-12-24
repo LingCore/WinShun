@@ -984,6 +984,7 @@ void App::exportDiagnostics(std::function<void(const QString&)> done)
             spacePreview[u"front_ours"_s] = ts.frontOurs;
             spacePreview[u"explorer_front"_s] = ts.explorerFront;
             spacePreview[u"opus_front"_s] = ts.opusFront;
+            spacePreview[u"pane_front"_s] = ts.paneFront;
             spacePreview[u"desktop_front"_s] = ts.desktopFront;
             spacePreview[u"dialog_front"_s] = ts.dialogFront;
             spacePreview[u"waiting_behind"_s] = ts.waitingBehind;

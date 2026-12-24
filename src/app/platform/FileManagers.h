@@ -167,7 +167,19 @@ struct PaneTyping {
 std::optional<PaneTyping> oneCommanderTyping(HWND window);
 // That window's active pane goes to `path`: a folder, or a file selected in its folder.
 bool goToInOneCommanderWindow(HWND window, const std::wstring& path);
-std::optional<PaneTyping> arkeTyping(HWND window);
+// Privacy-safe outcome for arkeTyping() when it declines typing (GitHub #856).
+// `elsewhere` is true only when UIA confirmed focus is on another Arke control
+// (rename Edit, sidebar, menu, toolbar, search box...), not on transient cold-
+// UIA or IPC misses.
+struct ArkeTypingOutcome {
+    bool elsewhere = false;
+    const char* why = "";
+    long controlType = 0;
+    int attempts = 0;
+    bool folderKnown = false;
+    bool labelEmpty = false;
+};
+std::optional<PaneTyping> arkeTyping(HWND window, ArkeTypingOutcome* outcome = nullptr);
 bool goToInArkeWindow(HWND window, const std::wstring& folder, const std::wstring& select);
 // What the active pane of that Arke window has selected (空格预览 there
 // follows it); nothing when Arke did not answer. Not on the GUI thread.

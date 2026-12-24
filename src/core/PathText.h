@@ -10,6 +10,8 @@
 
 #include <cstdint>
 
+class QJsonObject;
+
 // Paths in text that other programs show or hand over, or that the user
 // types: what was copied, what a file dialog's controls say, a path being
 // typed into the search bar under file dialogs (and what it names on disk).
@@ -257,6 +259,17 @@ QByteArray arkeOpenRequest(const QString& folder, bool newTab, const QStringList
 bool arkeAccepted(const QByteArray& reply);
 // Arke's external_preview runs this copy of WinShunSearch.exe on the selected file.
 bool arkePreviewMatches(const QString& command, const QString& program);
+// Custom display name configured in Arke's settings.json ("place_names") for
+// `folder`, formatted as Arke shows it ("Backup (Z:)" for a drive root, plain
+// custom name otherwise); empty when none is configured.
+QString arkeCustomPlaceName(const QJsonObject& settings, QStringView folder);
+// Whether the accessible name `label` of Arke's focused file list matches
+// the active pane's real disk folder `folder` (GitHub #856): raw leaf/root,
+// Windows Shell localized display name (Desktop -> 桌面, Users -> 用户,
+// desktop.ini), custom place name, drive label ending in "(X:)", or UNC share
+// label ("share (server)").
+bool arkeListLabelMatches(QStringView label, QStringView folder, QStringView shellDisplayName = {},
+    QStringView customPlaceName = {});
 
 // Rustyfiles (GitHub #549, #827) tells what its windows show through a named
 // pipe, once its user turns that on (Settings › Advanced › "Let scripts read

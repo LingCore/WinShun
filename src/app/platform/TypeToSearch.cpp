@@ -314,6 +314,13 @@ TypeToSearch::TypeToSearch(Surfaces surfaces, Callbacks callbacks)
                 ::KillTimer(nullptr, m_ownFrontCheckTimer);
                 m_ownFrontCheckTimer = 0;
                 lookAtFront();
+                // While clicking back to another window (e.g. Arke), GetForegroundWindow()
+                // can briefly be null while the mouse button is held down (#856); recheck
+                // a couple more times until another window takes the front.
+                if (m_frontOurs && ::GetForegroundWindow() != m_front && m_ownFrontCheckAttempts < 2) {
+                    ++m_ownFrontCheckAttempts;
+                    m_ownFrontCheckTimer = ::SetTimer(nullptr, 0, m_ownFrontCheckAttempts == 1 ? 150 : 350, nullptr);
+                }
             } else if (msg.hwnd == nullptr && msg.message == WM_TIMER && m_dialogCheckTimer && msg.wParam == m_dialogCheckTimer) {
                 ::KillTimer(nullptr, m_dialogCheckTimer);
                 m_dialogCheckTimer = 0;
@@ -473,8 +480,10 @@ void CALLBACK TypeToSearch::ownFrontProc(HWINEVENTHOOK, DWORD event, HWND hwnd, 
     if (event == EVENT_OBJECT_HIDE && (idObject != OBJID_WINDOW || idChild != CHILDID_SELF))
         return;
     t_typing->lookAtFront();
-    if (t_typing->m_frontOurs && !t_typing->m_ownFrontCheckTimer)
+    if (t_typing->m_frontOurs && !t_typing->m_ownFrontCheckTimer) {
+        t_typing->m_ownFrontCheckAttempts = 0;
         t_typing->m_ownFrontCheckTimer = ::SetTimer(nullptr, 0, kOwnFrontCheckMs, nullptr);
+    }
 }
 
 void TypeToSearch::watchOwnFront(bool on)
@@ -496,6 +505,7 @@ void TypeToSearch::watchOwnFront(bool on)
             ::KillTimer(nullptr, m_ownFrontCheckTimer);
             m_ownFrontCheckTimer = 0;
         }
+        m_ownFrontCheckAttempts = 0;
     }
 }
 
@@ -622,6 +632,7 @@ void TypeToSearch::foregroundChanged(HWND window, HWND named)
     m_diagFrontOurs.store(m_frontOurs, std::memory_order_relaxed);
     m_diagExplorerFront.store(m_explorer != nullptr, std::memory_order_relaxed);
     m_diagOpusFront.store(m_opus != nullptr, std::memory_order_relaxed);
+    m_diagPaneFront.store(m_paneWindow != nullptr, std::memory_order_relaxed);
     m_diagDesktopFront.store(m_desktop != nullptr, std::memory_order_relaxed);
     m_diagDialogFront.store(m_dialog != nullptr, std::memory_order_relaxed);
     m_diagBehind.store(m_behind != nullptr, std::memory_order_relaxed);

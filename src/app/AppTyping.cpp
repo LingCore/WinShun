@@ -878,13 +878,22 @@ void App::folderTyped(HWND root, HWND tab, TypingIn in, std::uint64_t request)
         std::optional<std::wstring> place;
         RECT list {};
         bool notFileList = false;
+        filemanager::ArkeTypingOutcome arkeOutcome;
+        bool recordArkeSkip = false;
         if (in == TypingIn::OneCommander || in == TypingIn::Arke) {
             // What has its keyboard first: typed in its sidebar or on a
             // toolbar, the keys are its (and the next ones, TypeToSearch).
-            const auto typing = in == TypingIn::Arke ? filemanager::arkeTyping(root) : filemanager::oneCommanderTyping(root);
+            const auto typing = in == TypingIn::Arke ? filemanager::arkeTyping(root, &arkeOutcome)
+                                                     : filemanager::oneCommanderTyping(root);
             if (typing) {
                 place = typing->folder;
                 list = typing->list;
+            } else if (in == TypingIn::Arke) {
+                // Only engage the 2 s elsewhere cooldown when UIA confirmed
+                // focus is on another Arke control (Edit, sidebar, menu...),
+                // not on transient cold-UIA or IPC misses (#856).
+                notFileList = arkeOutcome.elsewhere;
+                recordArkeSkip = true;
             } else {
                 notFileList = true;
             }
@@ -898,12 +907,36 @@ void App::folderTyped(HWND root, HWND tab, TypingIn in, std::uint64_t request)
         }
         const QString folder = QString::fromStdWString(place.value_or({}));
         const bool known = place.has_value(); // with no folder: This PC and the like, the whole PC is searched (#82, #329)
-        qInfo().noquote() << typingManager(in) << "typing:"
-                          << (notFileList ? u"not in a file list, %1 ms"_s.arg(clock.elapsed())
-                                          : u"folder \"%1\"%2 %3 ms"_s.arg(folder, known ? QString() : u" (none)"_s).arg(clock.elapsed()));
+        const qint64 elapsedMs = clock.elapsed();
+        if (recordArkeSkip) {
+            qInfo().noquote() << u"arke typing skipped (%1, type=%2, attempts=%3, elsewhere=%4, %5 ms)"_s
+                                     .arg(QString::fromLatin1(arkeOutcome.why))
+                                     .arg(arkeOutcome.controlType)
+                                     .arg(arkeOutcome.attempts)
+                                     .arg(arkeOutcome.elsewhere ? u"true"_s : u"false"_s)
+                                     .arg(elapsedMs);
+        } else {
+            qInfo().noquote() << typingManager(in) << "typing:"
+                              << (notFileList ? u"not in a file list, %1 ms"_s.arg(elapsedMs)
+                                              : u"folder \"%1\"%2 %3 ms"_s.arg(folder, known ? QString() : u" (none)"_s).arg(elapsedMs));
+        }
         QMetaObject::invokeMethod(
             this,
-            [this, root, tab, in, request, known, folder, list, notFileList] {
+            [this, root, tab, in, request, known, folder, list, notFileList, recordArkeSkip, arkeOutcome, elapsedMs] {
+                if (recordArkeSkip) {
+                    const QString why = QString::fromLatin1(arkeOutcome.why);
+                    if (!m_arkeTypingSkipped.contains(why)) {
+                        m_arkeTypingSkipped.insert(why);
+                        diagnostics::record(u"arke-typing-skipped"_s,
+                            {{u"why"_s, why},
+                                {u"elsewhere"_s, arkeOutcome.elsewhere},
+                                {u"control_type"_s, static_cast<qint64>(arkeOutcome.controlType)},
+                                {u"attempts"_s, arkeOutcome.attempts},
+                                {u"folder_known"_s, arkeOutcome.folderKnown},
+                                {u"label_empty"_s, arkeOutcome.labelEmpty},
+                                {u"ms"_s, elapsedMs}});
+                    }
+                }
                 typingFolderKnown(root, tab, in, request, known, folder, list, notFileList);
             },
             Qt::QueuedConnection);

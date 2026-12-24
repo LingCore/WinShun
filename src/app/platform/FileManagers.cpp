@@ -33,6 +33,7 @@
 #include <ole2.h> // before exdisp.h: WIN32_LEAN_AND_MEAN keeps it out of windows.h
 
 #include <exdisp.h>
+#include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <tlhelp32.h>
@@ -471,17 +472,24 @@ std::optional<QByteArray> askArke(HWND window, const QByteArray& request)
     if (!warned.exchange(true)) {
         qWarning().noquote() << (error == ERROR_ACCESS_DENIED
                 ? u"Arke did not take a request: it runs as administrator while Win顺 does not"_s
-                : sent ? u"Arke did not answer a request: older than its interface for other programs (0.11)?"_s
+                : sent ? u"Arke did not answer a request (taken=%1, reply=%2 B): busy or older than 0.11?"_s
+                             .arg(static_cast<qulonglong>(taken))
+                             .arg(answer.size())
                        : u"Arke did not take a request (error %1)"_s.arg(error));
     }
     return std::nullopt;
 }
 
 // What Arke's windows show, front to back (pathtext::arkeWindows): asked of
-// any one of them, the answer has them all.
+// any one of them, the answer has them all. Retries once on a transient empty
+// reply (a busy Arke occasionally drops a single WM_COPYDATA reply).
 QList<pathtext::ArkeWindow> arkeWindows(HWND window)
 {
-    const std::optional<QByteArray> answer = askArke(window, pathtext::arkeStateRequest());
+    std::optional<QByteArray> answer = askArke(window, pathtext::arkeStateRequest());
+    if (!answer && ::IsWindow(window)) {
+        ::Sleep(20);
+        answer = askArke(window, pathtext::arkeStateRequest());
+    }
     return answer ? pathtext::arkeWindows(*answer) : QList<pathtext::ArkeWindow>();
 }
 
@@ -1002,50 +1010,146 @@ HWND oneCommanderWindow(bool visibleOnly = true)
 
 } // namespace
 
-// Arke (#666) exposes the pane via WM_COPYDATA even during a rename.
-// Its GPUI accessibility tree (0.12.3) puts the List directly under the
-// window, with optional ListItem focus. Never walk up past an Edit, accept
-// bare window focus, or infer focus from the selected file.
-std::optional<PaneTyping> arkeTyping(HWND window)
+// Arke (#666, #856) exposes the pane via WM_COPYDATA even during a rename.
+// Its GPUI accessibility tree puts the List directly under the window, with
+// optional ListItem focus. Never walk up past an Edit, accept bare window
+// focus, or infer focus from the selected file.
+//
+// Two Arke/AccessKit behaviors require care:
+// 1. Fresh Arke windows activate AccessKit lazily on the first WM_GETOBJECT
+//    and schedule a redraw; the first query returns bare Window focus (or an
+//    empty lazy label) until the next frame paints (same as FolderViewHit's
+//    arkeBlank). Poll briefly instead of immediately failing into cooldown.
+// 2. Since Arke 0.14 (`path_label`), the List's accessible name uses localized
+//    known-folder / desktop.ini names ("桌面", "下载", "用户") or custom
+//    place names rather than always matching QFileInfo::fileName().
+std::optional<PaneTyping> arkeTyping(HWND window, ArkeTypingOutcome* outcome)
 {
-    if (kindOf(window) != Kind::Arke || ::GetForegroundWindow() != window)
+    const auto fail = [&](const char* why, bool elsewhere, long controlType = 0, int attempts = 0,
+                          bool folderKnown = false, bool labelEmpty = false) -> std::optional<PaneTyping> {
+        if (outcome) {
+            outcome->elsewhere = elsewhere;
+            outcome->why = why;
+            outcome->controlType = controlType;
+            outcome->attempts = attempts;
+            outcome->folderKnown = folderKnown;
+            outcome->labelEmpty = labelEmpty;
+        }
         return std::nullopt;
+    };
+    if (kindOf(window) != Kind::Arke || ::GetForegroundWindow() != window)
+        return fail("not-front", false);
     const auto uia = paneAutomation();
     ComPtr<IUIAutomationElement> root;
-    ComPtr<IUIAutomationElement> list;
     ComPtr<IUIAutomationTreeWalker> walker;
-    CONTROLTYPEID type = 0;
     if (!uia || FAILED(uia->ElementFromHandle(window, &root)) || !root
-        || FAILED(uia->get_ControlViewWalker(&walker)) || !walker
-        || FAILED(uia->GetFocusedElement(&list)) || !list || FAILED(list->get_CurrentControlType(&type)))
-        return std::nullopt;
-    if (type == UIA_ListItemControlTypeId) {
-        ComPtr<IUIAutomationElement> row = std::move(list);
-        if (FAILED(walker->GetParentElement(row.Get(), &list)) || !list || FAILED(list->get_CurrentControlType(&type)))
-            return std::nullopt;
-    }
-    ComPtr<IUIAutomationElement> parent;
-    BOOL same = FALSE;
-    RECT bounds {};
-    if (type != UIA_ListControlTypeId || FAILED(walker->GetParentElement(list.Get(), &parent)) || !parent
-        || FAILED(uia->CompareElements(parent.Get(), root.Get(), &same)) || !same
-        || FAILED(list->get_CurrentBoundingRectangle(&bounds)) || ::IsRectEmpty(&bounds))
-        return std::nullopt;
+        || FAILED(uia->get_ControlViewWalker(&walker)) || !walker)
+        return fail("no-uia", false);
 
-    // Other lists (including search results) have different accessible
-    // names. Require the live pane and its label to agree before taking keys.
-    BSTR name = nullptr;
-    const HRESULT result = list->get_CurrentName(&name);
-    const QString label = QString::fromWCharArray(name, ::SysStringLen(name));
-    ::SysFreeString(name);
-    if (FAILED(result) || label.isEmpty())
-        return std::nullopt;
-    const auto folder = frontFolder(window);
-    const QString path = QString::fromStdWString(folder);
-    const QString leaf = QFileInfo(path).fileName();
-    if (folder.empty() || label.compare(leaf.isEmpty() ? path : leaf, Qt::CaseInsensitive) != 0)
-        return std::nullopt;
-    return PaneTyping {folder, bounds};
+    constexpr int kMaxAttempts = 7; // up to ~150 ms for cold AccessKit tree / frame settle
+    constexpr DWORD kRetryMs = 25;
+    std::wstring folder;
+    bool queriedFolder = false;
+    QString shellDisplay;
+    bool queriedShell = false;
+    QString customPlace;
+    bool queriedCustom = false;
+    int labelMismatches = 0;
+
+    for (int attempt = 1; attempt <= kMaxAttempts; ++attempt) {
+        if (::GetForegroundWindow() != window)
+            return fail("not-front", false, 0, attempt);
+        ComPtr<IUIAutomationElement> list;
+        CONTROLTYPEID type = 0;
+        if (FAILED(uia->GetFocusedElement(&list)) || !list || FAILED(list->get_CurrentControlType(&type))) {
+            if (attempt < kMaxAttempts) {
+                ::Sleep(kRetryMs);
+                continue;
+            }
+            return fail("no-focus", false, 0, attempt);
+        }
+        if (type == UIA_WindowControlTypeId) {
+            // Cold AccessKit activation: initial tree has only the bare root window
+            // until GPUI paints its next frame.
+            if (attempt < kMaxAttempts) {
+                ::Sleep(kRetryMs);
+                continue;
+            }
+            return fail("focus-window", false, type, attempt);
+        }
+        if (type == UIA_ListItemControlTypeId) {
+            ComPtr<IUIAutomationElement> row = std::move(list);
+            if (FAILED(walker->GetParentElement(row.Get(), &list)) || !list || FAILED(list->get_CurrentControlType(&type)))
+                return fail("item-no-parent", false, UIA_ListItemControlTypeId, attempt);
+        }
+        if (type != UIA_ListControlTypeId)
+            return fail("focus-other", true, type, attempt);
+        ComPtr<IUIAutomationElement> parent;
+        BOOL same = FALSE;
+        if (FAILED(walker->GetParentElement(list.Get(), &parent)) || !parent
+            || FAILED(uia->CompareElements(parent.Get(), root.Get(), &same)) || !same)
+            return fail("parent-not-root", true, type, attempt);
+        RECT bounds {};
+        if (FAILED(list->get_CurrentBoundingRectangle(&bounds)) || ::IsRectEmpty(&bounds)) {
+            if (attempt < kMaxAttempts) {
+                ::Sleep(kRetryMs);
+                continue;
+            }
+            return fail("empty-bounds", false, type, attempt);
+        }
+
+        // Other lists (including search results) have different accessible
+        // names. Require the live pane and its label to agree before taking keys.
+        BSTR name = nullptr;
+        const HRESULT result = list->get_CurrentName(&name);
+        const QString label = QString::fromWCharArray(name, ::SysStringLen(name));
+        ::SysFreeString(name);
+        if (FAILED(result) || label.isEmpty()) {
+            // Lazy a11y labels are populated only on the first frame rendered after activation.
+            if (attempt < kMaxAttempts) {
+                ::Sleep(kRetryMs);
+                continue;
+            }
+            return fail("empty-label", false, type, attempt, false, true);
+        }
+
+        if (!queriedFolder) {
+            queriedFolder = true;
+            folder = frontFolder(window);
+        }
+        if (folder.empty())
+            return fail("no-folder", false, type, attempt, false, false);
+
+        const QString path = QString::fromStdWString(folder);
+        if (pathtext::arkeListLabelMatches(label, path))
+            return PaneTyping {folder, bounds};
+
+        if (!queriedShell) {
+            queriedShell = true;
+            SHFILEINFOW sfi {};
+            if (::SHGetFileInfoW(folder.c_str(), 0, &sfi, sizeof(sfi), SHGFI_DISPLAYNAME) && sfi.szDisplayName[0])
+                shellDisplay = QString::fromWCharArray(sfi.szDisplayName);
+        }
+        if (!shellDisplay.isEmpty() && pathtext::arkeListLabelMatches(label, path, shellDisplay))
+            return PaneTyping {folder, bounds};
+
+        if (!queriedCustom) {
+            queriedCustom = true;
+            customPlace = pathtext::arkeCustomPlaceName(arkeSettings(), path);
+        }
+        if (!customPlace.isEmpty() && pathtext::arkeListLabelMatches(label, path, shellDisplay, customPlace))
+            return PaneTyping {folder, bounds};
+
+        // Right after switching folders, Arke's state API already reports the
+        // pending destination while the AccessKit list still holds the previous
+        // folder's label for one frame; retry briefly before giving up.
+        if (++labelMismatches <= 2 && attempt < kMaxAttempts) {
+            ::Sleep(kRetryMs);
+            continue;
+        }
+        return fail("label-mismatch", false, type, attempt, true, false);
+    }
+    return fail("exhausted", false, 0, kMaxAttempts);
 }
 
 bool goToInArkeWindow(HWND window, const std::wstring& folder, const std::wstring& select)

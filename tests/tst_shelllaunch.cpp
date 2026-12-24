@@ -1659,9 +1659,10 @@ private slots:
 
         struct Fake {
             bool answers = true; // false: an Arke older than the interface
+            int dropNextStates = 0; // simulate transient busy drop on state WM_COPYDATA (#856)
             QStringList shown; // the active pane, the tab's other pane, a tab behind
             QList<QJsonObject> requests;
-        } fake {true, {front, side, behind}, {}};
+        } fake {true, 0, {front, side, behind}, {}};
         WNDCLASSW wc {};
         wc.lpfnWndProc = [](HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) -> LRESULT {
             auto* fake = reinterpret_cast<Fake*>(::GetWindowLongPtrW(hwnd, GWLP_USERDATA));
@@ -1673,6 +1674,10 @@ private slots:
             const QJsonObject request
                 = QJsonDocument::fromJson(QByteArray(static_cast<const char*>(data->lpData), data->cbData)).object();
             fake->requests.append(request);
+            if (request.value(u"cmd").toString() == u"state" && fake->dropNextStates > 0) {
+                --fake->dropNextStates;
+                return TRUE; // taken, no reply sent (transient drop)
+            }
             const auto pane = [&](int i, bool active) {
                 return QJsonObject {{u"active"_s, active},
                     {u"location"_s, QJsonObject {{u"kind"_s, u"folder"_s}, {u"path"_s, QDir::toNativeSeparators(fake->shown[i])}}}};
@@ -1778,6 +1783,17 @@ private slots:
         QVERIFY(opened(side, true, {u"c.txt"_s}));
         fake.requests.removeLast();
         QVERIFY(opened(front, true, {u"报告.txt"_s, u"a b.txt"_s}));
+
+        // Transient empty state reply is retried once and recovers (#856).
+        fake.dropNextStates = 1;
+        QCOMPARE(ws::filemanager::frontFolder(window), native(front));
+        QCOMPARE(fake.dropNextStates, 0);
+
+        // Non-foreground arkeTyping declines without marking focus as elsewhere (#856).
+        ws::filemanager::ArkeTypingOutcome outcome;
+        QVERIFY(!ws::filemanager::arkeTyping(window, &outcome).has_value());
+        QVERIFY(!outcome.elsewhere);
+        QCOMPARE(QByteArray(outcome.why), QByteArray("not-front"));
 
         // An Arke that takes no requests (before 0.11): nothing is told.
         fake.answers = false;

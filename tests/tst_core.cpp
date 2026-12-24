@@ -2142,6 +2142,59 @@ private slots:
         QVERIFY(!pathtext::arkePreviewMatches(quoted + u" --preview {file}"_s, u"D:\\WinShunSearch.exe"_s));
     }
 
+    // Arke 0.14+ file-list accessible label matching (GitHub #856): ordinary
+    // folders, localized known / desktop.ini folders, drive roots, custom
+    // place names and UNC shares; search results and unrelated lists stay out.
+    void arkeListLabel()
+    {
+        using pathtext::arkeCustomPlaceName;
+        using pathtext::arkeListLabelMatches;
+
+        // Ordinary folders (case-insensitive, trailing separator)
+        QVERIFY(arkeListLabelMatches(u"Reports", u"D:\\Work\\Reports"));
+        QVERIFY(arkeListLabelMatches(u"reports", u"D:\\Work\\Reports\\"));
+        QVERIFY(arkeListLabelMatches(u"工作文档", u"D:\\工作文档"));
+        QVERIFY(!arkeListLabelMatches(u"Work", u"D:\\Work\\Reports"));
+        QVERIFY(!arkeListLabelMatches(u"Results", u"D:\\Work\\Reports"));
+        QVERIFY(!arkeListLabelMatches(u"Search in Reports", u"D:\\Work\\Reports"));
+        QVERIFY(!arkeListLabelMatches(u"在“此电脑”中搜索", u"D:\\Work\\Reports"));
+        QVERIFY(!arkeListLabelMatches(u"", u"D:\\Work\\Reports"));
+        QVERIFY(!arkeListLabelMatches(u"Reports", u""));
+
+        // Localized known folders and desktop.ini names via Shell display name
+        QVERIFY(arkeListLabelMatches(u"桌面", u"C:\\Users\\me\\Desktop", u"桌面"));
+        QVERIFY(arkeListLabelMatches(u"下载", u"C:\\Users\\me\\Downloads", u"下载"));
+        QVERIFY(arkeListLabelMatches(u"用户", u"C:\\Users", u"用户"));
+        QVERIFY(!arkeListLabelMatches(u"在 下载 中搜索", u"C:\\Users\\me\\Downloads", u"下载"));
+
+        // Drive roots: raw, without backslash, volume label or custom "(X:)"
+        QVERIFY(arkeListLabelMatches(u"C:\\", u"C:\\"));
+        QVERIFY(arkeListLabelMatches(u"C:", u"C:\\"));
+        QVERIFY(arkeListLabelMatches(u"本地磁盘 (C:)", u"C:\\"));
+        QVERIFY(arkeListLabelMatches(u"Backup (Z:)", u"Z:\\"));
+        QVERIFY(!arkeListLabelMatches(u"Backup (D:)", u"Z:\\"));
+        QVERIFY(!arkeListLabelMatches(u"Search this PC", u"C:\\"));
+
+        // UNC share roots
+        QVERIFY(arkeListLabelMatches(u"docs", u"\\\\nas\\docs"));
+        QVERIFY(arkeListLabelMatches(u"\\\\nas\\docs", u"\\\\nas\\docs"));
+        QVERIFY(arkeListLabelMatches(u"docs (nas)", u"\\\\nas\\docs"));
+        QVERIFY(!arkeListLabelMatches(u"other (nas)", u"\\\\nas\\docs"));
+
+        // Custom place names from Arke's settings.json
+        const QJsonObject settings = QJsonDocument::fromJson(R"({
+            "place_names": {
+                "z:": "NAS Backup",
+                "d:\\work\\special": "客户资料"
+            }
+        })").object();
+        QCOMPARE(arkeCustomPlaceName(settings, u"Z:\\"), u"NAS Backup (Z:)"_s);
+        QCOMPARE(arkeCustomPlaceName(settings, u"D:\\Work\\Special\\"), u"客户资料"_s);
+        QVERIFY(arkeCustomPlaceName(settings, u"D:\\Work\\Other").isEmpty());
+        QVERIFY(arkeListLabelMatches(u"客户资料", u"D:\\Work\\Special", {},
+            arkeCustomPlaceName(settings, u"D:\\Work\\Special")));
+    }
+
     // What Space in Arke previews next (GitHub #669): the selection of the
     // active pane of the window asked about, as its "state" answer has it.
     void arkeSelected()
