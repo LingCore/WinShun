@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <set>
+#include <tuple>
 #include <utility>
 
 using namespace Qt::StringLiterals;
@@ -31,6 +32,7 @@ class PdfPageRenderer::Job {
 public:
     quint64 serial = 0;
     Part part;
+    bool thumbnail = false;
     std::function<void(QImage)> done; // empty: called, or cancelled
 };
 
@@ -79,11 +81,13 @@ void PdfPageRenderer::close()
         open({});
 }
 
-std::shared_ptr<PdfPageRenderer::Job> PdfPageRenderer::draw(quint64 serial, const Part& part, std::function<void(QImage)> done)
+std::shared_ptr<PdfPageRenderer::Job> PdfPageRenderer::draw(
+    quint64 serial, const Part& part, std::function<void(QImage)> done, bool thumbnail)
 {
     auto job = std::make_shared<Job>();
     job->serial = serial;
     job->part = part;
+    job->thumbnail = thumbnail;
     job->done = std::move(done);
     const std::lock_guard lock(m_mutex);
     if (serial != m_serial.load()) {
@@ -123,12 +127,13 @@ void PdfPageRenderer::run(const std::stop_token& stop)
             continue;
         }
         if (!m_jobs.empty()) {
-            // Nearest to where the view is; of one page, the whole before a part of it at a larger size.
+            // Main-view pages before thumbnails; within each tier, nearest to
+            // where the view is, and the whole before a zoomed-in part of it.
             const int current = m_current.load();
-            const auto distance = [current](const std::shared_ptr<Job>& job) {
-                return std::pair(std::abs(static_cast<int>(job->part.page) - current), job->part.width);
+            const auto priority = [current](const std::shared_ptr<Job>& job) {
+                return std::tuple(job->thumbnail ? 1 : 0, std::abs(static_cast<int>(job->part.page) - current), job->part.width);
             };
-            const auto next = std::ranges::min_element(m_jobs, {}, distance);
+            const auto next = std::ranges::min_element(m_jobs, {}, priority);
             const std::shared_ptr<Job> job = *next;
             m_jobs.erase(next);
             lock.unlock();
@@ -184,17 +189,22 @@ QImage PdfPageRenderer::picture(std::shared_ptr<const void> pixels, const Part& 
         [](void* kept) { delete static_cast<std::shared_ptr<const void>*>(kept); }, keep);
 }
 
-QString PdfPageRenderer::name(quint64 serial, const Part& part)
+QString PdfPageRenderer::name(quint64 serial, const Part& part, bool thumbnail)
 {
-    QString name = u"%1/%2/%3/%4"_s.arg(serial).arg(part.page).arg(part.width).arg(part.height);
+    QString name = (thumbnail ? u"t/%1/%2/%3/%4"_s : u"%1/%2/%3/%4"_s).arg(serial).arg(part.page).arg(part.width).arg(part.height);
     if (part.partWidth != part.width || part.partHeight != part.height)
         name += u"/%1/%2/%3/%4"_s.arg(part.left).arg(part.top).arg(part.partWidth).arg(part.partHeight);
     return name;
 }
 
-std::optional<std::pair<quint64, PdfPageRenderer::Part>> PdfPageRenderer::parseName(const QString& name)
+std::optional<PdfPageRenderer::ParsedName> PdfPageRenderer::parseName(const QString& name)
 {
-    const QStringList pieces = name.split(u'/');
+    QStringList pieces = name.split(u'/');
+    bool thumbnail = false;
+    if (!pieces.isEmpty() && pieces.first() == u"t") {
+        thumbnail = true;
+        pieces.removeFirst();
+    }
     if (pieces.size() != 4 && pieces.size() != 8)
         return std::nullopt;
     quint64 numbers[8] {};
@@ -212,7 +222,7 @@ std::optional<std::pair<quint64, PdfPageRenderer::Part>> PdfPageRenderer::parseN
     part.top = static_cast<std::uint32_t>(numbers[5]);
     part.partWidth = pieces.size() == 8 ? static_cast<std::uint32_t>(numbers[6]) : part.width;
     part.partHeight = pieces.size() == 8 ? static_cast<std::uint32_t>(numbers[7]) : part.height;
-    return std::pair(numbers[0], part);
+    return ParsedName {numbers[0], part, thumbnail};
 }
 
 namespace {
@@ -225,10 +235,10 @@ public:
         : m_renderer(std::move(renderer))
     {
         if (const auto wanted = PdfPageRenderer::parseName(name)) {
-            m_job = m_renderer->draw(wanted->first, wanted->second, [this](QImage picture) {
+            m_job = m_renderer->draw(wanted->serial, wanted->part, [this](QImage picture) {
                 m_picture = std::move(picture);
                 finishSoon();
-            });
+            }, wanted->thumbnail);
         } else {
             finishSoon();
         }

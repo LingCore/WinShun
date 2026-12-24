@@ -13,8 +13,11 @@ Item {
 
     required property FilePreview preview
     required property real dpr
+    property real resizeMargin: 0
     readonly property PdfPageModel pages: preview.pages
     readonly property bool shown: preview.kind === FilePreview.Pages
+    readonly property int railWidth: 120 // multiple of 4: whole device pixels at 100/125/150/175 %
+    readonly property bool showThumbs: shown && pages.pageCount > 1 && preview.pdfThumbnails && width >= 560
     readonly property alias view: flick
 
     function onPixel(v) { return Math.round(v * dpr) / dpr }
@@ -22,6 +25,170 @@ Item {
     visible: shown
     onShownChanged: flick.lay()
     onDprChanged: flick.lay()
+
+    // Left page-thumbnail sidebar for multi-page PDFs (auto-hidden when narrow).
+    Item {
+        id: thumbRail
+        objectName: "previewPdfThumbs"
+        visible: root.showThumbs
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: root.showThumbs ? root.railWidth : 0
+        clip: true
+        Accessible.role: Accessible.Pane
+        Accessible.name: qsTr("页面缩略图")
+
+        Rectangle {
+            anchors.fill: parent
+            color: Theme.layer
+            opacity: Theme.backdrop && SystemTheme.materials ? 0.6 : 1
+        }
+
+        ListView {
+            id: thumbList
+            objectName: "previewPdfThumbList"
+            anchors.left: parent.left
+            anchors.right: railRule.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            topMargin: 8
+            bottomMargin: 8
+            spacing: 6
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            reuseItems: true
+            cacheBuffer: 320
+            model: root.showThumbs ? root.pages.pageCount : 0
+            Accessible.role: Accessible.List
+            Accessible.name: qsTr("页面缩略图")
+
+            function keepCurrentVisible() {
+                if (!root.showThumbs || root.pages.currentPage < 1 || count === 0)
+                    return
+                positionViewAtIndex(Math.min(count - 1, root.pages.currentPage - 1), ListView.Contain)
+            }
+
+            onVisibleChanged: if (visible) Qt.callLater(keepCurrentVisible)
+
+            Connections {
+                target: root.pages
+                function onCurrentPageChanged() { Qt.callLater(thumbList.keepCurrentVisible) }
+                function onOpened() { Qt.callLater(thumbList.keepCurrentVisible) }
+            }
+
+            ListWheelScroll {
+                view: thumbList
+                logicalPixelSteps: true
+                animate: SystemTheme.animations
+            }
+
+            delegate: Item {
+                id: thumbItem
+                objectName: "previewPdfThumb"
+                required property int index
+                readonly property int pageNumber: index + 1
+                readonly property bool current: root.pages.currentPage === pageNumber
+                readonly property size pageBox: (root.pages.serial, root.pages.thumbnailSize(index, 78, 108, root.dpr))
+                readonly property real padTop: 6
+                readonly property real padBottom: 5
+                readonly property real labelGap: 4
+                readonly property real borderThickness: current ? Math.max(Theme.edge(root.dpr), root.onPixel(2)) : Theme.edge(root.dpr)
+
+                function jump() {
+                    flick.cancelFlick()
+                    flick.place(root.pages.jumpToPage(pageNumber))
+                    numberStays.restart()
+                }
+
+                width: thumbList.width
+                height: root.onPixel(padTop + Math.max(24, pageBox.height) + labelGap + pageLabel.implicitHeight + padBottom)
+                Accessible.role: Accessible.ListItem
+                Accessible.name: qsTr("第 %1 页").arg(pageNumber)
+                Accessible.onPressAction: jump()
+
+                Rectangle {
+                    id: thumbCard
+                    x: 8
+                    width: parent.width - 20
+                    height: parent.height
+                    radius: Theme.smallRadius
+                    color: thumbItem.current ? Theme.selection : thumbArea.containsMouse ? Theme.hover : "transparent"
+                }
+
+                Rectangle {
+                    id: paperFrame
+                    readonly property real imgX: root.onPixel(thumbCard.x + (thumbCard.width - thumbItem.pageBox.width) / 2)
+                    readonly property real imgY: root.onPixel(thumbItem.padTop)
+                    x: imgX - thumbItem.borderThickness
+                    y: imgY - thumbItem.borderThickness
+                    width: thumbItem.pageBox.width + 2 * thumbItem.borderThickness
+                    height: thumbItem.pageBox.height + 2 * thumbItem.borderThickness
+                    color: thumbItem.current ? Theme.accent : Theme.divider
+                }
+
+                Rectangle {
+                    id: paperBg
+                    x: paperFrame.imgX
+                    y: paperFrame.imgY
+                    width: thumbItem.pageBox.width
+                    height: thumbItem.pageBox.height
+                    color: "#FFFFFF"
+
+                    Image {
+                        objectName: "previewPdfThumbImage"
+                        anchors.fill: parent
+                        source: root.showThumbs && width > 0 && height > 0
+                            ? (root.pages.serial, root.pages.thumbnailSource(thumbItem.index, width, height, root.dpr))
+                            : ""
+                        asynchronous: true
+                        cache: false
+                        smooth: false
+                    }
+                }
+
+                Text {
+                    id: pageLabel
+                    anchors.horizontalCenter: thumbCard.horizontalCenter
+                    y: root.onPixel(thumbItem.padTop + Math.max(24, thumbItem.pageBox.height) + thumbItem.labelGap)
+                    text: thumbItem.pageNumber
+                    textFormat: Text.PlainText
+                    color: thumbItem.current ? Theme.accent : Theme.subtext
+                    font.pixelSize: Theme.uiSmall
+                    font.weight: thumbItem.current ? Theme.fontStrong : Font.Normal
+                    font.features: { "tnum": 1 }
+                }
+
+                MouseArea {
+                    id: thumbArea
+                    anchors.fill: thumbCard
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: thumbItem.jump()
+                }
+            }
+        }
+
+        ListScrollBar {
+            objectName: "previewPdfThumbsBar"
+            dpr: root.dpr
+            flickable: thumbList
+            anchors.right: railRule.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+        }
+
+        Hook {
+            id: railRule
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: Theme.edge(root.dpr)
+            part: Theme.separator
+            orientation: Qt.Vertical
+            dpr: root.dpr
+        }
+    }
 
     Flickable {
         id: flick
@@ -58,7 +225,13 @@ Item {
             contentY = Math.max(0, Math.min(contentHeight - height, contentY + dy))
         }
 
-        anchors.fill: parent
+        anchors.left: thumbRail.right
+        anchors.right: parent.right
+        // Extra breathing room for the prominent scrollbar on wide windows without shrinking narrow 360 px pages.
+        anchors.rightMargin: root.pages.pageCount > 1 && root.width >= 560 ? root.onPixel(root.resizeMargin + 4) : 0
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        clip: true
         contentWidth: root.pages.contentWidth
         contentHeight: root.pages.contentHeight
         flickableDirection: Flickable.AutoFlickIfNeeded
@@ -67,6 +240,7 @@ Item {
         Accessible.role: Accessible.Pane
         Accessible.name: qsTr("PDF 的页面")
 
+        onXChanged: lay()
         onWidthChanged: lay()
         onHeightChanged: lay()
         onContentXChanged: if (!placing) root.pages.moveTo(contentX, contentY)
@@ -215,10 +389,13 @@ Item {
         }
     }
     ListScrollBar {
+        id: pageBar
         objectName: "previewPagesBar"
         dpr: root.dpr
         flickable: flick
+        prominent: true
         anchors.right: parent.right
+        anchors.rightMargin: root.resizeMargin
         anchors.top: parent.top
         anchors.bottom: parent.bottom
     }
@@ -227,10 +404,10 @@ Item {
         id: numberStays
         interval: 1200
     }
-    Rectangle { // which page this is, while it scrolls
+    Rectangle { // which page this is, while it scrolls or drags the slider
         objectName: "previewPageNumber"
-        readonly property bool wanted: root.pages.pageCount > 1 && numberStays.running
-        x: root.onPixel((parent.width - width) / 2)
+        readonly property bool wanted: root.pages.pageCount > 1 && (numberStays.running || pageBar.pressed)
+        x: root.onPixel(flick.x + (flick.width - width) / 2)
         y: root.onPixel(parent.height - height - 12)
         width: root.onPixel(number.implicitWidth + 24)
         height: root.onPixel(number.implicitHeight + 12)

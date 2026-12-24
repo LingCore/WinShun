@@ -243,14 +243,17 @@ bool checkPdfPreview(QQmlEngine* engine, const QDir& output, const QString& file
         qInfo().noquote() << (okay ? u"ok: "_s : u"FAILED: "_s) + what;
     };
     QTemporaryDir temp;
-    const auto make = [&](const QString& name, const auto& write) {
+    const auto make = [&](const QString& name, const auto& write, bool downloaded = true) {
         const QString path = temp.filePath(name);
         check(write(path), u"made "_s + name);
-        markDownloaded(path);
+        if (downloaded)
+            markDownloaded(path);
         return path;
     };
-    const QString contract = make(u"年度采购合同.pdf"_s, [](const QString& path) { return writeContract(path, 12); });
-    const QString slide = make(u"第三季度经营汇报.pdf"_s, writeSlide);
+    // Ordinary local PDF (not downloaded): WinShun still draws it natively with
+    // sidebar thumbnails and the prominent scrollbar rather than handing it to COM.
+    const QString contract = make(u"年度采购合同.pdf"_s, [](const QString& path) { return writeContract(path, 12); }, false);
+    const QString slide = make(u"第三季度经营汇报.pdf"_s, writeSlide, false);
     const QString book = make(u"设备手册 3000 页.pdf"_s, [](const QString& path) { return writeContract(path, 3000); });
     const QString scan = make(u"扫描的收据.pdf"_s, writeScan);
     const QString locked = make(u"加密的工资单.pdf"_s, [](const QString& path) { return writeBytes(path, lockedPdf()); });
@@ -291,6 +294,13 @@ bool checkPdfPreview(QQmlEngine* engine, const QDir& output, const QString& file
     // Every page there has its picture, pixel for pixel.
     const auto sharp = [&] {
         const auto all = pictures(u"previewPageImage");
+        return !all.isEmpty() && std::ranges::all_of(all, [&](const QQuickItem* image) {
+            return image->property("status").toInt() == 1 && !image->property("smooth").toBool()
+                && std::abs(image->implicitWidth() - image->width() * dpr) < 0.01;
+        });
+    };
+    const auto thumbsSharp = [&] {
+        const auto all = pictures(u"previewPdfThumbImage");
         return !all.isEmpty() && std::ranges::all_of(all, [&](const QQuickItem* image) {
             return image->property("status").toInt() == 1 && !image->property("smooth").toBool()
                 && std::abs(image->implicitWidth() - image->width() * dpr) < 0.01;
@@ -378,16 +388,78 @@ bool checkPdfPreview(QQmlEngine* engine, const QDir& output, const QString& file
     }
 
     showFile(contract);
-    check(look.kind() == FilePreview::Pages, u"a PDF no handler shows is shown by its pages"_s);
+    check(look.kind() == FilePreview::Pages, u"a local PDF opens natively by its pages"_s);
     check(look.plain() == FilePreview::Formatted, u"nothing to say under it"_s);
     check(look.summary().contains(u"12"), u"it says how many: "_s + look.summary());
     check(sharp(), u"its pages have the pixels they are shown on"_s);
     check(onPixels(), u"and are on the screen's"_s);
+    auto* thumbsRail = item(u"previewPdfThumbs");
+    auto* thumbsToggle = item(u"previewPdfThumbsToggle");
+    auto* pageBar = item(u"previewPagesBar");
+    check(pageBar && pageBar->isVisible() && pageBar->property("prominent").toBool(), u"the prominent right scrollbar is visible"_s);
+    if (pageBar) {
+        const qreal barRight = pageBar->mapToScene({pageBar->width(), 0}).x();
+        check(barRight <= window->width() - frame.resizeMargin(dpr) + 1.0,
+            u"right scrollbar clears the window resize edge: %1 vs %2"_s.arg(barRight).arg(window->width() - frame.resizeMargin(dpr)));
+    }
+    if (narrow) {
+        check(!thumbsRail || !thumbsRail->isVisible(), u"narrow window hides the thumbnail sidebar"_s);
+        check(!thumbsToggle || !thumbsToggle->isVisible(), u"narrow window hides the thumbnail toggle"_s);
+    } else {
+        check(thumbsRail && thumbsRail->isVisible(), u"wide window shows the thumbnail sidebar"_s);
+        check(thumbsToggle && thumbsToggle->isVisible(), u"wide window shows the thumbnail toggle"_s);
+        check(until(thumbsSharp, 4000), u"sidebar thumbnails render sharp"_s);
+    }
     grab(u"pdf-contract.png"_s);
     auto* flick = item(u"previewPages");
     check(flick && flick->property("contentHeight").toReal() > 12 * 300, u"as long as all its pages"_s);
     if (!flick)
         return false;
+
+    if (!narrow && thumbsRail && thumbsToggle) {
+        // Clicking a thumbnail jumps directly to that page.
+        QList<QQuickItem*> thumbs;
+        named(thumbsRail, u"previewPdfThumb", thumbs);
+        QQuickItem* fourth = nullptr;
+        for (QQuickItem* t : thumbs)
+            if (t->property("pageNumber").toInt() == 4)
+                fourth = t;
+        check(fourth != nullptr, u"page 4 thumbnail is instantiated"_s);
+        if (fourth) {
+            click(fourth);
+            check(until(sharp, 3000), u"pages render sharp after thumbnail jump"_s);
+            check(pages.currentPage() == 4, u"clicking thumbnail 4 jumped to page %1"_s.arg(pages.currentPage()));
+            grab(u"pdf-contract-thumb-jump.png"_s);
+        }
+        // Toggling the thumbnail sidebar hides it and re-lays pages cleanly, then restores it.
+        click(thumbsToggle);
+        wait(150);
+        check(!thumbsRail->isVisible() && until(sharp, 3000) && onPixels(), u"toggling thumbnails off keeps pages sharp on whole pixels"_s);
+        grab(u"pdf-contract-no-thumbs.png"_s);
+        click(thumbsToggle);
+        wait(150);
+        check(thumbsRail->isVisible() && until(sharp, 3000) && until(thumbsSharp, 3000) && onPixels(),
+            u"toggling thumbnails back on restores sharp pages and thumbnails"_s);
+        look.scroll(FilePreview::Top);
+        wait(150);
+        check(pages.currentPage() == 1, u"back to page 1 before wheel check"_s);
+    }
+
+    // Pressing on the prominent scrollbar track jumps straight there and holds the page pill visible.
+    if (pageBar && pageBar->isVisible()) {
+        const QPointF trackPt = pageBar->mapToScene({pageBar->width() / 2, pageBar->height() * 0.65});
+        QMouseEvent press(QEvent::MouseButtonPress, trackPt, window->mapToGlobal(trackPt), Qt::LeftButton, Qt::LeftButton, {});
+        QCoreApplication::sendEvent(window, &press);
+        wait(50);
+        const int jumped = pages.currentPage();
+        auto* number = item(u"previewPageNumber");
+        check(jumped >= 5 && jumped <= 11, u"clicking prominent scrollbar track jumped to page %1"_s.arg(jumped));
+        check(number && number->isVisible(), u"page indicator stays visible while holding the scrollbar"_s);
+        QMouseEvent release(QEvent::MouseButtonRelease, trackPt, window->mapToGlobal(trackPt), Qt::LeftButton, Qt::NoButton, {});
+        QCoreApplication::sendEvent(window, &release);
+        look.scroll(FilePreview::Top);
+        wait(150);
+    }
 
     // The wheel: three lines a notch, at rest on whole pixels, its number shown.
     wheel(-120);
@@ -477,9 +549,11 @@ bool checkPdfPreview(QQmlEngine* engine, const QDir& output, const QString& file
             yellow += marked.pixel(x, y) == qRgb(0xFF, 0xE0, 0x8A);
     check(yellow > (narrow ? 40 : 200), u"the words are marked: %1 px"_s.arg(yellow));
 
-    // One slide: a window as high as it, no bare half under it.
+    // One slide: a window as high as it, no bare half under it, and no thumbnail sidebar.
     showFile(slide);
     check(look.kind() == FilePreview::Pages && pages.pageCount() == 1, u"a slide"_s);
+    check(!thumbsRail || !thumbsRail->isVisible(), u"single-page PDF hides the thumbnail sidebar"_s);
+    check(!thumbsToggle || !thumbsToggle->isVisible(), u"single-page PDF hides the thumbnail toggle"_s);
     if (!narrow)
         check(window->height() < window->width(), u"in a window of its shape: %1 x %2"_s.arg(window->width()).arg(window->height()));
     grab(u"pdf-slide.png"_s);

@@ -194,6 +194,8 @@ constexpr std::int64_t kDocumentBytes = 64ll << 20; // a larger document is not 
 constexpr std::chrono::milliseconds kFindFirst {120};
 constexpr int kPagesWidth = 900; // the window for a PDF's pages beside the launcher (logical)
 constexpr int kPagesWidthAlone = 1040; // ... 空格预览's
+constexpr int kPdfThumbsRailWidth = 120; // left thumbnail sidebar width in PdfPreview.qml (logical)
+constexpr int kPdfThumbsMinWidth = 560; // minimum view width to show the thumbnail sidebar (logical)
 
 // The line over a page's text (documentLines).
 QString pageHeading(int page)
@@ -459,7 +461,7 @@ struct FilePreview::Loaded {
 // Opens a PDF for its pages and draws the one it opens at: `at`, or the first
 // with a word searched for. Returns why it cannot be shown; empty: it can.
 QString FilePreview::openPages(Loaded& loaded, const std::wstring& path, const QStringList& words, int at, qreal width, qreal dpr,
-    const std::function<bool()>& stale)
+    bool widthIsWindow, bool showThumbs, const std::function<bool()>& stale)
 {
     std::vector<std::u16string> marked;
     for (const QString& word : words)
@@ -493,7 +495,10 @@ QString FilePreview::openPages(Loaded& loaded, const std::wstring& path, const Q
             }
         }
     }
-    const QSize size = PdfPageModel::pictureSize(PdfPageModel::pageSize(sizes[static_cast<std::size_t>(loaded.page)], width, dpr));
+    const qreal pageViewWidth = widthIsWindow && showThumbs && sizes.size() > 1 && width >= kPdfThumbsMinWidth
+        ? width - kPdfThumbsRailWidth
+        : width;
+    const QSize size = PdfPageModel::pictureSize(PdfPageModel::pageSize(sizes[static_cast<std::size_t>(loaded.page)], pageViewWidth, dpr));
     PdfPageRenderer::Part first;
     first.page = static_cast<std::uint32_t>(loaded.page);
     first.width = first.partWidth = static_cast<std::uint32_t>(size.width());
@@ -1084,6 +1089,20 @@ void FilePreview::setMarkdownSource(bool source, std::function<void(bool)> keep)
     s_keepMarkdownSource = std::move(keep);
 }
 
+void FilePreview::togglePdfThumbnails()
+{
+    s_pdfThumbnails = !s_pdfThumbnails;
+    if (s_keepPdfThumbnails)
+        s_keepPdfThumbnails(s_pdfThumbnails);
+    emit pdfThumbnailsChanged();
+}
+
+void FilePreview::setPdfThumbnails(bool on, std::function<void(bool)> keep)
+{
+    s_pdfThumbnails = on;
+    s_keepPdfThumbnails = std::move(keep);
+}
+
 bool FilePreview::styleMarkdownBlock(QQuickTextDocument* document, qreal width, const QColor& link, const QColor& code,
     const QColor& rule, const QColor& page, qreal line) const
 {
@@ -1403,13 +1422,16 @@ void FilePreview::load(const Item& item, bool followed)
         int at;
         qreal width;
         qreal dpr;
-    } pdf {!m_pagesTextFor.isEmpty(), m_pagesAt, m_pages.viewWidth(), m_pages.viewScale()};
+        bool widthIsWindow;
+        bool showThumbs;
+    } pdf {!m_pagesTextFor.isEmpty(), m_pagesAt, m_pages.viewWidth(), m_pages.viewScale(), false, s_pdfThumbnails};
     if (pdf.width <= 0) { // the first
         const QScreen* screen = m_standalone && m_screen ? m_screen.data() : m_launcher ? m_launcher->screen() : nullptr;
         if (!screen)
             screen = QGuiApplication::primaryScreen();
         pdf.width = !m_userSize.isEmpty() ? m_userSize.width() : m_standalone ? kPagesWidthAlone : kPagesWidth;
         pdf.dpr = screen ? screen->devicePixelRatio() : 1;
+        pdf.widthIsWindow = true;
     }
     const bool noHandler = !m_noHandlerFor.isEmpty();
     const std::optional<PendingFailure> failed = m_failedHandler;
@@ -1740,7 +1762,7 @@ void FilePreview::load(const Item& item, bool followed)
             step("where it came from, and its preview handler");
             const bool fromInternet = !done && !isDir && !cloudOnly && fromTheInternet(native);
             const bool pdfAsText = isPdf && pdf.asText;
-            if (!done && !isDir && !cloudOnly && !noHandler && !fromInternet && !pdfAsText) {
+            if (!done && !isDir && !cloudOnly && !isPdf && !noHandler && !fromInternet) {
                 if (const std::optional<QUuid> handler = PreviewHost::handlerFor(path)) {
                     loaded->kind = Handler;
                     loaded->handler = *handler;
@@ -1752,20 +1774,13 @@ void FilePreview::load(const Item& item, bool followed)
                     done = true;
                 }
             }
-            // A PDF none draws (none installed, it failed, or the file was
-            // downloaded): its pages, drawn in the document reader's process,
-            // which has no network and none of the user's rights (GitHub #813).
+            // PDFs are always drawn page by page in Win顺's own restricted,
+            // offline document reader (GitHub #813) so every PDF gets instant
+            // opening, sidebar thumbnails, a scrollbar, keyword highlights and
+            // text-mode switching regardless of installed COM handlers.
             if (!done && isPdf && !cloudOnly && !pdfAsText) {
                 step("its pages (the document reader)");
-                if (failed && !failed->recorded) { // still worth knowing when something else is looked into
-                    PreviewHost::Failure why;
-                    why.step = static_cast<PreviewHost::Failure::Step>(failed->step);
-                    why.error = failed->error;
-                    why.detail = failed->detail;
-                    why.viaHelper = failed->viaHelper;
-                    recordPreviewFailure(why, PreviewHost::inspect(path, failed->handler, true), integrity::processElevated());
-                }
-                pdfWhy = openPages(*loaded, native, item.words, pdf.at, pdf.width, pdf.dpr, stale);
+                pdfWhy = openPages(*loaded, native, item.words, pdf.at, pdf.width, pdf.dpr, pdf.widthIsWindow, pdf.showThumbs, stale);
                 done = pdfWhy.isEmpty();
                 if (done) {
                     loaded->kind = Pages;

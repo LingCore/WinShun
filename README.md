@@ -64,7 +64,7 @@
 | 🔍 | [搜文件](docs/使用说明.md#搜文件) | 按名字、拼音、首字母找；本机磁盘、U 盘、NAS 和共享文件夹、WSL 都能搜 |
 | 📄 | [搜文件里的字](docs/使用说明.md#搜文件里的文字) | Word、Excel、PPT、PDF、WPS、RTF、epub 电子书和文本、代码，结果显示命中的那一行；表格文件提供列对齐原生态表格预览、智能固定表头与含表头无损复制；可以用正则表达式，也能直接写 `*.docx`、`ext:py` 指定只读哪类文件 |
 | 🗂️ | [搜索面板](docs/使用说明.md#搜索面板筛选和排序) | `Ctrl+E` 展开（也可设为默认打开搜索面板或全屏面板）：按类型、时间、大小、位置、名称筛选，支持左右/上下分栏与专注预览，常用条件可存成一点就用的快捷筛选，按列排序，大图浏览 |
-| 👀 | [预览](docs/使用说明.md#按空格预览文件) | 在资源管理器和桌面选中文件按**空格**，不打开就能看图片、文档、PDF（不用另装阅读器）、视频和压缩包里的照片，听音乐和录音，还能固定在旁边当预览窗格；搜索框里按 `Alt+P` |
+| 👀 | [预览](docs/使用说明.md#按空格预览文件) | 在资源管理器和桌面选中文件按**空格**，不打开就能看图片、文档、PDF（内置逐页渲染，带左侧缩略图与右侧滑块，不用另装阅读器）、视频和压缩包里的照片，听音乐和录音，还能固定在旁边当预览窗格；搜索框里按 `Alt+P` |
 | 🚀 | [应用和系统设置](docs/使用说明.md#打开应用和系统设置) | 开始菜单里的应用和约 1200 个设置页，`vsc`、`网卡` 都能找到；解压就用的便携软件也能加进来，应用可以起别名；可以加一个把应用排成图标网格的“应用”标签，还能切换已打开的窗口 |
 | 📋 | [剪贴板历史](docs/使用说明.md#剪贴板历史) ¹ | 代替 `Win+V`，保存文字、图片和文件，支持分组查找、悬停预览、单条快捷键与自定义面板快捷键；能从 CopyQ、Ditto 搬过来 |
 | 📂 | [“打开”“另存为”对话框](docs/使用说明.md#打开另存为对话框) ² | 对话框旁多一个搜索框，在文件列表里直接打字就搜，支持预览确认文件（`Alt+P` / 中键 / 空框按空格）；`Ctrl+G` 转到文件管理器正开着的文件夹 |
@@ -354,7 +354,7 @@ No installer, or Scoop and WinGet? See [Download and install](#download-and-inst
 | 🔍 | [File search](docs/features.en.md#file-search) | By name, pinyin or initials; local drives, USB drives, NAS and network shares, WSL |
 | 📄 | [Text inside files](docs/features.en.md#full-text-search) | Word, Excel, PowerPoint, PDF, WPS, RTF, EPUB e-books, text and code, showing the matching line; spreadsheets open in a column-aligned native table preview with smart sticky headers and lossless TSV copy; regular expressions too, and `*.docx` or `ext:py` picks which files to read |
 | 🗂️ | [Search panel](docs/features.en.md#file-search) | `Ctrl+E` expands it (or set panel / full-screen panel as the default open mode): filter by kind, date, size, folder and name, right/bottom split and focus preview, quick filters, sort by column, large icons |
-| 👀 | [Preview](docs/features.en.md#in-file-explorer) | Select a file in File Explorer or on the desktop and press **Space** to see pictures, documents, PDFs (no reader needed), videos and the photos inside an archive, or hear music and recordings, without opening them, and pin it beside the folder as a preview pane; `Alt+P` in the search box |
+| 👀 | [Preview](docs/features.en.md#in-file-explorer) | Select a file in File Explorer or on the desktop and press **Space** to see pictures, documents, PDFs (built-in page renderer with left page thumbnails and a right scrollbar, no reader needed), videos and the photos inside an archive, or hear music and recordings, without opening them, and pin it beside the folder as a preview pane; `Alt+P` in the search box |
 | 🚀 | [Apps and settings](docs/features.en.md#apps-and-settings) | Start menu apps and about 1,200 Windows settings pages; portable programs you only unzipped too, and apps under names of your own; an optional Apps tab shows the apps as a grid of icons and switches to open windows |
 | 📋 | [Clipboard history](docs/features.en.md#clipboard-history) ¹ | Replaces `Win+V` with text, pictures and files, group search, hover previews, per-entry shortcuts and customizable panel shortcuts; imports from CopyQ and Ditto |
 | 📂 | [Open / Save dialogs](docs/features.en.md#open-and-save-dialogs) ² | A search bar beside the dialog, and typing in its file list searches; `Ctrl+G` jumps to the folder open in your file manager |

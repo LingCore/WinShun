@@ -37,6 +37,7 @@ class PdfPageModel : public QAbstractListModel {
     QML_ELEMENT
     QML_UNCREATABLE("Provided by FilePreview")
     Q_PROPERTY(int pageCount READ pageCount NOTIFY opened FINAL)
+    Q_PROPERTY(quint64 serial READ serial NOTIFY opened FINAL)
     Q_PROPERTY(int currentPage READ currentPage NOTIFY currentPageChanged FINAL) // from 1; 0: no document
     Q_PROPERTY(qreal contentWidth READ contentWidth NOTIFY laidOut FINAL)
     Q_PROPERTY(qreal contentHeight READ contentHeight NOTIFY laidOut FINAL)
@@ -77,6 +78,7 @@ public:
     void found(quint64 serial, int page, qreal down);
 
     int pageCount() const { return static_cast<int>(m_document.sizes.size()); }
+    quint64 serial() const { return m_document.serial; }
     int currentPage() const { return m_current + 1; }
     qreal contentWidth() const { return m_width / m_dpr; }
     qreal contentHeight() const { return m_height / m_dpr; }
@@ -92,6 +94,11 @@ public:
     Q_INVOKABLE QPointF zoomTo(qreal zoom, qreal x, qreal y);
     // The view scrolled to that content position.
     Q_INVOKABLE void moveTo(qreal contentX, qreal contentY);
+    // Jumps to 1-based `page`, returning the content position for the view.
+    Q_INVOKABLE QPointF jumpToPage(int page);
+    // Proportional thumbnail size (logical, on whole device pixels) and image URL for 0-based `page`.
+    Q_INVOKABLE QSizeF thumbnailSize(int page, qreal maxWidth, qreal maxHeight, qreal dpr) const;
+    Q_INVOKABLE QString thumbnailSource(int page, qreal width, qreal height, qreal dpr) const;
 
     // As high as all its pages in a view `width` wide, up to `most` (logical).
     qreal heightFor(qreal width, qreal dpr, qreal most) const;

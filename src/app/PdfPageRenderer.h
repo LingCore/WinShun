@@ -53,14 +53,20 @@ public:
     void setCurrentPage(int page) { m_current = page; }
 
     class Job;
+    struct ParsedName {
+        quint64 serial = 0;
+        Part part;
+        bool thumbnail = false;
+    };
     // `done` is called once, from any thread and not to be waited in, with the
     // picture (null: it cannot be drawn, or the document is another now),
-    // unless cancel() said it will not be.
-    std::shared_ptr<Job> draw(quint64 serial, const Part& part, std::function<void(QImage)> done);
+    // unless cancel() said it will not be. `thumbnail`: queued behind main-view
+    // page draws so scrolling never stalls on sidebar thumbnails.
+    std::shared_ptr<Job> draw(quint64 serial, const Part& part, std::function<void(QImage)> done, bool thumbnail = false);
     bool cancel(const std::shared_ptr<Job>& job);
 
-    static QString name(quint64 serial, const Part& part);
-    static std::optional<std::pair<quint64, Part>> parseName(const QString& name);
+    static QString name(quint64 serial, const Part& part, bool thumbnail = false);
+    static std::optional<ParsedName> parseName(const QString& name);
     // For a QML engine, which owns it.
     static QQuickImageProvider* imageProvider(std::shared_ptr<PdfPageRenderer> renderer);
     // What the reader drew, as a picture that keeps those bytes.

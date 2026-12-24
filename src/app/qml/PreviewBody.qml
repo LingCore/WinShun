@@ -19,6 +19,7 @@ Item {
     required property FilePreview preview
     required property real dpr
     property int padding: 16
+    property real resizeMargin: 0
 
     function onPixel(v) { return Math.round(v * dpr) / dpr }
     function scrollList(view, action, lineStep) {
@@ -207,6 +208,7 @@ Item {
         dpr: body.dpr
         flickable: picture
         anchors.right: parent.right
+        anchors.rightMargin: body.resizeMargin
         anchors.top: parent.top
         anchors.bottom: parent.bottom
     }
@@ -445,6 +447,7 @@ Item {
         visible: lines.shown && lines.contentHeight > lines.height // none when it all fits
         flickable: lines
         anchors.right: parent.right
+        anchors.rightMargin: body.resizeMargin
         anchors.top: lines.top
         anchors.bottom: lines.bottom
     }
@@ -842,6 +845,7 @@ Item {
         visible: markdown.shown && markdown.contentHeight > markdown.height
         flickable: markdown
         anchors.right: parent.right
+        anchors.rightMargin: body.resizeMargin
         anchors.top: markdown.top
         anchors.bottom: markdown.bottom
     }
@@ -1016,6 +1020,7 @@ Item {
             visible: archive.shown && !archivePicture.shown && archiveList.contentHeight > archiveList.height
             flickable: archiveList
             anchors.right: parent.right
+            anchors.rightMargin: body.resizeMargin
             anchors.top: archiveList.top
             anchors.bottom: archiveList.bottom
         }
@@ -1171,6 +1176,7 @@ Item {
         anchors.fill: parent
         preview: body.preview
         dpr: body.dpr
+        resizeMargin: body.resizeMargin
 
         Connections {
             target: pdf.shown ? body.preview : null

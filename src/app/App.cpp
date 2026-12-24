@@ -965,6 +965,8 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     // Markdown laid out or as source, as last chosen in any preview (GitHub #691).
     FilePreview::setMarkdownSource(ini::Store::of(statePath()).value(u"Preview/MarkdownSource"_s).toBool(),
         [](bool source) { ini::Store::of(statePath()).setValue(u"Preview/MarkdownSource"_s, source); });
+    FilePreview::setPdfThumbnails(ini::Store::of(statePath()).value(u"Preview/PdfThumbnails"_s, true).toBool(),
+        [](bool on) { ini::Store::of(statePath()).setValue(u"Preview/PdfThumbnails"_s, on); });
     m_preview = std::make_unique<FilePreview>();
     m_preview->setWindowFactory([this] { return createPreviewWindow(); });
     m_launcher->setPreview(m_preview.get());

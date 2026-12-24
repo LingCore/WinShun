@@ -216,6 +216,17 @@ Window {
                     floor: window.tipFloor
                 }
             }
+            PdfThumbnailsButton {
+                id: pdfThumbsButton
+                dpr: window.dpr
+                preview: window.preview
+                available: window.width >= 560
+                tipHost: window.preview
+                tipFloor: window.tipFloor
+                width: 32
+                height: 32
+                Component.onCompleted: window.frame.addControl(pdfThumbsButton)
+            }
             PdfTextButton {
                 id: pdfTextButton
                 dpr: window.dpr
@@ -299,6 +310,7 @@ Window {
         preview: window.preview
         dpr: window.dpr
         padding: window.padding
+        resizeMargin: window.frame.resizeMargin(window.dpr)
     }
 
     // ---- how 空格预览 works, under its first few previews ----------------------------

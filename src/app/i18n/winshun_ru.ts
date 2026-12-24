@@ -5729,6 +5729,10 @@
 <context>
     <name>PdfPreview</name>
     <message>
+        <source>页面缩略图</source>
+        <translation>Миниатюры страниц</translation>
+    </message>
+    <message>
         <source>PDF 的页面</source>
         <translation>Страницы PDF</translation>
     </message>
@@ -5758,6 +5762,17 @@
     <message>
         <source>按原样显示</source>
         <translation>Показать страницы</translation>
+    </message>
+</context>
+<context>
+    <name>PdfThumbnailsButton</name>
+    <message>
+        <source>隐藏页面缩略图</source>
+        <translation>Скрыть миниатюры страниц</translation>
+    </message>
+    <message>
+        <source>显示页面缩略图</source>
+        <translation>Показать миниатюры страниц</translation>
     </message>
 </context>
 <context>

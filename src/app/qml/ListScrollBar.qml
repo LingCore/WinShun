@@ -8,9 +8,13 @@ Item {
     id: bar
 
     required property Flickable flickable
+    // Prominent mode (used by multi-page PDF preview): wider resting thumb,
+    // always clearly visible track, and clicking the track jumps directly there.
+    property bool prominent: false
 
     readonly property bool expanded: area.containsMouse || area.pressed || collapseDelay.running
     readonly property bool scrolling: scrollHold.running
+    readonly property bool pressed: area.pressed
     readonly property real minY: flickable.originY - flickable.topMargin
     readonly property real maxY: flickable.originY + flickable.contentHeight + flickable.bottomMargin - flickable.height
     readonly property bool scrollable: flickable.height > 0 && flickable.contentHeight > 0 && maxY > minY + 0.5
@@ -38,7 +42,7 @@ Item {
         flickable.contentY = Math.max(minY, Math.min(maxY, flickable.contentY + direction * flickable.height))
     }
 
-    implicitWidth: 14
+    implicitWidth: prominent ? 18 : 14
     visible: scrollable
 
     function syncBaseline() {
@@ -107,14 +111,16 @@ Item {
         id: track
         objectName: "scrollBarTrack"
         anchors.right: parent.right
-        anchors.rightMargin: bar.pixels(3)
+        anchors.rightMargin: bar.prominent ? bar.pixels(2) : bar.pixels(3)
         anchors.top: parent.top
         anchors.bottom: parent.bottom
         anchors.topMargin: 4
         anchors.bottomMargin: 4
-        width: bar.expanded ? bar.pixels(8) : bar.scrolling ? bar.pixels(5) : bar.pixels(3)
+        width: bar.prominent
+            ? (bar.expanded ? bar.pixels(9) : bar.scrolling ? bar.pixels(7) : bar.pixels(5))
+            : (bar.expanded ? bar.pixels(8) : bar.scrolling ? bar.pixels(5) : bar.pixels(3))
         part: Theme.scrollBar
-        active: bar.expanded || bar.scrolling
+        active: bar.expanded || bar.scrolling || bar.prominent
         hovered: area.overThumb
         pressed: area.pressed
         position: thumb.y - track.y
@@ -148,10 +154,14 @@ Item {
 
         onContainsMouseChanged: if (!containsMouse && !pressed) collapseDelay.restart()
         onPressed: (mouse) => {
-            if (mouse.y >= thumb.y && mouse.y <= thumb.y + thumb.height)
+            if (mouse.y >= thumb.y && mouse.y <= thumb.y + thumb.height) {
                 grab = mouse.y - thumb.y
-            else
+            } else if (bar.prominent && track.height > thumb.height) {
+                bar.scrollTo((mouse.y - thumb.height / 2 - track.y) / (track.height - thumb.height))
+                grab = thumb.height / 2
+            } else {
                 bar.page(mouse.y < thumb.y ? -1 : 1)
+            }
         }
         onPositionChanged: (mouse) => {
             if (pressed && grab >= 0 && track.height > thumb.height)

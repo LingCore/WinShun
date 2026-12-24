@@ -5718,6 +5718,10 @@
 <context>
     <name>PdfPreview</name>
     <message>
+        <source>页面缩略图</source>
+        <translation>Page thumbnails</translation>
+    </message>
+    <message>
         <source>PDF 的页面</source>
         <translation>PDF pages</translation>
     </message>
@@ -5747,6 +5751,17 @@
     <message>
         <source>按原样显示</source>
         <translation>Show the pages</translation>
+    </message>
+</context>
+<context>
+    <name>PdfThumbnailsButton</name>
+    <message>
+        <source>隐藏页面缩略图</source>
+        <translation>Hide page thumbnails</translation>
+    </message>
+    <message>
+        <source>显示页面缩略图</source>
+        <translation>Show page thumbnails</translation>
     </message>
 </context>
 <context>

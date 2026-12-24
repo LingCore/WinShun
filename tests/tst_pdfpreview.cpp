@@ -294,15 +294,62 @@ private slots:
         Part part = whole(3, 1302, 1842);
         QCOMPARE(PdfPageRenderer::name(7, part), u"7/3/1302/1842"_s);
         const auto back = PdfPageRenderer::parseName(u"7/3/1302/1842"_s);
-        QVERIFY(back && back->first == 7 && back->second.partWidth == 1302 && back->second.partHeight == 1842);
+        QVERIFY(back && back->serial == 7 && !back->thumbnail && back->part.partWidth == 1302 && back->part.partHeight == 1842);
+        const QString thumbName = PdfPageRenderer::name(7, whole(3, 120, 170), true);
+        QCOMPARE(thumbName, u"t/7/3/120/170"_s);
+        const auto thumbBack = PdfPageRenderer::parseName(thumbName);
+        QVERIFY(thumbBack && thumbBack->serial == 7 && thumbBack->thumbnail && thumbBack->part.page == 3
+            && thumbBack->part.width == 120 && thumbBack->part.height == 170);
         part.left = 10;
         part.top = 20;
         part.partWidth = 300;
         part.partHeight = 400;
         const auto piece = PdfPageRenderer::parseName(PdfPageRenderer::name(7, part));
-        QVERIFY(piece && std::memcmp(&piece->second, &part, sizeof part) == 0);
-        for (const QString& bad : {u""_s, u"1/2/3"_s, u"1/2/x/4"_s, u"1/2/3/99999999999"_s, u"1/2/3/4/5"_s})
+        QVERIFY(piece && !piece->thumbnail && std::memcmp(&piece->part, &part, sizeof part) == 0);
+        for (const QString& bad : {u""_s, u"1/2/3"_s, u"1/2/x/4"_s, u"1/2/3/99999999999"_s, u"1/2/3/4/5"_s, u"x/1/2/3/4"_s, u"t/1/2/3"_s})
             QVERIFY2(!PdfPageRenderer::parseName(bad), qPrintable(bad));
+    }
+
+    // Main-view page draws always jump ahead of queued thumbnail draws so
+    // scrolling never stalls behind a backlog of sidebar thumbnails.
+    void drawsMainPagesBeforeThumbnails()
+    {
+        const std::wstring path = write(u"prio.pdf"_s, makePdf(std::vector<std::vector<std::string>>(40, {"Page text"})));
+        PdfPageRenderer renderer;
+        std::mutex mutex;
+        std::vector<std::pair<int, bool>> order;
+        const quint64 serial = renderer.open(document(path));
+        renderer.setCurrentPage(20);
+        // Queue thumbnails first, then main-view pages at larger sizes.
+        for (int page = 0; page < 40; ++page) {
+            renderer.draw(serial, whole(page, 120, 170), [&, page](QImage picture) {
+                if (!picture.isNull()) {
+                    const std::lock_guard lock(mutex);
+                    order.emplace_back(page, true);
+                }
+            }, true);
+        }
+        for (const int page : {19, 20, 21}) {
+            renderer.draw(serial, whole(page, 800, 400), [&, page](QImage picture) {
+                if (!picture.isNull()) {
+                    const std::lock_guard lock(mutex);
+                    order.emplace_back(page, false);
+                }
+            }, false);
+        }
+        const auto count = [&] {
+            const std::lock_guard lock(mutex);
+            return order.size();
+        };
+        QTRY_COMPARE_WITH_TIMEOUT(count(), 43u, 20'000);
+        const std::lock_guard lock(mutex);
+        // At most one thumbnail may have started before the main pages were enqueued;
+        // every main page must finish right at the front of the order.
+        int latestMain = -1;
+        for (int i = 0; i < static_cast<int>(order.size()); ++i)
+            if (!order[static_cast<std::size_t>(i)].second)
+                latestMain = i;
+        QVERIFY2(latestMain >= 0 && latestMain <= 4, qPrintable(QString::number(latestMain)));
     }
 
     // Where the pages are: on whole pixels at any scale, and only those near
@@ -342,8 +389,8 @@ private slots:
         QTRY_VERIFY(!model.index(0).data(PdfPageModel::SourceRole).toString().isEmpty());
         const auto name = PdfPageRenderer::parseName(model.index(0).data(PdfPageModel::SourceRole).toString().section(u'/', 3));
         QVERIFY(name);
-        QCOMPARE(static_cast<qreal>(name->second.width), value(0, PdfPageModel::WidthRole) * dpr);
-        QCOMPARE(static_cast<qreal>(name->second.height), value(0, PdfPageModel::HeightRole) * dpr);
+        QCOMPARE(static_cast<qreal>(name->part.width), value(0, PdfPageModel::WidthRole) * dpr);
+        QCOMPARE(static_cast<qreal>(name->part.height), value(0, PdfPageModel::HeightRole) * dpr);
 
         // All the way down: rows by number, one after another, never many.
         int most = 0;
@@ -428,7 +475,7 @@ private slots:
         QPointF at = model.zoomTo(6, 450, 350);
         const auto part = [&] {
             const auto name = PdfPageRenderer::parseName(model.index(0).data(PdfPageModel::PartSourceRole).toString().section(u'/', 3));
-            return name ? name->second : Part {};
+            return name ? name->part : Part {};
         };
         QTRY_VERIFY(part().partWidth > 0);
         const QSizeF page(model.index(0).data(PdfPageModel::WidthRole).toDouble() * dpr, model.index(0).data(PdfPageModel::HeightRole).toDouble() * dpr);
@@ -442,7 +489,7 @@ private slots:
         QVERIFY(covers(first));
         QVERIFY(first.partWidth * first.partHeight < 4'000'000u);
         const auto coarse = PdfPageRenderer::parseName(model.index(0).data(PdfPageModel::SourceRole).toString().section(u'/', 3));
-        QVERIFY(coarse && coarse->second.width * coarse->second.height <= 9'000'000u && coarse->second.width < first.width);
+        QVERIFY(coarse && coarse->part.width * coarse->part.height <= 9'000'000u && coarse->part.width < first.width);
         at += QPointF(40, 40); // still within it
         model.moveTo(at.x(), at.y());
         QTest::qWait(120);
@@ -517,6 +564,70 @@ private slots:
         document.sizes = pages(3000);
         model.open(document);
         QCOMPARE(model.heightFor(900, 1, 800), 800.0);
+    }
+
+    // Sidebar thumbnails: proportional, on whole device pixels, tagged as
+    // low-priority thumbnails, and clicking one jumps straight to that page.
+    void thumbnailsAndJumpToPage_data()
+    {
+        QTest::addColumn<qreal>("dpr");
+        QTest::newRow("100 %") << 1.0;
+        QTest::newRow("125 %") << 1.25;
+        QTest::newRow("150 %") << 1.5;
+        QTest::newRow("175 %") << 1.75;
+    }
+    void thumbnailsAndJumpToPage()
+    {
+        QFETCH(const qreal, dpr);
+        PdfPageModel model(std::make_shared<PdfPageRenderer>());
+        PdfPageModel::Document document;
+        document.sizes = pages(20);
+        document.sizes[1] = {960, 540}; // landscape slide
+        document.sizes[2] = {200, 1200}; // tall strip
+        document.serial = 11;
+        document.scheme = u"test"_s;
+        model.open(std::move(document));
+        QCOMPARE(model.serial(), quint64(11));
+        model.setView(800, 700, dpr);
+
+        const auto onPixels = [&](qreal logical) { return std::abs(logical * dpr - std::round(logical * dpr)) < 1e-6; };
+        for (const int page : {0, 1, 2}) {
+            const QSizeF sz = model.thumbnailSize(page, 78, 108, dpr);
+            QVERIFY(sz.width() > 0 && sz.width() <= 78.0 + 1.0 / dpr);
+            QVERIFY(sz.height() > 0 && sz.height() <= 108.0 + 1.0 / dpr);
+            QVERIFY(onPixels(sz.width()));
+            QVERIFY(onPixels(sz.height()));
+            const QString url = model.thumbnailSource(page, sz.width(), sz.height(), dpr);
+            QVERIFY(url.startsWith(u"image://test/t/11/"_s));
+            const auto parsed = PdfPageRenderer::parseName(url.section(u'/', 3));
+            QVERIFY(parsed && parsed->thumbnail && parsed->serial == 11 && parsed->part.page == static_cast<std::uint32_t>(page));
+            QCOMPARE(static_cast<qreal>(parsed->part.width), std::round(sz.width() * dpr));
+            QCOMPARE(static_cast<qreal>(parsed->part.height), std::round(sz.height() * dpr));
+        }
+        // Portrait page is taller than wide; landscape page is wider than tall.
+        const QSizeF portrait = model.thumbnailSize(0, 78, 108, dpr);
+        const QSizeF landscape = model.thumbnailSize(1, 78, 108, dpr);
+        QVERIFY(portrait.height() > portrait.width());
+        QVERIFY(landscape.width() > landscape.height());
+        QVERIFY(model.thumbnailSize(-1, 78, 108, dpr).isEmpty());
+        QVERIFY(model.thumbnailSource(20, 78, 108, dpr).isEmpty());
+
+        // Jump to page 10 (1-based), page 20, page 1, and out-of-range clamped cleanly.
+        const QPointF at10 = model.jumpToPage(10);
+        QVERIFY(onPixels(at10.y()));
+        model.moveTo(at10.x(), at10.y());
+        QCOMPARE(model.currentPage(), 10);
+        const QPointF at20 = model.jumpToPage(20);
+        model.moveTo(at20.x(), at20.y());
+        QCOMPARE(model.currentPage(), 20);
+        const QPointF at1 = model.jumpToPage(1);
+        QCOMPARE(at1.y(), 0.0);
+        model.moveTo(at1.x(), at1.y());
+        QCOMPARE(model.currentPage(), 1);
+        // Late word-find does not yank the user away after jumping via thumbnail.
+        QSignalSpy wanted(&model, &PdfPageModel::placeWanted);
+        model.found(11, 15, 0.2);
+        QCOMPARE(wanted.count(), 0);
     }
 };
 

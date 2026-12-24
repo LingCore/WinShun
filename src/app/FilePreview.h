@@ -141,6 +141,9 @@ class FilePreview : public QObject {
     // one shown so, or its text in place of them (togglePages).
     Q_PROPERTY(ws::PdfPageModel* pages READ pages CONSTANT FINAL)
     Q_PROPERTY(bool paged READ paged NOTIFY contentChanged FINAL)
+    // Sidebar page thumbnails for multi-page PDFs (togglePdfThumbnails), kept
+    // across previews; auto-hidden when the preview area is too narrow.
+    Q_PROPERTY(bool pdfThumbnails READ pdfThumbnails NOTIFY pdfThumbnailsChanged FINAL)
     // Text: the row the view begins at (the page its user was at); -1: the first.
     Q_PROPERTY(int startRow READ startRow NOTIFY contentChanged FINAL)
 
@@ -330,6 +333,9 @@ public:
     Q_INVOKABLE void stepArchivePicture(int delta);
     PdfPageModel* pages() { return &m_pages; }
     bool paged() const { return m_kind == Pages || m_pagesAsText; }
+    bool pdfThumbnails() const { return s_pdfThumbnails; }
+    Q_INVOKABLE void togglePdfThumbnails();
+    static void setPdfThumbnails(bool on, std::function<void(bool)> keep);
     int startRow() const { return m_startRow; }
     // A PDF's text instead of its pages (to pick and copy), from the page it
     // is at; or its pages again, at that one. For as long as it is the file shown.
@@ -390,6 +396,7 @@ public:
 
 signals:
     void contentChanged();
+    void pdfThumbnailsChanged();
     void archivePictureChanged();
     void diagnosticsChanged();
     void slowChanged();
@@ -423,7 +430,7 @@ private:
     void showExternal(const Item& item);
     void setWaiting(bool slow, bool stalled = false);
     static QString openPages(Loaded& loaded, const std::wstring& path, const QStringList& words, int at, qreal width, qreal dpr,
-        const std::function<bool()>& stale); // on the reading thread
+        bool widthIsWindow, bool showThumbs, const std::function<bool()>& stale); // on the reading thread
     void closePages();
     Lane* laneForNext();
 
@@ -499,6 +506,8 @@ private:
     bool m_pointerInText = false; // pointer currently over the text/Markdown body
     static inline bool s_markdownSource = false;
     static inline std::function<void(bool)> s_keepMarkdownSource;
+    static inline bool s_pdfThumbnails = true;
+    static inline std::function<void(bool)> s_keepPdfThumbnails;
     PreviewSide m_side = PreviewSide::None; // placeBeside's side; None: not chosen yet
     QRect m_sideArea; // reset the side only when the monitor/work area changes
     bool m_overLauncher = false; // no room beside it: in front of it
