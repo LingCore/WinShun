@@ -612,6 +612,7 @@ FilePreview::FilePreview(QString imageScheme, bool embedded, QObject* parent)
     }))
     , m_pages(m_pageRenderer)
 {
+    s_instances.push_back(this);
     connect(m_host.get(), &PreviewHost::failed, this, &FilePreview::handlerFailed);
     connect(m_host.get(), &PreviewHost::fallbackUsed, this, [](const QString& path, const QUuid& primary, const QUuid& alternate) {
         recordPreviewFallback(path, primary, alternate, integrity::processElevated());
@@ -653,6 +654,7 @@ FilePreview::FilePreview(QString imageScheme, bool embedded, QObject* parent)
 
 FilePreview::~FilePreview()
 {
+    std::erase(s_instances, this);
     // m_lanes are left running: a thumbnail or a picture codec may still be
     // busy in one at exit, and nothing should wait for that.
 }
@@ -1079,14 +1081,29 @@ void FilePreview::toggleMarkdownSource()
     s_markdownSource = !s_markdownSource;
     if (s_keepMarkdownSource)
         s_keepMarkdownSource(s_markdownSource);
-    setSelection(0, 0, 0, 0);
-    emit contentChanged();
+    const QList<QPointer<FilePreview>> live(s_instances.cbegin(), s_instances.cend());
+    for (const QPointer<FilePreview>& inst : live) {
+        if (inst && (inst == this || inst->markdown())) {
+            inst->setSelection(0, 0, 0, 0);
+            emit inst->contentChanged();
+        }
+    }
 }
 
 void FilePreview::setMarkdownSource(bool source, std::function<void(bool)> keep)
 {
+    const bool changed = s_markdownSource != source;
     s_markdownSource = source;
     s_keepMarkdownSource = std::move(keep);
+    if (changed) {
+        const QList<QPointer<FilePreview>> live(s_instances.cbegin(), s_instances.cend());
+        for (const QPointer<FilePreview>& inst : live) {
+            if (inst && inst->markdown()) {
+                inst->setSelection(0, 0, 0, 0);
+                emit inst->contentChanged();
+            }
+        }
+    }
 }
 
 void FilePreview::togglePdfThumbnails()
@@ -1094,13 +1111,25 @@ void FilePreview::togglePdfThumbnails()
     s_pdfThumbnails = !s_pdfThumbnails;
     if (s_keepPdfThumbnails)
         s_keepPdfThumbnails(s_pdfThumbnails);
-    emit pdfThumbnailsChanged();
+    const QList<QPointer<FilePreview>> live(s_instances.cbegin(), s_instances.cend());
+    for (const QPointer<FilePreview>& inst : live) {
+        if (inst)
+            emit inst->pdfThumbnailsChanged();
+    }
 }
 
 void FilePreview::setPdfThumbnails(bool on, std::function<void(bool)> keep)
 {
+    const bool changed = s_pdfThumbnails != on;
     s_pdfThumbnails = on;
     s_keepPdfThumbnails = std::move(keep);
+    if (changed) {
+        const QList<QPointer<FilePreview>> live(s_instances.cbegin(), s_instances.cend());
+        for (const QPointer<FilePreview>& inst : live) {
+            if (inst)
+                emit inst->pdfThumbnailsChanged();
+        }
+    }
 }
 
 bool FilePreview::styleMarkdownBlock(QQuickTextDocument* document, qreal width, const QColor& link, const QColor& code,

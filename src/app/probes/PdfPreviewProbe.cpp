@@ -648,6 +648,25 @@ Window {
             check(toText2 && toText2->isVisible(), u"and the button for its text"_s);
             wait(100);
             check(sideWindow->grabWindow().save(output.filePath(u"pdf-clipboard.png"_s)), u"saved pdf-clipboard.png"_s);
+            // Toggling thumbnails on another FilePreview instance (e.g. Space preview vs Alt+P / clipboard)
+            // must notify this instance so its sidebar and button stay in sync.
+            sideWindow->resize(600, 520);
+            auto* sideThumbs = named(sideWindow->contentItem(), u"previewPdfThumbs");
+            auto* sideToggle = named(sideWindow->contentItem(), u"previewPdfThumbsToggle");
+            check(until([&] { return sideThumbs && sideThumbs->isVisible() && sideToggle && sideToggle->isVisible(); }, 2000),
+                u"wide clipboard PDF preview shows its thumbnail sidebar"_s);
+            int syncedSignals = 0;
+            QObject::connect(&copied, &FilePreview::pdfThumbnailsChanged, &copied, [&] { ++syncedSignals; });
+            look.togglePdfThumbnails();
+            wait(100);
+            check(syncedSignals == 1 && sideThumbs && !sideThumbs->isVisible()
+                    && sideToggle && !sideToggle->property("active").toBool(),
+                u"toggling thumbnails on another preview hides this sidebar in sync"_s);
+            look.togglePdfThumbnails();
+            wait(100);
+            check(syncedSignals == 2 && sideThumbs && sideThumbs->isVisible()
+                    && sideToggle && sideToggle->property("active").toBool(),
+                u"toggling thumbnails back on restores this sidebar in sync"_s);
             copied.close();
         }
     }

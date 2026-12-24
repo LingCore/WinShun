@@ -508,6 +508,7 @@ private:
     static inline std::function<void(bool)> s_keepMarkdownSource;
     static inline bool s_pdfThumbnails = true;
     static inline std::function<void(bool)> s_keepPdfThumbnails;
+    static inline std::vector<FilePreview*> s_instances; // GUI-thread registry for shared toggle broadcasts
     PreviewSide m_side = PreviewSide::None; // placeBeside's side; None: not chosen yet
     QRect m_sideArea; // reset the side only when the monitor/work area changes
     bool m_overLauncher = false; // no room beside it: in front of it
