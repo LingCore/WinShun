@@ -39,6 +39,7 @@ QJsonArray dictionaryLines(const Items& items, int most = 6);
 // (its `wordLookup` command, when it has one) what the dictionary says of the
 // text, for an answer that is "ok": {"dictionary": [lines]} when it knows it;
 // the translation does not wait for it more than a moment.
-void translateText(Host& host, const QString& text, std::function<void(QJsonObject)> done, bool dictionary = false);
+void translateText(Host& host, const QString& text, std::function<void(QJsonObject)> done, bool dictionary = false,
+    const QString& target = {});
 
 } // namespace ws::plugin

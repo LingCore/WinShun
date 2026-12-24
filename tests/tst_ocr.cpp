@@ -7,11 +7,15 @@
 #include "PaddleOcr.h"
 #include "SmartRedact.h"
 #include "CaptureOcr.h"
+#include "PinTranslateChrome.h"
 #include "TranslateOverlay.h"
 
 #include <QCoreApplication>
+#include <QDir>
+#include <QElapsedTimer>
 #include <QFont>
 #include <QFontMetricsF>
+#include <QLinearGradient>
 #include <QMutex>
 #include <QPainter>
 #include <QScopeGuard>
@@ -19,6 +23,7 @@
 #include <QSignalSpy>
 #include <QTest>
 #include <QThread>
+#include <QTranslator>
 
 #include <cmath>
 #include <stdexcept>
@@ -1231,6 +1236,260 @@ private slots:
         QCOMPARE(CaptureOcr::mergeLines(u"清单：\n- 第一项\n1. 第二项\n2、第三项"_s),
             u"清单：\n- 第一项\n1. 第二项\n2、第三项"_s);
         QVERIFY(CaptureOcr::mergeLines(u" \n\t "_s).isEmpty());
+    }
+
+    // Modern in-place translation: improved paragraph/inline grouping, adaptive
+    // frosted backdrop on complex/photo grounds, vector layout zoom sharpness,
+    // zero-reOCR selectableLines(), and floating bar / hover tip chrome.
+    void modernTranslationLayoutAndChrome()
+    {
+        using namespace ws::capture;
+        const auto line = [](double x, double y, double w, double h, const QString& text) {
+            RedactLine l;
+            l.quad = QPolygonF({QPointF(x, y), QPointF(x + w, y), QPointF(x + w, y + h), QPointF(x, y + h)});
+            l.text = text;
+            return l;
+        };
+
+        // 1. Inline same-row split fragments merge cleanly; columns stay separate.
+        const QList<TextBlock> inlineMerged = ocrBlocks({
+            line(20, 20, 80, 22, u"Click"_s),
+            line(108, 20, 60, 22, u"Save"_s),
+            line(176, 20, 110, 22, u"to apply"_s),
+            line(420, 20, 90, 22, u"Cancel"_s),
+        });
+        QCOMPARE(inlineMerged.size(), 2);
+        QCOMPARE(inlineMerged[0].text, u"Click Save to apply"_s);
+        QCOMPARE(inlineMerged[1].text, u"Cancel"_s);
+
+        // 2. Narrow card paragraph (5*h wide), first-line indent, and centred dialog lines merge.
+        const QList<TextBlock> narrowCard = ocrBlocks({
+            line(20, 20, 120, 24, u"Your session will"_s),
+            line(20, 48, 88, 24, u"expire soon."_s),
+        });
+        QCOMPARE(narrowCard.size(), 1);
+        QCOMPARE(narrowCard[0].text, u"Your session will expire soon."_s);
+
+        const QList<TextBlock> indented = ocrBlocks({
+            line(60, 20, 200, 24, u"First line indented right"_s),
+            line(20, 48, 240, 24, u"and wraps back to the margin."_s),
+        });
+        QCOMPARE(indented.size(), 1);
+
+        const QList<TextBlock> centred = ocrBlocks({
+            line(100, 20, 200, 24, u"Are you sure you want"_s),
+            line(140, 48, 120, 24, u"to delete this?"_s),
+        });
+        QCOMPARE(centred.size(), 1);
+
+        // 3. Adaptive backdrop: flat UI -> solid cover; photo/gradient -> frosted card.
+        QImage flatUi(480, 180, QImage::Format_RGB32);
+        flatUi.fill(QColor(248, 249, 251));
+        QFont font(u"Microsoft YaHei UI"_s);
+        font.setPixelSize(20);
+        {
+            QPainter p(&flatUi);
+            p.setFont(font);
+            p.setPen(QColor(24, 26, 32));
+            p.drawText(24, 52, u"Enable hardware acceleration"_s);
+        }
+        const BackdropInfo flatInfo = analyzeBackdrop(flatUi, QRect(20, 28, 300, 32));
+        QVERIFY(!flatInfo.complex);
+        QVERIFY(!flatInfo.dark);
+
+        QImage gradientPhoto(640, 340, QImage::Format_RGB32);
+        {
+            QPainter p(&gradientPhoto);
+            QLinearGradient g(0, 0, 640, 340);
+            g.setColorAt(0.0, QColor(18, 32, 68));
+            g.setColorAt(0.5, QColor(94, 42, 118));
+            g.setColorAt(1.0, QColor(20, 116, 134));
+            p.fillRect(gradientPhoto.rect(), g);
+            // Textured stripes simulating photo/comic detail behind text.
+            for (int x = 0; x < 640; x += 14)
+                p.fillRect(x, 0, 6, 340, QColor(255, 255, 255, 36));
+            p.setFont(font);
+            p.setPen(Qt::white);
+            p.drawText(36, 70, u"Press Start to continue your adventure"_s);
+            p.drawText(36, 150, u"HP 100 / MP 80"_s);
+            p.drawText(36, 230, u"Configure display and audio preferences"_s);
+        }
+        const BackdropInfo photoInfo = analyzeBackdrop(gradientPhoto, QRect(32, 46, 390, 32));
+        QVERIFY(photoInfo.complex);
+        QVERIFY(photoInfo.dark);
+
+        // 4. Structured TranslatedLayout: pending skeleton, frosted cards, full selectableLines(),
+        //    zero-reOCR even on truncated blocks, and crisp 2x vector zoom rendering.
+        QList<TextBlock> photoBlocks {
+            {QRect(32, 46, 390, 32), u"Press Start to continue your adventure"_s, 30.0, 1, true},
+            {QRect(32, 126, 150, 32), u"HP 100 / MP 80"_s, 30.0, 1, true},
+            {QRect(32, 206, 180, 32), u"Configure display"_s, 30.0, 1, true},
+        };
+        const TranslatedLayout pending = buildPendingLayout(gradientPhoto, photoBlocks, font);
+        QVERIFY(pending.hasPending());
+        QCOMPARE(pending.blocks.size(), 3);
+
+        const QStringList photoTranslations {
+            u"按下开始键继续你的精彩冒险旅程"_s,
+            u"生命 100 / 魔力 80"_s,
+            u"配置显示器分辨率、刷新率与音频输出偏好设置"_s,
+        };
+        QElapsedTimer timer;
+        timer.start();
+        const TranslatedLayout layout = buildTranslatedLayout(gradientPhoto, photoBlocks, photoTranslations, font);
+        const qint64 buildMs = timer.elapsed();
+        QVERIFY(!layout.hasPending());
+        QCOMPARE(layout.blocks.size(), 3);
+        QVERIFY(layout.blocks[0].frosted);
+        QCOMPARE(layout.blockAt(QPointF(60, 60)), 0);
+        QCOMPARE(layout.blockAt(QPointF(620, 320)), -1);
+
+        // selectableLines() provides complete translated text immediately (zero re-OCR).
+        const QList<RedactLine> selectable = layout.selectableLines();
+        QVERIFY(selectable.size() >= 3);
+        QString joined;
+        for (const RedactLine& rl : selectable) {
+            QVERIFY(!rl.chars.isEmpty());
+            joined += rl.text + u' ';
+        }
+        QVERIFY2(joined.contains(u"按下开始键"_s), qPrintable(joined));
+        QVERIFY2(joined.contains(u"音频输出偏好设置"_s), qPrintable(joined));
+
+        // Measure 2x vector paint latency.
+        QImage zoomed(gradientPhoto.size() * 2, QImage::Format_ARGB32_Premultiplied);
+        timer.restart();
+        {
+            QPainter p(&zoomed);
+            p.drawImage(zoomed.rect(), gradientPhoto);
+            paintTranslatedLayout(p, gradientPhoto, layout, 2.0, QPointF(0, 0), QRectF(zoomed.rect()), 0);
+        }
+        const qint64 paint2xMs = timer.elapsed();
+        qInfo("TranslateOverlay: build=%lld ms, 2x vector paint=%lld ms, blocks=%lld",
+            static_cast<long long>(buildMs), static_cast<long long>(paint2xMs),
+            static_cast<long long>(layout.blocks.size()));
+
+        // 5. Floating bar & hover tooltip chrome across modes, themes, and DPI.
+        const TranslateChromeLook lightLook {false, QColor(0x0F, 0x6C, 0xBD), QColor(), 6.0};
+        const TranslateChromeLook darkLook {true, QColor(0x4C, 0xC2, 0xFF), QColor(), 6.0};
+        const TranslateBarState readyState {TranslateBarState::Mode::Ready, true, true, u"zh"_s, {}, {}, false};
+        const TranslateBarState busyState {TranslateBarState::Mode::Busy, true, true, {}, u"正在翻译 3/8…"_s, {}, false};
+        const TranslateBarState errState {TranslateBarState::Mode::Error, false, false, {}, u"请先设置翻译服务"_s, u"设置翻译服务…"_s, true};
+        for (const double scale : {1.0, 1.5}) {
+            for (const TranslateBarState& st : {readyState, busyState, errState}) {
+                const QSize sz = PinTranslateBar::barSize(st, scale);
+                QVERIFY(!sz.isEmpty());
+                const QImage pic = PinTranslateBar::picture(st, scale, scale > 1.2 ? darkLook : lightLook, 1);
+                QVERIFY(!pic.isNull());
+            }
+            const QImage tip = PinTranslateTip::picture(
+                u"Configure display and audio preferences"_s,
+                u"配置显示器分辨率、刷新率与音频输出偏好设置"_s, scale, darkLook);
+            QVERIFY(!tip.isNull());
+        }
+
+        // Optional visual inspection export when WINSHUN_VISUAL_OUT is set.
+        const QString visualOut = qEnvironmentVariable("WINSHUN_VISUAL_OUT");
+        if (!visualOut.isEmpty()) {
+            QDir().mkpath(visualOut);
+            // (a) Flat light UI + solid replacement + light floating bar + hover tip.
+            QImage uiPage(640, 320, QImage::Format_RGB32);
+            uiPage.fill(QColor(250, 250, 252));
+            {
+                QPainter p(&uiPage);
+                p.setFont(font);
+                p.setPen(QColor(28, 30, 36));
+                p.drawText(30, 56, u"Screenshots are read locally on this computer."_s);
+                p.drawText(30, 88, u"Nothing leaves until you ask for a translation."_s);
+                p.fillRect(QRect(30, 130, 190, 42), QColor(15, 108, 189));
+                p.setPen(Qt::white);
+                p.drawText(QRect(30, 130, 190, 42), Qt::AlignCenter, u"Save changes"_s);
+                p.fillRect(QRect(0, 240, 640, 80), QColor(30, 32, 38));
+                p.setPen(QColor(236, 238, 244));
+                p.drawText(30, 286, u"Ready · Press Tab to compare original"_s);
+            }
+            const QList<TextBlock> uiBlocks {
+                {QRect(26, 32, 520, 64), u"Screenshots are read locally on this computer. Nothing leaves until you ask for a translation."_s, 30.0, 2, true},
+                {QRect(60, 137, 130, 28), u"Save changes"_s, 28.0, 1, true},
+                {QRect(26, 262, 420, 30), u"Ready · Press Tab to compare original"_s, 30.0, 1, true},
+            };
+            const TranslatedLayout uiLayout = buildTranslatedLayout(uiPage, uiBlocks, {
+                u"截图完全在这台电脑本地识别，在你主动翻译前不会上传任何内容。"_s,
+                u"保存更改"_s,
+                u"就绪 · 按 Tab 快速对比原文"_s,
+            }, font);
+            const QImage uiRendered = renderTranslatedLayout(uiPage, uiLayout);
+            const QImage lightBar = PinTranslateBar::picture(readyState, 1.5, lightLook, 1);
+            const QImage lightTip = PinTranslateTip::picture(uiBlocks[0].text,
+                u"截图完全在这台电脑本地识别，在你主动翻译前不会上传任何内容。"_s, 1.5, lightLook);
+            QImage sheetLight(760, 680, QImage::Format_RGB32);
+            sheetLight.fill(QColor(232, 236, 242));
+            {
+                QPainter p(&sheetLight);
+                p.drawImage(60, 24, uiRendered);
+                p.drawImage(60, 352, lightBar);
+                p.drawImage(60, 424, lightTip);
+            }
+            sheetLight.save(QDir(visualOut).filePath(u"translate-light-ui.png"_s));
+
+            // (b) Complex dark gradient/photo + frosted glass cards + dark bar + dark tip + pending shimmer.
+            const QImage photoRendered = renderTranslatedLayout(gradientPhoto, layout);
+            QImage photoPending = gradientPhoto.copy();
+            {
+                QPainter p(&photoPending);
+                paintTranslatedLayout(p, gradientPhoto, pending, 1.0, QPointF(0, 0), QRectF(photoPending.rect()), -1, darkLook.accent, 0.45);
+            }
+            const QImage darkBar = PinTranslateBar::picture(readyState, 1.5, darkLook, 1);
+            const QImage darkBusy = PinTranslateBar::picture(busyState, 1.5, darkLook, -1);
+            const QImage darkErr = PinTranslateBar::picture(errState, 1.5, darkLook, 0);
+            const QImage darkTip = PinTranslateTip::picture(photoBlocks[2].text, photoTranslations[2], 1.5, darkLook);
+            QImage sheetDark(1360, 660, QImage::Format_RGB32);
+            sheetDark.fill(QColor(20, 22, 26));
+            {
+                QPainter p(&sheetDark);
+                p.drawImage(24, 24, photoRendered);
+                p.drawImage(688, 24, photoPending);
+                p.drawImage(24, 380, darkBar);
+                p.drawImage(24, 446, darkBusy);
+                p.drawImage(24, 512, darkErr);
+                p.drawImage(688, 380, darkTip);
+            }
+            sheetDark.save(QDir(visualOut).filePath(u"translate-dark-frosted.png"_s));
+
+            // (c) 2x crisp vector zoom comparison.
+            zoomed.save(QDir(visualOut).filePath(u"translate-2x-vector.png"_s));
+
+            // (d) EN & RU localization visual check (Ready / Busy / Error bars + tooltip at 150% DPI).
+            QImage sheetI18n(1100, 640, QImage::Format_RGB32);
+            sheetI18n.fill(QColor(232, 236, 242));
+            {
+                QPainter p(&sheetI18n);
+                p.fillRect(550, 0, 550, 640, QColor(20, 22, 26));
+                const QDir appDir(QCoreApplication::applicationDirPath());
+                const auto drawLocale = [&](const QString& qmName, int xOff, const TranslateChromeLook& lk) {
+                    QTranslator tr;
+                    const bool loaded = tr.load(appDir.filePath(qmName)) || tr.load(appDir.filePath(u"tests/"_s + qmName))
+                        || tr.load(appDir.filePath(u"src/capture-plugin/"_s + qmName));
+                    if (loaded)
+                        QCoreApplication::installTranslator(&tr);
+                    const auto removeGuard = qScopeGuard([&] {
+                        if (loaded)
+                            QCoreApplication::removeTranslator(&tr);
+                    });
+                    const TranslateBarState rdy {TranslateBarState::Mode::Ready, true, true, u"en"_s, {}, {}, false};
+                    const TranslateBarState bsy {TranslateBarState::Mode::Busy, true, true, {}, {}, {}, false};
+                    const TranslateBarState err {TranslateBarState::Mode::Error, false, false, {}, {}, {}, true};
+                    p.drawImage(xOff, 24, PinTranslateBar::picture(rdy, 1.5, lk, 1));
+                    p.drawImage(xOff, 92, PinTranslateBar::picture(bsy, 1.5, lk, -1));
+                    p.drawImage(xOff, 160, PinTranslateBar::picture(err, 1.5, lk, 0));
+                    p.drawImage(xOff, 236, PinTranslateTip::picture(
+                        u"Configure display and audio preferences"_s,
+                        u"Adjust monitor resolution, refresh rate and sound output."_s, 1.5, lk));
+                };
+                drawLocale(u"capture_en.qm"_s, 20, lightLook);
+                drawLocale(u"capture_ru.qm"_s, 570, darkLook);
+            }
+            sheetI18n.save(QDir(visualOut).filePath(u"translate-i18n-en-ru.png"_s));
+        }
     }
 };
 

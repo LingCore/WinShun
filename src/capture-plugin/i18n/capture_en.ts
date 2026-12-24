@@ -1292,6 +1292,14 @@
         <translation>A translated pin: show the original / the translation</translation>
     </message>
     <message>
+        <source>截图翻译：在原位置直接显示译文，可悬停对照或切换目标语言</source>
+        <translation>Translate in place: show the translation right over the picture, hover to compare or switch target language</translation>
+    </message>
+    <message>
+        <source>原位翻译贴图里的文字</source>
+        <translation>Translate the pin&apos;s text in place</translation>
+    </message>
+    <message>
         <source>全选已识别的文字</source>
         <translation>Select all recognized text</translation>
     </message>
@@ -3209,6 +3217,62 @@
         <translation>Copy the translation</translation>
     </message>
     <message>
+        <source>复制此段译文</source>
+        <translation>Copy this block&apos;s translation</translation>
+    </message>
+    <message>
+        <source>复制全部译文</source>
+        <translation>Copy all translations</translation>
+    </message>
+    <message>
+        <source>重新翻译</source>
+        <translation>Translate again</translation>
+    </message>
+    <message>
+        <source>已复制此段译文</source>
+        <translation>Block translation copied</translation>
+    </message>
+    <message>
+        <source>已复制全部译文</source>
+        <translation>All translations copied</translation>
+    </message>
+    <message>
+        <source>自动（中⇄英，日/韩→中）</source>
+        <translation>Auto (ZH⇄EN, JA/KO→ZH)</translation>
+    </message>
+    <message>
+        <source>中文</source>
+        <translation>Chinese</translation>
+    </message>
+    <message>
+        <source>英文</source>
+        <translation>English</translation>
+    </message>
+    <message>
+        <source>日文</source>
+        <translation>Japanese</translation>
+    </message>
+    <message>
+        <source>韩文</source>
+        <translation>Korean</translation>
+    </message>
+    <message>
+        <source>法文</source>
+        <translation>French</translation>
+    </message>
+    <message>
+        <source>德文</source>
+        <translation>German</translation>
+    </message>
+    <message>
+        <source>西班牙文</source>
+        <translation>Spanish</translation>
+    </message>
+    <message>
+        <source>俄文</source>
+        <translation>Russian</translation>
+    </message>
+    <message>
         <source>收起译文</source>
         <translation>Close the translation</translation>
     </message>
@@ -4494,6 +4558,62 @@ click here to cancel</translation>
         <translation>Copy the translation</translation>
     </message>
     <message>
+        <source>复制此段译文</source>
+        <translation>Copy this block&apos;s translation</translation>
+    </message>
+    <message>
+        <source>复制全部译文</source>
+        <translation>Copy all translations</translation>
+    </message>
+    <message>
+        <source>重新翻译</source>
+        <translation>Translate again</translation>
+    </message>
+    <message>
+        <source>已复制此段译文</source>
+        <translation>Block translation copied</translation>
+    </message>
+    <message>
+        <source>已复制全部译文</source>
+        <translation>All translations copied</translation>
+    </message>
+    <message>
+        <source>自动（中⇄英，日/韩→中）</source>
+        <translation>Auto (ZH⇄EN, JA/KO→ZH)</translation>
+    </message>
+    <message>
+        <source>中文</source>
+        <translation>Chinese</translation>
+    </message>
+    <message>
+        <source>英文</source>
+        <translation>English</translation>
+    </message>
+    <message>
+        <source>日文</source>
+        <translation>Japanese</translation>
+    </message>
+    <message>
+        <source>韩文</source>
+        <translation>Korean</translation>
+    </message>
+    <message>
+        <source>法文</source>
+        <translation>French</translation>
+    </message>
+    <message>
+        <source>德文</source>
+        <translation>German</translation>
+    </message>
+    <message>
+        <source>西班牙文</source>
+        <translation>Spanish</translation>
+    </message>
+    <message>
+        <source>俄文</source>
+        <translation>Russian</translation>
+    </message>
+    <message>
         <source>关闭其他</source>
         <translation>Close the others</translation>
     </message>
@@ -4946,6 +5066,50 @@ Original video kept at: %2</translation>
     <message>
         <source>截下来直接贴到屏幕</source>
         <translation>Captured and pinned at once</translation>
+    </message>
+    <message>
+        <source>正在识别文字…</source>
+        <translation>Reading text…</translation>
+    </message>
+    <message>
+        <source>正在翻译 %1/%2…</source>
+        <translation>Translating %1/%2…</translation>
+    </message>
+    <message>
+        <source>图片里没有找到文字</source>
+        <translation>No text found in the picture</translation>
+    </message>
+    <message>
+        <source>重试</source>
+        <translation>Retry</translation>
+    </message>
+    <message>
+        <source>翻译插件已关闭</source>
+        <translation>Translate plugin is turned off</translation>
+    </message>
+    <message>
+        <source>未安装翻译插件</source>
+        <translation>Translate plugin is not installed</translation>
+    </message>
+    <message>
+        <source>打开翻译插件…</source>
+        <translation>Enable Translate…</translation>
+    </message>
+    <message>
+        <source>安装翻译插件…</source>
+        <translation>Install Translate…</translation>
+    </message>
+    <message>
+        <source>请先设置翻译服务</source>
+        <translation>Set up a translation service first</translation>
+    </message>
+    <message>
+        <source>设置翻译服务…</source>
+        <translation>Set up…</translation>
+    </message>
+    <message>
+        <source>翻译失败</source>
+        <translation>Translation failed</translation>
     </message>
     <message>
         <source>选好它，接着标注或调整</source>
@@ -5650,6 +5814,77 @@ Original video kept at: %2</translation>
     <message>
         <source>%1 × %2 · %3</source>
         <translation>%1 × %2 · %3</translation>
+    </message>
+</context>
+<context>
+    <name>ws::capture::PinTranslateBar</name>
+    <message>
+        <source>自动</source>
+        <translation>Auto</translation>
+    </message>
+    <message>
+        <source>中文</source>
+        <translation>ZH</translation>
+    </message>
+    <message>
+        <source>英文</source>
+        <translation>EN</translation>
+    </message>
+    <message>
+        <source>日文</source>
+        <translation>JA</translation>
+    </message>
+    <message>
+        <source>韩文</source>
+        <translation>KO</translation>
+    </message>
+    <message>
+        <source>法文</source>
+        <translation>FR</translation>
+    </message>
+    <message>
+        <source>德文</source>
+        <translation>DE</translation>
+    </message>
+    <message>
+        <source>西文</source>
+        <translation>ES</translation>
+    </message>
+    <message>
+        <source>俄文</source>
+        <translation>RU</translation>
+    </message>
+    <message>
+        <source>原文</source>
+        <translation>Orig</translation>
+    </message>
+    <message>
+        <source>译文</source>
+        <translation>Trans</translation>
+    </message>
+    <message>
+        <source>正在翻译…</source>
+        <translation>Translating…</translation>
+    </message>
+    <message>
+        <source>翻译失败</source>
+        <translation>Translation failed</translation>
+    </message>
+    <message>
+        <source>设置翻译…</source>
+        <translation>Set up…</translation>
+    </message>
+    <message>
+        <source>重试</source>
+        <translation>Retry</translation>
+    </message>
+    <message>
+        <source>复制</source>
+        <translation>Copy</translation>
+    </message>
+    <message>
+        <source>对照</source>
+        <translation>Compare</translation>
     </message>
 </context>
 </TS>

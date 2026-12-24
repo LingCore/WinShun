@@ -4,7 +4,9 @@
 #include "Geometry.h"
 #include "PinPill.h"
 #include "PinTools.h"
+#include "PinTranslateChrome.h"
 #include "SmartRedact.h"
+#include "TranslateOverlay.h"
 
 #include <QColor>
 #include <QImage>
@@ -73,7 +75,11 @@ public:
         std::function<void(PinWindow*)> edit; // E: the editing window on this picture
         std::function<void(PinWindow*)> ocr; // O: the words in this picture
         std::function<void(PinWindow*)> ocrCopy; // Shift+C: read and copy all words in this picture (#423)
-        std::function<void(PinWindow*)> formula; // Shift+F: the formula in this picture
+        std::function<void(PinWindow*)> formula; // Shift+F / 识别公式
+        std::function<void(PinWindow*)> translate; // Shift+T / 翻译
+        std::function<void(PinWindow*, const QString& target)> retranslate; // target language changed / retry on bar
+        std::function<void(PinWindow*, QPoint screenAnchor)> chooseTranslateTarget; // target dropdown on bar
+        std::function<void()> openTranslateSetup; // setup button on error bar
         std::function<void(PinWindow*)> hang; // F4: this picture onto the 晾衣绳
         std::function<void(PinWindow*)> collage; // Alt+D: this picture into the 拼图 window (#802)
         std::function<bool()> dark; // the border's grey
@@ -206,9 +212,30 @@ public:
     // (turned, flipped, edited: revision() counts those); else nothing
     // happens. Turning, flipping or editing afterwards leaves one side only.
     bool setTranslation(const QImage& translated, const QString& words, int revision);
+    // Modern in-place translation flow:
+    //  1) setTranslating() shows a sleek busy status on the floating bar.
+    //  2) setTranslationPending() caches the OCR lines/blocks (zero re-OCR on
+    //     flip or language switch) and paints shimmering skeletons over the blocks.
+    //  3) setTranslationLayout() updates the vector layout (supports progressive
+    //     partial updates while remaining blocks are still pending) and populates
+    //     the selectable text layer directly (zero re-OCR on translated side).
+    //  4) setTranslationError() keeps the pin alive and shows an inline Retry /
+    //     Setup action right on the floating bar.
+    void setTranslating(const QString& statusText, const QString& targetCode = {});
+    bool setTranslationPending(const QList<RedactLine>& originalLines, const QList<TextBlock>& blocks,
+        const QString& targetCode, const QString& statusText, int revision);
+    bool setTranslationLayout(const TranslatedLayout& layout, const QString& targetCode, const QString& busyProgress,
+        int revision);
+    void setTranslationError(const QString& message, const QString& actionLabel, bool isSetup, int revision);
     int revision() const { return m_revision; }
     bool hasOtherSide() const { return !m_other.isNull(); }
     bool translationShown() const { return m_translationShown; }
+    bool translateActive() const { return m_translateActive; }
+    const QList<TextBlock>& translateBlocks() const { return m_translateBlocks; }
+    const QString& translateTarget() const { return m_translateTarget; }
+    const TranslatedLayout& translateLayout() const { return m_translateLayout; }
+    // Translated text of the block under `screenPoint` (physical), or empty.
+    QString blockTranslationAt(QPoint screenPoint) const;
     // The picture as it was taken, whichever side shows: what its words are read from.
     QImage originalImage() const { return m_translationShown && !m_other.isNull() ? m_other : image(); }
     QImage readableOriginal() const { return pinOnPage(originalImage()); }
@@ -358,6 +385,15 @@ private:
     void scheduleHintTimer(); // wakes only when a hold expires or a fade ticks
     void hintTick(); // the moments' timer: fades the hint and the pill out
     void syncPills(); // positions, paints or hides the floating pills outside the picture
+    TranslateChromeLook translateChromeLook() const;
+    bool wantsTranslateBar() const;
+    void syncTranslateChrome();
+    void updateTranslateHover(QPoint cursor);
+    void hideTranslateTip();
+    void showTranslateTipFor(int blockIndex);
+    void handleTranslateBarAction(TranslateBarAction action, QPoint screenAnchor);
+    void syncShimmerTimer();
+    void shimmerTick();
     void startReadLines(bool background);
     void maybeStartAutoOcr();
     void cancelPendingScan();
@@ -416,6 +452,17 @@ private:
     QImage m_other; // the side not shown (the original under its translation, or the other way round); null: none
     QString m_translatedWords;
     bool m_translationShown = false;
+    bool m_translateActive = false;
+    QString m_translateTarget;
+    QList<TextBlock> m_translateBlocks;
+    TranslatedLayout m_translateLayout;
+    TranslateBarState m_translateBarState;
+    PinTranslateBar m_translateBar;
+    PinTranslateTip m_translateTip;
+    bool m_translateBarGrace = false;
+    int m_hoveredTranslateBlock = -1;
+    int m_pendingTipBlock = -1;
+    double m_shimmerPhase = 0.0;
     int m_revision = 0;
     bool m_hintStays = false;
     bool m_dragging = false;

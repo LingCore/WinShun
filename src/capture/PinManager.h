@@ -60,6 +60,9 @@ public:
         // pin left where it is; `picture` where it shows. Empty: not offered.
         std::function<void(const QImage&, const QRect& picture)> collage;
         std::function<void(PinWindow*)> translate; // 翻译: its words translated in place (#191); empty: not offered
+        // Retranslate a pin into a specific target language ("", "auto", "zh", "en", "ja", ...), reusing cached OCR.
+        std::function<void(PinWindow*, const QString& target)> retranslate;
+        std::function<void()> openTranslateSetup; // open translate plugin settings / library from error bar
         std::function<void(PinWindow*)> edit; // 编辑: the editing window opens on it
         std::function<void(PinWindow*)> closing; // a pin is about to close (pixels still intact, #446)
         std::function<void()> closed; // a pin closed: its memory can go back to Windows

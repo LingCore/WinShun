@@ -2241,6 +2241,13 @@ bool CaptureSession::key(int key, Qt::KeyboardModifiers modifiers)
         if (!busy)
             finish(Action::Formula);
         return true;
+    case Qt::Key_T:
+        // Shift+T: 截图翻译 in place (T alone is the text annotation tool).
+        if (!plain || !shift)
+            return false;
+        if (!busy)
+            finish(Action::OcrTranslate);
+        return true;
     case Qt::Key_Comma:
     case Qt::Key_Less:
     case Qt::Key_Period:

@@ -473,6 +473,7 @@ Item {
             glyph: bar.buttons.glyphs.translate
             name: qsTr("翻译")
             tipText: qsTr("翻译：把图里的文字翻译好，贴在原来的位置；用“翻译”插件里设好的服务")
+            tipKeys: bar.editor ? "" : "Shift+T"
             onClicked: bar.act(CaptureSession.OcrTranslate)
         }
     }

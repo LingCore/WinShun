@@ -753,8 +753,11 @@ void App::setUpAppTools()
             }
             // `dictionary`: what the translator's dictionary says of the text too, for a
             // bubble that shows it under the translation (the gestures' 划词翻译, #731).
+            // `target`: optional 2-letter language code ("zh", "en", "ja", ...) to override auto.
+            const QString target = arguments.value(u"target"_s).toString().trimmed().toLower();
             plugin::translateText(
-                *m_pluginHost, text, [done](const QJsonObject& answer) { done({answer}); }, arguments.value(u"dictionary"_s).toBool());
+                *m_pluginHost, text, [done](const QJsonObject& answer) { done({answer}); },
+                arguments.value(u"dictionary"_s).toBool(), target == u"auto"_s ? QString() : target);
         }});
     // 识别文字并网页搜索: Win顺's default web search.
     tools.push_back({u"web_search"_s, plugin::Permission::WinshunOpen,

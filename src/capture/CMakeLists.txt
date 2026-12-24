@@ -93,6 +93,7 @@ add_library(wscapture STATIC
     CountdownWindow.cpp CountdownWindow.h
     PinKeyCard.cpp PinKeyCard.h
     PinPill.cpp PinPill.h
+    PinTranslateChrome.cpp PinTranslateChrome.h
     CaptureDiagnostics.cpp CaptureDiagnostics.h
     LaserTrail.cpp LaserTrail.h
     LiveStroke.cpp LiveStroke.h

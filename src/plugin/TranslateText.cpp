@@ -63,7 +63,8 @@ constexpr int kDictionaryMs = 1500;
 // One text on its way through the translators, until one translates.
 struct Asking {
     QPointer<Host> host;
-    QString text;
+    QString text; // original text (for dictionary lookup)
+    QString queryText; // with optional :target prefix for the translator plugin
     std::vector<Catalog::Translator> translators;
     std::function<void(QJsonObject)> done;
     bool dictionary = false;
@@ -104,7 +105,7 @@ struct Asking {
             return;
         }
         const Catalog::Translator t = self->translators[i];
-        self->host->callCommand(t.pluginId, t.commandId, self->text, 4,
+        self->host->callCommand(t.pluginId, t.commandId, self->queryText, 4,
             [self, i, t](bool ok, const Items& items, const QString& error) {
                 const QJsonObject answer = translationAnswer(ok, items, error);
                 if (i == 0)
@@ -121,10 +122,14 @@ struct Asking {
 
 } // namespace
 
-void translateText(Host& host, const QString& text, std::function<void(QJsonObject)> done, bool dictionary)
+void translateText(Host& host, const QString& text, std::function<void(QJsonObject)> done, bool dictionary,
+    const QString& target)
 {
     const std::vector<Catalog::Translator> installed = host.catalog().translators();
-    auto asking = std::make_shared<Asking>(Asking {&host, text, {}, std::move(done), dictionary, {}});
+    QString code = target.trimmed().toLower();
+    const bool validTarget = code.size() == 2 && code[0] >= u'a' && code[0] <= u'z' && code[1] >= u'a' && code[1] <= u'z';
+    const QString queryText = validTarget ? u':' + code + u'\n' + text : text;
+    auto asking = std::make_shared<Asking>(Asking {&host, text, queryText, {}, std::move(done), dictionary, {}});
     for (const Catalog::Translator& t : installed) {
         if (host.catalog().enabled(t.pluginId))
             asking->translators.push_back(t);

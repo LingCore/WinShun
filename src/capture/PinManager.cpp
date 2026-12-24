@@ -44,7 +44,9 @@ enum MenuCommand {
     AllTopmostCommand,
     OtherSideCommand,
     CopyTranslationCommand,
+    CopyBlockTranslationCommand,
     TranslateCommand,
+    RetranslateCommand,
     CopyPictureCommand,
     OcrCopyCommand,
     OcrTableCommand,
@@ -191,6 +193,53 @@ PinWindow* PinManager::add(const QImage& image, QPoint origin, bool screenshot, 
     host.formula = [this](PinWindow* pin) {
         if (m_callbacks.formula)
             m_callbacks.formula(pin->readableImage(), pin->pictureRect());
+    };
+    host.translate = [this](PinWindow* pin) {
+        if (m_callbacks.translate)
+            m_callbacks.translate(pin);
+    };
+    host.retranslate = [this](PinWindow* pin, const QString& target) {
+        if (m_callbacks.retranslate)
+            m_callbacks.retranslate(pin, target);
+        else if (m_callbacks.translate)
+            m_callbacks.translate(pin);
+    };
+    host.openTranslateSetup = m_callbacks.openTranslateSetup;
+    host.chooseTranslateTarget = [this](PinWindow* pin, QPoint screenAnchor) {
+        if (!pin || !contains(pin))
+            return;
+        const std::array<std::pair<QString, QString>, 9> targets {{
+            {QString(), tr("自动（中⇄英，日/韩→中）")},
+            {u"zh"_s, tr("中文")},
+            {u"en"_s, tr("英文")},
+            {u"ja"_s, tr("日文")},
+            {u"ko"_s, tr("韩文")},
+            {u"fr"_s, tr("法文")},
+            {u"de"_s, tr("德文")},
+            {u"es"_s, tr("西班牙文")},
+            {u"ru"_s, tr("俄文")},
+        }};
+        std::vector<shell::MenuItem> items;
+        const QString cur = pin->translateTarget().trimmed().toLower();
+        for (int i = 0; i < static_cast<int>(targets.size()); ++i) {
+            const bool checked = (targets[i].first.isEmpty() && (cur.isEmpty() || cur == u"auto"))
+                || (!targets[i].first.isEmpty() && cur == targets[i].first);
+            items.push_back(command(100 + i, targets[i].second, 0, checked));
+        }
+        const HWND hwnd = pin->hwnd();
+        m_menuPin = pin;
+        const POINT pt {screenAnchor.x(), screenAnchor.y()};
+        const int chosen = m_callbacks.popupMenu ? m_callbacks.popupMenu(hwnd, items, pt) : shell::popupMenu(hwnd, items, pt);
+        m_menuPin = nullptr;
+        if (!contains(pin))
+            return;
+        if (chosen >= 100 && chosen < 100 + static_cast<int>(targets.size())) {
+            const QString target = targets[static_cast<std::size_t>(chosen - 100)].first;
+            if (m_callbacks.retranslate)
+                m_callbacks.retranslate(pin, target);
+            else if (m_callbacks.translate)
+                m_callbacks.translate(pin);
+        }
     };
     host.dark = m_callbacks.dark;
     host.accent = m_callbacks.accent;
@@ -853,9 +902,14 @@ void PinManager::showMenu(PinWindow* pin, POINT at)
         items.push_back(std::move(savePdf));
     }
     items.push_back(shell::MenuItem::separator());
+    const QString blockText = full ? pin->blockTranslationAt(QPoint(at.x, at.y)) : QString();
     if (full && pin->hasOtherSide()) { // 截图翻译 (#191): the translation is one side, the original the other
         items.push_back(command(OtherSideCommand, (pin->translationShown() ? tr("显示原文") : tr("显示译文")) + u"\tTab"_s, 0xE8C1));
-        items.push_back(command(CopyTranslationCommand, tr("复制译文"), 0xE8C8));
+        if (!blockText.isEmpty())
+            items.push_back(command(CopyBlockTranslationCommand, tr("复制此段译文"), 0xE8C8));
+        items.push_back(command(CopyTranslationCommand, tr("复制全部译文"), 0xE8C8));
+        if (m_callbacks.retranslate || m_callbacks.translate)
+            items.push_back(command(RetranslateCommand, tr("重新翻译"), 0xE72C));
         items.push_back(shell::MenuItem::separator());
     }
     if (full) {
@@ -876,7 +930,7 @@ void PinManager::showMenu(PinWindow* pin, POINT at)
             items.push_back(std::move(formula));
         }
         if (m_callbacks.translate && !pin->hasOtherSide())
-            items.push_back(command(TranslateCommand, tr("翻译"), 0xE8C1, false, ocrAvailable));
+            items.push_back(command(TranslateCommand, tr("翻译") + u"\tShift+T"_s, 0xE8C1, false, ocrAvailable));
         items.push_back(command(PickTextCommand, tr("选择文字") + hint(KeyAction::PinTextPick), 0xE8D2,
             pin->textMode(), (ocrAvailable && pin->canPickText()) || pin->hasRecognizedLines()));
         items.push_back(shell::MenuItem::separator());
@@ -997,9 +1051,23 @@ void PinManager::showMenu(PinWindow* pin, POINT at)
         if (m_callbacks.translate)
             m_callbacks.translate(pin);
         break;
+    case RetranslateCommand:
+        if (m_callbacks.retranslate)
+            m_callbacks.retranslate(pin, pin->translateTarget());
+        else if (m_callbacks.translate)
+            m_callbacks.translate(pin);
+        break;
+    case CopyBlockTranslationCommand:
+        if (!blockText.isEmpty() && m_callbacks.copyText) {
+            m_callbacks.copyText(blockText);
+            pin->note(tr("已复制此段译文"));
+        }
+        break;
     case CopyTranslationCommand:
-        if (m_callbacks.copyText)
+        if (m_callbacks.copyText) {
             m_callbacks.copyText(pin->translatedWords());
+            pin->note(tr("已复制全部译文"));
+        }
         break;
     case PickTextCommand:
         if (pin->textMode())

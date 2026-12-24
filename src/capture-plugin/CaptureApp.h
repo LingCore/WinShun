@@ -5,6 +5,7 @@
 #include "PinHistory.h"
 #include "PrintScreen.h"
 #include "SmartRedact.h"
+#include "TranslateOverlay.h"
 #include "platform/HotPages.h"
 #include "platform/UiStall.h"
 
@@ -24,6 +25,7 @@
 #include <map>
 #include <memory>
 #include <thread>
+#include <unordered_map>
 
 class QQuickWindow;
 
@@ -127,12 +129,12 @@ private:
     void closeCollage(bool destroy = false);
     // 截图翻译 (GitHub #191): a pin where the picture was taken, its words
     // translated in place once the translation is back (TranslateOverlay).
-    // Whatever stands in the way (no reader, no service, an answer that does
-    // not match the blocks) goes to the OCR window instead, which says so.
     void translateInPlace(const QImage& image, double dpr, const QRect& where);
-    // The same on a pin that is there (its menu's 翻译). `own`: translateInPlace
-    // made the pin for this, and takes it away when the OCR window opens instead.
-    void translatePin(capture::PinWindow* pin, bool own);
+    // The same on a pin that is there (its menu's 翻译 / target switch / retry).
+    // Reuses cached OCR blocks on the pin when already scanned.
+    void translatePin(capture::PinWindow* pin, bool own, const QString& target = {});
+    void translatePinBlocks(capture::PinWindow* pin, int ticket, int revision, const QImage& image,
+        const QList<capture::TextBlock>& blocks, const QString& target);
     // Bubble: 识别屏幕文字's, copied and said in the card by the region.
     enum class OcrThen { Search, Web, Bubble };
     void captureOcrThen(const QImage& image, double dpr, const QRect& where, OcrThen then);
@@ -247,8 +249,9 @@ private:
     QPointer<QQuickWindow> m_pinBarWindow;
     std::unique_ptr<capture::CaptureOcr> m_captureOcr;
     int m_quickOcrTicket = 0; // the latest quick OCR request
-    int m_translateTicket = 0; // the latest translateInPlace: an older one's answers are dropped
-    std::shared_ptr<std::atomic<bool>> m_translateCancel; // cancels superseded translateInPlace scans on m_captureOcr
+    int m_translateTicket = 0; // monotonic ticket across per-pin translations
+    std::unordered_map<const capture::PinWindow*, int> m_pinTranslateTickets;
+    std::unordered_map<const capture::PinWindow*, std::shared_ptr<std::atomic<bool>>> m_pinTranslateCancels;
     QRect m_quickOcrWhere; // the region read, physical: the card goes by it
     QImage m_quickOcrImage; // held only while OcrBubble is visible so 编辑 opens OcrPanel with the original picture
     double m_quickOcrDpr = 1.0;

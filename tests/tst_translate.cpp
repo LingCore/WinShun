@@ -2071,10 +2071,12 @@ bank,[bæŋk],"n. a financial institution\nn. land beside a river","n. 银行\n[
         };
         row("latin", "hello world", "auto", "zh");
         row("chinese", "你好", "auto", "en");
-        row("mixed", "buy 苹果 now", "auto", "en");
-        row("kana", "こんにちは", "auto", "en");
-        row("katakana", "コーヒー", "auto", "en");
-        row("hangul", "안녕하세요", "auto", "en");
+        row("mixed chinese dominant", "buy 苹果 now", "auto", "en");
+        row("english with stray chinese", "Click Settings to configure your account 登录", "auto", "zh");
+        row("kana", "こんにちは", "auto", "zh");
+        row("katakana", "コーヒー", "auto", "zh");
+        row("japanese mixed", "設定を開く", "auto", "zh");
+        row("hangul", "안녕하세요", "auto", "zh");
         row("extension A", "\xE3\x90\x80", "auto", "en");
         row("accents are latin", "café déjà vu", "auto", "zh");
         row("symbols", "→ 1 + 1 = 2 …", "auto", "zh");
@@ -2385,6 +2387,9 @@ bank,[bæŋk],"n. a financial institution\nn. land beside a river","n. 银行\n[
         QCOMPARE(QString::fromStdString(a.text), QString::fromUtf8("[1] 保存\n[2] 取消"));
         a = tr::parseAnswer(openai(), chat("[\"a\", 2]"), true);
         QCOMPARE(QString::fromStdString(a.text), QString::fromUtf8("[\"a\", 2]"));
+        // Leading/middle empty strings keep their line slots so multi-block translation stays aligned.
+        a = tr::parseAnswer(openai(), chat("[\"\", \"保存\", \"\", \"取消\"]"), true);
+        QCOMPARE(QString::fromStdString(a.text), QString::fromUtf8("\n保存\n\n取消"));
 
         // Microsoft and DeepL: a text each, a translation each.
         tr::Settings microsoft = openai();

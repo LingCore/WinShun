@@ -99,12 +99,13 @@ std::string standInNote(const Settings& settings, bool chinese);
 // A chat-completions service (not DeepL or Microsoft): its answer can stream.
 bool chatService(const Settings& settings);
 
-// Whether the text has a Chinese, Japanese or Korean character (kana and
-// Hangul count: those are not to be translated "into" Chinese either).
+// Whether the text has a Chinese, Japanese or Korean character.
 bool hasCjk(const std::string& utf8);
 
-// "auto" turns into en for CJK text and zh for the rest; anything else is
-// kept (lower-cased).
+// "auto" turns into en when Chinese is the main script (no kana/Hangul, and
+// Han characters carry enough weight over Latin/other letters), and zh for
+// English, Japanese, Korean, or foreign text with a few stray Chinese UI labels.
+// Anything else is kept (lower-cased).
 std::string targetOf(const std::string& text, const std::string& setting);
 struct TranslationInput {
     std::string text;

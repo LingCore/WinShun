@@ -1292,6 +1292,14 @@
         <translation>Скриншот-переводчик: показать оригинал / показать перевод</translation>
     </message>
     <message>
+        <source>截图翻译：在原位置直接显示译文，可悬停对照或切换目标语言</source>
+        <translation>Перевод на месте: показать перевод прямо поверх картинки, наведение для сравнения или смены языка</translation>
+    </message>
+    <message>
+        <source>原位翻译贴图里的文字</source>
+        <translation>Перевести текст на пине на месте</translation>
+    </message>
+    <message>
         <source>全选已识别的文字</source>
         <translation>Выделить все распознанный текст</translation>
     </message>
@@ -3209,6 +3217,62 @@
         <translation>Копировать перевод</translation>
     </message>
     <message>
+        <source>复制此段译文</source>
+        <translation>Копировать перевод блока</translation>
+    </message>
+    <message>
+        <source>复制全部译文</source>
+        <translation>Копировать весь перевод</translation>
+    </message>
+    <message>
+        <source>重新翻译</source>
+        <translation>Перевести снова</translation>
+    </message>
+    <message>
+        <source>已复制此段译文</source>
+        <translation>Перевод блока скопирован</translation>
+    </message>
+    <message>
+        <source>已复制全部译文</source>
+        <translation>Весь перевод скопирован</translation>
+    </message>
+    <message>
+        <source>自动（中⇄英，日/韩→中）</source>
+        <translation>Авто (ZH⇄EN, JA/KO→ZH)</translation>
+    </message>
+    <message>
+        <source>中文</source>
+        <translation>Китайский</translation>
+    </message>
+    <message>
+        <source>英文</source>
+        <translation>Английский</translation>
+    </message>
+    <message>
+        <source>日文</source>
+        <translation>Японский</translation>
+    </message>
+    <message>
+        <source>韩文</source>
+        <translation>Корейский</translation>
+    </message>
+    <message>
+        <source>法文</source>
+        <translation>Французский</translation>
+    </message>
+    <message>
+        <source>德文</source>
+        <translation>Немецкий</translation>
+    </message>
+    <message>
+        <source>西班牙文</source>
+        <translation>Испанский</translation>
+    </message>
+    <message>
+        <source>俄文</source>
+        <translation>Русский</translation>
+    </message>
+    <message>
         <source>收起译文</source>
         <translation>Закрыть перевод</translation>
     </message>
@@ -4494,6 +4558,62 @@
         <translation>Копировать перевод</translation>
     </message>
     <message>
+        <source>复制此段译文</source>
+        <translation>Копировать перевод блока</translation>
+    </message>
+    <message>
+        <source>复制全部译文</source>
+        <translation>Копировать весь перевод</translation>
+    </message>
+    <message>
+        <source>重新翻译</source>
+        <translation>Перевести снова</translation>
+    </message>
+    <message>
+        <source>已复制此段译文</source>
+        <translation>Перевод блока скопирован</translation>
+    </message>
+    <message>
+        <source>已复制全部译文</source>
+        <translation>Весь перевод скопирован</translation>
+    </message>
+    <message>
+        <source>自动（中⇄英，日/韩→中）</source>
+        <translation>Авто (ZH⇄EN, JA/KO→ZH)</translation>
+    </message>
+    <message>
+        <source>中文</source>
+        <translation>Китайский</translation>
+    </message>
+    <message>
+        <source>英文</source>
+        <translation>Английский</translation>
+    </message>
+    <message>
+        <source>日文</source>
+        <translation>Японский</translation>
+    </message>
+    <message>
+        <source>韩文</source>
+        <translation>Корейский</translation>
+    </message>
+    <message>
+        <source>法文</source>
+        <translation>Французский</translation>
+    </message>
+    <message>
+        <source>德文</source>
+        <translation>Немецкий</translation>
+    </message>
+    <message>
+        <source>西班牙文</source>
+        <translation>Испанский</translation>
+    </message>
+    <message>
+        <source>俄文</source>
+        <translation>Русский</translation>
+    </message>
+    <message>
         <source>关闭其他</source>
         <translation>Закрыть остальные</translation>
     </message>
@@ -4946,6 +5066,50 @@
     <message>
         <source>截下来直接贴到屏幕</source>
         <translation>Сделано и сразу закреплено на экране</translation>
+    </message>
+    <message>
+        <source>正在识别文字…</source>
+        <translation>Распознавание текста…</translation>
+    </message>
+    <message>
+        <source>正在翻译 %1/%2…</source>
+        <translation>Перевод %1/%2…</translation>
+    </message>
+    <message>
+        <source>图片里没有找到文字</source>
+        <translation>Текст на изображении не найден</translation>
+    </message>
+    <message>
+        <source>重试</source>
+        <translation>Повторить</translation>
+    </message>
+    <message>
+        <source>翻译插件已关闭</source>
+        <translation>Плагин перевода отключён</translation>
+    </message>
+    <message>
+        <source>未安装翻译插件</source>
+        <translation>Плагин перевода не установлен</translation>
+    </message>
+    <message>
+        <source>打开翻译插件…</source>
+        <translation>Включить перевод…</translation>
+    </message>
+    <message>
+        <source>安装翻译插件…</source>
+        <translation>Установить перевод…</translation>
+    </message>
+    <message>
+        <source>请先设置翻译服务</source>
+        <translation>Сначала настройте сервис перевода</translation>
+    </message>
+    <message>
+        <source>设置翻译服务…</source>
+        <translation>Настроить…</translation>
+    </message>
+    <message>
+        <source>翻译失败</source>
+        <translation>Ошибка перевода</translation>
     </message>
     <message>
         <source>选好它，接着标注或调整</source>
@@ -5651,6 +5815,77 @@
     <message>
         <source>%1 × %2 · %3</source>
         <translation>%1 × %2 · %3</translation>
+    </message>
+</context>
+<context>
+    <name>ws::capture::PinTranslateBar</name>
+    <message>
+        <source>自动</source>
+        <translation>Авто</translation>
+    </message>
+    <message>
+        <source>中文</source>
+        <translation>ZH</translation>
+    </message>
+    <message>
+        <source>英文</source>
+        <translation>EN</translation>
+    </message>
+    <message>
+        <source>日文</source>
+        <translation>JA</translation>
+    </message>
+    <message>
+        <source>韩文</source>
+        <translation>KO</translation>
+    </message>
+    <message>
+        <source>法文</source>
+        <translation>FR</translation>
+    </message>
+    <message>
+        <source>德文</source>
+        <translation>DE</translation>
+    </message>
+    <message>
+        <source>西文</source>
+        <translation>ES</translation>
+    </message>
+    <message>
+        <source>俄文</source>
+        <translation>RU</translation>
+    </message>
+    <message>
+        <source>原文</source>
+        <translation>Ориг</translation>
+    </message>
+    <message>
+        <source>译文</source>
+        <translation>Перев</translation>
+    </message>
+    <message>
+        <source>正在翻译…</source>
+        <translation>Перевод…</translation>
+    </message>
+    <message>
+        <source>翻译失败</source>
+        <translation>Ошибка перевода</translation>
+    </message>
+    <message>
+        <source>设置翻译…</source>
+        <translation>Настроить…</translation>
+    </message>
+    <message>
+        <source>重试</source>
+        <translation>Повтор</translation>
+    </message>
+    <message>
+        <source>复制</source>
+        <translation>Копия</translation>
+    </message>
+    <message>
+        <source>对照</source>
+        <translation>Сравн.</translation>
     </message>
 </context>
 </TS>

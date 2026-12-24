@@ -523,7 +523,30 @@ std::string targetOf(const std::string& text, const std::string& setting)
     const TranslationInput input = translationInput(text, setting);
     if (input.target != "auto")
         return input.target;
-    return hasCjk(input.text) ? "en" : "zh";
+    std::size_t han = 0;
+    std::size_t kanaOrHangul = 0;
+    std::size_t otherLetters = 0;
+    for (std::size_t i = 0; i < input.text.size();) {
+        std::size_t n = 1;
+        const unsigned cp = nextCodePoint(input.text, i, n);
+        i += n;
+        if ((cp >= 0x3040 && cp <= 0x30FF) || (cp >= 0x31F0 && cp <= 0x31FF)
+            || (cp >= 0x1100 && cp <= 0x11FF) || (cp >= 0x3130 && cp <= 0x318F) || (cp >= 0xAC00 && cp <= 0xD7AF)) {
+            ++kanaOrHangul;
+        } else if ((cp >= 0x3400 && cp <= 0x4DBF) || (cp >= 0x4E00 && cp <= 0x9FFF) || (cp >= 0xF900 && cp <= 0xFAFF)
+            || (cp >= 0x20000 && cp <= 0x2CEAF)) {
+            ++han;
+        } else if ((cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z') || (cp >= 0x00C0 && cp <= 0x024F)
+            || (cp >= 0x0370 && cp <= 0x052F) || (cp >= 0x0590 && cp <= 0x06FF) || (cp >= 0x0900 && cp <= 0x0E7F)) {
+            ++otherLetters;
+        }
+    }
+    // Japanese and Korean translate into Chinese by default; Chinese-dominant
+    // text translates into English; English/foreign text with stray Chinese UI
+    // words still translates into Chinese.
+    if (kanaOrHangul > 0 || han == 0)
+        return "zh";
+    return han * 3 >= otherLetters ? "en" : "zh";
 }
 
 TranslationInput translationInput(const std::string& text, const std::string& setting)
@@ -759,8 +782,12 @@ Answer answerFromText(const Settings& settings, const std::string& content, std:
         if (array && array->isArray() && !array->toArray().empty()
             && std::ranges::all_of(array->toArray(), [](const Json& j) { return j.isString(); })) {
             a.text.clear();
-            for (const Json& j : array->toArray())
-                a.text += (a.text.empty() ? "" : "\n") + oneLine(j.toString(), true);
+            const auto& items = array->toArray();
+            for (std::size_t i = 0; i < items.size(); ++i) {
+                if (i > 0)
+                    a.text += '\n';
+                a.text += oneLine(items[i].toString(), true);
+            }
             return a;
         }
     }
@@ -894,9 +921,13 @@ Answer parseAnswer(const Settings& settings, const std::string& body, bool chine
             a.error = chinese ? "回答里没有译文" : "No translation in the answer";
             return a;
         }
-        for (const Json& item : results)
-            a.text += (a.text.empty() ? "" : "\n") + oneLine(item["dst"].toString(), results.size() > 1);
-        a.text = winshun::trim(a.text);
+        for (std::size_t i = 0; i < results.size(); ++i) {
+            if (i > 0)
+                a.text += '\n';
+            a.text += oneLine(results[i]["dst"].toString(), results.size() > 1);
+        }
+        if (results.size() == 1)
+            a.text = winshun::trim(a.text);
         if (const std::string from = (*json)["from"].toString(); !from.empty() && from != "auto")
             a.detected = from;
         a.ok = true;
@@ -908,11 +939,14 @@ Answer parseAnswer(const Settings& settings, const std::string& body, bool chine
             a.error = chinese ? "回答里没有译文" : "No translation in the answer";
             return a;
         }
-        for (const Json& result : results) { // one for each text sent, in their order
-            const Json::Array& translations = result["translations"].toArray();
-            a.text += (a.text.empty() ? "" : "\n") + oneLine(translations.empty() ? std::string() : translations[0]["text"].toString(), results.size() > 1);
+        for (std::size_t i = 0; i < results.size(); ++i) { // one for each text sent, in their order
+            const Json::Array& translations = results[i]["translations"].toArray();
+            if (i > 0)
+                a.text += '\n';
+            a.text += oneLine(translations.empty() ? std::string() : translations[0]["text"].toString(), results.size() > 1);
         }
-        a.text = winshun::trim(a.text);
+        if (results.size() == 1)
+            a.text = winshun::trim(a.text);
         a.detected = results[0]["detectedLanguage"]["language"].toString();
     } else if (isDeepl(settings)) {
         const Json::Array& translations = (*json)["translations"].toArray();
@@ -920,9 +954,13 @@ Answer parseAnswer(const Settings& settings, const std::string& body, bool chine
             a.error = chinese ? "回答里没有译文" : "No translation in the answer";
             return a;
         }
-        for (const Json& translation : translations)
-            a.text += (a.text.empty() ? "" : "\n") + oneLine(translation["text"].toString(), translations.size() > 1);
-        a.text = winshun::trim(a.text);
+        for (std::size_t i = 0; i < translations.size(); ++i) {
+            if (i > 0)
+                a.text += '\n';
+            a.text += oneLine(translations[i]["text"].toString(), translations.size() > 1);
+        }
+        if (translations.size() == 1)
+            a.text = winshun::trim(a.text);
         a.detected = translations[0]["detected_source_language"].toString();
     } else {
         const Json::Array& choices = (*json)["choices"].toArray();
