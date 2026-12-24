@@ -1941,7 +1941,8 @@ int runToolbarDrag(const QStringList& args)
     const QDir out(valueAfter(args, kCaptureToolsFlag));
     QDir().mkpath(out.path());
     QTranslator translator;
-    if (args.contains(u"--english"_s) && translator.load(u":/i18n/capture_en.qm"_s))
+    if ((args.contains(u"--english"_s) && translator.load(u":/i18n/capture_en.qm"_s))
+        || (args.contains(u"--russian"_s) && translator.load(u":/i18n/capture_ru.qm"_s)))
         QCoreApplication::installTranslator(&translator);
     const qreal dpr = QGuiApplication::primaryScreen()->devicePixelRatio();
     const QSize logical(1120, 620);
@@ -2303,6 +2304,65 @@ int runToolbarDrag(const QStringList& args)
         check(panel && panel->isVisible() && panel->width() > 0
                 && std::abs(panel->x() + panel->width() - toolbar->width()) < 1 / dpr,
             "the style panel is not at the toolbar's right end after a drag to the right");
+        // Dragging empty margins/gaps of the toolbar cards and style panel also moves the toolbar.
+        const auto dragFrom = [&](QPointF from, QPointF delta, int steps = 8) {
+            send(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+            for (int i = 1; i <= steps; ++i)
+                send(QEvent::MouseMove, from + delta * (double(i) / steps), Qt::NoButton, Qt::LeftButton);
+            send(QEvent::MouseButtonRelease, from + delta, Qt::LeftButton, Qt::NoButton);
+            settle(window);
+        };
+        if (row2 && row2->isVisible()) {
+            const QPointF beforeRow2 = toolbar->position();
+            const QPointF row2Margin = row2->mapToScene(QPointF(row2->width() / 2, 2));
+            clickAt(row2Margin); // a plain click on card padding stays put and does not reach the picture
+            check(toolbar->position() == beforeRow2 && !session.annotation()->hasItems(),
+                "clicking row 2 margin moved the toolbar or drew on the picture");
+            dragFrom(row2Margin, QPointF(-45, -35));
+            check(toolbar->x() < beforeRow2.x() - 30 && toolbar->y() < beforeRow2.y() - 20,
+                "dragging row 2 margin did not move the toolbar");
+            check(screen.selection() == selection && !session.annotation()->hasItems(),
+                "dragging row 2 margin reached the selection or annotation canvas");
+        }
+        if (panel && panel->isVisible()) {
+            const QPointF beforePanel = toolbar->position();
+            const QPointF panelMargin = panel->mapToScene(QPointF(panel->width() / 2, 2));
+            dragFrom(panelMargin, QPointF(40, -25), 1); // fast single-move drag
+            check(toolbar->x() > beforePanel.x() + 25 && toolbar->y() < beforePanel.y() - 15,
+                "fast dragging style panel margin did not move the toolbar");
+            check(screen.selection() == selection && !session.annotation()->hasItems(),
+                "dragging style panel margin reached the selection or annotation canvas");
+        }
+        // Pressing H hides the toolbar and shows the floating hint; drawing over it fades it aside, clicking it restores the toolbar.
+        session.keyPressed(Qt::Key_H, Qt::NoModifier);
+        settle(window);
+        auto* hiddenHint = window->findChild<QQuickItem*>(u"annotateToolbarHiddenHint"_s);
+        check(session.toolbarHidden() && hiddenHint && hiddenHint->isVisible() && hiddenHint->opacity() > 0.5,
+            "H did not show the floating restore-toolbar hint");
+        grab(u"toolbar-hidden-hint");
+        if (hiddenHint) {
+            const QPointF hintCenter = hiddenHint->mapToScene(QPointF(hiddenHint->width() / 2, hiddenHint->height() / 2));
+            // Start a rectangle outside the hint and drag across it: the hint steps aside while drawing.
+            const QPointF drawStart(selection.x() / dpr + 20, selection.y() / dpr + 20);
+            send(QEvent::MouseButtonPress, drawStart, Qt::LeftButton, Qt::LeftButton);
+            send(QEvent::MouseMove, hintCenter, Qt::NoButton, Qt::LeftButton);
+            settle(window);
+            check(session.annotation()->gestureActive() && !hiddenHint->property("shown").toBool() && !hiddenHint->isEnabled(),
+                "drawing over the hidden-toolbar hint did not step it aside");
+            send(QEvent::MouseButtonRelease, hintCenter, Qt::LeftButton, Qt::NoButton);
+            session.annotation()->undo();
+            settle(window);
+            check(hiddenHint->property("shown").toBool() && hiddenHint->isEnabled(),
+                "the hidden-toolbar hint did not come back after drawing ended");
+            // Right-clicking the hint does not restore the toolbar; left-clicking does.
+            send(QEvent::MouseButtonPress, hintCenter, Qt::RightButton, Qt::RightButton);
+            send(QEvent::MouseButtonRelease, hintCenter, Qt::RightButton, Qt::NoButton);
+            settle(window);
+            check(session.toolbarHidden(), "right-clicking the hidden-toolbar hint restored the toolbar");
+            clickAt(hintCenter);
+            check(!session.toolbarHidden() && toolbar->isVisible(),
+                "clicking the hidden-toolbar hint did not restore the toolbar");
+        }
     }
     grip->forceActiveFocus(Qt::TabFocusReason);
     const QPointF beforeKey = toolbar->position();

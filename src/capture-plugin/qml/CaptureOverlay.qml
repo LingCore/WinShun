@@ -487,8 +487,10 @@ Window {
             id: stylePanelLoader
             active: toolbar.panelMade || toolbar.panelShown
             sourceComponent: AnnotateStylePanel {
+                id: stylePanel
                 objectName: "captureStylePanel"
                 visible: toolbar.panelShown
+                movable: true
                 // Its edge and the toolbar's together, at the second card's end.
                 x: toolbar.rowX(width)
                 y: toolbar.panelY
@@ -497,8 +499,14 @@ Window {
                 annot: overlay.annotation
                 dpr: overlay.dpr
                 direction: toolbar.side === "below" ? 1 : -1
+                onMoveStarted: {
+                    bar.keysOpen = false
+                    overlay.session.mouseLeft(overlay.screenModel.index)
+                    toolbar.beginMove()
+                }
+                onMoveBy: (dx, dy) => toolbar.moveBy(dx, dy)
 
-                OverTools {}
+                OverTools { enabled: !stylePanel.dragging }
             }
         }
     }

@@ -24,6 +24,11 @@ Item {
     property bool flat: false
     // HoverTip's `host`: a tip with no room in a short window goes into one of its own.
     property QtObject tipHost: null
+    property bool movable: false
+    readonly property alias dragging: panelBg.moving
+
+    signal moveStarted()
+    signal moveBy(real dx, real dy)
 
     // ---- geometry, logical px ----
     readonly property int pad: 4 // card edge to the controls
@@ -147,11 +152,44 @@ Item {
         dpr: panel.dpr
     }
 
-    MouseArea { // presses between the controls stay here, not on the picture beneath
+    MouseArea { // presses between the controls stay here; dragging empty margins/gaps moves the toolbar when movable
+        id: panelBg
+        property bool arming: false
+        property bool moving: false
+        property point pressScene: Qt.point(0, 0)
         anchors.fill: parent
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
-        cursorShape: Qt.ArrowCursor
+        cursorShape: moving ? Qt.ClosedHandCursor : Qt.ArrowCursor
+        onPressed: (mouse) => {
+            if (panel.movable && mouse.button === Qt.LeftButton) {
+                arming = true
+                moving = false
+                pressScene = mapToItem(null, mouse.x, mouse.y)
+            }
+        }
+        onPositionChanged: (mouse) => {
+            if (!arming)
+                return
+            const now = mapToItem(null, mouse.x, mouse.y)
+            const dx = now.x - pressScene.x
+            const dy = now.y - pressScene.y
+            if (!moving) {
+                if (Math.hypot(dx, dy) < Qt.styleHints.startDragDistance)
+                    return
+                moving = true
+                panel.moveStarted()
+            }
+            panel.moveBy(dx, dy)
+        }
+        onReleased: {
+            arming = false
+            moving = false
+        }
+        onCanceled: {
+            arming = false
+            moving = false
+        }
         onWheel: (wheel) => { wheel.accepted = true }
     }
 
@@ -1000,7 +1038,7 @@ Item {
     }
 
     HoverTip {
-        target: panel.visible ? panel.tipItem : null
+        target: panel.visible && !panel.dragging ? panel.tipItem : null
         text: panel.tipItem ? panel.tipItem.tip : ""
         shortcut: panel.tipItem ? panel.tipItem.tipKeys : ""
         host: panel.tipHost

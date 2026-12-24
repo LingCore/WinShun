@@ -1168,6 +1168,14 @@
         <translation>Before you select: select at a preset size or ratio; after: type a size, lock the ratio, pick a preset</translation>
     </message>
     <message>
+        <source>拖工具条左侧或空白处</source>
+        <translation>Drag toolbar grip or margin</translation>
+    </message>
+    <message>
+        <source>把工具条移开，避免挡住要标注的位置</source>
+        <translation>Move the toolbar out of the way of what you are annotating</translation>
+    </message>
+    <message>
         <source>拖动时按住 Shift</source>
         <translation>Hold Shift while dragging</translation>
     </message>

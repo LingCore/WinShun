@@ -529,6 +529,14 @@ void CaptureSession::setLastTools(const QStringList& names)
         emit lastToolsChanged();
 }
 
+void CaptureSession::setToolbarHidden(bool hidden)
+{
+    if (!m_active || m_selection.screen < 0)
+        hidden = false;
+    if (std::exchange(m_toolbarHidden, hidden) != hidden)
+        emit toolbarHiddenChanged();
+}
+
 void CaptureSession::setToolHintSeen(bool seen)
 {
     if (std::exchange(m_toolHintSeen, seen) != seen)
@@ -2188,8 +2196,7 @@ bool CaptureSession::key(int key, Qt::KeyboardModifiers modifiers)
     case Qt::Key_H:
         if (ctrl || busy || m_selection.screen < 0)
             return false;
-        m_toolbarHidden = !m_toolbarHidden;
-        emit toolbarHiddenChanged();
+        setToolbarHidden(!m_toolbarHidden);
         return true;
     case Qt::Key_Z:
         // Ctrl+Z after Esc put the annotations down: pick them up again.

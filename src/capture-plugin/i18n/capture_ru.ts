@@ -1168,6 +1168,14 @@
         <translation>До выбора: выделение заданного размера или соотношения сторон; после: ввести размер, зафиксировать соотношение, выбрать предустановку</translation>
     </message>
     <message>
+        <source>拖工具条左侧或空白处</source>
+        <translation>Перетащите край или пустое место панели</translation>
+    </message>
+    <message>
+        <source>把工具条移开，避免挡住要标注的位置</source>
+        <translation>Отодвиньте панель, чтобы не закрывала область разметки</translation>
+    </message>
+    <message>
         <source>拖动时按住 Shift</source>
         <translation>Зажимать Shift при перетаскивании</translation>
     </message>

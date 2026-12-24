@@ -171,6 +171,22 @@ private slots:
         rig.begin();
         QVERIFY(!rig.session.toolsAside());
     }
+
+    void toolbarHiddenRestoresFromHint()
+    {
+        Rig rig;
+        rig.begin();
+        rig.session.setToolbarHidden(true);
+        QVERIFY(!rig.session.toolbarHidden()); // nothing selected: stays visible
+        rig.click({150, 120});
+        QSignalSpy hidden(&rig.session, &CaptureSession::toolbarHiddenChanged);
+        QVERIFY(rig.session.key(Qt::Key_H, Qt::NoModifier));
+        QVERIFY(rig.session.toolbarHidden());
+        rig.session.setToolbarHidden(false);
+        QVERIFY(!rig.session.toolbarHidden());
+        rig.session.setToolbarHidden(false); // no-op: no duplicate signal
+        QCOMPARE(hidden.count(), 2);
+    }
 };
 
 QTEST_MAIN(CaptureShiftTest)
