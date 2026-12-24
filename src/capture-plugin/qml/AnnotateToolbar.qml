@@ -265,7 +265,7 @@ Item {
         Item {
             id: grip
             objectName: "captureToolbarGrip"
-            property string tipText: qsTr("按住拖动工具条")
+            property string tipText: qsTr("按住拖动工具条；可在“截图设置 › 工具条”调整顺序或隐藏按钮")
             property string tipKeys: ""
             visible: bar.movable
             width: bar.helpWidth
@@ -438,8 +438,9 @@ Item {
             objectName: "captureToolbarOcr"
             glyph: bar.buttons.glyphs.ocr
             name: qsTr("识别文字")
-            tipText: bar.ocrAvailable ? qsTr("识别文字：打开识别结果窗口")
-                                      : qsTr("识别文字：安装增强文字识别后继续，安装后可离线使用")
+            tipText: !bar.ocrAvailable ? qsTr("识别文字：安装增强文字识别后继续，安装后可离线使用")
+                   : bar.editor ? qsTr("识别文字：打开识别结果窗口")
+                                : qsTr("识别文字：打开识别结果窗口（按 Shift+C 直接识别并复制）")
             acceptsRightClick: true // 识别表格, as it was before that had a button of its own
             onClicked: bar.act(CaptureSession.Ocr)
             onRightClicked: bar.act(CaptureSession.OcrTable)

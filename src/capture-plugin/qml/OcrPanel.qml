@@ -5,15 +5,16 @@ import WinShun
 
 // The words read from a capture or a pin (识别文字, CaptureOcr): beside the
 // picture, one window used again each time. The text can be selected and
-// edited before it goes anywhere: 复制全部 puts it on the clipboard (into
-// the history), 用它搜索 takes the selection, else all of it, as one line
-// into the launcher's search box, 网页搜索 into the default web search.
-// 翻译 (GitHub #191) puts their translation under them, the window taller
-// by that part: the translate plugin's, asked through Win顺; its ✕ closes
-// that part again. All of these stand in one bar over the words, by which
-// the window is dragged; the window is as high as its words, three lines
-// at least. Esc or ✕ closes the window; so does Ctrl+C with
-// nothing selected, all the words copied (Ctrl+Enter: the selection, else all).
+// edited before it goes anywhere: 复制全部 and 复制为表格 put it on the
+// clipboard (into the history) and close the window (GitHub #852), 用它搜索
+// takes the selection, else all of it, as one line into the launcher's search
+// box, 网页搜索 into the default web search. 翻译 (GitHub #191) puts their
+// translation under them, the window taller by that part: the translate
+// plugin's, asked through Win顺; its ✕ closes that part again. All of these
+// stand in one bar over the words, by which the window is dragged; the window
+// is as high as its words, three lines at least. Esc or ✕ closes the window;
+// so does Ctrl+C with nothing selected, all the words copied (Ctrl+Enter: the
+// selection, else all). Copying a selection or the translation keeps it open.
 //
 // Words read from a picture have it at their left, or over them when it is
 // wide and would be small there (GitHub #779): the way that shows it larger
@@ -92,6 +93,7 @@ Window {
     title: qsTr("识别结果") // Qt adds " - Win顺"
     width: stacked ? Math.max(wordsWidth, pictureWidth) : wordsWidth + pictureWidth
     height: ocr.translationShown ? plainHeight + translationHeight : plainHeight
+    onVisibleChanged: if (!visible) headerTip.dismiss()
 
     readonly property int translationHeight: 200
     property bool linesMerged: false
@@ -320,9 +322,10 @@ Window {
                 enabled: !window.ocr.busy && words.text.length > 0
                 onClicked: {
                     window.ocr.copyAll(words.text)
-                    window.flashCopied()
+                    window.ocr.close()
                 }
                 Component.onCompleted: window.frame.addControl(copyAllButton)
+                HoverHandler { id: copyAllHover }
             }
             FlatButton { // the words read stand as a table: tab between cells, so Excel and WPS paste them into cells
                 id: copyTableButton
@@ -333,9 +336,10 @@ Window {
                 enabled: !window.ocr.busy
                 onClicked: {
                     window.ocr.copyTable()
-                    window.flashCopied()
+                    window.ocr.close()
                 }
                 Component.onCompleted: window.frame.addControl(copyTableButton)
+                HoverHandler { id: copyTableHover }
             }
             FlatButton { // a QR code that holds a web address: opened only by this click
                 id: openLinkButton
@@ -381,15 +385,6 @@ Window {
             height: parent.height
             width: parent.width - (languageButton.visible ? languageButton.x : mergeButton.visible ? mergeButton.x
                 : scaleButton.visible ? scaleButton.x : pictureButton.visible ? pictureButton.x : closeButton.x)
-        }
-        Glyph { // 已复制: said where the eye is, beside the button pressed
-            visible: window.copiedShown
-            x: actions.x + actions.width + 6
-            anchors.verticalCenter: parent.verticalCenter
-            iconName: "check"
-            size: 14
-            color: Theme.success
-            Accessible.name: qsTr("已复制")
         }
         FlatButton { // the picture beside the words, or the words alone
             id: pictureButton
@@ -486,8 +481,10 @@ Window {
             width: 32
             height: 32
             glyph: "" // ChromeClose
+            Accessible.name: qsTr("关闭")
             onClicked: window.ocr.close()
             Component.onCompleted: window.frame.addControl(closeButton)
+            HoverHandler { id: closeButtonHover }
         }
         Hook { // the style's separator
             anchors.bottom: parent.bottom
@@ -888,6 +885,7 @@ Window {
                 font.pixelSize: Theme.uiCaption
             }
             FlatButton {
+                id: copyTranslationButton
                 dpr: window.dpr
                 objectName: "copyTranslation"
                 anchors.right: closeTranslation.left
@@ -897,13 +895,14 @@ Window {
                 flat: true
                 width: 28
                 height: 28
-                glyph: "\uE8C8" // Copy
+                glyph: window.copiedShown ? "ph:check" : "\uE8C8" // Copy
                 visible: window.ocr.translation.length > 0
                 Accessible.name: qsTr("复制译文")
                 onClicked: {
                     window.ocr.copyAll(translation.selectedText.length > 0 ? translation.selectedText : translation.text)
                     window.flashCopied()
                 }
+                HoverHandler { id: copyTranslationHover }
             }
             FlatButton { // the part closed again: the window is the words' alone, as before 翻译
                 id: closeTranslation
@@ -1014,14 +1013,27 @@ Window {
         }
     }
 
-    HoverTip { // the buttons that are an icon alone say what they do
+    HoverTip {
+        id: headerTip
         dpr: window.dpr
-        target: pictureButtonHover.hovered ? pictureButton : scaleButtonHover.hovered ? scaleButton
-            : mergeButtonHover.hovered ? mergeButton : languageButtonHover.hovered ? languageButton : null
-        text: pictureButtonHover.hovered ? pictureButton.Accessible.name
+        target: copyAllHover.hovered ? copyAllButton
+            : copyTableHover.hovered ? copyTableButton
+            : copyTranslationHover.hovered ? copyTranslationButton
+            : pictureButtonHover.hovered ? pictureButton
+            : scaleButtonHover.hovered ? scaleButton
+            : mergeButtonHover.hovered ? mergeButton
+            : languageButtonHover.hovered ? languageButton
+            : closeButtonHover.hovered ? closeButton : null
+        text: copyAllHover.hovered ? qsTr("复制全部文字并关闭")
+            : copyTableHover.hovered ? qsTr("复制为表格并关闭，可粘进 Excel / WPS")
+            : copyTranslationHover.hovered ? copyTranslationButton.Accessible.name
+            : pictureButtonHover.hovered ? pictureButton.Accessible.name
             : languageButtonHover.hovered ? languageButton.Accessible.name
             : mergeButtonHover.hovered ? mergeButton.Accessible.name
-            : scaleButtonHover.hovered ? scaleButton.Accessible.name + qsTr("（Ctrl+滚轮缩放）") : ""
+            : scaleButtonHover.hovered ? scaleButton.Accessible.name + qsTr("（Ctrl+滚轮缩放）")
+            : closeButtonHover.hovered ? closeButton.Accessible.name : ""
+        shortcut: copyAllHover.hovered ? "Ctrl+Enter"
+            : closeButtonHover.hovered ? "Esc" : ""
     }
 
     WindowEdge {

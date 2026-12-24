@@ -1191,13 +1191,18 @@ int runOcr(const QStringList& args)
             settle(window);
             all = window->height() > plain && all;
         }
-        // Ctrl+C. With words selected it is the field's own (never pressed
-        // here: that copy would go to this computer's clipboard), so the
-        // window's part is asked alone; with nothing selected, the key itself:
-        // all the words, and the window is asked to close.
+        // Ctrl+C and copy buttons (GitHub #852): 复制全部 and 复制为表格 copy and
+        // close the window, matching Ctrl+C with nothing selected; copying a
+        // selection or the translation keeps the window open.
         QString copied;
+        QString copiedTableText;
+        QString copiedTableHtml;
         int closes = 0;
         QObject::connect(&reader, &capture::CaptureOcr::copyRequested, &reader, [&](const QString& text) { copied = text; });
+        QObject::connect(&reader, &capture::CaptureOcr::copyTableRequested, &reader, [&](const QString& text, const QString& html) {
+            copiedTableText = text;
+            copiedTableHtml = html;
+        });
         QObject::connect(&reader, &capture::CaptureOcr::closeRequested, &reader, [&] { ++closes; });
         QObject* words = window->findChild<QObject*>(u"ocrWords"_s);
         const QVariantMap ctrlC {{u"key"_s, int(Qt::Key_C)}, {u"modifiers"_s, int(Qt::ControlModifier)}};
@@ -1207,6 +1212,38 @@ int runOcr(const QStringList& args)
             QMetaObject::invokeMethod(words, "select", Q_ARG(int, 0), Q_ARG(int, 11));
             QMetaObject::invokeMethod(window, "copyKey", Q_RETURN_ARG(QVariant, taken), Q_ARG(QVariant, ctrlC));
             keys = !taken.toBool() && copied.isEmpty() && closes == 0; // the selection: left to the field
+            QObject* copySelected = window->findChild<QObject*>(u"copySelectedWords"_s);
+            if (copySelected) {
+                QMetaObject::invokeMethod(copySelected, "clicked");
+                settle(window);
+            }
+            const bool selectedStays = copySelected && copied == u"Screenshots"_s && closes == 0;
+            say(u"copySelectedWords: %1 (copied '%2', closes %3)"_s.arg(selectedStays ? u"ok"_s : u"FAIL"_s, copied).arg(closes));
+            all = selectedStays && all;
+            copied.clear();
+
+            QObject* copyTranslation = window->findChild<QObject*>(u"copyTranslation"_s);
+            if (copyTranslation) {
+                QMetaObject::invokeMethod(copyTranslation, "clicked");
+                settle(window);
+            }
+            const bool translationStays = copyTranslation && copied == u"译文"_s && closes == 0;
+            say(u"copyTranslation: %1 (copied '%2', closes %3)"_s.arg(translationStays ? u"ok"_s : u"FAIL"_s, copied).arg(closes));
+            all = translationStays && all;
+            copied.clear();
+
+            QObject* copyAll = window->findChild<QObject*>(u"copyAllWords"_s);
+            if (copyAll) {
+                QMetaObject::invokeMethod(copyAll, "clicked");
+                settle(window);
+            }
+            const bool copyAllCloses = copyAll && copied == reader.text() && closes == 1;
+            say(u"copyAllWords: %1 (copied %2 of %3, closes %4)"_s
+                    .arg(copyAllCloses ? u"ok"_s : u"FAIL"_s).arg(copied.size()).arg(reader.text().size()).arg(closes));
+            all = copyAllCloses && all;
+            copied.clear();
+            closes = 0;
+
             QMetaObject::invokeMethod(words, "deselect");
             QMetaObject::invokeMethod(window, "copyKey", Q_RETURN_ARG(QVariant, taken),
                 Q_ARG(QVariant, (QVariantMap {{u"key"_s, int(Qt::Key_C)}, {u"modifiers"_s, int(Qt::ControlModifier | Qt::ShiftModifier)}})));
@@ -1218,6 +1255,24 @@ int runOcr(const QStringList& args)
         }
         say(u"Ctrl+C: %1 (copied %2 of %3 characters, closes %4)"_s.arg(keys ? u"ok"_s : u"FAIL"_s).arg(copied.size()).arg(reader.text().size()).arg(closes));
         all = keys && all;
+
+        // With a table: 复制为表格 shows in the bar, copies TSV + HTML, and closes.
+        closes = 0;
+        reader.showText(u"Item\tQty\tPrice\nApple\t3\t15.00"_s, u"Item\tQty\tPrice\nApple\t3\t15.00"_s,
+            u"<table><tr><td>Item</td><td>Qty</td><td>Price</td></tr></table>"_s);
+        settle(window);
+        all = saveGrab(window, out.filePath(u"ocr-translation-table.png"_s)) && all;
+        QObject* copyTable = window->findChild<QObject*>(u"copyTable"_s);
+        if (copyTable) {
+            QMetaObject::invokeMethod(copyTable, "clicked");
+            settle(window);
+        }
+        const bool copyTableCloses = copyTable && copyTable->property("visible").toBool()
+            && !copiedTableText.isEmpty() && !copiedTableHtml.isEmpty() && closes == 1;
+        say(u"copyTable: %1 (text %2, html %3, closes %4)"_s
+                .arg(copyTableCloses ? u"ok"_s : u"FAIL"_s).arg(copiedTableText.size()).arg(copiedTableHtml.size()).arg(closes));
+        all = copyTableCloses && all;
+
         reader.showText(u"other words"_s); // the part closes with the words it was for
         settle(window);
         say(u"translation closed: %1 (plain %2), setup asked %3"_s.arg(window->height()).arg(plain).arg(setup));

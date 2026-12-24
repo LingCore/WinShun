@@ -460,8 +460,8 @@
         <translation>Восстановить последние области: цикл более старых/новер, максимум 10; использовать текущее изображение</translation>
     </message>
     <message>
-        <source>按住拖动工具条</source>
-        <translation>Перетащите панель инструментов</translation>
+        <source>按住拖动工具条；可在“截图设置 › 工具条”调整顺序或隐藏按钮</source>
+        <translation>Перетащите панель инструментов; изменить порядок или скрыть кнопки можно в Настройках снимка › Панель инструментов</translation>
     </message>
     <message>
         <source>移动工具条</source>
@@ -802,6 +802,10 @@
     <message>
         <source>识别文字：打开识别结果窗口</source>
         <translation>Чтение текста: откройте окно результатов</translation>
+    </message>
+    <message>
+        <source>识别文字：打开识别结果窗口（按 Shift+C 直接识别并复制）</source>
+        <translation>Чтение текста: открыть окно результатов (Shift+C — сразу скопировать)</translation>
     </message>
     <message>
         <source>识别表格</source>
@@ -3186,8 +3190,16 @@
         <translation>Копировать всё</translation>
     </message>
     <message>
+        <source>复制全部文字并关闭</source>
+        <translation>Копировать весь текст и закрыть</translation>
+    </message>
+    <message>
         <source>复制为表格</source>
         <translation>Копировать как таблицу</translation>
+    </message>
+    <message>
+        <source>复制为表格并关闭，可粘进 Excel / WPS</source>
+        <translation>Копировать как таблицу и закрыть (для вставки в Excel / WPS)</translation>
     </message>
     <message>
         <source>关闭</source>

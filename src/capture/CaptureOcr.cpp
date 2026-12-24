@@ -224,7 +224,7 @@ void CaptureOcr::showTexts(const QStringList& texts, const QString& title, const
     emit changed();
 }
 
-void CaptureOcr::showText(const QString& text)
+void CaptureOcr::showText(const QString& text, const QString& table, const QString& tableHtml)
 {
     clearTranslation();
     m_thenTranslate = false;
@@ -237,8 +237,8 @@ void CaptureOcr::showText(const QString& text)
     m_busy = false;
     m_title.clear();
     m_link.clear();
-    m_table.clear();
-    m_tableHtml.clear();
+    m_table = table;
+    m_tableHtml = tableHtml;
     m_text = text;
     m_message.clear();
     emit changed();

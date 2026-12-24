@@ -460,8 +460,8 @@
         <translation>Restore recent areas: cycle older / newer, up to 10; use the current picture</translation>
     </message>
     <message>
-        <source>按住拖动工具条</source>
-        <translation>Drag to move the toolbar</translation>
+        <source>按住拖动工具条；可在“截图设置 › 工具条”调整顺序或隐藏按钮</source>
+        <translation>Drag to move the toolbar; reorder or hide buttons in Screenshot Settings › Toolbar</translation>
     </message>
     <message>
         <source>移动工具条</source>
@@ -802,6 +802,10 @@
     <message>
         <source>识别文字：打开识别结果窗口</source>
         <translation>Read text: open the result window</translation>
+    </message>
+    <message>
+        <source>识别文字：打开识别结果窗口（按 Shift+C 直接识别并复制）</source>
+        <translation>Read text: open the result window (Shift+C copies directly)</translation>
     </message>
     <message>
         <source>识别表格</source>
@@ -3186,8 +3190,16 @@
         <translation>Copy all</translation>
     </message>
     <message>
+        <source>复制全部文字并关闭</source>
+        <translation>Copy all text and close</translation>
+    </message>
+    <message>
         <source>复制为表格</source>
         <translation>Copy as a table</translation>
+    </message>
+    <message>
+        <source>复制为表格并关闭，可粘进 Excel / WPS</source>
+        <translation>Copy as a table and close, ready to paste into Excel or WPS</translation>
     </message>
     <message>
         <source>关闭</source>
