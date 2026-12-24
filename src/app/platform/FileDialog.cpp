@@ -311,6 +311,11 @@ std::wstring knownFolderFromAddress(const QString& addressCaption)
     const QString label = pathtext::addressLabel(addressCaption);
     if (label.isEmpty() || label.contains(u'\\') || label.contains(u'/'))
         return {};
+    const HRESULT com = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    const auto uninit = qScopeGuard([com] {
+        if (SUCCEEDED(com))
+            ::CoUninitialize();
+    });
     static constexpr std::array kKnown {
         &FOLDERID_Desktop, &FOLDERID_Documents, &FOLDERID_Downloads, &FOLDERID_Pictures,
         &FOLDERID_Music, &FOLDERID_Videos, &FOLDERID_Profile, &FOLDERID_Objects3D,

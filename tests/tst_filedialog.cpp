@@ -724,32 +724,56 @@ private slots:
     // by their localized display name ("地址: 桌面") without a drive letter.
     void knownFolderAddress()
     {
-        PIDLIST_ABSOLUTE pidl = nullptr;
-        PWSTR display = nullptr;
-        PWSTR expected = nullptr;
-        QVERIFY(SUCCEEDED(::SHGetKnownFolderIDList(FOLDERID_Desktop, KF_FLAG_DEFAULT, nullptr, &pidl)));
-        const auto freePidl = qScopeGuard([&] { ::ILFree(pidl); });
-        QVERIFY(SUCCEEDED(::SHGetNameFromIDList(pidl, SIGDN_NORMALDISPLAY, &display)));
-        const auto freeDisplay = qScopeGuard([&] { ::CoTaskMemFree(display); });
-        QVERIFY(SUCCEEDED(::SHGetKnownFolderPath(FOLDERID_Desktop, KF_FLAG_DEFAULT, nullptr, &expected)));
-        const auto freeExpected = qScopeGuard([&] { ::CoTaskMemFree(expected); });
+        // Query Desktop / This PC display names on a helper thread that owns its own COM apartment,
+        // leaving the test thread without COM initialized so fd::currentFolder() must initialize it itself.
+        std::wstring display;
+        std::wstring expected;
+        std::wstring pcDisplay;
+        bool gotDesktop = false;
+        std::thread([&] {
+            const HRESULT com = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+            const auto uninit = qScopeGuard([com] {
+                if (SUCCEEDED(com))
+                    ::CoUninitialize();
+            });
+            PIDLIST_ABSOLUTE pidl = nullptr;
+            PWSTR name = nullptr;
+            PWSTR path = nullptr;
+            if (SUCCEEDED(::SHGetKnownFolderIDList(FOLDERID_Desktop, KF_FLAG_DEFAULT, nullptr, &pidl)) && pidl) {
+                const auto freePidl = qScopeGuard([&] { ::ILFree(pidl); });
+                if (SUCCEEDED(::SHGetNameFromIDList(pidl, SIGDN_NORMALDISPLAY, &name)) && name) {
+                    display = name;
+                    ::CoTaskMemFree(name);
+                }
+            }
+            if (SUCCEEDED(::SHGetKnownFolderPath(FOLDERID_Desktop, KF_FLAG_DEFAULT, nullptr, &path)) && path) {
+                expected = path;
+                ::CoTaskMemFree(path);
+            }
+            gotDesktop = !display.empty() && !expected.empty();
+
+            PIDLIST_ABSOLUTE pcPidl = nullptr;
+            PWSTR pcName = nullptr;
+            if (SUCCEEDED(::SHGetKnownFolderIDList(FOLDERID_ComputerFolder, KF_FLAG_DEFAULT, nullptr, &pcPidl)) && pcPidl) {
+                const auto freePc = qScopeGuard([&] { ::ILFree(pcPidl); });
+                if (SUCCEEDED(::SHGetNameFromIDList(pcPidl, SIGDN_NORMALDISPLAY, &pcName)) && pcName) {
+                    pcDisplay = pcName;
+                    ::CoTaskMemFree(pcName);
+                }
+            }
+        }).join();
+        QVERIFY(gotDesktop);
 
         fakedialog::OpenDialog desktopDialog(display);
         QVERIFY(desktopDialog.valid());
-        QCOMPARE(QString::fromStdWString(fd::currentFolder(desktopDialog.handle())).toLower(),
-            QDir::toNativeSeparators(QString::fromWCharArray(expected)).toLower());
+        const QString want = QDir::toNativeSeparators(QString::fromStdWString(expected)).toLower();
+        QCOMPARE(QString::fromStdWString(fd::currentFolder(desktopDialog.handle())).toLower(), want);
 
         // Non-filesystem places ("此电脑" / "This PC") still return empty.
-        PIDLIST_ABSOLUTE pcPidl = nullptr;
-        PWSTR pcDisplay = nullptr;
-        if (SUCCEEDED(::SHGetKnownFolderIDList(FOLDERID_ComputerFolder, KF_FLAG_DEFAULT, nullptr, &pcPidl))) {
-            const auto freePc = qScopeGuard([&] { ::ILFree(pcPidl); });
-            if (SUCCEEDED(::SHGetNameFromIDList(pcPidl, SIGDN_NORMALDISPLAY, &pcDisplay))) {
-                const auto freePcName = qScopeGuard([&] { ::CoTaskMemFree(pcDisplay); });
-                fakedialog::OpenDialog pcDialog(pcDisplay);
-                QVERIFY(pcDialog.valid());
-                QCOMPARE(fd::currentFolder(pcDialog.handle()), std::wstring());
-            }
+        if (!pcDisplay.empty()) {
+            fakedialog::OpenDialog pcDialog(pcDisplay);
+            QVERIFY(pcDialog.valid());
+            QCOMPARE(fd::currentFolder(pcDialog.handle()), std::wstring());
         }
     }
 
