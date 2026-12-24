@@ -1272,21 +1272,61 @@ void Updater::reportLastUpdate()
         return;
     setPending({});
     const QString current = currentVersion();
-    if (release::sameVersion(current, pending) || release::isNewer(current, pending))
+    if (release::sameVersion(current, pending) || release::isNewer(current, pending)) {
+        recordInstall(pending, u"updated"_s, {{u"current"_s, current}, {u"kind"_s, kindName(m_kind)}});
         emit notice(tr("Win顺 已更新到 %1").arg(current),
             m_pluginsUpdated > 0 ? tr("%n 个插件也一起更新了。设置、索引和剪贴板记录都还在。", "", m_pluginsUpdated)
                                  : tr("设置、索引和剪贴板记录都还在。"));
-    else {
-        // What held the files, when that was why (GitHub #300): the log of the
-        // Setup just run, not one left by an update long ago.
-        QString holders;
-        if (QFile log(updatesDir() + u"\\setup.log"_s);
-            QFileInfo(log).lastModified().secsTo(QDateTime::currentDateTime()) < 30 * 60 && log.open(QIODevice::ReadOnly))
-            holders = update::setupBlockedBy(log.readAll());
-        emit notice(tr("Win顺 没有更新到 %1").arg(pending),
-            holders.isEmpty() ? tr("现在仍是 %1，照常可用。可以稍后再试一次。").arg(current)
-                              : tr("%1 还占着 Win顺 的文件。关掉它（关不掉就重启电脑）再试；现在仍是 %2，照常可用。").arg(holders, current));
+        return;
     }
+    // What held the files, when that was why (GitHub #300): the log of the
+    // Setup just run, not one left by an update long ago.
+    QString holders;
+    std::optional<update::PortableFailure> portableFailure;
+    if (m_kind == update::Kind::Portable) {
+        if (QFile log(updatesDir() + u"\\update.log"_s);
+            QFileInfo(log).lastModified().secsTo(QDateTime::currentDateTime()) < 30 * 60 && log.open(QIODevice::ReadOnly)) {
+            if (log.size() > (256 << 10))
+                log.seek(log.size() - (256 << 10));
+            portableFailure = update::portableUpdateFailure(log.readAll());
+            if (portableFailure && !portableFailure->holder.isEmpty())
+                holders = portableFailure->holder;
+        }
+    } else if (QFile log(updatesDir() + u"\\setup.log"_s);
+               QFileInfo(log).lastModified().secsTo(QDateTime::currentDateTime()) < 30 * 60 && log.open(QIODevice::ReadOnly)) {
+        holders = update::setupBlockedBy(log.readAll());
+    }
+    QJsonObject details {{u"current"_s, current}, {u"kind"_s, kindName(m_kind)}};
+    if (!holders.isEmpty())
+        details.insert(u"holders"_s, holders);
+    if (portableFailure) {
+        if (!portableFailure->stage.isEmpty())
+            details.insert(u"stage"_s, portableFailure->stage);
+        if (portableFailure->error != 0)
+            details.insert(u"error"_s, static_cast<qint64>(portableFailure->error));
+    }
+    recordInstall(pending, u"not-updated"_s, details);
+    qWarning().noquote() << "Update: still" << current << "after trying" << pending << "(" << kindName(m_kind) << ")"
+                         << (portableFailure ? u"stage=%1 error=%2"_s.arg(portableFailure->stage).arg(portableFailure->error)
+                                             : QString())
+                         << (holders.isEmpty() ? QString() : u"holders=%1"_s.arg(holders));
+    QString detail;
+    if (!holders.isEmpty()) {
+        detail = tr("%1 还占着 Win顺 的文件。关掉它（关不掉就重启电脑）再试；现在仍是 %2，照常可用。").arg(holders, current);
+    } else if (portableFailure && portableFailure->stage == u"swap"_s && portableFailure->error != 0) {
+        detail = tr("替换文件失败（错误 %1，可能是文件被占用或安全软件拦截）。现在仍是 %2，照常可用；如需排查可在设置里导出诊断日志。")
+                     .arg(portableFailure->error)
+                     .arg(current);
+    } else if (portableFailure && (portableFailure->stage == u"start"_s || portableFailure->stage == u"startup"_s)) {
+        detail = tr("新版本没能正常启动（代码 %1，可能是安全软件拦截），已自动回退到 %2。如需排查可在设置里导出诊断日志。")
+                     .arg(portableFailure->error)
+                     .arg(current);
+    } else if (portableFailure && portableFailure->stage == u"startup-timeout"_s) {
+        detail = tr("新版本启动超时（可能是安全软件拦截），已自动回退到 %1。如需排查可在设置里导出诊断日志。").arg(current);
+    } else {
+        detail = tr("现在仍是 %1，照常可用。可以稍后再试一次。").arg(current);
+    }
+    emit notice(tr("Win顺 没有更新到 %1").arg(pending), detail);
 }
 
 // What earlier updates left: downloads (their Setup may still be ending
@@ -1314,10 +1354,12 @@ void Updater::cleanUp()
     for (const QFileInfo& entry : updates.entryInfoList({u"WinShun-*-x64-delta"_s}, QDir::Dirs | QDir::NoDotAndDotDot))
         all = QDir(entry.absoluteFilePath()).removeRecursively() && all;
     if (m_kind == update::Kind::Portable) {
-        for (const auto folder : {kStageFolder, kBackupFolder}) {
-            QDir dir(appDir() + u'\\' + QLatin1StringView(folder));
-            if (dir.exists())
-                all = dir.removeRecursively() && all;
+        const QDir app(appDir());
+        const QStringList patterns {QString::fromLatin1(kStageFolder) + u'*', QString::fromLatin1(kBackupFolder) + u'*'};
+        for (const QFileInfo& entry : app.entryInfoList(patterns, QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot)) {
+            if (entry.isSymLink() || entry.isJunction())
+                continue; // never follow a reparse point into user data
+            all = QDir(entry.absoluteFilePath()).removeRecursively() && all;
         }
         // Versions before 0.51 kept a portable copy's downloads on the system drive (GitHub #484).
         if (Settings::isPortableProfile(Settings::profile(), Settings::portableFolder()))

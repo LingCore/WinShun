@@ -59,6 +59,13 @@ std::vector<std::wstring> stagedNames(const std::wstring& stage)
 
 bool swapIn(const SwapPlan& plan, SwapMoves& moves, const Log& log, int failAfter)
 {
+    // A leftover backup folder from an earlier interrupted update would collide
+    // with MoveFileExW (ERROR_ALREADY_EXISTS) and force a rollback (GitHub #858).
+    if (exists(plan.backup) && !removeTree(plan.backup)) {
+        if (log)
+            log(L"cannot clear leftover backup folder " + plan.backup);
+        return false;
+    }
     if (!::CreateDirectoryW(plan.backup.c_str(), nullptr) && ::GetLastError() != ERROR_ALREADY_EXISTS) {
         if (log)
             log(L"cannot create the backup folder " + plan.backup);

@@ -31,6 +31,9 @@ constexpr qint64 kMaxSourceBytes = 1 << 20;
 // path or a typed word into its log lines): only its newest part, enough for
 // the last starts, crashes and stderr tails.
 constexpr qint64 kMaxPluginLogBytes = 256 << 10;
+// Update helper / Setup logs (update.log, setup.log): bounded the same way so
+// failed portable or installed updates are self-diagnosable (#858).
+constexpr qint64 kMaxUpdateLogBytes = 256 << 10;
 QString tr(const char* text)
 {
     return QCoreApplication::translate("ws::diagnostics", text);
@@ -212,7 +215,8 @@ QJsonObject storageSummary(const QString& appDir, const QString& dataFolder, con
     return out;
 }
 
-Exported exportArchive(Log& log, const QString& dataFolder, const QString& serviceFolder, QJsonObject context)
+Exported exportArchive(Log& log, const QString& dataFolder, const QString& serviceFolder, QJsonObject context,
+    const QString& updatesFolder)
 {
     std::vector<Log::File> files = log.snapshot();
     QJsonArray unavailable;
@@ -236,6 +240,11 @@ Exported exportArchive(Log& log, const QString& dataFolder, const QString& servi
     add(dataFolder, u"WinShun.log"_s, u"app/WinShun.log"_s);
     add(dataFolder, u"WinShun.old.log"_s, u"app/WinShun.old.log"_s);
     add(dataFolder, u"plugins.log"_s, u"app/plugins.log"_s, kMaxPluginLogBytes);
+    const QString updates = !updatesFolder.isEmpty() ? updatesFolder
+        : !dataFolder.isEmpty()                      ? QDir(dataFolder).filePath(u"Updates"_s)
+                                                     : QString();
+    add(updates, u"update.log"_s, u"app/update.log"_s, kMaxUpdateLogBytes);
+    add(updates, u"setup.log"_s, u"app/setup.log"_s, kMaxUpdateLogBytes);
     // The screenshot plugin's own journal (its process's: capture, capture-stall,
     // idle-trim, long-capture): times, sizes and pointer facts, nothing captured.
     const QString captureJournal = QDir(dataFolder).filePath(u"plugins/winshun.capture.data/diagnostics"_s);

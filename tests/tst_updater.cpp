@@ -252,6 +252,52 @@ private slots:
         QCOMPARE(update::setupBlockedBy("Update blocked by: " + QByteArray(200, 'a')).size(), 80);
     }
 
+    // GitHub #858: portable helper log parsing reports only the last run's failure.
+    void portableUpdateFailureFromLog()
+    {
+        QVERIFY(!update::portableUpdateFailure(""));
+        const QByteArray succeeded =
+            "2026-12-24 10:00:00 portable update of D:\\WinShun\r\n"
+            "2026-12-24 10:00:05 move failed (183): D:\\WinShun\\bin -> D:\\WinShun\\.winshun-update-old\\bin\r\n"
+            "2026-12-24 11:00:00 portable update of D:\\WinShun\r\n"
+            "2026-12-24 11:00:02 swapped in 10 entries, backed up 10\r\n"
+            "2026-12-24 11:00:04 done\r\n";
+        QVERIFY(!update::portableUpdateFailure(succeeded));
+
+        const auto swapErr = update::portableUpdateFailure(
+            "2026-12-24 12:00:00 portable update of D:\\WinShun\r\n"
+            "2026-12-24 12:00:01 elevated process still running from the program folder: WinShunPluginHost.exe (pid 42)\r\n"
+            "2026-12-24 12:00:11 move failed (5): D:\\WinShun\\WinShunPluginHost.exe -> D:\\WinShun\\.winshun-update-old\\WinShunPluginHost.exe\r\n"
+            "2026-12-24 12:00:11 rolled back\r\n");
+        QVERIFY(swapErr.has_value());
+        QCOMPARE(swapErr->stage, u"swap"_s);
+        QCOMPARE(swapErr->error, 5ul);
+        QCOMPARE(swapErr->holder, u"WinShunPluginHost.exe"_s);
+
+        const auto crashErr = update::portableUpdateFailure(
+            "2026-12-24 12:05:00 portable update of D:\\WinShun\r\n"
+            "2026-12-24 12:05:01 swapped in 10 entries, backed up 10\r\n"
+            "2026-12-24 12:05:02 the new version ended at once (exit code 3221225477)\r\n"
+            "2026-12-24 12:05:02 rolled back\r\n");
+        QVERIFY(crashErr.has_value());
+        QCOMPARE(crashErr->stage, u"startup"_s);
+        QCOMPARE(crashErr->error, 3221225477ul);
+        QVERIFY(crashErr->holder.isEmpty());
+
+        const auto timeoutErr = update::portableUpdateFailure(
+            "2026-12-24 12:10:00 portable update of D:\\WinShun\r\n"
+            "2026-12-24 12:13:00 the new version did not come up in time\r\n");
+        QVERIFY(timeoutErr.has_value());
+        QCOMPARE(timeoutErr->stage, u"startup-timeout"_s);
+
+        const auto startErr = update::portableUpdateFailure(
+            "2026-12-24 12:15:00 portable update of D:\\WinShun\r\n"
+            "2026-12-24 12:15:01 cannot start D:\\WinShun\\WinShun.exe (225)\r\n");
+        QVERIFY(startErr.has_value());
+        QCOMPARE(startErr->stage, u"start"_s);
+        QCOMPARE(startErr->error, 225ul);
+    }
+
     // GitHub #363: a copy run as administrator when it starts an update is
     // raised again after it; the mark is kept beside the other update state.
     void elevationBeforeUpdateIsRemembered()
@@ -993,6 +1039,25 @@ private slots:
         for (int i = 0; i < 7; ++i)
             QTest::newRow(QByteArray::number(i)) << i;
     }
+
+    // GitHub #858: a leftover .winshun-update-old folder from an earlier
+    // interrupted update must not collide with the next portable swap.
+    void portableSwapClearsLeftoverBackup()
+    {
+        QTemporaryDir dir;
+        const QString root = dir.path();
+        makeTree(root);
+        writeFile(root + u"/app/.backup/WinShun.exe"_s, "stale old exe");
+        writeFile(root + u"/app/.backup/qml/Stale.qml"_s, "stale qml");
+        writeFile(root + u"/app/.backup/Qt6Core.dll"_s, "stale core");
+        update::SwapMoves moves;
+        QVERIFY(update::swapIn(plan(root), moves, {}));
+        QCOMPARE(readFile(root + u"/app/WinShun.exe"_s), QByteArray("new exe"));
+        QCOMPARE(readFile(root + u"/app/.backup/WinShun.exe"_s), QByteArray("old exe"));
+        QVERIFY(!QFileInfo::exists(root + u"/app/.backup/qml/Stale.qml"_s));
+        QVERIFY(update::removeTree(plan(root).backup));
+        QVERIFY(update::removeTree(plan(root).stage));
+    }
     void portableSwapRollsBack()
     {
         QFETCH(int, failAfter);
@@ -1109,6 +1174,101 @@ private slots:
         // ours to end): the folder goes once it has. QTRY_ evaluates its
         // expression again after the wait, so it must hold once the file is gone.
         const QString exePath = QString::fromStdWString(exe);
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::remove(exePath) || !QFileInfo::exists(exePath), 15000);
+    }
+
+    // GitHub #858: even if a stale .winshun-update-old holds a locked file that
+    // cannot be deleted right now, the helper switches to a fresh backup folder
+    // instead of colliding and rolling back.
+    void helperAvoidsLockedLeftoverBackup()
+    {
+        QTemporaryDir dir;
+        const QString app = dir.filePath(u"app"_s);
+        QVERIFY(QDir().mkpath(app + u"/.stage"_s));
+        QVERIFY(QFile::copy(QStringLiteral(WINSHUN_FAKE_APP_EXE), app + u"/WinShun.exe"_s));
+        QVERIFY(QFile::copy(QStringLiteral(WINSHUN_FAKE_APP_EXE), app + u"/.stage/WinShun.exe"_s));
+        writeFile(app + u"/version.txt"_s, "old");
+        writeFile(app + u"/data/keep.txt"_s, "the user's");
+        writeFile(app + u"/.stage/version.txt"_s, "new");
+        const QString lockedPath = app + u"/.backup/locked.dll"_s;
+        writeFile(lockedPath, "stale");
+        const HANDLE lock = ::CreateFileW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(lockedPath).utf16()),
+            GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr); // no FILE_SHARE_DELETE
+        QVERIFY(lock != INVALID_HANDLE_VALUE);
+        const auto unlock = qScopeGuard([lock] { ::CloseHandle(lock); });
+
+        const QString updates = app + u"/data/Updates"_s;
+        QVERIFY(QDir().mkpath(updates));
+        const QString log = updates + u"/update.log"_s;
+        const QString helperExe = updates + u"/WinShunUpdate.exe"_s;
+        QVERIFY(QFile::copy(QStringLiteral(WINSHUN_UPDATE_EXE), helperExe));
+
+        QProcess helper;
+        helper.start(helperExe,
+            {u"--portable"_s, u"--pid"_s, u"0"_s, u"--ready"_s, u"Local\\WinShun.Test.Ready.%1"_s.arg(QUuid::createUuid().toString(QUuid::Id128)),
+                u"--instance"_s, u"Local\\WinShun.Test.Instance.%1"_s.arg(QUuid::createUuid().toString(QUuid::Id128)),
+                u"--app"_s, QDir::toNativeSeparators(app), u"--stage"_s, QDir::toNativeSeparators(app + u"/.stage"_s),
+                u"--backup"_s, QDir::toNativeSeparators(app + u"/.backup"_s), u"--log"_s, QDir::toNativeSeparators(log)});
+        QVERIFY(helper.waitForFinished(90000));
+        qInfo().noquote() << u"helper log:\n"_s + QString::fromUtf8(readFile(log)).trimmed();
+        QCOMPARE(helper.exitCode(), 0);
+        QCOMPARE(readFile(app + u"/version.txt"_s), QByteArray("new"));
+        QCOMPARE(readFile(app + u"/data/ran.txt"_s), QByteArray("new normal"));
+        QCOMPARE(readFile(app + u"/data/keep.txt"_s), QByteArray("the user's"));
+        QVERIFY(!QFileInfo::exists(app + u"/.stage"_s));
+        // The fresh backup folder created beside the locked one was removed on success.
+        QCOMPARE(QDir(app).entryList({u".backup-*"_s}, QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot).size(), 0);
+        const QString exePath = app + u"/WinShun.exe"_s;
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::remove(exePath) || !QFileInfo::exists(exePath), 15000);
+    }
+
+    // Real portable swap while the old WinShun.exe process is still running:
+    // the helper waits for --pid to exit, swaps in the new files, and starts the new copy.
+    void helperWaitsForRunningOldProcessBeforeSwap()
+    {
+        QTemporaryDir dir;
+        const QString app = dir.filePath(u"app"_s);
+        QVERIFY(QDir().mkpath(app + u"/.stage"_s));
+        QVERIFY(QFile::copy(QStringLiteral(WINSHUN_FAKE_APP_EXE), app + u"/WinShun.exe"_s));
+        QVERIFY(QFile::copy(QStringLiteral(WINSHUN_FAKE_APP_EXE), app + u"/.stage/WinShun.exe"_s));
+        writeFile(app + u"/version.txt"_s, "old");
+        writeFile(app + u"/data/keep.txt"_s, "the user's");
+        writeFile(app + u"/.stage/version.txt"_s, "new");
+
+        QProcess oldApp;
+        oldApp.start(app + u"/WinShun.exe"_s, {});
+        QVERIFY(oldApp.waitForStarted(10000));
+        const qint64 oldPid = oldApp.processId();
+        QVERIFY(oldPid > 0);
+
+        const QString updates = app + u"/data/Updates"_s;
+        QVERIFY(QDir().mkpath(updates));
+        const QString log = updates + u"/update.log"_s;
+        const QString helperExe = updates + u"/WinShunUpdate.exe"_s;
+        QVERIFY(QFile::copy(QStringLiteral(WINSHUN_UPDATE_EXE), helperExe));
+
+        const QString readyName = u"Local\\WinShun.Test.Ready.%1"_s.arg(QUuid::createUuid().toString(QUuid::Id128));
+        const HANDLE ready = ::CreateEventW(nullptr, TRUE, FALSE, reinterpret_cast<const wchar_t*>(readyName.utf16()));
+        QVERIFY(ready != nullptr);
+        const auto closeReady = qScopeGuard([ready] { ::CloseHandle(ready); });
+
+        QProcess helper;
+        helper.start(helperExe,
+            {u"--portable"_s, u"--pid"_s, QString::number(oldPid), u"--ready"_s, readyName,
+                u"--instance"_s, u"Local\\WinShun.Test.Instance.%1"_s.arg(QUuid::createUuid().toString(QUuid::Id128)),
+                u"--app"_s, QDir::toNativeSeparators(app), u"--stage"_s, QDir::toNativeSeparators(app + u"/.stage"_s),
+                u"--backup"_s, QDir::toNativeSeparators(app + u"/.backup"_s), u"--log"_s, QDir::toNativeSeparators(log)});
+        QCOMPARE(::WaitForSingleObject(ready, 15000), DWORD(WAIT_OBJECT_0));
+        QVERIFY(oldApp.waitForFinished(15000));
+        QVERIFY(helper.waitForFinished(90000));
+        const QByteArray logBytes = readFile(log);
+        qInfo().noquote() << u"helper log:\n"_s + QString::fromUtf8(logBytes).trimmed();
+        QCOMPARE(helper.exitCode(), 0);
+        QCOMPARE(readFile(app + u"/version.txt"_s), QByteArray("new"));
+        QCOMPARE(readFile(app + u"/data/ran.txt"_s), QByteArray("new normal"));
+        QCOMPARE(readFile(app + u"/data/keep.txt"_s), QByteArray("the user's"));
+        QVERIFY(!update::portableUpdateFailure(logBytes).has_value());
+        const QString exePath = app + u"/WinShun.exe"_s;
         QTRY_VERIFY_WITH_TIMEOUT(QFile::remove(exePath) || !QFileInfo::exists(exePath), 15000);
     }
 

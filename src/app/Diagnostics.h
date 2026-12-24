@@ -19,5 +19,6 @@ QJsonObject rightsOf(unsigned long pid);
 // Privacy-safe byte counts of WinShun's own folders for summary.json (no paths or filenames).
 QJsonObject storageSummary(const QString& appDir, const QString& dataFolder, const QString& indexFolder,
     bool portable, const QString& installKind);
-Exported exportArchive(Log& log, const QString& dataFolder, const QString& serviceFolder, QJsonObject context);
+Exported exportArchive(Log& log, const QString& dataFolder, const QString& serviceFolder, QJsonObject context,
+    const QString& updatesFolder = {});
 } // namespace ws::diagnostics

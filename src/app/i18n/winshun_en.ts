@@ -23773,6 +23773,18 @@ Run it with normal rights to preview this file</translation>
         <source>%1 还占着 Win顺 的文件。关掉它（关不掉就重启电脑）再试；现在仍是 %2，照常可用。</source>
         <translation>%1 still holds WinShun’s files. Close it (or restart the PC if it won’t close) and try again; it is still %2 and works as before.</translation>
     </message>
+    <message>
+        <source>替换文件失败（错误 %1，可能是文件被占用或安全软件拦截）。现在仍是 %2，照常可用；如需排查可在设置里导出诊断日志。</source>
+        <translation>Could not replace the program files (error %1; a file may be in use or blocked by security software). It is still %2 and works as before; export diagnostics in Settings if you want to check why.</translation>
+    </message>
+    <message>
+        <source>新版本没能正常启动（代码 %1，可能是安全软件拦截），已自动回退到 %2。如需排查可在设置里导出诊断日志。</source>
+        <translation>The new version did not start properly (code %1; security software may have blocked it), so it rolled back to %2. Export diagnostics in Settings if you want to check why.</translation>
+    </message>
+    <message>
+        <source>新版本启动超时（可能是安全软件拦截），已自动回退到 %1。如需排查可在设置里导出诊断日志。</source>
+        <translation>The new version timed out on startup (security software may have blocked it), so it rolled back to %1. Export diagnostics in Settings if you want to check why.</translation>
+    </message>
 </context>
 <context>
     <name>ws::UserAppsSettings</name>

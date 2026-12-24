@@ -10,6 +10,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QRegularExpression>
 #include <QSet>
 #include <QStringList>
 #include <QUuid>
@@ -552,6 +553,58 @@ QString setupBlockedBy(const QByteArray& log)
     if (names.size() > 80)
         names = names.left(79) + QChar(0x2026);
     return names;
+}
+
+std::optional<PortableFailure> portableUpdateFailure(const QByteArray& log)
+{
+    static constexpr QByteArrayView startMark = "portable update of ";
+    const qsizetype start = log.lastIndexOf(startMark);
+    if (start < 0)
+        return std::nullopt;
+    const QString tail = QString::fromUtf8(log.mid(start));
+    const QStringList lines = tail.split(u'\n', Qt::SkipEmptyParts);
+    PortableFailure failure;
+    static const QRegularExpression elevatedRe(
+        u"elevated process still running from the program folder:\\s+([^\\r\\n(]+?)\\s+\\(pid\\s+\\d+\\)"_s);
+    static const QRegularExpression moveRe(u"move failed \\((\\d+)\\):"_s);
+    static const QRegularExpression startRe(u"cannot start .+ \\((\\d+)\\)$"_s);
+    static const QRegularExpression exitRe(u"the new version ended at once \\(exit code (\\d+)\\)"_s);
+    for (const QString& raw : lines) {
+        const QString line = raw.trimmed();
+        if (line.endsWith(u" done"_s) || line == u"done"_s
+            || line.contains(u"the administrator prompt was declined"_s))
+            return std::nullopt;
+        if (const auto m = elevatedRe.match(line); m.hasMatch()) {
+            const QString name = m.captured(1).trimmed();
+            if (!name.isEmpty() && !failure.holder.contains(name, Qt::CaseInsensitive))
+                failure.holder = failure.holder.isEmpty() ? name : failure.holder + u"、"_s + name;
+        }
+        if (failure.stage.isEmpty()) {
+            if (const auto m = moveRe.match(line); m.hasMatch()) {
+                failure.stage = u"swap"_s;
+                failure.error = m.captured(1).toULong();
+            } else if (line.contains(u"cannot clear leftover backup folder "_s)
+                || line.contains(u"cannot create the backup folder "_s)) {
+                failure.stage = u"backup"_s;
+            } else if (const auto m = exitRe.match(line); m.hasMatch()) {
+                failure.stage = u"startup"_s;
+                failure.error = m.captured(1).toULong();
+            } else if (line.contains(u"the new version did not come up in time"_s)) {
+                failure.stage = u"startup-timeout"_s;
+            } else if (const auto m = startRe.match(line); m.hasMatch()) {
+                failure.stage = u"start"_s;
+                failure.error = m.captured(1).toULong();
+            } else if (line.contains(u"did not end: nothing replaced"_s)
+                || line.contains(u"Win顺 still runs: nothing replaced"_s)) {
+                failure.stage = u"wait-exit"_s;
+            }
+        }
+    }
+    if (failure.holder.size() > 80)
+        failure.holder = failure.holder.left(79) + QChar(0x2026);
+    if (failure.stage.isEmpty() && failure.holder.isEmpty())
+        return std::nullopt;
+    return failure;
 }
 
 } // namespace ws::update

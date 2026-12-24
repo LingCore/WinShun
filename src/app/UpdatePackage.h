@@ -30,6 +30,17 @@ Kind installKind(const QString& appDir, bool portable);
 // that did not happen. Cut to a length a notice can show.
 QString setupBlockedBy(const QByteArray& log);
 
+// What the last portable update run in update.log failed on (GitHub #858):
+// stage ("wait-exit", "backup", "swap", "start", "startup", "startup-timeout"),
+// Windows error / exit code when logged, and an elevated holder exe name if any.
+// Empty when the last run succeeded or the log has no portable update run.
+struct PortableFailure {
+    QString stage;
+    unsigned long error = 0;
+    QString holder;
+};
+std::optional<PortableFailure> portableUpdateFailure(const QByteArray& log);
+
 // Where an update's downloads, the helper's copy and the logs go. A portable
 // copy keeps them with itself, in "data\Updates" (GitHub #484: nothing of it
 // on the system drive; the swap leaves "data" alone, so the helper still runs

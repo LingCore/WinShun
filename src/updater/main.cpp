@@ -77,13 +77,47 @@ bool startsWithFolder(const std::wstring& path, const std::wstring& folder)
         == CSTR_EQUAL;
 }
 
+std::wstring fileNameOf(const std::wstring& path)
+{
+    const std::size_t slash = path.find_last_of(L"\\/");
+    return slash == std::wstring::npos ? path : path.substr(slash + 1);
+}
+
+bool waitProcessEnded(HANDLE process, bool canWait, DWORD timeoutMs)
+{
+    if (!process)
+        return true;
+    if (canWait)
+        return ::WaitForSingleObject(process, timeoutMs) == WAIT_OBJECT_0;
+    // Elevated process opened with PROCESS_QUERY_LIMITED_INFORMATION only:
+    // SYNCHRONIZE is denied to a normal-rights helper, so poll its exit code
+    // until it is truly gone instead of racing DLL unload (GitHub #858).
+    const ULONGLONG deadline = ::GetTickCount64() + timeoutMs;
+    for (;;) {
+        DWORD code = 0;
+        if (!::GetExitCodeProcess(process, &code) || code != STILL_ACTIVE)
+            return true;
+        if (::GetTickCount64() >= deadline)
+            return false;
+        ::Sleep(100);
+    }
+}
+
 // The processes started from `folder` (the MCP relay an AI client keeps,
 // the plugin host, the taskbar button's stub): its files cannot be moved
 // while they run. Given a while, then ended; never one from elsewhere.
+// Elevated processes from `folder` cannot be terminated by a normal-rights
+// helper, so they are identified via PROCESS_QUERY_LIMITED_INFORMATION,
+// waited for to exit cleanly, and logged by name if still running (#858).
 void endProcessesFrom(const std::wstring& folder)
 {
+    struct Found {
+        HANDLE query = nullptr;
+        HANDLE control = nullptr;
+        std::wstring name;
+    };
     for (int round = 0; round < 2; ++round) {
-        std::map<DWORD, HANDLE> ours;
+        std::map<DWORD, Found> ours;
         const HANDLE snapshot = ::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if (snapshot == INVALID_HANDLE_VALUE)
             return;
@@ -91,31 +125,65 @@ void endProcessesFrom(const std::wstring& folder)
         for (BOOL more = ::Process32FirstW(snapshot, &entry); more; more = ::Process32NextW(snapshot, &entry)) {
             if (entry.th32ProcessID == ::GetCurrentProcessId())
                 continue;
-            const HANDLE process = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE | PROCESS_TERMINATE,
-                FALSE, entry.th32ProcessID);
-            if (!process)
+            const HANDLE query = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID);
+            if (!query)
                 continue;
             wchar_t image[MAX_PATH * 2];
             DWORD length = static_cast<DWORD>(std::size(image));
-            if (::QueryFullProcessImageNameW(process, 0, image, &length) && startsWithFolder(image, folder))
-                ours.emplace(entry.th32ProcessID, process);
-            else
-                ::CloseHandle(process);
+            if (::QueryFullProcessImageNameW(query, 0, image, &length) && startsWithFolder(image, folder)) {
+                const HANDLE control = ::OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE, FALSE, entry.th32ProcessID);
+                ours.emplace(entry.th32ProcessID, Found {query, control, fileNameOf(image)});
+            } else {
+                ::CloseHandle(query);
+            }
         }
         ::CloseHandle(snapshot);
-        for (auto& [pid, process] : ours) {
-            if (round == 0 && ::WaitForSingleObject(process, 10000) == WAIT_OBJECT_0) {
-                ::CloseHandle(process);
+        bool anyElevatedLeft = false;
+        for (auto& [pid, proc] : ours) {
+            if (proc.control) {
+                if (round == 0 && ::WaitForSingleObject(proc.control, 10000) == WAIT_OBJECT_0) {
+                    ::CloseHandle(proc.control);
+                    ::CloseHandle(proc.query);
+                    continue;
+                }
+                log(L"ending process " + proc.name + L" (pid " + std::to_wstring(pid) + L") from the program folder");
+                ::TerminateProcess(proc.control, 1);
+                ::WaitForSingleObject(proc.control, 5000);
+                ::CloseHandle(proc.control);
+                ::CloseHandle(proc.query);
                 continue;
             }
-            log(L"ending process " + std::to_wstring(pid) + L" from the program folder");
-            ::TerminateProcess(process, 1);
-            ::WaitForSingleObject(process, 5000);
-            ::CloseHandle(process);
+            if (round == 0 && waitProcessEnded(proc.query, false, 15000)) {
+                ::CloseHandle(proc.query);
+                continue;
+            }
+            DWORD code = 0;
+            if (::GetExitCodeProcess(proc.query, &code) && code == STILL_ACTIVE) {
+                anyElevatedLeft = true;
+                if (round == 1)
+                    log(L"elevated process still running from the program folder: " + proc.name + L" (pid "
+                        + std::to_wstring(pid) + L")");
+            }
+            ::CloseHandle(proc.query);
         }
         if (ours.empty())
             return;
     }
+}
+
+std::wstring pickBackupFolder(const std::wstring& preferred)
+{
+    if (::GetFileAttributesW(preferred.c_str()) == INVALID_FILE_ATTRIBUTES || ws::update::removeTree(preferred))
+        return preferred;
+    log(L"leftover backup folder is busy, using a fresh one: " + preferred);
+    const DWORD pid = ::GetCurrentProcessId();
+    for (int suffix = 0; suffix < 32; ++suffix) {
+        const std::wstring candidate = preferred + L"-" + std::to_wstring(pid)
+            + (suffix == 0 ? L"" : L"-" + std::to_wstring(suffix));
+        if (::GetFileAttributesW(candidate.c_str()) == INVALID_FILE_ATTRIBUTES)
+            return candidate;
+    }
+    return preferred;
 }
 
 // What came of starting a Win顺: its process, or none, and then whether
@@ -193,9 +261,10 @@ bool cameUp(HANDLE process)
     return false;
 }
 
-int portable(DWORD pid, const std::wstring& app, const std::wstring& stage, const std::wstring& backup, HANDLE winshun)
+int portable(DWORD pid, const std::wstring& app, const std::wstring& stage, const std::wstring& backupArg, HANDLE winshun,
+    bool canWaitWinshun)
 {
-    if (winshun && ::WaitForSingleObject(winshun, 120000) != WAIT_OBJECT_0) {
+    if (winshun && !waitProcessEnded(winshun, canWaitWinshun, 120000)) {
         log(L"Win顺 (pid " + std::to_wstring(pid) + L") did not end: nothing replaced");
         ws::update::removeTree(stage);
         return 2;
@@ -211,13 +280,14 @@ int portable(DWORD pid, const std::wstring& app, const std::wstring& stage, cons
     }
     endProcessesFrom(app);
 
+    const std::wstring backup = pickBackupFolder(backupArg);
     const std::wstring exe = app + L"\\WinShun.exe";
     const ws::update::SwapPlan plan {app, stage, backup};
     ws::update::SwapMoves moves;
     if (!ws::update::swapIn(plan, moves, log)) {
         ws::update::removeTree(stage);
-        if (moves.backedUp.empty())
-            ws::update::removeTree(backup);
+        // RemoveDirectoryW removes backup only when empty (safe if rollback was incomplete).
+        ::RemoveDirectoryW(backup.c_str());
         if (const HANDLE old = start(exe, app).process)
             ::CloseHandle(old);
         return 3;
@@ -258,10 +328,10 @@ int portable(DWORD pid, const std::wstring& app, const std::wstring& stage, cons
     return 4;
 }
 
-int watchSetup(HANDLE setup, const std::wstring& exe)
+int watchSetup(HANDLE setup, bool canWaitSetup, const std::wstring& exe)
 {
     if (setup) {
-        ::WaitForSingleObject(setup, INFINITE);
+        waitProcessEnded(setup, canWaitSetup, INFINITE);
         DWORD code = 0;
         ::GetExitCodeProcess(setup, &code);
         log(L"Setup ended (exit code " + std::to_wstring(code) + L")");
@@ -304,10 +374,19 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     }
 
     const HANDLE updating = ::CreateMutexW(nullptr, FALSE, L"Local\\WinShun.Updating");
+    if (mode == L"--portable" && !options[L"--app"].empty())
+        log(L"portable update of " + options[L"--app"]);
     const DWORD pid = static_cast<DWORD>(std::wcstoul(options[L"--pid"].c_str(), nullptr, 10));
-    const HANDLE process = pid ? ::OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid) : nullptr;
-    if (!process)
-        log(L"cannot hold process " + std::to_wstring(pid) + L" (" + std::to_wstring(::GetLastError()) + L")");
+    HANDLE process = pid ? ::OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid) : nullptr;
+    const bool canWait = process != nullptr;
+    if (!process && pid) {
+        const DWORD err = ::GetLastError();
+        process = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+        if (process)
+            log(L"holding process " + std::to_wstring(pid) + L" by query only (elevated; error " + std::to_wstring(err) + L")");
+        else
+            log(L"cannot hold process " + std::to_wstring(pid) + L" (" + std::to_wstring(err) + L")");
+    }
     if (const HANDLE ready = ::OpenEventW(EVENT_MODIFY_STATE, FALSE, options[L"--ready"].c_str())) {
         ::SetEvent(ready);
         ::CloseHandle(ready);
@@ -316,10 +395,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     int code = 1;
     if (mode == L"--portable" && !options[L"--app"].empty() && !options[L"--stage"].empty()
         && !options[L"--backup"].empty()) {
-        log(L"portable update of " + options[L"--app"]);
-        code = portable(pid, options[L"--app"], options[L"--stage"], options[L"--backup"], process);
+        code = portable(pid, options[L"--app"], options[L"--stage"], options[L"--backup"], process, canWait);
     } else if (mode == L"--watch-setup" && !options[L"--start"].empty()) {
-        code = watchSetup(process, options[L"--start"]);
+        code = watchSetup(process, canWait, options[L"--start"]);
     } else {
         log(L"bad arguments");
     }
