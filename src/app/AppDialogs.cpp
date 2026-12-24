@@ -488,7 +488,7 @@ void App::applyDialogs()
                 // Once that answer has come: a word if nothing can take it anywhere (GitHub #216).
                 QTimer::singleShot(1500ms, this, [this, dialog] { adminDialogFront(dialog); });
             }
-            if (dialog && filedialog::isTessoaPicker(dialog))
+            if (dialog && filedialog::isTessoaPicker(dialog) && filedialog::kind(dialog) != filedialog::Kind::Tessoa)
                 tessoaPickerFront(dialog);
             if (m_dialogBar && (!dialog || m_barWindow || createBarWindow())) {
                 if (dialog)
@@ -517,6 +517,12 @@ void App::applyDialogs()
             QMetaObject::invokeMethod(this, [this, dialog, from = QString::fromStdWString(from)] {
                 if (m_dialogBar)
                     m_dialogBar->setOrigin(dialog, from);
+            }, Qt::QueuedConnection);
+        };
+        callbacks.copyPickerPath = [this](HWND dialog, std::wstring path) {
+            QMetaObject::invokeMethod(this, [this, dialog, path = QString::fromStdWString(path)] {
+                if (m_dialogBar && ::GetForegroundWindow() == dialog && filedialog::kind(dialog) == filedialog::Kind::Tessoa)
+                    m_dialogBar->copyPathFallback(dialog, path);
             }, Qt::QueuedConnection);
         };
         callbacks.elevatedNavAvailable = [this] { return m_serviceNav && m_serviceNav->available(); };

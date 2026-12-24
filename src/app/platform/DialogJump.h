@@ -54,6 +54,8 @@ public:
         // The dialog went to the file manager's folder by itself (setAutoJump), from
         // `from` (empty: no folder on disk). Called on another thread.
         std::function<void(HWND dialog, std::wstring from)> autoJumped;
+        // A Tessoa picker refused the bar's destination. On the worker.
+        std::function<void(HWND dialog, std::wstring path)> copyPickerPath;
         // Whether the index service can navigate an elevated (higher-integrity)
         // dialog for us (ServiceDialogNav, GitHub #104).
         std::function<bool()> elevatedNavAvailable;

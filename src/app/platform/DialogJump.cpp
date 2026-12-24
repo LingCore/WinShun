@@ -7,6 +7,7 @@
 #include "Foreground.h"
 #include "Integrity.h"
 #include "PathText.h"
+#include "TessoaQuery.h"
 
 #include <QDebug>
 #include <QJsonObject>
@@ -54,13 +55,21 @@ bool dialogLike(HWND hwnd)
         || (hasClass(hwnd, L"PulseFolderPickerWindow") && !integrity::higherThanOurs(hwnd)) || blenderdialog::mayBe(hwnd);
 }
 
-// A file dialog for the bar: one we know, or Tessoa's own (filedialog::
-// isTessoaPicker), which we can only name and copy paths for.
+// A file dialog for the bar, including older, copy-only Tessoa pickers.
 bool fileWindow(HWND hwnd)
 {
     if (filedialog::isPulsePicker(hwnd))
         return !integrity::higherThanOurs(hwnd); // the service handles system dialogs, not Pulse's picker
     return filedialog::kind(hwnd) != filedialog::Kind::None || filedialog::isTessoaPicker(hwnd);
+}
+
+// A Tessoa picker has no native controls. Its short-lived command line
+// client targets this very dialog; never try again without a target.
+bool goToFolder(HWND dialog, const std::wstring& folder)
+{
+    if (filedialog::kind(dialog) == filedialog::Kind::Tessoa)
+        return tessoa::navigate(dialog, folder, false, tessoa::Target::Picker);
+    return filedialog::goTo(dialog, folder);
 }
 
 bool sameFolder(const std::wstring& a, const std::wstring& b)
@@ -84,7 +93,7 @@ QLatin1StringView kindName(HWND dialog)
     using Kind = filedialog::Kind;
     const Kind kind = filedialog::kind(dialog);
     return kind == Kind::Open ? "open"_L1 : kind == Kind::Save ? "save"_L1 : kind == Kind::Folder ? "folder"_L1
-        : kind == Kind::Legacy ? "legacy"_L1 : kind == Kind::Browse ? "browse"_L1 : "none"_L1;
+        : kind == Kind::Legacy ? "legacy"_L1 : kind == Kind::Browse ? "browse"_L1 : kind == Kind::Tessoa ? "tessoa"_L1 : "none"_L1;
 }
 
 // The file manager a folder was taken from, in the diagnostics: by its name
@@ -95,7 +104,7 @@ QLatin1StringView managerId(filemanager::Kind kind)
         if (named == kind)
             return QLatin1StringView(id);
     }
-    return kind == filemanager::Kind::Tessoa ? "tessoa"_L1 : "rustyfiles"_L1;
+    return "unknown"_L1;
 }
 
 // `folder`: where it was to go. Whether the dialog then shows that folder is
@@ -306,7 +315,7 @@ void DialogJump::follow(HWND foreground)
     // Elevated dialogs: the UI cannot send them navigation across UIPI, but
     // the index service's helper can (setDialog registers Ctrl+G and auto-jump
     // only when canFollow allows it); without the service, DialogBar copies
-    // the path for manual paste, as for Tessoa's own window.
+    // the path for manual paste, as for older Tessoa pickers.
     const bool fileDialog = fileWindow(foreground);
     if (fileDialog && foreground == m_pending)
         stopAwaiting(); // up, and an event said so this time
@@ -493,9 +502,10 @@ void DialogJump::setHotkeyEnabled(bool on)
 
 bool DialogJump::canFollow(HWND dialog) const
 {
-    // Tessoa's own: nothing can take it anywhere, the service's helper neither.
-    if (!dialog || filedialog::isTessoaPicker(dialog))
+    if (!dialog)
         return false;
+    if (filedialog::isTessoaPicker(dialog))
+        return filedialog::kind(dialog) == filedialog::Kind::Tessoa && !integrity::higherThanOurs(dialog);
     if (!integrity::higherThanOurs(dialog))
         return true;
     return m_callbacks.elevatedNavAvailable && m_callbacks.elevatedNavAvailable();
@@ -543,7 +553,9 @@ void DialogJump::autoJump(HWND dialog, bool first, std::atomic<bool>& told)
     }
     const std::vector<filemanager::Folder> folders = filemanager::openFolders();
     told = true;
-    if (folders.empty()) {
+    // Tessoa may have only background tabs with a path (Home in front).
+    // Keep those for Ctrl+G, never silently change a Save dialog to one.
+    if (folders.empty() || folders.front().manualOnly) {
         recordSkipped("auto"_L1, dialog, "no-folder"_L1);
         return;
     }
@@ -582,7 +594,7 @@ void DialogJump::autoJump(HWND dialog, bool first, std::atomic<bool>& told)
         return;
     }
     const auto began = std::chrono::steady_clock::now();
-    const bool went = filedialog::goTo(dialog, folder);
+    const bool went = goToFolder(dialog, folder);
     recordMove("auto"_L1, dialog, went, began, folder, managerId(folders.front().shownIn));
     if (!went) {
         qWarning() << "The file dialog did not go to the file manager's folder by itself";
@@ -632,7 +644,7 @@ void DialogJump::jump()
         // it: the next window's or tab's folder (GitHub #553).
         const std::wstring folder = jumptargets::next(folders, filedialog::currentFolder(dialog), sent);
         const auto began = std::chrono::steady_clock::now();
-        const bool went = filedialog::goTo(dialog, folder);
+        const bool went = goToFolder(dialog, folder);
         const auto from = shownIn[std::ranges::find(folders, folder) - folders.begin()]; // next() is one of them
         recordMove("ctrl+g"_L1, dialog, went, began, folder, managerId(from));
         if (went)
@@ -646,9 +658,22 @@ void DialogJump::go(HWND dialog, std::wstring path, filedialog::Destination dest
 {
     if (!dialog || integrity::higherThanOurs(dialog))
         return;
-    m_worker.post([dialog, path = std::move(path), destination] {
+    m_worker.post([this, dialog, path = std::move(path), destination] {
         const bool inFront = filedialog::waitForFront(dialog); // from the bar, it was just handed the front
         const auto began = std::chrono::steady_clock::now();
+        if (filedialog::kind(dialog) == filedialog::Kind::Tessoa) {
+            // The bar cannot tell Open from Save here. Always select the file
+            // and leave confirmation to the user, even for an OpenFile action.
+            const bool reveal = destination != filedialog::Destination::Folder;
+            const bool went = inFront && tessoa::navigate(dialog, reveal ? path : jumptargets::destination(path, false),
+                reveal, tessoa::Target::Picker);
+            recordMove(reveal ? "bar-file-location"_L1 : "bar-folder"_L1, dialog, went, began, reveal ? std::wstring() : path);
+            if (!went && ::GetForegroundWindow() == dialog && m_callbacks.copyPickerPath) {
+                qWarning() << "Tessoa's picker did not accept navigation from the search bar; copying the path instead";
+                m_callbacks.copyPickerPath(dialog, path);
+            }
+            return;
+        }
         if (destination == filedialog::Destination::FileLocation) {
             const bool went = inFront && filedialog::revealFile(dialog, path);
             recordMove("bar-file-location"_L1, dialog, went, began);

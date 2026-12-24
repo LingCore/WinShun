@@ -5,6 +5,7 @@
 #include "PathBoxDialog.h"
 #include "PathText.h"
 #include "SpacePreview.h"
+#include "TessoaQuery.h"
 #include "Win32Util.h"
 
 #include <QCoreApplication>
@@ -956,6 +957,8 @@ Kind knownKind(HWND hwnd)
         return Kind::None;
     if (folderBox(hwnd) || isPulsePicker(hwnd))
         return Kind::Folder;
+    if (hasClass(hwnd, L"tessoa.picker") && isTessoaPicker(hwnd))
+        return Kind::Tessoa;
     if (blenderdialog::isOne(hwnd)) {
         const auto mode = reinterpret_cast<quintptr>(::GetPropW(hwnd, L"WinShun.Blender.Mode.v1"));
         return mode == 1 ? Kind::Open : mode == 3 ? Kind::Folder : Kind::Save;
@@ -1023,14 +1026,17 @@ bool mayBeKingsoft(HWND hwnd)
 
 bool isTessoaPicker(HWND hwnd)
 {
-    // Its owner is the calling program's window; Tessoa's own windows (the
-    // main ones, their menus and its own pickers) have none, or one of Tessoa's.
-    const HWND owner = hwnd ? ::GetWindow(hwnd, GW_OWNER) : nullptr;
-    if (!owner || ::GetAncestor(hwnd, GA_ROOT) != hwnd)
+    if (!hwnd || ::GetAncestor(hwnd, GA_ROOT) != hwnd)
         return false;
+    // Tessoa 0.33.1+ identifies pickers at creation, even without an owner.
+    // Only a worker about to navigate asks the running process for API 3.
+    if (hasClass(hwnd, L"tessoa.picker"))
+        return win32::equalsIgnoreCase(programOf(hwnd), L"tessoa.exe");
+    // Older versions: the owner must be another program's window.
+    const HWND owner = ::GetWindow(hwnd, GW_OWNER);
     DWORD process = 0;
     DWORD caller = 0;
-    if (!::GetWindowThreadProcessId(hwnd, &process) || !::GetWindowThreadProcessId(owner, &caller) || process == caller)
+    if (!owner || !::GetWindowThreadProcessId(hwnd, &process) || !::GetWindowThreadProcessId(owner, &caller) || process == caller)
         return false;
     return win32::equalsIgnoreCase(programOf(hwnd), L"tessoa.exe");
 }
@@ -1054,6 +1060,8 @@ Kind probe(HWND hwnd)
 
 std::wstring currentFolder(HWND dialog)
 {
+    if (hasClass(dialog, L"tessoa.picker") && isTessoaPicker(dialog))
+        return tessoa::currentFolder(dialog).toStdWString();
     if (blenderdialog::isOne(dialog))
         return blenderdialog::currentFolder(dialog);
     if (const pathbox::Box box = folderBox(dialog))
@@ -1083,7 +1091,7 @@ bool waitForFront(HWND dialog)
 
 bool waitForLocation(HWND dialog)
 {
-    if (blenderdialog::isOne(dialog))
+    if (blenderdialog::isOne(dialog) || hasClass(dialog, L"tessoa.picker"))
         return true;
     if (folderBox(dialog) || isPulsePicker(dialog))
         return true;
@@ -1118,7 +1126,7 @@ bool goTo(HWND dialog, const std::wstring& folder)
         return goByName(dialog, folder);
     if (k == Kind::Browse)
         return goByTree(dialog, folder);
-    if (k == Kind::None)
+    if (k == Kind::None || k == Kind::Tessoa) // no native controls; DialogJump sends Tessoa its own commands
         return false;
     if (kingsoft::isOne(dialog))
         return kingsoft::goTo(dialog, folder);
@@ -1136,7 +1144,7 @@ bool setFileName(HWND dialog, const std::wstring& name)
 {
     if (blenderdialog::isOne(dialog))
         return blenderdialog::setFileName(dialog, name);
-    if (folderBox(dialog) || isPulsePicker(dialog))
+    if (folderBox(dialog) || isPulsePicker(dialog) || hasClass(dialog, L"tessoa.picker"))
         return false;
     if (kingsoft::isOne(dialog))
         return kingsoft::setFileName(dialog, name);
@@ -1153,7 +1161,7 @@ bool accept(HWND dialog)
 {
     if (blenderdialog::isOne(dialog))
         return blenderdialog::accept(dialog);
-    if (folderBox(dialog) || isPulsePicker(dialog))
+    if (folderBox(dialog) || isPulsePicker(dialog) || hasClass(dialog, L"tessoa.picker"))
         return false;
     if (kingsoft::isOne(dialog))
         return kingsoft::accept(dialog);

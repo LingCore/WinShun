@@ -1963,7 +1963,7 @@ void App::adminDialogFront(HWND dialog)
     m_messages->showNotification(tr("“%1”以管理员身份运行").arg(admintap::shortTitle(who)), text, std::move(onClick));
 }
 
-// Tessoa's own Open or Save window, shown in place of Windows' for a program
+// Older Tessoa Open or Save window, shown in place of Windows' for a program
 // (filedialog::isTessoaPicker): nothing can take it to a folder, so Ctrl+G and
 // going by itself do nothing there, and the bar under it only copies paths and
 // says why. In the log and the journal once a program a run. Told once ever
