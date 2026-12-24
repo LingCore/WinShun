@@ -9,6 +9,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
+#include <QPersistentModelIndex>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -917,6 +918,132 @@ private slots:
         QVERIFY2(resetMs < 50 && sameMs < 50 && prependMs < 50,
             qPrintable(u"57601-row setRows too slow: reset=%1 same=%2 prepend=%3"_s
                            .arg(resetMs).arg(sameMs).arg(prependMs)));
+    }
+
+    // Same-length replacements (oldMid == newMid == 1) and capacity evictions
+    // ([A, B, C] -> [X, A, B]) must not be mistaken for a single-row move:
+    // calling beginMoveRows(i, i, i+1) fails without pushing onto Qt's change
+    // stack, so an unchecked endMoveRows() pops out-of-bounds memory and crashes.
+    void sameLengthReplacementAndEvictionDoNotMisuseMove()
+    {
+        QTemporaryDir dir;
+        ClipStore store(dir.path());
+        QVERIFY(store.open(kStart));
+        store.setLimits({3, 0}, kStart);
+
+        const qint64 a = store.add(text(u"条目甲"_s), kStart + 1);
+        const qint64 b = store.add(text(u"条目乙"_s), kStart + 2);
+        const qint64 c = store.add(text(u"条目丙"_s), kStart + 3);
+        ClipModel model(&store);
+        model.setRows(store.find({}), {});
+        QCOMPARE(model.count(), 3);
+        QCOMPARE(model.idAt(0), c);
+        QCOMPARE(model.idAt(1), b);
+        QCOMPARE(model.idAt(2), a);
+
+        QSignalSpy moved(&model, &QAbstractItemModel::rowsMoved);
+        QSignalSpy reset(&model, &QAbstractItemModel::modelReset);
+        QPersistentModelIndex keepB(model.index(1));
+        QPersistentModelIndex keepA(model.index(2));
+
+        // 1. Single-slot replacement (oldMid == newMid == 1): [c, b, a] -> [d, b, a].
+        QCOMPARE(store.remove(std::span(&c, 1)).size(), std::size_t(1));
+        const qint64 d = store.add(text(u"条目丁"_s), kStart + 4);
+        model.setRows(store.find({}), {});
+        QCOMPARE(moved.size(), 0);
+        QCOMPARE(reset.size(), 0);
+        QCOMPARE(model.count(), 3);
+        QCOMPARE(model.idAt(0), d);
+        QCOMPARE(model.idAt(1), b);
+        QCOMPARE(model.idAt(2), a);
+        QCOMPARE(model.data(model.index(0), ClipModel::SpokenRole).toString(), u"条目丁"_s);
+        QVERIFY(keepB.isValid() && keepB.row() == 1);
+        QVERIFY(keepA.isValid() && keepA.row() == 2);
+
+        // 2. Single-entry list replaced in place ([only] -> [other]).
+        ClipModel single(&store);
+        const std::vector<int> allNow = store.find({});
+        single.setRows({allNow[0]}, {});
+        QPersistentModelIndex keepSingle(single.index(0));
+        QSignalSpy singleMoved(&single, &QAbstractItemModel::rowsMoved);
+        single.setRows({allNow[1]}, {});
+        QCOMPARE(singleMoved.size(), 0);
+        QCOMPARE(single.count(), 1);
+        QCOMPARE(single.idAt(0), b);
+        QCOMPARE(single.data(single.index(0), ClipModel::SpokenRole).toString(), u"条目乙"_s);
+        QVERIFY(!keepSingle.isValid());
+
+        // 3. Capacity eviction: new entry prepended, oldest evicted ([d, b, a] -> [e, d, b]).
+        const qint64 e = store.add(text(u"条目戊"_s), kStart + 5);
+        model.setRows(store.find({}), {});
+        QCOMPARE(moved.size(), 0);
+        QCOMPARE(model.count(), 3);
+        QCOMPARE(model.idAt(0), e);
+        QCOMPARE(model.idAt(1), d);
+        QCOMPARE(model.idAt(2), b);
+        QCOMPARE(model.data(model.index(0), ClipModel::SpokenRole).toString(), u"条目戊"_s);
+        QCOMPARE(model.data(model.index(1), ClipModel::SpokenRole).toString(), u"条目丁"_s);
+        QCOMPARE(model.data(model.index(2), ClipModel::SpokenRole).toString(), u"条目乙"_s);
+
+        // 4. Reverse shift replacement: [e, d, b] -> [d, b, f] (oldest shifted up, new at tail).
+        const std::vector<int> cur = store.find({});
+        const qint64 f = store.add(text(u"条目己"_s), kStart + 6); // store now [f, e, d]
+        Q_UNUSED(f);
+        const std::vector<int> afterF = store.find({}); // [f, e, d]
+        // Show [e, d] then shift to [d, f] (same length 2, head dropped, new appended).
+        ClipModel shifted(&store);
+        shifted.setRows({afterF[1], afterF[2]}, {}); // [e, d]
+        QSignalSpy shiftedMoved(&shifted, &QAbstractItemModel::rowsMoved);
+        shifted.setRows({afterF[2], afterF[0]}, {}); // [d, f]
+        QCOMPARE(shiftedMoved.size(), 0);
+        QCOMPARE(shifted.count(), 2);
+        QCOMPARE(shifted.idAt(0), d);
+        QCOMPARE(shifted.idAt(1), f);
+        QCOMPARE(shifted.data(shifted.index(0), ClipModel::SpokenRole).toString(), u"条目丁"_s);
+        QCOMPARE(shifted.data(shifted.index(1), ClipModel::SpokenRole).toString(), u"条目己"_s);
+
+        // 5. Genuine single-row moves (up, down, and 2-row swap) still emit rowsMoved,
+        // and data() stays aligned with the pre-move order during rowsAboutToBeMoved.
+        store.setLimits({0, 0}, kStart);
+        ClipModel moveModel(&store);
+        moveModel.setRows(store.find({}), {}); // [f, e, d]
+        QSignalSpy trueMoved(&moveModel, &QAbstractItemModel::rowsMoved);
+        QSignalSpy trueReset(&moveModel, &QAbstractItemModel::modelReset);
+        QStringList duringMove;
+        QObject::connect(&moveModel, &QAbstractItemModel::rowsAboutToBeMoved, &moveModel, [&] {
+            duringMove.clear();
+            for (int r = 0; r < moveModel.count(); ++r)
+                duringMove.append(moveModel.data(moveModel.index(r), ClipModel::SpokenRole).toString());
+        });
+        // Move d (row 2) up to row 0 by touching it (and add an unlisted pinned/other shift via touch).
+        store.touch(d, kStart + 10); // store now [d, f, e]
+        moveModel.setRows(store.find({}), {});
+        QCOMPARE(trueMoved.size(), 1);
+        QCOMPARE(trueReset.size(), 0);
+        QCOMPARE(duringMove, (QStringList {u"条目己"_s, u"条目戊"_s, u"条目丁"_s}));
+        QCOMPARE(moveModel.idAt(0), d);
+        QCOMPARE(moveModel.idAt(1), f);
+        QCOMPARE(moveModel.idAt(2), e);
+
+        // Move d (row 0) down to row 2.
+        const std::vector<int> nowRows = store.find({}); // [d, f, e]
+        moveModel.setRows({nowRows[1], nowRows[2], nowRows[0]}, {}); // [f, e, d]
+        QCOMPARE(trueMoved.size(), 2);
+        QCOMPARE(trueReset.size(), 0);
+        QCOMPARE(duringMove, (QStringList {u"条目丁"_s, u"条目己"_s, u"条目戊"_s}));
+        QCOMPARE(moveModel.idAt(0), f);
+        QCOMPARE(moveModel.idAt(1), e);
+        QCOMPARE(moveModel.idAt(2), d);
+
+        // 2-row swap: [f, e] -> [e, f].
+        moveModel.setRows({nowRows[1], nowRows[2]}, {}, true); // [f, e]
+        trueMoved.clear();
+        trueReset.clear();
+        moveModel.setRows({nowRows[2], nowRows[1]}, {}); // [e, f]
+        QCOMPARE(trueMoved.size(), 1);
+        QCOMPARE(trueReset.size(), 0);
+        QCOMPARE(moveModel.idAt(0), e);
+        QCOMPARE(moveModel.idAt(1), f);
     }
 };
 

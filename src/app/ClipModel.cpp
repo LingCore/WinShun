@@ -986,16 +986,27 @@ bool ClipModel::moveOne(const std::vector<qint64>& ids, const std::vector<int>& 
     auto j = static_cast<std::ptrdiff_t>(ids.size()) - 1;
     while (m_ids[static_cast<std::size_t>(j)] == ids[static_cast<std::size_t>(j)])
         --j;
+    if (i >= j)
+        return false;
     const auto from = m_ids.begin() + i;
     const auto to = m_ids.begin() + j;
-    if (std::equal(from + 1, to + 1, ids.begin() + i)) { // the one at i went down to j
-        beginMoveRows({}, static_cast<int>(i), static_cast<int>(i), {}, static_cast<int>(j) + 1);
+    if (*from == ids[static_cast<std::size_t>(j)] && std::equal(from + 1, to + 1, ids.begin() + i)) {
+        // The one at i went down to j. Align m_storeRows with the pre-move m_ids
+        // before beginMoveRows in case a view reads data() during rowsAboutToBeMoved.
+        m_storeRows = rows;
+        std::rotate(m_storeRows.begin() + i, m_storeRows.begin() + j, m_storeRows.begin() + j + 1);
+        if (!beginMoveRows({}, static_cast<int>(i), static_cast<int>(i), {}, static_cast<int>(j) + 1))
+            return false;
         std::rotate(from, from + 1, to + 1);
+        std::rotate(m_storeRows.begin() + i, m_storeRows.begin() + i + 1, m_storeRows.begin() + j + 1);
+    } else if (*to == ids[static_cast<std::size_t>(i)] && std::equal(from, to, ids.begin() + i + 1)) {
+        // The one at j came up to i.
         m_storeRows = rows;
-    } else if (std::equal(from, to, ids.begin() + i + 1)) { // the one at j came up to i
-        beginMoveRows({}, static_cast<int>(j), static_cast<int>(j), {}, static_cast<int>(i));
+        std::rotate(m_storeRows.begin() + i, m_storeRows.begin() + i + 1, m_storeRows.begin() + j + 1);
+        if (!beginMoveRows({}, static_cast<int>(j), static_cast<int>(j), {}, static_cast<int>(i)))
+            return false;
         std::rotate(from, to, to + 1);
-        m_storeRows = rows;
+        std::rotate(m_storeRows.begin() + i, m_storeRows.begin() + j, m_storeRows.begin() + j + 1);
     } else {
         return false;
     }

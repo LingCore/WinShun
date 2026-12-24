@@ -564,6 +564,15 @@ def small_canvases_hold_no_graphics_device(repo):
             yield f, line_of(code, m.start()), "D2D1_RENDER_TARGET_TYPE_SOFTWARE: faster for a picture fetched back each frame, and a device costs memory, threads and 65 wake-ups a second while idle"
 
 
+@rule
+def begin_move_is_checked(repo):
+    """every beginMoveRows / beginMoveColumns checks its bool result: Qt pushes nothing on false, so an unchecked endMove* pops garbage and crashes"""
+    for f in repo.under("src/", ".cpp", ".h"):
+        code = without_comments(repo.text(f))
+        for m in re.finditer(r"(?:^|[;{}])\s*(?:\w+(?:::\w+)*\s*(?:\.|->)\s*)?(beginMove(?:Rows|Columns))\s*\(", code, re.MULTILINE):
+            yield f, line_of(code, m.start(1)), f"check the bool returned by {m[1]}() before modifying data and calling endMove*()"
+
+
 def check(repo) -> list[str]:
     found = []
     for name, function in RULES.items():

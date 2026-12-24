@@ -347,7 +347,8 @@ void RulesModel::move(int from, int to)
     const int count = static_cast<int>(m_rules.size());
     if (from < 0 || from >= count || to < 0 || to >= count || from == to)
         return;
-    beginMoveRows({}, from, from, {}, to > from ? to + 1 : to);
+    if (!beginMoveRows({}, from, from, {}, to > from ? to + 1 : to))
+        return;
     gestures::Rule rule = std::move(m_rules[static_cast<std::size_t>(from)]);
     m_rules.erase(m_rules.begin() + from);
     m_rules.insert(m_rules.begin() + to, std::move(rule));
