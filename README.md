@@ -210,6 +210,13 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.99.23**
+
+- 📄 **PDF 预览左侧页缩略图栏与对话框空格预览**（#849、#845）：所有 PDF 默认原生渲染，多页文档在左侧展示虚拟化页缩略图栏并配醒目滚动条（跨预览窗同步记忆）；标准“打开/另存为”对话框的文件列表中选中文件可直接按空格快速预览；🗂️ 搜索面板记住列排序并支持表头三态循环，最佳匹配为近期用户文档增加有上限的新近加权（#841、#842）。
+- ✂️ **贴图编辑悬浮工具栏、百度翻译与性能修复**（截图与录屏 1.6.0、翻译 2.13.0）：贴图编辑画布严格按图片尺寸自适应并配独立悬浮工具栏，双向记住上次标注工具（#850），“贴图快捷键内容”改为“仅历史贴图”（#835），识别文字窗口复制全部/表格后自动关闭（#852）；翻译插件新增百度翻译开放平台；修复数万条剪贴板历史切换分类卡顿与内存飙升（#846）、预览窗复开闪现旧画面（#844）并省去搜索加速临时表（#840）。
+
+详见 [0.99.23 发布说明](docs/release-notes/v0.99.23.md)。
+
 **0.99.22**
 
 - 🎬 **媒体预览增强插件**（媒体预览增强 1.0.0）：为空格预览和预览窗补充独立的 FFmpeg（LGPL）解码兜底，自动接管系统播不了的索尼 H.265 10-bit 4:2:2 + LPCM MP4、未装 HEVC/AV1 扩展的视频、MKV/MOV/MXF/ProRes 与高精度 WAV/FLAC，关窗立即退出释放全部内存；👀 打开/另存为对话框旁的搜索栏支持空框按空格、`Alt+P` 或中键快速预览文件（#836）。
@@ -229,14 +236,7 @@ winget install LingCore.WinShun
 - 📜 **长截图可读滚动查看**（截图与录屏 1.5.0 与主程序预览）：超长截图贴到屏幕、按空格预览或在剪贴板放大看时按可读宽度带滚动条打开，`Alt`+滚轮上下滚、`Shift`+滚轮横滚；📌 贴图快捷键支持在全部、不贴文字、仅历史截图间切换（#828）。
 - 🗂️ **鼠标手势程序分组与九宫格调窗口大小**（鼠标手势 2.13.0，#826、#829）：多个程序放进分组共用规则且单程序优先覆盖，自定义修饰键加鼠标键拖动移动或九宫格缩放窗口；同步适配 Rustyfiles 1.3.2+（#827）并修复全屏截图任务栏遮挡（#834）、预览提示遮挡（#833）与插件列表返回滚回顶部（#830）等问题。
 
-详见 [0.99.20 发布说明](docs/release-notes/v0.99.20.md)。
-
-**0.99.19**
-
-- ⚡ **首次搜索更快、更省内存**（#822）：搜索加速表改为按需构建，在 317 万项真实索引上冷启动首次搜索内存下降约 11 MB、耗时降低 24%–31%。
-- 🛡️ **开机自启与托盘更稳**：校验计划任务触发器与 `StartupApproved` 拦截并自动修复过期用户标识，登录时托盘图标自动重试；修复截图选中标注变黑（截图与录屏 1.4.1，#824）、Win10 圆角说明（#825），并在备份设置页新增云备份（WebDAV / GitHub）直达入口。
-
-详见 [0.99.19 发布说明](docs/release-notes/v0.99.19.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.99.20 发布说明](docs/release-notes/v0.99.20.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -380,7 +380,7 @@ Some plugins come with WinShun; the rest are installed when you want them from *
 | [Screenshot and recording](docs/features.en.md#screenshots-and-recording) | Capture, mark up, redact, spotlight, scrolling screenshots, collages, pins (in groups), translating a capture in place, MP4 and GIF recording, presenter and whiteboard | Comes with the setup; updated from the plugin library |
 | Image text search | Search the words in pictures and scans, or `ocr words` | Plugin library |
 | Search by meaning | `? last year's expense rules` | Plugin library |
-| Translate | `tr sentence` to translate, `dict word`, `dict 银行` and `dict ねこ` for offline English, Chinese and Japanese dictionaries, `aidict word` for AI explanations; screenshot translation uses the configured translation service | Plugin library |
+| Translate | `tr sentence` to translate, `dict word`, `dict 银行` and `dict ねこ` for offline English, Chinese and Japanese dictionaries, `aidict word` for AI explanations; supports free models such as Zhipu GLM, Baidu / DeepL / Microsoft machine translation, and local offline models; screenshot translation uses it too | Plugin library |
 | Local models | Runs an AI model on this PC: Translate and Search by meaning work offline with it and nothing leaves the computer; `llm` shows its state | Plugin library |
 | Web search | `baidu 天气`, `zhihu 显卡` | Plugin library |
 | Browser bookmarks | `bm words` searches Chrome and Edge bookmarks, pinyin too; once turned on, `bh words` searches the browsing history | Plugin library |
@@ -500,6 +500,13 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.99.23**
+
+- 📄 **PDF page thumbnails sidebar & Space preview in file dialogs** (#849, #845): every PDF renders natively with a virtualized left page-thumbnail rail and prominent track-click scrollbar synced across preview windows; press `Space` directly in standard Open / Save file dialogs to preview the selected file; 🗂️ the search panel remembers column sorts with 3-state header cycling, and Best Match adds a bounded recency boost for ordinary user files (#841, #842).
+- ✂️ **Floating pin-editing bar, Baidu Translate & major fixes** (Screenshot and recording 1.6.0, Translate 2.13.0): pin editing splits into a picture-fitted canvas and floating toolbar, shares Remember last tool with the editor (#850), switches pin recall to closed-pins-only (#835), and auto-closes the OCR window on Copy all / Copy as table (#852); Translate adds Baidu Translate Open Platform; fixes tens-of-thousands clipboard freeze / memory spike (#846), preview reopen stale-frame flash (#844), and avoids temporary `NameId` table in lazy search accel (#840).
+
+See the [0.99.23 release notes](docs/release-notes/v0.99.23.md).
+
 **0.99.22**
 
 - 🎬 **Media preview plugin with FFmpeg fallback** (Media preview 1.0.0): optional isolated FFmpeg (LGPL) decoder for Space and `Alt+P` previews, automatically taking over Sony H.265 10-bit 4:2:2 + LPCM MP4, HEVC/AV1 without Windows extensions, MKV/MOV/MXF/ProRes, and high-bit-depth WAV/FLAC and freeing all memory on close; 👀 Open / Save dialog search bar now supports quick file preview via empty-box `Space`, `Alt+P`, middle-click, or context menu (#836).
@@ -519,14 +526,7 @@ See the [0.99.21 release notes](docs/release-notes/v0.99.21.md).
 - 📜 **Scrollable viewports for long screenshots** (Screenshot and recording 1.5.0 and built-in previews): long pictures open at a readable width with scrollbars in pins, Space preview, and Clipboard viewer (`Alt`+wheel vertically, `Shift`+wheel horizontally); 📌 choose All, No text, or Screenshots only for the pin shortcut (#828).
 - 🗂️ **Program groups & 3×3 window resize in Mouse gestures** (Mouse gestures 2.13.0, #826, #829): group apps to share gesture and wheel rules with single-program override, drag to move or 3×3-resize windows with customizable modifier + mouse combos; adds Rustyfiles 1.3.2+ support (#827) and fixes full-screen taskbar overlay (#834), preview header tooltips (#833), and plugin list scroll restore (#830).
 
-See the [0.99.20 release notes](docs/release-notes/v0.99.20.md).
-
-**0.99.19**
-
-- ⚡ **Faster, lighter first search** (#822): search acceleration tables are built lazily on first use, cutting cold-search peak private memory by ~11 MB and cold query time by 24%–31% on a 3.17M-entry index.
-- 🛡️ **More reliable startup & tray**: verifies logon triggers and `StartupApproved` blocks with automatic repair, retries tray icon registration at logon, fixes selected capture annotations turning black (Screenshot and recording 1.4.1, #824), clarifies Win10 rounded corners (#825), and adds a direct Cloud Backup (WebDAV / GitHub) row in Settings.
-
-See the [0.99.19 release notes](docs/release-notes/v0.99.19.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.99.20 release notes](docs/release-notes/v0.99.20.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
