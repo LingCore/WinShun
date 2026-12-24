@@ -5,13 +5,17 @@
 #include <QByteArray>
 #include <QDeadlineTimer>
 #include <QStringDecoder>
+#include <QStringTokenizer>
 #include <QtEndian>
+
+#include <vector>
 
 namespace ws::tessoa {
 
-// Public v1 interface: Tessoa/Listary.FileAppPlugin.Tessoa/TessoaQuery.cs.
-// The caller identifies tessoa.exe and runs this on its file-manager worker.
-inline QString currentFolder(HWND window)
+// Tessoa/Listary.FileAppPlugin.Tessoa public launcher protocol. One
+// exchange per connection, off the UI thread. A null string is a failed
+// exchange; an empty frame is a real answer, including for an unknown verb.
+inline QString query(HWND window, const QByteArray& operation)
 {
     DWORD pid = 0;
     if (!window || !::GetWindowThreadProcessId(window, &pid)) return {};
@@ -51,26 +55,80 @@ inline QString currentFolder(HWND window)
         }
         return length == 0;
     };
-    QByteArray request = QByteArrayLiteral("v 1\nop query-cwd\nhwnd ")
+    QByteArray request = "v 1\nop " + operation + "\nhwnd "
         + QByteArray::number(reinterpret_cast<quintptr>(window)) + '\n';
     quint32 length = qToLittleEndian(static_cast<quint32>(request.size()));
     if (!transfer(reinterpret_cast<char*>(&length), sizeof length, false)
         || !transfer(request.data(), static_cast<DWORD>(request.size()), false)
         || !transfer(reinterpret_cast<char*>(&length), sizeof length, true)) return {};
     length = qFromLittleEndian(length);
-    if (!length || length > (1u << 20)) return {};
+    if (length > (1u << 20)) return {};
     QByteArray response(length, Qt::Uninitialized);
     if (!transfer(response.data(), length, true)) return {};
-    QStringDecoder decode(QStringDecoder::Utf8, QStringConverter::Flag::Stateless);
-    const QString path = decode(response);
-    if (decode.hasError() || path.contains(QChar::Null) || path.contains(u'\n') || path.contains(u'\r')) return {};
-    // Only absolute filesystem paths, including UNC; never a shell URL or
-    // a remembered directory when the active page has no filesystem path.
-    if (!(path.size() >= 3 && path[0].isLetter() && path[1] == u':' && (path[2] == u'\\' || path[2] == u'/'))
-        && !path.startsWith(QStringLiteral("\\\\"))) return {};
     DWORD currentPid = 0;
     if (!::GetWindowThreadProcessId(window, &currentPid) || currentPid != pid) return {};
-    return path;
+    if (!length) return QStringLiteral("");
+    QStringDecoder decode(QStringDecoder::Utf8, QStringConverter::Flag::Stateless);
+    const QString text = decode(response);
+    if (decode.hasError() || text.contains(QChar::Null)) return {};
+    return text;
 }
+
+inline bool absolutePath(QStringView path)
+{
+    return !path.contains(u'\n') && !path.contains(u'\r')
+        && ((path.size() >= 3 && path[0].isLetter() && path[1] == u':' && (path[2] == u'\\' || path[2] == u'/'))
+            || path.startsWith(u"\\\\"));
+}
+
+inline QString currentFolder(HWND window)
+{
+    const auto path = query(window, QByteArrayLiteral("query-cwd"));
+    return absolutePath(path) ? path : QString();
+}
+
+struct Tab {
+    QString path;
+    QChar state; // current, visible in another pane, or in the background
+};
+struct Listing {
+    int api = 0;
+    std::vector<Tab> tabs;
+};
+
+inline Listing parseTabs(const QString& answer)
+{
+    if (answer.isNull()) return {};
+    if (answer.isEmpty()) return {1, {}}; // only these peers need a second request for query-cwd
+    const QStringView text(answer);
+    const auto end = text.indexOf(u'\n');
+    if (!text.startsWith(u"api ") || end <= 4) return {};
+    Listing result;
+    result.api = text.sliced(4, end - 4).toInt();
+    if (result.api < 2) return {};
+    for (QStringView row : QStringTokenizer(text.sliced(end + 1), u'\n')) {
+        if (!row.startsWith(u"tab ")) continue;
+        const auto space = row.indexOf(u' ', 4);
+        if (space <= 4 || space + 3 >= row.size() || row[space + 2] != u' ') continue;
+        bool valid = false;
+        (void)row.sliced(4, space - 4).toULongLong(&valid);
+        const auto state = row[space + 1];
+        const auto path = row.sliced(space + 3); // the rest, including spaces
+        if (valid && (state == u'c' || state == u'v' || state == u'b') && absolutePath(path))
+            result.tabs.push_back({path.toString(), state});
+    }
+    return result;
+}
+
+inline Listing tabs(HWND window)
+{
+    return parseTabs(query(window, QByteArrayLiteral("query-tabs")));
+}
+
+// Unscoped calls use the configured program. Scoped calls must go through
+// navigate(), which checks the live peer rather than its file version.
+enum class Target { Manager, Picker };
+bool launch(const std::wstring& exe, const std::wstring& path, bool reveal);
+bool navigate(HWND window, const std::wstring& path, bool reveal, Target target = Target::Manager);
 
 } // namespace ws::tessoa

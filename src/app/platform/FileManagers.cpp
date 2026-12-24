@@ -37,6 +37,7 @@
 #include <shobjidl.h>
 #include <tlhelp32.h>
 #include <uiautomation.h>
+#include <winver.h>
 #include <wrl/client.h>
 
 #include <algorithm>
@@ -485,19 +486,17 @@ QList<pathtext::ArkeWindow> arkeWindows(HWND window)
     return answer ? pathtext::arkeWindows(*answer) : QList<pathtext::ArkeWindow>();
 }
 
-std::mutex g_rustyfilesMutex;
-std::function<void()> g_rustyfilesOff; // setRustyfilesOff
-
-HWND rustyfilesWindow(bool visibleOnly = true)
+HWND firstWindow(Kind kind, bool visibleOnly = true)
 {
     struct Search {
+        Kind kind;
         bool visibleOnly;
         HWND found = nullptr;
-    } search {visibleOnly};
+    } search {kind, visibleOnly};
     ::EnumWindows(
         [](HWND hwnd, LPARAM param) -> BOOL {
             auto& search = *reinterpret_cast<Search*>(param);
-            if ((!search.visibleOnly || ::IsWindowVisible(hwnd)) && kindOf(hwnd) == Kind::Rustyfiles) {
+            if ((!search.visibleOnly || ::IsWindowVisible(hwnd)) && kindOf(hwnd) == search.kind) {
                 search.found = hwnd;
                 return FALSE;
             }
@@ -507,9 +506,60 @@ HWND rustyfilesWindow(bool visibleOnly = true)
     return search.found;
 }
 
+// Older builds accept unknown switches and still open a window. Ask the
+// executable's version resource before ever passing it --open-window or
+// --reveal-window. API 2 and 3 keep this same marker for application-level use.
+bool tessoaCanOpen(const std::wstring& exe)
+{
+    if (!win32::equalsIgnoreCase(baseName(exe), L"tessoa.exe"))
+        return false;
+    DWORD ignored = 0;
+    const DWORD size = ::GetFileVersionInfoSizeExW(FILE_VER_GET_NEUTRAL, exe.c_str(), &ignored);
+    if (!size || size > 1024 * 1024)
+        return false;
+    QByteArray info(static_cast<qsizetype>(size), '\0');
+    if (!::GetFileVersionInfoExW(FILE_VER_GET_NEUTRAL, exe.c_str(), 0, size, info.data()))
+        return false;
+    struct Translation {
+        WORD language;
+        WORD codePage;
+    };
+    Translation* translations = nullptr;
+    UINT length = 0;
+    if (!::VerQueryValueW(info.data(), L"\\VarFileInfo\\Translation", reinterpret_cast<void**>(&translations), &length))
+        return false;
+    for (UINT i = 0; i < length / sizeof(Translation); ++i) {
+        wchar_t key[64];
+        ::swprintf_s(key, L"\\StringFileInfo\\%04x%04x\\Comments", translations[i].language, translations[i].codePage);
+        wchar_t* value = nullptr;
+        UINT chars = 0;
+        if (::VerQueryValueW(info.data(), key, reinterpret_cast<void**>(&value), &chars) && value && chars > 1
+            && std::wstring_view(value, chars - 1) == L"tessoa-file-app-api=1")
+            return true;
+    }
+    return false;
+}
+
+std::wstring tessoaProgram()
+{
+    // Never ask a second copy to open something while an old version runs:
+    // its single-instance hand-over could send the request right back there.
+    if (std::wstring running = programOf(firstWindow(Kind::Tessoa, false)); !running.empty())
+        return tessoaCanOpen(running) ? remembering("Tessoa", std::move(running)) : std::wstring();
+    constexpr const wchar_t* kUninstall = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\tessoa";
+    const std::wstring folder = registryText(HKEY_CURRENT_USER, kUninstall, L"InstallLocation");
+    if (!folder.empty() && tessoaCanOpen(folder + L"\\tessoa.exe"))
+        return folder + L"\\tessoa.exe";
+    const std::wstring portable = remembered("Tessoa");
+    return tessoaCanOpen(portable) ? portable : std::wstring();
+}
+
+std::mutex g_rustyfilesMutex;
+std::function<void()> g_rustyfilesOff; // setRustyfilesOff
+
 std::wstring rustyfilesProgram()
 {
-    if (std::wstring running = programOf(rustyfilesWindow(false)); !running.empty())
+    if (std::wstring running = programOf(firstWindow(Kind::Rustyfiles, false)); !running.empty())
         return remembering("Rustyfiles", std::move(running));
     // Velopack user install and App Paths registry entries.
     constexpr const wchar_t* kUninstall = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\rustyfiles";
@@ -550,7 +600,7 @@ std::wstring rustyfilesProgram()
 void letRustyfilesToFront()
 {
     DWORD pid = 0;
-    if (const HWND window = rustyfilesWindow(false); window && ::GetWindowThreadProcessId(window, &pid) && pid)
+    if (const HWND window = firstWindow(Kind::Rustyfiles, false); window && ::GetWindowThreadProcessId(window, &pid) && pid)
         ::AllowSetForegroundWindow(pid);
 }
 
@@ -1639,7 +1689,7 @@ std::optional<Kind> kindOf(HWND window)
         && (::GetWindowLongPtrW(window, GWL_EXSTYLE) & (WS_EX_APPWINDOW | WS_EX_TOOLWINDOW)) == WS_EX_APPWINDOW
         && win32::equalsIgnoreCase(baseName(programOf(window)), L"rustyfiles.exe"))
         return Kind::Rustyfiles;
-    if (::GetAncestor(window, GA_ROOT) == window && !::GetWindow(window, GW_OWNER)
+    if (::wcscmp(name, L"tessoa.picker") != 0 && ::GetAncestor(window, GA_ROOT) == window && !::GetWindow(window, GW_OWNER)
         && win32::equalsIgnoreCase(baseName(programOf(window)), L"tessoa.exe"))
         return Kind::Tessoa;
     return std::nullopt;
@@ -1840,8 +1890,19 @@ std::vector<Folder> openFolders()
                 search.oneCommander.emplace_back(search.onTop.size(), hwnd);
                 search.onTop.push_back({{}, *kind}); // reserve its place in Z order
             } else if (kind == Kind::Tessoa && ::IsWindowVisible(hwnd)) {
-                const auto path = tessoa::currentFolder(hwnd).toStdWString();
-                if (!path.empty()) search.onTop.push_back({path, *kind});
+                const auto listing = tessoa::tabs(hwnd);
+                if (listing.api == 1) {
+                    if (const QString path = tessoa::currentFolder(hwnd); !path.isEmpty())
+                        search.onTop.push_back({path.toStdWString(), *kind});
+                }
+                // All windows' current folders come before other panes and
+                // background tabs. A virtual current page has no 'c' row.
+                for (const auto state : {u'c', u'v', u'b'}) {
+                    for (const auto& tab : listing.tabs) {
+                        if (tab.state == state)
+                            (state == u'c' ? search.onTop : search.behind).push_back({tab.path.toStdWString(), *kind, state != u'c'});
+                    }
+                }
             } else if (kind == Kind::Arke && ::IsWindowVisible(hwnd)) {
                 if (!search.arke)
                     search.arke = arkeWindows(hwnd);
@@ -2160,12 +2221,13 @@ std::wstring program(Kind kind)
         return arkeProgram();
     case Kind::Rustyfiles:
         return rustyfilesProgram();
+    case Kind::Tessoa:
+        return tessoaProgram();
     case Kind::Custom: {
         const std::lock_guard lock(g_customMutex);
         return QDir::toNativeSeparators(customProgram(g_customOpen)).toStdWString();
     }
     case Kind::Explorer:
-    case Kind::Tessoa: // read-only current-folder integration
         break;
     }
     return {};
@@ -2229,9 +2291,10 @@ bool openFolder(Kind kind, const std::wstring& folder)
     case Kind::Rustyfiles:
         letRustyfilesToFront();
         return run(exe, pathtext::commandArgument(QString::fromStdWString(folder)).toStdWString(), false);
+    case Kind::Tessoa:
+        return tessoa::launch(exe, folder, false);
     case Kind::Custom:
     case Kind::Explorer:
-    case Kind::Tessoa:
         break;
     }
     return false;
@@ -2421,9 +2484,12 @@ bool goToInFront(Kind kind, const std::wstring& folder)
         const HWND window = arkeWindow();
         return (window && openInArke(window, folder, false)) || openFolder(kind, folder);
     }
+    case Kind::Tessoa: {
+        const HWND window = firstWindow(kind);
+        return (window && tessoa::navigate(window, folder, false)) || openFolder(kind, folder);
+    }
     case Kind::Explorer:
     case Kind::Custom:
-    case Kind::Tessoa:
         break;
     }
     return false;
@@ -2755,7 +2821,14 @@ bool reveal(Kind kind, const std::vector<std::wstring>& paths)
             folders, [&](const std::wstring& f) { return ::_wcsicmp(f.c_str(), folder.c_str()) == 0; });
         if (first)
             folders.push_back(folder);
-        if (kind == Kind::TotalCommander) {
+        if (kind == Kind::Tessoa) {
+            // One selection per folder: opening it a second time would
+            // overwrite the first selection. A drive has no parent.
+            if (!first)
+                continue;
+            if (!tessoa::launch(exe, path, !root))
+                return shown;
+        } else if (kind == Kind::TotalCommander) {
             if (!first)
                 continue; // one cursor a folder
             // A file: its folder with the cursor on it. A folder: /P, the one
@@ -2829,3 +2902,56 @@ QString customProgram(const QString& commandLine)
 }
 
 } // namespace ws::filemanager
+
+namespace ws::tessoa {
+
+static bool start(const std::wstring& exe, const std::wstring& path, bool reveal, HWND window)
+{
+    if (exe.empty() || path.empty()) return false;
+    const QString action = reveal ? u"--reveal-window="_s : u"--open-window="_s;
+    QString args = pathtext::commandArgument(action + QString::fromStdWString(path));
+    if (window)
+        args += u" --in-tab=%1"_s.arg(reinterpret_cast<quintptr>(window));
+    shell::StartFailure failure;
+    auto process = shell::startUnelevated(exe, args.toStdWString(), filemanager::folderOf(exe), &failure);
+    if (!process.valid()) {
+        qWarning() << "Tessoa launch failed at" << failure.step << failure.error;
+        return false;
+    }
+    // An unscoped request can start the main application. A scoped request
+    // is forwarded by a short-lived client; rejection must reach the caller.
+    if (!window) return true;
+    const DWORD wait = ::WaitForSingleObject(process.get(), 3500);
+    DWORD code = 0;
+    return wait == WAIT_TIMEOUT || (wait == WAIT_OBJECT_0 && ::GetExitCodeProcess(process.get(), &code) && code == 0);
+}
+
+bool launch(const std::wstring& exe, const std::wstring& path, bool reveal)
+{
+    return start(exe, path, reveal, nullptr);
+}
+
+bool navigate(HWND window, const std::wstring& path, bool reveal, Target target)
+{
+    DWORD pid = 0;
+    if (!window || !::GetWindowThreadProcessId(window, &pid) || integrity::higherThanOurs(window))
+        return false;
+    const auto exe = filemanager::programOf(window);
+    if (!win32::equalsIgnoreCase(filemanager::baseName(exe), L"tessoa.exe"))
+        return false;
+    // Before API 3 targeting a picker silently opened a main-window tab.
+    // Verify both roles after the pipe exchange; never retry a picker as a
+    // plain open. The foreground check belongs only to dialogs: for ordinary
+    // windows it is WinShun's search box that has the foreground.
+    const bool picker = target == Target::Picker;
+    if (tabs(window).api < (picker ? 3 : 2)) return false;
+    wchar_t name[64] {};
+    DWORD current = 0;
+    if (!::GetWindowThreadProcessId(window, &current) || current != pid || !::GetClassNameW(window, name, 64))
+        return false;
+    if ((::wcscmp(name, L"tessoa.picker") == 0) != picker) return false;
+    if (picker ? ::GetForegroundWindow() != window : ::GetWindow(window, GW_OWNER) != nullptr) return false;
+    return start(exe, path, reveal, window);
+}
+
+} // namespace ws::tessoa

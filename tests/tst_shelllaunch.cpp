@@ -183,14 +183,15 @@ int tessoaFixture(const QString& ready, const QString& folderFile)
     if (!signal.open(QIODevice::WriteOnly)) return 3;
     signal.write(QByteArray::number(reinterpret_cast<quintptr>(window)));
     signal.close();
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 7; ++i) {
         if (!::ConnectNamedPipe(pipe.get(), nullptr) && ::GetLastError() != ERROR_PIPE_CONNECTED) return 4;
         quint32 length = 0;
         DWORD done = 0;
         if (!::ReadFile(pipe.get(), &length, 4, &done, nullptr) || done != 4 || length > 256) return 5;
         QByteArray request(length, Qt::Uninitialized);
         if (!::ReadFile(pipe.get(), request.data(), length, &done, nullptr) || done != length) return 6;
-        if (request != QByteArray("v 1\nop query-cwd\nhwnd ") + QByteArray::number(reinterpret_cast<quintptr>(window)) + '\n') return 7;
+        const QByteArray operation = i < 2 ? "query-cwd" : "query-tabs";
+        if (request != "v 1\nop " + operation + "\nhwnd " + QByteArray::number(reinterpret_cast<quintptr>(window)) + '\n') return 7;
         QFile content(folderFile);
         if (!content.open(QIODevice::ReadOnly)) return 8;
         const QByteArray answer = content.readAll();
@@ -1388,8 +1389,49 @@ private slots:
         QVERIFY(state.open(QIODevice::WriteOnly | QIODevice::Truncate));
         state.close(); // Tessoa's next active tab is a virtual page.
         QVERIFY(ws::filemanager::frontFolder(window).empty());
+        QCOMPARE(ws::tessoa::tabs(window).api, 1); // empty frame: cwd-only peer
+        QVERIFY(state.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        state.write("api 2\ntab 15 c " + folder.toUtf8() + "\ntab 42 v \\\\nas\\share\ntab 9 b C:\\work\n");
+        state.close();
+        const auto listing = ws::tessoa::tabs(window);
+        QCOMPARE(listing.api, 2);
+        QCOMPARE(listing.tabs.size(), 3u);
+        QCOMPARE(listing.tabs[0].path, folder);
+        QCOMPARE(listing.tabs[1].path, u"\\\\nas\\share"_s);
+        QCOMPARE(listing.tabs[2].state, u'b');
+        const QString log = fixture.filePath(u"tessoa-call.json"_s);
+        const auto call = [&] {
+            QFile result(log);
+            if (!result.open(QIODevice::ReadOnly))
+                return QJsonArray();
+            return QJsonDocument::fromJson(result.readAll()).array();
+        };
+        QVERIFY(ws::tessoa::navigate(window, folder.toStdWString(), true));
+        const auto tab = u"--in-tab=%1"_s.arg(reinterpret_cast<quintptr>(window));
+        QTRY_COMPARE(call(), QJsonArray({u"--reveal-window="_s + folder, tab}));
+        QVERIFY(state.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        state.write("api 3\n"); // even on a virtual page the API level is known
+        state.close();
+        QVERIFY(ws::tessoa::navigate(window, folder.toStdWString(), false));
+        QTRY_COMPARE(call(), QJsonArray({u"--open-window="_s + folder, tab}));
+        QVERIFY(!ws::tessoa::navigate(window, folder.toStdWString(), false, ws::tessoa::Target::Picker));
         QVERIFY(child.waitForFinished(5000));
         QCOMPARE(child.exitCode(), 0);
+        QVERIFY(ws::tessoa::launch(executable.toStdWString(), folder.toStdWString(), false));
+        QTRY_COMPARE(call(), QJsonArray({u"--open-window="_s + folder}));
+    }
+
+    void tessoaTabRows()
+    {
+        const auto result = ws::tessoa::parseTabs(u"api 3\ntab 1 v D:\\Other pane\ntab 2 b C:\\Background\n"
+            "tab 3 c relative\ntab x c C:\\bad\ntab 5 ? C:\\bad\ntab 6 c C:\\bad\r\n"_s);
+        QCOMPARE(result.api, 3);
+        QCOMPARE(result.tabs.size(), 2u);
+        QCOMPARE(result.tabs.front().state, u'v'); // no invented current folder
+        QCOMPARE(result.tabs.front().path, u"D:\\Other pane"_s);
+        QCOMPARE(ws::tessoa::parseTabs(u"api 2\n"_s).api, 2);
+        QCOMPARE(ws::tessoa::parseTabs(u"api 3broken\n"_s).api, 0);
+        QCOMPARE(ws::tessoa::parseTabs(u"tab 7 c C:\\stale\n"_s).api, 0);
     }
 
     // Rustyfiles (GitHub #549): its main window known, its popups not; what its
@@ -2338,6 +2380,11 @@ int main(int argc, char** argv)
         return xyplorerFixture(args[2], args[3]);
     if (args.size() == 4 && args[1] == u"--tessoa-fixture")
         return tessoaFixture(args[2], args[3]);
+    if (args.size() >= 2 && (args[1].startsWith(u"--reveal-window=") || args[1].startsWith(u"--open-window="))) {
+        QFile file(QDir(QCoreApplication::applicationDirPath()).filePath(u"tessoa-call.json"_s));
+        return file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(QJsonArray::fromStringList(args.mid(1))).toJson()) > 0
+            ? 0 : 1;
+    }
     if (args.size() == 4 && args[1] == u"--rustyfiles-fixture")
         return rustyfilesFixture(args[2], args[3]);
     // When invoked as the copied rustyfiles.exe by openFolder/reveal tests, record the received args and exit.
