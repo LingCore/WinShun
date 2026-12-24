@@ -7370,6 +7370,18 @@
         <translation>Избранное</translation>
     </message>
     <message>
+        <source>托盘运行中</source>
+        <translation>В трее</translation>
+    </message>
+    <message>
+        <source>%1，托盘运行中</source>
+        <translation>%1, в трее</translation>
+    </message>
+    <message>
+        <source>新开一个</source>
+        <translation>Открыть ещё</translation>
+    </message>
+    <message>
         <source>打开过</source>
         <translation>Открывался</translation>
     </message>
@@ -20768,6 +20780,14 @@
     <message>
         <source>切换到窗口</source>
         <translation>Переключиться на окно</translation>
+    </message>
+    <message>
+        <source>唤起窗口</source>
+        <translation>Показать окно</translation>
+    </message>
+    <message>
+        <source>新开一个</source>
+        <translation>Открыть ещё</translation>
     </message>
     <message>
         <source>复制窗口标题</source>

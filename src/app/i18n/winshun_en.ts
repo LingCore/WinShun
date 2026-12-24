@@ -7356,6 +7356,18 @@ Send suggestions and problems on our website</translation>
         <translation>Favorite</translation>
     </message>
     <message>
+        <source>托盘运行中</source>
+        <translation>In tray</translation>
+    </message>
+    <message>
+        <source>%1，托盘运行中</source>
+        <translation>%1, in tray</translation>
+    </message>
+    <message>
+        <source>新开一个</source>
+        <translation>New instance</translation>
+    </message>
+    <message>
         <source>打开过</source>
         <translation>Opened before</translation>
     </message>
@@ -20632,6 +20644,14 @@ Run it with normal rights to preview this file</translation>
     <message>
         <source>切换到窗口</source>
         <translation>Switch to window</translation>
+    </message>
+    <message>
+        <source>唤起窗口</source>
+        <translation>Show window</translation>
+    </message>
+    <message>
+        <source>新开一个</source>
+        <translation>New instance</translation>
     </message>
     <message>
         <source>复制窗口标题</source>

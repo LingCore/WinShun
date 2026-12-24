@@ -73,6 +73,7 @@ Item {
     required property bool offline // on a network share that cannot be reached now: dimmed, tagged
     required property bool plugin // a plugin's row
     required property bool windowResult
+    required property bool trayResult // running in tray with a hidden main window (GitHub #859)
     required property string source // ... the plugin's name
     required property string partOfSpeech
     required property string presentation
@@ -103,9 +104,18 @@ Item {
     required property bool empty // a folder with nothing in it, a file of 0 bytes: tagged, not to be gone into for nothing (GitHub #391)
     readonly property string emptyTag: !empty ? "" : isDir ? qsTr("空文件夹") : qsTr("空文件")
     required property bool opened // opened from this list already, the same words searched for: tagged
-    // What is said right after the name: both, if both are so. 打开过, not 已打开 (GitHub #674): it
-    // says the file was opened from this list, never that it is open now (a window's row says that).
-    readonly property string nameTag: !opened ? emptyTag : emptyTag.length > 0 ? qsTr("打开过 · %1").arg(emptyTag) : qsTr("打开过")
+    // What is said right after the name: tray status, opened, empty (GitHub #391, #674, #859).
+    readonly property string trayTag: trayResult ? qsTr("托盘运行中") : ""
+    readonly property string nameTag: {
+        const parts = []
+        if (trayTag.length > 0)
+            parts.push(trayTag)
+        if (opened)
+            parts.push(qsTr("打开过"))
+        if (emptyTag.length > 0)
+            parts.push(emptyTag)
+        return parts.join(" · ")
+    }
     required property string switchId // a system switch's row (SearchResult::switchId)
     required property int switchOn // -1 not known, 0 off, 1 on, 2 mixed
     required property int switchLevel // the volume, 0–100; -1 not known, or another switch
@@ -194,7 +204,8 @@ Item {
     // For screen readers: its name and folder; pressed, it opens, as a
     // double click (a click only selects with Launcher.doubleClickToOpen).
     Accessible.role: Accessible.ListItem
-    Accessible.name: row.partOfSpeech.length > 0 ? row.partOfSpeech + " " + row.name : row.name
+    Accessible.name: row.partOfSpeech.length > 0 ? row.partOfSpeech + " " + row.name
+                   : row.trayResult ? qsTr("%1，托盘运行中").arg(row.name) : row.name
     Accessible.description: row.folder
     Accessible.selected: row.current || row.selected
     Accessible.onPressAction: {
@@ -520,9 +531,8 @@ Item {
                 Accessible.ignored: true
             }
 
-            // 空文件夹 / 空文件 right after the name, where the eye reads, and
-            // on the selected row too, whose buttons take the right (GitHub #391).
-            // 打开过 likewise (nameTag).
+            // 托盘运行中 / 打开过 / 空文件夹 right after the name, where the eye reads,
+            // and on the selected row too, whose buttons take the right (GitHub #391, #859).
             Rectangle {
                 id: emptyChip
                 objectName: "emptyTag"
@@ -530,18 +540,29 @@ Item {
                 anchors.left: title.right
                 anchors.leftMargin: 8
                 y: row.onPixel((nameLine.height - height) / 2)
-                width: Math.ceil(emptyText.implicitWidth) + 12
+                readonly property real dotLead: row.trayResult ? 10 : 0
+                width: Math.ceil(emptyText.implicitWidth) + 12 + dotLead
                 height: row.upToPixel(emptyText.implicitHeight) + 2
                 radius: Theme.pillRadius(height)
                 color: Theme.tagFill
 
+                Rectangle {
+                    visible: row.trayResult
+                    x: 6
+                    y: row.onPixel((emptyChip.height - height) / 2)
+                    width: 6
+                    height: 6
+                    radius: Theme.pillRadius(width)
+                    color: Theme.success
+                }
+
                 Text {
                     id: emptyText
-                    x: 6
+                    x: 6 + emptyChip.dotLead
                     y: row.onPixel((emptyChip.height - height) / 2)
                     text: row.nameTag
                     textFormat: Text.PlainText
-                    color: Theme.subtext
+                    color: row.trayResult ? Theme.text : Theme.subtext
                     font.pixelSize: row.compact ? 12 : Theme.uiCaption
                     font.preferTypoLineMetrics: true
                 }

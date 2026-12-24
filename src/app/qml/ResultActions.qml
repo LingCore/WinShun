@@ -35,7 +35,7 @@ Item {
     // was laid out in its new place and no longer drawn there (seen in
     // --shortcut-panel's row-buttons-chosen.png).
     readonly property var sequence: {
-        const all = [switchPageAction]
+        const all = [switchPageAction, launchNewAction]
         for (const id of order) {
             const button = buttons[id]
             if (button && all.indexOf(button) < 0)
@@ -71,6 +71,7 @@ Item {
     readonly property bool small: host !== null && host.dense // 密集 rows: the smaller buttons (RowAction.small)
     readonly property int count: actions.visibleChildren.length
     readonly property RowAction hovered: switchPageAction.tipWanted ? switchPageAction
+                                       : launchNewAction.tipWanted ? launchNewAction
                                        : adminAction.tipWanted ? adminAction
                                        : revealAction.tipWanted ? revealAction
                                        : terminalAction.tipWanted ? terminalAction
@@ -154,6 +155,20 @@ Item {
             tip: qsTranslate("ResultRow", "打开设置")
             tipShortcut: "Ctrl+Enter"
             onClicked: bar.host.actionRequested(bar.host.index, Launcher.Reveal)
+        }
+        RowAction {
+            id: launchNewAction
+            x: bar.leftOf(launchNewAction)
+            objectName: "launchNewAction"
+            dpr: bar.dpr
+            shared: true
+            small: bar.small
+            keyLetter: bar.letterOf(launchNewAction)
+            visible: bar.host !== null && bar.host.trayResult && !bar.host.switchReady
+            glyph: "\uE8A7" // OpenInNewWindow: arrow-square-out
+            tip: qsTranslate("ResultRow", "新开一个")
+            tipShortcut: "Shift+Enter"
+            onClicked: bar.host.actionRequested(bar.host.index, Launcher.Alternate)
         }
         RowAction {
             id: adminAction

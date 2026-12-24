@@ -2096,8 +2096,11 @@ private:
     std::atomic<bool> m_trayScanning {false};
     std::jthread m_trayWorker;
     std::vector<tray::TrayApp> trayAppsNow(const std::shared_ptr<const AppList>& apps) const;
+    QSet<QString> trayHiddenWindowPaths(const std::shared_ptr<const AppList>& apps) const;
     bool showTrayWindow(const SearchResult& app) const; // the window it hid, as its tray icon would show it
     void scanTrayAsync(const std::shared_ptr<const AppList>& apps, const SearchResults& windows);
+    void refreshTrayApps();
+    void applyTrayMarks();
     void runningTicked();
     bool m_appsLeft = false; // 程序 was left because its tab went for a while (the panel, a dialog's bar)
     void showApps(); // search() in 程序

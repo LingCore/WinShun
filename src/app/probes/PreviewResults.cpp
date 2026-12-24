@@ -127,6 +127,142 @@ namespace {
 // apps: the tab last among the scopes and gone with the setting, the grid in
 // place of the rows, the strip's three choices, words typed matched as 全部
 // matches apps, the star, and the keys along the tiles.
+// --tray-app-row: 全部 search row for a tray-resident app with a hidden main
+// window (GitHub #859): single row with inline pill, New Instance button,
+// Enter/Shift+Enter footer hints and context menu; tray-only helper stays plain.
+bool checkTrayAppRow(QQmlEngine* qmlEngine, const QDir& output, int width)
+{
+    keepWindowsUnseen();
+    bool ok = true;
+    const auto check = [&](bool condition, const QString& reason) {
+        ok = condition && ok;
+        if (!condition)
+            qWarning().noquote() << u"tray app row: "_s + reason;
+    };
+    QTemporaryDir temporary;
+    IndexService::Options options;
+    options.content.enabled = false;
+    IndexService index(temporary.path(), options);
+    AppCatalog apps;
+    AppInfo wechat;
+    wechat.name = u"微信"_s;
+    wechat.id = u"Weixin"_s;
+    wechat.target = u"D:\\SoftInstall\\Weixin\\Weixin.exe"_s;
+    wechat.kind = AppKind::Desktop;
+    wechat.elevatable = true;
+    wechat.prepare();
+    AppInfo helper;
+    helper.name = u"Google Chrome"_s;
+    helper.id = u"Chrome"_s;
+    helper.target = u"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"_s;
+    helper.kind = AppKind::Desktop;
+    helper.elevatable = true;
+    helper.prepare();
+    apps.setApps(std::make_shared<const AppList>(AppList {wechat, helper}));
+    SystemCatalog places;
+    places.setPlaces(std::make_shared<const PlaceList>());
+    History history(temporary.filePath(u"history.tsv"_s));
+    Favorites favorites(temporary.filePath(u"favorites.json"_s));
+    SearchEngine search(&index, &apps, &places);
+    const QString stateFile = temporary.filePath(u"state.ini"_s);
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    launcher.setFavorites(&favorites);
+    launcher.setSwitches(nullptr, stateFile);
+    launcher.setSearchWindows(true);
+    launcher.setTrayPrograms([](const AppList& list, const SearchResults&) {
+        std::vector<tray::TrayApp> found;
+        for (std::size_t i = 0; i < list.size(); ++i) {
+            const QString target = list[i].target.toLower();
+            if (target.endsWith(u"\\weixin.exe"_s) || list[i].id == u"Weixin"_s)
+                found.push_back({i, {target}, true});
+            else if (target.endsWith(u"\\chrome.exe"_s) || list[i].id == u"Chrome"_s)
+                found.push_back({i, {target}, false});
+        }
+        return found;
+    });
+    ClipStore store(temporary.filePath(u"clipboard"_s));
+    check(store.open(QDateTime::currentMSecsSinceEpoch()), u"could not open isolated history"_s);
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(stateFile, u"Launcher"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(qmlEngine, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) {
+        qWarning().noquote() << component.errorString();
+        return false;
+    }
+    window->create();
+    if (width > 0)
+        window->setWidth(width);
+    launcher.setWindow(window);
+    window->show();
+    // Do not call handleShown(false) which triggers m_apps->refresh() and replaces
+    // our isolated AppCatalog with this PC's Start Menu; trigger search + tray scan directly.
+    launcher.setQuery(u"wx"_s);
+    const auto waitFor = [&](const std::function<bool()>& done, int limit = 5000) {
+        QElapsedTimer waited;
+        waited.start();
+        while (!done() && waited.elapsed() < limit)
+            pump(20);
+        settle(window, 2);
+        return done();
+    };
+    waitFor([&] {
+        return launcher.results()->count() > 0
+            && launcher.results()->data(launcher.results()->index(0), ResultModel::TrayResultRole).toBool();
+    });
+    settle(window, 4);
+
+    check(launcher.results()->count() == 1, u"single WeChat row (no duplicate): "_s + QString::number(launcher.results()->count()));
+    const QModelIndex first = launcher.results()->index(0);
+    check(launcher.results()->data(first, ResultModel::TrayResultRole).toBool(), u"WeChat row is marked inTray"_s);
+    launcher.chooseRow(0);
+    settle(window, 4);
+
+    const QVariantMap hints = launcher.keyHints();
+    check(hints.value(u"enter"_s).toString() == Launcher::tr("唤起窗口"), u"footer Enter hint says 唤起窗口: "_s + hints.value(u"enter"_s).toString());
+    check(hints.value(u"secondKeys"_s).toString() == u"Shift+Enter"_s, u"footer secondKeys is Shift+Enter"_s);
+    check(hints.value(u"second"_s).toString() == Launcher::tr("新开一个"), u"footer second hint says 新开一个: "_s + hints.value(u"second"_s).toString());
+
+    const QVariantList menu = launcher.menuItems(0);
+    check(menu.size() >= 2
+            && menu[0].toMap().value(u"text"_s).toString() == Launcher::tr("唤起窗口")
+            && menu[1].toMap().value(u"text"_s).toString() == Launcher::tr("新开一个")
+            && menu[1].toMap().value(u"shortcut"_s).toString() == u"Shift+Enter"_s,
+        u"context menu offers 唤起窗口 + 新开一个"_s);
+
+    auto* row0 = visualNamed(window->contentItem(), u"resultRow-0"_s);
+    auto* tag = row0 ? visualNamed(row0, u"emptyTag"_s) : nullptr;
+    auto* launchBtn = row0 ? visualNamed(row0, u"launchNewAction"_s) : nullptr;
+    check(tag && tag->isVisible(), u"tray pill tag is visible"_s);
+    check(launchBtn && launchBtn->isVisible(), u"inline launch-new button is visible"_s);
+    if (tag && launchBtn) {
+        const QRectF tagRect(tag->mapToScene(QPointF(0, 0)), QSizeF(tag->width(), tag->height()));
+        const QRectF btnRect(launchBtn->mapToScene(QPointF(0, 0)), QSizeF(launchBtn->width(), launchBtn->height()));
+        check(!tagRect.intersects(btnRect), u"tray pill and inline button do not overlap"_s);
+    }
+    check(saveGrab(window, output.filePath(u"tray-app-row.png"_s)), u"render tray-app-row"_s);
+
+    // Tray-only helper without a hidden main window (Chrome background mode) must stay untouched.
+    launcher.setQuery(u"chrome"_s);
+    waitFor([&] {
+        return launcher.results()->count() > 0
+            && launcher.results()->data(launcher.results()->index(0), ResultModel::NameRole).toString() == u"Google Chrome"_s;
+    });
+    settle(window, 4);
+    check(!launcher.results()->data(launcher.results()->index(0), ResultModel::TrayResultRole).toBool(),
+        u"tray-only helper without hidden main window is NOT marked inTray"_s);
+    check(launcher.keyHints().value(u"enter"_s).toString() == Launcher::tr("打开"),
+        u"tray-only helper keeps Enter=打开"_s);
+
+    window->hide();
+    return ok;
+}
+
 bool checkAppsGrid(QQmlEngine* qmlEngine, const QDir& output)
 {
     keepWindowsUnseen(); // its Placement brings it onto the screen, under the PC's own pointer
@@ -2328,6 +2464,8 @@ int runResults(const QStringList& args)
         return checkApproximateNote(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--apps-grid"_s))
         return checkAppsGrid(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--tray-app-row"_s))
+        return checkTrayAppRow(&engine, out, valueAfter(args, u"--width").toInt()) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--icon-stand-in"_s))
         return checkIconStandIn(&engine, out) ? 0 : 4; // the held lookup is named in the log, as it should be
     if (args.contains(u"--home-apps"_s))

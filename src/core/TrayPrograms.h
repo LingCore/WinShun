@@ -75,6 +75,11 @@ Registered registered();
 struct TrayApp {
     std::size_t app = 0;
     QStringList programs;
+    // True when a running process of this app owns a hidden main window
+    // (including Qt 5/6 hidden windows such as WeChat 4.x's Qt51514QWindowIcon),
+    // distinguishing apps closed to the tray from background tray-only helpers
+    // like Chrome background mode or OneDrive (GitHub #859).
+    bool hasHiddenMainWindow = false;
 
     friend bool operator==(const TrayApp&, const TrayApp&) = default;
 };
@@ -108,6 +113,10 @@ bool isQtWindowClass(const QString& className);
 // Whether an Explorer notification-area button's tooltip (`iconName`) belongs
 // to one of `candidates` (app display name or executable stem).
 bool trayIconNameMatches(const QString& iconName, const QStringList& candidates);
+
+// Whether `windows` includes a hidden main window (captioned, resizable,
+// non-tool, >= 300x200), including Qt 5/6 hidden windows (GitHub #859).
+bool hasHiddenMainWindow(const std::vector<WindowFacts>& windows);
 
 // The main window a program hid when it went to the tray, among its windows,
 // by index: one that is not shown, has no owner, a caption, a frame to resize

@@ -538,8 +538,9 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
         performPlugin(r, action);
         return;
     }
-    if (action == Alternate)
-        action = Open; // Shift+Enter means something to a plugin's row only
+    const bool trayProgram = r.inTray && r.isProgram() && !r.missing;
+    if (action == Alternate && !trayProgram)
+        action = Open; // Shift+Enter: plugin row's third action, or launch a new instance of a tray app (GitHub #859)
     // A favorite app uninstalled, a place gone with an update of Windows.
     if (r.missing && r.isApp() && (action == Open || action == RunAsAdmin || action == Reveal || action == CopyItem)) {
         flash(tr("“%1” 已不存在；右键可从收藏夹移除").arg(r.name));
@@ -756,6 +757,7 @@ void Launcher::performApp(const SearchResult& app, Action action, bool fromSearc
 {
     switch (action) {
     case Open:
+    case Alternate:
     case RunAsAdmin:
         if (action == RunAsAdmin && !app.elevatable) {
             flash(tr("“%1”不能以管理员身份运行").arg(app.name));
@@ -1305,7 +1307,8 @@ void Launcher::performMany(const SearchResults& items, Action action, const Serv
             } else if (r.isApp()) {
                 if (admin && !r.elevatable)
                     continue;
-                shell::launchApp(r.path, admin, reportFailure(r.name));
+                if (!(r.inTray && !admin && showTrayWindow(r)))
+                    shell::launchApp(r.path, admin, reportFailure(r.name));
             } else {
                 if (!exists(r.path) || (admin && (r.isDir || !shell::canRunAsAdministrator(r.path))))
                     continue;

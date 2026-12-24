@@ -217,6 +217,13 @@ private slots:
             window(0x86C70000, 1320, 1217, false, u"微信"_s, 0x100, false, u"Qt51514QWindowIcon"_s),
         };
         QVERIFY(!tray::hiddenMainWindow(weixinQt));
+        // GitHub #859: hasHiddenMainWindow DOES recognize Qt hidden main windows
+        // (WeChat 4.x closed to tray) so All search can offer Enter-to-wake, while
+        // tray-only helpers (message windows / tool windows / Chrome background) return false.
+        QVERIFY(tray::hasHiddenMainWindow(weixinQt));
+        QVERIFY(tray::hasHiddenMainWindow(nativeApp));
+        QVERIFY(!tray::hasHiddenMainWindow({nativeApp[0], nativeApp[1], nativeApp[3]}));
+        QVERIFY(!tray::hasHiddenMainWindow({}));
 
         // Tray icon tooltip matching for UIA Invoke (#774).
         QVERIFY(tray::trayIconNameMatches(u"微信"_s, {u"微信"_s, u"Weixin"_s}));

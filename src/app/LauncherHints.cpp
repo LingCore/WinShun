@@ -948,12 +948,19 @@ void Launcher::refreshKeyHints()
             tab = tr("调音量");
         }
     } else if (r->isApp()) {
-        enter = adminRemembered(*r) ? tr("以管理员身份运行") : tr("打开"); // GitHub #313: said before Enter is pressed
-        if (!terminalTypedIn(*r).isEmpty())
-            enter = adminRemembered(*r) ? tr("以管理员身份在此文件夹打开") : tr("在此文件夹打开");
-        if (!r->target.isEmpty()) {
-            secondKeys = u"Ctrl+Enter"_s;
-            second = r->isPackagedApp() ? tr("打开安装文件夹") : tr("打开位置");
+        const bool admin = adminRemembered(*r);
+        if (r->inTray && !admin) {
+            enter = tr("唤起窗口");
+            secondKeys = u"Shift+Enter"_s;
+            second = tr("新开一个");
+        } else {
+            enter = admin ? tr("以管理员身份运行") : tr("打开"); // GitHub #313: said before Enter is pressed
+            if (!terminalTypedIn(*r).isEmpty())
+                enter = admin ? tr("以管理员身份在此文件夹打开") : tr("在此文件夹打开");
+            if (!r->target.isEmpty()) {
+                secondKeys = u"Ctrl+Enter"_s;
+                second = r->isPackagedApp() ? tr("打开安装文件夹") : tr("打开位置");
+            }
         }
     } else {
         enter = r->isDir ? tr("打开文件夹") : adminRemembered(*r) ? tr("以管理员身份运行") : tr("打开");

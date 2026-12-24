@@ -577,6 +577,7 @@ void Launcher::search(bool more)
     request.web = m_web;
     request.apps = m_searchApps;
     if (m_searchApps && m_searchWindows && !m_folderSearch && !typedKeyword(m_web, m_query)) {
+        refreshTrayApps();
         request.openWindows = [query = request.text, regex = regexTerms(), apps = m_apps ? m_apps->apps() : nullptr] {
             return windowsearch::matching(windowsearch::snapshot(), query, regex, apps.get());
         };
@@ -694,6 +695,15 @@ void Launcher::showRows(SearchResults rows, QStringList highlights, QStringList 
         for (SearchResult& r : rows) {
             if (adminRemembered(r))
                 r.runAsAdmin = true; // the row says so (管理员)
+        }
+    }
+    if (m_scope != Apps && m_searchApps && m_searchWindows && m_apps) {
+        const QSet<QString> inTray = trayHiddenWindowPaths(m_apps->apps());
+        if (!inTray.isEmpty()) {
+            for (SearchResult& r : rows) {
+                if (r.isProgram() && !r.missing && !r.runAsAdmin && inTray.contains(r.path))
+                    r.inTray = true;
+            }
         }
     }
     // Nothing typed in 全部, the favorites as tiles: their rows first (over

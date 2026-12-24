@@ -163,6 +163,7 @@ public:
     Q_INVOKABLE qreal widestText(const QString& column, const QFont& font, int maxRows = 5000) const;
 
     void assign(SearchResults items, QStringList highlights, QStringList fuzzyHighlights = {}); // changes only the rows that differ
+    bool setInTray(const QSet<QString>& paths); // updates inTray on program rows in place; true if any changed
     void update(int row, const SearchResult& item);
     void append(const SearchResults& items);
     void insert(int row, const SearchResult& item);

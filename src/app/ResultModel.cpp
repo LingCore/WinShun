@@ -1103,6 +1103,23 @@ void ResultModel::assign(SearchResults items, QStringList highlights, QStringLis
     findElsewhere();
 }
 
+bool ResultModel::setInTray(const QSet<QString>& paths)
+{
+    bool changed = false;
+    for (int i = 0; i < count(); ++i) {
+        SearchResult& r = m_items[i];
+        if (!r.isProgram())
+            continue;
+        const bool want = !r.missing && !r.runAsAdmin && paths.contains(r.path);
+        if (r.inTray == want)
+            continue;
+        r.inTray = want;
+        emit dataChanged(index(i), index(i), {TrayResultRole});
+        changed = true;
+    }
+    return changed;
+}
+
 void ResultModel::update(int row, const SearchResult& item)
 {
     if (row < 0 || row >= count() || m_items[row] == item)

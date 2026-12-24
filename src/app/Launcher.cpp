@@ -479,8 +479,10 @@ Launcher::Launcher(IndexService* index, AppCatalog* apps, SystemCatalog* places,
     });
     connect(m_apps, &AppCatalog::changed, this, [this] {
         // Apps installed or removed (or the first list arrived): 全部 shows them.
-        if (m_window && m_window->isVisible() && (m_scope == All || m_scope == Apps))
+        if (m_window && m_window->isVisible() && (m_scope == All || m_scope == Apps)) {
+            refreshTrayApps();
             searchFor("the apps changed");
+        }
         refreshFrequentApps(); // one whose program was deleted goes from the row too (#207)
         refreshStatus();
     });
@@ -610,10 +612,15 @@ void Launcher::setSearchWindows(bool on)
     if (on == m_searchWindows)
         return;
     m_searchWindows = on;
-    if (m_window && m_window->isVisible())
+    if (m_window && m_window->isVisible()) {
+        if (on)
+            refreshTrayApps();
+        else
+            applyTrayMarks();
         search();
-    else
+    } else {
         m_shownStale = true;
+    }
 }
 
 void Launcher::setSearchKinds(bool apps, bool places)
@@ -1413,6 +1420,8 @@ void Launcher::handleShown(bool deferBackgroundWork)
     m_deferredSearchRefresh = deferSearch;
     if (!deferSearch)
         search(); // new query, changed settings, or updated recent history
+    if (!deferBackgroundWork)
+        refreshTrayApps();
     emit historyChanged(); // things were opened since
     refreshFrequentApps(!deferBackgroundWork);
     if (!deferSearch)
@@ -1426,6 +1435,7 @@ void Launcher::handleBroughtForward()
         handleShown();
         return;
     }
+    refreshTrayApps();
     m_queryHistory.resetNavigation();
     emit broughtForward();
 }
@@ -1437,6 +1447,7 @@ void Launcher::finishShownRefresh()
         m_deferredSearchRefresh = false;
         return;
     }
+    refreshTrayApps();
     if (std::exchange(m_deferredCatalogRefresh, false)) {
         m_apps->refresh();
         m_places->refresh();
