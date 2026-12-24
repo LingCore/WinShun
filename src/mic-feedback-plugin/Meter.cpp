@@ -7,7 +7,7 @@ namespace micfeedback {
 
 namespace {
 
-constexpr std::uint64_t kBarShiftIntervalMs = 34; // ~30 scrolling bar updates/sec
+constexpr std::uint64_t kBarShiftIntervalMs = 30; // ~33 scrolling bar updates/sec
 constexpr float kMinLinear = 1e-6f;
 constexpr float kCeilingDb = -6.0f;
 
@@ -34,6 +34,15 @@ float previewWave(std::uint64_t elapsedMs, std::size_t index) noexcept
 }
 
 } // namespace
+
+PluginMode parsePluginMode(const std::string& value) noexcept
+{
+    if (value == "detect")
+        return PluginMode::Detect;
+    if (value == "dictate")
+        return PluginMode::Dictate;
+    return PluginMode::Both;
+}
 
 DisplayMode parseDisplayMode(const std::string& value) noexcept
 {
@@ -62,6 +71,146 @@ DeviceRole parseDeviceRole(const std::string& value) noexcept
 MonitorMode parseMonitorMode(const std::string& value) noexcept
 {
     return value == "active" ? MonitorMode::Active : MonitorMode::Primary;
+}
+
+TriggerKey parseTriggerKey(const std::string& value) noexcept
+{
+    if (value == "off" || value == "none")
+        return TriggerKey::None;
+    if (value == "lalt")
+        return TriggerKey::LeftAlt;
+    if (value == "rctrl")
+        return TriggerKey::RightCtrl;
+    if (value == "capslock")
+        return TriggerKey::CapsLock;
+    if (value == "f2")
+        return TriggerKey::F2;
+    if (value == "f9")
+        return TriggerKey::F9;
+    if (value == "pause")
+        return TriggerKey::Pause;
+    if (value == "custom")
+        return TriggerKey::CustomHotkey;
+    return TriggerKey::RightAlt;
+}
+
+TriggerKey parseCommandKey(const std::string& value) noexcept
+{
+    if (value == "off" || value == "none")
+        return TriggerKey::None;
+    if (value == "ralt")
+        return TriggerKey::RightAlt;
+    if (value == "lalt")
+        return TriggerKey::LeftAlt;
+    if (value == "capslock")
+        return TriggerKey::CapsLock;
+    if (value == "f2")
+        return TriggerKey::F2;
+    if (value == "f9")
+        return TriggerKey::F9;
+    if (value == "pause")
+        return TriggerKey::Pause;
+    if (value == "custom")
+        return TriggerKey::CustomHotkey;
+    return TriggerKey::RightCtrl;
+}
+
+AsrProvider parseAsrProvider(const std::string& value) noexcept
+{
+    if (value == "siliconflow")
+        return AsrProvider::SiliconFlow;
+    if (value == "groq")
+        return AsrProvider::Groq;
+    if (value == "zhipu")
+        return AsrProvider::Zhipu;
+    if (value == "openai")
+        return AsrProvider::OpenAi;
+    return AsrProvider::Local;
+}
+
+LocalModelChoice parseLocalModelChoice(const std::string& value) noexcept
+{
+    if (value == "qwen3-asr-0.6b-gpu")
+        return LocalModelChoice::Qwen3Asr06BGpu;
+    if (value == "qwen3-asr-1.7b-gpu")
+        return LocalModelChoice::Qwen3Asr17BGpu;
+    if (value == "qwen3-asr-0.6b")
+        return LocalModelChoice::Qwen3Asr06B;
+    if (value == "sensevoice-small")
+        return LocalModelChoice::SenseVoiceSmall;
+    if (value == "parakeet-tdt-0.6b")
+        return LocalModelChoice::ParakeetTdt06B;
+    if (value == "whisper-turbo")
+        return LocalModelChoice::WhisperTurbo;
+    return LocalModelChoice::Auto;
+}
+
+bool isGpuLocalModel(LocalModelId id) noexcept
+{
+    return id == LocalModelId::Qwen3Asr06BGpu || id == LocalModelId::Qwen3Asr17BGpu;
+}
+
+LocalModelId resolveLocalModel(LocalModelChoice choice, const std::string& asrLanguage,
+    const std::string& uiLocale, bool hasDedicatedGpu) noexcept
+{
+    switch (choice) {
+    case LocalModelChoice::Qwen3Asr06BGpu:
+        return LocalModelId::Qwen3Asr06BGpu;
+    case LocalModelChoice::Qwen3Asr17BGpu:
+        return LocalModelId::Qwen3Asr17BGpu;
+    case LocalModelChoice::Qwen3Asr06B:
+        return LocalModelId::Qwen3Asr06B;
+    case LocalModelChoice::SenseVoiceSmall:
+        return LocalModelId::SenseVoiceSmall;
+    case LocalModelChoice::ParakeetTdt06B:
+        return LocalModelId::ParakeetTdt06B;
+    case LocalModelChoice::WhisperTurbo:
+        return LocalModelId::WhisperTurbo;
+    case LocalModelChoice::Auto:
+        break;
+    }
+
+    const LocalModelId qwenDefault = hasDedicatedGpu ? LocalModelId::Qwen3Asr06BGpu : LocalModelId::Qwen3Asr06B;
+
+    // Explicit recognition language takes precedence over UI locale.
+    if (asrLanguage == "en")
+        return LocalModelId::ParakeetTdt06B;
+    if (asrLanguage == "ru" || asrLanguage == "other")
+        return LocalModelId::WhisperTurbo;
+    if (asrLanguage == "zh" || asrLanguage == "yue" || asrLanguage == "ja" || asrLanguage == "ko")
+        return qwenDefault;
+
+    // Recognition language is "auto": recommend by WinShun UI locale.
+    if (uiLocale == "en")
+        return LocalModelId::ParakeetTdt06B;
+    if (uiLocale == "ru")
+        return LocalModelId::WhisperTurbo;
+    return qwenDefault;
+}
+
+PolishMode parsePolishMode(const std::string& value) noexcept
+{
+    if (value == "local")
+        return PolishMode::Local;
+    if (value == "cloud")
+        return PolishMode::Cloud;
+    return PolishMode::Off;
+}
+
+PolishStyle parsePolishStyle(const std::string& value) noexcept
+{
+    if (value == "formal")
+        return PolishStyle::Formal;
+    if (value == "translate_en")
+        return PolishStyle::TranslateEn;
+    if (value == "custom")
+        return PolishStyle::Custom;
+    return PolishStyle::Clean;
+}
+
+InjectMethod parseInjectMethod(const std::string& value) noexcept
+{
+    return value == "type" ? InjectMethod::UnicodeType : InjectMethod::SmartPaste;
 }
 
 SampleStats measurePcm16(const std::int16_t* samples, std::size_t sampleCount) noexcept
@@ -166,6 +315,16 @@ void WaveformMeter::setAudioStatus(AudioStatus status) noexcept
     }
 }
 
+void WaveformMeter::setVoiceBanner(const VoiceBanner& banner) noexcept
+{
+    m_voice = banner;
+}
+
+void WaveformMeter::clearVoiceBanner() noexcept
+{
+    m_voice = {};
+}
+
 void WaveformMeter::startPreview(std::uint64_t nowMs, std::uint64_t durationMs) noexcept
 {
     m_previewStartMs = nowMs;
@@ -197,7 +356,7 @@ void WaveformMeter::pushSample(SampleStats stats, std::uint64_t nowMs) noexcept
     }
     const float level = normalizeLevel(stats, m_config.sensitivity);
     if (level >= m_smoothedLevel)
-        m_smoothedLevel = m_smoothedLevel * 0.35f + level * 0.65f;
+        m_smoothedLevel = m_smoothedLevel * 0.32f + level * 0.68f;
     else
         m_smoothedLevel = m_smoothedLevel * 0.78f + level * 0.22f;
 
@@ -225,6 +384,9 @@ void WaveformMeter::tick(std::uint64_t nowMs) noexcept
 {
     if (m_previewUntilMs != 0 && nowMs >= m_previewUntilMs)
         m_previewUntilMs = 0;
+
+    if (m_voice.state != VoiceOverlayState::Idle && m_voice.expiresMs != 0 && nowMs >= m_voice.expiresMs)
+        m_voice = {};
 
     if (m_status == AudioStatus::Active) {
         if (m_speaking && nowMs >= m_lastVoiceMs && (nowMs - m_lastVoiceMs) >= kVoiceHoldMs)
@@ -257,6 +419,25 @@ MeterSnapshot WaveformMeter::snapshot(std::uint64_t nowMs) const noexcept
 {
     MeterSnapshot out;
     out.status = m_status;
+    out.bars = m_bars;
+    out.level = m_smoothedLevel;
+    out.speaking = m_status == AudioStatus::Active && m_speaking;
+
+    // Active voice dictation state takes visual priority over detection & preview.
+    if (m_voice.state != VoiceOverlayState::Idle
+        && (m_voice.expiresMs == 0 || nowMs < m_voice.expiresMs)) {
+        out.voiceState = m_voice.state;
+        out.voiceLocked = m_voice.locked;
+        out.voiceCommand = m_voice.isCommand;
+        out.voiceError = m_voice.isError;
+        out.voiceElapsedMs = (m_voice.startedMs != 0 && nowMs >= m_voice.startedMs) ? (nowMs - m_voice.startedMs) : 0;
+        out.voiceText = m_voice.headline;
+        out.visible = true;
+        if (m_voice.state == VoiceOverlayState::Recording)
+            out.speaking = true;
+        return out;
+    }
+
     out.preview = m_previewUntilMs != 0 && nowMs < m_previewUntilMs;
     if (out.preview) {
         const std::uint64_t elapsed = nowMs >= m_previewStartMs ? (nowMs - m_previewStartMs) : 0;
@@ -268,11 +449,8 @@ MeterSnapshot WaveformMeter::snapshot(std::uint64_t nowMs) const noexcept
         return out;
     }
 
-    out.bars = m_bars;
-    out.level = m_smoothedLevel;
-    out.speaking = m_status == AudioStatus::Active && m_speaking;
-
-    if (m_status == AudioStatus::Paused) {
+    if (m_status == AudioStatus::Paused || m_status == AudioStatus::Standby
+        || m_config.mode == PluginMode::Dictate) {
         out.visible = false;
     } else if (m_config.displayMode == DisplayMode::Always) {
         out.visible = true;

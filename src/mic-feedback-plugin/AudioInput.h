@@ -1,7 +1,13 @@
-// Local-only WASAPI microphone level monitor for winshun.mic-feedback.
-// Reads short PCM/float packets solely to compute instantaneous RMS/peak
-// amplitude for visualization, then discards the samples immediately. Never
-// writes audio to disk, never buffers speech, and never accesses the network.
+// Local WASAPI microphone monitor & on-demand 16 kHz voice capture for
+// winshun.mic-feedback.
+//
+// Privacy & resource guarantees:
+// - Always uses AUDCLNT_SHAREMODE_SHARED (never blocks meeting/call apps).
+// - When NOT actively recording (e.g. pure Detect mode or idle in Both mode),
+//   audio packets are reduced solely to instantaneous RMS/peak amplitude and
+//   discarded immediately (zero audio samples buffered).
+// - When `standbyWhenIdle` is enabled (Dictate-only mode), the WASAPI capture
+//   stream is closed whenever idle so Windows clears the mic-in-use indicator.
 #pragma once
 
 #include "Meter.h"
@@ -31,6 +37,11 @@ struct AudioStateInfo {
     HRESULT errorCode = S_OK;
 };
 
+struct RecordedAudio {
+    std::vector<float> pcm16k; // mono float [-1, 1] at 16 kHz
+    int durationMs = 0;
+};
+
 class AudioInput {
 public:
     using LevelCallback = std::function<void(SampleStats, std::uint64_t nowMs)>;
@@ -47,12 +58,27 @@ public:
     void setPaused(bool paused);
     bool paused() const noexcept;
 
+    // When true (Dictate-only mode), closes the WASAPI stream while not
+    // actively recording and opens it on demand the instant startRecording() runs.
+    void setStandbyWhenIdle(bool standby);
+
+    // When true (Both mode), keeps a tiny 250 ms in-memory 16 kHz ring buffer
+    // while monitoring so the first syllable spoken as the trigger key is pressed
+    // is never clipped. Always false in pure Detect mode (zero audio retained).
+    void setPreRollEnabled(bool enabled);
+
     // Selects eConsole (default mic) vs eCommunications (communications mic)
     // when no specific deviceId is pinned.
     void setRole(DeviceRole role);
 
     // Pins a specific Windows capture endpoint ID (empty = follow default by role).
     void setDeviceId(const std::wstring& deviceId);
+
+    // Explicit opt-in 16 kHz mono capture for voice input.
+    void startRecording();
+    RecordedAudio stopRecording();
+    void cancelRecording();
+    bool isRecording() const noexcept;
 
     // Enumerates currently active local capture devices (read-only snapshot).
     std::vector<CaptureDevice> listDevices() const;

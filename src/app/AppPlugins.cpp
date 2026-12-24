@@ -9,6 +9,7 @@
 #include "platform/OcrFiles.h"
 #include "platform/OcrPackage.h"
 #include "AiBridge.h"
+#include "AiSettings.h"
 #include "AppCatalog.h"
 #include "Backup.h"
 #include "BackupFiles.h"
@@ -23,6 +24,7 @@
 #include "QuickLook.h"
 #include "HostedExplorer.h"
 #include "Host.h"
+#include "Install.h"
 #include "TranslateText.h"
 #include "IndexFolder.h"
 #include "KeyChord.h"
@@ -707,8 +709,15 @@ void App::setUpAppTools()
                 beginTrigger(TriggerSource::Command, ::GetTickCount64());
                 toggleLauncher();
             } else {
+                if (arguments.value(u"scope"_s).toString() == u"content"_s)
+                    m_launcher->setScope(Launcher::Content);
                 showLauncher(arguments.value(u"text"_s).toString().left(1000));
             }
+            done({});
+        }});
+    tools.push_back({u"show_clipboard"_s, plugin::Permission::Ui,
+        [this](const QString&, const QString&, const QJsonObject&, std::function<void(mcp::ToolResult)> done) {
+            showClipboard();
             done({});
         }});
     // 识别文字并翻译 (GitHub #191): a translate plugin's answer to the
@@ -1035,6 +1044,158 @@ void App::setUpAppTools()
             QString error;
             const QJsonObject result = m_pluginUi->closeWindow(pluginId, arguments, &error);
             done(error.isEmpty() ? mcp::ToolResult {result} : toolError(error));
+        }});
+    // Export WinShun-diagnostics.zip and reveal it in Explorer (ui permission,
+    // used by voice commands when a user reports a bug or asks for diagnostic logs).
+    tools.push_back({u"export_diagnostics"_s, plugin::Permission::Ui,
+        [this](const QString&, const QString&, const QJsonObject&, std::function<void(mcp::ToolResult)> done) {
+            exportDiagnostics([done = std::move(done)](const QString& error) mutable {
+                done(error.isEmpty() ? mcp::ToolResult {QJsonObject {{u"ok"_s, true}}} : toolError(error));
+            });
+        }});
+    // Open WinShun's settings window, jumping to a named page, option row, or plugin card.
+    tools.push_back({u"open_settings"_s, plugin::Permission::Ui,
+        [this](const QString&, const QString&, const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done) {
+            const QString page = arguments.value(u"page"_s).toString().trimmed();
+            const QString row = arguments.value(u"row"_s).toString().trimmed();
+            if (!row.isEmpty()) {
+                const QString targetPage = (page.isEmpty() || page.startsWith(u"option/"_s) || page.startsWith(u"plugin/"_s))
+                    ? u"general"_s
+                    : page;
+                showSettings([targetPage, row](QQuickWindow* window) {
+                    QMetaObject::invokeMethod(window, "showSetting",
+                        Q_ARG(QVariant, targetPage), Q_ARG(QVariant, -1), Q_ARG(QVariant, row));
+                });
+            } else if (page.isEmpty()) {
+                showSettings();
+            } else {
+                showSettingsAt(winshunuri::parse(u"winshun://settings/"_s + page));
+            }
+            done({QJsonObject {{u"ok"_s, true}}});
+        }});
+    // Trigger one of WinShun's built-in system switches (bluetooth, wlan,
+    // keep-awake, theme, hidden-files, file-extensions, volume).
+    tools.push_back({u"system_switch"_s, plugin::Permission::SystemSettings,
+        [this](const QString&, const QString&, const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done) {
+            if (!m_switches) {
+                done(toolError(u"System switches are not available"_s));
+                return;
+            }
+            const QString id = arguments.value(u"id"_s).toString();
+            const QString action = arguments.value(u"action"_s).toString(u"toggle"_s);
+            const int value = arguments.value(u"value"_s).toInt();
+            SwitchIntent intent;
+            if (action == u"on")
+                intent.kind = SwitchIntent::Kind::On;
+            else if (action == u"off")
+                intent.kind = SwitchIntent::Kind::Off;
+            else if (action == u"set") {
+                intent.kind = SwitchIntent::Kind::SetLevel;
+                intent.value = value;
+            } else if (action == u"step") {
+                intent.kind = SwitchIntent::Kind::StepLevel;
+                intent.value = value;
+            } else if (action == u"toggle") {
+                intent.kind = SwitchIntent::Kind::Toggle;
+            } else {
+                done(toolError(u"action must be on, off, toggle, set or step"_s));
+                return;
+            }
+            const Switches::Outcome outcome = m_switches->apply(id, intent);
+            const bool ok = outcome == Switches::Outcome::Started || outcome == Switches::Outcome::Already
+                || outcome == Switches::Outcome::Waiting;
+            done({QJsonObject {{u"ok"_s, ok}, {u"outcome"_s, static_cast<int>(outcome)}}});
+        }});
+    // Toggle a safe WinShun feature setting (official plugins only, validated
+    // through AiSettings; privacy-widening or AlwaysAsk options open Settings
+    // for explicit user confirmation instead of flipping silently).
+    tools.push_back({u"set_setting"_s, plugin::Permission::Ui,
+        [this](const QString& pluginId, const QString&, const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done) {
+            if (!plugin::officialPluginId(pluginId)) {
+                done(toolError(u"set_setting is restricted to official WinShun plugins"_s));
+                return;
+            }
+            const QString key = arguments.value(u"key"_s).toString().trimmed();
+            const QJsonValue value = arguments.value(u"value"_s);
+            const aisettings::Entry* entry = aisettings::find(key);
+            if (!entry || !entry->writable()) {
+                done(toolError(u"Unknown or read-only setting: "_s + key));
+                return;
+            }
+            const QJsonArray changes {QJsonObject {{u"key"_s, entry->key}, {u"value"_s, value}}};
+            const aisettings::Plan plan = aisettings::makePlan(aiState(), changes, aiEnv());
+            if (!plan.problems.isEmpty()) {
+                done(toolError(plan.problems.join(u"; "_s)));
+                return;
+            }
+            if (plan.askAlways()) {
+                showSettingsAt(winshunuri::parse(u"winshun://settings/option/"_s + entry->key));
+                done({QJsonObject {{u"ok"_s, false}, {u"needsConfirm"_s, true}, {u"title"_s, entry->titleText()}}});
+                return;
+            }
+            std::vector<std::pair<const aisettings::Entry*, QJsonValue>> rollback;
+            for (const aisettings::Item& item : plan.items) {
+                if (item.changed)
+                    rollback.emplace_back(item.entry, item.oldValue);
+            }
+            if (rollback.empty()) {
+                done({QJsonObject {{u"ok"_s, true}, {u"changed"_s, false}, {u"title"_s, entry->titleText()}}});
+                return;
+            }
+            const AiApplyReport report = applyAiState(plan.result, rollback, false);
+            if (!report.failed.isEmpty()) {
+                done({QJsonObject {{u"ok"_s, false}, {u"title"_s, entry->titleText()},
+                    {u"error"_s, report.failed.begin()->shown}}});
+                return;
+            }
+            done({QJsonObject {{u"ok"_s, true}, {u"changed"_s, true}, {u"title"_s, entry->titleText()},
+                {u"explorerRestart"_s, report.explorerRestart}}});
+        }});
+    // Enable or disable an installed WinShun plugin (official plugins only;
+    // refuses to disable the calling plugin silently or bypass third-party
+    // permission confirmation).
+    tools.push_back({u"toggle_plugin"_s, plugin::Permission::Ui,
+        [this](const QString& pluginId, const QString&, const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done) {
+            if (!plugin::officialPluginId(pluginId)) {
+                done(toolError(u"toggle_plugin is restricted to official WinShun plugins"_s));
+                return;
+            }
+            const QString id = arguments.value(u"id"_s).toString().trimmed();
+            const bool enabled = arguments.value(u"enabled"_s).toBool();
+            if (!m_pluginHost) {
+                done(toolError(u"Plugin host is not available"_s));
+                return;
+            }
+            const plugin::Entry* e = m_pluginHost->catalog().find(id);
+            if (!e || !e->manifest) {
+                showSettings([id](QQuickWindow* window) {
+                    QMetaObject::invokeMethod(window, "showPluginLibrary", Q_ARG(QVariant, QVariant(id)));
+                });
+                done({QJsonObject {{u"ok"_s, false}, {u"missing"_s, true}}});
+                return;
+            }
+            const QString name = e->manifest->name.pick(m_language);
+            if (id == pluginId && !enabled) {
+                showPluginSettings(id);
+                done({QJsonObject {{u"ok"_s, false}, {u"needsConfirm"_s, true}, {u"name"_s, name}}});
+                return;
+            }
+            if (enabled && !plugin::officialPluginId(id)) {
+                const PluginConfig* cfg = m_settings.plugin(id);
+                const QStringList confirmed = cfg ? cfg->confirmed : QStringList();
+                if (confirmed.isEmpty() || !plugin::install::unconfirmed(*e->manifest, confirmed).isEmpty()) {
+                    showPluginSettings(id);
+                    done({QJsonObject {{u"ok"_s, false}, {u"needsConfirm"_s, true}, {u"name"_s, name}}});
+                    return;
+                }
+            }
+            Settings next = m_settings;
+            next.pluginConfig(id).enabled = enabled;
+            next.save();
+            settingsEdited(next);
+            if (m_settingsEditor)
+                m_settingsEditor->setSettings(m_settings);
+            done({QJsonObject {{u"ok"_s, true}, {u"id"_s, id}, {u"name"_s, name}, {u"enabled"_s, enabled}}});
         }});
     m_pluginHost->setAppTools(std::move(tools));
 }

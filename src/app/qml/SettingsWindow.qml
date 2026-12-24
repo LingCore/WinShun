@@ -1553,10 +1553,15 @@ Window {
         lookUpNow()
         Qt.callLater(() => {
             try {
-                if (settingsSearch.current)
-                    goTo(settingsSearch.current)
-                else
+                if (settingsSearch.current) {
+                    const row = settingsSearch.current
+                    goTo(row)
+                    // When the window was just created/shown, the target page may finish
+                    // laying out its full height on the next frame; re-scroll once there.
+                    scrollAfterFrame = row
+                } else {
                     searchBox.clear()
+                }
             } finally {
                 programmaticSearch = false
             }

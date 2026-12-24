@@ -1,42 +1,398 @@
 {
   "manifest": 1,
   "id": "winshun.mic-feedback",
-  "name": {"zh": "麦克风反馈", "en": "Microphone feedback"},
-  "version": "1.0.0",
+  "name": {"zh": "语音与麦克风", "en": "Voice & Mic"},
+  "version": "2.0.0",
   "description": {
-    "zh": "说话时在屏幕底部实时显示紧凑的本机麦克风波形条，并在左侧显示当前使用该麦克风的程序图标。仅反映本机麦克风信号，不录制、不上传，不代表任何应用已收到或理解语音",
-    "en": "Shows a compact live waveform at the bottom of the screen when local microphone input is detected, with the active app icon when identifiable. Local input only; never records or uploads audio, and does not prove any app received or understood speech"
+    "zh": "现代化麦克风波形检测与全局语音输入：可只用作纯本地麦克风波形检测（不录音、不联网），也可按住快捷键说话或双击免提锁定；内置多模型离线引擎（按语言自动推荐 Qwen3-ASR 0.6B / Parakeet TDT / Whisper Large-v3-Turbo，或选轻量 SenseVoice-Small）及硅基流动/Groq/智谱/OpenAI 云端接口，支持个人热词多音字纠偏、可选 AI 智能润色与语音历史",
+    "en": "Modern local microphone monitor & global voice dictation: use purely for zero-recording live waveform detection, or hold-to-talk / double-tap-lock anywhere with language-recommended offline models (Qwen3-ASR 0.6B, Parakeet TDT 0.6B, Whisper Large-v3-Turbo, or lightweight SenseVoice-Small) or cloud ASR, personal hotwords, optional AI polish, and searchable voice history"
   },
   "author": "LingCore",
   "homepage": "https://github.com/LingCore/WinShun",
   "license": "MIT",
-  "minWinShun": "0.46.0",
+  "minWinShun": "0.49.0",
   "runtime": {
     "mode": "resident",
     "program": "WinShunMicFeedback.exe",
     "start": "eager",
     "sandbox": "normal",
-    "timeoutMs": 1500,
+    "timeoutMs": 3000,
     "idleExitSec": 0,
-    "memoryMB": 64
+    "memoryMB": 16384
   },
-  "permissions": ["ui"],
+  "permissions": ["ui", "elevated", "network", "clipboard:read", "clipboard:write", "winshun:open", "system:settings"],
   "commands": [{
     "id": "mic",
-    "keyword": ["麦", "麦克风", "mic"],
-    "title": {"zh": "麦克风反馈", "en": "Microphone feedback"},
+    "keyword": ["麦", "麦克风", "语音", "mic", "voice"],
+    "title": {"zh": "语音与麦克风", "en": "Voice & Mic"},
     "description": {
-      "zh": "查看本机麦克风输入状态，暂停或恢复监听、切换显示模式、预览底部波形",
-      "en": "Check local microphone input status, pause or resume monitoring, switch display mode, or preview the waveform"
+      "zh": "查看本机麦克风状态、切换仅检测/语音输入模式、搜索最近语音历史、下载或管理离线模型、选麦克风与预览波形",
+      "en": "View mic status, switch detect/dictation modes, search voice history, manage offline model, pick microphone, or preview pill"
     },
     "icon": "ph:waveform",
-    "hint": {"zh": "选一项按 Enter", "en": "Pick an item, Enter"}
+    "hint": {"zh": "直接选操作，或输入关键词搜索语音历史", "en": "Pick an action, or type to search voice history"},
+    "actions": [
+      {"id": "default", "title": {"zh": "执行 / 复制", "en": "Run / Copy"}, "key": "Enter"},
+      {"id": "raw", "title": {"zh": "复制原始转写", "en": "Copy raw transcript"}, "key": "Ctrl+Enter"},
+      {"id": "repolish", "title": {"zh": "AI 重新润色并复制", "en": "Re-polish & copy"}, "key": "Shift+Enter"},
+      {"id": "delete", "title": {"zh": "删除记录", "en": "Delete entry"}}
+    ]
   }],
   "settings": [
     {
+      "key": "mode",
+      "type": "choice",
+      "title": {"zh": "工作模式", "en": "Operating mode"},
+      "hint": {
+        "zh": "“检测 + 语音输入”平时显示麦克风波形，按住触发键即可说话上屏；“仅麦克风检测”严守不录音不联网；“仅语音输入”平时完全释放麦克风、说话时再打开",
+        "en": "Detection + voice input shows live mic waveforms and dictates on trigger; Detection only never buffers audio or touches network; Voice input only releases the mic completely while idle"
+      },
+      "options": [
+        {"value": "both", "title": {"zh": "检测 + 语音输入（推荐）", "en": "Detection + voice input (recommended)"}},
+        {"value": "detect", "title": {"zh": "仅麦克风检测（不录音、不联网）", "en": "Mic detection only (no recording/network)"}},
+        {"value": "dictate", "title": {"zh": "仅语音输入（空闲释放麦克风）", "en": "Voice input only (mic free when idle)"}}
+      ],
+      "default": "both"
+    },
+    {
+      "key": "triggerKey",
+      "type": "choice",
+      "showWhen": {"mode": ["both", "dictate"]},
+      "title": {"zh": "语音输入触发键", "en": "Voice dictation trigger key"},
+      "hint": {
+        "zh": "推荐“右 Alt”或“右 Ctrl”：零全局键盘钩子，长按说话松开上屏，正常组合键（如 Alt+Tab）绝不误触发；选 CapsLock 时短按仍正常切换大小写",
+        "en": "Right Alt or Right Ctrl recommended: zero-hook Raw Input hold-to-talk; normal chords like Alt+Tab never misfire; short CapsLock tap still toggles case"
+      },
+      "options": [
+        {"value": "ralt", "title": {"zh": "右 Alt（推荐：空格右侧，长按说话 / 双击锁定）", "en": "Right Alt (recommended: hold / double-tap lock)"}},
+        {"value": "lalt", "title": {"zh": "左 Alt（空格左侧，长按说话 / 双击锁定，不影响 Alt+Tab）", "en": "Left Alt (hold / double-tap lock; Alt+Tab safe)"}},
+        {"value": "rctrl", "title": {"zh": "右 Ctrl（长按说话 / 双击锁定）", "en": "Right Ctrl (hold / double-tap lock)"}},
+        {"value": "capslock", "title": {"zh": "CapsLock（短按换大小写 / 长按说话）", "en": "CapsLock (short tap toggles case / hold to talk)"}},
+        {"value": "f2", "title": {"zh": "F2（长按说话 / 双击锁定）", "en": "F2 (hold / double-tap lock)"}},
+        {"value": "f9", "title": {"zh": "F9（长按说话 / 双击锁定）", "en": "F9 (hold / double-tap lock)"}},
+        {"value": "pause", "title": {"zh": "Pause 键（长按说话 / 双击锁定）", "en": "Pause (hold / double-tap lock)"}},
+        {"value": "custom", "title": {"zh": "自定义组合快捷键（按一次开始/结束，可穿透管理员窗口）", "en": "Custom shortcut (press to start/stop; works over admin windows)"}}
+      ],
+      "default": "ralt"
+    },
+    {
+      "key": "dictateHotkey",
+      "type": "hotkey",
+      "showWhen": {"triggerKey": ["custom"]},
+      "title": {"zh": "自定义语音输入快捷键", "en": "Custom voice dictation shortcut"},
+      "hint": {"zh": "按一次开始录音，再按一次停止并上屏；录音中按 Esc 取消", "en": "Press once to start recording, again to finish; Esc cancels"},
+      "default": ""
+    },
+    {
+      "key": "commandKey",
+      "type": "choice",
+      "showWhen": {"mode": ["both", "dictate"]},
+      "title": {"zh": "语音控制 Win顺 触发键（智能助手）", "en": "Voice command key (control WinShun & Windows)"},
+      "hint": {
+        "zh": "独立按键专管“语音控电脑”，与语音打字互不冲突：按住即可说「搜合同」「打开微信」「音量调到 50」「深色模式」「截个图」「程序有 bug 帮我导出日志」等，毫秒级响应、零误触发",
+        "en": "Dedicated key for voice commands (never conflicts with dictation): hold and say search files, open apps, set volume, dark mode, screenshot, or export diagnostic logs"
+      },
+      "options": [
+        {"value": "rctrl", "title": {"zh": "右 Ctrl（推荐：与右 Alt 打字互补，按住下指令）", "en": "Right Ctrl (recommended: pairs with Right Alt dictation)"}},
+        {"value": "f9", "title": {"zh": "F9（长按下指令）", "en": "F9 (hold for command)"}},
+        {"value": "f2", "title": {"zh": "F2（长按下指令）", "en": "F2 (hold for command)"}},
+        {"value": "pause", "title": {"zh": "Pause 键（长按下指令）", "en": "Pause (hold for command)"}},
+        {"value": "ralt", "title": {"zh": "右 Alt（长按下指令）", "en": "Right Alt (hold for command)"}},
+        {"value": "lalt", "title": {"zh": "左 Alt（长按下指令）", "en": "Left Alt (hold for command)"}},
+        {"value": "custom", "title": {"zh": "自定义组合快捷键（可穿透管理员窗口）", "en": "Custom shortcut (works over admin windows)"}},
+        {"value": "off", "title": {"zh": "关闭独立指令键（仅用口令前缀或关闭）", "en": "Off (use wake word or disable)"}}
+      ],
+      "default": "rctrl"
+    },
+    {
+      "key": "commandHotkey",
+      "type": "hotkey",
+      "showWhen": {"commandKey": ["custom"]},
+      "title": {"zh": "自定义语音指令快捷键", "en": "Custom voice command shortcut"},
+      "hint": {"zh": "按一次开始说指令，再按一次执行；按 Esc 取消", "en": "Press once to speak a command, again to run; Esc cancels"},
+      "default": ""
+    },
+    {
+      "key": "commandWakeWord",
+      "type": "bool",
+      "showWhen": {"mode": ["both", "dictate"]},
+      "title": {"zh": "打字键支持口令唤醒指令", "en": "Wake-word commands during dictation"},
+      "hint": {"zh": "开启后，即使按的是语音打字键，只要开头喊下方设置的唤醒词（如“小助手，帮我导出日志”），也会直接执行指令；正常说话仍照常打字", "en": "Prefixing dictation with a configured wake word runs a command; normal speech still types as text"},
+      "default": true
+    },
+    {
+      "key": "commandWakeWords",
+      "type": "text",
+      "showWhen": {"mode": ["both", "dictate"]},
+      "title": {"zh": "自定义唤醒词（逗号分隔）", "en": "Custom wake words (comma-separated)"},
+      "hint": {"zh": "默认「小助手 / 嘿助手」（无多音字、识别率高），可改成任何你顺口的名字，如：贾维斯, 小管家；留空则仅用独立指令键", "en": "Defaults to crisp zero-polyphone wake words; replace with any name you prefer (e.g. Jarvis, Assistant)"},
+      "placeholder": {"zh": "小助手, 嘿助手, Hey WinShun", "en": "Hey WinShun, Assistant"},
+      "default": "小助手, 嘿助手, Hey WinShun"
+    },
+    {
+      "key": "commandAiFallback",
+      "type": "bool",
+      "showWhen": {"mode": ["both", "dictate"]},
+      "title": {"zh": "复杂口语指令自动启用 AI 语义理解兜底", "en": "Use configured LLM for free-form voice commands"},
+      "hint": {"zh": "90% 常用指令由内置本地引擎 <1 ms 直接执行；若开启了 AI 润色（本地模型或云端模型），遇到较随意的口语指令时自动让 AI 理解并映射到安全白名单动作", "en": "Built-in local engine executes common commands in <1 ms; falls back to your configured local/cloud LLM for free-form requests (strictly whitelisted safe actions)"},
+      "default": true
+    },
+    {
+      "key": "doubleTapLock",
+      "type": "bool",
+      "showWhen": {"mode": ["both", "dictate"]},
+      "title": {"zh": "支持双击触发键锁定免提录音", "en": "Double-tap trigger key for hands-free lock"},
+      "hint": {"zh": "短句长按说话松开即上屏；长段内容快速连按两下即可松手一直说，再按一下结束（类似 Wispr Flow）", "en": "Hold for quick sentences, or double-tap to stay recording hands-free until pressed again"},
+      "default": true
+    },
+    {
+      "key": "lockedAutoStopSec",
+      "type": "choice",
+      "showWhen": {"mode": ["both", "dictate"]},
+      "title": {"zh": "免提锁定录音结束方式", "en": "Hands-free locked stop behavior"},
+      "hint": {"zh": "选自动停顿判停后，免提锁定时只要说完停顿达到设定秒数就自动识别上屏（未开口前不会误停）", "en": "When set, hands-free locked dictation auto-submits after the chosen silence pause once you start speaking"},
+      "options": [
+        {"value": "0", "title": {"zh": "手动再按一次结束（适合边想边说）", "en": "Manual key press to stop"}},
+        {"value": "2", "title": {"zh": "说完停顿 2 秒自动结束", "en": "Auto-stop after 2 s of silence"}},
+        {"value": "3", "title": {"zh": "说完停顿 3 秒自动结束", "en": "Auto-stop after 3 s of silence"}},
+        {"value": "5", "title": {"zh": "说完停顿 5 秒自动结束", "en": "Auto-stop after 5 s of silence"}}
+      ],
+      "default": "0"
+    },
+    {
+      "key": "soundCue",
+      "type": "bool",
+      "showWhen": {"mode": ["both", "dictate"]},
+      "title": {"zh": "录音开始/结束轻提示音", "en": "Subtle start/stop sound cues"},
+      "default": true
+    },
+    {
+      "key": "asrProvider",
+      "type": "choice",
+      "showWhen": {"mode": ["both", "dictate"]},
+      "title": {"zh": "语音识别引擎", "en": "Speech recognition engine"},
+      "hint": {
+        "zh": "本地离线模式支持多款开源模型并按语言自动推荐（中文推荐 Qwen3-ASR 0.6B、英文推荐 Parakeet TDT、俄语/多语种推荐 Whisper Turbo，亦可选轻量 228 MB 的 SenseVoice-Small）；也可改用云端接口",
+        "en": "Local offline mode auto-recommends the best open model for your language (Qwen3-ASR 0.6B, Parakeet TDT, Whisper Large-v3-Turbo, or lightweight SenseVoice-Small); or use a cloud API"
+      },
+      "options": [
+        {"value": "local", "title": {"zh": "本地离线识别（免费隐私，按语言智能推荐模型）", "en": "Local offline ASR (free & private, language-recommended models)"}},
+        {"value": "siliconflow", "title": {"zh": "硅基流动（免费 SenseVoiceSmall，填密钥即可）", "en": "SiliconFlow (free SenseVoiceSmall, API key)"}},
+        {"value": "groq", "title": {"zh": "Groq（极速 Whisper Large v3 Turbo）", "en": "Groq (ultra-fast Whisper Large v3 Turbo)"}},
+        {"value": "zhipu", "title": {"zh": "智谱 AI（GLM-ASR-2512，支持热词）", "en": "Zhipu AI (GLM-ASR-2512, hotword support)"}},
+        {"value": "openai", "title": {"zh": "OpenAI 兼容自定义接口（含自建本地服务）", "en": "OpenAI-compatible custom endpoint"}}
+      ],
+      "default": "local"
+    },
+    {
+      "key": "localModel",
+      "type": "choice",
+      "showWhen": {"asrProvider": ["local"]},
+      "title": {"zh": "本地离线模型", "en": "Local offline model"},
+      "hint": {
+        "zh": "选「按语言自动推荐」时：有独显（RTX / AMD / Intel）且中文优先自动推荐 Qwen3-ASR 0.6B GPU 版（Vulkan 加速约 0.15–0.25 秒，免装 CUDA，复用本地模型组件）；无独显则推荐 CPU 版；英文推荐 Parakeet TDT，俄语/其他多语种推荐 Whisper Turbo；小体积秒出字可选 SenseVoice-Small",
+        "en": "Auto recommends Qwen3-ASR 0.6B GPU (Vulkan ~0.15-0.25 s on RTX/AMD/Intel, no CUDA install) when a dedicated GPU is present, CPU Qwen3-ASR otherwise, Parakeet TDT for English, and Whisper Turbo for Russian/99 langs"
+      },
+      "options": [
+        {"value": "auto", "title": {"zh": "按语言与显卡自动推荐（推荐）", "en": "Auto-recommend by language & GPU (recommended)"}},
+        {"value": "qwen3-asr-0.6b-gpu", "title": {"zh": "Qwen3-ASR 0.6B GPU 加速（972 MB · RTX/AMD/Intel Vulkan · ~0.15–0.25 秒）", "en": "Qwen3-ASR 0.6B GPU (972 MB · Vulkan RTX/AMD/Intel · ~0.15-0.25 s)"}},
+        {"value": "qwen3-asr-1.7b-gpu", "title": {"zh": "Qwen3-ASR 1.7B GPU 旗舰（2.35 GB · RTX 8GB+ 显卡 · 最高准确率）", "en": "Qwen3-ASR 1.7B GPU Flagship (2.35 GB · 8 GB+ GPU · highest accuracy)"}},
+        {"value": "qwen3-asr-0.6b", "title": {"zh": "Qwen3-ASR 0.6B CPU 版（987 MB · 无需独显 · 中文/22方言 · ~0.4–1 秒）", "en": "Qwen3-ASR 0.6B CPU (987 MB · no GPU needed · ~0.4-1 s warm)"}},
+        {"value": "sensevoice-small", "title": {"zh": "SenseVoice-Small（228 MB · 轻量极速 ~0.15 秒 · 中英粤日韩）", "en": "SenseVoice-Small (228 MB · lightweight ~0.15 s · CJK+EN)"}},
+        {"value": "parakeet-tdt-0.6b", "title": {"zh": "NVIDIA Parakeet TDT 0.6B（661 MB · 纯英文顶尖极速 · CC-BY-4.0）", "en": "NVIDIA Parakeet TDT 0.6B (661 MB · top English speed/accuracy · CC-BY-4.0)"}},
+        {"value": "whisper-turbo", "title": {"zh": "Whisper Large-v3-Turbo（1.03 GB · 俄语等 99 种语言 · MIT）", "en": "Whisper Large-v3-Turbo (1.03 GB · 99 languages incl. Russian · MIT)"}}
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "modelIdleSec",
+      "type": "choice",
+      "showWhen": {"asrProvider": ["local"]},
+      "title": {"zh": "本地模型内存释放策略", "en": "Local model memory release"},
+      "hint": {
+        "zh": "平时待机不占内存（约 3 MB）；首次说话时加载模型（SenseVoice 约 0.8 秒、Qwen3-ASR 约 2.4 秒）。大内存电脑选「常驻不卸载」或「10 分钟」可避免反复冷加载，松手即出字",
+        "en": "Idle uses ~3 MB RAM; first dictation loads the model (~0.8 s SenseVoice / ~2.4 s Qwen3-ASR). Pick Keep warm or 10 min on 16 GB+ PCs to eliminate cold-reload delay"
+      },
+      "options": [
+        {"value": "never", "title": {"zh": "常驻内存不自动卸载（最快：跳过冷加载，适合 16 GB+ 内存）", "en": "Keep loaded in RAM (fastest: no reload delay, 16 GB+ RAM)"}},
+        {"value": "600", "title": {"zh": "空闲 10 分钟后释放（速度与内存兼顾）", "en": "Release after 10 min idle (balanced)"}},
+        {"value": "300", "title": {"zh": "空闲 5 分钟后释放", "en": "Release after 5 min idle"}},
+        {"value": "60", "title": {"zh": "空闲 1 分钟后释放（省内存默认）", "en": "Release after 1 min idle (RAM-saving default)"}},
+        {"value": "30", "title": {"zh": "空闲 30 秒后释放", "en": "Release after 30 s idle"}},
+        {"value": "0", "title": {"zh": "每次识别完立刻释放（极致省内存）", "en": "Release immediately after each dictation (lowest RAM)"}}
+      ],
+      "default": "60"
+    },
+    {
+      "key": "asrKey",
+      "type": "password",
+      "showWhen": {"asrProvider": ["siliconflow", "groq", "zhipu", "openai"]},
+      "title": {"zh": "云端语音识别 API 密钥", "en": "Cloud ASR API key"},
+      "hint": {"zh": "加密存放在 Windows 凭据管理器中；连本机 127.0.0.1 服务可留空", "en": "Stored encrypted in Windows Credential Manager; optional for 127.0.0.1 endpoints"}
+    },
+    {
+      "key": "asrEndpoint",
+      "type": "text",
+      "showWhen": {"asrProvider": ["openai"]},
+      "title": {"zh": "自定义语音接口地址", "en": "Custom ASR endpoint"},
+      "hint": {"zh": "留空使用 OpenAI 官方地址；可填到 /v1（自动补 /audio/transcriptions）", "en": "Empty for OpenAI official; up to /v1 or full /audio/transcriptions URL"},
+      "default": ""
+    },
+    {
+      "key": "asrModel",
+      "type": "text",
+      "showWhen": {"asrProvider": ["siliconflow", "groq", "zhipu", "openai"]},
+      "title": {"zh": "自定义识别模型名（可选）", "en": "Custom ASR model name (optional)"},
+      "hint": {"zh": "留空使用该服务的默认推荐模型", "en": "Leave empty for the provider's recommended default model"},
+      "default": ""
+    },
+    {
+      "key": "asrLanguage",
+      "type": "choice",
+      "showWhen": {"mode": ["both", "dictate"]},
+      "title": {"zh": "识别语言偏好", "en": "Recognition language"},
+      "hint": {
+        "zh": "本地模型设为「按语言自动推荐」时，切换语言会自动为你推荐最合适的离线模型",
+        "en": "When local model is set to Auto, switching language updates the recommended offline model automatically"
+      },
+      "options": [
+        {"value": "auto", "title": {"zh": "自动识别（跟随界面语言推荐最佳模型）", "en": "Auto-detect (follows UI language for model recommendation)"}},
+        {"value": "zh", "title": {"zh": "中文 / 中英混合 / 方言", "en": "Chinese / mixed / dialects"}},
+        {"value": "en", "title": {"zh": "英文", "en": "English"}},
+        {"value": "yue", "title": {"zh": "粤语", "en": "Cantonese"}},
+        {"value": "ja", "title": {"zh": "日语", "en": "Japanese"}},
+        {"value": "ko", "title": {"zh": "韩语", "en": "Korean"}},
+        {"value": "ru", "title": {"zh": "俄语", "en": "Russian"}},
+        {"value": "other", "title": {"zh": "其他多语种（Whisper 99 语种）", "en": "Other languages (Whisper 99 langs)"}}
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "polishMode",
+      "type": "choice",
+      "showWhen": {"mode": ["both", "dictate"]},
+      "title": {"zh": "AI 智能润色", "en": "AI smart polish"},
+      "hint": {
+        "zh": "自动去口癖（嗯/啊/那个）、合并口误自我纠正、补全标点；若润色服务不可用会自动无损降级为原始转写，绝不丢字",
+        "en": "Strips filler words, merges self-corrections, and fixes punctuation; safely falls back to raw transcript if unavailable"
+      },
+      "options": [
+        {"value": "off", "title": {"zh": "关闭（极速原始转写 + 个人词典）", "en": "Off (fastest raw transcript + dictionary)"}},
+        {"value": "local", "title": {"zh": "Win顺「本地模型」插件（完全离线润色）", "en": "WinShun Local models plugin (100% offline)"}},
+        {"value": "cloud", "title": {"zh": "云端 OpenAI 兼容模型润色", "en": "Cloud OpenAI-compatible LLM"}}
+      ],
+      "default": "off"
+    },
+    {
+      "key": "polishStyle",
+      "type": "choice",
+      "showWhen": {"polishMode": ["local", "cloud"]},
+      "title": {"zh": "润色风格", "en": "Polish style"},
+      "options": [
+        {"value": "clean", "title": {"zh": "精简顺滑（去口癖、合纠错、补标点）", "en": "Clean & crisp (remove fillers, fix punctuation)"}},
+        {"value": "formal", "title": {"zh": "书面专业（适合邮件、文档、汇报）", "en": "Professional written prose"}},
+        {"value": "translate_en", "title": {"zh": "实时转写为地道英文", "en": "Speak any language -> insert natural English"}},
+        {"value": "custom", "title": {"zh": "自定义润色指令", "en": "Custom instruction"}}
+      ],
+      "default": "clean"
+    },
+    {
+      "key": "polishPrompt",
+      "type": "text",
+      "multiline": true,
+      "showWhen": {"polishStyle": ["custom"]},
+      "title": {"zh": "自定义润色系统提示词", "en": "Custom polish prompt"},
+      "hint": {"zh": "例如：整理成 Markdown 要点列表，只输出最终内容", "en": "e.g. Format as concise Markdown bullets and output only the result"},
+      "default": ""
+    },
+    {
+      "key": "polishEndpoint",
+      "type": "text",
+      "showWhen": {"polishMode": ["cloud"]},
+      "title": {"zh": "润色接口地址", "en": "Polish API endpoint"},
+      "hint": {"zh": "留空默认硅基流动 https://api.siliconflow.cn/v1；支持任意 OpenAI 兼容 /v1", "en": "Empty defaults to SiliconFlow; accepts any OpenAI-compatible /v1 endpoint"},
+      "default": ""
+    },
+    {
+      "key": "polishModel",
+      "type": "text",
+      "showWhen": {"polishMode": ["cloud"]},
+      "title": {"zh": "润色模型名", "en": "Polish model name"},
+      "hint": {"zh": "留空默认 Qwen/Qwen2.5-7B-Instruct", "en": "Empty defaults to Qwen/Qwen2.5-7B-Instruct"},
+      "default": ""
+    },
+    {
+      "key": "polishKey",
+      "type": "password",
+      "showWhen": {"polishMode": ["cloud"]},
+      "title": {"zh": "润色 API 密钥", "en": "Polish API key"},
+      "hint": {"zh": "存在 Windows 凭据管理器中", "en": "Stored in Windows Credential Manager"}
+    },
+    {
+      "key": "localModelPort",
+      "type": "number",
+      "showWhen": {"polishMode": ["local"]},
+      "title": {"zh": "本地模型端口", "en": "Local models port"},
+      "hint": {"zh": "默认 39281（与 Win顺「本地模型」插件一致）", "en": "Default 39281 (matches WinShun Local models plugin)"},
+      "default": 39281,
+      "min": 1024,
+      "max": 65535,
+      "step": 1
+    },
+    {
+      "key": "customTerms",
+      "type": "text",
+      "multiline": true,
+      "showWhen": {"mode": ["both", "dictate"]},
+      "title": {"zh": "个人热词与替换词典", "en": "Personal hotwords & replacements"},
+      "hint": {
+        "zh": "每行一条：① 写“错词 = 正确词”或“old -> new”精确替换（如 温顺 = Win顺）；② 直接写 2 字及以上中文热词（如 单先生、张行长、重命名）自动按全多音字读音离线同音纠偏（识别成 善先生/张航长 自动纠回），也可用括号锁定多音字读音（如 解(xie)老师 只纠谢老师、不误改姐老师）；# 开头为注释",
+        "en": "One per line: \"wrong = right\" or \"old -> new\" for exact replacement; bare 2+ Han hotwords auto-correct homophones across all polyphonic readings offline (pin a reading with e.g. 解(xie)老师); # for comments"
+      },
+      "default": ""
+    },
+    {
+      "key": "injectMethod",
+      "type": "choice",
+      "showWhen": {"mode": ["both", "dictate"]},
+      "title": {"zh": "文字上屏方式", "en": "Text insertion method"},
+      "hint": {
+        "zh": "“智能粘贴”极快、支持多行且自动保护并还原原剪贴板，不污染剪贴板历史；“模拟键入”全程不碰剪贴板",
+        "en": "Smart paste is instant, preserves your clipboard, and stays out of clipboard history; Direct typing never touches the clipboard"
+      },
+      "options": [
+        {"value": "paste", "title": {"zh": "智能粘贴（推荐：还原原剪贴板、不进历史）", "en": "Smart paste (recommended: restores clipboard, no history)"}},
+        {"value": "type", "title": {"zh": "模拟键入 Unicode（不触碰剪贴板）", "en": "Direct Unicode typing (no clipboard)"}}
+      ],
+      "default": "paste"
+    },
+    {
+      "key": "appAwareFormat",
+      "type": "bool",
+      "showWhen": {"mode": ["both", "dictate"]},
+      "title": {"zh": "按当前应用智能适配格式（推荐）", "en": "App-aware smart formatting (recommended)"},
+      "hint": {"zh": "在微信/QQ/飞书/钉钉/搜索框自动去掉句末句号让聊天更自然；在 VS Code/终端等开发工具里自动保留英文代码术语", "en": "Automatically omits trailing periods in chat/search apps and preserves technical identifiers in IDEs & terminals"},
+      "default": true
+    },
+    {
+      "key": "smartSpacing",
+      "type": "bool",
+      "showWhen": {"mode": ["both", "dictate"]},
+      "title": {"zh": "中英文/数字之间自动加空格", "en": "Auto space between CJK and Latin/digits"},
+      "default": true
+    },
+    {
+      "key": "stripTrailingPeriod",
+      "type": "bool",
+      "showWhen": {"mode": ["both", "dictate"]},
+      "title": {"zh": "自动去掉句末句号（聊天/搜索框更顺手）", "en": "Strip trailing period (handy for chat & search)"},
+      "default": false
+    },
+    {
       "key": "displayMode",
       "type": "choice",
-      "title": {"zh": "波形显示时机", "en": "When to show the waveform"},
+      "showWhen": {"mode": ["both", "detect"]},
+      "title": {"zh": "检测波形显示时机", "en": "When to show detection waveform"},
       "hint": {
         "zh": "“仅说话时显示”在检测到本机麦克风声音时自动浮现，停顿约 1 秒后淡出；“始终显示”常驻屏幕底部",
         "en": "Show while speaking appears automatically on local voice input and fades out ~1 s after silence; Always show keeps it visible"
@@ -52,8 +408,8 @@
       "type": "choice",
       "title": {"zh": "波形样式", "en": "Waveform style"},
       "options": [
-        {"value": "bars", "title": {"zh": "竖条频谱波", "en": "Vertical bars"}},
-        {"value": "wave", "title": {"zh": "连续波形曲线", "en": "Smooth wave"}}
+        {"value": "bars", "title": {"zh": "竖条胶囊波", "en": "Vertical capsule bars"}},
+        {"value": "wave", "title": {"zh": "丝滑曲线波", "en": "Smooth Bezier wave"}}
       ],
       "default": "bars"
     },
@@ -96,7 +452,7 @@
     {
       "key": "monitor",
       "type": "choice",
-      "title": {"zh": "显示在哪个屏幕", "en": "Screen placement"},
+      "title": {"zh": "胶囊显示在哪个屏幕", "en": "Screen placement"},
       "options": [
         {"value": "primary", "title": {"zh": "主屏幕底部", "en": "Bottom of primary screen"}},
         {"value": "active", "title": {"zh": "当前活动窗口所在屏幕底部", "en": "Bottom of active window's screen"}}
@@ -107,7 +463,7 @@
       "key": "bottomMargin",
       "type": "number",
       "title": {"zh": "距屏幕底部边距", "en": "Distance from bottom"},
-      "hint": {"zh": "在任务栏上方留出的像素距离", "en": "Logical pixels above the taskbar / work area bottom"},
+      "hint": {"zh": "在任务栏上方留出的逻辑像素距离", "en": "Logical pixels above the taskbar / work area bottom"},
       "default": 18,
       "min": 4,
       "max": 120,
@@ -117,23 +473,26 @@
     {
       "key": "showLabel",
       "type": "bool",
-      "title": {"zh": "在波形左侧显示“本机麦克风”标识", "en": "Show “Local mic” label beside the waveform"},
+      "showWhen": {"mode": ["both", "detect"]},
+      "title": {"zh": "在检测波形左侧显示“本机麦克风”标识", "en": "Show “Local mic” label beside detection waveform"},
       "default": false
     },
     {
       "key": "showAppIcon",
       "type": "bool",
-      "title": {"zh": "左侧显示当前使用该麦克风的程序图标", "en": "Show icon of the app using this microphone"},
+      "showWhen": {"mode": ["both", "detect"]},
+      "title": {"zh": "检测时左侧显示当前使用麦克风的程序图标", "en": "Show icon of the app using this microphone"},
       "hint": {
-        "zh": "基于 Windows 本设备音频会话识别（排除本插件自身）；多程序同时使用时显示数量角标，无法识别或权限受限时显示“?”，不靠前台窗口猜测，也不代表该程序已收到语音",
-        "en": "Uses Windows per-device audio sessions (excluding this plugin); shows a count badge for multiple apps and “?” when unidentified/restricted; never guesses from foreground windows and does not prove speech was received"
+        "zh": "基于 Windows 本设备音频会话识别（排除本插件自身）；多程序同时使用时显示数量角标，无法识别或权限受限时显示“?”",
+        "en": "Uses Windows per-device audio sessions (excluding this plugin); shows a count badge for multiple apps and “?” when unidentified"
       },
       "default": true
     },
     {
       "key": "hotkey",
       "type": "hotkey",
-      "title": {"zh": "暂停 / 恢复监听快捷键", "en": "Pause / resume monitoring shortcut"},
+      "showWhen": {"mode": ["both", "detect"]},
+      "title": {"zh": "暂停 / 恢复检测监听快捷键", "en": "Pause / resume monitoring shortcut"},
       "hint": {"zh": "留空则不注册快捷键；暂停后会立即释放麦克风占用", "en": "Leave empty for no shortcut; pausing releases the microphone immediately"},
       "default": ""
     }

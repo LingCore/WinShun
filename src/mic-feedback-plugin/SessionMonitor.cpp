@@ -333,6 +333,43 @@ IconBitmap extractAppIcon(const std::wstring& aumid, const std::wstring& exePath
     return {};
 }
 
+IconBitmap extractSelfAppLogo(int sizePx, const std::wstring& fallbackExePath)
+{
+    if (sizePx <= 0)
+        return {};
+    // 1. Fast zero-COM path: read embedded IDI_ICON1 directly from this exe.
+    if (HICON hIcon = static_cast<HICON>(::LoadImageW(::GetModuleHandleW(nullptr), L"IDI_ICON1", IMAGE_ICON,
+            sizePx, sizePx, LR_DEFAULTCOLOR))) {
+        ICONINFO ii {};
+        IconBitmap out;
+        if (::GetIconInfo(hIcon, &ii)) {
+            if (ii.hbmColor)
+                out = bitmapToBgra(ii.hbmColor);
+            if (ii.hbmColor)
+                ::DeleteObject(ii.hbmColor);
+            if (ii.hbmMask)
+                ::DeleteObject(ii.hbmMask);
+        }
+        ::DestroyIcon(hIcon);
+        if (!out.empty())
+            return out;
+    }
+    // 2. Fallback via Shell image factory on this exe or WinShun.exe.
+    wchar_t selfBuf[MAX_PATH * 4] {};
+    const DWORD len = ::GetModuleFileNameW(nullptr, selfBuf, static_cast<DWORD>(std::size(selfBuf)));
+    const std::wstring selfPath = (len > 0 && len < std::size(selfBuf)) ? std::wstring(selfBuf, len) : std::wstring {};
+    const HRESULT comHr = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    const bool comInit = SUCCEEDED(comHr);
+    IconBitmap out;
+    if (!selfPath.empty() && ::ExtractIconExW(selfPath.c_str(), -1, nullptr, nullptr, 0) > 0)
+        out = loadShellImage(selfPath, sizePx);
+    if (out.empty() && !fallbackExePath.empty())
+        out = loadShellImage(fallbackExePath, sizePx);
+    if (comInit)
+        ::CoUninitialize();
+    return out;
+}
+
 ConsumerSummary inspectDeviceConsumers(IMMDevice* device, DWORD selfPid, int iconSizePx)
 {
     if (!device)

@@ -1,10 +1,13 @@
 #include "AudioInput.h"
 
+#include "Fbank.h"
+
 #include <audioclient.h>
 #include <endpointvolume.h>
 #include <ksmedia.h>
 #include <mmdeviceapi.h>
 
+#include <algorithm>
 #include <atomic>
 #include <mutex>
 #include <thread>
@@ -17,11 +20,13 @@ namespace {
 // PKEY_Device_FriendlyName without initguid.h.
 constexpr PROPERTYKEY kFriendlyName {{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}}, 14};
 
-constexpr DWORD kPollMs = 16;
+constexpr DWORD kPollMs = 14;
 constexpr DWORD kRetryMs = 1500;
 constexpr ULONGLONG kMutePollMs = 180;
 constexpr ULONGLONG kSessionPollMs = 400;
 constexpr REFERENCE_TIME kBufferDuration100Ns = 1000000; // 100 ms shared buffer
+constexpr std::size_t kMaxRecordSamples16k = 120u * static_cast<std::size_t>(kAsrSampleRate); // 2 min safety cap
+constexpr std::size_t kPreRollSamples16k = static_cast<std::size_t>(kAsrSampleRate) / 4u; // 250 ms ring buffer
 
 template <class T>
 void releaseCom(T*& p) noexcept
@@ -71,11 +76,12 @@ enum class CaptureFormat {
     Float32,
 };
 
-bool formatSupported(const WAVEFORMATEX* fmt, CaptureFormat& outKind, std::uint16_t& outChannels) noexcept
+bool formatSupported(const WAVEFORMATEX* fmt, CaptureFormat& outKind, std::uint16_t& outChannels, std::uint32_t& outRate) noexcept
 {
-    if (!fmt || fmt->nChannels == 0)
+    if (!fmt || fmt->nChannels == 0 || fmt->nSamplesPerSec == 0)
         return false;
     outChannels = fmt->nChannels;
+    outRate = fmt->nSamplesPerSec;
     if (fmt->wFormatTag == WAVE_FORMAT_PCM && fmt->wBitsPerSample == 16) {
         outKind = CaptureFormat::Pcm16;
         return true;
@@ -227,6 +233,25 @@ public:
 
     bool paused() const noexcept { return m_paused.load(std::memory_order_acquire); }
 
+    void setStandbyWhenIdle(bool standby)
+    {
+        const bool prev = m_standbyWhenIdle.exchange(standby, std::memory_order_acq_rel);
+        if (prev != standby && m_wake)
+            ::SetEvent(m_wake);
+    }
+
+    void setPreRollEnabled(bool enabled)
+    {
+        m_preRollEnabled.store(enabled, std::memory_order_release);
+        if (!enabled) {
+            const std::lock_guard lock(m_recMutex);
+            m_preRoll.clear();
+            m_preRoll.shrink_to_fit();
+            m_preRollWrite = 0;
+            m_preRollFilled = 0;
+        }
+    }
+
     void setRole(DeviceRole role)
     {
         const DeviceRole prev = m_role.exchange(role, std::memory_order_acq_rel);
@@ -253,6 +278,67 @@ public:
                 ::SetEvent(m_wake);
         }
     }
+
+    void startRecording()
+    {
+        {
+            const std::lock_guard lock(m_recMutex);
+            m_recBuffer.clear();
+            m_recBuffer.reserve(static_cast<std::size_t>(kAsrSampleRate) * 8u);
+            // Prepend up to 250 ms of ring pre-roll (only populated in Both mode)
+            // so the very first syllable spoken while pressing the key is intact.
+            if (m_preRollEnabled.load(std::memory_order_acquire) && m_preRollFilled > 0 && !m_preRoll.empty()) {
+                const std::size_t cap = m_preRoll.size();
+                const std::size_t start = (m_preRollWrite + cap - m_preRollFilled) % cap;
+                const std::size_t firstPart = std::min(m_preRollFilled, cap - start);
+                m_recBuffer.insert(m_recBuffer.end(), m_preRoll.begin() + static_cast<std::ptrdiff_t>(start),
+                    m_preRoll.begin() + static_cast<std::ptrdiff_t>(start + firstPart));
+                if (m_preRollFilled > firstPart) {
+                    m_recBuffer.insert(m_recBuffer.end(), m_preRoll.begin(),
+                        m_preRoll.begin() + static_cast<std::ptrdiff_t>(m_preRollFilled - firstPart));
+                }
+                m_preRollFilled = 0;
+                m_preRollWrite = 0;
+            }
+            m_recStartMs = ::GetTickCount64();
+        }
+        m_recording.store(true, std::memory_order_release);
+        if (m_wake)
+            ::SetEvent(m_wake);
+    }
+
+    RecordedAudio stopRecording()
+    {
+        m_recording.store(false, std::memory_order_release);
+        RecordedAudio out;
+        {
+            const std::lock_guard lock(m_recMutex);
+            out.pcm16k = std::move(m_recBuffer);
+            m_recBuffer.clear();
+            m_recBuffer.shrink_to_fit();
+            const ULONGLONG now = ::GetTickCount64();
+            out.durationMs = m_recStartMs != 0 && now >= m_recStartMs ? static_cast<int>(now - m_recStartMs) : 0;
+            m_recStartMs = 0;
+        }
+        if (m_wake)
+            ::SetEvent(m_wake);
+        return out;
+    }
+
+    void cancelRecording()
+    {
+        m_recording.store(false, std::memory_order_release);
+        {
+            const std::lock_guard lock(m_recMutex);
+            m_recBuffer.clear();
+            m_recBuffer.shrink_to_fit();
+            m_recStartMs = 0;
+        }
+        if (m_wake)
+            ::SetEvent(m_wake);
+    }
+
+    bool isRecording() const noexcept { return m_recording.load(std::memory_order_acquire); }
 
     std::vector<CaptureDevice> listDevices() const
     {
@@ -331,6 +417,7 @@ private:
         if (changed && m_onConsumer)
             m_onConsumer(next);
     }
+
     void publishState(AudioStatus status, std::wstring deviceId, std::wstring deviceName, HRESULT hr = S_OK)
     {
         AudioStateInfo next {status, std::move(deviceId), std::move(deviceName), hr};
@@ -356,6 +443,7 @@ private:
         std::wstring deviceName;
         CaptureFormat format = CaptureFormat::Pcm16;
         std::uint16_t channels = 1;
+        std::uint32_t sampleRate = 48000;
         bool muted = false;
         ULONGLONG lastMuteCheck = 0;
         ULONGLONG lastSessionCheck = 0;
@@ -422,10 +510,9 @@ private:
             stream.close();
             return false;
         }
-        stream.device = device; // kept for per-device IAudioSessionManager2 inspection
+        stream.device = device;
 
-        // Always AUDCLNT_SHAREMODE_SHARED: never preempts or blocks other apps
-        // (such as Skydive or conferencing tools) from opening the microphone.
+        // Always AUDCLNT_SHAREMODE_SHARED: never preempts or blocks other apps.
         WAVEFORMATEX pcm {};
         pcm.wFormatTag = WAVE_FORMAT_PCM;
         pcm.nChannels = 1;
@@ -438,17 +525,19 @@ private:
         if (SUCCEEDED(hr)) {
             stream.format = CaptureFormat::Pcm16;
             stream.channels = 1;
+            stream.sampleRate = 48000;
         } else {
-            // Fallback to the endpoint's native mix format (typically IEEE Float32).
             WAVEFORMATEX* mix = nullptr;
             const HRESULT mixHr = stream.client->GetMixFormat(&mix);
             CaptureFormat kind = CaptureFormat::Float32;
             std::uint16_t ch = 1;
-            if (SUCCEEDED(mixHr) && mix && formatSupported(mix, kind, ch)) {
+            std::uint32_t rate = 48000;
+            if (SUCCEEDED(mixHr) && mix && formatSupported(mix, kind, ch, rate)) {
                 hr = stream.client->Initialize(AUDCLNT_SHAREMODE_SHARED, 0, kBufferDuration100Ns, 0, mix, nullptr);
                 if (SUCCEEDED(hr)) {
                     stream.format = kind;
                     stream.channels = ch;
+                    stream.sampleRate = rate;
                 }
             }
             if (mix)
@@ -476,8 +565,6 @@ private:
         return true;
     }
 
-    // Drains all queued packets, reducing each to instantaneous RMS/peak only.
-    // Returns false if the device was invalidated or failed.
     bool drainPackets(Stream& stream, HRESULT& outError)
     {
         UINT32 packetFrames = 0;
@@ -498,8 +585,6 @@ private:
             stream.lastMuteCheck = now;
         }
         if (stream.muted) {
-            // Still drain packets so the shared buffer never overflows, but
-            // do not report voice input while the endpoint is muted.
             while (packetFrames > 0) {
                 BYTE* data = nullptr;
                 UINT32 frames = 0;
@@ -521,6 +606,8 @@ private:
         }
 
         publishState(AudioStatus::Active, stream.deviceId, stream.deviceName);
+        const bool rec = m_recording.load(std::memory_order_acquire);
+        const bool preRoll = !rec && m_preRollEnabled.load(std::memory_order_acquire);
         while (packetFrames > 0) {
             BYTE* data = nullptr;
             UINT32 frames = 0;
@@ -539,6 +626,43 @@ private:
                 else
                     stats = measureFloat32(reinterpret_cast<const float*>(data), sampleCount);
             }
+
+            // Buffer 16 kHz audio only during explicit dictation OR tiny 250 ms pre-roll
+            // (never populated in pure Detect mode).
+            if ((rec || preRoll) && frames > 0) {
+                m_scratch16k.clear();
+                if (silent) {
+                    const std::size_t silentOut = static_cast<std::size_t>((static_cast<std::uint64_t>(frames) * kAsrSampleRate)
+                        / std::max<std::uint32_t>(stream.sampleRate, 1));
+                    m_scratch16k.assign(std::min<std::size_t>(silentOut, kPreRollSamples16k), 0.f);
+                } else if (stream.format == CaptureFormat::Pcm16) {
+                    resampleTo16kMonoPcm16(reinterpret_cast<const std::int16_t*>(data), frames, stream.channels, stream.sampleRate, m_scratch16k);
+                } else {
+                    resampleTo16kMonoFloat32(reinterpret_cast<const float*>(data), frames, stream.channels, stream.sampleRate, m_scratch16k);
+                }
+
+                const std::lock_guard lock(m_recMutex);
+                if (rec) {
+                    if (m_recBuffer.size() < kMaxRecordSamples16k && !m_scratch16k.empty()) {
+                        const std::size_t take = std::min(m_scratch16k.size(), kMaxRecordSamples16k - m_recBuffer.size());
+                        m_recBuffer.insert(m_recBuffer.end(), m_scratch16k.begin(),
+                            m_scratch16k.begin() + static_cast<std::ptrdiff_t>(take));
+                    }
+                } else if (m_preRollEnabled.load(std::memory_order_acquire) && !m_scratch16k.empty()) {
+                    if (m_preRoll.size() != kPreRollSamples16k) {
+                        m_preRoll.assign(kPreRollSamples16k, 0.f);
+                        m_preRollWrite = 0;
+                        m_preRollFilled = 0;
+                    }
+                    for (float s : m_scratch16k) {
+                        m_preRoll[m_preRollWrite] = s;
+                        m_preRollWrite = (m_preRollWrite + 1u) % kPreRollSamples16k;
+                        if (m_preRollFilled < kPreRollSamples16k)
+                            ++m_preRollFilled;
+                    }
+                }
+            }
+
             stream.capture->ReleaseBuffer(frames);
             if (m_onLevel)
                 m_onLevel(stats, ::GetTickCount64());
@@ -554,77 +678,88 @@ private:
 
     void run()
     {
-        const HRESULT comHr = ::CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        const bool comInit = SUCCEEDED(comHr);
+        try {
+            const HRESULT comHr = ::CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+            const bool comInit = SUCCEEDED(comHr);
 
-        IMMDeviceEnumerator* enumerator = nullptr;
-        DeviceNotification* notify = nullptr;
-        const HRESULT enumHr = ::CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_INPROC_SERVER,
-            __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&enumerator));
-        if (SUCCEEDED(enumHr) && enumerator) {
-            notify = new DeviceNotification(m_rebind, m_wake);
-            if (FAILED(enumerator->RegisterEndpointNotificationCallback(notify))) {
-                notify->Release();
-                notify = nullptr;
-            }
-        } else {
-            publishState(AudioStatus::Error, {}, {}, enumHr);
-        }
-
-        Stream stream;
-        while (!m_stop.load(std::memory_order_acquire)) {
-            if (m_paused.load(std::memory_order_acquire)) {
-                stream.close();
-                publishConsumers({});
-                publishState(AudioStatus::Paused, {}, {});
-                ::WaitForSingleObject(m_wake, 250);
-                continue;
-            }
-            if (!enumerator) {
-                ::WaitForSingleObject(m_wake, kRetryMs);
-                continue;
-            }
-            if (!stream.client || m_rebind.exchange(false, std::memory_order_acq_rel)) {
-                std::wstring pinned;
-                {
-                    const std::lock_guard lock(m_targetMutex);
-                    pinned = m_targetDeviceId;
+            IMMDeviceEnumerator* enumerator = nullptr;
+            DeviceNotification* notify = nullptr;
+            const HRESULT enumHr = ::CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_INPROC_SERVER,
+                __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&enumerator));
+            if (SUCCEEDED(enumHr) && enumerator) {
+                notify = new DeviceNotification(m_rebind, m_wake);
+                if (FAILED(enumerator->RegisterEndpointNotificationCallback(notify))) {
+                    notify->Release();
+                    notify = nullptr;
                 }
-                AudioStateInfo failure {};
-                if (openStream(enumerator, m_role.load(std::memory_order_acquire), pinned, stream, failure)) {
-                    publishConsumers(inspectDeviceConsumers(stream.device, m_selfPid));
-                    stream.lastSessionCheck = ::GetTickCount64();
-                    publishState(stream.muted ? AudioStatus::Muted : AudioStatus::Active, stream.deviceId, stream.deviceName);
-                } else {
+            } else {
+                publishState(AudioStatus::Error, {}, {}, enumHr);
+            }
+
+            Stream stream;
+            while (!m_stop.load(std::memory_order_acquire)) {
+                const bool recordingNow = m_recording.load(std::memory_order_acquire);
+                if (m_paused.load(std::memory_order_acquire) && !recordingNow) {
+                    stream.close();
                     publishConsumers({});
-                    publishState(failure.status, failure.deviceId, failure.deviceName, failure.errorCode);
+                    publishState(AudioStatus::Paused, {}, {});
+                    ::WaitForSingleObject(m_wake, 250);
+                    continue;
+                }
+                if (m_standbyWhenIdle.load(std::memory_order_acquire) && !recordingNow) {
+                    stream.close();
+                    publishConsumers({});
+                    publishState(AudioStatus::Standby, {}, {});
+                    ::WaitForSingleObject(m_wake, 250);
+                    continue;
+                }
+                if (!enumerator) {
                     ::WaitForSingleObject(m_wake, kRetryMs);
                     continue;
                 }
-            }
-
-            HRESULT err = S_OK;
-            if (!drainPackets(stream, err)) {
-                stream.close();
-                if (err == AUDCLNT_E_DEVICE_INVALIDATED) {
-                    m_rebind.store(true, std::memory_order_release);
-                    ::WaitForSingleObject(m_wake, 120);
-                } else {
-                    publishState(statusFromHr(err), {}, {}, err);
-                    ::WaitForSingleObject(m_wake, kRetryMs);
+                if (!stream.client || m_rebind.exchange(false, std::memory_order_acq_rel)) {
+                    std::wstring pinned;
+                    {
+                        const std::lock_guard lock(m_targetMutex);
+                        pinned = m_targetDeviceId;
+                    }
+                    AudioStateInfo failure {};
+                    if (openStream(enumerator, m_role.load(std::memory_order_acquire), pinned, stream, failure)) {
+                        publishConsumers(inspectDeviceConsumers(stream.device, m_selfPid));
+                        stream.lastSessionCheck = ::GetTickCount64();
+                        publishState(stream.muted ? AudioStatus::Muted : AudioStatus::Active, stream.deviceId, stream.deviceName);
+                    } else {
+                        publishConsumers({});
+                        publishState(failure.status, failure.deviceId, failure.deviceName, failure.errorCode);
+                        ::WaitForSingleObject(m_wake, kRetryMs);
+                        continue;
+                    }
                 }
-                continue;
-            }
-            ::WaitForSingleObject(m_wake, kPollMs);
-        }
 
-        stream.close();
-        if (enumerator && notify)
-            enumerator->UnregisterEndpointNotificationCallback(notify);
-        releaseCom(notify);
-        releaseCom(enumerator);
-        if (comInit)
-            ::CoUninitialize();
+                HRESULT err = S_OK;
+                if (!drainPackets(stream, err)) {
+                    stream.close();
+                    if (err == AUDCLNT_E_DEVICE_INVALIDATED) {
+                        m_rebind.store(true, std::memory_order_release);
+                        ::WaitForSingleObject(m_wake, 120);
+                    } else {
+                        publishState(statusFromHr(err), {}, {}, err);
+                        ::WaitForSingleObject(m_wake, kRetryMs);
+                    }
+                    continue;
+                }
+                ::WaitForSingleObject(m_wake, kPollMs);
+            }
+
+            stream.close();
+            if (enumerator && notify)
+                enumerator->UnregisterEndpointNotificationCallback(notify);
+            releaseCom(notify);
+            releaseCom(enumerator);
+            if (comInit)
+                ::CoUninitialize();
+        } catch (...) {
+        }
     }
 
     LevelCallback m_onLevel;
@@ -633,6 +768,9 @@ private:
     DWORD m_selfPid = 0;
     std::atomic<bool> m_stop {false};
     std::atomic<bool> m_paused {false};
+    std::atomic<bool> m_standbyWhenIdle {false};
+    std::atomic<bool> m_preRollEnabled {false};
+    std::atomic<bool> m_recording {false};
     std::atomic<bool> m_rebind {true};
     std::atomic<DeviceRole> m_role {DeviceRole::Console};
     HANDLE m_wake = nullptr;
@@ -643,6 +781,13 @@ private:
     AudioStateInfo m_state {};
     mutable std::mutex m_consumerMutex;
     ConsumerSummary m_consumers {};
+    std::mutex m_recMutex;
+    std::vector<float> m_recBuffer;
+    std::vector<float> m_preRoll;
+    std::vector<float> m_scratch16k;
+    std::size_t m_preRollWrite = 0;
+    std::size_t m_preRollFilled = 0;
+    ULONGLONG m_recStartMs = 0;
 };
 
 AudioInput::AudioInput(LevelCallback onLevel, StateCallback onState, ConsumerCallback onConsumer)
@@ -652,39 +797,18 @@ AudioInput::AudioInput(LevelCallback onLevel, StateCallback onState, ConsumerCal
 
 AudioInput::~AudioInput() = default;
 
-void AudioInput::setPaused(bool paused)
-{
-    m_impl->setPaused(paused);
-}
-
-bool AudioInput::paused() const noexcept
-{
-    return m_impl->paused();
-}
-
-void AudioInput::setRole(DeviceRole role)
-{
-    m_impl->setRole(role);
-}
-
-void AudioInput::setDeviceId(const std::wstring& deviceId)
-{
-    m_impl->setDeviceId(deviceId);
-}
-
-std::vector<CaptureDevice> AudioInput::listDevices() const
-{
-    return m_impl->listDevices();
-}
-
-AudioStateInfo AudioInput::state() const
-{
-    return m_impl->state();
-}
-
-ConsumerSummary AudioInput::consumers() const
-{
-    return m_impl->consumers();
-}
+void AudioInput::setPaused(bool paused) { m_impl->setPaused(paused); }
+bool AudioInput::paused() const noexcept { return m_impl->paused(); }
+void AudioInput::setStandbyWhenIdle(bool standby) { m_impl->setStandbyWhenIdle(standby); }
+void AudioInput::setPreRollEnabled(bool enabled) { m_impl->setPreRollEnabled(enabled); }
+void AudioInput::setRole(DeviceRole role) { m_impl->setRole(role); }
+void AudioInput::setDeviceId(const std::wstring& deviceId) { m_impl->setDeviceId(deviceId); }
+void AudioInput::startRecording() { m_impl->startRecording(); }
+RecordedAudio AudioInput::stopRecording() { return m_impl->stopRecording(); }
+void AudioInput::cancelRecording() { m_impl->cancelRecording(); }
+bool AudioInput::isRecording() const noexcept { return m_impl->isRecording(); }
+std::vector<CaptureDevice> AudioInput::listDevices() const { return m_impl->listDevices(); }
+AudioStateInfo AudioInput::state() const { return m_impl->state(); }
+ConsumerSummary AudioInput::consumers() const { return m_impl->consumers(); }
 
 } // namespace micfeedback

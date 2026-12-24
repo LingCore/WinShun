@@ -88,6 +88,10 @@ ConsumerSummary classifySessions(const std::vector<RawCaptureSession>& raw, DWOR
 // Returns an empty IconBitmap if the icon cannot be reliably obtained.
 IconBitmap extractAppIcon(const std::wstring& aumid, const std::wstring& exePath, bool hasOwnIcon, int sizePx);
 
+// Extracts WinShun's own program logo (embedded IDI_ICON1 in the current
+// executable, or fallback exe path such as WinShun.exe) as premultiplied BGRA.
+IconBitmap extractSelfAppLogo(int sizePx = 48, const std::wstring& fallbackExePath = {});
+
 // Queries active non-self capture sessions on `device` (must be called on a
 // COM-initialized thread). Never guesses from foreground windows.
 ConsumerSummary inspectDeviceConsumers(IMMDevice* device, DWORD selfPid, int iconSizePx = 48);

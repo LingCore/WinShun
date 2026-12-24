@@ -1,7 +1,11 @@
-// Bottom-of-screen live waveform overlay for winshun.mic-feedback.
+// Bottom-of-screen modern Dynamic Pill overlay for winshun.mic-feedback.
 // Drawn on its own GUI thread with software Direct2D (no GPU device kept in
-// this tiny plugin process) into a click-through, non-activating layered
-// topmost window. Never takes focus or blocks mouse clicks.
+// this lightweight plugin process) into a click-through, non-activating
+// layered topmost window. Supports:
+//   - Local detection waveform (with active Core Audio app icon / badge)
+//   - Voice recording pill (pulsing record dot / lock icon + live wave + 0:04 timer + Esc hint)
+//   - Transcribing / AI Polishing shimmer indicator
+//   - Brief Done checkmark + text preview and Notice / Error feedback
 #pragma once
 
 #include "Meter.h"
@@ -58,10 +62,11 @@ struct LabelMetrics {
 };
 
 // Inspects the exact DirectWrite font family/weight runs and pill geometry used
-// for `label` under `look` and DPI `scale`, and optionally writes a 32-bit
+// for `snap` under `look` and DPI `scale`, and optionally writes a 32-bit
 // premultiplied BGRA bitmap (for multi-DPI visual verification and unit tests).
 bool inspectOverlayRender(const Look& look, const Config& config, const MeterSnapshot& snap, float scale,
-    LabelMetrics& outMetrics, std::vector<std::uint8_t>* outBgra = nullptr, const ConsumerSummary* consumers = nullptr);
+    LabelMetrics& outMetrics, std::vector<std::uint8_t>* outBgra = nullptr, const ConsumerSummary* consumers = nullptr,
+    const IconBitmap* selfLogo = nullptr);
 
 class Overlay {
 public:
@@ -74,6 +79,9 @@ public:
     void setConfig(const Config& config);
     void setAudioStatus(AudioStatus status);
     void setConsumers(const ConsumerSummary& consumers);
+    void setSelfLogo(const IconBitmap& logo);
+    void setVoiceBanner(const VoiceBanner& banner);
+    void clearVoiceBanner();
     void pushSample(SampleStats stats, std::uint64_t nowMs);
     void startPreview(std::uint64_t durationMs = kDefaultPreviewMs);
     void reset();

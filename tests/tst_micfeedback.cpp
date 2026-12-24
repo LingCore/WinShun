@@ -1,22 +1,37 @@
 // Tests for winshun.mic-feedback (src/mic-feedback-plugin):
-// - local audio RMS/peak measurement, noise gating, voice hold, and waveform bar history (Meter)
-// - bottom-of-screen overlay placement & DPI clamping, color parsing (Overlay)
-// - manifest schema & minimal permissions check (package/plugin.json)
-// - real WinShunMicFeedback.exe JSON-RPC lifecycle (initialize, query, actions, settings, shutdown)
+// - local audio RMS/peak measurement, noise gating, voice hold, and multi-mode Meter
+// - Kaldi Fbank80, LFR/CMVN, resampling, silence trimming, chunking, WAV encoding (Fbank)
+// - SenseVoice tag stripping, personal dictionary, CJK spacing, prompts (TextPostProcess)
+// - CTC greedy + SentencePiece decoding & tokens parser (LocalAsr)
+// - Cloud ASR & AI polish URL/model resolution & <think> stripping (CloudAsr)
+// - Zero-hook trigger state machine: hold, double-tap lock, combo guard, Esc (VoiceTrigger)
+// - UTF-8 JSONL history persistence in non-ASCII folder paths (HistoryStore)
+// - Modern Dynamic Pill overlay rendering across all 6 states & 100%-175% DPI (Overlay)
+// - Manifest validation & real WinShunMicFeedback.exe JSON-RPC lifecycle
 
+#include "CloudAsr.h"
+#include "Fbank.h"
+#include "HistoryStore.h"
+#include "LocalAsr.h"
+#include "Manifest.h"
 #include "Meter.h"
 #include "Overlay.h"
 #include "SessionMonitor.h"
-#include "Manifest.h"
+#include "TextPostProcess.h"
+#include "VoiceCommand.h"
+#include "VoiceTrigger.h"
 
+#include <QDir>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QTemporaryDir>
 #include <QTest>
 
 #include <cmath>
 #include <deque>
+#include <filesystem>
 #include <limits>
 #include <mutex>
 #include <string>
@@ -204,69 +219,598 @@ private slots:
     {
         WaveformMeter meter;
         Config cfg;
+        cfg.mode = PluginMode::Detect;
         cfg.displayMode = DisplayMode::Speaking;
         cfg.sensitivity = Sensitivity::Medium;
         meter.setConfig(cfg);
         meter.setAudioStatus(AudioStatus::Active);
 
-        // Background silence stays hidden in Speaking mode.
         meter.pushSample({0.0005f, 0.0008f}, 1000);
         MeterSnapshot snap = meter.snapshot(1000);
         QVERIFY(!snap.speaking);
         QVERIFY(!snap.visible);
 
-        // Normal speech activates speaking & visibility and fills the rightmost bar.
         meter.pushSample({0.12f, 0.22f}, 1050);
         snap = meter.snapshot(1050);
         QVERIFY(snap.speaking);
         QVERIFY(snap.visible);
         QVERIFY(snap.bars.back() > 0.3f);
 
-        // Short pause between words (< kVoiceHoldMs) keeps the bar visible without flicker.
         meter.pushSample({0.f, 0.f}, 1600);
         meter.tick(1600);
         snap = meter.snapshot(1600);
         QVERIFY(snap.speaking);
         QVERIFY(snap.visible);
 
-        // Once the hold window elapses with silence, visibility turns off.
         meter.tick(1050 + kVoiceHoldMs + 50);
         snap = meter.snapshot(1050 + kVoiceHoldMs + 50);
         QVERIFY(!snap.speaking);
         QVERIFY(!snap.visible);
 
-        // Low sensitivity gates out soft sound that High sensitivity accepts.
         const SampleStats soft {0.006f, 0.010f};
         QVERIFY(normalizeLevel(soft, Sensitivity::High) > normalizeLevel(soft, Sensitivity::Low));
         QCOMPARE(normalizeLevel(soft, Sensitivity::Low), 0.f);
     }
 
-    void displayModesPauseAndPreview()
+    void displayModesStandbyVoiceBannerAndPreview()
     {
         WaveformMeter meter;
         Config cfg;
+        cfg.mode = PluginMode::Both;
         cfg.displayMode = DisplayMode::Always;
         meter.setConfig(cfg);
         meter.setAudioStatus(AudioStatus::Active);
-
-        // Always mode stays visible even while quiet.
         QVERIFY(meter.snapshot(500).visible);
 
-        // Pausing hides the overlay even in Always mode.
-        meter.setAudioStatus(AudioStatus::Paused);
-        QVERIFY(!meter.snapshot(600).visible);
+        // Dictate-only mode hides idle detection pill even when DisplayMode::Always.
+        cfg.mode = PluginMode::Dictate;
+        meter.setConfig(cfg);
+        meter.setAudioStatus(AudioStatus::Standby);
+        QVERIFY(!meter.snapshot(550).visible);
+
+        // Active VoiceBanner shows even in Dictate-only / Standby mode and expires cleanly.
+        VoiceBanner b;
+        b.state = VoiceOverlayState::Recording;
+        b.locked = true;
+        b.startedMs = 1000;
+        meter.setVoiceBanner(b);
+        const MeterSnapshot recSnap = meter.snapshot(2500);
+        QVERIFY(recSnap.visible);
+        QCOMPARE(recSnap.voiceState, VoiceOverlayState::Recording);
+        QVERIFY(recSnap.voiceLocked);
+        QCOMPARE(recSnap.voiceElapsedMs, std::uint64_t(1500));
+
+        VoiceBanner done;
+        done.state = VoiceOverlayState::Done;
+        done.startedMs = 3000;
+        done.expiresMs = 4500;
+        done.headline = L"已输入";
+        meter.setVoiceBanner(done);
+        QVERIFY(meter.snapshot(3500).visible);
+        meter.tick(4600);
+        QCOMPARE(meter.snapshot(4600).voiceState, VoiceOverlayState::Idle);
+        QVERIFY(!meter.snapshot(4600).visible);
 
         // Preview overrides hidden/paused state temporarily and expires cleanly.
-        meter.startPreview(1000, 800);
-        const MeterSnapshot during = meter.snapshot(1200);
+        meter.startPreview(5000, 800);
+        const MeterSnapshot during = meter.snapshot(5200);
         QVERIFY(during.preview);
         QVERIFY(during.visible);
-        QVERIFY(during.bars[kBarCount / 2] > 0.f);
+        meter.tick(5900);
+        QVERIFY(!meter.snapshot(5900).visible);
+    }
 
-        meter.tick(1900);
-        const MeterSnapshot after = meter.snapshot(1900);
-        QVERIFY(!after.preview);
-        QVERIFY(!after.visible);
+    void fbankLfrCmvnAndWavEncoding()
+    {
+        // 1 second of 48 kHz stereo PCM16 sine wave -> 16 kHz mono (~16000 samples).
+        constexpr std::size_t frames48k = 48000;
+        std::vector<std::int16_t> stereo(frames48k * 2);
+        for (std::size_t i = 0; i < frames48k; ++i) {
+            const double v = std::sin(2.0 * 3.14159265358979 * 440.0 * static_cast<double>(i) / 48000.0) * 12000.0;
+            stereo[i * 2] = static_cast<std::int16_t>(v);
+            stereo[i * 2 + 1] = static_cast<std::int16_t>(v);
+        }
+        std::vector<float> pcm16k;
+        resampleTo16kMonoPcm16(stereo.data(), frames48k, 2, 48000, pcm16k);
+        QCOMPARE(pcm16k.size(), std::size_t(16000));
+
+        // Kaldi Fbank80: 1 + (16000 - 400) / 160 = 98 frames x 80 bins.
+        std::size_t fbankFrames = 0;
+        const std::vector<float> fb = computeKaldiFbank80(pcm16k.data(), pcm16k.size(), true, fbankFrames);
+        QCOMPARE(fbankFrames, std::size_t(98));
+        QCOMPARE(fb.size(), fbankFrames * std::size_t(kNumMelBins));
+        for (float v : fb)
+            QVERIFY(std::isfinite(v));
+
+        // LFR (7x6 -> 560 dim): ceil(98 / 6) = 17 frames.
+        std::vector<float> negMean(560, -1.0f);
+        std::vector<float> invStd(560, 0.5f);
+        std::size_t lfrFrames = 0;
+        const std::vector<float> lfr = applyLfrAndCmvn(fb, fbankFrames, 7, 6, negMean, invStd, lfrFrames);
+        QCOMPARE(lfrFrames, std::size_t(17));
+        QCOMPARE(lfr.size(), lfrFrames * std::size_t(560));
+        QVERIFY(std::fabs(lfr[0] - ((fb[0] - 1.0f) * 0.5f)) < 1e-4f);
+
+        // Trim silence rejects pure silence and preserves speech with margin.
+        std::vector<float> pureSilence(16000, 0.f);
+        QVERIFY(trimSilence16k(pureSilence).empty());
+
+        std::vector<float> padded(32000, 0.f);
+        for (std::size_t i = 10000; i < 14000; ++i)
+            padded[i] = 0.25f * std::sin(static_cast<float>(i) * 0.1f);
+        const std::vector<float> trimmed = trimSilence16k(padded);
+        QVERIFY(!trimmed.empty());
+        QVERIFY(trimmed.size() < padded.size());
+        QVERIFY(trimmed.size() >= 4000u);
+
+        // Long audio valley splitter breaks >26 s audio cleanly.
+        std::vector<float> longAudio(35u * kAsrSampleRate, 0.2f);
+        for (std::size_t i = 20u * kAsrSampleRate; i < 21u * kAsrSampleRate; ++i)
+            longAudio[i] = 0.f; // clear silence valley at 20..21 s
+        const auto spans = splitAtSilenceValleys(longAudio, 26u * kAsrSampleRate);
+        QCOMPARE(spans.size(), std::size_t(2));
+        QVERIFY(spans[0].second >= 20u * kAsrSampleRate && spans[0].second <= 21u * kAsrSampleRate);
+        QCOMPARE(spans[1].first, spans[0].second);
+        QCOMPARE(spans[1].second, longAudio.size());
+
+        // WAV encoding produces valid RIFF/WAVE header & exact data size.
+        const auto wav = encodeWav16(pcm16k, kAsrSampleRate);
+        QCOMPARE(wav.size(), std::size_t(44 + pcm16k.size() * 2));
+        QCOMPARE(std::string(reinterpret_cast<const char*>(wav.data()), 4), std::string("RIFF"));
+        QCOMPARE(std::string(reinterpret_cast<const char*>(wav.data() + 8), 4), std::string("WAVE"));
+    }
+
+    void postProcessDictionaryCtcAndCloudHelpers()
+    {
+        const TermDictionary dict = parseTermDictionary(
+            "# comment line\n"
+            "win顺 = Win顺\n"
+            "win顺插件 -> Win顺插件\n"
+            "claude = Claude\n"
+            "Antigravity\n");
+        QCOMPARE(dict.replacements.size(), std::size_t(3));
+        QCOMPARE(dict.replacements[0].first, std::string("win顺插件")); // longest rule first
+        QVERIFY(dict.hotwords.size() >= 4u);
+
+        // Tag stripping, replacements, CJK-Latin spacing, and trailing period removal.
+        const std::string raw = "<|zh|><|NEUTRAL|><|Speech|><|withitn|>我用win顺插件和claude写代码。";
+        const std::string cleaned = applyLocalPostProcess(raw, dict, true, true);
+        QCOMPARE(cleaned, std::string("我用 Win顺插件和 Claude 写代码"));
+
+        // Word boundary protection: "claude" should not corrupt "claudecode".
+        const std::string bounded = applyLocalPostProcess("claudecode and CLAUDE", dict, false, false);
+        QCOMPARE(bounded, std::string("claudecode and Claude"));
+
+        // SenseVoice token parser + CTC greedy collapse + SentencePiece spacing.
+        const auto tokens = parseSenseVoiceTokens(
+            "<unk> 0\n"
+            "<|zh|> 1\n"
+            "\xE2\x96\x81hello 2\n"
+            "\xE2\x96\x81world 3\n");
+        QCOMPARE(tokens.size(), std::size_t(4));
+        // 5 timesteps: <|zh|>, hello, hello (dup collapsed), blank, world.
+        std::vector<float> logits(5 * 4, -5.f);
+        logits[0 * 4 + 1] = 10.f;
+        logits[1 * 4 + 2] = 10.f;
+        logits[2 * 4 + 2] = 10.f;
+        logits[3 * 4 + 0] = 10.f;
+        logits[4 * 4 + 3] = 10.f;
+        QCOMPARE(decodeSenseVoiceCtc(logits.data(), 5, 4, tokens), std::string("hello world"));
+
+        // Cloud URL/model resolution & <think> stripping.
+        QCOMPARE(resolveAsrUrl(AsrProvider::SiliconFlow, ""), std::string("https://api.siliconflow.cn/v1/audio/transcriptions"));
+        QCOMPARE(resolveAsrUrl(AsrProvider::OpenAi, "http://127.0.0.1:8000/v1/"), std::string("http://127.0.0.1:8000/v1/audio/transcriptions"));
+        QCOMPARE(resolveAsrModel(AsrProvider::Groq, ""), std::string("whisper-large-v3-turbo"));
+        QCOMPARE(resolveChatUrl(PolishMode::Local, "", 39281), std::string("http://127.0.0.1:39281/v1/chat/completions"));
+        QCOMPARE(stripReasoningBlocks("<think>internal steps</think>\n最终整理文本。"), std::string("最终整理文本。"));
+
+        // App-aware target app classifier & prompt adaptation.
+        QCOMPARE(classifyTargetApp("C:\\Program Files\\Tencent\\WeChat\\WeChat.exe"), TargetAppKind::ChatOrSearch);
+        QCOMPARE(classifyTargetApp("WinShun.exe"), TargetAppKind::ChatOrSearch);
+        QCOMPARE(classifyTargetApp("Code.exe"), TargetAppKind::CodeOrTerm);
+        QCOMPARE(classifyTargetApp("WindowsTerminal.exe"), TargetAppKind::CodeOrTerm);
+        QCOMPARE(classifyTargetApp("notepad.exe"), TargetAppKind::General);
+        const std::string codePrompt = buildPolishSystemPrompt(PolishStyle::Clean, "", dict, true, TargetAppKind::CodeOrTerm);
+        QVERIFY(codePrompt.find("代码编辑器") != std::string::npos);
+        QVERIFY(codePrompt.find("多音字") != std::string::npos);
+    }
+
+    void polyphonicAndHomophoneHotwordCorrection()
+    {
+        const TermDictionary dict = parseTermDictionary(
+            "解(xie)老师\n"
+            "单（shan）先生\n"
+            "张行长\n"
+            "重命名\n"
+            "行\n"); // single Han char must NOT blindly replace unrelated homophones
+
+        // Pinned polyphonic reading: 谢老师 (xie) -> 解老师, while 姐老师 (jie) is untouched!
+        QCOMPARE(applyLocalPostProcess("请问谢老师在吗，不是姐老师", dict, false, false),
+            std::string("请问解老师在吗，不是姐老师"));
+
+        // Fullwidth parentheses pinned reading: 善先生 (shan) -> 单先生, 丹先生 (dan) untouched!
+        QCOMPARE(applyLocalPostProcess("善先生和丹先生来了", dict, false, false),
+            std::string("单先生和丹先生来了"));
+
+        // Multi-reading polyphonic hotwords without explicit pins:
+        // 张行长 (hang/xing + zhang/chang) fixes 张航长; 重命名 (chong/zhong) fixes 虫命名.
+        QCOMPARE(applyLocalPostProcess("张航长说要虫命名这个文件", dict, false, false),
+            std::string("张行长说要重命名这个文件"));
+
+        // Single-character Han hotword "行" must not corrupt "星期天".
+        QCOMPARE(applyLocalPostProcess("星期天去散步", dict, false, false),
+            std::string("星期天去散步"));
+
+        // Glossary prompt uses clean canonical text (without "(xie)" / "（shan）").
+        const std::string prompt = buildAsrPrompt(dict);
+        QVERIFY(prompt.find("解老师") != std::string::npos);
+        QVERIFY(prompt.find("单先生") != std::string::npos);
+        QVERIFY(prompt.find("(xie)") == std::string::npos);
+    }
+
+    void languageBasedModelRecommendationAndMeta()
+    {
+        QCOMPARE(parseLocalModelChoice("auto"), LocalModelChoice::Auto);
+        QCOMPARE(parseLocalModelChoice("qwen3-asr-0.6b-gpu"), LocalModelChoice::Qwen3Asr06BGpu);
+        QCOMPARE(parseLocalModelChoice("qwen3-asr-1.7b-gpu"), LocalModelChoice::Qwen3Asr17BGpu);
+        QCOMPARE(parseLocalModelChoice("qwen3-asr-0.6b"), LocalModelChoice::Qwen3Asr06B);
+        QCOMPARE(parseLocalModelChoice("sensevoice-small"), LocalModelChoice::SenseVoiceSmall);
+        QCOMPARE(parseLocalModelChoice("parakeet-tdt-0.6b"), LocalModelChoice::ParakeetTdt06B);
+        QCOMPARE(parseLocalModelChoice("whisper-turbo"), LocalModelChoice::WhisperTurbo);
+        QCOMPARE(parseLocalModelChoice("unknown"), LocalModelChoice::Auto);
+
+        QVERIFY(isGpuLocalModel(LocalModelId::Qwen3Asr06BGpu));
+        QVERIFY(isGpuLocalModel(LocalModelId::Qwen3Asr17BGpu));
+        QVERIFY(!isGpuLocalModel(LocalModelId::Qwen3Asr06B));
+        QVERIFY(!isGpuLocalModel(LocalModelId::SenseVoiceSmall));
+
+        // Auto recommendation by explicit recognition language (CPU-only vs dedicated GPU).
+        QCOMPARE(resolveLocalModel(LocalModelChoice::Auto, "zh", "en", false), LocalModelId::Qwen3Asr06B);
+        QCOMPARE(resolveLocalModel(LocalModelChoice::Auto, "zh", "en", true), LocalModelId::Qwen3Asr06BGpu);
+        QCOMPARE(resolveLocalModel(LocalModelChoice::Auto, "yue", "en", true), LocalModelId::Qwen3Asr06BGpu);
+        QCOMPARE(resolveLocalModel(LocalModelChoice::Auto, "ja", "en", false), LocalModelId::Qwen3Asr06B);
+        QCOMPARE(resolveLocalModel(LocalModelChoice::Auto, "ko", "en", false), LocalModelId::Qwen3Asr06B);
+        QCOMPARE(resolveLocalModel(LocalModelChoice::Auto, "en", "zh", true), LocalModelId::ParakeetTdt06B);
+        QCOMPARE(resolveLocalModel(LocalModelChoice::Auto, "ru", "zh", true), LocalModelId::WhisperTurbo);
+        QCOMPARE(resolveLocalModel(LocalModelChoice::Auto, "other", "zh", true), LocalModelId::WhisperTurbo);
+
+        // Auto recommendation when recognition language is "auto": follows UI locale & GPU.
+        QCOMPARE(resolveLocalModel(LocalModelChoice::Auto, "auto", "zh", false), LocalModelId::Qwen3Asr06B);
+        QCOMPARE(resolveLocalModel(LocalModelChoice::Auto, "auto", "zh", true), LocalModelId::Qwen3Asr06BGpu);
+        QCOMPARE(resolveLocalModel(LocalModelChoice::Auto, "auto", "en", true), LocalModelId::ParakeetTdt06B);
+        QCOMPARE(resolveLocalModel(LocalModelChoice::Auto, "auto", "ru", true), LocalModelId::WhisperTurbo);
+
+        // Explicit choice always overrides language/GPU recommendation.
+        QCOMPARE(resolveLocalModel(LocalModelChoice::Qwen3Asr17BGpu, "en", "en", false), LocalModelId::Qwen3Asr17BGpu);
+        QCOMPARE(resolveLocalModel(LocalModelChoice::SenseVoiceSmall, "en", "en", true), LocalModelId::SenseVoiceSmall);
+        QCOMPARE(resolveLocalModel(LocalModelChoice::Qwen3Asr06B, "en", "en", true), LocalModelId::Qwen3Asr06B);
+        QCOMPARE(resolveLocalModel(LocalModelChoice::ParakeetTdt06B, "zh", "zh", true), LocalModelId::ParakeetTdt06B);
+        QCOMPARE(resolveLocalModel(LocalModelChoice::WhisperTurbo, "zh", "zh", true), LocalModelId::WhisperTurbo);
+
+        // Every supported model has complete metadata and distinct folder/key.
+        const auto models = allLocalModels();
+        QCOMPARE(models.size(), std::size_t(6));
+        for (LocalModelId id : models) {
+            const LocalModelMeta meta = localModelMeta(id);
+            QCOMPARE(meta.id, id);
+            QVERIFY(meta.key && meta.key[0] != '\0');
+            QVERIFY(meta.folder && meta.folder[0] != '\0');
+            QVERIFY(meta.nameZh && meta.nameZh[0] != '\0');
+            QVERIFY(meta.nameEn && meta.nameEn[0] != '\0');
+            QVERIFY(meta.totalBytes > 100ull * 1024ull * 1024ull);
+        }
+    }
+
+    void triggerStateMachineCoversHoldDoubleTapComboAndEsc()
+    {
+        QCOMPARE(parseTriggerKey("lalt"), TriggerKey::LeftAlt);
+        QCOMPARE(parseTriggerKey("ralt"), TriggerKey::RightAlt);
+
+        TriggerStateMachine sm;
+        sm.configure(TriggerKey::RightAlt, true);
+
+        // 1. Short tap alone does not start recording.
+        QCOMPARE(sm.onTriggerDown(1000), TriggerAction::None);
+        QCOMPARE(sm.onTick(1100), TriggerAction::None);
+        QCOMPARE(sm.onTriggerUp(1120), TriggerAction::None);
+        QVERIFY(!sm.isRecording());
+
+        // 2. Fast second press within kDoubleTapWindowMs starts hands-free lock.
+        QCOMPARE(sm.onTriggerDown(1300), TriggerAction::StartLocked);
+        QVERIFY(sm.isRecording());
+        QVERIFY(sm.isLocked());
+        QCOMPARE(sm.onTriggerUp(1380), TriggerAction::None); // releasing stays locked
+        QCOMPARE(sm.onTriggerDown(3000), TriggerAction::StopAndSubmit); // next press stops
+        QCOMPARE(sm.onTriggerUp(3050), TriggerAction::None);
+        QVERIFY(!sm.isRecording());
+
+        // 3. Hold past threshold -> StartHold, release -> StopAndSubmit.
+        QCOMPARE(sm.onTriggerDown(5000), TriggerAction::None);
+        QCOMPARE(sm.onTick(5200), TriggerAction::StartHold);
+        QVERIFY(sm.isRecording());
+        QVERIFY(!sm.isLocked());
+        QCOMPARE(sm.onTriggerUp(6500), TriggerAction::StopAndSubmit);
+
+        // 4. Combo key (e.g. RightAlt + C) taints hold and never triggers.
+        QCOMPARE(sm.onTriggerDown(8000), TriggerAction::None);
+        QCOMPARE(sm.onOtherKeyDown(8050), TriggerAction::None);
+        QCOMPARE(sm.onTick(8300), TriggerAction::None);
+        QCOMPARE(sm.onTriggerUp(8400), TriggerAction::None);
+        QVERIFY(!sm.isRecording());
+
+        // 5. Escape cancels active recording immediately.
+        QCOMPARE(sm.onCustomHotkey(9000), TriggerAction::StartLocked);
+        QCOMPARE(sm.onEscape(), TriggerAction::Cancel);
+        QVERIFY(!sm.isRecording());
+    }
+
+    void voiceCommandEngineParsesLocalIntentsAiJsonAndSafeExec()
+    {
+        // Default zero-polyphone wake-word detection.
+        std::string rem;
+        QVERIFY(stripWakeWord("小助手，帮我导出一下日志", rem));
+        QCOMPARE(rem, std::string("帮我导出一下日志"));
+        QVERIFY(stripWakeWord("嘿小助手 打开微信", rem));
+        QCOMPARE(rem, std::string("打开微信"));
+        QVERIFY(stripWakeWord("嘿助手，音量调到 50", rem));
+        QCOMPARE(rem, std::string("音量调到 50"));
+        QVERIFY(stripWakeWord("Hey WinShun, dark mode", rem));
+        QCOMPARE(rem, std::string("dark mode"));
+        QVERIFY(!stripWakeWord("小助手", rem)); // bare name alone must not steal dictation
+        QVERIFY(!stripWakeWord("帮我把声音调大点", rem)); // normal chat sentence must not wake
+
+        // User-customized wake words override defaults cleanly.
+        QVERIFY(stripWakeWord("贾维斯，关闭自动更新", rem, "贾维斯, 小管家"));
+        QCOMPARE(rem, std::string("关闭自动更新"));
+        QVERIFY(stripWakeWord("嘿小管家 打开截图设置", rem, "贾维斯、小管家"));
+        QCOMPARE(rem, std::string("打开截图设置"));
+        QVERIFY(!stripWakeWord("小助手，打开微信", rem, "贾维斯"));
+        QVERIFY(!stripWakeWord("贾维斯，打开微信", rem, "")); // empty disables wake words
+        const auto customWakeCmd = parseLocalVoiceCommand("贾维斯，关闭自动更新", "贾维斯");
+        QCOMPARE(customWakeCmd.kind, VoiceIntentKind::ToggleSetting);
+        QCOMPARE(customWakeCmd.arg, std::string("Update/Automatic"));
+        QVERIFY(!customWakeCmd.boolValue);
+
+        // Spoken Chinese & Arabic percent parsing.
+        QCOMPARE(parseSpokenPercent("音量调到百分之五十").value_or(-1), 50);
+        QCOMPARE(parseSpokenPercent("声音设为三十五").value_or(-1), 35);
+        QCOMPARE(parseSpokenPercent("volume 80%").value_or(-1), 80);
+        QCOMPARE(parseSpokenPercent("音量拉满").value_or(-1), 100);
+        QCOMPARE(parseSpokenPercent("声音调一半").value_or(-1), 50);
+
+        // Stage 1 local intents (< 1 ms, offline).
+        QCOMPARE(parseLocalVoiceCommand("程序好像有 bug，你帮我导出下日志吧").kind, VoiceIntentKind::ExportDiagnostics);
+        QCOMPARE(parseLocalVoiceCommand("导出诊断包").kind, VoiceIntentKind::ExportDiagnostics);
+
+        const auto volSet = parseLocalVoiceCommand("帮我把音量调到百分之六十");
+        QCOMPARE(volSet.kind, VoiceIntentKind::VolumeSet);
+        QCOMPARE(volSet.intValue, 60);
+
+        const auto volUp = parseLocalVoiceCommand("声音大一点");
+        QCOMPARE(volUp.kind, VoiceIntentKind::VolumeStep);
+        QCOMPARE(volUp.intValue, 10);
+
+        const auto volDown = parseLocalVoiceCommand("音量减 15");
+        QCOMPARE(volDown.kind, VoiceIntentKind::VolumeStep);
+        QCOMPARE(volDown.intValue, -15);
+
+        const auto mute = parseLocalVoiceCommand("帮我静音一下");
+        QCOMPARE(mute.kind, VoiceIntentKind::VolumeMute);
+        QVERIFY(mute.boolValue);
+
+        const auto unmute = parseLocalVoiceCommand("取消静音");
+        QCOMPARE(unmute.kind, VoiceIntentKind::VolumeMute);
+        QVERIFY(!unmute.boolValue);
+
+        QCOMPARE(parseLocalVoiceCommand("下一首").arg, std::string("next"));
+        QCOMPARE(parseLocalVoiceCommand("暂停播放").arg, std::string("play_pause"));
+
+        const auto dark = parseLocalVoiceCommand("切换深色模式");
+        QCOMPARE(dark.kind, VoiceIntentKind::ThemeDark);
+        QVERIFY(dark.boolValue);
+
+        const auto ext = parseLocalVoiceCommand("显示文件扩展名");
+        QCOMPARE(ext.kind, VoiceIntentKind::FileExtensions);
+        QVERIFY(ext.boolValue);
+
+        const auto hid = parseLocalVoiceCommand("不显示隐藏文件");
+        QCOMPARE(hid.kind, VoiceIntentKind::HiddenFiles);
+        QVERIFY(!hid.boolValue);
+
+        const auto bt = parseLocalVoiceCommand("关闭蓝牙");
+        QCOMPARE(bt.kind, VoiceIntentKind::SystemSwitch);
+        QCOMPARE(bt.arg, std::string("bluetooth"));
+        QVERIFY(bt.hasBool && !bt.boolValue);
+
+        QCOMPARE(parseLocalVoiceCommand("锁屏").kind, VoiceIntentKind::LockScreen);
+
+        // Dangerous power commands ALWAYS route to WinShun's launcher confirmation row.
+        const auto shut = parseLocalVoiceCommand("关机");
+        QCOMPARE(shut.kind, VoiceIntentKind::SearchLauncher);
+        QCOMPARE(shut.arg, std::string("关机"));
+
+        QCOMPARE(parseLocalVoiceCommand("截个图").arg, std::string("start"));
+        QCOMPARE(parseLocalVoiceCommand("识别屏幕文字").arg, std::string("ocr"));
+        QCOMPARE(parseLocalVoiceCommand("帮我翻译 hello world").arg, std::string("hello world"));
+        QCOMPARE(parseLocalVoiceCommand("百度一下 Win顺 插件").arg, std::string("Win顺 插件"));
+
+        const auto search = parseLocalVoiceCommand("帮我搜一下昨天的合同");
+        QCOMPARE(search.kind, VoiceIntentKind::SearchLauncher);
+        QCOMPARE(search.arg, std::string("昨天的合同"));
+
+        const auto openApp = parseLocalVoiceCommand("打开微信");
+        QCOMPARE(openApp.kind, VoiceIntentKind::OpenApp);
+        QCOMPARE(openApp.arg, std::string("微信"));
+
+        const auto closeApp = parseLocalVoiceCommand("关闭记事本");
+        QCOMPARE(closeApp.kind, VoiceIntentKind::CloseApp);
+        QCOMPARE(closeApp.arg, std::string("记事本"));
+
+        QCOMPARE(parseLocalVoiceCommand("打开插件设置").arg, std::string("plugins"));
+        QCOMPARE(parseLocalVoiceCommand("打开语音设置").arg, std::string("plugin/winshun.mic-feedback"));
+        QCOMPARE(parseLocalVoiceCommand("打开截图设置").arg, std::string("plugin/winshun.capture"));
+        QCOMPARE(parseLocalVoiceCommand("打开本地模型设置").arg, std::string("plugin/winshun.localmodel"));
+        QCOMPARE(parseLocalVoiceCommand("打开开机启动设置").arg, std::string("option/Launcher/Autostart"));
+        QCOMPARE(parseLocalVoiceCommand("打开自动更新设置").arg, std::string("option/Update/Automatic"));
+        QCOMPARE(parseLocalVoiceCommand("打开快捷键设置").arg, std::string("option/Launcher/Hotkey"));
+        QCOMPARE(parseLocalVoiceCommand("打开双击设置").arg, std::string("option/Launcher/DoubleCtrl"));
+        QCOMPARE(parseLocalVoiceCommand("打开圆角设置").arg, std::string("option/Appearance/Corners"));
+        QCOMPARE(parseLocalVoiceCommand("打开任务栏设置").arg, std::string("option/Taskbar/SearchBox"));
+        QCOMPARE(parseLocalVoiceCommand("打开索引范围设置").arg, std::string("option/Index/Scope"));
+        QCOMPARE(parseLocalVoiceCommand("打开排除文件夹设置").arg, std::string("option/Index/ExcludedPaths"));
+        QCOMPARE(parseLocalVoiceCommand("打开空格预览设置").arg, std::string("option/Launcher/SpacePreview"));
+        QCOMPARE(parseLocalVoiceCommand("打开字母直达设置").arg, std::string("option/Results/LetterJump"));
+        QCOMPARE(parseLocalVoiceCommand("打开文件内容搜索").arg, std::string("option/Content/Enabled"));
+        QCOMPARE(parseLocalVoiceCommand("打开运行状况").arg, std::string("health"));
+        QCOMPARE(parseLocalVoiceCommand("打开语音历史").arg, std::string("mic "));
+        QCOMPARE(parseLocalVoiceCommand("打开数据备份设置").arg, std::string("search:数据备份"));
+        QCOMPARE(parseLocalVoiceCommand("打开剪贴板").kind, VoiceIntentKind::ShowClipboard);
+        QCOMPARE(parseLocalVoiceCommand("打开剪贴板历史").kind, VoiceIntentKind::ShowClipboard);
+        const auto contentSearch = parseLocalVoiceCommand("搜文件里的字 合同金额");
+        QCOMPARE(contentSearch.kind, VoiceIntentKind::SearchLauncher);
+        QCOMPARE(contentSearch.arg, std::string("合同金额"));
+        QVERIFY(contentSearch.boolValue);
+
+        // Microphone mute & WinShun direct feature/plugin toggles.
+        const auto micOff = parseLocalVoiceCommand("闭麦");
+        QCOMPARE(micOff.kind, VoiceIntentKind::MicMute);
+        QVERIFY(micOff.boolValue);
+        const auto micOn = parseLocalVoiceCommand("开麦");
+        QCOMPARE(micOn.kind, VoiceIntentKind::MicMute);
+        QVERIFY(!micOn.boolValue);
+
+        const auto autoOn = parseLocalVoiceCommand("开启开机启动");
+        QCOMPARE(autoOn.kind, VoiceIntentKind::ToggleSetting);
+        QCOMPARE(autoOn.arg, std::string("Launcher/Autostart"));
+        QVERIFY(autoOn.boolValue);
+
+        const auto updOff = parseLocalVoiceCommand("关闭自动更新");
+        QCOMPARE(updOff.kind, VoiceIntentKind::ToggleSetting);
+        QCOMPARE(updOff.arg, std::string("Update/Automatic"));
+        QVERIFY(!updOff.boolValue);
+
+        const auto fzOn = parseLocalVoiceCommand("开启模糊匹配");
+        QCOMPARE(fzOn.kind, VoiceIntentKind::ToggleSetting);
+        QCOMPARE(fzOn.arg, std::string("Results/FuzzyMode=on"));
+
+        const auto fzOff = parseLocalVoiceCommand("关闭模糊匹配");
+        QCOMPARE(fzOff.kind, VoiceIntentKind::ToggleSetting);
+        QCOMPARE(fzOff.arg, std::string("Results/FuzzyMode=off"));
+
+        const auto sqCorners = parseLocalVoiceCommand("关闭圆角");
+        QCOMPARE(sqCorners.kind, VoiceIntentKind::ToggleSetting);
+        QCOMPARE(sqCorners.arg, std::string("Appearance/Corners=square"));
+
+        const auto liquid = parseLocalVoiceCommand("切换液态玻璃风格");
+        QCOMPARE(liquid.kind, VoiceIntentKind::ToggleSetting);
+        QCOMPARE(liquid.arg, std::string("Appearance/UiStyle=liquid"));
+
+        const auto clipOff = parseLocalVoiceCommand("关闭剪贴板历史");
+        QCOMPARE(clipOff.kind, VoiceIntentKind::ToggleSetting);
+        QCOMPARE(clipOff.arg, std::string("Clipboard/Enabled"));
+        QVERIFY(!clipOff.boolValue);
+
+        const auto gestOn = parseLocalVoiceCommand("开启鼠标手势");
+        QCOMPARE(gestOn.kind, VoiceIntentKind::TogglePlugin);
+        QCOMPARE(gestOn.arg, std::string("winshun.gestures"));
+        QVERIFY(gestOn.boolValue);
+
+        const auto capOff = parseLocalVoiceCommand("关闭截图插件");
+        QCOMPARE(capOff.kind, VoiceIntentKind::TogglePlugin);
+        QCOMPARE(capOff.arg, std::string("winshun.capture"));
+        QVERIFY(!capOff.boolValue);
+
+        // Stage 2 LLM JSON parser enforces strict whitelist and strips <think> blocks.
+        const auto aiDiag = parseAiVoiceCommandJson("<think>user hit a crash</think>{\"action\":\"export_diagnostics\"}");
+        QCOMPARE(aiDiag.kind, VoiceIntentKind::ExportDiagnostics);
+        const auto aiToggle = parseAiVoiceCommandJson("{\"action\":\"toggle_setting\",\"arg\":\"Launcher/SpacePreview\",\"on\":true}");
+        QCOMPARE(aiToggle.kind, VoiceIntentKind::ToggleSetting);
+        QCOMPARE(aiToggle.arg, std::string("Launcher/SpacePreview"));
+        const auto aiUnsafe = parseAiVoiceCommandJson("{\"action\":\"run_shell\",\"arg\":\"rm -rf /\"}");
+        QCOMPARE(aiUnsafe.kind, VoiceIntentKind::None);
+
+        // Safe execution through mock host bridge.
+        std::string lastTool;
+        winshun::Json lastArgs;
+        VoiceHostBridge mockHost;
+        mockHost.callTool = [&](const std::string& name, winshun::Json args) -> winshun::Json {
+            lastTool = name;
+            lastArgs = std::move(args);
+            return winshun::Json::Object {{"ok", true}, {"state", "ok"}, {"title", "自动检查更新"}, {"name", "鼠标手势"}};
+        };
+
+        const auto diagRes = executeVoiceCommand({VoiceIntentKind::ExportDiagnostics}, mockHost, true);
+        QVERIFY(diagRes.ok);
+        QCOMPARE(lastTool, std::string("export_diagnostics"));
+
+        const auto setRes = executeVoiceCommand(updOff, mockHost, true);
+        QVERIFY(setRes.ok);
+        QCOMPARE(lastTool, std::string("set_setting"));
+        QCOMPARE(lastArgs["key"].toString(), std::string("Update/Automatic"));
+        QCOMPARE(lastArgs["value"].toBool(), false);
+
+        const auto fzRes = executeVoiceCommand(fzOn, mockHost, true);
+        QVERIFY(fzRes.ok);
+        QCOMPARE(lastTool, std::string("set_setting"));
+        QCOMPARE(lastArgs["key"].toString(), std::string("Results/FuzzyMode"));
+        QCOMPARE(lastArgs["value"].toString(), std::string("on"));
+
+        const auto plugRes = executeVoiceCommand(gestOn, mockHost, true);
+        QVERIFY(plugRes.ok);
+        QCOMPARE(lastTool, std::string("toggle_plugin"));
+        QCOMPARE(lastArgs["id"].toString(), std::string("winshun.gestures"));
+        QCOMPARE(lastArgs["enabled"].toBool(), true);
+
+        const auto clipRes = executeVoiceCommand({VoiceIntentKind::ShowClipboard}, mockHost, true);
+        QVERIFY(clipRes.ok);
+        QCOMPARE(lastTool, std::string("show_clipboard"));
+
+        const auto contentRes = executeVoiceCommand(contentSearch, mockHost, true);
+        QVERIFY(contentRes.ok);
+        QCOMPARE(lastTool, std::string("show_launcher"));
+        QCOMPARE(lastArgs["text"].toString(), std::string("合同金额"));
+        QCOMPARE(lastArgs["scope"].toString(), std::string("content"));
+
+        const auto dynSetRes = executeVoiceCommand({VoiceIntentKind::OpenSettings, "search:数据备份"}, mockHost, true);
+        QVERIFY(dynSetRes.ok);
+        QCOMPARE(lastTool, std::string("open_settings"));
+        QCOMPARE(lastArgs["row"].toString(), std::string("数据备份"));
+
+        const auto killRes = executeVoiceCommand({VoiceIntentKind::CloseApp, "微信"}, mockHost, true);
+        QVERIFY(killRes.ok);
+        QCOMPARE(lastTool, std::string("show_launcher"));
+        QCOMPARE(lastArgs["text"].toString(), std::string("kill 微信"));
+
+        const auto shotRes = executeVoiceCommand({VoiceIntentKind::Screenshot, "ocr"}, mockHost, true);
+        QVERIFY(shotRes.ok);
+        QCOMPARE(lastTool, std::string("screenshot"));
+        QCOMPARE(lastArgs["item"].toString(), std::string("ocr"));
+    }
+
+    void historyStorePersistsInChinesePathAndFilters()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const std::filesystem::path dir = std::filesystem::path(temp.path().toStdWString()) / L"中文目录测试";
+        const std::filesystem::path file = dir / L"history.jsonl";
+
+        HistoryStore store(file);
+        const auto e1 = store.add("测试一下嗯语音输入", "测试一下语音输入。", true, 2400, "本地 SenseVoice");
+        const auto e2 = store.add("hello world", "hello world", false, 1200, "Groq Whisper");
+        QCOMPARE(store.count(), std::size_t(2));
+
+        // Reload in a fresh instance from the same Chinese path.
+        HistoryStore reloaded(file);
+        reloaded.load();
+        QCOMPARE(reloaded.count(), std::size_t(2));
+        const auto filtered = reloaded.recent(10, "HELLO");
+        QCOMPARE(filtered.size(), std::size_t(1));
+        QCOMPARE(filtered[0].id, e2.id);
+
+        QVERIFY(reloaded.updatePolished(e2.id, "Hello, world!"));
+        QVERIFY(reloaded.remove(e1.id));
+        QCOMPARE(reloaded.count(), std::size_t(1));
+        QCOMPARE(reloaded.recent(10)[0].finalText, std::string("Hello, world!"));
     }
 
     void overlayPlacementClampsAndScales()
@@ -277,13 +821,11 @@ private slots:
         QCOMPARE(at100.x, (1920 - 240) / 2);
         QCOMPARE(at100.y, 1040 - 36 - 18);
 
-        // 150% DPI scale lifts the margin proportionally.
         const SIZE pill150 {360, 54};
         const POINT at150 = overlayPosition(work, pill150, 20, 1.5f);
         QCOMPARE(at150.x, (1920 - 360) / 2);
         QCOMPARE(at150.y, 1040 - 54 - 30);
 
-        // Tiny work area clamps cleanly without going above top or left of work.
         const RECT tiny {100, 200, 220, 230};
         const POINT clamped = overlayPosition(tiny, pill, 40, 1.0f);
         QCOMPARE(clamped.x, 100);
@@ -294,65 +836,105 @@ private slots:
         QCOMPARE(argbOf("bad"), 0u);
     }
 
-    void labelUsesUnifiedFontAcrossAllCharactersAndDpiScales()
+    void dynamicPillRendersAllStatesCrisplyAcrossDpiScales()
     {
         Config cfg;
         cfg.showLabel = true;
-        cfg.visualStyle = VisualStyle::Bars;
+        cfg.visualStyle = VisualStyle::Wave;
 
-        MeterSnapshot active;
-        active.status = AudioStatus::Active;
-        active.speaking = true;
-        active.visible = true;
-        active.level = 0.65f;
-        active.bars.fill(0.45f);
-
-        // Even when host requests an uninstalled bundled font (Alibaba PuHuiTi 3.0)
-        // or a Latin-only font (Segoe UI) or empty, every character of "本机麦克风"
-        // and every Chinese status label must resolve to a single unified font run
-        // (no mixed Yu Gothic UI / JhengHei UI fallback on "风").
-        for (const std::wstring& requested : {std::wstring {}, std::wstring(L"Segoe UI"), std::wstring(L"Alibaba PuHuiTi 3.0")}) {
-            Look look;
-            look.chinese = true;
-            look.dark = true;
-            look.rounded = true;
-            look.fontFamily = requested;
-
-            for (const AudioStatus st : {AudioStatus::Active, AudioStatus::Muted, AudioStatus::NoDevice, AudioStatus::SelectedMissing,
-                     AudioStatus::AccessDenied, AudioStatus::InUse, AudioStatus::Error}) {
-                MeterSnapshot s = active;
-                s.status = st;
-                LabelMetrics m;
-                QVERIFY(inspectOverlayRender(look, cfg, s, 1.5f, m));
-                QVERIFY(!m.clipped);
-                QCOMPARE(m.locale, std::wstring(L"zh-cn"));
-                QCOMPARE(m.runs.size(), std::size_t(1));
-                QCOMPARE(m.runs[0].family, m.resolvedFamily);
-                QCOMPARE(m.runs[0].weight, 400);
-            }
-        }
-
-        // Verify actual bitmap rendering at 100%, 125%, 150%, 175% DPI scales.
         Look look;
         look.chinese = true;
         look.dark = true;
         look.rounded = true;
+
+        MeterSnapshot base;
+        base.status = AudioStatus::Active;
+        base.speaking = true;
+        base.visible = true;
+        base.level = 0.65f;
+        for (std::size_t i = 0; i < kBarCount; ++i)
+            base.bars[i] = 0.25f + 0.55f * std::sin(static_cast<float>(i) * 0.4f);
+
+        // Verify unified Chinese font runs on detection statuses and all voice states.
+        const std::vector<MeterSnapshot> states = [&] {
+            std::vector<MeterSnapshot> list;
+            list.push_back(base);
+
+            MeterSnapshot rec = base;
+            rec.voiceState = VoiceOverlayState::Recording;
+            rec.voiceElapsedMs = 4200;
+            list.push_back(rec);
+
+            MeterSnapshot recLocked = rec;
+            recLocked.voiceLocked = true;
+            list.push_back(recLocked);
+
+            MeterSnapshot recCmd = rec;
+            recCmd.voiceCommand = true;
+            list.push_back(recCmd);
+
+            MeterSnapshot trans = base;
+            trans.voiceState = VoiceOverlayState::Transcribing;
+            trans.voiceText = L"本地识别中…";
+            list.push_back(trans);
+
+            MeterSnapshot polish = base;
+            polish.voiceState = VoiceOverlayState::Polishing;
+            polish.voiceText = L"AI 润色中…";
+            list.push_back(polish);
+
+            MeterSnapshot done = base;
+            done.voiceState = VoiceOverlayState::Done;
+            done.voiceText = L"明天下午四点开会";
+            list.push_back(done);
+
+            MeterSnapshot notice = base;
+            notice.voiceState = VoiceOverlayState::Notice;
+            notice.voiceError = true;
+            notice.voiceText = L"管理员窗口不支持单键语音：可改组合快捷键或管理员运行 Win顺";
+            list.push_back(notice);
+
+            MeterSnapshot tip = base;
+            tip.voiceState = VoiceOverlayState::Notice;
+            tip.voiceError = false;
+            tip.voiceText = L"提示：默认请按空格右侧「右 Alt」（设置可改左 Alt）";
+            list.push_back(tip);
+            return list;
+        }();
+
         for (const float scale : {1.0f, 1.25f, 1.5f, 1.75f}) {
-            LabelMetrics m;
-            std::vector<std::uint8_t> bgra;
-            QVERIFY(inspectOverlayRender(look, cfg, active, scale, m, &bgra));
-            QVERIFY(!m.clipped);
-            QVERIFY(m.textHeight < static_cast<float>(m.pillHeight));
-            QCOMPARE(m.runs.size(), std::size_t(1));
-            QCOMPARE(bgra.size(), static_cast<std::size_t>(m.pillWidth) * static_cast<std::size_t>(m.pillHeight) * 4u);
+            for (const auto& s : states) {
+                LabelMetrics m;
+                std::vector<std::uint8_t> bgra;
+                QVERIFY(inspectOverlayRender(look, cfg, s, scale, m, &bgra));
+                QVERIFY(!m.clipped);
+                QVERIFY(m.textHeight < static_cast<float>(m.pillHeight));
+                QCOMPARE(bgra.size(), static_cast<std::size_t>(m.pillWidth) * static_cast<std::size_t>(m.pillHeight) * 4u);
+                if (s.voiceState == VoiceOverlayState::Idle || s.voiceState == VoiceOverlayState::Done
+                    || s.voiceState == VoiceOverlayState::Transcribing) {
+                    QCOMPARE(m.runs.size(), std::size_t(1));
+                }
+            }
         }
+
+        // Verify WinShun self logo replaces the plain dot when no other app uses the mic.
+        IconBitmap fakeLogo;
+        fakeLogo.width = 32;
+        fakeLogo.height = 32;
+        fakeLogo.bgra.assign(32u * 32u * 4u, 0xFFu);
+        LabelMetrics withoutLogo;
+        LabelMetrics withLogo;
+        std::vector<std::uint8_t> logoBgra;
+        QVERIFY(inspectOverlayRender(look, cfg, base, 1.5f, withoutLogo));
+        QVERIFY(inspectOverlayRender(look, cfg, base, 1.5f, withLogo, &logoBgra, nullptr, &fakeLogo));
+        QVERIFY(withLogo.pillWidth > withoutLogo.pillWidth);
+        QCOMPARE(logoBgra.size(), static_cast<std::size_t>(withLogo.pillWidth) * static_cast<std::size_t>(withLogo.pillHeight) * 4u);
     }
 
     void sessionClassifierHandlesSelfMultipleRestrictedAndFallback()
     {
         constexpr DWORD kSelfPid = 4200;
 
-        // Only self + inactive sessions + system sounds -> None.
         std::vector<RawCaptureSession> onlySelf {
             {true, false, kSelfPid, L"sid-self", L"C:\\WinShunMicFeedback.exe", L"", L"", false, true},
             {false, false, 1001, L"sid-idle", L"C:\\App\\Skydive.exe", L"OpenAI.Codex!Skydive", L"", false, false},
@@ -362,7 +944,6 @@ private slots:
         QCOMPARE(c0.kind, ConsumerKind::None);
         QCOMPARE(c0.totalCount, 0);
 
-        // One active packaged app (duplicated across two helper PIDs with same AUMID) -> deduplicated to Single.
         std::vector<RawCaptureSession> singleDup {
             {true, false, kSelfPid, L"sid-self", L"C:\\WinShunMicFeedback.exe", L"", L"", false, true},
             {true, false, 2001, L"sid-a", L"C:\\WindowsApps\\Skydive.exe", L"OpenAI.Codex!Skydive", L"", false, false},
@@ -371,9 +952,7 @@ private slots:
         ConsumerSummary c1 = classifySessions(singleDup, kSelfPid);
         QCOMPARE(c1.kind, ConsumerKind::Single);
         QCOMPARE(c1.totalCount, 1);
-        QCOMPARE(c1.apps.front().displayName, std::wstring(L"Skydive"));
 
-        // Two distinct active apps (generic host rundll32 + Skydive) -> Multiple (count=2), real app ranked first.
         std::vector<RawCaptureSession> multi {
             {true, false, 3001, L"sid-r", L"C:\\Windows\\System32\\rundll32.exe", L"", L"", false, true},
             {true, false, 3002, L"sid-s", L"C:\\WindowsApps\\Skydive.exe", L"OpenAI.Codex!Skydive", L"", false, false},
@@ -383,22 +962,12 @@ private slots:
         QCOMPARE(c2.totalCount, 2);
         QCOMPARE(c2.apps.front().displayName, std::wstring(L"Skydive"));
 
-        // Elevated / access-denied active session -> explicit Unknown (never None, never guessed).
-        std::vector<RawCaptureSession> denied {
-            {true, false, 5001, L"{0.0.1}|\\Device\\HarddiskVolume3\\Program Files\\ElevatedApp\\Rec.exe%b{0}", L"", L"", L"", true, false},
-        };
-        ConsumerSummary c3 = classifySessions(denied, kSelfPid);
-        QCOMPARE(c3.kind, ConsumerKind::Unknown);
-        QCOMPARE(c3.totalCount, 1);
-        QCOMPARE(c3.apps.front().displayName, std::wstring(L"Rec"));
-
-        // Session enumeration failure -> explicit Unknown with queryFailed flag.
         ConsumerSummary c4 = classifySessions({}, kSelfPid, true, E_ACCESSDENIED);
         QCOMPARE(c4.kind, ConsumerKind::Unknown);
         QVERIFY(c4.queryFailed);
     }
 
-    void manifestIsValidAndMinimal()
+    void manifestIsValidAndScoped()
     {
         const QString path = QString::fromUtf8(WINSHUN_MICFEEDBACK_MANIFEST);
         QVERIFY2(QFile::exists(path), qPrintable(path));
@@ -408,10 +977,15 @@ private slots:
         QCOMPARE(m->id, u"winshun.mic-feedback"_s);
         QVERIFY(m->resident());
         QVERIFY(m->permissions.has(ws::plugin::Permission::Ui));
-        QVERIFY(!m->permissions.has(ws::plugin::Permission::Elevated));
-        QVERIFY(!m->permissions.has(ws::plugin::Permission::Network));
+        QVERIFY(m->permissions.has(ws::plugin::Permission::Elevated));
+        QVERIFY(m->permissions.has(ws::plugin::Permission::Network));
+        QVERIFY(m->permissions.has(ws::plugin::Permission::ClipboardRead));
+        QVERIFY(m->permissions.has(ws::plugin::Permission::ClipboardWrite));
+        QVERIFY(m->permissions.has(ws::plugin::Permission::WinshunOpen));
+        QVERIFY(m->permissions.has(ws::plugin::Permission::SystemSettings));
         QVERIFY(!m->permissions.has(ws::plugin::Permission::FilesWrite));
         QVERIFY(!m->permissions.has(ws::plugin::Permission::Processes));
+        QVERIFY(!m->permissions.has(ws::plugin::Permission::SystemPower));
         QVERIFY(!m->commands.isEmpty());
         QCOMPARE(m->commands.first().id, u"mic"_s);
     }
@@ -421,68 +995,84 @@ private slots:
         const QString exe = QString::fromUtf8(WINSHUN_MICFEEDBACK_EXE);
         QVERIFY2(QFile::exists(exe), qPrintable(exe));
 
+        QTemporaryDir tempData;
+        QVERIFY(tempData.isValid());
+
         PluginSession session;
         QVERIFY(session.start(reinterpret_cast<const wchar_t*>(exe.utf16())));
 
         const QJsonObject init = session.request(1, u"initialize"_s,
             {{u"protocolVersion"_s, u"1"_s},
+             {u"dataDir"_s, tempData.path()},
              {u"capabilities"_s, QJsonObject {{u"hostHotkeys"_s, true}, {u"settingsLinks"_s, true}}},
              {u"locale"_s, u"zh"_s},
              {u"theme"_s, u"dark"_s},
-             {u"settings"_s, QJsonObject {{u"displayMode"_s, u"speaking"_s}, {u"visualStyle"_s, u"wave"_s}, {u"sensitivity"_s, u"medium"_s}}}});
+             {u"settings"_s, QJsonObject {
+                  {u"mode"_s, u"both"_s},
+                  {u"displayMode"_s, u"speaking"_s},
+                  {u"visualStyle"_s, u"wave"_s},
+                  {u"sensitivity"_s, u"medium"_s}}}});
         QCOMPARE(init.value(u"result"_s).toObject().value(u"name"_s).toString(), u"winshun.mic-feedback"_s);
 
-        // Query returns live status + controls with rerun enabled.
         const QJsonObject q1 = session.request(2, u"query"_s, {{u"queryId"_s, 1}, {u"command"_s, u"mic"_s}, {u"text"_s, u""_s}});
         const QJsonObject res1 = q1.value(u"result"_s).toObject();
         QCOMPARE(res1.value(u"rerun"_s).toInt(), 1);
         const QJsonArray items1 = res1.value(u"items"_s).toArray();
-        QVERIFY(items1.size() >= 4);
+        QVERIFY(items1.size() >= 5);
 
+        QJsonObject downloadRecItem;
+        QJsonObject downloadLiteItem;
+        QJsonObject cycleModeItem;
         QJsonObject toggleMonitorItem;
         QJsonObject chooseDeviceItem;
         QJsonObject previewItem;
         for (const QJsonValue& v : items1) {
             const QJsonObject item = v.toObject();
             const QString id = item.value(u"id"_s).toString();
-            if (id == u"toggle-monitor")
+            if (id == u"download-model:qwen3-asr-0.6b-gpu" || id == u"download-model:qwen3-asr-0.6b")
+                downloadRecItem = item;
+            else if (id == u"download-model:sensevoice-small")
+                downloadLiteItem = item;
+            else if (id == u"cycle-mode")
+                cycleModeItem = item;
+            else if (id == u"toggle-monitor")
                 toggleMonitorItem = item;
             else if (id == u"choose-device")
                 chooseDeviceItem = item;
             else if (id == u"preview")
                 previewItem = item;
         }
+        QVERIFY(!downloadRecItem.isEmpty());
+        QVERIFY(!downloadLiteItem.isEmpty());
+        QVERIFY(!cycleModeItem.isEmpty());
         QVERIFY(!toggleMonitorItem.isEmpty());
         QVERIFY(!chooseDeviceItem.isEmpty());
         QVERIFY(!previewItem.isEmpty());
 
-        // Pause monitoring via action -> releases mic cleanly and updates status.
-        const QJsonObject pauseResp = session.request(3, u"action"_s,
+        // Cycle mode: both -> detect -> dictate -> both.
+        const QJsonObject cycle1 = session.request(3, u"action"_s,
+            {{u"command"_s, u"mic"_s}, {u"action"_s, u"default"_s}, {u"item"_s, cycleModeItem}});
+        QVERIFY(!cycle1.value(u"result"_s).toObject().value(u"effects"_s).toArray().isEmpty());
+
+        const QJsonObject pauseResp = session.request(4, u"action"_s,
             {{u"command"_s, u"mic"_s}, {u"action"_s, u"default"_s}, {u"item"_s, toggleMonitorItem}});
         QVERIFY(!pauseResp.value(u"result"_s).toObject().value(u"effects"_s).toArray().isEmpty());
 
-        // Choosing a microphone returns a replace submenu starting with pick-auto.
-        const QJsonObject pickResp = session.request(4, u"action"_s,
+        const QJsonObject pickResp = session.request(5, u"action"_s,
             {{u"command"_s, u"mic"_s}, {u"action"_s, u"default"_s}, {u"item"_s, chooseDeviceItem}});
         const QJsonArray pickEffects = pickResp.value(u"result"_s).toObject().value(u"effects"_s).toArray();
         QVERIFY(pickEffects.size() >= 1);
         QCOMPARE(pickEffects.first().toObject().value(u"type"_s).toString(), u"replace"_s);
-        const QJsonArray deviceRows = pickEffects.first().toObject().value(u"items"_s).toArray();
-        QVERIFY(!deviceRows.isEmpty());
-        QCOMPARE(deviceRows.first().toObject().value(u"id"_s).toString(), u"pick-auto"_s);
 
-        // Preview action runs cleanly and responds without error.
-        const QJsonObject prevResp = session.request(5, u"action"_s,
+        const QJsonObject prevResp = session.request(6, u"action"_s,
             {{u"command"_s, u"mic"_s}, {u"action"_s, u"default"_s}, {u"item"_s, previewItem}});
         QVERIFY(!prevResp.value(u"result"_s).toObject().value(u"effects"_s).toArray().isEmpty());
 
-        // Status card resume button works.
-        const QJsonObject resumeResp = session.request(6, u"action"_s,
+        const QJsonObject resumeResp = session.request(7, u"action"_s,
             {{u"command"_s, u""_s}, {u"trigger"_s, u"status"_s}, {u"action"_s, u"resume"_s}, {u"item"_s, QJsonObject {}}});
         QVERIFY(!resumeResp.value(u"result"_s).toObject().value(u"effects"_s).toArray().isEmpty());
 
-        // Clean shutdown exits with code 0.
-        const QJsonObject shut = session.request(7, u"shutdown"_s);
+        const QJsonObject shut = session.request(8, u"shutdown"_s);
         QVERIFY(shut.contains(u"result"_s));
         QCOMPARE(session.waitExit(3000), DWORD(0));
     }

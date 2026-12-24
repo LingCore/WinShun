@@ -927,12 +927,21 @@ winshun_test(tst_windowfind
     DEPENDS WinShunWindowFind)
 
 # winshun.mic-feedback (src/mic-feedback-plugin): audio level/gating DSP
-# (Meter), bottom overlay geometry/colors (Overlay), manifest validation, and
-# end-to-end JSON-RPC lifecycle of WinShunMicFeedback.exe.
+# (Meter), Kaldi Fbank/LFR/CMVN/WAV (Fbank), post-processing & hotword
+# dictionary (TextPostProcess), zero-hook trigger state machine (VoiceTrigger),
+# cloud URL/model helpers (CloudAsr), local CTC/token decoding (LocalAsr),
+# voice history store (HistoryStore), Dynamic Pill overlay (Overlay),
+# manifest validation, and end-to-end JSON-RPC lifecycle of WinShunMicFeedback.exe.
 winshun_test(tst_micfeedback
-    SOURCES mic-feedback-plugin/Meter.cpp mic-feedback-plugin/Overlay.cpp mic-feedback-plugin/SessionMonitor.cpp
-    INCLUDES mic-feedback-plugin plugin
-    LIBRARIES wsplugin d2d1 dwrite ole32 shell32 shcore user32 gdi32
+    SOURCES mic-feedback-plugin/Meter.cpp mic-feedback-plugin/Fbank.cpp
+            mic-feedback-plugin/TextPostProcess.cpp mic-feedback-plugin/VoiceTrigger.cpp
+            mic-feedback-plugin/VoiceCommand.cpp mic-feedback-plugin/TextInjector.cpp
+            mic-feedback-plugin/CloudAsr.cpp mic-feedback-plugin/LocalAsr.cpp
+            mic-feedback-plugin/GpuAsr.cpp
+            mic-feedback-plugin/HistoryStore.cpp mic-feedback-plugin/Overlay.cpp
+            mic-feedback-plugin/SessionMonitor.cpp
+    INCLUDES mic-feedback-plugin plugin plugins-sdk core ${PROJECT_SOURCE_DIR}/third_party/miniz
+    LIBRARIES wsplugin miniz sherpa_onnx_headers d2d1 dwrite ole32 shell32 shcore user32 gdi32 winhttp bcrypt ws2_32
     DEFINITIONS WINSHUN_MICFEEDBACK_EXE="$<TARGET_FILE:WinShunMicFeedback>"
                 WINSHUN_MICFEEDBACK_MANIFEST="${PROJECT_SOURCE_DIR}/src/mic-feedback-plugin/package/plugin.json"
     DEPENDS WinShunMicFeedback)

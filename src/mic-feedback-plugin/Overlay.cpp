@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <future>
 #include <mutex>
@@ -51,20 +52,22 @@ constexpr wchar_t kClass[] = L"WinShunMicFeedbackOverlay";
 constexpr UINT kWake = WM_APP + 1;
 constexpr UINT_PTR kTimer = 1;
 constexpr UINT kFrameMs = 16; // ~60 fps while visible; killed completely while hidden
-constexpr float kFadeInRate = 0.22f;
-constexpr float kFadeOutRate = 0.085f;
+constexpr float kFadeInRate = 0.24f;
+constexpr float kFadeOutRate = 0.09f;
 
-// Logical pixel geometry (compact pill).
-constexpr float kHeight = 32.f;
-constexpr float kPadX = 11.f;
+// Logical pixel geometry (modern Dynamic Pill).
+constexpr float kDetectHeight = 32.f;
+constexpr float kVoiceHeight = 36.f;
+constexpr float kPadX = 12.f;
 constexpr float kDotRadius = 4.f;
 constexpr float kIconSize = 18.f;
+constexpr float kBadgeSize = 18.f;
 constexpr float kDotGap = 8.f;
 constexpr float kLabelGap = 8.f;
-constexpr float kBarWidth = 2.5f;
+constexpr float kBarWidth = 2.6f;
 constexpr float kBarGap = 2.5f;
 constexpr float kBarMinHeight = 3.f;
-constexpr float kBarMaxHeight = 17.f;
+constexpr float kBarMaxHeight = 18.f;
 constexpr float kFontSize = 12.f; // integer px at 100% (12), 125% (15), 150% (18), 175% (21)
 constexpr DWRITE_FONT_WEIGHT kFontWeight = DWRITE_FONT_WEIGHT_NORMAL;
 
@@ -84,12 +87,10 @@ D2D1_COLOR_F colorOf(std::uint32_t argb, float alphaMul = 1.f) noexcept
         static_cast<float>(argb & 0xFF) / 255.f, a);
 }
 
-// Keeps the floating pill surface opaque so underlying document text never
-// bleeds through behind the label or waveform bars.
 std::uint32_t solidSurface(std::uint32_t bg, bool dark) noexcept
 {
     if (bg == 0)
-        return dark ? 0xFF1F1F23u : 0xFFFAFAFCu;
+        return dark ? 0xFF1D1E22u : 0xFFFCFCFEu;
     return bg | 0xFF000000u;
 }
 
@@ -124,8 +125,47 @@ MonitorInfo pickMonitor(MonitorMode mode) noexcept
     return out;
 }
 
+std::wstring formatElapsed(std::uint64_t ms)
+{
+    const std::uint64_t secs = ms / 1000u;
+    const std::uint64_t mins = secs / 60u;
+    const std::uint64_t rem = secs % 60u;
+    wchar_t buf[32] {};
+    std::swprintf(buf, std::size(buf), L"%llu:%02llu",
+        static_cast<unsigned long long>(mins), static_cast<unsigned long long>(rem));
+    return buf;
+}
+
 std::wstring labelFor(const MeterSnapshot& snap, const Look& look)
 {
+    if (snap.voiceState == VoiceOverlayState::Recording) {
+        const std::wstring timer = formatElapsed(snap.voiceElapsedMs);
+        if (snap.voiceCommand)
+            return (look.chinese ? L"语音指令 " : L"Cmd ") + timer + L" · Esc";
+        return snap.voiceLocked
+            ? (timer + (look.chinese ? L" · 已锁定" : L" · Locked"))
+            : (timer + L" · Esc");
+    }
+    if (snap.voiceState == VoiceOverlayState::Transcribing) {
+        if (!snap.voiceText.empty())
+            return snap.voiceText;
+        return look.chinese ? L"正在识别语音…" : L"Transcribing…";
+    }
+    if (snap.voiceState == VoiceOverlayState::Polishing) {
+        if (!snap.voiceText.empty())
+            return snap.voiceText;
+        return look.chinese ? L"AI 润色中…" : L"Polishing…";
+    }
+    if (snap.voiceState == VoiceOverlayState::Done) {
+        if (!snap.voiceText.empty())
+            return snap.voiceText;
+        return look.chinese ? L"已输入" : L"Inserted";
+    }
+    if (snap.voiceState == VoiceOverlayState::Notice) {
+        if (!snap.voiceText.empty())
+            return snap.voiceText;
+        return look.chinese ? L"语音提示" : L"Voice notice";
+    }
     if (snap.preview)
         return look.chinese ? L"预览波形" : L"Preview";
     switch (snap.status) {
@@ -144,6 +184,7 @@ std::wstring labelFor(const MeterSnapshot& snap, const Look& look)
     case AudioStatus::Starting:
     case AudioStatus::Active:
     case AudioStatus::Paused:
+    case AudioStatus::Standby:
         return look.chinese ? L"本机麦克风" : L"Local mic";
     }
     return look.chinese ? L"本机麦克风" : L"Local mic";
@@ -154,11 +195,6 @@ const wchar_t* dwriteLocale(bool chinese) noexcept
     return chinese ? L"zh-cn" : L"en-us";
 }
 
-// Verifies that `family` exists in Windows' DirectWrite system font collection
-// and natively covers every non-whitespace glyph in `sample`. This prevents
-// requesting an uninstalled app-bundled font (such as Alibaba PuHuiTi 3.0) or
-// a Latin-only font (such as Segoe UI) for Chinese text, which otherwise sends
-// DirectWrite into mixed CJK fallback (e.g. Yu Gothic UI + JhengHei UI).
 bool familyCoversSample(IDWriteFontCollection* sys, const wchar_t* family, std::wstring_view sample) noexcept
 {
     if (!sys || !family || !*family)
@@ -367,7 +403,11 @@ std::vector<FontRunInfo> inspectFontRuns(IDWriteFactory* write, const std::wstri
 struct PreparedLayout {
     bool problem = false;
     bool drawLabel = false;
+    bool drawWave = true;
+    bool labelAfterWave = false;
     bool showConsumerSlot = false;
+    bool showSelfLogo = false;
+    VoiceOverlayState voiceState = VoiceOverlayState::Idle;
     std::wstring labelText;
     std::wstring fontFamily;
     std::wstring locale;
@@ -398,20 +438,27 @@ struct PreparedLayout {
 };
 
 PreparedLayout prepareLayout(IDWriteFactory* write, const Look& look, const Config& cfg, const MeterSnapshot& snap,
-    const ConsumerSummary& consumers, float scale)
+    const ConsumerSummary& consumers, const IconBitmap& selfLogo, float scale)
 {
     PreparedLayout p;
     const float s = scale > 0.f ? scale : 1.f;
     const auto px = [s](float logical) { return std::round(logical * s); };
 
-    p.problem = !snap.preview
+    p.voiceState = snap.voiceState;
+    p.problem = (snap.voiceState == VoiceOverlayState::Idle) && !snap.preview
         && (snap.status == AudioStatus::Muted || snap.status == AudioStatus::NoDevice
             || snap.status == AudioStatus::SelectedMissing || snap.status == AudioStatus::AccessDenied
             || snap.status == AudioStatus::InUse || snap.status == AudioStatus::Error);
-    p.drawLabel = cfg.showLabel || p.problem;
-    p.showConsumerSlot = !p.problem && !snap.preview && cfg.showAppIcon && consumers.kind != ConsumerKind::None;
-    const float heightF = px(kHeight);
+
+    const bool isVoice = snap.voiceState != VoiceOverlayState::Idle;
+    const float heightF = px(isVoice ? kVoiceHeight : kDetectHeight);
     p.height = std::max(1, static_cast<int>(heightF));
+
+    p.drawWave = !isVoice || snap.voiceState == VoiceOverlayState::Recording;
+    p.drawLabel = isVoice || cfg.showLabel || p.problem;
+    p.labelAfterWave = (snap.voiceState == VoiceOverlayState::Recording);
+    p.showConsumerSlot = !isVoice && !p.problem && !snap.preview && cfg.showAppIcon && consumers.kind != ConsumerKind::None;
+    p.showSelfLogo = !isVoice && !p.problem && !p.showConsumerSlot && !selfLogo.empty();
 
     if (p.drawLabel && write) {
         p.labelText = labelFor(snap, look);
@@ -422,7 +469,7 @@ PreparedLayout prepareLayout(IDWriteFactory* write, const Look& look, const Conf
                 DWRITE_FONT_STRETCH_NORMAL, p.fontSizePx, p.locale.c_str(), &p.format))
             && p.format) {
             p.format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-            const float measureBoxW = px(360.f);
+            const float measureBoxW = px(640.f);
             if (SUCCEEDED(write->CreateTextLayout(p.labelText.c_str(), static_cast<UINT32>(p.labelText.size()), p.format, measureBoxW,
                     heightF, &p.layout))
                 && p.layout) {
@@ -444,16 +491,30 @@ PreparedLayout prepareLayout(IDWriteFactory* write, const Look& look, const Conf
     p.padX = px(kPadX);
     p.dotDiam = px(kDotRadius * 2.f);
     p.iconSize = px(kIconSize);
-    p.indicatorW = p.showConsumerSlot ? p.iconSize : p.dotDiam;
     p.dotGap = px(kDotGap);
     p.labelGap = px(kLabelGap);
     p.barW = std::max(2.f, px(kBarWidth));
     p.barGap = std::max(2.f, px(kBarGap));
     p.waveWidth = static_cast<float>(kBarCount) * p.barW + static_cast<float>(kBarCount - 1) * p.barGap;
 
-    float totalWidthF = p.padX + p.indicatorW + p.dotGap + p.waveWidth + p.padX;
-    if (p.drawLabel && p.layout && p.labelWidth > 0.f)
-        totalWidthF += p.labelWidth + p.labelGap;
+    if (snap.voiceState == VoiceOverlayState::Recording) {
+        p.indicatorW = px(kBadgeSize);
+    } else if (snap.voiceState == VoiceOverlayState::Transcribing || snap.voiceState == VoiceOverlayState::Polishing) {
+        p.indicatorW = px(22.f); // three animated shimmer dots
+    } else if (snap.voiceState == VoiceOverlayState::Done || snap.voiceState == VoiceOverlayState::Notice) {
+        p.indicatorW = px(kBadgeSize);
+    } else {
+        p.indicatorW = (p.showConsumerSlot || p.showSelfLogo) ? p.iconSize : p.dotDiam;
+    }
+
+    float totalWidthF = p.padX + p.indicatorW + p.padX;
+    if (p.drawWave && p.drawLabel && p.layout && p.labelWidth > 0.f) {
+        totalWidthF += p.dotGap + p.waveWidth + p.labelGap + p.labelWidth;
+    } else if (p.drawWave) {
+        totalWidthF += p.dotGap + p.waveWidth;
+    } else if (p.drawLabel && p.layout && p.labelWidth > 0.f) {
+        totalWidthF += p.dotGap + p.labelWidth;
+    }
     p.width = std::max(1, static_cast<int>(std::ceil(totalWidthF)));
     return p;
 }
@@ -476,8 +537,172 @@ void drawBadgeGlyph(IDWriteFactory* write, ID2D1DCRenderTarget* target, ID2D1Sol
     }
 }
 
+void drawLockIcon(ID2D1DCRenderTarget* target, ID2D1SolidColorBrush* brush, float cx, float cy, float size, std::uint32_t color)
+{
+    const float bodyW = size * 0.50f;
+    const float bodyH = size * 0.36f;
+    const float bx = cx - bodyW * 0.5f;
+    const float by = cy - bodyH * 0.15f;
+    brush->SetColor(colorOf(color));
+    target->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(bx, by, bx + bodyW, by + bodyH), 1.5f, 1.5f), brush);
+    // Shackle arch above lock body.
+    const float shW = bodyW * 0.62f;
+    const float shH = bodyH * 0.85f;
+    const float sx = cx - shW * 0.5f;
+    const float sy = by - shH * 0.65f;
+    target->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(sx, sy, sx + shW, by + 1.f), shW * 0.45f, shW * 0.45f),
+        brush, std::max(1.2f, size * 0.09f));
+}
+
+void drawCheckIcon(ID2D1DCRenderTarget* target, ID2D1SolidColorBrush* brush, float cx, float cy, float size, std::uint32_t color)
+{
+    const float r = size * 0.28f;
+    const float stroke = std::max(1.5f, size * 0.11f);
+    brush->SetColor(colorOf(color));
+    const D2D1_POINT_2F p0 = D2D1::Point2F(cx - r * 0.95f, cy + r * 0.05f);
+    const D2D1_POINT_2F p1 = D2D1::Point2F(cx - r * 0.22f, cy + r * 0.78f);
+    const D2D1_POINT_2F p2 = D2D1::Point2F(cx + r * 1.05f, cy - r * 0.68f);
+    target->DrawLine(p0, p1, brush, stroke);
+    target->DrawLine(p1, p2, brush, stroke);
+}
+
+void drawSparkleIcon(ID2D1Factory* d2d, ID2D1DCRenderTarget* target, ID2D1SolidColorBrush* brush, float cx, float cy, float size, std::uint32_t color)
+{
+    if (!d2d || !target || !brush)
+        return;
+    const float outer = size * 0.36f;
+    const float inner = outer * 0.34f;
+    ID2D1PathGeometry* geo = nullptr;
+    ID2D1GeometrySink* sink = nullptr;
+    if (SUCCEEDED(d2d->CreatePathGeometry(&geo)) && geo && SUCCEEDED(geo->Open(&sink)) && sink) {
+        sink->BeginFigure(D2D1::Point2F(cx, cy - outer), D2D1_FIGURE_BEGIN_FILLED);
+        const D2D1_POINT_2F pts[7] = {
+            D2D1::Point2F(cx + inner, cy - inner),
+            D2D1::Point2F(cx + outer, cy),
+            D2D1::Point2F(cx + inner, cy + inner),
+            D2D1::Point2F(cx, cy + outer),
+            D2D1::Point2F(cx - inner, cy + inner),
+            D2D1::Point2F(cx - outer, cy),
+            D2D1::Point2F(cx - inner, cy - inner),
+        };
+        sink->AddLines(pts, 7);
+        sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+        if (SUCCEEDED(sink->Close())) {
+            brush->SetColor(colorOf(color));
+            target->FillGeometry(geo, brush);
+        }
+        releaseCom(sink);
+    }
+    releaseCom(geo);
+}
+
+void drawWaveRibbonOrBars(ID2D1Factory* d2d, ID2D1DCRenderTarget* target, ID2D1SolidColorBrush* brush,
+    const PreparedLayout& p, const Look& look, const Config& cfg, const MeterSnapshot& snap,
+    float cursorX, float centerY, float scale, std::uint32_t activeColor, std::uint32_t idleColor, std::uint32_t danger)
+{
+    const float s = scale > 0.f ? scale : 1.f;
+    const auto px = [s](float logical) { return std::round(logical * s); };
+    const float minH = std::max(2.f, px(kBarMinHeight));
+    const float maxH = std::max(minH + 2.f, px(kBarMaxHeight));
+
+    if (cfg.visualStyle == VisualStyle::Wave && d2d) {
+        const float halfMax = maxH * 0.5f;
+        const float halfMin = std::max(1.f, minH * 0.5f);
+        const float stepX = kBarCount > 1 ? (p.waveWidth / static_cast<float>(kBarCount - 1)) : p.waveWidth;
+
+        const auto ampAt = [&](std::size_t idx) {
+            const float v = p.problem ? 0.f : std::clamp(snap.bars[idx], 0.f, 1.f);
+            // Taper outer ends gently for an organic modern ribbon feel.
+            const float u = static_cast<float>(idx) / static_cast<float>(kBarCount - 1);
+            const float taper = 0.55f + 0.45f * std::sin(u * 3.14159265f);
+            return halfMin + (halfMax - halfMin) * v * taper;
+        };
+
+        ID2D1PathGeometry* fillGeo = nullptr;
+        ID2D1GeometrySink* sink = nullptr;
+        if (SUCCEEDED(d2d->CreatePathGeometry(&fillGeo)) && fillGeo && SUCCEEDED(fillGeo->Open(&sink)) && sink) {
+            sink->BeginFigure(D2D1::Point2F(cursorX, centerY - ampAt(0)), D2D1_FIGURE_BEGIN_FILLED);
+            for (std::size_t i = 0; i + 1 < kBarCount; ++i) {
+                const float x0 = cursorX + static_cast<float>(i) * stepX;
+                const float x1 = cursorX + static_cast<float>(i + 1) * stepX;
+                const float y0 = centerY - ampAt(i);
+                const float y1 = centerY - ampAt(i + 1);
+                const float midX = (x0 + x1) * 0.5f;
+                sink->AddBezier(D2D1::BezierSegment(D2D1::Point2F(midX, y0), D2D1::Point2F(midX, y1), D2D1::Point2F(x1, y1)));
+            }
+            for (std::size_t i = kBarCount - 1; i > 0; --i) {
+                const float x0 = cursorX + static_cast<float>(i) * stepX;
+                const float x1 = cursorX + static_cast<float>(i - 1) * stepX;
+                const float y0 = centerY + ampAt(i);
+                const float y1 = centerY + ampAt(i - 1);
+                const float midX = (x0 + x1) * 0.5f;
+                sink->AddBezier(D2D1::BezierSegment(D2D1::Point2F(midX, y0), D2D1::Point2F(midX, y1), D2D1::Point2F(x1, y1)));
+            }
+            sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+            if (SUCCEEDED(sink->Close())) {
+                brush->SetColor(p.problem ? colorOf(danger, 0.25f) : (snap.speaking ? colorOf(activeColor, 0.26f) : colorOf(idleColor, 0.20f)));
+                target->FillGeometry(fillGeo, brush);
+            }
+            releaseCom(sink);
+        }
+        releaseCom(fillGeo);
+
+        // Smooth cubic Bezier top & bottom ridges.
+        ID2D1PathGeometry* strokeGeo = nullptr;
+        ID2D1GeometrySink* sSink = nullptr;
+        if (SUCCEEDED(d2d->CreatePathGeometry(&strokeGeo)) && strokeGeo && SUCCEEDED(strokeGeo->Open(&sSink)) && sSink) {
+            sSink->BeginFigure(D2D1::Point2F(cursorX, centerY - ampAt(0)), D2D1_FIGURE_BEGIN_HOLLOW);
+            for (std::size_t i = 0; i + 1 < kBarCount; ++i) {
+                const float x0 = cursorX + static_cast<float>(i) * stepX;
+                const float x1 = cursorX + static_cast<float>(i + 1) * stepX;
+                const float y0 = centerY - ampAt(i);
+                const float y1 = centerY - ampAt(i + 1);
+                const float midX = (x0 + x1) * 0.5f;
+                sSink->AddBezier(D2D1::BezierSegment(D2D1::Point2F(midX, y0), D2D1::Point2F(midX, y1), D2D1::Point2F(x1, y1)));
+            }
+            sSink->EndFigure(D2D1_FIGURE_END_OPEN);
+
+            sSink->BeginFigure(D2D1::Point2F(cursorX, centerY + ampAt(0)), D2D1_FIGURE_BEGIN_HOLLOW);
+            for (std::size_t i = 0; i + 1 < kBarCount; ++i) {
+                const float x0 = cursorX + static_cast<float>(i) * stepX;
+                const float x1 = cursorX + static_cast<float>(i + 1) * stepX;
+                const float y0 = centerY + ampAt(i);
+                const float y1 = centerY + ampAt(i + 1);
+                const float midX = (x0 + x1) * 0.5f;
+                sSink->AddBezier(D2D1::BezierSegment(D2D1::Point2F(midX, y0), D2D1::Point2F(midX, y1), D2D1::Point2F(x1, y1)));
+            }
+            sSink->EndFigure(D2D1_FIGURE_END_OPEN);
+
+            if (SUCCEEDED(sSink->Close())) {
+                brush->SetColor(p.problem ? colorOf(danger, 0.55f) : (snap.speaking ? colorOf(activeColor, 0.94f) : colorOf(idleColor, 0.55f)));
+                target->DrawGeometry(strokeGeo, brush, std::max(1.3f, px(1.45f)));
+            }
+            releaseCom(sSink);
+        }
+        releaseCom(strokeGeo);
+    } else {
+        const float barRadius = look.rounded ? (p.barW * 0.5f) : 0.f;
+        for (std::size_t i = 0; i < kBarCount; ++i) {
+            const float v = p.problem ? 0.f : std::clamp(snap.bars[i], 0.f, 1.f);
+            const float h = std::round(minH + (maxH - minH) * v);
+            const float x0 = std::round(cursorX + static_cast<float>(i) * (p.barW + p.barGap));
+            const float y0 = std::round(centerY - h * 0.5f);
+            if (p.problem) {
+                brush->SetColor(colorOf(danger, 0.35f));
+            } else if (v > 0.03f) {
+                const float barAlpha = 0.48f + 0.52f * v;
+                brush->SetColor(colorOf(activeColor, barAlpha));
+            } else {
+                brush->SetColor(colorOf(idleColor, 0.42f));
+            }
+            target->FillRoundedRectangle(
+                D2D1::RoundedRect(D2D1::RectF(x0, y0, x0 + p.barW, y0 + h), barRadius, barRadius), brush);
+        }
+    }
+}
+
 bool paintPrepared(ID2D1Factory* d2d, IDWriteFactory* write, ID2D1DCRenderTarget* target, const PreparedLayout& p, const Look& look,
-    const Config& cfg, const MeterSnapshot& snap, const ConsumerSummary& consumers, float scale)
+    const Config& cfg, const MeterSnapshot& snap, const ConsumerSummary& consumers, const IconBitmap& selfLogo, float scale, float animPhaseSec)
 {
     if (!target)
         return false;
@@ -485,11 +710,13 @@ bool paintPrepared(ID2D1Factory* d2d, IDWriteFactory* write, ID2D1DCRenderTarget
     const auto px = [s](float logical) { return std::round(logical * s); };
 
     const std::uint32_t bg = solidSurface(look.background, look.dark);
-    const std::uint32_t edge = look.edge ? look.edge : (look.dark ? 0x3AFFFFFFu : 0x24000000u);
+    const std::uint32_t edge = look.edge ? look.edge : (look.dark ? 0x3EFFFFFFu : 0x24000000u);
     const std::uint32_t accent = look.accent ? (look.accent | 0xFF000000u) : (look.dark ? 0xFF4CC2FFu : 0xFF0F6CBDu);
     const std::uint32_t accentFill = look.accentFill ? (look.accentFill | 0xFF000000u) : 0xFF0F6CBDu;
-    const std::uint32_t danger = look.dangerFill ? (look.dangerFill | 0xFF000000u) : 0xFFC42B1Cu;
-    const std::uint32_t ink = look.text ? look.text : (look.dark ? 0xFFF3F3F5u : 0xFF1B1B1Fu);
+    const std::uint32_t danger = look.dangerFill ? (look.dangerFill | 0xFF000000u) : (look.dark ? 0xFFE5484Du : 0xFFD13438u);
+    const std::uint32_t success = look.dark ? 0xFF34C77Bu : 0xFF189852u;
+    const std::uint32_t warn = look.dark ? 0xFFF5A623u : 0xFFC87D0Au;
+    const std::uint32_t ink = look.text ? look.text : (look.dark ? 0xFFF4F4F6u : 0xFF1A1A1Fu);
     const std::uint32_t sub = look.subtext ? look.subtext : (look.dark ? 0xB8E2E2E8u : 0xB84A4A52u);
 
     target->BeginDraw();
@@ -499,11 +726,26 @@ bool paintPrepared(ID2D1Factory* d2d, IDWriteFactory* write, ID2D1DCRenderTarget
     ID2D1SolidColorBrush* brush = nullptr;
     if (SUCCEEDED(target->CreateSolidColorBrush(colorOf(bg), &brush)) && brush) {
         const float radius = look.rounded ? (static_cast<float>(p.height) * 0.5f) : 0.f;
-        target->FillRoundedRectangle(
-            D2D1::RoundedRect(D2D1::RectF(0.f, 0.f, static_cast<float>(p.width), static_cast<float>(p.height)), radius, radius), brush);
+        const D2D1_RECT_F pillRect = D2D1::RectF(0.f, 0.f, static_cast<float>(p.width), static_cast<float>(p.height));
+        target->FillRoundedRectangle(D2D1::RoundedRect(pillRect, radius, radius), brush);
 
-        // Crisp 1-device-pixel outer border inside the pill.
-        brush->SetColor(colorOf(edge));
+        // Subtle tinted rim during active voice input / processing states.
+        std::uint32_t rimColor = edge;
+        float rimAlpha = 1.f;
+        if (p.voiceState == VoiceOverlayState::Recording) {
+            rimColor = (snap.voiceCommand || snap.voiceLocked) ? accent : danger;
+            rimAlpha = 0.60f;
+        } else if (p.voiceState == VoiceOverlayState::Transcribing || p.voiceState == VoiceOverlayState::Polishing) {
+            rimColor = accent;
+            rimAlpha = 0.45f;
+        } else if (p.voiceState == VoiceOverlayState::Done) {
+            rimColor = success;
+            rimAlpha = 0.45f;
+        } else if (p.voiceState == VoiceOverlayState::Notice && snap.voiceError) {
+            rimColor = danger;
+            rimAlpha = 0.55f;
+        }
+        brush->SetColor(colorOf(rimColor, rimAlpha));
         target->DrawRoundedRectangle(
             D2D1::RoundedRect(D2D1::RectF(0.5f, 0.5f, static_cast<float>(p.width) - 0.5f, static_cast<float>(p.height) - 0.5f),
                 std::max(radius - 0.5f, 0.f), std::max(radius - 0.5f, 0.f)),
@@ -512,7 +754,55 @@ bool paintPrepared(ID2D1Factory* d2d, IDWriteFactory* write, ID2D1DCRenderTarget
         const float centerY = static_cast<float>(p.height) * 0.5f;
         float cursorX = p.padX;
 
-        if (p.showConsumerSlot) {
+        // 1. Leading indicator slot.
+        if (p.voiceState == VoiceOverlayState::Recording) {
+            const float r = p.indicatorW * 0.5f;
+            const float cx = std::round(cursorX + r);
+            const float pulse = 0.5f + 0.5f * std::sin(animPhaseSec * 5.0f);
+            const std::uint32_t badgeTint = (snap.voiceCommand || snap.voiceLocked) ? accentFill : danger;
+            brush->SetColor(colorOf(badgeTint, 0.18f + 0.14f * pulse));
+            target->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, centerY), r + px(1.5f) * pulse, r + px(1.5f) * pulse), brush);
+            if (snap.voiceCommand) {
+                brush->SetColor(colorOf(badgeTint));
+                target->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, centerY), r * 0.88f, r * 0.88f), brush);
+                drawSparkleIcon(d2d, target, brush, cx, centerY, p.indicatorW * 0.96f, 0xFFFFFFFFu);
+            } else if (snap.voiceLocked) {
+                brush->SetColor(colorOf(badgeTint));
+                target->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, centerY), r * 0.86f, r * 0.86f), brush);
+                drawLockIcon(target, brush, cx, centerY, p.indicatorW * 0.85f, 0xFFFFFFFFu);
+            } else {
+                brush->SetColor(colorOf(badgeTint));
+                target->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, centerY), r * 0.48f, r * 0.48f), brush);
+            }
+            cursorX = std::round(cursorX + p.indicatorW + p.dotGap);
+        } else if (p.voiceState == VoiceOverlayState::Transcribing || p.voiceState == VoiceOverlayState::Polishing) {
+            const float spacing = p.indicatorW / 3.f;
+            const float baseR = std::max(2.f, px(2.3f));
+            for (int i = 0; i < 3; ++i) {
+                const float wave = 0.5f + 0.5f * std::sin(animPhaseSec * 6.5f - static_cast<float>(i) * 1.15f);
+                const float dx = std::round(cursorX + spacing * (static_cast<float>(i) + 0.5f));
+                const float rr = baseR * (0.72f + 0.42f * wave);
+                brush->SetColor(colorOf(accent, 0.35f + 0.65f * wave));
+                target->FillEllipse(D2D1::Ellipse(D2D1::Point2F(dx, centerY), rr, rr), brush);
+            }
+            cursorX = std::round(cursorX + p.indicatorW + p.dotGap);
+        } else if (p.voiceState == VoiceOverlayState::Done) {
+            const float r = p.indicatorW * 0.5f;
+            const float cx = std::round(cursorX + r);
+            brush->SetColor(colorOf(success, 0.20f));
+            target->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, centerY), r, r), brush);
+            drawCheckIcon(target, brush, cx, centerY, p.indicatorW, success);
+            cursorX = std::round(cursorX + p.indicatorW + p.dotGap);
+        } else if (p.voiceState == VoiceOverlayState::Notice) {
+            const float r = p.indicatorW * 0.5f;
+            const float cx = std::round(cursorX + r);
+            const std::uint32_t tint = snap.voiceError ? danger : warn;
+            brush->SetColor(colorOf(tint, 0.20f));
+            target->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, centerY), r, r), brush);
+            const D2D1_RECT_F badgeRect = D2D1::RectF(cursorX, centerY - r, cursorX + p.indicatorW, centerY + r);
+            drawBadgeGlyph(write, target, brush, L"!", badgeRect, std::max(10.f, px(11.f)), tint, true);
+            cursorX = std::round(cursorX + p.indicatorW + p.dotGap);
+        } else if (p.showConsumerSlot) {
             const float iconX = std::round(cursorX);
             const float iconY = std::round(centerY - p.iconSize * 0.5f);
             const D2D1_RECT_F iconRect = D2D1::RectF(iconX, iconY, iconX + p.iconSize, iconY + p.iconSize);
@@ -533,7 +823,6 @@ bool paintPrepared(ID2D1Factory* d2d, IDWriteFactory* write, ID2D1DCRenderTarget
                 }
 
                 if (consumers.kind == ConsumerKind::Multiple) {
-                    // Explicit multi-app badge tucked at bottom-right of the icon.
                     const std::wstring countText = consumers.totalCount > 9 ? L"9+" : std::to_wstring(consumers.totalCount);
                     const float badgeH = std::max(10.f, px(11.f));
                     const float badgeW = countText.size() > 1 ? std::max(14.f, px(15.f)) : badgeH;
@@ -550,7 +839,6 @@ bool paintPrepared(ID2D1Factory* d2d, IDWriteFactory* write, ID2D1DCRenderTarget
                     target->FillRoundedRectangle(D2D1::RoundedRect(brect, br, br), brush);
                     drawBadgeGlyph(write, target, brush, countText, brect, std::max(8.f, px(8.5f)), 0xFFFFFFFFu, true);
                 } else if (snap.speaking) {
-                    // Subtle voice-activity dot at bottom-right corner of the app icon.
                     const float sr = std::max(2.5f, px(3.f));
                     const float scx = iconX + p.iconSize - sr * 0.35f;
                     const float scy = iconY + p.iconSize - sr * 0.35f;
@@ -560,7 +848,6 @@ bool paintPrepared(ID2D1Factory* d2d, IDWriteFactory* write, ID2D1DCRenderTarget
                     target->FillEllipse(D2D1::Ellipse(D2D1::Point2F(scx, scy), sr, sr), brush);
                 }
             } else {
-                // Explicit Unknown ('?') or iconless Multiple ('2'..'9+') circular badge.
                 const float r = p.iconSize * 0.5f;
                 const float cx = iconX + r;
                 const float cy = iconY + r;
@@ -574,13 +861,39 @@ bool paintPrepared(ID2D1Factory* d2d, IDWriteFactory* write, ID2D1DCRenderTarget
                 drawBadgeGlyph(write, target, brush, glyph, iconRect, std::max(10.f, px(10.5f)), snap.speaking ? ink : sub, true);
             }
             cursorX = std::round(cursorX + p.indicatorW + p.dotGap);
+        } else if (p.showSelfLogo && !selfLogo.empty()) {
+            // No other app holds this microphone: render WinShun's own program logo
+            // instead of a plain dot, with a crisp live-voice accent dot when speaking.
+            const float iconX = std::round(cursorX);
+            const float iconY = std::round(centerY - p.iconSize * 0.5f);
+            const D2D1_RECT_F iconRect = D2D1::RectF(iconX, iconY, iconX + p.iconSize, iconY + p.iconSize);
+            ID2D1Bitmap* bmp = nullptr;
+            const D2D1_BITMAP_PROPERTIES bprops
+                = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96.f, 96.f);
+            const UINT32 pitch = static_cast<UINT32>(selfLogo.width) * 4u;
+            if (SUCCEEDED(target->CreateBitmap(
+                    D2D1::SizeU(static_cast<UINT32>(selfLogo.width), static_cast<UINT32>(selfLogo.height)),
+                    selfLogo.bgra.data(), pitch, &bprops, &bmp))
+                && bmp) {
+                target->DrawBitmap(bmp, iconRect, 1.f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+                bmp->Release();
+            }
+            if (snap.speaking) {
+                const float sr = std::max(2.5f, px(3.f));
+                const float scx = iconX + p.iconSize - sr * 0.35f;
+                const float scy = iconY + p.iconSize - sr * 0.35f;
+                brush->SetColor(colorOf(bg));
+                target->FillEllipse(D2D1::Ellipse(D2D1::Point2F(scx, scy), sr + 1.2f, sr + 1.2f), brush);
+                brush->SetColor(colorOf(accent));
+                target->FillEllipse(D2D1::Ellipse(D2D1::Point2F(scx, scy), sr, sr), brush);
+            }
+            cursorX = std::round(cursorX + p.indicatorW + p.dotGap);
         } else {
-            // Default local status dot (with soft halo while voice is active).
             const float dotR = p.dotDiam * 0.5f;
             const float dotCx = std::round(cursorX + dotR);
             const std::uint32_t dotColor = p.problem ? danger : (snap.speaking ? accent : sub);
             if (snap.speaking && !p.problem) {
-                const float haloR = dotR + std::max(2.f, px(3.0f) * (0.45f + 0.55f * snap.level));
+                const float haloR = dotR + std::max(2.f, px(3.2f) * (0.45f + 0.55f * snap.level));
                 brush->SetColor(colorOf(accent, 0.24f));
                 target->FillEllipse(D2D1::Ellipse(D2D1::Point2F(dotCx, centerY), haloR, haloR), brush);
             }
@@ -589,73 +902,35 @@ bool paintPrepared(ID2D1Factory* d2d, IDWriteFactory* write, ID2D1DCRenderTarget
             cursorX = std::round(cursorX + p.indicatorW + p.dotGap);
         }
 
-        // Optional compact label snapped to integer physical X for sharp stems.
-        if (p.drawLabel && p.layout && p.labelWidth > 0.f) {
-            brush->SetColor(colorOf(p.problem ? danger : (snap.speaking ? ink : sub)));
+        const auto drawLabelHere = [&] {
+            if (!(p.drawLabel && p.layout && p.labelWidth > 0.f))
+                return;
+            std::uint32_t textColor = snap.speaking ? ink : sub;
+            if (p.problem || (p.voiceState == VoiceOverlayState::Notice && snap.voiceError))
+                textColor = danger;
+            else if (p.voiceState == VoiceOverlayState::Recording)
+                textColor = sub;
+            else if (p.voiceState != VoiceOverlayState::Idle)
+                textColor = ink;
+            brush->SetColor(colorOf(textColor));
             const float drawX = std::round(cursorX + p.labelLeftOffset);
             target->DrawTextLayout(D2D1::Point2F(drawX, 0.f), p.layout, brush, D2D1_DRAW_TEXT_OPTIONS_NO_SNAP);
             cursorX = std::round(cursorX + p.labelWidth + p.labelGap);
-        }
+        };
 
-        // Live waveform: vertical capsule bars or smooth symmetric wave ribbon.
-        const float minH = std::max(2.f, px(kBarMinHeight));
-        const float maxH = std::max(minH + 2.f, px(kBarMaxHeight));
-        if (cfg.visualStyle == VisualStyle::Wave && d2d) {
-            const float halfMax = maxH * 0.5f;
-            const float halfMin = std::max(1.f, minH * 0.5f);
-            const float stepX = kBarCount > 1 ? (p.waveWidth / static_cast<float>(kBarCount - 1)) : p.waveWidth;
-            ID2D1PathGeometry* fillGeo = nullptr;
-            ID2D1GeometrySink* sink = nullptr;
-            if (SUCCEEDED(d2d->CreatePathGeometry(&fillGeo)) && fillGeo && SUCCEEDED(fillGeo->Open(&sink)) && sink) {
-                const auto ampAt = [&](std::size_t idx) {
-                    const float v = p.problem ? 0.f : std::clamp(snap.bars[idx], 0.f, 1.f);
-                    return halfMin + (halfMax - halfMin) * v;
-                };
-                sink->BeginFigure(D2D1::Point2F(cursorX, centerY - ampAt(0)), D2D1_FIGURE_BEGIN_FILLED);
-                for (std::size_t i = 1; i < kBarCount; ++i)
-                    sink->AddLine(D2D1::Point2F(cursorX + static_cast<float>(i) * stepX, centerY - ampAt(i)));
-                for (std::size_t i = kBarCount; i-- > 0;)
-                    sink->AddLine(D2D1::Point2F(cursorX + static_cast<float>(i) * stepX, centerY + ampAt(i)));
-                sink->EndFigure(D2D1_FIGURE_END_CLOSED);
-                if (SUCCEEDED(sink->Close())) {
-                    brush->SetColor(p.problem ? colorOf(danger, 0.25f) : (snap.speaking ? colorOf(accent, 0.28f) : colorOf(sub, 0.22f)));
-                    target->FillGeometry(fillGeo, brush);
-                }
-                releaseCom(sink);
+        const std::uint32_t waveTint = (p.voiceState == VoiceOverlayState::Recording && !snap.voiceLocked) ? danger : accent;
+        if (p.labelAfterWave) {
+            if (p.drawWave) {
+                drawWaveRibbonOrBars(d2d, target, brush, p, look, cfg, snap, cursorX, centerY, scale, waveTint, sub, danger);
+                cursorX = std::round(cursorX + p.waveWidth + p.labelGap);
             }
-            releaseCom(fillGeo);
-
-            brush->SetColor(p.problem ? colorOf(danger, 0.55f) : (snap.speaking ? colorOf(accent, 0.92f) : colorOf(sub, 0.55f)));
-            const float strokeW = std::max(1.25f, px(1.4f));
-            for (std::size_t i = 0; i + 1 < kBarCount; ++i) {
-                const float v0 = p.problem ? 0.f : std::clamp(snap.bars[i], 0.f, 1.f);
-                const float v1 = p.problem ? 0.f : std::clamp(snap.bars[i + 1], 0.f, 1.f);
-                const float a0 = halfMin + (halfMax - halfMin) * v0;
-                const float a1 = halfMin + (halfMax - halfMin) * v1;
-                const float x0 = cursorX + static_cast<float>(i) * stepX;
-                const float x1 = cursorX + static_cast<float>(i + 1) * stepX;
-                target->DrawLine(D2D1::Point2F(x0, centerY - a0), D2D1::Point2F(x1, centerY - a1), brush, strokeW);
-                target->DrawLine(D2D1::Point2F(x0, centerY + a0), D2D1::Point2F(x1, centerY + a1), brush, strokeW);
-            }
+            drawLabelHere();
         } else {
-            const float barRadius = look.rounded ? (p.barW * 0.5f) : 0.f;
-            for (std::size_t i = 0; i < kBarCount; ++i) {
-                const float v = p.problem ? 0.f : std::clamp(snap.bars[i], 0.f, 1.f);
-                const float h = std::round(minH + (maxH - minH) * v);
-                const float x0 = std::round(cursorX + static_cast<float>(i) * (p.barW + p.barGap));
-                const float y0 = std::round(centerY - h * 0.5f);
-                if (p.problem) {
-                    brush->SetColor(colorOf(danger, 0.35f));
-                } else if (v > 0.03f) {
-                    const float barAlpha = 0.45f + 0.55f * v;
-                    brush->SetColor(colorOf(accent, barAlpha));
-                } else {
-                    brush->SetColor(colorOf(sub, 0.42f));
-                }
-                target->FillRoundedRectangle(
-                    D2D1::RoundedRect(D2D1::RectF(x0, y0, x0 + p.barW, y0 + h), barRadius, barRadius), brush);
-            }
+            drawLabelHere();
+            if (p.drawWave)
+                drawWaveRibbonOrBars(d2d, target, brush, p, look, cfg, snap, cursorX, centerY, scale, waveTint, sub, danger);
         }
+
         brush->Release();
     }
     return SUCCEEDED(target->EndDraw());
@@ -664,11 +939,13 @@ bool paintPrepared(ID2D1Factory* d2d, IDWriteFactory* write, ID2D1DCRenderTarget
 } // namespace
 
 bool inspectOverlayRender(const Look& look, const Config& config, const MeterSnapshot& snap, float scale,
-    LabelMetrics& outMetrics, std::vector<std::uint8_t>* outBgra, const ConsumerSummary* consumers)
+    LabelMetrics& outMetrics, std::vector<std::uint8_t>* outBgra, const ConsumerSummary* consumers, const IconBitmap* selfLogo)
 {
     outMetrics = {};
     const ConsumerSummary emptyConsumers {};
     const ConsumerSummary& activeConsumers = consumers ? *consumers : emptyConsumers;
+    const IconBitmap emptyLogo {};
+    const IconBitmap& activeLogo = selfLogo ? *selfLogo : emptyLogo;
     ID2D1Factory* d2d = nullptr;
     IDWriteFactory* write = nullptr;
     if (FAILED(::D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &d2d)) || !d2d)
@@ -678,7 +955,7 @@ bool inspectOverlayRender(const Look& look, const Config& config, const MeterSna
         return false;
     }
 
-    PreparedLayout p = prepareLayout(write, look, config, snap, activeConsumers, scale);
+    PreparedLayout p = prepareLayout(write, look, config, snap, activeConsumers, activeLogo, scale);
     outMetrics.resolvedFamily = p.fontFamily;
     outMetrics.locale = p.locale;
     outMetrics.fontSizePx = p.fontSizePx;
@@ -709,7 +986,7 @@ bool inspectOverlayRender(const Look& look, const Config& config, const MeterSna
             HGDIOBJ old = ::SelectObject(dc, bmp);
             const RECT all {0, 0, p.width, p.height};
             if (SUCCEEDED(d2d->CreateDCRenderTarget(&props, &target)) && target && SUCCEEDED(target->BindDC(dc, &all))) {
-                ok = paintPrepared(d2d, write, target, p, look, config, snap, activeConsumers, scale);
+                ok = paintPrepared(d2d, write, target, p, look, config, snap, activeConsumers, activeLogo, scale, 0.5f);
                 if (ok) {
                     const std::size_t bytes = static_cast<std::size_t>(p.width) * static_cast<std::size_t>(p.height) * 4u;
                     outBgra->resize(bytes);
@@ -787,6 +1064,36 @@ public:
         {
             const std::lock_guard lock(m_mutex);
             m_consumers = consumers;
+            m_dirty = true;
+        }
+        wake();
+    }
+
+    void setSelfLogo(const IconBitmap& logo)
+    {
+        {
+            const std::lock_guard lock(m_mutex);
+            m_selfLogo = logo;
+            m_dirty = true;
+        }
+        wake();
+    }
+
+    void setVoiceBanner(const VoiceBanner& banner)
+    {
+        {
+            const std::lock_guard lock(m_mutex);
+            m_meter.setVoiceBanner(banner);
+            m_dirty = true;
+        }
+        wake();
+    }
+
+    void clearVoiceBanner()
+    {
+        {
+            const std::lock_guard lock(m_mutex);
+            m_meter.clearVoiceBanner();
             m_dirty = true;
         }
         wake();
@@ -870,7 +1177,6 @@ private:
             try {
                 ::DispatchMessageW(&msg);
             } catch (...) {
-                // Keep the overlay thread alive across transient drawing errors.
             }
         }
         freeSurface();
@@ -946,8 +1252,6 @@ private:
             return false;
         }
         m_oldBitmap = ::SelectObject(m_dc, m_bitmap);
-        // Software target: fast for a small layered canvas read back each frame,
-        // and avoids pulling a D3D graphics device into a lightweight plugin.
         const D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE,
             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96.f, 96.f);
         if (FAILED(m_d2d->CreateDCRenderTarget(&props, &m_target)) || !m_target) {
@@ -970,6 +1274,7 @@ private:
         Config cfg;
         MeterSnapshot snap;
         ConsumerSummary consumers;
+        IconBitmap selfLogo;
         {
             const std::lock_guard lock(m_mutex);
             m_meter.tick(now);
@@ -977,6 +1282,7 @@ private:
             cfg = m_meter.config();
             snap = m_meter.snapshot(now);
             consumers = m_consumers;
+            selfLogo = m_selfLogo;
             m_dirty = false;
         }
 
@@ -995,7 +1301,13 @@ private:
             if (m_visibleWindow) {
                 ::ShowWindow(hwnd, SW_HIDE);
                 m_visibleWindow = false;
+                m_animWidth = 0.f;
+                m_animHeight = 0.f;
                 freeSurface();
+                if (now >= m_lastTrimMs + 10000u) {
+                    m_lastTrimMs = now;
+                    ::SetProcessWorkingSetSize(::GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));
+                }
             }
             if (m_timerRunning) {
                 ::KillTimer(hwnd, kTimer);
@@ -1009,18 +1321,37 @@ private:
             m_timerRunning = true;
         }
 
-        drawFrame(hwnd, look, cfg, snap, consumers, m_alpha);
+        drawFrame(hwnd, look, cfg, snap, consumers, selfLogo, m_alpha, static_cast<float>(now % 600000u) * 0.001f);
     }
 
-    void drawFrame(HWND hwnd, const Look& look, const Config& cfg, const MeterSnapshot& snap, const ConsumerSummary& consumers, float alpha)
+    void drawFrame(HWND hwnd, const Look& look, const Config& cfg, const MeterSnapshot& snap,
+        const ConsumerSummary& consumers, const IconBitmap& selfLogo, float alpha, float animPhaseSec)
     {
         const MonitorInfo mon = pickMonitor(cfg.monitor);
-        PreparedLayout p = prepareLayout(m_write, look, cfg, snap, consumers, mon.scale);
+        PreparedLayout p = prepareLayout(m_write, look, cfg, snap, consumers, selfLogo, mon.scale);
+
+        // Dynamic Island smooth width/height morphing across state transitions.
+        if (m_animWidth <= 1.f || m_animHeight <= 1.f) {
+            m_animWidth = static_cast<float>(p.width);
+            m_animHeight = static_cast<float>(p.height);
+        } else {
+            constexpr float kEase = 0.28f;
+            m_animWidth += (static_cast<float>(p.width) - m_animWidth) * kEase;
+            m_animHeight += (static_cast<float>(p.height) - m_animHeight) * kEase;
+            if (std::fabs(m_animWidth - static_cast<float>(p.width)) < 1.f)
+                m_animWidth = static_cast<float>(p.width);
+            if (std::fabs(m_animHeight - static_cast<float>(p.height)) < 1.f)
+                m_animHeight = static_cast<float>(p.height);
+        }
+
+        p.width = std::max(1, static_cast<int>(std::lround(m_animWidth)));
+        p.height = std::max(1, static_cast<int>(std::lround(m_animHeight)));
+
         if (!ensureSurface(p.width, p.height)) {
             p.release();
             return;
         }
-        const bool ok = paintPrepared(m_d2d, m_write, m_target, p, look, cfg, snap, consumers, mon.scale);
+        const bool ok = paintPrepared(m_d2d, m_write, m_target, p, look, cfg, snap, consumers, selfLogo, mon.scale, animPhaseSec);
         const int width = p.width;
         const int height = p.height;
         p.release();
@@ -1046,6 +1377,7 @@ private:
     Look m_look {};
     WaveformMeter m_meter;
     ConsumerSummary m_consumers {};
+    IconBitmap m_selfLogo {};
     bool m_dirty = false;
     float m_shownAlpha = 0.f;
 
@@ -1058,6 +1390,9 @@ private:
     HGDIOBJ m_oldBitmap = nullptr;
     SIZE m_surfaceSize {0, 0};
     float m_alpha = 0.f;
+    float m_animWidth = 0.f;
+    float m_animHeight = 0.f;
+    ULONGLONG m_lastTrimMs = 0;
     bool m_visibleWindow = false;
     bool m_timerRunning = false;
 };
@@ -1069,44 +1404,16 @@ Overlay::Overlay()
 
 Overlay::~Overlay() = default;
 
-void Overlay::setLook(const Look& look)
-{
-    m_impl->setLook(look);
-}
-
-void Overlay::setConfig(const Config& config)
-{
-    m_impl->setConfig(config);
-}
-
-void Overlay::setAudioStatus(AudioStatus status)
-{
-    m_impl->setAudioStatus(status);
-}
-
-void Overlay::setConsumers(const ConsumerSummary& consumers)
-{
-    m_impl->setConsumers(consumers);
-}
-
-void Overlay::pushSample(SampleStats stats, std::uint64_t nowMs)
-{
-    m_impl->pushSample(stats, nowMs);
-}
-
-void Overlay::startPreview(std::uint64_t durationMs)
-{
-    m_impl->startPreview(durationMs);
-}
-
-void Overlay::reset()
-{
-    m_impl->reset();
-}
-
-MeterSnapshot Overlay::snapshot() const
-{
-    return m_impl->snapshot();
-}
+void Overlay::setLook(const Look& look) { m_impl->setLook(look); }
+void Overlay::setConfig(const Config& config) { m_impl->setConfig(config); }
+void Overlay::setAudioStatus(AudioStatus status) { m_impl->setAudioStatus(status); }
+void Overlay::setConsumers(const ConsumerSummary& consumers) { m_impl->setConsumers(consumers); }
+void Overlay::setSelfLogo(const IconBitmap& logo) { m_impl->setSelfLogo(logo); }
+void Overlay::setVoiceBanner(const VoiceBanner& banner) { m_impl->setVoiceBanner(banner); }
+void Overlay::clearVoiceBanner() { m_impl->clearVoiceBanner(); }
+void Overlay::pushSample(SampleStats stats, std::uint64_t nowMs) { m_impl->pushSample(stats, nowMs); }
+void Overlay::startPreview(std::uint64_t durationMs) { m_impl->startPreview(durationMs); }
+void Overlay::reset() { m_impl->reset(); }
+MeterSnapshot Overlay::snapshot() const { return m_impl->snapshot(); }
 
 } // namespace micfeedback
