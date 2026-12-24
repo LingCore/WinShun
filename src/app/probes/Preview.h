@@ -76,6 +76,9 @@
 //     is not kept (GitHub #263); scope-memory.json lists what failed.
 //     --search-navigation also checks the production result menus in the
 //     search box and panel: arrows, Ctrl+O, caret/selection, IME, and Enter.
+//     --preview-reveal checks that reopening a hidden PreviewWindow (e.g.
+//     desktop space preview -> Arke previewFile) stays cloaked until a fresh
+//     frame swaps, uncloaks on close or timeout, and never flashes stale frames.
 //     --search-workload checks automatic vs explicit content searches over
 //     real temporary OOXML/text files, records app/extractor CPU time, and
 //     checks the continuation in the box, panel and gallery without busy waits.

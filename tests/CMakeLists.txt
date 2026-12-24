@@ -192,6 +192,8 @@ winshun_test(tst_explorerselection
 add_test(NAME tst_previewinteractions COMMAND WinShun --preview-results
     "${CMAKE_CURRENT_BINARY_DIR}/preview-interactions" --preview-interactions)
 set_tests_properties(tst_previewinteractions PROPERTIES TIMEOUT 40)
+# Reopening a hidden PreviewWindow stays cloaked until its fresh frame swaps (#844).
+winshun_app_test(tst_previewreveal 60 --preview-results --preview-reveal --renderer d3d11)
 
 winshun_test(tst_markdownpreview
     SOURCES app/MarkdownPreview.cpp app/MarkdownPreview.h

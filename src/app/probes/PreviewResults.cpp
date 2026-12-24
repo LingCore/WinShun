@@ -2293,6 +2293,8 @@ int runResults(const QStringList& args)
             ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--preview-interactions"_s))
         return checkPreviewInteractions(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--preview-reveal"_s))
+        return checkPreviewReveal(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--archive-preview"_s))
         return checkArchivePreview(&engine, out, valueAfter(args, u"--fixtures"), args.contains(u"--narrow"_s),
                    valueAfter(args, u"--width").toInt()) ? std::min(g_warnings, 100) : 4;

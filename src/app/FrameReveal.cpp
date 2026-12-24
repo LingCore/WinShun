@@ -8,10 +8,16 @@ namespace ws {
 
 void FrameReveal::setWindow(QQuickWindow* window, std::chrono::milliseconds timeout, std::function<void()> reveal)
 {
+    cancel();
+    m_timeout.disconnect(this);
+    if (m_window)
+        disconnect(m_window, nullptr, this, nullptr);
     m_window = window;
     m_reveal = std::move(reveal);
     m_timeout.setSingleShot(true);
     m_defaultTimeout = timeout;
+    if (!window)
+        return;
     connect(&m_timeout, &QTimer::timeout, this, [this] { finish(m_pending, true); });
     connect(window, &QWindow::visibleChanged, this, [this](bool visible) {
         if (!visible)

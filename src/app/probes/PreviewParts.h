@@ -132,6 +132,7 @@ void checkSearchMenuKeys(Launcher& launcher, SystemCatalog& places, QQuickWindow
 void checkFolderSteps(Launcher& launcher, IndexService& index, QQuickWindow* window, const QDir& output);
 
 void checkDialogSearchKeys(IndexService& index, QQmlEngine* engine, const QDir& output);
+bool checkPreviewReveal(QQmlEngine* engine, const QDir& output);
 
 // The first item of that name that is shown (the launcher has a footer in its
 // box and another in its panel).
