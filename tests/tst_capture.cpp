@@ -309,28 +309,35 @@ private slots:
     void theCornerButtonGoesThroughItsStepsForThisCaptureOnly()
     {
         using ws::capture::nextCornerRadius;
-        QCOMPARE(nextCornerRadius(0), 6);
-        QCOMPARE(nextCornerRadius(6), 12);
-        QCOMPARE(nextCornerRadius(12), 20);
-        QCOMPARE(nextCornerRadius(20), 0);
-        QCOMPARE(nextCornerRadius(9), 12); // between two steps: the next above
-        QCOMPARE(nextCornerRadius(64), 0);
-
-        CaptureSession session;
+        for (const auto [from, to] : std::array<std::pair<int, int>, 6> {{{0, 6}, {6, 12}, {12, 20}, {20, 0}, {9, 12}, {64, 0}}})
+            QCOMPARE(nextCornerRadius(from), to);
+        Rig rig;
+        CaptureSession& session = rig.session;
         QSignalSpy changed(&session, &CaptureSession::cornerRadiusChanged);
         QCOMPARE(session.cornerRadius(), 0);
         session.stepCornerRadius();
-        QCOMPARE(session.cornerRadius(), 6);
-        session.setCornerRadius(6);
-        QCOMPARE(changed.size(), 1); // no change, no signal
+        session.setCornerRadius(6); // no change, no second signal
+        QVERIFY(session.cornerRadius() == 6 && changed.size() == 1);
         session.setCornerRadius(500);
         QCOMPARE(session.cornerRadius(), ws::capture::kMaxCornerRadius);
         session.setCornerRadius(-3);
-        QCOMPARE(session.cornerRadius(), 0);
-        QCOMPARE(changed.size(), 3);
+        QVERIFY(session.cornerRadius() == 0 && changed.size() == 3);
         session.setCornerRadius(12);
         session.end(); // the capture is over: the next one is square again
         QCOMPARE(session.cornerRadius(), 0);
+        // GitHub #855: default corner radius applies to each capture; toolbar override & mid-capture default change.
+        session.setDefaultCornerRadius(12);
+        QVERIFY(session.defaultCornerRadius() == 12 && session.cornerRadius() == 12);
+        rig.begin();
+        session.setDefaultCornerRadius(20);
+        QCOMPARE(session.cornerRadius(), 12); // active capture untouched
+        session.setCornerRadius(0);
+        session.end();
+        QCOMPARE(session.cornerRadius(), 20);
+        session.setDefaultCornerRadius(500);
+        QCOMPARE(session.defaultCornerRadius(), ws::capture::kMaxCornerRadius);
+        session.setDefaultCornerRadius(-4);
+        QCOMPARE(session.defaultCornerRadius(), 0);
     }
 
     // Only what leaves as a picture of the selection is rounded.
@@ -340,10 +347,8 @@ private slots:
         const QMetaEnum actions = QMetaEnum::fromType<Action>();
         const QList<Action> rounded {Action::Copy, Action::CopyPin, Action::Save, Action::SaveAs, Action::SavePrevious,
             Action::SavePdf, Action::Pin, Action::Hang, Action::Collage};
-        for (int i = 0; i < actions.keyCount(); ++i) {
-            const auto action = static_cast<Action>(actions.value(i));
-            QCOMPARE(CaptureSession::roundsPicture(action), rounded.contains(action));
-        }
+        for (int i = 0; i < actions.keyCount(); ++i)
+            QCOMPARE(CaptureSession::roundsPicture(static_cast<Action>(actions.value(i))), rounded.contains(static_cast<Action>(actions.value(i))));
     }
 
     // ---- geometry --------------------------------------------------------

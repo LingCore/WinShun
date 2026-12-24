@@ -506,6 +506,9 @@ public:
     bool ratioLocked() const { return !m_ratio.isEmpty(); }
     QSize ratio() const { return m_ratio; }
     int cornerRadius() const { return m_cornerRadius; }
+    int defaultCornerRadius() const { return m_defaultCornerRadius; }
+    // Default corner radius for each new capture (0..kMaxCornerRadius; #855).
+    void setDefaultCornerRadius(int pixels);
     // 0 to kMaxCornerRadius (RoundedCorners.h); the toolbar button goes to the next step.
     Q_INVOKABLE void setCornerRadius(int pixels);
     Q_INVOKABLE void stepCornerRadius();
@@ -792,6 +795,7 @@ private:
     bool m_switchNotice = false; // the notice up is Tab's (switchPicking): a press that picks puts it away
     bool m_sizeEditing = false;
     QSize m_ratio; // the shape held; empty: none
+    int m_defaultCornerRadius = 0; // pixels of the picture; restored for each new capture (#855)
     int m_cornerRadius = 0; // pixels of the picture; for this capture only
     bool m_cursorShown = false;
     bool m_cursorAvailable = false;

@@ -993,6 +993,7 @@ void CaptureApp::apply()
     m_capture->setButtonFamilies(o.toolbarFamilies);
     m_capture->setToolbarFoldSecondRow(o.toolbarFoldSecondRow);
     m_capture->setIncludeCursor(o.cursor);
+    m_capture->setDefaultCornerRadius(o.cornerRadius);
     m_capture->setHdrFile(o.hdrFile);
     m_capture->setElementDetection(o.controlsUia);
     m_capture->setWindowsOnly(o.windowsOnly);

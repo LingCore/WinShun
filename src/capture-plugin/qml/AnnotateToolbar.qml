@@ -544,7 +544,7 @@ Item {
             checked: radius > 0
             acceptsRightClick: true
             tipText: radius > 0 ? qsTr("圆角 %1 像素：再点一下换下一档，右键改回直角").arg(radius)
-                                : qsTr("圆角：点一下，复制、保存、贴图的图片四角变圆（6、12、20 像素三档），这次截图有效")
+                                : qsTr("圆角：点一下，复制、保存、贴图的图片四角变圆（6、12、20 像素三档）；默认圆角可在截图设置里固定")
             onClicked: bar.session.stepCornerRadius()
             onRightClicked: bar.session.setCornerRadius(0)
         }

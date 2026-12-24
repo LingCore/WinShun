@@ -4,6 +4,7 @@
 #include "Collage.h"
 #include "LineWeight.h"
 #include "PinGroups.h"
+#include "RoundedCorners.h"
 #include "SavePrefs.h"
 #include "SizePresets.h"
 
@@ -81,6 +82,7 @@ struct CaptureOptions {
     bool smartAllText = false;
     QString smartWords;
     bool cursor = false;
+    int cornerRadius = 0; // default picture corner radius in pixels (0..kMaxCornerRadius, #855)
     bool hdrFile = false;
     bool controlsUia = true;
     // 只检测窗口 (#360): the hover picks whole windows, not their controls; Tab
@@ -224,6 +226,7 @@ class CaptureSettings : public QObject {
     Q_PROPERTY(bool captureSmartAllText READ captureSmartAllText WRITE setCaptureSmartAllText NOTIFY changed FINAL)
     Q_PROPERTY(QString captureSmartWords READ captureSmartWords WRITE setCaptureSmartWords NOTIFY changed FINAL)
     Q_PROPERTY(bool captureCursor READ captureCursor WRITE setCaptureCursor NOTIFY changed FINAL)
+    Q_PROPERTY(int captureCornerRadius READ captureCornerRadius WRITE setCaptureCornerRadius NOTIFY changed FINAL)
     Q_PROPERTY(bool captureHdrFile READ captureHdrFile WRITE setCaptureHdrFile NOTIFY changed FINAL)
     Q_PROPERTY(bool captureControlsUia READ captureControlsUia WRITE setCaptureControlsUia NOTIFY changed FINAL)
     Q_PROPERTY(bool captureWindowsOnly READ captureWindowsOnly WRITE setCaptureWindowsOnly NOTIFY changed FINAL)
@@ -372,6 +375,8 @@ public:
     void setCaptureSmartWords(const QString& v) { change(m_options.smartWords, CaptureOptions::normalizedSmartWords(v).join(u',')); }
     bool captureCursor() const { return m_options.cursor; }
     void setCaptureCursor(bool v) { change(m_options.cursor, v); }
+    int captureCornerRadius() const { return m_options.cornerRadius; }
+    void setCaptureCornerRadius(int pixels) { change(m_options.cornerRadius, std::clamp(pixels, 0, capture::kMaxCornerRadius)); }
     bool captureHdrFile() const { return m_options.hdrFile; }
     void setCaptureHdrFile(bool v) { change(m_options.hdrFile, v); }
     bool captureControlsUia() const { return m_options.controlsUia; }

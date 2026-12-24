@@ -235,6 +235,7 @@ CaptureOptions CaptureOptions::load(const QString& file, std::chrono::millisecon
     o.smartAllText = readOrDefault(s, u"Capture/SmartAllText"_s, d.smartAllText);
     o.smartWords = normalizedSmartWords(listOrText(s, u"Capture/SmartWords"_s, d.smartWords)).join(u',');
     o.cursor = readOrDefault(s, u"Capture/IncludeCursor"_s, d.cursor);
+    o.cornerRadius = std::clamp(readOrDefault(s, u"Capture/CornerRadius"_s, d.cornerRadius), 0, capture::kMaxCornerRadius);
     o.hdrFile = readOrDefault(s, u"Capture/HdrFile"_s, d.hdrFile);
     o.controlsUia = readOrDefault(s, u"Capture/ControlsUia"_s, d.controlsUia);
     o.windowsOnly = readOrDefault(s, u"Capture/WindowsOnly"_s, d.windowsOnly);
@@ -388,6 +389,7 @@ void CaptureOptions::writeTo(QSettings& s) const
     s.setValue(u"Capture/SmartAllText"_s, smartAllText);
     s.setValue(u"Capture/SmartWords"_s, smartWords);
     s.setValue(u"Capture/IncludeCursor"_s, cursor);
+    s.setValue(u"Capture/CornerRadius"_s, cornerRadius);
     s.setValue(u"Capture/HdrFile"_s, hdrFile);
     s.setValue(u"Capture/ControlsUia"_s, controlsUia);
     s.setValue(u"Capture/WindowsOnly"_s, windowsOnly);

@@ -323,65 +323,59 @@ int runSettings(const QStringList& args)
         ok = ok && switched;
     }
     // 识别后显示结果卡片: on by default, off and on again through the switch.
-    if (QObject* bubble = window->findChild<QObject*>(u"captureOcrBubbleSwitch"_s)) {
-        bool switched = editor.captureOcrBubble() && bubble->property("checked").toBool();
+    {
+        QObject* bubble = window->findChild<QObject*>(u"captureOcrBubbleSwitch"_s);
+        bool switched = bubble && editor.captureOcrBubble() && bubble->property("checked").toBool();
         for (const bool enabled : {false, true}) {
+            if (!switched)
+                break;
             QMetaObject::invokeMethod(bubble, "toggled", Q_ARG(bool, enabled));
             settle(window);
-            switched = switched && editor.captureOcrBubble() == enabled
-                && CaptureOptions::load(temporary.filePath(u"capture.ini"_s)).ocrBubble == enabled
-                && bubble->property("checked").toBool() == enabled;
+            switched = editor.captureOcrBubble() == enabled && bubble->property("checked").toBool() == enabled
+                && CaptureOptions::load(temporary.filePath(u"capture.ini"_s)).ocrBubble == enabled;
         }
-        say(u"captureOcrBubbleSwitch: %1"_s.arg(switched ? u"ok"_s : u"WRONG"_s));
+        say(u"captureOcrBubbleSwitch: %1"_s.arg(switched ? u"ok"_s : bubble ? u"WRONG"_s : u"not found"_s));
         ok = ok && switched;
-    } else {
-        say(u"captureOcrBubbleSwitch: not found"_s);
-        ok = false;
-    }
-    if (QObject* secs = window->findChild<QObject*>(u"captureOcrBubbleSecondsTabs"_s)) {
-        bool switched = editor.captureOcrBubbleSeconds() == 2 && secs->property("current").toInt() == 0;
-        for (const auto [index, value] : std::array {std::pair {1, 4}, std::pair {2, 0}, std::pair {0, 2}}) {
-            QMetaObject::invokeMethod(secs, "activated", Q_ARG(int, index));
-            settle(window);
-            switched = switched && editor.captureOcrBubbleSeconds() == value
-                && CaptureOptions::load(temporary.filePath(u"capture.ini"_s)).ocrBubbleSeconds == value
-                && secs->property("current").toInt() == index;
-        }
-        say(u"captureOcrBubbleSecondsTabs: %1"_s.arg(switched ? u"ok"_s : u"WRONG"_s));
-        ok = ok && switched;
-    } else {
-        say(u"captureOcrBubbleSecondsTabs: not found"_s);
-        ok = false;
     }
     // The choices drawn as segmented tabs (ScopeTabs): each one reaches the
     // editor and the isolated file, and the tabs show it as current; each
     // ends on its default again, for the pictures.
-    const auto choose = [&](const char* name, int index, const char* property, const QVariant& expected,
+    const auto choose = [&](const char* name, const char* property, std::initializer_list<std::pair<int, QVariant>> steps,
                             const std::function<QVariant(const CaptureOptions&)>& stored) {
         QObject* tabs = window->findChild<QObject*>(QString::fromLatin1(name));
         if (!tabs)
             return false;
-        QMetaObject::invokeMethod(tabs, "activated", Q_ARG(int, index));
-        settle(window);
-        const bool chosen = editor.property(property) == expected
-            && stored(CaptureOptions::load(temporary.filePath(u"capture.ini"_s))) == expected
-            && tabs->property("current").toInt() == index;
-        say(u"%1 -> %2: %3"_s.arg(QString::fromLatin1(name)).arg(index).arg(chosen ? u"ok"_s : u"WRONG"_s));
-        return chosen;
+        for (const auto& [index, expected] : steps) {
+            QMetaObject::invokeMethod(tabs, "activated", Q_ARG(int, index));
+            settle(window);
+            const bool chosen = editor.property(property) == expected
+                && stored(CaptureOptions::load(temporary.filePath(u"capture.ini"_s))) == expected
+                && tabs->property("current").toInt() == index;
+            say(u"%1 -> %2: %3"_s.arg(QString::fromLatin1(name)).arg(index).arg(chosen ? u"ok"_s : u"WRONG"_s));
+            if (!chosen)
+                return false;
+        }
+        return true;
     };
+    ok = ok && editor.captureOcrBubbleSeconds() == 2
+        && choose("captureOcrBubbleSecondsTabs", "captureOcrBubbleSeconds", {{1, 4}, {2, 0}, {0, 2}},
+            [](const CaptureOptions& o) { return QVariant(o.ocrBubbleSeconds); });
     bool choices = checkWinShiftS(window, editor, [&] { settle(window); }, [&](const QString& name) { return saveGrab(window, out.filePath(name)); });
     {
-        // 选区边框粗细 (GitHub #823), still at the narrowest: scrolled to and pictured.
+        // 选区边框粗细 (#823) & 截图默认圆角 (#855), still at the narrowest: scrolled to and pictured.
         QObject* options = window->findChild<QObject*>(u"captureOptions"_s);
         QObject* page = window->findChild<QObject*>(u"captureSettingsFlick"_s);
         const int group = options ? options->property("currentGroup").toInt() : 0;
         if (options && page) {
             options->setProperty("currentGroup", 2);
             settle(window);
-            if (QQuickItem* tabs = visualItem(window->contentItem(), u"captureLineWeightTabs"_s)) {
-                page->setProperty("contentY", page->property("contentY").toReal() + tabs->mapToScene(QPointF()).y() - 320);
-                settle(window);
-                saveGrab(window, out.filePath(u"line-weight.png"_s));
+            for (const auto [name, file] : std::array {std::pair {u"captureLineWeightTabs"_s, u"line-weight.png"_s},
+                     std::pair {u"captureCornerRadiusTabs"_s, u"corner-radius.png"_s}}) {
+                if (QQuickItem* tabs = visualItem(window->contentItem(), name)) {
+                    page->setProperty("contentY", page->property("contentY").toReal() + tabs->mapToScene(QPointF()).y() - 320);
+                    settle(window);
+                    saveGrab(window, out.filePath(file));
+                }
             }
             page->setProperty("contentY", 0);
             options->setProperty("currentGroup", group);
@@ -389,16 +383,13 @@ int runSettings(const QStringList& args)
         window->resize(560, 640);
         settle(window);
     }
-    choices = choices && choose("captureLineWeightTabs", 2, "captureLineWeight", u"thick"_s, [](const CaptureOptions& o) { return QVariant(o.lineWeight); })
-        && choose("captureLineWeightTabs", 0, "captureLineWeight", u"thin"_s, [](const CaptureOptions& o) { return QVariant(o.lineWeight); })
-        && choose("captureDelayTabs", 0, "captureDelay", 3, [](const CaptureOptions& o) { return QVariant(o.delay); })
-        && choose("captureDelayTabs", 1, "captureDelay", 5, [](const CaptureOptions& o) { return QVariant(o.delay); })
-        && choose("captureHistoryTabs", 2, "captureHistoryCount", 30, [](const CaptureOptions& o) { return QVariant(o.historyCount); })
-        && choose("captureHistoryTabs", 1, "captureHistoryCount", 10, [](const CaptureOptions& o) { return QVariant(o.historyCount); })
-        && choose("captureSaveFormatTabs", 1, "captureSaveFormat", u"jpg"_s, [](const CaptureOptions& o) { return QVariant(o.saveFormat); })
-        && choose("captureSaveFormatTabs", 0, "captureSaveFormat", u"png"_s, [](const CaptureOptions& o) { return QVariant(o.saveFormat); })
-        && choose("capturePinClickTabs", 2, "capturePinDoubleClick", u"collapse"_s, [](const CaptureOptions& o) { return QVariant(o.pinDoubleClick); })
-        && choose("capturePinClickTabs", 0, "capturePinDoubleClick", u"reset"_s, [](const CaptureOptions& o) { return QVariant(o.pinDoubleClick); });
+    choices = choices
+        && choose("captureLineWeightTabs", "captureLineWeight", {{2, u"thick"_s}, {0, u"thin"_s}}, [](const CaptureOptions& o) { return QVariant(o.lineWeight); })
+        && choose("captureCornerRadiusTabs", "captureCornerRadius", {{2, 12}, {0, 0}}, [](const CaptureOptions& o) { return QVariant(o.cornerRadius); })
+        && choose("captureDelayTabs", "captureDelay", {{0, 3}, {1, 5}}, [](const CaptureOptions& o) { return QVariant(o.delay); })
+        && choose("captureHistoryTabs", "captureHistoryCount", {{2, 30}, {1, 10}}, [](const CaptureOptions& o) { return QVariant(o.historyCount); })
+        && choose("captureSaveFormatTabs", "captureSaveFormat", {{1, u"jpg"_s}, {0, u"png"_s}}, [](const CaptureOptions& o) { return QVariant(o.saveFormat); })
+        && choose("capturePinClickTabs", "capturePinDoubleClick", {{2, u"collapse"_s}, {0, u"reset"_s}}, [](const CaptureOptions& o) { return QVariant(o.pinDoubleClick); });
     // 录屏保存文件夹: the default one named until a folder is chosen; a chosen
     // one reaches the isolated file (the recording panel reads it there) and the row.
     if (QObject* row = window->findChild<QObject*>(u"captureRecordingFolderRow"_s)) {

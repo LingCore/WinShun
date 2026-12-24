@@ -436,8 +436,8 @@
         <translation>Corners rounded by %1 px: click again for the next step, right-click for square corners</translation>
     </message>
     <message>
-        <source>圆角：点一下，复制、保存、贴图的图片四角变圆（6、12、20 像素三档），这次截图有效</source>
-        <translation>Rounded corners: click to round the four corners of what you copy, save or pin (6, 12 or 20 px), for this capture only</translation>
+        <source>圆角：点一下，复制、保存、贴图的图片四角变圆（6、12、20 像素三档）；默认圆角可在截图设置里固定</source>
+        <translation>Rounded corners: click to round the four corners of what you copy, save or pin (6, 12 or 20 px); set a default in Capture settings</translation>
     </message>
     <message>
         <source>另存为：选择保存位置</source>
@@ -1845,6 +1845,34 @@
     <message>
         <source>在图片中保留截图那一刻的鼠标指针，复制、保存、贴图均生效。</source>
         <translation>Include the cursor as it appeared when the screen was captured. Applies to copied, saved and pinned pictures.</translation>
+    </message>
+    <message>
+        <source>截图默认圆角</source>
+        <translation>Default rounded corners</translation>
+    </message>
+    <message>
+        <source>每次截图自动给图片四角加上圆角，复制、保存、贴图均生效；截图时仍可在工具条上临时换档或右键改回直角。</source>
+        <translation>Round the four corners of every screenshot automatically (applies to copy, save and pin). You can still change the radius or right-click for square corners on the toolbar during a capture.</translation>
+    </message>
+    <message>
+        <source>圆角;直角;方角;像素;默认;固定;corner;rounded;radius</source>
+        <translation>rounded;corners;square;radius;default;px</translation>
+    </message>
+    <message>
+        <source>直角</source>
+        <translation>Square</translation>
+    </message>
+    <message>
+        <source>6 像素</source>
+        <translation>6 px</translation>
+    </message>
+    <message>
+        <source>12 像素</source>
+        <translation>12 px</translation>
+    </message>
+    <message>
+        <source>20 像素</source>
+        <translation>20 px</translation>
     </message>
     <message>
         <source>HDR 屏幕上同时保存 HDR 图片</source>

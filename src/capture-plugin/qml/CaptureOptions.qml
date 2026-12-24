@@ -833,6 +833,20 @@ Column {
                         title: qsTr("截图带上鼠标指针")
                         description: qsTr("在图片中保留截图那一刻的鼠标指针，复制、保存、贴图均生效。")
                     }
+                    SettingRow { // GitHub #855: default rounded corner radius for every capture
+                        objectName: "captureCornerRadiusRow"
+                        title: qsTr("截图默认圆角")
+                        description: qsTr("每次截图自动给图片四角加上圆角，复制、保存、贴图均生效；截图时仍可在工具条上临时换档或右键改回直角。")
+                        keywords: qsTr("圆角;直角;方角;像素;默认;固定;corner;rounded;radius").split(";")
+
+                        ScopeTabs {
+                            objectName: "captureCornerRadiusTabs"
+                            readonly property var values: [0, 6, 12, 20]
+                            labels: [qsTr("直角"), qsTr("6 像素"), qsTr("12 像素"), qsTr("20 像素")]
+                            current: values.indexOf(card.editor.captureCornerRadius)
+                            onActivated: (index) => card.editor.captureCornerRadius = values[index]
+                        }
+                    }
                     SettingRow {
                         title: qsTr("截图保存文件夹")
                         description: card.editor.captureSaveFolder.length > 0 ? card.editor.captureSaveFolder : qsTr("系统的“屏幕截图”文件夹")

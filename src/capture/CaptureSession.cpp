@@ -673,6 +673,7 @@ void CaptureSession::begin(std::vector<CaptureScreen*> screens, Windows windows)
     if (std::exchange(m_toolbarSecondRowExpanded, false))
         emit toolbarSecondRowExpandedChanged();
     setRatio({}); // a shape is held for the capture it was chosen in
+    setCornerRadius(m_defaultCornerRadius);
     if (std::exchange(m_toolbarHidden, false))
         emit toolbarHiddenChanged();
     m_pickedCode.clear();
@@ -887,7 +888,7 @@ void CaptureSession::end()
     if (std::exchange(m_toolbarSecondRowExpanded, false))
         emit toolbarSecondRowExpandedChanged();
     setRatio({});
-    setCornerRadius(0);
+    setCornerRadius(m_defaultCornerRadius);
     const QuickMode previousMode = std::exchange(m_quickMode, QuickMode::None);
     if (previousMode != QuickMode::None) {
         emit quickModeChanged();
@@ -2645,6 +2646,13 @@ bool CaptureSession::roundsPicture(Action action)
     default:
         return false;
     }
+}
+
+void CaptureSession::setDefaultCornerRadius(int pixels)
+{
+    m_defaultCornerRadius = std::clamp(pixels, 0, kMaxCornerRadius);
+    if (!m_active)
+        setCornerRadius(m_defaultCornerRadius);
 }
 
 void CaptureSession::setCornerRadius(int pixels)

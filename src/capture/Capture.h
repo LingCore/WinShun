@@ -189,6 +189,8 @@ public:
     void setGridLines(bool on) { m_session.setGridLines(on); }
     // How thick the frame round the selection is, the long screenshot's and the recording's too ([Capture] LineWeight, #823).
     void setLineWeight(LineWeight weight);
+    // Default picture corner radius in pixels for each new capture ([Capture] CornerRadius, #855).
+    void setDefaultCornerRadius(int pixels) { m_session.setDefaultCornerRadius(pixels); }
     void setMagnifier(bool on)
     {
         m_session.setMagnifier(on);
