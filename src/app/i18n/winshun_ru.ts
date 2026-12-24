@@ -8132,24 +8132,24 @@
         <translation>тип;расширение;формат;исключить;пробел;предпросмотр;type;preview</translation>
     </message>
     <message>
-        <source>空格;预览;快速预览;预览窗格;固定;看一眼;资源管理器;桌面;Directory Opus;DOpus;QuickLook;Seer;Quick Look;preview;space;peek</source>
-        <translation>пробел;просмотр;область просмотра;закрепить;быстрый просмотр;проводник;рабочий стол;QuickLook;Seer;Directory Opus;space;preview</translation>
+        <source>空格;预览;快速预览;预览窗格;固定;看一眼;资源管理器;桌面;对话框;打开;另存为;Directory Opus;DOpus;QuickLook;Seer;Quick Look;preview;space;peek;dialog</source>
+        <translation>пробел;просмотр;область просмотра;закрепить;быстрый просмотр;проводник;рабочий стол;диалог;открыть;сохранить;QuickLook;Seer;Directory Opus;space;preview</translation>
     </message>
     <message>
-        <source>在资源管理器、Directory Opus 或桌面选中文件按空格，不打开就能看内容</source>
-        <translation>Выберите файл в Проводнике, Directory Opus или на рабочем столе и нажмите Space, чтобы посмотреть содержимое без открытия</translation>
+        <source>在资源管理器、Directory Opus、桌面或打开/另存为对话框选中文件按空格，不打开就能看内容</source>
+        <translation>Выберите файл в Проводнике, Directory Opus, на рабочем столе или в диалоге «Открыть/Сохранить» и нажмите Space для просмотра</translation>
     </message>
     <message>
-        <source>再按空格或 Esc 关闭，方向键换下一个；按住空格看，松开就关。点标题栏的图钉，它固定在文件夹窗口旁边。重命名、地址栏、打字定位文件时空格照常；开着 QuickLook 或 Seer 时由它们来预览</source>
-        <translation>Space или Esc закрывает, стрелки переходят к следующему файлу; удерживайте Space, чтобы посмотреть, и отпустите, чтобы закрыть. Кнопка с булавкой в заголовке закрепляет окно рядом с папкой. Space вводит текст обычно, при переименовании, в адресной строке и при вводе имени для перехода к файлу. С включенным QuickLook или Seer они предварительно просмотрят вместо вас</translation>
+        <source>再按空格或 Esc 关闭，方向键换下一个；按住空格看，松开就关。点标题栏的图钉，它固定在文件夹窗口旁边。重命名、地址栏、文件名框、打字定位文件时空格照常；开着 QuickLook 或 Seer 时由它们来预览</source>
+        <translation>Space или Esc закрывает, стрелки переходят к следующему файлу; удерживайте Space, чтобы посмотреть, и отпустите, чтобы закрыть. Кнопка с булавкой в заголовке закрепляет окно рядом с папкой. Space работает как обычно при переименовании, в адресной строке, в поле имени файла и при вводе имени. При запущенных QuickLook или Seer просмотр выполняют они</translation>
     </message>
     <message>
         <source>在资源管理器里按空格预览</source>
         <translation>Предварительный просмотр с помощью Space в Проводнике</translation>
     </message>
     <message>
-        <source>不用打开搜索框：在资源管理器、Directory Opus 或桌面选中文件按空格</source>
-        <translation>Без поисковой строки: выберите файл в Проводнике, Directory Opus или на рабочем столе и нажмите Space</translation>
+        <source>不用打开搜索框：在资源管理器、Directory Opus、桌面或打开/另存为对话框选中文件按空格</source>
+        <translation>Без поиска: выберите файл в Проводнике, Directory Opus, на рабочем столе или в диалоге «Открыть/Сохранить» и нажмите Space</translation>
     </message>
     <message>
         <source>已开启</source>
@@ -14056,8 +14056,8 @@
         <translation>Круг избранного для выделенных файлов</translation>
     </message>
     <message>
-        <source>在资源管理器、桌面里预览选中的文件</source>
-        <translation>Предварительный просмотр выбранного файла в Проводнике или на рабочем столе</translation>
+        <source>在资源管理器、桌面或打开/另存为对话框里预览选中的文件</source>
+        <translation>Предварительный просмотр файла в Проводнике, на рабочем столе или в диалоге «Открыть/Сохранить»</translation>
     </message>
     <message>
         <source>放大、缩小或恢复界面大小</source>

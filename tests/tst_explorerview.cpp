@@ -311,6 +311,45 @@ private slots:
         QVERIFY(!startMenuKeepsTyping({.controlType = 50008 /* List */, .valuePattern = true, .valueReadOnly = true}, L""));
         QVERIFY(!startMenuKeepsTyping({}, L"")); // no answer to the question
     }
+
+    // GitHub #845: standard Windows Open/Save dialogs (#32770 with a Shell file
+    // list) are recognized by window classes alone, without catching ordinary
+    // message boxes or Explorer folder windows.
+    void shellFileDialogViews()
+    {
+        // Vista+ Open/Save dialog: #32770 > DUIViewWndClassName > DirectUIHWND > CtrlNotifySink > SHELLDLL_DefView > DirectUIHWND.
+        const HWND modern = make(L"#32770", nullptr, {0, 0, 800, 600});
+        m_roots.push_back(modern);
+        const HWND dui = make(L"DUIViewWndClassName", modern, {0, 0, 800, 500});
+        const HWND host = make(L"DirectUIHWND", dui, {0, 0, 800, 500});
+        const HWND sink = make(L"CtrlNotifySink", host, {200, 0, 600, 500});
+        const HWND defView = make(L"SHELLDLL_DefView", sink, {0, 0, 600, 500});
+        const HWND items = make(L"DirectUIHWND", defView, {0, 0, 600, 500});
+        QVERIFY(modern && items);
+        QVERIFY(folderview::isShellFileDialog(modern));
+        QCOMPARE(folderview::dialogFileView(modern), items);
+
+        // Legacy XP-style GetOpenFileName: #32770 > SHELLDLL_DefView > SysListView32.
+        const HWND legacy = make(L"#32770", nullptr, {0, 0, 600, 400});
+        m_roots.push_back(legacy);
+        const HWND legacyDef = make(L"SHELLDLL_DefView", legacy, {10, 40, 580, 300});
+        const HWND legacyList = make(L"SysListView32", legacyDef, {0, 0, 580, 300});
+        QVERIFY(legacy && legacyList);
+        QVERIFY(folderview::isShellFileDialog(legacy));
+        QCOMPARE(folderview::dialogFileView(legacy), legacyList);
+
+        // Plain #32770 (message box / confirmation) and Explorer CabinetWClass are not shell dialogs.
+        const HWND plain = make(L"#32770", nullptr, {0, 0, 300, 150});
+        m_roots.push_back(plain);
+        QVERIFY(!folderview::isShellFileDialog(plain));
+        QCOMPARE(folderview::dialogFileView(plain), HWND(nullptr));
+
+        const HWND explorer = window({0, 0, 1000, 700});
+        HWND explorerDef = nullptr;
+        QVERIFY(tab(explorer, {0, 100, 1000, 600}, {200, 0, 800, 600}, true, &explorerDef));
+        QVERIFY(!folderview::isShellFileDialog(explorer));
+        QCOMPARE(folderview::dialogFileView(explorer), HWND(nullptr));
+    }
 };
 
 QTEST_GUILESS_MAIN(ExplorerViewTest)

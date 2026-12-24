@@ -1680,12 +1680,19 @@ private slots:
 
     void folderFromAddress()
     {
+        using pathtext::addressLabel;
         using pathtext::folderFromAddress;
         QCOMPARE(folderFromAddress(u"地址: C:\\Windows\\System32"_s), u"C:\\Windows\\System32"_s);
         QCOMPARE(folderFromAddress(u"Address: D:\\"_s), u"D:\\"_s);
         QCOMPARE(folderFromAddress(u"Adresse : \\\\nas\\photos\\2024"_s), u"\\\\nas\\photos\\2024"_s);
         QVERIFY(folderFromAddress(u"地址: 此电脑"_s).isEmpty());
         QVERIFY(folderFromAddress(u"Address: Libraries\\Documents"_s).isEmpty());
+        QCOMPARE(addressLabel(u"地址: 桌面"_s), u"桌面"_s);
+        QCOMPARE(addressLabel(u"地址：下载"_s), u"下载"_s);
+        QCOMPARE(addressLabel(u"Address: Desktop"_s), u"Desktop"_s);
+        QCOMPARE(addressLabel(u"Adresse : Téléchargements"_s), u"Téléchargements"_s);
+        QCOMPARE(addressLabel(u"桌面"_s), u"桌面"_s);
+        QVERIFY(addressLabel(u"   "_s).isEmpty());
         QVERIFY(pathtext::sameFolder(u"c:\\users\\ME\\"_s, u"C:\\Users\\me"_s));
         QVERIFY(!pathtext::sameFolder(u"C:\\Users"_s, u"C:\\Users\\me"_s));
         QVERIFY(!pathtext::sameFolder({}, {}));

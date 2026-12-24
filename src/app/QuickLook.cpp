@@ -94,6 +94,10 @@ std::optional<HWND> filesOf(HWND front)
         const HWND view = folderview::opusTypingView(front);
         return view ? std::optional(view) : std::nullopt;
     }
+    if (folderview::isShellFileDialog(front)) {
+        const HWND view = folderview::dialogFileView(front);
+        return view ? std::optional(view) : std::nullopt;
+    }
     wchar_t name[32] {};
     ::GetClassNameW(front, name, int(std::size(name)));
     if (std::wstring_view(name) != L"CabinetWClass")
@@ -619,9 +623,15 @@ void QuickLook::watch()
         watchOpus();
         return;
     }
-    if (m_tab) // another tab of the window brought up: its selection from now on
-        if (const HWND active = ::FindWindowExW(m_root, nullptr, L"ShellTabWindowClass", nullptr))
+    if (m_tab) { // another tab of the window brought up, or a dialog recreated its file view
+        if (folderview::isShellFileDialog(m_root)) {
+            if (!::IsWindow(m_tab) || !::IsWindowVisible(m_tab))
+                if (const HWND view = folderview::dialogFileView(m_root))
+                    m_tab = view;
+        } else if (const HWND active = ::FindWindowExW(m_root, nullptr, L"ShellTabWindowClass", nullptr)) {
             m_tab = active;
+        }
+    }
     look();
 }
 

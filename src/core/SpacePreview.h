@@ -19,6 +19,8 @@
 
 #include <bitset>
 #include <cstdint>
+#include <optional>
+#include <vector>
 
 namespace ws::spacepreview {
 
@@ -269,6 +271,77 @@ inline bool skipped(QStringView path, bool folder, const QStringList& types, boo
     if (dot < 0 || path.lastIndexOf(u'\\') > dot || path.lastIndexOf(u'/') > dot)
         return false;
     return types.contains(path.mid(dot + 1), Qt::CaseInsensitive);
+}
+
+// One on-disk entry in a file dialog's folder that may correspond to the item
+// selected in its Shell view (GitHub #845).
+struct DialogCandidate {
+    QString path;        // full path on disk
+    QString fileName;    // actual leaf name on disk (including extension)
+    QString displayName; // Shell display name (SHGFI_DISPLAYNAME)
+    QString typeName;    // Shell type name (SHGFI_TYPENAME), optional
+    bool folder = false;
+};
+
+// Picks the single on-disk entry matching what a file dialog's Shell view
+// shows as selected. Resolves hidden extensions using the dialog's file-type
+// filter (`filterExtensions`, lower-case without dots; empty for *.*) and
+// Details view's type text (`itemType`). Refuses to guess when ambiguous.
+inline std::optional<DialogCandidate> pickDialogCandidate(QStringView selectedName, QStringView itemType,
+    const QStringList& filterExtensions, const std::vector<DialogCandidate>& candidates)
+{
+    if (selectedName.isEmpty() || candidates.empty())
+        return std::nullopt;
+
+    std::vector<const DialogCandidate*> matches;
+    matches.reserve(candidates.size());
+    for (const DialogCandidate& c : candidates) {
+        if (c.displayName.compare(selectedName, Qt::CaseInsensitive) == 0)
+            matches.push_back(&c);
+    }
+    if (matches.empty()) {
+        for (const DialogCandidate& c : candidates) {
+            if (c.fileName.compare(selectedName, Qt::CaseInsensitive) == 0)
+                matches.push_back(&c);
+        }
+    }
+    if (matches.empty())
+        return std::nullopt;
+    if (matches.size() == 1)
+        return *matches.front();
+
+    // Folders are always shown alongside filtered file types in file dialogs.
+    if (!filterExtensions.isEmpty()) {
+        std::vector<const DialogCandidate*> filtered;
+        filtered.reserve(matches.size());
+        for (const DialogCandidate* c : matches) {
+            if (c->folder) {
+                filtered.push_back(c);
+                continue;
+            }
+            const qsizetype dot = c->fileName.lastIndexOf(u'.');
+            if (dot >= 0 && filterExtensions.contains(c->fileName.mid(dot + 1), Qt::CaseInsensitive))
+                filtered.push_back(c);
+        }
+        if (!filtered.empty())
+            matches = std::move(filtered);
+        if (matches.size() == 1)
+            return *matches.front();
+    }
+
+    // Details view exposes System.ItemTypeText, matching SHGFI_TYPENAME.
+    if (!itemType.isEmpty()) {
+        std::vector<const DialogCandidate*> byType;
+        byType.reserve(matches.size());
+        for (const DialogCandidate* c : matches) {
+            if (!c->typeName.isEmpty() && c->typeName.compare(itemType, Qt::CaseInsensitive) == 0)
+                byType.push_back(c);
+        }
+        if (byType.size() == 1)
+            return *byType.front();
+    }
+
+    return std::nullopt;
 }
 
 } // namespace ws::spacepreview

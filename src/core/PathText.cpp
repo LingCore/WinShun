@@ -333,6 +333,22 @@ QString folderFromAddress(const QString& caption)
     return m.hasMatch() ? normalized(caption.mid(m.capturedStart()).trimmed()) : QString();
 }
 
+QString addressLabel(QStringView caption)
+{
+    const QStringView trimmed = caption.trimmed();
+    if (trimmed.isEmpty())
+        return {};
+    const qsizetype asciiColon = trimmed.indexOf(u':');
+    const qsizetype fullColon = trimmed.indexOf(u'：');
+    qsizetype colon = -1;
+    if (asciiColon >= 0 && fullColon >= 0)
+        colon = std::min(asciiColon, fullColon);
+    else
+        colon = std::max(asciiColon, fullColon);
+    const QStringView tail = colon >= 0 ? trimmed.mid(colon + 1).trimmed() : trimmed;
+    return tail.toString();
+}
+
 bool sameFolder(const QString& a, const QString& b)
 {
     const QString x = normalized(a);

@@ -88,6 +88,10 @@ QStringList filterExtensions(const QString& fileType);
 // This PC").
 QString folderFromAddress(const QString& caption);
 
+// The localized label after the address bar's prefix ("地址: 桌面" -> "桌面",
+// "Address: Desktop" -> "Desktop"), trimmed; empty if blank.
+QString addressLabel(QStringView caption);
+
 // Whether two paths name the same folder: case and a trailing backslash aside.
 bool sameFolder(const QString& a, const QString& b);
 

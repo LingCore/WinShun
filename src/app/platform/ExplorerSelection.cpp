@@ -1,6 +1,7 @@
 #include "ExplorerSelection.h"
 
 #include "ComCallLimit.h"
+#include "FileDialog.h"
 #include "FileManagers.h"
 #include "FolderViewHit.h"
 #include "JumpTargets.h"
@@ -191,6 +192,7 @@ struct Reader::Found {
     QSet<QString> opusSelected;
     QString opusShown;
     Item arkeItem; // ... as it was read, while it stays the one
+    filedialog::SelectionReader dialog; // standard Open/Save dialog's Shell view (#845)
 };
 
 Reader::Reader() : m_found(std::make_unique<Found>()) {}
@@ -199,7 +201,12 @@ Reader::~Reader() = default;
 
 void Reader::clear()
 {
-    *m_found = {};
+    m_found->tab = nullptr;
+    m_found->browser.Reset();
+    m_found->opusSelected.clear();
+    m_found->opusShown.clear();
+    m_found->arkeItem = {};
+    m_found->dialog.clear();
 }
 
 std::optional<Item> Reader::readOpus(HWND view)
@@ -255,15 +262,37 @@ std::optional<Item> Reader::readArke(HWND window)
     return m_found->arkeItem;
 }
 
+std::optional<Item> Reader::readDialog(HWND dialog, HWND view)
+{
+    const std::optional<filedialog::SelectedItem> selected = m_found->dialog.read(dialog, view);
+    m_unanswered = m_found->dialog.unanswered();
+    if (!selected)
+        return std::nullopt;
+    return Item {
+        .path = selected->path,
+        .name = selected->name,
+        .folder = selected->folder,
+        .singleColumn = selected->singleColumn,
+    };
+}
+
 std::optional<Item> Reader::read(HWND tab)
 {
     if (tab && folderview::isOpusFileDisplay(::GetAncestor(tab, GA_ROOT), tab))
         return readOpus(tab);
     if (tab && filemanager::kindOf(tab) == filemanager::Kind::Arke)
         return readArke(tab);
+    if (tab && folderview::inShellView(tab)) {
+        if (const HWND root = ::GetAncestor(tab, GA_ROOT); folderview::isShellFileDialog(root))
+            return readDialog(root, tab);
+    }
     const ComCallLimit limit(kAnswerLimit);
-    if (!m_found->browser || m_found->tab != tab)
-        *m_found = {tab, browserOf(tab, limit), {}, {}};
+    if (!m_found->browser || m_found->tab != tab) {
+        m_found->tab = tab;
+        m_found->browser = browserOf(tab, limit);
+        m_found->opusSelected.clear();
+        m_found->opusShown.clear();
+    }
     ComPtr<IShellView> shellView;
     ComPtr<IFolderView2> view;
     if (!m_found->browser || FAILED(m_found->browser->QueryActiveShellView(&shellView)) || !shellView

@@ -495,6 +495,8 @@ void App::applyDialogs()
                     barComing();
                 m_dialogBar->setDialog(dialog);
             }
+            if (dialog && m_typing)
+                m_typing->checkFront();
         };
         callbacks.dialogMoved = [this] {
             if (m_dialogBar)
@@ -523,7 +525,8 @@ void App::applyDialogs()
                 m_serviceNav->navigate(dialog, std::move(folder), {}, {});
         };
         callbacks.ownsCompanion = [this](HWND window) {
-            return m_dialogPreview && m_dialogPreview->owns(window);
+            return (m_dialogPreview && m_dialogPreview->owns(window))
+                || (m_quickLook && m_quickLook->preview() && m_quickLook->preview()->owns(window));
         };
         m_dialogJump = std::make_unique<DialogJump>(std::move(callbacks));
         updateCompanions();

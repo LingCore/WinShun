@@ -965,4 +965,32 @@ bool inShellView(HWND window)
     return parent && hasClass(parent, L"SHELLDLL_DefView");
 }
 
+bool isShellFileDialog(HWND window)
+{
+    if (!window || !hasClass(window, L"#32770"))
+        return false;
+    return ::FindWindowExW(window, nullptr, L"DUIViewWndClassName", nullptr) != nullptr
+        || ::FindWindowExW(window, nullptr, L"SHELLDLL_DefView", nullptr) != nullptr;
+}
+
+HWND dialogFileView(HWND dialog)
+{
+    if (!isShellFileDialog(dialog))
+        return nullptr;
+    HWND view = nullptr;
+    ::EnumChildWindows(dialog, [](HWND child, LPARAM data) -> BOOL {
+        if (!hasClass(child, L"SHELLDLL_DefView") || !::IsWindowVisible(child))
+            return TRUE;
+        HWND items = ::FindWindowExW(child, nullptr, L"DirectUIHWND", nullptr);
+        if (!items)
+            items = ::FindWindowExW(child, nullptr, L"SysListView32", nullptr);
+        if (items && ::IsWindowVisible(items)) {
+            *reinterpret_cast<HWND*>(data) = items;
+            return FALSE;
+        }
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&view));
+    return view;
+}
+
 } // namespace ws::folderview

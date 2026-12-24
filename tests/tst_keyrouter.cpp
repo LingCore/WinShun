@@ -7,15 +7,19 @@
 #include "Diagnostics.h"
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QFile>
 #include <QJsonDocument>
 #include <QProcess>
 #include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QUuid>
 
 #include <imm.h>
 #include <miniz.h>
+#include <shobjidl.h>
+#include <wrl/client.h>
 
 #include <array>
 #include <atomic>
@@ -525,6 +529,139 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(typing.isHooked(), 2000);
     }
 
+    // GitHub #845: Space preview in a standard Windows Open dialog's file list
+    // works even when DialogBar / dialogTyping are off, Esc closes only the
+    // preview (not the dialog), and Space in the file name box stays normal.
+    void liveSpacePreviewInFileDialog()
+    {
+        if (qEnvironmentVariableIntValue("WINSHUN_KEYROUTER_LIVE") != 1)
+            QSKIP("set WINSHUN_KEYROUTER_LIVE=1 to run live foreground hook tests");
+        QTemporaryDir fixture;
+        QVERIFY(fixture.isValid());
+        {
+            QFile f(fixture.filePath(u"sample-doc.txt"_s));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("hello\n");
+        }
+        const QString title = QUuid::createUuid().toString();
+        QProcess child;
+        child.start(QCoreApplication::applicationFilePath(),
+            {u"--open-dialog-fixture"_s, QDir::toNativeSeparators(fixture.path()), title});
+        QVERIFY(child.waitForStarted());
+        HWND dialog = nullptr;
+        const auto stop = qScopeGuard([&] {
+            if (child.state() == QProcess::NotRunning)
+                return;
+            DWORD owner = 0;
+            if (dialog && ::GetWindowThreadProcessId(dialog, &owner) && owner == DWORD(child.processId()))
+                ::PostMessageW(dialog, WM_CLOSE, 0, 0);
+            if (!child.waitForFinished(2000)) {
+                child.kill();
+                child.waitForFinished();
+            }
+        });
+        QTRY_VERIFY_WITH_TIMEOUT((dialog = ::FindWindowW(L"#32770", reinterpret_cast<LPCWSTR>(title.utf16()))) != nullptr
+                && ::IsWindowVisible(dialog) && folderview::isShellFileDialog(dialog),
+            6000);
+        HWND view = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((view = folderview::dialogFileView(dialog)) != nullptr, 3000);
+        QVERIFY(foreground::give(dialog));
+        QTRY_COMPARE_WITH_TIMEOUT(::GetForegroundWindow(), dialog, 2000);
+
+        std::atomic<int> shows = 0;
+        std::atomic<int> closes = 0;
+        std::atomic<int> ignoredNotItems = 0;
+        std::atomic<int> typedDialogs = 0;
+        std::atomic<HWND> seenRoot = nullptr;
+        std::atomic<HWND> seenTab = nullptr;
+        TypeToSearch::Callbacks callbacks;
+        callbacks.preview = [&](spacepreview::Act act, HWND root, HWND tab, unsigned) {
+            if (act == spacepreview::Act::Show) {
+                seenRoot = root;
+                seenTab = tab;
+                ++shows;
+            } else if (act == spacepreview::Act::Close) {
+                ++closes;
+            }
+        };
+        callbacks.previewIgnored = [&](TypeToSearch::Callbacks::PreviewIgnored info) {
+            if (std::string_view(info.why) == "focus-not-items" && std::string_view(info.surface) == "dialog")
+                ++ignoredNotItems;
+        };
+        callbacks.typedInDialog = [&](HWND, unsigned, TypeToSearch::RequestId) { ++typedDialogs; };
+
+        // Only preview is enabled (dialogTyping is false, setDialog is never called).
+        TypeToSearch typing(TypeToSearch::Surfaces {.preview = true}, std::move(callbacks));
+        QTRY_VERIFY_WITH_TIMEOUT(typing.isHooked(), 2000);
+        QVERIFY(typing.diagnosticStatus().dialogFront);
+
+        // Move focus into the Shell file list.
+        ::SendMessageTimeoutW(dialog, WM_NEXTDLGCTL, reinterpret_cast<WPARAM>(view), TRUE, SMTO_ABORTIFHUNG, 1000, nullptr);
+        QTRY_VERIFY_WITH_TIMEOUT(([dialog, view] {
+            GUITHREADINFO info {sizeof info};
+            return ::GetGUIThreadInfo(::GetWindowThreadProcessId(dialog, nullptr), &info) && info.hwndFocus == view;
+        }()), 2000);
+
+        const auto tapKey = [](WORD vk) {
+            INPUT in[2] {};
+            in[0].type = INPUT_KEYBOARD;
+            in[0].ki.wVk = vk;
+            in[0].ki.wScan = static_cast<WORD>(::MapVirtualKeyW(vk, MAPVK_VK_TO_VSC));
+            in[0].ki.dwExtraInfo = kTestInput;
+            in[1] = in[0];
+            in[1].ki.dwFlags = KEYEVENTF_KEYUP;
+            ::SendInput(2, in, sizeof(INPUT));
+        };
+
+        // 1. Space in the file list triggers Show with root=dialog, tab=view.
+        tapKey(VK_SPACE);
+        QTRY_COMPARE_WITH_TIMEOUT(shows.load(), 1, 2000);
+        QCOMPARE(seenRoot.load(), dialog);
+        QCOMPARE(seenTab.load(), view);
+
+        // 2. Esc while preview is up triggers Close and is swallowed (dialog stays open!).
+        typing.setPreview(true, false, false);
+        tapKey(VK_ESCAPE);
+        QTRY_COMPARE_WITH_TIMEOUT(closes.load(), 1, 2000);
+        typing.setPreview(false, false, false);
+        QTest::qWait(150);
+        QVERIFY(::IsWindow(dialog) && ::IsWindowVisible(dialog));
+
+        // 3. Focus the File name box: Space must type into it, never open preview.
+        const HWND comboEx = ::GetDlgItem(dialog, 0x47C);
+        const HWND combo = comboEx ? ::FindWindowExW(comboEx, nullptr, L"ComboBox", nullptr) : nullptr;
+        const HWND edit = combo ? ::FindWindowExW(combo, nullptr, L"Edit", nullptr) : nullptr;
+        QVERIFY(edit != nullptr);
+        QVERIFY(foreground::give(dialog));
+        QTRY_COMPARE_WITH_TIMEOUT(::GetForegroundWindow(), dialog, 2000);
+        ::SendMessageTimeoutW(dialog, WM_NEXTDLGCTL, reinterpret_cast<WPARAM>(edit), TRUE, SMTO_ABORTIFHUNG, 1000, nullptr);
+        QTRY_VERIFY_WITH_TIMEOUT(([dialog, edit] {
+            GUITHREADINFO info {sizeof info};
+            return ::GetGUIThreadInfo(::GetWindowThreadProcessId(dialog, nullptr), &info) && info.hwndFocus == edit;
+        }()), 2000);
+        ::SendMessageTimeoutW(edit, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"a"), SMTO_ABORTIFHUNG, 1000, nullptr);
+        ::SendMessageTimeoutW(edit, EM_SETSEL, 1, 1, SMTO_ABORTIFHUNG, 1000, nullptr);
+        tapKey(VK_SPACE);
+        QTRY_VERIFY_WITH_TIMEOUT(([edit] {
+            wchar_t buf[64] {};
+            DWORD_PTR n = 0;
+            return ::SendMessageTimeoutW(edit, WM_GETTEXT, 64, reinterpret_cast<LPARAM>(buf), SMTO_ABORTIFHUNG, 500, &n)
+                && std::wstring_view(buf).find(L' ') != std::wstring_view::npos;
+        }()), 2000);
+        QTRY_COMPARE_WITH_TIMEOUT(ignoredNotItems.load(), 1, 2000);
+        QCOMPARE(shows.load(), 1);
+
+        // 4. Typing a letter in the file list with dialogTyping=false must not fire typedInDialog.
+        ::SendMessageTimeoutW(dialog, WM_NEXTDLGCTL, reinterpret_cast<WPARAM>(view), TRUE, SMTO_ABORTIFHUNG, 1000, nullptr);
+        QTRY_VERIFY_WITH_TIMEOUT(([dialog, view] {
+            GUITHREADINFO info {sizeof info};
+            return ::GetGUIThreadInfo(::GetWindowThreadProcessId(dialog, nullptr), &info) && info.hwndFocus == view;
+        }()), 2000);
+        tapKey('S');
+        QTest::qWait(150);
+        QCOMPARE(typedDialogs.load(), 0);
+    }
+
 };
 
 int main(int argc, char** argv)
@@ -538,6 +675,30 @@ int main(int argc, char** argv)
     if (argc > 1 && qstrcmp(argv[1], "--hook-witness") == 0)
         return hookWitness();
     QCoreApplication app(argc, argv);
+    if (argc == 4 && qstrcmp(argv[1], "--open-dialog-fixture") == 0) {
+        const QStringList args = app.arguments();
+        const HRESULT com = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        if (FAILED(com))
+            return 1;
+        const auto uninit = qScopeGuard([] { ::CoUninitialize(); });
+        Microsoft::WRL::ComPtr<IFileOpenDialog> dialog;
+        Microsoft::WRL::ComPtr<IShellItem> folder;
+        if (FAILED(::CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))
+            || FAILED(::SHCreateItemFromParsingName(reinterpret_cast<LPCWSTR>(args[2].utf16()),
+                nullptr, IID_PPV_ARGS(&folder))))
+            return 2;
+        GUID client {};
+        ::CoCreateGuid(&client);
+        dialog->SetClientGuid(client);
+        const auto clear = qScopeGuard([&] { dialog->ClearClientData(); });
+        FILEOPENDIALOGOPTIONS opts {};
+        dialog->GetOptions(&opts);
+        dialog->SetOptions(opts | FOS_DONTADDTORECENT | FOS_NOCHANGEDIR);
+        dialog->SetTitle(reinterpret_cast<LPCWSTR>(args[3].utf16()));
+        dialog->SetFolder(folder.Get());
+        dialog->Show(nullptr);
+        return 0;
+    }
     KeyRouterTest test;
     return QTest::qExec(&test, argc, argv);
 }

@@ -188,4 +188,14 @@ std::wstring classChain(HWND window);
 // turned down is worth telling. Class names only: any thread.
 bool inShellView(HWND window);
 
+// Whether `window` is a standard Windows Open/Save file dialog (#32770 with a
+// native Shell view host, Vista+ DUIViewWndClassName or legacy SHELLDLL_DefView).
+// Class and child checks only: sends no messages, safe on the keyboard hook.
+bool isShellFileDialog(HWND window);
+
+// The visible items-view window (DirectUIHWND or SysListView32 under
+// SHELLDLL_DefView) inside a standard Windows Open/Save dialog, or nullptr.
+// Class and child checks only: sends no messages.
+HWND dialogFileView(HWND dialog);
+
 } // namespace ws::folderview

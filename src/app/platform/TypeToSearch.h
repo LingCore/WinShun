@@ -250,6 +250,7 @@ public:
         bool explorerFront = false;
         bool opusFront = false;
         bool desktopFront = false;
+        bool dialogFront = false;
         bool waitingBehind = false;
         unsigned routed = 0;
         unsigned previewState = 0;
@@ -263,6 +264,7 @@ public:
             .explorerFront = m_diagExplorerFront.load(std::memory_order_relaxed),
             .opusFront = m_diagOpusFront.load(std::memory_order_relaxed),
             .desktopFront = m_diagDesktopFront.load(std::memory_order_relaxed),
+            .dialogFront = m_diagDialogFront.load(std::memory_order_relaxed),
             .waitingBehind = m_diagBehind.load(std::memory_order_relaxed),
             .routed = m_routed.load(std::memory_order_relaxed),
             .previewState = m_previewState.load(std::memory_order_relaxed),
@@ -287,6 +289,7 @@ private:
     bool dialogFocused(HWND& view) const; // m_dialog's file list has the focus: it
     void watchFocusProcess(DWORD process); // EVENT_OBJECT_FOCUS while OneCommander, Arke or an attached desktop is in front
     void watchOwnFront(bool on); // EVENT_OBJECT_HIDE/MINIMIZESTART while our window is in front with m_behind waiting (#770)
+    void stopDialogCheck(); // cancel delayed #32770 shell-dialog recheck timer
     bool sourceFocused() const; // keys returned only to their original file display
     folderview::DesktopFocus desktopFocus(HWND& focusWindow); // m_desktop is in front and ready for desktop typing/paste
     void foregroundChanged(HWND window, HWND named); // window: in front now; named: the event's
@@ -323,6 +326,7 @@ private:
     std::atomic<bool> m_diagExplorerFront = false;
     std::atomic<bool> m_diagOpusFront = false;
     std::atomic<bool> m_diagDesktopFront = false;
+    std::atomic<bool> m_diagDialogFront = false;
     std::atomic<bool> m_diagBehind = false;
 
     // The hook's thread only.
@@ -337,6 +341,8 @@ private:
     HWINEVENTHOOK m_ownHideHook = nullptr;
     HWINEVENTHOOK m_ownMinHook = nullptr;
     UINT_PTR m_ownFrontCheckTimer = 0;
+    UINT_PTR m_dialogCheckTimer = 0;
+    int m_dialogCheckAttempts = 0;
     bool m_startInFront = false;
     HWND m_explorer = nullptr; // the Explorer folder window in front, when typing there counts
     HWND m_opus = nullptr; // the Opus lister in front, while typing or Space there is wanted

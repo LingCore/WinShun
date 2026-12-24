@@ -2,6 +2,8 @@
 
 #include <windows.h>
 
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -118,5 +120,36 @@ bool revealFile(HWND dialog, const std::wstring& path);
 // style (AutoCAD's too) whose button says 打开 / Open, not 保存 / Save.
 // `kind` is kind(dialog).
 bool opensFiles(HWND dialog, Kind kind);
+
+// The file or folder currently selected in a standard Windows Open/Save
+// dialog's Shell view (GitHub #845).
+struct SelectedItem {
+    std::wstring path; // on disk; empty for virtual items (This PC, inside a zip)
+    std::wstring name; // display name shown in the dialog's file list
+    bool folder = false;
+    bool singleColumn = false; // Details / Content view (Left / Right step Up / Down)
+};
+
+// Reads the selected item from a standard Windows Open/Save dialog's Shell
+// view via UI Automation and resolves its full path on disk (including hidden
+// extensions and localized known-folder breadcrumbs). Caches the UIA view and
+// last resolved item so polling does no disk I/O while selection is unchanged.
+// For one thread in an STA/MTA COM apartment; call clear() on that thread.
+class SelectionReader {
+public:
+    SelectionReader();
+    ~SelectionReader();
+    SelectionReader(const SelectionReader&) = delete;
+    SelectionReader& operator=(const SelectionReader&) = delete;
+
+    std::optional<SelectedItem> read(HWND dialog, HWND view);
+    void clear();
+    bool unanswered() const noexcept { return m_unanswered; }
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> m_impl;
+    bool m_unanswered = false;
+};
 
 } // namespace ws::filedialog

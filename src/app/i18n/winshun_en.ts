@@ -8115,24 +8115,24 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>type;extension;format;exclude;skip;Space;preview</translation>
     </message>
     <message>
-        <source>空格;预览;快速预览;预览窗格;固定;看一眼;资源管理器;桌面;Directory Opus;DOpus;QuickLook;Seer;Quick Look;preview;space;peek</source>
-        <translation>space;preview;preview pane;pin;quick look;peek;QuickLook;Seer;explorer;desktop;Directory Opus;DOpus</translation>
+        <source>空格;预览;快速预览;预览窗格;固定;看一眼;资源管理器;桌面;对话框;打开;另存为;Directory Opus;DOpus;QuickLook;Seer;Quick Look;preview;space;peek;dialog</source>
+        <translation>space;preview;preview pane;pin;quick look;peek;QuickLook;Seer;explorer;desktop;dialog;open;save;Directory Opus;DOpus</translation>
     </message>
     <message>
-        <source>在资源管理器、Directory Opus 或桌面选中文件按空格，不打开就能看内容</source>
-        <translation>Select a file in File Explorer, Directory Opus or on the desktop and press Space to see it without opening it</translation>
+        <source>在资源管理器、Directory Opus、桌面或打开/另存为对话框选中文件按空格，不打开就能看内容</source>
+        <translation>Select a file in File Explorer, Directory Opus, on the desktop, or in an Open/Save dialog and press Space to preview it</translation>
     </message>
     <message>
-        <source>再按空格或 Esc 关闭，方向键换下一个；按住空格看，松开就关。点标题栏的图钉，它固定在文件夹窗口旁边。重命名、地址栏、打字定位文件时空格照常；开着 QuickLook 或 Seer 时由它们来预览</source>
-        <translation>Space or Esc closes it, the arrows go to the next file; hold Space to peek and let go to close. The pin in its title bar keeps it beside the folder window. Space types as usual while renaming, in the address bar and while typing a name to jump to it. With QuickLook or Seer running, they preview instead</translation>
+        <source>再按空格或 Esc 关闭，方向键换下一个；按住空格看，松开就关。点标题栏的图钉，它固定在文件夹窗口旁边。重命名、地址栏、文件名框、打字定位文件时空格照常；开着 QuickLook 或 Seer 时由它们来预览</source>
+        <translation>Space or Esc closes it, the arrows go to the next file; hold Space to peek and let go to close. The pin in its title bar keeps it beside the folder window. Space types as usual while renaming, in the address or file name box, and while typing a name to jump to it. With QuickLook or Seer running, they preview instead</translation>
     </message>
     <message>
         <source>在资源管理器里按空格预览</source>
         <translation>Preview with Space in File Explorer</translation>
     </message>
     <message>
-        <source>不用打开搜索框：在资源管理器、Directory Opus 或桌面选中文件按空格</source>
-        <translation>Without the search box: select a file in File Explorer, Directory Opus or on the desktop and press Space</translation>
+        <source>不用打开搜索框：在资源管理器、Directory Opus、桌面或打开/另存为对话框选中文件按空格</source>
+        <translation>Without the search box: select a file in File Explorer, Directory Opus, on the desktop, or in an Open/Save dialog and press Space</translation>
     </message>
     <message>
         <source>已开启</source>
@@ -14028,8 +14028,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Favorites pie for the selected files</translation>
     </message>
     <message>
-        <source>在资源管理器、桌面里预览选中的文件</source>
-        <translation>Preview the selected file in File Explorer or on the desktop</translation>
+        <source>在资源管理器、桌面或打开/另存为对话框里预览选中的文件</source>
+        <translation>Preview the selected file in File Explorer, on the desktop, or in an Open/Save dialog</translation>
     </message>
     <message>
         <source>放大、缩小或恢复界面大小</source>

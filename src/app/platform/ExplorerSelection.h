@@ -63,6 +63,7 @@ private:
     struct Found;
     std::optional<Item> readArke(HWND window);
     std::optional<Item> readOpus(HWND view);
+    std::optional<Item> readDialog(HWND dialog, HWND view);
     std::unique_ptr<Found> m_found;
     bool m_unanswered = false; // Explorer would not hand out its view: in the log already
 };
