@@ -1,3 +1,4 @@
+#include "AppCatalog.h"
 #include "FileIndex.h"
 #include "History.h"
 #include "IndexService.h"
@@ -434,6 +435,129 @@ private slots:
         QCOMPARE(made, (QStringList {u"Downloads\\source\\CMakeCache.txt"_s, u"Downloads\\source\\made.exe"_s}));
         QCOMPARE(newest({root + u"Downloads"_s}, Scope::Folders), (QStringList {u"Downloads\\deep"_s, u"Downloads"_s}));
         QCOMPARE(newest({root + u"not there"_s}), QStringList());
+    }
+
+    // GitHub #842: in Best Match, ordinary user files receive a bounded recency
+    // boost so recently edited/downloaded documents rise above stale near-equal
+    // matches, while installed apps, exact matches, and preferred programs stay
+    // governed by match quality and LowPriority/Hidden/dirs/future dates are not
+    // boosted.
+    void documentRecencyBoostInBestMatch()
+    {
+        constexpr FileTime kNow = 1'798'000'000u;
+        constexpr FileTime kUntil = kNow + 86'400u;
+
+        // Unit-level decay tiers and guardrails.
+        QCOMPARE(recencyBonus(kNow - 3600u, kNow, kUntil), 22);
+        QCOMPARE(recencyBonus(kNow - 86'400u, kNow, kUntil), 22);
+        QCOMPARE(recencyBonus(kNow - 3u * 86'400u, kNow, kUntil), 16);
+        QCOMPARE(recencyBonus(kNow - 15u * 86'400u, kNow, kUntil), 10);
+        QCOMPARE(recencyBonus(kNow - 60u * 86'400u, kNow, kUntil), 5);
+        QCOMPARE(recencyBonus(kNow - 180u * 86'400u, kNow, kUntil), 0);
+        QCOMPARE(recencyBonus(kNow + 3600u, kNow, kUntil), 22); // minor clock skew within trustedUntil
+        QCOMPARE(recencyBonus(kUntil + 1u, kNow, kUntil), 0); // bogus future timestamp
+        QCOMPARE(recencyBonus(0, kNow, kUntil), 0);
+        QCOMPARE(recencyBonus(kNow - 60u, 0, kUntil), 0); // disabled when recencyNow == 0
+
+        FileIndex index;
+        const EntryId d = index.addRoot("D:");
+        const EntryId archive = index.add(d, "Archive", EntryFlag::Directory);
+        const EntryId work = index.add(d, "Work", EntryFlag::Directory);
+        const EntryId q4 = index.add(index.add(work, "2026", EntryFlag::Directory), "Q4", EntryFlag::Directory);
+        const EntryId cache = index.add(d, "AppData", static_cast<std::uint8_t>(EntryFlag::Directory | EntryFlag::LowPriority));
+        const EntryId dirToday = index.add(work, "report_folder", EntryFlag::Directory);
+        index.setModified(dirToday, kNow - 60u);
+
+        const EntryId oldExact = index.add(archive, "report.pdf", 0);
+        index.setModified(oldExact, kNow - 400u * 86'400u);
+        const EntryId oldShallow = index.add(d, "report_v1.pdf", 0);
+        index.setModified(oldShallow, kNow - 400u * 86'400u);
+        const EntryId todayDatePrefixed = index.add(work, "2026-12-24_report.pdf", 0);
+        index.setModified(todayDatePrefixed, kNow - 120u);
+        const EntryId todayDeep = index.add(q4, "report_2026_12_24_final.pdf", 0);
+        index.setModified(todayDeep, kNow - 300u);
+        const EntryId weekDoc = index.add(work, "report_2026_12_20.pdf", 0);
+        index.setModified(weekDoc, kNow - 4u * 86'400u);
+        const EntryId weakToday = index.add(work, "myautoreport_log_12345.txt", 0);
+        index.setModified(weakToday, kNow - 60u);
+        const EntryId lowPriToday = index.add(cache, "report_cache.log", EntryFlag::LowPriority);
+        index.setModified(lowPriToday, kNow - 30u);
+        const EntryId hiddenToday = index.add(work, "report_hidden.txt", EntryFlag::Hidden);
+        index.setModified(hiddenToday, kNow - 30u);
+        const EntryId futureBogus = index.add(work, "report_future_2076.pdf", 0);
+        index.setModified(futureBogus, kUntil + 86'400u * 365u);
+        const EntryId exeToday = index.add(work, "report_tool.exe", 0);
+        index.setModified(exeToday, kNow - 30u);
+
+        WorkerPool pool(4);
+        const NameMatcher matcher(ws::parseQuery(u"report"_s));
+        const PreferredTypes programs({"exe", "bat", "cmd", "ps1", "msi"});
+        const auto scores = [&](const NameSearchOptions& opts) {
+            std::unordered_map<EntryId, int> out;
+            for (const NameHit& hit : searchNames(index, matcher, opts, pool, {}).hits)
+                out[hit.id] = hit.score;
+            return out;
+        };
+
+        const auto withoutRecency = scores({.limit = 50, .trustedUntil = kUntil, .recencyNow = 0, .preferred = programs});
+        const auto withRecency = scores({.limit = 50, .trustedUntil = kUntil, .recencyNow = kNow, .preferred = programs});
+
+        // Today's deep and date-prefixed documents beat the old shallow document.
+        QVERIFY(withRecency.at(todayDeep) > withRecency.at(oldShallow));
+        QVERIFY(withRecency.at(todayDatePrefixed) > withRecency.at(oldShallow));
+        QVERIFY(withRecency.at(weekDoc) > withRecency.at(oldShallow));
+        // Exact old document still beats non-exact today's documents.
+        QVERIFY(withRecency.at(oldExact) > withRecency.at(todayDeep));
+        // Weak mid-word match edited today does NOT beat an old prefix match.
+        QVERIFY(withRecency.at(oldShallow) > withRecency.at(weakToday));
+        // Exact deltas verify eligible vs ineligible entries.
+        QCOMPARE(withRecency.at(todayDeep), withoutRecency.at(todayDeep) + 22);
+        QCOMPARE(withRecency.at(weekDoc), withoutRecency.at(weekDoc) + 16);
+        QCOMPARE(withRecency.at(oldShallow), withoutRecency.at(oldShallow));
+        QCOMPARE(withRecency.at(lowPriToday), withoutRecency.at(lowPriToday));
+        QCOMPARE(withRecency.at(hiddenToday), withoutRecency.at(hiddenToday));
+        QCOMPARE(withRecency.at(dirToday), withoutRecency.at(dirToday));
+        QCOMPARE(withRecency.at(exeToday), withoutRecency.at(exeToday));
+        QCOMPARE(withRecency.at(futureBogus), withoutRecency.at(futureBogus));
+
+        // End-to-end SearchEngine: installed app stays first by best match,
+        // while documents below it favor today's file over a stale shorter name.
+        QTemporaryDir dir;
+        IndexService::Options svcOpts;
+        svcOpts.content.enabled = false;
+        IndexService service(dir.path() + u"/index"_s, svcOpts);
+        const FileTime liveNow = currentFileTime();
+        {
+            const auto idx = service.index();
+            const auto lock = idx->writeLock();
+            const EntryId root = idx->addRoot("E:");
+            const EntryId docs = idx->add(root, "Docs", EntryFlag::Directory);
+            const EntryId sub = idx->add(idx->add(docs, "2026", EntryFlag::Directory), "Drafts", EntryFlag::Directory);
+            idx->setModified(idx->add(docs, "proposal_old.html", 0), liveNow - 400u * 86'400u);
+            idx->setModified(idx->add(sub, "2026-12-24_proposal_draft.html", 0), liveNow - 300u);
+        }
+        AppCatalog apps;
+        auto appList = std::make_shared<AppList>();
+        AppInfo app {.name = u"Proposal Viewer"_s, .id = u"test.proposal.viewer"_s,
+            .target = u"C:\\Apps\\proposal.exe"_s, .kind = AppKind::Desktop};
+        app.prepare();
+        appList->push_back(std::move(app));
+        apps.setApps(appList);
+
+        SearchEngine engine(&service, &apps);
+        QSignalSpy spy(&engine, &SearchEngine::resultsReady);
+        SearchEngine::Request req;
+        req.text = u"proposal"_s;
+        req.scope = Scope::All;
+        req.rankBy = RankBy::Match;
+        engine.submit(std::move(req));
+        QVERIFY(spy.wait(5000));
+        const auto results = spy.at(0).at(1).value<SearchResults>();
+        QCOMPARE(results.size(), 3);
+        QVERIFY(results[0].isApp());
+        QCOMPARE(results[0].name, u"Proposal Viewer"_s);
+        QCOMPARE(results[1].name, u"2026-12-24_proposal_draft.html"_s);
+        QCOMPARE(results[2].name, u"proposal_old.html"_s);
     }
 };
 

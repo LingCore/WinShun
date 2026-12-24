@@ -110,6 +110,14 @@ using FileTime = std::uint32_t;
 inline constexpr FileTime kFirstKnownTime = 315'619'200; // 1980-01-02 00:00 UTC
 constexpr FileTime knownTime(FileTime time) noexcept { return time < kFirstKnownTime ? 0 : time; }
 
+// Current wall-clock UTC time as a FileTime, taken once per search.
+inline FileTime currentFileTime() noexcept
+{
+    const auto now = std::chrono::duration_cast<std::chrono::seconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    return static_cast<FileTime>(std::clamp<std::int64_t>(now, 0, 0xFFFF'FFFF));
+}
+
 // Later than this is a clock gone wrong (a camera's, another computer's, an
 // installer's 2076), not new work: a day from now, taken once per search.
 inline FileTime trustedUntil() noexcept

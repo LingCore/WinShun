@@ -24,8 +24,10 @@ enum class Scope : int { All = 0, Files = 1, Content = 2, Folders = 3 };
 // match, time or name puts it among the files.
 enum class KindOrder : std::uint8_t { FilesFirst, FoldersFirst, Mixed };
 
-// How files and folders rank, found by name or content: by how well they match (a tie goes to the one
-// written last), or by when they were last written, newest or oldest first.
+// How files and folders rank, found by name or content: by how well they match
+// (ordinary user files also receive a bounded recency boost so recent documents
+// beat stale near-equal matches, with exact ties going to the one written last),
+// or by when they were last written, newest or oldest first.
 // Not known when (0): last either way.
 enum class RankBy : std::uint8_t { Match, Newest, Oldest };
 

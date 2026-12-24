@@ -57,6 +57,27 @@ private:
 // The depth past which a match loses nothing more for being deep.
 inline constexpr int kDeepest = 12;
 
+// Bounded recency boost for ordinary user files in RankBy::Match (GitHub #842):
+// among documents that match about as well, recently modified files rise clearly
+// without overriding exact matches, installed apps, or preferred programs.
+inline constexpr int kMaxRecencyBonus = 22;
+
+constexpr int recencyBonus(FileTime modified, FileTime now, FileTime trustedUntil) noexcept
+{
+    if (now == 0 || modified < kFirstKnownTime || modified > trustedUntil)
+        return 0;
+    const FileTime age = modified >= now ? 0 : now - modified;
+    if (age <= 86'400u)
+        return 22;
+    if (age <= 7u * 86'400u)
+        return 16;
+    if (age <= 30u * 86'400u)
+        return 10;
+    if (age <= 90u * 86'400u)
+        return 5;
+    return 0;
+}
+
 // What a match in a folder listed first scores more
 // (NameSearchOptions::preferredFolders), past whatever names differ by: a
 // smaller one put 采购合同 of the user's own folder under two hundred
@@ -119,6 +140,10 @@ struct NameSearchOptions {
     // Ordered as not known when later than this (sortTime, trustedUntil):
     // the hits' `modified` is then 0, the caller shows the index's own.
     FileTime trustedUntil = 0xFFFF'FFFFu;
+    // Current UTC time used to award recencyBonus() to ordinary user files in
+    // RankBy::Match (GitHub #842). 0 disables the boost (e.g. deterministic tests
+    // without wall-clock dependence or non-Match sorts).
+    FileTime recencyNow = 0;
     // Files of these types score PreferredTypes::kBonus more; one named just
     // what was typed (NameMatcher::isExactName) also loses nothing for being
     // in a system or program folder (EntryFlag::LowPriority): that is where
