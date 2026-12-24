@@ -151,7 +151,7 @@ bool isFenceEnd(QStringView line, QChar marker, int minCount)
     return line.mid(i + n).trimmed().isEmpty();
 }
 
-bool isAtxHeading(QStringView line)
+int atxHeadingLevel(QStringView line)
 {
     qsizetype i = 0;
     while (i < line.size() && i < 3 && line[i] == u' ')
@@ -160,8 +160,13 @@ bool isAtxHeading(QStringView line)
     while (i + hashes < line.size() && line[i + hashes] == u'#')
         ++hashes;
     if (hashes < 1 || hashes > 6)
-        return false;
-    return i + hashes == line.size() || line[i + hashes] == u' ' || line[i + hashes] == u'\t';
+        return 0;
+    return (i + hashes == line.size() || line[i + hashes] == u' ' || line[i + hashes] == u'\t') ? hashes : 0;
+}
+
+bool isAtxHeading(QStringView line)
+{
+    return atxHeadingLevel(line) > 0;
 }
 
 bool isSetextUnderline(QStringView line)
@@ -564,8 +569,14 @@ Document prepare(const QString& source, const QUrl& base)
         }
 
         // 2. ATX Heading
-        if (isAtxHeading(ln)) {
+        if (const int level = atxHeadingLevel(ln); level > 0) {
+            const int blockIndex = static_cast<int>(doc.blocks.size());
             pushRich(ln, 14, 8);
+            if (static_cast<std::size_t>(blockIndex) < doc.blocks.size()) {
+                const QString title = doc.blocks[static_cast<std::size_t>(blockIndex)].plain.trimmed();
+                if (!title.isEmpty())
+                    doc.headings.push_back({level, title, blockIndex});
+            }
             ++i;
             continue;
         }
@@ -711,9 +722,16 @@ Document prepare(const QString& source, const QUrl& base)
         para.append(ln);
         ++i;
         if (i < n && isSetextUnderline(lines[i])) {
+            const int level = lines[i].trimmed().startsWith(u'=') ? 1 : 2;
             para.append(lines[i]);
             ++i;
+            const int blockIndex = static_cast<int>(doc.blocks.size());
             pushRich(para.join(u'\n'), 14, 8);
+            if (static_cast<std::size_t>(blockIndex) < doc.blocks.size()) {
+                const QString title = doc.blocks[static_cast<std::size_t>(blockIndex)].plain.trimmed();
+                if (!title.isEmpty())
+                    doc.headings.push_back({level, title, blockIndex});
+            }
             continue;
         }
         while (i < n) {

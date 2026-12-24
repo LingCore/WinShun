@@ -118,12 +118,25 @@ Item {
         width: parent.width - 2 * view.padding - (copyAllButton.visible ? copyAllButton.width + 6 : 0)
                - (pdfTextButton.visible ? pdfTextButton.width + 6 : 0)
                - (pdfThumbsButton.visible ? pdfThumbsButton.width + 6 : 0)
+               - (mdOutlineButton.visible ? mdOutlineButton.width + 6 : 0)
         visible: text.length > 0
         text: view.filePreview.summary
         textFormat: Text.PlainText
         elide: Text.ElideRight
         color: Theme.subtext
         font.pixelSize: view.metrics.uiCaption
+    }
+    MarkdownOutlineButton {
+        id: mdOutlineButton
+        dpr: view.dpr
+        preview: view.filePreview
+        available: view.width >= 560
+        width: 24
+        height: 24
+        glyphSize: 14
+        anchors.right: copyAllButton.visible ? copyAllButton.left : parent.right
+        anchors.rightMargin: copyAllButton.visible ? 2 : view.padding - 4
+        anchors.verticalCenter: summary.verticalCenter
     }
     PdfThumbnailsButton {
         id: pdfThumbsButton

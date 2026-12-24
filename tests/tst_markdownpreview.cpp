@@ -205,6 +205,23 @@ private slots:
         QCOMPARE(codeBlocks[1]->codeSpans[0], 0);
         QCOMPARE(codeBlocks[1]->codeSpans[2], static_cast<int>(ws::syntax::Kind::Comment));
     }
+
+    // GitHub #843: ATX and Setext headings build a clean outline pointing to their blocks.
+    void extractsHeadingOutlineForAtxAndSetext()
+    {
+        const QString src = u"主标题\n===\n\n正文段落。\n\n## **安装** `WinShun`\n\n```md\n# 代码块里的不是标题\n```\n\n### 使用技巧\n\n次级标题\n---\n"_s;
+        const Document doc = prepare(src, QUrl());
+        QCOMPARE(doc.headings.size(), std::size_t { 4 });
+        QCOMPARE(doc.headings[0].level, 1);
+        QCOMPARE(doc.headings[0].title, u"主标题"_s);
+        QCOMPARE(doc.blocks[static_cast<std::size_t>(doc.headings[0].blockIndex)].plain, u"主标题"_s);
+        QCOMPARE(doc.headings[1].level, 2);
+        QCOMPARE(doc.headings[1].title, u"安装 WinShun"_s);
+        QCOMPARE(doc.headings[2].level, 3);
+        QCOMPARE(doc.headings[2].title, u"使用技巧"_s);
+        QCOMPARE(doc.headings[3].level, 2);
+        QCOMPARE(doc.headings[3].title, u"次级标题"_s);
+    }
 };
 
 QTEST_MAIN(TestMarkdownPreview)

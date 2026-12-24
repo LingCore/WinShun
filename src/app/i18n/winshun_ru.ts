@@ -5769,6 +5769,17 @@
     </message>
 </context>
 <context>
+    <name>MarkdownOutlineButton</name>
+    <message>
+        <source>隐藏目录</source>
+        <translation>Скрыть оглавление</translation>
+    </message>
+    <message>
+        <source>显示目录</source>
+        <translation>Показать оглавление</translation>
+    </message>
+</context>
+<context>
     <name>PdfThumbnailsButton</name>
     <message>
         <source>隐藏页面缩略图</source>
@@ -6986,6 +6997,14 @@
 </context>
 <context>
     <name>PreviewBody</name>
+    <message>
+        <source>文档目录</source>
+        <translation>Оглавление документа</translation>
+    </message>
+    <message>
+        <source>目录</source>
+        <translation>Оглавление</translation>
+    </message>
     <message>
         <source>返回清单</source>
         <translation>К списку</translation>

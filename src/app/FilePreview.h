@@ -123,6 +123,8 @@ class FilePreview : public QObject {
     Q_PROPERTY(QString markdownText READ markdownText NOTIFY contentChanged FINAL)
     Q_PROPERTY(QUrl markdownBase READ markdownBase NOTIFY contentChanged FINAL) // its folder
     Q_PROPERTY(int markdownBlockCount READ markdownBlockCount NOTIFY contentChanged FINAL)
+    Q_PROPERTY(QVariantList markdownHeadings READ markdownHeadings NOTIFY contentChanged FINAL)
+    Q_PROPERTY(bool markdownOutline READ markdownOutline NOTIFY markdownOutlineChanged FINAL)
     // Archive (GitHub #739): the tree of what is inside it, a folder a click
     // opens or closes (toggleArchiveFolder); what the archive holds in all
     // ("3 个文件夹，12 个文件 · 解压后 4.1 MB"); and what is not all there is
@@ -296,6 +298,10 @@ public:
     QString markdownText() const { return markdownRendered() ? m_markdownDoc.cleaned : QString(); }
     QUrl markdownBase() const { return m_markdownBase; }
     int markdownBlockCount() const { return markdownRendered() ? static_cast<int>(m_markdownDoc.blocks.size()) : 0; }
+    QVariantList markdownHeadings() const;
+    bool markdownOutline() const { return s_markdownOutline; }
+    Q_INVOKABLE void toggleMarkdownOutline();
+    static void setMarkdownOutline(bool on, std::function<void(bool)> keep);
     Q_INVOKABLE int markdownBlockKind(int index) const;
     Q_INVOKABLE QString markdownBlockText(int index) const;
     Q_INVOKABLE QList<int> markdownBlockSpans(int index) const;
@@ -399,6 +405,7 @@ public:
 signals:
     void contentChanged();
     void pdfThumbnailsChanged();
+    void markdownOutlineChanged();
     void archivePictureChanged();
     void diagnosticsChanged();
     void slowChanged();
@@ -514,6 +521,8 @@ private:
     static inline std::function<void(bool)> s_keepMarkdownSource;
     static inline bool s_pdfThumbnails = true;
     static inline std::function<void(bool)> s_keepPdfThumbnails;
+    static inline bool s_markdownOutline = true;
+    static inline std::function<void(bool)> s_keepMarkdownOutline;
     static inline std::vector<FilePreview*> s_instances; // GUI-thread registry for shared toggle broadcasts
     PreviewSide m_side = PreviewSide::None; // placeBeside's side; None: not chosen yet
     QRect m_sideArea; // reset the side only when the monitor/work area changes

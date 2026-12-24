@@ -1115,6 +1115,52 @@ void FilePreview::setMarkdownSource(bool source, std::function<void(bool)> keep)
     }
 }
 
+QVariantList FilePreview::markdownHeadings() const
+{
+    if (!markdownRendered() || m_markdownDoc.headings.empty())
+        return {};
+    int minLevel = 6;
+    for (const markdownpreview::Heading& h : m_markdownDoc.headings)
+        minLevel = std::min(minLevel, h.level);
+    QVariantList list;
+    list.reserve(static_cast<qsizetype>(m_markdownDoc.headings.size()));
+    for (const markdownpreview::Heading& h : m_markdownDoc.headings) {
+        list.append(QVariantMap {
+            {u"level"_s, h.level},
+            {u"indent"_s, std::clamp(h.level - minLevel, 0, 4)},
+            {u"title"_s, h.title},
+            {u"block"_s, h.blockIndex},
+        });
+    }
+    return list;
+}
+
+void FilePreview::toggleMarkdownOutline()
+{
+    s_markdownOutline = !s_markdownOutline;
+    if (s_keepMarkdownOutline)
+        s_keepMarkdownOutline(s_markdownOutline);
+    const QList<QPointer<FilePreview>> live(s_instances.cbegin(), s_instances.cend());
+    for (const QPointer<FilePreview>& inst : live) {
+        if (inst)
+            emit inst->markdownOutlineChanged();
+    }
+}
+
+void FilePreview::setMarkdownOutline(bool on, std::function<void(bool)> keep)
+{
+    const bool changed = s_markdownOutline != on;
+    s_markdownOutline = on;
+    s_keepMarkdownOutline = std::move(keep);
+    if (changed) {
+        const QList<QPointer<FilePreview>> live(s_instances.cbegin(), s_instances.cend());
+        for (const QPointer<FilePreview>& inst : live) {
+            if (inst)
+                emit inst->markdownOutlineChanged();
+        }
+    }
+}
+
 void FilePreview::togglePdfThumbnails()
 {
     s_pdfThumbnails = !s_pdfThumbnails;

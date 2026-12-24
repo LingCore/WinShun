@@ -5758,6 +5758,17 @@
     </message>
 </context>
 <context>
+    <name>MarkdownOutlineButton</name>
+    <message>
+        <source>隐藏目录</source>
+        <translation>Hide outline</translation>
+    </message>
+    <message>
+        <source>显示目录</source>
+        <translation>Show outline</translation>
+    </message>
+</context>
+<context>
     <name>PdfThumbnailsButton</name>
     <message>
         <source>隐藏页面缩略图</source>
@@ -6972,6 +6983,14 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
 </context>
 <context>
     <name>PreviewBody</name>
+    <message>
+        <source>文档目录</source>
+        <translation>Document outline</translation>
+    </message>
+    <message>
+        <source>目录</source>
+        <translation>Outline</translation>
+    </message>
     <message>
         <source>返回清单</source>
         <translation>Back to the list</translation>

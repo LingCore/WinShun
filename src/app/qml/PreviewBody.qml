@@ -452,6 +452,140 @@ Item {
         anchors.bottom: lines.bottom
     }
 
+    // Left heading-outline sidebar for Markdown documents with >= 2 headings (GitHub #843).
+    readonly property bool showMarkdownOutline: markdown.shown && body.preview.markdownOutline
+        && body.preview.markdownHeadings.length >= 2 && body.width >= 560
+    readonly property int markdownOutlineWidth: 192 // multiple of 4: whole device pixels at 100/125/150/175 %
+
+    Item {
+        id: mdOutlineRail
+        objectName: "previewMarkdownOutline"
+        visible: body.showMarkdownOutline
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: why.visible ? why.top : parent.bottom
+        width: visible ? body.markdownOutlineWidth : 0
+        clip: true
+        Accessible.role: Accessible.Pane
+        Accessible.name: qsTr("文档目录")
+
+        Rectangle {
+            anchors.fill: parent
+            color: Theme.layer
+            opacity: Theme.backdrop && SystemTheme.materials ? 0.6 : 1
+        }
+
+        Text {
+            id: mdOutlineHeader
+            x: 12
+            y: 10
+            width: parent.width - 24
+            text: qsTr("目录")
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            color: Theme.faint
+            font.pixelSize: Theme.uiSmall
+            font.weight: Theme.fontStrong
+        }
+
+        ListView {
+            id: mdOutlineList
+            objectName: "previewMarkdownOutlineList"
+            anchors.left: parent.left
+            anchors.right: mdOutlineRule.left
+            anchors.top: mdOutlineHeader.bottom
+            anchors.topMargin: 6
+            anchors.bottom: parent.bottom
+            bottomMargin: 8
+            spacing: 2
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            model: body.showMarkdownOutline ? body.preview.markdownHeadings : []
+            Accessible.role: Accessible.List
+            Accessible.name: qsTr("文档目录")
+
+            ListWheelScroll {
+                view: mdOutlineList
+                logicalPixelSteps: true
+                animate: SystemTheme.animations
+            }
+
+            delegate: Item {
+                id: headingItem
+                objectName: "previewMarkdownHeading"
+                required property int index
+                required property var modelData
+                readonly property bool current: markdown.currentHeading === index
+                readonly property real indentPx: 10 + (modelData.indent ?? 0) * 10
+
+                function jump() {
+                    markdown.cancelFlick()
+                    markdown.currentHeading = index
+                    markdown.positionViewAtIndex(modelData.block, ListView.Beginning)
+                }
+
+                width: mdOutlineList.width
+                height: Math.max(26, headingLabel.implicitHeight + 10)
+                Accessible.role: Accessible.ListItem
+                Accessible.name: modelData.title ?? ""
+                Accessible.onPressAction: jump()
+
+                Rectangle {
+                    anchors.fill: parent
+                    anchors.leftMargin: 6
+                    anchors.rightMargin: 6
+                    radius: Theme.smallControlRadius
+                    color: headingItem.current ? Theme.selection : headingArea.containsMouse ? Theme.hover : "transparent"
+                }
+
+                Text {
+                    id: headingLabel
+                    anchors.left: parent.left
+                    anchors.leftMargin: headingItem.indentPx + 4
+                    anchors.right: parent.right
+                    anchors.rightMargin: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: headingItem.modelData.title ?? ""
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    color: headingItem.current ? Theme.accent : (headingItem.modelData.indent ?? 0) === 0 ? Theme.text : Theme.subtext
+                    font.pixelSize: Theme.uiCaption
+                    font.weight: headingItem.current || (headingItem.modelData.indent ?? 0) === 0 ? Theme.fontStrong : Font.Normal
+                    font.contextFontMerging: true
+                }
+
+                MouseArea {
+                    id: headingArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: headingItem.jump()
+                }
+            }
+        }
+
+        ListScrollBar {
+            objectName: "previewMarkdownOutlineBar"
+            dpr: body.dpr
+            visible: body.showMarkdownOutline && mdOutlineList.contentHeight > mdOutlineList.height
+            flickable: mdOutlineList
+            anchors.right: mdOutlineRule.left
+            anchors.top: mdOutlineList.top
+            anchors.bottom: mdOutlineList.bottom
+        }
+
+        Hook {
+            id: mdOutlineRule
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: Theme.edge(body.dpr)
+            part: Theme.separator
+            orientation: Qt.Vertical
+            dpr: body.dpr
+        }
+    }
+
     // A Markdown file laid out as virtualized blocks (GitHub #691): parsed off
     // the GUI thread into Rich / Code / Image / Rule chunks so long documents
     // with tables and local images open in milliseconds and resize/scroll smoothly.
@@ -460,6 +594,31 @@ Item {
         objectName: "previewMarkdown"
         readonly property bool shown: body.preview.markdownRendered
         readonly property real ruleWidth: Theme.edge(body.dpr)
+        property int currentHeading: 0
+
+        function syncCurrentHeading() {
+            if (!body.showMarkdownOutline || count === 0)
+                return
+            const headings = body.preview.markdownHeadings
+            if (headings.length === 0)
+                return
+            const topBlock = indexAt(body.padding + 1, contentY + 24)
+            if (topBlock < 0)
+                return
+            let active = 0
+            for (let i = 0; i < headings.length; ++i) {
+                if (headings[i].block <= topBlock)
+                    active = i
+                else
+                    break
+            }
+            if (currentHeading !== active) {
+                currentHeading = active
+                mdOutlineList.positionViewAtIndex(active, ListView.Contain)
+            }
+        }
+        onContentYChanged: syncCurrentHeading()
+
         // Cross-block selection: anchor/focus block index and character position.
         property int anchorBlock: 0
         property int anchorPos: 0
@@ -539,7 +698,10 @@ Item {
         }
 
         visible: shown
-        anchors.fill: parent
+        anchors.left: mdOutlineRail.right
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
         anchors.topMargin: 8
         anchors.bottomMargin: why.visible ? why.height : 8
         clip: true
@@ -553,6 +715,7 @@ Item {
             target: body.preview
             function onContentChanged() {
                 markdown.contentY = 0
+                markdown.currentHeading = 0
                 markdown.clearPick()
             }
             function onSelectAllRequested() {
