@@ -513,7 +513,7 @@ void Clipboard::setPinnedFirst(bool on)
     m_pinnedFirst = on;
     m_store->setValue(u"order"_s, on ? u"pinnedFirst"_s : u"newest"_s);
     emit pinnedFirstChanged();
-    refresh();
+    refresh(true);
     emit listChanged();
     flash(on ? tr("固定的内容始终排在最前") : tr("平时按时间排列，搜索时固定优先"));
 }
@@ -810,7 +810,7 @@ void Clipboard::setQuery(const QString& query)
         return;
     m_query = query;
     emit queryChanged();
-    refresh();
+    refresh(true);
     emit listChanged();
 }
 
@@ -1023,7 +1023,7 @@ void Clipboard::setCategory(int category)
     m_category = category;
     m_categoryKey = tabKey(list[static_cast<std::size_t>(category)]);
     emit categoryChanged();
-    refresh();
+    refresh(true);
     emit listChanged();
 }
 
@@ -1047,12 +1047,12 @@ bool Clipboard::enterGroup(qint64 group)
     m_model.clearSelection();
     emit queryChanged();
     emit categoryChanged();
-    refresh();
+    refresh(true);
     emit listChanged();
     return true;
 }
 
-void Clipboard::refresh()
+void Clipboard::refresh(bool reset)
 {
     // The tab shown stays the one it is when tabs come and go (a group made
     // or removed, another hidden, the row reordered): 全部 when it is gone.
@@ -1067,6 +1067,7 @@ void Clipboard::refresh()
     if (index < 0) {
         m_categoryKey = u"all"_s;
         index = 0;
+        reset = true;
     }
     if (index != m_category) {
         m_category = index;
@@ -1084,7 +1085,7 @@ void Clipboard::refresh()
             : group      ? ClipModel::Movable::All
             : m_pinnedFirst ? ClipModel::Movable::Pinned
                             : ClipModel::Movable::None);
-    m_model.setRows(found, query);
+    m_model.setRows(found, query, reset);
     refreshSourceChoices(query);
     refreshStatus();
     // The entries' own shortcuts, for App to register: given, taken away,
@@ -1249,7 +1250,7 @@ void Clipboard::suspendHistory()
     m_recognizer.cancel();
     m_rereading.clear();
     dropUndo();
-    m_model.setRows({}, {});
+    m_model.setRows({}, {}, true);
     m_model.clearSelection();
     emit listChanged();
 }
@@ -1390,7 +1391,7 @@ void Clipboard::handleShown()
     }
     m_categoryKey = tabKey(categoryList()[static_cast<std::size_t>(m_category)]);
     m_model.refreshTimes();
-    refresh();
+    refresh(true);
     // Its hotkey held (beginSteps, before this): on the first entry from
     // now on, not the first row, which a copy just coming in would take.
     if (m_holding && !m_heldId && m_model.count() > 0)

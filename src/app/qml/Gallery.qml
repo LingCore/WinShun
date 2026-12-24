@@ -32,7 +32,11 @@ GridView {
     property int previousCellHeight: 236
     property bool reflowQueued: false
     function stopScrolling() { scroll.cancel(); cancelFlick() }
-    onCurrentIndexChanged: positionViewAtIndex(currentIndex, GridView.Contain)
+    function reveal(index: int) {
+        if (index < 0 || index >= count)
+            return
+        positionViewAtIndex(index, GridView.Contain)
+    }
     onContentYChanged: if (nameTip) nameTip.dismiss()
     function preserveViewport() {
         if (reflowQueued)
@@ -62,7 +66,12 @@ GridView {
     Connections {
         target: gallery.launcher
         function onStatusChanged() { Qt.callLater(gallery.loadMoreAtEnd) }
-        function onPanelRowRestored(index) { if (index >= 0 && gallery.visible) gallery.currentIndex = index }
+        function onPanelRowRestored(index) {
+            if (index >= 0 && gallery.visible) {
+                gallery.currentIndex = index
+                gallery.reveal(index)
+            }
+        }
     }
     ListWheelScroll {
         id: scroll

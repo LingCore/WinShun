@@ -169,7 +169,7 @@ Item {
         pointerKeys.keysMoved()
         selectionAnchor = -1
         list.currentIndex = row
-        list.positionViewAtIndex(row, ListView.Contain)
+        list.reveal(row)
     }
     function windowHidden() {
         findingGroup = false
@@ -188,13 +188,16 @@ Item {
     readonly property int keptLeft: clipboard.items.keptLeft // what a second Ctrl+A adds
     function moveSelection(delta) {
         pointerKeys.keysMoved() // the keys are for this row now, not one under a pointer left where it was
-        if (list.count > 0)
+        if (list.count > 0) {
             list.currentIndex = Math.max(0, Math.min(list.count - 1, list.currentIndex + delta))
+            list.reveal(list.currentIndex)
+        }
         selectionAnchor = -1
     }
     function toggleRow(index) {
         clipboard.toggleSelected(index)
         list.currentIndex = index
+        list.reveal(index)
         selectionAnchor = index
     }
     function selectTo(index, add) {
@@ -204,6 +207,7 @@ Item {
             selectionAnchor = Math.max(0, list.currentIndex)
         clipboard.selectRange(selectionAnchor, index, add)
         list.currentIndex = index
+        list.reveal(index)
     }
     function extendSelection(delta) {
         pointerKeys.keysMoved()
@@ -438,6 +442,7 @@ Item {
     function requestRowPreview(index) {
         previewClickTimer.close = previewOpen && index === list.currentIndex
         list.currentIndex = index
+        list.reveal(index)
         previewClickTimer.restart()
     }
     Timer {
@@ -583,7 +588,7 @@ Item {
         list.currentIndex = index
         const fromKeyboard = globalPos === undefined
         if (fromKeyboard) {
-            list.positionViewAtIndex(index, ListView.Contain)
+            list.reveal(index)
             globalPos = list.currentItem.mapToGlobal(56, flipped ? 6 : list.currentItem.height - 6)
         }
         menuCategory = -1
@@ -663,6 +668,7 @@ Item {
         for (let i = 0; i < list.count; ++i) { // the row it is, wherever the list has it now
             if (clipboard.items.idAt(i) === id) {
                 list.currentIndex = i
+                list.reveal(i)
                 break
             }
         }
@@ -811,7 +817,7 @@ Item {
             const to = list.currentIndex + (event.key === Qt.Key_Up ? rowUp : -rowUp)
             if (clipboard.canMove(list.currentIndex, to)) {
                 clipboard.moveRow(list.currentIndex, to)
-                list.positionViewAtIndex(list.currentIndex, ListView.Contain)
+                list.reveal(list.currentIndex)
             }
             event.accepted = true
             return
@@ -967,10 +973,13 @@ Item {
         function onModelReset() { // an entry moved up (copied again): stay on a row
             page.clearHover()
             const held = page.clipboard.heldRow()
-            if (held >= 0)
+            if (held >= 0) {
                 page.selectHeld(held)
-            else if (list.count > 0 && (list.currentIndex < 0 || list.currentIndex >= list.count))
+            } else if (list.count > 0 && (list.currentIndex < 0 || list.currentIndex >= list.count)) {
                 list.currentIndex = 0
+                list.positionViewAtBeginning()
+                list.contentY = list.restY()
+            }
             page.previewRevision++
         }
         function onCountChanged() {
@@ -1513,10 +1522,21 @@ Item {
                         enabled: SystemTheme.animations && !list.rowDragging && (page.Window.window?.visible ?? false)
                         NumberAnimation { property: "y"; duration: 150; easing.type: Easing.OutCubic }
                     }
-                    onCurrentIndexChanged: {
-                        page.clearHover() // the keys and clicks pick the row
-                        positionViewAtIndex(currentIndex, ListView.Contain)
+                    // Never call positionViewAtIndex() inside onCurrentIndexChanged:
+                    // Qt flushes pending insertions before currentIndex mid-setCurrentIndex
+                    // and emits currentIndexChanged; re-entering positionViewAtIndex() there
+                    // makes ListView instantiate every row between the old and new positions (#846).
+                    function reveal(index: int) {
+                        if (index < 0 || index >= count)
+                            return
+                        if (index === 0) {
+                            positionViewAtBeginning()
+                            contentY = restY()
+                        } else {
+                            positionViewAtIndex(index, ListView.Contain)
+                        }
                     }
+                    onCurrentIndexChanged: page.clearHover() // the keys and clicks pick the row
                     onCountChanged: {
                         if (count > 0 && (currentIndex < 0 || currentIndex >= count))
                             currentIndex = Math.min(Math.max(0, currentIndex), count - 1)
@@ -1619,16 +1639,19 @@ Item {
                                 if (page.selectedCount > 0 && !page.clipboard.items.isSelected(index))
                                     page.clipboard.clearSelection()
                                 list.currentIndex = index
+                                list.reveal(index)
                             } else if (page.clipboard.clickAction === "none") {
                                 if (page.selectedCount > 0)
                                     page.clipboard.clearSelection()
                                 list.currentIndex = index
+                                list.reveal(index)
                                 page.selectionAnchor = index
                             } else if (page.clipboard.clickAction !== "select") {
                                 // As Enter: a picked row takes all the picked ones; another, just itself.
                                 if (page.selectedCount > 0 && !page.clipboard.items.isSelected(index))
                                     page.clipboard.clearSelection()
                                 list.currentIndex = index
+                                list.reveal(index)
                                 if (page.clipboard.clickAction === "copy")
                                     page.clipboard.copyAndGo(index)
                                 else

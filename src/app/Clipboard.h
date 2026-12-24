@@ -656,7 +656,7 @@ private:
     QStringList hiddenTabKeys() const { return m_tabHidden; } // the built-in ones put away
     void saveTabs() const;
     bool categoryIsGroup() const; // the tab shown is a group's
-    void refresh();
+    void refresh(bool reset = false);
     void refreshSourceChoices(const QString& query); // namingSource and sourceChoices, for these words
     bool sourceNamed(const QString& word) const; // the search names that program in full ("@微信")
     void refreshStatus();

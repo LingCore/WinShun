@@ -7,10 +7,12 @@
 #include <QDate>
 #include <QHash>
 #include <QList>
+#include <QSet>
 #include <QStringList>
 #include <QtQml/qqmlregistration.h>
 
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 namespace ws {
@@ -69,6 +71,7 @@ public:
     enum class Movable { None, All, Pinned };
 
     explicit ClipModel(const ClipStore* store, QObject* parent = nullptr);
+    ~ClipModel() override;
 
     int rowCount(const QModelIndex& parent = {}) const override;
     QVariant data(const QModelIndex& index, int role) const override;
@@ -81,10 +84,12 @@ public:
 
     // The rows to show: indexes into the store's clips(); set them again
     // whenever the store changes. Rows that stay keep their delegates (rows
-    // that come and go are inserted and removed, not the whole list reset).
+    // that come and go are inserted and removed, not the whole list reset),
+    // unless `reset` is asked for (switching category, search or order) or the
+    // diff is too large/fragmented.
     // Picked entries stay picked while they are in the history, listed or
     // not: pick one, search for the next, pick that too.
-    void setRows(const std::vector<int>& rows, const QString& query);
+    void setRows(const std::vector<int>& rows, const QString& query, bool reset = false);
     // How the next setRows() is listed: how many leading rows are promoted "固定"
     // entries (for AfterPinnedRole separator), and which rows can move.
     void setOrdering(int pinnedLeading, Movable movable)
@@ -163,11 +168,16 @@ private:
         QString swatch;
     };
     struct FileProbe {
-        bool exists = false;
+        bool exists = true;
         bool isDir = false;
         qint64 modifiedMs = 0;
+        bool ready = false;
+        bool stale = false;
     };
-    const FileProbe& probeLocalFile(const QString& path) const;
+    struct FileProbeWorker;
+    const FileProbe& probeLocalFile(const QString& path, qint64 clipId) const;
+    void queueFileProbe(const QString& path, qint64 clipId) const;
+    void onFileProbed(const QString& path, bool exists, bool isDir, qint64 modifiedMs);
     CachedRow& cacheFor(qint64 id) const;
 
     const ClipStore* m_store;
@@ -185,8 +195,10 @@ private:
     qint64 m_now = 0; // what "3 分钟前" is counted from
     QDate m_today; // local date of m_now
     QDate m_yesterday; // m_today.addDays(-1)
-    mutable QHash<QString, bool> m_missing; // path -> gone, while the rows stay
-    mutable QHash<QString, FileProbe> m_fileProbes; // local path -> single-stat exists/isDir/modifiedMs
+    mutable QHash<QString, FileProbe> m_fileProbes; // local path -> async-probed exists/isDir/modifiedMs
+    mutable QSet<QString> m_pendingProbes; // paths currently queued or in flight on m_probeWorker
+    mutable QHash<QString, QList<qint64>> m_probeWaiters; // path -> clip ids to notify on probe completion
+    mutable std::shared_ptr<FileProbeWorker> m_probeWorker;
     mutable QHash<qint64, CachedRow> m_rowCache; // clip id -> formatted role strings while rows/time stay fixed
 };
 

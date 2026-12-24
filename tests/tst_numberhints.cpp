@@ -1281,6 +1281,43 @@ private slots:
         QCOMPARE(first(), -1);
         QCOMPARE(rowOf(1), -1);
         QCOMPARE(numberOf(0), 0);
+
+        // GitHub #846: on a huge list (50,000 rows), firstShown() must stay O(1)
+        // even when indexAt() misses at the viewport edge or no item is half
+        // shown, instead of scanning linearly from 0 to count-1.
+        {
+            QQmlComponent huge(&engine);
+            huge.setData(QByteArray(
+                "import QtQuick\n"
+                "import \"../src/app/qml\"\n"
+                "ListView {\n"
+                "    id: list\n"
+                "    width: 200; height: 15\n"
+                "    model: 50000\n"
+                "    delegate: Item { width: 200; height: 40 }\n"
+                "    property alias rows: rows\n"
+                "    ShownRows { id: rows; view: list }\n"
+                "}\n"),
+                QUrl::fromLocalFile(QStringLiteral(WINSHUN_TEST_SOURCE) + u"/rows-huge.qml"_s));
+            std::unique_ptr<QObject> hugeRoot(huge.create());
+            QVERIFY2(hugeRoot != nullptr, qPrintable(huge.errorString()));
+            QObject* hugeRows = hugeRoot->property("rows").value<QObject*>();
+            QVERIFY(hugeRows != nullptr);
+            QMetaObject::invokeMethod(hugeRoot.get(), "forceLayout");
+            QElapsedTimer timer;
+            timer.start();
+            for (int i = 0; i < 20; ++i)
+                QMetaObject::invokeMethod(hugeRows, "recompute", Q_ARG(bool, true));
+            QCOMPARE(hugeRows->property("first").toInt(), -1);
+            // Also test empty viewport (contentY far outside items so every indexAt misses).
+            hugeRoot->setProperty("height", 480);
+            hugeRoot->setProperty("contentY", -2000);
+            for (int i = 0; i < 20; ++i)
+                QMetaObject::invokeMethod(hugeRows, "recompute", Q_ARG(bool, true));
+            QCOMPARE(hugeRows->property("first").toInt(), -1);
+            QVERIFY2(timer.elapsed() < 100,
+                qPrintable(u"ShownRows::recompute(true) x40 on 50,000 rows took %1 ms"_s.arg(timer.elapsed())));
+        }
     }
 };
 

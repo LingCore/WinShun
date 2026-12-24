@@ -189,6 +189,7 @@ Window {
         window.bar.clearPreviewTextInteracted()
         window.bar.togglePreview(index)
         list.currentIndex = index
+        list.reveal(index)
         window.bar.chooseRow(index)
         pointerKeys.keysMoved()
     }
@@ -198,8 +199,10 @@ Window {
         spaceTogglesPreview = true
         previewHoverTimer.stop()
         window.bar.clearPreviewTextInteracted()
-        if (list.count > 0)
+        if (list.count > 0) {
             list.currentIndex = Math.max(0, Math.min(list.count - 1, list.currentIndex + delta))
+            list.reveal(list.currentIndex)
+        }
     }
 
     // The keys for a row (Enter, Ctrl+Enter, Tab, Ctrl+Shift+C, Ctrl+O, the
@@ -570,6 +573,8 @@ Window {
         function onPeekingChanged() {
             const at = window.bar.peeking ? -1 : window.rowUnderPointer()
             list.currentIndex = window.bar.peeking || list.count === 0 ? -1 : at >= 0 ? at : 0
+            if (list.currentIndex === 0 && at < 0)
+                list.reveal(0)
         }
         function onNumberPressed(number) { window.openNumber(number) }
         function onHeldKey(number, open) {
@@ -1181,12 +1186,14 @@ Window {
             animate: SystemTheme.animations
             snapRows: true
         }
-        onCurrentIndexChanged: {
-            positionViewAtIndex(currentIndex, ListView.Contain)
-            if (currentIndex === 0)
+        function reveal(index: int) {
+            if (index < 0 || index >= count)
+                return
+            positionViewAtIndex(index, ListView.Contain)
+            if (index === 0)
                 contentY = originY - topMargin
-            window.bar.chooseRow(currentIndex)
         }
+        onCurrentIndexChanged: window.bar.chooseRow(currentIndex)
         onContentYChanged: nameTip.dismiss() // scrolled: another row under the pointer
         Accessible.role: Accessible.List
         Accessible.name: placeholder.text

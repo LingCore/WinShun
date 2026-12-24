@@ -9,6 +9,9 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
+#include <QQmlComponent>
+#include <QQmlContext>
+#include <QQmlEngine>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -122,17 +125,29 @@ private slots:
         ClipModel model(&store);
         model.setRows(store.find({}), {});
         const QModelIndex index = model.index(0);
-        const QString image = model.data(index, ClipModel::ImageRole).toString();
-        QCOMPARE(image, thumbnail ? ClipThumbnailProvider::url(path, QFileInfo(path).lastModified(QTimeZone::UTC).toMSecsSinceEpoch()) : QString());
+        const QString expected = thumbnail
+            ? ClipThumbnailProvider::url(path, QFileInfo(path).lastModified(QTimeZone::UTC).toMSecsSinceEpoch())
+            : QString();
+        // Local file probing runs asynchronously off the GUI thread (GitHub #846).
+        (void)model.data(index, ClipModel::ImageRole);
+        if (thumbnail) {
+            QTRY_COMPARE(model.data(index, ClipModel::ImageRole).toString(), expected);
+        } else {
+            QCoreApplication::processEvents();
+            QTest::qWait(20);
+            QCOMPARE(model.data(index, ClipModel::ImageRole).toString(), QString());
+        }
         QCOMPARE(model.data(index, ClipModel::KindRole).toInt(), static_cast<int>(kind));
         QCOMPARE(store.payload(id).text, path);
         if (thumbnail) {
             QSignalSpy changes(&model, &ClipModel::dataChanged);
             QVERIFY(QFile::remove(path));
             model.refreshTimes();
-            QCOMPARE(changes.size(), 1);
+            QVERIFY(changes.size() >= 1);
             QVERIFY(changes.front().at(2).value<QList<int>>().contains(ClipModel::ImageRole));
-            QVERIFY(model.data(index, ClipModel::ImageRole).toString().isEmpty());
+            // Trigger stale re-probe; background worker clears the thumbnail once removal is confirmed.
+            (void)model.data(index, ClipModel::ImageRole);
+            QTRY_VERIFY(model.data(index, ClipModel::ImageRole).toString().isEmpty());
         }
     }
 
@@ -170,9 +185,12 @@ private slots:
         QCOMPARE(model.rowCount(), 3); // the newest first
         const QString thumbnail
             = ClipThumbnailProvider::url(first, QFileInfo(first).lastModified(QTimeZone::UTC).toMSecsSinceEpoch());
-        QCOMPARE(model.data(model.index(0), ClipModel::ImageRole).toString(), thumbnail);
+        (void)model.data(model.index(0), ClipModel::ImageRole);
+        QTRY_COMPARE(model.data(model.index(0), ClipModel::ImageRole).toString(), thumbnail);
         QCOMPARE(model.data(model.index(0), ClipModel::FileCountRole).toInt(), 2);
         QCOMPARE(model.data(model.index(0), ClipModel::KindRole).toInt(), static_cast<int>(ClipKind::Files));
+        (void)model.data(model.index(1), ClipModel::ImageRole);
+        QTest::qWait(20);
         QVERIFY(model.data(model.index(1), ClipModel::ImageRole).toString().isEmpty()); // a text file among them
         QCOMPARE(model.data(model.index(1), ClipModel::FileCountRole).toInt(), 2);
         QCOMPARE(model.data(model.index(2), ClipModel::FileCountRole).toInt(), 0);
@@ -684,6 +702,139 @@ private slots:
         QCOMPARE(model.count(), 5);
         for (int r = 0; r < model.count(); ++r)
             QCOMPARE(model.data(model.index(r), ClipModel::AfterPinnedRole).toBool(), r == leading);
+    }
+
+    // GitHub #846: switching from "固定" (38 old rows at the end of a large
+    // history) back to "全部" (10,000 rows), or toggling a heavily scattered
+    // filter, must reset cleanly instead of emitting thousands of insert/remove
+    // batches or flooding ListView with thousands of delegates.
+    void switchingFromOldPinnedToAllDoesNotFloodDelegates()
+    {
+        QTemporaryDir dir;
+        ClipStore store(dir.path());
+        QVERIFY(store.open(kStart));
+        store.setLimits({0, 0}, kStart);
+        constexpr int total = 10'000;
+        constexpr int pinnedCount = 38;
+        std::vector<ClipImportItem> items(total);
+        for (int i = 0; i < total; ++i) {
+            items[static_cast<std::size_t>(i)].text = (i % 3 == 0 ? u"alpha_%1"_s : u"beta_%1"_s).arg(i);
+            items[static_cast<std::size_t>(i)].created = items[static_cast<std::size_t>(i)].used = kStart - i;
+        }
+        QCOMPARE(store.importClips(std::move(items), u"CopyQ"_s).added, total);
+        // Pin the oldest 38 entries (at the very end of the newest-first list).
+        std::vector<qint64> oldestPinned;
+        oldestPinned.reserve(pinnedCount);
+        const auto& clips = store.clips();
+        for (int i = total - pinnedCount; i < total; ++i)
+            oldestPinned.push_back(clips[static_cast<std::size_t>(i)].id);
+        store.setGroup(oldestPinned, ClipStore::kPinned);
+
+        ClipModel model(&store);
+        const std::vector<int> pinnedRows = store.find({ClipFilter::Category::Group, ClipStore::kPinned, {}});
+        const std::vector<int> allRows = store.find({});
+        const std::vector<int> alphaRows = store.find({ClipFilter::Category::All, 0, u"alpha_"_s});
+        QCOMPARE(static_cast<int>(pinnedRows.size()), pinnedCount);
+        QCOMPARE(static_cast<int>(allRows.size()), total);
+
+        model.setRows(pinnedRows, {});
+
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(u"clipModel"_s, &model);
+        QQmlComponent component(&engine);
+        component.setData(QByteArray(
+            "import QtQuick\n"
+            "Item {\n"
+            "    width: 420; height: 480\n"
+            "    property int made: 0\n"
+            "    property alias list: list\n"
+            "    ListView {\n"
+            "        id: list\n"
+            "        anchors.fill: parent\n"
+            "        model: clipModel\n"
+            "        reuseItems: true\n"
+            "        delegate: Item { width: 400; height: 40; Component.onCompleted: made++ }\n"
+            "    }\n"
+            "}\n"),
+            QUrl(u"qrc:/tst_clipselect_pinned_to_all.qml"_s));
+        std::unique_ptr<QObject> root(component.create());
+        QVERIFY2(root != nullptr, qPrintable(component.errorString()));
+        QObject* list = root->property("list").value<QObject*>();
+        QVERIFY(list != nullptr);
+        QMetaObject::invokeMethod(list, "forceLayout");
+        root->setProperty("made", 0);
+
+        QSignalSpy reset(&model, &QAbstractItemModel::modelReset);
+        QSignalSpy inserted(&model, &QAbstractItemModel::rowsInserted);
+        QSignalSpy removed(&model, &QAbstractItemModel::rowsRemoved);
+
+        QElapsedTimer timer;
+        timer.start();
+        model.setRows(allRows, {});
+        list->setProperty("currentIndex", 0);
+        QMetaObject::invokeMethod(list, "positionViewAtBeginning");
+        QMetaObject::invokeMethod(list, "forceLayout");
+        const qint64 switchMs = timer.elapsed();
+        const int made = root->property("made").toInt();
+        QVERIFY2(reset.size() == 1 && inserted.isEmpty(),
+            qPrintable(u"expected single modelReset on massive pinned->all switch, got reset=%1 inserted=%2"_s
+                           .arg(reset.size()).arg(inserted.size())));
+        QVERIFY2(made < 60, qPrintable(u"created %1 delegates (expected < 60)"_s.arg(made)));
+        QVERIFY2(switchMs < 300, qPrintable(u"pinned->all took %1 ms"_s.arg(switchMs)));
+
+        // Heavily scattered filter (~3,334 disjoint runs) must reset in O(N) instead
+        // of emitting thousands of remove/insert signals.
+        reset.clear();
+        removed.clear();
+        inserted.clear();
+        timer.restart();
+        model.setRows(alphaRows, u"alpha_"_s);
+        model.setRows(allRows, {});
+        const qint64 scatterMs = timer.elapsed();
+        QCOMPARE(reset.size(), 2);
+        QCOMPARE(removed.size(), 0);
+        QCOMPARE(inserted.size(), 0);
+        QVERIFY2(scatterMs < 300, qPrintable(u"scattered filter round-trip took %1 ms"_s.arg(scatterMs)));
+    }
+
+    // GitHub #846: probing local files must not block the GUI thread synchronously
+    // on GetFileAttributesExW; the first read returns optimistic defaults and the
+    // background worker emits dataChanged once disk metadata arrives.
+    void localFileProbeRunsAsynchronously()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString gonePath = QDir::toNativeSeparators(dir.filePath(u"gone.txt"_s));
+        const QString presentPath = QDir::toNativeSeparators(dir.filePath(u"present.png"_s));
+        {
+            QFile f(presentPath);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("placeholder");
+        }
+        ClipStore store(dir.filePath(u"history"_s));
+        QVERIFY(store.open(kStart));
+        store.add(ClipCapture {.kind = ClipKind::Files, .text = gonePath}, kStart);
+        store.add(ClipCapture {.kind = ClipKind::Files, .text = presentPath}, kStart + 1);
+
+        ClipModel model(&store);
+        model.setRows(store.find({}), {});
+        QSignalSpy changed(&model, &ClipModel::dataChanged);
+
+        // First read returns optimistic non-missing defaults without blocking.
+        QCOMPARE(model.data(model.index(1), ClipModel::MissingRole).toBool(), false);
+        QCOMPARE(model.data(model.index(0), ClipModel::ImageRole).toString(), QString());
+
+        // Background worker probes both paths and notifies the rows.
+        QTRY_COMPARE(model.data(model.index(1), ClipModel::MissingRole).toBool(), true);
+        QTRY_VERIFY(!model.data(model.index(0), ClipModel::ImageRole).toString().isEmpty());
+        QVERIFY(changed.size() >= 2);
+        QVERIFY(model.data(model.index(1), ClipModel::DetailRole).toString().contains(u"已不存在"_s));
+
+        // Cached probes survive setRows() resets without re-flickering to empty.
+        const QString thumb = model.data(model.index(0), ClipModel::ImageRole).toString();
+        model.setRows(store.find({}), {}, true);
+        QCOMPARE(model.data(model.index(0), ClipModel::ImageRole).toString(), thumb);
+        QCOMPARE(model.data(model.index(1), ClipModel::MissingRole).toBool(), true);
     }
 };
 

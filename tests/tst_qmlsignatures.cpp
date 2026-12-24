@@ -330,6 +330,48 @@ private slots:
             qPrintable(u"a control a plugin's window names but does not build in (the window will not open):"_s
                        + missing.join(QString())));
     }
+
+    // GitHub #846: QQuickItemView emits currentIndexChanged mid-setCurrentIndex
+    // while flushing pending insertions before currentIndex; calling
+    // positionViewAtIndex() synchronously inside onCurrentIndexChanged makes Qt
+    // walk backwards and instantiate tens of thousands of delegates.
+    void noPositionViewAtIndexInOnCurrentIndexChanged()
+    {
+        static const QRegularExpression handler(u"\\bonCurrentIndexChanged\\s*:"_s);
+        QStringList bad;
+        for (const QString& path : qmlFiles(u"/src"_s)) {
+            const QString code = withoutComments(read(path));
+            for (auto match = handler.globalMatch(code); match.hasNext();) {
+                const auto m = match.next();
+                qsizetype pos = m.capturedEnd();
+                while (pos < code.size() && code[pos].isSpace())
+                    ++pos;
+                QString body;
+                if (pos < code.size() && code[pos] == u'{') {
+                    int depth = 0;
+                    const qsizetype start = pos;
+                    while (pos < code.size()) {
+                        if (code[pos] == u'{')
+                            ++depth;
+                        else if (code[pos] == u'}' && --depth == 0) {
+                            ++pos;
+                            break;
+                        }
+                        ++pos;
+                    }
+                    body = code.mid(start, pos - start);
+                } else {
+                    const qsizetype eol = code.indexOf(u'\n', pos);
+                    body = eol < 0 ? code.mid(pos) : code.mid(pos, eol - pos);
+                }
+                if (body.contains(u"positionViewAtIndex"_s) && !body.contains(u"Qt.callLater"_s))
+                    bad.append(u"\n  %1:%2"_s.arg(path.mid(kRoot.size() + 1)).arg(lineOf(code, m.capturedStart())));
+            }
+        }
+        QVERIFY2(bad.isEmpty(),
+            qPrintable(u"positionViewAtIndex() called synchronously in onCurrentIndexChanged (GitHub #846):"_s
+                       + bad.join(QString())));
+    }
 };
 
 QTEST_GUILESS_MAIN(QmlSignaturesTest)
