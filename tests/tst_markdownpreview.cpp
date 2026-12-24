@@ -1,4 +1,5 @@
 #include "MarkdownPreview.h"
+#include "SyntaxSpans.h"
 
 #include <QAbstractTextDocumentLayout>
 #include <QColor>
@@ -173,6 +174,36 @@ private slots:
                                  .arg(src.size()).arg(doc.blocks.size()).arg(prepareMs, 0, 'f', 1).arg(visibleGuiMs, 0, 'f', 1);
         QVERIFY2(prepareMs < 400.0, qPrintable(u"prepare took %1 ms"_s.arg(prepareMs)));
         QVERIFY2(visibleGuiMs < 150.0, qPrintable(u"visible GUI layout took %1 ms"_s.arg(visibleGuiMs)));
+    }
+
+    // GitHub #843: fenced code blocks carry syntax highlight spans computed on
+    // the worker thread, preserving multiline state across 40-line slices.
+    void highlightsFencedCodeBlocksAcrossSlices()
+    {
+        QCOMPARE(ws::syntax::languageForTag(u"cpp"_s), ws::syntax::Language::CFamily);
+        QCOMPARE(ws::syntax::languageForTag(u"C++ title=\"demo\""_s), ws::syntax::Language::CFamily);
+        QCOMPARE(ws::syntax::languageForTag(u"{.python}"_s), ws::syntax::Language::Python);
+        QCOMPARE(ws::syntax::languageForTag(u"powershell"_s), ws::syntax::Language::Shell);
+        QCOMPARE(ws::syntax::languageForTag(u"jsonc"_s), ws::syntax::Language::Json);
+        QCOMPARE(ws::syntax::languageForTag(u"unknown-lang"_s), ws::syntax::Language::None);
+
+        QString src = u"```cpp\n"_s;
+        for (int i = 0; i < 38; ++i)
+            src += u"int a_%1 = %1;\n"_s.arg(i);
+        src += u"/* multiline\ncomment start\ncontinued in slice 2 */\nreturn 0;\n```\n\n```plain\nno highlight\n```\n"_s;
+        const Document doc = prepare(src, QUrl());
+        QList<const Block*> codeBlocks;
+        for (const Block& b : doc.blocks) {
+            if (b.kind == BlockKind::Code)
+                codeBlocks.append(&b);
+        }
+        QCOMPARE(codeBlocks.size(), 3); // 2 sliced cpp chunks + 1 plain chunk
+        QVERIFY(!codeBlocks[0]->codeSpans.isEmpty());
+        QVERIFY(!codeBlocks[1]->codeSpans.isEmpty());
+        QVERIFY(codeBlocks[2]->codeSpans.isEmpty());
+        // First span of slice 2 must be Comment (continuing /* ... */ from slice 1).
+        QCOMPARE(codeBlocks[1]->codeSpans[0], 0);
+        QCOMPARE(codeBlocks[1]->codeSpans[2], static_cast<int>(ws::syntax::Kind::Comment));
     }
 };
 

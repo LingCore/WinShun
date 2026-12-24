@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QHash>
+#include <QList>
 #include <QSize>
 #include <QString>
 #include <QUrl>
@@ -32,6 +33,7 @@ struct Block {
     QString text; // Rich: self-contained Markdown chunk; Code: raw code; Image: alt text
     QString plain; // rendered plain text for selectAll() and off-screen cross-block copy
     QString language; // Code: optional fence language tag
+    QList<int> codeSpans; // Code: flat [start, length, syntax::Kind] spans across the slice (#843)
     QUrl imageUrl; // Image: resolved local file URL
     QSize imageSize; // Image: natural/hinted pixel size read off the GUI thread
     qreal topGap = 0; // logical px spacing above this block

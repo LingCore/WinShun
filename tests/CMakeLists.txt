@@ -196,8 +196,8 @@ set_tests_properties(tst_previewinteractions PROPERTIES TIMEOUT 40)
 winshun_app_test(tst_previewreveal 60 --preview-results --preview-reveal --renderer d3d11)
 
 winshun_test(tst_markdownpreview
-    SOURCES app/MarkdownPreview.cpp app/MarkdownPreview.h
-    INCLUDES app
+    SOURCES app/MarkdownPreview.cpp app/MarkdownPreview.h core/SyntaxSpans.cpp core/SyntaxSpans.h
+    INCLUDES app core
     LIBRARIES Qt6::Gui)
 
 # A preview handler whose program has gone (Word closed behind Win顺's back) is

@@ -65,6 +65,9 @@ enum class Language : quint8 {
 
 // By the file's name ("main.cpp", "Dockerfile"); None for one not known.
 Language languageFor(QStringView fileName);
+// By a Markdown fenced code block info string ("cpp", "python", "js title=…");
+// None for an unknown or empty tag.
+Language languageForTag(QStringView tag);
 
 // What a line left open for the next.
 struct State {

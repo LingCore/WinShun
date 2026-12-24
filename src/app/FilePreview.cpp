@@ -1050,6 +1050,13 @@ QString FilePreview::markdownBlockText(int index) const
         : QString();
 }
 
+QList<int> FilePreview::markdownBlockSpans(int index) const
+{
+    return index >= 0 && index < static_cast<int>(m_markdownDoc.blocks.size())
+        ? m_markdownDoc.blocks[static_cast<std::size_t>(index)].codeSpans
+        : QList<int>();
+}
+
 QUrl FilePreview::markdownBlockImageUrl(int index) const
 {
     return index >= 0 && index < static_cast<int>(m_markdownDoc.blocks.size())

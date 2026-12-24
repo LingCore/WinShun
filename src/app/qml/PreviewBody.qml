@@ -724,6 +724,12 @@ Item {
                     font.pixelSize: Theme.uiCaption + 1
                     font.contextFontMerging: true
                 }
+                LineHighlighter {
+                    textDocument: codeText.textDocument
+                    spans: mdBlock.blockKind === 1 ? (mdBlock.rev, body.preview.markdownBlockSpans(mdBlock.index)) : []
+                    colors: lines.syntaxColors
+                    basePixelSize: codeText.font.pixelSize
+                }
             }
 
             // Kind 2: Standalone local image (decoded asynchronously, zero GUI-thread disk I/O)

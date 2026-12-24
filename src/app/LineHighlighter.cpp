@@ -82,11 +82,20 @@ void LineHighlighter::highlightBlock(const QString& text)
 {
     using syntax::Kind;
     const int length = static_cast<int>(text.size());
+    const int blockStart = currentBlock().position();
+    const int blockEnd = blockStart + length;
     for (qsizetype i = 0; i + 2 < m_spans.size(); i += 3) {
-        const int start = m_spans[i];
-        const int count = std::min(m_spans[i + 1], length - start);
+        const int spanStart = m_spans[i];
+        const int spanCount = m_spans[i + 1];
         const int kind = m_spans[i + 2];
-        if (start < 0 || count <= 0 || kind < 0 || kind >= syntax::kKinds)
+        if (spanStart >= blockEnd)
+            break;
+        const int spanEnd = spanStart + spanCount;
+        if (spanCount <= 0 || spanEnd <= blockStart || kind < 0 || kind >= syntax::kKinds)
+            continue;
+        const int localStart = std::max(spanStart, blockStart) - blockStart;
+        const int localCount = std::min(spanEnd, blockEnd) - (blockStart + localStart);
+        if (localCount <= 0)
             continue;
         QTextCharFormat format;
         if (kind < m_colors.size() && m_colors[kind].isValid())
@@ -111,13 +120,19 @@ void LineHighlighter::highlightBlock(const QString& text)
         default:
             break;
         }
-        setFormat(start, count, format);
+        setFormat(localStart, localCount, format);
     }
     // The words searched for: their colour, fill and weight over whatever the span is.
     for (qsizetype i = 0; i + 1 < m_marks.size(); i += 2) {
-        const int start = m_marks[i];
-        const int end = std::min(start + m_marks[i + 1], length);
-        for (int at = std::max(start, 0); at < end; ++at) {
+        const int markStart = m_marks[i];
+        const int markEnd = markStart + m_marks[i + 1];
+        if (markStart >= blockEnd)
+            break;
+        if (markEnd <= blockStart)
+            continue;
+        const int start = std::max(markStart, blockStart) - blockStart;
+        const int end = std::min(markEnd, blockEnd) - blockStart;
+        for (int at = start; at < end; ++at) {
             QTextCharFormat marked = format(at);
             if (m_markColor.isValid())
                 marked.setForeground(m_markColor);

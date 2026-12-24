@@ -298,6 +298,7 @@ public:
     int markdownBlockCount() const { return markdownRendered() ? static_cast<int>(m_markdownDoc.blocks.size()) : 0; }
     Q_INVOKABLE int markdownBlockKind(int index) const;
     Q_INVOKABLE QString markdownBlockText(int index) const;
+    Q_INVOKABLE QList<int> markdownBlockSpans(int index) const;
     Q_INVOKABLE QUrl markdownBlockImageUrl(int index) const;
     Q_INVOKABLE QSize markdownBlockImageSize(int index) const;
     Q_INVOKABLE qreal markdownBlockTopGap(int index) const;

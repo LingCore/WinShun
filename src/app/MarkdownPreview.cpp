@@ -1,5 +1,6 @@
 #include "MarkdownPreview.h"
 
+#include "SyntaxSpans.h"
 #include "TableRules.h"
 
 #include <QColor>
@@ -532,8 +533,11 @@ Document prepare(const QString& source, const QUrl& base)
                 ++i; // consume closing fence
             if (codeLines.isEmpty())
                 codeLines.append(QString());
+            const syntax::Language codeLang = syntax::languageForTag(lang);
+            syntax::State codeState;
             for (qsizetype start = 0; start < codeLines.size(); start += kMaxCodeBlockLines) {
-                const QString slice = codeLines.mid(start, kMaxCodeBlockLines).join(u'\n');
+                const QStringList chunkLines = codeLines.mid(start, kMaxCodeBlockLines);
+                const QString slice = chunkLines.join(u'\n');
                 const bool firstSlice = start == 0;
                 const bool lastSlice = start + kMaxCodeBlockLines >= codeLines.size();
                 Block b;
@@ -541,6 +545,17 @@ Document prepare(const QString& source, const QUrl& base)
                 b.text = slice;
                 b.plain = slice;
                 b.language = firstSlice ? lang : QString();
+                if (codeLang != syntax::Language::None) {
+                    int offset = 0;
+                    for (const QString& codeLine : chunkLines) {
+                        for (const syntax::Span& span : syntax::highlight(codeLang, codeLine, codeState)) {
+                            b.codeSpans.append(offset + span.start);
+                            b.codeSpans.append(span.length);
+                            b.codeSpans.append(static_cast<int>(span.kind));
+                        }
+                        offset += static_cast<int>(codeLine.size()) + 1;
+                    }
+                }
                 b.topGap = doc.blocks.empty() ? 0 : (firstSlice ? 6 : 0);
                 b.bottomGap = lastSlice ? 10 : 0;
                 doc.blocks.push_back(std::move(b));

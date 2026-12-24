@@ -593,6 +593,38 @@ Language languageFor(QStringView fileName)
     return Language::None;
 }
 
+Language languageForTag(QStringView tag)
+{
+    QStringView trimmed = tag.trimmed();
+    if (trimmed.isEmpty())
+        return Language::None;
+    if (trimmed.startsWith(u'{'))
+        trimmed = trimmed.mid(1).trimmed();
+    if (trimmed.startsWith(u'.'))
+        trimmed = trimmed.mid(1);
+    qsizetype end = 0;
+    while (end < trimmed.size() && !trimmed[end].isSpace() && trimmed[end] != u',' && trimmed[end] != u'}' && trimmed[end] != u'{')
+        ++end;
+    const QString token = trimmed.left(end).toString().toLower();
+    if (token.isEmpty())
+        return Language::None;
+    if (token == u"c++" || token == u"csharp" || token == u"c#" || token == u"javascript" || token == u"typescript"
+        || token == u"golang" || token == u"rust" || token == u"kotlin" || token == u"objective-c" || token == u"objc")
+        return Language::CFamily;
+    if (token == u"python" || token == u"python3" || token == u"py3")
+        return Language::Python;
+    if (token == u"shell" || token == u"powershell" || token == u"pwsh" || token == u"ruby" || token == u"perl"
+        || token == u"make" || token == u"docker" || token == u"console")
+        return Language::Shell;
+    if (token == u"batch" || token == u"dos" || token == u"cmd")
+        return Language::Batch;
+    if (token == u"mysql" || token == u"postgres" || token == u"postgresql" || token == u"sqlite" || token == u"tsql")
+        return Language::Sql;
+    if (token == u"dockerfile" || token == u"makefile" || token == u"cmake")
+        return Language::Shell;
+    return languageFor(u"x." + token);
+}
+
 std::vector<Span> highlight(Language language, QStringView line, State& state)
 {
     switch (language) {
