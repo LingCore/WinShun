@@ -11,10 +11,9 @@ import WinShun
 // in the window's logical units, put on whole device pixels by the editor,
 // so that at 100 % one image pixel is one screen pixel.
 //
-// On a pin (GitHub #343) it is the pin grown a toolbar: no title bar, the
-// canvas exactly over the pin's picture, the toolbar's row next to it and
-// the style panel's row beyond (the band), above the picture or below it,
-// the window itself their card (CaptureEditor.pinMode).
+// On a pin (GitHub #343) this window holds ONLY the picture (+ 1 px border)
+// so its size adapts strictly to the picture; the toolbar and style/status
+// rows float in a separate non-activating window (EditPinBar.qml).
 Window {
     id: window
 
@@ -25,14 +24,10 @@ Window {
     readonly property real dpr: editor.dpr
     readonly property int margin: 12 // the toolbar's and the panel's edge to the window's
     readonly property bool pin: editor.pinMode
-    // Where the rows are: the title bar's, the toolbar's and the panel's; on
-    // a pin the band's top, the panel's row the outer one.
-    readonly property real bandY: editor.toolbarBelow ? height - editor.toolbarRow - editor.stripHeight : 0
-    readonly property real toolbarY: !pin ? titleBar.height : editor.toolbarBelow ? bandY : editor.stripHeight
-    readonly property real stripY: !pin ? height - editor.bottomHeight : editor.toolbarBelow ? bandY + editor.toolbarRow : 0
-    // The rows' width: the toolbar's; and while the style panel shows, its width and the size and zoom beside it
-    // (the number tool's panel is wider than a default window: live test 2026-10-22). A pin's window is no narrower.
-    readonly property int rowsWidth: Math.ceil(Math.max(bar.implicitWidth + (pin ? 0 : 2 * margin),
+    // The rows' width in ordinary window mode: the toolbar's; and while the style panel shows,
+    // its width and the size and zoom beside it (the number tool's panel is wider than a default
+    // window: live test 2026-10-22).
+    readonly property int rowsWidth: Math.ceil(Math.max(bar.implicitWidth + 2 * margin,
                                                         status.implicitWidth + 2 * margin,
                                                         panel.visible ? panel.implicitWidth + status.implicitWidth + 3 * margin : 0))
 
@@ -43,14 +38,22 @@ Window {
     title: pin ? "" : qsTr("编辑图片") // shown as "编辑图片 - Win顺"
     width: 1000
     height: 700
-    // A pin's window is exactly what the editor makes it (the pin's size, the band).
+    // A pin's canvas window is sized exactly to the picture (+ inset).
     minimumWidth: pin ? 0 : rowsWidth
     minimumHeight: pin ? 0 : 360
 
     Binding {
+        when: !window.pin
         target: window.editor
         property: "chromeWidth"
         value: window.rowsWidth
+    }
+
+    Binding {
+        when: window.pin
+        target: window.editor
+        property: "cropEdgeHovered"
+        value: content.nearEdge
     }
 
     onActiveChanged: if (active && editor.open) keys.forceActiveFocus()
@@ -77,27 +80,13 @@ Window {
         onCloseRequested: window.editor.close()
     }
 
-    MouseArea { // on a pin: whatever is empty beside the toolbar and the picture moves it all
-        objectName: "editPinBand"
-        enabled: window.pin
-        anchors.fill: parent
-        cursorShape: window.pin ? Qt.SizeAllCursor : Qt.ArrowCursor
-        onPressed: {
-            keys.forceActiveFocus()
-            window.editor.bandPressed()
-        }
-        onPositionChanged: window.editor.bandDragged()
-        onReleased: window.editor.bandReleased()
-        onCanceled: window.editor.bandReleased()
-    }
-
-    // ---- the toolbar: the tools, undo, the ways out ----
+    // ---- the toolbar (ordinary window mode only; pin mode uses EditPinBar.qml) ----
 
     AnnotateToolbar {
         id: bar
-        // On a pin at the band's right end, as the capture's toolbar at the selection's.
-        x: window.pin ? window.onPixel(window.width - width) : window.margin
-        y: window.onPixel(window.toolbarY + (window.editor.toolbarRow - height) / 2)
+        visible: !window.pin
+        x: window.margin
+        y: window.onPixel(titleBar.height + (window.editor.toolbarRow - height) / 2)
         z: 2
         annot: window.annotation
         editor: true
@@ -109,11 +98,10 @@ Window {
         collageable: window.editor.collageable
         ocrAvailable: window.editor.ocrAvailable
         blockRect: Qt.rect(x, y, width, height)
-        // The key list away from the picture: on a pin with the band below it, below the window.
-        opensDown: !window.pin || window.editor.toolbarBelow
-        flat: window.pin
-        popupHost: window.pin ? window.editor : null
-        pin: window.pin
+        opensDown: true
+        flat: false
+        popupHost: null
+        pin: false
         pinEditKey: window.editor.pinEditKeyText
         pinEditFinishes: window.editor.pinEditFinishes
         onAction: (which) => window.editor.act(which)
@@ -301,7 +289,7 @@ Window {
         }
     }
 
-    Item { // a word for the user (the changes given up) over the picture, not cut off by a narrow one
+    Item { // a word for the user (ordinary window mode; pin mode shows it on EditPinBar)
         id: noticeBar
 
         property string words
@@ -311,7 +299,7 @@ Window {
         z: 3
         width: Math.ceil((label.implicitWidth + 20) / 4) * 4
         height: 28
-        opacity: window.editor.notice.length > 0 ? 1 : 0
+        opacity: !window.pin && window.editor.notice.length > 0 ? 1 : 0
         visible: opacity > 0
 
         Behavior on opacity { NumberAnimation { duration: 120 } }
@@ -339,17 +327,17 @@ Window {
         }
     }
 
-    // ---- below the picture: the style panel, the size and the zoom ----
+    // ---- below the picture (ordinary window mode only) ----
 
     Item {
         id: strip
 
-        y: window.stripY
+        visible: !window.pin
+        y: window.height - window.editor.bottomHeight
         width: parent.width
         height: window.editor.stripHeight
 
         Hook { // between the picture and this row (the style's separator)
-            visible: !window.pin
             width: parent.width
             height: Theme.edge(window.dpr)
             part: Theme.separator
@@ -367,7 +355,7 @@ Window {
         }
 
         Text { // at the crop's edge, where nothing else is said
-            visible: !window.pin && !panel.visible && !smartHint.visible && (content.nearEdge || window.annotation.cropping)
+            visible: !panel.visible && !smartHint.visible && (content.nearEdge || window.annotation.cropping)
             x: window.margin
             anchors.verticalCenter: parent.verticalCenter
             text: qsTr("拖动边或角，裁剪图片")
@@ -377,14 +365,14 @@ Window {
 
         AnnotateStylePanel {
             id: panel
-            x: window.pin ? 0 : window.margin
+            x: window.margin
             y: window.onPixel((strip.height - height) / 2)
             visible: window.annotation.panelVisible
             annot: window.annotation
             dpr: window.dpr
-            direction: window.editor.toolbarBelow ? 1 : -1
-            flat: window.pin
-            tipHost: window.pin ? window.editor : null
+            direction: -1
+            flat: false
+            tipHost: null
         }
 
         Row {
@@ -444,7 +432,7 @@ Window {
         id: keys
         focus: true
         function handleKey(event) {
-            if (event.key === Qt.Key_Escape && bar.closeKeys()) { // the key list first
+            if (event.key === Qt.Key_Escape && (bar.closeKeys() || window.editor.dismissBarPopups())) { // the key list first
                 event.accepted = true
                 return
             }
@@ -464,27 +452,6 @@ Window {
         }
         Keys.onPressed: (event) => handleKey(event)
         Keys.onReleased: (event) => handleRelease(event)
-    }
-
-    // On a pin: a line between the band's rows, and one between the band and the picture (the style's separator).
-    Hook {
-        visible: window.pin
-        y: window.onPixel(window.editor.toolbarBelow ? window.stripY : window.toolbarY)
-        width: parent.width
-        height: Theme.edge(window.dpr)
-        part: Theme.separator
-        orientation: Qt.Horizontal
-        dpr: window.dpr
-    }
-    Hook {
-        visible: window.pin
-        y: window.editor.toolbarBelow ? window.onPixel(window.bandY)
-                                      : window.onPixel(window.toolbarY + window.editor.toolbarRow) - height
-        width: parent.width
-        height: Theme.edge(window.dpr)
-        part: Theme.separator
-        orientation: Qt.Horizontal
-        dpr: window.dpr
     }
 
     WindowEdge {

@@ -14,6 +14,9 @@ Row {
     // Non-empty when editing a writable local image file (#427): primary button
     // saves back to the original file; the menu offers 另存为… and 保存到截图文件夹.
     property string sourceFileName: ""
+    // In a compact floating bar (EditPinBar) the dropdown opens as its own
+    // popup window so the short bar does not clip the menu items.
+    property bool detached: false
     readonly property bool hasSource: sourceFileName.length > 0
     signal saveRequested()
     signal savePreviousRequested()
@@ -78,7 +81,7 @@ Row {
             y: arrow.height + 4
             margins: 8
             padding: 4
-            popupType: Popup.Item
+            popupType: split.detached ? Popup.Window : Popup.Item
             modal: true
             dim: false
             // Modal dismissal consumes the press, including on the arrow,

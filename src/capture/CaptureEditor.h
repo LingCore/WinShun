@@ -57,12 +57,14 @@ class CaptureEditor : public QObject {
     Q_PROPERTY(bool hangable READ hangable NOTIFY hangableChanged FINAL)
     // 加入拼图 has a button here (#802): the picture is not one lent by a plugin.
     Q_PROPERTY(bool collageable READ collageable NOTIFY openChanged FINAL)
-    // On a pin (GitHub #343) the window is the pin grown a toolbar: no
-    // title bar, the canvas exactly over the pin's picture, the toolbar's
-    // row and the style panel's row (the band) above it, or below it when
-    // the screen has no room above. Else an ordinary window with its title bar.
+    // On a pin the canvas window fits the picture's displayed size (+ inset),
+    // and a separate floating bar window (EditPinBar.qml) holds the toolbar
+    // and style/status rows above, below, or inside the top of the work area.
     Q_PROPERTY(bool pinMode READ pinMode NOTIFY layoutChanged FINAL)
     Q_PROPERTY(bool toolbarBelow READ toolbarBelow NOTIFY layoutChanged FINAL)
+    Q_PROPERTY(bool canvasActive READ canvasActive NOTIFY canvasActiveChanged FINAL)
+    Q_PROPERTY(bool barPopupsOpen READ barPopupsOpen WRITE setBarPopupsOpen NOTIFY barPopupsOpenChanged FINAL)
+    Q_PROPERTY(bool cropEdgeHovered READ cropEdgeHovered WRITE setCropEdgeHovered NOTIFY cropEdgeHoveredChanged FINAL)
     // The window's layout, logical px: what lies above the picture (the
     // title bar and the toolbar, or the band) and below it (the panel's row,
     // or the band); the toolbar's row and the panel's row.
@@ -180,6 +182,8 @@ public:
         // at a physical place.
         struct Window {
             std::function<void(QQuickWindow*)> show;
+            // Shown without taking focus from the canvas window (EditPinBar).
+            std::function<void(QQuickWindow*)> showNoActivate;
             std::function<void(QQuickWindow*, bool cloaked)> cloak;
             std::function<QRect(QQuickWindow*)> nativeRect;
             std::function<void(QQuickWindow*, QPoint topLeft)> moveTo;
@@ -198,9 +202,10 @@ public:
     static constexpr int kTitleHeight = 48;
     static constexpr int kToolbarRow = 52;
     static constexpr int kBottomHeight = 56;
-    // On a pin: the toolbar's row (the toolbar's own height) and the panel's.
+    // On a pin: the floating bar's rows and the gap between canvas and bar.
     static constexpr int kPinToolbarRow = 44;
     static constexpr int kPinStripHeight = 40;
+    static constexpr int kPinBarGap = 8;
     static constexpr int kMinWindowWidth = 640;
     static constexpr int kMinWindowHeight = 360;
     // Around a picture that fits, logical px, and the share of the work area a window may take.
@@ -219,6 +224,9 @@ public:
     // The window EditWindow.qml made; its size, scale and screen are followed.
     void attach(QQuickWindow* window);
     QQuickWindow* window() const { return m_window; }
+    // The floating toolbar window EditPinBar.qml made for pin editing.
+    void attachPinBar(QQuickWindow* bar);
+    QQuickWindow* pinBar() const { return m_pinBar; }
 
     // ---- opening ----
     // A history entry: its project, else its picture as the base of an empty
@@ -259,18 +267,20 @@ public:
     bool collageable() const { return !fromOwner(); }
     bool pinMode() const { return m_pinMode; }
     bool toolbarBelow() const { return m_pinMode && m_toolbarBelow; }
+    bool canvasActive() const { return m_window && m_window->isActive(); }
+    bool barPopupsOpen() const { return m_barPopupsOpen; }
+    void setBarPopupsOpen(bool open);
+    Q_INVOKABLE bool dismissBarPopups();
+    bool cropEdgeHovered() const { return m_cropEdgeHovered; }
+    void setCropEdgeHovered(bool hovered);
     int topHeight() const
     {
-        if (!m_pinMode)
-            return kTitleHeight + kToolbarRow;
-        return m_toolbarBelow ? 0 : kPinToolbarRow + kPinStripHeight;
+        return m_pinMode ? 0 : kTitleHeight + kToolbarRow;
     }
     int toolbarRow() const { return m_pinMode ? kPinToolbarRow : kToolbarRow; }
     int bottomHeight() const
     {
-        if (!m_pinMode)
-            return kBottomHeight;
-        return m_toolbarBelow ? kPinToolbarRow + kPinStripHeight : 0;
+        return m_pinMode ? 0 : kBottomHeight;
     }
     int stripHeight() const { return m_pinMode ? kPinStripHeight : kBottomHeight; }
     int chromeWidth() const { return m_chromeWidth; }
@@ -371,6 +381,10 @@ signals:
     void ocrAvailableChanged();
     void hangableChanged();
     void layoutChanged();
+    void canvasActiveChanged();
+    void barPopupsOpenChanged();
+    void dismissBarPopupsRequested();
+    void cropEdgeHoveredChanged();
     void keysChanged();
     void chromeWidthChanged();
     void viewChanged();
@@ -411,9 +425,10 @@ private:
     void flushMotion();
     void alignToPin();
     QScreen* targetScreen() const;
+    double pinFitZoom() const;
     // On a pin: the window's look switched while it is hidden; the canvas's
-    // place on the screen (physical); the window sized for it, true when
-    // its size changed; shown when that is settled.
+    // place on the screen (physical); both windows sized for it, true when
+    // either size changed; shown together once settled.
     void setPinMode(bool on);
     QRect pinCanvas() const;
     bool layoutPin();
@@ -426,6 +441,7 @@ private:
     PinTarget m_pin;
     OwnerTarget m_owner;
     QPointer<QQuickWindow> m_window;
+    QPointer<QQuickWindow> m_pinBar;
     bool m_open = false;
     bool m_choosingSave = false;
     bool m_ocrAvailable = false;
@@ -447,10 +463,14 @@ private:
     QRect m_viewDev;
     // On a pin
     bool m_pinMode = false;
-    std::optional<QPoint> m_bandGrab; // the pin's picture from the cursor that moves it
+    QPoint m_pinCanvasPos; // physical top-left of the whole canvas during editing
+    int m_pinBarWidth = 0; // logical width high-water mark for the floating bar during this session
+    std::optional<QPoint> m_bandGrab; // canvas top-left from the cursor while dragging
+    QPoint m_bandBarGrab; // floating bar top-left from the cursor while dragging
     bool m_bandMoved = false;
     bool m_toolbarBelow = false;
-    int m_pinCanvasX = 0; // device px in the window
+    bool m_barPopupsOpen = false;
+    bool m_cropEdgeHovered = false;
     int m_chromeWidth = 0;
     bool m_revealing = false; // shown cloaked, until laid out and drawn
     int m_revealFrames = 0;

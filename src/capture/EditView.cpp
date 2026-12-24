@@ -178,46 +178,65 @@ int logicalFor(int device, double dpr)
 
 } // namespace
 
-PinLayout pinLayout(const QRect& canvas, double dpr, int band, int chrome, const QRect& work)
+PinBarPlace placePinBar(const QRect& canvasWindow, QSize barSize, int gapDevice, const QRect& work)
+{
+    PinBarPlace out;
+    const int workBottom = work.top() + work.height();
+    const int maxBarX = std::max(work.left(), work.left() + work.width() - barSize.width());
+    const int barX = std::clamp(canvasWindow.left() + (canvasWindow.width() - barSize.width()) / 2, work.left(), maxBarX);
+    const int aboveY = canvasWindow.top() - gapDevice - barSize.height();
+    const int belowY = canvasWindow.top() + canvasWindow.height() + gapDevice;
+    int barY = aboveY;
+    if (aboveY >= work.top()) {
+        out.below = false;
+        out.inside = false;
+    } else if (belowY + barSize.height() <= workBottom) {
+        barY = belowY;
+        out.below = true;
+        out.inside = false;
+    } else {
+        barY = std::clamp(work.top() + gapDevice, work.top(), std::max(work.top(), workBottom - barSize.height()));
+        out.below = true;
+        out.inside = true;
+    }
+    out.topLeft = QPoint(barX, barY);
+    return out;
+}
+
+PinLayout pinLayout(const QRect& canvas, double dpr, int band, int chrome, int gap, const QRect& work)
 {
     if (dpr <= 0)
         dpr = 1.0;
     const int inset = pinInset(dpr);
     const int step = logicalStep(dpr);
-    // No larger than the work area: a canvas larger than that scrolls.
+    // Neither window exceeds the work area: a larger canvas scrolls inside.
     const int maxWidth = std::max(step, int(std::floor(work.width() / dpr + 1e-9)) / step * step);
     const int maxHeight = std::max(step, int(std::floor(work.height() / dpr + 1e-9)) / step * step);
     PinLayout layout;
-    layout.window = QSize(std::min(maxWidth, roundUpTo(std::max(chrome, logicalFor(canvas.width() + 2 * inset, dpr)), step)),
-        std::min(maxHeight, roundUpTo(band + logicalFor(canvas.height() + inset, dpr), step)));
-    const int width = int(std::lround(layout.window.width() * dpr));
-    const int height = int(std::lround(layout.window.height() * dpr));
-    const int bandDevice = int(std::lround(band * dpr));
-
-    // Above when the window fits there (its band within the work area, the
-    // inset may lie past it), else below when it fits there, else on the
-    // side with more room.
-    const int bottom = work.top() + work.height(); // one past it
-    const bool fitsAbove = canvas.top() - bandDevice >= work.top() && canvas.top() - bandDevice + height <= bottom + inset;
-    const bool fitsBelow = canvas.top() - inset + height <= bottom + inset;
-    layout.below = !fitsAbove && (fitsBelow || bottom - (canvas.top() + canvas.height()) > canvas.top() - work.top());
-
-    // Centred under the band, unless that takes the window past the work area's side.
-    const int shown = std::min(canvas.width(), width - 2 * inset);
-    const int lowest = work.left() - inset;
-    const int highest = std::max(lowest, work.left() + work.width() + inset - width);
-    const int left = std::clamp(canvas.left() - inset - (width - 2 * inset - shown) / 2, lowest, highest);
-    layout.canvasX = std::clamp(canvas.left() - left, inset, std::max(inset, width - inset - shown));
+    layout.window = QSize(
+        std::min(maxWidth, roundUpTo(logicalFor(canvas.width() + 2 * inset, dpr), step)),
+        std::min(maxHeight, roundUpTo(logicalFor(canvas.height() + 2 * inset, dpr), step)));
+    layout.barWindow = QSize(
+        std::min(maxWidth, roundUpTo(std::max(1, chrome), step)),
+        std::min(maxHeight, roundUpTo(std::max(1, band), step)));
+    const QSize canvasWinSize(int(std::lround(layout.window.width() * dpr)), int(std::lround(layout.window.height() * dpr)));
+    const QSize barSize(int(std::lround(layout.barWindow.width() * dpr)), int(std::lround(layout.barWindow.height() * dpr)));
+    const QRect view = pinViewport(canvasWinSize, canvas.size(), inset);
+    const WindowPlace canvasPlace = placeForPin(canvas, view.topLeft(), canvasWinSize, work.adjusted(-inset, -inset, inset, inset));
+    const PinBarPlace barPlace = placePinBar(QRect(canvasPlace.topLeft, canvasWinSize), barSize, int(std::lround(gap * dpr)), work);
+    layout.barTopLeft = barPlace.topLeft;
+    layout.below = barPlace.below;
+    layout.inside = barPlace.inside;
     return layout;
 }
 
-QRect pinViewport(QSize window, QSize shown, int bandDevice, int canvasX, bool below, int inset)
+QRect pinViewport(QSize window, QSize shown, int inset)
 {
-    const int top = below ? inset : bandDevice;
-    const int bottom = below ? window.height() - bandDevice : window.height() - inset;
-    const int width = std::clamp(shown.width(), 0, std::max(0, window.width() - 2 * inset));
-    const int height = std::clamp(shown.height(), 0, std::max(0, bottom - top));
-    return QRect(std::clamp(canvasX, inset, std::max(inset, window.width() - inset - width)), top, width, height);
+    const int availW = std::max(0, window.width() - 2 * inset);
+    const int availH = std::max(0, window.height() - 2 * inset);
+    const int width = std::clamp(shown.width(), 0, availW);
+    const int height = std::clamp(shown.height(), 0, availH);
+    return QRect(inset + (availW - width) / 2, inset + (availH - height) / 2, width, height);
 }
 
 } // namespace ws::capture::editview

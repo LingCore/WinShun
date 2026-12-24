@@ -2775,6 +2775,17 @@
     </message>
 </context>
 <context>
+    <name>EditPinBar</name>
+    <message>
+        <source>拖动边或角，裁剪图片</source>
+        <translation>Drag an edge or a corner to crop the picture</translation>
+    </message>
+    <message>
+        <source>缩放</source>
+        <translation>Zoom</translation>
+    </message>
+</context>
+<context>
     <name>EditWindow</name>
     <message>
         <source>拖动边或角，裁剪图片</source>

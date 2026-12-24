@@ -27,7 +27,7 @@ winshun_standalone(WinShunCapture "Win顺 截图与录屏")
 set(app_dir ${PROJECT_SOURCE_DIR}/src/app)
 set(own_qml)
 foreach(name IN ITEMS CaptureOverlay AnnotateToolbar AnnotateToolIcon AnnotateStylePanel AnnotateSmartHint AnnotateLayer AnnotateObjects AnnotateGuides
-                      EditWindow EditCropFrame OcrPanel OcrBubble KeyAgainHint LongCapturePanel RecordingPanel RecordingButton RecordingOptions CaptureOptions CaptureSettingsWindow CaptureSaveButton
+                      EditWindow EditPinBar EditCropFrame OcrPanel OcrBubble KeyAgainHint LongCapturePanel RecordingPanel RecordingButton RecordingOptions CaptureOptions CaptureSettingsWindow CaptureSaveButton
                       SettingsSearch CaptureKeyHints CaptureKeyList CaptureSizeBox PresenterOverlay PresenterToolbar PinGroupPrompt
                       FormulaPanel CollagePanel CaptureToolbarButtons CaptureToolbarEditor CaptureCodeMarks
                       CaptureButtonIcon CaptureFamilyButton CaptureFamilyMenu)

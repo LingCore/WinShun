@@ -2893,20 +2893,37 @@ int runEditPin(const QStringList& args)
     using namespace capture;
     const QDir out(valueAfter(args, kCaptureToolsFlag));
     QDir().mkpath(out.path());
+    QTranslator translator;
+    const bool english = args.contains(u"--english"_s);
+    const bool russian = args.contains(u"--russian"_s);
+    if (english && translator.load(u":/i18n/capture_en.qm"_s))
+        QCoreApplication::installTranslator(&translator);
+    else if (russian && translator.load(u":/i18n/capture_ru.qm"_s))
+        QCoreApplication::installTranslator(&translator);
     QQmlApplicationEngine engine;
     CaptureEditor editor;
     WindowFrame frame(true);
     CaptureEditor::Hooks hooks;
     hooks.window.show = [](QQuickWindow* window) { showOffScreen(window); };
+    hooks.window.showNoActivate = [](QQuickWindow* bar) { showOffScreen(bar); };
     hooks.window.pinMode = [&frame](QQuickWindow*, bool pin) { frame.setFixedSize(pin); };
     hooks.window.prepareMenu = [](QWindow* menu) { menu->setProperty("_q_showWithoutActivating", true); };
-    // Where the editor puts the window (physical), the window itself staying off the screen.
-    QPoint placedAt(-100000, -100000);
-    hooks.window.nativeRect = [&placedAt](QQuickWindow* window) {
+    // Where the editor puts each window (physical), both staying off the screen.
+    QPoint canvasPlacedAt(-100000, -100000);
+    QPoint barPlacedAt(-100000, -100000);
+    QQuickWindow* canvasWin = nullptr;
+    QQuickWindow* barWin = nullptr;
+    hooks.window.nativeRect = [&canvasPlacedAt, &barPlacedAt, &canvasWin](QQuickWindow* window) {
         const qreal ratio = window->devicePixelRatio();
-        return QRect(placedAt, QSize(qRound(window->width() * ratio), qRound(window->height() * ratio)));
+        const QPoint at = window == canvasWin ? canvasPlacedAt : barPlacedAt;
+        return QRect(at, QSize(qRound(window->width() * ratio), qRound(window->height() * ratio)));
     };
-    hooks.window.moveTo = [&placedAt](QQuickWindow*, QPoint topLeft) { placedAt = topLeft; };
+    hooks.window.moveTo = [&canvasPlacedAt, &barPlacedAt, &canvasWin](QQuickWindow* window, QPoint topLeft) {
+        if (window == canvasWin)
+            canvasPlacedAt = topLeft;
+        else
+            barPlacedAt = topLeft;
+    };
     QPoint cursor;
     hooks.window.cursor = [&cursor] { return cursor; };
     editor.setHooks(std::move(hooks));
@@ -2914,8 +2931,14 @@ int runEditPin(const QStringList& args)
     auto* window = qobject_cast<QQuickWindow*>(component.createWithInitialProperties({
         {u"editor"_s, QVariant::fromValue(&editor)}, {u"frame"_s, QVariant::fromValue(&frame)}}));
     if (!window) { say(component.errorString()); return 3; }
+    canvasWin = window;
     frame.setWindow(window);
     editor.attach(window);
+    QQmlComponent barComponent(&engine, u"WinShun"_s, u"EditPinBar"_s);
+    barWin = qobject_cast<QQuickWindow*>(barComponent.createWithInitialProperties({
+        {u"editor"_s, QVariant::fromValue(&editor)}}));
+    if (!barWin) { say(barComponent.errorString()); delete window; return 3; }
+    editor.attachPinBar(barWin);
     const QScreen* screen = QGuiApplication::primaryScreen();
     const qreal dpr = screen->devicePixelRatio();
     const QRect avail = screen->availableGeometry();
@@ -2941,7 +2964,6 @@ int runEditPin(const QStringList& args)
         if (annot::tools()[i].kind == annot::Kind::Rect)
             rect = static_cast<int>(i);
     }
-    // The toolbar (AnnotateToolbar): the item with the key list's rows.
     const std::function<QQuickItem*(QQuickItem*)> toolbarIn = [&](QQuickItem* item) -> QQuickItem* {
         if (item->metaObject()->indexOfProperty("keyRows") >= 0)
             return item;
@@ -2951,8 +2973,39 @@ int runEditPin(const QStringList& args)
         }
         return nullptr;
     };
+    // Offscreen grabWindow() tears down the scene graph on each unexposed grab,
+    // so multi-frame tile throttling would re-upload only the first 8 tiles.
+    const std::function<void(QQuickItem*)> unlimitCanvas = [&](QQuickItem* item) {
+        if (item->metaObject()->indexOfProperty("limited") >= 0)
+            item->setProperty("limited", false);
+        for (QQuickItem* child : item->childItems())
+            unlimitCanvas(child);
+    };
+    unlimitCanvas(window->contentItem());
+    // Composite canvas + floating bar at their exact relative positions over a neutral backdrop.
+    const auto saveComposite = [&](const QString& path) {
+        QImage canvasImg = window->grabWindow();
+        QImage barImg = barWin->grabWindow();
+        canvasImg.setDevicePixelRatio(1.0);
+        barImg.setDevicePixelRatio(1.0);
+        const QRect cRect(canvasPlacedAt, canvasImg.size());
+        const QRect bRect(barPlacedAt, barImg.size());
+        const QRect united = cRect.united(bRect).adjusted(-16, -16, 16, 16);
+        QImage composed(united.size(), QImage::Format_RGB32);
+        composed.fill(args.contains(u"--dark"_s) ? QColor(24, 26, 30) : QColor(232, 236, 242));
+        QPainter p(&composed);
+        p.drawImage(cRect.topLeft() - united.topLeft(), canvasImg);
+        p.drawImage(bRect.topLeft() - united.topLeft(), barImg);
+        p.end();
+        const bool saved = composed.save(path, "PNG");
+        say(u"%1 %2 %3x%4 (canvas %5x%6, bar %7x%8)"_s.arg(saved ? u"saved"_s : u"NOT saved"_s, path)
+                .arg(composed.width()).arg(composed.height())
+                .arg(canvasImg.width()).arg(canvasImg.height())
+                .arg(barImg.width()).arg(barImg.height()));
+        return saved;
+    };
     bool ok = true;
-    const auto shot = [&](const QString& name, const QRect& where, bool below) {
+    const auto shot = [&](const QString& name, const QRect& where, bool below, bool withTool = true, double zoomAfter = 0.0) {
         CaptureEditor::PinTarget target;
         target.image = picture(where.size());
         target.picture = where;
@@ -2964,65 +3017,98 @@ int runEditPin(const QStringList& args)
             ok = false;
             return;
         }
-        editor.model()->setTool(rect); // the panel's row with a tool's styles
+        if (withTool)
+            editor.model()->setTool(rect); // the panel's row with a tool's styles
         if (!window->isVisible())
             showOffScreen(window);
+        if (!barWin->isVisible())
+            showOffScreen(barWin);
         settle(window);
-        pump(400);
+        settle(barWin);
+        pump(300);
         settle(window, 2);
+        settle(barWin, 2);
+        if (zoomAfter > 0.0) {
+            editor.zoomTo(zoomAfter);
+            settle(window);
+            settle(barWin);
+            pump(200);
+        }
         const QRectF view = editor.viewRect();
         const qreal ratio = window->devicePixelRatio();
-        const bool exact = qAbs(view.width() * ratio - where.width()) < 0.5 && qAbs(view.height() * ratio - where.height()) < 0.5;
-        // Over the pin to the device pixel, inside the work area (its insets may lie past it).
+        const QSize expectedShown = zoomAfter > 0.0 ? editview::shownSize(where.size(), zoomAfter) : where.size();
+        const bool exact = qAbs(view.width() * ratio - expectedShown.width()) < 0.5
+            && qAbs(view.height() * ratio - expectedShown.height()) < 0.5;
         const int inset = editview::pinInset(ratio);
-        const QRect native(placedAt, QSize(qRound(window->width() * ratio), qRound(window->height() * ratio)));
-        const bool onPin = placedAt + QPoint(qRound(view.x() * ratio), qRound(view.y() * ratio)) == where.topLeft();
-        const bool inWork = work.adjusted(-inset, -inset, inset, inset).contains(native);
-        const bool placed = editor.pinMode() && editor.toolbarBelow() == below && exact && onPin && inWork;
-        say(u"edit pin %1: window %2x%3 logical at %10,%11 (work %12,%13 %14x%15), picture %4,%5 %6x%7, band %8%9"_s.arg(name)
+        const QRect canvasNative(canvasPlacedAt, QSize(qRound(window->width() * ratio), qRound(window->height() * ratio)));
+        const QRect barNative(barPlacedAt, QSize(qRound(barWin->width() * ratio), qRound(barWin->height() * ratio)));
+        const bool onPin = zoomAfter > 0.0 || (canvasPlacedAt + QPoint(qRound(view.x() * ratio), qRound(view.y() * ratio)) == where.topLeft());
+        const bool inWork = work.adjusted(-inset, -inset, inset, inset).contains(canvasNative) && work.contains(barNative);
+        const bool canvasFits = canvasNative.width() <= expectedShown.width() + 2 * inset + 4
+            && canvasNative.height() <= expectedShown.height() + 2 * inset + 4;
+        const bool barClear = !barNative.intersects(canvasNative);
+        const bool placed = editor.pinMode() && editor.toolbarBelow() == below && exact && onPin && inWork && canvasFits && barClear;
+        say(u"edit pin %1: canvas %2x%3 at %10,%11, bar %16x%17 at %18,%19 (work %12,%13 %14x%15), picture %4,%5 %6x%7, bar %8%9"_s.arg(name)
                 .arg(window->width()).arg(window->height()).arg(view.x()).arg(view.y()).arg(view.width()).arg(view.height())
                 .arg(editor.toolbarBelow() ? u"below"_s : u"above"_s, placed ? QString() : u" (not as expected)"_s)
-                .arg(native.x()).arg(native.y()).arg(work.x()).arg(work.y()).arg(work.width()).arg(work.height()));
-        const QQuickItem* toolbar = toolbarIn(window->contentItem());
+                .arg(canvasNative.x()).arg(canvasNative.y()).arg(work.x()).arg(work.y()).arg(work.width()).arg(work.height())
+                .arg(barWin->width()).arg(barWin->height()).arg(barNative.x()).arg(barNative.y()));
+        const QQuickItem* toolbar = toolbarIn(barWin->contentItem());
         QVariant rowsValue = toolbar ? toolbar->property("keyRows") : QVariant();
         if (rowsValue.metaType() == QMetaType::fromType<QJSValue>())
             rowsValue = rowsValue.value<QJSValue>().toVariant();
         const QStringList keyRows = rowsValue.toStringList();
-        const bool pinKeys = keyRows.contains(u"完成：贴图换成改好的图"_s) && keyRows.contains(editor.pinEditKeyText())
+        const bool pinKeys = english || russian || (keyRows.contains(u"完成：贴图换成改好的图"_s) && keyRows.contains(editor.pinEditKeyText())
             && keyRows.contains(editor.pinEditFinishes() ? u"贴图的编辑键：再按一次也是完成"_s
-                                                         : u"贴图的编辑键：在这里和截图时一样选工具，完成按 Enter"_s);
+                                                         : u"贴图的编辑键：在这里和截图时一样选工具，完成按 Enter"_s));
         say(u"edit pin %1: key list %2 (%3 strings, the pin's 编辑 key %4)"_s.arg(name, pinKeys ? u"in its pin form"_s : u"NOT in its pin form"_s)
                 .arg(keyRows.size()).arg(editor.pinEditKeyText()));
-        ok = saveGrab(window, out.filePath(name + u".png"_s)) && placed && pinKeys && ok;
-        // The band beside the toolbar and the panel, with a tool on: how much of it there is to take hold of, and a drag there.
-        const QQuickItem* band = visualItem(window->contentItem(), u"editPinBand"_s);
+        ok = saveComposite(out.filePath(name + u".png"_s)) && placed && pinKeys && ok;
+        // Drag the grip / blank space on EditPinBar: both canvas and bar move together.
+        const QQuickItem* band = visualItem(barWin->contentItem(), u"editPinBand"_s);
         const auto send = [&](QEvent::Type type, QPointF at, Qt::MouseButton button, Qt::MouseButtons buttons) {
-            QMouseEvent event(type, at, window->mapToGlobal(at), button, buttons, Qt::NoModifier);
-            QCoreApplication::sendEvent(window, &event);
+            QMouseEvent event(type, at, barWin->mapToGlobal(at), button, buttons, Qt::NoModifier);
+            QCoreApplication::sendEvent(barWin, &event);
         };
         int free = 0;
         const double rowY = band ? (editor.toolbarBelow() ? band->height() - 20 : 20) : 0; // the panel's row
-        for (double x = 4; band && x < window->width() - 4; x += 8) {
-            const QPoint before = placedAt;
+        for (double x = 4; band && x < barWin->width() - 4; x += 8) {
+            const QPoint beforeCanvas = canvasPlacedAt;
+            const QPoint beforeBar = barPlacedAt;
             send(QEvent::MouseButtonPress, QPointF(x, rowY), Qt::LeftButton, Qt::LeftButton);
             cursor += QPoint(3, 0);
             send(QEvent::MouseMove, QPointF(x + 2, rowY), Qt::NoButton, Qt::LeftButton);
-            const bool moved = placedAt == before + QPoint(3, 0);
+            const bool moved = canvasPlacedAt == beforeCanvas + QPoint(3, 0) && barPlacedAt == beforeBar + QPoint(3, 0);
             cursor -= QPoint(3, 0);
             send(QEvent::MouseMove, QPointF(x + 1, rowY), Qt::NoButton, Qt::LeftButton);
             send(QEvent::MouseButtonRelease, QPointF(x + 1, rowY), Qt::LeftButton, Qt::NoButton);
             if (moved)
                 free += 8;
         }
-        say(u"%1: edit pin %2: %3 logical px of the panel's row to move it by"_s.arg(free >= 40 ? u"PASS"_s : u"FAIL"_s, name).arg(free));
-        ok = free >= 40 && ok;
+        // Also verify the left drag grip on the toolbar row moves both windows.
+        const double gripY = editor.toolbarBelow() ? 22 : barWin->height() - 22;
+        const QPoint gripBeforeC = canvasPlacedAt;
+        const QPoint gripBeforeB = barPlacedAt;
+        send(QEvent::MouseButtonPress, QPointF(10, gripY), Qt::LeftButton, Qt::LeftButton);
+        cursor += QPoint(5, 4);
+        send(QEvent::MouseMove, QPointF(15, gripY + 4), Qt::NoButton, Qt::LeftButton);
+        const bool gripMoved = canvasPlacedAt == gripBeforeC + QPoint(5, 4) && barPlacedAt == gripBeforeB + QPoint(5, 4);
+        cursor -= QPoint(5, 4);
+        send(QEvent::MouseMove, QPointF(10, gripY), Qt::NoButton, Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, QPointF(10, gripY), Qt::LeftButton, Qt::NoButton);
+        say(u"%1: edit pin %2: %3 logical px of the panel's row + grip %4"_s
+                .arg(free >= 40 && gripMoved ? u"PASS"_s : u"FAIL"_s, name).arg(free)
+                .arg(gripMoved ? u"ok"_s : u"FAILED"_s));
+        ok = free >= 40 && gripMoved && ok;
         editor.close();
     };
     shot(u"edit-pin"_s, QRect(work.left() + work.width() / 4, work.top() + work.height() / 3, 1200, 560), false);
     shot(u"edit-pin-below"_s, QRect(work.left() + work.width() / 4, work.top() + 8, 900, 420), true);
     shot(u"edit-pin-narrow"_s, QRect(work.left() + work.width() / 4, work.top() + work.height() / 3, 300, 200), false);
     shot(u"edit-pin-edge"_s, QRect(work.left() + 8, work.top() + work.height() / 3, 300, 200), false);
+    shot(u"edit-pin-zoomed"_s, QRect(work.left() + work.width() / 4, work.top() + work.height() / 3, 300, 200), false, false, 2.0);
     say(u"edit pin: %1"_s.arg(ok ? u"passed"_s : u"failed"_s));
+    delete barWin;
     return finish(window, ok);
 }
 

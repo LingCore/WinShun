@@ -91,33 +91,47 @@ struct WindowPlace {
 };
 WindowPlace placeForPin(const QRect& picture, QPoint imageInWindow, QSize window, const QRect& work);
 
-// ---- the editing window on a pin (GitHub #343): the pin grows a toolbar ----
+// ---- the editing window on a pin: canvas fits the picture, floating bar beside it ----
 
 // The device px between the canvas and the window's edge where they meet
 // (Theme.edge's width): DWM's border lies there, not on the picture.
 int pinInset(double dpr);
 
-// The window that is the pin with a toolbar: the canvas exactly over the
-// pin's picture at the pin's zoom, the band of the toolbar's row (next to
-// the canvas) and the style panel's row (beyond it) above the canvas, or
-// below it when the work area has no room above; as wide as the canvas or
-// the band, whichever is wider, nothing else round it. `canvas`: the whole
-// canvas on the screen at the pin's zoom (physical, virtual desktop: its top
-// left is where the window must put it); `band`, `chrome`: the band's height
-// and the width its rows need (logical px); `work`: the monitor's work area.
+// The two windows of a pin being edited:
+// 1) The canvas window fits the picture's displayed size (+ inset on each
+//    side, clamped to `work`, rounded up to whole device px at `dpr`) so
+//    narrow or small pins are never stretched out by the toolbar.
+// 2) The floating bar window (`barWindow`, placed at `barTopLeft` in
+//    physical virtual-desktop px) holds the toolbar row and style/status row
+//    (`band` logical px tall, `chrome` logical px wide), placed above the
+//    canvas with `gap` logical px between them, else below, else floating
+//    inside the top of `work` when the canvas fills the screen height.
 struct PinLayout {
-    // Logical px, at Windows' scales a whole number of device px each way:
-    // the band then lies on whole device px.
+    // Canvas window logical size (whole device px at Windows' scales).
     QSize window;
-    // The canvas's left in the window (device px): centred under a wider
-    // band, moved so that the window stays in `work`.
-    int canvasX = 0;
-    bool below = false; // the band under the canvas
+    // Floating bar window logical size (whole device px at Windows' scales).
+    QSize barWindow;
+    // Floating bar physical top-left on the virtual desktop.
+    QPoint barTopLeft;
+    // True when the bar lies below the canvas (or inside the top edge so
+    // menus/key list open downward).
+    bool below = false;
+    // True when neither above nor below fits outside the canvas.
+    bool inside = false;
 };
-PinLayout pinLayout(const QRect& canvas, double dpr, int band, int chrome, const QRect& work);
-// The canvas's part of such a window (device px, window coordinates):
-// `window` its size, `shown` the canvas's size at the zoom now,
-// `bandDevice` the band's height; never past the window's insets.
-QRect pinViewport(QSize window, QSize shown, int bandDevice, int canvasX, bool below, int inset);
+PinLayout pinLayout(const QRect& canvas, double dpr, int band, int chrome, int gap, const QRect& work);
+// Where the floating bar sits relative to an already-placed canvas window
+// (`canvasWindow`, physical), with `barSize` (physical), `gapDevice`
+// (physical), inside `work` (physical).
+struct PinBarPlace {
+    QPoint topLeft;
+    bool below = false;
+    bool inside = false;
+};
+PinBarPlace placePinBar(const QRect& canvasWindow, QSize barSize, int gapDevice, const QRect& work);
+// The canvas's part of a pin canvas window (device px, window coordinates):
+// `window` its size, `shown` the canvas's size at the zoom now, `inset` on
+// each edge; centred within any 1-pixel rounding slack.
+QRect pinViewport(QSize window, QSize shown, int inset);
 
 } // namespace ws::capture::editview

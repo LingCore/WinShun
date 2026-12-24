@@ -243,6 +243,8 @@ private:
     std::unique_ptr<LineHost> m_line;
     std::unique_ptr<WindowFrame> m_editFrame;
     QPointer<QQuickWindow> m_editWindow;
+    std::unique_ptr<WindowFrame> m_pinBarFrame;
+    QPointer<QQuickWindow> m_pinBarWindow;
     std::unique_ptr<capture::CaptureOcr> m_captureOcr;
     int m_quickOcrTicket = 0; // the latest quick OCR request
     int m_translateTicket = 0; // the latest translateInPlace: an older one's answers are dropped

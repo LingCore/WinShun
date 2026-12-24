@@ -610,6 +610,30 @@ private slots:
         QVERIFY(::GetWindowRect(reinterpret_cast<HWND>(window.winId()), &rect));
         QCOMPARE(QSize(rect.right - rect.left, rect.bottom - rect.top), (QSizeF(normal.size()) * window.devicePixelRatio()).toSize());
     }
+
+    // A fixed-size frameless window with no minimum (such as a small pin's
+    // editing canvas) must be able to shrink below SM_CXMINTRACK (~136 px).
+    void fixedSizeWindowAllowsTinyWidth()
+    {
+        QQuickWindow window;
+        window.setFlags(Qt::Window | Qt::FramelessWindowHint);
+        window.setMinimumSize(QSize(0, 0));
+        window.resize(42, 32);
+        window.create();
+        WindowFrame frame(true);
+        frame.setFixedSize(true);
+        frame.setWindow(&window);
+        win::styleFramelessWindow(&window, false);
+        window.setPosition(-10000, -10000);
+        window.show();
+        QTest::qWait(80);
+        RECT rect {};
+        QVERIFY(::GetWindowRect(reinterpret_cast<HWND>(window.winId()), &rect));
+        const qreal dpr = window.devicePixelRatio();
+        QCOMPARE(rect.right - rect.left, qRound(42 * dpr));
+        QCOMPARE(rect.bottom - rect.top, qRound(32 * dpr));
+        window.hide();
+    }
     void endToEndPythonPluginDrivesHostUi()
     {
         const QString python = QStandardPaths::findExecutable(u"python"_s);

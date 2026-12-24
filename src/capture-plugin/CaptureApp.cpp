@@ -393,7 +393,7 @@ CaptureApp::CaptureApp(Protocol& protocol, QString appDir, QString dataDir, QObj
     connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, [this] {
         const bool dark = isDarkMode();
         win::setMenuTheme(dark);
-        for (QQuickWindow* window : {m_editWindow.data(), m_ocrWindow.data(), m_formulaWindow.data(), m_bubbleWindow.data(),
+        for (QQuickWindow* window : {m_editWindow.data(), m_pinBarWindow.data(), m_ocrWindow.data(), m_formulaWindow.data(), m_bubbleWindow.data(),
                  m_settingsWindow.data(), m_collageWindow.data()}) {
             if (window)
                 win::setDarkFrame(window, dark);
@@ -408,6 +408,12 @@ CaptureApp::~CaptureApp()
     m_clicks.reset();
     m_capture.reset(); // its overlays, before the QML engine they were made with
     m_pins.reset();
+    if (m_pinBarWindow) {
+        if (m_editor)
+            QObject::disconnect(m_pinBarWindow.data(), nullptr, m_editor.get(), nullptr);
+        delete m_pinBarWindow.data();
+    }
+    m_pinBarFrame.reset();
     if (m_editWindow) {
         if (m_editor) // its destruction hides it: the controller must not answer that
             QObject::disconnect(m_editWindow.data(), nullptr, m_editor.get(), nullptr);
@@ -466,7 +472,7 @@ void CaptureApp::requested(const QJsonValue& id, const QString& method, const QJ
         QJsonArray items;
         if (text == u"__selftest") { // whether each window's QML loads on this Win顺's Qt (made hidden, then let go of)
             ensureUiFonts();
-            for (const QString& type : {u"CaptureOverlay"_s, u"EditWindow"_s, u"OcrPanel"_s, u"FormulaPanel"_s, u"OcrBubble"_s, u"CaptureSettingsWindow"_s, u"LongCapturePanel"_s, u"RecordingPanel"_s,
+            for (const QString& type : {u"CaptureOverlay"_s, u"EditWindow"_s, u"EditPinBar"_s, u"OcrPanel"_s, u"FormulaPanel"_s, u"OcrBubble"_s, u"CaptureSettingsWindow"_s, u"LongCapturePanel"_s, u"RecordingPanel"_s,
                      u"PresenterOverlay"_s, u"PresenterToolbar"_s, u"PinGroupPrompt"_s}) {
                 QQmlComponent component(&m_qml, u"WinShun"_s, type);
                 const QString problem = component.isError() ? component.errorString().trimmed() : QString();
@@ -2891,6 +2897,12 @@ capture::CaptureEditor* CaptureApp::editor()
         win::bringToFront(window);
         window->requestActivate();
     };
+    hooks.window.showNoActivate = [](QQuickWindow* bar) {
+        bar->setProperty("_q_showWithoutActivating", true);
+        bar->show();
+        const auto hwnd = reinterpret_cast<HWND>(bar->winId());
+        ::SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    };
     hooks.window.cloak = [](QQuickWindow* window, bool cloaked) { win::setCloaked(window, cloaked); };
     hooks.window.nativeRect = [](QQuickWindow* window) { return clientRectOf(window); };
     hooks.window.moveTo = [](QQuickWindow* window, QPoint topLeft) { moveClientTo(window, topLeft); };
@@ -2939,6 +2951,30 @@ capture::CaptureEditor* CaptureApp::editor()
     m_editFrame->setWindow(window);
     editor->attach(window);
     m_editWindow = window;
+
+    // Floating toolbar/style bar window for editing a pin in place: owned by
+    // the canvas window so it always stays above it without stealing focus.
+    QQmlComponent barComponent(&m_qml, u"WinShun"_s, u"EditPinBar"_s);
+    QObject* barObject = barComponent.createWithInitialProperties({
+        {u"editor"_s, QVariant::fromValue(editor.get())},
+    });
+    if (auto* barWindow = qobject_cast<QQuickWindow*>(barObject)) {
+        barWindow->setTransientParent(window);
+        prepareWindow(barWindow, false);
+        m_pinBarFrame = std::make_unique<WindowFrame>(false);
+        m_pinBarFrame->setWindow(barWindow);
+        m_pinBarFrame->setNoActivate(true);
+        const auto barHwnd = reinterpret_cast<HWND>(barWindow->winId());
+        const LONG_PTR exStyle = ::GetWindowLongPtrW(barHwnd, GWL_EXSTYLE);
+        ::SetWindowLongPtrW(barHwnd, GWL_EXSTYLE, exStyle | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+        ::SetWindowPos(barHwnd, HWND_TOPMOST, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        editor->attachPinBar(barWindow);
+        m_pinBarWindow = barWindow;
+    } else {
+        qWarning().noquote() << "Screen capture: no pin editing toolbar:" << barComponent.errorString();
+        delete barObject;
+    }
     editor->setKeepTool(m_settings.options().keepTool);
     editor->setKeys(m_settings.options().keys);
     editor->setSaveDirect(!m_settings.options().saveFolder.isEmpty());

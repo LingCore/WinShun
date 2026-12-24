@@ -149,8 +149,34 @@ void CaptureEditor::attach(QQuickWindow* window)
     connect(window, &QWindow::activeChanged, this, [this, window] {
         if (!window->isActive())
             spaceHeld(false);
+        emit canvasActiveChanged();
     });
     updateScale();
+}
+
+void CaptureEditor::attachPinBar(QQuickWindow* bar)
+{
+    m_pinBar = bar;
+}
+
+void CaptureEditor::setBarPopupsOpen(bool open)
+{
+    if (std::exchange(m_barPopupsOpen, open) != open)
+        emit barPopupsOpenChanged();
+}
+
+bool CaptureEditor::dismissBarPopups()
+{
+    if (!m_barPopupsOpen)
+        return false;
+    emit dismissBarPopupsRequested();
+    return true;
+}
+
+void CaptureEditor::setCropEdgeHovered(bool hovered)
+{
+    if (std::exchange(m_cropEdgeHovered, hovered) != hovered)
+        emit cropEdgeHoveredChanged();
 }
 
 bool CaptureEditor::eventFilter(QObject* watched, QEvent* event)
@@ -301,17 +327,15 @@ void CaptureEditor::setMetrics(QSize windowLogical, qreal dpr)
 void CaptureEditor::relayout()
 {
     if (m_pinMode) {
-        // The canvas's own size within the window (what the band and the
-        // insets leave), at the place the layout gave it: nothing round it.
+        // The canvas window holds ONLY the picture (+ inset on each edge).
         const QSize window(int(std::lround(m_windowLogical.width() * m_bufferX)),
             int(std::lround(m_windowLogical.height() * m_bufferY)));
-        const int band = int(std::lround((kPinToolbarRow + kPinStripHeight) * m_bufferY));
         const int inset = editview::pinInset(m_dpr);
         const QSize canvas = m_model.document().canvas;
         if (m_open && m_fit)
-            m_zoom = editview::fitZoom(canvas, editview::pinViewport(window, window, band, m_pinCanvasX, m_toolbarBelow, inset).size());
+            m_zoom = editview::fitZoom(canvas, editview::pinViewport(window, window, inset).size());
         const QSize shown = m_open ? editview::shownSize(canvas, editview::clampZoom(m_zoom)) : window;
-        m_viewDev = editview::pinViewport(window, shown, band, m_pinCanvasX, m_toolbarBelow, inset);
+        m_viewDev = editview::pinViewport(window, shown, inset);
         m_viewport = QRectF(m_viewDev.x() / m_bufferX, m_viewDev.y() / m_bufferY, m_viewDev.width() / m_bufferX,
             m_viewDev.height() / m_bufferY);
     } else {
@@ -393,10 +417,10 @@ void CaptureEditor::setChromeWidth(int width)
         return;
     m_chromeWidth = width;
     emit chromeWidthChanged();
-    // Wider rows (a tool's panel) widen a pin's window at once; narrower
-    // ones wait for the next time, so it does not jump from tool to tool.
-    // While it is still cloaked, revealFrame() lays it out.
-    if (m_open && m_pinMode && !m_revealing && m_window && width > m_window->width()) {
+    // Wider rows (a tool's panel) widen the floating bar at once without
+    // touching the canvas window; narrower ones wait for the next open so
+    // the toolbar buttons do not jump from tool to tool.
+    if (m_open && m_pinMode && !m_revealing && width > m_pinBarWidth) {
         QMetaObject::invokeMethod(this, [this] {
             if (layoutPin())
                 alignToPin();
@@ -543,14 +567,28 @@ bool CaptureEditor::openOwned(const QImage& picture, const QByteArray& projectBy
 // (where the launcher or the clipboard window was).
 QScreen* CaptureEditor::targetScreen() const
 {
-    if (m_origin == editview::Origin::Pin && !m_pin.picture.isEmpty()) {
-        for (QScreen* screen : QGuiApplication::screens()) {
-            if (physical(screen->geometry(), screen->devicePixelRatio()).contains(m_pin.picture.center()))
-                return screen;
+    if (m_origin == editview::Origin::Pin) {
+        const QRect probe = m_open ? pinCanvas() : m_pin.picture;
+        if (!probe.isEmpty()) {
+            for (QScreen* screen : QGuiApplication::screens()) {
+                if (physical(screen->geometry(), screen->devicePixelRatio()).contains(probe.center()))
+                    return screen;
+            }
         }
     }
     QScreen* screen = QGuiApplication::screenAt(QCursor::pos());
     return screen ? screen : QGuiApplication::primaryScreen();
+}
+
+double CaptureEditor::pinFitZoom() const
+{
+    const QScreen* screen = targetScreen();
+    const qreal dpr = screen ? screen->devicePixelRatio() : m_dpr;
+    const int inset = editview::pinInset(dpr);
+    const QSize avail = screen
+        ? physical(screen->availableGeometry(), dpr).size() - QSize(2 * inset, 2 * inset)
+        : m_viewDev.size();
+    return editview::fitZoom(m_model.document().canvas, avail.expandedTo(QSize(1, 1)));
 }
 
 bool CaptureEditor::begin(annot::Project project, Origin origin)
@@ -586,6 +624,12 @@ bool CaptureEditor::begin(annot::Project project, Origin origin)
     m_open = true;
     m_zoom = origin == Origin::Pin && m_pin.zoom > 0 ? m_pin.zoom : 1.0;
     m_fit = origin != Origin::Pin; // a pin keeps its zoom
+    if (origin == Origin::Pin) {
+        const QRect crop = m_model.cropRect();
+        m_pinCanvasPos = m_pin.picture.topLeft()
+            - QPoint(int(std::lround(crop.x() * m_zoom)), int(std::lround(crop.y() * m_zoom)));
+        m_pinBarWidth = 0;
+    }
     m_originDev = QPoint(0, 0);
     m_pressed = m_panning = m_space = false;
     m_wheelZoom = 0;
@@ -612,12 +656,14 @@ void CaptureEditor::present()
         return;
     }
     if (m_pinMode) {
-        // Sized for the canvas and put over the pin while cloaked; shown, and
-        // the pin hidden, once QML has laid out its rows (revealFrame).
+        // Canvas window sized to the picture and floating bar placed beside it
+        // while cloaked; both uncloaked together once laid out (revealFrame).
         layoutPin();
         const bool cloaked = static_cast<bool>(m_hooks.window.cloak);
         if (cloaked) {
             m_hooks.window.cloak(m_window, true);
+            if (m_pinBar)
+                m_hooks.window.cloak(m_pinBar, true);
             m_revealing = true;
             m_revealFrames = 0;
             disconnect(m_revealConnection);
@@ -627,6 +673,12 @@ void CaptureEditor::present()
         }
         if (m_hooks.window.show)
             m_hooks.window.show(m_window);
+        if (m_pinBar) {
+            if (m_hooks.window.showNoActivate)
+                m_hooks.window.showNoActivate(m_pinBar);
+            else
+                m_pinBar->show();
+        }
         alignToPin();
         if (!cloaked && m_pin.setShown)
             m_pin.setShown(false); // the canvas takes its place
@@ -685,7 +737,7 @@ void CaptureEditor::settle()
     logView("settled");
 }
 
-// The canvas where the pin's picture was, when the work area has room.
+// The canvas where the pin's picture was, and the floating bar beside it.
 void CaptureEditor::alignToPin()
 {
     if (!m_pinMode || !m_open || !m_window || !m_hooks.window.nativeRect || !m_hooks.window.moveTo)
@@ -694,12 +746,28 @@ void CaptureEditor::alignToPin()
     const QRect native = m_hooks.window.nativeRect(m_window);
     if (native.isEmpty() || !screen)
         return;
+    const qreal dpr = screen->devicePixelRatio();
     // The window's insets may lie past the work area, as the pin's border does.
-    const int inset = editview::pinInset(screen->devicePixelRatio());
-    const QRect work = physical(screen->availableGeometry(), screen->devicePixelRatio()).adjusted(-inset, -inset, inset, inset);
+    const int inset = editview::pinInset(dpr);
+    const QRect physWork = physical(screen->availableGeometry(), dpr);
+    const QRect work = physWork.adjusted(-inset, -inset, inset, inset);
     const editview::WindowPlace place = editview::placeForPin(pinCanvas(), imageInWindow(), native.size(), work);
     if (place.topLeft != native.topLeft())
         m_hooks.window.moveTo(m_window, place.topLeft);
+    if (m_pinBar) {
+        const QRect barNative = m_hooks.window.nativeRect(m_pinBar);
+        const QSize barSize = barNative.isEmpty()
+            ? QSize(int(std::lround(m_pinBar->width() * dpr)), int(std::lround(m_pinBar->height() * dpr)))
+            : barNative.size();
+        const editview::PinBarPlace barPlace = editview::placePinBar(
+            QRect(place.topLeft, native.size()), barSize, int(std::lround(kPinBarGap * dpr)), physWork);
+        if (barPlace.below != m_toolbarBelow) {
+            m_toolbarBelow = barPlace.below;
+            emit layoutChanged();
+        }
+        if (barNative.isEmpty() || barPlace.topLeft != barNative.topLeft())
+            m_hooks.window.moveTo(m_pinBar, barPlace.topLeft);
+    }
 }
 
 // ---- on a pin (GitHub #343) ---------------------------------------------------------------------
@@ -711,6 +779,8 @@ void CaptureEditor::setPinMode(bool on)
     // Its styles change only while it is hidden (the taskbar follows then).
     if (m_window && m_window->isVisible())
         m_window->hide();
+    if (!on && m_pinBar && m_pinBar->isVisible())
+        m_pinBar->hide();
     m_pinMode = on;
     m_toolbarBelow = false;
     if (m_window && m_hooks.window.pinMode)
@@ -718,13 +788,10 @@ void CaptureEditor::setPinMode(bool on)
     emit layoutChanged();
 }
 
-// The whole canvas on the screen at the pin's zoom (physical): the crop of
-// the base, what the pin showed, lies where the pin's picture is.
+// The whole canvas on the screen at the current zoom (physical).
 QRect CaptureEditor::pinCanvas() const
 {
-    const QRect crop = m_model.cropRect();
-    const QPoint cropOffset(int(std::lround(crop.x() * m_zoom)), int(std::lround(crop.y() * m_zoom)));
-    return QRect(m_pin.picture.topLeft() - cropOffset, editview::shownSize(m_model.document().canvas, m_zoom));
+    return QRect(m_pinCanvasPos, editview::shownSize(m_model.document().canvas, m_zoom));
 }
 
 bool CaptureEditor::layoutPin()
@@ -733,25 +800,33 @@ bool CaptureEditor::layoutPin()
         return false;
     QScreen* screen = targetScreen();
     const qreal dpr = screen->devicePixelRatio();
+    m_pinBarWidth = std::max(m_pinBarWidth, m_chromeWidth);
     const editview::PinLayout layout = editview::pinLayout(pinCanvas(), dpr, kPinToolbarRow + kPinStripHeight,
-        m_chromeWidth, physical(screen->availableGeometry(), dpr));
-    m_pinCanvasX = layout.canvasX;
+        m_pinBarWidth, kPinBarGap, physical(screen->availableGeometry(), dpr));
     if (layout.below != m_toolbarBelow) {
         m_toolbarBelow = layout.below;
         emit layoutChanged();
     }
     if (m_window->screen() != screen)
         m_window->setScreen(screen);
-    const bool resized = m_window->size() != layout.window;
+    bool resized = m_window->size() != layout.window;
     if (resized)
         m_window->resize(layout.window);
     m_wantedSize = layout.window;
+    if (m_pinBar) {
+        if (m_pinBar->screen() != screen)
+            m_pinBar->setScreen(screen);
+        if (m_pinBar->size() != layout.barWindow) {
+            m_pinBar->resize(layout.barWindow);
+            resized = true;
+        }
+    }
     setMetrics(layout.window, m_window->isVisible() ? m_window->devicePixelRatio() : dpr);
     return resized;
 }
 
 // A frame of the cloaked window drawn: once QML's rows have their width and
-// the window did not have to change for it, it is shown and the pin goes.
+// neither window had to change for it, both are shown and the pin goes.
 void CaptureEditor::revealFrame()
 {
     if (!m_revealing)
@@ -760,6 +835,8 @@ void CaptureEditor::revealFrame()
         alignToPin();
         if (m_window)
             m_window->update();
+        if (m_pinBar)
+            m_pinBar->update();
         return;
     }
     alignToPin();
@@ -777,6 +854,8 @@ void CaptureEditor::reveal()
         return;
     if (m_window && m_hooks.window.cloak)
         m_hooks.window.cloak(m_window, false);
+    if (m_pinBar && m_hooks.window.cloak)
+        m_hooks.window.cloak(m_pinBar, false);
     if (m_pin.setShown)
         m_pin.setShown(false); // the canvas takes its place
 }
@@ -794,11 +873,17 @@ QRect CaptureEditor::canvasOnScreen() const
 
 void CaptureEditor::bandPressed()
 {
-    const QRect at = canvasOnScreen(); // where it is now: with no room it is not where the pin was
-    if (!m_open || !m_pinMode || m_revealing || at.isEmpty() || !m_hooks.window.cursor)
+    if (!m_open || !m_pinMode || m_revealing || !m_window || !m_hooks.window.nativeRect || !m_hooks.window.cursor)
         return;
-    m_pin.picture.moveTopLeft(at.topLeft());
-    m_bandGrab = at.topLeft() - m_hooks.window.cursor();
+    const QRect native = m_hooks.window.nativeRect(m_window);
+    if (native.isEmpty())
+        return;
+    const QPoint cursor = m_hooks.window.cursor();
+    // Anchor to where the canvas actually sits on screen right now.
+    m_pinCanvasPos = native.topLeft() + imageInWindow();
+    m_bandGrab = m_pinCanvasPos - cursor;
+    if (m_pinBar)
+        m_bandBarGrab = m_hooks.window.nativeRect(m_pinBar).topLeft() - cursor;
     m_bandMoved = false;
 }
 
@@ -806,24 +891,30 @@ void CaptureEditor::bandDragged()
 {
     if (!m_bandGrab || !m_hooks.window.moveTo)
         return;
-    const QPoint to = m_hooks.window.cursor() + *m_bandGrab;
-    if (to == m_pin.picture.topLeft())
+    const QPoint cursor = m_hooks.window.cursor();
+    const QPoint to = cursor + *m_bandGrab;
+    if (to == m_pinCanvasPos)
         return;
     m_bandMoved = true;
-    m_pin.picture.moveTopLeft(to);
-    m_hooks.window.moveTo(m_window, pinCanvas().topLeft() - imageInWindow());
+    m_pinCanvasPos = to;
+    m_hooks.window.moveTo(m_window, m_pinCanvasPos - imageInWindow());
+    if (m_pinBar)
+        m_hooks.window.moveTo(m_pinBar, cursor + m_bandBarGrab);
 }
 
-// Laid out for where it is now (the band on the side with room, another
-// monitor's scale) and inside the work area; the pin where that leaves it.
+// Laid out for where it is now (the bar flips if needed, another monitor's
+// scale) and inside the work area; the pin follows where the canvas landed.
 void CaptureEditor::bandReleased()
 {
     if (!std::exchange(m_bandGrab, std::nullopt) || !m_bandMoved)
         return;
     layoutPin();
     alignToPin();
-    if (const QRect at = canvasOnScreen(); !at.isEmpty())
+    if (const QRect at = canvasOnScreen(); !at.isEmpty()) {
         m_pin.picture.moveTopLeft(at.topLeft());
+        const QRect crop = m_model.cropRect();
+        m_pinCanvasPos = at.topLeft() - QPoint(int(std::lround(crop.x() * m_zoom)), int(std::lround(crop.y() * m_zoom)));
+    }
     if (m_pin.moveTo && m_pin.alive && m_pin.alive())
         m_pin.moveTo(m_pin.picture.topLeft());
 }
@@ -1063,6 +1154,33 @@ void CaptureEditor::zoomTo(double zoom, std::optional<QPoint> anchor)
     if (std::abs(zoom - m_zoom) < 1e-9 && !m_fit)
         return;
     const QPoint about = anchor.value_or(QPoint(m_viewDev.width() / 2, m_viewDev.height() / 2));
+    if (m_pinMode && m_window) {
+        const double oldZoom = m_zoom;
+        const QPoint oldOrigin = m_originDev;
+        const QRect oldView = m_viewDev;
+        const QRect oldWin = m_hooks.window.nativeRect ? m_hooks.window.nativeRect(m_window) : QRect();
+        const QPointF imagePoint((about.x() - oldOrigin.x()) / oldZoom, (about.y() - oldOrigin.y()) / oldZoom);
+        const QPoint screenAnchor = !oldWin.isEmpty()
+            ? oldWin.topLeft() + oldView.topLeft() + about
+            : m_pinCanvasPos + QPoint(int(std::lround(imagePoint.x() * oldZoom)), int(std::lround(imagePoint.y() * oldZoom)));
+        m_zoom = zoom;
+        m_fit = false;
+        m_pinCanvasPos = QPoint(int(std::lround(screenAnchor.x() - imagePoint.x() * m_zoom)),
+            int(std::lround(screenAnchor.y() - imagePoint.y() * m_zoom)));
+        viewMoved();
+        layoutPin();
+        alignToPin();
+        const QRect newWin = m_hooks.window.nativeRect ? m_hooks.window.nativeRect(m_window) : QRect();
+        if (!newWin.isEmpty()) {
+            const QPoint newAbout = screenAnchor - newWin.topLeft() - m_viewDev.topLeft();
+            const QPoint desired(int(std::lround(newAbout.x() - imagePoint.x() * m_zoom)),
+                int(std::lround(newAbout.y() - imagePoint.y() * m_zoom)));
+            m_originDev = editview::clampOrigin(desired, editview::shownSize(m_model.document().canvas, m_zoom), m_viewDev.size());
+            emit viewChanged();
+        }
+        refreshCursor();
+        return;
+    }
     m_originDev = zoomAbout(m_originDev, about, m_zoom, zoom);
     m_zoom = zoom;
     m_fit = false;
@@ -1080,6 +1198,11 @@ void CaptureEditor::fit()
 {
     if (!m_open)
         return;
+    if (m_pinMode && m_window) {
+        zoomTo(pinFitZoom());
+        m_fit = true;
+        return;
+    }
     m_fit = true;
     relayout();
 }
@@ -1088,8 +1211,11 @@ void CaptureEditor::toggleFit()
 {
     if (!m_open)
         return;
-    const double whole = editview::fitZoom(m_model.document().canvas, m_viewDev.size());
+    const double whole = m_pinMode && m_window ? pinFitZoom()
+        : editview::fitZoom(m_model.document().canvas, m_viewDev.size());
     if (whole < 1.0 - 1e-9 && (m_fit || std::abs(m_zoom - whole) < 1e-9))
+        zoomTo(1.0);
+    else if (m_pinMode && m_window && std::abs(m_zoom - 1.0) > 1e-9 && whole >= 1.0 - 1e-9)
         zoomTo(1.0);
     else
         fit();
@@ -1487,7 +1613,9 @@ void CaptureEditor::end()
         if (m_origin == Origin::Pin && m_pin.alive && m_pin.alive() && m_pin.setShown)
             m_pin.setShown(true);
         m_pin = PinTarget {};
+        m_pinBarWidth = 0;
         m_bandGrab.reset();
+        setCropEdgeHovered(false);
         // A lent picture closed without 完成 (Esc, the window's X, another picture opened over it).
         if (const OwnerTarget owner = std::exchange(m_owner, {}); owner.closed)
             owner.closed();
@@ -1506,6 +1634,8 @@ void CaptureEditor::end()
             m_revealTimeout.stop();
             if (m_window && m_hooks.window.cloak && !m_window->isVisible())
                 m_hooks.window.cloak(m_window, false);
+            if (m_pinBar && m_hooks.window.cloak && !m_pinBar->isVisible())
+                m_hooks.window.cloak(m_pinBar, false);
         }
         m_notice.clear();
         m_noticeTimer.stop();
@@ -1521,6 +1651,14 @@ void CaptureEditor::end()
 // is not drawn, so it would keep them.
 void CaptureEditor::hideWindow()
 {
+    if (m_pinBar && m_pinBar->isVisible()) {
+        if (m_hooks.window.cloak)
+            m_hooks.window.cloak(m_pinBar, true);
+        m_pinBar->hide();
+        if (m_hooks.window.cloak)
+            m_hooks.window.cloak(m_pinBar, false);
+        m_pinBar->releaseResources();
+    }
     if (m_hiding)
         return;
     if (!m_window || !m_window->isVisible()) {
@@ -1553,6 +1691,11 @@ void CaptureEditor::finishHide()
             m_hooks.window.cloak(m_window, false);
         m_window->releaseResources();
     }
+    if (m_pinBar && !m_open) {
+        if (m_pinBar->isVisible())
+            m_pinBar->hide();
+        m_pinBar->releaseResources();
+    }
     if (m_hooks.closed)
         m_hooks.closed();
 }
@@ -1567,6 +1710,8 @@ void CaptureEditor::abortHide()
     m_hiding = false;
     if (m_window && m_hooks.window.cloak)
         m_hooks.window.cloak(m_window, false);
+    if (m_pinBar && m_hooks.window.cloak)
+        m_hooks.window.cloak(m_pinBar, false);
 }
 
 } // namespace ws::capture

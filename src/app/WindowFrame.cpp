@@ -93,6 +93,18 @@ struct WindowFrame::Hook {
     {
         auto* self = reinterpret_cast<WindowFrame*>(data);
         switch (message) {
+        case WM_GETMINMAXINFO: {
+            const LRESULT result = ::DefSubclassProc(hwnd, message, wParam, lParam);
+            // Fixed-size windows with no minimum (such as a small pin's canvas
+            // window) must not be inflated to SM_CXMINTRACK (~136 px) by Windows.
+            if (self->m_fixedSize && self->m_window
+                && self->m_window->minimumWidth() <= 0 && self->m_window->minimumHeight() <= 0) {
+                auto* mmi = reinterpret_cast<MINMAXINFO*>(lParam);
+                mmi->ptMinTrackSize.x = 1;
+                mmi->ptMinTrackSize.y = 1;
+            }
+            return result;
+        }
         case WM_NCCALCSIZE:
             if (!self->m_ownFrame && !self->m_resizable)
                 break;

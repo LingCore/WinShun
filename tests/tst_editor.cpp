@@ -355,7 +355,8 @@ private slots:
         QCOMPARE(place.topLeft, QPoint(0, 0));
     }
 
-    // GitHub #343: the window on a pin is the pin grown a toolbar.
+    // Pin editing: the canvas window adapts strictly to the picture (+ inset),
+    // and the toolbar/style panel floats in its own window above, below, or inside.
     void pinWindowLayout()
     {
         using namespace editview;
@@ -364,59 +365,64 @@ private slots:
         QCOMPARE(pinInset(1.0), 1);
         QCOMPARE(pinInset(1.25), 1);
         QCOMPARE(pinInset(1.5), 2);
-        // A narrow pin with room: the band above it, as wide as the toolbar,
-        // the canvas centred under it; no minimum size beyond that.
+        // A narrow pin with room: canvas window fits the picture ONLY (not stretched by chrome);
+        // the floating bar sits above it with an 8 logical px (12 device px) gap.
         const QRect pin(1000, 600, 300, 200);
-        PinLayout layout = pinLayout(pin, 1.5, 84, 660, work);
-        QCOMPARE(layout.window, QSize(660, 220)); // 84 + 135, made even: whole device px at 150 %
+        PinLayout layout = pinLayout(pin, 1.5, 84, 660, 8, work);
+        QCOMPARE(layout.window, QSize(204, 136)); // ceil(304/1.5)=203->204, ceil(204/1.5)=136 (whole device px)
+        QCOMPARE(layout.barWindow, QSize(660, 84));
         QVERIFY(!layout.below);
-        QCOMPARE(layout.canvasX, 345);
-        QRect view = pinViewport(QSize(990, 330), pin.size(), 126, layout.canvasX, layout.below, 2);
-        QCOMPARE(view, QRect(345, 126, 300, 200));
-        WindowPlace place = placeForPin(pin, view.topLeft(), QSize(990, 330), room);
-        QCOMPARE(place.topLeft, QPoint(655, 474));
+        QVERIFY(!layout.inside);
+        QRect view = pinViewport(QSize(306, 204), pin.size(), 2);
+        QCOMPARE(view, QRect(3, 2, 300, 200));
+        WindowPlace place = placeForPin(pin, view.topLeft(), QSize(306, 204), room);
+        QCOMPARE(place.topLeft, QPoint(997, 598));
         QVERIFY(place.exact);
-        // No room above: the band below it, the canvas at the window's top.
+        QCOMPARE(layout.barTopLeft, QPoint(655, 598 - 12 - 126)); // centred over canvas, 12 px above
+        // No room above: the bar flips below the canvas, canvas stays exact on the pin.
         const QRect high(1000, 50, 300, 200);
-        layout = pinLayout(high, 1.5, 84, 660, work);
+        layout = pinLayout(high, 1.5, 84, 660, 8, work);
         QVERIFY(layout.below);
-        view = pinViewport(QSize(990, 330), high.size(), 126, layout.canvasX, layout.below, 2);
-        QCOMPARE(view, QRect(345, 2, 300, 200));
-        QVERIFY(view.y() + view.height() <= 330 - 126);
-        place = placeForPin(high, view.topLeft(), QSize(990, 330), room);
-        QCOMPARE(place.topLeft, QPoint(655, 48));
+        QVERIFY(!layout.inside);
+        QCOMPARE(layout.window, QSize(204, 136));
+        place = placeForPin(high, view.topLeft(), QSize(306, 204), room);
+        QCOMPARE(place.topLeft, QPoint(997, 48));
         QVERIFY(place.exact);
-        // At the bottom of the work area: above, still exact.
+        QCOMPARE(layout.barTopLeft, QPoint(655, 48 + 204 + 12));
+        // At the bottom of the work area: bar above, canvas exact.
         const QRect low(1000, 1250, 300, 150);
-        layout = pinLayout(low, 1.5, 84, 660, work);
+        layout = pinLayout(low, 1.5, 84, 660, 8, work);
         QVERIFY(!layout.below);
-        // Near the right edge, the toolbar wider than the pin: the window stays
-        // in the work area and the canvas lies at its right, still exact.
+        QVERIFY(!layout.inside);
+        // Near the right edge, bar wider than pin: canvas stays on the pin, bar clamps inside work.
         const QRect right(2400, 600, 150, 100);
-        layout = pinLayout(right, 1.5, 84, 660, work);
-        QCOMPARE(layout.window, QSize(660, 152));
-        QCOMPARE(layout.canvasX, 828);
-        view = pinViewport(QSize(990, 228), right.size(), 126, layout.canvasX, layout.below, 2);
-        place = placeForPin(right, view.topLeft(), QSize(990, 228), room);
+        layout = pinLayout(right, 1.5, 84, 660, 8, work);
+        QCOMPARE(layout.window, QSize(104, 70));
+        QCOMPARE(layout.barTopLeft.x() + 990, work.right() + 1);
+        view = pinViewport(QSize(156, 105), right.size(), 2);
+        place = placeForPin(right, view.topLeft(), QSize(156, 105), room);
         QVERIFY(place.exact);
-        QCOMPARE(place.topLeft.x() + 990, work.right() + 1 + 2);
-        // Near the left edge likewise, the canvas at the window's left.
-        layout = pinLayout(QRect(10, 600, 150, 100), 1.5, 84, 660, work);
-        QCOMPARE(layout.canvasX, 12);
-        // A pin wider than the toolbar: the window is the canvas and its insets.
-        layout = pinLayout(QRect(100, 600, 1200, 300), 1.5, 84, 660, work);
-        QCOMPARE(layout.window.width(), 804);
-        QVERIFY(layout.canvasX >= 2 && layout.canvasX <= 4);
-        // As tall as the work area: no taller than it, and the canvas scrolls.
+        // Near the left edge likewise: bar clamps to work.left().
+        layout = pinLayout(QRect(10, 600, 150, 100), 1.5, 84, 660, 8, work);
+        QCOMPARE(layout.barTopLeft.x(), work.left());
+        // A pin wider than the bar: canvas window fits the picture; bar stays compact and centred.
+        layout = pinLayout(QRect(100, 600, 1200, 300), 1.5, 84, 660, 8, work);
+        QCOMPARE(layout.window, QSize(804, 204));
+        QCOMPARE(layout.barWindow, QSize(660, 84));
+        // As tall as the work area: canvas clamped to work area height and scrolls; bar floats inside top.
         const QRect tall(1000, 0, 300, 1400);
-        layout = pinLayout(tall, 1.5, 84, 660, work);
-        QCOMPARE(layout.window.height(), 932);
-        view = pinViewport(QSize(990, 1398), tall.size(), 126, layout.canvasX, layout.below, 2);
+        layout = pinLayout(tall, 1.5, 84, 660, 8, work);
+        QCOMPARE(layout.window, QSize(204, 932));
+        QVERIFY(layout.below);
+        QVERIFY(layout.inside);
+        QCOMPARE(layout.barTopLeft.y(), work.top() + 12);
+        view = pinViewport(QSize(306, 1398), tall.size(), 2);
         QVERIFY(view.height() < 1400);
         QVERIFY(view.y() >= 2 && view.y() + view.height() <= 1398 - 2);
-        // Whole device px at 100 % and 125 % too.
-        QCOMPARE(pinLayout(pin, 1.0, 84, 660, QRect(0, 0, 1920, 1040)).window, QSize(660, 285));
-        QCOMPARE(pinLayout(pin, 1.25, 84, 660, QRect(0, 0, 2400, 1300)).window, QSize(660, 248));
+        // Tiny pin at 100 % and whole device px at 100 % and 125 % too.
+        QCOMPARE(pinLayout(QRect(500, 400, 40, 30), 1.0, 84, 660, 8, QRect(0, 0, 1920, 1040)).window, QSize(42, 32));
+        QCOMPARE(pinLayout(pin, 1.0, 84, 660, 8, QRect(0, 0, 1920, 1040)).window, QSize(302, 202));
+        QCOMPARE(pinLayout(pin, 1.25, 84, 660, 8, QRect(0, 0, 2400, 1300)).window, QSize(244, 164));
     }
 
     void pinKeysInPlace()
@@ -440,12 +446,11 @@ private slots:
         QVERIFY(rig.editor.openPin(makeTarget()));
         QVERIFY(rig.editor.pinMode());
         QVERIFY(layouts.count() >= 1);
-        // No title bar: the band above the picture, and the picture's own size, nothing round it.
-        QCOMPARE(rig.editor.topHeight(), CaptureEditor::kPinToolbarRow + CaptureEditor::kPinStripHeight);
+        // No title bar or band in the canvas window: picture only (+ inset).
+        QCOMPARE(rig.editor.topHeight(), 0);
         QCOMPARE(rig.editor.bottomHeight(), 0);
-        QCOMPARE(rig.editor.viewportDevice(), QRect(2, 126, 300, 200));
+        QCOMPARE(rig.editor.viewportDevice().size(), QSize(300, 200));
         QCOMPARE(rig.editor.originDevice(), QPoint(0, 0));
-        QCOMPARE(rig.editor.viewRect().top(), 84.0);
         // E switches to ellipse; Esc exits the active tool first (#415), next Esc leaves the pin as it was.
         rig.editor.model()->setTool(rig.toolIndex(Kind::Rect));
         rig.drag(QPoint(30, 30), QPoint(120, 90));
@@ -556,6 +561,9 @@ private slots:
         QQuickWindow window;
         window.setFlags(Qt::Window | Qt::FramelessWindowHint);
         window.resize(1000, 700);
+        QQuickWindow barWindow;
+        barWindow.setFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::WindowDoesNotAcceptFocus);
+        barWindow.resize(500, 84);
         Rig rig(QSize(200, 120), false);
         const QImage picture = noise(QSize(300, 200), 9);
         const QScreen* screen = QGuiApplication::primaryScreen();
@@ -569,7 +577,11 @@ private slots:
         QList<bool> modes;
         QList<bool> cloaks;
         hooks.window.show = [](QQuickWindow* w) { w->show(); };
-        hooks.window.cloak = [&cloaks](QQuickWindow*, bool on) { cloaks.append(on); };
+        hooks.window.showNoActivate = [](QQuickWindow* w) { w->show(); };
+        hooks.window.cloak = [&cloaks, &window](QQuickWindow* w, bool on) {
+            if (w == &window)
+                cloaks.append(on);
+        };
         hooks.window.pinMode = [&modes](QQuickWindow*, bool on) { modes.append(on); };
         // The window's place on the screen as Qt keeps it (the offscreen platform has no native frame).
         hooks.window.nativeRect = [](QQuickWindow* w) {
@@ -584,58 +596,114 @@ private slots:
         hooks.window.cursor = [&cursor] { return cursor; };
         rig.editor.setHooks(hooks);
         rig.editor.attach(&window);
+        rig.editor.attachPinBar(&barWindow);
         rig.editor.setChromeWidth(500); // what QML's rows would ask for
         QPoint pinAt;
+        int moveCount = 0;
         bool shown = true;
-        auto open = [&](QPoint at) {
+        auto open = [&](QPoint at, const QImage& img = QImage(), double zoom = 1.0) {
+            const QImage use = img.isNull() ? picture : img;
             CaptureEditor::PinTarget target;
-            target.image = picture;
-            target.picture = QRect(work.topLeft() + at, picture.size());
-            target.zoom = 1.0;
+            target.image = use;
+            target.picture = QRect(work.topLeft() + at, editview::shownSize(use.size(), zoom));
+            target.zoom = zoom;
             target.alive = [] { return true; };
             target.setShown = [&shown](bool on) { shown = on; };
             target.replace = [](const QImage&, const QByteArray&) {};
             pinAt = target.picture.topLeft();
-            target.moveTo = [&pinAt](QPoint to) { pinAt = to; };
+            target.moveTo = [&pinAt, &moveCount](QPoint to) {
+                pinAt = to;
+                ++moveCount;
+            };
             return rig.editor.openPin(target);
         };
 
-        // Room above: the band above, the window as wide as the rows, the canvas on the pin.
+        // Room above: canvas window fits the picture ONLY (not stretched to chromeWidth),
+        // floating bar sits above it at chromeWidth, canvas on the pin.
         QVERIFY(open(QPoint(200, 300)));
         QCOMPARE(modes, QList<bool> {true});
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         const editview::PinLayout expected = editview::pinLayout(QRect(work.topLeft() + QPoint(200, 300), picture.size()), dpr,
-            CaptureEditor::kPinToolbarRow + CaptureEditor::kPinStripHeight, 500, work);
+            CaptureEditor::kPinToolbarRow + CaptureEditor::kPinStripHeight, 500, CaptureEditor::kPinBarGap, work);
         QCOMPARE(window.size(), expected.window);
+        QVERIFY(window.width() < barWindow.width()); // canvas is NOT stretched by the toolbar
+        QCOMPARE(barWindow.size(), expected.barWindow);
+        QVERIFY(barWindow.isVisible());
         QVERIFY(!rig.editor.toolbarBelow());
         QCOMPARE(rig.editor.viewportDevice().size(), picture.size());
         QCOMPARE(hooks.window.nativeRect(&window).topLeft() + rig.editor.imageInWindow(), work.topLeft() + QPoint(200, 300));
+        QVERIFY(hooks.window.nativeRect(&barWindow).bottom() < hooks.window.nativeRect(&window).top());
         // Shown (uncloaked) once laid out, and only then the pin hidden.
         QTRY_VERIFY_WITH_TIMEOUT(!shown, 3000);
         QVERIFY(!cloaks.isEmpty());
         QCOMPARE(cloaks.first(), true);
         QCOMPARE(cloaks.last(), false);
+        // Widening chromeWidth (e.g. selecting a wider tool panel) widens ONLY the bar, never the canvas.
+        const QSize canvasBeforeWiden = window.size();
+        rig.editor.setChromeWidth(620);
+        QTRY_COMPARE_WITH_TIMEOUT(barWindow.width(), 620, 1000);
+        QCOMPARE(window.size(), canvasBeforeWiden);
         rig.editor.close();
         QTRY_VERIFY_WITH_TIMEOUT(!window.isVisible(), 3000);
+        QVERIFY(!barWindow.isVisible());
         QVERIFY(shown);
 
-        // No room above: the band below, the canvas at the window's top, still on the pin.
+        // No room above: the floating bar flips below, canvas stays exact on the pin.
+        rig.editor.setChromeWidth(500);
         QVERIFY(open(QPoint(200, 20)));
         QVERIFY(rig.editor.toolbarBelow());
         QCOMPARE(rig.editor.topHeight(), 0);
-        QCOMPARE(rig.editor.viewportDevice().top(), editview::pinInset(dpr));
         QTRY_VERIFY_WITH_TIMEOUT(!shown, 3000);
         QCOMPARE(hooks.window.nativeRect(&window).topLeft() + rig.editor.imageInWindow(), work.topLeft() + QPoint(200, 20));
+        QVERIFY(hooks.window.nativeRect(&barWindow).top() > hooks.window.nativeRect(&window).bottom());
         rig.editor.close();
         QTRY_VERIFY_WITH_TIMEOUT(!window.isVisible(), 3000);
 
-        // The band dragged: the window goes along to the pixel; let go of, the
+        // Zooming in pin mode adapts the canvas window size to the zoomed picture (and repositions the bar)
+        // without moving the underlying pin when not dragged.
+        moveCount = 0;
+        QVERIFY(open(QPoint(200, 300)));
+        QTRY_VERIFY_WITH_TIMEOUT(!shown, 3000);
+        const QSize at100 = window.size();
+        rig.editor.zoomTo(2.0);
+        QCOMPARE(rig.editor.zoom(), 2.0);
+        QVERIFY(window.width() > at100.width());
+        QVERIFY(window.height() > at100.height());
+        QCOMPARE(rig.editor.viewportDevice().size(), QSize(600, 400));
+        QVERIFY(!hooks.window.nativeRect(&barWindow).intersects(hooks.window.nativeRect(&window)));
+        rig.editor.zoomTo(0.5);
+        QCOMPARE(rig.editor.zoom(), 0.5);
+        QVERIFY(window.width() < at100.width());
+        QVERIFY(window.height() < at100.height());
+        QCOMPARE(rig.editor.viewportDevice().size(), QSize(150, 100));
+        // Z on a zoomed small pin returns to 100% and restores the 100% window size.
+        rig.editor.toggleFit();
+        QCOMPARE(rig.editor.zoom(), 1.0);
+        QCOMPARE(window.size(), at100);
+        rig.editor.close();
+        QTRY_VERIFY_WITH_TIMEOUT(!window.isVisible(), 3000);
+        QCOMPARE(moveCount, 0);
+
+        // A large pin opened shrunk (e.g. 30 %): pressing Z expands the canvas window to 100 % / fit-to-screen.
+        const QImage big = noise(QSize(1200, 800), 13);
+        QVERIFY(open(QPoint(200, 300), big, 0.3));
+        QTRY_VERIFY_WITH_TIMEOUT(!shown, 3000);
+        const QSize shrunkSize = window.size();
+        rig.editor.toggleFit();
+        QVERIFY(rig.editor.zoom() > 0.5);
+        QVERIFY(window.width() > shrunkSize.width());
+        QVERIFY(window.height() > shrunkSize.height());
+        rig.editor.close();
+        QTRY_VERIFY_WITH_TIMEOUT(!window.isVisible(), 3000);
+
+        // The band dragged: both windows go along to the pixel; let go of, the
         // pin is where the canvas is, also when there was no room for all of
         // it there. A click moves nothing.
         const auto canvasAt = [&] { return hooks.window.nativeRect(&window).topLeft() + rig.editor.imageInWindow(); };
         QVERIFY(open(QPoint(200, 300)));
         QTRY_VERIFY_WITH_TIMEOUT(!shown, 3000);
         const QPoint start = canvasAt();
+        const QPoint barStart = hooks.window.nativeRect(&barWindow).topLeft();
         cursor = QPoint(5000, 70);
         rig.editor.bandPressed();
         rig.editor.bandReleased();
@@ -644,6 +712,7 @@ private slots:
         cursor += QPoint(-60, -30);
         rig.editor.bandDragged();
         QCOMPARE(canvasAt(), start + QPoint(-60, -30));
+        QCOMPARE(hooks.window.nativeRect(&barWindow).topLeft(), barStart + QPoint(-60, -30));
         QCOMPARE(pinAt, start); // told once, at the end
         rig.editor.bandReleased();
         QCOMPARE(pinAt, start + QPoint(-60, -30));
@@ -660,10 +729,11 @@ private slots:
         QCOMPARE(pinAt, canvasAt());
         QTRY_VERIFY_WITH_TIMEOUT(!window.isVisible(), 3000);
 
-        // An ordinary picture: an ordinary window again.
+        // An ordinary picture: an ordinary window again, pin bar stays hidden.
         QVERIFY(rig.editor.openHistory(1));
         QCOMPARE(modes, (QList<bool> {true, false}));
         QVERIFY(!rig.editor.pinMode());
+        QVERIFY(!barWindow.isVisible());
         rig.editor.close();
         QTRY_VERIFY_WITH_TIMEOUT(!window.isVisible(), 3000);
     }

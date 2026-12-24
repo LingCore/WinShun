@@ -587,6 +587,7 @@ Item {
             keyText: bar.annot ? bar.annot.saveKeyText : ""
             direct: bar.annot ? bar.annot.saveDirect : false
             sourceFileName: bar.sourceFileName
+            detached: bar.keysDetached
             tipsEnabled: !bar.keysOpen && !bar.dragging
             onSaveRequested: bar.act(CaptureSession.Save)
             onSavePreviousRequested: bar.act(CaptureSession.SavePrevious)

@@ -2775,6 +2775,17 @@
     </message>
 </context>
 <context>
+    <name>EditPinBar</name>
+    <message>
+        <source>拖动边或角，裁剪图片</source>
+        <translation>Потяните край или угол, чтобы обрезать изображение</translation>
+    </message>
+    <message>
+        <source>缩放</source>
+        <translation>Масштаб</translation>
+    </message>
+</context>
+<context>
     <name>EditWindow</name>
     <message>
         <source>拖动边或角，裁剪图片</source>
