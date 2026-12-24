@@ -697,6 +697,7 @@ Window {
         case "onecommander": return "OneCommander"
         case "arke": return "Arke"
         case "rustyfiles": return "Rustyfiles"
+        case "tessoa": return "Tessoa"
         case "custom": return qsTr("其他（自定义）")
         default: return qsTr("资源管理器")
         }

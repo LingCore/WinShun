@@ -1718,6 +1718,19 @@ private slots:
         ini.sync();
         restored.load();
         QCOMPARE(restored.fileManager, u"rustyfiles"_s);
+
+        settings.fileManager = u"tessoa"_s;
+        settings.save();
+        restored.load();
+        QCOMPARE(restored.fileManager, u"tessoa"_s);
+        ini.setValue(u"Launcher/FileManager"_s, u" Tessoa "_s);
+        ini.sync();
+        restored.load();
+        QCOMPARE(restored.fileManager, u"tessoa"_s);
+        ini.setValue(u"Launcher/FileManager"_s, u"unknown"_s);
+        ini.sync();
+        restored.load();
+        QCOMPARE(restored.fileManager, u"explorer"_s);
     }
 
     void everythingCompat() // GitHub #40: off unless asked for, kept once on
