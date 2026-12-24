@@ -161,8 +161,8 @@ private:
     void hangPicture(const QString& path); // a picture file onto the 晾衣绳 (Explorer's 挂到晾衣绳)
     void pinInTurn(quint64 ticket, QImage image, QPoint origin, QPoint anchor, bool screenshot, QString sourcePath);
     // Clipboard picture first, then copied words (unless pinSource is "no_text"),
-    // otherwise recall PinHistory (#446); with pinSource "screenshots", leave the
-    // clipboard alone and recall history screenshots only (#828).
+    // otherwise recall PinHistory (#446); with pinSource "pins", leave the
+    // clipboard alone and recall only pins that were closed (#828, #835).
     void pinCurrentImage();
     // Copied words as a card on the screen (GitHub #388), at the cursor; Ctrl+C on it copies them.
     capture::PinWindow* pinText(const QString& text);

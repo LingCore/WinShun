@@ -714,20 +714,21 @@ int runSettings(const QStringList& args)
         if (!copyKey)
             qWarning("capture settings: the capture-and-copy hotkey row did not record, report or clear its key");
         ok = ok && copyKey;
-        // 贴图快捷键内容 (#828): all by default, switching to no_text / screenshots / all persists
-        // and updates the pin shortcut description.
+        // 贴图快捷键内容 (#828, #835): all by default, switching to no_text / pins / all persists,
+        // updates the pin shortcut description, and warns when pins-only is paired with history Off.
         if (options) {
             const int previousGroup = options->property("currentGroup").toInt();
             options->setProperty("currentGroup", 4);
             settle(window);
             QObject* tabs = window->findChild<QObject*>(u"capturePinSourceTabs"_s);
             QObject* hotkeyRow = window->findChild<QObject*>(u"capturePinImageHotkey"_s);
-            bool sourceOk = tabs && hotkeyRow && editor.capturePinSource() == u"all"_s
-                && tabs->property("current").toInt() == 0;
+            QQuickItem* historyNote = window->findChild<QQuickItem*>(u"capturePinSourceHistoryNote"_s);
+            bool sourceOk = tabs && hotkeyRow && historyNote && editor.capturePinSource() == u"all"_s
+                && tabs->property("current").toInt() == 0 && !historyNote->isVisible();
             const QString allDesc = hotkeyRow ? hotkeyRow->property("description").toString() : QString();
             const std::array<std::pair<int, QString>, 3> choices {{
                 {1, u"no_text"_s},
-                {2, u"screenshots"_s},
+                {2, u"pins"_s},
                 {0, u"all"_s},
             }};
             for (const auto& [index, expected] : choices) {
@@ -738,7 +739,27 @@ int runSettings(const QStringList& args)
                 const QString desc = hotkeyRow->property("description").toString();
                 const bool descOk = index == 0 ? (desc == allDesc) : (desc != allDesc && !desc.isEmpty());
                 sourceOk = editor.capturePinSource() == expected && tabs->property("current").toInt() == index
-                    && CaptureOptions::load(temporary.filePath(u"capture.ini"_s)).pinSource == expected && descOk;
+                    && CaptureOptions::load(temporary.filePath(u"capture.ini"_s)).pinSource == expected && descOk
+                    && !historyNote->isVisible();
+                if (sourceOk && index == 2) {
+                    editor.setCapturePinHistoryCount(0);
+                    settle(window);
+                    sourceOk = historyNote->isVisible() && historyNote->height() > 0;
+                    if (sourceOk) {
+                        const int width = (std::max)(560, window->minimumWidth());
+                        window->resize(width, 640);
+                        settle(window);
+                        if (auto* page = window->findChild<QQuickItem*>(u"captureSettingsFlick"_s)) {
+                            window->resize(width, static_cast<int>(std::ceil(window->height() - page->height() + page->property("contentHeight").toReal())));
+                            settle(window);
+                        }
+                        sourceOk = saveGrab(window, out.filePath(u"capture-pin-source-history-off.png"_s));
+                        window->resize(560, 640);
+                    }
+                    editor.setCapturePinHistoryCount(20);
+                    settle(window);
+                    sourceOk = sourceOk && !historyNote->isVisible();
+                }
             }
             say(u"capturePinSourceTabs: %1"_s.arg(sourceOk ? u"ok"_s : tabs ? u"WRONG"_s : u"not found"_s));
             ok = ok && sourceOk;

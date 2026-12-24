@@ -2066,8 +2066,8 @@
         <translation>Pin shortcut source</translation>
     </message>
     <message>
-        <source>全部：优先贴剪贴板里的图片或文字，没变时按顺序找回历史贴图；不贴文字：忽略剪贴板里的文字，只贴图片和历史；仅历史截图：不读剪贴板，只找回之前截过或关掉的截图。托盘菜单和 cap 里的“贴图”也按此生效；截图时按它仍直接贴选区</source>
-        <translation>All: pin clipboard pictures or text first, then recall pin history; No text: ignore clipboard text and pin pictures or history only; Screenshots only: leave the clipboard alone and recall earlier or closed screenshots only. Applies to the tray menu and cap too; while capturing, it still pins the selection</translation>
+        <source>全部：优先贴剪贴板里的图片或文字，没变时按顺序找回历史贴图；不贴文字：忽略剪贴板里的文字，只贴图片和历史；仅历史贴图：不读剪贴板，只找回之前贴过并被关闭的贴图（不含未贴过的截图）。托盘菜单和 cap 里的“贴图”也按此生效；截图时按它仍直接贴选区</source>
+        <translation>All: pin clipboard pictures or text first, then recall pin history; No text: ignore clipboard text and pin pictures or history only; Closed pins: leave the clipboard alone and recall only pins that were pinned and then closed (unpinned screenshots excluded). Applies to the tray menu and cap too; while capturing, it still pins the selection</translation>
     </message>
     <message>
         <source>全部</source>
@@ -2079,8 +2079,12 @@
         <translation>No text</translation>
     </message>
     <message>
-        <source>仅历史截图</source>
-        <translation>Screenshots only</translation>
+        <source>仅历史贴图</source>
+        <translation>Closed pins</translation>
+    </message>
+    <message>
+        <source>上面已关闭历史记录，“仅历史贴图”不会找回任何贴图；请先选择 10、20 或 50 张</source>
+        <translation>Pin history above is off, so “Closed pins” will not restore anything; choose 10, 20, or 50 first</translation>
     </message>
     <message>
         <source>贴图分组</source>
@@ -2119,8 +2123,8 @@
         <translation>Pins a clipboard image or copied image file first and ignores clipboard text; pressing again cycles through earlier captures and closed pins (keeping annotations). While capturing it pins the selection, so it may be the same key as While capturing › Pin to screen. Still available from the tray menu if left unset</translation>
     </message>
     <message>
-        <source>当前已设为“仅历史截图”：不读取剪贴板，只按历史顺序找回之前截过或关掉的截图（并保留标注）。截图时按它直接贴出选区，可以和“截图时 › 贴到屏幕”设成同一个键。不设时仍可从托盘菜单操作</source>
-        <translation>Set to “Screenshots only”: leaves the clipboard alone and recalls earlier captures and closed screenshot pins in order (keeping annotations). While capturing it pins the selection, so it may be the same key as While capturing › Pin to screen. Still available from the tray menu if left unset</translation>
+        <source>当前已设为“仅历史贴图”：不读取剪贴板，只按历史顺序找回之前贴过并被关闭的贴图（并保留标注，不含未贴过的截图；重启后内存历史清空）。截图时按它直接贴出选区，可以和“截图时 › 贴到屏幕”设成同一个键。不设时仍可从托盘菜单操作</source>
+        <translation>Set to “Closed pins”: leaves the clipboard alone and recalls only pins that were actually pinned and then closed, in history order (keeping annotations, excluding unpinned screenshots; memory history clears on restart). While capturing it pins the selection, so it may be the same key as While capturing › Pin to screen. Still available from the tray menu if left unset</translation>
     </message>
     <message>
         <source>隐藏 / 显示全部贴图的快捷键</source>
@@ -5189,8 +5193,16 @@ Original video kept at: %2</translation>
         <translation>All screenshots in history are already pinned on screen.</translation>
     </message>
     <message>
-        <source>还没有可找回的历史截图。请先截一张图。</source>
-        <translation>There is no screenshot in history to restore yet. Take a screenshot first.</translation>
+        <source>历史贴图已全部贴在屏幕上。</source>
+        <translation>All pins in history are already on screen.</translation>
+    </message>
+    <message>
+        <source>还没有可找回的历史贴图。请先贴一张图。</source>
+        <translation>There are no closed pins in history to restore yet. Pin something first.</translation>
+    </message>
+    <message>
+        <source>历史记录已关闭，无法找回历史贴图。请先在设置里开启历史记录。</source>
+        <translation>Pin history is off, so closed pins cannot be restored. Turn on pin history in settings first.</translation>
     </message>
     <message>
         <source>剪贴板里没有可用图片，也没有最近截图。请先复制图片，或截一张。</source>
@@ -5321,8 +5333,8 @@ Original video kept at: %2</translation>
         <translation>Pin a clipboard image or copied image file (ignoring text); otherwise restore from history</translation>
     </message>
     <message>
-        <source>按历史顺序找回之前截过或关掉的截图，不读取剪贴板</source>
-        <translation>Recall earlier or closed screenshots in history order without reading the clipboard</translation>
+        <source>按历史顺序找回之前贴过并被关闭的贴图，不读取剪贴板</source>
+        <translation>Recall pins that were pinned and then closed in history order without reading the clipboard</translation>
     </message>
     <message>
         <source>结束演示</source>
