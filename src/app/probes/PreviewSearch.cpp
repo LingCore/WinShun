@@ -25,6 +25,7 @@
 #include "platform/WindowSearch.h"
 #include "CommandLine.h"
 #include "FilePreview.h"
+#include "QuickLook.h"
 #include "PluginSettings.h"
 #include "ResultModel.h"
 #include "Settings.h"
@@ -67,11 +68,13 @@
 #include <QScreen>
 #include <QScopeGuard>
 #include <QSettings>
+#include <QSignalBlocker>
 #include <QStyleHints>
 #include <QTemporaryDir>
 #include <QtMath>
 
 #include <windows.h>
+#include <dwmapi.h>
 #include <dbt.h>
 #include <winioctl.h>
 #include <ncrypt.h>
@@ -1839,6 +1842,193 @@ void checkDialogSearchKeys(IndexService& index, QQmlEngine* engine, const QDir& 
         .arg(checks.size()).arg(passed ? u"passed" : u"FAILED"));
     if (!passed)
         throw std::runtime_error("Production dialog search navigation regression failed; see dialog-navigation.json");
+}
+
+// GitHub #844: reopening a hidden PreviewWindow for another file (e.g. desktop
+// space preview -> Arke previewFile) must stay cloaked until a fresh frame is
+// rendered so DWM never flashes the previous file's swapchain frame at the new
+// window's geometry.
+bool checkPreviewReveal(QQmlEngine* engine, const QDir& output)
+{
+    bool passed = true;
+    QJsonArray checks;
+    const auto check = [&](bool ok, const QString& name) {
+        checks.append(QJsonObject {{u"name"_s, name}, {u"passed"_s, ok}});
+        if (!ok) {
+            passed = false;
+            qWarning().noquote() << u"preview reveal regression: "_s + name;
+        }
+    };
+    const auto isCloaked = [](QWindow* w) {
+        DWORD value = 0;
+        if (!w || !w->handle())
+            return false;
+        return SUCCEEDED(::DwmGetWindowAttribute(
+                   reinterpret_cast<HWND>(w->winId()), DWMWA_CLOAKED, &value, sizeof value))
+            && value != 0;
+    };
+    QTemporaryDir temp;
+    const QString folder = QDir::toNativeSeparators(temp.filePath(u"文档目录"_s));
+    QDir().mkpath(folder);
+    const QString fileA = folder + u"\\合同定稿.txt"_s;
+    const QString fileB = folder + u"\\付款凭证.txt"_s;
+    if (QFile f(fileA); f.open(QIODevice::WriteOnly))
+        f.write("2026 年度合同正文内容\n第一条：交付清单核对\n");
+    if (QFile f(fileB); f.open(QIODevice::WriteOnly))
+        f.write("付款凭证编号 2026-12-23\n金额核对无误\n审批人：张明\n");
+
+    QuickLook quickLook(temp.filePath(u"quicklook-state.ini"_s));
+    FilePreview* look = quickLook.preview();
+    look->setBuiltInOnly(true);
+    look->addImageProviders(engine);
+    WindowFrame lookFrame(false);
+    std::unique_ptr<QObject> lookObj;
+    look->setWindowFactory([&]() -> QQuickWindow* {
+        QQmlComponent comp(engine, u"WinShun"_s, u"PreviewWindow"_s);
+        lookObj.reset(comp.createWithInitialProperties({
+            {u"preview"_s, QVariant::fromValue(look)},
+            {u"frame"_s, QVariant::fromValue(&lookFrame)},
+            {u"quickLook"_s, QVariant::fromValue(&quickLook)}}));
+        auto* win = qobject_cast<QQuickWindow*>(lookObj.get());
+        if (win) {
+            win->create();
+            lookFrame.setWindow(win);
+            lookFrame.setNoActivate(true);
+            lookFrame.setResizable(true);
+        }
+        return win;
+    });
+
+    QElapsedTimer timeout;
+    // 1. Preview file A (folder), wait until drawn & revealed, then close.
+    look->show({.path = folder, .name = u"文档目录"_s, .isDir = true});
+    timeout.restart();
+    while ((look->reading() || !look->window() || !look->window()->isVisible() || isCloaked(look->window()))
+        && timeout.elapsed() < 2000)
+        pump(10);
+    QQuickWindow* lookWin = look->window();
+    check(lookWin && lookWin->isVisible() && !isCloaked(lookWin), u"#844: initial preview opens and uncloaks"_s);
+    qint64 arkeRevealMs = -1;
+    qint64 sameFileRevealMs = -1;
+    if (lookWin) {
+        settle(lookWin);
+        quickLook.close();
+        pump(20);
+        check(!lookWin->isVisible() && !isCloaked(lookWin), u"#844: closed preview is hidden and not left cloaked"_s);
+
+        // 2. Reopen via Arke previewFile on file B (different size & kind): must start cloaked and reveal on frameSwapped.
+        WNDCLASSW arkeClass {};
+        arkeClass.hInstance = ::GetModuleHandleW(nullptr);
+        arkeClass.lpfnWndProc = ::DefWindowProcW;
+        arkeClass.lpszClassName = L"ArkeWindow";
+        const ATOM arkeAtom = ::RegisterClassW(&arkeClass);
+        // Visible on this test's isolated desktop so QuickLook::watch() does not dismiss it as gone().
+        HWND arkeOwner = ::CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"ArkeWindow", L"", WS_POPUP,
+            0, 0, 16, 16, nullptr, nullptr, arkeClass.hInstance, nullptr);
+        if (arkeOwner)
+            ::ShowWindow(arkeOwner, SW_SHOWNOACTIVATE);
+        bool sawShow = false;
+        bool cloakedOnShow = false;
+        QElapsedTimer revealClock;
+        const auto watchShow = QObject::connect(lookWin, &QWindow::visibleChanged, lookWin, [&](bool visible) {
+            if (visible && !sawShow) {
+                sawShow = true;
+                revealClock.start();
+                cloakedOnShow = isCloaked(lookWin);
+            }
+        });
+        quickLook.previewFile(arkeOwner, fileB);
+        timeout.restart();
+        while ((!sawShow || look->reading() || !lookWin->isVisible() || isCloaked(lookWin))
+            && timeout.elapsed() < 2000)
+            pump(5);
+        QObject::disconnect(watchShow);
+        if (sawShow && !isCloaked(lookWin))
+            arkeRevealMs = revealClock.elapsed();
+        check(sawShow && cloakedOnShow, u"#844: reopening preview for Arke stays cloaked until fresh frame renders"_s);
+        check(lookWin->isVisible() && !isCloaked(lookWin), u"#844: reopened preview reveals once fresh frame swaps"_s);
+        check(arkeRevealMs >= 0 && arkeRevealMs < 250, u"#844: Arke reopen uncloaks via frameSwapped before 300 ms fallback"_s);
+        check(saveGrab(lookWin, output.filePath(u"arke-reopened.png"_s)), u"#844: reopened preview renders cleanly"_s);
+
+        // 3. Reopening the exact same file (same geometry) still uncloaks via frameSwapped, not fallback timeout.
+        quickLook.close();
+        pump(20);
+        sawShow = false;
+        cloakedOnShow = false;
+        const auto watchSame = QObject::connect(lookWin, &QWindow::visibleChanged, lookWin, [&](bool visible) {
+            if (visible && !sawShow) {
+                sawShow = true;
+                revealClock.start();
+                cloakedOnShow = isCloaked(lookWin);
+            }
+        });
+        quickLook.previewFile(arkeOwner, fileB);
+        timeout.restart();
+        while ((!sawShow || look->reading() || !lookWin->isVisible() || isCloaked(lookWin))
+            && timeout.elapsed() < 2000)
+            pump(5);
+        QObject::disconnect(watchSame);
+        if (sawShow && !isCloaked(lookWin))
+            sameFileRevealMs = revealClock.elapsed();
+        check(sawShow && cloakedOnShow && lookWin->isVisible() && !isCloaked(lookWin),
+            u"#844: reopening same file stays cloaked and reveals on fresh frame"_s);
+        check(sameFileRevealMs >= 0 && sameFileRevealMs < 250,
+            u"#844: same-file reopen uncloaks via frameSwapped before 300 ms fallback"_s);
+
+        // 4. Closing immediately on show (before frame swaps) leaves window hidden and uncloaked.
+        quickLook.close();
+        pump(20);
+        bool closedOnShow = false;
+        const auto watchClose = QObject::connect(lookWin, &QWindow::visibleChanged, lookWin, [&](bool visible) {
+            if (visible && !closedOnShow) {
+                closedOnShow = true;
+                quickLook.close();
+            }
+        });
+        look->show({.path = fileA, .name = u"合同定稿.txt"_s});
+        timeout.restart();
+        while (!closedOnShow && timeout.elapsed() < 2000)
+            pump(10);
+        QObject::disconnect(watchClose);
+        pump(20);
+        check(closedOnShow && !lookWin->isVisible() && !isCloaked(lookWin),
+            u"#844: closing before first frame hides cleanly without leaving cloak"_s);
+
+        // 5. Without frameSwapped, window starts cloaked and fallback timeout still uncloaks it.
+        {
+            const QSignalBlocker noFrame(lookWin);
+            look->show({.path = fileA, .name = u"合同定稿.txt"_s});
+            timeout.restart();
+            while ((look->reading() || !lookWin->isVisible()) && timeout.elapsed() < 2000)
+                pump(10);
+            check(lookWin->isVisible() && isCloaked(lookWin),
+                u"#844: without frameSwapped, window starts cloaked"_s);
+            timeout.restart();
+            while (isCloaked(lookWin) && timeout.elapsed() < 1500)
+                pump(20);
+            check(lookWin->isVisible() && !isCloaked(lookWin),
+                u"#844: fallback timeout uncloaks window even without frameSwapped"_s);
+        }
+        quickLook.close();
+        if (arkeOwner)
+            ::DestroyWindow(arkeOwner);
+        if (arkeAtom)
+            ::UnregisterClassW(L"ArkeWindow", arkeClass.hInstance);
+    }
+
+    QFile report(output.filePath(u"preview-reveal.json"_s));
+    if (report.open(QIODevice::WriteOnly)) {
+        report.write(QJsonDocument(QJsonObject {
+            {u"passed"_s, passed},
+            {u"arke_reveal_ms"_s, arkeRevealMs},
+            {u"same_file_reveal_ms"_s, sameFileRevealMs},
+            {u"checks"_s, checks},
+        }).toJson());
+        report.close();
+    }
+    say(u"preview reveal (#844): %1 checks, arke=%2 ms, same=%3 ms, %4"_s
+        .arg(checks.size()).arg(arkeRevealMs).arg(sameFileRevealMs).arg(passed ? u"passed" : u"FAILED"));
+    return passed;
 }
 
 bool checkShortcutPanels(QQmlEngine* engine, const QDir& output)

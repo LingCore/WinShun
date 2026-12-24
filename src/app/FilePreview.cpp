@@ -81,6 +81,7 @@ constexpr std::chrono::milliseconds kFollowedHandlerWait {200};
 constexpr std::chrono::milliseconds kSlow {250};
 constexpr std::chrono::milliseconds kStalled {5000};
 constexpr std::chrono::milliseconds kKept {2000};
+constexpr std::chrono::milliseconds kRevealWait {300}; // fallback if no frameSwapped arrives (GitHub #844)
 constexpr std::size_t kLanes = 4;
 
 qint64 steadyMs()
@@ -653,6 +654,7 @@ FilePreview::FilePreview(QString imageScheme, bool embedded, QObject* parent)
 
 FilePreview::~FilePreview()
 {
+    uncloakWindow();
     // m_lanes are left running: a thumbnail or a picture codec may still be
     // busy in one at exit, and nothing should wait for that.
 }
@@ -1238,8 +1240,14 @@ void FilePreview::close()
     }
     if (m_host)
         m_host->hide();
-    if (m_window)
+    if (m_window) {
+        if (!m_cloaked && m_window->isVisible()) {
+            win::setCloaked(m_window, true);
+            m_cloaked = true;
+        }
         m_window->hide();
+        uncloakWindow();
+    }
     m_item = {};
     m_shown = {};
     m_source.clear();
@@ -1983,6 +1991,12 @@ void FilePreview::showWindow(QSize wanted)
         m_window = m_makeWindow();
         if (!m_window)
             return;
+        m_cloaked = false;
+        m_reveal.setWindow(m_window, kRevealWait, [this] { revealWindow(); });
+        connect(m_window, &QWindow::visibleChanged, this, [this](bool visible) {
+            if (!visible)
+                uncloakWindow();
+        });
         // Moved without changing size: the handler's popup goes along too
         // (a new size reaches it from PreviewWindow.qml).
         connect(m_window, &QWindow::xChanged, this, &FilePreview::placeHandler);
@@ -1994,12 +2008,44 @@ void FilePreview::showWindow(QSize wanted)
     if (m_standalone)
         m_placed = m_window->geometry();
     if (!m_window->isVisible()) {
+        // Shown cloaked until a frame of this opening is drawn: DWM keeps the
+        // previous preview's swapchain frame until then, and would flash it at
+        // the new window's size before the new file renders (GitHub #844).
+        if (!m_window->handle())
+            m_window->create();
+        if (!m_cloaked) {
+            win::setCloaked(m_window, true);
+            m_cloaked = true;
+        }
+        m_reveal.begin();
+        m_reveal.arm();
         // Not activated: the launcher keeps the focus (and so stays open).
         m_window->setProperty("_q_showWithoutActivating", true);
         m_window->show();
         m_window->setProperty("_q_showWithoutActivating", QVariant());
+        if (m_cloaked)
+            m_window->update(); // a fresh frame even if geometry and contents did not change
+    } else if (m_cloaked) {
+        // Content or size arrived while still waiting for the opening frame
+        // (e.g. Loading was shown cloaked and the file finished before it swapped).
+        m_reveal.begin();
+        m_reveal.arm();
     }
     restack();
+}
+
+void FilePreview::revealWindow()
+{
+    uncloakWindow();
+}
+
+void FilePreview::uncloakWindow()
+{
+    m_reveal.cancel();
+    if (!std::exchange(m_cloaked, false))
+        return;
+    if (m_window)
+        win::setCloaked(m_window, false);
 }
 
 // Beside the launcher: just under it. Over its far side (no room beside it):

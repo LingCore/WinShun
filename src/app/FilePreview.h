@@ -21,6 +21,7 @@
 #include <QtQml/qqmlregistration.h>
 
 #include "ArchiveRows.h"
+#include "FrameReveal.h"
 #include "MarkdownPreview.h"
 #include "PdfPageModel.h"
 #include "PictureFile.h"
@@ -419,6 +420,8 @@ private:
     void showReading(); // nothing of the file yet: its name, and that it is being read
     void apply(quint64 generation, std::shared_ptr<Loaded> loaded);
     void showWindow(QSize wanted); // logical
+    void revealWindow();
+    void uncloakWindow();
     void placeAgain(); // the window, if it is up: its size or its place is another now
     QRect placeBeside(QSize wanted); // the window's place by the launcher (logical)
     QRect placeCentred(QSize wanted); // ... with none (setStandalone)
@@ -436,6 +439,8 @@ private:
 
     std::function<QQuickWindow*()> m_makeWindow;
     QPointer<QQuickWindow> m_window;
+    FrameReveal m_reveal; // shown cloaked until a frame of this opening is drawn (GitHub #844)
+    bool m_cloaked = false;
     QPointer<QWindow> m_launcher;
     QPointer<QQuickItem> m_handlerArea;
     const QString m_imageScheme = QStringLiteral("preview");
