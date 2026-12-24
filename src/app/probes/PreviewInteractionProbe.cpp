@@ -439,8 +439,11 @@ bool checkPreviewInteractions(QQmlEngine* engine, const QDir& output)
             check(written.open(QIODevice::WriteOnly)
                     && written.write("# 发版清单\n\n周五前做完这几件事。安装**只要一行命令**，细节见[使用说明](https://example.com)，"
                                      "配置在 `WinShun.ini` 里。\n\n<img src=\"https://img.shields.io/badge/x-y-green\">\n\n"
+                                     "## 安装步骤\n\n"
                                      "- 更新界面截图\n- 写发布说明\n\n"
                                      "| 安装包 | 适合 |\n| --- | --- |\n| 安装版 | 大多数人 |\n| 便携版 | 解压即用 |\n\n"
+                                     "### 代码示例\n\n"
+                                     "```cpp\n// 示例：语法高亮\nint main() {\n    return 0;\n}\n```\n\n"
                                      "```sh\nwinget install LingCore.WinShun\n```\n") > 0,
                 u"a Markdown file to preview"_s);
             written.close();
@@ -449,16 +452,44 @@ bool checkPreviewInteractions(QQmlEngine* engine, const QDir& output)
                 wait(20);
             wait(150);
             // A window the whole page fits in (the steps above left it small).
-            lookWindow->resize(660, 440);
+            lookWindow->resize(680, 460);
             wait(150);
             auto* page = named(lookWindow->contentItem(), u"previewMarkdownText");
             auto* copyAll = named(lookWindow->contentItem(), u"previewCopyAll");
+            auto* outline = named(lookWindow->contentItem(), u"previewMarkdownOutline");
+            auto* outlineToggle = named(lookWindow->contentItem(), u"previewMarkdownOutlineToggle");
             check(look->markdownRendered() && page && page->isVisible(), u"#691: a .md is laid out"_s);
+            check(outline && outline->isVisible() && outlineToggle && outlineToggle->isVisible(),
+                u"#843: Markdown outline sidebar and toggle show on wide windows"_s);
             check(look->hasText() && copyAll && copyAll->isVisible(), u"#755: copy-all button is shown for Markdown"_s);
             check(look->allText().contains(u"# 发版清单") && look->allText().contains(u"winget install LingCore.WinShun"),
                 u"#755: allText returns the full Markdown source"_s);
             check(!look->markdownText().contains(u"shields.io"), u"#691: no picture from the internet"_s);
             check(lookWindow->grabWindow().save(output.filePath(u"markdown.png"_s)), u"markdown screenshot"_s);
+            // Jump to the 3rd heading ("代码示例") so syntax-highlighted code blocks are visible and verified (#843).
+            if (auto* list = named(lookWindow->contentItem(), u"previewMarkdown")) {
+                QMetaObject::invokeMethod(list, "positionViewAtIndex", Q_ARG(int, look->markdownBlockCount() - 1),
+                    Q_ARG(int, 2)); // ListView.End
+                wait(100);
+                check(lookWindow->grabWindow().save(output.filePath(u"markdown-code.png"_s)), u"markdown code screenshot"_s);
+                QMetaObject::invokeMethod(list, "positionViewAtBeginning");
+                wait(60);
+            }
+            // Narrowest window auto-hides the outline rail so content stays readable (#843).
+            lookWindow->resize(360, 280);
+            wait(100);
+            check(outline && !outline->isVisible(), u"#843: Markdown outline auto-hides at narrowest width"_s);
+            check(lookWindow->grabWindow().save(output.filePath(u"markdown-narrow.png"_s)), u"markdown narrow screenshot"_s);
+            lookWindow->resize(680, 460);
+            wait(100);
+            if (outlineToggle) {
+                QMetaObject::invokeMethod(outlineToggle, "clicked");
+                wait(80);
+                check(outline && !outline->isVisible(), u"#843: outline toggle hides sidebar"_s);
+                QMetaObject::invokeMethod(outlineToggle, "clicked");
+                wait(80);
+                check(outline && outline->isVisible(), u"#843: outline toggle restores sidebar"_s);
+            }
             if (page) {
                 check(look->selectAll(), u"#755: selectAll succeeds on rendered Markdown"_s);
                 wait(50);
@@ -658,9 +689,18 @@ bool checkPreviewInteractions(QQmlEngine* engine, const QDir& output)
         look->openFile();
         check(opened == QStringList {onDrive}, u"打开 too, got: "_s + opened.join(u'|'));
         QDir(profile.path()).mkpath(u"in there/folder"_s);
+        QFile nestedFile(profile.filePath(u"in there/folder/notes.txt"_s));
+        if (nestedFile.open(QIODevice::WriteOnly)) {
+            nestedFile.write("sample");
+            nestedFile.close();
+        }
         read({.path = QString(QChar(letter)) + u":\\in there"_s, .name = u"in there"_s});
         check(look->kind() == FilePreview::Archive && look->archiveRows()->rowCount() > 0,
             u"a folder there shows its directory tree, got: "_s + look->message());
+        lookWindow->resize(640, 380);
+        wait(100);
+        lookWindow->grabWindow().save(output.filePath(u"folder-tree.png"_s));
+        picture(u"folder-tree-narrow.png"_s);
 
         // A letter Windows keeps no share for: said what can be said.
         drives.mappedDrive = [](std::wstring_view) { return std::wstring(); };
