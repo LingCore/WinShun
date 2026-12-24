@@ -200,6 +200,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(bool indexServiceBusy READ indexServiceBusy NOTIFY indexAccessStateChanged FINAL)
     Q_PROPERTY(QString indexServiceState READ indexServiceState NOTIFY indexAccessStateChanged FINAL)
     Q_PROPERTY(bool indexServiceInstallable READ indexServiceInstallable NOTIFY indexAccessStateChanged FINAL)
+    Q_PROPERTY(bool indexServiceBinaryMissing READ indexServiceBinaryMissing NOTIFY indexAccessStateChanged FINAL)
     Q_PROPERTY(bool indexServiceUnsafeLocation READ indexServiceUnsafeLocation NOTIFY indexAccessStateChanged FINAL)
     Q_PROPERTY(bool indexServiceUnreachable READ indexServiceUnreachable NOTIFY indexAccessStateChanged FINAL)
     Q_PROPERTY(QString indexServiceMessage READ indexServiceMessage NOTIFY indexAccessStateChanged FINAL)
@@ -799,6 +800,7 @@ public:
         bool serviceShipped = false; // WinShunService.exe is beside this copy (an install for one user has none)
         QString serviceState; // the SCM's word: not_installed | disabled | stopped | starting | running | unknown
         bool serviceInstallable = false; // the account can install it (an administrator's); else it is not offered (GitHub #52)
+        bool serviceBinaryMissing = false; // WinShunService.exe missing on disk (e.g. quarantined by antivirus, GitHub #860)
         bool serviceUnsafeLocation = false; // installed from a user-writable folder (an old portable copy): offer to repair
         bool serviceUnreachable = false; // installed and running in SCM, wanted, yet failed to connect or protocol mismatched
         bool serviceBusy = false; // --install / --uninstall running
@@ -822,6 +824,7 @@ public:
     bool indexServiceBusy() const { return m_indexAccessState.serviceBusy; }
     QString indexServiceState() const { return m_indexAccessState.serviceState; }
     bool indexServiceInstallable() const { return m_indexAccessState.serviceInstallable; }
+    bool indexServiceBinaryMissing() const { return m_indexAccessState.serviceBinaryMissing; }
     bool indexServiceUnsafeLocation() const { return m_indexAccessState.serviceUnsafeLocation; }
     bool indexServiceUnreachable() const { return m_indexAccessState.serviceUnreachable; }
     QString indexServiceMessage() const { return m_indexAccessState.serviceMessage; }

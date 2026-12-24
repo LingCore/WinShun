@@ -82,8 +82,17 @@ public:
     // where a non-administrator could replace it (an older portable copy that
     // registered the service from a user-writable folder): a local
     // privilege-escalation risk the settings offer to repair. False when the
-    // service is not installed, or its location is protected.
+    // service is not installed, its executable is missing on disk, or its
+    // location is protected.
     static bool registeredInUnsafeLocation();
+    // True when the service is registered in the SCM and its configured
+    // executable is missing on disk (ERROR_FILE_NOT_FOUND / ERROR_PATH_NOT_FOUND,
+    // e.g. quarantined by antivirus, GitHub #860).
+    static bool registeredBinaryMissing();
+    // Whether the UI should report WinShunService.exe as missing rather than
+    // "stopped", "unsafe location" or "installed for this user only".
+    static bool isBinaryMissing(bool installed, bool running, bool registeredMissing,
+        bool shipped, bool allUsersInstall) noexcept;
 
     // Connects and shakes hands once: whether the service is there and
     // speaks our protocol. serviceVersion() and lastError() say more.

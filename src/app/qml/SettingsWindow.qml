@@ -5032,74 +5032,62 @@ Window {
                     objectName: "indexServiceRow"
                     sub: true
 
-                    // Always shown under 索引方式 so every install mode sees
-                    // whether the Windows index service is installed, running,
-                    // stopped, disabled, unreachable, outdated or absent, with
-                    // one-click recovery whenever WinShunService.exe ships here
-                    // and the account is an administrator (GitHub #21, #52, #504).
+                    // Shows Windows index service state (running/stopped/disabled/missing/unsafe/outdated)
+                    // with one-click recovery when WinShunService.exe ships here (GitHub #21, #52, #504, #860).
                     readonly property bool installed: window.editor.indexServiceInstalled
                     readonly property bool shipped: window.editor.indexServiceShipped
                     readonly property bool canManage: window.editor.indexServiceInstallable && shipped
-                    readonly property bool unsafe: installed && window.editor.indexServiceUnsafeLocation
-                    readonly property bool disabled: installed && !unsafe && window.editor.indexServiceState === "disabled"
-                    readonly property bool stopped: installed && !unsafe && window.editor.indexServiceState === "stopped"
-                    readonly property bool starting: installed && !unsafe && window.editor.indexServiceState === "starting"
-                    readonly property bool unreachable: installed && !unsafe && !disabled && !stopped && !starting
-                                                        && window.editor.indexServiceUnreachable
-                    readonly property bool updatable: installed && !unsafe && !disabled && !stopped && !starting
-                                                      && !unreachable && window.editor.indexServiceUpdatable
-                    readonly property bool healthy: installed && !unsafe && !disabled && !stopped && !starting
-                                                    && !unreachable && !updatable
+                    readonly property bool missing: window.editor.indexServiceBinaryMissing
+                    readonly property bool unsafe: installed && !missing && window.editor.indexServiceUnsafeLocation
+                    readonly property bool present: installed && !missing && !unsafe
+                    readonly property bool disabled: present && window.editor.indexServiceState === "disabled"
+                    readonly property bool stopped: present && window.editor.indexServiceState === "stopped"
+                    readonly property bool starting: present && window.editor.indexServiceState === "starting"
+                    readonly property bool up: present && !disabled && !stopped && !starting
+                    readonly property bool unreachable: up && window.editor.indexServiceUnreachable
+                    readonly property bool updatable: up && !unreachable && window.editor.indexServiceUpdatable
+                    readonly property bool healthy: up && !unreachable && !updatable
                     readonly property bool active: healthy && window.editor.indexAccessEffective === "service"
                     readonly property string ver: window.editor.indexServiceVersion
-
                     readonly property string statusTone: window.editor.indexServiceBusy || starting || updatable ? "busy"
-                                                       : unsafe || disabled || stopped || unreachable ? "warn"
-                                                       : installed ? "ok"
-                                                       : "idle"
+                                                       : missing || unsafe || disabled || stopped || unreachable ? "warn"
+                                                       : installed ? "ok" : "idle"
                     readonly property string statusLabel: window.editor.indexServiceBusy ? qsTr("处理中…")
+                                                        : missing ? qsTr("文件缺失")
                                                         : unsafe ? qsTr("位置不安全")
                                                         : disabled ? qsTr("已停用")
                                                         : stopped ? qsTr("未运行")
                                                         : starting ? qsTr("正在启动…")
                                                         : unreachable ? qsTr("连接异常")
                                                         : updatable ? qsTr("有新版本")
-                                                        : installed ? qsTr("已安装 · 运行中")
-                                                        : qsTr("未安装")
-                    readonly property color statusDotColor: statusTone === "ok" ? Theme.success
-                                                          : statusTone === "warn" ? Theme.caution
-                                                          : statusTone === "busy" ? Theme.accent
-                                                          : Theme.faint
-                    readonly property color statusTextColor: statusTone === "ok" ? Theme.success
-                                                           : statusTone === "warn" ? Theme.caution
-                                                           : statusTone === "busy" ? Theme.accent
-                                                           : Theme.subtext
-
+                                                        : installed ? qsTr("已安装 · 运行中") : qsTr("未安装")
+                    readonly property color statusDotColor: statusTone === "ok" ? Theme.success : statusTone === "warn" ? Theme.caution : statusTone === "busy" ? Theme.accent : Theme.faint
+                    readonly property color statusTextColor: statusTone === "ok" ? Theme.success : statusTone === "warn" ? Theme.caution : statusTone === "busy" ? Theme.accent : Theme.subtext
                     readonly property string primaryActionText: !canManage ? ""
-                                                              : unsafe ? qsTr("修复")
+                                                              : missing || unsafe ? qsTr("修复")
                                                               : disabled ? qsTr("启用并启动")
                                                               : stopped ? qsTr("启动服务")
                                                               : unreachable ? qsTr("修复并重启")
                                                               : updatable ? qsTr("更新索引服务")
-                                                              : !installed ? qsTr("安装索引服务…")
-                                                              : ""
+                                                              : !installed ? qsTr("安装索引服务…") : ""
                     readonly property bool showPrimaryAction: primaryActionText.length > 0
-                    // An installed copy's service goes with Win顺 when uninstalled.
-                    readonly property bool showUninstallAction: window.editor.isPortable && canManage
-                                                                && installed && !unsafe
+                    readonly property bool showUninstallAction: window.editor.isPortable && canManage && present
                     readonly property bool hasActionButton: showPrimaryAction || showUninstallAction
 
                     title: qsTr("索引服务")
-                    keywords: qsTr("便携;安装服务;更新服务;卸载服务;索引服务;启动服务;停用;修复;服务状态;运行中;只为我安装;没有管理员权限;装不了;portable;service").split(";")
+                    keywords: qsTr("便携;安装服务;更新服务;卸载服务;索引服务;启动服务;停用;修复;服务状态;运行中;只为我安装;没有管理员权限;装不了;缺失;隔离;杀毒;误报;portable;service;missing").split(";")
                     values: {
                         const list = [statusLabel]
-                        if (showPrimaryAction)
-                            list.push(primaryActionText)
-                        if (showUninstallAction)
-                            list.push(qsTr("卸载索引服务"))
+                        if (showPrimaryAction) list.push(primaryActionText)
+                        if (showUninstallAction) list.push(qsTr("卸载索引服务"))
                         return list
                     }
                     description: {
+                        if (missing) {
+                            if (canManage)
+                                return qsTr("索引服务程序 WinShunService.exe 不见了（可能被安全软件误报隔离）。先在安全软件里加入信任，再点“修复”重新安装（需要管理员权限一次）")
+                            return qsTr("缺少索引服务程序 WinShunService.exe（可能被安全软件误报隔离），索引服务无法启动。请先在安全软件隔离区恢复并加入信任，或重新运行安装程序修复")
+                        }
                         if (unsafe) {
                             if (canManage)
                                 return qsTr("索引服务装在一个别的程序能改动的位置，有安全风险。点“修复”把它移到受保护的位置（需要管理员权限一次）")
@@ -5151,7 +5139,7 @@ Window {
                         }
                         if (!shipped) {
                             return window.editor.isPortable
-                                ? qsTr("当前目录缺少 WinShunService.exe，无法安装索引服务，请重新解压完整便携版")
+                                ? qsTr("当前目录缺少 WinShunService.exe（可能被安全软件误报隔离，或解压不完整），无法安装索引服务。请检查安全软件隔离区，或重新解压完整便携版")
                                 : qsTr("当前为“只为我安装”，不含索引服务。如需全盘高速索引，请先卸载此份 Win顺，再重装并选“为所有用户安装”")
                         }
                         return qsTr("安装一个 Windows 服务，替普通权限的 Win顺 读取主文件表，建索引快得多；需要管理员权限一次")

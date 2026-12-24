@@ -10063,12 +10063,16 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Restart as administrator</translation>
     </message>
     <message>
-        <source>便携;安装服务;更新服务;卸载服务;索引服务;启动服务;停用;修复;服务状态;运行中;只为我安装;没有管理员权限;装不了;portable;service</source>
-        <translation>portable;install service;update service;uninstall service;index service;start service;disabled;repair;service status;running;for me only;no administrator rights;cannot install</translation>
+        <source>便携;安装服务;更新服务;卸载服务;索引服务;启动服务;停用;修复;服务状态;运行中;只为我安装;没有管理员权限;装不了;缺失;隔离;杀毒;误报;portable;service;missing</source>
+        <translation>portable;install service;update service;uninstall service;index service;start service;disabled;repair;service status;running;for me only;no administrator rights;cannot install;missing;quarantine;antivirus;false positive</translation>
     </message>
     <message>
         <source>处理中…</source>
         <translation>Working…</translation>
+    </message>
+    <message>
+        <source>文件缺失</source>
+        <translation>File missing</translation>
     </message>
     <message>
         <source>位置不安全</source>
@@ -10171,8 +10175,16 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Installed and running with WinShun; no manual setup needed. Removed automatically when WinShun is uninstalled</translation>
     </message>
     <message>
-        <source>当前目录缺少 WinShunService.exe，无法安装索引服务，请重新解压完整便携版</source>
-        <translation>WinShunService.exe is missing from this folder, so the index service cannot be installed. Extract the full portable archive again</translation>
+        <source>索引服务程序 WinShunService.exe 不见了（可能被安全软件误报隔离）。先在安全软件里加入信任，再点“修复”重新安装（需要管理员权限一次）</source>
+        <translation>WinShunService.exe is missing (often quarantined by antivirus software). Add it to your security software&apos;s exclusions first, then click Repair to reinstall it (asks for administrator rights once)</translation>
+    </message>
+    <message>
+        <source>缺少索引服务程序 WinShunService.exe（可能被安全软件误报隔离），索引服务无法启动。请先在安全软件隔离区恢复并加入信任，或重新运行安装程序修复</source>
+        <translation>WinShunService.exe is missing (often quarantined by antivirus software), so the index service cannot start. Restore it from quarantine and add an exclusion, or run Setup again to repair</translation>
+    </message>
+    <message>
+        <source>当前目录缺少 WinShunService.exe（可能被安全软件误报隔离，或解压不完整），无法安装索引服务。请检查安全软件隔离区，或重新解压完整便携版</source>
+        <translation>WinShunService.exe is missing from this folder (often quarantined by antivirus software or an incomplete extraction), so the index service cannot be installed. Check your security software&apos;s quarantine or extract the full portable archive again</translation>
     </message>
     <message>
         <source>当前为“只为我安装”，不含索引服务。如需全盘高速索引，请先卸载此份 Win顺，再重装并选“为所有用户安装”</source>
@@ -15670,8 +15682,16 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>The login task still starts WinShun with normal rights: it is changed once WinShun is restarted as administrator.</translation>
     </message>
     <message>
-        <source>Win顺 旁边没有 WinShunService.exe</source>
-        <translation>There is no WinShunService.exe next to WinShun</translation>
+        <source>缺少 WinShunService.exe（可能被安全软件误报隔离），现在只索引你选的文件夹。</source>
+        <translation>WinShunService.exe is missing (possibly quarantined by antivirus software), so only your chosen folders are indexed.</translation>
+    </message>
+    <message>
+        <source>缺少 WinShunService.exe（可能被安全软件误报隔离），现在按文件夹遍历整个磁盘。</source>
+        <translation>WinShunService.exe is missing (possibly quarantined by antivirus software), so the disks are walked folder by folder.</translation>
+    </message>
+    <message>
+        <source>Win顺 旁边没有 WinShunService.exe（可能被安全软件误报隔离）</source>
+        <translation>There is no WinShunService.exe next to WinShun (it may have been quarantined by antivirus software)</translation>
     </message>
     <message>
         <source>正在安装索引服务…</source>

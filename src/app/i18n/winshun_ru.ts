@@ -10089,12 +10089,16 @@
         <translation>Перезапустить от имени администратора</translation>
     </message>
     <message>
-        <source>便携;安装服务;更新服务;卸载服务;索引服务;启动服务;停用;修复;服务状态;运行中;只为我安装;没有管理员权限;装不了;portable;service</source>
-        <translation>портативный;установить сервис;обновить сервис;удалить сервис;индекс-сервис;запустить сервис;отключено;исправить;статус сервиса;работает;только для меня;нет прав администратора;нельзя установить</translation>
+        <source>便携;安装服务;更新服务;卸载服务;索引服务;启动服务;停用;修复;服务状态;运行中;只为我安装;没有管理员权限;装不了;缺失;隔离;杀毒;误报;portable;service;missing</source>
+        <translation>портативный;установить сервис;обновить сервис;удалить сервис;индекс-сервис;запустить сервис;отключено;исправить;статус сервиса;работает;только для меня;нет прав администратора;нельзя установить;отсутствует;карантин;антивирус</translation>
     </message>
     <message>
         <source>处理中…</source>
         <translation>В работе…</translation>
+    </message>
+    <message>
+        <source>文件缺失</source>
+        <translation>Файл отсутствует</translation>
     </message>
     <message>
         <source>位置不安全</source>
@@ -10197,8 +10201,16 @@
         <translation>Установлен и работает вместе с WinShun; ручной настройки не требуется. При удалении WinShun удаляется автоматически</translation>
     </message>
     <message>
-        <source>当前目录缺少 WinShunService.exe，无法安装索引服务，请重新解压完整便携版</source>
-        <translation>WinShunService.exe отсутствует в этой папке, поэтому индекс-сервис не может быть установлен. Повторно извлеките полный архив портативной версии</translation>
+        <source>索引服务程序 WinShunService.exe 不见了（可能被安全软件误报隔离）。先在安全软件里加入信任，再点“修复”重新安装（需要管理员权限一次）</source>
+        <translation>Файл WinShunService.exe отсутствует (часто попадает в карантин антивируса). Сначала добавьте его в исключения антивируса, затем нажмите «Исправить» для переустановки (потребуются права администратора один раз)</translation>
+    </message>
+    <message>
+        <source>缺少索引服务程序 WinShunService.exe（可能被安全软件误报隔离），索引服务无法启动。请先在安全软件隔离区恢复并加入信任，或重新运行安装程序修复</source>
+        <translation>Файл WinShunService.exe отсутствует (часто попадает в карантин антивируса), поэтому индекс-сервис не может запуститься. Восстановите его из карантина и добавьте в исключения либо снова запустите установщик</translation>
+    </message>
+    <message>
+        <source>当前目录缺少 WinShunService.exe（可能被安全软件误报隔离，或解压不完整），无法安装索引服务。请检查安全软件隔离区，或重新解压完整便携版</source>
+        <translation>Файл WinShunService.exe отсутствует в этой папке (возможно, он помещён в карантин антивируса или архив распакован не полностью), поэтому индекс-сервис нельзя установить. Проверьте карантин антивируса или повторно извлеките полный архив портативной версии</translation>
     </message>
     <message>
         <source>当前为“只为我安装”，不含索引服务。如需全盘高速索引，请先卸载此份 Win顺，再重装并选“为所有用户安装”</source>
@@ -15709,8 +15721,16 @@
         <translation>Задача автозапуска всё ещё запускает WinShun с обычными правами: она сменится после перезапуска WinShun от имени администратора.</translation>
     </message>
     <message>
-        <source>Win顺 旁边没有 WinShunService.exe</source>
-        <translation>Файл WinShunService.exe рядом с WinShun отсутствует</translation>
+        <source>缺少 WinShunService.exe（可能被安全软件误报隔离），现在只索引你选的文件夹。</source>
+        <translation>Файл WinShunService.exe отсутствует (возможно, помещён в карантин антивируса), поэтому индексируются только выбранные папки.</translation>
+    </message>
+    <message>
+        <source>缺少 WinShunService.exe（可能被安全软件误报隔离），现在按文件夹遍历整个磁盘。</source>
+        <translation>Файл WinShunService.exe отсутствует (возможно, помещён в карантин антивируса), поэтому диски обходятся по папкам.</translation>
+    </message>
+    <message>
+        <source>Win顺 旁边没有 WinShunService.exe（可能被安全软件误报隔离）</source>
+        <translation>Файл WinShunService.exe рядом с WinShun отсутствует (возможно, он помещён в карантин антивируса)</translation>
     </message>
     <message>
         <source>正在安装索引服务…</source>

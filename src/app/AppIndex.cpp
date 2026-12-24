@@ -716,6 +716,18 @@ QString App::serviceProblem(ntfs::ServiceState state) const
 {
     // What is indexed meanwhile (GitHub #52): the chosen folders, or every disk, walked.
     const bool folders = m_foldersInEffect;
+    const QString appDir = QCoreApplication::applicationDirPath();
+    const bool portable = !Settings::portableFolder().isEmpty();
+    const bool shipped = QFile::exists(appDir + u"/WinShunService.exe"_s);
+    const bool allUsers = update::installKind(appDir, portable) == update::Kind::AllUsers;
+    const bool installed = state != ntfs::ServiceState::NotInstalled && state != ntfs::ServiceState::Unknown;
+    const bool registeredMissing = installed && state != ntfs::ServiceState::Running
+        && ntfs::ServiceVolumeAccess::registeredBinaryMissing();
+    if (ntfs::ServiceVolumeAccess::isBinaryMissing(
+            installed, state == ntfs::ServiceState::Running, registeredMissing, shipped, allUsers)) {
+        return folders ? tr("缺少 WinShunService.exe（可能被安全软件误报隔离），现在只索引你选的文件夹。")
+                       : tr("缺少 WinShunService.exe（可能被安全软件误报隔离），现在按文件夹遍历整个磁盘。");
+    }
     switch (state) {
     case ntfs::ServiceState::NotInstalled:
         // An account that cannot install it is not told to (GitHub #52).
@@ -760,18 +772,26 @@ void App::refreshIndexAccess()
         m_serviceState = scmState;
         probeService();
     }
+    const QString appDir = QCoreApplication::applicationDirPath();
     state.elevated = integrity::processElevated();
     state.administrator = userIsAdministrator();
     state.portable = !Settings::portableFolder().isEmpty();
     state.serviceInstalled = scmState != ntfs::ServiceState::NotInstalled && scmState != ntfs::ServiceState::Unknown;
-    state.serviceShipped = QFile::exists(QCoreApplication::applicationDirPath() + u"/WinShunService.exe"_s);
+    state.serviceShipped = QFile::exists(appDir + u"/WinShunService.exe"_s);
     state.serviceState = QString::fromLatin1(ntfs::ServiceVolumeAccess::stateName(scmState));
     state.serviceInstallable = state.administrator;
+    const bool allUsersInstall = update::installKind(appDir, state.portable) == update::Kind::AllUsers;
+    const bool registeredMissing = state.serviceInstalled && scmState != ntfs::ServiceState::Running
+        && ntfs::ServiceVolumeAccess::registeredBinaryMissing();
+    state.serviceBinaryMissing = ntfs::ServiceVolumeAccess::isBinaryMissing(
+        state.serviceInstalled, scmState == ntfs::ServiceState::Running, registeredMissing, state.serviceShipped,
+        allUsersInstall);
     // An older portable copy may have registered the service from a
     // user-writable folder, where a non-administrator could replace it and run
     // as SYSTEM (a local privilege escalation). The settings offer to repair it
     // (reinstall, which now copies into a protected folder).
-    state.serviceUnsafeLocation = state.serviceInstalled && ntfs::ServiceVolumeAccess::registeredInUnsafeLocation();
+    state.serviceUnsafeLocation
+        = state.serviceInstalled && !state.serviceBinaryMissing && ntfs::ServiceVolumeAccess::registeredInUnsafeLocation();
     state.serviceUnreachable = state.serviceInstalled && scmState == ntfs::ServiceState::Running
         && m_serviceWanted && kind == ntfs::VolumeAccess::Kind::None && !m_serviceProbing && !m_serviceWhy.isEmpty();
     state.serviceBusy = m_serviceBusy;
@@ -840,7 +860,7 @@ void App::installIndexService(bool install)
     // A Scoop copy is registered through its "current" (the service records where it was installed from).
     const QString exe = scoop::stablePath(QCoreApplication::applicationDirPath() + u"/WinShunService.exe"_s);
     if (!QFile::exists(exe)) {
-        m_serviceMessage = tr("Win顺 旁边没有 WinShunService.exe");
+        m_serviceMessage = tr("Win顺 旁边没有 WinShunService.exe（可能被安全软件误报隔离）");
         refreshIndexAccess();
         return;
     }
@@ -849,11 +869,13 @@ void App::installIndexService(bool install)
     if (install) {
         const ntfs::ServiceState scmState = ntfs::ServiceVolumeAccess::state();
         const bool installed = scmState != ntfs::ServiceState::NotInstalled && scmState != ntfs::ServiceState::Unknown;
-        const bool unsafe = installed && ntfs::ServiceVolumeAccess::registeredInUnsafeLocation();
+        const bool missing = installed && scmState != ntfs::ServiceState::Running
+            && ntfs::ServiceVolumeAccess::registeredBinaryMissing();
+        const bool unsafe = installed && !missing && ntfs::ServiceVolumeAccess::registeredInUnsafeLocation();
         const bool unreachable = installed && scmState == ntfs::ServiceState::Running
             && m_serviceWanted && m_index && m_index->volumeAccessKind() == ntfs::VolumeAccess::Kind::None
             && !m_serviceWhy.isEmpty();
-        if (unsafe || unreachable)
+        if (missing || unsafe || unreachable)
             action = ServiceAction::Repair;
         else if (installed && scmState == ntfs::ServiceState::Disabled)
             action = ServiceAction::Enable;

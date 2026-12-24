@@ -22712,6 +22712,27 @@ private slots:
         QVERIFY(real >= ServiceState::Unknown && real <= ServiceState::Running);
     }
 
+    // GitHub #860: quarantined/deleted WinShunService.exe must be reported as
+    // missing rather than "installed for this user only" or "unsafe location".
+    void serviceBinaryMissingCases()
+    {
+        using S = ntfs::ServiceVolumeAccess;
+        // Installed in SCM, stopped/disabled, registered exe missing (quarantined).
+        QVERIFY(S::isBinaryMissing(true, false, true, false, true));
+        QVERIFY(S::isBinaryMissing(true, false, true, true, false)); // portable copy still has exe, protected copy quarantined
+        // Installed and running: not missing.
+        QVERIFY(!S::isBinaryMissing(true, true, true, false, true));
+        QVERIFY(!S::isBinaryMissing(true, true, false, true, true));
+        // Installed and stopped, registered exe still exists: just stopped.
+        QVERIFY(!S::isBinaryMissing(true, false, false, true, true));
+        // Not installed in SCM: All-Users install missing WinShunService.exe IS missing.
+        QVERIFY(S::isBinaryMissing(false, false, false, false, true));
+        // Not installed in SCM: CurrentUser ("只为我安装") legitimately omits WinShunService.exe.
+        QVERIFY(!S::isBinaryMissing(false, false, false, false, false));
+        // Not installed in SCM: All-Users with exe present -> simply not installed.
+        QVERIFY(!S::isBinaryMissing(false, false, false, true, true));
+    }
+
     // GitHub #52: the Run-key value that stands in for the logon task.
     void autostartRunValue()
     {

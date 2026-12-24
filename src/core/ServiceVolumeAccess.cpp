@@ -811,6 +811,13 @@ void ServiceVolumeAccess::start()
             SERVICE_STATUS status {};
             for (int i = 0; i < 100 && ::QueryServiceStatus(service, &status) && status.dwCurrentState == SERVICE_START_PENDING; ++i)
                 ::Sleep(20);
+        } else {
+            const DWORD err = ::GetLastError();
+            if (err != ERROR_SERVICE_ALREADY_RUNNING) {
+                static std::atomic<DWORD> lastLogged {0};
+                if (lastLogged.exchange(err, std::memory_order_relaxed) != err)
+                    qWarning("WinShun: StartService(WinShun) failed (error %lu)", err);
+            }
         }
         ::CloseServiceHandle(service);
     }
@@ -872,10 +879,31 @@ std::wstring ServiceVolumeAccess::installedFrom()
     return rest.substr(0, rest.find(L' '));
 }
 
+bool ServiceVolumeAccess::registeredBinaryMissing()
+{
+    const std::wstring path = imagePath();
+    if (path.empty())
+        return false;
+    if (::GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES)
+        return false;
+    const DWORD err = ::GetLastError();
+    return err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND;
+}
+
+bool ServiceVolumeAccess::isBinaryMissing(
+    bool installed, bool running, bool registeredMissing, bool shipped, bool allUsersInstall) noexcept
+{
+    if (installed)
+        return !running && registeredMissing;
+    return allUsersInstall && !shipped;
+}
+
 bool ServiceVolumeAccess::registeredInUnsafeLocation()
 {
     const std::wstring path = imagePath();
-    return !path.empty() && !svcloc::pathProtected(path);
+    if (path.empty() || registeredBinaryMissing())
+        return false;
+    return !svcloc::pathProtected(path);
 }
 
 bool ServiceVolumeAccess::probe()

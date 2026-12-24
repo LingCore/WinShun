@@ -1029,6 +1029,20 @@ int runSettings(const QStringList& args)
     if (args.contains(u"--double-tap-note"_s))
         editor->setDoubleTapNote(App::tr("任务管理器、注册表编辑器这类管理员窗口在前面时，Windows 不让普通程序听到按键：%1组合键在那些窗口里照常能用。")
                                      .arg(App::tr("还没装索引服务，装上就好。")));
+    // --service-missing: 索引服务 as when WinShunService.exe was quarantined or
+    // deleted from an all-users install (GitHub #860).
+    if (args.contains(u"--service-missing"_s)) {
+        SettingsEditor::IndexAccessState s;
+        s.effective = u"walk"_s;
+        s.status = App::tr("现在：%1").arg(App::tr("缺少 WinShunService.exe（可能被安全软件误报隔离），现在按文件夹遍历整个磁盘。"));
+        s.administrator = true;
+        s.serviceInstalled = true;
+        s.serviceShipped = false;
+        s.serviceState = u"stopped"_s;
+        s.serviceInstallable = true;
+        s.serviceBinaryMissing = true;
+        editor->setIndexAccessState(s);
+    }
     // --ocr-missing: 增强文字识别 and its models as on a computer without
     // them, whatever this one has (their 下载并安装, 从本地安装 and
     // 复制下载地址, GitHub #595): an empty components folder beside the
