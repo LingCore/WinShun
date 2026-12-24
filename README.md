@@ -210,6 +210,12 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.99.24**
+
+- 🛠️ **修复 0.99.23 剪贴板列表刷新闪退与上限淘汰错位**：修复剪贴板列表在等长单条替换时触发未配对行移动导致的闪退，以及剪贴板历史达到条数上限后新增记录淘汰旧项时的条目错位，并新增仓库静态检查与单元测试防护。
+
+详见 [0.99.24 发布说明](docs/release-notes/v0.99.24.md)。
+
 **0.99.23**
 
 - 📄 **PDF 预览左侧页缩略图栏与对话框空格预览**（#849、#845）：所有 PDF 默认原生渲染，多页文档在左侧展示虚拟化页缩略图栏并配醒目滚动条（跨预览窗同步记忆）；标准“打开/另存为”对话框的文件列表中选中文件可直接按空格快速预览；🗂️ 搜索面板记住列排序并支持表头三态循环，最佳匹配为近期用户文档增加有上限的新近加权（#841、#842）。
@@ -229,14 +235,7 @@ winget install LingCore.WinShun
 - ☁️ **云备份 WebDAV 真读写校验与流式进度上传**（云备份 1.4.0）：测试连接升级为真实读写探针，消除“测试通过、备份报 404”的假绿灯；新增可选 WebDAV 备份目录、逐级递归建目录、64 KB 流式分块上传实时进度条、Digest 认证与 429/5xx 限流重试。
 - 🔋 **启动 Win顺 时可选自动保持唤醒**（系统开关 1.5.0）：插件卡片新增默认关闭的自动保持唤醒开关，沿用屏幕常亮与合盖不睡眠设置；同时修复截图工具条样式面板贴到屏幕左侧（截图与录屏 1.5.1，#834 回归）及多处界面属性刷新遗漏（含鼠标手势 2.13.1）。
 
-详见 [0.99.21 发布说明](docs/release-notes/v0.99.21.md)。
-
-**0.99.20**
-
-- 📜 **长截图可读滚动查看**（截图与录屏 1.5.0 与主程序预览）：超长截图贴到屏幕、按空格预览或在剪贴板放大看时按可读宽度带滚动条打开，`Alt`+滚轮上下滚、`Shift`+滚轮横滚；📌 贴图快捷键支持在全部、不贴文字、仅历史截图间切换（#828）。
-- 🗂️ **鼠标手势程序分组与九宫格调窗口大小**（鼠标手势 2.13.0，#826、#829）：多个程序放进分组共用规则且单程序优先覆盖，自定义修饰键加鼠标键拖动移动或九宫格缩放窗口；同步适配 Rustyfiles 1.3.2+（#827）并修复全屏截图任务栏遮挡（#834）、预览提示遮挡（#833）与插件列表返回滚回顶部（#830）等问题。
-
-详见 [0.99.20 发布说明](docs/release-notes/v0.99.20.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.99.21 发布说明](docs/release-notes/v0.99.21.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -500,6 +499,12 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.99.24**
+
+- 🛠️ **Fix 0.99.23 clipboard refresh crash & capacity-eviction misalignment**: fixes a crash on same-length single-slot replacements in the clipboard list and row misalignment when new copies evict the oldest entry at the history limit, with unit tests and a static check guard.
+
+See the [0.99.24 release notes](docs/release-notes/v0.99.24.md).
+
 **0.99.23**
 
 - 📄 **PDF page thumbnails sidebar & Space preview in file dialogs** (#849, #845): every PDF renders natively with a virtualized left page-thumbnail rail and prominent track-click scrollbar synced across preview windows; press `Space` directly in standard Open / Save file dialogs to preview the selected file; 🗂️ the search panel remembers column sorts with 3-state header cycling, and Best Match adds a bounded recency boost for ordinary user files (#841, #842).
@@ -519,14 +524,7 @@ See the [0.99.22 release notes](docs/release-notes/v0.99.22.md).
 - ☁️ **Real WebDAV verification & streaming progress in Cloud Backup** (Cloud Backup 1.4.0): Test connection now runs a real multistatus + folder + 2-byte write/delete probe (eliminating false-positive 404s on backup); adds an optional WebDAV backup subfolder, recursive `MKCOL`, 64 KB chunked streaming uploads with live progress bars, Digest auth, and 429/5xx retry backoff.
 - 🔋 **Optional keep-awake on startup** (System switches 1.5.0): opt-in Keep awake when WinShun starts switch on the System switches card; also fixes the screenshot style panel sticking to the screen's left edge (Screenshot and recording 1.5.1, #834 regression) and emits missing UI property notifications across Capture, Gestures (2.13.1), and Launcher.
 
-See the [0.99.21 release notes](docs/release-notes/v0.99.21.md).
-
-**0.99.20**
-
-- 📜 **Scrollable viewports for long screenshots** (Screenshot and recording 1.5.0 and built-in previews): long pictures open at a readable width with scrollbars in pins, Space preview, and Clipboard viewer (`Alt`+wheel vertically, `Shift`+wheel horizontally); 📌 choose All, No text, or Screenshots only for the pin shortcut (#828).
-- 🗂️ **Program groups & 3×3 window resize in Mouse gestures** (Mouse gestures 2.13.0, #826, #829): group apps to share gesture and wheel rules with single-program override, drag to move or 3×3-resize windows with customizable modifier + mouse combos; adds Rustyfiles 1.3.2+ support (#827) and fixes full-screen taskbar overlay (#834), preview header tooltips (#833), and plugin list scroll restore (#830).
-
-See the [0.99.20 release notes](docs/release-notes/v0.99.20.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.99.21 release notes](docs/release-notes/v0.99.21.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
