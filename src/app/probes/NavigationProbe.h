@@ -46,4 +46,8 @@ bool checkUpdateStages(QQuickWindow* window, Updater* updater, const QDir& outpu
 // the name column and gallery tiles, and OpenWithProgram marks rows opened
 // (--panel-opened-tag); writes panel-opened-*.png and panel-opened-tag.json.
 bool checkPanelOpenedTag(QQmlEngine* engine, const QDir& output);
+// GitHub #841: changing the sort in the search panel (list, gallery, keyword
+// mode, or after a startPath handover) or compact box selects row 0 and scrolls
+// to the top instead of following a previous row into the middle of the list.
+bool checkPanelSortSelection(QQmlEngine* engine, const QDir& output);
 }

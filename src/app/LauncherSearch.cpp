@@ -718,6 +718,8 @@ void Launcher::showRows(SearchResults rows, QStringList highlights, QStringList 
     // they come in, and takes the next scope's once those are there.
     if (m_scope == Apps)
         setRowsAreApps(true);
+    else if (m_panel && m_panelSort.key != SortKey::Rank && rows.size() >= 2)
+        std::stable_sort(rows.begin(), rows.end(), [&](const auto& a, const auto& b) { return resultColumnLess(a, b, m_panelSort); });
     m_replacingRows = true;
     m_results.assign(std::move(rows), std::move(highlights), std::move(fuzzyHighlights));
     m_replacingRows = false;
@@ -749,6 +751,7 @@ void Launcher::showRows(SearchResults rows, QStringList highlights, QStringList 
     m_haveResults = true;
     m_shownStale = false;
     m_historyDirty = false;
+    const bool replaced = m_replacePending;
     if (m_replacePending) {
         if (m_replaceClock.isValid() && m_replaceClock.elapsed() >= 300) {
             // Dimmed long enough to be seen (after 250 ms): why, in the log.
@@ -792,7 +795,11 @@ void Launcher::showRows(SearchResults rows, QStringList highlights, QStringList 
     }
     if (!m_keyword)
         placeScreenshotHint();
-    sortShownPanel();
+    // Re-sort only if plugin/hint rows inserted after assign broke the column
+    // order; on a replaced list keep the top/default row instead of following
+    // a pre-sort item into the middle (GitHub #841).
+    if (sortShownPanel({}, false) && replaced)
+        emit panelRowRestored(m_results.defaultRow());
 }
 
 // Keyword mode: the command's answer is the list (ModelSink::assign).
@@ -803,8 +810,6 @@ void Launcher::showPluginRows(SearchResults rows)
         showSuggestedPaths();
         return;
     }
-    if (m_panel && m_panelSort.key != SortKey::Rank)
-        std::stable_sort(rows.begin(), rows.end(), [&](const auto& a, const auto& b) { return resultColumnLess(a, b, m_panelSort); });
     showRows(std::move(rows), m_keyword ? ws::parseQuery(m_keyword->words).highlights : QStringList());
     refreshStatus();
 }

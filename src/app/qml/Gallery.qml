@@ -36,6 +36,8 @@ GridView {
         if (index < 0 || index >= count)
             return
         positionViewAtIndex(index, GridView.Contain)
+        if (index === 0)
+            contentY = originY - topMargin
     }
     onContentYChanged: if (nameTip) nameTip.dismiss()
     function preserveViewport() {

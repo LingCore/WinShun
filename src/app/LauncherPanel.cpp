@@ -346,6 +346,8 @@ void Launcher::toggleQuickFilter(int index)
     const QString name = m_quickFilters[index].name;
     if (!m_quickFiltersOn.removeOne(name))
         m_quickFiltersOn.append(name);
+    m_chosenPath.clear();
+    m_results.setStartPath({});
     emit filtersChanged();
     followFilterSort();
     if (m_panel)
@@ -530,19 +532,32 @@ QJsonObject Launcher::pluginFilters() const
     return result;
 }
 
-void Launcher::sortShownPanel(const QString& currentPath)
+bool Launcher::sortShownPanel(const QString& currentPath, bool keepRow)
 {
-    if (!m_panel || m_panelSort.key == SortKey::Rank || m_results.count() < 2)
-        return;
-    const SearchResult* current = m_results.at(m_currentRow);
-    const QString kept = currentPath.isEmpty() && current ? current->path : currentPath;
+    if (!m_panel || m_scope == Apps || m_panelSort.key == SortKey::Rank || m_results.count() < 2)
+        return false;
+    const auto less = [&](const SearchResult& a, const SearchResult& b) { return resultColumnLess(a, b, m_panelSort); };
+    bool alreadySorted = true;
+    for (int i = 1; i < m_results.count(); ++i) {
+        if (less(*m_results.at(i), *m_results.at(i - 1))) {
+            alreadySorted = false;
+            break;
+        }
+    }
+    if (alreadySorted)
+        return false;
+    const SearchResult* current = keepRow ? m_results.at(m_currentRow) : nullptr;
+    const QString kept = keepRow ? (currentPath.isEmpty() && current ? current->path : currentPath) : QString();
     SearchResults rows;
+    rows.reserve(m_results.count());
     for (int i = 0; i < m_results.count(); ++i)
         rows.push_back(*m_results.at(i));
-    std::stable_sort(rows.begin(), rows.end(), [&](const auto& a, const auto& b) { return resultColumnLess(a, b, m_panelSort); });
-    m_results.assign(std::move(rows), ws::parseQuery(searchText(), regexTerms()).highlights);
-    if (!kept.isEmpty())
+    std::stable_sort(rows.begin(), rows.end(), less);
+    const ParsedQuery parsed = ws::parseQuery(searchText(), regexTerms());
+    m_results.assign(std::move(rows), parsed.highlights, parsed.fuzzyHighlights);
+    if (keepRow && !kept.isEmpty())
         emit panelRowRestored(m_results.indexOf(kept));
+    return true;
 }
 
 void Launcher::setDateChoice(int choice)
@@ -551,6 +566,8 @@ void Launcher::setDateChoice(int choice)
     if (choice == m_dateChoice)
         return;
     m_dateChoice = choice;
+    m_chosenPath.clear();
+    m_results.setStartPath({});
     emit filtersChanged();
     if (m_panel)
         search();
@@ -563,6 +580,8 @@ void Launcher::setDateRange(const QString& from, const QString& to)
     m_dateFrom = from;
     m_dateTo = to;
     m_dateChoice = 5;
+    m_chosenPath.clear();
+    m_results.setStartPath({});
     emit filtersChanged();
     if (m_panel)
         search();
@@ -574,6 +593,8 @@ void Launcher::setSizeChoice(int choice)
     if (choice == m_sizeChoice)
         return;
     m_sizeChoice = choice;
+    m_chosenPath.clear();
+    m_results.setStartPath({});
     emit filtersChanged();
     if (m_panel)
         search();
@@ -586,6 +607,8 @@ void Launcher::setSizeRange(const QString& minMb, const QString& maxMb)
     m_sizeMin = minMb;
     m_sizeMax = maxMb;
     m_sizeChoice = 5;
+    m_chosenPath.clear();
+    m_results.setStartPath({});
     emit filtersChanged();
     if (m_panel)
         search();
@@ -599,6 +622,8 @@ void Launcher::setNameFilter(const QString& starts, const QString& ends, const Q
     m_nameEnds = ends;
     m_nameLacks = lacks;
     m_nameCondition = nameCondition(starts, ends, lacks);
+    m_chosenPath.clear();
+    m_results.setStartPath({});
     emit filtersChanged();
     if (m_panel)
         search();
@@ -620,6 +645,8 @@ void Launcher::setFolderFilter(const QString& path)
     if (folder == m_folderFilter)
         return;
     m_folderFilter = folder;
+    m_chosenPath.clear();
+    m_results.setStartPath({});
     emit filtersChanged();
     if (m_panel)
         search();
@@ -655,6 +682,8 @@ void Launcher::clearFilters()
     m_folderFilter.clear();
     m_quickFiltersOn.clear();
     clearNameFilter();
+    m_chosenPath.clear();
+    m_results.setStartPath({});
     emit filtersChanged();
     if (m_panel)
         search();
@@ -692,9 +721,14 @@ void Launcher::setPanelSort(SortOrder order)
     if (order == m_panelSort)
         return;
     m_panelSort = order;
+    // User chose a new sort: start at the top of that order, not a stale row (GitHub #841).
+    m_chosenPath.clear();
+    m_results.setStartPath({});
     emit panelSortChanged();
-    if (m_keyword)
-        sortShownPanel();
+    if (m_keyword) {
+        sortShownPanel({}, false);
+        emit resultsReplaced();
+    }
     if (m_panel && m_window && m_window->isVisible() && !m_keyword)
         search();
 }

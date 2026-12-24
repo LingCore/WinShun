@@ -1201,6 +1201,9 @@ void Launcher::setSort(Sort sort)
         emit sortChanged();
     if (sort == before)
         return;
+    // User chose a new sort: start at the top of that order, not a stale row (GitHub #841).
+    m_chosenPath.clear();
+    m_results.setStartPath({});
     // Not the start list, in its own order: a quick filter named alone (":nobin")
     // and a kind of file chosen list theirs in this one.
     if (!m_window || !m_window->isVisible() || showsStartList() || (m_scope == Content && searchText().isEmpty()) || m_keyword)

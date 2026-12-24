@@ -1485,7 +1485,7 @@ private:
     EntryFilter panelFilter() const;
     QStringList quickConditions() const; // the queries of the quick filters on: by their chips (the panel), or named in the box
     QJsonObject pluginFilters() const;
-    void sortShownPanel(const QString& currentPath = {});
+    bool sortShownPanel(const QString& currentPath = {}, bool keepRow = true);
     void setPanelSort(SortOrder order);
     QString panelKey() const;
     bool showsStartList() const; // nothing typed, and a list for it

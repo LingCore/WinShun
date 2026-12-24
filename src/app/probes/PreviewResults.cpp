@@ -2500,7 +2500,9 @@ int runResults(const QStringList& args)
     if (args.contains(u"--file-type-folder"_s)) {
         bool passed = true;
         checkLauncherFilters(window, &engine, out, false, false, &passed);
-        say(passed ? u"文件类型范围：cw:、范围更新、直接选择和多选验证通过"_s : u"文件类型范围验证失败"_s);
+        const bool sortPassed = checkPanelSortSelection(&engine, out);
+        passed = passed && sortPassed;
+        say(passed ? u"文件类型范围与面板排序选中：验证通过"_s : u"文件类型范围或面板排序选中验证失败"_s);
         return finish(window, passed && saved);
     }
     if (args.contains(u"--file-metadata"_s)) {

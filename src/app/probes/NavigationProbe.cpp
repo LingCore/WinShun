@@ -3542,6 +3542,175 @@ bool checkNavigationSettings(QQuickWindow* window, SettingsEditor* editor, const
     return check.passed;
 }
 
+bool checkPanelSortSelection(QQmlEngine* engine, const QDir& output)
+{
+    Checks check;
+    DemoSearch demo(engine, true);
+    check(demo.window != nullptr, u"panel sort selection: the search window loads: "_s + demo.error);
+    if (!demo.window)
+        return false;
+    QQuickWindow* window = demo.window;
+    Launcher& launcher = demo.launcher;
+
+    constexpr FileTime kBase = 1780000000;
+    QString middlePath;
+    {
+        const auto files = demo.index.index();
+        const auto lock = files->writeLock();
+        const EntryId drive = files->addRoot("E:");
+        const EntryId folder = files->add(drive, "SortCases", EntryFlag::Directory);
+        files->setCreated(folder, kBase + 10 * 86400);
+        files->setModified(folder, kBase + 10 * 86400);
+        for (int i = 1; i <= 24; ++i) {
+            const QString name = u"排序测试_%1.txt"_s.arg(i, 2, 10, QLatin1Char('0'));
+            const EntryId id = files->add(folder, name.toStdString(), 0);
+            files->setCreated(id, kBase + static_cast<FileTime>(i) * 86400);
+            files->setModified(id, kBase + static_cast<FileTime>(25 - i) * 86400);
+            files->setSize(id, packSize(static_cast<std::uint64_t>(i) * 4096));
+            if (i == 12)
+                middlePath = u"E:\\SortCases\\"_s + name;
+        }
+    }
+    auto apps = std::make_shared<AppList>();
+    const QString ownExe = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
+    AppInfo helper {.name = u"排序测试助手"_s, .id = ownExe, .target = ownExe, .kind = AppKind::Desktop};
+    helper.prepare();
+    apps->push_back(std::move(helper));
+    demo.apps.setApps(apps);
+
+    const auto waitSearch = [&] {
+        QElapsedTimer limit;
+        limit.start();
+        while (launcher.searching() && limit.elapsed() < 3000)
+            settle(window);
+        settle(window);
+    };
+    const auto atTop = [](QQuickItem* view) {
+        if (!view)
+            return false;
+        const qreal top = view->property("originY").toReal() - view->property("topMargin").toReal();
+        return std::abs(view->property("contentY").toReal() - top) <= 1.5;
+    };
+
+    launcher.setScope(Launcher::All);
+    launcher.choosePanelSort(Launcher::BestMatch);
+    launcher.setQuery(u"排序测试"_s);
+    waitSearch();
+
+    QQuickItem* panelList = item(window->contentItem(), u"panelResultList"_s);
+    check(panelList != nullptr && launcher.results()->count() >= 25,
+        u"panel sort selection: panel list populated (%1 rows)"_s.arg(launcher.results()->count()));
+    check(launcher.results()->at(0) && launcher.results()->at(0)->isApp(),
+        u"panel sort selection: app starts at row 0 under BestMatch"_s);
+
+    // 1. Clicking Created descending in Scope::All (where an App with created=0
+    // was at row 0 before column sorting) must select row 0 and stay at the top.
+    launcher.sortBy(static_cast<int>(SortKey::Created));
+    waitSearch();
+    check(launcher.results()->at(0) && launcher.results()->at(0)->name == u"排序测试_24.txt"_s,
+        u"panel sort selection: newest-created file is at row 0"_s);
+    check(panelList && panelList->property("currentIndex").toInt() == 0 && launcher.currentRow() == 0,
+        u"panel sort selection: Created sort selects row 0 (got list=%1 launcher=%2)"_s
+            .arg(panelList ? panelList->property("currentIndex").toInt() : -99)
+            .arg(launcher.currentRow()));
+    check(atTop(panelList),
+        u"panel sort selection: Created sort scrolls list to top (contentY=%1)"_s
+            .arg(panelList ? panelList->property("contentY").toReal() : -1.0));
+    check(window->grabWindow().save(output.filePath(u"panel-sort-top.png"_s)),
+        u"panel sort selection: saved panel-sort-top.png"_s);
+
+    // 2. A stale startPath (as left by preview handover in setPanel or reopenWhereLeft)
+    // must be cleared when the user chooses a new column sort.
+    launcher.results()->setStartPath(middlePath);
+    if (panelList) {
+        panelList->setProperty("currentIndex", 12);
+        QMetaObject::invokeMethod(panelList, "positionViewAtIndex", Q_ARG(int, 12), Q_ARG(int, 1));
+        settle(window);
+    }
+    launcher.sortBy(static_cast<int>(SortKey::Size));
+    waitSearch();
+    check(launcher.results()->startPath().isEmpty(),
+        u"panel sort selection: column sort clears stale startPath"_s);
+    check(panelList && panelList->property("currentIndex").toInt() == 0 && launcher.currentRow() == 0 && atTop(panelList),
+        u"panel sort selection: Size sort ignores stale startPath and selects row 0 at top (got %1)"_s
+            .arg(panelList ? panelList->property("currentIndex").toInt() : -99));
+
+    // 3. Gallery view: choosing a sort resets selection to 0 and scrolls to top.
+    launcher.setGallery(true);
+    settle(window);
+    QQuickItem* gallery = nullptr;
+    if (auto* page = window->property("panelPage").value<QObject*>())
+        gallery = page->property("view").value<QQuickItem*>();
+    if (gallery) {
+        gallery->setProperty("currentIndex", 12);
+        QMetaObject::invokeMethod(gallery, "positionViewAtIndex", Q_ARG(int, 12), Q_ARG(int, 1));
+        settle(window);
+    }
+    launcher.choosePanelSort(Launcher::NewestFirst);
+    waitSearch();
+    check(gallery && gallery->property("currentIndex").toInt() == 0 && launcher.currentRow() == 0 && atTop(gallery),
+        u"panel sort selection: gallery sort selects row 0 at top (got %1)"_s
+            .arg(gallery ? gallery->property("currentIndex").toInt() : -99));
+    launcher.setGallery(false);
+    settle(window);
+
+    // 4. Keyword mode in the panel: clicking a column sort selects row 0 instead
+    // of following the previously selected row to its new index.
+    const QString pluginDir = demo.profile.filePath(u"plugins/test.sortkeyword"_s);
+    QDir().mkpath(pluginDir);
+    QFile manifest(QDir(pluginDir).filePath(u"plugin.json"_s));
+    check(manifest.open(QIODevice::WriteOnly), u"panel sort selection: write isolated keyword plugin"_s);
+    manifest.write(R"({"manifest":1,"id":"test.sortkeyword","name":"Sort Keyword","version":"1.0.0","commands":[
+        {"id":"list","keyword":"sortkw","title":"Sort test","run":{"items":[
+            {"id":"a","title":"Small.txt","size":100,"open":{"path":"C:\\tmp\\Small.txt"}},
+            {"id":"b","title":"Mid.txt","size":500,"open":{"path":"C:\\tmp\\Mid.txt"}},
+            {"id":"c","title":"Big.txt","size":5000,"open":{"path":"C:\\tmp\\Big.txt"}},
+            {"id":"d","title":"Tiny.txt","size":50,"open":{"path":"C:\\tmp\\Tiny.txt"}}]}}]})");
+    manifest.close();
+    plugin::Host host({.userPluginDir = demo.profile.filePath(u"plugins"_s)});
+    host.catalog().scan();
+    host.setEnabled(u"test.sortkeyword"_s, true);
+    launcher.setPluginHost(&host);
+    launcher.choosePanelSort(Launcher::BestMatch);
+    launcher.setQuery(u"sortkw "_s);
+    waitSearch();
+    if (panelList) {
+        panelList->setProperty("currentIndex", 3); // Tiny.txt
+        settle(window);
+    }
+    launcher.sortBy(static_cast<int>(SortKey::Size));
+    settle(window);
+    check(launcher.results()->at(0) && launcher.results()->at(0)->name == u"Big.txt"_s,
+        u"panel sort selection: keyword mode sorts largest first"_s);
+    check(panelList && panelList->property("currentIndex").toInt() == 0 && launcher.currentRow() == 0,
+        u"panel sort selection: keyword mode column sort selects row 0 (got list=%1 launcher=%2)"_s
+            .arg(panelList ? panelList->property("currentIndex").toInt() : -99)
+            .arg(launcher.currentRow()));
+    launcher.setQuery({});
+    waitSearch();
+    launcher.setPluginHost(nullptr);
+
+    // 5. Compact box: changing sort clears a stale startPath so row 0 is selected.
+    launcher.setPanel(false);
+    settle(window);
+    launcher.setSort(Launcher::BestMatch);
+    launcher.setQuery(u"排序测试"_s);
+    waitSearch();
+    launcher.results()->setStartPath(middlePath);
+    launcher.setSort(Launcher::NewestFirst);
+    waitSearch();
+    QQuickItem* boxList = item(window->contentItem(), u"launcherResults"_s);
+    check(launcher.results()->startPath().isEmpty(),
+        u"panel sort selection: compact sort clears stale startPath"_s);
+    check(boxList && boxList->property("currentIndex").toInt() == 0 && launcher.currentRow() == 0,
+        u"panel sort selection: compact sort selects row 0 (got box=%1 launcher=%2)"_s
+            .arg(boxList ? boxList->property("currentIndex").toInt() : -99)
+            .arg(launcher.currentRow()));
+
+    window->hide();
+    return writeChecks(check, output, u"panel-sort-selection.json"_s);
+}
+
 }
 
 #pragma optimize("", on)
