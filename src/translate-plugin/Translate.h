@@ -18,10 +18,11 @@ inline constexpr const char* kLocalEndpoint = "http://127.0.0.1:39281/v1";
 
 struct Settings {
     // zhipu (the default: its free model) | siliconflow (its free translation
-    // model) | none | deepl | microsoft | local (Win顺's local models) | openai
-    // (and anything else: spoken to as OpenAI-compatible, as are zhipu,
+    // model) | none | baidu | deepl | microsoft | local (Win顺's local models) |
+    // openai (and anything else: spoken to as OpenAI-compatible, as are zhipu,
     // siliconflow, deepseek, doubao, hunyuan)
     std::string provider = "zhipu";
+    std::string appId; // Baidu Translate's APP ID
     std::string key;
     std::string endpoint; // OpenAI-compatible base, e.g. https://api.openai.com/v1
     std::string model;
@@ -51,9 +52,11 @@ struct Settings {
 inline constexpr std::size_t kStyleLimit = 1000;
 
 // The setting that holds this service's own key: zhipuKey, siliconflowKey,
-// deeplKey, microsoftKey, deepseekKey, doubaoKey, hunyuanKey, or openaiKey
-// for any other.
+// baiduKey, deeplKey, microsoftKey, deepseekKey, doubaoKey, hunyuanKey, or
+// openaiKey for any other.
 std::string keyField(const std::string& provider);
+// Lowercase 32-char MD5 hex digest (for Baidu Translate API signing).
+std::string md5Hex(std::string_view input);
 
 // The service's name in a row ("智谱 GLM", "DeepL"…).
 std::string serviceName(const std::string& provider, bool chinese);
@@ -158,8 +161,10 @@ Request buildRequest(const Settings& settings, const std::string& text, const st
 struct Answer {
     bool ok = false;
     std::string text; // the translation (trimmed); may be empty
-    std::string detected; // DeepL only: the language it found
+    std::string detected; // DeepL / Microsoft / Baidu: the language it found
     std::string error; // when !ok: why, in the user's language
+    bool setup = false; // when !ok: credential or service-setup error (show a "setup" row)
+    std::string hint; // when setup: subtitle telling the user what to fix
 };
 // `sentLines`: how many lines buildRequest sent each on its own (linesOf).
 Answer parseAnswer(const Settings& settings, const std::string& body, bool chinese, std::size_t sentLines = 1);

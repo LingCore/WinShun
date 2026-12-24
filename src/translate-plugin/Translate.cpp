@@ -1,7 +1,13 @@
 #include "Translate.h"
 
+#include <windows.h>
+#include <bcrypt.h>
+
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <cctype>
+#include <chrono>
 
 using winshun::Item;
 using winshun::Items;
@@ -107,6 +113,56 @@ int tokenLimit(const std::string& text)
 // DeepL's code for a target: ZH, EN, JA, else the upper-cased code.
 std::string deeplTarget(const std::string& target) { return upper(target); }
 
+// Baidu Translate's target language code (its 28 standard languages use a few
+// non-ISO abbreviations such as jp, kor, fra, spa).
+std::string baiduTarget(const std::string& target)
+{
+    static const std::pair<const char*, const char*> kMap[] = {
+        {"ja", "jp"}, {"ko", "kor"}, {"fr", "fra"}, {"es", "spa"}, {"ar", "ara"},
+        {"bg", "bul"}, {"da", "dan"}, {"et", "est"}, {"fi", "fin"}, {"ro", "rom"},
+        {"sl", "slo"}, {"sv", "swe"}, {"vi", "vie"},
+    };
+    const std::string code = lower(target);
+    for (const auto& [iso, baidu] : kMap) {
+        if (code == iso)
+            return baidu;
+    }
+    return code;
+}
+
+// RFC 3986 percent-encoding for application/x-www-form-urlencoded bodies.
+std::string urlEncode(std::string_view input)
+{
+    static constexpr char kHex[] = "0123456789ABCDEF";
+    std::string out;
+    out.reserve(input.size() * 3 / 2);
+    for (unsigned char c : input) {
+        const bool unreserved = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+            || c == '-' || c == '_' || c == '.' || c == '~';
+        if (unreserved) {
+            out.push_back(static_cast<char>(c));
+        } else {
+            out.push_back('%');
+            out.push_back(kHex[c >> 4]);
+            out.push_back(kHex[c & 0x0F]);
+        }
+    }
+    return out;
+}
+
+std::string nextSalt()
+{
+    static std::atomic<unsigned long long> counter {1};
+    const auto ticks = static_cast<unsigned long long>(std::chrono::steady_clock::now().time_since_epoch().count()) & 0xFFFFFFFFULL;
+    return std::to_string(ticks + counter.fetch_add(1, std::memory_order_relaxed));
+}
+
+bool usesLegacySharedKey(const std::string& provider)
+{
+    return provider == "deepl" || provider == "microsoft" || provider == "openai" || provider == "deepseek"
+        || provider == "doubao" || provider == "hunyuan";
+}
+
 // The next code point of well-formed or broken UTF-8, and how many bytes it
 // took (at least 1, so a loop always moves on).
 unsigned nextCodePoint(const std::string& s, std::size_t i, std::size_t& length)
@@ -142,9 +198,28 @@ unsigned nextCodePoint(const std::string& s, std::size_t i, std::size_t& length)
 
 } // namespace
 
+std::string md5Hex(std::string_view input)
+{
+    static constexpr char kHex[] = "0123456789abcdef";
+    std::array<UCHAR, 16> digest {};
+    static const UCHAR none = 0;
+    const NTSTATUS status = ::BCryptHash(BCRYPT_MD5_ALG_HANDLE, nullptr, 0,
+        input.empty() ? const_cast<UCHAR*>(&none) : reinterpret_cast<PUCHAR>(const_cast<char*>(input.data())),
+        static_cast<ULONG>(input.size()), digest.data(), static_cast<ULONG>(digest.size()));
+    if (!BCRYPT_SUCCESS(status))
+        return {};
+    std::string out;
+    out.reserve(digest.size() * 2);
+    for (UCHAR b : digest) {
+        out.push_back(kHex[b >> 4]);
+        out.push_back(kHex[b & 0x0F]);
+    }
+    return out;
+}
+
 std::string keyField(const std::string& provider)
 {
-    for (const char* known : {"zhipu", "siliconflow", "deepl", "microsoft", "deepseek", "doubao", "hunyuan"})
+    for (const char* known : {"zhipu", "siliconflow", "baidu", "deepl", "microsoft", "deepseek", "doubao", "hunyuan"})
         if (provider == known)
             return provider + "Key";
     return "openaiKey"; // openai, and anything else spoken to the same way
@@ -156,6 +231,8 @@ std::string serviceName(const std::string& provider, bool chinese)
         return chinese ? "智谱 GLM" : "Zhipu GLM";
     if (provider == "siliconflow")
         return chinese ? "硅基流动" : "SiliconFlow";
+    if (provider == "baidu")
+        return chinese ? "百度翻译" : "Baidu Translate";
     if (provider == "deepl")
         return "DeepL";
     if (provider == "microsoft")
@@ -176,6 +253,7 @@ std::string keyPage(const Settings& settings)
     static const std::pair<const char*, const char*> kPages[] = {
         {"zhipu", "https://open.bigmodel.cn/usercenter/proj-mgmt/apikeys"},
         {"siliconflow", "https://cloud.siliconflow.cn/account/ak"},
+        {"baidu", "https://fanyi-api.baidu.com/manage/developer"},
         {"deepl", "https://www.deepl.com/your-account/keys"},
         {"microsoft", "https://portal.azure.com/#create/Microsoft.CognitiveServicesTextTranslation"},
         {"deepseek", "https://platform.deepseek.com/api_keys"},
@@ -240,10 +318,15 @@ Settings settingsFrom(const Json& json)
         // key of 2.1.1 and earlier: still used by a service of those versions
         // with none of its own, never by a later one (it was another's key).
         s.key = field(keyField(s.provider));
-        if (s.key.empty() && !freeService(s.provider))
+        if (s.key.empty() && usesLegacySharedKey(s.provider))
             s.key = field("apiKey");
     }
-    if (s.provider == "deepl") {
+    if (s.provider == "baidu") {
+        s.appId = field("baiduAppId");
+        // Test-only local mock server override (never declared on the card; loopback only).
+        if (const std::string overrideUrl = field("baiduEndpoint"); !overrideUrl.empty() && loopback(overrideUrl))
+            s.endpoint = overrideUrl;
+    } else if (s.provider == "deepl") {
         // its address follows from the key (":fx", the free API)
     } else if (s.provider == "microsoft") {
         s.region = field("region");
@@ -379,14 +462,18 @@ bool needsKey(const Settings& settings)
 {
     if (settings.provider == "local")
         return false;
-    if (settings.provider == "deepl" || settings.provider == "microsoft")
+    if (settings.provider == "baidu" || settings.provider == "deepl" || settings.provider == "microsoft")
         return true;
     return !loopback(settings.endpoint); // a model server on this computer (Ollama, LM Studio) takes none
 }
 
 bool awaitingKey(const Settings& settings)
 {
-    return settings.provider != "none" && needsKey(settings) && settings.key.empty();
+    if (settings.provider == "none" || !needsKey(settings))
+        return false;
+    if (settings.provider == "baidu")
+        return settings.appId.empty() || settings.key.empty();
+    return settings.key.empty();
 }
 
 Settings standIn(const Settings& chosen)
@@ -412,7 +499,10 @@ std::string standInNote(const Settings& settings, bool chinese)
                    : "the local model (" + serviceName(settings.standingFor, false) + " needs its key)";
 }
 
-bool chatService(const Settings& settings) { return settings.provider != "deepl" && settings.provider != "microsoft"; }
+bool chatService(const Settings& settings)
+{
+    return settings.provider != "baidu" && settings.provider != "deepl" && settings.provider != "microsoft";
+}
 
 bool hasCjk(const std::string& utf8)
 {
@@ -493,6 +583,21 @@ Request buildRequest(const Settings& settings, const std::string& text, const st
     Request r;
     const std::vector<std::string> lines = dictionary ? std::vector<std::string>() : linesOf(text);
     const bool each = lines.size() > 1; // translated each on its own
+    if (settings.provider == "baidu") {
+        r.url = settings.endpoint.empty() ? "https://fanyi-api.baidu.com/api/trans/vip/translate" : settings.endpoint;
+        std::string query = text;
+        if (each) {
+            query.clear();
+            for (const std::string& line : lines)
+                query += (query.empty() ? "" : "\n") + line;
+        }
+        const std::string salt = nextSalt();
+        const std::string sign = md5Hex(settings.appId + query + salt + settings.key);
+        r.headers["Content-Type"] = "application/x-www-form-urlencoded";
+        r.body = "q=" + urlEncode(query) + "&from=auto&to=" + urlEncode(baiduTarget(target))
+            + "&appid=" + urlEncode(settings.appId) + "&salt=" + urlEncode(salt) + "&sign=" + sign;
+        return r;
+    }
     if (settings.provider == "microsoft") {
         std::string base = settings.endpoint.empty() ? "https://api.cognitive.microsofttranslator.com" : settings.endpoint;
         while (!base.empty() && base.back() == '/')
@@ -732,6 +837,71 @@ Answer parseAnswer(const Settings& settings, const std::string& body, bool chine
         a.error = chinese ? "服务的回答看不懂（不是 JSON）" : "The service's answer is not readable (not JSON)";
         return a;
     }
+    if (settings.provider == "baidu") {
+        if (json->has("error_code")) {
+            const Json& codeVal = (*json)["error_code"];
+            const std::string code = codeVal.isNumber() ? std::to_string(codeVal.toInt()) : codeVal.toString();
+            const std::string msg = (*json)["error_msg"].toString();
+            if (!code.empty() && code != "52000") {
+                if (code == "52003") {
+                    a.setup = true;
+                    a.error = chinese ? "百度翻译未授权：APP ID 不对或未开通通用翻译服务（52003）"
+                                      : "Baidu Translate unauthorized: wrong APP ID or service not enabled (52003)";
+                    a.hint = chinese ? "Enter 打开设置核对 APP ID，或在百度翻译控制台开通“通用翻译 API”"
+                                     : "Enter opens settings to check APP ID, or enable General Translation API in Baidu console";
+                } else if (code == "54001") {
+                    a.setup = true;
+                    a.error = chinese ? "百度翻译的 APP ID 或密钥不对（54001）"
+                                      : "Baidu Translate APP ID or key is invalid (54001)";
+                    a.hint = chinese ? "Enter 打开设置 → 插件 → 翻译，重新核对 APP ID 和密钥"
+                                     : "Enter opens Settings → Plugins → Translate to check APP ID and key";
+                } else if (code == "58002") {
+                    a.setup = true;
+                    a.error = chinese ? "百度翻译服务当前已关闭（58002）" : "Baidu Translate service is currently closed (58002)";
+                    a.hint = chinese ? "请到百度翻译开放平台管理控制台开启服务" : "Enable the service in Baidu Translate console";
+                } else if (code == "90107") {
+                    a.setup = true;
+                    a.error = chinese ? "百度翻译账号认证未通过或未生效（90107）"
+                                      : "Baidu Translate account verification incomplete (90107)";
+                    a.hint = chinese ? "请到百度翻译开放平台查看开发者认证进度" : "Check your developer verification in Baidu Translate console";
+                } else if (code == "54003") {
+                    a.error = chinese ? "百度翻译请求太频繁（54003），免费版限制每秒请求次数，请稍后再试"
+                                      : "Baidu Translate rate limit exceeded (54003): try again shortly";
+                } else if (code == "54004") {
+                    a.error = chinese ? "百度翻译账户余额或免费额度不足（54004），请到控制台查看"
+                                      : "Baidu Translate balance or free quota exhausted (54004)";
+                } else if (code == "54005") {
+                    a.error = chinese ? "长文本请求太频繁（54005），请稍后再试" : "Long query too frequent (54005): try again later";
+                } else if (code == "58000") {
+                    a.error = chinese ? "当前 IP 不在百度翻译白名单内（58000），建议在控制台将 IP 白名单留空"
+                                      : "Client IP not in Baidu Translate whitelist (58000): leave IP whitelist empty in console";
+                } else if (code == "58001") {
+                    a.error = chinese ? "百度翻译不支持这个目标语言（58001）" : "Target language not supported by Baidu Translate (58001)";
+                } else if (code == "58003") {
+                    a.error = chinese ? "当前 IP 今日被百度翻译限制访问（58003），请明日再试"
+                                      : "Client IP blocked today by Baidu Translate (58003): try again tomorrow";
+                } else if (code == "52001" || code == "52002") {
+                    a.error = chinese ? "百度翻译服务暂时出错（" + code + "），稍后再试"
+                                      : "Baidu Translate temporary error (" + code + "): try again later";
+                } else {
+                    a.error = (chinese ? "百度翻译接口返回 " : "Baidu Translate returned ") + code + (msg.empty() ? "" : "：" + msg);
+                }
+                return a;
+            }
+        }
+        const Json::Array& results = (*json)["trans_result"].toArray();
+        if (results.empty()) {
+            a.error = chinese ? "回答里没有译文" : "No translation in the answer";
+            return a;
+        }
+        for (const Json& item : results)
+            a.text += (a.text.empty() ? "" : "\n") + oneLine(item["dst"].toString(), results.size() > 1);
+        a.text = winshun::trim(a.text);
+        if (const std::string from = (*json)["from"].toString(); !from.empty() && from != "auto")
+            a.detected = from;
+        a.ok = true;
+        return a;
+    }
     if (settings.provider == "microsoft") {
         const auto& results = json->toArray();
         if (results.empty() || results[0]["translations"].toArray().empty()) {
@@ -822,21 +992,33 @@ winshun::Items setupRows(const Settings& settings, bool chinese, bool keyButton)
     }
     const std::string name = chinese ? amidChinese(serviceName(settings.provider, true)) : serviceName(settings.provider, false);
     const bool free = freeService(settings.provider);
+    const bool baiduMissingApp = settings.provider == "baidu" && settings.appId.empty();
+    const bool baiduMissingBoth = baiduMissingApp && settings.key.empty();
     // The card shows the way there (setupStatus): its button to the key page,
     // the box to paste into, a test as soon as the key is in.
     const bool button = keyButton && !keyPage(settings).empty();
     std::string subtitle;
-    if (button)
+    if (baiduMissingBoth)
+        subtitle = chinese ? "Enter 打开翻译设置：填入百度翻译的 APP ID 和密钥即可使用；没填之前不联网"
+                           : "Enter opens Translate settings: enter your Baidu Translate APP ID and key; nothing is sent until then";
+    else if (baiduMissingApp)
+        subtitle = chinese ? "Enter 打开翻译设置：补填百度翻译的 APP ID 即可使用；没填之前不联网"
+                           : "Enter opens Translate settings: enter your Baidu Translate APP ID; nothing is sent until then";
+    else if (button)
         subtitle = chinese ? std::string("Enter 打开翻译设置：点“获取密钥”") + (free ? "免费" : "") + "拿一个，粘贴回来就能用；没填之前不联网"
                            : std::string("Enter opens the Translate settings: Get a key there") + (free ? " (free)" : "")
                 + ", paste it back and it works; nothing is sent until then";
     else
         subtitle = chinese ? "Enter 打开设置 → 插件 → 翻译，把密钥粘贴进去；没填之前不联网"
                            : "Enter opens Settings → Plugins → Translate to paste it; nothing is sent until then";
-    winshun::Items rows {Item("setup", chinese ? "还差" + name + "的密钥" + (free ? "（免费）" : "") : name + " needs its key" + (free ? " (free)" : ""),
-        subtitle)
-            .withIcon(kIcon)
-            .withUrl("winshun:settings")};
+    std::string title;
+    if (baiduMissingBoth)
+        title = chinese ? "还差百度翻译的 APP ID 和密钥" : "Baidu Translate needs its APP ID and key";
+    else if (baiduMissingApp)
+        title = chinese ? "还差百度翻译的 APP ID" : "Baidu Translate needs its APP ID";
+    else
+        title = chinese ? "还差" + name + "的密钥" + (free ? "（免费）" : "") : name + " needs its key" + (free ? " (free)" : "");
+    winshun::Items rows {Item("setup", title, subtitle).withIcon(kIcon).withUrl("winshun:settings")};
     if (const std::string page = keyPage(settings); !page.empty()) {
         rows.push_back(Item("key", chinese ? (free ? "去" + name + "免费注册，拿一个密钥" : "去" + name + "拿密钥")
                                            : (free ? "Get a free " + name + " key" : "Get a " + name + " key"),
@@ -854,12 +1036,22 @@ std::string setupStatus(const Settings& settings, bool chinese, bool linkButton)
                        : "No service chosen: Zhipu GLM and SiliconFlow are free (sign up for a key); the local model works offline";
     const std::string name = chinese ? amidChinese(serviceName(settings.provider, true)) : serviceName(settings.provider, false);
     const bool free = freeService(settings.provider);
+    const std::string page = keyPage(settings);
+    if (settings.provider == "baidu" && settings.appId.empty()) {
+        if (!settings.key.empty())
+            return chinese ? "还差百度翻译的 APP ID：把“开发者信息”里的 APP ID 填到下面，按 Enter，会自动测试"
+                           : "Baidu Translate needs its APP ID: enter the APP ID from Developer Info below and press Enter: tested at once";
+        const std::string where = linkButton ? (chinese ? "点“获取密钥”" : "Click Get a key")
+                                             : (chinese ? "打开 fanyi-api.baidu.com" : "Open fanyi-api.baidu.com");
+        return chinese ? "还差百度翻译的 APP ID 和密钥：① " + where + "，开通“通用翻译 API”后复制 APP ID 和密钥；② 分别填到下面，按 Enter，会自动测试"
+                       : "Baidu Translate needs its APP ID and key: 1. " + where
+                + ", enable General Translation API and copy the APP ID and key; 2. enter both below and press Enter: tested at once";
+    }
     // Two steps, in the order they are done: get the key, paste it here. The
     // test that follows the paste (Translate's settingsChanged) says whether it works.
     std::string line = chinese ? "还差" + name + "的密钥" + (free ? "（免费）" : "") + "："
                                : name + " needs its key" + (free ? " (free)" : "") + ": ";
     const std::string paste = chinese ? "粘贴到下面的密钥框，按 Enter，会自动测试" : "paste it into the key box below and press Enter: it is tested at once";
-    const std::string page = keyPage(settings);
     if (page.empty())
         return line + paste;
     std::string where;

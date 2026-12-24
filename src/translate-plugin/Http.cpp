@@ -172,7 +172,7 @@ std::wstring resolveRedirect(INTERNET_SCHEME scheme, const std::wstring& host, I
 bool isAuthHeader(const std::string& name)
 {
     return _stricmp(name.c_str(), "Authorization") == 0 || _stricmp(name.c_str(), "x-api-key") == 0
-        || _stricmp(name.c_str(), "api-key") == 0;
+        || _stricmp(name.c_str(), "api-key") == 0 || _stricmp(name.c_str(), "Ocp-Apim-Subscription-Key") == 0;
 }
 
 } // namespace
@@ -254,7 +254,14 @@ static Response request(const char* method, const std::string& url, const std::s
         if (!::WinHttpSetOption(request.handle, WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, sizeof redirectPolicy))
             return failed(::GetLastError());
 
-        std::wstring headers = L"Content-Type: application/json\r\n";
+        bool hasContentType = false;
+        for (const auto& [name, _] : extraHeaders) {
+            if (_stricmp(name.c_str(), "Content-Type") == 0) {
+                hasContentType = true;
+                break;
+            }
+        }
+        std::wstring headers = hasContentType ? std::wstring() : std::wstring(L"Content-Type: application/json\r\n");
         if (keepAuth && !authorization.empty())
             headers += L"Authorization: " + winshun::wide(authorization) + L"\r\n";
         for (const auto& [name, value] : extraHeaders) {
@@ -355,7 +362,18 @@ Response get(const std::string& url, int budgetMs, const std::atomic_bool* cance
 
 bool busyAnswer(const Response& r)
 {
-    if (r.error || r.status != 429)
+    if (r.error)
+        return false;
+    // Baidu Translate returns HTTP 200 with error_code 54003 when QPS is exceeded.
+    if (r.status == 200) {
+        const auto json = winshun::Json::parse(r.body);
+        if (!json || !json->isObject() || !json->has("error_code"))
+            return false;
+        const winshun::Json& code = (*json)["error_code"];
+        const std::string id = code.isNumber() ? std::to_string(code.toInt()) : code.toString();
+        return id == "54003";
+    }
+    if (r.status != 429)
         return false;
     const auto json = winshun::Json::parse(r.body);
     if (!json)

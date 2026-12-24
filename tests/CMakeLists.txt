@@ -982,7 +982,7 @@ winshun_test(tst_kill SOURCES kill-plugin/Processes.cpp INCLUDES kill-plugin LIB
 winshun_test(tst_translate
     SOURCES translate-plugin/Translate.cpp translate-plugin/Dictionary.cpp translate-plugin/Http.cpp
     INCLUDES translate-plugin plugins-sdk plugins-common ${PROJECT_SOURCE_DIR}/third_party/miniz
-    LIBRARIES Qt6::Network winhttp iphlpapi winsqlite3 miniz
+    LIBRARIES Qt6::Network winhttp iphlpapi winsqlite3 miniz bcrypt
     DEFINITIONS WINSHUN_TRANSLATE_MANIFEST="${PROJECT_SOURCE_DIR}/src/translate-plugin/package/plugin.json"
     DEPENDS WinShunTranslate)
 

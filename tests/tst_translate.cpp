@@ -2256,9 +2256,10 @@ bank,[bæŋk],"n. a financial institution\nn. land beside a river","n. 银行\n[
         QCOMPARE(keyFor("openai"), QString::fromUtf8("o"));
         QCOMPARE(keyFor("deepl"), QString::fromUtf8("d:fx"));
         QCOMPARE(keyFor("deepseek"), QString::fromUtf8("shared")); // none of its own yet
+        QCOMPARE(keyFor("baidu"), QString()); // newer service: never falls back to legacy shared apiKey
         QCOMPARE(keyFor("something-else"), QString::fromUtf8("o")); // spoken to as OpenAI
 
-        for (const char* p : {"zhipu", "siliconflow", "deepl", "microsoft", "openai", "deepseek", "doubao", "hunyuan"})
+        for (const char* p : {"zhipu", "siliconflow", "baidu", "deepl", "microsoft", "openai", "deepseek", "doubao", "hunyuan"})
             QCOMPARE(QString::fromStdString(tr::keyField(p)),
                 QString::fromUtf8(std::string(p) == "openai" ? "openaiKey" : (std::string(p) + "Key").c_str()));
 
@@ -2266,12 +2267,18 @@ bank,[bæŋk],"n. a financial institution\nn. land beside a river","n. 银行\n[
         QFile file(QStringLiteral(WINSHUN_TRANSLATE_MANIFEST));
         QVERIFY(file.open(QIODevice::ReadOnly));
         QStringList declared;
-        for (const QJsonValue& v : QJsonDocument::fromJson(file.readAll()).object().value(u"settings").toArray())
-            if (v.toObject().value(u"type").toString() == u"password")
-                declared << v.toObject().value(u"key").toString();
-        for (const char* p : {"zhipu", "siliconflow", "deepl", "microsoft", "openai", "deepseek", "doubao", "hunyuan"})
+        QStringList declaredText;
+        for (const QJsonValue& v : QJsonDocument::fromJson(file.readAll()).object().value(u"settings").toArray()) {
+            const QJsonObject obj = v.toObject();
+            if (obj.value(u"type").toString() == u"password")
+                declared << obj.value(u"key").toString();
+            else if (obj.value(u"type").toString() == u"text")
+                declaredText << obj.value(u"key").toString();
+        }
+        for (const char* p : {"zhipu", "siliconflow", "baidu", "deepl", "microsoft", "openai", "deepseek", "doubao", "hunyuan"})
             QVERIFY2(declared.contains(QString::fromStdString(tr::keyField(p))), p);
         QVERIFY(declared.contains(QStringLiteral("apiKey")));
+        QVERIFY(declaredText.contains(QStringLiteral("baiduAppId")));
     }
 
     void deeplHostFollowsTheKey()
@@ -2631,6 +2638,230 @@ bank,[bæŋk],"n. a financial institution\nn. land beside a river","n. 银行\n[
         QCOMPARE(r3.status, DWORD(200));
         QCOMPARE(downloaded, std::string("FILE"));
         QVERIFY(!trapReq.contains("Authorization"));
+    }
+
+    void baiduSettingsRequestAndErrors()
+    {
+        // Only reads its own fields; never inherits legacy apiKey, endpoint, model, region or style.
+        tr::Settings empty = tr::settingsFrom(Json::Object {
+            {"provider", "baidu"}, {"apiKey", "legacy"}, {"endpoint", "https://example.com/v1"},
+            {"model", "gpt-4o-mini"}, {"region", "eastasia"}, {"style", "casual"},
+            {"baiduEndpoint", "https://evil.example.com/steal"},
+        });
+        QCOMPARE(empty.provider, std::string("baidu"));
+        QVERIFY(empty.appId.empty());
+        QVERIFY(empty.key.empty());
+        QVERIFY(empty.endpoint.empty()); // non-loopback baiduEndpoint is ignored
+        QVERIFY(empty.model.empty());
+        QVERIFY(empty.region.empty());
+        QVERIFY(empty.style.empty());
+        QVERIFY(tr::needsKey(empty));
+        QVERIFY(!tr::chatService(empty));
+        QVERIFY(!tr::freeService("baidu"));
+        QVERIFY(tr::awaitingKey(empty));
+        QCOMPARE(tr::serviceName("baidu", true), std::string("百度翻译"));
+        QCOMPARE(tr::serviceName("baidu", false), std::string("Baidu Translate"));
+        QCOMPARE(tr::keyPage(empty), std::string("https://fanyi-api.baidu.com/manage/developer"));
+
+        // Missing either APP ID or key counts as awaiting credentials, with specific guidance.
+        tr::Settings onlyKey = tr::settingsFrom(Json::Object {{"provider", "baidu"}, {"baiduKey", " secret "}});
+        QVERIFY(tr::awaitingKey(onlyKey));
+        QCOMPARE(tr::setupRows(empty, true, true)[0].title, std::string("还差百度翻译的 APP ID 和密钥"));
+        QCOMPARE(tr::setupRows(onlyKey, true, true)[0].title, std::string("还差百度翻译的 APP ID"));
+        QCOMPARE(tr::setupRows(onlyKey, false, true)[0].title, std::string("Baidu Translate needs its APP ID"));
+        QVERIFY(tr::setupStatus(empty, true, true).find("APP ID") != std::string::npos);
+        QVERIFY(tr::setupStatus(onlyKey, true, true).find("APP ID") != std::string::npos);
+
+        tr::Settings onlyAppId = tr::settingsFrom(Json::Object {{"provider", "baidu"}, {"baiduAppId", " 2015063000000001 "}});
+        QVERIFY(tr::awaitingKey(onlyAppId));
+        QCOMPARE(tr::setupRows(onlyAppId, true, true)[0].title, std::string("还差百度翻译的密钥"));
+
+        tr::Settings ready = tr::settingsFrom(Json::Object {
+            {"provider", "baidu"}, {"baiduAppId", " 2015063000000001 "}, {"baiduKey", " 12345678 "},
+            {"baiduEndpoint", "http://127.0.0.1:18080/translate"},
+        });
+        QVERIFY(!tr::awaitingKey(ready));
+        QCOMPARE(ready.appId, std::string("2015063000000001"));
+        QCOMPARE(ready.key, std::string("12345678"));
+        QCOMPARE(ready.endpoint, std::string("http://127.0.0.1:18080/translate"));
+
+        // Official Baidu MD5 signature test vector.
+        QCOMPARE(tr::md5Hex("2015063000000001apple143566028812345678"), std::string("f89f9594663708c1605f3d736d01d2d4"));
+
+        // Request shape, form encoding, language code mapping, and raw-UTF-8 MD5 signing.
+        tr::Settings official = ready;
+        official.endpoint.clear();
+        const auto parseForm = [](const std::string& body) {
+            std::map<std::string, std::string> fields;
+            std::size_t pos = 0;
+            while (pos <= body.size()) {
+                const std::size_t amp = std::min(body.find('&', pos), body.size());
+                const std::string pair = body.substr(pos, amp - pos);
+                const std::size_t eq = pair.find('=');
+                if (eq != std::string::npos)
+                    fields[pair.substr(0, eq)] = pair.substr(eq + 1);
+                pos = amp + 1;
+            }
+            return fields;
+        };
+        const tr::Request single = tr::buildRequest(official, "你好 世界", "ja");
+        QCOMPARE(single.url, std::string("https://fanyi-api.baidu.com/api/trans/vip/translate"));
+        QVERIFY(single.authorization.empty());
+        QCOMPARE(single.headers.at("Content-Type"), std::string("application/x-www-form-urlencoded"));
+        const auto f1 = parseForm(single.body);
+        QCOMPARE(f1.at("q"), std::string("%E4%BD%A0%E5%A5%BD%20%E4%B8%96%E7%95%8C"));
+        QCOMPARE(f1.at("from"), std::string("auto"));
+        QCOMPARE(f1.at("to"), std::string("jp"));
+        QCOMPARE(f1.at("appid"), std::string("2015063000000001"));
+        QVERIFY(!f1.at("salt").empty());
+        // Sign must hash raw UTF-8 text BEFORE URL-encoding.
+        QCOMPARE(f1.at("sign"), tr::md5Hex("2015063000000001你好 世界" + f1.at("salt") + "12345678"));
+
+        // Language mappings for Baidu's non-ISO codes.
+        for (const auto& [iso, baiduCode] : std::vector<std::pair<std::string, std::string>> {
+                 {"zh", "zh"}, {"en", "en"}, {"ja", "jp"}, {"ko", "kor"}, {"fr", "fra"}, {"es", "spa"},
+                 {"ar", "ara"}, {"bg", "bul"}, {"da", "dan"}, {"et", "est"}, {"fi", "fin"}, {"ro", "rom"},
+                 {"sl", "slo"}, {"sv", "swe"}, {"vi", "vie"}, {"de", "de"}, {"ru", "ru"},
+             }) {
+            const auto fields = parseForm(tr::buildRequest(official, "hi", iso).body);
+            QCOMPARE(fields.at("to"), baiduCode);
+        }
+
+        // Multi-line text (screenshot translation): trimmed lines joined with \n and signed raw.
+        const tr::Request multi = tr::buildRequest(official, "  File \n\n  Edit  ", "zh");
+        const auto fm = parseForm(multi.body);
+        QCOMPARE(fm.at("q"), std::string("File%0AEdit"));
+        QCOMPARE(fm.at("sign"), tr::md5Hex("2015063000000001File\nEdit" + fm.at("salt") + "12345678"));
+
+        // Answer parsing: single, multi-line, and error codes.
+        const tr::Answer a1 = tr::parseAnswer(official, R"({"from":"en","to":"zh","trans_result":[{"src":"apple","dst":"苹果"}]})", true, 1);
+        QVERIFY(a1.ok);
+        QCOMPARE(a1.text, std::string("苹果"));
+        QCOMPARE(a1.detected, std::string("en"));
+
+        const tr::Answer a2 = tr::parseAnswer(official,
+            R"({"from":"en","to":"zh","trans_result":[{"src":"File","dst":"文件"},{"src":"Edit","dst":"编辑\n菜单"}]})", true, 2);
+        QVERIFY(a2.ok);
+        QCOMPARE(a2.text, std::string("文件\n编辑 菜单"));
+
+        const tr::Answer badSign = tr::parseAnswer(official, R"({"error_code":"54001","error_msg":"Invalid Sign"})", true, 1);
+        QVERIFY(!badSign.ok);
+        QVERIFY(badSign.setup);
+        QVERIFY(badSign.error.find("54001") != std::string::npos);
+
+        const tr::Answer unauth = tr::parseAnswer(official, R"({"error_code":"52003","error_msg":"UNAUTHORIZED USER"})", false, 1);
+        QVERIFY(!unauth.ok);
+        QVERIFY(unauth.setup);
+        QVERIFY(unauth.error.find("52003") != std::string::npos);
+
+        const tr::Answer balance = tr::parseAnswer(official, R"({"error_code":"54004","error_msg":"Account balance is insufficient"})", true, 1);
+        QVERIFY(!balance.ok);
+        QVERIFY(!balance.setup);
+        QVERIFY(balance.error.find("54004") != std::string::npos);
+
+        const tr::Answer ipBan = tr::parseAnswer(official, R"({"error_code":"58000","error_msg":"INVALID_CLIENT_IP"})", true, 1);
+        QVERIFY(!ipBan.ok);
+        QVERIFY(!ipBan.setup);
+        QVERIFY(ipBan.error.find("58000") != std::string::npos);
+
+        // Busy detection for Baidu's HTTP 200 error_code 54003.
+        tr::Response rBusy;
+        rBusy.status = 200;
+        rBusy.body = R"({"error_code":"54003","error_msg":"Access Limit Exceeded"})";
+        QVERIFY(tr::busyAnswer(rBusy));
+        tr::Response rQuota;
+        rQuota.status = 200;
+        rQuota.body = R"({"error_code":"54004","error_msg":"Account balance is insufficient"})";
+        QVERIFY(!tr::busyAnswer(rQuota));
+    }
+
+    void protocolBaiduTranslatesRetriesAndReportsAuthError()
+    {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        int requests = 0;
+        QByteArray lastHeaders;
+        QByteArray lastBody;
+        QString mode = u"retry"_s; // "retry" -> 54003 once then ok; "auth" -> 54001
+        QObject::connect(&server, &QTcpServer::newConnection, &server, [&] {
+            while (QTcpSocket* socket = server.nextPendingConnection()) {
+                auto input = std::make_shared<QByteArray>();
+                QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+                QObject::connect(socket, &QTcpSocket::readyRead, socket, [&, socket, input] {
+                    input->append(socket->readAll());
+                    const int sep = input->indexOf("\r\n\r\n");
+                    if (sep < 0)
+                        return;
+                    const QByteArray hdr = input->left(sep);
+                    int contentLen = 0;
+                    for (const QByteArray& line : hdr.split('\n')) {
+                        if (line.toLower().startsWith("content-length:"))
+                            contentLen = line.mid(15).trimmed().toInt();
+                    }
+                    if (input->size() < sep + 4 + contentLen)
+                        return;
+                    lastHeaders = hdr;
+                    lastBody = input->mid(sep + 4, contentLen);
+                    input->clear();
+                    ++requests;
+                    QByteArray body;
+                    if (mode == u"auth"_s)
+                        body = R"({"error_code":"54001","error_msg":"Invalid Sign"})";
+                    else if (mode == u"retry"_s && requests == 1)
+                        body = R"({"error_code":"54003","error_msg":"Access Limit Exceeded"})";
+                    else
+                        body = R"({"from":"en","to":"zh","trans_result":[{"src":"hello","dst":"你好"}]})";
+                    socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                        + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                });
+            }
+        });
+        const std::string endpoint = "http://127.0.0.1:" + std::to_string(server.serverPort()) + "/translate";
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        Runner plugin;
+        QVERIFY(plugin.process.waitForStarted(3000));
+        const auto toneCame = [&](const char* tone, std::size_t after) {
+            return QTest::qWaitFor([&] {
+                for (std::size_t i = after; i < plugin.statuses.size(); ++i)
+                    if (plugin.statuses[i]["tone"].toString() == tone)
+                        return true;
+                return false;
+            }, 8000);
+        };
+
+        // 1) Only baiduKey set (APP ID missing): does not send a doomed test request.
+        plugin.send("initialize", Json::Object {
+            {"dataDir", data.path().toStdString()},
+            {"locale", "zh"},
+            {"capabilities", Json::Object {{"statusLinks", true}}},
+            {"settings", Json::Object {{"provider", "baidu"}, {"baiduKey", "secret"}, {"baiduEndpoint", endpoint}}},
+        }, 1);
+        QVERIFY(plugin.answered(1));
+        QCOMPARE(requests, 0);
+
+        // 2) APP ID filled too: auto-test runs, retries 54003 once, then reaches "ok".
+        std::size_t seen = plugin.statuses.size();
+        plugin.send("settingsChanged", Json::Object {{"settings", Json::Object {
+            {"provider", "baidu"}, {"baiduAppId", "20250001"}, {"baiduKey", "secret"}, {"baiduEndpoint", endpoint},
+        }}});
+        QVERIFY(toneCame("ok", seen));
+        QCOMPARE(requests, 2);
+        QVERIFY(lastHeaders.toLower().contains("content-type: application/x-www-form-urlencoded"));
+        QVERIFY(!lastHeaders.toLower().contains("application/json"));
+        QVERIFY(lastBody.contains("appid=20250001"));
+        QVERIFY(lastBody.contains("q=hello"));
+
+        // 3) Auth error (54001) during query returns a "setup" row opening settings.
+        mode = u"auth"_s;
+        plugin.send("query", Json::Object {{"queryId", 10}, {"command", "tr"}, {"source", "command"}, {"text", "world"}}, 2);
+        QVERIFY(plugin.answered(2));
+        const Json first = plugin.item(2, 0);
+        QCOMPARE(first["id"].toString(), std::string("setup"));
+        QCOMPARE(first["open"]["url"].toString(), std::string("winshun:settings"));
+
+        plugin.send("shutdown", Json::Object {}, 99);
+        QVERIFY(QTest::qWaitFor([&] { return plugin.process.state() == QProcess::NotRunning; }));
     }
 };
 

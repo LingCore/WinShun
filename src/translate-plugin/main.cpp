@@ -443,7 +443,7 @@ private:
     // model, and the fields of the user's own that go with each request.
     static std::string serviceOf(const tr::Settings& s)
     {
-        return s.provider + '\n' + s.key + '\n' + s.endpoint + '\n' + s.model + '\n' + s.region + '\n' + s.extra;
+        return s.provider + '\n' + s.appId + '\n' + s.key + '\n' + s.endpoint + '\n' + s.model + '\n' + s.region + '\n' + s.extra;
     }
 
     static Json itemsAnswer(const Outcome& o)
@@ -521,10 +521,10 @@ private:
         return std::nullopt;
     }
 
-    // Nothing can be sent yet: no service, or its key not given.
+    // Nothing can be sent yet: no service, or its credentials not given.
     static bool unset(const tr::Settings& settings)
     {
-        return settings.provider == "none" || (tr::needsKey(settings) && settings.key.empty());
+        return settings.provider == "none" || tr::awaitingKey(settings);
     }
 
     Json respond(const winshun::Query& q, const tr::Settings& settings, bool zh, bool settingsLinks,
@@ -575,8 +575,11 @@ private:
         } else {
             answer = tr::parseAnswer(settings, response.body, zh, lines);
         }
-        if (!answer.ok)
+        if (!answer.ok) {
+            if (answer.setup)
+                return {{Item("setup", tr::cut(answer.error), tr::cut(answer.hint)).withIcon("glyph:U+E8C1").withUrl("winshun:settings")}};
             return {{tr::failedRow(answer.error, zh)}};
+        }
         if (answer.text.empty())
             return {{tr::emptyRow(text, zh)}};
         if (dictionary) {

@@ -10,6 +10,6 @@ add_executable(WinShunTranslate
     Translate.cpp Translate.h
 )
 target_include_directories(WinShunTranslate PRIVATE ${PROJECT_SOURCE_DIR}/src/plugins-sdk ${PROJECT_SOURCE_DIR}/src/plugins-common ${PROJECT_SOURCE_DIR}/third_party/miniz)
-target_link_libraries(WinShunTranslate PRIVATE winshun_options winhttp iphlpapi winsqlite3 miniz)
+target_link_libraries(WinShunTranslate PRIVATE winshun_options winhttp iphlpapi winsqlite3 miniz bcrypt)
 winshun_standalone(WinShunTranslate "Win顺 翻译")
 winshun_library_plugin(winshun.translate PROGRAMS WinShunTranslate FILES third_party/miniz/LICENSE licenses/miniz.txt)
