@@ -51,8 +51,9 @@ bool byRule(HWND hwnd);
 // itself. kind() says Folder for these.
 bool hasFolderBox(HWND hwnd);
 
-// Pulse's replacement picker can also be hosted in the calling process.
-// Its address can be changed at the same integrity level.
+// Pulse's replacement picker can live in pulse.exe (including an elevated
+// remote host for admin apps) or in the calling process. Same-integrity
+// pickers are driven here; elevated ones go through DialogNav (the service).
 bool isPulsePicker(HWND hwnd);
 
 // Tessoa's own Open and Save window, shown in place of Windows' once Tessoa

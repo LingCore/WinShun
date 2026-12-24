@@ -40,15 +40,16 @@
 //
 // This is a deliberately elevated-only variant of platform/FileDialog.cpp's
 // navigation; keep the classification and the address-bar paths in step
-// with it (the windows with a folder box of their own are shared code:
-// PathBoxDialog). It is Qt-free so the service executable can link it.
+// with it (path-box windows and Pulse's replacement picker are shared code:
+// PathBoxDialog.h, PulsePickerDialog.h). It is Qt-free so the service
+// executable can link it.
 namespace ws::dialognav {
 
 enum class Kind {
     None, // not one we navigate from the helper
     Open, // IFileOpenDialog / GetOpenFileName without a hook
     Save,
-    Folder, // a folder picker (FOS_PICKFOLDERS), or a window with a folder box of its own (PathBoxDialog.h)
+    Folder, // FOS_PICKFOLDERS, PathBoxDialog.h, or Pulse's replacement picker (PulsePickerDialog.h)
     Legacy, // the Windows XP style and AutoCAD's own (no address bar): by the file name box and OK
     Browse, // SHBrowseForFolder's tree ("浏览文件夹"), old and new style
 };

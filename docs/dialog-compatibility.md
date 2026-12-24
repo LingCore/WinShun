@@ -135,9 +135,9 @@ Bandizip 7.36 实测（本机已装；7-Zip、WinRAR 本机没有，也没有为
 
 Win顺 可以从 Pulse 主窗口读取当前目录（[#41](https://github.com/LingCore/WinShun/issues/41)），也可以把 Pulse 接管后的文件窗口跳到文件夹（[#528](https://github.com/LingCore/WinShun/issues/528)）。后者按 `PulseFolderPickerWindow` 和地址、文件名、搜索三个原生编辑框识别。接管时窗口可能属于调用程序，所以不用进程名和窗口标题猜测。
 
-`Ctrl+G`、自动跳转和对话框旁的文件夹搜索共用这条路径。Win顺 用 Pulse 的 F4 打开地址输入框，校验目标是目录、目标窗口在前台，以及焦点和文本都在地址框上，再向该控件发回车。打开和保存仍由用户确认。Win顺 需与该窗口同权限，索引服务的助手不处理这种窗口。
+`Ctrl+G`、自动跳转和对话框旁的文件夹搜索共用这条路径（界面端 `platform/FileDialog` 与提权助手 `core/DialogNav` 共用 `core/PulsePickerDialog.h`）。Win顺 用 Pulse 的 F4 打开地址输入框，校验目标是目录、目标窗口在前台且无覆盖确认弹窗，以及焦点和文本都在地址框上，再向该控件发回车（窗口刚弹出时 Pulse 自身的初始设焦若在回车前抢走焦点，安全复核后重试一次，并短暂等待地址框隐藏）。打开和保存仍由用户确认。Pulse 接管管理员权限程序的对话框（`admin_auto`）同样会弹出 `PulseFolderPickerWindow`：`DialogJump` 不再按权限过滤它，装有索引服务时由服务助手经同一地址框协议跳转（`putFileName` 不碰文件名框），未装服务时搜索框降级为复制路径。
 
-实测使用 [Pulse 1.0.62](https://github.com/jimmgreen/pulse/releases/tag/v1.0.62) 的真实选择器。设置 `WINSHUN_TEST_PULSE_EXE` 为支持 `--picker-live` 的 Pulse 程序后，运行 `tst_filedialog.exe pulseDialog`，可验证打开和另存为都能转到带空格、中文和扩展名的目录，窗口保持打开，另存为的文件名草稿得以保留。
+实测使用 [Pulse 1.0.62](https://github.com/jimmgreen/pulse/releases/tag/v1.0.62) 的真实选择器。设置 `WINSHUN_TEST_PULSE_EXE` 为支持 `--picker-live` 的 Pulse 程序后，运行 `tst_filedialog.exe pulseDialog`，可验证打开和另存为都能转到带空格、中文和扩展名的目录，窗口保持打开，另存为的文件名草稿得以保留。`tst_dialognav` 与 `tst_filedialog` 另以 `FakePulsePickerDialog.h` 替身窗口覆盖分类、跳转、启动抢焦重试、异步隐藏、覆盖弹窗/禁用拒跳与不碰文件名框（本机未实跑提权 Pulse `admin_auto`）。
 
 另以生产 `DialogJump` 在独立进程注册真实 `Ctrl+G`，验证两种窗口都能跳到资源管理器正在显示的目录。隔离的 Win顺 主程序也验证了对话框搜索框的跳转。测试通过 Pulse 的原生入口打开选择器，未在系统上启用 Pulse 接管。
 

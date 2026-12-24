@@ -7,6 +7,7 @@
 #include "Foreground.h"
 #include "Integrity.h"
 #include "PathText.h"
+#include "PulsePickerDialog.h"
 
 #include <QDebug>
 #include <QJsonObject>
@@ -51,15 +52,13 @@ bool hasClass(HWND hwnd, const wchar_t* name)
 bool dialogLike(HWND hwnd)
 {
     return hasClass(hwnd, L"#32770") || hasClass(hwnd, L"TSelectFolderForm") || hasClass(hwnd, L"TSelectDirDlg")
-        || (hasClass(hwnd, L"PulseFolderPickerWindow") && !integrity::higherThanOurs(hwnd)) || blenderdialog::mayBe(hwnd);
+        || hasClass(hwnd, pulsepicker::kWindowClass) || blenderdialog::mayBe(hwnd);
 }
 
 // A file dialog for the bar: one we know, or Tessoa's own (filedialog::
 // isTessoaPicker), which we can only name and copy paths for.
 bool fileWindow(HWND hwnd)
 {
-    if (filedialog::isPulsePicker(hwnd))
-        return !integrity::higherThanOurs(hwnd); // the service handles system dialogs, not Pulse's picker
     return filedialog::kind(hwnd) != filedialog::Kind::None || filedialog::isTessoaPicker(hwnd);
 }
 
@@ -421,10 +420,24 @@ void DialogJump::recheck()
     if (now >= m_pendingUntil) {
         // Still no file dialog: none (a message box, say). A file dialog
         // behind is watched until it comes up or goes.
-        if (!fileDialog)
+        if (!fileDialog) {
+            if (hasClass(dialog, pulsepicker::kWindowClass)) {
+                const bool elevated = integrity::higherThanOurs(dialog);
+                const bool e101 = pulsepicker::edit(dialog, pulsepicker::kAddressEditId) != nullptr;
+                const bool e102 = pulsepicker::edit(dialog, pulsepicker::kFileNameEditId) != nullptr;
+                const bool e103 = pulsepicker::edit(dialog, pulsepicker::kSearchEditId) != nullptr;
+                qWarning() << "Pulse picker window was not recognised after waiting: edits" << e101 << e102 << e103
+                           << "elevated" << elevated;
+                if (diagnostics::enabled()) {
+                    diagnostics::record(u"pulse-picker-unrecognized"_s,
+                        {{u"program"_s, foreground::programOf(dialog)}, {u"elevated"_s, elevated},
+                            {u"in_front"_s, front}, {u"edit101"_s, e101}, {u"edit102"_s, e102}, {u"edit103"_s, e103}});
+                }
+            }
             stopAwaiting();
-        else
+        } else {
             m_recheck.start(kBehindLook);
+        }
         return;
     }
     const auto left = std::chrono::ceil<std::chrono::milliseconds>(m_pendingUntil - now);

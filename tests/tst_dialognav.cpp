@@ -11,6 +11,7 @@
 #include "FakeCustomFileDialog.h"
 #include "FakeFileDialog.h"
 #include "FakePathBoxDialog.h"
+#include "FakePulsePickerDialog.h"
 #include "ServiceLocation.h"
 
 #include <QDir>
@@ -883,6 +884,133 @@ private slots:
         QVERIFY(SUCCEEDED(::SHGetLocalizedName(user.c_str(), module, MAX_PATH, &id))); // Windows would read it
         QCOMPARE(dn::localizedName(user), std::wstring());
         QCOMPARE(dn::localizedName(system), name);
+    }
+
+    void pulsePickerClassify()
+    {
+        fakepulse::PickerDialog full;
+        QVERIFY(full.valid());
+        QCOMPARE(dn::classify(full.handle()), Kind::Folder);
+
+        for (const fakepulse::Options& bad : {
+                 fakepulse::Options {.className = L"OtherPickerWindow"},
+                 fakepulse::Options {.hasAddress = false},
+                 fakepulse::Options {.hasFileName = false},
+                 fakepulse::Options {.hasSearch = false},
+             }) {
+            fakepulse::PickerDialog dialog(bad);
+            QVERIFY(dialog.valid());
+            QCOMPARE(dn::classify(dialog.handle()), Kind::None);
+        }
+    }
+
+    void pulsePickerNavigate_data()
+    {
+        QTest::addColumn<QString>("leaf");
+        QTest::addColumn<bool>("slash");
+        QTest::addColumn<bool>("stealFocus");
+        QTest::addColumn<unsigned>("asyncHideMs");
+        QTest::newRow("folder") << QStringLiteral("target") << false << false << 0u;
+        QTest::newRow("named like a file") << QStringLiteral("a.pdf") << false << false << 0u;
+        QTest::newRow("non-ascii, space") << QStringLiteral("目标 文件夹") << true << false << 0u;
+        QTest::newRow("startup focus race") << QStringLiteral("race") << false << true << 0u;
+        QTest::newRow("async address hide") << QStringLiteral("async") << false << false << 30u;
+    }
+
+    void pulsePickerNavigate()
+    {
+        QFETCH(QString, leaf);
+        QFETCH(bool, slash);
+        QFETCH(bool, stealFocus);
+        QFETCH(unsigned, asyncHideMs);
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        QVERIFY(QDir(root.path()).mkdir(leaf));
+        QString folder = QDir::toNativeSeparators(root.filePath(leaf));
+        if (slash)
+            folder += QLatin1Char('\\');
+
+        fakepulse::PickerDialog dialog(fakepulse::Options {
+            .draft = L"1224-01.pdf",
+            .stealFocusOnFirstSetText = stealFocus,
+            .asyncHideMs = asyncHideMs,
+        });
+        QVERIFY(dialog.valid());
+        QCOMPARE(dn::classify(dialog.handle()), Kind::Folder);
+        INPUT nothing {};
+        nothing.type = INPUT_MOUSE;
+        ::SendInput(1, &nothing, sizeof nothing);
+        ::SetForegroundWindow(dialog.handle());
+        if (::GetForegroundWindow() != dialog.handle())
+            QSKIP("could not bring synthetic Pulse picker to the foreground");
+
+        auto going = std::async(std::launch::async,
+            [&] { return dn::navigateToFolder(dialog.handle(), folder.toStdWString()); });
+        while (going.wait_for(0ms) != std::future_status::ready)
+            QTest::qWait(5);
+        QVERIFY(going.get());
+        const QString typed = folder.endsWith(QLatin1Char('\\')) ? folder : folder + QLatin1Char('\\');
+        QCOMPARE(dialog.entered().size(), std::size_t(1));
+        QCOMPARE(QString::fromStdWString(dialog.entered().front()), typed);
+        QCOMPARE(dialog.nameAccepted(), 0);
+        QCOMPARE(QString::fromStdWString(dialog.fileName()), QStringLiteral("1224-01.pdf"));
+        QVERIFY(::IsWindowVisible(dialog.handle()));
+        QVERIFY(!::IsWindowVisible(dialog.addressEdit()));
+        if (stealFocus)
+            QVERIFY(dialog.f4Count() >= 2);
+        // Never overwrite the file name box of a Pulse picker.
+        QVERIFY(!dn::putFileName(dialog.handle(), L"other.pdf"));
+        QCOMPARE(QString::fromStdWString(dialog.fileName()), QStringLiteral("1224-01.pdf"));
+    }
+
+    void pulsePickerSafetyGuards()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        QVERIFY(QDir(root.path()).mkdir(QStringLiteral("target")));
+        const QString folder = QDir::toNativeSeparators(root.filePath(QStringLiteral("target")));
+        QFile file(root.filePath(QStringLiteral("note.txt")));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+
+        fakepulse::PickerDialog dialog;
+        QVERIFY(dialog.valid());
+        INPUT nothing {};
+        nothing.type = INPUT_MOUSE;
+        ::SendInput(1, &nothing, sizeof nothing);
+        ::SetForegroundWindow(dialog.handle());
+        if (::GetForegroundWindow() != dialog.handle())
+            QSKIP("could not bring synthetic Pulse picker to the foreground");
+
+        // Missing path or file: rejected without sending F4.
+        for (const QString& bad : {QDir::toNativeSeparators(root.filePath(QStringLiteral("gone"))),
+                 QDir::toNativeSeparators(root.filePath(QStringLiteral("note.txt")))}) {
+            QVERIFY(!dn::navigateToFolder(dialog.handle(), bad.toStdWString()));
+            QVERIFY(dialog.entered().empty());
+            QCOMPARE(dialog.f4Count(), 0);
+        }
+
+        // Overwrite prompt active: refused without touching the dialog.
+        dialog.setOverwritePrompt(true);
+        auto blocked = std::async(std::launch::async,
+            [&] { return dn::navigateToFolder(dialog.handle(), folder.toStdWString()); });
+        while (blocked.wait_for(0ms) != std::future_status::ready)
+            QTest::qWait(5);
+        QVERIFY(!blocked.get());
+        QVERIFY(dialog.entered().empty());
+        QCOMPARE(dialog.f4Count(), 0);
+        dialog.setOverwritePrompt(false);
+
+        // Disabled dialog: refused.
+        ::EnableWindow(dialog.handle(), FALSE);
+        auto disabled = std::async(std::launch::async,
+            [&] { return dn::navigateToFolder(dialog.handle(), folder.toStdWString()); });
+        while (disabled.wait_for(0ms) != std::future_status::ready)
+            QTest::qWait(5);
+        QVERIFY(!disabled.get());
+        QVERIFY(dialog.entered().empty());
+        QCOMPARE(dialog.f4Count(), 0);
+        ::EnableWindow(dialog.handle(), TRUE);
     }
 };
 

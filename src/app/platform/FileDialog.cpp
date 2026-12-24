@@ -4,6 +4,7 @@
 
 #include "PathBoxDialog.h"
 #include "PathText.h"
+#include "PulsePickerDialog.h"
 #include "SpacePreview.h"
 #include "Win32Util.h"
 
@@ -347,36 +348,6 @@ HWND focusedControl(HWND dialog)
     GUITHREADINFO info {sizeof(GUITHREADINFO)};
     const DWORD thread = ::GetWindowThreadProcessId(dialog, nullptr);
     return thread && ::GetGUIThreadInfo(thread, &info) ? info.hwndFocus : nullptr;
-}
-
-HWND pulseEdit(HWND dialog, int id)
-{
-    const HWND edit = ::GetDlgItem(dialog, id);
-    return edit && ::GetParent(edit) == dialog && hasClass(edit, L"Edit") ? edit : nullptr;
-}
-
-bool goInPulse(HWND dialog, const std::wstring& folder)
-{
-    const HWND address = pulseEdit(dialog, 101);
-    const auto inFront = [&] {
-        return ::GetForegroundWindow() == dialog && ::IsWindowEnabled(dialog)
-            && !::GetPropW(dialog, L"Pulse.PickerOverwriteGeneration");
-    };
-    const auto addressReady = [&] {
-        return inFront() && pulseEdit(dialog, 101) == address
-            && ::IsWindowVisible(address) && ::IsWindowEnabled(address) && focusedControl(dialog) == address;
-    };
-    if (!address || !inFront())
-        return false;
-    // F4 opens Pulse's address editor. The separate file name editor accepts
-    // the dialog on Enter, so send Enter only to the verified address HWND.
-    if (!addressReady() && (!send(dialog, WM_KEYDOWN, VK_F4, 0x003E0001)
-            || !waitFor(addressReady, 500ms)))
-        return false;
-    const std::wstring typed = folder.ends_with(L'\\') ? folder : folder + L'\\';
-    return isFolder(typed) && addressReady() && setText(address, typed) && controlText(address, 500) == typed
-        && addressReady() && send(address, WM_KEYDOWN, VK_RETURN, 0x001C0001)
-        && ::IsWindowVisible(dialog) && !::IsWindowVisible(address);
 }
 
 // Types the folder into the address bar, as in Explorer. Unlike the file
@@ -1003,10 +974,7 @@ bool hasFolderBox(HWND hwnd)
 
 bool isPulsePicker(HWND hwnd)
 {
-    // The replacement can live in pulse.exe or in the application that
-    // summoned it. The picker class and its three edit roles identify it.
-    return hwnd && hasClass(hwnd, L"PulseFolderPickerWindow") && ::GetAncestor(hwnd, GA_ROOT) == hwnd
-        && pulseEdit(hwnd, 101) && pulseEdit(hwnd, 102) && pulseEdit(hwnd, 103);
+    return pulsepicker::isOne(hwnd);
 }
 
 bool mayBeKingsoft(HWND hwnd)
@@ -1108,7 +1076,7 @@ bool goTo(HWND dialog, const std::wstring& folder)
     if (!isFolder(folder))
         return false; // gone (or a file): nothing is typed anywhere
     if (isPulsePicker(dialog))
-        return goInPulse(dialog, folder);
+        return pulsepicker::goTo(dialog, folder);
     const Kind k = kind(dialog);
     if (blenderdialog::isOne(dialog))
         return blenderdialog::goTo(dialog, folder);

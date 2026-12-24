@@ -1,6 +1,7 @@
 #include "FakeFileDialog.h"
 #include "FakeCustomFileDialog.h"
 #include "FakePathBoxDialog.h"
+#include "FakePulsePickerDialog.h"
 #include "platform/FileDialog.h"
 #include "platform/BlenderFileDialog.h"
 #include "Win32Util.h"
@@ -948,6 +949,47 @@ private slots:
                 3000);
             QVERIFY(!got->folder);
         }
+    }
+
+    void pulsePickerResilience_data()
+    {
+        QTest::addColumn<bool>("stealFocus");
+        QTest::addColumn<unsigned>("asyncHideMs");
+        QTest::newRow("startup focus race") << true << 0u;
+        QTest::newRow("async address hide") << false << 30u;
+    }
+
+    void pulsePickerResilience()
+    {
+        QFETCH(bool, stealFocus);
+        QFETCH(unsigned, asyncHideMs);
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString target = QDir::toNativeSeparators(root.filePath(QStringLiteral("目标 文件夹")));
+        QVERIFY(QDir().mkdir(target));
+
+        fakepulse::PickerDialog dialog(fakepulse::Options {
+            .draft = L"1224-01.pdf",
+            .stealFocusOnFirstSetText = stealFocus,
+            .asyncHideMs = asyncHideMs,
+        });
+        QVERIFY(dialog.valid());
+        QVERIFY(fd::isPulsePicker(dialog.handle()));
+        QCOMPARE(fd::kind(dialog.handle()), Kind::Folder);
+        focusFixture(dialog.handle());
+        if (::GetForegroundWindow() != dialog.handle())
+            QSKIP("could not bring synthetic Pulse picker to the foreground");
+
+        auto going = std::async(std::launch::async,
+            [&] { return fd::goTo(dialog.handle(), target.toStdWString()); });
+        while (going.wait_for(0ms) != std::future_status::ready)
+            QTest::qWait(5);
+        QVERIFY(going.get());
+        QCOMPARE(dialog.entered().size(), std::size_t(1));
+        QCOMPARE(QString::fromStdWString(dialog.entered().front()), target + QLatin1Char('\\'));
+        QCOMPARE(dialog.nameAccepted(), 0);
+        QCOMPARE(QString::fromStdWString(dialog.fileName()), QStringLiteral("1224-01.pdf"));
+        QVERIFY(!::IsWindowVisible(dialog.addressEdit()));
     }
 
 };

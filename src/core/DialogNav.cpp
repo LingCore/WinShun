@@ -1,6 +1,7 @@
 #include "DialogNav.h"
 
 #include "PathBoxDialog.h"
+#include "PulsePickerDialog.h"
 #include "ServiceLocation.h"
 #include "Win32Util.h"
 
@@ -714,7 +715,7 @@ Kind classify(HWND dialog)
 {
     if (!dialog)
         return Kind::None;
-    if (pathbox::find(dialog))
+    if (pathbox::find(dialog) || pulsepicker::isOne(dialog))
         return Kind::Folder;
     if (!hasClass(dialog, L"#32770"))
         return Kind::None;
@@ -865,6 +866,8 @@ bool navigateToFolder(HWND dialog, const std::wstring& folder)
         // the window). Checked again right before it goes in.
         return isExistingDirectory(folder.c_str()) && pathbox::setFolder(box, folder);
     }
+    if (pulsepicker::isOne(dialog))
+        return pulsepicker::goTo(dialog, folder);
     switch (classify(dialog)) {
     case Kind::Open:
     case Kind::Save:
