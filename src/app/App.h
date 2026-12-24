@@ -232,10 +232,10 @@ public:
     void showSearchPanel();
     void panelHotkey(std::optional<std::uint64_t> pressedAt);
     void settingsHotkey();
-    // Where folder typing came from (TypeToSearch): File Explorer (its
-    // tab), Directory Opus (its file display) or OneCommander / Arke (its window;
-    // `list`: its file list on the screen, empty when not known).
-    enum class TypingIn { Explorer, Opus, OneCommander, Arke };
+    // File Explorer's tab, Directory Opus's file display or OneCommander /
+    // Arke's window (TypeToSearch). Tessoa's window is remembered for a
+    // launcher shortcut only: its custom UI has no distinct file list.
+    enum class TypingIn { Explorer, Opus, OneCommander, Arke, Tessoa };
     static QString typingManager(TypingIn in);
     void showFolderSearch(HWND root, HWND tab, TypingIn in, const QString& folder, const RECT& list = {});
     void hideLauncher();
@@ -1007,7 +1007,7 @@ private:
     std::unique_ptr<ComWorker> m_typingWorker; // queries a file display's folder (folderTyped); before m_typing
     std::unique_ptr<TypeToSearch> m_typing; // while StartMenuTyping, ExplorerTyping, OpusTyping, DesktopTyping or PasteFile is on
     std::unique_ptr<EverythingServer> m_everything; // while EverythingCompat is on; after m_index, which it asks
-    // The launcher is up from typing in this Explorer or Opus window and tab:
+    // The launcher was called from this file manager window and tab:
     // Esc goes back to the window, a folder opened goes to the tab (openInTypingTab).
     // Cleared by any other opening (showLauncher), by hiding the launcher,
     // and when a pinned one loses the focus: never another opening's.
@@ -1016,6 +1016,7 @@ private:
         HWND tab = nullptr;
         TypingIn in = TypingIn::Explorer;
         QString folder;
+        DWORD pid = 0; // Tessoa: its query pipe belongs to this process
     };
     TypingOrigin m_typingOrigin;
     QTimer m_typingSelectionTimer;

@@ -53,6 +53,7 @@
 #include "platform/FolderViewHit.h"
 #include "platform/SelectionMark.h"
 #include "platform/TaskbarSearch.h"
+#include "platform/TessoaQuery.h"
 #include "platform/TextCaret.h"
 #include "platform/WinV.h"
 #include "platform/WindowEffects.h"
@@ -854,6 +855,7 @@ QString App::typingManager(TypingIn in)
     case TypingIn::Opus: return u"dopus"_s;
     case TypingIn::OneCommander: return u"onecommander"_s;
     case TypingIn::Arke: return u"arke"_s;
+    case TypingIn::Tessoa: return u"tessoa"_s;
     }
     Q_UNREACHABLE();
 }
@@ -1159,9 +1161,11 @@ void App::hideSelectionMark()
 
 bool App::revealInTypingTab(const QString& path)
 {
-    // Opus, OneCommander and Arke keep the originating pane. Explorer follows the
+    // Opus, OneCommander, Arke and Tessoa keep the originating pane. Explorer follows the
     // chosen manager. A drive has nothing above it to select it in.
     const QFileInfo info(path);
+    if (m_typingOrigin.in == TypingIn::Tessoa && info.isRoot())
+        return openInTypingTab(path);
     if ((m_typingOrigin.in == TypingIn::Explorer && shell::fileManager() != filemanager::Kind::Explorer) || info.isRoot())
         return false;
     return openInTypingTab(QDir::toNativeSeparators(info.absolutePath()), QDir::toNativeSeparators(path));
@@ -1175,7 +1179,8 @@ bool App::openInTypingTab(const QString& folder, const QString& select)
     if (!from.tab)
         return false;
     const HWND root = ::IsWindow(from.tab) ? folderview::frameOf(from.tab) : nullptr;
-    if (!root || root != from.root) {
+    DWORD pid = 0;
+    if (!root || root != from.root || (from.pid && (!::GetWindowThreadProcessId(root, &pid) || pid != from.pid))) {
         qWarning() << "Folder typing: the tab typed in is gone; the folder opens in a new window";
         return false;
     }
@@ -1186,6 +1191,22 @@ bool App::openInTypingTab(const QString& folder, const QString& select)
     ::SetForegroundWindow(root);
     if (!m_typingWorker)
         m_typingWorker = std::make_unique<ComWorker>();
+    if (from.in == TypingIn::Tessoa) {
+        // Query API 2 on the worker. On older copies or if the window
+        // disappeared, use the configured manager as for any global search.
+        const QString target = QDir::toNativeSeparators(select.isEmpty() ? folder : select);
+        m_typingWorker->post([from, target, reveal = !select.isEmpty()] {
+            DWORD currentPid = 0;
+            if (::GetWindowThreadProcessId(from.root, &currentPid) && currentPid == from.pid
+                && tessoa::navigate(from.root, target.toStdWString(), reveal))
+                return;
+            if (reveal)
+                shell::reveal(target);
+            else
+                shell::open(target);
+        });
+        return true;
+    }
     if (from.in == TypingIn::OneCommander || from.in == TypingIn::Arke) {
         // Its active pane, the one typed in (its focus moved nowhere since:
         // the launcher had it). A file is selected in its folder.

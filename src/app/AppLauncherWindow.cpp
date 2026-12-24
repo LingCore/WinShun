@@ -566,6 +566,11 @@ void App::showLauncher(const QString& asked, const std::optional<taskbar::Spot>&
     if (front)
         ::GetWindowThreadProcessId(front, &frontPid);
     const bool externalFront = front && frontPid != ::GetCurrentProcessId();
+    // Tessoa draws its whole window itself: leave ordinary typing (including
+    // rename and its address bar) alone. An explicit invocation can still use
+    // the same return-to-origin route as typing in another manager's list.
+    if (externalFront && !avoid && !inBox && !spot && asked.isEmpty() && filemanager::kindOf(front) == filemanager::Kind::Tessoa)
+        m_typingOrigin = {front, front, TypingIn::Tessoa, {}, frontPid};
     if (!launcherShown()) { // what a screenshot of the history pastes into (jt, Enter)
         if (front != reinterpret_cast<HWND>(m_window->winId()))
             m_launcherTarget = front;

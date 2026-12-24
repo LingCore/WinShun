@@ -777,10 +777,13 @@ void Launcher::performApp(const SearchResult& app, Action action, bool fromSearc
             return;
         }
         remember(app.path, m_shownText);
-        if (app.isPackagedApp())
-            shell::open(app.target); // its install folder; the folder above it is not readable
-        else
+        if (app.isPackagedApp()) {
+            // Its install folder; the folder above it is not readable.
+            if (!m_folderOpener || !m_folderOpener(app.target))
+                shell::open(app.target);
+        } else if (!m_revealer || !m_revealer(app.target)) {
             shell::reveal(app.target);
+        }
         emit dismissRequested();
         break;
     case CopyItem:
