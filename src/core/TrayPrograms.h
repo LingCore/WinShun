@@ -52,6 +52,10 @@ QStringList decodeIconStreams(const QByteArray& blob);
 // apps, uninstallers and manuals are never it). Not by a folder in `folders`.
 // Both packaged apps' folders and desktop programs' are asked.
 std::optional<std::size_t> appFor(const AppList& apps, const QString& program, const Folders& folders);
+// Batch form of appFor: prepares `apps` once for all `programs` and caches
+// repeated executable paths (used by WindowSearch).
+std::vector<std::optional<std::size_t>> appsFor(const AppList& apps, const QStringList& programs, const Folders& folders);
+std::vector<std::optional<std::size_t>> appsFor(const AppList& apps, const QStringList& programs);
 
 // What Windows remembers of the programs that have put an icon in the
 // notification area, as normal paths: Windows 11 22H2's list under

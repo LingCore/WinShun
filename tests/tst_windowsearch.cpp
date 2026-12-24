@@ -166,6 +166,113 @@ private slots:
         QCOMPARE(names(results), QStringList {u"program"_s});
     }
 
+    // GitHub #859: searching "wx", "微信" or "wechat" while WeChat (Weixin.exe)
+    // is open must treat it as a program-name match (not title-only) so
+    // placeWindows ranks the running window ahead of the app launcher row,
+    // while a browser tab merely mentioning "微信" stays after the app row (#591).
+    void chineseAndAliasedProgramWindows()
+    {
+        auto makeApp = [](const QString& name, const QString& target, AppKind kind = AppKind::Desktop) {
+            AppInfo app;
+            app.name = name;
+            app.id = target;
+            app.target = target;
+            app.kind = kind;
+            app.prepare();
+            return app;
+        };
+        const AppList apps {
+            makeApp(u"微信"_s, u"D:\\SoftInstall\\Weixin\\Weixin.exe"_s),
+            makeApp(u"Google Chrome"_s, u"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"_s),
+            makeApp(u"记事本"_s, u"C:\\Windows\\System32\\notepad.exe"_s),
+            makeApp(u"计算器"_s, u"C:\\Program Files\\WindowsApps\\Microsoft.WindowsCalculator_11.0_x64__8wekyb3d8bbwe"_s,
+                AppKind::Store),
+            makeApp(u"Visual Studio Code"_s, u"D:\\Apps\\VSCode\\Code.exe"_s),
+        };
+
+        SearchResult wechat;
+        wechat.app = AppKind::Window;
+        wechat.name = u"微信"_s;
+        wechat.target = u"D:\\SoftInstall\\Weixin\\Weixin.exe"_s;
+        wechat.path = u"winshun-window:10/20/30"_s;
+
+        SearchResult chromeTab;
+        chromeTab.app = AppKind::Window;
+        chromeTab.name = u"微信网页版 - Google Chrome"_s;
+        chromeTab.target = u"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"_s;
+        chromeTab.path = u"winshun-window:11/21/31"_s;
+
+        SearchResult notepad;
+        notepad.app = AppKind::Window;
+        notepad.name = u"notes.txt - 记事本"_s;
+        notepad.target = u"C:\\Windows\\System32\\notepad.exe"_s;
+        notepad.path = u"winshun-window:12/22/32"_s;
+
+        SearchResult calc;
+        calc.app = AppKind::Window;
+        calc.name = u"计算器"_s;
+        calc.target = u"C:\\Program Files\\WindowsApps\\Microsoft.WindowsCalculator_11.0_x64__8wekyb3d8bbwe\\CalculatorApp.exe"_s;
+        calc.path = u"winshun-window:13/23/33"_s;
+
+        SearchResult vscode;
+        vscode.app = AppKind::Window;
+        vscode.name = u"main.cpp - WinShun"_s;
+        vscode.target = u"D:\\Apps\\VSCode\\Code.exe"_s;
+        vscode.path = u"winshun-window:14/24/34"_s;
+
+        const SearchResults allWindows {chromeTab, wechat, notepad, calc, vscode};
+
+        // Without AppList (portable/unlisted Weixin.exe): built-in aliases still match.
+        for (const QString& q : {u"wx"_s, u"微信"_s, u"wechat"_s}) {
+            const SearchResults found = windowsearch::matching({wechat}, q);
+            QCOMPARE(found.size(), 1);
+            QVERIFY2(!found.first().windowByTitle, qUtf8Printable(q));
+        }
+
+        // With AppList: WeChat window ranks before app row, Chrome tab stays after app row.
+        for (const QString& q : {u"wx"_s, u"微信"_s}) {
+            SearchResults matched = windowsearch::matching(allWindows, q, false, &apps);
+            QCOMPARE(matched.size(), 2);
+            SearchResult appRow;
+            appRow.app = AppKind::Desktop;
+            appRow.name = u"微信"_s;
+            appRow.path = u"shell:AppsFolder\\Weixin"_s;
+            SearchResults results {appRow};
+            placeWindows(results, std::move(matched));
+            QCOMPARE(results.size(), 3);
+            QCOMPARE(results[0].path, wechat.path);
+            QVERIFY(!results[0].windowByTitle);
+            QCOMPARE(results[1].path, appRow.path);
+            QCOMPARE(results[2].path, chromeTab.path);
+            QVERIFY(results[2].windowByTitle);
+        }
+
+        // Multi-term query combining app name and chat title stays title-matched.
+        SearchResult chatWin = wechat;
+        chatWin.name = u"张三 - 微信"_s;
+        const SearchResults byChat = windowsearch::matching({chatWin}, u"wx 张三"_s, false, &apps);
+        QCOMPARE(byChat.size(), 1);
+        QVERIFY(byChat.first().windowByTitle);
+
+        // Other Chinese-named / Store / word-initials programs whose exe name differs.
+        for (const QString& q : {u"jsb"_s, u"记事本"_s}) {
+            const SearchResults found = windowsearch::matching(allWindows, q, false, &apps);
+            QCOMPARE(found.size(), 1);
+            QCOMPARE(found.first().path, notepad.path);
+            QVERIFY(!found.first().windowByTitle);
+        }
+        for (const QString& q : {u"jsq"_s, u"计算器"_s}) {
+            const SearchResults found = windowsearch::matching(allWindows, q, false, &apps);
+            QCOMPARE(found.size(), 1);
+            QCOMPARE(found.first().path, calc.path);
+            QVERIFY(!found.first().windowByTitle);
+        }
+        const SearchResults byInitials = windowsearch::matching(allWindows, u"vsc"_s, false, &apps);
+        QCOMPARE(byInitials.size(), 1);
+        QCOMPARE(byInitials.first().path, vscode.path);
+        QVERIFY(!byInitials.first().windowByTitle);
+    }
+
 };
 
 QTEST_GUILESS_MAIN(WindowSearchTest)

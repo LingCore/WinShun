@@ -406,6 +406,31 @@ std::optional<std::size_t> appFor(const AppList& apps, const QString& program, c
     return appForPrepared(prepare(apps, folders), normalPath(program));
 }
 
+std::vector<std::optional<std::size_t>> appsFor(const AppList& apps, const QStringList& programs, const Folders& folders)
+{
+    std::vector<std::optional<std::size_t>> found(static_cast<std::size_t>(programs.size()));
+    if (apps.empty() || programs.isEmpty())
+        return found;
+    const Prepared prepared = prepare(apps, folders);
+    QHash<QString, std::optional<std::size_t>> cache;
+    for (qsizetype i = 0; i < programs.size(); ++i) {
+        const QString norm = normalPath(programs[i]);
+        if (norm.isEmpty())
+            continue;
+        auto it = cache.constFind(norm);
+        if (it == cache.constEnd())
+            it = cache.insert(norm, appForPrepared(prepared, norm));
+        found[static_cast<std::size_t>(i)] = *it;
+    }
+    return found;
+}
+
+std::vector<std::optional<std::size_t>> appsFor(const AppList& apps, const QStringList& programs)
+{
+    static const Folders folders = Folders::current();
+    return appsFor(apps, programs, folders);
+}
+
 namespace {
 
 // What Windows remembers, read at most once in kReadEveryMs, with the sets a

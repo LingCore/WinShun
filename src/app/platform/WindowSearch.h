@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AppCatalog.h"
 #include "SearchTypes.h"
 #include <windows.h>
 
@@ -11,7 +12,8 @@ namespace ws::windowsearch {
 // read without a message, so a busy thread of ours cannot hold the scan up.
 enum class Own { Excluded, Included };
 SearchResults snapshot(Own own = Own::Excluded);
-SearchResults matching(const SearchResults& windows, const QString& query, bool regex = false);
+SearchResults matching(const SearchResults& windows, const QString& query, bool regex = false,
+    const AppList* apps = nullptr);
 bool current(const SearchResult& window);
 enum class Activation { Switched, Gone, Refused };
 Activation activate(const SearchResult& window);

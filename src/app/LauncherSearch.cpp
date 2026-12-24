@@ -577,8 +577,8 @@ void Launcher::search(bool more)
     request.web = m_web;
     request.apps = m_searchApps;
     if (m_searchApps && m_searchWindows && !m_folderSearch && !typedKeyword(m_web, m_query)) {
-        request.openWindows = [query = request.text, regex = regexTerms()] {
-            return windowsearch::matching(windowsearch::snapshot(), query, regex);
+        request.openWindows = [query = request.text, regex = regexTerms(), apps = m_apps ? m_apps->apps() : nullptr] {
+            return windowsearch::matching(windowsearch::snapshot(), query, regex, apps.get());
         };
     }
     request.places = m_searchPlaces;

@@ -681,7 +681,7 @@ void Launcher::showApps()
     std::vector<std::size_t> inTray = appsOf(trayAppsNow(appList));
     counts[RunningApps] = static_cast<int>(running.size() + inTray.size());
     if (m_appsView == RunningApps)
-        rows = text.trimmed().isEmpty() ? running : windowsearch::matching(running, text, regexTerms());
+        rows = text.trimmed().isEmpty() ? running : windowsearch::matching(running, text, regexTerms(), appList.get());
     m_runningShown = windowKeys(running) + trayKeys(appList, inTray);
     if (const std::shared_ptr<const AppList>& apps = appList) {
         const qint64 now = QDateTime::currentMSecsSinceEpoch();

@@ -1,11 +1,14 @@
 #include "WindowSearch.h"
 #include "Query.h"
+#include "TrayPrograms.h"
 #include "Win32Util.h"
 
 #include <QFileInfo>
 #include <dwmapi.h>
 #include <algorithm>
 #include <array>
+#include <string>
+#include <vector>
 
 using namespace Qt::StringLiterals;
 
@@ -71,23 +74,105 @@ SearchResults snapshot(Own own)
     return context.rows;
 }
 
-SearchResults matching(const SearchResults& windows, const QString& text, bool regex)
+SearchResults matching(const SearchResults& windows, const QString& text, bool regex, const AppList* apps)
 {
     const auto query = parseQuery(text, regex);
     if (query.isEmpty() || !query.error.isEmpty() || query.hasFilters())
         return {};
     const NameMatcher matcher(query);
+
+    std::string_view initials;
+    if (!regex && query.alternatives.empty() && query.terms.size() == 1 && query.extensions.empty()
+        && !query.filter.any()) {
+        const QueryTerm& t = query.terms.front();
+        const auto isAsciiAlnum = [](char c) {
+            const auto u = static_cast<unsigned char>(c);
+            return (u >= 'a' && u <= 'z') || (u >= '0' && u <= '9');
+        };
+        if (!t.negated && !t.wildcard && !t.regex && !t.fuzzy && t.ancestors.empty() && t.text.size() >= 2
+            && std::ranges::all_of(t.text, isAsciiAlnum))
+            initials = t.text;
+    }
+
+    std::vector<std::optional<std::size_t>> matchedApps;
+    if (apps && !apps->empty() && !windows.isEmpty()) {
+        QStringList targets;
+        targets.reserve(windows.size());
+        for (const auto& window : windows)
+            targets.append(window.target);
+        matchedApps = tray::appsFor(*apps, targets);
+    }
+
+    const AppAliases& builtInAliases = AppAliases::builtIn();
     SearchResults rows;
-    for (const auto& window : windows) {
-        const QString name = QFileInfo(window.target).completeBaseName();
-        const int score = std::max(matcher.matchName(window.name.toStdString()),
-            matcher.matchName((window.name + u' ' + name).toStdString()));
+    for (qsizetype i = 0; i < windows.size(); ++i) {
+        const auto& window = windows[i];
+        const QString exeName = QFileInfo(window.target).completeBaseName();
+        std::vector<std::string> programNames;
+        const auto addName = [&](const std::string& candidate) {
+            if (!candidate.empty() && std::ranges::find(programNames, candidate) == programNames.end())
+                programNames.push_back(candidate);
+        };
+        addName(exeName.toStdString());
+
+        bool abbreviationHit = false;
+        int initialsScore = -1;
+        const AppInfo* app = (i < static_cast<qsizetype>(matchedApps.size()) && matchedApps[static_cast<std::size_t>(i)])
+            ? &(*apps)[*matchedApps[static_cast<std::size_t>(i)]]
+            : nullptr;
+        if (app) {
+            addName(app->nameUtf8.empty() ? app->name.toStdString() : app->nameUtf8);
+            if (!app->otherNamesUtf8.empty()) {
+                for (const std::string& other : app->otherNamesUtf8)
+                    addName(other);
+            } else {
+                for (const QString& other : app->otherNames)
+                    addName(other.toStdString());
+            }
+            for (const std::string& alias : app->aliases)
+                addName(alias);
+            addName(app->program);
+            if (!initials.empty()) {
+                if (std::ranges::find(app->abbreviations, initials) != app->abbreviations.end())
+                    abbreviationHit = true;
+                if (!app->initials.empty() && app->initials.starts_with(initials))
+                    initialsScore = initials.size() == app->initials.size() ? 45 : 30;
+            }
+        } else if (!window.target.isEmpty()) {
+            // Portable or unlisted program: still recognize its built-in names/aliases
+            // (e.g. Weixin.exe -> 微信 / WeChat, GitHub #859).
+            if (const AppAliases::Entry* entry = builtInAliases.find({}, exeName, window.target, {})) {
+                for (const QString& other : entry->names)
+                    addName(other.toStdString());
+                for (const QString& alias : entry->aliases)
+                    addName(alias.toStdString());
+                if (!initials.empty()
+                    && std::ranges::find(entry->abbreviations, initials) != entry->abbreviations.end())
+                    abbreviationHit = true;
+            }
+        }
+
+        const std::string title = window.name.toStdString();
+        int score = matcher.matchName(title);
+        int programScore = -1;
+        for (const std::string& name : programNames) {
+            programScore = std::max(programScore, matcher.matchName(name));
+            score = std::max(score, matcher.matchName(title + ' ' + name));
+        }
+        if ((abbreviationHit || initialsScore >= 0)
+            && matcher.passesNameFilters(programNames.empty() ? title : programNames.front())) {
+            if (abbreviationHit)
+                programScore = std::max(programScore, 112);
+            if (initialsScore >= 0)
+                programScore = std::max(programScore, initialsScore);
+        }
+        score = std::max(score, programScore);
         if (score < 0)
             continue;
         auto row = window;
         row.score = score;
-        // By what it says alone, not by what it is (placeWindows, GitHub #591).
-        row.windowByTitle = matcher.matchName(name.toStdString()) < 0;
+        // By what it says alone, not by what it is (placeWindows, GitHub #591, #859).
+        row.windowByTitle = programScore < 0;
         rows.append(std::move(row));
     }
     // Equal matches retain front-to-back order; multiple documents/windows
