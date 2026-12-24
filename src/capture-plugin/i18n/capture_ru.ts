@@ -488,8 +488,16 @@
         <translation>Повесить на верёвку</translation>
     </message>
     <message>
+        <source>更新回晾衣绳</source>
+        <translation>Обновить на верёвке</translation>
+    </message>
+    <message>
         <source>挂到晾衣绳：挂在屏幕顶部，之后单击复制或拖进别的程序；不改剪贴板</source>
         <translation>Повесить на верёвку: вдоль верхнего края экрана, чтобы потом кликнуть и скопировать или перетащить в другую программу; буфер обмена не меняется</translation>
+    </message>
+    <message>
+        <source>更新回晾衣绳：替换绳上原图，保留位置、固定状态和标注；右键另挂一张，不改剪贴板</source>
+        <translation>Обновить на верёвке: заменяет снимок на месте (ПКМ — повесить копию); буфер обмена не меняется</translation>
     </message>
     <message>
         <source>选择：点选画好的标注，再移动、修改或删除</source>
@@ -694,6 +702,10 @@
     <message>
         <source>挂到晾衣绳：挂在屏幕顶部，不改剪贴板</source>
         <translation>Повесить на верёвку: вдоль верхнего края экрана, буфер обмена не меняется</translation>
+    </message>
+    <message>
+        <source>更新回晾衣绳：替换绳上原图，保留位置、固定状态和标注，不改剪贴板</source>
+        <translation>Обновить на верёвке: заменяет снимок на месте; буфер обмена не меняется</translation>
     </message>
     <message>
         <source>隐藏 / 显示工具条</source>

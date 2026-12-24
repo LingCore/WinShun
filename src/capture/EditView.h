@@ -60,6 +60,7 @@ enum class Origin {
     History, // a history entry (jt, the clipboard window)
     Pin, // a pin on the screen
     Owner, // lent by another plugin (the host's picture_edit): it goes back there
+    Line, // a card from 晾衣绳: F4 replaces it in place, Enter copies without mutating it
 };
 enum class Exit {
     NewEntry, // copied: a new history entry with a project of its own

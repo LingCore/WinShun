@@ -412,7 +412,7 @@ int runLine(const QStringList& args)
         QQmlApplicationEngine engine;
         LineHost::Callbacks callbacks;
         callbacks.copy = [&](const QImage&, const QByteArray&) { ++copies; };
-        callbacks.edit = [&](quint64, const QString&, const QByteArray&) { ++edits; };
+        callbacks.edit = [&](quint64, const QImage&, const QByteArray&) { ++edits; };
         callbacks.pin = [&](const QImage&, const QByteArray&, QPoint) { ++pins; };
         bool keptUp = false; // while the pointer's watching is measured: watched, never brought down
         callbacks.blocked = [&keptUp] { return keptUp; };

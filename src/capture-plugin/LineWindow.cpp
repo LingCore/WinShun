@@ -323,7 +323,14 @@ void LineWindow::setCards(const QList<Card>& cards, quint64 fresh)
         const auto old = std::ranges::find(m_cards, card.id, [](const Hung& hung) { return hung.card.id; });
         Hung hung;
         if (old != m_cards.end()) {
+            const bool changed = old->card.thumb != card.thumb || old->card.picture != card.picture;
             hung = std::move(*old);
+            if (changed) {
+                hung.thumb = {};
+                hung.asked = {};
+            }
+            if (card.id == fresh && hung.arrivedAt < 0)
+                hung.nudgedAt = now;
         } else {
             hung.x = -1; // placed by layout, not moved there
             if (card.id == fresh)
@@ -405,11 +412,11 @@ void LineWindow::askThumbs()
             } catch (...) {
                 image = {};
             }
-            QMetaObject::invokeMethod(qApp, [self, id, want, image = std::move(image)] {
+            QMetaObject::invokeMethod(qApp, [self, id, file, want, image = std::move(image)] {
                 if (!self)
                     return;
                 const auto hung = std::ranges::find(self->m_cards, id, [](const Hung& h) { return h.card.id; });
-                if (hung == self->m_cards.end() || hung->asked != want)
+                if (hung == self->m_cards.end() || hung->asked != want || hung->card.thumb != file)
                     return;
                 hung->thumb = image;
                 if (self->visible())

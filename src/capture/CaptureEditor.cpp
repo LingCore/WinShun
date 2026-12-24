@@ -563,6 +563,29 @@ bool CaptureEditor::openOwned(const QImage& picture, const QByteArray& projectBy
     return begin(std::move(project), editview::Origin::Owner);
 }
 
+bool CaptureEditor::openLine(LineTarget line)
+{
+    annot::Project project;
+    if (!line.project.isEmpty()) {
+        QString error;
+        if (std::optional<annot::Project> read = annot::readProject(line.project, &error))
+            project = std::move(*read);
+        else
+            qWarning().noquote() << "Screen capture: the clothesline project cannot be opened:" << error;
+    }
+    if (project.base.isNull())
+        project = projectOfPicture(line.image);
+    if (project.base.isNull())
+        return false;
+    abortHide();
+    if (m_open)
+        end();
+    m_line = std::move(line);
+    m_clipId = 0;
+    m_sourcePath.clear();
+    return begin(std::move(project), editview::Origin::Line);
+}
+
 // The screen the window opens on: a pin's own, else the one under the mouse
 // (where the launcher or the clipboard window was).
 QScreen* CaptureEditor::targetScreen() const
@@ -1493,7 +1516,33 @@ void CaptureEditor::act(int action)
     }
     case Action::Hang: {
         // The picture as it is now, onto the line; the window closes as after
-        // a save. Not one lent by a plugin, which goes back to its owner.
+        // a save. For a card opened from the line, updates that card in place.
+        if (!hangable())
+            break;
+        if (fromLine() && m_line.replace) {
+            m_model.commitPending();
+            const bool changed = m_model.modified();
+            const QImage image = m_model.composed();
+            if (image.isNull())
+                break;
+            const QByteArray project = packProject();
+            const LineTarget line = std::exchange(m_line, {});
+            line.replace(image, project, changed);
+            close();
+            break;
+        }
+        if (!m_hooks.hang)
+            break;
+        const QImage image = m_model.composed();
+        if (image.isNull())
+            break;
+        m_hooks.hang(image, packProject());
+        close();
+        break;
+    }
+    case Action::HangNew: {
+        // Right-clicking the hanger button while editing a clothesline card:
+        // hang as a separate new card, leaving the original card untouched.
         if (!hangable() || !m_hooks.hang)
             break;
         const QImage image = m_model.composed();
@@ -1552,12 +1601,18 @@ void CaptureEditor::done()
         there = m_hooks.exists && m_hooks.exists(m_clipId);
     else if (m_origin == Origin::Pin)
         there = m_pin.alive && m_pin.alive();
+    else if (m_origin == Origin::Line)
+        there = m_line.alive && m_line.alive();
     const editview::ExitPlan plan = editview::planDone(m_origin, modified, there);
     qInfo().noquote() << u"Editor: Enter, origin %1, modified %2, original there %3 -> exit %4"_s.arg(int(m_origin)).arg(modified).arg(there).arg(int(plan.exit));
     switch (plan.exit) {
     case editview::Exit::TouchOriginal:
-        if (m_hooks.copyOriginal)
+        if (m_origin == Origin::Line) {
+            if (m_line.copyOriginal)
+                m_line.copyOriginal();
+        } else if (m_hooks.copyOriginal) {
             m_hooks.copyOriginal(m_clipId);
+        }
         break;
     case editview::Exit::NewEntry: {
         const QImage image = m_model.composed();
@@ -1619,6 +1674,7 @@ void CaptureEditor::end()
         // A lent picture closed without 完成 (Esc, the window's X, another picture opened over it).
         if (const OwnerTarget owner = std::exchange(m_owner, {}); owner.closed)
             owner.closed();
+        m_line = LineTarget {};
         m_sourcePath.clear();
         m_toolQuiet = true;
         m_model.end();

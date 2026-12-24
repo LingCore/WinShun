@@ -43,8 +43,8 @@ public:
         std::function<void(const QImage&, const QByteArray& project)> copy;
         // Stages an existing image file to an independent folder and copies it as a file; true on success.
         std::function<bool(const QString& file)> copyFile;
-        // Into the editing window, with its annotations when it has them.
-        std::function<void(quint64 id, const QString& file, const QByteArray& project)> edit;
+        // Into the editing window, with its picture and annotations (read off the GUI thread).
+        std::function<void(quint64 id, const QImage& image, const QByteArray& project)> edit;
         // 贴到屏幕, its top left at `at` (physical).
         std::function<void(const QImage&, const QByteArray& project, QPoint at)> pin;
         std::function<void(const QImage&, double dpr, const QRect& where)> ocr;
@@ -77,10 +77,16 @@ public:
     const LineWindow& window() const { return m_window; } // for the preview's checks
     bool on() const { return m_on; }
     int count() const { return m_store.count(); }
+    bool contains(quint64 id) const { return m_store.find(id) != nullptr; }
     // A screenshot copied, saved or pinned: onto the line. `show`: asked for
     // by the user (Explorer's 挂到晾衣绳), so the line comes down to show it
     // even with [Capture] LinePeek off.
     void hang(const QImage& image, const QByteArray& project, bool show = false);
+    // Replaces an existing card on the line in place (keeping its position and
+    // kept state), falling back to hang() if the card was removed meanwhile.
+    void replace(quint64 id, const QImage& image, const QByteArray& project, bool show = true);
+    // Briefly shows the line and nudges `id` when nothing changed on edit.
+    void peekCard(quint64 id);
     // The tray menu's: down until the pointer has been on it and left, or up again.
     void toggle();
     // A capture starts: off the screen at once, not in the picture.

@@ -95,6 +95,7 @@ Window {
         sourceFileName: window.editor.sourceFileName
         pinnable: !window.editor.fromPin
         hangable: window.editor.hangable
+        fromLine: window.editor.fromLine
         collageable: window.editor.collageable
         ocrAvailable: window.editor.ocrAvailable
         blockRect: Qt.rect(x, y, width, height)

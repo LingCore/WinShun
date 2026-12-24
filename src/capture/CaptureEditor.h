@@ -48,6 +48,7 @@ class CaptureEditor : public QObject {
     Q_PROPERTY(ws::capture::AnnotationModel* model READ model CONSTANT FINAL)
     Q_PROPERTY(bool open READ isOpen NOTIFY openChanged FINAL)
     Q_PROPERTY(bool fromPin READ fromPin NOTIFY openChanged FINAL)
+    Q_PROPERTY(bool fromLine READ fromLine NOTIFY openChanged FINAL)
     // What the first button says: 复制, or on a pin 完成.
     Q_PROPERTY(QString copyText READ copyText NOTIFY openChanged FINAL)
     // Short display name of the original image file when opened from a writable file (#427); empty otherwise.
@@ -136,6 +137,17 @@ public:
     struct OwnerTarget {
         std::function<void(const QImage&, const QByteArray& project)> finished;
         std::function<void()> closed;
+    };
+
+    // A card opened from 晾衣绳: F4 / 挂到晾衣绳 updates that card in place
+    // (preserving order, kept state and annotations), while Enter copies to the
+    // clipboard without mutating the card on the line.
+    struct LineTarget {
+        QImage image;
+        QByteArray project;
+        std::function<bool()> alive;
+        std::function<void()> copyOriginal;
+        std::function<void(const QImage&, const QByteArray& project, bool changed)> replace;
     };
 
     struct Hooks {
@@ -241,9 +253,12 @@ public:
     // A lent picture: its project when that can be read, else the picture.
     // False (and `owner` not called) when neither can be opened.
     bool openOwned(const QImage& picture, const QByteArray& project, OwnerTarget owner);
+    // A card from 晾衣绳: its project when that can be read, else the picture.
+    bool openLine(LineTarget line);
     bool fromOwner() const { return m_open && m_origin == editview::Origin::Owner; }
     bool isOpen() const { return m_open; }
     bool fromPin() const { return m_open && m_origin == editview::Origin::Pin; }
+    bool fromLine() const { return m_open && m_origin == editview::Origin::Line; }
     editview::Origin origin() const { return m_origin; }
     qint64 clipId() const { return m_clipId; }
     const QString& sourcePath() const { return m_sourcePath; }
@@ -440,6 +455,7 @@ private:
     Hooks m_hooks;
     PinTarget m_pin;
     OwnerTarget m_owner;
+    LineTarget m_line;
     QPointer<QQuickWindow> m_window;
     QPointer<QQuickWindow> m_pinBar;
     bool m_open = false;

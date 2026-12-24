@@ -488,8 +488,16 @@
         <translation>Hang on clothesline</translation>
     </message>
     <message>
+        <source>更新回晾衣绳</source>
+        <translation>Update on clothesline</translation>
+    </message>
+    <message>
         <source>挂到晾衣绳：挂在屏幕顶部，之后单击复制或拖进别的程序；不改剪贴板</source>
         <translation>Hang on clothesline: along the top of the screen, to click and copy or drag into another program later; the clipboard is left alone</translation>
+    </message>
+    <message>
+        <source>更新回晾衣绳：替换绳上原图，保留位置、固定状态和标注；右键另挂一张，不改剪贴板</source>
+        <translation>Update on clothesline: replaces the original card in place (right-click to hang a copy); clipboard unchanged</translation>
     </message>
     <message>
         <source>选择：点选画好的标注，再移动、修改或删除</source>
@@ -694,6 +702,10 @@
     <message>
         <source>挂到晾衣绳：挂在屏幕顶部，不改剪贴板</source>
         <translation>Hang on clothesline: along the top of the screen, the clipboard left alone</translation>
+    </message>
+    <message>
+        <source>更新回晾衣绳：替换绳上原图，保留位置、固定状态和标注，不改剪贴板</source>
+        <translation>Update on clothesline: replaces the original card in place; clipboard unchanged</translation>
     </message>
     <message>
         <source>隐藏 / 显示工具条</source>

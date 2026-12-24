@@ -460,6 +460,72 @@ void Store::discard(const Item& item)
         removeFiles(item);
 }
 
+std::optional<Replacement> Store::prepareReplace(quint64 id, QSize size, bool project)
+{
+    const Item* existing = find(id);
+    if (!existing || size.isEmpty())
+        return std::nullopt;
+    const QDir dir(m_folder);
+    const auto freshPath = [&](const QString& prefix, const QString& ext) {
+        QString path;
+        do {
+            path = dir.filePath(u"%1-%2-%3.%4"_s.arg(prefix).arg(id).arg(m_next++).arg(ext));
+        } while (QFileInfo::exists(path) || m_reserved.contains(path, Qt::CaseInsensitive)
+            || path.compare(existing->thumb, Qt::CaseInsensitive) == 0
+            || path.compare(existing->project, Qt::CaseInsensitive) == 0);
+        m_reserved.append(path);
+        return path;
+    };
+    Replacement replacement;
+    replacement.id = id;
+    replacement.file = existing->file;
+    replacement.thumb = freshPath(u"thumb"_s, u"png"_s);
+    if (project)
+        replacement.project = freshPath(u"project"_s, u"wsedit"_s);
+    replacement.size = size;
+    return replacement;
+}
+
+bool Store::applyReplace(const Replacement& replacement)
+{
+    m_reserved.removeAll(replacement.thumb);
+    if (!replacement.project.isEmpty())
+        m_reserved.removeAll(replacement.project);
+    const auto it = std::ranges::find(m_items, replacement.id, &Item::id);
+    if (it == m_items.end() || replacement.size.isEmpty())
+        return false;
+    const QString oldThumb = it->thumb;
+    const QString oldProject = it->project;
+    it->size = replacement.size;
+    it->thumb = replacement.thumb;
+    it->project = replacement.project;
+    save();
+    if (!oldThumb.isEmpty() && oldThumb.compare(it->thumb, Qt::CaseInsensitive) != 0)
+        removeOwn(oldThumb);
+    if (!oldProject.isEmpty() && oldProject.compare(it->project, Qt::CaseInsensitive) != 0)
+        removeOwn(oldProject);
+    return true;
+}
+
+void Store::discardReplace(const Replacement& replacement)
+{
+    m_reserved.removeAll(replacement.thumb);
+    if (!replacement.project.isEmpty())
+        m_reserved.removeAll(replacement.project);
+    const auto inUse = [&](const QString& path) {
+        if (path.isEmpty())
+            return true;
+        return std::ranges::any_of(m_items, [&](const Item& item) {
+            return item.thumb.compare(path, Qt::CaseInsensitive) == 0
+                || item.project.compare(path, Qt::CaseInsensitive) == 0;
+        });
+    };
+    if (!inUse(replacement.thumb))
+        removeOwn(replacement.thumb);
+    if (!inUse(replacement.project))
+        removeOwn(replacement.project);
+}
+
 bool Store::remove(quint64 id)
 {
     const auto it = std::ranges::find(m_items, id, &Item::id);

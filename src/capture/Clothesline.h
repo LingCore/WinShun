@@ -256,6 +256,18 @@ struct Item {
     bool kept = false; // 固定: a new picture does not push it off
 };
 
+// Staged targets for replacing an existing card's picture in place: `file` is
+// the card's existing PNG path (written atomically via QSaveFile), while
+// `thumb` (and `project` when non-empty) are fresh filenames so readers never
+// contend on the old files and LineWindow immediately invalidates its cache.
+struct Replacement {
+    quint64 id = 0;
+    QString file;
+    QString thumb;
+    QString project;
+    QSize size;
+};
+
 // The pictures on the line and their files, in one folder of the plugin's
 // data, in the order they hang: a new one at the right, one that is kept
 // (固定) put after the others kept, at the left, and any of them where the
@@ -285,6 +297,16 @@ public:
     QList<Item> add(const Item& item);
     // A reserved item that was not added after all: its files, if written.
     void discard(const Item& item);
+    // Stages fresh thumbnail/project filenames for an in-place update of `id`.
+    // Nullopt when `id` is not on the line or `size` is empty.
+    std::optional<Replacement> prepareReplace(quint64 id, QSize size, bool project);
+    // Commits a staged replacement, keeping id, order, kept state and creation
+    // time, and removes the obsolete thumbnail/project files. False when `id`
+    // disappeared meanwhile.
+    bool applyReplace(const Replacement& replacement);
+    // Cleans up staged thumbnail/project files after a failed or raced replace,
+    // never touching the card's existing PNG or active files.
+    void discardReplace(const Replacement& replacement);
     bool remove(quint64 id);
     // False: not there, or too many are kept already.
     bool setKept(quint64 id, bool kept);

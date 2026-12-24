@@ -10,6 +10,7 @@
 #include <QImageReader>
 #include <QImageWriter>
 #include <QPointer>
+#include <QSaveFile>
 
 #include <shellscalingapi.h>
 
@@ -109,6 +110,18 @@ bool writePng(const QString& path, const QImage& image)
     QImageWriter writer(path, "png");
     writer.setQuality(50); // zlib level 4: a screen in a fraction of the time, a few percent larger
     return writer.write(image);
+}
+
+// Writes into a sibling temp file and commits atomically so replacing an
+// existing card never leaves a half-written PNG behind.
+bool writePngAtomic(const QString& path, const QImage& image)
+{
+    QSaveFile out(path);
+    if (!out.open(QIODevice::WriteOnly))
+        return false;
+    QImageWriter writer(&out, "png");
+    writer.setQuality(50);
+    return writer.write(image) && out.commit();
 }
 
 shell::MenuItem menuItem(int id, const QString& text, char16_t glyph = 0)
@@ -467,6 +480,80 @@ void LineHost::hang(const QImage& image, const QByteArray& project, bool show)
     }).detach();
 }
 
+void LineHost::replace(quint64 id, const QImage& image, const QByteArray& project, bool show)
+{
+    if (!m_on || image.isNull())
+        return;
+    m_loaded = m_loaded || m_store.load();
+    if (!m_loaded) {
+        qWarning("Screen capture: another program holds the line's list, the picture is not updated");
+        return;
+    }
+    const std::optional<line::Replacement> prep = m_store.prepareReplace(id, image.size(), !project.isEmpty());
+    if (!prep) {
+        hang(image, project, show);
+        return;
+    }
+    QPointer<LineHost> self(this);
+    std::thread([self, prep = *prep, image, project, show] {
+        bool ok = false;
+        try {
+            QDir().mkpath(QFileInfo(prep.file).absolutePath());
+            ok = writePngAtomic(prep.file, image) && writePng(prep.thumb, line::thumbnail(image));
+            if (ok && !prep.project.isEmpty()) {
+                QFile out(prep.project);
+                ok = out.open(QIODevice::WriteOnly) && out.write(project) == project.size();
+            }
+        } catch (...) {
+            ok = false;
+        }
+        QMetaObject::invokeMethod(qApp, [self, prep, image, project, ok, show] {
+            if (!self)
+                return;
+            if (!ok || !self->m_on) {
+                qWarning().noquote() << "Screen capture: a picture on the line could not be updated";
+                self->m_store.discardReplace(prep);
+                return;
+            }
+            if (!self->m_store.applyReplace(prep)) {
+                self->m_store.discardReplace(prep);
+                self->hang(image, project, show);
+                return;
+            }
+            const bool peek = !self->m_revealed && (self->m_peek || show) && !(self->m_callbacks.blocked && self->m_callbacks.blocked());
+            if (peek) {
+                const QPoint at = pointer();
+                self->place(::MonitorFromPoint(POINT {at.x(), at.y()}, MONITOR_DEFAULTTONEAREST));
+            }
+            self->refresh(prep.id);
+            if (self->m_revealed)
+                self->m_awayWatch.holdUntil(nowMs() + kPeekMs);
+            else if (peek)
+                self->reveal(self->m_monitor, Why::Peek);
+            self->pace();
+            if (self->m_callbacks.settled)
+                self->m_callbacks.settled();
+        }, Qt::QueuedConnection);
+    }).detach();
+}
+
+void LineHost::peekCard(quint64 id)
+{
+    if (!m_on || !m_store.find(id))
+        return;
+    const bool peek = !m_revealed && !(m_callbacks.blocked && m_callbacks.blocked());
+    if (peek) {
+        const QPoint at = pointer();
+        place(::MonitorFromPoint(POINT {at.x(), at.y()}, MONITOR_DEFAULTTONEAREST));
+    }
+    refresh(id);
+    if (m_revealed)
+        m_awayWatch.holdUntil(nowMs() + kPeekMs);
+    else if (peek)
+        reveal(m_monitor, Why::Peek);
+    pace();
+}
+
 void LineHost::copy(quint64 id)
 {
     if (!m_store.find(id))
@@ -481,17 +568,12 @@ void LineHost::copy(quint64 id)
 
 void LineHost::edit(quint64 id)
 {
-    const line::Item* item = m_store.find(id);
-    if (!item)
+    if (!m_store.find(id))
         return;
-    QByteArray project;
-    if (!item->project.isEmpty()) {
-        QFile in(item->project);
-        if (in.open(QIODevice::ReadOnly))
-            project = in.readAll();
-    }
-    if (m_callbacks.edit)
-        m_callbacks.edit(id, item->file, project);
+    withPicture(id, [this, id](const QImage& image, const QByteArray& project, const line::Item&) {
+        if (m_callbacks.edit)
+            m_callbacks.edit(id, image, project);
+    });
     tuck();
 }
 

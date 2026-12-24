@@ -2871,13 +2871,31 @@ void CaptureApp::applyLine()
             }
             return true;
         };
-        // In the editing window as a picture from the history is, under a
-        // number no history entry has: its annotations can be changed again.
-        callbacks.edit = [this](quint64 id, const QString& file, const QByteArray& project) {
-            const qint64 key = -qint64(id);
-            m_history[key] = HistoryPicture {file, project};
+        // In the editing window for a clothesline card: F4 updates it in place
+        // (keeping order, kept state and annotations); Enter copies without mutating it.
+        callbacks.edit = [this](quint64 id, const QImage& image, const QByteArray& project) {
+            capture::CaptureEditor::LineTarget target;
+            target.image = image;
+            target.project = project;
+            target.alive = [this, id] { return m_line && m_line->contains(id); };
+            target.copyOriginal = [this, id] {
+                if (m_line)
+                    m_line->copy(id);
+            };
+            target.replace = [this, id](const QImage& edited, const QByteArray& editedProject, bool changed) {
+                if (!lineOn()) {
+                    notify(tr("没能挂到晾衣绳"), tr("截图晾衣绳已关闭，请在“截图设置 › 截图 › 截图晾衣绳”里打开。"));
+                    return;
+                }
+                if (!changed && m_line->contains(id)) {
+                    m_line->peekCard(id);
+                    return;
+                }
+                copyImage(edited, editedProject, false, true);
+                m_line->replace(id, edited, editedProject, true);
+            };
             capture::CaptureEditor* editor = this->editor();
-            if (!editor || !editor->openHistory(key))
+            if (!editor || !editor->openLine(std::move(target)))
                 notify(tr("没能编辑这张图片"), tr("读不出这张图片。"));
         };
         callbacks.pin = [this](const QImage& image, const QByteArray& project, QPoint at) {
@@ -3011,11 +3029,6 @@ capture::CaptureEditor* CaptureApp::editor()
     };
     // Not changed: the original again, which moves it to the top.
     hooks.copyOriginal = [this](qint64 id) {
-        if (id < 0) { // a picture from the line (applyLine): the line copies it
-            if (m_line)
-                m_line->copy(quint64(-id));
-            return;
-        }
         m_protocol.tool(u"clipboard_copy_entry"_s, {{u"id"_s, id}});
     };
     hooks.record = [this](const QImage& image, const QByteArray& project) {

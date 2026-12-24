@@ -2743,10 +2743,12 @@ int runKeyHints(const QStringList& args)
     return finish(window, ok);
 }
 
-// --preview-capture-tools <dir> --edit-window [--english|--russian] [--tool <kind>]:
+// --preview-capture-tools <dir> --edit-window [--english|--russian] [--tool <kind>] [--line]:
 // the editing window (EditWindow, 编辑 on a pin or a picture) over a plain
 // picture, off the screen, in the 界面风格 asked for: its title bar, toolbar
-// and canvas (edit-window.png). With --tool <kind> (arrow, rect, pen …), that
+// and canvas (edit-window.png). With --line, opened from 晾衣绳 so the hanger
+// button tooltip and key list show 更新回晾衣绳 (edit-line-tip.png, edit-line-keys.png).
+// With --tool <kind> (arrow, rect, pen …), that
 // tool's style panel at the window's minimum width; with --opacity, strokes
 // and light fills see-through over the words (edit-opacity.png, #793); with
 // --watermark, words over the whole picture (edit-watermark.png, #805); with
@@ -2802,7 +2804,17 @@ int runEditWindow(const QStringList& args)
         painter.drawText(QRect(32, 90, 300, 180), Qt::AlignCenter, u"线上 128 单"_s);
         painter.drawText(QRect(360, 90, 300, 180), Qt::AlignCenter, u"到店 96 单"_s);
     }
-    bool ok = editor.openImage(picture);
+    const bool fromLine = args.contains(u"--line"_s);
+    if (fromLine)
+        editor.setLineAvailable(true);
+    bool ok = false;
+    if (fromLine) {
+        CaptureEditor::LineTarget target;
+        target.image = picture;
+        ok = editor.openLine(std::move(target));
+    } else {
+        ok = editor.openImage(picture);
+    }
     if (!ok)
         say(u"edit window: the picture did not open"_s);
     if (!window->isVisible())
@@ -2934,6 +2946,43 @@ int runEditWindow(const QStringList& args)
         model->release(QPoint(560, 330));
         hover(QPointF(200, 200));
         grab(u"edit-crop-cut"_s);
+    }
+    if (fromLine) {
+        const auto findByName = [&](const QString& name) -> QQuickItem* {
+            QList<QQuickItem*> left {window->contentItem()};
+            while (!left.isEmpty()) {
+                QQuickItem* item = left.takeFirst();
+                if (item->objectName() == name && item->isVisible())
+                    return item;
+                left += item->childItems();
+            }
+            return nullptr;
+        };
+        QQuickItem* hangButton = findByName(u"captureToolbarHang"_s);
+        QQuickItem* helpButton = findByName(u"captureToolbarHelp"_s);
+        ok = hangButton && helpButton && ok;
+        if (hangButton) {
+            const QPointF at = hangButton->mapToScene(QPointF(hangButton->width() / 2, hangButton->height() / 2));
+            for (const QPointF& p : {at + QPointF(0, 60), at + QPointF(3, 0), at}) {
+                QMouseEvent event(QEvent::MouseMove, p, window->mapToGlobal(p), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+                QCoreApplication::sendEvent(window, &event);
+                pump(60);
+            }
+            pump(1200);
+            grab(u"edit-line-tip"_s);
+        }
+        if (helpButton) {
+            if (window->height() < 760)
+                window->resize(window->width(), 760);
+            settle(window);
+            const QPointF at = helpButton->mapToScene(QPointF(helpButton->width() / 2, helpButton->height() / 2));
+            QMouseEvent pressEvent(QEvent::MouseButtonPress, at, window->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+            QMouseEvent releaseEvent(QEvent::MouseButtonRelease, at, window->mapToGlobal(at), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &pressEvent);
+            QCoreApplication::sendEvent(window, &releaseEvent);
+            pump(250);
+            grab(u"edit-line-keys"_s);
+        }
     }
     say(u"edit window: %1"_s.arg(ok ? u"passed"_s : u"failed"_s));
     editor.close();

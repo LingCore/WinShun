@@ -121,6 +121,7 @@ ExitPlan planDone(Origin origin, bool modified, bool originalThere)
 {
     switch (origin) {
     case Origin::History:
+    case Origin::Line:
         return {modified || !originalThere ? Exit::NewEntry : Exit::TouchOriginal, false};
     case Origin::Pin:
         if (!originalThere)

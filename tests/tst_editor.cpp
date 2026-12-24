@@ -90,6 +90,8 @@ struct Calls {
     QList<qint64> touched;
     QList<QImage> recorded;
     QList<QByteArray> recordedProjects;
+    QList<QImage> hung;
+    QList<QByteArray> hungProjects;
     QList<QImage> saved;
     QList<QString> savedPaths;
     int savePickers = 0;
@@ -120,6 +122,10 @@ struct Rig {
         hooks.record = [this](const QImage& image, const QByteArray& p) {
             calls.recorded.append(image);
             calls.recordedProjects.append(p);
+        };
+        hooks.hang = [this](const QImage& image, const QByteArray& p) {
+            calls.hung.append(image);
+            calls.hungProjects.append(p);
         };
         hooks.save = [this](const QImage& image, const QString& path) {
             calls.saved.append(image);
@@ -250,6 +256,122 @@ private slots:
         QCOMPARE(planDone(Origin::Owner, true, true).exit, Exit::HandBack);
         QCOMPARE(planDone(Origin::Owner, false, true).exit, Exit::HandBack);
         QVERIFY(!planDone(Origin::Owner, true, true).record);
+        // Clothesline: Enter copies (new entry when modified, original when unchanged) without altering the card on the line.
+        QCOMPARE(planDone(Origin::Line, true, true).exit, Exit::NewEntry);
+        QCOMPARE(planDone(Origin::Line, false, true).exit, Exit::TouchOriginal);
+        QCOMPARE(planDone(Origin::Line, false, false).exit, Exit::NewEntry);
+        QVERIFY(!planDone(Origin::Line, true, true).record);
+    }
+
+    // A picture opened from the clothesline (openLine): F4 / Hang replaces that
+    // card in place with all annotations preserved, HangNew hangs a separate
+    // copy, and Enter copies to the clipboard without mutating the card on the line.
+    void linePictureUpdatesInPlaceOrCopiesCleanly()
+    {
+        Rig rig;
+        rig.editor.setLineAvailable(true);
+        bool cardAlive = true;
+        int copiedOriginal = 0;
+        QList<QImage> replaced;
+        QList<QByteArray> replacedProjects;
+        QList<bool> replacedChanged;
+        auto target = [&] {
+            CaptureEditor::LineTarget line;
+            line.image = rig.base;
+            line.project = rig.original;
+            line.alive = [&] { return cardAlive; };
+            line.copyOriginal = [&] { ++copiedOriginal; };
+            line.replace = [&](const QImage& image, const QByteArray& project, bool changed) {
+                replaced.append(image);
+                replacedProjects.append(project);
+                replacedChanged.append(changed);
+            };
+            return line;
+        };
+
+        // 1) Draw a rectangle and text box on top of the existing arrow, then press Hang (F4):
+        // updates in place with all annotations kept, does not hang a duplicate, does not touch clipboard.
+        QVERIFY(rig.editor.openLine(target()));
+        QVERIFY(rig.editor.isOpen());
+        QVERIFY(rig.editor.fromLine());
+        QVERIFY(!rig.editor.fromPin());
+        QVERIFY(rig.editor.hangable());
+        QCOMPARE(rig.editor.copyText(), u"复制"_s);
+        QCOMPARE(rig.editor.model()->document().items.size(), qsizetype(1));
+
+        rig.editor.model()->setTool(rig.toolIndex(Kind::Rect));
+        rig.drag(QPoint(200, 80), QPoint(320, 180));
+        rig.editor.model()->setTool(rig.toolIndex(Kind::Text));
+        rig.click(QPoint(220, 210));
+        rig.editor.model()->commitText(u"待办备注"_s);
+        QCOMPARE(rig.editor.model()->document().items.size(), qsizetype(3));
+
+        rig.editor.act(int(CaptureSession::Action::Hang));
+        QVERIFY(!rig.editor.isOpen());
+        QCOMPARE(replaced.size(), qsizetype(1));
+        QVERIFY(replacedChanged[0]);
+        QVERIFY(rig.calls.hung.isEmpty());
+        QVERIFY(rig.calls.copied.isEmpty());
+        QString error;
+        const std::optional<Project> saved = readProject(replacedProjects[0], &error);
+        QVERIFY2(saved.has_value(), qPrintable(error));
+        QCOMPARE(saved->doc.items.size(), qsizetype(3));
+
+        // 2) Unchanged Hang reports changed=false so the host can just peek the card without rewriting files.
+        QVERIFY(rig.editor.openLine(target()));
+        rig.editor.act(int(CaptureSession::Action::Hang));
+        QVERIFY(!rig.editor.isOpen());
+        QCOMPARE(replaced.size(), qsizetype(2));
+        QVERIFY(!replacedChanged[1]);
+
+        // 3) HangNew (right-clicking the hanger button) hangs a brand-new card instead of replacing.
+        QVERIFY(rig.editor.openLine(target()));
+        rig.editor.model()->setTool(rig.toolIndex(Kind::Rect));
+        rig.drag(QPoint(40, 150), QPoint(140, 220));
+        rig.editor.act(int(CaptureSession::Action::HangNew));
+        QVERIFY(!rig.editor.isOpen());
+        QCOMPARE(replaced.size(), qsizetype(2));
+        QCOMPARE(rig.calls.hung.size(), qsizetype(1));
+
+        // 4) Enter with modifications copies to the clipboard without mutating the card on the line.
+        QVERIFY(rig.editor.openLine(target()));
+        rig.editor.model()->setTool(rig.toolIndex(Kind::Rect));
+        rig.drag(QPoint(40, 150), QPoint(140, 220));
+        QVERIFY(rig.editor.keyPressed(Qt::Key_Return, 0));
+        QVERIFY(!rig.editor.isOpen());
+        QCOMPARE(replaced.size(), qsizetype(2));
+        QCOMPARE(rig.calls.copied.size(), qsizetype(1));
+        QCOMPARE(copiedOriginal, 0);
+
+        // 5) Unchanged Enter while the card is still on the line copies the original via LineTarget::copyOriginal.
+        QVERIFY(rig.editor.openLine(target()));
+        QVERIFY(rig.editor.keyPressed(Qt::Key_Return, 0));
+        QCOMPARE(copiedOriginal, 1);
+        QCOMPARE(rig.calls.copied.size(), qsizetype(1));
+
+        // 6) Unchanged Enter when the card was removed meanwhile falls back to copying the composed image.
+        cardAlive = false;
+        QVERIFY(rig.editor.openLine(target()));
+        QVERIFY(rig.editor.keyPressed(Qt::Key_Return, 0));
+        QCOMPARE(copiedOriginal, 1);
+        QCOMPARE(rig.calls.copied.size(), qsizetype(2));
+        cardAlive = true;
+
+        // 7) Deleting all annotations and pressing Hang produces an empty project so old .wsedit is cleared.
+        QVERIFY(rig.editor.openLine(target()));
+        rig.click(QPoint(95, 60)); // select the arrow
+        QVERIFY(rig.editor.keyPressed(Qt::Key_Delete, 0));
+        QCOMPARE(rig.editor.model()->document().items.size(), qsizetype(0));
+        rig.editor.act(int(CaptureSession::Action::Hang));
+        QCOMPARE(replaced.size(), qsizetype(3));
+        QVERIFY(replacedChanged[2]);
+        QVERIFY(replacedProjects[2].isEmpty());
+
+        // 8) Opening a history entry resets fromLine so Hang hangs a new card as before.
+        QVERIFY(rig.editor.openHistory(7));
+        QVERIFY(!rig.editor.fromLine());
+        rig.editor.act(int(CaptureSession::Action::Hang));
+        QCOMPARE(rig.calls.hung.size(), qsizetype(2));
     }
 
     // A picture another plugin lent (the host's picture_edit): Enter, the

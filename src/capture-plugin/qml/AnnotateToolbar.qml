@@ -64,6 +64,8 @@ Item {
     property bool pinnable: true
     // 挂到晾衣绳 has a button: the 晾衣绳 is on (and in the editing window the picture is not a lent one).
     property bool hangable: session ? session.lineAvailable : false
+    // Opened from 晾衣绳: clicking the hanger button (or F4) updates that card in place; right-click hangs a new copy.
+    property bool fromLine: false
     // 加入拼图 has a button (#802): not in the editing window on a lent picture.
     property bool collageable: true
     // The toolbar's rows on the screen now (this one, and the style panel
@@ -91,6 +93,7 @@ Item {
         annot: bar.annot
         pin: bar.pin
         hangable: bar.hangable
+        fromLine: bar.fromLine
         collageable: bar.collageable
         pinEditKey: bar.pinEditKey
         pinEditFinishes: bar.pinEditFinishes
@@ -565,10 +568,14 @@ Item {
         ActionButton {
             objectName: "captureToolbarHang"
             glyph: bar.buttons.glyphs.hang
-            name: qsTr("挂到晾衣绳")
-            tipText: qsTr("挂到晾衣绳：挂在屏幕顶部，之后单击复制或拖进别的程序；不改剪贴板")
+            name: bar.fromLine ? qsTr("更新回晾衣绳") : qsTr("挂到晾衣绳")
+            acceptsRightClick: bar.fromLine
+            tipText: bar.fromLine
+                ? qsTr("更新回晾衣绳：替换绳上原图，保留位置、固定状态和标注；右键另挂一张，不改剪贴板")
+                : qsTr("挂到晾衣绳：挂在屏幕顶部，之后单击复制或拖进别的程序；不改剪贴板")
             tipKeys: bar.annot ? bar.annot.hangKeyText : ""
             onClicked: bar.act(CaptureSession.Hang)
+            onRightClicked: bar.act(CaptureSession.HangNew)
         }
     }
     Component {
