@@ -40,8 +40,8 @@ struct CaptureOptions {
     QString screenAction = QStringLiteral("copy");
     bool gridLines = false; // the selection shows lines at its thirds
     QString lineWeight = QStringLiteral("thin"); // the frame round it: thin, medium or thick (capture::LineWeight, #823)
-    bool keepTool = false; // a selection made has the annotation tool last in hand on at once
-    QStringList lastTools; // that tool (annot::kindName()) and those before it; the capture writes them, not the settings window
+    bool keepTool = false; // a selection made or an editor opened has the annotation tool last in hand on at once
+    QStringList lastTools; // that tool (annot::kindName()) and those before it; capture and editor write them, not the settings window
     bool magnifier = true;
     bool keyHints = true; // the shortcut hints in a corner of the capture (CaptureKeyHints.qml)
     bool ocrBubble = true; // 识别屏幕文字 / 识别屏幕表格 / Shift+C says what it copied in a tip card (OcrBubble.qml); off: only failures/fallbacks show

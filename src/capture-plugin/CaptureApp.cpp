@@ -1020,6 +1020,7 @@ void CaptureApp::apply()
     if (m_captureOcr)
         m_captureOcr->setMergeLinesByDefault(o.ocrMergeLines);
     if (m_editor) {
+        m_editor->setKeepTool(o.keepTool);
         m_editor->setKeys(o.keys);
         m_editor->setLineAvailable(o.line);
         m_editor->setSaveDirect(!o.saveFolder.isEmpty());
@@ -2874,6 +2875,11 @@ capture::CaptureEditor* CaptureApp::editor()
         if (json != m_settings.options().annotateStyles)
             m_settings.update([&](CaptureOptions& o) { o.annotateStyles = json; });
     };
+    hooks.lastTools = [this] { return m_settings.options().lastTools; };
+    hooks.lastToolsChanged = [this](const QStringList& names) {
+        if (names != m_settings.options().lastTools)
+            m_settings.update([&](CaptureOptions& o) { o.lastTools = names; });
+    };
     // The picture, the document and the tiles are let go of: the pages go back to Windows.
     hooks.closed = [this] {
         m_history.clear();
@@ -2933,6 +2939,7 @@ capture::CaptureEditor* CaptureApp::editor()
     m_editFrame->setWindow(window);
     editor->attach(window);
     m_editWindow = window;
+    editor->setKeepTool(m_settings.options().keepTool);
     editor->setKeys(m_settings.options().keys);
     editor->setSaveDirect(!m_settings.options().saveFolder.isEmpty());
     m_editor = std::move(editor);

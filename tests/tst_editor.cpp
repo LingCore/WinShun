@@ -96,6 +96,7 @@ struct Calls {
     QList<QImage> pinned;
     QList<QPoint> pinnedAt;
     QList<QString> styles;
+    QList<QStringList> lastTools;
     int closed = 0;
     QList<bool> cloaks;
     int shows = 0;
@@ -131,6 +132,11 @@ struct Rig {
         };
         hooks.styles = [] { return QString(); };
         hooks.stylesChanged = [this](const QString& json) { calls.styles.append(json); };
+        hooks.lastTools = [this] { return lastTools; };
+        hooks.lastToolsChanged = [this](const QStringList& names) {
+            lastTools = names;
+            calls.lastTools.append(names);
+        };
         hooks.closed = [this] { ++calls.closed; };
         editor.setHooks(std::move(hooks));
         // A window of 1000 x 700 at 150 %: Qt's real buffer scale is exactly 1.5 there.
@@ -138,6 +144,7 @@ struct Rig {
     }
 
     QString savePath = u"C:/chosen/capture.png"_s; // intercepted by the save hook; no file is written
+    QStringList lastTools;
 
     // The window position (logical) of a device pixel inside an image pixel: Qt's
     // logical positions are whole device pixels over the scale (1.5 here).
@@ -1726,6 +1733,124 @@ private slots:
         rig.editor.mouseReleased(q2.x(), q2.y(), Qt::LeftButton);
         QVERIFY(rig.editor.isOpen()); // not dismissed as a PinEdit tap
         QCOMPARE(annot::itemBox(rig.editor.model()->document().items.last()), QRect(60, 55, 61, 51));
+    }
+
+    // Tool memory in CaptureEditor (#850): shares [Capture] KeepTool and LastTool with captures.
+    void lastToolRememberedAndRestored()
+    {
+        Rig rig(QSize(300, 200), false);
+        auto pin = [&] {
+            CaptureEditor::PinTarget target;
+            target.image = rig.base;
+            target.picture = QRect(400, 300, 300, 200);
+            target.zoom = 1.0;
+            target.alive = [] { return true; };
+            target.setShown = [](bool) {};
+            target.replace = [](const QImage&, const QByteArray&) {};
+            return target;
+        };
+
+        // Default (keepTool off): opens in select mode, still records tools picked for next time.
+        QVERIFY(rig.editor.openPin(pin()));
+        QCOMPARE(rig.editor.model()->tool(), -1);
+        rig.editor.model()->setTool(rig.toolIndex(Kind::Pen));
+        rig.editor.model()->setTool(rig.toolIndex(Kind::Arrow));
+        rig.editor.model()->setErasing(true); // eraser never replaces the remembered drawing tool
+        rig.editor.close();
+        QCOMPARE(rig.calls.lastTools.size(), qsizetype(1));
+        QCOMPARE(rig.lastTools, (QStringList {u"arrow"_s, u"pen"_s}));
+
+        // keepTool on: pin and ordinary editor both open with the last tool already in hand.
+        rig.editor.setKeepTool(true);
+        QVERIFY(rig.editor.openPin(pin()));
+        QCOMPARE(rig.editor.model()->tool(), rig.toolIndex(Kind::Arrow));
+        // Closing untouched does not write lastTools again.
+        rig.editor.close();
+        QCOMPARE(rig.calls.lastTools.size(), qsizetype(1));
+
+        // Unknown and duplicate entries are skipped; the first known tool is armed.
+        rig.lastTools = {u"not-a-tool"_s, u"rect"_s, u"rect"_s, u"text"_s};
+        QVERIFY(rig.editor.openImage(rig.base));
+        QCOMPARE(rig.editor.model()->tool(), rig.toolIndex(Kind::Rect));
+        // Switching tools and opening another picture flushes the change and arms the new tool there.
+        rig.editor.model()->setTool(rig.toolIndex(Kind::Number));
+        QVERIFY(rig.editor.openPin(pin()));
+        QCOMPARE(rig.editor.model()->tool(), rig.toolIndex(Kind::Number));
+        QCOMPARE(rig.lastTools.value(0), u"number"_s);
+        rig.editor.close();
+    }
+
+    // An auto-armed tool untouched does not cost an extra Esc (#850, matching CaptureSession).
+    void keepToolEscapeAndRightClick()
+    {
+        Rig rig(QSize(400, 300), true);
+        rig.lastTools = {u"pen"_s};
+        rig.editor.setKeepTool(true);
+        auto pin = [&] {
+            CaptureEditor::PinTarget target;
+            target.image = rig.base;
+            target.picture = QRect(400, 300, 400, 300);
+            target.zoom = 1.0;
+            target.alive = [] { return true; };
+            target.setShown = [](bool) {};
+            target.replace = [](const QImage&, const QByteArray&) {};
+            return target;
+        };
+
+        // Pin mode, untouched: one Esc closes directly.
+        QVERIFY(rig.editor.openPin(pin()));
+        QCOMPARE(rig.editor.model()->tool(), rig.toolIndex(Kind::Pen));
+        QVERIFY(rig.editor.keyPressed(Qt::Key_Escape, 0));
+        QVERIFY(!rig.editor.isOpen());
+
+        // Normal window, untouched: one Esc closes directly too.
+        QVERIFY(rig.editor.openHistory(1));
+        QCOMPARE(rig.editor.model()->tool(), rig.toolIndex(Kind::Pen));
+        QVERIFY(rig.editor.keyPressed(Qt::Key_Escape, 0));
+        QVERIFY(!rig.editor.isOpen());
+
+        // Once drawn with the armed tool, Esc steps back: puts the tool down first, then closes.
+        QVERIFY(rig.editor.openPin(pin()));
+        rig.drag(QPoint(50, 50), QPoint(120, 90));
+        QVERIFY(rig.editor.model()->modified());
+        QVERIFY(rig.editor.keyPressed(Qt::Key_Escape, 0));
+        QVERIFY(rig.editor.isOpen());
+        QCOMPARE(rig.editor.model()->tool(), -1);
+        QVERIFY(rig.editor.keyPressed(Qt::Key_Escape, 0));
+        QVERIFY(!rig.editor.isOpen());
+
+        // Manually switching to another tool disarms the shortcut: Esc puts that tool down first.
+        QVERIFY(rig.editor.openPin(pin()));
+        rig.editor.model()->setTool(rig.toolIndex(Kind::Rect));
+        QVERIFY(rig.editor.keyPressed(Qt::Key_Escape, 0));
+        QVERIFY(rig.editor.isOpen());
+        QCOMPARE(rig.editor.model()->tool(), -1);
+        QVERIFY(rig.editor.keyPressed(Qt::Key_Escape, 0));
+        QVERIFY(!rig.editor.isOpen());
+        QCOMPARE(rig.lastTools.value(0), u"rect"_s);
+
+        // Right-click puts an auto-armed tool down without closing, keeping the remembered tool.
+        QVERIFY(rig.editor.openPin(pin()));
+        QCOMPARE(rig.editor.model()->tool(), rig.toolIndex(Kind::Rect));
+        const QPointF p = rig.at(QPoint(200, 150));
+        rig.editor.mousePressed(p.x(), p.y(), Qt::RightButton, 0);
+        rig.editor.mouseReleased(p.x(), p.y(), Qt::RightButton);
+        QVERIFY(rig.editor.isOpen());
+        QCOMPARE(rig.editor.model()->tool(), -1);
+        rig.editor.close();
+        QCOMPARE(rig.lastTools.value(0), u"rect"_s);
+
+        // Selecting an existing annotation while a tool is armed: first Esc deselects, second closes.
+        QVERIFY(rig.editor.openHistory(1));
+        QCOMPARE(rig.editor.model()->tool(), rig.toolIndex(Kind::Rect));
+        rig.click(QPoint(95, 60)); // middle of the arrow in arrowProject(base)
+        QCOMPARE(rig.editor.model()->selectedCount(), 1);
+        QVERIFY(!rig.editor.model()->modified());
+        QVERIFY(rig.editor.keyPressed(Qt::Key_Escape, 0));
+        QVERIFY(rig.editor.isOpen());
+        QCOMPARE(rig.editor.model()->selectedCount(), 0);
+        QVERIFY(rig.editor.keyPressed(Qt::Key_Escape, 0));
+        QVERIFY(!rig.editor.isOpen());
     }
 };
 

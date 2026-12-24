@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <ranges>
 #include <utility>
 
 using namespace Qt::StringLiterals;
@@ -91,6 +92,22 @@ CaptureEditor::CaptureEditor(QObject* parent)
              &AnnotationModel::editingChanged, &AnnotationModel::selectionChanged, &AnnotationModel::pickingChanged,
              &AnnotationModel::panelChanged})
         connect(&m_model, change, this, &CaptureEditor::refreshCursor);
+    connect(&m_model, &AnnotationModel::toolChanged, this, [this] {
+        if (m_toolQuiet || !m_open)
+            return;
+        m_toolArmed = false;
+        if (m_model.erasing())
+            return; // no tool to keep for next time: the one before stays
+        const int tool = m_model.tool();
+        if (tool < 0 || tool >= int(annot::tools().size()))
+            return;
+        const QString name = annot::kindName(annot::tools()[tool].kind);
+        if (m_lastTools.value(0) == name)
+            return;
+        m_lastTools.removeAll(name);
+        m_lastTools.prepend(name);
+        m_lastToolsChanged = true;
+    });
     setMetrics(m_windowLogical, m_dpr);
 }
 
@@ -543,7 +560,29 @@ bool CaptureEditor::begin(annot::Project project, Origin origin)
     const QScreen* screen = m_window ? targetScreen() : nullptr;
     const qreal deviceDpr = screen ? screen->devicePixelRatio() : m_dpr;
     const annot::StyleMemory styles = annot::StyleMemory::fromJson(m_hooks.styles ? m_hooks.styles() : QString());
+    QStringList known;
+    int lastTool = -1;
+    if (m_hooks.lastTools) {
+        const QList<annot::ToolInfo>& tools = annot::tools();
+        for (const QString& name : m_hooks.lastTools()) {
+            const auto tool = std::ranges::find_if(tools,
+                [&](const annot::ToolInfo& info) { return annot::kindName(info.kind) == name; });
+            if (tool == tools.end() || known.contains(name))
+                continue;
+            if (lastTool < 0)
+                lastTool = int(tool - tools.begin());
+            known.append(name);
+        }
+    }
+    m_lastTools = std::move(known);
+    m_lastToolsChanged = false;
+    m_toolQuiet = true;
     m_model.begin(project, deviceDpr, styles);
+    const int armed = m_keepTool ? lastTool : -1;
+    if (armed >= 0)
+        m_model.setTool(armed);
+    m_toolQuiet = false;
+    m_toolArmed = armed >= 0;
     m_open = true;
     m_zoom = origin == Origin::Pin && m_pin.zoom > 0 ? m_pin.zoom : 1.0;
     m_fit = origin != Origin::Pin; // a pin keeps its zoom
@@ -633,12 +672,14 @@ void CaptureEditor::settle()
     }
     // A window that was snapped to an edge when it was closed comes back with the size it had before
     // (Windows keeps that with the window): once it is up, the size it should have again.
-    if (m_window->visibility() == QWindow::Windowed && m_window->size() != m_wantedSize && !m_wantedSize.isEmpty()) {
+    // Never shrink past the QML minimumWidth (a wide style panel such as Number opened via KeepTool).
+    const QSize targetSize = m_wantedSize.expandedTo(m_window->minimumSize());
+    if (m_window->visibility() == QWindow::Windowed && m_window->size() != targetSize && !m_wantedSize.isEmpty()) {
         qInfo().noquote() << u"Editor: the window came up %1x%2, not %3x%4: sized again"_s.arg(m_window->width())
                                  .arg(m_window->height())
-                                 .arg(m_wantedSize.width())
-                                 .arg(m_wantedSize.height());
-        m_window->setGeometry(QRect(m_wantedPosition, m_wantedSize));
+                                 .arg(targetSize.width())
+                                 .arg(targetSize.height());
+        m_window->setGeometry(QRect(m_wantedPosition, targetSize));
     }
     updateScale();
     logView("settled");
@@ -1203,8 +1244,11 @@ bool CaptureEditor::escape()
 {
     if (!m_open)
         return false;
-    if (m_model.escape())
-        return true; // a text, a stroke, the number box, the eyedropper
+    // The tool we put in the user's hand (m_keepTool), nothing changed with it:
+    // Esc does not stop to put it down first (#850, matching CaptureSession).
+    const bool exitTool = !(m_toolArmed && !m_model.modified());
+    if (m_model.escape(exitTool))
+        return true; // a text, a stroke, the number box, the eyedropper, a tool or a selection
     if (m_pinMode) { // as the capture's toolbar going: the pin stays as it was (Enter keeps the changes)
         qInfo().noquote() << u"Editor: Esc closes it, the pin as it was (%1 objects given up)"_s.arg(m_model.itemCount());
         close();
@@ -1437,6 +1481,8 @@ void CaptureEditor::end()
         m_model.commitPending();
         if (m_model.stylesChanged() && m_hooks.stylesChanged)
             m_hooks.stylesChanged(m_model.styles().toJson());
+        if (m_lastToolsChanged && m_hooks.lastToolsChanged)
+            m_hooks.lastToolsChanged(m_lastTools);
         // The pin comes back where it was, with the new picture if 完成 gave one.
         if (m_origin == Origin::Pin && m_pin.alive && m_pin.alive() && m_pin.setShown)
             m_pin.setShown(true);
@@ -1446,7 +1492,11 @@ void CaptureEditor::end()
         if (const OwnerTarget owner = std::exchange(m_owner, {}); owner.closed)
             owner.closed();
         m_sourcePath.clear();
+        m_toolQuiet = true;
         m_model.end();
+        m_toolQuiet = false;
+        m_toolArmed = false;
+        m_lastToolsChanged = false;
         m_open = false;
         m_pressed = m_panning = m_space = false;
         m_hoverImage.reset();

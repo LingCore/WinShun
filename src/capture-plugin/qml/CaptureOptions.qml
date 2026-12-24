@@ -778,8 +778,9 @@ Column {
                     }
                     ToggleRow {
                         key: "captureKeepTool"
-                        title: qsTr("选好区域后直接拿起上次的工具")
-                        description: qsTr("框选完就能接着画，不用先点工具条，用的是上次拿过的标注工具。这时在选区里拖动是画，移动选区请拖它的边框；点工具条最前面的“选择”可以放下工具。")
+                        title: qsTr("框选或编辑时直接拿起上次的工具")
+                        description: qsTr("截图框选完，或在贴图、编辑窗口里打开标注时，直接拿起上次用过的标注工具，不用先点工具条。截图里移动选区请拖边框，点工具条最前面的“选择”可放下工具。")
+                        keywords: qsTr("工具;记忆;记住;上次;标注;贴图;编辑;keep;last;tool;remember;pin;edit").split(";")
                     }
                 }
 

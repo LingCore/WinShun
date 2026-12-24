@@ -15,6 +15,7 @@
 #include <QSize>
 #include <QSizeF>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 #include <QtQml/qqmlregistration.h>
 
@@ -169,6 +170,9 @@ public:
         // What the tools remember ([Capture] AnnotateStyles, JSON).
         std::function<QString()> styles;
         std::function<void(const QString&)> stylesChanged;
+        // The annotation tools last in hand (newest first, [Capture] LastTool, annot::kindName(), #850).
+        std::function<QStringList()> lastTools;
+        std::function<void(const QStringList&)> lastToolsChanged;
         // The window is hidden and its memory let go of.
         std::function<void()> closed;
         // The window's own: shown above the rest with the keyboard; cloaked
@@ -210,6 +214,8 @@ public:
     void setHooks(Hooks hooks);
     void setOcrAvailable(bool available);
     void setLineAvailable(bool available);
+    // Open with the last used annotation tool already in hand ([Capture] KeepTool, #850).
+    void setKeepTool(bool on) { m_keepTool = on; }
     // The window EditWindow.qml made; its size, scale and screen are followed.
     void attach(QQuickWindow* window);
     QQuickWindow* window() const { return m_window; }
@@ -424,6 +430,11 @@ private:
     bool m_choosingSave = false;
     bool m_ocrAvailable = false;
     bool m_lineAvailable = false;
+    bool m_keepTool = false;
+    QStringList m_lastTools; // newest first, annot::kindName()
+    bool m_lastToolsChanged = false;
+    bool m_toolQuiet = false; // ignore our own setTool() when opening / closing
+    bool m_toolArmed = false; // the tool we put in hand on open, untouched so far
     Origin m_origin = Origin::Fresh;
     qint64 m_clipId = 0;
     QString m_sourcePath; // original writable image file path (#427)
