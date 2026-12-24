@@ -103,6 +103,7 @@
 
 #include <functional>
 
+class QQuickItem;
 class QQuickWindow;
 
 namespace ws::captureplugin {
@@ -122,9 +123,12 @@ int runOverlayLatency(const QStringList& args); // how fast the overlay comes, b
 int runStartSearch(const QStringList& args); // the hotkey, and a window of ours, over Start with words in its search box (TaskViewPreview.cpp)
 int runTaskView(const QStringList& args); // the hotkey over Task View, a window of ours brought over it (TaskViewPreview.cpp)
 int runPresenter(const QStringList& args); // the presenter's white and black boards off the screen (PresenterPreview.cpp)
+int runCollage(const QStringList& args); // the 拼图 window off the screen (CollagePreview.cpp)
 void pump(int ms);
 void settle(QQuickWindow* window, int passes = 4);
 void showOffScreen(QQuickWindow* window);
+bool saveGrab(QQuickWindow* window, const QString& path);
+QQuickItem* visualItem(QQuickItem* root, const QString& name);
 int finish(QQuickWindow* window, bool saved);
 // A part of --preview-capture-settings (WinShiftSPreview.cpp): whether what a shortcut's row says of Win+Shift+S is right.
 bool checkWinShiftS(QQuickWindow* window, CaptureSettings& editor, const std::function<void()>& settle,
