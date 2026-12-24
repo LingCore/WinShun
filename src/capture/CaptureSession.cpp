@@ -2648,6 +2648,21 @@ bool CaptureSession::roundsPicture(Action action)
     }
 }
 
+bool CaptureSession::autoSavesPicture(Action action, bool ocrOnly)
+{
+    if (ocrOnly)
+        return false;
+    switch (action) {
+    case Action::Copy:
+    case Action::CopyPin:
+    case Action::Pin:
+    case Action::Hang:
+        return true;
+    default:
+        return false;
+    }
+}
+
 void CaptureSession::setDefaultCornerRadius(int pixels)
 {
     m_defaultCornerRadius = std::clamp(pixels, 0, kMaxCornerRadius);

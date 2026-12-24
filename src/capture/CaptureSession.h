@@ -342,6 +342,10 @@ public:
     // saved, pinned, hung (CopyPin is a copy that also pins). Not what is read,
     // or taken on to record or scroll.
     static bool roundsPicture(Action action);
+    // What auto-save (#853) writes a background copy for: capture outputs that
+    // produce a screenshot without already writing a file (copy, pin, hang).
+    // Never manual saves, OCR-only flows, or actions that leave no picture yet.
+    static bool autoSavesPicture(Action action, bool ocrOnly = false);
     static constexpr int kLongMinimum = 48;
     static constexpr int kSelectionHistoryLimit = 10;
     // The "screen" of a selection over more than one monitor (GitHub #409):

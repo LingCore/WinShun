@@ -808,6 +808,20 @@ void CaptureApp::apply()
         callbacks.saved = [this](const QString& path, const QString& error) {
             notifySaved(path, error, false, error.isEmpty() && shutter());
         };
+        callbacks.autoSaved = [this](const QString& path, const QString& error, const QString& stage) {
+            Q_UNUSED(path);
+            if (error.isEmpty()) {
+                if (m_idleTrim)
+                    m_idleTrim->poke();
+                return;
+            }
+            const QString format = m_settings.options().saveFormat;
+            qWarning().noquote() << u"Screen capture: auto-save failed (stage=%1, format=%2)"_s.arg(stage, format);
+            diagnostics::record(u"capture-auto-save-failed"_s, {{u"stage"_s, stage}, {u"format"_s, format}});
+            notify(tr("截图没能自动保存"),
+                tr("%1。请检查截图设置里的保存文件夹权限或磁盘空间；如仍异常，请在“设置 › 常规 › 诊断日志”导出 WinShun-diagnostics.zip 发给开发者。")
+                    .arg(error));
+        };
         callbacks.ended = [this] {
             m_stallWatch.reset();
             m_idleTrim->poke();
@@ -1006,6 +1020,7 @@ void CaptureApp::apply()
     m_capture->setKeys(o.keys);
     // A save folder chosen: Save goes straight into it, as in 0.16 (#194).
     m_capture->setSaveDirect(!o.saveFolder.isEmpty());
+    m_capture->setAutoSave(o.autoSave);
     const bool pinsOnly = o.pinSource == u"pins"_s;
     m_pinHistory.setLimit(o.pinHistoryCount);
     m_pinHistory.setOrder(capture::pinHistoryOrderFromName(o.pinHistoryOrder));

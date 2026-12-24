@@ -148,25 +148,6 @@ QRect workRect(HMONITOR monitor)
     return QRect(r.left, r.top, r.right - r.left, r.bottom - r.top);
 }
 
-// Windows' "Screenshots" folder (Pictures\Screenshots, or where the user
-// moved it), made when missing.
-QString screenshotsFolder()
-{
-    PWSTR path = nullptr;
-    QString folder;
-    if (SUCCEEDED(::SHGetKnownFolderPath(FOLDERID_Screenshots, KF_FLAG_CREATE, nullptr, &path)))
-        folder = QString::fromWCharArray(path);
-    ::CoTaskMemFree(path);
-    if (folder.isEmpty()) {
-        if (SUCCEEDED(::SHGetKnownFolderPath(FOLDERID_Pictures, KF_FLAG_CREATE, nullptr, &path)))
-            folder = QDir(QString::fromWCharArray(path)).filePath(u"Screenshots"_s);
-        ::CoTaskMemFree(path);
-        if (!folder.isEmpty())
-            QDir().mkpath(folder);
-    }
-    return QDir::toNativeSeparators(folder);
-}
-
 // Which capture this is in the run, for the diagnostics.
 bool g_firstCapture = true;
 QElapsedTimer g_lastCapture; // when the one before ended
@@ -2088,7 +2069,10 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
                 origin = overlay.model->rect().topLeft() + rect.topLeft();
                 dpr = overlay.model->dpr();
                 const auto shot = std::ranges::find(m_shots, overlay.monitor(), &Grabber::Shot::monitor);
-                if (!cornerRadius && (action == CaptureSession::Action::Save || action == CaptureSession::Action::SavePrevious)
+                const bool wantsHdr = action == CaptureSession::Action::Save
+                    || action == CaptureSession::Action::SavePrevious
+                    || (m_autoSave && CaptureSession::autoSavesPicture(action, ocrOnly));
+                if (!cornerRadius && wantsHdr
                     && !isPdfExtension(savePath) && m_historyAt < 0 && shot != m_shots.end() && shot->hdrPixels) {
                     if (HdrPixels region = shot->hdrPixels->copy(rect); !region.isNull())
                         hdr = std::make_shared<HdrPixels>(std::move(region));
@@ -2295,6 +2279,8 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
     case CaptureSession::Action::Record:
         break;
     }
+    if (m_autoSave && CaptureSession::autoSavesPicture(action, ocrOnly))
+        enqueueAutoSave(picture, std::move(hdr));
     if (m_callbacks.captured) {
         m_callbacks.captured(CapturedShot {
             .image = picture,
@@ -2596,6 +2582,8 @@ LongCapture& Capture::longCapture()
             case LongCapture::Output::Copy:
                 if (m_callbacks.copy)
                     m_callbacks.copy(picture, {}, {}, {}); // a long picture is not the previous regular capture
+                if (m_autoSave)
+                    enqueueAutoSave(picture);
                 break;
             case LongCapture::Output::Save:
                 write(picture, {}, m_sourceApp);
@@ -2623,6 +2611,8 @@ LongCapture& Capture::longCapture()
                     pins->pinFitted(picture, origin, origin, true);
                 if (m_callbacks.record)
                     m_callbacks.record(picture, {}, {});
+                if (m_autoSave)
+                    enqueueAutoSave(picture);
                 break;
             }
         };
@@ -2831,6 +2821,27 @@ void Capture::save(const QImage& image, const QString& path, std::shared_ptr<con
         std::move(hdr), m_sourceApp);
 }
 
+void Capture::enqueueAutoSave(const QImage& image, std::shared_ptr<const HdrPixels> hdr)
+{
+    if (image.isNull())
+        return;
+    const QPointer<Capture> self(this);
+    m_autoSaver.enqueue({
+        .image = image,
+        .prefs = m_callbacks.savePrefs ? m_callbacks.savePrefs() : SavePrefs(),
+        .sourceApp = m_sourceApp,
+        .hdr = std::move(hdr),
+        .done = [self](AutoSaveOutcome outcome) {
+            if (!self)
+                return;
+            QMetaObject::invokeMethod(self, [self, outcome = std::move(outcome)] {
+                if (self && self->m_callbacks.autoSaved)
+                    self->m_callbacks.autoSaved(outcome.path, outcome.error, outcome.stage);
+            }, Qt::QueuedConnection);
+        },
+    });
+}
+
 QString chooseScreenshotSavePath(QQuickWindow* owner, SaveFormat defaultFormat, const QString& suggestedBaseName,
     const QString& nameFormat, QSize imageSize, const QString& sourceApp)
 {
@@ -2845,48 +2856,28 @@ void saveImage(std::jthread& thread, QObject* context, const QImage& image, cons
 {
     if (thread.joinable())
         thread.join(); // the last one, done by now
-    const QString folder = path.isEmpty() ? (prefs.folder.isEmpty() ? screenshotsFolder() : prefs.folder) : QString();
-    const SaveFormat format = fittingFormat(prefs.format, image.size());
-    if (path.isEmpty() && format != prefs.format)
-        qInfo() << "Screenshot: too long for the chosen format, saved as PNG:" << image.size();
-    // The HDR file's name: the picture's, .jxr.
-    const auto hdrPath = [](const QString& picture) {
-        const QFileInfo info(picture);
-        return QDir::toNativeSeparators(info.dir().filePath(info.completeBaseName() + u".jxr"_s));
-    };
     // Encoding a whole screen takes a moment: not on the GUI thread.
-    thread = std::jthread([context, done = std::move(done), image, folder, chosen = path, hdr = std::move(hdr),
-                              nameFormat = prefs.nameFormat, format, sourceApp, hdrPath] {
+    thread = std::jthread([context, done = std::move(done), image, chosen = path, hdr = std::move(hdr), prefs, sourceApp] {
         QString path = chosen;
         QString error;
         try {
-            const bool jxrChosen = hdr && !path.isEmpty() && QFileInfo(path).suffix().compare(u"jxr"_s, Qt::CaseInsensitive) == 0;
-            if (jxrChosen) {
-                if (!QFileInfo(path).dir().exists())
-                    error = Capture::tr("无法保存到 %1（目录不存在）").arg(QDir::toNativeSeparators(path));
-                else if (!writeJxr(path, *hdr))
-                    error = Capture::tr("无法保存到 %1").arg(QDir::toNativeSeparators(path));
-            } else if (!path.isEmpty()) { // 另存为… or direct save-back (#427)
-                error = writeImageFile(image, path);
-            } else if (folder.isEmpty()) {
-                error = Capture::tr("找不到“屏幕截图”文件夹");
+            if (path.isEmpty()) {
+                AutoSaveOutcome out = writeScreenshotToFolder(image, prefs, sourceApp, hdr.get());
+                path = std::move(out.path);
+                error = std::move(out.error);
             } else {
-                const QDir dir(folder);
-                if (!dir.exists() && !QDir().mkpath(folder)) {
-                    error = Capture::tr("无法创建文件夹 %1").arg(QDir::toNativeSeparators(folder));
-                } else {
-                    // A name neither file has yet.
-                    path = QDir::toNativeSeparators(dir.filePath(uniqueScreenshotFileName(nameFormat,
-                        {QDateTime::currentDateTime(), image.size(), sourceApp},
-                        [&](const QString& name) {
-                            return QFileInfo::exists(dir.filePath(name)) || (hdr && QFileInfo::exists(hdrPath(dir.filePath(name))));
-                        },
-                        fileExtension(format))));
+                const bool jxrChosen = hdr && QFileInfo(path).suffix().compare(u"jxr"_s, Qt::CaseInsensitive) == 0;
+                if (jxrChosen) {
+                    if (!QFileInfo(path).dir().exists())
+                        error = Capture::tr("无法保存到 %1（目录不存在）").arg(QDir::toNativeSeparators(path));
+                    else if (!writeJxr(path, *hdr))
+                        error = Capture::tr("无法保存到 %1").arg(QDir::toNativeSeparators(path));
+                } else { // 另存为… or direct save-back (#427)
                     error = writeImageFile(image, path);
                 }
+                if (!jxrChosen && hdr && error.isEmpty() && !isPdfExtension(path) && !writeJxr(companionHdrPath(path), *hdr))
+                    error = Capture::tr("截图已保存，但 HDR 图片没能保存到 %1").arg(companionHdrPath(path));
             }
-            if (!jxrChosen && hdr && error.isEmpty() && !isPdfExtension(path) && !writeJxr(hdrPath(path), *hdr))
-                error = Capture::tr("截图已保存，但 HDR 图片没能保存到 %1").arg(hdrPath(path));
         } catch (...) {
             error = Capture::tr("无法保存到 %1").arg(path);
         }

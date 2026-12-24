@@ -1615,6 +1615,18 @@
         <translation>Draw right on the screen or point with the laser pen; W/K switch to a whiteboard or blackboard, Esc lets the mouse use the programs underneath; press it again to finish. When recording or sharing, capture the display or share the entire screen</translation>
     </message>
     <message>
+        <source>自动保存截图</source>
+        <translation>Auto-save screenshots</translation>
+    </message>
+    <message>
+        <source>复制、贴图、挂到晾衣绳或完成长截图时，在后台自动保存一份到下方设置的文件夹，使用下面的格式和命名规则；手动保存不会重复保存。</source>
+        <translation>When copying, pinning, hanging on the clothesline, or finishing a long screenshot, save a copy in the background to the folder below using the chosen format and filename template; manual saves are not duplicated.</translation>
+    </message>
+    <message>
+        <source>自动保存;自动存盘;留底;归档;auto;save;autosave;PixPin</source>
+        <translation>auto;save;autosave;backup;archive;folder;PixPin</translation>
+    </message>
+    <message>
         <source>截图保存文件夹</source>
         <translation>Screenshot folder</translation>
     </message>
@@ -1675,8 +1687,8 @@
         <translation>Screenshot filename format</translation>
     </message>
     <message>
-        <source>自动保存和“另存为”默认使用这个名字，留空恢复默认。点下方标签可插入占位符</source>
-        <translation>Default name for auto-save and Save As; leave blank for the default. Click a tag below to insert a placeholder</translation>
+        <source>直接保存、自动保存和“另存为”默认使用这个名字，留空恢复默认。点下方标签可插入占位符</source>
+        <translation>Default name for direct save, auto-save, and Save As; leave blank for the default. Click a tag below to insert a placeholder</translation>
     </message>
     <message>
         <source>文件名</source>
@@ -2009,8 +2021,8 @@
         <translation>Mouse buttons after a selection</translation>
     </message>
     <message>
-        <source>选好区域后，或鼠标框住窗口时，使用以下动作；还没选区时右键退出截图。标注时右键撤回当前笔画，其他鼠标动作暂停；Esc 可取消选区、重新框选。</source>
-        <translation>These actions apply to a selection, or to the window the pointer frames before one; with nothing selected yet, right-click leaves the capture. While annotating, right-click cancels the current stroke and other mouse actions are paused. Esc clears the selection so you can select again.</translation>
+        <source>选好区域后，或鼠标框住窗口时，使用以下动作；还没选区时右键退出截图。双击左键只在选区内生效（选区外单击用于扩大选区）；中键、侧键和右键在选区外也能触发。标注时右键撤回当前笔画，其他鼠标动作暂停；Esc 可取消选区、重新框选。</source>
+        <translation>These actions apply to a selection, or to the window the pointer frames before one; with nothing selected yet, right-click leaves the capture. Double-clicking left only works inside the selection (a single click outside expands the selection); middle, side, and right buttons also work outside. While annotating, right-click cancels the current stroke and other mouse actions are paused. Esc clears the selection so you can select again.</translation>
     </message>
     <message>
         <source>识别出的文字可直接复制、送到 Win顺 搜索，或用网页搜索列表中的第一个网站查询。</source>
@@ -5150,6 +5162,14 @@ Original video kept at: %2</translation>
     <message>
         <source>截图没能保存</source>
         <translation>Could not save the screenshot</translation>
+    </message>
+    <message>
+        <source>截图没能自动保存</source>
+        <translation>Could not auto-save screenshot</translation>
+    </message>
+    <message>
+        <source>%1。请检查截图设置里的保存文件夹权限或磁盘空间；如仍异常，请在“设置 › 常规 › 诊断日志”导出 WinShun-diagnostics.zip 发给开发者。</source>
+        <translation>%1. Check permissions and free disk space for the screenshot save folder in settings; if the problem persists, export WinShun-diagnostics.zip under Settings › General › Diagnostic logs and send it to the developer.</translation>
     </message>
     <message>
         <source>没能保存到原文件</source>

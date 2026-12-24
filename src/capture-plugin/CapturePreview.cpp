@@ -361,55 +361,64 @@ int runSettings(const QStringList& args)
         && choose("captureOcrBubbleSecondsTabs", "captureOcrBubbleSeconds", {{1, 4}, {2, 0}, {0, 2}},
             [](const CaptureOptions& o) { return QVariant(o.ocrBubbleSeconds); });
     bool choices = checkWinShiftS(window, editor, [&] { settle(window); }, [&](const QString& name) { return saveGrab(window, out.filePath(name)); });
+    const auto iniFile = temporary.filePath(u"capture.ini"_s);
     {
-        // 选区边框粗细 (#823) & 截图默认圆角 (#855), still at the narrowest: scrolled to and pictured.
-        QObject* options = window->findChild<QObject*>(u"captureOptions"_s);
-        QObject* page = window->findChild<QObject*>(u"captureSettingsFlick"_s);
-        const int group = options ? options->property("currentGroup").toInt() : 0;
-        if (options && page) {
+        // 选区边框粗细 (#823), 截图默认圆角 (#855), 自动保存截图 (#853) & 鼠标说明 (#858), still at the narrowest.
+        if (QObject* options = window->findChild<QObject*>(u"captureOptions"_s), *page = window->findChild<QObject*>(u"captureSettingsFlick"_s);
+            options && page) {
+            const int group = options->property("currentGroup").toInt();
             options->setProperty("currentGroup", 2);
             settle(window);
             for (const auto [name, file] : std::array {std::pair {u"captureLineWeightTabs"_s, u"line-weight.png"_s},
-                     std::pair {u"captureCornerRadiusTabs"_s, u"corner-radius.png"_s}}) {
-                if (QQuickItem* tabs = visualItem(window->contentItem(), name)) {
-                    page->setProperty("contentY", page->property("contentY").toReal() + tabs->mapToScene(QPointF()).y() - 320);
+                     std::pair {u"captureCornerRadiusTabs"_s, u"corner-radius.png"_s},
+                     std::pair {u"captureAutoSaveRow"_s, u"auto-save.png"_s}}) {
+                if (QQuickItem* item = visualItem(window->contentItem(), name)) {
+                    page->setProperty("contentY", page->property("contentY").toReal() + item->mapToScene(QPointF()).y() - 320);
                     settle(window);
                     saveGrab(window, out.filePath(file));
                 }
             }
             page->setProperty("contentY", 0);
+            options->setProperty("currentGroup", 3);
+            settle(window);
+            saveGrab(window, out.filePath(u"mouse-options.png"_s));
             options->setProperty("currentGroup", group);
         }
         window->resize(560, 640);
         settle(window);
     }
-    choices = choices
+    QObject* autoRow = window->findChild<QObject*>(u"captureAutoSaveRow"_s);
+    QObject* autoSw = autoRow ? autoRow->findChild<QObject*>(u"toggleRowSwitch"_s) : nullptr;
+    bool autoSaveOk = autoSw && !editor.captureAutoSave() && !autoSw->property("checked").toBool();
+    for (const bool next : {true, false}) {
+        if (autoSw) {
+            QMetaObject::invokeMethod(autoSw, "toggled", Q_ARG(bool, next));
+            settle(window);
+            autoSaveOk = autoSaveOk && editor.captureAutoSave() == next && autoSw->property("checked").toBool() == next
+                && CaptureOptions::load(iniFile).autoSave == next;
+        }
+    }
+    say(u"captureAutoSaveRow: %1"_s.arg(autoSaveOk ? u"ok"_s : u"WRONG"_s));
+    choices = choices && autoSaveOk
         && choose("captureLineWeightTabs", "captureLineWeight", {{2, u"thick"_s}, {0, u"thin"_s}}, [](const CaptureOptions& o) { return QVariant(o.lineWeight); })
         && choose("captureCornerRadiusTabs", "captureCornerRadius", {{2, 12}, {0, 0}}, [](const CaptureOptions& o) { return QVariant(o.cornerRadius); })
         && choose("captureDelayTabs", "captureDelay", {{0, 3}, {1, 5}}, [](const CaptureOptions& o) { return QVariant(o.delay); })
         && choose("captureHistoryTabs", "captureHistoryCount", {{2, 30}, {1, 10}}, [](const CaptureOptions& o) { return QVariant(o.historyCount); })
         && choose("captureSaveFormatTabs", "captureSaveFormat", {{1, u"jpg"_s}, {0, u"png"_s}}, [](const CaptureOptions& o) { return QVariant(o.saveFormat); })
         && choose("capturePinClickTabs", "capturePinDoubleClick", {{2, u"collapse"_s}, {0, u"reset"_s}}, [](const CaptureOptions& o) { return QVariant(o.pinDoubleClick); });
-    // 录屏保存文件夹: the default one named until a folder is chosen; a chosen
-    // one reaches the isolated file (the recording panel reads it there) and the row.
-    if (QObject* row = window->findChild<QObject*>(u"captureRecordingFolderRow"_s)) {
-        const QString chosen = QDir::toNativeSeparators(temporary.filePath(u"录屏"_s));
-        bool folder = editor.captureRecordingFolder().isEmpty() && !capture::Recorder::defaultFolder().isEmpty()
-            && row->property("description").toString() == capture::Recorder::defaultFolder();
-        editor.setCaptureRecordingFolder(chosen);
+    // 录屏保存文件夹: default named until chosen; chosen reaches the isolated file and the row.
+    QObject* recRow = window->findChild<QObject*>(u"captureRecordingFolderRow"_s);
+    const QString recChosen = QDir::toNativeSeparators(temporary.filePath(u"录屏"_s));
+    bool folder = recRow && editor.captureRecordingFolder().isEmpty() && !capture::Recorder::defaultFolder().isEmpty()
+        && recRow->property("description").toString() == capture::Recorder::defaultFolder();
+    for (const QString& target : {recChosen, QString()}) {
+        editor.setCaptureRecordingFolder(target);
         settle(window);
-        folder = folder && CaptureOptions::load(temporary.filePath(u"capture.ini"_s)).recordingFolder == chosen
-            && row->property("description").toString() == chosen;
-        editor.setCaptureRecordingFolder({});
-        settle(window);
-        folder = folder && CaptureOptions::load(temporary.filePath(u"capture.ini"_s)).recordingFolder.isEmpty()
-            && row->property("description").toString() == capture::Recorder::defaultFolder();
-        say(u"captureRecordingFolderRow: %1"_s.arg(folder ? u"ok"_s : u"WRONG"_s));
-        choices = choices && folder;
-    } else {
-        say(u"captureRecordingFolderRow: not found"_s);
-        choices = false;
+        const QString shown = target.isEmpty() ? capture::Recorder::defaultFolder() : target;
+        folder = folder && CaptureOptions::load(iniFile).recordingFolder == target && recRow && recRow->property("description").toString() == shown;
     }
+    say(u"captureRecordingFolderRow: %1"_s.arg(folder ? u"ok"_s : u"WRONG"_s));
+    choices = choices && folder;
     // The 工具条 tab (#57, #579): the toolbar's two rows, its buttons to be
     // switched by a click and put elsewhere by a drag. Real presses on the
     // window: 重做 clicked off and on, 复制 dragged to the front of its row,

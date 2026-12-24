@@ -847,6 +847,13 @@ Column {
                             onActivated: (index) => card.editor.captureCornerRadius = values[index]
                         }
                     }
+                    ToggleRow { // GitHub #853: automatically save screenshots on copy/pin/hang/long
+                        objectName: "captureAutoSaveRow"
+                        key: "captureAutoSave"
+                        title: qsTr("自动保存截图")
+                        description: qsTr("复制、贴图、挂到晾衣绳或完成长截图时，在后台自动保存一份到下方设置的文件夹，使用下面的格式和命名规则；手动保存不会重复保存。")
+                        keywords: qsTr("自动保存;自动存盘;留底;归档;auto;save;autosave;PixPin").split(";")
+                    }
                     SettingRow {
                         title: qsTr("截图保存文件夹")
                         description: card.editor.captureSaveFolder.length > 0 ? card.editor.captureSaveFolder : qsTr("系统的“屏幕截图”文件夹")
@@ -891,7 +898,7 @@ Column {
                         id: saveNameRow
                         objectName: "captureSaveNameRow"
                         title: qsTr("截图文件命名格式")
-                        description: qsTr("自动保存和“另存为”默认使用这个名字，留空恢复默认。点下方标签可插入占位符")
+                        description: qsTr("直接保存、自动保存和“另存为”默认使用这个名字，留空恢复默认。点下方标签可插入占位符")
                         keywords: [qsTr("文件名"), qsTr("命名"), qsTr("模板"), qsTr("正则"), "WinShun_{yyyyMMdd}_{HHmmss}"]
 
                         InputBox {
@@ -1190,7 +1197,7 @@ Column {
                     width: parent.width
                     title: qsTr("框选后的鼠标操作")
                     glyph: "" // Mouse
-                    note: qsTr("选好区域后，或鼠标框住窗口时，使用以下动作；还没选区时右键退出截图。标注时右键撤回当前笔画，其他鼠标动作暂停；Esc 可取消选区、重新框选。")
+                    note: qsTr("选好区域后，或鼠标框住窗口时，使用以下动作；还没选区时右键退出截图。双击左键只在选区内生效（选区外单击用于扩大选区）；中键、侧键和右键在选区外也能触发。标注时右键撤回当前笔画，其他鼠标动作暂停；Esc 可取消选区、重新框选。")
                           + "\n" + qsTr("识别出的文字可直接复制、送到 Win顺 搜索，或用网页搜索列表中的第一个网站查询。")
 
                     Repeater {

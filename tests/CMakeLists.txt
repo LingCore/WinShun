@@ -422,6 +422,8 @@ winshun_test(tst_capturesettings
 # without windows.
 winshun_test(tst_capture SOURCES capture/CaptureSession.cpp capture/AnnotationModel.cpp LIBRARIES wscapture Qt6::Qml)
 # Qt6::Qml only for QML_ELEMENT's macros: no QML imports to look for.
+# Automatic screenshot saving (#853): action matrix, off-GUI queue and error stages.
+winshun_test(tst_captureautosave SOURCES capture/CaptureSession.cpp capture/AnnotationModel.cpp LIBRARIES wscapture Qt6::Qml)
 
 # HDR scRGB -> sRGB tone mapping parity & speed, and warm HDR Grabber trimming.
 winshun_test(tst_hdr LIBRARIES wscapture pdh)

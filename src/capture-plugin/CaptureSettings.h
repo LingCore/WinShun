@@ -123,6 +123,9 @@ struct CaptureOptions {
     QString pinGroups;
     QString activePinGroup;
     QString saveFolder;
+    // Automatically save a background copy into saveFolder when copying, pinning,
+    // hanging on the clothesline, or finishing a long screenshot (#853).
+    bool autoSave = false;
     // Custom screenshot filename stem template (#778); empty uses WinShun_{yyyyMMdd}_{HHmmss}.
     QString saveNameFormat;
     // What 保存 writes and 另存为 stands at: png, jpg or webp.
@@ -246,6 +249,7 @@ class CaptureSettings : public QObject {
     Q_PROPERTY(QVariantList capturePinGroups READ capturePinGroups NOTIFY changed FINAL)
     Q_PROPERTY(bool capturePinGroupsShowAll READ capturePinGroupsShowAll NOTIFY changed FINAL)
     Q_PROPERTY(QString captureSaveFolder READ captureSaveFolder WRITE setCaptureSaveFolder NOTIFY changed FINAL)
+    Q_PROPERTY(bool captureAutoSave READ captureAutoSave WRITE setCaptureAutoSave NOTIFY changed FINAL)
     Q_PROPERTY(QString captureSaveNameFormat READ captureSaveNameFormat WRITE setCaptureSaveNameFormat NOTIFY changed FINAL)
     Q_PROPERTY(QString captureSaveFormat READ captureSaveFormat WRITE setCaptureSaveFormat NOTIFY changed FINAL)
     // The recordings' folder (the recording panel's 保存到 as well); empty is the default one.
@@ -420,6 +424,8 @@ public:
     Q_INVOKABLE QString suggestedPinGroupName() const;
     QString captureSaveFolder() const { return m_options.saveFolder; }
     void setCaptureSaveFolder(const QString& v) { change(m_options.saveFolder, v.trimmed()); }
+    bool captureAutoSave() const { return m_options.autoSave; }
+    void setCaptureAutoSave(bool v) { change(m_options.autoSave, v); }
     QString captureSaveNameFormat() const { return m_options.saveNameFormat; }
     void setCaptureSaveNameFormat(const QString& v) { change(m_options.saveNameFormat, v.trimmed().left(160)); }
     QString captureSaveFormat() const { return m_options.saveFormat; }

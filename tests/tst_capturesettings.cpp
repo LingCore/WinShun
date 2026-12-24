@@ -1595,6 +1595,30 @@ private slots:
         }
         QCOMPARE(CaptureOptions::load(file).cornerRadius, 0);
     }
+
+    // GitHub #853: automatic screenshot saving defaults to off and persists cleanly.
+    void autoSavePersists()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(u"capture.ini"_s);
+        QCOMPARE(CaptureOptions::load(file).autoSave, false);
+
+        ws::captureplugin::CaptureSettings settings(file);
+        QCOMPARE(settings.captureAutoSave(), false);
+        QSignalSpy changed(&settings, &ws::captureplugin::CaptureSettings::changed);
+        settings.setCaptureAutoSave(true);
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(settings.captureAutoSave(), true);
+        QCOMPARE(CaptureOptions::load(file).autoSave, true);
+
+        settings.setCaptureAutoSave(true); // no-op: no extra signal
+        QCOMPARE(changed.count(), 1);
+
+        settings.setCaptureAutoSave(false);
+        QCOMPARE(changed.count(), 2);
+        QCOMPARE(CaptureOptions::load(file).autoSave, false);
+    }
 };
 
 QTEST_GUILESS_MAIN(CaptureSettingsTest)
