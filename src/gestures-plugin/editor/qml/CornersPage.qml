@@ -156,7 +156,7 @@ Column {
 
         SettingRow { // GitHub #651
             title: qsTr("角落停留多久才触发")
-            description: qsTr("鼠标推到角落后要停留这么久才做事，防止手滑碰到（默认 0.15 秒）")
+            tip: qsTr("鼠标推到角落停留满该时间才触发，防止误触（默认 0.15 秒）")
 
             Row {
                 spacing: 6

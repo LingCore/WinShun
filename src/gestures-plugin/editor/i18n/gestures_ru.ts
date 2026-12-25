@@ -202,8 +202,8 @@
         <translation>Задержка срабатывания в углу</translation>
     </message>
     <message>
-        <source>鼠标推到角落后要停留这么久才做事，防止手滑碰到（默认 0.15 秒）</source>
-        <translation>Как долго указатель должен оставаться в углу, чтобы избежать случайного запуска (по умолчанию 0,15 с)</translation>
+        <source>鼠标推到角落停留满该时间才触发，防止误触（默认 0.15 秒）</source>
+        <translation>Курсор должен оставаться в углу указанное время для срабатывания (по умолчанию 0,15 с)</translation>
     </message>
     <message>
         <source>%1 秒</source>
@@ -261,20 +261,12 @@
 <context>
     <name>GeneralPage</name>
     <message>
-        <source>暂停后划词工具条也会关闭。在 Win顺 里输入“手势”可暂停或恢复</source>
-        <translation>Пауза отключает и панель выделения. Для паузы или возобновления введите «gestures» в WinShun.</translation>
-    </message>
-    <message>
         <source>手势</source>
         <translation>Жесты</translation>
     </message>
     <message>
         <source>触发手势的鼠标按键</source>
         <translation>Кнопки мыша для вызова жестов</translation>
-    </message>
-    <message>
-        <source>可同时启用多个按键（至少保留一个）；左键仅作为组合手势的第二个按键，不影响正常点击和拖拽</source>
-        <translation>Можно выбрать несколько кнопок. Оставьте хотя бы одну. Левая кнопка используется только второй в комбинации и не мешает обычным щелчкам и перетаскиванию.</translation>
     </message>
     <message>
         <source>右键</source>
@@ -297,28 +289,12 @@
         <translation>Рисовать траекторию</translation>
     </message>
     <message>
-        <source>画的时候显示鼠标走过的线，屏幕边上的小标记也归它</source>
-        <translation>Показывает линию, по которой идёт указатель; также метку у края экрана</translation>
-    </message>
-    <message>
         <source>显示文字提示</source>
         <translation>Показывать текстовые подсказки</translation>
     </message>
     <message>
-        <source>画的时候说明松手会做什么；做完后“已复制”这类小提示也归它</source>
-        <translation>Пишет, что произойдёт при отпускании кнопки; также мелкие заметки вроде «Скопировано»</translation>
-    </message>
-    <message>
         <source>全屏的程序里也用手势</source>
         <translation>Жесты в полноэкранных программах тоже</translation>
-    </message>
-    <message>
-        <source>关着时，游戏、放幻灯片、全屏看视频时鼠标按键和平常一样，角落和屏幕边也不触发</source>
-        <translation>Выключено: в играх, слайд-шоу и полноэкранных видео кнопки мыши работают как обычно, а углы и края экрана не вызывают действий</translation>
-    </message>
-    <message>
-        <source>暂停后鼠标按键、角落和屏幕边都和平常一样；在 Win顺 里输入“手势”也能暂停和恢复</source>
-        <translation>Пока пауза: кнопки мыши, углы и края экрана работают как обычно; в WinShun введите «жесты», чтобы приостановить или возобновить</translation>
     </message>
     <message>
         <source>暂停鼠标手势</source>
@@ -329,10 +305,6 @@
         <translation>Шаг яркости</translation>
     </message>
     <message>
-        <source>每次“亮度加”或“亮度减”调整的百分比（1%–25%），滚轮也可微调</source>
-        <translation>Процент изменения при каждом действии «Увеличить яркость» или «Уменьшить яркость» (1%–25%); прокрутку можно использовать для тонкой настройки</translation>
-    </message>
-    <message>
         <source>减小亮度步长</source>
         <translation>Уменьшить шаг яркости</translation>
     </message>
@@ -341,16 +313,16 @@
         <translation>Увеличить шаг яркости</translation>
     </message>
     <message>
+        <source>暂停后划词工具条也会关闭；在 Win顺 中搜“手势”可切换</source>
+        <translation>Также отключает панель выделения; переключить можно поиском «жесты» в WinShun</translation>
+    </message>
+    <message>
         <source>不用手势的程序</source>
         <translation>Программы без жестов</translation>
     </message>
     <message>
         <source>这些程序里不用手势</source>
         <translation>Жестов нет в этих программах</translation>
-    </message>
-    <message>
-        <source>这些程序里鼠标按键和平常一样，角落和屏幕边也不触发（想让角落和屏幕边照常用，打开下一项）。在要排除的程序里，用手势、角落或快捷键做“这个程序里不用手势”，也能直接加进来</source>
-        <translation>В этих программах кнопки мыши работают как обычно. Углы и края экрана отключены, если не включён следующий параметр. Чтобы добавить программу, выполните в ней действие «Отключить жесты в этой программе».</translation>
     </message>
     <message>
         <source>添加程序</source>
@@ -365,24 +337,12 @@
         <translation>Разрешить углы и края в исключённых программах</translation>
     </message>
     <message>
-        <source>开着时，上面的程序只是鼠标按键不触发手势，推到角落、在屏幕边蹭或滚滚轮照常做事。比如 Photoshop 里右键留给它自己，贴着屏幕边调音量仍然可以</source>
-        <translation>Отключает только жесты кнопками мыши. Углы, движения и прокрутка у края экрана работают. Например, в Photoshop правая кнопка вызывает меню, а колесо у края регулирует громкость.</translation>
-    </message>
-    <message>
         <source>恢复</source>
         <translation>Восстановить</translation>
     </message>
     <message>
         <source>恢复默认手势</source>
         <translation>Восстановить стандартные жесты</translation>
-    </message>
-    <message>
-        <source>所有手势、角落、屏幕边和滚轮都会改回刚装好时的样子，你加的会被清掉。确定吗？</source>
-        <translation>Все жесты, углы, края и колесо вернутся к состоянию при установке; удалятся ваши добавленные жесты. Вы уверены?</translation>
-    </message>
-    <message>
-        <source>把所有手势、角落、屏幕边和滚轮改回刚装好时的样子</source>
-        <translation>Вернуть все жесты, углы, края и колесо к состоянию при установке</translation>
     </message>
     <message>
         <source>恢复默认…</source>
@@ -401,16 +361,8 @@
         <translation>Перемещение окна сочетанием с мышью</translation>
     </message>
     <message>
-        <source>当前：%1。按住组合键拖动，指针下的窗口跟着走（最大化的先还原）；只点一下不拖仍按原样放行，拖动中按 Esc 取消。与带修饰键的手势冲突时以此功能优先，需要避开的软件可加进下面的排除名单</source>
-        <translation>Сейчас: %1. Зажмите и потяните, чтобы переместить окно под указателем (развёрнутое сначала восстановится); щелчок без перетаскивания проходит как обычно, Esc отменяет. Имеет приоритет над жестами с клавишами-модификаторами; исключения можно добавить ниже</translation>
-    </message>
-    <message>
         <source>按住组合键拖动调整窗口大小</source>
         <translation>Изменение размера окна сочетанием с мышью</translation>
-    </message>
-    <message>
-        <source>当前：%1。按窗口九宫格分区缩放（四角拖对角、四边拖单边、中间拖右下角），最大化或固定大小的窗口不动；只点一下不拖仍按原样放行，拖动中按 Esc 恢复原大小</source>
-        <translation>Сейчас: %1. Изменение размера по сетке 3×3 (углы тянут две стороны, края — одну, центр — правый нижний угол); развёрнутые и окна фиксированного размера не меняются, щелчок проходит как обычно, Esc возвращает размер</translation>
     </message>
     <message>
         <source>修饰键</source>
@@ -447,16 +399,60 @@
         <source>与另一项窗口操作相同的按键已禁用</source>
         <translation>Кнопка, уже занятая другим действием с окном, недоступна</translation>
     </message>
+    <message>
+        <source>可多选（至少保留一个）</source>
+        <translation>Можно выбрать несколько (минимум один)</translation>
+    </message>
+    <message>
+        <source>左键仅作为组合手势的第二个按键，不影响正常点击和拖拽</source>
+        <translation>Левая кнопка используется только как вторая в комбинации и не мешает обычным кликам и перетаскиванию</translation>
+    </message>
+    <message>
+        <source>绘制手势时显示鼠标轨迹与屏幕边缘标记</source>
+        <translation>Показывает след мыши при рисовании и отметки у краёв экрана</translation>
+    </message>
+    <message>
+        <source>绘制时显示动作提示，以及执行后的“已复制”等小提示</source>
+        <translation>Показывает название действия при рисовании и короткие уведомления вроде «Скопировано»</translation>
+    </message>
+    <message>
+        <source>关闭时，全屏游戏、幻灯片或视频里不触发手势、角落和屏幕边</source>
+        <translation>При выключении жесты, углы и края не срабатывают в полноэкранных играх, презентациях и видео</translation>
+    </message>
+    <message>
+        <source>当前：%1</source>
+        <translation>Сейчас: %1</translation>
+    </message>
+    <message>
+        <source>按住组合键拖动指针下方的窗口（最大化窗口会先还原），按 Esc 取消；只点一下仍原样放行。与修饰键手势冲突时以此项优先，可在下方排除名单避开特定软件</source>
+        <translation>Удерживайте сочетание и перетаскивайте окно под курсором (развёрнутое сначала восстановится; Esc отменяет; обычный клик проходит). Имеет приоритет над жестами с модификаторами; исключения задаются ниже</translation>
+    </message>
+    <message>
+        <source>按窗口九宫格分区缩放，按 Esc 恢复原大小；最大化或固定大小的窗口不动，只点一下仍原样放行</source>
+        <translation>Меняет размер по сетке 3×3 (Esc возвращает размер); не трогает развёрнутые и фиксированные окна, обычный клик проходит</translation>
+    </message>
+    <message>
+        <source>每次“亮度加/减”的百分比（1%–25%），滚轮也可微调</source>
+        <translation>Процент за шаг «Яркость +/-» (1%–25%); колёсико меняет с шагом 1%</translation>
+    </message>
+    <message>
+        <source>排除程序内默认同时停用角落和屏幕边（可由下方开关放行）；也可在目标程序中通过“这个程序里不用手势”动作快速加入</source>
+        <translation>По умолчанию также отключает углы и края в исключённых программах (можно разрешить ниже); добавить программу можно и действием «Отключить жесты в этой программе»</translation>
+    </message>
+    <message>
+        <source>例如在 Photoshop 中把右键留给软件本身，贴着屏幕边滚轮调音量仍照常生效</source>
+        <translation>Например, оставить ПКМ для Photoshop, но продолжать регулировать громкость колёсиком у края экрана</translation>
+    </message>
+    <message>
+        <source>将清除所有自定义手势、角落、屏幕边和滚轮规则，确定吗？</source>
+        <translation>Все пользовательские жесты, углы, края и правила колеса будут удалены. Продолжить?</translation>
+    </message>
 </context>
 <context>
     <name>GestureList</name>
     <message>
         <source>仅使用划词工具条</source>
         <translation>Только панель выделения</translation>
-    </message>
-    <message>
-        <source>开启后自动打开工具条，停用画手势、角落、屏幕边、滚轮和插件快捷键。原有规则会保留</source>
-        <translation>Включает панель и отключает жесты, действия в углах, у краёв экрана, колёсиком и сочетания клавиш плагина. Правила сохраняются.</translation>
     </message>
     <message>
         <source>划词工具条</source>
@@ -467,8 +463,12 @@
         <translation>Панель появляется после выделения текста</translation>
     </message>
     <message>
-        <source>拖选或双击一段文字，旁边弹出一排按钮，点一下就用这段字，浏览器里也能用。点别处或按任意键收起</source>
-        <translation>Перетащите или дважды кликните по фрагменту текста — рядом появится ряд кнопок. Нажмите кнопку, чтобы использовать этот фрагмент. Работает и в браузерах. Нажмите в любом другом месте или любую клавишу, чтобы свернуть</translation>
+        <source>拖选或双击文字后弹出快捷操作条（含浏览器），点击别处或按任意键收起</source>
+        <translation>Показывает панель действий после выделения или двойного клика по тексту (включая браузеры); клик в стороне или любая клавиша скрывает её</translation>
+    </message>
+    <message>
+        <source>停用画手势、角落、屏幕边、滚轮和快捷键，原规则保留</source>
+        <translation>Отключает жесты, углы, края, колесо и клавиши, сохраняя настроенные правила</translation>
     </message>
     <message>
         <source>添加按钮</source>
@@ -928,6 +928,14 @@
         <translation>Перестать назначать жесты только для этой программы</translation>
     </message>
     <message>
+        <source>共用下方手势，单个程序里设的同名手势优先</source>
+        <translation>Программы группы используют жесты ниже; правила для отдельной программы приоритетнее</translation>
+    </message>
+    <message>
+        <source>下方同名手势会覆盖分组；设成“什么都不做”可单独关掉</source>
+        <translation>Совпадающие жесты ниже перекрывают групповые; выберите «Ничего не делать» для отключения жеста группы</translation>
+    </message>
+    <message>
         <source>还没有程序</source>
         <translation>Программ еще нет</translation>
     </message>
@@ -948,10 +956,6 @@
         <translation>Программы в группе</translation>
     </message>
     <message>
-        <source>里面的程序共用下面的手势；单个程序里设了同一个手势时，以单个程序为准</source>
-        <translation>Программы группы делят жесты ниже; правило отдельной программы имеет приоритет над группой</translation>
-    </message>
-    <message>
         <source>还没有程序，点右上角添加</source>
         <translation>Программ нет — нажмите «Добавить»</translation>
     </message>
@@ -962,10 +966,6 @@
     <message>
         <source>同时使用以下分组的手势</source>
         <translation>Также использует жесты групп</translation>
-    </message>
-    <message>
-        <source>这里设的相同手势会优先覆盖分组；设成“什么都不做”可在这个程序里单独关掉分组手势</source>
-        <translation>Заданные здесь жесты перекрывают группу; выберите «Ничего не делать», чтобы отключить жест группы здесь</translation>
     </message>
     <message>
         <source>程序或分组里的手势</source>

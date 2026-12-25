@@ -2493,9 +2493,8 @@ Window {
 
                 SettingRow {
                     title: qsTr("自动检查更新")
-                    tip: qsTr("检查 Win顺 更新访问 lcstp.com，只发送 Windows 版本和安装方式；检查插件更新从 GitHub 或镜像下载插件库列表。")
+                    tip: qsTr("启动后每 10 分钟检查一次，在托盘和搜索框底部提示。检查 Win顺 更新访问 lcstp.com，只发送 Windows 版本和安装方式；检查插件更新从 GitHub 或镜像下载插件库列表。")
                     keywords: qsTr("自动更新;升级;新版本;提醒;update").split(";")
-                    description: qsTr("启动后和每隔 10 分钟检查 Win顺 新版本，在托盘和搜索框底部提示")
                     unlocks: [updateNotifyRow]
 
                     ToggleSwitch {
@@ -2511,8 +2510,8 @@ Window {
                     shown: window.editor.autoUpdate
                     title: qsTr("有新版本时弹出通知")
                     keywords: qsTr("通知;弹窗;提醒;频繁;打扰;更新;新版本;notification;update").split(";")
-                    description: qsTr("打开后最多 3 天弹一次；关着时只在托盘图标和搜索框底部提示")
-                    tip: qsTr("重要更新不受这个开关限制，照样弹出通知")
+                    description: qsTr("最多 3 天弹一次")
+                    tip: qsTr("关着时只在托盘图标和搜索框底部提示；重要更新不受这个开关限制，照样弹出通知")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -2527,7 +2526,7 @@ Window {
                     objectName: "pluginAutoUpdateRow"
                     title: qsTr("自动更新插件")
                     keywords: qsTr("自动更新;升级;新版本;插件;update;plugin").split(";")
-                    description: qsTr("不要新权限的插件更新自动装上，Win顺 更新时一起更新；正在用的插件，等你离开电脑时再换")
+                    tip: qsTr("不要新权限的插件更新自动装上，Win顺 更新时一起更新；正在用的插件，等你离开电脑时再换")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -2540,7 +2539,7 @@ Window {
                     title: qsTr("发送匿名统计")
                     tip: qsTr("每天最多一次，只发送电脑标识的单向哈希（不能还原）、版本号和 Windows 版本。")
                     keywords: qsTr("统计;用户数;隐私;联网;usage;statistics;privacy;telemetry").split(";")
-                    description: qsTr("每天最多一次告诉 lcstp.com 这台电脑在用 Win顺，用来统计用户数")
+                    description: qsTr("向 lcstp.com 上报匿名活跃计数，仅用于统计用户数")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -2558,8 +2557,7 @@ Window {
 
                 SettingRow {
                     title: qsTr("开机时自动启动")
-                    keywords: qsTr("自启;开机启动;启动;autostart;startup").split(";")
-                    description: qsTr("登录 Windows 后在后台运行")
+                    keywords: qsTr("自启;开机启动;启动;后台;登录;autostart;startup").split(";")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -2580,7 +2578,8 @@ Window {
                     objectName: "backupExportRow"
                     title: qsTr("导出设置")
                     keywords: qsTr("备份;导出;迁移;换电脑;ZIP;backup;export;transfer").split(";")
-                    description: qsTr("导出一份 ZIP，带到新电脑后从备份恢复；不用开启自动备份。插件的密码和密钥要设了备份密码才会一起带上。")
+                    description: qsTr("导出一份 ZIP 备份，便于迁移到新电脑")
+                    tip: qsTr("不用开启自动备份。插件的密码和密钥要设了备份密码才会一起带上。")
                     bodyShown: window.backup.busy || window.backup.problem.length > 0 || window.backup.message.length > 0
 
                     FlatButton {
@@ -2612,7 +2611,7 @@ Window {
                     tip: qsTr("选同步盘里的文件夹（OneDrive、坚果云等），备份会跟着同步到云上；要直连 WebDAV 或 GitHub 私有仓库，请用下方的“云备份”插件。")
                     keywords: qsTr("备份;同步;云;WebDAV;坚果云;OneDrive;网盘;导出;backup;sync").split(";")
                     unlocks: [backupKeepRow]
-                    description: !on ? qsTr("设置有变化时自动备份到你选的文件夹")
+                    description: !on ? ""
                                : (window.backup.busy ? qsTr("正在备份…")
                                   : window.backup.problem.length > 0 ? qsTr("没有备份成功：%1").arg(window.backup.problem)
                                   : !isNaN(window.backup.last.getTime()) ? qsTr("上次备份：%1").arg(window.sinceText(window.backup.last))
@@ -2650,7 +2649,7 @@ Window {
                     sub: true
                     shown: backupRow.on
                     title: qsTr("保留几份")
-                    description: qsTr("每台电脑各留最新的几份，多出来的在下次备份时删掉。一小时内改了好几次，只留这一小时的第一份和最后一份")
+                    tip: qsTr("每台电脑各留最新的几份，多出来的在下次备份时删掉。一小时内改了好几次，只留这一小时的第一份和最后一份")
                     keywords: qsTr("备份;份数;数量;保留;backup;keep;copies").split(";")
 
                     ScopeTabs {
@@ -2665,10 +2664,10 @@ Window {
                     objectName: "cloudBackupRow"
                     title: qsTr("云备份（WebDAV / GitHub）")
                     keywords: qsTr("云备份;WebDAV;坚果云;Nextcloud;NAS;alist;GitHub;云端;备份;同步;cloud;backup;sync").split(";")
-                    description: !window.backup.cloud.installed ? qsTr("安装官方“云备份”插件，可将设置和收藏自动备份并同步到 WebDAV（坚果云、NAS 等）或 GitHub 私有仓库")
-                               : !window.backup.cloud.enabled ? qsTr("“云备份”插件未开启：在插件卡片上打开并填好 WebDAV 或 GitHub 私有仓库地址即可使用")
-                               : window.backup.cloud.ready ? qsTr("已配置 WebDAV / GitHub：在“云备份”插件卡片上可查看状态、立即备份或修改地址")
-                               : qsTr("已安装“云备份”插件：填上 WebDAV（坚果云、NAS 等）或 GitHub 私有仓库地址即可使用")
+                    description: !window.backup.cloud.installed ? qsTr("安装官方“云备份”插件，支持 WebDAV 与 GitHub 私有仓库")
+                               : !window.backup.cloud.enabled ? qsTr("插件未开启，在插件卡片上启用并配置")
+                               : window.backup.cloud.ready ? qsTr("已配置，在插件卡片上查看状态或立即备份")
+                               : qsTr("已安装，填写 WebDAV 或 GitHub 仓库地址后生效")
                     FlatButton {
                         dpr: window.dpr
                         objectName: "cloudBackupButton"
@@ -2686,7 +2685,7 @@ Window {
                     keywords: qsTr("同步;多台电脑;公司电脑;家里;换电脑;云;WebDAV;GitHub;坚果云;云备份;sync;cloud").split(";")
                     description: {
                         if (!window.editor.settingsSync)
-                            return qsTr("几台电脑的收藏和设置保持一致，改一台，另一台几分钟内跟着变；可用同步盘文件夹，或通过上方“云备份”插件走 WebDAV / GitHub")
+                            return qsTr("通过同步盘文件夹或“云备份”插件同步多台电脑的设置")
                         if ((sync.problem ?? "").length > 0)
                             return qsTr("没有同步成功：%1").arg(sync.problem)
                         if (!sync.place)
@@ -2718,9 +2717,7 @@ Window {
                     shown: window.editor.settingsSync
                     title: qsTr("收藏也同步")
                     keywords: qsTr("收藏夹独立;两台电脑收藏不一样;favorites sync").split(";")
-                    description: window.editor.settingsSyncFavorites
-                        ? qsTr("几台电脑的收藏和分组保持一致：这台删掉一项，别的电脑上也删掉")
-                        : qsTr("这台电脑的收藏和分组自己管：不发给别的电脑，也不收它们的")
+                    tip: qsTr("开启后几台电脑的收藏和分组保持一致，删改会同步；关闭则各自管理，不互发也不接收")
 
                     ToggleSwitch {
                         objectName: "settingsSyncFavoritesSwitch"
@@ -2758,7 +2755,7 @@ Window {
 
                     title: qsTr("恢复设置")
                     keywords: qsTr("恢复;还原;导入;换电脑;restore;import").split(";")
-                    description: qsTr("选一份 ZIP 备份，再选恢复哪些内容；现在的设置先存到本机数据文件夹的 backups 里，然后 Win顺 重启。")
+                    description: qsTr("从 ZIP 备份恢复所选内容；当前设置会先自动备份，随后重启")
 
                     FlatButton {
                         dpr: window.dpr
@@ -2892,8 +2889,9 @@ Window {
                     title: qsTr("备份插件的密码和密钥")
                     keywords: qsTr("备份密码;加密;API 密钥;令牌;password;key;token;secret;encrypt").split(";")
                     description: window.backup.sealing
-                                 ? qsTr("插件里填的密码和 API 密钥用备份密码加密后放进每份备份，恢复时输入这个密码就能带回。忘了密码，其余内容照样能恢复")
-                                 : qsTr("插件里填的密码和 API 密钥默认不进备份。设一个备份密码，它们就加密后一起备份，换电脑时不用重填")
+                                 ? qsTr("已开启：密码和 API 密钥加密随备份保存")
+                                 : qsTr("默认不备份；设置备份密码后将加密一并备份")
+                    tip: qsTr("恢复时需输入此密码；忘了密码，其余内容照样能恢复")
                     bodyShown: problem.length > 0
 
                     FlatButton {
@@ -3010,8 +3008,7 @@ Window {
 
                     title: qsTr("网络代理")
                     keywords: qsTr("代理;翻墙;梯子;科学上网;Clash;v2ray;GitHub;连不上;超时;插件库;更新;网络;proxy;vpn;timeout").split(";")
-                    tip: qsTr("“跟随系统”用 Windows 设置里的代理（包括自动检测和 PAC 脚本）；用代理软件时，打开它的“系统代理”就行，或者手动填地址")
-                    description: qsTr("插件库、检查更新等联网都走这里，一般选“跟随系统”就行")
+                    tip: qsTr("插件库、检查更新等联网都走这里。“跟随系统”用 Windows 设置里的代理（包括自动检测和 PAC 脚本）；用代理软件时打开“系统代理”，或手动填地址")
                     bodyShown: manual
 
                     ScopeTabs {
@@ -3080,11 +3077,11 @@ Window {
                     readonly property bool moving: window.editor.indexMoveProgress >= 0
 
                     title: qsTr("索引位置")
-                    keywords: qsTr("移动索引;磁盘空间;C盘;D盘;index").split(";")
+                    keywords: qsTr("移动索引;磁盘空间;C盘;D盘;文件索引;内容索引;index").split(";")
                     description: (window.editor.indexSize.length > 0
-                                  ? qsTr("文件索引和内容索引，共 %1；可以移到其他内置硬盘").arg(window.editor.indexSize)
-                                  : qsTr("文件索引和内容索引；可以移到其他内置硬盘"))
-                                 + "\n" + window.editor.indexFolder
+                                  ? qsTr("文件与内容索引，共 %1").arg(window.editor.indexSize) + "\n"
+                                  : "")
+                                 + window.editor.indexFolder
                     bodyShown: moving || window.editor.indexFolderProblem.length > 0 || window.editor.indexFolderNote.length > 0
 
                     FlatButton {
@@ -3174,8 +3171,7 @@ Window {
                     title: qsTr("诊断日志")
                     keywords: qsTr("诊断;日志;索引慢;排查;反馈;显示;字体;错字;乱码;截图;光标;指针;卡顿;diagnostics;log;capture;cursor").split(";")
                     tip: qsTr("导出后会打开文件夹，把 WinShun-diagnostics.zip 发给开发者即可。包含索引耗时和错误、截图的耗时和卡顿、鼠标指针设置、界面显示和字体的状态，可能含文件路径；不含设置、剪贴板或文档正文。界面显示不对时先导出再重启，重启后就查不到了。诊断记录最多 3 MB，过期自动清理；诊断包只保留一份")
-                    description: qsTr("导出一个压缩包发给开发者，用来查问题")
-                                 + (window.editor.diagnosticsStatus.length > 0 ? "\n" + window.editor.diagnosticsStatus : "")
+                    description: window.editor.diagnosticsStatus
 
                     FlatButton {
                         dpr: window.dpr
@@ -3221,8 +3217,7 @@ Window {
 
                 SettingRow {
                     title: qsTr("恢复默认设置")
-                    keywords: qsTr("重置;默认;reset").split(";")
-                    description: qsTr("所有设置回到刚安装时的样子")
+                    keywords: qsTr("重置;默认;初始;reset").split(";")
 
                     FlatButton {
                         dpr: window.dpr
@@ -3281,7 +3276,6 @@ Window {
                     title: qsTr("双击 Ctrl、Alt 或 Shift 打开")
                     keywords: qsTr("双击;连按;呼出;唤出;double ctrl;double alt;double shift").split(";")
                     unlocks: [doubleTapActionRow, doubleCtrlKeyRow, gamesRow, fullScreenRow, doubleCtrlAppsRow]
-                    description: qsTr("连按两下 %1，执行下方选择的动作").arg(window.tapKey)
                     tip: window.tapKey === "Shift"
                          ? qsTr("输入法用 Shift 切换中英文时，双击会切换两次并回到原状态。管理员或部分输入法窗口中需要 Win顺 服务支持")
                          : qsTr("管理员或部分输入法窗口中需要 Win顺 服务支持")
@@ -3318,7 +3312,7 @@ Window {
                     sub: true
                     shown: window.editor.doubleCtrl
                     title: qsTr("双击后做什么")
-                    description: qsTr("每个双击键只执行一个动作。列表只显示支持此功能的已启用插件；原组合键仍可使用")
+                    tip: qsTr("每个双击键只执行一个动作。列表只显示支持此功能的已启用插件；原组合键仍可使用")
                     keywords: qsTr("剪贴板;截图;插件;双击;动作;clipboard;plugin;double tap").split(";")
 
                     ChoiceBox {
@@ -3354,7 +3348,7 @@ Window {
                     shown: window.editor.doubleCtrl
                     title: qsTr("用哪个 %1").arg(window.tapKey)
                     keywords: qsTr("左 Ctrl;右 Ctrl;左 Alt;右 Alt;左 Shift;右 Shift;左边;右边;冲突;PowerToys;查找鼠标;left ctrl;right ctrl;left alt;right alt;left shift;right shift").split(";").concat("Pulse")
-                    description: qsTr("同一个 %1 连按两下才算。和别的软件撞了时，可以只用一边").arg(window.tapKey)
+                    tip: qsTr("同一个 %1 连按两下才算；与别的软件冲突时可只用一边").arg(window.tapKey)
                     bodyShown: window.editor.doubleCtrlClash.length > 0 || window.editor.pulseCtrlClash
 
                     ScopeTabs {
@@ -3410,9 +3404,8 @@ Window {
                     sub: true
                     shown: window.anyDoubleTap
                     title: qsTr("玩游戏时不响应双击 %1").arg(window.tapKeys)
-                    keywords: qsTr("游戏;蹲下;误触;game").split(";")
-                    description: window.tapKeys.indexOf("Ctrl") < 0 ? qsTr("游戏全屏或藏起鼠标时不打开，免得误触")
-                                                                    : qsTr("游戏全屏或藏起鼠标时不打开，免得蹲下时误触")
+                    keywords: qsTr("游戏;蹲下;误触;全屏;game").split(";")
+                    tip: qsTr("游戏全屏或隐藏鼠标指针时不响应，避免误触")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -3427,7 +3420,6 @@ Window {
                     shown: window.anyDoubleTap
                     title: qsTr("任何程序全屏时都不响应双击 %1").arg(window.tapKeys)
                     keywords: qsTr("全屏;视频;幻灯片;误触;fullscreen").split(";")
-                    description: qsTr("看视频、放幻灯片时也不打开")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -3443,7 +3435,6 @@ Window {
                     title: qsTr("在这些程序里不响应双击 %1").arg(window.tapKeys)
                     keywords: qsTr("排除;程序;游戏;exe").split(";")
                     values: window.editor.doubleCtrlExcludedApps
-                    description: qsTr("没被认出来的游戏，可以加在这里")
 
                     body: [
                         Flow {
@@ -3494,9 +3485,9 @@ Window {
                 SettingRow {
                     id: hotkeyRow
                     title: qsTr("快捷键")
-                    keywords: qsTr("热键;组合键;hotkey;shortcut").split(";")
+                    keywords: qsTr("热键;组合键;搜索框;hotkey;shortcut").split(";")
                     values: [window.editor.hotkey]
-                    description: qsTr("另设一个组合键打开搜索框，例如 Alt+Space")
+                    description: qsTr("打开搜索框的组合键，例如 Alt+Space")
 
                     FlatButton {
                         dpr: window.dpr
@@ -3524,7 +3515,6 @@ Window {
                 SettingRow {
                     id: panelHotkeyRow
                     title: qsTr("直接打开搜索面板")
-                    description: qsTr("一个组合键打开完整搜索面板并聚焦搜索框，例如 Ctrl+Alt+F")
                     keywords: qsTr("完整窗口;面板;全局;热键;快捷键;full search;panel;hotkey").split(";")
                     values: [window.editor.panelHotkey]
                     FlatButton {
@@ -3553,7 +3543,6 @@ Window {
                 SettingRow {
                     id: settingsHotkeyRow
                     title: qsTr("打开设置")
-                    description: qsTr("一个组合键打开 Win顺 设置，再次按下可关闭，例如 Alt+X")
                     keywords: qsTr("设置;偏好;全局;热键;快捷键;settings;preferences;hotkey").split(";")
                     values: [window.editor.settingsHotkey]
                     FlatButton {
@@ -3586,10 +3575,10 @@ Window {
                     title: qsTr("截图的快捷键")
                     keywords: qsTr("截图;截屏;快捷键;热键;F1;PrtScn;PixPin;Snipaste;screenshot").split(";")
                     values: window.editor.screenshotHotkeys
-                    description: !window.editor.screenshotInstalled ? qsTr("截图是可选插件：在“插件”的插件库里安装，再录一个快捷键，例如 F1")
-                               : !window.editor.screenshotHistory ? qsTr("截图插件还没打开：在“插件”的截图卡片上打开，再录一个快捷键，例如 F1")
-                               : window.editor.screenshotHotkeys.length > 0 ? qsTr("现在是 %1，在“插件”的截图卡片上改；贴图等其他快捷键也在那里").arg(window.editor.screenshotHotkeys.join(" / "))
-                               : qsTr("还没设，在“插件”的截图卡片上录一个，例如 F1；贴图等其他快捷键也在那里")
+                    description: !window.editor.screenshotInstalled ? qsTr("需先在插件库安装“截图”插件")
+                               : !window.editor.screenshotHistory ? qsTr("截图插件未开启，请先在插件页启用")
+                               : window.editor.screenshotHotkeys.length > 0 ? qsTr("当前为 %1，在插件卡片中修改").arg(window.editor.screenshotHotkeys.join(" / "))
+                               : qsTr("未设置，在插件卡片中录制")
 
                     FlatButton {
                         dpr: window.dpr
@@ -3602,8 +3591,7 @@ Window {
                 SettingRow {
                     title: qsTr("再次按下快捷键时")
                     keywords: qsTr("再次;两次;再按;搜索面板;展开;Ctrl+E;面板;关闭;panel;again;expand").split(";")
-                    description: qsTr("搜索框已打开时再按一次呼出键的动作")
-                    tip: qsTr("包括自己设的组合键，或双击 Ctrl、Alt、Shift：可直接关闭，或展开为搜索面板并保留已输入的字；面板里再按一次才关闭")
+                    tip: qsTr("搜索框已打开时再按一次呼出键（组合键或双击修饰键）：可直接关闭，或展开为搜索面板并保留已输入的字；面板里再按一次才关闭")
 
                     ScopeTabs {
                         labels: [qsTr("关闭 Win顺"), qsTr("展开为搜索面板")]
@@ -3762,7 +3750,6 @@ Window {
                 SettingRow {
                     title: qsTr("主题")
                     keywords: qsTr("跟随系统;浅色;深色;暗色;暗黑;夜间;黑色;白色;dark;light").split(";")
-                    description: qsTr("“跟随系统”时随 Windows 的浅色、深色模式切换")
 
                     body: Row {
                         id: themeCards
@@ -3797,7 +3784,6 @@ Window {
                 SettingRow {
                     title: qsTr("界面风格")
                     keywords: qsTr("风格;外观;样式;皮肤;精修原生;品牌色彩;轻拟物;拟物;质感;液态玻璃;玻璃;Fluent;Liquid Glass;style;skin;look").split(";")
-                    description: qsTr("所有窗口的样子；浅色、深色仍按上面的主题")
 
                     body: Flow {
                         id: styleCards
@@ -3869,16 +3855,17 @@ Window {
                     unlocks: [glassTransparencyRow, glassClarityRow]
                     keywords: qsTr("云母;Mica;毛玻璃;亚克力;半透明;壁纸;transparency").split(";")
                     description: !Theme.backdropCapable
-                                 ? qsTr("当前界面风格的窗口不透明；可切换到精修原生、品牌色彩或液态玻璃")
+                                 ? qsTr("当前界面风格不支持透明；可切换为精修原生、品牌色彩或液态玻璃")
                                  : !SystemTheme.backdropAvailable
-                                 ? qsTr("需要把“常规”里的界面绘制方式设为“显卡加速”")
+                                 ? qsTr("需将“常规 › 界面绘制方式”设为“显卡加速”")
                                  : !SystemTheme.materials
-                                 ? qsTr("要先打开 Windows 设置里的“透明效果”")
+                                 ? qsTr("需先开启 Windows 设置里的“透明效果”")
                                  : SystemTheme.energySaver // #690
-                                 ? qsTr("节能模式开着，Windows 可能暂时不画透明效果，关掉节能模式后恢复")
-                                 : Theme.style === "liquid"
-                                 ? qsTr("使用系统亚克力模糊窗口背后的内容；关闭后保留实色玻璃质感")
-                                 : qsTr("窗口背景透出桌面壁纸的颜色（云母效果）")
+                                 ? qsTr("节能模式下 Windows 可能暂时不显示透明效果")
+                                 : ""
+                    tip: Theme.style === "liquid"
+                         ? qsTr("使用系统亚克力模糊窗口背后的内容；关闭后保留实色玻璃质感")
+                         : qsTr("窗口背景透出桌面壁纸的颜色（云母效果）")
 
                     FlatButton {
                         objectName: "appearanceRendererButton"
@@ -3910,7 +3897,6 @@ Window {
                     sub: true
                     shown: SystemTheme.backdropSystem && window.editor.uiStyle === "liquid" && window.editor.transparency === "on"
                     title: qsTr("透明程度")
-                    description: qsTr("越高越通透，搜索栏、状态栏和结果一起变")
                     keywords: qsTr("透明度;通透;玻璃;搜索栏;状态栏;顶栏;底栏;白色;opacity;transparency;glass").split(";")
                     SettingSlider {
                         objectName: "glassTransparencyControl"
@@ -3928,7 +3914,6 @@ Window {
                     sub: true
                     shown: glassTransparencyRow.shown
                     title: qsTr("卡片清晰度")
-                    description: qsTr("越高，卡片的底色越实，更容易阅读")
                     keywords: qsTr("清晰度;卡片;玻璃;clarity;surface;glass").split(";")
                     SettingSlider {
                         objectName: "glassClarityControl"
@@ -3944,8 +3929,8 @@ Window {
                     title: qsTr("圆角", "appearance setting")
                     keywords: qsTr("圆角;直角;方角;尖角;Win10;Windows 10;win10风格;经典;corner;rounded;square").split(";")
                     description: SystemTheme.nativeWindowBorder
-                        ? qsTr("直角时窗口、菜单、按钮和输入框都不带圆角，和 Windows 10 一样")
-                        : qsTr("只影响按钮、输入框和卡片；Windows 10 上窗口和菜单外框固定为直角")
+                        ? ""
+                        : qsTr("仅影响按钮、输入框和卡片；Windows 10 外框固定为直角")
 
                     ScopeTabs {
                         readonly property var corners: ["round", "square"]
@@ -3960,9 +3945,8 @@ Window {
                     // 浅 is a rounded window's lighter shadow: a square one has none at all.
                     readonly property bool light: SystemTheme.nativeWindowBorder && window.editor.corners === "round"
                     title: qsTr("搜索框阴影")
-                    description: light ? qsTr("“浅”阴影更小更淡；“无”不显示阴影，搜索框随之变成直角")
-                                       : qsTr("“无”时搜索框周围不显示阴影")
-                    tip: light ? qsTr("Windows 只给带阴影的窗口画圆角。搜索面板和其他窗口照常有阴影") : qsTr("搜索面板和其他窗口照常有阴影")
+                    description: light ? qsTr("“无”会使搜索框变为直角") : ""
+                    tip: light ? qsTr("“浅”阴影更淡；Windows 只给带阴影的窗口画圆角。搜索面板和其他窗口照常有阴影") : qsTr("搜索面板和其他窗口照常有阴影")
                     keywords: qsTr("阴影;投影;影子;黑边;发黑;搜索框;搜索窗口;shadow;drop shadow").split(";")
 
                     ScopeTabs {
@@ -3989,7 +3973,7 @@ Window {
                     keywords: qsTr("字体;雅黑;普惠体;清晰;font;typeface;YaHei").split(";")
                     values: [window.editor.uiFont]
                     description: window.editor.uiFontAvailable
-                        ? qsTr("可在列表里查找名称，示例即时预览；重启后应用")
+                        ? qsTr("修改后重启生效")
                         : qsTr("此电脑未安装“%1”，暂用默认字体").arg(window.editor.uiFont)
                     FontPicker {
                         frame: window.frame
@@ -4026,7 +4010,8 @@ Window {
                     id: uiSizeRow
                     title: qsTr("界面大小")
                     keywords: qsTr("缩放;大小;字号;字体大小;行高;密集;紧凑;宽松;一行;小字;Ctrl++;Ctrl+-;Ctrl+0;scale;size;zoom;font;dense;compact").split(";")
-                    description: qsTr("搜索框、搜索面板、设置窗口、剪贴板和对话框旁搜索框的文字与行高；也可按 Ctrl++ / Ctrl+- / Ctrl+0 快速切换。密集是每条结果一行的小字")
+                    description: qsTr("也可按 Ctrl++ / Ctrl+- / Ctrl+0 快捷切换")
+                    tip: qsTr("作用于搜索框、搜索面板、设置、剪贴板和对话框搜索框；“密集”是每条结果一行的小字")
 
                     ScopeTabs {
                         readonly property var sizes: ["dense", "compact", "standard", "roomy"]
@@ -4075,7 +4060,7 @@ Window {
                 SettingRow {
                     title: qsTr("搜索框显示行数")
                     keywords: qsTr("行数;高度;加高;变高;结果数;条数;显示更多;rows;height;results").split(";")
-                    description: qsTr("结果超过这个行数时滚动查看，可填 4–20 行，默认 8 行；屏幕下方放不下时自动减少")
+                    description: qsTr("可填 4–20 行，默认 8 行")
 
                     InputBox {
                         objectName: "maxRowsInput"
@@ -4097,8 +4082,8 @@ Window {
 
                 SettingRow { // GitHub #401
                     title: qsTr("记住辅助窗口大小")
-                    description: qsTr("设置、截图设置和图片文字搜索窗口按你上次拖出的大小打开，上次最大化的仍然最大化。关掉后每次启动都用默认大小，已记住的大小会清除")
-                    tip: qsTr("双击这些窗口的边框，随时恢复默认大小；搜索框默认以小窗、面板或全屏打开，请在“结果列表 › 操作习惯 › 默认打开形态”里选择")
+                    description: qsTr("设置、截图设置和图片文字搜索窗口按上次大小打开")
+                    tip: qsTr("包含最大化状态；关掉后清除已记住的大小。双击边框可随时恢复默认；搜索框的打开形态请在“结果列表 › 操作习惯 › 默认打开形态”里选择")
                     keywords: qsTr("记住;记住窗口大小;窗口大小;尺寸;大小;最大化;默认大小;设置窗口;搜索面板;remember;window size;size;maximize").split(";")
                     ToggleSwitch {
                         objectName: "rememberWindowSizeToggle"
@@ -4138,8 +4123,7 @@ Window {
 
                 SettingRow { // GitHub #365, #377
                     title: qsTr("弹出动画")
-                    description: qsTr("搜索框和剪贴板打开时轻轻滑入并淡入，关闭时淡出。关掉后立即出现、立即消失")
-                    tip: qsTr("Windows 设置里关掉了“动画效果”时，始终没有动画")
+                    tip: qsTr("搜索框和剪贴板打开时滑入淡入，关闭时淡出。Windows 关掉“动画效果”时始终无动画")
                     keywords: qsTr("动画;动效;淡入;淡出;弹出;升起;过渡;拖沓;立即显示;animation;motion;fade").split(";")
                     ToggleSwitch {
                         objectName: "openAnimationToggle"
@@ -4153,8 +4137,7 @@ Window {
                 SettingRow { // GitHub #368, #440
                     id: hoverTipsRow
                     title: qsTr("悬停提示")
-                    description: qsTr("鼠标停在按钮、图标或文件夹菜单上时弹出说明；开启后可在下方按类别细分")
-                    tip: qsTr("关掉后，设置里带“i”的说明照常显示；名字太长被截断时，停在上面仍会显示完整名字")
+                    tip: qsTr("鼠标停在按钮、图标或文件夹菜单上时弹出说明。关掉后，设置里的“i”说明和截断名称的完整提示仍照常显示")
                     keywords: qsTr("悬停;提示;气泡;工具提示;说明;遮挡;tooltip;hover;tip").split(";")
                     unlocks: [hoverTipKindsRow]
                     ToggleSwitch {
@@ -4172,7 +4155,7 @@ Window {
                     shown: window.editor.hoverTips
                     stackControl: true
                     title: qsTr("显示哪些悬停提示")
-                    description: qsTr("至少保留一项；未勾选的不再弹出。截断的完整名称和设置里的“i”说明不受影响")
+                    description: qsTr("至少保留一项")
                     keywords: qsTr("悬停;提示;分类;界面;按钮;类型条;结果行;操作;剪贴板;文件夹菜单;路径;tooltip;hover;actions;paths").split(";")
 
                     ScopeTabs {
@@ -4197,7 +4180,8 @@ Window {
 
                 SettingRow { // with what the box looks like, where it is looked for (GitHub #185)
                     title: qsTr("纯净搜索模式")
-                    description: qsTr("搜索框空着时只保留输入栏，输入后恢复结果和范围标签；右上角的搜索历史和展开按钮一直隐藏，快捷键照常可用。完整搜索窗口、文件夹内搜索和任务栏搜索不受影响")
+                    description: qsTr("空框时只保留输入栏，隐藏历史和展开按钮")
+                    tip: qsTr("输入后恢复结果和范围标签，快捷键照常可用。完整搜索窗口、文件夹内搜索和任务栏搜索不受影响")
                     keywords: qsTr("纯净;极简;空白;底栏;最近;收藏;pure;minimal").split(";")
                     ToggleSwitch {
                         objectName: "pureSearchToggle"
@@ -4210,7 +4194,6 @@ Window {
 
                 SettingRow { // GitHub #321
                     title: qsTr("搜索面板空着时列出全部文件")
-                    description: qsTr("关掉后，搜索面板里没输入文字、也没选筛选条件时不列任何文件，输入后才显示结果")
                     keywords: qsTr("面板;完整搜索窗口;空白;默认;全部文件;不显示结果;panel;empty;everything").split(";")
                     ToggleSwitch {
                         objectName: "panelListsAllToggle"
@@ -4224,8 +4207,8 @@ Window {
                 SettingRow { // GitHub #185, #244
                     title: qsTr("范围标签")
                     keywords: qsTr("范围;全部;文件;内容;标签;合并;三合一;按钮;极简;scope;tabs").split(";")
-                    description: qsTr("搜索框右边的“全部 / 文件 / 内容”：拆分成几个标签，或合并成一个按钮，点一下切到下一个")
-                    tip: qsTr("两种样式下 Tab / Shift+Tab 都能切换；展开的搜索面板始终拆分显示")
+                    description: qsTr("搜索框右边的“全部 / 文件 / 内容”样式")
+                    tip: qsTr("合并后点击按钮循环切换；两种样式下 Tab / Shift+Tab 都能切换，展开的搜索面板始终拆分显示")
 
                     ScopeTabs {
                         objectName: "scopeButtonChoice"
@@ -4245,7 +4228,7 @@ Window {
                 SettingRow {
                     title: qsTr("任务栏图标")
                     keywords: qsTr("托盘;通知区域;单色;黑白;彩色;图标;tray;icon").split(";")
-                    description: qsTr("通知区域和任务栏搜索框里的图标。单色随任务栏的浅色、深色变成黑或白，和系统图标一致")
+                    tip: qsTr("通知区域和任务栏搜索框里的图标。单色随任务栏浅色、深色自动适配")
 
                     ScopeTabs {
                         labels: [qsTr("彩色"), qsTr("单色")]
@@ -4257,7 +4240,6 @@ Window {
                 SettingRow {
                     title: qsTr("语言")
                     keywords: qsTr("中文;英文;简体;language").split(";").concat(["俄文", "俄语", "Russian", "Русский"])
-                    description: qsTr("跟随 Windows 显示语言，暂不支持的语言使用英文")
 
                     ScopeTabs { // each language in its own words
                         labels: [qsTr("跟随系统"), "简体中文", "English", "Русский"]
@@ -4364,8 +4346,8 @@ Window {
                     keywords: qsTr("文件夹;添加文件夹;手动输入;环境变量;工作文件夹;桌面;文档;下载;立即核对;folders").split(";")
                     values: window.editor.folders.map(folder => folder.path)
                     description: window.editor.foldersInEffect
-                                 ? qsTr("只有这些文件夹里的文件能搜到；可手动输入（支持 %USERPROFILE% 等环境变量）或拖入文件夹")
-                                 : qsTr("普通文件夹已包含在整盘索引中；mklink 创建的链接文件夹可在这里额外添加，管理员和索引服务模式也能用。")
+                                 ? qsTr("仅搜索这些文件夹；支持拖入和 %USERPROFILE% 等环境变量")
+                                 : qsTr("普通文件夹已含在整盘索引中；可在此额外添加 mklink 目录链接")
 
                     FlatButton {
                         dpr: window.dpr
@@ -4488,8 +4470,8 @@ Window {
                     id: followIndexedLinksRow
                     shown: !window.editor.foldersInEffect
                     title: qsTr("自动收录指向已索引磁盘的目录链接")
-                    description: qsTr("默认只按真实位置收录，不重复显示别名路径；指向未索引磁盘或共享的链接仍会自动收录。需要个别别名路径时，在上方“索引的文件夹”单独添加即可")
-                    tip: qsTr("打开后，mklink 等创建的目录联接和符号链接会同时按链接路径收录（不含系统隐藏链接、循环链接和 node_modules 等工具目录）；不额外占用目标目录句柄")
+                    description: qsTr("默认仅按真实位置收录，不重复显示别名路径")
+                    tip: qsTr("指向未索引磁盘或共享的链接始终自动收录；个别别名路径也可在上方单独添加。打开后，mklink 等创建的目录联接和符号链接会同时按链接路径收录（不含系统隐藏链接、循环链接和 node_modules 等工具目录），不额外占用目标目录句柄")
                     keywords: qsTr("链接;联接;目录链接;符号链接;别名;重复;mklink;junction;symlink;reparse").split(";")
 
                     ToggleSwitch {
@@ -4510,7 +4492,7 @@ Window {
                     shown: window.editor.foldersInEffect || window.editor.folders.some(folder => folder.linked)
                     title: qsTr("定时核对")
                     keywords: qsTr("核对;重新扫描;每天;每小时;定时;verify;rescan").split(";")
-                    description: qsTr("把选中的文件夹重新走一遍，补上没跟上的改动；到时间后等你离开电脑一会儿再核对")
+                    tip: qsTr("把选中的文件夹重新走一遍，补上没跟上的改动；到时间后等你离开电脑一会儿再核对")
                     bodyShown: folderVerifyRow.hours.indexOf(window.editor.folderVerifyHours) < 0
 
                     ScopeTabs {
@@ -4539,7 +4521,7 @@ Window {
                     objectName: "searchOwnDataRow"
                     title: qsTr("也搜索 Win顺 自己的数据文件夹")
                     keywords: qsTr("数据目录;data;日志;剪贴板;设置文件").split(";")
-                    description: qsTr("剪贴板图片、日志、设置和索引都在里面。打开后按名称能搜到，排在后面；不按内容搜，什么都没输入时的列表里也不出现")
+                    description: qsTr("含日志、设置与剪贴板图片，仅按名称搜索且排在后面")
 
                     ToggleSwitch {
                         objectName: "searchOwnDataSwitch"
@@ -4564,8 +4546,8 @@ Window {
                     values: window.editor.excludedPaths
                     // GitHub #351: indexed all the same for the programs asking over the Everything interface.
                     description: window.editor.everythingCompat
-                        ? qsTr("这些文件夹里的内容都不出现在结果里，支持 %TEMP% 等环境变量。“让其他软件把 Win顺 当作 Everything 搜索”开着时仍建索引，其他软件照样查得到（如 Total Commander 的文件夹大小）")
-                        : qsTr("这些文件夹里的内容都不出现在结果里，支持手动输入和 %TEMP% 等环境变量")
+                        ? qsTr("不出现在 Win顺 结果中，仍建索引供外部 Everything 接口查询")
+                        : qsTr("支持手动输入及 %TEMP% 等环境变量")
 
                     FlatButton {
                         dpr: window.dpr
@@ -4727,7 +4709,7 @@ Window {
                     title: qsTr("跳过的文件夹名称")
                     keywords: qsTr("排除;忽略;文件夹名;exclude").split(";")
                     values: window.editor.excludedNames
-                    description: qsTr("任何位置的同名文件夹都跳过，例如 node_modules")
+                    description: qsTr("任意位置的同名文件夹都会跳过")
 
                     body: [
                         Flow {
@@ -4778,7 +4760,6 @@ Window {
                     title: qsTr("跳过的文件类型")
                     keywords: qsTr("排除;忽略;扩展名;后缀;格式;exclude").split(";")
                     values: window.editor.excludedTypes
-                    description: qsTr("这些扩展名的文件不出现在搜索结果里，例如 wbk、bak")
 
                     body: [
                         Flow {
@@ -4822,7 +4803,7 @@ Window {
                     title: qsTr("跳过的文件名")
                     keywords: qsTr("排除;忽略;文件名;通配符;临时文件;~$;exclude").split(";")
                     values: window.editor.excludedFileNames
-                    description: qsTr("这些名字的文件不出现在结果里，* 代表任意几个字，例如 ~$*（Office、WPS 临时文件）")
+                    description: qsTr("支持 * 通配符，例如 ~$*")
 
                     body: [
                         Flow {
@@ -4876,8 +4857,8 @@ Window {
                     stackControl: width - 52 - driveScopeTabs.implicitWidth < 240
                     keywords: qsTr("磁盘;硬盘;盘符;选择磁盘;索引范围;drive;disk;volume").split(";")
                     description: window.editor.allDrives
-                                 ? qsTr("自动索引所有符合条件的本机磁盘")
-                                 : qsTr("只索引勾选的磁盘；取消勾选后，该盘的文件会从结果中移除。新接入的磁盘需要手动勾选。")
+                                 ? ""
+                                 : qsTr("仅索引勾选的磁盘，新接入的磁盘需手动勾选")
                     bodyShown: !window.editor.allDrives
                     ScopeTabs {
                         id: driveScopeTabs
@@ -4935,7 +4916,6 @@ Window {
                 SettingRow {
                     title: qsTr("包括 U 盘和移动硬盘")
                     keywords: qsTr("U盘;移动硬盘;外接;USB;removable").split(";")
-                    description: qsTr("默认只搜索电脑自带的硬盘")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -5240,14 +5220,14 @@ Window {
                 page: window.scopePage
                 tab: 3
                 width: parent.width
-                note: qsTr("默认只收录文件名和文件夹名；打开“搜索文件内容”的，会在电脑空闲时读取文件内容。服务器离线或 WSL 停止时，收录过的照样能搜到；恢复后自动更新。")
+                note: qsTr("默认仅收录文件名；开启“搜索文件内容”后在空闲时读取正文。离线时已有记录照常可搜。")
 
                 SettingRow {
                     id: networkScanRow
                     objectName: "networkScanRow"
                     title: qsTr("全局自动扫描时段")
                     keywords: qsTr("网络;共享;扫描;时段;时间;全局;计划;定时;夜间;自动;network;share;schedule;window;global").split(";")
-                    description: qsTr("统一限制所有网络与 WSL 位置的自动扫描时段；时段外暂停后台核对与内容读取，已有结果照常可搜，下方各位置也可单独覆盖")
+                    description: qsTr("时段外暂停后台核对与内容读取，各位置可单独覆盖")
                     bodyShown: window.editor.networkScanScheduled || window.editor.customShareScheduleCount > 0
 
                     ToggleSwitch {
@@ -5353,7 +5333,7 @@ Window {
                     title: qsTr("网络与 WSL 文件夹")
                     keywords: qsTr("网络;共享;局域网;内网;NAS;服务器;SMB;映射;网络驱动器;WSL;Linux;Ubuntu;子系统;WebDAV;内容;全文;搜索文件内容;扫描;时段;时间;层数;深度;network;share;content;schedule;depth").split(";")
                     values: window.editor.shares.map(share => share.path + " " + share.name)
-                    description: qsTr("添加整台服务器（如 %1）、共享文件夹或 WSL 目录，和本机文件一起搜索").arg("\\\\192.168.1.10")
+                    description: qsTr("添加服务器（如 %1）、共享文件夹或 WSL 目录").arg("\\\\192.168.1.10")
 
                     // The shares of the server typed ("\\192.168.1.10"), once asked for.
                     property string listedServer
@@ -5606,7 +5586,7 @@ Window {
                     // The rows below while it is off (while it is on, 建立内容索引 brings up its own).
                     unlocks: window.editor.contentSearch ? []
                              : [contentFoldersRow, documentsRow, extensionsRow, lowPriorityRow, contentIndexRow, idleIndexRow]
-                    description: qsTr("关掉后搜索框里不再有“内容”，“全部”只按名字找；Win顺 不读取文件里的文字，内容索引也会清空")
+                    description: qsTr("关闭后不再读取文件内容，并清空内容索引")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -5625,7 +5605,7 @@ Window {
                     title: qsTr("本地内容搜索范围")
                     keywords: qsTr("目录;文件夹;全文;索引范围;folders").split(";")
                     values: window.editor.contentFolders
-                    description: qsTr("添加文件夹后，只在列出的本地文件夹及其子文件夹中搜索正文和建立内容索引。留空时，沿用文件名搜索的本地范围")
+                    description: qsTr("留空时沿用文件名搜索的本地范围")
                     bodyShown: window.editor.contentFolders.length > 0 || problem.length > 0
 
                     FlatButton {
@@ -5662,7 +5642,7 @@ Window {
                     title: qsTr("搜索文档")
                     keywords: qsTr("Word;Excel;PowerPoint;PPT;PDF;WPS;RTF;epub;电子书;docx;xlsx").split(";")
                     unlocks: sizeRows.count > 3 ? [sizeRows.itemAt(3)] : []
-                    description: qsTr("Word、Excel、PowerPoint、PDF、WPS、RTF 和 epub，图片里的文字除外")
+                    description: qsTr("Word、Excel、PPT、PDF、WPS、RTF 和 epub（不含图片内文字）")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -5678,7 +5658,6 @@ Window {
                     title: qsTr("搜索这些类型的文本文件")
                     keywords: qsTr("扩展名;后缀;文件类型;txt;md;extension").split(";")
                     values: window.editor.contentExtensions
-                    description: qsTr("按扩展名列出；Word、PDF 等文档由“搜索文档”负责")
 
                     body: [
                         Flow {
@@ -5745,7 +5724,7 @@ Window {
                     title: qsTr("建立内容索引")
                     keywords: qsTr("索引;加速;暂停;继续;发热;index;pause").split(";")
                     unlocks: [idleIndexRow]
-                    description: qsTr("在后台记下文件里的文字，搜索快得多，约占一两百 MB。关掉会清空索引；建立时可以暂停，之后接着读")
+                    description: qsTr("后台建立索引可大幅提速，约占一两百 MB；关闭会清空索引")
                     bodyShown: window.editor.contentIndex && window.editor.contentIndexStatus.length > 0
 
                     ToggleSwitch {
@@ -5778,7 +5757,7 @@ Window {
                     shown: window.editor.contentSearch && window.editor.contentIndex
                     title: qsTr("只在电脑空闲时建立索引")
                     keywords: qsTr("空闲;闲时;发热;风扇;笔记本;卡顿;idle").split(";")
-                    description: qsTr("大批文件留到几分钟没用电脑、接着电源时再读，一用电脑就停下；改过的少量文件照常更新。适合容易发热的笔记本")
+                    description: qsTr("大批量文件留到空闲且接电源时再读，适合易发热的笔记本")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -5930,7 +5909,6 @@ Window {
                 SettingRow {
                     title: qsTr("文件和文件夹的顺序")
                     keywords: qsTr("排序;顺序;文件夹在前;混合;混排;一起排;目录;sort;folder;mixed").split(";")
-                    description: qsTr("分两组排时选哪组在前；“混合”不分组，文件夹和文件一起按下面的排序排")
 
                     ScopeTabs {
                         labels: [qsTr("文件在前"), qsTr("文件夹在前"), qsTr("混合")]
@@ -5943,7 +5921,8 @@ Window {
                     id: sortRow
                     title: qsTr("排序")
                     keywords: qsTr("排序;修改时间;修改日期;最新;最早;名称;文件名;所在文件夹;目录;类型;扩展名;大小;升序;降序;次数;打开次数;运行次数;最常用;sort;date;size;type;count").split(";")
-                    description: qsTr("文件和文件夹怎么排（“全部”里应用和设置仍在前面）；底栏左边也能切换（Ctrl+S 在前三种里轮换）")
+                    description: qsTr("底栏也可切换（Ctrl+S 轮换前三项）")
+                    tip: qsTr("“全部”范围里应用和系统设置仍排在最前面")
 
                     readonly property var sorts: ["match", "newest", "oldest", "name", "folder", "type", "largest", "smallest", "opened"]
                     readonly property int chosen: sorts.indexOf(window.editor.sort)
@@ -5969,7 +5948,6 @@ Window {
                     keywords: qsTr("可执行;程序;脚本;优先;排在前面;扩展名;exe;bat;cmd;ps1;msi;Listary").split(";")
                     values: [window.editor.preferredTypes]
                     tip: qsTr("按“最匹配”排序时生效，例如搜 curl 时 curl.exe 排在文件夹 curl 和 curl.h 前面。用分号或逗号隔开，留空就不优先")
-                    description: qsTr("名字差不多时，这些类型排在前面，比如 curl.exe 排在同名文件夹前")
 
                     FlatButton {
                         dpr: window.dpr
@@ -6001,7 +5979,6 @@ Window {
                     keywords: qsTr("收藏;常用;优先;排在前面;目录;路径;folder;Listary").split(";")
                     values: window.editor.preferredFolders
                     tip: qsTr("按“最匹配”排序时生效，搜索框和“打开/另存为”窗口里都一样。名字和输入的一模一样的，和以前搜同样的字打开过的，仍在最前面。在某个文件夹窗口里打字时，先列那个文件夹里的，再列这些文件夹里的")
-                    description: qsTr("搜到的文件里，这些文件夹（包括子文件夹）里的排在前面")
                     bodyShown: window.editor.preferredFolders.length > 0 || problem.length > 0
 
                     FlatButton {
@@ -6044,7 +6021,7 @@ Window {
                 SettingRow {
                     title: qsTr("搜索应用")
                     keywords: qsTr("应用;程序;软件;开始菜单;启动;全部;关闭;app").split(";")
-                    description: qsTr("在“全部”里列出开始菜单里的程序和应用；关掉后只找文件和内容（收藏的应用仍会列出，在开始菜单里打字也一样）")
+                    tip: qsTr("在“全部”里列出开始菜单里的程序和应用；关掉后只找文件和内容（收藏的应用仍会列出，在开始菜单里打字也一样）")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -6059,9 +6036,8 @@ Window {
                     shown: window.editor.searchApps
                     title: qsTr("列出已打开的窗口")
                     keywords: qsTr("窗口;已打开;切换;切换到窗口;标签;浏览器;应用;window;switch").split(";")
-                    description: window.editor.searchWindows
-                                 ? qsTr("开着的窗口也会列出（标着“已打开”），Enter 切换过去。按程序名找到的排最前，只是标题里碰巧有这几个字的排在应用后面")
-                                 : qsTr("不列出开着的窗口：输入程序名总是启动这个程序")
+                    description: window.editor.searchWindows ? qsTr("标为“已打开”，按 Enter 直接切换过去") : ""
+                    tip: qsTr("按程序名找到的排最前，仅标题命中的排在应用后面；关闭后输入程序名总是启动新窗口")
 
                     ToggleSwitch {
                         objectName: "searchWindowsSwitch"
@@ -6075,7 +6051,7 @@ Window {
                 SettingRow {
                     title: qsTr("搜索系统设置")
                     keywords: qsTr("设置;系统设置;控制面板;系统开关;蓝牙;音量;全部;关闭;settings").split(";")
-                    description: qsTr("在“全部”里列出 Windows 设置页、控制面板和系统开关（如“关蓝牙”“音量 30”）；关掉后只找文件和内容")
+                    description: qsTr("Windows 设置页、控制面板和系统开关（如“关蓝牙”“音量 30”）")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -6088,8 +6064,7 @@ Window {
                 SettingRow {
                     title: qsTr("正则模式（Ctrl+R）")
                     keywords: qsTr("正则;正则表达式;regex;Everything;Ctrl+R;匹配").split(";")
-                    description: qsTr("每个词都按正则表达式匹配：“全部”和“文件”里匹配名字，“内容”里匹配文件里的文字")
-                    tip: qsTr("如 %1；ext:、!排除、“ | ”照常可用。在搜索框里按 Ctrl+R 开关，开着时搜索框旁显示 .*。不开时也可在单个词前加 regex:").arg("^IMG_\\d{4}")
+                    tip: qsTr("每个词按正则表达式匹配名字或内容，如 %1；ext:、!排除、“ | ”照常可用。搜索框按 Ctrl+R 开关（旁显 .*），也可在单个词前加 regex:").arg("^IMG_\\d{4}")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -6102,7 +6077,7 @@ Window {
                 SettingRow {
                     title: qsTr("模糊匹配（FZF）")
                     keywords: qsTr("模糊;跳字;fzf;fuzzy;subsequence;缩写;匹配;关闭").split(";")
-                    description: qsTr("按字符顺序跳字查找（如 nsrch 找 NameSearch.cpp、vcode 找 Visual Studio Code）；与现有搜索语法独立，可随时关闭")
+                    description: qsTr("按字符顺序跳字查找，如 vcode 找 Visual Studio Code")
                     tip: qsTr("无结果时：常规搜索完全不变，仅在无匹配时自动兜底（≥3 字符），零额外开销；始终开启：常规结果优先，模糊结果排后，搜索框旁显示 fz。关闭后仍可用 fz: 前缀按需触发（如 fz:rpt）")
 
                     ScopeTabs {
@@ -6124,7 +6099,7 @@ Window {
 
                 SettingRow {
                     title: qsTr("合并“全部”和“文件”")
-                    description: qsTr("在“全部”下常驻文件类型筛选，应用仍优先显示；按住 Ctrl 查看类型关键词")
+                    description: qsTr("在“全部”下常驻文件类型筛选，应用仍优先显示")
                     keywords: qsTr("合并;全部;文件;类型;筛选;merge;scope").split(";")
                     ToggleSwitch {
                         objectName: "mergeFileScopeToggle"
@@ -6136,7 +6111,7 @@ Window {
 
                 SettingRow {
                     title: qsTr("显示“应用”标签")
-                    description: qsTr("在范围标签的最后加一个“应用”：应用排成图标网格，可看常用的、收藏的或全部，点星标收藏")
+                    description: qsTr("在范围标签末尾增加应用图标网格页")
                     keywords: qsTr("程序;应用;图标;网格;启动台;apps;grid;launchpad").split(";")
                     ToggleSwitch {
                         objectName: "appsTabToggle"
@@ -6150,7 +6125,7 @@ Window {
                     title: qsTr("不输入时显示")
                     unlocks: [recentItemsRow, newestFoldersRow]
                     keywords: qsTr("最近;最近打开;最近修改;最近使用;历史;recent").split(";")
-                    description: qsTr("打开搜索框还没输入时列出最近打开或最近修改的项目；底栏也能切换（Ctrl+S）。收藏由下面的开关单独控制")
+                    tip: qsTr("底栏也可按 Ctrl+S 切换；收藏由下面的开关单独控制")
 
                     ScopeTabs {
                         readonly property var lists: ["opened", "modified", "none"]
@@ -6166,7 +6141,7 @@ Window {
                     shown: window.editor.startList === "opened"
                     title: qsTr("最近打开的数量")
                     keywords: qsTr("最近;历史;数量;条数;上限;自定义;recent").split(";")
-                    description: qsTr("可填 1–200 项，按最近打开的顺序显示；仅在上面选择“最近打开”时生效")
+                    description: qsTr("可填 1–200 项")
 
                     InputBox {
                         dpr: window.dpr
@@ -6195,11 +6170,7 @@ Window {
                 SettingRow {
                     title: qsTr("任务栏搜索框里的常用应用")
                     keywords: qsTr("常用;常用应用;应用;图标;任务栏;搜索框;收藏;隐藏;关闭;自定义;frequent;apps;taskbar").split(";")
-                    description: window.editor.homeApps === "favorites"
-                                 ? qsTr("从任务栏打开搜索框还没输入时，最上面一行是你收藏的应用（前 6 个，按收藏夹里的顺序）")
-                                 : window.editor.homeApps === "none"
-                                 ? qsTr("从任务栏打开搜索框还没输入时，不显示应用图标这一行")
-                                 : qsTr("从任务栏打开搜索框还没输入时，最上面一行是打开最多的应用；在图标上点右键可以让某个应用不再出现")
+                    tip: qsTr("从任务栏打开空搜索框时显示在顶部；“收藏的应用”取前 6 个，右键图标可隐藏某项")
 
                     ScopeTabs {
                         objectName: "homeAppsChoice"
@@ -6215,7 +6186,6 @@ Window {
                     shown: window.editor.homeAppsHidden > 0
                     title: qsTr("已不在常用应用里显示的应用：%1 个").arg(window.editor.homeAppsHidden)
                     keywords: qsTr("常用;常用应用;恢复;隐藏;移除;frequent;apps;restore").split(";")
-                    description: qsTr("恢复后，它们打开得多时又会排进常用应用")
 
                     FlatButton {
                         objectName: "homeAppsRestore"
@@ -6230,7 +6200,7 @@ Window {
                     id: favoritesOnStartRow
                     title: qsTr("不输入时显示收藏")
                     keywords: qsTr("收藏;命令;显示;隐藏;关键词;空白;启动;favorite").split(";")
-                    description: qsTr("关闭后，收藏和自定义命令仍可通过名称或关键词找到")
+                    description: qsTr("关闭后仍可通过名称或关键词找到")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -6242,9 +6212,7 @@ Window {
                 SettingRow {
                     title: qsTr("收藏的样式")
                     keywords: qsTr("收藏;图标;平铺;网格;多行;排序;拖动;favorite;icon;grid").split(";")
-                    description: window.editor.favoriteTiles
-                                 ? qsTr("不输入时，收藏排成一格格图标，名称在下面，一屏放得更多；按住一个图标稍等再拖动，可以换位置")
-                                 : qsTr("不输入时，收藏和最近打开的一样一行一个")
+                    tip: qsTr("图标模式可一屏放更多收藏，按住图标稍等再拖动可调整顺序")
 
                     ScopeTabs {
                         objectName: "favoriteTilesChoice"
@@ -6259,7 +6227,7 @@ Window {
                     shown: window.editor.favoriteTiles // only the icons have lines
                     title: qsTr("收藏图标最多显示行数")
                     keywords: qsTr("收藏;图标;行数;多行;显示更多;滚轮;favorite;icon;rows").split(";")
-                    description: qsTr("超出的收藏用滚轮翻看，可填 1–10 行，默认 3 行；屏幕放不下时自动减少")
+                    description: qsTr("可填 1–10 行，默认 3 行")
 
                     InputBox {
                         objectName: "favoriteTileLinesInput"
@@ -6289,7 +6257,6 @@ Window {
 
                 SettingRow {
                     title: qsTr("显示快捷键帮助按钮")
-                    description: qsTr("在搜索框右下角显示入口，点击查看常用快捷键")
                     keywords: qsTr("快捷键;帮助;提示;隐藏;极简").split(";")
 
                     ToggleSwitch {
@@ -6303,7 +6270,7 @@ Window {
 
                 SettingRow {
                     title: qsTr("显示底栏按键提示")
-                    description: qsTr("显示 Enter、Ctrl+Enter 和 Tab 补全、进入文件夹等操作提示")
+                    description: qsTr("如 Enter、Ctrl+Enter、Tab 等操作提示")
                     keywords: qsTr("快捷键;底栏;提示;隐藏;Tab;极简").split(";")
 
                     ToggleSwitch {
@@ -6326,7 +6293,6 @@ Window {
                 SettingRow {
                     title: qsTr("显示修改日期")
                     keywords: qsTr("修改时间;修改日期;日期;时间;date").split(";")
-                    description: qsTr("在搜索结果右侧显示修改日期；可与文件大小同时显示")
                     unlocks: [showModifiedTimeRow]
 
                     ToggleSwitch {
@@ -6354,7 +6320,7 @@ Window {
                 SettingRow {
                     title: qsTr("显示文件大小")
                     keywords: qsTr("文件大小;体积;精简;双击Ctrl;KB;MB;GB;size").split(";")
-                    description: qsTr("无需展开窗口，在搜索结果右侧显示文件大小；按大小排序时始终显示。文件夹不统计大小。")
+                    tip: qsTr("在搜索结果右侧显示文件大小；按大小排序时始终显示，文件夹不统计大小")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -6368,7 +6334,6 @@ Window {
                 SettingRow {
                     title: qsTr("显示图片缩略图")
                     keywords: qsTr("缩略图;预览;图片;照片;视频;PDF;thumbnail;preview").split(";")
-                    description: qsTr("图片、视频、PDF 等显示缩略图，代替类型图标")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -6381,7 +6346,7 @@ Window {
                     objectName: "rowActionsRow"
                     title: qsTr("结果行按钮")
                     keywords: qsTr("按钮;快捷命令;快捷按钮;自定义;顺序;删除;垃圾桶;回收站;误删;复制;路径;终端;预览;收藏;管理员;delete;trash;copy;terminal;button;action").split(";")
-                    description: qsTr("鼠标停在结果上或选中它时，行末尾出现的按钮：选要哪些，排成什么顺序。按钮只在用得上的结果上出现；不显示的，右键菜单里都还有")
+                    description: qsTr("拖动排序、点击增减；未显示的仍在右键菜单里")
 
                     FlatButton {
                         objectName: "rowActionsReset"
@@ -6402,9 +6367,7 @@ Window {
                     objectName: "defaultSystemMenuRow"
                     title: qsTr("默认使用系统右键菜单")
                     keywords: qsTr("右键;系统菜单;右键菜单;比较文件;更多选项;Shift;context menu;shell").split(";")
-                    description: window.editor.defaultSystemMenu
-                                 ? qsTr("在文件或文件夹上右键直接打开系统菜单，Shift+右键 打开 Win顺 菜单；应用、插件等仍打开 Win顺 菜单")
-                                 : qsTr("在文件或文件夹上右键打开 Win顺 菜单，Shift+右键 打开系统菜单；开启后互换")
+                    description: qsTr("开启后右键打开系统菜单，Shift+右键打开 Win顺 菜单")
 
                     ToggleSwitch {
                         objectName: "defaultSystemMenuToggle"
@@ -6420,7 +6383,6 @@ Window {
                     title: qsTr("选中收藏文件夹时按 Tab")
                     keywords: qsTr("Tab;Shift+Tab;收藏;文件夹;范围;键盘;favorite;keyboard").split(";")
                     tip: qsTr("只管“全部”范围里列表自动选中的收藏文件夹（如第一行）。用 ↑ ↓ 或单击选中的文件夹，按 Tab 都会进入。Shift+Tab 仍反向切换范围。")
-                    description: qsTr("收藏的文件夹排在第一行时按 Tab：切换搜索范围，还是进到文件夹里搜")
 
                     ScopeTabs {
                         objectName: "favoriteFolderTabChoice"
@@ -6434,7 +6396,7 @@ Window {
                     objectName: "liveRefreshRow"
                     title: qsTr("窗口开着时自动刷新结果")
                     keywords: qsTr("刷新;实时;自动更新;新文件;新增;最新;监视;不重新打开;live;refresh;realtime;Everything;watch").split(";")
-                    description: qsTr("窗口开着时，文件有新增、改名或删除，列表自己重新搜一遍，选中的那一行不动。不用再重新打开窗口；“内容”页不刷新")
+                    tip: qsTr("文件增删或改名时自动重搜并保持当前选中行，“内容”页不刷新")
 
                     ToggleSwitch {
                         objectName: "liveRefreshToggle"
@@ -6456,8 +6418,8 @@ Window {
                     title: qsTr("预览文件")
                     keywords: qsTr("预览;快速查看;看一眼;QuickLook;Seer;空格;Alt+P;preview").split(";")
                     description: window.editor.previewWith === "builtin"
-                                 ? qsTr("用 Win顺 自己的预览窗口看一眼")
-                                 : qsTr("QuickLook 或 Seer 在后台运行时交给它，否则用 Win顺 自己的预览")
+                                 ? qsTr("始终使用 Win顺 内置预览")
+                                 : qsTr("优先交给运行中的 QuickLook 或 Seer，否则使用内置预览")
 
                     ScopeTabs {
                         labels: [qsTr("自动"), qsTr("内置")]
@@ -6469,11 +6431,7 @@ Window {
                 SettingRow {
                     title: qsTr("预览跟随")
                     keywords: qsTr("预览;跟随;鼠标;悬停;指向;划过;选中;大文件;卡;hover;preview").split(";")
-                    description: window.editor.previewFollowsPointer
-                                 ? qsTr("预览开着时，鼠标停在哪一行就预览哪一行；Word、PPT、PDF 这类文件要停稳一下才打开")
-                                 : window.editor.doubleClickToOpen
-                                   ? qsTr("只预览选中的行：单击或用方向键选中。鼠标划过时不切换，大文件不会被一个个打开")
-                                   : qsTr("只预览选中的行：用方向键选中，或用鼠标中键点一行。鼠标划过时不切换，大文件不会被一个个打开")
+                    tip: qsTr("鼠标所指：停在哪行预览哪行（文档稍作停顿）；选中的行：仅方向键或点击选中时切换，鼠标划过不打开大文件")
 
                     ScopeTabs {
                         objectName: "previewFollowChoice"
@@ -6486,9 +6444,6 @@ Window {
                 SettingRow { // whether a preview left open comes back with the launcher (GitHub #258: some want it gone)
                     title: qsTr("再次打开时恢复预览")
                     keywords: qsTr("预览;恢复;记住;保留;关闭;下次;再次;restore;preview").split(";")
-                    description: window.editor.previewRestore
-                                 ? qsTr("预览开着时收起搜索框，下次打开搜索框预览也跟着回来")
-                                 : qsTr("搜索框收起，预览就一起关掉；下次要看再按预览快捷键")
 
                     ToggleSwitch {
                         objectName: "previewRestoreSwitch"
@@ -6502,8 +6457,7 @@ Window {
                     title: qsTr("预览快捷键")
                     keywords: qsTr("预览;快捷键;空格;Space;Alt+P;QuickLook;preview;shortcut").split(";")
                     values: [window.editor.previewHotkey]
-                    tip: qsTr("鼠标中键点一行也行，对话框旁的搜索框同样生效（空框时也可直接按空格）。可直接录制空格：刚输入完时空格照常输入，空框、选过结果或打开预览后才开关预览；Shift+空格始终输入空格。Backspace 清除，Esc 取消。")
-                    description: qsTr("在搜索结果和对话框搜索框里按它预览选中的文件，再按一次关闭")
+                    tip: qsTr("在搜索结果和对话框搜索框里按它预览选中文件，再按关闭；鼠标中键也行。可直接录制空格：输入文字时空格照常，空框、选过结果或打开预览后才开关预览（Shift+空格始终输空格）。Backspace 清除，Esc 取消。")
 
                     FlatButton {
                         dpr: window.dpr
@@ -6544,12 +6498,12 @@ Window {
                 width: parent.width
                 title: qsTr("搜索框与数字快捷键")
                 glyph: "\uE765"
-                note: qsTr("在搜索框按 Tab、Shift+Tab 切换“全部”“文件”“内容”；Ctrl+Tab 在“文件”里切换文件类型，在“内容”里切换文件夹。")
+                note: qsTr("Tab / Shift+Tab 切换搜索范围；Ctrl+Tab 切换文件类型或内容文件夹。")
 
                 SettingRow {
                     objectName: "searchLogoRow"
                     title: qsTr("搜索框显示 Logo")
-                    description: qsTr("关掉后搜索框更简洁，剪贴板和对话框旁的搜索框也一样：拖顶部的小横条移动窗口，按 Ctrl+, 或点托盘图标打开设置，钉住时搜索框右边显示图钉")
+                    tip: qsTr("同时作用于剪贴板和对话框搜索框。关闭后拖顶部横条移动窗口，按 Ctrl+, 或点托盘图标打开设置，钉住时搜索框右边显示图钉")
                     keywords: qsTr("Logo;图标;简洁;隐藏;搜索框;logo;icon;hide;minimal").split(";")
 
                     ToggleSwitch {
@@ -6579,11 +6533,6 @@ Window {
                 SettingRow {
                     title: qsTr("点击结果")
                     keywords: qsTr("单击;双击;点击;鼠标;误触;打开;选中;预览;看内容;click;double;preview").split(";")
-                    description: !window.editor.doubleClickToOpen
-                                 ? qsTr("单击就打开；也可以单击只选中，双击或按 Enter 才打开，结果多时不怕点错")
-                                 : window.editor.clickPreviews
-                                   ? qsTr("单击选中并预览，不用打开就能看内容；双击或按 Enter 打开")
-                                   : qsTr("单击只选中（高亮），双击或按 Enter 才打开，结果多时不怕点错")
 
                     ScopeTabs {
                         objectName: "clickActionChoice"
@@ -6599,7 +6548,6 @@ Window {
                 SettingRow {
                     title: qsTr("默认打开形态")
                     keywords: qsTr("全屏;默认全屏;最大化;铺满;搜索面板;小窗;打开方式;fullscreen;panel;maximized").split(";")
-                    description: qsTr("呼出 Win顺 时的默认界面：小搜索框轻量快捷，搜索面板适合筛选和预览，全屏面板直接铺满整个屏幕工作区")
 
                     ScopeTabs {
                         objectName: "openModeChoice"
@@ -6613,7 +6561,7 @@ Window {
                 SettingRow {
                     title: qsTr("内容与文件夹搜索自动展开面板")
                     keywords: qsTr("内容搜索;文件夹搜索;自动展开;搜索面板;右键;预览;content;folder;panel").split(";")
-                    description: qsTr("在资源管理器右键“在此搜索”，或在搜索框切到“内容”时，自动展开为搜索面板（沿用上次是否铺满屏幕）")
+                    tip: qsTr("右键“在此搜索”或切到“内容”时自动展开为搜索面板（沿用上次是否铺满屏幕）")
 
                     ToggleSwitch {
                         objectName: "autoPanelForContentSwitch"
@@ -6627,7 +6575,7 @@ Window {
                 SettingRow {
                     title: qsTr("每次打开时清空搜索")
                     keywords: qsTr("清空;清除;上次;保留;隐私;搜索框;clear;privacy").split(";")
-                    description: qsTr("打开时搜索框是空的，回到“全部”；关掉时保留上次的文字并选中，直接输入就会替换")
+                    tip: qsTr("关闭时保留上次的文字并全选，直接输入就会替换")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -6639,7 +6587,7 @@ Window {
                 SettingRow {
                     title: qsTr("回到上次的位置")
                     keywords: qsTr("上次;位置;滚动;记住;选中;恢复;scroll;position;remember").split(";")
-                    description: qsTr("再打开时停在上次选中的那一行，列表也滚到那里；关掉时从第一行开始。开着“每次打开时清空搜索”时不起作用")
+                    description: qsTr("关闭“每次打开时清空搜索”后生效")
 
                     ToggleSwitch {
                         objectName: "reopenWhereLeftSwitch"
@@ -6655,7 +6603,7 @@ Window {
                     readonly property int choice: !window.editor.keepPinned ? 0 : window.editor.pinnedCloses ? 2 : 1
                     title: qsTr("钉住搜索框")
                     keywords: qsTr("钉住;一直;保持;不消失;不收起;不关闭;连续打开;Ctrl+T;pin;keep open;stay open").split(";")
-                    description: [qsTr("点别的窗口或打开结果后自动收起；这一次想留住它，按 Ctrl+T"), qsTr("不用每次按 Ctrl+T：打开结果、点别的窗口，搜索框都不收起，按 Esc 才关。适合连着查看好几个结果；Ctrl+T 可以临时取消，Win顺 重新启动后又是钉住的"), qsTr("点别的窗口不收起，从它打开了东西才收起，按 Esc 也能关。想先看看别的窗口再选、选好就不用它了，选这个")][choice]
+                    description: [qsTr("失焦或打开结果后收起；临时钉住按 Ctrl+T"), qsTr("切到别的窗口或打开结果都不收起，按 Esc 关闭"), qsTr("切到别的窗口不收起，打开结果后收起")][choice]
 
                     ScopeTabs {
                         labels: [qsTr("不钉住"), qsTr("一直钉住"), qsTr("打开后收起")]
@@ -6670,7 +6618,7 @@ Window {
                 SettingRow { // feedback 2026-11-16
                     title: qsTr("钉住时在最前")
                     keywords: qsTr("钉住;置顶;最前;盖住;遮挡;Ctrl+T;pin;topmost;always on top").split(";")
-                    description: qsTr("按 Ctrl+T 钉住后，搜索框盖在别的窗口上面，从它打开的文件和程序除外；关掉时点别的窗口会把它盖住，按打开 Win顺 的快捷键再回到前面")
+                    tip: qsTr("钉住后保持在别的窗口上方（从它打开的文件和程序除外）；关掉后点别的窗口会将其盖住")
 
                     ToggleSwitch {
                         objectName: "pinnedOnTopSwitch"
@@ -6683,7 +6631,7 @@ Window {
                 SettingRow {
                     title: qsTr("打开时切换为英文输入")
                     keywords: qsTr("输入法;英文;字母;中文;拼音首字母;IME;English").split(";")
-                    description: qsTr("中文输入法在搜索框里先用英文，直接打字母和拼音首字母；在框里切回中文照常可用，关掉后恢复原样；个别输入法不认这个切换，中文状态下直接打拼音字母也能搜")
+                    tip: qsTr("中文输入法在搜索框里先用英文，方便打字母和拼音首字母，关闭后恢复原状态；个别输入法可能忽略此切换")
 
                     ToggleSwitch {
                         checked: window.editor.englishOnOpen
@@ -6694,8 +6642,7 @@ Window {
                 SettingRow {
                     title: qsTr("打开时填入刚复制的文字")
                     keywords: qsTr("剪贴板;复制;自动;填入;粘贴;网址;clipboard;paste").split(";")
-                    tip: qsTr("在这么多秒内打开才填（全选着，打字即替换）；超过时间、复制的是多行或文件时不填。装了“网页搜索”插件，复制的是网址时第一行就是打开它")
-                    description: qsTr("刚复制了一行文字就打开搜索框时，直接搜它")
+                    tip: qsTr("刚复制了一行文字后在这么多秒内打开搜索框就自动填入（全选着，打字即替换）；超时、多行或文件不填。装了“网页搜索”插件，复制网址时第一行就是打开它")
 
                     ScopeTabs {
                         labels: [qsTr("关闭"), qsTr("3 秒"), qsTr("5 秒"), qsTr("10 秒")]
@@ -6709,8 +6656,7 @@ Window {
                     title: qsTr("打开结果的备用键")
                     keywords: qsTr("打开;回车;Enter;备用;左手;快捷键;空格;open;shortcut").split(";")
                     values: [window.editor.openHotkey]
-                    tip: qsTr("和 Enter 一样打开选中的结果，Enter 照常可用。比如 Alt+Q 或 F1；空格不行，它要用来分开几个词。Backspace 清除，Esc 取消。")
-                    description: qsTr("除了 Enter，再设一个打开结果的键，比如左手够得着的 Alt+Q")
+                    tip: qsTr("除 Enter 外再设一个打开结果的键，如 Alt+Q 或 F1（Enter 照常可用，空格不可选）。Backspace 清除，Esc 取消。")
 
                     HotkeyRecorder {
                         id: openHotkeyRecorder
@@ -6739,7 +6685,6 @@ Window {
                     readonly property bool custom: window.editor.terminal === "custom"
                     title: qsTr("在终端中打开")
                     keywords: qsTr("终端;命令行;命令提示符;PowerShell;pwsh;Windows Terminal;Git Bash;WSL;MSYS2;bash;shell;terminal").split(";")
-                    description: qsTr("结果上的“在终端中打开”用哪个。选“Windows 终端”就用它里面设的默认配置")
                     bodyShown: custom
 
                     ChoiceBox {
@@ -6791,7 +6736,7 @@ Window {
                     title: qsTr("打开终端的快捷键")
                     keywords: ["terminal", "hotkey"]
                     values: [window.editor.terminalHotkey]
-                    description: qsTr("选中文件时在它所在的文件夹打开，选中文件夹时直接在里面打开")
+                    tip: qsTr("选中文件时在其所在文件夹打开，选中文件夹时直接打开")
                     HotkeyRecorder {
                         id: terminalRecorder
                         objectName: "terminalRecorder"
@@ -6807,7 +6752,7 @@ Window {
                     property HotkeyRecorder activeRecorder: null
                     readonly property var programs: window.editor.resultPrograms
                     title: qsTr("用指定程序打开")
-                    description: qsTr("在搜索结果上按快捷键或点右键，把文件或文件夹交给指定程序。系统默认打开方式不变")
+                    description: qsTr("为结果添加右键菜单项与快捷键，不改系统默认")
                     keywords: qsTr("自定义操作;快捷键;编辑器;打开方式;action;open with").split(";")
                     values: programs.map(p => p.name + " " + p.hotkey)
                     FlatButton {
@@ -6887,7 +6832,7 @@ Window {
                     title: qsTr("用数字键直接打开")
                     unlocks: [resultNumberHintsRow]
                     keywords: qsTr("快捷键;数字键;序号;Ctrl+1;Alt+1;冲突;hotkey").split(";")
-                    description: qsTr("按 %1+1 打开当前可见的第 1 行，依此类推到第 9 行（随列表滚动更新）")
+                    description: qsTr("按 %1+1 至 9 打开当前可见行")
                                  .arg(window.editor.numberKeys === "alt" ? "Alt" : "Ctrl")
 
                     ScopeTabs {
@@ -6912,7 +6857,7 @@ Window {
                     unlocks: [letterJumpKeyRow, letterJumpKeysRow, letterJumpLauncherOnOpenRow, letterJumpClipboardOnOpenRow,
                         letterJumpDialogBarOnOpenRow, letterJumpOnOpenDelayRow, resultNumberHintsRow]
                     tip: qsTr("剪贴板里按字母是粘贴，第九行以后也有字母。搜索框里按 Shift+字母是选中这一行，它的按钮（打开所在位置、在终端中打开、复制、复制路径、删除）上再出现字母，按字母就是点那个按钮，删除要按两次；剪贴板和对话框旁的搜索栏里 Shift+字母是选中那一条，剪贴板里可以选几条一起粘贴。再按一下那个键或按 Esc 退出。启动器和剪贴板共用")
-                    description: qsTr("轻按一下下面选的键，每行前面出现一个字母，按字母直接打开那一行")
+                    description: qsTr("轻按直达键后，按行首字母直接打开")
                     keywords: qsTr("快捷键;字母;单手;vim;vi;提示;跳转;直达;hint").split(";")
 
                     ToggleSwitch {
@@ -6928,8 +6873,9 @@ Window {
                     shown: window.editor.letterJump
                     title: qsTr("字母直达用的键")
                     description: window.editor.letterJumpKey === "shift"
-                                 ? qsTr("搜索框里用中文输入法时，轻按 Shift 也会切换中英文")
-                                 : qsTr("跟数字键一样：搜索框和剪贴板各用数字键设置里的那个键；关闭数字键时默认用 Ctrl")
+                                 ? qsTr("中文输入法下轻按 Shift 也会切换中英文")
+                                 : ""
+                    tip: qsTr("选“跟数字键一样”时，搜索框和剪贴板沿用各自的数字键；关闭数字键时默认用 Ctrl")
                     keywords: qsTr("字母直达;修饰键;Ctrl;Alt;Shift").split(";")
 
                     ScopeTabs {
@@ -6944,7 +6890,7 @@ Window {
                     sub: true
                     shown: window.editor.letterJump
                     title: qsTr("用哪些字母")
-                    description: qsTr("按顺序给第一行、第二行……，可以有数字，例如左手用的 QWERTASDFGZXCVB12345")
+                    description: qsTr("按顺序分配给各行，支持字母与数字")
                     keywords: qsTr("字母直达;字母;数字;顺序;左手;单手").split(";")
 
                     Row {
@@ -6993,7 +6939,7 @@ Window {
                     sub: true
                     shown: window.editor.letterJump
                     title: qsTr("启动器打开即直达")
-                    description: qsTr("搜索框空着打开时就有字母，按字母打开那一行，Esc 关掉；要打字先轻按一下直达键")
+                    tip: qsTr("搜索框空着打开时直接显示字母，按字母打开，Esc 关闭；要打字先轻按一下直达键")
                     keywords: qsTr("字母直达;打开;默认;直接;启动器;搜索框").split(";")
 
                     ToggleSwitch {
@@ -7011,7 +6957,7 @@ Window {
                     sub: true
                     shown: window.editor.letterJump
                     title: qsTr("剪贴板打开即直达")
-                    description: qsTr("打开就有字母，按字母粘贴那一条，Esc 关掉；要搜索先轻按一下直达键")
+                    tip: qsTr("打开即显示字母，按字母粘贴，Esc 关闭；要搜索先轻按一下直达键")
                     keywords: qsTr("字母直达;打开;默认;直接;剪贴板;粘贴").split(";")
 
                     ToggleSwitch {
@@ -7030,9 +6976,8 @@ Window {
                     shown: window.editor.letterJump
                     title: qsTr("对话框搜索栏进入即直达")
                     // Only the keyboard's way in (DialogBar::enteredByKey): the bar comes with each dialog.
-                    description: window.editor.doubleCtrl
-                                 ? qsTr("双击 %1 进到“打开”“另存为”窗口下的搜索栏时就有字母，按字母转到那一行；用鼠标点进去照常打字").arg(window.tapKey)
-                                 : qsTr("用双击修饰键进到“打开”“另存为”窗口下的搜索栏时才有；双击修饰键现在关着")
+                    description: window.editor.doubleCtrl ? "" : qsTr("需开启“双击修饰键呼出”")
+                    tip: qsTr("用双击 %1 进入“打开/另存为”搜索栏时显示字母；鼠标点进去照常打字").arg(window.tapKey)
                     keywords: qsTr("字母直达;打开;默认;直接;对话框;另存为;双击").split(";")
 
                     ToggleSwitch {
@@ -7050,7 +6995,8 @@ Window {
                     shown: window.editor.letterJump && (window.editor.letterJumpLauncherOnOpen
                         || window.editor.letterJumpClipboardOnOpen || window.editor.letterJumpDialogBarOnOpen)
                     title: qsTr("自动直达延迟（毫秒）")
-                    description: qsTr("窗口出来后等这么久才出字母；这期间先打了字或点了鼠标，这次就照常搜索。0 是立即，最多 5000（1000 是 1 秒），上面三项共用")
+                    description: qsTr("0 为立即，上限 5000；上方三项共用")
+                    tip: qsTr("等待期间若先打字或点鼠标，本次取消自动直达")
                     keywords: qsTr("字母直达;打开;自动;延迟;等待;毫秒;delay").split(";")
 
                     InputBox {
@@ -7076,9 +7022,8 @@ Window {
                     objectName: "resultNumberHintsRow"
                     shown: window.editor.numberKeys !== "off" || window.editor.letterJump
                     title: qsTr("序号提示")
-                    description: window.editor.numberKeys === "off"
-                                 ? qsTr("启动器、剪贴板和对话框搜索栏共用；关闭数字键时提前预览各行字母，轻按直达键后高亮触发")
-                                 : qsTr("启动器、剪贴板和对话框搜索栏共用；隐藏提示不影响数字快捷键，关闭数字键时也用于预览字母直达")
+                    description: qsTr("启动器、剪贴板和对话框搜索栏共用")
+                    tip: qsTr("隐藏提示不影响数字快捷键；关闭数字键时也用于提前预览字母直达")
                     keywords: qsTr("快捷键;数字键;字母;字母直达;图标;按住;显示;隐藏").split(";")
 
                     ScopeTabs {
@@ -7099,7 +7044,7 @@ Window {
                 SettingRow {
                     title: qsTr("记住搜索和打开过的项目")
                     keywords: qsTr("历史;最近;记录;history;recent").split(";")
-                    description: qsTr("记住打开过的项目和最近 100 条搜索词；同样的字常打开的项目排在前面")
+                    description: qsTr("保留最近 100 条搜索词，常用项目优先排前")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -7111,7 +7056,8 @@ Window {
                 SettingRow {
                     title: qsTr("记住以管理员身份运行")
                     keywords: qsTr("管理员;提权;权限;admin;administrator;elevate").split(";")
-                    description: qsTr("用 Ctrl+Shift+Enter 以管理员身份运行过的程序，之后按 Enter 也以管理员身份运行；右键选“以普通权限运行”可改回")
+                    description: qsTr("曾用 Ctrl+Shift+Enter 提权过的程序，之后自动提权")
+                    tip: qsTr("右键该程序选“以普通权限运行”可取消记住")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -7124,7 +7070,7 @@ Window {
                 SettingRow {
                     id: queryHistoryKeysRow
                     title: qsTr("搜索历史快捷键")
-                    description: qsTr("在搜索框中翻阅；回到最新位置时恢复未完成的输入，也可点时钟图标浏览和删除")
+                    tip: qsTr("在搜索框中翻阅历史，回到最新位置恢复未完成输入；也可点时钟图标浏览和删除")
                     keywords: qsTr("历史;上一个;下一个;history;Ctrl;Alt").split(";")
                     ScopeTabs {
                         objectName: "queryHistoryKeys"
@@ -7140,7 +7086,6 @@ Window {
                     sub: true
                     title: qsTr("鼠标停在历史按钮上就展开")
                     keywords: qsTr("悬停;鼠标;停留;自动展开;历史;history;hover").split(";")
-                    description: qsTr("停在搜索框右上角的时钟图标上列出搜索历史，移开就收起；点一下图标则一直开着")
 
                     ToggleSwitch {
                         objectName: "queryHistoryHoverToggle"
@@ -7156,8 +7101,9 @@ Window {
                     title: qsTr("清除搜索和最近使用记录")
                     keywords: qsTr("历史;最近;删除;清空;history").split(";")
                     description: window.editor.historyCount > 0
-                                 ? qsTr("共 %1 项；搜索词可在搜索历史中单独删除，打开记录可右键移除").arg(window.editor.historyCount)
+                                 ? qsTr("共 %1 项").arg(window.editor.historyCount)
                                  : qsTr("没有记录")
+                    tip: qsTr("搜索词可在搜索历史中单独删除，打开记录可右键移除")
 
                     FlatButton {
                         dpr: window.dpr
@@ -7503,7 +7449,6 @@ Window {
                     id: trayLeftActionRow
                     title: qsTr("左键单击托盘图标")
                     keywords: qsTr("托盘;通知区域;左键;单击;点击;图标;tray;left click").split(";")
-                    description: qsTr("默认打开搜索框；也可设为完整搜索面板、剪贴板、设置或已启用插件的动作")
 
                     ChoiceBox {
                         id: trayLeftActionPicker
@@ -7536,7 +7481,6 @@ Window {
                     id: trayMiddleActionRow
                     title: qsTr("中键单击托盘图标")
                     keywords: qsTr("托盘;通知区域;中键;滚轮;单击;点击;设置;截图历史;tray;middle click").split(";")
-                    description: qsTr("默认直接打开设置；安装截图插件后也可选打开截图历史或触发插件动作")
 
                     ChoiceBox {
                         id: trayMiddleActionPicker
@@ -7577,7 +7521,6 @@ Window {
                     shown: window.editor.fileManagers.length > 1
                     title: qsTr("用哪个文件管理器打开文件夹")
                     keywords: qsTr("文件管理器;资源管理器;文件浏览器;默认文件管理器;打开文件夹;打开所在位置;Total Commander;Directory Opus;TC;Opus;XYplorer;Pulse;OneCommander;Arke;Rustyfiles;Q-Dir;QDir;自定义;其他;Tessoa;custom").split(";")
-                    description: qsTr("打开文件夹、打开文件所在位置时用它；没装的不列")
                     unlocks: [customManagerRow]
 
                     body: Flow { // keep full names inside the card, even with every manager installed
@@ -7651,8 +7594,7 @@ Window {
                     id: openInOriginTabRow
                     title: qsTr("从文件管理器呼出时在原标签页打开")
                     keywords: qsTr("原标签页;当前标签页;回到来源窗口;文件管理器;原地跳转;双击 Ctrl;快捷键;资源管理器;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles;origin;tab;in place").split(";")
-                    description: qsTr("在文件管理器里用快捷键或双击呼出 Win顺 后，打开文件夹或按 Ctrl+Enter 定位单项时直接跳回该窗口当前标签页")
-                    tip: qsTr("支持资源管理器、Total Commander、Directory Opus、XYplorer、OneCommander、Arke 和 Tessoa（0.31.2 及以上）；Pulse 和 Rustyfiles 会按自身规则切回窗口。关闭时按上方默认文件管理器打开")
+                    tip: qsTr("在文件管理器里用快捷键或双击呼出 Win顺 后，打开文件夹或按 Ctrl+Enter 定位单项时直接跳回当前标签页。支持资源管理器、Total Commander、Directory Opus、XYplorer、OneCommander、Arke 和 Tessoa（0.31.2+）；Pulse 和 Rustyfiles 按自身规则切回")
 
                     ToggleSwitch {
                         objectName: "openInOriginTabToggle"
@@ -7666,7 +7608,7 @@ Window {
                 SettingRow {
                     title: qsTr("资源管理器右键“用 Win顺 搜索此处”")
                     keywords: qsTr("右键;右键菜单;上下文菜单;搜索此文件夹;在此搜索;资源管理器;context menu").split(";")
-                    description: qsTr("右键文件夹、文件夹空白处或磁盘，只在那里面搜；Windows 11 在“显示更多选项”里")
+                    description: qsTr("Windows 11 在“显示更多选项”里")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -7679,8 +7621,8 @@ Window {
                     title: qsTr("资源管理器右键“贴到屏幕（Win顺）”")
                     keywords: qsTr("贴到屏幕;贴图;图片;右键;右键菜单;上下文菜单;资源管理器;截图;pin;picture;context menu").split(";")
                     description: window.editor.screenshotHistory
-                        ? qsTr("右键图片文件（PNG、JPG、WebP 等）直接贴到屏幕上置顶；Windows 11 在“显示更多选项”里")
-                        : qsTr("右键图片文件直接贴到屏幕上置顶；需先在“插件”里启用“截图”插件才会显示")
+                        ? qsTr("右键图片直接置顶贴图；Windows 11 在“显示更多选项”里")
+                        : qsTr("需先在“插件”里启用“截图”插件")
 
                     ToggleSwitch {
                         objectName: "explorerPinPictureSwitch"
@@ -7694,8 +7636,8 @@ Window {
                     title: qsTr("资源管理器右键“挂到晾衣绳（Win顺）”")
                     keywords: qsTr("挂到晾衣绳;晾衣绳;晾衣架;图片;右键;右键菜单;上下文菜单;资源管理器;截图;clothesline;hang;picture;context menu").split(";")
                     description: window.editor.screenshotHistory
-                        ? qsTr("右键图片文件，把它挂到屏幕顶部的截图晾衣绳上，之后随手复制或拖出去；排在“贴到屏幕”下面")
-                        : qsTr("右键图片文件，把它挂到屏幕顶部的截图晾衣绳上；需先在“插件”里启用“截图”插件才会显示")
+                        ? qsTr("右键图片挂到屏幕顶部晾衣绳；Windows 11 在“显示更多选项”里")
+                        : qsTr("需先在“插件”里启用“截图”插件")
 
                     ToggleSwitch {
                         objectName: "explorerHangPictureSwitch"
@@ -7708,7 +7650,7 @@ Window {
                 SettingRow { // GitHub #358
                     title: qsTr("winshun:// 链接")
                     keywords: qsTr("链接;协议;网址;URL;网页;笔记;Obsidian;scheme;protocol;winshun").split(";")
-                    description: qsTr("网页、笔记软件里的 winshun://search/关键词 链接点一下就用 Win顺 搜索")
+                    description: qsTr("点击 winshun://search/关键词 等链接即用 Win顺 搜索")
                     tip: qsTr("winshun://search/合同 打开搜索框并填好“合同”；winshun://settings 打开设置。链接只会打字或打开设置，不会打开或运行文件")
 
                     ToggleSwitch {
@@ -7722,7 +7664,7 @@ Window {
                     id: spacePreviewRow
                     title: qsTr("按空格预览文件")
                     keywords: qsTr("空格;预览;快速预览;预览窗格;固定;看一眼;资源管理器;桌面;对话框;打开;另存为;Directory Opus;DOpus;QuickLook;Seer;Quick Look;preview;space;peek;dialog").split(";")
-                    description: qsTr("在资源管理器、Directory Opus、桌面或打开/另存为对话框选中文件按空格，不打开就能看内容")
+                    description: qsTr("支持资源管理器、Directory Opus、桌面与打开/另存为对话框")
                     tip: qsTr("再按空格或 Esc 关闭，方向键换下一个；按住空格看，松开就关。点标题栏的图钉，它固定在文件夹窗口旁边。重命名、地址栏、文件名框、打字定位文件时空格照常；开着 QuickLook 或 Seer 时由它们来预览")
                     unlocks: [spacePreviewFoldersRow, spacePreviewSkipRow]
 
@@ -7741,7 +7683,6 @@ Window {
                     shown: window.editor.spacePreview
                     title: qsTr("文件夹也预览")
                     keywords: qsTr("文件夹;目录;空格;预览;不弹;folder;preview").split(";")
-                    description: qsTr("关掉后，选中文件夹按空格不弹预览")
                     tip: qsTr("只管按空格打开：预览已经开着时，方向键换到文件夹上照样显示")
 
                     ToggleSwitch {
@@ -7760,7 +7701,6 @@ Window {
                     title: qsTr("不预览的文件类型")
                     keywords: qsTr("类型;扩展名;后缀;格式;排除;空格;预览;不弹;type;extension;preview").split(";")
                     values: window.editor.spacePreviewSkipTypes
-                    description: qsTr("这些扩展名的文件按空格不弹预览，例如 exe、lnk")
                     tip: qsTr("只管按空格打开：预览已经开着时，方向键换到这些文件上照样显示")
 
                     body: [
@@ -7830,8 +7770,7 @@ Window {
                     id: explorerTypingRow
                     title: qsTr("在资源管理器里直接打字搜索")
                     keywords: qsTr("打字;输入;直接搜索;当前文件夹;资源管理器;Listary;type to search;explorer").split(";")
-                    description: qsTr("文件列表有焦点时直接打字即可用 Win顺 搜索")
-                    tip: qsTr("和 Listary 一样，代替资源管理器自带的“按首字母跳到文件”")
+                    tip: qsTr("文件列表有焦点时直接打字即可用 Win顺 搜索，代替资源管理器自带的“按首字母跳到文件”")
                     unlocks: [explorerTypingFrameRow, folderTypingRow]
 
                     ToggleSwitch {
@@ -7847,8 +7786,7 @@ Window {
                     shown: window.editor.explorerTyping
                     title: qsTr("给选中的文件加框")
                     keywords: qsTr("框;边框;选中;高亮;强调色;细线;资源管理器;frame;highlight;selection").split(";")
-                    description: qsTr("用上下键挑结果时，资源管理器里对应的文件加一圈强调色细线")
-                    tip: qsTr("资源管理器在搜索框后面时，它自己的选中只是一层很淡的灰色；关掉后就只有资源管理器自己的选中样子")
+                    tip: qsTr("用上下键挑结果时给资源管理器对应文件加强调色细框；否则后台选中仅为很淡的灰色")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -7863,8 +7801,7 @@ Window {
                     id: desktopTypingRow
                     title: qsTr("在桌面上直接打字搜索")
                     keywords: qsTr("桌面;打字;输入;直接搜索;图标;desktop;type to search").split(";")
-                    description: qsTr("点一下桌面后直接打字，即可用 Win顺 搜索整台电脑")
-                    tip: qsTr("代替桌面自带的“按首字母跳到图标”；重命名图标时不受影响")
+                    tip: qsTr("点一下桌面后直接打字即可搜索整台电脑，代替“按首字母跳到图标”；重命名图标时不受影响")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -7878,8 +7815,7 @@ Window {
                     id: opusTypingRow
                     title: qsTr("在 Directory Opus 里直接打字搜索")
                     keywords: qsTr("Opus;DOpus;直接打字;输入;当前文件夹;双栏;type to search").split(";")
-                    description: qsTr("文件列表有焦点时，输入字母或数字即可搜索当前文件夹")
-                    tip: qsTr("符号键保留给 Opus，重命名和地址栏输入不受影响")
+                    tip: qsTr("文件列表有焦点时输入字母或数字即可搜索当前文件夹；符号键、重命名和地址栏输入不受影响")
                     unlocks: [opusScopeRow, folderTypingRow]
 
                     ToggleSwitch {
@@ -7895,8 +7831,7 @@ Window {
                     id: oneCommanderTypingRow
                     title: qsTr("在 OneCommander 里直接打字搜索")
                     keywords: qsTr("OneCommander;One Commander;直接打字;输入;当前文件夹;双栏;type to search").split(";")
-                    description: qsTr("文件列表有焦点时，输入字母或数字即可搜索当前文件夹")
-                    tip: qsTr("代替 OneCommander 自带的“按首字母筛选”；符号键、侧栏、重命名和地址栏输入不受影响")
+                    tip: qsTr("文件列表有焦点时输入字母或数字即可搜索当前文件夹；符号键、侧栏、重命名和地址栏输入不受影响")
                     unlocks: [folderTypingRow]
 
                     ToggleSwitch {
@@ -7912,8 +7847,7 @@ Window {
                     id: arkeTypingRow
                     title: qsTr("在 Arke 里直接打字搜索")
                     keywords: qsTr("Arke;直接打字;输入;当前文件夹;双栏;type to search").split(";")
-                    description: qsTr("文件列表有焦点时，输入字母或数字即可搜索当前文件夹")
-                    tip: qsTr("仅在 Arke 能识别当前文件夹和列表焦点时生效，重命名、地址栏和侧栏保留原有输入方式")
+                    tip: qsTr("文件列表有焦点时输入字母或数字即可搜索当前文件夹；重命名、地址栏和侧栏保留原有输入方式")
                     unlocks: [folderTypingRow]
 
                     ToggleSwitch {
@@ -7931,8 +7865,7 @@ Window {
                     shown: window.editor.opusTyping
                     title: qsTr("在 Directory Opus 里搜索的范围")
                     keywords: qsTr("Opus;DOpus;打字;范围;整个电脑;全盘;当前文件夹;type to search;scope").split(";")
-                    description: qsTr("搜索框出现在文件列表的右下角")
-                    tip: qsTr("整个电脑：搜索框里不带当前路径，直接全盘搜索")
+                    tip: qsTr("搜索框出现在文件列表右下角；选“整个电脑”时直接全盘搜索")
 
                     ScopeTabs {
                         labels: [qsTr("当前文件夹"), qsTr("整个电脑")]
@@ -7960,7 +7893,7 @@ Window {
                 SettingRow { // GitHub #40
                     title: qsTr("让其他软件把 Win顺 当作 Everything 搜索")
                     keywords: qsTr("Everything;兼容;Directory Opus;DOpus;Total Commander;TC;es.exe;SDK;IPC").split(";")
-                    description: qsTr("Directory Opus、Total Commander 等软件里的 Everything 搜索由 Win顺 回答，不用再装 Everything")
+                    description: qsTr("供 Directory Opus、Total Commander 等软件直接调用")
                     tip: qsTr("Everything 自己在运行时仍由它回答。打开后，本机的程序都可以通过这个接口查到索引里的文件名；“不搜索的文件夹”也会建索引给它们查，只是不出现在 Win顺 自己的结果里")
 
                     ToggleSwitch {
@@ -7992,8 +7925,7 @@ Window {
                             rows.push(folderMenuGroupsRow.unlocks[i])
                         return rows
                     }
-                    description: qsTr("在空白处双击或按中键弹出常用文件夹菜单，选中后直接在当前窗口打开")
-                    tip: qsTr("Listary 正在运行时会自动交给 Listary 处理，避免弹出两个菜单。Total Commander 等别的文件管理器里认不出空白处，用下面的快捷键弹出")
+                    tip: qsTr("在空白处双击或按中键弹出常用文件夹菜单，选中后在当前窗口打开。Listary 运行时会自动交由其处理；Total Commander 等可用下方快捷键弹出")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -8221,7 +8153,8 @@ Window {
                     sub: true
                     shown: window.editor.folderMenu && window.editor.folderMenuFavorites
                     title: qsTr("收藏夹里显示的类型")
-                    description: qsTr("至少保留一项；未勾选的类型不再出现，应用也可在菜单里直接展开或折叠")
+                    description: qsTr("至少保留一项")
+                    tip: qsTr("未勾选的类型不再出现；应用也可在菜单里直接展开或折叠")
                     keywords: qsTr("文件夹菜单;收藏夹;收藏;类型;隐藏;过滤;文件夹;文件;应用;系统设置;自定义命令;插件功能;折叠;展开;favorites;apps;plugins;hide;fold;collapse").split(";")
 
                     FlatButton {
@@ -8320,7 +8253,7 @@ Window {
                     sub: true
                     shown: window.editor.folderMenu
                     title: qsTr("文件夹的子列也列出文件")
-                    description: qsTr("文件夹在前、文件在后，点一下文件就打开；打开、保存对话框里仍只列文件夹")
+                    description: qsTr("打开/保存对话框中仍只列文件夹")
                     keywords: qsTr("文件夹菜单;文件;子列;子菜单;列出文件;打开文件;Listary;files").split(";")
 
                     ToggleSwitch {
@@ -8336,7 +8269,6 @@ Window {
                     sub: true
                     shown: window.editor.folderMenu
                     title: qsTr("菜单里的操作")
-                    description: qsTr("菜单末尾的“在此搜索”“复制路径”“收藏这个文件夹”等；没勾选的不再出现")
                     keywords: qsTr("文件夹菜单;搜索;复制路径;复制地址;copy path;命令提示符;cmd;PowerShell;收藏;设置;隐藏;search;command prompt;favorites;settings").split(";")
 
                     body: Flow {
@@ -8373,7 +8305,6 @@ Window {
                     title: qsTr("用快捷键弹出文件夹菜单")
                     keywords: qsTr("快捷键;热键;组合键;文件夹菜单;收藏;最近;对话框;Directory Opus;Total Commander;XYplorer;Pulse;OneCommander;Arke;hotkey;folder menu").split(";")
                     values: [window.editor.folderMenuHotkey]
-                    description: qsTr("双击被占用时使用，在文件管理器或对话框中按下即可弹出菜单")
                     tip: qsTr("支持资源管理器、桌面、Directory Opus、Total Commander、XYplorer、OneCommander、Arke 及“打开/另存为”对话框（在当前窗口跳转）；在 Pulse 中交给 Pulse 处理；在其他窗口中用默认文件管理器打开。再按一次关闭")
 
                     FlatButton {
@@ -8410,8 +8341,7 @@ Window {
                 SettingRow {
                     title: qsTr("Ctrl+G 转到文件管理器的文件夹")
                     keywords: qsTr("跳转;转到;对话框;另存为;打开文件;资源管理器;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles;jump").split(";")
-                    description: qsTr("在“打开”“另存为”里按 Ctrl+G，转到文件管理器当前的文件夹")
-                    tip: qsTr("支持资源管理器、Total Commander、Directory Opus、XYplorer、Pulse、OneCommander、Arke（0.11 及以上）、Tessoa（0.22 及以上）和 Rustyfiles；开着多个窗口或标签时，连续按 Ctrl+G 依次切换")
+                    tip: qsTr("在“打开/另存为”对话框按 Ctrl+G 转到文件管理器当前文件夹。支持资源管理器、Total Commander、Directory Opus、XYplorer、Pulse、OneCommander、Arke（0.11+）、Tessoa（0.22+）和 Rustyfiles；多个窗口或标签时连按 Ctrl+G 切换")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -8441,8 +8371,7 @@ Window {
                     shown: window.editor.dialogBar
                     title: qsTr("在文件列表里直接打字搜索")
                     keywords: qsTr("打字;直接打字;输入;对话框;文件列表;当前文件夹;Listary;type to search").split(";")
-                    description: qsTr("点到文件列表里打字，直接进搜索框")
-                    tip: qsTr("当前文件夹里的结果排在前面；按 Esc 回到文件列表。改名、文件名框、地址栏里的输入不受影响；以管理员身份运行的程序的窗口里不生效")
+                    tip: qsTr("点到文件列表里打字直接进搜索框，当前文件夹结果优先；按 Esc 返回。改名、文件名框和地址栏不受影响；管理员程序窗口中不生效")
 
                     ToggleSwitch {
                         objectName: "dialogTypingToggle"
@@ -8459,7 +8388,6 @@ Window {
                     shown: window.editor.dialogBar
                     title: qsTr("搜索框的位置")
                     keywords: qsTr("位置;下方;左边;右边;对话框").split(";")
-                    description: qsTr("“自动”时放在下方，放不下就换到旁边")
 
                     ScopeTabs {
                         dpr: window.dpr
@@ -8497,9 +8425,8 @@ Window {
                                                    || window.editor.dialogBarSuggestRecent
                     title: qsTr("点进来就列出常用位置")
                     keywords: qsTr("最近;常用;隐私;建议;列表;对话框").split(";")
-                    description: anySource
-                                 ? qsTr("点进空白搜索框立即列出下方勾选的位置；关掉后打字才出结果，按 ↓ 仍可展开")
-                                 : qsTr("下方未勾选任何常用位置来源；勾选后生效")
+                    description: anySource ? "" : qsTr("下方未勾选任何来源，勾选后生效")
+                    tip: qsTr("关闭后输入文字才显示结果，按 ↓ 仍可展开")
 
                     ToggleSwitch {
                         objectName: "dialogBarSuggestionsToggle"
@@ -8516,8 +8443,7 @@ Window {
                     shown: window.editor.dialogBar
                     title: qsTr("鼠标停上去就展开列表")
                     keywords: qsTr("悬停;鼠标;停留;自动展开;收藏;最近;对话框;hover").split(";")
-                    description: qsTr("停在搜索框或收藏、最近按钮上展开，移开就收起")
-                    tip: qsTr("展开时不抢对话框的输入；停在搜索框上展开的是常用位置，需要上面的“点进来就列出常用位置”开着")
+                    tip: qsTr("停在搜索框或收藏、最近按钮上展开，移开收起，不抢对话框输入；停在搜索框展开需开启“点进来就列出常用位置”")
 
                     ToggleSwitch {
                         objectName: "dialogBarHoverToggle"
@@ -8535,8 +8461,7 @@ Window {
                     stackControl: true
                     title: qsTr("常用位置里列出的内容")
                     keywords: qsTr("常用位置;弹出;已打开;目录;文件夹;剪贴板;收藏夹;最近;隐私;对话框;open;clipboard;favorites;recent;privacy").split(";")
-                    description: qsTr("未勾选的不会列出，按 ↓ 也不会显示，不影响搜索；全部取消则只保留搜索")
-                    tip: qsTr("“最近使用”取自 Windows 的“最近使用”记录和 Win顺 自己的历史，新的在前，不含网络盘；关掉“记住搜索和打开过的项目”后不列。打开文件的窗口里列最近打开过的文件（只列它能打开的类型），别的窗口里列文件夹")
+                    tip: qsTr("全部取消则只保留搜索。“最近使用”取自 Windows 与 Win顺 历史（不含网络盘），关闭“记住搜索和打开过的项目”后不列；打开文件窗列最近文件，其余列文件夹")
 
                     ScopeTabs {
                         objectName: "dialogBarSuggestionSourcesTabs"
@@ -8564,7 +8489,6 @@ Window {
                     title: qsTr("对话框自动转到文件管理器的文件夹")
                     keywords: qsTr("自动跳转;跟随;对话框;另存为;资源管理器;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles").split(";")
                     unlocks: [dialogAutoJumpWhenRow]
-                    description: qsTr("不用按 Ctrl+G，对话框自己转到文件管理器当前的文件夹")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -8580,8 +8504,8 @@ Window {
                     title: qsTr("什么时候转")
                     keywords: qsTr("自动跳转;切回来;上次保存的位置;对话框").split(";")
                     description: window.editor.dialogAutoJumpWhen === "back"
-                                 ? qsTr("对话框先停在程序或 Windows 原本选的位置，从文件管理器切回来时再转过去")
-                                 : qsTr("对话框一出现就转过去，不停在程序或 Windows 原本选的位置；想回去，点对话框搜索框上的“回到…”")
+                                 ? qsTr("从文件管理器切回对话框时再转过去")
+                                 : qsTr("对话框一出现即转过去；可点“回到…”恢复原位置")
 
                     ScopeTabs {
                         labels: [qsTr("打开时"), qsTr("切回来时")]
@@ -8596,7 +8520,7 @@ Window {
                     title: qsTr("在这些程序的对话框里停用")
                     keywords: qsTr("排除;黑名单;程序;对话框;exe").split(";")
                     values: window.editor.dialogBarExcludedApps
-                    description: qsTr("不显示搜索框，也不自动转过去；Ctrl+G 照常可用。在搜索框的“更多”菜单里添加")
+                    description: qsTr("不显示搜索框也不自动跳转，Ctrl+G 照常可用")
 
                     body: Flow {
                         width: parent.width
@@ -8621,7 +8545,7 @@ Window {
                     objectName: "dialogRulesRow"
                     title: qsTr("程序自己的选文件窗口")
                     keywords: qsTr("规则;自定义;对话框;识别;添加数据;ArcGIS;CAD;dialogs.json").split(";")
-                    description: qsTr("有的程序用自己画的窗口选文件，上面几项认不出它。打开那个窗口，回来点“识别窗口”，它就也能搜、能转")
+                    description: qsTr("打开自绘选文件窗口后回来点“识别窗口”即可适配")
                                  + (window.editor.dialogRuleStatus.length > 0 ? "\n" + window.editor.dialogRuleStatus : "")
 
                     FlatButton {
@@ -8717,12 +8641,12 @@ Window {
                 width: parent.width
                 title: qsTr("记录范围与图文识别")
                 glyph: "\uE77F"
-                note: qsTr("只存在这台电脑上，不会上传。按住 Ctrl 或 Shift 点击可以多选，合在一起粘贴。")
+                note: qsTr("仅存于本机，不会上传。按住 Ctrl 或 Shift 点击可多选合并粘贴。")
 
                 SettingRow {
                     title: qsTr("记录剪贴板历史")
                     keywords: qsTr("剪切板;复制;历史;clipboard").split(";")
-                    description: qsTr("关闭后停止监听并释放历史缓存，已有记录保留在本机。密码管理器复制的密码不会被记录")
+                    description: qsTr("密码管理器复制的内容不会记录；关闭后保留已有历史")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -8737,8 +8661,7 @@ Window {
                     shown: window.editor.clipboard
                     title: qsTr("复制提示音")
                     keywords: qsTr("声音;音效;提示音;复制音;响一声;sound;beep").split(";")
-                    description: qsTr("记下一次复制时轻响一声，按了 Ctrl+C 不用再猜有没有复制上")
-                    tip: qsTr("打开时先响一声。密码管理器等不记录的复制不响；音量跟着 Windows 的“系统声音”")
+                    tip: qsTr("记下一次复制时轻响一声，打开时先响一声。密码管理器等不记录的复制不响；音量跟随 Windows“系统声音”")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -8752,9 +8675,7 @@ Window {
                     shown: window.editor.clipboard
                     title: qsTr("记录图片")
                     keywords: qsTr("截图;图片;照片;image").split(";")
-                    description: window.editor.screenshotHistory
-                                 ? qsTr("复制的图片也记下来；Win顺 截图在下方单独控制")
-                                 : qsTr("截图和复制的图片也记下来")
+                    description: window.editor.screenshotHistory ? qsTr("Win顺 截图由下方单独控制") : ""
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -8768,11 +8689,7 @@ Window {
                     objectName: "clipboardScreenshotsRow"
                     title: qsTr("记录截图")
                     keywords: qsTr("截图;截屏;贴图;保存;复制;历史;screenshot;pin").split(";")
-                    description: window.editor.clipboardScreenshots === "all"
-                                 ? qsTr("复制、贴图、保存的 Win顺 截图都记进剪贴板历史")
-                                 : window.editor.clipboardScreenshots === "copied"
-                                 ? qsTr("只有点“复制”的 Win顺 截图记进剪贴板历史，只贴图或保存的不记")
-                                 : qsTr("Win顺 截图不记进剪贴板历史；复制仍写入系统剪贴板，可直接粘贴")
+                    tip: qsTr("全部：复制、贴图、保存都记录；仅复制时：只记点“复制”的；不记录：仅写入系统剪贴板，不进历史")
                     shown: window.editor.screenshotHistory
 
                     ScopeTabs {
@@ -8816,8 +8733,9 @@ Window {
                     keywords: qsTr("截图;截图历史;截屏;关键词;screenshot").split(";")
                     values: [window.editor.captureKeyword]
                     description: window.editor.clipboardScreenshots === "off"
-                                 ? qsTr("在搜索框输入“%1”加空格，列出已有截图（“记录截图”已关闭，新截图不再加入）；Enter 复制并粘贴，Ctrl+Enter 贴到屏幕，Delete 删除").arg(window.editor.captureKeyword)
-                                 : qsTr("在搜索框输入“%1”加空格，列出截过的图，再输入文字按图里识别出的文字筛选；Enter 复制并粘贴，Ctrl+Enter 贴到屏幕，Delete 删除").arg(window.editor.captureKeyword)
+                                 ? qsTr("搜索框输入“%1 ”列出已有截图（“记录截图”已关闭）").arg(window.editor.captureKeyword)
+                                 : qsTr("搜索框输入“%1 ”列出截图，再打字按图中文字筛选").arg(window.editor.captureKeyword)
+                    tip: qsTr("Enter 复制并粘贴，Ctrl+Enter 贴到屏幕，Delete 删除")
                     shown: window.editor.screenshotHistory
                     bodyShown: captureKeywordError.text.length > 0
 
@@ -8850,8 +8768,7 @@ Window {
                     objectName: "clipboardDuplicatesRow"
                     title: qsTr("保留重复项")
                     keywords: qsTr("重复;去重;合并;多次复制;再次复制;允许重复;Ditto;duplicate").split(";")
-                    description: qsTr("同样的内容再复制一次，也记成新的一条；关闭时只留一条，移到最前")
-                    tip: qsTr("连着复制同样的内容也各记一条。只有半秒内的重复才算同一次复制（有的程序复制一次会写两遍剪贴板）。从剪贴板里粘贴出去不算复制，不会多出一条")
+                    tip: qsTr("相同内容再次复制也记为新条；关闭时只留一条移到最前。半秒内重复算同一次复制，从剪贴板粘贴不重复记录")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -8864,10 +8781,8 @@ Window {
                     objectName: "clipboardPrivateWindowsRow"
                     title: qsTr("记录浏览器无痕窗口里的复制")
                     keywords: qsTr("无痕;隐私;隐身;无痕模式;隐私窗口;浏览器;Chrome;Edge;InPrivate;incognito;private").split(";")
-                    description: window.editor.clipboardPrivateWindows
-                                 ? qsTr("Chrome、Edge 等浏览器的无痕窗口里复制的内容也记进历史；密码管理器里的密码仍然不记")
-                                 : qsTr("现在不记，和 Win+V 一样；打开后，密码管理器里的密码仍然不记")
-                    tip: qsTr("Firefox 的隐私窗口除外：它的复制和密码在剪贴板上一模一样，分不出来，所以一直不记")
+                    description: qsTr("密码管理器里的密码仍然不记")
+                    tip: qsTr("支持 Chrome、Edge 等无痕窗口；Firefox 隐私窗口的复制无法与密码区分，因此始终不记")
 
                     ToggleSwitch {
                         objectName: "clipboardPrivateWindowsSwitch"
@@ -8882,7 +8797,6 @@ Window {
                     title: qsTr("不记录这些程序复制的内容")
                     keywords: qsTr("密码;隐私;排除;程序;截图;exe;KeePass").split(";")
                     values: window.editor.clipboardExcludedApps
-                    description: qsTr("给密码管理器、外部截图工具等再加一层保险")
 
                     body: [
                         Flow {
@@ -8932,13 +8846,6 @@ Window {
                 SettingRow {
                     title: qsTr("单击一条时")
                     keywords: qsTr("单击;点击;点一下;仅选中;不预览;关闭;off;单击复制;单击粘贴;只复制;直接粘贴;双击;远程;手机;触屏").split(";")
-                    description: window.editor.clipboardClickAction === "none"
-                                 ? qsTr("点一下只选中这一条，不打开预览，双击或按 Enter 粘贴。按住 Ctrl 或 Shift 点击是多选")
-                                 : window.editor.clipboardClickAction === "copy"
-                                   ? qsTr("点一下就复制并收起剪贴板，到要用的地方按 Ctrl+V。按住 Ctrl 或 Shift 点击是多选")
-                                   : window.editor.clipboardClickAction === "paste"
-                                     ? qsTr("点一下就粘贴，和 Windows 自带的剪贴板一样，手机远程操作时也方便。按住 Ctrl 或 Shift 点击是多选")
-                                     : qsTr("点一下预览，双击或按 Enter 粘贴。按住 Ctrl 或 Shift 点击是多选")
 
                     ScopeTabs {
                         objectName: "clipboardClickChoice"
@@ -8952,8 +8859,8 @@ Window {
                 SettingRow {
                     title: qsTr("默认粘贴为纯文本")
                     keywords: qsTr("纯文本;格式;去格式;无格式;去掉格式;富文本;样式;字体;保留格式;Word;WPS").split(";")
-                    description: qsTr("粘贴文字时去掉字体、颜色、链接等格式，贴进 Word、WPS 也和打字一样。要保留格式时按 Shift+Enter，或在右键菜单里选“保留格式粘贴”")
-                    tip: qsTr("单击、双击、Enter、Alt+数字和快速粘贴快捷键都按纯文本粘贴；文件和图片照常粘贴")
+                    description: qsTr("要保留格式粘贴请按 Shift+Enter")
+                    tip: qsTr("去掉字体、颜色、链接等格式，单击、双击、Enter、数字键和快速粘贴均生效；文件和图片照常粘贴")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -8965,8 +8872,8 @@ Window {
                 SettingRow {
                     title: qsTr("用模拟键盘逐字输入粘贴文字")
                     keywords: qsTr("逐字输入;模拟键盘;打字;禁用粘贴;无法粘贴;密码框;远程桌面;虚拟机;type;keyboard").split(";")
-                    description: qsTr("适合禁止 Ctrl+V 的密码框、远程桌面或虚拟机；只对 2000 字以内的纯文本生效，更长文字、图片和文件仍用常规粘贴。不开启时也可在列表右键菜单选“逐字输入”")
-                    tip: qsTr("输入中途按 Esc 或切换窗口会立即停止，且不会覆盖系统剪贴板；管理员身份运行的程序里无法模拟输入")
+                    description: qsTr("适合禁用 Ctrl+V 的密码框或远程桌面（限 2000 字内纯文本）")
+                    tip: qsTr("更长文字、图片和文件仍用常规粘贴；不开启时也可在右键菜单选“逐字输入”。中途按 Esc 或切窗立即停止，管理员程序窗口中无法模拟输入")
 
                     ToggleSwitch {
                         objectName: "clipboardTypeTextPasteSwitch"
@@ -8979,7 +8886,7 @@ Window {
                 SettingRow { // a chat request, 2026-11-27: several entries pasted one after another
                     title: qsTr("打开时钉住")
                     keywords: qsTr("钉住;一直;保持;不收起;不关闭;连续粘贴;粘贴多条;Ctrl+T;pin;keep open;stay open").split(";")
-                    description: qsTr("不用每次按 Ctrl+T：剪贴板打开就是钉住的，粘贴后不收起，适合连着粘贴好几条；按 Esc 关闭，Ctrl+T 可以临时取消")
+                    tip: qsTr("粘贴后不收起，适合连续粘贴多条；按 Esc 关闭，Ctrl+T 临时取消")
 
                     ToggleSwitch {
                         objectName: "clipboardKeepPinnedSwitch"
@@ -8992,8 +8899,7 @@ Window {
                 SettingRow {
                     title: qsTr("粘贴后保持位置")
                     keywords: qsTr("位置;顺序;排序;跳到最前;置顶;不动;固定顺序;粘贴后").split(";")
-                    description: qsTr("从列表里粘贴一条后留在原来的位置，不跳到最前面")
-                    tip: qsTr("重新复制同样的内容仍会排到最前（开着“保留重复项”时是在最前新记一条）。粘贴过的条目右下角带蓝色对勾，也不会因“保留天数”到期而被删")
+                    tip: qsTr("粘贴后留在原位置不跳到最前，重新复制仍会置顶。粘贴过的条目带蓝色对勾，也不会因保留时间到期被删")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -9005,9 +8911,6 @@ Window {
                 SettingRow { // a side preview left open comes back with the window (GitHub #9; off since #174)
                     title: qsTr("再次打开时恢复预览")
                     keywords: qsTr("预览;恢复;记住;保留;保持;下次;再次;侧边;restore;preview").split(";")
-                    description: window.editor.clipboardPreviewRestore
-                                 ? qsTr("预览开着时关闭剪贴板，下次打开预览也跟着回来")
-                                 : qsTr("关闭剪贴板时预览一起收起，下次打开从列表开始")
 
                     ToggleSwitch {
                         objectName: "clipboardPreviewRestoreSwitch"
@@ -9020,10 +8923,7 @@ Window {
                 SettingRow { // a key or a token copied comes in kept from view (GitHub #590)
                     title: qsTr("自动遮住密钥和令牌")
                     keywords: qsTr("密钥;令牌;Token;API Key;密码;脱敏;遮住;隐藏;打码;直播;录屏;共享屏幕;会议;secret;mask").split(";")
-                    description: window.editor.clipboardMaskSecrets
-                                 ? qsTr("复制到密钥、令牌时，列表和预览只显示它的头 4 位和尾 4 位，中间用圆点代替；粘贴出去仍是完整内容")
-                                 : qsTr("复制的密钥、令牌和其他文字一样照常显示")
-                    tip: qsTr("适合直播、录屏、共享屏幕时用。只认格式明确的：sk-、ghp_、AKIA 这类开头的密钥，JWT，私钥，以及 API_KEY=、token: 后面的值。想看某一条的完整内容，右键选“显示内容”；只对打开之后复制的内容生效")
+                    tip: qsTr("列表和预览只显示首尾各 4 位，粘贴仍为完整内容；右键选“显示内容”可查看。自动识别 sk-、ghp_、AKIA、JWT、私钥及 API_KEY=/token: 等格式，仅对开启后新复制的内容生效")
 
                     ToggleSwitch {
                         objectName: "clipboardMaskSecretsSwitch"
@@ -9038,8 +8938,8 @@ Window {
                     title: qsTr("链接显示网页标题")
                     keywords: qsTr("链接;网址;网页;标题;摘要;简介;联网;预览;link;url;title;summary").split(";")
                     description: window.editor.clipboardLinkTitles
-                                 ? qsTr("列表里显示网页标题和网址；看预览时访问这个网址，读出标题和简介")
-                                 : qsTr("不访问链接的网址，列表和预览只显示网址")
+                                 ? qsTr("查看预览时联网读取网页标题和简介")
+                                 : qsTr("不联网，仅显示网址")
                     tip: qsTr("只在你看某条链接的预览时才访问它，复制时不会。读到的标题也能被搜索找到")
 
                     ToggleSwitch {
@@ -9053,7 +8953,6 @@ Window {
                 SettingRow { // the tab it opens on (GitHub #404); also a tab's own menu, 打开时显示这里
                     title: qsTr("打开时显示")
                     keywords: qsTr("分组;默认;打开;标签;记住;上次;固定;文本;链接;图片;文件;tab;group").split(";")
-                    description: qsTr("每次打开剪贴板先显示哪一栏；在分组上点右键也能设")
 
                     ChoiceBox {
                         id: clipboardOpenTabPicker
@@ -9086,7 +8985,7 @@ Window {
                 SettingRow { // as Windows' own history (feedback 2026-11-30): Clipboard.simple
                     title: qsTr("简洁样式")
                     keywords: qsTr("简洁;简单;干净;精简;极简;隐藏;按钮;图标;来源;时间;底部;提示栏;文件名;Windows 11;Win11;minimal;clean").split(";")
-                    description: qsTr("像 Windows 自带的剪贴板，每条只显示复制的内容：不显示类型图标、来源和时间、截图标记和图片的名字，收起窗口顶上的按钮和底部提示栏")
+                    description: qsTr("仅显示复制内容，隐藏图标、时间与顶底栏")
                     tip: qsTr("钉住 Ctrl+T、预览 Alt+P、查找分组 Ctrl+G 照常能用；有提示或选了多条时底部栏才出现。想让图片和文字一样高，把“图片缩略图”设为“小”")
 
                     ToggleSwitch {
@@ -9099,7 +8998,7 @@ Window {
 
                 SettingRow {
                     title: qsTr("悬停预览")
-                    description: qsTr("鼠标停在一条记录上时弹出预览。关掉后仍可用中键或快捷键打开侧边预览")
+                    keywords: qsTr("悬停;预览;中键;侧边预览;hover;preview").split(";")
 
                     ToggleSwitch {
                         objectName: "clipboardHoverPreviewSwitch"
@@ -9111,7 +9010,7 @@ Window {
 
                 SettingRow {
                     title: qsTr("显示行内按钮")
-                    description: qsTr("在选中或指向的记录上显示操作按钮。关掉后仍可用右键菜单和快捷键")
+                    keywords: qsTr("按钮;操作;右键;row buttons;actions").split(";")
 
                     ToggleSwitch {
                         objectName: "clipboardRowButtonsSwitch"
@@ -9125,7 +9024,8 @@ Window {
                     id: clipboardUiSizeRow
                     title: qsTr("剪贴板大小")
                     keywords: qsTr("字体;字号;文字大小;行高;密集;紧凑;宽松;ditto;Ctrl++;Ctrl+-;Ctrl+0;zoom;font size;dense").split(";")
-                    description: qsTr("剪贴板文字和行高，可以和搜索框不同；在剪贴板里按 Ctrl++ / Ctrl+- 可快速调整，Ctrl+0 恢复跟随。密集是每条一行的小字")
+                    description: qsTr("按 Ctrl++ / Ctrl+- 快速调整，Ctrl+0 恢复跟随")
+                    tip: qsTr("“密集”是每条一行的小字")
 
                     body: PageTabs {
                         objectName: "clipboardSizeChoices"
@@ -9140,7 +9040,6 @@ Window {
                 SettingRow {
                     title: qsTr("图片缩略图")
                     keywords: qsTr("缩略图;图片;截图;放大;看清;细节;等高;一样高;行高;整齐").split(";")
-                    description: qsTr("小：图片那一行和别的一样高；大：缩略图能看清细节，不用打开预览")
 
                     ScopeTabs {
                         readonly property var sizes: ["small", "standard", "large"]
@@ -9163,9 +9062,6 @@ Window {
                     id: clipboardOpenAtRow
                     readonly property var places: ["caret", "pointer", "last"]
                     keywords: qsTr("位置;鼠标;指针;光标;跟随;弹出;输入框;固定;上次;记住;居中;中间").split(";")
-                    description: window.editor.clipboardOpenAt === "last"
-                                 ? qsTr("每次都开在同一处，大小不变：没拖过时在屏幕中间偏上，拖到别处就记住那里；有鼠标的那块屏幕上")
-                                 : qsTr("每次打开时放在所选位置旁边，空间不足时自动调整到屏幕内")
 
                     ScopeTabs {
                         labels: [qsTr("输入光标旁"), qsTr("鼠标指针旁"), qsTr("上次的位置")]
@@ -9182,15 +9078,7 @@ Window {
                     shown: window.editor.clipboardOpenAt !== "last"
                     title: qsTr("开在光标上方时翻转")
                     keywords: qsTr("布局;上方;下方;翻转;颠倒;倒序;顺序;搜索栏;搜索框;顶部;底部;固定").split(";")
-                    // Off: laid out as under the caret, so the search box stays
-                    // at the top (or under the entries with 搜索框位置 "far").
-                    description: window.editor.clipboardFlipAbove
-                                 ? (window.editor.clipboardSearchBoxSide === "far"
-                                    ? qsTr("开在光标上方时上下翻过来：最新的条目挨着光标，越往上越早。关掉后，始终从上往下排")
-                                    : qsTr("开在光标上方时上下翻过来：搜索框和最新的条目挨着光标，越往上越早。关掉后，搜索框始终在窗口顶部"))
-                                 : (window.editor.clipboardSearchBoxSide === "far"
-                                    ? qsTr("始终从上往下排，搜索框在条目下面")
-                                    : qsTr("搜索框始终在窗口顶部，最新的条目在最上面"))
+                    tip: qsTr("开在光标上方时上下倒序，让最新条目挨着光标；关掉后始终从上往下排")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -9205,9 +9093,7 @@ Window {
                     sub: true
                     title: qsTr("显示搜索框")
                     keywords: qsTr("搜索框;搜索;隐藏;关闭;输入框;打字").split(";")
-                    description: window.editor.clipboardSimple // 简洁样式 has no buttons up there either
-                                 ? qsTr("关掉后打字不再搜索；方向键、Enter 和快捷键照常")
-                                 : qsTr("关掉后窗口顶上只留按钮，打字不再搜索；方向键、Enter 和快捷键照常")
+                    tip: qsTr("关掉后打字不再搜索；方向键、Enter 和快捷键照常可用")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -9222,9 +9108,6 @@ Window {
                     sub: true
                     title: qsTr("搜索框位置")
                     keywords: qsTr("布局;上方;下方;搜索框;位置;输入框;顶部;底部").split(";")
-                    description: window.editor.clipboardFlipAbove
-                                 ? qsTr("远离光标时，条目挨着光标，搜索框在窗口另一头")
-                                 : qsTr("远离光标时，搜索框放到条目下面")
 
                     ScopeTabs {
                         labels: [qsTr("靠近光标"), qsTr("远离光标")]
@@ -9236,7 +9119,6 @@ Window {
                 SettingRow {
                     title: qsTr("全屏时不响应剪贴板快捷键")
                     keywords: qsTr("全屏;游戏;快捷键;屏蔽;暂停;clipboard;fullscreen").split(";")
-                    description: qsTr("其他程序全屏时，快捷键不弹出剪贴板；仍然记录复制内容，也能从菜单手动打开")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -9336,7 +9218,7 @@ Window {
                     title: qsTr("另设快捷键")
                     keywords: qsTr("快捷键;热键;组合键;hotkey").split(";")
                     values: [window.editor.clipboardHotkey]
-                    description: qsTr("不想换掉 Win+V 时用，例如 Win+Alt+V")
+                    description: qsTr("例如 Win+Alt+V")
 
                     FlatButton {
                         dpr: window.dpr
@@ -9369,8 +9251,8 @@ Window {
                     keywords: qsTr("双击;连按;呼出;剪切板;自定义;double tap;double ctrl;double alt;double shift;caps lock").split(";")
                     values: [window.editor.clipboardDoubleTapName]
                     description: window.editor.doubleCtrl && window.editor.doubleTapAction === "clipboard"
-                                 ? qsTr("双击 %1 已经能打开（在“快捷键”里设的），这里可以再加一个键").arg(window.tapKey)
-                                 : qsTr("连按两下打开，再连按两下收起。可以用左右 Ctrl、Alt、Shift，Caps Lock 或 F 键")
+                                 ? qsTr("双击 %1 已可打开，此处可再加一个键").arg(window.tapKey)
+                                 : qsTr("支持左右 Ctrl/Alt/Shift、Caps Lock 或 F 键")
 
                     FlatButton {
                         dpr: window.dpr
@@ -9411,8 +9293,7 @@ Window {
                     title: qsTr("粘贴为纯文本的快捷键")
                     keywords: qsTr("纯文本;去格式;无格式;清除格式;去掉格式;PureText;快捷键;热键;plain text;paste;hotkey").split(";")
                     values: [window.editor.pastePlainHotkey]
-                    description: qsTr("在任何程序里按下，把剪贴板里的文字去掉字体、颜色和链接后粘贴，例如 Ctrl+Alt+V")
-                    tip: qsTr("剪贴板里也换成纯文本。不记录剪贴板历史时也能用")
+                    tip: qsTr("在任意程序里按下即去除字体、颜色和链接后粘贴（剪贴板内同步转为纯文本）；不记录历史时也能用")
 
                     FlatButton {
                         dpr: window.dpr
@@ -9442,7 +9323,6 @@ Window {
                     id: clipboardHoldRow
                     title: qsTr("按住连按快捷键，松开粘贴")
                     keywords: qsTr("快捷键;按住;连按;松开;选择;Ditto;hotkey").split(";")
-                    description: qsTr("按住修饰键每按一次往下选一条，松开粘贴")
                     tip: qsTr("按住快捷键里的 Ctrl、Alt、Shift 或 Win，每再按一下就往下选一条，松开就粘贴；按住约一秒再松开，粘贴第一条；按住时按 Esc 不粘贴。开启后按住再按快捷键不再关闭窗口")
 
                     ToggleSwitch {
@@ -9455,7 +9335,7 @@ Window {
                 SettingRow {
                     title: qsTr("粘贴到以管理员身份运行的程序")
                     keywords: qsTr("管理员;权限;提权;粘贴不上;索引服务;admin;elevated").split(";")
-                    description: qsTr("由索引服务代按粘贴键；关闭后只复制，要自己按 Ctrl+V")
+                    description: qsTr("由索引服务代按粘贴键；关闭后仅复制")
                     tip: qsTr("Win顺 以普通权限运行，Windows 不让它向管理员程序发按键。开启后，选中的内容先放上剪贴板，再由索引服务在那个窗口里按一次 Ctrl+V（终端里是 Shift+Insert）；它只按这一组键，只对正在最前面的管理员窗口。没有安装索引服务时，仍然要自己按 Ctrl+V")
 
                     ToggleSwitch {
@@ -9470,7 +9350,7 @@ Window {
                     title: qsTr("用 Shift+Insert 粘贴的程序")
                     keywords: qsTr("终端;Shift+Insert;Ctrl+V;乱码;Xshell;MoTTY;MobaXterm;PuTTY;SSH;terminal").split(";")
                     values: window.editor.clipboardShiftInsertApps
-                    description: qsTr("已内置支持 Xshell、MobaXterm / MoTTY、PuTTY、mintty 等终端；其他在粘贴时出现乱码的终端可添在这里")
+                    description: qsTr("已内置 Xshell、MobaXterm、PuTTY、mintty，可补充其他终端")
 
                     body: [
                         Flow {
@@ -9523,8 +9403,8 @@ Window {
                     unlocks: [clipNumberHintsRow]
                     keywords: qsTr("快捷键;数字键;序号;Alt+1;Ctrl+1;冲突;hotkey").split(";")
                     description: (window.editor.clipboardPlainByDefault
-                                  ? qsTr("打开剪贴板面板后，按 %1+1 粘贴当前可见的第 1 条，依此类推到第 9 条（随列表滚动更新）；加按 Shift 保留格式粘贴")
-                                  : qsTr("打开剪贴板面板后，按 %1+1 粘贴当前可见的第 1 条，依此类推到第 9 条（随列表滚动更新）；加按 Shift 粘贴为纯文本"))
+                                  ? qsTr("按 %1+1 至 9 粘贴可见条目，加 Shift 保留格式")
+                                  : qsTr("按 %1+1 至 9 粘贴可见条目，加 Shift 贴纯文本"))
                                  .arg(window.editor.clipboardNumberKeys === "ctrl" ? "Ctrl" : "Alt")
 
                     ScopeTabs {
@@ -9549,9 +9429,8 @@ Window {
                     sub: window.editor.clipboardNumberKeys !== "off"
                     shown: window.editor.clipboardNumberKeys !== "off" || window.editor.letterJump
                     title: qsTr("序号提示")
-                    description: window.editor.clipboardNumberKeys === "off"
-                                 ? qsTr("启动器、剪贴板和对话框搜索栏共用；关闭数字键时提前预览各行字母，轻按直达键后高亮触发")
-                                 : qsTr("启动器、剪贴板和对话框搜索栏共用；隐藏提示不影响数字快捷键，关闭数字键时也用于预览字母直达")
+                    description: qsTr("启动器、剪贴板和对话框搜索栏共用")
+                    tip: qsTr("隐藏提示不影响数字快捷键；关闭数字键时也用于提前预览字母直达")
                     keywords: qsTr("快捷键;数字键;字母;字母直达;图标;按住;显示;隐藏").split(";")
 
                     ScopeTabs {
@@ -9564,7 +9443,8 @@ Window {
                 SettingRow {
                     title: qsTr("不打开面板直接粘贴")
                     keywords: qsTr("全局;快捷键;数字键;直接粘贴;无需面板;Ctrl+1;Alt+1;Ditto;QuickClipboard").split(";")
-                    description: qsTr("按“全部”列表的前九条粘贴，沿用“固定优先”顺序，不受搜索和分组影响。启用后会占用其他程序的同名快捷键，例如浏览器切换标签页。")
+                    description: qsTr("按“全部”前 9 条直接粘贴；会占用其他程序的同名快捷键")
+                    tip: qsTr("沿用“固定优先”顺序，不受搜索和分组影响；启用后会占用浏览器切换标签页等同名快捷键")
 
                     ScopeTabs {
                         labels: [qsTr("关闭"), "Ctrl+1–9", "Alt+1–9"]
@@ -9631,23 +9511,23 @@ Window {
                     id: clipActionKeyRows
                     model: [
                         { id: "ToggleWindowPin", title: qsTranslate("ws::ClipboardKeys", "钉住窗口"),
-                          desc: qsTr("一直显示在最上面，粘贴后也不收起") },
+                          desc: "" },
                         { id: "TogglePreview", title: qsTranslate("ws::ClipboardKeys", "打开 / 关闭预览"),
-                          desc: qsTr("光标在搜索框末尾时，按 → 也能打开预览") },
+                          desc: qsTr("光标在搜索框末尾按 → 也可打开") },
                         { id: "FindGroup", title: qsTranslate("ws::ClipboardKeys", "查找分组"),
-                          desc: qsTr("输入分组名称，回车进入") },
+                          desc: "" },
                         { id: "PinImage", title: qsTranslate("ws::ClipboardKeys", "贴到屏幕"),
-                          desc: qsTr("把选中的图片或文字贴到屏幕（需安装截图插件）") },
+                          desc: qsTr("需安装截图插件") },
                         { id: "Pin", title: qsTranslate("ws::ClipboardKeys", "固定 / 取消固定"),
                           desc: qsTr("固定后的条目不会过期") },
                         { id: "Edit", title: qsTranslate("ws::ClipboardKeys", "编辑图片 / 修改文字"),
-                          desc: qsTr("图片打开编辑器，文字在预览区直接修改") },
+                          desc: "" },
                         { id: "SaveFiles", title: qsTranslate("ws::ClipboardKeys", "保存为文件"),
-                          desc: qsTr("把选中的条目导出为文件") },
+                          desc: "" },
                         { id: "EditNote", title: qsTranslate("ws::ClipboardKeys", "加备注 / 改备注"),
-                          desc: qsTr("给当前条目添加或修改备注，搜索备注也能找到") },
+                          desc: "" },
                         { id: "Mask", title: qsTranslate("ws::ClipboardKeys", "遮住 / 显示内容"),
-                          desc: qsTr("在列表和预览里用圆点隐藏敏感内容") }
+                          desc: "" }
                     ]
 
                     delegate: SettingRow {
@@ -9735,7 +9615,6 @@ Window {
                 SettingRow {
                     shown: window.editor.clipboardKeysCustomized
                     title: qsTr("恢复所有面板内快捷键")
-                    description: qsTr("将上方按键全部恢复为默认设置")
                     keywords: clipboardKeysSection.words
 
                     FlatButton {
@@ -9857,9 +9736,7 @@ Window {
 
                     title: qsTr("最多保留")
                     keywords: qsTr("数量;条数;上限;自定义").split(";")
-                    description: maxItems === 0
-                                 ? qsTr("不限条数，只按下面的保留时间删除；“固定”和分组里的一直保留")
-                                 : qsTr("“固定”和分组里的不算，一直保留")
+                    description: qsTr("“固定”和分组里的条目不计入上限")
 
                     ScopeTabs {
                         labels: [qsTr("%1 条").arg(300), qsTr("%1 条").arg(500), qsTr("无限", "clipboard items")]
@@ -9899,7 +9776,7 @@ Window {
 
                     title: qsTr("保留时间")
                     keywords: qsTr("过期;天数;自动删除;自定义;一直保留").split(";")
-                    description: qsTr("这么久没用过的自动删除，分组里的除外")
+                    description: qsTr("超期未用自动清理，固定与分组内除外")
 
                     body: Flow {
                         width: parent.width
@@ -9946,7 +9823,7 @@ Window {
                     // and groups are left alone.
                     title: qsTr("已不存在的文件记录")
                     keywords: qsTr("删除;移走;失效;找不到;missing").split(";")
-                    description: qsTr("隐藏的不显示，搜索还能找到，仍占条数上限；清理的会删掉，不占条数。U 盘拔了、网络盘断了不算")
+                    tip: qsTr("自动隐藏：列表中不显示但可搜到，仍占条数上限；自动清理：直接删除。拔出 U 盘或断开网络盘不算")
 
                     ScopeTabs {
                         labels: [qsTr("不处理"), qsTr("自动隐藏"), qsTr("自动清理")]
@@ -10001,7 +9878,7 @@ Window {
                     keywords: qsTr("CopyQ;Ditto;导入;迁移;分组;文本;表格;txt;csv;import").split(";")
                     description: window.editor.clipboardImportMessage.length > 0
                                  ? window.editor.clipboardImportMessage
-                                 : qsTr("从 CopyQ、Ditto、文本文件（.txt）或表格文件（.csv）导入，放进分组里，不会被自动删除")
+                                 : qsTr("支持 CopyQ、Ditto、.txt 与 .csv，导入至独立分组")
 
                     FlatButton {
                         objectName: "clipboardImportCopyQButton"
@@ -10072,7 +9949,7 @@ Window {
                     keywords: qsTr("备份;还原;恢复;导出;迁移;换电脑;重装;ZIP;backup;restore;export").split(";")
                     description: window.editor.clipboardBackupMessage.length > 0
                                  ? window.editor.clipboardBackupMessage
-                                 : qsTr("把全部历史、分组、备注和图片存成一个 ZIP 文件；换电脑或重装系统后从它还原")
+                                 : qsTr("将历史、分组、备注和图片导出为 ZIP，或从备份还原")
 
                     FlatButton {
                         objectName: "clipboardBackupButton"

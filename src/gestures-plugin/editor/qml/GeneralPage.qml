@@ -151,7 +151,8 @@ Column {
 
         SettingRow {
             title: qsTr("触发手势的鼠标按键")
-            description: qsTr("可同时启用多个按键（至少保留一个）；左键仅作为组合手势的第二个按键，不影响正常点击和拖拽")
+            description: qsTr("可多选（至少保留一个）")
+            tip: qsTr("左键仅作为组合手势的第二个按键，不影响正常点击和拖拽")
 
             body: Flow {
                 width: parent.width
@@ -184,7 +185,7 @@ Column {
         }
         SettingRow { // GitHub #747: the line and the words are two switches
             title: qsTr("画出轨迹")
-            description: qsTr("画的时候显示鼠标走过的线，屏幕边上的小标记也归它")
+            tip: qsTr("绘制手势时显示鼠标轨迹与屏幕边缘标记")
 
             ToggleSwitch {
                 dpr: page.dpr
@@ -194,7 +195,7 @@ Column {
         }
         SettingRow {
             title: qsTr("显示文字提示")
-            description: qsTr("画的时候说明松手会做什么；做完后“已复制”这类小提示也归它")
+            tip: qsTr("绘制时显示动作提示，以及执行后的“已复制”等小提示")
 
             ToggleSwitch {
                 dpr: page.dpr
@@ -204,7 +205,7 @@ Column {
         }
         SettingRow {
             title: qsTr("全屏的程序里也用手势")
-            description: qsTr("关着时，游戏、放幻灯片、全屏看视频时鼠标按键和平常一样，角落和屏幕边也不触发")
+            tip: qsTr("关闭时，全屏游戏、幻灯片或视频里不触发手势、角落和屏幕边")
 
             ToggleSwitch {
                 dpr: page.dpr
@@ -215,7 +216,8 @@ Column {
         SettingRow { // GitHub #717, #829
             objectName: "altDragRow"
             title: qsTr("按住组合键拖动移动窗口")
-            description: qsTr("当前：%1。按住组合键拖动，指针下的窗口跟着走（最大化的先还原）；只点一下不拖仍按原样放行，拖动中按 Esc 取消。与带修饰键的手势冲突时以此功能优先，需要避开的软件可加进下面的排除名单").arg(page.comboLabel(page.editor.dragCombo))
+            description: qsTr("当前：%1").arg(page.comboLabel(page.editor.dragCombo))
+            tip: qsTr("按住组合键拖动指针下方的窗口（最大化窗口会先还原），按 Esc 取消；只点一下仍原样放行。与修饰键手势冲突时以此项优先，可在下方排除名单避开特定软件")
             bodyShown: page.editor.altDrag
 
             ToggleSwitch {
@@ -235,7 +237,8 @@ Column {
         SettingRow { // GitHub #829
             objectName: "altResizeRow"
             title: qsTr("按住组合键拖动调整窗口大小")
-            description: qsTr("当前：%1。按窗口九宫格分区缩放（四角拖对角、四边拖单边、中间拖右下角），最大化或固定大小的窗口不动；只点一下不拖仍按原样放行，拖动中按 Esc 恢复原大小").arg(page.comboLabel(page.editor.resizeCombo))
+            description: qsTr("当前：%1").arg(page.comboLabel(page.editor.resizeCombo))
+            tip: qsTr("按窗口九宫格分区缩放，按 Esc 恢复原大小；最大化或固定大小的窗口不动，只点一下仍原样放行")
             bodyShown: page.editor.altResize
 
             ToggleSwitch {
@@ -254,7 +257,7 @@ Column {
         }
         SettingRow {
             title: qsTr("亮度调节步长")
-            description: qsTr("每次“亮度加”或“亮度减”调整的百分比（1%–25%），滚轮也可微调")
+            tip: qsTr("每次“亮度加/减”的百分比（1%–25%），滚轮也可微调")
 
             Row {
                 spacing: 6
@@ -324,7 +327,7 @@ Column {
         }
         SettingRow {
             title: qsTr("暂停鼠标手势")
-            description: qsTr("暂停后划词工具条也会关闭。在 Win顺 里输入“手势”可暂停或恢复")
+            description: qsTr("暂停后划词工具条也会关闭；在 Win顺 中搜“手势”可切换")
 
             ToggleSwitch {
                 dpr: page.dpr
@@ -343,7 +346,7 @@ Column {
             id: leftAlone
 
             title: qsTr("这些程序里不用手势")
-            description: qsTr("这些程序里鼠标按键和平常一样，角落和屏幕边也不触发（想让角落和屏幕边照常用，打开下一项）。在要排除的程序里，用手势、角落或快捷键做“这个程序里不用手势”，也能直接加进来")
+            tip: qsTr("排除程序内默认同时停用角落和屏幕边（可由下方开关放行）；也可在目标程序中通过“这个程序里不用手势”动作快速加入")
 
             FlatButton {
                 id: addExcluded
@@ -381,7 +384,7 @@ Column {
         SettingRow { // GitHub #651
             objectName: "cornersInExcludedRow"
             title: qsTr("排除的程序里，角落和屏幕边照常用")
-            description: qsTr("开着时，上面的程序只是鼠标按键不触发手势，推到角落、在屏幕边蹭或滚滚轮照常做事。比如 Photoshop 里右键留给它自己，贴着屏幕边调音量仍然可以")
+            tip: qsTr("例如在 Photoshop 中把右键留给软件本身，贴着屏幕边滚轮调音量仍照常生效")
 
             ToggleSwitch {
                 objectName: "cornersInExcludedSwitch"
@@ -399,8 +402,7 @@ Column {
 
         SettingRow {
             title: qsTr("恢复默认手势")
-            description: page.confirming ? qsTr("所有手势、角落、屏幕边和滚轮都会改回刚装好时的样子，你加的会被清掉。确定吗？")
-                                         : qsTr("把所有手势、角落、屏幕边和滚轮改回刚装好时的样子")
+            description: page.confirming ? qsTr("将清除所有自定义手势、角落、屏幕边和滚轮规则，确定吗？") : ""
 
             FlatButton {
                 visible: !page.confirming

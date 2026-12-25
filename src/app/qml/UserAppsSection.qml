@@ -26,7 +26,8 @@ SettingsSection {
         title: qsTr("便携软件文件夹")
         keywords: qsTr("绿色软件;便携;免安装;解压;portable;green;目录;文件夹").split(";")
         values: appsSection.apps.folders
-        description: qsTr("里面的程序（.exe 和快捷方式）像开始菜单里的软件一样搜得到；每个软件一个文件夹时也看下一层，有和文件夹同名的程序就只取它")
+        description: qsTr("收录文件夹里的 .exe 和快捷方式，像开始菜单里的软件一样搜索")
+        tip: qsTr("每个软件一个文件夹时也看下一层，有和文件夹同名的程序就只取它")
 
         FlatButton {
             dpr: appsSection.dpr
@@ -131,7 +132,7 @@ SettingsSection {
         stackControl: width - leftInset - 18 - groups.implicitWidth - 24 < 240
         keywords: qsTr("别名;改名;名字;中文名;隐藏;忽略;不显示;排序;alias;rename;hide;ignore;sort").split(";")
         values: appsSection.apps.items.map(item => item.name)
-        description: qsTr("设置别名后，原名仍可搜索。在搜索结果中右键应用或按 F2 也能设置别名。")
+        description: qsTr("设别名后原名仍可搜；在搜索结果中按 F2 也能改")
         onHitChanged: {
             if (!hit || !hit.values.length)
                 return

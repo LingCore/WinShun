@@ -496,7 +496,7 @@ Item {
 
             SettingRow {
                 title: qsTr("分组里的程序")
-                description: qsTr("里面的程序共用下面的手势；单个程序里设了同一个手势时，以单个程序为准")
+                description: qsTr("共用下方手势，单个程序里设的同名手势优先")
                 stackControl: addGroupAppButton.implicitWidth > controlRoom * 0.42
 
                 FlatButton {
@@ -554,7 +554,7 @@ Item {
 
             SettingRow {
                 title: qsTr("同时使用以下分组的手势")
-                description: qsTr("这里设的相同手势会优先覆盖分组；设成“什么都不做”可在这个程序里单独关掉分组手势")
+                description: qsTr("下方同名手势会覆盖分组；设成“什么都不做”可单独关掉")
 
                 body: Flow {
                     width: parent.width

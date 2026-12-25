@@ -202,8 +202,8 @@
         <translation>Time in a corner before it triggers</translation>
     </message>
     <message>
-        <source>鼠标推到角落后要停留这么久才做事，防止手滑碰到（默认 0.15 秒）</source>
-        <translation>How long the pointer stays in a corner before its rule is done, so that a slip does not trigger it (0.15 s by default)</translation>
+        <source>鼠标推到角落停留满该时间才触发，防止误触（默认 0.15 秒）</source>
+        <translation>Pointer must rest in a corner for this long before triggering (default 0.15 s)</translation>
     </message>
     <message>
         <source>%1 秒</source>
@@ -261,20 +261,12 @@
 <context>
     <name>GeneralPage</name>
     <message>
-        <source>暂停后划词工具条也会关闭。在 Win顺 里输入“手势”可暂停或恢复</source>
-        <translation>Pausing also stops the selection toolbar. Type “gestures” in WinShun to pause or resume.</translation>
-    </message>
-    <message>
         <source>手势</source>
         <translation>Gestures</translation>
     </message>
     <message>
         <source>触发手势的鼠标按键</source>
         <translation>Mouse buttons for gestures</translation>
-    </message>
-    <message>
-        <source>可同时启用多个按键（至少保留一个）；左键仅作为组合手势的第二个按键，不影响正常点击和拖拽</source>
-        <translation>Enable one or more trigger buttons (keep at least one). The left button only works as the second button in multi-button gestures so clicks and drags stay instant</translation>
     </message>
     <message>
         <source>右键</source>
@@ -297,28 +289,12 @@
         <translation>Draw the trail</translation>
     </message>
     <message>
-        <source>画的时候显示鼠标走过的线，屏幕边上的小标记也归它</source>
-        <translation>Shows the line the pointer takes while you draw; also the small mark at a screen's edge</translation>
-    </message>
-    <message>
         <source>显示文字提示</source>
         <translation>Show text hints</translation>
     </message>
     <message>
-        <source>画的时候说明松手会做什么；做完后“已复制”这类小提示也归它</source>
-        <translation>Says what letting go will do while you draw; also the small notes such as “Copied” afterwards</translation>
-    </message>
-    <message>
         <source>全屏的程序里也用手势</source>
         <translation>Gestures in full-screen programs too</translation>
-    </message>
-    <message>
-        <source>关着时，游戏、放幻灯片、全屏看视频时鼠标按键和平常一样，角落和屏幕边也不触发</source>
-        <translation>Off: in games, slide shows and full-screen video mouse buttons act normally, and corners and edges do nothing</translation>
-    </message>
-    <message>
-        <source>暂停后鼠标按键、角落和屏幕边都和平常一样；在 Win顺 里输入“手势”也能暂停和恢复</source>
-        <translation>While paused, mouse buttons, corners and edges act normally; type “gestures” in WinShun to pause or resume too</translation>
     </message>
     <message>
         <source>暂停鼠标手势</source>
@@ -329,10 +305,6 @@
         <translation>Brightness step</translation>
     </message>
     <message>
-        <source>每次“亮度加”或“亮度减”调整的百分比（1%–25%），滚轮也可微调</source>
-        <translation>Percentage change per Brightness up or down action (1%–25%); scroll to fine-tune</translation>
-    </message>
-    <message>
         <source>减小亮度步长</source>
         <translation>Decrease brightness step</translation>
     </message>
@@ -341,16 +313,16 @@
         <translation>Increase brightness step</translation>
     </message>
     <message>
+        <source>暂停后划词工具条也会关闭；在 Win顺 中搜“手势”可切换</source>
+        <translation>Also turns off the selection bar; search “gestures” in WinShun to toggle</translation>
+    </message>
+    <message>
         <source>不用手势的程序</source>
         <translation>Programs left alone</translation>
     </message>
     <message>
         <source>这些程序里不用手势</source>
         <translation>No gestures in these programs</translation>
-    </message>
-    <message>
-        <source>这些程序里鼠标按键和平常一样，角落和屏幕边也不触发（想让角落和屏幕边照常用，打开下一项）。在要排除的程序里，用手势、角落或快捷键做“这个程序里不用手势”，也能直接加进来</source>
-        <translation>Mouse buttons act normally there, and corners and edges do nothing (turn on the next option to keep them). A gesture, corner or shortcut set to “No gestures in this program”, done in the program, adds it too</translation>
     </message>
     <message>
         <source>添加程序</source>
@@ -365,24 +337,12 @@
         <translation>Corners and edges still work in those programs</translation>
     </message>
     <message>
-        <source>开着时，上面的程序只是鼠标按键不触发手势，推到角落、在屏幕边蹭或滚滚轮照常做事。比如 Photoshop 里右键留给它自己，贴着屏幕边调音量仍然可以</source>
-        <translation>On: the programs above only keep the mouse buttons plain; pushing into a corner, rubbing an edge or turning the wheel at an edge still works there. For example the right button stays Photoshop's while the volume at the screen's edge still works</translation>
-    </message>
-    <message>
         <source>恢复</source>
         <translation>Restore</translation>
     </message>
     <message>
         <source>恢复默认手势</source>
         <translation>Restore the default gestures</translation>
-    </message>
-    <message>
-        <source>所有手势、角落、屏幕边和滚轮都会改回刚装好时的样子，你加的会被清掉。确定吗？</source>
-        <translation>All gestures, corners, edges and the wheel go back to how they were when installed; what you added is lost. Sure?</translation>
-    </message>
-    <message>
-        <source>把所有手势、角落、屏幕边和滚轮改回刚装好时的样子</source>
-        <translation>Put all gestures, corners, edges and the wheel back as they were when installed</translation>
     </message>
     <message>
         <source>恢复默认…</source>
@@ -401,16 +361,8 @@
         <translation>Modifier + drag moves a window</translation>
     </message>
     <message>
-        <source>当前：%1。按住组合键拖动，指针下的窗口跟着走（最大化的先还原）；只点一下不拖仍按原样放行，拖动中按 Esc 取消。与带修饰键的手势冲突时以此功能优先，需要避开的软件可加进下面的排除名单</source>
-        <translation>Current: %1. Hold and drag to move the window under the pointer (maximized windows restore first); clicking without dragging passes through, and Esc cancels. Takes precedence over modifier gestures; add apps to exclude below</translation>
-    </message>
-    <message>
         <source>按住组合键拖动调整窗口大小</source>
         <translation>Modifier + drag resizes a window</translation>
-    </message>
-    <message>
-        <source>当前：%1。按窗口九宫格分区缩放（四角拖对角、四边拖单边、中间拖右下角），最大化或固定大小的窗口不动；只点一下不拖仍按原样放行，拖动中按 Esc 恢复原大小</source>
-        <translation>Current: %1. Resizes by 3×3 window zones (corners resize two edges, sides resize one, center resizes bottom-right); maximized or fixed-size windows stay put, clicking passes through, and Esc restores the original size</translation>
     </message>
     <message>
         <source>修饰键</source>
@@ -447,16 +399,60 @@
         <source>与另一项窗口操作相同的按键已禁用</source>
         <translation>The button already used by the other window drag action is disabled</translation>
     </message>
+    <message>
+        <source>可多选（至少保留一个）</source>
+        <translation>Multiple allowed (keep at least one)</translation>
+    </message>
+    <message>
+        <source>左键仅作为组合手势的第二个按键，不影响正常点击和拖拽</source>
+        <translation>Left button only serves as a secondary chord button and never affects normal clicks or drags</translation>
+    </message>
+    <message>
+        <source>绘制手势时显示鼠标轨迹与屏幕边缘标记</source>
+        <translation>Shows the mouse trail while drawing and indicators along screen edges</translation>
+    </message>
+    <message>
+        <source>绘制时显示动作提示，以及执行后的“已复制”等小提示</source>
+        <translation>Shows the action name while drawing and brief confirmations like “Copied” afterward</translation>
+    </message>
+    <message>
+        <source>关闭时，全屏游戏、幻灯片或视频里不触发手势、角落和屏幕边</source>
+        <translation>When off, gestures, corners, and edges are disabled in full-screen games, slides, or videos</translation>
+    </message>
+    <message>
+        <source>当前：%1</source>
+        <translation>Current: %1</translation>
+    </message>
+    <message>
+        <source>按住组合键拖动指针下方的窗口（最大化窗口会先还原），按 Esc 取消；只点一下仍原样放行。与修饰键手势冲突时以此项优先，可在下方排除名单避开特定软件</source>
+        <translation>Hold the combo and drag the window under the pointer (restores maximized windows first; Esc cancels; simple clicks pass through). Takes priority over modifier gestures; exclude apps below</translation>
+    </message>
+    <message>
+        <source>按窗口九宫格分区缩放，按 Esc 恢复原大小；最大化或固定大小的窗口不动，只点一下仍原样放行</source>
+        <translation>Resizes by 3×3 window zones (Esc restores original size); ignores maximized or fixed-size windows, and simple clicks pass through</translation>
+    </message>
+    <message>
+        <source>每次“亮度加/减”的百分比（1%–25%），滚轮也可微调</source>
+        <translation>Percentage per “Brightness up/down” step (1%–25%); scroll wheel adjusts finely</translation>
+    </message>
+    <message>
+        <source>排除程序内默认同时停用角落和屏幕边（可由下方开关放行）；也可在目标程序中通过“这个程序里不用手势”动作快速加入</source>
+        <translation>Also disables corners and edges in excluded apps unless allowed below; you can also add apps via the “Disable gestures in this app” action</translation>
+    </message>
+    <message>
+        <source>例如在 Photoshop 中把右键留给软件本身，贴着屏幕边滚轮调音量仍照常生效</source>
+        <translation>For example, keep right-click native in Photoshop while still adjusting volume with the wheel along a screen edge</translation>
+    </message>
+    <message>
+        <source>将清除所有自定义手势、角落、屏幕边和滚轮规则，确定吗？</source>
+        <translation>This will erase all custom gestures, corners, edges, and wheel rules. Continue?</translation>
+    </message>
 </context>
 <context>
     <name>GestureList</name>
     <message>
         <source>仅使用划词工具条</source>
         <translation>Use only the selection toolbar</translation>
-    </message>
-    <message>
-        <source>开启后自动打开工具条，停用画手势、角落、屏幕边、滚轮和插件快捷键。原有规则会保留</source>
-        <translation>Turns the toolbar on and disables gestures, corners, edges, wheel actions and plugin shortcuts. Your rules are saved.</translation>
     </message>
     <message>
         <source>划词工具条</source>
@@ -467,8 +463,12 @@
         <translation>A toolbar when you select words</translation>
     </message>
     <message>
-        <source>拖选或双击一段文字，旁边弹出一排按钮，点一下就用这段字，浏览器里也能用。点别处或按任意键收起</source>
-        <translation>Drag over or double-click some words and a row of buttons comes up beside them; browsers too. A click elsewhere or any key puts it away</translation>
+        <source>拖选或双击文字后弹出快捷操作条（含浏览器），点击别处或按任意键收起</source>
+        <translation>Shows a quick action bar after dragging or double-clicking text (including browsers); click away or press any key to dismiss</translation>
+    </message>
+    <message>
+        <source>停用画手势、角落、屏幕边、滚轮和快捷键，原规则保留</source>
+        <translation>Disables drawing gestures, corners, edges, wheel rules, and shortcuts while keeping your rules</translation>
     </message>
     <message>
         <source>添加按钮</source>
@@ -928,6 +928,14 @@
         <translation>Stop setting gestures for this program alone</translation>
     </message>
     <message>
+        <source>共用下方手势，单个程序里设的同名手势优先</source>
+        <translation>Apps here share the gestures below; per-app gestures take precedence</translation>
+    </message>
+    <message>
+        <source>下方同名手势会覆盖分组；设成“什么都不做”可单独关掉</source>
+        <translation>Matching gestures below override group rules; set to “Do nothing” to disable a group gesture here</translation>
+    </message>
+    <message>
         <source>还没有程序</source>
         <translation>No programs yet</translation>
     </message>
@@ -948,10 +956,6 @@
         <translation>Programs in group</translation>
     </message>
     <message>
-        <source>里面的程序共用下面的手势；单个程序里设了同一个手势时，以单个程序为准</source>
-        <translation>These programs share the gestures below; a rule set for a single program wins over the group</translation>
-    </message>
-    <message>
         <source>还没有程序，点右上角添加</source>
         <translation>No programs yet — click Add above</translation>
     </message>
@@ -962,10 +966,6 @@
     <message>
         <source>同时使用以下分组的手势</source>
         <translation>Also uses gestures from</translation>
-    </message>
-    <message>
-        <source>这里设的相同手势会优先覆盖分组；设成“什么都不做”可在这个程序里单独关掉分组手势</source>
-        <translation>Matching gestures set here override the group; set one to “Do nothing” to turn off a group gesture in this program</translation>
     </message>
     <message>
         <source>程序或分组里的手势</source>

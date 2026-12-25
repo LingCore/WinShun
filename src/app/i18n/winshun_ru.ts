@@ -107,6 +107,10 @@
         <translation>скриншот;снимок экрана;экран;screenshot;screen;capture;AI;ИИ</translation>
     </message>
     <message>
+        <source>每次截屏前都会弹窗确认</source>
+        <translation>Всегда запрашивает подтверждение перед снимком</translation>
+    </message>
+    <message>
         <source>AI 每次要截屏，屏幕上都会弹出确认，写明是谁、截哪块屏幕；你点“允许”才截，拒绝或 30 秒不理就不截。截下的图不进剪贴板历史</source>
         <translation>При каждом запросе скриншота от AI появится подтверждение: кто запрашивает и какой монитор. Снимок делается только после нажатия «Разрешить». Если не ответить в течение 30 сек., запрос отклоняется. Снимок не попадает в историю буфера обмена</translation>
     </message>
@@ -119,16 +123,20 @@
         <translation>настройки;конфигурация;изменить;настроить;settings;config;change;AI;ИИ</translation>
     </message>
     <message>
-        <source>AI 改完会在屏幕右下角告诉你，几秒内能撤销。涉及安全的几项（开机自启、索引方式、网站搜索）仍会先问你</source>
-        <translation>После изменений AI уведомит вас в углу экрана, действие можно отменить в течение нескольких секунд. Настройки безопасности (автозагрузка, индексация, веб-поиск) всегда требуют подтверждения</translation>
+        <source>改完后在右下角通知并可撤销，敏感项仍先确认</source>
+        <translation>Уведомляет внизу справа с возможностью отмены; настройки безопасности всё равно запрашиваются</translation>
     </message>
     <message>
-        <source>AI 看不到也改不了 Win顺 的设置，只能带你打开设置页</source>
-        <translation>AI не может видеть или изменять настройки WinShun; он может только открыть страницу настроек для вас</translation>
+        <source>不可读取或修改，只能带你打开设置页</source>
+        <translation>Не может просматривать или менять настройки, только открывает страницу настроек</translation>
     </message>
     <message>
-        <source>AI 可以帮你开关功能、调整参数。每次修改前都会弹出确认，写明改什么、为什么；涉及安全的几项总会先问你</source>
-        <translation>AI может включать функции и менять параметры. Каждое изменение требует подтверждения с пояснением «что и зачем»; настройки безопасности всегда запрашиваются отдельно</translation>
+        <source>每次修改前弹窗确认，说明改什么和原因</source>
+        <translation>Запрашивает подтверждение перед каждым изменением, показывая что и зачем меняется</translation>
+    </message>
+    <message>
+        <source>开机自启、索引方式、网站搜索等涉及安全的设置，无论选哪项都会先弹窗确认</source>
+        <translation>Настройки безопасности (автозагрузка, индексация, веб-поиск) всегда требуют подтверждения</translation>
     </message>
     <message>
         <source>每次先问我</source>
@@ -163,32 +171,16 @@
         <translation>плагин;действие;выполнить;запустить;plugin;action;run;AI;ИИ</translation>
     </message>
     <message>
+        <source>如结束进程、打开、复制等有副作用的操作</source>
+        <translation>Действия с побочными эффектами: завершение процессов, открытие, копирование</translation>
+    </message>
+    <message>
         <source>再多一个工具（plugin_插件_命令_run）做 Enter 做的事：结束进程、打开、复制这类会改动东西的操作；AI 客户端每次会先问你</source>
         <translation>Добавляет инструмент (plugin_плагин_команда_run) для действий (Enter): завершение процесса, открытие, копирование и т.д. AI-клиент будет каждый раз запрашивать подтверждение</translation>
     </message>
     <message>
         <source>MCP 与命令行访问权限</source>
         <translation>Права доступа MCP и командной строки</translation>
-    </message>
-    <message>
-        <source>允许 AI 用默认程序打开文件、在文件管理器中定位显示</source>
-        <translation>Разрешить AI открывать файлы и показывать их в Проводнике</translation>
-    </message>
-    <message>
-        <source>允许 AI 读取复制过的文本、链接与文件路径历史</source>
-        <translation>Разрешить AI читать историю текста, ссылок и путей к файлам из буфера обмена</translation>
-    </message>
-    <message>
-        <source>允许 AI 请求截取指定屏幕区域并返回图像</source>
-        <translation>Разрешить AI запрашивать снимки областей экрана</translation>
-    </message>
-    <message>
-        <source>将支持 AI 的插件命令作为只读工具开放给 AI 查询</source>
-        <translation>Предоставлять команды плагинов как инструменты только для чтения</translation>
-    </message>
-    <message>
-        <source>允许 AI 执行结束进程、复制等具有实际副作用的插件动作</source>
-        <translation>Разрешить AI выполнять действия с побочными эффектами (завершение процессов, копирование)</translation>
     </message>
     <message>
         <source>Claude、Cursor、VS Code 等 AI 助手通过 MCP（Model Context Protocol）连接 Win顺，能搜文件名、文件里的文字和最近改过的文件：和你在搜索框里一样快，拼音也行。能运行命令的 AI 助手和你自己也可以在终端里用命令行 ws。</source>
@@ -967,14 +959,6 @@
         <translation>Полная праздничная тема</translation>
     </message>
     <message>
-        <source>圣诞节</source>
-        <translation>Рождество</translation>
-    </message>
-    <message>
-        <source>春节</source>
-        <translation>Праздник весны</translation>
-    </message>
-    <message>
         <source>精修原生</source>
         <translation>Улучшенный нативный</translation>
     </message>
@@ -1317,6 +1301,26 @@
     <message>
         <source>钉住搜索框</source>
         <translation>Закрепление строки поиска</translation>
+    </message>
+    <message>
+        <source>默认打开形态</source>
+        <translation>Режим открытия по умолчанию</translation>
+    </message>
+    <message>
+        <source>小搜索框</source>
+        <translation>Компактное окно</translation>
+    </message>
+    <message>
+        <source>搜索面板</source>
+        <translation>Панель поиска</translation>
+    </message>
+    <message>
+        <source>全屏面板</source>
+        <translation>На весь экран</translation>
+    </message>
+    <message>
+        <source>内容与文件夹搜索自动展开面板</source>
+        <translation>Автоматически разворачивать панель для поиска по содержимому и в папке</translation>
     </message>
     <message>
         <source>打开后收起</source>
@@ -2892,6 +2896,84 @@
     </message>
 </context>
 <context>
+    <name>ContentTableView</name>
+    <message>
+        <source>复制单元格</source>
+        <translation>Копировать ячейку</translation>
+    </message>
+    <message>
+        <source>复制整行（TSV）</source>
+        <translation>Копировать строку (TSV)</translation>
+    </message>
+    <message>
+        <source>复制整行（含表头）</source>
+        <translation>Копировать строку (с заголовком)</translation>
+    </message>
+    <message>
+        <source>复制 %1 列全部值</source>
+        <translation>Копировать все значения столбца %1</translation>
+    </message>
+    <message>
+        <source>恢复自动识别表头</source>
+        <translation>Восстановить автоопределение заголовка</translation>
+    </message>
+    <message>
+        <source>将第 %1 行设为表头行</source>
+        <translation>Сделать строку %1 заголовком</translation>
+    </message>
+    <message>
+        <source>打开文件</source>
+        <translation>Открыть файл</translation>
+    </message>
+    <message>
+        <source>自适应本列宽度</source>
+        <translation>Подогнать ширину столбца</translation>
+    </message>
+    <message>
+        <source>隐藏表头行</source>
+        <translation>Скрыть строку заголовка</translation>
+    </message>
+    <message>
+        <source>已手动固定第 %1 行为表头（右键菜单可恢复自动识别）</source>
+        <translation>Строка %1 закреплена как заголовок (ПКМ для сброса)</translation>
+    </message>
+    <message>
+        <source>已自动识别第 %1 行为表头（在任意数据行右键可重新指定）</source>
+        <translation>Автоопределена строка заголовка %1 (ПКМ по любой строке, чтобы изменить)</translation>
+    </message>
+    <message>
+        <source>行号列（在任意数据行右键可将其设为表头行）</source>
+        <translation>Номера строк (ПКМ по любой строке, чтобы назначить заголовок)</translation>
+    </message>
+    <message>
+        <source>表格全文预览</source>
+        <translation>Полный предпросмотр таблицы</translation>
+    </message>
+    <message>
+        <source>表格匹配结果</source>
+        <translation>Совпадения в таблице</translation>
+    </message>
+    <message>
+        <source>没有可显示的内容，请检查筛选条件或读取提示</source>
+        <translation>Нет данных для отображения. Проверьте фильтры или статус чтения.</translation>
+    </message>
+    <message>
+        <source>选择左侧文件查看详情</source>
+        <translation>Выберите файл слева для просмотра деталей</translation>
+    </message>
+</context>
+<context>
+    <name>CopyLinkButton</name>
+    <message>
+        <source>复制下载地址</source>
+        <translation>Копировать ссылку на скачивание</translation>
+    </message>
+    <message>
+        <source>已复制</source>
+        <translation>Скопировано</translation>
+    </message>
+</context>
+<context>
     <name>DialogBarRow</name>
     <message>
         <source>%1 是你给 Win顺 设的快捷键，在这里按也是那个快捷键。可在设置的“结果列表”里改用 %2</source>
@@ -3487,10 +3569,6 @@
         <translation>Круг для выделенных файлов</translation>
     </message>
     <message>
-        <source>什么都不输入时，收藏排在最前（可切换为图标平铺）；只输入关键词再按 Enter 就打开。支持应用、文件、文件夹、网址、命令、系统位置和单层分组。</source>
-        <translation>Пока ничего не введено, избранное показывается первым (можно плитками значков); введите только ключевое слово и нажмите Enter, чтобы открыть. Приложения, файлы, папки, веб-адреса, команды, системные расположения и один уровень групп.</translation>
-    </message>
-    <message>
         <source>在文件上按住左键（不用拖动），再按数字 1 左边那个键（一般是 `，中文输入法下是 ·），或点一下鼠标中键。朝文件夹的方向拖，松开就放进去：同一个盘里移动，到别的盘复制，按住 Ctrl 复制、按住 Shift 移动。拖到“收藏”上，就把它们加进收藏（都已收藏时是取消收藏）</source>
         <translation>Удерживайте левую кнопку мыши на файлах (не двигая), затем нажмите клавишу слева от «1» (обычно ` или ё) или щёлкните средней кнопкой. Тяните в сторону папки и отпустите: в пределах диска — перемещение, на другой диск — копирование; удерживайте Ctrl для копирования, Shift для перемещения. Перетащите на «Избранное», чтобы добавить их (или удалить, если они уже там)</translation>
     </message>
@@ -3577,6 +3655,18 @@
     <message>
         <source>进入文件夹</source>
         <translation>открыть папку</translation>
+    </message>
+    <message>
+        <source>支持拖入文件、文件夹和浏览器链接。</source>
+        <translation>Перетащите сюда файлы, папки или ссылки из браузера.</translation>
+    </message>
+    <message>
+        <source>支持拖入文件和文件夹；管理员模式下请用“添加网址”粘贴链接。</source>
+        <translation>Перетащите сюда файлы или папки; в режиме администратора добавляйте ссылки через «Добавить веб-адрес».</translation>
+    </message>
+    <message>
+        <source>文件夹收藏每 8 个一页（现有 %1 个），按 Tab 翻页</source>
+        <translation>По 8 избранных папок на странице (всего %1); Tab переключает страницы</translation>
     </message>
     <message>
         <source>切换范围</source>
@@ -3811,14 +3901,6 @@
         <translation>В группе «%1» пока нет элементов. Добавьте или перетащите файлы сюда, чтобы они попали в эту группу, либо измените группу для существующих элементов во вкладке «Все».</translation>
     </message>
     <message>
-        <source>文件、文件夹和浏览器里的链接都可以拖到这里。</source>
-        <translation> Сюда можно перетаскивать файлы, папки и ссылки из браузера.</translation>
-    </message>
-    <message>
-        <source>文件和文件夹可以拖到这里；Win顺 以管理员身份运行时，Windows 不让浏览器里的链接拖进来，用“添加网址”粘贴。</source>
-        <translation> Сюда можно перетаскивать файлы и папки. Пока Win顺 работает от имени администратора, Windows не даёт перетащить ссылку из браузера: вставьте её через «Добавить веб-адрес».</translation>
-    </message>
-    <message>
         <source>添加网址</source>
         <translation>Добавить веб-адрес</translation>
     </message>
@@ -3888,6 +3970,14 @@
     <message>
         <source>类型名称</source>
         <translation>Название типа</translation>
+    </message>
+    <message>
+        <source>例如输入 doc 加空格自动变成“doc: ”</source>
+        <translation>Например, ввод doc и пробела превращается в «doc: »</translation>
+    </message>
+    <message>
+        <source>搜索框里先打类型或快捷筛选的搜索前缀，再按空格，就自动补上冒号开始筛选；不想筛选时再按一次空格，变回普通的字</source>
+        <translation>Введите префикс типа или быстрого фильтра и нажмите пробел, чтобы добавить двоеточие; нажмите пробел ещё раз для обычного текста</translation>
     </message>
     <message>
         <source>%1的扩展名</source>
@@ -3960,10 +4050,6 @@
     <message>
         <source>空格;冒号;补全;前缀;关键字;Listary;space;colon;prefix;keyword</source>
         <translation>пробел;двоеточие;автозаполнение;префикс;ключевое слово;Listary;space;colon;prefix;keyword</translation>
-    </message>
-    <message>
-        <source>搜索框里先打类型或快捷筛选的搜索前缀，再按空格，就自动补上冒号开始筛选，例如 doc 加空格变成“doc: ”；不想筛选时再按一次空格，变回普通的字</source>
-        <translation>Введите префикс типа или фильтра в строке поиска и нажмите пробел: двоеточие добавится автоматически (напр., «doc » станет «doc: »). Нажмите пробел еще раз, чтобы вернуть обычный текст без фильтрации</translation>
     </message>
 </context>
 <context>
@@ -4143,17 +4229,6 @@
     <message>
         <source>确认清除</source>
         <translation>Очистить</translation>
-    </message>
-</context>
-<context>
-    <name>CopyLinkButton</name>
-    <message>
-        <source>复制下载地址</source>
-        <translation>Копировать ссылку на скачивание</translation>
-    </message>
-    <message>
-        <source>已复制</source>
-        <translation>Скопировано</translation>
     </message>
 </context>
 <context>
@@ -4858,6 +4933,17 @@
     <message>
         <source>按 Ctrl+Tab 换个类型，Tab 切换范围</source>
         <translation>Ctrl+Tab — смена типа, Tab — смена области</translation>
+    </message>
+</context>
+<context>
+    <name>MarkdownOutlineButton</name>
+    <message>
+        <source>隐藏目录</source>
+        <translation>Скрыть оглавление</translation>
+    </message>
+    <message>
+        <source>显示目录</source>
+        <translation>Показать оглавление</translation>
     </message>
 </context>
 <context>
@@ -5585,10 +5671,6 @@
         <translation>Введите имя, пиньинь или добавьте фильтры</translation>
     </message>
     <message>
-        <source>内容详情宽度，左右方向键调整</source>
-        <translation>Ширина панели деталей; используйте стрелки Влево и Вправо для настройки</translation>
-    </message>
-    <message>
         <source>命中文件 (%1)</source>
         <translation>Файлы (%1)</translation>
     </message>
@@ -5599,73 +5681,6 @@
     <message>
         <source>内容详情高度，上下方向键调整</source>
         <translation>Высота панели деталей; используйте стрелки Вверх и Вниз для настройки</translation>
-    </message>
-</context>
-<context>
-    <name>ContentTableView</name>
-    <message>
-        <source>复制单元格</source>
-        <translation>Копировать ячейку</translation>
-    </message>
-    <message>
-        <source>复制整行（TSV）</source>
-        <translation>Копировать строку (TSV)</translation>
-    </message>
-    <message>
-        <source>复制整行（含表头）</source>
-        <translation>Копировать строку (с заголовком)</translation>
-    </message>
-    <message>
-        <source>复制 %1 列全部值</source>
-        <translation>Копировать все значения столбца %1</translation>
-    </message>
-    <message>
-        <source>恢复自动识别表头</source>
-        <translation>Восстановить автоопределение заголовка</translation>
-    </message>
-    <message>
-        <source>将第 %1 行设为表头行</source>
-        <translation>Сделать строку %1 заголовком</translation>
-    </message>
-    <message>
-        <source>打开文件</source>
-        <translation>Открыть файл</translation>
-    </message>
-    <message>
-        <source>自适应本列宽度</source>
-        <translation>Подогнать ширину столбца</translation>
-    </message>
-    <message>
-        <source>隐藏表头行</source>
-        <translation>Скрыть строку заголовка</translation>
-    </message>
-    <message>
-        <source>已手动固定第 %1 行为表头（右键菜单可恢复自动识别）</source>
-        <translation>Строка %1 закреплена как заголовок (ПКМ для сброса)</translation>
-    </message>
-    <message>
-        <source>已自动识别第 %1 行为表头（在任意数据行右键可重新指定）</source>
-        <translation>Автоопределена строка заголовка %1 (ПКМ по любой строке, чтобы изменить)</translation>
-    </message>
-    <message>
-        <source>行号列（在任意数据行右键可将其设为表头行）</source>
-        <translation>Номера строк (ПКМ по любой строке, чтобы назначить заголовок)</translation>
-    </message>
-    <message>
-        <source>表格全文预览</source>
-        <translation>Полный предпросмотр таблицы</translation>
-    </message>
-    <message>
-        <source>表格匹配结果</source>
-        <translation>Совпадения в таблице</translation>
-    </message>
-    <message>
-        <source>没有可显示的内容，请检查筛选条件或读取提示</source>
-        <translation>Нет данных для отображения. Проверьте фильтры или статус чтения.</translation>
-    </message>
-    <message>
-        <source>选择左侧文件查看详情</source>
-        <translation>Выберите файл слева для просмотра деталей</translation>
     </message>
 </context>
 <context>
@@ -5692,10 +5707,6 @@
     <message>
         <source>把剪贴板里的文字或图片直接存成文件，不用先新建一个文本文档再粘贴</source>
         <translation>Сохраняет текст или изображение из буфера обмена сразу в файл, без необходимости сначала создавать документ</translation>
-    </message>
-    <message>
-        <source>关着</source>
-        <translation>Выключено</translation>
     </message>
     <message>
         <source>开着：在资源管理器或桌面按 Ctrl+V，或右键空白处选“粘贴为文件”</source>
@@ -5770,17 +5781,6 @@
     <message>
         <source>按原样显示</source>
         <translation>Показать страницы</translation>
-    </message>
-</context>
-<context>
-    <name>MarkdownOutlineButton</name>
-    <message>
-        <source>隐藏目录</source>
-        <translation>Скрыть оглавление</translation>
-    </message>
-    <message>
-        <source>显示目录</source>
-        <translation>Показать оглавление</translation>
     </message>
 </context>
 <context>
@@ -6763,6 +6763,10 @@
         <translation>сеть;обмен;NAS;вход;токен;плагин</translation>
     </message>
     <message>
+        <source>粘贴为文件;PasteEx;Paste As File;剪贴板;新建文本文档;保存图片;另存为文件;txt;png;Ctrl+V;右键菜单</source>
+        <translation>вставить как файл;PasteEx;буфер обмена;создать текстовый документ;сохранить изображение;сохранить как файл;txt;png;Ctrl+V;контекстное меню</translation>
+    </message>
+    <message>
         <source>文件夹菜单</source>
         <translation>Меню папок</translation>
     </message>
@@ -6797,6 +6801,10 @@
     <message>
         <source>在 Arke 文件列表中输入字母或数字，搜索当前分栏的文件夹</source>
         <translation>Введите буквы или цифры в списке файлов Arke для поиска в папке активной панели.</translation>
+    </message>
+    <message>
+        <source>记录插件通信消息并自动重载脚本，显示“开发者”标签</source>
+        <translation>Записывает сообщения плагинов, перезагружает скрипты и показывает вкладку «Разработчик»</translation>
     </message>
     <message>
         <source>OneCommander 里打字搜索</source>
@@ -6875,16 +6883,20 @@
         <translation>Архив (.zip / .wsplugin)</translation>
     </message>
     <message>
+        <source>超出上限时最久未用的先退出，再用时自动重启</source>
+        <translation>При превышении лимита давно не используемые плагины выгружаются и перезапускаются при обращении</translation>
+    </message>
+    <message>
+        <source>全部保持常驻，开启越多占内存越多</source>
+        <translation>Все резидентные плагины остаются в памяти; чем их больше, тем выше расход</translation>
+    </message>
+    <message>
         <source>开发者模式</source>
         <translation>Режим разработчика</translation>
     </message>
     <message>
         <source>开发;调试;日志;协议;模板;developer;debug;log</source>
         <translation>разработка;отладка;журнал;протокол;шаблон</translation>
-    </message>
-    <message>
-        <source>记下每一条发给插件和插件回来的消息，改了脚本自动重新加载；打开后多一个“开发者”标签</source>
-        <translation>Записывает каждую сообщение, отправленное плагину и полученное от него, и перезагружает скрипты при их изменении; добавляет вкладку «Разработчик»</translation>
     </message>
     <message>
         <source>筛选：名称、关键字、说明</source>
@@ -6973,14 +6985,6 @@
     <message>
         <source>常驻;退出;上限;个数;内存;LRU;resident;limit</source>
         <translation>постоянный;выход;лимит;количество;память;LRU;постоянный;лимит</translation>
-    </message>
-    <message>
-        <source>常驻插件超过 %1 个时，最久没用的先退出，再用到时自动重新启动</source>
-        <translation>Когда постоянных плагинов больше %1, самый давно неиспользуемый из них выходит, а при использовании снова запускается</translation>
-    </message>
-    <message>
-        <source>常驻插件都留着不退出；每个都占内存，开得多就多</source>
-        <translation>Все плагины остаются постоянными; каждый занимает память, чем больше плагинов, тем больше памяти</translation>
     </message>
     <message>
         <source>4 个</source>
@@ -7143,13 +7147,6 @@
     <message>
         <source>固定在旁边，切到别的窗口也不关</source>
         <translation>Закрепить рядом с папкой; не закрывается при переключении окон</translation>
-    </message>
-</context>
-<context>
-    <name>QCoreApplication::App</name>
-    <message>
-        <source>网络连接失败</source>
-        <translation>Не удалось подключиться к сети</translation>
     </message>
 </context>
 <context>
@@ -7505,17 +7502,6 @@
     </message>
 </context>
 <context>
-    <name>RowEnd</name>
-    <message>
-        <source>向右查看更多</source>
-        <translation>Смотреть вправо</translation>
-    </message>
-    <message>
-        <source>向左查看更多</source>
-        <translation>Смотреть влево</translation>
-    </message>
-</context>
-<context>
     <name>RowActionsEditor</name>
     <message>
         <source>管理员运行</source>
@@ -7600,6 +7586,28 @@
     <message>
         <source>没有显示的，点一下加到最后</source>
         <translation>Не показано: клик — добавить в конец</translation>
+    </message>
+</context>
+<context>
+    <name>RowEnd</name>
+    <message>
+        <source>向右查看更多</source>
+        <translation>Смотреть вправо</translation>
+    </message>
+    <message>
+        <source>向左查看更多</source>
+        <translation>Смотреть влево</translation>
+    </message>
+</context>
+<context>
+    <name>RowHotkeyBox</name>
+    <message>
+        <source>按新的组合键，退格键去掉</source>
+        <translation>Новое сочетание; Backspace — убрать</translation>
+    </message>
+    <message>
+        <source>请按下组合键…</source>
+        <translation>Нажмите комбинацию клавиш…</translation>
     </message>
 </context>
 <context>
@@ -7971,6 +7979,25 @@
     </message>
 </context>
 <context>
+    <name>SeasonalPrompt</name>
+    <message>
+        <source>圣诞快乐！是否切换到完整的圣诞暖冬主题？</source>
+        <translation>С Рождеством! Переключить на полную тёплую рождественскую тему?</translation>
+    </message>
+    <message>
+        <source>新春快乐！是否切换到完整的春节瑞金主题？</source>
+        <translation>С Праздником весны! Переключить на полную тёплую новогоднюю тему?</translation>
+    </message>
+    <message>
+        <source>切换主题</source>
+        <translation>Переключить</translation>
+    </message>
+    <message>
+        <source>暂不</source>
+        <translation>Позже</translation>
+    </message>
+</context>
+<context>
     <name>SettingRow</name>
     <message>
         <source>打开后可以设置：%1</source>
@@ -8119,14 +8146,6 @@
         <translation>Кнопки в строке</translation>
     </message>
     <message>
-        <source>鼠标停在一条记录上时弹出预览。关掉后仍可用中键或快捷键打开侧边预览</source>
-        <translation>При наведении открывается окно просмотра. Боковую панель всегда можно открыть средней кнопкой мыши или сочетанием клавиш.</translation>
-    </message>
-    <message>
-        <source>在选中或指向的记录上显示操作按钮。关掉后仍可用右键菜单和快捷键</source>
-        <translation>Показывать кнопки для выбранной записи и при наведении. Контекстное меню и сочетания клавиш остаются доступными.</translation>
-    </message>
-    <message>
         <source>空格</source>
         <translation>Пробел</translation>
     </message>
@@ -8143,16 +8162,8 @@
         <translation>Типы файлов без предпросмотра</translation>
     </message>
     <message>
-        <source>关掉后，选中文件夹按空格不弹预览</source>
-        <translation>Если выключено, пробел на выбранной папке не открывает предпросмотр</translation>
-    </message>
-    <message>
         <source>只管按空格打开：预览已经开着时，方向键换到文件夹上照样显示</source>
         <translation>Касается только открытия пробелом: уже открытый предпросмотр покажет и папку, на которую вы перейдёте стрелками</translation>
-    </message>
-    <message>
-        <source>这些扩展名的文件按空格不弹预览，例如 exe、lnk</source>
-        <translation>Пробел не открывает предпросмотр для файлов с этими расширениями, например exe или lnk</translation>
     </message>
     <message>
         <source>只管按空格打开：预览已经开着时，方向键换到这些文件上照样显示</source>
@@ -8173,10 +8184,6 @@
     <message>
         <source>空格;预览;快速预览;预览窗格;固定;看一眼;资源管理器;桌面;对话框;打开;另存为;Directory Opus;DOpus;QuickLook;Seer;Quick Look;preview;space;peek;dialog</source>
         <translation>пробел;просмотр;область просмотра;закрепить;быстрый просмотр;проводник;рабочий стол;диалог;открыть;сохранить;QuickLook;Seer;Directory Opus;space;preview</translation>
-    </message>
-    <message>
-        <source>在资源管理器、Directory Opus、桌面或打开/另存为对话框选中文件按空格，不打开就能看内容</source>
-        <translation>Выберите файл в Проводнике, Directory Opus, на рабочем столе или в диалоге «Открыть/Сохранить» и нажмите Space для просмотра</translation>
     </message>
     <message>
         <source>再按空格或 Esc 关闭，方向键换下一个；按住空格看，松开就关。点标题栏的图钉，它固定在文件夹窗口旁边。重命名、地址栏、文件名框、打字定位文件时空格照常；开着 QuickLook 或 Seer 时由它们来预览</source>
@@ -8207,14 +8214,6 @@
         <translation>окно;открыто;сменить;сменить окно;вкладка;браузер;приложение</translation>
     </message>
     <message>
-        <source>开着的窗口也会列出（标着“已打开”），Enter 切换过去。按程序名找到的排最前，只是标题里碰巧有这几个字的排在应用后面</source>
-        <translation>Открытые окно́в тоже отображаются (отмечены как «Открыто»); Enter переключает на одно из них. Окно, найденное по имени программы, идет первым; окно, чье заголовок случайно содержит эти слова, идет после приложений</translation>
-    </message>
-    <message>
-        <source>不列出开着的窗口：输入程序名总是启动这个程序</source>
-        <translation>Открытые окна не отображаются: ввод имени программы всегда запускает её</translation>
-    </message>
-    <message>
         <source>自动遮住密钥和令牌</source>
         <translation>Скрывать ключи и токены автоматически</translation>
     </message>
@@ -8223,28 +8222,12 @@
         <translation>секрет;ключ;токен;API-ключ;пароль;маскировка;скрыть;персонализация;стрим;запись;представление экрана;встреча</translation>
     </message>
     <message>
-        <source>复制到密钥、令牌时，列表和预览只显示它的头 4 位和尾 4 位，中间用圆点代替；粘贴出去仍是完整内容</source>
-        <translation>Ключ или токен, который вы скопировали, отображает только первые и последние четыре символа в списке и предпросмотре, между ними точки; при вставке он всё ещё вставляется полностью</translation>
-    </message>
-    <message>
-        <source>复制的密钥、令牌和其他文字一样照常显示</source>
-        <translation>Ключи и токены, которые вы копируются, отображаются как любая другая текст</translation>
-    </message>
-    <message>
-        <source>适合直播、录屏、共享屏幕时用。只认格式明确的：sk-、ghp_、AKIA 这类开头的密钥，JWT，私钥，以及 API_KEY=、token: 后面的值。想看某一条的完整内容，右键选“显示内容”；只对打开之后复制的内容生效</source>
-        <translation>Для стриминга, записи или совместного использования экрана. Распознаётся только по формату: ключи, начинающиеся на sk-, ghp_, AKIA и подобные, JWT, приватные ключи, а также значения после API_KEY= или token:. Чтобы увидеть полное содержимое одной записи, кликните по ней правой кнопкой мыши и выберите «Показать содержимое». Действует только на то, что скопировано после включения этого параметра</translation>
-    </message>
-    <message>
         <source>备份与还原</source>
         <translation>Архив и восстановление</translation>
     </message>
     <message>
         <source>备份;还原;恢复;导出;迁移;换电脑;重装;ZIP;backup;restore;export</source>
         <translation>Архив;восстановление;экспорт;импорт;миграция;новый ПК;переустановка;ZIP;перенос</translation>
-    </message>
-    <message>
-        <source>把全部历史、分组、备注和图片存成一个 ZIP 文件；换电脑或重装系统后从它还原</source>
-        <translation>Сохраняет всю историю, с её группами, заметками и картинками, в один ZIP-файл; восстановление из него на новом ПК или после переустановки Windows</translation>
     </message>
     <message>
         <source>备份…</source>
@@ -8371,10 +8354,6 @@
         <translation>Общее › Хранение</translation>
     </message>
     <message>
-        <source>关掉后打字不再搜索；方向键、Enter 和快捷键照常</source>
-        <translation>Отключено: при вводе ничего не ищется; стрелки, Enter и горячие клавиши работают как обычно</translation>
-    </message>
-    <message>
         <source>未开启 · 轻按修饰键后按字母直接粘贴（含第九条以后），启动器和剪贴板共用</source>
         <translation>Отключено · Нажмите модификаторную клавишу, чтобы вставить любую строку по букве (включая строки после 9); общий с лаунчером</translation>
     </message>
@@ -8399,10 +8378,6 @@
         <translation>правило;пользовательский;диалог;учить;распознать;добавить данные;ArcGIS;CAD;dialogs.json</translation>
     </message>
     <message>
-        <source>有的程序用自己画的窗口选文件，上面几项认不出它。打开那个窗口，回来点“识别窗口”，它就也能搜、能转</source>
-        <translation>Некоторые программы выбирают файлы в собственном окне. Откройте его, а затем нажмите «Учить окно», и вышеуказанные опции станут там тоже доступны</translation>
-    </message>
-    <message>
         <source>等待中…</source>
         <translation>Ожидание…</translation>
     </message>
@@ -8419,10 +8394,6 @@
         <translation>Показать вкладку Приложения</translation>
     </message>
     <message>
-        <source>在范围标签的最后加一个“应用”：应用排成图标网格，可看常用的、收藏的或全部，点星标收藏</source>
-        <translation>Добавить вкладку «Приложения» после остальных: отображаются ваши приложения в виде иконок, самые используемые, избранное или все; нажмите звезду, чтобы добавить в избранное</translation>
-    </message>
-    <message>
         <source>程序;应用;图标;网格;启动台;apps;grid;launchpad</source>
         <translation>приложения;программы;иконки;сетка;пуск;launcher</translation>
     </message>
@@ -8433,14 +8404,6 @@
     <message>
         <source>剪贴板;复制;自动;填入;粘贴;网址;clipboard;paste</source>
         <translation>буфер обмена;копия;автоматическая;вставить;вставить;адрес;URL</translation>
-    </message>
-    <message>
-        <source>刚复制了一行文字就打开搜索框时，直接搜它</source>
-        <translation>Открыть поисковое поле сразу после копирования строки текста — она сразу будет искаться</translation>
-    </message>
-    <message>
-        <source>在这么多秒内打开才填（全选着，打字即替换）；超过时间、复制的是多行或文件时不填。装了“网页搜索”插件，复制的是网址时第一行就是打开它</source>
-        <translation>Только в течение этого количества секунд после копирования (все выделено: ввод заменяет его); не для нескольких строк или файлов. С плагином веб-поиска скопированная ссылка: первая строка откроет её</translation>
     </message>
     <message>
         <source>3 秒</source>
@@ -8463,14 +8426,6 @@
         <translation>открыть;Enter;Enter;вторая;левая рука;горячая клавиша;пробел;открыть;ярлык</translation>
     </message>
     <message>
-        <source>除了 Enter，再设一个打开结果的键，比如左手够得着的 Alt+Q</source>
-        <translation>Клавиша для открытия результата, кроме Enter, например Alt+Q под левой рукой</translation>
-    </message>
-    <message>
-        <source>和 Enter 一样打开选中的结果，Enter 照常可用。比如 Alt+Q 或 F1；空格不行，它要用来分开几个词。Backspace 清除，Esc 取消。</source>
-        <translation>Открывает выбранный результат так же, как Enter; Enter работает как обычно. Alt+Q или F1, например; пробел нельзя, он нужен для разделения слов поиска. Backspace очищает, Esc отменяет</translation>
-    </message>
-    <message>
         <source>未设置</source>
         <translation>Не настроено</translation>
     </message>
@@ -8481,10 +8436,6 @@
     <message>
         <source>字体;雅黑;普惠体;清晰;font;typeface;YaHei</source>
         <translation>шрифт;типографика;YaHei;Alibaba;читаемость</translation>
-    </message>
-    <message>
-        <source>可在列表里查找名称，示例即时预览；重启后应用</source>
-        <translation>Найти шрифт по имени в списке для предварительного просмотра. Перезапустите WinShun, чтобы применить.</translation>
     </message>
     <message>
         <source>此电脑未安装“%1”，暂用默认字体</source>
@@ -8507,20 +8458,12 @@
         <translation>Показать кнопку помощи по горячим клавишам</translation>
     </message>
     <message>
-        <source>在搜索框右下角显示入口，点击查看常用快捷键</source>
-        <translation>Показать кнопку в правом нижнем углу поискового окна. Нажмите её, чтобы увидеть общие горячие клавиши.</translation>
-    </message>
-    <message>
         <source>快捷键;帮助;提示;隐藏;极简</source>
         <translation>горячие клавиши;помощь;подсказки;скрыть;минимум</translation>
     </message>
     <message>
         <source>显示底栏按键提示</source>
         <translation>Показать подсказки клавиш в нижней строке</translation>
-    </message>
-    <message>
-        <source>显示 Enter、Ctrl+Enter 和 Tab 补全、进入文件夹等操作提示</source>
-        <translation>Показывать подсказки клавиш, такие как Enter, Ctrl+Enter и Tab для завершения имени или открытия папки</translation>
     </message>
     <message>
         <source>快捷键;底栏;提示;隐藏;Tab;极简</source>
@@ -8571,24 +8514,12 @@
         <translation>автоматическое обновление;обновление;новая версия;напоминание;обновление</translation>
     </message>
     <message>
-        <source>启动后和每隔 10 分钟检查 Win顺 新版本，在托盘和搜索框底部提示</source>
-        <translation>При запуске и каждые 10 минут проверяется наличие новых версий WinShun, а также отображается в системном трее и внизу поисковой строки</translation>
-    </message>
-    <message>
         <source>有新版本时弹出通知</source>
         <translation>Уведомлять о новых версиях</translation>
     </message>
     <message>
         <source>通知;弹窗;提醒;频繁;打扰;更新;新版本;notification;update</source>
         <translation>уведомление;всплывающее окно;напоминание;часто;мешает;обновление;новая версия</translation>
-    </message>
-    <message>
-        <source>打开后最多 3 天弹一次；关着时只在托盘图标和搜索框底部提示</source>
-        <translation>Вкл.: уведомление не чаще раза в 3 дня. Выкл.: только отметка на значке в трее и внизу строки поиска</translation>
-    </message>
-    <message>
-        <source>重要更新不受这个开关限制，照样弹出通知</source>
-        <translation>О важном обновлении вы получите уведомление, даже если переключатель выключен</translation>
     </message>
     <message>
         <source>自动更新插件</source>
@@ -8611,14 +8542,6 @@
         <translation>рабочий стол;ввод;прямой поиск;иконки;desktop;type to search</translation>
     </message>
     <message>
-        <source>点一下桌面后直接打字，即可用 Win顺 搜索整台电脑</source>
-        <translation>Нажмите рабочий стол и начинайте вводить: WinShun ищет по всей ПК</translation>
-    </message>
-    <message>
-        <source>代替桌面自带的“按首字母跳到图标”；重命名图标时不受影响</source>
-        <translation>Заменяет переход к значкам на рабочем столе по первым буквам. При переименовании не мешает.</translation>
-    </message>
-    <message>
         <source>在 Directory Opus 里直接打字搜索</source>
         <translation>Поиск прямо в Directory Opus</translation>
     </message>
@@ -8629,10 +8552,6 @@
     <message>
         <source>Everything;兼容;Directory Opus;DOpus;Total Commander;TC;es.exe;SDK;IPC</source>
         <translation>Everything;совместимость;Directory Opus;DOpus;Total Commander;TC;es.exe;SDK;IPC</translation>
-    </message>
-    <message>
-        <source>Directory Opus、Total Commander 等软件里的 Everything 搜索由 Win顺 回答，不用再装 Everything</source>
-        <translation>WinShun отвечает на поиск Everything в Directory Opus, Total Commander и подобных программ, Everything не нужно устанавливать</translation>
     </message>
     <message>
         <source>Everything 自己在运行时仍由它回答。打开后，本机的程序都可以通过这个接口查到索引里的文件名；“不搜索的文件夹”也会建索引给它们查，只是不出现在 Win顺 自己的结果里</source>
@@ -8649,10 +8568,6 @@
     <message>
         <source>Tab;Shift+Tab;收藏;文件夹;范围;键盘;favorite;keyboard</source>
         <translation>Tab;Shift+Tab;избранное;папка;область;клавиатура;favorite;keyboard</translation>
-    </message>
-    <message>
-        <source>收藏的文件夹排在第一行时按 Tab：切换搜索范围，还是进到文件夹里搜</source>
-        <translation>Tab на избранной папке в первой строке: переключение областей поиска или поиск внутри папки</translation>
     </message>
     <message>
         <source>只管“全部”范围里列表自动选中的收藏文件夹（如第一行）。用 ↑ ↓ 或单击选中的文件夹，按 Tab 都会进入。Shift+Tab 仍反向切换范围。</source>
@@ -8811,10 +8726,6 @@
         </translation>
     </message>
     <message>
-        <source>游戏;蹲下;误触;game</source>
-        <translation>игры;катание;случайный нажатие;game</translation>
-    </message>
-    <message>
         <source>全屏;视频;幻灯片;误触;fullscreen</source>
         <translation>полный экран;видео;слайд-шоу;случайный нажатие;fullscreen</translation>
     </message>
@@ -8835,10 +8746,6 @@
         <translation>левый Ctrl;правый Ctrl;левый Alt;правый Alt;левый Shift;правый Shift;левый;правый;конфликт;PowerToys;Найти мышь;оба Ctrl;оба Alt;оба Shift</translation>
     </message>
     <message>
-        <source>同一个 %1 连按两下才算。和别的软件撞了时，可以只用一边</source>
-        <translation>Оба нажатия должны быть на одном %1. Если другая программа тоже использует их, используйте только одну сторону</translation>
-    </message>
-    <message>
         <source>左 %1</source>
         <translation>Левое %1</translation>
     </message>
@@ -8849,10 +8756,6 @@
     <message>
         <source>玩游戏时不响应双击 %1</source>
         <translation>Игнорировать двойной %1 во время игры</translation>
-    </message>
-    <message>
-        <source>游戏全屏或藏起鼠标时不打开，免得误触</source>
-        <translation>Не во время полноэкранной игры или когда скрыт указатель, чтобы случайно не открыть</translation>
     </message>
     <message>
         <source>任何程序全屏时都不响应双击 %1</source>
@@ -8873,10 +8776,6 @@
     <message>
         <source>快捷键</source>
         <translation>Ярлык</translation>
-    </message>
-    <message>
-        <source>热键;组合键;hotkey;shortcut</source>
-        <translation>горячая клавиша;комбинация клавиш;hotkey;shortcut</translation>
     </message>
     <message>
         <source>清除</source>
@@ -8979,16 +8878,8 @@
         <translation>терминал;командная строка;командная строка;PowerShell;pwsh;Windows Terminal;Git Bash;WSL;MSYS2;bash;shell;консоль;терминал</translation>
     </message>
     <message>
-        <source>结果上的“在终端中打开”用哪个。选“Windows 终端”就用它里面设的默认配置</source>
-        <translation>Терминал для команды «Открыть в терминале». Терминал Windows использует профиль по умолчанию.</translation>
-    </message>
-    <message>
         <source>在那个文件夹里运行；要把文件夹路径当参数时写 {query}。没填命令时开命令提示符</source>
         <translation>Запускается в этой папке; запишите {query}, где путь к папке будет аргументом. Без команды откроется командная строка</translation>
-    </message>
-    <message>
-        <source>轻按一下下面选的键，每行前面出现一个字母，按字母直接打开那一行</source>
-        <translation>Нажмите клавишу ниже: буква появится перед каждым пунктом, нажмите букву — и откроется этот пункт</translation>
     </message>
     <message>
         <source>剪贴板里按字母是粘贴，第九行以后也有字母。搜索框里按 Shift+字母是选中这一行，它的按钮（打开所在位置、在终端中打开、复制、复制路径、删除）上再出现字母，按字母就是点那个按钮，删除要按两次；剪贴板和对话框旁的搜索栏里 Shift+字母是选中那一条，剪贴板里可以选几条一起粘贴。再按一下那个键或按 Esc 退出。启动器和剪贴板共用</source>
@@ -9011,24 +8902,12 @@
         <translation>правый клик;контекстное меню;поиск этой папки;поиск здесь;Проводник</translation>
     </message>
     <message>
-        <source>右键文件夹、文件夹空白处或磁盘，只在那里面搜；Windows 11 在“显示更多选项”里</source>
-        <translation>Правый клик по папке, по пустому месту папки или по диску, поиск только внутри него; в Windows 11 это под пунктом «Показать дополнительные опции»</translation>
-    </message>
-    <message>
         <source>资源管理器右键“贴到屏幕（Win顺）”</source>
         <translation>«Закрепить на экране (WinShun)» в контекстном меню Проводника</translation>
     </message>
     <message>
         <source>贴到屏幕;贴图;图片;右键;右键菜单;上下文菜单;资源管理器;截图;pin;picture;context menu</source>
         <translation>Закрепить на экране; закрепление; картинка; изображение; правый клик; контекстное меню; Проводник; скриншот</translation>
-    </message>
-    <message>
-        <source>右键图片文件（PNG、JPG、WebP 等）直接贴到屏幕上置顶；Windows 11 在“显示更多选项”里</source>
-        <translation>Правый клик по файлу изображения (PNG, JPG, WebP и др.) — закрепить на верху экрана; в Windows 11 под пунктом «Показать дополнительные опции»</translation>
-    </message>
-    <message>
-        <source>右键图片文件直接贴到屏幕上置顶；需先在“插件”里启用“截图”插件才会显示</source>
-        <translation>Правый клик по файлу изображения — закрепить на верху экрана; включите плагин «Скриншот» в «Плагинах», чтобы оно появилось</translation>
     </message>
     <message>
         <source>资源管理器右键“挂到晾衣绳（Win顺）”</source>
@@ -9039,24 +8918,12 @@
         <translation>повесить на верёвку;верёвка;веревка;вешалка;картинка;правый клик;контекстное меню;Проводник;скриншот</translation>
     </message>
     <message>
-        <source>右键图片文件，把它挂到屏幕顶部的截图晾衣绳上，之后随手复制或拖出去；排在“贴到屏幕”下面</source>
-        <translation>Правый клик по файлу изображения — повесить его на верёвку для скриншотов вверху экрана, чтобы потом скопировать или перетащить; пункт стоит под «Закрепить на экране»</translation>
-    </message>
-    <message>
-        <source>右键图片文件，把它挂到屏幕顶部的截图晾衣绳上；需先在“插件”里启用“截图”插件才会显示</source>
-        <translation>Правый клик по файлу изображения — повесить его на верёвку для скриншотов вверху экрана; пункт появится, когда в «Плагинах» включён плагин «Скриншот»</translation>
-    </message>
-    <message>
         <source>winshun:// 链接</source>
         <translation>ссылки winshun://</translation>
     </message>
     <message>
         <source>链接;协议;网址;URL;网页;笔记;Obsidian;scheme;protocol;winshun</source>
         <translation>ссылка;протокол;URL;веб-страница;заметка;Obsidian;scheme;winshun</translation>
-    </message>
-    <message>
-        <source>网页、笔记软件里的 winshun://search/关键词 链接点一下就用 Win顺 搜索</source>
-        <translation>Ссылка winshun://search/ключевое слово в веб-странице или приложении для заметок открывает поиск WinShun при клике</translation>
     </message>
     <message>
         <source>winshun://search/合同 打开搜索框并填好“合同”；winshun://settings 打开设置。链接只会打字或打开设置，不会打开或运行文件</source>
@@ -9071,16 +8938,336 @@
         <translation>В колонке папки также перечисляются файлы</translation>
     </message>
     <message>
-        <source>文件夹在前、文件在后，点一下文件就打开；打开、保存对话框里仍只列文件夹</source>
-        <translation>Сначала папки, потом файлы; клик по файлу открывает его. Диалоги открытия и сохранения все еще перечисляют только папки</translation>
-    </message>
-    <message>
         <source>文件夹菜单;文件;子列;子菜单;列出文件;打开文件;Listary;files</source>
         <translation>меню папок;файлы;колонка;подменю;перечислить файлы;открыть файл;Listary;файлы</translation>
     </message>
     <message>
         <source>要在 Opus 的设置里加一条命令，Win顺 可以替你加</source>
         <translation>Opus требует команду в настройках, WinShun может добавить её за вас</translation>
+    </message>
+    <message>
+        <source>默认仅收录文件名；开启“搜索文件内容”后在空闲时读取正文。离线时已有记录照常可搜。</source>
+        <translation>По умолчанию индексируются только имена; при включении «Поиск по содержимому» текст читается в простое. Записи ищутся и офлайн.</translation>
+    </message>
+    <message>
+        <source>时段外暂停后台核对与内容读取，各位置可单独覆盖</source>
+        <translation>Вне этого интервала фоновая проверка и чтение содержимого приостановлены; для отдельных папок можно переопределить</translation>
+    </message>
+    <message>
+        <source>添加服务器（如 %1）、共享文件夹或 WSL 目录</source>
+        <translation>Добавьте сервер (например, %1), общую папку или каталог WSL</translation>
+    </message>
+    <message>
+        <source>关闭后不再读取文件内容，并清空内容索引</source>
+        <translation>При выключении WinShun перестанет читать текст файлов и очистит индекс содержимого</translation>
+    </message>
+    <message>
+        <source>留空时沿用文件名搜索的本地范围</source>
+        <translation>Если пусто, используется локальная область поиска по именам</translation>
+    </message>
+    <message>
+        <source>Word、Excel、PPT、PDF、WPS、RTF 和 epub（不含图片内文字）</source>
+        <translation>Word, Excel, PPT, PDF, WPS, RTF и epub (без текста на изображениях)</translation>
+    </message>
+    <message>
+        <source>后台建立索引可大幅提速，约占一两百 MB；关闭会清空索引</source>
+        <translation>Фоновый индекс сильно ускоряет поиск (~100–200 МБ); отключение очищает индекс</translation>
+    </message>
+    <message>
+        <source>大批量文件留到空闲且接电源时再读，适合易发热的笔记本</source>
+        <translation>Откладывает массовую индексацию до простоя при питании от сети; удобно для ноутбуков</translation>
+    </message>
+    <message>
+        <source>底栏也可切换（Ctrl+S 轮换前三项）</source>
+        <translation>Также переключается в нижней панели (Ctrl+S меняет первые три)</translation>
+    </message>
+    <message>
+        <source>“全部”范围里应用和系统设置仍排在最前面</source>
+        <translation>В области «Все» приложения и системные настройки по-прежнему идут первыми</translation>
+    </message>
+    <message>
+        <source>标为“已打开”，按 Enter 直接切换过去</source>
+        <translation>Помечены как «Открыто»; нажмите Enter для переключения на окно</translation>
+    </message>
+    <message>
+        <source>按程序名找到的排最前，仅标题命中的排在应用后面；关闭后输入程序名总是启动新窗口</source>
+        <translation>Совпадения по имени программы идут первыми, по заголовку — после приложений; при выключении ввод имени всегда запускает программу</translation>
+    </message>
+    <message>
+        <source>Windows 设置页、控制面板和系统开关（如“关蓝牙”“音量 30”）</source>
+        <translation>Параметры Windows, Панель управления и системные переключатели (например, «выкл bluetooth», «громкость 30»)</translation>
+    </message>
+    <message>
+        <source>每个词按正则表达式匹配名字或内容，如 %1；ext:、!排除、“ | ”照常可用。搜索框按 Ctrl+R 开关（旁显 .*），也可在单个词前加 regex:</source>
+        <translation>Каждое слово ищется как регулярное выражение (напр. %1); ext:, !исключение и « | » работают как обычно. Переключение Ctrl+R (значок .*) или префикс regex:</translation>
+    </message>
+    <message>
+        <source>按字符顺序跳字查找，如 vcode 找 Visual Studio Code</source>
+        <translation>Поиск по порядку символов (например, vcode найдёт Visual Studio Code)</translation>
+    </message>
+    <message>
+        <source>在“全部”下常驻文件类型筛选，应用仍优先显示</source>
+        <translation>Постоянный фильтр типов файлов в «Все» с приоритетом приложений</translation>
+    </message>
+    <message>
+        <source>在范围标签末尾增加应用图标网格页</source>
+        <translation>Добавляет вкладку «Приложения» с сеткой значков в конец панели областей</translation>
+    </message>
+    <message>
+        <source>底栏也可按 Ctrl+S 切换；收藏由下面的开关单独控制</source>
+        <translation>Также переключается по Ctrl+S внизу; избранное настраивается отдельно ниже</translation>
+    </message>
+    <message>
+        <source>可填 1–200 项</source>
+        <translation>От 1 до 200 элементов</translation>
+    </message>
+    <message>
+        <source>从任务栏打开空搜索框时显示在顶部；“收藏的应用”取前 6 个，右键图标可隐藏某项</source>
+        <translation>Показывается вверху пустого окна поиска с панели задач; «Избранные» берёт первые 6, ПКМ по значку скрывает приложение</translation>
+    </message>
+    <message>
+        <source>关闭后仍可通过名称或关键词找到</source>
+        <translation>При выключении избранное и команды всё равно находятся по имени или ключевому слову</translation>
+    </message>
+    <message>
+        <source>图标模式可一屏放更多收藏，按住图标稍等再拖动可调整顺序</source>
+        <translation>Плитка вмещает больше элементов на экране; удерживайте значок для перетаскивания</translation>
+    </message>
+    <message>
+        <source>可填 1–10 行，默认 3 行</source>
+        <translation>От 1 до 10 строк (по умолчанию 3)</translation>
+    </message>
+    <message>
+        <source>如 Enter、Ctrl+Enter、Tab 等操作提示</source>
+        <translation>Подсказки для Enter, Ctrl+Enter, Tab и др.</translation>
+    </message>
+    <message>
+        <source>在搜索结果右侧显示文件大小；按大小排序时始终显示，文件夹不统计大小</source>
+        <translation>Показывает размер файла справа; при сортировке по размеру отображается всегда (для папок не считается)</translation>
+    </message>
+    <message>
+        <source>拖动排序、点击增减；未显示的仍在右键菜单里</source>
+        <translation>Перетаскивайте для сортировки, нажимайте для включения; скрытые доступны в контекстном меню</translation>
+    </message>
+    <message>
+        <source>开启后右键打开系统菜单，Shift+右键打开 Win顺 菜单</source>
+        <translation>При включении ПКМ открывает системное меню, а Shift+ПКМ — меню WinShun</translation>
+    </message>
+    <message>
+        <source>文件增删或改名时自动重搜并保持当前选中行，“内容”页不刷新</source>
+        <translation>Автоматически обновляет список при изменении файлов с сохранением выбора; вкладка «Содержимое» не обновляется</translation>
+    </message>
+    <message>
+        <source>始终使用 Win顺 内置预览</source>
+        <translation>Всегда использовать встроенный предпросмотр WinShun</translation>
+    </message>
+    <message>
+        <source>优先交给运行中的 QuickLook 或 Seer，否则使用内置预览</source>
+        <translation>Использует запущенный QuickLook или Seer, иначе встроенный предпросмотр</translation>
+    </message>
+    <message>
+        <source>鼠标所指：停在哪行预览哪行（文档稍作停顿）；选中的行：仅方向键或点击选中时切换，鼠标划过不打开大文件</source>
+        <translation>Под курсором: предпросмотр строки при наведении (для документов с паузой). Выбранная строка: смена только стрелками или кликом</translation>
+    </message>
+    <message>
+        <source>在搜索结果和对话框搜索框里按它预览选中文件，再按关闭；鼠标中键也行。可直接录制空格：输入文字时空格照常，空框、选过结果或打开预览后才开关预览（Shift+空格始终输空格）。Backspace 清除，Esc 取消。</source>
+        <translation>Предпросмотр файла в результатах и панели диалогов (также средняя кнопка). Можно записать Пробел: при вводе печатает пробел, а в пустой строке, после выбора или при открытом просмотре включает предпросмотр (Shift+Пробел всегда пробел). Backspace очищает, Esc отменяет.</translation>
+    </message>
+    <message>
+        <source>Tab / Shift+Tab 切换搜索范围；Ctrl+Tab 切换文件类型或内容文件夹。</source>
+        <translation>Tab / Shift+Tab переключает область; Ctrl+Tab — типы файлов или папки содержимого.</translation>
+    </message>
+    <message>
+        <source>同时作用于剪贴板和对话框搜索框。关闭后拖顶部横条移动窗口，按 Ctrl+, 或点托盘图标打开设置，钉住时搜索框右边显示图钉</source>
+        <translation>Также действует для буфера обмена и панели диалогов. Без логотипа перетаскивайте окно за верхнюю полосу, открывайте настройки по Ctrl+, или из трея; значок булавки показывается справа</translation>
+    </message>
+    <message>
+        <source>右键“在此搜索”或切到“内容”时自动展开为搜索面板（沿用上次是否铺满屏幕）</source>
+        <translation>Автоматически разворачивает панель поиска при «Искать здесь» или переключении на «Содержимое» (сохраняя полноэкранный режим)</translation>
+    </message>
+    <message>
+        <source>关闭时保留上次的文字并全选，直接输入就会替换</source>
+        <translation>При выключении сохраняет прошлый запрос выделенным — ввод сразу заменит его</translation>
+    </message>
+    <message>
+        <source>关闭“每次打开时清空搜索”后生效</source>
+        <translation>Работает при выключенном «Очищать поиск при открытии»</translation>
+    </message>
+    <message>
+        <source>失焦或打开结果后收起；临时钉住按 Ctrl+T</source>
+        <translation>Закрывается при потере фокуса или открытии результата; Ctrl+T временно закрепляет</translation>
+    </message>
+    <message>
+        <source>切到别的窗口或打开结果都不收起，按 Esc 关闭</source>
+        <translation>Остаётся открытым при переключении окон и открытии результатов; закрытие по Esc</translation>
+    </message>
+    <message>
+        <source>切到别的窗口不收起，打开结果后收起</source>
+        <translation>Остаётся открытым при смене окна, закрывается после открытия результата</translation>
+    </message>
+    <message>
+        <source>钉住后保持在别的窗口上方（从它打开的文件和程序除外）；关掉后点别的窗口会将其盖住</source>
+        <translation>Держит закреплённое окно поверх других (кроме открытых из него); при выключении другие окна могут его перекрыть</translation>
+    </message>
+    <message>
+        <source>中文输入法在搜索框里先用英文，方便打字母和拼音首字母，关闭后恢复原状态；个别输入法可能忽略此切换</source>
+        <translation>Переключает китайский IME в английский режим для букв и пиньиня с возвратом после закрытия; некоторые IME это игнорируют</translation>
+    </message>
+    <message>
+        <source>刚复制了一行文字后在这么多秒内打开搜索框就自动填入（全选着，打字即替换）；超时、多行或文件不填。装了“网页搜索”插件，复制网址时第一行就是打开它</source>
+        <translation>Вставляет однострочный текст, скопированный в пределах этого времени (выделен для замены); многострочный текст и файлы игнорируются. С плагином «Веб-поиск» URL предлагается открыть первым</translation>
+    </message>
+    <message>
+        <source>除 Enter 外再设一个打开结果的键，如 Alt+Q 或 F1（Enter 照常可用，空格不可选）。Backspace 清除，Esc 取消。</source>
+        <translation>Дополнительная клавиша к Enter, например Alt+Q или F1 (Пробел нельзя). Backspace очищает, Esc отменяет.</translation>
+    </message>
+    <message>
+        <source>选中文件时在其所在文件夹打开，选中文件夹时直接打开</source>
+        <translation>Для файла открывает родительскую папку, для папки — саму папку</translation>
+    </message>
+    <message>
+        <source>为结果添加右键菜单项与快捷键，不改系统默认</source>
+        <translation>Добавляет пункты контекстного меню и клавиши без изменения системных ассоциаций</translation>
+    </message>
+    <message>
+        <source>按 %1+1 至 9 打开当前可见行</source>
+        <translation>Нажмите %1+1–9, чтобы открыть видимую строку</translation>
+    </message>
+    <message>
+        <source>轻按直达键后，按行首字母直接打开</source>
+        <translation>Коротко нажмите клавишу, затем букву строки для быстрого открытия</translation>
+    </message>
+    <message>
+        <source>中文输入法下轻按 Shift 也会切换中英文</source>
+        <translation>Короткое нажатие Shift также переключает раскладку в китайском IME</translation>
+    </message>
+    <message>
+        <source>选“跟数字键一样”时，搜索框和剪贴板沿用各自的数字键；关闭数字键时默认用 Ctrl</source>
+        <translation>«Как у цифровых клавиш» использует модификатор каждого окна; если цифры выключены — Ctrl</translation>
+    </message>
+    <message>
+        <source>按顺序分配给各行，支持字母与数字</source>
+        <translation>Назначаются строкам по порядку; поддерживаются буквы и цифры</translation>
+    </message>
+    <message>
+        <source>搜索框空着打开时直接显示字母，按字母打开，Esc 关闭；要打字先轻按一下直达键</source>
+        <translation>Сразу показывает буквы при пустом открытии (Esc закрывает); для ввода сначала нажмите клавишу вызова</translation>
+    </message>
+    <message>
+        <source>打开即显示字母，按字母粘贴，Esc 关闭；要搜索先轻按一下直达键</source>
+        <translation>Сразу показывает буквы для вставки (Esc закрывает); для поиска сначала нажмите клавишу вызова</translation>
+    </message>
+    <message>
+        <source>需开启“双击修饰键呼出”</source>
+        <translation>Требуется «Двойное нажатие клавиши-модификатора»</translation>
+    </message>
+    <message>
+        <source>用双击 %1 进入“打开/另存为”搜索栏时显示字母；鼠标点进去照常打字</source>
+        <translation>Показывает буквы при входе в панель диалога двойным нажатием %1; клик мышью работает как обычно</translation>
+    </message>
+    <message>
+        <source>0 为立即，上限 5000；上方三项共用</source>
+        <translation>0 — мгновенно, до 5000; общая настройка для трёх пунктов выше</translation>
+    </message>
+    <message>
+        <source>等待期间若先打字或点鼠标，本次取消自动直达</source>
+        <translation>Ввод текста или клик во время задержки отменяет автопереход в этот раз</translation>
+    </message>
+    <message>
+        <source>启动器、剪贴板和对话框搜索栏共用</source>
+        <translation>Общая для поиска, буфера обмена и панели диалогов</translation>
+    </message>
+    <message>
+        <source>隐藏提示不影响数字快捷键；关闭数字键时也用于提前预览字母直达</source>
+        <translation>Скрытие не отключает цифровые сочетания; при выключенных цифрах также предпросматривает буквы перехода</translation>
+    </message>
+    <message>
+        <source>保留最近 100 条搜索词，常用项目优先排前</source>
+        <translation>Хранит последние 100 запросов и поднимает часто открываемые элементы</translation>
+    </message>
+    <message>
+        <source>曾用 Ctrl+Shift+Enter 提权过的程序，之后自动提权</source>
+        <translation>Программы, запущенные через Ctrl+Shift+Enter, далее открываются от администратора</translation>
+    </message>
+    <message>
+        <source>右键该程序选“以普通权限运行”可取消记住</source>
+        <translation>ПКМ по программе → «Запустить с обычными правами» сбрасывает запоминание</translation>
+    </message>
+    <message>
+        <source>在搜索框中翻阅历史，回到最新位置恢复未完成输入；也可点时钟图标浏览和删除</source>
+        <translation>Пролистывание истории в строке поиска (в конце возвращается черновик) или через значок часов</translation>
+    </message>
+    <message>
+        <source>共 %1 项</source>
+        <translation>Всего %1</translation>
+    </message>
+    <message>
+        <source>搜索词可在搜索历史中单独删除，打开记录可右键移除</source>
+        <translation>Отдельные запросы удаляются в истории поиска, а открытые записи — через контекстное меню</translation>
+    </message>
+    <message>
+        <source>在文件管理器里用快捷键或双击呼出 Win顺 后，打开文件夹或按 Ctrl+Enter 定位单项时直接跳回当前标签页。支持资源管理器、Total Commander、Directory Opus、XYplorer、OneCommander、Arke 和 Tessoa（0.31.2+）；Pulse 和 Rustyfiles 按自身规则切回</source>
+        <translation>При вызове WinShun из файлового менеджера открытие папки или Ctrl+Enter возвращает в текущую вкладку. Поддерживаются Проводник, Total Commander, Directory Opus, XYplorer, OneCommander, Arke и Tessoa (0.31.2+); Pulse и Rustyfiles переключаются по своим правилам</translation>
+    </message>
+    <message>
+        <source>Windows 11 在“显示更多选项”里</source>
+        <translation>В Windows 11 находится в «Показать дополнительные параметры»</translation>
+    </message>
+    <message>
+        <source>右键图片直接置顶贴图；Windows 11 在“显示更多选项”里</source>
+        <translation>ПКМ по изображению закрепляет его на экране; в Windows 11 — в «Показать дополнительные параметры»</translation>
+    </message>
+    <message>
+        <source>需先在“插件”里启用“截图”插件</source>
+        <translation>Требуется включить плагин «Скриншот» в разделе «Плагины»</translation>
+    </message>
+    <message>
+        <source>右键图片挂到屏幕顶部晾衣绳；Windows 11 在“显示更多选项”里</source>
+        <translation>ПКМ по изображению вешает его на верхнюю верёвку; в Windows 11 — в «Показать дополнительные параметры»</translation>
+    </message>
+    <message>
+        <source>点击 winshun://search/关键词 等链接即用 Win顺 搜索</source>
+        <translation>Ссылки вида winshun://search/запрос открывают поиск в WinShun</translation>
+    </message>
+    <message>
+        <source>支持资源管理器、Directory Opus、桌面与打开/另存为对话框</source>
+        <translation>Работает в Проводнике, Directory Opus, на рабочем столе и в диалогах Открыть/Сохранить</translation>
+    </message>
+    <message>
+        <source>文件列表有焦点时直接打字即可用 Win顺 搜索，代替资源管理器自带的“按首字母跳到文件”</source>
+        <translation>Начните печатать в списке файлов для поиска в WinShun вместо стандартного перехода по первой букве</translation>
+    </message>
+    <message>
+        <source>用上下键挑结果时给资源管理器对应文件加强调色细框；否则后台选中仅为很淡的灰色</source>
+        <translation>Обводит выбранный файл в Проводнике акцентной рамкой при навигации; иначе системное выделение почти незаметно</translation>
+    </message>
+    <message>
+        <source>点一下桌面后直接打字即可搜索整台电脑，代替“按首字母跳到图标”；重命名图标时不受影响</source>
+        <translation>Нажмите на рабочий стол и печатайте для поиска по всему ПК вместо перехода к значкам; переименование не затрагивается</translation>
+    </message>
+    <message>
+        <source>文件列表有焦点时输入字母或数字即可搜索当前文件夹；符号键、重命名和地址栏输入不受影响</source>
+        <translation>Вводите буквы или цифры в списке файлов для поиска в текущей папке; символы, переименование и адресная строка работают как обычно</translation>
+    </message>
+    <message>
+        <source>文件列表有焦点时输入字母或数字即可搜索当前文件夹；符号键、侧栏、重命名和地址栏输入不受影响</source>
+        <translation>Вводите буквы или цифры в списке файлов для поиска в текущей папке; символы, боковая панель, переименование и адресная строка не затрагиваются</translation>
+    </message>
+    <message>
+        <source>文件列表有焦点时输入字母或数字即可搜索当前文件夹；重命名、地址栏和侧栏保留原有输入方式</source>
+        <translation>Вводите буквы или цифры в списке файлов для поиска в текущей папке; переименование, адресная строка и боковая панель работают как обычно</translation>
+    </message>
+    <message>
+        <source>搜索框出现在文件列表右下角；选“整个电脑”时直接全盘搜索</source>
+        <translation>Строка поиска появляется внизу справа списка файлов; «Весь ПК» ищет по всем дискам</translation>
+    </message>
+    <message>
+        <source>供 Directory Opus、Total Commander 等软件直接调用</source>
+        <translation>Отвечает на запросы Everything из Directory Opus, Total Commander и других программ</translation>
+    </message>
+    <message>
+        <source>在空白处双击或按中键弹出常用文件夹菜单，选中后在当前窗口打开。Listary 运行时会自动交由其处理；Total Commander 等可用下方快捷键弹出</source>
+        <translation>Двойной или средний клик по пустому месту открывает меню папок для перехода в текущем окне. Уступает запущенному Listary; в Total Commander и других используйте горячую клавишу ниже</translation>
     </message>
     <message>
         <source>Opus 里双击空白处已设成“%1”；换成 Win顺 的菜单后，点“取消设置”能换回来</source>
@@ -9115,12 +9302,28 @@
         <translation>Автоматическая настройка</translation>
     </message>
     <message>
+        <source>未勾选的类型不再出现；应用也可在菜单里直接展开或折叠</source>
+        <translation>Неотмеченные типы скрываются; приложения также можно сворачивать и разворачивать в меню</translation>
+    </message>
+    <message>
+        <source>打开/保存对话框中仍只列文件夹</source>
+        <translation>В диалогах открытия и сохранения по-прежнему показываются только папки</translation>
+    </message>
+    <message>
+        <source>在“打开/另存为”对话框按 Ctrl+G 转到文件管理器当前文件夹。支持资源管理器、Total Commander、Directory Opus、XYplorer、Pulse、OneCommander、Arke（0.11+）、Tessoa（0.22+）和 Rustyfiles；多个窗口或标签时连按 Ctrl+G 切换</source>
+        <translation>Нажмите Ctrl+G в диалоге Открыть/Сохранить для перехода к папке файлового менеджера. Поддерживаются Проводник, Total Commander, Directory Opus, XYplorer, Pulse, OneCommander, Arke (0.11+), Tessoa (0.22+) и Rustyfiles; повторные нажатия переключают окна и вкладки</translation>
+    </message>
+    <message>
         <source>对话框旁的搜索框</source>
         <translation>Поисковая строка рядом с диалоговым окном</translation>
     </message>
     <message>
         <source>对话框;另存为;打开文件;保存</source>
         <translation>диалоговое окно;сохранить как;открыть файл;сохранить</translation>
+    </message>
+    <message>
+        <source>点到文件列表里打字直接进搜索框，当前文件夹结果优先；按 Esc 返回。改名、文件名框和地址栏不受影响；管理员程序窗口中不生效</source>
+        <translation>Ввод в списке файлов переходит в строку поиска с приоритетом текущей папки (Esc возвращает). Переименование, поле имени и адресная строка не затронуты; не работает в окнах администратора</translation>
     </message>
     <message>
         <source>搜索框的位置</source>
@@ -9143,16 +9346,36 @@
         <translation>Справа</translation>
     </message>
     <message>
+        <source>下方未勾选任何来源，勾选后生效</source>
+        <translation>Ниже не выбран ни один источник; отметьте хотя бы один</translation>
+    </message>
+    <message>
+        <source>关闭后输入文字才显示结果，按 ↓ 仍可展开</source>
+        <translation>При выключении список появляется только при вводе; стрелка ↓ по-прежнему раскрывает его</translation>
+    </message>
+    <message>
+        <source>停在搜索框或收藏、最近按钮上展开，移开收起，不抢对话框输入；停在搜索框展开需开启“点进来就列出常用位置”</source>
+        <translation>Наведение на строку поиска или кнопки «Избранное» / «Недавние» раскрывает список без перехвата фокуса; для строки поиска требуется «Показывать частые места при фокусе»</translation>
+    </message>
+    <message>
+        <source>全部取消则只保留搜索。“最近使用”取自 Windows 与 Win顺 历史（不含网络盘），关闭“记住搜索和打开过的项目”后不列；打开文件窗列最近文件，其余列文件夹</source>
+        <translation>Если снять всё, останется только поиск. «Недавние» берутся из истории Windows и WinShun (без сетевых дисков, отключаются с историей); в диалогах открытия показаны файлы, в остальных — папки</translation>
+    </message>
+    <message>
+        <source>从文件管理器切回对话框时再转过去</source>
+        <translation>Переходит только при возврате из файлового менеджера</translation>
+    </message>
+    <message>
+        <source>对话框一出现即转过去；可点“回到…”恢复原位置</source>
+        <translation>Переходит сразу при открытии диалога; «Назад к…» возвращает исходную папку</translation>
+    </message>
+    <message>
         <source>排除;黑名单;程序;对话框;exe</source>
         <translation>исключение;черный список;программы;диалоговое окно;exe</translation>
     </message>
     <message>
         <source>开机时自动启动</source>
         <translation>Автозапуск при входе в систему</translation>
-    </message>
-    <message>
-        <source>自启;开机启动;启动;autostart;startup</source>
-        <translation>автозапуск;запуск при входе;автозапуск;вход в систему</translation>
     </message>
     <message>
         <source>历史;最近;记录;history;recent</source>
@@ -9227,10 +9450,6 @@
         <translation>позиция;мышь;указатель;курсор;следить;выдвигаться;текстовое поле;закреплено;последнее;запомнить;центр;центр;середина</translation>
     </message>
     <message>
-        <source>每次都开在同一处，大小不变：没拖过时在屏幕中间偏上，拖到别处就记住那里；有鼠标的那块屏幕上</source>
-        <translation>Всегда открывается в том же месте и с тем же размером: в верхней части экрана по центру, пока вы не перетащите его, затем в том месте, где оставили; на экране с указателем</translation>
-    </message>
-    <message>
         <source>上次的位置</source>
         <translation>В последней позиции</translation>
     </message>
@@ -9259,10 +9478,6 @@
         <translation>система;светлая;темная;ночь;черная;белая;тема</translation>
     </message>
     <message>
-        <source>“跟随系统”时随 Windows 的浅色、深色模式切换</source>
-        <translation>«Система» использует светлую или тёмную тему Windows</translation>
-    </message>
-    <message>
         <source>透明效果</source>
         <translation>Эффекты прозрачности</translation>
     </message>
@@ -9279,24 +9494,12 @@
         <translation>Четкость карточек</translation>
     </message>
     <message>
-        <source>越高越通透，搜索栏、状态栏和结果一起变</source>
-        <translation>Чем выше, тем прозрачнее всё окно, включая строки поиска и состояния</translation>
-    </message>
-    <message>
-        <source>越高，卡片的底色越实，更容易阅读</source>
-        <translation>Чем выше, тем непрозрачнее карточки и тем легче их читать</translation>
-    </message>
-    <message>
         <source>透明度;通透;玻璃;搜索栏;状态栏;顶栏;底栏;白色;opacity;transparency;glass</source>
         <translation>прозрачность;стекло;непрозрачность;строка поиска;строка состояния;белый;opacity;transparency;glass</translation>
     </message>
     <message>
         <source>清晰度;卡片;玻璃;clarity;surface;glass</source>
         <translation>четкость;карточка;поверхность;стек;четкость;карточки</translation>
-    </message>
-    <message>
-        <source>当前界面风格的窗口不透明；可切换到精修原生、品牌色彩或液态玻璃</source>
-        <translation>Окна непрозрачны в этом стиле; переключитесь на «Улучшенный нативный», Цвета бренда или Живое стекло для прозрачности</translation>
     </message>
     <message>
         <source>使用系统亚克力模糊窗口背后的内容；关闭后保留实色玻璃质感</source>
@@ -9351,20 +9554,8 @@
         <translation>папка;добавить папку;ручной ввод;переменная среды;рабочая папка;рабочий стол;документы;скачивания;проверить сейчас;папки</translation>
     </message>
     <message>
-        <source>只有这些文件夹里的文件能搜到；可手动输入（支持 %USERPROFILE% 等环境变量）或拖入文件夹</source>
-        <translation>Файлы можно найти только в этих папках; введите путь вручную (поддерживаются переменные среды вроде %USERPROFILE%) или перетащите папки сюда</translation>
-    </message>
-    <message>
         <source>排除;忽略;隐藏;黑名单;手动输入;环境变量;exclude</source>
         <translation>исключить;игнорировать;скрыть;черный список;ручной ввод;переменная среды</translation>
-    </message>
-    <message>
-        <source>这些文件夹里的内容都不出现在结果里，支持 %TEMP% 等环境变量。“让其他软件把 Win顺 当作 Everything 搜索”开着时仍建索引，其他软件照样查得到（如 Total Commander 的文件夹大小）</source>
-        <translation>Ничего из этих папок не появляется в результатах; поддерживаются переменные среды вроде %TEMP%. Когда включена опция «Другие приложения могут искать WinShun как Everything», они всё ещё индексируются для этих приложений (например, размер папок в Total Commander)</translation>
-    </message>
-    <message>
-        <source>这些文件夹里的内容都不出现在结果里，支持手动输入和 %TEMP% 等环境变量</source>
-        <translation>Ничего из этих папок не появляется в результатах; поддерживаются ручной ввод и переменные среды вроде %TEMP%</translation>
     </message>
     <message>
         <source>Win顺 自己的数据文件夹默认不收录：可以打开上面的开关，或在搜索框里输入它的路径临时搜一次</source>
@@ -9403,10 +9594,6 @@
         <translation>Имена пропускаемых типов файлов</translation>
     </message>
     <message>
-        <source>这些扩展名的文件不出现在搜索结果里，例如 wbk、bak</source>
-        <translation>Файлы с этими расширениями не появляются в результатах поиска, например wbk и bak</translation>
-    </message>
-    <message>
         <source>例如 wbk, bak</source>
         <translation>Например wbk, bak</translation>
     </message>
@@ -9419,10 +9606,6 @@
         <translation>исключить;игнорировать;имя файла;маска;временный файл;файл блокировки;~$</translation>
     </message>
     <message>
-        <source>这些名字的文件不出现在结果里，* 代表任意几个字，例如 ~$*（Office、WPS 临时文件）</source>
-        <translation>Файлы с такими именами не появляются в результатах; * означает любые символы, например ~$* (временные файлы Office и WPS)</translation>
-    </message>
-    <message>
         <source>例如 ~$*, Thumbs.db</source>
         <translation>Например ~$*, Thumbs.db</translation>
     </message>
@@ -9433,10 +9616,6 @@
     <message>
         <source>包括 U 盘和移动硬盘</source>
         <translation>Включить USB-накопители и внешние диски</translation>
-    </message>
-    <message>
-        <source>默认只搜索电脑自带的硬盘</source>
-        <translation>По умолчанию поиск идёт только на внутренних дисках</translation>
     </message>
     <message>
         <source>启动时检查文件变化</source>
@@ -9523,24 +9702,12 @@
         <translation>текущая вкладка;исходное окно;файловый менеджер;на месте;двойной Ctrl;горячая клавиша;Проводник;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles</translation>
     </message>
     <message>
-        <source>在文件管理器里用快捷键或双击呼出 Win顺 后，打开文件夹或按 Ctrl+Enter 定位单项时直接跳回该窗口当前标签页</source>
-        <translation>При вызове WinShun из файлового менеджера открытие папки или Ctrl+Enter для одного элемента переходит в текущую вкладку этого окна</translation>
-    </message>
-    <message>
-        <source>支持资源管理器、Total Commander、Directory Opus、XYplorer、OneCommander、Arke 和 Tessoa（0.31.2 及以上）；Pulse 和 Rustyfiles 会按自身规则切回窗口。关闭时按上方默认文件管理器打开</source>
-        <translation>Работает в текущей вкладке в Проводнике, Total Commander, Directory Opus, XYplorer, OneCommander, Arke и Tessoa (0.31.2+); Pulse и Rustyfiles переключаются по своим правилам. Когда выключено, используется файловый менеджер по умолчанию</translation>
-    </message>
-    <message>
         <source>Ctrl+G 转到文件管理器的文件夹</source>
         <translation>Ctrl+G переходит в папку файловый менеджер</translation>
     </message>
     <message>
         <source>跳转;转到;对话框;另存为;打开文件;资源管理器;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles;jump</source>
         <translation>переход;перейти;диалоговое окно;сохранить как;открыть файл;проводник;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles;jump</translation>
-    </message>
-    <message>
-        <source>支持资源管理器、Total Commander、Directory Opus、XYplorer、Pulse、OneCommander、Arke（0.11 及以上）、Tessoa（0.22 及以上）和 Rustyfiles；开着多个窗口或标签时，连续按 Ctrl+G 依次切换</source>
-        <translation>Работает с Проводником, Total Commander, Directory Opus, XYplorer, Pulse, OneCommander, Arke (0.11+), Tessoa (0.22+) и Rustyfiles; повторное нажатие Ctrl+G переключает между открытыми окнами и вкладками</translation>
     </message>
     <message>
         <source>对话框自动转到文件管理器的文件夹</source>
@@ -9557,14 +9724,6 @@
     <message>
         <source>自动跳转;切回来;上次保存的位置;对话框</source>
         <translation>авто-переход;вернуться;последнее место;диалог</translation>
-    </message>
-    <message>
-        <source>对话框先停在程序或 Windows 原本选的位置，从文件管理器切回来时再转过去</source>
-        <translation>Диалог сначала открывается там, где программа или Windows поставили его, и переходит туда, когда вы возвращаетесь из проводника</translation>
-    </message>
-    <message>
-        <source>对话框一出现就转过去，不停在程序或 Windows 原本选的位置；想回去，点对话框搜索框上的“回到…”</source>
-        <translation>Как только открывается диалог, вместо того чтобы открываться там, где программа или Windows поставили его; чтобы вернуться туда, нажмите «Назад к...» на панели под диалогом</translation>
     </message>
     <message>
         <source>打开时</source>
@@ -9623,10 +9782,6 @@
         <translation>Закрепить</translation>
     </message>
     <message>
-        <source>通知区域和任务栏搜索框里的图标。单色随任务栏的浅色、深色变成黑或白，和系统图标一致</source>
-        <translation>Иконки в области уведомлений и поисковой строке панели задач. Монохромные иконки становятся черными или белыми в зависимости от светлой или темной темы панели задач, как у собственных системных иконок Windows</translation>
-    </message>
-    <message>
         <source>排除;忽略;文件夹名;exclude</source>
         <translation>исключить;игнорировать;имя папки</translation>
     </message>
@@ -9679,20 +9834,12 @@
         <translation>размер файла;размер;компактный;Ctrl+дважды;KB;MB;GB</translation>
     </message>
     <message>
-        <source>无需展开窗口，在搜索结果右侧显示文件大小；按大小排序时始终显示。文件夹不统计大小。</source>
-        <translation>Показывать размеры файлов в результатах поиска без развертывания окна; всегда показывать при сортировке по размеру. Размеры папок не вычисляются.</translation>
-    </message>
-    <message>
         <source>窗口开着时自动刷新结果</source>
         <translation>Автоматически обновлять результаты при открытом окне</translation>
     </message>
     <message>
         <source>刷新;实时;自动更新;新文件;新增;最新;监视;不重新打开;live;refresh;realtime;Everything;watch</source>
         <translation>обновить;в реальном времени;автообновление;новые файлы;новое;последние;наблюдение;не открывать заново;live;refresh;realtime;Everything;watch</translation>
-    </message>
-    <message>
-        <source>窗口开着时，文件有新增、改名或删除，列表自己重新搜一遍，选中的那一行不动。不用再重新打开窗口；“内容”页不刷新</source>
-        <translation>Пока окно открыто, при добавлении, переименовании или удалении файлов список сам повторяет поиск, выбранная строка остаётся на месте. Окно не нужно открывать заново; вкладка «Текст» не обновляется</translation>
     </message>
     <message>
         <source>显示图片缩略图</source>
@@ -9707,16 +9854,8 @@
         <translation>кнопка;действие;быстрая команда;настройка;порядок;удалить;мусорная корзина;корзина;случайно;скопировать;путь;терминал;предпросмотр;избранное;администратор</translation>
     </message>
     <message>
-        <source>鼠标停在结果上或选中它时，行末尾出现的按钮：选要哪些，排成什么顺序。按钮只在用得上的结果上出现；不显示的，右键菜单里都还有</source>
-        <translation>Кнопки в конце строки результата при наведении курсора или при выделении: какие они и в каком порядке. Кнопка отображается только на тех результатах, для которых она предназначена; выброшенную кнопку можно найти в контекстном меню правой кнопкой мыши</translation>
-    </message>
-    <message>
         <source>缩略图;预览;图片;照片;视频;PDF;thumbnail;preview</source>
         <translation>миниатюра;предпросмотр;картинка;фото;изображение;видео;PDF</translation>
-    </message>
-    <message>
-        <source>图片、视频、PDF 等显示缩略图，代替类型图标</source>
-        <translation>Картинки, видео, PDF и подобные файлы показывают миниатюру вместо иконки типа файла</translation>
     </message>
     <message>
         <source>用数字键直接打开</source>
@@ -9771,10 +9910,6 @@
         <translation>Открыть двойным нажатием</translation>
     </message>
     <message>
-        <source>双击 %1 已经能打开（在“快捷键”里设的），这里可以再加一个键</source>
-        <translation>Двойное %1 уже открывает его (установлено в Горячие клавиши); можно добавить другую клавишу здесь</translation>
-    </message>
-    <message>
         <source>快捷键;热键;组合键;hotkey</source>
         <translation>горячая клавиша;клавиша сочетание;комбинация клавиш</translation>
     </message>
@@ -9801,14 +9936,6 @@
     <message>
         <source>声音;音效;提示音;复制音;响一声;sound;beep</source>
         <translation>звук;сигнал;щелчок;копирование;sound;beep</translation>
-    </message>
-    <message>
-        <source>记下一次复制时轻响一声，按了 Ctrl+C 不用再猜有没有复制上</source>
-        <translation>Тихий щелчок при каждом копировании: после Ctrl+C не нужно гадать, скопировалось ли</translation>
-    </message>
-    <message>
-        <source>打开时先响一声。密码管理器等不记录的复制不响；音量跟着 Windows 的“系统声音”</source>
-        <translation>При включении звук проигрывается один раз. Незаписываемые копирования (менеджеры паролей и т. п.) беззвучны; громкость — как у «Системных звуков» Windows</translation>
     </message>
     <message>
         <source>记录截图</source>
@@ -9868,10 +9995,6 @@
         <translation>удалено;перемещено;потеряно;не найдено;отсутствует</translation>
     </message>
     <message>
-        <source>隐藏的不显示，搜索还能找到，仍占条数上限；清理的会删掉，不占条数。U 盘拔了、网络盘断了不算</source>
-        <translation>Скрытые не отображаются, но поиск их находит, они считаются в лимите; очищенные удаляются и не считаются. Флешку вытащили или сетевой диск отключился — это не считается удалением</translation>
-    </message>
-    <message>
         <source>不处理</source>
         <translation>Не обрабатывать</translation>
     </message>
@@ -9890,18 +10013,6 @@
     <message>
         <source>无痕;隐私;隐身;无痕模式;隐私窗口;浏览器;Chrome;Edge;InPrivate;incognito;private</source>
         <translation>приватное окно;инкогнито;InPrivate;браузер;Chrome;Edge;incognito;private</translation>
-    </message>
-    <message>
-        <source>Chrome、Edge 等浏览器的无痕窗口里复制的内容也记进历史；密码管理器里的密码仍然不记</source>
-        <translation>Скопированное в приватных окнах Chrome, Edge и подобных браузеров тоже попадает в историю; пароли из менеджеров паролей по-прежнему не сохраняются</translation>
-    </message>
-    <message>
-        <source>现在不记，和 Win+V 一样；打开后，密码管理器里的密码仍然不记</source>
-        <translation>Сейчас не сохраняются, как и в Win+V; после включения пароли из менеджеров паролей по-прежнему не сохраняются</translation>
-    </message>
-    <message>
-        <source>Firefox 的隐私窗口除外：它的复制和密码在剪贴板上一模一样，分不出来，所以一直不记</source>
-        <translation>Кроме приватных окон Firefox: скопированное в них неотличимо от пароля, поэтому оно не сохраняется никогда</translation>
     </message>
     <message>
         <source>不记录这些程序复制的内容</source>
@@ -9950,14 +10061,6 @@
     <message>
         <source>框;边框;选中;高亮;强调色;细线;资源管理器;frame;highlight;selection</source>
         <translation>обводка;рамка;выделение;подсветка;акцентный цвет;тонкая линия;Проводник;обводка;выделение</translation>
-    </message>
-    <message>
-        <source>用上下键挑结果时，资源管理器里对应的文件加一圈强调色细线</source>
-        <translation>При навигации стрелками результат подсвечивается тонкой линией акцентного цвета в Проводнике</translation>
-    </message>
-    <message>
-        <source>资源管理器在搜索框后面时，它自己的选中只是一层很淡的灰色；关掉后就只有资源管理器自己的选中样子</source>
-        <translation>С Проводником за поисковой строкой его собственный выделение выглядит как бледный серый; отключено — показывается только стандартный стиль выделения Проводника</translation>
     </message>
     <message>
         <source>在文件夹里打字时</source>
@@ -10038,14 +10141,6 @@
     <message>
         <source>直角</source>
         <translation>Прямые</translation>
-    </message>
-    <message>
-        <source>直角时窗口、菜单、按钮和输入框都不带圆角，和 Windows 10 一样</source>
-        <translation>Квадратные углы окон, меню, кнопок и полей ввода, как в Windows 10</translation>
-    </message>
-    <message>
-        <source>只影响按钮、输入框和卡片；Windows 10 上窗口和菜单外框固定为直角</source>
-        <translation>Действует на кнопки, поля ввода и карточки; рамки окон и меню в Windows 10 всегда с прямыми углами</translation>
     </message>
     <message>
         <source>圆角;直角;方角;尖角;Win10;Windows 10;win10风格;经典;corner;rounded;square</source>
@@ -10146,6 +10241,250 @@
     <message>
         <source>处理中…</source>
         <translation>В работе…</translation>
+    </message>
+    <message>
+        <source>启动后每 10 分钟检查一次，在托盘和搜索框底部提示。检查 Win顺 更新访问 lcstp.com，只发送 Windows 版本和安装方式；检查插件更新从 GitHub 或镜像下载插件库列表。</source>
+        <translation>Проверяет при запуске и каждые 10 минут, уведомляя в трее и внизу поиска. Обновления WinShun обращаются к lcstp.com (только версия Windows и тип установки); плагины обновляются из каталога GitHub или зеркала.</translation>
+    </message>
+    <message>
+        <source>最多 3 天弹一次</source>
+        <translation>Не чаще раза в 3 дня</translation>
+    </message>
+    <message>
+        <source>关着时只在托盘图标和搜索框底部提示；重要更新不受这个开关限制，照样弹出通知</source>
+        <translation>При выключении уведомления видны только в трее и внизу поиска; критические обновления всё равно показываются</translation>
+    </message>
+    <message>
+        <source>向 lcstp.com 上报匿名活跃计数，仅用于统计用户数</source>
+        <translation>Отправляет анонимный счётчик на lcstp.com только для подсчёта пользователей</translation>
+    </message>
+    <message>
+        <source>自启;开机启动;启动;后台;登录;autostart;startup</source>
+        <translation>автозапуск;автозагрузка;старт;вход;фон;autostart;startup</translation>
+    </message>
+    <message>
+        <source>导出一份 ZIP 备份，便于迁移到新电脑</source>
+        <translation>Экспортировать ZIP-резервную копию для переноса на другой ПК</translation>
+    </message>
+    <message>
+        <source>不用开启自动备份。插件的密码和密钥要设了备份密码才会一起带上。</source>
+        <translation>Работает без авторезервирования. Пароли и ключи плагинов включаются только при заданном пароле резервной копии.</translation>
+    </message>
+    <message>
+        <source>安装官方“云备份”插件，支持 WebDAV 与 GitHub 私有仓库</source>
+        <translation>Установите официальный плагин «Облачное резервирование» для WebDAV или приватного GitHub</translation>
+    </message>
+    <message>
+        <source>插件未开启，在插件卡片上启用并配置</source>
+        <translation>Плагин выключен; включите и настройте его на карточке плагина</translation>
+    </message>
+    <message>
+        <source>已配置，在插件卡片上查看状态或立即备份</source>
+        <translation>Настроено; проверяйте статус или запускайте копирование на карточке плагина</translation>
+    </message>
+    <message>
+        <source>已安装，填写 WebDAV 或 GitHub 仓库地址后生效</source>
+        <translation>Установлен; укажите адрес WebDAV или репозитория GitHub</translation>
+    </message>
+    <message>
+        <source>通过同步盘文件夹或“云备份”插件同步多台电脑的设置</source>
+        <translation>Синхронизация настроек между ПК через облачную папку или плагин «Облачное резервирование»</translation>
+    </message>
+    <message>
+        <source>开启后几台电脑的收藏和分组保持一致，删改会同步；关闭则各自管理，不互发也不接收</source>
+        <translation>При включении избранное и группы синхронизируются между ПК, включая удаления; при выключении каждый ПК хранит свои</translation>
+    </message>
+    <message>
+        <source>从 ZIP 备份恢复所选内容；当前设置会先自动备份，随后重启</source>
+        <translation>Восстановить выбранное из ZIP-копии; текущие настройки сначала сохраняются, затем WinShun перезапустится</translation>
+    </message>
+    <message>
+        <source>已开启：密码和 API 密钥加密随备份保存</source>
+        <translation>Вкл.: пароли и API-ключи шифруются и сохраняются в копиях</translation>
+    </message>
+    <message>
+        <source>默认不备份；设置备份密码后将加密一并备份</source>
+        <translation>По умолчанию не копируются; задайте пароль резервной копии для шифрования</translation>
+    </message>
+    <message>
+        <source>恢复时需输入此密码；忘了密码，其余内容照样能恢复</source>
+        <translation>Понадобится при восстановлении; если забыть, остальные данные всё равно восстановятся</translation>
+    </message>
+    <message>
+        <source>插件库、检查更新等联网都走这里。“跟随系统”用 Windows 设置里的代理（包括自动检测和 PAC 脚本）；用代理软件时打开“系统代理”，或手动填地址</source>
+        <translation>Используется каталогом плагинов, обновлениями и другими запросами. «Системный» берёт прокси из Windows (включая автоопределение и PAC), либо укажите адрес вручную</translation>
+    </message>
+    <message>
+        <source>移动索引;磁盘空间;C盘;D盘;文件索引;内容索引;index</source>
+        <translation>переместить индекс;диск;место;индекс файлов;индекс содержимого;index</translation>
+    </message>
+    <message>
+        <source>文件与内容索引，共 %1</source>
+        <translation>Индекс файлов и содержимого, всего %1</translation>
+    </message>
+    <message>
+        <source>重置;默认;初始;reset</source>
+        <translation>сброс;по умолчанию;исходные;reset</translation>
+    </message>
+    <message>
+        <source>同一个 %1 连按两下才算；与别的软件冲突时可只用一边</source>
+        <translation>Считаются только два нажатия одной клавиши %1; при конфликте выберите одну сторону</translation>
+    </message>
+    <message>
+        <source>游戏;蹲下;误触;全屏;game</source>
+        <translation>игра;приседание;случайно;полноэкранный;game</translation>
+    </message>
+    <message>
+        <source>游戏全屏或隐藏鼠标指针时不响应，避免误触</source>
+        <translation>Не срабатывает в полноэкранных играх или при скрытом курсоре во избежание случайных нажатий</translation>
+    </message>
+    <message>
+        <source>热键;组合键;搜索框;hotkey;shortcut</source>
+        <translation>горячая клавиша;сочетание;строка поиска;hotkey;shortcut</translation>
+    </message>
+    <message>
+        <source>打开搜索框的组合键，例如 Alt+Space</source>
+        <translation>Сочетание для открытия строки поиска, например Alt+Space</translation>
+    </message>
+    <message>
+        <source>需先在插件库安装“截图”插件</source>
+        <translation>Сначала установите плагин «Скриншот» из каталога</translation>
+    </message>
+    <message>
+        <source>截图插件未开启，请先在插件页启用</source>
+        <translation>Плагин «Скриншот» выключен; включите его на странице плагинов</translation>
+    </message>
+    <message>
+        <source>当前为 %1，在插件卡片中修改</source>
+        <translation>Сейчас %1; изменяется на карточке плагина</translation>
+    </message>
+    <message>
+        <source>未设置，在插件卡片中录制</source>
+        <translation>Не задано; запишите на карточке плагина</translation>
+    </message>
+    <message>
+        <source>搜索框已打开时再按一次呼出键（组合键或双击修饰键）：可直接关闭，或展开为搜索面板并保留已输入的字；面板里再按一次才关闭</source>
+        <translation>Повторное нажатие клавиши вызова при открытой строке поиска закрывает её или разворачивает панель поиска с сохранением текста; в панели повторное нажатие закрывает окно</translation>
+    </message>
+    <message>
+        <source>当前界面风格不支持透明；可切换为精修原生、品牌色彩或液态玻璃</source>
+        <translation>Текущий стиль непрозрачен; выберите «Нативный», «Фирменный» или «Жидкое стекло»</translation>
+    </message>
+    <message>
+        <source>需将“常规 › 界面绘制方式”设为“显卡加速”</source>
+        <translation>Выберите «Ускорение GPU» в «Общие › Отрисовка интерфейса»</translation>
+    </message>
+    <message>
+        <source>需先开启 Windows 设置里的“透明效果”</source>
+        <translation>Сначала включите «Эффекты прозрачности» в параметрах Windows</translation>
+    </message>
+    <message>
+        <source>节能模式下 Windows 可能暂时不显示透明效果</source>
+        <translation>В режиме экономии заряда Windows может временно отключать прозрачность</translation>
+    </message>
+    <message>
+        <source>仅影响按钮、输入框和卡片；Windows 10 外框固定为直角</source>
+        <translation>Влияет только на кнопки, поля и карточки; рамки окон в Windows 10 всегда прямые</translation>
+    </message>
+    <message>
+        <source>“无”会使搜索框变为直角</source>
+        <translation>«Нет» также делает углы окна поиска прямыми</translation>
+    </message>
+    <message>
+        <source>“浅”阴影更淡；Windows 只给带阴影的窗口画圆角。搜索面板和其他窗口照常有阴影</source>
+        <translation>«Лёгкая» — более мягкая тень; Windows рисует скругления только у окон с тенью. У панели поиска и других окон тень сохраняется</translation>
+    </message>
+    <message>
+        <source>修改后重启生效</source>
+        <translation>Применяется после перезапуска</translation>
+    </message>
+    <message>
+        <source>也可按 Ctrl++ / Ctrl+- / Ctrl+0 快捷切换</source>
+        <translation>Также быстро меняется по Ctrl++ / Ctrl+- / Ctrl+0</translation>
+    </message>
+    <message>
+        <source>作用于搜索框、搜索面板、设置、剪贴板和对话框搜索框；“密集”是每条结果一行的小字</source>
+        <translation>Действует для поиска, панели, настроек, буфера и панели диалогов; «Плотный» — компактные однострочные пункты</translation>
+    </message>
+    <message>
+        <source>可填 4–20 行，默认 8 行</source>
+        <translation>От 4 до 20 строк (по умолчанию 8)</translation>
+    </message>
+    <message>
+        <source>设置、截图设置和图片文字搜索窗口按上次大小打开</source>
+        <translation>Открывает настройки, настройки скриншотов и поиск текста на картинках в прошлом размере</translation>
+    </message>
+    <message>
+        <source>包含最大化状态；关掉后清除已记住的大小。双击边框可随时恢复默认；搜索框的打开形态请在“结果列表 › 操作习惯 › 默认打开形态”里选择</source>
+        <translation>Включая развёрнутое состояние; выключение очищает сохранённые размеры. Двойной клик по краю сбрасывает размер; режим окна поиска задаётся в «Результаты › Поведение › Режим открытия»</translation>
+    </message>
+    <message>
+        <source>搜索框和剪贴板打开时滑入淡入，关闭时淡出。Windows 关掉“动画效果”时始终无动画</source>
+        <translation>Плавное появление и скрытие поиска и буфера обмена. Всегда выключено, если в Windows отключены эффекты анимации</translation>
+    </message>
+    <message>
+        <source>鼠标停在按钮、图标或文件夹菜单上时弹出说明。关掉后，设置里的“i”说明和截断名称的完整提示仍照常显示</source>
+        <translation>Показывает подсказки при наведении на кнопки, значки и меню папок. При выключении значки «i» в настройках и полные имена при обрезке сохраняются</translation>
+    </message>
+    <message>
+        <source>空框时只保留输入栏，隐藏历史和展开按钮</source>
+        <translation>Показывает только поле ввода, пока оно пустое; скрывает кнопки истории и разворачивания</translation>
+    </message>
+    <message>
+        <source>输入后恢复结果和范围标签，快捷键照常可用。完整搜索窗口、文件夹内搜索和任务栏搜索不受影响</source>
+        <translation>Результаты и вкладки областей возвращаются при вводе, сочетания клавиш работают. Панель поиска, поиск в папке и на панели задач не затрагиваются</translation>
+    </message>
+    <message>
+        <source>搜索框右边的“全部 / 文件 / 内容”样式</source>
+        <translation>Вид переключателя «Все / Файлы / Содержимое» справа в строке поиска</translation>
+    </message>
+    <message>
+        <source>合并后点击按钮循环切换；两种样式下 Tab / Shift+Tab 都能切换，展开的搜索面板始终拆分显示</source>
+        <translation>В объединённом виде клик переключает области по кругу; Tab / Shift+Tab работает всегда, а в развёрнутой панели вкладки всегда раздельные</translation>
+    </message>
+    <message>
+        <source>通知区域和任务栏搜索框里的图标。单色随任务栏浅色、深色自动适配</source>
+        <translation>Значок в трее и строке поиска на панели задач; монохромный автоматически подстраивается под светлую и тёмную тему</translation>
+    </message>
+    <message>
+        <source>仅搜索这些文件夹；支持拖入和 %USERPROFILE% 等环境变量</source>
+        <translation>Искать только в этих папках; поддерживается перетаскивание и переменные вроде %USERPROFILE%</translation>
+    </message>
+    <message>
+        <source>普通文件夹已含在整盘索引中；可在此额外添加 mklink 目录链接</source>
+        <translation>Обычные папки уже входят в полный индекс; здесь можно добавить символические ссылки mklink</translation>
+    </message>
+    <message>
+        <source>默认仅按真实位置收录，不重复显示别名路径</source>
+        <translation>По умолчанию индексируются только реальные пути без дублирования ссылок</translation>
+    </message>
+    <message>
+        <source>指向未索引磁盘或共享的链接始终自动收录；个别别名路径也可在上方单独添加。打开后，mklink 等创建的目录联接和符号链接会同时按链接路径收录（不含系统隐藏链接、循环链接和 node_modules 等工具目录），不额外占用目标目录句柄</source>
+        <translation>Ссылки на неиндексируемые диски или шары всегда индексируются автоматически; отдельные ссылки можно добавить выше. При включении точки соединения и симлинки индексируются и по пути ссылки (кроме скрытых системных, циклических и node_modules) без удержания дескрипторов</translation>
+    </message>
+    <message>
+        <source>含日志、设置与剪贴板图片，仅按名称搜索且排在后面</source>
+        <translation>Содержит логи, настройки и картинки буфера; ищется только по имени и показывается ниже</translation>
+    </message>
+    <message>
+        <source>不出现在 Win顺 结果中，仍建索引供外部 Everything 接口查询</source>
+        <translation>Скрыты в результатах WinShun, но индексируются для внешних запросов Everything</translation>
+    </message>
+    <message>
+        <source>支持手动输入及 %TEMP% 等环境变量</source>
+        <translation>Поддерживает ручной ввод и переменные вроде %TEMP%</translation>
+    </message>
+    <message>
+        <source>任意位置的同名文件夹都会跳过</source>
+        <translation>Пропускает папки с такими именами в любом месте</translation>
+    </message>
+    <message>
+        <source>支持 * 通配符，例如 ~$*</source>
+        <translation>Поддерживает подстановку *, например ~$*</translation>
+    </message>
+    <message>
+        <source>仅索引勾选的磁盘，新接入的磁盘需手动勾选</source>
+        <translation>Индексируются только отмеченные диски; новые диски нужно отмечать вручную</translation>
     </message>
     <message>
         <source>文件缺失</source>
@@ -10312,16 +10651,8 @@
         <translation>Удалить индекс-службу</translation>
     </message>
     <message>
-        <source>查看共享的文件夹</source>
-        <translation>Показать общие папки</translation>
-    </message>
-    <message>
         <source>正在连接 %1…</source>
         <translation>Подключение к %1…</translation>
-    </message>
-    <message>
-        <source>%1 上共享的文件夹，点一下添加：</source>
-        <translation>Папки, общие на %1; нажмите одну, чтобы добавить:</translation>
     </message>
     <message>
         <source>这台电脑访问过的：</source>
@@ -10330,10 +10661,6 @@
     <message>
         <source>排序</source>
         <translation>Сортировка</translation>
-    </message>
-    <message>
-        <source>文件和文件夹怎么排（“全部”里应用和设置仍在前面）；底栏左边也能切换（Ctrl+S 在前三种里轮换）</source>
-        <translation>Как сортируются файлы и папки (в «Все»: приложения и настройки остаются наверху); также внизу левого угла поискового поля (Ctrl+S переключает первые три варианта)</translation>
     </message>
     <message>
         <source>最匹配</source>
@@ -10388,24 +10715,12 @@
         <translation>правая кнопка мыши; системное меню; контекстное меню; сравнение; больше опций; Shift; shell</translation>
     </message>
     <message>
-        <source>在文件或文件夹上右键直接打开系统菜单，Shift+右键 打开 Win顺 菜单；应用、插件等仍打开 Win顺 菜单</source>
-        <translation>Клик правой кнопкой мыши по файлу или папке открывает системное меню, а Shift+клик открывает меню WinShun; приложения и плагины всё равно открывают меню WinShun</translation>
-    </message>
-    <message>
-        <source>在文件或文件夹上右键打开 Win顺 菜单，Shift+右键 打开系统菜单；开启后互换</source>
-        <translation>Клик правой кнопкой мыши по файлу или папке открывает меню WinShun, а Shift+клик открывает системное меню; включение меняет их местами</translation>
-    </message>
-    <message>
         <source>优先显示的文件类型</source>
         <translation>Файловые типы, показываемые первыми</translation>
     </message>
     <message>
         <source>可执行;程序;脚本;优先;排在前面;扩展名;exe;bat;cmd;ps1;msi;Listary</source>
         <translation>исполняемый; программа; скрипт; приоритет; первый; расширение; exe; bat; cmd; ps1; msi; Listary</translation>
-    </message>
-    <message>
-        <source>名字差不多时，这些类型排在前面，比如 curl.exe 排在同名文件夹前</source>
-        <translation>Когда имена совпадают примерно, эти типы идут первыми: curl.exe перед папкой с именем curl</translation>
     </message>
     <message>
         <source>优先显示的文件夹</source>
@@ -10418,10 +10733,6 @@
     <message>
         <source>按“最匹配”排序时生效，搜索框和“打开/另存为”窗口里都一样。名字和输入的一模一样的，和以前搜同样的字打开过的，仍在最前面。在某个文件夹窗口里打字时，先列那个文件夹里的，再列这些文件夹里的</source>
         <translation>Действует при сортировке по совпадению — и в строке поиска, и рядом с окнами «Открыть» и «Сохранить». Имена, точно совпадающие с запросом, и то, что вы уже открывали по такому же запросу, остаются первыми. При вводе в окне папки сначала идёт содержимое этой папки, затем — этих</translation>
-    </message>
-    <message>
-        <source>搜到的文件里，这些文件夹（包括子文件夹）里的排在前面</source>
-        <translation>Среди найденных файлов первыми идут те, что в этих папках (включая вложенные)</translation>
     </message>
     <message>
         <source>不在索引里，暂时不起作用：文件夹不存在、被排除了，或它所在的磁盘没有收录</source>
@@ -10464,20 +10775,12 @@
         <translation>очистить;пусто;последний;сохранить;конфиденциальность;поисковая строка;сброс</translation>
     </message>
     <message>
-        <source>打开时搜索框是空的，回到“全部”；关掉时保留上次的文字并选中，直接输入就会替换</source>
-        <translation>При открытии пустой поиск, возвращение в «Все»; при выключении последние слова остаются, выделены, ввод заменяет их</translation>
-    </message>
-    <message>
         <source>打开时切换为英文输入</source>
         <translation>Переключить раскладку в английский при открытии</translation>
     </message>
     <message>
         <source>输入法;英文;字母;中文;拼音首字母;IME;English</source>
         <translation>метод ввода;IME;английский;буквы;китайский;пиньян;начальные</translation>
-    </message>
-    <message>
-        <source>中文输入法在搜索框里先用英文，直接打字母和拼音首字母；在框里切回中文照常可用，关掉后恢复原样；个别输入法不认这个切换，中文状态下直接打拼音字母也能搜</source>
-        <translation>Китайский метод ввода сначала работает в английском режиме в поисковой строке, поэтому буквы и начальные пиньян вводятся сразу; переключение обратно на китайский в строке всё ещё работает, и при закрытии возвращается к исходному состоянию; некоторые методы ввода не реагируют на это переключение, но пиньинь, набранный в китайском режиме, тоже ищется</translation>
     </message>
     <message>
         <source>扩展;脚本;PowerShell;Python;内置功能;模块;网页搜索;搜索引擎;网址;web;plugin;extension;module</source>
@@ -10490,14 +10793,6 @@
     <message>
         <source>截图;截屏;快捷键;热键;F1;PrtScn;PixPin;Snipaste;screenshot</source>
         <translation>скриншот;захват экрана;горячая клавиша;ярлык;F1;PrtScn;PixPin;Snipaste;скриншот</translation>
-    </message>
-    <message>
-        <source>现在是 %1，在“插件”的截图卡片上改；贴图等其他快捷键也在那里</source>
-        <translation>Сейчас %1; измените на карте скриншотов в «Плагинах»; пиктограммы и другие горячие клавиши тоже там</translation>
-    </message>
-    <message>
-        <source>还没设，在“插件”的截图卡片上录一个，例如 F1；贴图等其他快捷键也在那里</source>
-        <translation>Ещё не настроено; запишите на карте скриншотов в «Плагинах», например F1; пиктограммы и другие горячие клавиши тоже там</translation>
     </message>
     <message>
         <source>去设置</source>
@@ -10532,10 +10827,6 @@
         <translation>параметры;настройки системы;панель управления;выключатели;Bluetooth;громкость;все;отключить</translation>
     </message>
     <message>
-        <source>在“全部”里列出 Windows 设置页、控制面板和系统开关（如“关蓝牙”“音量 30”）；关掉后只找文件和内容</source>
-        <translation>Включить страницы настроек Windows, панель управления и выключатели (например, «Отключить Bluetooth», «Громкость 30») при «Все». При выключении — только файлы и содержимое.</translation>
-    </message>
-    <message>
         <source>正则模式（Ctrl+R）</source>
         <translation>Регулярные выражения (Ctrl+R)</translation>
     </message>
@@ -10554,10 +10845,6 @@
     <message>
         <source>模糊;跳字;fzf;fuzzy;subsequence;缩写;匹配;关闭</source>
         <translation>fuzzy;fzf;последовательность;аббревиатура;соответствие;отключено</translation>
-    </message>
-    <message>
-        <source>按字符顺序跳字查找（如 nsrch 找 NameSearch.cpp、vcode 找 Visual Studio Code）；与现有搜索语法独立，可随时关闭</source>
-        <translation>Поиск непостоянных символов в порядке (например, nsrch для NameSearch.cpp, vcode для Visual Studio Code). Независим от существующего синтаксиса поиска и может быть отключен в любое время.</translation>
     </message>
     <message>
         <source>无结果时：常规搜索完全不变，仅在无匹配时自动兜底（≥3 字符），零额外开销；始终开启：常规结果优先，模糊结果排后，搜索框旁显示 fz。关闭后仍可用 fz: 前缀按需触发（如 fz:rpt）</source>
@@ -10584,16 +10871,16 @@
         <translation>контент;полный текст;текст;выключатель;выкл;содержимое</translation>
     </message>
     <message>
-        <source>关掉后搜索框里不再有“内容”，“全部”只按名字找；Win顺 不读取文件里的文字，内容索引也会清空</source>
-        <translation>Выключено: нет «Контента» в поисковой строке и «Все» ищет только по именам; WinShun не читает текст в файлах, индекс контента очищается</translation>
-    </message>
-    <message>
         <source>网页搜索建议</source>
         <translation>Веб-поиск подсказок</translation>
     </message>
     <message>
         <source>搜索建议;联想;补全;suggest;suggestion</source>
         <translation>поисковые подсказки;автодополнение;автозаполнение;подсказка;предложение</translation>
+    </message>
+    <message>
+        <source>仅在输入网站关键词后才将查询词发给该网站</source>
+        <translation>Отправляет запрос на сайт только после ввода его ключевого слова</translation>
     </message>
     <message>
         <source>没有结果时用网页搜索</source>
@@ -10628,24 +10915,12 @@
         <translation>Другая программа…</translation>
     </message>
     <message>
-        <source>在网站关键词后输入文字时，列出这个网站的搜索建议。只有这时才会把输入的文字发给那个网站</source>
-        <translation>Когда вы вводите слова после ключевого слова сайта, показываются предложения поиска для этого сайта. Только тогда вводятся данные на этот сайт</translation>
-    </message>
-    <message>
         <source>截图历史关键词</source>
         <translation>Ключевое слово истории скриншотов</translation>
     </message>
     <message>
         <source>截图;截图历史;截屏;关键词;screenshot</source>
         <translation>скриншот; история скриншотов; захват; ключевое слово; jt</translation>
-    </message>
-    <message>
-        <source>在搜索框输入“%1”加空格，列出截过的图，再输入文字按图里识别出的文字筛选；Enter 复制并粘贴，Ctrl+Enter 贴到屏幕，Delete 删除</source>
-        <translation>Введите «%1» и пробел в поисковой строке, чтобы показать сделанные скриншоты, затем слова для фильтрации по распознанному тексту на них; Enter — копировать и вставлять, Ctrl+Enter — прикрепить к экрану, Delete — удалять</translation>
-    </message>
-    <message>
-        <source>在搜索框输入“%1”加空格，列出已有截图（“记录截图”已关闭，新截图不再加入）；Enter 复制并粘贴，Ctrl+Enter 贴到屏幕，Delete 删除</source>
-        <translation>Введите «%1» и пробел в поисковой строке, чтобы показать существующие скриншоты («Хранить скриншоты» отключен, новые скриншоты не добавляются); Enter — копировать и вставлять, Ctrl+Enter — прикрепить к экрану, Delete — удалять</translation>
     </message>
     <message>
         <source>单击一条时</source>
@@ -10672,14 +10947,6 @@
         <translation>обычный текст; форматирование; форматирование; без форматирования; удалить форматирование; rich text; стиль; шрифт; сохранить форматирование; Word; WPS</translation>
     </message>
     <message>
-        <source>粘贴文字时去掉字体、颜色、链接等格式，贴进 Word、WPS 也和打字一样。要保留格式时按 Shift+Enter，或在右键菜单里选“保留格式粘贴”</source>
-        <translation>Вставленные слова оставляют свои шрифты, цвета и ссылки позади, поэтому в Word или WPS они выглядят так, будто напечатаны. Чтобы сохранить форматирование, нажмите Shift+Enter или выберите «Вставить с форматированием» в контекстном меню</translation>
-    </message>
-    <message>
-        <source>单击、双击、Enter、Alt+数字和快速粘贴快捷键都按纯文本粘贴；文件和图片照常粘贴</source>
-        <translation>Клик, двойной клик, Enter, Alt+цифры и горячие клавиши быстрого вставки вставляют обычный текст; файлы и изображения вставляются как есть</translation>
-    </message>
-    <message>
         <source>用模拟键盘逐字输入粘贴文字</source>
         <translation>Постепенный ввод текста</translation>
     </message>
@@ -10688,32 +10955,8 @@
         <translation>постепенный ввод; имитация клавиатуры; печать; блокировка вставки; невозможность вставки; пароль; удаленный стол; виртуальная машина; type; keyboard</translation>
     </message>
     <message>
-        <source>适合禁止 Ctrl+V 的密码框、远程桌面或虚拟机；只对 2000 字以内的纯文本生效，更长文字、图片和文件仍用常规粘贴。不开启时也可在列表右键菜单选“逐字输入”</source>
-        <translation>Для полей паролей, удаленных рабочих столов или виртуальных машин, блокирующих Ctrl+V; работает для обычного текста до 2000 символов, более длинный текст, изображения и файлы вставляются обычно. Даже при отключении можно выбрать «Постепенный ввод» из меню правой кнопки мыши для записи</translation>
-    </message>
-    <message>
-        <source>输入中途按 Esc 或切换窗口会立即停止，且不会覆盖系统剪贴板；管理员身份运行的程序里无法模拟输入</source>
-        <translation>Esc или смена окна сразу останавливает ввод. Буфер обмена не меняется. Ввод недоступен в программах, запущенных от имени администратора.</translation>
-    </message>
-    <message>
         <source>单击;点击;点一下;仅选中;不预览;关闭;off;单击复制;单击粘贴;只复制;直接粘贴;双击;远程;手机;触屏</source>
         <translation>клик;одиночный клик;один клик;только выбрать;без предпросмотра;выкл;off;клик для копирования;клик для вставки;только копирование;вставка сразу;двойной клик;удаленный;телефон;сенсорный экран</translation>
-    </message>
-    <message>
-        <source>点一下只选中这一条，不打开预览，双击或按 Enter 粘贴。按住 Ctrl 或 Shift 点击是多选</source>
-        <translation>Один клик только выделяет запись без предпросмотра; двойной клик или Enter вставляют. Нажатие Ctrl или Shift — множественный выбор</translation>
-    </message>
-    <message>
-        <source>点一下就复制并收起剪贴板，到要用的地方按 Ctrl+V。按住 Ctrl 或 Shift 点击是多选</source>
-        <translation>Один клик копирует и закрывает буфер обмена; нажмите Ctrl+V там, где нужно. Нажатие Ctrl или Shift — множественный выбор</translation>
-    </message>
-    <message>
-        <source>点一下就粘贴，和 Windows 自带的剪贴板一样，手机远程操作时也方便。按住 Ctrl 或 Shift 点击是多选</source>
-        <translation>Один клик вставляет, как в истории буфера обмена Windows, что удобно при удаленном управлении ПК с телефона. Нажатие Ctrl или Shift — множественный выбор</translation>
-    </message>
-    <message>
-        <source>点一下预览，双击或按 Enter 粘贴。按住 Ctrl 或 Shift 点击是多选</source>
-        <translation>Клик — предварительный просмотр; двойной клик или Enter — вставить. Нажатие Ctrl или Shift — множественный выбор</translation>
     </message>
     <message>
         <source>粘贴后保持位置</source>
@@ -10728,20 +10971,12 @@
         <translation>закреплен; всегда; сохранять; оставаться открытым; не закрывать; вставить несколько; вставить по одной; Ctrl+T; закреплен; оставаться открытым; удерживать открытым</translation>
     </message>
     <message>
-        <source>不用每次按 Ctrl+T：剪贴板打开就是钉住的，粘贴后不收起，适合连着粘贴好几条；按 Esc 关闭，Ctrl+T 可以临时取消</source>
-        <translation>Не нужно нажимать Ctrl+T каждый раз: буфер обмена открывается закрепленным и остается открытым после вставки, удобно для последовательного вставления нескольких записей; Esc закрывает, Ctrl+T открепляет на время открытия</translation>
-    </message>
-    <message>
         <source>位置;顺序;排序;跳到最前;置顶;不动;固定顺序;粘贴后</source>
         <translation>место; позиция; порядок; сортировка; перейти наверх; оставаться; фиксированный порядок; после вставки</translation>
     </message>
     <message>
         <source>图片缩略图</source>
         <translation>Миниатюры изображений</translation>
-    </message>
-    <message>
-        <source>小：图片那一行和别的一样高；大：缩略图能看清细节，不用打开预览</source>
-        <translation>Маленькое: строка с изображением такой же высоты, как остальные. Большое: миниатюры достаточно большие, чтобы разглядеть детали, без предварительного просмотра</translation>
     </message>
     <message>
         <source>缩略图;图片;截图;放大;看清;细节;等高;一样高;行高;整齐</source>
@@ -10756,36 +10991,12 @@
         <translation>макет; сверху; снизу; перевернуть; перевернутый; обратный порядок; порядок; строка поиска; поле поиска; верх; низ; закрепить</translation>
     </message>
     <message>
-        <source>开在光标上方时上下翻过来：最新的条目挨着光标，越往上越早。关掉后，始终从上往下排</source>
-        <translation>При открытии над курсором окно переворачивается: самая новая запись рядом с курсором, старее — выше. Выключено: записи всегда идут сверху вниз</translation>
-    </message>
-    <message>
-        <source>开在光标上方时上下翻过来：搜索框和最新的条目挨着光标，越往上越早。关掉后，搜索框始终在窗口顶部</source>
-        <translation>При открытии над курсором окно переворачивается: поле поиска и самая новая запись рядом с курсором, старее — выше. Выключено: поле поиска всегда вверху окна</translation>
-    </message>
-    <message>
-        <source>始终从上往下排，搜索框在条目下面</source>
-        <translation>Записи всегда идут сверху вниз, поле поиска ниже записей</translation>
-    </message>
-    <message>
-        <source>搜索框始终在窗口顶部，最新的条目在最上面</source>
-        <translation>Поле поиска всегда вверху окна, самая новая запись — первая сверху</translation>
-    </message>
-    <message>
         <source>搜索框位置</source>
         <translation>Позиция поисковой строки</translation>
     </message>
     <message>
         <source>布局;上方;下方;搜索框;位置;输入框;顶部;底部</source>
         <translation>макет; сверху; снизу; поисковая строка; позиция; поле ввода; верх; низ</translation>
-    </message>
-    <message>
-        <source>远离光标时，条目挨着光标，搜索框在窗口另一头</source>
-        <translation>Дальше от курсора: записи рядом с ним, поисковая строка с другой стороны окна</translation>
-    </message>
-    <message>
-        <source>远离光标时，搜索框放到条目下面</source>
-        <translation>Дальше от курсора: поисковая строка ниже записей</translation>
     </message>
     <message>
         <source>靠近光标</source>
@@ -10802,10 +11013,6 @@
     <message>
         <source>搜索框;搜索;隐藏;关闭;输入框;打字</source>
         <translation>строка поиска;поиск;скрыть;отключить;поле;набор текста</translation>
-    </message>
-    <message>
-        <source>关掉后窗口顶上只留按钮，打字不再搜索；方向键、Enter 和快捷键照常</source>
-        <translation>Отключено: только кнопки остаются сверху, ввод не ищет ничего; стрелки, Enter и горячие клавиши работают как обычно</translation>
     </message>
     <message>
         <source>输入程序文件名，例如 KeePass.exe</source>
@@ -10836,20 +11043,12 @@
         <translation>количество;число;лимит;настройка</translation>
     </message>
     <message>
-        <source>不限条数，只按下面的保留时间删除；“固定”和分组里的一直保留</source>
-        <translation>Без ограничения числа записей; удаляются только по времени ниже. Закрепленные и группы сохраняются навсегда</translation>
-    </message>
-    <message>
         <source>导入剪贴板历史</source>
         <translation>Импорт истории буфера обмена</translation>
     </message>
     <message>
         <source>CopyQ;Ditto;导入;迁移;分组;文本;表格;txt;csv;import</source>
         <translation>CopyQ;Ditto;импорт;миграция;группы;вкладки;текст;таблица;табличный файл;txt;csv</translation>
-    </message>
-    <message>
-        <source>从 CopyQ、Ditto、文本文件（.txt）或表格文件（.csv）导入，放进分组里，不会被自动删除</source>
-        <translation>Импорт из CopyQ, Ditto, текстовый файл (.txt) или табличный файл (.csv) в группы; они не удаляются автоматически</translation>
     </message>
     <message>
         <source>从 CopyQ 导入</source>
@@ -10862,6 +11061,186 @@
     <message>
         <source>取消</source>
         <translation>Отмена</translation>
+    </message>
+    <message>
+        <source>不显示搜索框也不自动跳转，Ctrl+G 照常可用</source>
+        <translation>Скрывает панель поиска и отключает автопереход; Ctrl+G продолжает работать</translation>
+    </message>
+    <message>
+        <source>打开自绘选文件窗口后回来点“识别窗口”即可适配</source>
+        <translation>Откройте нестандартное окно выбора файлов, затем вернитесь и нажмите «Распознать окно»</translation>
+    </message>
+    <message>
+        <source>仅存于本机，不会上传。按住 Ctrl 或 Shift 点击可多选合并粘贴。</source>
+        <translation>Хранится только на этом ПК, никуда не отправляется. Удерживайте Ctrl или Shift для выбора нескольких записей.</translation>
+    </message>
+    <message>
+        <source>密码管理器复制的内容不会记录；关闭后保留已有历史</source>
+        <translation>Пароли из менеджеров паролей не записываются; при выключении история сохраняется</translation>
+    </message>
+    <message>
+        <source>记下一次复制时轻响一声，打开时先响一声。密码管理器等不记录的复制不响；音量跟随 Windows“系统声音”</source>
+        <translation>Тихий звук при записи копирования (и при включении). Не звучит для игнорируемых записей вроде менеджеров паролей; громкость зависит от системных звуков Windows</translation>
+    </message>
+    <message>
+        <source>Win顺 截图由下方单独控制</source>
+        <translation>Скриншоты WinShun настраиваются отдельно ниже</translation>
+    </message>
+    <message>
+        <source>全部：复制、贴图、保存都记录；仅复制时：只记点“复制”的；不记录：仅写入系统剪贴板，不进历史</source>
+        <translation>Все: записывает скопированные, закреплённые и сохранённые. Только копия: только при нажатии «Копировать». Не записывать: только системный буфер обмена</translation>
+    </message>
+    <message>
+        <source>搜索框输入“%1 ”列出已有截图（“记录截图”已关闭）</source>
+        <translation>Введите «%1 » в поиске для списка сохранённых скриншотов («Записывать скриншоты» выкл.)</translation>
+    </message>
+    <message>
+        <source>搜索框输入“%1 ”列出截图，再打字按图中文字筛选</source>
+        <translation>Введите «%1 » в поиске для списка скриншотов, затем текст для фильтрации по OCR</translation>
+    </message>
+    <message>
+        <source>Enter 复制并粘贴，Ctrl+Enter 贴到屏幕，Delete 删除</source>
+        <translation>Enter — копировать и вставить, Ctrl+Enter — закрепить на экране, Delete — удалить</translation>
+    </message>
+    <message>
+        <source>相同内容再次复制也记为新条；关闭时只留一条移到最前。半秒内重复算同一次复制，从剪贴板粘贴不重复记录</source>
+        <translation>Создаёт новую запись при повторном копировании того же текста; при выключении поднимает существующую. Повторы в пределах 0,5 с объединяются, вставка из истории не дублируется</translation>
+    </message>
+    <message>
+        <source>密码管理器里的密码仍然不记</source>
+        <translation>Пароли из менеджеров паролей по-прежнему не записываются</translation>
+    </message>
+    <message>
+        <source>支持 Chrome、Edge 等无痕窗口；Firefox 隐私窗口的复制无法与密码区分，因此始终不记</source>
+        <translation>Работает для приватных окон Chrome, Edge и др.; в приватных окнах Firefox копии неотличимы от паролей и всегда игнорируются</translation>
+    </message>
+    <message>
+        <source>要保留格式粘贴请按 Shift+Enter</source>
+        <translation>Для вставки с форматированием нажмите Shift+Enter</translation>
+    </message>
+    <message>
+        <source>去掉字体、颜色、链接等格式，单击、双击、Enter、数字键和快速粘贴均生效；文件和图片照常粘贴</source>
+        <translation>Убирает шрифты, цвета и ссылки при клике, Enter, цифровых клавишах и быстрой вставке; файлы и изображения вставляются как обычно</translation>
+    </message>
+    <message>
+        <source>适合禁用 Ctrl+V 的密码框或远程桌面（限 2000 字内纯文本）</source>
+        <translation>Для полей пароля и удалённого рабочего стола без Ctrl+V (обычный текст до 2000 символов)</translation>
+    </message>
+    <message>
+        <source>更长文字、图片和文件仍用常规粘贴；不开启时也可在右键菜单选“逐字输入”。中途按 Esc 或切窗立即停止，管理员程序窗口中无法模拟输入</source>
+        <translation>Более длинный текст, картинки и файлы вставляются обычно; также доступно через ПКМ → «Ввод посимвольно». Esc или смена окна останавливают ввод; не работает в окнах администратора</translation>
+    </message>
+    <message>
+        <source>粘贴后不收起，适合连续粘贴多条；按 Esc 关闭，Ctrl+T 临时取消</source>
+        <translation>Не закрывается после вставки — удобно вставлять несколько записей подряд; Esc закрывает, Ctrl+T временно открепляет</translation>
+    </message>
+    <message>
+        <source>粘贴后留在原位置不跳到最前，重新复制仍会置顶。粘贴过的条目带蓝色对勾，也不会因保留时间到期被删</source>
+        <translation>Оставляет вставленную запись на месте вместо переноса наверх (повторное копирование поднимает). Вставленные отмечены синей галочкой и не удаляются по сроку</translation>
+    </message>
+    <message>
+        <source>列表和预览只显示首尾各 4 位，粘贴仍为完整内容；右键选“显示内容”可查看。自动识别 sk-、ghp_、AKIA、JWT、私钥及 API_KEY=/token: 等格式，仅对开启后新复制的内容生效</source>
+        <translation>Показывает только первые и последние 4 символа, вставляя полное значение; ПКМ → «Показать содержимое». Распознаёт sk-, ghp_, AKIA, JWT, приватные ключи и API_KEY=/token: для новых записей</translation>
+    </message>
+    <message>
+        <source>查看预览时联网读取网页标题和简介</source>
+        <translation>Загружает заголовок и описание страницы при предпросмотре ссылки</translation>
+    </message>
+    <message>
+        <source>不联网，仅显示网址</source>
+        <translation>Без выхода в сеть; показывает только URL</translation>
+    </message>
+    <message>
+        <source>仅显示复制内容，隐藏图标、时间与顶底栏</source>
+        <translation>Показывает только содержимое, скрывая значки, время и верхнюю/нижнюю панели</translation>
+    </message>
+    <message>
+        <source>悬停;预览;中键;侧边预览;hover;preview</source>
+        <translation>наведение;предпросмотр;средняя кнопка;hover;preview</translation>
+    </message>
+    <message>
+        <source>按钮;操作;右键;row buttons;actions</source>
+        <translation>кнопки;действия;строка;контекстное меню;row buttons;actions</translation>
+    </message>
+    <message>
+        <source>按 Ctrl++ / Ctrl+- 快速调整，Ctrl+0 恢复跟随</source>
+        <translation>Ctrl++ / Ctrl+- меняют размер, Ctrl+0 возвращает синхронизацию</translation>
+    </message>
+    <message>
+        <source>“密集”是每条一行的小字</source>
+        <translation>«Плотный» — компактные однострочные записи</translation>
+    </message>
+    <message>
+        <source>开在光标上方时上下倒序，让最新条目挨着光标；关掉后始终从上往下排</source>
+        <translation>Переворачивает список при открытии над курсором, чтобы свежая запись была ближе; при выключении всегда сверху вниз</translation>
+    </message>
+    <message>
+        <source>关掉后打字不再搜索；方向键、Enter 和快捷键照常可用</source>
+        <translation>При выключении ввод не фильтрует список; стрелки, Enter и клавиши работают</translation>
+    </message>
+    <message>
+        <source>例如 Win+Alt+V</source>
+        <translation>Например, Win+Alt+V</translation>
+    </message>
+    <message>
+        <source>双击 %1 已可打开，此处可再加一个键</source>
+        <translation>Двойное нажатие %1 уже открывает буфер; здесь можно добавить ещё клавишу</translation>
+    </message>
+    <message>
+        <source>支持左右 Ctrl/Alt/Shift、Caps Lock 或 F 键</source>
+        <translation>Поддерживаются левые/правые Ctrl, Alt, Shift, Caps Lock и F-клавиши</translation>
+    </message>
+    <message>
+        <source>在任意程序里按下即去除字体、颜色和链接后粘贴（剪贴板内同步转为纯文本）；不记录历史时也能用</source>
+        <translation>Очищает форматирование при вставке в любой программе (и переводит буфер в обычный текст); работает даже без истории</translation>
+    </message>
+    <message>
+        <source>由索引服务代按粘贴键；关闭后仅复制</source>
+        <translation>Служба индексации отправляет клавишу вставки; при выключении только копирует</translation>
+    </message>
+    <message>
+        <source>已内置 Xshell、MobaXterm、PuTTY、mintty，可补充其他终端</source>
+        <translation>Встроено для Xshell, MobaXterm, PuTTY и mintty; добавьте другие терминалы здесь</translation>
+    </message>
+    <message>
+        <source>按 %1+1 至 9 粘贴可见条目，加 Shift 保留格式</source>
+        <translation>%1+1–9 вставляет видимую запись; с Shift сохраняет форматирование</translation>
+    </message>
+    <message>
+        <source>按 %1+1 至 9 粘贴可见条目，加 Shift 贴纯文本</source>
+        <translation>%1+1–9 вставляет видимую запись; с Shift вставляет обычный текст</translation>
+    </message>
+    <message>
+        <source>按“全部”前 9 条直接粘贴；会占用其他程序的同名快捷键</source>
+        <translation>Вставляет первые 9 записей из «Все» напрямую; перехватывает те же клавиши у других программ</translation>
+    </message>
+    <message>
+        <source>沿用“固定优先”顺序，不受搜索和分组影响；启用后会占用浏览器切换标签页等同名快捷键</source>
+        <translation>Следует порядку «Закреплённые сверху» вне зависимости от поиска и групп; перехватывает сочетания вроде переключения вкладок браузера</translation>
+    </message>
+    <message>
+        <source>光标在搜索框末尾按 → 也可打开</source>
+        <translation>Также открывается стрелкой → в конце строки поиска</translation>
+    </message>
+    <message>
+        <source>需安装截图插件</source>
+        <translation>Требуется плагин «Скриншот»</translation>
+    </message>
+    <message>
+        <source>“固定”和分组里的条目不计入上限</source>
+        <translation>Закреплённые и сгруппированные записи не учитываются в лимите</translation>
+    </message>
+    <message>
+        <source>超期未用自动清理，固定与分组内除外</source>
+        <translation>Неиспользуемые старше срока удаляются, кроме закреплённых и в группах</translation>
+    </message>
+    <message>
+        <source>自动隐藏：列表中不显示但可搜到，仍占条数上限；自动清理：直接删除。拔出 U 盘或断开网络盘不算</source>
+        <translation>Автоскрытие: скрыты из списка, но ищутся и занимают лимит. Автоочистка: удаляются. Отключённые флешки и сетевые диски не считаются</translation>
+    </message>
+    <message>
+        <source>支持 CopyQ、Ditto、.txt 与 .csv，导入至独立分组</source>
+        <translation>Поддерживает CopyQ, Ditto, .txt и .csv; импортирует в отдельную группу</translation>
     </message>
     <message>
         <source>导入…</source>
@@ -10886,6 +11265,10 @@
     <message>
         <source>开始导入</source>
         <translation>Начать импорт</translation>
+    </message>
+    <message>
+        <source>将历史、分组、备注和图片导出为 ZIP，或从备份还原</source>
+        <translation>Экспорт истории, групп, заметок и картинок в ZIP или восстановление из него</translation>
     </message>
     <message>
         <source>清除剪贴板历史</source>
@@ -10940,10 +11323,6 @@
         <translation>использование;статистика;пользователи;приватность;онлайн;телеметрия</translation>
     </message>
     <message>
-        <source>每天最多一次告诉 lcstp.com 这台电脑在用 Win顺，用来统计用户数</source>
-        <translation>Не более одного раза в день сообщает lcstp.com, что эта ПК использует WinShun, для подсчета пользователей</translation>
-    </message>
-    <message>
         <source>备份</source>
         <translation>Бэкап</translation>
     </message>
@@ -10972,28 +11351,8 @@
         <translation>облачная копия;WebDAV;Nutstore;Nextcloud;NAS;alist;GitHub;облако;резервная копия;синхронизация;cloud;backup;sync</translation>
     </message>
     <message>
-        <source>安装官方“云备份”插件，可将设置和收藏自动备份并同步到 WebDAV（坚果云、NAS 等）或 GitHub 私有仓库</source>
-        <translation>Установите официальный плагин «Облачная копия», чтобы автоматически сохранять и синхронизировать настройки и избранное через WebDAV или приватный репозиторий GitHub</translation>
-    </message>
-    <message>
-        <source>“云备份”插件未开启：在插件卡片上打开并填好 WebDAV 或 GitHub 私有仓库地址即可使用</source>
-        <translation>Плагин «Облачная копия» выключен: включите его на карточке плагина и укажите адрес WebDAV или приватного репозитория GitHub</translation>
-    </message>
-    <message>
-        <source>已配置 WebDAV / GitHub：在“云备份”插件卡片上可查看状态、立即备份或修改地址</source>
-        <translation>WebDAV / GitHub настроен: откройте карточку плагина «Облачная копия», чтобы проверить статус, сделать копию или изменить адрес</translation>
-    </message>
-    <message>
-        <source>已安装“云备份”插件：填上 WebDAV（坚果云、NAS 等）或 GitHub 私有仓库地址即可使用</source>
-        <translation>Плагин «Облачная копия» установлен: укажите адрес WebDAV или приватного репозитория GitHub на его карточке</translation>
-    </message>
-    <message>
         <source>同步;多台电脑;公司电脑;家里;换电脑;云;WebDAV;GitHub;坚果云;云备份;sync;cloud</source>
         <translation>sync;компьютеры;офис;дом;новый ПК;облако;WebDAV;GitHub;облачная копия</translation>
-    </message>
-    <message>
-        <source>几台电脑的收藏和设置保持一致，改一台，另一台几分钟内跟着变；可用同步盘文件夹，或通过上方“云备份”插件走 WebDAV / GitHub</source>
-        <translation>Синхронизирует избранное и настройки между компьютерами за несколько минут через синхронизируемую папку или WebDAV / GitHub с помощью плагина «Облачная копия» выше</translation>
     </message>
     <message>
         <source>没有同步成功：%1</source>
@@ -11022,10 +11381,6 @@
     <message>
         <source>备份;同步;云;WebDAV;坚果云;OneDrive;网盘;导出;backup;sync</source>
         <translation>резервная копия;синхронизация;облако;WebDAV;Nutstore;OneDrive;экспорт;backup;sync</translation>
-    </message>
-    <message>
-        <source>设置有变化时自动备份到你选的文件夹</source>
-        <translation>При изменении настроек резервная копия создаётся в выбранной папке</translation>
     </message>
     <message>
         <source>保留几份</source>
@@ -11172,10 +11527,6 @@
         <translation>Восстановить настройки по умолчанию</translation>
     </message>
     <message>
-        <source>重置;默认;reset</source>
-        <translation>сброс;по умолчанию</translation>
-    </message>
-    <message>
         <source>确定要恢复吗？再点一次</source>
         <translation>Вы уверены? Нажмите еще раз</translation>
     </message>
@@ -11234,10 +11585,6 @@
         <translation>Положение индекса</translation>
     </message>
     <message>
-        <source>移动索引;磁盘空间;C盘;D盘;index</source>
-        <translation>Переместить индекс;место на диске;диск C;диск D;индекс</translation>
-    </message>
-    <message>
         <source>正在移动… %1%，期间可以照常搜索</source>
         <translation>Перемещение… %1%. Поиск в это время работает как обычно</translation>
     </message>
@@ -11270,32 +11617,8 @@
         <translation>Windows, Program Files, AppData и прочее; много файлов замедляет поиск</translation>
     </message>
     <message>
-        <source>Word、Excel、PowerPoint、PDF、WPS、RTF 和 epub，图片里的文字除外</source>
-        <translation>Word, Excel, PowerPoint, PDF, WPS, RTF и EPUB; текст на картинках не распознается</translation>
-    </message>
-    <message>
-        <source>“固定”和分组里的不算，一直保留</source>
-        <translation>Закрепленные и группы не учитываются, они сохраняются навсегда</translation>
-    </message>
-    <message>
         <source>“省内存”少占约 50 MB，但文字偏模糊</source>
         <translation>«Экономить память» занимает около 50 МБ меньше, но текст немного размыт</translation>
-    </message>
-    <message>
-        <source>“自动”时放在下方，放不下就换到旁边</source>
-        <translation>«Авто» размещает его ниже диалога, или рядом, если места нет</translation>
-    </message>
-    <message>
-        <source>跟随 Windows 显示语言，暂不支持的语言使用英文</source>
-        <translation>Язык Windows. Если он не поддерживается, используется английский.</translation>
-    </message>
-    <message>
-        <source>不想换掉 Win+V 时用，例如 Win+Alt+V</source>
-        <translation>Используйте, если не хотите заменять Win+V, например Win+Alt+V</translation>
-    </message>
-    <message>
-        <source>任何位置的同名文件夹都跳过，例如 node_modules</source>
-        <translation>Папки с такими именами пропускаются везде, например node_modules</translation>
     </message>
     <message>
         <source>任务栏</source>
@@ -11318,10 +11641,6 @@
         <translation>При переключении Перезапускается Проводник и закрываются открытые окна папок</translation>
     </message>
     <message>
-        <source>另设一个组合键打开搜索框，例如 Alt+Space</source>
-        <translation>Комбинация клавиш для открытия поиска, например Alt+Space</translation>
-    </message>
-    <message>
         <source>再次按下快捷键时</source>
         <translation>При повторном нажатии ярлыка</translation>
     </message>
@@ -11338,32 +11657,16 @@
         <translation>Опять;Двежды;Нажмите снова;Поисковая панель;Раскрыть;Ctrl+E;Панель;Закрыть;панель;опять;раскрыть</translation>
     </message>
     <message>
-        <source>只存在这台电脑上，不会上传。按住 Ctrl 或 Shift 点击可以多选，合在一起粘贴。</source>
-        <translation>Сохраняется только на этом ПК, не загружается. Нажмите Ctrl или Shift и кликните, чтобы выбрать несколько файлов, и скопируйте их вместе.</translation>
-    </message>
-    <message>
         <source>在“打开”“另存为”旁搜文件夹和文件，选中后直接转过去</source>
         <translation>Поиск папок и файлов рядом с диалогами «Открыть» и «Сохранить как»; выбранный диалог сразу переключается</translation>
-    </message>
-    <message>
-        <source>在“打开”“另存为”里按 Ctrl+G，转到文件管理器当前的文件夹</source>
-        <translation>Нажмите Ctrl+G в диалоге «Открыть» или «Сохранить как», чтобы перейти в текущую папку файлового менеджера</translation>
     </message>
     <message>
         <source>可在任务栏设置里把“搜索”选成“隐藏”</source>
         <translation>В настройках панели задач можно установить «Поиск» в режиме «Скрыть»</translation>
     </message>
     <message>
-        <source>在后台记下文件里的文字，搜索快得多，约占一两百 MB。关掉会清空索引；建立时可以暂停，之后接着读</source>
-        <translation>В фоновом режиме запоминает текст в файлах, что ускоряет поиск. Занимает около 100–200 МБ. Отключение очищает индекс; при создании можно приостановить, а затем продолжить</translation>
-    </message>
-    <message>
         <source>只在电脑空闲时建立索引</source>
         <translation>Строить индекс только когда компьютер простаивает</translation>
-    </message>
-    <message>
-        <source>大批文件留到几分钟没用电脑、接着电源时再读，一用电脑就停下；改过的少量文件照常更新。适合容易发热的笔记本</source>
-        <translation>Большие объемы файлов откладываются до тех пор, пока компьютер не простаивает пару минут и не будет подключен к питанию; при использовании остановка. Измененные единичные файлы обновляются как обычно. Идеально для ноутбуков, склонных к перегреву</translation>
     </message>
     <message>
         <source>暂停</source>
@@ -11374,24 +11677,12 @@
         <translation>Продолжить</translation>
     </message>
     <message>
-        <source>在搜索框按 Tab、Shift+Tab 切换“全部”“文件”“内容”；Ctrl+Tab 在“文件”里切换文件类型，在“内容”里切换文件夹。</source>
-        <translation>Нажмите Tab или Shift+Tab в строке поиска, чтобы переключаться между «Все», «Файлы» и «Содержимое»; Ctrl+Tab переключает тип файла в режиме «Файлы», папку — в режиме «Содержимое»</translation>
-    </message>
-    <message>
-        <source>不显示搜索框，也不自动转过去；Ctrl+G 照常可用。在搜索框的“更多”菜单里添加</source>
-        <translation>Без строки поиска и автоматического переключения папок; Ctrl+G работает как обычно. Добавляется из меню «Еще» строки поиска</translation>
-    </message>
-    <message>
         <source>密码;隐私;排除;程序;截图;exe;KeePass</source>
         <translation>пароль;конфиденциальность;исключение;программы;скриншот;exe;KeePass</translation>
     </message>
     <message>
         <source>对话框</source>
         <translation>Диалоги</translation>
-    </message>
-    <message>
-        <source>不用按 Ctrl+G，对话框自己转到文件管理器当前的文件夹</source>
-        <translation>Без Ctrl+G: диалоги сами переходят в ту папку, которая открыта в файловом менеджере</translation>
     </message>
     <message>
         <source>已固定，点它就能打开 Win顺</source>
@@ -11411,36 +11702,8 @@
         <translation>Для поиска Windows нажмите один раз левый Alt, а затем начинайте вводить текст</translation>
     </message>
     <message>
-        <source>截图和复制的图片也记下来</source>
-        <translation>Скриншоты и скопированные изображения тоже сохраняются</translation>
-    </message>
-    <message>
-        <source>复制的图片也记下来；Win顺 截图在下方单独控制</source>
-        <translation>Скопированные изображения сохраняются; скриншоты WinShun управляются отдельно ниже</translation>
-    </message>
-    <message>
         <source>截图;截屏;贴图;保存;复制;历史;screenshot;pin</source>
         <translation>скриншот;снимок экрана;картинка;сохранить;скопировать;история</translation>
-    </message>
-    <message>
-        <source>复制、贴图、保存的 Win顺 截图都记进剪贴板历史</source>
-        <translation>Скриншоты WinShun, которые скопированы, закреплены или сохранены, попадают в историю буфера обмена</translation>
-    </message>
-    <message>
-        <source>只有点“复制”的 Win顺 截图记进剪贴板历史，只贴图或保存的不记</source>
-        <translation>В историю буфера обмена попадают только скриншоты WinShun, которые вы скопировали; само закрепление или сохранение не записываются</translation>
-    </message>
-    <message>
-        <source>Win顺 截图不记进剪贴板历史；复制仍写入系统剪贴板，可直接粘贴</source>
-        <translation>Скриншоты WinShun не сохраняются в историю буфера обмена; при копировании все равно помещаются в системный буфер обмена для вставки</translation>
-    </message>
-    <message>
-        <source>所有设置回到刚安装时的样子</source>
-        <translation>Все настройки возвращаются к состоянию сразу после установки</translation>
-    </message>
-    <message>
-        <source>打开文件夹、打开文件所在位置时用它；没装的不列</source>
-        <translation>Используется при открытии папок и папки, в которой находится файл; если программа не установлена, она не отображается</translation>
     </message>
     <message>
         <source>其他（自定义）</source>
@@ -11475,64 +11738,24 @@
         <translation>Не обязательно: без этого откроется папка с файлом</translation>
     </message>
     <message>
-        <source>按扩展名列出；Word、PDF 等文档由“搜索文档”负责</source>
-        <translation>По расширению; Word, PDF и другие документы обрабатываются «Поиском документов»</translation>
-    </message>
-    <message>
         <source>搜索记录、剪贴板历史和日志</source>
         <translation>История поиска, история буфера обмена и журналы</translation>
-    </message>
-    <message>
-        <source>分两组排时选哪组在前；“混合”不分组，文件夹和文件一起按下面的排序排</source>
-        <translation>Две группы: выбрать, какая группа будет в начале; или «Смешанный»: файлы и папки в одном списке в порядке, выбранном ниже</translation>
-    </message>
-    <message>
-        <source>文件索引和内容索引，共 %1；可以移到其他内置硬盘</source>
-        <translation>Файловые и контентные индексы, %1 на всех дисках; их можно переместить на другой внутренний диск</translation>
-    </message>
-    <message>
-        <source>文件索引和内容索引；可以移到其他内置硬盘</source>
-        <translation>Файловые и контентные индексы; их можно переместить на другой внутренний диск</translation>
     </message>
     <message>
         <source>比上限大的文件不查找内容。</source>
         <translation>Файлы больше лимита не ищут текст.</translation>
     </message>
     <message>
-        <source>没被认出来的游戏，可以加在这里</source>
-        <translation>Добавить игры, которые не распознаются сами по себе</translation>
-    </message>
-    <message>
-        <source>游戏全屏或藏起鼠标时不打开，免得蹲下时误触</source>
-        <translation>Не при игре в полноэкранный режим или когда указатель спрятан, чтобы не открывать при приседании</translation>
-    </message>
-    <message>
         <source>点“固定”后选“是”；打开的若是文件夹，右键其中的图标选“固定到任务栏”</source>
         <translation>Нажмите «Закрепить», затем «Да». Если открылась папка, кликните правой кнопкой по иконке внутри и выберите «Закрепить на панели задач»</translation>
-    </message>
-    <message>
-        <source>登录 Windows 后在后台运行</source>
-        <translation>Запускается в фоновом режиме после входа в Windows</translation>
-    </message>
-    <message>
-        <source>看视频、放幻灯片时也不打开</source>
-        <translation>Не при просмотре видео или показе слайд-шоу</translation>
     </message>
     <message>
         <source>系统文件夹;Program Files;AppData;Windows;node_modules</source>
         <translation>системные папки;Program Files;AppData;Windows;node_modules</translation>
     </message>
     <message>
-        <source>给密码管理器、外部截图工具等再加一层保险</source>
-        <translation>Дополнительная защита для менеджеров паролей, внешних инструментов скриншота и прочего</translation>
-    </message>
-    <message>
         <source>补上 U 盘等非 NTFS 磁盘在 Win顺 关闭期间的改动</source>
         <translation>Восстанавливает изменения на флешках и других дисках без NTFS, сделанные во время остановки WinShun</translation>
-    </message>
-    <message>
-        <source>要先打开 Windows 设置里的“透明效果”</source>
-        <translation>Сначала включите «Эффекты прозрачности» в настройках Windows</translation>
     </message>
     <message>
         <source>记录</source>
@@ -11541,14 +11764,6 @@
     <message>
         <source>输入名称或拼音也能找到</source>
         <translation>Имя или имя пиньян находит его тоже</translation>
-    </message>
-    <message>
-        <source>这么久没用过的自动删除，分组里的除外</source>
-        <translation>Записи, не использовавшиеся столько времени, удаляются, за исключением тех, что в группах</translation>
-    </message>
-    <message>
-        <source>按 %1+1 打开当前可见的第 1 行，依此类推到第 9 行（随列表滚动更新）</source>
-        <translation>%1+1 открывает первую видимую строку и так далее до девятой (обновляется при прокрутке)</translation>
     </message>
     <message>
         <source>序号提示</source>
@@ -11563,10 +11778,6 @@
         <translation>Открывает launcher в буквенном переходе</translation>
     </message>
     <message>
-        <source>搜索框空着打开时就有字母，按字母打开那一行，Esc 关掉；要打字先轻按一下直达键</source>
-        <translation>Открыто с пустым полем: буквы уже есть. Буква открывает строку, Esc закрывает. Для ввода сначала нажмите клавишу перехода</translation>
-    </message>
-    <message>
         <source>字母直达;打开;默认;直接;启动器;搜索框</source>
         <translation>буквенный переход;открыть;по умолчанию;прямо;launcher;поисковое поле</translation>
     </message>
@@ -11575,24 +11786,12 @@
         <translation>Открывает буфер обмена в буквенном переходе</translation>
     </message>
     <message>
-        <source>打开就有字母，按字母粘贴那一条，Esc 关掉；要搜索先轻按一下直达键</source>
-        <translation>Буквы есть при открытии: буква вставляет запись, Esc закрывает. Для поиска сначала нажмите клавишу перехода</translation>
-    </message>
-    <message>
         <source>字母直达;打开;默认;直接;剪贴板;粘贴</source>
         <translation>буквенный переход;открыть;по умолчанию;прямо;clipboard;вставить</translation>
     </message>
     <message>
         <source>对话框搜索栏进入即直达</source>
         <translation>Вход в буквенный переход в поисковой строке диалоговых окон</translation>
-    </message>
-    <message>
-        <source>双击 %1 进到“打开”“另存为”窗口下的搜索栏时就有字母，按字母转到那一行；用鼠标点进去照常打字</source>
-        <translation>Двойной клик %1 переходит в строку поиска под «Открыть» и «Сохранить», там есть буквы: буква переходит к строке. Кликнув, поле принимает ввод как обычно</translation>
-    </message>
-    <message>
-        <source>用双击修饰键进到“打开”“另存为”窗口下的搜索栏时才有；双击修饰键现在关着</source>
-        <translation>Только при входе в строку поиска под «Открыть» и «Сохранить» двойным нажатием, которое сейчас выключено</translation>
     </message>
     <message>
         <source>字母直达;打开;默认;直接;对话框;另存为;双击</source>
@@ -11607,20 +11806,8 @@
         <translation>Автоматический буквенный переход (миллисекунды)</translation>
     </message>
     <message>
-        <source>窗口出来后等这么久才出字母；这期间先打了字或点了鼠标，这次就照常搜索。0 是立即，最多 5000（1000 是 1 秒），上面三项共用</source>
-        <translation>Сколько времени после появления окна приходят буквы; если за это время уже напечатали или нажали кнопку мыши, поиск пройдет обычно. 0 — сразу, максимум 5000 (1000 — 1 секунда), общие для трех пунктов выше</translation>
-    </message>
-    <message>
         <source>字母直达;打开;自动;延迟;等待;毫秒;delay</source>
         <translation>буквенный переход;открыть;автоматический;задержка;ожидание;миллисекунды</translation>
-    </message>
-    <message>
-        <source>启动器、剪贴板和对话框搜索栏共用；关闭数字键时提前预览各行字母，轻按直达键后高亮触发</source>
-        <translation>Общий для окна поиска, буфера обмена и строки поиска в диалогах; при выключенном номерном клавише — превью каждой строки букв, подсветка после нажатия клавиши перехода</translation>
-    </message>
-    <message>
-        <source>启动器、剪贴板和对话框搜索栏共用；隐藏提示不影响数字快捷键，关闭数字键时也用于预览字母直达</source>
-        <translation>Общий для launcher, clipboard и dialog search bar; скрытие подсказок не влияет на номерные горячие клавиши, и при выключенном номерном клавише также используется для превью буквенного перехода</translation>
     </message>
     <message>
         <source>快捷键;数字键;字母;字母直达;图标;按住;显示;隐藏</source>
@@ -11664,10 +11851,6 @@
         <translation>диагностика;логи;медленный индекс;устранение неполадок;обратная связь;отображение;шрифт;ошибки в тексте;беспорядочный текст;скриншот;курсор;указатель;тормоза;захват;задержка</translation>
     </message>
     <message>
-        <source>导出一个压缩包发给开发者，用来查问题</source>
-        <translation>Экспортировать архив для отправки разработчику при возникновении проблемы</translation>
-    </message>
-    <message>
         <source>导出后会打开文件夹，把 WinShun-diagnostics.zip 发给开发者即可。包含索引耗时和错误、截图的耗时和卡顿、鼠标指针设置、界面显示和字体的状态，可能含文件路径；不含设置、剪贴板或文档正文。界面显示不对时先导出再重启，重启后就查不到了。诊断记录最多 3 MB，过期自动清理；诊断包只保留一份</source>
         <translation>После экспорта откроется папка: отправьте файл WinShun-diagnostics.zip разработчику. В него входят время индексации и ошибки, время создания скриншотов и задержки, настройки курсора мыши, состояние отображения и шрифтов, а также могут содержаться пути к файлам. Настройки, буфер обмена и текст документов исключены. Если что-то на экране выглядит некорректно, экспортируйте данные перед перезагрузкой: перезагрузка очищает информацию, указывающую на причину. Записи диагностики ограничены 3 МБ; файлы, которые не трогали 7 дней, удаляются. Хранится только последний архив.</translation>
     </message>
@@ -11708,14 +11891,6 @@
         <translation>Поисковая строка · %1</translation>
     </message>
     <message>
-        <source>截图是可选插件：在“插件”的插件库里安装，再录一个快捷键，例如 F1</source>
-        <translation>Снятие скриншота — это опциональный плагин: установите его из библиотеки плагинов под раздел «Плагины», затем назначьте горячую клавишу, например F1</translation>
-    </message>
-    <message>
-        <source>截图插件还没打开：在“插件”的截图卡片上打开，再录一个快捷键，例如 F1</source>
-        <translation>Плагин для снятия скриншота не активирован: включите его на карточке плагина под раздел «Плагины», затем назначьте горячую клавишу, например F1</translation>
-    </message>
-    <message>
         <source>去插件库</source>
         <translation>Перейти к библиотеке плагинов</translation>
     </message>
@@ -11726,14 +11901,6 @@
     <message>
         <source>Opus;DOpus;打字;范围;整个电脑;全盘;当前文件夹;type to search;scope</source>
         <translation>Opus;DOpus;набор клавиш;поиск по клавиатуре;область поиска;весь компьютер;все диски;текущая папка</translation>
-    </message>
-    <message>
-        <source>搜索框出现在文件列表的右下角</source>
-        <translation>Поле поиска находится в правом нижнем углу списка файлов</translation>
-    </message>
-    <message>
-        <source>整个电脑：搜索框里不带当前路径，直接全盘搜索</source>
-        <translation>Весь компьютер: поле поиска не включает текущий путь и ищет во всем компьютере</translation>
     </message>
     <message>
         <source>当前文件夹</source>
@@ -11830,18 +11997,6 @@
         <translation>праздник;рождество;новый год;декор;талисман;оформление;holiday;seasonal;christmas;spring</translation>
     </message>
     <message>
-        <source>圣诞节</source>
-        <translation>Рождество</translation>
-    </message>
-    <message>
-        <source>春节</source>
-        <translation>Праздник весны</translation>
-    </message>
-    <message>
-        <source>所有窗口的样子；浅色、深色仍按上面的主题</source>
-        <translation>Оформление всех окон. Светлая или тёмная тема выбирается выше.</translation>
-    </message>
-    <message>
         <source>精修原生</source>
         <translation>Системный</translation>
     </message>
@@ -11858,24 +12013,8 @@
         <translation>Стекло</translation>
     </message>
     <message>
-        <source>需要把“常规”里的界面绘制方式设为“显卡加速”</source>
-        <translation>Включите ускорение графики в разделе «Общие»</translation>
-    </message>
-    <message>
-        <source>搜索框、搜索面板、设置窗口、剪贴板和对话框旁搜索框的文字与行高；也可按 Ctrl++ / Ctrl+- / Ctrl+0 快速切换。密集是每条结果一行的小字</source>
-        <translation>Размер текста и высота строк в поиске, настройках и истории буфера обмена. Для быстрого переключения нажимайте Ctrl++, Ctrl+- или Ctrl+0. В плотном режиме каждый результат занимает одну строку.</translation>
-    </message>
-    <message>
         <source>记住辅助窗口大小</source>
         <translation>Запоминать размеры вспомогательных окон</translation>
-    </message>
-    <message>
-        <source>设置、截图设置和图片文字搜索窗口按你上次拖出的大小打开，上次最大化的仍然最大化。关掉后每次启动都用默认大小，已记住的大小会清除</source>
-        <translation>Настройки, настройки скриншота и окно поиска текста на картинках открываются в том размере, который вы последний раз перетащили, — если вы оставляли их развернутыми на весь экран, они останутся развернутыми. Закрыв их, вы сбрасываете запомненные размеры, и при следующем запуске WinShun они откроются со стандартными размерами</translation>
-    </message>
-    <message>
-        <source>双击这些窗口的边框，随时恢复默认大小；搜索框默认以小窗、面板或全屏打开，请在“结果列表 › 操作习惯 › 默认打开形态”里选择</source>
-        <translation>Дважды щёлкните по краю окна, чтобы вернуть исходный размер; чтобы сразу открывать панель поиска или полный экран, выберите режим в «Результаты › Поведение › Вид при открытии»</translation>
     </message>
     <message>
         <source>记住;记住窗口大小;窗口大小;尺寸;大小;最大化;默认大小;设置窗口;搜索面板;remember;window size;size;maximize</source>
@@ -11918,14 +12057,6 @@
         <translation>Анимация открытия</translation>
     </message>
     <message>
-        <source>搜索框和剪贴板打开时轻轻滑入并淡入，关闭时淡出。关掉后立即出现、立即消失</source>
-        <translation>Поисковое поле и буфер обмена плавно выезжают и появляются при открытии, при закрытии плавно исчезают. Выкл.: они появляются и исчезают мгновенно</translation>
-    </message>
-    <message>
-        <source>Windows 设置里关掉了“动画效果”时，始终没有动画</source>
-        <translation>Если в настройках Windows отключена «Анимация эффектов», анимации не будет никогда</translation>
-    </message>
-    <message>
         <source>动画;动效;淡入;淡出;弹出;升起;过渡;拖沓;立即显示;animation;motion;fade</source>
         <translation>анимация;движение;плавное исчезновение;плавное появление;выдвижение;всплывание;мгновенное отображение;тормозящий</translation>
     </message>
@@ -11937,18 +12068,6 @@
         <source>应用</source>
         <comment>settings tab</comment>
         <translation>Приложения</translation>
-    </message>
-    <message>
-        <source>“浅”阴影更小更淡；“无”不显示阴影，搜索框随之变成直角</source>
-        <translation>«Слабая» уменьшает тень. «Нет» убирает тень и скругление углов строки поиска</translation>
-    </message>
-    <message>
-        <source>“无”时搜索框周围不显示阴影</source>
-        <translation>«Нет»: тень вокруг поискового поля отсутствует</translation>
-    </message>
-    <message>
-        <source>Windows 只给带阴影的窗口画圆角。搜索面板和其他窗口照常有阴影</source>
-        <translation>Windows рисует уголки только у окон с тенью. Панель поиска и другие окна имеют тень в обычном режиме</translation>
     </message>
     <message>
         <source>搜索面板和其他窗口照常有阴影</source>
@@ -11971,24 +12090,12 @@
         <translation>Подсказки при наведении</translation>
     </message>
     <message>
-        <source>鼠标停在按钮、图标或文件夹菜单上时弹出说明；开启后可在下方按类别细分</source>
-        <translation>Подсказка появляется, когда курсор находится на кнопке, иконке или пункте меню папки; при включении можно выбрать, какие категории будут отображаться ниже</translation>
-    </message>
-    <message>
-        <source>关掉后，设置里带“i”的说明照常显示；名字太长被截断时，停在上面仍会显示完整名字</source>
-        <translation>Выкл.: подсказки задом наперед в настройках все равно отображаются за буквой «i»; если имя слишком длинное и обрезается, наведение на него все равно покажет полное имя</translation>
-    </message>
-    <message>
         <source>悬停;提示;气泡;工具提示;说明;遮挡;tooltip;hover;tip</source>
         <translation>подсказка;наведение;подсказка;пузырь;подсказка;перекрытие</translation>
     </message>
     <message>
         <source>显示哪些悬停提示</source>
         <translation>Какие подсказки при наведении показывать</translation>
-    </message>
-    <message>
-        <source>至少保留一项；未勾选的不再弹出。截断的完整名称和设置里的“i”说明不受影响</source>
-        <translation>Всегда оставьте хотя бы одну галочка; невыбранные категории перестанут появляться. Обрезанные имена и подсказки в настройках за буквой «i» не затрагиваются</translation>
     </message>
     <message>
         <source>悬停;提示;分类;界面;按钮;类型条;结果行;操作;剪贴板;文件夹菜单;路径;tooltip;hover;actions;paths</source>
@@ -12063,14 +12170,6 @@
         <translation>Также индексировать ссылки на папки на проиндексированных дисках</translation>
     </message>
     <message>
-        <source>默认只按真实位置收录，不重复显示别名路径；指向未索引磁盘或共享的链接仍会自动收录。需要个别别名路径时，在上方“索引的文件夹”单独添加即可</source>
-        <translation>По умолчанию файлы индексируются только по реальному пути, избегая дублирующихся результатов; ссылки на диски или сетевые ресурсы, не проиндексированные ранее, все равно индексируются автоматически. Чтобы включить конкретный путь-алиас, добавьте его в «Проиндексированные папки» выше</translation>
-    </message>
-    <message>
-        <source>打开后，mklink 等创建的目录联接和符号链接会同时按链接路径收录（不含系统隐藏链接、循环链接和 node_modules 等工具目录）；不额外占用目标目录句柄</source>
-        <translation>При включении каталоговые Junction-ы и символические ссылки (например, mklink) также индексируются по своим путям ссылок (исключая скрытые системные ссылки, циклы и служебные папки вроде node_modules), без удержания дескрипторов целевых папок</translation>
-    </message>
-    <message>
         <source>链接;联接;目录链接;符号链接;别名;重复;mklink;junction;symlink;reparse</source>
         <translation>ссылка;Junction;каталог-ссылка;символическая ссылка;символическая ссылка;алиас;дубликат;mklink;Junction;reparse</translation>
     </message>
@@ -12119,10 +12218,6 @@
         <translation>Чаще открытые</translation>
     </message>
     <message>
-        <source>如 %1；ext:、!排除、“ | ”照常可用。在搜索框里按 Ctrl+R 开关，开着时搜索框旁显示 .*。不开时也可在单个词前加 regex:</source>
-        <translation>Например %1; ext:, !слово (исключить) и « | » работают как обычно. Нажмите Ctrl+R в строке поиска, чтобы включить; при включении рядом со строкой поиска отображается .*. Когда выключено, все равно можно поставить regex: перед отдельным словом</translation>
-    </message>
-    <message>
         <source>收藏的样式</source>
         <translation>Стиль избранного</translation>
     </message>
@@ -12133,18 +12228,6 @@
     <message>
         <source>常用;常用应用;应用;图标;任务栏;搜索框;收藏;隐藏;关闭;自定义;frequent;apps;taskbar</source>
         <translation>частые;частые приложения;приложения;иконки;панель задач;поиск;избранное;скрыть;выключить;настройка;часто используемые;frequent;apps;taskbar</translation>
-    </message>
-    <message>
-        <source>从任务栏打开搜索框还没输入时，最上面一行是你收藏的应用（前 6 个，按收藏夹里的顺序）</source>
-        <translation>Открыто из панели задач без ввода: верхняя строка — ваши избранные приложения (первые 6, в порядке избранного)</translation>
-    </message>
-    <message>
-        <source>从任务栏打开搜索框还没输入时，不显示应用图标这一行</source>
-        <translation>Открыто из панели задач без ввода: строки с иконками приложений нет</translation>
-    </message>
-    <message>
-        <source>从任务栏打开搜索框还没输入时，最上面一行是打开最多的应用；在图标上点右键可以让某个应用不再出现</source>
-        <translation>Открыто из панели задач без ввода: верхняя строка — самые часто открываемые приложения; кликнув правой кнопкой по иконке, можно исключить приложение из списка</translation>
     </message>
     <message>
         <source>打开最多的</source>
@@ -12163,10 +12246,6 @@
         <translation>частые;частые приложения;восстановить;скрыть;удалено;приложения;frequent;apps;restore;hidden;removed;apps</translation>
     </message>
     <message>
-        <source>恢复后，它们打开得多时又会排进常用应用</source>
-        <translation>После восстановления они снова появятся среди частых приложений, если часто их открывать</translation>
-    </message>
-    <message>
         <source>全部恢复</source>
         <translation>Восстановить все</translation>
     </message>
@@ -12175,24 +12254,12 @@
         <translation>избранное;иконка;плитка;сетка;строки;сортировка;перемещение;favorite;icon;tile;grid;rows;sort;reorder;drag</translation>
     </message>
     <message>
-        <source>不输入时，收藏排成一格格图标，名称在下面，一屏放得更多；按住一个图标稍等再拖动，可以换位置</source>
-        <translation>Без ввода избранные приложения расположены в виде сетки иконок с названиями ниже, помещая больше элементов на экран; удерживайте иконку несколько секунд, затем перетащите, чтобы изменить порядок</translation>
-    </message>
-    <message>
-        <source>不输入时，收藏和最近打开的一样一行一个</source>
-        <translation>Без ввода избранные приложения отображаются по одному в строке, как недавно открытые</translation>
-    </message>
-    <message>
         <source>收藏图标最多显示行数</source>
         <translation>Максимальное количество строк избранных иконок</translation>
     </message>
     <message>
         <source>收藏;图标;行数;多行;显示更多;滚轮;favorite;icon;rows</source>
         <translation>Избранное;иконки;строки;строки;показать еще;колесо прокрутки;избранное;иконки;строки</translation>
-    </message>
-    <message>
-        <source>超出的收藏用滚轮翻看，可填 1–10 行，默认 3 行；屏幕放不下时自动减少</source>
-        <translation>Остальные строки прокручиваются колесом. 1–10, по умолчанию 3; меньше там, где экрана не хватает.</translation>
     </message>
     <message>
         <source>列表</source>
@@ -12228,28 +12295,8 @@
         <translation>клик;двойной клик;одиночный клик;мышь;случайный клик;открыть;выбрать;предпросмотр;просмотр содержимого</translation>
     </message>
     <message>
-        <source>单击就打开；也可以单击只选中，双击或按 Enter 才打开，结果多时不怕点错</source>
-        <translation>Клик открывает результат; или клик только выделяет его, а двойной клик или Enter открывает его, поэтому случайный клик не страшен</translation>
-    </message>
-    <message>
-        <source>单击选中并预览，不用打开就能看内容；双击或按 Enter 打开</source>
-        <translation>Клик выделяет результат и показывает его предпросмотр, чтобы вы могли увидеть, что в нем есть, не открывая его; двойной клик или Enter открывают его</translation>
-    </message>
-    <message>
-        <source>单击只选中（高亮），双击或按 Enter 才打开，结果多时不怕点错</source>
-        <translation>Клик только выделяет (подсвечивает) результат, а двойной клик или Enter открывают его, поэтому случайный клик не страшен</translation>
-    </message>
-    <message>
         <source>单击预览</source>
         <translation>Клик — просмотр</translation>
-    </message>
-    <message>
-        <source>在搜索结果和对话框搜索框里按它预览选中的文件，再按一次关闭</source>
-        <translation>В результатах поиска и строке поиска диалога нажмите его, чтобы предпросмотреть выбранный файл, и еще раз, чтобы закрыть</translation>
-    </message>
-    <message>
-        <source>鼠标中键点一行也行，对话框旁的搜索框同样生效（空框时也可直接按空格）。可直接录制空格：刚输入完时空格照常输入，空框、选过结果或打开预览后才开关预览；Shift+空格始终输入空格。Backspace 清除，Esc 取消。</source>
-        <translation>Средний клик по строке тоже работает, и это также действует в строке поиска диалога (где при пустом поле пробел открывает предпросмотр сразу). Вы можете записать саму клавишу Space: сразу после ввода пробел вводится как обычно, а предпросмотр переключается при пустом поле либо после выбора результата или открытия предпросмотра; Shift+Space всегда вводит пробел. Backspace очищает, Esc отменяет.</translation>
     </message>
     <message>
         <source>回到上次的位置</source>
@@ -12258,10 +12305,6 @@
     <message>
         <source>上次;位置;滚动;记住;选中;恢复;scroll;position;remember</source>
         <translation>последний раз;позиция;прокрутка;запомнить;выделить;восстановить;прокрутка;позиция</translation>
-    </message>
-    <message>
-        <source>再打开时停在上次选中的那一行，列表也滚到那里；关掉时从第一行开始。开着“每次打开时清空搜索”时不起作用</source>
-        <translation>При повторном открытии оно останавливается на строке, которую вы в последний раз выделили, и список прокручивается до неё; при закрытии: с первой строки. Не работает, если включено «Очищать поиск при каждом открытии»</translation>
     </message>
     <message>
         <source>钉住搜索框</source>
@@ -12280,20 +12323,8 @@
         <translation>До открытия</translation>
     </message>
     <message>
-        <source>点别的窗口或打开结果后自动收起；这一次想留住它，按 Ctrl+T</source>
-        <translation>Закрывается, когда вы щёлкаете другое окно или открываете результат; чтобы оставить её в этот раз, нажмите Ctrl+T</translation>
-    </message>
-    <message>
-        <source>点别的窗口不收起，从它打开了东西才收起，按 Esc 也能关。想先看看别的窗口再选、选好就不用它了，选这个</source>
-        <translation>Остаётся, когда вы щёлкаете другое окно, и закрывается, как только вы что-то из неё открыли, или по Esc. Удобно, если перед выбором нужно посмотреть в другие окна</translation>
-    </message>
-    <message>
         <source>钉住;一直;保持;不消失;不收起;不关闭;连续打开;Ctrl+T;pin;keep open;stay open</source>
         <translation>Закрепить;всегда;сохранять;не исчезать;не сворачиваться;не закрывать;подряд;Ctrl+T;pin;keep open;stay open</translation>
-    </message>
-    <message>
-        <source>不用每次按 Ctrl+T：打开结果、点别的窗口，搜索框都不收起，按 Esc 才关。适合连着查看好几个结果；Ctrl+T 可以临时取消，Win顺 重新启动后又是钉住的</source>
-        <translation>Не нужно нажимать Ctrl+T каждый раз: результат открывается, вы кликаете в другое окно, и поисковая строка не сворачивается, закрывается только на Esc. Подходит для последовательного просмотра нескольких результатов; Ctrl+T временно открепляет, а после перезапуска WinShun снова закрепляется</translation>
     </message>
     <message>
         <source>钉住时在最前</source>
@@ -12304,20 +12335,8 @@
         <translation>Закрепить;всегда сверху;впереди;перекрывать;закрывать;Ctrl+T;topmost;always on top</translation>
     </message>
     <message>
-        <source>按 Ctrl+T 钉住后，搜索框盖在别的窗口上面，从它打开的文件和程序除外；关掉时点别的窗口会把它盖住，按打开 Win顺 的快捷键再回到前面</source>
-        <translation>После закрепления поисковой строки Ctrl+T она будет находиться поверх других окон, кроме файлов и программ, открываемых из неё; при откреплении клик по другому окну перекроет его, а горячая клавиша открывания WinShun вернет его вперед</translation>
-    </message>
-    <message>
         <source>字母直达用的键</source>
         <translation>Клавиша для быстрого перехода по буквам</translation>
-    </message>
-    <message>
-        <source>搜索框里用中文输入法时，轻按 Shift 也会切换中英文</source>
-        <translation>В поисковой строке с китайским вводом нажатие Shift также переключает между китайским и английским</translation>
-    </message>
-    <message>
-        <source>跟数字键一样：搜索框和剪贴板各用数字键设置里的那个键；关闭数字键时默认用 Ctrl</source>
-        <translation>То же, что и с числовыми клавишами: поисковая строка и буфер обмена используют свои клавиши из настроек числовых клавиш (по умолчанию Ctrl, если числовые клавиши отключены)</translation>
     </message>
     <message>
         <source>字母直达;修饰键;Ctrl;Alt;Shift</source>
@@ -12332,10 +12351,6 @@
         <translation>Какие буквы использовать</translation>
     </message>
     <message>
-        <source>按顺序给第一行、第二行……，可以有数字，例如左手用的 QWERTASDFGZXCVB12345</source>
-        <translation>Распределяются по порядку для первой строки, второй строки и т.д.; цифры разрешены, например для левой руки: QWERTASDFGZXCVB12345</translation>
-    </message>
-    <message>
         <source>字母直达;字母;数字;顺序;左手;单手</source>
         <translation>быстрый переход по буквам;буквы;цифры;порядок;левая рука;одна рука</translation>
     </message>
@@ -12348,20 +12363,12 @@
         <translation>Arke;ввод;текущая папка;две панели;поиск при вводе;type to search</translation>
     </message>
     <message>
-        <source>仅在 Arke 能识别当前文件夹和列表焦点时生效，重命名、地址栏和侧栏保留原有输入方式</source>
-        <translation>Работает, когда Arke сообщает папку и фокус в списке файлов. Переименование, адресная строка и боковая панель работают как обычно.</translation>
-    </message>
-    <message>
         <source>在 OneCommander 里直接打字搜索</source>
         <translation>Поиск по тексту в OneCommander</translation>
     </message>
     <message>
         <source>OneCommander;One Commander;直接打字;输入;当前文件夹;双栏;type to search</source>
         <translation>OneCommander;One Commander;просто вводить;ввод;текущая папка;двухпанельный режим;поиск по тексту</translation>
-    </message>
-    <message>
-        <source>代替 OneCommander 自带的“按首字母筛选”；符号键、侧栏、重命名和地址栏输入不受影响</source>
-        <translation>Заменяет собственный фильтр OneCommander по первой букве; символы, боковая панель, переименование и адресная строка не затронуты</translation>
     </message>
     <message>
         <source>文件夹菜单;收藏夹;收藏;类型;隐藏;过滤;文件夹;文件;应用;系统设置;自定义命令;插件功能;折叠;展开;favorites;apps;plugins;hide;fold;collapse</source>
@@ -12396,24 +12403,12 @@
         <translation>недав.;частые;приватность;предложения;список;диалог</translation>
     </message>
     <message>
-        <source>点进空白搜索框立即列出下方勾选的位置；关掉后打字才出结果，按 ↓ 仍可展开</source>
-        <translation>При клике в пустую строку сразу показывать выбранные ниже источники; выключено: результаты появляются после ввода или по ↓</translation>
-    </message>
-    <message>
-        <source>下方未勾选任何常用位置来源；勾选后生效</source>
-        <translation>Ниже нет ни одного источника предложений; отметьте один, чтобы включить</translation>
-    </message>
-    <message>
         <source>常用位置里列出的内容</source>
         <translation>Что показывать в «Частых местах»</translation>
     </message>
     <message>
         <source>常用位置;弹出;已打开;目录;文件夹;剪贴板;收藏夹;最近;隐私;对话框;open;clipboard;favorites;recent;privacy</source>
         <translation>Частые места;выход;открыто;папки;буфер обмена;избранное;недав.;приватность;диалог</translation>
-    </message>
-    <message>
-        <source>未勾选的不会列出，按 ↓ 也不会显示，不影响搜索；全部取消则只保留搜索</source>
-        <translation>Неотмеченные источники не показываются даже по ↓, на поиск это не влияет; снимите все отметки, чтобы остался только поиск</translation>
     </message>
     <message>
         <source>已打开文件夹</source>
@@ -12432,24 +12427,12 @@
         <translation>дубликат;очистка;слияние;повторный копирование;скопировано дважды;разрешить дубликаты;Ditto;повтор</translation>
     </message>
     <message>
-        <source>同样的内容再复制一次，也记成新的一条；关闭时只留一条，移到最前</source>
-        <translation>При копировании одного и того же содержимого снова добавляется новая запись; при выключении оставляется только одна и она перемещается наверх</translation>
-    </message>
-    <message>
-        <source>连着复制同样的内容也各记一条。只有半秒内的重复才算同一次复制（有的程序复制一次会写两遍剪贴板）。从剪贴板里粘贴出去不算复制，不会多出一条</source>
-        <translation>При повторном копировании одного и того же содержимого каждая копия добавляется отдельно. Повтор считается только если он произошел за полсекунды (некоторые программы записывают буфер обмена дважды при одной копии). Вставка из буфера обмена не считается копированием, не добавляет лишних записей</translation>
-    </message>
-    <message>
         <source>简洁样式</source>
         <translation>Простой стиль</translation>
     </message>
     <message>
         <source>简洁;简单;干净;精简;极简;隐藏;按钮;图标;来源;时间;底部;提示栏;文件名;Windows 11;Win11;minimal;clean</source>
         <translation>простой;простой;чистый;минимум;скрыть;кнопки;иконки;источник;время;нижняя панель;подсказка;имя файла;Windows 11;Win11;минимум;чистый</translation>
-    </message>
-    <message>
-        <source>像 Windows 自带的剪贴板，每条只显示复制的内容：不显示类型图标、来源和时间、截图标记和图片的名字，收起窗口顶上的按钮和底部提示栏</source>
-        <translation>Как в собственном буфере обмена Windows: каждая запись показывает только скопированное содержимое, без иконок типов, источника и времени, меток скриншота и имен картинок; кнопки вверху и нижняя подсказка скрыты</translation>
     </message>
     <message>
         <source>钉住 Ctrl+T、预览 Alt+P、查找分组 Ctrl+G 照常能用；有提示或选了多条时底部栏才出现。想让图片和文字一样高，把“图片缩略图”设为“小”</source>
@@ -12462,10 +12445,6 @@
     <message>
         <source>字体;字号;文字大小;行高;密集;紧凑;宽松;ditto;Ctrl++;Ctrl+-;Ctrl+0;zoom;font size;dense</source>
         <translation>шрифт;размер шрифта;размер текста;высота строки;плотный;компактный;удобный;ditto;Ctrl++;Ctrl+-;Ctrl+0;zoom;размер шрифта;плотный</translation>
-    </message>
-    <message>
-        <source>剪贴板文字和行高，可以和搜索框不同；在剪贴板里按 Ctrl++ / Ctrl+- 可快速调整，Ctrl+0 恢复跟随。密集是每条一行的小字</source>
-        <translation>Размер текста и высота строк в буфере обмена можно отличить от поисковой строки; в буфере обмена нажмите Ctrl++ / Ctrl+- для быстрой настройки, Ctrl+0 — чтобы вернуться к автоматическому масштабу. Плотный — маленький текст, одна строка на запись</translation>
     </message>
     <message>
         <source>跟随界面大小</source>
@@ -12488,14 +12467,6 @@
         <translation>Цифровые клавиши внутри панели</translation>
     </message>
     <message>
-        <source>打开剪贴板面板后，按 %1+1 粘贴当前可见的第 1 条，依此类推到第 9 条（随列表滚动更新）；加按 Shift 粘贴为纯文本</source>
-        <translation>С открытой панелью буфера обмена нажмите %1+1, чтобы вставить первую видимую запись, и так до ninth (при прокрутке обновляется); добавьте Shift, чтобы вставить как чистый текст</translation>
-    </message>
-    <message>
-        <source>打开剪贴板面板后，按 %1+1 粘贴当前可见的第 1 条，依此类推到第 9 条（随列表滚动更新）；加按 Shift 保留格式粘贴</source>
-        <translation>С открытой панелью буфера обмена нажмите %1+1, чтобы вставить первую видимую запись, и так до ninth (при прокрутке обновляется); добавьте Shift, чтобы сохранить форматирование</translation>
-    </message>
-    <message>
         <source>不打开面板直接粘贴</source>
         <translation>Вставить без открытия панели</translation>
     </message>
@@ -12504,16 +12475,8 @@
         <translation>гл.;горячая клавиша;цифровые клавиши;быстрая вставка;без панели;Ctrl+1;Alt+1;Ditto;QuickClipboard</translation>
     </message>
     <message>
-        <source>按“全部”列表的前九条粘贴，沿用“固定优先”顺序，不受搜索和分组影响。启用后会占用其他程序的同名快捷键，例如浏览器切换标签页。</source>
-        <translation>Вставить первые 9 записей из «Все», сохраняя порядок закрепления, независимо от поиска и групп. При включении эти горячие клавиши переопределят те же сочетания в других программах, например, переключение вкладок в браузере</translation>
-    </message>
-    <message>
         <source>网络与 WSL</source>
         <translation>Сеть &amp; WSL</translation>
-    </message>
-    <message>
-        <source>默认只收录文件名和文件夹名；打开“搜索文件内容”的，会在电脑空闲时读取文件内容。服务器离线或 WSL 停止时，收录过的照样能搜到；恢复后自动更新。</source>
-        <translation>По умолчанию индексируются только имена файлов и папок; при включении «Поиск содержимого файлов» содержимое читается, когда компьютер простаивает. Ранее проиндексированные элементы остаются поискаемыми, когда сервер недоступен или WSL остановлен, и автоматически обновляются при восстановлении</translation>
     </message>
     <message>
         <source>全局自动扫描时段</source>
@@ -12522,10 +12485,6 @@
     <message>
         <source>网络;共享;扫描;时段;时间;全局;计划;定时;夜间;自动;network;share;schedule;window;global</source>
         <translation>сеть;обмен;сканирование;график;период;гл.;ночь;автоматич.</translation>
-    </message>
-    <message>
-        <source>统一限制所有网络与 WSL 位置的自动扫描时段；时段外暂停后台核对与内容读取，已有结果照常可搜，下方各位置也可单独覆盖</source>
-        <translation>Единый период автоматического сканирования для всех сетевых и WSL-местоположений. Фоновые проверки и чтение содержимого приостанавливаются за пределами этого периода, кэшированные результаты остаются поискаемыми. Любое место ниже может переопределить это.</translation>
     </message>
     <message>
         <source>全局扫描开始时间，24 小时制</source>
@@ -12558,10 +12517,6 @@
     <message>
         <source>网络与 WSL 文件夹</source>
         <translation>Сетевые и WSL папки</translation>
-    </message>
-    <message>
-        <source>添加整台服务器（如 %1）、共享文件夹或 WSL 目录，和本机文件一起搜索</source>
-        <translation>Добавьте целую сервер (например %1), общую папку или WSL папку для поиска вместе с локальными файлами</translation>
     </message>
     <message>
         <source>粘贴服务器、共享路径、WebDAV 或 WSL 路径</source>
@@ -12604,16 +12559,8 @@
         <translation>Обнаружен WSL. Добавьте домашнюю папку ниже или выберите конкретную папку с проектами:</translation>
     </message>
     <message>
-        <source>在搜索结果右侧显示修改日期；可与文件大小同时显示</source>
-        <translation>Показывать дату изменения в правой части результатов поиска; размер файлов можно отображать рядом с ней</translation>
-    </message>
-    <message>
         <source>较早的日期也显示时间</source>
         <translation>Показывать время для более старых дат</translation>
-    </message>
-    <message>
-        <source>普通文件夹已包含在整盘索引中；mklink 创建的链接文件夹可在这里额外添加，管理员和索引服务模式也能用。</source>
-        <translation>Обычные папки уже покрыты полным индексом диска. Добавьте здесь ссылки на папки, созданные mklink, чтобы включить их содержимое, включая режим администратора и режим индексации.</translation>
     </message>
     <message>
         <source>索引哪些磁盘</source>
@@ -12622,14 +12569,6 @@
     <message>
         <source>磁盘;硬盘;盘符;选择磁盘;索引范围;drive;disk;volume</source>
         <translation>диск;жесткий диск;дисковый том;буква диска;выбор дисков;область индексации</translation>
-    </message>
-    <message>
-        <source>自动索引所有符合条件的本机磁盘</source>
-        <translation>Автоматическая индексация всех подходящих локальных дисков</translation>
-    </message>
-    <message>
-        <source>只索引勾选的磁盘；取消勾选后，该盘的文件会从结果中移除。新接入的磁盘需要手动勾选。</source>
-        <translation>Индексировать только выбранные диски. При отмене выбора файлы выбранного диска будут удалены из результатов. Новые подключенные диски нужно выбирать вручную.</translation>
     </message>
     <message>
         <source>全部磁盘</source>
@@ -12652,10 +12591,6 @@
         <translation>Обновить список дисков</translation>
     </message>
     <message>
-        <source>关闭后停止监听并释放历史缓存，已有记录保留在本机。密码管理器复制的密码不会被记录</source>
-        <translation>Отключение прекращает мониторинг и освобождает кэш истории. Сохраненные записи остаются на этом ПК. Пароли, скопированные менеджерами паролей, не записываются.</translation>
-    </message>
-    <message>
         <source>已关闭，历史记录保留在本机；开启后显示条数</source>
         <translation>Отключено. Сохраненная история остается на этом ПК; включите, чтобы увидеть количество записей.</translation>
     </message>
@@ -12666,14 +12601,6 @@
     <message>
         <source>代理;翻墙;梯子;科学上网;Clash;v2ray;GitHub;连不上;超时;插件库;更新;网络;proxy;vpn;timeout</source>
         <translation>прокси;vpn;clash;v2ray;github;невозможно подключиться;таймаут;библиотека плагинов;обновление;сеть</translation>
-    </message>
-    <message>
-        <source>插件库、检查更新等联网都走这里，一般选“跟随系统”就行</source>
-        <translation>Используется библиотекой плагинов, проверкой обновлений и т.д.; обычно достаточно выбрать «Следовать за системой»</translation>
-    </message>
-    <message>
-        <source>“跟随系统”用 Windows 设置里的代理（包括自动检测和 PAC 脚本）；用代理软件时，打开它的“系统代理”就行，或者手动填地址</source>
-        <translation>&quot;Следовать за системой&quot; использует прокси в настройках Windows (включая автоматическое определение и PAC-скрипты); при использовании программы-прокси включите её «системный прокси» или вручную введите адрес</translation>
     </message>
     <message>
         <source>不使用代理</source>
@@ -12696,32 +12623,12 @@
         <translation>Предпросмотр файлов</translation>
     </message>
     <message>
-        <source>用 Win顺 自己的预览窗口看一眼</source>
-        <translation>Предпросмотр файлов в собственном окне WinShun</translation>
-    </message>
-    <message>
-        <source>QuickLook 或 Seer 在后台运行时交给它，否则用 Win顺 自己的预览</source>
-        <translation>Использовать QuickLook или Seer при их работе в фоновом режиме; иначе использовать встроенный предпросмотр WinShun</translation>
-    </message>
-    <message>
         <source>预览跟随</source>
         <translation>Предпросмотр следует</translation>
     </message>
     <message>
         <source>预览;跟随;鼠标;悬停;指向;划过;选中;大文件;卡;hover;preview</source>
         <translation>предпросмотр;следить;мышь;наведение;указатель;выделение;выбрано;большие файлы;задержка;медленно</translation>
-    </message>
-    <message>
-        <source>预览开着时，鼠标停在哪一行就预览哪一行；Word、PPT、PDF 这类文件要停稳一下才打开</source>
-        <translation>Если открыт предпросмотр, он показывает строку, на которой находится курсор; файлы Word, PowerPoint и PDF открываются, если курсор стоит на месте пару секунд</translation>
-    </message>
-    <message>
-        <source>只预览选中的行：单击或用方向键选中。鼠标划过时不切换，大文件不会被一个个打开</source>
-        <translation>Предпросмотр только выделенной строки: выделите кликом или стрелками. Наведение курсора не переключает, большие файлы не открываются по одному</translation>
-    </message>
-    <message>
-        <source>只预览选中的行：用方向键选中，或用鼠标中键点一行。鼠标划过时不切换，大文件不会被一个个打开</source>
-        <translation>Предпросмотр только выделенной строки: стрелками или средним кликом. Наведение курсора не переключает, большие файлы не открываются по одному</translation>
     </message>
     <message>
         <source>鼠标所指</source>
@@ -12744,20 +12651,12 @@
         <translation>Позиция буфера обмена</translation>
     </message>
     <message>
-        <source>每次打开时放在所选位置旁边，空间不足时自动调整到屏幕内</source>
-        <translation>Открывается рядом с выбранной позицией, при нехватке места автоматически подстраивается, чтобы поместиться на экране</translation>
-    </message>
-    <message>
         <source>输入光标旁</source>
         <translation>У курсора ввода</translation>
     </message>
     <message>
         <source>鼠标指针旁</source>
         <translation>У указателя мыши</translation>
-    </message>
-    <message>
-        <source>打开搜索框还没输入时列出最近打开或最近修改的项目；底栏也能切换（Ctrl+S）。收藏由下面的开关单独控制</source>
-        <translation>До ввода текста показываются недавно открытые или измененные элементы. Переключатель в нижней части тоже (Ctrl+S). Избранное управляется отдельной кнопкой ниже.</translation>
     </message>
     <message>
         <source>最近打开的数量</source>
@@ -12768,10 +12667,6 @@
         <translation>недавно;история;количество;элементы;лимит;настроить</translation>
     </message>
     <message>
-        <source>可填 1–200 项，按最近打开的顺序显示；仅在上面选择“最近打开”时生效</source>
-        <translation>Показывать 1–200 элементов, сначала самые недавно открытые. Работает, когда выбран «Недавно открытые» выше.</translation>
-    </message>
-    <message>
         <source>不输入时显示收藏</source>
         <translation>Показывать избранное до ввода</translation>
     </message>
@@ -12780,20 +12675,12 @@
         <translation>избранное;команды;показать;скрыть;ключевое слово;пусто;запуск</translation>
     </message>
     <message>
-        <source>关闭后，收藏和自定义命令仍可通过名称或关键词找到</source>
-        <translation>При отключении избранное и пользовательские команды все еще можно найти по имени или ключевому слову.</translation>
-    </message>
-    <message>
         <source>全屏时不响应剪贴板快捷键</source>
         <translation>Отключить горячие клавиши буфера обмена в полноэкранном режиме</translation>
     </message>
     <message>
         <source>全屏;游戏;快捷键;屏蔽;暂停;clipboard;fullscreen</source>
         <translation>полный экран;игра;горячая клавиза;блокировка;пауза;буфер обмена;полный экран</translation>
-    </message>
-    <message>
-        <source>其他程序全屏时，快捷键不弹出剪贴板；仍然记录复制内容，也能从菜单手动打开</source>
-        <translation>Если другое приложение в полноэкранном режиме, горячие клавиши не открывают буфер обмена. Копии все еще сохраняются, и его можно открыть из меню.</translation>
     </message>
     <message>
         <source>双击修饰键呼出</source>
@@ -12896,10 +12783,6 @@
         <translation>полный экран;на весь экран;максимизировать;панель поиска;компактное окно;режим открытия</translation>
     </message>
     <message>
-        <source>呼出 Win顺 时的默认界面：小搜索框轻量快捷，搜索面板适合筛选和预览，全屏面板直接铺满整个屏幕工作区</source>
-        <translation>Вид WinShun при открытии по умолчанию: компактное окно для быстрого поиска, панель поиска для фильтров и предпросмотра, или панель на весь экран</translation>
-    </message>
-    <message>
         <source>小搜索框</source>
         <translation>Компактное окно</translation>
     </message>
@@ -12920,10 +12803,6 @@
         <translation>поиск по содержимому;поиск в папке;авторазворачивание;панель поиска;предпросмотр</translation>
     </message>
     <message>
-        <source>在资源管理器右键“在此搜索”，或在搜索框切到“内容”时，自动展开为搜索面板（沿用上次是否铺满屏幕）</source>
-        <translation>Автоматически разворачивать панель поиска при выборе «Искать здесь» в Проводнике или переключении на «Содержимое» (сохраняет состояние полного экрана)</translation>
-    </message>
-    <message>
         <source>全文搜索与内容索引</source>
         <translation>Полный текстовый поиск и индексирование содержимого</translation>
     </message>
@@ -12934,10 +12813,6 @@
     <message>
         <source>目录;文件夹;全文;索引范围;folders</source>
         <translation>каталоги; папки; полный текст; область индекса</translation>
-    </message>
-    <message>
-        <source>添加文件夹后，只在列出的本地文件夹及其子文件夹中搜索正文和建立内容索引。留空时，沿用文件名搜索的本地范围</source>
-        <translation>После добавления папок поиск и индексирование содержимого происходят только в указанных локальных папках и их подпапках. Оставьте пустым, чтобы использовать область поиска по именам файлов.</translation>
     </message>
     <message>
         <source>移除 %1</source>
@@ -12992,14 +12867,6 @@
         <translation>Окна администратора или некоторые окна IME требуют поддержки службы WinShun</translation>
     </message>
     <message>
-        <source>搜索框已打开时再按一次呼出键的动作</source>
-        <translation>Действие при нажатии клавиши вызова, если поисковая строка уже открыта</translation>
-    </message>
-    <message>
-        <source>包括自己设的组合键，或双击 Ctrl、Alt、Shift：可直接关闭，或展开为搜索面板并保留已输入的字；面板里再按一次才关闭</source>
-        <translation>Применяется к пользовательским сочетаниям или дважды нажатию Ctrl, Alt или Shift: сразу закрыть, или расширить панель поиска, сохраняя введенный текст; еще одно нажатие в панели закроет её</translation>
-    </message>
-    <message>
         <source>任务栏搜索框可单独使用，也可与 Windows 搜索并存。</source>
         <translation>Поле поиска на панели задач можно использовать отдельно или вместе с поиском Windows.</translation>
     </message>
@@ -13012,32 +12879,12 @@
         <translation>Кастомные файловые менеджеры не могут сообщать о текущей отображаемой папке: Ctrl+G в диалогах и подсказки поиска поддерживают только File Explorer, Total Commander, Directory Opus, XYplorer, Pulse, OneCommander, Arke, Tessoa и Rustyfiles</translation>
     </message>
     <message>
-        <source>文件列表有焦点时直接打字即可用 Win顺 搜索</source>
-        <translation>Когда в списке файлов есть фокус, можно просто набирать текст для поиска с помощью WinShun</translation>
-    </message>
-    <message>
-        <source>和 Listary 一样，代替资源管理器自带的“按首字母跳到文件”</source>
-        <translation>Как Listary, заменяет встроенное в File Explorer «переход к файлу по первой букве»</translation>
-    </message>
-    <message>
-        <source>文件列表有焦点时，输入字母或数字即可搜索当前文件夹</source>
-        <translation>Когда в списке файлов есть фокус, ввод букв или цифр осуществляет поиск в текущей папке</translation>
-    </message>
-    <message>
-        <source>符号键保留给 Opus，重命名和地址栏输入不受影响</source>
-        <translation>Символьные клавиши зарезервированы для Opus; переименование и ввод в адресной строке не затронуты</translation>
-    </message>
-    <message>
         <source>搜索时可按 Ctrl+Shift+D 临时切换范围</source>
         <translation>Ctrl+Shift+D меняет область поиска</translation>
     </message>
     <message>
         <source>当前文件夹优先：先列出当前文件夹及子文件夹的结果，再列出其他位置的结果，与 Listary 一致。只搜这一层：只列当前文件夹里直接放着的，不含子文件夹</source>
         <translation>«Сначала здесь» показывает совпадения из текущей папки и её подпапок перед остальными. «Только здесь» исключает другие папки. «Без подпапок» ищет на одном уровне.</translation>
-    </message>
-    <message>
-        <source>在空白处双击或按中键弹出常用文件夹菜单，选中后直接在当前窗口打开</source>
-        <translation>Двойной клик или нажатие средней кнопки мыши в пустом месте показывают меню часто используемых папок; выбор открывает папку в текущем окне</translation>
     </message>
     <message>
         <source>触发方式</source>
@@ -13068,10 +12915,6 @@
         <translation>Действия в меню</translation>
     </message>
     <message>
-        <source>菜单末尾的“在此搜索”“复制路径”“收藏这个文件夹”等；没勾选的不再出现</source>
-        <translation>Действия внизу списка, например «Поиск здесь», «Копировать путь» и «Добавить эту папку в избранное»; при отключении они больше не отображаются</translation>
-    </message>
-    <message>
         <source>搜索</source>
         <translation>Поиск</translation>
     </message>
@@ -13100,10 +12943,6 @@
         <translation>двойной клик;меню папок;избранное;пользовательские команды;недав.;недав. папки;другие окна;открытые окна</translation>
     </message>
     <message>
-        <source>双击被占用时使用，在文件管理器或对话框中按下即可弹出菜单</source>
-        <translation>Использовать, когда двойной клик занят; нажмите в файл-менеджере или диалоговом окне, чтобы открыть меню</translation>
-    </message>
-    <message>
         <source>支持资源管理器、桌面、Directory Opus、Total Commander、XYplorer、OneCommander、Arke 及“打开/另存为”对话框（在当前窗口跳转）；在 Pulse 中交给 Pulse 处理；在其他窗口中用默认文件管理器打开。再按一次关闭</source>
         <translation>Поддерживает Проводник, Рабочий стол, Directory Opus, Total Commander, XYplorer, OneCommander, Arke и диалоги «Открыть/Сохранить» (навигация в этом окне); передается Pulse внутри Pulse; открывается в стандартном файл-менеджере из других окон. Нажмите еще раз, чтобы закрыть</translation>
     </message>
@@ -13124,14 +12963,6 @@
         <translation>строки;высота;выше;результаты;количество;показать больше;строки</translation>
     </message>
     <message>
-        <source>结果超过这个行数时滚动查看，可填 4–20 行，默认 8 行；屏幕下方放不下时自动减少</source>
-        <translation>При превыжении этого количества строк список прокручивается. 4–20, по умолчанию 8; при нехватке места снизу экран автоматически уменьшает количество</translation>
-    </message>
-    <message>
-        <source>每个词都按正则表达式匹配：“全部”和“文件”里匹配名字，“内容”里匹配文件里的文字</source>
-        <translation>Каждое слово сопоставляется как регулярное выражение: против имен в «Все» и «Файлы», против текста файлов в «Содержимое»</translation>
-    </message>
-    <message>
         <source>较早的日期也显示具体时间</source>
         <translation>Для более старых дат также показывается точное время</translation>
     </message>
@@ -13140,16 +12971,8 @@
         <translation>время изменения;дата изменения;точное время;часы минуты;время</translation>
     </message>
     <message>
-        <source>从列表里粘贴一条后留在原来的位置，不跳到最前面</source>
-        <translation>Вставить из списка, но оставить элемент на его месте, не перемещать его в начало</translation>
-    </message>
-    <message>
         <source>预览;恢复;记住;保留;保持;下次;再次;侧边;restore;preview</source>
         <translation>пред.;восст.;запомнить;сохр.;удерж.;следу.;снова;боковая панель</translation>
-    </message>
-    <message>
-        <source>预览开着时关闭剪贴板，下次打开预览也跟着回来</source>
-        <translation>При открытом пред. закрывать буфер обмена; при следующем открытии пред. снова появится</translation>
     </message>
     <message>
         <source>链接显示网页标题</source>
@@ -13160,20 +12983,8 @@
         <translation>ссылка;адрес;веб-страница;заголовок;резюме;описание;сеть;пред.</translation>
     </message>
     <message>
-        <source>列表里显示网页标题和网址；看预览时访问这个网址，读出标题和简介</source>
-        <translation>В списке видны заголовок страницы и адрес; при предпросмотре страница загружается, чтобы прочитать заголовок и описание</translation>
-    </message>
-    <message>
-        <source>不访问链接的网址，列表和预览只显示网址</source>
-        <translation>Адреса ссылок не посещаются; в списке и пред. показывается только адрес</translation>
-    </message>
-    <message>
         <source>只在你看某条链接的预览时才访问它，复制时不会。读到的标题也能被搜索找到</source>
         <translation>Ссылка посещается только при просмотре ее пред., никогда при копии. Поиск находит ссылки по прочитанным заголовкам</translation>
-    </message>
-    <message>
-        <source>关闭剪贴板时预览一起收起，下次打开从列表开始</source>
-        <translation>При закрытии буфера обмена пред. сворачивается вместе с ним; при следующем открытии начинается с списка</translation>
     </message>
     <message>
         <source>打开时显示</source>
@@ -13184,28 +12995,12 @@
         <translation>группа;по умолчанию;открыть;вкладка;запомнить;послед.;закреплен;текст;ссылки;картинки;файлы;вкладка;группа</translation>
     </message>
     <message>
-        <source>每次打开剪贴板先显示哪一栏；在分组上点右键也能设</source>
-        <translation>Вкладка, которая отображается в буфере обмена при каждом открытии; правый клик по вкладке также позволяет задать ее там</translation>
-    </message>
-    <message>
-        <source>重新复制同样的内容仍会排到最前（开着“保留重复项”时是在最前新记一条）。粘贴过的条目右下角带蓝色对勾，也不会因“保留天数”到期而被删</source>
-        <translation>Повторное копирование одного и того же содержимого все равно поднимет его в начало (при включенной опции «Хранить дубликаты» — как новая запись). Вставленные элементы имеют синюю галочку в правом нижнем углу и не удалятся по истечении срока хранения</translation>
-    </message>
-    <message>
-        <source>按住修饰键每按一次往下选一条，松开粘贴</source>
-        <translation>Удерживайте модификаторную клавишу и нажимайте горячую клавишу для перебора элементов, отпустите — чтобы вставить</translation>
-    </message>
-    <message>
         <source>粘贴到以管理员身份运行的程序</source>
         <translation>Вставить в программы, запущенные от имени администратора</translation>
     </message>
     <message>
         <source>管理员;权限;提权;粘贴不上;索引服务;admin;elevated</source>
         <translation>администратор;admin;усиленная;права;UAC;вставка не удалась;индексная служба</translation>
-    </message>
-    <message>
-        <source>由索引服务代按粘贴键；关闭后只复制，要自己按 Ctrl+V</source>
-        <translation>Служба индексации выполняет вставку. Если отключить, для вставки скопированного текста нажмите Ctrl+V.</translation>
     </message>
     <message>
         <source>Win顺 以普通权限运行，Windows 不让它向管理员程序发按键。开启后，选中的内容先放上剪贴板，再由索引服务在那个窗口里按一次 Ctrl+V（终端里是 Shift+Insert）；它只按这一组键，只对正在最前面的管理员窗口。没有安装索引服务时，仍然要自己按 Ctrl+V</source>
@@ -13218,10 +13013,6 @@
     <message>
         <source>终端;Shift+Insert;Ctrl+V;乱码;Xshell;MoTTY;MobaXterm;PuTTY;SSH;terminal</source>
         <translation>терминал;Shift+Insert;Ctrl+V;кракозябры;Xshell;MoTTY;MobaXterm;PuTTY;SSH;terminal</translation>
-    </message>
-    <message>
-        <source>已内置支持 Xshell、MobaXterm / MoTTY、PuTTY、mintty 等终端；其他在粘贴时出现乱码的终端可添在这里</source>
-        <translation>Xshell, MobaXterm / MoTTY, PuTTY, mintty и похожие терминалы уже используют Shift+Insert; добавьте сюда другие терминалы, где Ctrl+V вставляет с искажениями</translation>
     </message>
     <message>
         <source>输入程序文件名，例如 Xshell.exe</source>
@@ -13256,20 +13047,12 @@
         <translation>Открыть поланель поиска</translation>
     </message>
     <message>
-        <source>一个组合键打开完整搜索面板并聚焦搜索框，例如 Ctrl+Alt+F</source>
-        <translation>Открыть полную панель поиска и установить фокус в поле поиска одной комбинацией клавиш, например Ctrl+Alt+F.</translation>
-    </message>
-    <message>
         <source>完整窗口;面板;全局;热键;快捷键;full search;panel;hotkey</source>
         <translation>полное окно;панель;глобальная;комбинация клавиш;полный поиск;горячая клавиша</translation>
     </message>
     <message>
         <source>打开设置</source>
         <translation>Открыть настройки</translation>
-    </message>
-    <message>
-        <source>一个组合键打开 Win顺 设置，再次按下可关闭，例如 Alt+X</source>
-        <translation>Открыть настройки WinShun одной комбинацией клавиш и снова нажать, чтобы закрыть, например Alt+X.</translation>
     </message>
     <message>
         <source>设置;偏好;全局;热键;快捷键;settings;preferences;hotkey</source>
@@ -13292,10 +13075,6 @@
         <translation>трей;панель уведомлений;левой клик;иконка</translation>
     </message>
     <message>
-        <source>默认打开搜索框；也可设为完整搜索面板、剪贴板、设置或已启用插件的动作</source>
-        <translation>По умолчанию открывает поле поиска; также можно открыть полную панель, буфер обмена, настройки или действие включенного плагина.</translation>
-    </message>
-    <message>
         <source>中键单击托盘图标</source>
         <translation>Средний клик по иконке трея</translation>
     </message>
@@ -13304,16 +13083,8 @@
         <translation>трей;панель уведомлений;средний клик;настройки;история скриншотов</translation>
     </message>
     <message>
-        <source>默认直接打开设置；安装截图插件后也可选打开截图历史或触发插件动作</source>
-        <translation>Открывает настройки по умолчанию; после установки плагина скриншотов также можно открыть историю скриншотов или выполнить действие плагина.</translation>
-    </message>
-    <message>
         <source>收藏夹里显示的类型</source>
         <translation>Типы, показываемые в избранном</translation>
-    </message>
-    <message>
-        <source>至少保留一项；未勾选的类型不再出现，应用也可在菜单里直接展开或折叠</source>
-        <translation>Хранить хотя бы одну отмеченную; неотмеченные типы скрыты, приложение также может развернуто или свернуто прямо в меню</translation>
     </message>
     <message>
         <source>文件</source>
@@ -13392,20 +13163,8 @@
         <translation>администратор;админ;повышение прав;права;UAC</translation>
     </message>
     <message>
-        <source>用 Ctrl+Shift+Enter 以管理员身份运行过的程序，之后按 Enter 也以管理员身份运行；右键选“以普通权限运行”可改回</source>
-        <translation>Программу, запущенную с правами администратора с помощью Ctrl+Shift+Enter, последующее нажатие Enter будет запускать её от имени администратора; чтобы изменить, нажмите правой кнопкой мыши и выберите «Запустить с обычными правами».</translation>
-    </message>
-    <message>
-        <source>记住打开过的项目和最近 100 条搜索词；同样的字常打开的项目排在前面</source>
-        <translation>Помнить открытые элементы и до 100 поисковых запросов. Часто открываемые результаты выводятся выше.</translation>
-    </message>
-    <message>
         <source>搜索历史快捷键</source>
         <translation>Горячие клавиши истории запросов</translation>
-    </message>
-    <message>
-        <source>在搜索框中翻阅；回到最新位置时恢复未完成的输入，也可点时钟图标浏览和删除</source>
-        <translation>Просмотр предыдущих запросов в поиске; возврат к последней позиции восстанавливает незавершенный ввод. Кнопка «Часы» позволяет просмотреть и удалить записи.</translation>
     </message>
     <message>
         <source>历史;上一个;下一个;history;Ctrl;Alt</source>
@@ -13416,24 +13175,12 @@
         <translation>Очистить поиск и недавние записи</translation>
     </message>
     <message>
-        <source>共 %1 项；搜索词可在搜索历史中单独删除，打开记录可右键移除</source>
-        <translation>%1 записей. Удалить запросы в истории поиска; правый клик на открытом элементе — удалить.</translation>
-    </message>
-    <message>
         <source>合并“全部”和“文件”</source>
         <translation>Объединить «Все» и Файлы</translation>
     </message>
     <message>
-        <source>在“全部”下常驻文件类型筛选，应用仍优先显示；按住 Ctrl 查看类型关键词</source>
-        <translation>В режиме «Все» всегда показывать фильтры типов файлов, приложения выводятся первыми. Удерживайте Ctrl, чтобы показать ключевые слова типов.</translation>
-    </message>
-    <message>
         <source>合并;全部;文件;类型;筛选;merge;scope</source>
         <translation>объединить;Все;Файлы;тип;фильтр;объединить;область</translation>
-    </message>
-    <message>
-        <source>连按两下 %1，执行下方选择的动作</source>
-        <translation>Нажмите %1 дважды, чтобы выполнить выбранное действие</translation>
     </message>
     <message>
         <source>管理员窗口里双击没反应</source>
@@ -13464,10 +13211,6 @@
         <translation>Показывать все файлы в пустой панели поиска</translation>
     </message>
     <message>
-        <source>关掉后，搜索面板里没输入文字、也没选筛选条件时不列任何文件，输入后才显示结果</source>
-        <translation>Отключено: панель поиска не показывает файлы, пока вы не введете текст или не выберите фильтр</translation>
-    </message>
-    <message>
         <source>面板;完整搜索窗口;空白;默认;全部文件;不显示结果;panel;empty;everything</source>
         <translation>панель;полное окно поиска;пусто;по умолчанию;все файлы;нет результатов;пусто;все</translation>
     </message>
@@ -13480,24 +13223,12 @@
         <translation>область;все;файлы;содержимое;метки;объединить;один кнопка;минималистично</translation>
     </message>
     <message>
-        <source>搜索框右边的“全部 / 文件 / 内容”：拆分成几个标签，或合并成一个按钮，点一下切到下一个</source>
-        <translation>Показывать «Все», «Файлы» и «Текст» отдельно или на одной кнопке для переключения по кругу</translation>
-    </message>
-    <message>
-        <source>两种样式下 Tab / Shift+Tab 都能切换；展开的搜索面板始终拆分显示</source>
-        <translation>Tab / Shift+Tab переключаются в обоих режимах; развернутая панель поиска всегда показывает их раздельно</translation>
-    </message>
-    <message>
         <source>拆分</source>
         <translation>Разделить</translation>
     </message>
     <message>
         <source>合并</source>
         <translation>Объединить</translation>
-    </message>
-    <message>
-        <source>搜索框空着时只保留输入栏，输入后恢复结果和范围标签；右上角的搜索历史和展开按钮一直隐藏，快捷键照常可用。完整搜索窗口、文件夹内搜索和任务栏搜索不受影响</source>
-        <translation>Оставить только поле ввода, когда поле поиска пусто; результаты и табы области появляются при вводе. История и кнопка развертывания в правом верхнем углу скрыты, но горячие клавиши работают. Полное окно поиска, поиск в папках и поиск в панели задач работают независимо.</translation>
     </message>
     <message>
         <source>纯净;极简;空白;底栏;最近;收藏;pure;minimal</source>
@@ -13544,14 +13275,6 @@
         <translation>предпросмотр;восстановить;запомнить;сохранить;закрыть;следующий раз;повторно открыть</translation>
     </message>
     <message>
-        <source>预览开着时收起搜索框，下次打开搜索框预览也跟着回来</source>
-        <translation>Закрыть панель поиска с открытым предпросмотром, и предпросмотр появится снова при следующем открытии панели</translation>
-    </message>
-    <message>
-        <source>搜索框收起，预览就一起关掉；下次要看再按预览快捷键</source>
-        <translation>Предпросмотр закрывается вместе с панелью поиска; нажмите горячую клавишу предпросмотра, чтобы увидеть его снова</translation>
-    </message>
-    <message>
         <source>粘贴为纯文本的快捷键</source>
         <translation>Вставка без форматирования</translation>
     </message>
@@ -13560,20 +13283,8 @@
         <translation>чистый текст;без форматирования;без формата;очистка формата;PureText;горячая клавиша;горячий ключ;вставка;hotkey</translation>
     </message>
     <message>
-        <source>在任何程序里按下，把剪贴板里的文字去掉字体、颜色和链接后粘贴，例如 Ctrl+Alt+V</source>
-        <translation>Нажмите в любой программе, чтобы вставить текст из буфера обмена без шрифтов, цветов и ссылок, например Ctrl+Alt+V</translation>
-    </message>
-    <message>
-        <source>剪贴板里也换成纯文本。不记录剪贴板历史时也能用</source>
-        <translation>Буфер обмена также сохраняет чистый текст. Работает даже если история буфера отключена</translation>
-    </message>
-    <message>
         <source>搜索框显示 Logo</source>
         <translation>Показать логотип в поисковой строке</translation>
-    </message>
-    <message>
-        <source>关掉后搜索框更简洁，剪贴板和对话框旁的搜索框也一样：拖顶部的小横条移动窗口，按 Ctrl+, 或点托盘图标打开设置，钉住时搜索框右边显示图钉</source>
-        <translation>Отключить для более простого поискового поля. У clipboard и диалоговых окон поисковые поля также одинаковые: перетащите маленькую полосу вверху, чтобы переместить окно, нажмите Ctrl+, или кликните значок в трее для настроек. Пин-кнопка справа от поля появится, когда оно закреплено</translation>
     </message>
     <message>
         <source>Logo;图标;简洁;隐藏;搜索框;logo;icon;hide;minimal</source>
@@ -13616,24 +13327,12 @@
         <translation>Пароли и ключи</translation>
     </message>
     <message>
-        <source>导出一份 ZIP，带到新电脑后从备份恢复；不用开启自动备份。插件的密码和密钥要设了备份密码才会一起带上。</source>
-        <translation>Сохраняет ZIP-архив для восстановления на новом ПК; автоматический бэкап не нужен. Пароли и ключи плагинов сохранятся вместе с бэкапом, если задан пароль бэкапа.</translation>
-    </message>
-    <message>
         <source>恢复并重启</source>
         <translation>Восстановить и перезапустить</translation>
     </message>
     <message>
         <source>恢复这份备份？</source>
         <translation>Восстановить этот бэкап?</translation>
-    </message>
-    <message>
-        <source>插件里填的密码和 API 密钥用备份密码加密后放进每份备份，恢复时输入这个密码就能带回。忘了密码，其余内容照样能恢复</source>
-        <translation>Пароли и API-ключи, введенные в плагинах, сохраняются в каждом бэкапе, зашифрованные паролем бэкапа. При восстановлении введите этот пароль, чтобы вернуть их. Без него остальной контент все равно восстановится</translation>
-    </message>
-    <message>
-        <source>插件里填的密码和 API 密钥默认不进备份。设一个备份密码，它们就加密后一起备份，换电脑时不用重填</source>
-        <translation>Пароли и API-ключи, введенные в плагинах, по умолчанию не попадают в бэкапы. Установите пароль бэкапа, и они будут зашифрованы и сохранены вместе, так что на новом ПК их не нужно будет вводить заново</translation>
     </message>
     <message>
         <source>插件里填的密码和 API 密钥，已用这台电脑的备份密码解开</source>
@@ -13696,10 +13395,6 @@
         <translation>с этого компьютера</translation>
     </message>
     <message>
-        <source>选一份 ZIP 备份，再选恢复哪些内容；现在的设置先存到本机数据文件夹的 backups 里，然后 Win顺 重启。</source>
-        <translation>Выберите ZIP-бэкап, затем какие из его содержимого восстановить. Текущие настройки сначала сохранятся в файл backups в папке данных этого ПК, затем WinShun перезапустится.</translation>
-    </message>
-    <message>
         <source>面板内快捷键</source>
         <translation>Горячие клавиши внутри панели</translation>
     </message>
@@ -13712,40 +13407,8 @@
         <translation>горячая клавиша;клавиша;кастомизация;прикрепить;F3;Ctrl+T;предпросмотр;Alt+P;группа;Ctrl+G;зафиксировать;Ctrl+P;редактирование;Ctrl+E;сохранение;Ctrl+S;заметка;маска;clipboard</translation>
     </message>
     <message>
-        <source>一直显示在最上面，粘贴后也不收起</source>
-        <translation>Всегда поверх других окон, не сворачивать после вставки</translation>
-    </message>
-    <message>
-        <source>光标在搜索框末尾时，按 → 也能打开预览</source>
-        <translation>Когда курсор в конце строки поиска, нажатие → также откроет предпросмотр</translation>
-    </message>
-    <message>
-        <source>输入分组名称，回车进入</source>
-        <translation>Введите имя группы и нажмите Enter, чтобы открыть её</translation>
-    </message>
-    <message>
-        <source>把选中的图片或文字贴到屏幕（需安装截图插件）</source>
-        <translation>Прикрепите выбранное изображение или текст на экране (требуется плагин для скриншотов)</translation>
-    </message>
-    <message>
         <source>固定后的条目不会过期</source>
         <translation>Закрепленные записи не истекают</translation>
-    </message>
-    <message>
-        <source>图片打开编辑器，文字在预览区直接修改</source>
-        <translation>Открывает редактор для изображений или редактирует текст в превью</translation>
-    </message>
-    <message>
-        <source>把选中的条目导出为文件</source>
-        <translation>Экспортирует выбранные записи как файлы</translation>
-    </message>
-    <message>
-        <source>给当前条目添加或修改备注，搜索备注也能找到</source>
-        <translation>Добавляет или редактирует заметку для текущей записи; заметки также можно найти</translation>
-    </message>
-    <message>
-        <source>在列表和预览里用圆点隐藏敏感内容</source>
-        <translation>Скрывает конфиденциальное содержимое точками в списке и превью</translation>
     </message>
     <message>
         <source>请按下按键…</source>
@@ -13754,10 +13417,6 @@
     <message>
         <source>恢复所有面板内快捷键</source>
         <translation>Восстанавливает все горячие клавиши в панелях</translation>
-    </message>
-    <message>
-        <source>将上方按键全部恢复为默认设置</source>
-        <translation>Восстанавливает каждую горячую клавишу выше в настройки по умолчанию</translation>
     </message>
     <message>
         <source>全部恢复默认</source>
@@ -13772,10 +13431,6 @@
         <translation>справка;руководство;обучение;помощь;help;guide;tutorial</translation>
     </message>
     <message>
-        <source>检查 Win顺 更新访问 lcstp.com，只发送 Windows 版本和安装方式；检查插件更新从 GitHub 或镜像下载插件库列表。</source>
-        <translation>Проверка обновлений WinShun отправляет на lcstp.com только версию Windows и способ установки; проверка обновлений плагинов скачивает список библиотеки плагинов с GitHub или зеркала.</translation>
-    </message>
-    <message>
         <source>每天最多一次，只发送电脑标识的单向哈希（不能还原）、版本号和 Windows 版本。</source>
         <translation>Не более одного раза в день отправляется односторонний хеш идентификатора компьютера (невозможно восстановить), версия и версия Windows.</translation>
     </message>
@@ -13786,10 +13441,6 @@
     <message>
         <source>双击;连按;呼出;剪切板;自定义;double tap;double ctrl;double alt;double shift;caps lock</source>
         <translation>двойной клик; двойное нажатие; вызов; буфер обмена; кастомизация; двойной Ctrl; двойной Alt; двойной Shift; Caps Lock</translation>
-    </message>
-    <message>
-        <source>连按两下打开，再连按两下收起。可以用左右 Ctrl、Alt、Shift，Caps Lock 或 F 键</source>
-        <translation>Дважды нажмите, чтобы открыть, ещё дважды — чтобы свернуть. Можно использовать левый или правый Ctrl, Alt, Shift, Caps Lock или клавишу F</translation>
     </message>
     <message>
         <source>按一下想双击的键…</source>
@@ -13804,16 +13455,8 @@
         <translation>Открыть в терминале</translation>
     </message>
     <message>
-        <source>选中文件时在它所在的文件夹打开，选中文件夹时直接在里面打开</source>
-        <translation>Терминал откроется в выбранной папке или в папке выбранного файла</translation>
-    </message>
-    <message>
         <source>用指定程序打开</source>
         <translation>Открыть с помощью</translation>
-    </message>
-    <message>
-        <source>在搜索结果上按快捷键或点右键，把文件或文件夹交给指定程序。系统默认打开方式不变</source>
-        <translation>Открывайте файлы и папки в выбранной программе через меню или сочетание клавиш. Приложение по умолчанию не изменится.</translation>
     </message>
     <message>
         <source>自定义操作;快捷键;编辑器;打开方式;action;open with</source>
@@ -13860,14 +13503,6 @@
         <translation>отдельное избранное;разное избранное;favorites sync</translation>
     </message>
     <message>
-        <source>几台电脑的收藏和分组保持一致：这台删掉一项，别的电脑上也删掉</source>
-        <translation>Избранное и группы одинаковы на всех компьютерах: удалённое здесь удаляется и там</translation>
-    </message>
-    <message>
-        <source>这台电脑的收藏和分组自己管：不发给别的电脑，也不收它们的</source>
-        <translation>У этого компьютера своё избранное и группы: они не отправляются и не принимаются</translation>
-    </message>
-    <message>
         <source>打开搜索框</source>
         <translation>Открыть строку поиска</translation>
     </message>
@@ -13880,32 +13515,12 @@
         <translation>набор;печатать;ввод;диалог;список файлов;текущая папка;Listary;type to search</translation>
     </message>
     <message>
-        <source>点到文件列表里打字，直接进搜索框</source>
-        <translation>Набранное в списке файлов сразу попадает в поле поиска</translation>
-    </message>
-    <message>
-        <source>当前文件夹里的结果排在前面；按 Esc 回到文件列表。改名、文件名框、地址栏里的输入不受影响；以管理员身份运行的程序的窗口里不生效</source>
-        <translation>Сначала идут результаты из текущей папки; Esc возвращает в список файлов. Переименование, поле имени файла и адресная строка не затрагиваются; в окнах программ, запущенных от имени администратора, не действует</translation>
-    </message>
-    <message>
         <source>鼠标停上去就展开列表</source>
         <translation>Открывать список при наведении мыши</translation>
     </message>
     <message>
         <source>悬停;鼠标;停留;自动展开;收藏;最近;对话框;hover</source>
         <translation>наведение;мышь;задержка;раскрытие;избранное;недавние;диалог;hover</translation>
-    </message>
-    <message>
-        <source>停在搜索框或收藏、最近按钮上展开，移开就收起</source>
-        <translation>Наведите на поле, «Избранное» или «Недавние», чтобы открыть; уведите мышь, чтобы закрыть</translation>
-    </message>
-    <message>
-        <source>展开时不抢对话框的输入；停在搜索框上展开的是常用位置，需要上面的“点进来就列出常用位置”开着</source>
-        <translation>Клавиатура остаётся у диалога. При наведении на поле открываются частые места: для этого включите «Показывать частые места по щелчку» выше</translation>
-    </message>
-    <message>
-        <source>“最近使用”取自 Windows 的“最近使用”记录和 Win顺 自己的历史，新的在前，不含网络盘；关掉“记住搜索和打开过的项目”后不列。打开文件的窗口里列最近打开过的文件（只列它能打开的类型），别的窗口里列文件夹</source>
-        <translation>«Недав.» берётся из недавних элементов Windows и истории самого WinShun, сначала новые, без сетевых дисков; если отключено «Запоминать поиски и открытые элементы», они не показываются. В окнах открытия файлов показываются недавно открытые файлы (только подходящих типов), в остальных — папки</translation>
     </message>
     <message>
         <source>在空白处弹出文件夹快捷菜单</source>
@@ -13916,14 +13531,6 @@
         <translation>Хотя бы один; Directory Opus — строкой ниже</translation>
     </message>
     <message>
-        <source>Listary 正在运行时会自动交给 Listary 处理，避免弹出两个菜单。Total Commander 等别的文件管理器里认不出空白处，用下面的快捷键弹出</source>
-        <translation>Если Listary запущен, он обрабатывает запрос автоматически, чтобы избежать появления двух меню. В других файловых менеджерах, например Total Commander, пустое место не распознаётся: используйте горячую клавишу ниже</translation>
-    </message>
-    <message>
-        <source>节能模式开着，Windows 可能暂时不画透明效果，关掉节能模式后恢复</source>
-        <translation>Включён режим энергосбережения: Windows может временно не рисовать прозрачность; она вернётся после его выключения</translation>
-    </message>
-    <message>
         <source>鼠标停在历史按钮上就展开</source>
         <translation>Открывать при наведении на кнопку истории</translation>
     </message>
@@ -13932,20 +13539,12 @@
         <translation>наведение;мышь;указатель;история;hover;history</translation>
     </message>
     <message>
-        <source>停在搜索框右上角的时钟图标上列出搜索历史，移开就收起；点一下图标则一直开着</source>
-        <translation>Задержите указатель на значке часов справа вверху поля поиска, чтобы увидеть историю поиска; уведите указатель, и список закроется. Щёлкните значок, чтобы оставить его открытым.</translation>
-    </message>
-    <message>
         <source>也搜索 Win顺 自己的数据文件夹</source>
         <translation>Искать и в папке данных самого WinShun</translation>
     </message>
     <message>
         <source>数据目录;data;日志;剪贴板;设置文件</source>
         <translation>папка данных;data;журналы;буфер обмена;файл настроек</translation>
-    </message>
-    <message>
-        <source>剪贴板图片、日志、设置和索引都在里面。打开后按名称能搜到，排在后面；不按内容搜，什么都没输入时的列表里也不出现</source>
-        <translation>В ней картинки из буфера обмена, журналы, настройки и индекс. Если включено, они находятся по имени и идут после остальных результатов; по содержимому не ищутся и не показываются, пока ничего не введено</translation>
     </message>
 </context>
 <context>
@@ -14022,14 +13621,6 @@
         <translation>Текущая глобальная: любое время</translation>
     </message>
     <message>
-        <source>每天 %1–%2</source>
-        <translation>Ежедневно %1–%2</translation>
-    </message>
-    <message>
-        <source>不限时段</source>
-        <translation>Любое время</translation>
-    </message>
-    <message>
         <source>最多 %1 层</source>
         <translation>До %1 уровней</translation>
     </message>
@@ -14040,10 +13631,6 @@
     <message>
         <source>扫描设置</source>
         <translation>Настройки сканирования</translation>
-    </message>
-    <message>
-        <source>仅在指定时段自动扫描</source>
-        <translation>Сканировать автоматически только в эти часы</translation>
     </message>
     <message>
         <source>扫描开始时间，24 小时制</source>
@@ -14740,10 +14327,6 @@
         <translation>портатив;зеленый;без установки;распакован;каталог;папка;портатив;зеленый;без установки</translation>
     </message>
     <message>
-        <source>里面的程序（.exe 和快捷方式）像开始菜单里的软件一样搜得到；每个软件一个文件夹时也看下一层，有和文件夹同名的程序就只取它</source>
-        <translation>Программы (.exe и ярлыки) находятся так же, как в меню «Пуск»: при наличии одной папки на программу внутри папок тоже ищутся. Берется только программа, имя которой совпадает с именем папки.</translation>
-    </message>
-    <message>
         <source>添加文件夹</source>
         <translation>Добавить папку</translation>
     </message>
@@ -14764,10 +14347,6 @@
         <translation>псевдоним; переименование; имя; отображаемое имя; скрыть; игнорировать; не показывать; сортировка; порядок; псевдоним; переименование; скрыть; игнорировать; сортировка</translation>
     </message>
     <message>
-        <source>设置别名后，原名仍可搜索。在搜索结果中右键应用或按 F2 也能设置别名。</source>
-        <translation>Можно по-прежнему искать по оригинальному названию. Чтобы задать псевдоним из результатов поиска, нажмите правой кнопкой мыши на приложение или нажмите F2.</translation>
-    </message>
-    <message>
         <source>未隐藏（%1）</source>
         <translation>Не скрыт (%1)</translation>
     </message>
@@ -14782,6 +14361,18 @@
     <message>
         <source>按名称、别名或路径筛选</source>
         <translation>Фильтровать по имени, псевдониму или пути</translation>
+    </message>
+    <message>
+        <source>收录文件夹里的 .exe 和快捷方式，像开始菜单里的软件一样搜索</source>
+        <translation>Индексирует .exe и ярлыки в папке наравне с программами из «Пуска»</translation>
+    </message>
+    <message>
+        <source>每个软件一个文件夹时也看下一层，有和文件夹同名的程序就只取它</source>
+        <translation>Также проверяет один уровень вложенности; если имя файла совпадает с папкой, берётся только он</translation>
+    </message>
+    <message>
+        <source>设别名后原名仍可搜；在搜索结果中按 F2 也能改</source>
+        <translation>Исходные имена по-прежнему ищутся; переименовать можно и по F2 в результатах</translation>
     </message>
     <message>
         <source>原名升序</source>
@@ -14900,53 +14491,6 @@
     </message>
 </context>
 <context>
-    <name>ws::VideoView</name>
-    <message>
-        <source>系统解码器不支持这个视频（%1）。在「设置 › 插件 › 插件库」安装「媒体预览增强」插件即可预览。</source>
-        <translation>Windows не может декодировать это видео (%1). Установите плагин «Улучшенный предпросмотр медиа» в разделе Настройки › Плагины › Библиотека.</translation>
-    </message>
-    <message>
-        <source>系统解码器不支持这个音频（%1）。在「设置 › 插件 › 插件库」安装「媒体预览增强」插件即可预览。</source>
-        <translation>Windows не может декодировать этот звук (%1). Установите плагин «Улучшенный предпросмотр медиа» в разделе Настройки › Плагины › Библиотека.</translation>
-    </message>
-    <message>
-        <source>系统播不了这个音频：这台电脑缺少对应解码器，或文件已损坏。可安装「媒体预览增强」插件重试。</source>
-        <translation>Windows не удалось воспроизвести этот звук: на ПК нет нужного декодера или файл поврежден. Попробуйте установить плагин «Улучшенный предпросмотр медиа».</translation>
-    </message>
-    <message>
-        <source>系统播不了这个视频：这台电脑缺少对应解码器（如 HEVC / 10-bit 4:2:2 / 相机原片），或文件已损坏。可安装「媒体预览增强」插件重试。</source>
-        <translation>Windows не удалось воспроизвести это видео: нет нужного декодера (например, HEVC, 10-bit 4:2:2 или видео с камеры) либо файл поврежден. Попробуйте установить плагин «Улучшенный предпросмотр медиа».</translation>
-    </message>
-    <message>
-        <source>媒体预览增强插件没能启动（%1），请重新安装该插件；若仍失败，请到「设置 › 常规 › 诊断日志」导出 WinShun-diagnostics.zip 发给开发者。</source>
-        <translation>Не удалось запустить плагин предпросмотра медиа (%1). Переустановите плагин; если ошибка сохраняется, экспортируйте WinShun-diagnostics.zip из Настройки › Общие › Журнал диагностики.</translation>
-    </message>
-    <message>
-        <source>播放不了这个文件（%1，阶段 %2）：文件可能已损坏或编码不受支持。异常问题请导出诊断日志发给开发者。</source>
-        <translation>Не удалось воспроизвести файл (%1, этап %2): возможно, он поврежден или кодек не поддерживается. При неожиданной ошибке экспортируйте журнал диагностики.</translation>
-    </message>
-    <message>
-        <source>播放不了这个音频（阶段 %1）：文件可能已损坏。异常问题请导出诊断日志发给开发者。</source>
-        <translation>Не удалось воспроизвести этот звук (этап %1): возможно, файл поврежден. При неожиданной ошибке экспортируйте журнал диагностики.</translation>
-    </message>
-    <message>
-        <source>播放不了这个视频（阶段 %1）：文件可能已损坏。异常问题请导出诊断日志发给开发者。</source>
-        <translation>Не удалось воспроизвести это видео (этап %1): возможно, файл поврежден. При неожиданной ошибке экспортируйте журнал диагностики.</translation>
-    </message>
-    <message>
-        <source>系统解码器不支持这个文件（%1），或者文件已损坏。</source>
-        <translation>Windows не может декодировать этот файл (%1), или файл поврежден.</translation>
-    </message>
-    <message>
-        <source>播放不了这个音频：这台电脑没有它的解码器，或者文件已损坏</source>
-        <translation>Не удалось воспроизвести этот звук: на этом ПК нет декодера для него, или файл поврежден</translation>
-    </message>
-    <message>
-        <source>播放不了这个视频：这台电脑没有它的解码器，或者文件已损坏</source>
-        <translation>Не удалось воспроизвести это видео: на этом ПК нет декодера для него, или файл поврежден</translation>
-    </message>
-</context>
-<context>
     <name>WebShortcutForm</name>
     <message>
         <source>添加网页搜索</source>
@@ -15035,6 +14579,36 @@
     <message>
         <source>取消</source>
         <translation>Отмена</translation>
+    </message>
+</context>
+<context>
+    <name>WorkShortcuts</name>
+    <message>
+        <source>换一招</source>
+        <translation>Ещё совет</translation>
+    </message>
+</context>
+<context>
+    <name>ws</name>
+    <message>
+        <source>找不到后台读取程序 WinShunExtract.exe（可能被安全软件误删或隔离，或安装包文件不完整）。请先在安全软件隔离区恢复并加入白名单，或重新安装 / 覆盖解压 Win顺</source>
+        <translation>Не найден фоновый модуль чтения WinShunExtract.exe (возможно, он был удалён или помещён в карантин антивирусом, либо установка неполная). Восстановите его в карантине и добавьте в исключения или переустановите / заново распакуйте WinShun</translation>
+    </message>
+    <message>
+        <source>后台读取程序 WinShunExtract.exe 被系统或安全软件拦截（错误 %1）。请将其加入安全软件白名单后重试</source>
+        <translation>Фоновый модуль чтения WinShunExtract.exe заблокирован системой или антивирусом (ошибка %1). Добавьте его в исключения и повторите попытку</translation>
+    </message>
+    <message>
+        <source>后台读取程序 WinShunExtract.exe 缺少运行组件未能启动（错误 0xC0000135）。请重新安装或覆盖解压 Win顺</source>
+        <translation>Фоновый модуль чтения WinShunExtract.exe не запустился из-за отсутствующего компонента (ошибка 0xC0000135). Переустановите или заново распакуйте WinShun</translation>
+    </message>
+    <message>
+        <source>后台读取程序 WinShunExtract.exe 未能启动（%1，错误 %2）。请稍后再试；若仍失败，请到「设置 › 常规 › 诊断日志」导出 WinShun-diagnostics.zip 发给开发者</source>
+        <translation>Фоновый модуль чтения WinShunExtract.exe не запустился (%1, ошибка %2). Попробуйте позже; если проблема сохраняется, экспортируйте WinShun-diagnostics.zip в «Настройки › Основные › Диагностика» и отправьте разработчику</translation>
+    </message>
+    <message>
+        <source>后台读取程序 WinShunExtract.exe 未能启动。请稍后再试；若仍失败，请到「设置 › 常规 › 诊断日志」导出 WinShun-diagnostics.zip 发给开发者</source>
+        <translation>Фоновый модуль чтения WinShunExtract.exe не запустился. Попробуйте позже; если проблема сохраняется, экспортируйте WinShun-diagnostics.zip в «Настройки › Основные › Диагностика» и отправьте разработчику</translation>
     </message>
 </context>
 <context>
@@ -17441,37 +17015,6 @@
     </message>
 </context>
 <context>
-    <name>ws::ContentTableModel</name>
-    <message>
-        <source>%1 · %2 处匹配</source>
-        <translation>%1 · совпадений: %2</translation>
-    </message>
-    <message>
-        <source>%1 · %2 处匹配 · %3 行</source>
-        <translation>%1 · совпадений: %2 · строк: %3</translation>
-    </message>
-    <message>
-        <source>%1 · %2 行</source>
-        <translation>%1 · строк: %2</translation>
-    </message>
-    <message>
-        <source>第 %1 行</source>
-        <translation>Строка %1</translation>
-    </message>
-    <message>
-        <source>%1 · 第 %2 行</source>
-        <translation>%1 · Строка %2</translation>
-    </message>
-    <message>
-        <source>工作表</source>
-        <translation>Лист</translation>
-    </message>
-    <message>
-        <source>行号</source>
-        <translation>Строка</translation>
-    </message>
-</context>
-<context>
     <name>ws::ContentPane</name>
     <message>
         <source>未开启</source>
@@ -17838,6 +17381,37 @@
     <message>
         <source>打印失败，请检查打印机后重试</source>
         <translation>Ошибка печати. Проверьте принтер и попробуйте снова.</translation>
+    </message>
+</context>
+<context>
+    <name>ws::ContentTableModel</name>
+    <message>
+        <source>%1 · %2 处匹配</source>
+        <translation>%1 · совпадений: %2</translation>
+    </message>
+    <message>
+        <source>%1 · %2 处匹配 · %3 行</source>
+        <translation>%1 · совпадений: %2 · строк: %3</translation>
+    </message>
+    <message>
+        <source>%1 · %2 行</source>
+        <translation>%1 · строк: %2</translation>
+    </message>
+    <message>
+        <source>第 %1 行</source>
+        <translation>Строка %1</translation>
+    </message>
+    <message>
+        <source>%1 · 第 %2 行</source>
+        <translation>%1 · Строка %2</translation>
+    </message>
+    <message>
+        <source>工作表</source>
+        <translation>Лист</translation>
+    </message>
+    <message>
+        <source>行号</source>
+        <translation>Строка</translation>
     </message>
 </context>
 <context>
@@ -18673,10 +18247,6 @@
         <translation>Не удалось извлечь изображение из архива: архив мог измениться или повредиться</translation>
     </message>
     <message>
-        <source>这会儿取不出这张图片：读压缩包的后台程序没能启动，稍后再点一次</source>
-        <translation>Сейчас не удаётся извлечь изображение: фоновая программа чтения архивов не запустилась. Попробуйте ещё раз чуть позже</translation>
-    </message>
-    <message>
         <source>标题</source>
         <translation>Название</translation>
     </message>
@@ -18708,13 +18278,9 @@
         <source>压缩包里没有文件</source>
         <translation>В архиве нет файлов</translation>
     </message>
-    <message numerus="yes">
+    <message>
         <source>%n 项</source>
-        <translation>
-            <numerusform>%n элемент</numerusform>
-            <numerusform>%n элемента</numerusform>
-            <numerusform>%n элементов</numerusform>
-        </translation>
+        <translation>%n элемент</translation>
     </message>
     <message>
         <source>解压后 %1</source>
@@ -18740,13 +18306,9 @@
         <source>压缩包不完整或已损坏，下面只是读到的部分</source>
         <translation>Архив неполный или повреждён: ниже только то, что удалось прочитать</translation>
     </message>
-    <message numerus="yes">
+    <message>
         <source>还有 %n 项没有显示</source>
-        <translation>
-            <numerusform>Ещё %n элемент не показан</numerusform>
-            <numerusform>Ещё %n элемента не показано</numerusform>
-            <numerusform>Ещё %n элементов не показано</numerusform>
-        </translation>
+        <translation>Ещё %n элемент не показан</translation>
     </message>
     <message>
         <source>文件内容加了密码，解压时要输入</source>
@@ -18791,30 +18353,6 @@
     <message>
         <source>预览</source>
         <translation>Просмотр</translation>
-    </message>
-    <message>
-        <source>找不到后台读取程序 WinShunExtract.exe（可能被安全软件误删或隔离，或安装包文件不完整）。请先在安全软件隔离区恢复并加入白名单，或重新安装 / 覆盖解压 Win顺</source>
-        <translation>Не найден фоновый модуль чтения WinShunExtract.exe (возможно, он был удалён или помещён в карантин антивирусом, либо установка неполная). Восстановите его в карантине и добавьте в исключения или переустановите / заново распакуйте WinShun</translation>
-    </message>
-    <message>
-        <source>后台读取程序 WinShunExtract.exe 被系统或安全软件拦截（错误 %1）。请将其加入安全软件白名单后重试</source>
-        <translation>Фоновый модуль чтения WinShunExtract.exe заблокирован системой или антивирусом (ошибка %1). Добавьте его в исключения и повторите попытку</translation>
-    </message>
-    <message>
-        <source>后台读取程序 WinShunExtract.exe 缺少运行组件未能启动（错误 0xC0000135）。请重新安装或覆盖解压 Win顺</source>
-        <translation>Фоновый модуль чтения WinShunExtract.exe не запустился из-за отсутствующего компонента (ошибка 0xC0000135). Переустановите или заново распакуйте WinShun</translation>
-    </message>
-    <message>
-        <source>后台读取程序 WinShunExtract.exe 未能启动（%1，错误 %2）。请稍后再试；若仍失败，请到「设置 › 常规 › 诊断日志」导出 WinShun-diagnostics.zip 发给开发者</source>
-        <translation>Фоновый модуль чтения WinShunExtract.exe не запустился (%1, ошибка %2). Попробуйте позже; если проблема сохраняется, экспортируйте WinShun-diagnostics.zip в «Настройки › Основные › Диагностика» и отправьте разработчику</translation>
-    </message>
-    <message>
-        <source>后台读取程序 WinShunExtract.exe 未能启动。请稍后再试；若仍失败，请到「设置 › 常规 › 诊断日志」导出 WinShun-diagnostics.zip 发给开发者</source>
-        <translation>Фоновый модуль чтения WinShunExtract.exe не запустился. Попробуйте позже; если проблема сохраняется, экспортируйте WinShun-diagnostics.zip в «Настройки › Основные › Диагностика» и отправьте разработчику</translation>
-    </message>
-    <message>
-        <source>读取 PDF 的后台程序没能启动，稍后再试；一直这样，请重启 Win顺</source>
-        <translation>Фоновая программа, читающая PDF, не запустилась. Попробуйте чуть позже; если это повторяется, перезапустите WinShun</translation>
     </message>
     <message>
         <source>加了密码，要用 PDF 阅读器打开并输入密码才能看</source>
@@ -19373,10 +18911,6 @@
         <translation>«%1» нет команды для копирования</translation>
     </message>
     <message>
-        <source>搜索应用</source>
-        <translation>Поиск приложений</translation>
-    </message>
-    <message>
         <source>“%1”已停用</source>
         <translation>«%1» отключено</translation>
     </message>
@@ -19870,42 +19404,12 @@
         <translation>%1 файлов</translation>
     </message>
     <message>
-        <source>搜索文件和文件夹</source>
-        <translation>Поиск файлов и папок</translation>
-    </message>
-    <message>
-        <source>搜索 %1 里的文字</source>
-        <translation>Поиск текста в %1</translation>
-    </message>
-    <message>
-        <source>搜索%1中的文字</source>
-        <comment>kinds of file, as 图片</comment>
-        <translation>Поиск текста в %1</translation>
-    </message>
-    <message>
-        <source>在 %1 里搜索%2中的文字</source>
-        <comment>a folder, then kinds of file</comment>
-        <translation>Поиск текста в %2 в папке %1</translation>
-    </message>
-    <message>
         <source>只搜%1中的文字，点一下取消</source>
         <translation>Ищется только %1; нажмите, чтобы убрать</translation>
     </message>
     <message>
-        <source>搜索 %1 等文件中的文字</source>
-        <translation>Поиск текста в файлах %1…</translation>
-    </message>
-    <message>
-        <source>搜索 %1 文件中的文字</source>
-        <translation>Поиск текста в %1 файлах</translation>
-    </message>
-    <message>
         <source>搜点什么...</source>
         <translation>Поиск…</translation>
-    </message>
-    <message>
-        <source>搜索应用、文件和文件内容</source>
-        <translation>Поиск приложений, файлов и текста</translation>
     </message>
     <message>
         <source>正在加载索引…</source>
@@ -19954,14 +19458,6 @@
     <message>
         <source>文档和 %1 等文件</source>
         <translation>документы, файлы %1 и другое</translation>
-    </message>
-    <message>
-        <source>搜索文件夹</source>
-        <translation>Поиск папок</translation>
-    </message>
-    <message>
-        <source>搜索 Word、Excel、PDF 和 %1 等文件中的文字</source>
-        <translation>Поиск текста в Word, Excel, PDF и файлах %1 и другое</translation>
     </message>
     <message>
         <source> · 正在读 %1</source>
@@ -20456,10 +19952,6 @@
         <translation>Открыть папку</translation>
     </message>
     <message>
-        <source>搜索应用和文件</source>
-        <translation>Поиск приложений и файлов</translation>
-    </message>
-    <message>
         <source>已钉住</source>
         <translation>Закреплено</translation>
     </message>
@@ -20814,11 +20306,6 @@
     <message>
         <source>编辑网页搜索…</source>
         <translation>Редактировать поиски в вебе…</translation>
-    </message>
-    <message>
-        <source>搜索%1</source>
-        <comment>a kind of file, as 图片</comment>
-        <translation>Поиск: %1</translation>
     </message>
     <message>
         <source>编辑</source>
@@ -22130,6 +21617,13 @@
     </message>
 </context>
 <context>
+    <name>ws::QuickLook</name>
+    <message>
+        <source>“%1”不是电脑上的文件，没法预览</source>
+        <translation>«%1» — не файл на этом ПК, поэтому его нельзя предварительно просмотреть</translation>
+    </message>
+</context>
+<context>
     <name>ws::ResultModel</name>
     <message>
         <source>永久删除回收站里的东西 · Windows 会先问一次</source>
@@ -22395,10 +21889,6 @@
         <translation>Запущено</translation>
     </message>
     <message>
-        <source>已打开</source>
-        <translation>Открыто</translation>
-    </message>
-    <message>
         <source>快捷键 · %1</source>
         <translation>Горячая клавиша · %1</translation>
     </message>
@@ -22413,33 +21903,6 @@
     <message>
         <source>网址 · %1</source>
         <translation>Веб-адрес · %1</translation>
-    </message>
-</context>
-<context>
-    <name>ws::SettingsSync</name>
-    <message>
-        <source>打不开 %1</source>
-        <translation>Не удается открыть %1</translation>
-    </message>
-    <message>
-        <source>写不进 %1</source>
-        <translation>Не удалось записать %1</translation>
-    </message>
-    <message>
-        <source>收藏或同步记录正被别的程序占用，稍后会自动再试</source>
-        <translation>Избранное или записи синхронизации заняты другой программой; скоро будет повторная попытка</translation>
-    </message>
-    <message>
-        <source>收藏是更新版本的 Win顺 存的，这台电脑更新后才能同步</source>
-        <translation>Избранное сохранено в более новой версии WinShun; обновите компьютер для синхронизации</translation>
-    </message>
-    <message>
-        <source>设置文件读不出来</source>
-        <translation>Файл настроек не может быть прочитан</translation>
-    </message>
-    <message>
-        <source>云备份插件还不支持同步，请到插件库把它更新到 1.3.0 或更新版</source>
-        <translation>Плагин облачного резервного копирования еще не поддерживает синхронизацию; обновите его до версии 1.3.0 или новее в библиотеке плагинов</translation>
     </message>
 </context>
 <context>
@@ -23669,6 +23132,33 @@
     </message>
 </context>
 <context>
+    <name>ws::SettingsSync</name>
+    <message>
+        <source>打不开 %1</source>
+        <translation>Не удается открыть %1</translation>
+    </message>
+    <message>
+        <source>写不进 %1</source>
+        <translation>Не удалось записать %1</translation>
+    </message>
+    <message>
+        <source>收藏或同步记录正被别的程序占用，稍后会自动再试</source>
+        <translation>Избранное или записи синхронизации заняты другой программой; скоро будет повторная попытка</translation>
+    </message>
+    <message>
+        <source>收藏是更新版本的 Win顺 存的，这台电脑更新后才能同步</source>
+        <translation>Избранное сохранено в более новой версии WinShun; обновите компьютер для синхронизации</translation>
+    </message>
+    <message>
+        <source>设置文件读不出来</source>
+        <translation>Файл настроек не может быть прочитан</translation>
+    </message>
+    <message>
+        <source>云备份插件还不支持同步，请到插件库把它更新到 1.3.0 或更新版</source>
+        <translation>Плагин облачного резервного копирования еще не поддерживает синхронизацию; обновите его до версии 1.3.0 или новее в библиотеке плагинов</translation>
+    </message>
+</context>
+<context>
     <name>ws::SwitchAudio</name>
     <message>
         <source>没有声音输出设备</source>
@@ -24069,6 +23559,53 @@
     </message>
 </context>
 <context>
+    <name>ws::VideoView</name>
+    <message>
+        <source>系统解码器不支持这个视频（%1）。在「设置 › 插件 › 插件库」安装「媒体预览增强」插件即可预览。</source>
+        <translation>Windows не может декодировать это видео (%1). Установите плагин «Улучшенный предпросмотр медиа» в разделе Настройки › Плагины › Библиотека.</translation>
+    </message>
+    <message>
+        <source>系统解码器不支持这个音频（%1）。在「设置 › 插件 › 插件库」安装「媒体预览增强」插件即可预览。</source>
+        <translation>Windows не может декодировать этот звук (%1). Установите плагин «Улучшенный предпросмотр медиа» в разделе Настройки › Плагины › Библиотека.</translation>
+    </message>
+    <message>
+        <source>系统播不了这个音频：这台电脑缺少对应解码器，或文件已损坏。可安装「媒体预览增强」插件重试。</source>
+        <translation>Windows не удалось воспроизвести этот звук: на ПК нет нужного декодера или файл поврежден. Попробуйте установить плагин «Улучшенный предпросмотр медиа».</translation>
+    </message>
+    <message>
+        <source>系统播不了这个视频：这台电脑缺少对应解码器（如 HEVC / 10-bit 4:2:2 / 相机原片），或文件已损坏。可安装「媒体预览增强」插件重试。</source>
+        <translation>Windows не удалось воспроизвести это видео: нет нужного декодера (например, HEVC, 10-bit 4:2:2 или видео с камеры) либо файл поврежден. Попробуйте установить плагин «Улучшенный предпросмотр медиа».</translation>
+    </message>
+    <message>
+        <source>媒体预览增强插件没能启动（%1），请重新安装该插件；若仍失败，请到「设置 › 常规 › 诊断日志」导出 WinShun-diagnostics.zip 发给开发者。</source>
+        <translation>Не удалось запустить плагин предпросмотра медиа (%1). Переустановите плагин; если ошибка сохраняется, экспортируйте WinShun-diagnostics.zip из Настройки › Общие › Журнал диагностики.</translation>
+    </message>
+    <message>
+        <source>播放不了这个文件（%1，阶段 %2）：文件可能已损坏或编码不受支持。异常问题请导出诊断日志发给开发者。</source>
+        <translation>Не удалось воспроизвести файл (%1, этап %2): возможно, он поврежден или кодек не поддерживается. При неожиданной ошибке экспортируйте журнал диагностики.</translation>
+    </message>
+    <message>
+        <source>播放不了这个音频（阶段 %1）：文件可能已损坏。异常问题请导出诊断日志发给开发者。</source>
+        <translation>Не удалось воспроизвести этот звук (этап %1): возможно, файл поврежден. При неожиданной ошибке экспортируйте журнал диагностики.</translation>
+    </message>
+    <message>
+        <source>播放不了这个视频（阶段 %1）：文件可能已损坏。异常问题请导出诊断日志发给开发者。</source>
+        <translation>Не удалось воспроизвести это видео (этап %1): возможно, файл поврежден. При неожиданной ошибке экспортируйте журнал диагностики.</translation>
+    </message>
+    <message>
+        <source>系统解码器不支持这个文件（%1），或者文件已损坏。</source>
+        <translation>Windows не может декодировать этот файл (%1), или файл поврежден.</translation>
+    </message>
+    <message>
+        <source>播放不了这个音频：这台电脑没有它的解码器，或者文件已损坏</source>
+        <translation>Не удалось воспроизвести этот звук: на этом ПК нет декодера для него, или файл поврежден</translation>
+    </message>
+    <message>
+        <source>播放不了这个视频：这台电脑没有它的解码器，或者文件已损坏</source>
+        <translation>Не удалось воспроизвести это видео: на этом ПК нет декодера для него, или файл поврежден</translation>
+    </message>
+</context>
+<context>
     <name>ws::backupfiles</name>
     <message>
         <source>这是剪贴板历史的备份，不是设置的；请到 设置 › 剪贴板 里还原</source>
@@ -24363,50 +23900,6 @@
     <message>
         <source>执行电源操作时出错</source>
         <translation>Не удалось выполнить действие по питанию</translation>
-    </message>
-</context>
-<context>
-    <name>ws::QuickLook</name>
-    <message>
-        <source>“%1”不是电脑上的文件，没法预览</source>
-        <translation>«%1» — не файл на этом ПК, поэтому его нельзя предварительно просмотреть</translation>
-    </message>
-</context>
-<context>
-    <name>RowHotkeyBox</name>
-    <message>
-        <source>按新的组合键，退格键去掉</source>
-        <translation>Новое сочетание; Backspace — убрать</translation>
-    </message>
-    <message>
-        <source>请按下组合键…</source>
-        <translation>Нажмите комбинацию клавиш…</translation>
-    </message>
-</context>
-<context>
-    <name>WorkShortcuts</name>
-    <message>
-        <source>换一招</source>
-        <translation>Ещё совет</translation>
-    </message>
-</context>
-<context>
-    <name>SeasonalPrompt</name>
-    <message>
-        <source>圣诞快乐！是否切换到完整的圣诞暖冬主题？</source>
-        <translation>С Рождеством! Переключить на полную тёплую рождественскую тему?</translation>
-    </message>
-    <message>
-        <source>新春快乐！是否切换到完整的春节瑞金主题？</source>
-        <translation>С Праздником весны! Переключить на полную тёплую новогоднюю тему?</translation>
-    </message>
-    <message>
-        <source>切换主题</source>
-        <translation>Переключить</translation>
-    </message>
-    <message>
-        <source>暂不</source>
-        <translation>Позже</translation>
     </message>
 </context>
 <context>

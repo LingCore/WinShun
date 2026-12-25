@@ -19,7 +19,7 @@ SettingsSection {
         title: qsTr("不让 AI 看到的文件夹")
         keywords: qsTr("排除;隐私;隐藏;黑名单;exclude;AI").split(";")
         values: privacySection.editor.mcpExcludedPaths
-        description: qsTr("这些文件夹里的东西不出现在 AI 的搜索结果里，也不能打开；“搜索范围”里不搜索的文件夹 AI 本来就看不到")
+        tip: qsTr("这些文件夹里的东西不出现在 AI 的搜索结果里，也不能打开；“搜索范围”里不搜索的文件夹 AI 本来就看不到")
         shown: privacySection.editor.mcp
 
         FlatButton {

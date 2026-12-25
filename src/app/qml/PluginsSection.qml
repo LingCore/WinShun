@@ -772,8 +772,8 @@ SettingsSection {
         title: qsTr("同时常驻的插件")
         keywords: qsTr("常驻;退出;上限;个数;内存;LRU;resident;limit").split(";")
         description: pluginsSection.plugins.residentLimit > 0
-                     ? qsTr("常驻插件超过 %1 个时，最久没用的先退出，再用到时自动重新启动").arg(pluginsSection.plugins.residentLimit)
-                     : qsTr("常驻插件都留着不退出；每个都占内存，开得多就多")
+                     ? qsTr("超出上限时最久未用的先退出，再用时自动重启")
+                     : qsTr("全部保持常驻，开启越多占内存越多")
 
         ScopeTabs {
             objectName: "residentLimitChoice"
@@ -788,7 +788,7 @@ SettingsSection {
         shown: !pluginsSection.detailOpen
         title: qsTr("开发者模式")
         keywords: qsTr("开发;调试;日志;协议;模板;developer;debug;log").split(";")
-        description: qsTr("记下每一条发给插件和插件回来的消息，改了脚本自动重新加载；打开后多一个“开发者”标签")
+        description: qsTr("记录插件通信消息并自动重载脚本，显示“开发者”标签")
         unlocks: [...pluginsSection.lockedElsewhere]
 
         ToggleSwitch {

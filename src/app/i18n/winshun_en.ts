@@ -107,6 +107,10 @@
         <translation>screenshot;screen;capture;AI</translation>
     </message>
     <message>
+        <source>每次截屏前都会弹窗确认</source>
+        <translation>Always asks for confirmation before capturing</translation>
+    </message>
+    <message>
         <source>AI 每次要截屏，屏幕上都会弹出确认，写明是谁、截哪块屏幕；你点“允许”才截，拒绝或 30 秒不理就不截。截下的图不进剪贴板历史</source>
         <translation>Every time AI wants a screenshot, a confirmation appears on the screen saying who asks and for which monitor; it is taken only when you click Allow, never when you refuse or leave it for 30 seconds. The picture does not go into the clipboard history</translation>
     </message>
@@ -119,16 +123,20 @@
         <translation>settings;configure;change;set up for me;AI</translation>
     </message>
     <message>
-        <source>AI 改完会在屏幕右下角告诉你，几秒内能撤销。涉及安全的几项（开机自启、索引方式、网站搜索）仍会先问你</source>
-        <translation>After each change AI tells you at the bottom right of the screen, and you can undo it for a few seconds. The security-related ones (start with Windows, index access, web shortcuts) still ask you first</translation>
+        <source>改完后在右下角通知并可撤销，敏感项仍先确认</source>
+        <translation>Notifies in the bottom-right with undo; security settings still ask first</translation>
     </message>
     <message>
-        <source>AI 看不到也改不了 Win顺 的设置，只能带你打开设置页</source>
-        <translation>AI can neither see nor change WinShun&apos;s settings; it can only open the settings page for you</translation>
+        <source>不可读取或修改，只能带你打开设置页</source>
+        <translation>Cannot view or change settings; can only open the settings page</translation>
     </message>
     <message>
-        <source>AI 可以帮你开关功能、调整参数。每次修改前都会弹出确认，写明改什么、为什么；涉及安全的几项总会先问你</source>
-        <translation>AI can switch features on and off and adjust values for you. Every change asks you first, saying what changes and why; the security-related ones always ask</translation>
+        <source>每次修改前弹窗确认，说明改什么和原因</source>
+        <translation>Asks before each change, showing what changes and why</translation>
+    </message>
+    <message>
+        <source>开机自启、索引方式、网站搜索等涉及安全的设置，无论选哪项都会先弹窗确认</source>
+        <translation>Security-related settings (start with Windows, index access, web search) always ask for confirmation</translation>
     </message>
     <message>
         <source>每次先问我</source>
@@ -163,32 +171,16 @@
         <translation>plugin;action;run;AI</translation>
     </message>
     <message>
+        <source>如结束进程、打开、复制等有副作用的操作</source>
+        <translation>Actions with side effects such as ending processes, opening, or copying</translation>
+    </message>
+    <message>
         <source>再多一个工具（plugin_插件_命令_run）做 Enter 做的事：结束进程、打开、复制这类会改动东西的操作；AI 客户端每次会先问你</source>
         <translation>One more tool (plugin_&lt;plugin&gt;_&lt;command&gt;_run) does what Enter does: ending a process, opening, copying and other things that change something; the AI client asks you first each time</translation>
     </message>
     <message>
         <source>MCP 与命令行访问权限</source>
         <translation>MCP and command-line permissions</translation>
-    </message>
-    <message>
-        <source>允许 AI 用默认程序打开文件、在文件管理器中定位显示</source>
-        <translation>Allow AI to open files with default apps and reveal them in the file manager</translation>
-    </message>
-    <message>
-        <source>允许 AI 读取复制过的文本、链接与文件路径历史</source>
-        <translation>Allow AI to read the history of copied text, links, and file paths</translation>
-    </message>
-    <message>
-        <source>允许 AI 请求截取指定屏幕区域并返回图像</source>
-        <translation>Allow AI to request captures of specific screen areas and return images</translation>
-    </message>
-    <message>
-        <source>将支持 AI 的插件命令作为只读工具开放给 AI 查询</source>
-        <translation>Expose AI-enabled plugin commands as read-only tools for AI queries</translation>
-    </message>
-    <message>
-        <source>允许 AI 执行结束进程、复制等具有实际副作用的插件动作</source>
-        <translation>Allow AI to run plugin actions with side effects, such as ending processes or copying</translation>
     </message>
     <message>
         <source>Claude、Cursor、VS Code 等 AI 助手通过 MCP（Model Context Protocol）连接 Win顺，能搜文件名、文件里的文字和最近改过的文件：和你在搜索框里一样快，拼音也行。能运行命令的 AI 助手和你自己也可以在终端里用命令行 ws。</source>
@@ -967,14 +959,6 @@
         <translation>Full holiday theme</translation>
     </message>
     <message>
-        <source>圣诞节</source>
-        <translation>Christmas</translation>
-    </message>
-    <message>
-        <source>春节</source>
-        <translation>Spring Festival</translation>
-    </message>
-    <message>
         <source>精修原生</source>
         <translation>Refined native</translation>
     </message>
@@ -1317,6 +1301,26 @@
     <message>
         <source>钉住搜索框</source>
         <translation>Pin the search box</translation>
+    </message>
+    <message>
+        <source>默认打开形态</source>
+        <translation>Default open mode</translation>
+    </message>
+    <message>
+        <source>小搜索框</source>
+        <translation>Compact box</translation>
+    </message>
+    <message>
+        <source>搜索面板</source>
+        <translation>Search panel</translation>
+    </message>
+    <message>
+        <source>全屏面板</source>
+        <translation>Full-screen panel</translation>
+    </message>
+    <message>
+        <source>内容与文件夹搜索自动展开面板</source>
+        <translation>Auto-expand panel for content and folder search</translation>
     </message>
     <message>
         <source>打开后收起</source>
@@ -2885,6 +2889,84 @@
     </message>
 </context>
 <context>
+    <name>ContentTableView</name>
+    <message>
+        <source>复制单元格</source>
+        <translation>Copy cell</translation>
+    </message>
+    <message>
+        <source>复制整行（TSV）</source>
+        <translation>Copy row (TSV)</translation>
+    </message>
+    <message>
+        <source>复制整行（含表头）</source>
+        <translation>Copy row (with header)</translation>
+    </message>
+    <message>
+        <source>复制 %1 列全部值</source>
+        <translation>Copy all values in column %1</translation>
+    </message>
+    <message>
+        <source>恢复自动识别表头</source>
+        <translation>Restore automatic header detection</translation>
+    </message>
+    <message>
+        <source>将第 %1 行设为表头行</source>
+        <translation>Use row %1 as header row</translation>
+    </message>
+    <message>
+        <source>打开文件</source>
+        <translation>Open file</translation>
+    </message>
+    <message>
+        <source>自适应本列宽度</source>
+        <translation>Auto-fit column width</translation>
+    </message>
+    <message>
+        <source>隐藏表头行</source>
+        <translation>Hide header row</translation>
+    </message>
+    <message>
+        <source>已手动固定第 %1 行为表头（右键菜单可恢复自动识别）</source>
+        <translation>Row %1 is pinned as the header (right-click to restore auto-detection)</translation>
+    </message>
+    <message>
+        <source>已自动识别第 %1 行为表头（在任意数据行右键可重新指定）</source>
+        <translation>Auto-detected row %1 as header (right-click any row to change)</translation>
+    </message>
+    <message>
+        <source>行号列（在任意数据行右键可将其设为表头行）</source>
+        <translation>Row numbers (right-click any row to set as header)</translation>
+    </message>
+    <message>
+        <source>表格全文预览</source>
+        <translation>Full table preview</translation>
+    </message>
+    <message>
+        <source>表格匹配结果</source>
+        <translation>Matching table rows</translation>
+    </message>
+    <message>
+        <source>没有可显示的内容，请检查筛选条件或读取提示</source>
+        <translation>Nothing to display. Check the filter or reading status.</translation>
+    </message>
+    <message>
+        <source>选择左侧文件查看详情</source>
+        <translation>Select a file to view its details</translation>
+    </message>
+</context>
+<context>
+    <name>CopyLinkButton</name>
+    <message>
+        <source>复制下载地址</source>
+        <translation>Copy download address</translation>
+    </message>
+    <message>
+        <source>已复制</source>
+        <translation>Copied</translation>
+    </message>
+</context>
+<context>
     <name>DialogBarRow</name>
     <message>
         <source>%1 是你给 Win顺 设的快捷键，在这里按也是那个快捷键。可在设置的“结果列表”里改用 %2</source>
@@ -3304,7 +3386,7 @@
     </message>
     <message>
         <source>不填就用程序自己所在的文件夹；路径不用加引号</source>
-        <translation>Leave blank to use the program's own folder. Do not quote the path.</translation>
+        <translation>Leave blank to use the program&apos;s own folder. Do not quote the path.</translation>
     </message>
     <message>
         <source>显示在文件和文件夹的右键菜单里</source>
@@ -3480,10 +3562,6 @@
         <translation>Pie for the selected files</translation>
     </message>
     <message>
-        <source>什么都不输入时，收藏排在最前（可切换为图标平铺）；只输入关键词再按 Enter 就打开。支持应用、文件、文件夹、网址、命令、系统位置和单层分组。</source>
-        <translation>With nothing typed, favorites are listed first (or shown as icon tiles); type just a keyword and press Enter to open one. Apps, files, folders, web addresses, commands, system locations and one level of groups.</translation>
-    </message>
-    <message>
         <source>在文件上按住左键（不用拖动），再按数字 1 左边那个键（一般是 `，中文输入法下是 ·），或点一下鼠标中键。朝文件夹的方向拖，松开就放进去：同一个盘里移动，到别的盘复制，按住 Ctrl 复制、按住 Shift 移动。拖到“收藏”上，就把它们加进收藏（都已收藏时是取消收藏）</source>
         <translation>Hold the left button on files (no need to drag), then press the key left of 1 (usually `), or click the middle button. Drag toward a folder and let go to drop the files there: within a drive they move, to another drive they are copied; hold Ctrl to copy, Shift to move. Drop them on Favorite to add them to your favorites (Unfavorite when they all are already)</translation>
     </message>
@@ -3570,6 +3648,18 @@
     <message>
         <source>进入文件夹</source>
         <translation>open folder</translation>
+    </message>
+    <message>
+        <source>支持拖入文件、文件夹和浏览器链接。</source>
+        <translation>Drag files, folders, or browser links here to add.</translation>
+    </message>
+    <message>
+        <source>支持拖入文件和文件夹；管理员模式下请用“添加网址”粘贴链接。</source>
+        <translation>Drag files or folders here; when running as administrator, use “Add web address” for links.</translation>
+    </message>
+    <message>
+        <source>文件夹收藏每 8 个一页（现有 %1 个），按 Tab 翻页</source>
+        <translation>8 favorite folders per page (%1 total); press Tab to turn pages</translation>
     </message>
     <message>
         <source>切换范围</source>
@@ -3803,14 +3893,6 @@
         <translation>No favorites in “%1” yet. Items added or dropped here join this group automatically, or edit existing favorites under All to assign them.</translation>
     </message>
     <message>
-        <source>文件、文件夹和浏览器里的链接都可以拖到这里。</source>
-        <translation> Files, folders and links from your browser can be dragged here.</translation>
-    </message>
-    <message>
-        <source>文件和文件夹可以拖到这里；Win顺 以管理员身份运行时，Windows 不让浏览器里的链接拖进来，用“添加网址”粘贴。</source>
-        <translation> Files and folders can be dragged here. While Win顺 runs as administrator, Windows does not let links be dragged in from a browser: paste them with “Add web address”.</translation>
-    </message>
-    <message>
         <source>添加网址</source>
         <translation>Add web address</translation>
     </message>
@@ -3880,6 +3962,14 @@
     <message>
         <source>类型名称</source>
         <translation>Type name</translation>
+    </message>
+    <message>
+        <source>例如输入 doc 加空格自动变成“doc: ”</source>
+        <translation>For example, typing doc + Space becomes “doc: ”</translation>
+    </message>
+    <message>
+        <source>搜索框里先打类型或快捷筛选的搜索前缀，再按空格，就自动补上冒号开始筛选；不想筛选时再按一次空格，变回普通的字</source>
+        <translation>Type a file-type or quick-filter prefix then press Space to add a colon and filter; press Space again to keep it as ordinary text</translation>
     </message>
     <message>
         <source>%1的扩展名</source>
@@ -3952,10 +4042,6 @@
     <message>
         <source>空格;冒号;补全;前缀;关键字;Listary;space;colon;prefix;keyword</source>
         <translation>space;colon;complete;prefix;keyword;Listary</translation>
-    </message>
-    <message>
-        <source>搜索框里先打类型或快捷筛选的搜索前缀，再按空格，就自动补上冒号开始筛选，例如 doc 加空格变成“doc: ”；不想筛选时再按一次空格，变回普通的字</source>
-        <translation>In the search box, type the search prefix of a file type or a quick filter and then a space: the colon is added and the filter applies, as doc and a space become “doc: ”. Press space once more to keep it an ordinary word</translation>
     </message>
 </context>
 <context>
@@ -4135,17 +4221,6 @@
     <message>
         <source>确认清除</source>
         <translation>Clear</translation>
-    </message>
-</context>
-<context>
-    <name>CopyLinkButton</name>
-    <message>
-        <source>复制下载地址</source>
-        <translation>Copy download address</translation>
-    </message>
-    <message>
-        <source>已复制</source>
-        <translation>Copied</translation>
     </message>
 </context>
 <context>
@@ -4847,6 +4922,17 @@
     <message>
         <source>按 Ctrl+Tab 换个类型，Tab 切换范围</source>
         <translation>Press Ctrl+Tab for another type, Tab to switch scope</translation>
+    </message>
+</context>
+<context>
+    <name>MarkdownOutlineButton</name>
+    <message>
+        <source>隐藏目录</source>
+        <translation>Hide outline</translation>
+    </message>
+    <message>
+        <source>显示目录</source>
+        <translation>Show outline</translation>
     </message>
 </context>
 <context>
@@ -5574,10 +5660,6 @@
         <translation>Type a name or pinyin, or add filters</translation>
     </message>
     <message>
-        <source>内容详情宽度，左右方向键调整</source>
-        <translation>Content details width; use Left and Right to adjust</translation>
-    </message>
-    <message>
         <source>命中文件 (%1)</source>
         <translation>Matching files (%1)</translation>
     </message>
@@ -5588,73 +5670,6 @@
     <message>
         <source>内容详情高度，上下方向键调整</source>
         <translation>Content details height; use Up and Down to adjust</translation>
-    </message>
-</context>
-<context>
-    <name>ContentTableView</name>
-    <message>
-        <source>复制单元格</source>
-        <translation>Copy cell</translation>
-    </message>
-    <message>
-        <source>复制整行（TSV）</source>
-        <translation>Copy row (TSV)</translation>
-    </message>
-    <message>
-        <source>复制整行（含表头）</source>
-        <translation>Copy row (with header)</translation>
-    </message>
-    <message>
-        <source>复制 %1 列全部值</source>
-        <translation>Copy all values in column %1</translation>
-    </message>
-    <message>
-        <source>恢复自动识别表头</source>
-        <translation>Restore automatic header detection</translation>
-    </message>
-    <message>
-        <source>将第 %1 行设为表头行</source>
-        <translation>Use row %1 as header row</translation>
-    </message>
-    <message>
-        <source>打开文件</source>
-        <translation>Open file</translation>
-    </message>
-    <message>
-        <source>自适应本列宽度</source>
-        <translation>Auto-fit column width</translation>
-    </message>
-    <message>
-        <source>隐藏表头行</source>
-        <translation>Hide header row</translation>
-    </message>
-    <message>
-        <source>已手动固定第 %1 行为表头（右键菜单可恢复自动识别）</source>
-        <translation>Row %1 is pinned as the header (right-click to restore auto-detection)</translation>
-    </message>
-    <message>
-        <source>已自动识别第 %1 行为表头（在任意数据行右键可重新指定）</source>
-        <translation>Auto-detected row %1 as header (right-click any row to change)</translation>
-    </message>
-    <message>
-        <source>行号列（在任意数据行右键可将其设为表头行）</source>
-        <translation>Row numbers (right-click any row to set as header)</translation>
-    </message>
-    <message>
-        <source>表格全文预览</source>
-        <translation>Full table preview</translation>
-    </message>
-    <message>
-        <source>表格匹配结果</source>
-        <translation>Matching table rows</translation>
-    </message>
-    <message>
-        <source>没有可显示的内容，请检查筛选条件或读取提示</source>
-        <translation>Nothing to display. Check the filter or reading status.</translation>
-    </message>
-    <message>
-        <source>选择左侧文件查看详情</source>
-        <translation>Select a file to view its details</translation>
     </message>
 </context>
 <context>
@@ -5681,10 +5696,6 @@
     <message>
         <source>把剪贴板里的文字或图片直接存成文件，不用先新建一个文本文档再粘贴</source>
         <translation>Saves the words or the picture on the clipboard straight as a file, with no text document to make first</translation>
-    </message>
-    <message>
-        <source>关着</source>
-        <translation>Off</translation>
     </message>
     <message>
         <source>开着：在资源管理器或桌面按 Ctrl+V，或右键空白处选“粘贴为文件”</source>
@@ -5759,17 +5770,6 @@
     <message>
         <source>按原样显示</source>
         <translation>Show the pages</translation>
-    </message>
-</context>
-<context>
-    <name>MarkdownOutlineButton</name>
-    <message>
-        <source>隐藏目录</source>
-        <translation>Hide outline</translation>
-    </message>
-    <message>
-        <source>显示目录</source>
-        <translation>Show outline</translation>
     </message>
 </context>
 <context>
@@ -6750,6 +6750,10 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
         <translation>network;share;NAS;sign in;token;plugin</translation>
     </message>
     <message>
+        <source>粘贴为文件;PasteEx;Paste As File;剪贴板;新建文本文档;保存图片;另存为文件;txt;png;Ctrl+V;右键菜单</source>
+        <translation>paste as file;PasteEx;clipboard;new text document;save picture;save as file;txt;png;Ctrl+V;right-click menu</translation>
+    </message>
+    <message>
         <source>文件夹菜单</source>
         <translation>Folder menu</translation>
     </message>
@@ -6784,6 +6788,10 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
     <message>
         <source>在 Arke 文件列表中输入字母或数字，搜索当前分栏的文件夹</source>
         <translation>Type letters or digits in an Arke file list to search the active pane’s folder.</translation>
+    </message>
+    <message>
+        <source>记录插件通信消息并自动重载脚本，显示“开发者”标签</source>
+        <translation>Logs plugin messages, reloads edited scripts automatically, and shows the Developer tab</translation>
     </message>
     <message>
         <source>OneCommander 里打字搜索</source>
@@ -6861,16 +6869,20 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
         <translation>Archive (.zip / .wsplugin)</translation>
     </message>
     <message>
+        <source>超出上限时最久未用的先退出，再用时自动重启</source>
+        <translation>Least-recently used plugins exit over the limit and restart when needed</translation>
+    </message>
+    <message>
+        <source>全部保持常驻，开启越多占内存越多</source>
+        <translation>Keep all resident plugins running; more enabled plugins use more memory</translation>
+    </message>
+    <message>
         <source>开发者模式</source>
         <translation>Developer mode</translation>
     </message>
     <message>
         <source>开发;调试;日志;协议;模板;developer;debug;log</source>
         <translation>developer;debug;log;protocol;template</translation>
-    </message>
-    <message>
-        <source>记下每一条发给插件和插件回来的消息，改了脚本自动重新加载；打开后多一个“开发者”标签</source>
-        <translation>Records every message to and from the plugins and reloads scripts when they change; adds a “Developer” tab</translation>
     </message>
     <message>
         <source>筛选：名称、关键字、说明</source>
@@ -6959,14 +6971,6 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
     <message>
         <source>常驻;退出;上限;个数;内存;LRU;resident;limit</source>
         <translation>resident;exit;limit;count;memory;LRU</translation>
-    </message>
-    <message>
-        <source>常驻插件超过 %1 个时，最久没用的先退出，再用到时自动重新启动</source>
-        <translation>Past %1 resident plugins the longest unused one exits; it starts again when used</translation>
-    </message>
-    <message>
-        <source>常驻插件都留着不退出；每个都占内存，开得多就多</source>
-        <translation>Resident plugins all stay; each takes memory, the more the more</translation>
     </message>
     <message>
         <source>4 个</source>
@@ -7129,13 +7133,6 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
     <message>
         <source>固定在旁边，切到别的窗口也不关</source>
         <translation>Pin beside the folder; stays open over other windows</translation>
-    </message>
-</context>
-<context>
-    <name>QCoreApplication::App</name>
-    <message>
-        <source>网络连接失败</source>
-        <translation>Could not connect to the network</translation>
     </message>
 </context>
 <context>
@@ -7491,17 +7488,6 @@ Send suggestions and problems on our website</translation>
     </message>
 </context>
 <context>
-    <name>RowEnd</name>
-    <message>
-        <source>向右查看更多</source>
-        <translation>More to the right</translation>
-    </message>
-    <message>
-        <source>向左查看更多</source>
-        <translation>More to the left</translation>
-    </message>
-</context>
-<context>
     <name>RowActionsEditor</name>
     <message>
         <source>管理员运行</source>
@@ -7586,6 +7572,28 @@ Send suggestions and problems on our website</translation>
     <message>
         <source>没有显示的，点一下加到最后</source>
         <translation>Not shown: click to add at the end</translation>
+    </message>
+</context>
+<context>
+    <name>RowEnd</name>
+    <message>
+        <source>向右查看更多</source>
+        <translation>More to the right</translation>
+    </message>
+    <message>
+        <source>向左查看更多</source>
+        <translation>More to the left</translation>
+    </message>
+</context>
+<context>
+    <name>RowHotkeyBox</name>
+    <message>
+        <source>按新的组合键，退格键去掉</source>
+        <translation>Press new keys; Backspace removes</translation>
+    </message>
+    <message>
+        <source>请按下组合键…</source>
+        <translation>Press a key combination…</translation>
     </message>
 </context>
 <context>
@@ -7957,6 +7965,25 @@ Double-click grip: expand/collapse search panel</translation>
     </message>
 </context>
 <context>
+    <name>SeasonalPrompt</name>
+    <message>
+        <source>圣诞快乐！是否切换到完整的圣诞暖冬主题？</source>
+        <translation>Merry Christmas! Switch to the full warm Christmas theme?</translation>
+    </message>
+    <message>
+        <source>新春快乐！是否切换到完整的春节瑞金主题？</source>
+        <translation>Happy Spring Festival! Switch to the full warm Spring Festival theme?</translation>
+    </message>
+    <message>
+        <source>切换主题</source>
+        <translation>Switch theme</translation>
+    </message>
+    <message>
+        <source>暂不</source>
+        <translation>Not now</translation>
+    </message>
+</context>
+<context>
     <name>SettingRow</name>
     <message>
         <source>打开后可以设置：%1</source>
@@ -8102,14 +8129,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Show row buttons</translation>
     </message>
     <message>
-        <source>鼠标停在一条记录上时弹出预览。关掉后仍可用中键或快捷键打开侧边预览</source>
-        <translation>Hover over an entry for a preview. You can still open the side preview with a middle click or a shortcut.</translation>
-    </message>
-    <message>
-        <source>在选中或指向的记录上显示操作按钮。关掉后仍可用右键菜单和快捷键</source>
-        <translation>Show buttons on the selected entry and the one under the pointer. The context menu and shortcuts still work.</translation>
-    </message>
-    <message>
         <source>空格</source>
         <translation>Space</translation>
     </message>
@@ -8126,16 +8145,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>File types not previewed</translation>
     </message>
     <message>
-        <source>关掉后，选中文件夹按空格不弹预览</source>
-        <translation>Off: Space on a selected folder opens no preview</translation>
-    </message>
-    <message>
         <source>只管按空格打开：预览已经开着时，方向键换到文件夹上照样显示</source>
         <translation>Only affects opening with Space: an open preview still shows the folders you move to with the arrows</translation>
-    </message>
-    <message>
-        <source>这些扩展名的文件按空格不弹预览，例如 exe、lnk</source>
-        <translation>Space opens no preview for files with these extensions, such as exe or lnk</translation>
     </message>
     <message>
         <source>只管按空格打开：预览已经开着时，方向键换到这些文件上照样显示</source>
@@ -8156,10 +8167,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>空格;预览;快速预览;预览窗格;固定;看一眼;资源管理器;桌面;对话框;打开;另存为;Directory Opus;DOpus;QuickLook;Seer;Quick Look;preview;space;peek;dialog</source>
         <translation>space;preview;preview pane;pin;quick look;peek;QuickLook;Seer;explorer;desktop;dialog;open;save;Directory Opus;DOpus</translation>
-    </message>
-    <message>
-        <source>在资源管理器、Directory Opus、桌面或打开/另存为对话框选中文件按空格，不打开就能看内容</source>
-        <translation>Select a file in File Explorer, Directory Opus, on the desktop, or in an Open/Save dialog and press Space to preview it</translation>
     </message>
     <message>
         <source>再按空格或 Esc 关闭，方向键换下一个；按住空格看，松开就关。点标题栏的图钉，它固定在文件夹窗口旁边。重命名、地址栏、文件名框、打字定位文件时空格照常；开着 QuickLook 或 Seer 时由它们来预览</source>
@@ -8190,14 +8197,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>window;open;switch;switch to window;tab;browser;app</translation>
     </message>
     <message>
-        <source>开着的窗口也会列出（标着“已打开”），Enter 切换过去。按程序名找到的排最前，只是标题里碰巧有这几个字的排在应用后面</source>
-        <translation>Open windows are listed too (marked “Open”); Enter switches to one. A window found by its program’s name comes first; one whose title only happens to hold the words comes after the apps</translation>
-    </message>
-    <message>
-        <source>不列出开着的窗口：输入程序名总是启动这个程序</source>
-        <translation>Open windows are not listed: typing a program’s name always starts it</translation>
-    </message>
-    <message>
         <source>自动遮住密钥和令牌</source>
         <translation>Hide keys and tokens automatically</translation>
     </message>
@@ -8206,28 +8205,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>secret;key;token;API key;password;mask;hide;redact;stream;recording;screen share;meeting</translation>
     </message>
     <message>
-        <source>复制到密钥、令牌时，列表和预览只显示它的头 4 位和尾 4 位，中间用圆点代替；粘贴出去仍是完整内容</source>
-        <translation>A key or token you copy shows only its first and last four characters in the list and the preview, dots between; it is still pasted whole</translation>
-    </message>
-    <message>
-        <source>复制的密钥、令牌和其他文字一样照常显示</source>
-        <translation>Keys and tokens you copy are shown like any other text</translation>
-    </message>
-    <message>
-        <source>适合直播、录屏、共享屏幕时用。只认格式明确的：sk-、ghp_、AKIA 这类开头的密钥，JWT，私钥，以及 API_KEY=、token: 后面的值。想看某一条的完整内容，右键选“显示内容”；只对打开之后复制的内容生效</source>
-        <translation>For streaming, recording or sharing your screen. Only what is a key by its form: keys that begin sk-, ghp_, AKIA and the like, JWTs, private keys, and the value after API_KEY= or token:. To see one in full, right-click it and choose “Show content”. Applies to what is copied after this is turned on</translation>
-    </message>
-    <message>
         <source>备份与还原</source>
         <translation>Back up and restore</translation>
     </message>
     <message>
         <source>备份;还原;恢复;导出;迁移;换电脑;重装;ZIP;backup;restore;export</source>
         <translation>backup;restore;export;import;migrate;new PC;reinstall;ZIP;transfer</translation>
-    </message>
-    <message>
-        <source>把全部历史、分组、备注和图片存成一个 ZIP 文件；换电脑或重装系统后从它还原</source>
-        <translation>Saves the whole history, with its groups, notes and pictures, as one ZIP file; restore from it on a new PC or after reinstalling Windows</translation>
     </message>
     <message>
         <source>备份…</source>
@@ -8354,10 +8337,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>General › Storage</translation>
     </message>
     <message>
-        <source>关掉后打字不再搜索；方向键、Enter 和快捷键照常</source>
-        <translation>Off: typing searches nothing; arrows, Enter and shortcuts work as ever</translation>
-    </message>
-    <message>
         <source>未开启 · 轻按修饰键后按字母直接粘贴（含第九条以后），启动器和剪贴板共用</source>
         <translation>Off · Tap a modifier key to paste any row by letter (including past row 9); shared with launcher</translation>
     </message>
@@ -8382,10 +8361,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>rule;custom;dialog;learn;recognise;add data;ArcGIS;CAD;dialogs.json</translation>
     </message>
     <message>
-        <source>有的程序用自己画的窗口选文件，上面几项认不出它。打开那个窗口，回来点“识别窗口”，它就也能搜、能转</source>
-        <translation>Some programs pick files in a window of their own. Open it, then click “Learn a window” here, and the options above work there too</translation>
-    </message>
-    <message>
         <source>等待中…</source>
         <translation>Waiting…</translation>
     </message>
@@ -8402,10 +8377,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Show the Apps tab</translation>
     </message>
     <message>
-        <source>在范围标签的最后加一个“应用”：应用排成图标网格，可看常用的、收藏的或全部，点星标收藏</source>
-        <translation>Adds Apps after the other scope tabs: your apps as a grid of icons, the most used, your favorites or all of them; click a star to add one to the favorites</translation>
-    </message>
-    <message>
         <source>程序;应用;图标;网格;启动台;apps;grid;launchpad</source>
         <translation>apps;programs;icons;grid;launchpad;launcher</translation>
     </message>
@@ -8416,14 +8387,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>剪贴板;复制;自动;填入;粘贴;网址;clipboard;paste</source>
         <translation>clipboard;copy;automatic;fill;paste;address;url</translation>
-    </message>
-    <message>
-        <source>刚复制了一行文字就打开搜索框时，直接搜它</source>
-        <translation>Open the search box right after copying a line of text and it is searched at once</translation>
-    </message>
-    <message>
-        <source>在这么多秒内打开才填（全选着，打字即替换）；超过时间、复制的是多行或文件时不填。装了“网页搜索”插件，复制的是网址时第一行就是打开它</source>
-        <translation>Only within this many seconds of copying (all selected: typing replaces it); not for several lines or files. With the Web search plugin, a copied address has the row that opens it first</translation>
     </message>
     <message>
         <source>3 秒</source>
@@ -8446,14 +8409,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>open;enter;Enter;second;left hand;shortcut;hotkey;space</translation>
     </message>
     <message>
-        <source>除了 Enter，再设一个打开结果的键，比如左手够得着的 Alt+Q</source>
-        <translation>A second key that opens the result besides Enter, such as Alt+Q under the left hand</translation>
-    </message>
-    <message>
-        <source>和 Enter 一样打开选中的结果，Enter 照常可用。比如 Alt+Q 或 F1；空格不行，它要用来分开几个词。Backspace 清除，Esc 取消。</source>
-        <translation>Opens the selected result as Enter does; Enter keeps working. Alt+Q or F1, say; not Space, which separates the words of a search. Backspace clears, Esc cancels.</translation>
-    </message>
-    <message>
         <source>未设置</source>
         <translation>Not set</translation>
     </message>
@@ -8464,10 +8419,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>字体;雅黑;普惠体;清晰;font;typeface;YaHei</source>
         <translation>font;typeface;YaHei;Alibaba;clarity</translation>
-    </message>
-    <message>
-        <source>可在列表里查找名称，示例即时预览；重启后应用</source>
-        <translation>Find a font by name in the list to preview it. Restart WinShun to apply.</translation>
     </message>
     <message>
         <source>此电脑未安装“%1”，暂用默认字体</source>
@@ -8490,20 +8441,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Show shortcut help button</translation>
     </message>
     <message>
-        <source>在搜索框右下角显示入口，点击查看常用快捷键</source>
-        <translation>Show a button at the bottom right of the search window. Click it to see common shortcuts.</translation>
-    </message>
-    <message>
         <source>快捷键;帮助;提示;隐藏;极简</source>
         <translation>shortcuts;help;hints;hide;minimal</translation>
     </message>
     <message>
         <source>显示底栏按键提示</source>
         <translation>Show footer key hints</translation>
-    </message>
-    <message>
-        <source>显示 Enter、Ctrl+Enter 和 Tab 补全、进入文件夹等操作提示</source>
-        <translation>Show key hints such as Enter, Ctrl+Enter, and Tab to complete a name or open a folder</translation>
     </message>
     <message>
         <source>快捷键;底栏;提示;隐藏;Tab;极简</source>
@@ -8550,24 +8493,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>automatic updates;upgrade;new version;reminder;update</translation>
     </message>
     <message>
-        <source>启动后和每隔 10 分钟检查 Win顺 新版本，在托盘和搜索框底部提示</source>
-        <translation>Checks for new versions of WinShun at startup and every 10 minutes and shows them in the tray and at the bottom of the search box</translation>
-    </message>
-    <message>
         <source>有新版本时弹出通知</source>
         <translation>Notify me about new versions</translation>
     </message>
     <message>
         <source>通知;弹窗;提醒;频繁;打扰;更新;新版本;notification;update</source>
         <translation>notification;popup;reminder;too often;disturb;update;new version</translation>
-    </message>
-    <message>
-        <source>打开后最多 3 天弹一次；关着时只在托盘图标和搜索框底部提示</source>
-        <translation>On: a notification at most once in 3 days. Off: only a mark on the tray icon and at the bottom of the search box</translation>
-    </message>
-    <message>
-        <source>重要更新不受这个开关限制，照样弹出通知</source>
-        <translation>An important update is notified even when this is off</translation>
     </message>
     <message>
         <source>自动更新插件</source>
@@ -8590,14 +8521,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>desktop;type to search;typing;icons</translation>
     </message>
     <message>
-        <source>点一下桌面后直接打字，即可用 Win顺 搜索整台电脑</source>
-        <translation>Click the desktop and just type: WinShun searches the whole PC</translation>
-    </message>
-    <message>
-        <source>代替桌面自带的“按首字母跳到图标”；重命名图标时不受影响</source>
-        <translation>Replaces the desktop&apos;s own jump to an icon by its first letters; renaming an icon is not affected</translation>
-    </message>
-    <message>
         <source>在 Directory Opus 里直接打字搜索</source>
         <translation>Type to search in Directory Opus</translation>
     </message>
@@ -8608,10 +8531,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>Everything;兼容;Directory Opus;DOpus;Total Commander;TC;es.exe;SDK;IPC</source>
         <translation>Everything;compatible;Directory Opus;DOpus;Total Commander;TC;es.exe;SDK;IPC</translation>
-    </message>
-    <message>
-        <source>Directory Opus、Total Commander 等软件里的 Everything 搜索由 Win顺 回答，不用再装 Everything</source>
-        <translation>WinShun answers the Everything search of Directory Opus, Total Commander and the like, with Everything not installed</translation>
     </message>
     <message>
         <source>Everything 自己在运行时仍由它回答。打开后，本机的程序都可以通过这个接口查到索引里的文件名；“不搜索的文件夹”也会建索引给它们查，只是不出现在 Win顺 自己的结果里</source>
@@ -8628,10 +8547,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>Tab;Shift+Tab;收藏;文件夹;范围;键盘;favorite;keyboard</source>
         <translation>Tab;Shift+Tab;favorite;folder;scope;keyboard</translation>
-    </message>
-    <message>
-        <source>收藏的文件夹排在第一行时按 Tab：切换搜索范围，还是进到文件夹里搜</source>
-        <translation>Tab on a favorite folder in the first row: switch search scopes, or search inside the folder</translation>
     </message>
     <message>
         <source>只管“全部”范围里列表自动选中的收藏文件夹（如第一行）。用 ↑ ↓ 或单击选中的文件夹，按 Tab 都会进入。Shift+Tab 仍反向切换范围。</source>
@@ -8786,10 +8701,6 @@ Double-click grip: expand/collapse search panel</translation>
         </translation>
     </message>
     <message>
-        <source>游戏;蹲下;误触;game</source>
-        <translation>games;gaming;crouch;by accident</translation>
-    </message>
-    <message>
         <source>全屏;视频;幻灯片;误触;fullscreen</source>
         <translation>fullscreen;video;slideshow;by accident</translation>
     </message>
@@ -8810,10 +8721,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>left ctrl;right ctrl;left alt;right alt;left shift;right shift;left;right;conflict;PowerToys;Find My Mouse;both ctrl;both alt;both shift</translation>
     </message>
     <message>
-        <source>同一个 %1 连按两下才算。和别的软件撞了时，可以只用一边</source>
-        <translation>Both taps on the same %1. When another program uses them too, keep to one side</translation>
-    </message>
-    <message>
         <source>左 %1</source>
         <translation>Left %1</translation>
     </message>
@@ -8824,10 +8731,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>玩游戏时不响应双击 %1</source>
         <translation>Ignore %1 twice while gaming</translation>
-    </message>
-    <message>
-        <source>游戏全屏或藏起鼠标时不打开，免得误触</source>
-        <translation>Not while a game is full screen or hides the pointer, so it doesn’t open by accident</translation>
     </message>
     <message>
         <source>任何程序全屏时都不响应双击 %1</source>
@@ -8848,10 +8751,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>快捷键</source>
         <translation>Shortcut</translation>
-    </message>
-    <message>
-        <source>热键;组合键;hotkey;shortcut</source>
-        <translation>hotkey;shortcut;key combination</translation>
     </message>
     <message>
         <source>清除</source>
@@ -8954,16 +8853,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>terminal;command line;command prompt;PowerShell;pwsh;Windows Terminal;Git Bash;WSL;MSYS2;bash;shell;console;终端</translation>
     </message>
     <message>
-        <source>结果上的“在终端中打开”用哪个。选“Windows 终端”就用它里面设的默认配置</source>
-        <translation>Which terminal “Open in Terminal” on a result uses. Windows Terminal opens the default profile set in it</translation>
-    </message>
-    <message>
         <source>在那个文件夹里运行；要把文件夹路径当参数时写 {query}。没填命令时开命令提示符</source>
         <translation>Runs in that folder; write {query} where the folder path goes as an argument. With no command, Command Prompt opens</translation>
-    </message>
-    <message>
-        <source>轻按一下下面选的键，每行前面出现一个字母，按字母直接打开那一行</source>
-        <translation>Tap the key chosen below: a letter appears in front of every row, and pressing it opens that row</translation>
     </message>
     <message>
         <source>剪贴板里按字母是粘贴，第九行以后也有字母。搜索框里按 Shift+字母是选中这一行，它的按钮（打开所在位置、在终端中打开、复制、复制路径、删除）上再出现字母，按字母就是点那个按钮，删除要按两次；剪贴板和对话框旁的搜索栏里 Shift+字母是选中那一条，剪贴板里可以选几条一起粘贴。再按一下那个键或按 Esc 退出。启动器和剪贴板共用</source>
@@ -8986,24 +8877,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>right-click;context menu;search this folder;search here;Explorer</translation>
     </message>
     <message>
-        <source>右键文件夹、文件夹空白处或磁盘，只在那里面搜；Windows 11 在“显示更多选项”里</source>
-        <translation>Right-click a folder, a folder’s empty space or a drive to search only in it; on Windows 11 it is under “Show more options”</translation>
-    </message>
-    <message>
         <source>资源管理器右键“贴到屏幕（Win顺）”</source>
         <translation>“Pin to screen (WinShun)” in Explorer’s right-click menu</translation>
     </message>
     <message>
         <source>贴到屏幕;贴图;图片;右键;右键菜单;上下文菜单;资源管理器;截图;pin;picture;context menu</source>
         <translation>pin to screen;pin;picture;image;right-click;context menu;Explorer;screenshot</translation>
-    </message>
-    <message>
-        <source>右键图片文件（PNG、JPG、WebP 等）直接贴到屏幕上置顶；Windows 11 在“显示更多选项”里</source>
-        <translation>Right-click a picture file (PNG, JPG, WebP, etc.) to pin it on top of the screen; on Windows 11 it is under “Show more options”</translation>
-    </message>
-    <message>
-        <source>右键图片文件直接贴到屏幕上置顶；需先在“插件”里启用“截图”插件才会显示</source>
-        <translation>Right-click a picture file to pin it on top of the screen; enable the “Screenshot” plugin in Plugins for it to appear</translation>
     </message>
     <message>
         <source>资源管理器右键“挂到晾衣绳（Win顺）”</source>
@@ -9014,24 +8893,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>hang on clothesline;clothesline;hang;picture;image;right-click;context menu;Explorer;screenshot</translation>
     </message>
     <message>
-        <source>右键图片文件，把它挂到屏幕顶部的截图晾衣绳上，之后随手复制或拖出去；排在“贴到屏幕”下面</source>
-        <translation>Right-click a picture file to hang it on the screenshot clothesline along the top of the screen, to copy or drag out later; listed under “Pin to screen”</translation>
-    </message>
-    <message>
-        <source>右键图片文件，把它挂到屏幕顶部的截图晾衣绳上；需先在“插件”里启用“截图”插件才会显示</source>
-        <translation>Right-click a picture file to hang it on the screenshot clothesline along the top of the screen; enable the “Screenshot” plugin in Plugins for it to appear</translation>
-    </message>
-    <message>
         <source>winshun:// 链接</source>
         <translation>winshun:// links</translation>
     </message>
     <message>
         <source>链接;协议;网址;URL;网页;笔记;Obsidian;scheme;protocol;winshun</source>
         <translation>link;links;protocol;URL;web page;note;Obsidian;scheme;winshun</translation>
-    </message>
-    <message>
-        <source>网页、笔记软件里的 winshun://search/关键词 链接点一下就用 Win顺 搜索</source>
-        <translation>A winshun://search/keyword link in a web page or a notes app searches with WinShun when clicked</translation>
     </message>
     <message>
         <source>winshun://search/合同 打开搜索框并填好“合同”；winshun://settings 打开设置。链接只会打字或打开设置，不会打开或运行文件</source>
@@ -9046,16 +8913,336 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>A folder&apos;s column also lists its files</translation>
     </message>
     <message>
-        <source>文件夹在前、文件在后，点一下文件就打开；打开、保存对话框里仍只列文件夹</source>
-        <translation>Folders first, then files; click a file to open it. Open and Save dialogs still list folders only</translation>
-    </message>
-    <message>
         <source>文件夹菜单;文件;子列;子菜单;列出文件;打开文件;Listary;files</source>
         <translation>folder menu;files;column;submenu;list files;open file;Listary;files</translation>
     </message>
     <message>
         <source>要在 Opus 的设置里加一条命令，Win顺 可以替你加</source>
         <translation>Opus needs a command in its settings, which WinShun can add for you</translation>
+    </message>
+    <message>
+        <source>默认仅收录文件名；开启“搜索文件内容”后在空闲时读取正文。离线时已有记录照常可搜。</source>
+        <translation>Indexes names by default; enabling “Search file contents” reads text when idle. Indexed items stay searchable offline.</translation>
+    </message>
+    <message>
+        <source>时段外暂停后台核对与内容读取，各位置可单独覆盖</source>
+        <translation>Pauses background verification and content reading outside this window; per-location overrides apply</translation>
+    </message>
+    <message>
+        <source>添加服务器（如 %1）、共享文件夹或 WSL 目录</source>
+        <translation>Add a server (such as %1), shared folder, or WSL path</translation>
+    </message>
+    <message>
+        <source>关闭后不再读取文件内容，并清空内容索引</source>
+        <translation>When off, WinShun stops reading file text and clears the content index</translation>
+    </message>
+    <message>
+        <source>留空时沿用文件名搜索的本地范围</source>
+        <translation>Leave empty to follow the local filename search scope</translation>
+    </message>
+    <message>
+        <source>Word、Excel、PPT、PDF、WPS、RTF 和 epub（不含图片内文字）</source>
+        <translation>Word, Excel, PPT, PDF, WPS, RTF, and epub (excluding text in images)</translation>
+    </message>
+    <message>
+        <source>后台建立索引可大幅提速，约占一两百 MB；关闭会清空索引</source>
+        <translation>Indexes text in the background for much faster search (~100–200 MB); turning off clears the index</translation>
+    </message>
+    <message>
+        <source>大批量文件留到空闲且接电源时再读，适合易发热的笔记本</source>
+        <translation>Defers bulk indexing until idle on AC power; ideal for laptops</translation>
+    </message>
+    <message>
+        <source>底栏也可切换（Ctrl+S 轮换前三项）</source>
+        <translation>Also switchable in the footer (Ctrl+S cycles the first three)</translation>
+    </message>
+    <message>
+        <source>“全部”范围里应用和系统设置仍排在最前面</source>
+        <translation>In “All”, apps and system settings still appear first</translation>
+    </message>
+    <message>
+        <source>标为“已打开”，按 Enter 直接切换过去</source>
+        <translation>Marked “Open”; press Enter to switch straight to the window</translation>
+    </message>
+    <message>
+        <source>按程序名找到的排最前，仅标题命中的排在应用后面；关闭后输入程序名总是启动新窗口</source>
+        <translation>App-name matches rank first and title-only matches rank after apps; when off, typing an app name always launches it</translation>
+    </message>
+    <message>
+        <source>Windows 设置页、控制面板和系统开关（如“关蓝牙”“音量 30”）</source>
+        <translation>Windows Settings, Control Panel, and system switches (e.g. “bluetooth off”, “volume 30”)</translation>
+    </message>
+    <message>
+        <source>每个词按正则表达式匹配名字或内容，如 %1；ext:、!排除、“ | ”照常可用。搜索框按 Ctrl+R 开关（旁显 .*），也可在单个词前加 regex:</source>
+        <translation>Matches each term as a regex (e.g. %1); ext:, !exclude, and “ | ” still work. Toggle with Ctrl+R (shows .*) or prefix a single term with regex:</translation>
+    </message>
+    <message>
+        <source>按字符顺序跳字查找，如 vcode 找 Visual Studio Code</source>
+        <translation>Matches characters in order (e.g. vcode finds Visual Studio Code)</translation>
+    </message>
+    <message>
+        <source>在“全部”下常驻文件类型筛选，应用仍优先显示</source>
+        <translation>Keeps file-type filters under “All” while still prioritizing apps</translation>
+    </message>
+    <message>
+        <source>在范围标签末尾增加应用图标网格页</source>
+        <translation>Adds an Apps icon-grid tab at the end of the scope bar</translation>
+    </message>
+    <message>
+        <source>底栏也可按 Ctrl+S 切换；收藏由下面的开关单独控制</source>
+        <translation>Also switchable with Ctrl+S in the footer; favorites are controlled separately below</translation>
+    </message>
+    <message>
+        <source>可填 1–200 项</source>
+        <translation>1–200 items</translation>
+    </message>
+    <message>
+        <source>从任务栏打开空搜索框时显示在顶部；“收藏的应用”取前 6 个，右键图标可隐藏某项</source>
+        <translation>Shown at the top when opening an empty search box from the taskbar; “Favorite apps” shows the first 6, and right-clicking hides an app</translation>
+    </message>
+    <message>
+        <source>关闭后仍可通过名称或关键词找到</source>
+        <translation>When off, favorites and commands are still searchable by name or keyword</translation>
+    </message>
+    <message>
+        <source>图标模式可一屏放更多收藏，按住图标稍等再拖动可调整顺序</source>
+        <translation>Tile view fits more favorites at once; press and hold an icon to drag and reorder</translation>
+    </message>
+    <message>
+        <source>可填 1–10 行，默认 3 行</source>
+        <translation>1–10 rows (default 3)</translation>
+    </message>
+    <message>
+        <source>如 Enter、Ctrl+Enter、Tab 等操作提示</source>
+        <translation>Hints such as Enter, Ctrl+Enter, and Tab</translation>
+    </message>
+    <message>
+        <source>在搜索结果右侧显示文件大小；按大小排序时始终显示，文件夹不统计大小</source>
+        <translation>Shows file size on the right side of results; always shown when sorting by size (folders excluded)</translation>
+    </message>
+    <message>
+        <source>拖动排序、点击增减；未显示的仍在右键菜单里</source>
+        <translation>Drag to reorder, click to toggle; hidden actions stay in the context menu</translation>
+    </message>
+    <message>
+        <source>开启后右键打开系统菜单，Shift+右键打开 Win顺 菜单</source>
+        <translation>When on, right-click opens the system menu and Shift+right-click opens WinShun’s menu</translation>
+    </message>
+    <message>
+        <source>文件增删或改名时自动重搜并保持当前选中行，“内容”页不刷新</source>
+        <translation>Re-searches automatically when files change while keeping your selection; Content scope is not refreshed</translation>
+    </message>
+    <message>
+        <source>始终使用 Win顺 内置预览</source>
+        <translation>Always use WinShun’s built-in preview</translation>
+    </message>
+    <message>
+        <source>优先交给运行中的 QuickLook 或 Seer，否则使用内置预览</source>
+        <translation>Uses QuickLook or Seer when running, otherwise built-in preview</translation>
+    </message>
+    <message>
+        <source>鼠标所指：停在哪行预览哪行（文档稍作停顿）；选中的行：仅方向键或点击选中时切换，鼠标划过不打开大文件</source>
+        <translation>Under pointer: previews whichever row you hover (documents pause briefly). Selected row: switches only via arrow keys or clicks, avoiding large files on hover</translation>
+    </message>
+    <message>
+        <source>在搜索结果和对话框搜索框里按它预览选中文件，再按关闭；鼠标中键也行。可直接录制空格：输入文字时空格照常，空框、选过结果或打开预览后才开关预览（Shift+空格始终输空格）。Backspace 清除，Esc 取消。</source>
+        <translation>Previews the selected file in results and dialog bars (middle-click also works). Space can be recorded directly: types normally while editing, toggles preview when empty, after selecting a row, or while preview is open (Shift+Space always types Space). Backspace clears, Esc cancels.</translation>
+    </message>
+    <message>
+        <source>Tab / Shift+Tab 切换搜索范围；Ctrl+Tab 切换文件类型或内容文件夹。</source>
+        <translation>Tab / Shift+Tab switches scope; Ctrl+Tab switches file types or content folders.</translation>
+    </message>
+    <message>
+        <source>同时作用于剪贴板和对话框搜索框。关闭后拖顶部横条移动窗口，按 Ctrl+, 或点托盘图标打开设置，钉住时搜索框右边显示图钉</source>
+        <translation>Also applies to the clipboard and dialog search bar. When off, drag the top bar to move, press Ctrl+, or click the tray icon for Settings; a pin shows on the right when pinned</translation>
+    </message>
+    <message>
+        <source>右键“在此搜索”或切到“内容”时自动展开为搜索面板（沿用上次是否铺满屏幕）</source>
+        <translation>Automatically expands to the search panel on “Search here” or when switching to Content (keeps last full-screen state)</translation>
+    </message>
+    <message>
+        <source>关闭时保留上次的文字并全选，直接输入就会替换</source>
+        <translation>When off, keeps the previous query selected so typing replaces it immediately</translation>
+    </message>
+    <message>
+        <source>关闭“每次打开时清空搜索”后生效</source>
+        <translation>Takes effect when “Clear search on open” is off</translation>
+    </message>
+    <message>
+        <source>失焦或打开结果后收起；临时钉住按 Ctrl+T</source>
+        <translation>Closes on focus loss or after opening a result; press Ctrl+T to pin temporarily</translation>
+    </message>
+    <message>
+        <source>切到别的窗口或打开结果都不收起，按 Esc 关闭</source>
+        <translation>Stays open when switching windows or opening results; press Esc to close</translation>
+    </message>
+    <message>
+        <source>切到别的窗口不收起，打开结果后收起</source>
+        <translation>Stays open when switching windows; closes after opening a result</translation>
+    </message>
+    <message>
+        <source>钉住后保持在别的窗口上方（从它打开的文件和程序除外）；关掉后点别的窗口会将其盖住</source>
+        <translation>Keeps the pinned box above other windows (except files/apps launched from it); when off, other windows can cover it</translation>
+    </message>
+    <message>
+        <source>中文输入法在搜索框里先用英文，方便打字母和拼音首字母，关闭后恢复原状态；个别输入法可能忽略此切换</source>
+        <translation>Starts Chinese IMEs in English mode for typing letters and pinyin initials, restoring afterward; a few IMEs ignore this switch</translation>
+    </message>
+    <message>
+        <source>刚复制了一行文字后在这么多秒内打开搜索框就自动填入（全选着，打字即替换）；超时、多行或文件不填。装了“网页搜索”插件，复制网址时第一行就是打开它</source>
+        <translation>Fills single-line text copied within this many seconds (selected so typing replaces it); ignores older copies, multi-line text, or files. With Web Search, a copied URL offers to open it first</translation>
+    </message>
+    <message>
+        <source>除 Enter 外再设一个打开结果的键，如 Alt+Q 或 F1（Enter 照常可用，空格不可选）。Backspace 清除，Esc 取消。</source>
+        <translation>Set an extra key alongside Enter, such as Alt+Q or F1 (Space cannot be used). Backspace clears, Esc cancels.</translation>
+    </message>
+    <message>
+        <source>选中文件时在其所在文件夹打开，选中文件夹时直接打开</source>
+        <translation>Opens in the file’s parent folder for a file, or directly inside a selected folder</translation>
+    </message>
+    <message>
+        <source>为结果添加右键菜单项与快捷键，不改系统默认</source>
+        <translation>Adds context-menu items and shortcuts for results without changing system defaults</translation>
+    </message>
+    <message>
+        <source>按 %1+1 至 9 打开当前可见行</source>
+        <translation>Press %1+1 to 9 to open the currently visible row</translation>
+    </message>
+    <message>
+        <source>轻按直达键后，按行首字母直接打开</source>
+        <translation>Tap the trigger key, then press a row’s letter to open it directly</translation>
+    </message>
+    <message>
+        <source>中文输入法下轻按 Shift 也会切换中英文</source>
+        <translation>Tapping Shift also toggles Chinese/English in Chinese IMEs</translation>
+    </message>
+    <message>
+        <source>选“跟数字键一样”时，搜索框和剪贴板沿用各自的数字键；关闭数字键时默认用 Ctrl</source>
+        <translation>“Same as number keys” follows each window’s number-key modifier, defaulting to Ctrl when number keys are off</translation>
+    </message>
+    <message>
+        <source>按顺序分配给各行，支持字母与数字</source>
+        <translation>Assigned to rows in order; letters and digits supported</translation>
+    </message>
+    <message>
+        <source>搜索框空着打开时直接显示字母，按字母打开，Esc 关闭；要打字先轻按一下直达键</source>
+        <translation>Shows letters immediately when opened empty (Esc closes); tap the trigger key first to type</translation>
+    </message>
+    <message>
+        <source>打开即显示字母，按字母粘贴，Esc 关闭；要搜索先轻按一下直达键</source>
+        <translation>Shows letters on open to paste by letter (Esc closes); tap the trigger key first to search</translation>
+    </message>
+    <message>
+        <source>需开启“双击修饰键呼出”</source>
+        <translation>Requires “Double-tap modifier key to open”</translation>
+    </message>
+    <message>
+        <source>用双击 %1 进入“打开/另存为”搜索栏时显示字母；鼠标点进去照常打字</source>
+        <translation>Shows letters when entering the Open/Save dialog bar by double-tapping %1; clicking types normally</translation>
+    </message>
+    <message>
+        <source>0 为立即，上限 5000；上方三项共用</source>
+        <translation>0 for immediate, up to 5000; shared by the three options above</translation>
+    </message>
+    <message>
+        <source>等待期间若先打字或点鼠标，本次取消自动直达</source>
+        <translation>Typing or clicking during the delay cancels auto-jump for that opening</translation>
+    </message>
+    <message>
+        <source>启动器、剪贴板和对话框搜索栏共用</source>
+        <translation>Shared by the launcher, clipboard, and dialog search bar</translation>
+    </message>
+    <message>
+        <source>隐藏提示不影响数字快捷键；关闭数字键时也用于提前预览字母直达</source>
+        <translation>Hiding hints does not disable number shortcuts; when number keys are off, also previews letter-jump labels</translation>
+    </message>
+    <message>
+        <source>保留最近 100 条搜索词，常用项目优先排前</source>
+        <translation>Keeps the last 100 queries and boosts frequently opened items</translation>
+    </message>
+    <message>
+        <source>曾用 Ctrl+Shift+Enter 提权过的程序，之后自动提权</source>
+        <translation>Apps run with Ctrl+Shift+Enter launch elevated on Enter afterward</translation>
+    </message>
+    <message>
+        <source>右键该程序选“以普通权限运行”可取消记住</source>
+        <translation>Right-click the app and choose “Run without elevation” to forget</translation>
+    </message>
+    <message>
+        <source>在搜索框中翻阅历史，回到最新位置恢复未完成输入；也可点时钟图标浏览和删除</source>
+        <translation>Cycle query history in the search box (returning restores your draft), or click the clock icon to browse and delete</translation>
+    </message>
+    <message>
+        <source>共 %1 项</source>
+        <translation>%1 items</translation>
+    </message>
+    <message>
+        <source>搜索词可在搜索历史中单独删除，打开记录可右键移除</source>
+        <translation>Individual queries can be deleted in search history; opened items can be removed via right-click</translation>
+    </message>
+    <message>
+        <source>在文件管理器里用快捷键或双击呼出 Win顺 后，打开文件夹或按 Ctrl+Enter 定位单项时直接跳回当前标签页。支持资源管理器、Total Commander、Directory Opus、XYplorer、OneCommander、Arke 和 Tessoa（0.31.2+）；Pulse 和 Rustyfiles 按自身规则切回</source>
+        <translation>When invoked from a file manager, opening a folder or pressing Ctrl+Enter jumps back to its active tab. Supports Explorer, Total Commander, Directory Opus, XYplorer, OneCommander, Arke, and Tessoa (0.31.2+); Pulse and Rustyfiles use their own switching</translation>
+    </message>
+    <message>
+        <source>Windows 11 在“显示更多选项”里</source>
+        <translation>Under “Show more options” on Windows 11</translation>
+    </message>
+    <message>
+        <source>右键图片直接置顶贴图；Windows 11 在“显示更多选项”里</source>
+        <translation>Right-click images to pin on screen; under “Show more options” on Windows 11</translation>
+    </message>
+    <message>
+        <source>需先在“插件”里启用“截图”插件</source>
+        <translation>Requires enabling the Screenshot plugin under Plugins</translation>
+    </message>
+    <message>
+        <source>右键图片挂到屏幕顶部晾衣绳；Windows 11 在“显示更多选项”里</source>
+        <translation>Right-click images to hang on the top clothesline; under “Show more options” on Windows 11</translation>
+    </message>
+    <message>
+        <source>点击 winshun://search/关键词 等链接即用 Win顺 搜索</source>
+        <translation>Open links like winshun://search/keyword directly in WinShun</translation>
+    </message>
+    <message>
+        <source>支持资源管理器、Directory Opus、桌面与打开/另存为对话框</source>
+        <translation>Works in Explorer, Directory Opus, Desktop, and Open/Save dialogs</translation>
+    </message>
+    <message>
+        <source>文件列表有焦点时直接打字即可用 Win顺 搜索，代替资源管理器自带的“按首字母跳到文件”</source>
+        <translation>Start typing in the file list to search with WinShun instead of Explorer’s built-in jump-by-letter</translation>
+    </message>
+    <message>
+        <source>用上下键挑结果时给资源管理器对应文件加强调色细框；否则后台选中仅为很淡的灰色</source>
+        <translation>Draws an accent outline around the matched file in Explorer while navigating; otherwise Windows’ background selection is faint gray</translation>
+    </message>
+    <message>
+        <source>点一下桌面后直接打字即可搜索整台电脑，代替“按首字母跳到图标”；重命名图标时不受影响</source>
+        <translation>Click the desktop and start typing to search your PC instead of jumping to icons; renaming is unaffected</translation>
+    </message>
+    <message>
+        <source>文件列表有焦点时输入字母或数字即可搜索当前文件夹；符号键、重命名和地址栏输入不受影响</source>
+        <translation>Type letters or digits in the file list to search the current folder; symbols, renaming, and the address bar are unaffected</translation>
+    </message>
+    <message>
+        <source>文件列表有焦点时输入字母或数字即可搜索当前文件夹；符号键、侧栏、重命名和地址栏输入不受影响</source>
+        <translation>Type letters or digits in the file list to search the current folder; symbols, sidebar, renaming, and address bar are unaffected</translation>
+    </message>
+    <message>
+        <source>文件列表有焦点时输入字母或数字即可搜索当前文件夹；重命名、地址栏和侧栏保留原有输入方式</source>
+        <translation>Type letters or digits in the file list to search the current folder; renaming, address bar, and sidebar keep normal input</translation>
+    </message>
+    <message>
+        <source>搜索框出现在文件列表右下角；选“整个电脑”时直接全盘搜索</source>
+        <translation>The search box appears at the bottom-right of the file list; “Whole PC” searches all drives</translation>
+    </message>
+    <message>
+        <source>供 Directory Opus、Total Commander 等软件直接调用</source>
+        <translation>Answers Everything queries from Directory Opus, Total Commander, and other apps</translation>
+    </message>
+    <message>
+        <source>在空白处双击或按中键弹出常用文件夹菜单，选中后在当前窗口打开。Listary 运行时会自动交由其处理；Total Commander 等可用下方快捷键弹出</source>
+        <translation>Double-click or middle-click empty space to open the folder menu and switch in place. Automatically yields to Listary when running; use the hotkey below in Total Commander and others</translation>
     </message>
     <message>
         <source>Opus 里双击空白处已设成“%1”；换成 Win顺 的菜单后，点“取消设置”能换回来</source>
@@ -9090,12 +9277,28 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Set up</translation>
     </message>
     <message>
+        <source>未勾选的类型不再出现；应用也可在菜单里直接展开或折叠</source>
+        <translation>Unchecked kinds are hidden; apps can also be expanded or collapsed right in the menu</translation>
+    </message>
+    <message>
+        <source>打开/保存对话框中仍只列文件夹</source>
+        <translation>Open/Save dialogs still list folders only</translation>
+    </message>
+    <message>
+        <source>在“打开/另存为”对话框按 Ctrl+G 转到文件管理器当前文件夹。支持资源管理器、Total Commander、Directory Opus、XYplorer、Pulse、OneCommander、Arke（0.11+）、Tessoa（0.22+）和 Rustyfiles；多个窗口或标签时连按 Ctrl+G 切换</source>
+        <translation>Press Ctrl+G in Open/Save dialogs to jump to your file manager’s folder. Supports Explorer, Total Commander, Directory Opus, XYplorer, Pulse, OneCommander, Arke (0.11+), Tessoa (0.22+), and Rustyfiles; press repeatedly to cycle tabs/windows</translation>
+    </message>
+    <message>
         <source>对话框旁的搜索框</source>
         <translation>Search bar by file dialogs</translation>
     </message>
     <message>
         <source>对话框;另存为;打开文件;保存</source>
         <translation>dialog;save as;open file;save</translation>
+    </message>
+    <message>
+        <source>点到文件列表里打字直接进搜索框，当前文件夹结果优先；按 Esc 返回。改名、文件名框和地址栏不受影响；管理员程序窗口中不生效</source>
+        <translation>Typing in the file list enters the search bar with current-folder results first (Esc returns). Renaming, filename box, and address bar are unaffected; inactive in elevated apps</translation>
     </message>
     <message>
         <source>搜索框的位置</source>
@@ -9118,16 +9321,36 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Right</translation>
     </message>
     <message>
+        <source>下方未勾选任何来源，勾选后生效</source>
+        <translation>No sources checked below; check at least one to enable</translation>
+    </message>
+    <message>
+        <source>关闭后输入文字才显示结果，按 ↓ 仍可展开</source>
+        <translation>When off, results appear only when typing; pressing ↓ still expands the list</translation>
+    </message>
+    <message>
+        <source>停在搜索框或收藏、最近按钮上展开，移开收起，不抢对话框输入；停在搜索框展开需开启“点进来就列出常用位置”</source>
+        <translation>Hovering the search box, Favorites, or Recent button expands the list without stealing focus; hovering the search box requires “List common places on focus”</translation>
+    </message>
+    <message>
+        <source>全部取消则只保留搜索。“最近使用”取自 Windows 与 Win顺 历史（不含网络盘），关闭“记住搜索和打开过的项目”后不列；打开文件窗列最近文件，其余列文件夹</source>
+        <translation>Unchecking all keeps search only. “Recent” uses Windows and WinShun history (excluding network drives; off when history is disabled); Open dialogs list recent files, others list folders</translation>
+    </message>
+    <message>
+        <source>从文件管理器切回对话框时再转过去</source>
+        <translation>Jumps only when switching back from a file manager</translation>
+    </message>
+    <message>
+        <source>对话框一出现即转过去；可点“回到…”恢复原位置</source>
+        <translation>Jumps as soon as the dialog opens; click “Back to…” to restore</translation>
+    </message>
+    <message>
         <source>排除;黑名单;程序;对话框;exe</source>
         <translation>exclude;blacklist;programs;dialog;exe</translation>
     </message>
     <message>
         <source>开机时自动启动</source>
         <translation>Start with Windows</translation>
-    </message>
-    <message>
-        <source>自启;开机启动;启动;autostart;startup</source>
-        <translation>autostart;startup;boot;sign in</translation>
     </message>
     <message>
         <source>历史;最近;记录;history;recent</source>
@@ -9202,10 +9425,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>position;mouse;pointer;caret;follow;popup;text field;fixed;last;remember;center;centre;middle</translation>
     </message>
     <message>
-        <source>每次都开在同一处，大小不变：没拖过时在屏幕中间偏上，拖到别处就记住那里；有鼠标的那块屏幕上</source>
-        <translation>Always opens in the same place at the same size: upper middle of the screen until you drag it, then wherever you left it; on the screen with the pointer</translation>
-    </message>
-    <message>
         <source>上次的位置</source>
         <translation>Where it was last</translation>
     </message>
@@ -9234,10 +9453,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>system;light;dark;night;black;white;theme</translation>
     </message>
     <message>
-        <source>“跟随系统”时随 Windows 的浅色、深色模式切换</source>
-        <translation>“System” follows the light or dark mode of Windows</translation>
-    </message>
-    <message>
         <source>透明效果</source>
         <translation>Transparency effects</translation>
     </message>
@@ -9254,24 +9469,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Card clarity</translation>
     </message>
     <message>
-        <source>越高越通透，搜索栏、状态栏和结果一起变</source>
-        <translation>Higher is more see-through: search bar, status bar and results together</translation>
-    </message>
-    <message>
-        <source>越高，卡片的底色越实，更容易阅读</source>
-        <translation>Higher makes cards more opaque and easier to read</translation>
-    </message>
-    <message>
         <source>透明度;通透;玻璃;搜索栏;状态栏;顶栏;底栏;白色;opacity;transparency;glass</source>
         <translation>opacity;transparency;glass;search bar;status bar;white;透明度;玻璃</translation>
     </message>
     <message>
         <source>清晰度;卡片;玻璃;clarity;surface;glass</source>
         <translation>clarity;card;surface;glass;清晰度;卡片</translation>
-    </message>
-    <message>
-        <source>当前界面风格的窗口不透明；可切换到精修原生、品牌色彩或液态玻璃</source>
-        <translation>Windows are opaque in this style; switch to Refined native, Brand colours or Liquid glass for transparency</translation>
     </message>
     <message>
         <source>使用系统亚克力模糊窗口背后的内容；关闭后保留实色玻璃质感</source>
@@ -9326,20 +9529,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>folder;add folder;manual input;environment variable;work folder;desktop;documents;downloads;check now;folders</translation>
     </message>
     <message>
-        <source>只有这些文件夹里的文件能搜到；可手动输入（支持 %USERPROFILE% 等环境变量）或拖入文件夹</source>
-        <translation>Only files in these folders can be found; type a path (environment variables like %USERPROFILE% are supported) or drag folders here</translation>
-    </message>
-    <message>
         <source>排除;忽略;隐藏;黑名单;手动输入;环境变量;exclude</source>
         <translation>exclude;ignore;hide;blacklist;manual input;environment variable</translation>
-    </message>
-    <message>
-        <source>这些文件夹里的内容都不出现在结果里，支持 %TEMP% 等环境变量。“让其他软件把 Win顺 当作 Everything 搜索”开着时仍建索引，其他软件照样查得到（如 Total Commander 的文件夹大小）</source>
-        <translation>Nothing in these folders appears in results; environment variables like %TEMP% are supported. When “Let other apps search WinShun as Everything” is on, they are still indexed for those apps (such as Total Commander&apos;s folder sizes)</translation>
-    </message>
-    <message>
-        <source>这些文件夹里的内容都不出现在结果里，支持手动输入和 %TEMP% 等环境变量</source>
-        <translation>Nothing in these folders appears in results; manual input and environment variables like %TEMP% are supported</translation>
     </message>
     <message>
         <source>Win顺 自己的数据文件夹默认不收录：可以打开上面的开关，或在搜索框里输入它的路径临时搜一次</source>
@@ -9378,10 +9569,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Skipped file types</translation>
     </message>
     <message>
-        <source>这些扩展名的文件不出现在搜索结果里，例如 wbk、bak</source>
-        <translation>Files with these extensions don&apos;t appear in results, such as wbk and bak</translation>
-    </message>
-    <message>
         <source>例如 wbk, bak</source>
         <translation>e.g. wbk, bak</translation>
     </message>
@@ -9394,10 +9581,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>exclude;ignore;file name;wildcard;temporary file;lock file;~$</translation>
     </message>
     <message>
-        <source>这些名字的文件不出现在结果里，* 代表任意几个字，例如 ~$*（Office、WPS 临时文件）</source>
-        <translation>Files so named don&apos;t appear in results; * stands for any characters, e.g. ~$* (Office and WPS temporary files)</translation>
-    </message>
-    <message>
         <source>例如 ~$*, Thumbs.db</source>
         <translation>e.g. ~$*, Thumbs.db</translation>
     </message>
@@ -9408,10 +9591,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>包括 U 盘和移动硬盘</source>
         <translation>Include USB and external drives</translation>
-    </message>
-    <message>
-        <source>默认只搜索电脑自带的硬盘</source>
-        <translation>By default only the computer’s built-in drives are searched</translation>
     </message>
     <message>
         <source>启动时检查文件变化</source>
@@ -9498,24 +9677,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>current tab;origin;file manager;in place;double Ctrl;shortcut;File Explorer;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles</translation>
     </message>
     <message>
-        <source>在文件管理器里用快捷键或双击呼出 Win顺 后，打开文件夹或按 Ctrl+Enter 定位单项时直接跳回该窗口当前标签页</source>
-        <translation>When opened from a file manager by shortcut or double-tap, opening a folder or pressing Ctrl+Enter on one item navigates that window’s current tab</translation>
-    </message>
-    <message>
-        <source>支持资源管理器、Total Commander、Directory Opus、XYplorer、OneCommander、Arke 和 Tessoa（0.31.2 及以上）；Pulse 和 Rustyfiles 会按自身规则切回窗口。关闭时按上方默认文件管理器打开</source>
-        <translation>Works in place with File Explorer, Total Commander, Directory Opus, XYplorer, OneCommander, Arke and Tessoa (0.31.2+); Pulse and Rustyfiles switch back by their own rules. When off, uses the default file manager above</translation>
-    </message>
-    <message>
         <source>Ctrl+G 转到文件管理器的文件夹</source>
         <translation>Ctrl+G goes to the file manager’s folder</translation>
     </message>
     <message>
         <source>跳转;转到;对话框;另存为;打开文件;资源管理器;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles;jump</source>
         <translation>jump;go to;dialog;save as;open file;explorer;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles</translation>
-    </message>
-    <message>
-        <source>支持资源管理器、Total Commander、Directory Opus、XYplorer、Pulse、OneCommander、Arke（0.11 及以上）、Tessoa（0.22 及以上）和 Rustyfiles；开着多个窗口或标签时，连续按 Ctrl+G 依次切换</source>
-        <translation>Works with File Explorer, Total Commander, Directory Opus, XYplorer, Pulse, OneCommander, Arke (0.11+), Tessoa (0.22+) and Rustyfiles; press Ctrl+G again to step through other open windows or tabs</translation>
     </message>
     <message>
         <source>对话框自动转到文件管理器的文件夹</source>
@@ -9532,14 +9699,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>自动跳转;切回来;上次保存的位置;对话框</source>
         <translation>auto jump;come back;last location;dialog</translation>
-    </message>
-    <message>
-        <source>对话框先停在程序或 Windows 原本选的位置，从文件管理器切回来时再转过去</source>
-        <translation>A dialog first opens where the program or Windows put it, and goes there when you come back from the file manager</translation>
-    </message>
-    <message>
-        <source>对话框一出现就转过去，不停在程序或 Windows 原本选的位置；想回去，点对话框搜索框上的“回到…”</source>
-        <translation>As soon as a dialog opens, instead of where the program or Windows put it; to return there, click “Back to …” on the bar under the dialog</translation>
     </message>
     <message>
         <source>打开时</source>
@@ -9598,10 +9757,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Pin</translation>
     </message>
     <message>
-        <source>通知区域和任务栏搜索框里的图标。单色随任务栏的浅色、深色变成黑或白，和系统图标一致</source>
-        <translation>The icons in the notification area and the taskbar search box. Monochrome turns black or white with the taskbar&apos;s light or dark mode, like Windows&apos; own icons</translation>
-    </message>
-    <message>
         <source>排除;忽略;文件夹名;exclude</source>
         <translation>exclude;ignore;folder name</translation>
     </message>
@@ -9654,20 +9809,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>file size;size;compact;double Ctrl;KB;MB;GB</translation>
     </message>
     <message>
-        <source>无需展开窗口，在搜索结果右侧显示文件大小；按大小排序时始终显示。文件夹不统计大小。</source>
-        <translation>Show file sizes in search results without expanding the window; always shown when sorting by size. Folder sizes are not calculated.</translation>
-    </message>
-    <message>
         <source>窗口开着时自动刷新结果</source>
         <translation>Refresh results automatically while the window is open</translation>
     </message>
     <message>
         <source>刷新;实时;自动更新;新文件;新增;最新;监视;不重新打开;live;refresh;realtime;Everything;watch</source>
         <translation>refresh;real-time;auto update;new files;added;newest;watch;without reopening;live;realtime;Everything</translation>
-    </message>
-    <message>
-        <source>窗口开着时，文件有新增、改名或删除，列表自己重新搜一遍，选中的那一行不动。不用再重新打开窗口；“内容”页不刷新</source>
-        <translation>While the window is open, when files are added, renamed or deleted, the list searches again by itself and the selected row stays put. No need to reopen the window; the Content tab is not refreshed</translation>
     </message>
     <message>
         <source>显示图片缩略图</source>
@@ -9682,16 +9829,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>button;action;quick command;customize;order;delete;trash;recycle bin;accident;copy;path;terminal;preview;favorite;administrator</translation>
     </message>
     <message>
-        <source>鼠标停在结果上或选中它时，行末尾出现的按钮：选要哪些，排成什么顺序。按钮只在用得上的结果上出现；不显示的，右键菜单里都还有</source>
-        <translation>The buttons at the end of a result&apos;s row while the mouse is on it or it is selected: which ones, and in which order. A button shows only on results it applies to; one left out stays in the right-click menu</translation>
-    </message>
-    <message>
         <source>缩略图;预览;图片;照片;视频;PDF;thumbnail;preview</source>
         <translation>thumbnail;preview;picture;photo;image;video;PDF</translation>
-    </message>
-    <message>
-        <source>图片、视频、PDF 等显示缩略图，代替类型图标</source>
-        <translation>Pictures, videos, PDFs and the like show their thumbnail instead of their type&apos;s icon</translation>
     </message>
     <message>
         <source>用数字键直接打开</source>
@@ -9746,10 +9885,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Open with a double tap</translation>
     </message>
     <message>
-        <source>双击 %1 已经能打开（在“快捷键”里设的），这里可以再加一个键</source>
-        <translation>Double %1 already opens it (set under Shortcuts); you can add another key here</translation>
-    </message>
-    <message>
         <source>快捷键;热键;组合键;hotkey</source>
         <translation>shortcut;hotkey;key combination</translation>
     </message>
@@ -9776,14 +9911,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>声音;音效;提示音;复制音;响一声;sound;beep</source>
         <translation>sound;audio;beep;copy sound;tick</translation>
-    </message>
-    <message>
-        <source>记下一次复制时轻响一声，按了 Ctrl+C 不用再猜有没有复制上</source>
-        <translation>A soft pop as a copy is taken, so after Ctrl+C there is no guessing whether it worked</translation>
-    </message>
-    <message>
-        <source>打开时先响一声。密码管理器等不记录的复制不响；音量跟着 Windows 的“系统声音”</source>
-        <translation>You hear it once as you turn it on. Copies that are not recorded (password managers and the like) stay silent; it follows the volume of Windows’ System sounds</translation>
     </message>
     <message>
         <source>记录截图</source>
@@ -9842,10 +9969,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>deleted;moved;gone;not found;missing</translation>
     </message>
     <message>
-        <source>隐藏的不显示，搜索还能找到，仍占条数上限；清理的会删掉，不占条数。U 盘拔了、网络盘断了不算</source>
-        <translation>Hidden ones are not listed but a search still finds them, and they count toward the limit; cleaned-up ones are deleted and no longer count. A USB drive pulled out or a network drive offline does not count as gone</translation>
-    </message>
-    <message>
         <source>不处理</source>
         <translation>Leave as is</translation>
     </message>
@@ -9864,18 +9987,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>无痕;隐私;隐身;无痕模式;隐私窗口;浏览器;Chrome;Edge;InPrivate;incognito;private</source>
         <translation>private;incognito;InPrivate;private window;browser;Chrome;Edge</translation>
-    </message>
-    <message>
-        <source>Chrome、Edge 等浏览器的无痕窗口里复制的内容也记进历史；密码管理器里的密码仍然不记</source>
-        <translation>What you copy in a private window of Chrome, Edge and the like goes into the history too; passwords copied from a password manager still stay out</translation>
-    </message>
-    <message>
-        <source>现在不记，和 Win+V 一样；打开后，密码管理器里的密码仍然不记</source>
-        <translation>Left out now, as Win+V does; once this is on, passwords copied from a password manager still stay out</translation>
-    </message>
-    <message>
-        <source>Firefox 的隐私窗口除外：它的复制和密码在剪贴板上一模一样，分不出来，所以一直不记</source>
-        <translation>Except Firefox’s private windows: what they copy looks just like a password on the clipboard, so it is never kept</translation>
     </message>
     <message>
         <source>不记录这些程序复制的内容</source>
@@ -9924,14 +10035,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>框;边框;选中;高亮;强调色;细线;资源管理器;frame;highlight;selection</source>
         <translation>frame;border;selected;highlight;accent colour;line;File Explorer;frame;highlight;selection</translation>
-    </message>
-    <message>
-        <source>用上下键挑结果时，资源管理器里对应的文件加一圈强调色细线</source>
-        <translation>While you pick a result with the arrow keys, its file in File Explorer gets a thin line in the accent colour</translation>
-    </message>
-    <message>
-        <source>资源管理器在搜索框后面时，它自己的选中只是一层很淡的灰色；关掉后就只有资源管理器自己的选中样子</source>
-        <translation>With File Explorer behind the search box, its own selection is a faint grey; turned off, only that selection shows</translation>
     </message>
     <message>
         <source>在文件夹里打字时</source>
@@ -10012,14 +10115,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>直角</source>
         <translation>Square</translation>
-    </message>
-    <message>
-        <source>直角时窗口、菜单、按钮和输入框都不带圆角，和 Windows 10 一样</source>
-        <translation>Square corners on windows, menus, buttons and input fields, like Windows 10</translation>
-    </message>
-    <message>
-        <source>只影响按钮、输入框和卡片；Windows 10 上窗口和菜单外框固定为直角</source>
-        <translation>Applies to buttons, input fields and cards; window and menu frames stay square on Windows 10</translation>
     </message>
     <message>
         <source>圆角;直角;方角;尖角;Win10;Windows 10;win10风格;经典;corner;rounded;square</source>
@@ -10120,6 +10215,250 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>处理中…</source>
         <translation>Working…</translation>
+    </message>
+    <message>
+        <source>启动后每 10 分钟检查一次，在托盘和搜索框底部提示。检查 Win顺 更新访问 lcstp.com，只发送 Windows 版本和安装方式；检查插件更新从 GitHub 或镜像下载插件库列表。</source>
+        <translation>Checks at startup and every 10 minutes, notifying in the tray and search footer. App updates contact lcstp.com (Windows version and install type only); plugin updates fetch the catalog from GitHub or a mirror.</translation>
+    </message>
+    <message>
+        <source>最多 3 天弹一次</source>
+        <translation>At most once every 3 days</translation>
+    </message>
+    <message>
+        <source>关着时只在托盘图标和搜索框底部提示；重要更新不受这个开关限制，照样弹出通知</source>
+        <translation>When off, notifies only in the tray icon and search footer; critical updates still show notifications</translation>
+    </message>
+    <message>
+        <source>向 lcstp.com 上报匿名活跃计数，仅用于统计用户数</source>
+        <translation>Sends an anonymous active count to lcstp.com to measure user count</translation>
+    </message>
+    <message>
+        <source>自启;开机启动;启动;后台;登录;autostart;startup</source>
+        <translation>autostart;startup;boot;login;background</translation>
+    </message>
+    <message>
+        <source>导出一份 ZIP 备份，便于迁移到新电脑</source>
+        <translation>Export a ZIP backup for moving to another PC</translation>
+    </message>
+    <message>
+        <source>不用开启自动备份。插件的密码和密钥要设了备份密码才会一起带上。</source>
+        <translation>Works without turning on auto-backup. Plugin passwords and keys are included only when a backup password is set.</translation>
+    </message>
+    <message>
+        <source>安装官方“云备份”插件，支持 WebDAV 与 GitHub 私有仓库</source>
+        <translation>Install the official Cloud Backup plugin for WebDAV or private GitHub repos</translation>
+    </message>
+    <message>
+        <source>插件未开启，在插件卡片上启用并配置</source>
+        <translation>Plugin disabled; enable and configure it on its plugin card</translation>
+    </message>
+    <message>
+        <source>已配置，在插件卡片上查看状态或立即备份</source>
+        <translation>Configured; check status or back up now on its plugin card</translation>
+    </message>
+    <message>
+        <source>已安装，填写 WebDAV 或 GitHub 仓库地址后生效</source>
+        <translation>Installed; enter a WebDAV or GitHub repository URL to start</translation>
+    </message>
+    <message>
+        <source>通过同步盘文件夹或“云备份”插件同步多台电脑的设置</source>
+        <translation>Sync settings across PCs via a synced folder or the Cloud Backup plugin</translation>
+    </message>
+    <message>
+        <source>开启后几台电脑的收藏和分组保持一致，删改会同步；关闭则各自管理，不互发也不接收</source>
+        <translation>When on, favorites and groups stay in sync across PCs including deletions; when off, each PC manages its own</translation>
+    </message>
+    <message>
+        <source>从 ZIP 备份恢复所选内容；当前设置会先自动备份，随后重启</source>
+        <translation>Restore chosen items from a ZIP backup; current settings are backed up first before restarting</translation>
+    </message>
+    <message>
+        <source>已开启：密码和 API 密钥加密随备份保存</source>
+        <translation>On: passwords and API keys are encrypted inside each backup</translation>
+    </message>
+    <message>
+        <source>默认不备份；设置备份密码后将加密一并备份</source>
+        <translation>Excluded by default; set a backup password to include them encrypted</translation>
+    </message>
+    <message>
+        <source>恢复时需输入此密码；忘了密码，其余内容照样能恢复</source>
+        <translation>Required when restoring; if forgotten, everything else can still be restored</translation>
+    </message>
+    <message>
+        <source>插件库、检查更新等联网都走这里。“跟随系统”用 Windows 设置里的代理（包括自动检测和 PAC 脚本）；用代理软件时打开“系统代理”，或手动填地址</source>
+        <translation>Used by the plugin gallery, updates, and other network requests. “Follow system” uses Windows proxy settings (including auto-detect and PAC), or enter an address manually</translation>
+    </message>
+    <message>
+        <source>移动索引;磁盘空间;C盘;D盘;文件索引;内容索引;index</source>
+        <translation>move index;disk space;drive;file index;content index;index</translation>
+    </message>
+    <message>
+        <source>文件与内容索引，共 %1</source>
+        <translation>File and content index, %1 total</translation>
+    </message>
+    <message>
+        <source>重置;默认;初始;reset</source>
+        <translation>reset;default;restore;initial</translation>
+    </message>
+    <message>
+        <source>同一个 %1 连按两下才算；与别的软件冲突时可只用一边</source>
+        <translation>Only two taps of the same %1 count; pick one side if another app conflicts</translation>
+    </message>
+    <message>
+        <source>游戏;蹲下;误触;全屏;game</source>
+        <translation>game;crouch;accidental;fullscreen</translation>
+    </message>
+    <message>
+        <source>游戏全屏或隐藏鼠标指针时不响应，避免误触</source>
+        <translation>Ignored while a game is full-screen or hides the cursor to prevent accidental triggers</translation>
+    </message>
+    <message>
+        <source>热键;组合键;搜索框;hotkey;shortcut</source>
+        <translation>hotkey;shortcut;combo;search box</translation>
+    </message>
+    <message>
+        <source>打开搜索框的组合键，例如 Alt+Space</source>
+        <translation>Key combo to open the search box, e.g. Alt+Space</translation>
+    </message>
+    <message>
+        <source>需先在插件库安装“截图”插件</source>
+        <translation>Install the Screenshot plugin from the gallery first</translation>
+    </message>
+    <message>
+        <source>截图插件未开启，请先在插件页启用</source>
+        <translation>Screenshot plugin is off; enable it on the Plugins page</translation>
+    </message>
+    <message>
+        <source>当前为 %1，在插件卡片中修改</source>
+        <translation>Currently %1; change it on the plugin card</translation>
+    </message>
+    <message>
+        <source>未设置，在插件卡片中录制</source>
+        <translation>Not set; record it on the plugin card</translation>
+    </message>
+    <message>
+        <source>搜索框已打开时再按一次呼出键（组合键或双击修饰键）：可直接关闭，或展开为搜索面板并保留已输入的字；面板里再按一次才关闭</source>
+        <translation>Pressing the open shortcut (or double-tap) while the search box is open either closes it or expands to the search panel keeping your text; pressing again in the panel closes it</translation>
+    </message>
+    <message>
+        <source>当前界面风格不支持透明；可切换为精修原生、品牌色彩或液态玻璃</source>
+        <translation>Current style is opaque; switch to Refined Native, Brand Color, or Liquid Glass</translation>
+    </message>
+    <message>
+        <source>需将“常规 › 界面绘制方式”设为“显卡加速”</source>
+        <translation>Set “General › Renderer” to “GPU accelerated”</translation>
+    </message>
+    <message>
+        <source>需先开启 Windows 设置里的“透明效果”</source>
+        <translation>Turn on “Transparency effects” in Windows Settings first</translation>
+    </message>
+    <message>
+        <source>节能模式下 Windows 可能暂时不显示透明效果</source>
+        <translation>Windows may temporarily disable transparency while Battery Saver is on</translation>
+    </message>
+    <message>
+        <source>仅影响按钮、输入框和卡片；Windows 10 外框固定为直角</source>
+        <translation>Applies to controls and cards only; Windows 10 window frames stay square</translation>
+    </message>
+    <message>
+        <source>“无”会使搜索框变为直角</source>
+        <translation>“None” also makes the search box square</translation>
+    </message>
+    <message>
+        <source>“浅”阴影更淡；Windows 只给带阴影的窗口画圆角。搜索面板和其他窗口照常有阴影</source>
+        <translation>“Light” uses a softer shadow; Windows draws rounded corners only on windows with shadows. The search panel and other windows keep normal shadows</translation>
+    </message>
+    <message>
+        <source>修改后重启生效</source>
+        <translation>Restart to apply changes</translation>
+    </message>
+    <message>
+        <source>也可按 Ctrl++ / Ctrl+- / Ctrl+0 快捷切换</source>
+        <translation>Also switch quickly with Ctrl++ / Ctrl+- / Ctrl+0</translation>
+    </message>
+    <message>
+        <source>作用于搜索框、搜索面板、设置、剪贴板和对话框搜索框；“密集”是每条结果一行的小字</source>
+        <translation>Applies to the search box, panel, Settings, clipboard, and dialog bars; “Dense” shows compact single-line rows</translation>
+    </message>
+    <message>
+        <source>可填 4–20 行，默认 8 行</source>
+        <translation>4–20 rows (default 8)</translation>
+    </message>
+    <message>
+        <source>设置、截图设置和图片文字搜索窗口按上次大小打开</source>
+        <translation>Reopens Settings, Screenshot settings, and Image Text Search at their last size</translation>
+    </message>
+    <message>
+        <source>包含最大化状态；关掉后清除已记住的大小。双击边框可随时恢复默认；搜索框的打开形态请在“结果列表 › 操作习惯 › 默认打开形态”里选择</source>
+        <translation>Includes maximized state; turning off clears saved sizes. Double-click any window edge to reset; for the search box, see Results › Behavior › Default open mode</translation>
+    </message>
+    <message>
+        <source>搜索框和剪贴板打开时滑入淡入，关闭时淡出。Windows 关掉“动画效果”时始终无动画</source>
+        <translation>Slides and fades the search box and clipboard in and out. Always off when Windows Animation effects are disabled</translation>
+    </message>
+    <message>
+        <source>鼠标停在按钮、图标或文件夹菜单上时弹出说明。关掉后，设置里的“i”说明和截断名称的完整提示仍照常显示</source>
+        <translation>Shows tooltips when hovering buttons, icons, or folder menus. When off, settings “i” tips and truncated-name tips still appear</translation>
+    </message>
+    <message>
+        <source>空框时只保留输入栏，隐藏历史和展开按钮</source>
+        <translation>Shows only the input bar when empty; hides history and expand buttons</translation>
+    </message>
+    <message>
+        <source>输入后恢复结果和范围标签，快捷键照常可用。完整搜索窗口、文件夹内搜索和任务栏搜索不受影响</source>
+        <translation>Results and scope tabs return once you type, and shortcuts still work. Full search panel, in-folder search, and taskbar search are unaffected</translation>
+    </message>
+    <message>
+        <source>搜索框右边的“全部 / 文件 / 内容”样式</source>
+        <translation>Style of “All / Files / Content” on the right of the search box</translation>
+    </message>
+    <message>
+        <source>合并后点击按钮循环切换；两种样式下 Tab / Shift+Tab 都能切换，展开的搜索面板始终拆分显示</source>
+        <translation>When combined, clicking cycles scopes; Tab / Shift+Tab works in both styles, and the expanded panel always shows separate tabs</translation>
+    </message>
+    <message>
+        <source>通知区域和任务栏搜索框里的图标。单色随任务栏浅色、深色自动适配</source>
+        <translation>Icon in the notification area and taskbar search box; monochrome adapts automatically to light/dark taskbars</translation>
+    </message>
+    <message>
+        <source>仅搜索这些文件夹；支持拖入和 %USERPROFILE% 等环境变量</source>
+        <translation>Search only these folders; supports drag-and-drop and env vars like %USERPROFILE%</translation>
+    </message>
+    <message>
+        <source>普通文件夹已含在整盘索引中；可在此额外添加 mklink 目录链接</source>
+        <translation>Regular folders are already in the full-drive index; add extra mklink directory links here</translation>
+    </message>
+    <message>
+        <source>默认仅按真实位置收录，不重复显示别名路径</source>
+        <translation>Indexes real locations only by default without duplicating alias paths</translation>
+    </message>
+    <message>
+        <source>指向未索引磁盘或共享的链接始终自动收录；个别别名路径也可在上方单独添加。打开后，mklink 等创建的目录联接和符号链接会同时按链接路径收录（不含系统隐藏链接、循环链接和 node_modules 等工具目录），不额外占用目标目录句柄</source>
+        <translation>Links to unindexed drives or shares are always indexed automatically; individual aliases can also be added above. When on, junctions and symlinks are indexed under their link path too (skipping hidden system, cyclic, and tool directories like node_modules) without holding target handles</translation>
+    </message>
+    <message>
+        <source>含日志、设置与剪贴板图片，仅按名称搜索且排在后面</source>
+        <translation>Includes logs, settings, and clipboard images; matched by name only and ranked lower</translation>
+    </message>
+    <message>
+        <source>不出现在 Win顺 结果中，仍建索引供外部 Everything 接口查询</source>
+        <translation>Hidden from WinShun results, but still indexed for external Everything queries</translation>
+    </message>
+    <message>
+        <source>支持手动输入及 %TEMP% 等环境变量</source>
+        <translation>Supports manual entry and env vars like %TEMP%</translation>
+    </message>
+    <message>
+        <source>任意位置的同名文件夹都会跳过</source>
+        <translation>Skips folders with these names anywhere</translation>
+    </message>
+    <message>
+        <source>支持 * 通配符，例如 ~$*</source>
+        <translation>Supports * wildcards, e.g. ~$*</translation>
+    </message>
+    <message>
+        <source>仅索引勾选的磁盘，新接入的磁盘需手动勾选</source>
+        <translation>Indexes checked drives only; newly connected drives must be checked manually</translation>
     </message>
     <message>
         <source>文件缺失</source>
@@ -10286,16 +10625,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Uninstall the index service</translation>
     </message>
     <message>
-        <source>查看共享的文件夹</source>
-        <translation>Show shared folders</translation>
-    </message>
-    <message>
         <source>正在连接 %1…</source>
         <translation>Connecting to %1…</translation>
-    </message>
-    <message>
-        <source>%1 上共享的文件夹，点一下添加：</source>
-        <translation>Folders %1 shares; click one to add it:</translation>
     </message>
     <message>
         <source>这台电脑访问过的：</source>
@@ -10304,10 +10635,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>排序</source>
         <translation>Sort</translation>
-    </message>
-    <message>
-        <source>文件和文件夹怎么排（“全部”里应用和设置仍在前面）；底栏左边也能切换（Ctrl+S 在前三种里轮换）</source>
-        <translation>How files and folders are ordered (in All, apps and settings stay on top); also at the bottom left of the search box (Ctrl+S goes round the first three)</translation>
     </message>
     <message>
         <source>最匹配</source>
@@ -10362,24 +10689,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>right-click;system menu;context menu;compare;more options;Shift;shell</translation>
     </message>
     <message>
-        <source>在文件或文件夹上右键直接打开系统菜单，Shift+右键 打开 Win顺 菜单；应用、插件等仍打开 Win顺 菜单</source>
-        <translation>Right-clicking a file or folder opens the Windows context menu directly, and Shift+right-click opens WinShun&apos;s menu; apps and plugins still open WinShun&apos;s menu</translation>
-    </message>
-    <message>
-        <source>在文件或文件夹上右键打开 Win顺 菜单，Shift+右键 打开系统菜单；开启后互换</source>
-        <translation>Right-clicking a file or folder opens WinShun&apos;s menu, and Shift+right-click opens the Windows context menu; turn on to swap them</translation>
-    </message>
-    <message>
         <source>优先显示的文件类型</source>
         <translation>File types shown first</translation>
     </message>
     <message>
         <source>可执行;程序;脚本;优先;排在前面;扩展名;exe;bat;cmd;ps1;msi;Listary</source>
         <translation>executable;program;script;prefer;priority;first;extension;exe;bat;cmd;ps1;msi;Listary</translation>
-    </message>
-    <message>
-        <source>名字差不多时，这些类型排在前面，比如 curl.exe 排在同名文件夹前</source>
-        <translation>Among names that match as well, these types come first: curl.exe before the folder curl</translation>
     </message>
     <message>
         <source>优先显示的文件夹</source>
@@ -10392,10 +10707,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>按“最匹配”排序时生效，搜索框和“打开/另存为”窗口里都一样。名字和输入的一模一样的，和以前搜同样的字打开过的，仍在最前面。在某个文件夹窗口里打字时，先列那个文件夹里的，再列这些文件夹里的</source>
         <translation>Applies when sorted by best match, in the search box and beside Open/Save windows alike. A name that is exactly what you typed, and what you opened before for the same text, still come first. When you type in a folder&apos;s window, what is in that folder comes first, then what is in these</translation>
-    </message>
-    <message>
-        <source>搜到的文件里，这些文件夹（包括子文件夹）里的排在前面</source>
-        <translation>Of the files found, those in these folders (subfolders included) come first</translation>
     </message>
     <message>
         <source>不在索引里，暂时不起作用：文件夹不存在、被排除了，或它所在的磁盘没有收录</source>
@@ -10438,20 +10749,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>clear;empty;last;keep;privacy;search box;reset</translation>
     </message>
     <message>
-        <source>打开时搜索框是空的，回到“全部”；关掉时保留上次的文字并选中，直接输入就会替换</source>
-        <translation>Opens with an empty box, back in All; when off, the last words stay, selected, so typing replaces them</translation>
-    </message>
-    <message>
         <source>打开时切换为英文输入</source>
         <translation>Switch the input method to English on opening</translation>
     </message>
     <message>
         <source>输入法;英文;字母;中文;拼音首字母;IME;English</source>
         <translation>input method;IME;English;letters;Chinese;pinyin;initials</translation>
-    </message>
-    <message>
-        <source>中文输入法在搜索框里先用英文，直接打字母和拼音首字母；在框里切回中文照常可用，关掉后恢复原样；个别输入法不认这个切换，中文状态下直接打拼音字母也能搜</source>
-        <translation>A Chinese input method starts in English in the search box, so letters and pinyin initials go straight in; switching back to Chinese in the box still works, and it is put back on closing; a few input methods ignore the switch, and pinyin typed in Chinese mode is searched too</translation>
     </message>
     <message>
         <source>扩展;脚本;PowerShell;Python;内置功能;模块;网页搜索;搜索引擎;网址;web;plugin;extension;module</source>
@@ -10464,14 +10767,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>截图;截屏;快捷键;热键;F1;PrtScn;PixPin;Snipaste;screenshot</source>
         <translation>screenshot;screen capture;hotkey;shortcut;F1;PrtScn;PixPin;Snipaste;screenshot</translation>
-    </message>
-    <message>
-        <source>现在是 %1，在“插件”的截图卡片上改；贴图等其他快捷键也在那里</source>
-        <translation>Currently %1; change it on the Plugins screenshot card; pin-to-screen and other shortcuts are also there</translation>
-    </message>
-    <message>
-        <source>还没设，在“插件”的截图卡片上录一个，例如 F1；贴图等其他快捷键也在那里</source>
-        <translation>Not set yet; record one on the Plugins screenshot card, e.g. F1; pin-to-screen and other shortcuts are also there</translation>
     </message>
     <message>
         <source>去设置</source>
@@ -10506,10 +10801,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>settings;system;control panel;toggles;Bluetooth;volume;all;disable</translation>
     </message>
     <message>
-        <source>在“全部”里列出 Windows 设置页、控制面板和系统开关（如“关蓝牙”“音量 30”）；关掉后只找文件和内容</source>
-        <translation>Include Windows settings, Control Panel and system toggles in All, such as Bluetooth and volume. When off, search files and contents.</translation>
-    </message>
-    <message>
         <source>正则模式（Ctrl+R）</source>
         <translation>Regular expressions (Ctrl+R)</translation>
     </message>
@@ -10528,10 +10819,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>模糊;跳字;fzf;fuzzy;subsequence;缩写;匹配;关闭</source>
         <translation>fuzzy;fzf;subsequence;abbreviation;match;off</translation>
-    </message>
-    <message>
-        <source>按字符顺序跳字查找（如 nsrch 找 NameSearch.cpp、vcode 找 Visual Studio Code）；与现有搜索语法独立，可随时关闭</source>
-        <translation>Match non-contiguous characters in order (e.g. nsrch for NameSearch.cpp, vcode for Visual Studio Code). Independent of existing search syntax and can be turned off anytime.</translation>
     </message>
     <message>
         <source>无结果时：常规搜索完全不变，仅在无匹配时自动兜底（≥3 字符），零额外开销；始终开启：常规结果优先，模糊结果排后，搜索框旁显示 fz。关闭后仍可用 fz: 前缀按需触发（如 fz:rpt）</source>
@@ -10558,16 +10845,16 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>content;full text;text;switch;off;contents</translation>
     </message>
     <message>
-        <source>关掉后搜索框里不再有“内容”，“全部”只按名字找；Win顺 不读取文件里的文字，内容索引也会清空</source>
-        <translation>Off: no “Content” in the search box and “All” finds names only; WinShun reads no file’s text, and the content index is cleared</translation>
-    </message>
-    <message>
         <source>网页搜索建议</source>
         <translation>Web search suggestions</translation>
     </message>
     <message>
         <source>搜索建议;联想;补全;suggest;suggestion</source>
         <translation>search suggestions;autocomplete;complete;suggest;suggestion</translation>
+    </message>
+    <message>
+        <source>仅在输入网站关键词后才将查询词发给该网站</source>
+        <translation>Sends your query to the site only after typing its keyword</translation>
     </message>
     <message>
         <source>没有结果时用网页搜索</source>
@@ -10602,24 +10889,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Other program…</translation>
     </message>
     <message>
-        <source>在网站关键词后输入文字时，列出这个网站的搜索建议。只有这时才会把输入的文字发给那个网站</source>
-        <translation>When you type words after a site keyword, list that site&apos;s search suggestions. Only then is what you type sent to that site</translation>
-    </message>
-    <message>
         <source>截图历史关键词</source>
         <translation>Screenshot history keyword</translation>
     </message>
     <message>
         <source>截图;截图历史;截屏;关键词;screenshot</source>
         <translation>screenshot;screenshot history;capture;keyword;jt</translation>
-    </message>
-    <message>
-        <source>在搜索框输入“%1”加空格，列出截过的图，再输入文字按图里识别出的文字筛选；Enter 复制并粘贴，Ctrl+Enter 贴到屏幕，Delete 删除</source>
-        <translation>Type “%1” and a space in the search box to list your screenshots, then words to filter by the text recognized in them; Enter copies and pastes, Ctrl+Enter pins to the screen, Delete removes</translation>
-    </message>
-    <message>
-        <source>在搜索框输入“%1”加空格，列出已有截图（“记录截图”已关闭，新截图不再加入）；Enter 复制并粘贴，Ctrl+Enter 贴到屏幕，Delete 删除</source>
-        <translation>Type “%1” and a space in the search box to list existing screenshots (“Keep screenshots” is off, so new ones are not added); Enter copies and pastes, Ctrl+Enter pins to the screen, Delete removes</translation>
     </message>
     <message>
         <source>单击一条时</source>
@@ -10646,14 +10921,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>plain text;format;formatting;unformatted;strip formatting;rich text;style;font;keep formatting;Word;WPS</translation>
     </message>
     <message>
-        <source>粘贴文字时去掉字体、颜色、链接等格式，贴进 Word、WPS 也和打字一样。要保留格式时按 Shift+Enter，或在右键菜单里选“保留格式粘贴”</source>
-        <translation>Pasted words leave their fonts, colours and links behind, so in Word or WPS they look as if typed. To keep the formatting, press Shift+Enter or choose “Paste with formatting” in the right-click menu</translation>
-    </message>
-    <message>
-        <source>单击、双击、Enter、Alt+数字和快速粘贴快捷键都按纯文本粘贴；文件和图片照常粘贴</source>
-        <translation>A click, a double click, Enter, Alt+number and the quick paste keys all paste plain text; files and pictures paste as they are</translation>
-    </message>
-    <message>
         <source>用模拟键盘逐字输入粘贴文字</source>
         <translation>Type text keystroke by keystroke</translation>
     </message>
@@ -10662,32 +10929,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>type;keyboard;keystroke;simulate;paste disabled;password;remote desktop;vm</translation>
     </message>
     <message>
-        <source>适合禁止 Ctrl+V 的密码框、远程桌面或虚拟机；只对 2000 字以内的纯文本生效，更长文字、图片和文件仍用常规粘贴。不开启时也可在列表右键菜单选“逐字输入”</source>
-        <translation>For password fields, remote desktops or VMs that block Ctrl+V; applies to plain text up to 2000 characters, while longer text, pictures and files still paste normally. Even when off, you can choose “Type text” from an entry&apos;s right-click menu</translation>
-    </message>
-    <message>
-        <source>输入中途按 Esc 或切换窗口会立即停止，且不会覆盖系统剪贴板；管理员身份运行的程序里无法模拟输入</source>
-        <translation>Pressing Esc or switching windows stops typing at once and leaves the system clipboard untouched; cannot type into programs run as administrator</translation>
-    </message>
-    <message>
         <source>单击;点击;点一下;仅选中;不预览;关闭;off;单击复制;单击粘贴;只复制;直接粘贴;双击;远程;手机;触屏</source>
         <translation>click;single click;one click;select only;no preview;off;click to copy;click to paste;copy only;paste directly;double click;remote;phone;touch</translation>
-    </message>
-    <message>
-        <source>点一下只选中这一条，不打开预览，双击或按 Enter 粘贴。按住 Ctrl 或 Shift 点击是多选</source>
-        <translation>One click only selects the entry without opening preview; double-click or press Enter to paste. Ctrl+click and Shift+click pick several</translation>
-    </message>
-    <message>
-        <source>点一下就复制并收起剪贴板，到要用的地方按 Ctrl+V。按住 Ctrl 或 Shift 点击是多选</source>
-        <translation>One click copies and closes the clipboard; press Ctrl+V where you need it. Ctrl+click and Shift+click pick several</translation>
-    </message>
-    <message>
-        <source>点一下就粘贴，和 Windows 自带的剪贴板一样，手机远程操作时也方便。按住 Ctrl 或 Shift 点击是多选</source>
-        <translation>One click pastes, as in Windows&apos; own clipboard history, which also helps when you control the PC from a phone. Ctrl+click and Shift+click pick several</translation>
-    </message>
-    <message>
-        <source>点一下预览，双击或按 Enter 粘贴。按住 Ctrl 或 Shift 点击是多选</source>
-        <translation>A click previews; a double click or Enter pastes. Ctrl+click and Shift+click pick several</translation>
     </message>
     <message>
         <source>粘贴后保持位置</source>
@@ -10702,20 +10945,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>pin;always;keep;stay up;do not close;paste several;paste one after another;Ctrl+T;pinned;keep open;stay open</translation>
     </message>
     <message>
-        <source>不用每次按 Ctrl+T：剪贴板打开就是钉住的，粘贴后不收起，适合连着粘贴好几条；按 Esc 关闭，Ctrl+T 可以临时取消</source>
-        <translation>No Ctrl+T each time: the clipboard opens pinned and stays up after a paste, for pasting several entries one after another. Esc closes it, and Ctrl+T unpins it for that opening</translation>
-    </message>
-    <message>
         <source>位置;顺序;排序;跳到最前;置顶;不动;固定顺序;粘贴后</source>
         <translation>place;position;order;sort;jump to top;stay;fixed order;after paste</translation>
     </message>
     <message>
         <source>图片缩略图</source>
         <translation>Picture thumbnails</translation>
-    </message>
-    <message>
-        <source>小：图片那一行和别的一样高；大：缩略图能看清细节，不用打开预览</source>
-        <translation>Small: a picture&apos;s row is as high as any other. Large: thumbnails big enough to make out, without the preview</translation>
     </message>
     <message>
         <source>缩略图;图片;截图;放大;看清;细节;等高;一样高;行高;整齐</source>
@@ -10730,36 +10965,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>layout;above;below;flip;upside down;reverse;order;search bar;search box;top;bottom;fixed;stay</translation>
     </message>
     <message>
-        <source>开在光标上方时上下翻过来：最新的条目挨着光标，越往上越早。关掉后，始终从上往下排</source>
-        <translation>Opened above the cursor, the window turns upside down: the newest entry next to the cursor, older ones further up. Off: always listed from the top down</translation>
-    </message>
-    <message>
-        <source>开在光标上方时上下翻过来：搜索框和最新的条目挨着光标，越往上越早。关掉后，搜索框始终在窗口顶部</source>
-        <translation>Opened above the cursor, the window turns upside down: the search box and the newest entry next to the cursor, older ones further up. Off: the search box always stays at the top of the window</translation>
-    </message>
-    <message>
-        <source>始终从上往下排，搜索框在条目下面</source>
-        <translation>Always listed from the top down, the search box below the entries</translation>
-    </message>
-    <message>
-        <source>搜索框始终在窗口顶部，最新的条目在最上面</source>
-        <translation>The search box always stays at the top of the window, the newest entry at the top</translation>
-    </message>
-    <message>
         <source>搜索框位置</source>
         <translation>Search box position</translation>
     </message>
     <message>
         <source>布局;上方;下方;搜索框;位置;输入框;顶部;底部</source>
         <translation>layout;above;below;search box;position;input;top;bottom</translation>
-    </message>
-    <message>
-        <source>远离光标时，条目挨着光标，搜索框在窗口另一头</source>
-        <translation>Away from the cursor: the entries next to it, the search box at the other end</translation>
-    </message>
-    <message>
-        <source>远离光标时，搜索框放到条目下面</source>
-        <translation>Away from the cursor: the search box below the entries</translation>
     </message>
     <message>
         <source>靠近光标</source>
@@ -10776,10 +10987,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>搜索框;搜索;隐藏;关闭;输入框;打字</source>
         <translation>search box;search;hide;off;field;typing</translation>
-    </message>
-    <message>
-        <source>关掉后窗口顶上只留按钮，打字不再搜索；方向键、Enter 和快捷键照常</source>
-        <translation>Off: only the buttons stay at the top and typing searches nothing; arrows, Enter and shortcuts work as ever</translation>
     </message>
     <message>
         <source>输入程序文件名，例如 KeePass.exe</source>
@@ -10810,20 +11017,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>count;number;limit;custom</translation>
     </message>
     <message>
-        <source>不限条数，只按下面的保留时间删除；“固定”和分组里的一直保留</source>
-        <translation>No limit on the number; only the time below removes entries. Pinned and grouped entries are kept for good</translation>
-    </message>
-    <message>
         <source>导入剪贴板历史</source>
         <translation>Import clipboard history</translation>
     </message>
     <message>
         <source>CopyQ;Ditto;导入;迁移;分组;文本;表格;txt;csv;import</source>
         <translation>CopyQ;Ditto;import;migrate;groups;tabs;text;table;spreadsheet;txt;csv</translation>
-    </message>
-    <message>
-        <source>从 CopyQ、Ditto、文本文件（.txt）或表格文件（.csv）导入，放进分组里，不会被自动删除</source>
-        <translation>Import from CopyQ, Ditto, a text file (.txt) or a table (.csv) into groups; they are never deleted automatically</translation>
     </message>
     <message>
         <source>从 CopyQ 导入</source>
@@ -10836,6 +11035,186 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>取消</source>
         <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>不显示搜索框也不自动跳转，Ctrl+G 照常可用</source>
+        <translation>Hides the search bar and disables auto-jump; Ctrl+G still works</translation>
+    </message>
+    <message>
+        <source>打开自绘选文件窗口后回来点“识别窗口”即可适配</source>
+        <translation>Open the custom file window, then return and click “Identify window”</translation>
+    </message>
+    <message>
+        <source>仅存于本机，不会上传。按住 Ctrl 或 Shift 点击可多选合并粘贴。</source>
+        <translation>Stored locally only, never uploaded. Hold Ctrl or Shift to multi-select and paste together.</translation>
+    </message>
+    <message>
+        <source>密码管理器复制的内容不会记录；关闭后保留已有历史</source>
+        <translation>Password manager copies are never recorded; turning off keeps existing history</translation>
+    </message>
+    <message>
+        <source>记下一次复制时轻响一声，打开时先响一声。密码管理器等不记录的复制不响；音量跟随 Windows“系统声音”</source>
+        <translation>Plays a subtle sound when a copy is recorded (and once when enabled). Silent for ignored copies such as password managers; follows Windows System Sounds volume</translation>
+    </message>
+    <message>
+        <source>Win顺 截图由下方单独控制</source>
+        <translation>WinShun screenshots are controlled separately below</translation>
+    </message>
+    <message>
+        <source>全部：复制、贴图、保存都记录；仅复制时：只记点“复制”的；不记录：仅写入系统剪贴板，不进历史</source>
+        <translation>All: records copied, pinned, and saved captures. Copied only: records only when clicking Copy. Off: copies go to the system clipboard without entering history</translation>
+    </message>
+    <message>
+        <source>搜索框输入“%1 ”列出已有截图（“记录截图”已关闭）</source>
+        <translation>Type “%1 ” in the search box to list existing screenshots (“Record screenshots” is off)</translation>
+    </message>
+    <message>
+        <source>搜索框输入“%1 ”列出截图，再打字按图中文字筛选</source>
+        <translation>Type “%1 ” in the search box to list screenshots, then type to filter by OCR text</translation>
+    </message>
+    <message>
+        <source>Enter 复制并粘贴，Ctrl+Enter 贴到屏幕，Delete 删除</source>
+        <translation>Enter copies and pastes, Ctrl+Enter pins to screen, Delete removes</translation>
+    </message>
+    <message>
+        <source>相同内容再次复制也记为新条；关闭时只留一条移到最前。半秒内重复算同一次复制，从剪贴板粘贴不重复记录</source>
+        <translation>Keeps a new entry when copying identical content again; when off, moves the existing entry to the top. Duplicates within 0.5 s count as one copy, and pasting from history is not re-recorded</translation>
+    </message>
+    <message>
+        <source>密码管理器里的密码仍然不记</source>
+        <translation>Passwords from password managers are still never recorded</translation>
+    </message>
+    <message>
+        <source>支持 Chrome、Edge 等无痕窗口；Firefox 隐私窗口的复制无法与密码区分，因此始终不记</source>
+        <translation>Applies to Chrome, Edge, and similar private windows; Firefox private windows cannot be distinguished from passwords and are always ignored</translation>
+    </message>
+    <message>
+        <source>要保留格式粘贴请按 Shift+Enter</source>
+        <translation>Press Shift+Enter to paste with formatting</translation>
+    </message>
+    <message>
+        <source>去掉字体、颜色、链接等格式，单击、双击、Enter、数字键和快速粘贴均生效；文件和图片照常粘贴</source>
+        <translation>Strips fonts, colors, and links for click, double-click, Enter, number keys, and quick paste; files and images paste normally</translation>
+    </message>
+    <message>
+        <source>适合禁用 Ctrl+V 的密码框或远程桌面（限 2000 字内纯文本）</source>
+        <translation>For password fields or remote desktops that block Ctrl+V (plain text up to 2,000 chars)</translation>
+    </message>
+    <message>
+        <source>更长文字、图片和文件仍用常规粘贴；不开启时也可在右键菜单选“逐字输入”。中途按 Esc 或切窗立即停止，管理员程序窗口中无法模拟输入</source>
+        <translation>Longer text, images, and files still use regular paste; also available via right-click → “Type text”. Press Esc or switch windows to stop; unavailable in elevated windows</translation>
+    </message>
+    <message>
+        <source>粘贴后不收起，适合连续粘贴多条；按 Esc 关闭，Ctrl+T 临时取消</source>
+        <translation>Stays open after pasting for pasting multiple items in a row; Esc closes, Ctrl+T unpins temporarily</translation>
+    </message>
+    <message>
+        <source>粘贴后留在原位置不跳到最前，重新复制仍会置顶。粘贴过的条目带蓝色对勾，也不会因保留时间到期被删</source>
+        <translation>Keeps pasted entries in place instead of moving them to the top (re-copying still moves to top). Pasted entries show a blue check and do not expire</translation>
+    </message>
+    <message>
+        <source>列表和预览只显示首尾各 4 位，粘贴仍为完整内容；右键选“显示内容”可查看。自动识别 sk-、ghp_、AKIA、JWT、私钥及 API_KEY=/token: 等格式，仅对开启后新复制的内容生效</source>
+        <translation>Shows only the first and last 4 characters while pasting the full value; right-click → “Show content” to reveal. Detects sk-, ghp_, AKIA, JWTs, private keys, and API_KEY=/token: for newly copied items</translation>
+    </message>
+    <message>
+        <source>查看预览时联网读取网页标题和简介</source>
+        <translation>Fetches the page title and summary online when previewing a link</translation>
+    </message>
+    <message>
+        <source>不联网，仅显示网址</source>
+        <translation>Offline; shows URLs only</translation>
+    </message>
+    <message>
+        <source>仅显示复制内容，隐藏图标、时间与顶底栏</source>
+        <translation>Shows copied content only, hiding icons, timestamps, and top/bottom bars</translation>
+    </message>
+    <message>
+        <source>悬停;预览;中键;侧边预览;hover;preview</source>
+        <translation>hover;preview;middle click;side preview</translation>
+    </message>
+    <message>
+        <source>按钮;操作;右键;row buttons;actions</source>
+        <translation>buttons;actions;inline;context menu;row buttons</translation>
+    </message>
+    <message>
+        <source>按 Ctrl++ / Ctrl+- 快速调整，Ctrl+0 恢复跟随</source>
+        <translation>Press Ctrl++ / Ctrl+- to resize quickly, Ctrl+0 to follow UI size</translation>
+    </message>
+    <message>
+        <source>“密集”是每条一行的小字</source>
+        <translation>“Dense” shows compact single-line rows</translation>
+    </message>
+    <message>
+        <source>开在光标上方时上下倒序，让最新条目挨着光标；关掉后始终从上往下排</source>
+        <translation>Reverses order when opening above the caret so the newest item stays nearest; when off, always lists top to bottom</translation>
+    </message>
+    <message>
+        <source>关掉后打字不再搜索；方向键、Enter 和快捷键照常可用</source>
+        <translation>When off, typing no longer searches; arrow keys, Enter, and shortcuts still work</translation>
+    </message>
+    <message>
+        <source>例如 Win+Alt+V</source>
+        <translation>For example, Win+Alt+V</translation>
+    </message>
+    <message>
+        <source>双击 %1 已可打开，此处可再加一个键</source>
+        <translation>Double-tapping %1 already opens it; add an extra key here</translation>
+    </message>
+    <message>
+        <source>支持左右 Ctrl/Alt/Shift、Caps Lock 或 F 键</source>
+        <translation>Supports left/right Ctrl, Alt, Shift, Caps Lock, or F-keys</translation>
+    </message>
+    <message>
+        <source>在任意程序里按下即去除字体、颜色和链接后粘贴（剪贴板内同步转为纯文本）；不记录历史时也能用</source>
+        <translation>Strips fonts, colors, and links before pasting in any app (also converts the clipboard to plain text); works even with history off</translation>
+    </message>
+    <message>
+        <source>由索引服务代按粘贴键；关闭后仅复制</source>
+        <translation>Index service sends the paste key; when off, only copies</translation>
+    </message>
+    <message>
+        <source>已内置 Xshell、MobaXterm、PuTTY、mintty，可补充其他终端</source>
+        <translation>Built-in for Xshell, MobaXterm, PuTTY, and mintty; add other terminals here</translation>
+    </message>
+    <message>
+        <source>按 %1+1 至 9 粘贴可见条目，加 Shift 保留格式</source>
+        <translation>Press %1+1 to 9 to paste visible items; add Shift to keep formatting</translation>
+    </message>
+    <message>
+        <source>按 %1+1 至 9 粘贴可见条目，加 Shift 贴纯文本</source>
+        <translation>Press %1+1 to 9 to paste visible items; add Shift for plain text</translation>
+    </message>
+    <message>
+        <source>按“全部”前 9 条直接粘贴；会占用其他程序的同名快捷键</source>
+        <translation>Pastes the first 9 items in “All” directly; overrides matching shortcuts in other apps</translation>
+    </message>
+    <message>
+        <source>沿用“固定优先”顺序，不受搜索和分组影响；启用后会占用浏览器切换标签页等同名快捷键</source>
+        <translation>Follows “Pinned first” order regardless of search or groups; overrides shortcuts such as browser tab switching</translation>
+    </message>
+    <message>
+        <source>光标在搜索框末尾按 → 也可打开</source>
+        <translation>Also opens with → at the end of the search box</translation>
+    </message>
+    <message>
+        <source>需安装截图插件</source>
+        <translation>Requires the Screenshot plugin</translation>
+    </message>
+    <message>
+        <source>“固定”和分组里的条目不计入上限</source>
+        <translation>Pinned and grouped items do not count toward the limit</translation>
+    </message>
+    <message>
+        <source>超期未用自动清理，固定与分组内除外</source>
+        <translation>Unused items older than this are removed, except pinned and grouped ones</translation>
+    </message>
+    <message>
+        <source>自动隐藏：列表中不显示但可搜到，仍占条数上限；自动清理：直接删除。拔出 U 盘或断开网络盘不算</source>
+        <translation>Auto-hide: hidden from list but searchable and counts toward limit. Auto-clean: deleted permanently. Unplugged USB or offline network drives are ignored</translation>
+    </message>
+    <message>
+        <source>支持 CopyQ、Ditto、.txt 与 .csv，导入至独立分组</source>
+        <translation>Supports CopyQ, Ditto, .txt, and .csv; imported into a group</translation>
     </message>
     <message>
         <source>导入…</source>
@@ -10860,6 +11239,10 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>开始导入</source>
         <translation>Start import</translation>
+    </message>
+    <message>
+        <source>将历史、分组、备注和图片导出为 ZIP，或从备份还原</source>
+        <translation>Export history, groups, notes, and images to a ZIP, or restore from one</translation>
     </message>
     <message>
         <source>清除剪贴板历史</source>
@@ -10914,10 +11297,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>usage;statistics;users;privacy;online;telemetry</translation>
     </message>
     <message>
-        <source>每天最多一次告诉 lcstp.com 这台电脑在用 Win顺，用来统计用户数</source>
-        <translation>At most once a day tells lcstp.com that this PC uses WinShun, to count the users</translation>
-    </message>
-    <message>
         <source>备份</source>
         <translation>Backup</translation>
     </message>
@@ -10935,7 +11314,7 @@ Double-click grip: expand/collapse search panel</translation>
     </message>
     <message>
         <source>同步收藏、快捷键、外观等设置和插件里的选项。不同步：搜哪些盘和文件夹、代理、界面大小、剪贴板历史、装了哪些插件和开没开、截图插件自己的设置。别的电脑的改动合进来之前，这台电脑原来的设置先存一份到数据文件夹的 backups 里。</source>
-        <translation>Syncs favorites, settings such as shortcuts and appearance, and the plugins' options. Not synced: the drives and folders searched, the proxy, the interface size, clipboard history, which plugins are installed and on, and the screenshot plugin's own settings. Before another computer's changes are merged in, this computer's settings are saved to backups in the data folder.</translation>
+        <translation>Syncs favorites, settings such as shortcuts and appearance, and the plugins&apos; options. Not synced: the drives and folders searched, the proxy, the interface size, clipboard history, which plugins are installed and on, and the screenshot plugin&apos;s own settings. Before another computer&apos;s changes are merged in, this computer&apos;s settings are saved to backups in the data folder.</translation>
     </message>
     <message>
         <source>云备份（WebDAV / GitHub）</source>
@@ -10946,28 +11325,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>cloud backup;WebDAV;Nutstore;Nextcloud;NAS;alist;GitHub;cloud;backup;sync</translation>
     </message>
     <message>
-        <source>安装官方“云备份”插件，可将设置和收藏自动备份并同步到 WebDAV（坚果云、NAS 等）或 GitHub 私有仓库</source>
-        <translation>Install the official Cloud Backup plugin to automatically back up and sync settings and favorites to WebDAV (Nextcloud, NAS, etc.) or a private GitHub repository</translation>
-    </message>
-    <message>
-        <source>“云备份”插件未开启：在插件卡片上打开并填好 WebDAV 或 GitHub 私有仓库地址即可使用</source>
-        <translation>The Cloud Backup plugin is off: enable it on its plugin card and enter a WebDAV folder or private GitHub repository</translation>
-    </message>
-    <message>
-        <source>已配置 WebDAV / GitHub：在“云备份”插件卡片上可查看状态、立即备份或修改地址</source>
-        <translation>WebDAV / GitHub is configured: open the Cloud Backup card to view status, back up now or change the address</translation>
-    </message>
-    <message>
-        <source>已安装“云备份”插件：填上 WebDAV（坚果云、NAS 等）或 GitHub 私有仓库地址即可使用</source>
-        <translation>Cloud Backup is installed: enter a WebDAV folder or private GitHub repository on its card to start</translation>
-    </message>
-    <message>
         <source>同步;多台电脑;公司电脑;家里;换电脑;云;WebDAV;GitHub;坚果云;云备份;sync;cloud</source>
         <translation>sync;computers;office;home;new PC;cloud;WebDAV;GitHub;Nutstore;cloud backup</translation>
-    </message>
-    <message>
-        <source>几台电脑的收藏和设置保持一致，改一台，另一台几分钟内跟着变；可用同步盘文件夹，或通过上方“云备份”插件走 WebDAV / GitHub</source>
-        <translation>Keeps favorites and settings the same across your computers within minutes, using a synced folder or WebDAV / GitHub via the Cloud Backup plugin above</translation>
     </message>
     <message>
         <source>没有同步成功：%1</source>
@@ -10996,10 +11355,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>备份;同步;云;WebDAV;坚果云;OneDrive;网盘;导出;backup;sync</source>
         <translation>backup;sync;cloud;WebDAV;Nutstore;OneDrive;export;save settings</translation>
-    </message>
-    <message>
-        <source>设置有变化时自动备份到你选的文件夹</source>
-        <translation>When settings change, a backup goes to a folder you choose</translation>
     </message>
     <message>
         <source>保留几份</source>
@@ -11146,10 +11501,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Restore defaults</translation>
     </message>
     <message>
-        <source>重置;默认;reset</source>
-        <translation>reset;default</translation>
-    </message>
-    <message>
         <source>确定要恢复吗？再点一次</source>
         <translation>Sure? Click again</translation>
     </message>
@@ -11208,10 +11559,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Index location</translation>
     </message>
     <message>
-        <source>移动索引;磁盘空间;C盘;D盘;index</source>
-        <translation>move index;disk space;drive C;drive D;index</translation>
-    </message>
-    <message>
         <source>正在移动… %1%，期间可以照常搜索</source>
         <translation>Moving… %1%. Searching works as usual meanwhile</translation>
     </message>
@@ -11244,32 +11591,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Windows, Program Files, AppData and the like; so many files make searches slower</translation>
     </message>
     <message>
-        <source>Word、Excel、PowerPoint、PDF、WPS、RTF 和 epub，图片里的文字除外</source>
-        <translation>Word, Excel, PowerPoint, PDF, WPS, RTF and EPUB; text in pictures is not read</translation>
-    </message>
-    <message>
-        <source>“固定”和分组里的不算，一直保留</source>
-        <translation>Pinned and grouped entries do not count and are kept for good</translation>
-    </message>
-    <message>
         <source>“省内存”少占约 50 MB，但文字偏模糊</source>
         <translation>“Save memory” uses about 50 MB less, but text is a little blurry</translation>
-    </message>
-    <message>
-        <source>“自动”时放在下方，放不下就换到旁边</source>
-        <translation>“Auto” puts it below the dialog, or beside it when there is no room</translation>
-    </message>
-    <message>
-        <source>跟随 Windows 显示语言，暂不支持的语言使用英文</source>
-        <translation>Follow the Windows display language. Use English for unsupported languages.</translation>
-    </message>
-    <message>
-        <source>不想换掉 Win+V 时用，例如 Win+Alt+V</source>
-        <translation>For when you keep Win+V as it is, such as Win+Alt+V</translation>
-    </message>
-    <message>
-        <source>任何位置的同名文件夹都跳过，例如 node_modules</source>
-        <translation>Folders by these names are skipped wherever they are, such as node_modules</translation>
     </message>
     <message>
         <source>任务栏</source>
@@ -11292,10 +11615,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Switching restarts File Explorer and closes its open folder windows</translation>
     </message>
     <message>
-        <source>另设一个组合键打开搜索框，例如 Alt+Space</source>
-        <translation>Another key combination that opens the search box, such as Alt+Space</translation>
-    </message>
-    <message>
         <source>再次按下快捷键时</source>
         <translation>When the shortcut is pressed again</translation>
     </message>
@@ -11312,32 +11631,16 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Again;Twice;Press again;Search panel;Expand;Ctrl+E;Panel;Close;panel;again;expand</translation>
     </message>
     <message>
-        <source>只存在这台电脑上，不会上传。按住 Ctrl 或 Shift 点击可以多选，合在一起粘贴。</source>
-        <translation>Kept on this PC only, never uploaded. Ctrl+click or Shift+click to pick several and paste them together.</translation>
-    </message>
-    <message>
         <source>在“打开”“另存为”旁搜文件夹和文件，选中后直接转过去</source>
         <translation>Search folders and files beside Open and Save As dialogs; the dialog goes to the one you pick</translation>
-    </message>
-    <message>
-        <source>在“打开”“另存为”里按 Ctrl+G，转到文件管理器当前的文件夹</source>
-        <translation>Press Ctrl+G in an Open or Save As dialog to go to your file manager’s current folder</translation>
     </message>
     <message>
         <source>可在任务栏设置里把“搜索”选成“隐藏”</source>
         <translation>You can set “Search” to “Hide” in taskbar settings</translation>
     </message>
     <message>
-        <source>在后台记下文件里的文字，搜索快得多，约占一两百 MB。关掉会清空索引；建立时可以暂停，之后接着读</source>
-        <translation>Notes the text in files in the background, which makes searches much faster; takes about 100–200 MB. Turning it off clears the index; while it is being built you can pause it and carry on later</translation>
-    </message>
-    <message>
         <source>只在电脑空闲时建立索引</source>
         <translation>Build the index only when the computer is idle</translation>
-    </message>
-    <message>
-        <source>大批文件留到几分钟没用电脑、接着电源时再读，一用电脑就停下；改过的少量文件照常更新。适合容易发热的笔记本</source>
-        <translation>Large batches of files wait until the computer has been unused for a few minutes and is plugged in, and stop as soon as you use it; the few files you change are still updated as usual. Handy for laptops that run hot</translation>
     </message>
     <message>
         <source>暂停</source>
@@ -11348,24 +11651,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Resume</translation>
     </message>
     <message>
-        <source>在搜索框按 Tab、Shift+Tab 切换“全部”“文件”“内容”；Ctrl+Tab 在“文件”里切换文件类型，在“内容”里切换文件夹。</source>
-        <translation>Press Tab or Shift+Tab in the search box to switch between All, Files and Content; Ctrl+Tab switches the type of file in Files, the folder in Content.</translation>
-    </message>
-    <message>
-        <source>不显示搜索框，也不自动转过去；Ctrl+G 照常可用。在搜索框的“更多”菜单里添加</source>
-        <translation>No search bar, and no switching folders by itself; Ctrl+G still works. Added from the search bar’s “More” menu</translation>
-    </message>
-    <message>
         <source>密码;隐私;排除;程序;截图;exe;KeePass</source>
         <translation>password;privacy;exclude;programs;screenshot;exe;KeePass</translation>
     </message>
     <message>
         <source>对话框</source>
         <translation>Dialogs</translation>
-    </message>
-    <message>
-        <source>不用按 Ctrl+G，对话框自己转到文件管理器当前的文件夹</source>
-        <translation>Without Ctrl+G: file dialogs go to the folder open in the file manager by themselves</translation>
     </message>
     <message>
         <source>已固定，点它就能打开 Win顺</source>
@@ -11385,36 +11676,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>For Windows’ own search, press Left Alt once before typing</translation>
     </message>
     <message>
-        <source>截图和复制的图片也记下来</source>
-        <translation>Screenshots and copied pictures too</translation>
-    </message>
-    <message>
-        <source>复制的图片也记下来；Win顺 截图在下方单独控制</source>
-        <translation>Copied pictures too; WinShun screenshots are controlled separately below</translation>
-    </message>
-    <message>
         <source>截图;截屏;贴图;保存;复制;历史;screenshot;pin</source>
         <translation>screenshot;capture;pin;save;copy;history</translation>
-    </message>
-    <message>
-        <source>复制、贴图、保存的 Win顺 截图都记进剪贴板历史</source>
-        <translation>WinShun screenshots copied, pinned, or saved all go into clipboard history</translation>
-    </message>
-    <message>
-        <source>只有点“复制”的 Win顺 截图记进剪贴板历史，只贴图或保存的不记</source>
-        <translation>Only WinShun screenshots you copy go into clipboard history; pinning or saving alone is not recorded</translation>
-    </message>
-    <message>
-        <source>Win顺 截图不记进剪贴板历史；复制仍写入系统剪贴板，可直接粘贴</source>
-        <translation>WinShun screenshots are not kept in clipboard history; copying still puts them on the clipboard to paste</translation>
-    </message>
-    <message>
-        <source>所有设置回到刚安装时的样子</source>
-        <translation>All settings go back to how they were when installed</translation>
-    </message>
-    <message>
-        <source>打开文件夹、打开文件所在位置时用它；没装的不列</source>
-        <translation>Used to open folders and the folder a file is in; one not installed is not listed</translation>
     </message>
     <message>
         <source>其他（自定义）</source>
@@ -11449,64 +11712,24 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Optional: without it, the file’s folder opens</translation>
     </message>
     <message>
-        <source>按扩展名列出；Word、PDF 等文档由“搜索文档”负责</source>
-        <translation>By extension; Word, PDF and other documents come under “Search documents”</translation>
-    </message>
-    <message>
         <source>搜索记录、剪贴板历史和日志</source>
         <translation>Search history, clipboard history and logs</translation>
-    </message>
-    <message>
-        <source>分两组排时选哪组在前；“混合”不分组，文件夹和文件一起按下面的排序排</source>
-        <translation>Two groups, either one first; or mixed: one list in the order chosen below</translation>
-    </message>
-    <message>
-        <source>文件索引和内容索引，共 %1；可以移到其他内置硬盘</source>
-        <translation>File and content indexes, %1 in all; they can move to another internal drive</translation>
-    </message>
-    <message>
-        <source>文件索引和内容索引；可以移到其他内置硬盘</source>
-        <translation>File and content indexes; they can move to another internal drive</translation>
     </message>
     <message>
         <source>比上限大的文件不查找内容。</source>
         <translation>Files larger than the limit are not searched for text.</translation>
     </message>
     <message>
-        <source>没被认出来的游戏，可以加在这里</source>
-        <translation>Add games that are not recognized by themselves</translation>
-    </message>
-    <message>
-        <source>游戏全屏或藏起鼠标时不打开，免得蹲下时误触</source>
-        <translation>Not while a game is full screen or hides the pointer, so crouching doesn’t open it</translation>
-    </message>
-    <message>
         <source>点“固定”后选“是”；打开的若是文件夹，右键其中的图标选“固定到任务栏”</source>
         <translation>Click “Pin”, then “Yes”. If a folder opens instead, right-click the icon in it and choose “Pin to taskbar”</translation>
-    </message>
-    <message>
-        <source>登录 Windows 后在后台运行</source>
-        <translation>Runs in the background once you sign in to Windows</translation>
-    </message>
-    <message>
-        <source>看视频、放幻灯片时也不打开</source>
-        <translation>Not while watching videos or showing slides either</translation>
     </message>
     <message>
         <source>系统文件夹;Program Files;AppData;Windows;node_modules</source>
         <translation>system folders;Program Files;AppData;Windows;node_modules</translation>
     </message>
     <message>
-        <source>给密码管理器、外部截图工具等再加一层保险</source>
-        <translation>An extra safeguard for password managers, external screenshot tools, and the like</translation>
-    </message>
-    <message>
         <source>补上 U 盘等非 NTFS 磁盘在 Win顺 关闭期间的改动</source>
         <translation>Catches up on changes made to USB drives and other non-NTFS disks while WinShun was not running</translation>
-    </message>
-    <message>
-        <source>要先打开 Windows 设置里的“透明效果”</source>
-        <translation>Turn on “Transparency effects” in Windows Settings first</translation>
     </message>
     <message>
         <source>记录</source>
@@ -11515,14 +11738,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>输入名称或拼音也能找到</source>
         <translation>Its name, or the name’s pinyin, finds it too</translation>
-    </message>
-    <message>
-        <source>这么久没用过的自动删除，分组里的除外</source>
-        <translation>Entries not used for this long are deleted, except those in groups</translation>
-    </message>
-    <message>
-        <source>按 %1+1 打开当前可见的第 1 行，依此类推到第 9 行（随列表滚动更新）</source>
-        <translation>%1+1 opens the first visible row, up to the ninth (follows scrolling)</translation>
     </message>
     <message>
         <source>序号提示</source>
@@ -11537,10 +11752,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Open the launcher in letter jump</translation>
     </message>
     <message>
-        <source>搜索框空着打开时就有字母，按字母打开那一行，Esc 关掉；要打字先轻按一下直达键</source>
-        <translation>Opened with an empty box, the letters are already there: a letter opens its row, Esc closes. To type, tap the jump key first</translation>
-    </message>
-    <message>
         <source>字母直达;打开;默认;直接;启动器;搜索框</source>
         <translation>letter jump;open;default;directly;launcher;search box</translation>
     </message>
@@ -11549,24 +11760,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Open the clipboard in letter jump</translation>
     </message>
     <message>
-        <source>打开就有字母，按字母粘贴那一条，Esc 关掉；要搜索先轻按一下直达键</source>
-        <translation>The letters are there as it opens: a letter pastes its entry, Esc closes. To search, tap the jump key first</translation>
-    </message>
-    <message>
         <source>字母直达;打开;默认;直接;剪贴板;粘贴</source>
         <translation>letter jump;open;default;directly;clipboard;paste</translation>
     </message>
     <message>
         <source>对话框搜索栏进入即直达</source>
         <translation>Enter the dialog search bar in letter jump</translation>
-    </message>
-    <message>
-        <source>双击 %1 进到“打开”“另存为”窗口下的搜索栏时就有字母，按字母转到那一行；用鼠标点进去照常打字</source>
-        <translation>Going into the search bar under Open and Save dialogs with %1 twice brings the letters: a letter goes to its row. Clicked into, the box takes typing as usual</translation>
-    </message>
-    <message>
-        <source>用双击修饰键进到“打开”“另存为”窗口下的搜索栏时才有；双击修饰键现在关着</source>
-        <translation>Only when the search bar under Open and Save dialogs is entered with a double tap, which is off now</translation>
     </message>
     <message>
         <source>字母直达;打开;默认;直接;对话框;另存为;双击</source>
@@ -11581,20 +11780,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Automatic letter jump delay (milliseconds)</translation>
     </message>
     <message>
-        <source>窗口出来后等这么久才出字母；这期间先打了字或点了鼠标，这次就照常搜索。0 是立即，最多 5000（1000 是 1 秒），上面三项共用</source>
-        <translation>How long after the window appears the letters come; type or click before then and this time it is a search as usual. 0 is at once, 5000 at most (1000 is 1 second), shared by the three above</translation>
-    </message>
-    <message>
         <source>字母直达;打开;自动;延迟;等待;毫秒;delay</source>
         <translation>letter jump;open;automatic;delay;wait;milliseconds</translation>
-    </message>
-    <message>
-        <source>启动器、剪贴板和对话框搜索栏共用；关闭数字键时提前预览各行字母，轻按直达键后高亮触发</source>
-        <translation>Shared by the launcher, clipboard, and dialog search bar; when number keys are off, previews each row&apos;s letter and highlights them after tapping the jump key</translation>
-    </message>
-    <message>
-        <source>启动器、剪贴板和对话框搜索栏共用；隐藏提示不影响数字快捷键，关闭数字键时也用于预览字母直达</source>
-        <translation>Shared by the launcher, clipboard, and dialog search bar; number shortcuts still work when hints are hidden, and when number keys are off this also previews letter jump</translation>
     </message>
     <message>
         <source>快捷键;数字键;字母;字母直达;图标;按住;显示;隐藏</source>
@@ -11638,10 +11825,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>diagnostics;log;slow indexing;troubleshooting;feedback;display;font;wrong characters;garbled text;screenshot;cursor;pointer;stutter;capture;lag</translation>
     </message>
     <message>
-        <source>导出一个压缩包发给开发者，用来查问题</source>
-        <translation>Export an archive to send to the developer when something is wrong</translation>
-    </message>
-    <message>
         <source>导出后会打开文件夹，把 WinShun-diagnostics.zip 发给开发者即可。包含索引耗时和错误、截图的耗时和卡顿、鼠标指针设置、界面显示和字体的状态，可能含文件路径；不含设置、剪贴板或文档正文。界面显示不对时先导出再重启，重启后就查不到了。诊断记录最多 3 MB，过期自动清理；诊断包只保留一份</source>
         <translation>Export opens the folder: send WinShun-diagnostics.zip to the developer. It includes indexing times and errors, how long screenshots take and where they stutter, mouse pointer settings, and the state of the display and fonts, and may contain file paths. Settings, clipboard and document text are excluded. If something on screen looks wrong, export before restarting: a restart clears what shows the cause. Diagnostic records are capped at 3 MB; files untouched for 7 days are removed. Only the latest archive is kept</translation>
     </message>
@@ -11682,14 +11865,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Search bar · %1</translation>
     </message>
     <message>
-        <source>截图是可选插件：在“插件”的插件库里安装，再录一个快捷键，例如 F1</source>
-        <translation>Screen capture is an optional plugin: install it from the plugin library under Plugins, then record a shortcut, such as F1</translation>
-    </message>
-    <message>
-        <source>截图插件还没打开：在“插件”的截图卡片上打开，再录一个快捷键，例如 F1</source>
-        <translation>The screen capture plugin isn’t turned on: turn it on on its card under Plugins, then record a shortcut, such as F1</translation>
-    </message>
-    <message>
         <source>去插件库</source>
         <translation>Go to plugin library</translation>
     </message>
@@ -11700,14 +11875,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>Opus;DOpus;打字;范围;整个电脑;全盘;当前文件夹;type to search;scope</source>
         <translation>Opus;DOpus;typing;type to search;scope;whole computer;all drives;current folder</translation>
-    </message>
-    <message>
-        <source>搜索框出现在文件列表的右下角</source>
-        <translation>The search bar appears at the bottom right of the file list</translation>
-    </message>
-    <message>
-        <source>整个电脑：搜索框里不带当前路径，直接全盘搜索</source>
-        <translation>Whole computer: the search bar doesn’t include the current path and searches everything</translation>
     </message>
     <message>
         <source>当前文件夹</source>
@@ -11804,18 +11971,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>holiday;seasonal;christmas;spring festival;lunar new year;mascot;theme;decoration;节日;圣诞;春节;萌宠</translation>
     </message>
     <message>
-        <source>圣诞节</source>
-        <translation>Christmas</translation>
-    </message>
-    <message>
-        <source>春节</source>
-        <translation>Spring Festival</translation>
-    </message>
-    <message>
-        <source>所有窗口的样子；浅色、深色仍按上面的主题</source>
-        <translation>How every window looks; light or dark still follows the theme above</translation>
-    </message>
-    <message>
         <source>精修原生</source>
         <translation>Refined native</translation>
     </message>
@@ -11832,24 +11987,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Liquid glass</translation>
     </message>
     <message>
-        <source>需要把“常规”里的界面绘制方式设为“显卡加速”</source>
-        <translation>Needs the “GPU” drawing method under General</translation>
-    </message>
-    <message>
-        <source>搜索框、搜索面板、设置窗口、剪贴板和对话框旁搜索框的文字与行高；也可按 Ctrl++ / Ctrl+- / Ctrl+0 快速切换。密集是每条结果一行的小字</source>
-        <translation>Text size and row height of the search box, search panel, Settings, clipboard and dialog bar; also switchable with Ctrl++ / Ctrl+- / Ctrl+0. Dense is one small line per result</translation>
-    </message>
-    <message>
         <source>记住辅助窗口大小</source>
         <translation>Remember tool window sizes</translation>
-    </message>
-    <message>
-        <source>设置、截图设置和图片文字搜索窗口按你上次拖出的大小打开，上次最大化的仍然最大化。关掉后每次启动都用默认大小，已记住的大小会清除</source>
-        <translation>Settings, Screenshot settings and Image text search open at the size you last dragged them to, maximized if you left them so. Off: they open at their default size each time WinShun starts, and the sizes remembered are cleared</translation>
-    </message>
-    <message>
-        <source>双击这些窗口的边框，随时恢复默认大小；搜索框默认以小窗、面板或全屏打开，请在“结果列表 › 操作习惯 › 默认打开形态”里选择</source>
-        <translation>Double-click the edge of one of these windows to give it its default size at any time; to open the search box as the panel or full screen by default, choose Default open mode under Results › Behavior</translation>
     </message>
     <message>
         <source>记住;记住窗口大小;窗口大小;尺寸;大小;最大化;默认大小;设置窗口;搜索面板;remember;window size;size;maximize</source>
@@ -11892,14 +12031,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Open animation</translation>
     </message>
     <message>
-        <source>搜索框和剪贴板打开时轻轻滑入并淡入，关闭时淡出。关掉后立即出现、立即消失</source>
-        <translation>The search bar and the clipboard slide in a little and fade in when they open, and fade out when they close. Off: they appear and disappear at once</translation>
-    </message>
-    <message>
-        <source>Windows 设置里关掉了“动画效果”时，始终没有动画</source>
-        <translation>With &quot;Animation effects&quot; off in Windows Settings, there is never an animation</translation>
-    </message>
-    <message>
         <source>动画;动效;淡入;淡出;弹出;升起;过渡;拖沓;立即显示;animation;motion;fade</source>
         <translation>animation;motion;fade;transition;slide;popup;instant;sluggish</translation>
     </message>
@@ -11911,18 +12042,6 @@ Double-click grip: expand/collapse search panel</translation>
         <source>应用</source>
         <comment>settings tab</comment>
         <translation>Apps</translation>
-    </message>
-    <message>
-        <source>“浅”阴影更小更淡；“无”不显示阴影，搜索框随之变成直角</source>
-        <translation>&quot;Light&quot; is a smaller, paler shadow; &quot;None&quot; shows no shadow, and the search bar turns square</translation>
-    </message>
-    <message>
-        <source>“无”时搜索框周围不显示阴影</source>
-        <translation>&quot;None&quot;: no shadow around the search bar</translation>
-    </message>
-    <message>
-        <source>Windows 只给带阴影的窗口画圆角。搜索面板和其他窗口照常有阴影</source>
-        <translation>Windows rounds only windows with a shadow. The search panel and other windows keep their shadow</translation>
     </message>
     <message>
         <source>搜索面板和其他窗口照常有阴影</source>
@@ -11945,24 +12064,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Hover tips</translation>
     </message>
     <message>
-        <source>鼠标停在按钮、图标或文件夹菜单上时弹出说明；开启后可在下方按类别细分</source>
-        <translation>Shows a tip when the mouse rests on a button, icon, or folder menu item; when on, choose which categories appear below</translation>
-    </message>
-    <message>
-        <source>关掉后，设置里带“i”的说明照常显示；名字太长被截断时，停在上面仍会显示完整名字</source>
-        <translation>Off: the notes behind an &quot;i&quot; in the settings still show, and resting on a name that is cut off still shows the whole of it</translation>
-    </message>
-    <message>
         <source>悬停;提示;气泡;工具提示;说明;遮挡;tooltip;hover;tip</source>
         <translation>tooltip;hover;tip;bubble;hint;covers</translation>
     </message>
     <message>
         <source>显示哪些悬停提示</source>
         <translation>Which hover tips to show</translation>
-    </message>
-    <message>
-        <source>至少保留一项；未勾选的不再弹出。截断的完整名称和设置里的“i”说明不受影响</source>
-        <translation>Keep at least one checked; unchecked categories stop popping up. Truncated names and settings &quot;i&quot; notes always show</translation>
     </message>
     <message>
         <source>悬停;提示;分类;界面;按钮;类型条;结果行;操作;剪贴板;文件夹菜单;路径;tooltip;hover;actions;paths</source>
@@ -12037,14 +12144,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Also index directory links to indexed disks</translation>
     </message>
     <message>
-        <source>默认只按真实位置收录，不重复显示别名路径；指向未索引磁盘或共享的链接仍会自动收录。需要个别别名路径时，在上方“索引的文件夹”单独添加即可</source>
-        <translation>By default, files are indexed at their real path only, avoiding duplicate results; links to unindexed drives or shares are still indexed automatically. To include a specific alias path, add it under &quot;Indexed folders&quot; above</translation>
-    </message>
-    <message>
-        <source>打开后，mklink 等创建的目录联接和符号链接会同时按链接路径收录（不含系统隐藏链接、循环链接和 node_modules 等工具目录）；不额外占用目标目录句柄</source>
-        <translation>When enabled, directory junctions and symbolic links (such as mklink) are also indexed under their link paths (excluding hidden system links, loops, and tool folders such as node_modules), without holding handles on target folders</translation>
-    </message>
-    <message>
         <source>链接;联接;目录链接;符号链接;别名;重复;mklink;junction;symlink;reparse</source>
         <translation>link;junction;directory link;symlink;symbolic link;alias;duplicate;mklink;reparse</translation>
     </message>
@@ -12092,10 +12191,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Most opened</translation>
     </message>
     <message>
-        <source>如 %1；ext:、!排除、“ | ”照常可用。在搜索框里按 Ctrl+R 开关，开着时搜索框旁显示 .*。不开时也可在单个词前加 regex:</source>
-        <translation>For example %1; ext:, !exclude and “ | ” work as usual. Press Ctrl+R in the search bar to turn it on; while on, .* shows beside the search bar. When it is off, you can still put regex: before a single word</translation>
-    </message>
-    <message>
         <source>收藏的样式</source>
         <translation>Favorites style</translation>
     </message>
@@ -12106,18 +12201,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>常用;常用应用;应用;图标;任务栏;搜索框;收藏;隐藏;关闭;自定义;frequent;apps;taskbar</source>
         <translation>frequent;frequent apps;apps;icons;taskbar;search box;favorites;hide;turn off;customize;most used</translation>
-    </message>
-    <message>
-        <source>从任务栏打开搜索框还没输入时，最上面一行是你收藏的应用（前 6 个，按收藏夹里的顺序）</source>
-        <translation>Opened from the taskbar with nothing typed, the top row is your favorite apps (the first 6, in the favorites’ order)</translation>
-    </message>
-    <message>
-        <source>从任务栏打开搜索框还没输入时，不显示应用图标这一行</source>
-        <translation>Opened from the taskbar with nothing typed, the box has no row of app icons</translation>
-    </message>
-    <message>
-        <source>从任务栏打开搜索框还没输入时，最上面一行是打开最多的应用；在图标上点右键可以让某个应用不再出现</source>
-        <translation>Opened from the taskbar with nothing typed, the top row is the apps you open most; right-click an icon to keep that app out</translation>
     </message>
     <message>
         <source>打开最多的</source>
@@ -12136,10 +12219,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>frequent;frequent apps;restore;hidden;removed;apps</translation>
     </message>
     <message>
-        <source>恢复后，它们打开得多时又会排进常用应用</source>
-        <translation>Once restored, they show among frequent apps again when you open them often</translation>
-    </message>
-    <message>
         <source>全部恢复</source>
         <translation>Restore all</translation>
     </message>
@@ -12148,24 +12227,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>favorites;icon;tile;grid;rows;sort;reorder;drag</translation>
     </message>
     <message>
-        <source>不输入时，收藏排成一格格图标，名称在下面，一屏放得更多；按住一个图标稍等再拖动，可以换位置</source>
-        <translation>With nothing typed, favorites are a grid of icons with their names underneath, so more fit on a screen; hold an icon a moment, then drag it to change its place</translation>
-    </message>
-    <message>
-        <source>不输入时，收藏和最近打开的一样一行一个</source>
-        <translation>With nothing typed, favorites are one per row, like the recently opened ones</translation>
-    </message>
-    <message>
         <source>收藏图标最多显示行数</source>
         <translation>Most lines of favorite icons</translation>
     </message>
     <message>
         <source>收藏;图标;行数;多行;显示更多;滚轮;favorite;icon;rows</source>
         <translation>favorites;icons;lines;rows;more lines;show more;wheel</translation>
-    </message>
-    <message>
-        <source>超出的收藏用滚轮翻看，可填 1–10 行，默认 3 行；屏幕放不下时自动减少</source>
-        <translation>The rest scroll with the wheel. 1–10, 3 by default; fewer where the screen has no room.</translation>
     </message>
     <message>
         <source>列表</source>
@@ -12201,28 +12268,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>click;double click;single click;mouse;mis-click;open;select;preview;view contents</translation>
     </message>
     <message>
-        <source>单击就打开；也可以单击只选中，双击或按 Enter 才打开，结果多时不怕点错</source>
-        <translation>A click opens the result; or a click only selects it, and a double click or Enter opens it, so a stray click does no harm</translation>
-    </message>
-    <message>
-        <source>单击选中并预览，不用打开就能看内容；双击或按 Enter 打开</source>
-        <translation>A click selects the result and shows its preview, so you can see what is in it without opening it; a double click or Enter opens it</translation>
-    </message>
-    <message>
-        <source>单击只选中（高亮），双击或按 Enter 才打开，结果多时不怕点错</source>
-        <translation>A click only selects (highlights) the result, and a double click or Enter opens it, so a stray click does no harm</translation>
-    </message>
-    <message>
         <source>单击预览</source>
         <translation>Click to preview</translation>
-    </message>
-    <message>
-        <source>在搜索结果和对话框搜索框里按它预览选中的文件，再按一次关闭</source>
-        <translation>In search results and the dialog search bar, press it to preview the selected file, and again to close</translation>
-    </message>
-    <message>
-        <source>鼠标中键点一行也行，对话框旁的搜索框同样生效（空框时也可直接按空格）。可直接录制空格：刚输入完时空格照常输入，空框、选过结果或打开预览后才开关预览；Shift+空格始终输入空格。Backspace 清除，Esc 取消。</source>
-        <translation>Middle-clicking a row does it too, and it also applies in the dialog search bar (where Space works directly when the box is empty). You can record Space itself: right after typing, Space types a space as usual, and it toggles the preview when the box is empty or after you have selected a result or opened the preview; Shift+Space always types a space. Backspace clears, Esc cancels.</translation>
     </message>
     <message>
         <source>回到上次的位置</source>
@@ -12231,10 +12278,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>上次;位置;滚动;记住;选中;恢复;scroll;position;remember</source>
         <translation>last time;position;scroll;remember;select;restore</translation>
-    </message>
-    <message>
-        <source>再打开时停在上次选中的那一行，列表也滚到那里；关掉时从第一行开始。开着“每次打开时清空搜索”时不起作用</source>
-        <translation>When it opens again it stops on the row you last selected and the list scrolls there; off: it starts at the first row. Has no effect while “Clear the search each time it opens” is on</translation>
     </message>
     <message>
         <source>钉住搜索框</source>
@@ -12253,20 +12296,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Closes after opening</translation>
     </message>
     <message>
-        <source>点别的窗口或打开结果后自动收起；这一次想留住它，按 Ctrl+T</source>
-        <translation>It closes when you click another window or open a result; press Ctrl+T to keep it this once</translation>
-    </message>
-    <message>
-        <source>点别的窗口不收起，从它打开了东西才收起，按 Esc 也能关。想先看看别的窗口再选、选好就不用它了，选这个</source>
-        <translation>It stays when you click another window and closes once you open something from it, or on Esc. For looking at other windows before you pick, and being done with it once you have</translation>
-    </message>
-    <message>
         <source>钉住;一直;保持;不消失;不收起;不关闭;连续打开;Ctrl+T;pin;keep open;stay open</source>
         <translation>pin;always;keep;stay;does not close;keep open;stay open;one after another;Ctrl+T</translation>
-    </message>
-    <message>
-        <source>不用每次按 Ctrl+T：打开结果、点别的窗口，搜索框都不收起，按 Esc 才关。适合连着查看好几个结果；Ctrl+T 可以临时取消，Win顺 重新启动后又是钉住的</source>
-        <translation>No Ctrl+T each time: the search box stays up when you open a result or click another window, and closes on Esc. Good for going through several results in a row; Ctrl+T unpins it for now, and it is pinned again after WinShun restarts</translation>
     </message>
     <message>
         <source>钉住时在最前</source>
@@ -12277,20 +12308,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>pin;stay on top;front;cover;obscure;Ctrl+T;topmost;always on top</translation>
     </message>
     <message>
-        <source>按 Ctrl+T 钉住后，搜索框盖在别的窗口上面，从它打开的文件和程序除外；关掉时点别的窗口会把它盖住，按打开 Win顺 的快捷键再回到前面</source>
-        <translation>After you pin the search box with Ctrl+T, it stays over other windows, except the files and programs opened from it; off: clicking another window covers it, and the shortcut that opens WinShun brings it back to the front</translation>
-    </message>
-    <message>
         <source>字母直达用的键</source>
         <translation>Key for letter jump</translation>
-    </message>
-    <message>
-        <source>搜索框里用中文输入法时，轻按 Shift 也会切换中英文</source>
-        <translation>With a Chinese input method in the search box, tapping Shift also switches between Chinese and English</translation>
-    </message>
-    <message>
-        <source>跟数字键一样：搜索框和剪贴板各用数字键设置里的那个键；关闭数字键时默认用 Ctrl</source>
-        <translation>Same as number keys: the search box and the clipboard each use the key from their own number key setting (defaults to Ctrl when number keys are off)</translation>
     </message>
     <message>
         <source>字母直达;修饰键;Ctrl;Alt;Shift</source>
@@ -12305,10 +12324,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Letters to use</translation>
     </message>
     <message>
-        <source>按顺序给第一行、第二行……，可以有数字，例如左手用的 QWERTASDFGZXCVB12345</source>
-        <translation>Handed out in order to the first row, the second row…; digits are allowed, for example for the left hand: QWERTASDFGZXCVB12345</translation>
-    </message>
-    <message>
         <source>字母直达;字母;数字;顺序;左手;单手</source>
         <translation>letter jump;letters;digits;order;left hand;one hand</translation>
     </message>
@@ -12321,20 +12336,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Arke;typing;input;current folder;dual pane;type to search</translation>
     </message>
     <message>
-        <source>仅在 Arke 能识别当前文件夹和列表焦点时生效，重命名、地址栏和侧栏保留原有输入方式</source>
-        <translation>Requires a known folder and a focused file list. Renaming, the address bar and the sidebar keep their usual behavior.</translation>
-    </message>
-    <message>
         <source>在 OneCommander 里直接打字搜索</source>
         <translation>Type to search in OneCommander</translation>
     </message>
     <message>
         <source>OneCommander;One Commander;直接打字;输入;当前文件夹;双栏;type to search</source>
         <translation>OneCommander;One Commander;just type;typing;current folder;dual pane;type to search</translation>
-    </message>
-    <message>
-        <source>代替 OneCommander 自带的“按首字母筛选”；符号键、侧栏、重命名和地址栏输入不受影响</source>
-        <translation>Replaces OneCommander&apos;s own filter by first letters; symbol keys, the sidebar, renaming and the address bar are not affected</translation>
     </message>
     <message>
         <source>文件夹菜单;收藏夹;收藏;类型;隐藏;过滤;文件夹;文件;应用;系统设置;自定义命令;插件功能;折叠;展开;favorites;apps;plugins;hide;fold;collapse</source>
@@ -12369,24 +12376,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>recent;common;privacy;suggestions;list;dialog</translation>
     </message>
     <message>
-        <source>点进空白搜索框立即列出下方勾选的位置；关掉后打字才出结果，按 ↓ 仍可展开</source>
-        <translation>Lists the sources checked below as soon as you click into the empty bar. Off: results appear once you type, or on ↓</translation>
-    </message>
-    <message>
-        <source>下方未勾选任何常用位置来源；勾选后生效</source>
-        <translation>No suggestion source is checked below; check one to enable</translation>
-    </message>
-    <message>
         <source>常用位置里列出的内容</source>
         <translation>What common places to list</translation>
     </message>
     <message>
         <source>常用位置;弹出;已打开;目录;文件夹;剪贴板;收藏夹;最近;隐私;对话框;open;clipboard;favorites;recent;privacy</source>
         <translation>common places;popup;open;folders;clipboard;favorites;recent;privacy;dialog</translation>
-    </message>
-    <message>
-        <source>未勾选的不会列出，按 ↓ 也不会显示，不影响搜索；全部取消则只保留搜索</source>
-        <translation>Unchecked sources never appear, even on ↓, without affecting search; uncheck all for search only</translation>
     </message>
     <message>
         <source>已打开文件夹</source>
@@ -12405,24 +12400,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>duplicate;dedupe;merge;copy again;copied twice;allow duplicates;Ditto;repeat</translation>
     </message>
     <message>
-        <source>同样的内容再复制一次，也记成新的一条；关闭时只留一条，移到最前</source>
-        <translation>Copying the same content again adds a new entry; when off, only one is kept and moved to the top</translation>
-    </message>
-    <message>
-        <source>连着复制同样的内容也各记一条。只有半秒内的重复才算同一次复制（有的程序复制一次会写两遍剪贴板）。从剪贴板里粘贴出去不算复制，不会多出一条</source>
-        <translation>Copying the same content twice in a row adds an entry each time. Only a repeat within half a second counts as the same copy (some programs write the clipboard twice for one copy). Pasting from the clipboard is not a copy and adds no entry</translation>
-    </message>
-    <message>
         <source>简洁样式</source>
         <translation>Simple look</translation>
     </message>
     <message>
         <source>简洁;简单;干净;精简;极简;隐藏;按钮;图标;来源;时间;底部;提示栏;文件名;Windows 11;Win11;minimal;clean</source>
         <translation>simple;plain;clean;minimal;hide;buttons;icons;source;time;footer;hint bar;file name;Windows 11;Win11;minimal;clean</translation>
-    </message>
-    <message>
-        <source>像 Windows 自带的剪贴板，每条只显示复制的内容：不显示类型图标、来源和时间、截图标记和图片的名字，收起窗口顶上的按钮和底部提示栏</source>
-        <translation>As Windows&apos; own clipboard: each entry shows only what was copied, without type icons, source and time, screenshot tags or picture names; the buttons at the top and the hint bar at the bottom are put away</translation>
     </message>
     <message>
         <source>钉住 Ctrl+T、预览 Alt+P、查找分组 Ctrl+G 照常能用；有提示或选了多条时底部栏才出现。想让图片和文字一样高，把“图片缩略图”设为“小”</source>
@@ -12435,10 +12418,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>字体;字号;文字大小;行高;密集;紧凑;宽松;ditto;Ctrl++;Ctrl+-;Ctrl+0;zoom;font size;dense</source>
         <translation>font;font size;text size;line height;dense;compact;comfortable;ditto;zoom;Ctrl++;Ctrl+-;Ctrl+0</translation>
-    </message>
-    <message>
-        <source>剪贴板文字和行高，可以和搜索框不同；在剪贴板里按 Ctrl++ / Ctrl+- 可快速调整，Ctrl+0 恢复跟随。密集是每条一行的小字</source>
-        <translation>Text size and row height of the clipboard, independent of the search box; press Ctrl++ / Ctrl+- in the clipboard to adjust, Ctrl+0 to follow again. Dense is small text, one row per item</translation>
     </message>
     <message>
         <source>跟随界面大小</source>
@@ -12461,14 +12440,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Number keys inside the panel</translation>
     </message>
     <message>
-        <source>打开剪贴板面板后，按 %1+1 粘贴当前可见的第 1 条，依此类推到第 9 条（随列表滚动更新）；加按 Shift 粘贴为纯文本</source>
-        <translation>With the clipboard panel open, press %1+1 to paste the first visible entry, through 9 for the ninth (follows scrolling). Add Shift to paste as plain text.</translation>
-    </message>
-    <message>
-        <source>打开剪贴板面板后，按 %1+1 粘贴当前可见的第 1 条，依此类推到第 9 条（随列表滚动更新）；加按 Shift 保留格式粘贴</source>
-        <translation>With the clipboard panel open, press %1+1 to paste the first visible entry, through 9 for the ninth (follows scrolling). Add Shift to keep the formatting.</translation>
-    </message>
-    <message>
         <source>不打开面板直接粘贴</source>
         <translation>Paste without opening the panel</translation>
     </message>
@@ -12477,16 +12448,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>global;shortcut;number keys;quick paste;without panel;Ctrl+1;Alt+1;Ditto;QuickClipboard</translation>
     </message>
     <message>
-        <source>按“全部”列表的前九条粘贴，沿用“固定优先”顺序，不受搜索和分组影响。启用后会占用其他程序的同名快捷键，例如浏览器切换标签页。</source>
-        <translation>Paste the first nine entries of All, keeping pinned-first order, regardless of searches or groups. When enabled, these shortcuts override the same shortcuts in other programs, such as switching browser tabs.</translation>
-    </message>
-    <message>
         <source>网络与 WSL</source>
         <translation>Network &amp; WSL</translation>
-    </message>
-    <message>
-        <source>默认只收录文件名和文件夹名；打开“搜索文件内容”的，会在电脑空闲时读取文件内容。服务器离线或 WSL 停止时，收录过的照样能搜到；恢复后自动更新。</source>
-        <translation>Only file and folder names are indexed, unless “Search file contents” is on: then contents are read while the PC is idle. Previously indexed items remain searchable when the server is offline or WSL is stopped, and update automatically when it returns.</translation>
     </message>
     <message>
         <source>全局自动扫描时段</source>
@@ -12495,10 +12458,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>网络;共享;扫描;时段;时间;全局;计划;定时;夜间;自动;network;share;schedule;window;global</source>
         <translation>network;share;scan;schedule;window;hours;global;night;automatic</translation>
-    </message>
-    <message>
-        <source>统一限制所有网络与 WSL 位置的自动扫描时段；时段外暂停后台核对与内容读取，已有结果照常可搜，下方各位置也可单独覆盖</source>
-        <translation>Limit automatic scanning for all network and WSL locations to these hours. Background checks and content reads pause outside this window while cached results remain searchable. Any location below can override this.</translation>
     </message>
     <message>
         <source>全局扫描开始时间，24 小时制</source>
@@ -12530,10 +12489,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>网络与 WSL 文件夹</source>
         <translation>Network and WSL folders</translation>
-    </message>
-    <message>
-        <source>添加整台服务器（如 %1）、共享文件夹或 WSL 目录，和本机文件一起搜索</source>
-        <translation>Add a whole server (such as %1), a shared folder, or a WSL folder to search alongside local files</translation>
     </message>
     <message>
         <source>粘贴服务器、共享路径、WebDAV 或 WSL 路径</source>
@@ -12576,16 +12531,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>WSL detected. Add a home folder below, or choose a specific project folder:</translation>
     </message>
     <message>
-        <source>在搜索结果右侧显示修改日期；可与文件大小同时显示</source>
-        <translation>Show the date modified on the right of search results; file sizes can be shown alongside it</translation>
-    </message>
-    <message>
         <source>较早的日期也显示时间</source>
         <translation>Include the time for older dates</translation>
-    </message>
-    <message>
-        <source>普通文件夹已包含在整盘索引中；mklink 创建的链接文件夹可在这里额外添加，管理员和索引服务模式也能用。</source>
-        <translation>Regular folders are already covered by whole-drive indexing. Add mklink directory links here to include their contents, including when running as administrator or using the index service.</translation>
     </message>
     <message>
         <source>索引哪些磁盘</source>
@@ -12594,14 +12541,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>磁盘;硬盘;盘符;选择磁盘;索引范围;drive;disk;volume</source>
         <translation>drive;disk;volume;drive letter;select drives;index scope</translation>
-    </message>
-    <message>
-        <source>自动索引所有符合条件的本机磁盘</source>
-        <translation>Automatically index all eligible local drives</translation>
-    </message>
-    <message>
-        <source>只索引勾选的磁盘；取消勾选后，该盘的文件会从结果中移除。新接入的磁盘需要手动勾选。</source>
-        <translation>Index only selected drives. Deselecting a drive removes its files from results. Select newly connected drives manually.</translation>
     </message>
     <message>
         <source>全部磁盘</source>
@@ -12624,10 +12563,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Refresh drives</translation>
     </message>
     <message>
-        <source>关闭后停止监听并释放历史缓存，已有记录保留在本机。密码管理器复制的密码不会被记录</source>
-        <translation>Disabling stops monitoring and releases the history cache. Saved entries stay on this PC. Passwords copied by password managers are excluded.</translation>
-    </message>
-    <message>
         <source>已关闭，历史记录保留在本机；开启后显示条数</source>
         <translation>Disabled. Saved history stays on this PC; enable to see the entry count.</translation>
     </message>
@@ -12638,14 +12573,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>代理;翻墙;梯子;科学上网;Clash;v2ray;GitHub;连不上;超时;插件库;更新;网络;proxy;vpn;timeout</source>
         <translation>proxy;vpn;clash;v2ray;github;cannot connect;timeout;plugin library;update;network</translation>
-    </message>
-    <message>
-        <source>插件库、检查更新等联网都走这里，一般选“跟随系统”就行</source>
-        <translation>Used by the plugin library, update checks and the like; &quot;Follow system&quot; is usually right</translation>
-    </message>
-    <message>
-        <source>“跟随系统”用 Windows 设置里的代理（包括自动检测和 PAC 脚本）；用代理软件时，打开它的“系统代理”就行，或者手动填地址</source>
-        <translation>&quot;Follow system&quot; uses the proxy in Windows settings (automatic detection and PAC scripts included); with a proxy program, turn on its &quot;system proxy&quot;, or enter the address by hand</translation>
     </message>
     <message>
         <source>不使用代理</source>
@@ -12668,32 +12595,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Preview files</translation>
     </message>
     <message>
-        <source>用 Win顺 自己的预览窗口看一眼</source>
-        <translation>Preview files in WinShun&apos;s own window</translation>
-    </message>
-    <message>
-        <source>QuickLook 或 Seer 在后台运行时交给它，否则用 Win顺 自己的预览</source>
-        <translation>Use QuickLook or Seer when running; otherwise use WinShun&apos;s built-in preview</translation>
-    </message>
-    <message>
         <source>预览跟随</source>
         <translation>Preview follows</translation>
     </message>
     <message>
         <source>预览;跟随;鼠标;悬停;指向;划过;选中;大文件;卡;hover;preview</source>
         <translation>preview;follow;mouse;hover;pointer;selected;selection;large files;lag;slow</translation>
-    </message>
-    <message>
-        <source>预览开着时，鼠标停在哪一行就预览哪一行；Word、PPT、PDF 这类文件要停稳一下才打开</source>
-        <translation>While the preview is open, it shows the row the mouse rests on; Word, PowerPoint and PDF files open once the mouse holds still for a moment</translation>
-    </message>
-    <message>
-        <source>只预览选中的行：单击或用方向键选中。鼠标划过时不切换，大文件不会被一个个打开</source>
-        <translation>Only the selected row is previewed: select it with a click or the arrow keys. Moving the mouse over rows does not switch, so large files are not opened one after another</translation>
-    </message>
-    <message>
-        <source>只预览选中的行：用方向键选中，或用鼠标中键点一行。鼠标划过时不切换，大文件不会被一个个打开</source>
-        <translation>Only the selected row is previewed: select it with the arrow keys, or middle-click a row. Moving the mouse over rows does not switch, so large files are not opened one after another</translation>
     </message>
     <message>
         <source>鼠标所指</source>
@@ -12716,20 +12623,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Clipboard position</translation>
     </message>
     <message>
-        <source>每次打开时放在所选位置旁边，空间不足时自动调整到屏幕内</source>
-        <translation>Open beside the selected position, adjusting to stay on screen when space is limited.</translation>
-    </message>
-    <message>
         <source>输入光标旁</source>
         <translation>Beside the caret</translation>
     </message>
     <message>
         <source>鼠标指针旁</source>
         <translation>Beside the pointer</translation>
-    </message>
-    <message>
-        <source>打开搜索框还没输入时列出最近打开或最近修改的项目；底栏也能切换（Ctrl+S）。收藏由下面的开关单独控制</source>
-        <translation>Before typing, list recently opened or modified items. Switch in the footer too (Ctrl+S). Favorites have their own switch below.</translation>
     </message>
     <message>
         <source>最近打开的数量</source>
@@ -12740,10 +12639,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>recent;history;count;items;limit;custom</translation>
     </message>
     <message>
-        <source>可填 1–200 项，按最近打开的顺序显示；仅在上面选择“最近打开”时生效</source>
-        <translation>Show 1–200 items, most recently opened first. Applies when Recently opened is selected above.</translation>
-    </message>
-    <message>
         <source>不输入时显示收藏</source>
         <translation>Show favorites before typing</translation>
     </message>
@@ -12752,20 +12647,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>favorites;commands;show;hide;keyword;empty;start</translation>
     </message>
     <message>
-        <source>关闭后，收藏和自定义命令仍可通过名称或关键词找到</source>
-        <translation>When off, favorites and custom commands are still searchable by name or keyword.</translation>
-    </message>
-    <message>
         <source>全屏时不响应剪贴板快捷键</source>
         <translation>Pause clipboard hotkeys in full screen</translation>
     </message>
     <message>
         <source>全屏;游戏;快捷键;屏蔽;暂停;clipboard;fullscreen</source>
         <translation>full screen;game;hotkey;block;pause;clipboard;fullscreen</translation>
-    </message>
-    <message>
-        <source>其他程序全屏时，快捷键不弹出剪贴板；仍然记录复制内容，也能从菜单手动打开</source>
-        <translation>While another app is full screen, hotkeys do not open the clipboard. Copies are still recorded, and you can open it from the menu.</translation>
     </message>
     <message>
         <source>双击修饰键呼出</source>
@@ -12868,10 +12755,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>fullscreen;default fullscreen;maximized;fill screen;search panel;compact box;open mode</translation>
     </message>
     <message>
-        <source>呼出 Win顺 时的默认界面：小搜索框轻量快捷，搜索面板适合筛选和预览，全屏面板直接铺满整个屏幕工作区</source>
-        <translation>How WinShun opens by default: compact box is quick and light, search panel fits filtering and previewing, and full-screen panel fills the screen work area</translation>
-    </message>
-    <message>
         <source>小搜索框</source>
         <translation>Compact box</translation>
     </message>
@@ -12892,10 +12775,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>content search;folder search;auto expand;search panel;context menu;preview</translation>
     </message>
     <message>
-        <source>在资源管理器右键“在此搜索”，或在搜索框切到“内容”时，自动展开为搜索面板（沿用上次是否铺满屏幕）</source>
-        <translation>Automatically open the search panel when using “Search here” in File Explorer or switching to Content in the search box (keeps your last full-screen state)</translation>
-    </message>
-    <message>
         <source>全文搜索与内容索引</source>
         <translation>Full-text search and content indexing</translation>
     </message>
@@ -12906,10 +12785,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>目录;文件夹;全文;索引范围;folders</source>
         <translation>directories;folders;full text;index scope</translation>
-    </message>
-    <message>
-        <source>添加文件夹后，只在列出的本地文件夹及其子文件夹中搜索正文和建立内容索引。留空时，沿用文件名搜索的本地范围</source>
-        <translation>Search and index file contents only in the listed local folders and their subfolders. Leave empty to use the local file name search scope.</translation>
     </message>
     <message>
         <source>移除 %1</source>
@@ -12964,14 +12839,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Administrator windows or certain IMEs require the WinShun service</translation>
     </message>
     <message>
-        <source>搜索框已打开时再按一次呼出键的动作</source>
-        <translation>Action when pressing the summon key while the search box is open</translation>
-    </message>
-    <message>
-        <source>包括自己设的组合键，或双击 Ctrl、Alt、Shift：可直接关闭，或展开为搜索面板并保留已输入的字；面板里再按一次才关闭</source>
-        <translation>Applies to custom shortcuts or Ctrl, Alt or Shift twice: close it immediately, or expand into the search panel keeping typed text; press again in the panel to close</translation>
-    </message>
-    <message>
         <source>任务栏搜索框可单独使用，也可与 Windows 搜索并存。</source>
         <translation>The taskbar search box can be used standalone or alongside Windows Search.</translation>
     </message>
@@ -12984,32 +12851,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Custom file managers cannot report the currently displayed folder: Ctrl+G in dialogs and search suggestions only support File Explorer, Total Commander, Directory Opus, XYplorer, Pulse, OneCommander, Arke, Tessoa and Rustyfiles</translation>
     </message>
     <message>
-        <source>文件列表有焦点时直接打字即可用 Win顺 搜索</source>
-        <translation>Type directly in the file list to search with WinShun</translation>
-    </message>
-    <message>
-        <source>和 Listary 一样，代替资源管理器自带的“按首字母跳到文件”</source>
-        <translation>Like Listary, replaces File Explorer&apos;s built-in &quot;jump to file by first letter&quot;</translation>
-    </message>
-    <message>
-        <source>文件列表有焦点时，输入字母或数字即可搜索当前文件夹</source>
-        <translation>When the file list has focus, typing letters or numbers searches the current folder</translation>
-    </message>
-    <message>
-        <source>符号键保留给 Opus，重命名和地址栏输入不受影响</source>
-        <translation>Symbol keys are reserved for Opus; renaming and address bar input are unaffected</translation>
-    </message>
-    <message>
         <source>搜索时可按 Ctrl+Shift+D 临时切换范围</source>
         <translation>Press Ctrl+Shift+D while searching to toggle scope temporarily</translation>
     </message>
     <message>
         <source>当前文件夹优先：先列出当前文件夹及子文件夹的结果，再列出其他位置的结果，与 Listary 一致。只搜这一层：只列当前文件夹里直接放着的，不含子文件夹</source>
         <translation>Current folder first: list results from current folder and subfolders first, then other locations, matching Listary. This level only: list only what sits directly in the current folder, no subfolders</translation>
-    </message>
-    <message>
-        <source>在空白处双击或按中键弹出常用文件夹菜单，选中后直接在当前窗口打开</source>
-        <translation>Double-click or middle-click blank space to show a menu of your usual folders; picking one opens it in the current window</translation>
     </message>
     <message>
         <source>触发方式</source>
@@ -13040,10 +12887,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Actions in the menu</translation>
     </message>
     <message>
-        <source>菜单末尾的“在此搜索”“复制路径”“收藏这个文件夹”等；没勾选的不再出现</source>
-        <translation>The actions under the lists, such as “Search here”, “Copy path” and “Add this folder to favorites”; unticked ones no longer appear</translation>
-    </message>
-    <message>
         <source>搜索</source>
         <translation>Search</translation>
     </message>
@@ -13072,10 +12915,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>double click;folder menu;favorites;custom commands;recent;recent folders;other windows;open windows</translation>
     </message>
     <message>
-        <source>双击被占用时使用，在文件管理器或对话框中按下即可弹出菜单</source>
-        <translation>Use when double click is occupied; press in a file manager or dialog to open the menu</translation>
-    </message>
-    <message>
         <source>支持资源管理器、桌面、Directory Opus、Total Commander、XYplorer、OneCommander、Arke 及“打开/另存为”对话框（在当前窗口跳转）；在 Pulse 中交给 Pulse 处理；在其他窗口中用默认文件管理器打开。再按一次关闭</source>
         <translation>Supports File Explorer, desktop, Directory Opus, Total Commander, XYplorer, OneCommander, Arke and Open/Save dialogs (navigating within that window); handed over to Pulse inside Pulse; opens in the default file manager from other windows. Press again to close</translation>
     </message>
@@ -13096,14 +12935,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>rows;height;taller;results;count;show more;lines</translation>
     </message>
     <message>
-        <source>结果超过这个行数时滚动查看，可填 4–20 行，默认 8 行；屏幕下方放不下时自动减少</source>
-        <translation>Past this many rows the list scrolls. 4–20, 8 by default; fewer where the screen has no room below.</translation>
-    </message>
-    <message>
-        <source>每个词都按正则表达式匹配：“全部”和“文件”里匹配名字，“内容”里匹配文件里的文字</source>
-        <translation>Match every term as a regular expression: against names in All and Files, against the text of files in Content</translation>
-    </message>
-    <message>
         <source>较早的日期也显示具体时间</source>
         <translation>Show exact time for older dates</translation>
     </message>
@@ -13112,16 +12943,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>modified time;modification date;exact time;hour minute;time</translation>
     </message>
     <message>
-        <source>从列表里粘贴一条后留在原来的位置，不跳到最前面</source>
-        <translation>Keep the pasted item in its place instead of jumping to the top</translation>
-    </message>
-    <message>
         <source>预览;恢复;记住;保留;保持;下次;再次;侧边;restore;preview</source>
         <translation>preview;restore;remember;keep;next time;reopen;side</translation>
-    </message>
-    <message>
-        <source>预览开着时关闭剪贴板，下次打开预览也跟着回来</source>
-        <translation>Close the clipboard with the preview open, and the preview comes back with it next time</translation>
     </message>
     <message>
         <source>链接显示网页标题</source>
@@ -13132,20 +12955,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>link;url;address;web page;title;summary;description;network;preview</translation>
     </message>
     <message>
-        <source>列表里显示网页标题和网址；看预览时访问这个网址，读出标题和简介</source>
-        <translation>The list shows the page&apos;s title and address; previewing a link visits it to read its title and description</translation>
-    </message>
-    <message>
-        <source>不访问链接的网址，列表和预览只显示网址</source>
-        <translation>Link addresses are not visited; the list and the preview show the address only</translation>
-    </message>
-    <message>
         <source>只在你看某条链接的预览时才访问它，复制时不会。读到的标题也能被搜索找到</source>
         <translation>A link is visited only when you look at its preview, never when you copy it. The search finds links by the titles read</translation>
-    </message>
-    <message>
-        <source>关闭剪贴板时预览一起收起，下次打开从列表开始</source>
-        <translation>The preview closes with the clipboard; it opens on the list next time</translation>
     </message>
     <message>
         <source>打开时显示</source>
@@ -13156,28 +12967,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>group;default;open;tab;remember;last;pinned;text;links;images;files;tab;group</translation>
     </message>
     <message>
-        <source>每次打开剪贴板先显示哪一栏；在分组上点右键也能设</source>
-        <translation>The tab the clipboard shows each time it opens; right-click a tab to set it there too</translation>
-    </message>
-    <message>
-        <source>重新复制同样的内容仍会排到最前（开着“保留重复项”时是在最前新记一条）。粘贴过的条目右下角带蓝色对勾，也不会因“保留天数”到期而被删</source>
-        <translation>Recopying the same content will still bring it to the top (with “Keep duplicates” on, as a new entry there). Pasted items show a blue checkmark in the bottom-right corner and will not be deleted when retention days expire</translation>
-    </message>
-    <message>
-        <source>按住修饰键每按一次往下选一条，松开粘贴</source>
-        <translation>Hold modifier key and press hotkey to step through items, release to paste</translation>
-    </message>
-    <message>
         <source>粘贴到以管理员身份运行的程序</source>
         <translation>Paste into programs run as administrator</translation>
     </message>
     <message>
         <source>管理员;权限;提权;粘贴不上;索引服务;admin;elevated</source>
         <translation>administrator;admin;elevated;rights;UAC;paste fails;index service</translation>
-    </message>
-    <message>
-        <source>由索引服务代按粘贴键；关闭后只复制，要自己按 Ctrl+V</source>
-        <translation>The index service presses the paste keys there; off: the entry is only copied and you press Ctrl+V</translation>
     </message>
     <message>
         <source>Win顺 以普通权限运行，Windows 不让它向管理员程序发按键。开启后，选中的内容先放上剪贴板，再由索引服务在那个窗口里按一次 Ctrl+V（终端里是 Shift+Insert）；它只按这一组键，只对正在最前面的管理员窗口。没有安装索引服务时，仍然要自己按 Ctrl+V</source>
@@ -13190,10 +12985,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>终端;Shift+Insert;Ctrl+V;乱码;Xshell;MoTTY;MobaXterm;PuTTY;SSH;terminal</source>
         <translation>terminal;Shift+Insert;Ctrl+V;garbled;Xshell;MoTTY;MobaXterm;PuTTY;SSH</translation>
-    </message>
-    <message>
-        <source>已内置支持 Xshell、MobaXterm / MoTTY、PuTTY、mintty 等终端；其他在粘贴时出现乱码的终端可添在这里</source>
-        <translation>Xshell, MobaXterm / MoTTY, PuTTY, mintty and similar terminals already use Shift+Insert; add other terminals that garble Ctrl+V pastes here</translation>
     </message>
     <message>
         <source>输入程序文件名，例如 Xshell.exe</source>
@@ -13228,20 +13019,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Open the full search panel</translation>
     </message>
     <message>
-        <source>一个组合键打开完整搜索面板并聚焦搜索框，例如 Ctrl+Alt+F</source>
-        <translation>Open the full search panel and focus its search field with one shortcut, such as Ctrl+Alt+F.</translation>
-    </message>
-    <message>
         <source>完整窗口;面板;全局;热键;快捷键;full search;panel;hotkey</source>
         <translation>full window;panel;global;shortcut;full search;hotkey</translation>
     </message>
     <message>
         <source>打开设置</source>
         <translation>Open Settings</translation>
-    </message>
-    <message>
-        <source>一个组合键打开 Win顺 设置，再次按下可关闭，例如 Alt+X</source>
-        <translation>Open WinShun Settings with one shortcut and press again to close it, such as Alt+X.</translation>
     </message>
     <message>
         <source>设置;偏好;全局;热键;快捷键;settings;preferences;hotkey</source>
@@ -13264,10 +13047,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>tray;notification area;left click;icon</translation>
     </message>
     <message>
-        <source>默认打开搜索框；也可设为完整搜索面板、剪贴板、设置或已启用插件的动作</source>
-        <translation>Opens the search box by default; can also open the full panel, clipboard, Settings, or an enabled plugin action.</translation>
-    </message>
-    <message>
         <source>中键单击托盘图标</source>
         <translation>Middle-click tray icon</translation>
     </message>
@@ -13276,16 +13055,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>tray;notification area;middle click;settings;screenshot history</translation>
     </message>
     <message>
-        <source>默认直接打开设置；安装截图插件后也可选打开截图历史或触发插件动作</source>
-        <translation>Opens Settings by default; with the screenshot plugin enabled, can also open screenshot history or trigger a plugin action.</translation>
-    </message>
-    <message>
         <source>收藏夹里显示的类型</source>
         <translation>Favorite types shown</translation>
-    </message>
-    <message>
-        <source>至少保留一项；未勾选的类型不再出现，应用也可在菜单里直接展开或折叠</source>
-        <translation>Keep at least one selected; unchecked types are hidden, and apps can also be expanded or collapsed right in the menu</translation>
     </message>
     <message>
         <source>文件</source>
@@ -13364,20 +13135,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>administrator;admin;elevate;rights;UAC</translation>
     </message>
     <message>
-        <source>用 Ctrl+Shift+Enter 以管理员身份运行过的程序，之后按 Enter 也以管理员身份运行；右键选“以普通权限运行”可改回</source>
-        <translation>A program you ran as administrator with Ctrl+Shift+Enter runs as administrator on Enter from then on; right-click it and choose “Run with normal rights” to change it back</translation>
-    </message>
-    <message>
-        <source>记住打开过的项目和最近 100 条搜索词；同样的字常打开的项目排在前面</source>
-        <translation>Remember opened items and up to 100 search queries. Frequently opened matches rank higher.</translation>
-    </message>
-    <message>
         <source>搜索历史快捷键</source>
         <translation>Query history shortcuts</translation>
-    </message>
-    <message>
-        <source>在搜索框中翻阅；回到最新位置时恢复未完成的输入，也可点时钟图标浏览和删除</source>
-        <translation>Browse previous queries in search; return to the newest position to restore your draft. The clock button lets you browse and delete entries.</translation>
     </message>
     <message>
         <source>历史;上一个;下一个;history;Ctrl;Alt</source>
@@ -13388,24 +13147,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Clear searches and recent items</translation>
     </message>
     <message>
-        <source>共 %1 项；搜索词可在搜索历史中单独删除，打开记录可右键移除</source>
-        <translation>%1 entries. Delete queries in search history; right-click an opened item to remove it.</translation>
-    </message>
-    <message>
         <source>合并“全部”和“文件”</source>
         <translation>Combine All and Files</translation>
     </message>
     <message>
-        <source>在“全部”下常驻文件类型筛选，应用仍优先显示；按住 Ctrl 查看类型关键词</source>
-        <translation>Keep file-type filters visible in All, with apps ranked first. Hold Ctrl to show type keywords.</translation>
-    </message>
-    <message>
         <source>合并;全部;文件;类型;筛选;merge;scope</source>
         <translation>combine;All;Files;type;filter;merge;scope</translation>
-    </message>
-    <message>
-        <source>连按两下 %1，执行下方选择的动作</source>
-        <translation>Tap %1 twice to perform the action selected below</translation>
     </message>
     <message>
         <source>管理员窗口里双击没反应</source>
@@ -13436,10 +13183,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>List all files in the empty search panel</translation>
     </message>
     <message>
-        <source>关掉后，搜索面板里没输入文字、也没选筛选条件时不列任何文件，输入后才显示结果</source>
-        <translation>When off, the search panel lists no files until you type something or choose a filter</translation>
-    </message>
-    <message>
         <source>面板;完整搜索窗口;空白;默认;全部文件;不显示结果;panel;empty;everything</source>
         <translation>panel;full search window;blank;default;all files;no results;empty;everything</translation>
     </message>
@@ -13452,24 +13195,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>scope;tabs;all;files;content;merge;one button;minimal</translation>
     </message>
     <message>
-        <source>搜索框右边的“全部 / 文件 / 内容”：拆分成几个标签，或合并成一个按钮，点一下切到下一个</source>
-        <translation>All / Files / Content at the right of the search box: split into tabs, or merged into one button that goes to the next when clicked</translation>
-    </message>
-    <message>
-        <source>两种样式下 Tab / Shift+Tab 都能切换；展开的搜索面板始终拆分显示</source>
-        <translation>Tab / Shift+Tab switch in both; the expanded search panel always shows them split</translation>
-    </message>
-    <message>
         <source>拆分</source>
         <translation>Split</translation>
     </message>
     <message>
         <source>合并</source>
         <translation>Merged</translation>
-    </message>
-    <message>
-        <source>搜索框空着时只保留输入栏，输入后恢复结果和范围标签；右上角的搜索历史和展开按钮一直隐藏，快捷键照常可用。完整搜索窗口、文件夹内搜索和任务栏搜索不受影响</source>
-        <translation>Keep only the input when the search box is empty; results and the scope tabs return as you type. The history and expand buttons at the top right stay hidden, their shortcuts still work. Full search, folder search and taskbar search keep their controls.</translation>
     </message>
     <message>
         <source>纯净;极简;空白;底栏;最近;收藏;pure;minimal</source>
@@ -13516,14 +13247,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>preview;restore;remember;keep;close;next time;reopen</translation>
     </message>
     <message>
-        <source>预览开着时收起搜索框，下次打开搜索框预览也跟着回来</source>
-        <translation>Close the search box with the preview open, and the preview comes back with it next time</translation>
-    </message>
-    <message>
-        <source>搜索框收起，预览就一起关掉；下次要看再按预览快捷键</source>
-        <translation>The preview closes with the search box; press the preview shortcut to see it again</translation>
-    </message>
-    <message>
         <source>粘贴为纯文本的快捷键</source>
         <translation>Paste as plain text shortcut</translation>
     </message>
@@ -13532,20 +13255,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>plain text;unformatted;clear formatting;strip formatting;PureText;shortcut;hotkey;paste</translation>
     </message>
     <message>
-        <source>在任何程序里按下，把剪贴板里的文字去掉字体、颜色和链接后粘贴，例如 Ctrl+Alt+V</source>
-        <translation>Press it in any program to paste the clipboard&apos;s text without fonts, colours or links, e.g. Ctrl+Alt+V</translation>
-    </message>
-    <message>
-        <source>剪贴板里也换成纯文本。不记录剪贴板历史时也能用</source>
-        <translation>The clipboard keeps the plain text too. Works with the clipboard history off</translation>
-    </message>
-    <message>
         <source>搜索框显示 Logo</source>
         <translation>Show the Logo in the search box</translation>
-    </message>
-    <message>
-        <source>关掉后搜索框更简洁，剪贴板和对话框旁的搜索框也一样：拖顶部的小横条移动窗口，按 Ctrl+, 或点托盘图标打开设置，钉住时搜索框右边显示图钉</source>
-        <translation>Off for a plainer search box, the clipboard's and the one by file dialogs too: drag the small bar at the top to move the window, press Ctrl+, or click the tray icon for the settings, and a pin shows at the right of the box while it is pinned</translation>
     </message>
     <message>
         <source>Logo;图标;简洁;隐藏;搜索框;logo;icon;hide;minimal</source>
@@ -13588,24 +13299,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Passwords and keys</translation>
     </message>
     <message>
-        <source>导出一份 ZIP，带到新电脑后从备份恢复；不用开启自动备份。插件的密码和密钥要设了备份密码才会一起带上。</source>
-        <translation>Saves a ZIP to restore on a new PC; automatic backup need not be on. The plugins&apos; passwords and keys go with it once a backup password is set.</translation>
-    </message>
-    <message>
         <source>恢复并重启</source>
         <translation>Restore and restart</translation>
     </message>
     <message>
         <source>恢复这份备份？</source>
         <translation>Restore this backup?</translation>
-    </message>
-    <message>
-        <source>插件里填的密码和 API 密钥用备份密码加密后放进每份备份，恢复时输入这个密码就能带回。忘了密码，其余内容照样能恢复</source>
-        <translation>The passwords and API keys typed into plugins go into every backup, encrypted with the backup password; type it when restoring to bring them back. Without it, everything else still restores</translation>
-    </message>
-    <message>
-        <source>插件里填的密码和 API 密钥默认不进备份。设一个备份密码，它们就加密后一起备份，换电脑时不用重填</source>
-        <translation>The passwords and API keys typed into plugins stay out of backups. Set a backup password and they are backed up too, encrypted, so a new PC does not need them typed in again</translation>
     </message>
     <message>
         <source>插件里填的密码和 API 密钥，已用这台电脑的备份密码解开</source>
@@ -13668,10 +13367,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>from this computer</translation>
     </message>
     <message>
-        <source>选一份 ZIP 备份，再选恢复哪些内容；现在的设置先存到本机数据文件夹的 backups 里，然后 Win顺 重启。</source>
-        <translation>Choose a ZIP backup, then what of it to restore; the present settings are saved to backups in this PC&apos;s data folder first, then WinShun restarts.</translation>
-    </message>
-    <message>
         <source>面板内快捷键</source>
         <translation>In-panel shortcuts</translation>
     </message>
@@ -13684,40 +13379,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>shortcut;hotkey;custom;pin;F3;Ctrl+T;preview;Alt+P;group;Ctrl+G;Ctrl+P;edit;Ctrl+E;save;Ctrl+S;note;mask;clipboard</translation>
     </message>
     <message>
-        <source>一直显示在最上面，粘贴后也不收起</source>
-        <translation>Keep the window on top and open after pasting</translation>
-    </message>
-    <message>
-        <source>光标在搜索框末尾时，按 → 也能打开预览</source>
-        <translation>Pressing → at the end of the search box also opens the preview</translation>
-    </message>
-    <message>
-        <source>输入分组名称，回车进入</source>
-        <translation>Type a group name and press Enter to open it</translation>
-    </message>
-    <message>
-        <source>把选中的图片或文字贴到屏幕（需安装截图插件）</source>
-        <translation>Pin the selected image or text to the screen (requires the screenshot plugin)</translation>
-    </message>
-    <message>
         <source>固定后的条目不会过期</source>
         <translation>Pinned entries never expire</translation>
-    </message>
-    <message>
-        <source>图片打开编辑器，文字在预览区直接修改</source>
-        <translation>Opens the editor for images, or edits text in the preview</translation>
-    </message>
-    <message>
-        <source>把选中的条目导出为文件</source>
-        <translation>Export the selected entries as files</translation>
-    </message>
-    <message>
-        <source>给当前条目添加或修改备注，搜索备注也能找到</source>
-        <translation>Add or edit a note on the current entry; notes are searchable too</translation>
-    </message>
-    <message>
-        <source>在列表和预览里用圆点隐藏敏感内容</source>
-        <translation>Hide sensitive content behind dots in the list and preview</translation>
     </message>
     <message>
         <source>请按下按键…</source>
@@ -13726,10 +13389,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>恢复所有面板内快捷键</source>
         <translation>Reset all in-panel shortcuts</translation>
-    </message>
-    <message>
-        <source>将上方按键全部恢复为默认设置</source>
-        <translation>Restore every shortcut above to its default</translation>
     </message>
     <message>
         <source>全部恢复默认</source>
@@ -13744,10 +13403,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>help;guide;tutorial;how to;getting started</translation>
     </message>
     <message>
-        <source>检查 Win顺 更新访问 lcstp.com，只发送 Windows 版本和安装方式；检查插件更新从 GitHub 或镜像下载插件库列表。</source>
-        <translation>Checking for WinShun updates contacts lcstp.com and sends only the Windows version and the kind of install; checking for plugin updates downloads the plugin library list from GitHub or a mirror.</translation>
-    </message>
-    <message>
         <source>每天最多一次，只发送电脑标识的单向哈希（不能还原）、版本号和 Windows 版本。</source>
         <translation>At most once a day, it sends only a one-way hash of the computer ID (it cannot be reversed), the version and the Windows version.</translation>
     </message>
@@ -13758,10 +13413,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>双击;连按;呼出;剪切板;自定义;double tap;double ctrl;double alt;double shift;caps lock</source>
         <translation>double tap;double press;clipboard;custom;double ctrl;double alt;double shift;caps lock</translation>
-    </message>
-    <message>
-        <source>连按两下打开，再连按两下收起。可以用左右 Ctrl、Alt、Shift，Caps Lock 或 F 键</source>
-        <translation>Tap it twice to open, twice again to close. Left or right Ctrl, Alt or Shift, Caps Lock or an F key</translation>
     </message>
     <message>
         <source>按一下想双击的键…</source>
@@ -13776,16 +13427,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Open in terminal shortcut</translation>
     </message>
     <message>
-        <source>选中文件时在它所在的文件夹打开，选中文件夹时直接在里面打开</source>
-        <translation>Open a terminal in the selected folder or in the folder containing the selected file</translation>
-    </message>
-    <message>
         <source>用指定程序打开</source>
         <translation>Open with a program</translation>
-    </message>
-    <message>
-        <source>在搜索结果上按快捷键或点右键，把文件或文件夹交给指定程序。系统默认打开方式不变</source>
-        <translation>Use a shortcut or the right-click menu to open a file or folder in a chosen program. Your default app stays the same.</translation>
     </message>
     <message>
         <source>自定义操作;快捷键;编辑器;打开方式;action;open with</source>
@@ -13832,14 +13475,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>separate favorites;different favorites on two PCs;favorites sync</translation>
     </message>
     <message>
-        <source>几台电脑的收藏和分组保持一致：这台删掉一项，别的电脑上也删掉</source>
-        <translation>The same favorites and groups on all your PCs: one removed here is removed there too</translation>
-    </message>
-    <message>
-        <source>这台电脑的收藏和分组自己管：不发给别的电脑，也不收它们的</source>
-        <translation>This PC keeps its own favorites and groups: none sent to other PCs, none taken from them</translation>
-    </message>
-    <message>
         <source>打开搜索框</source>
         <translation>Open the search bar</translation>
     </message>
@@ -13852,32 +13487,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>typing;type to search;input;dialog;file list;current folder;Listary</translation>
     </message>
     <message>
-        <source>点到文件列表里打字，直接进搜索框</source>
-        <translation>Typing in the file list goes straight into the search box</translation>
-    </message>
-    <message>
-        <source>当前文件夹里的结果排在前面；按 Esc 回到文件列表。改名、文件名框、地址栏里的输入不受影响；以管理员身份运行的程序的窗口里不生效</source>
-        <translation>Results in the current folder come first; Esc returns to the file list. Renaming, the file name box and the address bar are not affected; not in windows of programs run as administrator</translation>
-    </message>
-    <message>
         <source>鼠标停上去就展开列表</source>
         <translation>Open the list when the pointer rests on the bar</translation>
     </message>
     <message>
         <source>悬停;鼠标;停留;自动展开;收藏;最近;对话框;hover</source>
         <translation>hover;mouse;rest;auto open;favorites;recent;dialog</translation>
-    </message>
-    <message>
-        <source>停在搜索框或收藏、最近按钮上展开，移开就收起</source>
-        <translation>Resting on the box, Favorites or Recent opens it; moving away closes it</translation>
-    </message>
-    <message>
-        <source>展开时不抢对话框的输入；停在搜索框上展开的是常用位置，需要上面的“点进来就列出常用位置”开着</source>
-        <translation>The dialog keeps the keyboard. Resting on the box lists common places, which needs “List common places on click” above</translation>
-    </message>
-    <message>
-        <source>“最近使用”取自 Windows 的“最近使用”记录和 Win顺 自己的历史，新的在前，不含网络盘；关掉“记住搜索和打开过的项目”后不列。打开文件的窗口里列最近打开过的文件（只列它能打开的类型），别的窗口里列文件夹</source>
-        <translation>“Recent” comes from Windows’ recent items and WinShun’s own history, newest first, without network drives; none are listed while “Remember searches and opened items” is off. A window that opens files lists the files opened lately (only those it can open), any other window lists folders</translation>
     </message>
     <message>
         <source>在空白处弹出文件夹快捷菜单</source>
@@ -13888,14 +13503,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Keep at least one; Directory Opus: next row</translation>
     </message>
     <message>
-        <source>Listary 正在运行时会自动交给 Listary 处理，避免弹出两个菜单。Total Commander 等别的文件管理器里认不出空白处，用下面的快捷键弹出</source>
-        <translation>Automatically left to Listary while it runs to avoid showing two menus. In other file managers such as Total Commander blank space cannot be told apart: use the hotkey below</translation>
-    </message>
-    <message>
-        <source>节能模式开着，Windows 可能暂时不画透明效果，关掉节能模式后恢复</source>
-        <translation>Energy saver is on: Windows may not draw transparency meanwhile; it comes back once energy saver is off</translation>
-    </message>
-    <message>
         <source>鼠标停在历史按钮上就展开</source>
         <translation>Open when the pointer rests on the history button</translation>
     </message>
@@ -13904,20 +13511,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>hover;mouse;pointer;rest;history</translation>
     </message>
     <message>
-        <source>停在搜索框右上角的时钟图标上列出搜索历史，移开就收起；点一下图标则一直开着</source>
-        <translation>Rest the pointer on the clock icon at the top right of the search box to list your search history; move away and it closes. Click the icon to keep it open.</translation>
-    </message>
-    <message>
         <source>也搜索 Win顺 自己的数据文件夹</source>
         <translation>Also search WinShun&apos;s own data folder</translation>
     </message>
     <message>
         <source>数据目录;data;日志;剪贴板;设置文件</source>
         <translation>data folder;data;logs;clipboard;settings file</translation>
-    </message>
-    <message>
-        <source>剪贴板图片、日志、设置和索引都在里面。打开后按名称能搜到，排在后面；不按内容搜，什么都没输入时的列表里也不出现</source>
-        <translation>Clipboard pictures, logs, settings and the index are in it. On: they are found by name and listed after other results; their contents are not searched, and they do not show while nothing is typed</translation>
     </message>
 </context>
 <context>
@@ -13994,14 +13593,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Current global: any time</translation>
     </message>
     <message>
-        <source>每天 %1–%2</source>
-        <translation>Daily %1–%2</translation>
-    </message>
-    <message>
-        <source>不限时段</source>
-        <translation>Any time</translation>
-    </message>
-    <message>
         <source>最多 %1 层</source>
         <translation>Up to %1 levels</translation>
     </message>
@@ -14012,10 +13603,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>扫描设置</source>
         <translation>Scan settings</translation>
-    </message>
-    <message>
-        <source>仅在指定时段自动扫描</source>
-        <translation>Scan automatically only during these hours</translation>
     </message>
     <message>
         <source>扫描开始时间，24 小时制</source>
@@ -14712,10 +14299,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>portable;green;no install;unzipped;directory;folder;绿色软件;便携;免安装</translation>
     </message>
     <message>
-        <source>里面的程序（.exe 和快捷方式）像开始菜单里的软件一样搜得到；每个软件一个文件夹时也看下一层，有和文件夹同名的程序就只取它</source>
-        <translation>Their programs (.exe files and shortcuts) are found like Start menu apps; with a folder per program, the folders inside are looked into too, taking only the program named after its folder where there is one</translation>
-    </message>
-    <message>
         <source>添加文件夹</source>
         <translation>Add folder</translation>
     </message>
@@ -14736,10 +14319,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>alias;rename;name;display name;hide;ignore;don&apos;t show;sort;order;别名;改名;隐藏;忽略;排序</translation>
     </message>
     <message>
-        <source>设置别名后，原名仍可搜索。在搜索结果中右键应用或按 F2 也能设置别名。</source>
-        <translation>You can still search by the original name. To set an alias from the search results, right-click an app or press F2.</translation>
-    </message>
-    <message>
         <source>未隐藏（%1）</source>
         <translation>Not hidden (%1)</translation>
     </message>
@@ -14754,6 +14333,18 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>按名称、别名或路径筛选</source>
         <translation>Filter by name, alias or path</translation>
+    </message>
+    <message>
+        <source>收录文件夹里的 .exe 和快捷方式，像开始菜单里的软件一样搜索</source>
+        <translation>Indexes .exe files and shortcuts here like Start Menu apps</translation>
+    </message>
+    <message>
+        <source>每个软件一个文件夹时也看下一层，有和文件夹同名的程序就只取它</source>
+        <translation>Also checks one level deeper for per-app folders; if an executable matches the folder name, only that one is kept</translation>
+    </message>
+    <message>
+        <source>设别名后原名仍可搜；在搜索结果中按 F2 也能改</source>
+        <translation>Original names stay searchable; you can also press F2 on an app in results</translation>
     </message>
     <message>
         <source>原名升序</source>
@@ -14872,53 +14463,6 @@ Double-click grip: expand/collapse search panel</translation>
     </message>
 </context>
 <context>
-    <name>ws::VideoView</name>
-    <message>
-        <source>系统解码器不支持这个视频（%1）。在「设置 › 插件 › 插件库」安装「媒体预览增强」插件即可预览。</source>
-        <translation>Windows cannot decode this video (%1). Install the Media preview plugin from Settings › Plugins › Library to preview it.</translation>
-    </message>
-    <message>
-        <source>系统解码器不支持这个音频（%1）。在「设置 › 插件 › 插件库」安装「媒体预览增强」插件即可预览。</source>
-        <translation>Windows cannot decode this sound (%1). Install the Media preview plugin from Settings › Plugins › Library to preview it.</translation>
-    </message>
-    <message>
-        <source>系统播不了这个音频：这台电脑缺少对应解码器，或文件已损坏。可安装「媒体预览增强」插件重试。</source>
-        <translation>Windows cannot play this sound: a decoder is missing on this PC, or the file is damaged. Try installing the Media preview plugin.</translation>
-    </message>
-    <message>
-        <source>系统播不了这个视频：这台电脑缺少对应解码器（如 HEVC / 10-bit 4:2:2 / 相机原片），或文件已损坏。可安装「媒体预览增强」插件重试。</source>
-        <translation>Windows cannot play this video: a decoder is missing on this PC (such as HEVC, 10-bit 4:2:2, or camera footage), or the file is damaged. Try installing the Media preview plugin.</translation>
-    </message>
-    <message>
-        <source>媒体预览增强插件没能启动（%1），请重新安装该插件；若仍失败，请到「设置 › 常规 › 诊断日志」导出 WinShun-diagnostics.zip 发给开发者。</source>
-        <translation>The Media preview plugin failed to start (%1). Reinstall the plugin; if it still fails, export WinShun-diagnostics.zip from Settings › General › Diagnostic log for the developer.</translation>
-    </message>
-    <message>
-        <source>播放不了这个文件（%1，阶段 %2）：文件可能已损坏或编码不受支持。异常问题请导出诊断日志发给开发者。</source>
-        <translation>Cannot play this file (%1, stage %2): it may be damaged or use an unsupported codec. Export diagnostic logs for the developer if unexpected.</translation>
-    </message>
-    <message>
-        <source>播放不了这个音频（阶段 %1）：文件可能已损坏。异常问题请导出诊断日志发给开发者。</source>
-        <translation>Cannot play this sound (stage %1): the file may be damaged. Export diagnostic logs for the developer if unexpected.</translation>
-    </message>
-    <message>
-        <source>播放不了这个视频（阶段 %1）：文件可能已损坏。异常问题请导出诊断日志发给开发者。</source>
-        <translation>Cannot play this video (stage %1): the file may be damaged. Export diagnostic logs for the developer if unexpected.</translation>
-    </message>
-    <message>
-        <source>系统解码器不支持这个文件（%1），或者文件已损坏。</source>
-        <translation>Windows cannot decode this file (%1), or the file is damaged.</translation>
-    </message>
-    <message>
-        <source>播放不了这个音频：这台电脑没有它的解码器，或者文件已损坏</source>
-        <translation>Cannot play this sound: this PC has no decoder for it, or the file is damaged</translation>
-    </message>
-    <message>
-        <source>播放不了这个视频：这台电脑没有它的解码器，或者文件已损坏</source>
-        <translation>Cannot play this video: this PC has no decoder for it, or the file is damaged</translation>
-    </message>
-</context>
-<context>
     <name>WebShortcutForm</name>
     <message>
         <source>添加网页搜索</source>
@@ -15007,6 +14551,36 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>取消</source>
         <translation>Cancel</translation>
+    </message>
+</context>
+<context>
+    <name>WorkShortcuts</name>
+    <message>
+        <source>换一招</source>
+        <translation>Next tip</translation>
+    </message>
+</context>
+<context>
+    <name>ws</name>
+    <message>
+        <source>找不到后台读取程序 WinShunExtract.exe（可能被安全软件误删或隔离，或安装包文件不完整）。请先在安全软件隔离区恢复并加入白名单，或重新安装 / 覆盖解压 Win顺</source>
+        <translation>Could not find the background reader WinShunExtract.exe (it may have been removed or quarantined by antivirus software, or the installation is incomplete). Restore and allow it in your security software, or reinstall / re-extract WinShun</translation>
+    </message>
+    <message>
+        <source>后台读取程序 WinShunExtract.exe 被系统或安全软件拦截（错误 %1）。请将其加入安全软件白名单后重试</source>
+        <translation>The background reader WinShunExtract.exe was blocked by Windows or security software (error %1). Allow it in your security software and try again</translation>
+    </message>
+    <message>
+        <source>后台读取程序 WinShunExtract.exe 缺少运行组件未能启动（错误 0xC0000135）。请重新安装或覆盖解压 Win顺</source>
+        <translation>The background reader WinShunExtract.exe could not start because a required component is missing (error 0xC0000135). Reinstall or re-extract WinShun</translation>
+    </message>
+    <message>
+        <source>后台读取程序 WinShunExtract.exe 未能启动（%1，错误 %2）。请稍后再试；若仍失败，请到「设置 › 常规 › 诊断日志」导出 WinShun-diagnostics.zip 发给开发者</source>
+        <translation>The background reader WinShunExtract.exe did not start (%1, error %2). Try again in a moment; if it keeps failing, export WinShun-diagnostics.zip under Settings › General › Diagnostics and send it to the developer</translation>
+    </message>
+    <message>
+        <source>后台读取程序 WinShunExtract.exe 未能启动。请稍后再试；若仍失败，请到「设置 › 常规 › 诊断日志」导出 WinShun-diagnostics.zip 发给开发者</source>
+        <translation>The background reader WinShunExtract.exe did not start. Try again in a moment; if it keeps failing, export WinShun-diagnostics.zip under Settings › General › Diagnostics and send it to the developer</translation>
     </message>
 </context>
 <context>
@@ -17373,37 +16947,6 @@ Double-click grip: expand/collapse search panel</translation>
     </message>
 </context>
 <context>
-    <name>ws::ContentTableModel</name>
-    <message>
-        <source>%1 · %2 处匹配</source>
-        <translation>%1 · %2 hits</translation>
-    </message>
-    <message>
-        <source>%1 · %2 处匹配 · %3 行</source>
-        <translation>%1 · %2 hits · %3 rows</translation>
-    </message>
-    <message>
-        <source>%1 · %2 行</source>
-        <translation>%1 · %2 rows</translation>
-    </message>
-    <message>
-        <source>第 %1 行</source>
-        <translation>Row %1</translation>
-    </message>
-    <message>
-        <source>%1 · 第 %2 行</source>
-        <translation>%1 · Row %2</translation>
-    </message>
-    <message>
-        <source>工作表</source>
-        <translation>Sheet</translation>
-    </message>
-    <message>
-        <source>行号</source>
-        <translation>Row</translation>
-    </message>
-</context>
-<context>
     <name>ws::ContentPane</name>
     <message>
         <source>未开启</source>
@@ -17770,6 +17313,37 @@ Content index: %5</translation>
     <message>
         <source>打印失败，请检查打印机后重试</source>
         <translation>Printing failed. Check the printer and try again.</translation>
+    </message>
+</context>
+<context>
+    <name>ws::ContentTableModel</name>
+    <message>
+        <source>%1 · %2 处匹配</source>
+        <translation>%1 · %2 hits</translation>
+    </message>
+    <message>
+        <source>%1 · %2 处匹配 · %3 行</source>
+        <translation>%1 · %2 hits · %3 rows</translation>
+    </message>
+    <message>
+        <source>%1 · %2 行</source>
+        <translation>%1 · %2 rows</translation>
+    </message>
+    <message>
+        <source>第 %1 行</source>
+        <translation>Row %1</translation>
+    </message>
+    <message>
+        <source>%1 · 第 %2 行</source>
+        <translation>%1 · Row %2</translation>
+    </message>
+    <message>
+        <source>工作表</source>
+        <translation>Sheet</translation>
+    </message>
+    <message>
+        <source>行号</source>
+        <translation>Row</translation>
     </message>
 </context>
 <context>
@@ -18588,10 +18162,6 @@ Run it with normal rights to preview this file</translation>
         <translation>Could not take this picture out of the archive: it may have changed or be damaged</translation>
     </message>
     <message>
-        <source>这会儿取不出这张图片：读压缩包的后台程序没能启动，稍后再点一次</source>
-        <translation>This picture cannot be taken out just now: the background reader for archives did not start. Try again in a moment</translation>
-    </message>
-    <message>
         <source>标题</source>
         <translation>Title</translation>
     </message>
@@ -18623,12 +18193,9 @@ Run it with normal rights to preview this file</translation>
         <source>压缩包里没有文件</source>
         <translation>Nothing in this archive</translation>
     </message>
-    <message numerus="yes">
+    <message>
         <source>%n 项</source>
-        <translation>
-            <numerusform>%n item</numerusform>
-            <numerusform>%n items</numerusform>
-        </translation>
+        <translation>%n item</translation>
     </message>
     <message>
         <source>解压后 %1</source>
@@ -18654,12 +18221,9 @@ Run it with normal rights to preview this file</translation>
         <source>压缩包不完整或已损坏，下面只是读到的部分</source>
         <translation>The archive is incomplete or damaged: only what could be read is shown</translation>
     </message>
-    <message numerus="yes">
+    <message>
         <source>还有 %n 项没有显示</source>
-        <translation>
-            <numerusform>%n more item not shown</numerusform>
-            <numerusform>%n more items not shown</numerusform>
-        </translation>
+        <translation>%n more item not shown</translation>
     </message>
     <message>
         <source>文件内容加了密码，解压时要输入</source>
@@ -18703,30 +18267,6 @@ Run it with normal rights to preview this file</translation>
     <message>
         <source>预览</source>
         <translation>Preview</translation>
-    </message>
-    <message>
-        <source>找不到后台读取程序 WinShunExtract.exe（可能被安全软件误删或隔离，或安装包文件不完整）。请先在安全软件隔离区恢复并加入白名单，或重新安装 / 覆盖解压 Win顺</source>
-        <translation>Could not find the background reader WinShunExtract.exe (it may have been removed or quarantined by antivirus software, or the installation is incomplete). Restore and allow it in your security software, or reinstall / re-extract WinShun</translation>
-    </message>
-    <message>
-        <source>后台读取程序 WinShunExtract.exe 被系统或安全软件拦截（错误 %1）。请将其加入安全软件白名单后重试</source>
-        <translation>The background reader WinShunExtract.exe was blocked by Windows or security software (error %1). Allow it in your security software and try again</translation>
-    </message>
-    <message>
-        <source>后台读取程序 WinShunExtract.exe 缺少运行组件未能启动（错误 0xC0000135）。请重新安装或覆盖解压 Win顺</source>
-        <translation>The background reader WinShunExtract.exe could not start because a required component is missing (error 0xC0000135). Reinstall or re-extract WinShun</translation>
-    </message>
-    <message>
-        <source>后台读取程序 WinShunExtract.exe 未能启动（%1，错误 %2）。请稍后再试；若仍失败，请到「设置 › 常规 › 诊断日志」导出 WinShun-diagnostics.zip 发给开发者</source>
-        <translation>The background reader WinShunExtract.exe did not start (%1, error %2). Try again in a moment; if it keeps failing, export WinShun-diagnostics.zip under Settings › General › Diagnostics and send it to the developer</translation>
-    </message>
-    <message>
-        <source>后台读取程序 WinShunExtract.exe 未能启动。请稍后再试；若仍失败，请到「设置 › 常规 › 诊断日志」导出 WinShun-diagnostics.zip 发给开发者</source>
-        <translation>The background reader WinShunExtract.exe did not start. Try again in a moment; if it keeps failing, export WinShun-diagnostics.zip under Settings › General › Diagnostics and send it to the developer</translation>
-    </message>
-    <message>
-        <source>读取 PDF 的后台程序没能启动，稍后再试；一直这样，请重启 Win顺</source>
-        <translation>The background program that reads PDFs did not start. Try again in a moment; if it keeps happening, restart WinShun</translation>
     </message>
     <message>
         <source>加了密码，要用 PDF 阅读器打开并输入密码才能看</source>
@@ -19284,10 +18824,6 @@ Run it with normal rights to preview this file</translation>
         <translation>“%1” has no command to copy</translation>
     </message>
     <message>
-        <source>搜索应用</source>
-        <translation>Search apps</translation>
-    </message>
-    <message>
         <source>“%1”已停用</source>
         <translation>“%1” is off</translation>
     </message>
@@ -19761,42 +19297,12 @@ Run it with normal rights to preview this file</translation>
         <translation>%1 files</translation>
     </message>
     <message>
-        <source>搜索文件和文件夹</source>
-        <translation>Search files and folders</translation>
-    </message>
-    <message>
-        <source>搜索 %1 里的文字</source>
-        <translation>Search text in %1</translation>
-    </message>
-    <message>
-        <source>搜索%1中的文字</source>
-        <comment>kinds of file, as 图片</comment>
-        <translation>Search %1 for text</translation>
-    </message>
-    <message>
-        <source>在 %1 里搜索%2中的文字</source>
-        <comment>a folder, then kinds of file</comment>
-        <translation>Search %2 in %1 for text</translation>
-    </message>
-    <message>
         <source>只搜%1中的文字，点一下取消</source>
         <translation>Only %1 is searched; click to remove</translation>
     </message>
     <message>
-        <source>搜索 %1 等文件中的文字</source>
-        <translation>Search %1 files…</translation>
-    </message>
-    <message>
-        <source>搜索 %1 文件中的文字</source>
-        <translation>Search text in %1 files</translation>
-    </message>
-    <message>
         <source>搜点什么...</source>
         <translation>Search...</translation>
-    </message>
-    <message>
-        <source>搜索应用、文件和文件内容</source>
-        <translation>Search apps, files and text</translation>
     </message>
     <message>
         <source>正在加载索引…</source>
@@ -19844,14 +19350,6 @@ Run it with normal rights to preview this file</translation>
     <message>
         <source>文档和 %1 等文件</source>
         <translation>documents, %1 files and more</translation>
-    </message>
-    <message>
-        <source>搜索文件夹</source>
-        <translation>Search folders</translation>
-    </message>
-    <message>
-        <source>搜索 Word、Excel、PDF 和 %1 等文件中的文字</source>
-        <translation>Search Word, Excel, PDF, %1 files…</translation>
     </message>
     <message>
         <source> · 正在读 %1</source>
@@ -20341,10 +19839,6 @@ Run it with normal rights to preview this file</translation>
         <translation>Open folder</translation>
     </message>
     <message>
-        <source>搜索应用和文件</source>
-        <translation>Search apps and files</translation>
-    </message>
-    <message>
         <source>已钉住</source>
         <translation>Pinned</translation>
     </message>
@@ -20680,11 +20174,6 @@ Run it with normal rights to preview this file</translation>
     <message>
         <source>编辑网页搜索…</source>
         <translation>Edit web searches…</translation>
-    </message>
-    <message>
-        <source>搜索%1</source>
-        <comment>a kind of file, as 图片</comment>
-        <translation>Search %1</translation>
     </message>
     <message>
         <source>编辑</source>
@@ -21987,6 +21476,13 @@ Run it with normal rights to preview this file</translation>
     </message>
 </context>
 <context>
+    <name>ws::QuickLook</name>
+    <message>
+        <source>“%1”不是电脑上的文件，没法预览</source>
+        <translation>“%1” is not a file on this PC, so it cannot be previewed</translation>
+    </message>
+</context>
+<context>
     <name>ws::ResultModel</name>
     <message>
         <source>永久删除回收站里的东西 · Windows 会先问一次</source>
@@ -22250,10 +21746,6 @@ Run it with normal rights to preview this file</translation>
         <translation>Running</translation>
     </message>
     <message>
-        <source>已打开</source>
-        <translation>Open</translation>
-    </message>
-    <message>
         <source>快捷键 · %1</source>
         <translation>Shortcut · %1</translation>
     </message>
@@ -22268,33 +21760,6 @@ Run it with normal rights to preview this file</translation>
     <message>
         <source>网址 · %1</source>
         <translation>Web address · %1</translation>
-    </message>
-</context>
-<context>
-    <name>ws::SettingsSync</name>
-    <message>
-        <source>打不开 %1</source>
-        <translation>Cannot open %1</translation>
-    </message>
-    <message>
-        <source>写不进 %1</source>
-        <translation>Cannot write %1</translation>
-    </message>
-    <message>
-        <source>收藏或同步记录正被别的程序占用，稍后会自动再试</source>
-        <translation>The favorites or the sync records are in use by another program; trying again shortly</translation>
-    </message>
-    <message>
-        <source>收藏是更新版本的 Win顺 存的，这台电脑更新后才能同步</source>
-        <translation>The favorites were saved by a newer Win顺; update this computer to sync</translation>
-    </message>
-    <message>
-        <source>设置文件读不出来</source>
-        <translation>The settings file cannot be read</translation>
-    </message>
-    <message>
-        <source>云备份插件还不支持同步，请到插件库把它更新到 1.3.0 或更新版</source>
-        <translation>The Cloud Backup plugin cannot sync yet; update it to 1.3.0 or later in the plugin library</translation>
     </message>
 </context>
 <context>
@@ -23460,11 +22925,11 @@ Run it with normal rights to preview this file</translation>
     </message>
     <message>
         <source>PowerToys 的“查找鼠标”也是双击这个键，两边会一起出来</source>
-        <translation>PowerToys' Find My Mouse uses this double tap too: both will come up.</translation>
+        <translation>PowerToys&apos; Find My Mouse uses this double tap too: both will come up.</translation>
     </message>
     <message>
         <source>Pulse 的全局搜索也是双击 Ctrl，两边会一起出来</source>
-        <translation>Pulse's quick search comes on a double Ctrl too: both will come up.</translation>
+        <translation>Pulse&apos;s quick search comes on a double Ctrl too: both will come up.</translation>
     </message>
     <message>
         <source>单按 Win 键会打开开始菜单，换一个</source>
@@ -23501,6 +22966,33 @@ Run it with normal rights to preview this file</translation>
     <message>
         <source>这个快捷键已用于其他文件操作，请换一个</source>
         <translation>This shortcut is already used for another file action. Choose another one.</translation>
+    </message>
+</context>
+<context>
+    <name>ws::SettingsSync</name>
+    <message>
+        <source>打不开 %1</source>
+        <translation>Cannot open %1</translation>
+    </message>
+    <message>
+        <source>写不进 %1</source>
+        <translation>Cannot write %1</translation>
+    </message>
+    <message>
+        <source>收藏或同步记录正被别的程序占用，稍后会自动再试</source>
+        <translation>The favorites or the sync records are in use by another program; trying again shortly</translation>
+    </message>
+    <message>
+        <source>收藏是更新版本的 Win顺 存的，这台电脑更新后才能同步</source>
+        <translation>The favorites were saved by a newer Win顺; update this computer to sync</translation>
+    </message>
+    <message>
+        <source>设置文件读不出来</source>
+        <translation>The settings file cannot be read</translation>
+    </message>
+    <message>
+        <source>云备份插件还不支持同步，请到插件库把它更新到 1.3.0 或更新版</source>
+        <translation>The Cloud Backup plugin cannot sync yet; update it to 1.3.0 or later in the plugin library</translation>
     </message>
 </context>
 <context>
@@ -23901,6 +23393,53 @@ Run it with normal rights to preview this file</translation>
     </message>
 </context>
 <context>
+    <name>ws::VideoView</name>
+    <message>
+        <source>系统解码器不支持这个视频（%1）。在「设置 › 插件 › 插件库」安装「媒体预览增强」插件即可预览。</source>
+        <translation>Windows cannot decode this video (%1). Install the Media preview plugin from Settings › Plugins › Library to preview it.</translation>
+    </message>
+    <message>
+        <source>系统解码器不支持这个音频（%1）。在「设置 › 插件 › 插件库」安装「媒体预览增强」插件即可预览。</source>
+        <translation>Windows cannot decode this sound (%1). Install the Media preview plugin from Settings › Plugins › Library to preview it.</translation>
+    </message>
+    <message>
+        <source>系统播不了这个音频：这台电脑缺少对应解码器，或文件已损坏。可安装「媒体预览增强」插件重试。</source>
+        <translation>Windows cannot play this sound: a decoder is missing on this PC, or the file is damaged. Try installing the Media preview plugin.</translation>
+    </message>
+    <message>
+        <source>系统播不了这个视频：这台电脑缺少对应解码器（如 HEVC / 10-bit 4:2:2 / 相机原片），或文件已损坏。可安装「媒体预览增强」插件重试。</source>
+        <translation>Windows cannot play this video: a decoder is missing on this PC (such as HEVC, 10-bit 4:2:2, or camera footage), or the file is damaged. Try installing the Media preview plugin.</translation>
+    </message>
+    <message>
+        <source>媒体预览增强插件没能启动（%1），请重新安装该插件；若仍失败，请到「设置 › 常规 › 诊断日志」导出 WinShun-diagnostics.zip 发给开发者。</source>
+        <translation>The Media preview plugin failed to start (%1). Reinstall the plugin; if it still fails, export WinShun-diagnostics.zip from Settings › General › Diagnostic log for the developer.</translation>
+    </message>
+    <message>
+        <source>播放不了这个文件（%1，阶段 %2）：文件可能已损坏或编码不受支持。异常问题请导出诊断日志发给开发者。</source>
+        <translation>Cannot play this file (%1, stage %2): it may be damaged or use an unsupported codec. Export diagnostic logs for the developer if unexpected.</translation>
+    </message>
+    <message>
+        <source>播放不了这个音频（阶段 %1）：文件可能已损坏。异常问题请导出诊断日志发给开发者。</source>
+        <translation>Cannot play this sound (stage %1): the file may be damaged. Export diagnostic logs for the developer if unexpected.</translation>
+    </message>
+    <message>
+        <source>播放不了这个视频（阶段 %1）：文件可能已损坏。异常问题请导出诊断日志发给开发者。</source>
+        <translation>Cannot play this video (stage %1): the file may be damaged. Export diagnostic logs for the developer if unexpected.</translation>
+    </message>
+    <message>
+        <source>系统解码器不支持这个文件（%1），或者文件已损坏。</source>
+        <translation>Windows cannot decode this file (%1), or the file is damaged.</translation>
+    </message>
+    <message>
+        <source>播放不了这个音频：这台电脑没有它的解码器，或者文件已损坏</source>
+        <translation>Cannot play this sound: this PC has no decoder for it, or the file is damaged</translation>
+    </message>
+    <message>
+        <source>播放不了这个视频：这台电脑没有它的解码器，或者文件已损坏</source>
+        <translation>Cannot play this video: this PC has no decoder for it, or the file is damaged</translation>
+    </message>
+</context>
+<context>
     <name>ws::backupfiles</name>
     <message>
         <source>这是剪贴板历史的备份，不是设置的；请到 设置 › 剪贴板 里还原</source>
@@ -24195,50 +23734,6 @@ Run it with normal rights to preview this file</translation>
     <message>
         <source>执行电源操作时出错</source>
         <translation>Could not carry out the power action</translation>
-    </message>
-</context>
-<context>
-    <name>ws::QuickLook</name>
-    <message>
-        <source>“%1”不是电脑上的文件，没法预览</source>
-        <translation>“%1” is not a file on this PC, so it cannot be previewed</translation>
-    </message>
-</context>
-<context>
-    <name>RowHotkeyBox</name>
-    <message>
-        <source>按新的组合键，退格键去掉</source>
-        <translation>Press new keys; Backspace removes</translation>
-    </message>
-    <message>
-        <source>请按下组合键…</source>
-        <translation>Press a key combination…</translation>
-    </message>
-</context>
-<context>
-    <name>WorkShortcuts</name>
-    <message>
-        <source>换一招</source>
-        <translation>Next tip</translation>
-    </message>
-</context>
-<context>
-    <name>SeasonalPrompt</name>
-    <message>
-        <source>圣诞快乐！是否切换到完整的圣诞暖冬主题？</source>
-        <translation>Merry Christmas! Switch to the full warm Christmas theme?</translation>
-    </message>
-    <message>
-        <source>新春快乐！是否切换到完整的春节瑞金主题？</source>
-        <translation>Happy Spring Festival! Switch to the full warm Spring Festival theme?</translation>
-    </message>
-    <message>
-        <source>切换主题</source>
-        <translation>Switch theme</translation>
-    </message>
-    <message>
-        <source>暂不</source>
-        <translation>Not now</translation>
     </message>
 </context>
 <context>

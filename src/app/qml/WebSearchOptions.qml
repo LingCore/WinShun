@@ -233,7 +233,7 @@ Column {
     SettingRow { // feedback 2026-11-15
         title: qsTranslate("SettingsWindow", "用哪个浏览器打开")
         keywords: qsTranslate("SettingsWindow", "浏览器;默认浏览器;Chrome;Edge;Firefox;火狐;browser").split(";")
-        description: qsTranslate("SettingsWindow", "这里的网站在这个浏览器里打开，可以和 Windows 的默认浏览器不同")
+        tip: qsTranslate("SettingsWindow", "这里的网站在这个浏览器里打开，可以和 Windows 的默认浏览器不同")
 
         ChoiceBox {
             id: browserPicker
@@ -269,7 +269,7 @@ Column {
     SettingRow {
         title: qsTranslate("SettingsWindow", "网页搜索建议")
         keywords: qsTranslate("SettingsWindow", "搜索建议;联想;补全;suggest;suggestion").split(";")
-        description: qsTranslate("SettingsWindow", "在网站关键词后输入文字时，列出这个网站的搜索建议。只有这时才会把输入的文字发给那个网站")
+        description: qsTranslate("SettingsWindow", "仅在输入网站关键词后才将查询词发给该网站")
 
         ToggleSwitch {
             dpr: webSection.dpr
@@ -281,7 +281,7 @@ Column {
     SettingRow { // GitHub #320
         title: qsTranslate("SettingsWindow", "没有结果时用网页搜索")
         keywords: qsTranslate("SettingsWindow", "没有找到;无结果;默认搜索;兜底;fallback;no results;default search").split(";")
-        description: qsTranslate("SettingsWindow", "在“全部”里什么都没找到时，列出一行用上面第一个能搜索的网站搜这些字，按 Enter 打开。想换网站，点它那一行的“置顶”")
+        tip: qsTranslate("SettingsWindow", "在“全部”里什么都没找到时，列出一行用上面第一个能搜索的网站搜这些字，按 Enter 打开。想换网站，点它那一行的“置顶”")
 
         ToggleSwitch {
             objectName: "webFallbackToggle"

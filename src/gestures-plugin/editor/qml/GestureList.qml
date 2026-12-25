@@ -115,7 +115,7 @@ Column {
 
         SettingRow {
             title: qsTr("选中文字后弹出工具条")
-            description: qsTr("拖选或双击一段文字，旁边弹出一排按钮，点一下就用这段字，浏览器里也能用。点别处或按任意键收起")
+            tip: qsTr("拖选或双击文字后弹出快捷操作条（含浏览器），点击别处或按任意键收起")
 
             ToggleSwitch {
                 objectName: "barSwitch"
@@ -127,7 +127,7 @@ Column {
         }
         SettingRow {
             title: qsTr("仅使用划词工具条")
-            description: qsTr("开启后自动打开工具条，停用画手势、角落、屏幕边、滚轮和插件快捷键。原有规则会保留")
+            description: qsTr("停用画手势、角落、屏幕边、滚轮和快捷键，原规则保留")
 
             ToggleSwitch {
                 objectName: "barOnlySwitch"

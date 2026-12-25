@@ -36,7 +36,7 @@ SettingsSection {
     SettingRow {
         title: qsTr("类型标签显示数量")
         keywords: qsTr("数量;个数;计数;统计;标签;角标;count;badge;number").split(";")
-        description: qsTr("在“文件”里输入后，每个类型的名字右边显示它有多少个匹配；选了某个类型，其他类型的数量照样显示")
+        tip: qsTr("在“文件”里输入后，每个类型的名字右边显示它有多少个匹配；选了某个类型，其他类型的数量照样显示")
 
         ToggleSwitch {
             dpr: section.dpr
@@ -50,7 +50,8 @@ SettingsSection {
     SettingRow {
         title: qsTr("搜索前缀后按空格直接筛选")
         keywords: qsTr("空格;冒号;补全;前缀;关键字;Listary;space;colon;prefix;keyword").split(";")
-        description: qsTr("搜索框里先打类型或快捷筛选的搜索前缀，再按空格，就自动补上冒号开始筛选，例如 doc 加空格变成“doc: ”；不想筛选时再按一次空格，变回普通的字")
+        description: qsTr("例如输入 doc 加空格自动变成“doc: ”")
+        tip: qsTr("搜索框里先打类型或快捷筛选的搜索前缀，再按空格，就自动补上冒号开始筛选；不想筛选时再按一次空格，变回普通的字")
 
         ToggleSwitch {
             dpr: section.dpr
