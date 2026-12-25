@@ -182,7 +182,7 @@ struct Settings {
     // The user was asked under the dialog bar whether to go by itself (or set it in Settings): asked once.
     bool dialogAutoJumpAsked = false;
     QStringList dialogBarExcludedApps; // program files ("notepad.exe") whose file dialogs are left alone: no bar, no going by themselves
-    // explorer | totalcmd | dopus | xyplorer | pulse | onecommander | custom: where folders
+    // filemanager::kSettingNames: where folders
     // open and items are shown (shell::setFileManager); Explorer while the one
     // chosen is not installed. custom: by the command lines below (GitHub #23).
     // pulse: GitHub #41. onecommander: its public UI Automation interface.

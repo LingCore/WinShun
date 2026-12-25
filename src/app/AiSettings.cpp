@@ -277,6 +277,7 @@ std::vector<Entry> buildCatalog()
                 {u"onecommander"_s, u"OneCommander"_s, "OneCommander"},
                 {u"arke"_s, u"Arke, an open-source file manager"_s, "Arke"},
                 {u"rustyfiles"_s, u"Rustyfiles, an open-source file manager"_s, "Rustyfiles"},
+                {u"tessoa"_s, u"Tessoa, a file manager with file application API 1 or later"_s, "Tessoa"},
                 {u"custom"_s, u"a program with the user's own command lines"_s, QT_TRANSLATE_NOOP("AiSettings", "其他（自定义）")}}));
         e.check = [](const State& s, const QString& value, const Env& env) -> QString {
             if (value == u"custom" && s.settings.fileManagerOpenCommand.isEmpty())

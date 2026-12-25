@@ -6,6 +6,7 @@
 #include "UiSize.h"
 #include "WebSearchConfig.h"
 #include "PreviewShortcut.h"
+#include "platform/FileManagers.h"
 #include "platform/HotkeyText.h"
 #include "platform/IniStore.h"
 #include "PathText.h"
@@ -1190,8 +1191,7 @@ void Settings::load()
     dialogAutoJumpAsked = readOrDefault(s, u"Launcher/DialogAutoJumpAsked"_s, dialogAutoJump);
     dialogBarExcludedApps = readOrDefault(s, u"Launcher/DialogBarExcludedApps"_s, d.dialogBarExcludedApps);
     fileManager = readOrDefault(s, u"Launcher/FileManager"_s, d.fileManager).trimmed().toLower();
-    if (fileManager != u"totalcmd" && fileManager != u"dopus" && fileManager != u"xyplorer" && fileManager != u"pulse"
-        && fileManager != u"onecommander" && fileManager != u"arke" && fileManager != u"rustyfiles" && fileManager != u"custom")
+    if (std::ranges::none_of(filemanager::kSettingNames, [&](const auto& entry) { return fileManager == QLatin1StringView(entry.second); }))
         fileManager = d.fileManager;
     fileManagerOpenCommand = readOrDefault(s, u"Launcher/FileManagerOpenCommand"_s, d.fileManagerOpenCommand).trimmed();
     fileManagerRevealCommand = readOrDefault(s, u"Launcher/FileManagerRevealCommand"_s, d.fileManagerRevealCommand).trimmed();

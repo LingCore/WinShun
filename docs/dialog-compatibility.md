@@ -143,6 +143,15 @@ Win顺 可以从 Pulse 主窗口读取当前目录（[#41](https://github.com/Li
 
 ## Tessoa 自己的打开、另存为窗口（2026-11-24）
 
+Tessoa 0.33.1 起支持在接管的窗口里用 `Ctrl+G`、自动跳转和搜索框。Win顺 通过 Tessoa 的[启动器接口](https://github.com/Tessoa/Listary.FileAppPlugin.Tessoa/blob/main/docs/launcher-integration.zh-CN.md)区分两种窗口：
+
+- 主窗口提供文件夹：`query-tabs` 按窗口列出当前标签（`c`）、其他分屏（`v`）和后台标签（`b`）的目录；当前页为虚拟位置（无 `c` 行）时，后台标签标记为 `manualOnly`，只参与建议与 `Ctrl+G`，不触发自动跳转或“以后自动转到…”提示。旧版不支持 `query-tabs` 时退回 `query-cwd`。
+- `tessoa.exe` 的 `tessoa.picker` 窗口只接收跳转，不参与推荐。发送前检查运行中进程的 `query-tabs` 回答为 `api 3` 或更高、同权限且仍在前台，再把 `--in-tab=<对话框句柄>` 与 `--open-window=<文件夹>` 或 `--reveal-window=<文件>` 一起传给 `tessoa.exe`；转发子进程必须以退出码 0 退出（超时或非零均视为失败并退回复制路径，绝不去掉 `--in-tab` 重试，以免误开主窗口）。跳目录及对文件的“转到所在文件夹（保留文件名）”均用 `--open-window` 保留另存为文件名，选文件用 `--reveal-window` 定位，打开或保存仍由用户确认。
+- 管理员权限的 `tessoa.picker` 服务助手同样不接管，保留只复制路径，且不弹“安装索引服务可跳转”的误导提示。
+- 验证现状：`tst_filedialog` 与 `tst_shelllaunch` 用独立 `tessoa.exe` 替身进程覆盖 `tessoa.picker` 识别、API 1/2/3、前台校验、退出码/超时拒判与命令行参数；**尚缺真实 Tessoa 0.33.1+ 接管窗口的完整实机联调**。
+
+### 旧版兼容（Tessoa 0.32.0）
+
 用户反馈：文件管理器用 Tessoa，WPS、CAD 另存为能自动转到 Tessoa 当前的文件夹；微信另存为弹出的却是 Tessoa 自己的窗口（下面有“改用系统窗口”），停在上次保存的文件夹，点“改用系统窗口”后才转过去。
 
 原因在 Tessoa 0.31 起的实验功能“接管打开 / 另存为窗口”（Tessoa 设置的安装页，只有安装版有）。打开后它在 HKCU 下把系统的 FileSaveDialog、FileOpenDialog 换成自己的 DLL（`HKCU\Software\Classes\CLSID\{C0B4E2F3-BA21-4773-8DBA-335EC946EB8B}` 与 `{DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7}` 的 `InprocServer32` 指向 `%LOCALAPPDATA%\tessoa-file-dialog\tessoa-dialog-x64-*.dll`；32 位程序的在 `WOW6432Node\CLSID` 下，指向 x86 版）。用这两个系统接口的程序（微信等）弹出的就是 Tessoa 的窗口；WPS、CAD 用自己的窗口，没被接管，仍是 Win顺 认识的窗口。它另有“不接管的程序”名单和窗口里的“改用系统窗口”按钮。
@@ -150,10 +159,10 @@ Win顺 可以从 Pulse 主窗口读取当前目录（[#41](https://github.com/Li
 Tessoa 0.32.0 实测（本机临时装上并打开接管，测完关掉、核对注册表已还原）：
 
 - 窗口属于 tessoa.exe，类名 `Window Class`（winit），标题是调用方给的对话框标题，owner 是调用方的窗口（跨进程）。全部自绘：没有子控件，也没有 UI Automation。
-- Tessoa 给其他程序的[接口](https://github.com/Tessoa/Listary.FileAppPlugin.Tessoa/blob/main/docs/launcher-integration.zh-CN.md)不包括这个窗口：查询管道 `query-cwd` 对它回空，`query-tabs` 只回 `api 2`；`--open-window=<文件夹> --in-tab=<这个窗口>` 退出码为 0，文件夹却开在 Tessoa 主窗口的新标签里，这个窗口不动。
+- 这一版的接口不包括这个窗口：查询管道 `query-cwd` 对它回空，`query-tabs` 只回 `api 2`；`--open-window=<文件夹> --in-tab=<这个窗口>` 退出码为 0，文件夹却开在 Tessoa 主窗口的新标签里，这个窗口不动。
 - 它的文件名框不接受文件夹（提示“文件名与现有文件夹重名”），接受文件的完整路径；它的地址栏（点路径条，输入，回车）能转到文件夹。
 
-所以这个窗口 Win顺 转不过去，是 Tessoa 一侧的限制。Win顺 的做法（`filedialog::isTessoaPicker`：tessoa.exe 的顶层窗口，owner 在别的进程；不属于任何 `kind`）：
+对这类旧版窗口，Win顺 保留原来的处理（`filedialog::isTessoaPicker`：tessoa.exe 的顶层窗口，owner 在别的进程；不属于任何 `kind`）：
 
 - 不注册 `Ctrl+G`（按键留给 Tessoa），不自动转，管理员窗口的助手也不试。
 - 窗口下的搜索框照常出现，只复制路径。提示语：“Tessoa 的窗口不能自动跳转：搜索后复制路径，或点‘改用系统窗口’”；复制后改为“路径已复制：文件夹粘贴到 Tessoa 的地址栏，文件粘贴到文件名框”。

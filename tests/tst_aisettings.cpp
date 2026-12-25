@@ -888,7 +888,9 @@ private slots:
         QVERIFY(problemText(makePlan(state, one(u"Launcher/FileManager"_s, u"xyplorer"_s), env)).contains(u"not installed"));
         QVERIFY(makePlan(state, one(u"Launcher/FileManager"_s, u"totalcmd"_s), env).problems.isEmpty());
         QVERIFY(makePlan(state, one(u"Launcher/FileManager"_s, u"onecommander"_s), env).problems.isEmpty());
+        QVERIFY(makePlan(state, one(u"Launcher/FileManager"_s, u"tessoa"_s), env).problems.isEmpty());
         env.fileManagerAvailable = [](const QString&) { return false; };
+        QVERIFY(problemText(makePlan(state, one(u"Launcher/FileManager"_s, u"tessoa"_s), env)).contains(u"not installed"));
         QVERIFY(problemText(makePlan(state, one(u"Launcher/FileManager"_s, u"onecommander"_s), env)).contains(u"not installed"));
         env.fileManagerAvailable = [](const QString&) { return true; };
         state.settings.fileManagerOpenCommand = u"fm.exe {path}"_s;

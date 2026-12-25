@@ -697,6 +697,7 @@ Window {
         case "onecommander": return "OneCommander"
         case "arke": return "Arke"
         case "rustyfiles": return "Rustyfiles"
+        case "tessoa": return "Tessoa"
         case "custom": return qsTr("其他（自定义）")
         default: return qsTr("资源管理器")
         }
@@ -7622,7 +7623,7 @@ Window {
                                 width: parent.width - browseOpen.width - parent.spacing
                                 text: window.editor.fileManagerOpenCommand
                                 // The path outside qsTr(): lupdate reads backslashes in QML strings wrongly.
-                                placeholder: qsTr("例如 %1").arg("\"C:\\Program Files\\Tessoa\\tessoa.exe\" {path}")
+                                placeholder: qsTr("例如 %1").arg("\"C:\\Program Files\\Q-Dir\\Q-Dir.exe\" {path}")
                                 onEditingFinished: window.editor.fileManagerOpenCommand = text
                             }
                             FlatButton {

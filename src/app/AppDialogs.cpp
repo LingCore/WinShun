@@ -482,13 +482,17 @@ void App::applyDialogs()
         };
         callbacks.dialogChanged = [this](HWND dialog) {
             // An elevated dialog just came up: re-probe so the bar knows at
-            // once whether it can jump or must fall back to copy.
-            if (dialog && m_serviceNav && integrity::higherThanOurs(dialog)) {
+            // once whether it can jump or must fall back to copy. Tessoa's
+            // picker cannot be driven by the service helper at all, so never
+            // suggest installing the service for it; handle it via tessoaPickerFront.
+            const bool tessoaPicker = dialog && filedialog::isTessoaPicker(dialog);
+            const bool elevated = dialog && integrity::higherThanOurs(dialog);
+            if (dialog && m_serviceNav && elevated && !tessoaPicker) {
                 m_serviceNav->refresh();
                 // Once that answer has come: a word if nothing can take it anywhere (GitHub #216).
                 QTimer::singleShot(1500ms, this, [this, dialog] { adminDialogFront(dialog); });
             }
-            if (dialog && filedialog::isTessoaPicker(dialog))
+            if (tessoaPicker && (filedialog::kind(dialog) != filedialog::Kind::Tessoa || elevated))
                 tessoaPickerFront(dialog);
             if (m_dialogBar && (!dialog || m_barWindow || createBarWindow())) {
                 if (dialog)
@@ -517,6 +521,12 @@ void App::applyDialogs()
             QMetaObject::invokeMethod(this, [this, dialog, from = QString::fromStdWString(from)] {
                 if (m_dialogBar)
                     m_dialogBar->setOrigin(dialog, from);
+            }, Qt::QueuedConnection);
+        };
+        callbacks.copyPickerPath = [this](HWND dialog, std::wstring path) {
+            QMetaObject::invokeMethod(this, [this, dialog, path = QString::fromStdWString(path)] {
+                if (m_dialogBar && ::GetForegroundWindow() == dialog && filedialog::kind(dialog) == filedialog::Kind::Tessoa)
+                    m_dialogBar->copyPathFallback(dialog, path);
             }, Qt::QueuedConnection);
         };
         callbacks.elevatedNavAvailable = [this] { return m_serviceNav && m_serviceNav->available(); };

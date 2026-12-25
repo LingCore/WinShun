@@ -31,6 +31,7 @@ enum class Kind {
     Folder,
     Legacy, // the Windows XP style, still shown for GetOpenFileName with a hook or template
     Browse, // "浏览文件夹": SHBrowseForFolder's tree (VBA macros, Shell.Application.BrowseForFolder)
+    Tessoa, // Tessoa 0.33.1+ (API 3) replacement Open / Save picker (class tessoa.picker)
 };
 
 // What a result from the dialog search bar should do.
@@ -56,15 +57,8 @@ bool hasFolderBox(HWND hwnd);
 // pickers are driven here; elevated ones go through DialogNav (the service).
 bool isPulsePicker(HWND hwnd);
 
-// Tessoa's own Open and Save window, shown in place of Windows' once Tessoa
-// takes them over (its 接管打开 / 另存为窗口, 0.31 and later): a window of
-// tessoa.exe owned by one of the calling program's. Tessoa draws all of it
-// itself (no controls, no UI Automation), and its interface for other
-// programs leaves it out: the query pipe has no folder for it and
-// --in-tab=<it> opens a tab in Tessoa's main window instead (0.32.0,
-// docs/dialog-compatibility.md). So it is no kind() and cannot be driven:
-// DialogJump and DialogBar only name it, and offer to copy paths for it.
-// Quick, for any thread.
+// Tessoa's own Open and Save window. Includes the older, copy-only ones
+// (no dedicated window class; not Kind::Tessoa). No pipe I/O on this path.
 bool isTessoaPicker(HWND hwnd);
 
 // Could the window be a WPS Office file dialog: a Qt window of one of its
@@ -78,7 +72,7 @@ Kind probe(HWND hwnd);
 // The folder the dialog shows, as its address bar names it; empty for a
 // place that is no folder on disk (This PC, a library), in the Windows XP
 // style and SHBrowseForFolder's, which have no address bar, and in WPS Office's, whose crumbs UI
-// Automation does not tell right.
+// Automation does not tell right. For Tessoa this waits on a pipe: worker only.
 std::wstring currentFolder(HWND dialog);
 
 // The file type chosen in an Open dialog, as its list shows it: "Text

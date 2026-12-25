@@ -33,13 +33,13 @@
 // exposes CurrentPathGet/CurrentPathSet through UI Automation's ValuePattern.
 // Its other open tabs come from session panes only when the live tab counts,
 // selection and current path identify that saved window unambiguously.
-// Tessoa's read-only v1 pipe reports the active location of the exact window;
-// it is queried live, with no cached path for virtual pages or unavailable peers.
+// Tessoa reports the exact window's active folder and (API 2) its tabs
+// over a read-only pipe. Its command line opens folders and selects items.
 // Arke (GitHub #542) answers JSON requests by WM_COPYDATA, as XYplorer does,
 // to a window of ours: what all its windows show, and showing a folder in
 // one of them with items selected (its docs/integration.md, version 1).
 // Rustyfiles (GitHub #549) tells what all its windows show through a pipe its
-// user turns on (rustyfiles::state), with no window handles: read-only, as Tessoa.
+// user turns on (rustyfiles::state).
 namespace ws::filemanager {
 
 enum class Kind {
@@ -50,7 +50,7 @@ enum class Kind {
     Pulse,
     OneCommander,
     Custom,
-    Tessoa, // current-folder queries only; no default-open setting
+    Tessoa,
     Arke,
     Rustyfiles,
 };
@@ -65,11 +65,12 @@ inline constexpr std::pair<Kind, const char*> kSettingNames[] {
     {Kind::OneCommander, "onecommander"},
     {Kind::Arke, "arke"},
     {Kind::Rustyfiles, "rustyfiles"},
+    {Kind::Tessoa, "tessoa"},
     {Kind::Custom, "custom"},
 };
 
 // Where the program of a file manager seen running is kept (state.ini's
-// [FileManagers]; read now): a portable Total Commander, XYplorer or Pulse
+// [FileManagers]; read now): a portable copy of a file manager
 // leaves nothing in the registry, and is then known while it is closed too,
 // as long as its file is there. Empty: nothing kept.
 void setProgramMemory(const QString& stateFile);
@@ -93,6 +94,7 @@ std::optional<Kind> kindOf(HWND window);
 struct Folder {
     std::wstring path;
     Kind shownIn;
+    bool manualOnly = false; // a suggestion, never a destination to switch to automatically
 };
 
 // The File Explorer window of the tab Clover shows in `frame`, its own
@@ -208,7 +210,8 @@ bool goTo(HWND tab, const std::wstring& folder);
 bool goToKeepingFocus(HWND tab, const std::wstring& folder, const std::wstring& select = {});
 
 // The program that takes the commands: TOTALCMD64.EXE (TOTALCMD.EXE),
-// dopusrt.exe, XYplorer.exe, pulse.exe, OneCommander.exe, arke.exe, the custom open
+// dopusrt.exe, XYplorer.exe, pulse.exe, OneCommander.exe, arke.exe,
+// rustyfiles.exe, tessoa.exe, the custom open
 // command's; empty when it is not installed. A running copy (including a
 // portable one) is preferred to the installed copy. Explorer: always empty.
 std::wstring program(Kind kind);
@@ -227,7 +230,7 @@ bool goToInOpus(const std::wstring& folder);
 // The folder shown in front in `window`, one of theirs (kindOf): the tab on
 // top in File Explorer and Directory Opus, the panel with the focus in Total
 // Commander, the tab with the focus in XYplorer, the pane with the focus in
-// the tab on top in Pulse, OneCommander, Arke or Rustyfiles (whose answer
+// the tab on top in Pulse, OneCommander, Arke, Tessoa or Rustyfiles (whose answer
 // names its window with the keyboard only: of several, another one has
 // nothing). Empty for a virtual location
 // (Home, This PC, an archive), or another program's window. Needs COM, asks the
@@ -237,7 +240,7 @@ std::wstring frontFolder(HWND window);
 // looks: Directory Opus's tab in front (goToInOpus), Total Commander's
 // panel with the focus (its current tab), XYplorer's and Pulse's tab
 // showing it already or a new one (openFolder; Pulse may take a new window
-// for it), OneCommander's and Arke's current pane. Not for Explorer (goTo takes its tab)
+// for it), OneCommander's, Arke's and Tessoa's current pane. Not for Explorer (goTo takes its tab)
 // or Custom (openFolder).
 // False when it is not installed.
 bool goToInFront(Kind kind, const std::wstring& folder);

@@ -79,17 +79,18 @@ struct FixtureWindow {
 // window "owner" names (a handle, "0" for none, or "self" for one of its
 // own, as Tessoa's settings windows are). It prints its handle, then waits
 // for its standard input to close.
-int pickerFixture(std::string_view owner)
+int pickerFixture(std::string_view owner, bool dedicatedClass)
 {
     registerClass(L"Window Class");
+    registerClass(L"tessoa.picker");
     HWND parent = nullptr;
     if (owner == "self")
         parent = ::CreateWindowExW(0, L"Window Class", L"Tessoa", WS_OVERLAPPED, 0, 0, 200, 100,
             nullptr, nullptr, ::GetModuleHandleW(nullptr), nullptr);
     else
         parent = reinterpret_cast<HWND>(static_cast<quintptr>(std::strtoull(owner.data(), nullptr, 10)));
-    const HWND window = ::CreateWindowExW(0, L"Window Class", L"另存为", WS_POPUP | WS_CAPTION | WS_SYSMENU,
-        0, 0, 400, 300, parent, nullptr, ::GetModuleHandleW(nullptr), nullptr);
+    const HWND window = ::CreateWindowExW(0, dedicatedClass ? L"tessoa.picker" : L"Window Class", L"另存为",
+        WS_POPUP | WS_CAPTION | WS_SYSMENU, 0, 0, 400, 300, parent, nullptr, ::GetModuleHandleW(nullptr), nullptr);
     if (!window)
         return 1;
     std::printf("%llu\n", static_cast<unsigned long long>(reinterpret_cast<quintptr>(window)));
@@ -105,12 +106,14 @@ int pickerFixture(std::string_view owner)
 struct PickerFixture {
     QProcess process;
     HWND window = nullptr;
-    PickerFixture(const QString& program, const QString& owner)
+    PickerFixture(const QString& program, const QString& owner, bool dedicatedClass = false)
     {
-        process.start(program, {QStringLiteral("--tessoa-picker-fixture"), owner});
+        process.start(program, {QStringLiteral("--tessoa-picker-fixture"), owner, QString::number(dedicatedClass)});
         if (!process.waitForStarted(5000))
             return;
-        for (QElapsedTimer waited; !process.canReadLine() && waited.elapsed() < 5000;)
+        QElapsedTimer waited;
+        waited.start();
+        while (!process.canReadLine() && waited.elapsed() < 5000)
             process.waitForReadyRead(100);
         window = reinterpret_cast<HWND>(static_cast<quintptr>(process.readLine().trimmed().toULongLong()));
     }
@@ -499,9 +502,10 @@ private slots:
         QVERIFY(!dialog.accepted());
     }
 
-    // Tessoa's own Open and Save window (its 接管打开 / 另存为窗口): a window
-    // of tessoa.exe owned by one of the calling program's. It is named, never
-    // driven: no kind(), so nothing is typed into it.
+    // Tessoa's own Open and Save window: API 3 (0.33.1+) uses dedicated class
+    // tessoa.picker (Kind::Tessoa); older versions share "Window Class" with a
+    // cross-process owner (Kind::None, copy-only). Win32 dialog helpers never
+    // type into or accept either one directly.
     void tessoaPicker()
     {
         QTemporaryDir folder;
@@ -512,6 +516,23 @@ private slots:
         const Window caller(L"WsPickerCaller");
         QVERIFY(caller.handle);
         const QString callerHandle = QString::number(reinterpret_cast<quintptr>(caller.handle));
+        for (const auto& owner : {callerHandle, QStringLiteral("0")}) {
+            PickerFixture picker(tessoa, owner, true);
+            QVERIFY(picker.window);
+            QVERIFY(fd::isTessoaPicker(picker.window));
+            QCOMPARE(fd::kind(picker.window), Kind::Tessoa);
+            QVERIFY(!fd::opensFiles(picker.window, fd::kind(picker.window)));
+            QVERIFY(!fd::goTo(picker.window, QDir::tempPath().toStdWString()));
+            QVERIFY(!fd::revealFile(picker.window, (QDir::tempPath() + QStringLiteral("\\unused.txt")).toStdWString()));
+            QVERIFY(!fd::setFileName(picker.window, L"unused.txt"));
+            QVERIFY(!fd::accept(picker.window)); // selecting a search result must not confirm Open or Save
+        }
+        {
+            PickerFixture other(QCoreApplication::applicationFilePath(), callerHandle, true);
+            QVERIFY(other.window);
+            QVERIFY(!fd::isTessoaPicker(other.window)); // the class alone does not identify Tessoa
+            QCOMPARE(fd::kind(other.window), Kind::None);
+        }
         {
             PickerFixture picker(tessoa, callerHandle);
             QVERIFY(picker.window);
@@ -996,8 +1017,8 @@ private slots:
 
 int main(int argc, char** argv)
 {
-    if (argc == 3 && std::string_view(argv[1]) == "--tessoa-picker-fixture")
-        return pickerFixture(argv[2]);
+    if (argc == 4 && std::string_view(argv[1]) == "--tessoa-picker-fixture")
+        return pickerFixture(argv[2], std::string_view(argv[3]) == "1");
     QCoreApplication app(argc, argv);
     if (argc == 5 && std::string_view(argv[1]) == "--keep-name-fixture")
         return saveFixture(app.arguments());

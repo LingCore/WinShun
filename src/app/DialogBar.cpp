@@ -401,8 +401,8 @@ void DialogBar::setWindow(QQuickWindow* window)
             m_listHold.start();
         else
             m_listHold.stop();
-        if (active && m_query.trimmed().isEmpty() && !peeked) {
-            if (!m_typingReady)
+        if (active && !peeked && (m_query.trimmed().isEmpty() || m_kind == filedialog::Kind::Tessoa)) {
+            if (!m_typingReady && m_query.trimmed().isEmpty())
                 showSuggestions();
             lookAround();
         }
@@ -533,6 +533,7 @@ void DialogBar::setDialog(HWND dialog)
             recentChanged();
         }
         m_dialog = dialog;
+        m_pickerFolder.clear();
         m_dialogApp = programOf(dialog);
         m_side = m_place == Place::Auto ? Place::Below : m_place;
         m_taken = {};
@@ -542,7 +543,7 @@ void DialogBar::setDialog(HWND dialog)
         const bool opens = filedialog::opensFiles(dialog, kind);
         const bool elevated = integrity::higherThanOurs(dialog);
         const bool tessoa = filedialog::isTessoaPicker(dialog);
-        const bool copyOnly = tessoa || (elevated && !m_elevatedNavAvailable);
+        const bool copyOnly = tessoa ? (kind != filedialog::Kind::Tessoa || elevated) : (elevated && !m_elevatedNavAvailable);
         if (kind != m_kind || opens != m_opens || copyOnly != m_copyOnly || elevated != m_elevated || tessoa != m_tessoa) {
             m_kind = kind;
             m_opens = opens;
@@ -1420,13 +1421,18 @@ QString DialogBar::scopeName() const
     return m_scopeFolder.isEmpty() ? QString() : nameOf(m_scopeFolder);
 }
 
+QString DialogBar::currentFolder() const
+{
+    if (m_tessoa)
+        return m_pickerFolder; // never wait for Tessoa's pipe on the GUI thread
+    return m_dialog ? QString::fromStdWString(filedialog::currentFolder(m_dialog)) : QString();
+}
+
 // Where the dialog is now: it may have gone elsewhere since the last look.
 void DialogBar::refreshScope()
 {
     // Not read at all while the whole PC is searched.
-    m_dialogFolder = m_dialog && (m_folderOnly || m_folderFirst || m_typedIn)
-        ? QString::fromStdWString(filedialog::currentFolder(m_dialog))
-        : QString();
+    m_dialogFolder = m_folderOnly || m_folderFirst || m_typedIn ? currentFolder() : QString();
     const QString folder = m_folderOnly ? m_dialogFolder : QString();
     if (folder == m_scopeFolder)
         return;
@@ -1620,7 +1626,7 @@ void DialogBar::setRows(SearchResults rows, QStringList tags, const QStringList&
             emit heldKey(held->first, held->second);
     });
     // Where the dialog is: going there changes nothing.
-    const QString here = m_dialog ? QString::fromStdWString(filedialog::currentFolder(m_dialog)) : QString();
+    const QString here = currentFolder();
     if (!here.isEmpty()) {
         for (qsizetype i = 0; i < rows.size(); ++i) {
             if (rows[i].isDir && pathtext::sameFolder(rows[i].path, here))
@@ -1696,6 +1702,7 @@ void DialogBar::lookAround()
     struct Found {
         QStringList explorer;
         QList<filemanager::Kind> explorerKinds;
+        bool firstManualOnly = false;
         QStringList recent;
         SearchResults favorites;
         QStringList favoriteGroupIds;
@@ -1716,13 +1723,28 @@ void DialogBar::lookAround()
     }
     FavoriteList favorites = m_favorites && sources.favorites ? m_favorites->items() : FavoriteList();
     FavoriteGroupList favoriteGroups = m_favorites && sources.favorites ? m_favorites->groups() : FavoriteGroupList();
-    m_worker.post([this, lookup, dialog, foldersOnly, listFiles, recordHistory, sources, history = std::move(history),
+    const bool picker = m_kind == filedialog::Kind::Tessoa && !m_copyOnly;
+    m_worker.post([this, lookup, dialog, picker, foldersOnly, listFiles, recordHistory, sources, history = std::move(history),
                       favorites = std::move(favorites), favoriteGroups = std::move(favoriteGroups)] {
         if (lookup != m_lookups)
             return; // another is on its way
+        if (picker) {
+            // Refresh the search scope before other file managers answer (some
+            // may take seconds). A newer lookup or a different dialog wins.
+            const QString folder = QString::fromStdWString(filedialog::currentFolder(dialog));
+            QMetaObject::invokeMethod(this, [this, lookup, dialog, folder] {
+                if (lookup != m_lookups || dialog != m_dialog || folder == m_pickerFolder)
+                    return;
+                m_pickerFolder = folder;
+                if (m_folderOnly || m_folderFirst || m_typedIn)
+                    relist();
+            }, Qt::QueuedConnection);
+        }
         Found found;
         // Open file manager folders also power the quick-jump button and auto-jump prompt.
         for (const filemanager::Folder& folder : filemanager::openFolders()) {
+            if (found.explorer.isEmpty())
+                found.firstManualOnly = folder.manualOnly;
             found.explorer.append(QString::fromStdWString(folder.path));
             found.explorerKinds.append(folder.shownIn);
         }
@@ -1777,9 +1799,11 @@ void DialogBar::lookAround()
                 return;
             const bool hadFavorites = hasFavorites();
             const bool hadRecent = hasRecent();
-            const bool changed = found.explorer != m_explorer || found.explorerKinds != m_explorerKinds;
+            const bool changed = found.explorer != m_explorer || found.explorerKinds != m_explorerKinds
+                || found.firstManualOnly != m_firstManualOnly;
             m_explorer = found.explorer;
             m_explorerKinds = found.explorerKinds;
+            m_firstManualOnly = found.firstManualOnly;
             if (m_recent != found.recent || m_recentFiles != found.recentFiles) {
                 m_recent = found.recent;
                 m_recentFiles = found.recentFiles;
@@ -1841,9 +1865,8 @@ void DialogBar::setElevatedNavAvailable(bool on)
     if (on == m_elevatedNavAvailable)
         return;
     m_elevatedNavAvailable = on;
-    // An elevated dialog is copy-only only when the service cannot drive it;
-    // Tessoa's own window is, whatever the service can do.
-    const bool copyOnly = m_tessoa || (m_elevated && !on);
+    // The service cannot navigate a Tessoa picker at any API level.
+    const bool copyOnly = m_tessoa ? (m_kind != filedialog::Kind::Tessoa || m_elevated) : (m_elevated && !on);
     const bool copyOnlyChanged = copyOnly != m_copyOnly;
     m_copyOnly = copyOnly;
     emit dialogKindChanged(); // copyOnly / elevatedJump / canOpen for the current dialog
@@ -1875,7 +1898,7 @@ int DialogBar::askRoom() const
 
 void DialogBar::updateAsking()
 {
-    const bool asking = !m_copyOnly && m_askAutoJump && m_dialog && !hidden() && !m_explorer.isEmpty();
+    const bool asking = !m_copyOnly && m_askAutoJump && m_dialog && !hidden() && !m_explorer.isEmpty() && !m_firstManualOnly;
     if (asking == m_asking)
         return;
     m_asking = asking;
@@ -2022,7 +2045,7 @@ QVariantList DialogBar::menuItems(int row) const
     QVariantList items;
 
     if (row < 0) { // the bar's own
-        const QString current = m_dialog ? QString::fromStdWString(filedialog::currentFolder(m_dialog)) : QString();
+        const QString current = currentFolder();
         if (!current.isEmpty()) {
             const bool pinned = isPinned(current);
             items.append(pinned ? entry(UnpinCurrent, tr("从收藏夹移除“%1”").arg(nameOf(current)), {}, u"\uE8D9"_s)
@@ -2109,7 +2132,7 @@ void DialogBar::trigger(int row, int action)
     case PinCurrent:
     case UnpinCurrent:
         if (m_dialog)
-            setFavorite(QString::fromStdWString(filedialog::currentFolder(m_dialog)), true, action == PinCurrent);
+            setFavorite(currentFolder(), true, action == PinCurrent);
         break;
     case ToggleFolderOnly:
         toggleFolderOnly();
