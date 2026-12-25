@@ -7608,65 +7608,31 @@ Window {
                     values: [window.editor.fileManagerOpenCommand, window.editor.fileManagerRevealCommand]
 
                     body: [
-                        Text {
-                            text: qsTr("打开文件夹")
-                            color: Theme.text
-                            font.pixelSize: Theme.fontCaption
-                        },
-                        Row {
-                            width: parent.width
-                            spacing: 8
-
-                            InputBox {
-                                dpr: window.dpr
-                                id: openCommandBox
-                                width: parent.width - browseOpen.width - parent.spacing
-                                text: window.editor.fileManagerOpenCommand
-                                // The path outside qsTr(): lupdate reads backslashes in QML strings wrongly.
-                                placeholder: qsTr("例如 %1").arg("\"C:\\Program Files\\Q-Dir\\Q-Dir.exe\" {path}")
-                                onEditingFinished: window.editor.fileManagerOpenCommand = text
-                            }
-                            FlatButton {
-                                dpr: window.dpr
-                                id: browseOpen
-                                text: qsTr("浏览…")
-                                onClicked: {
-                                    const command = window.editor.pickFileManagerProgram()
-                                    if (command.length > 0) {
-                                        window.editor.fileManagerOpenCommand = command
-                                        openCommandBox.text = Qt.binding(() => window.editor.fileManagerOpenCommand) // the setting's again, not a copy
-                                    }
-                                }
+                        FileManagerCommandField {
+                            dpr: window.dpr
+                            label: qsTr("打开文件夹")
+                            value: window.editor.fileManagerOpenCommand
+                            // The path outside qsTr(): lupdate reads backslashes in QML strings wrongly.
+                            placeholder: qsTr("例如 %1").arg("\"C:\\Program Files\\Q-Dir\\Q-Dir.exe\" {path}")
+                            browseText: qsTr("浏览…")
+                            onEdited: (text) => window.editor.fileManagerOpenCommand = text
+                            onBrowseRequested: {
+                                const command = window.editor.pickFileManagerProgram()
+                                if (command.length > 0)
+                                    window.editor.fileManagerOpenCommand = command
                             }
                         },
-                        Text {
-                            text: qsTr("打开所在位置（选中文件）")
-                            color: Theme.text
-                            font.pixelSize: Theme.fontCaption
-                        },
-                        Row {
-                            width: parent.width
-                            spacing: 8
-
-                            InputBox {
-                                dpr: window.dpr
-                                id: revealCommandBox
-                                width: parent.width - browseReveal.width - parent.spacing
-                                text: window.editor.fileManagerRevealCommand
-                                placeholder: qsTr("可不填：就打开文件所在的文件夹")
-                                onEditingFinished: window.editor.fileManagerRevealCommand = text
-                            }
-                            FlatButton {
-                                dpr: window.dpr
-                                id: browseReveal
-                                text: qsTr("浏览…")
-                                onClicked: {
-                                    const command = window.editor.pickFileManagerProgram()
-                                    if (command.length > 0) {
-                                        window.editor.fileManagerRevealCommand = command
-                                        revealCommandBox.text = Qt.binding(() => window.editor.fileManagerRevealCommand)
-                                    }
-                                }
+                        FileManagerCommandField {
+                            dpr: window.dpr
+                            label: qsTr("打开所在位置（选中文件）")
+                            value: window.editor.fileManagerRevealCommand
+                            placeholder: qsTr("可不填：就打开文件所在的文件夹")
+                            browseText: qsTr("浏览…")
+                            onEdited: (text) => window.editor.fileManagerRevealCommand = text
+                            onBrowseRequested: {
+                                const command = window.editor.pickFileManagerProgram()
+                                if (command.length > 0)
+                                    window.editor.fileManagerRevealCommand = command
                             }
                         },
                         Text {

@@ -368,6 +368,7 @@ set(qml_files
     qml/AiCommandLineSection.qml
     qml/AiPrivacySection.qml
     qml/UserAppsSection.qml
+    qml/FileManagerCommandField.qml
     qml/PluginsSection.qml
     qml/OcrPackageRow.qml
     qml/OcrModelRow.qml
