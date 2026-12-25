@@ -92,6 +92,7 @@ enum class HotkeySlot : std::size_t {
     PinCapture,
     PinGroup,
     CopyCapture,
+    PinHistory,
 };
 
 std::vector<std::pair<QString, const char*>> ownHotkeys(const CaptureOptions& o)
@@ -109,6 +110,7 @@ std::vector<std::pair<QString, const char*>> ownHotkeys(const CaptureOptions& o)
         {o.pinCaptureHotkey, QT_TRANSLATE_NOOP("ws::captureplugin::CaptureSettings", "截图并直接贴图")},
         {o.pinGroupHotkey, QT_TRANSLATE_NOOP("ws::captureplugin::CaptureSettings", "切换贴图分组")},
         {o.copyCaptureHotkey, QT_TRANSLATE_NOOP("ws::captureplugin::CaptureSettings", "截图并直接复制")},
+        {o.pinHistoryHotkey, QT_TRANSLATE_NOOP("ws::captureplugin::CaptureSettings", "打开历史贴图")},
     };
 }
 
@@ -273,6 +275,7 @@ CaptureOptions CaptureOptions::load(const QString& file, std::chrono::millisecon
     o.pinCaptureHotkey = readOrDefault(s, u"Capture/PinCaptureHotkey"_s, d.pinCaptureHotkey).trimmed();
     o.copyCaptureHotkey = readOrDefault(s, u"Capture/CopyCaptureHotkey"_s, d.copyCaptureHotkey).trimmed();
     o.pinGroupHotkey = readOrDefault(s, u"Capture/PinGroupHotkey"_s, d.pinGroupHotkey).trimmed();
+    o.pinHistoryHotkey = readOrDefault(s, u"Capture/PinHistoryHotkey"_s, d.pinHistoryHotkey).trimmed();
     capture::PinGroupStore groups;
     groups.loadGroups(listOrText(s, u"Capture/PinGroups"_s, d.pinGroups));
     groups.setActiveStateToken(readOrDefault(s, u"Capture/ActivePinGroup"_s, d.activePinGroup));
@@ -421,6 +424,7 @@ void CaptureOptions::writeTo(QSettings& s) const
     s.setValue(u"Capture/PinCaptureHotkey"_s, pinCaptureHotkey);
     s.setValue(u"Capture/CopyCaptureHotkey"_s, copyCaptureHotkey);
     s.setValue(u"Capture/PinGroupHotkey"_s, pinGroupHotkey);
+    s.setValue(u"Capture/PinHistoryHotkey"_s, pinHistoryHotkey);
     s.setValue(u"Capture/PinGroups"_s, pinGroups);
     s.setValue(u"Capture/ActivePinGroup"_s, activePinGroup);
     s.setValue(u"Capture/SaveFolder"_s, saveFolder);
@@ -621,7 +625,7 @@ void CaptureSettings::giveBackWinShiftS()
 {
     for (QString* key : {&m_options.hotkey, &m_options.pinsHotkey, &m_options.pinsRestoreHotkey, &m_options.lastPinHotkey,
              &m_options.presentHotkey, &m_options.ocrHotkey, &m_options.ocrTableHotkey, &m_options.translateHotkey,
-             &m_options.pinCaptureHotkey, &m_options.pinGroupHotkey, &m_options.copyCaptureHotkey}) {
+             &m_options.pinCaptureHotkey, &m_options.pinGroupHotkey, &m_options.copyCaptureHotkey, &m_options.pinHistoryHotkey}) {
         if (isWinShiftS(*key))
             key->clear();
     }
@@ -778,6 +782,11 @@ QString CaptureSettings::pinGroupHotkeyClash() const
 QString CaptureSettings::copyCaptureHotkeyClash() const
 {
     return clashBefore(ownHotkeys(m_options), static_cast<std::size_t>(HotkeySlot::CopyCapture));
+}
+
+QString CaptureSettings::pinHistoryHotkeyClash() const
+{
+    return clashBefore(ownHotkeys(m_options), static_cast<std::size_t>(HotkeySlot::PinHistory));
 }
 
 QVariantList CaptureSettings::capturePinGroups() const

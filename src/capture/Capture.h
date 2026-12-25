@@ -249,6 +249,8 @@ public:
     }
     QString historyFolder() const { return m_history.folder(); }
     QStringList historyIds() const { return m_history.ids(); }
+    bool removeHistory(const QString& id) { return m_history.remove(id); }
+    void clearHistory() { m_history.clear(); }
     // 延时截图: after 3, 5 or 10 seconds (0: the last one used), a countdown at
     // the corner of the screen and then the capture as the hotkey starts it.
     // The hotkey (or a click on the countdown) cancels it.

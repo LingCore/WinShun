@@ -247,9 +247,10 @@ public:
     bool openHistory(qint64 clipId);
     // A pin: its project, else its picture.
     bool openPin(PinTarget pin);
-    // A picture with nothing behind it (a long capture, a local image file).
+    // A picture with nothing behind it (a long capture, a local image file, or a
+    // PinHistory entry whose editable annotations can be restored via `projectBytes`).
     // `sourcePath`: original writable image file path (#427), empty when none.
-    bool openImage(const QImage& picture, const QString& sourcePath = {});
+    bool openImage(const QImage& picture, const QString& sourcePath = {}, const QByteArray& projectBytes = {});
     // A lent picture: its project when that can be read, else the picture.
     // False (and `owner` not called) when neither can be opened.
     bool openOwned(const QImage& picture, const QByteArray& project, OwnerTarget owner);

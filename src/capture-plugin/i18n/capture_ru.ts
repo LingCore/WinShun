@@ -2438,6 +2438,18 @@
         <source>加入拼图</source>
         <translation>Добавить в коллаж</translation>
     </message>
+    <message>
+        <source>打开</source>
+        <translation>Открыть</translation>
+    </message>
+    <message>
+        <source>打开历史贴图的快捷键</source>
+        <translation>Клавиша истории закреплений</translation>
+    </message>
+    <message>
+        <source>打开历史贴图窗口，直观查看所有可找回的贴图、点击恢复或删除不需要的记录；不设时可从托盘菜单“截图 › 贴图 › 历史贴图…”或 cap 搜索打开</source>
+        <translation>Открывает окно истории закреплений для просмотра, восстановления и удаления; без клавиши доступно через «Снимок › Закрепления › История закреплений…» или cap</translation>
+    </message>
 </context>
 <context>
     <name>CaptureOverlay</name>
@@ -5684,6 +5696,86 @@
         <source>剪贴板里没有图片</source>
         <translation>В буфере обмена нет картинки</translation>
     </message>
+    <message>
+        <source>历史贴图</source>
+        <translation>История закреплений</translation>
+    </message>
+    <message>
+        <source>直观查看、恢复或删除历史贴图</source>
+        <translation>Просмотр, восстановление и удаление закреплённых снимков</translation>
+    </message>
+    <message>
+        <source>截图历史</source>
+        <translation>История снимков</translation>
+    </message>
+    <message>
+        <source>在搜索框列出截过的图，支持按图中文字查找与删除</source>
+        <translation>Список прошлых снимков в поиске с OCR-поиском и удалением</translation>
+    </message>
+    <message>
+        <source>打开录屏文件夹</source>
+        <translation>Открыть папку записей</translation>
+    </message>
+    <message>
+        <source>查看或管理录屏保存的 MP4 / GIF 文件</source>
+        <translation>Просмотр и управление файлами MP4 / GIF</translation>
+    </message>
+    <message>
+        <source>打开截图文件夹</source>
+        <translation>Открыть папку снимков</translation>
+    </message>
+    <message>
+        <source>查看或管理自动保存和手动保存的截图</source>
+        <translation>Просмотр и управление сохранёнными снимками</translation>
+    </message>
+    <message>
+        <source>历史贴图…</source>
+        <translation>История закреплений…</translation>
+    </message>
+    <message>
+        <source>没能打开历史贴图窗口。</source>
+        <translation>Не удалось открыть окно истории закреплений.</translation>
+    </message>
+    <message>
+        <source>已定位到屏幕上的贴图</source>
+        <translation>Закрепление показано на экране</translation>
+    </message>
+    <message>
+        <source>已贴回屏幕</source>
+        <translation>Возвращено на экран</translation>
+    </message>
+    <message>
+        <source>这条历史记录已无法读取</source>
+        <translation>Не удалось прочитать эту запись истории</translation>
+    </message>
+    <message>
+        <source>已复制文字</source>
+        <translation>Текст скопирован</translation>
+    </message>
+    <message>
+        <source>已复制图片</source>
+        <translation>Изображение скопировано</translation>
+    </message>
+    <message>
+        <source>已清空历史贴图</source>
+        <translation>История закреплений очищена</translation>
+    </message>
+    <message>
+        <source>录屏文件夹</source>
+        <translation>Папка записей</translation>
+    </message>
+    <message>
+        <source>截图文件夹</source>
+        <translation>Папка снимков</translation>
+    </message>
+    <message>
+        <source>无法创建或访问文件夹“%1”，请检查路径是否存在及是否有写入权限。</source>
+        <translation>Не удалось создать или открыть папку «%1». Проверьте путь и права на запись.</translation>
+    </message>
+    <message>
+        <source>没能打开文件夹“%1”，请检查路径是否存在或稍后重试。</source>
+        <translation>Не удалось открыть папку «%1». Проверьте путь или повторите попытку.</translation>
+    </message>
 </context>
 <context>
     <name>ws::captureplugin::CaptureCollage</name>
@@ -5769,6 +5861,10 @@
     <message>
         <source>和“%1”的快捷键相同，请换一个。</source>
         <translation>Скопировано как у сочетания клавиш «%1». Выберите другое.</translation>
+    </message>
+    <message>
+        <source>打开历史贴图</source>
+        <translation>Открыть историю закреплений</translation>
     </message>
 </context>
 <context>
@@ -5906,6 +6002,160 @@
     <message>
         <source>对照</source>
         <translation>Сравн.</translation>
+    </message>
+</context>
+<context>
+    <name>PinHistoryPanel</name>
+    <message>
+        <source>历史贴图</source>
+        <translation>История закреплений</translation>
+    </message>
+    <message>
+        <source>贴图历史已关闭</source>
+        <translation>История отключена</translation>
+    </message>
+    <message>
+        <source>暂无历史贴图</source>
+        <translation>История пуста</translation>
+    </message>
+    <message>
+        <source>仅历史贴图</source>
+        <translation>Только закрытые</translation>
+    </message>
+    <message>
+        <source>确认清空？</source>
+        <translation>Очистить?</translation>
+    </message>
+    <message>
+        <source>清空历史</source>
+        <translation>Очистить</translation>
+    </message>
+    <message>
+        <source>文字贴图：%1，%2</source>
+        <translation>Текстовая карточка: %1, %2</translation>
+    </message>
+    <message>
+        <source>贴图 %1，%2</source>
+        <translation>Закрепление %1, %2</translation>
+    </message>
+    <message>
+        <source>显示中</source>
+        <translation>На экране</translation>
+    </message>
+    <message>
+        <source>文字</source>
+        <translation>Текст</translation>
+    </message>
+    <message>
+        <source>带标注</source>
+        <translation>С пометками</translation>
+    </message>
+    <message>
+        <source>截图</source>
+        <translation>Снимок</translation>
+    </message>
+    <message>
+        <source>磁盘</source>
+        <translation>Диск</translation>
+    </message>
+    <message>
+        <source>复制</source>
+        <translation>Копировать</translation>
+    </message>
+    <message>
+        <source>编辑</source>
+        <translation>Изменить</translation>
+    </message>
+    <message>
+        <source>删除</source>
+        <translation>Удалить</translation>
+    </message>
+    <message>
+        <source>贴图历史记录当前已关闭</source>
+        <translation>История закреплений отключена</translation>
+    </message>
+    <message>
+        <source>还没有历史贴图</source>
+        <translation>Пока нет истории закреплений</translation>
+    </message>
+    <message>
+        <source>在“截图设置 › 贴图”里开启保留张数后，关掉的贴图和截图会列在这里，方便直接找回或删除。</source>
+        <translation>Включите хранение истории в «Настройки снимков › Закрепления», чтобы просматривать и удалять записи здесь.</translation>
+    </message>
+    <message>
+        <source>当前为“仅历史贴图”模式，贴到屏幕后再关闭的贴图会列在这里，可点击贴回或单条删除。</source>
+        <translation>В режиме «Только закрытые» здесь отображаются закрытые закрепления — их можно вернуть или удалить по одному.</translation>
+    </message>
+    <message>
+        <source>完成截图或关闭贴图后会按恢复顺序列在这里，点击即可贴回屏幕，不必盲按快捷键。</source>
+        <translation>Снимки и закрытые закрепления показаны в порядке возврата — нажмите на карточку, чтобы вернуть её на экран.</translation>
+    </message>
+    <message>
+        <source>前往截图设置</source>
+        <translation>Открыть настройки</translation>
+    </message>
+    <message>
+        <source>截图历史</source>
+        <translation>Снимки</translation>
+    </message>
+    <message>
+        <source>在搜索框里打开截图历史（支持按图中文字搜索）</source>
+        <translation>Открыть историю снимков в поиске (поддерживается поиск текста OCR)</translation>
+    </message>
+    <message>
+        <source>录屏文件夹</source>
+        <translation>Записи</translation>
+    </message>
+    <message>
+        <source>打开录屏保存文件夹查看或删除录屏</source>
+        <translation>Открыть папку записей экрана для просмотра и удаления</translation>
+    </message>
+    <message>
+        <source>截图文件夹</source>
+        <translation>Папка</translation>
+    </message>
+    <message>
+        <source>打开截图保存文件夹查看或删除已保存的截图</source>
+        <translation>Открыть папку сохранённых снимков</translation>
+    </message>
+    <message>
+        <source>Enter 贴回 · Delete 删除</source>
+        <translation>Enter — вернуть · Del — удалить</translation>
+    </message>
+</context>
+<context>
+    <name>ws::captureplugin::CapturePinHistory</name>
+    <message>
+        <source>%1 × %2</source>
+        <translation>%1 × %2</translation>
+    </message>
+    <message>
+        <source>刚刚</source>
+        <translation>Только что</translation>
+    </message>
+    <message>
+        <source>%1 分钟前</source>
+        <translation>%1 мин назад</translation>
+    </message>
+    <message>
+        <source>按截图时间</source>
+        <translation>По времени снимка</translation>
+    </message>
+    <message>
+        <source>最近关闭优先</source>
+        <translation>Недавно закрытые</translation>
+    </message>
+    <message>
+        <source>%1 项 · %2</source>
+        <translation>%1 шт. · %2</translation>
+    </message>
+    <message>
+        <source>%1 项</source>
+        <translation>%1 шт.</translation>
+    </message>
+    <message>
+        <source>已贴回屏幕</source>
+        <translation>Возвращено на экран</translation>
     </message>
 </context>
 </TS>

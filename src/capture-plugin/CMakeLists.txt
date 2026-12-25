@@ -29,22 +29,23 @@ set(own_qml)
 foreach(name IN ITEMS CaptureOverlay AnnotateToolbar AnnotateToolIcon AnnotateStylePanel AnnotateSmartHint AnnotateLayer AnnotateObjects AnnotateGuides
                       EditWindow EditPinBar EditCropFrame OcrPanel OcrBubble KeyAgainHint LongCapturePanel RecordingPanel RecordingButton RecordingOptions CaptureOptions CaptureSettingsWindow CaptureSaveButton
                       SettingsSearch CaptureKeyHints CaptureKeyList CaptureSizeBox PresenterOverlay PresenterToolbar PinGroupPrompt
-                      FormulaPanel CollagePanel CaptureToolbarButtons CaptureToolbarEditor CaptureCodeMarks
+                      FormulaPanel CollagePanel PinHistoryPanel CaptureToolbarButtons CaptureToolbarEditor CaptureCodeMarks
                       CaptureButtonIcon CaptureFamilyButton CaptureFamilyMenu)
     list(APPEND own_qml "qml/${name}.qml")
 endforeach()
 winshun_window(WinShunCaptureApp
     SOURCES
         PluginMain.cpp
-        CaptureApp.cpp CaptureApp.h
+        CaptureApp.cpp CaptureApp.h CaptureAppPinHistory.cpp
         CaptureCollage.cpp CaptureCollage.h
+        CapturePinHistory.cpp CapturePinHistory.h
         OcrBubbleWatch.cpp OcrBubbleWatch.h
         LineHost.cpp LineHost.h
         FileClip.cpp FileClip.h
         LineWindow.cpp LineWindow.h
         LineZoom.cpp LineZoom.h LineHanger.cpp LineHanger.h LayeredPicture.cpp LayeredPicture.h
         PinImage.cpp PinImage.h
-        CapturePreview.cpp CapturePreview.h CollagePreview.cpp LongCapturePreview.cpp OverlayPixelsPreview.cpp OverlayLatencyPreview.cpp LinePreview.cpp TaskViewPreview.cpp PresenterPreview.cpp WinShiftSPreview.cpp PinKeyLook.h
+        CapturePreview.cpp CapturePreview.h CollagePreview.cpp PinHistoryPreview.cpp LongCapturePreview.cpp OverlayPixelsPreview.cpp OverlayLatencyPreview.cpp LinePreview.cpp TaskViewPreview.cpp PresenterPreview.cpp WinShiftSPreview.cpp PinKeyLook.h
         RawClicks.cpp RawClicks.h
         RawKeys.cpp RawKeys.h
         Protocol.cpp Protocol.h

@@ -193,6 +193,10 @@ public:
     // Entry id in PinHistory (#446), 0 when untracked.
     quint64 historyId() const { return m_historyId; }
     void setHistoryId(quint64 id) { m_historyId = id; }
+    // When removed from PinHistory while still open on screen (#868), do not
+    // re-record this pin when the user eventually closes it.
+    bool skipHistoryOnClose() const { return m_skipHistoryOnClose; }
+    void setSkipHistoryOnClose(bool skip) { m_skipHistoryOnClose = skip; }
     // Original writable image file path (#427), empty for captures/bitmaps/non-writable files.
     const QString& sourcePath() const { return m_sourcePath; }
     void setSourcePath(QString path) { m_sourcePath = std::move(path); }
@@ -445,6 +449,7 @@ private:
     bool m_screenshot = true;
     QString m_copiedText; // copiedText()
     quint64 m_historyId = 0; // PinHistory entry id (#446)
+    bool m_skipHistoryOnClose = false;
     QString m_sourcePath; // original writable image file path (#427)
     QString m_groupId; // pin group id (#451), empty = default group
     bool m_shown = true;

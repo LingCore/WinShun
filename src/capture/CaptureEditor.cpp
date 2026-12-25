@@ -527,9 +527,18 @@ bool CaptureEditor::openPin(PinTarget pin)
     return begin(std::move(project), editview::Origin::Pin);
 }
 
-bool CaptureEditor::openImage(const QImage& picture, const QString& sourcePath)
+bool CaptureEditor::openImage(const QImage& picture, const QString& sourcePath, const QByteArray& projectBytes)
 {
-    annot::Project project = projectOfPicture(picture);
+    annot::Project project;
+    if (!projectBytes.isEmpty()) {
+        QString error;
+        if (std::optional<annot::Project> read = annot::readProject(projectBytes, &error))
+            project = std::move(*read);
+        else
+            qWarning().noquote() << "Screen capture: the history project cannot be opened:" << error;
+    }
+    if (project.base.isNull())
+        project = projectOfPicture(picture);
     if (project.base.isNull())
         return false;
     abortHide();

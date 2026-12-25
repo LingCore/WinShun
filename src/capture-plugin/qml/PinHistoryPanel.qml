@@ -1,0 +1,682 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Layouts
+import WinShun
+
+// 历史贴图 overview (GitHub #868, CapturePinHistory): visual list of every
+// recallable pin/capture in exact hotkey recall order so the user can inspect,
+// restore a specific item, copy/edit it, remove unwanted entries individually
+// or clear the stack, and jump straight to screenshot history (jt) or folders.
+Window {
+    id: window
+
+    required property CapturePinHistory history
+    required property WindowFrame frame
+
+    // One Screen attached object for the whole window (GitHub #111; docs/pitfalls.md).
+    readonly property real dpr: Screen.devicePixelRatio
+    readonly property int padding: 16
+    readonly property int cardGap: 10
+    readonly property bool hasItems: history.count > 0
+    property bool confirmingClear: false
+    property string notice: ""
+    property bool noticeFailed: false
+
+    width: 760
+    height: 560
+    minimumWidth: Math.ceil(Math.max(540,
+        headerActions.implicitWidth + 240 + 2 * padding,
+        footerLinks.implicitWidth + 2 * padding + 24))
+    minimumHeight: 420
+    color: Theme.backdrop && SystemTheme.materials && window.active ? "transparent" : Theme.page
+    title: qsTr("历史贴图") // shown as "历史贴图 - Win顺"
+    flags: Qt.Window | Qt.FramelessWindowHint // the title bar is ours (see WindowFrame)
+
+    Timer {
+        id: confirmResetTimer
+        interval: 3000
+        onTriggered: window.confirmingClear = false
+    }
+
+    Timer {
+        id: noticeTimer
+        onTriggered: window.notice = ""
+    }
+
+    Connections {
+        target: window.history
+        function onNoticed(text: string, failed: bool) {
+            window.notice = text
+            window.noticeFailed = failed
+            noticeTimer.interval = failed ? 4500 : 2200
+            noticeTimer.restart()
+        }
+        function onCountChanged() {
+            window.confirmingClear = false
+            if (window.history.count === 0)
+                grid.currentIndex = -1
+            else if (grid.currentIndex < 0)
+                grid.currentIndex = 0
+            else if (grid.currentIndex >= window.history.count)
+                grid.currentIndex = window.history.count - 1
+        }
+    }
+
+    Item {
+        id: keys
+        anchors.fill: parent
+        focus: true
+        Keys.onPressed: (event) => {
+            if (event.key === Qt.Key_Escape) {
+                if (window.confirmingClear) {
+                    window.confirmingClear = false
+                } else {
+                    window.history.close()
+                }
+                event.accepted = true
+                return
+            }
+            if (!window.hasItems)
+                return
+            const cols = Math.max(1, grid.columns)
+            const cur = grid.currentIndex < 0 ? 0 : grid.currentIndex
+            if (event.key === Qt.Key_Left) {
+                grid.currentIndex = Math.max(0, cur - 1)
+                event.accepted = true
+            } else if (event.key === Qt.Key_Right) {
+                grid.currentIndex = Math.min(window.history.count - 1, cur + 1)
+                event.accepted = true
+            } else if (event.key === Qt.Key_Up) {
+                grid.currentIndex = Math.max(0, cur - cols)
+                event.accepted = true
+            } else if (event.key === Qt.Key_Down) {
+                grid.currentIndex = Math.min(window.history.count - 1, cur + cols)
+                event.accepted = true
+            } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                window.history.restore(cur)
+                event.accepted = true
+            } else if (event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) {
+                window.history.remove(cur)
+                event.accepted = true
+            } else if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_C) {
+                window.history.copy(cur)
+                event.accepted = true
+            } else if (!(event.modifiers & (Qt.ControlModifier | Qt.AltModifier)) && event.key === Qt.Key_E) {
+                window.history.edit(cur)
+                event.accepted = true
+            }
+        }
+    }
+
+    TitleBar {
+        id: titleBar
+        z: 2
+        width: parent.width
+        frame: window.frame
+        title: window.title + " - " + Qt.application.displayName
+    }
+
+    // ---- header summary & clear action ---------------------------------------------------------
+
+    Item {
+        id: headerBar
+        anchors.top: titleBar.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.leftMargin: window.padding
+        anchors.rightMargin: window.padding
+        height: 40
+        Accessible.role: Accessible.Pane
+
+        RowLayout {
+            anchors.left: parent.left
+            anchors.right: headerActions.left
+            anchors.rightMargin: 12
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 8
+
+            Text {
+                objectName: "pinHistorySummary"
+                Layout.fillWidth: false
+                text: !window.history.historyEnabled
+                    ? qsTr("贴图历史已关闭")
+                    : window.hasItems
+                        ? window.history.usageText
+                        : qsTr("暂无历史贴图")
+                color: Theme.text
+                font.pixelSize: Theme.fontBody
+                font.weight: Theme.fontStrong
+            }
+
+            Rectangle {
+                objectName: "pinHistoryOrderBadge"
+                visible: window.history.historyEnabled && window.history.orderLabel.length > 0
+                implicitWidth: orderText.implicitWidth + 14
+                implicitHeight: 22
+                radius: Theme.smallRadius
+                color: Theme.badge
+
+                Text {
+                    id: orderText
+                    anchors.centerIn: parent
+                    text: window.history.orderLabel
+                    color: Theme.subtext
+                    font.pixelSize: Theme.uiCaption
+                }
+            }
+
+            Rectangle {
+                objectName: "pinHistoryPinsOnlyBadge"
+                visible: window.history.historyEnabled && window.history.pinsOnly
+                implicitWidth: pinsOnlyText.implicitWidth + 14
+                implicitHeight: 22
+                radius: Theme.smallRadius
+                color: Theme.badge
+
+                Text {
+                    id: pinsOnlyText
+                    anchors.centerIn: parent
+                    text: qsTr("仅历史贴图")
+                    color: Theme.subtext
+                    font.pixelSize: Theme.uiCaption
+                }
+            }
+
+            Item { Layout.fillWidth: true }
+        }
+
+        Row {
+            id: headerActions
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 8
+
+            FlatButton {
+                id: clearButton
+                objectName: "pinHistoryClear"
+                dpr: window.dpr
+                visible: window.hasItems
+                danger: window.confirmingClear
+                glyph: "ph:trash"
+                text: window.confirmingClear ? qsTr("确认清空？") : qsTr("清空历史")
+                onClicked: {
+                    if (window.confirmingClear) {
+                        window.confirmingClear = false
+                        confirmResetTimer.stop()
+                        window.history.clearAll()
+                    } else {
+                        window.confirmingClear = true
+                        confirmResetTimer.restart()
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        id: headerDivider
+        anchors.top: headerBar.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: Theme.edge(window.dpr)
+        color: Theme.divider
+    }
+
+    // ---- card grid & empty state ---------------------------------------------------------------
+
+    Item {
+        id: bodyArea
+        anchors.top: headerDivider.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: footerDivider.top
+        anchors.topMargin: 10
+        anchors.bottomMargin: 10
+        anchors.leftMargin: window.padding
+        anchors.rightMargin: window.padding
+        Accessible.role: Accessible.Pane
+
+        GridView {
+            id: grid
+            objectName: "pinHistoryGrid"
+            anchors.fill: parent
+            anchors.rightMargin: scrollBar.visible ? 6 : -window.cardGap
+            visible: window.hasItems
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            interactive: false // wheel & scrollbar drive scrolling cleanly
+            currentIndex: window.hasItems ? 0 : -1
+            Accessible.role: Accessible.List
+
+            readonly property int columns: Math.max(2, Math.floor(width / 224))
+            cellWidth: Math.floor(width / columns)
+            cellHeight: 192
+            model: window.history
+
+            delegate: Item {
+                id: cell
+                required property int index
+                required property string entryKey
+                required property var thumbnail
+                required property bool hasThumbnail
+                required property string pixels
+                required property string timeText
+                required property string copiedText
+                required property bool onScreen
+                required property bool annotated
+                required property bool diskOnly
+                required property int restoreRank
+
+                readonly property bool selected: grid.currentIndex === index
+                readonly property bool hovered: cardHover.hovered
+                readonly property bool isTextPin: copiedText.length > 0
+
+                width: grid.cellWidth
+                height: grid.cellHeight
+                Accessible.role: Accessible.ListItem
+                Accessible.name: isTextPin
+                    ? qsTr("文字贴图：%1，%2").arg(copiedText).arg(timeText)
+                    : qsTr("贴图 %1，%2").arg(pixels).arg(timeText)
+
+                Rectangle {
+                    id: card
+                    x: 0
+                    y: 0
+                    width: Theme.snap(cell.width - window.cardGap, window.dpr)
+                    height: Theme.snap(cell.height - window.cardGap, window.dpr)
+                    radius: Theme.cardRadius
+                    color: cell.selected ? Theme.accentTint : cell.hovered ? Theme.hover : Theme.card
+                    border.width: Theme.edge(window.dpr)
+                    border.color: cell.selected ? Theme.accentLine : Theme.cardBorder
+                    Accessible.role: Accessible.Grouping
+
+                    HoverHandler { id: cardHover }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            window.confirmingClear = false
+                            grid.currentIndex = cell.index
+                            window.history.restore(cell.index)
+                        }
+                    }
+
+                    // Preview surface
+                    Rectangle {
+                        id: previewBox
+                        anchors.top: parent.top
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.margins: 8
+                        height: 112
+                        radius: Theme.controlRadius
+                        color: Theme.control
+                        border.width: Theme.edge(window.dpr)
+                        border.color: Theme.controlBorder
+                        clip: true
+
+                        PictureView {
+                            anchors.fill: parent
+                            anchors.margins: 4
+                            visible: cell.hasThumbnail
+                            image: cell.thumbnail
+                            edge: Theme.controlBorder
+                            checker: Theme.checker
+                            checkerAlt: Theme.checkerAlt
+                        }
+
+                        // Subtle placeholder while a disk screenshot decodes off-thread
+                        Glyph {
+                            anchors.centerIn: parent
+                            visible: !cell.hasThumbnail
+                            iconName: "image"
+                            size: 24
+                            color: Theme.faint
+                        }
+
+                        // Top-left badge: on-screen status or exact recall rank (#1, #2, ...)
+                        Rectangle {
+                            visible: cell.onScreen || cell.restoreRank > 0
+                            anchors.top: parent.top
+                            anchors.left: parent.left
+                            anchors.margins: 6
+                            implicitWidth: statusText.implicitWidth + 12
+                            implicitHeight: 20
+                            radius: Theme.smallRadius
+                            color: cell.onScreen ? Theme.accentFill : Theme.menuBackground
+                            border.width: cell.onScreen ? 0 : Theme.edge(window.dpr)
+                            border.color: Theme.controlBorder
+
+                            Text {
+                                id: statusText
+                                anchors.centerIn: parent
+                                text: cell.onScreen ? qsTr("显示中") : "#" + cell.restoreRank
+                                color: cell.onScreen ? Theme.accentText : Theme.text
+                                font.pixelSize: Theme.uiCaption
+                                font.weight: Theme.fontStrong
+                            }
+                        }
+
+                        // Top-right tag: text card or editable annotations
+                        Rectangle {
+                            visible: cell.isTextPin || cell.annotated
+                            anchors.top: parent.top
+                            anchors.right: parent.right
+                            anchors.margins: 6
+                            implicitWidth: kindText.implicitWidth + 10
+                            implicitHeight: 20
+                            radius: Theme.smallRadius
+                            color: Theme.menuBackground
+                            border.width: Theme.edge(window.dpr)
+                            border.color: Theme.controlBorder
+
+                            Text {
+                                id: kindText
+                                anchors.centerIn: parent
+                                text: cell.isTextPin ? qsTr("文字") : qsTr("带标注")
+                                color: Theme.subtext
+                                font.pixelSize: Theme.uiCaption
+                            }
+                        }
+                    }
+
+                    // Metadata & per-card quick actions
+                    Item {
+                        anchors.top: previewBox.bottom
+                        anchors.topMargin: 6
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 8
+                        anchors.bottomMargin: 6
+
+                        Column {
+                            anchors.left: parent.left
+                            anchors.right: cardButtons.left
+                            anchors.rightMargin: 6
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 2
+
+                            Text {
+                                width: parent.width
+                                text: cell.isTextPin ? cell.copiedText : (cell.pixels.length > 0 ? cell.pixels : qsTr("截图"))
+                                color: Theme.text
+                                font.pixelSize: Theme.uiCaption
+                                font.weight: Theme.fontStrong
+                                elide: Text.ElideRight
+                            }
+                            Text {
+                                width: parent.width
+                                text: {
+                                    const parts = []
+                                    if (cell.timeText.length > 0) parts.push(cell.timeText)
+                                    if (cell.diskOnly) parts.push(qsTr("磁盘"))
+                                    return parts.join(" · ")
+                                }
+                                color: Theme.subtext
+                                font.pixelSize: Theme.uiCaption
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        Row {
+                            id: cardButtons
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 2
+
+                            CardIconButton {
+                                iconName: "copy"
+                                accessibleName: qsTr("复制")
+                                onClicked: {
+                                    grid.currentIndex = cell.index
+                                    window.history.copy(cell.index)
+                                }
+                            }
+                            CardIconButton {
+                                visible: !cell.isTextPin
+                                iconName: "pencil-simple"
+                                accessibleName: qsTr("编辑")
+                                onClicked: {
+                                    grid.currentIndex = cell.index
+                                    window.history.edit(cell.index)
+                                }
+                            }
+                            CardIconButton {
+                                iconName: "trash"
+                                destructive: true
+                                accessibleName: qsTr("删除")
+                                onClicked: {
+                                    grid.currentIndex = cell.index
+                                    window.history.remove(cell.index)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        ListWheelScroll {
+            view: grid
+            animate: SystemTheme.animations
+        }
+
+        ListScrollBar {
+            id: scrollBar
+            dpr: window.dpr
+            flickable: grid
+            visible: window.hasItems && grid.contentHeight > grid.height
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+        }
+
+        // Empty state (either disabled in settings or no recorded pins yet)
+        Column {
+            id: emptyState
+            objectName: "pinHistoryEmpty"
+            visible: !window.hasItems
+            anchors.centerIn: parent
+            width: Math.min(parent.width - 48, 380)
+            spacing: 10
+
+            Glyph {
+                anchors.horizontalCenter: parent.horizontalCenter
+                iconName: "clock-counter-clockwise"
+                size: 24
+                color: Theme.subtext
+            }
+            Text {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                text: !window.history.historyEnabled
+                    ? qsTr("贴图历史记录当前已关闭")
+                    : qsTr("还没有历史贴图")
+                color: Theme.text
+                font.pixelSize: Theme.fontBody
+                font.weight: Theme.fontStrong
+            }
+            Text {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                text: !window.history.historyEnabled
+                    ? qsTr("在“截图设置 › 贴图”里开启保留张数后，关掉的贴图和截图会列在这里，方便直接找回或删除。")
+                    : window.history.pinsOnly
+                        ? qsTr("当前为“仅历史贴图”模式，贴到屏幕后再关闭的贴图会列在这里，可点击贴回或单条删除。")
+                        : qsTr("完成截图或关闭贴图后会按恢复顺序列在这里，点击即可贴回屏幕，不必盲按快捷键。")
+                color: Theme.subtext
+                font.pixelSize: Theme.uiCaption
+            }
+            FlatButton {
+                objectName: "pinHistoryOpenSettings"
+                visible: !window.history.historyEnabled
+                anchors.horizontalCenter: parent.horizontalCenter
+                dpr: window.dpr
+                highlighted: true
+                glyph: "ph:gear"
+                text: qsTr("前往截图设置")
+                onClicked: window.history.openSettings()
+            }
+        }
+
+        // Floating toast notice above footer
+        Rectangle {
+            objectName: "pinHistoryNotice"
+            visible: window.notice.length > 0
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 6
+            width: Math.min(noticeGlyph.width + 6 + noticeText.implicitWidth, parent.width - 32) + 24
+            height: Math.max(noticeGlyph.height, noticeText.height) + 14
+            radius: Theme.controlRadius
+            color: window.noticeFailed ? Theme.dangerFill : Theme.menuBackground
+            border.width: window.noticeFailed ? 0 : Theme.edge(window.dpr)
+            border.color: Theme.controlBorder
+
+            Glyph {
+                id: noticeGlyph
+                anchors.left: parent.left
+                anchors.leftMargin: 12
+                anchors.verticalCenter: parent.verticalCenter
+                iconName: window.noticeFailed ? "warning" : "check"
+                size: 14
+                color: window.noticeFailed ? Theme.accentText : Theme.accent
+            }
+            Text {
+                id: noticeText
+                anchors.left: noticeGlyph.right
+                anchors.leftMargin: 6
+                anchors.right: parent.right
+                anchors.rightMargin: 12
+                anchors.verticalCenter: parent.verticalCenter
+                text: window.notice
+                color: window.noticeFailed ? Theme.accentText : Theme.text
+                font.pixelSize: Theme.uiCaption
+                wrapMode: Text.Wrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
+            }
+        }
+    }
+
+    Rectangle {
+        id: footerDivider
+        anchors.bottom: footer.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: Theme.edge(window.dpr)
+        color: Theme.divider
+    }
+
+    // ---- footer: direct links to screenshot history (jt) & save/recording folders ---------------
+
+    Item {
+        id: footer
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: 54
+        Accessible.role: Accessible.Pane
+
+        Row {
+            id: footerLinks
+            anchors.left: parent.left
+            anchors.leftMargin: window.padding
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 8
+
+            FlatButton {
+                objectName: "pinHistoryScreenshots"
+                dpr: window.dpr
+                glyph: "ph:images"
+                text: qsTr("截图历史")
+                Accessible.description: qsTr("在搜索框里打开截图历史（支持按图中文字搜索）")
+                onClicked: window.history.openScreenshotHistory()
+            }
+            FlatButton {
+                objectName: "pinHistoryRecordings"
+                dpr: window.dpr
+                glyph: "ph:video-camera"
+                text: qsTr("录屏文件夹")
+                Accessible.description: qsTr("打开录屏保存文件夹查看或删除录屏")
+                onClicked: window.history.openRecordingFolder()
+            }
+            FlatButton {
+                objectName: "pinHistorySaveFolder"
+                dpr: window.dpr
+                glyph: "ph:folder-open"
+                text: qsTr("截图文件夹")
+                Accessible.description: qsTr("打开截图保存文件夹查看或删除已保存的截图")
+                onClicked: window.history.openSaveFolder()
+            }
+        }
+
+        Text {
+            id: footerHint
+            objectName: "pinHistoryHint"
+            anchors.right: parent.right
+            anchors.rightMargin: window.padding
+            anchors.left: footerLinks.right
+            anchors.leftMargin: 12
+            anchors.verticalCenter: parent.verticalCenter
+            horizontalAlignment: Text.AlignRight
+            visible: window.hasItems && width >= implicitWidth
+            text: qsTr("Enter 贴回 · Delete 删除")
+            color: Theme.subtext
+            font.pixelSize: Theme.uiCaption
+            elide: Text.ElideRight
+        }
+    }
+
+    WindowEdge {
+        fill: Theme.page
+    }
+
+    // ---- compact card icon button --------------------------------------------------------------
+
+    component CardIconButton: Item {
+        id: btn
+        property string iconName: ""
+        property string accessibleName: ""
+        property bool destructive: false
+        signal clicked()
+
+        width: 24
+        height: 24
+        Accessible.role: Accessible.Button
+        Accessible.name: btn.accessibleName
+        Accessible.onPressAction: btn.clicked()
+
+        Rectangle {
+            anchors.fill: parent
+            radius: Theme.smallRadius
+            color: btnArea.pressed ? Theme.pressed
+                 : btnArea.containsMouse ? Theme.hover
+                 : "transparent"
+        }
+        Glyph {
+            anchors.centerIn: parent
+            iconName: btn.iconName
+            size: 14
+            color: btn.destructive && btnArea.containsMouse ? Theme.danger
+                 : btnArea.containsMouse ? Theme.text
+                 : Theme.subtext
+        }
+        MouseArea {
+            id: btnArea
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: (mouse) => {
+                mouse.accepted = true
+                btn.clicked()
+            }
+        }
+    }
+}

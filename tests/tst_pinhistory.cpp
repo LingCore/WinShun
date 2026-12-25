@@ -382,6 +382,109 @@ private slots:
         QCOMPARE(spanRendered->image.pixelColor(5, 5), QColor(0xDD, 0x22, 0x22));
         QCOMPARE(spanRendered->image.pixelColor(35, 5), QColor(0x22, 0x44, 0xDD));
     }
+
+    void orderedListRemoveAndImageSizePreservedAcrossEncoding()
+    {
+        PinHistory history;
+        history.setLimit(10);
+        history.setOrder(PinHistoryOrder::RecentClosed);
+
+        const QImage imgA = solidImage({320, 180}, Qt::red);
+        const QImage imgB = solidImage({640, 480}, Qt::green);
+        const QImage imgC = solidImage({800, 600}, Qt::blue);
+        const quint64 a = history.record({.image = imgA, .pinned = true, .createdMs = 100});
+        const quint64 b = history.record({.png = PinHistory::encodePng(imgB), .pinned = false, .createdMs = 200});
+        const quint64 c = history.record({.image = imgC, .pinned = true, .createdMs = 300});
+
+        // Dimensions are preserved both before and after background PNG encoding.
+        QCOMPARE(history.find(a)->imageSize, QSize(320, 180));
+        QCOMPARE(history.find(b)->imageSize, QSize(640, 480));
+        history.setEncodedPng(a, history.generationOf(a), PinHistory::encodePng(imgA));
+        QVERIFY(history.find(a)->image.isNull());
+        QCOMPARE(history.find(a)->imageSize, QSize(320, 180));
+
+        // Closing A later pushes it ahead of C and B under RecentClosed.
+        history.markClosed(a, 500);
+        const auto ordered = history.ordered();
+        QCOMPARE(ordered.size(), std::size_t {3});
+        QCOMPARE(ordered[0]->id, a);
+        QCOMPARE(ordered[1]->id, c);
+        QCOMPARE(ordered[2]->id, b);
+
+        // pinsOnly hides unpinned raw captures from ordered() too.
+        history.setPinsOnly(true);
+        const auto pinnedOnly = history.ordered();
+        QCOMPARE(pinnedOnly.size(), std::size_t {2});
+        QCOMPARE(pinnedOnly[0]->id, a);
+        QCOMPARE(pinnedOnly[1]->id, c);
+
+        // Removing an entry drops it from both ordered() and nextToRestore().
+        history.setPinsOnly(false);
+        QVERIFY(!history.remove(99999));
+        QVERIFY(history.remove(a));
+        QVERIFY(!history.remove(a));
+        QCOMPARE(history.count(), 2);
+        QVERIFY(history.find(a) == nullptr);
+        const auto next = history.nextToRestore([](quint64) { return false; });
+        QVERIFY(next.has_value());
+        QCOMPARE(next->id, c);
+    }
+
+    void captureHistorySummaryRemoveAndClear()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QString folder = temp.filePath(u"capture-history"_s);
+
+        CaptureHistory history;
+        history.setFolder(folder);
+        history.setLimit(10);
+
+        HistoryShot s1;
+        s1.id = u"1700000001000"_s;
+        s1.screens.push_back({QRect(0, 0, 120, 90), 1.0, solidImage({120, 90}, Qt::white)});
+        s1.screen = 0;
+        s1.selection = QRect(10, 15, 64, 48);
+        history.add(std::move(s1));
+
+        HistoryShot s2;
+        s2.id = u"1700000002000"_s;
+        s2.screens.push_back({QRect(0, 0, 160, 120), 1.0, solidImage({160, 120}, Qt::black)});
+        s2.screen = 0;
+        s2.selection = QRect(20, 20, 80, 50);
+        s2.document = QByteArray("{\"items\":[]}");
+        history.add(std::move(s2));
+        history.flush();
+
+        QCOMPARE(history.ids(), QStringList({u"1700000002000"_s, u"1700000001000"_s}));
+
+        const auto sum1 = CaptureHistory::readSummary(folder, u"1700000001000"_s);
+        QVERIFY(sum1.has_value());
+        QCOMPARE(sum1->selectionSize, QSize(64, 48));
+        QCOMPARE(sum1->createdMs, 1700000001000LL);
+        QVERIFY(!sum1->annotated);
+
+        const auto sum2 = CaptureHistory::readSummary(folder, u"1700000002000"_s);
+        QVERIFY(sum2.has_value());
+        QCOMPARE(sum2->selectionSize, QSize(80, 50));
+        QVERIFY(sum2->annotated);
+
+        // Unsafe / traversal ids are rejected without touching anything outside.
+        QVERIFY(!history.remove(u"../escape"_s));
+        QVERIFY(!history.remove(u"1700000002000/sub"_s));
+        QVERIFY(!history.remove(u"not-digits"_s));
+        QCOMPARE(history.ids().size(), 2);
+
+        // Removing a single valid id deletes only that shot.
+        QVERIFY(history.remove(u"1700000002000"_s));
+        QCOMPARE(history.ids(), QStringList({u"1700000001000"_s}));
+        QVERIFY(!QDir(folder).exists(u"1700000002000"_s));
+
+        // clear() removes all remaining shots while keeping history enabled.
+        history.clear();
+        QVERIFY(history.ids().isEmpty());
+        QVERIFY(history.enabled());
+    }
 };
 
 QTEST_MAIN(PinHistoryTest)

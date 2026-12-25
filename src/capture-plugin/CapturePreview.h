@@ -43,6 +43,9 @@
 //     --collage [--english|--russian] --app-dir <dir>: the 拼图 window (#802) off the screen,
 //     empty, with three pictures down and across, each background, a notice, at its narrowest
 //     and too long to make (collage-*.png); its footer's words whole and its buttons inside it.
+//     --pin-history [--english|--russian] [--dark] [--style ...] --app-dir <dir>: the 历史贴图
+//     window (#868) off the screen across populated, narrowest, notice, empty and disabled states
+//     (pin-history-*.png); checks header/footer layout with zero truncation or overlap.
 //   --preview-capture-settings <folder> [--english] [--dark] [--scale 1.5]
 //     Real settings QML at minimum width; checks the full-screen toggle,
 //     binding and persistence in a temporary profile. Registers no hotkeys.
@@ -124,6 +127,7 @@ int runStartSearch(const QStringList& args); // the hotkey, and a window of ours
 int runTaskView(const QStringList& args); // the hotkey over Task View, a window of ours brought over it (TaskViewPreview.cpp)
 int runPresenter(const QStringList& args); // the presenter's white and black boards off the screen (PresenterPreview.cpp)
 int runCollage(const QStringList& args); // the 拼图 window off the screen (CollagePreview.cpp)
+int runPinHistory(const QStringList& args); // the 历史贴图 window off the screen (PinHistoryPreview.cpp)
 void pump(int ms);
 void settle(QQuickWindow* window, int passes = 4);
 void showOffScreen(QQuickWindow* window);

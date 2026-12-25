@@ -48,6 +48,38 @@ bool newerFirst(const QString& a, const QString& b)
     return a.size() != b.size() ? a.size() > b.size() : a > b;
 }
 
+bool isSafeShotId(const QString& id)
+{
+    if (id.isEmpty() || id.size() > 32)
+        return false;
+    return std::ranges::all_of(id, [](QChar ch) { return ch >= u'0' && ch <= u'9'; });
+}
+
+bool isReparsePoint(const QString& path)
+{
+    const std::wstring wide = QDir::toNativeSeparators(path).toStdWString();
+    const DWORD attrs = ::GetFileAttributesW(wide.c_str());
+    return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+}
+
+// Removes a single flat shot folder (<folder>/<name>) without following any junction/reparse point.
+bool removeShotDir(const QDir& parent, const QString& name)
+{
+    const QString fullPath = parent.filePath(name);
+    const std::wstring wide = QDir::toNativeSeparators(fullPath).toStdWString();
+    const DWORD attrs = ::GetFileAttributesW(wide.c_str());
+    if (attrs == INVALID_FILE_ATTRIBUTES || !(attrs & FILE_ATTRIBUTE_DIRECTORY) || (attrs & FILE_ATTRIBUTE_REPARSE_POINT))
+        return false;
+    const QDir dir(fullPath);
+    for (const QString& entry : dir.entryList(QDir::Files | QDir::Hidden | QDir::System)) {
+        const QString filePath = dir.filePath(entry);
+        if (isReparsePoint(filePath))
+            return false;
+        QFile::remove(filePath);
+    }
+    return QDir(parent).rmdir(name);
+}
+
 } // namespace
 
 bool HistoryShot::fits(const std::vector<QRect>& monitors) const
@@ -184,12 +216,56 @@ void CaptureHistory::prune(const QString& folder, int limit, const QString& repl
     QStringList names = dir.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
     for (const QString& name : names) {
         if (name.endsWith(kPart) || (!replaces.isEmpty() && name == replaces)) // a write cut short, or taken again
-            QDir(dir.filePath(name)).removeRecursively();
+            removeShotDir(dir, name);
     }
     names.removeIf([&](const QString& n) { return n.endsWith(kPart) || n == replaces; });
     std::ranges::sort(names, newerFirst);
     for (qsizetype i = limit; i < names.size(); ++i)
-        QDir(dir.filePath(names[i])).removeRecursively();
+        removeShotDir(dir, names[i]);
+}
+
+std::optional<HistorySummary> CaptureHistory::readSummary(const QString& folder, const QString& id)
+{
+    if (folder.isEmpty() || !isSafeShotId(id))
+        return std::nullopt;
+    const QDir dir(QDir(folder).filePath(id));
+    QFile file(dir.filePath(u"meta.json"_s));
+    if (!file.open(QIODevice::ReadOnly))
+        return std::nullopt;
+    const QJsonObject meta = QJsonDocument::fromJson(file.readAll()).object();
+    if (meta.value(u"version"_s).toInt() != kVersion)
+        return std::nullopt;
+    const QRect selection = rectFrom(meta.value(u"selection"_s));
+    if (selection.isEmpty())
+        return std::nullopt;
+    HistorySummary summary;
+    summary.id = id;
+    summary.selectionSize = selection.size();
+    bool ok = false;
+    const qint64 ts = id.toLongLong(&ok);
+    summary.createdMs = ok && ts > 0 ? ts : 0;
+    summary.annotated = QFile::exists(dir.filePath(u"doc.json"_s));
+    return summary;
+}
+
+bool CaptureHistory::remove(const QString& id)
+{
+    if (m_folder.isEmpty() || !isSafeShotId(id))
+        return false;
+    flush();
+    return removeShotDir(QDir(m_folder), id);
+}
+
+void CaptureHistory::clear()
+{
+    if (m_folder.isEmpty())
+        return;
+    flush();
+    const QDir dir(m_folder);
+    for (const QString& name : dir.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        if (isSafeShotId(name) || name.endsWith(kPart))
+            removeShotDir(dir, name);
+    }
 }
 
 std::optional<HistoryShot> CaptureHistory::read(const QString& folder, const QString& id)

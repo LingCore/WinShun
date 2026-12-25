@@ -3474,6 +3474,8 @@ int runCaptureTools(const QStringList& args)
         return runLongPanel(args);
     if (args.contains(u"--collage"_s))
         return runCollage(args);
+    if (args.contains(u"--pin-history"_s))
+        return runPinHistory(args);
     if (args.contains(u"--edit-window"_s) && args.contains(u"--pin"_s))
         return runEditPin(args);
     if (args.contains(u"--pin-keys"_s))

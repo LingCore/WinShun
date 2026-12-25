@@ -2438,6 +2438,18 @@
         <source>加入拼图</source>
         <translation>Add to collage</translation>
     </message>
+    <message>
+        <source>打开</source>
+        <translation>Open</translation>
+    </message>
+    <message>
+        <source>打开历史贴图的快捷键</source>
+        <translation>Pin history shortcut</translation>
+    </message>
+    <message>
+        <source>打开历史贴图窗口，直观查看所有可找回的贴图、点击恢复或删除不需要的记录；不设时可从托盘菜单“截图 › 贴图 › 历史贴图…”或 cap 搜索打开</source>
+        <translation>Open the Pin history window to browse, restore, or delete recallable pins; when unset, open it from Screenshot › Pins › Pin history… in the tray menu or via cap</translation>
+    </message>
 </context>
 <context>
     <name>CaptureOverlay</name>
@@ -5683,6 +5695,86 @@ Original video kept at: %2</translation>
         <source>剪贴板里没有图片</source>
         <translation>There is no picture on the clipboard</translation>
     </message>
+    <message>
+        <source>历史贴图</source>
+        <translation>Pin history</translation>
+    </message>
+    <message>
+        <source>直观查看、恢复或删除历史贴图</source>
+        <translation>Browse, restore, or delete recallable pins</translation>
+    </message>
+    <message>
+        <source>截图历史</source>
+        <translation>Screenshot history</translation>
+    </message>
+    <message>
+        <source>在搜索框列出截过的图，支持按图中文字查找与删除</source>
+        <translation>List past screenshots in the launcher with OCR search and deletion</translation>
+    </message>
+    <message>
+        <source>打开录屏文件夹</source>
+        <translation>Open recordings folder</translation>
+    </message>
+    <message>
+        <source>查看或管理录屏保存的 MP4 / GIF 文件</source>
+        <translation>View or manage saved MP4 / GIF recordings</translation>
+    </message>
+    <message>
+        <source>打开截图文件夹</source>
+        <translation>Open screenshots folder</translation>
+    </message>
+    <message>
+        <source>查看或管理自动保存和手动保存的截图</source>
+        <translation>View or manage saved screenshots</translation>
+    </message>
+    <message>
+        <source>历史贴图…</source>
+        <translation>Pin history…</translation>
+    </message>
+    <message>
+        <source>没能打开历史贴图窗口。</source>
+        <translation>Could not open the Pin history window.</translation>
+    </message>
+    <message>
+        <source>已定位到屏幕上的贴图</source>
+        <translation>Focused pin on screen</translation>
+    </message>
+    <message>
+        <source>已贴回屏幕</source>
+        <translation>Pinned back to screen</translation>
+    </message>
+    <message>
+        <source>这条历史记录已无法读取</source>
+        <translation>This history item could no longer be read</translation>
+    </message>
+    <message>
+        <source>已复制文字</source>
+        <translation>Text copied</translation>
+    </message>
+    <message>
+        <source>已复制图片</source>
+        <translation>Image copied</translation>
+    </message>
+    <message>
+        <source>已清空历史贴图</source>
+        <translation>Pin history cleared</translation>
+    </message>
+    <message>
+        <source>录屏文件夹</source>
+        <translation>Recordings folder</translation>
+    </message>
+    <message>
+        <source>截图文件夹</source>
+        <translation>Screenshots folder</translation>
+    </message>
+    <message>
+        <source>无法创建或访问文件夹“%1”，请检查路径是否存在及是否有写入权限。</source>
+        <translation>Could not create or access folder "%1". Check that the path exists and is writable.</translation>
+    </message>
+    <message>
+        <source>没能打开文件夹“%1”，请检查路径是否存在或稍后重试。</source>
+        <translation>Could not open folder "%1". Check that the path exists or try again.</translation>
+    </message>
 </context>
 <context>
     <name>ws::captureplugin::CaptureCollage</name>
@@ -5768,6 +5860,10 @@ Original video kept at: %2</translation>
     <message>
         <source>和“%1”的快捷键相同，请换一个。</source>
         <translation>Same as the “%1” shortcut. Please choose another.</translation>
+    </message>
+    <message>
+        <source>打开历史贴图</source>
+        <translation>Open pin history</translation>
     </message>
 </context>
 <context>
@@ -5905,6 +6001,160 @@ Original video kept at: %2</translation>
     <message>
         <source>对照</source>
         <translation>Compare</translation>
+    </message>
+</context>
+<context>
+    <name>PinHistoryPanel</name>
+    <message>
+        <source>历史贴图</source>
+        <translation>Pin history</translation>
+    </message>
+    <message>
+        <source>贴图历史已关闭</source>
+        <translation>Pin history is off</translation>
+    </message>
+    <message>
+        <source>暂无历史贴图</source>
+        <translation>No pin history</translation>
+    </message>
+    <message>
+        <source>仅历史贴图</source>
+        <translation>Closed pins</translation>
+    </message>
+    <message>
+        <source>确认清空？</source>
+        <translation>Clear all?</translation>
+    </message>
+    <message>
+        <source>清空历史</source>
+        <translation>Clear</translation>
+    </message>
+    <message>
+        <source>文字贴图：%1，%2</source>
+        <translation>Text pin: %1, %2</translation>
+    </message>
+    <message>
+        <source>贴图 %1，%2</source>
+        <translation>Pin %1, %2</translation>
+    </message>
+    <message>
+        <source>显示中</source>
+        <translation>On screen</translation>
+    </message>
+    <message>
+        <source>文字</source>
+        <translation>Text</translation>
+    </message>
+    <message>
+        <source>带标注</source>
+        <translation>Annotated</translation>
+    </message>
+    <message>
+        <source>截图</source>
+        <translation>Screenshot</translation>
+    </message>
+    <message>
+        <source>磁盘</source>
+        <translation>Disk</translation>
+    </message>
+    <message>
+        <source>复制</source>
+        <translation>Copy</translation>
+    </message>
+    <message>
+        <source>编辑</source>
+        <translation>Edit</translation>
+    </message>
+    <message>
+        <source>删除</source>
+        <translation>Delete</translation>
+    </message>
+    <message>
+        <source>贴图历史记录当前已关闭</source>
+        <translation>Pin history is currently off</translation>
+    </message>
+    <message>
+        <source>还没有历史贴图</source>
+        <translation>No pin history yet</translation>
+    </message>
+    <message>
+        <source>在“截图设置 › 贴图”里开启保留张数后，关掉的贴图和截图会列在这里，方便直接找回或删除。</source>
+        <translation>Enable history retention under Screenshot settings › Pins to see closed pins and captures here for quick restore or removal.</translation>
+    </message>
+    <message>
+        <source>当前为“仅历史贴图”模式，贴到屏幕后再关闭的贴图会列在这里，可点击贴回或单条删除。</source>
+        <translation>In Closed pins mode, pins closed after being placed on screen appear here to restore or remove individually.</translation>
+    </message>
+    <message>
+        <source>完成截图或关闭贴图后会按恢复顺序列在这里，点击即可贴回屏幕，不必盲按快捷键。</source>
+        <translation>Completed captures and closed pins appear here in recall order — click any card to pin it back without cycling blindly.</translation>
+    </message>
+    <message>
+        <source>前往截图设置</source>
+        <translation>Open capture settings</translation>
+    </message>
+    <message>
+        <source>截图历史</source>
+        <translation>Screenshots</translation>
+    </message>
+    <message>
+        <source>在搜索框里打开截图历史（支持按图中文字搜索）</source>
+        <translation>Open screenshot history in the launcher (supports OCR text search)</translation>
+    </message>
+    <message>
+        <source>录屏文件夹</source>
+        <translation>Recordings</translation>
+    </message>
+    <message>
+        <source>打开录屏保存文件夹查看或删除录屏</source>
+        <translation>Open the recordings folder to view or delete recordings</translation>
+    </message>
+    <message>
+        <source>截图文件夹</source>
+        <translation>Save folder</translation>
+    </message>
+    <message>
+        <source>打开截图保存文件夹查看或删除已保存的截图</source>
+        <translation>Open the screenshot save folder to view or delete saved images</translation>
+    </message>
+    <message>
+        <source>Enter 贴回 · Delete 删除</source>
+        <translation>Enter pin · Del delete</translation>
+    </message>
+</context>
+<context>
+    <name>ws::captureplugin::CapturePinHistory</name>
+    <message>
+        <source>%1 × %2</source>
+        <translation>%1 × %2</translation>
+    </message>
+    <message>
+        <source>刚刚</source>
+        <translation>Just now</translation>
+    </message>
+    <message>
+        <source>%1 分钟前</source>
+        <translation>%1 min ago</translation>
+    </message>
+    <message>
+        <source>按截图时间</source>
+        <translation>By capture time</translation>
+    </message>
+    <message>
+        <source>最近关闭优先</source>
+        <translation>Recently closed</translation>
+    </message>
+    <message>
+        <source>%1 项 · %2</source>
+        <translation>%1 items · %2</translation>
+    </message>
+    <message>
+        <source>%1 项</source>
+        <translation>%1 items</translation>
+    </message>
+    <message>
+        <source>已贴回屏幕</source>
+        <translation>Pinned back to screen</translation>
     </message>
 </context>
 </TS>

@@ -37,6 +37,14 @@ struct HistoryShot {
     bool fits(const std::vector<QRect>& monitors) const;
 };
 
+// Lightweight metadata read from meta.json without decoding full-screen PNGs.
+struct HistorySummary {
+    QString id;
+    QSize selectionSize;
+    qint64 createdMs = 0;
+    bool annotated = false;
+};
+
 // The last captures on the disk, a folder each (<id>\: meta.json, a PNG per
 // monitor, doc.json), newest kept, up to the limit. Written off the GUI
 // thread, one after another (a capture's frames take a few hundred ms to
@@ -67,6 +75,12 @@ public:
     void add(HistoryShot shot, const QString& replaces = {});
     // Read back, its pictures decoded: blocking (the caller's own thread).
     static std::optional<HistoryShot> read(const QString& folder, const QString& id);
+    // Read lightweight metadata only (no PNG decoding).
+    static std::optional<HistorySummary> readSummary(const QString& folder, const QString& id);
+    // Removes a single saved shot folder safely (flushes pending writes first).
+    bool remove(const QString& id);
+    // Removes all saved shot folders in `m_folder` without disabling history.
+    void clear();
     // Waits for the writes under way (tests).
     void flush();
 

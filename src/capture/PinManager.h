@@ -114,6 +114,9 @@ public:
     bool contains(const PinWindow* pin) const;
     // Whether an open pin currently tracks PinHistory entry `historyId` (#446).
     bool hasHistoryPin(quint64 historyId) const;
+    PinWindow* findHistoryPin(quint64 historyId) const;
+    // Un-hides (if hidden or in another group) and brings the pin to the front (#868).
+    bool revealHistoryPin(quint64 historyId);
     bool anyClickThrough() const;
     void clearClickThrough(); // the tray menu, the restore hotkey: every pin takes the mouse again
     void closeAll();

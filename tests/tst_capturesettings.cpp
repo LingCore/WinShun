@@ -1210,6 +1210,15 @@ private slots:
         QVERIFY(!settings.pinGroupHotkeyClash().isEmpty());
         settings.setCapturePinGroupHotkey(u"Ctrl+Alt+Shift+G"_s);
         QVERIFY(settings.pinGroupHotkeyClash().isEmpty());
+
+        // Pin history window hotkey (#868): persists cleanly and detects self-clashes.
+        settings.setCapturePinHistoryHotkey(u"Ctrl+Alt+H"_s);
+        QCOMPARE(CaptureOptions::load(file).pinHistoryHotkey, u"Ctrl+Alt+H"_s);
+        QVERIFY(settings.pinHistoryHotkeyClash().isEmpty());
+        settings.setCapturePinHistoryHotkey(u"Ctrl+Alt+G"_s);
+        QVERIFY(!settings.pinHistoryHotkeyClash().isEmpty());
+        settings.setCapturePinHistoryHotkey(u"Ctrl+Alt+H"_s);
+        QVERIFY(settings.pinHistoryHotkeyClash().isEmpty());
     }
 
     // OCR result card settings & dismissal rules (#531): show switch, auto-hide

@@ -28,6 +28,7 @@ struct PinHistoryEntry {
     quint64 generation = 1; // incremented whenever pixels change; drops stale background PNG encodings
     QImage image; // cleared once encoded to `png`
     QByteArray png;
+    QSize imageSize; // physical pixels, kept even after `image` is freed to PNG
     QByteArray project; // editable annotations (.wsedit), empty if none
     QPoint origin; // physical, virtual desktop (where it was captured or closed)
     QPoint anchor; // physical anchor for pinFitted()
@@ -72,7 +73,12 @@ public:
     int count() const { return static_cast<int>(m_entries.size()); }
     int pinCount() const; // entries that are or were pins on screen (unpinned captures excluded)
     bool empty() const { return m_entries.empty(); }
+    bool remove(quint64 id);
     void clear() { m_entries.clear(); }
+
+    // Entries visible under the current mode (respecting pinsOnly), sorted in exact
+    // recall order (same key and tie-break as nextToRestore).
+    std::vector<const PinHistoryEntry*> ordered() const;
 
     // Records a new entry and returns its assigned id (0 when disabled or empty image/png).
     // Deduplicates by non-empty captureHistoryId (updating the existing entry instead).

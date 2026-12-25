@@ -51,6 +51,7 @@ namespace recording { class ClickStream; }
 namespace ws::captureplugin {
 
 class CaptureCollage;
+class CapturePinHistory;
 class LineHost;
 class OcrBubbleWatch;
 class Protocol;
@@ -127,6 +128,20 @@ private:
     void saveCollage(const QImage& whole, bool ask);
     void pinCollage(const QImage& whole);
     void closeCollage(bool destroy = false);
+    // 历史贴图 overview window (#868, CaptureAppPinHistory.cpp).
+    CapturePinHistory& pinHistoryModel();
+    void showPinHistory();
+    void refreshPinHistoryWindow();
+    void closePinHistory(bool destroy = false);
+    void restorePinHistoryFromPanel(quint64 memoryId, const QString& captureHistoryId);
+    void copyPinHistoryFromPanel(quint64 memoryId, const QString& captureHistoryId);
+    void editPinHistoryFromPanel(quint64 memoryId, const QString& captureHistoryId);
+    void removePinHistoryFromPanel(quint64 memoryId, const QString& captureHistoryId);
+    void clearPinHistoryFromPanel();
+    void openScreenshotHistory();
+    void openRecordingFolder();
+    void openSaveFolder();
+    void openFolderOrNotify(const QString& folder, const QString& label);
     // 截图翻译 (GitHub #191): a pin where the picture was taken, its words
     // translated in place once the translation is back (TranslateOverlay).
     // Reuses `prescanned` lines from Capture's smartPrescan when available (0 ms OCR).
@@ -280,6 +295,9 @@ private:
     std::unique_ptr<WindowFrame> m_collageFrame;
     QPointer<QQuickWindow> m_collageWindow;
     QTimer m_collageKeep; // its layout written down once the user has stopped changing it
+    std::unique_ptr<CapturePinHistory> m_pinHistoryModel;
+    std::unique_ptr<WindowFrame> m_pinHistoryFrame;
+    QPointer<QQuickWindow> m_pinHistoryWindow;
     std::unique_ptr<WindowFrame> m_settingsFrame;
     QPointer<QQuickWindow> m_settingsWindow;
     QPointer<SavedWindowSize> m_settingsSize; // owned by m_settingsWindow (state.ini [SettingsWindow])

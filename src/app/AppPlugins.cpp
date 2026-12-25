@@ -707,7 +707,16 @@ void App::setUpAppTools()
     // taskbar with the row of apps opened most, not where its user has it.
     tools.push_back({u"show_launcher"_s, plugin::Permission::Ui,
         [this](const QString&, const QString&, const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done) {
-            if (arguments.value(u"toggle"_s).toBool()) {
+            if (arguments.value(u"screenshots"_s).toBool()) {
+                const QString keyword = screenshotKeyword();
+                if (keyword.isEmpty()) {
+                    m_messages->showNotification(tr("截图历史暂不可用"),
+                        tr("请启用截图插件，并在“剪贴板”中确认截图历史关键词。"));
+                } else {
+                    m_launcher->setScope(Launcher::All);
+                    showLauncher(keyword + u' ');
+                }
+            } else if (arguments.value(u"toggle"_s).toBool()) {
                 beginTrigger(TriggerSource::Command, ::GetTickCount64());
                 toggleLauncher();
             } else {
