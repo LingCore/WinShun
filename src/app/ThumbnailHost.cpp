@@ -119,9 +119,15 @@ bool Host::startLocked()
             qWarning().noquote() << u"Thumbnail handlers: their process ended %1 times this run; no more thumbnails made by them"_s.arg(kMostStarts);
         return false;
     }
-    const auto failed = [this](const char* step) {
+    const auto failed = [this](const char* step, DWORD err = ::GetLastError()) {
         m_retryStartAt = Clock::now() + kRetryStart;
-        qWarning().noquote() << u"Thumbnail handlers: their process did not start (%1, error %2)"_s.arg(QLatin1StringView(step)).arg(::GetLastError());
+        const bool missing = err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND;
+        qWarning().noquote() << u"Thumbnail handlers: their process did not start (%1, error %2%3)"_s
+                                    .arg(QLatin1StringView(step))
+                                    .arg(err)
+                                    .arg(missing ? u", missing"_s : QString());
+        diagnostics::record(u"thumbnail-host-start-failed"_s,
+            {{u"step"_s, QString::fromLatin1(step)}, {u"error"_s, static_cast<qint64>(err)}, {u"missing"_s, missing}});
         return false;
     };
     static std::atomic<unsigned> counter {0};
@@ -173,14 +179,16 @@ bool Host::startLocked()
         && ::CreateProcessW(program.c_str(), commandLine.data(), nullptr, nullptr, TRUE,
             CREATE_SUSPENDED | CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT | BELOW_NORMAL_PRIORITY_CLASS, nullptr,
             folder.c_str(), &startup.StartupInfo, &info);
+    const DWORD createErr = created ? 0 : ::GetLastError();
     ::DeleteProcThreadAttributeList(list);
     if (!created)
-        return failed("CreateProcessW");
+        return failed(listed ? "CreateProcessW" : "UpdateProcThreadAttribute", createErr);
     const win32::UniqueHandle process(info.hProcess);
     const win32::UniqueHandle thread(info.hThread);
     if (!::AssignProcessToJobObject(connection->job.get(), info.hProcess)) {
+        const DWORD err = ::GetLastError();
         ::TerminateProcess(info.hProcess, 1);
-        return failed("AssignProcessToJobObject");
+        return failed("AssignProcessToJobObject", err);
     }
     ::ResumeThread(info.hThread);
     ++m_starts;

@@ -107,6 +107,37 @@ private slots:
     }
     void cleanupTestCase() { m_extractor.reset(); }
 
+    void missingExtractorReportsFailure()
+    {
+        const std::wstring pdf = write(u"missing-helper.pdf"_s, makePdf({{"Hello"}}));
+        const std::wstring missingExe = QDir::toNativeSeparators(m_dir.filePath(u"WinShunExtract-missing.exe"_s)).toStdWString();
+        DocExtractor broken(1, DocExtractor::Priority::Normal, 0, missingExe);
+        QVERIFY(!broken.lastStartFailure().step);
+
+        const DocExtractor::Opened opened = broken.openPages(pdf, {}, {});
+        QCOMPARE(opened.status, Status::Failed);
+        QVERIFY(opened.retry);
+        QVERIFY(!opened.reader);
+
+        const DocExtractor::StartFailure failure = broken.lastStartFailure();
+        QVERIFY(failure.step != nullptr);
+        QCOMPARE(QString::fromLatin1(failure.step), u"CreateProcessAsUserW"_s);
+        QCOMPARE(failure.error, static_cast<std::uint32_t>(ERROR_FILE_NOT_FOUND));
+        QVERIFY(failure.missing);
+
+        const DocExtractor::Listed listed = broken.listArchive(pdf, std::chrono::seconds(1), {});
+        QCOMPARE(listed.status, Status::Failed);
+        QVERIFY(listed.retry);
+
+        const DocExtractor::Result text = broken.extractFile(pdf, 1 << 20, {});
+        QCOMPARE(text.status, Status::Failed);
+        QVERIFY(text.retry);
+
+        // A healthy extractor keeps lastStartFailure() empty.
+        QVERIFY(m_extractor->openPages(pdf, {}, {}).reader != nullptr);
+        QVERIFY(!m_extractor->lastStartFailure().step);
+    }
+
     void drawsPagesAndPartsOfThem()
     {
         const std::wstring path = write(u"a.pdf"_s, makePdf({{"Contract", "number"}, {"Second page"}, {"Contract again"}}));

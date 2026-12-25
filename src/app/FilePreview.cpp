@@ -459,6 +459,26 @@ struct FilePreview::Loaded {
     bool isDir = false;
 };
 
+// Plain-language, actionable reason when WinShunExtract.exe failed to start
+// (GitHub #866): distinguishes missing/quarantined exe, AV/policy block,
+// missing runtime DLL (STATUS_DLL_NOT_FOUND), and generic startup errors.
+QString extractorStartMessage(const DocExtractor::StartFailure& failure)
+{
+    const auto tr = [](const char* text) { return QCoreApplication::translate("ws::FilePreview", text); };
+    if (failure.missing)
+        return tr("找不到后台读取程序 WinShunExtract.exe（可能被安全软件误删或隔离，或安装包文件不完整）。请先在安全软件隔离区恢复并加入白名单，或重新安装 / 覆盖解压 Win顺");
+    if (failure.error == ERROR_ACCESS_DENIED || failure.error == ERROR_VIRUS_INFECTED
+        || failure.error == ERROR_VIRUS_DELETED || failure.error == ERROR_ACCESS_DISABLED_BY_POLICY)
+        return tr("后台读取程序 WinShunExtract.exe 被系统或安全软件拦截（错误 %1）。请将其加入安全软件白名单后重试").arg(failure.error);
+    if (failure.step && std::string_view(failure.step) == "Ready" && failure.error == 0xC0000135u)
+        return tr("后台读取程序 WinShunExtract.exe 缺少运行组件未能启动（错误 0xC0000135）。请重新安装或覆盖解压 Win顺");
+    if (failure.step && failure.error)
+        return tr("后台读取程序 WinShunExtract.exe 未能启动（%1，错误 %2）。请稍后再试；若仍失败，请到「设置 › 常规 › 诊断日志」导出 WinShun-diagnostics.zip 发给开发者")
+            .arg(QString::fromLatin1(failure.step))
+            .arg(failure.error);
+    return tr("后台读取程序 WinShunExtract.exe 未能启动。请稍后再试；若仍失败，请到「设置 › 常规 › 诊断日志」导出 WinShun-diagnostics.zip 发给开发者");
+}
+
 // Opens a PDF for its pages and draws the one it opens at: `at`, or the first
 // with a word searched for. Returns why it cannot be shown; empty: it can.
 QString FilePreview::openPages(Loaded& loaded, const std::wstring& path, const QStringList& words, int at, qreal width, qreal dpr,
@@ -472,12 +492,19 @@ QString FilePreview::openPages(Loaded& loaded, const std::wstring& path, const Q
         using extractproto::Status;
         if (stale())
             return u"-"_s; // nobody sees it
+        const DocExtractor::StartFailure startFailure = opened.retry ? previewReader().lastStartFailure() : DocExtractor::StartFailure {};
         if (opened.status != Status::Encrypted && opened.status != Status::Broken) { // those two are the file's own doing
             qWarning("WinShun: a PDF could not be opened for its pages (status %d%s)", static_cast<int>(opened.status),
                 opened.retry ? ", the document reader did not start" : "");
-            diagnostics::record(u"pdf-pages-failed"_s, {{u"status"_s, static_cast<int>(opened.status)}, {u"retry"_s, opened.retry}});
+            QJsonObject details {{u"status"_s, static_cast<int>(opened.status)}, {u"retry"_s, opened.retry}};
+            if (startFailure.step) {
+                details[u"start_step"_s] = QString::fromLatin1(startFailure.step);
+                details[u"start_error"_s] = static_cast<qint64>(startFailure.error);
+                details[u"program_missing"_s] = startFailure.missing;
+            }
+            diagnostics::record(u"pdf-pages-failed"_s, std::move(details));
         }
-        return opened.retry ? QCoreApplication::translate("ws::FilePreview", "读取 PDF 的后台程序没能启动，稍后再试；一直这样，请重启 Win顺")
+        return opened.retry ? extractorStartMessage(startFailure)
             : opened.status == Status::Encrypted
             ? QCoreApplication::translate("ws::FilePreview", "加了密码，要用 PDF 阅读器打开并输入密码才能看")
             : opened.status == Status::Failed
@@ -930,8 +957,7 @@ void FilePreview::openArchivePicture(int picture)
             note = tr("这张图片太大（超过 64 MB），解压出来再看");
             break;
         default:
-            // retry and not given up: the reader did not start (it read the list a moment ago)
-            note = read.retry ? tr("这会儿取不出这张图片：读压缩包的后台程序没能启动，稍后再点一次")
+            note = read.retry ? extractorStartMessage(previewReader().lastStartFailure())
                               : tr("没能从压缩包里取出这张图片：压缩包可能改动过或已损坏");
             break;
         }
@@ -1866,8 +1892,8 @@ void FilePreview::load(const Item& item, bool followed)
                         archiveWhy = tr("读不出来：文件已损坏，或是不支持的格式");
                     break;
                 default:
-                    if (!listed.retry)
-                        archiveWhy = tr("没能读出来");
+                    archiveWhy = listed.retry ? extractorStartMessage(previewReader().lastStartFailure())
+                                              : tr("没能读出来");
                     break;
                 }
             } else if (!cloudOnly && !isPdf
@@ -1997,6 +2023,8 @@ void FilePreview::load(const Item& item, bool followed)
                     loaded->kind = Message;
                     loaded->message = read.large
                         ? QCoreApplication::translate("ws::FilePreview", "这份 PDF 太大（超过 64 MB），没有读取里面的文字")
+                        : read.retry
+                        ? extractorStartMessage(previewReader().lastStartFailure())
                         : read.status == extractproto::Status::NoText || read.status == extractproto::Status::Ok
                         ? QCoreApplication::translate("ws::FilePreview", "这份 PDF 里没有可以复制的文字，多半是扫描的图片")
                         : QCoreApplication::translate("ws::FilePreview", "没能读出这份 PDF 里的文字");
@@ -2551,14 +2579,26 @@ QJsonObject FilePreview::diagnosticStatus()
         for (const QJsonObject& item : g_recentFallbacks)
             fallbacks.append(item);
     }
-    return {
+    const QString extractExe = QString::fromStdWString(DocExtractor::programPath());
+    const QFileInfo extractInfo(extractExe);
+    QJsonObject status {
         {u"handlers"_s, handlers},
         {u"registered_previewers"_s, PreviewHost::registeredPreviewers()},
         {u"recent_failures"_s, recent},
         {u"failure_count"_s, count},
         {u"recent_fallbacks"_s, fallbacks},
         {u"fallback_count"_s, fallbackCount},
+        {u"extract_helper_present"_s, extractInfo.exists()},
+        {u"pdfium_present"_s, QFileInfo::exists(extractInfo.dir().filePath(u"pdfium.dll"_s))},
     };
+    if (const DocExtractor::StartFailure failure = previewReader().lastStartFailure(); failure.step) {
+        status[u"extractor_start_failure"_s] = QJsonObject {
+            {u"step"_s, QString::fromLatin1(failure.step)},
+            {u"error"_s, static_cast<qint64>(failure.error)},
+            {u"missing"_s, failure.missing},
+        };
+    }
+    return status;
 }
 
 void FilePreview::clearDiagnosticsNotice()

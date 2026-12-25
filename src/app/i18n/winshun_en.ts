@@ -18705,6 +18705,26 @@ Run it with normal rights to preview this file</translation>
         <translation>Preview</translation>
     </message>
     <message>
+        <source>找不到后台读取程序 WinShunExtract.exe（可能被安全软件误删或隔离，或安装包文件不完整）。请先在安全软件隔离区恢复并加入白名单，或重新安装 / 覆盖解压 Win顺</source>
+        <translation>Could not find the background reader WinShunExtract.exe (it may have been removed or quarantined by antivirus software, or the installation is incomplete). Restore and allow it in your security software, or reinstall / re-extract WinShun</translation>
+    </message>
+    <message>
+        <source>后台读取程序 WinShunExtract.exe 被系统或安全软件拦截（错误 %1）。请将其加入安全软件白名单后重试</source>
+        <translation>The background reader WinShunExtract.exe was blocked by Windows or security software (error %1). Allow it in your security software and try again</translation>
+    </message>
+    <message>
+        <source>后台读取程序 WinShunExtract.exe 缺少运行组件未能启动（错误 0xC0000135）。请重新安装或覆盖解压 Win顺</source>
+        <translation>The background reader WinShunExtract.exe could not start because a required component is missing (error 0xC0000135). Reinstall or re-extract WinShun</translation>
+    </message>
+    <message>
+        <source>后台读取程序 WinShunExtract.exe 未能启动（%1，错误 %2）。请稍后再试；若仍失败，请到「设置 › 常规 › 诊断日志」导出 WinShun-diagnostics.zip 发给开发者</source>
+        <translation>The background reader WinShunExtract.exe did not start (%1, error %2). Try again in a moment; if it keeps failing, export WinShun-diagnostics.zip under Settings › General › Diagnostics and send it to the developer</translation>
+    </message>
+    <message>
+        <source>后台读取程序 WinShunExtract.exe 未能启动。请稍后再试；若仍失败，请到「设置 › 常规 › 诊断日志」导出 WinShun-diagnostics.zip 发给开发者</source>
+        <translation>The background reader WinShunExtract.exe did not start. Try again in a moment; if it keeps failing, export WinShun-diagnostics.zip under Settings › General › Diagnostics and send it to the developer</translation>
+    </message>
+    <message>
         <source>读取 PDF 的后台程序没能启动，稍后再试；一直这样，请重启 Win顺</source>
         <translation>The background program that reads PDFs did not start. Try again in a moment; if it keeps happening, restart WinShun</translation>
     </message>

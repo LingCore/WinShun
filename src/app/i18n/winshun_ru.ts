@@ -18793,6 +18793,26 @@
         <translation>Просмотр</translation>
     </message>
     <message>
+        <source>找不到后台读取程序 WinShunExtract.exe（可能被安全软件误删或隔离，或安装包文件不完整）。请先在安全软件隔离区恢复并加入白名单，或重新安装 / 覆盖解压 Win顺</source>
+        <translation>Не найден фоновый модуль чтения WinShunExtract.exe (возможно, он был удалён или помещён в карантин антивирусом, либо установка неполная). Восстановите его в карантине и добавьте в исключения или переустановите / заново распакуйте WinShun</translation>
+    </message>
+    <message>
+        <source>后台读取程序 WinShunExtract.exe 被系统或安全软件拦截（错误 %1）。请将其加入安全软件白名单后重试</source>
+        <translation>Фоновый модуль чтения WinShunExtract.exe заблокирован системой или антивирусом (ошибка %1). Добавьте его в исключения и повторите попытку</translation>
+    </message>
+    <message>
+        <source>后台读取程序 WinShunExtract.exe 缺少运行组件未能启动（错误 0xC0000135）。请重新安装或覆盖解压 Win顺</source>
+        <translation>Фоновый модуль чтения WinShunExtract.exe не запустился из-за отсутствующего компонента (ошибка 0xC0000135). Переустановите или заново распакуйте WinShun</translation>
+    </message>
+    <message>
+        <source>后台读取程序 WinShunExtract.exe 未能启动（%1，错误 %2）。请稍后再试；若仍失败，请到「设置 › 常规 › 诊断日志」导出 WinShun-diagnostics.zip 发给开发者</source>
+        <translation>Фоновый модуль чтения WinShunExtract.exe не запустился (%1, ошибка %2). Попробуйте позже; если проблема сохраняется, экспортируйте WinShun-diagnostics.zip в «Настройки › Основные › Диагностика» и отправьте разработчику</translation>
+    </message>
+    <message>
+        <source>后台读取程序 WinShunExtract.exe 未能启动。请稍后再试；若仍失败，请到「设置 › 常规 › 诊断日志」导出 WinShun-diagnostics.zip 发给开发者</source>
+        <translation>Фоновый модуль чтения WinShunExtract.exe не запустился. Попробуйте позже; если проблема сохраняется, экспортируйте WinShun-diagnostics.zip в «Настройки › Основные › Диагностика» и отправьте разработчику</translation>
+    </message>
+    <message>
         <source>读取 PDF 的后台程序没能启动，稍后再试；一直这样，请重启 Win顺</source>
         <translation>Фоновая программа, читающая PDF, не запустилась. Попробуйте чуть позже; если это повторяется, перезапустите WinShun</translation>
     </message>
