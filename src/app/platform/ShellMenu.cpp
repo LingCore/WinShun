@@ -322,7 +322,7 @@ void applyLanSend(bool on)
     const auto language = explorerlang::system();
     // Windows may have changed languages since the shortcut was written.
     using explorerlang::Language;
-    for (const auto named : {Language::Chinese, Language::English, Language::Russian}) {
+    for (const auto named : {Language::Chinese, Language::ChineseTraditional, Language::English, Language::Russian}) {
         const std::wstring link = folder + L'\\' + std::wstring(explorerlang::lanSendTitle(named)) + L".lnk";
         const bool wanted = on && named == language;
         const bool there = ::GetFileAttributesW(link.c_str()) != INVALID_FILE_ATTRIBUTES;

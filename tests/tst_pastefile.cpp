@@ -229,10 +229,18 @@ void TestPasteFile::explorerLanguage()
     namespace el = ws::explorerlang;
     using enum el::Language;
     QCOMPARE(el::resolve(0x0804), Chinese);
-    QCOMPARE(el::resolve(0x0404), Chinese);
+    QCOMPARE(el::resolve(0x0404), ChineseTraditional);
+    QCOMPARE(el::resolve(0x0C04), ChineseTraditional);
+    QCOMPARE(el::resolve(0x1404), ChineseTraditional);
     QCOMPARE(el::resolve(0x0419), Russian);
     for (const LANGID id : {0x0409, 0x0809, 0x0411, 0x0407, 0})
         QCOMPARE(el::resolve(id), English);
+    QCOMPARE(q(std::wstring(el::searchHereTitle(ChineseTraditional))), u"用 Win順 搜尋此處"_s);
+    QCOMPARE(q(std::wstring(el::pasteFileTitle(ChineseTraditional))), u"貼上為檔案"_s);
+    QCOMPARE(q(std::wstring(el::commandsTitle(ChineseTraditional))), u"Win順 命令"_s);
+    QCOMPARE(q(std::wstring(el::pinPictureTitle(ChineseTraditional))), u"貼到螢幕（Win順）"_s);
+    QCOMPARE(q(std::wstring(el::hangPictureTitle(ChineseTraditional))), u"掛到晾衣繩（Win順）"_s);
+    QCOMPARE(q(std::wstring(el::lanSendTitle(ChineseTraditional))), u"區域網路傳輸（Win順）"_s);
     QCOMPARE(q(std::wstring(el::searchHereTitle(Russian))), u"Искать здесь в WinShun"_s);
     QCOMPARE(q(std::wstring(el::pasteFileTitle(Russian))), u"Вставить как файл"_s);
     QCOMPARE(q(std::wstring(el::lanSendTitle(Russian))), u"Передать по сети (WinShun)"_s);

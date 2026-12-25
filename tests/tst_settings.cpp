@@ -74,6 +74,23 @@ private slots:
         QCOMPARE(ws::Settings::resolveLanguage(u"unknown"_s), ws::Settings::resolveLanguage(u"system"_s));
     }
 
+    void traditionalChineseLanguagePreference()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.load();
+        settings.language = u"zh_TW"_s;
+        QVERIFY(settings.saveChecked());
+        ws::Settings restored;
+        restored.load();
+        QCOMPARE(restored.language, u"zh_TW"_s);
+        QCOMPARE(ws::Settings::resolveLanguage(restored.language), u"zh_TW"_s);
+        QCOMPARE(ws::Settings::resolveLanguage(u"zh-Hant"_s), u"zh_TW"_s);
+        QCOMPARE(ws::Settings::resolveLanguage(u"zh-tw"_s), u"zh_TW"_s);
+    }
+
     // Held by another program as it is read: not a new install, and what is
     // saved later does not put the defaults over it.
     void heldFileIsNotANewInstall()

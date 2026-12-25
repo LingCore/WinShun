@@ -15,7 +15,7 @@ int main()
 {
     const winshun::Query q = winshun::onceQuery();
     const winshun::Json settings = winshun::onceSettings();
-    const bool chinese = winshun::env("WS_LOCALE") == "zh";
+    const bool chinese = winshun::env("WS_LOCALE").rfind("zh", 0) == 0;
     const std::string extraFile = winshun::trim(settings["extraFile"].toString());
     // Each browser's switch, on unless turned off (GitHub #724).
     const auto on = [&](const char* key) { return !settings[key].isBool() || settings[key].toBool(); };

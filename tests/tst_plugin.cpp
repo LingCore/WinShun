@@ -1386,10 +1386,16 @@ private slots:
     {
         const Text both {u"中"_s, u"en"_s};
         QCOMPARE(both.pick(u"zh"_s), u"中"_s);
+        QCOMPARE(both.pick(u"zh_TW"_s), u"中"_s);
         QCOMPARE(both.pick(u"en"_s), u"en"_s);
         QCOMPARE(both.pick(u"en-US"_s), u"en"_s);
         QCOMPARE((Text {u"中"_s, {}}).pick(u"en"_s), u"中"_s);
         QCOMPARE((Text {{}, u"en"_s}).pick(u"zh"_s), u"en"_s);
+        const Text all = Text::fromObject({{u"zh"_s, u"简体"_s}, {u"zh_TW"_s, u"繁體"_s}, {u"en"_s, u"en"_s}, {u"ru"_s, u"ru"_s}});
+        QCOMPARE(all.pick(u"zh_TW"_s), u"繁體"_s);
+        QCOMPARE(all.pick(u"zh-Hant"_s), u"繁體"_s);
+        QCOMPARE(all.pick(u"zh"_s), u"简体"_s);
+        QCOMPARE(Text::fromObject({{u"zh-Hant"_s, u"正體"_s}}).pick(u"zh_TW"_s), u"正體"_s);
     }
 
     void versionCompare()

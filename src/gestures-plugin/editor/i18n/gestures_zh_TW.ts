@@ -1,0 +1,1076 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="zh_TW" sourcelanguage="zh_CN">
+<context>
+    <name>ActionPicker</name>
+    <message>
+        <source>按下按键…</source>
+        <translation>按下按鍵…</translation>
+    </message>
+    <message>
+        <source>打开文件夹或程序…</source>
+        <translation>開啟資料夾或程式…</translation>
+    </message>
+    <message>
+        <source>打开网址…</source>
+        <translation>開啟網址…</translation>
+    </message>
+    <message>
+        <source>运行命令…</source>
+        <translation>執行命令…</translation>
+    </message>
+    <message>
+        <source>输入文字…</source>
+        <translation>輸入文字…</translation>
+    </message>
+    <message>
+        <source>什么都不做</source>
+        <translation>什麼都不做</translation>
+    </message>
+    <message>
+        <source>点一下下面的框，再按想用的按键，例如 F5、Ctrl+Shift+T。按 Esc 取消</source>
+        <translation>點一下下面的框，再按想用的按鍵，例如 F5、Ctrl+Shift+T。按 Esc 取消</translation>
+    </message>
+    <message>
+        <source>请按下按键…</source>
+        <translation>請按下按鍵…</translation>
+    </message>
+    <message>
+        <source>点这里，再按键</source>
+        <translation>點這裡，再按鍵</translation>
+    </message>
+    <message>
+        <source>这个键不能用，换一个试试</source>
+        <translation>這個鍵不能用，換一個試試</translation>
+    </message>
+    <message>
+        <source>按不出来的组合（例如 Win+D）直接写在这里：</source>
+        <translation>按不出來的組合（例如 Win+D）直接寫在這裡：</translation>
+    </message>
+    <message>
+        <source>确定</source>
+        <translation>確定</translation>
+    </message>
+    <message>
+        <source>常用位置，点一下就选好</source>
+        <translation>常用位置，點一下就選好</translation>
+    </message>
+    <message>
+        <source>其他的写在下面，或者选一个</source>
+        <translation>其他的寫在下面，或者選一個</translation>
+    </message>
+    <message>
+        <source>选文件…</source>
+        <translation>選檔案…</translation>
+    </message>
+    <message>
+        <source>例如 notepad.exe，或完整的位置</source>
+        <translation>例如 notepad.exe，或完整的位置</translation>
+    </message>
+    <message>
+        <source>选择程序或文件</source>
+        <translation>選擇程式或檔案</translation>
+    </message>
+    <message>
+        <source>选文件夹…</source>
+        <translation>選資料夾…</translation>
+    </message>
+    <message>
+        <source>选择文件夹</source>
+        <translation>選擇資料夾</translation>
+    </message>
+    <message>
+        <source>用默认浏览器打开这个网址</source>
+        <translation>用預設瀏覽器開啟這個網址</translation>
+    </message>
+    <message>
+        <source>地址里写 %1 的地方会换成选中的文字，比如在 B 站搜它：</source>
+        <translation>地址裡寫 %1 的地方會換成選中的文字，比如在 B 站搜它：</translation>
+    </message>
+    <message>
+        <source>和在“运行”框（Win+R）里输入一样：程序、脚本或一条命令，可以带参数</source>
+        <translation>和在「執行」框（Win+R）裡輸入一樣：程式、指令碼或一條命令，可以帶引數</translation>
+    </message>
+    <message>
+        <source>例如 ipconfig /all</source>
+        <translation>例如 ipconfig /all</translation>
+    </message>
+    <message>
+        <source>要运行的命令</source>
+        <translation>要執行的命令</translation>
+    </message>
+    <message>
+        <source>不显示窗口</source>
+        <translation>不顯示視窗</translation>
+    </message>
+    <message>
+        <source>以管理员身份运行</source>
+        <translation>以系統管理員身分執行</translation>
+    </message>
+    <message>
+        <source>命令里写 %1 的地方会换成选中的文字，比如 ping %1</source>
+        <translation>命令裡寫 %1 的地方會換成選中的文字，比如 ping %1</translation>
+    </message>
+    <message>
+        <source>这段文字会打到光标所在的地方</source>
+        <translation>這段文字會打到游標所在的地方</translation>
+    </message>
+    <message>
+        <source>要输入的文字</source>
+        <translation>要輸入的文字</translation>
+    </message>
+    <message>
+        <source>提示文字</source>
+        <translation>提示文字</translation>
+    </message>
+    <message>
+        <source>提示里显示的字，不填就显示动作</source>
+        <translation>提示裡顯示的字，不填就顯示動作</translation>
+    </message>
+</context>
+<context>
+    <name>BarRow</name>
+    <message>
+        <source>选一个动作</source>
+        <translation>選一個動作</translation>
+    </message>
+    <message>
+        <source>往前移</source>
+        <translation>往前移</translation>
+    </message>
+    <message>
+        <source>往后移</source>
+        <translation>往後移</translation>
+    </message>
+    <message>
+        <source>删除这个按钮</source>
+        <translation>刪除這個按鈕</translation>
+    </message>
+</context>
+<context>
+    <name>CornersPage</name>
+    <message>
+        <source>左上角：把鼠标推到这个角，停一下</source>
+        <translation>左上角：把滑鼠推到這個角，停一下</translation>
+    </message>
+    <message>
+        <source>上边：在这条边上来回蹭几下</source>
+        <translation>上邊：在這條邊上來回蹭幾下</translation>
+    </message>
+    <message>
+        <source>右上角：把鼠标推到这个角，停一下</source>
+        <translation>右上角：把滑鼠推到這個角，停一下</translation>
+    </message>
+    <message>
+        <source>左边：在这条边上来回蹭几下</source>
+        <translation>左邊：在這條邊上來回蹭幾下</translation>
+    </message>
+    <message>
+        <source>右边：在这条边上来回蹭几下</source>
+        <translation>右邊：在這條邊上來回蹭幾下</translation>
+    </message>
+    <message>
+        <source>左下角：把鼠标推到这个角，停一下</source>
+        <translation>左下角：把滑鼠推到這個角，停一下</translation>
+    </message>
+    <message>
+        <source>下边：在这条边上来回蹭几下</source>
+        <translation>下邊：在這條邊上來回蹭幾下</translation>
+    </message>
+    <message>
+        <source>右下角：把鼠标推到这个角，停一下</source>
+        <translation>右下角：把滑鼠推到這個角，停一下</translation>
+    </message>
+    <message>
+        <source>屏幕的角和边</source>
+        <translation>螢幕的角和邊</translation>
+    </message>
+    <message>
+        <source>把鼠标推到屏幕角落停一下，或在屏幕边上来回蹭几下，就做设好的事。只在屏幕的外边缘有效（两块屏幕相接的地方不算）</source>
+        <translation>把滑鼠推到螢幕角落停一下，或在螢幕邊上來回蹭幾下，就做設好的事。只在螢幕的外邊緣有效（兩塊螢幕相接的地方不算）</translation>
+    </message>
+    <message>
+        <source>未设置</source>
+        <translation>未設定</translation>
+    </message>
+    <message>
+        <source>清除</source>
+        <translation>清除</translation>
+    </message>
+    <message>
+        <source>角落停留多久才触发</source>
+        <translation>角落停留多久才觸發</translation>
+    </message>
+    <message>
+        <source>鼠标推到角落停留满该时间才触发，防止误触（默认 0.15 秒）</source>
+        <translation>滑鼠推到角落停留滿該時間才觸發，防止誤觸（預設 0.15 秒）</translation>
+    </message>
+    <message>
+        <source>%1 秒</source>
+        <translation>%1 秒</translation>
+    </message>
+    <message>
+        <source>缩短停留时间</source>
+        <translation>縮短停留時間</translation>
+    </message>
+    <message>
+        <source>延长停留时间</source>
+        <translation>延長停留時間</translation>
+    </message>
+    <message>
+        <source>贴着屏幕边滚滚轮</source>
+        <translation>貼著螢幕邊滾滾輪</translation>
+    </message>
+    <message>
+        <source>把鼠标推到屏幕边上顶住，再滚滚轮：滚一格做一次，比如左边调音量、右边调亮度。顶住的时候那条边上会亮起一小段，表示这里的滚轮归手势；离开边缘，滚轮照常滚页面</source>
+        <translation>把滑鼠推到螢幕邊上頂住，再滾滾輪：滾一格做一次，比如左邊調音量、右邊調亮度。頂住的時候那條邊上會亮起一小段，表示這裡的滾輪歸手勢；離開邊緣，滾輪照常滾頁面</translation>
+    </message>
+    <message>
+        <source>左边 · 向上滚</source>
+        <translation>左邊 · 向上滾</translation>
+    </message>
+    <message>
+        <source>左边 · 向下滚</source>
+        <translation>左邊 · 向下滾</translation>
+    </message>
+    <message>
+        <source>右边 · 向上滚</source>
+        <translation>右邊 · 向上滾</translation>
+    </message>
+    <message>
+        <source>右边 · 向下滚</source>
+        <translation>右邊 · 向下滾</translation>
+    </message>
+    <message>
+        <source>上边 · 向上滚</source>
+        <translation>上邊 · 向上滾</translation>
+    </message>
+    <message>
+        <source>上边 · 向下滚</source>
+        <translation>上邊 · 向下滾</translation>
+    </message>
+    <message>
+        <source>下边 · 向上滚</source>
+        <translation>下邊 · 向上滾</translation>
+    </message>
+    <message>
+        <source>下边 · 向下滚</source>
+        <translation>下邊 · 向下滾</translation>
+    </message>
+</context>
+<context>
+    <name>GeneralPage</name>
+    <message>
+        <source>手势</source>
+        <translation>手勢</translation>
+    </message>
+    <message>
+        <source>触发手势的鼠标按键</source>
+        <translation>觸發手勢的滑鼠按鍵</translation>
+    </message>
+    <message>
+        <source>右键</source>
+        <translation>右鍵</translation>
+    </message>
+    <message>
+        <source>中键</source>
+        <translation>中鍵</translation>
+    </message>
+    <message>
+        <source>侧键（后退）</source>
+        <translation>側鍵（後退）</translation>
+    </message>
+    <message>
+        <source>侧键（前进）</source>
+        <translation>側鍵（前進）</translation>
+    </message>
+    <message>
+        <source>画出轨迹</source>
+        <translation>畫出軌跡</translation>
+    </message>
+    <message>
+        <source>显示文字提示</source>
+        <translation>顯示文字提示</translation>
+    </message>
+    <message>
+        <source>全屏的程序里也用手势</source>
+        <translation>全螢幕的程式裡也用手勢</translation>
+    </message>
+    <message>
+        <source>暂停鼠标手势</source>
+        <translation>暫停滑鼠手勢</translation>
+    </message>
+    <message>
+        <source>亮度调节步长</source>
+        <translation>亮度調節步長</translation>
+    </message>
+    <message>
+        <source>减小亮度步长</source>
+        <translation>減小亮度步長</translation>
+    </message>
+    <message>
+        <source>增大亮度步长</source>
+        <translation>增大亮度步長</translation>
+    </message>
+    <message>
+        <source>暂停后划词工具条也会关闭；在 Win顺 中搜“手势”可切换</source>
+        <translation>暫停後劃詞工具條也會關閉；在 Win順 中搜「手勢」可切換</translation>
+    </message>
+    <message>
+        <source>不用手势的程序</source>
+        <translation>不用手勢的程式</translation>
+    </message>
+    <message>
+        <source>这些程序里不用手势</source>
+        <translation>這些程式裡不用手勢</translation>
+    </message>
+    <message>
+        <source>添加程序</source>
+        <translation>新增程式</translation>
+    </message>
+    <message>
+        <source>还没有</source>
+        <translation>還沒有</translation>
+    </message>
+    <message>
+        <source>排除的程序里，角落和屏幕边照常用</source>
+        <translation>排除的程式裡，角落和螢幕邊照常用</translation>
+    </message>
+    <message>
+        <source>恢复</source>
+        <translation>恢復</translation>
+    </message>
+    <message>
+        <source>恢复默认手势</source>
+        <translation>恢復預設手勢</translation>
+    </message>
+    <message>
+        <source>恢复默认…</source>
+        <translation>恢復預設…</translation>
+    </message>
+    <message>
+        <source>取消</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>恢复默认</source>
+        <translation>恢復預設</translation>
+    </message>
+    <message>
+        <source>按住组合键拖动移动窗口</source>
+        <translation>按住組合鍵拖動移動視窗</translation>
+    </message>
+    <message>
+        <source>按住组合键拖动调整窗口大小</source>
+        <translation>按住組合鍵拖動調整視窗大小</translation>
+    </message>
+    <message>
+        <source>修饰键</source>
+        <translation>修飾鍵</translation>
+    </message>
+    <message>
+        <source>鼠标键</source>
+        <translation>滑鼠鍵</translation>
+    </message>
+    <message>
+        <source>左键</source>
+        <comment>drag button</comment>
+        <translation>左鍵</translation>
+    </message>
+    <message>
+        <source>中键</source>
+        <comment>drag button</comment>
+        <translation>中鍵</translation>
+    </message>
+    <message>
+        <source>右键</source>
+        <comment>drag button</comment>
+        <translation>右鍵</translation>
+    </message>
+    <message>
+        <source>侧键 1</source>
+        <translation>側鍵 1</translation>
+    </message>
+    <message>
+        <source>侧键 2</source>
+        <translation>側鍵 2</translation>
+    </message>
+    <message>
+        <source>与另一项窗口操作相同的按键已禁用</source>
+        <translation>與另一項視窗操作相同的按鍵已禁用</translation>
+    </message>
+    <message>
+        <source>可多选（至少保留一个）</source>
+        <translation>可多選（至少保留一個）</translation>
+    </message>
+    <message>
+        <source>左键仅作为组合手势的第二个按键，不影响正常点击和拖拽</source>
+        <translation>左鍵僅作為組合手勢的第二個按鍵，不影響正常點選和拖拽</translation>
+    </message>
+    <message>
+        <source>绘制手势时显示鼠标轨迹与屏幕边缘标记</source>
+        <translation>繪製手勢時顯示滑鼠軌跡與螢幕邊緣標記</translation>
+    </message>
+    <message>
+        <source>绘制时显示动作提示，以及执行后的“已复制”等小提示</source>
+        <translation>繪製時顯示動作提示，以及執行後的「已複製」等小提示</translation>
+    </message>
+    <message>
+        <source>关闭时，全屏游戏、幻灯片或视频里不触发手势、角落和屏幕边</source>
+        <translation>關閉時，全螢幕遊戲、幻燈片或影片裡不觸發手勢、角落和螢幕邊</translation>
+    </message>
+    <message>
+        <source>当前：%1</source>
+        <translation>目前：%1</translation>
+    </message>
+    <message>
+        <source>按住组合键拖动指针下方的窗口（最大化窗口会先还原），按 Esc 取消；只点一下仍原样放行。与修饰键手势冲突时以此项优先，可在下方排除名单避开特定软件</source>
+        <translation>按住組合鍵拖動指標下方的視窗（最大化視窗會先還原），按 Esc 取消；只點一下仍原樣放行。與修飾鍵手勢衝突時以此項優先，可在下方排除名單避開特定軟體</translation>
+    </message>
+    <message>
+        <source>按窗口九宫格分区缩放，按 Esc 恢复原大小；最大化或固定大小的窗口不动，只点一下仍原样放行</source>
+        <translation>按視窗九宮格分割槽縮放，按 Esc 恢復原大小；最大化或固定大小的視窗不動，只點一下仍原樣放行</translation>
+    </message>
+    <message>
+        <source>每次“亮度加/减”的百分比（1%–25%），滚轮也可微调</source>
+        <translation>每次「亮度加/減」的百分比（1%–25%），滾輪也可微調</translation>
+    </message>
+    <message>
+        <source>排除程序内默认同时停用角落和屏幕边（可由下方开关放行）；也可在目标程序中通过“这个程序里不用手势”动作快速加入</source>
+        <translation>排除程式內預設同時停用角落和螢幕邊（可由下方開關放行）；也可在目標程式中透過「這個程式裡不用手勢」動作快速加入</translation>
+    </message>
+    <message>
+        <source>例如在 Photoshop 中把右键留给软件本身，贴着屏幕边滚轮调音量仍照常生效</source>
+        <translation>例如在 Photoshop 中把右鍵留給軟體本身，貼著螢幕邊滾輪調音量仍照常生效</translation>
+    </message>
+    <message>
+        <source>将清除所有自定义手势、角落、屏幕边和滚轮规则，确定吗？</source>
+        <translation>將清除所有自定義手勢、角落、螢幕邊和滾輪規則，確定嗎？</translation>
+    </message>
+</context>
+<context>
+    <name>GestureList</name>
+    <message>
+        <source>仅使用划词工具条</source>
+        <translation>僅使用劃詞工具條</translation>
+    </message>
+    <message>
+        <source>划词工具条</source>
+        <translation>劃詞工具條</translation>
+    </message>
+    <message>
+        <source>选中文字后弹出工具条</source>
+        <translation>選中文字後彈出工具條</translation>
+    </message>
+    <message>
+        <source>拖选或双击文字后弹出快捷操作条（含浏览器），点击别处或按任意键收起</source>
+        <translation>拖選或雙擊文字後彈出快捷操作條（含瀏覽器），點選別處或按任意鍵收起</translation>
+    </message>
+    <message>
+        <source>停用画手势、角落、屏幕边、滚轮和快捷键，原规则保留</source>
+        <translation>停用畫手勢、角落、螢幕邊、滾輪和快捷鍵，原規則保留</translation>
+    </message>
+    <message>
+        <source>添加按钮</source>
+        <translation>新增按鈕</translation>
+    </message>
+    <message>
+        <source>画一个新手势</source>
+        <translation>畫一個新手勢</translation>
+    </message>
+    <message>
+        <source>选中文字时的手势</source>
+        <translation>選中文字時的手勢</translation>
+    </message>
+    <message>
+        <source>这个分组里的手势</source>
+        <translation>這個分組裡的手勢</translation>
+    </message>
+    <message>
+        <source>这个程序里的手势</source>
+        <translation>這個程式裡的手勢</translation>
+    </message>
+    <message>
+        <source>画出的手势</source>
+        <translation>畫出的手勢</translation>
+    </message>
+    <message>
+        <source>先选中一段文字，再按住手势键画：只在有选中文字时生效，没选中时还是上一页的手势。浏览器、VS Code、微信里画的时候看不到选中的字：上一页也设了的手势按上一页的做，只在这一页设的松手后照样生效</source>
+        <translation>先選中一段文字，再按住手勢鍵畫：只在有選中文字時生效，沒選中時還是上一頁的手勢。瀏覽器、VS Code、微信裡畫的時候看不到選中的字：上一頁也設了的手勢按上一頁的做，只在這一頁設的鬆手後照樣生效</translation>
+    </message>
+    <message>
+        <source>这些手势在分组里的所有程序中生效，并优先于全局手势；单个程序里设了同一个手势时会覆盖分组；设成“什么都不做”可以在分组里关掉某个手势</source>
+        <translation>這些手勢在分組裡的所有程式中生效，並優先於全域手勢；單個程式裡設了同一個手勢時會覆蓋分組；設成「什麼都不做」可以在分組裡關掉某個手勢</translation>
+    </message>
+    <message>
+        <source>这些手势只在这个程序里生效，并且优先于分组和其它页上的同一个手势；设成“什么都不做”可以在这个程序里关掉某个手势</source>
+        <translation>這些手勢只在這個程式裡生效，並且優先於分組和其它頁上的同一個手勢；設成「什麼都不做」可以在這個程式裡關掉某個手勢</translation>
+    </message>
+    <message>
+        <source>还没有手势：在上面的框里画一个</source>
+        <translation>還沒有手勢：在上面的框裡畫一個</translation>
+    </message>
+    <message>
+        <source>选中文字后按快捷键</source>
+        <translation>選中文字後按快捷鍵</translation>
+    </message>
+    <message>
+        <source>先选中一段文字，再按快捷键。浏览器、VS Code、微信这些程序里也能用：Win顺 替你按一下 Ctrl+C 读出选中的字，读完把剪贴板原样放回去，Win顺 的剪贴板历史里不会多一条</source>
+        <translation>先選中一段文字，再按快捷鍵。瀏覽器、VS Code、微信這些程式裡也能用：Win順 替你按一下 Ctrl+C 讀出選中的字，讀完把剪貼簿原樣放回去，Win順 的剪貼簿歷史裡不會多一條</translation>
+    </message>
+    <message>
+        <source>点这里，再按快捷键</source>
+        <translation>點這裡，再按快捷鍵</translation>
+    </message>
+    <message>
+        <source>再加一个快捷键</source>
+        <translation>再加一個快捷鍵</translation>
+    </message>
+    <message>
+        <source>加一个快捷键，选中文字后按它就翻译；动作可以再改</source>
+        <translation>加一個快捷鍵，選中文字後按它就翻譯；動作可以再改</translation>
+    </message>
+    <message>
+        <source>按住手势键滚滚轮</source>
+        <translation>按住手勢鍵滾滾輪</translation>
+    </message>
+    <message>
+        <source>向上滚</source>
+        <translation>向上滾</translation>
+    </message>
+    <message>
+        <source>没设置：沿用通用设置</source>
+        <translation>沒設定：沿用通用設定</translation>
+    </message>
+    <message>
+        <source>没设置：沿用分组或通用设置</source>
+        <translation>沒設定：沿用分組或通用設定</translation>
+    </message>
+    <message>
+        <source>滚轮向上滚一格做一次</source>
+        <translation>滾輪向上滾一格做一次</translation>
+    </message>
+    <message>
+        <source>向下滚</source>
+        <translation>向下滾</translation>
+    </message>
+    <message>
+        <source>滚轮向下滚一格做一次</source>
+        <translation>滾輪向下滾一格做一次</translation>
+    </message>
+    <message>
+        <source>按住修饰键和手势键滚一格做一次</source>
+        <translation>按住修飾鍵和手勢鍵滾一格做一次</translation>
+    </message>
+    <message>
+        <source>修饰键组合</source>
+        <translation>修飾鍵組合</translation>
+    </message>
+    <message>
+        <source>添加</source>
+        <translation>新增</translation>
+    </message>
+</context>
+<context>
+    <name>GesturePad</name>
+    <message>
+        <source>Win 键留给系统用，请换成 Ctrl、Alt 或 Shift</source>
+        <translation>Win 鍵留給系統用，請換成 Ctrl、Alt 或 Shift</translation>
+    </message>
+    <message>
+        <source>左键只能作为组合手势的第二个按键，请先按住右键、中键或侧键</source>
+        <translation>左鍵只能作為組合手勢的第二個按鍵，請先按住右鍵、中鍵或側鍵</translation>
+    </message>
+    <message>
+        <source>最多 6 段，画简单一点</source>
+        <translation>最多 6 段，畫簡單一點</translation>
+    </message>
+    <message>
+        <source>没读出方向：请画长一点，或按住后再点另一个鼠标键</source>
+        <translation>沒讀出方向：請畫長一點，或按住後再點另一個滑鼠鍵</translation>
+    </message>
+    <message>
+        <source>录制按键范围：</source>
+        <translation>錄製按鍵範圍：</translation>
+    </message>
+    <message>
+        <source>按所按按键</source>
+        <translation>按所按按鍵</translation>
+    </message>
+    <message>
+        <source>任意启用按键</source>
+        <translation>任意啟用按鍵</translation>
+    </message>
+    <message>
+        <source>按住手势键画一下，松开选动作：横、竖、斜线 ↗ ↘、画圈 ↻ 都行</source>
+        <translation>按住手勢鍵畫一下，鬆開選動作：橫、豎、斜線 ↗ ↘、畫圈 ↻ 都行</translation>
+    </message>
+    <message>
+        <source>再点另一个鼠标键，或按住 Ctrl、Alt、Shift 画，是另一个手势</source>
+        <translation>再點另一個滑鼠鍵，或按住 Ctrl、Alt、Shift 畫，是另一個手勢</translation>
+    </message>
+    <message>
+        <source>已记录组合键，松开后选它要做的事</source>
+        <translation>已記錄組合鍵，鬆開後選它要做的事</translation>
+    </message>
+    <message>
+        <source>松开选动作，或再点另一个鼠标键组合</source>
+        <translation>鬆開選動作，或再點另一個滑鼠鍵組合</translation>
+    </message>
+    <message>
+        <source>拖动画出方向，或直接点另一个鼠标键组合</source>
+        <translation>拖動畫出方向，或直接點另一個滑鼠鍵組合</translation>
+    </message>
+</context>
+<context>
+    <name>GesturesEditor</name>
+    <message>
+        <source>用选中的文字</source>
+        <translation>用選中的文字</translation>
+    </message>
+    <message>
+        <source>会先倒数 5 秒，可取消</source>
+        <translation>會先倒數 5 秒，可取消</translation>
+    </message>
+    <message>
+        <source>任何位置</source>
+        <translation>任何位置</translation>
+    </message>
+    <message>
+        <source>从%1开始画</source>
+        <translation>從%1開始畫</translation>
+    </message>
+    <message>
+        <source>任意按键</source>
+        <translation>任意按鍵</translation>
+    </message>
+    <message>
+        <source>仅%1</source>
+        <translation>僅%1</translation>
+    </message>
+    <message>
+        <source>所有文件</source>
+        <translation>所有檔案</translation>
+    </message>
+    <message>
+        <source>向上滚</source>
+        <translation>向上滾</translation>
+    </message>
+    <message>
+        <source>向下滚</source>
+        <translation>向下滾</translation>
+    </message>
+    <message>
+        <source>这个键不能用：同时按住 Ctrl、Alt 或 Win，或者用 F1–F24</source>
+        <translation>這個鍵不能用：同時按住 Ctrl、Alt 或 Win，或者用 F1–F24</translation>
+    </message>
+    <message>
+        <source>%1 已经设过了</source>
+        <translation>%1 已經設過了</translation>
+    </message>
+    <message>
+        <source>顺时针画圈</source>
+        <translation>順時針畫圈</translation>
+    </message>
+    <message>
+        <source>逆时针画圈</source>
+        <translation>逆時針畫圈</translation>
+    </message>
+    <message>
+        <source>向左</source>
+        <translation>向左</translation>
+    </message>
+    <message>
+        <source>向右</source>
+        <translation>向右</translation>
+    </message>
+    <message>
+        <source>向上</source>
+        <translation>向上</translation>
+    </message>
+    <message>
+        <source>向下</source>
+        <translation>向下</translation>
+    </message>
+    <message>
+        <source>向右上</source>
+        <translation>向右上</translation>
+    </message>
+    <message>
+        <source>向右下</source>
+        <translation>向右下</translation>
+    </message>
+    <message>
+        <source>向左下</source>
+        <translation>向左下</translation>
+    </message>
+    <message>
+        <source>向左上</source>
+        <translation>向左上</translation>
+    </message>
+    <message>
+        <source>，再</source>
+        <translation>，再</translation>
+    </message>
+    <message>
+        <source>按住 %1 和手势键，再点%2</source>
+        <translation>按住 %1 和手勢鍵，再點%2</translation>
+    </message>
+    <message>
+        <source>按住 %1 和%2，再点%3</source>
+        <translation>按住 %1 和%2，再點%3</translation>
+    </message>
+    <message>
+        <source>按住%1，再点%2</source>
+        <translation>按住%1，再點%2</translation>
+    </message>
+    <message>
+        <source>按住手势键，再点%1</source>
+        <translation>按住手勢鍵，再點%1</translation>
+    </message>
+    <message>
+        <source>%1，再点%2</source>
+        <translation>%1，再點%2</translation>
+    </message>
+    <message>
+        <source>按住 %1，%2</source>
+        <translation>按住 %1，%2</translation>
+    </message>
+    <message>
+        <source>按住 %1 和%2，%3</source>
+        <translation>按住 %1 和%2，%3</translation>
+    </message>
+    <message>
+        <source>按住%1，%2</source>
+        <translation>按住%1，%2</translation>
+    </message>
+    <message>
+        <source>%1（未启用）</source>
+        <translation>%1（未啟用）</translation>
+    </message>
+    <message>
+        <source>把复制的图钉在屏幕上</source>
+        <translation>把複製的圖釘在螢幕上</translation>
+    </message>
+    <message>
+        <source>框一下就复制文字</source>
+        <translation>框一下就複製文字</translation>
+    </message>
+    <message>
+        <source>在起笔的地方</source>
+        <translation>在起筆的地方</translation>
+    </message>
+    <message>
+        <source>不用选中文字</source>
+        <translation>不用選中文字</translation>
+    </message>
+    <message>
+        <source>不显示窗口，管理员身份</source>
+        <translation>不顯示視窗，系統管理員身份</translation>
+    </message>
+    <message>
+        <source>不显示窗口</source>
+        <translation>不顯示視窗</translation>
+    </message>
+    <message>
+        <source>管理员身份</source>
+        <translation>系統管理員身份</translation>
+    </message>
+</context>
+<context>
+    <name>GesturesWindow</name>
+    <message>
+        <source>手势</source>
+        <translation>手勢</translation>
+    </message>
+    <message>
+        <source>选中文字时</source>
+        <translation>選中文字時</translation>
+    </message>
+    <message>
+        <source>角落和屏幕边</source>
+        <translation>角落和螢幕邊</translation>
+    </message>
+    <message>
+        <source>程序</source>
+        <translation>程式</translation>
+    </message>
+    <message>
+        <source>常规</source>
+        <translation>常規</translation>
+    </message>
+    <message>
+        <source>鼠标手势</source>
+        <translation>滑鼠手勢</translation>
+    </message>
+    <message>
+        <source>鼠标手势设置分类</source>
+        <translation>滑鼠手勢設定分類</translation>
+    </message>
+    <message>
+        <source>手势已暂停，在“常规”里恢复</source>
+        <translation>手勢已暫停，在「常規」裡恢復</translation>
+    </message>
+    <message>
+        <source>“仅使用划词工具条”开着，这一页不起作用</source>
+        <translation>「僅使用劃詞工具條」開著，這一頁不起作用</translation>
+    </message>
+    <message>
+        <source>修改会自动保存，立刻生效</source>
+        <translation>修改會自動儲存，立刻生效</translation>
+    </message>
+</context>
+<context>
+    <name>HotkeyRecorder</name>
+    <message>
+        <source>请按下组合键…</source>
+        <translation>請按下組合鍵…</translation>
+    </message>
+    <message>
+        <source>点击设置快捷键</source>
+        <translation>點選設定快捷鍵</translation>
+    </message>
+    <message>
+        <source>这个键不能用，换一个试试</source>
+        <translation>這個鍵不能用，換一個試試</translation>
+    </message>
+    <message>
+        <source>请同时按住 Ctrl、Alt 或 Win</source>
+        <translation>請同時按住 Ctrl、Alt 或 Win</translation>
+    </message>
+    <message>
+        <source>正在录制快捷键</source>
+        <translation>正在錄製快捷鍵</translation>
+    </message>
+    <message>
+        <source>录制快捷键</source>
+        <translation>錄製快捷鍵</translation>
+    </message>
+    <message>
+        <source>这个快捷键与其他操作冲突</source>
+        <translation>這個快捷鍵與其他操作衝突</translation>
+    </message>
+</context>
+<context>
+    <name>InputBox</name>
+    <message>
+        <source>清空</source>
+        <translation>清空</translation>
+    </message>
+</context>
+<context>
+    <name>ProgramPicker</name>
+    <message>
+        <source>现在打开着的程序</source>
+        <translation>現在開啟著的程式</translation>
+    </message>
+    <message>
+        <source>没有别的程序开着窗口</source>
+        <translation>沒有別的程式開著視窗</translation>
+    </message>
+    <message>
+        <source>或者写程序名，例如 photoshop.exe</source>
+        <translation>或者寫程式名，例如 photoshop.exe</translation>
+    </message>
+    <message>
+        <source>选择程序</source>
+        <translation>選擇程式</translation>
+    </message>
+</context>
+<context>
+    <name>ProgramsPage</name>
+    <message>
+        <source>程序分组</source>
+        <translation>程式分組</translation>
+    </message>
+    <message>
+        <source>%1 个程序 · %2 个手势</source>
+        <translation>%1 個程式 · %2 個手勢</translation>
+    </message>
+    <message>
+        <source>还没有程序 · %1 个手势</source>
+        <translation>還沒有程式 · %1 個手勢</translation>
+    </message>
+    <message>
+        <source>删除这个分组</source>
+        <translation>刪除這個分組</translation>
+    </message>
+    <message>
+        <source>还没有分组</source>
+        <translation>還沒有分組</translation>
+    </message>
+    <message>
+        <source>新建分组</source>
+        <translation>新建分組</translation>
+    </message>
+    <message>
+        <source>分组名，如 浏览器</source>
+        <translation>分組名，如 瀏覽器</translation>
+    </message>
+    <message>
+        <source>确定新建分组</source>
+        <translation>確定新建分組</translation>
+    </message>
+    <message>
+        <source>单个程序</source>
+        <translation>單個程式</translation>
+    </message>
+    <message>
+        <source>%1 个手势</source>
+        <translation>%1 個手勢</translation>
+    </message>
+    <message>
+        <source>还没有手势</source>
+        <translation>還沒有手勢</translation>
+    </message>
+    <message>
+        <source>不再给这个程序单独设手势</source>
+        <translation>不再給這個程式單獨設手勢</translation>
+    </message>
+    <message>
+        <source>共用下方手势，单个程序里设的同名手势优先</source>
+        <translation>共用下方手勢，單個程式裡設的同名手勢優先</translation>
+    </message>
+    <message>
+        <source>下方同名手势会覆盖分组；设成“什么都不做”可单独关掉</source>
+        <translation>下方同名手勢會覆蓋分組；設成「什麼都不做」可單獨關掉</translation>
+    </message>
+    <message>
+        <source>还没有程序</source>
+        <translation>還沒有程式</translation>
+    </message>
+    <message>
+        <source>添加程序</source>
+        <translation>新增程式</translation>
+    </message>
+    <message>
+        <source>分组设置</source>
+        <translation>分組設定</translation>
+    </message>
+    <message>
+        <source>分组名称</source>
+        <translation>分組名稱</translation>
+    </message>
+    <message>
+        <source>分组里的程序</source>
+        <translation>分組裡的程式</translation>
+    </message>
+    <message>
+        <source>还没有程序，点右上角添加</source>
+        <translation>還沒有程式，點右上角新增</translation>
+    </message>
+    <message>
+        <source>所属分组</source>
+        <translation>所屬分組</translation>
+    </message>
+    <message>
+        <source>同时使用以下分组的手势</source>
+        <translation>同時使用以下分組的手勢</translation>
+    </message>
+    <message>
+        <source>程序或分组里的手势</source>
+        <translation>程式或分組裡的手勢</translation>
+    </message>
+    <message>
+        <source>可以给同类程序新建分组统一设置手势，也可以给单个程序单独设置。先在左边新建分组或添加程序</source>
+        <translation>可以給同類程式新建分組統一設定手勢，也可以給單個程式單獨設定。先在左邊新建分組或新增程式</translation>
+    </message>
+</context>
+<context>
+    <name>RuleRow</name>
+    <message>
+        <source>选中文字时</source>
+        <translation>選中文字時</translation>
+    </message>
+    <message>
+        <source>选一个动作…</source>
+        <translation>選一個動作…</translation>
+    </message>
+    <message>
+        <source>什么都不做</source>
+        <translation>什麼都不做</translation>
+    </message>
+    <message>
+        <source>删除这个手势</source>
+        <translation>刪除這個手勢</translation>
+    </message>
+</context>
+<context>
+    <name>ScopeTabs</name>
+    <message>
+        <source>全部</source>
+        <translation>全部</translation>
+    </message>
+    <message>
+        <source>文件</source>
+        <translation>檔案</translation>
+    </message>
+    <message>
+        <source>内容</source>
+        <translation>內容</translation>
+    </message>
+</context>
+<context>
+    <name>SettingRow</name>
+    <message>
+        <source>打开后可以设置：%1</source>
+        <translation>開啟後可以設定：%1</translation>
+    </message>
+    <message>
+        <source>、</source>
+        <translation>、</translation>
+    </message>
+</context>
+<context>
+    <name>SettingsSection</name>
+    <message>
+        <source>在“%1”中查看</source>
+        <translation>在「%1」中檢視</translation>
+    </message>
+</context>
+<context>
+    <name>ShortcutRow</name>
+    <message>
+        <source>别的程序占用了这个快捷键，换一个试试</source>
+        <translation>別的程式佔用了這個快捷鍵，換一個試試</translation>
+    </message>
+    <message>
+        <source>什么都不做</source>
+        <translation>什麼都不做</translation>
+    </message>
+    <message>
+        <source>删除这个快捷键</source>
+        <translation>刪除這個快捷鍵</translation>
+    </message>
+</context>
+<context>
+    <name>SlotRow</name>
+    <message>
+        <source>未设置</source>
+        <translation>未設定</translation>
+    </message>
+    <message>
+        <source>什么都不做</source>
+        <translation>什麼都不做</translation>
+    </message>
+    <message>
+        <source>清除</source>
+        <translation>清除</translation>
+    </message>
+</context>
+<context>
+    <name>ToggleSwitch</name>
+    <message>
+        <source>开</source>
+        <translation>開</translation>
+    </message>
+    <message>
+        <source>关</source>
+        <translation>關</translation>
+    </message>
+    <message>
+        <source>自定义</source>
+        <translation>自定義</translation>
+    </message>
+</context>
+</TS>

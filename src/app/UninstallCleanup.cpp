@@ -298,7 +298,7 @@ int cleanup(bool showResult)
     if (showResult) { // in Win顺's own language, as the button that asked
         Settings settings;
         settings.load();
-        g_chinese = Settings::resolveLanguage(settings.language) == u"zh";
+        g_chinese = Settings::resolveLanguage(settings.language).startsWith(u"zh"_s, Qt::CaseInsensitive);
     }
     const QString appDir = QDir::fromNativeSeparators(QCoreApplication::applicationDirPath());
     const int code = takeBack(appDir);

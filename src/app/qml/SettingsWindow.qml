@@ -20,7 +20,7 @@ Window {
     readonly property real dpr: Screen.devicePixelRatio
 
     readonly property var renderers: ["software", "d3d11"]
-    readonly property var languages: ["system", "zh", "en", "ru"]
+    readonly property var languages: ["system", "zh", "zh_TW", "en", "ru"]
     readonly property var transparencies: ["off", "on"]
     readonly property var dialogBarPlaces: ["auto", "below", "left", "right"]
     // The categories, in the order listed. Each one's place is its index
@@ -4240,10 +4240,10 @@ Window {
 
                 SettingRow {
                     title: qsTr("语言")
-                    keywords: qsTr("中文;英文;简体;language").split(";").concat(["俄文", "俄语", "Russian", "Русский"])
+                    keywords: qsTr("中文;英文;简体;language").split(";").concat(["繁体", "繁體", "正体", "正體", "台湾", "台灣", "俄文", "俄语", "Russian", "Русский"])
 
                     ScopeTabs { // each language in its own words
-                        labels: [qsTr("跟随系统"), "简体中文", "English", "Русский"]
+                        labels: [qsTr("跟随系统"), "简体中文", "繁體中文", "English", "Русский"]
                         current: Math.max(0, window.languages.indexOf(window.editor.language))
                         onActivated: (index) => {
                             if (index !== current)

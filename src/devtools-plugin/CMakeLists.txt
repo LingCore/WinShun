@@ -12,7 +12,7 @@ winshun_window(WinShunDevToolsApp
     LIBRARIES wsdevtools)
 
 qt_add_lupdate(WinShunDevToolsApp LUPDATE_TARGET devtools_lupdate
-    TS_FILES i18n/devtools_en.ts i18n/devtools_ru.ts SOURCES Json.cpp Launcher.cpp)
+    TS_FILES i18n/devtools_en.ts i18n/devtools_ru.ts i18n/devtools_zh_TW.ts SOURCES Json.cpp Launcher.cpp)
 winshun_translations(WinShunDevToolsApp devtools_translation i18n/devtools)
 
 winshun_library_plugin(winshun.devtools PROGRAMS WinShunDevTools WinShunDevToolsApp NEEDS_THIS_VERSION)

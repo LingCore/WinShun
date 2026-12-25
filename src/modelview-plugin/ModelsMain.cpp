@@ -153,7 +153,7 @@ QJsonObject rememberedAppearance(const QString& dataDir)
         if (!look.isEmpty())
             return look;
     }
-    return {{u"locale"_s, ws::uiLanguage::code(QLocale::system().language())}};
+    return {{u"locale"_s, ws::uiLanguage::code(QLocale::system())}};
 }
 
 // A viewer started on its own runs on Win顺's Qt libraries, and an update

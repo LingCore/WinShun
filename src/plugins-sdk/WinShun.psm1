@@ -350,7 +350,7 @@ function Start-WinShunPlugin {
                     trigger = [string]$params.trigger; files = @($params.files | Where-Object { $null -ne $_ }) }
                 if ($null -eq $OnAction) {
                     $text = if ($null -ne $a.item.copy) { [string]$a.item.copy } else { [string]$a.item.title }
-                    $done = if ($plugin.locale -ne 'zh') { 'Copied' } else { '已复制' }
+                    $done = if ($plugin.locale -iin @('zh_TW', 'zh-TW', 'zh_Hant', 'zh-Hant')) { '已複製' } elseif ($plugin.locale -like 'zh*') { '已复制' } else { 'Copied' }
                     $effects = @((New-WinShunEffect -Copy $text), (New-WinShunEffect -Notify $done), (New-WinShunEffect -Hide))
                 } else {
                     try {

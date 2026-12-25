@@ -337,6 +337,8 @@ QString previewLanguage(const QStringList& args)
 {
     if (args.contains(u"--russian"_s))
         return u"ru"_s;
+    if (args.contains(u"--traditional"_s))
+        return u"zh_TW"_s;
     return args.contains(u"--english"_s) ? u"en"_s : u"zh"_s;
 }
 
@@ -564,7 +566,7 @@ int run(const QStringList& args)
     });
     if (valueAfter(args, runtimeMode ? kRuntimeFlag : resultsMode ? kResultsFlag : cardsMode ? kAiCardsFlag : pluginUiMode ? kPluginUiFlag : settingsMode ? kSettingsFlag : kPluginsFlag).isEmpty()) {
         std::fprintf(stderr, "usage: WinShun --preview-plugins <file.png> [--dark] [--scale 1.5] [--dialog | --dialog-allow | --dialog-aside] [--updates] [--log-many] [--page ai] [--elevated] [--open]\n"
-                             "       WinShun --preview-settings <folder> [--english | --russian] [--dark] [--scale 1.5] [--tree] [--edges] [--renderer d3d11] [--builtins] [--open]\n");
+                             "       WinShun --preview-settings <folder> [--english | --russian | --traditional] [--dark] [--scale 1.5] [--tree] [--edges] [--renderer d3d11] [--builtins] [--open]\n");
         return 2;
     }
     g_previous = qInstallMessageHandler(countWarnings);

@@ -3,6 +3,7 @@
 #include "DoubleTapAction.h"
 #include "HeldFile.h"
 #include "TrayAction.h"
+#include "UiLanguage.h"
 #include "UiSize.h"
 #include "WebSearchConfig.h"
 #include "PreviewShortcut.h"
@@ -859,12 +860,14 @@ QString Settings::indexDir() const
 
 QString Settings::resolveLanguage(const QString& language)
 {
-    if (language == u"zh" || language == u"en" || language == u"ru")
-        return language;
+    if (const QString normalized = uiLanguage::normalize(language); !normalized.isEmpty())
+        return normalized;
     // The language Windows itself is shown in (core/ExplorerLanguage.h).
     const auto system = explorerlang::system();
     if (system == explorerlang::Language::Chinese)
         return u"zh"_s;
+    if (system == explorerlang::Language::ChineseTraditional)
+        return u"zh_TW"_s;
     return system == explorerlang::Language::Russian ? u"ru"_s : u"en"_s;
 }
 
@@ -1430,8 +1433,8 @@ void Settings::load()
     theme = readOrDefault(s, u"Appearance/Theme"_s, d.theme).trimmed().toLower();
     if (theme != u"light" && theme != u"dark")
         theme = d.theme;
-    language = readOrDefault(s, u"Appearance/Language"_s, d.language).trimmed().toLower();
-    if (language != u"zh" && language != u"en" && language != u"ru")
+    language = uiLanguage::normalize(readOrDefault(s, u"Appearance/Language"_s, d.language));
+    if (language.isEmpty())
         language = d.language;
     transparency = readOrDefault(s, u"Appearance/Transparency"_s, d.transparency).trimmed().toLower();
     const auto glassPercent = [&s](const QString& key, int fallback) {

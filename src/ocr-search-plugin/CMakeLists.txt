@@ -23,7 +23,7 @@ winshun_window(WinShunOcrSearchApp
     LIBRARIES wsocrsearch)
 
 qt_add_lupdate(WinShunOcrSearchApp LUPDATE_TARGET ocr_search_lupdate
-    TS_FILES i18n/ocr-search_en.ts i18n/ocr-search_ru.ts SOURCES OcrSource.cpp OcrWorker.cpp OcrStore.cpp)
+    TS_FILES i18n/ocr-search_en.ts i18n/ocr-search_ru.ts i18n/ocr-search_zh_TW.ts SOURCES OcrSource.cpp OcrWorker.cpp OcrStore.cpp)
 winshun_translations(WinShunOcrSearchApp ocr_search_translation i18n/ocr-search)
 
 # Content providers (commands[].contentSearch) are not in 0.17.0.

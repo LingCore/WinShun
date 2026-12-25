@@ -215,8 +215,9 @@ extern "C" __declspec(dllexport) int winshunGesturesEditorMain(const wchar_t* ho
         qputenv("WS_LOCALE", locale.toUtf8());
         ws::pluginwindow::applyLook(look);
         ws::uiLanguage::apply(translator, u"gestures"_s, locale);
-        const bool chinese = locale == u"zh";
-        QGuiApplication::setApplicationDisplayName(chinese ? u"Win顺"_s : u"WinShun"_s);
+        const bool chinese = ws::uiLanguage::isChinese(locale);
+        QGuiApplication::setApplicationDisplayName(
+            locale == u"zh_TW" ? u"Win順"_s : chinese ? u"Win顺"_s : u"WinShun"_s);
         editor.setChinese(chinese);
         engine.retranslate();
         if (window && !preview)

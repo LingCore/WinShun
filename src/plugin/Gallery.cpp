@@ -34,15 +34,14 @@ QString localPath(const QString& source)
     return source.startsWith(u"file:"_s, Qt::CaseInsensitive) ? QUrl(source).toLocalFile() : source;
 }
 
-// A string, or {zh, en}.
+// A string, or {zh, zh_TW, en, ru}.
 Text textOf(const QJsonValue& value)
 {
     if (value.isString()) {
         const QString s = value.toString();
-        return Text {s, s, s};
+        return Text {s, s, s, s};
     }
-    const QJsonObject o = value.toObject();
-    return Text {o.value(u"zh"_s).toString(), o.value(u"en"_s).toString(), o.value(u"ru"_s).toString()};
+    return Text::fromObject(value.toObject());
 }
 
 QStringList stringsOf(const QJsonValue& value)

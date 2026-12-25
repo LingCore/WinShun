@@ -3,7 +3,7 @@
 function(winshun_translations target resource catalog)
     set(outputs)
     get_filename_component(name "${catalog}" NAME)
-    foreach(lang IN ITEMS en ru)
+    foreach(lang IN ITEMS en ru zh_TW)
         set(source "${catalog}_${lang}.ts")
         set(qm "${CMAKE_CURRENT_BINARY_DIR}/${name}_${lang}.qm")
         file(RELATIVE_PATH relative "${CMAKE_CURRENT_SOURCE_DIR}" "${qm}")

@@ -1464,7 +1464,8 @@ void CaptureApp::applyAppearance(const QJsonObject& a)
     if (locale != language) {
         language = locale;
         ws::uiLanguage::apply(translator, u"capture"_s, locale);
-        QGuiApplication::setApplicationDisplayName(locale == u"zh" ? u"Win顺"_s : u"WinShun"_s);
+        QGuiApplication::setApplicationDisplayName(
+            locale == u"zh_TW" ? u"Win順"_s : locale == u"zh" ? u"Win顺"_s : u"WinShun"_s);
         m_qml.retranslate();
     }
     for (QQuickWindow* window :

@@ -62,7 +62,7 @@ target_include_directories(WinShunGesturesEditor PRIVATE ${CMAKE_CURRENT_SOURCE_
 # Embedded English and Russian translations, as in the host.
 # cmake --build --preset release --target gestures_lupdate
 qt_add_lupdate(WinShunGesturesEditor LUPDATE_TARGET gestures_lupdate
-    TS_FILES editor/i18n/gestures_en.ts editor/i18n/gestures_ru.ts
+    TS_FILES editor/i18n/gestures_en.ts editor/i18n/gestures_ru.ts editor/i18n/gestures_zh_TW.ts
     OPTIONS -source-language zh_CN -no-obsolete -locations none)
 winshun_translations(WinShunGesturesEditor gestures_translation editor/i18n/gestures)
 

@@ -15,13 +15,27 @@ using namespace Qt::StringLiterals;
 
 namespace ws::plugin {
 
+Text Text::fromObject(const QJsonObject& o)
+{
+    QString zhTw = o.value(u"zh_TW"_s).toString();
+    if (zhTw.isEmpty())
+        zhTw = o.value(u"zh-TW"_s).toString();
+    if (zhTw.isEmpty())
+        zhTw = o.value(u"zh-Hant"_s).toString();
+    return Text {o.value(u"zh"_s).toString(), o.value(u"en"_s).toString(), o.value(u"ru"_s).toString(), std::move(zhTw)};
+}
+
 QString Text::pick(const QString& locale) const
 {
-    if (locale.startsWith(u"ru"_s))
-        return !ru.isEmpty() ? ru : (!en.isEmpty() ? en : zh);
-    if (locale.startsWith(u"en"_s))
-        return !en.isEmpty() ? en : (!zh.isEmpty() ? zh : ru);
-    return !zh.isEmpty() ? zh : (!en.isEmpty() ? en : ru);
+    const QString lower = locale.toLower();
+    if (lower.startsWith(u"ru"_s))
+        return !ru.isEmpty() ? ru : (!en.isEmpty() ? en : (!zh.isEmpty() ? zh : zhTw));
+    if (lower.startsWith(u"en"_s))
+        return !en.isEmpty() ? en : (!zh.isEmpty() ? zh : (!zhTw.isEmpty() ? zhTw : ru));
+    if (lower == u"zh_tw"_s || lower == u"zh-tw"_s || lower == u"zh_hk"_s || lower == u"zh-hk"_s
+        || lower == u"zh_mo"_s || lower == u"zh-mo"_s || lower == u"zh_hant"_s || lower == u"zh-hant"_s)
+        return !zhTw.isEmpty() ? zhTw : (!zh.isEmpty() ? zh : (!en.isEmpty() ? en : ru));
+    return !zh.isEmpty() ? zh : (!zhTw.isEmpty() ? zhTw : (!en.isEmpty() ? en : ru));
 }
 
 namespace {
@@ -126,13 +140,12 @@ std::optional<Text> readText(const QJsonValue& value, const QString& where, Chec
         return std::nullopt;
     if (value.isString()) {
         const QString s = value.toString();
-        return Text {s, s, s};
+        return Text {s, s, s, s};
     }
     if (value.isObject()) {
-        const QJsonObject o = value.toObject();
-        Text text {o.value(u"zh"_s).toString(), o.value(u"en"_s).toString(), o.value(u"ru"_s).toString()};
+        Text text = Text::fromObject(value.toObject());
         if (text.isEmpty()) {
-            check.fail(where + u" 要有 zh、en 或 ru"_s);
+            check.fail(where + u" 要有 zh、zh_TW、en 或 ru"_s);
             return std::nullopt;
         }
         return text;

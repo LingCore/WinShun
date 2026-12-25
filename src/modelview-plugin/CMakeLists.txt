@@ -28,7 +28,7 @@ winshun_window(WinShunModelsApp
     LIBRARIES wsmodelview)
 
 qt_add_lupdate(WinShunModelsApp LUPDATE_TARGET models_lupdate
-    TS_FILES i18n/models_en.ts i18n/models_ru.ts
+    TS_FILES i18n/models_en.ts i18n/models_ru.ts i18n/models_zh_TW.ts
     SOURCES ModelsMain.cpp ModelTool.cpp FbxLoader.cpp ObjLoader.cpp Renderer.cpp qml/ModelWindow.qml
         qml/ModelToolbar.qml)
 winshun_translations(WinShunModelsApp models_translation i18n/models)

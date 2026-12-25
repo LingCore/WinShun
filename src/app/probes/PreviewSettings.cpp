@@ -796,10 +796,11 @@ bool checkSettingsSearch(QQuickWindow* window, QQuickItem* input, QObject* setti
         int page;
         int tab;
     };
-    // Words in the language the window is in (--english, --russian): a word typed in another
+    // Words in the language the window is in (--english, --russian, --traditional): a word typed in another
     // one finds nothing. A probe of Chinese words only is left out in the others (no word).
     const QString language = previewLanguage(args);
     const bool chinese = language == u"zh";
+    const bool traditional = language == u"zh_TW";
     const bool english = language == u"en";
     // The English keywords of 命令行 and 终端 keep the Chinese words, typed by those who read
     // Chinese with the window in English; the Russian ones do not.
@@ -817,6 +818,7 @@ bool checkSettingsSearch(QQuickWindow* window, QQuickItem* input, QObject* setti
     const int syntaxTab = window->property("keysSyntaxTab").toInt();
     const Probe probes[] = {
         {u"Русский"_s, window->property("appearancePage").toInt(), 0},
+        {u"繁體中文"_s, window->property("appearancePage").toInt(), 0},
         {quickPasteProbe, window->property("clipboardPage").toInt(), 1},
         // 快捷键 › 搜索语法 (GitHub #516): by its name, and by what one of its rows does
         {QCoreApplication::translate("SettingsWindow", "搜索语法"), syntaxPage, syntaxTab},
@@ -839,11 +841,11 @@ bool checkSettingsSearch(QQuickWindow* window, QQuickItem* input, QObject* setti
         // Apart from 自动检查更新 since 0.56.0; "自动更新" finds both.
         {QCoreApplication::translate("SettingsWindow", "自动更新插件"), window->property("generalPage").toInt(), 0},
         {u"AI"_s, aiPage, 0},
-        {keepsChinese ? u"命令行"_s : QString(), aiPage, 0},
+        {keepsChinese ? u"命令行"_s : traditional ? u"命令列"_s : QString(), aiPage, 0},
         {u"ws"_s, aiPage, 0}, // the word itself before the WSL folders it starts (Russian: "Команда ws")
         {u"command line"_s, aiPage, 0},
         // A setting titled with the word comes first: 在终端中打开 (GitHub #386), above the AI page's keyword.
-        {keepsChinese ? u"终端"_s : QString(), resultsPage, 2},
+        {keepsChinese ? u"终端"_s : traditional ? u"終端機"_s : QString(), resultsPage, 2},
         {english ? u"terminal"_s : QCoreApplication::translate("SettingsWindow", "在终端中打开"), resultsPage, 2},
         // "Favorites" also matches the opening-menu option; use this page's exact setting title.
         {QCoreApplication::translate("FavoritesSection", "拖文件时按 ` 键或点中键，弹出收藏圆盘"), favoritesPage, 0},
@@ -973,8 +975,8 @@ int runSettings(const QStringList& args)
     SystemTheme::setUiSize(settings.uiSize);
     settings.mcp = true;
     settings.mcpPlugins = true;
-    if (args.contains(u"--russian"_s) || args.contains(u"--english"_s))
-        settings.language = uiLanguage::code(QLocale().language());
+    if (args.contains(u"--russian"_s) || args.contains(u"--english"_s) || args.contains(u"--traditional"_s))
+        settings.language = uiLanguage::code(QLocale());
     settings.taskbarSearchBox = true; // its style row
     settings.pasteFileEnabled = true; // its card's two ways in
     settings.dialogBar = true; // the rows they keep away when off, whatever the defaults

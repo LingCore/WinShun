@@ -187,7 +187,7 @@ QString folderOf(const QString& file)
 
 QString uiLocale()
 {
-    return uiLanguage::code(QLocale().language());
+    return uiLanguage::code(QLocale());
 }
 
 bool isShotHistory(const QString& pluginId, const QString& commandId)

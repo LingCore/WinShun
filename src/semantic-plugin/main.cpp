@@ -382,7 +382,7 @@ private:
         return true;
     }
 
-    bool chinese() const { return m_locale == "zh"; }
+    bool chinese() const { return m_locale.rfind("zh", 0) == 0; }
     std::string zh(const std::string& z, const std::string& e) const { return chinese() ? z : e; }
 
     // ---- settings ----------------------------------------------------------------

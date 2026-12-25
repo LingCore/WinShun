@@ -76,7 +76,7 @@ void choiceOptions(const plugin::Setting& s, const QString& locale, QStringList*
             const QJsonValue title = object.value(u"title"_s);
             QString text;
             if (title.isObject())
-                text = plugin::Text {title.toObject().value(u"zh"_s).toString(), title.toObject().value(u"en"_s).toString()}.pick(locale);
+                text = plugin::Text::fromObject(title.toObject()).pick(locale);
             else
                 text = title.toVariant().toString();
             values->push_back(value);

@@ -1434,7 +1434,7 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
                                                 }},
         backupfiles::computerName());
     connect(m_sync.get(), &SettingsSync::stateChanged, this, [this] { m_backup->setSync(m_sync->state()); });
-    m_updater->setChinese(m_language == u"zh");
+    m_updater->setChinese(uiLanguage::isChinese(m_language));
     connect(m_updater.get(), &Updater::changed, this, [this] {
         // Where the tray's badge is for a newer Win顺, the footer's word is
         // too: the one place seen with the icon off or folded away, or the
@@ -2402,7 +2402,7 @@ void App::applyAppearance()
     uiLanguage::apply(m_translator, u"winshun"_s, language);
     QGuiApplication::setApplicationDisplayName(tr("Win顺"));
     if (m_updater)
-        m_updater->setChinese(language == u"zh");
+        m_updater->setChinese(uiLanguage::isChinese(language));
 
     if (m_pluginHost)
         m_pluginHost->setAppearance(language, isDarkMode() ? u"dark"_s : u"light"_s, pluginLook());

@@ -204,6 +204,7 @@ int runPlugins(const QStringList& args)
     // The plugins' own texts in the asked language too (--real's manifests).
     editor->plugins()->setLocale(args.contains(u"--english"_s) ? u"en"_s
             : args.contains(u"--russian"_s)                    ? u"ru"_s
+            : args.contains(u"--traditional"_s)                ? u"zh_TW"_s
                                                                 : u"zh"_s);
     if (realHost) {
         // The settings as App::applyPlugins tells the host: the INI's.

@@ -101,7 +101,7 @@ target_link_options(WinShunCaptureApp PRIVATE /DELAYLOAD:mfplat.dll /DELAYLOAD:m
 # Embedded English and Russian translations, as in the host.
 # cmake --build --preset release --target update_translations.
 qt_add_lupdate(WinShunCaptureApp LUPDATE_TARGET capture_lupdate
-    TS_FILES i18n/capture_en.ts i18n/capture_ru.ts
+    TS_FILES i18n/capture_en.ts i18n/capture_ru.ts i18n/capture_zh_TW.ts
     SOURCES ${PROJECT_SOURCE_DIR}/src/capture/AnnotationCommands.cpp
             ${PROJECT_SOURCE_DIR}/src/capture/AnnotationFormat.cpp
             ${PROJECT_SOURCE_DIR}/src/capture/AnnotationStyles.cpp
