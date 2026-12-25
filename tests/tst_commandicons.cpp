@@ -632,6 +632,63 @@ Item {
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"^Icons: Windows has no picture for folder.*"_s));
         QCOMPARE(load(provider, FileIconProvider::folderIconUrl(u"\\\\nas\\share\\a.ico,0"_s), 32), defaultFolder);
     }
+
+    // GitHub #862: QCoreApplication::applicationFilePath() and other Qt paths use
+    // forward slashes, which Windows shell APIs reject (falling back to the generic
+    // .exe icon in clipboard history and to Control Panel in Win顺's own places).
+    void forwardSlashPathsUseTheirOwnIcons()
+    {
+        const QString system32
+            = QDir::toNativeSeparators(qEnvironmentVariable("SystemRoot", u"C:\\Windows"_s)) + u"\\System32\\"_s;
+        const QString nativeExe = system32 + u"notepad.exe"_s;
+        const QString slashExe = QDir::fromNativeSeparators(nativeExe);
+        QVERIFY2(QFile::exists(nativeExe), qPrintable(nativeExe));
+        QVERIFY(slashExe.contains(u'/') && !slashExe.contains(u'\\'));
+
+        QTest::failOnWarning(QRegularExpression(u"Icons: Windows has no picture.*"_s));
+        FileIconProvider provider;
+        const QImage expected = FileIconProvider::fileIcon(nativeExe, 32);
+        const QImage genericExe = load(provider, FileIconProvider::pluginIconUrl({}, u"ext:exe"_s, false), 32);
+        const QImage controlPanel
+            = load(provider, FileIconProvider::placeIconUrl(u"shell:::{26EE0668-A00A-44D7-9371-BEB064C98683}"_s), 32);
+        QVERIFY(!expected.isNull() && !genericExe.isNull() && !controlPanel.isNull());
+        QVERIFY(expected != genericExe);
+        QVERIFY(expected != controlPanel);
+
+        // iconUrl normalizes separators (and recognizes forward-slash UNC paths as remote).
+        QCOMPARE(FileIconProvider::iconUrl(slashExe, false), FileIconProvider::iconUrl(nativeExe, false));
+        QCOMPARE(load(provider, FileIconProvider::iconUrl(slashExe, false), 32), expected);
+        QVERIFY(FileIconProvider::iconUrl(u"//nas/share/tool.exe"_s, false).startsWith(u"image://fileicon/ext/"_s));
+
+        // Even a raw "file/" URL encoded with forward slashes (e.g. an existing clipboard entry) resolves cleanly.
+        const QString rawSlashId = u"file/"_s
+            + QString::fromLatin1(slashExe.toUtf8().toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
+        QCOMPARE(provider.image(rawSlashId, QSize(32, 32)), expected);
+
+        // placeIconUrl with a forward-slash executable or module path (Win顺's own places).
+        QCOMPARE(load(provider, FileIconProvider::placeIconUrl(slashExe), 32), expected);
+        const QString imageresNative = system32 + u"imageres.dll,-100"_s;
+        const QString imageresSlash = QDir::fromNativeSeparators(imageresNative);
+        QCOMPARE(load(provider, FileIconProvider::placeIconUrl(imageresSlash), 32),
+            load(provider, FileIconProvider::placeIconUrl(imageresNative), 32));
+
+        // largeImage and thumbnail with forward-slash paths.
+        const QImage largeExpected = FileIconProvider::largeImage(nativeExe, 48, true);
+        QVERIFY(!largeExpected.isNull());
+        QCOMPARE(FileIconProvider::largeImage(slashExe, 48, true), largeExpected);
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QImage picture(96, 64, QImage::Format_RGB32);
+        picture.fill(QColor(30, 140, 220));
+        const QString pngSlash = QDir::fromNativeSeparators(dir.filePath(u"shot.png"_s));
+        QVERIFY(pngSlash.contains(u'/'));
+        QVERIFY(picture.save(pngSlash, "PNG"));
+        const QImage thumbDirect = FileIconProvider::thumbnail(pngSlash, 48, false);
+        QVERIFY(!thumbDirect.isNull());
+        const QImage thumbByUrl = load(provider, FileIconProvider::thumbnailUrl(pngSlash), 48);
+        QVERIFY(!thumbByUrl.isNull());
+    }
 };
 
 QTEST_MAIN(TestCommandIcons)

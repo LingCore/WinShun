@@ -2303,7 +2303,7 @@ void Clipboard::copyFormula(const QString& text, ClipFormula formula, const QByt
             capture.formula = formula;
         }
         capture.source = tr("Win顺");
-        capture.sourcePath = QCoreApplication::applicationFilePath();
+        capture.sourcePath = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
         write.id = m_store->add(capture, now());
         historyChanged();
     }
@@ -2406,7 +2406,7 @@ void Clipboard::storeImage(const QByteArray& png, const QImage& image, const QBy
         capture.width = size.width();
         capture.height = size.height();
         capture.source = screenshot ? tr("Win顺 截图") : tr("Win顺");
-        capture.sourcePath = QCoreApplication::applicationFilePath();
+        capture.sourcePath = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
         capture.screenshot = screenshot;
         capture.project = project;
         write.id = m_store->add(capture, now());

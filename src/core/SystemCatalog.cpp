@@ -1069,7 +1069,7 @@ PlaceList loadPlaces(const std::stop_token& stop)
         std::erase_if(places, [](const PlaceInfo& p) { return p.command == u"winshun:power/sleep"; });
     for (PlaceInfo& p : places) {
         if (p.icon == u"winshun") // Win顺's own pages (GitHub #254): its logo
-            p.icon = QCoreApplication::applicationFilePath();
+            p.icon = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
         if (p.icon.isEmpty())
             p.icon = iconForCommand(p.command);
         p.prepare();

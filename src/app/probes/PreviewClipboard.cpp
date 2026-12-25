@@ -778,6 +778,43 @@ bool checkClipboardInteractions(QQmlEngine* engine, const QDir& output, Clipboar
             QMetaObject::invokeMethod(page, "focusSearch");
             settle(window);
         }
+        // A screenshot recorded by Win顺 itself (GitHub #862): sourcePath uses
+        // native separators so Windows returns WinShun.exe's own icon rather
+        // than falling back to the generic blank .exe icon.
+        {
+            QImage shot(320, 180, QImage::Format_RGB32);
+            shot.fill(QColor(0x22, 0x55, 0x99));
+            const qint64 beforeId = store.clips().empty() ? 0 : store.clips().front().id;
+            clipboard.recordImage(shot, {}, true, u"截图中的文字"_s);
+            qint64 shotId = 0;
+            for (int wait = 0; wait < 80; ++wait) {
+                if (!store.clips().empty() && store.clips().front().id != beforeId) {
+                    shotId = store.clips().front().id;
+                    if (!store.imagePending(shotId))
+                        break;
+                }
+                pump(50);
+            }
+            const Clip* recorded = shotId > 0 ? store.clip(shotId) : nullptr;
+            const QString expectedExe = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
+            check(recorded && recorded->screenshot && recorded->sourcePath == expectedExe && !recorded->sourcePath.contains(u'/'),
+                "a recorded Win顺 screenshot must store native separators in sourcePath");
+            const QVariantMap shotPreview = clipboard.preview(0);
+            check(shotPreview.value(u"sourceIcon"_s).toString().startsWith(u"image://fileicon/file/"_s),
+                "a recorded Win顺 screenshot must ask for WinShun.exe's own icon");
+            QMetaObject::invokeMethod(page, "togglePreview", Q_ARG(QVariant, QVariant(0)));
+            settle(window, 6);
+            check(page->property("previewOpen").toBool()
+                    && saveGrab(window, output.filePath(u"clipboard-screenshot-preview.png"_s)),
+                "the screenshot preview did not render");
+            QMetaObject::invokeMethod(page, "togglePreview", Q_ARG(QVariant, QVariant(0)));
+            if (shotId > 0) {
+                store.remove(std::array {shotId});
+                clipboard.historyChanged();
+            }
+            QMetaObject::invokeMethod(page, "focusSearch");
+            settle(window);
+        }
         // The tab it opens on (GitHub #404): 全部 as before, a group chosen in
         // the settings or in its tab's menu, or the one it was left on.
         {
