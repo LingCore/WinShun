@@ -3993,6 +3993,7 @@ Window {
                             color: Theme.text
                             font.pixelSize: Theme.fontBody
                             font.family: window.editor.uiFontPreview
+                            font.weight: window.editor.uiFontPreviewWeight
                             wrapMode: Text.Wrap
                         }
                         FlatButton {

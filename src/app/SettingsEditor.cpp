@@ -1844,9 +1844,12 @@ QVariantMap SettingsEditor::stepUiSize(int delta)
 QStringList SettingsEditor::uiFonts() const { return uifont::families(); }
 bool SettingsEditor::uiFontAvailable() const { return uifont::available(m_settings.uiFont); }
 QString SettingsEditor::uiFontPreview() const { return uifont::resolvedFamily(m_settings.uiFont); }
+int SettingsEditor::uiFontPreviewWeight() const { return uifont::resolvedWeight(m_settings.uiFont); }
 bool SettingsEditor::fontRestartRequired() const
 {
-    return uiFontPreview().compare(QGuiApplication::font().family(), Qt::CaseInsensitive) != 0;
+    const QFont active = QGuiApplication::font();
+    return uiFontPreview().compare(active.family(), Qt::CaseInsensitive) != 0
+        || uiFontPreviewWeight() != active.weight();
 }
 
 void SettingsEditor::setUiFont(const QString& family)

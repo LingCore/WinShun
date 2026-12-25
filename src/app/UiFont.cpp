@@ -35,8 +35,10 @@ QJsonObject loaded;
 // QFontDatabase::families(): that list has a family under one of its names or
 // the other, or not at all, by the font engine and by what was drawn so far
 // (GitHub #325: "LXGW WenKai", chosen from it, was not in it at the next
-// start, and the default font came back). No vertical ("@") faces, no bitmap
-// fonts (the FreeType engine draws outlines).
+// start, and the default font came back). Includes both TrueType outlines
+// (TRUETYPE_FONTTYPE) and PostScript/CFF OpenType (.otf, reported by GDI as
+// DEVICE_FONTTYPE with NTM_PS_OPENTYPE, GitHub #870). No vertical ("@") faces,
+// no bitmap or legacy stroke fonts (the FreeType engine draws outlines).
 QStringList installed(const QString& face = {})
 {
     LOGFONTW ask {};
@@ -48,10 +50,13 @@ QStringList installed(const QString& face = {})
     const HDC screen = ::GetDC(nullptr);
     ::EnumFontFamiliesExW(
         screen, &ask,
-        [](const LOGFONTW* font, const TEXTMETRICW*, DWORD type, LPARAM out) -> int {
+        [](const LOGFONTW* font, const TEXTMETRICW* metrics, DWORD type, LPARAM out) -> int {
+            const bool outline = (type & TRUETYPE_FONTTYPE)
+                || ((type & DEVICE_FONTTYPE) && metrics
+                    && (reinterpret_cast<const NEWTEXTMETRICW*>(metrics)->ntmFlags & NTM_PS_OPENTYPE));
             const QString name = QString::fromWCharArray(font->lfFaceName);
             auto& names = *reinterpret_cast<QStringList*>(out);
-            if ((type & TRUETYPE_FONTTYPE) && !name.startsWith(u'@') && !names.contains(name))
+            if (outline && !name.startsWith(u'@') && !names.contains(name))
                 names.append(name); // once, not for each of its scripts
             return 1;
         },
@@ -88,7 +93,7 @@ QStringList filesOf(const QString& listed)
         ComPtr<IDWriteFont> font;
         ComPtr<IDWriteFontFace> face;
         ComPtr<IDWriteFontFile> file;
-        UINT32 count = 1; // more than one file: no TrueType font
+        UINT32 count = 1; // more than one file: not a TrueType or OpenType file
         const void* key = nullptr;
         UINT32 keySize = 0;
         ComPtr<IDWriteFontFileLoader> loader;
@@ -295,6 +300,16 @@ QString resolvedFamily(const QString& family)
     initialize();
     const QString listed = listedFamily(family);
     return listed.isEmpty() ? defaultFont->family() : drawnAs(listed).family;
+}
+
+int resolvedWeight(const QString& family)
+{
+    initialize();
+    const QString listed = listedFamily(family);
+    if (listed.isEmpty())
+        return defaultFont->weight();
+    const int weight = drawnAs(listed).weight;
+    return weight > 0 ? weight : defaultFont->weight();
 }
 
 void apply(const QString& family)

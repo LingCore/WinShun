@@ -492,6 +492,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(QStringList uiFonts READ uiFonts CONSTANT FINAL)
     Q_PROPERTY(bool uiFontAvailable READ uiFontAvailable NOTIFY changed FINAL)
     Q_PROPERTY(QString uiFontPreview READ uiFontPreview NOTIFY changed FINAL)
+    Q_PROPERTY(int uiFontPreviewWeight READ uiFontPreviewWeight NOTIFY changed FINAL)
     Q_PROPERTY(bool fontRestartRequired READ fontRestartRequired NOTIFY changed FINAL)
     Q_PROPERTY(QString corners READ corners WRITE setCorners NOTIFY changed FINAL) // round | square
     Q_PROPERTY(QString uiStyle READ uiStyle WRITE setUiStyle NOTIFY changed FINAL) // fluent | brand | tactile | liquid
@@ -938,6 +939,7 @@ public:
     QStringList uiFonts() const;
     bool uiFontAvailable() const;
     QString uiFontPreview() const;
+    int uiFontPreviewWeight() const;
     bool fontRestartRequired() const;
     void setUiFont(const QString& family);
     void setUiSize(const QString& size);
