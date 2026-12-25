@@ -895,6 +895,10 @@ Item {
                     return
                 break
             }
+            // Holding Ctrl+A must not auto-repeat into the second step (adding
+            // pinned and grouped entries) or jump from field text into the list.
+            if (event.isAutoRepeat)
+                break
             if (clipboard.selectAll() === 0)
                 return
             selectionAnchor = -1
@@ -905,6 +909,10 @@ Item {
             // leaves its text selected).
             if (ctrl || shift || (selectedCount === 0 && (input.selectedText.length > 0 || input.cursorPosition < input.text.length)))
                 return
+            // Holding Delete must not cascade past a batch delete or the end of
+            // the search field into remaining entries and overwrite undo.
+            if (event.isAutoRepeat)
+                break
             clipboard.remove(takeTargetRow())
             break
         case Qt.Key_Z:

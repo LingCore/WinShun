@@ -1381,7 +1381,13 @@ bool checkClipboardClear(QQmlEngine* engine, const QDir& output)
     // GitHub #682: Ctrl+A says what it left out, and takes it pressed again.
     clipboard.handleShown(); // the list afresh: no message over the line
     settle(window);
-    const auto press = [&](int code, Qt::KeyboardModifiers modifiers) {
+    const auto press = [&](int code, Qt::KeyboardModifiers modifiers, bool autoRepeat = false) {
+        if (autoRepeat) {
+            QKeyEvent event(QEvent::KeyPress, code, modifiers, {}, true);
+            QCoreApplication::sendEvent(window, &event);
+            settle(window);
+            return;
+        }
         for (const QEvent::Type type : {QEvent::KeyPress, QEvent::KeyRelease}) {
             QKeyEvent event(type, code, modifiers);
             QCoreApplication::sendEvent(window, &event);
@@ -1402,6 +1408,24 @@ bool checkClipboardClear(QQmlEngine* engine, const QDir& output)
         const QRectF at = item->mapRectToItem(footer, QRectF(0, 0, item->width(), item->height()));
         return at.left() >= 0 && at.right() <= footer->width() && at.top() >= 0 && at.bottom() <= footer->height();
     };
+    press(Qt::Key_A, Qt::ControlModifier);
+    check(clipboard.items()->selectedCount() == 3 && clipboard.items()->keptLeft() == 2, "Ctrl+A did not take the three in no group");
+    // Holding Ctrl+A must not auto-repeat into selecting pinned and grouped entries.
+    press(Qt::Key_A, Qt::ControlModifier, true);
+    check(clipboard.items()->selectedCount() == 3 && clipboard.items()->keptLeft() == 2,
+        "held Ctrl+A auto-repeated into selecting pinned and grouped entries");
+    // Holding Delete after removing the selection must not cascade into the
+    // remaining pinned/grouped entries or overwrite the batch undo buffer.
+    press(Qt::Key_Delete, Qt::NoModifier);
+    press(Qt::Key_Delete, Qt::NoModifier, true);
+    check(left() == (QList<qint64> {ClipStore::kPinned, group}),
+        "held Delete auto-repeated into pinned or grouped entries");
+    clipboard.undo();
+    settle(window);
+    check(store.clips().size() == 5 && clipboard.clearable() == 3,
+        "held Delete overwrote the batch undo buffer");
+    clipboard.handleShown();
+    settle(window);
     press(Qt::Key_A, Qt::ControlModifier);
     check(clipboard.items()->selectedCount() == 3 && clipboard.items()->keptLeft() == 2, "Ctrl+A did not take the three in no group");
     QQuickItem* const said = line(footer, u"Ctrl+A"_s);
