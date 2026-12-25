@@ -210,6 +210,13 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.99.27**
+
+- 📂 **收藏文件夹关键字内搜与剪贴板分组/类型分离筛选**（#867）：在主搜索框或“打开/另存为”对话框中输入收藏文件夹关键字加空格（如 `dev login`）即可直接在该目录内搜索，单输关键字仍回车打开；剪贴板顶栏专注分组标签，内容类型筛选（文本/链接/图片/文件）独立至右侧按钮可组合叠加，同时保护 `Ctrl+A` 与长按删除不误删置顶和分组条目并收窄默认预览宽。
+- 🔍 **截图 OCR 模型热切换、一键换回中英文与直开网址**（截图与录屏 1.8.1、语音与麦克风 2.1.1、鼠标手势 2.13.3，#861）：切换或移除 OCR 模型后立即重载并失效贴图缓存，非中英文语言包活跃时高亮提醒并一键换回中英文，识别网址/裸域名按钮自动变为“打开网址”；便携应用支持厂商/分类二级目录扫描并对齐工作目录，语音命令改开系统默认浏览器。
+
+详见 [0.99.27 发布说明](docs/release-notes/v0.99.27.md)。
+
 **0.99.26**
 
 - 🇹🇼 **原生繁體中文（台灣）與 Markdown / 文件夹预览增强**（#872、#843、#848）：主程式、資源管理器右鍵選單與全部官方外掛全面支援繁體中文（台灣）並依系統自動切換；Markdown 预览新增左侧可折叠标题目录大纲与代码块语法高亮，文件夹支持空格/`Alt+P` 直接看目录树，快捷键菜单的“此电脑”直接展开磁盘分区。
@@ -228,14 +235,7 @@ winget install LingCore.WinShun
 
 - 🛠️ **修复 0.99.23 剪贴板列表刷新闪退与上限淘汰错位**：修复剪贴板列表在等长单条替换时触发未配对行移动导致的闪退，以及剪贴板历史达到条数上限后新增记录淘汰旧项时的条目错位，并新增仓库静态检查与单元测试防护。
 
-详见 [0.99.24 发布说明](docs/release-notes/v0.99.24.md)。
-
-**0.99.23**
-
-- 📄 **PDF 预览左侧页缩略图栏与对话框空格预览**（#849、#845）：所有 PDF 默认原生渲染，多页文档在左侧展示虚拟化页缩略图栏并配醒目滚动条（跨预览窗同步记忆）；标准“打开/另存为”对话框的文件列表中选中文件可直接按空格快速预览；🗂️ 搜索面板记住列排序并支持表头三态循环，最佳匹配为近期用户文档增加有上限的新近加权（#841、#842）。
-- ✂️ **贴图编辑悬浮工具栏、百度翻译与性能修复**（截图与录屏 1.6.0、翻译 2.13.0）：贴图编辑画布严格按图片尺寸自适应并配独立悬浮工具栏，双向记住上次标注工具（#850），“贴图快捷键内容”改为“仅历史贴图”（#835），识别文字窗口复制全部/表格后自动关闭（#852）；翻译插件新增百度翻译开放平台；修复数万条剪贴板历史切换分类卡顿与内存飙升（#846）、预览窗复开闪现旧画面（#844）并省去搜索加速临时表（#840）。
-
-详见 [0.99.23 发布说明](docs/release-notes/v0.99.23.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.99.24 发布说明](docs/release-notes/v0.99.24.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -499,6 +499,13 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.99.27**
+
+- 📂 **In-folder favorite keyword search & orthogonal clipboard type filter** (#867): type a favorite folder keyword followed by a space (e.g. `dev login`) in the launcher or Open/Save dialogs to search directly inside that folder; clipboard group tabs stay dedicated to groups while Text/Links/Images/Files move to a composable right-side filter button, with safer `Ctrl+A`/Delete auto-repeat guards and a tighter 420 px default preview.
+- 🔍 **Instant OCR model reload, one-click CN/EN switch & direct URL opening** (Screenshot and recording 1.8.1, Voice & Mic 2.1.1, Mouse gestures 2.13.3, #861): reloads OCR readers and pin caches immediately on model changes, highlights active non-Chinese language packs with one-click Switch to CN/EN, and turns recognized links/bare domains into Open URL; scans deeper portable app subfolders with proper CWD and opens the default browser for voice commands.
+
+See the [0.99.27 release notes](docs/release-notes/v0.99.27.md).
+
 **0.99.26**
 
 - 🇹🇼 **Native Traditional Chinese (zh_TW) & Markdown / folder preview upgrades** (#872, #843, #848): embeds Traditional Chinese (Taiwan) UI across WinShun, all official plugins, and the File Explorer context menu with auto-detection under Follow system; Markdown previews gain a collapsible heading outline sidebar and syntax-highlighted fenced code blocks, folders preview as an interactive directory tree, and This PC in the shortcut folder menu expands into drives.
@@ -517,14 +524,7 @@ See the [0.99.25 release notes](docs/release-notes/v0.99.25.md).
 
 - 🛠️ **Fix 0.99.23 clipboard refresh crash & capacity-eviction misalignment**: fixes a crash on same-length single-slot replacements in the clipboard list and row misalignment when new copies evict the oldest entry at the history limit, with unit tests and a static check guard.
 
-See the [0.99.24 release notes](docs/release-notes/v0.99.24.md).
-
-**0.99.23**
-
-- 📄 **PDF page thumbnails sidebar & Space preview in file dialogs** (#849, #845): every PDF renders natively with a virtualized left page-thumbnail rail and prominent track-click scrollbar synced across preview windows; press `Space` directly in standard Open / Save file dialogs to preview the selected file; 🗂️ the search panel remembers column sorts with 3-state header cycling, and Best Match adds a bounded recency boost for ordinary user files (#841, #842).
-- ✂️ **Floating pin-editing bar, Baidu Translate & major fixes** (Screenshot and recording 1.6.0, Translate 2.13.0): pin editing splits into a picture-fitted canvas and floating toolbar, shares Remember last tool with the editor (#850), switches pin recall to closed-pins-only (#835), and auto-closes the OCR window on Copy all / Copy as table (#852); Translate adds Baidu Translate Open Platform; fixes tens-of-thousands clipboard freeze / memory spike (#846), preview reopen stale-frame flash (#844), and avoids temporary `NameId` table in lazy search accel (#840).
-
-See the [0.99.23 release notes](docs/release-notes/v0.99.23.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.99.24 release notes](docs/release-notes/v0.99.24.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
