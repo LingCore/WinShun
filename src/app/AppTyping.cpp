@@ -905,7 +905,7 @@ void App::folderTyped(HWND root, HWND tab, TypingIn in, std::uint64_t request)
         } else {
             place = filemanager::explorerPlace(tab);
         }
-        const QString folder = QString::fromStdWString(place.value_or({}));
+        const QString folder = QString::fromStdWString(place.value_or(std::wstring()));
         const bool known = place.has_value(); // with no folder: This PC and the like, the whole PC is searched (#82, #329)
         const qint64 elapsedMs = clock.elapsed();
         if (recordArkeSkip) {

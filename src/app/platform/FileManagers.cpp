@@ -1538,7 +1538,7 @@ std::optional<QByteArray> opusPathsAnswer()
 // The tabs of Directory Opus's windows; none while it has no window open.
 QList<pathtext::OpusTab> opusTabs(bool existingOnly = true)
 {
-    QList<pathtext::OpusTab> tabs = pathtext::opusTabs(opusPathsAnswer().value_or({}));
+    QList<pathtext::OpusTab> tabs = pathtext::opusTabs(opusPathsAnswer().value_or(QByteArray()));
     if (existingOnly)
         tabs.removeIf([](const pathtext::OpusTab& tab) { return !isFolder(tab.path.toStdWString()); }); // archives
     return tabs;
@@ -2373,7 +2373,7 @@ std::optional<std::wstring> opusPlace(HWND view)
 
 std::wstring opusFolder(HWND view)
 {
-    return opusPlace(view).value_or({});
+    return opusPlace(view).value_or(std::wstring());
 }
 
 std::optional<QList<pathtext::OpusItem>> opusSelection(HWND view)
