@@ -3729,12 +3729,12 @@
         <translation>открыть папку</translation>
     </message>
     <message>
-        <source>支持拖入文件、文件夹和浏览器链接。</source>
-        <translation>Перетащите сюда файлы, папки или ссылки из браузера.</translation>
+        <source>支持拖入文件、文件夹和浏览器链接；点“编辑”可为任意收藏设关键词，输入关键词回车即开。</source>
+        <translation>Перетащите сюда файлы, папки или ссылки из браузера; нажмите «Изменить», чтобы задать ключевое слово для быстрого открытия.</translation>
     </message>
     <message>
-        <source>支持拖入文件和文件夹；管理员模式下请用“添加网址”粘贴链接。</source>
-        <translation>Перетащите сюда файлы или папки; в режиме администратора добавляйте ссылки через «Добавить веб-адрес».</translation>
+        <source>支持拖入文件和文件夹；管理员模式下请用“添加网址”粘贴链接。点“编辑”可为任意收藏设关键词，输入关键词回车即开。</source>
+        <translation>Перетащите сюда файлы или папки; в режиме администратора добавляйте ссылки через «Добавить веб-адрес». Нажмите «Изменить», чтобы задать ключевое слово для быстрого открытия.</translation>
     </message>
     <message>
         <source>文件夹收藏每 8 个一页（现有 %1 个），按 Tab 翻页</source>
@@ -3893,8 +3893,8 @@
         <translation>Добавить команду</translation>
     </message>
     <message>
-        <source>收藏;常用;书签;网址;链接;网站;固定;分组;分类;关键词;自定义命令;命令;参数;命令图标;自定义图标;快捷键;组合键;按键;command;favorites;bookmark;url;link;website;pin;group;category;icon;shortcut;keys</source>
-        <translation>избранное;закладки;адрес;ссылка;сайт;url;закрепить;группа;категория;ключевое слово;команда;аргументы;значок;сочетание клавиш;клавиши;command;favorites;bookmark;shortcut</translation>
+        <source>收藏;常用;书签;网址;链接;网站;固定;分组;分类;关键词;关键字;目录;文件夹;快捷打开;Listary;自定义命令;命令;参数;命令图标;自定义图标;快捷键;组合键;按键;command;favorites;bookmark;url;link;website;pin;group;category;keyword;folder;directory;icon;shortcut;keys</source>
+        <translation>избранное;закладки;адрес;ссылка;сайт;url;закрепить;группа;категория;ключевое слово;папка;каталог;быстрое открытие;Listary;команда;аргументы;значок;сочетание клавиш;клавиши;command;favorites;bookmark;keyword;folder;directory;shortcut</translation>
     </message>
     <message>
         <source>添加快捷键</source>

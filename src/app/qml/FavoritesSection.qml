@@ -237,8 +237,8 @@ SettingsSection {
         }
     }
 
-    note: linksDroppable ? qsTr("支持拖入文件、文件夹和浏览器链接。")
-                         : qsTr("支持拖入文件和文件夹；管理员模式下请用“添加网址”粘贴链接。")
+    note: linksDroppable ? qsTr("支持拖入文件、文件夹和浏览器链接；点“编辑”可为任意收藏设关键词，输入关键词回车即开。")
+                         : qsTr("支持拖入文件和文件夹；管理员模式下请用“添加网址”粘贴链接。点“编辑”可为任意收藏设关键词，输入关键词回车即开。")
 
     onVisibleChanged: if (!visible) {
         editing = -1
@@ -371,7 +371,7 @@ SettingsSection {
         id: listRow
 
         title: qsTr("收藏")
-        keywords: qsTr("收藏;常用;书签;网址;链接;网站;固定;分组;分类;关键词;自定义命令;命令;参数;命令图标;自定义图标;快捷键;组合键;按键;command;favorites;bookmark;url;link;website;pin;group;category;icon;shortcut;keys").split(";")
+        keywords: qsTr("收藏;常用;书签;网址;链接;网站;固定;分组;分类;关键词;关键字;目录;文件夹;快捷打开;Listary;自定义命令;命令;参数;命令图标;自定义图标;快捷键;组合键;按键;command;favorites;bookmark;url;link;website;pin;group;category;keyword;folder;directory;icon;shortcut;keys").split(";")
         values: {
             const words = []
             for (const g of section.favorites.groups)

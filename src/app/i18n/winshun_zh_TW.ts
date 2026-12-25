@@ -3715,12 +3715,12 @@
         <translation>進入資料夾</translation>
     </message>
     <message>
-        <source>支持拖入文件、文件夹和浏览器链接。</source>
-        <translation>支援拖入檔案、資料夾和瀏覽器連結。</translation>
+        <source>支持拖入文件、文件夹和浏览器链接；点“编辑”可为任意收藏设关键词，输入关键词回车即开。</source>
+        <translation>支援拖入檔案、資料夾和瀏覽器連結；點「編輯」可為任意收藏設關鍵字，輸入關鍵字按 Enter 即開。</translation>
     </message>
     <message>
-        <source>支持拖入文件和文件夹；管理员模式下请用“添加网址”粘贴链接。</source>
-        <translation>支援拖入檔案和資料夾；系統管理員模式下請用「新增網址」貼上連結。</translation>
+        <source>支持拖入文件和文件夹；管理员模式下请用“添加网址”粘贴链接。点“编辑”可为任意收藏设关键词，输入关键词回车即开。</source>
+        <translation>支援拖入檔案和資料夾；系統管理員模式下請用「新增網址」貼上連結。點「編輯」可為任意收藏設關鍵字，輸入關鍵字按 Enter 即開。</translation>
     </message>
     <message>
         <source>文件夹收藏每 8 个一页（现有 %1 个），按 Tab 翻页</source>
@@ -3877,8 +3877,8 @@
         <translation>新增命令</translation>
     </message>
     <message>
-        <source>收藏;常用;书签;网址;链接;网站;固定;分组;分类;关键词;自定义命令;命令;参数;命令图标;自定义图标;快捷键;组合键;按键;command;favorites;bookmark;url;link;website;pin;group;category;icon;shortcut;keys</source>
-        <translation>收藏;常用;書籤;網址;連結;網站;固定;分組;分類;關鍵詞;自定義命令;命令;引數;命令圖示;自定義圖示;快捷鍵;組合鍵;按鍵;command;favorites;bookmark;url;link;website;pin;group;category;icon;shortcut;keys</translation>
+        <source>收藏;常用;书签;网址;链接;网站;固定;分组;分类;关键词;关键字;目录;文件夹;快捷打开;Listary;自定义命令;命令;参数;命令图标;自定义图标;快捷键;组合键;按键;command;favorites;bookmark;url;link;website;pin;group;category;keyword;folder;directory;icon;shortcut;keys</source>
+        <translation>收藏;常用;書籤;網址;連結;網站;固定;分組;分類;關鍵詞;關鍵字;目錄;資料夾;快速開啟;Listary;自定義命令;命令;引數;命令圖示;自定義圖示;快捷鍵;組合鍵;按鍵;command;favorites;bookmark;url;link;website;pin;group;category;keyword;folder;directory;icon;shortcut;keys</translation>
     </message>
     <message>
         <source>添加快捷键</source>
