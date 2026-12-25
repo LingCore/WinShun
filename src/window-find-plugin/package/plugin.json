@@ -89,7 +89,7 @@
         "en": "Program names separated by semicolons; the whole-window shortcut still works",
         "ru": "Имена процессов через точку с запятой; глобальная горячая клавиша по-прежнему работает"
       },
-      "default": "Everything.exe;TOTALCMD.EXE;TOTALCMD64.EXE;dopus.exe"
+      "default": "Everything.exe;TOTALCMD.EXE;TOTALCMD64.EXE;dopus.exe;Ditto.exe"
     }
   ]
 }

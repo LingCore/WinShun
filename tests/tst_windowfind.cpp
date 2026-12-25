@@ -447,6 +447,12 @@ private slots:
             QVERIFY(!s.title.pick(u"zh"_s).isEmpty());
             QVERIFY(!s.title.pick(u"en"_s).isEmpty());
             QVERIFY(!s.title.pick(u"ru"_s).isEmpty());
+            if (s.key == u"exclude"_s) {
+                const auto defExcluded = parseExcludedPrograms(s.defaultValue.toString().toStdWString());
+                QVERIFY(isExcludedProgram(L"Everything.exe", defExcluded));
+                QVERIFY(isExcludedProgram(L"dopus.exe", defExcluded));
+                QVERIFY(isExcludedProgram(L"Ditto.exe", defExcluded));
+            }
         }
 
         // Backwards compatibility: a plugin without "ru" falls back to English for Russian locale.

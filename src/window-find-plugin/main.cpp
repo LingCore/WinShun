@@ -38,7 +38,7 @@ constexpr const char* kInfoIcon = "ph:info";
 
 std::string defaultExcluded()
 {
-    return "Everything.exe;TOTALCMD.EXE;TOTALCMD64.EXE;dopus.exe";
+    return "Everything.exe;TOTALCMD.EXE;TOTALCMD64.EXE;dopus.exe;Ditto.exe";
 }
 
 constexpr const char* tr(winfind::Lang lang, const char* zh, const char* en, const char* ru) noexcept
