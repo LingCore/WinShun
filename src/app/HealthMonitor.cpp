@@ -519,9 +519,12 @@ QString HealthMonitor::trimText(const IdleTrim::Account& account, qint64 nowMs)
     // Why more stays now than at other times (IdleTrim::Keep::ShortOfMemory, GitHub #471, #500, #564).
     if (account.shortOfMemory) {
         const QString left = QString::number(static_cast<double>(account.memory.available) / (1024.0 * 1024.0 * 1024.0), 'f', 1);
-        text += u'\n' + (account.pinnedMb > 0
-            ? tr("系统可用内存只剩 %1 GB：下次呼出和搜索要用的 %2 MB 先留着，内存宽裕后归还").arg(left).arg(account.pinnedMb)
-            : tr("系统可用内存只剩 %1 GB：下次呼出和搜索要用的先留着，内存宽裕后归还").arg(left));
+        if (account.pinnedMb > 0)
+            text += u'\n' + tr("系统可用内存只剩 %1 GB：下次呼出和搜索要用的 %2 MB 先留着，内存宽裕后归还").arg(left).arg(account.pinnedMb);
+        else if (!account.pinPaused)
+            text += u'\n' + tr("系统可用内存只剩 %1 GB：下次呼出和搜索要用的先留着，内存宽裕后归还").arg(left);
+    } else if (account.pinnedMb > 0) {
+        text += u'\n' + tr("先前内存紧张时锁定的 %1 MB 将在闲置后归还").arg(account.pinnedMb);
     }
     return text;
 }

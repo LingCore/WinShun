@@ -739,6 +739,17 @@ void CaptureApp::notified(const QString& method, const QJsonObject& params)
         applyAppearance(params);
     else if (method == u"clipboard-write")
         hostClipboardWrite(params);
+    else if (method == u"trimMemory")
+        giveMemoryBack();
+}
+
+void CaptureApp::giveMemoryBack()
+{
+    if (m_capture && !m_capture->busy())
+        m_capture->releaseStandby();
+    QPixmapCache::clear();
+    if (m_idleTrim)
+        m_idleTrim->giveBackNow();
 }
 
 // Win顺's copy on its way to the clipboard (App's clipboard-write notices).
@@ -913,6 +924,8 @@ void CaptureApp::apply()
             // costs next to nothing.
             if (m_hotPages->bytes() > 0)
                 std::thread([pages = m_hotPages->pages()] { pages.prefetch(); }).detach();
+            if (m_idleTrim)
+                m_idleTrim->used();
             m_recordPages = m_idleTrim->takeTrimmed();
             const bool bubble = closeOcrBubble();
             const bool line = m_line && m_line->hideNow();

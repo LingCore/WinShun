@@ -18780,6 +18780,10 @@ Run it with normal rights to preview this file</translation>
         <translation>Only %1 GB of the PC&apos;s memory is left: what the next opening and search need stays until there is room again</translation>
     </message>
     <message>
+        <source>先前内存紧张时锁定的 %1 MB 将在闲置后归还</source>
+        <translation>%1 MB held from earlier low memory will be given back when idle</translation>
+    </message>
+    <message>
         <source>正在建立内容索引</source>
         <translation>Building the content index</translation>
     </message>

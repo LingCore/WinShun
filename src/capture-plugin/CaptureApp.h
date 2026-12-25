@@ -83,6 +83,7 @@ private:
     void requested(const QJsonValue& id, const QString& method, const QJsonObject& params);
     void notified(const QString& method, const QJsonObject& params);
     void hostClipboardWrite(const QJsonObject& params);
+    void giveMemoryBack();
     void shutdown();
 
     // ---- what App did ----

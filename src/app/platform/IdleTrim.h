@@ -171,6 +171,7 @@ public:
         const char* busy = nullptr; // Held::Busy: the work, as `busy` names it
         qint64 heldSinceMs = 0, heldSeenMs = 0; // ms since 1970: first found so, and last
         bool shortOfMemory = false; // now: what the next use needs stays, held in memory
+        bool pinPaused = false; // user asked to give memory back now: not holding/pinning until next use
         Memory memory;
         qint64 pinnedMb = 0; // held in memory now
     };
@@ -183,8 +184,14 @@ public:
     // Windows is short of memory as IdleTrim reads it (with kRoomAgain): more
     // stays when the memory is given back. GUI thread.
     bool shortOfMemory() const;
-    // An emptying done by someone else (the settings' button): remembered as the last.
-    void noteTrim(qint64 megabytes) noexcept;
+    // Give everything back right now (the 运行状况 page's 〔现在就归还〕): stops
+    // any idle pass, unlocks every pinned page (SetProcessWorkingSetSizeEx
+    // cannot evict VirtualLock'd pages), trims via `trimAll` (or empties this
+    // process's working set when omitted), and pauses re-pinning until used()
+    // is called again so closing the settings window does not pull the pinned
+    // pages straight back into memory. Runs off the GUI thread; `done` runs
+    // back on the GUI thread when finished.
+    void giveBackNow(std::function<qint64()> trimAll = {}, std::function<void()> done = {});
     // How long after the last use the memory goes back; 20 s. Shorter for a
     // probe that times many openings (--idle-open-check).
     void setAfterUse(int ms) noexcept { m_afterUseMs = ms; }
@@ -238,6 +245,9 @@ private:
     // after each use (GUI thread); done on the worker.
     PinnedPages m_pinned;
     bool m_pinDue = true;
+    // Set by giveBackNow(): do not prefetch/re-pin ShortOfMemory pages until
+    // used() is called again (focusing Settings alone does not clear it).
+    bool m_pinPausedUntilUsed = false;
     std::size_t m_pinMost = pinnedMost();
     // What stayed after the last time, private bytes: given back again once
     // kTrimAbove more has come on top (0: all went, or not yet).
@@ -268,7 +278,7 @@ private:
     // (notable), up to 30 an hour. One entry a giving back, written when it
     // is over: what there was, what was kept, what stayed.
     diagnostics::JournalBudget m_journal;
-    std::atomic<bool> m_trimming {false}; // a background trim pass is running
+    std::atomic<int> m_activeWorkers {0}; // background trim passes running
     std::jthread m_worker; // joined on destruction; stopped on used()/resumed()
 };
 

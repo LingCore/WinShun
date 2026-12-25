@@ -18867,6 +18867,10 @@
         <translation>Доступной памяти ПК осталось %1 ГБ: то, что нужно для следующего открывания и поиска, останется до освобождения места</translation>
     </message>
     <message>
+        <source>先前内存紧张时锁定的 %1 MB 将在闲置后归还</source>
+        <translation>%1 МБ, удержанные при нехватке памяти ранее, будут возвращены при простое</translation>
+    </message>
+    <message>
         <source>正在建立内容索引</source>
         <translation>Создание индекса содержимого</translation>
     </message>

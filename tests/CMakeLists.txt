@@ -551,6 +551,12 @@ target_compile_options(tst_core PRIVATE /bigobj)
 
 winshun_test(tst_diagnostics SOURCES app/Diagnostics.cpp service/Log.cpp INCLUDES app service LIBRARIES wscore miniz)
 
+winshun_test(tst_idletrim
+    SOURCES app/platform/HotPages.cpp app/platform/IdleTrim.cpp app/platform/MemoryReport.cpp app/platform/ProcessUsage.cpp
+    INCLUDES app core
+    LIBRARIES wscore Qt6::Gui psapi user32
+    PROPERTIES RUN_SERIAL TRUE ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
 winshun_test(tst_clipboard LIBRARIES wscore)
 
 # Image codecs, persistence, real Win32 clipboard round trips on a private

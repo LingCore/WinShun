@@ -2898,6 +2898,10 @@ void App::giveMemoryBack()
 {
     if (m_settingsWindow && m_settingsWindow->isVisible())
         QMetaObject::invokeMethod(m_settingsWindow, "trimUnusedPagesNow");
+    // Ask the screenshot plugin to unlock any VirtualLock'd pages of its own
+    // before trimAll() runs SetProcessWorkingSetSizeEx on child processes.
+    if (m_pluginHost)
+        m_pluginHost->notify(u"winshun.capture"_s, u"trimMemory"_s, {});
     ThumbnailProvider::trimCache(2LL * 1024 * 1024);
     ClipThumbnailProvider::trimCache(2LL * 1024 * 1024);
     FileIconProvider::trimCache(2LL * 1024 * 1024);
@@ -2916,19 +2920,17 @@ void App::giveMemoryBack()
         m_settingsQml->collectGarbage();
         m_settingsQml->trimComponentCache();
     }
-    // Give deleteLater() from unloaded settings pages a turn before trimming working sets.
+    // Give deleteLater() from unloaded settings pages a turn before unlocking
+    // pinned pages and trimming working sets.
     QTimer::singleShot(200ms, this, [this] {
         if (m_settingsQml)
             m_settingsQml->collectGarbage();
-        std::thread([self = QPointer<App>(this)] {
-            const qint64 megabytes = memory::trimAll();
-            QMetaObject::invokeMethod(qApp, [self, megabytes] {
-                if (!self)
-                    return;
-                self->m_idleTrim->noteTrim(megabytes);
-                self->m_health->refreshMemory();
-            }, Qt::QueuedConnection);
-        }).detach();
+        if (m_idleTrim) {
+            m_idleTrim->giveBackNow(&memory::trimAll, [self = QPointer<App>(this)] {
+                if (self && self->m_health)
+                    self->m_health->refreshMemory();
+            });
+        }
     });
 }
 
