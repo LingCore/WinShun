@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "winshun.media",
   "name": {"zh": "媒体预览增强", "en": "Media preview"},
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": {
     "zh": "为空格预览和预览窗补充 FFmpeg 解码能力：自动接管系统播不了的视频和音频，包括索尼相机 H.265 10-bit 4:2:2 + LPCM MP4、未装 HEVC 扩展的视频、MKV/MOV/AV1/ProRes 以及高精度 WAV/FLAC。仅在需要时在独立进程启动，关窗即释放全部内存。",
     "en": "Adds FFmpeg decoding to Space and Alt+P previews: automatically takes over videos and audio Windows cannot play, including Sony H.265 10-bit 4:2:2 + LPCM MP4, HEVC without Windows extensions, MKV/MOV/AV1/ProRes, and high-bit-depth WAV/FLAC. Runs in an isolated helper process only while previewing, freeing all memory on close."

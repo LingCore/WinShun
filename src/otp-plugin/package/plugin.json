@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "winshun.otp",
   "name": {"zh": "两步验证码", "en": "Two-step codes"},
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": {"zh": "登录网站时要的 6 位验证码：输入 otp 和网站的名字，回车复制。能从 Bitwarden、2FAS、Aegis、谷歌验证器等导入。密钥加密存在这台电脑上，不联网", "en": "The 6-digit codes of two-step sign-in: type otp and the name of the site, Enter copies the code. Imports from Bitwarden, 2FAS, Aegis, Google Authenticator and others. Keys are kept encrypted on this PC, nothing goes online"},
   "author": "LingCore",
   "homepage": "https://github.com/LingCore/WinShun",

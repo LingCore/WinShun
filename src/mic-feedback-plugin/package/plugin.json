@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "winshun.mic-feedback",
   "name": {"zh": "语音与麦克风", "en": "Voice & Mic"},
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": {
     "zh": "现代化麦克风波形检测与全局语音输入：可只用作纯本地麦克风波形检测（不录音、不联网），也可按住快捷键说话或双击免提锁定；内置多模型离线引擎（按语言自动推荐 Qwen3-ASR 0.6B / Parakeet TDT / Whisper Large-v3-Turbo，或选轻量 SenseVoice-Small）及硅基流动/Groq/智谱/OpenAI 云端接口，支持个人热词多音字纠偏、可选 AI 智能润色与语音历史",
     "en": "Modern local microphone monitor & global voice dictation: use purely for zero-recording live waveform detection, or hold-to-talk / double-tap-lock anywhere with language-recommended offline models (Qwen3-ASR 0.6B, Parakeet TDT 0.6B, Whisper Large-v3-Turbo, or lightweight SenseVoice-Small) or cloud ASR, personal hotwords, optional AI polish, and searchable voice history"

@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "winshun.translate",
   "name": {"zh": "翻译", "en": "Translate"},
-  "version": "2.14.0",
+  "version": "2.14.1",
   "description": {"zh": "tr 翻译、dict 离线英语、中文和日语词典及在线英语查词、aidict AI 释义。支持百度翻译、DeepL、微软翻译，智谱 GLM、硅基流动、本地模型和 OpenAI 兼容服务", "en": "tr translates text, dict looks up offline English, Chinese and Japanese dictionaries and can query an online English dictionary, and aidict explains words with AI"},
   "author": "LingCore",
   "homepage": "https://github.com/LingCore/WinShun",
