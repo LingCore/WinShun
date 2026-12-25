@@ -7047,7 +7047,7 @@
     </message>
     <message>
         <source>重试</source>
-        <translation>Попробовать снова</translation>
+        <translation>Повторить</translation>
     </message>
     <message>
         <source>导出诊断</source>

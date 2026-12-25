@@ -1443,10 +1443,14 @@ Item {
         readonly property bool showRetry: body.preview.plain === FilePreview.FromInternet || body.preview.plain === FilePreview.HandlerFailed
         readonly property bool showDiagnostics: body.preview.plain === FilePreview.HandlerFailed && body.preview.canExportDiagnostics
         readonly property bool hasButtons: showRetry || showDiagnostics
+        readonly property real buttonsRowWidth: (showDiagnostics ? diagnosticsButton.implicitWidth : 0)
+            + (showRetry ? formatButton.implicitWidth : 0)
+            + (showDiagnostics && showRetry ? 4 : 0)
+        readonly property bool buttonsWrap: hasButtons && buttonsRowWidth > width - 16
         readonly property real inlineRoom: hasButtons
-            ? width - body.padding - 12 - whyButtons.width - 8
+            ? width - body.padding - 12 - buttonsRowWidth - 8
             : width - 2 * body.padding
-        readonly property bool stacked: hasButtons && reasonMetrics.width > inlineRoom && inlineRoom < 280
+        readonly property bool stacked: hasButtons && (buttonsWrap || (reasonMetrics.width > inlineRoom && inlineRoom < 280))
         height: visible ? (stacked ? reason.implicitHeight + whyButtons.height + 20 : Math.max(44, reason.implicitHeight + 16)) : 0
 
         Hook {
@@ -1478,9 +1482,10 @@ Item {
             color: Theme.subtext
             font.pixelSize: Theme.uiCaption
         }
-        Row {
+        Flow {
             id: whyButtons
             visible: why.hasButtons
+            width: why.buttonsWrap ? Math.max(0, why.width - 16) : why.buttonsRowWidth
             anchors.right: parent.right
             anchors.rightMargin: 8
             anchors.bottom: parent.bottom
