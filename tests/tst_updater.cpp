@@ -5,12 +5,13 @@
 
 #include "Download.h"
 #include "Release.h"
-#include "UpdatePackage.h"
-#include "platform/Http.h"
-#include "platform/IniStore.h"
 #include "Swap.h"
+#include "TestJunction.h"
+#include "UpdatePackage.h"
 #include "UsageReport.h"
 #include "Version.h"
+#include "platform/Http.h"
+#include "platform/IniStore.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -296,6 +297,18 @@ private slots:
         QVERIFY(startErr.has_value());
         QCOMPARE(startErr->stage, u"start"_s);
         QCOMPARE(startErr->error, 225ul);
+
+        const auto waitErr = update::portableUpdateFailure(
+            "2026-12-24 12:20:00 portable update of D:\\WinShun\r\n"
+            "2026-12-24 12:22:00 Win顺 (pid 1234) did not end: nothing replaced\r\n");
+        QVERIFY(waitErr.has_value());
+        QCOMPARE(waitErr->stage, u"wait-exit"_s);
+
+        const auto backupErr = update::portableUpdateFailure(
+            "2026-12-24 12:25:00 portable update of D:\\WinShun\r\n"
+            "2026-12-24 12:25:01 cannot create the backup folder D:\\WinShun\\.winshun-update-old\r\n");
+        QVERIFY(backupErr.has_value());
+        QCOMPARE(backupErr->stage, u"backup"_s);
     }
 
     // GitHub #363: a copy run as administrator when it starts an update is
@@ -821,6 +834,43 @@ private slots:
         QCOMPARE(error, static_cast<unsigned long>(ERROR_FILE_NOT_FOUND));
     }
 
+    // Freshly unpacked portable WinShun.exe may be briefly locked exclusively by
+    // antivirus right before checkVersion reads its version resource (#858).
+    void fileVersionWaitsOutAScan()
+    {
+        QTemporaryDir dir;
+        const QString copy = dir.filePath(u"WinShunUpdate.exe"_s);
+        QVERIFY(QFile::copy(QStringLiteral(WINSHUN_UPDATE_EXE), copy));
+        const QString expected = update::fileVersion(copy);
+        QVERIFY(!expected.isEmpty());
+
+        HANDLE scanner = ::CreateFileW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(copy).utf16()),
+            GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+        QVERIFY(scanner != INVALID_HANDLE_VALUE);
+        const auto releaseScanner = qScopeGuard([&scanner] {
+            if (scanner != INVALID_HANDLE_VALUE)
+                ::CloseHandle(scanner);
+        });
+        unsigned long immediateErr = 0;
+        QVERIFY(update::fileVersion(copy, &immediateErr).isEmpty());
+        QCOMPARE(immediateErr, static_cast<unsigned long>(ERROR_SHARING_VIOLATION));
+
+        const HANDLE heldForThread = std::exchange(scanner, INVALID_HANDLE_VALUE);
+        std::thread done([heldForThread] {
+            ::Sleep(600);
+            ::CloseHandle(heldForThread);
+        });
+        QElapsedTimer clock;
+        clock.start();
+        unsigned long waitedErr = 1;
+        const QString version = update::fileVersion(copy, &waitedErr, std::chrono::seconds(10));
+        const qint64 elapsed = clock.elapsed();
+        done.join();
+        QCOMPARE(version, expected);
+        QCOMPARE(waitedErr, 0ul);
+        QVERIFY2(elapsed >= 400, qPrintable(QString::number(elapsed)));
+    }
+
     // The download's rename waits out a scan of the file it replaces.
     void downloadWaitsOutAHeldTarget()
     {
@@ -1057,6 +1107,42 @@ private slots:
         QVERIFY(!QFileInfo::exists(root + u"/app/.backup/qml/Stale.qml"_s));
         QVERIFY(update::removeTree(plan(root).backup));
         QVERIFY(update::removeTree(plan(root).stage));
+    }
+
+    // GitHub #858: a leftover .winshun-update-new stage folder is removed when
+    // free, switches to a fresh sibling name when locked, and never follows a
+    // directory junction into user data.
+    void prepareStageFolderClearsOrAvoidsBusyLeftover()
+    {
+        QTemporaryDir dir;
+        MadeLinks links;
+        const QString preferred = dir.filePath(u".winshun-update-new"_s);
+
+        // 1. Free leftover folder: removed and reused.
+        writeFile(preferred + u"/stale.dll"_s, "stale");
+        QCOMPARE(update::prepareStageFolder(preferred), preferred);
+        QVERIFY(!QFileInfo::exists(preferred));
+
+        // 2. Locked leftover folder: switched to a fresh non-existent sibling.
+        const QString locked = preferred + u"/locked.dll"_s;
+        writeFile(locked, "held");
+        const HANDLE hold = ::CreateFileW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(locked).utf16()),
+            GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+        QVERIFY(hold != INVALID_HANDLE_VALUE);
+        const QString fresh = update::prepareStageFolder(preferred);
+        QVERIFY(fresh != preferred);
+        QVERIFY(fresh.startsWith(preferred + u'-'));
+        QVERIFY(!QFileInfo::exists(fresh));
+        ::CloseHandle(hold);
+        QVERIFY(QDir(preferred).removeRecursively());
+
+        // 3. Reparse point at preferred: never followed, target stays intact.
+        const QString target = dir.filePath(u"keep-target"_s);
+        writeFile(target + u"/precious.txt"_s, "keep");
+        QVERIFY2(makeJunction(links << preferred, target), "makeJunction");
+        const QString aroundLink = update::prepareStageFolder(preferred);
+        QCOMPARE(readFile(target + u"/precious.txt"_s), QByteArray("keep"));
+        QVERIFY(!QFileInfo::exists(aroundLink));
     }
     void portableSwapRollsBack()
     {

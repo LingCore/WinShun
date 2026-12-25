@@ -23824,6 +23824,14 @@ Run it with normal rights to preview this file</translation>
         <source>新版本启动超时（可能是安全软件拦截），已自动回退到 %1。如需排查可在设置里导出诊断日志。</source>
         <translation>The new version timed out on startup (security software may have blocked it), so it rolled back to %1. Export diagnostics in Settings if you want to check why.</translation>
     </message>
+    <message>
+        <source>旧版 Win顺 退出超时，没有替换文件。请先手动退出 Win顺 再试；现在仍是 %1，如需排查可在设置里导出诊断日志。</source>
+        <translation>The previous WinShun timed out while exiting, so no files were replaced. Quit WinShun manually and try again; it is still %1. Export diagnostics in Settings if you want to check why.</translation>
+    </message>
+    <message>
+        <source>无法准备备份目录（可能是上次残留的备份目录被占用或安全软件拦截）。现在仍是 %1，照常可用；如需排查可在设置里导出诊断日志。</source>
+        <translation>Could not prepare the backup folder (a leftover backup folder may be in use or blocked by security software). It is still %1 and works as before; export diagnostics in Settings if you want to check why.</translation>
+    </message>
 </context>
 <context>
     <name>ws::UserAppsSettings</name>

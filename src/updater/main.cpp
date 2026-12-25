@@ -138,7 +138,6 @@ void endProcessesFrom(const std::wstring& folder)
             }
         }
         ::CloseHandle(snapshot);
-        bool anyElevatedLeft = false;
         for (auto& [pid, proc] : ours) {
             if (proc.control) {
                 if (round == 0 && ::WaitForSingleObject(proc.control, 10000) == WAIT_OBJECT_0) {
@@ -158,12 +157,9 @@ void endProcessesFrom(const std::wstring& folder)
                 continue;
             }
             DWORD code = 0;
-            if (::GetExitCodeProcess(proc.query, &code) && code == STILL_ACTIVE) {
-                anyElevatedLeft = true;
-                if (round == 1)
-                    log(L"elevated process still running from the program folder: " + proc.name + L" (pid "
-                        + std::to_wstring(pid) + L")");
-            }
+            if (round == 1 && ::GetExitCodeProcess(proc.query, &code) && code == STILL_ACTIVE)
+                log(L"elevated process still running from the program folder: " + proc.name + L" (pid "
+                    + std::to_wstring(pid) + L")");
             ::CloseHandle(proc.query);
         }
         if (ours.empty())

@@ -820,8 +820,10 @@ void Updater::fallBackToFull(const std::shared_ptr<Job>& job, const QString& why
     QFile::remove(job->file);
     if (!job->deltaDir.isEmpty())
         QDir(job->deltaDir).removeRecursively();
-    if (job->kind == update::Kind::Portable && !helperRunning())
+    if (job->kind == update::Kind::Portable && !helperRunning()) {
         QDir(job->stage).removeRecursively();
+        job->stage = appDir() + u'\\' + QLatin1StringView(kStageFolder);
+    }
     job->delta = false;
     job->asset = job->full;
     job->deltaDir.clear();
@@ -883,7 +885,7 @@ void Updater::downloaded(const std::shared_ptr<Job>& job, const update::Download
         };
         const auto checkVersion = [&](const QString& file, const QString& what) {
             unsigned long error = 0;
-            const QString version = update::fileVersion(file, &error);
+            const QString version = update::fileVersion(file, &error, update::kHoldWait, &job->cancel);
             if (version.isEmpty() && error != 0)
                 refused(u"cannot read the version of %1"_s.arg(what), error);
             else if (!release::sameVersion(version, job->release.version))
@@ -908,8 +910,8 @@ void Updater::downloaded(const std::shared_ptr<Job>& job, const update::Download
             update::delta::ApplyOptions options;
             options.cancel = &job->cancel;
             if (portable) {
-                if (QFileInfo::exists(job->stage) && !helperRunning())
-                    QDir(job->stage).removeRecursively(); // left by an update that did not finish
+                if (!helperRunning())
+                    job->stage = update::prepareStageFolder(job->stage); // left by an update that did not finish
                 verdict.why = update::delta::apply(bytes, appDir(), job->stage, options);
                 if (verdict.why.isEmpty())
                     checkVersion(job->stage + u"\\WinShun.exe"_s, u"WinShun.exe"_s);
@@ -944,8 +946,8 @@ void Updater::downloaded(const std::shared_ptr<Job>& job, const update::Download
         if (verdict.why.isEmpty() && !portable)
             checkVersion(job->file, u"Setup"_s);
         if (verdict.why.isEmpty() && portable) {
-            if (QFileInfo::exists(job->stage) && !helperRunning())
-                QDir(job->stage).removeRecursively(); // left by an update that did not finish
+            if (!helperRunning())
+                job->stage = update::prepareStageFolder(job->stage); // left by an update that did not finish
             bool writeFailed = false;
             verdict.why = update::unpackPortable(bytes, job->stage, &writeFailed);
             verdict.blocked = writeFailed;
@@ -1323,6 +1325,10 @@ void Updater::reportLastUpdate()
                      .arg(current);
     } else if (portableFailure && portableFailure->stage == u"startup-timeout"_s) {
         detail = tr("新版本启动超时（可能是安全软件拦截），已自动回退到 %1。如需排查可在设置里导出诊断日志。").arg(current);
+    } else if (portableFailure && portableFailure->stage == u"wait-exit"_s) {
+        detail = tr("旧版 Win顺 退出超时，没有替换文件。请先手动退出 Win顺 再试；现在仍是 %1，如需排查可在设置里导出诊断日志。").arg(current);
+    } else if (portableFailure && portableFailure->stage == u"backup"_s) {
+        detail = tr("无法准备备份目录（可能是上次残留的备份目录被占用或安全软件拦截）。现在仍是 %1，照常可用；如需排查可在设置里导出诊断日志。").arg(current);
     } else {
         detail = tr("现在仍是 %1，照常可用。可以稍后再试一次。").arg(current);
     }

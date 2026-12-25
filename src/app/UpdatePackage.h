@@ -104,7 +104,16 @@ bool folderWritable(const QString& folder);
 
 // The fixed file version of an executable ("0.15.0.0"); empty when it has
 // none or it could not be read (`error`: Windows' reason then, else 0).
-QString fileVersion(const QString& path, unsigned long* error = nullptr);
+// When `wait` > 0, transient antivirus holds (transientHold) are waited out
+// until `wait` has passed or `cancel` is set.
+QString fileVersion(const QString& path, unsigned long* error = nullptr,
+    std::chrono::milliseconds wait = std::chrono::milliseconds(0),
+    const std::atomic<bool>* cancel = nullptr);
+
+// Prepares the staging folder for a portable update (GitHub #858): removes a
+// leftover folder without following reparse points, or picks a fresh sibling
+// ("<preferred>-<pid>...") when the preferred path is locked or a link.
+QString prepareStageFolder(const QString& preferred);
 
 // A file just written (a download, an unpacked program) is read by the
 // security software for a moment, which can keep it from being opened

@@ -91,6 +91,32 @@ DWORD replaceFile(const QString& from, const QString& to, const std::function<bo
     }
 }
 
+// Removes a file, link (without following it) or folder tree safely.
+bool removeTreeSafe(const std::wstring& path)
+{
+    const DWORD attributes = ::GetFileAttributesW(path.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES)
+        return true;
+    if (!(attributes & FILE_ATTRIBUTE_DIRECTORY) || (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+        ::SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_NORMAL);
+        return (attributes & FILE_ATTRIBUTE_DIRECTORY) ? ::RemoveDirectoryW(path.c_str())
+                                                       : ::DeleteFileW(path.c_str());
+    }
+    bool ok = true;
+    WIN32_FIND_DATAW found;
+    const HANDLE find = ::FindFirstFileW((path + L"\\*").c_str(), &found);
+    if (find != INVALID_HANDLE_VALUE) {
+        do {
+            const std::wstring name = found.cFileName;
+            if (name != L"." && name != L"..")
+                ok = removeTreeSafe(path + L'\\' + name) && ok;
+        } while (::FindNextFileW(find, &found));
+        ::FindClose(find);
+    }
+    ::SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_DIRECTORY);
+    return ::RemoveDirectoryW(path.c_str()) && ok;
+}
+
 } // namespace
 
 Kind installKind(const QString& appDir, bool portable)
@@ -195,9 +221,9 @@ bool folderWritable(const QString& folder)
     return true;
 }
 
-QString fileVersion(const QString& path, unsigned long* error)
+QString fileVersion(const QString& path, unsigned long* error, std::chrono::milliseconds wait,
+    const std::atomic<bool>* cancel)
 {
-    const std::wstring file = QDir::toNativeSeparators(path).toStdWString();
     const auto failed = [error](DWORD code) {
         if (error)
             *error = code;
@@ -205,6 +231,13 @@ QString fileVersion(const QString& path, unsigned long* error)
     };
     if (error)
         *error = 0;
+    // Open for reading first: GetFileVersionInfoSizeW swallows ERROR_SHARING_VIOLATION
+    // into ERROR_RESOURCE_DATA_NOT_FOUND (1812), which hides an antivirus scan lock
+    // and would misreport a blocked file as a corrupt package (GitHub #858).
+    HeldFile held;
+    if (!held.open(path, wait, cancel))
+        return failed(held.error());
+    const std::wstring file = QDir::toNativeSeparators(path).toStdWString();
     DWORD ignored = 0;
     const DWORD size = ::GetFileVersionInfoSizeW(file.c_str(), &ignored);
     if (size == 0)
@@ -221,6 +254,27 @@ QString fileVersion(const QString& path, unsigned long* error)
         .arg(LOWORD(info->dwFileVersionMS))
         .arg(HIWORD(info->dwFileVersionLS))
         .arg(LOWORD(info->dwFileVersionLS));
+}
+
+QString prepareStageFolder(const QString& preferred)
+{
+    const std::wstring native = QDir::toNativeSeparators(preferred).toStdWString();
+    const DWORD attrs = ::GetFileAttributesW(native.c_str());
+    if (attrs == INVALID_FILE_ATTRIBUTES)
+        return preferred;
+    // Never follow a reparse point into user data; remove regular leftover trees.
+    if (!(attrs & FILE_ATTRIBUTE_REPARSE_POINT) && removeTreeSafe(native)
+        && ::GetFileAttributesW(native.c_str()) == INVALID_FILE_ATTRIBUTES)
+        return preferred;
+    const DWORD pid = ::GetCurrentProcessId();
+    for (int suffix = 0; suffix < 32; ++suffix) {
+        const QString candidate = preferred + u'-' + QString::number(pid)
+            + (suffix == 0 ? QString() : u'-' + QString::number(suffix));
+        const std::wstring candidateNative = QDir::toNativeSeparators(candidate).toStdWString();
+        if (::GetFileAttributesW(candidateNative.c_str()) == INVALID_FILE_ATTRIBUTES)
+            return candidate;
+    }
+    return preferred;
 }
 
 bool transientHold(unsigned long error)
