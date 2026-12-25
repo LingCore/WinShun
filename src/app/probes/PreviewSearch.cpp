@@ -1288,7 +1288,8 @@ void checkDialogSearchKeys(IndexService& index, QQmlEngine* engine, const QDir& 
             check(!menuOpen(), u"a hidden dialog list opens no result menu"_s);
         }
         // Favorite keyword tag matches the launcher's "收藏 · <keyword>", and
-        // typing the keyword in DialogBar brings that favorite to the top.
+        // typing the keyword in DialogBar brings that favorite to the top;
+        // a folder keyword followed by space searches strictly inside that folder (#867).
         if (const SearchResult* firstItem = bar.results()->at(0)) {
             Favorite fav;
             fav.kind = firstItem->isDir ? Favorite::Kind::Folder : Favorite::Kind::File;
@@ -1301,6 +1302,30 @@ void checkDialogSearchKeys(IndexService& index, QQmlEngine* engine, const QDir& 
             while ((bar.tags().isEmpty() || !bar.tags().first().contains(u"zp"_s)) && timeout.elapsed() < 2000) pump(10);
             check(!bar.tags().isEmpty() && bar.tags().first() == DialogBar::tr("收藏 · %1").arg(u"zp"_s),
                 u"dialog favorite rows display their keyword tag"_s);
+        }
+        {
+            const QString devDir = QDir::toNativeSeparators(temporary.filePath(u"dev-dir"_s));
+            const QString otherDir = QDir::toNativeSeparators(temporary.filePath(u"other-dir"_s));
+            QDir().mkpath(devDir);
+            QDir().mkpath(otherDir);
+            QFile f1(QDir(devDir).filePath(u"alpha-inside.txt"_s));
+            QFile f2(QDir(otherDir).filePath(u"alpha-outside.txt"_s));
+            if (f1.open(QIODevice::WriteOnly)) f1.write("in");
+            if (f2.open(QIODevice::WriteOnly)) f2.write("out");
+            Favorite folderFav = favoriteForPath(devDir, true);
+            folderFav.keyword = u"dv"_s;
+            favorites.add(folderFav);
+            bar.setQuery(u"dv alpha"_s);
+            timeout.restart();
+            while ((bar.results()->count() == 0 || !bar.results()->at(0)->name.contains(u"alpha-inside"_s))
+                && timeout.elapsed() < 2000) pump(10);
+            bool onlyInside = bar.results()->count() > 0;
+            for (int i = 0; i < bar.results()->count(); ++i) {
+                const SearchResult* r = bar.results()->at(i);
+                onlyInside = onlyInside && r && !r->name.contains(u"alpha-outside"_s);
+            }
+            check(onlyInside && bar.results()->at(0)->name == u"alpha-inside.txt",
+                u"#867: dialog folder keyword + space searches strictly inside the favorite folder"_s);
         }
     }
     {
@@ -3135,6 +3160,48 @@ bool checkKeywordScope(QQmlEngine* engine, const QDir& output)
         say(u"keyword scope, %1: \"sum\" a name, \"sum 3*7\" in 全部 › 求和, back when erased"_s.arg(start.name));
     }
     check(pictured, u"the command's picture"_s);
+    // Favorite folder keyword followed by space ("dv " / "dv alpha") searches directly
+    // inside that folder without needing Tab first (#867).
+    {
+        const QString devDir = QDir::toNativeSeparators(temporary.filePath(u"launcher-dev"_s));
+        const QString siblingDir = QDir::toNativeSeparators(temporary.filePath(u"launcher-other"_s));
+        QDir().mkpath(devDir);
+        QDir().mkpath(siblingDir);
+        if (QFile f(QDir(devDir).filePath(u"alpha-inside.txt"_s)); f.open(QIODevice::WriteOnly)) f.write("in");
+        if (QFile f(QDir(siblingDir).filePath(u"alpha-outside.txt"_s)); f.open(QIODevice::WriteOnly)) f.write("out");
+        Favorites favs(temporary.filePath(u"folder-kw-favorites.json"_s));
+        Favorite folderFav = favoriteForPath(devDir, true);
+        folderFav.keyword = u"dv"_s;
+        favs.add(folderFav);
+        launcher.setFavorites(&favs);
+        launcher.setScope(Launcher::All);
+
+        launcher.setQuery(u"dv"_s);
+        settled();
+        check(launcher.results()->count() > 0 && pathtext::samePath(launcher.results()->at(0)->path, devDir),
+            u"#867: folder keyword alone puts the favorite folder at row 1"_s);
+
+        launcher.setQuery(u"dv "_s);
+        settled();
+        bool sawInsideOnBlank = false;
+        for (int i = 0; i < launcher.results()->count(); ++i) {
+            if (launcher.results()->at(i)->name == u"alpha-inside.txt")
+                sawInsideOnBlank = true;
+        }
+        check(sawInsideOnBlank, u"#867: folder keyword + space lists files inside the favorite folder"_s);
+
+        launcher.setQuery(u"dv alpha"_s);
+        settled();
+        bool foundInside = false;
+        bool leakedOutside = false;
+        for (int i = 0; i < launcher.results()->count(); ++i) {
+            const SearchResult* r = launcher.results()->at(i);
+            if (r->name == u"alpha-inside.txt") foundInside = true;
+            if (r->name == u"alpha-outside.txt") leakedOutside = true;
+        }
+        check(foundInside && !leakedOutside, u"#867: folder keyword + space + query searches strictly inside the favorite folder"_s);
+        launcher.setFavorites(nullptr);
+    }
     launcher.setQuery({});
     settled();
     window->hide();

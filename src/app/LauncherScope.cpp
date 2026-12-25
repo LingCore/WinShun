@@ -358,6 +358,29 @@ std::optional<Launcher::CommandFiles> Launcher::commandFiles() const
     return CommandFiles {f, words};
 }
 
+std::optional<Launcher::FavoriteFolderKeyword> Launcher::favoriteFolderKeyword() const
+{
+    if (!m_favorites || m_keyword || m_filePrefix || m_folderSearch
+        || (m_scope != All && m_scope != Files && m_scope != Folders)
+        || typedInFolder() || typedKeyword(m_web, m_query) || runLine()
+        || (m_panel && !m_folderFilter.isEmpty()))
+        return std::nullopt;
+    const QString& raw = typedQuick().filters.isEmpty() ? m_query : typedQuick().words;
+    if (typedCommandKeyword(m_favorites->items(), raw) >= 0)
+        return std::nullopt;
+    const qsizetype at = typedFolderKeyword(m_favorites->items(), raw);
+    if (at < 0)
+        return std::nullopt;
+    const Favorite& f = m_favorites->items()[at];
+    return FavoriteFolderKeyword {f, folderKeywordWords(f, raw)};
+}
+
+QString Launcher::favoriteFolderKeywordKey() const
+{
+    const auto fk = favoriteFolderKeyword();
+    return fk ? fk->favorite.path : QString();
+}
+
 bool Launcher::fileRow(const SearchResult& r)
 {
     return !r.isApp() && !r.isCommand() && r.line == 0 && !r.missing && !r.path.isEmpty();
@@ -397,14 +420,16 @@ Launcher::OutsideTarget Launcher::outsideTarget() const
         return {};
     const QString text = searchText();
     const QString panelFolder = m_panel ? m_folderFilter : QString();
-    const QString cacheKey = panelFolder.isEmpty() ? text : text + u'\0' + panelFolder;
+    const QString fkKey = panelFolder.isEmpty() ? favoriteFolderKeywordKey() : QString();
+    const QString cacheKey = panelFolder.isEmpty() && fkKey.isEmpty()
+        ? text : text + u'\0' + panelFolder + u'\0' + fkKey;
     if (m_outsideKnown && m_outsideQuery == cacheKey)
         return m_outside;
     m_outsideKnown = true;
     m_outsideQuery = cacheKey;
     m_outside = {};
     const pathtext::TypedPath typed = pathtext::splitTyped(text);
-    const QString target = !typed.folder.isEmpty() ? typed.folder : panelFolder;
+    const QString target = !typed.folder.isEmpty() ? typed.folder : !panelFolder.isEmpty() ? panelFolder : fkKey;
     if (target.size() < 2 || !target[0].isLetter() || target[1] != u':')
         return m_outside;
 

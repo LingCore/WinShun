@@ -1851,6 +1851,7 @@ private:
     bool m_typingOnlyDefault = false;
     bool m_typingLevelDefault = false;
     QString m_shownTyping; // typingKey() of the rows on screen, as m_shownText
+    QString m_shownFavoriteFolderKeyword; // favoriteFolderKeywordKey() of the rows on screen, so "dev" <-> "dev " re-searches
     // The box is for the folder typed in: it still starts with it, and the
     // list is the names' (not 内容, which takes the folder as a path typed;
     // not the panel, which has a folder filter of its own).
@@ -1882,6 +1883,14 @@ private:
         QString words;
     };
     std::optional<CommandFiles> commandFiles() const;
+    // A favorite folder's keyword followed by space ("dev " or "dev login"):
+    // searches directly inside that folder without needing Tab first (#867).
+    struct FavoriteFolderKeyword {
+        Favorite favorite;
+        QString words;
+    };
+    std::optional<FavoriteFolderKeyword> favoriteFolderKeyword() const;
+    QString favoriteFolderKeywordKey() const;
     static bool fileRow(const SearchResult& r); // a file's or folder's own row, one a command can be handed
     // The words after the folder typed in when there are some and the box is
     // for it (typedInFolder): "" otherwise.

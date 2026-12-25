@@ -492,6 +492,34 @@ QString commandWords(const Favorite& favorite, QStringView text)
         ? typed.sliced(n).trimmed().toString() : QString();
 }
 
+qsizetype typedFolderKeyword(const FavoriteList& favorites, QStringView text)
+{
+    qsizetype start = 0;
+    while (start < text.size() && text[start].isSpace())
+        ++start;
+    const QStringView from = text.sliced(start);
+    for (qsizetype i = 0; i < favorites.size(); ++i) {
+        const Favorite& f = favorites[i];
+        const qsizetype n = f.keyword.size();
+        if (f.kind == Favorite::Kind::Folder && n > 0 && from.size() > n
+            && from.first(n).compare(f.keyword, Qt::CaseInsensitive) == 0 && from[n].isSpace())
+            return i;
+    }
+    return -1;
+}
+
+QString folderKeywordWords(const Favorite& favorite, QStringView text)
+{
+    qsizetype start = 0;
+    while (start < text.size() && text[start].isSpace())
+        ++start;
+    const QStringView from = text.sliced(start);
+    const qsizetype n = favorite.keyword.size();
+    return favorite.kind == Favorite::Kind::Folder && n > 0 && from.size() > n && from[n].isSpace()
+            && from.first(n).compare(favorite.keyword, Qt::CaseInsensitive) == 0
+        ? from.sliced(n).trimmed().toString() : QString();
+}
+
 QString commandArguments(QStringView arguments, QStringView words)
 {
     // CommandLineToArgvW / CRT quoting: preserve spaces, quotes and trailing

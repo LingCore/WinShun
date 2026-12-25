@@ -168,6 +168,12 @@ qsizetype typedFavoriteKeyword(const FavoriteList& favorites, QStringView text);
 // words are passed as one Windows argument.
 qsizetype typedCommandKeyword(const FavoriteList& favorites, QStringView text);
 QString commandWords(const Favorite& favorite, QStringView text);
+// A folder favorite's keyword followed by whitespace ("dev " or "dev login")
+// scopes the search directly to that folder (GitHub #867). Leading whitespace
+// is ignored; trailing whitespace after the keyword is preserved so "dev "
+// lists the folder while "dev" alone keeps the folder row at #1 to open it.
+qsizetype typedFolderKeyword(const FavoriteList& favorites, QStringView text);
+QString folderKeywordWords(const Favorite& favorite, QStringView text);
 QString commandArguments(QStringView arguments, QStringView words);
 // Bounded PNG bytes from a command's saved icon; empty for an invalid icon.
 QByteArray favoriteIconPng(QStringView icon);

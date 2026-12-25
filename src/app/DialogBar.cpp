@@ -1499,6 +1499,16 @@ void DialogBar::search()
     request.typeFolders = named.typeFolders;
     request.conditions = named.conditions;
     request.browse = named.named();
+    if (m_favorites && !m_folderOnly) {
+        const QString& raw = named.named() ? named.words : m_query;
+        if (const qsizetype at = typedFolderKeyword(m_favorites->items(), raw); at >= 0) {
+            const Favorite& fav = m_favorites->items()[at];
+            request.text = folderKeywordWords(fav, raw);
+            request.currentFolder = fav.path;
+            request.currentFolderOnly = true;
+            request.browse = true;
+        }
+    }
     request.kindOrder = m_kind == filedialog::Kind::Save ? KindOrder::FoldersFirst : KindOrder::FilesFirst;
     request.preferredFolders = m_preferredFolders;
     request.excludedTypes = m_excludedTypes;

@@ -532,6 +532,23 @@ private slots:
         QCOMPARE(typedFavoriteKeyword(favorites, u""), -1);
         QCOMPARE(typedFavoriteKeyword(favorites, u"  "), -1);
 
+        // Folder keyword followed by space scopes search directly inside that folder (#867).
+        const FavoriteList mixed {
+            folder(u"D:\\work\\dev"_s, {}, u"dev"_s),
+            Favorite {Favorite::Kind::File, u"D:\\notes.txt"_s, u"notes"_s, u"nt"_s},
+            Favorite {Favorite::Kind::Command, u"winshun-command:c"_s, u"c"_s, u"cm"_s, u"a.exe {query}"_s},
+        };
+        QCOMPARE(typedFolderKeyword(mixed, u"dev"), -1); // no space: opens the folder itself
+        QCOMPARE(typedFolderKeyword(mixed, u"dev "), 0);
+        QCOMPARE(folderKeywordWords(mixed[0], u"dev "), QString());
+        QCOMPARE(typedFolderKeyword(mixed, u"  DEV   login.cpp  "), 0);
+        QCOMPARE(folderKeywordWords(mixed[0], u"  DEV   login.cpp  "), u"login.cpp"_s);
+        QCOMPARE(typedFolderKeyword(mixed, u"dev *.md"), 0);
+        QCOMPARE(folderKeywordWords(mixed[0], u"dev *.md"), u"*.md"_s);
+        QCOMPARE(typedFolderKeyword(mixed, u"devx login"), -1);
+        QCOMPARE(typedFolderKeyword(mixed, u"nt foo"), -1); // file favorite, not a folder
+        QCOMPARE(typedFolderKeyword(mixed, u"cm foo"), -1); // command favorite, not a folder
+
         QVERIFY(isValidFavoriteKeyword(u"gz"));
         QVERIFY(isValidFavoriteKeyword(u"工作"));
         QVERIFY(!isValidFavoriteKeyword(u""));
