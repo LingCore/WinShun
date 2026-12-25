@@ -52,6 +52,10 @@ BROKEN = {
         {"src/app/A.cpp": "const auto p = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT, f);\nd2d->CreateDCRenderTarget(&p, &t);"},
         {"src/app/A.cpp": "const auto p = D2D1::RenderTargetProperties();\nd2d->CreateDCRenderTarget(&p, &t);"},
     ],
+    "begin-move-is-checked": [
+        {"src/app/A.cpp": "void f() {\n    beginMoveRows(QModelIndex(), 0, 0, QModelIndex(), 2);\n    endMoveRows();\n}"},
+        {"src/app/A.cpp": "void f() { model->beginMoveColumns(QModelIndex(), 0, 0, QModelIndex(), 2); }"},
+    ],
 }
 
 FINE = {
@@ -74,6 +78,7 @@ FINE = {
                                                "src/app/B.cpp": "d2d->CreateHwndRenderTarget(D2D1::RenderTargetProperties(), w, &t);"},
     "theme-names-exist": {"src/app/qml/Theme.qml": "QtObject {\n  property list<real> sizes: []\n  function tok(name: string, fallback: var): var {}\n}",
                           "src/app/qml/A.qml": "Item {\n  width: Theme.tok(\"checkSize\", 18) + Theme.sizes[0]\n  // Theme.gone\n}"},
+    "begin-move-is-checked": {"src/app/A.cpp": "void f() {\n    if (beginMoveRows(QModelIndex(), 0, 0, QModelIndex(), 2)) endMoveRows();\n    const bool ok = model->beginMoveColumns(QModelIndex(), 0, 0, QModelIndex(), 2);\n}"},
 }
 
 
