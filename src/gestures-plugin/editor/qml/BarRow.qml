@@ -65,6 +65,20 @@ Item {
         onClicked: row.askAction()
     }
 
+    Text {
+        anchors.left: actionButton.right
+        anchors.leftMargin: 12
+        anchors.right: tools.left
+        anchors.rightMargin: 8
+        anchors.verticalCenter: parent.verticalCenter
+        visible: !row.provisional && row.kind === "builtin" && row.actionId === "websearch" && width >= 60
+        text: qsTr("选中网址直接打开")
+        textFormat: Text.PlainText
+        color: Theme.subtext
+        font.pixelSize: Theme.fontCaption
+        elide: Text.ElideRight
+    }
+
     Row {
         id: tools
         anchors.right: parent.right

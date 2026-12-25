@@ -3313,6 +3313,10 @@
         <translation>Search the web</translation>
     </message>
     <message>
+        <source>打开网址</source>
+        <translation>Open URL</translation>
+    </message>
+    <message>
         <source>安装增强文字识别…</source>
         <translation>Install enhanced text recognition…</translation>
     </message>

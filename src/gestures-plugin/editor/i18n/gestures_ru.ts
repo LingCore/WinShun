@@ -135,6 +135,10 @@
         <translation>Выберите действие</translation>
     </message>
     <message>
+        <source>选中网址直接打开</source>
+        <translation>Открывает URL напрямую</translation>
+    </message>
+    <message>
         <source>往前移</source>
         <translation>Сдвинуть влево</translation>
     </message>
@@ -627,6 +631,10 @@
     <message>
         <source>用选中的文字</source>
         <translation>Использует выделение</translation>
+    </message>
+    <message>
+        <source>选中网址直接打开</source>
+        <translation>Открывает URL напрямую</translation>
     </message>
     <message>
         <source>会先倒数 5 秒，可取消</source>

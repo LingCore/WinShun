@@ -1242,14 +1242,43 @@ AppList portablePrograms(const QStringList& folders, const std::stop_token& stop
             if (apps.size() >= kMaxPortablePrograms || stop.stop_requested())
                 return apps;
             const QString dir = base + u'\\' + sub;
-            const QStringList programs = programsOf(listFolder(dir).files);
-            QStringList chosen;
-            for (const QString& file : programs) {
-                if (namedAfter(sub, file))
-                    chosen.push_back(file);
+            const Listing subListing = listFolder(dir);
+            const QStringList programs = programsOf(subListing.files);
+            if (!programs.isEmpty()) {
+                QStringList chosen;
+                for (const QString& file : programs) {
+                    if (namedAfter(sub, file))
+                        chosen.push_back(file);
+                }
+                for (const QString& file : chosen.isEmpty() ? programs : chosen)
+                    add(dir + u'\\' + file);
+                continue;
             }
-            for (const QString& file : chosen.isEmpty() ? programs : chosen)
-                add(dir + u'\\' + file);
+            // No programs directly in `sub` (e.g. vendor/category folder like
+            // Tencent\Weixin\Weixin.exe or wrapper folder like App\bin\App.exe):
+            // check one more level, never descending into version/helper subfolders
+            // of an app folder that already had programs at level 1.
+            for (const QString& sub2 : subListing.folders) {
+                if (apps.size() >= kMaxPortablePrograms || stop.stop_requested())
+                    return apps;
+                const QString dir2 = dir + u'\\' + sub2;
+                const QStringList programs2 = programsOf(listFolder(dir2).files);
+                if (programs2.isEmpty())
+                    continue;
+                QStringList chosen;
+                for (const QString& file : programs2) {
+                    if (namedAfter(sub2, file))
+                        chosen.push_back(file);
+                }
+                if (chosen.isEmpty()) {
+                    for (const QString& file : programs2) {
+                        if (namedAfter(sub, file))
+                            chosen.push_back(file);
+                    }
+                }
+                for (const QString& file : chosen.isEmpty() ? programs2 : chosen)
+                    add(dir2 + u'\\' + file);
+            }
         }
     }
     return apps;
@@ -1356,7 +1385,7 @@ quint64 portableFingerprint(const QStringList& folders)
         WIN32_FILE_ATTRIBUTE_DATA info {};
         if (::GetFileAttributesExW(reinterpret_cast<LPCWSTR>((base + u'\\').utf16()), GetFileExInfoStandard, &info))
             hash.add(&info.ftLastWriteTime, sizeof info.ftLastWriteTime);
-        addFolderTree(hash, base.toStdWString(), 8); // its folders, not theirs: as deep as portablePrograms looks
+        addFolderTree(hash, base.toStdWString(), 7); // two levels of folders: as deep as portablePrograms looks
     }
     return hash.value();
 }

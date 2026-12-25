@@ -174,6 +174,8 @@ QString actionIcon(const gestures::Action& action)
 
 QString builtinNote(gestures::Builtin builtin)
 {
+    if (builtin == gestures::Builtin::WebSearch)
+        return Text::tr("选中网址直接打开");
     if (gestures::takesSelection(builtin))
         return Text::tr("用选中的文字");
     if (gestures::asksFirst(builtin))

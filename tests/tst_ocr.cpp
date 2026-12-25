@@ -1493,6 +1493,17 @@ private slots:
             sheetI18n.save(QDir(visualOut).filePath(u"translate-i18n-en-ru.png"_s));
         }
     }
+
+    void webAddressDetection()
+    {
+        using ws::capture::CaptureOcr;
+        QCOMPARE(CaptureOcr::webAddress(u"BG4JTS.github.io/ohmy-tab"_s), u"https://BG4JTS.github.io/ohmy-tab"_s);
+        QCOMPARE(CaptureOcr::webAddress(u"  https://example.com/a?b=1 \n"_s), u"https://example.com/a?b=1"_s);
+        QCOMPARE(CaptureOcr::webAddress(u"localhost:8080/api"_s), u"http://localhost:8080/api"_s);
+        QCOMPARE(CaptureOcr::webAddress(u"ordinary words"_s), QString());
+        QCOMPARE(CaptureOcr::webAddress(u"BG4JTS.github.io/ohmy-tab\nsecond line"_s), QString());
+        QCOMPARE(CaptureOcr::webAddress(u"main.py"_s), QString());
+    }
 };
 
 QTEST_MAIN(TestOcr)

@@ -15093,8 +15093,13 @@ private slots:
         };
         for (const QString& file : {u"Tool.exe"_s, u"unins000.exe"_s, u"readme.txt"_s, u"Shortcut.lnk"_s, u"Hidden.exe"_s,
                  uR"(Everything-1.4\Everything.exe)"_s, uR"(Everything-1.4\es.exe)"_s,
+                 uR"(Everything-1.4\sub\nested.exe)"_s,
                  uR"(PotPlayer\PotPlayerMini64.exe)"_s, uR"(PotPlayer\Update.exe)"_s, uR"(Suite\a.exe)"_s,
-                 uR"(Suite\b.exe)"_s, uR"(Deep\x\y.exe)"_s})
+                 uR"(Suite\b.exe)"_s,
+                 uR"(MyApp\bin\MyApp.exe)"_s, uR"(MyApp\bin\cli.exe)"_s,
+                 uR"(Tencent\Weixin\Weixin.exe)"_s, uR"(Tencent\Weixin\Uninstall.exe)"_s,
+                 uR"(Tencent\Weixin\4.2.1.11\WeixinPlayer.exe)"_s,
+                 uR"(Deep\x\y\z.exe)"_s})
             make(file);
         QVERIFY(::SetFileAttributesW(reinterpret_cast<LPCWSTR>((root + uR"(\Hidden.exe)"_s).utf16()), FILE_ATTRIBUTE_HIDDEN));
         const auto namesOf = [](const AppList& apps) {
@@ -15103,24 +15108,30 @@ private slots:
                 names.append(a.name);
             return names;
         };
-        const QStringList found {u"Shortcut"_s, u"Tool"_s, u"Everything"_s, u"PotPlayerMini64"_s, u"a"_s, u"b"_s};
+        // Level 0 + level 1 + level 2 ONLY under folders with no level-1 programs (Tencent\Weixin, MyApp\bin);
+        // never descends below an app folder that already has programs (Everything-1.4\sub) or into level 3.
+        const QStringList found {
+            u"Shortcut"_s, u"Tool"_s, u"Everything"_s, u"MyApp"_s, u"PotPlayerMini64"_s, u"a"_s, u"b"_s, u"Weixin"_s};
         QCOMPARE(namesOf(portablePrograms({root})), found);
         QCOMPARE(namesOf(portablePrograms({root, root + u'\\'})), found); // the same folder twice: once
         QCOMPARE(namesOf(portablePrograms({u"Z:\\no such folder"_s})), QStringList());
         QCOMPARE(portablePrograms({root}).front().id, root + uR"(\Shortcut.lnk)"_s);
 
-        // Named program files are apps too, if they are there.
+        // Named program files are apps too, even at level 3+, if they are there.
         UserApps user;
         user.folders = {root};
-        user.names = {{root + uR"(\Deep\x\y.exe)"_s, u"深处"_s}, {root + uR"(\Deep\gone.exe)"_s, u"不在"_s},
+        user.names = {{root + uR"(\Deep\x\y\z.exe)"_s, u"深处"_s}, {root + uR"(\Deep\gone.exe)"_s, u"不在"_s},
             {u"shell:AppsFolder\\Some.App"_s, u"某应用"_s}};
-        QCOMPARE(namesOf(userPrograms(user)), found + QStringList {u"y"_s});
+        QCOMPARE(namesOf(userPrograms(user)), found + QStringList {u"z"_s});
 
-        // Something added where they are looked for changes the fingerprint.
+        // Something added where they are looked for (level 1 or level 2) changes the fingerprint.
         const quint64 before = portableFingerprint({root});
         QCOMPARE(portableFingerprint({root}), before);
         make(uR"(Suite\c.exe)"_s);
-        QVERIFY(portableFingerprint({root}) != before);
+        const quint64 afterLevel1 = portableFingerprint({root});
+        QVERIFY(afterLevel1 != before);
+        make(uR"(Tencent\QQ\QQ.exe)"_s);
+        QVERIFY(portableFingerprint({root}) != afterLevel1);
 
         // The list: the Start menu's apps, then the programs it has not;
         // named as the user named them, the hidden ones left out.

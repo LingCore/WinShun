@@ -1294,8 +1294,23 @@ int runOcr(const QStringList& args)
                 .arg(copyTableCloses ? u"ok"_s : u"FAIL"_s).arg(copiedTableText.size()).arg(copiedTableHtml.size()).arg(closes));
         all = copyTableCloses && all;
 
+        // With a recognized bare web address (e.g. BG4JTS.github.io/ohmy-tab): the web button
+        // automatically labels itself 打开网址 / Open URL instead of 网页搜索.
+        reader.showText(u"BG4JTS.github.io/ohmy-tab"_s);
+        settle(window);
+        QObject* webAction = window->findChild<QObject*>(u"ocrWebAction"_s);
+        const QString urlLabel = webAction ? webAction->property("text").toString() : QString();
+        const QString activeUrl = window->property("activeUrl").toString();
+        const bool urlModeOk = webAction && activeUrl == u"https://BG4JTS.github.io/ohmy-tab"_s && !urlLabel.isEmpty();
+        say(u"ocr url mode: %1 (label '%2', url '%3')"_s.arg(urlModeOk ? u"ok"_s : u"FAIL"_s, urlLabel, activeUrl));
+        all = urlModeOk && saveGrab(window, out.filePath(u"ocr-url.png"_s)) && all;
+
         reader.showText(u"other words"_s); // the part closes with the words it was for
         settle(window);
+        const QString plainLabel = webAction ? webAction->property("text").toString() : QString();
+        const bool plainModeOk = window->property("activeUrl").toString().isEmpty() && plainLabel != urlLabel;
+        say(u"ocr plain mode: %1 (label '%2')"_s.arg(plainModeOk ? u"ok"_s : u"FAIL"_s, plainLabel));
+        all = plainModeOk && all;
         say(u"translation closed: %1 (plain %2), setup asked %3"_s.arg(window->height()).arg(plain).arg(setup));
         // As high as the new words alone (the window follows its words): no part under them.
         return finish(window, all && setup && !reader.translationShown() && window->height() == window->property("plainHeight").toInt());

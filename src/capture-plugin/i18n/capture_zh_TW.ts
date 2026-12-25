@@ -3313,6 +3313,10 @@
         <translation>網頁搜尋</translation>
     </message>
     <message>
+        <source>打开网址</source>
+        <translation>開啟網址</translation>
+    </message>
+    <message>
         <source>安装增强文字识别…</source>
         <translation>安裝增強文字辨識…</translation>
     </message>

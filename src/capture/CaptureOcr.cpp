@@ -2,6 +2,7 @@
 
 #include "Geometry.h"
 #include "QrCode.h"
+#include "WebAddress.h"
 #include "platform/PaddleOcr.h"
 
 #include <QCoreApplication>
@@ -321,6 +322,11 @@ void CaptureOcr::scanDone(int ticket, RedactScan scan)
     std::function<void(RedactScan)> done = std::move(m_scanDone);
     m_scanDone = nullptr;
     done(std::move(scan));
+}
+
+QString CaptureOcr::webAddress(const QString& text)
+{
+    return typedWebAddress(text).value_or(QString());
 }
 
 QString CaptureOcr::oneLine(const QString& text)

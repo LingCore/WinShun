@@ -222,6 +222,9 @@ public:
     // Joins soft-wrapped OCR lines into readable paragraphs while preserving
     // sentence-ending breaks, blank-line paragraph gaps, and list items.
     Q_INVOKABLE static QString mergeLines(const QString& text);
+    // Recognized web address (with scheme added when omitted, e.g. "BG4JTS.github.io/ohmy-tab"),
+    // or empty when `text` is not a direct web address.
+    Q_INVOKABLE static QString webAddress(const QString& text);
     Q_INVOKABLE void close() { emit closeRequested(); }
     Q_INVOKABLE void openLink(const QString& url) { emit openLinkRequested(url); }
 

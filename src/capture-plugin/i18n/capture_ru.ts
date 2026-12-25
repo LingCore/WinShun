@@ -3313,6 +3313,10 @@
         <translation>Поиск в интернете</translation>
     </message>
     <message>
+        <source>打开网址</source>
+        <translation>Открыть URL</translation>
+    </message>
+    <message>
         <source>安装增强文字识别…</source>
         <translation>Установить улучшенное распознавание текста…</translation>
     </message>

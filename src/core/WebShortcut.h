@@ -1,5 +1,7 @@
 #pragma once
 
+#include "WebAddress.h"
+
 #include <QByteArray>
 #include <QByteArrayView>
 #include <QList>
@@ -94,7 +96,7 @@ struct TypedKeyword {
 // number. None for words, for a path, and for a bare name whose ending is a
 // file's more often than a country's ("main.py", "notes.md", "logo.ai";
 // "www.x.py" and "x.py/docs" are addresses all the same).
-std::optional<QString> typedWebAddress(QStringView text);
+// typedWebAddress() is defined inline in WebAddress.h (shared with plugins).
 // "winshun-web:<address>": stands for that address's row.
 QString webAddressPath(const QString& address);
 

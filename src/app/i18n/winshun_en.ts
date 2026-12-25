@@ -14479,8 +14479,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Indexes .exe files and shortcuts here like Start Menu apps</translation>
     </message>
     <message>
-        <source>每个软件一个文件夹时也看下一层，有和文件夹同名的程序就只取它</source>
-        <translation>Also checks one level deeper for per-app folders; if an executable matches the folder name, only that one is kept</translation>
+        <source>每个软件一个文件夹、或按厂商/分类再套一层时都会收录；有和文件夹同名的程序就只取它</source>
+        <translation>Also scans per-app folders and one extra vendor/category level (e.g. Tencent\Weixin); if an executable matches the folder name, only that one is kept</translation>
     </message>
     <message>
         <source>设别名后原名仍可搜；在搜索结果中按 F2 也能改</source>

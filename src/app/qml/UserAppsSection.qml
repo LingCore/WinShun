@@ -27,7 +27,7 @@ SettingsSection {
         keywords: qsTr("绿色软件;便携;免安装;解压;portable;green;目录;文件夹").split(";")
         values: appsSection.apps.folders
         description: qsTr("收录文件夹里的 .exe 和快捷方式，像开始菜单里的软件一样搜索")
-        tip: qsTr("每个软件一个文件夹时也看下一层，有和文件夹同名的程序就只取它")
+        tip: qsTr("每个软件一个文件夹、或按厂商/分类再套一层时都会收录；有和文件夹同名的程序就只取它")
 
         FlatButton {
             dpr: appsSection.dpr

@@ -14451,8 +14451,8 @@
         <translation>收錄資料夾裡的 .exe 和捷徑，像開始選單裡的軟體一樣搜尋</translation>
     </message>
     <message>
-        <source>每个软件一个文件夹时也看下一层，有和文件夹同名的程序就只取它</source>
-        <translation>每個軟體一個資料夾時也看下一層，有和資料夾同名的程式就只取它</translation>
+        <source>每个软件一个文件夹、或按厂商/分类再套一层时都会收录；有和文件夹同名的程序就只取它</source>
+        <translation>每個軟體一個資料夾，或按廠商/分類再套一層時都會收錄；有和資料夾同名的程式就只取它</translation>
     </message>
     <message>
         <source>设别名后原名仍可搜；在搜索结果中按 F2 也能改</source>

@@ -101,6 +101,9 @@ Window {
     property bool copiedShown: false
     readonly property bool canMergeLines: words.text.indexOf("\n") >= 0
                                           && window.ocr.mergeLines(words.text) !== words.text
+    readonly property string activeText: words.selectedText.length > 0 ? words.selectedText : words.text
+    readonly property string activeUrl: !window.ocr.busy && window.ocr.link.length === 0
+                                        ? window.ocr.webAddress(activeText) : ""
 
     function flashCopied() {
         copiedShown = true
@@ -370,12 +373,14 @@ Window {
             }
             FlatButton {
                 id: webButton
+                objectName: "ocrWebAction"
                 dpr: window.dpr
                 visible: window.ocr.link.length === 0
-                text: qsTr("网页搜索")
+                text: window.activeUrl.length > 0 ? qsTr("打开网址") : qsTr("网页搜索")
                 enabled: !window.ocr.busy && words.text.trim().length > 0
-                onClicked: window.ocr.webSearch(words.selectedText.length > 0 ? words.selectedText : words.text)
+                onClicked: window.ocr.webSearch(window.activeText)
                 Component.onCompleted: window.frame.addControl(webButton)
+                HoverHandler { id: webButtonHover }
             }
         }
         // The picture's and the lines' buttons and the close, at the right: as wide as what is shown of them.
@@ -1018,6 +1023,7 @@ Window {
         dpr: window.dpr
         target: copyAllHover.hovered ? copyAllButton
             : copyTableHover.hovered ? copyTableButton
+            : webButtonHover.hovered && window.activeUrl.length > 0 ? webButton
             : copyTranslationHover.hovered ? copyTranslationButton
             : pictureButtonHover.hovered ? pictureButton
             : scaleButtonHover.hovered ? scaleButton
@@ -1026,6 +1032,7 @@ Window {
             : closeButtonHover.hovered ? closeButton : null
         text: copyAllHover.hovered ? qsTr("复制全部文字并关闭")
             : copyTableHover.hovered ? qsTr("复制为表格并关闭，可粘进 Excel / WPS")
+            : webButtonHover.hovered && window.activeUrl.length > 0 ? window.activeUrl
             : copyTranslationHover.hovered ? copyTranslationButton.Accessible.name
             : pictureButtonHover.hovered ? pictureButton.Accessible.name
             : languageButtonHover.hovered ? languageButton.Accessible.name

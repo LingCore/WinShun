@@ -135,6 +135,10 @@
         <translation>選一個動作</translation>
     </message>
     <message>
+        <source>选中网址直接打开</source>
+        <translation>選中網址直接開啟</translation>
+    </message>
+    <message>
         <source>往前移</source>
         <translation>往前移</translation>
     </message>
@@ -627,6 +631,10 @@
     <message>
         <source>用选中的文字</source>
         <translation>用選中的文字</translation>
+    </message>
+    <message>
+        <source>选中网址直接打开</source>
+        <translation>選中網址直接開啟</translation>
     </message>
     <message>
         <source>会先倒数 5 秒，可取消</source>
