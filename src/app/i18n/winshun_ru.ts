@@ -695,6 +695,10 @@
         <translation>Команда стороннего менеджера: показать расположение</translation>
     </message>
     <message>
+        <source>从文件管理器呼出时在原标签页打开</source>
+        <translation>Открывать в текущей вкладке файлового менеджера</translation>
+    </message>
+    <message>
         <source>资源管理器右键“用 Win顺 搜索此处”</source>
         <translation>Пункт «Искать здесь через WinShun» в контекстном меню</translation>
     </message>
@@ -9509,6 +9513,22 @@
     <message>
         <source>文件管理器;资源管理器;文件浏览器;默认文件管理器;打开文件夹;打开所在位置;Total Commander;Directory Opus;TC;Opus;XYplorer;Pulse;OneCommander;Arke;Rustyfiles;Q-Dir;QDir;自定义;其他;Tessoa;custom</source>
         <translation>файловый менеджер;проводник;проводник файлов;по умолчанию;открыть папку;открыть расположение;Total Commander;Directory Opus;TC;Opus;XYplorer;Pulse;OneCommander;Arke;Rustyfiles;Q-Dir;QDir;пользовательский;другие;Tessoa</translation>
+    </message>
+    <message>
+        <source>从文件管理器呼出时在原标签页打开</source>
+        <translation>Открывать в текущей вкладке файлового менеджера</translation>
+    </message>
+    <message>
+        <source>原标签页;当前标签页;回到来源窗口;文件管理器;原地跳转;双击 Ctrl;快捷键;资源管理器;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles;origin;tab;in place</source>
+        <translation>текущая вкладка;исходное окно;файловый менеджер;на месте;двойной Ctrl;горячая клавиша;Проводник;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles</translation>
+    </message>
+    <message>
+        <source>在文件管理器里用快捷键或双击呼出 Win顺 后，打开文件夹或按 Ctrl+Enter 定位单项时直接跳回该窗口当前标签页</source>
+        <translation>При вызове WinShun из файлового менеджера открытие папки или Ctrl+Enter для одного элемента переходит в текущую вкладку этого окна</translation>
+    </message>
+    <message>
+        <source>支持资源管理器、Total Commander、Directory Opus、XYplorer、OneCommander、Arke 和 Tessoa（0.31.2 及以上）；Pulse 和 Rustyfiles 会按自身规则切回窗口。关闭时按上方默认文件管理器打开</source>
+        <translation>Работает в текущей вкладке в Проводнике, Total Commander, Directory Opus, XYplorer, OneCommander, Arke и Tessoa (0.31.2+); Pulse и Rustyfiles переключаются по своим правилам. Когда выключено, используется файловый менеджер по умолчанию</translation>
     </message>
     <message>
         <source>Ctrl+G 转到文件管理器的文件夹</source>

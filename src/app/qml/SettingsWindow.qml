@@ -7648,6 +7648,22 @@ Window {
                 }
 
                 SettingRow {
+                    id: openInOriginTabRow
+                    title: qsTr("从文件管理器呼出时在原标签页打开")
+                    keywords: qsTr("原标签页;当前标签页;回到来源窗口;文件管理器;原地跳转;双击 Ctrl;快捷键;资源管理器;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles;origin;tab;in place").split(";")
+                    description: qsTr("在文件管理器里用快捷键或双击呼出 Win顺 后，打开文件夹或按 Ctrl+Enter 定位单项时直接跳回该窗口当前标签页")
+                    tip: qsTr("支持资源管理器、Total Commander、Directory Opus、XYplorer、OneCommander、Arke 和 Tessoa（0.31.2 及以上）；Pulse 和 Rustyfiles 会按自身规则切回窗口。关闭时按上方默认文件管理器打开")
+
+                    ToggleSwitch {
+                        objectName: "openInOriginTabToggle"
+                        dpr: window.dpr
+                        checked: window.editor.openInOriginTab
+                        Accessible.name: qsTr("从文件管理器呼出时在原标签页打开")
+                        onToggled: (on) => window.editor.openInOriginTab = on
+                    }
+                }
+
+                SettingRow {
                     title: qsTr("资源管理器右键“用 Win顺 搜索此处”")
                     keywords: qsTr("右键;右键菜单;上下文菜单;搜索此文件夹;在此搜索;资源管理器;context menu").split(";")
                     description: qsTr("右键文件夹、文件夹空白处或磁盘，只在那里面搜；Windows 11 在“显示更多选项”里")

@@ -604,6 +604,14 @@ QString xyplorerGoScript(const QString& folder, const QStringList& names)
     return script + u" focus 'XY';"_s;
 }
 
+QString xyplorerCurrentTabScript(const QString& folder, const QStringList& names)
+{
+    QString script = u"::goto %1;"_s.arg(xyplorerQuoted(folder));
+    if (!names.isEmpty())
+        script += u' ' + xyplorerSelectScript(names);
+    return script + u" focus 'XY';"_s;
+}
+
 QString xyplorerSelectScript(const QStringList& names)
 {
     const QString select = u"selectitems %1, , 1;"_s.arg(xyplorerQuoted(names.join(u'|')));

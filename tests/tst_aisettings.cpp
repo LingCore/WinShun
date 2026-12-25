@@ -895,6 +895,9 @@ private slots:
         env.fileManagerAvailable = [](const QString&) { return true; };
         state.settings.fileManagerOpenCommand = u"fm.exe {path}"_s;
         QVERIFY(makePlan(state, one(u"Launcher/FileManager"_s, u"custom"_s), env).problems.isEmpty());
+        const Plan originPlan = makePlan(state, one(u"Launcher/OpenInOriginTab"_s, true), env);
+        QVERIFY(originPlan.problems.isEmpty());
+        QVERIFY(originPlan.result.settings.openInOriginTab);
     }
 
     void listsAreDeduplicatedAndNormalised()

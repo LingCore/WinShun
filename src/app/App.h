@@ -58,6 +58,7 @@ namespace ws {
 namespace preview { struct DoubleTapActionsProbe; struct IdleOpenProbe; struct ForegroundUseProbe; struct ClipboardAnimationProbe; struct SearchShadowProbe; struct LauncherSettingsProbe; struct EntryHotkeyProbe; struct CommandHotkeyProbe; }
 
 namespace admintap { enum class Listener : std::uint8_t; }
+namespace filemanager { enum class Kind; }
 
 namespace piedrop {
 class FileOperations;
@@ -1007,15 +1008,20 @@ private:
     std::unique_ptr<ComWorker> m_typingWorker; // queries a file display's folder (folderTyped); before m_typing
     std::unique_ptr<TypeToSearch> m_typing; // while StartMenuTyping, ExplorerTyping, OpusTyping, DesktopTyping or PasteFile is on
     std::unique_ptr<EverythingServer> m_everything; // while EverythingCompat is on; after m_index, which it asks
-    // The launcher is up from typing in this Explorer or Opus window and tab:
-    // Esc goes back to the window, a folder opened goes to the tab (openInTypingTab).
-    // Cleared by any other opening (showLauncher), by hiding the launcher,
-    // and when a pinned one loses the focus: never another opening's.
+    // The launcher is up from typing in a file manager window, or from an
+    // explicit shortcut / double-tap with Settings::openInOriginTab enabled:
+    // Esc goes back to the window, a folder opened or single item revealed goes
+    // to that window's tab (openInTypingTab). Cleared by any other opening
+    // (showLauncher), by hiding the launcher, and when a pinned one loses focus.
     struct TypingOrigin {
         HWND root = nullptr;
         HWND tab = nullptr;
         TypingIn in = TypingIn::Explorer;
         QString folder;
+        // Set when captured from an explicit shortcut / double-tap invocation
+        // rather than folder type-to-search.
+        std::optional<filemanager::Kind> shortcutManager;
+        DWORD pid = 0;
     };
     TypingOrigin m_typingOrigin;
     QSet<QString> m_arkeTypingSkipped; // privacy-safe diagnostic reasons recorded once per run (#856)

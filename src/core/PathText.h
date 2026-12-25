@@ -188,6 +188,9 @@ QString xyplorerAskScript(const QString& ours);
 // list is loaded by the time it is selected in. The tab on top already is left
 // as it is: seltab loads it again, which drops its selection and moves its list.
 QString xyplorerGoScript(const QString& folder, const QStringList& names);
+// Navigates the active pane's current tab in place to `folder` (preserving
+// Back history), then selects `names` (none: nothing) and focuses XYplorer.
+QString xyplorerCurrentTabScript(const QString& folder, const QStringList& names);
 
 // A script that selects `names` (file names in XYplorer's list) with the
 // first one focused, and brings that one into sight. XYplorer's selectitems,

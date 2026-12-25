@@ -184,7 +184,7 @@ int tessoaFixture(const QString& ready, const QString& folderFile)
     signal.write(QByteArray::number(reinterpret_cast<quintptr>(window)));
     signal.close();
     const QByteArray suffix = "\nhwnd " + QByteArray::number(reinterpret_cast<quintptr>(window)) + '\n';
-    for (int i = 0; i < 11; ++i) {
+    for (int i = 0; i < 13; ++i) {
         if (!::ConnectNamedPipe(pipe.get(), nullptr) && ::GetLastError() != ERROR_PIPE_CONNECTED) return 4;
         quint32 length = 0;
         DWORD done = 0;
@@ -1464,6 +1464,13 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(hangDonePath), 3000);
             QVERIFY(QFile::remove(hangMarkerPath));
         }
+        // Unified goToInWindow for Tessoa: folder opens in-tab, item reveals in-tab.
+        const QString item = QDir::toNativeSeparators(QDir(folder).filePath(u"note.txt"_s));
+        QVERIFY(ws::filemanager::goToInWindow(ws::filemanager::Kind::Tessoa, window, window, folder.toStdWString())); // #12
+        QTRY_COMPARE(call(), QJsonArray({u"--open-window="_s + folder, tab}));
+        QVERIFY(ws::filemanager::goToInWindow(
+            ws::filemanager::Kind::Tessoa, window, window, folder.toStdWString(), item.toStdWString())); // #13
+        QTRY_COMPARE(call(), QJsonArray({u"--reveal-window="_s + item, tab}));
         QVERIFY(child.state() == QProcess::NotRunning || child.waitForFinished(5000));
         QCOMPARE(child.exitCode(), 0);
         QVERIFY(ws::tessoa::launch(executable.toStdWString(), folder.toStdWString(), false));
@@ -1547,10 +1554,12 @@ private slots:
         QVERIFY(ws::filemanager::openFolder(ws::filemanager::Kind::Rustyfiles, behind.toStdWString()));
         QVERIFY(ws::filemanager::goToInFront(ws::filemanager::Kind::Rustyfiles, front.toStdWString()));
         QVERIFY(ws::filemanager::reveal(ws::filemanager::Kind::Rustyfiles, {targetFile.toStdWString()}));
-        QTRY_VERIFY_WITH_TIMEOUT(readLoggedCalls().size() >= 3, 5000);
+        QVERIFY(ws::filemanager::goToInWindow(ws::filemanager::Kind::Rustyfiles, window, window, second.toStdWString()));
+        QTRY_VERIFY_WITH_TIMEOUT(readLoggedCalls().size() >= 4, 5000);
         const QStringList logged = readLoggedCalls();
         QVERIFY(logged.contains(behind));
         QVERIFY(logged.contains(front));
+        QVERIFY(logged.contains(second));
         QVERIFY(logged.contains(u"--select|"_s + targetFile));
 
         // Two windows, neither active (dialog in front), listed in reverse Z-order

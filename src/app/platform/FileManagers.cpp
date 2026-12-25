@@ -2629,6 +2629,92 @@ bool goToInFront(Kind kind, const std::wstring& folder)
     return false;
 }
 
+bool goToInWindow(Kind kind, HWND root, HWND tab, const std::wstring& folder, const std::wstring& select)
+{
+    if (!root || !::IsWindow(root) || folder.empty())
+        return false;
+    switch (kind) {
+    case Kind::Explorer:
+        return goToKeepingFocus(tab ? tab : root, folder, select);
+    case Kind::DirectoryOpus: {
+        const std::wstring exe = opusProgram();
+        if (exe.empty())
+            return false;
+        bringToFront(root);
+        const auto inFront = [root] {
+            return ::GetForegroundWindow() == root && kindOf(root) == Kind::DirectoryOpus;
+        };
+        if (!waitFor(inFront, std::chrono::milliseconds(500)))
+            return false;
+        if (!run(exe,
+                L"/acmd Go " + quoted(select.empty() ? folder : select) + (select.empty() ? L"" : L" OPENCONTAINER"),
+                !select.empty()))
+            return false;
+        if (!select.empty())
+            selectAloneInOpus(exe, folder, QFileInfo(QString::fromStdWString(select)).fileName(), true);
+        return true;
+    }
+    case Kind::TotalCommander: {
+        const std::wstring exe = totalCommanderProgram();
+        if (exe.empty())
+            return false;
+        DWORD pid = 0;
+        if (::GetWindowThreadProcessId(root, &pid) && pid)
+            ::AllowSetForegroundWindow(pid);
+        if (select.empty())
+            return run(exe, L"/O /S /L=" + quoted(folder), false);
+        const QFileInfo info(QString::fromStdWString(select));
+        const std::wstring args = std::wstring(L"/O /S ") + (info.isDir() && !info.isRoot() ? L"/P " : L"")
+            + L"/L=" + quoted(select);
+        return run(exe, args, false);
+    }
+    case Kind::XYplorer: {
+        const QStringList names = select.empty() ? QStringList() : QStringList {QFileInfo(QString::fromStdWString(select)).fileName()};
+        const std::wstring script = pathtext::xyplorerCurrentTabScript(QString::fromStdWString(folder), names).toStdWString();
+        if (!askXYplorer(root, [&](const std::wstring&) { return script; }).delivered)
+            return false;
+        bringToFront(root);
+        return true;
+    }
+    case Kind::OneCommander: {
+        const std::wstring target = select.empty() || isFolder(select) ? folder : select;
+        if (!goToInOneCommanderWindow(root, target))
+            return false;
+        bringToFront(root);
+        return true;
+    }
+    case Kind::Arke:
+        return goToInArkeWindow(root, folder, select);
+    case Kind::Tessoa:
+        return tessoa::navigate(root, select.empty() ? folder : select, !select.empty(), tessoa::Target::Manager);
+    case Kind::Pulse: {
+        const std::wstring exe = pulseProgram();
+        if (exe.empty())
+            return false;
+        if (select.empty())
+            return openFolder(Kind::Pulse, folder);
+        letPulseToFront();
+        const QFileInfo info(QString::fromStdWString(select));
+        const QString handed = info.isFile() ? QDir::toNativeSeparators(info.filePath()) : QString::fromStdWString(folder);
+        return run(exe, pathtext::commandArgument(handed).toStdWString(), false);
+    }
+    case Kind::Rustyfiles: {
+        const std::wstring exe = rustyfilesProgram();
+        if (exe.empty())
+            return false;
+        if (select.empty())
+            return openFolder(Kind::Rustyfiles, folder);
+        letRustyfilesToFront();
+        const QFileInfo info(QString::fromStdWString(select));
+        const std::wstring arg = pathtext::commandArgument(QDir::toNativeSeparators(info.filePath())).toStdWString();
+        return run(exe, info.isRoot() ? arg : L"--select " + arg, false);
+    }
+    case Kind::Custom:
+        break;
+    }
+    return false;
+}
+
 bool openOpusPreferences()
 {
     const std::wstring exe = opusProgram();

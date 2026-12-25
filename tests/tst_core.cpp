@@ -1896,12 +1896,18 @@ private slots:
 
         // A function the running version lacks opens its error window (GitHub #740):
         // pathreal() (22.40.0244) only behind the version, dualpane() (27.20.0707) not at all.
-        for (QString script : {pathtext::xyplorerAskScript(u"123"_s), pathtext::xyplorerGoScript(u"D:\\It's\\"_s, {u"a.txt"_s})}) {
+        for (QString script : {pathtext::xyplorerAskScript(u"123"_s), pathtext::xyplorerGoScript(u"D:\\It's\\"_s, {u"a.txt"_s}),
+                 pathtext::xyplorerCurrentTabScript(u"D:\\It's\\"_s, {u"a.txt"_s})}) {
             script.remove(u"if (\"<xyver>\" >= '22.40.0244') { $r = pathreal($t); }"_s);
             QVERIFY2(!script.contains(u"pathreal"_s) && !script.contains(u"dualpane"_s), qUtf8Printable(script));
             QVERIFY2(!script.contains(u'%'), qUtf8Printable(script));
         }
         QVERIFY(pathtext::xyplorerGoScript(u"D:\\It's\\"_s, {}).contains(u"$p = 'd:\\it''s';"_s));
+        const QString inTab = pathtext::xyplorerCurrentTabScript(u"D:\\It's\\"_s, {u"a.txt"_s});
+        QVERIFY(inTab.startsWith(u"::goto 'D:\\It''s\\';"_s));
+        QVERIFY(inTab.contains(u"selectitems 'a.txt', , 1;"_s));
+        QVERIFY(inTab.endsWith(u"focus 'XY';"_s));
+        QVERIFY(!inTab.contains(u"tab('new'"_s));
     }
 
     // What Pulse keeps in its session.json (filemanager::, GitHub #41).

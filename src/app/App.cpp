@@ -1009,8 +1009,8 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     connect(&m_typingSelectionTimer, &QTimer::timeout, this, [this] {
         const int pointed = m_launcher->pointedRow();
         const auto* row = m_launcher->results()->at(pointed >= 0 ? pointed : m_launcher->currentRow());
-        if (!row || row->isApp() || row->elsewhere || !m_typingOrigin.tab || m_typingOrigin.in != TypingIn::Explorer
-            || !launcherShown()) {
+        if (!row || row->isApp() || row->elsewhere || !m_typingOrigin.tab || m_typingOrigin.shortcutManager
+            || m_typingOrigin.in != TypingIn::Explorer || !launcherShown()) {
             hideSelectionMark(); // no file of that folder: what Explorer has selected is not the row's
             return;
         }

@@ -244,6 +244,13 @@ std::wstring frontFolder(HWND window);
 // or Custom (openFolder).
 // False when it is not installed.
 bool goToInFront(Kind kind, const std::wstring& folder);
+// Navigates the originating file manager window `root` (and Explorer `tab`)
+// to `folder` in place, optionally selecting `select` (full path to a file or
+// subfolder inside `folder`) when the manager supports in-tab navigation.
+// Pulse and Rustyfiles have no in-tab switch and open/reveal by their own
+// rules. False when the window is gone, unsupported (e.g. Tessoa API 1,
+// XYplorer Free) or the manager is not installed. Worker thread only.
+bool goToInWindow(Kind kind, HWND root, HWND tab, const std::wstring& folder, const std::wstring& select = {});
 // Directory Opus's Preferences window.
 bool openOpusPreferences();
 // Directory Opus's settings file (prefs.oxc); empty when there is none.

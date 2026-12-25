@@ -100,6 +100,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(QString fileManagerOpenCommand READ fileManagerOpenCommand WRITE setFileManagerOpenCommand NOTIFY changed FINAL)
     Q_PROPERTY(QString fileManagerRevealCommand READ fileManagerRevealCommand WRITE setFileManagerRevealCommand NOTIFY changed FINAL)
     Q_PROPERTY(QString fileManagerProblem READ fileManagerProblem NOTIFY changed FINAL)
+    Q_PROPERTY(bool openInOriginTab READ openInOriginTab WRITE setOpenInOriginTab NOTIFY changed FINAL)
     Q_PROPERTY(bool explorerMenu READ explorerMenu WRITE setExplorerMenu NOTIFY changed FINAL)
     Q_PROPERTY(bool explorerPinPicture READ explorerPinPicture WRITE setExplorerPinPicture NOTIFY changed FINAL)
     Q_PROPERTY(bool explorerHangPicture READ explorerHangPicture WRITE setExplorerHangPicture NOTIFY changed FINAL)
@@ -641,6 +642,8 @@ public:
     QString fileManagerRevealCommand() const { return m_settings.fileManagerRevealCommand; }
     void setFileManagerRevealCommand(const QString& command);
     QString fileManagerProblem() const;
+    bool openInOriginTab() const { return m_settings.openInOriginTab; }
+    void setOpenInOriginTab(bool on);
     // Asks for a program: a command line running it with {path}, to fill a
     // command in with; empty when none was picked.
     Q_INVOKABLE QString pickFileManagerProgram();

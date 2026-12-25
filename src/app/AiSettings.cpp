@@ -293,6 +293,9 @@ std::vector<Entry> buildCatalog()
     add(readOnlyText({"Launcher/FileManagerRevealCommand", QT_TRANSLATE_NOOP("AiSettings", "其他文件管理器：显示所在位置的命令"), "files_and_dialogs", 1,
                          "The command line that shows a file selected in its folder with the 'custom' file manager. AI can read it and not change it."},
         &Settings::fileManagerRevealCommand));
+    add(boolean({"Launcher/OpenInOriginTab", QT_TRANSLATE_NOOP("AiSettings", "从文件管理器呼出时在原标签页打开"), "files_and_dialogs", 1,
+                    "When WinShun is opened by shortcut or double-tap from a file manager window, opening a folder or revealing a single item (Ctrl+Enter) navigates that window's current tab in place instead of opening in the default file manager."},
+        &Settings::openInOriginTab));
     add(boolean({"Launcher/ExplorerMenu", QT_TRANSLATE_NOOP("AiSettings", "资源管理器右键“用 Win顺 搜索此处”"), "files_and_dialogs", 1,
                     "Adds 用 Win顺 搜索此处 to the right-click menu of folders in File Explorer."},
         &Settings::explorerMenu));

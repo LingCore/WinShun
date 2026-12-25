@@ -1195,6 +1195,7 @@ void Settings::load()
         fileManager = d.fileManager;
     fileManagerOpenCommand = readOrDefault(s, u"Launcher/FileManagerOpenCommand"_s, d.fileManagerOpenCommand).trimmed();
     fileManagerRevealCommand = readOrDefault(s, u"Launcher/FileManagerRevealCommand"_s, d.fileManagerRevealCommand).trimmed();
+    openInOriginTab = readOrDefault(s, u"Launcher/OpenInOriginTab"_s, d.openInOriginTab);
     // What Win顺 adds to Windows. An ini with other things in it but not these
     // is an earlier version's, which had them on. A new copy removed by
     // deleting its folder has them off, written at once: loading writes to the
@@ -1859,6 +1860,7 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Launcher/FileManager"_s, fileManager);
     s.setValue(u"Launcher/FileManagerOpenCommand"_s, fileManagerOpenCommand);
     s.setValue(u"Launcher/FileManagerRevealCommand"_s, fileManagerRevealCommand);
+    s.setValue(u"Launcher/OpenInOriginTab"_s, openInOriginTab);
     s.setValue(u"Launcher/ExplorerMenu"_s, explorerMenu);
     s.setValue(u"Launcher/ExplorerPinPicture"_s, explorerPinPicture);
     s.setValue(u"Launcher/ExplorerHangPicture"_s, explorerHangPicture);

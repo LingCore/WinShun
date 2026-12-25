@@ -192,6 +192,10 @@ struct Settings {
     // standing for it (pathtext::customCommand).
     QString fileManagerOpenCommand;
     QString fileManagerRevealCommand;
+    // Invoked by shortcut / double-tap from a file manager window: opening a
+    // folder or revealing a single item navigates that window's current tab
+    // in place instead of opening in the default file manager.
+    bool openInOriginTab = false;
     bool explorerMenu = true; // "用 Win顺 搜索此处" in Explorer's right-click menu (shellmenu::)
     bool explorerPinPicture = true; // "贴到屏幕（Win顺）" on pictures in Explorer's right-click menu (shellmenu::applyPinPicture)
     bool explorerHangPicture = true; // "挂到晾衣绳（Win顺）" under it (shellmenu::applyHangPicture)

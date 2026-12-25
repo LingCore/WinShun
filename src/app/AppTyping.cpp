@@ -1137,7 +1137,7 @@ void App::cancelTypingSelection()
 void App::followTypingSelection()
 {
     cancelTypingSelection();
-    if (m_typingOrigin.tab && m_typingOrigin.in == TypingIn::Explorer)
+    if (m_typingOrigin.tab && !m_typingOrigin.shortcutManager && m_typingOrigin.in == TypingIn::Explorer)
         m_typingSelectionTimer.start();
 }
 
@@ -1145,8 +1145,8 @@ void App::placeSelectionMark(const std::optional<RECT>& bounds)
 {
     // Above the window typed in as a whole: Clover's, which holds Explorer's in a tab.
     const HWND over = m_typingOrigin.root && ::IsWindow(m_typingOrigin.root) ? ::GetAncestor(m_typingOrigin.root, GA_ROOT) : nullptr;
-    if (!over || !m_typingOrigin.tab || m_typingOrigin.in != TypingIn::Explorer || !launcherShown()
-        || !m_settings.explorerTypingFrame) {
+    if (!over || !m_typingOrigin.tab || m_typingOrigin.shortcutManager || m_typingOrigin.in != TypingIn::Explorer
+        || !launcherShown() || !m_settings.explorerTypingFrame) {
         hideSelectionMark();
         return;
     }
@@ -1164,7 +1164,7 @@ void App::placeSelectionMark(const std::optional<RECT>& bounds)
 void App::followSelectionMark()
 {
     const TypingOrigin origin = m_typingOrigin;
-    if (!origin.tab || origin.in != TypingIn::Explorer || !launcherShown() || !m_typingWorker
+    if (!origin.tab || origin.shortcutManager || origin.in != TypingIn::Explorer || !launcherShown() || !m_typingWorker
         || !m_settings.explorerTypingFrame) {
         hideSelectionMark();
         return;
@@ -1192,9 +1192,17 @@ void App::hideSelectionMark()
 
 bool App::revealInTypingTab(const QString& path)
 {
+    // When invoked by shortcut with openInOriginTab, navigate the originating
+    // file manager window regardless of the default file manager setting.
+    // A drive has nothing above it to select it in: open the drive there.
+    const QFileInfo info(path);
+    if (m_typingOrigin.shortcutManager) {
+        if (info.isRoot())
+            return openInTypingTab(QDir::toNativeSeparators(info.filePath()));
+        return openInTypingTab(QDir::toNativeSeparators(info.absolutePath()), QDir::toNativeSeparators(path));
+    }
     // Opus, OneCommander and Arke keep the originating pane. Explorer follows the
     // chosen manager. A drive has nothing above it to select it in.
-    const QFileInfo info(path);
     if ((m_typingOrigin.in == TypingIn::Explorer && shell::fileManager() != filemanager::Kind::Explorer) || info.isRoot())
         return false;
     return openInTypingTab(QDir::toNativeSeparators(info.absolutePath()), QDir::toNativeSeparators(path));
@@ -1208,17 +1216,39 @@ bool App::openInTypingTab(const QString& folder, const QString& select)
     if (!from.tab)
         return false;
     const HWND root = ::IsWindow(from.tab) ? folderview::frameOf(from.tab) : nullptr;
-    if (!root || root != from.root) {
+    DWORD pid = 0;
+    if (!root || root != from.root || (from.pid && (!::GetWindowThreadProcessId(root, &pid) || pid != from.pid))) {
         qWarning() << "Folder typing: the tab typed in is gone; the folder opens in a new window";
         return false;
+    }
+    if (!m_typingWorker)
+        m_typingWorker = std::make_unique<ComWorker>();
+    if (from.shortcutManager) {
+        const filemanager::Kind manager = *from.shortcutManager;
+        // Explorer and Opus /acmd need the originating window in front before
+        // navigating; other managers either activate on success or bring
+        // themselves forward (avoid flashing an unsupported peer before fallback).
+        if (manager == filemanager::Kind::Explorer || manager == filemanager::Kind::DirectoryOpus)
+            ::SetForegroundWindow(root);
+        else if (from.pid)
+            ::AllowSetForegroundWindow(from.pid);
+        m_typingWorker->post([from, manager, path = QDir::toNativeSeparators(folder), select = QDir::toNativeSeparators(select)] {
+            DWORD currentPid = 0;
+            if (::GetWindowThreadProcessId(from.root, &currentPid) && currentPid == from.pid
+                && filemanager::goToInWindow(manager, from.root, from.tab, path.toStdWString(), select.toStdWString()))
+                return;
+            if (select.isEmpty())
+                shell::open(path);
+            else
+                shell::reveal(select);
+        });
+        return true;
     }
     // Back to the front first (allowed: the launcher is in front), as Esc
     // does; the tab goes there on the worker that asks the file manager its folder,
     // which waits until it shows it: a key typed at once, asked behind it,
     // searches the new folder.
     ::SetForegroundWindow(root);
-    if (!m_typingWorker)
-        m_typingWorker = std::make_unique<ComWorker>();
     if (from.in == TypingIn::OneCommander || from.in == TypingIn::Arke) {
         // Its active pane, the one typed in (its focus moved nowhere since:
         // the launcher had it). A file is selected in its folder.

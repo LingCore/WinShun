@@ -2032,6 +2032,14 @@ void SettingsEditor::setFileManagerRevealCommand(const QString& command)
     commit();
 }
 
+void SettingsEditor::setOpenInOriginTab(bool on)
+{
+    if (m_settings.openInOriginTab == on)
+        return;
+    m_settings.openInOriginTab = on;
+    commit();
+}
+
 QString SettingsEditor::fileManagerProblem() const
 {
     if (m_settings.fileManager != u"custom")

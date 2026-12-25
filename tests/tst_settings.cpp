@@ -1731,6 +1731,12 @@ private slots:
         ini.sync();
         restored.load();
         QCOMPARE(restored.fileManager, u"explorer"_s);
+
+        QVERIFY(!restored.openInOriginTab);
+        settings.openInOriginTab = true;
+        settings.save();
+        restored.load();
+        QVERIFY(restored.openInOriginTab);
     }
 
     void everythingCompat() // GitHub #40: off unless asked for, kept once on
