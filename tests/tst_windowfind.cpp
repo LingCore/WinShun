@@ -709,6 +709,10 @@ private slots:
         QVERIFY(isExcludedProgram(L"dopus.exe", excluded));
         QVERIFY(!isExcludedProgram(L"rundll32.exe", excluded));
 
+        // Integrity check never flags invalid PID or our own process as higher-integrity.
+        QVERIFY(!FocusWatch::isHigherIntegrity(0));
+        QVERIFY(!FocusWatch::isHigherIntegrity(::GetCurrentProcessId()));
+
         // International key triggers: OEM keys allowed into ToUnicodeEx, verified by isTypingText().
         QVERIFY(mayStartListTyping('S', true, false, false));
         QVERIFY(mayStartListTyping('1', true, false, false));
@@ -911,6 +915,46 @@ private slots:
                         const QImage cImgQt(cImg.bgra.data(), cImg.width, cImg.height, cImg.width * 4, QImage::Format_ARGB32);
                         QVERIFY(cImgQt.save(QStringLiteral("%1/control_%2_%3_150.png")
                                                 .arg(previewDir, QString::fromLatin1(lc.tag), dark ? u"dark"_s : u"light"_s)));
+                    }
+                }
+
+                // Elevated-window notice (UIPI degradation) must render distinctly with zero clipping/truncation
+                // across all 3 languages, both themes, both popup widths, and 100% / 150% / 175% DPI.
+                for (const UINT dpi : {UINT(96), UINT(144), UINT(168)}) {
+                    for (const Mode mode : {Mode::Window, Mode::Control}) {
+                        PopupSnapshot eSnap;
+                        eSnap.look.dark = dark;
+                        eSnap.look.lang = lc.lang;
+                        eSnap.dpi = dpi;
+                        eSnap.mode = mode;
+                        eSnap.elevatedBlocked = true;
+
+                        const RenderedImage eImg = renderPopupSnapshot(eSnap);
+                        QVERIFY(eImg.width > 300 && eImg.height > 100);
+                        QVERIFY2(!eImg.emptyTextClipped,
+                            qPrintable(QStringLiteral("elevated notice clipped in %1 mode=%2 @ %3 dpi")
+                                           .arg(lc.tag).arg(static_cast<int>(mode)).arg(dpi)));
+
+                        PopupSnapshot plainEmpty = eSnap;
+                        plainEmpty.elevatedBlocked = false;
+                        const RenderedImage pImg = renderPopupSnapshot(plainEmpty);
+                        QVERIFY2(!pImg.emptyTextClipped,
+                            qPrintable(QStringLiteral("empty notice clipped in %1 mode=%2 @ %3 dpi")
+                                           .arg(lc.tag).arg(static_cast<int>(mode)).arg(dpi)));
+                        QVERIFY(eImg.bgra != pImg.bgra);
+
+                        if (!previewDir.isEmpty() && mode == Mode::Window && (dpi == 96 || dpi == 144 || dpi == 168)) {
+                            const QImage eImgQt(eImg.bgra.data(), eImg.width, eImg.height, eImg.width * 4, QImage::Format_ARGB32);
+                            const int pct = dpi == 168 ? 175 : (dpi == 144 ? 150 : 100);
+                            QVERIFY(eImgQt.save(QStringLiteral("%1/elevated_%2_%3_%4.png")
+                                                    .arg(previewDir, QString::fromLatin1(lc.tag), dark ? u"dark"_s : u"light"_s)
+                                                    .arg(pct)));
+                        }
+                        if (!previewDir.isEmpty() && mode == Mode::Control && dpi == 144) {
+                            const QImage eImgQt(eImg.bgra.data(), eImg.width, eImg.height, eImg.width * 4, QImage::Format_ARGB32);
+                            QVERIFY(eImgQt.save(QStringLiteral("%1/elevated_narrow_%2_%3_150.png")
+                                                    .arg(previewDir, QString::fromLatin1(lc.tag), dark ? u"dark"_s : u"light"_s)));
+                        }
                     }
                 }
             }

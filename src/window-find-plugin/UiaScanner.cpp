@@ -1,5 +1,6 @@
 #include "UiaScanner.h"
 
+#include "FocusWatch.h"
 #include "ThreadNote.h"
 
 #include <commctrl.h>
@@ -413,6 +414,14 @@ ScanResult UiaSession::scanControl(HWND root, HWND control, std::uint64_t genera
     ::GetWindowRect(control, &out.anchorBounds);
     out.windowTitle = windowTitleOf(root);
 
+    DWORD pid = 0;
+    ::GetWindowThreadProcessId(root, &pid);
+    if (FocusWatch::isHigherIntegrity(pid)) {
+        out.elevatedBlocked = true;
+        out.failed = true;
+        return out;
+    }
+
     m_generation = generation;
     m_mode = Mode::Control;
     m_root = root;
@@ -684,6 +693,14 @@ ScanResult UiaSession::scanWindow(HWND root, HWND focusedControl, std::uint64_t 
     else
         out.anchorBounds = out.windowBounds;
     out.windowTitle = windowTitleOf(root);
+
+    DWORD pid = 0;
+    ::GetWindowThreadProcessId(root, &pid);
+    if (FocusWatch::isHigherIntegrity(pid)) {
+        out.elevatedBlocked = true;
+        out.failed = true;
+        return out;
+    }
 
     if (!ensureReady()) {
         out.failed = true;

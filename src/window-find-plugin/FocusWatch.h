@@ -72,6 +72,9 @@ public:
     // Whether the current process has Administrator (High IL) token.
     static bool ownProcessElevated();
 
+    // Whether `pid` runs at a higher integrity level than our own process (UIPI blocks access).
+    static bool isHigherIntegrity(DWORD pid);
+
 private:
     static void CALLBACK eventProc(HWINEVENTHOOK, DWORD event, HWND hwnd, LONG idObject, LONG idChild, DWORD thread, DWORD time);
     static LRESULT CALLBACK keyboardProc(int code, WPARAM wParam, LPARAM lParam);

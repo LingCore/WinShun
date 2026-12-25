@@ -34,6 +34,7 @@ struct ScanResult {
     std::vector<Target> targets;
     bool truncated = false; // stopped at item/time cap
     bool skippedHuge = false;
+    bool elevatedBlocked = false; // target runs at higher integrity level (UIPI)
     bool failed = false;
 };
 

@@ -219,6 +219,7 @@ struct TextFormats {
     ComPtr<IDWriteTextFormat> edit;
     ComPtr<IDWriteTextFormat> name;
     ComPtr<IDWriteTextFormat> detail;
+    ComPtr<IDWriteTextFormat> notice;
     ComPtr<IDWriteTextFormat> badge;
     ComPtr<IDWriteTextFormat> footer;
     ComPtr<IDWriteTextFormat> index;
@@ -232,21 +233,26 @@ void buildTextFormats(IDWriteFactory* dwrite, const Look& look, float scale, Tex
     const wchar_t* fam = look.fontFamily.empty() ? defaultFontFamily(look.lang) : look.fontFamily.c_str();
     const wchar_t* loc = dwriteLocale(look.lang);
 
-    const auto makeFmt = [&](float pt, DWRITE_FONT_WEIGHT w, ComPtr<IDWriteTextFormat>& dst) {
+    const auto makeFmt = [&](float pt, DWRITE_FONT_WEIGHT w, ComPtr<IDWriteTextFormat>& dst, bool wrap = false) {
         dwrite->CreateTextFormat(fam, nullptr, w, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
             pt * scale, loc, dst.GetAddressOf());
         if (dst) {
-            dst->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            dst->SetWordWrapping(wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
             dst->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-            DWRITE_TRIMMING trim {DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
-            ComPtr<IDWriteInlineObject> ellipsis;
-            dwrite->CreateEllipsisTrimmingSign(dst.Get(), &ellipsis);
-            dst->SetTrimming(&trim, ellipsis.Get());
+            if (wrap) {
+                dst->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            } else {
+                DWRITE_TRIMMING trim {DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
+                ComPtr<IDWriteInlineObject> ellipsis;
+                dwrite->CreateEllipsisTrimmingSign(dst.Get(), &ellipsis);
+                dst->SetTrimming(&trim, ellipsis.Get());
+            }
         }
     };
     makeFmt(14.0f, DWRITE_FONT_WEIGHT_NORMAL, out.edit);
     makeFmt(13.5f, DWRITE_FONT_WEIGHT_NORMAL, out.name);
     makeFmt(11.5f, DWRITE_FONT_WEIGHT_NORMAL, out.detail);
+    makeFmt(11.5f, DWRITE_FONT_WEIGHT_NORMAL, out.notice, true);
     makeFmt(11.0f, DWRITE_FONT_WEIGHT_MEDIUM, out.badge);
     makeFmt(11.0f, DWRITE_FONT_WEIGHT_NORMAL, out.footer);
     makeFmt(10.5f, DWRITE_FONT_WEIGHT_NORMAL, out.index);
@@ -264,6 +270,50 @@ float measureTextWidth(IDWriteFactory* dwrite, IDWriteTextFormat* fmt, std::wstr
     if (FAILED(layout->GetMetrics(&m)))
         return 0.f;
     return std::ceil(m.widthIncludingTrailingWhitespace);
+}
+
+void measureWrappedText(IDWriteFactory* dwrite, IDWriteTextFormat* fmt, std::wstring_view text,
+    float maxW, float& outW, float& outH)
+{
+    outW = 0.f;
+    outH = 0.f;
+    if (!dwrite || !fmt || text.empty() || maxW <= 1.f)
+        return;
+    ComPtr<IDWriteTextLayout> layout;
+    if (FAILED(dwrite->CreateTextLayout(text.data(), static_cast<UINT32>(text.size()), fmt, maxW, 240.f, &layout))
+        || !layout)
+        return;
+    DWRITE_TEXT_METRICS m {};
+    if (FAILED(layout->GetMetrics(&m)))
+        return;
+    outW = std::ceil(m.widthIncludingTrailingWhitespace);
+    outH = std::ceil(m.height);
+}
+
+const wchar_t* emptyMessageFor(Lang lang, Mode mode, bool scanning, bool elevatedBlocked) noexcept
+{
+    if (scanning) {
+        return tr(lang,
+            L"\u6b63\u5728\u626b\u63cf\u7a97\u53e3\u63a7\u4ef6\u2026",
+            L"Scanning window controls\u2026",
+            L"\u0421\u043a\u0430\u043d\u0438\u0440\u043e\u0432\u0430\u043d\u0438\u0435 \u044d\u043b\u0435\u043c\u0435\u043d\u0442\u043e\u0432 \u043e\u043a\u043d\u0430\u2026");
+    }
+    if (elevatedBlocked) {
+        return tr(lang,
+            L"\u76ee\u6807\u7a97\u53e3\u4ee5\u7ba1\u7406\u5458\u8eab\u4efd\u8fd0\u884c\uff0c\u8bf7\u4ee5\u7ba1\u7406\u5458\u8eab\u4efd\u8fd0\u884c Win\u987a",
+            L"This window runs as administrator \u2014 run WinShun as administrator",
+            L"\u041e\u043a\u043d\u043e \u0437\u0430\u043f\u0443\u0449\u0435\u043d\u043e \u043e\u0442 \u0438\u043c\u0435\u043d\u0438 \u0430\u0434\u043c\u0438\u043d\u0438\u0441\u0442\u0440\u0430\u0442\u043e\u0440\u0430 \u2014 \u0437\u0430\u043f\u0443\u0441\u0442\u0438\u0442\u0435 WinShun \u043e\u0442 \u0438\u043c\u0435\u043d\u0438 \u0430\u0434\u043c\u0438\u043d\u0438\u0441\u0442\u0440\u0430\u0442\u043e\u0440\u0430");
+    }
+    if (mode == Mode::Control) {
+        return tr(lang,
+            L"\u5f53\u524d\u5217\u8868\u6ca1\u6709\u5339\u914d\u9879\uff0c\u6309 Tab \u641c\u6574\u4e2a\u7a97\u53e3",
+            L"No match in list \u2014 press Tab to search whole window",
+            L"\u0412 \u0441\u043f\u0438\u0441\u043a\u0435 \u043d\u0435\u0442 \u0441\u043e\u0432\u043f\u0430\u0434\u0435\u043d\u0438\u0439 \u2014 Tab \u0434\u043b\u044f \u043f\u043e\u0438\u0441\u043a\u0430 \u043f\u043e \u043e\u043a\u043d\u0443");
+    }
+    return tr(lang,
+        L"\u6ca1\u6709\u5339\u914d\u7684\u63a7\u4ef6",
+        L"No matching controls",
+        L"\u0421\u043e\u0432\u043f\u0430\u0434\u0435\u043d\u0438\u0439 \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d\u043e");
 }
 
 struct ChipHit {
@@ -289,6 +339,7 @@ struct PopupLayout {
     RECT listAreaRect {};
     RECT footerRect {};
     std::wstring countText;
+    bool emptyTextClipped = false;
 };
 
 int countForFilter(const std::vector<Target>& targets, Filter f) noexcept
@@ -313,7 +364,7 @@ bool shouldShowFilterBar(Mode mode, const std::vector<Target>& targets) noexcept
     return distinct >= 2;
 }
 
-PopupLayout computePopupLayout(const Look& look, UINT dpi, Mode mode, bool scanning,
+PopupLayout computePopupLayout(const Look& look, UINT dpi, Mode mode, bool scanning, bool elevatedBlocked,
     const std::wstring& query, const std::vector<Target>& targets, const std::vector<Match>& matches,
     int selectedRow, IDWriteFactory* dwrite, const TextFormats& fmts)
 {
@@ -330,7 +381,16 @@ PopupLayout computePopupLayout(const Look& look, UINT dpi, Mode mode, bool scann
     L.listPadV = dp(4.f);
 
     const int visibleRows = matches.empty() ? 0 : std::min<int>(static_cast<int>(matches.size()), kMaxVisibleRows);
-    const int bodyH = visibleRows > 0 ? (visibleRows * L.rowH + L.listPadV * 2) : dp(56.f);
+    int bodyH = visibleRows > 0 ? (visibleRows * L.rowH + L.listPadV * 2) : dp(56.f);
+    if (matches.empty()) {
+        const float availW = static_cast<float>(std::max(1, L.width - dp(32.f)));
+        const wchar_t* msg = emptyMessageFor(look.lang, mode, scanning, elevatedBlocked);
+        float textW = 0.f;
+        float textH = 0.f;
+        measureWrappedText(dwrite, fmts.notice ? fmts.notice.Get() : fmts.detail.Get(), msg, availW, textW, textH);
+        bodyH = std::max(bodyH, static_cast<int>(std::ceil(textH)) + dp(20.f));
+        L.emptyTextClipped = (textW > availW + 1.f) || (textH > static_cast<float>(bodyH - dp(8.f)) + 1.f);
+    }
     L.height = L.headerH + 1 + L.chipBarH + (L.chipBarH > 0 ? 1 : 0) + bodyH + 1 + L.footerH;
 
     const int padX = dp(10.f);
@@ -515,9 +575,15 @@ void drawKindIcon(ID2D1RenderTarget* rt, Kind kind, bool checked, const D2D1_REC
     }
 }
 
-const wchar_t* footerHintFor(Lang lang, Mode mode, const std::vector<Target>& targets,
+const wchar_t* footerHintFor(Lang lang, Mode mode, bool elevatedBlocked, const std::vector<Target>& targets,
     const std::vector<Match>& matches, int selectedRow) noexcept
 {
+    if (elevatedBlocked && matches.empty()) {
+        return tr(lang,
+            L"Esc \u5173\u95ed",
+            L"Esc close",
+            L"Esc \u0432\u044b\u0445\u043e\u0434");
+    }
     if (!matches.empty() && selectedRow >= 0 && selectedRow < static_cast<int>(matches.size())) {
         const Kind k = targets[matches[static_cast<std::size_t>(selectedRow)].targetIndex].kind;
         switch (k) {
@@ -570,7 +636,7 @@ const wchar_t* footerHintFor(Lang lang, Mode mode, const std::vector<Target>& ta
 }
 
 void paintPopup(ID2D1RenderTarget* rt, IDWriteFactory* dwrite, const TextFormats& fmts,
-    const Look& look, UINT dpi, Mode mode, Filter activeFilter, bool scanning, bool dwmRounded,
+    const Look& look, UINT dpi, Mode mode, Filter activeFilter, bool scanning, bool elevatedBlocked, bool dwmRounded,
     const std::wstring& query, bool paintEditContent,
     const std::vector<Target>& targets, const std::vector<Match>& matches,
     int selectedRow, int hoverRow, int scrollTop, const PopupLayout& L)
@@ -677,25 +743,12 @@ void paintPopup(ID2D1RenderTarget* rt, IDWriteFactory* dwrite, const TextFormats
 
     // 3. Result list or empty/scanning message.
     if (matches.empty()) {
-        const wchar_t* msg = scanning
-            ? tr(look.lang,
-                  L"\u6b63\u5728\u626b\u63cf\u7a97\u53e3\u63a7\u4ef6\u2026",
-                  L"Scanning window controls\u2026",
-                  L"\u0421\u043a\u0430\u043d\u0438\u0440\u043e\u0432\u0430\u043d\u0438\u0435 \u044d\u043b\u0435\u043c\u0435\u043d\u0442\u043e\u0432 \u043e\u043a\u043d\u0430\u2026")
-            : (mode == Mode::Control
-                      ? tr(look.lang,
-                            L"\u5f53\u524d\u5217\u8868\u6ca1\u6709\u5339\u914d\u9879\uff0c\u6309 Tab \u641c\u6574\u4e2a\u7a97\u53e3",
-                            L"No match in list \u2014 press Tab to search whole window",
-                            L"\u0412 \u0441\u043f\u0438\u0441\u043a\u0435 \u043d\u0435\u0442 \u0441\u043e\u0432\u043f\u0430\u0434\u0435\u043d\u0438\u0439 \u2014 Tab \u0434\u043b\u044f \u043f\u043e\u0438\u0441\u043a\u0430 \u043f\u043e \u043e\u043a\u043d\u0443")
-                      : tr(look.lang,
-                            L"\u6ca1\u6709\u5339\u914d\u7684\u63a7\u4ef6",
-                            L"No matching controls",
-                            L"\u0421\u043e\u0432\u043f\u0430\u0434\u0435\u043d\u0438\u0439 \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d\u043e"));
+        const wchar_t* msg = emptyMessageFor(look.lang, mode, scanning, elevatedBlocked);
         const D2D1_RECT_F emptyRc = D2D1::RectF(static_cast<float>(dp(16.f)), static_cast<float>(L.listAreaRect.top),
             static_cast<float>(w - dp(16.f)), static_cast<float>(L.listAreaRect.bottom));
-        if (fmts.detail) {
-            fmts.detail->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-            rt->DrawTextW(msg, static_cast<UINT32>(wcslen(msg)), fmts.detail.Get(), emptyRc, brSub.Get());
+        if (IDWriteTextFormat* noticeFmt = fmts.notice ? fmts.notice.Get() : fmts.detail.Get()) {
+            noticeFmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            rt->DrawTextW(msg, static_cast<UINT32>(wcslen(msg)), noticeFmt, emptyRc, brSub.Get());
         }
     } else {
         const int padX = dp(6.f);
@@ -833,7 +886,7 @@ void paintPopup(ID2D1RenderTarget* rt, IDWriteFactory* dwrite, const TextFormats
     const float footerLineY = static_cast<float>(L.footerRect.top) - 0.5f;
     rt->DrawLine(D2D1::Point2F(0.f, footerLineY), D2D1::Point2F(static_cast<float>(w), footerLineY), brDiv.Get(), 1.f);
 
-    const wchar_t* footerHint = footerHintFor(look.lang, mode, targets, matches, selectedRow);
+    const wchar_t* footerHint = footerHintFor(look.lang, mode, elevatedBlocked, targets, matches, selectedRow);
     if (fmts.footer) {
         fmts.footer->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
         const D2D1_RECT_F fRc = D2D1::RectF(static_cast<float>(dp(10.f)), static_cast<float>(L.footerRect.top),
@@ -889,8 +942,8 @@ RenderedImage renderPopupSnapshot(const PopupSnapshot& snap)
     TextFormats fmts;
     buildTextFormats(dwrite.Get(), snap.look, s, fmts);
 
-    const PopupLayout L = computePopupLayout(snap.look, snap.dpi, snap.mode, snap.scanning, snap.query,
-        snap.targets, snap.matches, snap.selectedRow, dwrite.Get(), fmts);
+    const PopupLayout L = computePopupLayout(snap.look, snap.dpi, snap.mode, snap.scanning, snap.elevatedBlocked,
+        snap.query, snap.targets, snap.matches, snap.selectedRow, dwrite.Get(), fmts);
     if (L.width <= 0 || L.height <= 0)
         return out;
 
@@ -898,6 +951,7 @@ RenderedImage renderPopupSnapshot(const PopupSnapshot& snap)
     out.height = L.height;
     out.modePillRect = L.modePillRect;
     out.editRect = L.editRect;
+    out.emptyTextClipped = L.emptyTextClipped;
     for (const ChipHit& ch : L.chips)
         out.chipRects.push_back(ch.rect);
 
@@ -932,7 +986,7 @@ RenderedImage renderPopupSnapshot(const PopupSnapshot& snap)
     ComPtr<ID2D1DCRenderTarget> rt;
     if (SUCCEEDED(d2d->CreateDCRenderTarget(&props, &rt)) && rt && SUCCEEDED(rt->BindDC(memDc, &rc))) {
         paintPopup(rt.Get(), dwrite.Get(), fmts, snap.look, snap.dpi, snap.mode, snap.filter, snap.scanning,
-            false /*draw border in offscreen preview*/, snap.query, true /*paint edit text*/,
+            snap.elevatedBlocked, false /*draw border in offscreen preview*/, snap.query, true /*paint edit text*/,
             snap.targets, snap.matches, snap.selectedRow, snap.hoverRow, snap.scrollTop, L);
         const std::size_t bytes = static_cast<std::size_t>(L.width) * static_cast<std::size_t>(L.height) * 4u;
         out.bgra.resize(bytes);
@@ -971,6 +1025,7 @@ struct PopupController::Impl {
     Look look;
     bool visible = false;
     bool scanning = false;
+    bool elevatedBlocked = false;
     bool settingEditText = false;
     std::unique_ptr<wsplugin::Working> workingGuard;
 
@@ -1197,7 +1252,7 @@ struct PopupController::Impl {
             rebuildFonts();
         }
 
-        layout = computePopupLayout(look, dpi, mode, scanning, currentQuery(), targets, matches, selectedRow,
+        layout = computePopupLayout(look, dpi, mode, scanning, elevatedBlocked, currentQuery(), targets, matches, selectedRow,
             dwrite.Get(), fmts);
 
         MONITORINFO mi {sizeof mi};
@@ -1303,7 +1358,7 @@ struct PopupController::Impl {
         if (next != selectedRow) {
             selectedRow = next;
             ensureSelectedVisible();
-            layout = computePopupLayout(look, dpi, mode, scanning, currentQuery(), targets, matches, selectedRow,
+            layout = computePopupLayout(look, dpi, mode, scanning, elevatedBlocked, currentQuery(), targets, matches, selectedRow,
                 dwrite.Get(), fmts);
             ::InvalidateRect(hwnd, nullptr, FALSE);
             schedulePreview();
@@ -1372,6 +1427,7 @@ struct PopupController::Impl {
         hoverRow = -1;
         scrollTop = 0;
         scanning = true;
+        elevatedBlocked = false;
 
         ::GetWindowRect(root, &windowBounds);
         if (control && ::IsWindow(control))
@@ -1393,9 +1449,12 @@ struct PopupController::Impl {
                 if (result.generation != generation)
                     return;
                 scanning = false;
+                elevatedBlocked = result.elevatedBlocked;
                 anchorBounds = result.anchorBounds;
                 windowBounds = result.windowBounds;
                 windowTitle = std::move(result.windowTitle);
+                if (elevatedBlocked && callbacks.log)
+                    callbacks.log("info", "scan: target window runs as administrator (UIPI blocked)");
 
                 // Blind list typing on an empty, hung, or massive virtual list -> replay ALL captured keys.
                 if (result.mode == Mode::Control && initialTrigger && (result.failed || result.skippedHuge || result.targets.empty())) {
@@ -1463,6 +1522,7 @@ struct PopupController::Impl {
         const bool wasVisible = visible;
         visible = false;
         scanning = false;
+        elevatedBlocked = false;
         initialTrigger.reset();
         bufferedKeys.clear();
         generation = worker.nextGeneration();
@@ -1479,7 +1539,7 @@ struct PopupController::Impl {
 
     void switchModeOrFilter()
     {
-        if (!visible || !targetRoot || !::IsWindow(targetRoot))
+        if (!visible || elevatedBlocked || !targetRoot || !::IsWindow(targetRoot))
             return;
         if (mode == Mode::Control) {
             // Upgrade Control mode -> Window mode while preserving the typed query!
@@ -1559,6 +1619,7 @@ struct PopupController::Impl {
         mark.hide();
         visible = false;
         scanning = false;
+        elevatedBlocked = false;
         initialTrigger.reset();
         bufferedKeys.clear();
         ::ShowWindow(hwnd, SW_HIDE);
@@ -1629,7 +1690,7 @@ struct PopupController::Impl {
             PopupLayout cur = layout;
             cur.width = w;
             cur.height = h;
-            paintPopup(rt.Get(), dwrite.Get(), fmts, look, dpi, mode, filter, scanning, dwmRoundedSupported,
+            paintPopup(rt.Get(), dwrite.Get(), fmts, look, dpi, mode, filter, scanning, elevatedBlocked, dwmRoundedSupported,
                 currentQuery(), false /*live Win32 EDIT paints itself*/,
                 targets, matches, selectedRow, hoverRow, scrollTop, cur);
         }

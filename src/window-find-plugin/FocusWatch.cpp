@@ -151,6 +151,13 @@ bool FocusWatch::ownProcessElevated()
     return ownIntegrityLevel() >= SECURITY_MANDATORY_HIGH_RID;
 }
 
+bool FocusWatch::isHigherIntegrity(DWORD pid)
+{
+    if (!pid || pid == ::GetCurrentProcessId())
+        return false;
+    return higherIntegrityThanOurs(pid);
+}
+
 FocusWatch::FocusWatch(OnListTyped onTyped, OnBufferedKey onBuffered)
     : m_onTyped(std::move(onTyped))
     , m_onBuffered(std::move(onBuffered))

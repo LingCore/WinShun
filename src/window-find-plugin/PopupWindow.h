@@ -49,6 +49,7 @@ struct PopupSnapshot {
     Mode mode = Mode::Window;
     Filter filter = Filter::All;
     bool scanning = false;
+    bool elevatedBlocked = false;
     bool dwmRounded = true;
     std::wstring query;
     std::vector<Target> targets;
@@ -66,6 +67,7 @@ struct RenderedImage {
     RECT modePillRect {};
     RECT editRect {};
     std::vector<RECT> chipRects;
+    bool emptyTextClipped = false;
 };
 
 RenderedImage renderPopupSnapshot(const PopupSnapshot& snap);
