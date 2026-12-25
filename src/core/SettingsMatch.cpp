@@ -241,6 +241,10 @@ Match match(const Query& query, const Fields& fields)
                 consider(found->score(Description));
                 result.description.append(found->span);
             }
+            if (const auto found = findWord(term, fields.tip)) {
+                consider(found->score(Description));
+                result.tip.append(found->span);
+            }
             for (qsizetype i = 0; i < fields.values.size(); ++i) {
                 if (const auto found = findWord(term, fields.values[i])) {
                     consider(found->score(Value));
@@ -265,6 +269,7 @@ Match match(const Query& query, const Fields& fields)
     result.score = total;
     merge(result.title);
     merge(result.description);
+    merge(result.tip);
     std::sort(result.values.begin(), result.values.end());
     std::sort(result.inner.begin(), result.inner.end());
     return result;

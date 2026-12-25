@@ -45,6 +45,7 @@ struct Fields {
     // Word for word only, never by pinyin: in long sentences, pinyin and
     // initials fit almost anything.
     QString description;
+    QString tip; // the row's "i" tooltip; searched like description, shown inline only when it matches
     QStringList values; // what the user filled in ("node_modules", "KeePass.exe")
     // The titles of what the option holds inside (已安装的插件: a plugin's name, its commands and
     // settings): nearly as good as its own title, but word for word, as the values.
@@ -62,6 +63,7 @@ struct Match {
     int score = -1; // -1: a word is in none of the fields; higher is better
     QList<Span> title; // where the words are, in order, merged
     QList<Span> description;
+    QList<Span> tip;
     QList<int> values; // the values a word is in
     QList<int> inner; // the inner titles a word is in
 };

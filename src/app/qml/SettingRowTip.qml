@@ -9,7 +9,7 @@ Item {
     required property SettingRow row
     required property Text title
 
-    visible: row.tip.length > 0 && !row.searching
+    visible: row.tip.length > 0 && !(row.found && row.hit.tipMatched)
     width: 20
     height: 20
     anchors.verticalCenter: title.lineCount <= 1 ? title.verticalCenter : undefined

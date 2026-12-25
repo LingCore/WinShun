@@ -22466,6 +22466,20 @@ private slots:
         QCOMPARE(highlight(u"a<b>\n图片"_s, {{5, 2}}, u"#0067c0"_s),
             u"a&lt;b&gt;<br><font color=\"#0067c0\">图片</font>"_s);
         QCOMPARE(highlight(u"x"_s, {{3, 1}}, u"red"_s), u"x"_s); // past the end: ignored
+
+        // Tooltip text is searchable like description, but only reports tip spans when it matches
+        // so rows with a long "i" tooltip do not expand it inline on a title-only hit.
+        Fields withTip;
+        withTip.title = u"自动检查更新"_s;
+        withTip.tip = u"访问 lcstp.com，只发送 Windows 版本和安装方式"_s;
+        const Match titleHit = match(parse(u"自动检查"_s), withTip);
+        QVERIFY(titleHit.score > 0);
+        QCOMPARE(titleHit.title, (QList<Span> {{0, 4}}));
+        QVERIFY(titleHit.tip.isEmpty());
+        const Match tipHit = match(parse(u"lcstp.com"_s), withTip);
+        QVERIFY(tipHit.score > 0);
+        QVERIFY(tipHit.title.isEmpty());
+        QCOMPARE(tipHit.tip, (QList<Span> {{3, 9}}));
     }
 
     // Clipboard entries of copied files that are gone (MissingFiles, GitHub

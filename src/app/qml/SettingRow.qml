@@ -64,7 +64,8 @@ Item {
     function fields(): var {
         return {
             title: row.title,
-            description: row.tip.length > 0 ? (row.description.length > 0 ? row.description + " · " + row.tip : row.tip) : row.description,
+            description: row.description,
+            tip: row.tip,
             keywords: row.keywords,
             options: searching ? row.options : controlLabels(),
             context: searching ? row.context : section.contextWords(),

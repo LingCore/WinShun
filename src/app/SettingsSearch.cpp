@@ -30,6 +30,7 @@ settingsmatch::Fields fieldsOf(const QVariantMap& words)
     settingsmatch::Fields f;
     f.title = words.value(u"title"_s).toString();
     f.description = words.value(u"description"_s).toString();
+    f.tip = words.value(u"tip"_s).toString();
     f.keywords = stringsOf(words.value(u"keywords"_s));
     f.options = stringsOf(words.value(u"options"_s));
     f.context = stringsOf(words.value(u"context"_s));
@@ -104,10 +105,17 @@ QVariant SettingsSearch::match(int /*revision*/, const QVariantMap& fields) cons
     inner.reserve(found.inner.size());
     for (const int i : found.inner)
         inner.append(f.inner.value(i));
+    const bool tipMatched = !found.tip.isEmpty();
+    const QString shownDesc = settingsmatch::highlight(f.description, found.description, m_colorName);
+    const QString shownTip = tipMatched ? settingsmatch::highlight(f.tip, found.tip, m_colorName) : QString();
+    const QString description = shownTip.isEmpty() ? shownDesc
+                              : shownDesc.isEmpty() ? shownTip
+                              : shownDesc + u" · "_s + shownTip;
     return QVariantMap {
         {u"score"_s, found.score},
         {u"title"_s, settingsmatch::highlight(f.title, found.title, m_colorName)},
-        {u"description"_s, settingsmatch::highlight(f.description, found.description, m_colorName)},
+        {u"description"_s, description},
+        {u"tipMatched"_s, tipMatched},
         {u"values"_s, values},
         {u"inner"_s, inner},
     };
