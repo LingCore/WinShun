@@ -3,14 +3,15 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import WinShun
 
-// The clipboard page's categories: 全部 / 文本 / 链接 / 图片 / 文件, then the
-// groups (固定 first) and a + that makes a new one. Tab and Shift+Tab switch
-// too. Naming a group (new or renamed) happens in a field at the end of the
-// row; Enter keeps the name, Esc drops it. An entry's note is typed in the
-// same field, the categories put away meanwhile: the row is the box and its
-// colours alone. A tab dragged across the row changes places (Clipboard::
-// moveTab), its chip following the pointer while the others make way for
-// it; a built-in one hidden from its menu (hideTab, restoreTab).
+// The clipboard page's scope tabs: 全部, 固定 and custom groups, plus a + that
+// makes a new one. Content-type filtering (文本 / 链接 / 图片 / 文件) sits in
+// its own compact control on the right, orthogonal to the tabs. Tab and
+// Shift+Tab switch tabs. Naming a group (new or renamed) happens in a field at
+// the end of the row; Enter keeps the name, Esc drops it. An entry's note is
+// typed in the same field, the tabs put away meanwhile: the row is the box and
+// its colours alone. A tab dragged across the row changes places (Clipboard::
+// moveTab), its chip following the pointer while the others make way for it;
+// 固定 can be hidden from its menu (hideTab, restoreTab).
 Item {
     id: tabs
 
@@ -41,6 +42,7 @@ Item {
     signal nameCommitted(string name)
     signal nameCancelled()
     signal menuRequested(int category, point globalPos)
+    signal filterMenuRequested(Item anchor)
 
     // A tab dragged toward another place in the row (built-in or group's):
     // its chip comes along under the pointer (ghost) and the others make
@@ -149,11 +151,12 @@ Item {
         id: flick
         objectName: "clipTabsView"
         anchors.fill: parent
+        readonly property real rightControls: orderChip.width + (filterChip.visible ? filterChip.width + 4 : 0)
         // Not all the tabs fit: room for the carets that say so (RowEnd), the
         // left one inside the window's sizing border.
-        readonly property bool crowded: row.implicitWidth > tabs.width - 34 - orderChip.width
+        readonly property bool crowded: row.implicitWidth > tabs.width - 34 - rightControls
         anchors.leftMargin: crowded ? 14 + tabs.edge : 14
-        anchors.rightMargin: 14 + orderChip.width + (crowded ? 14 : 6)
+        anchors.rightMargin: 14 + rightControls + (crowded ? 14 : 6)
         contentWidth: row.implicitWidth
         // While a name is typed the box at the end stays in sight: the row is laid out
         // a moment after the box grows, so this follows the width it comes to.
@@ -476,6 +479,97 @@ Item {
         cursorShape: tabs.settling ? Qt.ArrowCursor : Qt.ClosedHandCursor
     }
 
+    // Content-type filter (文本 / 链接 / 图片 / 文件), orthogonal to the group
+    // tabs: icon-only when showing all types, expanded to an active chip with
+    // the type's icon and name when filtered. Right-click clears an active filter.
+    Item {
+        id: filterChip
+        objectName: "clipTypeFilterButton"
+        visible: !tabs.naming
+        anchors.right: orderChip.left
+        anchors.rightMargin: 4
+        anchors.verticalCenter: parent.verticalCenter
+
+        readonly property string activeType: tabs.clipboard.typeFilter ?? "all"
+        readonly property bool active: activeType !== "all"
+        readonly property string activeGlyph: activeType === "text" ? "ph:text-aa"
+            : activeType === "links" ? "ph:link"
+            : activeType === "images" ? "ph:image"
+            : activeType === "files" ? "ph:folder" : "ph:funnel"
+        readonly property string activeLabel: activeType === "text" ? qsTr("文本")
+            : activeType === "links" ? qsTr("链接")
+            : activeType === "images" ? qsTr("图片")
+            : activeType === "files" ? qsTr("文件") : qsTr("全部类型")
+        readonly property real lead: Theme.snap((height - 14) / 2, tabs.dpr)
+
+        height: tabs.metrics.chipHeight + 2
+        width: active ? Math.ceil(lead + filterContent.implicitWidth) + 10 : height
+        Accessible.role: Accessible.Button
+        Accessible.name: active ? qsTr("类型筛选：%1").arg(activeLabel) : qsTr("按类型筛选")
+        Accessible.onPressAction: tabs.filterMenuRequested(filterChip)
+
+        Hook {
+            id: filterKey
+            anchors.fill: parent
+            part: Theme.keySurface
+            hovered: filterArea.containsMouse
+            pressed: filterArea.pressed
+            checked: filterChip.active
+            flat: !filterChip.active
+            corner: Theme.chipRadius
+            role: "toolbar"
+            dpr: tabs.dpr
+        }
+
+        Glyph {
+            visible: !filterChip.active
+            x: Theme.snap((parent.width - width) / 2, tabs.dpr)
+            y: Theme.snap((parent.height - height) / 2, tabs.dpr)
+            glyph: "ph:funnel"
+            size: tabs.metrics.dense ? 14 : 18
+            color: filterKey.out("foreground", filterArea.containsMouse ? Theme.text : Theme.subtext)
+            inkScale: filterKey.out("contentScale", 1)
+        }
+
+        Row {
+            id: filterContent
+            visible: filterChip.active
+            x: filterChip.lead
+            y: Theme.snap((parent.height - height) / 2, tabs.dpr)
+            spacing: 4
+
+            Glyph {
+                anchors.verticalCenter: parent.verticalCenter
+                glyph: filterChip.activeGlyph
+                size: 14
+                color: filterKey.out("foreground", Theme.accentText)
+                inkScale: filterKey.out("contentScale", 1)
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: filterChip.activeLabel
+                textFormat: Text.PlainText
+                color: filterKey.out("foreground", Theme.accentText)
+                font.pixelSize: tabs.metrics.uiTab
+                font.weight: Theme.fontStrong
+            }
+        }
+
+        MouseArea {
+            id: filterArea
+            anchors.fill: parent
+            hoverEnabled: true
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            cursorShape: Qt.PointingHandCursor
+            onClicked: (mouse) => {
+                if (mouse.button === Qt.RightButton && filterChip.active)
+                    tabs.clipboard.setTypeFilter("all")
+                else
+                    tabs.filterMenuRequested(filterChip)
+            }
+        }
+    }
+
     // How the list is ordered: "固定" first (in its own order), or all newest
     // first (Clipboard.pinnedFirst). A group's tab has its own order either way.
     Item {
@@ -520,6 +614,12 @@ Item {
             cursorShape: Qt.PointingHandCursor
             onClicked: tabs.clipboard.pinnedFirst = !tabs.clipboard.pinnedFirst
         }
+    }
+
+    HoverTip {
+        target: filterArea.containsMouse ? filterChip : null
+        text: filterChip.active ? qsTr("当前仅看%1（点击切换，右键清除筛选）").arg(filterChip.activeLabel)
+                                : qsTr("按类型筛选：文本、链接、图片、文件")
     }
 
     HoverTip {

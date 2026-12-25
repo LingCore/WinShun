@@ -2339,6 +2339,42 @@
         <source>（Tab 键也能切换）</source>
         <translation> (также клавиша Tab)</translation>
     </message>
+    <message>
+        <source>文本</source>
+        <translation>Текст</translation>
+    </message>
+    <message>
+        <source>链接</source>
+        <translation>Ссылки</translation>
+    </message>
+    <message>
+        <source>图片</source>
+        <translation>Фото</translation>
+    </message>
+    <message>
+        <source>文件</source>
+        <translation>Файлы</translation>
+    </message>
+    <message>
+        <source>全部类型</source>
+        <translation>Все типы</translation>
+    </message>
+    <message>
+        <source>类型筛选：%1</source>
+        <translation>Фильтр по типу: %1</translation>
+    </message>
+    <message>
+        <source>按类型筛选</source>
+        <translation>Фильтр по типу</translation>
+    </message>
+    <message>
+        <source>当前仅看%1（点击切换，右键清除筛选）</source>
+        <translation>Только: %1 (нажмите для смены, ПКМ — сбросить)</translation>
+    </message>
+    <message>
+        <source>按类型筛选：文本、链接、图片、文件</source>
+        <translation>Фильтр по типу: текст, ссылки, изображения, файлы</translation>
+    </message>
 </context>
 <context>
     <name>ClipTextEditor</name>
@@ -2438,8 +2474,8 @@
         <translation>Если включено, скопированный текст, изображения и файлы будут сохраняться здесь. Нажмите %1, чтобы открыть историю.</translation>
     </message>
     <message>
-        <source>按 Tab 换个分类试试</source>
-        <translation>Нажмите Tab, чтобы сменить категорию</translation>
+        <source>按 Tab 换个分组试试</source>
+        <translation>Нажмите Tab, чтобы сменить группу</translation>
     </message>
     <message>
         <source>复制一点什么，就会出现在这里</source>
@@ -2450,8 +2486,44 @@
         <translation>Нажмите правой кнопкой на элемент и выберите «Переместить в…»; содержимое групп не удаляется со временем</translation>
     </message>
     <message>
-        <source>按 Tab 看看别的分类</source>
-        <translation>Нажмите Tab, чтобы просмотреть другие категории</translation>
+        <source>按 Tab 看看别的分组</source>
+        <translation>Нажмите Tab, чтобы просмотреть другие группы</translation>
+    </message>
+    <message>
+        <source>文本</source>
+        <translation>Текст</translation>
+    </message>
+    <message>
+        <source>链接</source>
+        <translation>Ссылки</translation>
+    </message>
+    <message>
+        <source>图片</source>
+        <translation>Изображения</translation>
+    </message>
+    <message>
+        <source>文件</source>
+        <translation>Файлы</translation>
+    </message>
+    <message>
+        <source>“%1”里没有%2</source>
+        <translation>В «%1» нет: %2</translation>
+    </message>
+    <message>
+        <source>没有%1记录</source>
+        <translation>Нет записей (%1)</translation>
+    </message>
+    <message>
+        <source>点右上角筛选按钮切换类型，或清除筛选</source>
+        <translation>Нажмите кнопку фильтра, чтобы сменить или сбросить тип</translation>
+    </message>
+    <message>
+        <source>清除类型筛选</source>
+        <translation>Сбросить фильтр</translation>
+    </message>
+    <message>
+        <source>分组</source>
+        <translation>Группа</translation>
     </message>
     <message>
         <source>打开剪贴板历史</source>
@@ -2538,8 +2610,8 @@
         <translation>Источник</translation>
     </message>
     <message>
-        <source>已选 %1 条，再按 Ctrl+A 加上固定和分组里的 %2 条</source>
-        <translation>Выбрано: %1 · Ctrl+A ещё раз: +%2 из групп</translation>
+        <source>已选 %1 条（固定和分组 %2 条已保留）</source>
+        <translation>Выбрано %1 (в группах: %2)</translation>
     </message>
     <message>
         <source>记住这个位置</source>
@@ -13970,8 +14042,8 @@
         <translation>Переместить и выделить</translation>
     </message>
     <message>
-        <source>上一个分类</source>
-        <translation>Предыдущая категория</translation>
+        <source>上一个分组</source>
+        <translation>Предыдущая группа</translation>
     </message>
     <message>
         <source>选中多条，也可 Ctrl+单击、Shift+单击；按选的顺序一起粘贴</source>
@@ -14042,8 +14114,8 @@
         <translation>Скрыть или показать содержимое</translation>
     </message>
     <message>
-        <source>全选；固定和分组里的，再按一次加上</source>
-        <translation>Выбрать всё; ещё раз — и закреплённые, и из групп</translation>
+        <source>全选（在“全部”中跳过固定和分组）</source>
+        <translation>Выбрать всё (в «Всех» пропускает закреплённые и группы)</translation>
     </message>
     <message>
         <source>拖动顶部</source>
@@ -16887,12 +16959,20 @@
         </translation>
     </message>
     <message numerus="yes">
-        <source>删除搜到的 %Ln 条</source>
+        <source>删除筛选出的 %Ln 条</source>
         <translation>
-            <numerusform>Удалить найденное (%Ln элемент)</numerusform>
-            <numerusform>Удалить найденное (%Ln элемента)</numerusform>
-            <numerusform>Удалить найденное (%Ln элементов)</numerusform>
+            <numerusform>Удалить %Ln отфильтрованную запись</numerusform>
+            <numerusform>Удалить %Ln отфильтрованные записи</numerusform>
+            <numerusform>Удалить %Ln отфильтрованных записей</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>固定和分组里的内容不会被全选，可切到对应分组操作</source>
+        <translation>Закреплённые и сгруппированные записи здесь не выбираются — откройте нужную группу</translation>
+    </message>
+    <message>
+        <source>全部类型</source>
+        <translation>Все типы</translation>
     </message>
     <message numerus="yes">
         <source>删除本组全部 %Ln 条</source>

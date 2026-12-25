@@ -1149,8 +1149,7 @@ int runSettings(const QStringList& args)
     { // 打开时显示's list, as Clipboard::openTabChoices gives it with two groups of the user's
         QVariantList tabs;
         for (const auto& [value, text] : std::initializer_list<std::pair<QString, QString>> {{u"all"_s, u"全部"_s},
-                 {u"last"_s, u"上次看的"_s}, {u"text"_s, u"文本"_s}, {u"links"_s, u"链接"_s}, {u"images"_s, u"图片"_s},
-                 {u"files"_s, u"文件"_s}, {u"pinned"_s, u"固定"_s}, {u"group:2"_s, u"常用回复"_s}, {u"group:3"_s, u"地址"_s}})
+                 {u"last"_s, u"上次看的"_s}, {u"pinned"_s, u"固定"_s}, {u"group:2"_s, u"常用回复"_s}, {u"group:3"_s, u"地址"_s}})
             tabs.append(QVariantMap {{u"value"_s, value}, {u"text"_s, text}});
         editor->setClipboardOpenTabs(tabs);
     }

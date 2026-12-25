@@ -29,15 +29,17 @@ Window {
     // A temporary limit beside native Start/Search; the saved list width stays.
     property int shellWidth: 0
     readonly property int minimumListWidth: shellWidth > 0 ? Math.min(360, shellWidth) : 360
+    readonly property int savedListWidth: Math.max(minimumListWidth,
+                                                   Math.min(clipboard.listWidth, shellWidth > 0 ? shellWidth : 1600))
     readonly property int previewExtent: page.previewOpen ? 1 + previewWidth : 0
     readonly property int listWidth: Math.max(minimumListWidth,
                                             Math.min(placement.windowSizing ? width - previewExtent : clipboard.listWidth,
                                                      maximumWidth - previewExtent, shellWidth > 0 ? shellWidth : 1600))
-    readonly property int defaultPreviewWidth: 560
+    readonly property int defaultPreviewWidth: 420
     readonly property int minPreviewWidth: 280
     property int requestedPreviewWidth: defaultPreviewWidth // set as it opens, and as it is dragged
     readonly property int previewWidth: Math.max(minPreviewWidth, Math.min(requestedPreviewWidth,
-                                                                          Screen.desktopAvailableWidth - 32 - 360 - 1))
+                                                                          Screen.desktopAvailableWidth - 32 - savedListWidth - 1))
     readonly property int maxRows: 8
     readonly property int minRows: 3 // it settles no lower than these fit below
     // As many rows as fit below where it is put (above, over the caret or a
@@ -127,10 +129,15 @@ Window {
     }
 
     // The preview as wide as asked, or as the room to the right allows (at
-    // least the least): the window grows to the right, the list stays.
-    function fitPreview(wanted: int): int {
-        return Math.max(minPreviewWidth, Math.min(wanted, placement.roomRight() - 1,
-                                                  Screen.desktopAvailableWidth - 32 - 360 - 1))
+    // least the least): the window grows to the right, the list stays. When
+    // using the automatic default width, keep the combined window within ~72%
+    // of the screen so widening the list does not make preview overly wide.
+    function fitPreview(wanted: int, autoDefault = false): int {
+        const screenCap = Screen.desktopAvailableWidth - 32 - savedListWidth - 1
+        const autoCap = autoDefault
+            ? Math.max(minPreviewWidth, Math.round(Screen.desktopAvailableWidth * 0.72) - savedListWidth - 1)
+            : screenCap
+        return Math.max(minPreviewWidth, Math.min(wanted, placement.roomRight() - 1, screenCap, autoCap))
     }
 
     // Hidden: its menu closes, its window kept (page.windowHidden).
@@ -178,11 +185,12 @@ Window {
         previewWidth: window.previewWidth
         // Less room than remembered: narrower for now, the remembered width stays.
         onPreviewOpening: window.requestedPreviewWidth = window.fitPreview(window.clipboard.previewWidth > 0
-                                                                  ? window.clipboard.previewWidth : window.defaultPreviewWidth)
+                                                                  ? window.clipboard.previewWidth : window.defaultPreviewWidth,
+                                                                  window.clipboard.previewWidth <= 0)
         onPreviewResizing: (wanted) => window.requestedPreviewWidth = window.fitPreview(wanted)
         onPreviewResized: window.clipboard.previewWidth = window.previewWidth // once, as it is let go
         onPreviewWidthReset: {
-            window.requestedPreviewWidth = window.fitPreview(window.defaultPreviewWidth)
+            window.requestedPreviewWidth = window.fitPreview(window.defaultPreviewWidth, true)
             window.clipboard.previewWidth = 0
         }
     }

@@ -2331,6 +2331,42 @@
         <source>（Tab 键也能切换）</source>
         <translation>（Tab 鍵也能切換）</translation>
     </message>
+    <message>
+        <source>文本</source>
+        <translation>文字</translation>
+    </message>
+    <message>
+        <source>链接</source>
+        <translation>連結</translation>
+    </message>
+    <message>
+        <source>图片</source>
+        <translation>圖片</translation>
+    </message>
+    <message>
+        <source>文件</source>
+        <translation>檔案</translation>
+    </message>
+    <message>
+        <source>全部类型</source>
+        <translation>全部類型</translation>
+    </message>
+    <message>
+        <source>类型筛选：%1</source>
+        <translation>類型篩選：%1</translation>
+    </message>
+    <message>
+        <source>按类型筛选</source>
+        <translation>依類型篩選</translation>
+    </message>
+    <message>
+        <source>当前仅看%1（点击切换，右键清除筛选）</source>
+        <translation>目前僅顯示%1（點擊切換，右鍵清除篩選）</translation>
+    </message>
+    <message>
+        <source>按类型筛选：文本、链接、图片、文件</source>
+        <translation>依類型篩選：文字、連結、圖片、檔案</translation>
+    </message>
 </context>
 <context>
     <name>ClipTextEditor</name>
@@ -2426,8 +2462,8 @@
         <translation>開啟後，複製過的文字、圖片和檔案都會記在這裡，按 %1 隨時找回來。</translation>
     </message>
     <message>
-        <source>按 Tab 换个分类试试</source>
-        <translation>按 Tab 換個分類試試</translation>
+        <source>按 Tab 换个分组试试</source>
+        <translation>按 Tab 換個分組試試</translation>
     </message>
     <message>
         <source>复制一点什么，就会出现在这里</source>
@@ -2438,8 +2474,44 @@
         <translation>在條目上點右鍵，選「移到…」放進來；放進分組的內容不會過期</translation>
     </message>
     <message>
-        <source>按 Tab 看看别的分类</source>
-        <translation>按 Tab 看看別的分類</translation>
+        <source>按 Tab 看看别的分组</source>
+        <translation>按 Tab 看看別的分組</translation>
+    </message>
+    <message>
+        <source>文本</source>
+        <translation>文字</translation>
+    </message>
+    <message>
+        <source>链接</source>
+        <translation>連結</translation>
+    </message>
+    <message>
+        <source>图片</source>
+        <translation>圖片</translation>
+    </message>
+    <message>
+        <source>文件</source>
+        <translation>檔案</translation>
+    </message>
+    <message>
+        <source>“%1”里没有%2</source>
+        <translation>「%1」裡沒有%2</translation>
+    </message>
+    <message>
+        <source>没有%1记录</source>
+        <translation>沒有%1記錄</translation>
+    </message>
+    <message>
+        <source>点右上角筛选按钮切换类型，或清除筛选</source>
+        <translation>點右上角篩選按鈕切換類型，或清除篩選</translation>
+    </message>
+    <message>
+        <source>清除类型筛选</source>
+        <translation>清除類型篩選</translation>
+    </message>
+    <message>
+        <source>分组</source>
+        <translation>分組</translation>
     </message>
     <message>
         <source>打开剪贴板历史</source>
@@ -2524,8 +2596,8 @@
         <translation>來源</translation>
     </message>
     <message>
-        <source>已选 %1 条，再按 Ctrl+A 加上固定和分组里的 %2 条</source>
-        <translation>已選 %1 條，再按 Ctrl+A 加上固定和分組裡的 %2 條</translation>
+        <source>已选 %1 条（固定和分组 %2 条已保留）</source>
+        <translation>已選 %1 條（固定和分組 %2 條已保留）</translation>
     </message>
     <message>
         <source>记住这个位置</source>
@@ -13914,8 +13986,8 @@
         <translation>移動與選擇</translation>
     </message>
     <message>
-        <source>上一个分类</source>
-        <translation>上一個分類</translation>
+        <source>上一个分组</source>
+        <translation>上一個分組</translation>
     </message>
     <message>
         <source>选中多条，也可 Ctrl+单击、Shift+单击；按选的顺序一起粘贴</source>
@@ -13986,8 +14058,8 @@
         <translation>遮住或顯示內容</translation>
     </message>
     <message>
-        <source>全选；固定和分组里的，再按一次加上</source>
-        <translation>全選；固定和分組裡的，再按一次加上</translation>
+        <source>全选（在“全部”中跳过固定和分组）</source>
+        <translation>全選（在「全部」中略過固定和分組）</translation>
     </message>
     <message>
         <source>拖动顶部</source>
@@ -16759,10 +16831,18 @@
         </translation>
     </message>
     <message numerus="yes">
-        <source>删除搜到的 %Ln 条</source>
+        <source>删除筛选出的 %Ln 条</source>
         <translation>
-            <numerusform>刪除搜到的 %Ln 條</numerusform>
+            <numerusform>刪除篩選出的 %Ln 條</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>固定和分组里的内容不会被全选，可切到对应分组操作</source>
+        <translation>固定和分組裡的內容不會被全選，可切到對應分組操作</translation>
+    </message>
+    <message>
+        <source>全部类型</source>
+        <translation>全部類型</translation>
     </message>
     <message numerus="yes">
         <source>删除本组全部 %Ln 条</source>

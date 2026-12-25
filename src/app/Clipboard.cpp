@@ -818,9 +818,10 @@ void Clipboard::setQuery(const QString& query)
 
 std::vector<Clipboard::Category> Clipboard::categoryList() const
 {
-    // 全部 first (the resting choice the style draws as 全部), then the tabs
-    // in their own order (m_tabOrder), the built-in ones not put away, then
-    // what came since (a group) or was never put in an order.
+    // 全部 first (the resting choice the style draws as 全部), then 固定 and
+    // custom groups in their own order (m_tabOrder), then any groups added
+    // since. Content-type filtering (文本/链接/图片/文件) lives orthogonally in
+    // typeFilter so groups never compete with built-in type chips for width.
     std::vector<Category> list;
     const auto add = [&list](const Category& category) {
         for (const Category& had : list) {
@@ -832,12 +833,6 @@ std::vector<Clipboard::Category> Clipboard::categoryList() const
     add({ClipFilter::Category::All});
     for (const QString& key : m_tabOrder) {
         if (key == u"all"_s || m_tabHidden.contains(key))
-            continue;
-        if (const auto category = categoryForKey(key))
-            add(*category);
-    }
-    for (const QString& key : {u"text"_s, u"links"_s, u"images"_s, u"files"_s}) {
-        if (m_tabHidden.contains(key))
             continue;
         if (const auto category = categoryForKey(key))
             add(*category);
@@ -856,14 +851,6 @@ std::optional<Clipboard::Category> Clipboard::categoryForKey(const QString& key)
     using Kind = ClipFilter::Category;
     if (key == u"all"_s)
         return Category {Kind::All};
-    if (key == u"text"_s)
-        return Category {Kind::Text};
-    if (key == u"links"_s)
-        return Category {Kind::Links};
-    if (key == u"images"_s)
-        return Category {Kind::Images};
-    if (key == u"files"_s)
-        return Category {Kind::Files};
     if (key == u"pinned"_s)
         return Category {Kind::Group, ClipStore::kPinned};
     if (key.startsWith(u"group:"_s)) {
@@ -873,6 +860,55 @@ std::optional<Clipboard::Category> Clipboard::categoryForKey(const QString& key)
             return Category {Kind::Group, id};
     }
     return std::nullopt;
+}
+
+QString Clipboard::typeKey(ClipFilter::Category kind)
+{
+    switch (kind) {
+    case ClipFilter::Category::Text:
+        return u"text"_s;
+    case ClipFilter::Category::Links:
+        return u"links"_s;
+    case ClipFilter::Category::Images:
+        return u"images"_s;
+    case ClipFilter::Category::Files:
+        return u"files"_s;
+    case ClipFilter::Category::All:
+    case ClipFilter::Category::Group:
+        break;
+    }
+    return u"all"_s;
+}
+
+std::optional<ClipFilter::Category> Clipboard::typeForKey(QStringView key)
+{
+    if (key == u"all")
+        return ClipFilter::Category::All;
+    if (key == u"text")
+        return ClipFilter::Category::Text;
+    if (key == u"links")
+        return ClipFilter::Category::Links;
+    if (key == u"images")
+        return ClipFilter::Category::Images;
+    if (key == u"files")
+        return ClipFilter::Category::Files;
+    return std::nullopt;
+}
+
+QString Clipboard::typeFilter() const
+{
+    return typeKey(m_typeFilter);
+}
+
+void Clipboard::setTypeFilter(const QString& type)
+{
+    const ClipFilter::Category next = typeForKey(type).value_or(ClipFilter::Category::All);
+    if (next == m_typeFilter)
+        return;
+    m_typeFilter = next;
+    emit typeFilterChanged();
+    refresh(true);
+    emit listChanged();
 }
 
 QString Clipboard::categoryTitle(const Category& c) const
@@ -1077,16 +1113,18 @@ void Clipboard::refresh(bool reset)
     }
     const Category& category = list[static_cast<std::size_t>(std::clamp(m_category, 0, static_cast<int>(list.size()) - 1))];
     const QString query = m_query.trimmed();
-    // A group's own order is set by moving its rows, but not in a search:
-    // where a row would go among the others is not to be seen there.
+    // A group's own order is set by moving its rows, but not in a search or
+    // type-filtered view: hidden rows sit in between.
     const bool group = category.kind == ClipFilter::Category::Group;
+    const bool typeFiltered = m_typeFilter != ClipFilter::Category::All;
     int pinnedLeading = 0;
-    const std::vector<int> found = m_store->find({category.kind, category.group, query, m_pinnedFirst}, &pinnedLeading);
+    const std::vector<int> found = m_store->find(
+        {category.kind, category.group, query, m_pinnedFirst, false, m_typeFilter}, &pinnedLeading);
     m_model.setOrdering(pinnedLeading,
-        !query.isEmpty() ? ClipModel::Movable::None
-            : group      ? ClipModel::Movable::All
-            : m_pinnedFirst ? ClipModel::Movable::Pinned
-                            : ClipModel::Movable::None);
+        !query.isEmpty() || typeFiltered ? ClipModel::Movable::None
+            : group                      ? ClipModel::Movable::All
+            : m_pinnedFirst              ? ClipModel::Movable::Pinned
+                                         : ClipModel::Movable::None);
     m_model.setRows(found, query, reset);
     refreshSourceChoices(query);
     refreshStatus();
@@ -1271,7 +1309,8 @@ void Clipboard::refreshStatus()
     else if (!m_recording)
         status = tr("没有在记录剪贴板");
     else {
-        status = !m_query.trimmed().isEmpty() || m_category != 0 ? tr("%Ln 条", nullptr, m_model.count()) : tr("共 %Ln 条", nullptr, total());
+        status = !m_query.trimmed().isEmpty() || m_category != 0 || m_typeFilter != ClipFilter::Category::All
+            ? tr("%Ln 条", nullptr, m_model.count()) : tr("共 %Ln 条", nullptr, total());
         // Pinned and the keys not coming here: the mouse is how an entry gets used.
         if (m_pinned && !m_keysRouted) {
             const QString how = m_clickAction == u"copy" ? tr("%1 · 单击复制")
@@ -1391,8 +1430,17 @@ void Clipboard::handleShown()
         emit queryChanged();
     }
     // The tab it opens on (GitHub #404): 全部, the one it was left on, or the
-    // one chosen; 全部 when that group is gone.
-    const int open = std::max(0, tabIndex(m_openTab == u"last" ? m_lastTab : m_openTab));
+    // one chosen; 全部 when that group is gone. A legacy type openTab ("images"
+    // etc.) opens 全部 with that type filter active; otherwise the type filter
+    // starts fresh on each opening.
+    const QString wanted = m_openTab == u"last" ? m_lastTab : m_openTab;
+    const ClipFilter::Category wantedType = wanted != u"all"
+        ? typeForKey(wanted).value_or(ClipFilter::Category::All) : ClipFilter::Category::All;
+    if (wantedType != m_typeFilter) {
+        m_typeFilter = wantedType;
+        emit typeFilterChanged();
+    }
+    const int open = std::max(0, tabIndex(wanted));
     if (open != m_category) {
         m_category = open;
         emit categoryChanged();
@@ -2724,7 +2772,11 @@ void Clipboard::keepSpot()
 
 int Clipboard::selectAll()
 {
-    return m_model.selectListed(categoryIsGroup());
+    const bool inGroup = categoryIsGroup();
+    const int picked = m_model.selectListed(inGroup);
+    if (picked == 0 && !inGroup && m_model.count() > 0)
+        flash(tr("固定和分组里的内容不会被全选，可切到对应分组操作"));
+    return picked;
 }
 
 void Clipboard::removeListed()
@@ -3092,11 +3144,12 @@ QVariantList Clipboard::menuItems(int row) const
     items.append(entry(Remove, many ? tr("删除 %Ln 条", nullptr, n) : tr("删除"), u"Delete"_s, u""_s, true));
     // The whole list: in a group's tab that group, else what is in no group.
     const bool inGroup = categoryIsGroup();
+    const bool filtered = !m_query.trimmed().isEmpty() || m_typeFilter != ClipFilter::Category::All;
     const auto all = static_cast<int>(m_model.listedIds(inGroup).size());
     if (all > 1) {
-        QString text = inGroup ? tr("删除本组全部 %Ln 条", nullptr, all)
-            : !m_query.trimmed().isEmpty() ? tr("删除搜到的 %Ln 条", nullptr, all)
-                                           : tr("删除全部 %Ln 条", nullptr, all);
+        QString text = filtered ? tr("删除筛选出的 %Ln 条", nullptr, all)
+            : inGroup           ? tr("删除本组全部 %Ln 条", nullptr, all)
+                                : tr("删除全部 %Ln 条", nullptr, all);
         if (all < m_model.count())
             text += tr("（固定和分组的保留）");
         items.append(entry(RemoveAll, text, QString(), u""_s, true));
@@ -3139,6 +3192,41 @@ QVariantList Clipboard::categoryMenuItems(int category) const
         items.append(row);
     }
     return items;
+}
+
+QVariantList Clipboard::typeFilterMenuItems() const
+{
+    const auto entry = [this](int action, ClipFilter::Category kind, const QString& text, const QString& glyph) {
+        return QVariantMap {
+            {u"action"_s, action},
+            {u"text"_s, text},
+            {u"glyph"_s, glyph},
+            {u"checked"_s, m_typeFilter == kind},
+        };
+    };
+    return {
+        entry(0, ClipFilter::Category::All, tr("全部类型"), u"ph:funnel"_s),
+        QVariantMap {{u"separator"_s, true}},
+        entry(1, ClipFilter::Category::Text, tr("文本"), u"ph:text-aa"_s),
+        entry(2, ClipFilter::Category::Links, tr("链接"), u"ph:link"_s),
+        entry(3, ClipFilter::Category::Images, tr("图片"), u"ph:image"_s),
+        entry(4, ClipFilter::Category::Files, tr("文件"), u"ph:folder"_s),
+    };
+}
+
+void Clipboard::triggerTypeFilter(int action)
+{
+    constexpr ClipFilter::Category kinds[] {
+        ClipFilter::Category::All,
+        ClipFilter::Category::Text,
+        ClipFilter::Category::Links,
+        ClipFilter::Category::Images,
+        ClipFilter::Category::Files,
+    };
+    if (action < 0 || action >= static_cast<int>(std::size(kinds)))
+        return;
+    const ClipFilter::Category chosen = kinds[action];
+    setTypeFilter(typeKey(chosen == m_typeFilter ? ClipFilter::Category::All : chosen));
 }
 
 void Clipboard::trigger(int row, int action)

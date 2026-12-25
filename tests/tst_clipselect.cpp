@@ -262,34 +262,64 @@ private slots:
         QCOMPARE(f.picked(), (QStringList {u"香蕉"_s}));
     }
 
-    // GitHub #682: a history imported from Ditto is all in a group, and Ctrl+A
-    // did nothing. Only pinned and grouped listed: those are what is picked.
-    void onlyKeptOnesListedArePicked()
+    // In 全部 (`grouped == false`), Ctrl+A never selects pinned or grouped
+    // entries — even when only kept entries are listed or Ctrl+A is pressed
+    // twice — so Delete in 全部 can never wipe kept groups.
+    void onlyKeptOnesListedAreNotPickedInAll()
     {
         Fixture f;
         f.show({ClipFilter::Category::All, 0, u"苹果"_s}, u"苹果"_s);
         QCOMPARE(f.model.count(), 2); // 苹果 (pinned) and 苹果派 (in 工作)
-        QCOMPARE(f.model.selectListed(false), 2);
-        QCOMPARE(f.picked().size(), 2);
+        QCOMPARE(f.model.selectListed(false), 0);
+        QCOMPARE(f.picked().size(), 0);
         QCOMPARE(f.model.keptLeft(), 0);
     }
 
-    // Pressed again: the pinned and grouped ones with the history's.
-    void againTakesTheKeptOnesToo()
+    void againStillSkipsPinnedAndGrouped()
     {
         Fixture f;
         QSignalSpy spy(&f.model, &ClipModel::selectionChanged);
         QCOMPARE(f.model.keptLeft(), 0);
         QCOMPARE(f.model.selectListed(false), 3);
-        QCOMPARE(f.model.keptLeft(), 3); // what a second press adds
-        QCOMPARE(f.model.selectListed(false), 6);
-        QCOMPARE(f.model.keptLeft(), 0);
-        QCOMPARE(f.model.selectListed(false), 6);
-        QCOMPARE(spy.size(), 2);
+        QCOMPARE(f.model.keptLeft(), 3);
+        QCOMPARE(f.model.selectListed(false), 3);
+        QCOMPARE(f.model.keptLeft(), 3);
+        QCOMPARE(spy.size(), 1);
         // Another pick is not the history's Ctrl+A: nothing is said of it.
         f.model.clearSelection();
         f.model.toggle(1);
         QCOMPARE(f.model.keptLeft(), 0);
+    }
+
+    // Orthogonal content-type filtering composes with both 全部 and any group.
+    void orthogonalTypeFilterComposesWithGroups()
+    {
+        QTemporaryDir dir;
+        ClipStore store(dir.path());
+        QVERIFY(store.open(kStart));
+        const qint64 work = store.addGroup(u"工作"_s);
+        const qint64 plainText = store.add(text(u"普通笔记"_s), kStart + 1);
+        const qint64 plainLink = store.add(text(u"https://example.org/plain"_s), kStart + 2);
+        const qint64 workText = store.add(text(u"工作笔记"_s), kStart + 3);
+        const qint64 workLink = store.add(text(u"https://example.org/work"_s), kStart + 4);
+        const qint64 workIds[] {workText, workLink};
+        store.setGroup(workIds, work);
+
+        const auto ids = [&](const ClipFilter& filter) {
+            QList<qint64> out;
+            for (const int row : store.find(filter))
+                out.append(store.clips()[static_cast<std::size_t>(row)].id);
+            return out;
+        };
+        QCOMPARE(ids({ClipFilter::Category::All, 0, {}, false, false, ClipFilter::Category::Links}),
+            (QList<qint64> {workLink, plainLink}));
+        QCOMPARE(ids({ClipFilter::Category::Group, work, {}, false, false, ClipFilter::Category::Links}),
+            (QList<qint64> {workLink}));
+        QCOMPARE(ids({ClipFilter::Category::Group, work, {}, false, false, ClipFilter::Category::Text}),
+            (QList<qint64> {workText}));
+        QCOMPARE(ids({ClipFilter::Category::Group, work, {}, false, false, ClipFilter::Category::Images}),
+            QList<qint64> {});
+        QVERIFY(plainText > 0);
     }
 
     // 删除全部, then Ctrl+Z: one remove, one restore; the pinned and the

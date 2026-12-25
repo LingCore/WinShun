@@ -158,7 +158,10 @@ class Clipboard : public QObject {
     Q_PROPERTY(QString holdKeys READ holdKeys NOTIFY holdChanged FINAL)
     Q_PROPERTY(QString query READ query WRITE setQuery NOTIFY queryChanged FINAL)
     Q_PROPERTY(int category READ category WRITE setCategory NOTIFY categoryChanged FINAL)
-    // [{title, group (id, 0 for the kinds), size (entries in a group)}]
+    // Content-type filter ("all", "text", "links", "images", "files") orthogonal
+    // to the scope/group tabs (全部, 固定, custom groups).
+    Q_PROPERTY(QString typeFilter READ typeFilter WRITE setTypeFilter NOTIFY typeFilterChanged FINAL)
+    // [{title, group (id, 0 for 全部), size (entries in a group)}]
     Q_PROPERTY(QVariantList categories READ categories NOTIFY categoriesChanged FINAL)
     // A program being named in the search ("@", "@wx"; GitHub #598): the row
     // of categories gives way to the programs to choose from, sourceChoices:
@@ -315,6 +318,8 @@ public:
     void setQuery(const QString& query);
     int category() const { return m_category; }
     void setCategory(int category);
+    QString typeFilter() const;
+    Q_INVOKABLE void setTypeFilter(const QString& type);
     QVariantList categories() const;
     bool namingSource() const { return m_namingSource; }
     QVariantList sourceChoices() const { return m_sourceChoices; }
@@ -543,11 +548,13 @@ public:
     // formatted, group}.
     Q_INVOKABLE QVariantMap preview(int row) const;
 
-    // Context menus (ContextMenu.qml): of a row, of a category tab.
+    // Context menus (ContextMenu.qml): of a row, of a category tab, of the type filter.
     Q_INVOKABLE QVariantList menuItems(int row) const;
     Q_INVOKABLE QVariantList categoryMenuItems(int category) const;
+    Q_INVOKABLE QVariantList typeFilterMenuItems() const;
     Q_INVOKABLE void trigger(int row, int action);
     Q_INVOKABLE void triggerCategory(int category, int action);
+    Q_INVOKABLE void triggerTypeFilter(int action);
     Q_INVOKABLE QRectF screenArea(QPointF globalPos) const;
     Q_INVOKABLE void prepareMenuWindow(QWindow* menu) const;
 
@@ -593,6 +600,7 @@ signals:
     void stateChanged();
     void queryChanged();
     void categoryChanged();
+    void typeFilterChanged();
     void openTabChosen(const QString& key); // 打开时显示这里 in a tab's menu: into the settings (App)
     void groupSearchRequested();
     void categoriesChanged();
@@ -647,8 +655,9 @@ private:
     std::vector<Category> categoryList() const;
     QString categoryTitle(const Category& category) const;
     std::optional<Category> categoryForKey(const QString& key) const;
-    // A tab as Settings::clipboardOpenTab names it: "all", "text", "links",
-    // "images", "files", "pinned", "group:<id>".
+    static QString typeKey(ClipFilter::Category kind);
+    static std::optional<ClipFilter::Category> typeForKey(QStringView key);
+    // A tab as Settings::clipboardOpenTab names it: "all", "pinned", "group:<id>".
     static QString tabKey(const Category& category);
     int tabIndex(const QString& key) const; // -1: no such tab (a group since removed)
     void hideTab(const QString& key);
@@ -813,6 +822,7 @@ private:
     QVariantList m_sourceChoices; // sourceChoices, as refresh() last made them
     int m_category = 0;
     QString m_categoryKey = QStringLiteral("all"); // the tab m_category shows, kept when tabs come and go
+    ClipFilter::Category m_typeFilter = ClipFilter::Category::All; // orthogonal content-type filter
     QStringList m_tabOrder; // every tab's key in the row's own order; the ones not listed come after
     QStringList m_tabHidden; // the built-in tabs put away (never "all")
     QString m_openTab = QStringLiteral("all");

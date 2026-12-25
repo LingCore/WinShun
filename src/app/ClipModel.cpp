@@ -1117,15 +1117,10 @@ std::vector<qint64> ClipModel::listedIds(bool grouped) const
 
 int ClipModel::selectListed(bool grouped)
 {
-    std::vector<qint64> ids = listedIds(grouped);
-    // The pinned and grouped ones too when pressed again (the others picked
-    // already), or at once when nothing else is listed: a history imported
-    // from Ditto is all in a group, and Ctrl+A did nothing (GitHub #682).
-    if (!grouped) {
-        const QSet<qint64> had(m_selected.begin(), m_selected.end());
-        if (std::ranges::all_of(ids, [&](qint64 id) { return had.contains(id); }))
-            ids = listedIds(true);
-    }
+    // In 全部 (`grouped == false`), Ctrl+A never selects pinned or grouped
+    // entries; deleting a whole group belongs inside that group's tab (or its
+    // tab menu).
+    const std::vector<qint64> ids = listedIds(grouped);
     if (ids.empty())
         return 0;
     QList<qint64> picked(ids.begin(), ids.end());

@@ -574,6 +574,7 @@ Item {
     readonly property ContextMenu contextMenu: menuLoader.item
     readonly property bool menuOpen: contextMenu !== null && contextMenu.opened
     property int menuCategory: -1 // >= 0: the menu is a category tab's
+    property bool menuTypeFilter: false // true: the menu is the type filter's
 
     // `globalPos` is where the mouse was; without it (Menu key, Shift+F10)
     // the menu opens under the current row (flipped: over it, away from the
@@ -592,6 +593,7 @@ Item {
             globalPos = list.currentItem.mapToGlobal(56, flipped ? 6 : list.currentItem.height - 6)
         }
         menuCategory = -1
+        menuTypeFilter = false
         menuLoader.active = true
         const menu = menuLoader.item
         menu.popup(index, clipboard.items.idAt(index), clipboard.menuItems(index), globalPos, fromKeyboard,
@@ -603,9 +605,22 @@ Item {
         if (entries.length === 0)
             return
         menuCategory = category
+        menuTypeFilter = false
         menuLoader.active = true
         const menu = menuLoader.item
         menu.popup(category, -1, entries, globalPos, false)
+    }
+    function openTypeFilterMenu(anchorItem) {
+        clearHover()
+        const entries = clipboard.typeFilterMenuItems()
+        if (entries.length === 0)
+            return
+        menuCategory = -1
+        menuTypeFilter = true
+        menuLoader.active = true
+        const menu = menuLoader.item
+        const pos = anchorItem.mapToGlobal(anchorItem.width, anchorItem.height + 4)
+        menu.popup(-1, -1, entries, pos, false, false, anchorItem)
     }
     function closeContextMenu() {
         if (contextMenu)
@@ -1385,6 +1400,7 @@ Item {
                 page.focusSearch()
             }
             onMenuRequested: (category, globalPos) => page.openCategoryMenu(category, globalPos)
+            onFilterMenuRequested: (anchorItem) => page.openTypeFilterMenu(anchorItem)
         }
 
         // A program named in the search ("@", "@wx"): the programs to choose
@@ -1706,6 +1722,11 @@ Item {
                     readonly property bool none: page.clipboard.total === 0
                     readonly property bool searched: page.clipboard.query.trim().length > 0
                     readonly property var category: page.clipboard.categories[page.clipboard.category] ?? ({})
+                    readonly property bool typeFiltered: (page.clipboard.typeFilter ?? "all") !== "all"
+                    readonly property string typeLabel: page.clipboard.typeFilter === "text" ? qsTr("文本")
+                        : page.clipboard.typeFilter === "links" ? qsTr("链接")
+                        : page.clipboard.typeFilter === "images" ? qsTr("图片")
+                        : page.clipboard.typeFilter === "files" ? qsTr("文件") : ""
 
                     Text {
                         width: parent.width
@@ -1714,6 +1735,9 @@ Item {
                             // On one line: with a line break, it would spread over the page.
                             : parent.searched ? qsTr("没有找到“%1”").arg(page.clipboard.query.trim().replace(/\s+/g, " "))
                             : parent.none ? qsTr("还没有记录")
+                            : parent.typeFiltered && (parent.category.group ?? 0) > 0
+                                ? qsTr("“%1”里没有%2").arg(parent.category.title).arg(parent.typeLabel)
+                            : parent.typeFiltered ? qsTr("没有%1记录").arg(parent.typeLabel)
                             : (parent.category.group ?? 0) > 0 ? qsTr("“%1”里还没有内容").arg(parent.category.title)
                             : qsTr("这一类还没有内容")
                         textFormat: Text.PlainText
@@ -1727,17 +1751,18 @@ Item {
                         wrapMode: Text.Wrap
                         text: parent.off ? qsTr("打开后，复制过的文字、图片和文件都会记在这里，按 %1 随时找回来。")
                                            .arg(page.clipboard.shortcut.length > 0 ? page.clipboard.shortcut : "Win+V")
-                            : parent.searched ? qsTr("按 Tab 换个分类试试")
+                            : parent.searched ? qsTr("按 Tab 换个分组试试")
                             : parent.none ? qsTr("复制一点什么，就会出现在这里")
+                            : parent.typeFiltered ? qsTr("点右上角筛选按钮切换类型，或清除筛选")
                             : (parent.category.group ?? 0) > 0 ? qsTr("在条目上点右键，选“移到…”放进来；放进分组的内容不会过期")
-                            : qsTr("按 Tab 看看别的分类")
+                            : qsTr("按 Tab 看看别的分组")
                         color: Theme.faint
                         font.pixelSize: page.metrics.uiBody
                     }
                     Item {
                         width: 1
                         height: 8
-                        visible: parent.off
+                        visible: parent.off || (!parent.none && !parent.searched && parent.typeFiltered)
                     }
                     FlatButton {
                         dpr: page.dpr
@@ -1746,6 +1771,13 @@ Item {
                         highlighted: true
                         text: qsTr("打开剪贴板历史")
                         onClicked: page.clipboard.turnOn()
+                    }
+                    FlatButton {
+                        dpr: page.dpr
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        visible: !parent.off && !parent.none && !parent.searched && parent.typeFiltered
+                        text: qsTr("清除类型筛选")
+                        onClicked: page.clipboard.setTypeFilter("all")
                     }
                 }
             }
@@ -2017,10 +2049,10 @@ Item {
 
                 Text { // the order they go in: on the rows
                     anchors.verticalCenter: parent.verticalCenter
-                    // Ctrl+A took the history's only: the kept ones, a second press (GitHub #682).
+                    // Ctrl+A in 全部 skips pinned and grouped entries so Delete never wipes them.
                     width: page.keptLeft > 0 ? Math.min(implicitWidth, infoButton.x - 18 - 8) : implicitWidth
                     elide: Text.ElideRight
-                    text: page.keptLeft > 0 ? qsTr("已选 %1 条，再按 Ctrl+A 加上固定和分组里的 %2 条").arg(page.selectedCount).arg(page.keptLeft)
+                    text: page.keptLeft > 0 ? qsTr("已选 %1 条（固定和分组 %2 条已保留）").arg(page.selectedCount).arg(page.keptLeft)
                         : page.selectedCount === 1 ? qsTr("已选 1 条，Esc 取消选择")
                                                    : qsTr("已选 %Ln 条，合在一起，用", "", page.selectedCount)
                     color: Theme.subtext
@@ -2109,7 +2141,7 @@ Item {
 
                 KeyHint { dpr: page.dpr; id: enterHint; metrics: page.metrics; keys: "Enter"; label: page.pasteLabel }
                 KeyHint { dpr: page.dpr; id: backHint; metrics: page.metrics; keys: "Esc"; label: qsTr("返回"); visible: page.intoField && hints.roomy }
-                KeyHint { dpr: page.dpr; id: tabHint; metrics: page.metrics; keys: "Tab"; label: page.choosingSource ? qsTr("来源") : qsTr("分类"); visible: hints.tabFits }
+                KeyHint { dpr: page.dpr; id: tabHint; metrics: page.metrics; keys: "Tab"; label: page.choosingSource ? qsTr("来源") : qsTr("分组"); visible: hints.tabFits }
                 KeyHint {
                     dpr: page.dpr
                     id: previewHint
@@ -2285,7 +2317,9 @@ Item {
         sourceComponent: ContextMenu {
             host: page.clipboard
             onTriggered: (row, action) => {
-                if (page.menuCategory >= 0)
+                if (page.menuTypeFilter)
+                    page.clipboard.triggerTypeFilter(action)
+                else if (page.menuCategory >= 0)
                     page.clipboard.triggerCategory(row, action)
                 else
                     page.clipboard.trigger(row, action)

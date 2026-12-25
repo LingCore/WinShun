@@ -1993,6 +1993,22 @@ std::vector<int> ClipStore::find(const ClipFilter& filter, int* pinnedLeading) c
     const ClipMatcher matcher(filter.query, m_clips);
     std::vector<int> rows;
     rows.reserve(m_clips.size());
+    const auto matchesType = [](const Clip& c, Category kind) {
+        switch (kind) {
+        case Category::Text:
+            return c.kind == ClipKind::Text;
+        case Category::Links:
+            return c.kind == ClipKind::Link;
+        case Category::Images:
+            return c.kind == ClipKind::Image || c.picturesOnly();
+        case Category::Files:
+            return c.kind == ClipKind::Files || c.kind == ClipKind::Path;
+        case Category::All:
+        case Category::Group:
+            break;
+        }
+        return true;
+    };
     for (std::size_t i = 0; i < m_clips.size(); ++i) {
         const Clip& c = m_clips[i];
         bool shown = true;
@@ -2003,25 +2019,10 @@ std::vector<int> ClipStore::find(const ClipFilter& filter, int* pinnedLeading) c
         }
         if (matcher.empty() && hidden(c))
             continue; // only a search finds it
-        switch (filter.category) {
-        case Category::All:
-            break;
-        case Category::Text:
-            shown = c.kind == ClipKind::Text;
-            break;
-        case Category::Links:
-            shown = c.kind == ClipKind::Link;
-            break;
-        case Category::Images:
-            shown = c.kind == ClipKind::Image || c.picturesOnly();
-            break;
-        case Category::Files:
-            shown = c.kind == ClipKind::Files || c.kind == ClipKind::Path;
-            break;
-        case Category::Group:
-            shown = c.group == filter.group;
-            break;
-        }
+        if (filter.category == Category::Group)
+            shown = c.group == filter.group && matchesType(c, filter.type);
+        else
+            shown = matchesType(c, filter.category) && matchesType(c, filter.type);
         if (shown && (matcher.empty() || matcher.matches(c, m_linkTitles)))
             rows.push_back(static_cast<int>(i));
     }

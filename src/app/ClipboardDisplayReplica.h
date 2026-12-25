@@ -66,6 +66,7 @@ signals:
     void pinnedFirstChanged();
     void categoriesChanged();
     void categoryChanged();
+    void typeFilterChanged();
     void stateChanged();
     void statusChanged();
     void undoChanged();

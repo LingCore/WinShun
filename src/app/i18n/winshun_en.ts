@@ -2335,6 +2335,42 @@
         <source>（Tab 键也能切换）</source>
         <translation> (Tab switches too)</translation>
     </message>
+    <message>
+        <source>文本</source>
+        <translation>Text</translation>
+    </message>
+    <message>
+        <source>链接</source>
+        <translation>Links</translation>
+    </message>
+    <message>
+        <source>图片</source>
+        <translation>Images</translation>
+    </message>
+    <message>
+        <source>文件</source>
+        <translation>Files</translation>
+    </message>
+    <message>
+        <source>全部类型</source>
+        <translation>All types</translation>
+    </message>
+    <message>
+        <source>类型筛选：%1</source>
+        <translation>Type filter: %1</translation>
+    </message>
+    <message>
+        <source>按类型筛选</source>
+        <translation>Filter by type</translation>
+    </message>
+    <message>
+        <source>当前仅看%1（点击切换，右键清除筛选）</source>
+        <translation>Showing %1 only (click to switch, right-click to clear)</translation>
+    </message>
+    <message>
+        <source>按类型筛选：文本、链接、图片、文件</source>
+        <translation>Filter by type: Text, Links, Images, Files</translation>
+    </message>
 </context>
 <context>
     <name>ClipTextEditor</name>
@@ -2432,8 +2468,8 @@
         <translation>Turned on, the text, pictures and files you copy are kept here: %1 brings them back any time.</translation>
     </message>
     <message>
-        <source>按 Tab 换个分类试试</source>
-        <translation>Press Tab to try another category</translation>
+        <source>按 Tab 换个分组试试</source>
+        <translation>Press Tab to try another group</translation>
     </message>
     <message>
         <source>复制一点什么，就会出现在这里</source>
@@ -2444,8 +2480,44 @@
         <translation>Right-click an entry and choose “Move to…”; what is in a group is kept for good</translation>
     </message>
     <message>
-        <source>按 Tab 看看别的分类</source>
-        <translation>Press Tab for the other categories</translation>
+        <source>按 Tab 看看别的分组</source>
+        <translation>Press Tab for the other groups</translation>
+    </message>
+    <message>
+        <source>文本</source>
+        <translation>Text</translation>
+    </message>
+    <message>
+        <source>链接</source>
+        <translation>Links</translation>
+    </message>
+    <message>
+        <source>图片</source>
+        <translation>Images</translation>
+    </message>
+    <message>
+        <source>文件</source>
+        <translation>Files</translation>
+    </message>
+    <message>
+        <source>“%1”里没有%2</source>
+        <translation>No %2 in “%1”</translation>
+    </message>
+    <message>
+        <source>没有%1记录</source>
+        <translation>No %1 entries</translation>
+    </message>
+    <message>
+        <source>点右上角筛选按钮切换类型，或清除筛选</source>
+        <translation>Use the filter button to switch types or clear the filter</translation>
+    </message>
+    <message>
+        <source>清除类型筛选</source>
+        <translation>Clear type filter</translation>
+    </message>
+    <message>
+        <source>分组</source>
+        <translation>Group</translation>
     </message>
     <message>
         <source>打开剪贴板历史</source>
@@ -2531,8 +2603,8 @@
         <translation>Source</translation>
     </message>
     <message>
-        <source>已选 %1 条，再按 Ctrl+A 加上固定和分组里的 %2 条</source>
-        <translation>%1 picked · Ctrl+A again adds %2 pinned or grouped</translation>
+        <source>已选 %1 条（固定和分组 %2 条已保留）</source>
+        <translation>%1 selected (%2 pinned/grouped kept)</translation>
     </message>
     <message>
         <source>记住这个位置</source>
@@ -13942,8 +14014,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Move and select</translation>
     </message>
     <message>
-        <source>上一个分类</source>
-        <translation>Previous category</translation>
+        <source>上一个分组</source>
+        <translation>Previous group</translation>
     </message>
     <message>
         <source>选中多条，也可 Ctrl+单击、Shift+单击；按选的顺序一起粘贴</source>
@@ -14014,8 +14086,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Mask or reveal content</translation>
     </message>
     <message>
-        <source>全选；固定和分组里的，再按一次加上</source>
-        <translation>Select all; press again to add the pinned and grouped</translation>
+        <source>全选（在“全部”中跳过固定和分组）</source>
+        <translation>Select all (skips pinned and grouped in All)</translation>
     </message>
     <message>
         <source>拖动顶部</source>
@@ -16823,11 +16895,19 @@ Double-click grip: expand/collapse search panel</translation>
         </translation>
     </message>
     <message numerus="yes">
-        <source>删除搜到的 %Ln 条</source>
+        <source>删除筛选出的 %Ln 条</source>
         <translation>
-            <numerusform>Delete the %Ln entry found</numerusform>
-            <numerusform>Delete the %Ln entries found</numerusform>
+            <numerusform>Delete %Ln filtered entry</numerusform>
+            <numerusform>Delete %Ln filtered entries</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>固定和分组里的内容不会被全选，可切到对应分组操作</source>
+        <translation>Pinned and grouped entries are not selected here; switch to that group instead</translation>
+    </message>
+    <message>
+        <source>全部类型</source>
+        <translation>All types</translation>
     </message>
     <message numerus="yes">
         <source>删除本组全部 %Ln 条</source>

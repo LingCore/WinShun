@@ -277,6 +277,9 @@ struct ClipFilter {
     // newest taken first (by `created`, not by when last pasted); the words
     // are looked for in what was read in them (ocr). Overrides the rest.
     bool screenshots = false;
+    // Content-type filter (All / Text / Links / Images / Files) that composes
+    // orthogonally with any scope (All or Group).
+    Category type = Category::All;
 };
 
 // Finds the words of a query in entries: as written (ignoring case), and
