@@ -115,20 +115,64 @@ QStringList missing(const plugin::Catalog& catalog, const QList<PluginConfig>& p
     return ids;
 }
 
+QStringList missingFrom(const plugin::Catalog& catalog, const QStringList& ids)
+{
+    QStringList out;
+    for (const QString& id : ids) {
+        if (plugin::officialPluginId(id) && !catalog.find(id) && !out.contains(id))
+            out.push_back(id);
+    }
+    return out;
+}
+
 QString name(QStringView id)
 {
-    if (id == u"winshun.web")
-        return QCoreApplication::translate("MovedPlugins", "网页搜索");
-    if (id == kCapture)
-        return QCoreApplication::translate("MovedPlugins", "截图与录屏");
-    if (id == u"winshun.localsend")
-        return QCoreApplication::translate("MovedPlugins", "局域网传输");
-    if (id == u"winshun.semantic")
-        return QCoreApplication::translate("MovedPlugins", "按意思找");
-    if (id == u"winshun.translate")
-        return QCoreApplication::translate("MovedPlugins", "翻译");
+    if (id == u"winshun.archive")
+        return QCoreApplication::translate("MovedPlugins", "压缩包搜索");
     if (id == u"winshun.bookmarks")
         return QCoreApplication::translate("MovedPlugins", "浏览器书签");
+    if (id == u"winshun.break")
+        return QCoreApplication::translate("MovedPlugins", "休息提醒");
+    if (id == kCapture)
+        return QCoreApplication::translate("MovedPlugins", "截图与录屏");
+    if (id == u"winshun.cloudbackup")
+        return QCoreApplication::translate("MovedPlugins", "云备份");
+    if (id == u"winshun.devtools")
+        return QCoreApplication::translate("MovedPlugins", "开发工具");
+    if (id == u"winshun.expander")
+        return QCoreApplication::translate("MovedPlugins", "缩写展开");
+    if (id == u"winshun.explorer-tabs")
+        return QCoreApplication::translate("MovedPlugins", "资源管理器标签页");
+    if (id == u"winshun.gestures")
+        return QCoreApplication::translate("MovedPlugins", "鼠标手势");
+    if (id == u"winshun.localmodel")
+        return QCoreApplication::translate("MovedPlugins", "本地模型");
+    if (id == u"winshun.localsend")
+        return QCoreApplication::translate("MovedPlugins", "局域网传输");
+    if (id == u"winshun.media")
+        return QCoreApplication::translate("MovedPlugins", "媒体预览增强");
+    if (id == u"winshun.mic-feedback")
+        return QCoreApplication::translate("MovedPlugins", "语音与麦克风");
+    if (id == u"winshun.models")
+        return QCoreApplication::translate("MovedPlugins", "模型预览");
+    if (id == u"winshun.ocr-search")
+        return QCoreApplication::translate("MovedPlugins", "图片文字搜索");
+    if (id == u"winshun.otp")
+        return QCoreApplication::translate("MovedPlugins", "两步验证码");
+    if (id == u"winshun.semantic")
+        return QCoreApplication::translate("MovedPlugins", "按意思找");
+    if (id == u"winshun.switches")
+        return QCoreApplication::translate("MovedPlugins", "系统开关");
+    if (id == u"winshun.sync")
+        return QCoreApplication::translate("MovedPlugins", "剪贴板同步");
+    if (id == u"winshun.topmost")
+        return QCoreApplication::translate("MovedPlugins", "窗口置顶");
+    if (id == u"winshun.translate")
+        return QCoreApplication::translate("MovedPlugins", "翻译");
+    if (id == u"winshun.web")
+        return QCoreApplication::translate("MovedPlugins", "网页搜索");
+    if (id == u"winshun.window-find")
+        return QCoreApplication::translate("MovedPlugins", "窗内定位");
     return id.toString();
 }
 
@@ -175,7 +219,8 @@ void install(const QStringList& ids, const QString& userDir, const QString& loca
 {
     const QString given = qEnvironmentVariable("WINSHUN_PLUGIN_INDEX"); // a list made for a test, as the 插件库 tab takes
     const QString source = given.isEmpty() ? QString(gallery::kIndexUrl) : given;
-    QThreadPool::globalInstance()->start([ids, userDir, locale, source, done = std::move(done)] {
+    const QString offlinePath = given.isEmpty() ? gallery::offlineIndexPath(QCoreApplication::applicationDirPath()) : QString();
+    QThreadPool::globalInstance()->start([ids, userDir, locale, source, offlinePath, done = std::move(done)] {
         QList<Outcome> outcomes;
         const gallery::Fetched fetched = gallery::fetch(source, gallery::kMaxIndexBytes + 1, webFetcher(kListTimeoutMs), {},
             [&](const QByteArray& bytes) { return bytes.size() <= gallery::kMaxIndexBytes && gallery::parse(bytes, source, nullptr).has_value(); });
@@ -183,6 +228,8 @@ void install(const QStringList& ids, const QString& userDir, const QString& loca
         std::optional<gallery::Index> index;
         if (fetched.status == 200 && fetched.body.size() <= gallery::kMaxIndexBytes)
             index = gallery::parse(fetched.body, source, &error);
+        if (!index && !offlinePath.isEmpty())
+            index = gallery::readOffline(offlinePath, nullptr);
         for (const QString& id : ids) {
             if (index) {
                 outcomes.push_back(installOne(*index, id, userDir, locale));

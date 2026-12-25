@@ -5103,6 +5103,74 @@
         <source>浏览器书签</source>
         <translation>Закладки браузера</translation>
     </message>
+    <message>
+        <source>压缩包搜索</source>
+        <translation>Поиск в архивах</translation>
+    </message>
+    <message>
+        <source>休息提醒</source>
+        <translation>Напоминание о перерыве</translation>
+    </message>
+    <message>
+        <source>云备份</source>
+        <translation>Облачный бэкап</translation>
+    </message>
+    <message>
+        <source>开发工具</source>
+        <translation>Инструменты разработчика</translation>
+    </message>
+    <message>
+        <source>缩写展开</source>
+        <translation>Раскрытие сокращений</translation>
+    </message>
+    <message>
+        <source>资源管理器标签页</source>
+        <translation>Вкладки Проводника</translation>
+    </message>
+    <message>
+        <source>鼠标手势</source>
+        <translation>Жесты мышью</translation>
+    </message>
+    <message>
+        <source>本地模型</source>
+        <translation>Локальные модели</translation>
+    </message>
+    <message>
+        <source>媒体预览增强</source>
+        <translation>Предпросмотр медиа</translation>
+    </message>
+    <message>
+        <source>语音与麦克风</source>
+        <translation>Голос и микрофон</translation>
+    </message>
+    <message>
+        <source>模型预览</source>
+        <translation>Просмотр 3D-моделей</translation>
+    </message>
+    <message>
+        <source>图片文字搜索</source>
+        <translation>Поиск текста на изображениях</translation>
+    </message>
+    <message>
+        <source>两步验证码</source>
+        <translation>Коды 2FA</translation>
+    </message>
+    <message>
+        <source>系统开关</source>
+        <translation>Системные переключатели</translation>
+    </message>
+    <message>
+        <source>剪贴板同步</source>
+        <translation>Синхронизация буфера</translation>
+    </message>
+    <message>
+        <source>窗口置顶</source>
+        <translation>Поверх всех окон</translation>
+    </message>
+    <message>
+        <source>窗内定位</source>
+        <translation>Поиск в окне</translation>
+    </message>
 </context>
 <context>
     <name>NameTip</name>
@@ -6931,8 +6999,8 @@
         <translation>Свернуть настройки</translation>
     </message>
     <message>
-        <source>恢复升级前的功能</source>
-        <translation>Восстановить функции после обновления</translation>
+        <source>从插件库恢复插件</source>
+        <translation>Восстановить плагины из библиотеки</translation>
     </message>
     <message>
         <source>升级;迁移;恢复;重试;离线;upgrade;restore;retry;offline</source>
@@ -13367,8 +13435,8 @@
         <translation>Восстанавливаем…</translation>
     </message>
     <message>
-        <source>添加的插件，和各插件、内置功能的关键字与设置</source>
-        <translation>Добавленные плагины и ключевые слова и настройки каждого плагина и встроенной функции</translation>
+        <source>添加的插件和设置（官方插件恢复后自动从插件库重装）</source>
+        <translation>Плагины и их настройки (официальные переустановятся из библиотеки)</translation>
     </message>
     <message>
         <source>至少 8 个字符。只存在这台电脑的 Windows 凭据管理器里；在别的电脑上恢复时要输入它，请记好</source>
@@ -15508,6 +15576,10 @@
     <message>
         <source>%1 不再随 Win顺 自带，已经从插件库为你装上，设置照旧。</source>
         <translation>%1 больше не входит в WinShun, установлен для вас из библиотеки плагинов, настройки сохранены.</translation>
+    </message>
+    <message>
+        <source>%1 已从插件库为你装上，原来的设置已恢复。</source>
+        <translation>%1 установлен из библиотеки плагинов, настройки восстановлены.</translation>
     </message>
     <message>
         <source>Win顺 设置</source>

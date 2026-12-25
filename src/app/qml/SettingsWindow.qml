@@ -2851,7 +2851,7 @@ Window {
                 RestorePart {
                     part: "plugins"
                     title: qsTr("插件")
-                    description: qsTr("添加的插件，和各插件、内置功能的关键字与设置")
+                    description: qsTr("添加的插件和设置（官方插件恢复后自动从插件库重装）")
                 }
                 RestorePart {
                     part: "secrets"

@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QCryptographicHash>
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QScopeGuard>
@@ -487,7 +488,7 @@ private slots:
         const QString staged = m_tmp.filePath(u"invalid-stage"_s);
         const QByteArray original = readFile(m_ini);
         const QList<std::pair<QByteArray, QByteArray>> valid {{"WinShun.ini", original}};
-        writeZip(archive, {{"backup.json", manifestFor(valid, 4)}, valid.first()}); // a format of a later Win顺
+        writeZip(archive, {{"backup.json", manifestFor(valid, 5)}, valid.first()}); // a format of a later Win顺
         QVERIFY(unpack(archive, staged).contains(u"格式"_s));
         writeZip(archive, {{"backup.json", manifestFor(valid)}, {"WinShun.ini", "[Launcher]\nHotkey=Changed\n"}});
         QVERIFY(!unpack(archive, staged).isEmpty()); // valid ZIP CRC, wrong manifest hash
@@ -780,6 +781,114 @@ private slots:
         QVERIFY(!insideFolder(link, base));
         QVERIFY(!insideFolder(link + u"/secret.txt"_s, base));
         QVERIFY(!insideFolder(link + u"/nested/new.zip"_s, base));
+    }
+
+    // Official plugins (winshun.*) are recorded by ID in backup.json instead of
+    // packing their binaries (which easily exceed GitHub's 50 MB limit and may
+    // hold >16 MB DLLs). Their own .ini settings and third-party plugins stay.
+    void recordsOfficialPluginsByIdAndSkipsTheirBinaries()
+    {
+        writeFile(m_data + u"/plugins/winshun.media/plugin.json"_s, "{\"id\":\"winshun.media\"}");
+        writeFile(m_data + u"/plugins/winshun.media/WinShunMediaDecode.exe"_s, QByteArray(1024 * 64, 'M'));
+        writeFile(m_data + u"/plugins/winshun.capture/plugin.json"_s, "{\"id\":\"winshun.capture\"}");
+        writeFile(m_data + u"/plugins/winshun.capture/WinShunCapture.exe"_s, QByteArray(1024 * 64, 'C'));
+        writeFile(m_data + u"/plugins/winshun.capture.data/capture.ini"_s, "[Capture]\nHotkey=Ctrl+Alt+A\n");
+        writeFile(m_data + u"/plugins/winshun.capture.old-20261224-120000/plugin.json"_s, "{}");
+        writeFile(m_data + u"/plugins/winshun.empty/leftover.txt"_s, "no manifest");
+
+        // Official plugin binaries and .old-* folders are left out; capture.ini and me.notes stay.
+        QCOMPARE(names(collect(m_ini, m_data)),
+            (QStringList {u"WinShun.ini"_s, u"data/dialog-pins.txt"_s, u"data/favorites.json"_s,
+                u"data/icons/web/custom/mine.png"_s, u"data/plugins/me.notes/plugin.json"_s,
+                u"data/plugins/winshun.capture.data/capture.ini"_s}));
+        const QStringList official = libraryPlugins(m_data);
+        QCOMPARE(official, (QStringList {u"winshun.capture"_s, u"winshun.media"_s}));
+
+        const QDateTime when(QDate(2026, 12, 25), QTime(15, 30));
+        const Packed packed = pack(collect(m_ini, m_data), u"0.99.26"_s, when, true, {}, {}, false, official);
+        QVERIFY(!packed.zip.isEmpty());
+        QVERIFY(packed.zip.size() < 32 * 1024); // no 128 KB of official binaries inside
+
+        // Changing a binary inside an official plugin keeps the same hash; adding another official plugin changes it.
+        writeFile(m_data + u"/plugins/winshun.media/WinShunMediaDecode.exe"_s, QByteArray(1024 * 64, 'X'));
+        const Packed same = pack(collect(m_ini, m_data), u"0.99.26"_s, when, true, {}, {}, false, libraryPlugins(m_data));
+        QCOMPARE(same.hash, packed.hash);
+        QCOMPARE(same.changes, packed.changes);
+
+        writeFile(m_data + u"/plugins/winshun.break/plugin.json"_s, "{\"id\":\"winshun.break\"}");
+        const Packed added = pack(collect(m_ini, m_data), u"0.99.26"_s, when, true, {}, {}, false, libraryPlugins(m_data));
+        QVERIFY(added.hash != packed.hash);
+        QVERIFY(added.changes != packed.changes);
+
+        const QString archive = m_tmp.filePath(u"official-ids.zip"_s);
+        QCOMPARE(exportTo(archive, packed), QString());
+        QVERIFY(differences(archive, added).contains(u"plugin:winshun.break"_s));
+
+        const QString staged = m_tmp.filePath(u"official-staged"_s);
+        QCOMPARE(unpack(archive, staged), QString());
+        const QJsonObject manifest = QJsonDocument::fromJson(readFile(staged + u"/backup.json"_s)).object();
+        QCOMPARE(manifest.value(u"format"_s).toInt(), 4);
+        const Summary summary = describe(staged);
+        QVERIFY(summary.parts.testFlag(Part::Plugins));
+        QCOMPARE(summary.libraryPlugins, official);
+
+        // Restoring without Plugins does not schedule official plugin reinstall.
+        const QString targetIni = m_tmp.filePath(u"new-pc/WinShun.ini"_s);
+        const QString targetData = m_tmp.filePath(u"new-pc/data"_s);
+        writeFile(targetIni, "[Launcher]\nHotkey=Ctrl+Space\n");
+        QCOMPARE(choose(staged, Part::Settings | Part::Favorites), QString());
+        QCOMPARE(apply(staged, targetIni, targetData), QString());
+        QVERIFY(pendingLibraryPlugins(targetData).isEmpty());
+
+        // Restoring with Plugins writes restore-plugins.json for startup reinstall.
+        QCOMPARE(unpack(archive, staged), QString());
+        QCOMPARE(choose(staged, Part::Plugins), QString());
+        QCOMPARE(apply(staged, targetIni, targetData), QString());
+        QCOMPARE(pendingLibraryPlugins(targetData), official);
+        QCOMPARE(readFile(targetData + u"/plugins/winshun.capture.data/capture.ini"_s), QByteArray("[Capture]\nHotkey=Ctrl+Alt+A\n"));
+        QVERIFY(!QFileInfo::exists(targetData + u"/plugins/winshun.media/WinShunMediaDecode.exe"_s));
+
+        // Saving an empty pending list removes the file cleanly.
+        savePendingLibraryPlugins(targetData, {u"winshun.media"_s});
+        QCOMPARE(pendingLibraryPlugins(targetData), (QStringList {u"winshun.media"_s}));
+        savePendingLibraryPlugins(targetData, {});
+        QVERIFY(pendingLibraryPlugins(targetData).isEmpty());
+        QVERIFY(!QFileInfo::exists(targetData + u"/restore-plugins.json"_s));
+    }
+
+    // Old format 1-3 backups that packed data/plugins/winshun.* binaries still
+    // unpack and apply; tampered or invalid libraryPlugins lists are rejected.
+    void restoresLegacyOfficialBinariesAndRejectsBadLibraryList()
+    {
+        const QString archive = m_tmp.filePath(u"legacy-official.zip"_s);
+        const QList<std::pair<QByteArray, QByteArray>> legacy {
+            {"WinShun.ini", readFile(m_ini)},
+            {"data/plugins/winshun.capture/plugin.json", "{\"id\":\"winshun.capture\"}"},
+        };
+        writeZip(archive, {{"backup.json", manifestFor(legacy, 3)}, legacy[0], legacy[1]});
+        const QString staged = m_tmp.filePath(u"legacy-staged"_s);
+        QCOMPARE(unpack(archive, staged), QString());
+        QVERIFY(describe(staged).parts.testFlag(Part::Plugins));
+        const QString targetIni = m_tmp.filePath(u"legacy-pc/WinShun.ini"_s);
+        const QString targetData = m_tmp.filePath(u"legacy-pc/data"_s);
+        writeFile(targetIni, "[Launcher]\nHotkey=Ctrl+Space\n");
+        QCOMPARE(apply(staged, targetIni, targetData), QString());
+        QCOMPARE(readFile(targetData + u"/plugins/winshun.capture/plugin.json"_s), QByteArray("{\"id\":\"winshun.capture\"}"));
+
+        // Tampered or non-official libraryPlugins entries fail unpack.
+        const QList<std::pair<QByteArray, QByteArray>> plain {{"WinShun.ini", readFile(m_ini)}};
+        for (const QJsonValue& badList : {QJsonValue(u"not-an-array"_s), QJsonValue(QJsonArray {u"me.notes"_s}),
+                 QJsonValue(QJsonArray {u"winshun.../evil"_s}), QJsonValue(QJsonArray {u"winshun.capture.data"_s})}) {
+            QJsonObject m = QJsonDocument::fromJson(manifestFor(plain, 4)).object();
+            m.insert(u"libraryPlugins"_s, badList);
+            writeZip(archive, {{"backup.json", QJsonDocument(m).toJson()}, plain[0]});
+            QVERIFY(!unpack(archive, staged).isEmpty());
+        }
+        // Valid entry but manifest hash was not computed over it: rejected.
+        QJsonObject unhashed = QJsonDocument::fromJson(manifestFor(plain, 4)).object();
+        unhashed.insert(u"libraryPlugins"_s, QJsonArray {u"winshun.media"_s});
+        writeZip(archive, {{"backup.json", QJsonDocument(unhashed).toJson()}, plain[0]});
+        QVERIFY(!unpack(archive, staged).isEmpty());
     }
 };
 

@@ -163,7 +163,8 @@ void Backup::exportFor(const QString& file, const QString& unlessHash, std::func
         Exported result;
         result.when = QDateTime::currentDateTime();
         const backupfiles::Packed packed = backupfiles::pack(
-            backupfiles::collect(settingsFile, dataFolder), version, result.when, true, backupsecrets::sealedNow());
+            backupfiles::collect(settingsFile, dataFolder), version, result.when, true, backupsecrets::sealedNow(), {},
+            false, backupfiles::libraryPlugins(dataFolder));
         result.hash = packed.changes; // nothing to upload again while only the remembered differs
         if (packed.zip.isEmpty())
             result.problem = Backup::tr("有文件读不出来");
@@ -339,7 +340,7 @@ void Backup::run(const QString& exporting, std::optional<Restoring> restoring, b
         const QDateTime now = QDateTime::currentDateTime();
         if (problem.isEmpty()) {
             const backupfiles::Packed packed = backupfiles::pack(backupfiles::collect(settingsFile, dataFolder), version, now,
-                !exporting.isEmpty(), backupsecrets::sealedNow(), {}, asked);
+                !exporting.isEmpty(), backupsecrets::sealedNow(), {}, asked, backupfiles::libraryPlugins(dataFolder));
             if (packed.zip.isEmpty())
                 problem = Backup::tr("有文件读不出来");
             else if (!exporting.isEmpty()) {

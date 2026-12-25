@@ -5092,6 +5092,74 @@
         <source>浏览器书签</source>
         <translation>Browser bookmarks</translation>
     </message>
+    <message>
+        <source>压缩包搜索</source>
+        <translation>Archive search</translation>
+    </message>
+    <message>
+        <source>休息提醒</source>
+        <translation>Break reminder</translation>
+    </message>
+    <message>
+        <source>云备份</source>
+        <translation>Cloud Backup</translation>
+    </message>
+    <message>
+        <source>开发工具</source>
+        <translation>Developer tools</translation>
+    </message>
+    <message>
+        <source>缩写展开</source>
+        <translation>Text expander</translation>
+    </message>
+    <message>
+        <source>资源管理器标签页</source>
+        <translation>Explorer tabs</translation>
+    </message>
+    <message>
+        <source>鼠标手势</source>
+        <translation>Mouse gestures</translation>
+    </message>
+    <message>
+        <source>本地模型</source>
+        <translation>Local models</translation>
+    </message>
+    <message>
+        <source>媒体预览增强</source>
+        <translation>Media preview</translation>
+    </message>
+    <message>
+        <source>语音与麦克风</source>
+        <translation>Voice &amp; Mic</translation>
+    </message>
+    <message>
+        <source>模型预览</source>
+        <translation>Model preview</translation>
+    </message>
+    <message>
+        <source>图片文字搜索</source>
+        <translation>Image text search</translation>
+    </message>
+    <message>
+        <source>两步验证码</source>
+        <translation>Two-step codes</translation>
+    </message>
+    <message>
+        <source>系统开关</source>
+        <translation>System switches</translation>
+    </message>
+    <message>
+        <source>剪贴板同步</source>
+        <translation>Clipboard sync</translation>
+    </message>
+    <message>
+        <source>窗口置顶</source>
+        <translation>Always on top</translation>
+    </message>
+    <message>
+        <source>窗内定位</source>
+        <translation>Find in window</translation>
+    </message>
 </context>
 <context>
     <name>NameTip</name>
@@ -6917,8 +6985,8 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
         <translation>Collapse settings</translation>
     </message>
     <message>
-        <source>恢复升级前的功能</source>
-        <translation>Restore features after upgrading</translation>
+        <source>从插件库恢复插件</source>
+        <translation>Restore plugins from the library</translation>
     </message>
     <message>
         <source>升级;迁移;恢复;重试;离线;upgrade;restore;retry;offline</source>
@@ -13339,8 +13407,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Restoring…</translation>
     </message>
     <message>
-        <source>添加的插件，和各插件、内置功能的关键字与设置</source>
-        <translation>The plugins added, and the keywords and settings of each plugin and built-in feature</translation>
+        <source>添加的插件和设置（官方插件恢复后自动从插件库重装）</source>
+        <translation>Added plugins and settings (official plugins are reinstalled from the library after restore)</translation>
     </message>
     <message>
         <source>至少 8 个字符。只存在这台电脑的 Windows 凭据管理器里；在别的电脑上恢复时要输入它，请记好</source>
@@ -15469,6 +15537,10 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>%1 不再随 Win顺 自带，已经从插件库为你装上，设置照旧。</source>
         <translation>%1 no longer comes with WinShun. It was installed for you from the plugin library, with your settings as they were.</translation>
+    </message>
+    <message>
+        <source>%1 已从插件库为你装上，原来的设置已恢复。</source>
+        <translation>%1 installed from the plugin library, with your settings restored.</translation>
     </message>
     <message>
         <source>Win顺 设置</source>

@@ -306,7 +306,8 @@ void SettingsSync::keepCopy()
     if (m_copied.isValid() && m_copied.secsTo(now) < kCopySecs)
         return;
     const QString problem = backupfiles::write(QDir(m_host.dataDir).filePath(u"backups"_s),
-        backupfiles::pack(backupfiles::collect(m_host.settingsFile, m_host.dataDir), QCoreApplication::applicationVersion(), now),
+        backupfiles::pack(backupfiles::collect(m_host.settingsFile, m_host.dataDir), QCoreApplication::applicationVersion(), now,
+            false, {}, {}, false, backupfiles::libraryPlugins(m_host.dataDir)),
         now);
     if (problem.isEmpty())
         m_copied = now;

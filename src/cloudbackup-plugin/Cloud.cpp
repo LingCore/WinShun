@@ -225,14 +225,18 @@ std::string parentCollectionUrl(const std::string& url)
     return s.origin + p.substr(0, slash + 1);
 }
 
-std::string readFileBytes(const std::string& path, std::size_t maxBytes, bool& tooLarge)
+std::string readFileBytes(const std::string& path, std::size_t maxBytes, bool& tooLarge, std::uint64_t* actualBytes = nullptr)
 {
     tooLarge = false;
+    if (actualBytes)
+        *actualBytes = 0;
     FILE* f = nullptr;
     if (_wfopen_s(&f, winshun::wide(path).c_str(), L"rb") != 0 || !f)
         return {};
     if (_fseeki64(f, 0, SEEK_END) == 0) {
         const __int64 sz = _ftelli64(f);
+        if (sz > 0 && actualBytes)
+            *actualBytes = static_cast<std::uint64_t>(sz);
         if (sz > static_cast<__int64>(maxBytes)) {
             tooLarge = true;
             std::fclose(f);
@@ -245,6 +249,8 @@ std::string readFileBytes(const std::string& path, std::size_t maxBytes, bool& t
     for (std::size_t got; (got = std::fread(chunk, 1, sizeof chunk, f)) > 0;) {
         if (bytes.size() + got > maxBytes) {
             tooLarge = true;
+            if (actualBytes && *actualBytes < bytes.size() + got)
+                *actualBytes = bytes.size() + got;
             bytes.clear();
             break;
         }
@@ -680,10 +686,13 @@ public:
     Outcome uploadFile(const std::string& name, const std::string& filePath, const std::string& replacing, ProgressFn onProgress) override
     {
         bool tooLarge = false;
-        const std::string bytes = readFileBytes(filePath, kMaxGithub, tooLarge);
-        if (tooLarge)
-            return {m_zh ? "备份超过 50 MB，GitHub 这样传最多 50 MB：删掉用不着的插件，或改用 WebDAV"
-                         : "The backup exceeds 50 MB; GitHub takes at most 50 MB this way: remove plugins you do not use, or use WebDAV"};
+        std::uint64_t actualBytes = 0;
+        const std::string bytes = readFileBytes(filePath, kMaxGithub, tooLarge, &actualBytes);
+        if (tooLarge) {
+            const std::string sizeLabel = actualBytes > 0 ? megabytes(static_cast<std::size_t>(actualBytes)) : std::string();
+            return {m_zh ? (sizeLabel.empty() ? "备份超过 50 MB" : "备份有 " + sizeLabel) + "，GitHub 这样传最多 50 MB：删掉用不着的插件，或改用 WebDAV"
+                         : (sizeLabel.empty() ? "The backup exceeds 50 MB" : "The backup is " + sizeLabel) + "; GitHub takes at most 50 MB this way: remove plugins you do not use, or use WebDAV"};
+        }
         if (bytes.empty())
             return {m_zh ? "备份文件读不出来" : "The backup file could not be read"};
         return upload(name, bytes, replacing, std::move(onProgress));

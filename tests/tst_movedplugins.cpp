@@ -237,6 +237,23 @@ private slots:
         QFile::remove(bundledDir + u"/winshun.bookmarks/plugin.json"_s); // the setup took it out
         catalog.scan();
         QCOMPARE(ws::moved::missing(catalog, plugins), (QStringList {u"winshun.semantic"_s, u"winshun.translate"_s, u"winshun.bookmarks"_s, u"winshun.web"_s}));
+
+        // Restored official plugins not in kMoved (and regardless of enabled switch)
+        // are reported by missingFrom() until they appear in catalog.
+        QCOMPARE(ws::moved::missingFrom(catalog, {u"winshun.media"_s, u"winshun.localmodel"_s, u"winshun.media"_s}),
+            (QStringList {u"winshun.media"_s, u"winshun.localmodel"_s}));
+        QVERIFY(QDir().mkpath(userDir + u"/winshun.media"_s));
+        QFile mediaManifest(userDir + u"/winshun.media/plugin.json"_s);
+        QVERIFY(mediaManifest.open(QIODevice::WriteOnly));
+        mediaManifest.write(QJsonDocument(QJsonObject {{u"manifest"_s, 1}, {u"id"_s, u"winshun.media"_s}, {u"name"_s, u"M"_s},
+                                              {u"version"_s, u"1.0.0"_s}, {u"commands"_s, QJsonArray {command}}})
+                                .toJson());
+        mediaManifest.close();
+        catalog.scan();
+        QCOMPARE(ws::moved::missingFrom(catalog, {u"winshun.media"_s, u"winshun.localmodel"_s}),
+            (QStringList {u"winshun.localmodel"_s}));
+        QCOMPARE(ws::moved::name(u"winshun.media"), u"媒体预览增强"_s);
+        QCOMPARE(ws::moved::name(u"winshun.cloudbackup"), u"云备份"_s);
     }
 };
 

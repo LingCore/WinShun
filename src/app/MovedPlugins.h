@@ -29,6 +29,9 @@ namespace ws::moved {
 // Of the plugins moved to the library, those turned on in `plugins` that
 // `catalog` has no copy of (none of the user's, none come with Win顺).
 QStringList missing(const plugin::Catalog& catalog, const QList<PluginConfig>& plugins);
+// Of `ids` (e.g. official plugins recorded in a restored backup), those
+// `catalog` has no copy of yet, deduplicated in order.
+QStringList missingFrom(const plugin::Catalog& catalog, const QStringList& ids);
 QString name(QStringView id); // the familiar feature name, including before the library is reachable
 
 // The screenshot, a plugin since 0.17 (winshun.capture). Its settings were

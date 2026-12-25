@@ -44,12 +44,21 @@ struct File {
 };
 
 // The files of a backup: the settings file, and from the data folder the
-// favorites, the dialog pins, the pictures chosen for web shortcuts, and
-// the plugins added (no logs, nothing over kMaxFileBytes). Not the indexes
-// (rebuilt from the disks), not the clipboard or search history (private,
-// and changing all the time), not window places, not the plugins' caches
-// ("<id>.data"). Plugins' passwords stay in the Credential Manager.
+// favorites, the dialog pins, the pictures chosen for web shortcuts, each
+// plugin's own .ini settings file, and third-party plugins added (no logs,
+// nothing over kMaxFileBytes). Official plugins ("winshun.*") are listed by
+// ID in backup.json instead of packing their binaries (libraryPlugins). Not
+// the indexes (rebuilt from the disks), not the clipboard or search history
+// (private, and changing all the time), not window places, not the plugins'
+// caches ("<id>.data"). Plugins' passwords stay in the Credential Manager.
 QList<File> collect(const QString& settingsFile, const QString& dataFolder);
+// Official plugins ("winshun.*") installed under `dataFolder/plugins` (each
+// with a plugin.json, not ".data" or ".old-*" folders), sorted by id.
+QStringList libraryPlugins(const QString& dataFolder);
+// Official plugins a backup restore asked to reinstall from the plugin library
+// (`restore-plugins.json` in `dataFolder`); saving an empty list removes it.
+QStringList pendingLibraryPlugins(const QString& dataFolder);
+void savePendingLibraryPlugins(const QString& dataFolder, const QStringList& ids);
 
 // The files packed, with backup.json; and the hash of their names and
 // contents (the same files give the same hash). Empty when one cannot be read.
@@ -68,8 +77,11 @@ struct Packed {
 // 0.54.0 says it is too old for it instead of calling it damaged.
 // `computer`: whose it is, empty for this one (the tests make others').
 // `asked`: the user asked for this one (立即备份), so it is not thinned out.
+// `libraryPlugins`: installed official plugin IDs recorded in backup.json
+// (format 4 when non-empty) so restore fetches complete packages from the library.
 Packed pack(const QList<File>& files, const QString& version, const QDateTime& when, bool forTransfer = false,
-    const QByteArray& sealedSecrets = {}, const QString& computer = {}, bool asked = false);
+    const QByteArray& sealedSecrets = {}, const QString& computer = {}, bool asked = false,
+    const QStringList& libraryPlugins = {});
 
 struct Found {
     QString path;
@@ -131,6 +143,7 @@ struct Summary {
     QString computer; // empty in a backup from before 0.54.0
     bool portable = false; // made to take to another computer (导出备份, the cloud)
     Parts parts;
+    QStringList libraryPlugins; // official plugin IDs to reinstall from the plugin library
 };
 Summary describe(const QString& staged);
 // The computer's name as backups record it.

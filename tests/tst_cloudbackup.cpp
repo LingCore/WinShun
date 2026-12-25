@@ -444,6 +444,16 @@ private slots:
         QVERIFY(QString::fromStdString(away([&] { return cb::githubTarget(wrong, true, nullptr)->list(found); }).error).contains(u"用户名/仓库名"_s));
         const std::string big(cb::kMaxGithub + 1, 'x');
         QVERIFY(QString::fromStdString(away([&] { return target->upload("WinShun-2026-11-12-200000.zip", big); }).error).contains(u"50 MB"_s));
+        QTemporaryDir bigDir;
+        QVERIFY(bigDir.isValid());
+        const QString bigPath = bigDir.filePath(u"big.zip"_s);
+        QFile bigFile(bigPath);
+        QVERIFY(bigFile.open(QIODevice::WriteOnly));
+        QVERIFY(bigFile.resize(static_cast<qint64>(cb::kMaxGithub) + (2ll << 20)));
+        bigFile.close();
+        const QString bigFileErr = QString::fromStdString(
+            away([&] { return target->uploadFile("WinShun-2026-11-12-200001.zip", QDir::toNativeSeparators(bigPath).toStdString()); }).error);
+        QVERIFY2(bigFileErr.contains(u"52.0 MB"_s) && bigFileErr.contains(u"50 MB"_s), qPrintable(bigFileErr));
         wrong.githubToken.clear();
         QVERIFY(!cb::githubTarget(wrong, true, nullptr));
     }

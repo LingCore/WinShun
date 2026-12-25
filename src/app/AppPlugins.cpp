@@ -1626,16 +1626,28 @@ void App::installMovedPlugins()
 {
     if (!m_pluginHost || m_pluginRecoveryBusy)
         return;
-    const QStringList ids = moved::missing(m_pluginHost->catalog(), m_settings.plugins);
+    const plugin::Catalog& catalog = m_pluginHost->catalog();
+    const QString dataDir = Settings::dataDir();
+    const QStringList movedIds = moved::missing(catalog, m_settings.plugins);
+    const QStringList pendingAll = backupfiles::pendingLibraryPlugins(dataDir);
+    const QStringList restoredIds = moved::missingFrom(catalog, pendingAll);
+    if (restoredIds != pendingAll)
+        backupfiles::savePendingLibraryPlugins(dataDir, restoredIds);
+    QStringList ids = movedIds;
+    for (const QString& id : restoredIds) {
+        if (!ids.contains(id))
+            ids.push_back(id);
+    }
     if (ids.isEmpty()) {
         setPluginRecoveryState({});
         return;
     }
+    const bool fromBackupOnly = movedIds.isEmpty() && !restoredIds.isEmpty();
     QStringList names;
     for (const QString& id : ids)
         names.push_back(moved::name(id));
     setPluginRecoveryState(tr("正在从插件库恢复 %1。原来的设置和数据会保留。").arg(names.join(u"、"_s)), true);
-    qInfo().noquote() << "Plugins moved to the library, installing:" << ids.join(u", "_s);
+    qInfo().noquote() << "Official plugins missing, installing from library:" << ids.join(u", "_s);
     QStringList claimed; // not changed from the background meanwhile
     if (m_pluginUpdates) {
         for (const QString& id : ids) {
@@ -1643,45 +1655,53 @@ void App::installMovedPlugins()
                 claimed.push_back(id);
         }
     }
-    moved::install(ids, m_pluginHost->options().userPluginDir, m_language, [self = QPointer(this), claimed](const QList<moved::Outcome>& outcomes) {
-        if (!self)
-            return;
-        if (self->m_pluginUpdates) {
-            for (const QString& id : claimed)
-                self->m_pluginUpdates->release(id);
-        }
-        if (!self->m_pluginHost)
-            return;
-        QStringList installed;
-        QStringList failed;
-        for (const moved::Outcome& o : outcomes) {
-            if (o.error.isEmpty()) {
-                installed.push_back(o.name);
-                continue;
+    moved::install(ids, m_pluginHost->options().userPluginDir, m_language,
+        [self = QPointer(this), claimed, fromBackupOnly, dataDir](const QList<moved::Outcome>& outcomes) {
+            if (!self)
+                return;
+            if (self->m_pluginUpdates) {
+                for (const QString& id : claimed)
+                    self->m_pluginUpdates->release(id);
             }
-            qWarning().noquote() << "Plugin moved to the library, not installed:" << o.id << o.error;
-            failed.push_back(tr("%1：%2").arg(o.name, o.offline ? tr("网络连接失败") : o.error));
-        }
-        if (!installed.isEmpty()) {
-            self->m_pluginHost->catalog().scan();
-            self->applyPlugins(); // its settings
-            self->m_pluginHost->preload();
-            if (failed.isEmpty())
+            if (!self->m_pluginHost)
+                return;
+            QStringList installed;
+            QStringList failed;
+            for (const moved::Outcome& o : outcomes) {
+                if (o.error.isEmpty()) {
+                    installed.push_back(o.name);
+                    continue;
+                }
+                qWarning().noquote() << "Official plugin not installed from library:" << o.id << o.error;
+                failed.push_back(tr("%1：%2").arg(o.name, o.offline ? tr("网络连接失败") : o.error));
+            }
+            if (!installed.isEmpty()) {
+                self->m_pluginHost->catalog().scan();
+                self->applyPlugins(); // its settings
+                self->m_pluginHost->preload();
+            }
+            const QStringList pendingNow = backupfiles::pendingLibraryPlugins(dataDir);
+            const QStringList stillPending = moved::missingFrom(self->m_pluginHost->catalog(), pendingNow);
+            if (stillPending != pendingNow)
+                backupfiles::savePendingLibraryPlugins(dataDir, stillPending);
+            if (!installed.isEmpty() && failed.isEmpty()) {
                 self->m_messages->showNotification(tr("插件已从插件库装好"),
-                    tr("%1 不再随 Win顺 自带，已经从插件库为你装上，设置照旧。").arg(installed.join(u"、"_s)));
-        }
-        self->setPluginRecoveryState(failed.isEmpty() ? QString()
-            : tr("以下功能尚未恢复：%1。原来的设置和数据仍在，可以重试或从本地安装插件包。").arg(failed.join(u"；"_s)));
-        if (!failed.isEmpty())
-            self->m_messages->showNotification(tr("部分功能尚未恢复"), self->m_pluginRecoveryMessage, [self] {
-                if (!self)
-                    return;
-                self->showSettings([](QQuickWindow* window) {
-                    QMetaObject::invokeMethod(window, "showPage",
-                        Q_ARG(QVariant, window->property("pluginsPage")), Q_ARG(QVariant, QVariant(0)));
+                    fromBackupOnly
+                        ? tr("%1 已从插件库为你装上，原来的设置已恢复。").arg(installed.join(u"、"_s))
+                        : tr("%1 不再随 Win顺 自带，已经从插件库为你装上，设置照旧。").arg(installed.join(u"、"_s)));
+            }
+            self->setPluginRecoveryState(failed.isEmpty() ? QString()
+                : tr("以下功能尚未恢复：%1。原来的设置和数据仍在，可以重试或从本地安装插件包。").arg(failed.join(u"；"_s)));
+            if (!failed.isEmpty())
+                self->m_messages->showNotification(tr("部分功能尚未恢复"), self->m_pluginRecoveryMessage, [self] {
+                    if (!self)
+                        return;
+                    self->showSettings([](QQuickWindow* window) {
+                        QMetaObject::invokeMethod(window, "showPage",
+                            Q_ARG(QVariant, window->property("pluginsPage")), Q_ARG(QVariant, QVariant(0)));
+                    });
                 });
-            });
-    });
+        });
 }
 
 void App::applySwitches()
@@ -1770,7 +1790,12 @@ void App::pluginsChanged()
         m_clipboard->setLanSendAvailable(m_pluginHost->catalog().enabled(u"winshun.localsend"_s) && !update, update);
     shellmenu::applyLanSend(m_pluginHost->catalog().enabled(u"winshun.localsend"_s) && !update);
     applyScreenshots();
-    if (!m_pluginRecoveryBusy && moved::missing(m_pluginHost->catalog(), m_settings.plugins).isEmpty())
+    const QString dataDir = Settings::dataDir();
+    const QStringList pendingAll = backupfiles::pendingLibraryPlugins(dataDir);
+    const QStringList pendingMissing = moved::missingFrom(m_pluginHost->catalog(), pendingAll);
+    if (pendingMissing != pendingAll)
+        backupfiles::savePendingLibraryPlugins(dataDir, pendingMissing);
+    if (!m_pluginRecoveryBusy && moved::missing(m_pluginHost->catalog(), m_settings.plugins).isEmpty() && pendingMissing.isEmpty())
         setPluginRecoveryState({});
 }
 

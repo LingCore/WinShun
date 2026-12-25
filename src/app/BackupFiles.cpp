@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
@@ -36,6 +37,8 @@ const QString kTimeFormat = u"yyyy-MM-dd-HHmmss"_s;
 const QString kManifest = u"backup.json"_s;
 const QString kSettingsName = u"WinShun.ini"_s;
 const QString kSecretsName = u"secrets.bin"_s;
+const QString kPendingPluginsName = u"restore-plugins.json"_s;
+const QString kLibraryPluginsKey = u"libraryPlugins"_s;
 const QString kChosen = u"restore"_s; // in the staged backup.json: the parts chosen (Parts as a number)
 // The keys of the settings that say where to search (Part::Places), besides
 // the [Shares] array. Of the computer more than of the person: a restore
@@ -92,15 +95,113 @@ bool pluginSettings(const QString& relative)
         && relative.endsWith(u".ini"_s, Qt::CaseInsensitive);
 }
 
+// Official plugin id ("winshun.<name>"): same characters as Manifest::validPluginId,
+// never a ".data" or ".old-*" folder.
+bool isOfficialPluginId(QStringView id) noexcept
+{
+    if (id.size() <= 8 || id.size() > 64 || !id.startsWith(u"winshun.") || id.back() == u'.'
+        || id.endsWith(u".data") || id.contains(u".old-"))
+        return false;
+    for (const QChar c : id) {
+        const char16_t u = c.unicode();
+        if (!((u >= u'a' && u <= u'z') || (u >= u'0' && u <= u'9') || u == u'.' || u == u'_' || u == u'-'))
+            return false;
+    }
+    return true;
+}
+
 // A file in one of kDataFolders that a backup holds. Of a plugin's
 // "<id>.data" folder its settings only: the rest is what it made, its caches
 // (the semantic index, of this computer's files and rebuilt) and what says
-// which device this is.
-bool heldDataFile(const QString& relative)
+// which device this is. When `includeOfficialPlugins` is false (new backups),
+// official plugin binaries ("plugins/winshun.*/…") are skipped because those
+// plugins are recorded by ID in backup.json and reinstalled from the library.
+bool heldDataFile(const QString& relative, bool includeOfficialPlugins = true)
 {
     if (relative.endsWith(u".log"_s, Qt::CaseInsensitive))
         return false;
-    return !relative.section(u'/', 1, 1).endsWith(u".data"_s, Qt::CaseInsensitive) || pluginSettings(relative);
+    if (relative.startsWith(u"plugins/"_s)) {
+        const QString top = relative.section(u'/', 1, 1);
+        if (top.endsWith(u".data"_s, Qt::CaseInsensitive))
+            return pluginSettings(relative);
+        if (!includeOfficialPlugins && top.startsWith(u"winshun."_s, Qt::CaseInsensitive))
+            return false;
+    }
+    return true;
+}
+
+// Validates and normalizes `ids` to a sorted, deduplicated list of official plugin IDs.
+QStringList normalizeLibraryPlugins(const QStringList& ids)
+{
+    QStringList out;
+    for (const QString& id : ids) {
+        if (isOfficialPluginId(id) && !out.contains(id))
+            out.append(id);
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+// Reads and strictly validates `libraryPlugins` from a backup manifest.
+// Returns false when the field is present but malformed or contains invalid IDs.
+bool parseLibraryPlugins(const QJsonObject& manifest, QStringList& out)
+{
+    out.clear();
+    if (!manifest.contains(kLibraryPluginsKey))
+        return true;
+    const QJsonValue v = manifest.value(kLibraryPluginsKey);
+    if (!v.isArray())
+        return false;
+    const QJsonArray arr = v.toArray();
+    if (arr.size() > 256)
+        return false;
+    for (const QJsonValue& item : arr) {
+        if (!item.isString())
+            return false;
+        const QString id = item.toString();
+        if (!isOfficialPluginId(id) || out.contains(id))
+            return false;
+        out.append(id);
+    }
+    return true;
+}
+
+void addLibraryPluginsHash(QCryptographicHash& hash, const QStringList& plugins)
+{
+    if (plugins.isEmpty())
+        return;
+    hash.addData(kLibraryPluginsKey.toUtf8());
+    hash.addData(QByteArrayView("\0", 1));
+    hash.addData(plugins.join(u'\n').toUtf8());
+    hash.addData(QByteArrayView("\0", 1));
+}
+
+QList<File> collectFiles(const QString& settingsFile, const QString& dataFolder, bool includeOfficialPlugins)
+{
+    QList<File> files;
+    if (QFileInfo(settingsFile).isFile())
+        files.append({kSettingsName, settingsFile});
+    const QDir data(dataFolder);
+    for (const char16_t* name : kDataFiles) {
+        const QString path = data.filePath(QString::fromUtf16(name));
+        if (QFileInfo(path).isFile())
+            files.append({u"data/"_s + QString::fromUtf16(name), path});
+    }
+    for (const char16_t* folder : kDataFolders) {
+        const QString root = data.filePath(QString::fromUtf16(folder));
+        QDirIterator it(root, QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QFileInfo info = it.nextFileInfo();
+            if (info.isSymLink() || info.size() > kMaxFileBytes)
+                continue;
+            const QString name = data.relativeFilePath(info.filePath());
+            if (!heldDataFile(name, includeOfficialPlugins))
+                continue;
+            files.append({u"data/"_s + name, info.filePath()});
+        }
+    }
+    std::sort(files.begin(), files.end(), [](const File& a, const File& b) { return a.name < b.name; });
+    return files;
 }
 
 struct Zip {
@@ -340,34 +441,59 @@ QString computerName()
 
 QList<File> collect(const QString& settingsFile, const QString& dataFolder)
 {
-    QList<File> files;
-    if (QFileInfo(settingsFile).isFile())
-        files.append({kSettingsName, settingsFile});
-    const QDir data(dataFolder);
-    for (const char16_t* name : kDataFiles) {
-        const QString path = data.filePath(QString::fromUtf16(name));
-        if (QFileInfo(path).isFile())
-            files.append({u"data/"_s + QString::fromUtf16(name), path});
+    return collectFiles(settingsFile, dataFolder, false);
+}
+
+QStringList libraryPlugins(const QString& dataFolder)
+{
+    QStringList ids;
+    const QDir pluginsDir(QDir(dataFolder).filePath(u"plugins"_s));
+    for (const QFileInfo& info : pluginsDir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        const QString id = info.fileName();
+        if (isOfficialPluginId(id) && QFileInfo(QDir(info.filePath()).filePath(u"plugin.json"_s)).isFile())
+            ids.append(id);
     }
-    for (const char16_t* folder : kDataFolders) {
-        const QString root = data.filePath(QString::fromUtf16(folder));
-        QDirIterator it(root, QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
-        while (it.hasNext()) {
-            const QFileInfo info = it.nextFileInfo();
-            if (info.isSymLink() || info.size() > kMaxFileBytes)
-                continue;
-            const QString name = data.relativeFilePath(info.filePath());
-            if (!heldDataFile(name))
-                continue;
-            files.append({u"data/"_s + name, info.filePath()});
-        }
+    std::sort(ids.begin(), ids.end());
+    return ids;
+}
+
+QStringList pendingLibraryPlugins(const QString& dataFolder)
+{
+    QFile file(QDir(dataFolder).filePath(kPendingPluginsName));
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    const QJsonObject obj = QJsonDocument::fromJson(file.readAll()).object();
+    QStringList ids;
+    for (const QJsonValue& v : obj.value(u"plugins"_s).toArray()) {
+        const QString id = v.toString();
+        if (isOfficialPluginId(id) && !ids.contains(id))
+            ids.append(id);
     }
-    std::sort(files.begin(), files.end(), [](const File& a, const File& b) { return a.name < b.name; });
-    return files;
+    return ids;
+}
+
+void savePendingLibraryPlugins(const QString& dataFolder, const QStringList& ids)
+{
+    const QString path = QDir(dataFolder).filePath(kPendingPluginsName);
+    const QStringList clean = normalizeLibraryPlugins(ids);
+    if (clean.isEmpty()) {
+        patiently([&] { return !QFileInfo::exists(path) || QFile::remove(path); });
+        return;
+    }
+    QJsonArray arr;
+    for (const QString& id : clean)
+        arr.append(id);
+    const QByteArray json = QJsonDocument(QJsonObject {{u"plugins"_s, arr}}).toJson();
+    if (!QDir().mkpath(dataFolder))
+        return;
+    patiently([&] {
+        QSaveFile file(path);
+        return file.open(QIODevice::WriteOnly) && file.write(json) == json.size() && file.commit();
+    });
 }
 
 Packed pack(const QList<File>& files, const QString& version, const QDateTime& when, bool forTransfer,
-    const QByteArray& sealedSecrets, const QString& computer, bool asked)
+    const QByteArray& sealedSecrets, const QString& computer, bool asked, const QStringList& libraryPlugins)
 {
     if (std::none_of(files.begin(), files.end(), [](const File& file) { return file.name == kSettingsName; }))
         return {};
@@ -431,6 +557,11 @@ Packed pack(const QList<File>& files, const QString& version, const QDateTime& w
             && mz_zip_writer_add_mem(&zip.archive, name.constData(), sealedSecrets.constData(),
                 static_cast<size_t>(sealedSecrets.size()), MZ_NO_COMPRESSION);
     }
+    const QStringList officialPlugins = normalizeLibraryPlugins(libraryPlugins);
+    if (ok && !officialPlugins.isEmpty()) {
+        addLibraryPluginsHash(hash, officialPlugins);
+        addLibraryPluginsHash(changes, officialPlugins);
+    }
     Packed packed;
     packed.hash = QString::fromLatin1(hash.result().toHex());
     packed.changes = QString::fromLatin1(changes.result().toHex());
@@ -438,7 +569,7 @@ Packed pack(const QList<File>& files, const QString& version, const QDateTime& w
         {u"app"_s, u"WinShun"_s},
         // The oldest format that reads it all: a Win顺 older than that says
         // "update" (unpack), and takes no part of it.
-        {u"format"_s, ownSettings ? 3 : secrets ? 2 : 1},
+        {u"format"_s, !officialPlugins.isEmpty() ? 4 : ownSettings ? 3 : secrets ? 2 : 1},
         {u"version"_s, version},
         {u"created"_s, when.toString(Qt::ISODate)},
         {u"computer"_s, computer.isEmpty() ? computerName() : computer},
@@ -446,6 +577,12 @@ Packed pack(const QList<File>& files, const QString& version, const QDateTime& w
         {u"changes"_s, packed.changes},
         {u"portable"_s, forTransfer},
     };
+    if (!officialPlugins.isEmpty()) {
+        QJsonArray arr;
+        for (const QString& id : officialPlugins)
+            arr.append(id);
+        manifest.insert(kLibraryPluginsKey, arr);
+    }
     if (asked)
         manifest.insert(u"asked"_s, true);
     const QByteArray json = QJsonDocument(manifest).toJson();
@@ -499,10 +636,12 @@ QString changesOf(const QString& path)
 
 QStringList differences(const QString& path, const Packed& packed)
 {
-    const auto entries = [](const QByteArray& bytes) {
+    const auto entries = [](const QByteArray& bytes, QStringList& pluginsOut) {
         QMap<QString, std::pair<mz_uint32, mz_uint64>> found;
         Zip zip;
         zip.reading = mz_zip_reader_init_mem(&zip.archive, bytes.constData(), static_cast<size_t>(bytes.size()), 0);
+        if (zip.reading)
+            parseLibraryPlugins(manifestOf(zip), pluginsOut);
         for (mz_uint i = 0; zip.reading && i < mz_zip_reader_get_num_files(&zip.archive); ++i) {
             mz_zip_archive_file_stat stat;
             const QString name = safeName(zip, i);
@@ -514,8 +653,10 @@ QStringList differences(const QString& path, const Packed& packed)
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly) || file.size() > kMaxZipBytes)
         return {};
-    const auto before = entries(file.readAll());
-    const auto after = entries(packed.zip);
+    QStringList beforePlugins;
+    QStringList afterPlugins;
+    const auto before = entries(file.readAll(), beforePlugins);
+    const auto after = entries(packed.zip, afterPlugins);
     QStringList differ;
     for (auto it = after.begin(); it != after.end(); ++it) {
         if (!before.contains(it.key()) || before.value(it.key()) != it.value())
@@ -524,6 +665,14 @@ QStringList differences(const QString& path, const Packed& packed)
     for (auto it = before.begin(); it != before.end(); ++it) {
         if (!after.contains(it.key()))
             differ.append(it.key());
+    }
+    for (const QString& id : afterPlugins) {
+        if (!beforePlugins.contains(id))
+            differ.append(u"plugin:"_s + id);
+    }
+    for (const QString& id : beforePlugins) {
+        if (!afterPlugins.contains(id))
+            differ.append(u"plugin:"_s + id);
     }
     return differ;
 }
@@ -657,8 +806,13 @@ QString unpack(const QString& path, const QString& folder)
     if (manifest.value(u"kind"_s).toString() == u"clipboard") // ClipBackupFiles.h
         return tr("这是剪贴板历史的备份，不是设置的；请到 设置 › 剪贴板 里还原");
     // 2: with secrets.bin (0.54.0). 3: with the plugins' own settings files (pluginSettings).
-    if (const QJsonValue format = manifest.value(u"format"_s); format != QJsonValue(1) && format != QJsonValue(2) && format != QJsonValue(3))
+    // 4: with official library plugin IDs recorded in backup.json instead of binaries.
+    if (const QJsonValue format = manifest.value(u"format"_s);
+        format != QJsonValue(1) && format != QJsonValue(2) && format != QJsonValue(3) && format != QJsonValue(4))
         return tr("不支持这个备份格式，请更新 Win顺 后再试");
+    QStringList officialPlugins;
+    if (!parseLibraryPlugins(manifest, officialPlugins))
+        return tr("备份文件已损坏");
     static const QRegularExpression digest(u"^[0-9a-f]{64}$"_s);
     const QString expected = manifest.value(u"hash"_s).toString();
     if (!digest.match(expected).hasMatch())
@@ -713,6 +867,7 @@ QString unpack(const QString& path, const QString& folder)
         if (!written)
             return tr("写不进 %1").arg(QDir::toNativeSeparators(folder));
     }
+    addLibraryPluginsHash(hash, officialPlugins);
     if (QString::fromLatin1(hash.result().toHex()) != expected)
         return tr("备份文件已损坏");
     QSettings settings(QDir(folder).filePath(kSettingsName), QSettings::IniFormat);
@@ -735,8 +890,11 @@ Summary describe(const QString& staged)
     summary.computer = manifest.value(u"computer"_s).toString();
     summary.portable = manifest.value(u"portable"_s).toBool();
     summary.parts = Part::Settings | Part::Places;
+    parseLibraryPlugins(manifest, summary.libraryPlugins);
+    if (!summary.libraryPlugins.isEmpty())
+        summary.parts |= Part::Plugins;
     const QDir dir(staged);
-    for (const File& file : collect(dir.filePath(kSettingsName), dir.filePath(u"data"_s)))
+    for (const File& file : collectFiles(dir.filePath(kSettingsName), dir.filePath(u"data"_s), true))
         summary.parts |= partOfFile(file.name);
     if (QFileInfo(dir.filePath(kSecretsName)).isFile())
         summary.parts |= Part::Secrets;
@@ -793,7 +951,7 @@ QString apply(const QString& staged, const QString& settingsFile, const QString&
     if (!previous.isValid())
         return tr("写不进 %1").arg(QDir::toNativeSeparators(staged));
     QList<Change> changes;
-    const QList<File> files = collect(ini, dir.filePath(u"data"_s));
+    const QList<File> files = collectFiles(ini, dir.filePath(u"data"_s), true);
     for (const File& file : files) {
         const bool isSettings = file.name == kSettingsName;
         if (isSettings ? !settingsTaken : !parts.testFlag(partOfFile(file.name)))
@@ -810,6 +968,27 @@ QString apply(const QString& staged, const QString& settingsFile, const QString&
         if (!isSettings && pluginSettings(relative) && manifest.value(u"portable"_s).toBool() && !localPluginSettings(file.path, target))
             return tr("写不进 %1").arg(QDir::toNativeSeparators(staged));
         changes.append({file.path, target, before, existed});
+    }
+    QStringList officialPlugins;
+    if (parts.testFlag(Part::Plugins) && parseLibraryPlugins(manifest, officialPlugins) && !officialPlugins.isEmpty()) {
+        QJsonArray arr;
+        for (const QString& id : officialPlugins)
+            arr.append(id);
+        const QString pendingFrom = previous.filePath(kPendingPluginsName + u".new"_s);
+        QFile pendingOut(pendingFrom);
+        const QByteArray payload = QJsonDocument(QJsonObject {{u"plugins"_s, arr}}).toJson();
+        if (!pendingOut.open(QIODevice::WriteOnly | QIODevice::Truncate)
+            || pendingOut.write(payload) != payload.size() || !pendingOut.flush())
+            return tr("写不进 %1").arg(QDir::toNativeSeparators(staged));
+        pendingOut.close();
+        const QString target = QDir(dataFolder).filePath(kPendingPluginsName);
+        const QString before = previous.filePath(kPendingPluginsName);
+        const bool existed = QFileInfo::exists(target);
+        if (hasLinkedParent(dataFolder, kPendingPluginsName) || QFileInfo(target).isDir()
+            || !QDir().mkpath(dataFolder)
+            || (existed && !QFile::copy(target, before)))
+            return tr("写不进 %1").arg(QDir::toNativeSeparators(target));
+        changes.append({pendingFrom, target, before, existed});
     }
     for (qsizetype i = 0; i < changes.size(); ++i) {
         if (copyAtomic(changes[i].from, changes[i].to))

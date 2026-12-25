@@ -202,7 +202,7 @@ SettingsSection {
 
     SettingRow {
         objectName: "pluginRecoveryRow"
-        title: qsTr("恢复升级前的功能")
+        title: qsTr("从插件库恢复插件")
         keywords: qsTr("升级;迁移;恢复;重试;离线;upgrade;restore;retry;offline").split(";")
         description: pluginsSection.plugins.recoveryMessage
         shown: pluginsSection.plugins.recoveryMessage.length > 0 && !pluginsSection.detailOpen
