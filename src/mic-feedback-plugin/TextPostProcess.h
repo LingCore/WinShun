@@ -43,8 +43,10 @@ TermDictionary parseTermDictionary(const std::string& raw);
 std::string stripSenseVoiceTags(const std::string& text);
 
 // Applies local deterministic cleanup: tag stripping, dictionary replacements
-// (longer keys first; ASCII-only keys matched case-insensitively with word
-// boundaries), optional CJK-Latin spacing, and optional trailing period removal.
+// (longer keys first; ASCII segments matched case-insensitively; ASCII-only
+// keys require word boundaries; mixed CJK/Latin rules tolerate optional spaces
+// at CJK-Latin boundaries), optional CJK-Latin spacing, and optional trailing
+// period removal.
 std::string applyLocalPostProcess(const std::string& raw, const TermDictionary& dict,
     bool smartSpacing, bool stripTrailingPeriod);
 

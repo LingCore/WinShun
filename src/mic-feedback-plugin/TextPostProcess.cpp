@@ -11,12 +11,43 @@ namespace micfeedback {
 
 namespace {
 
-std::string trimAscii(std::string_view sv)
+bool isHorizontalSpace(char32_t cp) noexcept
 {
-    while (!sv.empty() && (sv.front() == ' ' || sv.front() == '\t' || sv.front() == '\r' || sv.front() == '\n'))
-        sv.remove_prefix(1);
-    while (!sv.empty() && (sv.back() == ' ' || sv.back() == '\t' || sv.back() == '\r' || sv.back() == '\n'))
-        sv.remove_suffix(1);
+    return cp == ' ' || cp == '\t' || cp == 0x00A0u || cp == 0x3000u;
+}
+
+std::string trimWhitespace(std::string_view sv)
+{
+    const auto trimPrefix = [&](std::string_view tok) {
+        if (sv.size() >= tok.size() && sv.compare(0, tok.size(), tok) == 0) {
+            sv.remove_prefix(tok.size());
+            return true;
+        }
+        return false;
+    };
+    const auto trimSuffix = [&](std::string_view tok) {
+        if (sv.size() >= tok.size() && sv.compare(sv.size() - tok.size(), tok.size(), tok) == 0) {
+            sv.remove_suffix(tok.size());
+            return true;
+        }
+        return false;
+    };
+    bool changed = true;
+    while (changed && !sv.empty()) {
+        changed = false;
+        while (!sv.empty() && (sv.front() == ' ' || sv.front() == '\t' || sv.front() == '\r' || sv.front() == '\n')) {
+            sv.remove_prefix(1);
+            changed = true;
+        }
+        while (!sv.empty() && (sv.back() == ' ' || sv.back() == '\t' || sv.back() == '\r' || sv.back() == '\n')) {
+            sv.remove_suffix(1);
+            changed = true;
+        }
+        if (trimPrefix("\xC2\xA0") || trimPrefix("\xE3\x80\x80"))
+            changed = true;
+        if (trimSuffix("\xC2\xA0") || trimSuffix("\xE3\x80\x80"))
+            changed = true;
+    }
     return std::string(sv);
 }
 
@@ -34,20 +65,19 @@ bool isAsciiWordChar(unsigned char c) noexcept
     return std::isalnum(c) != 0 || c == '_';
 }
 
+bool isAsciiLetter(char32_t cp) noexcept
+{
+    return (cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z');
+}
+
+bool isAsciiDigit(char32_t cp) noexcept
+{
+    return cp >= '0' && cp <= '9';
+}
+
 char lowerAscii(char c) noexcept
 {
     return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
-}
-
-bool equalsIgnoreCaseAscii(std::string_view a, std::string_view b) noexcept
-{
-    if (a.size() != b.size())
-        return false;
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        if (lowerAscii(a[i]) != lowerAscii(b[i]))
-            return false;
-    }
-    return true;
 }
 
 bool isCjkCodepoint(std::uint32_t cp) noexcept
@@ -59,6 +89,18 @@ bool isCjkCodepoint(std::uint32_t cp) noexcept
 bool isLatinOrDigit(std::uint32_t cp) noexcept
 {
     return (cp >= '0' && cp <= '9') || (cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z');
+}
+
+bool isCjkLatinBoundary(char32_t a, char32_t b) noexcept
+{
+    return (isCjkCodepoint(a) && isLatinOrDigit(b)) || (isLatinOrDigit(a) && isCjkCodepoint(b));
+}
+
+bool codepointsEqualIgnoreAsciiCase(char32_t a, char32_t b) noexcept
+{
+    if (a < 0x80u && b < 0x80u)
+        return lowerAscii(static_cast<char>(a)) == lowerAscii(static_cast<char>(b));
+    return a == b;
 }
 
 // Decodes one UTF-8 codepoint starting at `pos` and advances `pos`.
@@ -258,20 +300,49 @@ std::string applyHomophoneHotwords(const std::string& text,
         bool matched = false;
         for (const auto& hw : homophones) {
             const std::size_t len = hw.chars.size();
-            if (len == 0 || i + len > cps.size())
+            if (len == 0)
                 continue;
+            // Left ASCII word boundary when a hotword begins with an ASCII word char.
+            if (!hw.chars.front().isHan && hw.chars.front().codepoint < 0x80u
+                && isAsciiWordChar(static_cast<unsigned char>(hw.chars.front().codepoint))
+                && i > 0 && cps[i - 1].cp < 0x80u
+                && isAsciiWordChar(static_cast<unsigned char>(cps[i - 1].cp))) {
+                continue;
+            }
             bool ok = true;
-            for (std::size_t k = 0; k < len; ++k) {
-                if (cps[i + k].locked || !slotMatchesCodepoint(hw.chars[k], cps[i + k].cp)) {
+            std::size_t k = 0;
+            std::size_t ti = i;
+            char32_t prevCp = 0;
+            while (k < len) {
+                if (k > 0) {
+                    std::size_t nextK = k;
+                    while (nextK < len && !hw.chars[nextK].isHan && isHorizontalSpace(hw.chars[nextK].codepoint))
+                        ++nextK;
+                    if (nextK < len && isCjkLatinBoundary(prevCp, hw.chars[nextK].codepoint)) {
+                        k = nextK;
+                        while (ti < cps.size() && !cps[ti].locked && isHorizontalSpace(cps[ti].cp))
+                            ++ti;
+                    }
+                }
+                if (ti >= cps.size() || cps[ti].locked || !slotMatchesCodepoint(hw.chars[k], cps[ti].cp)) {
                     ok = false;
                     break;
                 }
+                prevCp = hw.chars[k].codepoint;
+                ++k;
+                ++ti;
+            }
+            if (ok && ti < cps.size()) {
+                if (isAsciiLetter(prevCp) && isAsciiLetter(cps[ti].cp))
+                    ok = false;
+                else if (isAsciiDigit(prevCp) && isAsciiDigit(cps[ti].cp))
+                    ok = false;
             }
             if (ok) {
                 const std::size_t spanStart = out.size();
                 out += hw.canonical;
                 nextProtected.emplace_back(spanStart, out.size());
-                i += len;
+                i = ti;
                 matched = true;
                 break;
             }
@@ -324,36 +395,124 @@ std::string replaceRulesTrackingSpans(const std::string& text,
     if (text.empty() || rules.empty())
         return text;
 
+    struct CpSpan {
+        char32_t cp = 0;
+        std::size_t begin = 0;
+        std::size_t end = 0;
+    };
+    std::vector<CpSpan> textCps;
+    textCps.reserve(text.size());
+    for (std::size_t pos = 0; pos < text.size();) {
+        const std::size_t b = pos;
+        const char32_t cp = nextCodepoint(text, pos);
+        textCps.push_back({cp, b, pos});
+    }
+
+    struct DecodedRule {
+        std::vector<char32_t> from;
+        std::string_view to;
+        bool allAscii = false;
+    };
+    std::vector<DecodedRule> decodedRules;
+    decodedRules.reserve(rules.size());
+    for (const auto& [from, to] : rules) {
+        if (from.empty())
+            continue;
+        DecodedRule dr;
+        dr.to = to;
+        dr.allAscii = isAllAscii(from);
+        for (std::size_t pos = 0; pos < from.size();)
+            dr.from.push_back(nextCodepoint(from, pos));
+        if (!dr.from.empty())
+            decodedRules.push_back(std::move(dr));
+    }
+
     std::string out;
     out.reserve(text.size() + 16);
     std::size_t i = 0;
-    while (i < text.size()) {
+    while (i < textCps.size()) {
         bool matched = false;
-        for (const auto& [from, to] : rules) {
-            if (from.empty() || i + from.size() > text.size())
+        for (const auto& rule : decodedRules) {
+            const auto& pat = rule.from;
+            if (rule.allAscii) {
+                if (i + pat.size() > textCps.size())
+                    continue;
+                bool ok = true;
+                for (std::size_t k = 0; k < pat.size(); ++k) {
+                    if (!codepointsEqualIgnoreAsciiCase(textCps[i + k].cp, pat[k])) {
+                        ok = false;
+                        break;
+                    }
+                }
+                if (ok
+                    && isAsciiWordChar(static_cast<unsigned char>(pat.front()))
+                    && isAsciiWordChar(static_cast<unsigned char>(pat.back()))) {
+                    if (i > 0 && textCps[i - 1].cp < 0x80u
+                        && isAsciiWordChar(static_cast<unsigned char>(textCps[i - 1].cp)))
+                        ok = false;
+                    if (i + pat.size() < textCps.size() && textCps[i + pat.size()].cp < 0x80u
+                        && isAsciiWordChar(static_cast<unsigned char>(textCps[i + pat.size()].cp)))
+                        ok = false;
+                }
+                if (ok) {
+                    const std::size_t spanStart = out.size();
+                    out.append(rule.to);
+                    outProtectedSpans.emplace_back(spanStart, out.size());
+                    i += pat.size();
+                    matched = true;
+                    break;
+                }
                 continue;
-            const bool asciiRule = isAllAscii(from);
-            const std::string_view slice(text.data() + i, from.size());
-            bool ok = asciiRule ? equalsIgnoreCaseAscii(slice, from) : (slice == from);
-            if (ok && asciiRule
-                && isAsciiWordChar(static_cast<unsigned char>(from.front()))
-                && isAsciiWordChar(static_cast<unsigned char>(from.back()))) {
-                if (i > 0 && isAsciiWordChar(static_cast<unsigned char>(text[i - 1])))
+            }
+
+            // Mixed/CJK rule: case-insensitive on ASCII segments, and tolerates
+            // optional horizontal whitespace on CJK <-> Latin/digit boundaries
+            // (so "修狗TV" matches ASR output "修狗 TV" and vice versa).
+            if (pat.front() < 0x80u && isAsciiWordChar(static_cast<unsigned char>(pat.front()))
+                && i > 0 && textCps[i - 1].cp < 0x80u
+                && isAsciiWordChar(static_cast<unsigned char>(textCps[i - 1].cp))) {
+                continue;
+            }
+            bool ok = true;
+            std::size_t ri = 0;
+            std::size_t ti = i;
+            char32_t prevPatCp = 0;
+            while (ri < pat.size()) {
+                if (ri > 0) {
+                    std::size_t nextRi = ri;
+                    while (nextRi < pat.size() && isHorizontalSpace(pat[nextRi]))
+                        ++nextRi;
+                    if (nextRi < pat.size() && isCjkLatinBoundary(prevPatCp, pat[nextRi])) {
+                        ri = nextRi;
+                        while (ti < textCps.size() && isHorizontalSpace(textCps[ti].cp))
+                            ++ti;
+                    }
+                }
+                if (ti >= textCps.size() || !codepointsEqualIgnoreAsciiCase(textCps[ti].cp, pat[ri])) {
                     ok = false;
-                if (i + from.size() < text.size() && isAsciiWordChar(static_cast<unsigned char>(text[i + from.size()])))
+                    break;
+                }
+                prevPatCp = pat[ri];
+                ++ri;
+                ++ti;
+            }
+            if (ok && ti < textCps.size()) {
+                if (isAsciiLetter(prevPatCp) && isAsciiLetter(textCps[ti].cp))
+                    ok = false;
+                else if (isAsciiDigit(prevPatCp) && isAsciiDigit(textCps[ti].cp))
                     ok = false;
             }
             if (ok) {
                 const std::size_t spanStart = out.size();
-                out += to;
+                out.append(rule.to);
                 outProtectedSpans.emplace_back(spanStart, out.size());
-                i += from.size();
+                i = ti;
                 matched = true;
                 break;
             }
         }
         if (!matched) {
-            out.push_back(text[i]);
+            out.append(text, textCps[i].begin, textCps[i].end - textCps[i].begin);
             ++i;
         }
     }
@@ -384,7 +543,7 @@ TermDictionary parseTermDictionary(const std::string& raw)
         std::size_t end = raw.find('\n', start);
         if (end == std::string::npos)
             end = raw.size();
-        const std::string line = trimAscii(std::string_view(raw).substr(start, end - start));
+        const std::string line = trimWhitespace(std::string_view(raw).substr(start, end - start));
         start = end + 1;
         if (line.empty() || line[0] == '#')
             continue;
@@ -402,8 +561,8 @@ TermDictionary parseTermDictionary(const std::string& raw)
         }
 
         if (sepPos != std::string::npos) {
-            const std::string from = trimAscii(std::string_view(line).substr(0, sepPos));
-            const std::string to = trimAscii(std::string_view(line).substr(sepPos + sepLen));
+            const std::string from = trimWhitespace(std::string_view(line).substr(0, sepPos));
+            const std::string to = trimWhitespace(std::string_view(line).substr(sepPos + sepLen));
             if (!from.empty() && !to.empty()) {
                 dict.replacements.emplace_back(from, to);
                 addHot(to);
@@ -454,7 +613,7 @@ std::string stripSenseVoiceTags(const std::string& text)
             prevSpace = (c == '\n');
         }
     }
-    return trimAscii(collapsed);
+    return trimWhitespace(collapsed);
 }
 
 std::string applyLocalPostProcess(const std::string& raw, const TermDictionary& dict,
@@ -480,7 +639,7 @@ std::string applyLocalPostProcess(const std::string& raw, const TermDictionary& 
         }
     }
 
-    return trimAscii(text);
+    return trimWhitespace(text);
 }
 
 std::string buildAsrPrompt(const TermDictionary& dict, std::size_t maxBytes)
@@ -547,7 +706,7 @@ std::string buildPolishSystemPrompt(PolishStyle style, const std::string& custom
         prompt = "You are a voice-to-English translator. Translate the user's spoken transcript into natural, idiomatic English, removing filler words and resolving self-corrections. Output ONLY the translated English text without quotes or explanations.";
         break;
     case PolishStyle::Custom:
-        prompt = trimAscii(customInstruction);
+        prompt = trimWhitespace(customInstruction);
         if (prompt.empty()) {
             prompt = chinese
                 ? "整理用户的语音转写，去除口癖、合并自我纠正、按语境纠正多音字与同音错别字、补全标点，只输出最终文本。"
@@ -594,7 +753,7 @@ std::string previewExcerpt(const std::string& utf8, std::size_t maxCodepoints)
             cleaned.push_back(c);
         }
     }
-    cleaned = trimAscii(cleaned);
+    cleaned = trimWhitespace(cleaned);
     std::size_t pos = 0;
     std::size_t count = 0;
     while (pos < cleaned.size() && count < maxCodepoints) {

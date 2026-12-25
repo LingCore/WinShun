@@ -381,6 +381,32 @@ private slots:
         const std::string bounded = applyLocalPostProcess("claudecode and CLAUDE", dict, false, false);
         QCOMPARE(bounded, std::string("claudecode and Claude"));
 
+        // Mixed CJK/Latin replacement rules tolerate optional spaces at CJK-Latin
+        // boundaries (as emitted by SenseVoice/Qwen3-ASR) and ASCII case differences.
+        const TermDictionary mixedDict = parseTermDictionary(
+            "修狗TV=XiugouTV\n"
+            "飞书 文档 = FeishuDocs\n"
+            "小爱 AI = XiaoAi\n"
+            "win顺 = Win顺\n"
+            "open ai = OpenAI\n"
+            "测试词\xE3\x80\x80=\xE3\x80\x80TestWord\n");
+        QCOMPARE(applyLocalPostProcess("修狗 TV", mixedDict, true, false), std::string("XiugouTV"));
+        QCOMPARE(applyLocalPostProcess("修狗TV", mixedDict, true, false), std::string("XiugouTV"));
+        QCOMPARE(applyLocalPostProcess("修狗 tv", mixedDict, true, false), std::string("XiugouTV"));
+        QCOMPARE(applyLocalPostProcess("修狗tv", mixedDict, true, false), std::string("XiugouTV"));
+        QCOMPARE(applyLocalPostProcess("我看修狗 TV 直播", mixedDict, true, false), std::string("我看 XiugouTV 直播"));
+        QCOMPARE(applyLocalPostProcess("修狗TV2", mixedDict, false, false), std::string("XiugouTV2"));
+        QCOMPARE(applyLocalPostProcess("修狗TVs", mixedDict, false, false), std::string("修狗TVs"));
+        QCOMPARE(applyLocalPostProcess("打开小爱AI看看", mixedDict, true, false), std::string("打开 XiaoAi 看看"));
+        QCOMPARE(applyLocalPostProcess("打开小爱 AI 看看", mixedDict, true, false), std::string("打开 XiaoAi 看看"));
+        QCOMPARE(applyLocalPostProcess("用 WIN 顺 和 mywin顺", mixedDict, false, false), std::string("用 Win顺 和 mywin顺"));
+        QCOMPARE(applyLocalPostProcess("这是测试词", mixedDict, false, false), std::string("这是TestWord"));
+        // Pure-ASCII multi-word rule keeps its explicit space between Latin words.
+        QCOMPARE(applyLocalPostProcess("openai vs open ai", mixedDict, false, false), std::string("openai vs OpenAI"));
+        // Pure-CJK rule with an explicit space still requires that space.
+        QCOMPARE(applyLocalPostProcess("飞书文档", mixedDict, false, false), std::string("飞书文档"));
+        QCOMPARE(applyLocalPostProcess("飞书 文档", mixedDict, false, false), std::string("FeishuDocs"));
+
         // SenseVoice token parser + CTC greedy collapse + SentencePiece spacing.
         const auto tokens = parseSenseVoiceTokens(
             "<unk> 0\n"
@@ -446,6 +472,12 @@ private slots:
         QVERIFY(prompt.find("解老师") != std::string::npos);
         QVERIFY(prompt.find("单先生") != std::string::npos);
         QVERIFY(prompt.find("(xie)") == std::string::npos);
+
+        // Mixed CJK/Latin bare hotword also tolerates CJK-Latin spacing from ASR
+        // and protects its canonical form from being re-split by smartSpacing.
+        const TermDictionary mixedHot = parseTermDictionary("修狗TV\n");
+        QCOMPARE(applyLocalPostProcess("看秀狗 TV 直播", mixedHot, true, false), std::string("看修狗TV 直播"));
+        QCOMPARE(applyLocalPostProcess("看修狗 TV 直播", mixedHot, true, false), std::string("看修狗TV 直播"));
     }
 
     void languageBasedModelRecommendationAndMeta()
