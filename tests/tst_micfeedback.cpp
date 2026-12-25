@@ -915,6 +915,8 @@ private slots:
                     return winshun::Json::Object {{"ok", true}, {"state", "opened"}, {"kind", "app"}, {"name", "微信"}};
                 if (q == "B 站")
                     return winshun::Json::Object {{"ok", true}, {"state", "opened"}, {"kind", "web"}, {"name", "哔哩哔哩"}};
+                if (q == "浏览器")
+                    return winshun::Json::Object {{"ok", true}, {"state", "opened"}, {"kind", "browser"}, {"name", "Cent Browser"}};
                 if (q == "重名工具")
                     return winshun::Json::Object {{"ok", false}, {"state", "ambiguous"}};
             }
@@ -924,6 +926,19 @@ private slots:
         QVERIFY(wxRes.ok);
         QCOMPARE(lastTool, std::string("open_target"));
         QCOMPARE(wxRes.summary, std::string("已打开 微信"));
+
+        const auto browserCmd = parseLocalVoiceCommand("打开浏览器");
+        QCOMPARE(browserCmd.kind, VoiceIntentKind::OpenApp);
+        QCOMPARE(browserCmd.arg, std::string("浏览器"));
+        const auto browserRes = executeVoiceCommand(browserCmd, openHost, true);
+        QVERIFY(browserRes.ok);
+        QCOMPARE(lastTool, std::string("open_target"));
+        QCOMPARE(browserRes.summary, std::string("已打开 Cent Browser"));
+
+        // Windows default browser probe resolves an existing registered https/http browser executable.
+        const DefaultBrowserInfo winBrowser = resolveWindowsDefaultBrowser();
+        QVERIFY(!winBrowser.executable.empty());
+        QVERIFY(!winBrowser.displayName.empty());
 
         const auto siteRes = executeVoiceCommand(openSite, openHost, true);
         QVERIFY(siteRes.ok);
@@ -1062,6 +1077,45 @@ private slots:
 
         const WebSearchResolution disabledSearch = resolveWebSearch({}, u"B站", u"测试");
         QCOMPARE(disabledSearch.status, WebSearchResolution::Status::NoShortcuts);
+
+        // 5b. Direct URL (even without scheme, e.g. from OCR / selection toolbar) opens
+        //     directly even when Web Search shortcuts are empty (regression vs selectedWordsUrl).
+        const WebSearchResolution bareUrlNoShortcuts = resolveWebSearch({}, {}, u"BG4JTS.github.io/ohmy-tab");
+        QCOMPARE(bareUrlNoShortcuts.status, WebSearchResolution::Status::Ok);
+        QCOMPARE(bareUrlNoShortcuts.url, u"https://BG4JTS.github.io/ohmy-tab"_s);
+
+        // 5c. Generic "浏览器" / "默认浏览器" / "browser" resolves to user's default browser
+        //     (never hardcoded to Edge), while an explicit favorite named "浏览器" still wins,
+        //     "Edge" still matches Edge, and "百分浏览器" matches Cent Browser via apps.txt.
+        for (const QString& spokenBrowser : {u"浏览器"_s, u"默认浏览器"_s, u"网页浏览器"_s, u"browser"_s, u"default browser"_s}) {
+            const LaunchTarget br = resolveLaunchTarget(spokenBrowser, apps, favs, sites);
+            QCOMPARE(br.status, LaunchTarget::Status::Matched);
+            QCOMPARE(br.kind, LaunchTarget::Kind::DefaultBrowser);
+            QVERIFY(br.target.isEmpty());
+        }
+
+        FavoriteList browserFavs = favs;
+        Favorite customBrowserFav;
+        customBrowserFav.kind = Favorite::Kind::App;
+        customBrowserFav.path = u"D:\\Portable\\MyBrowser\\browser.exe"_s;
+        customBrowserFav.name = u"浏览器"_s;
+        browserFavs.append(customBrowserFav);
+        const LaunchTarget favBrowserHit = resolveLaunchTarget(u"浏览器", apps, browserFavs, sites);
+        QCOMPARE(favBrowserHit.status, LaunchTarget::Status::Matched);
+        QCOMPARE(favBrowserHit.kind, LaunchTarget::Kind::FavoriteApp);
+        QCOMPARE(favBrowserHit.target, customBrowserFav.path);
+
+        AppList browserApps;
+        AppInfo cent = programApp(u"D:\\Program Files\\CentBrowser\\Application\\chrome.exe"_s);
+        AppInfo edge = programApp(u"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"_s);
+        browserApps.push_back(cent);
+        browserApps.push_back(edge);
+        const LaunchTarget centHit = resolveLaunchTarget(u"百分浏览器", browserApps, {}, {});
+        QCOMPARE(centHit.status, LaunchTarget::Status::Matched);
+        QCOMPARE(centHit.target, cent.launchPath());
+        const LaunchTarget edgeHit = resolveLaunchTarget(u"Edge", browserApps, {}, {});
+        QCOMPARE(edgeHit.status, LaunchTarget::Status::Matched);
+        QCOMPARE(edgeHit.target, edge.launchPath());
 
         // 6. Ambiguous tie between two identically named apps returns Ambiguous until history picks one.
         AppList dupApps;

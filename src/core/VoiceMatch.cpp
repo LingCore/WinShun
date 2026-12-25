@@ -222,6 +222,12 @@ bool isVoiceLaunchableFavorite(const Favorite& fav)
     return false;
 }
 
+bool isDefaultBrowserQuery(QStringView normalized) noexcept
+{
+    return normalized == u"浏览器" || normalized == u"默认浏览器" || normalized == u"网页浏览器"
+        || normalized == u"browser" || normalized == u"web browser" || normalized == u"default browser";
+}
+
 LaunchTarget targetFromFavorite(const Favorite& fav)
 {
     LaunchTarget out;
@@ -304,19 +310,20 @@ WebSearchResolution resolveWebSearch(const WebShortcuts& shortcuts, QStringView 
         res.status = WebSearchResolution::Status::EmptyQuery;
         return res;
     }
-    if (shortcuts.isEmpty()) {
-        res.status = WebSearchResolution::Status::NoShortcuts;
-        return res;
-    }
-
     const QString normSite = normalizeVoiceTarget(site);
     if (normSite.isEmpty()) {
-        // Default search engine: respect the user's top searching shortcut in Web Search settings.
+        // A typed/selected web address (e.g. "BG4JTS.github.io/ohmy-tab") opens directly
+        // even when Web Search shortcuts are empty (matching selectedWordsUrl).
         if (const std::optional<QString> address = typedWebAddress(trimmedQuery)) {
             res.status = WebSearchResolution::Status::Ok;
             res.url = *address;
             return res;
         }
+        if (shortcuts.isEmpty()) {
+            res.status = WebSearchResolution::Status::NoShortcuts;
+            return res;
+        }
+        // Default search engine: respect the user's top searching shortcut in Web Search settings.
         const qsizetype first = defaultWebSearch(shortcuts);
         if (first >= 0) {
             res.status = WebSearchResolution::Status::Ok;
@@ -324,6 +331,11 @@ WebSearchResolution resolveWebSearch(const WebShortcuts& shortcuts, QStringView 
             res.siteName = shortcuts[first].name;
             return res;
         }
+        res.status = WebSearchResolution::Status::NoShortcuts;
+        return res;
+    }
+
+    if (shortcuts.isEmpty()) {
         res.status = WebSearchResolution::Status::NoShortcuts;
         return res;
     }
@@ -381,6 +393,12 @@ LaunchTarget resolveLaunchTarget(QStringView query, const AppList& apps, const F
         if (nameHits.size() > 1)
             return {LaunchTarget::Status::Ambiguous, LaunchTarget::Kind::None, {}, {}, false};
     }
+
+    // 1b. Generic default browser request ("打开浏览器", "打开默认浏览器", "open browser"):
+    //     resolved by the host using WinShun's configured browser or Windows' default
+    //     https/http browser, never hardcoded to Edge.
+    if (isDefaultBrowserQuery(norm))
+        return {LaunchTarget::Status::Matched, LaunchTarget::Kind::DefaultBrowser, {}, {}, false};
 
     // 2. WinShun AppCatalog match (Start Menu, Store/MSIX, desktop shortcuts,
     //    portable software folders, user aliases, built-in apps.txt & pinyin).

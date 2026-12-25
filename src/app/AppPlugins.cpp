@@ -834,12 +834,14 @@ void App::setUpAppTools()
                 done({QJsonObject {{u"ok"_s, false}, {u"state"_s, u"ambiguous"_s}}});
                 return;
             }
-            if (match.status != voicematch::LaunchTarget::Status::Matched || match.target.isEmpty()) {
+            if (match.status != voicematch::LaunchTarget::Status::Matched
+                || (match.kind != voicematch::LaunchTarget::Kind::DefaultBrowser && match.target.isEmpty())) {
                 done({QJsonObject {{u"ok"_s, false}, {u"state"_s, u"not_found"_s}}});
                 return;
             }
 
             QString kindStr = u"app"_s;
+            QString displayName = match.displayName;
             switch (match.kind) {
             case voicematch::LaunchTarget::Kind::App:
             case voicematch::LaunchTarget::Kind::FavoriteApp:
@@ -855,6 +857,21 @@ void App::setUpAppTools()
                 kindStr = u"web"_s;
                 openBrowserUrl(match.target);
                 break;
+            case voicematch::LaunchTarget::Kind::DefaultBrowser: {
+                QString browser = m_settings.webBrowser;
+                if (browser.isEmpty() || !QFileInfo::exists(browser))
+                    browser = shell::defaultBrowserProgram();
+                if (browser.isEmpty()) {
+                    done({QJsonObject {{u"ok"_s, false}, {u"state"_s, u"not_found"_s}}});
+                    return;
+                }
+                kindStr = u"browser"_s;
+                displayName = shell::browserDisplayName(browser);
+                if (displayName.isEmpty())
+                    displayName = QCoreApplication::translate("ws::SettingsEditor", "默认浏览器");
+                shell::launchApp(browser, false);
+                break;
+            }
             case voicematch::LaunchTarget::Kind::None:
                 done({QJsonObject {{u"ok"_s, false}, {u"state"_s, u"not_found"_s}}});
                 return;
@@ -862,7 +879,7 @@ void App::setUpAppTools()
             if (match.recordHistory && m_settings.recordHistory && m_history)
                 m_history->record(match.target, query, now);
             done({QJsonObject {{u"ok"_s, true}, {u"state"_s, u"opened"_s}, {u"kind"_s, kindStr},
-                {u"name"_s, match.displayName}}});
+                {u"name"_s, displayName}}});
         }});
     // Shut down, restart, sleep or hibernate the computer (system:power, 0.41.0;
     // the gestures plugin): `action` is shutdown, restart, sleep or hibernate.

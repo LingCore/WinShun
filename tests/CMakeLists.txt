@@ -947,7 +947,7 @@ winshun_test(tst_micfeedback
             mic-feedback-plugin/HistoryStore.cpp mic-feedback-plugin/Overlay.cpp
             mic-feedback-plugin/SessionMonitor.cpp
     INCLUDES mic-feedback-plugin plugin plugins-sdk core ${PROJECT_SOURCE_DIR}/third_party/miniz
-    LIBRARIES wsplugin miniz sherpa_onnx_headers d2d1 dwrite ole32 shell32 shcore user32 gdi32 winhttp bcrypt ws2_32
+    LIBRARIES wsplugin miniz sherpa_onnx_headers d2d1 dwrite ole32 shell32 shcore shlwapi user32 gdi32 winhttp bcrypt ws2_32
     DEFINITIONS WINSHUN_MICFEEDBACK_EXE="$<TARGET_FILE:WinShunMicFeedback>"
                 WINSHUN_MICFEEDBACK_MANIFEST="${PROJECT_SOURCE_DIR}/src/mic-feedback-plugin/package/plugin.json"
     DEPENDS WinShunMicFeedback)

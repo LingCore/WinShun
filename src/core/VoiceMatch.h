@@ -35,10 +35,10 @@ WebSearchResolution resolveWebSearch(const WebShortcuts& shortcuts, QStringView 
 
 struct LaunchTarget {
     enum class Status { Matched, Ambiguous, NotFound };
-    enum class Kind { None, App, FavoriteFolder, FavoriteFile, FavoriteApp, WebPage };
+    enum class Kind { None, App, FavoriteFolder, FavoriteFile, FavoriteApp, WebPage, DefaultBrowser };
     Status status = Status::NotFound;
     Kind kind = Kind::None;
-    QString target; // launchPath (App), file/folder path (Favorite), or URL (WebPage)
+    QString target; // launchPath (App), file/folder path (Favorite), URL (WebPage), or empty (DefaultBrowser)
     QString displayName;
     bool recordHistory = false;
 };

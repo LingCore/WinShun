@@ -7,6 +7,7 @@
 #include <mmdeviceapi.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <shlwapi.h>
 
 #include <algorithm>
 #include <array>
@@ -504,7 +505,6 @@ bool launchKnownOrStartMenuApp(const std::string& utf8Target, std::string& outLa
         {"回收站", L"shell:RecycleBinFolder", "回收站"},
         {"recycle bin", L"shell:RecycleBinFolder", "Recycle Bin"},
         {"edge", L"msedge.exe", "Microsoft Edge"},
-        {"浏览器", L"msedge.exe", "Edge"},
     };
     for (const auto& b : kBuiltins) {
         if (low == b.alias) {
@@ -513,6 +513,20 @@ bool launchKnownOrStartMenuApp(const std::string& utf8Target, std::string& outLa
                 return true;
             }
         }
+    }
+
+    if (low == "浏览器" || low == "默认浏览器" || low == "网页浏览器"
+        || low == "browser" || low == "web browser" || low == "default browser") {
+        const DefaultBrowserInfo browser = resolveWindowsDefaultBrowser();
+        if (!browser.executable.empty() && shellOpenTarget(browser.executable)) {
+            outLaunchedName = browser.displayName.empty() ? utf8Target : browser.displayName;
+            return true;
+        }
+        if (shellOpenTarget(L"msedge.exe")) {
+            outLaunchedName = "Microsoft Edge";
+            return true;
+        }
+        return false;
     }
 
     if (low == "桌面" || low == "desktop") {
@@ -540,11 +554,13 @@ bool launchKnownOrStartMenuApp(const std::string& utf8Target, std::string& outLa
     queries.push_back(toLowerWide(winshun::wide(utf8Target)));
     static constexpr std::pair<const char*, const wchar_t*> kAliases[] = {
         {"微信", L"wechat"},
+        {"微信", L"weixin"},
         {"企业微信", L"wxwork"},
         {"网易云", L"cloudmusic"},
         {"网易云音乐", L"cloudmusic"},
         {"谷歌浏览器", L"chrome"},
         {"谷歌", L"chrome"},
+        {"百分浏览器", L"cent browser"},
         {"火狐", L"firefox"},
         {"飞书", L"feishu"},
         {"钉钉", L"dingtalk"},
@@ -709,6 +725,40 @@ bool openWinShunSettingsLink(const std::string& target, const VoiceHostBridge& h
 }
 
 } // namespace
+
+DefaultBrowserInfo resolveWindowsDefaultBrowser()
+{
+    for (const wchar_t* scheme : {L"https", L"http"}) {
+        DWORD exeLen = 0;
+        if (::AssocQueryStringW(ASSOCF_IS_PROTOCOL, ASSOCSTR_EXECUTABLE, scheme, L"open", nullptr, &exeLen) != S_FALSE
+            || exeLen <= 1)
+            continue;
+        std::wstring exe(exeLen, L'\0');
+        if (::AssocQueryStringW(ASSOCF_IS_PROTOCOL, ASSOCSTR_EXECUTABLE, scheme, L"open", exe.data(), &exeLen) != S_OK)
+            continue;
+        while (!exe.empty() && exe.back() == L'\0')
+            exe.pop_back();
+        if (exe.empty() || ::GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES)
+            continue;
+
+        std::string display;
+        DWORD nameLen = 0;
+        if (::AssocQueryStringW(ASSOCF_IS_PROTOCOL, ASSOCSTR_FRIENDLYAPPNAME, scheme, L"open", nullptr, &nameLen) == S_FALSE
+            && nameLen > 1) {
+            std::wstring friendly(nameLen, L'\0');
+            if (::AssocQueryStringW(ASSOCF_IS_PROTOCOL, ASSOCSTR_FRIENDLYAPPNAME, scheme, L"open", friendly.data(), &nameLen) == S_OK) {
+                while (!friendly.empty() && friendly.back() == L'\0')
+                    friendly.pop_back();
+                if (!friendly.empty())
+                    display = winshun::utf8(friendly);
+            }
+        }
+        if (display.empty())
+            display = winshun::utf8(std::filesystem::path(exe).stem().wstring());
+        return {std::move(exe), std::move(display)};
+    }
+    return {};
+}
 
 std::vector<std::string> parseWakeWordList(const std::string& rawList)
 {

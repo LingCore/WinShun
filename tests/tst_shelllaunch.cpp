@@ -2465,6 +2465,24 @@ private slots:
         const QStringList withRoot {u"C:\\"_s, u"C:\\a.txt"_s};
         QCOMPARE(ws::shell::prepareRecyclePaths(withRoot), QStringList {u"C:\\"_s});
     }
+
+    void launchWorkingDirectoryAndDefaultBrowser()
+    {
+        // Portable programs and shortcuts get their own directory as CWD; shell IDs and bare names stay empty.
+        QCOMPARE(ws::shell::launchWorkingDirectory(uR"(D:\Program Files (x86)\Vial\Vial.exe)"_s),
+            uR"(D:\Program Files (x86)\Vial)"_s);
+        QCOMPARE(ws::shell::launchWorkingDirectory(u"D:/Tools/App/Tool.lnk"_s), uR"(D:\Tools\App)"_s);
+        QCOMPARE(ws::shell::launchWorkingDirectory(u"shell:AppsFolder\\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"_s), QString());
+        QCOMPARE(ws::shell::launchWorkingDirectory(u"shell:MyComputerFolder"_s), QString());
+        QCOMPARE(ws::shell::launchWorkingDirectory(u"notepad.exe"_s), QString());
+        QCOMPARE(ws::shell::launchWorkingDirectory(QString()), QString());
+
+        // Windows default browser resolves to an existing executable with a readable display name.
+        const QString browser = ws::shell::defaultBrowserProgram();
+        QVERIFY2(!browser.isEmpty(), "Expected a registered default https/http browser on Windows");
+        QVERIFY(QFileInfo::exists(browser));
+        QVERIFY(!ws::shell::browserDisplayName(browser).isEmpty());
+    }
 };
 
 int main(int argc, char** argv)

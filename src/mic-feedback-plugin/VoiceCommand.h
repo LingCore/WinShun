@@ -104,6 +104,14 @@ VoiceIntent parseAiVoiceCommandJson(const std::string& rawJsonText);
 VoiceIntent resolveVoiceCommandWithLlm(const std::string& utf8Text, const PolishRequest& llmConfig,
     const std::atomic_bool& cancel, bool chinese);
 
+struct DefaultBrowserInfo {
+    std::wstring executable;
+    std::string displayName;
+};
+
+// Resolves the user's Windows default browser via the https/http protocol association.
+DefaultBrowserInfo resolveWindowsDefaultBrowser();
+
 // Executes a validated VoiceIntent safely via Windows APIs and/or WinShun host tools.
 VoiceCommandOutcome executeVoiceCommand(const VoiceIntent& intent, const VoiceHostBridge& host, bool chinese);
 

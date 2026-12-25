@@ -206,6 +206,11 @@ program = Mozilla Firefox\firefox
 package = Mozilla.Firefox_n80bbvh6b1yt2
 aliases = 火狐浏览器; 火狐; Firefox
 
+[百分浏览器]
+program = CentBrowser\Application\chrome
+title = Cent Browser
+aliases = 百分浏览器; Cent Browser; 百分
+
 # ---------------------------------------------------------------- 编程
 
 [Visual Studio Code]

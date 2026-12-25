@@ -98,6 +98,12 @@ struct InstalledBrowser {
     QString program;
 };
 std::vector<InstalledBrowser> installedBrowsers();
+// The user's Windows default web browser executable (from the https/http
+// protocol association), or empty when none is registered or found on disk.
+QString defaultBrowserProgram();
+// Friendly display name for a browser executable (StartMenuInternet name,
+// protocol friendly app name, or file base name).
+QString browserDisplayName(const QString& program);
 // Whether a program file ("msedge.exe") is one of them. Reads the registry.
 bool isBrowser(const QString& exe);
 // A command prompt (cmd.exe; in Windows Terminal when that is the default)
@@ -179,6 +185,10 @@ void runCommandLine(const QString& line, const QString& words, bool hidden, bool
 // start) for main to return at once; -1 when it was not.
 int hiddenHelper();
 // An installed app by its launch path, "shell:AppsFolder\<id>" (see AppCatalog).
+// Working directory for launchApp(): the file's own folder for portable
+// programs and shortcuts (matching shell::open and Explorer), empty for
+// shell:AppsFolder\... IDs and bare executable names.
+QString launchWorkingDirectory(const QString& launchPath);
 void launchApp(const QString& launchPath, bool asAdministrator = false, std::function<void(bool)> done = {});
 // Normalizes, deduplicates, and prunes paths whose ancestor folder is already
 // in the batch so IFileOperation does not fail trying to delete an item twice

@@ -75,7 +75,7 @@ target_include_directories(WinShunMicFeedback PRIVATE
     ${PROJECT_SOURCE_DIR}/third_party/miniz)
 target_link_libraries(WinShunMicFeedback PRIVATE
     winshun_options sherpa_onnx_headers
-    d2d1 dwrite ole32 shell32 shcore user32 gdi32 winhttp bcrypt winmm ws2_32)
+    d2d1 dwrite ole32 shell32 shcore shlwapi user32 gdi32 winhttp bcrypt winmm ws2_32)
 winshun_standalone(WinShunMicFeedback "Win顺 语音与麦克风")
 winshun_library_plugin(winshun.mic-feedback PROGRAMS WinShunMicFeedback
     FILES

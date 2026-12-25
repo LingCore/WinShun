@@ -788,6 +788,53 @@ bool isBrowser(const QString& exe)
     });
 }
 
+QString defaultBrowserProgram()
+{
+    for (const wchar_t* scheme : {L"https", L"http"}) {
+        DWORD length = 0;
+        if (::AssocQueryStringW(ASSOCF_IS_PROTOCOL, ASSOCSTR_EXECUTABLE, scheme, L"open", nullptr, &length) != S_FALSE
+            || length <= 1)
+            continue;
+        std::wstring program(length, L'\0');
+        if (::AssocQueryStringW(ASSOCF_IS_PROTOCOL, ASSOCSTR_EXECUTABLE, scheme, L"open", program.data(), &length) != S_OK)
+            continue;
+        while (!program.empty() && program.back() == L'\0')
+            program.pop_back();
+        const QString path = QDir::toNativeSeparators(QString::fromStdWString(program).trimmed());
+        if (!path.isEmpty() && QFileInfo::exists(path))
+            return path;
+    }
+    return {};
+}
+
+QString browserDisplayName(const QString& program)
+{
+    if (program.isEmpty())
+        return {};
+    const QString native = QDir::toNativeSeparators(program);
+    for (const InstalledBrowser& browser : installedBrowsers()) {
+        if (browser.program.compare(native, Qt::CaseInsensitive) == 0 && !browser.name.isEmpty())
+            return browser.name;
+    }
+    if (const QString def = defaultBrowserProgram(); !def.isEmpty() && def.compare(native, Qt::CaseInsensitive) == 0) {
+        for (const wchar_t* scheme : {L"https", L"http"}) {
+            DWORD length = 0;
+            if (::AssocQueryStringW(ASSOCF_IS_PROTOCOL, ASSOCSTR_FRIENDLYAPPNAME, scheme, L"open", nullptr, &length) != S_FALSE
+                || length <= 1)
+                continue;
+            std::wstring name(length, L'\0');
+            if (::AssocQueryStringW(ASSOCF_IS_PROTOCOL, ASSOCSTR_FRIENDLYAPPNAME, scheme, L"open", name.data(), &length) == S_OK) {
+                while (!name.empty() && name.back() == L'\0')
+                    name.pop_back();
+                const QString friendly = QString::fromStdWString(name).trimmed();
+                if (!friendly.isEmpty())
+                    return friendly;
+            }
+        }
+    }
+    return QFileInfo(native).completeBaseName();
+}
+
 void openTerminal(const QString& folder, std::function<void(bool)> done, bool asAdministrator)
 {
     ::AllowSetForegroundWindow(ASFW_ANY);
@@ -1000,13 +1047,27 @@ void emptyRecycleBin(std::function<void(const QString& problem)> done)
     });
 }
 
+QString launchWorkingDirectory(const QString& launchPath)
+{
+    const QString trimmed = launchPath.trimmed();
+    if (trimmed.isEmpty() || isAppLaunchPath(trimmed) || trimmed.startsWith(u"shell:"_s, Qt::CaseInsensitive)
+        || trimmed.startsWith(u"::"_s))
+        return {};
+    if (!trimmed.contains(u'\\') && !trimmed.contains(u'/'))
+        return {};
+    const QString native = QDir::toNativeSeparators(trimmed);
+    const QString dir = QDir::toNativeSeparators(QFileInfo(native).absolutePath());
+    return dir;
+}
+
 void launchApp(const QString& launchPath, bool asAdministrator, std::function<void(bool)> done)
 {
     ::AllowSetForegroundWindow(ASFW_ANY);
-    runOnShellThread([target = launchPath.toStdWString(), asAdministrator, done = std::move(done)] {
+    const std::wstring dir = launchWorkingDirectory(launchPath).toStdWString();
+    runOnShellThread([target = launchPath.toStdWString(), dir, asAdministrator, done = std::move(done)] {
         // Store apps refuse to start from an elevated process; Explorer can
         // start them. "runas" is the app's own verb, as in the Start menu.
-        const bool ok = asAdministrator ? executeAsAdministrator(target, {}, {}) : executeUnelevated(target, {}, {});
+        const bool ok = asAdministrator ? executeAsAdministrator(target, {}, dir) : executeUnelevated(target, {}, dir);
         if (done)
             done(ok);
     });
