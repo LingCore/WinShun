@@ -2,6 +2,7 @@
 
 #include <QtTest>
 #include <commctrl.h>
+#include <thread>
 
 using namespace ws;
 
@@ -184,6 +185,177 @@ private slots:
         QCOMPARE(stopped.outcome, paste::TypeResult::Outcome::Cancelled);
         QCOMPARE(stopped.charsTyped, std::size_t(0));
         QVERIFY(batchSizes.empty());
+    }
+
+    // GitHub #864: safe password controls like QQ's TSSafeEdit subclass an
+    // ES_PASSWORD Edit and ignore/drop VK_PACKET (KEYEVENTF_UNICODE).
+    // Simulated typing into a password field must deliver real virtual-key
+    // strokes instead of VK_PACKET so the full password arrives intact, while
+    // ordinary edits stay on KEYEVENTF_UNICODE to bypass Chinese IMEs.
+    void passwordFieldDetectionAndVirtualKeyStrokes()
+    {
+        // Ordinary Edit is not a password field.
+        QVERIFY(!paste::focusedControlIsPassword(m_root));
+        QVERIFY(!paste::focusedControlIsPassword(nullptr));
+
+        // Edit with EM_SETPASSWORDCHAR set dynamically is detected.
+        ::SendMessageW(m_edit, EM_SETPASSWORDCHAR, L'*', 0);
+        QVERIFY(paste::focusedControlIsPassword(m_root));
+        ::SendMessageW(m_edit, EM_SETPASSWORDCHAR, 0, 0);
+        QVERIFY(!paste::focusedControlIsPassword(m_root));
+
+        // Virtual-key stroke building on current layout: letters, digits, Caps Lock inversion,
+        // CRLF/Tab, and non-ASCII/emoji fallback to KEYEVENTF_UNICODE (vk == 0).
+        const HKL layout = ::GetKeyboardLayout(0);
+        const auto off = paste::buildVirtualKeyStrokes(L"Aa1!\r\n\t中\U0001F600", layout, false);
+        QCOMPARE(off.size(), std::size_t(9)); // A, a, 1, !, Return, Tab, 中, high, low
+        QCOMPARE(off[0].vk, WORD('A'));
+        QVERIFY(off[0].shift);
+        QVERIFY(off[0].scan != 0);
+        QCOMPARE(off[1].vk, WORD('A'));
+        QVERIFY(!off[1].shift);
+        QCOMPARE(off[2].vk, WORD('1'));
+        QVERIFY(!off[2].shift);
+        QVERIFY(off[3].vk != 0);
+        QCOMPARE(off[4].vk, WORD(VK_RETURN));
+        QCOMPARE(off[5].vk, WORD(VK_TAB));
+        QCOMPARE(off[6].vk, WORD(0));
+        QCOMPARE(off[6].scan, WORD(L'中'));
+        QCOMPARE(off[7].vk, WORD(0));
+        QCOMPARE(off[7].scan, WORD(0xD83D));
+        QCOMPARE(off[8].vk, WORD(0));
+        QCOMPARE(off[8].scan, WORD(0xDE00));
+
+        // Caps Lock ON inverts Shift for ASCII letters only (digits/symbols keep their shift).
+        const auto on = paste::buildVirtualKeyStrokes(L"Aa1!", layout, true);
+        QCOMPARE(on.size(), std::size_t(4));
+        QCOMPARE(on[0].vk, WORD('A'));
+        QVERIFY(!on[0].shift);
+        QCOMPARE(on[1].vk, WORD('A'));
+        QVERIFY(on[1].shift);
+        QCOMPARE(on[2].shift, off[2].shift);
+        QCOMPARE(on[3].shift, off[3].shift);
+
+        // VirtualKeys delivery holds Shift across consecutive shifted keys, releases it
+        // cleanly before unshifted / Unicode fallback, keeps surrogate pairs atomic,
+        // and always releases Shift when cancelled mid-sequence.
+        static std::vector<INPUT> recorded;
+        static std::vector<UINT> batches;
+        static std::atomic<bool>* cancelPtr = nullptr;
+        static int cancelAfterCalls = 0;
+        static int calls = 0;
+        recorded.clear();
+        batches.clear();
+        cancelPtr = nullptr;
+        cancelAfterCalls = 0;
+        calls = 0;
+        const auto fakeSend = [](UINT count, LPINPUT inputs, int) -> UINT {
+            ++calls;
+            batches.push_back(count);
+            for (UINT i = 0; i < count; ++i)
+                recorded.push_back(inputs[i]);
+            if (cancelPtr && cancelAfterCalls > 0 && calls >= cancelAfterCalls)
+                cancelPtr->store(true, std::memory_order_relaxed);
+            return count;
+        };
+        std::atomic<bool> cancel {false};
+        const paste::TypeResult res = paste::sendTypedText(
+            nullptr, L"ABa\U0001F600", cancel, fakeSend, 12, 0, paste::TypeMode::VirtualKeys);
+        QCOMPARE(res.outcome, paste::TypeResult::Outcome::Done);
+        QVERIFY(res.usedVirtualKeys);
+        QCOMPARE(res.charsTyped, std::size_t(5)); // A, B, a, high, low
+        // Last batch is the 4-INPUT surrogate pair.
+        QCOMPARE(batches.back(), UINT(4));
+        // Shift down count equals Shift up count (balanced, never left stuck).
+        int shiftDowns = 0, shiftUps = 0;
+        for (const INPUT& in : recorded) {
+            if (in.ki.wVk == VK_SHIFT)
+                (in.ki.dwFlags & KEYEVENTF_KEYUP) ? ++shiftUps : ++shiftDowns;
+        }
+        QCOMPARE(shiftDowns, shiftUps);
+        QCOMPARE(shiftDowns, 1); // held across A and B, released once before 'a'
+
+        // Cancelling right after Shift down + 'A' still releases Shift cleanly.
+        recorded.clear();
+        batches.clear();
+        cancel.store(false);
+        cancelPtr = &cancel;
+        cancelAfterCalls = 2; // 1: Shift down, 2: 'A' down+up -> cancel before 'B'
+        calls = 0;
+        const paste::TypeResult cancelledRes = paste::sendTypedText(
+            nullptr, L"ABC", cancel, fakeSend, 12, 0, paste::TypeMode::VirtualKeys);
+        cancelPtr = nullptr;
+        QCOMPARE(cancelledRes.outcome, paste::TypeResult::Outcome::Cancelled);
+        shiftDowns = shiftUps = 0;
+        for (const INPUT& in : recorded) {
+            if (in.ki.wVk == VK_SHIFT)
+                (in.ki.dwFlags & KEYEVENTF_KEYUP) ? ++shiftUps : ++shiftDowns;
+        }
+        QCOMPARE(shiftDowns, shiftUps);
+        QVERIFY(shiftDowns >= 1);
+    }
+
+    void passwordFieldReceivesTypedTextWithoutVkPacket()
+    {
+        struct Filter {
+            int packetDropped = 0;
+            static LRESULT CALLBACK proc(HWND hwnd, UINT message, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR ctx)
+            {
+                auto* self = reinterpret_cast<Filter*>(ctx);
+                if ((message == WM_KEYDOWN || message == WM_KEYUP) && w == VK_PACKET) {
+                    ++self->packetDropped;
+                    return 0; // simulate TSSafeEdit ignoring VK_PACKET
+                }
+                return ::DefSubclassProc(hwnd, message, w, l);
+            }
+        } filter;
+
+        const HWND pwdEdit = ::CreateWindowExW(0, L"EDIT", L"",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_PASSWORD | ES_AUTOHSCROLL,
+            12, 80, 320, 30, m_root, nullptr, ::GetModuleHandleW(nullptr), nullptr);
+        QVERIFY(pwdEdit);
+        QVERIFY(::SetWindowSubclass(pwdEdit, Filter::proc, 3, reinterpret_cast<DWORD_PTR>(&filter)));
+        ::SetFocus(pwdEdit);
+        QTRY_VERIFY_WITH_TIMEOUT(::GetFocus() == pwdEdit, 1000);
+        QVERIFY(paste::focusedControlIsPassword(m_root));
+
+        const std::wstring password = L"Ab1!Cd2@";
+        std::atomic<bool> cancel {false};
+        paste::TypeResult res {};
+        std::atomic<bool> finished {false};
+        std::jthread worker([&] {
+            res = paste::sendTypedText(m_root, password, cancel, &::SendInput, 12, 8);
+            finished.store(true, std::memory_order_release);
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(finished.load(std::memory_order_acquire), 3000);
+        worker.join();
+        QCOMPARE(res.outcome, paste::TypeResult::Outcome::Done);
+        QVERIFY(res.usedVirtualKeys);
+        QCOMPARE(res.charsTyped, password.size());
+
+        QTRY_VERIFY_WITH_TIMEOUT([&] {
+            wchar_t buf[64] {};
+            ::GetWindowTextW(pwdEdit, buf, 64);
+            return std::wstring_view(buf) == password;
+        }(), 1500);
+        QCOMPARE(filter.packetDropped, 0);
+        ::RemoveWindowSubclass(pwdEdit, Filter::proc, 3);
+        ::DestroyWindow(pwdEdit);
+
+        // Ordinary Edit keeps KEYEVENTF_UNICODE so active Chinese IMEs are bypassed.
+        ::SetFocus(m_edit);
+        QTRY_VERIFY_WITH_TIMEOUT(::GetFocus() == m_edit, 1000);
+        ::SendMessageW(m_edit, EM_SETSEL, 0, -1);
+        paste::TypeResult normalRes {};
+        finished.store(false, std::memory_order_release);
+        std::jthread worker2([&] {
+            normalRes = paste::sendTypedText(m_root, L"ok123", cancel, &::SendInput, 12, 8);
+            finished.store(true, std::memory_order_release);
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(finished.load(std::memory_order_acquire), 3000);
+        worker2.join();
+        QCOMPARE(normalRes.outcome, paste::TypeResult::Outcome::Done);
+        QVERIFY(!normalRes.usedVirtualKeys);
     }
 
     // Custom Shift+Insert list causes sendPasteKeys to emit Shift+Insert

@@ -83,9 +83,29 @@ Result sendPasteKeys(HWND target, Guard* guard = nullptr, InputSender send = &::
 // log or document never locks up input delivery.
 inline constexpr std::size_t kMaxTypedChars = 2000;
 
+// Whether the focused control inside `target` is a password input (a Win32
+// Edit/RichEdit with ES_PASSWORD or a password character, or a UIA element
+// with IsPassword). Password fields disable the IME and often sit behind
+// safe-input controls (such as QQ's TSSafeEdit) that drop KEYEVENTF_UNICODE
+// (VK_PACKET) events; typing into them uses physical virtual-key strokes (#864).
+bool focusedControlIsPassword(HWND target);
+
+enum class TypeMode { Auto, Unicode, VirtualKeys };
+
+struct TypeKeyStroke {
+    WORD vk = 0;        // 0 => KEYEVENTF_UNICODE (UTF-16 code unit in `scan`)
+    WORD scan = 0;      // hardware scan code when vk != 0; UTF-16 code unit when vk == 0
+    bool shift = false; // VK_SHIFT required (only when vk != 0)
+};
+
 // Converts UTF-16 text into Win32 SendInput KEYEVENTF_UNICODE / VK_RETURN / VK_TAB
 // keystroke pairs (CRLF collapsed to one Return; other control characters skipped).
 std::vector<INPUT> buildTypeInputs(std::wstring_view text);
+
+// Converts UTF-16 text into virtual-key + hardware scan-code strokes for `layout`,
+// compensating for Caps Lock on ASCII letters and falling back to KEYEVENTF_UNICODE
+// (vk == 0) for unmapped, Ctrl/Alt-chord, dead-key, or non-ASCII characters (#864).
+std::vector<TypeKeyStroke> buildVirtualKeyStrokes(std::wstring_view text, HKL layout, bool capsLockOn);
 
 struct TypeResult {
     enum class Outcome { Done, Cancelled, FocusLost, Failed };
@@ -93,13 +113,17 @@ struct TypeResult {
     std::size_t charsTyped = 0;
     std::size_t charsTotal = 0;
     DWORD error = ERROR_SUCCESS;
+    bool usedVirtualKeys = false;
     explicit operator bool() const noexcept { return outcome == Outcome::Done; }
 };
 
 // Types `text` into `target` via SendInput in small batches so remote desktops,
-// VMs, and paste-disabled fields accept the characters reliably. Stops at once
-// if `cancelled` becomes true, Escape is pressed, or focus leaves `target`.
+// VMs, and paste-disabled fields accept the characters reliably. Automatically
+// switches to physical virtual-key strokes on password controls (#864), while
+// keeping KEYEVENTF_UNICODE on ordinary fields so Chinese IMEs stay bypassed.
+// Stops at once if `cancelled` becomes true, Escape is pressed, or focus leaves `target`.
 TypeResult sendTypedText(HWND target, std::wstring_view text, const std::atomic<bool>& cancelled,
-    InputSender send = &::SendInput, int batchChars = 12, int batchDelayMs = 10);
+    InputSender send = &::SendInput, int batchChars = 12, int batchDelayMs = 10,
+    TypeMode mode = TypeMode::Auto);
 
 } // namespace ws::paste

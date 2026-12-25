@@ -262,6 +262,7 @@ Clipboard::Clipboard(ClipStore* store, ClipboardWatcher* watcher, QObject* paren
                         diagnostics::record(u"clipboard-type"_s,
                             {{u"chars_typed"_s, qint64(result.charsTyped)},
                              {u"chars_total"_s, qint64(result.charsTotal)},
+                             {u"mode"_s, result.usedVirtualKeys ? u"virtual-keys"_s : u"unicode"_s},
                              {u"error"_s, qint64(result.error)},
                              {u"outcome"_s, result.outcome == paste::TypeResult::Outcome::Done ? u"done"_s
                                  : result.outcome == paste::TypeResult::Outcome::Cancelled     ? u"cancelled"_s
@@ -1927,6 +1928,8 @@ void Clipboard::pasteClips(const std::vector<const Clip*>& clips, bool other)
         if (allWords && !keepRich) {
             ClipWrite plainWrite = writeFor(clips, true, &problem, m_target);
             if (!plainWrite.text.isEmpty() && static_cast<std::size_t>(plainWrite.text.size()) <= paste::kMaxTypedChars) {
+                if (touched.empty() && clips.size() == 1)
+                    touched.push_back(clips.front()->id);
                 startTypeText(std::move(plainWrite.text), std::move(touched));
                 return;
             }
@@ -2024,6 +2027,10 @@ void Clipboard::pasteText(const QString& text)
         if (m_fieldText.isEmpty())
             return;
         startPaste(std::move(write), Into::Field, {}, {});
+        return;
+    }
+    if (m_typeTextPaste && static_cast<std::size_t>(text.size()) <= paste::kMaxTypedChars) {
+        startTypeText(text, {});
         return;
     }
     startPaste(std::move(write), Into::Program, {}, {});
@@ -2516,6 +2523,17 @@ bool Clipboard::pasteEntry(qint64 id, HWND target)
         return true;
     }
     m_target = target;
+    if (m_typeTextPaste && clip->kind != ClipKind::Image && clip->kind != ClipKind::Files) {
+        const bool plainText = pastesPlain({clip}, m_pastePlain, false);
+        const bool keepRich = !plainText && (clip->html || clip->rtf || clip->formats);
+        if (!keepRich) {
+            ClipWrite plainWrite = writeFor({clip}, true, &problem, window);
+            if (!plainWrite.text.isEmpty() && static_cast<std::size_t>(plainWrite.text.size()) <= paste::kMaxTypedChars) {
+                startTypeText(std::move(plainWrite.text), {clip->id});
+                return true;
+            }
+        }
+    }
     startPaste(std::move(write), Into::Program, {}, {});
     return true;
 }

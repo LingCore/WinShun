@@ -5,6 +5,11 @@
 #include "OwnInput.h"
 #include "PasteInput.h"
 
+#include <ole2.h> // before uiautomation.h: WIN32_LEAN_AND_MEAN keeps it out of windows.h
+
+#include <uiautomation.h>
+#include <wrl/client.h>
+
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -17,9 +22,94 @@ namespace ws::paste {
 
 namespace {
 
+using Microsoft::WRL::ComPtr;
+
+constexpr DWORD kUiaTimeoutMs = 80;
+
 bool held(int vk)
 {
     return (::GetAsyncKeyState(vk) & 0x8000) != 0;
+}
+
+bool equalsIgnoreCase(std::wstring_view a, std::wstring_view b) noexcept
+{
+    return a.size() == b.size()
+        && ::CompareStringOrdinal(a.data(), static_cast<int>(a.size()), b.data(), static_cast<int>(b.size()), TRUE)
+        == CSTR_EQUAL;
+}
+
+bool isEditClass(std::wstring_view className) noexcept
+{
+    static constexpr std::array<std::wstring_view, 6> kEditClasses {
+        L"Edit", L"RichEdit", L"RichEdit20W", L"RichEdit20A", L"RICHEDIT50W", L"RichEditD2DPT"};
+    return std::ranges::any_of(kEditClasses, [className](std::wstring_view known) {
+        return equalsIgnoreCase(className, known);
+    });
+}
+
+bool uiaFocusedIsPassword(HWND target, DWORD targetPid)
+{
+    const HRESULT com = ::CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    const bool uninit = SUCCEEDED(com);
+    struct ComGuard {
+        bool release;
+        ~ComGuard()
+        {
+            if (release)
+                ::CoUninitialize();
+        }
+    } guard {uninit};
+    if (FAILED(com) && com != RPC_E_CHANGED_MODE)
+        return false;
+    ComPtr<IUIAutomation2> automation;
+    if (FAILED(::CoCreateInstance(__uuidof(CUIAutomation8), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&automation)))
+        || !automation)
+        return false;
+    automation->put_ConnectionTimeout(kUiaTimeoutMs);
+    automation->put_TransactionTimeout(kUiaTimeoutMs);
+    ComPtr<IUIAutomationElement> focused;
+    if (FAILED(automation->GetFocusedElement(&focused)) || !focused)
+        return false;
+    BOOL isPassword = FALSE;
+    if (FAILED(focused->get_CurrentIsPassword(&isPassword)) || !isPassword)
+        return false;
+    int elemPid = 0;
+    if (SUCCEEDED(focused->get_CurrentProcessId(&elemPid)) && static_cast<DWORD>(elemPid) == targetPid)
+        return true;
+    UIA_HWND native = nullptr;
+    if (SUCCEEDED(focused->get_CurrentNativeWindowHandle(&native)) && native)
+        return ::GetAncestor(reinterpret_cast<HWND>(native), GA_ROOT) == target;
+    return false;
+}
+
+INPUT makeVkInput(WORD vk, WORD scan, bool up) noexcept
+{
+    INPUT input {};
+    input.type = INPUT_KEYBOARD;
+    input.ki.wVk = vk;
+    input.ki.wScan = scan;
+    input.ki.dwFlags = up ? KEYEVENTF_KEYUP : 0;
+    input.ki.dwExtraInfo = kOwnInput;
+    return input;
+}
+
+INPUT makeUnicodeInput(WORD ch, bool up) noexcept
+{
+    INPUT input {};
+    input.type = INPUT_KEYBOARD;
+    input.ki.wScan = ch;
+    input.ki.dwFlags = KEYEVENTF_UNICODE | (up ? KEYEVENTF_KEYUP : 0);
+    input.ki.dwExtraInfo = kOwnInput;
+    return input;
+}
+
+HKL layoutFor(HWND target) noexcept
+{
+    DWORD tid = target ? ::GetWindowThreadProcessId(target, nullptr) : 0;
+    GUITHREADINFO info {sizeof info};
+    if (tid && ::GetGUIThreadInfo(tid, &info) && info.hwndFocus)
+        tid = ::GetWindowThreadProcessId(info.hwndFocus, nullptr);
+    return ::GetKeyboardLayout(tid);
 }
 
 // The window reactivate() gives the front to for a moment: 1×1, off every
@@ -194,30 +284,47 @@ Result sendPasteKeys(HWND target, Guard* guard, InputSender send, std::optional<
     return result;
 }
 
+bool focusedControlIsPassword(HWND target)
+{
+    if (!target || !::IsWindow(target))
+        return false;
+    DWORD targetPid = 0;
+    const DWORD tid = ::GetWindowThreadProcessId(target, &targetPid);
+    if (!tid || !targetPid)
+        return false;
+    GUITHREADINFO info {sizeof info};
+    bool haveFocus = ::GetGUIThreadInfo(tid, &info) && info.hwndFocus;
+    if (!haveFocus && isForeground(target))
+        haveFocus = ::GetGUIThreadInfo(0, &info) && info.hwndFocus;
+    if (haveFocus && ::GetAncestor(info.hwndFocus, GA_ROOT) == target) {
+        wchar_t className[64] {};
+        const int len = ::GetClassNameW(info.hwndFocus, className, static_cast<int>(std::size(className)));
+        if (len > 0 && isEditClass(std::wstring_view(className, static_cast<std::size_t>(len)))) {
+            if ((::GetWindowLongPtrW(info.hwndFocus, GWL_STYLE) & ES_PASSWORD) != 0)
+                return true;
+            DWORD_PTR pwdChar = 0;
+            if (::SendMessageTimeoutW(info.hwndFocus, EM_GETPASSWORDCHAR, 0, 0,
+                    SMTO_ABORTIFHUNG | SMTO_BLOCK, 50, &pwdChar)
+                && pwdChar != 0)
+                return true;
+            return false; // ordinary Win32 Edit/RichEdit: keep IME-safe KEYEVENTF_UNICODE
+        }
+    }
+    return uiaFocusedIsPassword(target, targetPid);
+}
+
 std::vector<INPUT> buildTypeInputs(std::wstring_view text)
 {
     std::vector<INPUT> out;
     out.reserve(text.size() * 2);
     const auto pushVk = [&](WORD vk) {
-        INPUT down {};
-        down.type = INPUT_KEYBOARD;
-        down.ki.wVk = vk;
-        down.ki.dwExtraInfo = kOwnInput;
-        INPUT up = down;
-        up.ki.dwFlags = KEYEVENTF_KEYUP;
-        out.push_back(down);
-        out.push_back(up);
+        const WORD scan = static_cast<WORD>(::MapVirtualKeyW(vk, MAPVK_VK_TO_VSC));
+        out.push_back(makeVkInput(vk, scan, false));
+        out.push_back(makeVkInput(vk, scan, true));
     };
     const auto pushUnicode = [&](WORD ch) {
-        INPUT down {};
-        down.type = INPUT_KEYBOARD;
-        down.ki.wScan = ch;
-        down.ki.dwFlags = KEYEVENTF_UNICODE;
-        down.ki.dwExtraInfo = kOwnInput;
-        INPUT up = down;
-        up.ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP;
-        out.push_back(down);
-        out.push_back(up);
+        out.push_back(makeUnicodeInput(ch, false));
+        out.push_back(makeUnicodeInput(ch, true));
     };
     for (std::size_t i = 0; i < text.size(); ++i) {
         const wchar_t ch = text[i];
@@ -238,15 +345,172 @@ std::vector<INPUT> buildTypeInputs(std::wstring_view text)
     return out;
 }
 
-TypeResult sendTypedText(HWND target, std::wstring_view text, const std::atomic<bool>& cancelled,
-    InputSender send, int batchChars, int batchDelayMs)
+std::vector<TypeKeyStroke> buildVirtualKeyStrokes(std::wstring_view text, HKL layout, bool capsLockOn)
 {
+    std::vector<TypeKeyStroke> out;
+    out.reserve(text.size());
+    const auto scanOf = [layout](WORD vk) {
+        return static_cast<WORD>(::MapVirtualKeyExW(vk, MAPVK_VK_TO_VSC, layout));
+    };
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const wchar_t ch = text[i];
+        if (ch == L'\r') {
+            if (i + 1 < text.size() && text[i + 1] == L'\n')
+                ++i;
+            out.push_back({VK_RETURN, scanOf(VK_RETURN), false});
+        } else if (ch == L'\n') {
+            out.push_back({VK_RETURN, scanOf(VK_RETURN), false});
+        } else if (ch == L'\t') {
+            out.push_back({VK_TAB, scanOf(VK_TAB), false});
+        } else if (ch < 0x20 || ch == 0x7F) {
+            continue;
+        } else if (ch >= 0x20 && ch <= 0x7E) {
+            const SHORT mapped = ::VkKeyScanExW(ch, layout);
+            const WORD vk = static_cast<WORD>(mapped & 0xFF);
+            const BYTE shiftState = static_cast<BYTE>((mapped >> 8) & 0xFF);
+            const bool isDeadKey = vk != 0 && (::MapVirtualKeyExW(vk, MAPVK_VK_TO_CHAR, layout) & 0x80000000u) != 0;
+            if (mapped != -1 && vk != 0 && (shiftState & ~0x01) == 0 && !isDeadKey) {
+                bool needShift = (shiftState & 0x01) != 0;
+                if ((ch >= L'A' && ch <= L'Z') || (ch >= L'a' && ch <= L'z')) {
+                    if (capsLockOn)
+                        needShift = !needShift;
+                }
+                out.push_back({vk, scanOf(vk), needShift});
+                continue;
+            }
+            out.push_back({0, static_cast<WORD>(ch), false});
+        } else {
+            out.push_back({0, static_cast<WORD>(ch), false});
+        }
+    }
+    return out;
+}
+
+TypeResult sendTypedText(HWND target, std::wstring_view text, const std::atomic<bool>& cancelled,
+    InputSender send, int batchChars, int batchDelayMs, TypeMode mode)
+{
+    const bool checkFocus = target != nullptr;
+    const bool useVirtualKeys = mode == TypeMode::VirtualKeys
+        || (mode == TypeMode::Auto && checkFocus && focusedControlIsPassword(target));
+
+    if (useVirtualKeys) {
+        const HKL layout = layoutFor(target);
+        const bool capsLockOn = (::GetKeyState(VK_CAPITAL) & 1) != 0;
+        const std::vector<TypeKeyStroke> strokes = buildVirtualKeyStrokes(text, layout, capsLockOn);
+        TypeResult result {.outcome = TypeResult::Outcome::Done, .charsTyped = 0, .charsTotal = strokes.size(),
+            .usedVirtualKeys = true};
+        if (strokes.empty())
+            return result;
+        const WORD shiftScan = static_cast<WORD>(::MapVirtualKeyExW(VK_SHIFT, MAPVK_VK_TO_VSC, layout));
+        const DWORD keyDelayMs = batchDelayMs > 0 ? static_cast<DWORD>(std::min(batchDelayMs, 8)) : 0;
+        bool shiftDown = false;
+        struct ShiftGuard {
+            bool& held;
+            WORD scan;
+            InputSender sendFn;
+            ~ShiftGuard()
+            {
+                if (held) {
+                    INPUT up = makeVkInput(VK_SHIFT, scan, true);
+                    sendFn(1, &up, sizeof(INPUT));
+                    held = false;
+                }
+            }
+        } shiftGuard {shiftDown, shiftScan, send};
+
+        const auto setShift = [&](bool wantDown) -> bool {
+            if (wantDown == shiftDown)
+                return true;
+            INPUT ev = makeVkInput(VK_SHIFT, shiftScan, !wantDown);
+            ::SetLastError(ERROR_SUCCESS);
+            if (send(1, &ev, sizeof(INPUT)) != 1) {
+                result.error = ::GetLastError();
+                result.outcome = TypeResult::Outcome::Failed;
+                return false;
+            }
+            shiftDown = wantDown;
+            if (keyDelayMs > 0)
+                ::Sleep(keyDelayMs);
+            return true;
+        };
+
+        for (std::size_t i = 0; i < strokes.size();) {
+            if (cancelled.load(std::memory_order_relaxed) || (checkFocus && held(VK_ESCAPE))) {
+                result.outcome = TypeResult::Outcome::Cancelled;
+                return result;
+            }
+            if (checkFocus && !isForeground(target)) {
+                result.outcome = TypeResult::Outcome::FocusLost;
+                return result;
+            }
+            const TypeKeyStroke& stroke = strokes[i];
+            if (stroke.vk != 0) {
+                if (!setShift(stroke.shift))
+                    return result;
+                std::array<INPUT, 2> pair {
+                    makeVkInput(stroke.vk, stroke.scan, false),
+                    makeVkInput(stroke.vk, stroke.scan, true)};
+                ::SetLastError(ERROR_SUCCESS);
+                const UINT sent = send(static_cast<UINT>(pair.size()), pair.data(), sizeof(INPUT));
+                if (sent != pair.size()) {
+                    result.charsTyped += sent / 2;
+                    result.error = ::GetLastError();
+                    result.outcome = TypeResult::Outcome::Failed;
+                    return result;
+                }
+                ++i;
+                ++result.charsTyped;
+                if (keyDelayMs > 0 && (i < strokes.size() || shiftDown))
+                    ::Sleep(keyDelayMs);
+            } else {
+                if (!setShift(false))
+                    return result;
+                const bool surrogatePair = i + 1 < strokes.size() && strokes[i + 1].vk == 0
+                    && stroke.scan >= 0xD800 && stroke.scan <= 0xDBFF;
+                std::array<INPUT, 4> buf {};
+                UINT count = 2;
+                buf[0] = makeUnicodeInput(stroke.scan, false);
+                buf[1] = makeUnicodeInput(stroke.scan, true);
+                if (surrogatePair) {
+                    buf[2] = makeUnicodeInput(strokes[i + 1].scan, false);
+                    buf[3] = makeUnicodeInput(strokes[i + 1].scan, true);
+                    count = 4;
+                }
+                ::SetLastError(ERROR_SUCCESS);
+                const UINT sent = send(count, buf.data(), sizeof(INPUT));
+                if (sent != count) {
+                    result.charsTyped += sent / 2;
+                    result.error = ::GetLastError();
+                    result.outcome = TypeResult::Outcome::Failed;
+                    return result;
+                }
+                const std::size_t units = surrogatePair ? 2 : 1;
+                i += units;
+                result.charsTyped += units;
+                if (keyDelayMs > 0 && i < strokes.size())
+                    ::Sleep(keyDelayMs);
+            }
+        }
+        if (shiftDown) {
+            INPUT up = makeVkInput(VK_SHIFT, shiftScan, true);
+            ::SetLastError(ERROR_SUCCESS);
+            if (send(1, &up, sizeof(INPUT)) == 1)
+                shiftDown = false;
+            else {
+                result.error = ::GetLastError();
+                result.outcome = TypeResult::Outcome::Failed;
+                shiftDown = false; // already attempted release
+                return result;
+            }
+        }
+        return result;
+    }
+
     const std::vector<INPUT> all = buildTypeInputs(text);
     const std::size_t totalChars = all.size() / 2;
     TypeResult result {.outcome = TypeResult::Outcome::Done, .charsTyped = 0, .charsTotal = totalChars};
     if (all.empty())
         return result;
-    const bool checkFocus = target != nullptr;
     const std::size_t stepInputs = static_cast<std::size_t>(std::max(1, batchChars)) * 2;
     for (std::size_t offset = 0; offset < all.size();) {
         if (cancelled.load(std::memory_order_relaxed) || (checkFocus && held(VK_ESCAPE))) {
