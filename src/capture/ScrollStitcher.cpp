@@ -105,7 +105,8 @@ struct ScrollStitcher::Analysis {
     std::array<int, kSegments + 1> seg {}; // segment k is x seg[k] .. seg[k + 1] - 1
     std::vector<uint8_t> lum; // width x h
     std::vector<uint8_t> mean; // h x kSegments
-    std::vector<uint8_t> act; // h x kSegments, 0 = flat
+    std::vector<uint8_t> act; // h x kSegments, 0 = flat (cross-axis visual texture)
+    std::vector<uint8_t> scrollAct; // h x kSegments, 0 = flat or invariant along scroll axis
     // Flat CSR index: (segment, brightness, texture) -> contiguous slice of rows.
     std::array<uint32_t, kBuckets + 1> bucketOffset {};
     std::vector<int> bucketRows;
@@ -113,6 +114,7 @@ struct ScrollStitcher::Analysis {
     const uint8_t* lumRow(int y) const { return lum.data() + size_t(y) * size_t(width); }
     uint8_t meanAt(int y, int k) const { return mean[size_t(y) * kSegments + size_t(k)]; }
     uint8_t actAt(int y, int k) const { return act[size_t(y) * kSegments + size_t(k)]; }
+    uint8_t scrollActAt(int y, int k) const { return scrollAct[size_t(y) * kSegments + size_t(k)]; }
     static constexpr uint32_t bucketId(int k, int meanQ, int actB)
     {
         return (uint32_t(k) << 10) | (uint32_t(meanQ) << 4) | uint32_t(actB);
@@ -223,8 +225,8 @@ std::shared_ptr<ScrollStitcher::Analysis> analyze(const QImage& frame, int ignor
     a->lum.resize(size_t(a->width) * size_t(a->h));
     a->mean.resize(size_t(a->h) * kSegments);
     a->act.resize(size_t(a->h) * kSegments);
+    a->scrollAct.resize(size_t(a->h) * kSegments);
 
-    std::array<uint32_t, kBuckets> counts {};
     for (int y = 0; y < a->h; ++y) {
         const auto* src = reinterpret_cast<const uint32_t*>(a->image.constScanLine(y));
         uint8_t* l = a->lum.data() + size_t(y) * size_t(a->width);
@@ -248,8 +250,51 @@ std::shared_ptr<ScrollStitcher::Analysis> analyze(const QImage& frame, int ignor
             const uint8_t b = activityBucket(edges, maxEdge, n);
             a->mean[size_t(y) * kSegments + size_t(k)] = m;
             a->act[size_t(y) * kSegments + size_t(k)] = b;
-            if (b > 0)
-                ++counts[ScrollStitcher::Analysis::bucketId(k, m >> 2, b)];
+        }
+    }
+
+    // Scroll-axis activity filters out continuous scroll-parallel edges (vertical
+    // column dividers / IDE gutters when scrolling vertically; horizontal table
+    // borders / filter box lines when scrolling horizontally) that agree at
+    // every candidate shift and would otherwise dilute real text scores.
+    std::array<uint32_t, kBuckets> counts {};
+    for (int y = 0; y < a->h; ++y) {
+        const uint8_t* l = a->lumRow(y);
+        const uint8_t* lPrev = y > 0 ? a->lumRow(y - 1) : nullptr;
+        const int yUp = std::max(0, y - 8);
+        const int yDn = std::min(a->h - 1, y + 8);
+        for (int k = 0; k < kSegments; ++k) {
+            const int x0 = a->seg[size_t(k)];
+            const int x1 = a->seg[size_t(k) + 1];
+            const int n = std::max(1, x1 - x0);
+            int edgesY = 0;
+            int maxEdgeY = 0;
+            if (lPrev) {
+                for (int x = x0; x < x1; ++x) {
+                    const int d = std::abs(int(l[x]) - int(lPrev[x]));
+                    edgesY += d;
+                    if (d > maxEdgeY)
+                        maxEdgeY = d;
+                }
+            }
+            const uint8_t actX = a->actAt(y, k);
+            // Smooth 1-2 luma/px gradients (e.g. animations or backdrops) have
+            // no crisp vertical edge; require a real step (maxEdgeY >= 6).
+            const uint8_t actY = maxEdgeY >= 6 ? activityBucket(edgesY, maxEdgeY, n + 1) : 0;
+            uint8_t sb = 0;
+            if (actY > 0) {
+                sb = std::max(actX, actY);
+            } else if (actX > 0) {
+                // Keep interior rows of short vertical strokes (e.g. 'l', 'I')
+                // while rejecting lines constant over at least 17 rows along Y.
+                const bool varies = (yUp != y && a->segmentSad(y, *a, yUp, k) > 2 * n)
+                    || (yDn != y && a->segmentSad(y, *a, yDn, k) > 2 * n);
+                if (varies)
+                    sb = actX;
+            }
+            a->scrollAct[size_t(y) * kSegments + size_t(k)] = sb;
+            if (sb > 0)
+                ++counts[ScrollStitcher::Analysis::bucketId(k, a->meanAt(y, k) >> 2, sb)];
         }
     }
 
@@ -265,7 +310,7 @@ std::shared_ptr<ScrollStitcher::Analysis> analyze(const QImage& frame, int ignor
 
     for (int y = 0; y < a->h; ++y) {
         for (int k = 0; k < kSegments; ++k) {
-            const uint8_t b = a->actAt(y, k);
+            const uint8_t b = a->scrollActAt(y, k);
             if (b > 0) {
                 const uint32_t id = ScrollStitcher::Analysis::bucketId(k, a->meanAt(y, k) >> 2, b);
                 a->bucketRows[counts[id]++] = y;
@@ -345,6 +390,10 @@ void ScrollStitcher::release()
     m_bandsKnown = false;
     m_fixedCols.fill(0);
     m_fixedColsKnown = false;
+    m_fixedLeftPx = m_fixedRightPx = 0;
+    m_fixedLeftCap = m_fixedRightCap = -1;
+    m_fixedLeftTravel = m_fixedRightTravel = 0;
+    m_fixedRightIgnoredMoved = false;
     m_velocity = m_lost = m_frames = 0;
     m_partial = m_full = false;
 }
@@ -463,7 +512,7 @@ void ScrollStitcher::writeSigs(const Analysis& frame, int offset, int from, int 
     for (int y = from; y < to; ++y) {
         RowSig& dst = m_sigs[size_t(offset + y - m_sigStart)];
         std::memcpy(dst.mean.data(), frame.mean.data() + size_t(y) * kSegments, kSegments);
-        std::memcpy(dst.act.data(), frame.act.data() + size_t(y) * kSegments, kSegments);
+        std::memcpy(dst.act.data(), frame.scrollAct.data() + size_t(y) * kSegments, kSegments);
     }
 }
 
@@ -503,39 +552,45 @@ ScrollStitcher::Match ScrollStitcher::match(const Analysis& a, const Analysis& b
     const int zoneFrom = top;
     const int zoneTo = h - bottom;
     const int zone = zoneTo - zoneFrom;
-    // 3. Segment columns that stayed while the rest changed (side bars).
-    // Only edge-contiguous columns (left edge / right edge, skipping empty
-    // columns) count as side bars so interior static content around an
-    // animating GIF/video is never discarded. More than half staying is a
-    // repeating page, not side bars.
+    // 3. Segment columns that stayed while the rest changed (side bars in
+    // vertical scroll, fixed headers/footers in horizontal scroll). Only
+    // edge-contiguous columns (skipping empty columns) count so interior
+    // static content around an animating GIF/video is never discarded. Allow
+    // fixed regions wider than half the viewport (common for horizontal tables
+    // under a tall page header) as long as enough moving content remains.
     std::array<char, kSegments> colFixed {};
     std::array<char, kSegments> colEmpty {};
+    std::array<int, kSegments> colRows {};
     for (int k = 0; k < kSegments; ++k) {
         int rows = 0;
         int kept = 0;
         for (int y = zoneFrom; y < zoneTo; ++y) {
-            if (b.actAt(y, k) == 0)
+            if (b.scrollActAt(y, k) == 0 && a.scrollActAt(y, k) == 0)
                 continue;
             ++rows;
             kept += same[size_t(y) * kSegments + size_t(k)];
         }
+        colRows[size_t(k)] = rows;
         colEmpty[size_t(k)] = rows < 16;
         colFixed[size_t(k)] = rows >= 16 && kept * 10 >= rows * 9;
     }
-    int fixedCount = 0;
     for (int k = 0; k < kSegments && (colFixed[size_t(k)] || colEmpty[size_t(k)]); ++k) {
-        if (colFixed[size_t(k)] && !m.fixed[size_t(k)]) {
+        if (colFixed[size_t(k)])
             m.fixed[size_t(k)] = 1;
-            ++fixedCount;
-        }
     }
     for (int k = kSegments - 1; k >= 0 && (colFixed[size_t(k)] || colEmpty[size_t(k)]); --k) {
-        if (colFixed[size_t(k)] && !m.fixed[size_t(k)]) {
+        if (colFixed[size_t(k)])
             m.fixed[size_t(k)] = 1;
-            ++fixedCount;
+    }
+    int movingCols = 0;
+    int movingRows = 0;
+    for (int k = 0; k < kSegments; ++k) {
+        if (!m.fixed[size_t(k)] && !colEmpty[size_t(k)]) {
+            ++movingCols;
+            movingRows += colRows[size_t(k)];
         }
     }
-    if (fixedCount > kSegments / 2)
+    if (movingCols == 0 || (movingCols == 1 && movingRows < 48))
         m.fixed.fill(0);
     m.top = top;
     m.bottom = bottom;
@@ -559,10 +614,13 @@ ScrollStitcher::Match ScrollStitcher::match(const Analysis& a, const Analysis& b
                 int rInfo = 0;
                 int rStayed = 0;
                 for (int k = 0; k < kSegments; ++k) {
-                    if (fixedCols[size_t(k)] || (b.actAt(y, k) == 0 && a.actAt(y, k) == 0))
+                    const bool hasB = b.scrollActAt(y, k) != 0;
+                    const bool hasA = a.scrollActAt(y, k) != 0;
+                    if (fixedCols[size_t(k)] || (!hasB && !hasA))
                         continue;
                     ++rInfo;
-                    rStayed += same[size_t(y) * kSegments + size_t(k)];
+                    if (hasB && hasA && same[size_t(y) * kSegments + size_t(k)])
+                        ++rStayed;
                 }
                 if (rInfo > 0) {
                     informative += rInfo;
@@ -581,10 +639,13 @@ ScrollStitcher::Match ScrollStitcher::match(const Analysis& a, const Analysis& b
         int stayed = 0;
         for (int y = 0; y < h; ++y) {
             for (int k = 0; k < kSegments; ++k) {
-                if (m.fixed[size_t(k)] || (b.actAt(y, k) == 0 && a.actAt(y, k) == 0))
+                const bool hasB = b.scrollActAt(y, k) != 0;
+                const bool hasA = a.scrollActAt(y, k) != 0;
+                if (m.fixed[size_t(k)] || (!hasB && !hasA))
                     continue;
                 ++informative;
-                stayed += same[size_t(y) * kSegments + size_t(k)];
+                if (hasB && hasA && same[size_t(y) * kSegments + size_t(k)])
+                    ++stayed;
             }
         }
         if (informative >= kMinVotes && stayed >= kInPlaceUnknown * informative) {
@@ -604,10 +665,13 @@ ScrollStitcher::Match ScrollStitcher::match(const Analysis& a, const Analysis& b
             int rInfo = 0;
             int rStayed = 0;
             for (int k = 0; k < kSegments; ++k) {
-                if ((!fullRowBand && m.fixed[size_t(k)]) || (b.actAt(y, k) == 0 && a.actAt(y, k) == 0))
+                const bool hasB = b.scrollActAt(y, k) != 0;
+                const bool hasA = a.scrollActAt(y, k) != 0;
+                if ((!fullRowBand && m.fixed[size_t(k)]) || (!hasB && !hasA))
                     continue;
                 ++rInfo;
-                rStayed += same[size_t(y) * kSegments + size_t(k)];
+                if (hasB && hasA && same[size_t(y) * kSegments + size_t(k)])
+                    ++rStayed;
             }
             if (rInfo > 0) {
                 intInfo += rInfo;
@@ -630,7 +694,7 @@ ScrollStitcher::Match ScrollStitcher::match(const Analysis& a, const Analysis& b
                     continue;
                 int rInfo = 0;
                 for (int k = 0; k < kSegments; ++k)
-                    if (b.actAt(y, k) != 0 || a.actAt(y, k) != 0)
+                    if (b.scrollActAt(y, k) != 0 || a.scrollActAt(y, k) != 0)
                         ++rInfo;
                 if (rInfo > 0) {
                     barInfo += rInfo;
@@ -662,7 +726,7 @@ ScrollStitcher::Match ScrollStitcher::match(const Analysis& a, const Analysis& b
     };
     for (int y = zoneFrom; y < zoneTo; ++y) {
         for (int k = 0; k < kSegments; ++k) {
-            const uint8_t act = b.actAt(y, k);
+            const uint8_t act = b.scrollActAt(y, k);
             if (act == 0 || m.fixed[size_t(k)])
                 continue;
             const int q = b.meanAt(y, k) >> 2;
@@ -719,6 +783,7 @@ ScrollStitcher::Match ScrollStitcher::match(const Analysis& a, const Analysis& b
         int votes = 0;
         double rowScore = 0;
         int matchedRows = 0;
+        double meanSad = 1e18;
     };
     std::vector<Checked> valid;
     std::vector<Checked> checked;
@@ -727,15 +792,22 @@ ScrollStitcher::Match ScrollStitcher::match(const Analysis& a, const Analysis& b
         int agreed = 0;
         int infoRows = 0;
         int matchedRows = 0;
+        int64_t sadSum = 0;
+        int64_t pxSum = 0;
         for (int y = std::max(zoneFrom, zoneFrom - dy); y < std::min(zoneTo, zoneTo - dy); ++y) {
             const int ya = y + dy;
             int rComp = 0;
             int rAgree = 0;
             for (int k = 0; k < kSegments; ++k) {
-                if (m.fixed[size_t(k)] || (b.actAt(y, k) == 0 && a.actAt(ya, k) == 0))
+                if (m.fixed[size_t(k)] || (b.scrollActAt(y, k) == 0 && a.scrollActAt(ya, k) == 0))
                     continue;
+                const int n = b.seg[size_t(k) + 1] - b.seg[size_t(k)];
+                const int sad = b.segmentSad(y, a, ya, k);
+                sadSum += sad;
+                pxSum += n;
                 ++rComp;
-                rAgree += b.agrees(y, a, ya, k);
+                if (sad <= kTolerance * n)
+                    ++rAgree;
             }
             if (rComp > 0) {
                 compared += rComp;
@@ -749,9 +821,10 @@ ScrollStitcher::Match ScrollStitcher::match(const Analysis& a, const Analysis& b
             continue;
         const double score = double(agreed) / compared;
         const double rowScore = infoRows > 0 ? double(matchedRows) / infoRows : 0.0;
-        checked.push_back({dy, score, agreed, rowScore, matchedRows});
+        const double meanSad = pxSum > 0 ? double(sadSum) / double(pxSum) : 1e18;
+        checked.push_back({dy, score, agreed, rowScore, matchedRows, meanSad});
         if (score >= minScore && agreed >= minVotes)
-            valid.push_back({dy, score, agreed, rowScore, matchedRows});
+            valid.push_back({dy, score, agreed, rowScore, matchedRows, meanSad});
     }
     if (valid.empty() && !checked.empty()) {
         const auto leader = std::max_element(checked.begin(), checked.end(), [](const Checked& l, const Checked& r) { return l.score < r.score; });
@@ -822,7 +895,7 @@ ScrollStitcher::Match ScrollStitcher::match(const Analysis& a, const Analysis& b
             for (int y = std::max(zoneFrom, zoneFrom - dy); y < std::min(zoneTo, zoneTo - dy); ++y) {
                 const int ya = y + dy;
                 for (int k = 0; k < kSegments; ++k) {
-                    if (m.fixed[size_t(k)] || (b.actAt(y, k) == 0 && a.actAt(ya, k) == 0))
+                    if (m.fixed[size_t(k)] || (b.scrollActAt(y, k) == 0 && a.scrollActAt(ya, k) == 0))
                         continue;
                     ++compared;
                     agreed += b.agreesSubpixel(y, a, ya, k);
@@ -838,7 +911,7 @@ ScrollStitcher::Match ScrollStitcher::match(const Analysis& a, const Analysis& b
                 for (int y = std::max(zoneFrom, zoneFrom - cand); y < std::min(zoneTo, zoneTo - cand); ++y) {
                     const int ya = y + cand;
                     for (int k = 0; k < kSegments; ++k) {
-                        if (m.fixed[size_t(k)] || (b.actAt(y, k) == 0 && a.actAt(ya, k) == 0))
+                        if (m.fixed[size_t(k)] || (b.scrollActAt(y, k) == 0 && a.scrollActAt(ya, k) == 0))
                             continue;
                         sadSum += b.segmentSad(y, a, ya, k);
                         pxSum += b.seg[size_t(k) + 1] - b.seg[size_t(k)];
@@ -846,7 +919,7 @@ ScrollStitcher::Match ScrollStitcher::match(const Analysis& a, const Analysis& b
                 }
                 return pxSum > 0 ? double(sadSum) / double(pxSum) : 1e18;
             };
-            const auto refineIntDy = [&](int dy) {
+            const auto refineIntDy = [&](int dy) -> std::pair<int, double> {
                 int bestDy = dy;
                 double bestMeanSad = 1e18;
                 const auto tryCand = [&](int cand) {
@@ -858,11 +931,11 @@ ScrollStitcher::Match ScrollStitcher::match(const Analysis& a, const Analysis& b
                         bestDy = cand;
                     }
                 };
-                for (int d = -1; d <= 1; ++d)
+                for (int d = -2; d <= 2; ++d)
                     tryCand(dy + d);
                 if (std::abs(dy) <= 2)
                     tryCand(0);
-                return bestDy;
+                return {bestDy, bestMeanSad};
             };
             const auto leader = std::max_element(subChecked.begin(), subChecked.end(),
                 [](const Checked& l, const Checked& r) { return l.score < r.score; });
@@ -885,28 +958,40 @@ ScrollStitcher::Match ScrollStitcher::match(const Analysis& a, const Analysis& b
                 // multiple shifts score >= 0.88): pass all near-tied shifts to the
                 // velocity / expected-shift tie-breaker in step 6.
                 for (const Checked& c : subChecked) {
-                    if (c.score >= leader->score - kTieScore && c.votes >= needVotes)
-                        valid.push_back({c.dy == 0 ? 0 : refineIntDy(c.dy), c.score, c.votes});
+                    if (c.score >= leader->score - kTieScore && c.votes >= needVotes) {
+                        if (c.dy == 0) {
+                            valid.push_back({0, c.score, c.votes, 0.0, 0, meanSadFor(0)});
+                        } else {
+                            const auto [refDy, refSad] = refineIntDy(c.dy);
+                            valid.push_back({refDy, c.score, c.votes, 0.0, 0, refSad});
+                        }
+                    }
                 }
             } else if (leader->score >= kSubpixelScore && leader->votes >= needVotes
                 && leader->score >= kSubpixelMargin * other
                 && (std::abs(leader->dy) > 2 || zeroScore < leader->score - kTieScore || meanSadFor(leader->dy) < meanSadFor(0))) {
-                valid.push_back({refineIntDy(leader->dy), leader->score, leader->votes});
+                const auto [refDy, refSad] = refineIntDy(leader->dy);
+                valid.push_back({refDy, leader->score, leader->votes, 0.0, 0, refSad});
             }
         }
     }
     if (valid.empty())
         return notFound();
-    // 6. The best score; a tie goes to the shift nearest the expected one,
-    // else the last one (a repeating page fits several), else to the most
-    // agreeing segments.
+    // 6. The best score; a tie (close both in agreeing ratio and pixel SAD)
+    // goes to the shift nearest the expected one, else the last one (a
+    // repeating page fits several), else to the lowest pixel SAD / most votes.
     const int expect = expectDy && *expectDy != 0 ? *expectDy : m_velocity;
     double best = 0;
     for (const Checked& c : valid)
         best = std::max(best, c.score);
+    double bestSad = 1e18;
+    for (const Checked& c : valid)
+        if (c.score >= best - kTieScore)
+            bestSad = std::min(bestSad, c.meanSad);
+    const double sadCeiling = std::max(bestSad * 1.35 + 0.5, bestSad + 1.0);
     const Checked* pick = nullptr;
     for (const Checked& c : valid) {
-        if (c.score < best - kTieScore)
+        if (c.score < best - kTieScore || c.meanSad > sadCeiling)
             continue;
         if (!pick) {
             pick = &c;
@@ -914,7 +999,7 @@ ScrollStitcher::Match ScrollStitcher::match(const Analysis& a, const Analysis& b
         }
         const bool nearer = expect != 0 && std::abs(c.dy - expect) < std::abs(pick->dy - expect);
         const bool sameDistance = expect == 0 || std::abs(c.dy - expect) == std::abs(pick->dy - expect);
-        if (nearer || (sameDistance && c.votes > pick->votes))
+        if (nearer || (sameDistance && (c.votes > pick->votes || (c.votes == pick->votes && c.meanSad < pick->meanSad))))
             pick = &c;
     }
     if (pick->dy == 0) {
@@ -925,6 +1010,99 @@ ScrollStitcher::Match ScrollStitcher::match(const Analysis& a, const Analysis& b
     m.dy = pick->dy;
     m.score = pick->score;
     m.votes = pick->votes;
+
+    // 7. Re-measure fixed top/bottom bands knowing m.dy: tolerate a localized
+    // in-place change (blinking cursor, hover highlight, live clock in <= 2
+    // segments that did not scroll with m.dy) inside a sticky bar when
+    // stationary bar rows continue beyond it.
+    const auto rowScrolled = [&](int y) {
+        const int ya = y + m.dy;
+        if (ya < 0 || ya >= h)
+            return false;
+        int changedZero = 0;
+        int matchedMove = 0;
+        for (int k = 0; k < kSegments; ++k) {
+            if (m.fixed[size_t(k)] || same[size_t(y) * kSegments + size_t(k)])
+                continue;
+            if (b.scrollActAt(y, k) == 0 && a.scrollActAt(ya, k) == 0)
+                continue;
+            ++changedZero;
+            if (b.agrees(y, a, ya, k))
+                ++matchedMove;
+        }
+        return changedZero > 0 && matchedMove * 2 >= changedZero;
+    };
+    const auto rowSoftSame = [&](int y) {
+        if (rowSame[size_t(y)])
+            return true;
+        int disagreed = 0;
+        for (int k = 0; k < kSegments; ++k) {
+            if (m.fixed[size_t(k)])
+                continue;
+            if (!same[size_t(y) * kSegments + size_t(k)])
+                ++disagreed;
+        }
+        return disagreed <= 2 && !rowScrolled(y);
+    };
+    int refinedTop = top;
+    {
+        int sameRun = 0;
+        const int maxTop = h * 2 / 5;
+        for (int y = refinedTop; y < maxTop && rowSoftSame(y); ++y) {
+            if (rowSame[size_t(y)]) {
+                ++sameRun;
+                if (sameRun >= 4 || (m_bandsKnown && y < m_top))
+                    refinedTop = y + 1;
+            } else {
+                sameRun = 0;
+            }
+        }
+    }
+    int refinedBottom = bottom;
+    {
+        int sameRun = 0;
+        const int maxBottom = h * 2 / 5;
+        for (int bi = refinedBottom; bi < maxBottom; ++bi) {
+            const int y = h - 1 - bi;
+            if (y < refinedTop || !rowSoftSame(y))
+                break;
+            if (rowSame[size_t(y)]) {
+                ++sameRun;
+                if (sameRun >= 4 || (m_bandsKnown && bi < m_bottom))
+                    refinedBottom = bi + 1;
+            } else {
+                sameRun = 0;
+            }
+        }
+    }
+    if (h - refinedTop - refinedBottom >= h / 4) {
+        m.top = refinedTop;
+        m.bottom = refinedBottom;
+    }
+    // Also detect a newly pinned full-width sticky header on the very first
+    // frame it appears: rows from y=0 downward that disagree with a[y + dy]
+    // across >= 75% of non-fixed segments (unlike a partial faded-in picture).
+    if (m.dy > 0) {
+        const int maxPin = h * 2 / 5;
+        int pinTop = 0;
+        for (int y = 0; y < maxPin && y + m.dy < h; ++y) {
+            int nonFixed = 0;
+            int disagreed = 0;
+            for (int k = 0; k < kSegments; ++k) {
+                if (m.fixed[size_t(k)])
+                    continue;
+                ++nonFixed;
+                if (!b.agrees(y, a, y + m.dy, k))
+                    ++disagreed;
+            }
+            if (nonFixed > 0 && disagreed * 4 >= nonFixed * 3)
+                pinTop = y + 1;
+            else
+                break;
+        }
+        if (pinTop > m.top && hasBarContent(b, m.top, pinTop))
+            m.top = pinTop;
+    }
     return m;
 }
 
@@ -1050,7 +1228,7 @@ std::optional<ScrollStitcher::RelocHit> ScrollStitcher::relocalize(const Analysi
             for (int k = 0; k < kSegments; ++k) {
                 if (m_fixedColsKnown && m_fixedCols[size_t(k)])
                     continue;
-                if (b.actAt(y, k) == 0 && (!sig || sig->act[size_t(k)] == 0))
+                if (b.scrollActAt(y, k) == 0 && (!sig || sig->act[size_t(k)] == 0))
                     continue;
                 const int x0 = b.seg[size_t(k)];
                 const int x1 = b.seg[size_t(k) + 1];
@@ -1298,7 +1476,7 @@ ScrollStitcher::Step ScrollStitcher::add(const QImage& given, std::optional<int>
                 m_top = m.top;
                 m_topStable = 0;
                 m_topTravel = 0;
-            } else if (std::abs(m.dy) >= 8 && m.top > m_top && m.top <= h / 3 && hasBarContent(*b, m_top, m.top)) {
+            } else if (std::abs(m.dy) >= 8 && m.top > m_top && m.top <= h * 2 / 5 && m.top + m_bottom <= h * 3 / 5 && hasBarContent(*b, m_top, m.top)) {
                 if (m_topStable > 0 && std::abs(m.top - m_topCandidate) <= 2) {
                     ++m_topStable;
                     m_topTravel += std::abs(m.dy);
@@ -1321,7 +1499,7 @@ ScrollStitcher::Step ScrollStitcher::add(const QImage& given, std::optional<int>
                 m_bottom = m.bottom;
                 m_bottomStable = 0;
                 m_bottomTravel = 0;
-            } else if (std::abs(m.dy) >= 8 && m.bottom > m_bottom && m.bottom <= h / 3 && hasBarContent(*b, h - m.bottom, h - m_bottom)) {
+            } else if (std::abs(m.dy) >= 8 && m.bottom > m_bottom && m.bottom <= h * 2 / 5 && m_top + m.bottom <= h * 3 / 5 && hasBarContent(*b, h - m.bottom, h - m_bottom)) {
                 if (m_bottomStable > 0 && std::abs(m.bottom - m_bottomCandidate) <= 2) {
                     ++m_bottomStable;
                     m_bottomTravel += std::abs(m.dy);
@@ -1351,6 +1529,13 @@ ScrollStitcher::Step ScrollStitcher::add(const QImage& given, std::optional<int>
         }
     }
     const int offset = m_prevOffset + m.dy;
+    if (!step.predicted && !jumpedAnchor) {
+        const int colTop = std::max(m_top, m_coveredTop);
+        if (std::abs(m.dy) >= 8)
+            updateFixedColumns(*m_prev, *b, m.dy, colTop, h - m_bottom);
+        else if (m_anchor && std::abs(offset - m_anchorOffset) >= 8)
+            updateFixedColumns(*m_anchor, *b, offset - m_anchorOffset, colTop, h - m_bottom);
+    }
     const auto updateAnchor = [&](bool force) {
         if (force || promoteAnchor || !m_anchor || std::abs(offset - m_anchorOffset) >= stride) {
             m_anchor = m_prev;
@@ -1420,7 +1605,7 @@ ScrollStitcher::Step ScrollStitcher::add(const QImage& given, std::optional<int>
     // page scrolls would be), or from where the canvas ends when the step
     // was longer than that leaves.
     const int canvasEnd = m_farOffset + h - m_bottom;
-    const int pairTop = m.bandsMeasured && m.top <= h / 3 ? m.top : 0;
+    const int pairTop = m.bandsMeasured && m.top <= h * 2 / 5 ? m.top : 0;
     const int protectTop = std::max({m_top, pairTop, h / 4});
     const int from = std::clamp(canvasEnd - offset, m_top, protectTop);
     const bool ok = write(m_prev->image, offset, from, h - m_bottom);
@@ -1454,6 +1639,225 @@ const uint32_t* ScrollStitcher::resultRow(int y) const
     return canvasRow(m_nearOffset + y);
 }
 
+void ScrollStitcher::updateFixedColumns(const Analysis& a, const Analysis& b, int dy, int zoneFrom, int zoneTo)
+{
+    const int W = b.width;
+    const int yStart = std::max(zoneFrom, zoneFrom - dy);
+    const int yEnd = std::min(zoneTo, zoneTo - dy);
+    if (W <= 0 || yEnd - yStart < kMinOverlap)
+        return;
+
+    std::vector<int> diffZero(size_t(W), 0);
+    std::vector<int> diffMove(size_t(W), 0);
+    std::vector<int> changedZero(size_t(W), 0);
+    std::vector<int> changedMove(size_t(W), 0);
+    std::vector<int> minStaticY(size_t(W), yEnd);
+    std::vector<int> maxStaticY(size_t(W), yStart - 1);
+    for (int y = yStart; y < yEnd; ++y) {
+        const uint8_t* lb = b.lumRow(y);
+        const uint8_t* la0 = a.lumRow(y);
+        const uint8_t* la1 = a.lumRow(y + dy);
+        for (int x = 0; x < W; ++x) {
+            const int d0 = std::abs(int(lb[x]) - int(la0[x]));
+            const int d1 = std::abs(int(lb[x]) - int(la1[x]));
+            diffZero[size_t(x)] += d0;
+            diffMove[size_t(x)] += d1;
+            if (d0 >= 12)
+                ++changedZero[size_t(x)];
+            if (d1 >= 12) {
+                ++changedMove[size_t(x)];
+                if (d0 <= 4) {
+                    if (y < minStaticY[size_t(x)])
+                        minStaticY[size_t(x)] = y;
+                    if (y > maxStaticY[size_t(x)])
+                        maxStaticY[size_t(x)] = y;
+                }
+            }
+        }
+    }
+
+    const int rows = yEnd - yStart;
+    const auto isMoving = [&](int x) {
+        return changedZero[size_t(x)] >= 6
+            && changedZero[size_t(x)] >= changedMove[size_t(x)] * 2 + 4
+            && diffZero[size_t(x)] > diffMove[size_t(x)] * 2 + 120;
+    };
+    // A true fixed sidebar/header stays stationary along the entire scroll
+    // zone (very few pixels change at dy=0), unlike a scrolling column that
+    // merely happens to have a floating button or overlay on part of it.
+    const auto isStatic = [&](int x) {
+        return changedZero[size_t(x)] <= std::max(3, rows / 50)
+            && diffZero[size_t(x)] <= rows * 2
+            && changedMove[size_t(x)] >= 6
+            && changedMove[size_t(x)] >= changedZero[size_t(x)] * 3 + 4
+            && diffMove[size_t(x)] > diffZero[size_t(x)] * 3 + 120;
+    };
+
+    int firstMovingL = W;
+    int staticColsL = 0;
+    int lastStaticL = -1;
+    int bandMinYL = yEnd;
+    int bandMaxYL = yStart - 1;
+    for (int x = 0; x < W; ++x) {
+        if (isMoving(x)) {
+            firstMovingL = x;
+            break;
+        }
+        if (isStatic(x)) {
+            ++staticColsL;
+            lastStaticL = x;
+            bandMinYL = std::min(bandMinYL, minStaticY[size_t(x)]);
+            bandMaxYL = std::max(bandMaxYL, maxStaticY[size_t(x)]);
+        }
+    }
+    m_fixedLeftCap = m_fixedLeftCap < 0 ? firstMovingL : std::min(m_fixedLeftCap, firstMovingL);
+    m_fixedLeftPx = std::min(m_fixedLeftPx, m_fixedLeftCap);
+    // Require static content across at least a third of the scroll axis so a
+    // small corner floating button (e.g. "back to top") is not treated as a bar.
+    if (staticColsL >= 4 && firstMovingL < W && (bandMaxYL - bandMinYL) * 3 >= rows) {
+        const int cand = std::min(m_fixedLeftCap, lastStaticL + 3);
+        if (cand > m_fixedLeftPx)
+            m_fixedLeftPx = cand;
+        m_fixedLeftTravel += std::abs(dy);
+    }
+
+    int firstMovingR = W; // distance from W - 1 leftward
+    int staticColsR = 0;
+    int lastStaticR = -1;
+    int bandMinYR = yEnd;
+    int bandMaxYR = yStart - 1;
+    for (int d = 0; d < W; ++d) {
+        const int x = W - 1 - d;
+        if (isMoving(x)) {
+            firstMovingR = d;
+            break;
+        }
+        if (isStatic(x)) {
+            ++staticColsR;
+            lastStaticR = d;
+            bandMinYR = std::min(bandMinYR, minStaticY[size_t(x)]);
+            bandMaxYR = std::max(bandMaxYR, maxStaticY[size_t(x)]);
+        }
+    }
+    m_fixedRightCap = m_fixedRightCap < 0 ? firstMovingR : std::min(m_fixedRightCap, firstMovingR);
+    m_fixedRightPx = std::min(m_fixedRightPx, m_fixedRightCap);
+    if (staticColsR >= 4 && firstMovingR < W && (bandMaxYR - bandMinYR) * 3 >= rows) {
+        const int cand = std::min(m_fixedRightCap, lastStaticR + 3);
+        if (cand > m_fixedRightPx)
+            m_fixedRightPx = cand;
+        m_fixedRightTravel += std::abs(dy);
+        // Check whether the ignored strip at [W, m_size.width()) ever moved
+        // (e.g. a moving overlay scrollbar vs a fixed bottom status bar).
+        if (W < b.w && !m_fixedRightIgnoredMoved) {
+            for (int y = yStart; y < yEnd && !m_fixedRightIgnoredMoved; y += 4) {
+                const auto* rb = reinterpret_cast<const uint32_t*>(b.image.constScanLine(y));
+                const auto* ra = reinterpret_cast<const uint32_t*>(a.image.constScanLine(y));
+                for (int x = W; x < b.w; ++x) {
+                    if (std::abs(luma(rb[x]) - luma(ra[x])) >= 12) {
+                        m_fixedRightIgnoredMoved = true;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
+int ScrollStitcher::activeFixedLeft() const
+{
+    if (!m_nearAnalysis || height() <= m_size.height() || m_fixedLeftPx <= 0 || m_fixedLeftTravel < 24)
+        return 0;
+    const int limit = m_nearAnalysis->width * 4 / 5;
+    return m_fixedLeftPx <= limit ? m_fixedLeftPx : 0;
+}
+
+int ScrollStitcher::activeFixedRight() const
+{
+    if (!m_nearAnalysis || height() <= m_size.height() || m_fixedRightPx <= 0 || m_fixedRightTravel < 24)
+        return 0;
+    const int limit = m_nearAnalysis->width * 4 / 5;
+    if (m_fixedRightPx > limit)
+        return 0;
+    return m_fixedRightPx + (!m_fixedRightIgnoredMoved ? (m_size.width() - m_nearAnalysis->width) : 0);
+}
+
+std::vector<uint32_t> ScrollStitcher::fixedColumnBackground(int leftFix, int rightFix) const
+{
+    const int w = m_size.width();
+    const int h = m_size.height();
+    std::vector<uint32_t> bg(size_t(w), 0);
+    if (!m_nearAnalysis || (leftFix <= 0 && rightFix <= 0))
+        return bg;
+    const int rightStart = rightFix > 0
+        ? (!m_fixedRightIgnoredMoved ? w - rightFix : m_nearAnalysis->width - rightFix)
+        : w;
+    const int rightEnd = rightFix > 0
+        ? (!m_fixedRightIgnoredMoved ? w : m_nearAnalysis->width)
+        : w;
+    // 4-bit-per-channel RGB histogram per fixed column picks the true dominant
+    // background pixel (never synthesizing blended hues) while preserving
+    // continuous divider lines along that column.
+    std::array<uint16_t, 4096> counts {};
+    std::array<uint32_t, 4096> sample {};
+    const auto computeCol = [&](int x) {
+        counts.fill(0);
+        uint16_t bestCount = 0;
+        uint32_t bestColor = 0;
+        const int step = h > 512 ? 2 : 1;
+        for (int y = 0; y < h; y += step) {
+            const uint32_t p = reinterpret_cast<const uint32_t*>(m_nearAnalysis->image.constScanLine(y))[x];
+            const uint32_t bin = (((p >> 20) & 0xF) << 8) | (((p >> 12) & 0xF) << 4) | ((p >> 4) & 0xF);
+            if (counts[bin] == 0)
+                sample[bin] = p;
+            if (++counts[bin] > bestCount) {
+                bestCount = counts[bin];
+                bestColor = sample[bin];
+            }
+        }
+        bg[size_t(x)] = bestColor;
+    };
+    for (int x = 0; x < leftFix; ++x)
+        computeCol(x);
+    for (int x = std::max(leftFix, rightStart); x < rightEnd; ++x)
+        computeCol(x);
+    return bg;
+}
+
+void ScrollStitcher::copyResultRow(int y, uint32_t* dst, int leftFix, int rightFix, const std::vector<uint32_t>& bg) const
+{
+    const int w = m_size.width();
+    const size_t bytes = size_t(w) * sizeof(uint32_t);
+    if (const uint32_t* src = resultRow(y))
+        std::memcpy(dst, src, bytes);
+    else
+        std::memset(dst, 0, bytes);
+    if (leftFix <= 0 && rightFix <= 0)
+        return;
+    const int h = m_size.height();
+    const bool keepCovered = m_nearOffset == 0 && y < m_coveredTop && y < m_firstTop.height();
+    const uint32_t* nearRow = (!keepCovered && y >= 0 && y < h && m_nearAnalysis)
+        ? reinterpret_cast<const uint32_t*>(m_nearAnalysis->image.constScanLine(y))
+        : nullptr;
+    if (leftFix > 0 && !keepCovered) {
+        if (nearRow)
+            std::memcpy(dst, nearRow, size_t(leftFix) * sizeof(uint32_t));
+        else
+            std::memcpy(dst, bg.data(), size_t(leftFix) * sizeof(uint32_t));
+    }
+    if (rightFix > 0 && !keepCovered) {
+        const int rightStart = !m_fixedRightIgnoredMoved ? w - rightFix : m_nearAnalysis->width - rightFix;
+        const int rightEnd = !m_fixedRightIgnoredMoved ? w : m_nearAnalysis->width;
+        const int x0 = std::max(leftFix, rightStart);
+        if (x0 < rightEnd) {
+            const size_t n = size_t(rightEnd - x0) * sizeof(uint32_t);
+            if (nearRow)
+                std::memcpy(dst + x0, nearRow + x0, n);
+            else
+                std::memcpy(dst + x0, bg.data() + x0, n);
+        }
+    }
+}
+
 QImage ScrollStitcher::result() const
 {
     const QSize size(m_size.width(), height());
@@ -1466,9 +1870,20 @@ QImage ScrollStitcher::result() const
         out = QImage(outputSize, QImage::Format_RGB32);
     if (out.isNull())
         return {};
+    const int leftFix = activeFixedLeft();
+    const int rightFix = activeFixedRight();
+    const std::vector<uint32_t> bg = fixedColumnBackground(leftFix, rightFix);
     if (m_options.horizontal) {
-        transposeInto(out, [this](int y) { return resultRow(y); });
-    } else {
+        if (leftFix == 0 && rightFix == 0) {
+            transposeInto(out, [this](int y) { return resultRow(y); });
+        } else {
+            std::vector<uint32_t> buf(size_t(size.width()));
+            transposeInto(out, [&](int y) {
+                copyResultRow(y, buf.data(), leftFix, rightFix, bg);
+                return buf.data();
+            });
+        }
+    } else if (leftFix == 0 && rightFix == 0) {
         const size_t bytes = size_t(out.bytesPerLine());
         for (int y = 0; y < size.height(); ++y) {
             if (const uint32_t* src = resultRow(y))
@@ -1476,6 +1891,9 @@ QImage ScrollStitcher::result() const
             else
                 std::memset(out.scanLine(y), 0, bytes);
         }
+    } else {
+        for (int y = 0; y < size.height(); ++y)
+            copyResultRow(y, reinterpret_cast<uint32_t*>(out.scanLine(y)), leftFix, rightFix, bg);
     }
     return out;
 }
@@ -1538,17 +1956,12 @@ QImage ScrollStitcher::strip(QSize box) const
     QImage part(m_size.width(), rows, QImage::Format_RGB32);
     if (part.isNull())
         return {};
-    const size_t bytes = size_t(m_size.width()) * sizeof(uint32_t);
-    const int first = m_nearOffset + (m_previewTop ? 0 : total - rows);
-    const int canvasRows = m_farOffset + m_farFrom;
-    for (int i = 0; i < rows; ++i) {
-        const int y = first + i;
-        const uint32_t* src = y < canvasRows ? row(y) : reinterpret_cast<const uint32_t*>(m_far.constScanLine(y - m_farOffset));
-        if (src)
-            std::memcpy(part.scanLine(i), src, bytes);
-        else
-            std::memset(part.scanLine(i), 0, bytes);
-    }
+    const int first = m_previewTop ? 0 : total - rows;
+    const int leftFix = activeFixedLeft();
+    const int rightFix = activeFixedRight();
+    const std::vector<uint32_t> bg = fixedColumnBackground(leftFix, rightFix);
+    for (int i = 0; i < rows; ++i)
+        copyResultRow(first + i, reinterpret_cast<uint32_t*>(part.scanLine(i)), leftFix, rightFix, bg);
     const int w = std::max(1, int(m_size.width() * scale + 0.5));
     const int scaledRows = std::max(1, int(rows * scale + 0.5));
     const int hh = std::min(box.height(), scaledRows);

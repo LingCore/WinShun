@@ -1749,6 +1749,354 @@ private slots:
         QVERIFY2(fellBackToInteger, "engine must fall back to integer wheel notches when fractional deltas do not scroll");
         QCOMPARE(legacy.phase(), ScrollAutoEngine::Phase::Streaming);
     }
+
+    // Reproduces a horizontal long screenshot of a wide table under a tall
+    // non-scrolling page header + tab bar (>50% of viewport height), with
+    // continuous horizontal borders and a single sparse data row.
+    // Verifies: (1) exact dx at every small/medium step (no duplicated or
+    // clipped letters in the table), (2) the fixed top header appears cleanly
+    // once at the left and never smears/repeats across the rest of the width.
+    void horizontalTableUnderTallFixedHeader()
+    {
+        constexpr int frameW = 880;
+        constexpr int frameH = 260;
+        constexpr int fixedH = 148; // 57% of viewport height (> 50%)
+        constexpr int tableW = 2400;
+        constexpr int ignoreBottom = 16;
+
+        // Build the static top header (880 x 148): logo, KPIs, title, tab bar, dividers.
+        QImage header(frameW, fixedH, QImage::Format_RGB32);
+        fill(header, 0, fixedH, kPaper);
+        fill(header, 38, 1, qRgb(225, 228, 232)); // top divider
+        fill(header, 136, 1, qRgb(215, 218, 222)); // tab bar bottom divider
+        // Logo + top nav
+        for (int y = 8; y < 28; ++y)
+            for (int x = 16; x < 72; ++x)
+                header.setPixel(x, y, qRgb(20, 95, 165));
+        text(header, 12, 560, 860, 1001);
+        // KPI row + "Reports" + tab bar spanning across h/4 (= 220)
+        text(header, 48, 140, 840, 1002);
+        text(header, 88, 16, 160, 1003);
+        text(header, 114, 16, 620, 1004); // tabs right across x = 220 (h/4)
+        for (int x = 150; x < 215; ++x)
+            header.setPixel(x, 134, qRgb(32, 64, 128)); // active tab underline
+
+        // Build the wide scrolling table (2400 x 112): sparse headers,
+        // repeating empty filter boxes, and one shaded data row with continuous text.
+        const int tableH = frameH - fixedH; // 112
+        QImage table(tableW, tableH, QImage::Format_RGB32);
+        fill(table, 0, tableH, qRgb(249, 250, 252));
+        fill(table, 0, 1, qRgb(220, 224, 230)); // continuous horizontal table top border
+        fill(table, 40, 1, qRgb(226, 230, 236)); // continuous header bottom border
+        fill(table, 76, 1, qRgb(216, 222, 230)); // continuous data row top border
+        fill(table, 77, 26, qRgb(210, 218, 232)); // shaded data row background
+        fill(table, 103, 1, qRgb(200, 208, 220)); // continuous data row bottom border
+        for (int col = 0; col < 12; ++col) {
+            const int x0 = 16 + col * 196;
+            // Column title (short, mostly whitespace)
+            text(table, 12, x0 + 6, x0 + 82, uint32_t(2000 + col));
+            // Repeating identical filter icon at right of column header
+            for (int y = 14; y < 26; ++y)
+                for (int x = x0 + 168; x < x0 + 180; ++x)
+                    table.setPixel(x, y, ((x + y) % 3 == 0) ? qRgb(110, 118, 128) : qRgb(249, 250, 252));
+            // Vertical column separator
+            for (int y = 8; y < 34; ++y)
+                table.setPixel(x0 + 190, y, qRgb(210, 214, 220));
+            // Identical empty filter input box (long horizontal borders!)
+            for (int x = x0 + 4; x < x0 + 178; ++x) {
+                table.setPixel(x, 48, qRgb(205, 210, 218));
+                table.setPixel(x, 68, qRgb(205, 210, 218));
+                for (int y = 49; y < 68; ++y)
+                    table.setPixel(x, y, kPaper);
+            }
+            for (int y = 48; y <= 68; ++y) {
+                table.setPixel(x0 + 4, y, qRgb(205, 210, 218));
+                table.setPixel(x0 + 177, y, qRgb(205, 210, 218));
+            }
+            // Data row text spanning the column
+            text(table, 84, x0 + 6, x0 + 184, uint32_t(3000 + col));
+        }
+
+        const auto frameAt = [&](int scrollX) {
+            QImage f(frameW, frameH, QImage::Format_RGB32);
+            for (int y = 0; y < fixedH; ++y)
+                std::memcpy(f.scanLine(y), header.constScanLine(y), size_t(frameW) * 4);
+            for (int y = 0; y < tableH; ++y)
+                std::memcpy(f.scanLine(fixedH + y),
+                    reinterpret_cast<const QRgb*>(table.constScanLine(y)) + scrollX, size_t(frameW) * 4);
+            return f;
+        };
+
+        ScrollStitcher stitcher(QSize(frameW, frameH), {}, {ignoreBottom, true});
+        QCOMPARE(stitcher.add(frameAt(0)).state, ScrollStitcher::State::Appended);
+
+        // Varied small & medium horizontal scroll steps (typical manual / smooth scroll).
+        const std::vector<int> deltas {14, 18, 11, 24, 16, 9, 28, 15, 22, 13, 35, 19, 12, 42, 26,
+            17, 31, 14, 25, 48, 20, 15, 38, 29, 16, 44, 23, 18, 52, 34, 21, 60, 45, 32, 28, 70,
+            55, 40, 64, 48, 52, 60, 58, 62, 54, 46, 42, 30};
+        int pos = 0;
+        for (int dx : deltas) {
+            const int next = std::min(tableW - frameW, pos + dx);
+            const int stepDx = next - pos;
+            if (stepDx <= 0)
+                break;
+            pos = next;
+            const auto step = stitcher.add(frameAt(pos));
+            QVERIFY2(step.state == ScrollStitcher::State::Appended && step.dy == stepDx,
+                qPrintable(u"at pos %1 expected Appended dy %2, got %3 dy %4"_s
+                               .arg(pos).arg(stepDx).arg(stateName(step.state)).arg(step.dy)));
+        }
+
+        const QImage result = stitcher.result();
+        QCOMPARE(result.size(), QSize(pos + frameW, frameH));
+        // 1. The scrolling table must match ground truth pixel-for-pixel.
+        QPoint at;
+        const int tableDiff = difference(result.copy(0, fixedH, result.width(), tableH),
+            table.copy(0, 0, result.width(), tableH), QRect(), &at);
+        QVERIFY2(tableDiff <= 1, qPrintable(u"table mismatch %1 at %2,%3"_s.arg(tableDiff).arg(at.x()).arg(at.y())));
+        // 2. The fixed header in the first viewport must stay completely intact (no smearing).
+        const int headDiff = difference(result.copy(0, 0, frameW, fixedH), header, QRect(), &at);
+        QVERIFY2(headDiff <= 1, qPrintable(u"header smeared (%1) at %2,%3"_s.arg(headDiff).arg(at.x()).arg(at.y())));
+        // 3. Past the first viewport, the fixed header area must NOT stamp repeated tab text.
+        for (int y = 0; y < fixedH; ++y) {
+            const auto* row = reinterpret_cast<const QRgb*>(result.constScanLine(y));
+            const QRgb expectedBg = row[frameW];
+            for (int x = frameW + 1; x < result.width(); ++x) {
+                QVERIFY2(row[x] == expectedBg,
+                    qPrintable(u"fixed header repeated/smeared at %1,%2"_s.arg(x).arg(y)));
+            }
+        }
+        // 4. Live preview of the trailing end must also show the clean header (not smeared text).
+        const QImage prev = stitcher.preview(QSize(400, frameH));
+        QCOMPARE(prev.height(), frameH);
+        for (int y = 0; y < fixedH; ++y) {
+            const auto* row = reinterpret_cast<const QRgb*>(prev.constScanLine(y));
+            for (int x = 1; x < prev.width(); ++x) {
+                QVERIFY2(std::abs(qGray(row[x]) - qGray(row[0])) <= 2,
+                    qPrintable(u"preview fixed header smeared at %1,%2"_s.arg(x).arg(y)));
+            }
+        }
+    }
+
+    // Fixed sidebars in vertical long screenshots (left or right, including
+    // >50% split panes) must appear once intact instead of smearing every step,
+    // while a blank margin that later receives wide content must never be masked.
+    void verticalSideBarNotSmearedAndBlankMarginPreserved()
+    {
+        const Page& p = page();
+        // 1. Fixed left sidebar (160 px wide) with text + vertical divider.
+        QImage bar(160, kFrame, QImage::Format_RGB32);
+        fill(bar, 0, kFrame, qRgb(243, 243, 243));
+        for (int y = 0; y < kFrame; ++y)
+            bar.setPixel(159, y, qRgb(215, 215, 215));
+        for (int y = 30; y < kFrame - 30; y += 26)
+            text(bar, y, 14, 144, uint32_t(500 + y));
+
+        const auto frameWithBar = [&](int s) {
+            QImage f = p.frame(s);
+            for (int y = 0; y < kFrame; ++y)
+                std::memcpy(f.scanLine(y), bar.constScanLine(y), 160 * 4);
+            return f;
+        };
+
+        ScrollStitcher stitcher(QSize(kWidth, kFrame), {}, {kIgnoreRight});
+        stitcher.add(frameWithBar(0));
+        int pos = 0;
+        for (int dy : {28, 34, 42, 60, 85, 110, 95, 120, 140}) {
+            pos += dy;
+            const auto step = stitcher.add(frameWithBar(pos));
+            QCOMPARE(step.state, ScrollStitcher::State::Appended);
+            QCOMPARE(step.dy, dy);
+        }
+        const QImage res = stitcher.result();
+        QCOMPARE(res.height(), pos + kFrame);
+        // First viewport of sidebar must remain completely intact (no chopped text at y = h/4).
+        QPoint at;
+        const int barDiff = difference(res.copy(0, 0, 160, kFrame), bar, QRect(), &at);
+        QVERIFY2(barDiff <= 1, qPrintable(u"vertical sidebar smeared (%1) at %2,%3"_s.arg(barDiff).arg(at.x()).arg(at.y())));
+        // Below the first viewport, sidebar columns must be clean uniform background (no repeats).
+        for (int y = kFrame; y < res.height(); ++y) {
+            const auto* row = reinterpret_cast<const QRgb*>(res.constScanLine(y));
+            const auto* ref = reinterpret_cast<const QRgb*>(res.constScanLine(kFrame));
+            for (int x = 0; x < 160; ++x) {
+                QVERIFY2(row[x] == ref[x],
+                    qPrintable(u"vertical sidebar repeated at %1,%2"_s.arg(x).arg(y)));
+            }
+        }
+
+        // 2. Fixed right sidebar (150 px wide, including the ignored strip when stationary).
+        QImage rbar(150, kFrame, QImage::Format_RGB32);
+        fill(rbar, 0, kFrame, qRgb(245, 245, 245));
+        for (int y = 0; y < kFrame; ++y)
+            rbar.setPixel(0, y, qRgb(215, 215, 215));
+        for (int y = 30; y < kFrame - 30; y += 26)
+            text(rbar, y, 12, 138, uint32_t(600 + y));
+        const auto frameWithRightBar = [&](int s) {
+            QImage f = p.frame(s);
+            for (int y = 0; y < kFrame; ++y)
+                std::memcpy(reinterpret_cast<QRgb*>(f.scanLine(y)) + (kWidth - 150),
+                    rbar.constScanLine(y), 150 * 4);
+            return f;
+        };
+        ScrollStitcher rightStitch(QSize(kWidth, kFrame), {}, {kIgnoreRight});
+        rightStitch.add(frameWithRightBar(0));
+        int rpos = 0;
+        for (int dy : {40, 65, 90, 110, 120}) {
+            rpos += dy;
+            const auto step = rightStitch.add(frameWithRightBar(rpos));
+            QCOMPARE(step.state, ScrollStitcher::State::Appended);
+            QCOMPARE(step.dy, dy);
+        }
+        const QImage rres = rightStitch.result();
+        const int rbarDiff = difference(rres.copy(kWidth - 150, 0, 150, kFrame), rbar, QRect(), &at);
+        QVERIFY2(rbarDiff <= 1, qPrintable(u"right sidebar smeared (%1) at %2,%3"_s.arg(rbarDiff).arg(at.x()).arg(at.y())));
+        for (int y = kFrame; y < rres.height(); ++y) {
+            const auto* row = reinterpret_cast<const QRgb*>(rres.constScanLine(y));
+            const auto* ref = reinterpret_cast<const QRgb*>(rres.constScanLine(kFrame));
+            for (int x = kWidth - 150; x < kWidth; ++x) {
+                QVERIFY2(row[x] == ref[x],
+                    qPrintable(u"right sidebar repeated at %1,%2"_s.arg(x).arg(y)));
+            }
+        }
+
+        // 3. Blank right margin for the first 800 px, then a wide image scrolls into it.
+        QImage doc(kWidth, 1800, QImage::Format_RGB32);
+        fill(doc, 0, doc.height(), kPaper);
+        for (int y = 16, i = 0; y < doc.height() - 24; y += 22, ++i)
+            text(doc, y, 24, 340, uint32_t(6000 + i));
+        picture(doc, QRect(380, 900, 220, 180), 999);
+        ScrollStitcher marginTest(QSize(kWidth, kFrame), {}, {kIgnoreRight});
+        marginTest.add(doc.copy(0, 0, kWidth, kFrame));
+        for (int s : {100, 220, 350, 500, 660, 820, 980, 1140}) {
+            const auto step = marginTest.add(doc.copy(0, s, kWidth, kFrame));
+            QCOMPARE(step.state, ScrollStitcher::State::Appended);
+        }
+        const QImage mRes = marginTest.result();
+        const int mDiff = difference(mRes, doc.copy(0, 0, kWidth, mRes.height()), QRect(), &at);
+        QVERIFY2(mDiff <= 1, qPrintable(u"wide content in previously blank margin lost (%1) at %2,%3"_s.arg(mDiff).arg(at.x()).arg(at.y())));
+    }
+
+    // Continuous vertical column dividers (table/IDE/card borders) must not
+    // inflate wrong shift scores (e.g. m_velocity) or mask a Lost jump.
+    void verticalBordersAndSparseTextExactShift()
+    {
+        constexpr int w = 800;
+        constexpr int h = 500;
+        QImage doc(w, 2600, QImage::Format_RGB32);
+        fill(doc, 0, doc.height(), kPaper);
+        // 8 continuous vertical column dividers across the entire document height.
+        for (int x : {60, 150, 240, 330, 420, 510, 600, 690}) {
+            for (int y = 0; y < doc.height(); ++y) {
+                doc.setPixel(x, y, qRgb(180, 185, 195));
+                doc.setPixel(x + 1, y, qRgb(215, 220, 228));
+            }
+        }
+        // Sparse short text in only two columns every 48 px.
+        for (int y = 20, i = 0; y < doc.height() - 30; y += 48, ++i) {
+            text(doc, y, 72, 138, uint32_t(7100 + i));
+            text(doc, y, 252, 318, uint32_t(7500 + i));
+        }
+
+        ScrollStitcher stitcher(QSize(w, h), {}, {24});
+        QCOMPARE(stitcher.add(doc.copy(0, 0, w, h)).state, ScrollStitcher::State::Appended);
+        int pos = 0;
+        // Repeated velocity 60 followed by abrupt changes (13, 19, 11, 27, ...)
+        for (int dy : {60, 60, 60, 13, 19, 11, 27, 14, 72, 16, 23, 15, 84, 18}) {
+            pos += dy;
+            const auto step = stitcher.add(doc.copy(0, pos, w, h));
+            QVERIFY2(step.state == ScrollStitcher::State::Appended && step.dy == dy,
+                qPrintable(u"at pos %1 expected dy %2, got %3 dy %4"_s
+                               .arg(pos).arg(dy).arg(stateName(step.state)).arg(step.dy)));
+        }
+        QPoint at;
+        const int diff = difference(stitcher.result(), doc.copy(0, 0, w, pos + h), QRect(), &at);
+        QVERIFY2(diff <= 1, qPrintable(u"vertical border page mismatch %1 at %2,%3"_s.arg(diff).arg(at.x()).arg(at.y())));
+
+        // Jumping past overlap must report Lost despite all 8 identical vertical borders.
+        const auto lostStep = stitcher.add(doc.copy(0, pos + h + 200, w, h));
+        QVERIFY2(lostStep.state == ScrollStitcher::State::Lost,
+            qPrintable(u"expected Lost, got %1 dy %2 score %3 votes %4"_s
+                           .arg(stateName(lostStep.state)).arg(lostStep.dy).arg(lostStep.score).arg(lostStep.votes)));
+    }
+
+    // A blinking cursor or hover highlight inside a sticky header/footer must
+    // not shrink m_top/m_bottom and stamp duplicate bars into the canvas; and a
+    // taller late-appearing sticky bar (~36% of frame) must still be recognized.
+    void stickyBarsSurviveBlinkingCursorAndTallerLatePin()
+    {
+        Page p;
+        p.withButton = false;
+        const auto frameWithBlink = [&](int s, bool blinkOn) {
+            QImage f = p.frame(s);
+            if (blinkOn) {
+                // Blinking caret in 1 segment of the sticky header and sticky footer.
+                for (int y = 20; y < 36; ++y) {
+                    f.setPixel(260, y, qRgb(255, 255, 255));
+                    f.setPixel(261, y, qRgb(255, 255, 255));
+                }
+                for (int y = kFrame - kFooter + 12; y < kFrame - kFooter + 28; ++y) {
+                    f.setPixel(180, y, qRgb(10, 10, 10));
+                    f.setPixel(181, y, qRgb(10, 10, 10));
+                }
+            }
+            return f;
+        };
+
+        ScrollStitcher stitcher(QSize(kWidth, kFrame), {}, {kIgnoreRight});
+        stitcher.add(frameWithBlink(0, false));
+        int pos = 0;
+        for (int i = 0; i < 10; ++i) {
+            pos += 160;
+            const auto step = stitcher.add(frameWithBlink(pos, i % 2 == 1));
+            QCOMPARE(step.state, ScrollStitcher::State::Appended);
+            QCOMPARE(step.dy, 160);
+        }
+        QCOMPARE(stitcher.fixedTop(), kHeader);
+        QCOMPARE(stitcher.fixedBottom(), kFooter);
+        const QImage res = stitcher.result();
+        // No blue sticky header pixels (r=32, g=64, b=128) anywhere in the stitched body!
+        for (int y = kHeader; y < res.height() - kFooter; ++y) {
+            const QRgb px = res.pixel(8, y);
+            QVERIFY2(qRed(px) > 200 && qGreen(px) > 200,
+                qPrintable(u"sticky header leaked into body at y=%1"_s.arg(y)));
+        }
+
+        // Taller late-appearing sticky header (172 px on 480 px frame = 35.8% > h/3).
+        QImage doc(kWidth, 2400, QImage::Format_RGB32);
+        fill(doc, 0, doc.height(), kPaper);
+        for (int y = 12, i = 0; y < doc.height() - 24; y += 22, ++i)
+            text(doc, y, 24, kWidth - 48, uint32_t(35000 + i));
+        constexpr int kTallBar = 172;
+        QImage tallBar(kWidth, kTallBar, QImage::Format_RGB32);
+        fill(tallBar, 0, kTallBar, qRgb(36, 70, 124));
+        text(tallBar, 40, 24, kWidth - 48, 4343);
+        text(tallBar, 120, 24, kWidth - 48, 4444);
+
+        const auto tallFrame = [&](int s, bool pinned) {
+            QImage f = doc.copy(0, s, kWidth, kFrame);
+            if (pinned) {
+                for (int y = 0; y < kTallBar; ++y)
+                    std::memcpy(f.scanLine(y), tallBar.constScanLine(y), size_t(kWidth) * 4);
+            }
+            return f;
+        };
+        ScrollStitcher tallStitch(QSize(kWidth, kFrame), {}, {kIgnoreRight});
+        tallStitch.add(tallFrame(0, false));
+        int tp = 0;
+        for (int i = 0; i < 10; ++i) {
+            tp += 100;
+            const auto step = tallStitch.add(tallFrame(tp, i >= 1));
+            QCOMPARE(step.state, ScrollStitcher::State::Appended);
+            QCOMPARE(step.dy, 100);
+        }
+        QCOMPARE(tallStitch.fixedTop(), kTallBar);
+        const QImage tallRes = tallStitch.result();
+        for (int y = kTallBar + 20; y < tallRes.height() - 20; ++y) {
+            const QRgb px = tallRes.pixel(8, y);
+            QVERIFY2(qRed(px) > 200 && qGreen(px) > 200,
+                qPrintable(u"tall late sticky bar leaked onto canvas row %1"_s.arg(y)));
+        }
+    }
 };
 
 QTEST_APPLESS_MAIN(TestStitch)
