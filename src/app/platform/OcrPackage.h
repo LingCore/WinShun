@@ -3,6 +3,7 @@
 #include "Download.h"
 #include "FormulaModel.h"
 
+#include <QJsonObject>
 #include <QObject>
 #include <QFileSystemWatcher>
 #include <QString>
@@ -70,6 +71,9 @@ struct Language {
 };
 QList<Language> languages();
 QString fileName(const Model& model); // the last part of its address
+// Privacy-safe OCR component and active recognition model state for
+// WinShun-diagnostics.zip (no custom filenames or user paths).
+QJsonObject diagnosticStatus(const QString& programFolder);
 }
 
 // The larger reading model in the settings: fetched, installed and removed.

@@ -1335,19 +1335,22 @@ void PinWindow::setTranslating(const QString& statusText, const QString& targetC
 }
 
 bool PinWindow::setTranslationPending(const QList<RedactLine>& originalLines, const QList<TextBlock>& blocks,
-    const QString& targetCode, const QString& statusText, int revision)
+    const QString& targetCode, const QString& statusText, int revision, const QString& modelKey)
 {
     if (!m_hwnd || m_form != PinForm::Full || m_image.isNull() || revision != m_revision)
         return false;
     m_translateActive = true;
     m_translateTarget = targetCode;
+    m_translateModelKey = modelKey;
     m_translateBlocks = blocks;
     // Cache OCR lines on the original side so flipping to Original never re-runs PaddleOCR.
     if (m_translationShown && !m_other.isNull()) {
         m_otherLines = originalLines;
+        m_otherReadModelKey = modelKey;
         m_otherReadState = ReadState::Ready;
     } else {
         m_lines = originalLines;
+        m_readModelKey = modelKey;
         m_readState = ReadState::Ready;
     }
     const QImage base = readableOriginal();
@@ -1379,6 +1382,7 @@ bool PinWindow::setTranslationLayout(const TranslatedLayout& layout, const QStri
         if (m_translationShown) {
             std::swap(m_image, m_other);
             std::swap(m_lines, m_otherLines);
+            std::swap(m_readModelKey, m_otherReadModelKey);
             std::swap(m_readState, m_otherReadState);
         }
         m_other = {};
@@ -1386,6 +1390,7 @@ bool PinWindow::setTranslationLayout(const TranslatedLayout& layout, const QStri
     const bool enteringTranslation = m_translateLayout.isEmpty() || !m_translationShown;
     if (enteringTranslation && m_otherReadState == ReadState::Unread && m_readState == ReadState::Ready) {
         m_otherLines = std::move(m_lines);
+        m_otherReadModelKey = std::move(m_readModelKey);
         m_otherReadState = m_readState;
     }
 
@@ -1466,6 +1471,7 @@ void PinWindow::showOtherSide()
     if (!m_other.isNull())
         std::swap(m_image, m_other);
     std::swap(m_lines, m_otherLines);
+    std::swap(m_readModelKey, m_otherReadModelKey);
     std::swap(m_readState, m_otherReadState);
     m_translationShown = !m_translationShown;
     m_translateBarState.showingTranslation = m_translationShown;
@@ -1484,11 +1490,13 @@ void PinWindow::forgetOtherSide()
     m_other = {};
     m_bakedTranslation = {};
     m_otherLines.clear();
+    m_otherReadModelKey.clear();
     m_otherReadState = ReadState::Unread;
     m_translatedWords.clear();
     m_translationShown = false;
     m_translateActive = false;
     m_translateTarget.clear();
+    m_translateModelKey.clear();
     m_translateBlocks.clear();
     m_translateLayout = {};
     m_translateBarState = {};
@@ -1930,14 +1938,16 @@ void PinWindow::startReadLines(bool background)
     }
     const std::weak_ptr<bool> alive = m_alive;
     const std::shared_ptr<std::atomic<bool>> cancel = m_scanCancel;
+    const QString modelKey = m_host.ocrModelKey ? m_host.ocrModelKey() : QString();
     m_host.readLines(
         pinOnPage(m_image), dpr(),
-        [this, alive, cancel](QList<RedactLine> lines) {
+        [this, alive, cancel, modelKey](QList<RedactLine> lines) {
             const auto token = alive.lock();
             if (!token || !*token || cancel->load(std::memory_order_acquire) || m_scanCancel != cancel)
                 return;
             m_scanCancel.reset();
             m_lines = std::move(lines);
+            m_readModelKey = modelKey;
             m_readState = ReadState::Ready;
             const bool wasAuto = std::exchange(m_autoScan, false);
             if (std::exchange(m_copyAllWhenReady, false)) {

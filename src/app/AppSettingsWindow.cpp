@@ -1149,6 +1149,8 @@ void App::exportDiagnostics(std::function<void(const QString&)> done)
             context[u"preview"_s] = FilePreview::diagnosticStatus();
             // Disk usage by WinShun's own categories (bytes only, no paths or filenames).
             context[u"storage"_s] = diagnostics::storageSummary(appDir, dataFolder, indexFolder, portable, installKind);
+            // Installed OCR runtime and active recognition model (built-in id only, no custom paths).
+            context[u"ocr"_s] = ocr::diagnosticStatus(appDir);
             exported = diagnostics::exportArchive(*log, dataFolder, serviceFolder, std::move(context), updatesFolder);
         } catch (...) {
             qWarning("WinShun: diagnostics export threw an unexpected exception");

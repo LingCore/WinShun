@@ -426,6 +426,31 @@ QString fileName(const Model& model)
     return QString(model.url).replace(u'\\', u'/').section(u'/', -1);
 }
 
+QJsonObject diagnosticStatus(const QString& programFolder)
+{
+    const bool installed = !folder(programFolder).isEmpty();
+    QJsonObject out {{u"installed"_s, installed}};
+    if (!installed) {
+        out.insert(u"model"_s, u"none"_s);
+        return out;
+    }
+    if (const OwnModel own = ownModel(); !own.file.isEmpty()) {
+        const QList<Language> builtIn = languages();
+        const auto found = std::ranges::find_if(builtIn, [&](const Language& lang) {
+            return fileName(lang.model) == own.name;
+        });
+        if (found != builtIn.end()) {
+            out.insert(u"model"_s, u"language"_s);
+            out.insert(u"language"_s, found->id);
+        } else {
+            out.insert(u"model"_s, u"own"_s);
+        }
+        return out;
+    }
+    out.insert(u"model"_s, preciseModel().isEmpty() ? u"tiny"_s : u"precise"_s);
+    return out;
+}
+
 } // namespace ocr
 
 OcrModel::OcrModel(QObject* parent, download::Fetcher fetcher, ocr::Model spec, const QString& programFolder)

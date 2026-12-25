@@ -250,6 +250,7 @@ void TextRecognizer::work(const std::stop_token& stop)
         // Its own threads besides this one: up to 4, half the processors.
         const int threads = std::clamp(static_cast<int>(std::thread::hardware_concurrency()) / 2, 1, 4);
         std::unique_ptr<PaddleOcr> paddle;
+        QString loadedModelKey;
         OcrEngine engine {nullptr};
         bool none = false; // no recognizer, found in this batch
         for (;;) {
@@ -284,12 +285,21 @@ void TextRecognizer::work(const std::stop_token& stop)
             // Whatever is thrown in here (out of memory with a big picture)
             // ends this picture's reading, not the program.
             try {
-                if (m_paddle && !paddle) {
-                    QString error;
-                    paddle = PaddleOcr::load(folder, threads, &error);
+                if (m_paddle) {
+                    const QString wantedModel = ocr::activeModelKey();
+                    if (paddle && loadedModelKey != wantedModel) {
+                        paddle.reset();
+                        loadedModelKey.clear();
+                    }
                     if (!paddle) {
-                        qWarning().noquote() << "Text recognition: PP-OCRv6 did not load, Windows' instead:" << error;
-                        m_paddle = false;
+                        QString error;
+                        paddle = PaddleOcr::load(folder, threads, &error);
+                        if (paddle) {
+                            loadedModelKey = wantedModel;
+                        } else {
+                            qWarning().noquote() << "Text recognition: PP-OCRv6 did not load, Windows' instead:" << error;
+                            m_paddle = false;
+                        }
                     }
                 }
                 if (paddle) {

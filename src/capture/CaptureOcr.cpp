@@ -3,6 +3,7 @@
 #include "Geometry.h"
 #include "QrCode.h"
 #include "WebAddress.h"
+#include "platform/OcrFiles.h"
 #include "platform/PaddleOcr.h"
 
 #include <QCoreApplication>
@@ -445,6 +446,7 @@ void CaptureOcr::work(const std::stop_token& stop)
     // Its own threads besides this one, as the clipboard's: up to 4, half the processors.
     const int threads = std::clamp(static_cast<int>(std::thread::hardware_concurrency()) / 2, 1, 4);
     std::unique_ptr<PaddleOcr> reader;
+    QString loadedModelKey;
     for (;;) {
         Job job;
         std::optional<TextJob> textJob;
@@ -459,6 +461,7 @@ void CaptureOcr::work(const std::stop_token& stop)
             if (!woke) {
                 if (reader) {
                     reader.reset(); // 30 s without a picture: its memory goes
+                    loadedModelKey.clear();
                     QMetaObject::invokeMethod(this, [this] { emit modelUnloaded(); }, Qt::QueuedConnection);
                 }
                 continue;
@@ -498,9 +501,19 @@ void CaptureOcr::work(const std::stop_token& stop)
         clock.start();
         QString error;
         qint64 loadMs = 0;
+        const QString wantedModel = ocr::activeModelKey();
+        if (reader && loadedModelKey != wantedModel) {
+            reader.reset();
+            loadedModelKey.clear();
+        }
         if (!reader) {
             reader = PaddleOcr::load(folder, threads, &error);
             loadMs = clock.elapsed();
+            if (reader) {
+                loadedModelKey = wantedModel;
+                const QString kind = reader->own() ? u"own"_s : reader->precise() ? u"precise"_s : u"tiny"_s;
+                qInfo().noquote() << u"Screen capture: OCR reader loaded (%1) in %2 ms"_s.arg(kind).arg(loadMs);
+            }
         }
         // Given up while it was read: said in the log, its time and its picture's size.
         const auto givenUp = [&](QSize size) {

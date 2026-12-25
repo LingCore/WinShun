@@ -2116,34 +2116,37 @@ void CaptureApp::translatePin(capture::PinWindow* pin, bool own, const QString& 
     m_pinTranslateCancels[pin] = cancel;
 
     const QString normTarget = target.trimmed().toLower() == u"auto"_s ? QString() : target.trimmed().toLower();
+    const QString modelKey = ocr::activeModelKey();
 
-    // 1) Already scanned on this pin: reuse cached OCR blocks directly (0 ms OCR).
-    if (!pin->translateBlocks().isEmpty()) {
+    // 1) Already scanned on this pin with the current OCR model: reuse cached OCR blocks directly (0 ms OCR).
+    if (!pin->translateBlocks().isEmpty() && pin->translateModelKey() == modelKey) {
         const QList<capture::TextBlock> cached = pin->translateBlocks();
         pin->setTranslating(tr("正在翻译…"), normTarget);
         translatePinBlocks(pin, ticket, revision, image, cached, normTarget);
         return;
     }
 
-    // 2) Prescanned lines from Capture's smartPrescan or PinWindow's background auto-OCR (0 ms OCR!).
+    // 2) Prescanned lines from Capture's smartPrescan or PinWindow's background auto-OCR (0 ms OCR!),
+    //    provided they were read by the currently selected OCR model (#861).
     const std::optional<QList<capture::RedactLine>> knownLines = prescanned
         ? prescanned
-        : (pin->hasRecognizedLines() && !pin->translationShown() ? std::optional<QList<capture::RedactLine>>(pin->recognizedLines())
-                                                                  : std::nullopt);
+        : (pin->hasRecognizedLines() && !pin->translationShown() && pin->recognizedModelKey() == modelKey
+                  ? std::optional<QList<capture::RedactLine>>(pin->recognizedLines())
+                  : std::nullopt);
     if (knownLines) {
         const QList<capture::TextBlock> blocks = capture::ocrBlocks(*knownLines);
         if (blocks.isEmpty()) {
             pin->setTranslationError(tr("图片里没有找到文字"), tr("重试"), false, revision);
             return;
         }
-        pin->setTranslationPending(*knownLines, blocks, normTarget, tr("正在翻译…"), revision);
+        pin->setTranslationPending(*knownLines, blocks, normTarget, tr("正在翻译…"), revision, modelKey);
         translatePinBlocks(pin, ticket, revision, image, blocks, normTarget);
         return;
     }
 
     pin->setTranslating(tr("正在识别文字…"), normTarget);
     QPointer<CaptureApp> self(this);
-    captureOcr().scan(image, dpr, [self, pin, ticket, revision, image, normTarget](QList<capture::RedactLine> lines) {
+    captureOcr().scan(image, dpr, [self, pin, ticket, revision, image, normTarget, modelKey](QList<capture::RedactLine> lines) {
         if (!self)
             return;
         auto it = self->m_pinTranslateTickets.find(pin);
@@ -2156,7 +2159,7 @@ void CaptureApp::translatePin(capture::PinWindow* pin, bool own, const QString& 
             pin->setTranslationError(CaptureApp::tr("图片里没有找到文字"), CaptureApp::tr("重试"), false, revision);
             return;
         }
-        pin->setTranslationPending(lines, blocks, normTarget, CaptureApp::tr("正在翻译…"), revision);
+        pin->setTranslationPending(lines, blocks, normTarget, CaptureApp::tr("正在翻译…"), revision, modelKey);
         self->translatePinBlocks(pin, ticket, revision, image, blocks, normTarget);
     }, cancel);
 }
@@ -2808,6 +2811,7 @@ capture::PinManager& CaptureApp::pins()
                 copyText(text);
         };
         callbacks.ocrAvailable = capture::CaptureOcr::available;
+        callbacks.ocrModelKey = ocr::activeModelKey;
         callbacks.readLines = [this](const QImage& image, double dpr, std::function<void(QList<capture::RedactLine>)> done,
                                   std::shared_ptr<const std::atomic<bool>> cancelled) {
             captureOcr().scan(image, dpr, std::move(done), std::move(cancelled));

@@ -251,6 +251,7 @@ PinWindow* PinManager::add(const QImage& image, QPoint origin, bool screenshot, 
     }
     host.readLines = m_callbacks.readLines;
     host.ocrAvailable = m_callbacks.ocrAvailable;
+    host.ocrModelKey = m_callbacks.ocrModelKey;
     host.takenTabs = [this](const PinWindow* self) {
         std::vector<QRect> tabs;
         for (const auto& p : m_pins) {

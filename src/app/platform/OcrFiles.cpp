@@ -1,5 +1,6 @@
 #include "OcrFiles.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -79,6 +80,19 @@ OwnModel ownModel()
     const QFileInfo dictionary(folder + u"/dictionary.txt"_s);
     return {model.absoluteFilePath(), dictionary.isFile() ? dictionary.absoluteFilePath() : QString(), name,
         u"own-%1-%2"_s.arg(name).arg(model.size())};
+}
+
+QString activeModelKey()
+{
+    if (const OwnModel own = ownModel(); !own.file.isEmpty()) {
+        const QFileInfo model(own.file);
+        const QFileInfo dict(own.dictionary);
+        return u"%1-%2-%3-%4"_s.arg(own.id)
+            .arg(model.lastModified().toMSecsSinceEpoch())
+            .arg(dict.isFile() ? dict.size() : -1)
+            .arg(dict.isFile() ? dict.lastModified().toMSecsSinceEpoch() : -1);
+    }
+    return preciseModel().isEmpty() ? u"ppocr-v6-tiny"_s : u"ppocr-v6-small"_s;
 }
 
 QString formulaFolder()

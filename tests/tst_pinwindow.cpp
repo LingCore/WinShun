@@ -598,6 +598,55 @@ private slots:
         QCOMPARE(scrollRows.size(), normalRows.size() + 1);
     }
 
+    // Cached OCR lines and translation blocks remember which OCR model produced
+    // them so changing the OCR language invalidates stale results (#861).
+    void translateAndRecognizedModelKey()
+    {
+        using namespace ws::capture;
+        QImage pic(240, 120, QImage::Format_RGB32);
+        pic.fill(Qt::white);
+
+        QString currentModel = u"own-latin-1"_s;
+        PinWindow::Host host;
+        host.ocrAvailable = [] { return true; };
+        host.ocrModelKey = [&] { return currentModel; };
+        host.readLines = [](const QImage&, double, std::function<void(QList<RedactLine>)> done,
+                             std::shared_ptr<const std::atomic<bool>>) {
+            RedactLine line;
+            line.text = u"CPU"_s;
+            line.quad = QPolygonF(QRectF(10, 10, 60, 20));
+            done({line});
+        };
+
+        PinWindow pin(pic, QPoint(40, 40), std::move(host));
+        QVERIFY(pin.hwnd());
+        pin.setAutoOcr(true);
+        QTRY_VERIFY(pin.hasRecognizedLines());
+        QCOMPARE(pin.recognizedModelKey(), u"own-latin-1"_s);
+
+        TextBlock block;
+        block.box = QRect(10, 10, 60, 20);
+        block.text = u"CPU"_s;
+        block.lineHeight = 20;
+        block.lines = 1;
+        QVERIFY(pin.setTranslationPending(pin.recognizedLines(), {block}, u"en"_s, u"正在翻译…"_s, pin.revision(), currentModel));
+        QCOMPARE(pin.translateModelKey(), u"own-latin-1"_s);
+
+        const TranslatedLayout layout = buildTranslatedLayout(pic, {block}, {u"Processor"_s}, QGuiApplication::font());
+        QVERIFY(pin.setTranslationLayout(layout, u"en"_s, {}, pin.revision()));
+        QCOMPARE(pin.translateModelKey(), u"own-latin-1"_s);
+        // Flipping back to Original keeps the original side's model key intact.
+        pin.showOtherSide();
+        QVERIFY(!pin.translationShown());
+        QCOMPARE(pin.recognizedModelKey(), u"own-latin-1"_s);
+
+        // Editing/transforming the pin clears translateModelKey and re-scans under the new model.
+        currentModel = u"ppocr-v6-tiny"_s;
+        pin.flip(true);
+        QVERIFY(pin.translateModelKey().isEmpty());
+        QTRY_COMPARE(pin.recognizedModelKey(), u"ppocr-v6-tiny"_s);
+    }
+
 };
 
 QTEST_MAIN(TestPinWindow)

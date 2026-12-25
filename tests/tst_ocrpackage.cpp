@@ -1292,6 +1292,140 @@ private slots:
         QCOMPARE(ws::ocr::removeOwn(), QString());
     }
 
+    // Switching the active OCR model on disk (e.g. installing or removing an
+    // "other language" model) must take effect on the very next CaptureOcr read,
+    // without waiting 30 s for the cached PaddleOcr reader to expire (#861).
+    void captureOcrReloadsWhenModelChanges()
+    {
+        const QString build = QCoreApplication::applicationDirPath();
+        const QString tiny = build + u"/ocr/PP-OCRv6_rec_tiny.onnx"_s;
+        if (!QFileInfo::exists(tiny))
+            QSKIP("bundled PP-OCRv6 tiny model is not next to the test binary");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString beforeRoot = ws::ocr::componentsRoot();
+        const QString beforeProgram = ws::capture::CaptureOcr::programFolder();
+        const auto restore = qScopeGuard([&] {
+            ws::ocr::setComponentsRoot(beforeRoot);
+            ws::capture::CaptureOcr::setProgramFolder(beforeProgram);
+        });
+        ws::ocr::setComponentsRoot(temporary.filePath(u"components"_s));
+        ws::capture::CaptureOcr::setProgramFolder(build);
+
+        // Japanese kana makes PP-OCRv6 tiny report unsure=true; when loaded as an
+        // own model, reader->own() is true so CaptureOcr suppresses unsure.
+        QImage japanese(420, 110, QImage::Format_RGB32);
+        japanese.fill(Qt::white);
+        {
+            QPainter painter(&japanese);
+            QFont font(u"Yu Gothic UI"_s);
+            font.setPixelSize(22);
+            painter.setFont(font);
+            painter.setPen(Qt::black);
+            painter.drawText(japanese.rect().adjusted(12, 12, -12, -12), Qt::AlignVCenter,
+                u"「恋するフォーチュンクッキー」\n「ありがとうの歌」"_s);
+        }
+
+        ws::capture::CaptureOcr reader;
+        reader.read(japanese, 1.5);
+        QTRY_VERIFY_WITH_TIMEOUT(!reader.busy(), 15000);
+        QVERIFY2(reader.unsure(), "baseline read with tiny model should mark Japanese kana as unsure");
+
+        // Install an own model immediately while the worker thread still holds the tiny reader.
+        std::atomic_bool cancelled {false};
+        QCOMPARE(ws::ocr::installOwn(tiny, build, cancelled), QString());
+        QVERIFY(!ws::ocr::ownModel().file.isEmpty());
+
+        reader.read(japanese, 1.5);
+        QTRY_VERIFY_WITH_TIMEOUT(!reader.busy(), 15000);
+        QVERIFY2(!reader.unsure(), "CaptureOcr kept the stale tiny reader instead of reloading the newly installed own model");
+
+        // Remove the own model immediately while the worker thread still holds the own reader.
+        QCOMPARE(ws::ocr::removeOwn(), QString());
+        QVERIFY(ws::ocr::ownModel().file.isEmpty());
+
+        reader.read(japanese, 1.5);
+        QTRY_VERIFY_WITH_TIMEOUT(!reader.busy(), 15000);
+        QVERIFY2(reader.unsure(), "CaptureOcr kept the stale own reader instead of reloading the default tiny model");
+    }
+
+    // activeModelKey() changes whenever the active recognition model changes,
+    // and diagnosticStatus() reports the active model / built-in language id
+    // without leaking custom model filenames or paths (#861).
+    void activeModelKeyAndDiagnosticStatus()
+    {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString beforeRoot = ws::ocr::componentsRoot();
+        const auto restore = qScopeGuard([&] { ws::ocr::setComponentsRoot(beforeRoot); });
+        const QString root = temporary.filePath(u"components"_s);
+        ws::ocr::setComponentsRoot(root);
+        const QString emptyApp = temporary.filePath(u"empty-app"_s);
+
+        // No OCR runtime installed yet.
+        const QJsonObject missing = ws::ocr::diagnosticStatus(emptyApp);
+        QCOMPARE(missing.value(u"installed"_s).toBool(), false);
+        QCOMPARE(missing.value(u"model"_s).toString(), u"none"_s);
+        QVERIFY(!missing.contains(u"language"_s));
+
+        // Base package installed -> tiny model.
+        std::atomic_bool cancelled {false};
+        QCOMPARE(ws::ocr::install(archive(smallFiles()), root, smallPackage(), cancelled), QString());
+        QCOMPARE(ws::ocr::activeModelKey(), u"ppocr-v6-tiny"_s);
+        const QJsonObject tinyDiag = ws::ocr::diagnosticStatus(emptyApp);
+        QCOMPARE(tinyDiag.value(u"installed"_s).toBool(), true);
+        QCOMPARE(tinyDiag.value(u"model"_s).toString(), u"tiny"_s);
+        QVERIFY(!tinyDiag.contains(u"language"_s));
+
+        // Precise model installed -> precise.
+        QVERIFY(QDir().mkpath(ws::ocr::preciseFolder()));
+        {
+            QFile model(QDir(ws::ocr::preciseFolder()).filePath(QString(ws::ocr::kPreciseModel)));
+            QVERIFY(model.open(QIODevice::WriteOnly));
+            model.write("precise");
+            QFile receipt(ws::ocr::preciseFolder() + u"/.ready"_s);
+            QVERIFY(receipt.open(QIODevice::WriteOnly));
+            receipt.write(QString(ws::ocr::kPreciseVersion).toUtf8());
+        }
+        QCOMPARE(ws::ocr::activeModelKey(), u"ppocr-v6-small"_s);
+        const QJsonObject preciseDiag = ws::ocr::diagnosticStatus(emptyApp);
+        QCOMPARE(preciseDiag.value(u"model"_s).toString(), u"precise"_s);
+        QVERIFY(!preciseDiag.contains(u"language"_s));
+
+        // Built-in language model (latin) -> reports model="language" and language="latin".
+        QVERIFY(QDir().mkpath(ws::ocr::ownFolder()));
+        {
+            QFile model(ws::ocr::ownFolder() + u"/model.onnx"_s);
+            QVERIFY(model.open(QIODevice::WriteOnly));
+            model.write("latin-model");
+            QFile receipt(ws::ocr::ownFolder() + u"/.ready"_s);
+            QVERIFY(receipt.open(QIODevice::WriteOnly));
+            receipt.write("latin_PP-OCRv5_rec_mobile.onnx");
+        }
+        const QString latinKey = ws::ocr::activeModelKey();
+        QVERIFY(latinKey.startsWith(u"own-latin_PP-OCRv5_rec_mobile.onnx-"_s));
+        const QJsonObject latinDiag = ws::ocr::diagnosticStatus(emptyApp);
+        QCOMPARE(latinDiag.value(u"model"_s).toString(), u"language"_s);
+        QCOMPARE(latinDiag.value(u"language"_s).toString(), u"latin"_s);
+
+        // User's own custom model -> reports model="own" and NEVER leaks the filename.
+        {
+            QFile receipt(ws::ocr::ownFolder() + u"/.ready"_s);
+            QVERIFY(receipt.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            receipt.write("SecretProjectModel.onnx");
+        }
+        const QString customKey = ws::ocr::activeModelKey();
+        QVERIFY(customKey != latinKey);
+        const QJsonObject ownDiag = ws::ocr::diagnosticStatus(emptyApp);
+        QCOMPARE(ownDiag.value(u"model"_s).toString(), u"own"_s);
+        QVERIFY(!ownDiag.contains(u"language"_s));
+        QVERIFY(!QJsonDocument(ownDiag).toJson(QJsonDocument::Compact).contains("SecretProjectModel"));
+
+        // Removing own model reverts key to precise.
+        QCOMPARE(ws::ocr::removeOwn(), QString());
+        QCOMPARE(ws::ocr::activeModelKey(), u"ppocr-v6-small"_s);
+    }
+
 };
 
 int main(int argc, char** argv)

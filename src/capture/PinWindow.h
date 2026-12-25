@@ -99,6 +99,9 @@ public:
             readLines;
         // Whether the OCR reader is installed; empty: assumed available whenever readLines is set.
         std::function<bool()> ocrAvailable;
+        // Identifies the active OCR recognition model on disk so cached lines/blocks
+        // are invalidated if the user switches OCR language or model (#861).
+        std::function<QString()> ocrModelKey;
         // The edge tabs of the other pins on `monitorWork` (physical), so a new one goes beside them.
         std::function<std::vector<QRect>(const PinWindow* self)> takenTabs;
         // Where the pointer is (physical); empty: the system's. A test's own, so that it moves no mouse.
@@ -227,7 +230,7 @@ public:
     //     Setup action right on the floating bar.
     void setTranslating(const QString& statusText, const QString& targetCode = {});
     bool setTranslationPending(const QList<RedactLine>& originalLines, const QList<TextBlock>& blocks,
-        const QString& targetCode, const QString& statusText, int revision);
+        const QString& targetCode, const QString& statusText, int revision, const QString& modelKey = {});
     bool setTranslationLayout(const TranslatedLayout& layout, const QString& targetCode, const QString& busyProgress,
         int revision);
     void setTranslationError(const QString& message, const QString& actionLabel, bool isSetup, int revision);
@@ -236,6 +239,7 @@ public:
     bool translationShown() const { return m_translationShown; }
     bool translateActive() const { return m_translateActive; }
     const QList<TextBlock>& translateBlocks() const { return m_translateBlocks; }
+    const QString& translateModelKey() const { return m_translateModelKey; }
     const QString& translateTarget() const { return m_translateTarget; }
     const TranslatedLayout& translateLayout() const { return m_translateLayout; }
     // Translated text of the block under `screenPoint` (physical), or empty.
@@ -310,6 +314,7 @@ public:
     void setRecognizedLines(QList<RedactLine> lines, bool announce = false);
     bool hasRecognizedLines() const { return m_readState == ReadState::Ready; }
     const QList<RedactLine>& recognizedLines() const { return m_lines; }
+    const QString& recognizedModelKey() const { return m_readModelKey; }
     int recognizedLineCount() const { return static_cast<int>(m_lines.size()); }
     bool textMode() const { return m_textMode; }
     bool canPickText() const { return m_host.readLines != nullptr; }
@@ -463,6 +468,7 @@ private:
     bool m_translationShown = false;
     bool m_translateActive = false;
     QString m_translateTarget;
+    QString m_translateModelKey;
     QList<TextBlock> m_translateBlocks;
     TranslatedLayout m_translateLayout;
     TranslateBarState m_translateBarState;
@@ -528,8 +534,10 @@ private:
     bool m_copyAllWhenReady = false; // Shift+C asked while scan was in flight
     ReadState m_readState = ReadState::Unread;
     QList<RedactLine> m_lines;
+    QString m_readModelKey;
     ReadState m_otherReadState = ReadState::Unread;
     QList<RedactLine> m_otherLines;
+    QString m_otherReadModelKey;
     QList<PickedLine> m_picked;
     bool m_picking = false; // a drag under way
     bool m_pickDirect = false; // direct flowing drag on text (not explicit box mode)

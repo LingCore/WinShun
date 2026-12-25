@@ -39,6 +39,10 @@ struct OwnModel {
 };
 QString ownFolder();
 OwnModel ownModel();
+// Identifies which recognition model PaddleOcr::load() currently selects on
+// disk ("ppocr-v6-tiny", "ppocr-v6-small", or "own-..."). Changes whenever a
+// language, custom, or precise model is installed, replaced, or removed.
+QString activeModelKey();
 
 // The formula reader's model (FormulaReader: Pix2Text's MFR 1.5, ~120 MB), a
 // component of its own run by the OCR package's ONNX Runtime: these files in

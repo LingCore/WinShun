@@ -76,6 +76,7 @@ public:
             std::shared_ptr<const std::atomic<bool>> cancelled)>
             readLines;
         std::function<bool()> ocrAvailable; // checked again after an on-demand installation
+        std::function<QString()> ocrModelKey; // active OCR recognition model key (#861)
         // The host supplies its themed native menu; standalone previews can use the system menu.
         std::function<int(HWND, const std::vector<shell::MenuItem>&, POINT)> popupMenu;
         // The key card's colours (the 界面风格's); empty: PinKeyCard::Look::fallback.
