@@ -435,13 +435,9 @@ QJsonObject diagnosticStatus(const QString& programFolder)
         return out;
     }
     if (const OwnModel own = ownModel(); !own.file.isEmpty()) {
-        const QList<Language> builtIn = languages();
-        const auto found = std::ranges::find_if(builtIn, [&](const Language& lang) {
-            return fileName(lang.model) == own.name;
-        });
-        if (found != builtIn.end()) {
+        if (const QString lang = activeLanguageId(); !lang.isEmpty()) {
             out.insert(u"model"_s, u"language"_s);
-            out.insert(u"language"_s, found->id);
+            out.insert(u"language"_s, lang);
         } else {
             out.insert(u"model"_s, u"own"_s);
         }

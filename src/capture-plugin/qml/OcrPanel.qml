@@ -466,12 +466,14 @@ Window {
             anchors.verticalCenter: parent.verticalCenter
             height: 28
             width: 28
-            flat: true
+            flat: window.ocr.activeLanguage.length === 0
             glyphSize: 16
             glyph: "ph:globe"
             visible: !window.ocr.busy && !window.ocr.needsPackage && window.ocr.link.length === 0
             Accessible.role: Accessible.Button
-            Accessible.name: qsTr("识别语言：认韩文、俄文、阿拉伯文等其他语言…")
+            Accessible.name: window.ocr.activeLanguage.length > 0
+                ? qsTr("当前按「%1」识别（不含中文），点击切换识别语言…").arg(window.ocr.activeLanguageName)
+                : qsTr("识别语言：认韩文、俄文、阿拉伯文等其他语言…")
             onClicked: window.ocr.chooseLanguage()
             Component.onCompleted: window.frame.addControl(languageButton)
             HoverHandler { id: languageButtonHover }
@@ -819,7 +821,9 @@ Window {
         anchors.right: field.right
         anchors.rightMargin: window.wordsMargin
         anchors.bottom: translated.top
-        visible: window.ocr.unsure
+        readonly property bool otherLanguage: window.ocr.activeLanguage.length > 0
+        visible: !window.ocr.busy && !window.ocr.needsPackage && window.ocr.link.length === 0
+                 && (window.ocr.unsure || otherLanguage)
         height: visible ? Math.max(unsureText.implicitHeight, unsureButton.height) + 12 : 0
 
         Glyph {
@@ -837,7 +841,9 @@ Window {
             anchors.rightMargin: 8
             anchors.verticalCenter: unsureButton.verticalCenter
             wrapMode: Text.Wrap
-            text: qsTr("认得不太准，可能是日文等别的语言，也可能是图太糊")
+            text: unsure.otherLanguage
+                ? qsTr("当前按「%1」识别，中文、日文认不出").arg(window.ocr.activeLanguageName)
+                : qsTr("认得不太准，可能是日文等别的语言，也可能是图太糊")
             color: Theme.subtext
             font.pixelSize: Theme.uiCaption
         }
@@ -849,8 +855,8 @@ Window {
             y: window.onPixel((parent.height - 12 - height) / 2)
             height: 28
             fontSize: Theme.uiCaption
-            text: qsTr("换识别语言…")
-            onClicked: window.ocr.chooseLanguage()
+            text: unsure.otherLanguage ? qsTr("换回中英文") : qsTr("换识别语言…")
+            onClicked: unsure.otherLanguage ? window.ocr.restoreDefaultLanguage() : window.ocr.chooseLanguage()
         }
     }
 

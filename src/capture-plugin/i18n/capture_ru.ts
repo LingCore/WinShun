@@ -3214,6 +3214,14 @@
         <translation>Возможны ошибки: вероятно, это другой язык, например японский. Выбрать его можно через «Редактировать»</translation>
     </message>
     <message>
+        <source>当前按「%1」识别，中文、日文认不出。点“编辑”可一键换回</source>
+        <translation>Распознавание: %1 (китайский и японский не читаются). Нажмите «Редактировать», чтобы вернуть</translation>
+    </message>
+    <message>
+        <source>当前按「%1」识别，中文、日文认不出，可在设置中改回“不用”</source>
+        <translation>Распознавание: %1 (китайский и японский не читаются). Верните «Нет» в настройках</translation>
+    </message>
+    <message>
         <source>编辑</source>
         <translation>Редактировать</translation>
     </message>
@@ -3333,12 +3341,24 @@
         <translation>Язык распознавания: читать корейский, русский, арабский и другие языки…</translation>
     </message>
     <message>
+        <source>当前按「%1」识别（不含中文），点击切换识别语言…</source>
+        <translation>Распознавание: %1 (без китайского); нажмите, чтобы сменить язык…</translation>
+    </message>
+    <message>
         <source>认得不太准，可能是日文等别的语言，也可能是图太糊</source>
         <translation>Возможны ошибки: другой язык, например японский, или нечёткая картинка</translation>
     </message>
     <message>
+        <source>当前按「%1」识别，中文、日文认不出</source>
+        <translation>Распознавание: %1 (китайский и японский не читаются)</translation>
+    </message>
+    <message>
         <source>换识别语言…</source>
         <translation>Выбрать язык…</translation>
+    </message>
+    <message>
+        <source>换回中英文</source>
+        <translation>Вернуть CN/EN</translation>
     </message>
     <message>
         <source>合并段落内的换行</source>
@@ -4328,6 +4348,34 @@
     <message>
         <source>没有图片可以识别。</source>
         <translation>Нет изображения для чтения.</translation>
+    </message>
+    <message>
+        <source>韩文</source>
+        <translation>корейский</translation>
+    </message>
+    <message>
+        <source>俄文等</source>
+        <translation>кириллица</translation>
+    </message>
+    <message>
+        <source>拉丁字母</source>
+        <translation>латиница</translation>
+    </message>
+    <message>
+        <source>泰文</source>
+        <translation>тайский</translation>
+    </message>
+    <message>
+        <source>希腊文</source>
+        <translation>греческий</translation>
+    </message>
+    <message>
+        <source>天城文</source>
+        <translation>деванагари</translation>
+    </message>
+    <message>
+        <source>阿拉伯文等</source>
+        <translation>арабский</translation>
     </message>
     <message>
         <source>识别失败：%1</source>

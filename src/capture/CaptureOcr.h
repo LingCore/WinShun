@@ -70,6 +70,11 @@ class CaptureOcr : public QObject {
     Q_PROPERTY(bool needsPackage READ needsPackage NOTIFY changed FINAL)
     // The words may well be wrong: another language's, most likely (PaddleOcr::unsure). 识别语言 is offered with them.
     Q_PROPERTY(bool unsure READ unsure NOTIFY changed FINAL)
+    // Non-empty ("latin", "korean", …) when a built-in non-Chinese language model
+    // read the current picture, so OcrPanel can highlight the language state and
+    // offer one-click switch back to Chinese/English (#861).
+    Q_PROPERTY(QString activeLanguage READ activeLanguage NOTIFY changed FINAL)
+    Q_PROPERTY(QString activeLanguageName READ activeLanguageName NOTIFY changed FINAL)
     // [Capture] OcrMergeLines: the window shows the words read with each paragraph's lines joined (合并换行 lit).
     Q_PROPERTY(bool mergeLinesByDefault READ mergeLinesByDefault NOTIFY mergeLinesByDefaultChanged FINAL)
     // The picture the words are read from, for the window to show beside
@@ -133,9 +138,17 @@ public:
     bool needsPackage() const { return !m_pendingImage.isNull(); }
     bool unsure() const { return m_unsure; }
     bool textUnsure() const { return m_textUnsure; } // the same of readText()'s and readTable()'s words, as `done` is called
+    QString activeLanguage() const { return m_activeLanguage; }
+    QString activeLanguageName() const { return languageLabel(m_activeLanguage); }
+    QString textActiveLanguage() const { return m_textActiveLanguage; }
+    QString textActiveLanguageName() const { return languageLabel(m_textActiveLanguage); }
+    static QString languageLabel(const QString& id);
     Q_INVOKABLE void setupRecognition() { emit setupRequested(); }
     // 识别语言: where another language's reading model is picked, in Win顺's settings.
     Q_INVOKABLE void chooseLanguage() { emit languageRequested(); }
+    // Removes the active non-Chinese language model on the worker thread and
+    // immediately re-reads the current picture with the default Chinese/English model (#861).
+    Q_INVOKABLE void restoreDefaultLanguage();
 
     // The lines of `image` with their corners and characters' places, in its
     // own pixels (SmartRedact.h); queued independently of smart redaction so
@@ -285,10 +298,12 @@ private:
     };
     void enqueueScan(const QImage& image, const QRect& region, double dpr, bool grayscale, std::function<void(RedactScan)> done);
     void work(const std::stop_token& stop);
-    void done(int round, const QString& text, const OcrTable& table, const QString& error, const QList<OcrTextMap::Run>& runs, bool unsure);
+    void done(int round, const QString& text, const OcrTable& table, const QString& error, const QList<OcrTextMap::Run>& runs,
+        bool unsure, const QString& activeLanguage);
     void setPicture(const QImage& picture);
-    void textDone(int ticket, const QString& text, const QString& error, bool unsure = false);
-    void tableDone(int ticket, TableResult result);
+    void textDone(int ticket, const QString& text, const QString& error, bool unsure = false, const QString& activeLanguage = {});
+    void tableDone(int ticket, TableResult result, const QString& activeLanguage = {});
+    void defaultLanguageRestored(bool ok);
     void clearTranslation();
     void scanDone(int ticket, RedactScan scan);
     void lineScanDone(int ticket, QList<RedactLine> lines);
@@ -296,6 +311,8 @@ private:
     bool m_busy = false;
     bool m_unsure = false;
     bool m_textUnsure = false;
+    QString m_activeLanguage;
+    QString m_textActiveLanguage;
     QString m_text;
     QString m_message;
     QString m_title;
@@ -307,6 +324,7 @@ private:
     QImage m_pendingImage;
     double m_pendingDpr = 1;
     QImage m_picture;
+    double m_pictureDpr = 1;
     OcrTextMap m_map;
     bool m_thenTranslate = false;
     QString m_knownTranslation; // read(): shown with the words once read
@@ -322,6 +340,7 @@ private:
     std::optional<TextJob> m_textJob;
     std::optional<ScanJob> m_scan;
     std::deque<LineJob> m_lineQueue;
+    bool m_restoreDefaultRequested = false;
     // Those of the last reading of each kind asked for (the GUI thread's).
     Unwanted m_jobUnwanted;
     Unwanted m_textUnwanted;

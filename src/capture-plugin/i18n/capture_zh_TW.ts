@@ -3214,6 +3214,14 @@
         <translation>認得不太準，可能是日文等別的語言。點「編輯」可以換辨識語言</translation>
     </message>
     <message>
+        <source>当前按「%1」识别，中文、日文认不出。点“编辑”可一键换回</source>
+        <translation>目前按「%1」辨識，中文、日文認不出。點「編輯」可一鍵換回</translation>
+    </message>
+    <message>
+        <source>当前按「%1」识别，中文、日文认不出，可在设置中改回“不用”</source>
+        <translation>目前按「%1」辨識，中文、日文認不出，可在設定中改回「不用」</translation>
+    </message>
+    <message>
         <source>编辑</source>
         <translation>編輯</translation>
     </message>
@@ -3333,12 +3341,24 @@
         <translation>辨識語言：認韓文、俄文、阿拉伯文等其他語言…</translation>
     </message>
     <message>
+        <source>当前按「%1」识别（不含中文），点击切换识别语言…</source>
+        <translation>目前按「%1」辨識（不含中文），點擊切換辨識語言…</translation>
+    </message>
+    <message>
         <source>认得不太准，可能是日文等别的语言，也可能是图太糊</source>
         <translation>認得不太準，可能是日文等別的語言，也可能是圖太糊</translation>
     </message>
     <message>
+        <source>当前按「%1」识别，中文、日文认不出</source>
+        <translation>目前按「%1」辨識，中文、日文認不出</translation>
+    </message>
+    <message>
         <source>换识别语言…</source>
         <translation>換辨識語言…</translation>
+    </message>
+    <message>
+        <source>换回中英文</source>
+        <translation>換回中英文</translation>
     </message>
     <message>
         <source>合并段落内的换行</source>
@@ -4328,6 +4348,34 @@
     <message>
         <source>没有图片可以识别。</source>
         <translation>沒有圖片可以辨識。</translation>
+    </message>
+    <message>
+        <source>韩文</source>
+        <translation>韓文</translation>
+    </message>
+    <message>
+        <source>俄文等</source>
+        <translation>俄文等</translation>
+    </message>
+    <message>
+        <source>拉丁字母</source>
+        <translation>拉丁字母</translation>
+    </message>
+    <message>
+        <source>泰文</source>
+        <translation>泰文</translation>
+    </message>
+    <message>
+        <source>希腊文</source>
+        <translation>希臘文</translation>
+    </message>
+    <message>
+        <source>天城文</source>
+        <translation>天城文</translation>
+    </message>
+    <message>
+        <source>阿拉伯文等</source>
+        <translation>阿拉伯文等</translation>
     </message>
     <message>
         <source>识别失败：%1</source>

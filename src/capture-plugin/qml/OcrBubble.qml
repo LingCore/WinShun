@@ -24,6 +24,7 @@ Window {
     property string detail // summary for table/fallback, or why nothing was read
     property int hideSeconds: 2 // 0: no timer; 2 or 4 seconds (CaptureOptions::ocrBubbleSeconds)
     property bool unsure: false // the words may be another language's (CaptureOcr::textUnsure); set before present()
+    property string activeLanguageName: "" // non-empty when a non-Chinese language model read the picture (#861)
     property bool pinned: false
     property bool hadHover: false
 
@@ -90,7 +91,8 @@ Window {
     Timer {
         id: hideTimer
         interval: ((bubble.phase === "copied" || bubble.phase === "copiedTable")
-                   ? Math.max(bubble.hideSeconds, bubble.unsure ? 4 : 0) : Math.max(bubble.hideSeconds, 3)) * 1000
+                   ? Math.max(bubble.hideSeconds, (bubble.unsure || bubble.activeLanguageName.length > 0) ? 4 : 0)
+                   : Math.max(bubble.hideSeconds, bubble.activeLanguageName.length > 0 ? 4 : 3)) * 1000
         running: bubble.visible && bubble.phase !== "reading" && !bubble.pinned
                  && !bubble.hovered && !bubble.hadHover && bubble.hideSeconds > 0
         onTriggered: bubble.dismiss()
@@ -242,8 +244,12 @@ Window {
         Text {
             objectName: "ocrBubbleUnsure"
             width: parent.width
-            visible: bubble.unsure && bubble.copiedAny
-            text: qsTr("认得不太准，可能是日文等别的语言。点“编辑”可以换识别语言")
+            visible: (bubble.unsure && bubble.copiedAny) || (bubble.activeLanguageName.length > 0 && bubble.phase !== "reading")
+            text: bubble.activeLanguageName.length > 0
+                ? (bubble.copiedAny
+                    ? qsTr("当前按「%1」识别，中文、日文认不出。点“编辑”可一键换回").arg(bubble.activeLanguageName)
+                    : qsTr("当前按「%1」识别，中文、日文认不出，可在设置中改回“不用”").arg(bubble.activeLanguageName))
+                : qsTr("认得不太准，可能是日文等别的语言。点“编辑”可以换识别语言")
             wrapMode: Text.Wrap
             color: Theme.subtext
             font.pixelSize: Theme.uiCaption

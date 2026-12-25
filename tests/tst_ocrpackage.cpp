@@ -1426,6 +1426,63 @@ private slots:
         QCOMPARE(ws::ocr::activeModelKey(), u"ppocr-v6-small"_s);
     }
 
+    // Built-in non-Chinese language model sets activeLanguage(), and
+    // restoreDefaultLanguage() clears it on the worker thread and immediately
+    // re-reads the current picture with the default Chinese/English model (#861).
+    void restoreDefaultLanguageRereadsImmediately()
+    {
+        const QString build = QCoreApplication::applicationDirPath();
+        const QString tiny = build + u"/ocr/PP-OCRv6_rec_tiny.onnx"_s;
+        if (!QFileInfo::exists(tiny))
+            QSKIP("bundled PP-OCRv6 tiny model is not next to the test binary");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString beforeRoot = ws::ocr::componentsRoot();
+        const QString beforeProgram = ws::capture::CaptureOcr::programFolder();
+        const auto restore = qScopeGuard([&] {
+            ws::ocr::setComponentsRoot(beforeRoot);
+            ws::capture::CaptureOcr::setProgramFolder(beforeProgram);
+        });
+        ws::ocr::setComponentsRoot(temporary.filePath(u"components"_s));
+        ws::capture::CaptureOcr::setProgramFolder(build);
+
+        // Stage a built-in language receipt ("latin_PP-OCRv5_rec_mobile.onnx")
+        // backed by the bundled tiny model so no external download is needed.
+        QVERIFY(QDir().mkpath(ws::ocr::ownFolder()));
+        QVERIFY(QFile::copy(tiny, ws::ocr::ownFolder() + u"/model.onnx"_s));
+        {
+            QFile receipt(ws::ocr::ownFolder() + u"/.ready"_s);
+            QVERIFY(receipt.open(QIODevice::WriteOnly));
+            receipt.write("latin_PP-OCRv5_rec_mobile.onnx");
+        }
+        QCOMPARE(ws::ocr::activeLanguageId(), u"latin"_s);
+
+        QImage pic(320, 80, QImage::Format_RGB32);
+        pic.fill(Qt::white);
+        {
+            QPainter painter(&pic);
+            QFont font(u"Microsoft YaHei UI"_s);
+            font.setPixelSize(22);
+            painter.setFont(font);
+            painter.setPen(Qt::black);
+            painter.drawText(pic.rect().adjusted(10, 10, -10, -10), Qt::AlignVCenter, u"中文识别测试 2026"_s);
+        }
+
+        ws::capture::CaptureOcr reader;
+        reader.read(pic, 1.5);
+        QTRY_VERIFY_WITH_TIMEOUT(!reader.busy(), 15000);
+        QCOMPARE(reader.activeLanguage(), u"latin"_s);
+        QVERIFY(!reader.activeLanguageName().isEmpty());
+
+        const int roundBefore = reader.round();
+        reader.restoreDefaultLanguage();
+        QTRY_VERIFY_WITH_TIMEOUT(!reader.busy() && reader.round() > roundBefore, 15000);
+        QVERIFY(ws::ocr::ownModel().file.isEmpty());
+        QVERIFY(ws::ocr::activeLanguageId().isEmpty());
+        QVERIFY(reader.activeLanguage().isEmpty());
+        QVERIFY2(reader.text().contains(u"中文"_s), qUtf8Printable(reader.text()));
+    }
+
 };
 
 int main(int argc, char** argv)

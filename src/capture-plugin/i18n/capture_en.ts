@@ -3214,6 +3214,14 @@
         <translation>Some of it may be wrong: perhaps another language, such as Japanese. Choose it from Edit</translation>
     </message>
     <message>
+        <source>当前按「%1」识别，中文、日文认不出。点“编辑”可一键换回</source>
+        <translation>Reading as %1 (Chinese and Japanese won’t be recognized). Click Edit to switch back</translation>
+    </message>
+    <message>
+        <source>当前按「%1」识别，中文、日文认不出，可在设置中改回“不用”</source>
+        <translation>Reading as %1 (Chinese and Japanese won’t be recognized). Switch back to Off in Settings</translation>
+    </message>
+    <message>
         <source>编辑</source>
         <translation>Edit</translation>
     </message>
@@ -3333,12 +3341,24 @@
         <translation>Recognition language: read Korean, Russian, Arabic and other languages…</translation>
     </message>
     <message>
+        <source>当前按「%1」识别（不含中文），点击切换识别语言…</source>
+        <translation>Reading as %1 (no Chinese); click to switch recognition language…</translation>
+    </message>
+    <message>
         <source>认得不太准，可能是日文等别的语言，也可能是图太糊</source>
         <translation>Some of it may be wrong: another language, such as Japanese, or a blurred picture</translation>
     </message>
     <message>
+        <source>当前按「%1」识别，中文、日文认不出</source>
+        <translation>Reading as %1; Chinese and Japanese won’t be recognized</translation>
+    </message>
+    <message>
         <source>换识别语言…</source>
         <translation>Choose the language…</translation>
+    </message>
+    <message>
+        <source>换回中英文</source>
+        <translation>Switch to CN/EN</translation>
     </message>
     <message>
         <source>合并段落内的换行</source>
@@ -4328,6 +4348,34 @@ The unfinished recording is kept at: %1</translation>
     <message>
         <source>没有图片可以识别。</source>
         <translation>There is no picture to read.</translation>
+    </message>
+    <message>
+        <source>韩文</source>
+        <translation>Korean</translation>
+    </message>
+    <message>
+        <source>俄文等</source>
+        <translation>Cyrillic</translation>
+    </message>
+    <message>
+        <source>拉丁字母</source>
+        <translation>Latin</translation>
+    </message>
+    <message>
+        <source>泰文</source>
+        <translation>Thai</translation>
+    </message>
+    <message>
+        <source>希腊文</source>
+        <translation>Greek</translation>
+    </message>
+    <message>
+        <source>天城文</source>
+        <translation>Devanagari</translation>
+    </message>
+    <message>
+        <source>阿拉伯文等</source>
+        <translation>Arabic</translation>
     </message>
     <message>
         <source>识别失败：%1</source>

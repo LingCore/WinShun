@@ -39,6 +39,13 @@ struct OwnModel {
 };
 QString ownFolder();
 OwnModel ownModel();
+// Built-in "other language" id ("korean", "eslav", "latin", "th", "el",
+// "devanagari", "arabic") when ownModel() is one of the non-Chinese language
+// packs; empty for the default Chinese/English models or a custom user file.
+QString activeLanguageId();
+// Removes the installed own/other-language model without touching any other
+// directory or following links. Returns true when ownModel() is now empty.
+bool clearOwnModel();
 // Identifies which recognition model PaddleOcr::load() currently selects on
 // disk ("ppocr-v6-tiny", "ppocr-v6-small", or "own-..."). Changes whenever a
 // language, custom, or precise model is installed, replaced, or removed.

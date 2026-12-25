@@ -82,6 +82,41 @@ OwnModel ownModel()
         u"own-%1-%2"_s.arg(name).arg(model.size())};
 }
 
+QString activeLanguageId()
+{
+    const QString name = ownModel().name;
+    if (name.isEmpty())
+        return {};
+    static constexpr std::pair<QStringView, QStringView> kBuiltIn[] = {
+        {u"korean", u"korean_PP-OCRv5_rec_mobile.onnx"},
+        {u"eslav", u"eslav_PP-OCRv5_rec_mobile.onnx"},
+        {u"latin", u"latin_PP-OCRv5_rec_mobile.onnx"},
+        {u"th", u"th_PP-OCRv5_rec_mobile.onnx"},
+        {u"el", u"el_PP-OCRv5_rec_mobile.onnx"},
+        {u"devanagari", u"devanagari_PP-OCRv5_rec_mobile.onnx"},
+        {u"arabic", u"arabic_PP-OCRv5_rec_mobile.onnx"},
+    };
+    for (const auto& [id, file] : kBuiltIn) {
+        if (name == file)
+            return id.toString();
+    }
+    return {};
+}
+
+bool clearOwnModel()
+{
+    const QString folder = ownFolder();
+    if (!QFileInfo::exists(folder))
+        return true;
+    QFile::remove(folder + u"/.ready"_s);
+    if (!ownModel().file.isEmpty())
+        return false;
+    QFile::remove(folder + u"/model.onnx"_s);
+    QFile::remove(folder + u"/dictionary.txt"_s);
+    QDir().rmdir(folder);
+    return true;
+}
+
 QString activeModelKey()
 {
     if (const OwnModel own = ownModel(); !own.file.isEmpty()) {

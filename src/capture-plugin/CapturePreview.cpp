@@ -245,7 +245,8 @@ int runSettings(const QStringList& args)
         return 4;
     QTranslator translator;
     if ((args.contains(u"--english"_s) && translator.load(u":/i18n/capture_en.qm"_s))
-        || (args.contains(u"--russian"_s) && translator.load(u":/i18n/capture_ru.qm"_s)))
+        || (args.contains(u"--russian"_s) && translator.load(u":/i18n/capture_ru.qm"_s))
+        || (args.contains(u"--traditional"_s) && translator.load(u":/i18n/capture_zh_TW.qm"_s)))
         QCoreApplication::installTranslator(&translator);
     CaptureSettings editor(temporary.filePath(u"capture.ini"_s));
     WindowFrame frame(false);
@@ -828,7 +829,8 @@ int runFormula(const QStringList& args)
     const QDir out(valueAfter(args, kFormulaFlag));
     QTranslator translator;
     if ((args.contains(u"--english"_s) && translator.load(u":/i18n/capture_en.qm"_s))
-        || (args.contains(u"--russian"_s) && translator.load(u":/i18n/capture_ru.qm"_s)))
+        || (args.contains(u"--russian"_s) && translator.load(u":/i18n/capture_ru.qm"_s))
+        || (args.contains(u"--traditional"_s) && translator.load(u":/i18n/capture_zh_TW.qm"_s)))
         QCoreApplication::installTranslator(&translator);
     // No model at first (an empty folder): the states before it is there.
     ocr::setComponentsRoot(out.filePath(u"components"_s));
@@ -1074,6 +1076,22 @@ bool previewOcrPictures(QQuickWindow* window, capture::CaptureOcr& reader, const
         all = saveGrab(window, out.filePath(u"ocr-picture-wide-translated.png"_s)) && reader.translationShown() && all;
         reader.closeTranslation();
     }
+    // Non-Chinese language pack active (#861): lit globe button + banner with one-click switch back.
+    if (const QString tiny = QCoreApplication::applicationDirPath() + u"/ocr/PP-OCRv6_rec_tiny.onnx"_s; QFileInfo::exists(tiny)) {
+        const QString ownDir = ocr::ownFolder();
+        QDir().mkpath(ownDir); QFile::remove(ownDir + u"/model.onnx"_s); QFile::copy(tiny, ownDir + u"/model.onnx"_s);
+        if (QFile r(ownDir + u"/.ready"_s); r.open(QIODevice::WriteOnly | QIODevice::Truncate)) r.write("latin_PP-OCRv5_rec_mobile.onnx");
+        const auto waitDone = [&](auto cond) { QElapsedTimer t; for (t.start(); cond() && t.elapsed() < 20'000;) pump(30); };
+        reader.read(drawn({420, 110}, 16, u"取件码 4-2-3087，请在今天 21:00 前到东门快递柜领取。"_s), window->devicePixelRatio());
+        waitDone([&] { return reader.busy(); }); settle(window);
+        all = saveGrab(window, out.filePath(u"ocr-picture-other-language.png"_s)) && reader.activeLanguage() == u"latin"_s && all;
+        if (QObject* btn = window->findChild<QObject*>(u"ocrUnsureLanguage"_s)) {
+            const int before = reader.round(); QMetaObject::invokeMethod(btn, "clicked");
+            waitDone([&] { return reader.busy() || reader.round() == before; });
+            all = reader.activeLanguage().isEmpty() && all;
+        }
+        ocr::clearOwnModel();
+    }
     return all;
 }
 
@@ -1082,7 +1100,8 @@ int runOcr(const QStringList& args)
     const QDir out(valueAfter(args, kOcrFlag));
     QTranslator translator;
     if ((args.contains(u"--english"_s) && translator.load(u":/i18n/capture_en.qm"_s))
-        || (args.contains(u"--russian"_s) && translator.load(u":/i18n/capture_ru.qm"_s)))
+        || (args.contains(u"--russian"_s) && translator.load(u":/i18n/capture_ru.qm"_s))
+        || (args.contains(u"--traditional"_s) && translator.load(u":/i18n/capture_zh_TW.qm"_s)))
         QCoreApplication::installTranslator(&translator);
     ocr::setComponentsRoot(out.filePath(u"components"_s));
     // --pictures reads with what is in this build's own folder; the others have no reader.
@@ -1105,13 +1124,15 @@ int runOcr(const QStringList& args)
             {u"reading"_s, QString(), QString()},
             {u"copied"_s, u"识别屏幕文字（#198）：按下快捷键直接框选，松开鼠标就识别并复制。\n第二行：Win顺 WinShun 0.20.0\n第三行，比较长的一行文字，用来看看三行之后是否会被省略号截断。\n第四行不该显示"_s, QString()},
             {u"unsure"_s, u"「态寸百7才一于工>夕少丰一」"_s, QString()},
+            {u"otherLanguage"_s, u"→→ CPU \"(1.2.7CPU)\"\nWindows 11 26H2"_s, QString()},
             {u"copiedTable"_s, u"项目\t数量\t金额\n苹果\t3\t15.00\n香蕉\t5\t12.50"_s, u"已复制为表格（3 行 × 3 列）"_s},
             {u"copiedFallback"_s, u"第一行普通文字\n第二行普通文字"_s, u"未检测到表格，已复制纯文字"_s},
             {u"none"_s, QString(), QString()},
         };
         for (const auto& [state, words, detail] : states) {
             window->setProperty("unsure", state == u"unsure");
-            QMetaObject::invokeMethod(window, "present", Q_ARG(QVariant, state == u"unsure" ? u"copied"_s : state), Q_ARG(QVariant, words), Q_ARG(QVariant, detail));
+            window->setProperty("activeLanguageName", state == u"otherLanguage" ? capture::CaptureOcr::languageLabel(u"latin"_s) : QString());
+            QMetaObject::invokeMethod(window, "present", Q_ARG(QVariant, (state == u"unsure" || state == u"otherLanguage") ? u"copied"_s : state), Q_ARG(QVariant, words), Q_ARG(QVariant, detail));
             settle(window);
             if (state == u"copied"_s) {
                 const auto* headline = window->findChild<QQuickItem*>(u"ocrBubbleHeadline"_s);
@@ -1782,7 +1803,8 @@ int runFamilies(const QStringList& args)
     QDir().mkpath(out.path());
     QTranslator translator;
     if ((args.contains(u"--english"_s) && translator.load(u":/i18n/capture_en.qm"_s))
-        || (args.contains(u"--russian"_s) && translator.load(u":/i18n/capture_ru.qm"_s)))
+        || (args.contains(u"--russian"_s) && translator.load(u":/i18n/capture_ru.qm"_s))
+        || (args.contains(u"--traditional"_s) && translator.load(u":/i18n/capture_zh_TW.qm"_s)))
         QCoreApplication::installTranslator(&translator);
     const qreal dpr = QGuiApplication::primaryScreen()->devicePixelRatio();
     const QSize logical(1120, 800);
@@ -1957,7 +1979,8 @@ int runToolbarDrag(const QStringList& args)
     QDir().mkpath(out.path());
     QTranslator translator;
     if ((args.contains(u"--english"_s) && translator.load(u":/i18n/capture_en.qm"_s))
-        || (args.contains(u"--russian"_s) && translator.load(u":/i18n/capture_ru.qm"_s)))
+        || (args.contains(u"--russian"_s) && translator.load(u":/i18n/capture_ru.qm"_s))
+        || (args.contains(u"--traditional"_s) && translator.load(u":/i18n/capture_zh_TW.qm"_s)))
         QCoreApplication::installTranslator(&translator);
     const qreal dpr = QGuiApplication::primaryScreen()->devicePixelRatio();
     const QSize logical(1120, 620);
@@ -3289,7 +3312,8 @@ int runLongPanel(const QStringList& args)
     QDir().mkpath(out.path());
     QTranslator translator;
     if ((args.contains(u"--english"_s) && translator.load(u":/i18n/capture_en.qm"_s))
-        || (args.contains(u"--russian"_s) && translator.load(u":/i18n/capture_ru.qm"_s)))
+        || (args.contains(u"--russian"_s) && translator.load(u":/i18n/capture_ru.qm"_s))
+        || (args.contains(u"--traditional"_s) && translator.load(u":/i18n/capture_zh_TW.qm"_s)))
         QCoreApplication::installTranslator(&translator);
     QQmlApplicationEngine engine;
     LongCapture capture(&engine, {});

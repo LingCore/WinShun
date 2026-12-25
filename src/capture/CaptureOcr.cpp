@@ -98,11 +98,13 @@ void CaptureOcr::read(const QImage& image, double dpr, bool thenTranslate, const
     clearTranslation();
     m_map = {};
     setPicture(image);
+    m_pictureDpr = dpr;
     m_knownTranslation = translation.trimmed();
     m_thenTranslate = thenTranslate && m_knownTranslation.isEmpty();
     m_pendingImage = {};
     ++m_round;
     m_unsure = false;
+    m_activeLanguage.clear();
     const Unwanted unwanted = supersede(m_jobUnwanted);
     m_text.clear();
     m_message.clear();
@@ -179,24 +181,77 @@ void CaptureOcr::readTable(const QImage& image, double dpr, std::function<void(T
     m_wake.notify_all();
 }
 
-void CaptureOcr::textDone(int ticket, const QString& text, const QString& error, bool unsure)
+void CaptureOcr::textDone(int ticket, const QString& text, const QString& error, bool unsure, const QString& activeLanguage)
 {
     if (ticket != m_textTicket || !m_textDone)
         return;
     m_textUnsure = unsure;
+    m_textActiveLanguage = activeLanguage;
     std::function<void(QString, QString)> cb = std::move(m_textDone);
     m_textDone = nullptr;
     cb(text, error);
 }
 
-void CaptureOcr::tableDone(int ticket, TableResult result)
+void CaptureOcr::tableDone(int ticket, TableResult result, const QString& activeLanguage)
 {
     if (ticket != m_textTicket || !m_tableDone)
         return;
     m_textUnsure = result.unsure;
+    m_textActiveLanguage = activeLanguage;
     std::function<void(TableResult)> cb = std::move(m_tableDone);
     m_tableDone = nullptr;
     cb(std::move(result));
+}
+
+QString CaptureOcr::languageLabel(const QString& id)
+{
+    if (id == u"korean")
+        return tr("韩文");
+    if (id == u"eslav")
+        return tr("俄文等");
+    if (id == u"latin")
+        return tr("拉丁字母");
+    if (id == u"th")
+        return tr("泰文");
+    if (id == u"el")
+        return tr("希腊文");
+    if (id == u"devanagari")
+        return tr("天城文");
+    if (id == u"arabic")
+        return tr("阿拉伯文等");
+    return id;
+}
+
+void CaptureOcr::restoreDefaultLanguage()
+{
+    if (m_activeLanguage.isEmpty())
+        return;
+    if (!m_picture.isNull()) {
+        m_busy = true;
+        emit changed();
+    }
+    {
+        std::lock_guard lock(m_mutex);
+        m_restoreDefaultRequested = true;
+    }
+    m_wake.notify_all();
+}
+
+void CaptureOcr::defaultLanguageRestored(bool ok)
+{
+    if (!ok) {
+        m_busy = false;
+        emit changed();
+        chooseLanguage();
+        return;
+    }
+    m_activeLanguage.clear();
+    if (!m_picture.isNull()) {
+        read(m_picture, m_pictureDpr);
+    } else {
+        m_busy = false;
+        emit changed();
+    }
 }
 
 void CaptureOcr::retry()
@@ -213,6 +268,7 @@ void CaptureOcr::showTexts(const QStringList& texts, const QString& title, const
     m_pendingImage = {};
     ++m_round;
     m_unsure = false;
+    m_activeLanguage.clear();
     supersede(m_jobUnwanted); // a reading still under way is for a picture no longer shown
     m_map = {};
     setPicture({});
@@ -233,6 +289,7 @@ void CaptureOcr::showText(const QString& text, const QString& table, const QStri
     m_pendingImage = {};
     ++m_round;
     m_unsure = false;
+    m_activeLanguage.clear();
     supersede(m_jobUnwanted);
     m_map = {};
     setPicture({});
@@ -409,12 +466,13 @@ void CaptureOcr::webSearch(const QString& text)
 }
 
 void CaptureOcr::done(int round, const QString& text, const OcrTable& table, const QString& error, const QList<OcrTextMap::Run>& runs,
-    bool unsure)
+    bool unsure, const QString& activeLanguage)
 {
     if (round != m_round)
         return; // a newer picture is being read
     m_busy = false;
     m_unsure = unsure && !text.isEmpty();
+    m_activeLanguage = activeLanguage;
     m_text = text;
     m_map = OcrTextMap(text, runs);
     m_table = error.isEmpty() ? table.tabbed() : QString();
@@ -452,10 +510,11 @@ void CaptureOcr::work(const std::stop_token& stop)
         std::optional<TextJob> textJob;
         std::optional<ScanJob> scan;
         std::optional<LineJob> lineJob;
+        bool restoreDefault = false;
         {
             std::unique_lock lock(m_mutex);
             const bool woke = m_wake.wait_for(lock, stop, kKeepLoaded,
-                [this] { return m_job.has_value() || m_textJob.has_value() || m_scan.has_value() || !m_lineQueue.empty(); });
+                [this] { return m_restoreDefaultRequested || m_job.has_value() || m_textJob.has_value() || m_scan.has_value() || !m_lineQueue.empty(); });
             if (stop.stop_requested())
                 break;
             if (!woke) {
@@ -466,7 +525,10 @@ void CaptureOcr::work(const std::stop_token& stop)
                 }
                 continue;
             }
-            if (m_job) {
+            if (m_restoreDefaultRequested) {
+                m_restoreDefaultRequested = false;
+                restoreDefault = true;
+            } else if (m_job) {
                 job = std::move(*m_job);
                 m_job.reset();
             } else if (m_textJob) {
@@ -479,6 +541,14 @@ void CaptureOcr::work(const std::stop_token& stop)
                 lineJob = std::move(m_lineQueue.front());
                 m_lineQueue.pop_front();
             }
+        }
+        if (restoreDefault) {
+            reader.reset();
+            loadedModelKey.clear();
+            const bool ok = ocr::clearOwnModel();
+            qInfo().noquote() << u"Screen capture: restored default OCR language -> %1"_s.arg(ok ? u"ok"_s : u"failed"_s);
+            QMetaObject::invokeMethod(this, [this, ok] { defaultLanguageRestored(ok); }, Qt::QueuedConnection);
+            continue;
         }
         const std::shared_ptr<const std::atomic<bool>> flag = textJob ? textJob->unwanted
             : scan ? scan->unwanted : lineJob ? lineJob->cancelled : job.unwanted;
@@ -515,6 +585,7 @@ void CaptureOcr::work(const std::stop_token& stop)
                 qInfo().noquote() << u"Screen capture: OCR reader loaded (%1) in %2 ms"_s.arg(kind).arg(loadMs);
             }
         }
+        const QString activeLang = reader && reader->own() ? ocr::activeLanguageId() : QString();
         // Given up while it was read: said in the log, its time and its picture's size.
         const auto givenUp = [&](QSize size) {
             if (!unwanted())
@@ -554,7 +625,9 @@ void CaptureOcr::work(const std::stop_token& stop)
                 if (!error.isEmpty())
                     qWarning().noquote() << "Screen capture: quick table recognition failed:" << error;
                 QMetaObject::invokeMethod(this,
-                    [this, ticket = textJob->ticket, result = std::move(result)]() mutable { tableDone(ticket, std::move(result)); },
+                    [this, ticket = textJob->ticket, result = std::move(result), activeLang]() mutable {
+                        tableDone(ticket, std::move(result), activeLang);
+                    },
                     Qt::QueuedConnection);
                 continue;
             }
@@ -580,8 +653,8 @@ void CaptureOcr::work(const std::stop_token& stop)
             if (!error.isEmpty())
                 qWarning().noquote() << "Screen capture: quick text recognition failed:" << error;
             QMetaObject::invokeMethod(this,
-                [this, ticket = textJob->ticket, text = lines.join(u'\n'), error, unsure = reader && reader->unsure() && !reader->own()] {
-                    textDone(ticket, text, error, unsure);
+                [this, ticket = textJob->ticket, text = lines.join(u'\n'), error, unsure = reader && reader->unsure() && !reader->own(), activeLang] {
+                    textDone(ticket, text, error, unsure, activeLang);
                 },
                 Qt::QueuedConnection);
             continue;
@@ -698,8 +771,8 @@ void CaptureOcr::work(const std::stop_token& stop)
             qWarning().noquote() << "Screen capture: text recognition failed:" << error;
         QMetaObject::invokeMethod(this,
             [this, round = job.round, text = lines.join(u'\n'), table = std::move(table), error, runs = std::move(runs),
-                unsure = reader && reader->unsure() && !reader->own()] { // own: the language was chosen already
-                done(round, text, table, error, runs, unsure);
+                unsure = reader && reader->unsure() && !reader->own(), activeLang] { // own: the language was chosen already
+                done(round, text, table, error, runs, unsure, activeLang);
             },
             Qt::QueuedConnection);
     }
