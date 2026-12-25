@@ -16300,6 +16300,14 @@
         <translation>Некоторые функции еще не восстановлены</translation>
     </message>
     <message>
+        <source>网页搜索中未找到“%1”</source>
+        <translation>Сайт «%1» не найден в веб-поиске</translation>
+    </message>
+    <message>
+        <source>点击打开网页搜索设置，添加这个网站后就能直接语音搜索。</source>
+        <translation>Нажмите, чтобы открыть настройки веб-поиска и добавить этот сайт для голосового поиска.</translation>
+    </message>
+    <message>
         <source>网页搜索插件未启用</source>
         <translation>Веб-поисковый плагин не активирован</translation>
     </message>

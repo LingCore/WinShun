@@ -19,6 +19,7 @@
 #include "SessionMonitor.h"
 #include "TextPostProcess.h"
 #include "VoiceCommand.h"
+#include "VoiceMatch.h"
 #include "VoiceTrigger.h"
 
 #include <QDir>
@@ -664,15 +665,72 @@ private slots:
         QCOMPARE(parseLocalVoiceCommand("截个图").arg, std::string("start"));
         QCOMPARE(parseLocalVoiceCommand("识别屏幕文字").arg, std::string("ocr"));
         QCOMPARE(parseLocalVoiceCommand("帮我翻译 hello world").arg, std::string("hello world"));
-        QCOMPARE(parseLocalVoiceCommand("百度一下 Win顺 插件").arg, std::string("Win顺 插件"));
+        const auto baiduWeb = parseLocalVoiceCommand("百度一下 Win顺 插件");
+        QCOMPARE(baiduWeb.kind, VoiceIntentKind::WebSearch);
+        QCOMPARE(baiduWeb.site, std::string("百度"));
+        QCOMPARE(baiduWeb.arg, std::string("Win顺 插件"));
 
+        // Default web search leaves site empty (follows top engine in Web Search settings).
+        const auto defaultWeb = parseLocalVoiceCommand("网页搜索 今天天气");
+        QCOMPARE(defaultWeb.kind, VoiceIntentKind::WebSearch);
+        QVERIFY(defaultWeb.site.empty());
+        QCOMPARE(defaultWeb.arg, std::string("今天天气"));
+
+        // Site-targeted web searches (including smartSpacing "B 站", prepositions, English & custom sites).
+        const auto biliWeb = parseLocalVoiceCommand("B站搜索黑神话");
+        QCOMPARE(biliWeb.kind, VoiceIntentKind::WebSearch);
+        QCOMPARE(biliWeb.site, std::string("B站"));
+        QCOMPARE(biliWeb.arg, std::string("黑神话"));
+
+        const auto biliSpaced = parseLocalVoiceCommand("B 站搜一下原神攻略");
+        QCOMPARE(biliSpaced.kind, VoiceIntentKind::WebSearch);
+        QCOMPARE(biliSpaced.site, std::string("B 站"));
+        QCOMPARE(biliSpaced.arg, std::string("原神攻略"));
+
+        const auto zhihuWeb = parseLocalVoiceCommand("用知乎搜一下笔记本推荐");
+        QCOMPARE(zhihuWeb.kind, VoiceIntentKind::WebSearch);
+        QCOMPARE(zhihuWeb.site, std::string("知乎"));
+        QCOMPARE(zhihuWeb.arg, std::string("笔记本推荐"));
+
+        const auto ghWeb = parseLocalVoiceCommand("在 GitHub 上搜索 WinShun");
+        QCOMPARE(ghWeb.kind, VoiceIntentKind::WebSearch);
+        QCOMPARE(ghWeb.site, std::string("GitHub"));
+        QCOMPARE(ghWeb.arg, std::string("WinShun"));
+
+        const auto customSiteWeb = parseLocalVoiceCommand("去掘金搜 Qt6");
+        QCOMPARE(customSiteWeb.kind, VoiceIntentKind::WebSearch);
+        QCOMPARE(customSiteWeb.site, std::string("掘金"));
+        QCOMPARE(customSiteWeb.arg, std::string("Qt6"));
+
+        const auto googleWeb = parseLocalVoiceCommand("谷歌搜索 Qt6");
+        QCOMPARE(googleWeb.kind, VoiceIntentKind::WebSearch);
+        QCOMPARE(googleWeb.site, std::string("谷歌"));
+        QCOMPARE(googleWeb.arg, std::string("Qt6"));
+
+        const auto bingWeb = parseLocalVoiceCommand("必应搜索 天气");
+        QCOMPARE(bingWeb.kind, VoiceIntentKind::WebSearch);
+        QCOMPARE(bingWeb.site, std::string("必应"));
+        QCOMPARE(bingWeb.arg, std::string("天气"));
+
+        const auto enSiteWeb = parseLocalVoiceCommand("github search WinShun");
+        QCOMPARE(enSiteWeb.kind, VoiceIntentKind::WebSearch);
+        QCOMPARE(enSiteWeb.site, std::string("github"));
+        QCOMPARE(enSiteWeb.arg, std::string("WinShun"));
+
+        // Local file/content phrases must NOT be misrouted as site web searches.
         const auto search = parseLocalVoiceCommand("帮我搜一下昨天的合同");
         QCOMPARE(search.kind, VoiceIntentKind::SearchLauncher);
         QCOMPARE(search.arg, std::string("昨天的合同"));
+        QVERIFY(parseLocalVoiceCommand("在桌面搜索合同").kind != VoiceIntentKind::WebSearch);
+        QVERIFY(parseLocalVoiceCommand("把昨天的合同搜出来").kind != VoiceIntentKind::WebSearch);
 
         const auto openApp = parseLocalVoiceCommand("打开微信");
         QCOMPARE(openApp.kind, VoiceIntentKind::OpenApp);
         QCOMPARE(openApp.arg, std::string("微信"));
+
+        const auto openSite = parseLocalVoiceCommand("打开 B 站");
+        QCOMPARE(openSite.kind, VoiceIntentKind::OpenApp);
+        QCOMPARE(openSite.arg, std::string("B 站"));
 
         const auto closeApp = parseLocalVoiceCommand("关闭记事本");
         QCOMPARE(closeApp.kind, VoiceIntentKind::CloseApp);
@@ -758,6 +816,10 @@ private slots:
         const auto aiToggle = parseAiVoiceCommandJson("{\"action\":\"toggle_setting\",\"arg\":\"Launcher/SpacePreview\",\"on\":true}");
         QCOMPARE(aiToggle.kind, VoiceIntentKind::ToggleSetting);
         QCOMPARE(aiToggle.arg, std::string("Launcher/SpacePreview"));
+        const auto aiSiteWeb = parseAiVoiceCommandJson("{\"action\":\"web_search\",\"site\":\"B站\",\"arg\":\"显卡评测\"}");
+        QCOMPARE(aiSiteWeb.kind, VoiceIntentKind::WebSearch);
+        QCOMPARE(aiSiteWeb.site, std::string("B站"));
+        QCOMPARE(aiSiteWeb.arg, std::string("显卡评测"));
         const auto aiUnsafe = parseAiVoiceCommandJson("{\"action\":\"run_shell\",\"arg\":\"rm -rf /\"}");
         QCOMPARE(aiUnsafe.kind, VoiceIntentKind::None);
 
@@ -817,6 +879,200 @@ private slots:
         QVERIFY(shotRes.ok);
         QCOMPARE(lastTool, std::string("screenshot"));
         QCOMPARE(lastArgs["item"].toString(), std::string("ocr"));
+
+        // Site-targeted web search passes both site & text and handles unknown_site cleanly.
+        VoiceHostBridge webHost;
+        webHost.callTool = [&](const std::string& name, winshun::Json args) -> winshun::Json {
+            lastTool = name;
+            lastArgs = std::move(args);
+            if (name == "web_search" && lastArgs["site"].toString() == "未知小站")
+                return winshun::Json::Object {{"ok", false}, {"state", "unknown_site"}, {"site", "未知小站"}};
+            return winshun::Json::Object {{"ok", true}, {"siteName", "哔哩哔哩"}};
+        };
+        const auto biliExec = executeVoiceCommand(biliWeb, webHost, true);
+        QVERIFY(biliExec.ok);
+        QCOMPARE(lastTool, std::string("web_search"));
+        QCOMPARE(lastArgs["site"].toString(), std::string("B站"));
+        QCOMPARE(lastArgs["text"].toString(), std::string("黑神话"));
+        QVERIFY(biliExec.summary.find("哔哩哔哩") != std::string::npos);
+
+        const auto unkExec = executeVoiceCommand({VoiceIntentKind::WebSearch, "测试", 0, false, false, "未知小站"}, webHost, true);
+        QVERIFY(!unkExec.ok && unkExec.isError);
+        QCOMPARE(lastTool, std::string("web_search"));
+        QVERIFY(unkExec.summary.find("未知小站") != std::string::npos);
+
+        // OpenApp calls host open_target first (portable apps, aliases, favorites, websites)
+        // and falls back to show_launcher on ambiguous matches without guessing.
+        std::vector<std::string> openCalls;
+        VoiceHostBridge openHost;
+        openHost.callTool = [&](const std::string& name, winshun::Json args) -> winshun::Json {
+            openCalls.push_back(name);
+            lastTool = name;
+            lastArgs = std::move(args);
+            if (name == "open_target") {
+                const std::string q = lastArgs["query"].toString();
+                if (q == "微信")
+                    return winshun::Json::Object {{"ok", true}, {"state", "opened"}, {"kind", "app"}, {"name", "微信"}};
+                if (q == "B 站")
+                    return winshun::Json::Object {{"ok", true}, {"state", "opened"}, {"kind", "web"}, {"name", "哔哩哔哩"}};
+                if (q == "重名工具")
+                    return winshun::Json::Object {{"ok", false}, {"state", "ambiguous"}};
+            }
+            return winshun::Json::Object {{"ok", true}};
+        };
+        const auto wxRes = executeVoiceCommand(openApp, openHost, true);
+        QVERIFY(wxRes.ok);
+        QCOMPARE(lastTool, std::string("open_target"));
+        QCOMPARE(wxRes.summary, std::string("已打开 微信"));
+
+        const auto siteRes = executeVoiceCommand(openSite, openHost, true);
+        QVERIFY(siteRes.ok);
+        QCOMPARE(lastTool, std::string("open_target"));
+        QCOMPARE(siteRes.summary, std::string("已打开 哔哩哔哩"));
+
+        openCalls.clear();
+        const auto ambRes = executeVoiceCommand({VoiceIntentKind::OpenApp, "重名工具"}, openHost, true);
+        QVERIFY(ambRes.ok);
+        QCOMPARE(openCalls.size(), std::size_t(2));
+        QCOMPARE(openCalls[0], std::string("open_target"));
+        QCOMPARE(openCalls[1], std::string("show_launcher"));
+        QCOMPARE(lastArgs["text"].toString(), std::string("重名工具"));
+    }
+
+    void voiceHostMatchCoversPortableAppsFavoritesAndWebsites()
+    {
+        using namespace ws;
+        using namespace ws::voicematch;
+
+        // Normalization removes CJK-Latin spaces from smartSpacing while preserving Latin word spaces.
+        QCOMPARE(normalizeVoiceTarget(u" B 站！ "), u"b站"_s);
+        QCOMPARE(normalizeVoiceTarget(u"Win 顺"), u"win顺"_s);
+        QCOMPARE(normalizeVoiceTarget(u"VS Code"), u"vs code"_s);
+
+        // Portable apps (e.g. WeChat surviving an OS reinstall without Start Menu / registry entry)
+        // + user-aliased portable app + helper app that should NOT hijack "打开B站".
+        AppList apps;
+        AppInfo portableWeChat = programApp(u"D:\\Portable\\WeChat\\WeChat.exe"_s);
+        apps.push_back(portableWeChat);
+
+        AppInfo portableTool = programApp(u"D:\\Portable\\FastCopy\\FastCopy.exe"_s);
+        portableTool.giveName(u"极速复制"_s);
+        apps.push_back(portableTool);
+
+        AppInfo biliHelper = programApp(u"D:\\Apps\\B站直播姬\\B站直播姬.exe"_s);
+        apps.push_back(biliHelper);
+
+        // Favorites: folder, web link, and a shell command (shell command must NOT auto-execute).
+        FavoriteList favs;
+        Favorite workDir;
+        workDir.kind = Favorite::Kind::Folder;
+        workDir.path = u"D:\\工作文档"_s;
+        workDir.name = u"工作文档"_s;
+        workDir.keyword = u"gz"_s;
+        favs.append(workDir);
+
+        Favorite oaSite = addressFavorite(u"https://oa.example.com/"_s, u"公司OA"_s);
+        favs.append(oaSite);
+
+        Favorite dangerousCmd;
+        dangerousCmd.kind = Favorite::Kind::Command;
+        dangerousCmd.path = u"winshun-cmd:clean"_s;
+        dangerousCmd.name = u"清理脚本"_s;
+        dangerousCmd.command = u"cmd.exe /c del /q temp"_s;
+        favs.append(dangerousCmd);
+
+        // WebShortcuts: default list with Bing moved to #1 + a user-added custom site "掘金".
+        WebShortcuts sites = defaultWebShortcuts();
+        std::ranges::rotate(sites, sites.begin() + 1); // Bing becomes #1 default engine
+        sites.append(WebShortcut {u"jj"_s, u"掘金"_s, u"https://juejin.cn/search?query=%s"_s, u"https://juejin.cn/"_s});
+
+        // 1. Portable WeChat opens directly by spoken "微信" via built-in apps.txt aliases.
+        const LaunchTarget wx = resolveLaunchTarget(u"微信", apps, favs, sites);
+        QCOMPARE(wx.status, LaunchTarget::Status::Matched);
+        QCOMPARE(wx.kind, LaunchTarget::Kind::App);
+        QCOMPARE(wx.target, portableWeChat.launchPath());
+
+        // 2. Portable tool opens by user-given alias AND by original program name.
+        const LaunchTarget fcAlias = resolveLaunchTarget(u"极速复制", apps, favs, sites);
+        QCOMPARE(fcAlias.status, LaunchTarget::Status::Matched);
+        QCOMPARE(fcAlias.target, portableTool.launchPath());
+        const LaunchTarget fcOrig = resolveLaunchTarget(u"FastCopy", apps, favs, sites);
+        QCOMPARE(fcOrig.status, LaunchTarget::Status::Matched);
+        QCOMPARE(fcOrig.target, portableTool.launchPath());
+
+        // 3. Favorites: folder by name or keyword, web bookmark with smartSpacing, shell cmd blocked.
+        const LaunchTarget folderHit = resolveLaunchTarget(u"工作文档", apps, favs, sites);
+        QCOMPARE(folderHit.status, LaunchTarget::Status::Matched);
+        QCOMPARE(folderHit.kind, LaunchTarget::Kind::FavoriteFolder);
+        QCOMPARE(folderHit.target, u"D:\\工作文档"_s);
+        const LaunchTarget folderKw = resolveLaunchTarget(u"gz", apps, favs, sites);
+        QCOMPARE(folderKw.status, LaunchTarget::Status::Matched);
+        QCOMPARE(folderKw.target, u"D:\\工作文档"_s);
+
+        const LaunchTarget oaHit = resolveLaunchTarget(u"公司 OA", apps, favs, sites);
+        QCOMPARE(oaHit.status, LaunchTarget::Status::Matched);
+        QCOMPARE(oaHit.kind, LaunchTarget::Kind::WebPage);
+        QCOMPARE(oaHit.target, u"https://oa.example.com/"_s);
+
+        const LaunchTarget cmdBlocked = resolveLaunchTarget(u"清理脚本", apps, favs, sites);
+        QCOMPARE(cmdBlocked.status, LaunchTarget::Status::NotFound);
+
+        // 4. Open website by spoken alias ("B 站" -> Bilibili home, NOT hijacked by "B站直播姬")
+        //    and custom user site ("掘金"), while exact "B站直播姬" still launches the app.
+        const LaunchTarget openBili = resolveLaunchTarget(u"B 站", apps, favs, sites);
+        QCOMPARE(openBili.status, LaunchTarget::Status::Matched);
+        QCOMPARE(openBili.kind, LaunchTarget::Kind::WebPage);
+        QCOMPARE(openBili.target, u"https://www.bilibili.com/"_s);
+        QCOMPARE(openBili.displayName, u"哔哩哔哩"_s);
+
+        const LaunchTarget openLive = resolveLaunchTarget(u"B站直播姬", apps, favs, sites);
+        QCOMPARE(openLive.status, LaunchTarget::Status::Matched);
+        QCOMPARE(openLive.kind, LaunchTarget::Kind::App);
+        QCOMPARE(openLive.target, biliHelper.launchPath());
+
+        const LaunchTarget openCustom = resolveLaunchTarget(u"掘金", apps, favs, sites);
+        QCOMPARE(openCustom.status, LaunchTarget::Status::Matched);
+        QCOMPARE(openCustom.kind, LaunchTarget::Kind::WebPage);
+        QCOMPARE(openCustom.target, u"https://juejin.cn/"_s);
+
+        // 5. Web search respects #1 default engine (Bing), site alias ("B 站"), custom site ("掘金"),
+        //    major engine fallback ("谷歌" never silently opens Baidu), unknown site & disabled plugin.
+        const WebSearchResolution defSearch = resolveWebSearch(sites, {}, u"今天天气");
+        QCOMPARE(defSearch.status, WebSearchResolution::Status::Ok);
+        QCOMPARE(defSearch.siteName, u"必应"_s);
+        QVERIFY(defSearch.url.startsWith(u"https://www.bing.com/search?q="_s));
+
+        const WebSearchResolution biliSearch = resolveWebSearch(sites, u"B 站", u"黑神话");
+        QCOMPARE(biliSearch.status, WebSearchResolution::Status::Ok);
+        QCOMPARE(biliSearch.siteName, u"哔哩哔哩"_s);
+        QVERIFY(biliSearch.url.startsWith(u"https://search.bilibili.com/all?keyword="_s));
+
+        const WebSearchResolution customSearch = resolveWebSearch(sites, u"掘金", u"Qt6");
+        QCOMPARE(customSearch.status, WebSearchResolution::Status::Ok);
+        QCOMPARE(customSearch.siteName, u"掘金"_s);
+        QCOMPARE(customSearch.url, u"https://juejin.cn/search?query=Qt6"_s);
+
+        const WebSearchResolution googleSearch = resolveWebSearch(sites, u"谷歌", u"Qt6");
+        QCOMPARE(googleSearch.status, WebSearchResolution::Status::Ok);
+        QCOMPARE(googleSearch.siteName, u"Google"_s);
+        QCOMPARE(googleSearch.url, u"https://www.google.com/search?q=Qt6"_s);
+
+        const WebSearchResolution unknownSearch = resolveWebSearch(sites, u"不存在的站点", u"测试");
+        QCOMPARE(unknownSearch.status, WebSearchResolution::Status::UnknownSite);
+
+        const WebSearchResolution disabledSearch = resolveWebSearch({}, u"B站", u"测试");
+        QCOMPARE(disabledSearch.status, WebSearchResolution::Status::NoShortcuts);
+
+        // 6. Ambiguous tie between two identically named apps returns Ambiguous until history picks one.
+        AppList dupApps;
+        AppInfo dup1 = programApp(u"D:\\A\\MyTool.exe"_s);
+        AppInfo dup2 = programApp(u"E:\\B\\MyTool.exe"_s);
+        dupApps.push_back(dup1);
+        dupApps.push_back(dup2);
+        QCOMPARE(resolveLaunchTarget(u"MyTool", dupApps, {}, {}).status, LaunchTarget::Status::Ambiguous);
+        const LaunchTarget resolvedByHistory = resolveLaunchTarget(u"MyTool", dupApps, {}, {}, {dup2.launchPath()});
+        QCOMPARE(resolvedByHistory.status, LaunchTarget::Status::Matched);
+        QCOMPARE(resolvedByHistory.target, dup2.launchPath());
     }
 
     void historyStorePersistsInChinesePathAndFilters()

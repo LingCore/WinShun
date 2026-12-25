@@ -2147,17 +2147,24 @@ void App::applyWebSearch()
     m_launcher->setWebBrowser(m_settings.webBrowser);
 }
 
+void App::openBrowserUrl(const QString& url)
+{
+    if (url.isEmpty())
+        return;
+    static const bool dryRun = qEnvironmentVariableIsSet("WINSHUN_WEB_DRYRUN");
+    qInfo().noquote() << (dryRun ? u"Web: would open %1"_s : u"Web: open %1"_s).arg(url);
+    if (!dryRun && m_settings.webBrowser.isEmpty())
+        shell::openUrl(url);
+    else if (!dryRun)
+        shell::openUrlWith(m_settings.webBrowser, url);
+}
+
 bool App::openWebSearch(const QString& query)
 {
     const QString url = selectedWordsUrl(activeWebShortcuts(), query);
     if (url.isEmpty())
         return false;
-    static const bool dryRun = qEnvironmentVariableIsSet("WINSHUN_WEB_DRYRUN");
-    qInfo().noquote() << (dryRun ? u"Web: would open %1 (the words read from a picture)"_s : u"Web: open %1 (the words read from a picture)"_s).arg(url);
-    if (!dryRun && m_settings.webBrowser.isEmpty())
-        shell::openUrl(url);
-    else if (!dryRun)
-        shell::openUrlWith(m_settings.webBrowser, url);
+    openBrowserUrl(url);
     return true;
 }
 

@@ -89,8 +89,8 @@
       "showWhen": {"mode": ["both", "dictate"]},
       "title": {"zh": "语音控制 Win顺 触发键（智能助手）", "en": "Voice command key (control WinShun & Windows)"},
       "hint": {
-        "zh": "独立按键专管“语音控电脑”，与语音打字互不冲突：按住即可说「搜合同」「打开微信」「音量调到 50」「深色模式」「截个图」「程序有 bug 帮我导出日志」等，毫秒级响应、零误触发",
-        "en": "Dedicated key for voice commands (never conflicts with dictation): hold and say search files, open apps, set volume, dark mode, screenshot, or export diagnostic logs"
+        "zh": "独立按键专管“语音控电脑”，与语音打字互不冲突：按住即可说「搜合同」「打开微信 / B站」「B站搜索 xxx」「音量调到 50」「深色模式」「截个图」「程序有 bug 帮我导出日志」等；自动复用 Win顺 的便携软件与别名、收藏夹和网页搜索网站列表",
+        "en": "Dedicated key for voice commands (never conflicts with dictation): hold and say search files, open apps/websites, site search, set volume, dark mode, screenshot, or export logs; reuses WinShun's portable apps, aliases, favorites, and Web Search sites"
       },
       "options": [
         {"value": "rctrl", "title": {"zh": "右 Ctrl（推荐：与右 Alt 打字互补，按住下指令）", "en": "Right Ctrl (recommended: pairs with Right Alt dictation)"}},

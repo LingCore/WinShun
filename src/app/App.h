@@ -309,6 +309,7 @@ private:
     QQuickWindow* makePreviewWindow(
         FilePreview& preview, QuickLook* quickLook, std::unique_ptr<WindowFrame>& frame, const QString& sizeGroup);
     bool openWebSearch(const QString& query); // false when the optional provider is unavailable
+    void openBrowserUrl(const QString& url);
     const WebShortcuts& activeWebShortcuts() const;
     void applyWebSearch();
     // The screenshot and recording are a plugin of the plugin library

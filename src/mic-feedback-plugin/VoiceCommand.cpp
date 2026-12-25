@@ -150,6 +150,117 @@ bool stripPrefix(const std::string& raw, const std::string& low, std::initialize
     return false;
 }
 
+// Parses natural site-targeted web search phrases such as:
+//   "B站搜索原神", "B 站搜索原神", "用知乎搜一下笔记本", "在 GitHub 搜索 WinShun",
+//   "去小红书搜成都美食", "打开B站搜黑神话", "github search WinShun",
+//   "search github for WinShun".
+// Rejects local/system subjects ("文件", "桌面", "内容", "本地", ...) so file
+// searches never get misrouted to the browser.
+bool tryParseSiteWebSearch(const std::string& raw, const std::string& low, std::string& outSite, std::string& outQuery)
+{
+    auto cleanSite = [](std::string s) {
+        s = trimEdgePunctAndSpace(s);
+        // Strip leading prepositions ("用", "在", "到", "打开", "上").
+        static constexpr const char* kLead[] = {"打开", "用", "在", "到", "上", "去"};
+        bool changed = true;
+        while (changed) {
+            changed = false;
+            for (const char* p : kLead) {
+                const std::string_view pv(p);
+                if (startsWith(s, pv) && s.size() > pv.size()) {
+                    s.erase(0, pv.size());
+                    s = trimEdgePunctAndSpace(s);
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        // Strip trailing locatives ("上面", "里面", "网站", "网页", "上", "里", "中").
+        static constexpr const char* kTrail[] = {"上面", "里面", "网站", "网页", "上", "里", "中"};
+        changed = true;
+        while (changed) {
+            changed = false;
+            for (const char* suf : kTrail) {
+                const std::string_view sv(suf);
+                if (endsWith(s, sv) && s.size() > sv.size()) {
+                    s.erase(s.size() - sv.size());
+                    s = trimEdgePunctAndSpace(s);
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        return s;
+    };
+
+    auto isBlockedSite = [](const std::string& site) {
+        if (site.empty() || site.size() > 30)
+            return true;
+        const std::string sl = toLowerAscii(site);
+        if (startsWith(sl, "把") || containsAny(sl, {
+                "的", "，", "。", "、",
+                "文件", "文件夹", "文档", "桌面", "下载", "电脑", "本地", "本机", "硬盘", "磁盘", "c盘", "d盘", "e盘", "f盘",
+                "内容", "全文", "图片", "照片", "截图", "语音", "历史", "记录", "剪贴板",
+                "设置", "选项", "配置", "插件", "软件", "程序", "应用", "进程", "窗口",
+                "网页", "网上", "上网", "网络", "帮我", "给我", "一下", "什么", "哪里", "怎么",
+                "file", "folder", "local", "content", "desktop", "download", "web", "internet", "settings", "plugin",
+            })) {
+            return true;
+        }
+        return false;
+    };
+
+    // 1. English forms: "search <site> for <query>" and "<site> search <query>".
+    if (startsWith(low, "search ")) {
+        const std::size_t forPos = low.find(" for ", 7);
+        if (forPos != std::string::npos && forPos > 7) {
+            const std::string site = cleanSite(raw.substr(7, forPos - 7));
+            const std::string query = stripTrailingPolite(trimEdgePunctAndSpace(raw.substr(forPos + 5)));
+            if (!isBlockedSite(site) && !query.empty()) {
+                outSite = site;
+                outQuery = query;
+                return true;
+            }
+        }
+    }
+    if (const std::size_t sp = low.find(" search "); sp != std::string::npos && sp > 0) {
+        const std::string site = cleanSite(raw.substr(0, sp));
+        const std::string query = stripTrailingPolite(trimEdgePunctAndSpace(raw.substr(sp + 8)));
+        if (!isBlockedSite(site) && !query.empty()) {
+            outSite = site;
+            outQuery = query;
+            return true;
+        }
+    }
+
+    // 2. Chinese forms: "[用/在/去/到/打开]<site>[上/里]<搜索动词><query>".
+    static constexpr const char* kVerbs[] = {
+        "搜索一下", "搜一下", "搜索", "搜下", "搜", "查一下", "查找",
+    };
+    std::size_t bestPos = std::string::npos;
+    std::size_t bestLen = 0;
+    for (const char* v : kVerbs) {
+        const std::string_view vv(v);
+        const std::size_t pos = raw.find(vv);
+        if (pos != std::string::npos && pos > 0) {
+            if (pos < bestPos || (pos == bestPos && vv.size() > bestLen)) {
+                bestPos = pos;
+                bestLen = vv.size();
+            }
+        }
+    }
+    if (bestPos != std::string::npos) {
+        const std::string site = cleanSite(raw.substr(0, bestPos));
+        const std::string query = stripTrailingPolite(trimEdgePunctAndSpace(raw.substr(bestPos + bestLen)));
+        if (!isBlockedSite(site) && !query.empty()) {
+            outSite = site;
+            outQuery = query;
+            return true;
+        }
+    }
+    return false;
+}
+
 // Parses spoken Chinese integer 0..100 ("零".."一百", "五十", "三十五", "十五", "八").
 std::optional<int> parseChineseNumber0To100(std::string_view text)
 {
@@ -1098,13 +1209,29 @@ VoiceIntent parseLocalVoiceCommand(const std::string& utf8Text, const std::strin
     if (stripPrefix(work, low, {"翻译一下", "翻译", "translate "}, rest))
         return {VoiceIntentKind::Translate, rest, 0, false, false};
 
-    // 10. Web search.
+    // 10. Web search (default engine OR site-targeted such as "B站搜索xxx", "谷歌搜索xxx", "用知乎搜xxx").
     if (stripPrefix(work, low,
-            {"百度一下", "百度搜索", "百度", "谷歌搜索", "谷歌一下", "谷歌", "必应搜索", "网页搜索", "网上搜索", "网上搜", "上网搜",
-             "搜一下网页", "搜索网页", "web search ", "google ", "search web "},
+            {"网页搜索", "网上搜索", "网上搜", "上网搜", "搜一下网页", "搜索网页", "搜网页", "web search ", "search web "},
             rest)) {
-        return {VoiceIntentKind::WebSearch, rest, 0, false, false};
+        return {VoiceIntentKind::WebSearch, rest, 0, false, false, {}};
     }
+    if (stripPrefix(work, low, {"百度一下", "百度搜索", "百度搜", "百度 ", "baidu "}, rest))
+        return {VoiceIntentKind::WebSearch, rest, 0, false, false, "百度"};
+    if (stripPrefix(work, low, {"谷歌一下", "谷歌搜索", "谷歌搜", "谷歌 ", "google "}, rest))
+        return {VoiceIntentKind::WebSearch, rest, 0, false, false, "谷歌"};
+    if (stripPrefix(work, low, {"必应一下", "必应搜索", "必应搜", "必应 ", "bing "}, rest))
+        return {VoiceIntentKind::WebSearch, rest, 0, false, false, "必应"};
+    {
+        std::string site;
+        std::string query;
+        if (tryParseSiteWebSearch(work, low, site, query))
+            return {VoiceIntentKind::WebSearch, std::move(query), 0, false, false, std::move(site)};
+    }
+    // Bare prefix fallback for "百度xxx" / "谷歌xxx" without a space (e.g. "百度今天天气").
+    if (stripPrefix(work, low, {"百度"}, rest))
+        return {VoiceIntentKind::WebSearch, rest, 0, false, false, "百度"};
+    if (stripPrefix(work, low, {"谷歌"}, rest))
+        return {VoiceIntentKind::WebSearch, rest, 0, false, false, "谷歌"};
 
     // 11. Launcher open / Voice history.
     if (containsAny(low, {"语音历史", "语音记录", "听写历史"}))
@@ -1149,6 +1276,7 @@ VoiceIntent parseAiVoiceCommandJson(const std::string& rawJsonText)
 
     const std::string action = toLowerAscii((*parsed)["action"].toString());
     const std::string arg = trimEdgePunctAndSpace((*parsed)["arg"].toString());
+    const std::string site = trimEdgePunctAndSpace((*parsed)["site"].toString());
     const int value = (*parsed)["value"].isNumber() ? static_cast<int>((*parsed)["value"].toInt()) : 0;
     const bool hasOn = (*parsed)["on"].isBool();
     const bool on = (*parsed)["on"].toBool();
@@ -1190,7 +1318,7 @@ VoiceIntent parseAiVoiceCommandJson(const std::string& rawJsonText)
     if (action == "translate" && !arg.empty())
         return {VoiceIntentKind::Translate, arg, 0, false, false};
     if (action == "web_search" && !arg.empty())
-        return {VoiceIntentKind::WebSearch, arg, 0, false, false};
+        return {VoiceIntentKind::WebSearch, arg, 0, false, false, site};
     if (action == "search_content")
         return {VoiceIntentKind::SearchLauncher, arg, 0, true, true};
     if (action == "search")
@@ -1230,10 +1358,10 @@ VoiceIntent resolveVoiceCommandWithLlm(const std::string& utf8Text, const Polish
         "- {\"action\":\"show_clipboard\"} (open WinShun clipboard history panel)\n"
         "- {\"action\":\"screenshot\",\"arg\":\"start\"|\"ocr\"|\"last\"}\n"
         "- {\"action\":\"translate\",\"arg\":\"<text>\"}\n"
-        "- {\"action\":\"web_search\",\"arg\":\"<query>\"}\n"
+        "- {\"action\":\"web_search\",\"site\":\"<optional site name>\",\"arg\":\"<query>\"}\n"
         "- {\"action\":\"search_content\",\"arg\":\"<text inside files>\"}\n"
         "- {\"action\":\"search\",\"arg\":\"<file or query>\"} (also use for shutdown/restart/sleep/recycle-bin confirmation: arg=\"关机\"|\"重启\"|\"睡眠\"|\"清空回收站\")\n"
-        "- {\"action\":\"open_app\",\"arg\":\"<app or folder name>\"}\n"
+        "- {\"action\":\"open_app\",\"arg\":\"<app, favorite folder, or website name>\"}\n"
         "- {\"action\":\"close_app\",\"arg\":\"<app name>\"}\n"
         "- {\"action\":\"none\"} if unclear or unrelated.\n";
 
@@ -1593,10 +1721,26 @@ VoiceCommandOutcome executeVoiceCommand(const VoiceIntent& intent, const VoiceHo
     }
     case VoiceIntentKind::WebSearch: {
         if (host.callTool) {
-            const winshun::Json ans = host.callTool("web_search", winshun::Json::Object {{"text", intent.arg}});
+            winshun::Json::Object args {{"text", intent.arg}};
+            if (!intent.site.empty())
+                args["site"] = intent.site;
+            const winshun::Json ans = host.callTool("web_search", winshun::Json(std::move(args)));
             if (!ans.has("error")) {
+                if (ans["state"].toString() == "unknown_site") {
+                    out.isError = true;
+                    out.summary = zh
+                        ? ("网页搜索未找到「" + intent.site + "」，可在网页搜索设置中添加")
+                        : ("Site \"" + intent.site + "\" not in Web Search settings");
+                    return out;
+                }
+                const std::string siteName = ans["siteName"].toString();
                 out.ok = true;
-                out.summary = zh ? ("已网页搜索：" + intent.arg) : ("Web search: " + intent.arg);
+                if (!siteName.empty()) {
+                    out.summary = zh ? ("已用" + siteName + "搜索：" + intent.arg)
+                                     : ("Searched " + siteName + ": " + intent.arg);
+                } else {
+                    out.summary = zh ? ("已网页搜索：" + intent.arg) : ("Web search: " + intent.arg);
+                }
                 return out;
             }
         }
@@ -1624,13 +1768,38 @@ VoiceCommandOutcome executeVoiceCommand(const VoiceIntent& intent, const VoiceHo
         return out;
     }
     case VoiceIntentKind::OpenApp: {
+        // 1. Ask WinShun host first so portable software folders, user aliases,
+        //    Store/MSIX apps, desktop shortcuts, favorites (folders/apps/URLs),
+        //    and configured websites open directly with proper unelevated launch.
+        if (host.callTool) {
+            const winshun::Json ans = host.callTool("open_target", winshun::Json::Object {{"query", intent.arg}});
+            if (!ans.has("error")) {
+                const std::string state = ans["state"].toString();
+                if (state == "opened") {
+                    const std::string name = ans["name"].toString().empty() ? intent.arg : ans["name"].toString();
+                    out.ok = true;
+                    out.summary = zh ? ("已打开 " + name) : ("Opened " + name);
+                    return out;
+                }
+                if (state == "ambiguous") {
+                    if (callShowLauncher(host, intent.arg)) {
+                        out.ok = true;
+                        out.summary = zh ? ("找到多个「" + intent.arg + "」，请在 Win顺 按 Enter 选择")
+                                         : ("Multiple matches for \"" + intent.arg + "\" (press Enter)");
+                        return out;
+                    }
+                }
+            }
+        }
+        // 2. Built-in Windows shell targets (Recycle Bin, This PC, Desktop, Downloads,
+        //    Notepad, etc.) and fallback for older WinShun hosts without open_target.
         std::string launched;
         if (launchKnownOrStartMenuApp(intent.arg, launched)) {
             out.ok = true;
             out.summary = zh ? ("已打开 " + launched) : ("Opened " + launched);
             return out;
         }
-        // Fallback: hand straight to WinShun's instant launcher search.
+        // 3. Fallback: hand straight to WinShun's instant launcher search.
         if (callShowLauncher(host, intent.arg)) {
             out.ok = true;
             out.summary = zh ? ("已在 Win顺 查找「" + intent.arg + "」，按 Enter 打开")

@@ -95,6 +95,7 @@ qt_add_library(wscore STATIC
     Unc.cpp Unc.h
     UsageReport.cpp UsageReport.h
     UserApps.h
+    VoiceMatch.cpp VoiceMatch.h
     VolumeProtocol.cpp VolumeProtocol.h
     WebDav.cpp WebDav.h
     WebShortcut.cpp WebShortcut.h

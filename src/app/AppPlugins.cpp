@@ -48,6 +48,7 @@
 #include "Unc.h"
 #include "Updater.h"
 #include "UpdatePackage.h"
+#include "VoiceMatch.h"
 #include "WebDav.h"
 #include "WinShunUri.h"
 #include "platform/Credentials.h"
@@ -72,6 +73,7 @@
 
 #include <QBuffer>
 #include <QClipboard>
+#include <QDateTime>
 #include <QDebug>
 #include <QDir>
 #include <QFile>
@@ -768,21 +770,90 @@ void App::setUpAppTools()
                 *m_pluginHost, text, [done](const QJsonObject& answer) { done({answer}); },
                 arguments.value(u"dictionary"_s).toBool(), target == u"auto"_s ? QString() : target);
         }});
-    // 识别文字并网页搜索: Win顺's default web search.
+    // 识别文字并网页搜索 / 语音指定站点搜索: Win顺's default or named web search.
     tools.push_back({u"web_search"_s, plugin::Permission::WinshunOpen,
         [this](const QString&, const QString&, const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done) {
             const QString text = arguments.value(u"text"_s).toString().simplified().left(1000);
+            const QString site = arguments.value(u"site"_s).toString().simplified().left(100);
             if (text.isEmpty()) {
                 done(toolError(u"text is empty"_s));
                 return;
             }
-            if (!openWebSearch(text)) {
+            const voicematch::WebSearchResolution res = voicematch::resolveWebSearch(activeWebShortcuts(), site, text);
+            if (res.status == voicematch::WebSearchResolution::Status::Ok) {
+                openBrowserUrl(res.url);
+                done({QJsonObject {{u"ok"_s, true}, {u"siteName"_s, res.siteName}, {u"url"_s, res.url}}});
+                return;
+            }
+            if (res.status == voicematch::WebSearchResolution::Status::UnknownSite) {
                 if (m_messages)
-                    m_messages->showNotification(tr("网页搜索插件未启用"),
-                        tr("请在设置 → 插件中安装并启用网页搜索，并添加要搜索的网站。"), [this] { showWebSettings(); });
-                done(toolError(tr("网页搜索插件未启用或没有可用的网站，请在设置 → 插件中安装并启用网页搜索")));
-            } else
-                done({});
+                    m_messages->showNotification(tr("网页搜索中未找到“%1”").arg(site),
+                        tr("点击打开网页搜索设置，添加这个网站后就能直接语音搜索。"), [this] { showWebSettings(); });
+                done({QJsonObject {{u"ok"_s, false}, {u"state"_s, u"unknown_site"_s}, {u"site"_s, site}}});
+                return;
+            }
+            if (m_messages)
+                m_messages->showNotification(tr("网页搜索插件未启用"),
+                    tr("请在设置 → 插件中安装并启用网页搜索，并添加要搜索的网站。"), [this] { showWebSettings(); });
+            done(toolError(tr("网页搜索插件未启用或没有可用的网站，请在设置 → 插件中安装并启用网页搜索")));
+        }});
+    // Open a trusted user app (Start Menu, Store/MSIX, desktop shortcut, portable
+    // software folder, user alias), favorite (folder/file/app/web link), or
+    // configured website home page for official plugins (e.g. voice commands).
+    tools.push_back({u"open_target"_s, plugin::Permission::WinshunOpen,
+        [this](const QString& pluginId, const QString&, const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done) {
+            if (!plugin::officialPluginId(pluginId)) {
+                done(toolError(u"open_target is restricted to official WinShun plugins"_s));
+                return;
+            }
+            const QString query = arguments.value(u"query"_s).toString().simplified().left(200);
+            if (query.isEmpty()) {
+                done(toolError(u"query is empty"_s));
+                return;
+            }
+            const std::shared_ptr<const AppList> appsPtr = m_apps ? m_apps->apps() : nullptr;
+            const AppList emptyApps;
+            const FavoriteList emptyFavs;
+            const qint64 now = QDateTime::currentMSecsSinceEpoch();
+            const QStringList history = m_history ? m_history->ranked(query, now) : QStringList {};
+            const History::Affinities affinities = m_history ? m_history->affinities(query, now) : History::Affinities {};
+            const voicematch::LaunchTarget match = voicematch::resolveLaunchTarget(
+                query, appsPtr ? *appsPtr : emptyApps, m_favorites ? m_favorites->items() : emptyFavs,
+                activeWebShortcuts(), history, affinities);
+
+            if (match.status == voicematch::LaunchTarget::Status::Ambiguous) {
+                done({QJsonObject {{u"ok"_s, false}, {u"state"_s, u"ambiguous"_s}}});
+                return;
+            }
+            if (match.status != voicematch::LaunchTarget::Status::Matched || match.target.isEmpty()) {
+                done({QJsonObject {{u"ok"_s, false}, {u"state"_s, u"not_found"_s}}});
+                return;
+            }
+
+            QString kindStr = u"app"_s;
+            switch (match.kind) {
+            case voicematch::LaunchTarget::Kind::App:
+            case voicematch::LaunchTarget::Kind::FavoriteApp:
+                kindStr = u"app"_s;
+                shell::launchApp(match.target, false);
+                break;
+            case voicematch::LaunchTarget::Kind::FavoriteFolder:
+            case voicematch::LaunchTarget::Kind::FavoriteFile:
+                kindStr = match.kind == voicematch::LaunchTarget::Kind::FavoriteFolder ? u"folder"_s : u"file"_s;
+                shell::open(match.target, false);
+                break;
+            case voicematch::LaunchTarget::Kind::WebPage:
+                kindStr = u"web"_s;
+                openBrowserUrl(match.target);
+                break;
+            case voicematch::LaunchTarget::Kind::None:
+                done({QJsonObject {{u"ok"_s, false}, {u"state"_s, u"not_found"_s}}});
+                return;
+            }
+            if (match.recordHistory && m_settings.recordHistory && m_history)
+                m_history->record(match.target, query, now);
+            done({QJsonObject {{u"ok"_s, true}, {u"state"_s, u"opened"_s}, {u"kind"_s, kindStr},
+                {u"name"_s, match.displayName}}});
         }});
     // Shut down, restart, sleep or hibernate the computer (system:power, 0.41.0;
     // the gestures plugin): `action` is shutdown, restart, sleep or hibernate.

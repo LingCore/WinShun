@@ -49,9 +49,9 @@ enum class VoiceIntentKind {
     ShowClipboard,     // open WinShun clipboard history panel
     Screenshot,        // arg: "start" | "ocr" | "last"
     Translate,         // arg: text to translate
-    WebSearch,         // arg: query
+    WebSearch,         // arg: query, site: optional target site name/keyword (empty = user's default engine)
     SearchLauncher,    // arg: launcher query text (empty opens launcher), boolValue: true = content scope
-    OpenApp,           // arg: app/folder name
+    OpenApp,           // arg: app, favorite folder/file, or website name
     CloseApp,          // arg: process/app name -> safe `kill <arg>` in launcher
 };
 
@@ -61,6 +61,7 @@ struct VoiceIntent {
     int intValue = 0;
     bool boolValue = false;
     bool hasBool = false;
+    std::string site; // optional target site for WebSearch (empty = default web search engine)
 };
 
 struct VoiceCommandOutcome {

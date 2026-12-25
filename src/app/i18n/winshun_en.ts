@@ -16259,6 +16259,14 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Some features have not been restored</translation>
     </message>
     <message>
+        <source>网页搜索中未找到“%1”</source>
+        <translation>“%1” was not found in Web search</translation>
+    </message>
+    <message>
+        <source>点击打开网页搜索设置，添加这个网站后就能直接语音搜索。</source>
+        <translation>Click to open Web search settings and add this site for voice search.</translation>
+    </message>
+    <message>
         <source>网页搜索插件未启用</source>
         <translation>Web search plugin is not enabled</translation>
     </message>
