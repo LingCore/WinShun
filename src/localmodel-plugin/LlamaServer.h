@@ -52,8 +52,8 @@ struct LogFacts {
     bool atModel = false; // it has begun on the model: started, its devices found
 };
 void readLogLine(const std::string& line, LogFacts& facts);
-// Why it stopped, said for the user, from its last lines.
-std::string failureText(const std::vector<std::string>& lastLines, bool gpu, bool chinese);
+// Why it stopped, said for the user, from its last lines and exit code.
+std::string failureText(const std::vector<std::string>& lastLines, unsigned long exitCode, bool gpu, bool chinese);
 // Why it ended by itself after it had loaded (its exit code and last lines):
 // memory, else the code.
 std::string stoppedText(const std::vector<std::string>& lastLines, unsigned long exitCode, bool gpu, bool chinese);
@@ -88,6 +88,14 @@ public:
     // After a failed start: the GPU was the trouble (its memory, its driver),
     // so the CPU alone may do.
     bool gpuTrouble() const;
+    // After a failed GPU start: the program started and the failure is not a
+    // missing component or a bad/unsupported model file, so trying the CPU
+    // (away from ggml-vulkan.dll) is worthwhile — including silent driver
+    // crashes during startup (GitHub #861).
+    bool shouldTryCpu() const;
+    // After a failed start: memory or VRAM ran out (rather than a driver hang
+    // or crash).
+    bool memoryShortage() const;
     const Launch& launch() const { return m_launch; }
     LogFacts facts() const;
     // The process's private bytes (what the model and its cache take).
@@ -100,7 +108,9 @@ private:
     void giveUp(const std::string& why, long long seconds, long long frozenSeconds, int health);
 
     Launch m_launch;
+    bool m_started = false;
     bool m_timedOut = false;
+    unsigned long m_exitCode = 0;
     std::string m_report;
     HANDLE m_process = nullptr;
     std::thread m_reader;

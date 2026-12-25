@@ -333,14 +333,28 @@ struct Pieces {
 //   driver-hangs  as llama-server with a graphics driver that hangs: never gets
 //                 to the model where it finds the Vulkan backend, beside itself
 //                 or in its current folder, whatever --device says
+//   crash-on-gpu  exits 0xC0000005 after an info line when the Vulkan backend
+//                 is there, as a driver crash during common_params_fit_impl (#861)
+//   crash-always  exits 0xC0000005 after an info line on GPU and CPU alike
+//   bad-model     prints a corrupt-file error and exits 1
 //   slow-start    503 to /health until it has been asked sixteen times
 int fakeLlamaServer(const QStringList& args)
 {
     const auto after = [&](const QString& name) { return args.value(args.indexOf(name) + 1); };
     const QString how = QFileInfo(after(u"--model"_s)).completeBaseName();
-    const bool gpu = how == u"driver-hangs" ? QFile::exists(u"ggml-vulkan.dll"_s)
-            || QFile::exists(QCoreApplication::applicationDirPath() + u"/ggml-vulkan.dll"_s)
-                                            : after(u"--device"_s) != u"none";
+    const bool hasVulkan = QFile::exists(u"ggml-vulkan.dll"_s)
+        || QFile::exists(QCoreApplication::applicationDirPath() + u"/ggml-vulkan.dll"_s);
+    const bool gpu = (how == u"driver-hangs" || how == u"crash-on-gpu") ? hasVulkan : after(u"--device"_s) != u"none";
+    if ((how == u"crash-on-gpu" && gpu) || how == u"crash-always") {
+        std::fputs("0.00.254.863 I common_params_fit_impl: getting device memory data for initial parameters:\n", stderr);
+        std::fflush(stderr);
+        ::ExitProcess(0xC0000005ul);
+    }
+    if (how == u"bad-model") {
+        std::fputs("llama_model_load: error loading model: invalid magic\n", stderr);
+        std::fflush(stderr);
+        return 1;
+    }
     std::fputs((how == u"stuck-at-start" || how == u"driver-hangs") && gpu ? "llama_server: initializing ...\n" : "load_tensors: loading model tensors\n", stderr);
     std::fflush(stderr);
     if (how == u"never" || ((how.startsWith(u"stuck-") || how == u"driver-hangs") && gpu))
@@ -729,13 +743,27 @@ private slots:
         QCOMPARE(timed.device, std::string("NVIDIA GeForce RTX 4060 Laptop GPU"));
         QCOMPARE(timed.offloaded, 25);
 
-        const auto unknown = lm::failureText({"llama_model_load: error loading model: error loading model architecture: unknown model architecture: 'futurenet'"}, true, true);
+        const auto unknown = lm::failureText({"llama_model_load: error loading model: error loading model architecture: unknown model architecture: 'futurenet'"}, 1, true, true);
         QVERIFY2(unknown.find("futurenet") != std::string::npos && unknown.find("不认识") != std::string::npos, unknown.c_str());
-        const auto memory = lm::failureText({"ggml_vulkan: Device memory allocation of size 2147483648 failed.", "ErrorOutOfDeviceMemory"}, true, true);
+        const auto memory = lm::failureText({"ggml_vulkan: Device memory allocation of size 2147483648 failed.", "ErrorOutOfDeviceMemory"}, 1, true, true);
         QVERIFY2(memory.find("显存") != std::string::npos, memory.c_str());
-        QCOMPARE(lm::failureText({"main: something else went wrong"}, false, false),
+        const auto oomCode = lm::failureText({"0.00.254.863 I common_params_fit_impl: getting device memory data for initial parameters:"}, 0xC0000017ul, false, true);
+        QVERIFY2(oomCode.find("内存不够") != std::string::npos, oomCode.c_str());
+        const auto missingDll = lm::failureText({}, 0xC0000135ul, true, true);
+        QVERIFY2(missingDll.find("0xC0000135") != std::string::npos && missingDll.find("重新安装") != std::string::npos, missingDll.c_str());
+        const auto illegalInsn = lm::failureText({}, 0xC000001Dul, false, true);
+        QVERIFY2(illegalInsn.find("0xC000001D") != std::string::npos && illegalInsn.find("WinShun-diagnostics.zip") != std::string::npos, illegalInsn.c_str());
+        const auto crash = lm::failureText({"0.00.254.863 I common_params_fit_impl: getting device memory data for initial parameters:"}, 0xC0000005ul, false, true);
+        QVERIFY2(crash.find("0xC0000005") != std::string::npos && crash.find("common_params_fit_impl") != std::string::npos
+                && crash.find("WinShun-diagnostics.zip") != std::string::npos,
+            crash.c_str());
+        QCOMPARE(lm::failureText({"main: something else went wrong"}, 0, false, false),
             std::string("The model did not load (main: something else went wrong)"));
-        QCOMPARE(lm::failureText({}, false, true), std::string("模型没能加载"));
+        QCOMPARE(lm::failureText({}, 0, false, true), std::string("模型没能加载"));
+        // Long UTF-8 line is truncated on a character boundary, never splitting a multi-byte sequence.
+        const std::string longZh(60, 'a');
+        const auto trimmed = lm::failureText({longZh + "中文路径测试中文路径测试中文路径测试中文路径测试中文路径测试中文路径测试中文路径测试中文路径测试"}, 0, false, true);
+        QVERIFY2(QString::fromUtf8(trimmed.data(), static_cast<qsizetype>(trimmed.size())).toUtf8().toStdString() == trimmed, "valid UTF-8");
 
         // Ended by itself after loading: the job's memory limit (STATUS_NO_MEMORY), a crash.
         const auto noMemory = lm::stoppedText({"0.05.008.092 I slot launch_slot_: id  0 | task 0 | processing task"}, 0xC0000017ul, true, true);
@@ -1000,6 +1028,79 @@ private slots:
         engine.configure(config, true);
         QVERIFY(engine.acquire().port != 0);
         QCOMPARE(reports.size(), std::size_t(1));
+    }
+
+    // A graphics driver crash during startup (common_params_fit_impl) prints no
+    // error line and exits at once (GitHub #861): fall back to the CPU away
+    // from ggml-vulkan.dll, and keep using the CPU until the choice is touched.
+    void crashedGpuFallsBackToCpu()
+    {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath(u"llama/gpu"_s));
+        const QString program = dir.filePath(u"llama/llama-server.exe"_s);
+        QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), program));
+        QFile backend(dir.filePath(u"llama/gpu/ggml-vulkan.dll"_s));
+        QVERIFY(backend.open(QIODevice::WriteOnly));
+        backend.close();
+
+        lm::EngineConfig config = fakeModel(dir, "crash-on-gpu");
+        config.program = pathOf(program);
+        std::vector<std::string> reports;
+        lm::Engine engine([] {}, [&](const std::string& report) { reports.push_back(report); });
+        engine.configure(config, true);
+
+        const lm::Target first = engine.acquire();
+        QVERIFY2(first.port != 0, first.message.c_str());
+        QCOMPARE(engine.state().phase, lm::Engine::Phase::Loaded);
+        QVERIFY(engine.state().cpuFallback);
+        QCOMPARE(reports.size(), std::size_t(1));
+        QVERIFY2(reports[0].find("0xC0000005") != std::string::npos, reports[0].c_str());
+        QVERIFY2(reports[0].find("common_params_fit_impl") != std::string::npos, reports[0].c_str());
+
+        // Let go of and needed again: straight to the CPU, without crashing the GPU again.
+        QVERIFY(engine.unload());
+        QVERIFY(engine.acquire().port != 0);
+        QVERIFY(engine.state().cpuFallback);
+        QCOMPARE(reports.size(), std::size_t(1));
+
+        // The choice touched: the GPU is tried again.
+        lm::EngineConfig cpu = config;
+        cpu.gpu = false;
+        engine.configure(cpu, true);
+        engine.configure(config, true);
+        QVERIFY(engine.acquire().port != 0);
+        QCOMPARE(reports.size(), std::size_t(2));
+    }
+
+    // Crashes on both GPU and CPU: both runs are logged, and the card tells the
+    // exit code and where to export diagnostics (GitHub #861).
+    void crashedEverywhereReportsCode()
+    {
+        QTemporaryDir dir;
+        std::vector<std::string> reports;
+        lm::Engine engine([] {}, [&](const std::string& report) { reports.push_back(report); });
+        engine.configure(fakeModel(dir, "crash-always"), true);
+        const lm::Target failed = engine.acquire();
+        QCOMPARE(failed.code, std::string("load_failed"));
+        QCOMPARE(engine.state().phase, lm::Engine::Phase::Failed);
+        QCOMPARE(reports.size(), std::size_t(2));
+        QVERIFY2(reports[0].starts_with("crash-always (GPU): llama-server ended (0xC0000005)"), reports[0].c_str());
+        QVERIFY2(reports[1].starts_with("crash-always (CPU): llama-server ended (0xC0000005)"), reports[1].c_str());
+        QVERIFY2(failed.message.find("0xC0000005") != std::string::npos, failed.message.c_str());
+        QVERIFY2(failed.message.find("WinShun-diagnostics.zip") != std::string::npos, failed.message.c_str());
+    }
+
+    // A corrupt or unsupported model file is not retried on the CPU.
+    void badModelDoesNotRetryCpu()
+    {
+        QTemporaryDir dir;
+        std::vector<std::string> reports;
+        lm::Engine engine([] {}, [&](const std::string& report) { reports.push_back(report); });
+        engine.configure(fakeModel(dir, "bad-model"), true);
+        const lm::Target failed = engine.acquire();
+        QCOMPARE(failed.code, std::string("load_failed"));
+        QCOMPARE(reports.size(), std::size_t(1));
+        QVERIFY2(failed.message.find("文件可能不完整") != std::string::npos, failed.message.c_str());
     }
 
     // The CPU no better: said as what happened, without guessing at why.

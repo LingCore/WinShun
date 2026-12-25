@@ -109,3 +109,4 @@
 ### 本地模型（`winshun.localmodel`）
 
 - **“只用 CPU”也卡在显卡驱动上（#733）**：llama.cpp 启动时把程序旁边和当前文件夹里的 `ggml-*.dll` 全部加载，`--device none` 不影响这一步；`ggml-vulkan.dll` 一加载就去初始化显卡驱动，驱动卡死时日志只有一行 `initializing ...`，占满一个核。改用 CPU 重试和“只用 CPU”都会同样卡住 → `ggml-vulkan.dll` 放在 `llama\gpu\`，只有用显卡时才以它为当前文件夹启动（`lm::startFolder`）；升级 llama.cpp 时别把它放回程序旁边。复现：放一个在 `DllMain` 里死循环的同名 DLL。
+- **显卡驱动启动即崩溃时不打印报错关键词，不会回退 CPU 且卡片丢退出码（#861）**：`llama-server` 在 `common_params_fit_impl`（查设备显存）等显卡初始化阶段原生崩溃（如 `0xC0000005`）时，进程直接退出、既没超时也没打出 `ggml_vulkan: error` / `out of memory` 等关键词，最后一行只是普通 INFO 日志；原先 `Engine::acquire` 只在超时或命中关键词时才回退 CPU，`failureText` 也没传退出码 → 只要显卡模式下进程已启动且不是缺组件（`0xC0000135`/`0xC000007B`）或坏模型/未知架构，失败一律回退 CPU（不加载 `ggml-vulkan.dll`），非显存不足导致的显卡失败成功回退后记住跳过显卡直到改模型或设备；`failureText` 接收退出码并展示错误码与导出 `WinShun-diagnostics.zip` 指引，`plugins.log` 保留最后 24 行且运行中崩溃（`reap`）同样记入日志。

@@ -18,7 +18,7 @@ namespace lm {
 namespace {
 
 constexpr std::size_t kTailLines = 60;
-constexpr std::size_t kReportLines = 12; // of them, into the plugin's log
+constexpr std::size_t kReportLines = 24; // of them, into the plugin's log (keeps Vulkan device lines too)
 // The longest one turn of the wait for /health can take (a probe that times
 // out on connect and again on the answer, then the pause). Longer than that,
 // the computer was asleep or the process frozen (Modern Standby): the model
@@ -161,13 +161,47 @@ void readLogLine(const std::string& line, LogFacts& facts)
 
 namespace {
 
-bool memoryTrouble(const std::string& all)
+bool memoryTrouble(const std::string& all, unsigned long exitCode = 0)
 {
+    // STATUS_NO_MEMORY, STATUS_COMMITMENT_LIMIT: the job's limit or the system's.
+    if (exitCode == 0xC0000017ul || exitCode == 0xC000012Dul)
+        return true;
     for (const char* text : {"out of memory", "failed to allocate", "unable to allocate", "outofdevicememory", "not enough memory", "bad_alloc"}) {
         if (all.find(text) != std::string::npos)
             return true;
     }
     return false;
+}
+
+bool modelTrouble(const std::string& all)
+{
+    for (const char* text : {"unknown model architecture", "failed to load model", "error loading model", "failed to read", "invalid magic"}) {
+        if (all.find(text) != std::string::npos)
+            return true;
+    }
+    return false;
+}
+
+std::string trimUtf8(std::string_view text, std::size_t maxBytes)
+{
+    if (text.size() <= maxBytes)
+        return std::string(text);
+    std::size_t cut = maxBytes;
+    while (cut > 0 && (static_cast<unsigned char>(text[cut]) & 0xC0) == 0x80)
+        --cut;
+    return std::string(text.substr(0, cut)) + "…";
+}
+
+std::string formatExitCode(unsigned long exitCode, bool chinese)
+{
+    if (exitCode == 0)
+        return {};
+    if (exitCode >= 0x80000000ul) {
+        char code[16];
+        std::snprintf(code, sizeof code, "0x%08lX", exitCode);
+        return code;
+    }
+    return (chinese ? "退出码 " : "exit ") + std::to_string(exitCode);
 }
 
 std::string lowered(const std::vector<std::string>& lines)
@@ -182,8 +216,7 @@ std::string lowered(const std::vector<std::string>& lines)
 
 std::string stoppedText(const std::vector<std::string>& lines, unsigned long exitCode, bool gpu, bool chinese)
 {
-    // STATUS_NO_MEMORY, STATUS_COMMITMENT_LIMIT: the job's limit or the system's.
-    if (exitCode == 0xC0000017ul || exitCode == 0xC000012Dul || memoryTrouble(lowered(lines)))
+    if (memoryTrouble(lowered(lines), exitCode))
         return gpu ? (chinese ? "模型用着用着停了：显存或内存不够。换小一点的模型，或把“显卡”改成“只用 CPU”"
                               : "The model stopped: not enough video or system memory. Pick a smaller model, or set GPU to CPU only")
                    : (chinese ? "模型用着用着停了：内存不够，换小一点的模型" : "The model stopped: not enough memory. Pick a smaller model");
@@ -193,7 +226,7 @@ std::string stoppedText(const std::vector<std::string>& lines, unsigned long exi
                    : std::string("The model stopped unexpectedly (") + code + "); it loads again when next needed";
 }
 
-std::string failureText(const std::vector<std::string>& lines, bool gpu, bool chinese)
+std::string failureText(const std::vector<std::string>& lines, unsigned long exitCode, bool gpu, bool chinese)
 {
     const std::string all = lowered(lines);
     const auto has = [&](const char* text) { return all.find(text) != std::string::npos; };
@@ -209,21 +242,39 @@ std::string failureText(const std::vector<std::string>& lines, bool gpu, bool ch
                        : "This llama.cpp does not know this kind of model" + (arch.empty() ? std::string() : " (" + arch + ")")
                 + ": pick another model or wait for an update";
     }
-    if (memoryTrouble(all))
+    if (memoryTrouble(all, exitCode))
         return gpu ? (chinese ? "显存或内存不够：换小一点的模型，或把“显卡”改成“只用 CPU”"
                               : "Not enough video or system memory: pick a smaller model, or set GPU to CPU only")
                    : (chinese ? "内存不够：换小一点的模型" : "Not enough memory: pick a smaller model");
-    if (has("failed to load model") || has("error loading model") || has("failed to read") || has("invalid magic"))
+    if (exitCode == 0xC0000135ul || exitCode == 0xC000007Bul) {
+        const std::string code = formatExitCode(exitCode, chinese);
+        return chinese ? "插件组件不完整（" + code + "），请重新安装“本地模型”插件"
+                       : "The plugin is incomplete (" + code + "): install Local models again";
+    }
+    if (exitCode == 0xC000001Dul) {
+        return chinese ? "这台电脑的处理器不支持当前模型组件（0xC000001D）。可到 设置 › 常规 › 诊断日志 导出 WinShun-diagnostics.zip 反馈"
+                       : "This CPU does not support an instruction used by the model runtime (0xC000001D). Export WinShun-diagnostics.zip under Settings › General › Diagnostic logs to report this";
+    }
+    if (modelTrouble(all))
         return chinese ? "模型没能加载：文件可能不完整，或不是 llama.cpp 能用的模型"
                        : "The model did not load: the file may be incomplete, or not one llama.cpp can use";
     std::string last;
     for (auto it = lines.rbegin(); it != lines.rend() && last.empty(); ++it)
         last = winshun::trim(*it);
-    if (last.size() > 160)
-        last = last.substr(0, 160) + "…";
-    if (last.empty())
-        return chinese ? "模型没能加载" : "The model did not load";
-    return chinese ? "模型没能加载（" + last + "）" : "The model did not load (" + last + ")";
+    last = trimUtf8(last, 160);
+    const std::string code = formatExitCode(exitCode, chinese);
+    std::string detail;
+    if (!code.empty() && !last.empty())
+        detail = code + (chinese ? "，" : ", ") + last;
+    else
+        detail = !code.empty() ? code : last;
+    const std::string diag = exitCode != 0
+        ? (chinese ? "。可到 设置 › 常规 › 诊断日志 导出 WinShun-diagnostics.zip 反馈"
+                   : ". Export WinShun-diagnostics.zip under Settings › General › Diagnostic logs to report this")
+        : std::string();
+    if (detail.empty())
+        return (chinese ? "模型没能加载" : "The model did not load") + diag;
+    return (chinese ? "模型没能加载（" + detail + "）" : "The model did not load (" + detail + ")") + diag;
 }
 
 int probe(int port, const char* path, int timeoutMs)
@@ -295,9 +346,16 @@ std::string LlamaServer::reap(bool chinese)
     DWORD code = 0;
     if (!m_process || !::GetExitCodeProcess(m_process, &code))
         code = 0;
+    m_exitCode = code;
     if (m_reader.joinable())
         m_reader.join(); // its last lines: the pipe broke with the process
-    const std::string text = stoppedText(lastLines(), code, m_launch.gpu, chinese);
+    const std::vector<std::string> lines = lastLines();
+    char ended[40];
+    std::snprintf(ended, sizeof ended, "llama-server stopped (0x%08lX)", code);
+    m_report = ended;
+    for (std::size_t i = lines.size() > kReportLines ? lines.size() - kReportLines : 0; i < lines.size(); ++i)
+        m_report += "\n    " + trimUtf8(lines[i], 240);
+    const std::string text = stoppedText(lines, code, m_launch.gpu, chinese);
     stop();
     return text;
 }
@@ -327,16 +385,33 @@ bool LlamaServer::lostPort() const
 
 bool LlamaServer::gpuTrouble() const
 {
-    for (const std::string& line : lastLines()) {
+    const std::vector<std::string> lines = lastLines();
+    if (memoryTrouble(lowered(lines), m_exitCode))
+        return true;
+    for (const std::string& line : lines) {
         const std::string l = lower(line);
         const bool vulkanFault = l.find("ggml_vulkan") != std::string::npos
             && (l.find("error") != std::string::npos || l.find("failed") != std::string::npos || l.find("lost") != std::string::npos);
-        if (vulkanFault || l.find("outofdevicememory") != std::string::npos
-            || l.find("device lost") != std::string::npos || l.find("out of memory") != std::string::npos
-            || l.find("failed to allocate") != std::string::npos || l.find("unable to allocate") != std::string::npos)
+        if (vulkanFault || l.find("device lost") != std::string::npos)
             return true;
     }
     return false;
+}
+
+bool LlamaServer::memoryShortage() const
+{
+    return memoryTrouble(lowered(lastLines()), m_exitCode);
+}
+
+bool LlamaServer::shouldTryCpu() const
+{
+    if (!m_started)
+        return false;
+    if (m_timedOut || gpuTrouble())
+        return true;
+    if (m_exitCode == 0xC0000135ul || m_exitCode == 0xC000007Bul)
+        return false;
+    return !modelTrouble(lowered(lastLines()));
 }
 
 std::uint64_t LlamaServer::memory() const
@@ -403,7 +478,9 @@ bool LlamaServer::start(const Launch& launch, const std::filesystem::path& log, 
         m_tail.clear();
     }
     m_launch = launch;
+    m_started = false;
     m_timedOut = false;
+    m_exitCode = 0;
     m_report.clear();
     std::error_code ec;
     if (!std::filesystem::is_regular_file(launch.program, ec)) {
@@ -455,6 +532,7 @@ bool LlamaServer::start(const Launch& launch, const std::filesystem::path& log, 
         error = (chinese ? "llama-server 启动失败（错误 " : "llama-server did not start (error ") + std::to_string(startError) + ")";
         return false;
     }
+    m_started = true;
     ::CloseHandle(info.hThread);
     m_process = info.hProcess;
     m_reader = std::thread([this, readEnd, log] { readOutput(readEnd, log); });
@@ -475,10 +553,11 @@ bool LlamaServer::start(const Launch& launch, const std::filesystem::path& log, 
         if (!running()) {
             DWORD code = 0;
             ::GetExitCodeProcess(m_process, &code);
+            m_exitCode = code;
             char ended[40];
             std::snprintf(ended, sizeof ended, "llama-server ended (0x%08lX)", code);
             giveUp(ended, seconds(had), seconds(frozen), health); // and the reader has every line now
-            error = failureText(lastLines(), launch.gpu, chinese);
+            error = failureText(lastLines(), code, launch.gpu, chinese);
             return false;
         }
         if (const int answer = probe(launch.port, "/health", 1000); answer == 200)
@@ -520,7 +599,7 @@ void LlamaServer::giveUp(const std::string& why, long long seconds, long long fr
     stop();
     const std::vector<std::string> lines = lastLines();
     for (std::size_t i = lines.size() > kReportLines ? lines.size() - kReportLines : 0; i < lines.size(); ++i)
-        m_report += "\n    " + lines[i].substr(0, 240);
+        m_report += "\n    " + trimUtf8(lines[i], 240);
 }
 
 } // namespace lm

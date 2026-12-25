@@ -91,7 +91,7 @@ private:
     std::string m_error;
     bool m_stopped = false; // see State::stopped
     bool m_cpuFallback = false;
-    bool m_gpuStuck = false; // a load on it never ended and the CPU's did: the CPU until the choice is touched
+    bool m_gpuStuck = false; // a load on it hung or crashed and the CPU's did not: the CPU until the choice is touched
     int m_active = 0;
     std::chrono::steady_clock::time_point m_lastUse = std::chrono::steady_clock::now();
 

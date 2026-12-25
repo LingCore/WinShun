@@ -79,15 +79,18 @@ Target Engine::acquire()
         launch.port = freePort();
         ok = start();
     }
-    if (!ok && !m_canceled && launch.gpu && (m_server.timedOut() || m_server.gpuTrouble())) {
-        // The GPU could not (too little video memory, a driver fault), or
-        // never finished (a driver that hangs says nothing): the CPU instead,
-        // and the card says so.
-        const bool hung = m_server.timedOut();
+    if (!ok && !m_canceled && launch.gpu && m_server.shouldTryCpu()) {
+        // The GPU could not (too little video memory, a driver fault or silent
+        // crash during startup, GitHub #861), or never finished (a driver that
+        // hangs says nothing, #733): the CPU instead, and the card says so.
+        // Remember the fallback when the GPU hung or faulted rather than
+        // running short of memory, so idle reloads do not crash the driver
+        // again until the choice is touched.
+        const bool rememberCpu = m_server.timedOut() || !m_server.memoryShortage();
         launch.gpu = false;
         launch.port = freePort();
         ok = start();
-        if (ok && hung) {
+        if (ok && rememberCpu) {
             const std::lock_guard lock(m_mutex);
             m_gpuStuck = config.sameModel(m_config); // not a choice made while it loaded
         }
@@ -121,6 +124,7 @@ void Engine::tick()
     if (!serverLock)
         return; // loading: tried again next time
     bool stopped = false;
+    std::string report;
     {
         const std::lock_guard lock(m_mutex);
         if (!m_server.running()) {
@@ -129,6 +133,8 @@ void Engine::tick()
                 // card says why; the next request loads it again.
                 m_phase = Phase::Failed;
                 m_error = m_server.reap(m_chinese);
+                if (m_report && !m_server.report().empty())
+                    report = m_loaded.alias + (m_server.launch().gpu ? " (GPU): " : " (CPU): ") + m_server.report();
                 m_stopped = true;
                 stopped = true;
             }
@@ -142,6 +148,8 @@ void Engine::tick()
             }
         }
     }
+    if (!report.empty() && m_report)
+        m_report(report);
     if (stopped && m_changed)
         m_changed();
 }
