@@ -125,7 +125,7 @@ QString firstFileIn(const QString& folder, const QStringList& names)
     return {};
 }
 
-// One value of the registry, a REG_EXPAND_SZ expanded. PATH may be long.
+// One value of the registry, with environment variables expanded even if saved as REG_SZ. PATH may be long.
 QString registryText(HKEY root, const wchar_t* key, const wchar_t* value)
 {
     DWORD size = 0;
@@ -135,7 +135,7 @@ QString registryText(HKEY root, const wchar_t* key, const wchar_t* value)
     size = static_cast<DWORD>(text.size() * sizeof(wchar_t));
     if (::RegGetValueW(root, key, value, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, nullptr, text.data(), &size) != ERROR_SUCCESS)
         return {};
-    return QString::fromWCharArray(text.c_str());
+    return expanded(QString::fromWCharArray(text.c_str()));
 }
 
 } // namespace

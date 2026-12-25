@@ -1685,8 +1685,8 @@ QString applyChange(const Entry& e, State& s, const Change& c, const Env& env)
     case Type::Choice: {
         if (!v.isString())
             return u"Must be one of: %1."_s.arg(allowedChoices(e));
-        const QString given = v.toString().trimmed().toLower();
-        const auto it = std::ranges::find_if(e.choices, [&](const Choice& ch) { return ch.value == given; });
+        const QString given = v.toString().trimmed();
+        const auto it = std::ranges::find_if(e.choices, [&](const Choice& ch) { return ch.value.compare(given, Qt::CaseInsensitive) == 0; });
         if (it == e.choices.end())
             return u"'%1' is not one of: %2."_s.arg(v.toString(), allowedChoices(e));
         if (e.check) {

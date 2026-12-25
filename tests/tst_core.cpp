@@ -14205,14 +14205,22 @@ private slots:
         catalog.setPowerCommands(true);
         QCOMPARE(catalogChanged.size(), 1); // nothing new, no new search
         SearchEngine engine(&service, &apps, &catalog);
-        QSignalSpy spy(&engine, &SearchEngine::resultsReady);
+        SearchResults rows;
+        bool done = false;
+        quint64 want = 0;
+        QObject::connect(&engine, &SearchEngine::resultsReady, &engine,
+            [&](quint64 id, const SearchResults& got) {
+                if (id == want) {
+                    rows = got;
+                    done = true;
+                }
+            });
         SearchEngine::Request req;
         req.text = u"gj"_s;
         req.scope = Scope::All;
         req.limit = 20;
-        engine.submit(std::move(req));
-        QVERIFY(spy.wait(5000));
-        const SearchResults rows = spy.first().at(1).value<SearchResults>();
+        want = engine.submit(std::move(req));
+        QTRY_VERIFY_WITH_TIMEOUT(done, 5000);
         QVERIFY(rows.size() >= 2);
         QCOMPARE(rows.first().name, u"GJ Notes"_s);
 
