@@ -171,17 +171,32 @@ int xyplorerFixture(const QString& ready, const QString& stateFile)
 
 int tessoaFixture(const QString& ready, const QString& folderFile)
 {
+    WNDCLASSEXW helperClass {sizeof helperClass};
+    helperClass.lpfnWndProc = ::DefWindowProcW;
+    helperClass.hInstance = ::GetModuleHandleW(nullptr);
+    helperClass.lpszClassName = L"Winit Thread Event Target";
+    ::RegisterClassExW(&helperClass);
+    const HWND helper = ::CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"Winit Thread Event Target", L"",
+        WS_POPUP | WS_VISIBLE, -32000, -32000, 15, 15, nullptr, nullptr, helperClass.hInstance, nullptr);
     const HWND window = ::CreateWindowExW(WS_EX_NOACTIVATE, L"STATIC", L"Tessoa fixture", WS_OVERLAPPED | WS_VISIBLE,
         -32000, -32000, 100, 100, nullptr, nullptr, nullptr, nullptr);
-    if (!window) return 1;
-    const auto destroy = qScopeGuard([&] { ::DestroyWindow(window); });
+    if (!helper || !window) {
+        if (helper) ::DestroyWindow(helper);
+        if (window) ::DestroyWindow(window);
+        return 1;
+    }
+    const auto destroy = qScopeGuard([&] {
+        ::DestroyWindow(window);
+        ::DestroyWindow(helper);
+    });
     const std::wstring name = L"\\\\.\\pipe\\tessoa.q." + std::to_wstring(::GetCurrentProcessId());
     ws::win32::UniqueHandle pipe(::CreateNamedPipeW(name.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
         PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, 4096, 4096, 0, nullptr));
     if (!pipe.valid()) return 2;
     QFile signal(ready);
     if (!signal.open(QIODevice::WriteOnly)) return 3;
-    signal.write(QByteArray::number(reinterpret_cast<quintptr>(window)));
+    signal.write(QByteArray::number(reinterpret_cast<quintptr>(window)) + '\n'
+        + QByteArray::number(reinterpret_cast<quintptr>(helper)));
     signal.close();
     const QByteArray suffix = "\nhwnd " + QByteArray::number(reinterpret_cast<quintptr>(window)) + '\n';
     for (int i = 0; i < 13; ++i) {
@@ -1384,15 +1399,20 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(ready).size() > 0, 5000);
         QFile handshake(ready);
         QVERIFY(handshake.open(QIODevice::ReadOnly));
-        const HWND window = reinterpret_cast<HWND>(handshake.readAll().toULongLong());
+        const QList<QByteArray> handles = handshake.readAll().split('\n');
+        QCOMPARE(handles.size(), 2);
+        const HWND window = reinterpret_cast<HWND>(handles[0].toULongLong());
+        const HWND helper = reinterpret_cast<HWND>(handles[1].toULongLong());
         QVERIFY(ws::filemanager::kindOf(window) == ws::filemanager::Kind::Tessoa);
+        QVERIFY(!ws::filemanager::kindOf(helper).has_value());
         QCOMPARE(QString::fromStdWString(ws::filemanager::frontFolder(window)), folder);
         QVERIFY(state.open(QIODevice::WriteOnly | QIODevice::Truncate));
         state.close(); // Tessoa's next active tab is a virtual page.
         QVERIFY(ws::filemanager::frontFolder(window).empty()); // #2
         // Our test copy lacks the tessoa-file-app-api=1 Comments resource, so
-        // program() must refuse to launch it as an old Tessoa build.
-        QVERIFY(ws::filemanager::program(ws::filemanager::Kind::Tessoa).empty());
+        // program() must refuse to pick it (an installed copy on the host may still be returned).
+        const std::wstring foundProgram = ws::filemanager::program(ws::filemanager::Kind::Tessoa);
+        QVERIFY(foundProgram.empty() || ::_wcsicmp(foundProgram.c_str(), executable.toStdWString().c_str()) != 0);
         QCOMPARE(ws::tessoa::tabs(window).api, 1); // #3: empty frame -> API 1 peer
         QVERIFY(state.open(QIODevice::WriteOnly | QIODevice::Truncate));
         state.write("api 2\ntab 15 c " + folder.toUtf8() + "\ntab 42 v \\\\nas\\share\ntab 9 b C:\\work\n");

@@ -576,7 +576,8 @@ std::wstring tessoaProgram()
         ::CoTaskMemFree(folder);
         if (base.empty())
             continue;
-        for (const wchar_t* suffix : {L"\\tessoa\\tessoa.exe", L"\\Tessoa\\tessoa.exe"}) {
+        for (const wchar_t* suffix :
+            {L"\\Programs\\Tessoa\\tessoa.exe", L"\\Programs\\tessoa\\tessoa.exe", L"\\tessoa\\tessoa.exe", L"\\Tessoa\\tessoa.exe"}) {
             if (tessoaCanOpen(base + suffix))
                 return base + suffix;
         }
@@ -1823,7 +1824,17 @@ std::optional<Kind> kindOf(HWND window)
         && (::GetWindowLongPtrW(window, GWL_EXSTYLE) & (WS_EX_APPWINDOW | WS_EX_TOOLWINDOW)) == WS_EX_APPWINDOW
         && win32::equalsIgnoreCase(baseName(programOf(window)), L"rustyfiles.exe"))
         return Kind::Rustyfiles;
-    if (::wcscmp(name, L"tessoa.picker") != 0 && ::GetAncestor(window, GA_ROOT) == window && !::GetWindow(window, GW_OWNER)
+    // Tessoa creates a visible WS_EX_TOOLWINDOW "Winit Thread Event Target"
+    // window alongside its main window, plus hidden WorkerW/IME helper windows.
+    // Skip pickers, helper classes and tool windows so firstWindow()/openFolders()
+    // only target real Tessoa main windows.
+    if (::wcscmp(name, L"tessoa.picker") != 0
+        && ::wcscmp(name, L"Winit Thread Event Target") != 0
+        && ::wcscmp(name, L"WorkerW") != 0
+        && ::wcscmp(name, L"IME") != 0
+        && ::wcscmp(name, L"MSCTFIME UI") != 0
+        && !(::GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOOLWINDOW)
+        && ::GetAncestor(window, GA_ROOT) == window && !::GetWindow(window, GW_OWNER)
         && win32::equalsIgnoreCase(baseName(programOf(window)), L"tessoa.exe"))
         return Kind::Tessoa;
     return std::nullopt;
