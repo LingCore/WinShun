@@ -2318,24 +2318,24 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* ancho
     // 1. Primary creation & file actions for this box.
     if (isFolder) {
         std::vector<MenuEntry> newSub = {
-            {.id = kNewFolder, .text = zh ? L"\u6587\u4ef6\u5939" : L"Folder"},
-            {.id = kNewTextFile, .text = zh ? L"\u6587\u672c\u6587\u6863 (.txt)" : L"Text Document (.txt)"},
-            {.id = kNewMarkdown, .text = zh ? L"Markdown \u7b14\u8bb0 (.md)" : L"Markdown Note (.md)"},
+            {.id = kNewFolder, .text = zh ? L"\u6587\u4ef6\u5939" : L"Folder", .icon = PhIcon::FolderPlus},
+            {.id = kNewTextFile, .text = zh ? L"\u6587\u672c\u6587\u6863 (.txt)" : L"Text Document (.txt)", .icon = PhIcon::FileText},
+            {.id = kNewMarkdown, .text = zh ? L"Markdown \u7b14\u8bb0 (.md)" : L"Markdown Note (.md)", .icon = PhIcon::NotePencil},
             MenuEntry::sep(),
-            {.id = kNewBox, .text = zh ? L"\u65b0\u5efa\u684c\u9762\u76d2\u5b50\u2026" : L"New Desktop Box\u2026"},
+            {.id = kNewBox, .text = zh ? L"\u65b0\u5efa\u684c\u9762\u76d2\u5b50\u2026" : L"New Desktop Box\u2026", .icon = PhIcon::SquaresFour},
         };
-        entries.push_back(MenuEntry {.text = zh ? L"\u65b0\u5efa" : L"New", .children = std::move(newSub)});
-        entries.push_back(MenuEntry {.id = kPaste, .text = zh ? L"\u7c98\u8d34" : L"Paste", .shortcut = L"Ctrl+V", .enabled = canPaste});
-        entries.push_back(MenuEntry {.id = kOpenFolder, .text = zh ? L"\u5728\u8d44\u6e90\u7ba1\u7406\u5668\u4e2d\u6253\u5f00" : L"Open in File Explorer"});
-        entries.push_back(MenuEntry {.id = kOpenTerminal, .text = zh ? L"\u5728\u6b64\u6253\u5f00\u7ec8\u7aef" : L"Open in Terminal"});
+        entries.push_back(MenuEntry {.text = zh ? L"\u65b0\u5efa" : L"New", .icon = PhIcon::Plus, .children = std::move(newSub)});
+        entries.push_back(MenuEntry {.id = kPaste, .text = zh ? L"\u7c98\u8d34" : L"Paste", .shortcut = L"Ctrl+V", .enabled = canPaste, .icon = PhIcon::Clipboard});
+        entries.push_back(MenuEntry {.id = kOpenFolder, .text = zh ? L"\u5728\u8d44\u6e90\u7ba1\u7406\u5668\u4e2d\u6253\u5f00" : L"Open in File Explorer", .icon = PhIcon::FolderOpen});
+        entries.push_back(MenuEntry {.id = kOpenTerminal, .text = zh ? L"\u5728\u6b64\u6253\u5f00\u7ec8\u7aef" : L"Open in Terminal", .icon = PhIcon::TerminalWindow});
         entries.push_back(MenuEntry::sep());
     } else if (isSmart) {
-        entries.push_back(MenuEntry {.id = kRefresh, .text = zh ? L"\u7acb\u5373\u5237\u65b0\u667a\u80fd\u76d2\u5b50" : L"Refresh Smart Box", .shortcut = L"F5"});
-        entries.push_back(MenuEntry {.id = kNewBox, .text = zh ? L"\u65b0\u5efa\u684c\u9762\u76d2\u5b50\u2026" : L"New Desktop Box\u2026"});
+        entries.push_back(MenuEntry {.id = kRefresh, .text = zh ? L"\u7acb\u5373\u5237\u65b0\u667a\u80fd\u76d2\u5b50" : L"Refresh Smart Box", .shortcut = L"F5", .icon = PhIcon::ArrowsClockwise});
+        entries.push_back(MenuEntry {.id = kNewBox, .text = zh ? L"\u65b0\u5efa\u684c\u9762\u76d2\u5b50\u2026" : L"New Desktop Box\u2026", .icon = PhIcon::Plus});
         entries.push_back(MenuEntry::sep());
     } else if (isNote) {
-        entries.push_back(MenuEntry {.id = kEditNote, .text = zh ? L"\u7f16\u8f91\u968f\u624b\u8bb0\u2026" : L"Edit Quick Note\u2026"});
-        entries.push_back(MenuEntry {.id = kNewBox, .text = zh ? L"\u65b0\u5efa\u684c\u9762\u76d2\u5b50\u2026" : L"New Desktop Box\u2026"});
+        entries.push_back(MenuEntry {.id = kEditNote, .text = zh ? L"\u7f16\u8f91\u968f\u624b\u8bb0\u2026" : L"Edit Quick Note\u2026", .icon = PhIcon::NotePencil});
+        entries.push_back(MenuEntry {.id = kNewBox, .text = zh ? L"\u65b0\u5efa\u684c\u9762\u76d2\u5b50\u2026" : L"New Desktop Box\u2026", .icon = PhIcon::Plus});
         entries.push_back(MenuEntry::sep());
     }
 
@@ -2347,24 +2347,24 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* ancho
             {.id = kSortSize, .text = zh ? L"\u6309\u5927\u5c0f" : L"Size", .checked = tab->sortBy == SortBy::Size},
             {.id = kSortType, .text = zh ? L"\u6309\u7c7b\u578b" : L"Type", .checked = tab->sortBy == SortBy::Type},
             MenuEntry::sep(),
-            {.id = kSortAsc, .text = zh ? L"\u5347\u5e8f" : L"Ascending", .checked = !tab->sortDesc},
-            {.id = kSortDesc, .text = zh ? L"\u964d\u5e8f" : L"Descending", .checked = tab->sortDesc},
+            {.id = kSortAsc, .text = zh ? L"\u5347\u5e8f" : L"Ascending", .checked = !tab->sortDesc, .icon = PhIcon::SortAscending},
+            {.id = kSortDesc, .text = zh ? L"\u964d\u5e8f" : L"Descending", .checked = tab->sortDesc, .icon = PhIcon::SortDescending},
         };
-        entries.push_back(MenuEntry {.text = zh ? L"\u6392\u5e8f\u65b9\u5f0f" : L"Sort By", .children = std::move(sortSub)});
+        entries.push_back(MenuEntry {.text = zh ? L"\u6392\u5e8f\u65b9\u5f0f" : L"Sort By", .icon = PhIcon::ArrowsDownUp, .children = std::move(sortSub)});
     }
 
     {
         std::vector<MenuEntry> lookSub;
         if (tab && !isNote) {
             const bool listNow = tab->viewMode == ViewMode::List || (tab->viewMode == ViewMode::Inherit && bw.state.defaultListView);
-            lookSub.push_back(MenuEntry {.id = kViewGrid, .text = zh ? L"\u56fe\u6807\u7f51\u683c\u89c6\u56fe" : L"Icon Grid View", .checked = !listNow});
-            lookSub.push_back(MenuEntry {.id = kViewList, .text = zh ? L"\u7d27\u51d1\u5217\u8868\u89c6\u56fe" : L"Compact List View", .checked = listNow});
+            lookSub.push_back(MenuEntry {.id = kViewGrid, .text = zh ? L"\u56fe\u6807\u7f51\u683c\u89c6\u56fe" : L"Icon Grid View", .checked = !listNow, .icon = PhIcon::SquaresFour});
+            lookSub.push_back(MenuEntry {.id = kViewList, .text = zh ? L"\u7d27\u51d1\u5217\u8868\u89c6\u56fe" : L"Compact List View", .checked = listNow, .icon = PhIcon::List});
             lookSub.push_back(MenuEntry::sep());
         }
-        lookSub.push_back(MenuEntry {.id = kToggleCollapse, .text = zh ? L"\u5377\u8d77\u4e3a\u6807\u9898\u6761" : L"Roll Up to Header", .checked = bw.state.box.collapsed});
-        lookSub.push_back(MenuEntry {.id = kToggleEdgeDock, .text = zh ? L"\u8d34\u8fb9\u81ea\u52a8\u6536\u8d77\uff08\u80f6\u56ca\uff09" : L"Edge Auto-Dock Capsule", .checked = bw.state.box.edgeDock});
-        lookSub.push_back(MenuEntry {.id = kTogglePrivacy, .text = zh ? L"\u9690\u79c1\u906e\u853d\u6b64\u76d2\u5b50" : L"Privacy Shield This Box", .checked = bw.state.box.privacy});
-        lookSub.push_back(MenuEntry {.id = kToggleLock, .text = zh ? L"\u9501\u5b9a\u4f4d\u7f6e\u4e0e\u5927\u5c0f" : L"Lock Position & Size", .checked = bw.state.box.locked});
+        lookSub.push_back(MenuEntry {.id = kToggleCollapse, .text = zh ? L"\u5377\u8d77\u4e3a\u6807\u9898\u6761" : L"Roll Up to Header", .checked = bw.state.box.collapsed, .icon = PhIcon::CaretUp});
+        lookSub.push_back(MenuEntry {.id = kToggleEdgeDock, .text = zh ? L"\u8d34\u8fb9\u81ea\u52a8\u6536\u8d77\uff08\u80f6\u56ca\uff09" : L"Edge Auto-Dock Capsule", .checked = bw.state.box.edgeDock, .icon = PhIcon::SidebarSimple});
+        lookSub.push_back(MenuEntry {.id = kTogglePrivacy, .text = zh ? L"\u9690\u79c1\u906e\u853d\u6b64\u76d2\u5b50" : L"Privacy Shield This Box", .checked = bw.state.box.privacy, .icon = PhIcon::EyeSlash});
+        lookSub.push_back(MenuEntry {.id = kToggleLock, .text = zh ? L"\u9501\u5b9a\u4f4d\u7f6e\u4e0e\u5927\u5c0f" : L"Lock Position & Size", .checked = bw.state.box.locked, .icon = PhIcon::LockSimple});
         lookSub.push_back(MenuEntry::sep());
         for (int i = 0; i < static_cast<int>(std::size(kAccentPresets)); ++i) {
             const std::uint32_t swatch = i == 0 ? look.accent : argbOf(kAccentPresets[i].hex);
@@ -2375,34 +2375,34 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* ancho
                 .swatchArgb = swatch,
             });
         }
-        entries.push_back(MenuEntry {.text = zh ? L"\u5916\u89c2\u4e0e\u884c\u4e3a" : L"Appearance & Behavior", .children = std::move(lookSub)});
+        entries.push_back(MenuEntry {.text = zh ? L"\u5916\u89c2\u4e0e\u884c\u4e3a" : L"Appearance & Behavior", .icon = PhIcon::Palette, .children = std::move(lookSub)});
     }
     entries.push_back(MenuEntry::sep());
 
     // 3. Desktop Organize + Desktop Settings submenus.
     {
         std::vector<MenuEntry> orgSub = {
-            {.id = kAutoCategorize, .text = zh ? L"\u4e00\u952e\u6309\u7c7b\u578b\u5206\u76d2\u6574\u7406" : L"Auto-Categorize Desktop"},
-            {.id = kPreviewOrganize, .text = zh ? L"\u6574\u7406\u684c\u9762\u6587\u4ef6\uff08\u9884\u89c8\u79fb\u52a8\uff09\u2026" : L"Organize Desktop Files (Preview)\u2026"},
+            {.id = kAutoCategorize, .text = zh ? L"\u4e00\u952e\u6309\u7c7b\u578b\u5206\u76d2\u6574\u7406" : L"Auto-Categorize Desktop", .icon = PhIcon::Sparkle},
+            {.id = kPreviewOrganize, .text = zh ? L"\u6574\u7406\u684c\u9762\u6587\u4ef6\uff08\u9884\u89c8\u79fb\u52a8\uff09\u2026" : L"Organize Desktop Files (Preview)\u2026", .icon = PhIcon::Broom},
         };
         if (canUndo)
-            orgSub.push_back(MenuEntry {.id = kUndoOrganize, .text = zh ? L"\u64a4\u9500\u4e0a\u6b21\u6574\u7406" : L"Undo Last Organize"});
+            orgSub.push_back(MenuEntry {.id = kUndoOrganize, .text = zh ? L"\u64a4\u9500\u4e0a\u6b21\u6574\u7406" : L"Undo Last Organize", .icon = PhIcon::ArrowUUpLeft});
         orgSub.push_back(MenuEntry::sep());
-        orgSub.push_back(MenuEntry {.id = kOpenRecycleBin, .text = zh ? L"\u6253\u5f00\u56de\u6536\u7ad9" : L"Open Recycle Bin"});
-        entries.push_back(MenuEntry {.text = zh ? L"\u684c\u9762\u6574\u7406" : L"Organize Desktop", .children = std::move(orgSub)});
+        orgSub.push_back(MenuEntry {.id = kOpenRecycleBin, .text = zh ? L"\u6253\u5f00\u56de\u6536\u7ad9" : L"Open Recycle Bin", .icon = PhIcon::Trash});
+        entries.push_back(MenuEntry {.text = zh ? L"\u684c\u9762\u6574\u7406" : L"Organize Desktop", .icon = PhIcon::Broom, .children = std::move(orgSub)});
     }
     {
         std::vector<MenuEntry> deskSub = {
-            {.id = kToggleDesktopIcons, .text = zh ? L"\u9690\u85cf\u7cfb\u7edf\u539f\u751f\u684c\u9762\u56fe\u6807" : L"Hide Native Desktop Icons", .checked = iconsHidden},
-            {.id = kToggleDblClickHide, .text = zh ? L"\u53cc\u51fb\u684c\u9762\u7a7a\u767d\u5904\u9690\u85cf\u5168\u90e8" : L"Double-Click Desktop to Hide All", .checked = dblClickHide},
+            {.id = kToggleDesktopIcons, .text = zh ? L"\u9690\u85cf\u7cfb\u7edf\u539f\u751f\u684c\u9762\u56fe\u6807" : L"Hide Native Desktop Icons", .checked = iconsHidden, .icon = PhIcon::Eye},
+            {.id = kToggleDblClickHide, .text = zh ? L"\u53cc\u51fb\u684c\u9762\u7a7a\u767d\u5904\u9690\u85cf\u5168\u90e8" : L"Double-Click Desktop to Hide All", .checked = dblClickHide, .icon = PhIcon::CursorClick},
             MenuEntry::sep(),
-            {.id = kOpenWelcome, .text = zh ? L"\u65b0\u624b\u4e0a\u624b\u63d0\u793a\u4e0e\u51b2\u7a81\u68c0\u6d4b\u2026" : L"Quick Tips & Conflict Check\u2026"},
+            {.id = kOpenWelcome, .text = zh ? L"\u65b0\u624b\u4e0a\u624b\u63d0\u793a\u4e0e\u51b2\u7a81\u68c0\u6d4b\u2026" : L"Quick Tips & Conflict Check\u2026", .icon = PhIcon::Info},
         };
-        entries.push_back(MenuEntry {.text = zh ? L"\u684c\u9762\u8bbe\u7f6e" : L"Desktop Settings", .children = std::move(deskSub)});
+        entries.push_back(MenuEntry {.text = zh ? L"\u684c\u9762\u8bbe\u7f6e" : L"Desktop Settings", .icon = PhIcon::SlidersHorizontal, .children = std::move(deskSub)});
     }
     entries.push_back(MenuEntry::sep());
-    entries.push_back(MenuEntry {.id = kManage, .text = zh ? L"\u7ba1\u7406\u684c\u9762\u76d2\u5b50\u4e0e\u89c4\u5219\u2026" : L"Manage Boxes & Rules\u2026"});
-    entries.push_back(MenuEntry {.id = kRemoveBox, .text = zh ? L"\u79fb\u9664\u6b64\u76d2\u5b50\uff08\u4e0d\u5220\u6587\u4ef6\uff09" : L"Remove This Box (Keep Files)", .danger = true});
+    entries.push_back(MenuEntry {.id = kManage, .text = zh ? L"\u7ba1\u7406\u684c\u9762\u76d2\u5b50\u4e0e\u89c4\u5219\u2026" : L"Manage Boxes & Rules\u2026", .icon = PhIcon::GearSix});
+    entries.push_back(MenuEntry {.id = kRemoveBox, .text = zh ? L"\u79fb\u9664\u6b64\u76d2\u5b50\uff08\u4e0d\u5220\u6587\u4ef6\uff09" : L"Remove This Box (Keep Files)", .danger = true, .icon = PhIcon::Trash});
 
     const ScopedFlag guard {m_menuOpen};
     const int cmd = showThemedMenu(bw.hwnd, screenPt, look, entries, anchorRect);
@@ -2626,9 +2626,9 @@ void BoxHost::showTabContextMenu(BoxWindow& bw, int tabIndex, POINT screenPt)
     enum Cmd { kRename = 1, kSplit = 2, kClose = 3, kMergeBase = 100 };
 
     std::vector<MenuEntry> entries;
-    entries.push_back(MenuEntry {.id = kRename, .text = zh ? L"\u91cd\u547d\u540d\u6807\u7b7e\u9875\u2026" : L"Rename Tab\u2026"});
+    entries.push_back(MenuEntry {.id = kRename, .text = zh ? L"\u91cd\u547d\u540d\u6807\u7b7e\u9875\u2026" : L"Rename Tab\u2026", .icon = PhIcon::PencilSimple});
     if (multiTab) {
-        entries.push_back(MenuEntry {.id = kSplit, .text = zh ? L"\u62c6\u5206\u4e3a\u72ec\u7acb\u76d2\u5b50" : L"Split into New Box"});
+        entries.push_back(MenuEntry {.id = kSplit, .text = zh ? L"\u62c6\u5206\u4e3a\u72ec\u7acb\u76d2\u5b50" : L"Split into New Box", .icon = PhIcon::ArrowSquareOut});
     }
 
     std::vector<std::string> mergeTargets;
@@ -2642,6 +2642,7 @@ void BoxHost::showTabContextMenu(BoxWindow& bw, int tabIndex, POINT screenPt)
         entries.push_back(MenuEntry {
             .id = kMergeBase + static_cast<int>(mergeTargets.size()),
             .text = (zh ? L"\u5408\u5e76\u5230\u300c" : L"Merge into \"") + otherTitle + (zh ? L"\u300d" : L"\""),
+            .icon = PhIcon::SquaresFour,
         });
         mergeTargets.push_back(otherId);
     }
@@ -2650,7 +2651,8 @@ void BoxHost::showTabContextMenu(BoxWindow& bw, int tabIndex, POINT screenPt)
         entries.push_back(MenuEntry::sep());
         entries.push_back(MenuEntry {.id = kClose,
             .text = zh ? L"\u5173\u95ed\u6b64\u6807\u7b7e\u9875\uff08\u4e0d\u5220\u6587\u4ef6\uff09" : L"Close Tab (Keep Files)",
-            .danger = true});
+            .danger = true,
+            .icon = PhIcon::X});
     }
 
     const ScopedFlag guard {m_menuOpen};
@@ -2713,16 +2715,16 @@ void BoxHost::showItemContextMenu(BoxWindow& bw, const FileEntry& entry, POINT s
     enum Cmd { kOpen = 1, kReveal, kCopyFile, kCopyPath, kRename, kTrash, kProperties, kSystemMenu };
 
     const std::vector<MenuEntry> entries = {
-        {.id = kOpen, .text = zh ? L"\u6253\u5f00" : L"Open", .shortcut = L"Enter"},
-        {.id = kReveal, .text = zh ? L"\u6253\u5f00\u6240\u5728\u6587\u4ef6\u5939" : L"Show in Folder"},
+        {.id = kOpen, .text = zh ? L"\u6253\u5f00" : L"Open", .shortcut = L"Enter", .icon = PhIcon::ArrowSquareOut},
+        {.id = kReveal, .text = zh ? L"\u6253\u5f00\u6240\u5728\u6587\u4ef6\u5939" : L"Show in Folder", .icon = PhIcon::FolderOpen},
         MenuEntry::sep(),
-        {.id = kCopyFile, .text = zh ? L"\u590d\u5236" : L"Copy", .shortcut = L"Ctrl+C"},
-        {.id = kCopyPath, .text = zh ? L"\u590d\u5236\u5b8c\u6574\u8def\u5f84" : L"Copy Full Path", .shortcut = L"Ctrl+Shift+C"},
-        {.id = kRename, .text = zh ? L"\u91cd\u547d\u540d\u2026" : L"Rename\u2026", .shortcut = L"F2"},
-        {.id = kTrash, .text = zh ? L"\u5220\u9664\u5230\u56de\u6536\u7ad9" : L"Move to Recycle Bin", .shortcut = L"Del", .danger = true},
+        {.id = kCopyFile, .text = zh ? L"\u590d\u5236" : L"Copy", .shortcut = L"Ctrl+C", .icon = PhIcon::Copy},
+        {.id = kCopyPath, .text = zh ? L"\u590d\u5236\u5b8c\u6574\u8def\u5f84" : L"Copy Full Path", .shortcut = L"Ctrl+Shift+C", .icon = PhIcon::LinkSimple},
+        {.id = kRename, .text = zh ? L"\u91cd\u547d\u540d\u2026" : L"Rename\u2026", .shortcut = L"F2", .icon = PhIcon::PencilSimple},
+        {.id = kTrash, .text = zh ? L"\u5220\u9664\u5230\u56de\u6536\u7ad9" : L"Move to Recycle Bin", .shortcut = L"Del", .danger = true, .icon = PhIcon::Trash},
         MenuEntry::sep(),
-        {.id = kProperties, .text = zh ? L"\u5c5e\u6027" : L"Properties", .shortcut = L"Alt+Enter"},
-        {.id = kSystemMenu, .text = zh ? L"Windows \u7cfb\u7edf\u53f3\u952e\u83dc\u5355\u2026" : L"Windows System Menu\u2026"},
+        {.id = kProperties, .text = zh ? L"\u5c5e\u6027" : L"Properties", .shortcut = L"Alt+Enter", .icon = PhIcon::Info},
+        {.id = kSystemMenu, .text = zh ? L"Windows \u7cfb\u7edf\u53f3\u952e\u83dc\u5355\u2026" : L"Windows System Menu\u2026", .icon = PhIcon::DotsThree},
     };
 
     const ScopedFlag guard {m_menuOpen};

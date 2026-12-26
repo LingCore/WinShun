@@ -5,7 +5,7 @@ overlay, fallback file glyphs, and themed popup menus.
 
     python src/deskbox-plugin/icons/make-subset.py
 
-The subset is ~4-6 KB (vs the full 150 KB font) and is embedded in
+The subset is ~7 KB (vs the full 150 KB font) and is embedded in
 WinShunDeskBox.exe as RCDATA resource PHOSPHOR_DESKBOX (../CMakeLists.txt).
 """
 
@@ -17,6 +17,7 @@ from fontTools import subset
 from fontTools.ttLib import TTFont
 
 ICONS = [
+    # Box header, filter bar, privacy, capsule, fallbacks
     "eye",
     "eye-slash",
     "squares-four",
@@ -33,6 +34,32 @@ ICONS = [
     "magnifying-glass",
     "folder",
     "file",
+    # Popup menus (box, tab, file item, submenus)
+    "plus",
+    "folder-plus",
+    "file-text",
+    "note-pencil",
+    "clipboard",
+    "folder-open",
+    "terminal-window",
+    "arrows-down-up",
+    "sort-ascending",
+    "sort-descending",
+    "palette",
+    "broom",
+    "sparkle",
+    "arrow-u-up-left",
+    "trash",
+    "sliders-horizontal",
+    "gear-six",
+    "info",
+    "arrow-square-out",
+    "copy",
+    "link-simple",
+    "pencil-simple",
+    "arrows-clockwise",
+    "sidebar-simple",
+    "cursor-click",
 ]
 
 ROOT = Path(__file__).resolve().parents[3]

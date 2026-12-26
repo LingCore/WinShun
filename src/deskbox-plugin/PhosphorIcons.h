@@ -17,6 +17,7 @@ namespace deskbox {
 
 // Code points from src/deskbox-plugin/icons/make-subset.py (Phosphor 2.1.2 Regular).
 enum class PhIcon : std::uint32_t {
+    None = 0,
     Eye = 0xE220, // eye
     EyeSlash = 0xE224, // eye-slash
     SquaresFour = 0xE464, // squares-four
@@ -33,6 +34,31 @@ enum class PhIcon : std::uint32_t {
     MagnifyingGlass = 0xE30C, // magnifying-glass
     Folder = 0xE24A, // folder
     File = 0xE230, // file
+    Plus = 0xE3D4, // plus
+    FolderPlus = 0xE258, // folder-plus
+    FileText = 0xE23A, // file-text
+    NotePencil = 0xE34C, // note-pencil
+    Clipboard = 0xE196, // clipboard
+    FolderOpen = 0xE256, // folder-open
+    TerminalWindow = 0xEAE8, // terminal-window
+    ArrowsDownUp = 0xE098, // arrows-down-up
+    SortAscending = 0xE444, // sort-ascending
+    SortDescending = 0xE446, // sort-descending
+    Palette = 0xE6C8, // palette
+    Broom = 0xEC54, // broom
+    Sparkle = 0xE6A2, // sparkle
+    ArrowUUpLeft = 0xE08A, // arrow-u-up-left
+    Trash = 0xE4A6, // trash
+    SlidersHorizontal = 0xE434, // sliders-horizontal
+    GearSix = 0xE272, // gear-six
+    Info = 0xE2CE, // info
+    ArrowSquareOut = 0xE5DE, // arrow-square-out
+    Copy = 0xE1CA, // copy
+    LinkSimple = 0xE2E6, // link-simple
+    PencilSimple = 0xE3B4, // pencil-simple
+    ArrowsClockwise = 0xE094, // arrows-clockwise
+    SidebarSimple = 0xEC24, // sidebar-simple
+    CursorClick = 0xE7C8, // cursor-click
 };
 
 class PhosphorFont {

@@ -29,21 +29,34 @@ D2D1_COLOR_F d2dColor(std::uint32_t argb, float alphaMul = 1.f) noexcept
 }
 
 struct MenuMetrics {
-    int width = 0;
-    int height = 0;
+    int width = 0; // full surface width (card + drop shadow)
+    int height = 0; // full surface height (card + drop shadow)
+    int cardW = 0;
+    int cardH = 0;
+    int shadowL = 0;
+    int shadowT = 0;
+    int shadowR = 0;
+    int shadowB = 0;
+    RECT cardRect {}; // visible card bounds inside surface
     float pad = 0.f;
     float rowH = 0.f;
+    float headingH = 0.f;
     float sepH = 0.f;
-    std::vector<RECT> itemRects; // physical pixels per entry
+    std::vector<RECT> itemRects; // physical pixels per entry (relative to surface origin)
 };
 
 MenuMetrics measureMenu(IDWriteFactory* write, const Look& look, UINT dpi, const std::vector<MenuEntry>& entries)
 {
     MenuMetrics m;
     const float scale = static_cast<float>(dpi) / 96.f;
-    m.pad = std::round(look.menuPadding * scale);
-    m.rowH = std::round(30.f * scale);
-    m.sepH = std::round(9.f * scale);
+    m.pad = std::round(std::max(5.f, look.menuPadding) * scale);
+    m.rowH = std::round(32.f * scale);
+    m.headingH = std::round(22.f * scale);
+    m.sepH = std::round(11.f * scale);
+    m.shadowL = static_cast<int>(std::lround(10.f * scale));
+    m.shadowT = static_cast<int>(std::lround(6.f * scale));
+    m.shadowR = static_cast<int>(std::lround(10.f * scale));
+    m.shadowB = static_cast<int>(std::lround(14.f * scale));
 
     const wchar_t* loc = look.lang == Lang::En ? L"en-us" : look.lang == Lang::ZhTw ? L"zh-tw" : L"zh-cn";
     UiFontCollection& uiFonts = sharedUiFonts(write);
@@ -52,7 +65,7 @@ MenuMetrics measureMenu(IDWriteFactory* write, const Look& look, UINT dpi, const
     write->CreateTextFormat(fontFamily.c_str(), uiFonts.collection(), DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
         DWRITE_FONT_STRETCH_NORMAL, 12.5f * scale, loc, &fmt);
 
-    float maxTextW = 140.f * scale;
+    float maxTextW = 148.f * scale;
     float maxShortW = 0.f;
     bool anySwatch = false;
     bool anySubmenu = false;
@@ -79,31 +92,34 @@ MenuMetrics measureMenu(IDWriteFactory* write, const Look& look, UINT dpi, const
         }
     }
 
-    const float checkCol = 24.f * scale;
+    const float leadCol = 32.f * scale; // 10dp left pad + 16dp Phosphor icon + 6dp gap
     const float swatchExtra = anySwatch ? 16.f * scale : 0.f;
-    const float rightPad = (anySubmenu ? 24.f : 14.f) * scale;
-    const float shortGap = maxShortW > 0.f ? 18.f * scale : 0.f;
-    const float totalW = std::clamp(m.pad * 2.f + checkCol + swatchExtra + maxTextW + shortGap + maxShortW + rightPad, 184.f * scale, 350.f * scale);
-    m.width = static_cast<int>(std::ceil(totalW));
+    const float rightPad = (anySubmenu ? 26.f : 14.f) * scale;
+    const float shortGap = maxShortW > 0.f ? 22.f * scale : 0.f;
+    const float totalCardW = std::clamp(m.pad * 2.f + leadCol + swatchExtra + maxTextW + shortGap + maxShortW + rightPad, 208.f * scale, 368.f * scale);
+    m.cardW = static_cast<int>(std::ceil(totalCardW));
 
-    float y = m.pad;
+    float y = static_cast<float>(m.shadowT) + m.pad;
     m.itemRects.reserve(entries.size());
     for (const MenuEntry& e : entries) {
-        const float h = e.separator ? m.sepH : m.rowH;
+        const float h = e.separator ? m.sepH : (e.heading ? m.headingH : m.rowH);
         m.itemRects.push_back(RECT {
-            static_cast<LONG>(std::lround(m.pad)),
+            static_cast<LONG>(std::lround(static_cast<float>(m.shadowL) + m.pad)),
             static_cast<LONG>(std::lround(y)),
-            static_cast<LONG>(std::lround(totalW - m.pad)),
+            static_cast<LONG>(std::lround(static_cast<float>(m.shadowL) + totalCardW - m.pad)),
             static_cast<LONG>(std::lround(y + h)),
         });
         y += h;
     }
-    m.height = static_cast<int>(std::ceil(y + m.pad));
+    m.cardH = static_cast<int>(std::ceil(y - static_cast<float>(m.shadowT) + m.pad));
+    m.cardRect = RECT {m.shadowL, m.shadowT, m.shadowL + m.cardW, m.shadowT + m.cardH};
+    m.width = m.cardW + m.shadowL + m.shadowR;
+    m.height = m.cardH + m.shadowT + m.shadowB;
     return m;
 }
 
 bool paintMenu(ID2D1Factory* d2d, IDWriteFactory* write, Surface& surface, const Look& look, UINT dpi,
-    const std::vector<MenuEntry>& entries, const MenuMetrics& m, int hoverIndex)
+    const std::vector<MenuEntry>& entries, const MenuMetrics& m, int hoverIndex, int openSubmenuIndex = -1)
 {
     if (!surface.ensure(m.width, m.height))
         return false;
@@ -129,8 +145,12 @@ bool paintMenu(ID2D1Factory* d2d, IDWriteFactory* write, Surface& surface, const
     rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
     rt->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
 
+    // Lift menu surface gently in dark mode so it clearly floats one elevation tier above desktop boxes.
+    const std::uint32_t elevatedBg = look.dark
+        ? blendOver(0x0DFFFFFFu, look.menuBackground | 0xFF000000u)
+        : (look.menuBackground | 0xFF000000u);
     ComPtr<ID2D1SolidColorBrush> brush;
-    if (FAILED(rt->CreateSolidColorBrush(d2dColor(look.menuBackground | 0xFF000000u), &brush)))
+    if (FAILED(rt->CreateSolidColorBrush(d2dColor(elevatedBg), &brush)))
         return false;
 
     PhosphorFont phosphor;
@@ -140,8 +160,29 @@ bool paintMenu(ID2D1Factory* d2d, IDWriteFactory* write, Surface& surface, const
     phosphor.init(write);
 #endif
 
-    // Menu background surface (opaque solid matching Win顺 nativeLook).
-    const D2D1_RECT_F card = D2D1::RectF(0.f, 0.f, static_cast<float>(m.width), static_cast<float>(m.height));
+    const D2D1_RECT_F card = D2D1::RectF(static_cast<float>(m.cardRect.left), static_cast<float>(m.cardRect.top),
+        static_cast<float>(m.cardRect.right), static_cast<float>(m.cardRect.bottom));
+
+    // Soft feathered drop shadow giving clear floating elevation above dark/light wallpapers and boxes.
+    struct ShadowLayer { float spread; float offsetY; float alphaDark; float alphaLight; };
+    constexpr ShadowLayer kShadowLayers[] = {
+        {8.0f, 5.5f, 0.045f, 0.020f},
+        {5.5f, 4.0f, 0.075f, 0.032f},
+        {3.5f, 2.5f, 0.110f, 0.048f},
+        {1.8f, 1.4f, 0.155f, 0.068f},
+        {0.6f, 0.6f, 0.210f, 0.085f},
+    };
+    for (const ShadowLayer& sl : kShadowLayers) {
+        const float sp = sl.spread * scale;
+        const float oy = sl.offsetY * scale;
+        brush->SetColor(D2D1::ColorF(0.f, 0.f, 0.f, look.dark ? sl.alphaDark : sl.alphaLight));
+        const D2D1_RECT_F sr = D2D1::RectF(card.left - sp, card.top - sp * 0.45f + oy, card.right + sp, card.bottom + sp + oy);
+        const float sRad = look.rounded ? (radius + sp * 0.65f) : 0.f;
+        rt->FillRoundedRectangle(D2D1::RoundedRect(sr, sRad, sRad), brush.Get());
+    }
+
+    // Elevated opaque menu card surface.
+    brush->SetColor(d2dColor(elevatedBg));
     rt->FillRoundedRectangle(D2D1::RoundedRect(card, radius, radius), brush.Get());
 
     const wchar_t* loc = look.lang == Lang::En ? L"en-us" : look.lang == Lang::ZhTw ? L"zh-tw" : L"zh-cn";
@@ -161,6 +202,14 @@ bool paintMenu(ID2D1Factory* d2d, IDWriteFactory* write, Surface& surface, const
         }
     }
 
+    ComPtr<IDWriteTextFormat> fmtHeading;
+    write->CreateTextFormat(fontFamily.c_str(), uiFonts.collection(), DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL,
+        DWRITE_FONT_STRETCH_NORMAL, 10.5f * scale, loc, &fmtHeading);
+    if (fmtHeading) {
+        fmtHeading->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        fmtHeading->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+    }
+
     ComPtr<IDWriteTextFormat> fmtShort;
     write->CreateTextFormat(fontFamily.c_str(), uiFonts.collection(), DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
         DWRITE_FONT_STRETCH_NORMAL, 11.f * scale, loc, &fmtShort);
@@ -170,42 +219,66 @@ bool paintMenu(ID2D1Factory* d2d, IDWriteFactory* write, Surface& surface, const
         fmtShort->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
     }
 
-    const float checkCol = 24.f * scale;
+    const float leadCol = 32.f * scale;
+    const float iconCenterOffset = 16.f * scale;
     for (std::size_t i = 0; i < entries.size(); ++i) {
         const MenuEntry& e = entries[i];
         const RECT& ir = m.itemRects[i];
         if (e.separator) {
             const float y = std::floor((static_cast<float>(ir.top) + static_cast<float>(ir.bottom)) * 0.5f) + 0.5f;
-            brush->SetColor(d2dColor(look.divider));
-            rt->DrawLine(D2D1::Point2F(static_cast<float>(ir.left) + 6.f * scale, y),
-                D2D1::Point2F(static_cast<float>(ir.right) - 6.f * scale, y), brush.Get(), borderW);
+            const D2D1_COLOR_F divCol = look.dark
+                ? D2D1::ColorF(1.f, 1.f, 1.f, 0.11f)
+                : D2D1::ColorF(0.f, 0.f, 0.f, 0.08f);
+            brush->SetColor(divCol);
+            rt->DrawLine(D2D1::Point2F(card.left + borderW, y),
+                D2D1::Point2F(card.right - borderW, y), brush.Get(), borderW);
             continue;
         }
 
         const D2D1_RECT_F rowR = D2D1::RectF(static_cast<float>(ir.left), static_cast<float>(ir.top),
             static_cast<float>(ir.right), static_cast<float>(ir.bottom));
-        if (static_cast<int>(i) == hoverIndex && e.enabled) {
-            brush->SetColor(d2dColor(look.menuHover));
+        if (e.heading) {
+            if (fmtHeading) {
+                brush->SetColor(d2dColor(look.faint));
+                const D2D1_RECT_F hr = D2D1::RectF(rowR.left + 10.f * scale, rowR.top + 2.f * scale, rowR.right - 10.f * scale, rowR.bottom);
+                rt->DrawTextW(e.text.c_str(), static_cast<UINT32>(e.text.size()), fmtHeading.Get(), hr, brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            }
+            continue;
+        }
+
+        const bool isHover = (static_cast<int>(i) == hoverIndex) && e.enabled;
+        const bool isSubOpen = (static_cast<int>(i) == openSubmenuIndex) && e.enabled;
+        if (isHover || isSubOpen) {
+            if (e.danger)
+                brush->SetColor(d2dColor(look.danger, look.dark ? 0.18f : 0.11f));
+            else
+                brush->SetColor(d2dColor(look.menuHover, isHover ? 1.0f : 0.72f));
             rt->FillRoundedRectangle(D2D1::RoundedRect(rowR, itemRadius, itemRadius), brush.Get());
         }
 
-        // Official Phosphor Regular checkmark for checked entries.
+        // Leading slot: Phosphor Check (when checked), else official Phosphor 2.1.2 Regular item icon.
+        const float iconCx = rowR.left + iconCenterOffset;
+        const float iconCy = (rowR.top + rowR.bottom) * 0.5f;
         if (e.checked) {
-            const float cx = rowR.left + checkCol * 0.52f;
-            const float cy = (rowR.top + rowR.bottom) * 0.5f;
-            phosphor.draw(rt.Get(), brush.Get(), PhIcon::Check, cx, cy, 14.f * scale,
+            phosphor.draw(rt.Get(), brush.Get(), PhIcon::Check, iconCx, iconCy, 15.f * scale,
                 d2dColor(e.enabled ? look.accent : look.faint));
+        } else if (e.icon != PhIcon::None) {
+            const std::uint32_t iconCol = !e.enabled ? look.faint
+                : e.danger                           ? look.danger
+                : isHover                            ? look.text
+                                                     : look.subtext;
+            phosphor.draw(rt.Get(), brush.Get(), e.icon, iconCx, iconCy, 15.5f * scale, d2dColor(iconCol));
         }
 
         // Optional color swatch dot (e.g. per-box accent color picker).
-        float textLeft = rowR.left + checkCol;
+        float textLeft = rowR.left + leadCol;
         if (e.swatchArgb != 0) {
             const float dotR = 4.5f * scale;
-            const float dotCx = textLeft + dotR + 1.f * scale;
+            const float dotCx = textLeft + dotR;
             const float dotCy = (rowR.top + rowR.bottom) * 0.5f;
             brush->SetColor(d2dColor(e.swatchArgb));
             rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(dotCx, dotCy), dotR, dotR), brush.Get());
-            brush->SetColor(d2dColor(look.menuEdge, 0.9f));
+            brush->SetColor(look.dark ? D2D1::ColorF(1.f, 1.f, 1.f, 0.28f) : D2D1::ColorF(0.f, 0.f, 0.f, 0.18f));
             rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(dotCx, dotCy), dotR, dotR), brush.Get(), borderW);
             textLeft += 16.f * scale;
         }
@@ -213,7 +286,7 @@ bool paintMenu(ID2D1Factory* d2d, IDWriteFactory* write, Surface& surface, const
         const std::uint32_t textCol = !e.enabled ? look.faint : (e.danger ? look.danger : look.text);
         if (fmtText) {
             brush->SetColor(d2dColor(textCol));
-            const float rightInset = !e.children.empty() ? 22.f * scale : (e.shortcut.empty() ? 10.f * scale : 74.f * scale);
+            const float rightInset = !e.children.empty() ? 24.f * scale : (e.shortcut.empty() ? 10.f * scale : 74.f * scale);
             const D2D1_RECT_F tr = D2D1::RectF(textLeft, rowR.top, rowR.right - rightInset, rowR.bottom);
             rt->DrawTextW(e.text.c_str(), static_cast<UINT32>(e.text.size()), fmtText.Get(), tr, brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
@@ -222,20 +295,28 @@ bool paintMenu(ID2D1Factory* d2d, IDWriteFactory* write, Surface& surface, const
             const float ax = rowR.right - 12.f * scale;
             const float ay = (rowR.top + rowR.bottom) * 0.5f;
             phosphor.draw(rt.Get(), brush.Get(), PhIcon::CaretRight, ax, ay, 13.f * scale,
-                d2dColor(e.enabled ? look.subtext : look.faint));
+                d2dColor(isHover || isSubOpen ? look.text : (e.enabled ? look.subtext : look.faint)));
         } else if (!e.shortcut.empty() && fmtShort) {
             brush->SetColor(d2dColor(look.faint));
-            const D2D1_RECT_F sr = D2D1::RectF(rowR.right - 76.f * scale, rowR.top, rowR.right - 10.f * scale, rowR.bottom);
+            const D2D1_RECT_F sr = D2D1::RectF(rowR.right - 78.f * scale, rowR.top, rowR.right - 10.f * scale, rowR.bottom);
             rt->DrawTextW(e.shortcut.c_str(), static_cast<UINT32>(e.shortcut.size()), fmtShort.Get(), sr, brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
     }
 
-    // Crisp outer border.
+    // Subtle inner specular highlight + crisp elevated outer border.
     {
-        brush->SetColor(d2dColor(look.menuEdge));
         const float h = borderW * 0.5f;
         const float inner = std::max(0.f, radius - h);
-        rt->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(h, h, card.right - h, card.bottom - h), inner, inner), brush.Get(), borderW);
+        const D2D1_RECT_F innerR = D2D1::RectF(card.left + borderW + h, card.top + borderW + h,
+            card.right - borderW - h, card.bottom - borderW - h);
+        brush->SetColor(look.dark ? D2D1::ColorF(1.f, 1.f, 1.f, 0.06f) : D2D1::ColorF(1.f, 1.f, 1.f, 0.55f));
+        rt->DrawRoundedRectangle(D2D1::RoundedRect(innerR, std::max(0.f, inner - borderW), std::max(0.f, inner - borderW)), brush.Get(), borderW);
+
+        const std::uint32_t edgeCol = look.dark
+            ? blendOver(0x20FFFFFFu, look.menuEdge | 0xFF000000u)
+            : (look.menuEdge | 0xFF000000u);
+        brush->SetColor(d2dColor(edgeCol));
+        rt->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(card.left + h, card.top + h, card.right - h, card.bottom - h), inner, inner), brush.Get(), borderW);
     }
 
     return SUCCEEDED(rt->EndDraw());
@@ -270,7 +351,7 @@ struct MenuSession {
     {
         const POINT pt {x, y};
         for (std::size_t i = 0; i < list.size(); ++i) {
-            if (!list[i].separator && list[i].enabled && ::PtInRect(&m.itemRects[i], pt))
+            if (!list[i].separator && !list[i].heading && list[i].enabled && ::PtInRect(&m.itemRects[i], pt))
                 return static_cast<int>(i);
         }
         return -1;
@@ -278,7 +359,7 @@ struct MenuSession {
 
     void redraw()
     {
-        if (!hwnd || !paintMenu(d2d, write, surface, look, dpi, *entries, metrics, hover))
+        if (!hwnd || !paintMenu(d2d, write, surface, look, dpi, *entries, metrics, hover, child.parentIndex))
             return;
         RECT rc {};
         ::GetWindowRect(hwnd, &rc);
@@ -332,23 +413,32 @@ struct MenuSession {
 
         RECT rootRc {};
         ::GetWindowRect(hwnd, &rootRc);
+        const RECT rootCard {
+            rootRc.left + metrics.cardRect.left,
+            rootRc.top + metrics.cardRect.top,
+            rootRc.left + metrics.cardRect.right,
+            rootRc.top + metrics.cardRect.bottom,
+        };
         const RECT& rowRc = metrics.itemRects[static_cast<std::size_t>(parentIdx)];
         const int overlap = static_cast<int>(std::lround(4.0 * dpi / 96.0));
-        int x = rootRc.right - overlap;
-        if (x + child.metrics.width > workArea.right - 6)
-            x = std::max<int>(workArea.left + 6, rootRc.left - child.metrics.width + overlap);
-        int y = rootRc.top + rowRc.top - static_cast<int>(std::lround(child.metrics.pad));
-        if (y + child.metrics.height > workArea.bottom - 6)
-            y = std::max<int>(workArea.top + 6, workArea.bottom - 6 - child.metrics.height);
-        child.screenRect = RECT {x, y, x + child.metrics.width, y + child.metrics.height};
+        int cardX = rootCard.right - overlap;
+        if (cardX + child.metrics.cardW > workArea.right - 6)
+            cardX = std::max<int>(workArea.left + 6, rootCard.left - child.metrics.cardW + overlap);
+        int cardY = rootRc.top + rowRc.top - static_cast<int>(std::lround(child.metrics.pad));
+        if (cardY + child.metrics.cardH > workArea.bottom - 6)
+            cardY = std::max<int>(workArea.top + 6, workArea.bottom - 6 - child.metrics.cardH);
+        const int winX = cardX - child.metrics.shadowL;
+        const int winY = cardY - child.metrics.shadowT;
+        child.screenRect = RECT {winX, winY, winX + child.metrics.width, winY + child.metrics.height};
 
         child.hwnd = ::CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
-            kMenuClass, L"", WS_POPUP, x, y, child.metrics.width, child.metrics.height,
+            kMenuClass, L"", WS_POPUP, winX, winY, child.metrics.width, child.metrics.height,
             hwnd, nullptr, ::GetModuleHandleW(nullptr), nullptr);
         if (!child.hwnd) {
             closeChild();
             return;
         }
+        redraw();
         if (selectFirst)
             moveChildSelection(1);
         else
@@ -368,7 +458,7 @@ struct MenuSession {
         int cur = hover;
         for (int step = 0; step < n; ++step) {
             cur = (cur + delta + n) % n;
-            if (!(*entries)[static_cast<std::size_t>(cur)].separator && (*entries)[static_cast<std::size_t>(cur)].enabled) {
+            if (!(*entries)[static_cast<std::size_t>(cur)].separator && !(*entries)[static_cast<std::size_t>(cur)].heading && (*entries)[static_cast<std::size_t>(cur)].enabled) {
                 hover = cur;
                 closeChild();
                 redraw();
@@ -385,7 +475,7 @@ struct MenuSession {
         int cur = child.hover;
         for (int step = 0; step < n; ++step) {
             cur = (cur + delta + n) % n;
-            if (!(*child.entries)[static_cast<std::size_t>(cur)].separator && (*child.entries)[static_cast<std::size_t>(cur)].enabled) {
+            if (!(*child.entries)[static_cast<std::size_t>(cur)].separator && !(*child.entries)[static_cast<std::size_t>(cur)].heading && (*child.entries)[static_cast<std::size_t>(cur)].enabled) {
                 child.hover = cur;
                 redrawChild();
                 return;
@@ -413,17 +503,20 @@ LRESULT CALLBACK menuWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         ::ClientToScreen(hwnd, &screenPt);
 
         if (s->child.hwnd && ::PtInRect(&s->child.screenRect, screenPt)) {
-            const int cIdx = MenuSession::hitInList(*s->child.entries, s->child.metrics,
-                screenPt.x - s->child.screenRect.left, screenPt.y - s->child.screenRect.top);
-            if (cIdx != s->child.hover) {
-                s->child.hover = cIdx;
-                s->redrawChild();
+            const int cx = screenPt.x - s->child.screenRect.left;
+            const int cy = screenPt.y - s->child.screenRect.top;
+            if (::PtInRect(&s->child.metrics.cardRect, POINT {cx, cy})) {
+                const int cIdx = MenuSession::hitInList(*s->child.entries, s->child.metrics, cx, cy);
+                if (cIdx != s->child.hover) {
+                    s->child.hover = cIdx;
+                    s->redrawChild();
+                }
+                if (s->hover != s->child.parentIndex) {
+                    s->hover = s->child.parentIndex;
+                    s->redraw();
+                }
+                return 0;
             }
-            if (s->hover != s->child.parentIndex) {
-                s->hover = s->child.parentIndex;
-                s->redraw();
-            }
-            return 0;
         }
 
         const int idx = s->hitAt(x, y);
@@ -462,13 +555,17 @@ LRESULT CALLBACK menuWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         ::ClientToScreen(hwnd, &screenPt);
 
         if (s->child.hwnd && ::PtInRect(&s->child.screenRect, screenPt)) {
-            const int cIdx = MenuSession::hitInList(*s->child.entries, s->child.metrics,
-                screenPt.x - s->child.screenRect.left, screenPt.y - s->child.screenRect.top);
-            if (cIdx >= 0) {
-                s->chosenId = (*s->child.entries)[static_cast<std::size_t>(cIdx)].id;
-                s->done = true;
+            const int cx = screenPt.x - s->child.screenRect.left;
+            const int cy = screenPt.y - s->child.screenRect.top;
+            if (::PtInRect(&s->child.metrics.cardRect, POINT {cx, cy})) {
+                const int cIdx = MenuSession::hitInList(*s->child.entries, s->child.metrics, cx, cy);
+                if (cIdx >= 0) {
+                    s->chosenId = (*s->child.entries)[static_cast<std::size_t>(cIdx)].id;
+                    s->done = true;
+                }
+                s->sawMouseDownInside = false;
+                return 0;
             }
-            return 0;
         }
 
         const int idx = s->hitAt(x, y);
@@ -480,7 +577,7 @@ LRESULT CALLBACK menuWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 s->chosenId = e.id;
                 s->done = true;
             }
-        } else if (x < 0 || y < 0 || x >= s->metrics.width || y >= s->metrics.height) {
+        } else if (!::PtInRect(&s->metrics.cardRect, POINT {x, y})) {
             if (shouldDismissOnMouseUpOutside(s->sawMouseDownInside))
                 s->done = true;
         }
@@ -493,8 +590,9 @@ LRESULT CALLBACK menuWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         const int y = GET_Y_LPARAM(lp);
         POINT screenPt {x, y};
         ::ClientToScreen(hwnd, &screenPt);
-        const bool inChild = s->child.hwnd && ::PtInRect(&s->child.screenRect, screenPt);
-        const bool inRoot = x >= 0 && y >= 0 && x < s->metrics.width && y < s->metrics.height;
+        const bool inChild = s->child.hwnd && ::PtInRect(&s->child.screenRect, screenPt)
+            && ::PtInRect(&s->child.metrics.cardRect, POINT {screenPt.x - s->child.screenRect.left, screenPt.y - s->child.screenRect.top});
+        const bool inRoot = ::PtInRect(&s->metrics.cardRect, POINT {x, y}) != FALSE;
         if (!inChild && !inRoot)
             s->done = true;
         else
@@ -644,9 +742,11 @@ int showThemedMenu(HWND owner, POINT screenPt, const Look& look, const std::vect
         work = mi.rcWork;
     session.workArea = work;
 
-    const RECT placed = placePopupMenuRect(screenPt, anchorRect, session.metrics.width, session.metrics.height, work, dpi);
+    const RECT placedCard = placePopupMenuRect(screenPt, anchorRect, session.metrics.cardW, session.metrics.cardH, work, dpi);
+    const int winX = placedCard.left - session.metrics.shadowL;
+    const int winY = placedCard.top - session.metrics.shadowT;
     session.hwnd = ::CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, kMenuClass, L"",
-        WS_POPUP, placed.left, placed.top, session.metrics.width, session.metrics.height, owner, nullptr, ::GetModuleHandleW(nullptr), &session);
+        WS_POPUP, winX, winY, session.metrics.width, session.metrics.height, owner, nullptr, ::GetModuleHandleW(nullptr), &session);
     if (!session.hwnd)
         return 0;
 

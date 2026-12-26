@@ -19,13 +19,16 @@ struct MenuEntry {
     std::wstring text;
     std::wstring shortcut; // optional right-aligned hint
     bool separator = false;
+    bool heading = false; // non-clickable muted section header
     bool checked = false;
     bool enabled = true;
     bool danger = false;
+    PhIcon icon = PhIcon::None; // official Phosphor 2.1.2 Regular leading icon
     std::uint32_t swatchArgb = 0; // optional color dot (0xAARRGGBB) shown before text
     std::vector<MenuEntry> children; // optional 1-level cascading submenu
 
     static MenuEntry sep() { return MenuEntry {.separator = true}; }
+    static MenuEntry section(std::wstring title) { return MenuEntry {.text = std::move(title), .heading = true, .enabled = false}; }
 };
 
 // Computes the physical screen rect for a popup menu. When `anchorRect` is

@@ -333,45 +333,49 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
         ok &= renderFrosted(L"frosted-light-blur-150.png", false, 58);
     }
 
-    // Themed D2D popup menu previews (cascading top-level + color-swatch submenu at 150% DPI).
+    // Themed D2D popup menu previews (Phosphor icons, drop shadow, cascading & color-swatch submenu at 150% DPI).
     const std::vector<deskbox::MenuEntry> menuSample = {
-        {.id = 1, .text = L"\u65b0\u5efa", .children = {
-            {.id = 11, .text = L"\u65b0\u5efa\u6587\u4ef6\u5939"},
-            {.id = 12, .text = L"\u65b0\u5efa\u6587\u672c\u6587\u6863 (.txt)"},
-            {.id = 13, .text = L"\u65b0\u5efa Markdown \u7b14\u8bb0 (.md)"},
+        {.id = 1, .text = L"\u65b0\u5efa", .icon = deskbox::PhIcon::Plus, .children = {
+            {.id = 11, .text = L"\u65b0\u5efa\u6587\u4ef6\u5939", .icon = deskbox::PhIcon::FolderPlus},
+            {.id = 12, .text = L"\u65b0\u5efa\u6587\u672c\u6587\u6863 (.txt)", .icon = deskbox::PhIcon::FileText},
+            {.id = 13, .text = L"\u65b0\u5efa Markdown \u7b14\u8bb0 (.md)", .icon = deskbox::PhIcon::NotePencil},
         }},
-        {.id = 2, .text = L"\u7c98\u8d34 (Ctrl+V)", .enabled = false},
+        {.id = 2, .text = L"\u7c98\u8d34", .shortcut = L"Ctrl+V", .enabled = false, .icon = deskbox::PhIcon::Clipboard},
+        {.id = 3, .text = L"\u5728\u8d44\u6e90\u7ba1\u7406\u5668\u4e2d\u6253\u5f00", .icon = deskbox::PhIcon::FolderOpen},
+        {.id = 4, .text = L"\u5728\u6b64\u6253\u5f00\u7ec8\u7aef", .icon = deskbox::PhIcon::TerminalWindow},
         deskbox::MenuEntry::sep(),
-        {.id = 3, .text = L"\u5728\u8d44\u6e90\u7ba1\u7406\u5668\u4e2d\u6253\u5f00"},
-        {.id = 4, .text = L"\u5728\u6b64\u6253\u5f00\u7ec8\u7aef"},
-        deskbox::MenuEntry::sep(),
-        {.id = 5, .text = L"\u6392\u5e8f\u65b9\u5f0f", .children = {
+        {.id = 5, .text = L"\u6392\u5e8f\u65b9\u5f0f", .icon = deskbox::PhIcon::ArrowsDownUp, .children = {
             {.id = 51, .text = L"\u6309\u540d\u79f0", .checked = true},
             {.id = 52, .text = L"\u6309\u4fee\u6539\u65f6\u95f4"},
         }},
-        {.id = 6, .text = L"\u5916\u89c2\u4e0e\u884c\u4e3a", .children = {
-            {.id = 61, .text = L"\u56fe\u6807\u7f51\u683c\u89c6\u56fe", .checked = true},
-            {.id = 62, .text = L"\u7d27\u51d1\u5217\u8868\u89c6\u56fe"},
-        }},
-        {.id = 7, .text = L"\u684c\u9762\u6574\u7406", .children = {
-            {.id = 71, .text = L"\u4e00\u952e\u6309\u7c7b\u578b\u5206\u76d2\u6574\u7406\u684c\u9762"},
+        {.id = 6, .text = L"\u5916\u89c2\u4e0e\u884c\u4e3a", .icon = deskbox::PhIcon::Palette, .children = {
+            {.id = 61, .text = L"\u56fe\u6807\u7f51\u683c\u89c6\u56fe", .checked = true, .icon = deskbox::PhIcon::SquaresFour},
+            {.id = 62, .text = L"\u7d27\u51d1\u5217\u8868\u89c6\u56fe", .icon = deskbox::PhIcon::List},
         }},
         deskbox::MenuEntry::sep(),
-        {.id = 8, .text = L"\u7ba1\u7406\u684c\u9762\u76d2\u5b50\u4e0e\u89c4\u5219\u2026"},
+        {.id = 7, .text = L"\u684c\u9762\u6574\u7406", .icon = deskbox::PhIcon::Broom, .children = {
+            {.id = 71, .text = L"\u4e00\u952e\u6309\u7c7b\u578b\u5206\u76d2\u6574\u7406\u684c\u9762", .icon = deskbox::PhIcon::Sparkle},
+        }},
+        {.id = 8, .text = L"\u684c\u9762\u8bbe\u7f6e", .icon = deskbox::PhIcon::SlidersHorizontal, .children = {
+            {.id = 81, .text = L"\u9690\u85cf\u7cfb\u7edf\u539f\u751f\u684c\u9762\u56fe\u6807", .checked = true},
+        }},
+        deskbox::MenuEntry::sep(),
+        {.id = 9, .text = L"\u7ba1\u7406\u684c\u9762\u76d2\u5b50\u4e0e\u89c4\u5219\u2026", .icon = deskbox::PhIcon::GearSix},
+        {.id = 10, .text = L"\u79fb\u9664\u6b64\u76d2\u5b50\uff08\u4e0d\u5220\u6587\u4ef6\uff09", .danger = true, .icon = deskbox::PhIcon::Trash},
     };
     const std::vector<deskbox::MenuEntry> swatchSubmenuSample = {
-        {.id = 1, .text = L"\u56fe\u6807\u7f51\u683c\u89c6\u56fe", .checked = true},
-        {.id = 2, .text = L"\u7d27\u51d1\u5217\u8868\u89c6\u56fe"},
+        {.id = 1, .text = L"\u56fe\u6807\u7f51\u683c\u89c6\u56fe", .checked = true, .icon = deskbox::PhIcon::SquaresFour},
+        {.id = 2, .text = L"\u7d27\u51d1\u5217\u8868\u89c6\u56fe", .icon = deskbox::PhIcon::List},
         deskbox::MenuEntry::sep(),
-        {.id = 3, .text = L"\u8d34\u8fb9\u81ea\u52a8\u6536\u8d77\uff08\u80f6\u56ca\uff09"},
-        {.id = 4, .text = L"\u9501\u5b9a\u4f4d\u7f6e\u4e0e\u5927\u5c0f"},
+        {.id = 3, .text = L"\u8d34\u8fb9\u81ea\u52a8\u6536\u8d77\uff08\u80f6\u56ca\uff09", .icon = deskbox::PhIcon::SidebarSimple},
+        {.id = 4, .text = L"\u9501\u5b9a\u4f4d\u7f6e\u4e0e\u5927\u5c0f", .icon = deskbox::PhIcon::LockSimple},
         deskbox::MenuEntry::sep(),
-        {.id = 10, .text = L"\u9ed8\u8ba4\u4e3b\u9898\u8272", .checked = true, .swatchArgb = 0xFFE86F51u},
-        {.id = 11, .text = L"\u6696\u7ea2", .swatchArgb = 0xFFC84B31u},
-        {.id = 12, .text = L"\u6674\u84dd", .swatchArgb = 0xFF2B6CB0u},
-        {.id = 13, .text = L"\u7fe0\u7eff", .swatchArgb = 0xFF2F855Au},
-        {.id = 14, .text = L"\u7425\u73c0", .swatchArgb = 0xFFB7791Fu},
-        {.id = 15, .text = L"\u7d2b\u7f57\u5170", .swatchArgb = 0xFF6B46C1u},
+        {.id = 10, .text = L"\u70b9\u7f00\u8272\uff1a\u9ed8\u8ba4\u4e3b\u9898\u8272", .checked = true, .swatchArgb = 0xFFE86F51u},
+        {.id = 11, .text = L"\u70b9\u7f00\u8272\uff1a\u6696\u7ea2", .swatchArgb = 0xFFC84B31u},
+        {.id = 12, .text = L"\u70b9\u7f00\u8272\uff1a\u6674\u84dd", .swatchArgb = 0xFF2B6CB0u},
+        {.id = 13, .text = L"\u70b9\u7f00\u8272\uff1a\u7fe0\u7eff", .swatchArgb = 0xFF2F855Au},
+        {.id = 14, .text = L"\u70b9\u7f00\u8272\uff1a\u7425\u73c0", .swatchArgb = 0xFFB7791Fu},
+        {.id = 15, .text = L"\u70b9\u7f00\u8272\uff1a\u7d2b\u7f57\u5170", .swatchArgb = 0xFF6B46C1u},
     };
     {
         deskbox::Surface ms;
