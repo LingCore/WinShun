@@ -309,6 +309,9 @@ public:
     // (GitHub #518: only a note on the screen said so before).
     void setSettingHotkeyErrors(QHash<QString, QString> errors);
     Q_INVOKABLE void setSettingValue(const QString& id, const QString& key, const QVariant& value);
+    // Live-previews a slider/range value for one resident plugin without writing
+    // WinShun.ini, re-running App::applyPlugins(), or rebuilding the plugin list.
+    Q_INVOKABLE void previewSettingValue(const QString& id, const QString& key, const QVariant& value);
     Q_INVOKABLE void pickFolderSetting(const QString& id, const QString& key);
     Q_INVOKABLE void pickFileSetting(const QString& id, const QString& key);
     // Installing: a folder or an archive chosen, or dropped on the page.

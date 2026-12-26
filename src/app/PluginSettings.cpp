@@ -1221,6 +1221,26 @@ void PluginSettings::applyPluginSettings(const QString& id)
         m_host->setPluginSettings(id, plugin::secrets::settingsOf(id, *e->manifest, config ? config->settings : QList<std::pair<QString, QString>>()));
 }
 
+void PluginSettings::previewSettingValue(const QString& id, const QString& key, const QVariant& value)
+{
+    if (!m_host)
+        return;
+    const plugin::Entry* e = m_host->catalog().find(id);
+    if (!e || !e->manifest)
+        return;
+    const QString text = value.typeId() == QMetaType::Bool
+        ? (value.toBool() ? u"true"_s : u"false"_s)
+        : value.toString();
+    const PluginConfig* existing = m_editor->m_settings.plugin(id);
+    QList<std::pair<QString, QString>> merged = existing ? existing->settings : QList<std::pair<QString, QString>>();
+    const auto it = std::ranges::find(merged, key, &std::pair<QString, QString>::first);
+    if (it != merged.end())
+        it->second = text;
+    else
+        merged.append({key, text});
+    m_host->setPluginSettings(id, plugin::secrets::settingsOf(id, *e->manifest, merged));
+}
+
 void PluginSettings::setSettingValue(const QString& id, const QString& key, const QVariant& value)
 {
     if (!m_host)

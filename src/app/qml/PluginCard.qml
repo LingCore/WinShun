@@ -955,6 +955,14 @@ Rectangle {
                                     decimals: settingRow.modelData.decimals ?? 0
                                     unit: settingRow.modelData.unit ?? ""
                                     value: Number(settingRow.modelData.value ?? 0)
+                                    property double lastPreviewMs: 0
+                                    onPreviewed: (value) => {
+                                        const now = Date.now()
+                                        if (now - lastPreviewMs >= 20) {
+                                            lastPreviewMs = now
+                                            card.plugins.previewSettingValue(card.pluginId, settingRow.modelData.key, value)
+                                        }
+                                    }
                                     onCommitted: (value) => card.plugins.setSettingValue(card.pluginId, settingRow.modelData.key, value)
                                 }
                             }
