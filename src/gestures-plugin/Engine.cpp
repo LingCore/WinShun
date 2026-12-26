@@ -2637,7 +2637,7 @@ void Engine::excludeProgram(const Target& target)
     }
     m_options.saveExcluded(text);
     note(target.at, NoteIcon::Check,
-        (zh ? L"已排除 " : L"Left alone: ") + program + (zh ? L"（在手势设置的“通用”里可以改回来）" : L" (take it back in the settings, General)"));
+        (zh ? L"已排除 " : L"Left alone: ") + program + (zh ? L"（在手势设置的“常规”里可以改回来）" : L" (take it back in the settings, General)"));
 }
 
 // The display off. On a computer with Modern Standby that is the computer
