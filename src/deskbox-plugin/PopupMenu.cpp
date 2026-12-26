@@ -254,6 +254,7 @@ struct MenuSession {
     int hover = -1;
     int chosenId = 0;
     bool done = false;
+    bool sawMouseDownInside = false;
 
     struct Child {
         const std::vector<MenuEntry>* entries = nullptr;
@@ -480,8 +481,10 @@ LRESULT CALLBACK menuWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 s->done = true;
             }
         } else if (x < 0 || y < 0 || x >= s->metrics.width || y >= s->metrics.height) {
-            s->done = true;
+            if (shouldDismissOnMouseUpOutside(s->sawMouseDownInside))
+                s->done = true;
         }
+        s->sawMouseDownInside = false;
         return 0;
     }
     case WM_LBUTTONDOWN:
@@ -494,6 +497,8 @@ LRESULT CALLBACK menuWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         const bool inRoot = x >= 0 && y >= 0 && x < s->metrics.width && y < s->metrics.height;
         if (!inChild && !inRoot)
             s->done = true;
+        else
+            s->sawMouseDownInside = true;
         return 0;
     }
     case WM_KEYDOWN: {

@@ -524,6 +524,11 @@ private slots:
         QVERIFY(placedAbove.bottom < btnNearBottom.top);
         QVERIFY(!::IntersectRect(&overlap, &placedAbove, &btnNearBottom));
 
+        // Regression: releasing the opening press on the '...' button (outside the dropdown menu)
+        // must NOT immediately dismiss the menu; dragging out after pressing inside DOES dismiss.
+        QVERIFY(!shouldDismissOnMouseUpOutside(false));
+        QVERIFY(shouldDismissOnMouseUpOutside(true));
+
         // Bundled Win顺 UI font (Alibaba PuHuiTi 3.0) loads into DirectWrite & normalizes Qt's family name.
         Microsoft::WRL::ComPtr<IDWriteFactory> dw;
         QVERIFY(SUCCEEDED(::DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(dw.GetAddressOf()))));

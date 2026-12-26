@@ -34,6 +34,15 @@ struct MenuEntry {
 // near the bottom edge) so it never covers the entry button.
 RECT placePopupMenuRect(POINT screenPt, const RECT* anchorRect, int menuW, int menuH, const RECT& work, UINT dpi) noexcept;
 
+// Pure mouse-up dismissal policy for popup menus:
+// Releasing the button that OPENED the menu (e.g. clicking the header '...' button,
+// where the menu opens below the button while LBUTTON is still held) must keep the
+// menu open; only a release outside AFTER pressing inside the menu dismisses it.
+constexpr bool shouldDismissOnMouseUpOutside(bool sawMouseDownInsideMenu) noexcept
+{
+    return sawMouseDownInsideMenu;
+}
+
 // Shows a themed modal popup menu anchored at `screenPt` (or below `anchorRect`),
 // clamped within the monitor work area. Returns the chosen `MenuEntry::id` or 0 if dismissed.
 int showThemedMenu(HWND owner, POINT screenPt, const Look& look, const std::vector<MenuEntry>& entries,
