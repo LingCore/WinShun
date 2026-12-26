@@ -1,0 +1,231 @@
+#include "Matcher.h"
+
+#include "Pinyin.h"
+
+#include <windows.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <ctime>
+#include <cwctype>
+
+namespace deskbox {
+namespace {
+
+std::wstring lowerWide(std::wstring s)
+{
+    if (!s.empty())
+        ::CharLowerBuffW(s.data(), static_cast<DWORD>(s.size()));
+    return s;
+}
+
+bool toAsciiFolded(const std::wstring& w, std::string& out)
+{
+    out.clear();
+    out.reserve(w.size());
+    for (wchar_t ch : w) {
+        if (ch >= L'A' && ch <= L'Z')
+            out.push_back(static_cast<char>(ch - L'A' + L'a'));
+        else if ((ch >= L'a' && ch <= L'z') || (ch >= L'0' && ch <= L'9') || ch == L'\'')
+            out.push_back(static_cast<char>(ch));
+        else
+            return false;
+    }
+    return !out.empty();
+}
+
+std::u16string_view asU16(const std::wstring& w) noexcept
+{
+    return std::u16string_view(reinterpret_cast<const char16_t*>(w.data()), w.size());
+}
+
+std::vector<std::wstring> splitTerms(const std::wstring& query)
+{
+    std::vector<std::wstring> terms;
+    std::size_t i = 0;
+    while (i < query.size()) {
+        while (i < query.size() && std::iswspace(query[i]))
+            ++i;
+        const std::size_t start = i;
+        while (i < query.size() && !std::iswspace(query[i]))
+            ++i;
+        if (i > start)
+            terms.push_back(query.substr(start, i - start));
+    }
+    return terms;
+}
+
+bool matchSingleTerm(const std::wstring& originalText, const std::wstring& loweredText, const std::wstring& term)
+{
+    const std::wstring loweredTerm = lowerWide(term);
+    if (loweredText.find(loweredTerm) != std::wstring::npos)
+        return true;
+
+    std::string ascii;
+    if (!toAsciiFolded(loweredTerm, ascii))
+        return false;
+
+    const std::u16string_view u16 = asU16(originalText);
+    if (ws::pinyin::isPinyinTerm(ascii)) {
+        const ws::pinyin::Matcher matcher(ascii, false);
+        if (matcher.valid() && matcher.findUtf16(u16).has_value())
+            return true;
+    } else if (ascii.size() == 1 && ascii[0] >= 'a' && ascii[0] <= 'z') {
+        if (ws::pinyin::findInitialUtf16(u16, ascii[0]).has_value())
+            return true;
+    }
+    return false;
+}
+
+} // namespace
+
+std::wstring FileEntry::displayName(bool showExtensions) const
+{
+    if (isFolder || showExtensions || ext.empty())
+        return name;
+    // Strip ".ext" while preserving dotfiles like ".gitignore".
+    const std::size_t dot = name.rfind(L'.');
+    if (dot == std::wstring::npos || dot == 0)
+        return name;
+    return name.substr(0, dot);
+}
+
+std::wstring formatFileSize(std::uint64_t bytes)
+{
+    wchar_t buf[32];
+    if (bytes < 1024) {
+        swprintf_s(buf, L"%llu B", static_cast<unsigned long long>(bytes));
+        return buf;
+    }
+    constexpr const wchar_t* kUnits[] = {L"KB", L"MB", L"GB", L"TB"};
+    double value = static_cast<double>(bytes) / 1024.0;
+    int unit = 0;
+    while (value >= 1024.0 && unit < 3) {
+        value /= 1024.0;
+        ++unit;
+    }
+    if (value >= 100.0)
+        swprintf_s(buf, L"%.0f %s", value, kUnits[unit]);
+    else
+        swprintf_s(buf, L"%.1f %s", value, kUnits[unit]);
+    return buf;
+}
+
+std::wstring formatModifiedTime(std::int64_t unixSec, std::int64_t nowSec, bool chinese)
+{
+    if (unixSec <= 0)
+        return {};
+    const std::time_t t = static_cast<std::time_t>(unixSec);
+    const std::time_t n = static_cast<std::time_t>(nowSec > 0 ? nowSec : std::time(nullptr));
+    std::tm tmFile {};
+    std::tm tmNow {};
+    ::localtime_s(&tmFile, &t);
+    ::localtime_s(&tmNow, &n);
+    wchar_t buf[32];
+    if (tmFile.tm_year == tmNow.tm_year && tmFile.tm_yday == tmNow.tm_yday) {
+        swprintf_s(buf, L"%02d:%02d", tmFile.tm_hour, tmFile.tm_min);
+        return buf;
+    }
+    if (tmFile.tm_year == tmNow.tm_year && tmNow.tm_yday - tmFile.tm_yday == 1) {
+        return chinese ? L"\u6628\u5929" : L"Yesterday";
+    }
+    if (tmFile.tm_year == tmNow.tm_year) {
+        swprintf_s(buf, L"%02d-%02d", tmFile.tm_mon + 1, tmFile.tm_mday);
+        return buf;
+    }
+    swprintf_s(buf, L"%04d-%02d-%02d", tmFile.tm_year + 1900, tmFile.tm_mon + 1, tmFile.tm_mday);
+    return buf;
+}
+
+int compareNatural(const std::wstring& a, const std::wstring& b)
+{
+    const std::wstring la = lowerWide(a);
+    const std::wstring lb = lowerWide(b);
+    std::size_t ia = 0;
+    std::size_t ib = 0;
+    while (ia < la.size() && ib < lb.size()) {
+        const bool da = la[ia] >= L'0' && la[ia] <= L'9';
+        const bool db = lb[ib] >= L'0' && lb[ib] <= L'9';
+        if (da && db) {
+            std::size_t za = ia;
+            while (za < la.size() && la[za] == L'0') ++za;
+            std::size_t zb = ib;
+            while (zb < lb.size() && lb[zb] == L'0') ++zb;
+            std::size_t ea = za;
+            while (ea < la.size() && la[ea] >= L'0' && la[ea] <= L'9') ++ea;
+            std::size_t eb = zb;
+            while (eb < lb.size() && lb[eb] >= L'0' && lb[eb] <= L'9') ++eb;
+            const std::size_t lenA = ea - za;
+            const std::size_t lenB = eb - zb;
+            if (lenA != lenB)
+                return lenA < lenB ? -1 : 1;
+            for (std::size_t k = 0; k < lenA; ++k) {
+                if (la[za + k] != lb[zb + k])
+                    return la[za + k] < lb[zb + k] ? -1 : 1;
+            }
+            // Equal numeric value: shorter leading zeros first for determinism.
+            const std::size_t fullA = ea - ia;
+            const std::size_t fullB = eb - ib;
+            if (fullA != fullB)
+                return fullA < fullB ? -1 : 1;
+            ia = ea;
+            ib = eb;
+            continue;
+        }
+        if (la[ia] != lb[ib])
+            return la[ia] < lb[ib] ? -1 : 1;
+        ++ia;
+        ++ib;
+    }
+    if (ia == la.size() && ib == lb.size())
+        return 0;
+    return ia == la.size() ? -1 : 1;
+}
+
+bool matchesQuery(const std::wstring& text, const std::wstring& query)
+{
+    const auto terms = splitTerms(query);
+    if (terms.empty())
+        return true;
+    const std::wstring lowered = lowerWide(text);
+    for (const std::wstring& term : terms) {
+        if (!matchSingleTerm(text, lowered, term))
+            return false;
+    }
+    return true;
+}
+
+std::vector<FileEntry> filterAndSort(const std::vector<FileEntry>& entries, const std::wstring& filterQuery, SortBy sortBy, bool desc)
+{
+    std::vector<FileEntry> out;
+    out.reserve(entries.size());
+    for (const FileEntry& e : entries) {
+        if (filterQuery.empty() || matchesQuery(e.name, filterQuery)
+            || (!e.subtitle.empty() && matchesQuery(e.subtitle, filterQuery))) {
+            out.push_back(e);
+        }
+    }
+    std::ranges::stable_sort(out, [sortBy, desc](const FileEntry& a, const FileEntry& b) {
+        if (a.isFolder != b.isFolder)
+            return a.isFolder; // folders always grouped first
+        int cmp = 0;
+        switch (sortBy) {
+        case SortBy::Name:
+            cmp = compareNatural(a.name, b.name);
+            break;
+        case SortBy::Modified:
+            cmp = a.modifiedSec < b.modifiedSec ? -1 : a.modifiedSec > b.modifiedSec ? 1 : compareNatural(a.name, b.name);
+            break;
+        case SortBy::Size:
+            cmp = a.sizeBytes < b.sizeBytes ? -1 : a.sizeBytes > b.sizeBytes ? 1 : compareNatural(a.name, b.name);
+            break;
+        case SortBy::Type:
+            cmp = a.ext < b.ext ? -1 : a.ext > b.ext ? 1 : compareNatural(a.name, b.name);
+            break;
+        }
+        return desc ? (cmp > 0) : (cmp < 0);
+    });
+    return out;
+}
+
+} // namespace deskbox

@@ -909,6 +909,20 @@ winshun_test(tst_otp
     DEFINITIONS WINSHUN_OTP_EXE="$<TARGET_FILE:WinShunOtp>"
     DEPENDS WinShunOtp)
 
+# winshun.deskbox (src/deskbox-plugin): layout persistence & snapping, pinyin
+# matcher & natural sort, dry-run/execute/undo auto-organizer (including
+# reparse-point safety), Direct2D software renderer & hit testing, hostUi specs,
+# manifest validation, end-to-end JSON-RPC lifecycle, and --preview PNG export.
+winshun_test(tst_deskbox
+    SOURCES deskbox-plugin/Model.cpp deskbox-plugin/Matcher.cpp
+            deskbox-plugin/Organizer.cpp deskbox-plugin/BoxRenderer.cpp
+            deskbox-plugin/ManagerUi.cpp
+    INCLUDES deskbox-plugin plugins-sdk core
+    LIBRARIES wscore wsplugin Qt6::Gui d2d1 dwrite windowscodecs shcore shell32 shlwapi ole32 oleaut32 user32 gdi32 psapi
+    DEFINITIONS WINSHUN_DESKBOX_EXE="$<TARGET_FILE:WinShunDeskBox>"
+                WINSHUN_DESKBOX_MANIFEST="${PROJECT_SOURCE_DIR}/src/deskbox-plugin/package/plugin.json"
+    DEPENDS WinShunDeskBox)
+
 # winshun.topmost's windows (src/topmost-plugin/Pins) and the line round one
 # on top (Border), built in again: which windows are the user's, the switch
 # itself and the line's pieces, on windows of the test's own.

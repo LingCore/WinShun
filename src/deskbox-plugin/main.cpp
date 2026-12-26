@@ -1,0 +1,1242 @@
+// WinShunDeskBox.exe: the winshun.deskbox plugin for the plugin library
+// (package/, "桌面盒子"; not in the setup). A resident C++ plugin on the
+// single-header SDK (src/plugins-sdk/winshun.h):
+//   - Wallpaper-layer real-folder portals and Win顺-indexed Smart Boxes
+//     (zero Explorer DLL injection, survives Win+D and explorer.exe restarts).
+//   - Instant Peek topmost overlay, Privacy Shield, roll-up header, multi-tab
+//     boxes, native OLE drag-in/drag-out, and inline Pinyin filtering.
+//   - Dry-run auto-organize rules with transactional Undo log.
+//   - Native Win顺 hostUi Manager & Quick Note editor; Direct2D software
+//     rendering + IdleTrim for low idle memory.
+//
+// Offscreen preview switch:
+//   --preview <dir>   renders representative boxes across themes (fluent/brand/
+//                     tactile/liquid), light & dark, ZH & EN, narrow (220dp) &
+//                     standard widths, 100% & 150% DPI, and privacy/collapsed
+//                     states to PNGs in <dir> for visual inspection (tst_deskbox).
+
+#include "winshun.h"
+
+#include "BoxHost.h"
+#include "BoxRenderer.h"
+#include "DesktopLayer.h"
+#include "IdleTrim.h"
+#include "Look.h"
+#include "ManagerUi.h"
+#include "Matcher.h"
+#include "Model.h"
+#include "Organizer.h"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <ctime>
+#include <fstream>
+#include <iterator>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+using winshun::Action;
+using winshun::ActionRequest;
+using winshun::Effects;
+using winshun::Item;
+using winshun::Items;
+using winshun::Json;
+using winshun::Query;
+namespace effect = winshun::effect;
+
+namespace {
+
+constexpr const char* kIconMain = "ph:squares-four";
+constexpr const char* kIconPeek = "ph:eye";
+constexpr const char* kIconPrivacy = "ph:lock-simple";
+constexpr const char* kIconFolder = "ph:folder";
+constexpr const char* kIconSmart = "ph:sparkle";
+constexpr const char* kIconNote = "ph:note-pencil";
+constexpr const char* kIconOrganize = "ph:broom";
+constexpr const char* kIconUndo = "ph:arrow-u-up-left";
+
+int intSetting(const Json& s, const char* key, int fallback, int low, int high)
+{
+    const Json& v = s[key];
+    int n = v.isNumber() ? static_cast<int>(v.toInt(fallback)) : fallback;
+    return std::clamp(n, low, high);
+}
+
+std::vector<std::string> splitCommaList(const std::string& raw)
+{
+    std::vector<std::string> out;
+    std::size_t i = 0;
+    while (i < raw.size()) {
+        const std::size_t sep = raw.find_first_of(",;，； ", i);
+        const std::size_t end = sep == std::string::npos ? raw.size() : sep;
+        std::string token = winshun::trim(raw.substr(i, end - i));
+        while (!token.empty() && token.front() == '.')
+            token.erase(token.begin());
+        for (char& c : token) {
+            if (c >= 'A' && c <= 'Z')
+                c = static_cast<char>(c - 'A' + 'a');
+        }
+        if (!token.empty())
+            out.push_back(std::move(token));
+        if (sep == std::string::npos)
+            break;
+        i = sep + 1;
+    }
+    return out;
+}
+
+std::string folderLeafName(const std::string& path, bool zh)
+{
+    const std::string resolved = deskbox::resolveKnownPath(path);
+    const std::filesystem::path p = winshun::fsPath(resolved).lexically_normal();
+    std::wstring leaf = p.filename().wstring();
+    if (leaf.empty())
+        leaf = p.parent_path().filename().wstring();
+    if (leaf.empty())
+        return zh ? "文件夹" : "Folder";
+    return winshun::utf8(leaf);
+}
+
+// Parse ISO 8601 ("2026-12-26T10:00:00Z" or local) or Unix epoch seconds from Win顺 tool results.
+std::int64_t parseModified(const Json& v)
+{
+    if (v.isNumber())
+        return v.toInt(0);
+    const std::string s = v.toString();
+    if (s.size() < 10)
+        return 0;
+    int y = 0, m = 0, d = 0, hh = 0, mm = 0, ss = 0;
+    if (sscanf_s(s.c_str(), "%d-%d-%dT%d:%d:%d", &y, &m, &d, &hh, &mm, &ss) < 3)
+        return 0;
+    std::tm tm {};
+    tm.tm_year = y - 1900;
+    tm.tm_mon = m - 1;
+    tm.tm_mday = d;
+    tm.tm_hour = hh;
+    tm.tm_min = mm;
+    tm.tm_sec = ss;
+    return static_cast<std::int64_t>(std::mktime(&tm));
+}
+
+// Offscreen visual verification helper invoked via `WinShunDeskBox.exe --preview <dir>`.
+int runOffscreenPreview(const std::filesystem::path& outDir)
+{
+    deskbox::BoxRenderer renderer;
+    if (!renderer.init())
+        return 2;
+
+    const std::int64_t nowSec = 1798250400; // 2026-12-26
+    const std::vector<deskbox::FileEntry> sampleItems = {
+        {L"\u9879\u76ee\u8d44\u6599", L"C:\\Work\\\u9879\u76ee\u8d44\u6599", L"", L"", true, 0, nowSec - 600},
+        {L"2026\u5e74\u5ea6\u8ba1\u5212\u62a5\u544a.pdf", L"C:\\Work\\report.pdf", L"pdf", L"", false, 2'450'000, nowSec - 1800},
+        {L"\u4ea7\u54c1\u9700\u6c42\u6e05\u5355.docx", L"C:\\Work\\spec.docx", L"docx", L"", false, 480'000, nowSec - 86400},
+        {L"\u8d22\u52a1\u660e\u7ec6_Q4.xlsx", L"C:\\Work\\q4.xlsx", L"xlsx", L"", false, 128'000, nowSec - 172800},
+        {L"\u754c\u9762\u8bbe\u8ba1\u7a3f.png", L"C:\\Work\\ui.png", L"png", L"", false, 1'850'000, nowSec - 300},
+        {L"release-v0.99.zip", L"C:\\Work\\release.zip", L"zip", L"", false, 18'400'000, nowSec - 259200},
+        {L"\u89c6\u9891\u6f14\u793a.mp4", L"C:\\Work\\demo.mp4", L"mp4", L"", false, 52'000'000, nowSec - 400000},
+        {L"README.md", L"C:\\Work\\README.md", L"md", L"", false, 14'200, nowSec - 1200},
+    };
+
+    const std::vector<deskbox::FileEntry> sampleEn = {
+        {L"Projects", L"C:\\Work\\Projects", L"", L"", true, 0, nowSec - 600},
+        {L"Quarterly-Report-2026.pdf", L"C:\\Work\\Quarterly-Report-2026.pdf", L"pdf", L"", false, 2'450'000, nowSec - 1800},
+        {L"Architecture-Spec.docx", L"C:\\Work\\Architecture-Spec.docx", L"docx", L"", false, 480'000, nowSec - 86400},
+        {L"Budget-Q4.xlsx", L"C:\\Work\\Budget-Q4.xlsx", L"xlsx", L"", false, 128'000, nowSec - 172800},
+        {L"Hero-Mockup.png", L"C:\\Work\\Hero-Mockup.png", L"png", L"", false, 1'850'000, nowSec - 300},
+        {L"winshun-release.zip", L"C:\\Work\\winshun-release.zip", L"zip", L"", false, 18'400'000, nowSec - 259200},
+    };
+
+    auto makeBox = [](int w, int h, bool collapsed, bool privacy, deskbox::ViewMode vm, bool twoTabs, bool zh) {
+        deskbox::Box b;
+        b.id = "preview";
+        b.width = w;
+        b.height = h;
+        b.collapsed = collapsed;
+        b.privacy = privacy;
+        b.tabs.push_back(deskbox::Tab {
+            .id = "t1",
+            .title = zh ? "\u684c\u9762\u6587\u4ef6" : "Desktop",
+            .kind = deskbox::BoxKind::Folder,
+            .folderPath = "%DESKTOP%",
+            .viewMode = vm,
+        });
+        if (twoTabs) {
+            b.tabs.push_back(deskbox::Tab {
+                .id = "t2",
+                .title = zh ? "\u6700\u8fd1 7 \u5929" : "Recent 7d",
+                .kind = deskbox::BoxKind::Smart,
+                .viewMode = vm,
+            });
+        }
+        return b;
+    };
+
+    auto renderCase = [&](const wchar_t* fileName, const std::string& style, bool dark, const std::string& locale,
+                          UINT dpi, const deskbox::Box& box, const std::vector<deskbox::FileEntry>& items,
+                          const std::wstring& filter = {}, bool peek = false, const std::wstring& note = {}) {
+        Json appearance = Json::Object {{"uiStyle", style}, {"corners", "round"}};
+        deskbox::Look look = deskbox::lookOf(appearance, dark ? "dark" : "light", locale, 92);
+        const double scale = static_cast<double>(dpi) / 96.0;
+        const int pxW = static_cast<int>(std::lround(box.width * scale));
+        const int pxH = static_cast<int>(std::lround((box.collapsed ? deskbox::kCollapsedHeight : box.height) * scale));
+
+        deskbox::Surface surface;
+        if (!surface.ensure(pxW, pxH))
+            return false;
+        deskbox::RenderState st;
+        st.box = box;
+        st.visibleItems = deskbox::filterAndSort(items, filter, deskbox::SortBy::Name, false);
+        st.filterQuery = filter;
+        st.peekActive = peek;
+        st.noteText = note;
+        st.nowSec = nowSec;
+        st.hoverIndex = items.empty() ? -1 : 1;
+        st.selectedIndex = items.empty() ? -1 : 0;
+
+        std::vector<deskbox::HitZone> hits;
+        if (!renderer.render(surface, look, dpi, st, hits))
+            return false;
+        return deskbox::BoxRenderer::saveSurfacePng(surface, outDir / fileName);
+    };
+
+    bool ok = true;
+    ok &= renderCase(L"fluent-light-zh-grid.png", "fluent", false, "zh", 96,
+        makeBox(360, 290, false, false, deskbox::ViewMode::Grid, true, true), sampleItems);
+    ok &= renderCase(L"fluent-dark-zh-list-150.png", "fluent", true, "zh", 144,
+        makeBox(360, 300, false, false, deskbox::ViewMode::List, true, true), sampleItems, L"bg", true);
+    ok &= renderCase(L"brand-dark-en-grid.png", "brand", true, "en", 96,
+        makeBox(360, 280, false, false, deskbox::ViewMode::Grid, true, false), sampleEn);
+    ok &= renderCase(L"tactile-light-narrow-150.png", "tactile", false, "zh", 144,
+        makeBox(220, 260, false, false, deskbox::ViewMode::List, true, true), sampleItems);
+    ok &= renderCase(L"liquid-dark-privacy.png", "liquid", true, "zh", 96,
+        makeBox(340, 240, false, true, deskbox::ViewMode::Grid, false, true), sampleItems);
+    ok &= renderCase(L"collapsed-header.png", "brand", false, "zh", 96,
+        makeBox(340, 240, true, false, deskbox::ViewMode::Grid, true, true), sampleItems);
+
+    deskbox::Box noteBox;
+    noteBox.id = "note";
+    noteBox.width = 320;
+    noteBox.height = 220;
+    noteBox.tabs.push_back(deskbox::Tab {.id = "tn", .title = "\u968f\u624b\u8bb0", .kind = deskbox::BoxKind::Note});
+    ok &= renderCase(L"note-light-zh.png", "fluent", false, "zh", 96, noteBox, {}, {}, false,
+        L"# \u4eca\u65e5\u5f85\u529e\n- \u5b8c\u6210 Win\u987a \u684c\u9762\u76d2\u5b50\u63d2\u4ef6\n- \u5bf9\u6bd4 100% / 150% DPI \u622a\u56fe\n- \u6574\u7406\u684c\u9762\u4e34\u65f6\u6587\u4ef6");
+
+    return ok ? 0 : 1;
+}
+
+class DeskBoxPlugin : public winshun::Plugin {
+protected:
+    std::string name() const override { return "winshun.deskbox"; }
+
+    void initialized() override
+    {
+        wsplugin::trimWhenIdle();
+        loadState();
+        applySettingsAndHotkeys();
+
+        deskbox::HostCallbacks cbs;
+        cbs.onLayoutChanged = [this](const deskbox::LayoutState& next) {
+            {
+                const std::lock_guard lock(m_mutex);
+                m_layout = next;
+            }
+            saveState();
+        };
+        cbs.onEditNote = [this](const std::string& boxId, const std::string& tabId) {
+            openNoteWindow(boxId, tabId);
+        };
+        cbs.onOpenManager = [this](const std::string&) {
+            openManager("boxes");
+        };
+        cbs.onRequestSmartRefresh = [this](const std::string&, const std::string&) {
+            triggerSmartRefresh();
+        };
+        cbs.onNotify = [this](const std::string& text) {
+            notifyUser(text);
+        };
+        cbs.onLog = [this](const std::string& level, const std::string& text) {
+            log(level, text);
+        };
+
+        m_host = std::make_unique<deskbox::BoxHost>(dataPath(), std::move(cbs));
+        deskbox::LayoutState layoutCopy;
+        deskbox::Look lookCopy;
+        deskbox::HostSettings settingsCopy;
+        {
+            const std::lock_guard lock(m_mutex);
+            layoutCopy = m_layout;
+            lookCopy = currentLookLocked();
+            settingsCopy = m_hostSettings;
+        }
+        m_host->start(layoutCopy, lookCopy, settingsCopy);
+        if (layoutCopy.hideDesktopIcons)
+            deskbox::setDesktopIconsVisible(false);
+
+        m_stopping = false;
+        m_smartThread = std::thread([this] { smartRefreshLoop(); });
+        triggerSmartRefresh();
+    }
+
+    void settingsChanged(const Json&) override
+    {
+        applySettingsAndHotkeys();
+        if (m_host) {
+            deskbox::Look l;
+            deskbox::HostSettings s;
+            {
+                const std::lock_guard lock(m_mutex);
+                l = currentLookLocked();
+                s = m_hostSettings;
+            }
+            m_host->applySettings(s);
+            m_host->applyLook(l);
+        }
+        triggerSmartRefresh();
+    }
+
+    void appearanceChanged() override
+    {
+        if (m_host) {
+            deskbox::Look l;
+            {
+                const std::lock_guard lock(m_mutex);
+                l = currentLookLocked();
+            }
+            m_host->applyLook(l);
+        }
+    }
+
+    void hotkey(const std::string& key) override
+    {
+        std::string peekKey, privKey, toggleKey;
+        {
+            const std::lock_guard lock(m_mutex);
+            peekKey = m_peekKey;
+            privKey = m_privacyKey;
+            toggleKey = m_toggleKey;
+        }
+        if (!key.empty() && key == peekKey && m_host) {
+            m_host->togglePeek();
+        } else if (!key.empty() && key == privKey && m_host) {
+            m_host->togglePrivacy();
+            notifyUser(isPrivacyOn() ? zh("已开启桌面盒子隐私遮蔽", "Privacy shield enabled")
+                                     : zh("已关闭桌面盒子隐私遮蔽", "Privacy shield disabled"));
+        } else if (!key.empty() && key == toggleKey && m_host) {
+            m_host->toggleHidden();
+        }
+    }
+
+    Json trayMenu() override
+    {
+        bool hidden = false;
+        bool privacy = false;
+        bool hasUndo = false;
+        std::string peekKey, privKey;
+        {
+            const std::lock_guard lock(m_mutex);
+            hidden = m_layout.hidden;
+            privacy = m_layout.privacyMode;
+            peekKey = m_peekKey;
+            privKey = m_privacyKey;
+        }
+        hasUndo = !deskbox::loadUndoHistory(dataPath()).empty();
+
+        auto label = [](const std::string& text, const std::string& hk) {
+            return hk.empty() ? text : text + "\t" + hk;
+        };
+
+        Json::Array items;
+        items.push_back(Json::Object {{"id", "peek"}, {"title", label(zh("速览桌面盒子", "Peek Desktop Boxes"), peekKey)}});
+        items.push_back(Json::Object {{"id", "toggle"}, {"title", hidden ? zh("显示全部盒子", "Show All Boxes") : zh("隐藏全部盒子", "Hide All Boxes")}});
+        items.push_back(Json::Object {{"id", "privacy"}, {"title", label(zh("隐私遮蔽模式", "Privacy Shield"), privKey)}, {"checked", privacy}});
+        items.push_back(Json::Object {});
+        items.push_back(Json::Object {{"id", "organize"}, {"title", zh("预览并整理桌面…", "Preview & Organize Desktop…")}});
+        items.push_back(Json::Object {{"id", "undo"}, {"title", zh("撤销上次整理", "Undo Last Organize")}, {"enabled", hasUndo}});
+        items.push_back(Json::Object {});
+        items.push_back(Json::Object {{"id", "manage"}, {"title", zh("管理桌面盒子…", "Manage Desktop Boxes…")}});
+        return Json(std::move(items));
+    }
+
+    void menu(const std::string& id) override
+    {
+        if (id == "peek" && m_host) {
+            m_host->togglePeek();
+        } else if (id == "toggle" && m_host) {
+            m_host->toggleHidden();
+        } else if (id == "privacy" && m_host) {
+            m_host->togglePrivacy();
+        } else if (id == "organize") {
+            previewOrganizeInManager();
+        } else if (id == "undo") {
+            runUndoFromCommand();
+        } else if (id == "manage") {
+            openManager("boxes");
+        }
+    }
+
+    void showSettings() override
+    {
+        openManager("boxes");
+    }
+
+    Items query(const Query& q) override
+    {
+        wsplugin::Working working;
+        const std::string text = winshun::trim(q.text);
+        const std::wstring wFilter = winshun::wide(text);
+        const bool fromCommand = q.source == "command";
+
+        deskbox::LayoutState layout;
+        {
+            const std::lock_guard lock(m_mutex);
+            layout = m_layout;
+        }
+
+        Items items;
+        auto addCmd = [&](const std::string& id, const std::string& title, const std::string& sub, const char* icon, bool fav = true) {
+            if (!wFilter.empty() && !deskbox::matchesQuery(winshun::wide(title + " " + sub), wFilter))
+                return;
+            Item row(id, title, sub);
+            row.withIcon(icon);
+            if (fav && !fromCommand)
+                row.favoritable();
+            items.push_back(std::move(row));
+        };
+
+        // Quick-add folder box when user typed an existing local folder path.
+        if (!text.empty() && !fromCommand) {
+            const std::string resolved = deskbox::resolveKnownPath(text);
+            const std::filesystem::path p = winshun::fsPath(resolved);
+            std::error_code ec;
+            if (std::filesystem::is_directory(p, ec)) {
+                Item quick("quick-folder", zh("映射为桌面盒子：", "Map as Desktop Box: ") + folderLeafName(resolved, chinese()), resolved);
+                quick.withIcon(kIconFolder).withData(Json::Object {{"path", resolved}});
+                items.push_back(std::move(quick));
+            }
+        }
+
+        // Core instant actions.
+        addCmd("peek", zh("速览桌面盒子（置顶浮出）", "Peek Desktop Boxes (Bring to Front)"),
+            zh("把盒子浮到最前以便拖放或查找，按 Esc 退回桌面", "Float boxes above all windows; press Esc to dismiss"), kIconPeek);
+        addCmd("toggle", layout.hidden ? zh("显示全部桌面盒子", "Show All Desktop Boxes") : zh("隐藏全部桌面盒子", "Hide All Desktop Boxes"),
+            std::to_string(layout.boxes.size()) + zh(" 个盒子", " boxes"), kIconMain);
+        addCmd("privacy", layout.privacyMode ? zh("关闭隐私遮蔽模式", "Turn Off Privacy Shield") : zh("开启隐私遮蔽模式", "Turn On Privacy Shield"),
+            zh("投屏/录屏时隐藏所有盒子里的文件名和缩略图", "Hide filenames and thumbnails across every box"), kIconPrivacy);
+        addCmd("organize", zh("预览并整理桌面文件", "Preview & Organize Desktop Files"),
+            zh("按规则预览将移动的文件，支持事务级一键撤销", "Preview file moves by rule with one-click Undo"), kIconOrganize);
+
+        const auto undos = deskbox::loadUndoHistory(dataPath());
+        if (!undos.empty()) {
+            addCmd("undo", zh("撤销上次自动整理", "Undo Last Auto-Organize"),
+                zh("还原上次移动的 ", "Restore ") + std::to_string(undos.back().moves.size()) + zh(" 个文件", " moved files"), kIconUndo, false);
+        }
+        addCmd("manage", zh("管理桌面盒子与规则…", "Manage Desktop Boxes & Rules…"),
+            zh("新建文件夹/智能/随手记盒子、编辑归类规则与布局备份", "Create Folder/Smart/Note boxes, rules, and layout backups"), kIconMain);
+
+        // Existing boxes (searchable by Chinese / Pinyin / English).
+        for (const deskbox::Box& b : layout.boxes) {
+            const deskbox::Tab* t = b.currentTab();
+            if (!t) continue;
+            std::string sub;
+            const char* icon = kIconFolder;
+            if (t->kind == deskbox::BoxKind::Folder) {
+                sub = zh("文件夹盒子 · ", "Folder Box · ") + t->folderPath;
+                icon = kIconFolder;
+            } else if (t->kind == deskbox::BoxKind::Smart) {
+                sub = zh("智能盒子 · ", "Smart Box · ") + (t->smartQuery.empty() ? zh("最近文件", "Recent files") : t->smartQuery);
+                icon = kIconSmart;
+            } else {
+                sub = zh("随手记盒子", "Quick Note Box");
+                icon = kIconNote;
+            }
+            if (!wFilter.empty() && !deskbox::matchesQuery(winshun::wide(t->title + " " + sub), wFilter))
+                continue;
+            Item row("box:" + b.id, t->title, sub);
+            row.withIcon(icon).withData(Json::Object {{"boxId", b.id}, {"folder", t->folderPath}});
+            if (t->kind == deskbox::BoxKind::Folder && !t->folderPath.empty()) {
+                row.withActions({
+                    {"peek", zh("速览此盒子", "Peek this box"), "Enter"},
+                    {"open", zh("在资源管理器中打开", "Open in Explorer"), "Ctrl+Enter"},
+                });
+            }
+            items.push_back(std::move(row));
+        }
+
+        if (items.empty()) {
+            Item empty("none", zh("没有匹配的盒子或操作", "No matching box or action"), zh("按 Enter 打开管理窗口", "Enter to open Manager"));
+            empty.withIcon(kIconMain);
+            items.push_back(std::move(empty));
+        }
+        return items;
+    }
+
+    Effects action(const ActionRequest& a) override
+    {
+        wsplugin::Working working;
+        // File right-click trigger: map selected folder(s) directly into Desktop Boxes!
+        if (a.trigger == "files") {
+            int added = 0;
+            for (const std::string& f : a.files) {
+                std::error_code ec;
+                if (std::filesystem::is_directory(winshun::fsPath(f), ec)) {
+                    addFolderBox(folderLeafName(f, chinese()), f);
+                    ++added;
+                }
+            }
+            if (added > 0) {
+                return {effect::notify(zh("已映射 " + std::to_string(added) + " 个文件夹为桌面盒子",
+                            "Mapped " + std::to_string(added) + " folder(s) as Desktop Boxes")),
+                    effect::hide()};
+            }
+            return {effect::notify(zh("请选择文件夹来创建桌面盒子", "Choose a folder to map as a Desktop Box")), effect::hide()};
+        }
+
+        const std::string id = a.item["id"].toString();
+        if (id == "peek") {
+            if (m_host) m_host->togglePeek();
+            return {effect::hide()};
+        }
+        if (id == "toggle") {
+            if (m_host) m_host->toggleHidden();
+            return {effect::hide()};
+        }
+        if (id == "privacy") {
+            if (m_host) m_host->togglePrivacy();
+            return {effect::notify(isPrivacyOn() ? zh("已开启隐私遮蔽模式", "Privacy shield enabled")
+                                                 : zh("已关闭隐私遮蔽模式", "Privacy shield disabled")),
+                effect::hide()};
+        }
+        if (id == "organize") {
+            previewOrganizeInManager();
+            return {effect::hide()};
+        }
+        if (id == "undo") {
+            const std::string msg = runUndoFromCommand();
+            return {effect::notify(msg), effect::hide()};
+        }
+        if (id == "manage" || id == "none") {
+            openManager("boxes");
+            return {effect::hide()};
+        }
+        if (id == "quick-folder") {
+            const std::string path = a.item["data"]["path"].toString();
+            if (!path.empty()) {
+                addFolderBox(folderLeafName(path, chinese()), path);
+                return {effect::notify(zh("已创建桌面盒子：", "Created Desktop Box: ") + folderLeafName(path, chinese())), effect::hide()};
+            }
+        }
+        if (id.starts_with("box:")) {
+            const std::string boxId = a.item["data"]["boxId"].toString();
+            const std::string folder = a.item["data"]["folder"].toString();
+            if (a.action == "open" && !folder.empty()) {
+                return {effect::openPath(deskbox::resolveKnownPath(folder)), effect::hide()};
+            }
+            if (m_host)
+                m_host->setPeek(true, boxId);
+            return {effect::hide()};
+        }
+        return {effect::hide()};
+    }
+
+    void uiEvent(const Json& ev) override
+    {
+        wsplugin::Working working;
+        const std::string winId = ev["windowId"].toString();
+        const std::string type = ev["type"].toString();
+        const std::string id = ev["id"].toString();
+        const Json& values = ev["values"];
+
+        if (winId == "note") {
+            if (type == "click" || type == "shortcut") {
+                if (id == "save_note")
+                    saveNoteFromUi(values["note_content"].toString());
+            }
+            return;
+        }
+
+        if (type == "close")
+            return;
+
+        if (type == "tab" && id == "main_tabs") {
+            {
+                const std::lock_guard lock(m_mutex);
+                m_ui.activeTab = ev["value"].toString();
+                m_ui.panel = "none";
+                m_ui.noticeText.clear();
+            }
+            refreshManagerUi();
+            return;
+        }
+
+        if (type == "change") {
+            if (id == "global_privacy") {
+                const bool on = ev["value"].toBool();
+                {
+                    const std::lock_guard lock(m_mutex);
+                    m_layout.privacyMode = on;
+                }
+                saveState();
+                syncHostLayout();
+                return;
+            }
+            if (id == "hide_desktop_icons") {
+                const bool hide = ev["value"].toBool();
+                {
+                    const std::lock_guard lock(m_mutex);
+                    m_layout.hideDesktopIcons = hide;
+                }
+                saveState();
+                deskbox::setDesktopIconsVisible(!hide);
+                return;
+            }
+        }
+
+        if (type == "itemAction" || type == "activate") {
+            const std::string itemId = ev["item"]["id"].toString();
+            const std::string act = ev["action"].toString();
+            if (id == "boxes_list") {
+                if (act == "peek_box" || type == "activate") {
+                    if (m_host) m_host->setPeek(true, itemId);
+                } else if (act == "toggle_box_privacy") {
+                    {
+                        const std::lock_guard lock(m_mutex);
+                        if (auto it = std::ranges::find(m_layout.boxes, itemId, &deskbox::Box::id); it != m_layout.boxes.end())
+                            it->privacy = !it->privacy;
+                    }
+                    saveState();
+                    syncHostLayout();
+                    refreshManagerUi();
+                } else if (act == "delete_box") {
+                    {
+                        const std::lock_guard lock(m_mutex);
+                        std::erase_if(m_layout.boxes, [&](const deskbox::Box& b) { return b.id == itemId; });
+                        m_ui.noticeTone = "ok";
+                        m_ui.noticeText = zh("已移除盒子（磁盘上的原文件保持不动）", "Box removed (your files on disk are untouched)");
+                    }
+                    saveState();
+                    syncHostLayout();
+                    refreshManagerUi();
+                }
+            } else if (id == "rules_list") {
+                if (act == "toggle_rule" || type == "activate") {
+                    {
+                        const std::lock_guard lock(m_mutex);
+                        if (auto it = std::ranges::find(m_layout.rules, itemId, &deskbox::OrganizeRule::id); it != m_layout.rules.end())
+                            it->enabled = !it->enabled;
+                    }
+                    saveState();
+                    refreshManagerUi();
+                } else if (act == "delete_rule") {
+                    {
+                        const std::lock_guard lock(m_mutex);
+                        std::erase_if(m_layout.rules, [&](const deskbox::OrganizeRule& r) { return r.id == itemId; });
+                    }
+                    saveState();
+                    refreshManagerUi();
+                }
+            } else if (id == "backups_list") {
+                const auto backups = deskbox::listLayoutBackups(dataPath());
+                if (auto it = std::ranges::find(backups, itemId, &deskbox::BackupInfo::name); it != backups.end()) {
+                    if (auto loaded = deskbox::loadLayoutFile(it->path)) {
+                        {
+                            const std::lock_guard lock(m_mutex);
+                            m_layout = *loaded;
+                            m_ui.noticeTone = "ok";
+                            m_ui.noticeText = zh("已恢复布局备份：", "Restored layout backup: ") + itemId;
+                        }
+                        saveState();
+                        syncHostLayout();
+                        refreshManagerUi();
+                    }
+                }
+            }
+            return;
+        }
+
+        if (type != "click" && type != "submit")
+            return;
+
+        if (id == "open_add_folder") {
+            setUiPanel("boxes", "add_folder");
+        } else if (id == "open_add_smart") {
+            setUiPanel("boxes", "add_smart");
+        } else if (id == "open_add_note") {
+            setUiPanel("boxes", "add_note");
+        } else if (id == "open_add_rule") {
+            setUiPanel("organize", "add_rule");
+        } else if (id == "cancel_panel") {
+            {
+                const std::lock_guard lock(m_mutex);
+                m_ui.panel = "none";
+            }
+            refreshManagerUi();
+        } else if (id == "save_folder_box") {
+            const std::string path = winshun::trim(values["folder_path"].toString());
+            if (path.empty()) {
+                setNotice("warn", zh("请先选择要映射的文件夹", "Please pick a folder first"));
+                return;
+            }
+            std::string title = winshun::trim(values["folder_title"].toString());
+            if (title.empty())
+                title = folderLeafName(path, chinese());
+            addFolderBox(title, path);
+            {
+                const std::lock_guard lock(m_mutex);
+                m_ui.panel = "none";
+                m_ui.noticeTone = "ok";
+                m_ui.noticeText = zh("已创建文件夹盒子：", "Created folder box: ") + title;
+            }
+            refreshManagerUi();
+        } else if (id == "save_smart_box") {
+            std::string title = winshun::trim(values["smart_title"].toString());
+            const std::string queryText = winshun::trim(values["smart_query"].toString());
+            const std::string scope = values["smart_scope"].toString().empty() ? "recent" : values["smart_scope"].toString();
+            const int days = static_cast<int>(std::clamp(values["smart_days"].toInt(7), 0ll, 365ll));
+            if (title.empty())
+                title = queryText.empty() ? zh("最近文件", "Recent Files") : queryText;
+            addSmartBox(title, queryText, scope, days);
+            {
+                const std::lock_guard lock(m_mutex);
+                m_ui.panel = "none";
+                m_ui.noticeTone = "ok";
+                m_ui.noticeText = zh("已创建智能盒子：", "Created smart box: ") + title;
+            }
+            refreshManagerUi();
+        } else if (id == "save_note_box") {
+            std::string title = winshun::trim(values["note_title"].toString());
+            if (title.empty())
+                title = zh("随手记", "Quick Note");
+            addNoteBox(title);
+            {
+                const std::lock_guard lock(m_mutex);
+                m_ui.panel = "none";
+                m_ui.noticeTone = "ok";
+                m_ui.noticeText = zh("已创建随手记盒子：", "Created note box: ") + title;
+            }
+            refreshManagerUi();
+        } else if (id == "save_rule") {
+            deskbox::OrganizeRule r;
+            r.id = deskbox::makeId("r");
+            r.name = winshun::trim(values["rule_name"].toString());
+            r.sourceFolder = winshun::trim(values["rule_source"].toString());
+            r.targetFolder = winshun::trim(values["rule_target"].toString());
+            r.extensions = splitCommaList(values["rule_exts"].toString());
+            r.namePattern = winshun::trim(values["rule_pattern"].toString());
+            if (r.name.empty() || r.targetFolder.empty() || (r.extensions.empty() && r.namePattern.empty())) {
+                setNotice("warn", zh("请填写规则名称、目标文件夹，以及至少一个扩展名或文件名通配符",
+                    "Enter a name, target folder, and at least one extension or filename pattern"));
+                return;
+            }
+            {
+                const std::lock_guard lock(m_mutex);
+                m_layout.rules.push_back(std::move(r));
+                m_ui.panel = "none";
+                m_ui.noticeTone = "ok";
+                m_ui.noticeText = zh("已添加自动整理规则", "Organize rule added");
+            }
+            saveState();
+            refreshManagerUi();
+        } else if (id == "preview_organize") {
+            previewOrganizeInManager();
+        } else if (id == "execute_organize") {
+            deskbox::OrganizePlan plan;
+            {
+                const std::lock_guard lock(m_mutex);
+                plan = m_ui.lastPlan;
+            }
+            const deskbox::OrganizeResult res = deskbox::executeOrganizePlan(plan, dataPath(), true);
+            {
+                const std::lock_guard lock(m_mutex);
+                m_ui.panel = "none";
+                m_ui.lastPlan = {};
+                if (res.failed == 0) {
+                    m_ui.noticeTone = "ok";
+                    m_ui.noticeText = zh("已整理 ", "Organized ") + std::to_string(res.moved) + zh(" 个文件，随时可一键撤销", " files (Undo available)");
+                } else {
+                    m_ui.noticeTone = "warn";
+                    m_ui.noticeText = zh("已移动 ", "Moved ") + std::to_string(res.moved) + zh(" 个文件，", " files, ")
+                        + std::to_string(res.failed) + zh(" 个失败（", " failed (") + res.lastError + ")";
+                }
+            }
+            if (m_host) m_host->refreshAllFolders();
+            refreshManagerUi();
+        } else if (id == "undo_organize") {
+            const std::string msg = runUndoFromCommand();
+            setNotice("ok", msg);
+        } else if (id == "create_backup") {
+            deskbox::LayoutState copy;
+            {
+                const std::lock_guard lock(m_mutex);
+                copy = m_layout;
+            }
+            std::string err;
+            if (deskbox::createLayoutBackup(dataPath(), copy, &err)) {
+                setNotice("ok", zh("已保存当前布局快照", "Layout snapshot saved"));
+            } else {
+                setNotice("error", zh("备份失败：", "Backup failed: ") + err);
+            }
+        } else if (id == "reset_layout") {
+            {
+                const std::lock_guard lock(m_mutex);
+                deskbox::createLayoutBackup(dataPath(), m_layout);
+                m_layout = deskbox::defaultLayout(deskbox::primaryWorkAreaLogical(), chinese());
+                m_ui.noticeTone = "ok";
+                m_ui.noticeText = zh("已恢复默认布局（原布局已自动备份）", "Reset to default layout (previous layout backed up)");
+            }
+            saveState();
+            syncHostLayout();
+            triggerSmartRefresh();
+            refreshManagerUi();
+        }
+    }
+
+    void shuttingDown() override
+    {
+        m_stopping = true;
+        m_smartCv.notify_all();
+        if (m_smartThread.joinable())
+            m_smartThread.join();
+        if (m_host) {
+            m_host->stop();
+            m_host.reset();
+        }
+        bool restoreIcons = false;
+        {
+            const std::lock_guard lock(m_mutex);
+            restoreIcons = m_layout.hideDesktopIcons;
+        }
+        if (restoreIcons)
+            deskbox::setDesktopIconsVisible(true);
+    }
+
+private:
+    std::string zh(const std::string& cn, const std::string& en) const { return chinese() ? cn : en; }
+
+    bool isPrivacyOn()
+    {
+        const std::lock_guard lock(m_mutex);
+        return m_layout.privacyMode;
+    }
+
+    deskbox::Look currentLookLocked() const
+    {
+        return deskbox::lookOf(appearance(), theme(), locale(), m_hostSettings.boxOpacityPct);
+    }
+
+    void loadState()
+    {
+        const std::filesystem::path file = dataPath() / L"layout.json";
+        std::string err;
+        auto loaded = deskbox::loadLayoutFile(file, &err);
+        const std::lock_guard lock(m_mutex);
+        if (loaded) {
+            m_layout = std::move(*loaded);
+            if (m_layout.rules.empty())
+                m_layout.rules = deskbox::defaultOrganizeRules(chinese());
+        } else {
+            if (!err.empty())
+                log("warning", "layout load fallback: " + err);
+            m_layout = deskbox::defaultLayout(deskbox::primaryWorkAreaLogical(), chinese());
+        }
+    }
+
+    void saveState()
+    {
+        deskbox::LayoutState copy;
+        {
+            const std::lock_guard lock(m_mutex);
+            copy = m_layout;
+        }
+        std::string err;
+        if (!deskbox::saveLayoutFile(dataPath() / L"layout.json", copy, &err))
+            log("warning", "saveLayoutFile failed: " + err);
+    }
+
+    void syncHostLayout()
+    {
+        if (!m_host)
+            return;
+        deskbox::LayoutState copy;
+        {
+            const std::lock_guard lock(m_mutex);
+            copy = m_layout;
+        }
+        m_host->applyLayout(copy);
+    }
+
+    void applySettingsAndHotkeys()
+    {
+        const Json& s = settings();
+        std::vector<std::string> keys;
+        {
+            const std::lock_guard lock(m_mutex);
+            m_hostSettings.snapToGrid = !s["snapToGrid"].isBool() || s["snapToGrid"].toBool();
+            m_hostSettings.showExtensions = s["showExtensions"].toBool(false);
+            m_hostSettings.defaultListView = s["viewMode"].toString() == "list";
+            m_hostSettings.boxOpacityPct = intSetting(s, "boxOpacity", 88, 40, 100);
+            m_smartRefreshSec = intSetting(s, "smartRefreshSec", 30, 10, 300);
+            m_peekKey = winshun::trim(s["peekHotkey"].toString());
+            m_privacyKey = winshun::trim(s["privacyHotkey"].toString());
+            m_toggleKey = winshun::trim(s["toggleHotkey"].toString());
+            if (!m_peekKey.empty()) keys.push_back(m_peekKey);
+            if (!m_privacyKey.empty()) keys.push_back(m_privacyKey);
+            if (!m_toggleKey.empty()) keys.push_back(m_toggleKey);
+        }
+        if (capabilities()["hostHotkeys"].toBool()) {
+            const auto refused = registerHotkeys(keys);
+            for (const auto& [k, code] : refused)
+                log("warning", "hotkey not registered: " + k + " (error " + std::to_string(code) + ")");
+        }
+    }
+
+    void addBoxInternal(deskbox::Tab tab)
+    {
+        const deskbox::RectI work = deskbox::primaryWorkAreaLogical();
+        deskbox::Box b;
+        b.id = deskbox::makeId("b");
+        b.width = 348;
+        b.height = 290;
+        {
+            const std::lock_guard lock(m_mutex);
+            const int offset = static_cast<int>(m_layout.boxes.size() % 6) * 28;
+            b.x = std::max(work.left + 24, work.right - b.width - 24 - offset);
+            b.y = work.top + 24 + offset;
+            b.tabs.push_back(std::move(tab));
+            m_layout.boxes.push_back(std::move(b));
+            m_layout.hidden = false;
+        }
+        saveState();
+        syncHostLayout();
+    }
+
+    void addFolderBox(const std::string& title, const std::string& folderPath)
+    {
+        deskbox::Tab t;
+        t.id = deskbox::makeId("t");
+        t.title = title;
+        t.kind = deskbox::BoxKind::Folder;
+        t.folderPath = folderPath;
+        t.sortBy = deskbox::SortBy::Modified;
+        t.sortDesc = true;
+        addBoxInternal(std::move(t));
+    }
+
+    void addSmartBox(const std::string& title, const std::string& queryText, const std::string& scope, int days)
+    {
+        deskbox::Tab t;
+        t.id = deskbox::makeId("t");
+        t.title = title;
+        t.kind = deskbox::BoxKind::Smart;
+        t.smartQuery = queryText;
+        t.smartScope = scope;
+        t.smartDays = days;
+        t.smartLimit = 40;
+        t.sortBy = deskbox::SortBy::Modified;
+        t.sortDesc = true;
+        t.viewMode = deskbox::ViewMode::List;
+        addBoxInternal(std::move(t));
+        triggerSmartRefresh();
+    }
+
+    void addNoteBox(const std::string& title)
+    {
+        deskbox::Tab t;
+        t.id = deskbox::makeId("t");
+        t.title = title;
+        t.kind = deskbox::BoxKind::Note;
+        addBoxInternal(std::move(t));
+    }
+
+    void openManager(const std::string& tab)
+    {
+        if (!hasHostUi()) {
+            notifyUser(zh("当前 Win顺 版本不支持插件原生管理窗口", "This WinShun version does not support host UI windows"));
+            return;
+        }
+        deskbox::LayoutState layout;
+        deskbox::ManagerState ui;
+        {
+            const std::lock_guard lock(m_mutex);
+            m_ui.activeTab = tab;
+            m_ui.panel = "none";
+            m_ui.noticeText.clear();
+            layout = m_layout;
+            ui = m_ui;
+        }
+        openUi(deskbox::buildManagerWindow(layout, ui, deskbox::loadUndoHistory(dataPath()),
+            deskbox::listLayoutBackups(dataPath()), deskbox::langOf(locale())));
+    }
+
+    void refreshManagerUi()
+    {
+        if (!hasHostUi())
+            return;
+        deskbox::LayoutState layout;
+        deskbox::ManagerState ui;
+        {
+            const std::lock_guard lock(m_mutex);
+            layout = m_layout;
+            ui = m_ui;
+        }
+        updateUi(deskbox::buildManagerWindow(layout, ui, deskbox::loadUndoHistory(dataPath()),
+            deskbox::listLayoutBackups(dataPath()), deskbox::langOf(locale())));
+    }
+
+    void setUiPanel(const std::string& tab, const std::string& panel)
+    {
+        {
+            const std::lock_guard lock(m_mutex);
+            m_ui.activeTab = tab;
+            m_ui.panel = panel;
+            m_ui.noticeText.clear();
+        }
+        refreshManagerUi();
+    }
+
+    void setNotice(const std::string& tone, const std::string& text)
+    {
+        {
+            const std::lock_guard lock(m_mutex);
+            m_ui.noticeTone = tone;
+            m_ui.noticeText = text;
+        }
+        refreshManagerUi();
+    }
+
+    void previewOrganizeInManager()
+    {
+        std::vector<deskbox::OrganizeRule> rules;
+        {
+            const std::lock_guard lock(m_mutex);
+            rules = m_layout.rules;
+        }
+        deskbox::OrganizePlan plan = deskbox::planOrganize(rules);
+        deskbox::LayoutState layout;
+        deskbox::ManagerState ui;
+        {
+            const std::lock_guard lock(m_mutex);
+            m_ui.activeTab = "organize";
+            m_ui.panel = "preview_organize";
+            m_ui.lastPlan = std::move(plan);
+            m_ui.noticeText.clear();
+            layout = m_layout;
+            ui = m_ui;
+        }
+        if (hasHostUi()) {
+            openUi(deskbox::buildManagerWindow(layout, ui, deskbox::loadUndoHistory(dataPath()),
+                deskbox::listLayoutBackups(dataPath()), deskbox::langOf(locale())));
+        }
+    }
+
+    std::string runUndoFromCommand()
+    {
+        const deskbox::UndoResult res = deskbox::undoLastOrganize(dataPath());
+        if (m_host) m_host->refreshAllFolders();
+        if (res.batchId.empty())
+            return zh("没有可撤销的整理记录", "No organize history to undo");
+        if (res.failed == 0)
+            return zh("已撤销上次整理，还原了 ", "Undid last organize: restored ") + std::to_string(res.restored) + zh(" 个文件", " files");
+        return zh("已还原 ", "Restored ") + std::to_string(res.restored) + zh(" 个文件，", " files, ")
+            + std::to_string(res.failed) + zh(" 个失败", " failed");
+    }
+
+    void openNoteWindow(const std::string& boxId, const std::string& tabId)
+    {
+        if (!hasHostUi())
+            return;
+        deskbox::Tab foundTab;
+        bool ok = false;
+        {
+            const std::lock_guard lock(m_mutex);
+            for (const deskbox::Box& b : m_layout.boxes) {
+                if (b.id != boxId) continue;
+                for (const deskbox::Tab& t : b.tabs) {
+                    if (t.id == tabId) {
+                        foundTab = t;
+                        ok = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if (!ok)
+            return;
+
+        const std::filesystem::path file = foundTab.notePath.empty()
+            ? (dataPath() / L"notes" / (winshun::wide(foundTab.id) + L".md"))
+            : winshun::fsPath(deskbox::resolveKnownPath(foundTab.notePath));
+        std::string content;
+        if (std::ifstream in(file, std::ios::binary); in)
+            content.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+
+        deskbox::ManagerState uiCopy;
+        {
+            const std::lock_guard lock(m_mutex);
+            m_ui.editingNoteBoxId = boxId;
+            m_ui.editingNoteTabId = tabId;
+            m_ui.editingNoteTitle = foundTab.title;
+            m_ui.editingNoteText = content;
+            uiCopy = m_ui;
+        }
+        openUi(deskbox::buildNoteEditorWindow(uiCopy, deskbox::langOf(locale())));
+    }
+
+    void saveNoteFromUi(const std::string& content)
+    {
+        std::string tabId;
+        std::filesystem::path file;
+        {
+            const std::lock_guard lock(m_mutex);
+            tabId = m_ui.editingNoteTabId;
+            m_ui.editingNoteText = content;
+            for (const deskbox::Box& b : m_layout.boxes) {
+                for (const deskbox::Tab& t : b.tabs) {
+                    if (t.id == tabId) {
+                        file = t.notePath.empty()
+                            ? (dataPath() / L"notes" / (winshun::wide(t.id) + L".md"))
+                            : winshun::fsPath(deskbox::resolveKnownPath(t.notePath));
+                    }
+                }
+            }
+        }
+        if (file.empty())
+            return;
+        std::error_code ec;
+        std::filesystem::create_directories(file.parent_path(), ec);
+        std::ofstream out(file, std::ios::binary | std::ios::trunc);
+        if (out) {
+            out.write(content.data(), static_cast<std::streamsize>(content.size()));
+            out.close();
+            if (m_host)
+                m_host->setNoteContent(tabId, winshun::wide(content));
+            updateUi(Json::Object {{"id", "note"}, {"notice", Json::Object {{"text", zh("已保存", "Saved")}, {"tone", "ok"}, {"durationMs", 1500}}}});
+        }
+    }
+
+    void triggerSmartRefresh()
+    {
+        m_smartRefreshRequested = true;
+        m_smartCv.notify_all();
+    }
+
+    void smartRefreshLoop()
+    {
+        try {
+            for (;;) {
+                int intervalSec = 30;
+                {
+                    std::unique_lock lock(m_smartMutex);
+                    {
+                        const std::lock_guard lm(m_mutex);
+                        intervalSec = m_smartRefreshSec;
+                    }
+                    m_smartCv.wait_for(lock, std::chrono::seconds(intervalSec), [this] {
+                        return m_stopping.load() || m_smartRefreshRequested.load();
+                    });
+                    if (m_stopping.load())
+                        break;
+                    m_smartRefreshRequested = false;
+                }
+                refreshAllSmartTabs();
+            }
+        } catch (...) {
+        }
+    }
+
+    void refreshAllSmartTabs()
+    {
+        std::vector<deskbox::Tab> smartTabs;
+        {
+            const std::lock_guard lock(m_mutex);
+            for (const deskbox::Box& b : m_layout.boxes) {
+                for (const deskbox::Tab& t : b.tabs) {
+                    if (t.kind == deskbox::BoxKind::Smart)
+                        smartTabs.push_back(t);
+                }
+            }
+        }
+        for (const deskbox::Tab& t : smartTabs) {
+            if (m_stopping.load())
+                return;
+            Json answer;
+            if (t.smartScope == "recent" && t.smartQuery.empty()) {
+                Json::Object args {{"limit", t.smartLimit}};
+                if (t.smartDays > 0)
+                    args["days"] = t.smartDays;
+                answer = tool("recent_files", Json(std::move(args)), &m_stopping);
+            } else {
+                Json::Object args {{"query", t.smartQuery.empty() ? "*" : t.smartQuery}, {"limit", t.smartLimit}};
+                if (t.smartScope == "files" || t.smartScope == "folders")
+                    args["kind"] = t.smartScope;
+                answer = tool("search_files", Json(std::move(args)), &m_stopping);
+            }
+            if (m_stopping.load())
+                return;
+            if (answer.has("error")) {
+                if (m_host)
+                    m_host->setSmartItems(t.id, {}, winshun::wide(zh("索引暂不可用", "WinShun index unavailable")));
+                continue;
+            }
+            std::vector<deskbox::FileEntry> entries;
+            const Json& arr = answer["items"].isArray() ? answer["items"] : answer["results"];
+            for (const Json& row : arr.toArray()) {
+                const std::string pathStr = row["path"].toString();
+                if (pathStr.empty())
+                    continue;
+                const std::filesystem::path p = winshun::fsPath(pathStr);
+                deskbox::FileEntry e;
+                e.fullPath = p.wstring();
+                e.name = row["name"].isString() && !row["name"].toString().empty()
+                    ? winshun::wide(row["name"].toString())
+                    : p.filename().wstring();
+                e.isFolder = row["is_folder"].toBool(false) || row["kind"].toString() == "folder";
+                if (!e.isFolder) {
+                    std::wstring ext = p.extension().wstring();
+                    if (!ext.empty() && ext.front() == L'.')
+                        ext.erase(ext.begin());
+                    if (!ext.empty())
+                        ::CharLowerBuffW(ext.data(), static_cast<DWORD>(ext.size()));
+                    e.ext = std::move(ext);
+                }
+                e.sizeBytes = static_cast<std::uint64_t>(std::max(0ll, row["size"].toInt(0)));
+                e.modifiedSec = parseModified(row["modified"]);
+                entries.push_back(std::move(e));
+            }
+            if (m_host)
+                m_host->setSmartItems(t.id, std::move(entries));
+        }
+    }
+
+    std::mutex m_mutex;
+    deskbox::LayoutState m_layout;
+    deskbox::HostSettings m_hostSettings;
+    deskbox::ManagerState m_ui;
+    std::string m_peekKey = "Win+Alt+Space";
+    std::string m_privacyKey = "Win+Alt+P";
+    std::string m_toggleKey;
+    int m_smartRefreshSec = 30;
+
+    std::unique_ptr<deskbox::BoxHost> m_host;
+    std::atomic<bool> m_stopping {false};
+    std::atomic<bool> m_smartRefreshRequested {false};
+    std::mutex m_smartMutex;
+    std::condition_variable m_smartCv;
+    std::thread m_smartThread;
+};
+
+} // namespace
+
+int wmain(int argc, wchar_t** argv)
+{
+    ::SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    for (int i = 1; i < argc; ++i) {
+        if (std::wstring_view(argv[i]) == L"--preview" && i + 1 < argc)
+            return runOffscreenPreview(std::filesystem::path(argv[i + 1]));
+    }
+    return (new DeskBoxPlugin)->serve();
+}

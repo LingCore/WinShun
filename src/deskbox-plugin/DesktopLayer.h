@@ -1,0 +1,46 @@
+// Wallpaper-layer Z-order attachment, Peek topmost promotion, multi-monitor
+// work areas, and opt-in system desktop icon visibility for winshun.deskbox.
+// Zero Explorer DLL injection; handles Win10 and Win11 24H2/25H2 layouts.
+#pragma once
+
+#include "Model.h"
+
+#include <windows.h>
+
+#include <vector>
+
+namespace deskbox {
+
+struct MonitorInfo {
+    HMONITOR handle = nullptr;
+    RectI workArea; // physical pixels
+    RectI fullArea; // physical pixels
+    UINT dpi = 96;
+    bool primary = false;
+};
+
+// Enumerates all active monitors with PerMonitorV2 DPI and work areas.
+std::vector<MonitorInfo> enumerateMonitors();
+RectI primaryWorkAreaLogical();
+UINT dpiForRect(const RectI& physicalRect);
+UINT dpiForWindow(HWND hwnd);
+
+// Finds Explorer's SHELLDLL_DefView and its immediate host window (Progman or WorkerW).
+HWND findShellDefView();
+HWND findDesktopHost();
+
+// Attaches `hwnd` (a WS_POPUP | WS_EX_TOOLWINDOW) to the desktop layer so it
+// sits below all normal app windows and survives Win+D (Show Desktop).
+void attachToDesktopLayer(HWND hwnd);
+
+// Promotes `hwnd` to topmost for Peek mode, or returns it to the desktop layer.
+void setPeekLayer(HWND hwnd, bool peek, bool activate = false);
+
+// Queries or toggles Windows' native desktop icons (via SHELLDLL_DefView 0x7402).
+bool desktopIconsVisible();
+bool setDesktopIconsVisible(bool visible);
+
+// Registers the "TaskbarCreated" message ID to detect explorer.exe restarts.
+UINT taskbarCreatedMessage();
+
+} // namespace deskbox

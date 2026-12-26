@@ -1,0 +1,123 @@
+// Direct2D software renderer (D2D1_RENDER_TARGET_TYPE_SOFTWARE) for desktop
+// boxes. Draws into a 32-bit premultiplied DIB for UpdateLayeredWindow (or
+// offscreen PNG export in --preview mode), returning exact hit-test geometry.
+#pragma once
+
+#include "Look.h"
+#include "Matcher.h"
+#include "Model.h"
+#include "ShellBridge.h"
+
+#include <d2d1.h>
+#include <dwrite.h>
+#include <windows.h>
+
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+#include <tuple>
+#include <vector>
+
+namespace deskbox {
+
+// 32-bit premultiplied BGRA DIB surface for UpdateLayeredWindow & PNG export.
+struct Surface {
+    HDC dc = nullptr;
+    HBITMAP bitmap = nullptr;
+    HGDIOBJ old = nullptr;
+    void* bits = nullptr;
+    int width = 0;
+    int height = 0;
+
+    Surface() = default;
+    Surface(const Surface&) = delete;
+    Surface& operator=(const Surface&) = delete;
+    ~Surface() { reset(); }
+
+    void reset();
+    bool ensure(int w, int h);
+};
+
+enum class HitKind {
+    None,
+    HeaderDrag,
+    Tab,
+    BackButton,
+    PrivacyButton,
+    ViewButton,
+    CollapseButton,
+    MenuButton,
+    FilterClear,
+    Item,
+    NoteBody,
+    ResizeLeft,
+    ResizeRight,
+    ResizeBottom,
+    ResizeBottomLeft,
+    ResizeBottomRight,
+};
+
+struct HitZone {
+    HitKind kind = HitKind::None;
+    RECT rect {}; // physical pixels inside window
+    int index = -1; // tab index or visible item index
+};
+
+struct RenderState {
+    Box box;
+    std::vector<FileEntry> visibleItems;
+    std::wstring currentSubfolder; // non-empty when navigated into subfolder of a Folder tab
+    std::wstring filterQuery;
+    std::wstring noteText;
+    std::wstring statusNotice; // e.g. missing folder or loading
+    bool globalPrivacy = false;
+    bool peekActive = false;
+    bool dropActive = false;
+    bool dropCopyMode = false;
+    bool showExtensions = false;
+    bool defaultListView = false;
+    int hoverIndex = -1;
+    int selectedIndex = -1;
+    HitKind hoverButton = HitKind::None;
+    int hoverTab = -1;
+    int scrollY = 0; // physical pixels
+    int maxScrollY = 0; // output populated by render()
+    std::int64_t nowSec = 0;
+    std::function<std::shared_ptr<const IconBitmap>(const FileEntry&, int pixelSize)> iconProvider;
+};
+
+class BoxRenderer {
+public:
+    BoxRenderer() = default;
+    BoxRenderer(const BoxRenderer&) = delete;
+    BoxRenderer& operator=(const BoxRenderer&) = delete;
+    ~BoxRenderer();
+
+    bool init();
+
+    // Renders `state` into `surface` at `dpi` (physical pixels = surface.width x height).
+    // Populates `hits` and updates `state.maxScrollY`.
+    bool render(Surface& surface, const Look& look, UINT dpi, RenderState& state, std::vector<HitZone>& hits);
+
+    // Hit-tests a physical window-relative point against the last rendered zones.
+    static HitZone hitTest(const std::vector<HitZone>& hits, int px, int py);
+
+    // Exports a rendered 32-bit BGRA Surface to PNG (using WIC) for visual verification.
+    static bool saveSurfacePng(const Surface& surface, const std::filesystem::path& pngPath);
+
+private:
+    bool makeTarget();
+    IDWriteTextFormat* textFormat(const std::wstring& family, DWRITE_FONT_WEIGHT weight, float px, Lang lang,
+        DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_WORD_WRAPPING wrap = DWRITE_WORD_WRAPPING_NO_WRAP);
+    void drawFallbackIcon(ID2D1RenderTarget* rt, const D2D1_RECT_F& iconRect, const FileEntry& entry, const Look& look, float scale);
+
+    ID2D1Factory* m_d2d = nullptr;
+    IDWriteFactory* m_write = nullptr;
+    ID2D1DCRenderTarget* m_target = nullptr;
+    std::map<std::tuple<std::wstring, int, int, int, int, int>, IDWriteTextFormat*> m_formats;
+};
+
+} // namespace deskbox

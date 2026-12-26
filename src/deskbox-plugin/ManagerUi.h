@@ -1,0 +1,37 @@
+// Native Win顺 hostUi window builder & event handler for winshun.deskbox:
+//   - Main Manager window (Boxes, Auto-Organize preview/execute/undo, Backups)
+//   - Quick Note editor window (edits local Markdown files for Note tabs)
+#pragma once
+
+#include "Look.h"
+#include "Model.h"
+#include "Organizer.h"
+
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace deskbox {
+
+struct ManagerState {
+    std::string activeTab = "boxes"; // boxes | organize | backups
+    std::string panel = "none"; // none | add_folder | add_smart | add_note | add_rule | preview_organize
+    std::string noticeText;
+    std::string noticeTone; // ok | warn | error
+    OrganizePlan lastPlan;
+    std::string editingNoteBoxId;
+    std::string editingNoteTabId;
+    std::string editingNoteTitle;
+    std::string editingNoteText;
+};
+
+// Builds the Win顺 `ui_open` / `ui_update` JSON spec for the Manager window.
+winshun::Json buildManagerWindow(const LayoutState& layout, const ManagerState& ui,
+    const std::vector<UndoBatch>& undoHistory, const std::vector<BackupInfo>& backups, Lang lang);
+
+// Builds the Win顺 `ui_open` JSON spec for editing a Quick Note tab.
+winshun::Json buildNoteEditorWindow(const ManagerState& ui, Lang lang);
+
+} // namespace deskbox

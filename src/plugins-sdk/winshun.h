@@ -1106,6 +1106,13 @@ protected:
     // A shortcut of registerHotkeys() was pressed: `key` as it was given.
     // Win顺 allows the plugin a window of its own in front for it.
     virtual void hotkey(const std::string& key) { (void)key; }
+    // The plugin's submenu of Win顺's tray menu (manifest `trayMenu`):
+    // return an array of `{id, title, checked, enabled, children}` items
+    // (or `{}` for a separator). Read memory only: Win顺 opens the menu a
+    // few milliseconds later.
+    virtual Json trayMenu() { return Json(Json::Array {}); }
+    // The user chose an item from trayMenu().
+    virtual void menu(const std::string& id) { (void)id; }
     // User interacted with a host-rendered UI window opened via openUi():
     // `event` carries windowId, type (click|change|submit|select|activate|
     // itemAction|tab|close), id, value, item, action, and values.
@@ -1293,6 +1300,10 @@ private:
             appearanceChanged();
         } else if (method == "hotkey") {
             hotkey(params["key"].toString());
+        } else if (method == "trayMenu") {
+            answer(Json::Object {{"items", trayMenu()}});
+        } else if (method == "menu") {
+            menu(params["id"].toString());
         } else if (method == "ui/event") {
             uiEvent(params);
         } else if (method == "pictureEdited") {

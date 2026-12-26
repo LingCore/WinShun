@@ -1,0 +1,435 @@
+#include "ManagerUi.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <ctime>
+
+namespace deskbox {
+namespace {
+
+using winshun::Json;
+
+Json makeBtn(const std::string& id, const std::string& text, const std::string& icon = {}, const std::string& variant = {})
+{
+    Json::Object o {{"type", "button"}, {"id", id}, {"text", text}};
+    if (!icon.empty()) o["icon"] = icon;
+    if (!variant.empty()) o["variant"] = variant;
+    return Json(std::move(o));
+}
+
+std::string joinExts(const std::vector<std::string>& exts)
+{
+    std::string out;
+    for (std::size_t i = 0; i < exts.size(); ++i) {
+        if (i) out += ", ";
+        out += exts[i];
+    }
+    return out;
+}
+
+std::string formatStamp(std::int64_t sec)
+{
+    if (sec <= 0)
+        return {};
+    const std::time_t t = static_cast<std::time_t>(sec);
+    std::tm tm {};
+    ::localtime_s(&tm, &t);
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "%02d-%02d %02d:%02d", tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min);
+    return buf;
+}
+
+std::string boxSummary(const Box& b, Lang lang)
+{
+    const bool zh = lang != Lang::En;
+    std::string parts;
+    for (std::size_t i = 0; i < b.tabs.size(); ++i) {
+        if (i) parts += " / ";
+        const Tab& t = b.tabs[i];
+        if (t.kind == BoxKind::Folder)
+            parts += (zh ? "文件夹: " : "Folder: ") + t.folderPath;
+        else if (t.kind == BoxKind::Smart)
+            parts += (zh ? "智能: " : "Smart: ") + (t.smartQuery.empty() ? (zh ? "最近文件" : "Recent files") : t.smartQuery);
+        else
+            parts += zh ? "随手记" : "Quick Note";
+    }
+    if (b.privacy)
+        parts += zh ? " · 隐私" : " · Private";
+    if (b.collapsed)
+        parts += zh ? " · 已卷起" : " · Rolled up";
+    return parts;
+}
+
+Json buildBoxesTab(const LayoutState& layout, const ManagerState& ui, Lang lang, Json::Object& values)
+{
+    const bool zh = lang != Lang::En;
+    Json::Array children;
+
+    // Quick add toolbar row.
+    children.push_back(Json::Object {
+        {"type", "row"},
+        {"spacing", 8},
+        {"wrap", true},
+        {"children", Json::Array {
+            makeBtn("open_add_folder", zh ? "新建文件夹盒子" : "Add Folder Box", "ph:folder-plus", "primary"),
+            makeBtn("open_add_smart", zh ? "新建智能盒子" : "Add Smart Box", "ph:sparkle"),
+            makeBtn("open_add_note", zh ? "新建随手记" : "Add Note Box", "ph:note-pencil"),
+        }},
+    });
+
+    if (ui.panel == "add_folder") {
+        values["folder_title"] = "";
+        values["folder_path"] = "%DESKTOP%";
+        children.push_back(Json::Object {
+            {"type", "card"},
+            {"title", zh ? "新建真实文件夹映射盒子" : "New Folder Portal Box"},
+            {"subtitle", zh ? "不移动原文件，直接映射桌面上的任意真实目录" : "Maps any real folder without moving files"},
+            {"children", Json::Array {
+                Json(Json::Object {{"type", "input"}, {"id", "folder_title"}, {"label", zh ? "盒子标题（留空则用文件夹名）" : "Title (optional)"}}),
+                Json(Json::Object {{"type", "folder"}, {"id", "folder_path"}, {"label", zh ? "目标文件夹" : "Target folder"}}),
+                Json(Json::Object {{"type", "row"}, {"spacing", 8}, {"children", Json::Array {
+                    Json(Json::Object {{"type", "spacer"}, {"fill", true}}),
+                    makeBtn("cancel_panel", zh ? "取消" : "Cancel"),
+                    makeBtn("save_folder_box", zh ? "创建盒子" : "Create Box", "ph:check", "primary"),
+                }}}),
+            }},
+        });
+    } else if (ui.panel == "add_smart") {
+        values["smart_title"] = zh ? "最近 7 天文档" : "Recent Documents";
+        values["smart_query"] = "ext:pdf;docx;xlsx;pptx;md";
+        values["smart_scope"] = "files";
+        values["smart_days"] = 7;
+        children.push_back(Json::Object {
+            {"type", "card"},
+            {"title", zh ? "新建 Win顺 索引智能盒子" : "New WinShun Smart Box"},
+            {"subtitle", zh ? "直连 Win顺 毫秒级索引，动态列出符合条件的文件，零额外扫描" : "Live results from WinShun's index, zero extra disk scan"},
+            {"children", Json::Array {
+                Json(Json::Object {{"type", "input"}, {"id", "smart_title"}, {"label", zh ? "盒子标题" : "Title"}}),
+                Json(Json::Object {{"type", "input"}, {"id", "smart_query"}, {"label", zh ? "搜索条件（支持 Win顺 语法，留空看最近文件）" : "WinShun query (empty = recent files)"},
+                    {"placeholder", "ext:pdf;docx  /  dm:7d  /  size:>50mb"}}),
+                Json(Json::Object {{"type", "choice"}, {"id", "smart_scope"}, {"label", zh ? "范围" : "Scope"},
+                    {"options", Json::Array {
+                        Json(Json::Object {{"value", "recent"}, {"title", zh ? "最近修改文件" : "Recently modified"}}),
+                        Json(Json::Object {{"value", "files"}, {"title", zh ? "按 Win顺 语法搜索文件" : "Search files"}}),
+                        Json(Json::Object {{"value", "folders"}, {"title", zh ? "仅文件夹" : "Folders only"}}),
+                    }}}),
+                Json(Json::Object {{"type", "slider"}, {"id", "smart_days"}, {"label", zh ? "时间范围（天，0 表示不限）" : "Recent days (0 = all)"},
+                    {"min", 0}, {"max", 90}, {"step", 1}}),
+                Json(Json::Object {{"type", "row"}, {"spacing", 8}, {"children", Json::Array {
+                    Json(Json::Object {{"type", "spacer"}, {"fill", true}}),
+                    makeBtn("cancel_panel", zh ? "取消" : "Cancel"),
+                    makeBtn("save_smart_box", zh ? "创建智能盒子" : "Create Smart Box", "ph:check", "primary"),
+                }}}),
+            }},
+        });
+    } else if (ui.panel == "add_note") {
+        values["note_title"] = zh ? "随手记" : "Quick Note";
+        children.push_back(Json::Object {
+            {"type", "card"},
+            {"title", zh ? "新建随手记盒子" : "New Quick Note Box"},
+            {"subtitle", zh ? "纯本地 Markdown 文本文件，卸载插件也不会丢" : "Backed by a plain local Markdown file"},
+            {"children", Json::Array {
+                Json(Json::Object {{"type", "input"}, {"id", "note_title"}, {"label", zh ? "标题" : "Title"}}),
+                Json(Json::Object {{"type", "row"}, {"spacing", 8}, {"children", Json::Array {
+                    Json(Json::Object {{"type", "spacer"}, {"fill", true}}),
+                    makeBtn("cancel_panel", zh ? "取消" : "Cancel"),
+                    makeBtn("save_note_box", zh ? "创建" : "Create", "ph:check", "primary"),
+                }}}),
+            }},
+        });
+    }
+
+    if (layout.boxes.empty()) {
+        children.push_back(Json::Object {
+            {"type", "empty"},
+            {"icon", "ph:squares-four"},
+            {"title", zh ? "还没有桌面盒子" : "No desktop boxes yet"},
+            {"text", zh ? "点击上方按钮创建文件夹映射盒子、智能盒子或随手记" : "Create a Folder Box, Smart Box, or Quick Note above"},
+        });
+    } else {
+        Json::Array items;
+        for (const Box& b : layout.boxes) {
+            const Tab* t = b.currentTab();
+            const std::string title = t ? t->title : b.id;
+            std::string badge = b.tabs.size() > 1
+                ? (std::to_string(b.tabs.size()) + (zh ? " 标签" : " tabs"))
+                : (t && t->kind == BoxKind::Smart ? (zh ? "智能" : "Smart") : t && t->kind == BoxKind::Note ? (zh ? "便签" : "Note") : (zh ? "文件夹" : "Folder"));
+            items.push_back(Json::Object {
+                {"id", b.id},
+                {"title", title},
+                {"subtitle", boxSummary(b, lang)},
+                {"badge", badge},
+                {"actions", Json::Array {
+                    Json(Json::Object {{"id", "peek_box"}, {"icon", "ph:eye"}, {"tooltip", zh ? "速览置顶此盒子" : "Peek this box"}}),
+                    Json(Json::Object {{"id", "toggle_box_privacy"}, {"icon", b.privacy ? "ph:lock-simple" : "ph:lock-simple-open"}, {"tooltip", zh ? "切换隐私遮蔽" : "Toggle privacy shield"}}),
+                    Json(Json::Object {{"id", "delete_box"}, {"icon", "ph:trash"}, {"tooltip", zh ? "移除盒子（不删原文件）" : "Remove box (files stay intact)"}}),
+                }},
+            });
+        }
+        children.push_back(Json::Object {
+            {"type", "list"},
+            {"id", "boxes_list"},
+            {"fill", true},
+            {"items", Json(std::move(items))},
+        });
+    }
+
+    return Json::Object {{"type", "column"}, {"spacing", 10}, {"children", Json(std::move(children))}};
+}
+
+Json buildOrganizeTab(const LayoutState& layout, const ManagerState& ui, const std::vector<UndoBatch>& undoHistory, Lang lang, Json::Object& values)
+{
+    const bool zh = lang != Lang::En;
+    Json::Array children;
+
+    Json::Array actionRow;
+    actionRow.push_back(makeBtn("preview_organize", zh ? "预览整理方案" : "Preview Organize", "ph:magnifying-glass", "primary"));
+    actionRow.push_back(makeBtn("open_add_rule", zh ? "新增规则" : "Add Rule", "ph:plus"));
+    Json undoBtn = makeBtn("undo_organize",
+        undoHistory.empty()
+            ? (zh ? "撤销上次整理" : "Undo Last")
+            : (zh ? "撤销上次整理（" + std::to_string(undoHistory.back().moves.size()) + " 项）"
+                  : "Undo Last (" + std::to_string(undoHistory.back().moves.size()) + ")"),
+        "ph:arrow-u-up-left");
+    undoBtn.set("disabled", undoHistory.empty());
+    actionRow.push_back(std::move(undoBtn));
+    children.push_back(Json::Object {{"type", "row"}, {"spacing", 8}, {"wrap", true}, {"children", Json(std::move(actionRow))}});
+
+    if (ui.panel == "add_rule") {
+        values["rule_name"] = "";
+        values["rule_source"] = "%DESKTOP%";
+        values["rule_target"] = "";
+        values["rule_exts"] = "";
+        values["rule_pattern"] = "";
+        children.push_back(Json::Object {
+            {"type", "card"},
+            {"title", zh ? "新增自动归类规则" : "Add Organize Rule"},
+            {"children", Json::Array {
+                Json(Json::Object {{"type", "input"}, {"id", "rule_name"}, {"label", zh ? "规则名称" : "Rule name"}, {"placeholder", zh ? "例如：微信发票" : "e.g. Invoices"}}),
+                Json(Json::Object {{"type", "folder"}, {"id", "rule_source"}, {"label", zh ? "源文件夹" : "Source folder"}}),
+                Json(Json::Object {{"type", "input"}, {"id", "rule_target"}, {"label", zh ? "目标文件夹（相对子目录名或绝对路径）" : "Target folder (subfolder or absolute path)"},
+                    {"placeholder", zh ? "例如：发票归档" : "e.g. Invoices"}}),
+                Json(Json::Object {{"type", "input"}, {"id", "rule_exts"}, {"label", zh ? "扩展名（逗号分隔，可留空）" : "Extensions (comma-separated, optional)"},
+                    {"placeholder", "pdf, docx, xlsx"}}),
+                Json(Json::Object {{"type", "input"}, {"id", "rule_pattern"}, {"label", zh ? "文件名通配符（可留空）" : "Filename wildcard (optional)"},
+                    {"placeholder", zh ? "例如：*发票*" : "e.g. *invoice*"}}),
+                Json(Json::Object {{"type", "row"}, {"spacing", 8}, {"children", Json::Array {
+                    Json(Json::Object {{"type", "spacer"}, {"fill", true}}),
+                    makeBtn("cancel_panel", zh ? "取消" : "Cancel"),
+                    makeBtn("save_rule", zh ? "保存规则" : "Save Rule", "ph:check", "primary"),
+                }}}),
+            }},
+        });
+    } else if (ui.panel == "preview_organize") {
+        if (ui.lastPlan.moves.empty()) {
+            children.push_back(Json::Object {
+                {"type", "banner"},
+                {"tone", "ok"},
+                {"title", zh ? "桌面很整洁，没有待移动的文件" : "Already tidy — nothing to move"},
+                {"text", zh ? "当前启用的规则未匹配到可整理的顶层文件。" : "No top-level files matched the enabled rules."},
+            });
+        } else {
+            Json::Array previewItems;
+            const std::size_t shown = std::min<std::size_t>(ui.lastPlan.moves.size(), 100);
+            for (std::size_t i = 0; i < shown; ++i) {
+                const PlannedMove& m = ui.lastPlan.moves[i];
+                previewItems.push_back(Json::Object {
+                    {"id", "pm-" + std::to_string(i)},
+                    {"title", winshun::utf8(m.from.filename().wstring())},
+                    {"subtitle", "→ " + winshun::utf8(m.to.parent_path().wstring()) + (m.renamedForCollision ? (zh ? "（重名自动编号）" : " (auto-numbered)") : "")},
+                    {"badge", m.ruleName},
+                });
+            }
+            children.push_back(Json::Object {
+                {"type", "card"},
+                {"title", zh ? ("将整理 " + std::to_string(ui.lastPlan.moves.size()) + " 个文件（支持一键撤销）")
+                             : ("Ready to organize " + std::to_string(ui.lastPlan.moves.size()) + " files (undoable)")},
+                {"children", Json::Array {
+                    Json(Json::Object {{"type", "list"}, {"id", "preview_list"}, {"items", Json(std::move(previewItems))}}),
+                    Json(Json::Object {{"type", "row"}, {"spacing", 8}, {"children", Json::Array {
+                        Json(Json::Object {{"type", "spacer"}, {"fill", true}}),
+                        makeBtn("cancel_panel", zh ? "取消" : "Cancel"),
+                        makeBtn("execute_organize", zh ? "确认移动文件" : "Move Files Now", "ph:broom", "primary"),
+                    }}}),
+                }},
+            });
+        }
+    }
+
+    Json::Array ruleItems;
+    for (const OrganizeRule& r : layout.rules) {
+        std::string sub = (r.sourceFolder.empty() ? "%DESKTOP%" : r.sourceFolder) + " → " + r.targetFolder;
+        if (!r.extensions.empty())
+            sub += " · " + joinExts(r.extensions);
+        if (!r.namePattern.empty())
+            sub += " · " + r.namePattern;
+        ruleItems.push_back(Json::Object {
+            {"id", r.id},
+            {"title", r.name},
+            {"subtitle", sub},
+            {"badge", r.enabled ? (zh ? "已启用" : "On") : (zh ? "已停用" : "Off")},
+            {"actions", Json::Array {
+                Json(Json::Object {{"id", "toggle_rule"}, {"icon", r.enabled ? "ph:toggle-right" : "ph:toggle-left"}, {"tooltip", zh ? "启用 / 停用" : "Enable / Disable"}}),
+                Json(Json::Object {{"id", "delete_rule"}, {"icon", "ph:trash"}, {"tooltip", zh ? "删除规则" : "Delete rule"}}),
+            }},
+        });
+    }
+    children.push_back(Json::Object {
+        {"type", "list"},
+        {"id", "rules_list"},
+        {"fill", true},
+        {"items", Json(std::move(ruleItems))},
+    });
+
+    if (!undoHistory.empty()) {
+        const UndoBatch& latest = undoHistory.back();
+        children.push_back(Json::Object {
+            {"type", "text"},
+            {"tone", "muted"},
+            {"text", zh ? ("最近一次整理：" + formatStamp(latest.timestampSec) + "，移动了 " + std::to_string(latest.moves.size()) + " 个文件（共保留 " + std::to_string(undoHistory.size()) + " 批可撤销记录）")
+                        : ("Last organize: " + formatStamp(latest.timestampSec) + ", " + std::to_string(latest.moves.size()) + " files (" + std::to_string(undoHistory.size()) + " undo batches kept)")},
+        });
+    }
+
+    return Json::Object {{"type", "column"}, {"spacing", 10}, {"children", Json(std::move(children))}};
+}
+
+Json buildBackupsTab(const LayoutState& layout, const std::vector<BackupInfo>& backups, Lang lang, Json::Object& values)
+{
+    const bool zh = lang != Lang::En;
+    values["hide_desktop_icons"] = layout.hideDesktopIcons;
+    values["global_privacy"] = layout.privacyMode;
+
+    Json::Array children;
+    children.push_back(Json::Object {
+        {"type", "card"},
+        {"title", zh ? "桌面显示与隐私" : "Desktop Display & Privacy"},
+        {"children", Json::Array {
+            Json(Json::Object {{"type", "settingRow"},
+                {"title", zh ? "全局隐私遮蔽模式" : "Global Privacy Shield"},
+                {"description", zh ? "隐藏所有盒子里的文件名和缩略图，投屏、录屏更安心" : "Mask filenames and thumbnails across every box while sharing your screen"},
+                {"control", Json::Object {{"type", "toggle"}, {"id", "global_privacy"}}}}),
+            Json(Json::Object {{"type", "settingRow"},
+                {"title", zh ? "隐藏 Windows 原生桌面图标" : "Hide Windows Native Desktop Icons"},
+                {"description", zh ? "不注入资源管理器，通过系统原生命令开关；卸载插件后文件仍在原位置" : "Uses Windows' native desktop icon toggle without Explorer injection"},
+                {"control", Json::Object {{"type", "toggle"}, {"id", "hide_desktop_icons"}}}}),
+        }},
+    });
+
+    children.push_back(Json::Object {
+        {"type", "row"},
+        {"spacing", 8},
+        {"children", Json::Array {
+            makeBtn("create_backup", zh ? "立即备份当前布局" : "Backup Layout Now", "ph:floppy-disk", "primary"),
+            makeBtn("reset_layout", zh ? "恢复默认布局" : "Reset Default Layout", "ph:arrow-counter-clockwise"),
+        }},
+    });
+
+    if (backups.empty()) {
+        children.push_back(Json::Object {
+            {"type", "empty"},
+            {"icon", "ph:clock-counter-clockwise"},
+            {"title", zh ? "还没有布局备份" : "No layout backups yet"},
+            {"text", zh ? "调整好盒子位置后，点上方按钮存一份快照，重排或换屏后一键恢复" : "Save a snapshot once your boxes are arranged so you can restore anytime"},
+        });
+    } else {
+        Json::Array items;
+        for (const BackupInfo& bi : backups) {
+            items.push_back(Json::Object {
+                {"id", bi.name},
+                {"title", bi.name},
+                {"subtitle", std::to_string(bi.boxCount) + (zh ? " 个盒子" : " boxes")},
+                {"actions", Json::Array {
+                    Json(Json::Object {{"id", "restore_backup"}, {"icon", "ph:arrow-counter-clockwise"}, {"tooltip", zh ? "恢复此备份" : "Restore this backup"}}),
+                }},
+            });
+        }
+        children.push_back(Json::Object {{"type", "list"}, {"id", "backups_list"}, {"fill", true}, {"items", Json(std::move(items))}});
+    }
+
+    return Json::Object {{"type", "column"}, {"spacing", 10}, {"children", Json(std::move(children))}};
+}
+
+} // namespace
+
+Json buildManagerWindow(const LayoutState& layout, const ManagerState& ui,
+    const std::vector<UndoBatch>& undoHistory, const std::vector<BackupInfo>& backups, Lang lang)
+{
+    const bool zh = lang != Lang::En;
+    Json::Array body;
+    Json::Object values;
+
+    if (!ui.noticeText.empty()) {
+        body.push_back(Json::Object {
+            {"type", "banner"},
+            {"tone", ui.noticeTone.empty() ? "ok" : ui.noticeTone},
+            {"text", ui.noticeText},
+        });
+    }
+
+    body.push_back(Json::Object {
+        {"type", "tabs"},
+        {"id", "main_tabs"},
+        {"current", ui.activeTab},
+        {"tabs", Json::Array {
+            Json(Json::Object {{"id", "boxes"}, {"title", zh ? "桌面盒子" : "Boxes"}, {"body", buildBoxesTab(layout, ui, lang, values)}}),
+            Json(Json::Object {{"id", "organize"}, {"title", zh ? "自动整理" : "Auto-Organize"}, {"body", buildOrganizeTab(layout, ui, undoHistory, lang, values)}}),
+            Json(Json::Object {{"id", "backups"}, {"title", zh ? "显示与备份" : "Display & Backups"}, {"body", buildBackupsTab(layout, backups, lang, values)}}),
+        }},
+    });
+
+    const std::string footer = zh
+        ? (std::to_string(layout.boxes.size()) + " 个盒子 · 真实文件夹优先，不锁文件、不注入资源管理器")
+        : (std::to_string(layout.boxes.size()) + " boxes · Real folders first, zero Explorer injection");
+
+    return Json(Json::Object {
+        {"id", "main"},
+        {"title", zh ? "桌面盒子" : "Desktop Boxes"},
+        {"icon", "ph:squares-four"},
+        {"width", 660},
+        {"height", 580},
+        {"minWidth", 500},
+        {"minHeight", 460},
+        {"scrollable", false},
+        {"body", Json(std::move(body))},
+        {"values", Json(std::move(values))},
+        {"footer", Json::Object {{"text", footer}}},
+    });
+}
+
+Json buildNoteEditorWindow(const ManagerState& ui, Lang lang)
+{
+    const bool zh = lang != Lang::En;
+    return Json(Json::Object {
+        {"id", "note"},
+        {"title", ui.editingNoteTitle.empty() ? (zh ? "随手记" : "Quick Note") : ui.editingNoteTitle},
+        {"icon", "ph:note-pencil"},
+        {"width", 520},
+        {"height", 420},
+        {"minWidth", 360},
+        {"minHeight", 300},
+        {"scrollable", false},
+        {"body", Json::Array {
+            Json(Json::Object {
+                {"type", "textarea"},
+                {"id", "note_content"},
+                {"label", zh ? "内容（纯本地 Markdown 文件）" : "Content (plain local Markdown file)"},
+                {"placeholder", zh ? "写下待办、临时片段或备忘…" : "Write tasks, snippets, or reminders…"},
+                {"rows", 14},
+                {"fill", true},
+            }),
+        }},
+        {"values", Json::Object {{"note_content", ui.editingNoteText}}},
+        {"focus", "note_content"},
+        {"shortcuts", Json::Array {Json(Json::Object {{"id", "save_note"}, {"sequence", "Ctrl+S"}})}},
+        {"footer", Json::Object {
+            {"text", zh ? "Ctrl+S 保存" : "Ctrl+S to save"},
+            {"actions", Json::Array {
+                Json(Json::Object {{"type", "button"}, {"text", zh ? "关闭" : "Close"}, {"close", true}}),
+                makeBtn("save_note", zh ? "保存" : "Save", "ph:check", "primary"),
+            }},
+        }},
+    });
+}
+
+} // namespace deskbox

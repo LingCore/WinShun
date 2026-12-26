@@ -1,0 +1,118 @@
+// Multi-window STA UI thread managing desktop box HWNDs, direct manipulation
+// (drag/resize/snap), OLE drag-in/drag-out, folder watchers, Peek topmost mode,
+// Privacy shield, and inline Pinyin filtering for winshun.deskbox.
+#pragma once
+
+#include "BoxRenderer.h"
+#include "DesktopLayer.h"
+#include "Look.h"
+#include "Model.h"
+#include "ShellBridge.h"
+
+#include <windows.h>
+
+#include <atomic>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace deskbox {
+
+struct HostSettings {
+    bool snapToGrid = true;
+    bool showExtensions = false;
+    bool defaultListView = false;
+    int boxOpacityPct = 88;
+};
+
+struct HostCallbacks {
+    std::function<void(const LayoutState&)> onLayoutChanged;
+    std::function<void(const std::string& boxId, const std::string& tabId)> onEditNote;
+    std::function<void(const std::string& boxId)> onOpenManager;
+    std::function<void(const std::string& boxId, const std::string& tabId)> onRequestSmartRefresh;
+    std::function<void(const std::string& text)> onNotify;
+    std::function<void(const std::string& level, const std::string& text)> onLog;
+};
+
+class BoxHost {
+public:
+    BoxHost(std::filesystem::path dataDir, HostCallbacks cb);
+    ~BoxHost();
+
+    BoxHost(const BoxHost&) = delete;
+    BoxHost& operator=(const BoxHost&) = delete;
+
+    void start(const LayoutState& initialLayout, const Look& look, const HostSettings& settings);
+    void stop();
+
+    void applyLayout(const LayoutState& layout);
+    void applyLook(const Look& look);
+    void applySettings(const HostSettings& settings);
+    void setSmartItems(const std::string& tabId, std::vector<FileEntry> items, std::wstring notice = {});
+    void setNoteContent(const std::string& tabId, std::wstring text);
+
+    void togglePeek(const std::string& focusBoxId = {});
+    void setPeek(bool active, const std::string& focusBoxId = {});
+    bool isPeekActive() const noexcept { return m_peekActive.load(); }
+
+    void toggleHidden();
+    void togglePrivacy();
+    void refreshAllFolders();
+
+private:
+    struct BoxWindow;
+
+    void uiThreadMain();
+    void processSync();
+    void rebuildWindows();
+    void refreshBoxContent(BoxWindow& bw, bool reloadDisk);
+    void rebuildWatchers();
+    void paintBox(BoxWindow& bw);
+    void applyZOrderAll(bool activateFirst, const std::string& focusBoxId = {});
+    void saveAndNotifyLayout();
+
+    std::wstring resolveTabFolder(const BoxWindow& bw, const Tab& tab) const;
+    std::filesystem::path noteFileForTab(const Tab& tab) const;
+    std::wstring loadNoteText(const Tab& tab) const;
+
+    static LRESULT CALLBACK hostWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+    static LRESULT CALLBACK boxWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+    LRESULT handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp);
+
+    void showBoxHeaderMenu(BoxWindow& bw, POINT screenPt);
+    void showItemContextMenu(BoxWindow& bw, const FileEntry& entry, POINT screenPt);
+
+    std::filesystem::path m_dataDir;
+    HostCallbacks m_cb;
+
+    std::mutex m_mutex;
+    LayoutState m_layout;
+    Look m_look;
+    HostSettings m_settings;
+    std::map<std::string, std::vector<FileEntry>> m_smartCache;
+    std::map<std::string, std::wstring> m_smartNotices;
+    std::map<std::string, std::wstring> m_noteCache;
+    std::string m_pendingFocusBox;
+    bool m_dirtyLayout = false;
+    bool m_dirtyLook = false;
+    bool m_dirtyRefresh = false;
+
+    std::atomic<bool> m_peekActive {false};
+    std::atomic<bool> m_stopRequested {false};
+    DWORD m_uiThreadId = 0;
+    HWND m_hostHwnd = nullptr;
+    UINT m_taskbarMsg = 0;
+
+    std::unique_ptr<BoxRenderer> m_renderer;
+    std::unique_ptr<IconCache> m_iconCache;
+    std::map<std::string, std::unique_ptr<BoxWindow>> m_windows;
+    std::map<std::wstring, std::unique_ptr<FolderWatcher>> m_watchers;
+    std::thread m_thread;
+};
+
+} // namespace deskbox

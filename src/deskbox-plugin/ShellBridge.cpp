@@ -1,0 +1,691 @@
+#include "ShellBridge.h"
+
+#include <shellapi.h>
+#include <shlobj.h>
+#include <shlwapi.h>
+#include <shobjidl.h>
+#include <wrl/client.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstring>
+
+using Microsoft::WRL::ComPtr;
+
+namespace deskbox {
+namespace {
+
+std::int64_t fileTimeToUnixSec(const FILETIME& ft) noexcept
+{
+    const std::uint64_t ticks = (static_cast<std::uint64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
+    constexpr std::uint64_t kEpochDiff = 116'444'736'000'000'000ULL;
+    if (ticks < kEpochDiff)
+        return 0;
+    return static_cast<std::int64_t>((ticks - kEpochDiff) / 10'000'000ULL);
+}
+
+std::wstring lowerExtOf(const std::wstring& name, bool isFolder)
+{
+    if (isFolder)
+        return {};
+    const std::size_t dot = name.rfind(L'.');
+    if (dot == std::wstring::npos || dot == 0 || dot + 1 >= name.size())
+        return {};
+    std::wstring ext = name.substr(dot + 1);
+    ::CharLowerBuffW(ext.data(), static_cast<DWORD>(ext.size()));
+    return ext;
+}
+
+std::shared_ptr<IconBitmap> hbitmapToPremultiplied(HBITMAP hbmp)
+{
+    if (!hbmp)
+        return nullptr;
+    BITMAP bm {};
+    if (!::GetObjectW(hbmp, sizeof(bm), &bm) || bm.bmWidth <= 0 || bm.bmHeight <= 0)
+        return nullptr;
+
+    const int w = bm.bmWidth;
+    const int h = bm.bmHeight;
+    BITMAPINFO bi {};
+    bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+    bi.bmiHeader.biWidth = w;
+    bi.bmiHeader.biHeight = -h; // top-down
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+
+    auto out = std::make_shared<IconBitmap>();
+    out->width = w;
+    out->height = h;
+    out->pixels.resize(static_cast<std::size_t>(w) * h * 4);
+
+    HDC hdc = ::GetDC(nullptr);
+    const int got = ::GetDIBits(hdc, hbmp, 0, static_cast<UINT>(h), out->pixels.data(), &bi, DIB_RGB_COLORS);
+    ::ReleaseDC(nullptr, hdc);
+    if (got == 0)
+        return nullptr;
+
+    // Check if bitmap has non-zero alpha; older non-alpha bitmaps need alpha=255.
+    bool anyAlpha = false;
+    bool alreadyPremul = true;
+    for (std::size_t i = 0; i < out->pixels.size(); i += 4) {
+        const std::uint8_t a = out->pixels[i + 3];
+        if (a != 0)
+            anyAlpha = true;
+        if (out->pixels[i] > a || out->pixels[i + 1] > a || out->pixels[i + 2] > a)
+            alreadyPremul = false;
+    }
+    if (!anyAlpha) {
+        for (std::size_t i = 0; i < out->pixels.size(); i += 4)
+            out->pixels[i + 3] = 255;
+    } else if (!alreadyPremul) {
+        for (std::size_t i = 0; i < out->pixels.size(); i += 4) {
+            const std::uint32_t a = out->pixels[i + 3];
+            out->pixels[i + 0] = static_cast<std::uint8_t>((out->pixels[i + 0] * a + 127u) / 255u);
+            out->pixels[i + 1] = static_cast<std::uint8_t>((out->pixels[i + 1] * a + 127u) / 255u);
+            out->pixels[i + 2] = static_cast<std::uint8_t>((out->pixels[i + 2] * a + 127u) / 255u);
+        }
+    }
+    return out;
+}
+
+std::shared_ptr<IconBitmap> hiconToBitmap(HICON hicon, int pixelSize)
+{
+    if (!hicon || pixelSize <= 0)
+        return nullptr;
+    BITMAPINFO bi {};
+    bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+    bi.bmiHeader.biWidth = pixelSize;
+    bi.bmiHeader.biHeight = -pixelSize;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+
+    void* bits = nullptr;
+    HDC memDC = ::CreateCompatibleDC(nullptr);
+    HBITMAP dib = memDC ? ::CreateDIBSection(memDC, &bi, DIB_RGB_COLORS, &bits, nullptr, 0) : nullptr;
+    if (!dib || !bits) {
+        if (memDC) ::DeleteDC(memDC);
+        return nullptr;
+    }
+    std::memset(bits, 0, static_cast<std::size_t>(pixelSize) * pixelSize * 4);
+    HGDIOBJ old = ::SelectObject(memDC, dib);
+    ::DrawIconEx(memDC, 0, 0, hicon, pixelSize, pixelSize, 0, nullptr, DI_NORMAL);
+    ::SelectObject(memDC, old);
+    ::DeleteDC(memDC);
+
+    auto out = hbitmapToPremultiplied(dib);
+    ::DeleteObject(dib);
+    return out;
+}
+
+class SimpleDropSource final : public IDropSource {
+public:
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override
+    {
+        if (!ppv) return E_POINTER;
+        if (riid == IID_IUnknown || riid == IID_IDropSource) {
+            *ppv = static_cast<IDropSource*>(this);
+            AddRef();
+            return S_OK;
+        }
+        *ppv = nullptr;
+        return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++m_ref; }
+    ULONG STDMETHODCALLTYPE Release() override
+    {
+        const ULONG n = --m_ref;
+        if (n == 0) delete this;
+        return n;
+    }
+    HRESULT STDMETHODCALLTYPE QueryContinueDrag(BOOL fEscapePressed, DWORD grfKeyState) override
+    {
+        if (fEscapePressed)
+            return DRAGDROP_S_CANCEL;
+        if ((grfKeyState & (MK_LBUTTON | MK_RBUTTON)) == 0)
+            return DRAGDROP_S_DROP;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GiveFeedback(DWORD) override { return DRAGDROP_S_USEDEFAULTCURSORS; }
+
+private:
+    std::atomic<ULONG> m_ref {1};
+};
+
+} // namespace
+
+std::vector<FileEntry> enumerateFolder(const std::wstring& folderPath, bool* exists)
+{
+    std::vector<FileEntry> out;
+    if (exists) *exists = false;
+    if (folderPath.empty())
+        return out;
+
+    const DWORD attrs = ::GetFileAttributesW(folderPath.c_str());
+    if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0)
+        return out;
+    if (exists) *exists = true;
+
+    std::wstring base = folderPath;
+    while (base.size() > 3 && (base.back() == L'\\' || base.back() == L'/'))
+        base.pop_back();
+    const std::wstring pattern = (base.back() == L'\\') ? (base + L"*") : (base + L"\\*");
+
+    WIN32_FIND_DATAW fd {};
+    HANDLE h = ::FindFirstFileExW(pattern.c_str(), FindExInfoBasic, &fd, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
+    if (h == INVALID_HANDLE_VALUE)
+        return out;
+
+    do {
+        const std::wstring name(fd.cFileName);
+        if (name == L"." || name == L"..")
+            continue;
+        if ((fd.dwFileAttributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)) != 0)
+            continue;
+
+        FileEntry e;
+        e.name = name;
+        e.isFolder = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        e.fullPath = (base.back() == L'\\') ? (base + name) : (base + L"\\" + name);
+        e.ext = lowerExtOf(name, e.isFolder);
+        e.sizeBytes = e.isFolder ? 0 : ((static_cast<std::uint64_t>(fd.nFileSizeHigh) << 32) | fd.nFileSizeLow);
+        e.modifiedSec = fileTimeToUnixSec(fd.ftLastWriteTime);
+        out.push_back(std::move(e));
+    } while (::FindNextFileW(h, &fd));
+    ::FindClose(h);
+    return out;
+}
+
+bool shellOpenPath(const std::wstring& path)
+{
+    if (path.empty())
+        return false;
+    SHELLEXECUTEINFOW sei {};
+    sei.cbSize = sizeof(sei);
+    sei.lpVerb = L"open";
+    sei.lpFile = path.c_str();
+    sei.nShow = SW_SHOWNORMAL;
+    return ::ShellExecuteExW(&sei) != FALSE;
+}
+
+bool shellRevealPath(const std::wstring& path)
+{
+    if (path.empty())
+        return false;
+    PIDLIST_ABSOLUTE pidl = nullptr;
+    if (FAILED(::SHParseDisplayName(path.c_str(), nullptr, &pidl, 0, nullptr)) || !pidl)
+        return false;
+    const HRESULT hr = ::SHOpenFolderAndSelectItems(pidl, 0, nullptr, 0);
+    ::CoTaskMemFree(pidl);
+    return SUCCEEDED(hr);
+}
+
+bool shellTrashFiles(const std::vector<std::wstring>& files, HWND owner)
+{
+    if (files.empty())
+        return false;
+    ComPtr<IFileOperation> op;
+    if (FAILED(::CoCreateInstance(CLSID_FileOperation, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&op))))
+        return false;
+    op->SetOwnerWindow(owner);
+    op->SetOperationFlags(FOF_ALLOWUNDO | FOFX_RECYCLEONDELETE | FOF_WANTNUKEWARNING);
+    int added = 0;
+    for (const std::wstring& f : files) {
+        ComPtr<IShellItem> item;
+        if (SUCCEEDED(::SHCreateItemFromParsingName(f.c_str(), nullptr, IID_PPV_ARGS(&item)))) {
+            if (SUCCEEDED(op->DeleteItem(item.Get(), nullptr)))
+                ++added;
+        }
+    }
+    if (added == 0)
+        return false;
+    return SUCCEEDED(op->PerformOperations());
+}
+
+bool shellTransferFiles(const std::vector<std::wstring>& files, const std::wstring& targetDir, bool copy, HWND owner)
+{
+    if (files.empty() || targetDir.empty())
+        return false;
+    ComPtr<IFileOperation> op;
+    if (FAILED(::CoCreateInstance(CLSID_FileOperation, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&op))))
+        return false;
+    op->SetOwnerWindow(owner);
+    op->SetOperationFlags(FOF_ALLOWUNDO | FOF_NOCONFIRMMKDIR | FOF_RENAMEONCOLLISION);
+    ComPtr<IShellItem> dstFolder;
+    if (FAILED(::SHCreateItemFromParsingName(targetDir.c_str(), nullptr, IID_PPV_ARGS(&dstFolder))))
+        return false;
+    int added = 0;
+    for (const std::wstring& f : files) {
+        ComPtr<IShellItem> item;
+        if (SUCCEEDED(::SHCreateItemFromParsingName(f.c_str(), nullptr, IID_PPV_ARGS(&item)))) {
+            const HRESULT hr = copy ? op->CopyItem(item.Get(), dstFolder.Get(), nullptr, nullptr)
+                                    : op->MoveItem(item.Get(), dstFolder.Get(), nullptr, nullptr);
+            if (SUCCEEDED(hr))
+                ++added;
+        }
+    }
+    if (added == 0)
+        return false;
+    return SUCCEEDED(op->PerformOperations());
+}
+
+bool showNativeContextMenu(HWND owner, POINT screenPt, const std::wstring& path)
+{
+    if (!owner || path.empty())
+        return false;
+    PIDLIST_ABSOLUTE fullPidl = nullptr;
+    if (FAILED(::SHParseDisplayName(path.c_str(), nullptr, &fullPidl, 0, nullptr)) || !fullPidl)
+        return false;
+
+    ComPtr<IShellFolder> folder;
+    PCUITEMID_CHILD child = nullptr;
+    HRESULT hr = ::SHBindToParent(fullPidl, IID_PPV_ARGS(&folder), &child);
+    if (FAILED(hr) || !folder || !child) {
+        ::CoTaskMemFree(fullPidl);
+        return false;
+    }
+
+    ComPtr<IContextMenu> cm;
+    hr = folder->GetUIObjectOf(owner, 1, &child, IID_IContextMenu, nullptr, reinterpret_cast<void**>(cm.GetAddressOf()));
+    ::CoTaskMemFree(fullPidl);
+    if (FAILED(hr) || !cm)
+        return false;
+
+    HMENU menu = ::CreatePopupMenu();
+    if (!menu)
+        return false;
+    constexpr UINT kIdFirst = 1;
+    constexpr UINT kIdLast = 0x7FFF;
+    if (FAILED(cm->QueryContextMenu(menu, 0, kIdFirst, kIdLast, CMF_NORMAL | CMF_EXPLORE))) {
+        ::DestroyMenu(menu);
+        return false;
+    }
+
+    ::SetForegroundWindow(owner);
+    const UINT cmd = ::TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screenPt.x, screenPt.y, owner, nullptr);
+    if (cmd >= kIdFirst && cmd <= kIdLast) {
+        CMINVOKECOMMANDINFOEX info {};
+        info.cbSize = sizeof(info);
+        info.fMask = CMIC_MASK_UNICODE | CMIC_MASK_PTINVOKE;
+        info.hwnd = owner;
+        info.lpVerb = MAKEINTRESOURCEA(cmd - kIdFirst);
+        info.lpVerbW = MAKEINTRESOURCEW(cmd - kIdFirst);
+        info.nShow = SW_SHOWNORMAL;
+        info.ptInvoke = screenPt;
+        cm->InvokeCommand(reinterpret_cast<LPCMINVOKECOMMANDINFO>(&info));
+    }
+    ::DestroyMenu(menu);
+    return true;
+}
+
+bool startShellFileDrag(const std::vector<std::wstring>& files)
+{
+    if (files.empty())
+        return false;
+    // Build a Shell IDataObject for the first file (or sibling files in the same folder).
+    std::vector<PIDLIST_ABSOLUTE> fullPidls;
+    fullPidls.reserve(files.size());
+    for (const std::wstring& path : files) {
+        PIDLIST_ABSOLUTE pidl = nullptr;
+        if (SUCCEEDED(::SHParseDisplayName(path.c_str(), nullptr, &pidl, 0, nullptr)) && pidl)
+            fullPidls.push_back(pidl);
+    }
+    if (fullPidls.empty())
+        return false;
+
+    ComPtr<IShellFolder> parent;
+    PCUITEMID_CHILD firstChild = nullptr;
+    HRESULT hr = ::SHBindToParent(fullPidls.front(), IID_PPV_ARGS(&parent), &firstChild);
+    ComPtr<IDataObject> dataObj;
+    if (SUCCEEDED(hr) && parent && firstChild) {
+        // Use all children sharing the same parent folder if multiple, else the first item.
+        std::vector<PCUITEMID_CHILD> children;
+        children.push_back(firstChild);
+        hr = parent->GetUIObjectOf(nullptr, static_cast<UINT>(children.size()), children.data(),
+            IID_IDataObject, nullptr, reinterpret_cast<void**>(dataObj.GetAddressOf()));
+    }
+    for (PIDLIST_ABSOLUTE p : fullPidls)
+        ::CoTaskMemFree(p);
+    if (FAILED(hr) || !dataObj)
+        return false;
+
+    ComPtr<IDropSource> source;
+    source.Attach(new SimpleDropSource());
+    DWORD effect = DROPEFFECT_NONE;
+    const HRESULT dragHr = ::DoDragDrop(dataObj.Get(), source.Get(), DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK, &effect);
+    return dragHr == DRAGDROP_S_DROP;
+}
+
+// ---- IconCache ----------------------------------------------------------------
+
+IconCache::IconCache(std::function<void()> onIconReady)
+    : m_onReady(std::move(onIconReady))
+    , m_worker([this] { workerLoop(); })
+{
+}
+
+IconCache::~IconCache()
+{
+    {
+        const std::lock_guard lock(m_mutex);
+        m_stop = true;
+    }
+    m_cv.notify_all();
+    if (m_worker.joinable())
+        m_worker.join();
+}
+
+std::shared_ptr<const IconBitmap> IconCache::getOrRequest(const std::wstring& path, bool isFolder, int pixelSize)
+{
+    const int clampedSize = std::clamp(pixelSize, 16, 96);
+    const std::wstring key = path + L"|" + std::to_wstring(clampedSize);
+    {
+        const std::lock_guard lock(m_mutex);
+        if (auto it = m_cache.find(key); it != m_cache.end()) {
+            m_lru.splice(m_lru.begin(), m_lru, it->second.second);
+            return it->second.first;
+        }
+        if (!m_pending.contains(key)) {
+            m_pending[key] = true;
+            m_queue.push_back(Request {key, path, isFolder, clampedSize});
+            m_cv.notify_one();
+        }
+    }
+    return nullptr;
+}
+
+void IconCache::clear()
+{
+    const std::lock_guard lock(m_mutex);
+    m_cache.clear();
+    m_lru.clear();
+    m_pending.clear();
+    m_queue.clear();
+}
+
+void IconCache::workerLoop()
+{
+    try {
+        const HRESULT com = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        for (;;) {
+            Request req;
+            {
+                std::unique_lock lock(m_mutex);
+                m_cv.wait(lock, [this] { return m_stop || !m_queue.empty(); });
+                if (m_stop)
+                    break;
+                req = std::move(m_queue.front());
+                m_queue.pop_front();
+            }
+            auto bmp = extractIcon(req.path, req.isFolder, req.pixelSize);
+            bool notify = false;
+            {
+                const std::lock_guard lock(m_mutex);
+                m_pending.erase(req.key);
+                if (bmp && bmp->valid()) {
+                    if (auto it = m_cache.find(req.key); it != m_cache.end()) {
+                        it->second.first = bmp;
+                        m_lru.splice(m_lru.begin(), m_lru, it->second.second);
+                    } else {
+                        while (m_lru.size() >= kMaxEntries) {
+                            const std::wstring victim = m_lru.back();
+                            m_lru.pop_back();
+                            m_cache.erase(victim);
+                        }
+                        m_lru.push_front(req.key);
+                        m_cache.emplace(req.key, std::make_pair(std::move(bmp), m_lru.begin()));
+                    }
+                    notify = true;
+                }
+            }
+            if (notify && m_onReady)
+                m_onReady();
+        }
+        if (SUCCEEDED(com))
+            ::CoUninitialize();
+    } catch (...) {
+    }
+}
+
+std::shared_ptr<IconBitmap> IconCache::extractIcon(const std::wstring& path, bool isFolder, int pixelSize)
+{
+    // Prefer IShellItemImageFactory for crisp DPI-scaled icons & thumbnails.
+    ComPtr<IShellItemImageFactory> factory;
+    if (SUCCEEDED(::SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&factory))) && factory) {
+        HBITMAP hbmp = nullptr;
+        const SIZE sz {pixelSize, pixelSize};
+        const SIIGBF flags = isFolder ? (SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK)
+                                      : (SIIGBF_RESIZETOFIT | SIIGBF_BIGGERSIZEOK);
+        if (SUCCEEDED(factory->GetImage(sz, flags, &hbmp)) && hbmp) {
+            auto out = hbitmapToPremultiplied(hbmp);
+            ::DeleteObject(hbmp);
+            if (out && out->valid())
+                return out;
+        }
+    }
+
+    // Fallback: SHGetFileInfoW icon.
+    SHFILEINFOW sfi {};
+    const UINT flags = SHGFI_ICON | (pixelSize <= 24 ? SHGFI_SMALLICON : SHGFI_LARGEICON);
+    if (::SHGetFileInfoW(path.c_str(), isFolder ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL, &sfi, sizeof(sfi), flags) && sfi.hIcon) {
+        auto out = hiconToBitmap(sfi.hIcon, pixelSize);
+        ::DestroyIcon(sfi.hIcon);
+        return out;
+    }
+    return nullptr;
+}
+
+// ---- FolderWatcher ------------------------------------------------------------
+
+FolderWatcher::FolderWatcher(std::wstring folderPath, std::function<void()> onChanged)
+    : m_path(std::move(folderPath))
+    , m_onChanged(std::move(onChanged))
+    , m_stopEvent(::CreateEventW(nullptr, TRUE, FALSE, nullptr))
+    , m_thread([this] { run(); })
+{
+}
+
+FolderWatcher::~FolderWatcher()
+{
+    if (m_stopEvent)
+        ::SetEvent(m_stopEvent);
+    if (m_thread.joinable())
+        m_thread.join();
+    if (m_stopEvent)
+        ::CloseHandle(m_stopEvent);
+}
+
+void FolderWatcher::run()
+{
+    try {
+        HANDLE dir = ::CreateFileW(m_path.c_str(), FILE_LIST_DIRECTORY,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, nullptr);
+        if (dir == INVALID_HANDLE_VALUE)
+            return;
+
+        HANDLE ioEvent = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        if (!ioEvent) {
+            ::CloseHandle(dir);
+            return;
+        }
+
+        alignas(DWORD) std::uint8_t buffer[16 * 1024];
+        bool pendingNotify = false;
+        auto lastChange = std::chrono::steady_clock::now();
+
+        for (;;) {
+            OVERLAPPED ov {};
+            ov.hEvent = ioEvent;
+            ::ResetEvent(ioEvent);
+            const BOOL issued = ::ReadDirectoryChangesW(dir, buffer, sizeof(buffer), FALSE,
+                FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE,
+                nullptr, &ov, nullptr);
+            if (!issued)
+                break;
+
+            HANDLE handles[2] = {m_stopEvent, ioEvent};
+            for (;;) {
+                const DWORD timeout = pendingNotify ? 200u : INFINITE;
+                const DWORD wait = ::WaitForMultipleObjects(2, handles, FALSE, timeout);
+                if (wait == WAIT_OBJECT_0) {
+                    ::CancelIoEx(dir, &ov);
+                    ::CloseHandle(ioEvent);
+                    ::CloseHandle(dir);
+                    return;
+                }
+                if (wait == WAIT_OBJECT_0 + 1) {
+                    DWORD bytes = 0;
+                    if (::GetOverlappedResult(dir, &ov, &bytes, FALSE)) {
+                        pendingNotify = true;
+                        lastChange = std::chrono::steady_clock::now();
+                    }
+                    break; // re-arm ReadDirectoryChangesW immediately
+                }
+                if (wait == WAIT_TIMEOUT && pendingNotify) {
+                    if (std::chrono::steady_clock::now() - lastChange >= std::chrono::milliseconds(180)) {
+                        pendingNotify = false;
+                        if (m_onChanged)
+                            m_onChanged();
+                    }
+                }
+            }
+        }
+
+        ::CloseHandle(ioEvent);
+        ::CloseHandle(dir);
+    } catch (...) {
+    }
+}
+
+// ---- BoxDropTarget ------------------------------------------------------------
+
+BoxDropTarget::BoxDropTarget(Callbacks cb) : m_cb(std::move(cb)) {}
+
+HRESULT STDMETHODCALLTYPE BoxDropTarget::QueryInterface(REFIID riid, void** ppv)
+{
+    if (!ppv) return E_POINTER;
+    if (riid == IID_IUnknown || riid == IID_IDropTarget) {
+        *ppv = static_cast<IDropTarget*>(this);
+        AddRef();
+        return S_OK;
+    }
+    *ppv = nullptr;
+    return E_NOINTERFACE;
+}
+
+ULONG STDMETHODCALLTYPE BoxDropTarget::AddRef() { return ++m_ref; }
+
+ULONG STDMETHODCALLTYPE BoxDropTarget::Release()
+{
+    const ULONG n = --m_ref;
+    if (n == 0) delete this;
+    return n;
+}
+
+bool BoxDropTarget::hasFiles(IDataObject* pDataObj)
+{
+    if (!pDataObj)
+        return false;
+    FORMATETC fmt {CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+    return pDataObj->QueryGetData(&fmt) == S_OK;
+}
+
+std::vector<std::wstring> BoxDropTarget::extractFiles(IDataObject* pDataObj)
+{
+    std::vector<std::wstring> out;
+    if (!pDataObj)
+        return out;
+    FORMATETC fmt {CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+    STGMEDIUM stg {};
+    if (FAILED(pDataObj->GetData(&fmt, &stg)))
+        return out;
+    if (HDROP hdrop = static_cast<HDROP>(::GlobalLock(stg.hGlobal))) {
+        const UINT count = ::DragQueryFileW(hdrop, 0xFFFFFFFFu, nullptr, 0);
+        out.reserve(count);
+        for (UINT i = 0; i < count; ++i) {
+            const UINT len = ::DragQueryFileW(hdrop, i, nullptr, 0);
+            if (len > 0) {
+                std::wstring path(len, L'\0');
+                ::DragQueryFileW(hdrop, i, path.data(), len + 1);
+                out.push_back(std::move(path));
+            }
+        }
+        ::GlobalUnlock(stg.hGlobal);
+    }
+    ::ReleaseStgMedium(&stg);
+    return out;
+}
+
+DWORD BoxDropTarget::chooseEffect(DWORD grfKeyState, DWORD allowed, bool* copyOut) const
+{
+    bool copy = false;
+    if ((grfKeyState & MK_CONTROL) != 0)
+        copy = true;
+    else if ((grfKeyState & MK_SHIFT) != 0)
+        copy = false;
+    else
+        copy = (allowed & DROPEFFECT_MOVE) == 0;
+    if (copyOut) *copyOut = copy;
+    if (copy && (allowed & DROPEFFECT_COPY) != 0)
+        return DROPEFFECT_COPY;
+    if (!copy && (allowed & DROPEFFECT_MOVE) != 0)
+        return DROPEFFECT_MOVE;
+    return (allowed & DROPEFFECT_COPY) != 0 ? DROPEFFECT_COPY : DROPEFFECT_NONE;
+}
+
+HRESULT STDMETHODCALLTYPE BoxDropTarget::DragEnter(IDataObject* pDataObj, DWORD grfKeyState, POINTL, DWORD* pdwEffect)
+{
+    m_accepting = (!m_cb.canAccept || m_cb.canAccept()) && hasFiles(pDataObj);
+    if (!m_accepting) {
+        *pdwEffect = DROPEFFECT_NONE;
+        return S_OK;
+    }
+    bool copy = false;
+    *pdwEffect = chooseEffect(grfKeyState, *pdwEffect, &copy);
+    if (m_cb.onDragFeedback)
+        m_cb.onDragFeedback(*pdwEffect != DROPEFFECT_NONE, copy);
+    return S_OK;
+}
+
+HRESULT STDMETHODCALLTYPE BoxDropTarget::DragOver(DWORD grfKeyState, POINTL, DWORD* pdwEffect)
+{
+    if (!m_accepting) {
+        *pdwEffect = DROPEFFECT_NONE;
+        return S_OK;
+    }
+    bool copy = false;
+    *pdwEffect = chooseEffect(grfKeyState, *pdwEffect, &copy);
+    if (m_cb.onDragFeedback)
+        m_cb.onDragFeedback(*pdwEffect != DROPEFFECT_NONE, copy);
+    return S_OK;
+}
+
+HRESULT STDMETHODCALLTYPE BoxDropTarget::DragLeave()
+{
+    m_accepting = false;
+    if (m_cb.onDragFeedback)
+        m_cb.onDragFeedback(false, false);
+    return S_OK;
+}
+
+HRESULT STDMETHODCALLTYPE BoxDropTarget::Drop(IDataObject* pDataObj, DWORD grfKeyState, POINTL, DWORD* pdwEffect)
+{
+    const bool ok = m_accepting;
+    m_accepting = false;
+    if (m_cb.onDragFeedback)
+        m_cb.onDragFeedback(false, false);
+    if (!ok) {
+        *pdwEffect = DROPEFFECT_NONE;
+        return S_OK;
+    }
+    bool copy = false;
+    *pdwEffect = chooseEffect(grfKeyState, *pdwEffect, &copy);
+    const auto files = extractFiles(pDataObj);
+    if (!files.empty() && *pdwEffect != DROPEFFECT_NONE && m_cb.onDropFiles)
+        m_cb.onDropFiles(files, copy);
+    return S_OK;
+}
+
+} // namespace deskbox

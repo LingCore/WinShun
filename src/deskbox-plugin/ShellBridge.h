@@ -1,0 +1,144 @@
+// Windows Shell bridge for winshun.deskbox:
+//   - Fast folder listing (FindFirstFileExW)
+//   - Debounced real-time folder watchers (ReadDirectoryChangesW)
+//   - Bounded-LRU async icon & thumbnail cache (IShellItemImageFactory / SHGetFileInfoW)
+//   - Native file open, Explorer reveal, Shell context menu (IContextMenu)
+//   - Native OLE drag-in (IDropTarget + IFileOperation) and drag-out (DoDragDrop)
+#pragma once
+
+#include "Matcher.h"
+
+#include <ole2.h>
+#include <windows.h>
+
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <list>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <unordered_map>
+#include <vector>
+
+namespace deskbox {
+
+// Premultiplied 32-bit BGRA icon/thumbnail bitmap (CPU memory, no GDI handle held).
+struct IconBitmap {
+    int width = 0;
+    int height = 0;
+    std::vector<std::uint8_t> pixels; // BGRA premultiplied, size == width * height * 4
+
+    bool valid() const noexcept { return width > 0 && height > 0 && pixels.size() == static_cast<std::size_t>(width) * height * 4; }
+};
+
+// Enumerates visible top-level files and folders in `folderPath`.
+std::vector<FileEntry> enumerateFolder(const std::wstring& folderPath, bool* exists = nullptr);
+
+// Opens a file/folder with default Windows handler (unelevated user rights).
+bool shellOpenPath(const std::wstring& path);
+// Opens Explorer and selects `path`.
+bool shellRevealPath(const std::wstring& path);
+// Moves `files` to Recycle Bin via IFileOperation.
+bool shellTrashFiles(const std::vector<std::wstring>& files, HWND owner = nullptr);
+// Copies or moves `files` into `targetDir` via IFileOperation (Explorer Ctrl+Z friendly).
+bool shellTransferFiles(const std::vector<std::wstring>& files, const std::wstring& targetDir, bool copy, HWND owner = nullptr);
+// Displays the native Windows Shell right-click context menu for `path` at `screenPt`.
+bool showNativeContextMenu(HWND owner, POINT screenPt, const std::wstring& path);
+// Initiates an OLE drag-out operation for `files` so they can be dropped into Explorer, WeChat, browsers, etc.
+bool startShellFileDrag(const std::vector<std::wstring>& files);
+
+// Bounded-LRU async icon & thumbnail cache (STA worker thread, <= kMaxEntries).
+class IconCache {
+public:
+    explicit IconCache(std::function<void()> onIconReady);
+    ~IconCache();
+
+    IconCache(const IconCache&) = delete;
+    IconCache& operator=(const IconCache&) = delete;
+
+    // Returns cached icon if available; otherwise queues async extraction and returns nullptr.
+    std::shared_ptr<const IconBitmap> getOrRequest(const std::wstring& path, bool isFolder, int pixelSize);
+    void clear();
+
+private:
+    struct Request {
+        std::wstring key;
+        std::wstring path;
+        bool isFolder = false;
+        int pixelSize = 48;
+    };
+
+    void workerLoop();
+    static std::shared_ptr<IconBitmap> extractIcon(const std::wstring& path, bool isFolder, int pixelSize);
+
+    static constexpr std::size_t kMaxEntries = 256;
+
+    std::function<void()> m_onReady;
+    std::mutex m_mutex;
+    std::condition_variable m_cv;
+    bool m_stop = false;
+    std::list<std::wstring> m_lru;
+    std::unordered_map<std::wstring, std::pair<std::shared_ptr<const IconBitmap>, std::list<std::wstring>::iterator>> m_cache;
+    std::unordered_map<std::wstring, bool> m_pending;
+    std::deque<Request> m_queue;
+    std::thread m_worker;
+};
+
+// Debounced directory watcher backed by overlapped ReadDirectoryChangesW.
+class FolderWatcher {
+public:
+    FolderWatcher(std::wstring folderPath, std::function<void()> onChanged);
+    ~FolderWatcher();
+
+    FolderWatcher(const FolderWatcher&) = delete;
+    FolderWatcher& operator=(const FolderWatcher&) = delete;
+
+    const std::wstring& path() const noexcept { return m_path; }
+
+private:
+    void run();
+
+    std::wstring m_path;
+    std::function<void()> m_onChanged;
+    HANDLE m_stopEvent = nullptr;
+    std::thread m_thread;
+};
+
+// OLE IDropTarget for receiving files dragged into a Folder Box.
+class BoxDropTarget final : public IDropTarget {
+public:
+    struct Callbacks {
+        std::function<bool()> canAccept;
+        std::function<void(bool active, bool copyMode)> onDragFeedback;
+        std::function<void(const std::vector<std::wstring>& files, bool copyMode)> onDropFiles;
+    };
+
+    explicit BoxDropTarget(Callbacks cb);
+
+    // IUnknown
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override;
+    ULONG STDMETHODCALLTYPE AddRef() override;
+    ULONG STDMETHODCALLTYPE Release() override;
+
+    // IDropTarget
+    HRESULT STDMETHODCALLTYPE DragEnter(IDataObject* pDataObj, DWORD grfKeyState, POINTL pt, DWORD* pdwEffect) override;
+    HRESULT STDMETHODCALLTYPE DragOver(DWORD grfKeyState, POINTL pt, DWORD* pdwEffect) override;
+    HRESULT STDMETHODCALLTYPE DragLeave() override;
+    HRESULT STDMETHODCALLTYPE Drop(IDataObject* pDataObj, DWORD grfKeyState, POINTL pt, DWORD* pdwEffect) override;
+
+private:
+    static bool hasFiles(IDataObject* pDataObj);
+    static std::vector<std::wstring> extractFiles(IDataObject* pDataObj);
+    DWORD chooseEffect(DWORD grfKeyState, DWORD allowed, bool* copyOut) const;
+
+    std::atomic<ULONG> m_ref {1};
+    Callbacks m_cb;
+    bool m_accepting = false;
+    std::wstring m_firstSourceRoot;
+};
+
+} // namespace deskbox

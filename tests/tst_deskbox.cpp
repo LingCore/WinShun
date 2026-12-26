@@ -1,0 +1,483 @@
+// Tests for winshun.deskbox (src/deskbox-plugin):
+//   - Manifest validation through Win顺's real Manifest::parse
+//   - Layout persistence (including Chinese folder paths), backup/restore, tab merge
+//   - Work-area clamping, grid & sibling snapping
+//   - Natural sort, Pinyin/substring filtering, size & time formatting
+//   - Dry-run auto-organize, collision numbering, hidden/junction safety, execute & Undo
+//   - Theme look resolution (4 styles, light/dark, round/square) & Direct2D software render + hit-testing
+//   - hostUi Manager & Quick Note JSON contract
+//   - Real WinShunDeskBox.exe JSON-RPC lifecycle (initialize, trayMenu, query, action, shutdown)
+//   - Offscreen visual preview (--preview <dir>) PNG generation
+
+#include "BoxRenderer.h"
+#include "Look.h"
+#include "ManagerUi.h"
+#include "Matcher.h"
+#include "Model.h"
+#include "Organizer.h"
+#include "TestJunction.h"
+#include "Manifest.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QProcess>
+#include <QTemporaryDir>
+#include <QTest>
+
+#include <psapi.h>
+
+#include <fstream>
+
+using namespace Qt::StringLiterals;
+using namespace deskbox;
+
+namespace {
+
+bool writeBytes(const std::filesystem::path& path, const std::string& content)
+{
+    std::error_code ec;
+    if (path.has_parent_path())
+        std::filesystem::create_directories(path.parent_path(), ec);
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    if (!out)
+        return false;
+    out.write(content.data(), static_cast<std::streamsize>(content.size()));
+    return static_cast<bool>(out);
+}
+
+std::string readLineBlocking(QProcess& proc, int timeoutMs = 5000)
+{
+    QElapsedTimer timer;
+    timer.start();
+    while (!proc.canReadLine() && timer.elapsed() < timeoutMs) {
+        if (!proc.waitForReadyRead(100)) {
+            if (proc.state() == QProcess::NotRunning)
+                break;
+        }
+    }
+    return proc.readLine().trimmed().toStdString();
+}
+
+QJsonObject rpcCall(QProcess& proc, int id, const QString& method, const QJsonObject& params)
+{
+    const QJsonObject req {{u"jsonrpc"_s, u"2.0"_s}, {u"id"_s, id}, {u"method"_s, method}, {u"params"_s, params}};
+    const QByteArray wire = QJsonDocument(req).toJson(QJsonDocument::Compact) + '\n';
+    proc.write(wire);
+    proc.waitForBytesWritten(3000);
+
+    QElapsedTimer timer;
+    timer.start();
+    while (timer.elapsed() < 5000) {
+        const std::string line = readLineBlocking(proc, 1000);
+        if (line.empty())
+            continue;
+        const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromStdString(line));
+        if (!doc.isObject())
+            continue;
+        const QJsonObject obj = doc.object();
+        if (obj.contains(u"id"_s) && obj.value(u"id"_s).toInt(-1) == id)
+            return obj;
+        // If plugin called winshun/tool (e.g. register_hotkeys / recent_files), answer it cleanly.
+        if (obj.value(u"method"_s).toString() == u"winshun/tool"_s && obj.contains(u"id"_s)) {
+            const QString toolName = obj.value(u"params"_s).toObject().value(u"name"_s).toString();
+            QJsonObject result;
+            if (toolName == u"register_hotkeys"_s)
+                result = QJsonObject {{u"errors"_s, QJsonObject {}}};
+            else
+                result = QJsonObject {{u"items"_s, QJsonArray {}}};
+            const QJsonObject reply {{u"jsonrpc"_s, u"2.0"_s}, {u"id"_s, obj.value(u"id"_s)}, {u"result"_s, result}};
+            proc.write(QJsonDocument(reply).toJson(QJsonDocument::Compact) + '\n');
+            proc.waitForBytesWritten(2000);
+        }
+    }
+    return {};
+}
+
+} // namespace
+
+class DeskBoxTest : public QObject {
+    Q_OBJECT
+
+private slots:
+    void manifestValid()
+    {
+        QFile f(QString::fromUtf8(WINSHUN_DESKBOX_MANIFEST));
+        QVERIFY2(f.open(QIODevice::ReadOnly), "failed to open src/deskbox-plugin/package/plugin.json");
+        QString err;
+        const auto parsed = ws::plugin::Manifest::parse(f.readAll(), &err);
+        QVERIFY2(parsed.has_value(), qPrintable(err));
+
+        const ws::plugin::Manifest& m = *parsed;
+        QCOMPARE(m.id, u"winshun.deskbox"_s);
+        QCOMPARE(m.name.pick(u"zh"_s), u"桌面盒子"_s);
+        QCOMPARE(m.name.pick(u"zh_TW"_s), u"桌面盒子"_s);
+        QCOMPARE(m.name.pick(u"en"_s), u"Desktop Boxes"_s);
+        QVERIFY(m.settingsWindow);
+        QVERIFY(!m.trayMenu.isEmpty());
+        QVERIFY(m.aiExpose);
+        QVERIFY(!m.commands.isEmpty());
+        QCOMPARE(m.commands[0].id, u"desk"_s);
+        QVERIFY(m.commands[0].keywords.contains(u"盒子"_s));
+        QVERIFY(m.commands[0].keywords.contains(u"desk"_s));
+        QVERIFY(m.settings.size() >= 6);
+    }
+
+    void layoutPersistenceAndChinesePath()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const std::filesystem::path dataDir = std::filesystem::path(temp.path().toStdWString()) / L"中文配置目录";
+        const std::filesystem::path layoutFile = dataDir / L"layout.json";
+
+        LayoutState state = defaultLayout(RectI {0, 0, 1920, 1040}, true);
+        QCOMPARE(state.boxes.size(), 2u);
+        QCOMPARE(state.boxes[0].tabs.size(), 2u);
+        QCOMPARE(state.boxes[1].tabs.size(), 2u);
+        state.privacyMode = true;
+        state.boxes[0].accentHex = "#A8402C";
+        state.boxes[1].collapsed = true;
+
+        std::string err;
+        QVERIFY2(saveLayoutFile(layoutFile, state, &err), err.c_str());
+        const auto loaded = loadLayoutFile(layoutFile, &err);
+        QVERIFY2(loaded.has_value(), err.c_str());
+        QCOMPARE(*loaded, state);
+
+        // Verify no mojibake sibling folder was created next to 中文配置目录.
+        QCOMPARE(QDir(temp.path()).entryList(QDir::Dirs | QDir::NoDotAndDotDot), QStringList {u"中文配置目录"_s});
+
+        // Layout backup & list.
+        const auto backupPath = createLayoutBackup(dataDir, state, &err);
+        QVERIFY2(backupPath.has_value(), err.c_str());
+        const auto backups = listLayoutBackups(dataDir);
+        QCOMPARE(backups.size(), 1u);
+        QCOMPARE(backups[0].boxCount, 2);
+
+        // Merge tab from box 1 into box 0.
+        const std::string tabId = state.boxes[1].tabs[0].id;
+        QVERIFY(mergeTabIntoBox(state, state.boxes[1].id, tabId, state.boxes[0].id));
+        QCOMPARE(state.boxes[0].tabs.size(), 3u);
+        QCOMPARE(state.boxes[1].tabs.size(), 1u);
+        // Merge the last remaining tab -> source box is removed cleanly.
+        const std::string lastTabId = state.boxes[1].tabs[0].id;
+        QVERIFY(mergeTabIntoBox(state, state.boxes[1].id, lastTabId, state.boxes[0].id));
+        QCOMPARE(state.boxes.size(), 1u);
+        QCOMPARE(state.boxes[0].tabs.size(), 4u);
+    }
+
+    void geometrySnapAndClamp()
+    {
+        const RectI work {0, 0, 1920, 1040};
+        // Off-screen negative coordinates clamp cleanly into work area, and tiny sizes clamp to min.
+        const RectI clamped = clampBoxRect(RectI {-100, -50, -20, -10}, work, false);
+        QCOMPARE(clamped.left, 0);
+        QCOMPARE(clamped.top, 0);
+        QCOMPARE(clamped.width(), kMinBoxWidth);
+        QCOMPARE(clamped.height(), kMinBoxHeight);
+
+        // Collapsed height enforced.
+        const RectI collapsed = clampBoxRect(RectI {2000, 1200, 2340, 1500}, work, true);
+        QCOMPARE(collapsed.height(), kCollapsedHeight);
+        QCOMPARE(collapsed.right, 1920);
+        QCOMPARE(collapsed.bottom, 1040);
+
+        // Snapping near screen edge (within kSnapEdge=14) snaps to outer 16px margin.
+        const RectI nearRight = snapBoxRect(RectI {1920 - 340 - 20, 22, 1920 - 20, 322}, work, {}, true);
+        QCOMPARE(nearRight.right, 1920 - 16);
+        QCOMPARE(nearRight.top, 16);
+
+        // Snapping near sibling box docks cleanly with 12px gap and aligned left edge.
+        const RectI sibling {1560, 16, 1904, 320};
+        const RectI below = snapBoxRect(RectI {1564, 336, 1908, 636}, work, {sibling}, true);
+        QCOMPARE(below.left, 1560);
+        QCOMPARE(below.top, 332); // 320 + 12 gap
+    }
+
+    void matcherPinyinAndNaturalSort()
+    {
+        QVERIFY(compareNatural(L"file2.txt", L"file10.txt") < 0);
+        QVERIFY(compareNatural(L"item02", L"item10") < 0);
+        QVERIFY(compareNatural(L"Alpha", L"alpha") == 0);
+
+        QVERIFY(matchesQuery(L"2026年度计划报告.pdf", L"bg"));
+        QVERIFY(matchesQuery(L"2026年度计划报告.pdf", L"baogao"));
+        QVERIFY(matchesQuery(L"2026年度计划报告.pdf", L"jh pdf"));
+        QVERIFY(matchesQuery(L"2026年度计划报告.pdf", L"b"));
+        QVERIFY(!matchesQuery(L"2026年度计划报告.pdf", L"xyz"));
+
+        const std::vector<FileEntry> raw = {
+            {L"note10.txt", L"C:\\note10.txt", L"txt", L"", false, 100, 10},
+            {L"项目文件夹", L"C:\\项目文件夹", L"", L"", true, 0, 5},
+            {L"note2.txt", L"C:\\note2.txt", L"txt", L"", false, 500, 20},
+            {L"季度报告.pdf", L"C:\\季度报告.pdf", L"pdf", L"", false, 2000, 30},
+        };
+        const auto byName = filterAndSort(raw, L"", SortBy::Name, false);
+        QCOMPARE(byName.size(), 4u);
+        QCOMPARE(byName[0].name, std::wstring(L"项目文件夹")); // folders first
+        QCOMPARE(byName[1].name, std::wstring(L"note2.txt"));
+        QCOMPARE(byName[2].name, std::wstring(L"note10.txt"));
+
+        const auto filtered = filterAndSort(raw, L"jdbg", SortBy::Name, false);
+        QCOMPARE(filtered.size(), 1u);
+        QCOMPARE(filtered[0].name, std::wstring(L"季度报告.pdf"));
+
+        QCOMPARE(formatFileSize(512), std::wstring(L"512 B"));
+        QCOMPARE(formatFileSize(1536), std::wstring(L"1.5 KB"));
+        QCOMPARE(formatFileSize(2 * 1024 * 1024), std::wstring(L"2.0 MB"));
+    }
+
+    void organizerPreviewExecuteAndUndo()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        MadeLinks links; // declared AFTER temp so junctions are removed BEFORE QTemporaryDir cleans up!
+
+        const std::filesystem::path root = std::filesystem::path(temp.path().toStdWString());
+        const std::filesystem::path srcDir = root / L"模拟桌面";
+        const std::filesystem::path dataDir = root / L"插件数据";
+        const std::filesystem::path externalDir = root / L"外部目标";
+        std::filesystem::create_directories(srcDir);
+        std::filesystem::create_directories(dataDir);
+        std::filesystem::create_directories(externalDir);
+
+        QVERIFY(writeBytes(srcDir / L"合同.pdf", "pdf-body"));
+        QVERIFY(writeBytes(srcDir / L"设计稿.png", "png-body"));
+        QVERIFY(writeBytes(srcDir / L"发票_2026.txt", "invoice"));
+        QVERIFY(writeBytes(srcDir / L"notes.unknown", "keep-here"));
+        // Pre-existing collision in target folder!
+        QVERIFY(writeBytes(srcDir / L"文档" / L"合同.pdf", "existing-pdf"));
+        // Hidden file must be skipped.
+        const std::filesystem::path hiddenFile = srcDir / L"secret.pdf";
+        QVERIFY(writeBytes(hiddenFile, "hidden"));
+        ::SetFileAttributesW(hiddenFile.c_str(), FILE_ATTRIBUTE_HIDDEN);
+        // Target directory as a junction must be refused!
+        const QString junctionTarget = QString::fromStdWString((srcDir / L"链接目录").wstring());
+        QVERIFY(makeJunction(links << junctionTarget, QString::fromStdWString(externalDir.wstring())));
+        QVERIFY(writeBytes(srcDir / L"archive.zip", "zip-body"));
+
+        QVERIFY(wildcardMatch(L"发票_2026.txt", L"*发票*"));
+        QVERIFY(!wildcardMatch(L"notes.txt", L"*发票*"));
+
+        const std::string srcUtf8 = winshun::utf8(srcDir.wstring());
+        const std::vector<OrganizeRule> rules = {
+            {.id = "r1", .name = "文档", .enabled = true, .sourceFolder = srcUtf8, .targetFolder = "文档", .extensions = {"pdf"}},
+            {.id = "r2", .name = "图片", .enabled = true, .sourceFolder = srcUtf8, .targetFolder = "图片", .extensions = {"png"}},
+            {.id = "r3", .name = "发票", .enabled = true, .sourceFolder = srcUtf8, .targetFolder = "发票归档", .namePattern = "*发票*"},
+            {.id = "r4", .name = "链接拒绝", .enabled = true, .sourceFolder = srcUtf8, .targetFolder = "链接目录", .extensions = {"zip"}},
+        };
+
+        const OrganizePlan plan = planOrganize(rules);
+        QCOMPARE(plan.moves.size(), 3u); // 合同.pdf, 设计稿.png, 发票_2026.txt (hidden & junction skipped!)
+        QVERIFY(plan.skippedSystem >= 1);
+        QVERIFY(plan.skippedReparse >= 1);
+
+        // Verify collision auto-numbering for 合同.pdf -> 合同 (2).pdf.
+        const auto pdfMove = std::ranges::find_if(plan.moves, [](const PlannedMove& m) { return m.from.filename() == L"合同.pdf"; });
+        QVERIFY(pdfMove != plan.moves.end());
+        QVERIFY(pdfMove->renamedForCollision);
+        QCOMPARE(pdfMove->to.filename().wstring(), std::wstring(L"合同 (2).pdf"));
+
+        // Execute plan (MoveFileExW path in unit test).
+        const OrganizeResult execRes = executeOrganizePlan(plan, dataDir, false);
+        QCOMPARE(execRes.moved, 3);
+        QCOMPARE(execRes.failed, 0);
+        QVERIFY(!execRes.batchId.empty());
+        QVERIFY(std::filesystem::exists(srcDir / L"文档" / L"合同.pdf")); // original untouched!
+        QVERIFY(std::filesystem::exists(srcDir / L"文档" / L"合同 (2).pdf"));
+        QVERIFY(std::filesystem::exists(srcDir / L"图片" / L"设计稿.png"));
+        QVERIFY(std::filesystem::exists(srcDir / L"发票归档" / L"发票_2026.txt"));
+        QVERIFY(std::filesystem::exists(srcDir / L"notes.unknown"));
+        QVERIFY(std::filesystem::exists(srcDir / L"archive.zip")); // untouched because target was junction!
+
+        // Undo last batch: every file returns to original path, newly created empty folders removed.
+        const UndoResult undoRes = undoLastOrganize(dataDir);
+        QCOMPARE(undoRes.restored, 3);
+        QCOMPARE(undoRes.failed, 0);
+        QCOMPARE(undoRes.removedEmptyDirs, 2); // 图片 & 发票归档 removed; 文档 kept because 合同.pdf was already there!
+        QVERIFY(std::filesystem::exists(srcDir / L"合同.pdf"));
+        QVERIFY(std::filesystem::exists(srcDir / L"设计稿.png"));
+        QVERIFY(std::filesystem::exists(srcDir / L"发票_2026.txt"));
+        QVERIFY(std::filesystem::exists(srcDir / L"文档" / L"合同.pdf"));
+        QVERIFY(!std::filesystem::exists(srcDir / L"图片"));
+        QVERIFY(!std::filesystem::exists(srcDir / L"发票归档"));
+        QVERIFY(loadUndoHistory(dataDir).empty());
+    }
+
+    void lookAndRendererHitTest()
+    {
+        const winshun::Json appearance = winshun::Json::Object {
+            {"uiStyle", "brand"},
+            {"corners", "square"},
+            {"nativeLook", winshun::Json::Object {
+                {"dark", true},
+                {"rounded", false},
+                {"background", "#ff1d1d20"},
+                {"accent", "#ffe86f51"},
+                {"windowEdge", "#ff3c3c42"},
+                {"text", "#fff2f2f5"},
+            }},
+        };
+        const Look look = lookOf(appearance, "dark", "zh", 90);
+        QVERIFY(look.dark);
+        QVERIFY(!look.rounded);
+        QCOMPARE(look.cardRadius, 0.f);
+        QCOMPARE(look.background, 0xFF1D1D20u);
+        QCOMPARE(look.accent, 0xFFE86F51u);
+
+        BoxRenderer renderer;
+        QVERIFY(renderer.init());
+        Surface surface;
+        QVERIFY(surface.ensure(540, 420)); // 360x280 at 150% DPI
+
+        RenderState st;
+        st.box.id = "b1";
+        st.box.width = 360;
+        st.box.height = 280;
+        st.box.tabs.push_back(Tab {.id = "t1", .title = "桌面文件", .kind = BoxKind::Folder});
+        st.box.tabs.push_back(Tab {.id = "t2", .title = "最近文件", .kind = BoxKind::Smart});
+        st.visibleItems = {
+            {L"项目文档", L"C:\\项目文档", L"", L"", true, 0, 1798250000},
+            {L"报告.pdf", L"C:\\报告.pdf", L"pdf", L"", false, 12345, 1798250100},
+        };
+        st.nowSec = 1798250400;
+
+        std::vector<HitZone> hits;
+        QVERIFY(renderer.render(surface, look, 144, st, hits));
+        QVERIFY(!hits.empty());
+        QVERIFY(std::ranges::any_of(hits, [](const HitZone& z) { return z.kind == HitKind::Tab && z.index == 0; }));
+        QVERIFY(std::ranges::any_of(hits, [](const HitZone& z) { return z.kind == HitKind::Tab && z.index == 1; }));
+        QVERIFY(std::ranges::any_of(hits, [](const HitZone& z) { return z.kind == HitKind::CollapseButton; }));
+        QVERIFY(std::ranges::any_of(hits, [](const HitZone& z) { return z.kind == HitKind::PrivacyButton; }));
+        QVERIFY(std::ranges::any_of(hits, [](const HitZone& z) { return z.kind == HitKind::Item && z.index == 0; }));
+        QVERIFY(std::ranges::any_of(hits, [](const HitZone& z) { return z.kind == HitKind::ResizeBottomRight; }));
+
+        // Verify pixels were actually painted (non-zero alpha in card body).
+        const auto* px = static_cast<const std::uint8_t*>(surface.bits);
+        QVERIFY(px[(200 * surface.width + 200) * 4 + 3] > 150);
+    }
+
+    void managerUiJsonContract()
+    {
+        const LayoutState layout = defaultLayout(RectI {0, 0, 1920, 1040}, true);
+        ManagerState ui;
+        const auto win = buildManagerWindow(layout, ui, {}, {}, Lang::Zh);
+        QCOMPARE(win["id"].toString(), std::string("main"));
+        QVERIFY(win["body"].isArray());
+        QVERIFY(!win["body"].toArray().empty());
+
+        ui.editingNoteTitle = "随手记";
+        ui.editingNoteText = "# Hello";
+        const auto noteWin = buildNoteEditorWindow(ui, Lang::En);
+        QCOMPARE(noteWin["id"].toString(), std::string("note"));
+        QCOMPARE(noteWin["values"]["note_content"].toString(), std::string("# Hello"));
+    }
+
+    void processPipeLifecycleAndPreview()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QString dataDir = temp.path() + u"/数据目录"_s;
+        const QString previewDir = temp.path() + u"/previews"_s;
+
+        // 1. Test --preview offscreen PNG generation across all themes/DPIs/narrow/privacy states.
+        {
+            QProcess previewProc;
+            previewProc.start(QString::fromUtf8(WINSHUN_DESKBOX_EXE), {u"--preview"_s, previewDir});
+            QVERIFY2(previewProc.waitForFinished(15000), "WinShunDeskBox --preview timed out");
+            QCOMPARE(previewProc.exitCode(), 0);
+
+            const QStringList expected = {
+                u"fluent-light-zh-grid.png"_s,
+                u"fluent-dark-zh-list-150.png"_s,
+                u"brand-dark-en-grid.png"_s,
+                u"tactile-light-narrow-150.png"_s,
+                u"liquid-dark-privacy.png"_s,
+                u"collapsed-header.png"_s,
+                u"note-light-zh.png"_s,
+            };
+            for (const QString& name : expected) {
+                const QString full = previewDir + u'/' + name;
+                QVERIFY2(QFileInfo::exists(full), qPrintable(u"missing preview: "_s + name));
+                QImage img(full);
+                QVERIFY2(!img.isNull() && img.width() >= 220 && img.height() >= 38, qPrintable(u"bad PNG: "_s + name));
+            }
+        }
+
+        // 2. Test full JSON-RPC resident lifecycle over stdio pipes.
+        QProcess proc;
+        proc.start(QString::fromUtf8(WINSHUN_DESKBOX_EXE), {});
+        QVERIFY2(proc.waitForStarted(5000), "WinShunDeskBox failed to start");
+
+        const QJsonObject initParams {
+            {u"protocolVersion"_s, u"1"_s},
+            {u"winshun"_s, u"0.99.27"_s},
+            {u"pluginDir"_s, temp.path()},
+            {u"dataDir"_s, dataDir},
+            {u"locale"_s, u"zh"_s},
+            {u"theme"_s, u"dark"_s},
+            {u"appearance"_s, QJsonObject {{u"uiStyle"_s, u"fluent"_s}, {u"corners"_s, u"round"_s}}},
+            {u"capabilities"_s, QJsonObject {{u"hostHotkeys"_s, true}, {u"hostUi"_s, true}}},
+            {u"settings"_s, QJsonObject {
+                {u"peekHotkey"_s, u""_s},
+                {u"privacyHotkey"_s, u""_s},
+                {u"toggleHotkey"_s, u""_s},
+                {u"boxOpacity"_s, 88},
+                {u"snapToGrid"_s, true},
+                {u"smartRefreshSec"_s, 60},
+            }},
+        };
+        const QJsonObject initResp = rpcCall(proc, 1, u"initialize"_s, initParams);
+        QCOMPARE(initResp.value(u"result"_s).toObject().value(u"name"_s).toString(), u"winshun.deskbox"_s);
+
+        // Query tray submenu.
+        const QJsonObject trayResp = rpcCall(proc, 2, u"trayMenu"_s, {});
+        QVERIFY(trayResp.value(u"result"_s).toObject().value(u"items"_s).toArray().size() >= 6);
+
+        // Query launcher rows (empty + Pinyin filter).
+        const QJsonObject qResp = rpcCall(proc, 3, u"query"_s, QJsonObject {
+            {u"queryId"_s, 1}, {u"command"_s, u"desk"_s}, {u"trigger"_s, u"keyword"_s}, {u"text"_s, u""_s},
+        });
+        const QJsonArray items = qResp.value(u"result"_s).toObject().value(u"items"_s).toArray();
+        QVERIFY(items.size() >= 5);
+
+        const QJsonObject qPinyin = rpcCall(proc, 4, u"query"_s, QJsonObject {
+            {u"queryId"_s, 2}, {u"command"_s, u"desk"_s}, {u"trigger"_s, u"keyword"_s}, {u"text"_s, u"ys"_s}, // 隐私
+        });
+        const QJsonArray pinyinItems = qPinyin.value(u"result"_s).toObject().value(u"items"_s).toArray();
+        QVERIFY(!pinyinItems.isEmpty());
+        QCOMPARE(pinyinItems[0].toObject().value(u"id"_s).toString(), u"privacy"_s);
+
+        // Toggle privacy via action and verify persistence.
+        const QJsonObject actResp = rpcCall(proc, 5, u"action"_s, QJsonObject {
+            {u"command"_s, u"desk"_s}, {u"action"_s, u"default"_s}, {u"item"_s, QJsonObject {{u"id"_s, u"privacy"_s}}},
+        });
+        QVERIFY(!actResp.value(u"result"_s).toObject().value(u"effects"_s).toArray().isEmpty());
+
+        // Check memory footprint stays lightweight while running.
+        HANDLE hProc = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(proc.processId()));
+        if (hProc) {
+            PROCESS_MEMORY_COUNTERS_EX2 pmc {};
+            pmc.cb = sizeof(pmc);
+            if (::GetProcessMemoryInfo(hProc, reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof(pmc))) {
+                const SIZE_T memBytes = pmc.PrivateWorkingSetSize ? pmc.PrivateWorkingSetSize : pmc.WorkingSetSize;
+                qInfo("WinShunDeskBox live working set: %.2f MB", static_cast<double>(memBytes) / (1024.0 * 1024.0));
+                QVERIFY2(memBytes < 48ull * 1024 * 1024, "DeskBox resident memory exceeded 48 MB budget");
+            }
+            ::CloseHandle(hProc);
+        }
+
+        // Clean shutdown.
+        const QJsonObject stopResp = rpcCall(proc, 6, u"shutdown"_s, {});
+        QVERIFY(stopResp.contains(u"result"_s));
+        QVERIFY2(proc.waitForFinished(5000), "WinShunDeskBox did not exit after shutdown");
+        QCOMPARE(proc.exitCode(), 0);
+    }
+};
+
+QTEST_MAIN(DeskBoxTest)
+#include "tst_deskbox.moc"
