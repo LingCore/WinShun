@@ -28,6 +28,8 @@ constexpr UINT kMsgPeekChange = WM_APP + 5;
 constexpr UINT kMsgDesktopDblClick = WM_APP + 6;
 constexpr UINT kMsgDesktopView = WM_APP + 7;
 constexpr UINT kMsgDesktopMenu = WM_APP + 8;
+constexpr UINT kMsgDesktopParent = WM_APP + 9;
+constexpr UINT kMsgRestoreOwner = WM_APP + 10;
 
 constexpr UINT_PTR kTimerFade = 1;
 constexpr UINT_PTR kTimerEdgeTuck = 2;
@@ -107,6 +109,19 @@ std::wstring readClipboardText()
     while (!out.empty() && out.back() == L' ')
         out.pop_back();
     return out;
+}
+
+// Out-of-context WinEvents run on the subscribing UI thread. On Win10,
+// Win+D can reparent the existing DefView without recreating the taskbar.
+thread_local HWND s_desktopListener = nullptr;
+
+void CALLBACK desktopParentChanged(HWINEVENTHOOK, DWORD, HWND hwnd, LONG object, LONG child, DWORD, DWORD)
+{
+    if (!hwnd || object != OBJID_WINDOW || child != CHILDID_SELF || !s_desktopListener)
+        return;
+    wchar_t cls[64] {};
+    if (::GetClassNameW(hwnd, cls, 64) && std::wstring_view(cls) == L"SHELLDLL_DefView")
+        ::PostMessageW(s_desktopListener, kMsgDesktopParent, 0, 0);
 }
 
 BoxHost* s_hookHost = nullptr;
@@ -490,6 +505,7 @@ void BoxHost::uiThreadMain()
         ::RegisterClassExW(&boxWc);
 
         m_hostHwnd = ::CreateWindowExW(0, kHostClass, L"", WS_OVERLAPPED, 0, 0, 0, 0, nullptr, nullptr, ::GetModuleHandleW(nullptr), this);
+        watchDesktopParent();
         m_desktopView = savedDesktopView();
         requestDesktopView();
         m_renderer = std::make_unique<BoxRenderer>();
@@ -540,6 +556,10 @@ void BoxHost::uiThreadMain()
         }
         m_wallpaperBlur.clear();
         // Clean up hooks, watchers, drop targets, windows, and renderer on this STA thread.
+        s_desktopListener = nullptr;
+        if (m_desktopParentHook)
+            ::UnhookWinEvent(m_desktopParentHook);
+        m_desktopParentHook = nullptr;
         if (m_mouseHook) {
             ::UnhookWindowsHookEx(m_mouseHook);
             m_mouseHook = nullptr;
@@ -697,6 +717,12 @@ LRESULT CALLBACK BoxHost::hostWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         return 0;
     }
+    // Observe deactivation once on the host, not on each box. Focus can
+    // move between boxes, the rename editor and menus during a single Peek.
+    if (msg == WM_ACTIVATEAPP && !wp && self->m_peekActive.load()) {
+        self->setPeek(false);
+        return 0;
+    }
     if (msg == kMsgPeekChange) {
         const bool active = wp != 0;
         std::string focusId;
@@ -715,9 +741,20 @@ LRESULT CALLBACK BoxHost::hostWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     if (self->m_taskbarMsg != 0 && msg == self->m_taskbarMsg) {
-        // Explorer restarted: re-attach every desktop box to the new desktop host!
+        self->watchDesktopParent();
         self->requestDesktopView();
         self->applyZOrderAll(false);
+        return 0;
+    }
+    if (msg == kMsgDesktopParent) {
+        if (!self->m_peekActive.load()) {
+            if (const HWND host = findDesktopHost()) {
+                for (const auto& [id, bw] : self->m_windows) {
+                    if (::IsWindowVisible(bw->hwnd) && ::GetWindow(bw->hwnd, GW_OWNER) != host)
+                        positionAboveDesktop(bw->hwnd, host);
+                }
+            }
+        }
         return 0;
     }
     if (msg == WM_SETTINGCHANGE && wp == SPI_SETDESKWALLPAPER) {
@@ -864,6 +901,17 @@ LRESULT CALLBACK BoxHost::desktopMouseProc(int nCode, WPARAM wp, LPARAM lp)
     return ::CallNextHookEx(nullptr, nCode, wp, lp);
 }
 
+void BoxHost::watchDesktopParent()
+{
+    if (m_desktopParentHook)
+        ::UnhookWinEvent(m_desktopParentHook);
+    s_desktopListener = m_hostHwnd;
+    DWORD pid = 0;
+    ::GetWindowThreadProcessId(::GetShellWindow(), &pid);
+    m_desktopParentHook = ::SetWinEventHook(EVENT_OBJECT_PARENTCHANGE, EVENT_OBJECT_PARENTCHANGE,
+        nullptr, desktopParentChanged, pid, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+}
+
 void BoxHost::updateDesktopHook()
 {
     bool want = false;
@@ -918,8 +966,7 @@ void BoxHost::handleDesktopBlankDoubleClick()
         for (auto& [id, bw] : m_windows) {
             if (!bw->hwnd)
                 continue;
-            ::ShowWindow(bw->hwnd, SW_SHOWNA);
-            attachToDesktopLayer(bw->hwnd);
+            showBoxWindow(bw->hwnd, false);
             if (bw->state.box.edgeDock)
                 setEdgeCapsuleState(*bw, true);
             else
@@ -1338,8 +1385,7 @@ void BoxHost::syncDesktopIcons(const LayoutState& layout, FolderCache& cache)
                     ::ShowWindow(bw.hwnd, SW_HIDE);
                 } else {
                     paintBox(bw);
-                    ::ShowWindow(bw.hwnd, SW_SHOWNA);
-                    setPeekLayer(bw.hwnd, m_peekActive.load(), false);
+                    showBoxWindow(bw.hwnd, m_peekActive.load());
                 }
                 occupied.push_back(*rect);
                 m_placedIcons.insert(entry.fullPath);
@@ -1567,11 +1613,7 @@ void BoxHost::rebuildWindows()
                 setEdgeCapsuleState(bw, true);
             else
                 paintBox(bw);
-            ::ShowWindow(bw.hwnd, SW_SHOWNA);
-            if (m_peekActive.load())
-                setPeekLayer(bw.hwnd, true, false);
-            else
-                attachToDesktopLayer(bw.hwnd);
+            showBoxWindow(bw.hwnd, m_peekActive.load());
         }
     }
 }
@@ -1859,9 +1901,8 @@ void BoxHost::applyZOrderAll(bool activateFirst, const std::string& focusBoxId)
             ::ShowWindow(bw->hwnd, SW_HIDE);
             continue;
         }
-        ::ShowWindow(bw->hwnd, SW_SHOWNA);
         const bool shouldActivate = peek && activateFirst && !activated && (focusBoxId.empty() || focusBoxId == id);
-        setPeekLayer(bw->hwnd, peek, shouldActivate);
+        showBoxWindow(bw->hwnd, peek, shouldActivate);
         if (shouldActivate)
             activated = true;
         if (peek) {
@@ -1940,12 +1981,21 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
     case kMsgDesktopMenu:
         checkDesktopMenu(bw);
         return 0;
+    case kMsgRestoreOwner:
+        if (!m_peekActive.load() && ::IsWindowVisible(bw.hwnd))
+            positionAboveDesktop(bw.hwnd, findDesktopHost());
+        return 0;
     case WM_WINDOWPOSCHANGING: {
         // Clicking a box must not raise it over apps. Let Explorer move the
         // entire owner group together on Win+D, including after leaving Peek.
         auto& pos = *reinterpret_cast<WINDOWPOS*>(lp);
-        if (!m_peekActive.load() && !(pos.flags & SWP_NOACTIVATE))
+        if (!m_peekActive.load() && !(pos.flags & SWP_NOACTIVATE)) {
             pos.flags |= SWP_NOZORDER;
+            // Activation (including focus returning from a popup) must not
+            // register this box as Explorer's last active popup on Win+D.
+            if (::GetWindow(bw.hwnd, GW_OWNER) && ::PostMessageW(bw.hwnd, kMsgRestoreOwner, 0, 0))
+                ::SetWindowLongPtrW(bw.hwnd, GWLP_HWNDPARENT, 0);
+        }
         return 0;
     }
     case WM_DPICHANGED: {

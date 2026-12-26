@@ -68,15 +68,11 @@ std::wstring publicDesktopFolder();
 HWND findShellDefView();
 HWND findDesktopHost();
 
-// Place a box directly above its owner without moving the owner itself.
-void positionAboveDesktop(HWND hwnd);
+// Keep the desktop host and other windows in place while attaching a box.
+void positionAboveDesktop(HWND hwnd, HWND host);
 
-// Attaches `hwnd` (a WS_POPUP | WS_EX_TOOLWINDOW) to the desktop layer so it
-// sits below all normal app windows and survives Win+D (Show Desktop).
-void attachToDesktopLayer(HWND hwnd);
-
-// Promotes `hwnd` to topmost for Peek mode, or returns it to the desktop layer.
-void setPeekLayer(HWND hwnd, bool peek, bool activate = false);
+// Show on the desktop, or detach and promote to topmost for Peek.
+void showBoxWindow(HWND hwnd, bool peek, bool activate = false);
 
 // Queries or toggles Windows' native desktop icons (via SHELLDLL_DefView 0x7402).
 bool desktopIconsVisible();

@@ -745,6 +745,10 @@ int showThemedMenu(HWND owner, POINT screenPt, const Look& look, const std::vect
     const RECT placedCard = placePopupMenuRect(screenPt, anchorRect, session.metrics.cardW, session.metrics.cardH, work, dpi);
     const int winX = placedCard.left - session.metrics.shadowL;
     const int winY = placedCard.top - session.metrics.shadowT;
+    // Activating a popup owned by a desktop box raises Explorer's entire
+    // owner group over applications. Only detached Peek boxes may own it.
+    if (::GetWindow(owner, GW_OWNER))
+        owner = nullptr;
     session.hwnd = ::CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, kMenuClass, L"",
         WS_POPUP, winX, winY, session.metrics.width, session.metrics.height, owner, nullptr, ::GetModuleHandleW(nullptr), &session);
     if (!session.hwnd)

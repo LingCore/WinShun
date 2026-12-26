@@ -827,22 +827,48 @@ private slots:
         };
         HWND desktop = popup(nullptr);
         HWND box = popup(desktop);
+        HWND other = popup(desktop);
+        HWND worker = popup(nullptr);
         HWND application = popup(nullptr);
         const auto cleanup = qScopeGuard([&] {
             ::DestroyWindow(application);
+            ::DestroyWindow(other);
             ::DestroyWindow(box);
+            ::DestroyWindow(worker);
             ::DestroyWindow(desktop);
         });
-        QVERIFY(desktop && box && application);
+        QVERIFY(desktop && box && other && worker && application);
         constexpr UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
         QVERIFY(::SetWindowPos(application, box, 0, 0, 0, 0, flags));
         QVERIFY(::SetWindowPos(desktop, application, 0, 0, 0, 0, flags));
         QCOMPARE(::GetWindow(desktop, GW_HWNDPREV), application);
-        positionAboveDesktop(box);
-        positionAboveDesktop(box);
+        positionAboveDesktop(box, desktop);
+        positionAboveDesktop(box, desktop);
         QCOMPARE(::GetWindow(desktop, GW_HWNDPREV), box);
         QCOMPARE(::GetWindow(box, GW_HWNDPREV), application);
+
+        // A hidden Peek window can still carry WS_EX_TOPMOST when shown
+        // again. Reattaching it must not raise its siblings over the app.
+        ::SetWindowLongPtrW(other, GWLP_HWNDPARENT, 0);
+        QVERIFY(::SetWindowPos(other, HWND_TOPMOST, 0, 0, 0, 0, flags));
+        positionAboveDesktop(other, desktop);
+        QVERIFY(!(::GetWindowLongPtrW(other, GWL_EXSTYLE) & WS_EX_TOPMOST));
+        QCOMPARE(::GetWindow(desktop, GW_HWNDPREV), other);
+        QCOMPARE(::GetWindow(other, GW_HWNDPREV), box);
+        QCOMPARE(::GetWindow(box, GW_HWNDPREV), application);
         QVERIFY(!(::GetWindowLongPtrW(box, GWL_EXSTYLE) & WS_EX_TOPMOST));
+
+        // Win10 moves SHELLDLL_DefView to WorkerW on Win+D and back on restore.
+        for (HWND host : {worker, desktop}) {
+            QVERIFY(::SetWindowPos(host, application, 0, 0, 0, 0, flags));
+            positionAboveDesktop(box, host);
+            positionAboveDesktop(other, host);
+            QCOMPARE(::GetWindow(box, GW_OWNER), host);
+            QCOMPARE(::GetWindow(other, GW_OWNER), host);
+            QCOMPARE(::GetWindow(host, GW_HWNDPREV), other);
+            QCOMPARE(::GetWindow(other, GW_HWNDPREV), box);
+            QCOMPARE(::GetWindow(box, GW_HWNDPREV), application);
+        }
     }
 
     void desktopMenuDismissal()

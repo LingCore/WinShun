@@ -314,12 +314,22 @@ HWND findDesktopHost()
     return ::FindWindowW(L"Progman", L"Program Manager");
 }
 
-void positionAboveDesktop(HWND hwnd)
+void positionAboveDesktop(HWND hwnd, HWND host)
 {
+    // A hidden box may still be in the Peek band. Demote it before joining
+    // the desktop owner group, never move Explorer along with the box.
+    constexpr UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+    if (::GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST)
+        ::SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+
+    // Use an owner rather than SetParent to avoid Progman child clipping.
+    if (::GetWindow(hwnd, GW_OWNER) != host)
+        ::SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(host));
+
     // Win+D can raise Progman above HWND_BOTTOM. Inserting at the absolute
     // bottom then leaves visible boxes behind Explorer's icon list.
     HWND after = HWND_BOTTOM;
-    if (const HWND host = ::GetWindow(hwnd, GW_OWNER)) {
+    if (host) {
         after = ::GetWindow(host, GW_HWNDPREV);
         if (after == hwnd)
             return;
@@ -327,36 +337,26 @@ void positionAboveDesktop(HWND hwnd)
         if (after && (::GetWindowLongPtrW(after, GWL_EXSTYLE) & WS_EX_TOPMOST))
             after = HWND_TOP;
     }
-    ::SetWindowPos(hwnd, after, 0, 0, 0, 0,
-        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    ::SetWindowPos(hwnd, after, 0, 0, 0, 0, flags);
 }
 
-void attachToDesktopLayer(HWND hwnd)
-{
-    if (!hwnd || !::IsWindow(hwnd))
-        return;
-    // Owner (GWLP_HWNDPARENT) rather than SetParent: avoids Win11 24H2/25H2
-    // Progman child clipping while ensuring Win+D keeps boxes visible above
-    // the desktop canvas and below all normal application windows.
-    if (HWND host = findDesktopHost(); host && ::IsWindow(host)) {
-        ::SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(host));
-    }
-    positionAboveDesktop(hwnd);
-}
-
-void setPeekLayer(HWND hwnd, bool peek, bool activate)
+void showBoxWindow(HWND hwnd, bool peek, bool activate)
 {
     if (!hwnd || !::IsWindow(hwnd))
         return;
     if (peek) {
         ::SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, 0);
         ::SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
-            SWP_NOMOVE | SWP_NOSIZE | (activate ? 0u : SWP_NOACTIVATE) | SWP_SHOWWINDOW);
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         if (activate)
             ::SetForegroundWindow(hwnd);
     } else {
-        ::SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        attachToDesktopLayer(hwnd);
+        positionAboveDesktop(hwnd, findDesktopHost());
+        // SW_SHOWNA can raise the whole owner group before the last box is
+        // put back. Show only after placement, without affecting Z order.
+        if (!::IsWindowVisible(hwnd))
+            ::SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER);
     }
 }
 

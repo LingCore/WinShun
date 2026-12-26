@@ -117,6 +117,7 @@ private:
     void flushPendingAppearanceSave();
     void syncAnimationTimerResolution();
     void syncLayoutFromWindowsLocked();
+    void watchDesktopParent();
     void updateDesktopHook();
     void handleDesktopBlankDoubleClick();
     void startFadeIn(BoxWindow& bw);
@@ -174,6 +175,7 @@ private:
     DWORD m_uiThreadId = 0;
     HWND m_hostHwnd = nullptr;
     UINT m_taskbarMsg = 0;
+    HWINEVENTHOOK m_desktopParentHook = nullptr;
     HHOOK m_mouseHook = nullptr;
     bool m_hidIconsForDesktopDblClick = false;
     bool m_menuOpen = false;
