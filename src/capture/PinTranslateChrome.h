@@ -45,6 +45,7 @@ struct TranslateBarState {
     QString statusText; // busy progress ("正在翻译 3/8…") or concise error reason
     QString errorActionLabel; // "设置翻译…" / "安装翻译插件…" / "重试"
     bool errorIsSetup = false;
+    bool errorHasSource = true; // false when OCR found no text (no 原文 button to show)
 
     bool operator==(const TranslateBarState&) const = default;
 };

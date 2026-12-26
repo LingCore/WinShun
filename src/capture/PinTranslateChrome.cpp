@@ -172,7 +172,8 @@ std::vector<PinTranslateBar::Button> PinTranslateBar::layoutButtons(const Transl
         } else {
             addButton(TranslateBarAction::Retry, state.errorActionLabel.isEmpty() ? trBar("重试") : state.errorActionLabel,
                 false, true, false, false, false, false);
-            addButton(TranslateBarAction::Compare, trBar("原文"), false, false, false, false, false, false);
+            if (state.errorHasSource)
+                addButton(TranslateBarAction::Compare, trBar("原文"), false, false, false, false, false, false);
         }
     } else {
         // Ready state: [原文|译文]  [自动 ▾]  |  [复制]  [对照]

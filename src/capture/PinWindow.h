@@ -233,7 +233,8 @@ public:
         const QString& targetCode, const QString& statusText, int revision, const QString& modelKey = {});
     bool setTranslationLayout(const TranslatedLayout& layout, const QString& targetCode, const QString& busyProgress,
         int revision);
-    void setTranslationError(const QString& message, const QString& actionLabel, bool isSetup, int revision);
+    void setTranslationError(const QString& message, const QString& actionLabel, bool isSetup, int revision,
+        bool hasSource = true);
     int revision() const { return m_revision; }
     bool hasOtherSide() const { return !m_other.isNull() || !m_translateLayout.isEmpty(); }
     bool translationShown() const { return m_translationShown; }

@@ -1425,7 +1425,8 @@ bool PinWindow::setTranslationLayout(const TranslatedLayout& layout, const QStri
     return true;
 }
 
-void PinWindow::setTranslationError(const QString& message, const QString& actionLabel, bool isSetup, int revision)
+void PinWindow::setTranslationError(const QString& message, const QString& actionLabel, bool isSetup, int revision,
+    bool hasSource)
 {
     if (!m_hwnd || revision != m_revision)
         return;
@@ -1437,7 +1438,7 @@ void PinWindow::setTranslationError(const QString& message, const QString& actio
     }
     m_translateActive = true;
     m_translateBarState = {TranslateBarState::Mode::Error, m_translationShown, hasOtherSide(), m_translateTarget,
-        message, actionLabel, isSetup};
+        message, actionLabel, isSetup, hasSource};
     m_hoveredTranslateBlock = -1;
     hideTranslateTip();
     clearHint();

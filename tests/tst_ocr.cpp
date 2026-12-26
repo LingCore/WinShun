@@ -1525,8 +1525,10 @@ private slots:
             const int maxMsgW = static_cast<int>(std::lround(220.0 * scale));
             for (const QString& msg : otherLangErrors) {
                 QVERIFY2(barFm.horizontalAdvance(msg) <= maxMsgW, qUtf8Printable(msg));
-                const TranslateBarState otherErr {TranslateBarState::Mode::Error, false, false, {}, msg, u"重试"_s, false};
-                QVERIFY(!PinTranslateBar::picture(otherErr, scale, scale > 1.2 ? darkLook : lightLook, -1).isNull());
+                const TranslateBarState withSource {TranslateBarState::Mode::Error, false, false, {}, msg, u"重试"_s, false, true};
+                const TranslateBarState noSource {TranslateBarState::Mode::Error, false, false, {}, msg, u"重试"_s, false, false};
+                QVERIFY(PinTranslateBar::barSize(noSource, scale).width() < PinTranslateBar::barSize(withSource, scale).width());
+                QVERIFY(!PinTranslateBar::picture(noSource, scale, scale > 1.2 ? darkLook : lightLook, -1).isNull());
             }
             for (const TranslateBarState& st : {readyState, busyState, errState}) {
                 const QSize sz = PinTranslateBar::barSize(st, scale);
@@ -1594,6 +1596,9 @@ private slots:
             const QImage darkBar = PinTranslateBar::picture(readyState, 1.5, darkLook, 1);
             const QImage darkBusy = PinTranslateBar::picture(busyState, 1.5, darkLook, -1);
             const QImage darkErr = PinTranslateBar::picture(errState, 1.5, darkLook, 0);
+            const TranslateBarState noTextState {TranslateBarState::Mode::Error, false, false, {}, u"图片里没有找到文字"_s, u"重试"_s, false, false};
+            const QImage darkNoText = PinTranslateBar::picture(noTextState, 1.5, darkLook, -1);
+            const QImage lightNoText = PinTranslateBar::picture(noTextState, 1.5, lightLook, -1);
             const QImage darkTip = PinTranslateTip::picture(photoBlocks[2].text, photoTranslations[2], 1.5, darkLook);
             QImage sheetDark(1360, 660, QImage::Format_RGB32);
             sheetDark.fill(QColor(20, 22, 26));
@@ -1604,6 +1609,9 @@ private slots:
                 p.drawImage(24, 380, darkBar);
                 p.drawImage(24, 446, darkBusy);
                 p.drawImage(24, 512, darkErr);
+                p.drawImage(24, 578, darkNoText);
+                p.fillRect(420, 570, lightNoText.width() + 24, lightNoText.height() + 16, QColor(232, 236, 242));
+                p.drawImage(432, 578, lightNoText);
                 p.drawImage(688, 380, darkTip);
             }
             sheetDark.save(QDir(visualOut).filePath(u"translate-dark-frosted.png"_s));
@@ -1618,7 +1626,8 @@ private slots:
                 QPainter p(&sheetI18n);
                 p.fillRect(550, 0, 550, 640, QColor(20, 22, 26));
                 const QDir appDir(QCoreApplication::applicationDirPath());
-                const auto drawLocale = [&](const QString& qmName, int xOff, const TranslateChromeLook& lk) {
+                const auto drawLocale = [&](const QString& qmName, int xOff, const TranslateChromeLook& lk,
+                                            const QString& noTextMsg, const QString& retryLabel) {
                     QTranslator tr;
                     const bool loaded = tr.load(appDir.filePath(qmName)) || tr.load(appDir.filePath(u"tests/"_s + qmName))
                         || tr.load(appDir.filePath(u"src/capture-plugin/"_s + qmName));
@@ -1631,15 +1640,17 @@ private slots:
                     const TranslateBarState rdy {TranslateBarState::Mode::Ready, true, true, u"en"_s, {}, {}, false};
                     const TranslateBarState bsy {TranslateBarState::Mode::Busy, true, true, {}, {}, {}, false};
                     const TranslateBarState err {TranslateBarState::Mode::Error, false, false, {}, {}, {}, true};
+                    const TranslateBarState noTxt {TranslateBarState::Mode::Error, false, false, {}, noTextMsg, retryLabel, false, false};
                     p.drawImage(xOff, 24, PinTranslateBar::picture(rdy, 1.5, lk, 1));
                     p.drawImage(xOff, 92, PinTranslateBar::picture(bsy, 1.5, lk, -1));
                     p.drawImage(xOff, 160, PinTranslateBar::picture(err, 1.5, lk, 0));
-                    p.drawImage(xOff, 236, PinTranslateTip::picture(
+                    p.drawImage(xOff, 228, PinTranslateBar::picture(noTxt, 1.5, lk, -1));
+                    p.drawImage(xOff, 304, PinTranslateTip::picture(
                         u"Configure display and audio preferences"_s,
                         u"Adjust monitor resolution, refresh rate and sound output."_s, 1.5, lk));
                 };
-                drawLocale(u"capture_en.qm"_s, 20, lightLook);
-                drawLocale(u"capture_ru.qm"_s, 570, darkLook);
+                drawLocale(u"capture_en.qm"_s, 20, lightLook, u"No text found in image"_s, u"Retry"_s);
+                drawLocale(u"capture_ru.qm"_s, 570, darkLook, u"Текст на изображении не найден"_s, u"Повторить"_s);
             }
             sheetI18n.save(QDir(visualOut).filePath(u"translate-i18n-en-ru.png"_s));
         }

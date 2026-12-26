@@ -2148,7 +2148,7 @@ void CaptureApp::translatePin(capture::PinWindow* pin, bool own, const QString& 
     if (knownLines) {
         const QList<capture::TextBlock> blocks = capture::ocrBlocks(*knownLines);
         if (blocks.isEmpty()) {
-            pin->setTranslationError(noTextTranslationError(), tr("重试"), false, revision);
+            pin->setTranslationError(noTextTranslationError(), tr("重试"), false, revision, false);
             return;
         }
         pin->setTranslationPending(*knownLines, blocks, normTarget, tr("正在翻译…"), revision, modelKey);
@@ -2168,7 +2168,7 @@ void CaptureApp::translatePin(capture::PinWindow* pin, bool own, const QString& 
             return;
         const QList<capture::TextBlock> blocks = capture::ocrBlocks(lines);
         if (blocks.isEmpty()) {
-            pin->setTranslationError(noTextTranslationError(), CaptureApp::tr("重试"), false, revision);
+            pin->setTranslationError(noTextTranslationError(), CaptureApp::tr("重试"), false, revision, false);
             return;
         }
         pin->setTranslationPending(lines, blocks, normTarget, CaptureApp::tr("正在翻译…"), revision, modelKey);
