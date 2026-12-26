@@ -50,6 +50,8 @@ struct Box {
     int width = 340;
     int height = 280;
     bool collapsed = false; // rolled up to header bar
+    bool edgeDock = false; // auto-tuck into slim screen-edge capsule when mouse leaves
+    std::string dockEdge; // "" | "top" | "left" | "right"
     bool privacy = false; // per-box privacy shield (blurs/masks items when privacy or always)
     bool locked = false; // lock position & size
     std::string accentHex; // optional "#RRGGBB" header tint; empty = follow Win顺 theme
@@ -149,6 +151,13 @@ RectI snapResizeRect(RectI rect, int resizeMask, const RectI& workArea, const st
 
 // Merge a tab from source box into target box (removes source box if emptied).
 bool mergeTabIntoBox(LayoutState& state, const std::string& sourceBoxId, const std::string& tabId, const std::string& targetBoxId);
+// Split a tab out of a multi-tab box into its own independent box placed at (x, y).
+std::optional<std::string> splitTabToNewBox(LayoutState& state, const std::string& sourceBoxId, const std::string& tabId, int x, int y);
+
+// Determines which screen edge ("top" | "left" | "right") a box is closest to for edge docking.
+std::string nearestDockEdge(const RectI& rect, const RectI& workArea);
+// Computes the slim capsule rectangle (logical pixels) when tucked against `dockEdge`.
+RectI edgeCapsuleRect(const RectI& expandedRect, const RectI& workArea, const std::string& dockEdge);
 
 // Serialization.
 winshun::Json toJson(const Tab& t);

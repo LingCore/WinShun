@@ -60,6 +60,7 @@ constexpr const char* kIconSmart = "ph:sparkle";
 constexpr const char* kIconNote = "ph:note-pencil";
 constexpr const char* kIconOrganize = "ph:broom";
 constexpr const char* kIconUndo = "ph:arrow-u-up-left";
+constexpr const char* kIconTrash = "ph:trash";
 
 int intSetting(const Json& s, const char* key, int fallback, int low, int high)
 {
@@ -207,12 +208,13 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
 
     auto renderCase = [&](const wchar_t* fileName, const std::string& style, bool dark, const std::string& locale,
                           UINT dpi, const deskbox::Box& box, const std::vector<deskbox::FileEntry>& items,
-                          const std::wstring& filter = {}, bool peek = false, const std::wstring& note = {}) {
+                          const std::wstring& filter = {}, bool peek = false, const std::wstring& note = {},
+                          bool capsuleMode = false, bool tabDropTarget = false) {
         Json appearance = Json::Object {{"uiStyle", style}, {"corners", "round"}};
         deskbox::Look look = deskbox::lookOf(appearance, dark ? "dark" : "light", locale, 92);
         const double scale = static_cast<double>(dpi) / 96.0;
         const int pxW = static_cast<int>(std::lround(box.width * scale));
-        const int pxH = static_cast<int>(std::lround((box.collapsed ? deskbox::kCollapsedHeight : box.height) * scale));
+        const int pxH = static_cast<int>(std::lround((box.collapsed && !capsuleMode ? deskbox::kCollapsedHeight : box.height) * scale));
 
         deskbox::Surface surface;
         if (!surface.ensure(pxW, pxH))
@@ -222,6 +224,8 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
         st.visibleItems = deskbox::filterAndSort(items, filter, deskbox::SortBy::Name, false);
         st.filterQuery = filter;
         st.peekActive = peek;
+        st.capsuleMode = capsuleMode;
+        st.tabDropTarget = tabDropTarget;
         st.noteText = note;
         st.nowSec = nowSec;
         st.hoverIndex = items.empty() ? -1 : 1;
@@ -254,6 +258,30 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
     noteBox.tabs.push_back(deskbox::Tab {.id = "tn", .title = "\u968f\u624b\u8bb0", .kind = deskbox::BoxKind::Note});
     ok &= renderCase(L"note-light-zh.png", "fluent", false, "zh", 96, noteBox, {}, {}, false,
         L"# \u4eca\u65e5\u5f85\u529e\n- \u5b8c\u6210 Win\u987a \u684c\u9762\u76d2\u5b50\u63d2\u4ef6\n- \u5bf9\u6bd4 100% / 150% DPI \u622a\u56fe\n- \u6574\u7406\u684c\u9762\u4e34\u65f6\u6587\u4ef6");
+
+    // Edge-docked capsule & tab drag-merge visual previews (150% DPI).
+    {
+        const deskbox::RectI work {0, 0, 1920, 1040};
+        deskbox::Box capRight = makeBox(340, 260, false, false, deskbox::ViewMode::Grid, false, true);
+        capRight.edgeDock = true;
+        capRight.dockEdge = "right";
+        capRight.accentHex = "#C84B31";
+        const deskbox::RectI rr = deskbox::edgeCapsuleRect(deskbox::RectI {1580, 160, 1920, 420}, work, "right");
+        capRight.width = rr.width();
+        capRight.height = rr.height();
+        ok &= renderCase(L"edge-capsule-right-150.png", "brand", true, "zh", 144, capRight, sampleItems, {}, false, {}, true, false);
+
+        deskbox::Box capTop = makeBox(340, 260, false, false, deskbox::ViewMode::Grid, false, true);
+        capTop.edgeDock = true;
+        capTop.dockEdge = "top";
+        const deskbox::RectI tr = deskbox::edgeCapsuleRect(deskbox::RectI {700, 0, 1040, 260}, work, "top");
+        capTop.width = tr.width();
+        capTop.height = tr.height();
+        ok &= renderCase(L"edge-capsule-top-150.png", "fluent", false, "zh", 144, capTop, sampleItems, {}, false, {}, true, false);
+
+        deskbox::Box dropBox = makeBox(340, 260, false, false, deskbox::ViewMode::Grid, true, true);
+        ok &= renderCase(L"tab-drop-target-150.png", "fluent", true, "zh", 144, dropBox, sampleItems, {}, false, {}, false, true);
+    }
 
     // Themed D2D popup menu previews (Brand Dark & Fluent Light at 150% DPI).
     const std::vector<deskbox::MenuEntry> menuSample = {
@@ -332,6 +360,23 @@ protected:
                 notifyUser(zh("未能切换系统桌面图标显示状态，可在桌面空白处右键 › 查看 › 显示桌面图标 手动切换",
                     "Could not toggle native desktop icons; right-click desktop › View › Show desktop icons instead"));
             }
+        };
+        cbs.onToggleDoubleClickHide = [this](bool enabled) {
+            {
+                const std::lock_guard lock(m_mutex);
+                m_hostSettings.doubleClickHide = enabled;
+            }
+            updateSettings(Json::Object {{"doubleClickHide", enabled}});
+            notifyUser(enabled
+                    ? zh("已开启双击桌面空白处隐藏全部（若与 Win顺 桌面文件夹菜单冲突，可在设置里将其改为中键或关闭）",
+                          "Double-click blank desktop to hide all enabled (switch WinShun folder menu to middle-click if it conflicts)")
+                    : zh("已关闭双击桌面空白处隐藏全部", "Double-click blank desktop to hide all disabled"));
+        };
+        cbs.onRequestRenameFile = [this](const std::string& fullPathUtf8, const std::string& currentLeafUtf8) {
+            openRenameWindow("file", fullPathUtf8, {}, {}, currentLeafUtf8);
+        };
+        cbs.onRequestRenameTab = [this](const std::string& boxId, const std::string& tabId, const std::string& currentTitle) {
+            openRenameWindow("tab", {}, boxId, tabId, currentTitle);
         };
         cbs.hasUndoHistory = [this]() {
             return !deskbox::loadUndoHistory(dataPath()).empty();
@@ -442,6 +487,7 @@ protected:
         items.push_back(Json::Object {{"id", "organize"}, {"title", zh("整理桌面文件（预览移动）…", "Organize Desktop Files (Preview)…")}});
         items.push_back(Json::Object {{"id", "undo"}, {"title", zh("撤销上次整理", "Undo Last Organize")}, {"enabled", hasUndo}});
         items.push_back(Json::Object {});
+        items.push_back(Json::Object {{"id", "recycle_bin"}, {"title", zh("打开回收站", "Open Recycle Bin")}});
         items.push_back(Json::Object {{"id", "manage"}, {"title", zh("管理桌面盒子…", "Manage Desktop Boxes…")}});
         return Json(std::move(items));
     }
@@ -460,6 +506,8 @@ protected:
             previewOrganizeInManager();
         } else if (id == "undo") {
             runUndoFromCommand();
+        } else if (id == "recycle_bin") {
+            deskbox::shellOpenRecycleBin();
         } else if (id == "manage") {
             openManager("boxes");
         }
@@ -523,6 +571,8 @@ protected:
             addCmd("undo", zh("撤销上次自动整理", "Undo Last Auto-Organize"),
                 zh("还原上次移动的 ", "Restore ") + std::to_string(undos.back().moves.size()) + zh(" 个文件", " moved files"), kIconUndo, false);
         }
+        addCmd("recycle_bin", zh("打开回收站", "Open Recycle Bin"),
+            zh("隐藏原生桌面图标后也能一键直达回收站", "Open Windows Recycle Bin directly"), kIconTrash, false);
         addCmd("manage", zh("管理桌面盒子与规则…", "Manage Desktop Boxes & Rules…"),
             zh("新建文件夹/智能/随手记盒子、编辑归类规则与布局备份", "Create Folder/Smart/Note boxes, rules, and layout backups"), kIconMain);
 
@@ -611,6 +661,10 @@ protected:
             const std::string msg = runUndoFromCommand();
             return {effect::notify(msg), effect::hide()};
         }
+        if (id == "recycle_bin") {
+            deskbox::shellOpenRecycleBin();
+            return {effect::hide()};
+        }
         if (id == "manage" || id == "none") {
             openManager("boxes");
             return {effect::hide()};
@@ -647,6 +701,12 @@ protected:
             if (type == "click" || type == "shortcut") {
                 if (id == "save_note")
                     saveNoteFromUi(values["note_content"].toString());
+            }
+            return;
+        }
+        if (winId == "rename") {
+            if ((type == "click" && id == "confirm_rename") || (type == "submit" && id == "rename_value")) {
+                applyRenameFromUi(values["rename_value"].toString());
             }
             return;
         }
@@ -1009,6 +1069,7 @@ private:
             m_hostSettings.snapToGrid = !s["snapToGrid"].isBool() || s["snapToGrid"].toBool();
             m_hostSettings.showExtensions = s["showExtensions"].toBool(false);
             m_hostSettings.defaultListView = s["viewMode"].toString() == "list";
+            m_hostSettings.doubleClickHide = s["doubleClickHide"].toBool(false);
             m_hostSettings.boxOpacityPct = intSetting(s, "boxOpacity", 88, 40, 100);
             m_smartRefreshSec = intSetting(s, "smartRefreshSec", 30, 10, 300);
             m_peekKey = winshun::trim(s["peekHotkey"].toString());
@@ -1286,6 +1347,78 @@ private:
             if (m_host)
                 m_host->setNoteContent(tabId, winshun::wide(content));
             updateUi(Json::Object {{"id", "note"}, {"notice", Json::Object {{"text", zh("已保存", "Saved")}, {"tone", "ok"}, {"durationMs", 1500}}}});
+        }
+    }
+
+    void openRenameWindow(const std::string& kind, const std::string& targetPath,
+        const std::string& boxId, const std::string& tabId, const std::string& initial)
+    {
+        if (!hasHostUi()) {
+            notifyUser(zh("当前 Win顺 版本不支持插件原生重命名窗口", "This WinShun version does not support host rename dialogs"));
+            return;
+        }
+        deskbox::ManagerState uiCopy;
+        {
+            const std::lock_guard lock(m_mutex);
+            m_ui.renameKind = kind;
+            m_ui.renameTargetPath = targetPath;
+            m_ui.renameBoxId = boxId;
+            m_ui.renameTabId = tabId;
+            m_ui.renameInitial = initial;
+            uiCopy = m_ui;
+        }
+        openUi(deskbox::buildRenameWindow(uiCopy, deskbox::langOf(locale())));
+    }
+
+    void applyRenameFromUi(const std::string& rawValue)
+    {
+        const std::string newName = winshun::trim(rawValue);
+        if (newName.empty()) {
+            updateUi(Json::Object {{"id", "rename"}, {"notice", Json::Object {{"text", zh("名称不能为空", "Name cannot be empty")}, {"tone", "warn"}, {"durationMs", 2500}}}});
+            return;
+        }
+        std::string kind, targetPath, boxId, tabId;
+        {
+            const std::lock_guard lock(m_mutex);
+            kind = m_ui.renameKind;
+            targetPath = m_ui.renameTargetPath;
+            boxId = m_ui.renameBoxId;
+            tabId = m_ui.renameTabId;
+        }
+        if (kind == "tab") {
+            bool changed = false;
+            {
+                const std::lock_guard lock(m_mutex);
+                for (deskbox::Box& b : m_layout.boxes) {
+                    if (b.id != boxId) continue;
+                    for (deskbox::Tab& t : b.tabs) {
+                        if (t.id == tabId) {
+                            t.title = newName;
+                            changed = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (changed) {
+                saveState();
+                syncHostLayout();
+            }
+            closeUi("rename");
+            return;
+        }
+
+        std::wstring err;
+        if (deskbox::renameFileOrFolder(winshun::wide(targetPath), winshun::wide(newName), &err)) {
+            if (m_host)
+                m_host->refreshAllFolders();
+            closeUi("rename");
+        } else {
+            updateUi(Json::Object {{"id", "rename"}, {"notice", Json::Object {
+                {"text", err.empty() ? zh("重命名失败", "Rename failed") : winshun::utf8(err)},
+                {"tone", "error"},
+                {"durationMs", 3500},
+            }}});
         }
     }
 

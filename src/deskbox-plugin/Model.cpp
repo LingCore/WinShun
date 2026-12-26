@@ -588,6 +588,59 @@ bool mergeTabIntoBox(LayoutState& state, const std::string& sourceBoxId, const s
     return true;
 }
 
+std::optional<std::string> splitTabToNewBox(LayoutState& state, const std::string& sourceBoxId, const std::string& tabId, int x, int y)
+{
+    auto srcIt = std::ranges::find(state.boxes, sourceBoxId, &Box::id);
+    if (srcIt == state.boxes.end() || srcIt->tabs.size() < 2)
+        return std::nullopt;
+    auto tabIt = std::ranges::find(srcIt->tabs, tabId, &Tab::id);
+    if (tabIt == srcIt->tabs.end())
+        return std::nullopt;
+
+    Box created;
+    created.id = makeId("b");
+    created.x = x;
+    created.y = y;
+    created.width = srcIt->width;
+    created.height = srcIt->height;
+    created.accentHex = srcIt->accentHex;
+    created.tabs.push_back(std::move(*tabIt));
+
+    srcIt->tabs.erase(tabIt);
+    if (srcIt->activeTab >= static_cast<int>(srcIt->tabs.size()))
+        srcIt->activeTab = static_cast<int>(srcIt->tabs.size()) - 1;
+
+    const std::string newId = created.id;
+    state.boxes.push_back(std::move(created));
+    return newId;
+}
+
+std::string nearestDockEdge(const RectI& rect, const RectI& workArea)
+{
+    const int dTop = std::abs(rect.top - workArea.top);
+    const int dLeft = std::abs(rect.left - workArea.left);
+    const int dRight = std::abs(workArea.right - rect.right);
+    if (dTop <= dLeft && dTop <= dRight)
+        return "top";
+    return dRight <= dLeft ? "right" : "left";
+}
+
+RectI edgeCapsuleRect(const RectI& expandedRect, const RectI& workArea, const std::string& dockEdge)
+{
+    constexpr int kCapsuleThick = 24;
+    constexpr int kCapsuleLong = 136;
+    if (dockEdge == "top") {
+        const int w = std::clamp(expandedRect.width(), 120, 220);
+        const int x = std::clamp(expandedRect.left + (expandedRect.width() - w) / 2, workArea.left + 8, std::max(workArea.left + 8, workArea.right - 8 - w));
+        return RectI {x, workArea.top, x + w, workArea.top + kCapsuleThick};
+    }
+    const int h = std::clamp(kCapsuleLong, 96, std::max(96, workArea.height() - 32));
+    const int y = std::clamp(expandedRect.top + (expandedRect.height() - h) / 2, workArea.top + 8, std::max(workArea.top + 8, workArea.bottom - 8 - h));
+    if (dockEdge == "left")
+        return RectI {workArea.left, y, workArea.left + kCapsuleThick, y + h};
+    return RectI {workArea.right - kCapsuleThick, y, workArea.right, y + h};
+}
+
 Json toJson(const Tab& t)
 {
     Json::Object o {
@@ -640,6 +693,7 @@ Json toJson(const Box& b)
         {"width", b.width},
         {"height", b.height},
         {"collapsed", b.collapsed},
+        {"edgeDock", b.edgeDock},
         {"privacy", b.privacy},
         {"locked", b.locked},
         {"activeTab", b.activeTab},
@@ -647,6 +701,8 @@ Json toJson(const Box& b)
     };
     if (!b.accentHex.empty())
         o["accentHex"] = b.accentHex;
+    if (!b.dockEdge.empty())
+        o["dockEdge"] = b.dockEdge;
     return Json(std::move(o));
 }
 
@@ -660,6 +716,8 @@ Box boxFromJson(const Json& j)
     b.width = std::max(kMinBoxWidth, static_cast<int>(j["width"].toInt(340)));
     b.height = std::max(kMinBoxHeight, static_cast<int>(j["height"].toInt(280)));
     b.collapsed = j["collapsed"].toBool(false);
+    b.edgeDock = j["edgeDock"].toBool(false);
+    b.dockEdge = j["dockEdge"].toString();
     b.privacy = j["privacy"].toBool(false);
     b.locked = j["locked"].toBool(false);
     b.accentHex = j["accentHex"].toString();

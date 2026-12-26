@@ -25,6 +25,12 @@ struct ManagerState {
     std::string editingNoteTabId;
     std::string editingNoteTitle;
     std::string editingNoteText;
+
+    std::string renameKind; // "file" | "tab"
+    std::string renameTargetPath;
+    std::string renameBoxId;
+    std::string renameTabId;
+    std::string renameInitial;
 };
 
 // Builds the Win顺 `ui_open` / `ui_update` JSON spec for the Manager window.
@@ -33,5 +39,8 @@ winshun::Json buildManagerWindow(const LayoutState& layout, const ManagerState& 
 
 // Builds the Win顺 `ui_open` JSON spec for editing a Quick Note tab.
 winshun::Json buildNoteEditorWindow(const ManagerState& ui, Lang lang);
+
+// Builds the Win顺 `ui_open` JSON spec for renaming a file/folder or a tab.
+winshun::Json buildRenameWindow(const ManagerState& ui, Lang lang);
 
 } // namespace deskbox

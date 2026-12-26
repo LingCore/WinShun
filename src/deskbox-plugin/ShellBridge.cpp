@@ -197,6 +197,79 @@ std::vector<FileEntry> enumerateFolder(const std::wstring& folderPath, bool* exi
     return out;
 }
 
+bool shellOpenRecycleBin()
+{
+    SHELLEXECUTEINFOW sei {};
+    sei.cbSize = sizeof(sei);
+    sei.lpVerb = L"open";
+    sei.lpFile = L"explorer.exe";
+    sei.lpParameters = L"shell:RecycleBinFolder";
+    sei.nShow = SW_SHOWNORMAL;
+    return ::ShellExecuteExW(&sei) != FALSE;
+}
+
+std::optional<std::wstring> createUniqueSubfolder(const std::wstring& parentDir, bool chinese)
+{
+    if (parentDir.empty())
+        return std::nullopt;
+    const std::filesystem::path base(parentDir);
+    const std::wstring baseName = chinese ? L"\u65b0\u5efa\u6587\u4ef6\u5939" : L"New folder";
+    std::error_code ec;
+    for (int i = 1; i < 1000; ++i) {
+        const std::wstring name = i == 1 ? baseName : (baseName + L" (" + std::to_wstring(i) + L")");
+        const std::filesystem::path target = base / name;
+        if (!std::filesystem::exists(target, ec) && std::filesystem::create_directory(target, ec))
+            return target.wstring();
+    }
+    return std::nullopt;
+}
+
+std::optional<std::wstring> createUniqueTextFile(const std::wstring& parentDir, bool chinese)
+{
+    if (parentDir.empty())
+        return std::nullopt;
+    const std::filesystem::path base(parentDir);
+    const std::wstring baseStem = chinese ? L"\u65b0\u5efa\u6587\u672c\u6587\u6863" : L"New Text Document";
+    std::error_code ec;
+    for (int i = 1; i < 1000; ++i) {
+        const std::wstring name = i == 1 ? (baseStem + L".txt") : (baseStem + L" (" + std::to_wstring(i) + L").txt");
+        const std::filesystem::path target = base / name;
+        if (std::filesystem::exists(target, ec))
+            continue;
+        HANDLE h = ::CreateFileW(target.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (h != INVALID_HANDLE_VALUE) {
+            ::CloseHandle(h);
+            return target.wstring();
+        }
+    }
+    return std::nullopt;
+}
+
+bool renameFileOrFolder(const std::wstring& fullPath, const std::wstring& newLeafName, std::wstring* errorOut)
+{
+    if (fullPath.empty() || newLeafName.empty())
+        return false;
+    if (newLeafName == L"." || newLeafName == L".." || newLeafName.find_first_of(L"\\/:*?\"<>|") != std::wstring::npos) {
+        if (errorOut) *errorOut = L"invalid filename characters";
+        return false;
+    }
+    const std::filesystem::path src(fullPath);
+    const std::filesystem::path dst = src.parent_path() / newLeafName;
+    if (src == dst)
+        return true;
+    std::error_code ec;
+    // Allow case-only rename on Windows; refuse overwriting a different existing file.
+    const bool sameCaseInsensitive = ::CompareStringOrdinal(src.c_str(), -1, dst.c_str(), -1, TRUE) == CSTR_EQUAL;
+    if (!sameCaseInsensitive && std::filesystem::exists(dst, ec)) {
+        if (errorOut) *errorOut = L"target already exists";
+        return false;
+    }
+    if (::MoveFileExW(src.c_str(), dst.c_str(), 0))
+        return true;
+    if (errorOut) *errorOut = L"MoveFileExW failed (" + std::to_wstring(::GetLastError()) + L")";
+    return false;
+}
+
 bool shellOpenPath(const std::wstring& path)
 {
     if (path.empty())
@@ -635,7 +708,7 @@ DWORD BoxDropTarget::chooseEffect(DWORD grfKeyState, DWORD allowed, bool* copyOu
     return (allowed & DROPEFFECT_COPY) != 0 ? DROPEFFECT_COPY : DROPEFFECT_NONE;
 }
 
-HRESULT STDMETHODCALLTYPE BoxDropTarget::DragEnter(IDataObject* pDataObj, DWORD grfKeyState, POINTL, DWORD* pdwEffect)
+HRESULT STDMETHODCALLTYPE BoxDropTarget::DragEnter(IDataObject* pDataObj, DWORD grfKeyState, POINTL pt, DWORD* pdwEffect)
 {
     m_accepting = (!m_cb.canAccept || m_cb.canAccept()) && hasFiles(pDataObj);
     if (!m_accepting) {
@@ -645,11 +718,11 @@ HRESULT STDMETHODCALLTYPE BoxDropTarget::DragEnter(IDataObject* pDataObj, DWORD 
     bool copy = false;
     *pdwEffect = chooseEffect(grfKeyState, *pdwEffect, &copy);
     if (m_cb.onDragFeedback)
-        m_cb.onDragFeedback(*pdwEffect != DROPEFFECT_NONE, copy);
+        m_cb.onDragFeedback(*pdwEffect != DROPEFFECT_NONE, copy, POINT {pt.x, pt.y});
     return S_OK;
 }
 
-HRESULT STDMETHODCALLTYPE BoxDropTarget::DragOver(DWORD grfKeyState, POINTL, DWORD* pdwEffect)
+HRESULT STDMETHODCALLTYPE BoxDropTarget::DragOver(DWORD grfKeyState, POINTL pt, DWORD* pdwEffect)
 {
     if (!m_accepting) {
         *pdwEffect = DROPEFFECT_NONE;
@@ -658,7 +731,7 @@ HRESULT STDMETHODCALLTYPE BoxDropTarget::DragOver(DWORD grfKeyState, POINTL, DWO
     bool copy = false;
     *pdwEffect = chooseEffect(grfKeyState, *pdwEffect, &copy);
     if (m_cb.onDragFeedback)
-        m_cb.onDragFeedback(*pdwEffect != DROPEFFECT_NONE, copy);
+        m_cb.onDragFeedback(*pdwEffect != DROPEFFECT_NONE, copy, POINT {pt.x, pt.y});
     return S_OK;
 }
 
@@ -666,16 +739,16 @@ HRESULT STDMETHODCALLTYPE BoxDropTarget::DragLeave()
 {
     m_accepting = false;
     if (m_cb.onDragFeedback)
-        m_cb.onDragFeedback(false, false);
+        m_cb.onDragFeedback(false, false, POINT {0, 0});
     return S_OK;
 }
 
-HRESULT STDMETHODCALLTYPE BoxDropTarget::Drop(IDataObject* pDataObj, DWORD grfKeyState, POINTL, DWORD* pdwEffect)
+HRESULT STDMETHODCALLTYPE BoxDropTarget::Drop(IDataObject* pDataObj, DWORD grfKeyState, POINTL pt, DWORD* pdwEffect)
 {
     const bool ok = m_accepting;
     m_accepting = false;
     if (m_cb.onDragFeedback)
-        m_cb.onDragFeedback(false, false);
+        m_cb.onDragFeedback(false, false, POINT {pt.x, pt.y});
     if (!ok) {
         *pdwEffect = DROPEFFECT_NONE;
         return S_OK;

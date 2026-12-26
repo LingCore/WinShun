@@ -38,6 +38,15 @@ struct IconBitmap {
 // Enumerates visible top-level files and folders in `folderPath`.
 std::vector<FileEntry> enumerateFolder(const std::wstring& folderPath, bool* exists = nullptr);
 
+// Opens Windows Recycle Bin in File Explorer.
+bool shellOpenRecycleBin();
+// Creates a new uniquely-named folder ("新建文件夹" / "New folder") inside `parentDir`.
+std::optional<std::wstring> createUniqueSubfolder(const std::wstring& parentDir, bool chinese);
+// Creates a new uniquely-named empty text file inside `parentDir`.
+std::optional<std::wstring> createUniqueTextFile(const std::wstring& parentDir, bool chinese);
+// Safely renames `fullPath` to `newLeafName` in the same folder (refuses invalid chars or overwrite).
+bool renameFileOrFolder(const std::wstring& fullPath, const std::wstring& newLeafName, std::wstring* errorOut = nullptr);
+
 // Opens a file/folder with default Windows handler (unelevated user rights).
 bool shellOpenPath(const std::wstring& path);
 // Opens Explorer and selects `path`.
@@ -113,7 +122,7 @@ class BoxDropTarget final : public IDropTarget {
 public:
     struct Callbacks {
         std::function<bool()> canAccept;
-        std::function<void(bool active, bool copyMode)> onDragFeedback;
+        std::function<void(bool active, bool copyMode, POINT screenPt)> onDragFeedback;
         std::function<void(const std::vector<std::wstring>& files, bool copyMode)> onDropFiles;
     };
 

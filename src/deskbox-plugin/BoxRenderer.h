@@ -76,6 +76,8 @@ struct RenderState {
     bool globalPrivacy = false;
     bool peekActive = false;
     bool snapActive = false;
+    bool capsuleMode = false; // tucked against screen edge as a slim hover-expand pill
+    bool tabDropTarget = false; // another box's tab is being dragged onto this box
     bool dropActive = false;
     bool dropCopyMode = false;
     bool showExtensions = false;

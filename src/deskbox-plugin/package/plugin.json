@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "winshun.deskbox",
   "name": {"zh": "桌面盒子", "zh_TW": "桌面盒子", "en": "Desktop Boxes"},
-  "version": "1.0.3",
+  "version": "1.1.0",
   "description": {
     "zh": "轻量贴壁纸桌面收纳盒：真实文件夹映射、直连 Win顺 索引的智能盒子、一键速览置顶、隐私遮蔽与可撤销自动归类，不注入资源管理器",
     "zh_TW": "輕量貼桌布桌面收納盒：真實資料夾映射、直連 Win順 索引的智慧盒子、一鍵速覽置頂、隱私遮蔽與可復原自動歸類，不注入檔案總管",
@@ -85,6 +85,13 @@
       "max": 100,
       "step": 5,
       "unit": "%"
+    },
+    {
+      "key": "doubleClickHide",
+      "type": "bool",
+      "title": {"zh": "双击桌面空白处隐藏 / 显示全部桌面内容", "zh_TW": "雙擊桌面空白處隱藏 / 顯示全部桌面內容", "en": "Double-click blank desktop to hide / show all"},
+      "hint": {"zh": "像酷呆/Fences 一样双击桌面空白处快速清屏；若同时开启 Win顺 的「双击桌面弹出文件夹菜单」，请先在 Win顺 设置里改为中键或关闭，避免冲突", "zh_TW": "像酷呆/Fences 一樣雙擊桌面空白處快速清屏；若同時開啟 Win順 的「雙擊桌面彈出資料夾選單」，請先改為中鍵或關閉", "en": "Double-click empty desktop space to toggle all boxes and desktop icons; if WinShun's desktop folder menu is also set to double-click, switch it to middle-click to avoid overlap"},
+      "default": false
     },
     {
       "key": "snapToGrid",

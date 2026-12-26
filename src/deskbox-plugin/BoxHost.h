@@ -27,6 +27,7 @@ struct HostSettings {
     bool snapToGrid = true;
     bool showExtensions = false;
     bool defaultListView = false;
+    bool doubleClickHide = false;
     int boxOpacityPct = 88;
 };
 
@@ -39,6 +40,9 @@ struct HostCallbacks {
     std::function<void()> onAutoCategorizeDesktop;
     std::function<void()> onUndoOrganize;
     std::function<void(bool hide)> onToggleDesktopIcons;
+    std::function<void(bool enabled)> onToggleDoubleClickHide;
+    std::function<void(const std::string& fullPathUtf8, const std::string& currentLeafUtf8)> onRequestRenameFile;
+    std::function<void(const std::string& boxId, const std::string& tabId, const std::string& currentTitle)> onRequestRenameTab;
     std::function<bool()> hasUndoHistory;
     std::function<void(const std::string& boxId, const std::string& tabId)> onRequestSmartRefresh;
     std::function<void(const std::string& text)> onNotify;
@@ -81,6 +85,12 @@ private:
     void paintBox(BoxWindow& bw);
     void applyZOrderAll(bool activateFirst, const std::string& focusBoxId = {});
     void saveAndNotifyLayout();
+    void updateDesktopHook();
+    void handleDesktopBlankDoubleClick();
+    void startFadeIn(BoxWindow& bw);
+    void setEdgeCapsuleState(BoxWindow& bw, bool capsule);
+    BoxWindow* findBoxWindowAtScreen(POINT pt, const std::string& excludeId = {});
+    void clearTabDropHighlights();
 
     std::wstring resolveTabFolder(const BoxWindow& bw, const Tab& tab) const;
     std::filesystem::path noteFileForTab(const Tab& tab) const;
@@ -88,9 +98,11 @@ private:
 
     static LRESULT CALLBACK hostWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     static LRESULT CALLBACK boxWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+    static LRESULT CALLBACK desktopMouseProc(int nCode, WPARAM wp, LPARAM lp);
     LRESULT handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp);
 
     void showBoxHeaderMenu(BoxWindow& bw, POINT screenPt);
+    void showTabContextMenu(BoxWindow& bw, int tabIndex, POINT screenPt);
     void showItemContextMenu(BoxWindow& bw, const FileEntry& entry, POINT screenPt);
 
     std::filesystem::path m_dataDir;
@@ -113,6 +125,9 @@ private:
     DWORD m_uiThreadId = 0;
     HWND m_hostHwnd = nullptr;
     UINT m_taskbarMsg = 0;
+    HHOOK m_mouseHook = nullptr;
+    bool m_hidIconsForDesktopDblClick = false;
+    bool m_menuOpen = false;
 
     std::unique_ptr<BoxRenderer> m_renderer;
     std::unique_ptr<IconCache> m_iconCache;

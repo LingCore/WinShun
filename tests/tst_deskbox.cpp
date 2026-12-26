@@ -125,7 +125,8 @@ private slots:
         QCOMPARE(m.commands[0].id, u"desk"_s);
         QVERIFY(m.commands[0].keywords.contains(u"盒子"_s));
         QVERIFY(m.commands[0].keywords.contains(u"desk"_s));
-        QVERIFY(m.settings.size() >= 6);
+        QVERIFY(m.settings.size() >= 7);
+        QVERIFY(std::ranges::any_of(m.settings, [](const auto& s) { return s.key == u"doubleClickHide"_s; }));
     }
 
     void layoutPersistenceAndChinesePath()
@@ -142,6 +143,8 @@ private slots:
         QCOMPARE(state.boxes[1].tabs.size(), 3u); // Docs / Images / Others
         state.privacyMode = true;
         state.boxes[0].accentHex = "#A8402C";
+        state.boxes[0].edgeDock = true;
+        state.boxes[0].dockEdge = "right";
         state.boxes[1].collapsed = true;
 
         std::string err;
@@ -165,6 +168,17 @@ private slots:
         QVERIFY(mergeTabIntoBox(state, state.boxes[0].id, tabId, state.boxes[1].id));
         QCOMPARE(state.boxes.size(), 3u);
         QCOMPARE(state.boxes[0].tabs.size(), 4u);
+
+        // Split that tab back out into its own independent box.
+        const auto splitId = splitTabToNewBox(state, state.boxes[0].id, tabId, 120, 140);
+        QVERIFY(splitId.has_value());
+        QCOMPARE(state.boxes.size(), 4u);
+        QCOMPARE(state.boxes[0].tabs.size(), 3u);
+        QCOMPARE(state.boxes.back().id, *splitId);
+        QCOMPARE(state.boxes.back().tabs.size(), 1u);
+        QCOMPARE(state.boxes.back().tabs[0].id, tabId);
+        // Single-tab box refuses to split further.
+        QVERIFY(!splitTabToNewBox(state, *splitId, tabId, 200, 200).has_value());
     }
 
     void geometrySnapAndClamp()
@@ -213,6 +227,21 @@ private slots:
         QVERIFY(!matchesCategoryFilter("folders", false, L"txt"));
         QVERIFY(matchesCategoryFilter("others", false, L"zip"));
         QVERIFY(!matchesCategoryFilter("others", false, L"lnk"));
+
+        // Edge auto-dock nearest edge & capsule geometry.
+        QCOMPARE(nearestDockEdge(RectI {1580, 300, 1920, 560}, work), std::string("right"));
+        QCOMPARE(nearestDockEdge(RectI {10, 300, 350, 560}, work), std::string("left"));
+        QCOMPARE(nearestDockEdge(RectI {700, 12, 1040, 272}, work), std::string("top"));
+
+        const RectI rightCap = edgeCapsuleRect(RectI {1580, 300, 1920, 560}, work, "right");
+        QCOMPARE(rightCap.right, work.right);
+        QVERIFY(rightCap.width() >= 20 && rightCap.width() <= 40);
+        QVERIFY(rightCap.height() >= 100);
+
+        const RectI topCap = edgeCapsuleRect(RectI {700, 0, 1040, 260}, work, "top");
+        QCOMPARE(topCap.top, work.top);
+        QVERIFY(topCap.height() >= 20 && topCap.height() <= 40);
+        QVERIFY(topCap.width() >= 100);
     }
 
     void matcherPinyinAndNaturalSort()
@@ -325,6 +354,41 @@ private slots:
         QVERIFY(loadUndoHistory(dataDir).empty());
     }
 
+    void shellFileCreationAndRename()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const std::filesystem::path dir = std::filesystem::path(temp.path().toStdWString()) / L"测试目录";
+        std::filesystem::create_directories(dir);
+
+        // Create unique subfolders (auto-numbered on second call).
+        const auto f1 = createUniqueSubfolder(dir.wstring(), true);
+        const auto f2 = createUniqueSubfolder(dir.wstring(), true);
+        QVERIFY(f1.has_value() && f2.has_value());
+        QVERIFY(*f1 != *f2);
+        QVERIFY(std::filesystem::is_directory(std::filesystem::path(*f1)));
+        QVERIFY(std::filesystem::is_directory(std::filesystem::path(*f2)));
+
+        // Create unique text files.
+        const auto t1 = createUniqueTextFile(dir.wstring(), false);
+        const auto t2 = createUniqueTextFile(dir.wstring(), false);
+        QVERIFY(t1.has_value() && t2.has_value());
+        QVERIFY(*t1 != *t2);
+        QVERIFY(std::filesystem::is_regular_file(std::filesystem::path(*t1)));
+
+        // Valid rename works.
+        std::wstring err;
+        QVERIFY2(renameFileOrFolder(*t1, L"工作笔记.txt", &err), qPrintable(QString::fromStdWString(err)));
+        QVERIFY(std::filesystem::exists(dir / L"工作笔记.txt"));
+        QVERIFY(!std::filesystem::exists(std::filesystem::path(*t1)));
+
+        // Invalid characters & collision are safely refused without clobbering existing files.
+        QVERIFY(!renameFileOrFolder(*t2, L"bad:name?.txt", &err));
+        QVERIFY(!err.empty());
+        QVERIFY(!renameFileOrFolder(*t2, L"工作笔记.txt", &err));
+        QVERIFY(std::filesystem::exists(std::filesystem::path(*t2)));
+    }
+
     void lookAndRendererHitTest()
     {
         const winshun::Json appearance = winshun::Json::Object {
@@ -388,6 +452,21 @@ private slots:
         // Verify pixels were actually painted (non-zero alpha in card body).
         const auto* px = static_cast<const std::uint8_t*>(surface.bits);
         QVERIFY(px[(200 * surface.width + 200) * 4 + 3] > 150);
+
+        // Verify edge capsule & tabDropTarget render cleanly without crash.
+        st.capsuleMode = true;
+        st.box.edgeDock = true;
+        st.box.dockEdge = "right";
+        Surface capSurf;
+        QVERIFY(capSurf.ensure(42, 240));
+        hits.clear();
+        QVERIFY(renderer.render(capSurf, look, 144, st, hits));
+        const auto* cpx = static_cast<const std::uint8_t*>(capSurf.bits);
+        QVERIFY(cpx[(120 * capSurf.width + 21) * 4 + 3] > 150);
+
+        st.capsuleMode = false;
+        st.tabDropTarget = true;
+        QVERIFY(renderer.render(surface, look, 144, st, hits));
     }
 
     void managerUiJsonContract()
@@ -404,6 +483,12 @@ private slots:
         const auto noteWin = buildNoteEditorWindow(ui, Lang::En);
         QCOMPARE(noteWin["id"].toString(), std::string("note"));
         QCOMPARE(noteWin["values"]["note_content"].toString(), std::string("# Hello"));
+
+        ui.renameKind = "file";
+        ui.renameInitial = "report.pdf";
+        const auto renWin = buildRenameWindow(ui, Lang::Zh);
+        QCOMPARE(renWin["id"].toString(), std::string("rename"));
+        QCOMPARE(renWin["values"]["rename_value"].toString(), std::string("report.pdf"));
     }
 
     void processPipeLifecycleAndPreview()
@@ -430,12 +515,17 @@ private slots:
                 u"note-light-zh.png"_s,
                 u"menu-brand-dark-150.png"_s,
                 u"menu-fluent-light-150.png"_s,
+                u"edge-capsule-right-150.png"_s,
+                u"edge-capsule-top-150.png"_s,
+                u"tab-drop-target-150.png"_s,
             };
             for (const QString& name : expected) {
                 const QString full = previewDir + u'/' + name;
                 QVERIFY2(QFileInfo::exists(full), qPrintable(u"missing preview: "_s + name));
                 QImage img(full);
-                QVERIFY2(!img.isNull() && img.width() >= 220 && img.height() >= 38, qPrintable(u"bad PNG: "_s + name));
+                const bool isCapsule = name.startsWith(u"edge-capsule-"_s);
+                QVERIFY2(!img.isNull() && (isCapsule ? (img.width() >= 36 && img.height() >= 36) : (img.width() >= 220 && img.height() >= 38)),
+                    qPrintable(u"bad PNG: "_s + name));
             }
         }
 

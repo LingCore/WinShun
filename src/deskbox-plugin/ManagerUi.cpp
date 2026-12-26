@@ -53,6 +53,8 @@ std::string boxSummary(const Box& b, Lang lang)
         else
             parts += zh ? "随手记" : "Quick Note";
     }
+    if (b.edgeDock)
+        parts += zh ? " · 贴边胶囊" : " · Edge capsule";
     if (b.privacy)
         parts += zh ? " · 隐私" : " · Private";
     if (b.collapsed)
@@ -428,6 +430,39 @@ Json buildNoteEditorWindow(const ManagerState& ui, Lang lang)
             {"actions", Json::Array {
                 Json(Json::Object {{"type", "button"}, {"text", zh ? "关闭" : "Close"}, {"close", true}}),
                 makeBtn("save_note", zh ? "保存" : "Save", "ph:check", "primary"),
+            }},
+        }},
+    });
+}
+
+Json buildRenameWindow(const ManagerState& ui, Lang lang)
+{
+    const bool zh = lang != Lang::En;
+    const bool isTab = ui.renameKind == "tab";
+    return Json(Json::Object {
+        {"id", "rename"},
+        {"title", isTab ? (zh ? "重命名标签页" : "Rename Tab") : (zh ? "重命名文件 / 文件夹" : "Rename File / Folder")},
+        {"icon", "ph:pencil-simple"},
+        {"width", 420},
+        {"height", 190},
+        {"minWidth", 340},
+        {"minHeight", 175},
+        {"scrollable", false},
+        {"body", Json::Array {
+            Json(Json::Object {
+                {"type", "input"},
+                {"id", "rename_value"},
+                {"label", isTab ? (zh ? "标签页名称" : "Tab title") : (zh ? "新名称（不能包含 \\ / : * ? \" < > |）" : "New name (cannot contain \\ / : * ? \" < > |)")},
+                {"placeholder", ui.renameInitial},
+            }),
+        }},
+        {"values", Json::Object {{"rename_value", ui.renameInitial}}},
+        {"focus", "rename_value"},
+        {"footer", Json::Object {
+            {"text", zh ? "按 Enter 确认，Esc 取消" : "Enter to confirm, Esc to cancel"},
+            {"actions", Json::Array {
+                Json(Json::Object {{"type", "button"}, {"text", zh ? "取消" : "Cancel"}, {"close", true}}),
+                makeBtn("confirm_rename", zh ? "确定" : "Rename", "ph:check", "primary"),
             }},
         }},
     });

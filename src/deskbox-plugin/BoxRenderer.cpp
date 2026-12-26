@@ -413,6 +413,53 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
     const std::uint32_t customAccent = argbOf(state.box.accentHex);
     const std::uint32_t activeAccent = customAccent != 0 ? customAccent : look.accent;
 
+    // Slim screen-edge capsule mode (tucked against top / left / right edge; expands on hover).
+    if (state.capsuleMode) {
+        const bool horizontal = W >= H;
+        const float capRad = look.rounded ? std::min(W, H) * 0.42f : 0.f;
+        const D2D1_RECT_F capR = D2D1::RectF(0.f, 0.f, W, H);
+        fillRound(m_target, capR, capRad, toD2D(look.background, 0.90f));
+        strokeRound(m_target, capR, capRad, borderW, toD2D(activeAccent, 0.72f));
+
+        // Accent handle bar inside capsule.
+        if (horizontal) {
+            const float barW = std::min(36.f * scale, W * 0.28f);
+            const float barH = 3.f * scale;
+            const D2D1_RECT_F barR = D2D1::RectF((W - barW) * 0.5f, H - barH - 3.f * scale, (W + barW) * 0.5f, H - 3.f * scale);
+            fillRound(m_target, barR, barH * 0.5f, toD2D(activeAccent, 0.92f));
+            const Tab* t = state.box.currentTab();
+            const std::wstring title = t ? winshun::wide(t->title) : std::wstring(trW(look.lang, L"\u76d2\u5b50", L"Box"));
+            if (auto* fmt = textFormat(look.fontFamily, DWRITE_FONT_WEIGHT_SEMI_BOLD, 11.f * scale, look.lang, DWRITE_TEXT_ALIGNMENT_CENTER)) {
+                ComPtr<ID2D1SolidColorBrush> tb;
+                if (SUCCEEDED(m_target->CreateSolidColorBrush(toD2D(look.text), &tb)))
+                    m_target->DrawTextW(title.c_str(), static_cast<UINT32>(title.size()), fmt,
+                        D2D1::RectF(8.f * scale, 1.f * scale, W - 8.f * scale, H - 6.f * scale), tb.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            }
+        } else {
+            // Vertical capsule tucked on left/right screen edge: accent bar + crisp vertical dot handle.
+            const bool onRight = state.box.dockEdge != "left";
+            const float barW = 3.5f * scale;
+            const float barH = std::min(44.f * scale, H * 0.38f);
+            const float barX = onRight ? 4.f * scale : (W - 4.f * scale - barW);
+            const float barY = (H - barH) * 0.5f;
+            fillRound(m_target, D2D1::RectF(barX, barY, barX + barW, barY + barH), barW * 0.5f, toD2D(activeAccent, 0.95f));
+            const float cx = onRight ? (W * 0.62f) : (W * 0.38f);
+            const float r = std::max(1.3f, 1.4f * scale);
+            ComPtr<ID2D1SolidColorBrush> db;
+            if (SUCCEEDED(m_target->CreateSolidColorBrush(toD2D(look.subtext, 0.85f), &db))) {
+                for (int i = -1; i <= 1; ++i)
+                    m_target->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, H * 0.5f + i * 7.f * scale), r, r), db.Get());
+            }
+        }
+
+        const HRESULT endHr = m_target->EndDraw();
+        if (endHr == D2DERR_RECREATE_TARGET) {
+            safeRelease(m_target);
+            return false;
+        }
+        return SUCCEEDED(endHr);
+    }
+
     // Header bar.
     const float headerH = static_cast<float>(pxOf(static_cast<float>(kCollapsedHeight), scale));
     const D2D1_RECT_F headerR = D2D1::RectF(borderW, borderW, W - borderW, std::min(H - borderW, headerH));
@@ -754,8 +801,20 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
         m_target->PopAxisAlignedClip();
     }
 
-    // Drag-drop highlight overlay when dragging files over this Folder box.
-    if (state.dropActive) {
+    // Drag-drop highlight overlay when dragging files OR another box's tab onto this box.
+    if (state.tabDropTarget) {
+        strokeRound(m_target, cardR, radius, 2.f * scale, toD2D(activeAccent));
+        const float pillH = 26.f * scale;
+        const float pillW = std::min(W - 24.f * scale, 180.f * scale);
+        const D2D1_RECT_F pillR = D2D1::RectF((W - pillW) * 0.5f, H - pillH - 12.f * scale, (W + pillW) * 0.5f, H - 12.f * scale);
+        fillRound(m_target, pillR, look.controlRadius * scale, toD2D(look.accentFill, 0.95f));
+        const std::wstring tip = trW(look.lang, L"\u677e\u5f00\u4ee5\u5408\u5e76\u6b64\u6807\u7b7e\u9875", L"Drop to merge tab here");
+        if (auto* fmt = textFormat(look.fontFamily, DWRITE_FONT_WEIGHT_SEMI_BOLD, 11.5f * scale, look.lang, DWRITE_TEXT_ALIGNMENT_CENTER)) {
+            ComPtr<ID2D1SolidColorBrush> ab;
+            if (SUCCEEDED(m_target->CreateSolidColorBrush(toD2D(look.accentText), &ab)))
+                m_target->DrawTextW(tip.c_str(), static_cast<UINT32>(tip.size()), fmt, pillR, ab.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        }
+    } else if (state.dropActive) {
         strokeRound(m_target, cardR, radius, 2.f * scale, toD2D(activeAccent));
         const float pillH = 26.f * scale;
         const float pillW = std::min(W - 24.f * scale, 180.f * scale);
