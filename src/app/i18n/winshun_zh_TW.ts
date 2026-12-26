@@ -8872,6 +8872,14 @@
         <translation>雙擊 Ctrl、Alt 或 Shift 開啟</translation>
     </message>
     <message>
+        <source>三选一，当前仅双击 %1 生效</source>
+        <translation>三選一，目前僅雙擊 %1 生效</translation>
+    </message>
+    <message>
+        <source>三选一，当前已关闭</source>
+        <translation>三選一，目前已關閉</translation>
+    </message>
+    <message>
         <source>双击;连按;呼出;唤出;double ctrl;double alt;double shift</source>
         <translation>雙擊;連按;喚出;喚出;double ctrl;double alt;double shift</translation>
     </message>
@@ -13367,8 +13375,8 @@
         <translation>純淨;極簡;空白;底列;最近;收藏;pure;minimal</translation>
     </message>
     <message>
-        <source>每个双击键只执行一个动作。列表只显示支持此功能的已启用插件；原组合键仍可使用</source>
-        <translation>每個雙擊鍵只執行一個動作。列表只顯示支援此功能的已啟用外掛；原組合鍵仍可使用</translation>
+        <source>双击仅执行这一个动作。列表只显示支持此功能的已启用插件；原组合键仍可使用</source>
+        <translation>雙擊僅執行這一個動作。列表只顯示支援此功能的已啟用外掛；原組合鍵仍可使用</translation>
     </message>
     <message>
         <source>右键 Logo 的行为</source>

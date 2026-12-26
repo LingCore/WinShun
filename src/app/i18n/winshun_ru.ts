@@ -8930,6 +8930,14 @@
         <translation>Дважды нажмите Ctrl, Alt или Shift, чтобы открыть</translation>
     </message>
     <message>
+        <source>三选一，当前仅双击 %1 生效</source>
+        <translation>Один на выбор — активно только двойное %1</translation>
+    </message>
+    <message>
+        <source>三选一，当前已关闭</source>
+        <translation>Один на выбор — сейчас выкл.</translation>
+    </message>
+    <message>
         <source>双击;连按;呼出;唤出;double ctrl;double alt;double shift</source>
         <translation>двойной нажмит;двойное нажатие;вызов;Ctrl;Alt;Shift</translation>
     </message>
@@ -13431,8 +13439,8 @@
         <translation>минималистично;чисто;пусто;нижняя панель;недавние;избранное;чисто</translation>
     </message>
     <message>
-        <source>每个双击键只执行一个动作。列表只显示支持此功能的已启用插件；原组合键仍可使用</source>
-        <translation>Каждый жест выполняет одно действие. В списке показаны только включенные плагины, поддерживающие эту функцию. Их оригинальные горячие клавиши все еще работают.</translation>
+        <source>双击仅执行这一个动作。列表只显示支持此功能的已启用插件；原组合键仍可使用</source>
+        <translation>Двойное нажатие выполняет только это действие. В списке показаны только включённые плагины с поддержкой этой функции; их прежние горячие клавиши сохраняются.</translation>
     </message>
     <message>
         <source>右键 Logo 的行为</source>

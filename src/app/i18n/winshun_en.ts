@@ -8901,6 +8901,14 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Press Ctrl, Alt or Shift twice to open</translation>
     </message>
     <message>
+        <source>三选一，当前仅双击 %1 生效</source>
+        <translation>Pick one — only double-tap %1 is active</translation>
+    </message>
+    <message>
+        <source>三选一，当前已关闭</source>
+        <translation>Pick one — currently off</translation>
+    </message>
+    <message>
         <source>双击;连按;呼出;唤出;double ctrl;double alt;double shift</source>
         <translation>double tap;double press;summon;ctrl;alt;shift</translation>
     </message>
@@ -13399,8 +13407,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>minimal;clean;empty;footer;recent;favorites;pure</translation>
     </message>
     <message>
-        <source>每个双击键只执行一个动作。列表只显示支持此功能的已启用插件；原组合键仍可使用</source>
-        <translation>Each gesture performs one action. Only enabled plugins that support this feature are listed. Their original shortcuts still work.</translation>
+        <source>双击仅执行这一个动作。列表只显示支持此功能的已启用插件；原组合键仍可使用</source>
+        <translation>The double tap performs this one action. Only enabled plugins that support it are listed; their original shortcuts still work.</translation>
     </message>
     <message>
         <source>右键 Logo 的行为</source>

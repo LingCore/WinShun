@@ -3276,7 +3276,10 @@ Window {
                     title: qsTr("双击 Ctrl、Alt 或 Shift 打开")
                     keywords: qsTr("双击;连按;呼出;唤出;double ctrl;double alt;double shift").split(";")
                     unlocks: [doubleTapActionRow, doubleCtrlKeyRow, gamesRow, fullScreenRow, doubleCtrlAppsRow]
-                    tip: window.tapKey === "Shift"
+                    description: window.editor.doubleCtrl
+                                 ? qsTr("三选一，当前仅双击 %1 生效").arg(window.tapKey)
+                                 : qsTr("三选一，当前已关闭")
+                    tip: window.editor.doubleCtrl && window.tapKey === "Shift"
                          ? qsTr("输入法用 Shift 切换中英文时，双击会切换两次并回到原状态。管理员或部分输入法窗口中需要 Win顺 服务支持")
                          : qsTr("管理员或部分输入法窗口中需要 Win顺 服务支持")
 
@@ -3312,7 +3315,7 @@ Window {
                     sub: true
                     shown: window.editor.doubleCtrl
                     title: qsTr("双击后做什么")
-                    tip: qsTr("每个双击键只执行一个动作。列表只显示支持此功能的已启用插件；原组合键仍可使用")
+                    tip: qsTr("双击仅执行这一个动作。列表只显示支持此功能的已启用插件；原组合键仍可使用")
                     keywords: qsTr("剪贴板;截图;插件;双击;动作;clipboard;plugin;double tap").split(";")
 
                     ChoiceBox {
