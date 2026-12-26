@@ -2041,6 +2041,72 @@ bool checkPreviewReveal(QQmlEngine* engine, const QDir& output)
             ::UnregisterClassW(L"ArkeWindow", arkeClass.hInstance);
     }
 
+    // A result preview takes no focus. Moving or stretching it across the
+    // search box must still put it in front (官网 ade02b77).
+    {
+        QWindow launcher;
+        launcher.setFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
+        const QPoint origin = launcher.screen()->availableGeometry().topLeft() + QPoint(12, 12);
+        launcher.setGeometry(QRect(origin, QSize(260, 180)));
+        launcher.show();
+        pump(20);
+        FilePreview preview;
+        WindowFrame frame(false);
+        std::unique_ptr<QObject> root;
+        preview.setLauncherWindow(&launcher);
+        preview.setBuiltInOnly(true);
+        preview.setUserSize({360, 280});
+        preview.setWindowFactory([&]() {
+            QQmlComponent component(engine, u"WinShun"_s, u"PreviewWindow"_s);
+            root.reset(component.createWithInitialProperties({
+                {u"preview"_s, QVariant::fromValue(&preview)}, {u"frame"_s, QVariant::fromValue(&frame)}}));
+            auto* win = qobject_cast<QQuickWindow*>(root.get());
+            if (win) {
+                win->create();
+                frame.setWindow(win);
+                frame.setNoActivate(true);
+                frame.setResizable(true);
+            }
+            return win;
+        });
+        preview.show({.path = fileA, .name = u"合同定稿.txt"_s});
+        timeout.restart();
+        while ((preview.reading() || !preview.window() || isCloaked(preview.window())) && timeout.elapsed() < 2500)
+            pump(10);
+        auto* win = preview.window();
+        check(win && win->isVisible(), u"result preview opens"_s);
+        if (win) {
+            const auto above = [&] {
+                for (HWND w = ::GetWindow(reinterpret_cast<HWND>(launcher.winId()), GW_HWNDPREV); w; w = ::GetWindow(w, GW_HWNDPREV))
+                    if (w == reinterpret_cast<HWND>(win->winId()))
+                        return true;
+                return false;
+            };
+            win->setPosition(origin + QPoint(280, 0));
+            pump(30);
+            check(!above(), u"beside the search box"_s);
+            win->setPosition(origin + QPoint(120, 0));
+            pump(30);
+            check(above(), u"dragged over the search box"_s);
+            auto* summary = visualNamed(win->contentItem(), u"previewSummary"_s);
+            check(summary && summary->property("text").toString().contains(u"UTF-8"_s)
+                    && !summary->property("truncated").toBool(), u"narrow preview shows the encoding in full"_s);
+            check(saveGrab(win, output.filePath(u"result-overlap.png"_s)), u"narrow result preview"_s);
+            win->setPosition(origin + QPoint(280, 0));
+            pump(30);
+            check(!above(), u"back beside the search box"_s);
+            launcher.setPosition(origin + QPoint(380, 0));
+            pump(60);
+            win->setGeometry(QRect(origin, QSize(360, 280)));
+            pump(30);
+            check(!above(), u"before resizing beside the search box"_s);
+            win->resize(420, 280);
+            pump(30);
+            check(above(), u"resized over the search box"_s);
+            preview.close();
+        }
+    }
+
     QFile report(output.filePath(u"preview-reveal.json"_s));
     if (report.open(QIODevice::WriteOnly)) {
         report.write(QJsonDocument(QJsonObject {

@@ -79,9 +79,10 @@ Window {
                 font.weight: Theme.fontStrong
             }
             Text {
+                objectName: "previewSummary"
                 width: parent.width
                 visible: text.length > 0
-                text: window.preview.summary
+                text: window.narrow ? window.preview.narrowSummary : window.preview.summary
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
                 color: Theme.subtext

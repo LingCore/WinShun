@@ -18432,7 +18432,7 @@
     </message>
     <message>
         <source>%1 行</source>
-        <translation>%1 строк</translation>
+        <translation>Строк: %1</translation>
     </message>
     <message>
         <source>类型</source>

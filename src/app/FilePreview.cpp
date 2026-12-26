@@ -429,6 +429,7 @@ struct FilePreview::Loaded {
     QImage image; // Picture; Facts: the thumbnail or icon
     QSize imageSize; // Picture: as decoded
     QString summary;
+    QString textSummary;
     QStringList facts;
     QStringList lines;
     QVector<int> numbers;
@@ -1312,6 +1313,7 @@ void FilePreview::follow(const std::optional<Item>& item)
         m_plainNote.clear();
         m_message = tr("这一行没有可预览的文件");
         m_summary.clear();
+        m_textSummary.clear();
         m_slowTimer.stop();
         setWaiting(false);
         emit contentChanged();
@@ -1370,6 +1372,7 @@ void FilePreview::close()
     m_plain = Formatted;
     m_plainNote.clear();
     m_summary.clear();
+    m_textSummary.clear();
     m_facts.clear();
     m_message.clear();
     m_lines.setStringList({});
@@ -1924,9 +1927,11 @@ void FilePreview::load(const Item& item, bool followed)
                         encoding = head.codePage == 936 ? u"GBK"_s : head.codePage == 950 ? u"Big5"_s : u"ANSI %1"_s.arg(head.codePage);
                         break;
                     }
+                    const QString lines = head.cut ? QCoreApplication::translate("ws::FilePreview", "前 %1 行").arg(count)
+                                                   : QCoreApplication::translate("ws::FilePreview", "%1 行").arg(count);
                     summary.insert(1, encoding);
-                    summary.insert(2, head.cut ? QCoreApplication::translate("ws::FilePreview", "前 %1 行").arg(count)
-                                               : QCoreApplication::translate("ws::FilePreview", "%1 行").arg(count));
+                    summary.insert(2, lines);
+                    loaded->textSummary = encoding + u" · " + lines;
                     done = true;
                 }
             }
@@ -2076,6 +2081,7 @@ void FilePreview::apply(quint64 generation, std::shared_ptr<Loaded> loaded)
     m_plain = loaded->plain;
     m_plainNote = loaded->plainNote;
     m_summary = loaded->summary;
+    m_textSummary = loaded->textSummary;
     m_facts = loaded->facts;
     m_message = loaded->message;
     m_imageSize = loaded->imageSize;
@@ -2144,6 +2150,7 @@ void FilePreview::showReading()
     m_plainNote.clear();
     m_message.clear();
     m_summary.clear();
+    m_textSummary.clear();
     m_facts.clear();
     emit contentChanged();
 }
@@ -2166,10 +2173,15 @@ void FilePreview::showWindow(QSize wanted)
             if (!visible)
                 uncloakWindow();
         });
-        // Moved without changing size: the handler's popup goes along too
-        // (a new size reaches it from PreviewWindow.qml).
-        connect(m_window, &QWindow::xChanged, this, &FilePreview::placeHandler);
-        connect(m_window, &QWindow::yChanged, this, &FilePreview::placeHandler);
+        // A native drag or resize does not go through placeBeside(). Change
+        // the stacking order only as the preview crosses the launcher's edge.
+        for (auto signal : {&QWindow::xChanged, &QWindow::yChanged, &QWindow::widthChanged, &QWindow::heightChanged})
+            connect(m_window, signal, this, [this] {
+                if (m_launcher && m_window->isVisible() && overlapsLauncher() != m_overLauncher)
+                    restack();
+                else
+                    placeHandler();
+            });
     }
     const QRect place = m_standalone ? placeCentred(wanted) : placeBeside(wanted);
     if (place.isValid() && m_window->geometry() != place)
@@ -2217,7 +2229,12 @@ void FilePreview::uncloakWindow()
         win::setCloaked(m_window, false);
 }
 
-// Beside the launcher: just under it. Over its far side (no room beside it):
+bool FilePreview::overlapsLauncher() const
+{
+    return m_launcher && m_launcher->isVisible() && m_window->geometry().intersects(m_launcher->geometry());
+}
+
+// Beside the launcher: just under it. Over it (by placement or by hand):
 // in front of it. Among the windows the launcher is among: over every other
 // one, or, pinned and not kept so (or standing back for what it opened,
 // PinnedStacking), covered with it by the window in front.
@@ -2225,6 +2242,7 @@ void FilePreview::restack()
 {
     if (m_embedded || !m_window || !m_window->isVisible())
         return;
+    m_overLauncher = overlapsLauncher();
     win::stackBy(m_window, m_launcher, m_overLauncher);
     placeHandler(); // the handler's popup just above it again
 }
@@ -2241,9 +2259,7 @@ QRect FilePreview::placeBeside(QSize wanted)
     const QRect area = screen->availableGeometry();
     const QRect launcher = m_launcher && m_launcher->isVisible() ? m_launcher->geometry() : QRect();
     if (m_enlarged) { // one size for every file: nothing jumps as the arrows go through them
-        const QRect rect = enlargedPreview(area, launcher);
-        m_overLauncher = rect.intersects(launcher);
-        return rect;
+        return enlargedPreview(area, launcher);
     }
     using previewplacement::kGap;
     constexpr int kHeader = 64; // the header row and a margin, about
@@ -2258,7 +2274,6 @@ QRect FilePreview::placeBeside(QSize wanted)
     }
     const auto placed = [&](const PreviewPlacement& place) {
         m_side = place.side;
-        m_overLauncher = place.rect.intersects(launcher);
         return place.rect;
     };
     // The size its user dragged it to: that one, whatever the file is.

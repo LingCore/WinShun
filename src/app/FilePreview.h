@@ -78,6 +78,7 @@ class FilePreview : public QObject {
     // A line under the name: the type, the size, when written, and per kind
     // the picture's size, the text's encoding ("UTF-8 · 120 行"), …
     Q_PROPERTY(QString summary READ summary NOTIFY contentChanged FINAL)
+    Q_PROPERTY(QString narrowSummary READ narrowSummary NOTIFY contentChanged FINAL)
     // Picture: the decoded picture (pixels); Facts: a thumbnail or the icon;
     // Handler: likewise, under the handler's window until that has drawn.
     Q_PROPERTY(QString imageUrl READ imageUrl NOTIFY contentChanged FINAL)
@@ -258,6 +259,7 @@ public:
     // says it.
     static QString unreadable(unsigned long error, unsigned driveType, bool elevated, const QString& path);
     QString summary() const { return m_summary; }
+    QString narrowSummary() const { return m_textSummary.isEmpty() ? m_summary : m_textSummary; }
     QString imageUrl() const { return m_imageUrl; }
     QSize imageSize() const { return m_imageSize; }
     QStringListModel* lines() { return &m_lines; }
@@ -431,6 +433,7 @@ private:
     void revealWindow();
     void uncloakWindow();
     void placeAgain(); // the window, if it is up: its size or its place is another now
+    bool overlapsLauncher() const;
     QRect placeBeside(QSize wanted); // the window's place by the launcher (logical)
     QRect placeCentred(QSize wanted); // ... with none (setStandalone)
     void noteMoved(); // moved or sized by its user since it was last placed there
@@ -499,6 +502,7 @@ private:
     QString m_diagnosticsNotice;
     static inline std::function<void(std::function<void(const QString& error)>)> s_exportDiagnostics;
     QString m_summary;
+    QString m_textSummary;
     QString m_imageUrl;
     QSize m_imageSize;
     QStringListModel m_lines;
@@ -526,7 +530,7 @@ private:
     static inline std::vector<FilePreview*> s_instances; // GUI-thread registry for shared toggle broadcasts
     PreviewSide m_side = PreviewSide::None; // placeBeside's side; None: not chosen yet
     QRect m_sideArea; // reset the side only when the monitor/work area changes
-    bool m_overLauncher = false; // no room beside it: in front of it
+    bool m_overLauncher = false; // overlap at the last restack
     bool m_enlarged = false;
     bool m_standalone = false;
     QPointer<QScreen> m_screen; // setStandalone
