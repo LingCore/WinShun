@@ -1006,7 +1006,8 @@ std::string cut(const std::string& utf8, std::size_t limit)
 winshun::Item hintRow(bool chinese)
 {
     return Item("hint", chinese ? "输入要翻译的句子" : "Type a sentence to translate",
-        chinese ? "中文译成英文，其他译成中文；Enter 复制译文" : "Chinese to English, anything else to Chinese; Enter copies")
+        chinese ? "中文译成英文，其他译成中文；开头加 :en / :fr / :ja 等可指定语种；Enter 复制"
+                : "Chinese to English, others to Chinese; prefix :en / :fr / :ja to pick a target; Enter copies")
         .withIcon(kIcon)
         .invalid();
 }

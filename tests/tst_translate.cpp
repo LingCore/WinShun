@@ -2550,7 +2550,16 @@ bank,[bæŋk],"n. a financial institution\nn. land beside a river","n. 银行\n[
     {
         QCOMPARE(QString::fromStdString(tr::hintRow(true).title), QString::fromUtf8("输入要翻译的句子"));
         QCOMPARE(QString::fromStdString(tr::hintRow(false).title), QString::fromUtf8("Type a sentence to translate"));
+        QVERIFY(QString::fromStdString(tr::hintRow(true).subtitle).contains(u":fr"_s));
+        QVERIFY(QString::fromStdString(tr::hintRow(false).subtitle).contains(u":fr"_s));
         QVERIFY(!tr::hintRow(true).valid);
+        for (const char* code : {"zh", "en", "ja", "ko", "fr", "de", "es", "ru"}) {
+            const tr::Settings s = tr::settingsFrom(Json::Object {{"target", code}});
+            QCOMPARE(s.target, std::string(code));
+            QCOMPARE(tr::targetOf("hello", s.target), std::string(code));
+            QVERIFY(tr::languageName(code, true) != std::string(code));
+            QVERIFY(tr::languageName(code, false) != std::string(code));
+        }
         QCOMPARE(QString::fromStdString(tr::workingRow("hi", true).title), QString::fromUtf8("翻译中…"));
         QCOMPARE(QString::fromStdString(tr::workingRow("hi", false).title), QString::fromUtf8("Translating…"));
         QCOMPARE(QString::fromStdString(tr::workingRow("hi", false).subtitle), QString::fromUtf8("hi"));
