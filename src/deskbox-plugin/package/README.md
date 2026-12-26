@@ -42,5 +42,5 @@
 - `ui`：绘制贴壁纸桌面盒子、注册全局快捷键与打开管理窗口（普通权限，无需管理员，不注入 `explorer.exe`）。
 - `winshun:search`：为智能盒子查询 Win顺 索引。
 - `winshun:open`：打开你点击的文件或文件夹。
-- `files:write`：仅在你主动拖入文件或点击确认执行/撤销自动整理时移动文件。
+- `files:write`：按你的操作移动、复制、新建或重命名文件，将文件移入回收站，或执行和撤销整理。
 - 布局与撤销记录保存在 `%LOCALAPPDATA%\WinShun\plugins\winshun.deskbox.data\`（含 `layout.json`、`undo.json`、`notes\`、`backups\`）。

@@ -631,8 +631,10 @@ bool renameVerb(IContextMenu* cm, UINT offset)
     if (SUCCEEDED(cm->GetCommandString(offset, GCS_VERBW, nullptr, reinterpret_cast<char*>(wide), 128))
         && ::lstrcmpiW(wide, L"rename") == 0)
         return true;
-    char ansi[128] {};
-    return SUCCEEDED(cm->GetCommandString(offset, GCS_VERBA, nullptr, ansi, 128)) && ::lstrcmpiA(ansi, "rename") == 0;
+    // Some handlers only return the ASCII canonical verb. Compare the entire token, including its terminator.
+    char verb[128] {};
+    return SUCCEEDED(cm->GetCommandString(offset, GCS_VERBA, nullptr, verb, 128))
+        && _strnicmp(verb, "rename", sizeof("rename")) == 0;
 }
 
 using MenuState = DesktopMenu::State;
