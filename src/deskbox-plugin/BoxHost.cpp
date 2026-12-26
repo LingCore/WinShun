@@ -1250,12 +1250,12 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
 void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt)
 {
     Look look;
-    bool iconsHidden = false;
     {
         const std::lock_guard lock(m_mutex);
         look = m_look;
-        iconsHidden = m_layout.hideDesktopIcons;
     }
+    // Reflect live Windows state in case the user toggled "Show desktop icons" directly.
+    const bool iconsHidden = !desktopIconsVisible();
     const bool zh = look.lang != Lang::En;
     Tab* tab = bw.state.box.currentTab();
     const bool canUndo = m_cb.hasUndoHistory && m_cb.hasUndoHistory();

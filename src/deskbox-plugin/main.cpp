@@ -320,13 +320,18 @@ protected:
             notifyUser(msg);
         };
         cbs.onToggleDesktopIcons = [this](bool hide) {
+            const bool ok = deskbox::setDesktopIconsVisible(!hide);
             {
                 const std::lock_guard lock(m_mutex);
-                m_layout.hideDesktopIcons = hide;
+                m_layout.hideDesktopIcons = !deskbox::desktopIconsVisible();
             }
             saveState();
-            deskbox::setDesktopIconsVisible(!hide);
             syncHostLayout();
+            if (!ok) {
+                log("warning", "setDesktopIconsVisible failed (hide=" + std::to_string(hide) + ")");
+                notifyUser(zh("未能切换系统桌面图标显示状态，可在桌面空白处右键 › 查看 › 显示桌面图标 手动切换",
+                    "Could not toggle native desktop icons; right-click desktop › View › Show desktop icons instead"));
+            }
         };
         cbs.hasUndoHistory = [this]() {
             return !deskbox::loadUndoHistory(dataPath()).empty();
@@ -1068,19 +1073,51 @@ private:
 
     void autoCategorizeDesktop(bool updateManager)
     {
+        // Enumerate user + public Desktop once so multi-tab category boxes automatically
+        // land on the first tab that actually has files (instead of an empty tab).
+        std::vector<deskbox::FileEntry> desktopEntries = deskbox::enumerateFolder(winshun::wide(deskbox::resolveKnownPath("%DESKTOP%")));
+        if (const std::wstring pub = deskbox::publicDesktopFolder(); !pub.empty()) {
+            auto pubEntries = deskbox::enumerateFolder(pub);
+            desktopEntries.insert(desktopEntries.end(), std::make_move_iterator(pubEntries.begin()), std::make_move_iterator(pubEntries.end()));
+        }
+
+        // Hide duplicate native Windows desktop icons so the wallpaper becomes clean
+        // immediately (restored automatically when disabling the plugin or toggling off).
+        const bool iconsHiddenNow = deskbox::setDesktopIconsVisible(false);
+
         {
             const std::lock_guard lock(m_mutex);
             deskbox::createLayoutBackup(dataPath(), m_layout);
-            const bool keepHiddenIcons = m_layout.hideDesktopIcons;
             const auto keepRules = m_layout.rules;
             m_layout = deskbox::categorizedDesktopLayout(deskbox::primaryWorkAreaLogical(), chinese());
-            m_layout.hideDesktopIcons = keepHiddenIcons;
+            m_layout.hideDesktopIcons = iconsHiddenNow;
             if (!keepRules.empty())
                 m_layout.rules = keepRules;
+
+            for (deskbox::Box& b : m_layout.boxes) {
+                if (b.tabs.size() <= 1)
+                    continue;
+                for (std::size_t ti = 0; ti < b.tabs.size(); ++ti) {
+                    const deskbox::Tab& t = b.tabs[ti];
+                    if (t.kind != deskbox::BoxKind::Folder || t.filterMode.empty())
+                        continue;
+                    const bool hasAny = std::ranges::any_of(desktopEntries, [&](const deskbox::FileEntry& e) {
+                        return deskbox::matchesCategoryFilter(t.filterMode, e.isFolder, e.ext);
+                    });
+                    if (hasAny) {
+                        b.activeTab = static_cast<int>(ti);
+                        break;
+                    }
+                }
+            }
+
             m_ui.panel = "none";
             m_ui.noticeTone = "ok";
-            m_ui.noticeText = zh("已按类型分盒整理桌面（软件/文档/图片/文件夹/最近文件），原布局已自动备份",
-                "Desktop organized into Apps, Documents, Images, Folders & Recent boxes (previous layout backed up)");
+            m_ui.noticeText = iconsHiddenNow
+                ? zh("已按类型分盒整理桌面并隐藏重复的原生图标（右键菜单可随时恢复，关闭插件自动还原）",
+                      "Desktop organized into category boxes and duplicate native icons hidden (restored automatically when disabled)")
+                : zh("已按类型分盒整理桌面（原布局已自动备份）",
+                      "Desktop organized into category boxes (previous layout backed up)");
         }
         saveState();
         syncHostLayout();
@@ -1088,7 +1125,9 @@ private:
         if (updateManager)
             refreshManagerUi();
         else
-            notifyUser(zh("已按类型分盒整理桌面（原布局已自动备份）", "Desktop organized into category boxes"));
+            notifyUser(iconsHiddenNow
+                    ? zh("已按类型分盒整理桌面并隐藏原生图标（关闭插件自动还原）", "Desktop organized and native icons hidden")
+                    : zh("已按类型分盒整理桌面（原布局已自动备份）", "Desktop organized into category boxes"));
     }
 
     void refreshManagerUi()

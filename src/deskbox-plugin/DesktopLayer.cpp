@@ -209,6 +209,11 @@ bool setDesktopIconsVisible(bool visible)
     if (desktopIconsVisible() == visible)
         return true;
     ::SendMessageTimeoutW(dv, WM_COMMAND, kCmdToggleDesktopIcons, 0, SMTO_ABORTIFHUNG, 500, nullptr);
+    for (int i = 0; i < 10; ++i) {
+        if (desktopIconsVisible() == visible)
+            return true;
+        ::Sleep(15);
+    }
     return desktopIconsVisible() == visible;
 }
 
