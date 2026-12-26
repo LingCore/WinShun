@@ -87,7 +87,8 @@ private:
     void presentBox(BoxWindow& bw);
     void trimIdleResources();
     void applyZOrderAll(bool activateFirst, const std::string& focusBoxId = {});
-    void saveAndNotifyLayout();
+    void saveAndNotifyLayout(bool immediate = false);
+    void flushPendingLayoutSave();
     void syncLayoutFromWindowsLocked();
     void updateDesktopHook();
     void handleDesktopBlankDoubleClick();
@@ -125,6 +126,7 @@ private:
     bool m_dirtyLayout = false;
     bool m_dirtyLook = false;
     bool m_dirtyRefresh = false;
+    bool m_pendingLayoutSave = false;
 
     std::atomic<bool> m_peekActive {false};
     std::atomic<bool> m_stopRequested {false};

@@ -112,6 +112,15 @@ public:
 
     // Hit-tests a physical window-relative point against the last rendered zones.
     static HitZone hitTest(const std::vector<HitZone>& hits, int px, int py);
+    // True for controls that execute on every single click (so WM_LBUTTONDBLCLK
+    // must dispatch as another single click rather than being swallowed).
+    static constexpr bool isSingleClickControl(HitKind kind) noexcept
+    {
+        return kind == HitKind::Tab || kind == HitKind::BackButton
+            || kind == HitKind::PrivacyButton || kind == HitKind::ViewButton
+            || kind == HitKind::CollapseButton || kind == HitKind::MenuButton
+            || kind == HitKind::FilterClear;
+    }
 
     // Exports a rendered 32-bit BGRA Surface to PNG (using WIC) for visual verification.
     static bool saveSurfacePng(const Surface& surface, const std::filesystem::path& pngPath);

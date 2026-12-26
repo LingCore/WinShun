@@ -456,6 +456,17 @@ private slots:
         QVERIFY(std::ranges::any_of(hits, [](const HitZone& z) { return z.kind == HitKind::Item && z.index == 0; }));
         QVERIFY(std::ranges::any_of(hits, [](const HitZone& z) { return z.kind == HitKind::ResizeBottomRight; }));
 
+        // Regression: all single-click header controls must dispatch on rapid clicks (WM_LBUTTONDBLCLK).
+        QVERIFY(BoxRenderer::isSingleClickControl(HitKind::ViewButton));
+        QVERIFY(BoxRenderer::isSingleClickControl(HitKind::PrivacyButton));
+        QVERIFY(BoxRenderer::isSingleClickControl(HitKind::CollapseButton));
+        QVERIFY(BoxRenderer::isSingleClickControl(HitKind::BackButton));
+        QVERIFY(BoxRenderer::isSingleClickControl(HitKind::MenuButton));
+        QVERIFY(BoxRenderer::isSingleClickControl(HitKind::FilterClear));
+        QVERIFY(BoxRenderer::isSingleClickControl(HitKind::Tab));
+        QVERIFY(!BoxRenderer::isSingleClickControl(HitKind::HeaderDrag));
+        QVERIFY(!BoxRenderer::isSingleClickControl(HitKind::Item));
+
         // Verify themed popup menu renders cleanly with Win顺 nativeLook menu tokens.
         Surface menuSurf;
         const std::vector<MenuEntry> entries = {

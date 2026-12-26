@@ -31,6 +31,7 @@ constexpr UINT_PTR kTimerScroll = 3;
 constexpr UINT_PTR kTimerTooltip = 4;
 constexpr UINT_PTR kTimerHostIconFlush = 1;
 constexpr UINT_PTR kTimerHostIdleTrim = 2;
+constexpr UINT_PTR kTimerHostSaveLayout = 3;
 
 enum class DragMode {
     None,
@@ -180,6 +181,7 @@ struct BoxHost::BoxWindow {
     POINT itemPressClient {};
     int itemPressIndex = -1;
     int tabPressIndex = -1;
+    HitKind lastDownHitKind = HitKind::None;
     RECT dragStartWindowRect {};
     bool trackingMouse = false;
 
@@ -412,6 +414,8 @@ void BoxHost::uiThreadMain()
             ::DispatchMessageW(&msg);
         }
 
+        // Flush any debounced layout save before destroying windows.
+        flushPendingLayoutSave();
         // Clean up hooks, watchers, drop targets, windows, and renderer on this STA thread.
         if (m_mouseHook) {
             ::UnhookWindowsHookEx(m_mouseHook);
@@ -491,6 +495,11 @@ LRESULT CALLBACK BoxHost::hostWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     if (msg == WM_TIMER && wp == kTimerHostIdleTrim) {
         ::KillTimer(hwnd, kTimerHostIdleTrim);
         self->trimIdleResources();
+        return 0;
+    }
+    if (msg == WM_TIMER && wp == kTimerHostSaveLayout) {
+        ::KillTimer(hwnd, kTimerHostSaveLayout);
+        self->flushPendingLayoutSave();
         return 0;
     }
     if (msg == kMsgFolderChanged) {
@@ -1196,15 +1205,34 @@ void BoxHost::syncLayoutFromWindowsLocked()
     }
 }
 
-void BoxHost::saveAndNotifyLayout()
+void BoxHost::saveAndNotifyLayout(bool immediate)
 {
-    LayoutState snapshot;
     {
         const std::lock_guard lock(m_mutex);
         syncLayoutFromWindowsLocked();
-        snapshot = m_layout;
+        m_pendingLayoutSave = true;
     }
-    if (m_cb.onLayoutChanged)
+    if (immediate || !m_hostHwnd || !::IsWindow(m_hostHwnd)) {
+        flushPendingLayoutSave();
+    } else {
+        ::SetTimer(m_hostHwnd, kTimerHostSaveLayout, 200, nullptr);
+    }
+}
+
+void BoxHost::flushPendingLayoutSave()
+{
+    LayoutState snapshot;
+    bool shouldNotify = false;
+    {
+        const std::lock_guard lock(m_mutex);
+        if (m_pendingLayoutSave) {
+            m_pendingLayoutSave = false;
+            syncLayoutFromWindowsLocked();
+            snapshot = m_layout;
+            shouldNotify = true;
+        }
+    }
+    if (shouldNotify && m_cb.onLayoutChanged)
         m_cb.onLayoutChanged(snapshot);
 }
 
@@ -1554,6 +1582,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         const int x = GET_X_LPARAM(lp);
         const int y = GET_Y_LPARAM(lp);
         const HitZone z = BoxRenderer::hitTest(bw.hits, x, y);
+        bw.lastDownHitKind = z.kind;
         switch (z.kind) {
         case HitKind::Tab:
             if (z.index >= 0 && z.index < static_cast<int>(bw.state.box.tabs.size())) {
@@ -1782,8 +1811,11 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         const int x = GET_X_LPARAM(lp);
         const int y = GET_Y_LPARAM(lp);
         const HitZone z = BoxRenderer::hitTest(bw.hits, x, y);
-        if (z.kind == HitKind::HeaderDrag) {
-            // Double-click title bar toggles roll-up collapse!
+        // Header buttons and tabs respond to every single click: never swallow the 2nd rapid click.
+        if (BoxRenderer::isSingleClickControl(z.kind))
+            return handleBoxMessage(bw, WM_LBUTTONDOWN, wp, lp);
+        if (z.kind == HitKind::HeaderDrag && bw.lastDownHitKind == HitKind::HeaderDrag) {
+            // Double-click title bar toggles roll-up collapse (only when both clicks hit HeaderDrag).
             bw.state.box.collapsed = !bw.state.box.collapsed;
             const UINT dpi = dpiForWindow(bw.hwnd);
             const double scale = static_cast<double>(dpi) / 96.0;
