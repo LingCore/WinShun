@@ -500,14 +500,27 @@ void BoxHost::uiThreadMain()
 
         processSync();
 
+        ULONGLONG lastSlowInput = 0;
         MSG msg {};
         while (::GetMessageW(&msg, nullptr, 0, 0) > 0) {
             if (m_stopRequested.load())
                 break;
+            if (msg.message == WM_KEYDOWN && m_cb.onLog) {
+                const auto now = ::GetTickCount64();
+                const DWORD delay = static_cast<DWORD>(now) - msg.time;
+                if (delay >= 100 && now - lastSlowInput >= 5000) {
+                    lastSlowInput = now;
+                    m_cb.onLog("warning", std::string(m_rename.owner() ? "rename" : "box")
+                        + " input queue_ms=" + std::to_string(delay));
+                }
+            }
+            if (m_rename.handleKey(msg))
+                continue;
             ::TranslateMessage(&msg);
             ::DispatchMessageW(&msg);
         }
 
+        m_rename.stop();
         // Flush any debounced saves and restore OS timer resolution before destroying windows.
         flushPendingLayoutSave();
         flushPendingAppearanceSave();
@@ -771,6 +784,10 @@ void BoxHost::processSync()
 
 void BoxHost::trimIdleResources()
 {
+    if (m_rename.owner()) {
+        ::SetTimer(m_hostHwnd, kTimerHostIdleTrim, 15000, nullptr);
+        return;
+    }
     if (m_menuOpen)
         return;
     for (const auto& [id, bw] : m_windows) {
@@ -868,6 +885,7 @@ void BoxHost::handleDesktopBlankDoubleClick()
     }
     if (nowHidden) {
         m_peekActive = false;
+        m_rename.close();
         if (winshun::env("WINSHUN_DESKBOX_NO_DESKTOP_TOGGLE") != "1" && desktopIconsVisible()) {
             m_hidIconsForDesktopDblClick = true;
             setDesktopIconsVisible(false);
@@ -1291,6 +1309,8 @@ void BoxHost::syncDesktopIcons(const LayoutState& layout, FolderCache& cache)
         const auto& bw = *pair.second;
         if (!bw.state.desktopIcon || m_placedIcons.contains(bw.state.visibleItems.front().fullPath))
             return false;
+        if (bw.hwnd == m_rename.owner())
+            m_rename.close();
         ::DestroyWindow(bw.hwnd);
         return true;
     });
@@ -1308,6 +1328,8 @@ void BoxHost::rebuildWindows()
         layout = m_layout;
     }
 
+    if (layout.hidden || layout.privacyMode)
+        m_rename.close();
     std::set<std::string> keep;
     for (const Box& b : layout.boxes)
         keep.insert(b.id);
@@ -1321,6 +1343,8 @@ void BoxHost::rebuildWindows()
                     it->second->dropTarget->Release();
                     it->second->dropTarget = nullptr;
                 }
+                if (it->second->hwnd == m_rename.owner())
+                    m_rename.close();
                 ::DestroyWindow(it->second->hwnd);
             }
             it = m_windows.erase(it);
@@ -1549,6 +1573,8 @@ void BoxHost::refreshBoxContent(BoxWindow& bw, bool reloadDisk, FolderCache* cac
     bw.state.showExtensions = settings.showExtensions;
     bw.state.defaultListView = settings.defaultListView;
     if (globalPrivacy || bw.state.box.privacy) {
+        if (bw.hwnd == m_rename.owner())
+            m_rename.close();
         bw.state.selection = {};
         bw.state.hoverIndex = -1;
     }
@@ -2791,8 +2817,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         }
         if (wp == VK_F2 && selected >= 0 && selected < static_cast<int>(bw.state.visibleItems.size())) {
             const FileEntry& entry = bw.state.visibleItems[static_cast<std::size_t>(selected)];
-            if (m_cb.onRequestRenameFile)
-                m_cb.onRequestRenameFile(winshun::utf8(entry.fullPath), winshun::utf8(entry.name));
+            beginRename(bw, entry);
             return 0;
         }
         if (wp == VK_DELETE && selected >= 0 && selected < static_cast<int>(bw.state.visibleItems.size())) {
@@ -2884,6 +2909,63 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         return ::DefWindowProcW(bw.hwnd, msg, wp, lp);
     }
     return ::DefWindowProcW(bw.hwnd, msg, wp, lp);
+}
+
+void BoxHost::beginRename(BoxWindow& bw, const FileEntry& entry)
+{
+    if (bw.state.globalPrivacy || bw.state.box.privacy)
+        return;
+    ::KillTimer(bw.hwnd, kTimerTooltip);
+    m_tooltip.hide();
+    const UINT dpi = dpiForWindow(bw.hwnd);
+    const auto px = [dpi](int n) { return ::MulDiv(n, dpi, 96); };
+    const auto& items = bw.state.visibleItems;
+    const auto found = std::ranges::find(items, entry.fullPath, &FileEntry::fullPath);
+    const int index = found == items.end() ? -1 : static_cast<int>(found - items.begin());
+    if (index >= 0 && !bw.state.desktopIcon && bw.state.scrollRowStepPx > 0) {
+        const int row = index / bw.state.itemsPerRow;
+        const int height = bw.state.itemViewport.bottom - bw.state.itemViewport.top;
+        const int step = bw.state.scrollRowStepPx;
+        const int y = std::clamp(bw.state.scrollY, std::max(0, (row + 1) * step - std::max(height, step)), row * step);
+        if (y != bw.state.scrollY) {
+            bw.resetScroll();
+            bw.state.scrollY = y;
+            bw.scrollTargetY = bw.scrollPosY = y;
+            paintBox(bw);
+        }
+    }
+
+    // A new file may be excluded by this tab's filter. Anchor it to the
+    // content area in that case instead of editing a different, visible file.
+    RECT label = bw.state.itemViewport;
+    label.bottom = label.top + px(32);
+    for (const auto& hit : bw.hits) {
+        if (hit.kind != HitKind::Item || hit.index != index)
+            continue;
+        label = hit.rect;
+        if (bw.state.desktopIcon) {
+            const auto& metrics = bw.state.desktopMetrics;
+            label.top += metrics.iconPx + 2 * metrics.padding;
+        } else if (bw.state.lastRenderedListView) {
+            label.left += px(28);
+        } else {
+            label.top += px(44);
+        }
+        break;
+    }
+    ::MapWindowPoints(bw.hwnd, nullptr, reinterpret_cast<POINT*>(&label), 2);
+    Look look;
+    {
+        const std::lock_guard lock(m_mutex);
+        look = m_look;
+    }
+    if (m_cb.renameFile && m_rename.open(bw.hwnd, label, bw.state.lastRenderedListView, dpi,
+            look, entry.fullPath, entry.name, entry.isFolder, m_cb.renameFile))
+        return;
+    if (m_cb.onLog)
+        m_cb.onLog("warning", "Could not create inline rename editor, using host dialog");
+    if (m_cb.onRequestRenameFile)
+        m_cb.onRequestRenameFile(winshun::utf8(entry.fullPath), winshun::utf8(entry.name));
 }
 
 void BoxHost::openBoxSearch(BoxWindow& bw)
@@ -3163,10 +3245,8 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* ancho
         if (created) {
             refreshBoxContent(bw, true);
             paintBox(bw);
-            if (m_cb.onRequestRenameFile) {
-                const std::filesystem::path p(*created);
-                m_cb.onRequestRenameFile(winshun::utf8(*created), winshun::utf8(p.filename().wstring()));
-            }
+            const std::filesystem::path path(*created);
+            beginRename(bw, FileEntry {.name = path.filename().wstring(), .fullPath = *created, .isFolder = cmd == kNewFolder});
         } else if (m_cb.onNotify) {
             m_cb.onNotify(zh ? zhFail : enFail);
         }
@@ -3510,8 +3590,7 @@ void BoxHost::showItemContextMenu(BoxWindow& bw, const FileEntry& entry, POINT s
             m_cb.onNotify(zh ? "\u5df2\u590d\u5236\u8def\u5f84" : "Path copied");
         break;
     case kRename:
-        if (m_cb.onRequestRenameFile)
-            m_cb.onRequestRenameFile(winshun::utf8(entry.fullPath), winshun::utf8(entry.name));
+        beginRename(bw, entry);
         break;
     case kTrash:
         if (shellTrashFiles({entry.fullPath}, bw.hwnd)) {

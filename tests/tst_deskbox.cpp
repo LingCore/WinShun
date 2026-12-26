@@ -1165,13 +1165,15 @@ private slots:
         QCOMPARE(proc.exitCode(), 0);
     }
 
-    void renameDoesNotWaitForHostOnDesktopThread()
+    void inlineRenameWhileHostWindowIsPending()
     {
         QTemporaryDir temp;
         QVERIFY(temp.isValid());
         const auto root = std::filesystem::path(temp.path().toStdWString());
         const auto folder = root / L"files";
         QVERIFY(writeBytes(folder / L"before.txt", "rename fixture"));
+        QVERIFY(writeBytes(folder / L"taken.txt", "keep"));
+        QVERIFY(std::filesystem::create_directory(folder / L"project.v1"));
         LayoutState layout;
         layout.hidden = true;
         Box box;
@@ -1191,9 +1193,9 @@ private slots:
             {u"capabilities"_s, QJsonObject {{u"hostUi"_s, true}}},
         });
         QVERIFY(init.contains(u"result"_s));
-        const auto findBox = [&]() -> HWND {
+        const auto findWindow = [&](const wchar_t* cls) -> HWND {
             HWND handle = nullptr;
-            while ((handle = ::FindWindowExW(nullptr, handle, L"WinShunDeskBoxWindow", nullptr))) {
+            while ((handle = ::FindWindowExW(nullptr, handle, cls, nullptr))) {
                 DWORD pid = 0;
                 ::GetWindowThreadProcessId(handle, &pid);
                 if (pid == static_cast<DWORD>(proc.processId()))
@@ -1201,45 +1203,75 @@ private slots:
             }
             return nullptr;
         };
-        QTRY_VERIFY_WITH_TIMEOUT(findBox(), 3000);
-        const HWND hwnd = findBox();
+        QTRY_VERIFY_WITH_TIMEOUT(findWindow(L"WinShunDeskBoxWindow"), 3000);
+        const HWND hwnd = findWindow(L"WinShunDeskBoxWindow");
+        const HWND host = findWindow(L"WinShunDeskBoxHost");
+        QVERIFY(host);
+        char command[] = "manage";
+        COPYDATASTRUCT data {kCopyDataDeskBoxCmd, sizeof(command), command};
         DWORD_PTR result = 0;
-        QVERIFY(::SendMessageTimeoutW(hwnd, WM_KEYDOWN, VK_DOWN, 0, SMTO_BLOCK, 3000, &result));
+        QVERIFY(::SendMessageTimeoutW(host, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&data), SMTO_BLOCK, 3000, &result));
+        const auto open = QJsonDocument::fromJson(QByteArray::fromStdString(readLineBlocking(proc))).object();
+        QCOMPARE(open[u"params"_s].toObject()[u"name"_s].toString(), u"ui_open"_s);
+        // Leave the manager request unanswered. The real plugin must still handle F2 locally.
+        QVERIFY(::SendMessageTimeoutW(hwnd, WM_KEYDOWN, VK_DOWN, 0, SMTO_BLOCK, 300, &result));
+        const auto editor = [&]() -> HWND {
+            const HWND frame = findWindow(L"WinShunDeskBoxRename");
+            return frame ? ::FindWindowExW(frame, nullptr, L"Edit", nullptr) : nullptr;
+        };
+        QVERIFY(::PostMessageW(hwnd, WM_KEYDOWN, VK_F2, 0));
+        QTRY_VERIFY_WITH_TIMEOUT(editor(), 1000);
+        HWND edit = editor();
+        // A period in a folder name does not denote a file extension.
+        QCOMPARE(HIWORD(::SendMessageW(edit, EM_GETSEL, 0, 0)), 10);
+        QVERIFY(::PostMessageW(edit, WM_KEYDOWN, VK_ESCAPE, 0));
+        QTRY_VERIFY_WITH_TIMEOUT(!editor(), 1000);
+        QVERIFY(::PostMessageW(hwnd, WM_KEYDOWN, VK_DOWN, 0));
+        QVERIFY(::PostMessageW(hwnd, WM_KEYDOWN, VK_F2, 0));
+        QTRY_VERIFY_WITH_TIMEOUT(editor(), 1000);
+        edit = editor();
+        const auto selection = ::SendMessageW(edit, EM_GETSEL, 0, 0);
+        QCOMPARE(LOWORD(selection), 0);
+        QCOMPARE(HIWORD(selection), 6); // leave .txt unselected
+        QVERIFY(::PostMessageW(edit, WM_CHAR, 'X', 0));
+        QVERIFY(::PostMessageW(edit, WM_KEYDOWN, VK_ESCAPE, 0));
+        QTRY_VERIFY_WITH_TIMEOUT(!editor(), 1000);
+        QVERIFY(std::filesystem::exists(folder / L"before.txt"));
+
+        QVERIFY(::PostMessageW(hwnd, WM_KEYDOWN, VK_F2, 0));
+        QTRY_VERIFY_WITH_TIMEOUT(editor(), 1000);
+        edit = editor();
         QElapsedTimer timer;
         timer.start();
-        QVERIFY(::PostMessageW(hwnd, WM_KEYDOWN, VK_F2, 0));
-        const auto next = [&] {
-            return QJsonDocument::fromJson(QByteArray::fromStdString(readLineBlocking(proc))).object();
+        for (int i = 0; i < 48; ++i) {
+            ::SendMessageW(edit, WM_CHAR, 'a', 0);
+            ::SendMessageW(edit, WM_KEYDOWN, VK_LEFT, 0);
+            ::SendMessageW(edit, WM_KEYDOWN, VK_RIGHT, 0);
+            ::SendMessageW(edit, WM_CHAR, VK_BACK, 0);
+        }
+        qInfo("Native edit 192 synchronous input messages: %lld us", timer.nsecsElapsed() / 1000);
+        // A collision must leave both files and the editor intact for correction.
+        ::SendMessageW(edit, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"taken.txt"));
+        const auto editorHeight = [&] {
+            RECT bounds {};
+            ::GetWindowRect(::GetParent(edit), &bounds);
+            return bounds.bottom - bounds.top;
         };
-        const auto send = [&](const QJsonObject& obj) {
-            proc.write(QJsonDocument(obj).toJson(QJsonDocument::Compact) + '\n');
-            proc.waitForBytesWritten(1000);
-        };
-        const auto open = next();
-        const auto args = open[u"params"_s].toObject();
-        QCOMPARE(args[u"name"_s].toString(), u"ui_open"_s);
-        QCOMPARE(args[u"arguments"_s].toObject()[u"values"_s].toObject()[u"rename_value"_s].toString(), u"before.txt"_s);
-        const auto openUs = timer.nsecsElapsed() / 1000;
-        // Hold back the host reply until the desktop thread has had a chance to process input.
-        timer.restart();
-        const auto responsive = ::SendMessageTimeoutW(hwnd, WM_NULL, 0, 0, SMTO_BLOCK, 300, &result);
-        const auto pingUs = timer.nsecsElapsed() / 1000;
-        send({{u"jsonrpc"_s, u"2.0"_s}, {u"id"_s, open[u"id"_s]}, {u"result"_s, QJsonObject {}}});
-        timer.restart();
-        send({{u"jsonrpc"_s, u"2.0"_s}, {u"method"_s, u"ui/event"_s}, {u"params"_s, QJsonObject {
-            {u"windowId"_s, u"rename"_s}, {u"type"_s, u"submit"_s}, {u"id"_s, u"rename_value"_s},
-            {u"values"_s, QJsonObject {{u"rename_value"_s, u"after.txt"_s}}},
-        }}});
-        const auto close = next();
-        qInfo("F2 to request %lld us, desktop ping %lld us, submit to close request %lld us",
-            openUs, pingUs, timer.nsecsElapsed() / 1000);
-        QCOMPARE(close[u"params"_s].toObject()[u"name"_s].toString(), u"ui_close"_s);
-        send({{u"jsonrpc"_s, u"2.0"_s}, {u"id"_s, close[u"id"_s]}, {u"result"_s, QJsonObject {}}});
-        QVERIFY(std::filesystem::exists(folder / L"after.txt"));
+        const int normalHeight = editorHeight();
+        QVERIFY(::PostMessageW(edit, WM_KEYDOWN, VK_RETURN, 0));
+        QTRY_VERIFY_WITH_TIMEOUT(editor() && editorHeight() > normalHeight, 2000);
+        QVERIFY(std::filesystem::exists(folder / L"before.txt"));
+        QVERIFY(std::filesystem::file_size(folder / L"taken.txt") == 4);
+        ::SendMessageW(edit, EM_SETSEL, 0, 5);
+        ::SendMessageW(edit, WM_CHAR, L'新', 0);
+        ::SendMessageW(edit, WM_CHAR, L'名', 0);
+        QVERIFY(::PostMessageW(edit, WM_KEYDOWN, VK_RETURN, 0));
+        QTRY_VERIFY_WITH_TIMEOUT(std::filesystem::exists(folder / L"新名.txt"), 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(!editor(), 1000);
         QVERIFY(!std::filesystem::exists(folder / L"before.txt"));
+        // Even shutdown with an unanswered request must complete.
         QVERIFY(rpcCall(proc, 2, u"shutdown"_s, {}).contains(u"result"_s));
         QVERIFY(proc.waitForFinished(5000));
-        QVERIFY2(responsive, "Waiting for ui_open blocked the desktop message loop");
     }
 
     void performanceBudget()

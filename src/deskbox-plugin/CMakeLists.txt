@@ -21,6 +21,7 @@ add_executable(WinShunDeskBox
     Organizer.cpp Organizer.h
     PhosphorIcons.cpp PhosphorIcons.h
     PopupMenu.cpp PopupMenu.h
+    RenameEditor.cpp RenameEditor.h
     ShellBridge.cpp ShellBridge.h
     WallpaperBlur.cpp WallpaperBlur.h
     WinShunDeskBox.manifest

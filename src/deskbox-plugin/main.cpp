@@ -563,6 +563,9 @@ protected:
             else if (cmd == "manage")
                 openManager("boxes");
         };
+        cbs.renameFile = [this](const std::wstring& path, const std::wstring& name, deskbox::Lang lang) {
+            return renameFile(path, name, lang);
+        };
         cbs.onRequestRenameFile = [this](const std::string& fullPathUtf8, const std::string& currentLeafUtf8) {
             openRenameWindow("file", fullPathUtf8, {}, {}, currentLeafUtf8);
         };
@@ -1843,6 +1846,49 @@ private:
         requestWindow(deskbox::buildRenameWindow(uiCopy, deskbox::langOf(locale())));
     }
 
+    std::wstring renameFile(const std::wstring& original, const std::wstring& newName, deskbox::Lang lang)
+    {
+        const auto start = ::GetTickCount64();
+        std::wstring error;
+        if (!deskbox::renameFileOrFolder(original, newName, &error)) {
+            if (error == L"target already exists")
+                return winshun::wide(deskbox::tr(lang, "已有同名文件，请换个名称", "已有同名檔案，請換個名稱", "Name already in use. Try another."));
+            if (error == L"invalid filename characters")
+                return winshun::wide(deskbox::tr(lang, "文件名包含无效字符", "檔名含有無效字元", "Invalid character in name."));
+            log("warning", "rename: " + winshun::utf8(error));
+            return winshun::wide(deskbox::tr(lang, "请检查权限或文件占用", "請檢查權限或檔案占用", "Check access or close the file.")) + L" " + error;
+        }
+        bool repositioned = false;
+        {
+            const std::lock_guard lock(m_mutex);
+            const auto renamed = (std::filesystem::path(original).parent_path() / newName).wstring();
+            if (auto icon = m_layout.desktopIcons.extract(original)) {
+                m_layout.desktopIcons.insert_or_assign(renamed, icon.mapped());
+                repositioned = true;
+            }
+            for (auto& box : m_layout.boxes) {
+                for (auto& tab : box.tabs) {
+                    for (auto& [folder, order] : tab.manualOrders) {
+                        if (auto it = std::ranges::find(order, original); it != order.end()) {
+                            *it = renamed;
+                            repositioned = true;
+                        }
+                    }
+                }
+            }
+        }
+        if (repositioned) {
+            saveState();
+            syncHostLayout();
+        } else if (m_host) {
+            m_host->refreshAllFolders();
+        }
+        const auto elapsed = ::GetTickCount64() - start;
+        if (elapsed >= 150)
+            log("warning", "rename elapsed_ms=" + std::to_string(elapsed));
+        return {};
+    }
+
     void applyRenameFromUi(const std::string& rawValue)
     {
         const std::string newName = winshun::trim(rawValue);
@@ -1881,38 +1927,12 @@ private:
             return;
         }
 
-        std::wstring err;
-        if (deskbox::renameFileOrFolder(winshun::wide(targetPath), winshun::wide(newName), &err)) {
-            bool repositioned = false;
-            {
-                const std::lock_guard lock(m_mutex);
-                const auto original = winshun::wide(targetPath);
-                const auto renamed = (winshun::fsPath(targetPath).parent_path() / winshun::wide(newName)).wstring();
-                if (auto icon = m_layout.desktopIcons.extract(original)) {
-                    m_layout.desktopIcons.insert_or_assign(renamed, icon.mapped());
-                    repositioned = true;
-                }
-                for (auto& box : m_layout.boxes) {
-                    for (auto& tab : box.tabs) {
-                        for (auto& [folder, order] : tab.manualOrders) {
-                            if (auto it = std::ranges::find(order, original); it != order.end()) {
-                                *it = renamed;
-                                repositioned = true;
-                            }
-                        }
-                    }
-                }
-            }
-            if (repositioned) {
-                saveState();
-                syncHostLayout();
-            } else if (m_host) {
-                m_host->refreshAllFolders();
-            }
+        const auto err = renameFile(winshun::wide(targetPath), winshun::wide(newName), deskbox::langOf(locale()));
+        if (err.empty()) {
             closeUi("rename");
         } else {
             updateUi(Json::Object {{"id", "rename"}, {"notice", Json::Object {
-                {"text", err.empty() ? zh("重命名失败", "Rename failed") : winshun::utf8(err)},
+                {"text", winshun::utf8(err)},
                 {"tone", "error"},
                 {"durationMs", 3500},
             }}});

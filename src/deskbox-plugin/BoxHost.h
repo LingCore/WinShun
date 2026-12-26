@@ -8,6 +8,7 @@
 #include "Look.h"
 #include "Model.h"
 #include "PopupMenu.h"
+#include "RenameEditor.h"
 #include "ShellBridge.h"
 #include "WallpaperBlur.h"
 
@@ -52,6 +53,7 @@ struct HostCallbacks {
     std::function<void(bool enabled)> onToggleDoubleClickHide;
     std::function<void(bool enabled)> onToggleDesktopContextMenu;
     std::function<void(const std::string& cmd)> onExternalCommand;
+    RenameEditor::Rename renameFile;
     std::function<void(const std::string& fullPathUtf8, const std::string& currentLeafUtf8)> onRequestRenameFile;
     std::function<void(const std::string& boxId, const std::string& tabId, const std::string& currentTitle)> onRequestRenameTab;
     std::function<bool()> hasUndoHistory;
@@ -134,12 +136,14 @@ private:
     void showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* anchorRect = nullptr);
     void showTabContextMenu(BoxWindow& bw, int tabIndex, POINT screenPt);
     void showItemContextMenu(BoxWindow& bw, const FileEntry& entry, POINT screenPt);
+    void beginRename(BoxWindow& bw, const FileEntry& entry);
     void openBoxSearch(BoxWindow& bw);
     void closeBoxSearch(BoxWindow& bw, bool clearQuery);
     void updateOtherTabSearchHint(BoxWindow& bw);
 
     std::filesystem::path m_dataDir;
     HostCallbacks m_cb;
+    RenameEditor m_rename;
 
     std::mutex m_mutex;
     LayoutState m_layout;
