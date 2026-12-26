@@ -20,6 +20,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <thread>
@@ -99,7 +100,9 @@ private:
     void syncDesktopIcons(const LayoutState& layout, FolderCache& cache);
     void dragItems(BoxWindow& bw, const FilePaths& paths);
     bool sameDragView(const BoxWindow& bw) const;
-    void reorderItems(BoxWindow& bw, const FilePaths& paths, int slot);
+    bool canInsertIcon(const BoxWindow& bw) const;
+    void placeReturnedIcon(BoxWindow& bw, const FilePaths& paths, int slot);
+    bool reorderItems(BoxWindow& bw, const FilePaths& paths, int slot);
     bool acceptsDrop(const BoxWindow& bw) const;
     void refreshBoxContent(BoxWindow& bw, bool reloadDisk, FolderCache* cache = nullptr);
     void rebuildWatchers();
@@ -168,7 +171,11 @@ private:
     bool m_dragActive = false;
     enum class FileOrigin { Other, DesktopBox, DesktopIcon };
     FileOrigin m_fileOrigin = FileOrigin::Other;
-    bool m_restoreIcon = false;
+    struct IconReturn {
+        std::string target;
+        int slot;
+    };
+    std::optional<IconReturn> m_restoreIcon;
     BoxWindow* m_dragSource = nullptr;
     std::string m_dragTab;
     std::wstring m_dragFolder;

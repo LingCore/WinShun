@@ -509,12 +509,59 @@ private slots:
             {HitKind::Item, {5, 40, 85, 120}, 3}, {HitKind::Item, {89, 40, 169, 120}, 4},
             {HitKind::Item, {5, 126, 85, 206}, 5},
         };
-        QCOMPARE(BoxRenderer::insertionSlot(grid, {20, 60}, false), 3);
-        QCOMPARE(BoxRenderer::insertionSlot(grid, {87, 75}, false), 4);
-        QCOMPARE(BoxRenderer::insertionSlot(grid, {175, 145}, false), 6);
-        QCOMPARE(BoxRenderer::insertionSlot(grid, {30, 12}, false), -1);
-        QCOMPARE(BoxRenderer::insertionSlot(grid, {10, 185}, true), 6);
-        QCOMPARE(BoxRenderer::insertionSlot({}, {10, 185}, true), -1);
+        QCOMPARE(BoxRenderer::insertionSlot(grid, {20, 60}, false).slot, 3);
+        QCOMPARE(BoxRenderer::insertionSlot(grid, {87, 75}, false).slot, 4);
+        QCOMPARE(BoxRenderer::insertionSlot(grid, {175, 145}, false).slot, 6);
+        QCOMPARE(BoxRenderer::insertionSlot(grid, {10, 123}, false).slot, 5);
+        QVERIFY(BoxRenderer::insertionSlot(grid, {153, 72}, false).rowEnd);
+        QVERIFY(!BoxRenderer::insertionSlot(grid, {12, 145}, false).rowEnd);
+        auto full = grid;
+        full.push_back({HitKind::Item, {89, 126, 169, 206}, 6});
+        QCOMPARE(BoxRenderer::insertionSlot(full, {10, 222}, false).slot, 7);
+        QCOMPARE(BoxRenderer::insertionSlot(grid, {30, 12}, false).slot, -1);
+        QCOMPARE(BoxRenderer::insertionSlot(grid, {10, 185}, true).slot, 6);
+        QCOMPARE(BoxRenderer::insertionSlot({}, {10, 185}, true).slot, -1);
+    }
+
+    void returnKeepsDropTargets()
+    {
+        BoxRenderer renderer;
+        QVERIFY(renderer.init());
+        Surface surface;
+        QVERIFY(surface.ensure(330, 345));
+        const auto look = lookOf(winshun::Json::Object {}, "dark", "zh", 88);
+        for (const auto mode : {ViewMode::Grid, ViewMode::List}) {
+            RenderState st;
+            st.box.tabs.push_back(Tab {.id = "docs", .title = "文档", .kind = BoxKind::Folder, .viewMode = mode});
+            for (int i = 0; i < 20; ++i) {
+                auto name = std::to_wstring(i) + L".txt";
+                st.visibleItems.push_back({name, name, L"txt"});
+            }
+            std::vector<HitZone> hits;
+            QVERIFY(renderer.render(surface, look, 144, st, hits));
+            const auto scroll = st.maxScrollY;
+            QVERIFY(scroll > 0);
+            st.scrollY = 37;
+            QVERIFY(renderer.render(surface, look, 144, st, hits));
+            const auto before = hits;
+            st.dropActive = st.dropRestore = true;
+            for (const int slot : {-1, 1}) {
+                st.insertion.slot = slot;
+                QVERIFY(renderer.render(surface, look, 144, st, hits));
+                QCOMPARE(st.maxScrollY, scroll);
+                for (const auto& z : before) {
+                    if (z.kind != HitKind::Item)
+                        continue;
+                    const auto hit = BoxRenderer::hitTest(hits, (z.rect.left + z.rect.right) / 2, (z.rect.top + z.rect.bottom) / 2);
+                    QCOMPARE(hit.kind, HitKind::Item);
+                    QCOMPARE(hit.index, z.index);
+                    QVERIFY(::EqualRect(&hit.rect, &z.rect));
+                }
+            }
+            st.globalPrivacy = true;
+            QVERIFY(renderer.render(surface, look, 144, st, hits));
+            QVERIFY(std::ranges::none_of(hits, [](const auto& z) { return z.kind == HitKind::Item; }));
+        }
     }
 
     void shellMultiFileDrag()
@@ -1177,14 +1224,23 @@ private slots:
         st.scrollY = 0;
         renderTimer.restart();
         for (int f = 0; f < kFrames; ++f) {
-            st.insertAt = f % 12;
+            st.insertion.slot = f % 12;
             QVERIFY(renderer.render(surface, look, 144, st, hits));
         }
         qInfo("Multi-selection and insertion line 150%% DPI: %.3f ms/frame",
             static_cast<double>(renderTimer.nsecsElapsed()) / 1e6 / kFrames);
 
-        st.insertAt = -1;
         st.selection = {};
+        st.dropActive = st.dropRestore = true;
+        renderTimer.restart();
+        for (int f = 0; f < kFrames; ++f) {
+            st.insertion.slot = f % 12;
+            QVERIFY(renderer.render(surface, look, 144, st, hits));
+        }
+        qInfo("Desktop icon return 150%% DPI: %.3f ms/frame",
+            static_cast<double>(renderTimer.nsecsElapsed()) / 1e6 / kFrames);
+        st.dropActive = st.dropRestore = false;
+        st.insertion = {};
         st.desktopIcon = true;
         st.visibleItems.resize(1);
         st.desktopMetrics = desktopIconMetrics({48, 115, 148, 144}, 144);

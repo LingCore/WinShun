@@ -587,24 +587,35 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
     const D2D1_RECT_F privBtn = placeBtn(HitKind::PrivacyButton);
     const D2D1_RECT_F searchBtn = showSearchBtn ? placeBtn(HitKind::SearchButton) : D2D1_RECT_F {};
 
-    // Official Phosphor 2.1.2 Regular icons (16dp container, 14dp on narrow boxes).
     const float glyphEm = (narrowHeader ? 14.f : 16.f) * scale;
-    m_phosphor.draw(m_target, m_brush, PhIcon::DotsThree,
-        (menuBtn.left + menuBtn.right) * 0.5f, (menuBtn.top + menuBtn.bottom) * 0.5f, glyphEm, toD2D(look.subtext));
-    m_phosphor.draw(m_target, m_brush, state.box.collapsed ? PhIcon::CaretDown : PhIcon::CaretUp,
-        (colBtn.left + colBtn.right) * 0.5f, (colBtn.top + colBtn.bottom) * 0.5f, glyphEm, toD2D(look.subtext));
-    if (showViewBtn) {
-        m_phosphor.draw(m_target, m_brush, !isListView ? PhIcon::List : PhIcon::SquaresFour,
-            (viewBtn.left + viewBtn.right) * 0.5f, (viewBtn.top + viewBtn.bottom) * 0.5f, glyphEm, toD2D(look.subtext));
-    }
-    m_phosphor.draw(m_target, m_brush, isPrivacyNow ? PhIcon::EyeSlash : PhIcon::Eye,
-        (privBtn.left + privBtn.right) * 0.5f, (privBtn.top + privBtn.bottom) * 0.5f, glyphEm,
-        toD2D(isPrivacyNow ? activeAccent : look.subtext));
-    if (showSearchBtn) {
-        const bool searchLit = state.searchActive || !state.filterQuery.empty();
-        m_phosphor.draw(m_target, m_brush, PhIcon::MagnifyingGlass,
-            (searchBtn.left + searchBtn.right) * 0.5f, (searchBtn.top + searchBtn.bottom) * 0.5f, glyphEm,
-            toD2D(searchLit ? activeAccent : look.subtext));
+    // Keep the title, tab hit areas and content fixed throughout the drag.
+    if (state.dropRestore && state.insertion.slot < 0) {
+        const auto tip = winshun::wide(tr(look.lang, "自动归类", "自動分類", "Auto-sort"));
+        const auto hint = D2D1::RectF(rightEdge + btnGap, btnY, menuBtn.right, btnY + btnSize);
+        fillRound(m_target, m_brush, hint, look.smallRadius * scale, toD2D(activeAccent, 0.18f));
+        if (auto* fmt = textFormat(look.fontFamily, DWRITE_FONT_WEIGHT_SEMI_BOLD, 11.f * scale, look.lang, DWRITE_TEXT_ALIGNMENT_CENTER)) {
+            if (auto* b = solidBrush(toD2D(look.text)))
+                m_target->DrawTextW(tip.c_str(), static_cast<UINT32>(tip.size()), fmt, hint, b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        }
+    } else {
+        // Official Phosphor 2.1.2 Regular icons (16dp container, 14dp on narrow boxes).
+        m_phosphor.draw(m_target, m_brush, PhIcon::DotsThree,
+            (menuBtn.left + menuBtn.right) * 0.5f, (menuBtn.top + menuBtn.bottom) * 0.5f, glyphEm, toD2D(look.subtext));
+        m_phosphor.draw(m_target, m_brush, state.box.collapsed ? PhIcon::CaretDown : PhIcon::CaretUp,
+            (colBtn.left + colBtn.right) * 0.5f, (colBtn.top + colBtn.bottom) * 0.5f, glyphEm, toD2D(look.subtext));
+        if (showViewBtn) {
+            m_phosphor.draw(m_target, m_brush, !isListView ? PhIcon::List : PhIcon::SquaresFour,
+                (viewBtn.left + viewBtn.right) * 0.5f, (viewBtn.top + viewBtn.bottom) * 0.5f, glyphEm, toD2D(look.subtext));
+        }
+        m_phosphor.draw(m_target, m_brush, isPrivacyNow ? PhIcon::EyeSlash : PhIcon::Eye,
+            (privBtn.left + privBtn.right) * 0.5f, (privBtn.top + privBtn.bottom) * 0.5f, glyphEm,
+            toD2D(isPrivacyNow ? activeAccent : look.subtext));
+        if (showSearchBtn) {
+            const bool searchLit = state.searchActive || !state.filterQuery.empty();
+            m_phosphor.draw(m_target, m_brush, PhIcon::MagnifyingGlass,
+                (searchBtn.left + searchBtn.right) * 0.5f, (searchBtn.top + searchBtn.bottom) * 0.5f, glyphEm,
+                toD2D(searchLit ? activeAccent : look.subtext));
+        }
     }
 
     // Left side of header: optional subfolder back button + tab strip / title.
@@ -674,6 +685,7 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
     // Body area when expanded.
     state.itemViewport = {};
     state.maxScrollY = 0;
+    state.itemsPerRow = 1;
     state.scrollRowStepPx = 0;
     state.lastRenderedListView = isListView;
     if (!state.box.collapsed && H > headerH + 6.f * scale) {
@@ -737,17 +749,7 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
         state.itemViewport = makeRect(contentClip.left, contentClip.top, contentClip.right, contentClip.bottom);
         m_target->PushAxisAlignedClip(contentClip, D2D1_ANTIALIAS_MODE_ALIASED);
 
-        if (state.dropRestore) {
-            const float cx = W * 0.5f;
-            const float cy = (contentClip.top + contentClip.bottom) * 0.5f;
-            m_phosphor.draw(m_target, m_brush, PhIcon::SquaresFour, cx, cy - 11.f * scale, 24.f * scale, toD2D(activeAccent));
-            const auto tip = winshun::wide(tr(look.lang, "松开恢复自动归类", "放開恢復自動分類", "Drop to auto-categorize"));
-            if (auto* fmt = textFormat(look.fontFamily, DWRITE_FONT_WEIGHT_SEMI_BOLD, 12.f * scale, look.lang, DWRITE_TEXT_ALIGNMENT_CENTER)) {
-                if (auto* b = solidBrush(toD2D(look.text)))
-                    m_target->DrawTextW(tip.c_str(), static_cast<UINT32>(tip.size()), fmt,
-                        D2D1::RectF(bodyLeft, cy + 4.f * scale, bodyRight, cy + 25.f * scale), b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
-            }
-        } else if (isPrivacyNow) {
+        if (isPrivacyNow) {
             // Privacy Shield overlay: official Phosphor lock-simple icon.
             const float cx = (contentClip.left + contentClip.right) * 0.5f;
             const float cy = (contentClip.top + contentClip.bottom) * 0.5f - 8.f * scale;
@@ -884,6 +886,7 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
             const float availW = contentClip.right - contentClip.left - 4.f * scale;
             const float minTileW = 72.f * scale;
             const int cols = std::max(2, static_cast<int>(std::floor(availW / minTileW)));
+            state.itemsPerRow = cols;
             const float gapX = static_cast<float>(pxOf(4.f, scale));
             const float gapY = static_cast<float>(pxOf(6.f, scale));
             const float tileW = std::floor((availW - gapX * static_cast<float>(cols - 1)) / static_cast<float>(cols));
@@ -920,24 +923,32 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
             }
         }
 
-        if (state.insertAt >= 0) {
-            const HitZone* adjacent = nullptr;
+        if (state.insertion.slot >= 0 && !isPrivacyNow && !isNote) {
+            const int slot = state.insertion.slot;
+            const HitZone* prev = nullptr;
+            const HitZone* next = nullptr;
             for (const auto& hit : hits) {
-                if (hit.kind != HitKind::Item)
+                if (hit.kind != HitKind::Item || ::IsRectEmpty(&hit.rect))
                     continue;
-                if (hit.index == state.insertAt || hit.index + 1 == state.insertAt)
-                    adjacent = &hit;
+                if (hit.index + 1 == slot)
+                    prev = &hit;
+                if (hit.index == slot)
+                    next = &hit;
             }
-            if (adjacent) {
-                const RECT& r = adjacent->rect;
-                const bool before = adjacent->index == state.insertAt;
-                const float w = static_cast<float>(pxOf(2.f, scale));
+            const float w = static_cast<float>(pxOf(2.f, scale));
+            const bool before = next && !(prev && state.insertion.rowEnd);
+            const HitZone* anchor = before ? next : prev;
+            if (anchor || state.visibleItems.empty()) {
+                const auto r = anchor ? anchor->rect : state.itemViewport;
                 if (isListView) {
-                    const float y = before ? r.top + w / 2 : r.bottom - w / 2;
-                    drawLine(m_target, m_brush, static_cast<float>(r.left), y, static_cast<float>(r.right), y, w, toD2D(activeAccent));
+                    const float y = prev && next ? (prev->rect.bottom + next->rect.top) / 2.f
+                        : prev ? r.bottom - w / 2 : r.top + w / 2;
+                    drawLine(m_target, m_brush, static_cast<float>(r.left), y, contentClip.right - 4.f * scale, y, w, toD2D(activeAccent));
                 } else {
-                    const float x = before ? r.left + w / 2 : r.right - w / 2;
-                    drawLine(m_target, m_brush, x, static_cast<float>(r.top), x, static_cast<float>(r.bottom), w, toD2D(activeAccent));
+                    const float x = prev && next && prev->rect.top == next->rect.top ? (prev->rect.right + next->rect.left) / 2.f
+                        : before || !anchor ? r.left + w / 2 : r.right - w / 2;
+                    const float bottom = std::min(static_cast<float>(r.bottom), r.top + 76.f * scale);
+                    drawLine(m_target, m_brush, x, static_cast<float>(r.top), x, bottom, w, toD2D(activeAccent));
                 }
             }
         }
@@ -1027,27 +1038,40 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
     return SUCCEEDED(endHr);
 }
 
-int BoxRenderer::insertionSlot(const std::vector<HitZone>& hits, POINT pt, bool list)
+Insertion BoxRenderer::insertionSlot(const std::vector<HitZone>& hits, POINT pt, bool list)
 {
-    int slot = -1;
+    const HitZone* nearest = nullptr;
+    const HitZone* last = nullptr;
+    int rowLast = -1;
     LONG closestY = LONG_MAX;
     LONG closestX = LONG_MAX;
     for (const auto& hit : hits) {
-        if (hit.kind != HitKind::Item)
+        if (hit.kind != HitKind::Item || ::IsRectEmpty(&hit.rect))
             continue;
         const RECT& r = hit.rect;
-        if (slot < 0 && pt.y < r.top)
-            return -1;
+        if (!nearest && pt.y < r.top)
+            return {};
+        last = &hit;
         const LONG dy = std::max({0L, r.top - pt.y, pt.y - r.bottom});
         const LONG dx = std::max({0L, r.left - pt.x, pt.x - r.right});
-        if (dy > closestY || (dy == closestY && dx >= closestX))
+        if (dy > closestY)
+            continue;
+        rowLast = hit.index;
+        // A tie between rows belongs to the lower row, including its first gap.
+        if (nearest && r.top == nearest->rect.top && dx >= closestX)
             continue;
         closestY = dy;
         closestX = dx;
-        const bool after = list ? pt.y >= (r.top + r.bottom) / 2 : pt.x >= (r.left + r.right) / 2;
-        slot = hit.index + (after || pt.y > r.bottom ? 1 : 0);
+        nearest = &hit;
     }
-    return slot;
+    if (!nearest)
+        return {};
+    if (pt.y >= last->rect.bottom)
+        return {last->index + 1, true};
+    const RECT& r = nearest->rect;
+    const bool after = list ? pt.y >= (r.top + r.bottom) / 2 : pt.x >= (r.left + r.right) / 2;
+    const int slot = nearest->index + (after ? 1 : 0);
+    return {slot, !list && after && nearest->index == rowLast};
 }
 
 HitZone BoxRenderer::hitTest(const std::vector<HitZone>& hits, int px, int py)

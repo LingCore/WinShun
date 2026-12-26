@@ -208,7 +208,7 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
         return b;
     };
 
-    enum class Preview { Normal, Capsule, TabDrop, Restore, DesktopIcon, Reorder };
+    enum class Preview { Normal, Capsule, TabDrop, Restore, AutoRestore, DesktopIcon, Reorder };
     auto renderCase = [&](const wchar_t* fileName, const std::string& style, bool dark, const std::string& locale,
                           UINT dpi, const deskbox::Box& box, const std::vector<deskbox::FileEntry>& items,
                           const std::wstring& filter = {}, bool peek = false, const std::wstring& note = {},
@@ -232,7 +232,7 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
         st.peekActive = peek;
         st.capsuleMode = preview == Preview::Capsule;
         st.tabDropTarget = preview == Preview::TabDrop;
-        st.dropActive = st.dropRestore = preview == Preview::Restore;
+        st.dropActive = st.dropRestore = preview == Preview::Restore || preview == Preview::AutoRestore;
         st.desktopIcon = standalone;
         st.desktopMetrics = metrics;
         st.noteText = note;
@@ -244,7 +244,12 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
         if (preview == Preview::Reorder) {
             st.selection.select(st.visibleItems, 2, true);
             st.hoverIndex = -1;
-            st.insertAt = 1;
+            st.insertion.slot = 1;
+        }
+        if (st.dropRestore) {
+            st.selection = {};
+            st.hoverIndex = -1;
+            st.insertion.slot = preview == Preview::Restore ? 1 : -1;
         }
         std::vector<deskbox::HitZone> hits;
         if (!renderer.render(surface, look, dpi, st, hits))
@@ -263,6 +268,8 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
         makeBox(220, 260, false, false, deskbox::ViewMode::List, true, true), sampleItems);
     ok &= renderCase(L"liquid-dark-privacy.png", "liquid", true, "zh", 96,
         makeBox(340, 240, false, true, deskbox::ViewMode::Grid, false, true), sampleItems);
+    ok &= renderCase(L"return-grid-150.png", "fluent", true, "zh", 144,
+        makeBox(348, 246, false, false, deskbox::ViewMode::Grid, true, true), sampleItems, {}, false, {}, Preview::Restore);
     ok &= renderCase(L"collapsed-header.png", "brand", false, "zh", 96,
         makeBox(340, 240, true, false, deskbox::ViewMode::Grid, true, true), sampleItems);
 
@@ -276,10 +283,14 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
                 box.tabs.front().title = "桌面檔案";
             ok &= renderCase((L"restore-" + suffix).c_str(), "fluent", dark, lang, dpi, box, items,
                 {}, false, {}, Preview::Restore);
+            ok &= renderCase((L"auto-restore-" + suffix).c_str(), "fluent", dark, lang, dpi, box, items,
+                {}, false, {}, Preview::AutoRestore);
             box.height = 230;
             ok &= renderCase((L"reorder-grid-" + suffix).c_str(), "fluent", dark, lang, dpi, box, items,
                 {}, false, {}, Preview::Reorder);
             box.tabs.front().viewMode = deskbox::ViewMode::List;
+            ok &= renderCase((L"restore-list-" + suffix).c_str(), "fluent", dark, lang, dpi, box, items,
+                {}, false, {}, Preview::Restore);
             ok &= renderCase((L"reorder-list-" + suffix).c_str(), "fluent", dark, lang, dpi, box, items,
                 {}, false, {}, Preview::Reorder);
             ok &= renderCase((L"icon-" + suffix).c_str(), "fluent", dark, lang, dpi, box, {items[1]},

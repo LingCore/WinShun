@@ -75,6 +75,13 @@ struct HitZone {
     int index = -1; // tab index or visible item index
 };
 
+// A wrapped gap has two visual positions: end of one row or start of the next.
+struct Insertion {
+    int slot = -1;
+    bool rowEnd = false;
+    bool operator==(const Insertion&) const = default;
+};
+
 struct RenderState {
     Box box;
     std::vector<FileEntry> visibleItems;
@@ -103,12 +110,13 @@ struct RenderState {
     bool defaultListView = false;
     int hoverIndex = -1;
     FileSelection selection;
-    int insertAt = -1; // gap before this item, or after the last one
+    Insertion insertion;
     RECT itemViewport {};
     HitKind hoverButton = HitKind::None;
     int hoverTab = -1;
     int scrollY = 0; // physical pixels
     int maxScrollY = 0; // output populated by render()
+    int itemsPerRow = 1;
     int scrollRowStepPx = 0; // output populated by render() (rowH+gap or tileH+gap)
     bool lastRenderedListView = false; // output populated by render()
     float scrollbarTrackTop = 0.f; // output populated by render()
@@ -145,7 +153,7 @@ public:
     bool render(Surface& surface, const Look& look, UINT dpi, RenderState& state, std::vector<HitZone>& hits);
 
     // Hit-tests a physical window-relative point against the last rendered zones.
-    static int insertionSlot(const std::vector<HitZone>& hits, POINT pt, bool list);
+    static Insertion insertionSlot(const std::vector<HitZone>& hits, POINT pt, bool list);
     static HitZone hitTest(const std::vector<HitZone>& hits, int px, int py);
     // True for controls that execute on every single click (so WM_LBUTTONDBLCLK
     // must dispatch as another single click rather than being swallowed).

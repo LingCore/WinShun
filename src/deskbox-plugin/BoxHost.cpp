@@ -223,9 +223,13 @@ struct BoxHost::BoxWindow {
         return key;
     }
 
-    int insertionSlot(POINT screen) const
+    Insertion insertionSlot(POINT screen) const
     {
         ::ScreenToClient(hwnd, &screen);
+        if (screen.y < state.itemViewport.top)
+            return {};
+        if (state.visibleItems.empty())
+            return {0};
         return BoxRenderer::insertionSlot(hits, screen, state.lastRenderedListView);
     }
 
@@ -1014,14 +1018,48 @@ bool BoxHost::sameDragView(const BoxWindow& bw) const
     return m_dragSource == &bw && tab && tab->id == m_dragTab && bw.orderKey() == m_dragFolder;
 }
 
-void BoxHost::reorderItems(BoxWindow& bw, const FilePaths& paths, int slot)
+bool BoxHost::canInsertIcon(const BoxWindow& bw) const
+{
+    if (m_fileOrigin != FileOrigin::DesktopIcon || !bw.desktopRoot() || bw.state.globalPrivacy
+        || bw.state.box.privacy || !m_dragSource || m_dragSource->state.visibleItems.empty())
+        return false;
+    const auto& item = m_dragSource->state.visibleItems.front();
+    return matchesCategoryFilter(bw.state.box.currentTab()->filterMode, item.isFolder, item.ext)
+        && (bw.state.filterQuery.empty() || matchesQuery(item.name, bw.state.filterQuery));
+}
+
+void BoxHost::placeReturnedIcon(BoxWindow& bw, const FilePaths& paths, int slot)
+{
+    auto& state = bw.state;
+    const auto& items = state.visibleItems;
+    const auto found = std::ranges::find(items, paths.front(), &FileEntry::fullPath);
+    if (found == items.end())
+        return;
+
+    // The preview excluded this icon. Refresh has just reinserted it in sort order.
+    slot = std::min(slot, static_cast<int>(items.size()) - 1);
+    const int current = static_cast<int>(found - items.begin());
+    reorderItems(bw, paths, current < slot ? slot + 1 : slot);
+    state.selection.select(items, slot);
+
+    // Appending to a full grid row can push the new item below the viewport.
+    const int top = (slot / state.itemsPerRow) * state.scrollRowStepPx;
+    const int height = state.itemViewport.bottom - state.itemViewport.top;
+    const int minY = std::max(0, top + state.scrollRowStepPx - height);
+    const int y = std::clamp(state.scrollY, std::min(top, minY), top);
+    bw.resetScroll();
+    state.scrollY = y;
+    bw.scrollPosY = bw.scrollTargetY = y;
+}
+
+bool BoxHost::reorderItems(BoxWindow& bw, const FilePaths& paths, int slot)
 {
     Tab* tab = bw.state.box.currentTab();
     if (!tab)
-        return;
+        return false;
     auto order = reorderedPaths(bw.state.visibleItems, paths, slot);
     if (order.empty())
-        return;
+        return false;
     if (!bw.state.filterQuery.empty()) {
         // Reorder just the matching slots. Clearing a search must not shuffle hidden files.
         auto filter = std::exchange(bw.state.filterQuery, {});
@@ -1041,8 +1079,7 @@ void BoxHost::reorderItems(BoxWindow& bw, const FilePaths& paths, int slot)
     }
     tab->manualOrders[bw.orderKey()] = std::move(order);
     refreshBoxContent(bw, false);
-    paintBox(bw);
-    saveAndNotifyLayout();
+    return true;
 }
 
 bool BoxHost::acceptsDrop(const BoxWindow& bw) const
@@ -1051,7 +1088,7 @@ bool BoxHost::acceptsDrop(const BoxWindow& bw) const
     if (bw.state.box.collapsed || !tab)
         return false;
     if (sameDragView(bw))
-        return bw.state.insertAt >= 0;
+        return bw.state.insertion.slot >= 0;
     if (tab->kind != BoxKind::Folder)
         return false;
     // All desktop categories share the same folder. A loose icon can be put
@@ -1075,7 +1112,7 @@ void BoxHost::dragItems(BoxWindow& bw, const FilePaths& paths)
     {
         const ScopedFlag dragging(m_dragActive);
         m_fileOrigin = bw.state.desktopIcon ? FileOrigin::DesktopIcon : desktop ? FileOrigin::DesktopBox : FileOrigin::Other;
-        m_restoreIcon = false;
+        m_restoreIcon.reset();
         m_reorderSlot = -1;
         m_dragSource = &bw;
         m_dragTab = bw.state.box.currentTab() ? bw.state.box.currentTab()->id : "";
@@ -1091,7 +1128,10 @@ void BoxHost::dragItems(BoxWindow& bw, const FilePaths& paths)
         m_cb.onLog("warning", "Shell file drag HRESULT=" + std::to_string(result.status));
 
     if (m_reorderSlot >= 0) {
-        reorderItems(bw, paths, m_reorderSlot);
+        if (reorderItems(bw, paths, m_reorderSlot)) {
+            paintBox(bw);
+            saveAndNotifyLayout();
+        }
         return;
     }
     if (result.desktopPoint || m_restoreIcon) {
@@ -1131,6 +1171,8 @@ void BoxHost::dragItems(BoxWindow& bw, const FilePaths& paths)
                 continue;
             box->state.selection = {};
             refreshBoxContent(*box, true, &cache);
+            if (m_restoreIcon && key == m_restoreIcon->target && m_restoreIcon->slot >= 0)
+                placeReturnedIcon(*box, paths, m_restoreIcon->slot);
             paintBox(*box);
         }
         rebuildWatchers();
@@ -1356,8 +1398,9 @@ void BoxHost::rebuildWindows()
                         rawBw->dragHoverTab = -1;
                     }
                     const bool reorder = active && sameDragView(*rawBw);
-                    const int previous = rawBw->state.insertAt;
-                    if (reorder && rawBw->state.maxScrollY > 0) {
+                    const bool place = reorder || (active && canInsertIcon(*rawBw));
+                    const auto previous = rawBw->state.insertion;
+                    if (place && rawBw->state.maxScrollY > 0) {
                         POINT client = screenPt;
                         ::ScreenToClient(rawBw->hwnd, &client);
                         const RECT& view = rawBw->state.itemViewport;
@@ -1375,10 +1418,10 @@ void BoxHost::rebuildWindows()
                             }
                         }
                     }
-                    rawBw->state.insertAt = reorder ? rawBw->insertionSlot(screenPt) : -1;
+                    rawBw->state.insertion = place ? rawBw->insertionSlot(screenPt) : Insertion {};
                     const bool nextDropActive = active && !reorder && acceptsDrop(*rawBw);
                     rawBw->state.dropRestore = nextDropActive && m_fileOrigin == FileOrigin::DesktopIcon && rawBw->desktopRoot();
-                    if (switchedTab || previous != rawBw->state.insertAt || rawBw->state.dropActive != nextDropActive || rawBw->state.dropCopyMode != copyMode) {
+                    if (switchedTab || previous != rawBw->state.insertion || rawBw->state.dropActive != nextDropActive || rawBw->state.dropCopyMode != copyMode) {
                         rawBw->state.dropActive = nextDropActive;
                         rawBw->state.dropCopyMode = copyMode;
                         paintBox(*rawBw);
@@ -1387,12 +1430,13 @@ void BoxHost::rebuildWindows()
                 .onDropFiles = [this, rawBw](const FilePaths& files, bool copyMode, POINT screenPt) {
                     rawBw->dragHoverTab = -1;
                     if (sameDragView(*rawBw)) {
-                        m_reorderSlot = rawBw->insertionSlot(screenPt);
+                        m_reorderSlot = rawBw->insertionSlot(screenPt).slot;
                         return m_reorderSlot >= 0;
                     }
                     const Tab* t = rawBw->state.box.currentTab();
                     if (m_fileOrigin == FileOrigin::DesktopIcon && rawBw->desktopRoot()) {
-                        m_restoreIcon = true;
+                        const int slot = canInsertIcon(*rawBw) ? rawBw->insertionSlot(screenPt).slot : -1;
+                        m_restoreIcon = IconReturn {rawBw->id, slot};
                         return true;
                     }
                     if (!t || t->kind != BoxKind::Folder || !shellTransferFiles(files, resolveTabFolder(*rawBw, *t), copyMode, rawBw->hwnd))
