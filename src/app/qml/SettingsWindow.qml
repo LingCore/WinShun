@@ -6836,8 +6836,9 @@ Window {
                     title: qsTr("用数字键直接打开")
                     unlocks: [resultNumberHintsRow]
                     keywords: qsTr("快捷键;数字键;序号;Ctrl+1;Alt+1;冲突;hotkey").split(";")
-                    description: qsTr("按 %1+1 至 9 打开当前可见行")
-                                 .arg(window.editor.numberKeys === "alt" ? "Alt" : "Ctrl")
+                    description: window.editor.numberKeys === "off" ? ""
+                                 : qsTr("按 %1+1 至 9 打开当前可见行")
+                                   .arg(window.editor.numberKeys === "alt" ? "Alt" : "Ctrl")
 
                     ScopeTabs {
                         labels: ["Ctrl+1–9", "Alt+1–9", qsTr("关闭")]
@@ -9406,10 +9407,11 @@ Window {
                     title: qsTr("面板内数字键粘贴")
                     unlocks: [clipNumberHintsRow]
                     keywords: qsTr("快捷键;数字键;序号;Alt+1;Ctrl+1;冲突;hotkey").split(";")
-                    description: (window.editor.clipboardPlainByDefault
-                                  ? qsTr("按 %1+1 至 9 粘贴可见条目，加 Shift 保留格式")
-                                  : qsTr("按 %1+1 至 9 粘贴可见条目，加 Shift 贴纯文本"))
-                                 .arg(window.editor.clipboardNumberKeys === "ctrl" ? "Ctrl" : "Alt")
+                    description: window.editor.clipboardNumberKeys === "off" ? ""
+                                 : (window.editor.clipboardPlainByDefault
+                                    ? qsTr("按 %1+1 至 9 粘贴可见条目，加 Shift 保留格式")
+                                    : qsTr("按 %1+1 至 9 粘贴可见条目，加 Shift 贴纯文本"))
+                                   .arg(window.editor.clipboardNumberKeys === "ctrl" ? "Ctrl" : "Alt")
 
                     ScopeTabs {
                         labels: ["Alt+1–9", "Ctrl+1–9", qsTr("关闭")]

@@ -12076,7 +12076,7 @@
     </message>
     <message>
         <source>按键一览</source>
-        <translation>Клавиатурные сократы на первый взгляд</translation>
+        <translation>Обзор клавиш</translation>
     </message>
     <message>
         <source>类型与筛选</source>
@@ -12884,11 +12884,11 @@
     </message>
     <message>
         <source>全屏;游戏;快捷键;屏蔽;暂停;clipboard;fullscreen</source>
-        <translation>полный экран;игра;горячая клавиза;блокировка;пауза;буфер обмена;полный экран</translation>
+        <translation>полный экран;игра;горячая клавиша;блокировка;пауза;буфер обмена;полный экран</translation>
     </message>
     <message>
         <source>双击修饰键呼出</source>
-        <translation>Двойной нажатие модификатора для вызова</translation>
+        <translation>Двойное нажатие модификатора для вызова</translation>
     </message>
     <message>
         <source>全局组合键与连按行为</source>
@@ -13248,7 +13248,7 @@
     </message>
     <message>
         <source>直接打开搜索面板</source>
-        <translation>Открыть поланель поиска</translation>
+        <translation>Открыть панель поиска</translation>
     </message>
     <message>
         <source>完整窗口;面板;全局;热键;快捷键;full search;panel;hotkey</source>
@@ -23324,11 +23324,11 @@
     </message>
     <message>
         <source>双击 %1 已经在“快捷键”里用掉了（左右都算，那里可以改成只认一边）</source>
-        <translation>Двойной нажатие %1 уже занято в разделе «Горячие клавиши» (обе стороны; там можно настроить распознавание только с одной стороны).</translation>
+        <translation>Двойное нажатие %1 уже занято в разделе «Горячие клавиши» (обе стороны; там можно настроить распознавание только с одной стороны).</translation>
     </message>
     <message>
         <source>双击 %1 已经在“快捷键”里用掉了，换一个</source>
-        <translation>Двойной нажатие %1 уже занято в разделе «Горячие клавиши». Выберите другую.</translation>
+        <translation>Двойное нажатие %1 уже занято в разделе «Горячие клавиши». Выберите другую.</translation>
     </message>
     <message>
         <source>%1 已经是别处的快捷键，双击会没反应，换一个</source>
