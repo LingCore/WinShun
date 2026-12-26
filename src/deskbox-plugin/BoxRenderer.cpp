@@ -879,7 +879,7 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
 
                 if (state.selection.paths.contains(entry.fullPath))
                     fillRound(m_target, m_brush, rowR, look.smallRadius * scale, toD2D(activeAccent, 0.22f));
-                else if (static_cast<int>(i) == state.hoverIndex)
+                else if (state.wheelMotion == WheelMotion::Idle && static_cast<int>(i) == state.hoverIndex)
                     fillRound(m_target, m_brush, rowR, look.smallRadius * scale, toD2D(look.hover));
 
                 const float ix = rowR.left + 6.f * scale;
@@ -941,7 +941,7 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
 
                 if (state.selection.paths.contains(entry.fullPath))
                     fillRound(m_target, m_brush, tileR, look.controlRadius * scale, toD2D(activeAccent, 0.22f));
-                else if (static_cast<int>(i) == state.hoverIndex)
+                else if (state.wheelMotion == WheelMotion::Idle && static_cast<int>(i) == state.hoverIndex)
                     fillRound(m_target, m_brush, tileR, look.controlRadius * scale, toD2D(look.hover));
 
                 drawGridItem(tileR, entry, labelFmt);

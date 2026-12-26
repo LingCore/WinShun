@@ -1574,6 +1574,53 @@ private slots:
         QVERIFY(proc.waitForFinished(5000));
     }
 
+    void wheelMotionHidesOnlyHover()
+    {
+        BoxRenderer renderer;
+        QVERIFY(renderer.init());
+        Surface surface;
+        QVERIFY(surface.ensure(520, 450));
+        const auto look = lookOf({}, "dark", "zh", 88);
+        RenderState st;
+        st.box.tabs.push_back(Tab {.id = "recent", .title = "最近文件", .kind = BoxKind::Smart});
+        for (int i = 0; i < 40; ++i) {
+            const auto name = L"item" + std::to_wstring(i);
+            st.visibleItems.push_back(FileEntry {name, name});
+        }
+        std::vector<HitZone> hits;
+        const auto frame = [&] {
+            if (!renderer.render(surface, look, 144, st, hits))
+                return QByteArray {};
+            return QByteArray(static_cast<const char*>(surface.bits), surface.width * surface.height * 4);
+        };
+        for (auto view : {ViewMode::List, ViewMode::Grid}) {
+            st.box.tabs.front().viewMode = view;
+            st.scrollY = 17;
+            st.selection = {};
+            st.hoverIndex = -1;
+            const auto plain = frame();
+            QVERIFY(!plain.isEmpty());
+            st.selection.select(st.visibleItems, 1);
+            const auto selected = frame();
+            QVERIFY(selected != plain);
+            st.hoverIndex = 2;
+            const auto hovered = frame();
+            QVERIFY(hovered != selected);
+            for (auto motion : {WheelMotion::Glide, WheelMotion::Direct}) {
+                st.wheelMotion = motion;
+                QVERIFY(frame() == selected);
+                const auto it = std::ranges::find(hits, 2, &HitZone::index);
+                QVERIFY(it != hits.end());
+                const RECT& r = it->rect;
+                const auto target = BoxRenderer::hitTest(hits, (r.left + r.right) / 2, (r.top + r.bottom) / 2);
+                QCOMPARE(target.kind, HitKind::Item);
+                QCOMPARE(target.index, 2);
+            }
+            st.wheelMotion = WheelMotion::Idle;
+            QVERIFY(frame() == hovered);
+        }
+    }
+
     void performanceBudget()
     {
         // 1. Direct2D software renderer throughput at 150% DPI with 24 items & cached IconBitmaps.

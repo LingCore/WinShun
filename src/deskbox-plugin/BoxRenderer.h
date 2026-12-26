@@ -83,6 +83,8 @@ struct Insertion {
     bool operator==(const Insertion&) const = default;
 };
 
+enum class WheelMotion { Idle, Glide, Direct };
+
 struct RenderState {
     Box box;
     std::vector<FileEntry> visibleItems;
@@ -109,6 +111,7 @@ struct RenderState {
     bool dropCopyMode = false;
     bool showExtensions = false;
     bool defaultListView = false;
+    WheelMotion wheelMotion = WheelMotion::Idle;
     int hoverIndex = -1;
     FileSelection selection;
     Insertion insertion;

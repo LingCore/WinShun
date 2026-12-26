@@ -255,23 +255,29 @@ struct BoxHost::BoxWindow {
     LARGE_INTEGER scrollStartQpc {};
     int scrollDragStartY = 0;
     int scrollDragStartScroll = 0;
-    bool scrollAnimating = false;
     bool hasPainted = false;
     int dragHoverTab = -1;
     ULONGLONG dragHoverStartTick = 0;
     bool edgeExpanded = false;
 
+    void stopWheel()
+    {
+        if (state.wheelMotion == WheelMotion::Idle)
+            return;
+        state.wheelMotion = WheelMotion::Idle;
+        state.hoverIndex = -1;
+        scrollDir = 0;
+        scrollStartQpc.QuadPart = 0;
+        ::KillTimer(hwnd, kTimerScroll);
+    }
+
     void resetScroll()
     {
+        stopWheel();
         state.scrollY = 0;
         scrollFromY = 0.0;
         scrollPosY = 0.0;
         scrollTargetY = 0.0;
-        scrollDir = 0;
-        scrollStartQpc.QuadPart = 0;
-        scrollAnimating = false;
-        if (hwnd)
-            ::KillTimer(hwnd, kTimerScroll);
     }
 };
 
@@ -798,7 +804,7 @@ void BoxHost::trimIdleResources()
     if (m_menuOpen)
         return;
     for (const auto& [id, bw] : m_windows) {
-        if (bw->dragMode != DragMode::None || bw->scrollAnimating || bw->fadeAlpha != 255)
+        if (bw->dragMode != DragMode::None || bw->state.wheelMotion != WheelMotion::Idle || bw->fadeAlpha != 255)
             return;
     }
     // DWM retains its own composited texture for UpdateLayeredWindow windows, so we can
@@ -960,7 +966,7 @@ void BoxHost::syncAnimationTimerResolution()
 {
     bool anyActive = false;
     for (const auto& [id, bw] : m_windows) {
-        if (bw->scrollAnimating || bw->fadeAlpha < 255) {
+        if (bw->state.wheelMotion == WheelMotion::Glide || bw->fadeAlpha < 255) {
             anyActive = true;
             break;
         }
@@ -1815,7 +1821,7 @@ void BoxHost::paintBox(BoxWindow& bw)
 
     bw.hasPainted = true;
     presentBox(bw);
-    if (!bw.scrollAnimating && bw.fadeAlpha == 255 && m_hostHwnd && ::IsWindow(m_hostHwnd))
+    if (bw.state.wheelMotion != WheelMotion::Glide && bw.fadeAlpha == 255 && m_hostHwnd && ::IsWindow(m_hostHwnd))
         ::SetTimer(m_hostHwnd, kTimerHostIdleTrim, 15000, nullptr);
 }
 
@@ -2021,7 +2027,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             presentBox(bw);
             return 0;
         }
-        if (wp == kTimerScroll) {
+        if (wp == kTimerScroll && bw.state.wheelMotion == WheelMotion::Glide) {
             constexpr double kScrollGlideSec = 0.165; // matches Win顺's crisp OutCubic ListWheelScroll feel
             LARGE_INTEGER nowQpc {}, freq {};
             ::QueryPerformanceCounter(&nowQpc);
@@ -2033,16 +2039,10 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             const double maxScroll = static_cast<double>(bw.state.maxScrollY);
             bw.scrollTargetY = std::clamp(bw.scrollTargetY, 0.0, maxScroll);
             const int prevIntY = bw.state.scrollY;
-            if (elapsedSec >= kScrollGlideSec || std::abs(bw.scrollTargetY - bw.scrollPosY) <= 0.5) {
+            const bool settled = elapsedSec >= kScrollGlideSec || std::abs(bw.scrollTargetY - bw.scrollPosY) <= 0.5;
+            if (settled) {
                 bw.scrollPosY = bw.scrollTargetY;
                 bw.state.scrollY = static_cast<int>(std::lround(bw.scrollPosY));
-                bw.scrollAnimating = false;
-                bw.scrollDir = 0;
-                bw.scrollStartQpc.QuadPart = 0;
-                ::KillTimer(bw.hwnd, kTimerScroll);
-                syncAnimationTimerResolution();
-                if (m_hostHwnd && ::IsWindow(m_hostHwnd))
-                    ::SetTimer(m_hostHwnd, kTimerHostIdleTrim, 15000, nullptr);
             } else {
                 const double t = std::clamp(elapsedSec / kScrollGlideSec, 0.0, 1.0);
                 const double inv = 1.0 - t;
@@ -2050,43 +2050,34 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                 bw.scrollPosY = bw.scrollFromY + (bw.scrollTargetY - bw.scrollFromY) * eased;
                 bw.state.scrollY = std::clamp(static_cast<int>(std::lround(bw.scrollPosY)), 0, bw.state.maxScrollY);
             }
-            // Keep hover highlight synced under the stationary cursor with strictly 1 paint per frame.
-            POINT cur {};
-            bool cursorInside = false;
-            if (::GetCursorPos(&cur)) {
-                RECT wr {};
-                if (::GetWindowRect(bw.hwnd, &wr) && ::PtInRect(&wr, cur)) {
-                    ::ScreenToClient(bw.hwnd, &cur);
-                    cursorInside = true;
-                }
-            }
-            if (bw.state.scrollY != prevIntY) {
-                if (cursorInside) {
-                    const int dy = bw.state.scrollY - prevIntY;
-                    const HitZone pred = BoxRenderer::hitTest(bw.hits, cur.x, cur.y + dy);
-                    bw.state.hoverIndex = (pred.kind == HitKind::Item) ? pred.index : -1;
-                } else {
-                    bw.state.hoverIndex = -1;
-                }
+            if (bw.state.scrollY != prevIntY)
                 paintBox(bw);
-            }
-            if (!bw.scrollAnimating) {
-                const int nextHover = cursorInside
-                    ? ([&] {
-                          const HitZone hz = BoxRenderer::hitTest(bw.hits, cur.x, cur.y);
-                          return hz.kind == HitKind::Item ? hz.index : -1;
-                      }())
-                    : -1;
-                if (nextHover != bw.state.hoverIndex) {
-                    bw.state.hoverIndex = nextHover;
+            if (!settled)
+                return 0;
+        }
+        if (wp == kTimerScroll) {
+            // Resolve hover once against the final painted hit zones. While rows
+            // move, even a stationary pointer crosses item boundaries and gaps.
+            if (bw.state.wheelMotion == WheelMotion::Idle)
+                return 0;
+            bw.stopWheel();
+            syncAnimationTimerResolution();
+            POINT cur {};
+            if (!m_menuOpen && bw.dragMode == DragMode::None && ::GetCursorPos(&cur)
+                && ::WindowFromPoint(cur) == bw.hwnd && ::ScreenToClient(bw.hwnd, &cur)) {
+                const auto hit = BoxRenderer::hitTest(bw.hits, cur.x, cur.y);
+                if (hit.kind == HitKind::Item) {
+                    bw.state.hoverIndex = hit.index;
                     paintBox(bw);
                 }
             }
+            if (m_hostHwnd)
+                ::SetTimer(m_hostHwnd, kTimerHostIdleTrim, 15000, nullptr);
             return 0;
         }
         if (wp == kTimerTooltip) {
             ::KillTimer(bw.hwnd, kTimerTooltip);
-            if (m_menuOpen || bw.dragMode != DragMode::None || bw.scrollAnimating
+            if (m_menuOpen || bw.dragMode != DragMode::None || bw.state.wheelMotion != WheelMotion::Idle
                 || bw.state.box.collapsed || bw.state.capsuleMode || bw.state.globalPrivacy || bw.state.box.privacy) {
                 return 0;
             }
@@ -2318,7 +2309,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         }
 
         const HitZone z = BoxRenderer::hitTest(bw.hits, x, y);
-        const int newHoverItem = (z.kind == HitKind::Item) ? z.index : -1;
+        const int newHoverItem = z.kind == HitKind::Item && bw.state.wheelMotion == WheelMotion::Idle ? z.index : -1;
         const int newHoverTab = (z.kind == HitKind::Tab) ? z.index : -1;
         const HitKind newHoverBtn = (z.kind == HitKind::BackButton || z.kind == HitKind::SearchButton
                                         || z.kind == HitKind::PrivacyButton
@@ -2467,8 +2458,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         case HitKind::ScrollbarThumb:
             if (bw.state.maxScrollY > 0) {
-                bw.scrollAnimating = false;
-                ::KillTimer(bw.hwnd, kTimerScroll);
+                bw.stopWheel();
                 syncAnimationTimerResolution();
                 bw.dragMode = DragMode::ScrollbarThumb;
                 bw.scrollDragStartY = y;
@@ -2484,8 +2474,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                 bw.scrollTargetY = static_cast<double>(target);
                 bw.scrollPosY = static_cast<double>(target);
                 bw.state.scrollY = target;
-                bw.scrollAnimating = false;
-                ::KillTimer(bw.hwnd, kTimerScroll);
+                bw.stopWheel();
                 syncAnimationTimerResolution();
                 paintBox(bw);
             }
@@ -2493,8 +2482,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         case HitKind::Item:
             if (z.index < 0 || z.index >= static_cast<int>(bw.state.visibleItems.size()))
                 return 0;
-            bw.scrollAnimating = false;
-            ::KillTimer(bw.hwnd, kTimerScroll);
+            bw.stopWheel();
             syncAnimationTimerResolution();
             bw.itemPressPath = bw.state.visibleItems[z.index].fullPath;
             // A press inside a group can start a drag. Collapse/toggle only on a plain release.
@@ -2757,8 +2745,9 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         const int fallbackRow = static_cast<int>(std::lround((bw.state.lastRenderedListView ? 32.0 : 82.0) * dpi / 96.0));
         const int rowStep = bw.state.scrollRowStepPx > 0 ? bw.state.scrollRowStepPx : fallbackRow;
 
-        const double curPos = bw.scrollAnimating ? bw.scrollPosY : static_cast<double>(bw.state.scrollY);
-        const double nextTarget = computeWheelScrollTarget(curPos, bw.scrollTargetY, bw.scrollDir, bw.scrollAnimating,
+        const bool gliding = bw.state.wheelMotion == WheelMotion::Glide;
+        const double curPos = gliding ? bw.scrollPosY : static_cast<double>(bw.state.scrollY);
+        const double nextTarget = computeWheelScrollTarget(curPos, bw.scrollTargetY, bw.scrollDir, gliding,
             delta, rowStep, bw.state.lastRenderedListView, static_cast<int>(sysLines), bw.state.maxScrollY);
 
         if (std::abs(nextTarget - curPos) > 0.25 || std::abs(nextTarget - bw.scrollTargetY) > 0.25) {
@@ -2769,8 +2758,9 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                 // Precision touchpad / high-res wheel: track pointer 1:1 with zero artificial lag.
                 bw.scrollPosY = nextTarget;
                 bw.state.scrollY = std::clamp(static_cast<int>(std::lround(nextTarget)), 0, bw.state.maxScrollY);
-                bw.scrollAnimating = false;
-                ::KillTimer(bw.hwnd, kTimerScroll);
+                bw.state.wheelMotion = WheelMotion::Direct;
+                // Precision wheels have no glide timer; wait for a pause in the input burst.
+                ::SetTimer(bw.hwnd, kTimerScroll, 90, nullptr);
                 syncAnimationTimerResolution();
                 paintBox(bw);
             } else {
@@ -2778,7 +2768,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                 // (no jarring initial teleport jump; immediate reversal discards old momentum).
                 bw.scrollFromY = curPos;
                 ::QueryPerformanceCounter(&bw.scrollStartQpc);
-                bw.scrollAnimating = true;
+                bw.state.wheelMotion = WheelMotion::Glide;
                 syncAnimationTimerResolution();
                 ::SetTimer(bw.hwnd, kTimerScroll, 8, nullptr);
             }
