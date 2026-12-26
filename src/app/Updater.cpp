@@ -427,11 +427,20 @@ void Updater::checkIfDue()
 
 void Updater::check(bool manual)
 {
-    if (m_checking)
+    if (m_checking || (manual && m_stage != Stage::Idle))
         return;
     m_checking = true;
-    if (manual)
+    if (manual) {
+        // Do not offer the previous package while checking, or report it as
+        // current if the request fails. A 304 needs that same cached answer.
+        m_release.reset();
+        m_etag.clear();
         m_problem.clear();
+        if (!m_installProblem.isEmpty()) {
+            m_installProblem.clear();
+            emit installChanged();
+        }
+    }
     emit changed();
 
     // Scoop installs the portable zip.

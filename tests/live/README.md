@@ -6,6 +6,7 @@
 
 | 文件夹 | 改什么时跑 | 影响 |
 |---|---|---|
+| `tray-update` | 托盘“检查更新”在已有可用版本时重新查最新版，使用本机模拟更新源 | 隔离桌面，需独立登录会话内没有运行中的 Win顺，不安装 |
 | `archive-plugin` | 压缩包搜索插件、`src/archive-reader` | 无 |
 | `semantic-plugin` | 按意思找：`empty`（没有文件时说什么）、`keep`（更新后索引还在）、`status`（建索引的进度）；`fake_embeddings.py` 是假的模型服务，也给 `wsbench --semantic` 用 | 无 |
 | `table-ocr` | “复制为表格”的识别；`corpus.py` 造样本，`score.py` 打分 | 无 |

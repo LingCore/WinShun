@@ -288,9 +288,8 @@ void App::showTrayMenu()
         showPluginUpdates();
         break;
     case CheckUpdateCommand:
-        // A version already known is shown at once; otherwise the dialog says "checking".
-        if (!m_updater->available())
-            m_updater->check(true);
+        // Unlike UpdateCommand, this explicitly asks for a fresh answer.
+        m_updater->check(true);
         showUpdate();
         break;
     case RestartCommand:
