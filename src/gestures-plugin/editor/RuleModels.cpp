@@ -45,7 +45,16 @@ QString gestureWords(const std::string& on, bool chinese)
     const QString stroke = strokeWords(parsed->stroke);
     const QString trigger = parsed->trigger == gestures::MouseButton::Any ? QString() : qstr(gestures::buttonTitle(parsed->trigger, chinese));
     const QString chord = parsed->chord == gestures::MouseButton::Any ? QString() : qstr(gestures::buttonTitle(parsed->chord, chinese));
+    const QString chordKey = QString::fromStdString(parsed->chordKey);
     const QString keys = qstr(gestures::modifiersTitle(parsed->modifiers)); // "Shift", "Ctrl+Alt"; empty for none
+    if (parsed->stroke.empty() && !chordKey.isEmpty()) {
+        if (!keys.isEmpty())
+            return trigger.isEmpty() ? Text::tr("按住 %1 和手势键，再按 %2").arg(keys, chordKey)
+                                     : Text::tr("按住 %1 和%2，再按 %3").arg(keys, trigger, chordKey);
+        if (!trigger.isEmpty())
+            return Text::tr("按住%1，再按 %2").arg(trigger, chordKey);
+        return Text::tr("按住手势键，再按 %1").arg(chordKey);
+    }
     if (parsed->stroke.empty() && !chord.isEmpty()) {
         if (!keys.isEmpty())
             return trigger.isEmpty() ? Text::tr("按住 %1 和手势键，再点%2").arg(keys, chord)
@@ -57,6 +66,8 @@ QString gestureWords(const std::string& on, bool chinese)
     QString body = stroke;
     if (!chord.isEmpty())
         body = Text::tr("%1，再点%2").arg(body, chord);
+    else if (!chordKey.isEmpty())
+        body = Text::tr("%1，再按 %2").arg(body, chordKey);
     if (!keys.isEmpty())
         return trigger.isEmpty() ? Text::tr("按住 %1，%2").arg(keys, body) : Text::tr("按住 %1 和%2，%3").arg(keys, trigger, body);
     if (!trigger.isEmpty())
@@ -231,7 +242,8 @@ QVariant RulesModel::data(const QModelIndex& index, int role) const
             return qstr(gestures::triggerTitle(rule.on, m_chinese));
         // The keys held go above it in the tile (KeysRole): long combinations stay legible.
         const auto g = gestures::parseGestureTrigger(shownOn(rule.on));
-        return qstr(gestures::gestureBadge(g ? gestures::formatGestureTrigger(g->trigger, g->stroke, g->chord) : rule.on, m_chinese));
+        return qstr(gestures::gestureBadge(
+            g ? gestures::formatGestureTrigger(g->trigger, g->stroke, g->chord, 0, g->chordKey) : rule.on, m_chinese));
     }
     case KeysRole: return qstr(gestures::modifiersTitle(rule.modifiers()));
     case DescriptionRole:
@@ -320,10 +332,11 @@ void RulesModel::setChinese(bool chinese)
 std::string RulesModel::shownOn(const std::string& on) const
 {
     const auto g = gestures::parseGestureTrigger(on);
-    if (!g || g->trigger != gestures::MouseButton::Any || g->chord == gestures::MouseButton::Any || m_buttons.size() != 1
-        || m_buttons.front() == g->chord)
+    const bool hasChord = g && (g->chord != gestures::MouseButton::Any || !g->chordKey.empty());
+    if (!hasChord || g->trigger != gestures::MouseButton::Any || m_buttons.size() != 1
+        || (g->chord != gestures::MouseButton::Any && m_buttons.front() == g->chord))
         return on;
-    return gestures::formatGestureTrigger(m_buttons.front(), g->stroke, g->chord, g->modifiers);
+    return gestures::formatGestureTrigger(m_buttons.front(), g->stroke, g->chord, g->modifiers, g->chordKey);
 }
 
 void RulesModel::setButtons(const std::vector<gestures::MouseButton>& buttons)
@@ -441,7 +454,7 @@ bool RulesModel::setTriggerButton(int row, gestures::MouseButton button)
         return false;
     if (parsed->trigger == button)
         return true;
-    const std::string nextOn = gestures::formatGestureTrigger(button, parsed->stroke, parsed->chord, parsed->modifiers);
+    const std::string nextOn = gestures::formatGestureTrigger(button, parsed->stroke, parsed->chord, parsed->modifiers, parsed->chordKey);
     if (nextOn.empty())
         return false;
     probe.on = nextOn;

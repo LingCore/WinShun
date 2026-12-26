@@ -649,6 +649,7 @@ void GestureEditor::useSample()
     add("ctrl:wheel:up", gestures::keysAction(L"Ctrl+="));
     add("D+l", gestures::builtinAction(gestures::Builtin::ReopenTab));
     add("r:+l", gestures::builtinAction(gestures::Builtin::CloseTab));
+    add("r:+k:Q", gestures::builtinAction(gestures::Builtin::CloseTab));
     add("x1:U", gestures::builtinAction(gestures::Builtin::NewTab));
     add("shift:L", gestures::builtinAction(gestures::Builtin::PrevTab));
     add("shift:R", gestures::builtinAction(gestures::Builtin::NextTab));
@@ -927,7 +928,7 @@ QVariantList GestureEditor::buttonChoices(int row) const
              gestures::MouseButton::Middle, gestures::MouseButton::X1, gestures::MouseButton::X2}) {
         if (parsed->trigger == cand)
             continue;
-        const std::string nextOn = gestures::formatGestureTrigger(cand, parsed->stroke, parsed->chord, parsed->modifiers);
+        const std::string nextOn = gestures::formatGestureTrigger(cand, parsed->stroke, parsed->chord, parsed->modifiers, parsed->chordKey);
         if (nextOn.empty())
             continue;
         gestures::Rule probe = rules[static_cast<std::size_t>(row)];

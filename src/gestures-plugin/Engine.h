@@ -116,6 +116,7 @@ public:
 
     // The hook thread's side (static: one hook per process).
     static LRESULT CALLBACK mouseProc(int code, WPARAM wParam, LPARAM lParam);
+    static LRESULT CALLBACK keyProc(int code, WPARAM wParam, LPARAM lParam);
     static LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
 
 private:
@@ -147,6 +148,9 @@ private:
     // The hook thread.
     void hookThread(std::promise<bool>* ready);
     bool onMouse(WPARAM message, const MSLLHOOKSTRUCT& info);
+    bool onKey(WPARAM message, const KBDLLHOOKSTRUCT& info);
+    void syncKeyHook();
+    void onKeyDrainTimer();
     void applySessionResult(const SessionResult& res, POINT at, Modifiers wheelModifiers = 0);
     void onHoldTimer();
     void onDwellTimer();
@@ -241,7 +245,10 @@ private:
 
     // Hook thread only.
     GestureSession m_session;
+    HHOOK m_keyHook = nullptr; // WH_KEYBOARD_LL: installed on demand only while a trigger button is held with key-chord rules
+    UINT_PTR m_keyDrainTimer = 0;
     POINT m_down {};
+    POINT m_lastMouse {};
     HWND m_under = nullptr;
     // Its top-level window, as it was then: a browser moves the window of a
     // tab's page to a hidden window of its own when the tab changes, so

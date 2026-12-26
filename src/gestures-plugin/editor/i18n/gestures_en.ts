@@ -582,16 +582,40 @@
         <translation>The Win key belongs to Windows: use Ctrl, Alt or Shift instead</translation>
     </message>
     <message>
-        <source>左键只能作为组合手势的第二个按键，请先按住右键、中键或侧键</source>
-        <translation>The left button only works as the second button in a combo — hold Right, Middle or a side button first</translation>
-    </message>
-    <message>
         <source>最多 6 段，画简单一点</source>
         <translation>At most 6 strokes: draw it simpler</translation>
     </message>
     <message>
-        <source>没读出方向：请画长一点，或按住后再点另一个鼠标键</source>
-        <translation>No direction read: draw longer, or press a second mouse button while holding</translation>
+        <source>中键</source>
+        <translation>Middle button</translation>
+    </message>
+    <message>
+        <source>侧键（后退）</source>
+        <translation>Side 1 (Back)</translation>
+    </message>
+    <message>
+        <source>侧键（前进）</source>
+        <translation>Side 2 (Forward)</translation>
+    </message>
+    <message>
+        <source>右键</source>
+        <translation>Right button</translation>
+    </message>
+    <message>
+        <source>、</source>
+        <translation>, </translation>
+    </message>
+    <message>
+        <source>%1尚未启用为手势键，可在「常规」中开启</source>
+        <translation>%1 is not enabled as a trigger button yet (enable it under General)</translation>
+    </message>
+    <message>
+        <source>左键不能作为组合手势的起始键，请先按住右键、中键或侧键</source>
+        <translation>Left button cannot start a chord — hold the right, middle or a side button first</translation>
+    </message>
+    <message>
+        <source>没读出方向：请画长一点，或按住后再点另一鼠标键 / 按键盘键</source>
+        <translation>No stroke read: draw longer, or hold and click another button or press a key</translation>
     </message>
     <message>
         <source>录制按键范围：</source>
@@ -606,24 +630,28 @@
         <translation>Any enabled</translation>
     </message>
     <message>
-        <source>按住手势键画一下，松开选动作：横、竖、斜线 ↗ ↘、画圈 ↻ 都行</source>
-        <translation>Hold a trigger button, draw and release: straight lines, slants ↗ ↘ or circles ↻</translation>
+        <source>按住%1画一下，松开选动作：横、竖、斜线 ↗ ↘、画圈 ↻ 都行</source>
+        <translation>Hold %1 and draw, then release: straight, slanted ↗ ↘, or a circle ↻</translation>
     </message>
     <message>
-        <source>再点另一个鼠标键，或按住 Ctrl、Alt、Shift 画，是另一个手势</source>
-        <translation>A second mouse button, or Ctrl, Alt or Shift held, makes a gesture of its own</translation>
+        <source>立即启用%1</source>
+        <translation>Enable %1</translation>
+    </message>
+    <message>
+        <source>按住后再点另一鼠标键或按键盘键，或先按住 Ctrl / Alt / Shift 画；中键和侧键在「常规」开启</source>
+        <translation>Hold and click another mouse button or press a key, or hold Ctrl / Alt / Shift first; enable middle or side buttons in General</translation>
+    </message>
+    <message>
+        <source>松开选动作，或再点另一鼠标键 / 按键盘键组合</source>
+        <translation>Release to pick an action, or click another button / press a key</translation>
+    </message>
+    <message>
+        <source>拖动画出方向，或直接点另一鼠标键 / 按键盘键组合</source>
+        <translation>Drag to draw, or click another mouse button / press a key</translation>
     </message>
     <message>
         <source>已记录组合键，松开后选它要做的事</source>
         <translation>Chord recorded — release to choose an action</translation>
-    </message>
-    <message>
-        <source>松开选动作，或再点另一个鼠标键组合</source>
-        <translation>Release to choose an action, or click a second mouse button</translation>
-    </message>
-    <message>
-        <source>拖动画出方向，或直接点另一个鼠标键组合</source>
-        <translation>Drag to draw, or click a second mouse button for a chord</translation>
     </message>
 </context>
 <context>
@@ -721,6 +749,22 @@
         <translation>, then </translation>
     </message>
     <message>
+        <source>按住 %1 和手势键，再按 %2</source>
+        <translation>Hold %1 + trigger, press %2</translation>
+    </message>
+    <message>
+        <source>按住 %1 和%2，再按 %3</source>
+        <translation>Hold %1 + %2, press %3</translation>
+    </message>
+    <message>
+        <source>按住%1，再按 %2</source>
+        <translation>Hold %1, press %2</translation>
+    </message>
+    <message>
+        <source>按住手势键，再按 %1</source>
+        <translation>Hold trigger, press %1</translation>
+    </message>
+    <message>
         <source>按住 %1 和手势键，再点%2</source>
         <translation>Hold %1 + trigger, click %2</translation>
     </message>
@@ -739,6 +783,10 @@
     <message>
         <source>%1，再点%2</source>
         <translation>%1, then click %2</translation>
+    </message>
+    <message>
+        <source>%1，再按 %2</source>
+        <translation>%1, then press %2</translation>
     </message>
     <message>
         <source>按住 %1，%2</source>

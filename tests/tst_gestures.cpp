@@ -2398,6 +2398,201 @@ private slots:
         wheel = session.onWheel(WHEEL_DELTA, true, settings, notepad);
         QCOMPARE(wheel.event, SessionResult::Event::None);
     }
+
+    // Hold trigger button + press keyboard key ("r:+k:Q", "+k:Space", "D+k:1"):
+    // parsing, formatting, badge, matching, JSON round-trip, and session state machine.
+    void keyChordsParseFormatAndMatch()
+    {
+        QCOMPARE(parseChordKey("q"), std::string("Q"));
+        QCOMPARE(parseChordKey("Space"), std::string("Space"));
+        QCOMPARE(parseChordKey("pgdown"), std::string("PgDn"));
+        QCOMPARE(parseChordKey("f12"), std::string("F12"));
+        QCOMPARE(parseChordKey("/"), std::string("/"));
+        QCOMPARE(chordKeyName('Q'), std::string("Q"));
+        QCOMPARE(chordKeyName(VK_SPACE), std::string("Space"));
+        QCOMPARE(chordKeyName(VK_F5), std::string("F5"));
+        QVERIFY(parseChordKey("Esc").empty());
+        QVERIFY(parseChordKey("Ctrl").empty());
+        QVERIFY(parseChordKey("Shift").empty());
+        QVERIFY(parseChordKey("Win").empty());
+        QVERIFY(parseChordKey("VolumeUp").empty());
+        QVERIFY(chordKeyName(VK_ESCAPE).empty());
+        QVERIFY(chordKeyName(VK_CONTROL).empty());
+        QVERIFY(chordKeyName(VK_VOLUME_MUTE).empty());
+
+        const auto p1 = parseGestureTrigger("+k:Q");
+        QVERIFY(p1.has_value());
+        QCOMPARE(p1->trigger, MouseButton::Any);
+        QCOMPARE(p1->stroke, std::string());
+        QCOMPARE(p1->chord, MouseButton::Any);
+        QCOMPARE(p1->modifiers, Modifiers(0));
+        QCOMPARE(p1->chordKey, std::string("Q"));
+
+        const auto p2 = parseGestureTrigger("r:+k:space");
+        QVERIFY(p2.has_value());
+        QCOMPARE(p2->trigger, MouseButton::Right);
+        QCOMPARE(p2->chordKey, std::string("Space"));
+
+        const auto p3 = parseGestureTrigger("shift:m:D+k:1");
+        QVERIFY(p3.has_value());
+        QCOMPARE(p3->trigger, MouseButton::Middle);
+        QCOMPARE(p3->stroke, std::string("D"));
+        QCOMPARE(p3->modifiers, kModShift);
+        QCOMPARE(p3->chordKey, std::string("1"));
+
+        QVERIFY(!parseGestureTrigger("+k:").has_value());
+        QVERIFY(!parseGestureTrigger("+k:Esc").has_value());
+        QVERIFY(!parseGestureTrigger("+k:Ctrl").has_value());
+        QVERIFY(!parseGestureTrigger("r:+l+k:Q").has_value());
+        QVERIFY(!parseGestureTrigger("bad:+k:Q").has_value());
+        QVERIFY(!parseGestureTrigger("l:+k:Q").has_value());
+
+        QCOMPARE(formatGestureTrigger(MouseButton::Any, "", MouseButton::Any, 0, "q"), std::string("+k:Q"));
+        QCOMPARE(formatGestureTrigger(MouseButton::Right, "", MouseButton::Any, 0, "Space"), std::string("r:+k:Space"));
+        QCOMPARE(formatGestureTrigger(MouseButton::Middle, "D", MouseButton::Any, kModCtrl, "F2"), std::string("ctrl:m:D+k:F2"));
+        QVERIFY(formatGestureTrigger(MouseButton::Right, "", MouseButton::Left, 0, "Q").empty());
+        QVERIFY(formatGestureTrigger(MouseButton::Right, "", MouseButton::Any, 0, "Esc").empty());
+
+        QCOMPARE(gestureBadge("+k:Q", true), std::wstring(L"+Q"));
+        QCOMPARE(gestureBadge("r:+k:Q", true), std::wstring(L"右+Q"));
+        QCOMPARE(gestureBadge("r:+k:Q", false), std::wstring(L"R+Q"));
+        QCOMPARE(gestureBadge("m:+k:Space", true), std::wstring(L"中+Space"));
+        QCOMPARE(gestureBadge("D+k:Q", true), std::wstring(L"\x2193+Q"));
+        QCOMPARE(gestureBadge("shift:r:+k:Q", true), std::wstring(L"Shift 右+Q"));
+
+        std::vector<Rule> rules {
+            doing("+k:Q", Builtin::CloseTab),
+            doing("r:+k:Q", Builtin::Close),
+            doing("D+k:W", Builtin::ReopenTab),
+            doing("shift:+k:E", Builtin::Refresh),
+        };
+        QVERIFY(anyKeyChord(rules));
+        QVERIFY(!anyKeyChord(defaultRules()));
+
+        const Context rightPlain {.program = L"chrome.exe", .button = MouseButton::Right};
+        const Context middlePlain {.program = L"chrome.exe", .button = MouseButton::Middle};
+        QCOMPARE(match(rules, "+k:Q", rightPlain)->action.builtin, Builtin::Close); // button-specific wins
+        QCOMPARE(match(rules, "+k:Q", middlePlain)->action.builtin, Builtin::CloseTab);
+        QVERIFY(chordKeyMatches(rules, "", "Q", rightPlain));
+        QVERIFY(chordKeyMatches(rules, "D", "W", rightPlain));
+        QVERIFY(!chordKeyMatches(rules, "", "X", rightPlain));
+        QVERIFY(modifiersMatter(rules, kModShift, MouseButton::Right, L"chrome.exe"));
+
+        const auto roundTrip = parseRules(rulesJson(rules));
+        QVERIFY(roundTrip.has_value());
+        QVERIFY(*roundTrip == rules);
+        const auto canonicalized = parseRules(R"({"version":2,"rules":[{"on":"r:+k:space","do":"search"}]})");
+        QVERIFY(canonicalized && canonicalized->size() == 1 && (*canonicalized)[0].on == "r:+k:Space");
+    }
+
+    void keyChordsSessionAndDrain()
+    {
+        Settings settings;
+        settings.buttons = {MouseButton::Right, MouseButton::Middle};
+        settings.rules = {
+            doing("r:+k:Q", Builtin::CloseTab),
+            doing("r:D+k:W", Builtin::ReopenTab),
+            doing("DR", Builtin::Close),
+        };
+        const Context rightCtx {.program = L"chrome.exe", .button = MouseButton::Right};
+        const Context middleCtx {.program = L"chrome.exe", .button = MouseButton::Middle};
+
+        // No key-chord rules for Middle -> wantsKeyHook() stays false (zero keyboard hook overhead).
+        GestureSession session;
+        auto down = session.onButtonDown(MouseButton::Middle, 100, 100, 6, 24, true, settings, middleCtx);
+        QVERIFY(down.swallow);
+        QVERIFY(!session.wantsKeyHook());
+        QVERIFY(!session.hasSwallowedKeys());
+        session.reset();
+
+        // Right has key-chord rules: wantsKeyHook() is true, hold timer enters Held instead of Through.
+        down = session.onButtonDown(MouseButton::Right, 100, 100, 6, 24, true, settings, rightCtx);
+        QVERIFY(down.swallow);
+        QVERIFY(session.wantsKeyHook());
+        auto hold = session.onHoldTimer();
+        QCOMPARE(hold.event, SessionResult::Event::None);
+        QCOMPARE(session.state(), GestureSession::State::Held);
+
+        // Unbound key passes through untouched; pre-held key (wasDown=true) also passes through.
+        auto unbound = session.onKeyDown('X', false, settings, rightCtx);
+        QVERIFY(!unbound.swallow);
+        QVERIFY(!session.hasSwallowedKeys());
+        auto preHeld = session.onKeyDown('Q', true, settings, rightCtx);
+        QVERIFY(!preHeld.swallow);
+
+        // Press Q -> swallows, shows HUD move; auto-repeat swallowed without re-emitting; release Q -> fires End and enters Rocked.
+        auto qDown = session.onKeyDown('Q', false, settings, rightCtx);
+        QVERIFY(qDown.swallow);
+        QVERIFY(qDown.startBeforeMove);
+        QCOMPARE(qDown.event, SessionResult::Event::Move);
+        QCOMPARE(qDown.gesture, std::string("+k:Q"));
+        QVERIFY(session.hasSwallowedKeys());
+
+        auto qRepeat = session.onKeyDown('Q', true, settings, rightCtx);
+        QVERIFY(qRepeat.swallow);
+        QCOMPARE(qRepeat.event, SessionResult::Event::None);
+
+        auto qUp = session.onKeyUp('Q');
+        QVERIFY(qUp.swallow);
+        QCOMPARE(qUp.event, SessionResult::Event::End);
+        QCOMPARE(qUp.gesture, std::string("+k:Q"));
+        QCOMPARE(session.state(), GestureSession::State::Rocked);
+        QVERIFY(!session.hasSwallowedKeys());
+
+        // Tap Q a second time while still holding Right -> fires again cleanly!
+        auto qDown2 = session.onKeyDown('Q', false, settings, rightCtx);
+        QVERIFY(qDown2.swallow && qDown2.startBeforeMove && qDown2.event == SessionResult::Event::Move);
+        auto qUp2 = session.onKeyUp('Q');
+        QVERIFY(qUp2.swallow && qUp2.event == SessionResult::Event::End && qUp2.gesture == "+k:Q");
+
+        // Release Right -> swallowed (no context menu), back to Idle, no hook needed.
+        auto rUp = session.onButtonUp(MouseButton::Right, 100, 100);
+        QVERIFY(rUp.swallow);
+        QCOMPARE(rUp.event, SessionResult::Event::None);
+        QCOMPARE(session.state(), GestureSession::State::Idle);
+        QVERIFY(!session.wantsKeyHook());
+        QVERIFY(!session.hasSwallowedKeys());
+
+        // Reverse release order: hold Right, press Q, release Right BEFORE Q -> fires on Right up,
+        // keeps Q swallowed in drain state until Q up arrives, does not swallow unrelated keys while draining.
+        QVERIFY(session.onButtonDown(MouseButton::Right, 100, 100, 6, 24, true, settings, rightCtx).swallow);
+        QVERIFY(session.onKeyDown('Q', false, settings, rightCtx).swallow);
+        auto rUpEarly = session.onButtonUp(MouseButton::Right, 100, 100);
+        QVERIFY(rUpEarly.swallow);
+        QCOMPARE(rUpEarly.event, SessionResult::Event::End);
+        QCOMPARE(rUpEarly.gesture, std::string("+k:Q"));
+        QVERIFY(!session.wantsKeyHook());
+        QVERIFY(session.hasSwallowedKeys());
+        QVERIFY(!session.onKeyDown('A', false, settings, rightCtx).swallow); // new key during drain passes through
+        QVERIFY(session.onKeyDown('Q', true, settings, rightCtx).swallow); // repeat of drained key still swallowed
+        auto qUpDrain = session.onKeyUp('Q');
+        QVERIFY(qUpDrain.swallow);
+        QCOMPARE(qUpDrain.event, SessionResult::Event::None); // already fired on Right up
+        QVERIFY(!session.hasSwallowedKeys());
+
+        // Stroke + key chord (D+k:W).
+        QVERIFY(session.onButtonDown(MouseButton::Right, 100, 100, 6, 24, true, settings, rightCtx).swallow);
+        for (int y = 110; y <= 200; y += 10)
+            session.onMove(100, y);
+        auto wDown = session.onKeyDown('W', false, settings, rightCtx);
+        QVERIFY(wDown.swallow);
+        QCOMPARE(wDown.event, SessionResult::Event::Move);
+        QCOMPARE(wDown.gesture, std::string("D+k:W"));
+        auto wUp = session.onKeyUp('W');
+        QVERIFY(wUp.swallow && wUp.event == SessionResult::Event::End && wUp.gesture == "D+k:W");
+        QVERIFY(session.onButtonUp(MouseButton::Right, 100, 200).swallow);
+
+        // Esc cancels an active session and swallows both Esc down and Esc up.
+        QVERIFY(session.onButtonDown(MouseButton::Right, 100, 100, 6, 24, true, settings, rightCtx).swallow);
+        auto escDown = session.onKeyDown(VK_ESCAPE, false, settings, rightCtx);
+        QVERIFY(escDown.swallow);
+        QCOMPARE(escDown.event, SessionResult::Event::Cancel);
+        QCOMPARE(session.state(), GestureSession::State::Canceled);
+        QVERIFY(session.hasSwallowedKeys());
+        QVERIFY(session.onKeyUp(VK_ESCAPE).swallow);
+        QVERIFY(!session.hasSwallowedKeys());
+        QVERIFY(session.onButtonUp(MouseButton::Right, 100, 100).swallow);
+    }
 };
 
 QTEST_GUILESS_MAIN(GesturesTest)

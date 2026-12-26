@@ -370,6 +370,7 @@ extern "C" __declspec(dllexport) int winshunGesturesEditorMain(const wchar_t* ho
             const Qt::MouseButton trig = parsed ? qtButtonOf(parsed->trigger) : Qt::RightButton;
             const QString stroke = parsed ? QString::fromStdString(parsed->stroke) : drawn;
             const bool hasChord = parsed && parsed->chord != gestures::MouseButton::Any;
+            const bool hasKeyChord = parsed && !parsed->chordKey.empty();
             const Qt::MouseButton chordBtn = hasChord ? qtButtonOf(parsed->chord) : Qt::NoButton;
             const gestures::Modifiers held = parsed ? parsed->modifiers : gestures::Modifiers {0};
             const Qt::KeyboardModifiers keys = (held & gestures::kModCtrl ? Qt::ControlModifier : Qt::NoModifier)
@@ -379,7 +380,7 @@ extern "C" __declspec(dllexport) int winshunGesturesEditorMain(const wchar_t* ho
             sendMouse(window, QEvent::MouseButtonPress, points.first(), trig, trig, keys);
             for (qsizetype i = 1; i < points.size(); ++i) {
                 sendMouse(window, QEvent::MouseMove, points[i], Qt::NoButton, trig, keys);
-                if (!hasChord && i == points.size() * 3 / 4) {
+                if (!hasChord && !hasKeyChord && i == points.size() * 3 / 4) {
                     settle(window, 2);
                     window->grabWindow().save(path + u".drag.png"_s, "PNG");
                 }
@@ -389,6 +390,15 @@ extern "C" __declspec(dllexport) int winshunGesturesEditorMain(const wchar_t* ho
                 settle(window, 2);
                 window->grabWindow().save(path + u".drag.png"_s, "PNG");
                 sendMouse(window, QEvent::MouseButtonRelease, points.last(), chordBtn, trig, keys);
+            } else if (hasKeyChord) {
+                const QKeySequence seq = QKeySequence::fromString(QString::fromStdString(parsed->chordKey));
+                const int qtKey = seq.isEmpty() ? Qt::Key_Q : seq[0].key();
+                QKeyEvent press(QEvent::KeyPress, qtKey, keys);
+                QCoreApplication::sendEvent(window, &press);
+                settle(window, 2);
+                window->grabWindow().save(path + u".drag.png"_s, "PNG");
+                QKeyEvent release(QEvent::KeyRelease, qtKey, keys);
+                QCoreApplication::sendEvent(window, &release);
             }
             sendMouse(window, QEvent::MouseButtonRelease, points.last(), trig, Qt::NoButton, keys);
             settle(window, 3);

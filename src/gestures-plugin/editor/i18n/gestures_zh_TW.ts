@@ -582,16 +582,40 @@
         <translation>Win 鍵留給系統用，請換成 Ctrl、Alt 或 Shift</translation>
     </message>
     <message>
-        <source>左键只能作为组合手势的第二个按键，请先按住右键、中键或侧键</source>
-        <translation>左鍵只能作為組合手勢的第二個按鍵，請先按住右鍵、中鍵或側鍵</translation>
-    </message>
-    <message>
         <source>最多 6 段，画简单一点</source>
         <translation>最多 6 段，畫簡單一點</translation>
     </message>
     <message>
-        <source>没读出方向：请画长一点，或按住后再点另一个鼠标键</source>
-        <translation>沒讀出方向：請畫長一點，或按住後再點另一個滑鼠鍵</translation>
+        <source>中键</source>
+        <translation>中鍵</translation>
+    </message>
+    <message>
+        <source>侧键（后退）</source>
+        <translation>側鍵（後退）</translation>
+    </message>
+    <message>
+        <source>侧键（前进）</source>
+        <translation>側鍵（前進）</translation>
+    </message>
+    <message>
+        <source>右键</source>
+        <translation>右鍵</translation>
+    </message>
+    <message>
+        <source>、</source>
+        <translation>、</translation>
+    </message>
+    <message>
+        <source>%1尚未启用为手势键，可在「常规」中开启</source>
+        <translation>%1尚未啟用為手勢鍵，可在「常規」中開啟</translation>
+    </message>
+    <message>
+        <source>左键不能作为组合手势的起始键，请先按住右键、中键或侧键</source>
+        <translation>左鍵不能作為組合手勢的起始鍵，請先按住右鍵、中鍵或側鍵</translation>
+    </message>
+    <message>
+        <source>没读出方向：请画长一点，或按住后再点另一鼠标键 / 按键盘键</source>
+        <translation>沒讀出方向：請畫長一點，或按住後再點另一滑鼠鍵 / 按鍵盤鍵</translation>
     </message>
     <message>
         <source>录制按键范围：</source>
@@ -606,24 +630,28 @@
         <translation>任意啟用按鍵</translation>
     </message>
     <message>
-        <source>按住手势键画一下，松开选动作：横、竖、斜线 ↗ ↘、画圈 ↻ 都行</source>
-        <translation>按住手勢鍵畫一下，鬆開選動作：橫、豎、斜線 ↗ ↘、畫圈 ↻ 都行</translation>
+        <source>按住%1画一下，松开选动作：横、竖、斜线 ↗ ↘、画圈 ↻ 都行</source>
+        <translation>按住%1畫一下，鬆開選動作：橫、豎、斜線 ↗ ↘、畫圈 ↻ 都行</translation>
     </message>
     <message>
-        <source>再点另一个鼠标键，或按住 Ctrl、Alt、Shift 画，是另一个手势</source>
-        <translation>再點另一個滑鼠鍵，或按住 Ctrl、Alt、Shift 畫，是另一個手勢</translation>
+        <source>立即启用%1</source>
+        <translation>立即啟用%1</translation>
+    </message>
+    <message>
+        <source>按住后再点另一鼠标键或按键盘键，或先按住 Ctrl / Alt / Shift 画；中键和侧键在「常规」开启</source>
+        <translation>按住後再點另一滑鼠鍵或按鍵盤鍵，或先按住 Ctrl / Alt / Shift 畫；中鍵和側鍵在「常規」開啟</translation>
+    </message>
+    <message>
+        <source>松开选动作，或再点另一鼠标键 / 按键盘键组合</source>
+        <translation>鬆開選動作，或再點另一滑鼠鍵 / 按鍵盤鍵組合</translation>
+    </message>
+    <message>
+        <source>拖动画出方向，或直接点另一鼠标键 / 按键盘键组合</source>
+        <translation>拖動畫出方向，或直接點另一滑鼠鍵 / 按鍵盤鍵組合</translation>
     </message>
     <message>
         <source>已记录组合键，松开后选它要做的事</source>
         <translation>已記錄組合鍵，鬆開後選它要做的事</translation>
-    </message>
-    <message>
-        <source>松开选动作，或再点另一个鼠标键组合</source>
-        <translation>鬆開選動作，或再點另一個滑鼠鍵組合</translation>
-    </message>
-    <message>
-        <source>拖动画出方向，或直接点另一个鼠标键组合</source>
-        <translation>拖動畫出方向，或直接點另一個滑鼠鍵組合</translation>
     </message>
 </context>
 <context>
@@ -721,6 +749,22 @@
         <translation>，再</translation>
     </message>
     <message>
+        <source>按住 %1 和手势键，再按 %2</source>
+        <translation>按住 %1 和手勢鍵，再按 %2</translation>
+    </message>
+    <message>
+        <source>按住 %1 和%2，再按 %3</source>
+        <translation>按住 %1 和%2，再按 %3</translation>
+    </message>
+    <message>
+        <source>按住%1，再按 %2</source>
+        <translation>按住%1，再按 %2</translation>
+    </message>
+    <message>
+        <source>按住手势键，再按 %1</source>
+        <translation>按住手勢鍵，再按 %1</translation>
+    </message>
+    <message>
         <source>按住 %1 和手势键，再点%2</source>
         <translation>按住 %1 和手勢鍵，再點%2</translation>
     </message>
@@ -739,6 +783,10 @@
     <message>
         <source>%1，再点%2</source>
         <translation>%1，再點%2</translation>
+    </message>
+    <message>
+        <source>%1，再按 %2</source>
+        <translation>%1，再按 %2</translation>
     </message>
     <message>
         <source>按住 %1，%2</source>

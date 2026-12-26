@@ -1223,13 +1223,62 @@ const wchar_t* zoneTitle(Zone zone, bool chinese)
     return L"";
 }
 
+std::string chordKeyName(std::uint16_t vk)
+{
+    if (vk >= 'A' && vk <= 'Z')
+        return std::string(1, static_cast<char>(vk));
+    if (vk >= '0' && vk <= '9')
+        return std::string(1, static_cast<char>(vk));
+    if (vk >= VK_F1 && vk <= VK_F24)
+        return "F" + std::to_string(vk - VK_F1 + 1);
+    switch (vk) {
+    case VK_LEFT: return "Left";
+    case VK_RIGHT: return "Right";
+    case VK_UP: return "Up";
+    case VK_DOWN: return "Down";
+    case VK_HOME: return "Home";
+    case VK_END: return "End";
+    case VK_PRIOR: return "PgUp";
+    case VK_NEXT: return "PgDn";
+    case VK_RETURN: return "Enter";
+    case VK_TAB: return "Tab";
+    case VK_SPACE: return "Space";
+    case VK_BACK: return "Backspace";
+    case VK_DELETE: return "Delete";
+    case VK_INSERT: return "Insert";
+    case VK_OEM_MINUS: return "-";
+    case VK_OEM_PLUS: return "=";
+    case VK_OEM_COMMA: return ",";
+    case VK_OEM_PERIOD: return ".";
+    case VK_OEM_2: return "/";
+    case VK_OEM_1: return ";";
+    case VK_OEM_4: return "[";
+    case VK_OEM_6: return "]";
+    case VK_OEM_3: return "`";
+    case VK_OEM_7: return "'";
+    case VK_OEM_5: return "\\";
+    default: return {};
+    }
+}
+
+std::string parseChordKey(std::string_view name)
+{
+    const std::wstring low = lowered(trimmed(winshun::wide(std::string(name))));
+    if (low.empty())
+        return {};
+    const std::uint16_t vk = plainKey(low);
+    return vk ? chordKeyName(vk) : std::string();
+}
+
 std::optional<ParsedGesture> parseGestureTrigger(std::string_view on)
 {
     if (on.empty())
         return std::nullopt;
     ParsedGesture out;
     // Before the stroke: the keys held ("shift:"), then the trigger button ("r:"), each optional.
-    const auto takeButton = [&](std::string_view head) {
+    // Only consume a leading segment before ':' when it actually names modifiers or a trigger button,
+    // so "+k:Q" (which starts with "+k:") falls straight through to body parsing.
+    const auto takeTrigger = [&](std::string_view head) {
         const auto btn = buttonByShortId(head);
         if (!btn || !isTriggerButton(*btn))
             return false;
@@ -1238,37 +1287,41 @@ std::optional<ParsedGesture> parseGestureTrigger(std::string_view on)
     };
     if (std::size_t colon = on.find(':'); colon != std::string_view::npos) {
         const std::string_view head = on.substr(0, colon);
-        if (buttonByShortId(head)) {
-            if (!takeButton(head))
-                return std::nullopt;
+        if (takeTrigger(head)) {
+            on.remove_prefix(colon + 1);
         } else if (const auto keys = parseModifiers(head)) {
             out.modifiers = *keys;
-            if (colon = on.find(':', colon + 1); colon != std::string_view::npos) {
-                if (!takeButton(on.substr(head.size() + 1, colon - head.size() - 1)))
-                    return std::nullopt;
-            } else {
-                colon = head.size();
+            on.remove_prefix(colon + 1);
+            if (const std::size_t nextColon = on.find(':'); nextColon != std::string_view::npos) {
+                if (takeTrigger(on.substr(0, nextColon)))
+                    on.remove_prefix(nextColon + 1);
             }
-        } else {
-            return std::nullopt;
         }
-        on.remove_prefix(colon + 1);
-        if (on.find(':') != std::string_view::npos)
-            return std::nullopt;
     }
     if (const std::size_t plus = on.find('+'); plus != std::string_view::npos) {
         const std::string_view suffix = on.substr(plus + 1);
-        if (suffix.find('+') != std::string_view::npos)
-            return std::nullopt;
-        const auto chord = buttonByShortId(suffix);
-        if (!chord)
-            return std::nullopt;
-        out.chord = *chord;
-        on = on.substr(0, plus);
+        if (suffix.starts_with("k:")) {
+            const std::string key = parseChordKey(suffix.substr(2));
+            if (key.empty())
+                return std::nullopt;
+            out.chordKey = key;
+            on = on.substr(0, plus);
+        } else {
+            if (suffix.find('+') != std::string_view::npos || suffix.find(':') != std::string_view::npos)
+                return std::nullopt;
+            const auto chord = buttonByShortId(suffix);
+            if (!chord)
+                return std::nullopt;
+            out.chord = *chord;
+            on = on.substr(0, plus);
+        }
     }
+    if (on.find(':') != std::string_view::npos)
+        return std::nullopt;
     if (out.trigger != MouseButton::Any && out.chord == out.trigger)
         return std::nullopt;
-    if (out.chord == MouseButton::Any) {
+    const bool hasChord = out.chord != MouseButton::Any || !out.chordKey.empty();
+    if (!hasChord) {
         if (!validStroke(on))
             return std::nullopt;
     } else if (!on.empty() && !validStroke(on)) {
@@ -1278,13 +1331,23 @@ std::optional<ParsedGesture> parseGestureTrigger(std::string_view on)
     return out;
 }
 
-std::string formatGestureTrigger(MouseButton trigger, std::string_view stroke, MouseButton chord, Modifiers modifiers)
+std::string formatGestureTrigger(MouseButton trigger, std::string_view stroke, MouseButton chord, Modifiers modifiers,
+    std::string_view chordKey)
 {
     if ((trigger != MouseButton::Any && !isTriggerButton(trigger)) || (modifiers & ~kAllModifiers))
         return {};
+    if (chord != MouseButton::Any && !chordKey.empty())
+        return {};
     if (trigger != MouseButton::Any && chord == trigger)
         return {};
-    if (chord == MouseButton::Any) {
+    std::string key;
+    if (!chordKey.empty()) {
+        key = parseChordKey(chordKey);
+        if (key.empty())
+            return {};
+    }
+    const bool hasChord = chord != MouseButton::Any || !key.empty();
+    if (!hasChord) {
         if (!validStroke(stroke))
             return {};
     } else if (!stroke.empty() && !validStroke(stroke)) {
@@ -1303,6 +1366,9 @@ std::string formatGestureTrigger(MouseButton trigger, std::string_view stroke, M
     if (chord != MouseButton::Any) {
         out += '+';
         out += buttonShortId(chord);
+    } else if (!key.empty()) {
+        out += "+k:";
+        out += key;
     }
     return out;
 }
@@ -1323,6 +1389,9 @@ std::wstring gestureBadge(std::string_view on, bool chinese)
     if (parsed->chord != MouseButton::Any) {
         out += L'+';
         out += buttonShortTitle(parsed->chord, chinese);
+    } else if (!parsed->chordKey.empty()) {
+        out += L'+';
+        out += winshun::wide(parsed->chordKey);
     }
     // The keys before it, a space apart ("Shift +左", not "Shift+左": a chord is not a key).
     if (parsed->modifiers != 0)
@@ -1687,7 +1756,7 @@ const Rule* match(const std::vector<Rule>& rules, std::string_view on, const Con
     for (const Rule& r : rules) {
         if (g) {
             const auto rg = parseGestureTrigger(r.on);
-            if (!rg || rg->stroke != g->stroke || rg->chord != g->chord)
+            if (!rg || rg->stroke != g->stroke || rg->chord != g->chord || rg->chordKey != g->chordKey)
                 continue;
             if (rg->modifiers != (g->modifiers | context.modifiers))
                 continue; // the keys held: exactly those, none for none
@@ -1747,6 +1816,33 @@ bool chordMatches(const std::vector<Rule>& rules, std::string_view stroke, Mouse
     if (const Rule* r = match(rules, probe, withWords, groups); r && r->action.kind != Action::Kind::Nothing)
         return true;
     return false;
+}
+
+bool chordKeyMatches(const std::vector<Rule>& rules, std::string_view stroke, std::string_view chordKey, const Context& context,
+    const std::vector<AppGroup>& groups)
+{
+    const std::string probe = formatGestureTrigger(MouseButton::Any, stroke, MouseButton::Any, 0, chordKey);
+    if (probe.empty())
+        return false;
+    Context plain = context;
+    plain.selection = false;
+    if (const Rule* r = match(rules, probe, plain, groups); r && r->action.kind != Action::Kind::Nothing)
+        return true;
+    Context withWords = context;
+    withWords.selection = true;
+    if (const Rule* r = match(rules, probe, withWords, groups); r && r->action.kind != Action::Kind::Nothing)
+        return true;
+    return false;
+}
+
+bool anyKeyChord(const std::vector<Rule>& rules)
+{
+    return std::ranges::any_of(rules, [](const Rule& r) {
+        if (r.action.kind == Action::Kind::Nothing)
+            return false;
+        const auto parsed = parseGestureTrigger(r.on);
+        return parsed && !parsed->chordKey.empty();
+    });
 }
 
 bool selectionMatters(const std::vector<Rule>& rules, std::string_view prefix, std::wstring_view program, MouseButton button,
@@ -1911,9 +2007,9 @@ std::optional<RulesData> parseRulesData(std::string_view json)
         if (kind == TriggerKind::Unknown)
             continue;
         if (kind == TriggerKind::Gesture) {
-            // Written by hand: "Shift+Ctrl:DR" is "ctrl+shift:DR".
+            // Written by hand: "Shift+Ctrl:DR" is "ctrl+shift:DR", "r:+k:space" is "r:+k:Space".
             const auto g = parseGestureTrigger(r.on);
-            r.on = formatGestureTrigger(g->trigger, g->stroke, g->chord, g->modifiers);
+            r.on = formatGestureTrigger(g->trigger, g->stroke, g->chord, g->modifiers, g->chordKey);
             r.where = zoneById(o["where"].toString()).value_or(Zone::Anywhere);
         } else if (kind == TriggerKind::Wheel) {
             // Written by hand: "Shift+Ctrl:wheel:up" is "ctrl+shift:wheel:up".
@@ -2346,6 +2442,45 @@ bool chordSet(const std::vector<Rule>& rules, const std::vector<AppGroup>& group
         [&](MouseButton second) { return second != held && chordMatches(rules, "", second, context, groups); });
 }
 
+// Whether any active trigger-button + keyboard-key chord applies for `held` in `context`
+// (plain or after a stroke): installs WH_KEYBOARD_LL on demand only when true.
+bool keyChordSet(const std::vector<Rule>& rules, const std::vector<AppGroup>& groups, MouseButton held, const Context& context)
+{
+    return std::ranges::any_of(rules, [&](const Rule& r) {
+        if (r.action.kind == Action::Kind::Nothing)
+            return false;
+        const auto parsed = parseGestureTrigger(r.on);
+        if (!parsed || parsed->chordKey.empty())
+            return false;
+        if (parsed->modifiers != context.modifiers)
+            return false;
+        if (parsed->trigger != MouseButton::Any && parsed->trigger != held)
+            return false;
+        if (r.where != Zone::Anywhere && r.where != context.zone)
+            return false;
+        return ruleAppliesToProgram(r, context.program, groups);
+    });
+}
+
+// Whether a key chord with no stroke (held still, press key) is set for `held` in `context`.
+bool bareKeyChordSet(const std::vector<Rule>& rules, const std::vector<AppGroup>& groups, MouseButton held, const Context& context)
+{
+    return std::ranges::any_of(rules, [&](const Rule& r) {
+        if (r.action.kind == Action::Kind::Nothing)
+            return false;
+        const auto parsed = parseGestureTrigger(r.on);
+        if (!parsed || parsed->chordKey.empty() || !parsed->stroke.empty())
+            return false;
+        if (parsed->modifiers != context.modifiers)
+            return false;
+        if (parsed->trigger != MouseButton::Any && parsed->trigger != held)
+            return false;
+        if (r.where != Zone::Anywhere && r.where != context.zone)
+            return false;
+        return ruleAppliesToProgram(r, context.program, groups);
+    });
+}
+
 // Whether the wheel does something there while `held` is held: also with keys, which may be pressed after it.
 bool wheelSet(const std::vector<Rule>& rules, const std::vector<AppGroup>& groups, MouseButton held, Context context)
 {
@@ -2361,6 +2496,11 @@ bool wheelSet(const std::vector<Rule>& rules, const std::vector<AppGroup>& group
 }
 
 } // namespace
+
+bool GestureSession::isKeySwallowed(std::uint16_t vk) const noexcept
+{
+    return std::ranges::find(m_swallowedKeys, vk) != m_swallowedKeys.end();
+}
 
 bool GestureSession::wantsTriggerCheck(MouseButton btn, const std::vector<MouseButton>& enabledButtons, bool activeStillDown) const
 {
@@ -2383,7 +2523,7 @@ SessionResult GestureSession::onButtonDown(MouseButton btn, int x, int y, int st
             res.stopHoldTimer = true;
             res.cancelBefore = true;
         }
-        reset();
+        resetSession();
         res.resetScreenWatches = true;
         if (!eligible)
             return res;
@@ -2393,7 +2533,9 @@ SessionResult GestureSession::onButtonDown(MouseButton btn, int x, int y, int st
         m_downY = y;
         m_startDistance = std::max(startDistance, 1);
         m_wheelDelta = 0;
-        m_chordsSet = chordSet(settings.rules, settings.groups, btn, context);
+        m_chordsSet = chordSet(settings.rules, settings.groups, btn, context)
+            || bareKeyChordSet(settings.rules, settings.groups, btn, context);
+        m_keyChordsSet = keyChordSet(settings.rules, settings.groups, btn, context);
         m_wheelSet = wheelSet(settings.rules, settings.groups, btn, context);
         m_recognizer.reset(x, y, stroke);
         res.startHoldTimer = true;
@@ -2402,7 +2544,7 @@ SessionResult GestureSession::onButtonDown(MouseButton btn, int x, int y, int st
     }
 
     if ((m_state == State::Pressed || m_state == State::Held || m_state == State::Gesturing || m_state == State::Rocked)
-        && btn != MouseButton::Any && btn != m_activeButton && m_chordButton == MouseButton::Any) {
+        && btn != MouseButton::Any && btn != m_activeButton && m_chordButton == MouseButton::Any && m_chordKey == 0) {
         const bool tooLong = m_state == State::Gesturing && m_recognizer.tooLong();
         std::string strokeStr = (m_state == State::Gesturing && !tooLong) ? m_recognizer.gesture() : std::string();
         Context ctx = context;
@@ -2456,7 +2598,10 @@ SessionResult GestureSession::onButtonUp(MouseButton btn, int x, int y)
         res.stopHoldTimer = true;
         const MouseButton released = std::exchange(m_activeButton, MouseButton::Any);
         const MouseButton chord = std::exchange(m_chordButton, MouseButton::Any);
+        const std::uint16_t chordKey = std::exchange(m_chordKey, std::uint16_t {0});
+        const std::string chordKeyNameStr = std::exchange(m_chordKeyName, {});
         const std::string chordStroke = std::exchange(m_chordStroke, {});
+        m_keyChordsSet = false;
         switch (std::exchange(m_state, State::Idle)) {
         case State::Pressed:
         case State::Held:
@@ -2469,6 +2614,8 @@ SessionResult GestureSession::onButtonUp(MouseButton btn, int x, int y)
             res.button = released;
             if (chord != MouseButton::Any) {
                 res.gesture = formatGestureTrigger(MouseButton::Any, chordStroke, chord);
+            } else if (chordKey != 0 && !chordKeyNameStr.empty()) {
+                res.gesture = formatGestureTrigger(MouseButton::Any, chordStroke, MouseButton::Any, 0, chordKeyNameStr);
             } else {
                 m_recognizer.add(x, y);
                 res.gesture = m_recognizer.gesture();
@@ -2490,6 +2637,74 @@ SessionResult GestureSession::onButtonUp(MouseButton btn, int x, int y)
     return res;
 }
 
+SessionResult GestureSession::onKeyDown(std::uint16_t vk, bool wasDown, const Settings& settings, const Context& context)
+{
+    SessionResult res;
+    if (isKeySwallowed(vk)) {
+        res.swallow = true;
+        return res;
+    }
+    if (m_state != State::Pressed && m_state != State::Held && m_state != State::Gesturing && m_state != State::Rocked)
+        return res;
+    if (wasDown)
+        return res;
+    if (vk == VK_ESCAPE) {
+        if (m_state == State::Pressed || m_state == State::Held || m_state == State::Gesturing) {
+            m_swallowedKeys.push_back(vk);
+            res = onAbort();
+            res.swallow = true;
+        }
+        return res;
+    }
+    if (m_chordButton != MouseButton::Any || m_chordKey != 0)
+        return res;
+    const std::string keyName = chordKeyName(vk);
+    if (keyName.empty())
+        return res;
+    const bool tooLong = m_state == State::Gesturing && m_recognizer.tooLong();
+    std::string strokeStr = (m_state == State::Gesturing && !tooLong) ? m_recognizer.gesture() : std::string();
+    Context ctx = context;
+    ctx.button = m_activeButton;
+    if (m_state == State::Gesturing) {
+        if (const std::string vee = m_recognizer.vee(); !vee.empty() && chordKeyMatches(settings.rules, vee, keyName, ctx, settings.groups))
+            strokeStr = vee;
+    }
+    if (!tooLong && chordKeyMatches(settings.rules, strokeStr, keyName, ctx, settings.groups)) {
+        m_swallowedKeys.push_back(vk);
+        res.stopHoldTimer = true;
+        res.startBeforeMove = m_state != State::Gesturing;
+        m_state = State::Gesturing;
+        m_chordKey = vk;
+        m_chordKeyName = keyName;
+        m_chordStroke = std::move(strokeStr);
+        res.event = SessionResult::Event::Move;
+        res.button = m_activeButton;
+        res.gesture = formatGestureTrigger(MouseButton::Any, m_chordStroke, MouseButton::Any, 0, m_chordKeyName);
+        res.swallow = true;
+    }
+    return res;
+}
+
+SessionResult GestureSession::onKeyUp(std::uint16_t vk)
+{
+    SessionResult res;
+    const auto it = std::ranges::find(m_swallowedKeys, vk);
+    if (it == m_swallowedKeys.end())
+        return res;
+    m_swallowedKeys.erase(it);
+    res.swallow = true;
+    if (m_state == State::Gesturing && m_chordKey == vk) {
+        res.event = SessionResult::Event::End;
+        res.button = m_activeButton;
+        res.gesture = formatGestureTrigger(MouseButton::Any, m_chordStroke, MouseButton::Any, 0, m_chordKeyName);
+        m_chordKey = 0;
+        m_chordKeyName.clear();
+        m_chordStroke.clear();
+        m_state = State::Rocked;
+    }
+    return res;
+}
+
 SessionResult GestureSession::onMove(int x, int y)
 {
     SessionResult res;
@@ -2506,6 +2721,7 @@ SessionResult GestureSession::onMove(int x, int y)
             // Held still, then moved: an ordinary drag. This move is held
             // back, so the press goes through where it was.
             m_state = State::Through;
+            m_keyChordsSet = false;
             res.stopHoldTimer = true;
             res.event = SessionResult::Event::PressThrough;
             res.button = m_activeButton;
@@ -2517,8 +2733,8 @@ SessionResult GestureSession::onMove(int x, int y)
         res.startBeforeMove = true;
     }
     if (m_state == State::Gesturing) {
-        if (m_chordButton != MouseButton::Any)
-            return res; // freeze stroke once a secondary chord button is armed
+        if (m_chordButton != MouseButton::Any || m_chordKey != 0)
+            return res; // freeze stroke once a secondary mouse or keyboard chord is armed
         m_recognizer.add(x, y);
         res.event = SessionResult::Event::Move;
         res.button = m_activeButton;
@@ -2535,7 +2751,7 @@ SessionResult GestureSession::onWheel(int delta, bool hasWheelRules, const Setti
     if (m_state != State::Pressed && m_state != State::Held && m_state != State::Gesturing && m_state != State::Wheeling
         && m_state != State::Rocked)
         return res;
-    if (!hasWheelRules || delta == 0 || m_chordButton != MouseButton::Any)
+    if (!hasWheelRules || delta == 0 || m_chordButton != MouseButton::Any || m_chordKey != 0)
         return res;
     const bool up = delta > 0;
     Context ctx = context;
@@ -2592,6 +2808,7 @@ SessionResult GestureSession::onHoldTimer()
         return res;
     }
     m_state = State::Through;
+    m_keyChordsSet = false;
     res.event = SessionResult::Event::PressThrough;
     res.button = m_activeButton;
     return res;
@@ -2603,23 +2820,35 @@ SessionResult GestureSession::onAbort()
     if (m_state == State::Pressed || m_state == State::Held || m_state == State::Gesturing) {
         res.stopHoldTimer = true;
         m_chordButton = MouseButton::Any;
+        m_chordKey = 0;
+        m_chordKeyName.clear();
         m_chordStroke.clear();
+        m_keyChordsSet = false;
         m_state = State::Canceled;
         res.event = SessionResult::Event::Cancel;
     }
     return res;
 }
 
-void GestureSession::reset()
+void GestureSession::resetSession()
 {
     m_state = State::Idle;
     m_activeButton = MouseButton::Any;
     m_chordButton = MouseButton::Any;
+    m_chordKey = 0;
+    m_chordKeyName.clear();
     m_chordStroke.clear();
     m_swallowedButtons = 0;
     m_wheelDelta = 0;
     m_chordsSet = false;
+    m_keyChordsSet = false;
     m_wheelSet = false;
+}
+
+void GestureSession::reset()
+{
+    resetSession();
+    m_swallowedKeys.clear();
 }
 
 std::optional<DragCombo> parseDragCombo(std::string_view text)

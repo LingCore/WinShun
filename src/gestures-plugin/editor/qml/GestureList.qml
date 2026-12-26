@@ -189,7 +189,9 @@ Column {
     SettingsSection {
         width: parent.width
         title: qsTr("画一个新手势")
-        glyph: "ph:mouse-right-click"
+        glyph: list.editor.buttons.length === 1 && list.editor.buttons[0] === "middle" ? "ph:mouse-middle-click"
+             : list.editor.buttons.length === 1 && list.editor.buttons[0] === "right" ? "ph:mouse-right-click"
+             : "ph:mouse"
 
         GesturePad {
             editor: list.editor

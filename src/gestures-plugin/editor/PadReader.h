@@ -62,8 +62,8 @@ public:
     QVariantList points() const { return m_points; }
     QString gesture() const;
     QString arrows() const;
-    bool tooLong() const { return m_chordButton == gestures::MouseButton::Any && m_recognizer.tooLong(); }
-    bool hasChord() const { return m_chordButton != gestures::MouseButton::Any; }
+    bool tooLong() const { return !hasChord() && m_recognizer.tooLong(); }
+    bool hasChord() const { return m_chordButton != gestures::MouseButton::Any || !m_chordKey.empty(); }
 
     Q_INVOKABLE void begin(double x, double y, double dpr);
     Q_INVOKABLE void add(double x, double y);
@@ -78,10 +78,12 @@ signals:
     void enabledButtonsChanged();
     void changed();
     // Emitted once all pressed buttons are released after a recording ends.
-    // `leftPrimaryChord` is true if the user tried to start a multi-button chord
-    // with the left button (which is only supported as the second button);
-    // `winHeld` if Win was held as it began (no gesture then: Win is Windows').
-    void finished(const QString& gesture, bool tooLong, bool leftPrimaryChord, bool winHeld);
+    // `leftPrimaryChord` is true if the user tried to start a multi-button or
+    // mouse+key chord with the left button (only trigger buttons may start one);
+    // `winHeld` if Win was held as it began (no gesture then: Win is Windows');
+    // `disabledButton` is the id ("middle", "x1", ...) when the user drew with
+    // a trigger button that is not enabled in settings yet.
+    void finished(const QString& gesture, bool tooLong, bool leftPrimaryChord, bool winHeld, const QString& disabledButton);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -109,7 +111,9 @@ private:
     bool m_winHeld = false;
     gestures::MouseButton m_primaryButton = gestures::MouseButton::Any;
     gestures::MouseButton m_chordButton = gestures::MouseButton::Any;
+    std::string m_chordKey;
     std::string m_chordStroke;
+    QString m_disabledButton;
     QVariantList m_points;
     QString m_pendingGesture;
     bool m_pendingTooLong = false;

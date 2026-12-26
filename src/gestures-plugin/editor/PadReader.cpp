@@ -1,6 +1,7 @@
 #include "PadReader.h"
 
 #include <QEvent>
+#include <QKeyEvent>
 #include <QMouseEvent>
 
 #include <algorithm>
@@ -30,6 +31,60 @@ gestures::Modifiers fromQtModifiers(Qt::KeyboardModifiers modifiers)
 {
     return static_cast<gestures::Modifiers>((modifiers & Qt::ControlModifier ? gestures::kModCtrl : 0)
         | (modifiers & Qt::AltModifier ? gestures::kModAlt : 0) | (modifiers & Qt::ShiftModifier ? gestures::kModShift : 0));
+}
+
+// Canonical keyboard chord key name from a Qt key event (validated through
+// gestures::parseChordKey so only keys the runtime hook recognizes can be recorded).
+std::string chordKeyFromQt(int key, bool shift)
+{
+    std::string raw;
+    if (key >= Qt::Key_A && key <= Qt::Key_Z) {
+        raw.assign(1, static_cast<char>(key));
+    } else if (key >= Qt::Key_0 && key <= Qt::Key_9) {
+        raw.assign(1, static_cast<char>(key));
+    } else if (key >= Qt::Key_F1 && key <= Qt::Key_F24) {
+        raw = "F" + std::to_string(key - Qt::Key_F1 + 1);
+    } else {
+        switch (key) {
+        case Qt::Key_Left: raw = "Left"; break;
+        case Qt::Key_Right: raw = "Right"; break;
+        case Qt::Key_Up: raw = "Up"; break;
+        case Qt::Key_Down: raw = "Down"; break;
+        case Qt::Key_Home: raw = "Home"; break;
+        case Qt::Key_End: raw = "End"; break;
+        case Qt::Key_PageUp: raw = "PgUp"; break;
+        case Qt::Key_PageDown: raw = "PgDn"; break;
+        case Qt::Key_Return:
+        case Qt::Key_Enter: raw = "Enter"; break;
+        case Qt::Key_Tab:
+        case Qt::Key_Backtab: raw = "Tab"; break;
+        case Qt::Key_Space: raw = "Space"; break;
+        case Qt::Key_Backspace: raw = "Backspace"; break;
+        case Qt::Key_Delete: raw = "Delete"; break;
+        case Qt::Key_Insert: raw = "Insert"; break;
+        case Qt::Key_Minus: case Qt::Key_Equal: case Qt::Key_Comma: case Qt::Key_Period: case Qt::Key_Slash:
+        case Qt::Key_Semicolon: case Qt::Key_BracketLeft: case Qt::Key_BracketRight: case Qt::Key_QuoteLeft:
+        case Qt::Key_Apostrophe: case Qt::Key_Backslash:
+            raw.assign(1, static_cast<char>(key));
+            break;
+        default:
+            if (key > 0 && key < 128) {
+                const QString shiftedDigits = QStringLiteral(")!@#$%^&*(");
+                if (const int d = shiftedDigits.indexOf(QChar(key)); d >= 0) {
+                    raw.assign(1, static_cast<char>('0' + d));
+                } else {
+                    static const QString from = QStringLiteral("_+{}|:\"<>?~");
+                    static const QString to = QStringLiteral("-=[]\\;',./`");
+                    if (const int at = from.indexOf(QChar(key)); at >= 0)
+                        raw.assign(1, to[at].toLatin1());
+                    else if (key == Qt::Key_Plus && shift)
+                        raw = "=";
+                }
+            }
+            break;
+        }
+    }
+    return raw.empty() ? std::string() : gestures::parseChordKey(raw);
 }
 
 // What a press at `scenePos` lands on, looked for as Qt Quick looks: the
@@ -170,15 +225,16 @@ gestures::MouseButton PadReader::effectiveTrigger() const
 
 std::string PadReader::buildGesture() const
 {
-    if (tooLong())
+    if (!m_disabledButton.isEmpty() || tooLong())
         return {};
     // One straight slanted stroke is a slant here (#616), and a V ↓↑: drawn on
     // the pad to be set, where the arrow shown says at once what it was read as.
-    const std::string shape = m_chordButton == gestures::MouseButton::Any ? m_recognizer.shape() : std::string();
-    const std::string stroke = m_chordButton != gestures::MouseButton::Any ? m_chordStroke
-        : !shape.empty()                                                    ? shape
-                                                                            : m_recognizer.gesture();
-    return gestures::formatGestureTrigger(effectiveTrigger(), stroke, m_chordButton, m_modifiers);
+    const bool chord = hasChord();
+    const std::string shape = !chord ? m_recognizer.shape() : std::string();
+    const std::string stroke = chord       ? m_chordStroke
+        : !shape.empty()                   ? shape
+                                           : m_recognizer.gesture();
+    return gestures::formatGestureTrigger(effectiveTrigger(), stroke, m_chordButton, m_modifiers, m_chordKey);
 }
 
 QString PadReader::gesture() const
@@ -193,6 +249,13 @@ QString PadReader::arrows() const
     const std::string built = buildGesture();
     if (built.empty())
         return {};
+    if (const auto parsed = gestures::parseGestureTrigger(built);
+        parsed && parsed->trigger == gestures::MouseButton::Any && parsed->stroke.empty() && hasChord()
+        && gestures::isTriggerButton(m_primaryButton)) {
+        const std::string shown = gestures::formatGestureTrigger(m_primaryButton, "", parsed->chord, parsed->modifiers, parsed->chordKey);
+        if (!shown.empty())
+            return QString::fromStdWString(gestures::gestureBadge(shown, m_chinese));
+    }
     return QString::fromStdWString(gestures::gestureBadge(built, m_chinese));
 }
 
@@ -203,7 +266,9 @@ void PadReader::begin(double x, double y, double dpr)
     m_dpr = nextDpr;
     m_primaryButton = gestures::MouseButton::Right;
     m_chordButton = gestures::MouseButton::Any;
+    m_chordKey.clear();
     m_chordStroke.clear();
+    m_disabledButton.clear();
     m_leftPrimaryChord = false;
     m_modifiers = 0;
     m_winHeld = false;
@@ -216,7 +281,7 @@ void PadReader::begin(double x, double y, double dpr)
 
 void PadReader::add(double x, double y)
 {
-    if (m_chordButton == gestures::MouseButton::Any
+    if (!hasChord()
         && m_recognizer.add(static_cast<int>(std::lround(x * m_dpr)), static_cast<int>(std::lround(y * m_dpr))))
         emit changed();
 }
@@ -230,7 +295,9 @@ void PadReader::clear()
     m_winHeld = false;
     m_primaryButton = gestures::MouseButton::Any;
     m_chordButton = gestures::MouseButton::Any;
+    m_chordKey.clear();
     m_chordStroke.clear();
+    m_disabledButton.clear();
     m_points.clear();
     m_pendingGesture.clear();
     m_pendingTooLong = false;
@@ -255,6 +322,37 @@ bool PadReader::eventFilter(QObject* watched, QEvent* event)
         return false;
     }
 
+    if (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease) {
+        if (!m_drawing)
+            return false;
+        const auto* ke = static_cast<const QKeyEvent*>(event);
+        if (event->type() == QEvent::KeyRelease)
+            return !m_chordKey.empty();
+        if (ke->isAutoRepeat())
+            return !m_chordKey.empty();
+        if (ke->key() == Qt::Key_Escape) {
+            cancelRecording();
+            return true;
+        }
+        if (ke->key() == Qt::Key_Control || ke->key() == Qt::Key_Shift || ke->key() == Qt::Key_Alt
+            || ke->key() == Qt::Key_Meta || ke->key() == Qt::Key_AltGr)
+            return false;
+        const std::string keyName = chordKeyFromQt(ke->key(), ke->modifiers().testFlag(Qt::ShiftModifier));
+        if (keyName.empty())
+            return false;
+        if (!m_completed && !hasChord()) {
+            if (!gestures::isTriggerButton(m_primaryButton)) {
+                m_leftPrimaryChord = true;
+            } else if (m_disabledButton.isEmpty() && !m_recognizer.tooLong()) {
+                m_chordKey = keyName;
+                const std::string vee = m_recognizer.vee();
+                m_chordStroke = vee.empty() ? m_recognizer.gesture() : vee;
+                emit changed();
+            }
+        }
+        return true;
+    }
+
     if (event->type() != QEvent::MouseButtonPress && event->type() != QEvent::MouseMove
         && event->type() != QEvent::MouseButtonRelease)
         return false;
@@ -277,7 +375,14 @@ bool PadReader::eventFilter(QObject* watched, QEvent* event)
             m_winHeld = me->modifiers().testFlag(Qt::MetaModifier);
             m_primaryButton = *btn;
             m_chordButton = gestures::MouseButton::Any;
+            m_chordKey.clear();
             m_chordStroke.clear();
+            m_disabledButton.clear();
+            if (gestures::isTriggerButton(*btn)) {
+                const QString id = QString::fromLatin1(gestures::buttonId(*btn));
+                if (!m_enabledButtons.contains(id))
+                    m_disabledButton = id;
+            }
             m_pendingGesture.clear();
             m_pendingTooLong = false;
             m_points = {QVariant::fromValue(local)};
@@ -290,10 +395,10 @@ bool PadReader::eventFilter(QObject* watched, QEvent* event)
 
         // A second button pressed while the primary button is held on the pad!
         const auto btn = fromQtButton(me->button());
-        if (btn && *btn != m_primaryButton && m_chordButton == gestures::MouseButton::Any && !m_completed) {
+        if (btn && *btn != m_primaryButton && !hasChord() && !m_completed) {
             if (!gestures::isTriggerButton(m_primaryButton)) {
                 m_leftPrimaryChord = true;
-            } else if (!m_recognizer.tooLong()) {
+            } else if (m_disabledButton.isEmpty() && !m_recognizer.tooLong()) {
                 m_chordButton = *btn;
                 const std::string vee = m_recognizer.vee();
                 m_chordStroke = vee.empty() ? m_recognizer.gesture() : vee;
@@ -307,7 +412,7 @@ bool PadReader::eventFilter(QObject* watched, QEvent* event)
         return false;
 
     if (event->type() == QEvent::MouseMove) {
-        if (m_chordButton == gestures::MouseButton::Any && !m_completed) {
+        if (!hasChord() && !m_completed) {
             const QPointF last = m_points.isEmpty() ? QPointF() : m_points.last().toPointF();
             if (m_points.isEmpty() || std::abs(local.x() - last.x()) + std::abs(local.y() - last.y()) >= 2.0) {
                 m_points.append(QVariant::fromValue(local));
@@ -323,7 +428,7 @@ bool PadReader::eventFilter(QObject* watched, QEvent* event)
     const auto btn = fromQtButton(me->button());
     if (!m_completed && (!btn || *btn == m_primaryButton || *btn == m_chordButton)) {
         m_pendingTooLong = tooLong();
-        m_pendingGesture = m_pendingTooLong ? QString() : QString::fromStdString(buildGesture());
+        m_pendingGesture = (m_pendingTooLong || !m_disabledButton.isEmpty()) ? QString() : QString::fromStdString(buildGesture());
         m_completed = true;
     }
     if (me->buttons() == Qt::NoButton) {
@@ -331,8 +436,9 @@ bool PadReader::eventFilter(QObject* watched, QEvent* event)
         const bool finalTooLong = std::exchange(m_pendingTooLong, false);
         const bool leftChord = std::exchange(m_leftPrimaryChord, false);
         const bool winHeld = m_winHeld;
+        const QString disabled = std::exchange(m_disabledButton, {});
         clear();
-        emit finished(winHeld ? QString() : finalGesture, finalTooLong, leftChord, winHeld);
+        emit finished((winHeld || !disabled.isEmpty()) ? QString() : finalGesture, finalTooLong, leftChord, winHeld, disabled);
     }
     return true;
 }

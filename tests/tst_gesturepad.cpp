@@ -493,6 +493,106 @@ private slots:
         QCOMPARE(noteOf(gestureMouseRow), u"在起笔的地方"_s);
         QCOMPARE(noteOf(cornerMouseRow), QString());
     }
+
+    void padRecordsKeyChordAndGuardsDisabledTriggerButton()
+    {
+        Page page;
+        // Put pad completely visible (unclipped by tabs/list) for recording tests.
+        page.content->setPosition(QPointF(0, 0));
+        page.pad->setPosition(QPointF(24, 20));
+        page.reader.setEnabledButtons({u"right"_s});
+        page.reader.setPinTrigger(false);
+
+        QSignalSpy finished(&page.reader, &PadReader::finished);
+        const QPointF start = page.pad->mapToScene(QPointF(80, 40));
+        const QPointF down = page.pad->mapToScene(QPointF(80, 110));
+        const auto mouse = [&](QEvent::Type type, const QPointF& at, Qt::MouseButton btn, Qt::MouseButtons btns) {
+            QMouseEvent ev(type, at, page.window.mapToGlobal(at), btn, btns, Qt::NoModifier);
+            QCoreApplication::sendEvent(&page.window, &ev);
+        };
+        const auto key = [&](QEvent::Type type, int qtKey, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+            QKeyEvent ev(type, qtKey, mods);
+            QCoreApplication::sendEvent(&page.window, &ev);
+        };
+
+        // 1. Drawing with a disabled trigger button (Middle when only Right is enabled) reports disabledButton="middle".
+        mouse(QEvent::MouseButtonPress, start, Qt::MiddleButton, Qt::MiddleButton);
+        mouse(QEvent::MouseMove, down, Qt::NoButton, Qt::MiddleButton);
+        mouse(QEvent::MouseButtonRelease, down, Qt::MiddleButton, Qt::NoButton);
+        QCOMPARE(finished.count(), 1);
+        QCOMPARE(finished.last().at(0).toString(), QString());
+        QCOMPARE(finished.last().at(4).toString(), u"middle"_s);
+
+        // 2. Drawing with Left button alone still works as a convenience stroke.
+        mouse(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
+        mouse(QEvent::MouseMove, down, Qt::NoButton, Qt::LeftButton);
+        mouse(QEvent::MouseButtonRelease, down, Qt::LeftButton, Qt::NoButton);
+        QCOMPARE(finished.count(), 2);
+        QCOMPARE(finished.last().at(0).toString(), u"D"_s);
+        QCOMPARE(finished.last().at(4).toString(), QString());
+
+        // 3. Hold Right + press Q -> records "+k:Q" (and "r:+k:Q" when pinned).
+        mouse(QEvent::MouseButtonPress, start, Qt::RightButton, Qt::RightButton);
+        key(QEvent::KeyPress, Qt::Key_Q);
+        QVERIFY(page.reader.hasChord());
+        QCOMPARE(page.reader.gesture(), u"+k:Q"_s);
+        key(QEvent::KeyRelease, Qt::Key_Q);
+        mouse(QEvent::MouseButtonRelease, start, Qt::RightButton, Qt::NoButton);
+        QCOMPARE(finished.count(), 3);
+        QCOMPARE(finished.last().at(0).toString(), u"+k:Q"_s);
+        QCOMPARE(finished.last().at(4).toString(), QString());
+
+        // 4. Hold Right + draw Down + press Space -> records "D+k:Space".
+        mouse(QEvent::MouseButtonPress, start, Qt::RightButton, Qt::RightButton);
+        mouse(QEvent::MouseMove, down, Qt::NoButton, Qt::RightButton);
+        key(QEvent::KeyPress, Qt::Key_Space);
+        QCOMPARE(page.reader.gesture(), u"D+k:Space"_s);
+        key(QEvent::KeyRelease, Qt::Key_Space);
+        mouse(QEvent::MouseButtonRelease, down, Qt::RightButton, Qt::NoButton);
+        QCOMPARE(finished.count(), 4);
+        QCOMPARE(finished.last().at(0).toString(), u"D+k:Space"_s);
+
+        // 5. Hold Left + press Q -> rejected as leftPrimaryChord.
+        mouse(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
+        key(QEvent::KeyPress, Qt::Key_Q);
+        key(QEvent::KeyRelease, Qt::Key_Q);
+        mouse(QEvent::MouseButtonRelease, start, Qt::LeftButton, Qt::NoButton);
+        QCOMPARE(finished.count(), 5);
+        QCOMPARE(finished.last().at(2).toBool(), true);
+
+        // 6. Esc while drawing cancels recording cleanly without emitting finished.
+        mouse(QEvent::MouseButtonPress, start, Qt::RightButton, Qt::RightButton);
+        QVERIFY(page.reader.drawing());
+        key(QEvent::KeyPress, Qt::Key_Escape);
+        QVERIFY(!page.reader.drawing());
+        mouse(QEvent::MouseButtonRelease, start, Qt::RightButton, Qt::NoButton);
+        QCOMPARE(finished.count(), 5);
+
+        // 7. Once Middle is enabled and pinTrigger=true, Middle + Q records "m:+k:Q".
+        page.reader.setEnabledButtons({u"right"_s, u"middle"_s});
+        page.reader.setPinTrigger(true);
+        mouse(QEvent::MouseButtonPress, start, Qt::MiddleButton, Qt::MiddleButton);
+        key(QEvent::KeyPress, Qt::Key_Q);
+        key(QEvent::KeyRelease, Qt::Key_Q);
+        mouse(QEvent::MouseButtonRelease, start, Qt::MiddleButton, Qt::NoButton);
+        QCOMPARE(finished.count(), 6);
+        QCOMPARE(finished.last().at(0).toString(), u"m:+k:Q"_s);
+        QCOMPARE(finished.last().at(4).toString(), QString());
+
+        // 8. RulesModel displays key chords cleanly and switching trigger button preserves chordKey.
+        using ws::gestureseditor::GestureEditor;
+        GestureEditor editor;
+        editor.applyState({{u"rules"_s, QString()}, {u"buttons"_s, u"right"_s}, {u"exclude"_s, QString()}}, true);
+        const int row = editor.addOrFind(u"+k:Q"_s, 0, false, QString());
+        editor.setAction(row, u"builtin"_s, u"closetab"_s, QString());
+        const QModelIndex idx = editor.rules()->index(row);
+        QCOMPARE(editor.rules()->data(idx, ws::gestureseditor::RulesModel::ArrowsRole).toString(), u"右+Q"_s);
+        QCOMPARE(editor.rules()->data(idx, ws::gestureseditor::RulesModel::DescriptionRole).toString(), u"按住右键，再按 Q"_s);
+        editor.setTriggerButton(row, u"middle"_s, QString());
+        QCOMPARE(editor.rules()->data(idx, ws::gestureseditor::RulesModel::OnRole).toString(), u"m:+k:Q"_s);
+        QCOMPARE(editor.rules()->data(idx, ws::gestureseditor::RulesModel::ArrowsRole).toString(), u"中+Q"_s);
+        QCOMPARE(editor.rules()->data(idx, ws::gestureseditor::RulesModel::TriggerButtonDisabledRole).toBool(), true);
+    }
 };
 
 QTEST_MAIN(GesturePadTest)

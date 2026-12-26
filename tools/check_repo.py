@@ -49,6 +49,7 @@ API_USERS = {
             "src/break-plugin/Ui.cpp": "during a strict break",
             "src/capture/KeyStream.cpp": "while a recording shows keys",
             "src/expander-plugin/Engine.cpp": "the plugin's purpose",
+            "src/gestures-plugin/Engine.cpp": "on demand while a trigger button is held with key-chord rules",
             "src/service/InputListener.cpp": "plain keys over an administrator's window",
             "src/window-find-plugin/FocusWatch.cpp": "while a list control has focus",
         },

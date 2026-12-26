@@ -331,22 +331,28 @@ std::optional<Zone> zoneById(std::string_view id);
 const wchar_t* zoneTitle(Zone zone, bool chinese); // 左上角 …; empty for Anywhere
 
 // A gesture trigger parsed:
-// [ keys ":" ] [ (r|m|x1|x2) ":" ] [ stroke ] [ "+" (l|r|m|x1|x2) ], keys
-// being Ctrl, Alt and Shift held ("shift", "ctrl+alt"). Either stroke is
-// non-empty ("DR", "cw", "m:U", "D+l", "shift:DR") or chord is non-Any
-// ("+l", "r:+l", "x1:+r", "ctrl:r:+l").
+// [ keys ":" ] [ (r|m|x1|x2) ":" ] [ stroke ] [ "+" (l|r|m|x1|x2) | "+k:" Key ],
+// keys being Ctrl, Alt and Shift held ("shift", "ctrl+alt"). Either stroke is
+// non-empty ("DR", "cw", "m:U", "D+l", "D+k:Q", "shift:DR"), chord is non-Any
+// ("+l", "r:+l", "x1:+r", "ctrl:r:+l"), or chordKey is non-empty ("+k:Q",
+// "r:+k:Space", "m:+k:1"). `chord` and `chordKey` are mutually exclusive.
 struct ParsedGesture {
     MouseButton trigger = MouseButton::Any;
     std::string stroke;
     MouseButton chord = MouseButton::Any;
     Modifiers modifiers = 0;
+    std::string chordKey;
     bool operator==(const ParsedGesture&) const = default;
 };
+// Canonical key name for a keyboard chord pressed while a trigger button is held
+// ("Q", "Space", "1", "F2", "/"; empty for Esc, modifiers, media or unsupported keys).
+std::string chordKeyName(std::uint16_t vk);
+std::string parseChordKey(std::string_view name);
 std::optional<ParsedGesture> parseGestureTrigger(std::string_view on);
 // Empty when the parts make no trigger.
 std::string formatGestureTrigger(MouseButton trigger, std::string_view stroke, MouseButton chord = MouseButton::Any,
-    Modifiers modifiers = 0);
-// Compact label for the HUD chip and rule tile: "↓→", "↓+左", "右+左", "侧1 ↑", "Shift ↓→".
+    Modifiers modifiers = 0, std::string_view chordKey = {});
+// Compact label for the HUD chip and rule tile: "↓→", "↓+左", "右+左", "右+Q", "侧1 ↑", "Shift ↓→".
 std::wstring gestureBadge(std::string_view on, bool chinese);
 
 struct ParsedWheel {
@@ -493,6 +499,12 @@ std::string settled(const std::vector<Rule>& rules, const std::string& gesture, 
 // or with selected text).
 bool chordMatches(const std::vector<Rule>& rules, std::string_view stroke, MouseButton chord, const Context& context,
     const std::vector<AppGroup>& groups = {});
+// Whether pressing keyboard key `chordKey` right now (with `stroke` drawn so
+// far while holding `context.button`) could trigger an active (non-Nothing) rule.
+bool chordKeyMatches(const std::vector<Rule>& rules, std::string_view stroke, std::string_view chordKey, const Context& context,
+    const std::vector<AppGroup>& groups = {});
+// Whether any active (non-Nothing) rule uses a trigger-button + keyboard-key chord.
+bool anyKeyChord(const std::vector<Rule>& rules);
 // Whether a rule for words selected could hold for a gesture started with
 // `prefix` (directions so far; empty: any) in `program`: then it is worth
 // asking for the selection.
@@ -641,6 +653,14 @@ public:
     State state() const { return m_state; }
     MouseButton activeButton() const { return m_activeButton; }
     MouseButton chordButton() const { return m_chordButton; }
+    bool wantsKeyHook() const noexcept
+    {
+        return m_keyChordsSet
+            && (m_state == State::Pressed || m_state == State::Held || m_state == State::Gesturing || m_state == State::Rocked);
+    }
+    bool hasSwallowedKeys() const noexcept { return !m_swallowedKeys.empty(); }
+    bool isKeySwallowed(std::uint16_t vk) const noexcept;
+    void clearSwallowedKeys() { m_swallowedKeys.clear(); }
 
     // True when `btn` down should run eligibility checks (window/process/exclusions)
     // to potentially begin a new trigger session.
@@ -649,6 +669,8 @@ public:
     SessionResult onButtonDown(MouseButton btn, int x, int y, int startDistance, int stroke, bool eligible,
         const Settings& settings, const Context& context, bool activeStillDown = true);
     SessionResult onButtonUp(MouseButton btn, int x, int y);
+    SessionResult onKeyDown(std::uint16_t vk, bool wasDown, const Settings& settings, const Context& context);
+    SessionResult onKeyUp(std::uint16_t vk);
     SessionResult onMove(int x, int y);
     SessionResult onWheel(int delta, bool hasWheelRules, const Settings& settings, const Context& context);
     SessionResult onHoldTimer();
@@ -656,16 +678,21 @@ public:
     void reset();
 
 private:
+    void resetSession();
     State m_state = State::Idle;
     MouseButton m_activeButton = MouseButton::Any;
     MouseButton m_chordButton = MouseButton::Any;
+    std::uint16_t m_chordKey = 0;
+    std::string m_chordKeyName;
     std::string m_chordStroke;
     std::uint8_t m_swallowedButtons = 0;
+    std::vector<std::uint16_t> m_swallowedKeys;
     int m_downX = 0;
     int m_downY = 0;
     int m_startDistance = 6;
     int m_wheelDelta = 0;
     bool m_chordsSet = false; // a chord is set for the button pressed, there: held still, it waits (State::Held)
+    bool m_keyChordsSet = false; // a keyboard chord is set for the button pressed, there
     bool m_wheelSet = false; // ... the wheel is: it waits too, though not for good (SessionResult::longHold)
     Recognizer m_recognizer;
 };

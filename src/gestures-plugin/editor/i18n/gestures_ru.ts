@@ -582,16 +582,40 @@
         <translation>Клавиша Win отдана системе: используйте Ctrl, Alt или Shift</translation>
     </message>
     <message>
-        <source>左键只能作为组合手势的第二个按键，请先按住右键、中键或侧键</source>
-        <translation>Левая кнопка может быть только второй в комбинации. Сначала зажмите правую, среднюю или боковую кнопку.</translation>
-    </message>
-    <message>
         <source>最多 6 段，画简单一点</source>
         <translation>Максимум 6 штрихов: нарисуйте проще</translation>
     </message>
     <message>
-        <source>没读出方向：请画长一点，或按住后再点另一个鼠标键</source>
-        <translation>Направление не распознано: нарисуйте длиннее или удерживайте и нажмите другую кнопку мыши</translation>
+        <source>中键</source>
+        <translation>Средняя кнопка</translation>
+    </message>
+    <message>
+        <source>侧键（后退）</source>
+        <translation>Боковая кнопка (Назад)</translation>
+    </message>
+    <message>
+        <source>侧键（前进）</source>
+        <translation>Боковая кнопка (Вперед)</translation>
+    </message>
+    <message>
+        <source>右键</source>
+        <translation>Правая кнопка</translation>
+    </message>
+    <message>
+        <source>、</source>
+        <translation>, </translation>
+    </message>
+    <message>
+        <source>%1尚未启用为手势键，可在「常规」中开启</source>
+        <translation>«%1» ещё не включена как кнопка жестов (включите в «Общие»)</translation>
+    </message>
+    <message>
+        <source>左键不能作为组合手势的起始键，请先按住右键、中键或侧键</source>
+        <translation>Левая кнопка не может начинать комбинацию — сначала удерживайте правую, среднюю или боковую</translation>
+    </message>
+    <message>
+        <source>没读出方向：请画长一点，或按住后再点另一鼠标键 / 按键盘键</source>
+        <translation>Направление не распознано: рисуйте длиннее или нажмите другую кнопку мыши / клавишу</translation>
     </message>
     <message>
         <source>录制按键范围：</source>
@@ -606,24 +630,28 @@
         <translation>Любая активная</translation>
     </message>
     <message>
-        <source>按住手势键画一下，松开选动作：横、竖、斜线 ↗ ↘、画圈 ↻ 都行</source>
-        <translation>Зажмите кнопку тригера, проведите и отпустите: прямые линии, диагонали ↗ ↘ или круги ↻</translation>
+        <source>按住%1画一下，松开选动作：横、竖、斜线 ↗ ↘、画圈 ↻ 都行</source>
+        <translation>Удерживайте: %1 — рисуйте прямые, диагонали ↗ ↘ или круг ↻</translation>
     </message>
     <message>
-        <source>再点另一个鼠标键，或按住 Ctrl、Alt、Shift 画，是另一个手势</source>
-        <translation>Второй кнопкой мыши или зажатие Ctrl, Alt или Shift делает свой жест</translation>
+        <source>立即启用%1</source>
+        <translation>Включить: %1</translation>
+    </message>
+    <message>
+        <source>按住后再点另一鼠标键或按键盘键，或先按住 Ctrl / Alt / Shift 画；中键和侧键在「常规」开启</source>
+        <translation>Удерживая, нажмите другую кнопку мыши или клавишу, либо зажмите Ctrl / Alt / Shift; средняя и боковые — в «Общие»</translation>
+    </message>
+    <message>
+        <source>松开选动作，或再点另一鼠标键 / 按键盘键组合</source>
+        <translation>Отпустите для выбора действия или нажмите другую кнопку мыши / клавишу</translation>
+    </message>
+    <message>
+        <source>拖动画出方向，或直接点另一鼠标键 / 按键盘键组合</source>
+        <translation>Потяните для жеста или нажмите другую кнопку мыши / клавишу</translation>
     </message>
     <message>
         <source>已记录组合键，松开后选它要做的事</source>
         <translation>Записано сочетание клавиш — отпустите, чтобы выбрать действие</translation>
-    </message>
-    <message>
-        <source>松开选动作，或再点另一个鼠标键组合</source>
-        <translation>Отпустите, чтобы выбрать действие, или нажмите вторую кнопку мыши</translation>
-    </message>
-    <message>
-        <source>拖动画出方向，或直接点另一个鼠标键组合</source>
-        <translation>Перетащите, чтобы нарисовать направление, или нажмите вторую кнопку мыши для аккорда</translation>
     </message>
 </context>
 <context>
@@ -721,6 +749,22 @@
         <translation>, затем</translation>
     </message>
     <message>
+        <source>按住 %1 和手势键，再按 %2</source>
+        <translation>Удерживайте %1 + триггер, нажмите %2</translation>
+    </message>
+    <message>
+        <source>按住 %1 和%2，再按 %3</source>
+        <translation>Удерживайте %1 + %2, нажмите %3</translation>
+    </message>
+    <message>
+        <source>按住%1，再按 %2</source>
+        <translation>Удерживайте %1, нажмите %2</translation>
+    </message>
+    <message>
+        <source>按住手势键，再按 %1</source>
+        <translation>Удерживайте триггер, нажмите %1</translation>
+    </message>
+    <message>
         <source>按住 %1 和手势键，再点%2</source>
         <translation>Удерживайте %1 + тригер, нажмите %2</translation>
     </message>
@@ -738,6 +782,10 @@
     </message>
     <message>
         <source>%1，再点%2</source>
+        <translation>%1, затем нажмите %2</translation>
+    </message>
+    <message>
+        <source>%1，再按 %2</source>
         <translation>%1, затем нажмите %2</translation>
     </message>
     <message>
