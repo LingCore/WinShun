@@ -102,7 +102,7 @@ Json::Array buildBoxesTab(const LayoutState& layout, const ManagerState& ui, Lan
         {"spacing", 8},
         {"wrap", true},
         {"children", Json::Array {
-            makeBtn("auto_categorize", layout.nativeDesktop ? (zh ? "预览收纳" : "Preview Moves") : (zh ? "一键分盒整理" : "Auto-Categorize"), "ph:broom", "primary"),
+            makeBtn("auto_categorize", layout.nativeDesktop ? (zh ? "预览收纳" : "Preview Moves") : (zh ? "按类型收纳…" : "Organize by Category…"), "ph:broom", "primary"),
             makeBtn("open_add_folder", zh ? "文件夹盒子" : "Folder Box", "ph:folder-plus"),
             makeBtn("open_add_smart", zh ? "智能盒子" : "Smart Box", "ph:sparkle"),
             makeBtn("open_add_note", zh ? "随手记" : "Quick Note", "ph:note-pencil"),
@@ -366,8 +366,11 @@ Json::Array buildBackupsTab(const LayoutState& layout, const ManagerState& ui, c
     if (!layout.nativeDesktop) {
         children.insert(children.begin(), Json::Object {
             {"type", "banner"}, {"tone", "info"},
-            {"title", zh ? "让 Windows 管理盒外图标" : "Use the Windows desktop"},
-            {"text", zh ? "自动备份布局。切换不移动文件，拖入分类盒才会移动。" : "Switching saves your layout. Files move only when you put them in boxes."},
+            {"title", layout.hideDesktopIcons
+                ? (zh ? "旧布局隐藏了回收站和此电脑" : "Classic mode hides Recycle Bin and This PC")
+                : (zh ? "按类型收纳前，先切换到原生桌面" : "Use the Windows desktop to organize by category")},
+            {"text", zh ? "切换会备份布局，按 Windows 设置显示图标。分类盒改为显示收纳目录，文件留在原处。"
+                        : "Switching backs up your layout and uses Windows icon settings. Category boxes show storage folders. Files stay in place."},
             {"action", makeBtn("use_native_desktop", zh ? "切换到原生桌面" : "Switch desktop", "ph:desktop")},
         });
     }
@@ -458,7 +461,9 @@ Json buildManagerWindow(const LayoutState& layout, const ManagerState& ui,
 {
     const bool zh = lang != Lang::En;
     Json::Array body;
-    Json::Object values;
+    // Updates merge into the live form. Its selected tab takes precedence
+    // over the tab node's initial "current" value.
+    Json::Object values {{"main_tabs", ui.activeTab}};
 
     if (conflicts.any()) {
         body.push_back(buildConflictBanner(conflicts, zh, false));
@@ -485,7 +490,7 @@ Json buildManagerWindow(const LayoutState& layout, const ManagerState& ui,
 
     const std::string footer = zh
         ? (std::to_string(layout.boxes.size()) + " 个盒子 · 真实文件夹优先，不锁文件、不注入资源管理器")
-        : (std::to_string(layout.boxes.size()) + " boxes · Real folders first, zero Explorer injection");
+        : (std::to_string(layout.boxes.size()) + (layout.boxes.size() == 1 ? " box" : " boxes") + " · Real folders first, zero Explorer injection");
 
     return Json(Json::Object {
         {"id", "main"},

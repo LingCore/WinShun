@@ -108,6 +108,7 @@ struct LayoutState {
     bool privacyMode = false; // global privacy shield
     bool nativeDesktop = false; // Missing in layouts from 1.10 and earlier.
     bool hideDesktopIcons = false; // opt-in system desktop icon hide
+    bool nativeDesktopOfferShown = false; // Legacy layouts hiding the Windows icon list.
     bool onboardingShown = false; // true after first-run welcome card has been shown
     std::map<std::wstring, DesktopPosition> desktopIcons;
     std::vector<Box> boxes;

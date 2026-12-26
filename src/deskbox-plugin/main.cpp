@@ -530,6 +530,7 @@ protected:
             {
                 const std::lock_guard lock(m_mutex);
                 m_layout.hideDesktopIcons = !deskbox::desktopIconsVisible();
+                m_layout.nativeDesktopOfferShown = true;
             }
             saveState();
             syncHostLayout();
@@ -602,10 +603,17 @@ protected:
 
         bool dblClickHideNow = true;
         bool needOnboarding = false;
+        bool offerNative = false;
         {
             const std::lock_guard lock(m_mutex);
             dblClickHideNow = m_hostSettings.doubleClickHide && !m_layout.nativeDesktop;
             needOnboarding = !m_layout.onboardingShown;
+            // Offer migration once. Changing a category from a desktop filter
+            // to a real folder changes what it displays, even without a move.
+            offerNative = !needOnboarding && m_layout.hideDesktopIcons && !m_layout.nativeDesktopOfferShown
+                && !m_layout.hidden && !m_layout.privacyMode && hasHostUi();
+            if (offerNative)
+                m_layout.nativeDesktopOfferShown = true;
             // BoxHost later writes a complete snapshot (drag, toggle, sort).
             // Give it the same first-run state that we persist.
             m_layout.onboardingShown = true;
@@ -640,6 +648,9 @@ protected:
             if (needOnboarding) {
                 saveState();
                 openWelcomeWindow(&conflicts);
+            } else if (offerNative) {
+                saveState();
+                openManager("backups");
             } else if (!conflicts.thirdPartyApps.empty()) {
                 std::string names;
                 for (std::size_t i = 0; i < conflicts.thirdPartyApps.size(); ++i) {
@@ -747,7 +758,7 @@ protected:
         items.push_back(Json::Object {{"id", "toggle"}, {"title", hidden ? zh("显示全部盒子", "Show All Boxes") : zh("隐藏全部盒子", "Hide All Boxes")}});
         items.push_back(Json::Object {{"id", "privacy"}, {"title", label(zh("隐私遮蔽模式", "Privacy Shield"), privKey)}, {"checked", privacy}});
         items.push_back(Json::Object {});
-        items.push_back(Json::Object {{"id", "auto_categorize"}, {"title", nativeDesktop() ? zh("预览按类型收纳…", "Preview Category Moves…") : zh("一键按类型分盒整理桌面", "Auto-Categorize Desktop into Boxes")}});
+        items.push_back(Json::Object {{"id", "auto_categorize"}, {"title", nativeDesktop() ? zh("预览按类型收纳…", "Preview Category Moves…") : zh("按类型收纳…", "Organize by Category…")}});
         items.push_back(Json::Object {{"id", "organize"}, {"title", zh("整理桌面文件（预览移动）…", "Organize Desktop Files (Preview)…")}});
         items.push_back(Json::Object {{"id", "undo"}, {"title", zh("撤销上次整理", "Undo Last Organize")}, {"enabled", hasUndo}});
         items.push_back(Json::Object {});
@@ -832,8 +843,8 @@ protected:
             addCmd("auto-categorize", zh("预览按类型收纳", "Preview Category Moves"),
                 zh("确认后移动到桌面的 WinShun Boxes 文件夹", "Move files to WinShun Boxes on your desktop after review"), kIconOrganize);
         else
-            addCmd("auto-categorize", zh("一键按类型分盒整理桌面", "Auto-Categorize Desktop into Boxes"),
-            zh("不移动原文件，自动按软件/文档/图片/文件夹分盒整齐排布（原布局自动备份）", "Organize desktop into Apps/Docs/Images/Folders boxes without moving files"), kIconOrganize);
+            addCmd("auto-categorize", zh("按类型收纳…", "Organize by Category…"),
+                zh("先切换到原生桌面，再预览要移动的文件", "Switch to the Windows desktop before reviewing moves"), kIconOrganize);
         addCmd("organize", zh("整理桌面文件（预览移动）", "Organize Desktop Files (Preview Move)"),
             zh("按规则把桌面散落文件移入真实子目录，支持事务级一键撤销", "Move desktop files into real subfolders by rule with one-click Undo"), kIconOrganize);
 
@@ -1172,7 +1183,7 @@ protected:
                 next = m_layout;
             }
             deskbox::useNativeDesktop(next);
-            replaceLayout(std::move(next), zh("已切换。文件未移动，可在「盒子」预览收纳。", "Windows desktop enabled. Preview moves in Boxes."));
+            replaceLayout(std::move(next), zh("已备份旧布局。文件仍在原处，点「预览收纳」查看移动清单。", "Layout backed up. Files stayed in place. Select Preview Moves to review them."));
         } else if (id == "auto_categorize") {
             autoCategorizeDesktop(true);
         } else if (id == "open_add_folder") {
@@ -1395,31 +1406,6 @@ private:
         return deskbox::lookOf(appearance(), theme(), locale(), m_hostSettings.boxOpacityPct, m_hostSettings.boxBlurPct);
     }
 
-    static void selectFirstNonEmptyTabs(deskbox::LayoutState& layout)
-    {
-        std::vector<deskbox::FileEntry> desktopEntries = deskbox::enumerateFolder(winshun::wide(deskbox::resolveKnownPath("%DESKTOP%")));
-        if (const std::wstring pub = deskbox::publicDesktopFolder(); !pub.empty()) {
-            auto pubEntries = deskbox::enumerateFolder(pub);
-            desktopEntries.insert(desktopEntries.end(), std::make_move_iterator(pubEntries.begin()), std::make_move_iterator(pubEntries.end()));
-        }
-        for (deskbox::Box& b : layout.boxes) {
-            if (b.tabs.size() <= 1)
-                continue;
-            for (std::size_t ti = 0; ti < b.tabs.size(); ++ti) {
-                const deskbox::Tab& t = b.tabs[ti];
-                if (t.kind != deskbox::BoxKind::Folder || t.filterMode.empty())
-                    continue;
-                const bool hasAny = std::ranges::any_of(desktopEntries, [&](const deskbox::FileEntry& e) {
-                    return deskbox::matchesCategoryFilter(t.filterMode, e.isFolder, e.ext);
-                });
-                if (hasAny) {
-                    b.activeTab = static_cast<int>(ti);
-                    break;
-                }
-            }
-        }
-    }
-
     bool nativeDesktop()
     {
         const std::lock_guard lock(m_mutex);
@@ -1434,6 +1420,8 @@ private:
         std::string err;
         bool before = false;
         next.onboardingShown = true;
+        // A restored legacy backup is an explicit choice, not a new upgrade.
+        next.nativeDesktopOfferShown = true;
         const bool after = next.hideDesktopIcons;
         {
             const std::lock_guard diskLock(m_layoutWrite);
@@ -1441,6 +1429,8 @@ private:
             before = m_layout.hideDesktopIcons;
             if (deskbox::createLayoutBackup(dataPath(), m_layout, &err)
                 && deskbox::saveLayoutFile(dataPath() / L"layout.json", next, &err)) {
+                if (!m_layout.nativeDesktop && next.nativeDesktop)
+                    m_ui.activeTab = "boxes";
                 m_layout = std::move(next);
                 m_ui.panel = "none";
                 m_ui.lastPlan = {};
@@ -1734,38 +1724,12 @@ private:
             previewOrganizeInManager(true, updateManager);
             return;
         }
-        const bool iconsHiddenNow = (winshun::env("WINSHUN_DESKBOX_NO_DESKTOP_TOGGLE") == "1")
-            ? true
-            : deskbox::setDesktopIconsVisible(false);
-
-        {
-            const std::lock_guard lock(m_mutex);
-            deskbox::createLayoutBackup(dataPath(), m_layout);
-            const auto keepRules = m_layout.rules;
-            m_layout = deskbox::categorizedDesktopLayout(deskbox::primaryWorkAreaLogical(), chinese());
-            m_layout.hideDesktopIcons = iconsHiddenNow;
-            m_layout.onboardingShown = true;
-            if (!keepRules.empty())
-                m_layout.rules = keepRules;
-            selectFirstNonEmptyTabs(m_layout);
-
-            m_ui.panel = "none";
-            m_ui.noticeTone = "ok";
-            m_ui.noticeText = iconsHiddenNow
-                ? zh("已按类型分盒整理桌面并隐藏重复的原生图标（右键菜单可随时恢复，关闭插件自动还原）",
-                      "Desktop organized into category boxes and duplicate native icons hidden (restored automatically when disabled)")
-                : zh("已按类型分盒整理桌面（原布局已自动备份）",
-                      "Desktop organized into category boxes (previous layout backed up)");
-        }
-        saveState();
-        syncHostLayout();
-        triggerSmartRefresh();
+        // Legacy auto-categorization hid the entire Explorer list, including
+        // This PC and the Recycle Bin. Never switch modes or move files here.
         if (updateManager)
-            refreshManagerUi();
+            setUiPanel("backups", "none");
         else
-            notifyUser(iconsHiddenNow
-                    ? zh("已按类型分盒整理桌面并隐藏原生图标（关闭插件自动还原）", "Desktop organized and native icons hidden")
-                    : zh("已按类型分盒整理桌面（原布局已自动备份）", "Desktop organized into category boxes"));
+            openManager("backups");
     }
 
     void refreshManagerUi()

@@ -1422,6 +1422,69 @@ private slots:
         QCOMPARE(proc.exitCode(), 0);
     }
 
+    void legacyOrganizeRequiresNativeDesktopConsent()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto dir = std::filesystem::path(temp.path().toStdWString());
+        const auto file = dir / L"layout.json";
+        auto original = categorizedDesktopLayout({0, 0, 1280, 720}, true);
+        original.hidden = true;
+        original.onboardingShown = true;
+        original.boxes.front().x = 91;
+        original.desktopIcons[(dir / L"loose.txt").wstring()] = {81, 205};
+        QVERIFY(saveLayoutFile(file, original));
+
+        QProcess proc;
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.insert(u"WINSHUN_DESKBOX_NO_DESKTOP_TOGGLE"_s, u"1"_s);
+        proc.setProcessEnvironment(env);
+        proc.start(QString::fromUtf8(WINSHUN_DESKBOX_EXE), {});
+        QVERIFY(proc.waitForStarted());
+        QVERIFY(rpcCall(proc, 1, u"initialize"_s, {
+            {u"dataDir"_s, temp.path()}, {u"pluginDir"_s, temp.path()},
+            {u"capabilities"_s, QJsonObject {{u"hostUi"_s, true}}},
+        }).contains(u"result"_s));
+
+        auto click = [&](int seq, const QString& id) {
+            QJsonObject event {{u"windowId"_s, u"main"_s}, {u"type"_s, u"click"_s}, {u"id"_s, id}};
+            proc.write(QJsonDocument(QJsonObject {{u"jsonrpc"_s, u"2.0"_s}, {u"method"_s, u"ui/event"_s},
+                {u"params"_s, event}}).toJson(QJsonDocument::Compact) + '\n');
+            QJsonObject update;
+            rpcCall(proc, seq, u"trayMenu"_s, {}, &update);
+            return QJsonDocument(update).toJson(QJsonDocument::Compact);
+        };
+        const auto offer = click(2, u"auto_categorize"_s);
+        const auto pending = loadLayoutFile(file);
+        QVERIFY(pending && !pending->nativeDesktop && !pending->hideDesktopIcons);
+        QCOMPARE(pending->boxes, original.boxes);
+        QVERIFY(offer.contains(R"("current":"backups")"));
+        // The running host prefers the previous tab value over the node default.
+        QVERIFY(offer.contains(R"("main_tabs":"backups")"));
+        QVERIFY(offer.contains("use_native_desktop"));
+        QVERIFY(listLayoutBackups(dir).empty());
+
+        QVERIFY(writeBytes(dir / L"backups", "blocked"));
+        QVERIFY(click(3, u"use_native_desktop"_s).contains(R"("tone":"error")"));
+        QVERIFY(!loadLayoutFile(file)->nativeDesktop);
+        QVERIFY(std::filesystem::remove(dir / L"backups"));
+        const auto changed = click(4, u"use_native_desktop"_s);
+        QVERIFY(changed.contains(R"("current":"boxes")"));
+        QVERIFY(changed.contains(R"("main_tabs":"boxes")"));
+        QVERIFY(!changed.contains("use_native_desktop"));
+        QVERIFY(rpcCall(proc, 5, u"shutdown"_s, {}).contains(u"result"_s));
+        QVERIFY(proc.waitForFinished(5000));
+        const auto saved = loadLayoutFile(file);
+        QVERIFY(saved && saved->nativeDesktop && !saved->hideDesktopIcons);
+        QCOMPARE(saved->boxes.front().x, 91);
+        QCOMPARE(saved->desktopIcons, original.desktopIcons);
+        const auto backups = listLayoutBackups(dir);
+        QCOMPARE(backups.size(), 1u);
+        const auto old = loadLayoutFile(backups.front().path);
+        QVERIFY(old && !old->nativeDesktop && old->boxes == original.boxes);
+        QVERIFY(loadUndoHistory(dir).empty());
+    }
+
     void existingLayoutDoesNotRepeatWelcome()
     {
         QTemporaryDir temp;

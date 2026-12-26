@@ -3367,7 +3367,7 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* ancho
     // 3. Desktop Organize + Desktop Settings submenus.
     {
         std::vector<MenuEntry> orgSub = {
-            {.id = kAutoCategorize, .text = zh ? L"\u4e00\u952e\u6309\u7c7b\u578b\u5206\u76d2\u6574\u7406" : L"Auto-Categorize Desktop", .icon = PhIcon::Sparkle},
+            {.id = kAutoCategorize, .text = zh ? L"按类型收纳…" : L"Organize by Category…", .icon = PhIcon::Sparkle},
             {.id = kPreviewOrganize, .text = zh ? L"\u6574\u7406\u684c\u9762\u6587\u4ef6\uff08\u9884\u89c8\u79fb\u52a8\uff09\u2026" : L"Organize Desktop Files (Preview)\u2026", .icon = PhIcon::Broom},
         };
         if (native)
