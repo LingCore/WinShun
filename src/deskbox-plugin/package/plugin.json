@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "winshun.deskbox",
   "name": {"zh": "桌面盒子", "zh_TW": "桌面盒子", "en": "Desktop Boxes"},
-  "version": "1.4.4",
+  "version": "1.5.0",
   "description": {
     "zh": "轻量贴壁纸桌面收纳盒：真实文件夹映射、直连 Win顺 索引的智能盒子、一键速览置顶、隐私遮蔽与可撤销自动归类，不注入资源管理器",
     "zh_TW": "輕量貼桌布桌面收納盒：真實資料夾映射、直連 Win順 索引的智慧盒子、一鍵速覽置頂、隱私遮蔽與可復原自動歸類，不注入檔案總管",
@@ -103,6 +103,13 @@
       "type": "bool",
       "title": {"zh": "双击桌面空白处隐藏 / 显示全部桌面内容", "zh_TW": "雙擊桌面空白處隱藏 / 顯示全部桌面內容", "en": "Double-click blank desktop to hide / show all"},
       "hint": {"zh": "像酷呆/Fences 一样双击桌面空白处快速清屏；若同时开启 Win顺 的「双击桌面弹出文件夹菜单」，可在 Win顺 设置里改为中键或关闭本项", "zh_TW": "像酷呆/Fences 一樣雙擊桌面空白處快速清屏；若同時開啟 Win順 的「雙擊桌面彈出資料夾選單」，可改為中鍵或關閉本項", "en": "Double-click empty desktop space to toggle all boxes and desktop icons; if WinShun's desktop folder menu is also set to double-click, switch it to middle-click or disable this"},
+      "default": true
+    },
+    {
+      "key": "desktopContextMenu",
+      "type": "bool",
+      "title": {"zh": "添加到桌面空白处右键菜单（经典菜单）", "zh_TW": "加入桌面空白處右鍵選單（傳統選單）", "en": "Add to desktop right-click menu (classic menu)"},
+      "hint": {"zh": "纯当前用户注册表，不注入资源管理器；Win11 需点「显示更多选项」或 Shift+右键，关闭/退出插件自动清理", "zh_TW": "純目前使用者登錄檔，不注入檔案總管；Win11 需點「顯示更多選項」或 Shift+右鍵，關閉/結束外掛自動清理", "en": "Clean HKCU menu with zero Explorer DLL injection (in Win11 Show More Options / Shift+right-click); removed automatically when disabled"},
       "default": true
     },
     {

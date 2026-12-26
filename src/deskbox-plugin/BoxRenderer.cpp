@@ -470,10 +470,12 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
     };
 
     const bool showViewBtn = !isNote && !state.box.collapsed && !narrowHeader;
+    const bool showSearchBtn = !isNote && !state.box.collapsed && W >= 290.f * scale;
     const D2D1_RECT_F menuBtn = placeBtn(HitKind::MenuButton);
     const D2D1_RECT_F colBtn = placeBtn(HitKind::CollapseButton);
     const D2D1_RECT_F viewBtn = showViewBtn ? placeBtn(HitKind::ViewButton) : D2D1_RECT_F {};
     const D2D1_RECT_F privBtn = placeBtn(HitKind::PrivacyButton);
+    const D2D1_RECT_F searchBtn = showSearchBtn ? placeBtn(HitKind::SearchButton) : D2D1_RECT_F {};
 
     // Official Phosphor 2.1.2 Regular icons (16dp container, 14dp on narrow boxes).
     const float glyphEm = (narrowHeader ? 14.f : 16.f) * scale;
@@ -488,6 +490,12 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
     m_phosphor.draw(m_target, m_brush, isPrivacyNow ? PhIcon::EyeSlash : PhIcon::Eye,
         (privBtn.left + privBtn.right) * 0.5f, (privBtn.top + privBtn.bottom) * 0.5f, glyphEm,
         toD2D(isPrivacyNow ? activeAccent : look.subtext));
+    if (showSearchBtn) {
+        const bool searchLit = state.searchActive || !state.filterQuery.empty();
+        m_phosphor.draw(m_target, m_brush, PhIcon::MagnifyingGlass,
+            (searchBtn.left + searchBtn.right) * 0.5f, (searchBtn.top + searchBtn.bottom) * 0.5f, glyphEm,
+            toD2D(searchLit ? activeAccent : look.subtext));
+    }
 
     // Left side of header: optional subfolder back button + tab strip / title.
     float leftEdge = padX;
@@ -566,24 +574,48 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
         const float bodyRight = W - bodyPad;
         const float bodyBottom = H - bodyPad;
 
-        // Inline Pinyin filter bar when user typed a filter query (Phosphor search + X clear icons).
-        if (!state.filterQuery.empty() && !isPrivacyNow) {
+        // Inline Pinyin search bar (opened via Search button, Ctrl+F, or direct typing).
+        state.searchInputRect = RECT {};
+        state.searchCaretX = 0.f;
+        if ((state.searchActive || !state.filterQuery.empty()) && !isPrivacyNow && !isNote) {
             const float barH = 26.f * scale;
             const D2D1_RECT_F barR = D2D1::RectF(bodyLeft, bodyTop, bodyRight, bodyTop + barH);
-            fillRound(m_target, m_brush, barR, look.controlRadius * scale, toD2D(look.layer, 0.92f));
-            strokeRound(m_target, m_brush, barR, look.controlRadius * scale, borderW, toD2D(activeAccent, 0.85f));
+            fillRound(m_target, m_brush, barR, look.controlRadius * scale, toD2D(look.layer, 0.94f));
+            strokeRound(m_target, m_brush, barR, look.controlRadius * scale, borderW, toD2D(activeAccent, state.searchActive ? 0.92f : 0.60f));
             const float clearW = 22.f * scale;
             const D2D1_RECT_F clearR = D2D1::RectF(barR.right - clearW - 2.f * scale, barR.top + 2.f * scale, barR.right - 2.f * scale, barR.bottom - 2.f * scale);
             hits.push_back(HitZone {HitKind::FilterClear, makeRect(clearR.left, clearR.top, clearR.right, clearR.bottom), -1});
             if (state.hoverButton == HitKind::FilterClear)
                 fillRound(m_target, m_brush, clearR, look.smallRadius * scale, toD2D(look.hover));
             m_phosphor.draw(m_target, m_brush, PhIcon::MagnifyingGlass,
-                barR.left + 13.f * scale, (barR.top + barR.bottom) * 0.5f, 14.f * scale, toD2D(look.subtext));
+                barR.left + 13.f * scale, (barR.top + barR.bottom) * 0.5f, 14.f * scale, toD2D(state.searchActive ? activeAccent : look.subtext));
+
+            const D2D1_RECT_F txtR = D2D1::RectF(barR.left + 24.f * scale, barR.top, clearR.left - 4.f * scale, barR.bottom);
+            state.searchInputRect = makeRect(txtR.left, txtR.top, txtR.right, txtR.bottom);
+            float caretX = txtR.left + 1.f * scale;
+
             if (auto* fmt = textFormat(look.fontFamily, DWRITE_FONT_WEIGHT_NORMAL, 11.5f * scale, look.lang)) {
-                if (auto* textBrush = solidBrush(toD2D(look.text))) {
-                    const D2D1_RECT_F txtR = D2D1::RectF(barR.left + 24.f * scale, barR.top, clearR.left - 4.f * scale, barR.bottom);
-                    m_target->DrawTextW(state.filterQuery.c_str(), static_cast<UINT32>(state.filterQuery.size()), fmt, txtR, textBrush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                if (state.filterQuery.empty()) {
+                    const std::wstring ph = trW(look.lang, L"\u641c\u7d22\u6b64\u76d2\u5b50\uff08\u652f\u6301\u62fc\u97f3\uff09\u2026", L"Search this box\u2026");
+                    if (auto* phBrush = solidBrush(toD2D(look.faint)))
+                        m_target->DrawTextW(ph.c_str(), static_cast<UINT32>(ph.size()), fmt, txtR, phBrush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                } else {
+                    if (auto* textBrush = solidBrush(toD2D(look.text)))
+                        m_target->DrawTextW(state.filterQuery.c_str(), static_cast<UINT32>(state.filterQuery.size()), fmt, txtR, textBrush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                    if (m_write) {
+                        ComPtr<IDWriteTextLayout> lay;
+                        if (SUCCEEDED(m_write->CreateTextLayout(state.filterQuery.c_str(), static_cast<UINT32>(state.filterQuery.size()), fmt, txtR.right - txtR.left, barH, &lay))) {
+                            DWRITE_TEXT_METRICS tm {};
+                            if (SUCCEEDED(lay->GetMetrics(&tm)))
+                                caretX = std::min(txtR.right - 2.f * scale, txtR.left + tm.widthIncludingTrailingWhitespace + 1.5f * scale);
+                        }
+                    }
                 }
+            }
+            state.searchCaretX = caretX;
+            if (state.searchActive && state.searchCaretVisible) {
+                const float cx = std::round(caretX) + 0.5f;
+                drawLine(m_target, m_brush, cx, barR.top + 5.f * scale, cx, barR.bottom - 5.f * scale, std::max(1.f, std::floor(scale)), toD2D(activeAccent));
             }
             m_phosphor.draw(m_target, m_brush, PhIcon::X,
                 (clearR.left + clearR.right) * 0.5f, (clearR.top + clearR.bottom) * 0.5f, 14.f * scale, toD2D(look.subtext));
@@ -629,12 +661,37 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
         } else if (state.visibleItems.empty()) {
             const std::wstring emptyMsg = !state.statusNotice.empty()
                 ? state.statusNotice
-                : (!state.filterQuery.empty() ? std::wstring(trW(look.lang, L"\u6ca1\u6709\u5339\u914d\u7684\u6587\u4ef6", L"No matching files"))
+                : (!state.filterQuery.empty() ? std::wstring(trW(look.lang, L"\u5f53\u524d\u6807\u7b7e\u9875\u6ca1\u6709\u5339\u914d\u7684\u6587\u4ef6", L"No matching files in this tab"))
                                               : std::wstring(trW(look.lang, L"\u6682\u65e0\u6587\u4ef6\uff0c\u53ef\u76f4\u63a5\u62d6\u5165\u6587\u4ef6", L"Empty \u2014 drop files here")));
+            const bool hasOtherTabHint = !state.filterQuery.empty() && state.otherTabMatchIndex >= 0 && state.otherTabMatchCount > 0;
+            const float centerY = (contentClip.top + contentClip.bottom) * 0.5f - (hasOtherTabHint ? 16.f * scale : 0.f);
             if (auto* fmt = textFormat(look.fontFamily, DWRITE_FONT_WEIGHT_NORMAL, 12.f * scale, look.lang,
                     DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_WORD_WRAPPING_WRAP)) {
-                if (auto* b = solidBrush(toD2D(look.faint)))
-                    m_target->DrawTextW(emptyMsg.c_str(), static_cast<UINT32>(emptyMsg.size()), fmt, contentClip, b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                if (auto* b = solidBrush(toD2D(look.faint))) {
+                    const D2D1_RECT_F msgR = hasOtherTabHint
+                        ? D2D1::RectF(contentClip.left + 8.f * scale, centerY - 16.f * scale, contentClip.right - 8.f * scale, centerY + 14.f * scale)
+                        : contentClip;
+                    m_target->DrawTextW(emptyMsg.c_str(), static_cast<UINT32>(emptyMsg.size()), fmt, msgR, b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                }
+            }
+            if (hasOtherTabHint) {
+                const std::wstring btnText = look.lang != Lang::En
+                    ? (L"\u5728\u300c" + state.otherTabMatchTitle + L"\u300d\u627e\u5230 " + std::to_wstring(state.otherTabMatchCount) + L" \u9879 \u00b7 \u5207\u6362")
+                    : (std::to_wstring(state.otherTabMatchCount) + L" in \"" + state.otherTabMatchTitle + L"\" \u00b7 Switch");
+                const float pillH = 26.f * scale;
+                const float pillW = std::min(contentClip.right - contentClip.left - 16.f * scale, 224.f * scale);
+                const float pillX = (contentClip.left + contentClip.right - pillW) * 0.5f;
+                const float pillY = centerY + 18.f * scale;
+                const D2D1_RECT_F pillR = D2D1::RectF(pillX, pillY, pillX + pillW, pillY + pillH);
+                hits.push_back(HitZone {HitKind::SwitchMatchTab, makeRect(pillR.left, pillR.top, pillR.right, pillR.bottom), state.otherTabMatchIndex});
+                const bool pillHot = state.hoverButton == HitKind::SwitchMatchTab;
+                fillRound(m_target, m_brush, pillR, look.controlRadius * scale, toD2D(activeAccent, pillHot ? 0.28f : 0.16f));
+                strokeRound(m_target, m_brush, pillR, look.controlRadius * scale, borderW, toD2D(activeAccent, 0.72f));
+                if (auto* fmt = textFormat(look.fontFamily, DWRITE_FONT_WEIGHT_SEMI_BOLD, 11.2f * scale, look.lang, DWRITE_TEXT_ALIGNMENT_CENTER)) {
+                    if (auto* ab = solidBrush(toD2D(activeAccent)))
+                        m_target->DrawTextW(btnText.c_str(), static_cast<UINT32>(btnText.size()), fmt,
+                            D2D1::RectF(pillR.left + 8.f * scale, pillR.top, pillR.right - 8.f * scale, pillR.bottom), ab, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                }
             }
         } else if (isListView) {
             // Compact list view: icon + display name + right-aligned date/size.

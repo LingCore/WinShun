@@ -52,4 +52,21 @@ bool setDesktopIconsVisible(bool visible);
 // Registers the "TaskbarCreated" message ID to detect explorer.exe restarts.
 UINT taskbarCreatedMessage();
 
+// WM_COPYDATA identifier & window class used by `WinShunDeskBox.exe --cmd <verb>`
+// (launched from the HKCU desktop background right-click menu) to relay commands
+// to the running resident WinShunDeskBox instance in <5 ms.
+inline constexpr ULONG_PTR kCopyDataDeskBoxCmd = 0x57534442u; // 'WSDB'
+inline constexpr wchar_t kDeskBoxHostWindowClass[] = L"WinShunDeskBoxHost";
+inline constexpr wchar_t kDesktopBgMenuRegPath[] = L"Software\\Classes\\DesktopBackground\\Shell\\WinShun.DeskBox";
+
+// Installs or cleanly removes our zero-DLL-injection HKCU cascading submenu under
+// `baseKeyPath` (defaults to `kDesktopBgMenuRegPath`).
+// Appears in Win10 desktop right-click & Win11 "显示更多选项" / Shift+right-click.
+bool applyDesktopContextMenu(bool enabled, const std::wstring& exePath, const std::wstring& iconSpec,
+    bool chinese, const wchar_t* baseKeyPath = kDesktopBgMenuRegPath);
+
+// Sends a UTF-8 command ("auto-categorize" | "toggle" | "peek" | "privacy" | "manage")
+// to the running WinShunDeskBoxHost window. Returns true if delivered.
+bool sendRunningHostCommand(std::string_view cmd);
+
 } // namespace deskbox

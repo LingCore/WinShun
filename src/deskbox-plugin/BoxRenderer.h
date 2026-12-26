@@ -50,11 +50,13 @@ enum class HitKind {
     HeaderDrag,
     Tab,
     BackButton,
+    SearchButton,
     PrivacyButton,
     ViewButton,
     CollapseButton,
     MenuButton,
     FilterClear,
+    SwitchMatchTab,
     ScrollbarThumb,
     ScrollbarTrack,
     Item,
@@ -77,6 +79,13 @@ struct RenderState {
     std::vector<FileEntry> visibleItems;
     std::wstring currentSubfolder; // non-empty when navigated into subfolder of a Folder tab
     std::wstring filterQuery;
+    bool searchActive = false; // explicit search bar open (button / Ctrl+F / typing)
+    bool searchCaretVisible = false;
+    int otherTabMatchIndex = -1; // >=0 when current tab has 0 hits but another tab matches
+    int otherTabMatchCount = 0;
+    std::wstring otherTabMatchTitle;
+    RECT searchInputRect {}; // output populated by render() for IME candidate positioning
+    float searchCaretX = 0.f; // output populated by render()
     std::wstring noteText;
     std::wstring statusNotice; // e.g. missing folder or loading
     bool globalPrivacy = false;
@@ -136,9 +145,10 @@ public:
     static constexpr bool isSingleClickControl(HitKind kind) noexcept
     {
         return kind == HitKind::Tab || kind == HitKind::BackButton
+            || kind == HitKind::SearchButton
             || kind == HitKind::PrivacyButton || kind == HitKind::ViewButton
             || kind == HitKind::CollapseButton || kind == HitKind::MenuButton
-            || kind == HitKind::FilterClear;
+            || kind == HitKind::FilterClear || kind == HitKind::SwitchMatchTab;
     }
     bool phosphorReady() const noexcept { return m_phosphor.ready(); }
 

@@ -259,4 +259,72 @@ UINT taskbarCreatedMessage()
     return msg;
 }
 
+namespace {
+
+bool regWriteSz(const std::wstring& keyPath, const wchar_t* valueName, const std::wstring& data)
+{
+    const DWORD bytes = static_cast<DWORD>((data.size() + 1) * sizeof(wchar_t));
+    return ::RegSetKeyValueW(HKEY_CURRENT_USER, keyPath.c_str(), valueName, REG_SZ, data.c_str(), bytes) == ERROR_SUCCESS;
+}
+
+} // namespace
+
+bool applyDesktopContextMenu(bool enabled, const std::wstring& exePath, const std::wstring& iconSpec,
+    bool chinese, const wchar_t* baseKeyPath)
+{
+    if (!baseKeyPath || !baseKeyPath[0])
+        return false;
+    const std::wstring root(baseKeyPath);
+    if (!enabled) {
+        const LONG rc = ::RegDeleteTreeW(HKEY_CURRENT_USER, root.c_str());
+        return rc == ERROR_SUCCESS || rc == ERROR_FILE_NOT_FOUND;
+    }
+    if (exePath.empty())
+        return false;
+
+    ::RegDeleteTreeW(HKEY_CURRENT_USER, root.c_str());
+    bool ok = true;
+    ok &= regWriteSz(root, L"MUIVerb", chinese ? L"\u684c\u9762\u76d2\u5b50" : L"Desktop Boxes");
+    if (!iconSpec.empty())
+        ok &= regWriteSz(root, L"Icon", iconSpec);
+    // Empty SubCommands tells Explorer to cascade verbs listed under `<root>\shell\*`.
+    ok &= regWriteSz(root, L"SubCommands", L"");
+
+    struct SubVerb {
+        const wchar_t* key;
+        const wchar_t* zhTitle;
+        const wchar_t* enTitle;
+        const wchar_t* cmdArg;
+    };
+    constexpr SubVerb kVerbs[] = {
+        {L"001", L"\u4e00\u952e\u6309\u7c7b\u578b\u5206\u76d2\u6574\u7406\u684c\u9762", L"Auto-Categorize Desktop", L"auto-categorize"},
+        {L"002", L"\u9690\u85cf / \u663e\u793a\u5168\u90e8\u684c\u9762\u76d2\u5b50", L"Hide / Show All Boxes", L"toggle"},
+        {L"003", L"\u901f\u89c8\u684c\u9762\u76d2\u5b50\uff08\u7f6e\u9876\u6d6e\u51fa\uff09", L"Peek Boxes on Top", L"peek"},
+        {L"004", L"\u5207\u6362\u9690\u79c1\u906e\u853d\u6a21\u5f0f", L"Toggle Privacy Shield", L"privacy"},
+        {L"005", L"\u7ba1\u7406\u684c\u9762\u76d2\u5b50\u4e0e\u89c4\u5219\u2026", L"Manage Desktop Boxes\u2026", L"manage"},
+    };
+    for (const SubVerb& v : kVerbs) {
+        const std::wstring verbKey = root + L"\\shell\\" + v.key;
+        ok &= regWriteSz(verbKey, L"MUIVerb", chinese ? v.zhTitle : v.enTitle);
+        ok &= regWriteSz(verbKey + L"\\command", nullptr, L"\"" + exePath + L"\" --cmd " + v.cmdArg);
+    }
+    return ok;
+}
+
+bool sendRunningHostCommand(std::string_view cmd)
+{
+    if (cmd.empty() || cmd.size() > 64)
+        return false;
+    HWND target = ::FindWindowW(kDeskBoxHostWindowClass, nullptr);
+    if (!target || !::IsWindow(target))
+        return false;
+    COPYDATASTRUCT cds {};
+    cds.dwData = kCopyDataDeskBoxCmd;
+    cds.cbData = static_cast<DWORD>(cmd.size());
+    cds.lpData = const_cast<char*>(cmd.data());
+    DWORD_PTR result = 0;
+    return ::SendMessageTimeoutW(target, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&cds),
+               SMTO_ABORTIFHUNG, 1500, &result) != 0;
+}
+
 } // namespace deskbox

@@ -3,6 +3,7 @@
 #include "IdleTrim.h"
 #include "PopupMenu.h"
 
+#include <imm.h>
 #include <mmsystem.h>
 #include <windowsx.h>
 #include <wrl/client.h>
@@ -30,6 +31,7 @@ constexpr UINT_PTR kTimerFade = 1;
 constexpr UINT_PTR kTimerEdgeTuck = 2;
 constexpr UINT_PTR kTimerScroll = 3;
 constexpr UINT_PTR kTimerTooltip = 4;
+constexpr UINT_PTR kTimerCaret = 5;
 constexpr UINT_PTR kTimerHostIconFlush = 1;
 constexpr UINT_PTR kTimerHostIdleTrim = 2;
 constexpr UINT_PTR kTimerHostSaveLayout = 3;
@@ -76,6 +78,30 @@ int accentPresetIndex(const std::string& hex)
             return i;
     }
     return 0;
+}
+
+std::wstring readClipboardText()
+{
+    if (!::IsClipboardFormatAvailable(CF_UNICODETEXT) || !::OpenClipboard(nullptr))
+        return {};
+    std::wstring out;
+    if (HANDLE h = ::GetClipboardData(CF_UNICODETEXT)) {
+        if (const auto* ptr = static_cast<const wchar_t*>(::GlobalLock(h))) {
+            for (const wchar_t* p = ptr; *p && out.size() < 80; ++p) {
+                if (*p == L'\r' || *p == L'\n' || *p == L'\t') {
+                    if (!out.empty() && out.back() != L' ')
+                        out.push_back(L' ');
+                } else if (*p >= 0x20 && *p != 0x7F) {
+                    out.push_back(*p);
+                }
+            }
+            ::GlobalUnlock(h);
+        }
+    }
+    ::CloseClipboard();
+    while (!out.empty() && out.back() == L' ')
+        out.pop_back();
+    return out;
 }
 
 BoxHost* s_hookHost = nullptr;
@@ -512,6 +538,18 @@ LRESULT CALLBACK BoxHost::hostWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     if (msg == kMsgStop) {
         ::PostQuitMessage(0);
         return 0;
+    }
+    if (msg == WM_COPYDATA) {
+        const auto* cds = reinterpret_cast<const COPYDATASTRUCT*>(lp);
+        if (cds && cds->dwData == kCopyDataDeskBoxCmd && cds->lpData && cds->cbData > 0 && cds->cbData <= 256) {
+            std::string cmd(static_cast<const char*>(cds->lpData), cds->cbData);
+            while (!cmd.empty() && (cmd.back() == '\0' || cmd.back() == '\r' || cmd.back() == '\n'))
+                cmd.pop_back();
+            if (!cmd.empty() && self->m_cb.onExternalCommand)
+                self->m_cb.onExternalCommand(cmd);
+            return TRUE;
+        }
+        return FALSE;
     }
     if (msg == kMsgWake) {
         self->processSync();
@@ -1402,11 +1440,13 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                 break;
             case HitKind::Tab:
             case HitKind::BackButton:
+            case HitKind::SearchButton:
             case HitKind::PrivacyButton:
             case HitKind::ViewButton:
             case HitKind::CollapseButton:
             case HitKind::MenuButton:
             case HitKind::FilterClear:
+            case HitKind::SwitchMatchTab:
                 cursor = IDC_HAND;
                 break;
             default:
@@ -1529,10 +1569,23 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             }
             return 0;
         }
+        if (wp == kTimerCaret) {
+            if (!bw.state.searchActive || ::GetFocus() != bw.hwnd) {
+                ::KillTimer(bw.hwnd, kTimerCaret);
+                if (bw.state.searchCaretVisible) {
+                    bw.state.searchCaretVisible = false;
+                    paintBox(bw);
+                }
+                return 0;
+            }
+            bw.state.searchCaretVisible = !bw.state.searchCaretVisible;
+            paintBox(bw);
+            return 0;
+        }
         if (wp == kTimerEdgeTuck) {
             ::KillTimer(bw.hwnd, kTimerEdgeTuck);
             if (!bw.state.box.edgeDock || !bw.edgeExpanded || m_menuOpen || m_peekActive.load()
-                || bw.dragMode != DragMode::None || !bw.state.filterQuery.empty() || bw.state.dropActive) {
+                || bw.dragMode != DragMode::None || bw.state.searchActive || !bw.state.filterQuery.empty() || bw.state.dropActive) {
                 return 0;
             }
             POINT cur {};
@@ -1721,9 +1774,11 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         const HitZone z = BoxRenderer::hitTest(bw.hits, x, y);
         const int newHoverItem = (z.kind == HitKind::Item) ? z.index : -1;
         const int newHoverTab = (z.kind == HitKind::Tab) ? z.index : -1;
-        const HitKind newHoverBtn = (z.kind == HitKind::BackButton || z.kind == HitKind::PrivacyButton
+        const HitKind newHoverBtn = (z.kind == HitKind::BackButton || z.kind == HitKind::SearchButton
+                                        || z.kind == HitKind::PrivacyButton
                                         || z.kind == HitKind::ViewButton || z.kind == HitKind::CollapseButton
                                         || z.kind == HitKind::MenuButton || z.kind == HitKind::FilterClear
+                                        || z.kind == HitKind::SwitchMatchTab
                                         || z.kind == HitKind::ScrollbarThumb || z.kind == HitKind::ScrollbarTrack)
             ? z.kind
             : HitKind::None;
@@ -1752,7 +1807,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             paintBox(bw);
         }
         if (bw.state.box.edgeDock && bw.edgeExpanded && !m_menuOpen && !m_peekActive.load()
-            && bw.dragMode == DragMode::None && bw.state.filterQuery.empty() && !bw.state.dropActive) {
+            && bw.dragMode == DragMode::None && !bw.state.searchActive && bw.state.filterQuery.empty() && !bw.state.dropActive) {
             ::SetTimer(bw.hwnd, kTimerEdgeTuck, 360, nullptr);
         }
         return 0;
@@ -1772,6 +1827,12 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                     bw.state.box.activeTab = z.index;
                     bw.subPathStack.clear();
                     bw.state.filterQuery.clear();
+                    bw.state.searchActive = false;
+                    bw.state.searchCaretVisible = false;
+                    bw.state.otherTabMatchIndex = -1;
+                    bw.state.otherTabMatchCount = 0;
+                    bw.state.otherTabMatchTitle.clear();
+                    ::KillTimer(bw.hwnd, kTimerCaret);
                     bw.resetScroll();
                     bw.state.selectedIndex = -1;
                     refreshBoxContent(bw, true);
@@ -1791,11 +1852,17 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             if (!bw.subPathStack.empty()) {
                 bw.subPathStack.pop_back();
                 bw.resetScroll();
-                bw.state.filterQuery.clear();
+                closeBoxSearch(bw, true);
                 refreshBoxContent(bw, true);
                 rebuildWatchers();
                 paintBox(bw);
             }
+            return 0;
+        case HitKind::SearchButton:
+            if (bw.state.searchActive)
+                closeBoxSearch(bw, true);
+            else
+                openBoxSearch(bw);
             return 0;
         case HitKind::PrivacyButton:
             bw.state.box.privacy = !bw.state.box.privacy;
@@ -1813,6 +1880,8 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         case HitKind::CollapseButton: {
             bw.state.box.collapsed = !bw.state.box.collapsed;
+            if (bw.state.box.collapsed)
+                closeBoxSearch(bw, true);
             const UINT dpi = dpiForWindow(bw.hwnd);
             const double scale = static_cast<double>(dpi) / 96.0;
             const int h = static_cast<int>(std::lround((bw.state.box.collapsed ? kCollapsedHeight : bw.state.box.height) * scale));
@@ -1834,9 +1903,21 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
         case HitKind::FilterClear:
-            bw.state.filterQuery.clear();
-            refreshBoxContent(bw, false);
-            paintBox(bw);
+            closeBoxSearch(bw, true);
+            return 0;
+        case HitKind::SwitchMatchTab:
+            if (z.index >= 0 && z.index < static_cast<int>(bw.state.box.tabs.size())
+                && z.index != bw.state.box.activeTab) {
+                bw.state.box.activeTab = z.index;
+                bw.subPathStack.clear();
+                bw.resetScroll();
+                refreshBoxContent(bw, true);
+                updateOtherTabSearchHint(bw);
+                bw.state.selectedIndex = bw.state.visibleItems.empty() ? -1 : 0;
+                rebuildWatchers();
+                paintBox(bw);
+                saveAndNotifyLayout();
+            }
             return 0;
         case HitKind::ScrollbarThumb:
             if (bw.state.maxScrollY > 0) {
@@ -2128,26 +2209,85 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         }
         return 0;
     }
+    case WM_SETFOCUS: {
+        if (bw.state.searchActive) {
+            bw.state.searchCaretVisible = true;
+            ::SetTimer(bw.hwnd, kTimerCaret, 530, nullptr);
+            paintBox(bw);
+        }
+        return 0;
+    }
+    case WM_KILLFOCUS: {
+        ::KillTimer(bw.hwnd, kTimerCaret);
+        bool needRepaint = bw.state.searchCaretVisible;
+        bw.state.searchCaretVisible = false;
+        if (bw.state.searchActive && bw.state.filterQuery.empty()) {
+            bw.state.searchActive = false;
+            bw.state.otherTabMatchIndex = -1;
+            bw.state.otherTabMatchCount = 0;
+            bw.state.otherTabMatchTitle.clear();
+            needRepaint = true;
+        }
+        if (needRepaint)
+            paintBox(bw);
+        return 0;
+    }
+    case WM_IME_STARTCOMPOSITION: {
+        const Tab* t = bw.state.box.currentTab();
+        if (t && t->kind != BoxKind::Note) {
+            if (!bw.state.searchActive)
+                openBoxSearch(bw);
+            if (HIMC himc = ::ImmGetContext(bw.hwnd)) {
+                const RECT& r = bw.state.searchInputRect;
+                const LONG cx = r.right > r.left
+                    ? std::clamp<LONG>(static_cast<LONG>(std::lround(bw.state.searchCaretX)), r.left + 4, r.right - 8)
+                    : 24;
+                const LONG cy = r.bottom > r.top ? r.top + 3 : 40;
+                COMPOSITIONFORM cf {};
+                cf.dwStyle = CFS_POINT;
+                cf.ptCurrentPos = POINT {cx, cy};
+                ::ImmSetCompositionWindow(himc, &cf);
+                CANDIDATEFORM cdf {};
+                cdf.dwStyle = CFS_CANDIDATEPOS;
+                cdf.ptCurrentPos = POINT {cx, (r.bottom > r.top ? r.bottom + 2 : cy + 22)};
+                ::ImmSetCandidateWindow(himc, &cdf);
+                ::ImmReleaseContext(bw.hwnd, himc);
+            }
+        }
+        return ::DefWindowProcW(bw.hwnd, msg, wp, lp);
+    }
     case WM_CHAR: {
         const wchar_t ch = static_cast<wchar_t>(wp);
         if (ch >= 0x20 && ch != 0x7F) {
             const Tab* t = bw.state.box.currentTab();
             if (t && t->kind != BoxKind::Note) {
-                bw.state.filterQuery.push_back(ch);
-                bw.resetScroll();
-                refreshBoxContent(bw, false);
-                bw.state.selectedIndex = bw.state.visibleItems.empty() ? -1 : 0;
-                paintBox(bw);
+                if (bw.state.filterQuery.size() < 80) {
+                    if (!bw.state.searchActive) {
+                        bw.state.searchActive = true;
+                        bw.state.searchCaretVisible = true;
+                        ::SetTimer(bw.hwnd, kTimerCaret, 530, nullptr);
+                    } else {
+                        bw.state.searchCaretVisible = true;
+                    }
+                    bw.state.filterQuery.push_back(ch);
+                    bw.resetScroll();
+                    refreshBoxContent(bw, false);
+                    updateOtherTabSearchHint(bw);
+                    bw.state.selectedIndex = bw.state.visibleItems.empty() ? -1 : 0;
+                    paintBox(bw);
+                }
             }
         }
         return 0;
     }
     case WM_KEYDOWN: {
+        if (wp == 'F' && (::GetKeyState(VK_CONTROL) & 0x8000) != 0) {
+            openBoxSearch(bw);
+            return 0;
+        }
         if (wp == VK_ESCAPE) {
-            if (!bw.state.filterQuery.empty()) {
-                bw.state.filterQuery.clear();
-                refreshBoxContent(bw, false);
-                paintBox(bw);
+            if (bw.state.searchActive || !bw.state.filterQuery.empty()) {
+                closeBoxSearch(bw, true);
             } else if (m_peekActive.load()) {
                 setPeek(false);
             }
@@ -2156,8 +2296,13 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         if (wp == VK_BACK) {
             if (!bw.state.filterQuery.empty()) {
                 bw.state.filterQuery.pop_back();
+                bw.state.searchCaretVisible = true;
                 refreshBoxContent(bw, false);
+                updateOtherTabSearchHint(bw);
+                bw.state.selectedIndex = bw.state.visibleItems.empty() ? -1 : 0;
                 paintBox(bw);
+            } else if (bw.state.searchActive) {
+                closeBoxSearch(bw, true);
             } else if (!bw.subPathStack.empty()) {
                 bw.subPathStack.pop_back();
                 bw.resetScroll();
@@ -2222,6 +2367,21 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
         if (wp == 'V' && (::GetKeyState(VK_CONTROL) & 0x8000) != 0) {
+            if (bw.state.searchActive) {
+                if (const std::wstring text = readClipboardText(); !text.empty()) {
+                    const std::size_t room = bw.state.filterQuery.size() < 80 ? (80 - bw.state.filterQuery.size()) : 0;
+                    if (room > 0) {
+                        bw.state.filterQuery.append(text, 0, std::min(room, text.size()));
+                        bw.state.searchCaretVisible = true;
+                        bw.resetScroll();
+                        refreshBoxContent(bw, false);
+                        updateOtherTabSearchHint(bw);
+                        bw.state.selectedIndex = bw.state.visibleItems.empty() ? -1 : 0;
+                        paintBox(bw);
+                    }
+                    return 0;
+                }
+            }
             if (const Tab* t = bw.state.box.currentTab(); t && t->kind == BoxKind::Folder && clipboardHasFiles()) {
                 const std::wstring dir = resolveTabFolder(bw, *t);
                 if (pasteFilesFromClipboard(dir, bw.hwnd)) {
@@ -2260,14 +2420,123 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
     return ::DefWindowProcW(bw.hwnd, msg, wp, lp);
 }
 
+void BoxHost::openBoxSearch(BoxWindow& bw)
+{
+    const Tab* t = bw.state.box.currentTab();
+    if (!t || t->kind == BoxKind::Note)
+        return;
+    if (bw.state.box.collapsed) {
+        bw.state.box.collapsed = false;
+        const UINT dpi = dpiForWindow(bw.hwnd);
+        const double scale = static_cast<double>(dpi) / 96.0;
+        const int h = static_cast<int>(std::lround(bw.state.box.height * scale));
+        RECT rc {};
+        ::GetWindowRect(bw.hwnd, &rc);
+        ::SetWindowPos(bw.hwnd, nullptr, rc.left, rc.top, rc.right - rc.left, h, SWP_NOZORDER | SWP_NOACTIVATE);
+        saveAndNotifyLayout();
+    }
+    if (bw.state.box.edgeDock && bw.state.capsuleMode)
+        setEdgeCapsuleState(bw, false);
+    bw.state.searchActive = true;
+    bw.state.searchCaretVisible = true;
+    ::SetFocus(bw.hwnd);
+    ::SetTimer(bw.hwnd, kTimerCaret, 530, nullptr);
+    updateOtherTabSearchHint(bw);
+    paintBox(bw);
+}
+
+void BoxHost::closeBoxSearch(BoxWindow& bw, bool clearQuery)
+{
+    ::KillTimer(bw.hwnd, kTimerCaret);
+    const bool hadQuery = !bw.state.filterQuery.empty();
+    const bool wasActive = bw.state.searchActive || bw.state.searchCaretVisible || bw.state.otherTabMatchIndex >= 0;
+    bw.state.searchActive = false;
+    bw.state.searchCaretVisible = false;
+    bw.state.otherTabMatchIndex = -1;
+    bw.state.otherTabMatchCount = 0;
+    bw.state.otherTabMatchTitle.clear();
+    if (clearQuery)
+        bw.state.filterQuery.clear();
+    if (clearQuery && hadQuery) {
+        bw.resetScroll();
+        refreshBoxContent(bw, false);
+        paintBox(bw);
+    } else if (wasActive) {
+        paintBox(bw);
+    }
+}
+
+void BoxHost::updateOtherTabSearchHint(BoxWindow& bw)
+{
+    bw.state.otherTabMatchIndex = -1;
+    bw.state.otherTabMatchCount = 0;
+    bw.state.otherTabMatchTitle.clear();
+    if (bw.state.filterQuery.empty() || !bw.state.visibleItems.empty() || bw.state.box.tabs.size() < 2)
+        return;
+
+    const std::wstring pubDesktop = publicDesktopFolder();
+    int bestIndex = -1;
+    int bestCount = 0;
+    for (int i = 0; i < static_cast<int>(bw.state.box.tabs.size()); ++i) {
+        if (i == bw.state.box.activeTab)
+            continue;
+        const Tab& t = bw.state.box.tabs[static_cast<std::size_t>(i)];
+        if (t.kind == BoxKind::Note)
+            continue;
+        std::vector<FileEntry> raw;
+        if (t.kind == BoxKind::Folder) {
+            const std::string resolved = resolveKnownPath(t.folderPath);
+            if (resolved.empty())
+                continue;
+            bool exists = false;
+            raw = enumerateFolder(winshun::wide(resolved), &exists);
+            if (isDesktopToken(t.folderPath) && !pubDesktop.empty()) {
+                std::set<std::wstring> seen;
+                for (const FileEntry& e : raw)
+                    seen.insert(lowerNameKey(e.name));
+                bool pubExists = false;
+                for (const FileEntry& pe : enumerateFolder(pubDesktop, &pubExists)) {
+                    if (seen.insert(lowerNameKey(pe.name)).second)
+                        raw.push_back(pe);
+                }
+            }
+            if (!t.filterMode.empty()) {
+                std::vector<FileEntry> scoped;
+                scoped.reserve(raw.size());
+                for (const FileEntry& e : raw) {
+                    if (matchesCategoryFilter(t.filterMode, e.isFolder, e.ext))
+                        scoped.push_back(e);
+                }
+                raw = std::move(scoped);
+            }
+        } else if (t.kind == BoxKind::Smart) {
+            const std::lock_guard lock(m_mutex);
+            if (auto it = m_smartCache.find(t.id); it != m_smartCache.end())
+                raw = it->second;
+        }
+        const int count = static_cast<int>(filterAndSort(raw, bw.state.filterQuery, t.sortBy, t.sortDesc).size());
+        if (count > bestCount) {
+            bestCount = count;
+            bestIndex = i;
+        }
+    }
+    if (bestIndex >= 0 && bestCount > 0) {
+        bw.state.otherTabMatchIndex = bestIndex;
+        bw.state.otherTabMatchCount = bestCount;
+        bw.state.otherTabMatchTitle = winshun::wide(bw.state.box.tabs[static_cast<std::size_t>(bestIndex)].title);
+    }
+}
+
 void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* anchorRect)
 {
     Look look;
     bool dblClickHide = true;
+    bool deskCtxMenu = true;
     {
         const std::lock_guard lock(m_mutex);
         look = m_look;
         dblClickHide = m_settings.doubleClickHide;
+        deskCtxMenu = m_settings.desktopContextMenu;
     }
     const bool iconsHidden = !desktopIconsVisible();
     const bool zh = look.lang != Lang::En;
@@ -2280,7 +2549,8 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* ancho
     const int accentIdx = accentPresetIndex(bw.state.box.accentHex);
 
     enum Cmd {
-        kNewFolder = 1,
+        kSearchBox = 1,
+        kNewFolder,
         kNewTextFile,
         kNewMarkdown,
         kNewBox,
@@ -2308,6 +2578,7 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* ancho
         kOpenRecycleBin,
         kToggleDesktopIcons,
         kToggleDblClickHide,
+        kToggleDesktopMenu,
         kOpenWelcome,
         kManage,
         kRemoveBox,
@@ -2317,6 +2588,7 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* ancho
 
     // 1. Primary creation & file actions for this box.
     if (isFolder) {
+        entries.push_back(MenuEntry {.id = kSearchBox, .text = zh ? L"\u641c\u7d22\u6b64\u76d2\u5b50\u2026" : L"Search This Box\u2026", .shortcut = L"Ctrl+F", .icon = PhIcon::MagnifyingGlass});
         std::vector<MenuEntry> newSub = {
             {.id = kNewFolder, .text = zh ? L"\u6587\u4ef6\u5939" : L"Folder", .icon = PhIcon::FolderPlus},
             {.id = kNewTextFile, .text = zh ? L"\u6587\u672c\u6587\u6863 (.txt)" : L"Text Document (.txt)", .icon = PhIcon::FileText},
@@ -2330,6 +2602,7 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* ancho
         entries.push_back(MenuEntry {.id = kOpenTerminal, .text = zh ? L"\u5728\u6b64\u6253\u5f00\u7ec8\u7aef" : L"Open in Terminal", .icon = PhIcon::TerminalWindow});
         entries.push_back(MenuEntry::sep());
     } else if (isSmart) {
+        entries.push_back(MenuEntry {.id = kSearchBox, .text = zh ? L"\u641c\u7d22\u6b64\u76d2\u5b50\u2026" : L"Search This Box\u2026", .shortcut = L"Ctrl+F", .icon = PhIcon::MagnifyingGlass});
         entries.push_back(MenuEntry {.id = kRefresh, .text = zh ? L"\u7acb\u5373\u5237\u65b0\u667a\u80fd\u76d2\u5b50" : L"Refresh Smart Box", .shortcut = L"F5", .icon = PhIcon::ArrowsClockwise});
         entries.push_back(MenuEntry {.id = kNewBox, .text = zh ? L"\u65b0\u5efa\u684c\u9762\u76d2\u5b50\u2026" : L"New Desktop Box\u2026", .icon = PhIcon::Plus});
         entries.push_back(MenuEntry::sep());
@@ -2395,6 +2668,7 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* ancho
         std::vector<MenuEntry> deskSub = {
             {.id = kToggleDesktopIcons, .text = zh ? L"\u9690\u85cf\u7cfb\u7edf\u539f\u751f\u684c\u9762\u56fe\u6807" : L"Hide Native Desktop Icons", .checked = iconsHidden, .icon = PhIcon::Eye},
             {.id = kToggleDblClickHide, .text = zh ? L"\u53cc\u51fb\u684c\u9762\u7a7a\u767d\u5904\u9690\u85cf\u5168\u90e8" : L"Double-Click Desktop to Hide All", .checked = dblClickHide, .icon = PhIcon::CursorClick},
+            {.id = kToggleDesktopMenu, .text = zh ? L"\u6dfb\u52a0\u5230\u684c\u9762\u53f3\u952e\u83dc\u5355\uff08\u7ecf\u5178\u83dc\u5355\uff09" : L"Add to Desktop Right-Click Menu", .checked = deskCtxMenu, .icon = PhIcon::SquaresFour},
             MenuEntry::sep(),
             {.id = kOpenWelcome, .text = zh ? L"\u65b0\u624b\u4e0a\u624b\u63d0\u793a\u4e0e\u51b2\u7a81\u68c0\u6d4b\u2026" : L"Quick Tips & Conflict Check\u2026", .icon = PhIcon::Info},
         };
@@ -2428,6 +2702,9 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* ancho
     };
 
     switch (cmd) {
+    case kSearchBox:
+        openBoxSearch(bw);
+        break;
     case kNewFolder:
         if (isFolder)
             createAndRename(createUniqueSubfolder(resolveTabFolder(bw, *tab), zh),
@@ -2591,6 +2868,16 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* ancho
         updateDesktopHook();
         if (m_cb.onToggleDoubleClickHide)
             m_cb.onToggleDoubleClickHide(next);
+        break;
+    }
+    case kToggleDesktopMenu: {
+        const bool next = !deskCtxMenu;
+        {
+            const std::lock_guard lock(m_mutex);
+            m_settings.desktopContextMenu = next;
+        }
+        if (m_cb.onToggleDesktopContextMenu)
+            m_cb.onToggleDesktopContextMenu(next);
         break;
     }
     case kOpenWelcome:

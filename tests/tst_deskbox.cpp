@@ -483,10 +483,12 @@ private slots:
         QVERIFY(std::ranges::any_of(hits, [](const HitZone& z) { return z.kind == HitKind::Tab && z.index == 1; }));
         QVERIFY(std::ranges::any_of(hits, [](const HitZone& z) { return z.kind == HitKind::CollapseButton; }));
         QVERIFY(std::ranges::any_of(hits, [](const HitZone& z) { return z.kind == HitKind::PrivacyButton; }));
+        QVERIFY(std::ranges::any_of(hits, [](const HitZone& z) { return z.kind == HitKind::SearchButton; }));
         QVERIFY(std::ranges::any_of(hits, [](const HitZone& z) { return z.kind == HitKind::Item && z.index == 0; }));
         QVERIFY(std::ranges::any_of(hits, [](const HitZone& z) { return z.kind == HitKind::ResizeBottomRight; }));
 
         // Regression: all single-click header controls must dispatch on rapid clicks (WM_LBUTTONDBLCLK).
+        QVERIFY(BoxRenderer::isSingleClickControl(HitKind::SearchButton));
         QVERIFY(BoxRenderer::isSingleClickControl(HitKind::ViewButton));
         QVERIFY(BoxRenderer::isSingleClickControl(HitKind::PrivacyButton));
         QVERIFY(BoxRenderer::isSingleClickControl(HitKind::CollapseButton));
@@ -541,6 +543,29 @@ private slots:
         QCOMPARE(computeWheelScrollTarget(0.0, 0.0, 0, false, -120, 48, true, 3, 600), 144.0);
         // Precision touchpad small delta moves proportionally without truncation to 0.
         QVERIFY(computeWheelScrollTarget(0.0, 0.0, 0, false, -20, 48, true, 3, 600) > 20.0);
+
+        // Multi-tab search hint pill renders and produces a SwitchMatchTab hit zone.
+        RenderState emptySearch = st;
+        emptySearch.visibleItems.clear();
+        emptySearch.searchActive = true;
+        emptySearch.searchCaretVisible = true;
+        emptySearch.filterQuery = L"pdf";
+        emptySearch.otherTabMatchIndex = 1;
+        emptySearch.otherTabMatchCount = 3;
+        emptySearch.otherTabMatchTitle = L"最近文件";
+        hits.clear();
+        QVERIFY(renderer.render(surface, look, 144, emptySearch, hits));
+        QVERIFY(std::ranges::any_of(hits, [](const HitZone& z) { return z.kind == HitKind::SwitchMatchTab && z.index == 1; }));
+        QVERIFY(emptySearch.searchInputRect.right > emptySearch.searchInputRect.left);
+
+        // HKCU desktop context menu registration & zero-residue cleanup (isolated test key only).
+        constexpr wchar_t kTestRegKey[] = L"Software\\WinShunDeskBoxTest_MenuVerify";
+        QVERIFY(applyDesktopContextMenu(true, L"C:\\Test\\WinShunDeskBox.exe", L"C:\\Test\\WinShun.exe,0", true, kTestRegKey));
+        HKEY hCheck = nullptr;
+        QCOMPARE(::RegOpenKeyExW(HKEY_CURRENT_USER, (std::wstring(kTestRegKey) + L"\\shell\\001\\command").c_str(), 0, KEY_READ, &hCheck), ERROR_SUCCESS);
+        if (hCheck) ::RegCloseKey(hCheck);
+        QVERIFY(applyDesktopContextMenu(false, {}, {}, true, kTestRegKey));
+        QCOMPARE(::RegOpenKeyExW(HKEY_CURRENT_USER, kTestRegKey, 0, KEY_READ, &hCheck), ERROR_FILE_NOT_FOUND);
 
         // Bundled Win顺 UI font (Alibaba PuHuiTi 3.0) loads into DirectWrite & normalizes Qt's family name.
         Microsoft::WRL::ComPtr<IDWriteFactory> dw;

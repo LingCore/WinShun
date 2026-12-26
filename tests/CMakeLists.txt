@@ -921,7 +921,7 @@ winshun_test(tst_deskbox
             deskbox-plugin/PopupMenu.cpp deskbox-plugin/DesktopLayer.cpp
             deskbox-plugin/ShellBridge.cpp deskbox-plugin/ManagerUi.cpp
     INCLUDES deskbox-plugin plugins-sdk core
-    LIBRARIES wscore wsplugin Qt6::Gui d2d1 dwrite windowscodecs shcore shell32 shlwapi ole32 oleaut32 user32 gdi32 psapi winmm
+    LIBRARIES wscore wsplugin Qt6::Gui d2d1 dwrite windowscodecs shcore shell32 shlwapi ole32 oleaut32 user32 gdi32 psapi winmm imm32
     DEFINITIONS WINSHUN_DESKBOX_EXE="$<TARGET_FILE:WinShunDeskBox>"
                 WINSHUN_DESKBOX_MANIFEST="${PROJECT_SOURCE_DIR}/src/deskbox-plugin/package/plugin.json"
                 WINSHUN_DESKBOX_PHOSPHOR_FONT="${PROJECT_SOURCE_DIR}/src/deskbox-plugin/icons/PhosphorDeskBox.ttf"

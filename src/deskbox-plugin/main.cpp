@@ -321,6 +321,8 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
             st.box = b;
             st.visibleItems = sampleItems;
             st.filterQuery = L"bg";
+            st.searchActive = true;
+            st.searchCaretVisible = true;
             st.backdrop = aurora;
             st.windowScreenRect = RECT {1100, 120, 1640, 555};
             st.nowSec = nowSec;
@@ -485,6 +487,31 @@ protected:
                           "Double-click blank desktop to hide all enabled (switch WinShun folder menu to middle-click if it conflicts)")
                     : zh("已关闭双击桌面空白处隐藏全部", "Double-click blank desktop to hide all disabled"));
         };
+        cbs.onToggleDesktopContextMenu = [this](bool enabled) {
+            {
+                const std::lock_guard lock(m_mutex);
+                m_hostSettings.desktopContextMenu = enabled;
+            }
+            syncDesktopContextMenu(enabled);
+            updateSettings(Json::Object {{"desktopContextMenu", enabled}});
+            notifyUser(enabled
+                    ? zh("已添加到桌面右键菜单（Win11 见「显示更多选项」或 Shift+右键）",
+                          "Added to desktop right-click menu (Win11: Show More Options / Shift+right-click)")
+                    : zh("已从桌面右键菜单移除（注册表已清理干净）",
+                          "Removed from desktop right-click menu"));
+        };
+        cbs.onExternalCommand = [this](const std::string& cmd) {
+            if (cmd == "auto-categorize")
+                autoCategorizeDesktop(false);
+            else if (cmd == "toggle" && m_host)
+                m_host->toggleHidden();
+            else if (cmd == "peek" && m_host)
+                m_host->togglePeek();
+            else if (cmd == "privacy" && m_host)
+                m_host->togglePrivacy();
+            else if (cmd == "manage")
+                openManager("boxes");
+        };
         cbs.onRequestRenameFile = [this](const std::string& fullPathUtf8, const std::string& currentLeafUtf8) {
             openRenameWindow("file", fullPathUtf8, {}, {}, currentLeafUtf8);
         };
@@ -537,6 +564,8 @@ protected:
         m_host->start(layoutCopy, lookCopy, settingsCopy);
         if (layoutCopy.hideDesktopIcons && !headlessTest)
             deskbox::setDesktopIconsVisible(false);
+        if (!headlessTest)
+            syncDesktopContextMenu(settingsCopy.desktopContextMenu);
 
         if (!headlessTest) {
             if (needOnboarding) {
@@ -585,6 +614,8 @@ protected:
                 }
                 m_host->applySettings(s);
                 m_host->applyLook(l);
+                if (winshun::env("WINSHUN_DESKBOX_NO_DESKTOP_TOGGLE") != "1")
+                    syncDesktopContextMenu(s.desktopContextMenu);
             }
         }
         if (delta.smartChanged)
@@ -1226,9 +1257,26 @@ protected:
         }
         if (restoreIcons && winshun::env("WINSHUN_DESKBOX_NO_DESKTOP_TOGGLE") != "1")
             deskbox::setDesktopIconsVisible(true);
+        if (winshun::env("WINSHUN_DESKBOX_NO_DESKTOP_TOGGLE") != "1")
+            syncDesktopContextMenu(false);
     }
 
 private:
+    void syncDesktopContextMenu(bool enabled) const
+    {
+        wchar_t exeBuf[MAX_PATH * 2] {};
+        if (::GetModuleFileNameW(nullptr, exeBuf, static_cast<DWORD>(std::size(exeBuf))) == 0)
+            return;
+        const std::wstring exePath(exeBuf);
+        std::wstring iconSpec = exePath + L",0";
+        if (const std::string appDir = winshun::env("WS_APP_DIR"); !appDir.empty()) {
+            const std::filesystem::path winshunExe = winshun::fsPath(appDir) / L"WinShun.exe";
+            std::error_code ec;
+            if (std::filesystem::is_regular_file(winshunExe, ec))
+                iconSpec = winshunExe.wstring() + L",0";
+        }
+        deskbox::applyDesktopContextMenu(enabled, exePath, iconSpec, chinese());
+    }
     std::string zh(const std::string& cn, const std::string& en) const { return chinese() ? cn : en; }
 
     bool isPrivacyOn()
@@ -1335,6 +1383,7 @@ private:
             const bool nextExt = s["showExtensions"].toBool(false);
             const bool nextList = s["viewMode"].toString() == "list";
             const bool nextDbl = !s["doubleClickHide"].isBool() || s["doubleClickHide"].toBool();
+            const bool nextDeskMenu = !s["desktopContextMenu"].isBool() || s["desktopContextMenu"].toBool();
             const int nextOpacity = intSetting(s, "boxOpacity", 72, 0, 100);
             const int nextBlur = intSetting(s, "boxBlur", 60, 0, 100);
             const int nextSmartSec = intSetting(s, "smartRefreshSec", 30, 10, 300);
@@ -1344,7 +1393,8 @@ private:
 
             delta.appearanceChanged = initial || nextOpacity != m_hostSettings.boxOpacityPct || nextBlur != m_hostSettings.boxBlurPct;
             delta.behaviorChanged = initial || nextSnap != m_hostSettings.snapToGrid || nextExt != m_hostSettings.showExtensions
-                || nextList != m_hostSettings.defaultListView || nextDbl != m_hostSettings.doubleClickHide;
+                || nextList != m_hostSettings.defaultListView || nextDbl != m_hostSettings.doubleClickHide
+                || nextDeskMenu != m_hostSettings.desktopContextMenu;
             delta.hotkeysChanged = initial || nextPeek != m_peekKey || nextPriv != m_privacyKey || nextToggle != m_toggleKey;
             delta.smartChanged = initial || nextSmartSec != m_smartRefreshSec;
 
@@ -1352,6 +1402,7 @@ private:
             m_hostSettings.showExtensions = nextExt;
             m_hostSettings.defaultListView = nextList;
             m_hostSettings.doubleClickHide = nextDbl;
+            m_hostSettings.desktopContextMenu = nextDeskMenu;
             m_hostSettings.boxOpacityPct = nextOpacity;
             m_hostSettings.boxBlurPct = nextBlur;
             m_ui.boxOpacityPct = nextOpacity;
@@ -1867,6 +1918,8 @@ int wmain(int argc, wchar_t** argv)
     for (int i = 1; i < argc; ++i) {
         if (std::wstring_view(argv[i]) == L"--preview" && i + 1 < argc)
             return runOffscreenPreview(std::filesystem::path(argv[i + 1]));
+        if (std::wstring_view(argv[i]) == L"--cmd" && i + 1 < argc)
+            return deskbox::sendRunningHostCommand(winshun::utf8(argv[i + 1])) ? 0 : 1;
     }
     return (new DeskBoxPlugin)->serve();
 }
