@@ -22,8 +22,14 @@ struct MonitorInfo {
 // Enumerates all active monitors with PerMonitorV2 DPI and work areas.
 std::vector<MonitorInfo> enumerateMonitors();
 RectI primaryWorkAreaLogical();
+// Work area (in logical coordinates at that monitor's DPI) of the monitor containing `hwnd` or `screenPt`.
+RectI workAreaLogicalForWindow(HWND hwnd);
+RectI workAreaLogicalForRect(const RECT& physicalRect, UINT* dpiOut = nullptr);
 UINT dpiForRect(const RectI& physicalRect);
 UINT dpiForWindow(HWND hwnd);
+
+// Public Desktop path (C:\Users\Public\Desktop), merged with user Desktop for complete desktop view.
+std::wstring publicDesktopFolder();
 
 // Finds Explorer's SHELLDLL_DefView and its immediate host window (Progman or WorkerW).
 HWND findShellDefView();

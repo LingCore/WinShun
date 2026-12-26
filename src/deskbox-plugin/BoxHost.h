@@ -34,6 +34,12 @@ struct HostCallbacks {
     std::function<void(const LayoutState&)> onLayoutChanged;
     std::function<void(const std::string& boxId, const std::string& tabId)> onEditNote;
     std::function<void(const std::string& boxId)> onOpenManager;
+    std::function<void()> onAddNewBox;
+    std::function<void()> onOrganizeDesktop;
+    std::function<void()> onAutoCategorizeDesktop;
+    std::function<void()> onUndoOrganize;
+    std::function<void(bool hide)> onToggleDesktopIcons;
+    std::function<bool()> hasUndoHistory;
     std::function<void(const std::string& boxId, const std::string& tabId)> onRequestSmartRefresh;
     std::function<void(const std::string& text)> onNotify;
     std::function<void(const std::string& level, const std::string& text)> onLog;

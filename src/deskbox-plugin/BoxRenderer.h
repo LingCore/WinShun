@@ -75,6 +75,7 @@ struct RenderState {
     std::wstring statusNotice; // e.g. missing folder or loading
     bool globalPrivacy = false;
     bool peekActive = false;
+    bool snapActive = false;
     bool dropActive = false;
     bool dropCopyMode = false;
     bool showExtensions = false;

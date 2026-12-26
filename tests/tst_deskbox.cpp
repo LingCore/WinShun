@@ -15,6 +15,7 @@
 #include "Matcher.h"
 #include "Model.h"
 #include "Organizer.h"
+#include "PopupMenu.h"
 #include "TestJunction.h"
 #include "Manifest.h"
 
@@ -191,11 +192,31 @@ private slots:
         QCOMPARE(nearRight.right, 1920 - 16);
         QCOMPARE(nearRight.top, 16);
 
-        // Snapping near sibling box docks cleanly with 12px gap and aligned left edge.
+        // Snapping near sibling box docks cleanly with 12px gap and aligned left edge, reporting didSnap.
         const RectI sibling {1560, 16, 1904, 320};
-        const RectI below = snapBoxRect(RectI {1564, 336, 1908, 636}, work, {sibling}, true);
+        bool didSnap = false;
+        const RectI below = snapBoxRect(RectI {1564, 336, 1908, 636}, work, {sibling}, true, kSnapGrid, kSnapEdge, &didSnap);
+        QVERIFY(didSnap);
         QCOMPARE(below.left, 1560);
         QCOMPARE(below.top, 332); // 320 + 12 gap
+
+        // Live resize snapping aligns right edge to sibling right edge.
+        bool didResizeSnap = false;
+        const RectI resized = snapResizeRect(RectI {1560, 332, 1898, 632}, 2, work, {sibling}, false, kSnapGrid, kSnapEdge, &didResizeSnap);
+        QVERIFY(didResizeSnap);
+        QCOMPARE(resized.right, 1904);
+
+        // Categorized desktop layout & category filter checks.
+        const LayoutState cat = categorizedDesktopLayout(work, true);
+        QCOMPARE(cat.boxes.size(), 4u);
+        QVERIFY(matchesCategoryFilter("apps", false, L"lnk"));
+        QVERIFY(!matchesCategoryFilter("apps", false, L"pdf"));
+        QVERIFY(matchesCategoryFilter("docs", false, L"pdf"));
+        QVERIFY(matchesCategoryFilter("images", false, L"png"));
+        QVERIFY(matchesCategoryFilter("folders", true, L""));
+        QVERIFY(!matchesCategoryFilter("folders", false, L"txt"));
+        QVERIFY(matchesCategoryFilter("others", false, L"zip"));
+        QVERIFY(!matchesCategoryFilter("others", false, L"lnk"));
     }
 
     void matcherPinyinAndNaturalSort()
@@ -356,6 +377,18 @@ private slots:
         QVERIFY(std::ranges::any_of(hits, [](const HitZone& z) { return z.kind == HitKind::Item && z.index == 0; }));
         QVERIFY(std::ranges::any_of(hits, [](const HitZone& z) { return z.kind == HitKind::ResizeBottomRight; }));
 
+        // Verify themed popup menu renders cleanly with Win顺 nativeLook menu tokens.
+        Surface menuSurf;
+        const std::vector<MenuEntry> entries = {
+            {.id = 1, .text = L"一键整理桌面"},
+            MenuEntry::sep(),
+            {.id = 2, .text = L"紧凑列表视图", .checked = true},
+        };
+        QVERIFY(renderThemedMenuPreview(menuSurf, look, 144, entries, 0));
+        QVERIFY(menuSurf.width >= 200 && menuSurf.height >= 90);
+        const auto* mpx = static_cast<const std::uint8_t*>(menuSurf.bits);
+        QCOMPARE(mpx[(40 * menuSurf.width + 40) * 4 + 3], std::uint8_t {255}); // solid themed menu surface
+
         // Verify pixels were actually painted (non-zero alpha in card body).
         const auto* px = static_cast<const std::uint8_t*>(surface.bits);
         QVERIFY(px[(200 * surface.width + 200) * 4 + 3] > 150);
@@ -399,6 +432,8 @@ private slots:
                 u"liquid-dark-privacy.png"_s,
                 u"collapsed-header.png"_s,
                 u"note-light-zh.png"_s,
+                u"menu-brand-dark-150.png"_s,
+                u"menu-fluent-light-150.png"_s,
             };
             for (const QString& name : expected) {
                 const QString full = previewDir + u'/' + name;

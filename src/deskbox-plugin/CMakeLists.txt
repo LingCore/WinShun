@@ -18,6 +18,7 @@ add_executable(WinShunDeskBox
     Matcher.cpp Matcher.h
     Model.cpp Model.h
     Organizer.cpp Organizer.h
+    PopupMenu.cpp PopupMenu.h
     ShellBridge.cpp ShellBridge.h
     WinShunDeskBox.manifest
     ${PROJECT_SOURCE_DIR}/src/core/Pinyin.cpp ${PROJECT_SOURCE_DIR}/src/core/Pinyin.h

@@ -23,6 +23,9 @@ struct Tab {
 
     // Folder portal target (UTF-8 path; supports %DESKTOP%, %DOWNLOADS%, %DOCUMENTS%, etc.)
     std::string folderPath;
+    // Optional non-destructive category filter for Folder tabs:
+    // "" (all) | "apps" (.lnk/.url/.exe) | "docs" | "images" | "folders" | "others"
+    std::string filterMode;
 
     // Smart box query forwarded to Win顺 `search_files` / `recent_files`
     std::string smartQuery;
@@ -111,7 +114,7 @@ inline constexpr int kMinBoxWidth = 220;
 inline constexpr int kMinBoxHeight = 140;
 inline constexpr int kCollapsedHeight = 38;
 inline constexpr int kSnapGrid = 12;
-inline constexpr int kSnapEdge = 14;
+inline constexpr int kSnapEdge = 18;
 
 std::string kindToString(BoxKind k);
 BoxKind kindFromString(const std::string& s);
@@ -129,11 +132,20 @@ std::string makeId(const char* prefix);
 
 // Starter layout placed neatly along the right edge of the primary work area.
 LayoutState defaultLayout(const RectI& workArea, bool chinese);
+// One-click categorized desktop layout: organizes Desktop into clean non-destructive
+// category boxes (Apps, Documents & Files, Folders, Recent + Note) without moving files.
+LayoutState categorizedDesktopLayout(const RectI& workArea, bool chinese);
 std::vector<OrganizeRule> defaultOrganizeRules(bool chinese);
+
+// Returns true if an entry (`isFolder`, lowercase extension without dot) belongs to `filterMode`.
+bool matchesCategoryFilter(const std::string& filterMode, bool isFolder, const std::wstring& lowerExt);
 
 // Geometry helpers: clamp inside monitor work area and snap to grid + neighbors.
 RectI clampBoxRect(RectI rect, const RectI& workArea, bool collapsed);
-RectI snapBoxRect(RectI rect, const RectI& workArea, const std::vector<RectI>& siblings, bool snapGrid, int grid = kSnapGrid, int edgeDist = kSnapEdge);
+RectI snapBoxRect(RectI rect, const RectI& workArea, const std::vector<RectI>& siblings, bool snapGrid,
+    int grid = kSnapGrid, int edgeDist = kSnapEdge, bool* didSnap = nullptr);
+RectI snapResizeRect(RectI rect, int resizeMask, const RectI& workArea, const std::vector<RectI>& siblings,
+    bool snapGrid, int grid = kSnapGrid, int edgeDist = kSnapEdge, bool* didSnap = nullptr);
 
 // Merge a tab from source box into target box (removes source box if emptied).
 bool mergeTabIntoBox(LayoutState& state, const std::string& sourceBoxId, const std::string& tabId, const std::string& targetBoxId);

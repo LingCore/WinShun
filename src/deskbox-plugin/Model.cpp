@@ -315,6 +315,156 @@ LayoutState defaultLayout(const RectI& workArea, bool chinese)
     return state;
 }
 
+LayoutState categorizedDesktopLayout(const RectI& workArea, bool chinese)
+{
+    LayoutState state;
+    const int margin = 16;
+    const int gap = 12;
+    const int availW = std::max(kMinBoxWidth * 2 + gap, workArea.width() - margin * 2);
+    const int availH = std::max(kMinBoxHeight * 2 + gap, workArea.height() - margin * 2);
+    const int colW = std::clamp(348, kMinBoxWidth, std::max(kMinBoxWidth, (availW - gap) / 3));
+    const int topH = std::clamp((availH - gap) / 2, kMinBoxHeight, 360);
+    const int botH = std::clamp(availH - topH - gap, kMinBoxHeight, 340);
+
+    const int rightX = std::max(workArea.left + margin, workArea.right - margin - colW);
+    const int leftColX = std::max(workArea.left + margin, rightX - gap - colW);
+    const int topY = workArea.top + margin;
+    const int botY = topY + topH + gap;
+
+    // 1. Software shortcuts (Desktop apps & links, non-destructive filter!)
+    Box apps;
+    apps.id = "b-cat-apps";
+    apps.x = leftColX;
+    apps.y = topY;
+    apps.width = colW;
+    apps.height = topH;
+    apps.tabs.push_back(Tab {
+        .id = "t-cat-apps",
+        .title = chinese ? "常用软件" : "Apps & Shortcuts",
+        .kind = BoxKind::Folder,
+        .folderPath = "%DESKTOP%",
+        .filterMode = "apps",
+        .sortBy = SortBy::Name,
+    });
+    state.boxes.push_back(std::move(apps));
+
+    // 2. Desktop files (Documents + Images + Other files tabbed together)
+    Box files;
+    files.id = "b-cat-files";
+    files.x = rightX;
+    files.y = topY;
+    files.width = colW;
+    files.height = topH;
+    files.tabs.push_back(Tab {
+        .id = "t-cat-docs",
+        .title = chinese ? "文档资料" : "Documents",
+        .kind = BoxKind::Folder,
+        .folderPath = "%DESKTOP%",
+        .filterMode = "docs",
+        .sortBy = SortBy::Modified,
+        .sortDesc = true,
+    });
+    files.tabs.push_back(Tab {
+        .id = "t-cat-images",
+        .title = chinese ? "图片素材" : "Images",
+        .kind = BoxKind::Folder,
+        .folderPath = "%DESKTOP%",
+        .filterMode = "images",
+        .sortBy = SortBy::Modified,
+        .sortDesc = true,
+    });
+    files.tabs.push_back(Tab {
+        .id = "t-cat-others",
+        .title = chinese ? "其他文件" : "Other Files",
+        .kind = BoxKind::Folder,
+        .folderPath = "%DESKTOP%",
+        .filterMode = "others",
+        .sortBy = SortBy::Modified,
+        .sortDesc = true,
+    });
+    state.boxes.push_back(std::move(files));
+
+    // 3. Desktop folders + Downloads
+    Box folders;
+    folders.id = "b-cat-folders";
+    folders.x = leftColX;
+    folders.y = botY;
+    folders.width = colW;
+    folders.height = botH;
+    folders.tabs.push_back(Tab {
+        .id = "t-cat-folders",
+        .title = chinese ? "桌面文件夹" : "Folders",
+        .kind = BoxKind::Folder,
+        .folderPath = "%DESKTOP%",
+        .filterMode = "folders",
+        .sortBy = SortBy::Name,
+    });
+    folders.tabs.push_back(Tab {
+        .id = "t-cat-downloads",
+        .title = chinese ? "下载" : "Downloads",
+        .kind = BoxKind::Folder,
+        .folderPath = "%DOWNLOADS%",
+        .sortBy = SortBy::Modified,
+        .sortDesc = true,
+    });
+    state.boxes.push_back(std::move(folders));
+
+    // 4. Smart recent files + Quick Note
+    Box smart;
+    smart.id = "b-cat-smart";
+    smart.x = rightX;
+    smart.y = botY;
+    smart.width = colW;
+    smart.height = botH;
+    smart.tabs.push_back(Tab {
+        .id = "t-cat-recent",
+        .title = chinese ? "最近 7 天文件" : "Recent 7 Days",
+        .kind = BoxKind::Smart,
+        .smartQuery = "",
+        .smartScope = "recent",
+        .smartDays = 7,
+        .smartLimit = 36,
+        .sortBy = SortBy::Modified,
+        .sortDesc = true,
+        .viewMode = ViewMode::List,
+    });
+    smart.tabs.push_back(Tab {
+        .id = "t-cat-note",
+        .title = chinese ? "随手记" : "Quick Note",
+        .kind = BoxKind::Note,
+    });
+    state.boxes.push_back(std::move(smart));
+
+    state.rules = defaultOrganizeRules(chinese);
+    return state;
+}
+
+bool matchesCategoryFilter(const std::string& filterMode, bool isFolder, const std::wstring& lowerExt)
+{
+    if (filterMode.empty())
+        return true;
+    if (filterMode == "folders")
+        return isFolder;
+    if (isFolder)
+        return false;
+
+    auto inSet = [&](std::initializer_list<const wchar_t*> list) {
+        for (const wchar_t* e : list) {
+            if (lowerExt == e)
+                return true;
+        }
+        return false;
+    };
+    const bool isApp = inSet({L"lnk", L"url", L"exe", L"bat", L"cmd", L"appref-ms"});
+    const bool isDoc = inSet({L"pdf", L"doc", L"docx", L"xls", L"xlsx", L"ppt", L"pptx", L"txt", L"md", L"csv", L"rtf", L"wps", L"et", L"dps", L"json", L"xml"});
+    const bool isImg = inSet({L"png", L"jpg", L"jpeg", L"webp", L"gif", L"bmp", L"svg", L"psd", L"heic", L"avif", L"ico", L"tif", L"tiff"});
+    if (filterMode == "apps") return isApp;
+    if (filterMode == "docs") return isDoc;
+    if (filterMode == "images") return isImg;
+    if (filterMode == "others") return !isApp && !isDoc && !isImg;
+    return true;
+}
+
 RectI clampBoxRect(RectI rect, const RectI& workArea, bool collapsed)
 {
     const int maxW = std::max(kMinBoxWidth, workArea.width());
@@ -326,7 +476,7 @@ RectI clampBoxRect(RectI rect, const RectI& workArea, bool collapsed)
     return RectI {x, y, x + w, y + h};
 }
 
-RectI snapBoxRect(RectI rect, const RectI& workArea, const std::vector<RectI>& siblings, bool snapGrid, int grid, int edgeDist)
+RectI snapBoxRect(RectI rect, const RectI& workArea, const std::vector<RectI>& siblings, bool snapGrid, int grid, int edgeDist, bool* didSnap)
 {
     int w = std::max(kMinBoxWidth, rect.width());
     int h = std::max(kCollapsedHeight, rect.height());
@@ -385,6 +535,8 @@ RectI snapBoxRect(RectI rect, const RectI& workArea, const std::vector<RectI>& s
         x = bestX;
     if (snappedY)
         y = bestY;
+    if (didSnap)
+        *didSnap = snappedX || snappedY;
 
     if (snapGrid && grid > 1) {
         if (!snappedX)
@@ -394,6 +546,84 @@ RectI snapBoxRect(RectI rect, const RectI& workArea, const std::vector<RectI>& s
     }
 
     return clampBoxRect(RectI {x, y, x + w, y + h}, workArea, h == kCollapsedHeight);
+}
+
+RectI snapResizeRect(RectI rect, int resizeMask, const RectI& workArea, const std::vector<RectI>& siblings,
+    bool snapGrid, int grid, int edgeDist, bool* didSnap)
+{
+    // resizeMask bits: 1=left, 2=right, 4=bottom
+    bool snapped = false;
+    constexpr int kGap = 12;
+    auto snapCoord = [&](int& value, std::initializer_list<int> targets) {
+        int best = value;
+        int bestDist = edgeDist + 1;
+        for (int t : targets) {
+            const int d = std::abs(value - t);
+            if (d < bestDist) {
+                bestDist = d;
+                best = t;
+            }
+        }
+        if (bestDist <= edgeDist) {
+            value = best;
+            snapped = true;
+        }
+    };
+
+    if ((resizeMask & 1) != 0) {
+        int best = rect.left;
+        int bestDist = edgeDist + 1;
+        auto consider = [&](int t) {
+            if (rect.right - t < kMinBoxWidth) return;
+            const int d = std::abs(rect.left - t);
+            if (d < bestDist) { bestDist = d; best = t; }
+        };
+        consider(workArea.left);
+        consider(workArea.left + 16);
+        for (const RectI& s : siblings) {
+            consider(s.left);
+            consider(s.right + kGap);
+        }
+        if (bestDist <= edgeDist) { rect.left = best; snapped = true; }
+    }
+    if ((resizeMask & 2) != 0) {
+        int best = rect.right;
+        int bestDist = edgeDist + 1;
+        auto consider = [&](int t) {
+            if (t - rect.left < kMinBoxWidth) return;
+            const int d = std::abs(rect.right - t);
+            if (d < bestDist) { bestDist = d; best = t; }
+        };
+        consider(workArea.right);
+        consider(workArea.right - 16);
+        for (const RectI& s : siblings) {
+            consider(s.right);
+            consider(s.left - kGap);
+        }
+        if (bestDist <= edgeDist) { rect.right = best; snapped = true; }
+    }
+    if ((resizeMask & 4) != 0) {
+        int best = rect.bottom;
+        int bestDist = edgeDist + 1;
+        auto consider = [&](int t) {
+            if (t - rect.top < kMinBoxHeight) return;
+            const int d = std::abs(rect.bottom - t);
+            if (d < bestDist) { bestDist = d; best = t; }
+        };
+        consider(workArea.bottom);
+        consider(workArea.bottom - 16);
+        for (const RectI& s : siblings) {
+            consider(s.bottom);
+            consider(s.top - kGap);
+        }
+        if (bestDist <= edgeDist) { rect.bottom = best; snapped = true; }
+    }
+    (void)snapCoord;
+    (void)snapGrid;
+    (void)grid;
+    if (didSnap)
+        *didSnap = snapped;
+    return clampBoxRect(rect, workArea, false);
 }
 
 bool mergeTabIntoBox(LayoutState& state, const std::string& sourceBoxId, const std::string& tabId, const std::string& targetBoxId)
@@ -430,6 +660,7 @@ Json toJson(const Tab& t)
         {"viewMode", viewToString(t.viewMode)},
     };
     if (!t.folderPath.empty()) o["folderPath"] = t.folderPath;
+    if (!t.filterMode.empty()) o["filterMode"] = t.filterMode;
     if (!t.smartQuery.empty()) o["smartQuery"] = t.smartQuery;
     if (!t.smartScope.empty()) o["smartScope"] = t.smartScope;
     if (t.smartDays > 0) o["smartDays"] = t.smartDays;
@@ -446,6 +677,7 @@ Tab tabFromJson(const Json& j)
     t.title = j["title"].toString();
     t.kind = kindFromString(j["kind"].toString());
     t.folderPath = j["folderPath"].toString();
+    t.filterMode = j["filterMode"].toString();
     t.smartQuery = j["smartQuery"].toString();
     t.smartScope = j["smartScope"].isString() && !j["smartScope"].toString().empty() ? j["smartScope"].toString() : "all";
     t.smartDays = static_cast<int>(std::clamp(j["smartDays"].toInt(7), 0ll, 3650ll));

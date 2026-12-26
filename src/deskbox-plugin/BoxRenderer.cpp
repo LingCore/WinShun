@@ -770,9 +770,10 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
                 m_target->DrawTextW(tip.c_str(), static_cast<UINT32>(tip.size()), fmt, pillR, ab.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
     } else {
-        // Outer card border (accent ring in Peek mode for instant visual clarity).
-        strokeRound(m_target, cardR, radius, state.peekActive ? std::max(1.5f, 1.5f * scale) : borderW,
-            toD2D(state.peekActive ? activeAccent : look.edge, state.peekActive ? 0.9f : 0.85f));
+        // Outer card border (accent ring in Peek or live magnetic snap for instant clarity).
+        const bool highlightEdge = state.peekActive || state.snapActive;
+        strokeRound(m_target, cardR, radius, highlightEdge ? std::max(1.5f, 1.5f * scale) : borderW,
+            toD2D(highlightEdge ? activeAccent : look.edge, highlightEdge ? 0.92f : 0.85f));
     }
 
     // Resize hit zones along outer edges (when unlocked & expanded).

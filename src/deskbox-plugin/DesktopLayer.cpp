@@ -1,8 +1,10 @@
 #include "DesktopLayer.h"
 
 #include <shellscalingapi.h>
+#include <shlobj.h>
 
 #include <algorithm>
+#include <cmath>
 
 namespace deskbox {
 namespace {
@@ -72,6 +74,48 @@ RectI primaryWorkAreaLogical()
     if (::SystemParametersInfoW(SPI_GETWORKAREA, 0, &rc, 0))
         return RectI {rc.left, rc.top, rc.right, rc.bottom};
     return RectI {0, 0, 1920, 1040};
+}
+
+RectI workAreaLogicalForRect(const RECT& physicalRect, UINT* dpiOut)
+{
+    HMONITOR hMon = ::MonitorFromRect(&physicalRect, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO mi {};
+    mi.cbSize = sizeof(mi);
+    if (hMon && ::GetMonitorInfoW(hMon, &mi)) {
+        UINT dpiX = 96, dpiY = 96;
+        if (FAILED(::GetDpiForMonitor(hMon, MDT_EFFECTIVE_DPI, &dpiX, &dpiY)) || dpiX < 96)
+            dpiX = 96;
+        if (dpiOut)
+            *dpiOut = dpiX;
+        const double scale = static_cast<double>(dpiX) / 96.0;
+        return RectI {
+            static_cast<int>(std::lround(mi.rcWork.left / scale)),
+            static_cast<int>(std::lround(mi.rcWork.top / scale)),
+            static_cast<int>(std::lround(mi.rcWork.right / scale)),
+            static_cast<int>(std::lround(mi.rcWork.bottom / scale)),
+        };
+    }
+    if (dpiOut)
+        *dpiOut = 96;
+    return primaryWorkAreaLogical();
+}
+
+RectI workAreaLogicalForWindow(HWND hwnd)
+{
+    RECT rc {};
+    if (hwnd && ::GetWindowRect(hwnd, &rc))
+        return workAreaLogicalForRect(rc);
+    return primaryWorkAreaLogical();
+}
+
+std::wstring publicDesktopFolder()
+{
+    PWSTR raw = nullptr;
+    if (FAILED(::SHGetKnownFolderPath(FOLDERID_PublicDesktop, KF_FLAG_DEFAULT, nullptr, &raw)) || !raw)
+        return {};
+    std::wstring w(raw);
+    ::CoTaskMemFree(raw);
+    return w;
 }
 
 UINT dpiForRect(const RectI& physicalRect)

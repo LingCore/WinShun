@@ -1,6 +1,7 @@
 #include "BoxHost.h"
 
 #include "IdleTrim.h"
+#include "PopupMenu.h"
 
 #include <windowsx.h>
 #include <wrl/client.h>
@@ -24,6 +25,23 @@ constexpr UINT kMsgStop = WM_APP + 4;
 constexpr UINT kMsgPeekChange = WM_APP + 5;
 
 enum class DragMode { None, Move, ResizeLeft, ResizeRight, ResizeBottom, ResizeBottomLeft, ResizeBottomRight, ItemPress };
+
+bool isDesktopToken(const std::string& raw)
+{
+    std::string s = winshun::trim(raw);
+    for (char& c : s) {
+        if (c >= 'A' && c <= 'Z')
+            c = static_cast<char>(c - 'A' + 'a');
+    }
+    return s == "%desktop%";
+}
+
+std::wstring lowerNameKey(std::wstring s)
+{
+    if (!s.empty())
+        ::CharLowerBuffW(s.data(), static_cast<DWORD>(s.size()));
+    return s;
+}
 
 bool copyTextToClipboard(const std::wstring& text)
 {
@@ -490,6 +508,10 @@ void BoxHost::rebuildWatchers()
             const std::wstring folder = resolveTabFolder(*bw, *t);
             if (!folder.empty())
                 wanted.insert(folder);
+            if (bw->subPathStack.empty() && isDesktopToken(t->folderPath)) {
+                if (const std::wstring pub = publicDesktopFolder(); !pub.empty())
+                    wanted.insert(pub);
+            }
         }
     }
     for (auto it = m_watchers.begin(); it != m_watchers.end();) {
@@ -567,13 +589,38 @@ void BoxHost::refreshBoxContent(BoxWindow& bw, bool reloadDisk)
             const std::wstring dir = resolveTabFolder(bw, *tab);
             bool exists = false;
             bw.rawItems = enumerateFolder(dir, &exists);
+            // Merge C:\Users\Public\Desktop when viewing Desktop root so all installed
+            // app shortcuts (Steam, WeChat, etc.) appear alongside user desktop items.
+            if (bw.subPathStack.empty() && isDesktopToken(tab->folderPath)) {
+                if (const std::wstring pub = publicDesktopFolder(); !pub.empty()) {
+                    std::set<std::wstring> seen;
+                    for (const FileEntry& e : bw.rawItems)
+                        seen.insert(lowerNameKey(e.name));
+                    bool pubExists = false;
+                    for (FileEntry& pe : enumerateFolder(pub, &pubExists)) {
+                        if (seen.insert(lowerNameKey(pe.name)).second)
+                            bw.rawItems.push_back(std::move(pe));
+                    }
+                    exists = exists || pubExists;
+                }
+            }
             if (!exists) {
                 bw.state.statusNotice = trW(look.lang,
                     L"\u6587\u4ef6\u5939\u4e0d\u5b58\u5728\u6216\u65e0\u6cd5\u8bbf\u95ee",
                     L"Folder is missing or unavailable");
             }
         }
-        bw.state.visibleItems = filterAndSort(bw.rawItems, bw.state.filterQuery, tab->sortBy, tab->sortDesc);
+        std::vector<FileEntry> scoped;
+        if (tab->filterMode.empty() || !bw.subPathStack.empty()) {
+            scoped = bw.rawItems;
+        } else {
+            scoped.reserve(bw.rawItems.size());
+            for (const FileEntry& e : bw.rawItems) {
+                if (matchesCategoryFilter(tab->filterMode, e.isFolder, e.ext))
+                    scoped.push_back(e);
+            }
+        }
+        bw.state.visibleItems = filterAndSort(scoped, bw.state.filterQuery, tab->sortBy, tab->sortDesc);
     } else if (tab->kind == BoxKind::Smart) {
         bool haveCache = false;
         {
@@ -785,35 +832,84 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             ::GetCursorPos(&cur);
             const int dx = cur.x - bw.dragStartScreen.x;
             const int dy = cur.y - bw.dragStartScreen.y;
-            const UINT dpi = dpiForWindow(bw.hwnd);
+            RECT r = bw.dragStartWindowRect;
+            UINT dpi = dpiForWindow(bw.hwnd);
+            const RectI work = workAreaLogicalForRect(r, &dpi);
             const double scale = static_cast<double>(dpi) / 96.0;
             const int minW = static_cast<int>(std::lround(kMinBoxWidth * scale));
             const int minH = static_cast<int>(std::lround(kMinBoxHeight * scale));
-            RECT r = bw.dragStartWindowRect;
+            int resizeMask = 0;
             switch (bw.dragMode) {
             case DragMode::Move:
                 ::OffsetRect(&r, dx, dy);
                 break;
             case DragMode::ResizeRight:
                 r.right = std::max(r.left + minW, r.right + dx);
+                resizeMask = 2;
                 break;
             case DragMode::ResizeLeft:
                 r.left = std::min(r.right - minW, r.left + dx);
+                resizeMask = 1;
                 break;
             case DragMode::ResizeBottom:
                 r.bottom = std::max(r.top + minH, r.bottom + dy);
+                resizeMask = 4;
                 break;
             case DragMode::ResizeBottomRight:
                 r.right = std::max(r.left + minW, r.right + dx);
                 r.bottom = std::max(r.top + minH, r.bottom + dy);
+                resizeMask = 2 | 4;
                 break;
             case DragMode::ResizeBottomLeft:
                 r.left = std::min(r.right - minW, r.left + dx);
                 r.bottom = std::max(r.top + minH, r.bottom + dy);
+                resizeMask = 1 | 4;
                 break;
             default:
                 break;
             }
+
+            // Live magnetic snapping during drag/resize (hold Alt to temporarily free-drag).
+            bool snapEnabled = true;
+            {
+                const std::lock_guard lock(m_mutex);
+                snapEnabled = m_settings.snapToGrid;
+            }
+            const bool altHeld = (::GetKeyState(VK_MENU) & 0x8000) != 0;
+            bool didSnap = false;
+            if (snapEnabled && !altHeld) {
+                UINT curDpi = dpi;
+                const RectI curWork = workAreaLogicalForRect(r, &curDpi);
+                const double curScale = static_cast<double>(curDpi) / 96.0;
+                RectI logical {
+                    static_cast<int>(std::lround(r.left / curScale)),
+                    static_cast<int>(std::lround(r.top / curScale)),
+                    static_cast<int>(std::lround(r.right / curScale)),
+                    static_cast<int>(std::lround(r.bottom / curScale)),
+                };
+                std::vector<RectI> siblings;
+                for (const auto& [otherId, otherBw] : m_windows) {
+                    if (otherId == bw.id || !otherBw->hwnd || !::IsWindowVisible(otherBw->hwnd))
+                        continue;
+                    RECT orc {};
+                    if (::GetWindowRect(otherBw->hwnd, &orc)) {
+                        siblings.push_back(RectI {
+                            static_cast<int>(std::lround(orc.left / curScale)),
+                            static_cast<int>(std::lround(orc.top / curScale)),
+                            static_cast<int>(std::lround(orc.right / curScale)),
+                            static_cast<int>(std::lround(orc.bottom / curScale)),
+                        });
+                    }
+                }
+                const RectI snapped = bw.dragMode == DragMode::Move
+                    ? snapBoxRect(logical, curWork, siblings, false, kSnapGrid, kSnapEdge, &didSnap)
+                    : snapResizeRect(logical, resizeMask, curWork, siblings, false, kSnapGrid, kSnapEdge, &didSnap);
+                r.left = static_cast<LONG>(std::lround(snapped.left * curScale));
+                r.top = static_cast<LONG>(std::lround(snapped.top * curScale));
+                r.right = static_cast<LONG>(std::lround(snapped.right * curScale));
+                r.bottom = static_cast<LONG>(std::lround(snapped.bottom * curScale));
+            }
+            bw.state.snapActive = didSnap;
             ::SetWindowPos(bw.hwnd, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
             paintBox(bw);
             return 0;
@@ -952,12 +1048,14 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             const DragMode finished = bw.dragMode;
             bw.dragMode = DragMode::None;
             bw.itemPressIndex = -1;
+            bw.state.snapActive = false;
             ::ReleaseCapture();
 
             if (finished != DragMode::ItemPress) {
                 RECT rc {};
                 ::GetWindowRect(bw.hwnd, &rc);
-                const UINT dpi = dpiForWindow(bw.hwnd);
+                UINT dpi = dpiForWindow(bw.hwnd);
+                const RectI work = workAreaLogicalForRect(rc, &dpi);
                 const double scale = static_cast<double>(dpi) / 96.0;
                 RectI logical {
                     static_cast<int>(std::lround(rc.left / scale)),
@@ -970,16 +1068,23 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                 {
                     const std::lock_guard lock(m_mutex);
                     snap = m_settings.snapToGrid;
-                    for (const Box& other : m_layout.boxes) {
-                        if (other.id != bw.id) {
-                            const int oh = other.collapsed ? kCollapsedHeight : other.height;
-                            siblings.push_back(RectI {other.x, other.y, other.x + other.width, other.y + oh});
-                        }
+                }
+                for (const auto& [otherId, otherBw] : m_windows) {
+                    if (otherId == bw.id || !otherBw->hwnd || !::IsWindowVisible(otherBw->hwnd))
+                        continue;
+                    RECT orc {};
+                    if (::GetWindowRect(otherBw->hwnd, &orc)) {
+                        siblings.push_back(RectI {
+                            static_cast<int>(std::lround(orc.left / scale)),
+                            static_cast<int>(std::lround(orc.top / scale)),
+                            static_cast<int>(std::lround(orc.right / scale)),
+                            static_cast<int>(std::lround(orc.bottom / scale)),
+                        });
                     }
                 }
-                const RectI work = primaryWorkAreaLogical();
-                const RectI snapped = finished == DragMode::Move
-                    ? snapBoxRect(logical, work, siblings, snap)
+                const bool altHeld = (::GetKeyState(VK_MENU) & 0x8000) != 0;
+                const RectI snapped = (finished == DragMode::Move && snap && !altHeld)
+                    ? snapBoxRect(logical, work, siblings, true, kSnapGrid, kSnapEdge)
                     : clampBoxRect(logical, work, bw.state.box.collapsed);
 
                 bw.state.box.x = snapped.left;
@@ -1145,15 +1250,23 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
 void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt)
 {
     Look look;
+    bool iconsHidden = false;
     {
         const std::lock_guard lock(m_mutex);
         look = m_look;
+        iconsHidden = m_layout.hideDesktopIcons;
     }
     const bool zh = look.lang != Lang::En;
     Tab* tab = bw.state.box.currentTab();
+    const bool canUndo = m_cb.hasUndoHistory && m_cb.hasUndoHistory();
 
     enum Cmd {
-        kOpenFolder = 1,
+        kAutoCategorize = 1,
+        kOrganizeDesktop,
+        kUndoOrganize,
+        kToggleDesktopIcons,
+        kAddBox,
+        kOpenFolder,
         kEditNote,
         kRefresh,
         kViewGrid,
@@ -1168,45 +1281,75 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt)
         kManage,
     };
 
-    HMENU menu = ::CreatePopupMenu();
-    if (!menu)
-        return;
+    std::vector<MenuEntry> entries;
+    // Desktop organization actions right at the top where users expect them!
+    entries.push_back(MenuEntry {.id = kAutoCategorize,
+        .text = zh ? L"\u4e00\u952e\u6309\u7c7b\u578b\u5206\u76d2\u6574\u7406\u684c\u9762" : L"Auto-Categorize Desktop into Boxes"});
+    entries.push_back(MenuEntry {.id = kOrganizeDesktop,
+        .text = zh ? L"\u6574\u7406\u684c\u9762\u6587\u4ef6\uff08\u9884\u89c8\u79fb\u52a8\uff09\u2026" : L"Organize Desktop Files (Preview)\u2026"});
+    if (canUndo) {
+        entries.push_back(MenuEntry {.id = kUndoOrganize,
+            .text = zh ? L"\u64a4\u9500\u4e0a\u6b21\u6574\u7406" : L"Undo Last Organize"});
+    }
+    entries.push_back(MenuEntry {.id = kToggleDesktopIcons,
+        .text = zh ? L"\u9690\u85cf\u7cfb\u7edf\u539f\u751f\u684c\u9762\u56fe\u6807" : L"Hide Native Desktop Icons",
+        .checked = iconsHidden});
+    entries.push_back(MenuEntry::sep());
 
     if (tab && tab->kind == BoxKind::Folder) {
-        ::AppendMenuW(menu, MF_STRING, kOpenFolder, zh ? L"\u5728\u8d44\u6e90\u7ba1\u7406\u5668\u4e2d\u6253\u5f00" : L"Open in File Explorer");
-        ::AppendMenuW(menu, MF_STRING, kRefresh, zh ? L"\u5237\u65b0" : L"Refresh");
-        ::AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        entries.push_back(MenuEntry {.id = kOpenFolder, .text = zh ? L"\u5728\u8d44\u6e90\u7ba1\u7406\u5668\u4e2d\u6253\u5f00" : L"Open in File Explorer"});
+        entries.push_back(MenuEntry {.id = kRefresh, .text = zh ? L"\u5237\u65b0" : L"Refresh"});
+        entries.push_back(MenuEntry::sep());
     } else if (tab && tab->kind == BoxKind::Smart) {
-        ::AppendMenuW(menu, MF_STRING, kRefresh, zh ? L"\u7acb\u5373\u5237\u65b0\u667a\u80fd\u76d2\u5b50" : L"Refresh Smart Box");
-        ::AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        entries.push_back(MenuEntry {.id = kRefresh, .text = zh ? L"\u7acb\u5373\u5237\u65b0\u667a\u80fd\u76d2\u5b50" : L"Refresh Smart Box"});
+        entries.push_back(MenuEntry::sep());
     } else if (tab && tab->kind == BoxKind::Note) {
-        ::AppendMenuW(menu, MF_STRING, kEditNote, zh ? L"\u7f16\u8f91\u968f\u624b\u8bb0\u2026" : L"Edit Quick Note\u2026");
-        ::AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        entries.push_back(MenuEntry {.id = kEditNote, .text = zh ? L"\u7f16\u8f91\u968f\u624b\u8bb0\u2026" : L"Edit Quick Note\u2026"});
+        entries.push_back(MenuEntry::sep());
     }
 
     if (tab && tab->kind != BoxKind::Note) {
         const bool listNow = tab->viewMode == ViewMode::List || (tab->viewMode == ViewMode::Inherit && bw.state.defaultListView);
-        ::AppendMenuW(menu, MF_STRING | (!listNow ? MF_CHECKED : 0), kViewGrid, zh ? L"\u56fe\u6807\u7f51\u683c\u89c6\u56fe" : L"Icon Grid View");
-        ::AppendMenuW(menu, MF_STRING | (listNow ? MF_CHECKED : 0), kViewList, zh ? L"\u7d27\u51d1\u5217\u8868\u89c6\u56fe" : L"Compact List View");
-        ::AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        ::AppendMenuW(menu, MF_STRING | (tab->sortBy == SortBy::Name ? MF_CHECKED : 0), kSortName, zh ? L"\u6309\u540d\u79f0\u6392\u5e8f" : L"Sort by Name");
-        ::AppendMenuW(menu, MF_STRING | (tab->sortBy == SortBy::Modified ? MF_CHECKED : 0), kSortMod, zh ? L"\u6309\u4fee\u6539\u65f6\u95f4\u6392\u5e8f" : L"Sort by Modified");
-        ::AppendMenuW(menu, MF_STRING | (tab->sortBy == SortBy::Size ? MF_CHECKED : 0), kSortSize, zh ? L"\u6309\u5927\u5c0f\u6392\u5e8f" : L"Sort by Size");
-        ::AppendMenuW(menu, MF_STRING | (tab->sortBy == SortBy::Type ? MF_CHECKED : 0), kSortType, zh ? L"\u6309\u7c7b\u578b\u6392\u5e8f" : L"Sort by Type");
-        ::AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        entries.push_back(MenuEntry {.id = kViewGrid, .text = zh ? L"\u56fe\u6807\u7f51\u683c\u89c6\u56fe" : L"Icon Grid View", .checked = !listNow});
+        entries.push_back(MenuEntry {.id = kViewList, .text = zh ? L"\u7d27\u51d1\u5217\u8868\u89c6\u56fe" : L"Compact List View", .checked = listNow});
+        entries.push_back(MenuEntry::sep());
+        entries.push_back(MenuEntry {.id = kSortName, .text = zh ? L"\u6309\u540d\u79f0\u6392\u5e8f" : L"Sort by Name", .checked = tab->sortBy == SortBy::Name});
+        entries.push_back(MenuEntry {.id = kSortMod, .text = zh ? L"\u6309\u4fee\u6539\u65f6\u95f4\u6392\u5e8f" : L"Sort by Modified", .checked = tab->sortBy == SortBy::Modified});
+        entries.push_back(MenuEntry {.id = kSortSize, .text = zh ? L"\u6309\u5927\u5c0f\u6392\u5e8f" : L"Sort by Size", .checked = tab->sortBy == SortBy::Size});
+        entries.push_back(MenuEntry {.id = kSortType, .text = zh ? L"\u6309\u7c7b\u578b\u6392\u5e8f" : L"Sort by Type", .checked = tab->sortBy == SortBy::Type});
+        entries.push_back(MenuEntry::sep());
     }
 
-    ::AppendMenuW(menu, MF_STRING | (bw.state.box.collapsed ? MF_CHECKED : 0), kToggleCollapse, zh ? L"\u5377\u8d77\u4e3a\u6807\u9898\u6761" : L"Roll Up to Header");
-    ::AppendMenuW(menu, MF_STRING | (bw.state.box.privacy ? MF_CHECKED : 0), kTogglePrivacy, zh ? L"\u9690\u79c1\u906e\u853d\u6b64\u76d2\u5b50" : L"Privacy Shield This Box");
-    ::AppendMenuW(menu, MF_STRING | (bw.state.box.locked ? MF_CHECKED : 0), kToggleLock, zh ? L"\u9501\u5b9a\u4f4d\u7f6e\u4e0e\u5927\u5c0f" : L"Lock Position & Size");
-    ::AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    ::AppendMenuW(menu, MF_STRING, kManage, zh ? L"\u7ba1\u7406\u684c\u9762\u76d2\u5b50\u2026" : L"Manage Desktop Boxes\u2026");
+    entries.push_back(MenuEntry {.id = kToggleCollapse, .text = zh ? L"\u5377\u8d77\u4e3a\u6807\u9898\u6761" : L"Roll Up to Header", .checked = bw.state.box.collapsed});
+    entries.push_back(MenuEntry {.id = kTogglePrivacy, .text = zh ? L"\u9690\u79c1\u906e\u853d\u6b64\u76d2\u5b50" : L"Privacy Shield This Box", .checked = bw.state.box.privacy});
+    entries.push_back(MenuEntry {.id = kToggleLock, .text = zh ? L"\u9501\u5b9a\u4f4d\u7f6e\u4e0e\u5927\u5c0f" : L"Lock Position & Size", .checked = bw.state.box.locked});
+    entries.push_back(MenuEntry::sep());
+    entries.push_back(MenuEntry {.id = kAddBox, .text = zh ? L"\u65b0\u5efa\u684c\u9762\u76d2\u5b50\u2026" : L"New Desktop Box\u2026"});
+    entries.push_back(MenuEntry {.id = kManage, .text = zh ? L"\u7ba1\u7406\u684c\u9762\u76d2\u5b50\u4e0e\u89c4\u5219\u2026" : L"Manage Boxes & Rules\u2026"});
 
-    ::SetForegroundWindow(bw.hwnd);
-    const UINT cmd = ::TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screenPt.x, screenPt.y, bw.hwnd, nullptr);
-    ::DestroyMenu(menu);
+    const int cmd = showThemedMenu(bw.hwnd, screenPt, look, entries);
 
     switch (cmd) {
+    case kAutoCategorize:
+        if (m_cb.onAutoCategorizeDesktop)
+            m_cb.onAutoCategorizeDesktop();
+        break;
+    case kOrganizeDesktop:
+        if (m_cb.onOrganizeDesktop)
+            m_cb.onOrganizeDesktop();
+        break;
+    case kUndoOrganize:
+        if (m_cb.onUndoOrganize)
+            m_cb.onUndoOrganize();
+        break;
+    case kToggleDesktopIcons:
+        if (m_cb.onToggleDesktopIcons)
+            m_cb.onToggleDesktopIcons(!iconsHidden);
+        break;
+    case kAddBox:
+        if (m_cb.onAddNewBox)
+            m_cb.onAddNewBox();
+        break;
     case kOpenFolder:
         if (tab)
             shellOpenPath(resolveTabFolder(bw, *tab));
@@ -1294,20 +1437,17 @@ void BoxHost::showItemContextMenu(BoxWindow& bw, const FileEntry& entry, POINT s
     const bool zh = look.lang != Lang::En;
     enum Cmd { kOpen = 1, kReveal, kCopyPath, kTrash, kSystemMenu };
 
-    HMENU menu = ::CreatePopupMenu();
-    if (!menu)
-        return;
-    ::AppendMenuW(menu, MF_STRING, kOpen, zh ? L"\u6253\u5f00" : L"Open");
-    ::AppendMenuW(menu, MF_STRING, kReveal, zh ? L"\u6253\u5f00\u6240\u5728\u6587\u4ef6\u5939" : L"Show in Folder");
-    ::AppendMenuW(menu, MF_STRING, kCopyPath, zh ? L"\u590d\u5236\u5b8c\u6574\u8def\u5f84" : L"Copy Full Path");
-    ::AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    ::AppendMenuW(menu, MF_STRING, kTrash, zh ? L"\u5220\u9664\u5230\u56de\u6536\u7ad9" : L"Move to Recycle Bin");
-    ::AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    ::AppendMenuW(menu, MF_STRING, kSystemMenu, zh ? L"\u7cfb\u7edf\u53f3\u952e\u83dc\u5355\u2026" : L"System Context Menu\u2026");
+    const std::vector<MenuEntry> entries = {
+        {.id = kOpen, .text = zh ? L"\u6253\u5f00" : L"Open"},
+        {.id = kReveal, .text = zh ? L"\u6253\u5f00\u6240\u5728\u6587\u4ef6\u5939" : L"Show in Folder"},
+        {.id = kCopyPath, .text = zh ? L"\u590d\u5236\u5b8c\u6574\u8def\u5f84" : L"Copy Full Path"},
+        MenuEntry::sep(),
+        {.id = kTrash, .text = zh ? L"\u5220\u9664\u5230\u56de\u6536\u7ad9" : L"Move to Recycle Bin", .danger = true},
+        MenuEntry::sep(),
+        {.id = kSystemMenu, .text = zh ? L"Windows \u7cfb\u7edf\u53f3\u952e\u83dc\u5355\u2026" : L"Windows System Menu\u2026"},
+    };
 
-    ::SetForegroundWindow(bw.hwnd);
-    const UINT cmd = ::TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screenPt.x, screenPt.y, bw.hwnd, nullptr);
-    ::DestroyMenu(menu);
+    const int cmd = showThemedMenu(bw.hwnd, screenPt, look, entries);
 
     switch (cmd) {
     case kOpen:

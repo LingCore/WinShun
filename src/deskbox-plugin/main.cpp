@@ -26,6 +26,7 @@
 #include "Matcher.h"
 #include "Model.h"
 #include "Organizer.h"
+#include "PopupMenu.h"
 
 #include <algorithm>
 #include <atomic>
@@ -100,6 +101,34 @@ std::string folderLeafName(const std::string& path, bool zh)
     if (leaf.empty())
         return zh ? "文件夹" : "Folder";
     return winshun::utf8(leaf);
+}
+
+// Filters out noisy system/cache/log files (e.g. ntuser.dat, qq-log, AppData temp files)
+// from the default "Recent 7 Days" Smart Box when the user hasn't typed an explicit query.
+bool isRecentNoiseFile(const std::wstring& fullPath, const std::wstring& name, const std::wstring& lowerExt)
+{
+    std::wstring lowPath = fullPath;
+    if (!lowPath.empty())
+        ::CharLowerBuffW(lowPath.data(), static_cast<DWORD>(lowPath.size()));
+    std::wstring lowName = name;
+    if (!lowName.empty())
+        ::CharLowerBuffW(lowName.data(), static_cast<DWORD>(lowName.size()));
+
+    for (const wchar_t* badDir : {L"\\appdata\\", L"\\programdata\\", L"\\windows\\", L"\\$recycle.bin\\",
+             L"\\temp\\", L"\\tmp\\", L"\\cache\\", L"\\caches\\", L"\\.git\\", L"\\node_modules\\"}) {
+        if (lowPath.find(badDir) != std::wstring::npos)
+            return true;
+    }
+    if (lowName.starts_with(L"ntuser.") || lowName.starts_with(L"nt_msg") || lowName.starts_with(L"qq-log")
+        || lowName.starts_with(L"~$") || lowName == L"desktop.ini" || lowName == L"thumbs.db") {
+        return true;
+    }
+    for (const wchar_t* badExt : {L"dat", L"log", L"tmp", L"etl", L"ini", L"db", L"db-wal", L"db-shm",
+             L"wal", L"shm", L"lock", L"lck", L"pf", L"regtrans-ms", L"blf", L"lnk", L"bak", L"swp"}) {
+        if (lowerExt == badExt)
+            return true;
+    }
+    return false;
 }
 
 // Parse ISO 8601 ("2026-12-26T10:00:00Z" or local) or Unix epoch seconds from Win顺 tool results.
@@ -226,6 +255,30 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
     ok &= renderCase(L"note-light-zh.png", "fluent", false, "zh", 96, noteBox, {}, {}, false,
         L"# \u4eca\u65e5\u5f85\u529e\n- \u5b8c\u6210 Win\u987a \u684c\u9762\u76d2\u5b50\u63d2\u4ef6\n- \u5bf9\u6bd4 100% / 150% DPI \u622a\u56fe\n- \u6574\u7406\u684c\u9762\u4e34\u65f6\u6587\u4ef6");
 
+    // Themed D2D popup menu previews (Brand Dark & Fluent Light at 150% DPI).
+    const std::vector<deskbox::MenuEntry> menuSample = {
+        {.id = 1, .text = L"\u4e00\u952e\u6309\u7c7b\u578b\u5206\u76d2\u6574\u7406\u684c\u9762"},
+        {.id = 2, .text = L"\u6574\u7406\u684c\u9762\u6587\u4ef6\uff08\u9884\u89c8\u79fb\u52a8\uff09\u2026"},
+        {.id = 3, .text = L"\u9690\u85cf\u7cfb\u7edf\u539f\u751f\u684c\u9762\u56fe\u6807", .checked = true},
+        deskbox::MenuEntry::sep(),
+        {.id = 4, .text = L"\u56fe\u6807\u7f51\u683c\u89c6\u56fe"},
+        {.id = 5, .text = L"\u7d27\u51d1\u5217\u8868\u89c6\u56fe", .checked = true},
+        deskbox::MenuEntry::sep(),
+        {.id = 6, .text = L"\u7ba1\u7406\u684c\u9762\u76d2\u5b50\u4e0e\u89c4\u5219\u2026"},
+    };
+    {
+        deskbox::Surface ms;
+        const deskbox::Look brandDark = deskbox::lookOf(Json::Object {{"uiStyle", "brand"}, {"corners", "round"}}, "dark", "zh", 92);
+        ok &= deskbox::renderThemedMenuPreview(ms, brandDark, 144, menuSample, 1)
+            && deskbox::BoxRenderer::saveSurfacePng(ms, outDir / L"menu-brand-dark-150.png");
+    }
+    {
+        deskbox::Surface ms;
+        const deskbox::Look fluentLight = deskbox::lookOf(Json::Object {{"uiStyle", "fluent"}, {"corners", "round"}}, "light", "zh", 92);
+        ok &= deskbox::renderThemedMenuPreview(ms, fluentLight, 144, menuSample, 0)
+            && deskbox::BoxRenderer::saveSurfacePng(ms, outDir / L"menu-fluent-light-150.png");
+    }
+
     return ok ? 0 : 1;
 }
 
@@ -252,6 +305,31 @@ protected:
         };
         cbs.onOpenManager = [this](const std::string&) {
             openManager("boxes");
+        };
+        cbs.onAddNewBox = [this]() {
+            openManagerWithPanel("boxes", "add_folder");
+        };
+        cbs.onOrganizeDesktop = [this]() {
+            previewOrganizeInManager();
+        };
+        cbs.onAutoCategorizeDesktop = [this]() {
+            autoCategorizeDesktop(false);
+        };
+        cbs.onUndoOrganize = [this]() {
+            const std::string msg = runUndoFromCommand();
+            notifyUser(msg);
+        };
+        cbs.onToggleDesktopIcons = [this](bool hide) {
+            {
+                const std::lock_guard lock(m_mutex);
+                m_layout.hideDesktopIcons = hide;
+            }
+            saveState();
+            deskbox::setDesktopIconsVisible(!hide);
+            syncHostLayout();
+        };
+        cbs.hasUndoHistory = [this]() {
+            return !deskbox::loadUndoHistory(dataPath()).empty();
         };
         cbs.onRequestSmartRefresh = [this](const std::string&, const std::string&) {
             triggerSmartRefresh();
@@ -355,7 +433,8 @@ protected:
         items.push_back(Json::Object {{"id", "toggle"}, {"title", hidden ? zh("显示全部盒子", "Show All Boxes") : zh("隐藏全部盒子", "Hide All Boxes")}});
         items.push_back(Json::Object {{"id", "privacy"}, {"title", label(zh("隐私遮蔽模式", "Privacy Shield"), privKey)}, {"checked", privacy}});
         items.push_back(Json::Object {});
-        items.push_back(Json::Object {{"id", "organize"}, {"title", zh("预览并整理桌面…", "Preview & Organize Desktop…")}});
+        items.push_back(Json::Object {{"id", "auto_categorize"}, {"title", zh("一键按类型分盒整理桌面", "Auto-Categorize Desktop into Boxes")}});
+        items.push_back(Json::Object {{"id", "organize"}, {"title", zh("整理桌面文件（预览移动）…", "Organize Desktop Files (Preview)…")}});
         items.push_back(Json::Object {{"id", "undo"}, {"title", zh("撤销上次整理", "Undo Last Organize")}, {"enabled", hasUndo}});
         items.push_back(Json::Object {});
         items.push_back(Json::Object {{"id", "manage"}, {"title", zh("管理桌面盒子…", "Manage Desktop Boxes…")}});
@@ -370,6 +449,8 @@ protected:
             m_host->toggleHidden();
         } else if (id == "privacy" && m_host) {
             m_host->togglePrivacy();
+        } else if (id == "auto_categorize") {
+            autoCategorizeDesktop(false);
         } else if (id == "organize") {
             previewOrganizeInManager();
         } else if (id == "undo") {
@@ -427,8 +508,10 @@ protected:
             std::to_string(layout.boxes.size()) + zh(" 个盒子", " boxes"), kIconMain);
         addCmd("privacy", layout.privacyMode ? zh("关闭隐私遮蔽模式", "Turn Off Privacy Shield") : zh("开启隐私遮蔽模式", "Turn On Privacy Shield"),
             zh("投屏/录屏时隐藏所有盒子里的文件名和缩略图", "Hide filenames and thumbnails across every box"), kIconPrivacy);
-        addCmd("organize", zh("预览并整理桌面文件", "Preview & Organize Desktop Files"),
-            zh("按规则预览将移动的文件，支持事务级一键撤销", "Preview file moves by rule with one-click Undo"), kIconOrganize);
+        addCmd("auto-categorize", zh("一键按类型分盒整理桌面", "Auto-Categorize Desktop into Boxes"),
+            zh("不移动原文件，自动按软件/文档/图片/文件夹分盒整齐排布（原布局自动备份）", "Organize desktop into Apps/Docs/Images/Folders boxes without moving files"), kIconOrganize);
+        addCmd("organize", zh("整理桌面文件（预览移动）", "Organize Desktop Files (Preview Move)"),
+            zh("按规则把桌面散落文件移入真实子目录，支持事务级一键撤销", "Move desktop files into real subfolders by rule with one-click Undo"), kIconOrganize);
 
         const auto undos = deskbox::loadUndoHistory(dataPath());
         if (!undos.empty()) {
@@ -510,6 +593,10 @@ protected:
             return {effect::notify(isPrivacyOn() ? zh("已开启隐私遮蔽模式", "Privacy shield enabled")
                                                  : zh("已关闭隐私遮蔽模式", "Privacy shield disabled")),
                 effect::hide()};
+        }
+        if (id == "auto-categorize") {
+            autoCategorizeDesktop(false);
+            return {effect::notify(zh("已按类型分盒整理桌面（原布局已备份）", "Desktop organized into category boxes (previous layout backed up)")), effect::hide()};
         }
         if (id == "organize") {
             previewOrganizeInManager();
@@ -661,7 +748,9 @@ protected:
         if (type != "click" && type != "submit")
             return;
 
-        if (id == "open_add_folder") {
+        if (id == "auto_categorize") {
+            autoCategorizeDesktop(true);
+        } else if (id == "open_add_folder") {
             setUiPanel("boxes", "add_folder");
         } else if (id == "open_add_smart") {
             setUiPanel("boxes", "add_smart");
@@ -954,6 +1043,11 @@ private:
 
     void openManager(const std::string& tab)
     {
+        openManagerWithPanel(tab, "none");
+    }
+
+    void openManagerWithPanel(const std::string& tab, const std::string& panel)
+    {
         if (!hasHostUi()) {
             notifyUser(zh("当前 Win顺 版本不支持插件原生管理窗口", "This WinShun version does not support host UI windows"));
             return;
@@ -963,13 +1057,38 @@ private:
         {
             const std::lock_guard lock(m_mutex);
             m_ui.activeTab = tab;
-            m_ui.panel = "none";
+            m_ui.panel = panel;
             m_ui.noticeText.clear();
             layout = m_layout;
             ui = m_ui;
         }
         openUi(deskbox::buildManagerWindow(layout, ui, deskbox::loadUndoHistory(dataPath()),
             deskbox::listLayoutBackups(dataPath()), deskbox::langOf(locale())));
+    }
+
+    void autoCategorizeDesktop(bool updateManager)
+    {
+        {
+            const std::lock_guard lock(m_mutex);
+            deskbox::createLayoutBackup(dataPath(), m_layout);
+            const bool keepHiddenIcons = m_layout.hideDesktopIcons;
+            const auto keepRules = m_layout.rules;
+            m_layout = deskbox::categorizedDesktopLayout(deskbox::primaryWorkAreaLogical(), chinese());
+            m_layout.hideDesktopIcons = keepHiddenIcons;
+            if (!keepRules.empty())
+                m_layout.rules = keepRules;
+            m_ui.panel = "none";
+            m_ui.noticeTone = "ok";
+            m_ui.noticeText = zh("已按类型分盒整理桌面（软件/文档/图片/文件夹/最近文件），原布局已自动备份",
+                "Desktop organized into Apps, Documents, Images, Folders & Recent boxes (previous layout backed up)");
+        }
+        saveState();
+        syncHostLayout();
+        triggerSmartRefresh();
+        if (updateManager)
+            refreshManagerUi();
+        else
+            notifyUser(zh("已按类型分盒整理桌面（原布局已自动备份）", "Desktop organized into category boxes"));
     }
 
     void refreshManagerUi()
@@ -1163,9 +1282,10 @@ private:
         for (const deskbox::Tab& t : smartTabs) {
             if (m_stopping.load())
                 return;
+            const bool filterRecentNoise = (t.smartScope == "recent" && t.smartQuery.empty());
             Json answer;
-            if (t.smartScope == "recent" && t.smartQuery.empty()) {
-                Json::Object args {{"limit", t.smartLimit}};
+            if (filterRecentNoise) {
+                Json::Object args {{"limit", std::min(200, t.smartLimit * 4)}};
                 if (t.smartDays > 0)
                     args["days"] = t.smartDays;
                 answer = tool("recent_files", Json(std::move(args)), &m_stopping);
@@ -1203,9 +1323,13 @@ private:
                         ::CharLowerBuffW(ext.data(), static_cast<DWORD>(ext.size()));
                     e.ext = std::move(ext);
                 }
+                if (filterRecentNoise && !e.isFolder && isRecentNoiseFile(e.fullPath, e.name, e.ext))
+                    continue;
                 e.sizeBytes = static_cast<std::uint64_t>(std::max(0ll, row["size"].toInt(0)));
                 e.modifiedSec = parseModified(row["modified"]);
                 entries.push_back(std::move(e));
+                if (static_cast<int>(entries.size()) >= t.smartLimit)
+                    break;
             }
             if (m_host)
                 m_host->setSmartItems(t.id, std::move(entries));

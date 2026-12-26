@@ -98,12 +98,18 @@ struct Look {
     float cardRadius = 10.f;
     float controlRadius = 6.f;
     float smallRadius = 4.f;
+    float menuRadius = 10.f;
+    float menuItemRadius = 6.f;
+    float menuPadding = 5.f;
 
     std::uint32_t background = 0xFFF3F3F3;
     std::uint32_t layer = 0xFFFFFFFF;
     std::uint32_t headerBg = 0xFFEAEAEA;
     std::uint32_t edge = 0xFFD4D4D8;
     std::uint32_t divider = 0xFFE4E4E7;
+    std::uint32_t menuBackground = 0xFFFCFCFD;
+    std::uint32_t menuHover = 0x16000000;
+    std::uint32_t menuEdge = 0xFFD2D4DA;
     std::uint32_t text = 0xFF18181B;
     std::uint32_t subtext = 0xFF52525B;
     std::uint32_t faint = 0xFF71717A;
@@ -140,6 +146,9 @@ inline Look lookOf(const winshun::Json& appearance, const std::string& theme, co
         l.headerBg = l.style == "brand" ? 0xFF242428 : 0xFF28282D;
         l.edge = 0xFF3C3C42;
         l.divider = 0xFF323238;
+        l.menuBackground = l.style == "brand" ? 0xFF242428 : l.style == "liquid" ? 0xFF1D222C : 0xFF28282D;
+        l.menuHover = 0x22FFFFFF;
+        l.menuEdge = 0xFF43434A;
         l.text = 0xFFF4F4F6;
         l.subtext = 0xFFA5A5B0;
         l.faint = 0xFF7B7B86;
@@ -156,6 +165,9 @@ inline Look lookOf(const winshun::Json& appearance, const std::string& theme, co
         l.headerBg = l.style == "brand" ? 0xFFF3EEEA : 0xFFECEEF2;
         l.edge = 0xFFD2D4DA;
         l.divider = 0xFFE2E4E9;
+        l.menuBackground = l.style == "brand" ? 0xFFFCFBF9 : 0xFFFCFCFD;
+        l.menuHover = 0x14000000;
+        l.menuEdge = 0xFFD2D4DA;
         l.text = 0xFF18181B;
         l.subtext = 0xFF52525B;
         l.faint = 0xFF71717A;
@@ -181,6 +193,9 @@ inline Look lookOf(const winshun::Json& appearance, const std::string& theme, co
             take(native, "layer", l.layer);
             take(native, "windowEdge", l.edge);
             take(native, "divider", l.divider);
+            take(native, "menuBackground", l.menuBackground);
+            take(native, "menuHover", l.menuHover);
+            take(native, "menuEdge", l.menuEdge);
             take(native, "text", l.text);
             take(native, "subtext", l.subtext);
             take(native, "faint", l.faint);
@@ -197,6 +212,12 @@ inline Look lookOf(const winshun::Json& appearance, const std::string& theme, co
                 l.controlRadius = static_cast<float>(std::clamp(native["controlRadius"].toNumber(), 0.0, 14.0));
             if (native["smallControlRadius"].isNumber())
                 l.smallRadius = static_cast<float>(std::clamp(native["smallControlRadius"].toNumber(), 0.0, 10.0));
+            if (native["menuRadius"].isNumber())
+                l.menuRadius = static_cast<float>(std::clamp(native["menuRadius"].toNumber(), 0.0, 18.0));
+            if (native["menuItemRadius"].isNumber())
+                l.menuItemRadius = static_cast<float>(std::clamp(native["menuItemRadius"].toNumber(), 0.0, 12.0));
+            if (native["menuPadding"].isNumber())
+                l.menuPadding = static_cast<float>(std::clamp(native["menuPadding"].toNumber(), 2.0, 12.0));
             l.headerBg = blendOver(l.tagFill, l.background);
         }
     }
@@ -205,6 +226,8 @@ inline Look lookOf(const winshun::Json& appearance, const std::string& theme, co
         l.cardRadius = 0.f;
         l.controlRadius = 0.f;
         l.smallRadius = 0.f;
+        l.menuRadius = 0.f;
+        l.menuItemRadius = 0.f;
     }
     return l;
 }
