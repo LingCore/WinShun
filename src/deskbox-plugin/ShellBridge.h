@@ -76,7 +76,8 @@ struct FileDragResult {
     HRESULT status = E_FAIL;
     std::optional<POINT> desktopPoint;
 };
-FileDragResult startShellFileDrag(const std::wstring& path, std::function<bool(POINT)> desktopHit);
+HRESULT createFileDragData(const FilePaths& paths, IDataObject** result);
+FileDragResult startShellFileDrag(const FilePaths& paths, std::function<bool(POINT)> desktopHit);
 
 // Bounded-LRU async icon & thumbnail cache (on-demand STA worker thread with
 // 10s idle auto-exit so COM/Shell caches release when idle, <= kMaxEntries).
@@ -148,7 +149,7 @@ public:
     struct Callbacks {
         std::function<bool()> canAccept;
         std::function<void(bool active, bool copyMode, POINT screenPt)> onDragFeedback;
-        std::function<bool(const std::vector<std::wstring>& files, bool copyMode)> onDropFiles;
+        std::function<bool(const FilePaths& files, bool copyMode, POINT screenPt)> onDropFiles;
     };
 
     explicit BoxDropTarget(Callbacks cb);

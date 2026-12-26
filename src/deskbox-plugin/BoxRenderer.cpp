@@ -397,9 +397,9 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
         if (!privacyActive && !state.visibleItems.empty()) {
             // Alpha zero would pass clicks through the gaps between glyphs to Explorer.
             m_target->Clear(D2D1::ColorF(0, 1.f / 255.f));
-            if (state.selectedIndex == 0 || state.hoverIndex == 0)
+            if (!state.selection.paths.empty() || state.hoverIndex == 0)
                 fillRound(m_target, m_brush, cardR, look.controlRadius * scale,
-                    toD2D(look.accent, state.selectedIndex == 0 ? 0.34f : 0.20f));
+                    toD2D(look.accent, !state.selection.paths.empty() ? 0.34f : 0.20f));
             hits.push_back({HitKind::Item, bindRect, 0});
             drawGridItem(cardR, state.visibleItems.front(), gridFont());
         }
@@ -620,6 +620,7 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
     hits.push_back(HitZone {HitKind::HeaderDrag, makeRect(0.f, 0.f, W, headerH), -1});
 
     // Body area when expanded.
+    state.itemViewport = {};
     state.maxScrollY = 0;
     state.scrollRowStepPx = 0;
     state.lastRenderedListView = isListView;
@@ -681,6 +682,7 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
         }
 
         const D2D1_RECT_F contentClip = D2D1::RectF(bodyLeft, bodyTop, bodyRight, std::max(bodyTop + 1.f, bodyBottom));
+        state.itemViewport = makeRect(contentClip.left, contentClip.top, contentClip.right, contentClip.bottom);
         m_target->PushAxisAlignedClip(contentClip, D2D1_ANTIALIAS_MODE_ALIASED);
 
         if (state.dropRestore) {
@@ -788,7 +790,7 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
                 const D2D1_RECT_F rowR = D2D1::RectF(contentClip.left, y, contentClip.right - 4.f * scale, y + rowH);
                 hits.push_back(HitZone {HitKind::Item, makeRect(rowR.left, std::max(contentClip.top, rowR.top), rowR.right, std::min(contentClip.bottom, rowR.bottom)), static_cast<int>(i)});
 
-                if (static_cast<int>(i) == state.selectedIndex)
+                if (state.selection.paths.contains(entry.fullPath))
                     fillRound(m_target, m_brush, rowR, look.smallRadius * scale, toD2D(activeAccent, 0.22f));
                 else if (static_cast<int>(i) == state.hoverIndex)
                     fillRound(m_target, m_brush, rowR, look.smallRadius * scale, toD2D(look.hover));
@@ -857,12 +859,34 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
                 const D2D1_RECT_F tileR = D2D1::RectF(x, y, x + tileW, y + tileH);
                 hits.push_back(HitZone {HitKind::Item, makeRect(tileR.left, std::max(contentClip.top, tileR.top), tileR.right, std::min(contentClip.bottom, tileR.bottom)), static_cast<int>(i)});
 
-                if (static_cast<int>(i) == state.selectedIndex)
+                if (state.selection.paths.contains(entry.fullPath))
                     fillRound(m_target, m_brush, tileR, look.controlRadius * scale, toD2D(activeAccent, 0.22f));
                 else if (static_cast<int>(i) == state.hoverIndex)
                     fillRound(m_target, m_brush, tileR, look.controlRadius * scale, toD2D(look.hover));
 
                 drawGridItem(tileR, entry, labelFmt);
+            }
+        }
+
+        if (state.insertAt >= 0) {
+            const HitZone* adjacent = nullptr;
+            for (const auto& hit : hits) {
+                if (hit.kind != HitKind::Item)
+                    continue;
+                if (hit.index == state.insertAt || hit.index + 1 == state.insertAt)
+                    adjacent = &hit;
+            }
+            if (adjacent) {
+                const RECT& r = adjacent->rect;
+                const bool before = adjacent->index == state.insertAt;
+                const float w = static_cast<float>(pxOf(2.f, scale));
+                if (isListView) {
+                    const float y = before ? r.top + w / 2 : r.bottom - w / 2;
+                    drawLine(m_target, m_brush, static_cast<float>(r.left), y, static_cast<float>(r.right), y, w, toD2D(activeAccent));
+                } else {
+                    const float x = before ? r.left + w / 2 : r.right - w / 2;
+                    drawLine(m_target, m_brush, x, static_cast<float>(r.top), x, static_cast<float>(r.bottom), w, toD2D(activeAccent));
+                }
             }
         }
 
@@ -949,6 +973,29 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
         return false;
     }
     return SUCCEEDED(endHr);
+}
+
+int BoxRenderer::insertionSlot(const std::vector<HitZone>& hits, POINT pt, bool list)
+{
+    int slot = -1;
+    LONG closestY = LONG_MAX;
+    LONG closestX = LONG_MAX;
+    for (const auto& hit : hits) {
+        if (hit.kind != HitKind::Item)
+            continue;
+        const RECT& r = hit.rect;
+        if (slot < 0 && pt.y < r.top)
+            return -1;
+        const LONG dy = std::max({0L, r.top - pt.y, pt.y - r.bottom});
+        const LONG dx = std::max({0L, r.left - pt.x, pt.x - r.right});
+        if (dy > closestY || (dy == closestY && dx >= closestX))
+            continue;
+        closestY = dy;
+        closestX = dx;
+        const bool after = list ? pt.y >= (r.top + r.bottom) / 2 : pt.x >= (r.left + r.right) / 2;
+        slot = hit.index + (after || pt.y > r.bottom ? 1 : 0);
+    }
+    return slot;
 }
 
 HitZone BoxRenderer::hitTest(const std::vector<HitZone>& hits, int px, int py)

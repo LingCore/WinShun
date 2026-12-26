@@ -210,6 +210,23 @@ struct BoxHost::BoxWindow {
     POINT dragStartScreen {};
     POINT itemPressClient {};
     std::wstring itemPressPath;
+    bool selectOnRelease = false;
+    bool toggleOnRelease = false;
+    ULONGLONG reorderScrollTick = 0;
+
+    std::wstring orderKey() const
+    {
+        std::wstring key;
+        for (const auto& part : subPathStack)
+            key += part + L"\\";
+        return key;
+    }
+
+    int insertionSlot(POINT screen) const
+    {
+        ::ScreenToClient(hwnd, &screen);
+        return BoxRenderer::insertionSlot(hits, screen, state.lastRenderedListView);
+    }
 
     bool desktopRoot() const
     {
@@ -969,19 +986,60 @@ void BoxHost::clearTabDropHighlights()
     }
 }
 
+bool BoxHost::sameDragView(const BoxWindow& bw) const
+{
+    const Tab* tab = bw.state.box.currentTab();
+    return m_dragSource == &bw && tab && tab->id == m_dragTab && bw.orderKey() == m_dragFolder;
+}
+
+void BoxHost::reorderItems(BoxWindow& bw, const FilePaths& paths, int slot)
+{
+    Tab* tab = bw.state.box.currentTab();
+    if (!tab)
+        return;
+    auto order = reorderedPaths(bw.state.visibleItems, paths, slot);
+    if (order.empty())
+        return;
+    if (!bw.state.filterQuery.empty()) {
+        // Reorder just the matching slots. Clearing a search must not shuffle hidden files.
+        auto filter = std::exchange(bw.state.filterQuery, {});
+        refreshBoxContent(bw, false);
+        bw.state.filterQuery = std::move(filter);
+        const std::set<std::wstring> matches(order.begin(), order.end());
+        auto next = order.begin();
+        FilePaths all;
+        for (const auto& item : bw.state.visibleItems) {
+            if (!matches.contains(item.fullPath))
+                all.push_back(item.fullPath);
+            else if (next != order.end())
+                all.push_back(*next++);
+        }
+        if (next == order.end() && all.size() == bw.state.visibleItems.size())
+            order = std::move(all);
+    }
+    tab->manualOrders[bw.orderKey()] = std::move(order);
+    refreshBoxContent(bw, false);
+    paintBox(bw);
+    saveAndNotifyLayout();
+}
+
 bool BoxHost::acceptsDrop(const BoxWindow& bw) const
 {
     const Tab* tab = bw.state.box.currentTab();
-    if (bw.state.box.collapsed || !tab || tab->kind != BoxKind::Folder)
+    if (bw.state.box.collapsed || !tab)
+        return false;
+    if (sameDragView(bw))
+        return bw.state.insertAt >= 0;
+    if (tab->kind != BoxKind::Folder)
         return false;
     // All desktop categories share the same folder. A loose icon can be put
     // back in it, but moving a categorized file to itself would be misleading.
     return m_fileOrigin != FileOrigin::DesktopBox || !bw.desktopRoot();
 }
 
-void BoxHost::dragItem(BoxWindow& bw, const std::wstring& path)
+void BoxHost::dragItems(BoxWindow& bw, const FilePaths& paths)
 {
-    if (m_dragActive || bw.state.globalPrivacy || bw.state.box.privacy)
+    if (paths.empty() || m_dragActive || bw.state.globalPrivacy || bw.state.box.privacy)
         return;
     const HWND owner = bw.hwnd;
     const std::string id = bw.id;
@@ -996,23 +1054,51 @@ void BoxHost::dragItem(BoxWindow& bw, const std::wstring& path)
         const ScopedFlag dragging(m_dragActive);
         m_fileOrigin = bw.state.desktopIcon ? FileOrigin::DesktopIcon : desktop ? FileOrigin::DesktopBox : FileOrigin::Other;
         m_restoreIcon = false;
+        m_reorderSlot = -1;
+        m_dragSource = &bw;
+        m_dragTab = bw.state.box.currentTab() ? bw.state.box.currentTab()->id : "";
+        m_dragFolder = bw.orderKey();
         std::function<bool(POINT)> hit;
         if (desktop && hideNative && !desktopIconsVisible())
             hit = [](POINT pt) { return isDesktopBlankHwnd(::WindowFromPoint(pt)); };
-        result = startShellFileDrag(path, std::move(hit));
+        result = startShellFileDrag(paths, std::move(hit));
+        m_dragSource = nullptr;
         m_fileOrigin = FileOrigin::Other;
     }
     if (FAILED(result.status) && m_cb.onLog)
         m_cb.onLog("warning", "Shell file drag HRESULT=" + std::to_string(result.status));
 
+    if (m_reorderSlot >= 0) {
+        reorderItems(bw, paths, m_reorderSlot);
+        return;
+    }
     if (result.desktopPoint || m_restoreIcon) {
+        std::vector<DesktopPosition> positions;
+        if (result.desktopPoint) {
+            const POINT pt = *result.desktopPoint;
+            MONITORINFO mi {sizeof(mi)};
+            if (!::GetMonitorInfoW(::MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mi))
+                return;
+            const RectI work {mi.rcWork.left, mi.rcWork.top, mi.rcWork.right, mi.rcWork.bottom};
+            std::vector<RectI> occupied;
+            for (const auto& [key, other] : m_windows) {
+                RECT r {};
+                if (other.get() == &bw && bw.state.desktopIcon)
+                    continue;
+                if (::GetWindowRect(other->hwnd, &r))
+                    occupied.push_back({r.left, r.top, r.right, r.bottom});
+            }
+            positions = desktopGroupPositions({pt.x, pt.y}, work, dpiForRect(work), std::move(occupied), paths.size());
+        }
         LayoutState layout;
         {
             const std::lock_guard lock(m_mutex);
             if (m_restoreIcon)
-                m_layout.desktopIcons.erase(path);
-            else if (m_layout.hideDesktopIcons && result.desktopPoint)
-                m_layout.desktopIcons[path] = {result.desktopPoint->x, result.desktopPoint->y};
+                m_layout.desktopIcons.erase(paths.front());
+            else if (m_layout.hideDesktopIcons) {
+                for (std::size_t i = 0; i < positions.size(); ++i)
+                    m_layout.desktopIcons[paths[i]] = positions[i];
+            }
             layout = m_layout;
         }
         FolderCache cache;
@@ -1020,7 +1106,7 @@ void BoxHost::dragItem(BoxWindow& bw, const std::wstring& path)
         for (auto& [key, box] : m_windows) {
             if (!box->desktopRoot())
                 continue;
-            box->state.selectedIndex = -1;
+            box->state.selection = {};
             refreshBoxContent(*box, true, &cache);
             paintBox(*box);
         }
@@ -1197,7 +1283,7 @@ void BoxHost::rebuildWindows()
                                 rawBw->subPathStack.clear();
                                 rawBw->state.filterQuery.clear();
                                 rawBw->resetScroll();
-                                rawBw->state.selectedIndex = -1;
+                                rawBw->state.selection = {};
                                 rawBw->dragHoverTab = -1;
                                 refreshBoxContent(*rawBw, true);
                                 rebuildWatchers();
@@ -1210,16 +1296,41 @@ void BoxHost::rebuildWindows()
                     } else {
                         rawBw->dragHoverTab = -1;
                     }
-                    const bool nextDropActive = active && acceptsDrop(*rawBw);
+                    const bool reorder = active && sameDragView(*rawBw);
+                    const int previous = rawBw->state.insertAt;
+                    if (reorder && rawBw->state.maxScrollY > 0) {
+                        POINT client = screenPt;
+                        ::ScreenToClient(rawBw->hwnd, &client);
+                        const RECT& view = rawBw->state.itemViewport;
+                        const int edge = ::MulDiv(16, dpiForWindow(rawBw->hwnd), 96);
+                        const int direction = client.y < view.top ? 0 : client.y < view.top + edge ? -1 : client.y >= view.bottom - edge ? 1 : 0;
+                        const auto now = ::GetTickCount64();
+                        if (direction && now - rawBw->reorderScrollTick >= 100) {
+                            const int step = std::max(1, rawBw->state.scrollRowStepPx / 2);
+                            const int y = std::clamp(rawBw->state.scrollY + direction * step, 0, rawBw->state.maxScrollY);
+                            if (y != rawBw->state.scrollY) {
+                                rawBw->reorderScrollTick = now;
+                                rawBw->state.scrollY = y;
+                                rawBw->scrollPosY = rawBw->scrollTargetY = y;
+                                paintBox(*rawBw);
+                            }
+                        }
+                    }
+                    rawBw->state.insertAt = reorder ? rawBw->insertionSlot(screenPt) : -1;
+                    const bool nextDropActive = active && !reorder && acceptsDrop(*rawBw);
                     rawBw->state.dropRestore = nextDropActive && m_fileOrigin == FileOrigin::DesktopIcon && rawBw->desktopRoot();
-                    if (switchedTab || rawBw->state.dropActive != nextDropActive || rawBw->state.dropCopyMode != copyMode) {
+                    if (switchedTab || previous != rawBw->state.insertAt || rawBw->state.dropActive != nextDropActive || rawBw->state.dropCopyMode != copyMode) {
                         rawBw->state.dropActive = nextDropActive;
                         rawBw->state.dropCopyMode = copyMode;
                         paintBox(*rawBw);
                     }
                 },
-                .onDropFiles = [this, rawBw](const std::vector<std::wstring>& files, bool copyMode) {
+                .onDropFiles = [this, rawBw](const FilePaths& files, bool copyMode, POINT screenPt) {
                     rawBw->dragHoverTab = -1;
+                    if (sameDragView(*rawBw)) {
+                        m_reorderSlot = rawBw->insertionSlot(screenPt);
+                        return m_reorderSlot >= 0;
+                    }
                     const Tab* t = rawBw->state.box.currentTab();
                     if (m_fileOrigin == FileOrigin::DesktopIcon && rawBw->desktopRoot()) {
                         m_restoreIcon = true;
@@ -1334,11 +1445,12 @@ void BoxHost::refreshBoxContent(BoxWindow& bw, bool reloadDisk, FolderCache* cac
     bw.state.peekActive = m_peekActive.load();
     bw.state.showExtensions = settings.showExtensions;
     bw.state.defaultListView = settings.defaultListView;
-    if (bw.state.desktopIcon) {
-        if (globalPrivacy)
-            bw.state.selectedIndex = bw.state.hoverIndex = -1;
-        return;
+    if (globalPrivacy || bw.state.box.privacy) {
+        bw.state.selection = {};
+        bw.state.hoverIndex = -1;
     }
+    if (bw.state.desktopIcon)
+        return;
     bw.state.nowSec = static_cast<std::int64_t>(std::time(nullptr));
     bw.state.currentSubfolder = bw.subPathStack.empty() ? std::wstring() : bw.subPathStack.back();
     bw.state.statusNotice.clear();
@@ -1439,8 +1551,9 @@ void BoxHost::refreshBoxContent(BoxWindow& bw, bool reloadDisk, FolderCache* cac
         bw.state.noteText = !cached.empty() ? cached : loadNoteText(*tab);
     }
 
-    if (bw.state.selectedIndex >= static_cast<int>(bw.state.visibleItems.size()))
-        bw.state.selectedIndex = -1;
+    if (const auto it = tab->manualOrders.find(bw.orderKey()); it != tab->manualOrders.end())
+        applyManualOrder(bw.state.visibleItems, it->second);
+    bw.state.selection.reconcile(bw.state.visibleItems);
 }
 
 void BoxHost::paintBox(BoxWindow& bw)
@@ -1849,7 +1962,8 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                 const auto path = std::exchange(bw.itemPressPath, {});
                 bw.dragMode = DragMode::None;
                 ::ReleaseCapture();
-                dragItem(bw, path);
+                if (bw.state.selection.paths.contains(path))
+                    dragItems(bw, bw.state.selection.ordered(bw.state.visibleItems));
                 return 0;
             }
         } else if (bw.dragMode != DragMode::None && bw.dragMode != DragMode::ItemPress) {
@@ -2021,7 +2135,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                     bw.state.otherTabMatchTitle.clear();
                     ::KillTimer(bw.hwnd, kTimerCaret);
                     bw.resetScroll();
-                    bw.state.selectedIndex = -1;
+                    bw.state.selection = {};
                     refreshBoxContent(bw, true);
                     rebuildWatchers();
                     paintBox(bw);
@@ -2100,7 +2214,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                 bw.resetScroll();
                 refreshBoxContent(bw, true);
                 updateOtherTabSearchHint(bw);
-                bw.state.selectedIndex = bw.state.visibleItems.empty() ? -1 : 0;
+                bw.state.selection.select(bw.state.visibleItems, 0);
                 rebuildWatchers();
                 paintBox(bw);
                 saveAndNotifyLayout();
@@ -2134,10 +2248,17 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         case HitKind::Item:
             if (z.index < 0 || z.index >= static_cast<int>(bw.state.visibleItems.size()))
                 return 0;
-            bw.state.selectedIndex = z.index;
+            bw.scrollAnimating = false;
+            ::KillTimer(bw.hwnd, kTimerScroll);
+            syncAnimationTimerResolution();
+            bw.itemPressPath = bw.state.visibleItems[z.index].fullPath;
+            // A press inside a group can start a drag. Collapse/toggle only on a plain release.
+            bw.selectOnRelease = !(wp & MK_SHIFT) && bw.state.selection.paths.contains(bw.itemPressPath);
+            bw.toggleOnRelease = (wp & MK_CONTROL) != 0;
+            if (!bw.selectOnRelease)
+                bw.state.selection.select(bw.state.visibleItems, z.index, bw.toggleOnRelease, (wp & MK_SHIFT) != 0);
             bw.dragMode = DragMode::ItemPress;
             bw.itemPressClient = POINT {x, y};
-            bw.itemPressPath = bw.state.visibleItems[static_cast<std::size_t>(z.index)].fullPath;
             ::SetCapture(bw.hwnd);
             paintBox(bw);
             return 0;
@@ -2166,6 +2287,10 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             }
             return 0;
         default:
+            if (z.kind == HitKind::None && !(wp & (MK_CONTROL | MK_SHIFT)) && !bw.state.selection.paths.empty()) {
+                bw.state.selection = {};
+                paintBox(bw);
+            }
             return 0;
         }
     }
@@ -2179,6 +2304,13 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         if (bw.dragMode != DragMode::None) {
             const DragMode finished = bw.dragMode;
             const int draggedTabIdx = bw.tabPressIndex;
+            if (finished == DragMode::ItemPress && bw.selectOnRelease) {
+                const auto& items = bw.state.visibleItems;
+                const auto at = std::ranges::find(items, bw.itemPressPath, &FileEntry::fullPath);
+                if (at != items.end())
+                    bw.state.selection.select(items, static_cast<int>(at - items.begin()), bw.toggleOnRelease);
+                paintBox(bw);
+            }
             bw.dragMode = DragMode::None;
             bw.itemPressPath.clear();
             bw.tabPressIndex = -1;
@@ -2332,7 +2464,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                 bw.subPathStack.push_back(entry.name);
                 bw.state.filterQuery.clear();
                 bw.resetScroll();
-                bw.state.selectedIndex = -1;
+                bw.state.selection = {};
                 refreshBoxContent(bw, true);
                 rebuildWatchers();
                 paintBox(bw);
@@ -2356,9 +2488,10 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         if (z.kind == HitKind::Tab && z.index >= 0 && z.index < static_cast<int>(bw.state.box.tabs.size())) {
             showTabContextMenu(bw, z.index, screen);
         } else if (z.kind == HitKind::Item && z.index >= 0 && z.index < static_cast<int>(bw.state.visibleItems.size())) {
-            bw.state.selectedIndex = z.index;
+            bw.state.selection.select(bw.state.visibleItems, z.index);
+            const auto entry = bw.state.visibleItems[z.index];
             paintBox(bw);
-            showItemContextMenu(bw, bw.state.visibleItems[static_cast<std::size_t>(z.index)], screen);
+            showItemContextMenu(bw, entry, screen);
         } else if (!bw.state.desktopIcon) {
             showBoxHeaderMenu(bw, screen);
         }
@@ -2417,8 +2550,8 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
     case WM_KILLFOCUS: {
         ::KillTimer(bw.hwnd, kTimerCaret);
         bool needRepaint = bw.state.searchCaretVisible;
-        if (bw.state.desktopIcon && bw.state.selectedIndex != -1) {
-            bw.state.selectedIndex = -1;
+        if (bw.state.desktopIcon && !bw.state.selection.paths.empty()) {
+            bw.state.selection = {};
             needRepaint = true;
         }
         bw.state.searchCaretVisible = false;
@@ -2474,7 +2607,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                     bw.resetScroll();
                     refreshBoxContent(bw, false);
                     updateOtherTabSearchHint(bw);
-                    bw.state.selectedIndex = bw.state.visibleItems.empty() ? -1 : 0;
+                    bw.state.selection.select(bw.state.visibleItems, 0);
                     paintBox(bw);
                 }
             }
@@ -2482,8 +2615,13 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_KEYDOWN: {
-        if (bw.state.desktopIcon && bw.state.globalPrivacy)
+        if ((bw.state.globalPrivacy || bw.state.box.privacy) && wp != VK_ESCAPE)
             return 0;
+        if (wp == 'A' && (::GetKeyState(VK_CONTROL) & 0x8000) != 0) {
+            bw.state.selection.selectAll(bw.state.visibleItems);
+            paintBox(bw);
+            return 0;
+        }
         if (!bw.state.desktopIcon && wp == 'F' && (::GetKeyState(VK_CONTROL) & 0x8000) != 0) {
             openBoxSearch(bw);
             return 0;
@@ -2491,6 +2629,9 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         if (wp == VK_ESCAPE) {
             if (bw.state.searchActive || !bw.state.filterQuery.empty()) {
                 closeBoxSearch(bw, true);
+            } else if (bw.state.selection.paths.size() > 1) {
+                bw.state.selection = {};
+                paintBox(bw);
             } else if (m_peekActive.load()) {
                 setPeek(false);
             }
@@ -2502,7 +2643,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                 bw.state.searchCaretVisible = true;
                 refreshBoxContent(bw, false);
                 updateOtherTabSearchHint(bw);
-                bw.state.selectedIndex = bw.state.visibleItems.empty() ? -1 : 0;
+                bw.state.selection.select(bw.state.visibleItems, 0);
                 paintBox(bw);
             } else if (bw.state.searchActive) {
                 closeBoxSearch(bw, true);
@@ -2515,8 +2656,12 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             }
             return 0;
         }
-        if (wp == VK_RETURN && bw.state.selectedIndex >= 0 && bw.state.selectedIndex < static_cast<int>(bw.state.visibleItems.size())) {
-            const FileEntry entry = bw.state.visibleItems[static_cast<std::size_t>(bw.state.selectedIndex)];
+        const int selected = bw.state.selection.focusedIndex(bw.state.visibleItems);
+        // Rename, open and recycle remain single-item actions.
+        if (bw.state.selection.paths.size() > 1 && (wp == VK_DELETE || wp == VK_F2 || wp == VK_RETURN))
+            return 0;
+        if (wp == VK_RETURN && selected >= 0 && selected < static_cast<int>(bw.state.visibleItems.size())) {
+            const FileEntry entry = bw.state.visibleItems[static_cast<std::size_t>(selected)];
             if ((::GetKeyState(VK_MENU) & 0x8000) != 0) {
                 showFileProperties(entry.fullPath, bw.hwnd);
                 return 0;
@@ -2526,7 +2671,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                 bw.subPathStack.push_back(entry.name);
                 bw.state.filterQuery.clear();
                 bw.resetScroll();
-                bw.state.selectedIndex = -1;
+                bw.state.selection = {};
                 refreshBoxContent(bw, true);
                 rebuildWatchers();
                 paintBox(bw);
@@ -2537,14 +2682,14 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             }
             return 0;
         }
-        if (wp == VK_F2 && bw.state.selectedIndex >= 0 && bw.state.selectedIndex < static_cast<int>(bw.state.visibleItems.size())) {
-            const FileEntry& entry = bw.state.visibleItems[static_cast<std::size_t>(bw.state.selectedIndex)];
+        if (wp == VK_F2 && selected >= 0 && selected < static_cast<int>(bw.state.visibleItems.size())) {
+            const FileEntry& entry = bw.state.visibleItems[static_cast<std::size_t>(selected)];
             if (m_cb.onRequestRenameFile)
                 m_cb.onRequestRenameFile(winshun::utf8(entry.fullPath), winshun::utf8(entry.name));
             return 0;
         }
-        if (wp == VK_DELETE && bw.state.selectedIndex >= 0 && bw.state.selectedIndex < static_cast<int>(bw.state.visibleItems.size())) {
-            const FileEntry entry = bw.state.visibleItems[static_cast<std::size_t>(bw.state.selectedIndex)];
+        if (wp == VK_DELETE && selected >= 0 && selected < static_cast<int>(bw.state.visibleItems.size())) {
+            const FileEntry entry = bw.state.visibleItems[static_cast<std::size_t>(selected)];
             const bool icon = bw.state.desktopIcon;
             // A Shell confirmation may pump a watcher update that removes the icon window.
             if (shellTrashFiles({entry.fullPath}, bw.hwnd) && !icon) {
@@ -2554,20 +2699,29 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
         if (wp == 'C' && (::GetKeyState(VK_CONTROL) & 0x8000) != 0
-            && bw.state.selectedIndex >= 0 && bw.state.selectedIndex < static_cast<int>(bw.state.visibleItems.size())) {
-            const FileEntry& entry = bw.state.visibleItems[static_cast<std::size_t>(bw.state.selectedIndex)];
-            bool zh = true;
-            {
-                const std::lock_guard lock(m_mutex);
-                zh = m_look.lang != Lang::En;
-            }
+            && selected >= 0 && selected < static_cast<int>(bw.state.visibleItems.size())) {
+            const auto files = bw.state.selection.ordered(bw.state.visibleItems);
             const bool shiftHeld = (::GetKeyState(VK_SHIFT) & 0x8000) != 0;
+            bool copied;
             if (shiftHeld) {
-                if (copyTextToClipboard(entry.fullPath) && m_cb.onNotify)
-                    m_cb.onNotify(zh ? "\u5df2\u590d\u5236\u8def\u5f84" : "Path copied");
+                std::wstring text;
+                for (const auto& path : files) {
+                    if (!text.empty())
+                        text += L"\r\n";
+                    text += path;
+                }
+                copied = copyTextToClipboard(text);
             } else {
-                if (copyFilesToClipboard({entry.fullPath}) && m_cb.onNotify)
-                    m_cb.onNotify(zh ? "\u5df2\u590d\u5236\u6587\u4ef6" : "File copied");
+                copied = copyFilesToClipboard(files);
+            }
+            if (copied && m_cb.onNotify) {
+                Lang lang;
+                {
+                    const std::lock_guard lock(m_mutex);
+                    lang = m_look.lang;
+                }
+                m_cb.onNotify(shiftHeld ? tr(lang, "已复制路径", "已複製路徑", "Paths copied")
+                                        : tr(lang, "已复制文件", "已複製檔案", "Files copied"));
             }
             return 0;
         }
@@ -2581,7 +2735,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                         bw.resetScroll();
                         refreshBoxContent(bw, false);
                         updateOtherTabSearchHint(bw);
-                        bw.state.selectedIndex = bw.state.visibleItems.empty() ? -1 : 0;
+                        bw.state.selection.select(bw.state.visibleItems, 0);
                         paintBox(bw);
                     }
                     return 0;
@@ -2610,10 +2764,8 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         }
         if ((wp == VK_DOWN || wp == VK_UP) && !bw.state.visibleItems.empty()) {
             const int count = static_cast<int>(bw.state.visibleItems.size());
-            if (bw.state.selectedIndex < 0)
-                bw.state.selectedIndex = 0;
-            else
-                bw.state.selectedIndex = std::clamp(bw.state.selectedIndex + (wp == VK_DOWN ? 1 : -1), 0, count - 1);
+            const int next = selected < 0 ? 0 : std::clamp(selected + (wp == VK_DOWN ? 1 : -1), 0, count - 1);
+            bw.state.selection.select(bw.state.visibleItems, next, false, (::GetKeyState(VK_SHIFT) & 0x8000) != 0);
             paintBox(bw);
             return 0;
         }
@@ -2821,15 +2973,18 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* ancho
 
     // 2. Cascading Sort + Appearance & Behavior submenus (keeps top-level menu ultra-compact!).
     if (tab && !isNote) {
+        const bool manual = tab->manualOrders.contains(bw.orderKey());
         std::vector<MenuEntry> sortSub = {
-            {.id = kSortName, .text = zh ? L"\u6309\u540d\u79f0" : L"Name", .checked = tab->sortBy == SortBy::Name},
-            {.id = kSortMod, .text = zh ? L"\u6309\u4fee\u6539\u65f6\u95f4" : L"Date Modified", .checked = tab->sortBy == SortBy::Modified},
-            {.id = kSortSize, .text = zh ? L"\u6309\u5927\u5c0f" : L"Size", .checked = tab->sortBy == SortBy::Size},
-            {.id = kSortType, .text = zh ? L"\u6309\u7c7b\u578b" : L"Type", .checked = tab->sortBy == SortBy::Type},
+            {.id = kSortName, .text = zh ? L"\u6309\u540d\u79f0" : L"Name", .checked = !manual && tab->sortBy == SortBy::Name},
+            {.id = kSortMod, .text = zh ? L"\u6309\u4fee\u6539\u65f6\u95f4" : L"Date Modified", .checked = !manual && tab->sortBy == SortBy::Modified},
+            {.id = kSortSize, .text = zh ? L"\u6309\u5927\u5c0f" : L"Size", .checked = !manual && tab->sortBy == SortBy::Size},
+            {.id = kSortType, .text = zh ? L"\u6309\u7c7b\u578b" : L"Type", .checked = !manual && tab->sortBy == SortBy::Type},
             MenuEntry::sep(),
-            {.id = kSortAsc, .text = zh ? L"\u5347\u5e8f" : L"Ascending", .checked = !tab->sortDesc, .icon = PhIcon::SortAscending},
-            {.id = kSortDesc, .text = zh ? L"\u964d\u5e8f" : L"Descending", .checked = tab->sortDesc, .icon = PhIcon::SortDescending},
+            {.id = kSortAsc, .text = zh ? L"\u5347\u5e8f" : L"Ascending", .checked = !manual && !tab->sortDesc, .icon = PhIcon::SortAscending},
+            {.id = kSortDesc, .text = zh ? L"\u964d\u5e8f" : L"Descending", .checked = !manual && tab->sortDesc, .icon = PhIcon::SortDescending},
         };
+        if (manual)
+            sortSub.insert(sortSub.begin(), MenuEntry::section(winshun::wide(tr(look.lang, "手动排序", "手動排序", "Manual order"))));
         entries.push_back(MenuEntry {.text = zh ? L"\u6392\u5e8f\u65b9\u5f0f" : L"Sort By", .icon = PhIcon::ArrowsDownUp, .children = std::move(sortSub)});
     }
 
@@ -2979,7 +3134,7 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* ancho
                 : cmd == kSortMod                ? SortBy::Modified
                 : cmd == kSortSize               ? SortBy::Size
                                                  : SortBy::Type;
-            if (tab->sortBy == next)
+            if (!tab->manualOrders.erase(bw.orderKey()) && tab->sortBy == next)
                 tab->sortDesc = !tab->sortDesc;
             else {
                 tab->sortBy = next;
@@ -2993,6 +3148,7 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* ancho
     case kSortAsc:
     case kSortDesc:
         if (tab) {
+            tab->manualOrders.erase(bw.orderKey());
             tab->sortDesc = (cmd == kSortDesc);
             refreshBoxContent(bw, false);
             paintBox(bw);
@@ -3193,7 +3349,7 @@ void BoxHost::showTabContextMenu(BoxWindow& bw, int tabIndex, POINT screenPt)
         bw.subPathStack.clear();
         bw.state.filterQuery.clear();
         bw.resetScroll();
-        bw.state.selectedIndex = -1;
+        bw.state.selection = {};
         refreshBoxContent(bw, true);
         rebuildWatchers();
         paintBox(bw);

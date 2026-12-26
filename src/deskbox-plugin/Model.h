@@ -17,6 +17,8 @@ enum class BoxKind { Folder, Smart, Note };
 enum class SortBy { Name, Modified, Size, Type };
 enum class ViewMode { Inherit, Grid, List };
 
+using FilePaths = std::vector<std::wstring>;
+
 struct Tab {
     std::string id;
     std::string title;
@@ -40,6 +42,9 @@ struct Tab {
     SortBy sortBy = SortBy::Name;
     bool sortDesc = false;
     ViewMode viewMode = ViewMode::Inherit;
+
+    // Each visited subfolder has its own order. The empty key is the tab root.
+    std::map<std::wstring, FilePaths> manualOrders;
 
     bool operator==(const Tab&) const = default;
 };

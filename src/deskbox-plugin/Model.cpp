@@ -651,6 +651,16 @@ Json toJson(const Tab& t)
         {"sortDesc", t.sortDesc},
         {"viewMode", viewToString(t.viewMode)},
     };
+    if (!t.manualOrders.empty()) {
+        Json::Object orders;
+        for (const auto& [folder, paths] : t.manualOrders) {
+            Json::Array items;
+            for (const auto& path : paths)
+                items.emplace_back(winshun::utf8(path));
+            orders.emplace(winshun::utf8(folder), std::move(items));
+        }
+        o["manualOrders"] = std::move(orders);
+    }
     if (!t.folderPath.empty()) o["folderPath"] = t.folderPath;
     if (!t.filterMode.empty()) o["filterMode"] = t.filterMode;
     if (!t.smartQuery.empty()) o["smartQuery"] = t.smartQuery;
@@ -678,6 +688,15 @@ Tab tabFromJson(const Json& j)
     t.sortBy = sortFromString(j["sortBy"].toString());
     t.sortDesc = j["sortDesc"].toBool(false);
     t.viewMode = viewFromString(j["viewMode"].toString());
+    for (const auto& [folder, items] : j["manualOrders"].toObject()) {
+        FilePaths paths;
+        for (const auto& item : items.toArray()) {
+            if (!item.toString().empty())
+                paths.push_back(winshun::wide(item.toString()));
+        }
+        if (!paths.empty())
+            t.manualOrders.emplace(winshun::wide(folder), std::move(paths));
+    }
     return t;
 }
 

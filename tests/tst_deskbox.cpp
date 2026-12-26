@@ -240,6 +240,16 @@ private slots:
         QVERIFY(near);
         QVERIFY(near->right <= atEdge->left || near->bottom <= atEdge->top);
         QVERIFY(!desktopIconRect({-40, 200}, work, 144, {work}));
+
+        const auto group = desktopGroupPositions({-250, 300}, work, 144, {}, 3);
+        QCOMPARE(group.size(), 3u);
+        QVERIFY(group[0] != group[1] && group[0] != group[2] && group[1] != group[2]);
+        // Removing the first icon does not pull a sibling back into its place.
+        const auto second = desktopIconRect(group[1], work, 144, {});
+        QVERIFY(second);
+        QCOMPARE(second, desktopIconRect(group[1], work, 144, {*desktopIconRect(group[0], work, 144, {})}));
+        const RectI oneSlot {0, 0, kDesktopIconWidth, kDesktopIconHeight};
+        QCOMPARE(desktopGroupPositions({50, 20}, oneSlot, 96, {}, 200).size(), 1u);
     }
 
     void geometrySnapAndClamp()
@@ -431,6 +441,88 @@ private slots:
         QVERIFY(loadUndoHistory(dataDir).empty());
     }
 
+    void fileSelectionAndManualOrder()
+    {
+        std::vector<FileEntry> items {
+            {L"A", L"C:\\A"}, {L"B", L"C:\\B"}, {L"C", L"C:\\C"}, {L"D", L"C:\\D"}, {L"E", L"C:\\E"},
+        };
+        FileSelection selection;
+        selection.select(items, 1);
+        selection.select(items, 3, true);
+        QCOMPARE(selection.ordered(items), (FilePaths {L"C:\\B", L"C:\\D"}));
+        selection.select(items, 3, true);
+        QCOMPARE(selection.ordered(items), (FilePaths {L"C:\\B"}));
+        selection.select(items, 1);
+        selection.select(items, 3, false, true);
+        QCOMPARE(selection.ordered(items), (FilePaths {L"C:\\B", L"C:\\C", L"C:\\D"}));
+        selection.select(items, 2, true);
+        const auto group = selection.ordered(items);
+        QCOMPARE(group, (FilePaths {L"C:\\B", L"C:\\D"}));
+        QVERIFY(reorderedPaths(items, group, 5) == (FilePaths {L"C:\\A", L"C:\\C", L"C:\\E", L"C:\\B", L"C:\\D"}));
+        QVERIFY(reorderedPaths(items, group, 0) == (FilePaths {L"C:\\B", L"C:\\D", L"C:\\A", L"C:\\C", L"C:\\E"}));
+        QVERIFY(reorderedPaths(items, {L"C:\\B"}, 2).empty());
+        QVERIFY(reorderedPaths(items, {L"missing"}, 0).empty());
+        Tab tab;
+        tab.id = "files";
+        tab.manualOrders[L""] = reorderedPaths(items, group, 0);
+        tab.manualOrders[L"子目录"] = {L"C:\\子目录\\资料.txt"};
+        const auto restored = tabFromJson(toJson(tab));
+        QCOMPARE(restored.manualOrders, tab.manualOrders);
+        items.erase(items.begin() + 1);
+        items.push_back(FileEntry {L"0", L"C:\\0"});
+        applyManualOrder(items, restored.manualOrders.at(L""));
+        selection.reconcile(items);
+        QCOMPARE(items.front().name, L"D");
+        QCOMPARE(items.back().name, L"0");
+        QCOMPARE(selection.ordered(items), (FilePaths {L"C:\\D"}));
+        selection.selectAll(items);
+        QCOMPARE(selection.ordered(items).size(), items.size());
+        selection.reconcile({});
+        QVERIFY(selection.paths.empty());
+    }
+
+    void reorderInsertion()
+    {
+        const std::vector<HitZone> grid {
+            {HitKind::Item, {5, 40, 85, 120}, 3}, {HitKind::Item, {89, 40, 169, 120}, 4},
+            {HitKind::Item, {5, 126, 85, 206}, 5},
+        };
+        QCOMPARE(BoxRenderer::insertionSlot(grid, {20, 60}, false), 3);
+        QCOMPARE(BoxRenderer::insertionSlot(grid, {87, 75}, false), 4);
+        QCOMPARE(BoxRenderer::insertionSlot(grid, {175, 145}, false), 6);
+        QCOMPARE(BoxRenderer::insertionSlot(grid, {30, 12}, false), -1);
+        QCOMPARE(BoxRenderer::insertionSlot(grid, {10, 185}, true), 6);
+        QCOMPARE(BoxRenderer::insertionSlot({}, {10, 185}, true), -1);
+    }
+
+    void shellMultiFileDrag()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        auto root = std::filesystem::path(temp.path().toStdWString());
+        root.make_preferred();
+        const FilePaths paths {(root / L"甲" / L"same.txt").wstring(), (root / L"乙" / L"same.txt").wstring()};
+        for (const auto& path : paths)
+            QVERIFY(writeBytes(path, "only test files"));
+        QVERIFY(SUCCEEDED(::OleInitialize(nullptr)));
+        const auto cleanup = qScopeGuard([] { ::OleUninitialize(); });
+        Microsoft::WRL::ComPtr<IDataObject> data;
+        QVERIFY(SUCCEEDED(createFileDragData(paths, data.GetAddressOf())));
+        FilePaths received;
+        BoxDropTarget target({.onDropFiles = [&](const auto& files, bool, POINT) {
+            received = files;
+            return true;
+        }});
+        DWORD effect = DROPEFFECT_COPY;
+        target.DragEnter(data.Get(), 0, {}, &effect);
+        QCOMPARE(effect, DWORD(DROPEFFECT_COPY));
+        target.Drop(data.Get(), 0, {}, &effect);
+        QCOMPARE(received, paths);
+        data.Reset();
+        QVERIFY(FAILED(createFileDragData({paths.front(), (root / L"missing.txt").wstring()}, data.GetAddressOf())));
+        QVERIFY(!data);
+    }
+
     void shellDropNegotiation()
     {
         QTemporaryDir temp;
@@ -449,7 +541,7 @@ private slots:
         std::vector<std::wstring> received;
         BoxDropTarget target({
             .canAccept = [&] { return writable; },
-            .onDropFiles = [&](const auto& files, bool copyMode) {
+            .onDropFiles = [&](const auto& files, bool copyMode, POINT) {
                 received = files;
                 copy = copyMode;
                 return true;
@@ -1042,6 +1134,19 @@ private slots:
         qInfo("BoxRenderer 150%% DPI (24 items, cached D2D bitmaps + reusable brush): %.3f ms/frame", avgFrameMs);
         QVERIFY2(avgFrameMs < 5.0, "Software render exceeded 5.0 ms/frame budget");
 
+        st.selection.select(st.visibleItems, 1);
+        st.selection.select(st.visibleItems, 7, false, true);
+        st.scrollY = 0;
+        renderTimer.restart();
+        for (int f = 0; f < kFrames; ++f) {
+            st.insertAt = f % 12;
+            QVERIFY(renderer.render(surface, look, 144, st, hits));
+        }
+        qInfo("Multi-selection and insertion line 150%% DPI: %.3f ms/frame",
+            static_cast<double>(renderTimer.nsecsElapsed()) / 1e6 / kFrames);
+
+        st.insertAt = -1;
+        st.selection = {};
         st.desktopIcon = true;
         st.visibleItems.resize(1);
         QVERIFY(surface.ensure(kDesktopIconWidth * 3 / 2, kDesktopIconHeight * 3 / 2));

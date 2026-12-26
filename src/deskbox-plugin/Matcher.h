@@ -5,6 +5,7 @@
 #include "Model.h"
 
 #include <cstdint>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -22,6 +23,23 @@ struct FileEntry {
     std::wstring displayName(bool showExtensions) const;
     bool operator==(const FileEntry&) const = default;
 };
+
+// Indices are transient: folder notifications and searches can replace the list mid-gesture.
+struct FileSelection {
+    std::set<std::wstring> paths;
+    std::wstring anchor;
+    std::wstring focus;
+
+    void select(const std::vector<FileEntry>& items, int index, bool ctrl = false, bool shift = false);
+    void selectAll(const std::vector<FileEntry>& items);
+    void reconcile(const std::vector<FileEntry>& items);
+    FilePaths ordered(const std::vector<FileEntry>& items) const;
+    int focusedIndex(const std::vector<FileEntry>& items) const;
+};
+
+void applyManualOrder(std::vector<FileEntry>& items, const FilePaths& order);
+// The insertion slot is measured before removing the selected items. Empty means no change.
+FilePaths reorderedPaths(const std::vector<FileEntry>& items, const FilePaths& group, int slot);
 
 // Formats human-readable file size ("1.4 MB", "420 KB", "0 B").
 std::wstring formatFileSize(std::uint64_t bytes);

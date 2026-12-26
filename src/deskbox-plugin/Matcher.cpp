@@ -9,6 +9,7 @@
 #include <ctime>
 #include <cwctype>
 #include <optional>
+#include <unordered_map>
 
 namespace deskbox {
 namespace {
@@ -224,6 +225,99 @@ int compareNatural(const std::wstring& a, const std::wstring& b)
     if (ia == a.size() && ib == b.size())
         return 0;
     return ia == a.size() ? -1 : 1;
+}
+
+int FileSelection::focusedIndex(const std::vector<FileEntry>& items) const
+{
+    const auto it = std::ranges::find(items, focus, &FileEntry::fullPath);
+    return it == items.end() ? -1 : static_cast<int>(it - items.begin());
+}
+
+void FileSelection::select(const std::vector<FileEntry>& items, int index, bool ctrl, bool shift)
+{
+    if (!ctrl)
+        paths.clear();
+    if (index < 0 || index >= static_cast<int>(items.size())) {
+        *this = {};
+        return;
+    }
+    const auto& path = items[index].fullPath;
+    const auto start = shift ? std::ranges::find(items, anchor, &FileEntry::fullPath) : items.end();
+    if (start != items.end()) {
+        const int first = static_cast<int>(start - items.begin());
+        for (int i = std::min(first, index); i <= std::max(first, index); ++i)
+            paths.insert(items[i].fullPath);
+    } else {
+        anchor = path;
+        if (!ctrl || shift || !paths.erase(path))
+            paths.insert(path);
+    }
+    focus = paths.contains(path) ? path : paths.empty() ? std::wstring() : *paths.begin();
+}
+
+void FileSelection::selectAll(const std::vector<FileEntry>& items)
+{
+    *this = {};
+    for (const auto& item : items)
+        paths.insert(item.fullPath);
+    if (!items.empty())
+        anchor = focus = items.front().fullPath;
+}
+
+FilePaths FileSelection::ordered(const std::vector<FileEntry>& items) const
+{
+    FilePaths result;
+    for (const auto& item : items) {
+        if (paths.contains(item.fullPath))
+            result.push_back(item.fullPath);
+    }
+    return result;
+}
+
+void FileSelection::reconcile(const std::vector<FileEntry>& items)
+{
+    if (paths.empty())
+        return;
+    const auto remaining = ordered(items);
+    if (remaining.size() != paths.size())
+        paths = std::set<std::wstring>(remaining.begin(), remaining.end());
+    if (!paths.contains(focus))
+        focus = remaining.empty() ? std::wstring() : remaining.front();
+    if (!paths.contains(anchor))
+        anchor = focus;
+}
+
+void applyManualOrder(std::vector<FileEntry>& items, const FilePaths& order)
+{
+    if (order.empty())
+        return;
+    std::unordered_map<std::wstring_view, std::size_t> rank;
+    rank.reserve(order.size());
+    for (std::size_t i = 0; i < order.size(); ++i)
+        rank.emplace(order[i], i);
+    // Preserve the normal sort order among newly arrived files.
+    std::ranges::stable_sort(items, std::less<> {}, [&](const FileEntry& item) {
+        const auto it = rank.find(item.fullPath);
+        return it == rank.end() ? order.size() : it->second;
+    });
+}
+
+FilePaths reorderedPaths(const std::vector<FileEntry>& items, const FilePaths& group, int slot)
+{
+    if (group.empty() || slot < 0 || slot > static_cast<int>(items.size()))
+        return {};
+    const std::set<std::wstring> moving(group.begin(), group.end());
+    FilePaths result;
+    result.reserve(items.size());
+    for (int i = 0; i <= static_cast<int>(items.size()); ++i) {
+        if (i == slot)
+            result.insert(result.end(), group.begin(), group.end());
+        if (i < static_cast<int>(items.size()) && !moving.contains(items[i].fullPath))
+            result.push_back(items[i].fullPath);
+    }
+    if (result.size() != items.size() || std::ranges::equal(result, items, {}, {}, &FileEntry::fullPath))
+        return {};
+    return result;
 }
 
 bool matchesQuery(const std::wstring& text, const std::wstring& query)

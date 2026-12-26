@@ -49,6 +49,11 @@ BOOL CALLBACK enumWorkerWProc(HWND hwnd, LPARAM lParam)
 
 } // namespace
 
+static int desktopIconAnchorY(UINT dpi)
+{
+    return ::MulDiv(23, dpi, 96);
+}
+
 std::optional<RectI> desktopIconRect(DesktopPosition point, const RectI& work, UINT dpi, const std::vector<RectI>& occupied)
 {
     const int w = ::MulDiv(kDesktopIconWidth, dpi, 96);
@@ -57,7 +62,7 @@ std::optional<RectI> desktopIconRect(DesktopPosition point, const RectI& work, U
         return std::nullopt;
     // Align the icon (above its caption) with the pointer. Only search for another slot on collision.
     const int x = std::clamp(point.x, work.left + w / 2, work.right - w + w / 2) - w / 2;
-    const int anchor = ::MulDiv(23, dpi, 96);
+    const int anchor = desktopIconAnchorY(dpi);
     const int y = std::clamp(point.y, work.top + anchor, work.bottom - h + anchor) - anchor;
     auto free = [&](const RectI& r) {
         return std::ranges::none_of(occupied, [&](const RectI& o) {
@@ -82,6 +87,20 @@ std::optional<RectI> desktopIconRect(DesktopPosition point, const RectI& work, U
         }
     }
     return closest;
+}
+
+std::vector<DesktopPosition> desktopGroupPositions(DesktopPosition point, const RectI& work, UINT dpi,
+    std::vector<RectI> occupied, std::size_t count)
+{
+    std::vector<DesktopPosition> result;
+    while (result.size() < count) {
+        const auto rect = desktopIconRect(point, work, dpi, occupied);
+        if (!rect)
+            break; // Keep any overflow in the source box.
+        result.push_back({rect->left + rect->width() / 2, rect->top + desktopIconAnchorY(dpi)});
+        occupied.push_back(*rect);
+    }
+    return result;
 }
 
 std::vector<MonitorInfo> enumerateMonitors()

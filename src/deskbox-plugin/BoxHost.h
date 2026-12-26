@@ -95,7 +95,9 @@ private:
     void processSync();
     void rebuildWindows();
     void syncDesktopIcons(const LayoutState& layout, FolderCache& cache);
-    void dragItem(BoxWindow& bw, const std::wstring& path);
+    void dragItems(BoxWindow& bw, const FilePaths& paths);
+    bool sameDragView(const BoxWindow& bw) const;
+    void reorderItems(BoxWindow& bw, const FilePaths& paths, int slot);
     bool acceptsDrop(const BoxWindow& bw) const;
     void refreshBoxContent(BoxWindow& bw, bool reloadDisk, FolderCache* cache = nullptr);
     void rebuildWatchers();
@@ -165,6 +167,10 @@ private:
     enum class FileOrigin { Other, DesktopBox, DesktopIcon };
     FileOrigin m_fileOrigin = FileOrigin::Other;
     bool m_restoreIcon = false;
+    BoxWindow* m_dragSource = nullptr;
+    std::string m_dragTab;
+    std::wstring m_dragFolder;
+    int m_reorderSlot = -1;
     std::set<std::wstring> m_placedIcons;
 
     std::unique_ptr<BoxRenderer> m_renderer;

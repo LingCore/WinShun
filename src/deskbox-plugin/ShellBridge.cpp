@@ -341,10 +341,10 @@ bool showFileProperties(const std::wstring& path, HWND owner)
     return ::ShellExecuteExW(&sei) != FALSE;
 }
 
-bool copyFilesToClipboard(const std::vector<std::wstring>& paths)
+static HGLOBAL fileDropBlock(const FilePaths& paths)
 {
     if (paths.empty())
-        return false;
+        return nullptr;
     std::size_t chars = 1; // trailing double-null
     for (const std::wstring& p : paths)
         chars += p.size() + 1;
@@ -352,7 +352,7 @@ bool copyFilesToClipboard(const std::vector<std::wstring>& paths)
 
     HGLOBAL hDrop = ::GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, totalBytes);
     if (!hDrop)
-        return false;
+        return nullptr;
     if (void* mem = ::GlobalLock(hDrop)) {
         auto* df = static_cast<DROPFILES*>(mem);
         df->pFiles = sizeof(DROPFILES);
@@ -366,9 +366,17 @@ bool copyFilesToClipboard(const std::vector<std::wstring>& paths)
         ::GlobalUnlock(hDrop);
     } else {
         ::GlobalFree(hDrop);
-        return false;
+        return nullptr;
     }
 
+    return hDrop;
+}
+
+bool copyFilesToClipboard(const FilePaths& paths)
+{
+    HGLOBAL hDrop = fileDropBlock(paths);
+    if (!hDrop)
+        return false;
     if (!::OpenClipboard(nullptr)) {
         ::GlobalFree(hDrop);
         return false;
@@ -583,14 +591,65 @@ bool showNativeContextMenu(HWND owner, POINT screenPt, const std::wstring& path)
     return true;
 }
 
-FileDragResult startShellFileDrag(const std::wstring& path, std::function<bool(POINT)> desktopHit)
+HRESULT createFileDragData(const FilePaths& paths, IDataObject** result)
 {
-    ComPtr<IShellItem> item;
-    HRESULT hr = ::SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&item));
+    if (!result)
+        return E_POINTER;
+    *result = nullptr;
+    if (paths.empty())
+        return E_INVALIDARG;
+
+    // Like platform/DragOut, use desktop-relative PIDLs. Public and personal
+    // shortcuts, or search results, can have completely different parents.
+    struct Pidls {
+        std::vector<PIDLIST_ABSOLUTE> items;
+        ~Pidls()
+        {
+            for (auto item : items)
+                ::CoTaskMemFree(item);
+        }
+    } owned;
+    owned.items.reserve(paths.size());
+    std::vector<PCUITEMID_CHILD> children;
+    FilePaths native;
+    for (auto path : paths) {
+        std::ranges::replace(path, L'/', L'\\');
+        PIDLIST_ABSOLUTE pidl = nullptr;
+        const HRESULT hr = ::SHParseDisplayName(path.c_str(), nullptr, &pidl, 0, nullptr);
+        if (FAILED(hr) || !pidl)
+            return FAILED(hr) ? hr : E_FAIL;
+        owned.items.push_back(pidl);
+        children.push_back(reinterpret_cast<PCUITEMID_CHILD>(pidl));
+        native.push_back(std::move(path));
+    }
+    PIDLIST_ABSOLUTE root = nullptr;
+    HRESULT hr = ::SHGetKnownFolderIDList(FOLDERID_Desktop, 0, nullptr, &root);
     if (FAILED(hr))
-        return {hr};
+        return hr;
     ComPtr<IDataObject> data;
-    hr = item->BindToHandler(nullptr, BHID_DataObject, IID_PPV_ARGS(&data));
+    hr = ::SHCreateDataObject(root, static_cast<UINT>(children.size()), children.data(), nullptr, IID_PPV_ARGS(&data));
+    ::CoTaskMemFree(root);
+    if (FAILED(hr))
+        return hr;
+    FORMATETC format {CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+    STGMEDIUM medium {};
+    medium.tymed = TYMED_HGLOBAL;
+    medium.hGlobal = fileDropBlock(native);
+    if (!medium.hGlobal)
+        return E_OUTOFMEMORY;
+    hr = data->SetData(&format, &medium, TRUE);
+    if (FAILED(hr)) {
+        ::ReleaseStgMedium(&medium);
+        return hr;
+    }
+    *result = data.Detach();
+    return S_OK;
+}
+
+FileDragResult startShellFileDrag(const FilePaths& paths, std::function<bool(POINT)> desktopHit)
+{
+    ComPtr<IDataObject> data;
+    HRESULT hr = createFileDragData(paths, data.GetAddressOf());
     if (FAILED(hr))
         return {hr};
 
@@ -1001,7 +1060,7 @@ HRESULT STDMETHODCALLTYPE BoxDropTarget::DragLeave()
     return S_OK;
 }
 
-HRESULT STDMETHODCALLTYPE BoxDropTarget::Drop(IDataObject* pDataObj, DWORD grfKeyState, POINTL, DWORD* pdwEffect)
+HRESULT STDMETHODCALLTYPE BoxDropTarget::Drop(IDataObject* pDataObj, DWORD grfKeyState, POINTL pt, DWORD* pdwEffect)
 {
     const DWORD effect = m_accepting && (!m_cb.canAccept || m_cb.canAccept())
         ? dropEffect(grfKeyState, *pdwEffect) : DROPEFFECT_NONE;
@@ -1010,7 +1069,7 @@ HRESULT STDMETHODCALLTYPE BoxDropTarget::Drop(IDataObject* pDataObj, DWORD grfKe
     *pdwEffect = DROPEFFECT_NONE;
     if (effect && m_cb.onDropFiles) {
         const auto files = extractFiles(pDataObj);
-        if (!files.empty() && m_cb.onDropFiles(files, effect == DROPEFFECT_COPY) && effect == DROPEFFECT_COPY)
+        if (!files.empty() && m_cb.onDropFiles(files, effect == DROPEFFECT_COPY, {pt.x, pt.y}) && effect == DROPEFFECT_COPY)
             *pdwEffect = DROPEFFECT_COPY;
     }
     return S_OK;

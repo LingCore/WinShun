@@ -208,15 +208,16 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
         return b;
     };
 
+    enum class Preview { Normal, Capsule, TabDrop, Restore, DesktopIcon, Reorder };
     auto renderCase = [&](const wchar_t* fileName, const std::string& style, bool dark, const std::string& locale,
                           UINT dpi, const deskbox::Box& box, const std::vector<deskbox::FileEntry>& items,
                           const std::wstring& filter = {}, bool peek = false, const std::wstring& note = {},
-                          bool capsuleMode = false, bool tabDropTarget = false, bool restore = false, bool desktopIcon = false) {
+                          Preview preview = Preview::Normal) {
         Json appearance = Json::Object {{"uiStyle", style}, {"corners", "round"}, {"resolvedUiFont", "Alibaba PuHuiTi 3.0"}};
         deskbox::Look look = deskbox::lookOf(appearance, dark ? "dark" : "light", locale, 92, 0);
         const double scale = static_cast<double>(dpi) / 96.0;
         const int pxW = static_cast<int>(std::lround(box.width * scale));
-        const int pxH = static_cast<int>(std::lround((box.collapsed && !capsuleMode ? deskbox::kCollapsedHeight : box.height) * scale));
+        const int pxH = static_cast<int>(std::lround((box.collapsed && preview != Preview::Capsule ? deskbox::kCollapsedHeight : box.height) * scale));
 
         deskbox::Surface surface;
         if (!surface.ensure(pxW, pxH))
@@ -226,15 +227,21 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
         st.visibleItems = deskbox::filterAndSort(items, filter, deskbox::SortBy::Name, false);
         st.filterQuery = filter;
         st.peekActive = peek;
-        st.capsuleMode = capsuleMode;
-        st.tabDropTarget = tabDropTarget;
-        st.dropActive = st.dropRestore = restore;
-        st.desktopIcon = desktopIcon;
+        st.capsuleMode = preview == Preview::Capsule;
+        st.tabDropTarget = preview == Preview::TabDrop;
+        st.dropActive = st.dropRestore = preview == Preview::Restore;
+        st.desktopIcon = preview == Preview::DesktopIcon;
         st.noteText = note;
         st.nowSec = nowSec;
         st.hoverIndex = items.empty() ? -1 : 1;
-        st.selectedIndex = items.empty() || desktopIcon ? -1 : 0;
+        if (!st.desktopIcon)
+            st.selection.select(st.visibleItems, 0);
 
+        if (preview == Preview::Reorder) {
+            st.selection.select(st.visibleItems, 2, true);
+            st.hoverIndex = -1;
+            st.insertAt = 1;
+        }
         std::vector<deskbox::HitZone> hits;
         if (!renderer.render(surface, look, dpi, st, hits))
             return false;
@@ -264,11 +271,17 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
             if (lang == "zh_TW")
                 box.tabs.front().title = "桌面檔案";
             ok &= renderCase((L"restore-" + suffix).c_str(), "fluent", dark, lang, dpi, box, items,
-                {}, false, {}, false, false, true);
+                {}, false, {}, Preview::Restore);
+            box.height = 230;
+            ok &= renderCase((L"reorder-grid-" + suffix).c_str(), "fluent", dark, lang, dpi, box, items,
+                {}, false, {}, Preview::Reorder);
+            box.tabs.front().viewMode = deskbox::ViewMode::List;
+            ok &= renderCase((L"reorder-list-" + suffix).c_str(), "fluent", dark, lang, dpi, box, items,
+                {}, false, {}, Preview::Reorder);
             box.width = deskbox::kDesktopIconWidth;
             box.height = deskbox::kDesktopIconHeight;
             ok &= renderCase((L"icon-" + suffix).c_str(), "fluent", dark, lang, dpi, box, {items[1]},
-                {}, false, {}, false, false, false, true);
+                {}, false, {}, Preview::DesktopIcon);
         }
     }
 
@@ -290,7 +303,7 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
         const deskbox::RectI rr = deskbox::edgeCapsuleRect(deskbox::RectI {1580, 160, 1920, 420}, work, "right");
         capRight.width = rr.width();
         capRight.height = rr.height();
-        ok &= renderCase(L"edge-capsule-right-150.png", "brand", true, "zh", 144, capRight, sampleItems, {}, false, {}, true, false);
+        ok &= renderCase(L"edge-capsule-right-150.png", "brand", true, "zh", 144, capRight, sampleItems, {}, false, {}, Preview::Capsule);
 
         deskbox::Box capTop = makeBox(340, 260, false, false, deskbox::ViewMode::Grid, false, true);
         capTop.edgeDock = true;
@@ -298,10 +311,10 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
         const deskbox::RectI tr = deskbox::edgeCapsuleRect(deskbox::RectI {700, 0, 1040, 260}, work, "top");
         capTop.width = tr.width();
         capTop.height = tr.height();
-        ok &= renderCase(L"edge-capsule-top-150.png", "fluent", false, "zh", 144, capTop, sampleItems, {}, false, {}, true, false);
+        ok &= renderCase(L"edge-capsule-top-150.png", "fluent", false, "zh", 144, capTop, sampleItems, {}, false, {}, Preview::Capsule);
 
         deskbox::Box dropBox = makeBox(340, 260, false, false, deskbox::ViewMode::Grid, true, true);
-        ok &= renderCase(L"tab-drop-target-150.png", "fluent", true, "zh", 144, dropBox, sampleItems, {}, false, {}, false, true);
+        ok &= renderCase(L"tab-drop-target-150.png", "fluent", true, "zh", 144, dropBox, sampleItems, {}, false, {}, Preview::TabDrop);
     }
 
     // Frosted wallpaper blur previews at 150% DPI (dark & light over a rich aurora gradient).
@@ -346,7 +359,7 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
             st.windowScreenRect = RECT {1100, 120, 1640, 555};
             st.nowSec = nowSec;
             st.hoverIndex = 1;
-            st.selectedIndex = 0;
+            st.selection.select(st.visibleItems, 0);
             std::vector<deskbox::HitZone> hits;
             return renderer.render(s, lk, 144, st, hits) && deskbox::BoxRenderer::saveSurfacePng(s, outDir / name);
         };
@@ -1812,11 +1825,21 @@ private:
             bool repositioned = false;
             {
                 const std::lock_guard lock(m_mutex);
-                auto icon = m_layout.desktopIcons.extract(winshun::wide(targetPath));
-                if (icon) {
-                    const auto renamed = winshun::fsPath(targetPath).parent_path() / winshun::wide(newName);
-                    m_layout.desktopIcons.insert_or_assign(renamed.wstring(), icon.mapped());
+                const auto original = winshun::wide(targetPath);
+                const auto renamed = (winshun::fsPath(targetPath).parent_path() / winshun::wide(newName)).wstring();
+                if (auto icon = m_layout.desktopIcons.extract(original)) {
+                    m_layout.desktopIcons.insert_or_assign(renamed, icon.mapped());
                     repositioned = true;
+                }
+                for (auto& box : m_layout.boxes) {
+                    for (auto& tab : box.tabs) {
+                        for (auto& [folder, order] : tab.manualOrders) {
+                            if (auto it = std::ranges::find(order, original); it != order.end()) {
+                                *it = renamed;
+                                repositioned = true;
+                            }
+                        }
+                    }
                 }
             }
             if (repositioned) {

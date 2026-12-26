@@ -100,7 +100,9 @@ struct RenderState {
     bool showExtensions = false;
     bool defaultListView = false;
     int hoverIndex = -1;
-    int selectedIndex = -1;
+    FileSelection selection;
+    int insertAt = -1; // gap before this item, or after the last one
+    RECT itemViewport {};
     HitKind hoverButton = HitKind::None;
     int hoverTab = -1;
     int scrollY = 0; // physical pixels
@@ -141,6 +143,7 @@ public:
     bool render(Surface& surface, const Look& look, UINT dpi, RenderState& state, std::vector<HitZone>& hits);
 
     // Hit-tests a physical window-relative point against the last rendered zones.
+    static int insertionSlot(const std::vector<HitZone>& hits, POINT pt, bool list);
     static HitZone hitTest(const std::vector<HitZone>& hits, int px, int py);
     // True for controls that execute on every single click (so WM_LBUTTONDBLCLK
     // must dispatch as another single click rather than being swallowed).
