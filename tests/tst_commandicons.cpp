@@ -229,6 +229,25 @@ private slots:
         QVERIFY(green(made.image));
     }
 
+    // Simulate the minute of inactivity between searches with close().
+    // Normal exits must not exhaust the restart limit for broken handlers.
+    void thumbnailsSurviveRepeatedIdleExits()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(u"photo.png"_s);
+        QImage picture(64, 48, QImage::Format_RGB32);
+        picture.fill(Qt::green);
+        QVERIFY(picture.save(path));
+        thumbnailhost::close();
+        const auto closeHost = qScopeGuard([] { thumbnailhost::close(); });
+        for (int run = 1; run <= 21; ++run) {
+            const auto result = thumbnailhost::make(path, 32);
+            QVERIFY2(result.outcome == thumbnailhost::Outcome::Made, qPrintable(u"run %1"_s.arg(run)));
+            thumbnailhost::close();
+        }
+    }
+
     void smallIconsStayCached()
     {
         FileIconProvider provider;

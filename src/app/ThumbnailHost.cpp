@@ -41,7 +41,7 @@ constexpr auto kIdleEnd = 60s; // the process ends after this without a thumbnai
 constexpr auto kWriteWait = 2s; // for it to take a request: past that it is stuck
 constexpr auto kRetryStart = 60s; // after it could not be started
 constexpr int kWorkers = 3; // what it makes at once (Thumbnails.cpp): that many stuck, it is ended
-constexpr int kMostStarts = 20; // in a run: past that, nothing more is made by handlers
+constexpr int kMostFailures = 20; // a last resort against repeatedly crashing or stuck handlers
 constexpr int kStrikes = 2; // its ends with a type's file in the making (no word which), before that type is refused
 constexpr std::uint32_t kMaxSide = 2560; // what is taken of a larger thumbnail than asked (BIGGERSIZEOK): Windows' largest cached
 
@@ -85,6 +85,7 @@ private:
     bool writeLocked(Connection& connection, const QString& path, std::uint32_t id, int px);
     void read(std::shared_ptr<Connection> connection);
     void endLocked(const std::shared_ptr<Connection>& connection); // it ends, by us
+    void failedLocked(const std::shared_ptr<Connection>& connection);
     void endedLocked(const std::shared_ptr<Connection>& connection); // it has ended
     void refuseLocked(const QString& type, const QString& why);
     void watchIdle();
@@ -97,7 +98,7 @@ private:
     std::map<std::uint32_t, Pending*> m_pending;
     QSet<QString> m_refused;
     QHash<QString, int> m_strikes;
-    int m_starts = 0;
+    int m_failures = 0;
     Clock::time_point m_retryStartAt {};
     Clock::time_point m_lastUse {};
     bool m_watching = false;
@@ -114,11 +115,8 @@ bool Host::startLocked()
 {
     if (Clock::now() < m_retryStartAt)
         return false;
-    if (m_starts >= kMostStarts) {
-        if (m_starts++ == kMostStarts)
-            qWarning().noquote() << u"Thumbnail handlers: their process ended %1 times this run; no more thumbnails made by them"_s.arg(kMostStarts);
+    if (m_failures >= kMostFailures)
         return false;
-    }
     const auto failed = [this](const char* step, DWORD err = ::GetLastError()) {
         m_retryStartAt = Clock::now() + kRetryStart;
         const bool missing = err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND;
@@ -165,6 +163,7 @@ bool Host::startLocked()
         = ::UpdateProcThreadAttribute(list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &inherited, sizeof inherited, nullptr, nullptr);
     STARTUPINFOEXW startup {};
     startup.StartupInfo.cb = sizeof startup;
+    startup.StartupInfo.dwFlags = STARTF_FORCEOFFFEEDBACK; // background work, like the document reader
     startup.lpAttributeList = list;
     const std::wstring program = DocExtractor::programPath();
     const std::wstring folder = program.substr(0, program.find_last_of(L'\\'));
@@ -191,8 +190,8 @@ bool Host::startLocked()
         return failed("AssignProcessToJobObject", err);
     }
     ::ResumeThread(info.hThread);
-    ++m_starts;
     connection->generation = ++m_generation;
+    diagnostics::record(u"thumbnail-host-started"_s, {{u"starts"_s, qint64(m_generation)}, {u"failures"_s, m_failures}});
     m_connection = connection;
     std::thread([this, connection] { read(connection); }).detach();
     if (!std::exchange(m_watching, true))
@@ -247,6 +246,7 @@ Result Host::make(const QString& path, int px, const std::function<bool()>& canc
         m_lastUse = Clock::now();
         if (!writeLocked(*connection, path, id, px)) {
             m_pending.erase(id);
+            failedLocked(connection);
             endLocked(connection);
             return {};
         }
@@ -261,8 +261,10 @@ Result Host::make(const QString& path, int px, const std::function<bool()>& canc
                 m_pending.erase(id);
                 refuseLocked(type, u"did not come back in %1 s"_s.arg(wait.count() / 1000.0, 0, 'g', 3));
                 // Its thread is held by it: with all of them so, the process is no use.
-                if (++connection->stuck >= kWorkers)
+                if (++connection->stuck >= kWorkers) {
+                    failedLocked(connection);
                     endLocked(connection);
+                }
                 return {Outcome::Refused, {}};
             }
             m_changed.wait_for(lock, 100ms);
@@ -329,8 +331,7 @@ void Host::read(std::shared_ptr<Connection> connection)
             connection->making.erase(making);
         if (!crash.isEmpty()) {
             connection->crashTold = true;
-            if (m_connection == connection)
-                m_connection.reset(); // ending: the next thumbnail starts another
+            failedLocked(connection); // ending: the next thumbnail starts another
             // Known by its request's id, the caller waiting or not.
             if (type)
                 refuseLocked(*type, u"crashed (%1)"_s.arg(crash));
@@ -367,8 +368,7 @@ void Host::endLocked(const std::shared_ptr<Connection>& connection)
 
 void Host::endedLocked(const std::shared_ptr<Connection>& connection)
 {
-    if (m_connection == connection)
-        m_connection.reset();
+    failedLocked(connection); // no-op if already disconnected, including normal idle exits
     // What it was making when it went down without a word (a stack overflow,
     // a handler that ended the process itself): any of those types may be to
     // blame. Each gets a strike; it is refused at kStrikes.
@@ -393,6 +393,17 @@ void Host::endedLocked(const std::shared_ptr<Connection>& connection)
         }
     }
     m_changed.notify_all();
+}
+
+void Host::failedLocked(const std::shared_ptr<Connection>& connection)
+{
+    if (m_connection != connection)
+        return;
+    m_connection.reset();
+    if (++m_failures == kMostFailures) {
+        qWarning("Thumbnail handlers: their process failed %d times this run; no more thumbnails made by them", kMostFailures);
+        diagnostics::record(u"thumbnail-host-disabled"_s, {{u"failures"_s, m_failures}});
+    }
 }
 
 void Host::close()

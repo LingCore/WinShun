@@ -10,6 +10,7 @@
 #include <atomic>
 #include <cwchar>
 #include <string_view>
+#include <utility>
 
 using namespace std::chrono_literals;
 
@@ -155,6 +156,7 @@ struct DocExtractor::Process {
     win32::UniqueHandle pipe;
     win32::UniqueHandle event;
     std::chrono::steady_clock::time_point idleSince;
+    bool firstRequest = true;
 
     // A request, with `after` right behind it, and its answer. Anything but
     // Done leaves the pipe in the middle of something: the process is to be
@@ -163,6 +165,20 @@ struct DocExtractor::Process {
         std::chrono::milliseconds time, const std::function<bool()>& cancelled, extractproto::Status& status,
         std::string& payload)
     {
+        // Distinguish new readers from work on an existing process, without
+        // logging file names or one event per document (官网 65d85f0f).
+        if (std::exchange(firstRequest, false) && diagnostics::enabled()) {
+            static std::atomic<unsigned> starts {0};
+            const unsigned count = starts.fetch_add(1, std::memory_order_relaxed) + 1;
+            if (count <= 8 || count % 32 == 0) {
+                const char* purpose = request.magic == extractproto::kPagesMagic ? "pdf-pages"
+                    : request.magic == extractproto::kRenderMagic ? "render"
+                    : request.magic == extractproto::kListMagic || request.magic == extractproto::kMemberMagic ? "archive"
+                    : request.magic == extractproto::kTableMagic ? "table" : "text";
+                diagnostics::record(QStringLiteral("document-extractor-started"),
+                    {{QStringLiteral("purpose"), QString::fromLatin1(purpose)}, {QStringLiteral("starts"), qint64(count)}});
+            }
+        }
         const auto deadline = std::chrono::steady_clock::now() + time;
         extractproto::ResponseHeader header;
         header.magic = 0;
@@ -284,7 +300,7 @@ std::unique_ptr<DocExtractor::Process> DocExtractor::start(StartFailure& failure
     if (!p->pipe.valid())
         return recordFailure("CreateNamedPipeW", ::GetLastError());
     SECURITY_ATTRIBUTES inheritable {sizeof inheritable, nullptr, TRUE};
-    const win32::UniqueHandle client(
+    win32::UniqueHandle client(
         ::CreateFileW(name, GENERIC_READ | GENERIC_WRITE, 0, &inheritable, OPEN_EXISTING, 0, nullptr));
     if (!client.valid())
         return recordFailure("CreateFileW", ::GetLastError());
@@ -322,6 +338,7 @@ std::unique_ptr<DocExtractor::Process> DocExtractor::start(StartFailure& failure
     const DWORD listError = listed ? 0 : ::GetLastError();
     STARTUPINFOEXW startup {};
     startup.StartupInfo.cb = sizeof startup;
+    startup.StartupInfo.dwFlags = STARTF_FORCEOFFFEEDBACK; // no app-starting cursor for a windowless reader
     startup.lpAttributeList = list;
 
     const std::size_t slash = program.find_last_of(L"\\/");
@@ -341,6 +358,9 @@ std::unique_ptr<DocExtractor::Process> DocExtractor::start(StartFailure& failure
         return recordFailure("UpdateProcThreadAttribute", listError);
     if (!created)
         return recordFailure("CreateProcessAsUserW", createError, true);
+    // Only the child may keep this end. If it exits before Ready, the
+    // reader must see the broken pipe immediately, not wait ten seconds.
+    client.reset();
     p->process.reset(info.hProcess);
     const win32::UniqueHandle thread(info.hThread);
     if (!::AssignProcessToJobObject(p->job.get(), info.hProcess)) {
