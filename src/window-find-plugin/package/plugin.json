@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "winshun.window-find",
   "name": {"zh": "窗内定位", "en": "Find in window", "ru": "Поиск в окне"},
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": {
     "zh": "在经典列表和树形控件里直接打拼音定位条目，或按 Win+Alt+F 用拼音搜索任意活动窗口的按钮、标签页、列表项、开关与输入框，实时高亮框选目标并一键定位或操作",
     "en": "Type directly in classic list and tree controls to locate items, or press Win+Alt+F in any window to search its tabs, buttons, list items, switches and inputs with a live accent highlight",

@@ -24,6 +24,8 @@
 
 ## 进阶能力速查
 
+- **托盘菜单** 在 manifest 里给 `trayMenu` 设置标题，C++ 插件重写 `trayMenu()` 从内存返回菜单项数组，再用 `menu(const std::string& id)` 处理点击。示例见[桌面盒子](../deskbox-plugin/main.cpp)。
+
 - `WS_LOCALE` 和常驻插件的 `locale` 有 `zh`、`zh_TW`、`en`、`ru`。只有中英两套文案时，按 `zh` 前缀判断中文（同时覆盖简体与繁体），其余使用英文。宿主窗口可用 `titleBarActions`、`shortcuts`、`collapsible` 和 `alwaysOnTop`，按 [宿主界面协议](../../docs/plugins.md#使用主程序原生界面零-ui-sdkhostui) 处理事件，保留来源标签和关闭按钮。
 
 - **标注编辑器（`pictureEdit`，0.76.0）**：要让用户在图上画箭头、框、序号、打码的插件，不用自己做画板，也不用借道剪贴板：声明 `ui` 权限，把数据文件夹里的图（和它的 `.wsedit` 标注工程）用 `picture_edit` 交给 Win顺 的标注编辑器，用户点“完成”后成品图和工程写回你指定的文件，并收到 `pictureEdited` 通知。Python：`plugin.edit_picture(...)` + `on_picture_edited`；C++：`editPicture(...)` + `pictureEdited(...)`。参数见 [docs/plugins.md](../../docs/plugins.md) 的工具表。
