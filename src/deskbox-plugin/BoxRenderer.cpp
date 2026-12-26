@@ -58,6 +58,23 @@ void strokeRound(ID2D1RenderTarget* rt, const D2D1_RECT_F& r, float radius, floa
     }
 }
 
+// Letterbox-centered destination rectangle preserving `srcW x srcH` aspect ratio inside `bounds`.
+D2D1_RECT_F fitAspectRect(const D2D1_RECT_F& bounds, int srcW, int srcH) noexcept
+{
+    if (srcW <= 0 || srcH <= 0)
+        return bounds;
+    const float bw = bounds.right - bounds.left;
+    const float bh = bounds.bottom - bounds.top;
+    if (bw <= 0.f || bh <= 0.f)
+        return bounds;
+    const float scale = std::min(bw / static_cast<float>(srcW), bh / static_cast<float>(srcH));
+    const float dw = static_cast<float>(srcW) * scale;
+    const float dh = static_cast<float>(srcH) * scale;
+    const float x = bounds.left + (bw - dw) * 0.5f;
+    const float y = bounds.top + (bh - dh) * 0.5f;
+    return D2D1::RectF(x, y, x + dw, y + dh);
+}
+
 void drawLine(ID2D1RenderTarget* rt, float x1, float y1, float x2, float y2, float width, D2D1_COLOR_F color)
 {
     ComPtr<ID2D1SolidColorBrush> brush;
@@ -384,8 +401,11 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
     m_target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
     m_target->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
 
-    // Outer card surface.
-    const float bgAlpha = state.peekActive ? 0.96f : (static_cast<float>(std::clamp(look.boxOpacityPct, 40, 100)) / 100.f);
+    // Outer card surface: solid in Privacy mode (zero bleed-through), nearly solid
+    // in Peek mode for crisp legibility over active windows, and user opacity on desktop.
+    const bool privacyActive = state.globalPrivacy || state.box.privacy;
+    const float userAlpha = static_cast<float>(std::clamp(look.boxOpacityPct, 40, 100)) / 100.f;
+    const float bgAlpha = privacyActive ? 1.0f : (state.peekActive ? 0.985f : userAlpha);
     const D2D1_RECT_F cardR = D2D1::RectF(0.f, 0.f, W, H);
     fillRound(m_target, cardR, radius, toD2D(look.background, bgAlpha));
 
@@ -632,7 +652,7 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
                     ComPtr<ID2D1Bitmap> d2dBmp;
                     const D2D1_BITMAP_PROPERTIES bp = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
                     if (SUCCEEDED(m_target->CreateBitmap(D2D1::SizeU(bmp->width, bmp->height), bmp->pixels.data(), bmp->width * 4, &bp, &d2dBmp)))
-                        m_target->DrawBitmap(d2dBmp.Get(), iconR, 1.f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+                        m_target->DrawBitmap(d2dBmp.Get(), fitAspectRect(iconR, bmp->width, bmp->height), 1.f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
                 } else {
                     drawFallbackIcon(m_target, iconR, entry, look, scale);
                 }
@@ -701,7 +721,7 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
                     ComPtr<ID2D1Bitmap> d2dBmp;
                     const D2D1_BITMAP_PROPERTIES bp = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
                     if (SUCCEEDED(m_target->CreateBitmap(D2D1::SizeU(bmp->width, bmp->height), bmp->pixels.data(), bmp->width * 4, &bp, &d2dBmp)))
-                        m_target->DrawBitmap(d2dBmp.Get(), iconR, 1.f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+                        m_target->DrawBitmap(d2dBmp.Get(), fitAspectRect(iconR, bmp->width, bmp->height), 1.f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
                 } else {
                     drawFallbackIcon(m_target, iconR, entry, look, scale);
                 }
