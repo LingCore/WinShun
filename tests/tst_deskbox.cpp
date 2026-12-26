@@ -17,8 +17,10 @@
 #include "Matcher.h"
 #include "Model.h"
 #include "Organizer.h"
+#include "PhosphorIcons.h"
 #include "PopupMenu.h"
 #include "TestJunction.h"
+#include "WallpaperBlur.h"
 #include "Manifest.h"
 
 #include <QDir>
@@ -131,6 +133,14 @@ private slots:
         const auto dblIt = std::ranges::find_if(m.settings, [](const auto& s) { return s.key == u"doubleClickHide"_s; });
         QVERIFY(dblIt != m.settings.end());
         QCOMPARE(dblIt->defaultValue.toBool(), true);
+        const auto opIt = std::ranges::find_if(m.settings, [](const auto& s) { return s.key == u"boxOpacity"_s; });
+        QVERIFY(opIt != m.settings.end());
+        QCOMPARE(opIt->min.value_or(-1.0), 0.0);
+        QCOMPARE(opIt->max.value_or(-1.0), 100.0);
+        const auto blurIt = std::ranges::find_if(m.settings, [](const auto& s) { return s.key == u"boxBlur"_s; });
+        QVERIFY(blurIt != m.settings.end());
+        QCOMPARE(blurIt->min.value_or(-1.0), 0.0);
+        QCOMPARE(blurIt->max.value_or(-1.0), 100.0);
     }
 
     void layoutPersistenceAndChinesePath()
@@ -448,6 +458,7 @@ private slots:
 
         BoxRenderer renderer;
         QVERIFY(renderer.init());
+        QVERIFY2(renderer.phosphorReady(), "PhosphorDeskBox.ttf subset font failed to load");
         Surface surface;
         QVERIFY(surface.ensure(540, 420)); // 360x280 at 150% DPI
 
@@ -516,6 +527,45 @@ private slots:
         st.capsuleMode = false;
         st.tabDropTarget = true;
         QVERIFY(renderer.render(surface, look, 144, st, hits));
+
+        // Verify WallpaperBlur 3-pass box blur & coordinate mapping & frosted rendering at 0% opacity.
+        auto backdrop = std::make_shared<BlurredBackdrop>();
+        backdrop->id = 42;
+        backdrop->monitorRect = RECT {0, 0, 1920, 1080};
+        backdrop->width = 64;
+        backdrop->height = 36;
+        backdrop->blurStrength = 60;
+        backdrop->pixels.assign(64u * 36u * 4u, 0u);
+        for (int y = 0; y < 36; ++y) {
+            for (int x = 0; x < 64; ++x) {
+                const std::size_t idx = (static_cast<std::size_t>(y) * 64 + x) * 4u;
+                const std::uint8_t v = x < 32 ? 20u : 240u;
+                backdrop->pixels[idx + 0] = v;
+                backdrop->pixels[idx + 1] = v;
+                backdrop->pixels[idx + 2] = v;
+                backdrop->pixels[idx + 3] = 255u;
+            }
+        }
+        blurBgra32(backdrop->pixels.data(), 64, 36, 4);
+        // Sharp step at x=32 must now be smoothly transitioned & stay opaque (alpha=255).
+        const std::uint8_t midVal = backdrop->pixels[(18u * 64u + 32u) * 4u];
+        QVERIFY(midVal > 80 && midVal < 190);
+        QCOMPARE(backdrop->pixels[(18u * 64u + 32u) * 4u + 3], std::uint8_t {255});
+
+        float sl = 0, stY = 0, sr = 0, sb = 0;
+        mapScreenRectToBackdrop(*backdrop, RECT {960, 270, 1440, 540}, sl, stY, sr, sb);
+        QVERIFY(std::abs(sl - 32.f) < 0.5f && std::abs(stY - 9.f) < 0.5f);
+        QVERIFY(std::abs(sr - 48.f) < 0.5f && std::abs(sb - 18.f) < 0.5f);
+
+        Look pureGlass = look;
+        pureGlass.boxOpacityPct = 0;
+        pureGlass.boxBlurPct = 60;
+        st.tabDropTarget = false;
+        st.backdrop = backdrop;
+        st.windowScreenRect = RECT {960, 270, 1440, 540};
+        QVERIFY(renderer.render(surface, pureGlass, 144, st, hits));
+        const auto* gpx = static_cast<const std::uint8_t*>(surface.bits);
+        QCOMPARE(gpx[(200 * surface.width + 200) * 4 + 3], std::uint8_t {255});
     }
 
     void managerUiJsonContract()
@@ -550,6 +600,10 @@ private slots:
             const auto& nodes = tabObj["body"].toArray();
             QVERIFY(std::ranges::any_of(nodes, [](const winshun::Json& n) { return n["fill"].toBool(); }));
         }
+
+        // Manager includes live opacity & frosted blur sliders in the Display & Backups tab.
+        QCOMPARE(win["values"]["box_opacity"].toInt(-1), 72);
+        QCOMPARE(win["values"]["box_blur"].toInt(-1), 60);
 
         // Form panels switch scrollable=true so tall forms never clip at minHeight.
         ui.panel = "add_smart";
@@ -641,6 +695,8 @@ private slots:
                 u"edge-capsule-top-150.png"_s,
                 u"tab-drop-target-150.png"_s,
                 u"tooltip-brand-dark-150.png"_s,
+                u"frosted-dark-blur-150.png"_s,
+                u"frosted-light-blur-150.png"_s,
             };
             for (const QString& name : expected) {
                 const QString full = previewDir + u'/' + name;
@@ -730,6 +786,7 @@ private slots:
         // 1. Direct2D software renderer throughput at 150% DPI with 24 items & cached IconBitmaps.
         BoxRenderer renderer;
         QVERIFY(renderer.init());
+        QVERIFY2(renderer.phosphorReady(), "PhosphorDeskBox.ttf subset font failed to load");
         Surface surface;
         QVERIFY(surface.ensure(540, 450)); // 360x300 at 150% DPI
 

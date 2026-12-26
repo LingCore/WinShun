@@ -916,13 +916,15 @@ winshun_test(tst_otp
 winshun_test(tst_deskbox
     SOURCES deskbox-plugin/Model.cpp deskbox-plugin/Matcher.cpp
             deskbox-plugin/Organizer.cpp deskbox-plugin/BoxRenderer.cpp
-            deskbox-plugin/ConflictCheck.cpp
+            deskbox-plugin/ConflictCheck.cpp deskbox-plugin/PhosphorIcons.cpp
+            deskbox-plugin/WallpaperBlur.cpp
             deskbox-plugin/PopupMenu.cpp deskbox-plugin/DesktopLayer.cpp
             deskbox-plugin/ShellBridge.cpp deskbox-plugin/ManagerUi.cpp
     INCLUDES deskbox-plugin plugins-sdk core
-    LIBRARIES wscore wsplugin Qt6::Gui d2d1 dwrite windowscodecs shcore shell32 shlwapi ole32 oleaut32 user32 gdi32 psapi
+    LIBRARIES wscore wsplugin Qt6::Gui d2d1 dwrite windowscodecs shcore shell32 shlwapi ole32 oleaut32 user32 gdi32 psapi winmm
     DEFINITIONS WINSHUN_DESKBOX_EXE="$<TARGET_FILE:WinShunDeskBox>"
                 WINSHUN_DESKBOX_MANIFEST="${PROJECT_SOURCE_DIR}/src/deskbox-plugin/package/plugin.json"
+                WINSHUN_DESKBOX_PHOSPHOR_FONT="${PROJECT_SOURCE_DIR}/src/deskbox-plugin/icons/PhosphorDeskBox.ttf"
     DEPENDS WinShunDeskBox)
 
 # winshun.topmost's windows (src/topmost-plugin/Pins) and the line round one

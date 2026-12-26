@@ -32,6 +32,8 @@ struct ManagerState {
     std::string renameBoxId;
     std::string renameTabId;
     std::string renameInitial;
+    int boxOpacityPct = 72;
+    int boxBlurPct = 60;
 };
 
 // Builds the Win顺 `ui_open` / `ui_update` JSON spec for the Manager window.

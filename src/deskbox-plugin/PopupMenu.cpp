@@ -1,6 +1,7 @@
 #include "PopupMenu.h"
 
 #include "DesktopLayer.h"
+#include "PhosphorIcons.h"
 
 #include <d2d1.h>
 #include <dwrite.h>
@@ -130,6 +131,13 @@ bool paintMenu(ID2D1Factory* d2d, IDWriteFactory* write, Surface& surface, const
     if (FAILED(rt->CreateSolidColorBrush(d2dColor(look.menuBackground | 0xFF000000u), &brush)))
         return false;
 
+    PhosphorFont phosphor;
+#ifdef WINSHUN_DESKBOX_PHOSPHOR_FONT
+    phosphor.init(write, winshun::fsPath(WINSHUN_DESKBOX_PHOSPHOR_FONT));
+#else
+    phosphor.init(write);
+#endif
+
     // Menu background surface (opaque solid matching Win顺 nativeLook).
     const D2D1_RECT_F card = D2D1::RectF(0.f, 0.f, static_cast<float>(m.width), static_cast<float>(m.height));
     rt->FillRoundedRectangle(D2D1::RoundedRect(card, radius, radius), brush.Get());
@@ -177,16 +185,12 @@ bool paintMenu(ID2D1Factory* d2d, IDWriteFactory* write, Surface& surface, const
             rt->FillRoundedRectangle(D2D1::RoundedRect(rowR, itemRadius, itemRadius), brush.Get());
         }
 
-        // Crisp D2D checkmark for checked entries.
+        // Official Phosphor Regular checkmark for checked entries.
         if (e.checked) {
-            brush->SetColor(d2dColor(e.enabled ? look.accent : look.faint));
             const float cx = rowR.left + checkCol * 0.52f;
             const float cy = (rowR.top + rowR.bottom) * 0.5f;
-            const float sw = std::max(1.5f, 1.6f * scale);
-            rt->DrawLine(D2D1::Point2F(cx - 4.2f * scale, cy + 0.2f * scale),
-                D2D1::Point2F(cx - 1.2f * scale, cy + 3.2f * scale), brush.Get(), sw);
-            rt->DrawLine(D2D1::Point2F(cx - 1.2f * scale, cy + 3.2f * scale),
-                D2D1::Point2F(cx + 4.4f * scale, cy - 3.2f * scale), brush.Get(), sw);
+            phosphor.draw(rt.Get(), brush.Get(), PhIcon::Check, cx, cy, 14.f * scale,
+                d2dColor(e.enabled ? look.accent : look.faint));
         }
 
         // Optional color swatch dot (e.g. per-box accent color picker).
@@ -210,15 +214,11 @@ bool paintMenu(ID2D1Factory* d2d, IDWriteFactory* write, Surface& surface, const
             rt->DrawTextW(e.text.c_str(), static_cast<UINT32>(e.text.size()), fmtText.Get(), tr, brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
         if (!e.children.empty()) {
-            // Crisp right-pointing submenu chevron.
-            brush->SetColor(d2dColor(e.enabled ? look.subtext : look.faint));
+            // Official Phosphor Regular caret-right chevron for cascading submenus.
             const float ax = rowR.right - 12.f * scale;
             const float ay = (rowR.top + rowR.bottom) * 0.5f;
-            const float dx = 2.6f * scale;
-            const float dy = 4.0f * scale;
-            const float sw = std::max(1.25f, 1.3f * scale);
-            rt->DrawLine(D2D1::Point2F(ax - dx, ay - dy), D2D1::Point2F(ax + dx, ay), brush.Get(), sw);
-            rt->DrawLine(D2D1::Point2F(ax + dx, ay), D2D1::Point2F(ax - dx, ay + dy), brush.Get(), sw);
+            phosphor.draw(rt.Get(), brush.Get(), PhIcon::CaretRight, ax, ay, 13.f * scale,
+                d2dColor(e.enabled ? look.subtext : look.faint));
         } else if (!e.shortcut.empty() && fmtShort) {
             brush->SetColor(d2dColor(look.faint));
             const D2D1_RECT_F sr = D2D1::RectF(rowR.right - 76.f * scale, rowR.top, rowR.right - 10.f * scale, rowR.bottom);

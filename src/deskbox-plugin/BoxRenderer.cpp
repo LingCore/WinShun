@@ -81,123 +81,6 @@ void drawLine(ID2D1RenderTarget* rt, ID2D1SolidColorBrush* brush, float x1, floa
     rt->DrawLine(D2D1::Point2F(x1, y1), D2D1::Point2F(x2, y2), brush, width);
 }
 
-// Simple crisp vector glyphs drawn with D2D geometry (independent of Windows icon fonts).
-void drawChevron(ID2D1RenderTarget* rt, ID2D1SolidColorBrush* brush, float cx, float cy, float size, bool down, float strokeW, D2D1_COLOR_F color)
-{
-    if (!brush) return;
-    brush->SetColor(color);
-    const float dx = size * 0.5f;
-    const float dy = size * 0.28f;
-    if (down) {
-        rt->DrawLine(D2D1::Point2F(cx - dx, cy - dy), D2D1::Point2F(cx, cy + dy), brush, strokeW);
-        rt->DrawLine(D2D1::Point2F(cx, cy + dy), D2D1::Point2F(cx + dx, cy - dy), brush, strokeW);
-    } else {
-        rt->DrawLine(D2D1::Point2F(cx - dx, cy + dy), D2D1::Point2F(cx, cy - dy), brush, strokeW);
-        rt->DrawLine(D2D1::Point2F(cx, cy - dy), D2D1::Point2F(cx + dx, cy + dy), brush, strokeW);
-    }
-}
-
-void drawBackArrow(ID2D1RenderTarget* rt, ID2D1SolidColorBrush* brush, float cx, float cy, float size, float strokeW, D2D1_COLOR_F color)
-{
-    if (!brush) return;
-    brush->SetColor(color);
-    const float r = size * 0.45f;
-    rt->DrawLine(D2D1::Point2F(cx + r, cy), D2D1::Point2F(cx - r, cy), brush, strokeW);
-    rt->DrawLine(D2D1::Point2F(cx - r, cy), D2D1::Point2F(cx - r * 0.1f, cy - r * 0.85f), brush, strokeW);
-    rt->DrawLine(D2D1::Point2F(cx - r, cy), D2D1::Point2F(cx - r * 0.1f, cy + r * 0.85f), brush, strokeW);
-}
-
-void drawEyeGlyph(ID2D1RenderTarget* rt, ID2D1SolidColorBrush* brush, float cx, float cy, float size, bool slashed, float strokeW, D2D1_COLOR_F color)
-{
-    if (!brush) return;
-    brush->SetColor(color);
-    const float rx = size * 0.56f;
-    const float ry = size * 0.34f;
-    rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), rx, ry), brush, strokeW);
-    rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), size * 0.16f, size * 0.16f), brush);
-    if (slashed) {
-        rt->DrawLine(D2D1::Point2F(cx - rx * 0.9f, cy + ry * 1.15f), D2D1::Point2F(cx + rx * 0.9f, cy - ry * 1.15f), brush, strokeW * 1.1f);
-    }
-}
-
-void drawViewGlyph(ID2D1RenderTarget* rt, ID2D1SolidColorBrush* brush, float cx, float cy, float size, bool listMode, float strokeW, D2D1_COLOR_F color)
-{
-    if (!brush) return;
-    brush->SetColor(color);
-    const float h = size * 0.46f;
-    if (listMode) {
-        for (int i = -1; i <= 1; ++i) {
-            const float y = cy + i * (size * 0.30f);
-            rt->DrawLine(D2D1::Point2F(cx - h, y), D2D1::Point2F(cx + h, y), brush, strokeW);
-        }
-    } else {
-        const float cell = size * 0.36f;
-        const float gap = size * 0.16f;
-        const float left = cx - cell - gap * 0.5f;
-        const float top = cy - cell - gap * 0.5f;
-        for (int r = 0; r < 2; ++r) {
-            for (int c = 0; c < 2; ++c) {
-                const float x = left + c * (cell + gap);
-                const float y = top + r * (cell + gap);
-                rt->DrawRectangle(D2D1::RectF(x, y, x + cell, y + cell), brush, strokeW);
-            }
-        }
-    }
-}
-
-void drawDotsGlyph(ID2D1RenderTarget* rt, ID2D1SolidColorBrush* brush, float cx, float cy, float size, D2D1_COLOR_F color)
-{
-    if (!brush) return;
-    brush->SetColor(color);
-    const float r = std::max(1.1f, size * 0.11f);
-    const float step = size * 0.36f;
-    for (int i = -1; i <= 1; ++i)
-        rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx + i * step, cy), r, r), brush);
-}
-
-void drawLockGlyph(ID2D1Factory* factory, ID2D1RenderTarget* rt, ID2D1SolidColorBrush* brush, float cx, float cy, float size, float strokeW, D2D1_COLOR_F color)
-{
-    if (!brush) return;
-    brush->SetColor(color);
-    const float bw = size * 0.76f;
-    const float bh = size * 0.54f;
-    const float bodyTop = cy;
-    const D2D1_RECT_F body = D2D1::RectF(cx - bw * 0.5f, bodyTop, cx + bw * 0.5f, bodyTop + bh);
-    rt->DrawRoundedRectangle(D2D1::RoundedRect(body, size * 0.14f, size * 0.14f), brush, strokeW);
-
-    // Clean U-shaped shackle sitting strictly above the lock body.
-    const float sr = bw * 0.28f;
-    const float archTopY = bodyTop - sr * 1.15f;
-    ComPtr<ID2D1PathGeometry> path;
-    ComPtr<ID2D1GeometrySink> sink;
-    if (factory && SUCCEEDED(factory->CreatePathGeometry(&path)) && SUCCEEDED(path->Open(&sink))) {
-        sink->BeginFigure(D2D1::Point2F(cx - sr, bodyTop), D2D1_FIGURE_BEGIN_HOLLOW);
-        sink->AddLine(D2D1::Point2F(cx - sr, archTopY + sr * 0.55f));
-        sink->AddArc(D2D1::ArcSegment(D2D1::Point2F(cx + sr, archTopY + sr * 0.55f),
-            D2D1::SizeF(sr, sr), 0.f, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
-        sink->AddLine(D2D1::Point2F(cx + sr, bodyTop));
-        sink->EndFigure(D2D1_FIGURE_END_OPEN);
-        sink->Close();
-        rt->DrawGeometry(path.Get(), brush, strokeW);
-    }
-
-    // Crisp keyhole dot + stem inside the lock body.
-    const float keyY = bodyTop + bh * 0.42f;
-    rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, keyY), size * 0.085f, size * 0.085f), brush);
-    rt->DrawLine(D2D1::Point2F(cx, keyY), D2D1::Point2F(cx, keyY + bh * 0.28f), brush, strokeW);
-}
-
-std::wstring extensionBadge(const FileEntry& e)
-{
-    if (e.isFolder)
-        return L"DIR";
-    if (e.ext.empty())
-        return L"FILE";
-    std::wstring up = e.ext.substr(0, 4);
-    ::CharUpperBuffW(up.data(), static_cast<DWORD>(up.size()));
-    return up;
-}
-
 std::uint32_t extensionColor(const FileEntry& e, const Look& look) noexcept
 {
     if (e.isFolder)
@@ -271,6 +154,8 @@ BoxRenderer::~BoxRenderer()
     for (auto& [k, fmt] : m_formats)
         fmt->Release();
     m_formats.clear();
+    m_tabWidths.clear();
+    m_phosphor.reset();
     safeRelease(m_write);
     safeRelease(m_d2d);
 }
@@ -281,6 +166,8 @@ void BoxRenderer::clearTargetResources()
         safeRelease(pair.first);
     m_bitmaps.clear();
     m_bitmapLru.clear();
+    safeRelease(m_backdropBitmap);
+    m_backdropId = 0;
     safeRelease(m_brush);
     safeRelease(m_target);
 }
@@ -296,6 +183,11 @@ bool BoxRenderer::init()
         return false;
     if (FAILED(::DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(&m_write))))
         return false;
+#ifdef WINSHUN_DESKBOX_PHOSPHOR_FONT
+    m_phosphor.init(m_write, winshun::fsPath(WINSHUN_DESKBOX_PHOSPHOR_FONT));
+#else
+    m_phosphor.init(m_write);
+#endif
     return makeTarget();
 }
 
@@ -349,6 +241,43 @@ ID2D1Bitmap* BoxRenderer::cachedBitmap(const IconBitmap& bmp)
     return d2dBmp;
 }
 
+ID2D1Bitmap* BoxRenderer::cachedBackdropBitmap(const BlurredBackdrop& backdrop)
+{
+    if (!m_target || !backdrop.valid())
+        return nullptr;
+    if (m_backdropBitmap && m_backdropId == backdrop.id)
+        return m_backdropBitmap;
+    safeRelease(m_backdropBitmap);
+    m_backdropId = 0;
+    const D2D1_BITMAP_PROPERTIES bp = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+    if (FAILED(m_target->CreateBitmap(D2D1::SizeU(backdrop.width, backdrop.height),
+            backdrop.pixels.data(), backdrop.width * 4, &bp, &m_backdropBitmap)) || !m_backdropBitmap) {
+        return nullptr;
+    }
+    m_backdropId = backdrop.id;
+    return m_backdropBitmap;
+}
+
+float BoxRenderer::measureTabWidth(const std::wstring& title, bool active, const Look& look, float scale, IDWriteTextFormat* fmt)
+{
+    const auto key = std::make_tuple(title, active, static_cast<int>(std::lround(scale * 100.f)), look.fontFamily);
+    if (auto it = m_tabWidths.find(key); it != m_tabWidths.end())
+        return it->second;
+    float w = static_cast<float>(title.size()) * 9.5f * scale;
+    if (fmt && m_write) {
+        ComPtr<IDWriteTextLayout> lay;
+        if (SUCCEEDED(m_write->CreateTextLayout(title.c_str(), static_cast<UINT32>(title.size()), fmt, 400.f * scale, 48.f * scale, &lay))) {
+            DWRITE_TEXT_METRICS tm {};
+            if (SUCCEEDED(lay->GetMetrics(&tm)))
+                w = std::ceil(tm.widthIncludingTrailingWhitespace);
+        }
+    }
+    if (m_tabWidths.size() > 128)
+        m_tabWidths.clear();
+    m_tabWidths.emplace(key, w);
+    return w;
+}
+
 IDWriteTextFormat* BoxRenderer::textFormat(const std::wstring& family, DWRITE_FONT_WEIGHT weight, float px, Lang lang,
     DWRITE_TEXT_ALIGNMENT align, DWRITE_WORD_WRAPPING wrap)
 {
@@ -379,50 +308,13 @@ void BoxRenderer::drawFallbackIcon(ID2D1RenderTarget* rt, const D2D1_RECT_F& ico
 {
     const float w = iconRect.right - iconRect.left;
     const float h = iconRect.bottom - iconRect.top;
-    const float rad = look.rounded ? std::max(3.f * scale, w * 0.16f) : 0.f;
+    const float cx = (iconRect.left + iconRect.right) * 0.5f;
+    const float cy = (iconRect.top + iconRect.bottom) * 0.5f;
     const std::uint32_t col = extensionColor(entry, look);
-
-    if (entry.isFolder) {
-        // Crisp folder silhouette.
-        const D2D1_RECT_F tabR = D2D1::RectF(iconRect.left + w * 0.06f, iconRect.top + h * 0.14f,
-            iconRect.left + w * 0.48f, iconRect.top + h * 0.36f);
-        fillRound(rt, m_brush, tabR, rad * 0.6f, toD2D(col, 0.85f));
-        const D2D1_RECT_F bodyR = D2D1::RectF(iconRect.left + w * 0.06f, iconRect.top + h * 0.24f,
-            iconRect.right - w * 0.06f, iconRect.bottom - h * 0.10f);
-        fillRound(rt, m_brush, bodyR, rad, toD2D(col, 0.96f));
-        return;
-    }
-
-    // Document card: clean color accent bar for small list icons, crisp extension badge for grid tiles.
-    const D2D1_RECT_F pageR = D2D1::RectF(iconRect.left + w * 0.14f, iconRect.top + h * 0.06f,
-        iconRect.right - w * 0.14f, iconRect.bottom - h * 0.06f);
-    fillRound(rt, m_brush, pageR, rad * 0.7f, toD2D(look.dark ? 0xFF34343C : 0xFFFFFFFF, 0.96f));
-    strokeRound(rt, m_brush, pageR, rad * 0.7f, std::max(1.f, scale), toD2D(look.edge));
-
-    if (h < 28.f * scale) {
-        // Small list icon: crisp top color stripe + subtle text lines (no clipped micro-text).
-        const D2D1_RECT_F stripeR = D2D1::RectF(pageR.left + 2.f * scale, pageR.top + 2.f * scale,
-            pageR.right - 2.f * scale, pageR.top + std::max(4.f * scale, h * 0.26f));
-        fillRound(rt, m_brush, stripeR, std::max(1.f, rad * 0.3f), toD2D(col));
-        const float lineX1 = pageR.left + 3.f * scale;
-        const float lineX2 = pageR.right - 3.f * scale;
-        const float lineY1 = stripeR.bottom + 3.f * scale;
-        const float lineY2 = lineY1 + 3.f * scale;
-        drawLine(rt, m_brush, lineX1, lineY1, lineX2, lineY1, std::max(1.f, scale), toD2D(look.faint, 0.55f));
-        if (lineY2 < pageR.bottom - 2.f * scale)
-            drawLine(rt, m_brush, lineX1, lineY2, lineX1 + (lineX2 - lineX1) * 0.68f, lineY2, std::max(1.f, scale), toD2D(look.faint, 0.45f));
-        return;
-    }
-
-    const D2D1_RECT_F badgeR = D2D1::RectF(pageR.left + 2.f * scale, pageR.bottom - h * 0.36f,
-        pageR.right - 2.f * scale, pageR.bottom - 3.f * scale);
-    fillRound(rt, m_brush, badgeR, rad * 0.45f, toD2D(col));
-
-    const std::wstring badge = extensionBadge(entry);
-    if (auto* fmt = textFormat(look.fontFamily, DWRITE_FONT_WEIGHT_SEMI_BOLD, std::max(7.5f, h * 0.21f), look.lang, DWRITE_TEXT_ALIGNMENT_CENTER)) {
-        if (auto* brush = solidBrush(D2D1::ColorF(1.f, 1.f, 1.f, 1.f)))
-            rt->DrawTextW(badge.c_str(), static_cast<UINT32>(badge.size()), fmt, badgeR, brush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
-    }
+    const float em = std::min(w, h);
+    // Official Phosphor Regular Folder/File glyphs (zero text badges or hand-drawn shapes).
+    m_phosphor.draw(rt, m_brush, entry.isFolder ? PhIcon::Folder : PhIcon::File, cx, cy, em, toD2D(col, 0.92f));
+    (void)scale;
 }
 
 bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderState& state, std::vector<HitZone>& hits)
@@ -450,12 +342,49 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
     m_target->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
 
     // Outer card surface: solid in Privacy mode (zero bleed-through), nearly solid
-    // in Peek mode for crisp legibility over active windows, and user opacity on desktop.
+    // in Peek mode for crisp legibility over active windows, and frosted wallpaper
+    // blur + user tint opacity (0..100%) on the desktop layer.
     const bool privacyActive = state.globalPrivacy || state.box.privacy;
-    const float userAlpha = static_cast<float>(std::clamp(look.boxOpacityPct, 40, 100)) / 100.f;
+    const float userAlpha = static_cast<float>(std::clamp(look.boxOpacityPct, 0, 100)) / 100.f;
     const float bgAlpha = privacyActive ? 1.0f : (state.peekActive ? 0.985f : userAlpha);
     const D2D1_RECT_F cardR = D2D1::RectF(0.f, 0.f, W, H);
-    fillRound(m_target, m_brush, cardR, radius, toD2D(look.background, bgAlpha));
+
+    auto drawFrostedBackdrop = [&](const D2D1_RECT_F& targetRect, float targetRadius) {
+        if (privacyActive || state.peekActive || look.boxBlurPct <= 0 || !state.backdrop || !state.backdrop->valid())
+            return false;
+        ID2D1Bitmap* bgBmp = cachedBackdropBitmap(*state.backdrop);
+        if (!bgBmp)
+            return false;
+        float srcL = 0.f, srcT = 0.f, srcR = 1.f, srcB = 1.f;
+        mapScreenRectToBackdrop(*state.backdrop, state.windowScreenRect, srcL, srcT, srcR, srcB);
+        const float srcW = std::max(1.f, srcR - srcL);
+        const float srcH = std::max(1.f, srcB - srcT);
+        const float dstW = std::max(1.f, targetRect.right - targetRect.left);
+        const float dstH = std::max(1.f, targetRect.bottom - targetRect.top);
+
+        ComPtr<ID2D1BitmapBrush> bmpBrush;
+        const D2D1_BITMAP_BRUSH_PROPERTIES bbp = D2D1::BitmapBrushProperties(
+            D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+        if (FAILED(m_target->CreateBitmapBrush(bgBmp, &bbp, nullptr, &bmpBrush)) || !bmpBrush)
+            return false;
+        const D2D1::Matrix3x2F xform = D2D1::Matrix3x2F::Translation(-srcL, -srcT)
+            * D2D1::Matrix3x2F::Scale(dstW / srcW, dstH / srcH)
+            * D2D1::Matrix3x2F::Translation(targetRect.left, targetRect.top);
+        bmpBrush->SetTransform(xform);
+        m_target->FillRoundedRectangle(D2D1::RoundedRect(targetRect, targetRadius, targetRadius), bmpBrush.Get());
+        return true;
+    };
+
+    const bool hasFrostedBlur = !state.capsuleMode && drawFrostedBackdrop(cardR, radius);
+    if (bgAlpha > 0.001f || !hasFrostedBlur)
+        fillRound(m_target, m_brush, cardR, radius, toD2D(look.background, bgAlpha));
+    if (hasFrostedBlur) {
+        // Subtle frosted glass top specular sheen matching Fluent/Acrylic depth.
+        strokeRound(m_target, m_brush,
+            D2D1::RectF(borderW, borderW, W - borderW, H - borderW),
+            std::max(0.f, radius - borderW), borderW,
+            D2D1::ColorF(1.f, 1.f, 1.f, look.dark ? 0.08f : 0.28f));
+    }
 
     // Optional subtle top accent wash if custom box accent or Peek active.
     const std::uint32_t customAccent = argbOf(state.box.accentHex);
@@ -466,7 +395,8 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
         const bool horizontal = W >= H;
         const float capRad = look.rounded ? std::min(W, H) * 0.42f : 0.f;
         const D2D1_RECT_F capR = D2D1::RectF(0.f, 0.f, W, H);
-        fillRound(m_target, m_brush, capR, capRad, toD2D(look.background, 0.90f));
+        const bool capBlur = drawFrostedBackdrop(capR, capRad);
+        fillRound(m_target, m_brush, capR, capRad, toD2D(look.background, capBlur ? std::max(0.45f, userAlpha) : 0.90f));
         strokeRound(m_target, m_brush, capR, capRad, borderW, toD2D(activeAccent, 0.72f));
 
         // Accent handle bar inside capsule.
@@ -483,7 +413,7 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
                         D2D1::RectF(10.f * scale, 2.f * scale, W - 10.f * scale, H - 6.5f * scale), tb, D2D1_DRAW_TEXT_OPTIONS_CLIP);
             }
         } else {
-            // Vertical capsule tucked on left/right screen edge: accent bar + crisp vertical dot handle.
+            // Vertical capsule tucked on left/right screen edge: accent bar + Phosphor grip icon.
             const bool onRight = state.box.dockEdge != "left";
             const float barW = 3.5f * scale;
             const float barH = std::min(44.f * scale, H * 0.38f);
@@ -491,11 +421,7 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
             const float barY = (H - barH) * 0.5f;
             fillRound(m_target, m_brush, D2D1::RectF(barX, barY, barX + barW, barY + barH), barW * 0.5f, toD2D(activeAccent, 0.95f));
             const float cx = onRight ? (W * 0.62f) : (W * 0.38f);
-            const float r = std::max(1.3f, 1.4f * scale);
-            if (auto* db = solidBrush(toD2D(look.subtext, 0.85f))) {
-                for (int i = -1; i <= 1; ++i)
-                    m_target->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, H * 0.5f + i * 7.f * scale), r, r), db);
-            }
+            m_phosphor.draw(m_target, m_brush, PhIcon::DotsSixVertical, cx, H * 0.5f, 16.f * scale, toD2D(look.subtext, 0.88f));
         }
 
         const HRESULT endHr = m_target->EndDraw();
@@ -512,7 +438,8 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
         const float clipBottom = std::min(H - borderW, headerH);
         m_target->PushAxisAlignedClip(D2D1::RectF(0.f, 0.f, W, clipBottom), D2D1_ANTIALIAS_MODE_ALIASED);
         const std::uint32_t hdrColor = customAccent != 0 ? blendOver(withAlpha(customAccent, 36), look.headerBg) : look.headerBg;
-        fillRound(m_target, m_brush, cardR, radius, toD2D(hdrColor, std::min(1.f, bgAlpha + 0.05f)));
+        const float hdrAlpha = bgAlpha > 0.001f ? std::min(1.f, bgAlpha + 0.06f) : (hasFrostedBlur ? 0.14f : 0.22f);
+        fillRound(m_target, m_brush, cardR, radius, toD2D(hdrColor, hdrAlpha));
         m_target->PopAxisAlignedClip();
     }
 
@@ -546,13 +473,18 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
     const D2D1_RECT_F viewBtn = showViewBtn ? placeBtn(HitKind::ViewButton) : D2D1_RECT_F {};
     const D2D1_RECT_F privBtn = placeBtn(HitKind::PrivacyButton);
 
-    const float glyphSize = (narrowHeader ? 10.f : 11.f) * scale;
-    const float glyphStroke = std::max(1.25f, 1.35f * scale);
-    drawDotsGlyph(m_target, m_brush, (menuBtn.left + menuBtn.right) * 0.5f, (menuBtn.top + menuBtn.bottom) * 0.5f, glyphSize, toD2D(look.subtext));
-    drawChevron(m_target, m_brush, (colBtn.left + colBtn.right) * 0.5f, (colBtn.top + colBtn.bottom) * 0.5f, glyphSize, state.box.collapsed, glyphStroke, toD2D(look.subtext));
-    if (showViewBtn)
-        drawViewGlyph(m_target, m_brush, (viewBtn.left + viewBtn.right) * 0.5f, (viewBtn.top + viewBtn.bottom) * 0.5f, glyphSize, !isListView, glyphStroke, toD2D(look.subtext));
-    drawEyeGlyph(m_target, m_brush, (privBtn.left + privBtn.right) * 0.5f, (privBtn.top + privBtn.bottom) * 0.5f, glyphSize, isPrivacyNow, glyphStroke,
+    // Official Phosphor 2.1.2 Regular icons (16dp container, 14dp on narrow boxes).
+    const float glyphEm = (narrowHeader ? 14.f : 16.f) * scale;
+    m_phosphor.draw(m_target, m_brush, PhIcon::DotsThree,
+        (menuBtn.left + menuBtn.right) * 0.5f, (menuBtn.top + menuBtn.bottom) * 0.5f, glyphEm, toD2D(look.subtext));
+    m_phosphor.draw(m_target, m_brush, state.box.collapsed ? PhIcon::CaretDown : PhIcon::CaretUp,
+        (colBtn.left + colBtn.right) * 0.5f, (colBtn.top + colBtn.bottom) * 0.5f, glyphEm, toD2D(look.subtext));
+    if (showViewBtn) {
+        m_phosphor.draw(m_target, m_brush, !isListView ? PhIcon::List : PhIcon::SquaresFour,
+            (viewBtn.left + viewBtn.right) * 0.5f, (viewBtn.top + viewBtn.bottom) * 0.5f, glyphEm, toD2D(look.subtext));
+    }
+    m_phosphor.draw(m_target, m_brush, isPrivacyNow ? PhIcon::EyeSlash : PhIcon::Eye,
+        (privBtn.left + privBtn.right) * 0.5f, (privBtn.top + privBtn.bottom) * 0.5f, glyphEm,
         toD2D(isPrivacyNow ? activeAccent : look.subtext));
 
     // Left side of header: optional subfolder back button + tab strip / title.
@@ -562,7 +494,8 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
         hits.push_back(HitZone {HitKind::BackButton, makeRect(backR.left, backR.top, backR.right, backR.bottom), -1});
         if (state.hoverButton == HitKind::BackButton)
             fillRound(m_target, m_brush, backR, look.smallRadius * scale, toD2D(look.hover));
-        drawBackArrow(m_target, m_brush, (backR.left + backR.right) * 0.5f, (backR.top + backR.bottom) * 0.5f, glyphSize, glyphStroke, toD2D(look.text));
+        m_phosphor.draw(m_target, m_brush, PhIcon::ArrowLeft,
+            (backR.left + backR.right) * 0.5f, (backR.top + backR.bottom) * 0.5f, glyphEm, toD2D(look.text));
         leftEdge += btnSize + 4.f * scale;
     }
 
@@ -589,15 +522,7 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
             const bool isActive = static_cast<int>(i) == state.box.activeTab;
             const std::wstring tTitle = winshun::wide(state.box.tabs[i].title);
             IDWriteTextFormat* fmt = isActive ? fmtActive : fmtNormal;
-            float measuredW = static_cast<float>(tTitle.size()) * 9.5f * scale;
-            if (fmt && m_write) {
-                ComPtr<IDWriteTextLayout> lay;
-                if (SUCCEEDED(m_write->CreateTextLayout(tTitle.c_str(), static_cast<UINT32>(tTitle.size()), fmt, 400.f * scale, btnSize, &lay))) {
-                    DWRITE_TEXT_METRICS tm {};
-                    if (SUCCEEDED(lay->GetMetrics(&tm)))
-                        measuredW = std::ceil(tm.widthIncludingTrailingWhitespace);
-                }
-            }
+            const float measuredW = measureTabWidth(tTitle, isActive, look, scale, fmt);
             const float tabW = std::min(maxTabW, std::max(44.f * scale, measuredW + 16.f * scale));
             if (tx + 30.f * scale > leftEdge + tabAvailW)
                 break;
@@ -637,26 +562,27 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
         const float bodyRight = W - bodyPad;
         const float bodyBottom = H - bodyPad;
 
-        // Inline Pinyin filter bar when user typed a filter query.
+        // Inline Pinyin filter bar when user typed a filter query (Phosphor search + X clear icons).
         if (!state.filterQuery.empty() && !isPrivacyNow) {
             const float barH = 26.f * scale;
             const D2D1_RECT_F barR = D2D1::RectF(bodyLeft, bodyTop, bodyRight, bodyTop + barH);
             fillRound(m_target, m_brush, barR, look.controlRadius * scale, toD2D(look.layer, 0.92f));
             strokeRound(m_target, m_brush, barR, look.controlRadius * scale, borderW, toD2D(activeAccent, 0.85f));
-            const std::wstring filterLabel = std::wstring(trW(look.lang, L"\u7b5b\u9009: ", L"Filter: ")) + state.filterQuery;
             const float clearW = 22.f * scale;
             const D2D1_RECT_F clearR = D2D1::RectF(barR.right - clearW - 2.f * scale, barR.top + 2.f * scale, barR.right - 2.f * scale, barR.bottom - 2.f * scale);
             hits.push_back(HitZone {HitKind::FilterClear, makeRect(clearR.left, clearR.top, clearR.right, clearR.bottom), -1});
+            if (state.hoverButton == HitKind::FilterClear)
+                fillRound(m_target, m_brush, clearR, look.smallRadius * scale, toD2D(look.hover));
+            m_phosphor.draw(m_target, m_brush, PhIcon::MagnifyingGlass,
+                barR.left + 13.f * scale, (barR.top + barR.bottom) * 0.5f, 14.f * scale, toD2D(look.subtext));
             if (auto* fmt = textFormat(look.fontFamily, DWRITE_FONT_WEIGHT_NORMAL, 11.5f * scale, look.lang)) {
                 if (auto* textBrush = solidBrush(toD2D(look.text))) {
-                    const D2D1_RECT_F txtR = D2D1::RectF(barR.left + 8.f * scale, barR.top, clearR.left - 4.f * scale, barR.bottom);
-                    m_target->DrawTextW(filterLabel.c_str(), static_cast<UINT32>(filterLabel.size()), fmt, txtR, textBrush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                    const D2D1_RECT_F txtR = D2D1::RectF(barR.left + 24.f * scale, barR.top, clearR.left - 4.f * scale, barR.bottom);
+                    m_target->DrawTextW(state.filterQuery.c_str(), static_cast<UINT32>(state.filterQuery.size()), fmt, txtR, textBrush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
                 }
             }
-            if (auto* fmt = textFormat(look.fontFamily, DWRITE_FONT_WEIGHT_SEMI_BOLD, 12.f * scale, look.lang, DWRITE_TEXT_ALIGNMENT_CENTER)) {
-                if (auto* subBrush = solidBrush(toD2D(look.subtext)))
-                    m_target->DrawTextW(L"\u00d7", 1, fmt, clearR, subBrush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
-            }
+            m_phosphor.draw(m_target, m_brush, PhIcon::X,
+                (clearR.left + clearR.right) * 0.5f, (clearR.top + clearR.bottom) * 0.5f, 14.f * scale, toD2D(look.subtext));
             bodyTop += barH + 6.f * scale;
         }
 
@@ -664,10 +590,10 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
         m_target->PushAxisAlignedClip(contentClip, D2D1_ANTIALIAS_MODE_ALIASED);
 
         if (isPrivacyNow) {
-            // Privacy Shield overlay: masks all filenames & thumbnails cleanly.
+            // Privacy Shield overlay: official Phosphor lock-simple icon.
             const float cx = (contentClip.left + contentClip.right) * 0.5f;
             const float cy = (contentClip.top + contentClip.bottom) * 0.5f - 8.f * scale;
-            drawLockGlyph(m_d2d, m_target, m_brush, cx, cy - 12.f * scale, 24.f * scale, 1.8f * scale, toD2D(activeAccent, 0.9f));
+            m_phosphor.draw(m_target, m_brush, PhIcon::LockSimple, cx, cy - 10.f * scale, 28.f * scale, toD2D(activeAccent, 0.92f));
             const std::wstring msg = trW(look.lang, L"\u9690\u79c1\u906e\u853d\u5df2\u5f00\u542f", L"Privacy Shield Active");
             const std::wstring sub = trW(look.lang, L"\u70b9\u51fb\u53f3\u4e0a\u89d2\u56fe\u6807\u6216\u6309\u5feb\u6377\u952e\u6062\u590d", L"Click eye icon or press hotkey to reveal");
             if (auto* fmt = textFormat(look.fontFamily, DWRITE_FONT_WEIGHT_SEMI_BOLD, 12.5f * scale, look.lang, DWRITE_TEXT_ALIGNMENT_CENTER)) {
@@ -709,7 +635,7 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
         } else if (isListView) {
             // Compact list view: icon + display name + right-aligned date/size.
             const float rowH = static_cast<float>(pxOf(30.f, scale));
-            const float rowGap = 2.f * scale;
+            const float rowGap = static_cast<float>(pxOf(2.f, scale));
             const float totalH = static_cast<float>(state.visibleItems.size()) * (rowH + rowGap);
             const float viewH = contentClip.bottom - contentClip.top;
             state.maxScrollY = std::max(0, static_cast<int>(std::ceil(totalH - viewH)));
@@ -774,8 +700,8 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
             const float availW = contentClip.right - contentClip.left - 4.f * scale;
             const float minTileW = 72.f * scale;
             const int cols = std::max(2, static_cast<int>(std::floor(availW / minTileW)));
-            const float gapX = 4.f * scale;
-            const float gapY = 6.f * scale;
+            const float gapX = static_cast<float>(pxOf(4.f, scale));
+            const float gapY = static_cast<float>(pxOf(6.f, scale));
             const float tileW = std::floor((availW - gapX * static_cast<float>(cols - 1)) / static_cast<float>(cols));
             const float tileH = static_cast<float>(pxOf(76.f, scale));
             const int rows = static_cast<int>((state.visibleItems.size() + static_cast<std::size_t>(cols) - 1) / static_cast<std::size_t>(cols));
@@ -812,7 +738,7 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
                     fillRound(m_target, m_brush, tileR, look.controlRadius * scale, toD2D(look.hover));
 
                 const float ix = std::floor(tileR.left + (tileW - iconSz) * 0.5f);
-                const float iy = std::floor(tileR.top + 6.f * scale);
+                const float iy = tileR.top + static_cast<float>(pxOf(6.f, scale));
                 const D2D1_RECT_F iconR = D2D1::RectF(ix, iy, ix + iconSz, iy + iconSz);
                 std::shared_ptr<const IconBitmap> bmp = state.iconProvider ? state.iconProvider(entry, iconPx) : nullptr;
                 if (bmp && bmp->valid()) {
@@ -834,17 +760,31 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
             }
         }
 
-        // Subtle scrollbar thumb when scrollable.
+        // Interactive scrollbar thumb + track when scrollable.
+        state.scrollbarTrackTop = 0.f;
+        state.scrollbarTrackH = 0.f;
+        state.scrollbarThumbH = 0.f;
         if (state.maxScrollY > 0 && !isPrivacyNow) {
             const float viewH = contentClip.bottom - contentClip.top;
-            const float trackH = viewH - 4.f * scale;
+            const float trackTop = contentClip.top + 2.f * scale;
+            const float trackH = std::max(1.f, viewH - 4.f * scale);
             const float totalH = viewH + static_cast<float>(state.maxScrollY);
-            const float thumbH = std::max(22.f * scale, trackH * (viewH / totalH));
+            const float thumbH = std::max(24.f * scale, trackH * (viewH / totalH));
             const float ratio = static_cast<float>(std::clamp(state.scrollY, 0, state.maxScrollY)) / static_cast<float>(state.maxScrollY);
-            const float thumbY = contentClip.top + 2.f * scale + (trackH - thumbH) * ratio;
-            const float thumbW = 3.f * scale;
-            fillRound(m_target, m_brush, D2D1::RectF(W - 5.f * scale, thumbY, W - 5.f * scale + thumbW, thumbY + thumbH),
-                thumbW * 0.5f, toD2D(look.faint, 0.55f));
+            const float thumbY = trackTop + (trackH - thumbH) * ratio;
+            const bool thumbHot = state.hoverButton == HitKind::ScrollbarThumb || state.hoverButton == HitKind::ScrollbarTrack;
+            const float thumbW = (thumbHot ? 5.f : 3.5f) * scale;
+            const float resizeClearance = 7.f * scale;
+            const float thumbX = W - resizeClearance - thumbW;
+            fillRound(m_target, m_brush, D2D1::RectF(thumbX, thumbY, thumbX + thumbW, thumbY + thumbH),
+                thumbW * 0.5f, toD2D(thumbHot ? look.subtext : look.faint, thumbHot ? 0.85f : 0.60f));
+            state.scrollbarTrackTop = trackTop;
+            state.scrollbarTrackH = trackH;
+            state.scrollbarThumbH = thumbH;
+            const float hitRight = W - resizeClearance + 1.f * scale;
+            const float hitLeft = hitRight - 10.f * scale;
+            hits.push_back(HitZone {HitKind::ScrollbarThumb, makeRect(hitLeft, thumbY - 2.f * scale, hitRight, thumbY + thumbH + 2.f * scale), -1});
+            hits.push_back(HitZone {HitKind::ScrollbarTrack, makeRect(hitLeft, trackTop, hitRight, trackTop + trackH), -1});
         }
 
         m_target->PopAxisAlignedClip();

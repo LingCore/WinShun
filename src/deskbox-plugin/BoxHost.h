@@ -9,6 +9,7 @@
 #include "Model.h"
 #include "PopupMenu.h"
 #include "ShellBridge.h"
+#include "WallpaperBlur.h"
 
 #include <windows.h>
 
@@ -30,7 +31,8 @@ struct HostSettings {
     bool showExtensions = false;
     bool defaultListView = false;
     bool doubleClickHide = true;
-    int boxOpacityPct = 88;
+    int boxOpacityPct = 72;
+    int boxBlurPct = 60;
 };
 
 struct HostCallbacks {
@@ -49,6 +51,7 @@ struct HostCallbacks {
     std::function<void(const std::string& boxId, const std::string& tabId, const std::string& currentTitle)> onRequestRenameTab;
     std::function<bool()> hasUndoHistory;
     std::function<void(const std::string& boxId, const std::string& tabId)> onRequestSmartRefresh;
+    std::function<void(int opacityPct, int blurPct)> onPersistAppearance;
     std::function<void(const std::string& text)> onNotify;
     std::function<void(const std::string& level, const std::string& text)> onLog;
 };
@@ -67,6 +70,9 @@ public:
     void applyLayout(const LayoutState& layout);
     void applyLook(const Look& look);
     void applySettings(const HostSettings& settings);
+    // Ultra-lightweight live update for opacity & frosted blur sliders: repaints
+    // visible boxes immediately without rescanning folders or touching watchers.
+    void applyAppearanceValues(int opacityPct, int blurPct, bool schedulePersist = false);
     void setSmartItems(const std::string& tabId, std::vector<FileEntry> items, std::wstring notice = {});
     void setNoteContent(const std::string& tabId, std::wstring text);
 
@@ -93,6 +99,8 @@ private:
     void applyZOrderAll(bool activateFirst, const std::string& focusBoxId = {});
     void saveAndNotifyLayout(bool immediate = false);
     void flushPendingLayoutSave();
+    void flushPendingAppearanceSave();
+    void syncAnimationTimerResolution();
     void syncLayoutFromWindowsLocked();
     void updateDesktopHook();
     void handleDesktopBlankDoubleClick();
@@ -129,8 +137,11 @@ private:
     std::string m_pendingFocusBox;
     bool m_dirtyLayout = false;
     bool m_dirtyLook = false;
+    bool m_dirtyPaintOnly = false;
     bool m_dirtyRefresh = false;
     bool m_pendingLayoutSave = false;
+    bool m_pendingAppearanceSave = false;
+    bool m_highResTimerActive = false;
 
     std::atomic<bool> m_peekActive {false};
     std::atomic<bool> m_stopRequested {false};
@@ -146,6 +157,7 @@ private:
     std::unique_ptr<IconCache> m_iconCache;
     std::map<std::string, std::unique_ptr<BoxWindow>> m_windows;
     std::unique_ptr<MultiFolderWatcher> m_folderWatcher;
+    WallpaperBlurCache m_wallpaperBlur;
     HoverTooltip m_tooltip;
     std::thread m_thread;
 };

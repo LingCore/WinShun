@@ -19,8 +19,10 @@ add_executable(WinShunDeskBox
     Matcher.cpp Matcher.h
     Model.cpp Model.h
     Organizer.cpp Organizer.h
+    PhosphorIcons.cpp PhosphorIcons.h
     PopupMenu.cpp PopupMenu.h
     ShellBridge.cpp ShellBridge.h
+    WallpaperBlur.cpp WallpaperBlur.h
     WinShunDeskBox.manifest
     ${PROJECT_SOURCE_DIR}/src/core/Pinyin.cpp ${PROJECT_SOURCE_DIR}/src/core/Pinyin.h
     ${PROJECT_SOURCE_DIR}/src/core/PinyinTable.cpp
@@ -30,6 +32,6 @@ target_include_directories(WinShunDeskBox PRIVATE
     ${PROJECT_SOURCE_DIR}/src/plugins-common
     ${PROJECT_SOURCE_DIR}/src/core)
 target_link_libraries(WinShunDeskBox PRIVATE
-    winshun_options d2d1 dwrite windowscodecs shcore shell32 shlwapi ole32 oleaut32 user32 gdi32 psapi)
-winshun_standalone(WinShunDeskBox "Win顺 桌面盒子")
+    winshun_options d2d1 dwrite windowscodecs shcore shell32 shlwapi ole32 oleaut32 user32 gdi32 psapi winmm)
+winshun_standalone(WinShunDeskBox "Win顺 桌面盒子" DATA PHOSPHOR_DESKBOX RCDATA ../src/deskbox-plugin/icons/PhosphorDeskBox.ttf)
 winshun_library_plugin(winshun.deskbox PROGRAMS WinShunDeskBox)

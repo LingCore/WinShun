@@ -3,6 +3,7 @@
 #include "IdleTrim.h"
 #include "PopupMenu.h"
 
+#include <mmsystem.h>
 #include <windowsx.h>
 #include <wrl/client.h>
 
@@ -32,6 +33,7 @@ constexpr UINT_PTR kTimerTooltip = 4;
 constexpr UINT_PTR kTimerHostIconFlush = 1;
 constexpr UINT_PTR kTimerHostIdleTrim = 2;
 constexpr UINT_PTR kTimerHostSaveLayout = 3;
+constexpr UINT_PTR kTimerHostSaveAppearance = 4;
 
 enum class DragMode {
     None,
@@ -41,6 +43,7 @@ enum class DragMode {
     ResizeBottom,
     ResizeBottomLeft,
     ResizeBottomRight,
+    ScrollbarThumb,
     ItemPress,
     TabPress,
     TabDrag,
@@ -187,7 +190,11 @@ struct BoxHost::BoxWindow {
 
     BYTE fadeAlpha = 255;
     ULONGLONG fadeStartTick = 0;
-    int scrollTargetY = 0;
+    double scrollPosY = 0.0;
+    double scrollTargetY = 0.0;
+    LARGE_INTEGER scrollLastQpc {};
+    int scrollDragStartY = 0;
+    int scrollDragStartScroll = 0;
     bool scrollAnimating = false;
     bool hasPainted = false;
     int dragHoverTab = -1;
@@ -197,7 +204,9 @@ struct BoxHost::BoxWindow {
     void resetScroll()
     {
         state.scrollY = 0;
-        scrollTargetY = 0;
+        scrollPosY = 0.0;
+        scrollTargetY = 0.0;
+        scrollLastQpc.QuadPart = 0;
         scrollAnimating = false;
         if (hwnd)
             ::KillTimer(hwnd, kTimerScroll);
@@ -265,10 +274,34 @@ void BoxHost::applySettings(const HostSettings& settings)
     {
         const std::lock_guard lock(m_mutex);
         m_settings = settings;
-        m_look.boxOpacityPct = std::clamp(settings.boxOpacityPct, 40, 100);
+        m_look.boxOpacityPct = std::clamp(settings.boxOpacityPct, 0, 100);
+        m_look.boxBlurPct = std::clamp(settings.boxBlurPct, 0, 100);
         m_dirtyLook = true;
     }
     if (m_hostHwnd)
+        ::PostMessageW(m_hostHwnd, kMsgWake, 0, 0);
+}
+
+void BoxHost::applyAppearanceValues(int opacityPct, int blurPct, bool schedulePersist)
+{
+    const int op = std::clamp(opacityPct, 0, 100);
+    const int bl = std::clamp(blurPct, 0, 100);
+    bool changed = false;
+    {
+        const std::lock_guard lock(m_mutex);
+        if (m_look.boxOpacityPct != op || m_look.boxBlurPct != bl
+            || m_settings.boxOpacityPct != op || m_settings.boxBlurPct != bl) {
+            m_look.boxOpacityPct = op;
+            m_look.boxBlurPct = bl;
+            m_settings.boxOpacityPct = op;
+            m_settings.boxBlurPct = bl;
+            m_dirtyPaintOnly = true;
+            changed = true;
+        }
+        if (schedulePersist)
+            m_pendingAppearanceSave = true;
+    }
+    if ((changed || schedulePersist) && m_hostHwnd)
         ::PostMessageW(m_hostHwnd, kMsgWake, 0, 0);
 }
 
@@ -414,8 +447,14 @@ void BoxHost::uiThreadMain()
             ::DispatchMessageW(&msg);
         }
 
-        // Flush any debounced layout save before destroying windows.
+        // Flush any debounced saves and restore OS timer resolution before destroying windows.
         flushPendingLayoutSave();
+        flushPendingAppearanceSave();
+        if (m_highResTimerActive) {
+            ::timeEndPeriod(1);
+            m_highResTimerActive = false;
+        }
+        m_wallpaperBlur.clear();
         // Clean up hooks, watchers, drop targets, windows, and renderer on this STA thread.
         if (m_mouseHook) {
             ::UnhookWindowsHookEx(m_mouseHook);
@@ -502,6 +541,11 @@ LRESULT CALLBACK BoxHost::hostWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         self->flushPendingLayoutSave();
         return 0;
     }
+    if (msg == WM_TIMER && wp == kTimerHostSaveAppearance) {
+        ::KillTimer(hwnd, kTimerHostSaveAppearance);
+        self->flushPendingAppearanceSave();
+        return 0;
+    }
     if (msg == kMsgFolderChanged) {
         std::set<std::wstring> changed;
         {
@@ -548,7 +592,16 @@ LRESULT CALLBACK BoxHost::hostWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         self->applyZOrderAll(false);
         return 0;
     }
+    if (msg == WM_SETTINGCHANGE && wp == SPI_SETDESKWALLPAPER) {
+        self->m_wallpaperBlur.clear();
+        for (auto& [id, bw] : self->m_windows) {
+            if (bw->hwnd && ::IsWindowVisible(bw->hwnd))
+                self->paintBox(*bw);
+        }
+        return 0;
+    }
     if (msg == WM_DISPLAYCHANGE) {
+        self->m_wallpaperBlur.clear();
         self->rebuildWindows();
         return 0;
     }
@@ -560,16 +613,23 @@ void BoxHost::processSync()
     wsplugin::Working working;
     bool needLayout = false;
     bool needLook = false;
+    bool needPaintOnly = false;
     bool needRefresh = false;
+    bool scheduleAppearSave = false;
     std::set<std::string> dirtySmart;
     {
         const std::lock_guard lock(m_mutex);
         needLayout = m_dirtyLayout;
         needLook = m_dirtyLook;
+        needPaintOnly = m_dirtyPaintOnly;
         needRefresh = m_dirtyRefresh;
+        scheduleAppearSave = m_pendingAppearanceSave;
         dirtySmart.swap(m_dirtySmartTabs);
-        m_dirtyLayout = m_dirtyLook = m_dirtyRefresh = false;
+        m_dirtyLayout = m_dirtyLook = m_dirtyPaintOnly = m_dirtyRefresh = false;
     }
+
+    if (scheduleAppearSave && m_hostHwnd && ::IsWindow(m_hostHwnd))
+        ::SetTimer(m_hostHwnd, kTimerHostSaveAppearance, 220, nullptr);
 
     updateDesktopHook();
     if (needLayout) {
@@ -579,7 +639,13 @@ void BoxHost::processSync()
         FolderCache cache;
         for (auto& [id, bw] : m_windows) {
             refreshBoxContent(*bw, needRefresh, needRefresh ? &cache : nullptr);
-            paintBox(*bw);
+            if (bw->hwnd && ::IsWindowVisible(bw->hwnd))
+                paintBox(*bw);
+        }
+    } else if (needPaintOnly) {
+        for (auto& [id, bw] : m_windows) {
+            if (bw->hwnd && ::IsWindowVisible(bw->hwnd))
+                paintBox(*bw);
         }
     } else if (!dirtySmart.empty()) {
         for (auto& [id, bw] : m_windows) {
@@ -604,6 +670,7 @@ void BoxHost::trimIdleResources()
     // DWM retains its own composited texture for UpdateLayeredWindow windows, so we can
     // safely release the process-local DIBs, software D2D target, and stale icon bitmaps.
     m_tooltip.hide();
+    m_wallpaperBlur.clear();
     for (auto& [id, bw] : m_windows)
         bw->surface.reset();
     if (m_renderer)
@@ -724,13 +791,48 @@ void BoxHost::startFadeIn(BoxWindow& bw)
         return;
     bw.fadeAlpha = 36;
     bw.fadeStartTick = ::GetTickCount64();
-    ::SetTimer(bw.hwnd, kTimerFade, 10, nullptr);
+    syncAnimationTimerResolution();
+    ::SetTimer(bw.hwnd, kTimerFade, 7, nullptr);
     RECT rc {};
     if (::GetWindowRect(bw.hwnd, &rc) && bw.surface.dc
         && bw.surface.width == (rc.right - rc.left) && bw.surface.height == (rc.bottom - rc.top)) {
         presentBox(bw);
     } else {
         paintBox(bw);
+    }
+}
+
+void BoxHost::flushPendingAppearanceSave()
+{
+    int op = 72;
+    int bl = 60;
+    {
+        const std::lock_guard lock(m_mutex);
+        if (!m_pendingAppearanceSave)
+            return;
+        m_pendingAppearanceSave = false;
+        op = m_settings.boxOpacityPct;
+        bl = m_settings.boxBlurPct;
+    }
+    if (m_cb.onPersistAppearance)
+        m_cb.onPersistAppearance(op, bl);
+}
+
+void BoxHost::syncAnimationTimerResolution()
+{
+    bool anyActive = false;
+    for (const auto& [id, bw] : m_windows) {
+        if (bw->scrollAnimating || bw->fadeAlpha < 255) {
+            anyActive = true;
+            break;
+        }
+    }
+    if (anyActive && !m_highResTimerActive) {
+        if (::timeBeginPeriod(1) == TIMERR_NOERROR)
+            m_highResTimerActive = true;
+    } else if (!anyActive && m_highResTimerActive) {
+        ::timeEndPeriod(1);
+        m_highResTimerActive = false;
     }
 }
 
@@ -1130,6 +1232,9 @@ void BoxHost::paintBox(BoxWindow& bw)
         look = m_look;
     }
     bw.state.peekActive = m_peekActive.load();
+    bw.state.windowScreenRect = rc;
+    const bool needBackdrop = look.boxBlurPct > 0 && !bw.state.peekActive && !bw.state.globalPrivacy && !bw.state.box.privacy;
+    bw.state.backdrop = needBackdrop ? m_wallpaperBlur.getForRect(rc, look.boxBlurPct) : nullptr;
     bw.state.iconProvider = [this](const FileEntry& entry, int pixelSize) {
         return m_iconCache ? m_iconCache->getOrRequest(entry.fullPath, entry.isFolder, pixelSize) : nullptr;
     };
@@ -1140,7 +1245,7 @@ void BoxHost::paintBox(BoxWindow& bw)
 
     bw.hasPainted = true;
     presentBox(bw);
-    if (m_hostHwnd && ::IsWindow(m_hostHwnd))
+    if (!bw.scrollAnimating && bw.fadeAlpha == 255 && m_hostHwnd && ::IsWindow(m_hostHwnd))
         ::SetTimer(m_hostHwnd, kTimerHostIdleTrim, 15000, nullptr);
 }
 
@@ -1314,6 +1419,9 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             if (elapsed >= 120) {
                 bw.fadeAlpha = 255;
                 ::KillTimer(bw.hwnd, kTimerFade);
+                syncAnimationTimerResolution();
+                if (m_hostHwnd && ::IsWindow(m_hostHwnd))
+                    ::SetTimer(m_hostHwnd, kTimerHostIdleTrim, 15000, nullptr);
             } else {
                 const double t = static_cast<double>(elapsed) / 120.0;
                 const double eased = 1.0 - std::pow(1.0 - t, 3.0);
@@ -1324,18 +1432,33 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
         if (wp == kTimerScroll) {
-            const int target = std::clamp(bw.scrollTargetY, 0, bw.state.maxScrollY);
-            const int diff = target - bw.state.scrollY;
-            if (std::abs(diff) <= 1) {
-                bw.state.scrollY = target;
-                bw.scrollTargetY = target;
+            LARGE_INTEGER nowQpc {}, freq {};
+            ::QueryPerformanceCounter(&nowQpc);
+            ::QueryPerformanceFrequency(&freq);
+            double dtSec = 0.008;
+            if (bw.scrollLastQpc.QuadPart > 0 && freq.QuadPart > 0) {
+                dtSec = static_cast<double>(nowQpc.QuadPart - bw.scrollLastQpc.QuadPart) / static_cast<double>(freq.QuadPart);
+                dtSec = std::clamp(dtSec, 0.002, 0.050);
+            }
+            bw.scrollLastQpc = nowQpc;
+
+            const double maxScroll = static_cast<double>(bw.state.maxScrollY);
+            bw.scrollTargetY = std::clamp(bw.scrollTargetY, 0.0, maxScroll);
+            const double diff = bw.scrollTargetY - bw.scrollPosY;
+            if (std::abs(diff) <= 0.6) {
+                bw.scrollPosY = bw.scrollTargetY;
+                bw.state.scrollY = static_cast<int>(std::lround(bw.scrollPosY));
                 bw.scrollAnimating = false;
+                bw.scrollLastQpc.QuadPart = 0;
                 ::KillTimer(bw.hwnd, kTimerScroll);
+                syncAnimationTimerResolution();
+                if (m_hostHwnd && ::IsWindow(m_hostHwnd))
+                    ::SetTimer(m_hostHwnd, kTimerHostIdleTrim, 15000, nullptr);
             } else {
-                int stepPx = static_cast<int>(std::lround(diff * 0.34));
-                if (stepPx == 0)
-                    stepPx = diff > 0 ? 1 : -1;
-                bw.state.scrollY += stepPx;
+                // Frame-rate-independent exponential glide (~18/s decay feels crisp & silky at 60-240 Hz).
+                const double alpha = 1.0 - std::exp(-18.0 * dtSec);
+                bw.scrollPosY += diff * alpha;
+                bw.state.scrollY = std::clamp(static_cast<int>(std::lround(bw.scrollPosY)), 0, bw.state.maxScrollY);
             }
             paintBox(bw);
             return 0;
@@ -1422,6 +1545,23 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                 }
             }
             ::SetCursor(::LoadCursorW(nullptr, target ? IDC_HAND : IDC_SIZEALL));
+            return 0;
+        }
+
+        if (bw.dragMode == DragMode::ScrollbarThumb) {
+            const float travel = std::max(1.f, bw.state.scrollbarTrackH - bw.state.scrollbarThumbH);
+            const int dy = y - bw.scrollDragStartY;
+            const int next = std::clamp(bw.scrollDragStartScroll
+                    + static_cast<int>(std::lround(static_cast<double>(dy) * static_cast<double>(bw.state.maxScrollY) / static_cast<double>(travel))),
+                0, bw.state.maxScrollY);
+            if (next != bw.state.scrollY) {
+                bw.state.scrollY = next;
+                bw.scrollPosY = static_cast<double>(next);
+                bw.scrollTargetY = static_cast<double>(next);
+                MSG nextMove {};
+                if (!::PeekMessageW(&nextMove, bw.hwnd, WM_MOUSEMOVE, WM_MOUSEMOVE, PM_NOREMOVE))
+                    paintBox(bw);
+            }
             return 0;
         }
 
@@ -1523,16 +1663,22 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             bw.state.snapActive = didSnap;
             const int newW = r.right - r.left;
             const int newH = r.bottom - r.top;
-            if (bw.dragMode == DragMode::Move && !snapChanged && bw.hasPainted) {
+            bool blurEnabled = false;
+            {
+                const std::lock_guard lock(m_mutex);
+                blurEnabled = m_look.boxBlurPct > 0;
+            }
+            const bool needLiveBackdropMove = blurEnabled && !bw.state.peekActive && !bw.state.globalPrivacy && !bw.state.box.privacy;
+            if (bw.dragMode == DragMode::Move && !snapChanged && !needLiveBackdropMove && bw.hasPainted) {
                 // Zero-repaint pure compositor move (works even after idle DIB reclaim):
                 // DWM keeps the layered window texture and slides it at native refresh rate.
                 ::SetWindowPos(bw.hwnd, nullptr, r.left, r.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
                 return 0;
             }
             ::SetWindowPos(bw.hwnd, nullptr, r.left, r.top, newW, newH, SWP_NOZORDER | SWP_NOACTIVATE);
-            // Coalesce high-polling-rate mouse resize events so 1000 Hz mice never build lag.
+            // Coalesce high-polling-rate mouse move/resize events so 1000 Hz mice never build lag.
             MSG nextMove {};
-            if (bw.dragMode == DragMode::Move || !::PeekMessageW(&nextMove, bw.hwnd, WM_MOUSEMOVE, WM_MOUSEMOVE, PM_NOREMOVE))
+            if (!::PeekMessageW(&nextMove, bw.hwnd, WM_MOUSEMOVE, WM_MOUSEMOVE, PM_NOREMOVE))
                 paintBox(bw);
             return 0;
         }
@@ -1542,7 +1688,8 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         const int newHoverTab = (z.kind == HitKind::Tab) ? z.index : -1;
         const HitKind newHoverBtn = (z.kind == HitKind::BackButton || z.kind == HitKind::PrivacyButton
                                         || z.kind == HitKind::ViewButton || z.kind == HitKind::CollapseButton
-                                        || z.kind == HitKind::MenuButton)
+                                        || z.kind == HitKind::MenuButton || z.kind == HitKind::FilterClear
+                                        || z.kind == HitKind::ScrollbarThumb || z.kind == HitKind::ScrollbarTrack)
             ? z.kind
             : HitKind::None;
         if (newHoverItem != bw.state.hoverIndex || newHoverTab != bw.state.hoverTab || newHoverBtn != bw.state.hoverButton) {
@@ -1652,6 +1799,31 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             refreshBoxContent(bw, false);
             paintBox(bw);
             return 0;
+        case HitKind::ScrollbarThumb:
+            if (bw.state.maxScrollY > 0) {
+                bw.scrollAnimating = false;
+                ::KillTimer(bw.hwnd, kTimerScroll);
+                syncAnimationTimerResolution();
+                bw.dragMode = DragMode::ScrollbarThumb;
+                bw.scrollDragStartY = y;
+                bw.scrollDragStartScroll = bw.state.scrollY;
+                ::SetCapture(bw.hwnd);
+            }
+            return 0;
+        case HitKind::ScrollbarTrack:
+            if (bw.state.maxScrollY > 0) {
+                const float travel = std::max(1.f, bw.state.scrollbarTrackH - bw.state.scrollbarThumbH);
+                const float rel = std::clamp((static_cast<float>(y) - bw.state.scrollbarTrackTop - bw.state.scrollbarThumbH * 0.5f) / travel, 0.f, 1.f);
+                const int target = static_cast<int>(std::lround(rel * static_cast<float>(bw.state.maxScrollY)));
+                bw.scrollTargetY = static_cast<double>(target);
+                bw.scrollPosY = static_cast<double>(target);
+                bw.state.scrollY = target;
+                bw.scrollAnimating = false;
+                ::KillTimer(bw.hwnd, kTimerScroll);
+                syncAnimationTimerResolution();
+                paintBox(bw);
+            }
+            return 0;
         case HitKind::Item:
             bw.state.selectedIndex = z.index;
             bw.dragMode = DragMode::ItemPress;
@@ -1746,6 +1918,10 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                 return 0;
             }
 
+            if (finished == DragMode::ScrollbarThumb) {
+                paintBox(bw);
+                return 0;
+            }
             if (finished != DragMode::ItemPress && finished != DragMode::TabPress) {
                 RECT rc {};
                 ::GetWindowRect(bw.hwnd, &rc);
@@ -1874,15 +2050,35 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
     case WM_MOUSEWHEEL: {
         ::KillTimer(bw.hwnd, kTimerTooltip);
         m_tooltip.hide();
+        if (bw.state.maxScrollY <= 0)
+            return 0;
         const int delta = GET_WHEEL_DELTA_WPARAM(wp);
         const UINT dpi = dpiForWindow(bw.hwnd);
-        const int step = static_cast<int>(std::lround(52.0 * dpi / 96.0));
-        const int base = bw.scrollAnimating ? bw.scrollTargetY : bw.state.scrollY;
-        const int next = std::clamp(base - (delta / WHEEL_DELTA) * step, 0, bw.state.maxScrollY);
-        if (next != bw.state.scrollY || next != bw.scrollTargetY) {
+        // Preserve fractional precision for high-res wheels & precision touchpads (no integer delta/120 truncation!).
+        const double stepPx = 64.0 * static_cast<double>(dpi) / 96.0;
+        const double deltaPx = -(static_cast<double>(delta) / static_cast<double>(WHEEL_DELTA)) * stepPx;
+        const double maxScroll = static_cast<double>(bw.state.maxScrollY);
+        const double base = bw.scrollAnimating ? bw.scrollTargetY : static_cast<double>(bw.state.scrollY);
+        const double next = std::clamp(base + deltaPx, 0.0, maxScroll);
+        if (std::abs(next - static_cast<double>(bw.state.scrollY)) > 0.25 || std::abs(next - bw.scrollTargetY) > 0.25) {
+            if (!bw.scrollAnimating)
+                bw.scrollPosY = static_cast<double>(bw.state.scrollY);
             bw.scrollTargetY = next;
-            bw.scrollAnimating = true;
-            ::SetTimer(bw.hwnd, kTimerScroll, 10, nullptr);
+            // Zero-latency first-frame response: step immediately inside WM_MOUSEWHEEL!
+            bw.scrollPosY += (bw.scrollTargetY - bw.scrollPosY) * 0.28;
+            bw.state.scrollY = std::clamp(static_cast<int>(std::lround(bw.scrollPosY)), 0, bw.state.maxScrollY);
+            ::QueryPerformanceCounter(&bw.scrollLastQpc);
+            bw.scrollAnimating = std::abs(bw.scrollTargetY - bw.scrollPosY) > 0.6;
+            if (bw.scrollAnimating) {
+                syncAnimationTimerResolution();
+                ::SetTimer(bw.hwnd, kTimerScroll, 7, nullptr);
+            } else {
+                bw.scrollPosY = bw.scrollTargetY;
+                bw.state.scrollY = static_cast<int>(std::lround(bw.scrollPosY));
+                ::KillTimer(bw.hwnd, kTimerScroll);
+                syncAnimationTimerResolution();
+            }
+            paintBox(bw);
         }
         return 0;
     }

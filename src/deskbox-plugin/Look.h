@@ -93,7 +93,8 @@ struct Look {
     bool rounded = true;
     std::string style = "fluent"; // fluent | brand | tactile | liquid
     std::wstring fontFamily = L"Microsoft YaHei UI";
-    int boxOpacityPct = 88; // 40..100 from user setting
+    int boxOpacityPct = 72; // 0..100 from user setting
+    int boxBlurPct = 60; // 0..100 frosted wallpaper blur strength (0 = off)
 
     float cardRadius = 10.f;
     float controlRadius = 6.f;
@@ -124,13 +125,15 @@ struct Look {
     bool operator==(const Look&) const = default;
 };
 
-inline Look lookOf(const winshun::Json& appearance, const std::string& theme, const std::string& locale, int opacityPct = 88)
+inline Look lookOf(const winshun::Json& appearance, const std::string& theme, const std::string& locale,
+    int opacityPct = 72, int blurPct = 60)
 {
     Look l;
     l.lang = langOf(locale);
     l.dark = theme == "dark";
     l.rounded = appearance["corners"].toString() != "square";
-    l.boxOpacityPct = std::clamp(opacityPct, 40, 100);
+    l.boxOpacityPct = std::clamp(opacityPct, 0, 100);
+    l.boxBlurPct = std::clamp(blurPct, 0, 100);
     if (const std::string s = appearance["uiStyle"].toString(); !s.empty())
         l.style = s;
     const std::string resolvedFont = appearance["resolvedUiFont"].toString();

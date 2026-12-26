@@ -325,17 +325,33 @@ Json::Array buildOrganizeTab(const LayoutState& layout, const ManagerState& ui, 
     return children;
 }
 
-Json::Array buildBackupsTab(const LayoutState& layout, const std::vector<BackupInfo>& backups, Lang lang, Json::Object& values)
+Json::Array buildBackupsTab(const LayoutState& layout, const ManagerState& ui, const std::vector<BackupInfo>& backups, Lang lang, Json::Object& values)
 {
     const bool zh = lang != Lang::En;
     values["hide_desktop_icons"] = layout.hideDesktopIcons;
     values["global_privacy"] = layout.privacyMode;
+    values["box_opacity"] = std::clamp(ui.boxOpacityPct, 0, 100);
+    values["box_blur"] = std::clamp(ui.boxBlurPct, 0, 100);
 
     Json::Array children;
     children.push_back(Json::Object {
         {"type", "card"},
-        {"title", zh ? "桌面显示与隐私" : "Desktop Display & Privacy"},
+        {"title", zh ? "外观、毛玻璃与隐私" : "Appearance, Blur & Privacy"},
         {"children", Json::Array {
+            Json(Json::Object {{"type", "settingRow"},
+                {"title", zh ? "盒子背景不透明度" : "Box Surface Opacity"},
+                {"description", zh ? "拖动实时生效；0% 为纯透/纯毛玻璃，100% 为不透明实底" : "Live preview while dragging; 0% for pure glass, 100% for solid"},
+                {"control", Json::Object {
+                    {"type", "slider"}, {"id", "box_opacity"},
+                    {"min", 0}, {"max", 100}, {"step", 1}, {"unit", "%"}, {"live", true},
+                }}}),
+            Json(Json::Object {{"type", "settingRow"},
+                {"title", zh ? "毛玻璃背景模糊强度" : "Frosted Wallpaper Blur"},
+                {"description", zh ? "采样壁纸实时生成高斯模糊毛玻璃，拖动流畅不掉帧；设为 0% 关闭" : "Smooth wallpaper-sampled Gaussian blur with zero drag stutter; 0% disables blur"},
+                {"control", Json::Object {
+                    {"type", "slider"}, {"id", "box_blur"},
+                    {"min", 0}, {"max", 100}, {"step", 5}, {"unit", "%"}, {"live", true},
+                }}}),
             Json(Json::Object {{"type", "settingRow"},
                 {"title", zh ? "全局隐私遮蔽模式" : "Global Privacy Shield"},
                 {"description", zh ? "隐藏所有盒子里的文件名和缩略图，投屏、录屏更安心" : "Mask filenames and thumbnails across every box while sharing your screen"},
@@ -455,7 +471,7 @@ Json buildManagerWindow(const LayoutState& layout, const ManagerState& ui,
         {"tabs", Json::Array {
             Json(Json::Object {{"id", "boxes"}, {"title", zh ? "桌面盒子" : "Boxes"}, {"body", Json(buildBoxesTab(layout, ui, lang, values))}}),
             Json(Json::Object {{"id", "organize"}, {"title", zh ? "自动整理" : "Auto-Organize"}, {"body", Json(buildOrganizeTab(layout, ui, undoHistory, lang, values))}}),
-            Json(Json::Object {{"id", "backups"}, {"title", zh ? "显示与备份" : "Display & Backups"}, {"body", Json(buildBackupsTab(layout, backups, lang, values))}}),
+            Json(Json::Object {{"id", "backups"}, {"title", zh ? "显示与备份" : "Display & Backups"}, {"body", Json(buildBackupsTab(layout, ui, backups, lang, values))}}),
         }},
     });
 

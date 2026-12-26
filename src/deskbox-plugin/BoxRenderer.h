@@ -6,7 +6,9 @@
 #include "Look.h"
 #include "Matcher.h"
 #include "Model.h"
+#include "PhosphorIcons.h"
 #include "ShellBridge.h"
+#include "WallpaperBlur.h"
 
 #include <d2d1.h>
 #include <dwrite.h>
@@ -53,6 +55,8 @@ enum class HitKind {
     CollapseButton,
     MenuButton,
     FilterClear,
+    ScrollbarThumb,
+    ScrollbarTrack,
     Item,
     NoteBody,
     ResizeLeft,
@@ -90,6 +94,11 @@ struct RenderState {
     int hoverTab = -1;
     int scrollY = 0; // physical pixels
     int maxScrollY = 0; // output populated by render()
+    float scrollbarTrackTop = 0.f; // output populated by render()
+    float scrollbarTrackH = 0.f;
+    float scrollbarThumbH = 0.f;
+    RECT windowScreenRect {}; // physical screen rect for wallpaper blur slicing
+    std::shared_ptr<const BlurredBackdrop> backdrop; // optional blurred monitor wallpaper
     std::int64_t nowSec = 0;
     std::function<std::shared_ptr<const IconBitmap>(const FileEntry&, int pixelSize)> iconProvider;
 };
@@ -121,6 +130,7 @@ public:
             || kind == HitKind::CollapseButton || kind == HitKind::MenuButton
             || kind == HitKind::FilterClear;
     }
+    bool phosphorReady() const noexcept { return m_phosphor.ready(); }
 
     // Exports a rendered 32-bit BGRA Surface to PNG (using WIC) for visual verification.
     static bool saveSurfacePng(const Surface& surface, const std::filesystem::path& pngPath);
@@ -130,6 +140,8 @@ private:
     void clearTargetResources();
     ID2D1SolidColorBrush* solidBrush(D2D1_COLOR_F color);
     ID2D1Bitmap* cachedBitmap(const IconBitmap& bmp);
+    ID2D1Bitmap* cachedBackdropBitmap(const BlurredBackdrop& backdrop);
+    float measureTabWidth(const std::wstring& title, bool active, const Look& look, float scale, IDWriteTextFormat* fmt);
     IDWriteTextFormat* textFormat(const std::wstring& family, DWRITE_FONT_WEIGHT weight, float px, Lang lang,
         DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_WORD_WRAPPING wrap = DWRITE_WORD_WRAPPING_NO_WRAP);
     void drawFallbackIcon(ID2D1RenderTarget* rt, const D2D1_RECT_F& iconRect, const FileEntry& entry, const Look& look, float scale);
@@ -138,7 +150,12 @@ private:
     IDWriteFactory* m_write = nullptr;
     ID2D1DCRenderTarget* m_target = nullptr;
     ID2D1SolidColorBrush* m_brush = nullptr;
+    PhosphorFont m_phosphor;
     std::map<std::tuple<std::wstring, int, int, int, int, int>, IDWriteTextFormat*> m_formats;
+    std::map<std::tuple<std::wstring, bool, int, std::wstring>, float> m_tabWidths;
+
+    std::uint64_t m_backdropId = 0;
+    ID2D1Bitmap* m_backdropBitmap = nullptr;
 
     static constexpr std::size_t kMaxBitmapCache = 96;
     std::list<std::uint64_t> m_bitmapLru;

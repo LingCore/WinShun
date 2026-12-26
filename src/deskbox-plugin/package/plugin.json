@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "winshun.deskbox",
   "name": {"zh": "桌面盒子", "zh_TW": "桌面盒子", "en": "Desktop Boxes"},
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": {
     "zh": "轻量贴壁纸桌面收纳盒：真实文件夹映射、直连 Win顺 索引的智能盒子、一键速览置顶、隐私遮蔽与可撤销自动归类，不注入资源管理器",
     "zh_TW": "輕量貼桌布桌面收納盒：真實資料夾映射、直連 Win順 索引的智慧盒子、一鍵速覽置頂、隱私遮蔽與可復原自動歸類，不注入檔案總管",
@@ -80,8 +80,20 @@
       "key": "boxOpacity",
       "type": "number",
       "title": {"zh": "盒子背景不透明度", "zh_TW": "盒子背景不透明度", "en": "Box surface opacity"},
-      "default": 88,
-      "min": 40,
+      "hint": {"zh": "0% 为纯透/纯毛玻璃，100% 为不透明实底；也可在盒子管理窗口实时拖动预览", "zh_TW": "0% 為純透/純毛玻璃，100% 為不透明實底；也可在盒子管理視窗即時拖動預覽", "en": "0% for pure glass, 100% for solid; live preview is also available in the Manager window"},
+      "default": 72,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%"
+    },
+    {
+      "key": "boxBlur",
+      "type": "number",
+      "title": {"zh": "毛玻璃背景模糊强度", "zh_TW": "毛玻璃背景模糊強度", "en": "Frosted wallpaper blur"},
+      "hint": {"zh": "采样当前桌面壁纸生成毛玻璃背景，拖动丝滑不掉帧；设为 0% 关闭模糊", "zh_TW": "取樣目前桌面桌布產生毛玻璃背景，拖動流暢不掉幀；設為 0% 關閉模糊", "en": "Wallpaper-sampled frosted glass blur with smooth dragging; set 0% to disable"},
+      "default": 60,
+      "min": 0,
       "max": 100,
       "step": 5,
       "unit": "%"

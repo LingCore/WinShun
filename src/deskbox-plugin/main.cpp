@@ -213,7 +213,7 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
                           const std::wstring& filter = {}, bool peek = false, const std::wstring& note = {},
                           bool capsuleMode = false, bool tabDropTarget = false) {
         Json appearance = Json::Object {{"uiStyle", style}, {"corners", "round"}};
-        deskbox::Look look = deskbox::lookOf(appearance, dark ? "dark" : "light", locale, 92);
+        deskbox::Look look = deskbox::lookOf(appearance, dark ? "dark" : "light", locale, 92, 0);
         const double scale = static_cast<double>(dpi) / 96.0;
         const int pxW = static_cast<int>(std::lround(box.width * scale));
         const int pxH = static_cast<int>(std::lround((box.collapsed && !capsuleMode ? deskbox::kCollapsedHeight : box.height) * scale));
@@ -283,6 +283,54 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
 
         deskbox::Box dropBox = makeBox(340, 260, false, false, deskbox::ViewMode::Grid, true, true);
         ok &= renderCase(L"tab-drop-target-150.png", "fluent", true, "zh", 144, dropBox, sampleItems, {}, false, {}, false, true);
+    }
+
+    // Frosted wallpaper blur previews at 150% DPI (dark & light over a rich aurora gradient).
+    {
+        auto aurora = std::make_shared<deskbox::BlurredBackdrop>();
+        aurora->id = 9001;
+        aurora->monitorRect = RECT {0, 0, 1920, 1080};
+        aurora->width = 480;
+        aurora->height = 270;
+        aurora->blurStrength = 65;
+        aurora->pixels.resize(static_cast<std::size_t>(aurora->width) * static_cast<std::size_t>(aurora->height) * 4u);
+        for (int y = 0; y < aurora->height; ++y) {
+            for (int x = 0; x < aurora->width; ++x) {
+                const double nx = static_cast<double>(x) / aurora->width;
+                const double ny = static_cast<double>(y) / aurora->height;
+                const double wave = std::sin(nx * 6.28318 * 1.4 + ny * 3.14159);
+                const std::uint8_t r = static_cast<std::uint8_t>(std::clamp<int>(static_cast<int>(28 + 115 * nx + 55 * wave), 0, 255));
+                const std::uint8_t g = static_cast<std::uint8_t>(std::clamp<int>(static_cast<int>(54 + 135 * (1.0 - ny) + 45 * std::cos(nx * 5.0)), 0, 255));
+                const std::uint8_t b = static_cast<std::uint8_t>(std::clamp<int>(static_cast<int>(92 + 120 * ny - 30 * wave), 0, 255));
+                const std::size_t idx = (static_cast<std::size_t>(y) * aurora->width + x) * 4u;
+                aurora->pixels[idx + 0] = b;
+                aurora->pixels[idx + 1] = g;
+                aurora->pixels[idx + 2] = r;
+                aurora->pixels[idx + 3] = 255;
+            }
+        }
+        deskbox::blurBgra32(aurora->pixels.data(), aurora->width, aurora->height, 14);
+
+        auto renderFrosted = [&](const wchar_t* name, bool dark, int opacityPct) {
+            const deskbox::Box b = makeBox(360, 290, false, false, deskbox::ViewMode::Grid, true, true);
+            const deskbox::Look lk = deskbox::lookOf(Json::Object {{"uiStyle", "brand"}, {"corners", "round"}}, dark ? "dark" : "light", "zh", opacityPct, 65);
+            deskbox::Surface s;
+            if (!s.ensure(540, 435))
+                return false;
+            deskbox::RenderState st;
+            st.box = b;
+            st.visibleItems = sampleItems;
+            st.filterQuery = L"bg";
+            st.backdrop = aurora;
+            st.windowScreenRect = RECT {1100, 120, 1640, 555};
+            st.nowSec = nowSec;
+            st.hoverIndex = 1;
+            st.selectedIndex = 0;
+            std::vector<deskbox::HitZone> hits;
+            return renderer.render(s, lk, 144, st, hits) && deskbox::BoxRenderer::saveSurfacePng(s, outDir / name);
+        };
+        ok &= renderFrosted(L"frosted-dark-blur-150.png", true, 58);
+        ok &= renderFrosted(L"frosted-light-blur-150.png", false, 58);
     }
 
     // Themed D2D popup menu previews (cascading top-level + color-swatch submenu at 150% DPI).
@@ -445,6 +493,9 @@ protected:
         cbs.onRequestSmartRefresh = [this](const std::string&, const std::string&) {
             triggerSmartRefresh();
         };
+        cbs.onPersistAppearance = [this](int opacityPct, int blurPct) {
+            updateSettings(Json::Object {{"boxOpacity", opacityPct}, {"boxBlur", blurPct}});
+        };
         cbs.onNotify = [this](const std::string& text) {
             notifyUser(text);
         };
@@ -510,19 +561,30 @@ protected:
 
     void settingsChanged(const Json&) override
     {
-        applySettingsAndHotkeys();
+        const SettingsDelta delta = applySettingsAndHotkeys(false);
         if (m_host) {
-            deskbox::Look l;
-            deskbox::HostSettings s;
-            {
-                const std::lock_guard lock(m_mutex);
-                l = currentLookLocked();
-                s = m_hostSettings;
+            if (delta.onlyAppearanceChanged()) {
+                int op = 72, bl = 60;
+                {
+                    const std::lock_guard lock(m_mutex);
+                    op = m_hostSettings.boxOpacityPct;
+                    bl = m_hostSettings.boxBlurPct;
+                }
+                m_host->applyAppearanceValues(op, bl, false);
+            } else if (delta.anyHostChanged()) {
+                deskbox::Look l;
+                deskbox::HostSettings s;
+                {
+                    const std::lock_guard lock(m_mutex);
+                    l = currentLookLocked();
+                    s = m_hostSettings;
+                }
+                m_host->applySettings(s);
+                m_host->applyLook(l);
             }
-            m_host->applySettings(s);
-            m_host->applyLook(l);
         }
-        triggerSmartRefresh();
+        if (delta.smartChanged)
+            triggerSmartRefresh();
     }
 
     void appearanceChanged() override
@@ -877,6 +939,23 @@ protected:
         }
 
         if (type == "change") {
+            if (id == "box_opacity" || id == "box_blur") {
+                int op = 72, bl = 60;
+                {
+                    const std::lock_guard lock(m_mutex);
+                    if (id == "box_opacity")
+                        m_hostSettings.boxOpacityPct = static_cast<int>(std::clamp(ev["value"].toInt(72), 0ll, 100ll));
+                    else
+                        m_hostSettings.boxBlurPct = static_cast<int>(std::clamp(ev["value"].toInt(60), 0ll, 100ll));
+                    op = m_hostSettings.boxOpacityPct;
+                    bl = m_hostSettings.boxBlurPct;
+                    m_ui.boxOpacityPct = op;
+                    m_ui.boxBlurPct = bl;
+                }
+                if (m_host)
+                    m_host->applyAppearanceValues(op, bl, true);
+                return;
+            }
             if (id == "global_privacy") {
                 const bool on = ev["value"].toBool();
                 {
@@ -1156,7 +1235,7 @@ private:
 
     deskbox::Look currentLookLocked() const
     {
-        return deskbox::lookOf(appearance(), theme(), locale(), m_hostSettings.boxOpacityPct);
+        return deskbox::lookOf(appearance(), theme(), locale(), m_hostSettings.boxOpacityPct, m_hostSettings.boxBlurPct);
     }
 
     static void selectFirstNonEmptyTabs(deskbox::LayoutState& layout)
@@ -1232,30 +1311,61 @@ private:
         m_host->applyLayout(copy);
     }
 
-    void applySettingsAndHotkeys()
+    struct SettingsDelta {
+        bool appearanceChanged = false;
+        bool behaviorChanged = false;
+        bool hotkeysChanged = false;
+        bool smartChanged = false;
+        bool onlyAppearanceChanged() const noexcept { return appearanceChanged && !behaviorChanged && !hotkeysChanged && !smartChanged; }
+        bool anyHostChanged() const noexcept { return appearanceChanged || behaviorChanged; }
+    };
+
+    SettingsDelta applySettingsAndHotkeys(bool initial = true)
     {
         const Json& s = settings();
+        SettingsDelta delta;
         std::vector<std::string> keys;
         {
             const std::lock_guard lock(m_mutex);
-            m_hostSettings.snapToGrid = !s["snapToGrid"].isBool() || s["snapToGrid"].toBool();
-            m_hostSettings.showExtensions = s["showExtensions"].toBool(false);
-            m_hostSettings.defaultListView = s["viewMode"].toString() == "list";
-            m_hostSettings.doubleClickHide = !s["doubleClickHide"].isBool() || s["doubleClickHide"].toBool();
-            m_hostSettings.boxOpacityPct = intSetting(s, "boxOpacity", 88, 40, 100);
-            m_smartRefreshSec = intSetting(s, "smartRefreshSec", 30, 10, 300);
-            m_peekKey = winshun::trim(s["peekHotkey"].toString());
-            m_privacyKey = winshun::trim(s["privacyHotkey"].toString());
-            m_toggleKey = winshun::trim(s["toggleHotkey"].toString());
+            const bool nextSnap = !s["snapToGrid"].isBool() || s["snapToGrid"].toBool();
+            const bool nextExt = s["showExtensions"].toBool(false);
+            const bool nextList = s["viewMode"].toString() == "list";
+            const bool nextDbl = !s["doubleClickHide"].isBool() || s["doubleClickHide"].toBool();
+            const int nextOpacity = intSetting(s, "boxOpacity", 72, 0, 100);
+            const int nextBlur = intSetting(s, "boxBlur", 60, 0, 100);
+            const int nextSmartSec = intSetting(s, "smartRefreshSec", 30, 10, 300);
+            const std::string nextPeek = winshun::trim(s["peekHotkey"].toString());
+            const std::string nextPriv = winshun::trim(s["privacyHotkey"].toString());
+            const std::string nextToggle = winshun::trim(s["toggleHotkey"].toString());
+
+            delta.appearanceChanged = initial || nextOpacity != m_hostSettings.boxOpacityPct || nextBlur != m_hostSettings.boxBlurPct;
+            delta.behaviorChanged = initial || nextSnap != m_hostSettings.snapToGrid || nextExt != m_hostSettings.showExtensions
+                || nextList != m_hostSettings.defaultListView || nextDbl != m_hostSettings.doubleClickHide;
+            delta.hotkeysChanged = initial || nextPeek != m_peekKey || nextPriv != m_privacyKey || nextToggle != m_toggleKey;
+            delta.smartChanged = initial || nextSmartSec != m_smartRefreshSec;
+
+            m_hostSettings.snapToGrid = nextSnap;
+            m_hostSettings.showExtensions = nextExt;
+            m_hostSettings.defaultListView = nextList;
+            m_hostSettings.doubleClickHide = nextDbl;
+            m_hostSettings.boxOpacityPct = nextOpacity;
+            m_hostSettings.boxBlurPct = nextBlur;
+            m_ui.boxOpacityPct = nextOpacity;
+            m_ui.boxBlurPct = nextBlur;
+            m_smartRefreshSec = nextSmartSec;
+            m_peekKey = nextPeek;
+            m_privacyKey = nextPriv;
+            m_toggleKey = nextToggle;
             if (!m_peekKey.empty()) keys.push_back(m_peekKey);
             if (!m_privacyKey.empty()) keys.push_back(m_privacyKey);
             if (!m_toggleKey.empty()) keys.push_back(m_toggleKey);
         }
-        if (capabilities()["hostHotkeys"].toBool()) {
+        if (delta.hotkeysChanged && capabilities()["hostHotkeys"].toBool()) {
             const auto refused = registerHotkeys(keys);
             for (const auto& [k, code] : refused)
                 log("warning", "hotkey not registered: " + k + " (error " + std::to_string(code) + ")");
         }
+        return delta;
     }
 
     void addBoxInternal(deskbox::Tab tab)
@@ -1350,6 +1460,8 @@ private:
             m_ui.activeTab = tab;
             m_ui.panel = panel;
             m_ui.noticeText.clear();
+            m_ui.boxOpacityPct = m_hostSettings.boxOpacityPct;
+            m_ui.boxBlurPct = m_hostSettings.boxBlurPct;
             layout = m_layout;
             ui = m_ui;
             dbl = m_hostSettings.doubleClickHide;
@@ -1403,6 +1515,8 @@ private:
         bool dbl = true;
         {
             const std::lock_guard lock(m_mutex);
+            m_ui.boxOpacityPct = m_hostSettings.boxOpacityPct;
+            m_ui.boxBlurPct = m_hostSettings.boxBlurPct;
             layout = m_layout;
             ui = m_ui;
             dbl = m_hostSettings.doubleClickHide;
