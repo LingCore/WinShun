@@ -211,6 +211,13 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.99.28**
+
+- **桌面盒子**上架插件库。把常用文件夹放在桌面，按 `Win+Alt+Space` 在其他窗口上方速览。拖入分类盒会移动文件，按住 `Ctrl` 可复制。
+- **剪贴板**支持拖到标签分组、给常用内容绑定面板内字母键，以及用“特殊粘贴”把 Excel 一列转成一行。截图识字可自动复制，鼠标手势可搭配键盘按键。
+
+详见 [0.99.28 发布说明](docs/release-notes/v0.99.28.md)。
+
 **0.99.27**
 
 - 📂 **收藏文件夹关键字内搜与剪贴板分组/类型分离筛选**（#867）：在主搜索框或“打开/另存为”对话框中输入收藏文件夹关键字加空格（如 `dev login`）即可直接在该目录内搜索，单输关键字仍回车打开；剪贴板顶栏专注分组标签，内容类型筛选（文本/链接/图片/文件）独立至右侧按钮可组合叠加，同时保护 `Ctrl+A` 与长按删除不误删置顶和分组条目并收窄默认预览宽。
@@ -230,13 +237,7 @@ winget install LingCore.WinShun
 - 🎙️ **语音与麦克风 2.0.0：全局语音输入与语音控制**：原麦克风反馈升级为语音与麦克风，可保持纯本地波形检测，也可启用零键盘钩子全局语音打字（`右 Alt` 长按/双击免提）与独立指令键语音操控 Win顺 和 Windows（`右 Ctrl` 或口令唤醒），支持离线多模型（Qwen3-ASR GPU/CPU、Parakeet TDT、Whisper Turbo、SenseVoice-Small）与云端识别、多音字热词纠偏、可选 AI 润色及语音历史。
 - 🌐 **截图原位翻译升级、自动保存与默认圆角**（截图与录屏 1.7.0、翻译 2.14.0，#853、#855）：原位截图翻译新增悬浮操作条、目标语言实时切换、毛玻璃圆角卡片、悬停原文对照与 `Shift+T`，并复用预扫描 OCR 显著降内存；新增截图自动保存开关与默认圆角设置；同时修复 Arke 0.14+ 打字搜索漏触发（#856）并支持 Pulse 提权文件对话框。
 
-详见 [0.99.25 发布说明](docs/release-notes/v0.99.25.md)。
-
-**0.99.24**
-
-- 🛠️ **修复 0.99.23 剪贴板列表刷新闪退与上限淘汰错位**：修复剪贴板列表在等长单条替换时触发未配对行移动导致的闪退，以及剪贴板历史达到条数上限后新增记录淘汰旧项时的条目错位，并新增仓库静态检查与单元测试防护。
-
-详见 [0.99.24 发布说明](docs/release-notes/v0.99.24.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.99.25 发布说明](docs/release-notes/v0.99.25.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -501,6 +502,13 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.99.28**
+
+- **Desktop Boxes** is now in the plugin library. Keep folders on the desktop and press `Win+Alt+Space` to bring them forward. Dropping files into a category moves them. Hold `Ctrl` to copy.
+- **Clipboard history** now supports dragging entries onto group tabs, panel-only letter shortcuts and Paste special for turning an Excel column into a row. Screenshot OCR can copy results automatically, and mouse gestures can include a keyboard key.
+
+See the [0.99.28 release notes](docs/release-notes/v0.99.28.md).
+
 **0.99.27**
 
 - 📂 **In-folder favorite keyword search & orthogonal clipboard type filter** (#867): type a favorite folder keyword followed by a space (e.g. `dev login`) in the launcher or Open/Save dialogs to search directly inside that folder; clipboard group tabs stay dedicated to groups while Text/Links/Images/Files move to a composable right-side filter button, with safer `Ctrl+A`/Delete auto-repeat guards and a tighter 420 px default preview.
@@ -520,13 +528,7 @@ See the [0.99.26 release notes](docs/release-notes/v0.99.26.md).
 - 🎙️ **Voice & Mic 2.0.0: global voice dictation & voice control**: upgrades Microphone feedback to Voice & Mic — stay in zero-recording local waveform mode, or turn on zero-hook global voice typing (`Right Alt` hold-to-talk / double-tap hands-free lock) and dedicated voice commands (`Right Ctrl` or wake word) with offline multi-model / Vulkan GPU ASR (Qwen3-ASR, Parakeet TDT, Whisper Turbo, SenseVoice-Small), cloud ASR, polyphonic hotword correction, optional AI polish, and searchable voice history.
 - 🌐 **Modernized in-place screenshot translation, auto-save & default corner radius** (Screenshot and recording 1.7.0, Translate 2.14.0, #853, #855): adds a floating bar, live target language switcher, frosted-glass vector cards, hover Original+Translation comparison, and `Shift+T` while reusing prescan OCR and cutting pin RAM; adds automatic screenshot saving and default corner radius settings; fixes Arke 0.14+ type-to-search misses (#856) and supports elevated Pulse file pickers.
 
-See the [0.99.25 release notes](docs/release-notes/v0.99.25.md).
-
-**0.99.24**
-
-- 🛠️ **Fix 0.99.23 clipboard refresh crash & capacity-eviction misalignment**: fixes a crash on same-length single-slot replacements in the clipboard list and row misalignment when new copies evict the oldest entry at the history limit, with unit tests and a static check guard.
-
-See the [0.99.24 release notes](docs/release-notes/v0.99.24.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.99.25 release notes](docs/release-notes/v0.99.25.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
