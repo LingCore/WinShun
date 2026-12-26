@@ -313,6 +313,23 @@ OrganizeResult executeOrganizePlan(const OrganizePlan& plan, const std::filesyst
     if (plan.moves.empty())
         return res;
 
+    // Ensure COM STA is initialized on the caller thread so IFileOperation works
+    // and registers moves with Explorer's Ctrl+Z undo stack.
+    struct ComGuard {
+        HRESULT hr = E_FAIL;
+        explicit ComGuard(bool enable)
+        {
+            if (enable)
+                hr = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        }
+        ~ComGuard()
+        {
+            if (SUCCEEDED(hr))
+                ::CoUninitialize();
+        }
+    };
+    const ComGuard comGuard(useShellOp);
+
     UndoBatch batch;
     batch.id = makeId("u");
     batch.timestampSec = static_cast<std::int64_t>(std::time(nullptr));

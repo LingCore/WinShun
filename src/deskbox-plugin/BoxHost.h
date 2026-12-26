@@ -7,6 +7,7 @@
 #include "DesktopLayer.h"
 #include "Look.h"
 #include "Model.h"
+#include "PopupMenu.h"
 #include "ShellBridge.h"
 
 #include <windows.h>
@@ -139,6 +140,7 @@ private:
     std::unique_ptr<IconCache> m_iconCache;
     std::map<std::string, std::unique_ptr<BoxWindow>> m_windows;
     std::unique_ptr<MultiFolderWatcher> m_folderWatcher;
+    HoverTooltip m_tooltip;
     std::thread m_thread;
 };
 

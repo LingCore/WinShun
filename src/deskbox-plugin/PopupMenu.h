@@ -33,4 +33,22 @@ int showThemedMenu(HWND owner, POINT screenPt, const Look& look, const std::vect
 // Renders the themed menu offscreen into `surface` (used by --preview and tests).
 bool renderThemedMenuPreview(Surface& surface, const Look& look, UINT dpi, const std::vector<MenuEntry>& entries, int hoverIndex = -1);
 
+// Renders a compact Win顺-themed hover tooltip (full filename + metadata) into `surface`.
+bool renderThemedTooltip(Surface& surface, const Look& look, UINT dpi, const std::wstring& title, const std::wstring& detail);
+
+// Non-activating click-through themed tooltip popup. Holds zero handles/RAM when hidden.
+class HoverTooltip {
+public:
+    HoverTooltip() = default;
+    HoverTooltip(const HoverTooltip&) = delete;
+    HoverTooltip& operator=(const HoverTooltip&) = delete;
+    ~HoverTooltip() { hide(); }
+
+    void show(POINT anchorScreen, const Look& look, const std::wstring& title, const std::wstring& detail);
+    void hide();
+
+private:
+    HWND m_hwnd = nullptr;
+};
+
 } // namespace deskbox

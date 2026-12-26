@@ -10,6 +10,7 @@
 //   - Offscreen visual preview (--preview <dir>) PNG generation
 
 #include "BoxRenderer.h"
+#include "DesktopLayer.h"
 #include "Look.h"
 #include "ManagerUi.h"
 #include "Matcher.h"
@@ -244,6 +245,22 @@ private slots:
         QCOMPARE(topCap.top, work.top);
         QVERIFY(topCap.height() >= 20 && topCap.height() <= 40);
         QVERIFY(topCap.width() >= 100);
+
+        // Multi-monitor layout preservation: secondary monitor box stays on Monitor 2!
+        const std::vector<MonitorInfo> dualMonitors = {
+            MonitorInfo {.handle = nullptr, .workArea = RectI {0, 0, 2560, 1520}, .fullArea = RectI {0, 0, 2560, 1600}, .dpi = 144, .primary = true},
+            MonitorInfo {.handle = nullptr, .workArea = RectI {2560, 0, 4480, 1040}, .fullArea = RectI {2560, 0, 4480, 1080}, .dpi = 96, .primary = false},
+        };
+        UINT monDpi = 0;
+        const RectI mon2Work = workAreaLogicalForBox(dualMonitors, 2700, 120, 340, 280, &monDpi);
+        QCOMPARE(monDpi, 96u);
+        QCOMPARE(mon2Work.left, 2560);
+        QCOMPARE(mon2Work.right, 4480);
+
+        const RectI mon1Work = workAreaLogicalForBox(dualMonitors, 980, 16, 340, 280, &monDpi);
+        QCOMPARE(monDpi, 144u);
+        QCOMPARE(mon1Work.left, 0);
+        QCOMPARE(mon1Work.right, 1707);
     }
 
     void matcherPinyinAndNaturalSort()
@@ -551,13 +568,14 @@ private slots:
                 u"edge-capsule-right-150.png"_s,
                 u"edge-capsule-top-150.png"_s,
                 u"tab-drop-target-150.png"_s,
+                u"tooltip-brand-dark-150.png"_s,
             };
             for (const QString& name : expected) {
                 const QString full = previewDir + u'/' + name;
                 QVERIFY2(QFileInfo::exists(full), qPrintable(u"missing preview: "_s + name));
                 QImage img(full);
-                const bool isCapsule = name.startsWith(u"edge-capsule-"_s);
-                QVERIFY2(!img.isNull() && (isCapsule ? (img.width() >= 36 && img.height() >= 36) : (img.width() >= 220 && img.height() >= 38)),
+                const bool smallWidget = name.startsWith(u"edge-capsule-"_s) || name.startsWith(u"tooltip-"_s);
+                QVERIFY2(!img.isNull() && (smallWidget ? (img.width() >= 36 && img.height() >= 36) : (img.width() >= 220 && img.height() >= 38)),
                     qPrintable(u"bad PNG: "_s + name));
             }
         }

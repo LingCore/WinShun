@@ -108,6 +108,42 @@ RectI workAreaLogicalForWindow(HWND hwnd)
     return primaryWorkAreaLogical();
 }
 
+RectI workAreaLogicalForBox(const std::vector<MonitorInfo>& monitors, int boxX, int boxY, int boxW, int boxH, UINT* dpiOut)
+{
+    if (monitors.empty()) {
+        if (dpiOut) *dpiOut = 96;
+        return primaryWorkAreaLogical();
+    }
+    const double cx = static_cast<double>(boxX) + static_cast<double>(std::max(1, boxW)) * 0.5;
+    const double cy = static_cast<double>(boxY) + static_cast<double>(std::max(1, boxH)) * 0.5;
+
+    std::size_t bestIdx = 0;
+    double bestDistSq = -1.0;
+    RectI bestLogical {};
+    for (std::size_t i = 0; i < monitors.size(); ++i) {
+        const MonitorInfo& m = monitors[i];
+        const UINT dpi = m.dpi >= 96 ? m.dpi : 96;
+        const double scale = static_cast<double>(dpi) / 96.0;
+        const RectI logical {
+            static_cast<int>(std::lround(m.workArea.left / scale)),
+            static_cast<int>(std::lround(m.workArea.top / scale)),
+            static_cast<int>(std::lround(m.workArea.right / scale)),
+            static_cast<int>(std::lround(m.workArea.bottom / scale)),
+        };
+        const double dx = cx < logical.left ? (logical.left - cx) : (cx > logical.right ? (cx - logical.right) : 0.0);
+        const double dy = cy < logical.top ? (logical.top - cy) : (cy > logical.bottom ? (cy - logical.bottom) : 0.0);
+        const double distSq = dx * dx + dy * dy;
+        if (bestDistSq < 0.0 || distSq < bestDistSq || (distSq == bestDistSq && m.primary)) {
+            bestDistSq = distSq;
+            bestIdx = i;
+            bestLogical = logical;
+        }
+    }
+    if (dpiOut)
+        *dpiOut = monitors[bestIdx].dpi >= 96 ? monitors[bestIdx].dpi : 96;
+    return bestLogical;
+}
+
 std::wstring publicDesktopFolder()
 {
     PWSTR raw = nullptr;

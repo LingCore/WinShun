@@ -472,15 +472,15 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
         // Accent handle bar inside capsule.
         if (horizontal) {
             const float barW = std::min(36.f * scale, W * 0.28f);
-            const float barH = 3.f * scale;
-            const D2D1_RECT_F barR = D2D1::RectF((W - barW) * 0.5f, H - barH - 3.f * scale, (W + barW) * 0.5f, H - 3.f * scale);
+            const float barH = 2.5f * scale;
+            const D2D1_RECT_F barR = D2D1::RectF((W - barW) * 0.5f, H - barH - 2.5f * scale, (W + barW) * 0.5f, H - 2.5f * scale);
             fillRound(m_target, m_brush, barR, barH * 0.5f, toD2D(activeAccent, 0.92f));
             const Tab* t = state.box.currentTab();
             const std::wstring title = t ? winshun::wide(t->title) : std::wstring(trW(look.lang, L"\u76d2\u5b50", L"Box"));
-            if (auto* fmt = textFormat(look.fontFamily, DWRITE_FONT_WEIGHT_SEMI_BOLD, 11.f * scale, look.lang, DWRITE_TEXT_ALIGNMENT_CENTER)) {
+            if (auto* fmt = textFormat(look.fontFamily, DWRITE_FONT_WEIGHT_SEMI_BOLD, 10.8f * scale, look.lang, DWRITE_TEXT_ALIGNMENT_CENTER)) {
                 if (auto* tb = solidBrush(toD2D(look.text)))
                     m_target->DrawTextW(title.c_str(), static_cast<UINT32>(title.size()), fmt,
-                        D2D1::RectF(8.f * scale, 1.f * scale, W - 8.f * scale, H - 6.f * scale), tb, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                        D2D1::RectF(10.f * scale, 2.f * scale, W - 10.f * scale, H - 6.5f * scale), tb, D2D1_DRAW_TEXT_OPTIONS_CLIP);
             }
         } else {
             // Vertical capsule tucked on left/right screen edge: accent bar + crisp vertical dot handle.
@@ -579,14 +579,26 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
                 m_target->DrawTextW(title.c_str(), static_cast<UINT32>(title.size()), fmt, titleR, textBrush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
     } else {
-        // Multi-tab strip with active indicator pill.
+        // Multi-tab strip with DirectWrite-measured exact tab widths and active indicator pill.
         const float tabGap = 4.f * scale;
         const float maxTabW = std::max(44.f * scale, (tabAvailW - tabGap * static_cast<float>(tabCount - 1)) / static_cast<float>(tabCount));
+        auto* fmtActive = textFormat(look.fontFamily, DWRITE_FONT_WEIGHT_SEMI_BOLD, 11.5f * scale, look.lang, DWRITE_TEXT_ALIGNMENT_CENTER);
+        auto* fmtNormal = textFormat(look.fontFamily, DWRITE_FONT_WEIGHT_NORMAL, 11.5f * scale, look.lang, DWRITE_TEXT_ALIGNMENT_CENTER);
         float tx = leftEdge;
         for (std::size_t i = 0; i < tabCount; ++i) {
             const bool isActive = static_cast<int>(i) == state.box.activeTab;
             const std::wstring tTitle = winshun::wide(state.box.tabs[i].title);
-            const float tabW = std::min(maxTabW, std::max(48.f * scale, static_cast<float>(tTitle.size()) * 11.f * scale + 18.f * scale));
+            IDWriteTextFormat* fmt = isActive ? fmtActive : fmtNormal;
+            float measuredW = static_cast<float>(tTitle.size()) * 9.5f * scale;
+            if (fmt && m_write) {
+                ComPtr<IDWriteTextLayout> lay;
+                if (SUCCEEDED(m_write->CreateTextLayout(tTitle.c_str(), static_cast<UINT32>(tTitle.size()), fmt, 400.f * scale, btnSize, &lay))) {
+                    DWRITE_TEXT_METRICS tm {};
+                    if (SUCCEEDED(lay->GetMetrics(&tm)))
+                        measuredW = std::ceil(tm.widthIncludingTrailingWhitespace);
+                }
+            }
+            const float tabW = std::min(maxTabW, std::max(44.f * scale, measuredW + 16.f * scale));
             if (tx + 30.f * scale > leftEdge + tabAvailW)
                 break;
             const float clampedW = std::min(tabW, leftEdge + tabAvailW - tx);
@@ -601,8 +613,7 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
             } else if (state.hoverTab == static_cast<int>(i)) {
                 fillRound(m_target, m_brush, tabR, look.smallRadius * scale, toD2D(look.hover));
             }
-            if (auto* fmt = textFormat(look.fontFamily, isActive ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
-                    11.5f * scale, look.lang, DWRITE_TEXT_ALIGNMENT_CENTER)) {
+            if (fmt) {
                 if (auto* textBrush = solidBrush(toD2D(isActive ? look.text : look.subtext))) {
                     const D2D1_RECT_F trRect = D2D1::RectF(tabR.left + 5.f * scale, tabR.top, tabR.right - 5.f * scale, tabR.bottom);
                     m_target->DrawTextW(tTitle.c_str(), static_cast<UINT32>(tTitle.size()), fmt, trRect, textBrush, D2D1_DRAW_TEXT_OPTIONS_CLIP);

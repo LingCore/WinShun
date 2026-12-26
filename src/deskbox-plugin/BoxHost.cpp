@@ -28,6 +28,7 @@ constexpr UINT kMsgDesktopDblClick = WM_APP + 6;
 constexpr UINT_PTR kTimerFade = 1;
 constexpr UINT_PTR kTimerEdgeTuck = 2;
 constexpr UINT_PTR kTimerScroll = 3;
+constexpr UINT_PTR kTimerTooltip = 4;
 constexpr UINT_PTR kTimerHostIconFlush = 1;
 constexpr UINT_PTR kTimerHostIdleTrim = 2;
 
@@ -422,6 +423,7 @@ void BoxHost::uiThreadMain()
             m_hidIconsForDesktopDblClick = false;
             setDesktopIconsVisible(true);
         }
+        m_tooltip.hide();
         m_folderWatcher.reset();
         for (auto& [id, bw] : m_windows) {
             if (bw->hwnd) {
@@ -592,6 +594,7 @@ void BoxHost::trimIdleResources()
     }
     // DWM retains its own composited texture for UpdateLayeredWindow windows, so we can
     // safely release the process-local DIBs, software D2D target, and stale icon bitmaps.
+    m_tooltip.hide();
     for (auto& [id, bw] : m_windows)
         bw->surface.reset();
     if (m_renderer)
@@ -817,30 +820,26 @@ void BoxHost::rebuildWindows()
         }
     }
 
-    const RectI workLogical = primaryWorkAreaLogical();
+    m_tooltip.hide();
     const auto monitors = enumerateMonitors();
-    UINT primaryDpi = 96;
-    for (const MonitorInfo& m : monitors) {
-        if (m.primary) {
-            primaryDpi = m.dpi;
-            break;
-        }
-    }
     FolderCache folderCache;
 
     for (const Box& b : layout.boxes) {
+        UINT boxDpi = 96;
+        const RectI boxWork = workAreaLogicalForBox(monitors, b.x, b.y, b.width, b.height, &boxDpi);
+        const double scale = static_cast<double>(boxDpi) / 96.0;
+        const RectI clamped = clampBoxRect(RectI {b.x, b.y, b.x + b.width, b.y + b.height}, boxWork, b.collapsed);
+        const int pxX = static_cast<int>(std::lround(clamped.left * scale));
+        const int pxY = static_cast<int>(std::lround(clamped.top * scale));
+        const int pxW = static_cast<int>(std::lround(clamped.width() * scale));
+        const int pxH = static_cast<int>(std::lround(clamped.height() * scale));
+
         auto it = m_windows.find(b.id);
         const bool isNew = (it == m_windows.end());
         if (isNew) {
             auto bw = std::make_unique<BoxWindow>();
             bw->id = b.id;
             bw->state.box = b;
-            const double scale = static_cast<double>(primaryDpi) / 96.0;
-            const RectI clamped = clampBoxRect(RectI {b.x, b.y, b.x + b.width, b.y + b.height}, workLogical, b.collapsed);
-            const int pxX = static_cast<int>(std::lround(clamped.left * scale));
-            const int pxY = static_cast<int>(std::lround(clamped.top * scale));
-            const int pxW = static_cast<int>(std::lround(clamped.width() * scale));
-            const int pxH = static_cast<int>(std::lround(clamped.height() * scale));
 
             bw->hwnd = ::CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW, kBoxClass, L"WinShunDeskBox",
                 WS_POPUP, pxX, pxY, pxW, pxH, nullptr, nullptr, ::GetModuleHandleW(nullptr), this);
@@ -919,13 +918,6 @@ void BoxHost::rebuildWindows()
                 it->second->state.capsuleMode = false;
                 it->second->edgeExpanded = false;
             }
-            const UINT dpi = dpiForWindow(it->second->hwnd);
-            const double scale = static_cast<double>(dpi) / 96.0;
-            const RectI clamped = clampBoxRect(RectI {b.x, b.y, b.x + b.width, b.y + b.height}, workLogical, b.collapsed);
-            const int pxX = static_cast<int>(std::lround(clamped.left * scale));
-            const int pxY = static_cast<int>(std::lround(clamped.top * scale));
-            const int pxW = static_cast<int>(std::lround(clamped.width() * scale));
-            const int pxH = static_cast<int>(std::lround(clamped.height() * scale));
             ::SetWindowPos(it->second->hwnd, nullptr, pxX, pxY, pxW, pxH, SWP_NOZORDER | SWP_NOACTIVATE);
         }
 
@@ -1320,6 +1312,37 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             paintBox(bw);
             return 0;
         }
+        if (wp == kTimerTooltip) {
+            ::KillTimer(bw.hwnd, kTimerTooltip);
+            if (m_menuOpen || bw.dragMode != DragMode::None || bw.scrollAnimating
+                || bw.state.box.collapsed || bw.state.capsuleMode || bw.state.globalPrivacy || bw.state.box.privacy) {
+                return 0;
+            }
+            if (bw.state.hoverIndex >= 0 && bw.state.hoverIndex < static_cast<int>(bw.state.visibleItems.size())) {
+                Look look;
+                {
+                    const std::lock_guard lock(m_mutex);
+                    look = m_look;
+                }
+                const bool zh = look.lang != Lang::En;
+                const FileEntry& entry = bw.state.visibleItems[static_cast<std::size_t>(bw.state.hoverIndex)];
+                std::wstring detail;
+                if (entry.isFolder) {
+                    detail = zh ? L"\u6587\u4ef6\u5939" : L"Folder";
+                } else {
+                    detail = formatFileSize(entry.sizeBytes);
+                }
+                if (entry.modifiedSec > 0) {
+                    const std::wstring mt = formatModifiedTime(entry.modifiedSec, bw.state.nowSec, zh);
+                    if (!mt.empty())
+                        detail += (detail.empty() ? L"" : L" \u00b7 ") + mt;
+                }
+                POINT anchor {};
+                ::GetCursorPos(&anchor);
+                m_tooltip.show(anchor, look, entry.name, detail);
+            }
+            return 0;
+        }
         if (wp == kTimerEdgeTuck) {
             ::KillTimer(bw.hwnd, kTimerEdgeTuck);
             if (!bw.state.box.edgeDock || !bw.edgeExpanded || m_menuOpen || m_peekActive.load()
@@ -1495,6 +1518,12 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             ? z.kind
             : HitKind::None;
         if (newHoverItem != bw.state.hoverIndex || newHoverTab != bw.state.hoverTab || newHoverBtn != bw.state.hoverButton) {
+            if (newHoverItem != bw.state.hoverIndex) {
+                m_tooltip.hide();
+                ::KillTimer(bw.hwnd, kTimerTooltip);
+                if (newHoverItem >= 0 && !bw.state.globalPrivacy && !bw.state.box.privacy)
+                    ::SetTimer(bw.hwnd, kTimerTooltip, 450, nullptr);
+            }
             bw.state.hoverIndex = newHoverItem;
             bw.state.hoverTab = newHoverTab;
             bw.state.hoverButton = newHoverBtn;
@@ -1504,6 +1533,8 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_MOUSELEAVE: {
         bw.trackingMouse = false;
+        ::KillTimer(bw.hwnd, kTimerTooltip);
+        m_tooltip.hide();
         if (bw.state.hoverIndex != -1 || bw.state.hoverTab != -1 || bw.state.hoverButton != HitKind::None) {
             bw.state.hoverIndex = -1;
             bw.state.hoverTab = -1;
@@ -1517,6 +1548,8 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_LBUTTONDOWN: {
+        ::KillTimer(bw.hwnd, kTimerTooltip);
+        m_tooltip.hide();
         ::SetFocus(bw.hwnd);
         const int x = GET_X_LPARAM(lp);
         const int y = GET_Y_LPARAM(lp);
@@ -1788,6 +1821,8 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_RBUTTONUP: {
+        ::KillTimer(bw.hwnd, kTimerTooltip);
+        m_tooltip.hide();
         const int x = GET_X_LPARAM(lp);
         const int y = GET_Y_LPARAM(lp);
         POINT screen {x, y};
@@ -1805,6 +1840,8 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_MOUSEWHEEL: {
+        ::KillTimer(bw.hwnd, kTimerTooltip);
+        m_tooltip.hide();
         const int delta = GET_WHEEL_DELTA_WPARAM(wp);
         const UINT dpi = dpiForWindow(bw.hwnd);
         const int step = static_cast<int>(std::lround(52.0 * dpi / 96.0));
@@ -1878,6 +1915,38 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             const FileEntry& entry = bw.state.visibleItems[static_cast<std::size_t>(bw.state.selectedIndex)];
             if (m_cb.onRequestRenameFile)
                 m_cb.onRequestRenameFile(winshun::utf8(entry.fullPath), winshun::utf8(entry.name));
+            return 0;
+        }
+        if (wp == VK_DELETE && bw.state.selectedIndex >= 0 && bw.state.selectedIndex < static_cast<int>(bw.state.visibleItems.size())) {
+            const FileEntry entry = bw.state.visibleItems[static_cast<std::size_t>(bw.state.selectedIndex)];
+            if (shellTrashFiles({entry.fullPath}, bw.hwnd)) {
+                refreshBoxContent(bw, true);
+                paintBox(bw);
+            }
+            return 0;
+        }
+        if (wp == 'C' && (::GetKeyState(VK_CONTROL) & 0x8000) != 0
+            && bw.state.selectedIndex >= 0 && bw.state.selectedIndex < static_cast<int>(bw.state.visibleItems.size())) {
+            const FileEntry& entry = bw.state.visibleItems[static_cast<std::size_t>(bw.state.selectedIndex)];
+            bool zh = true;
+            {
+                const std::lock_guard lock(m_mutex);
+                zh = m_look.lang != Lang::En;
+            }
+            if (copyTextToClipboard(entry.fullPath) && m_cb.onNotify)
+                m_cb.onNotify(zh ? "\u5df2\u590d\u5236\u8def\u5f84" : "Path copied");
+            return 0;
+        }
+        if (wp == VK_F5) {
+            if (const Tab* t = bw.state.box.currentTab()) {
+                if (t->kind == BoxKind::Smart) {
+                    if (m_cb.onRequestSmartRefresh)
+                        m_cb.onRequestSmartRefresh(bw.id, t->id);
+                } else if (t->kind == BoxKind::Folder) {
+                    refreshBoxContent(bw, true);
+                    paintBox(bw);
+                }
+            }
             return 0;
         }
         if ((wp == VK_DOWN || wp == VK_UP) && !bw.state.visibleItems.empty()) {

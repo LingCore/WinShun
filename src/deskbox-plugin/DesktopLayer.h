@@ -25,6 +25,9 @@ RectI primaryWorkAreaLogical();
 // Work area (in logical coordinates at that monitor's DPI) of the monitor containing `hwnd` or `screenPt`.
 RectI workAreaLogicalForWindow(HWND hwnd);
 RectI workAreaLogicalForRect(const RECT& physicalRect, UINT* dpiOut = nullptr);
+// Picks the monitor whose logical work area contains (or is closest to) the box center,
+// preserving multi-monitor layouts instead of snapping secondary-monitor boxes back to primary.
+RectI workAreaLogicalForBox(const std::vector<MonitorInfo>& monitors, int boxX, int boxY, int boxW, int boxH, UINT* dpiOut = nullptr);
 UINT dpiForRect(const RectI& physicalRect);
 UINT dpiForWindow(HWND hwnd);
 

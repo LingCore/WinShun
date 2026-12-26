@@ -306,6 +306,13 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
         ok &= deskbox::renderThemedMenuPreview(ms, fluentLight, 144, menuSample, 0)
             && deskbox::BoxRenderer::saveSurfacePng(ms, outDir / L"menu-fluent-light-150.png");
     }
+    {
+        deskbox::Surface ts;
+        const deskbox::Look brandDark = deskbox::lookOf(Json::Object {{"uiStyle", "brand"}, {"corners", "round"}}, "dark", "zh", 92);
+        ok &= deskbox::renderThemedTooltip(ts, brandDark, 144,
+                  L"Calip-0.1.8-windows-x64-portable.exe", L"18.4 MB \u00b7 \u4eca\u5929 11:05")
+            && deskbox::BoxRenderer::saveSurfacePng(ts, outDir / L"tooltip-brand-dark-150.png");
+    }
 
     return ok ? 0 : 1;
 }

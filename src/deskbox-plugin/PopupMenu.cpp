@@ -16,6 +16,7 @@ namespace deskbox {
 namespace {
 
 constexpr wchar_t kMenuClass[] = L"WinShunDeskBoxMenu";
+constexpr wchar_t kTooltipClass[] = L"WinShunDeskBoxTooltip";
 
 D2D1_COLOR_F d2dColor(std::uint32_t argb, float alphaMul = 1.f) noexcept
 {
@@ -421,6 +422,160 @@ bool renderThemedMenuPreview(Surface& surface, const Look& look, UINT dpi, const
     }
     const MenuMetrics m = measureMenu(write.Get(), look, dpi, entries);
     return paintMenu(d2d.Get(), write.Get(), surface, look, dpi, entries, m, hoverIndex);
+}
+
+bool renderThemedTooltip(Surface& surface, const Look& look, UINT dpi, const std::wstring& title, const std::wstring& detail)
+{
+    if (title.empty())
+        return false;
+    ComPtr<ID2D1Factory> d2d;
+    ComPtr<IDWriteFactory> write;
+    if (FAILED(::D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2d.GetAddressOf()))
+        || FAILED(::DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(write.GetAddressOf())))) {
+        return false;
+    }
+
+    const float scale = static_cast<float>(dpi) / 96.f;
+    const float padX = std::round(10.f * scale);
+    const float padY = std::round(7.f * scale);
+    const float gapY = detail.empty() ? 0.f : std::round(2.f * scale);
+    const float maxContentW = 340.f * scale;
+    const wchar_t* loc = look.lang == Lang::En ? L"en-us" : look.lang == Lang::ZhTw ? L"zh-tw" : L"zh-cn";
+
+    ComPtr<IDWriteTextFormat> fmtTitle;
+    ComPtr<IDWriteTextFormat> fmtDetail;
+    write->CreateTextFormat(look.fontFamily.c_str(), nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL,
+        DWRITE_FONT_STRETCH_NORMAL, 12.f * scale, loc, &fmtTitle);
+    write->CreateTextFormat(look.fontFamily.c_str(), nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+        DWRITE_FONT_STRETCH_NORMAL, 10.5f * scale, loc, &fmtDetail);
+    if (!fmtTitle)
+        return false;
+    fmtTitle->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+    if (fmtDetail)
+        fmtDetail->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+
+    ComPtr<IDWriteTextLayout> titleLay;
+    if (FAILED(write->CreateTextLayout(title.c_str(), static_cast<UINT32>(title.size()), fmtTitle.Get(), maxContentW, 96.f * scale, &titleLay)))
+        return false;
+    DWRITE_TEXT_METRICS tm {};
+    titleLay->GetMetrics(&tm);
+    const float titleW = std::min(maxContentW, std::ceil(tm.widthIncludingTrailingWhitespace));
+    const float titleH = std::min(56.f * scale, std::ceil(tm.height));
+
+    float detailW = 0.f;
+    float detailH = 0.f;
+    ComPtr<IDWriteTextLayout> detailLay;
+    if (!detail.empty() && fmtDetail
+        && SUCCEEDED(write->CreateTextLayout(detail.c_str(), static_cast<UINT32>(detail.size()), fmtDetail.Get(), maxContentW, 30.f * scale, &detailLay))) {
+        DWRITE_TEXT_METRICS dm {};
+        detailLay->GetMetrics(&dm);
+        detailW = std::min(maxContentW, std::ceil(dm.widthIncludingTrailingWhitespace));
+        detailH = std::ceil(dm.height);
+    }
+
+    const int w = static_cast<int>(std::ceil(std::max(titleW, detailW) + padX * 2.f));
+    const int h = static_cast<int>(std::ceil(titleH + gapY + detailH + padY * 2.f));
+    if (w <= 0 || h <= 0 || !surface.ensure(w, h))
+        return false;
+
+    const D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96.f, 96.f);
+    ComPtr<ID2D1DCRenderTarget> rt;
+    if (FAILED(d2d->CreateDCRenderTarget(&props, &rt)))
+        return false;
+    const RECT bindR {0, 0, w, h};
+    if (FAILED(rt->BindDC(surface.dc, &bindR)))
+        return false;
+
+    ComPtr<ID2D1SolidColorBrush> brush;
+    if (FAILED(rt->CreateSolidColorBrush(d2dColor(look.menuBackground | 0xFF000000u), &brush)))
+        return false;
+
+    const float borderW = std::max(1.f, std::floor(scale));
+    const float radius = look.rounded ? std::min(8.f, look.menuRadius) * scale : 0.f;
+    const D2D1_RECT_F card = D2D1::RectF(0.f, 0.f, static_cast<float>(w), static_cast<float>(h));
+
+    rt->BeginDraw();
+    rt->SetTransform(D2D1::Matrix3x2F::Identity());
+    rt->Clear(D2D1::ColorF(0, 0.f));
+    rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+    rt->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+
+    rt->FillRoundedRectangle(D2D1::RoundedRect(card, radius, radius), brush.Get());
+
+    brush->SetColor(d2dColor(look.text));
+    rt->DrawTextLayout(D2D1::Point2F(padX, padY), titleLay.Get(), brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+
+    if (detailLay) {
+        brush->SetColor(d2dColor(look.subtext));
+        rt->DrawTextLayout(D2D1::Point2F(padX, padY + titleH + gapY), detailLay.Get(), brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    }
+
+    brush->SetColor(d2dColor(look.menuEdge));
+    const float half = borderW * 0.5f;
+    const float inner = std::max(0.f, radius - half);
+    rt->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(half, half, card.right - half, card.bottom - half), inner, inner), brush.Get(), borderW);
+
+    return SUCCEEDED(rt->EndDraw());
+}
+
+void HoverTooltip::show(POINT anchorScreen, const Look& look, const std::wstring& title, const std::wstring& detail)
+{
+    hide();
+    if (title.empty())
+        return;
+
+    static const bool registered = [] {
+        WNDCLASSEXW wc {};
+        wc.cbSize = sizeof(wc);
+        wc.lpfnWndProc = ::DefWindowProcW;
+        wc.hInstance = ::GetModuleHandleW(nullptr);
+        wc.lpszClassName = kTooltipClass;
+        return ::RegisterClassExW(&wc) != 0;
+    }();
+    (void)registered;
+
+    const RECT probe {anchorScreen.x, anchorScreen.y, anchorScreen.x + 1, anchorScreen.y + 1};
+    UINT dpi = 96;
+    workAreaLogicalForRect(probe, &dpi);
+
+    Surface surf;
+    if (!renderThemedTooltip(surf, look, dpi, title, detail))
+        return;
+
+    HMONITOR hMon = ::MonitorFromPoint(anchorScreen, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO mi {};
+    mi.cbSize = sizeof(mi);
+    RECT work {0, 0, 1920, 1040};
+    if (hMon && ::GetMonitorInfoW(hMon, &mi))
+        work = mi.rcWork;
+
+    const int gap = static_cast<int>(std::lround(10.0 * dpi / 96.0));
+    int x = anchorScreen.x;
+    int y = anchorScreen.y + gap;
+    if (x + surf.width > work.right - 8)
+        x = std::max<int>(work.left + 8, work.right - 8 - surf.width);
+    if (y + surf.height > work.bottom - 8)
+        y = std::max<int>(work.top + 8, anchorScreen.y - surf.height - gap);
+
+    m_hwnd = ::CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+        kTooltipClass, L"", WS_POPUP, x, y, surf.width, surf.height, nullptr, nullptr, ::GetModuleHandleW(nullptr), nullptr);
+    if (!m_hwnd)
+        return;
+
+    POINT src {0, 0};
+    POINT dst {x, y};
+    SIZE sz {surf.width, surf.height};
+    BLENDFUNCTION bf {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+    ::UpdateLayeredWindow(m_hwnd, nullptr, &dst, &sz, surf.dc, &src, 0, &bf, ULW_ALPHA);
+    ::ShowWindow(m_hwnd, SW_SHOWNA);
+}
+
+void HoverTooltip::hide()
+{
+    if (m_hwnd && ::IsWindow(m_hwnd))
+        ::DestroyWindow(m_hwnd);
+    m_hwnd = nullptr;
 }
 
 } // namespace deskbox
