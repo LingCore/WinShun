@@ -20,6 +20,7 @@ struct FileEntry {
     std::int64_t modifiedSec = 0; // Unix epoch seconds
 
     std::wstring displayName(bool showExtensions) const;
+    bool operator==(const FileEntry&) const = default;
 };
 
 // Formats human-readable file size ("1.4 MB", "420 KB", "0 B").

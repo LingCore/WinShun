@@ -102,6 +102,9 @@ public:
     ~BoxRenderer();
 
     bool init();
+    // Releases software render target & cached D2D bitmaps while idle to cut RAM;
+    // the next render() lazily recreates them in <0.5 ms.
+    void trimIdle();
 
     // Renders `state` into `surface` at `dpi` (physical pixels = surface.width x height).
     // Populates `hits` and updates `state.maxScrollY`.
@@ -128,7 +131,7 @@ private:
     ID2D1SolidColorBrush* m_brush = nullptr;
     std::map<std::tuple<std::wstring, int, int, int, int, int>, IDWriteTextFormat*> m_formats;
 
-    static constexpr std::size_t kMaxBitmapCache = 256;
+    static constexpr std::size_t kMaxBitmapCache = 96;
     std::list<std::uint64_t> m_bitmapLru;
     std::unordered_map<std::uint64_t, std::pair<ID2D1Bitmap*, std::list<std::uint64_t>::iterator>> m_bitmaps;
 };

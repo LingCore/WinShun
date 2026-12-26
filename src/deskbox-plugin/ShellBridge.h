@@ -19,6 +19,7 @@
 #include <list>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -61,7 +62,8 @@ bool showNativeContextMenu(HWND owner, POINT screenPt, const std::wstring& path)
 // Initiates an OLE drag-out operation for `files` so they can be dropped into Explorer, WeChat, browsers, etc.
 bool startShellFileDrag(const std::vector<std::wstring>& files);
 
-// Bounded-LRU async icon & thumbnail cache (STA worker thread, <= kMaxEntries).
+// Bounded-LRU async icon & thumbnail cache (on-demand STA worker thread with
+// 10s idle auto-exit so COM/Shell caches release when idle, <= kMaxEntries).
 class IconCache {
 public:
     explicit IconCache(std::function<void()> onIconReady);
@@ -72,6 +74,7 @@ public:
 
     // Returns cached icon if available; otherwise queues async extraction and returns nullptr.
     std::shared_ptr<const IconBitmap> getOrRequest(const std::wstring& path, bool isFolder, int pixelSize);
+    void trimIdle(std::size_t maxKeep = 64);
     void clear();
 
 private:
@@ -85,12 +88,13 @@ private:
     void workerLoop();
     static std::shared_ptr<IconBitmap> extractIcon(const std::wstring& path, bool isFolder, int pixelSize);
 
-    static constexpr std::size_t kMaxEntries = 256;
+    static constexpr std::size_t kMaxEntries = 128;
 
     std::function<void()> m_onReady;
     std::mutex m_mutex;
     std::condition_variable m_cv;
     bool m_stop = false;
+    bool m_workerRunning = false;
     std::list<std::wstring> m_lru;
     std::unordered_map<std::wstring, std::pair<std::shared_ptr<const IconBitmap>, std::list<std::wstring>::iterator>> m_cache;
     std::unordered_map<std::wstring, bool> m_pending;
@@ -98,23 +102,27 @@ private:
     std::thread m_worker;
 };
 
-// Debounced directory watcher backed by overlapped ReadDirectoryChangesW.
-class FolderWatcher {
+// Single-thread multiplexed debounced directory watcher backed by overlapped
+// ReadDirectoryChangesW (1 OS thread for all watched folders; 0 threads when empty).
+class MultiFolderWatcher {
 public:
-    FolderWatcher(std::wstring folderPath, std::function<void()> onChanged);
-    ~FolderWatcher();
+    explicit MultiFolderWatcher(std::function<void(std::set<std::wstring>)> onChanged);
+    ~MultiFolderWatcher();
 
-    FolderWatcher(const FolderWatcher&) = delete;
-    FolderWatcher& operator=(const FolderWatcher&) = delete;
+    MultiFolderWatcher(const MultiFolderWatcher&) = delete;
+    MultiFolderWatcher& operator=(const MultiFolderWatcher&) = delete;
 
-    const std::wstring& path() const noexcept { return m_path; }
+    void setFolders(std::set<std::wstring> folders);
 
 private:
     void run();
 
-    std::wstring m_path;
-    std::function<void()> m_onChanged;
-    HANDLE m_stopEvent = nullptr;
+    std::function<void(std::set<std::wstring>)> m_onChanged;
+    std::mutex m_mutex;
+    std::set<std::wstring> m_desired;
+    bool m_stop = false;
+    bool m_dirty = false;
+    HANDLE m_wakeEvent = nullptr;
     std::thread m_thread;
 };
 

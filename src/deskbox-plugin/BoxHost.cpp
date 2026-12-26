@@ -29,6 +29,7 @@ constexpr UINT_PTR kTimerFade = 1;
 constexpr UINT_PTR kTimerEdgeTuck = 2;
 constexpr UINT_PTR kTimerScroll = 3;
 constexpr UINT_PTR kTimerHostIconFlush = 1;
+constexpr UINT_PTR kTimerHostIdleTrim = 2;
 
 enum class DragMode {
     None,
@@ -175,6 +176,7 @@ struct BoxHost::BoxWindow {
     ULONGLONG fadeStartTick = 0;
     int scrollTargetY = 0;
     bool scrollAnimating = false;
+    bool hasPainted = false;
     int dragHoverTab = -1;
     ULONGLONG dragHoverStartTick = 0;
     bool edgeExpanded = false;
@@ -259,16 +261,25 @@ void BoxHost::applySettings(const HostSettings& settings)
 
 void BoxHost::setSmartItems(const std::string& tabId, std::vector<FileEntry> items, std::wstring notice)
 {
+    bool changed = false;
     {
         const std::lock_guard lock(m_mutex);
-        m_smartCache[tabId] = std::move(items);
-        if (notice.empty())
-            m_smartNotices.erase(tabId);
-        else
-            m_smartNotices[tabId] = std::move(notice);
-        m_dirtyLook = true;
+        auto it = m_smartCache.find(tabId);
+        const bool itemsSame = (it != m_smartCache.end() && it->second == items);
+        auto nit = m_smartNotices.find(tabId);
+        const std::wstring prevNotice = (nit != m_smartNotices.end()) ? nit->second : std::wstring();
+        const bool noticeSame = (prevNotice == notice);
+        if (!itemsSame || !noticeSame) {
+            m_smartCache[tabId] = std::move(items);
+            if (notice.empty())
+                m_smartNotices.erase(tabId);
+            else
+                m_smartNotices[tabId] = std::move(notice);
+            m_dirtySmartTabs.insert(tabId);
+            changed = true;
+        }
     }
-    if (m_hostHwnd)
+    if (changed && m_hostHwnd)
         ::PostMessageW(m_hostHwnd, kMsgWake, 0, 0);
 }
 
@@ -371,6 +382,14 @@ void BoxHost::uiThreadMain()
             if (!m_iconsDirty.exchange(true, std::memory_order_acq_rel) && m_hostHwnd && ::IsWindow(m_hostHwnd))
                 ::PostMessageW(m_hostHwnd, kMsgIconsReady, 0, 0);
         });
+        m_folderWatcher = std::make_unique<MultiFolderWatcher>([this](std::set<std::wstring> changed) {
+            {
+                const std::lock_guard lock(m_mutex);
+                m_changedFolders.insert(changed.begin(), changed.end());
+            }
+            if (m_hostHwnd && ::IsWindow(m_hostHwnd))
+                ::PostMessageW(m_hostHwnd, kMsgFolderChanged, 0, 0);
+        });
 
         processSync();
 
@@ -393,7 +412,7 @@ void BoxHost::uiThreadMain()
             m_hidIconsForDesktopDblClick = false;
             setDesktopIconsVisible(true);
         }
-        m_watchers.clear();
+        m_folderWatcher.reset();
         for (auto& [id, bw] : m_windows) {
             if (bw->hwnd) {
                 if (bw->dropTarget) {
@@ -457,10 +476,29 @@ LRESULT CALLBACK BoxHost::hostWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         return 0;
     }
+    if (msg == WM_TIMER && wp == kTimerHostIdleTrim) {
+        ::KillTimer(hwnd, kTimerHostIdleTrim);
+        self->trimIdleResources();
+        return 0;
+    }
     if (msg == kMsgFolderChanged) {
+        std::set<std::wstring> changed;
+        {
+            const std::lock_guard lock(self->m_mutex);
+            changed.swap(self->m_changedFolders);
+        }
+        if (changed.empty())
+            return 0;
+        const std::wstring pubDesktop = publicDesktopFolder();
         FolderCache cache;
         for (auto& [id, bw] : self->m_windows) {
-            if (const Tab* t = bw->state.box.currentTab(); t && t->kind == BoxKind::Folder) {
+            const Tab* t = bw->state.box.currentTab();
+            if (!t || t->kind != BoxKind::Folder)
+                continue;
+            const std::wstring dir = self->resolveTabFolder(*bw, *t);
+            const bool affects = changed.contains(dir)
+                || (bw->subPathStack.empty() && isDesktopToken(t->folderPath) && !pubDesktop.empty() && changed.contains(pubDesktop));
+            if (affects) {
                 self->refreshBoxContent(*bw, true, &cache);
                 self->paintBox(*bw);
             }
@@ -502,11 +540,13 @@ void BoxHost::processSync()
     bool needLayout = false;
     bool needLook = false;
     bool needRefresh = false;
+    std::set<std::string> dirtySmart;
     {
         const std::lock_guard lock(m_mutex);
         needLayout = m_dirtyLayout;
         needLook = m_dirtyLook;
         needRefresh = m_dirtyRefresh;
+        dirtySmart.swap(m_dirtySmartTabs);
         m_dirtyLayout = m_dirtyLook = m_dirtyRefresh = false;
     }
 
@@ -520,7 +560,36 @@ void BoxHost::processSync()
             refreshBoxContent(*bw, needRefresh, needRefresh ? &cache : nullptr);
             paintBox(*bw);
         }
+    } else if (!dirtySmart.empty()) {
+        for (auto& [id, bw] : m_windows) {
+            const Tab* t = bw->state.box.currentTab();
+            if (t && t->kind == BoxKind::Smart && dirtySmart.contains(t->id)) {
+                refreshBoxContent(*bw, false);
+                if (bw->hwnd && ::IsWindowVisible(bw->hwnd))
+                    paintBox(*bw);
+            }
+        }
     }
+}
+
+void BoxHost::trimIdleResources()
+{
+    if (m_menuOpen)
+        return;
+    for (const auto& [id, bw] : m_windows) {
+        if (bw->dragMode != DragMode::None || bw->scrollAnimating || bw->fadeAlpha != 255)
+            return;
+    }
+    // DWM retains its own composited texture for UpdateLayeredWindow windows, so we can
+    // safely release the process-local DIBs, software D2D target, and stale icon bitmaps.
+    for (auto& [id, bw] : m_windows)
+        bw->surface.reset();
+    if (m_renderer)
+        m_renderer->trimIdle();
+    if (m_iconCache)
+        m_iconCache->trimIdle(64);
+    ::HeapCompact(::GetProcessHeap(), 0);
+    ::SetProcessWorkingSetSizeEx(::GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1), 0);
 }
 
 LRESULT CALLBACK BoxHost::desktopMouseProc(int nCode, WPARAM wp, LPARAM lp)
@@ -861,20 +930,8 @@ void BoxHost::rebuildWatchers()
             }
         }
     }
-    for (auto it = m_watchers.begin(); it != m_watchers.end();) {
-        if (!wanted.contains(it->first))
-            it = m_watchers.erase(it);
-        else
-            ++it;
-    }
-    for (const std::wstring& folder : wanted) {
-        if (!m_watchers.contains(folder)) {
-            m_watchers.emplace(folder, std::make_unique<FolderWatcher>(folder, [this] {
-                if (m_hostHwnd && ::IsWindow(m_hostHwnd))
-                    ::PostMessageW(m_hostHwnd, kMsgFolderChanged, 0, 0);
-            }));
-        }
-    }
+    if (m_folderWatcher)
+        m_folderWatcher->setFolders(std::move(wanted));
 }
 
 std::wstring BoxHost::resolveTabFolder(const BoxWindow& bw, const Tab& tab) const
@@ -1006,7 +1063,9 @@ void BoxHost::refreshBoxContent(BoxWindow& bw, bool reloadDisk, FolderCache* cac
         bw.state.visibleItems = filterAndSort(bw.rawItems, bw.state.filterQuery, tab->sortBy, tab->sortDesc);
     } else if (tab->kind == BoxKind::Note) {
         bw.rawItems.clear();
+        bw.rawItems.shrink_to_fit();
         bw.state.visibleItems.clear();
+        bw.state.visibleItems.shrink_to_fit();
         std::wstring cached;
         {
             const std::lock_guard lock(m_mutex);
@@ -1024,6 +1083,7 @@ void BoxHost::paintBox(BoxWindow& bw)
 {
     if (!bw.hwnd || !::IsWindow(bw.hwnd) || !m_renderer)
         return;
+    wsplugin::Working working;
     RECT rc {};
     if (!::GetWindowRect(bw.hwnd, &rc))
         return;
@@ -1046,7 +1106,10 @@ void BoxHost::paintBox(BoxWindow& bw)
     if (!m_renderer->render(bw.surface, look, dpi, bw.state, bw.hits))
         return;
 
+    bw.hasPainted = true;
     presentBox(bw);
+    if (m_hostHwnd && ::IsWindow(m_hostHwnd))
+        ::SetTimer(m_hostHwnd, kTimerHostIdleTrim, 15000, nullptr);
 }
 
 void BoxHost::presentBox(BoxWindow& bw)
@@ -1133,7 +1196,6 @@ LRESULT CALLBACK BoxHost::boxWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
 LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
 {
-    wsplugin::Working working;
     switch (msg) {
     case WM_WINDOWPOSCHANGING: {
         // When not in Peek mode, keep window anchored at bottom Z-order so it never covers active apps.
@@ -1374,9 +1436,9 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             bw.state.snapActive = didSnap;
             const int newW = r.right - r.left;
             const int newH = r.bottom - r.top;
-            if (bw.dragMode == DragMode::Move && !snapChanged
-                && bw.surface.dc && bw.surface.width == newW && bw.surface.height == newH) {
-                // Zero-repaint pure compositor move: 144/240 Hz smooth dragging with ~0% CPU.
+            if (bw.dragMode == DragMode::Move && !snapChanged && bw.hasPainted) {
+                // Zero-repaint pure compositor move (works even after idle DIB reclaim):
+                // DWM keeps the layered window texture and slides it at native refresh rate.
                 ::SetWindowPos(bw.hwnd, nullptr, r.left, r.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
                 return 0;
             }

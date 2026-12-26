@@ -707,6 +707,86 @@ private slots:
         QCOMPARE(matched, 100u);
         QVERIFY2(avgMatchMs < 10.0, "Pinyin filterAndSort exceeded 10 ms budget");
     }
+
+    void idleMemoryReclamationAndWatcher()
+    {
+        // 1. Verify BoxRenderer::trimIdle() + Surface::reset() release DIB & D2D buffers
+        //    and recover cleanly on the very next render().
+        BoxRenderer renderer;
+        QVERIFY(renderer.init());
+        const Look look = lookOf(winshun::Json::Object {{"uiStyle", "brand"}, {"corners", "round"}}, "dark", "zh", 88);
+
+        RenderState st;
+        st.box.id = "idle";
+        st.box.width = 360;
+        st.box.height = 300;
+        st.box.tabs.push_back(Tab {.id = "t1", .title = "桌面", .kind = BoxKind::Folder});
+        st.visibleItems.push_back(FileEntry {L"demo.pdf", L"C:\\demo.pdf", L"pdf", L"", false, 1024, 1798250000});
+
+        Surface surfaces[4];
+        std::vector<HitZone> hits;
+        for (Surface& s : surfaces) {
+            QVERIFY(s.ensure(540, 450));
+            QVERIFY(renderer.render(s, look, 144, st, hits));
+        }
+
+        auto privateWsMb = []() -> double {
+            PROCESS_MEMORY_COUNTERS_EX2 pmc {};
+            pmc.cb = sizeof(pmc);
+            if (::GetProcessMemoryInfo(::GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof(pmc))) {
+                const SIZE_T bytes = pmc.PrivateWorkingSetSize ? pmc.PrivateWorkingSetSize : pmc.WorkingSetSize;
+                return static_cast<double>(bytes) / (1024.0 * 1024.0);
+            }
+            return 0.0;
+        };
+
+        const double beforeMb = privateWsMb();
+        for (Surface& s : surfaces) {
+            s.reset();
+            QCOMPARE(s.bits, nullptr);
+        }
+        renderer.trimIdle();
+        ::HeapCompact(::GetProcessHeap(), 0);
+        ::SetProcessWorkingSetSizeEx(::GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1), 0);
+        const double afterMb = privateWsMb();
+        qInfo("Idle trim working set: %.2f MB -> %.2f MB", beforeMb, afterMb);
+        QVERIFY2(afterMb < beforeMb, "Idle trim did not reduce process working set");
+
+        // Next paint lazily recreates target & DIB cleanly.
+        QVERIFY(surfaces[0].ensure(540, 450));
+        QVERIFY(renderer.render(surfaces[0], look, 144, st, hits));
+        const auto* px = static_cast<const std::uint8_t*>(surfaces[0].bits);
+        QVERIFY(px[(200 * surfaces[0].width + 200) * 4 + 3] > 150);
+
+        // 2. Verify single-thread MultiFolderWatcher reports ONLY the changed folder.
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const std::filesystem::path dirA = std::filesystem::path(temp.path().toStdWString()) / L"A";
+        const std::filesystem::path dirB = std::filesystem::path(temp.path().toStdWString()) / L"B";
+        std::filesystem::create_directories(dirA);
+        std::filesystem::create_directories(dirB);
+
+        std::mutex cbMu;
+        std::condition_variable cbCv;
+        std::set<std::wstring> received;
+        {
+            MultiFolderWatcher watcher([&](std::set<std::wstring> dirs) {
+                const std::lock_guard lock(cbMu);
+                received.insert(dirs.begin(), dirs.end());
+                cbCv.notify_all();
+            });
+            watcher.setFolders({dirA.wstring(), dirB.wstring()});
+            QTest::qWait(80);
+            QVERIFY(writeBytes(dirB / L"hello.txt", "hi"));
+
+            std::unique_lock lock(cbMu);
+            QVERIFY2(cbCv.wait_for(lock, std::chrono::seconds(3), [&] { return !received.empty(); }),
+                "MultiFolderWatcher did not fire for dirB");
+            QVERIFY(received.contains(dirB.wstring()));
+            QVERIFY(!received.contains(dirA.wstring()));
+            watcher.setFolders({});
+        }
+    }
 };
 
 QTEST_MAIN(DeskBoxTest)

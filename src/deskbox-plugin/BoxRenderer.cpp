@@ -285,6 +285,11 @@ void BoxRenderer::clearTargetResources()
     safeRelease(m_target);
 }
 
+void BoxRenderer::trimIdle()
+{
+    clearTargetResources();
+}
+
 bool BoxRenderer::init()
 {
     if (FAILED(::D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &m_d2d)))

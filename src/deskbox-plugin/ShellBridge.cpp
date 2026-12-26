@@ -447,7 +447,6 @@ bool startShellFileDrag(const std::vector<std::wstring>& files)
 
 IconCache::IconCache(std::function<void()> onIconReady)
     : m_onReady(std::move(onIconReady))
-    , m_worker([this] { workerLoop(); })
 {
 }
 
@@ -466,19 +465,40 @@ std::shared_ptr<const IconBitmap> IconCache::getOrRequest(const std::wstring& pa
 {
     const int clampedSize = bucketIconSize(std::clamp(pixelSize, 16, 96));
     const std::wstring key = path + L"|" + std::to_wstring(clampedSize);
+    std::thread oldFinished;
     {
         const std::lock_guard lock(m_mutex);
         if (auto it = m_cache.find(key); it != m_cache.end()) {
             m_lru.splice(m_lru.begin(), m_lru, it->second.second);
             return it->second.first;
         }
-        if (!m_pending.contains(key)) {
+        if (!m_pending.contains(key) && !m_stop) {
             m_pending[key] = true;
             m_queue.push_back(Request {key, path, isFolder, clampedSize});
-            m_cv.notify_one();
+            if (!m_workerRunning) {
+                oldFinished = std::move(m_worker);
+                m_workerRunning = true;
+                m_worker = std::thread([this] { workerLoop(); });
+            } else {
+                m_cv.notify_one();
+            }
         }
     }
+    if (oldFinished.joinable())
+        oldFinished.join();
     return nullptr;
+}
+
+void IconCache::trimIdle(std::size_t maxKeep)
+{
+    const std::lock_guard lock(m_mutex);
+    while (m_lru.size() > maxKeep) {
+        const std::wstring victim = m_lru.back();
+        m_lru.pop_back();
+        m_cache.erase(victim);
+    }
+    if (m_queue.empty())
+        m_queue.shrink_to_fit();
 }
 
 void IconCache::clear()
@@ -488,6 +508,7 @@ void IconCache::clear()
     m_lru.clear();
     m_pending.clear();
     m_queue.clear();
+    m_queue.shrink_to_fit();
 }
 
 void IconCache::workerLoop()
@@ -498,9 +519,11 @@ void IconCache::workerLoop()
             Request req;
             {
                 std::unique_lock lock(m_mutex);
-                m_cv.wait(lock, [this] { return m_stop || !m_queue.empty(); });
-                if (m_stop)
+                m_cv.wait_for(lock, std::chrono::seconds(10), [this] { return m_stop || !m_queue.empty(); });
+                if (m_stop || m_queue.empty()) {
+                    m_workerRunning = false;
                     break;
+                }
                 req = std::move(m_queue.front());
                 m_queue.pop_front();
             }
@@ -531,6 +554,8 @@ void IconCache::workerLoop()
         if (SUCCEEDED(com))
             ::CoUninitialize();
     } catch (...) {
+        const std::lock_guard lock(m_mutex);
+        m_workerRunning = false;
     }
 }
 
@@ -562,85 +587,158 @@ std::shared_ptr<IconBitmap> IconCache::extractIcon(const std::wstring& path, boo
     return nullptr;
 }
 
-// ---- FolderWatcher ------------------------------------------------------------
+// ---- MultiFolderWatcher -------------------------------------------------------
 
-FolderWatcher::FolderWatcher(std::wstring folderPath, std::function<void()> onChanged)
-    : m_path(std::move(folderPath))
-    , m_onChanged(std::move(onChanged))
-    , m_stopEvent(::CreateEventW(nullptr, TRUE, FALSE, nullptr))
-    , m_thread([this] { run(); })
+MultiFolderWatcher::MultiFolderWatcher(std::function<void(std::set<std::wstring>)> onChanged)
+    : m_onChanged(std::move(onChanged))
+    , m_wakeEvent(::CreateEventW(nullptr, FALSE, FALSE, nullptr))
 {
 }
 
-FolderWatcher::~FolderWatcher()
+MultiFolderWatcher::~MultiFolderWatcher()
 {
-    if (m_stopEvent)
-        ::SetEvent(m_stopEvent);
+    {
+        const std::lock_guard lock(m_mutex);
+        m_stop = true;
+    }
+    if (m_wakeEvent)
+        ::SetEvent(m_wakeEvent);
     if (m_thread.joinable())
         m_thread.join();
-    if (m_stopEvent)
-        ::CloseHandle(m_stopEvent);
+    if (m_wakeEvent)
+        ::CloseHandle(m_wakeEvent);
 }
 
-void FolderWatcher::run()
+void MultiFolderWatcher::setFolders(std::set<std::wstring> folders)
 {
-    try {
-        HANDLE dir = ::CreateFileW(m_path.c_str(), FILE_LIST_DIRECTORY,
-            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
-            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, nullptr);
-        if (dir == INVALID_HANDLE_VALUE)
+    bool startThread = false;
+    {
+        const std::lock_guard lock(m_mutex);
+        if (m_stop || folders == m_desired)
             return;
+        m_desired = std::move(folders);
+        m_dirty = true;
+        if (!m_desired.empty() && !m_thread.joinable())
+            startThread = true;
+    }
+    if (startThread)
+        m_thread = std::thread([this] { run(); });
+    else if (m_wakeEvent)
+        ::SetEvent(m_wakeEvent);
+}
 
-        HANDLE ioEvent = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
-        if (!ioEvent) {
-            ::CloseHandle(dir);
-            return;
+void MultiFolderWatcher::run()
+{
+    struct Slot {
+        std::wstring path;
+        HANDLE dir = INVALID_HANDLE_VALUE;
+        HANDLE event = nullptr;
+        OVERLAPPED ov {};
+        alignas(DWORD) std::uint8_t buffer[4096] {};
+        bool armed = false;
+
+        ~Slot()
+        {
+            if (dir != INVALID_HANDLE_VALUE) {
+                if (armed)
+                    ::CancelIoEx(dir, &ov);
+                ::CloseHandle(dir);
+            }
+            if (event)
+                ::CloseHandle(event);
         }
+    };
 
-        alignas(DWORD) std::uint8_t buffer[16 * 1024];
-        bool pendingNotify = false;
+    auto arm = [](Slot& s) {
+        s.ov = {};
+        s.ov.hEvent = s.event;
+        ::ResetEvent(s.event);
+        s.armed = ::ReadDirectoryChangesW(s.dir, s.buffer, sizeof(s.buffer), FALSE,
+            FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE,
+            nullptr, &s.ov, nullptr) != FALSE;
+        return s.armed;
+    };
+
+    try {
+        std::vector<std::unique_ptr<Slot>> watchSlots;
+        std::set<std::wstring> pendingChanged;
         auto lastChange = std::chrono::steady_clock::now();
 
         for (;;) {
-            OVERLAPPED ov {};
-            ov.hEvent = ioEvent;
-            ::ResetEvent(ioEvent);
-            const BOOL issued = ::ReadDirectoryChangesW(dir, buffer, sizeof(buffer), FALSE,
-                FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE,
-                nullptr, &ov, nullptr);
-            if (!issued)
+            bool stopNow = false;
+            bool syncSlots = false;
+            std::set<std::wstring> desired;
+            {
+                const std::lock_guard lock(m_mutex);
+                stopNow = m_stop;
+                if (m_dirty) {
+                    syncSlots = true;
+                    m_dirty = false;
+                    desired = m_desired;
+                }
+            }
+            if (stopNow)
                 break;
 
-            HANDLE handles[2] = {m_stopEvent, ioEvent};
-            for (;;) {
-                const DWORD timeout = pendingNotify ? 200u : INFINITE;
-                const DWORD wait = ::WaitForMultipleObjects(2, handles, FALSE, timeout);
-                if (wait == WAIT_OBJECT_0) {
-                    ::CancelIoEx(dir, &ov);
-                    ::CloseHandle(ioEvent);
-                    ::CloseHandle(dir);
-                    return;
-                }
-                if (wait == WAIT_OBJECT_0 + 1) {
-                    DWORD bytes = 0;
-                    if (::GetOverlappedResult(dir, &ov, &bytes, FALSE)) {
-                        pendingNotify = true;
-                        lastChange = std::chrono::steady_clock::now();
+            if (syncSlots) {
+                std::erase_if(watchSlots, [&](const std::unique_ptr<Slot>& s) { return !desired.contains(s->path); });
+                for (const std::wstring& path : desired) {
+                    if (watchSlots.size() >= MAXIMUM_WAIT_OBJECTS - 1)
+                        break;
+                    const bool exists = std::ranges::any_of(watchSlots, [&](const auto& s) { return s->path == path; });
+                    if (exists)
+                        continue;
+                    HANDLE dir = ::CreateFileW(path.c_str(), FILE_LIST_DIRECTORY,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, nullptr);
+                    if (dir == INVALID_HANDLE_VALUE)
+                        continue;
+                    HANDLE ev = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
+                    if (!ev) {
+                        ::CloseHandle(dir);
+                        continue;
                     }
-                    break; // re-arm ReadDirectoryChangesW immediately
+                    auto s = std::make_unique<Slot>();
+                    s->path = path;
+                    s->dir = dir;
+                    s->event = ev;
+                    if (arm(*s))
+                        watchSlots.push_back(std::move(s));
                 }
-                if (wait == WAIT_TIMEOUT && pendingNotify) {
-                    if (std::chrono::steady_clock::now() - lastChange >= std::chrono::milliseconds(180)) {
-                        pendingNotify = false;
-                        if (m_onChanged)
-                            m_onChanged();
-                    }
+            }
+
+            std::vector<HANDLE> handles;
+            handles.reserve(1 + watchSlots.size());
+            handles.push_back(m_wakeEvent);
+            for (const auto& s : watchSlots)
+                handles.push_back(s->event);
+
+            const DWORD timeout = pendingChanged.empty() ? INFINITE : 180u;
+            const DWORD wait = ::WaitForMultipleObjects(static_cast<DWORD>(handles.size()), handles.data(), FALSE, timeout);
+            if (wait == WAIT_OBJECT_0) {
+                continue;
+            }
+            if (wait > WAIT_OBJECT_0 && wait < WAIT_OBJECT_0 + handles.size()) {
+                const std::size_t idx = static_cast<std::size_t>(wait - WAIT_OBJECT_0 - 1);
+                Slot& s = *watchSlots[idx];
+                DWORD bytes = 0;
+                if (::GetOverlappedResult(s.dir, &s.ov, &bytes, FALSE)) {
+                    pendingChanged.insert(s.path);
+                    lastChange = std::chrono::steady_clock::now();
+                }
+                if (!arm(s))
+                    watchSlots.erase(watchSlots.begin() + static_cast<std::ptrdiff_t>(idx));
+                continue;
+            }
+            if (wait == WAIT_TIMEOUT && !pendingChanged.empty()) {
+                if (std::chrono::steady_clock::now() - lastChange >= std::chrono::milliseconds(160)) {
+                    std::set<std::wstring> batch;
+                    batch.swap(pendingChanged);
+                    if (m_onChanged)
+                        m_onChanged(std::move(batch));
                 }
             }
         }
-
-        ::CloseHandle(ioEvent);
-        ::CloseHandle(dir);
     } catch (...) {
     }
 }

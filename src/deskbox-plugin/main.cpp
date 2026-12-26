@@ -1454,16 +1454,23 @@ private:
 
     void refreshAllSmartTabs()
     {
+        const bool peek = m_host && m_host->isPeekActive();
         std::vector<deskbox::Tab> smartTabs;
         {
             const std::lock_guard lock(m_mutex);
+            if (m_layout.hidden && !peek)
+                return;
             for (const deskbox::Box& b : m_layout.boxes) {
-                for (const deskbox::Tab& t : b.tabs) {
-                    if (t.kind == deskbox::BoxKind::Smart)
-                        smartTabs.push_back(t);
-                }
+                if (b.collapsed)
+                    continue;
+                // Only poll the currently active Smart tab so inactive/hidden tabs don't
+                // wake the process or trigger unnecessary index IPC every 30 seconds.
+                if (const deskbox::Tab* t = b.currentTab(); t && t->kind == deskbox::BoxKind::Smart)
+                    smartTabs.push_back(*t);
             }
         }
+        if (smartTabs.empty())
+            return;
         for (const deskbox::Tab& t : smartTabs) {
             if (m_stopping.load())
                 return;

@@ -17,6 +17,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -85,6 +86,7 @@ private:
     void rebuildWatchers();
     void paintBox(BoxWindow& bw);
     void presentBox(BoxWindow& bw);
+    void trimIdleResources();
     void applyZOrderAll(bool activateFirst, const std::string& focusBoxId = {});
     void saveAndNotifyLayout();
     void updateDesktopHook();
@@ -117,6 +119,8 @@ private:
     std::map<std::string, std::vector<FileEntry>> m_smartCache;
     std::map<std::string, std::wstring> m_smartNotices;
     std::map<std::string, std::wstring> m_noteCache;
+    std::set<std::string> m_dirtySmartTabs;
+    std::set<std::wstring> m_changedFolders;
     std::string m_pendingFocusBox;
     bool m_dirtyLayout = false;
     bool m_dirtyLook = false;
@@ -135,7 +139,7 @@ private:
     std::unique_ptr<BoxRenderer> m_renderer;
     std::unique_ptr<IconCache> m_iconCache;
     std::map<std::string, std::unique_ptr<BoxWindow>> m_windows;
-    std::map<std::wstring, std::unique_ptr<FolderWatcher>> m_watchers;
+    std::unique_ptr<MultiFolderWatcher> m_folderWatcher;
     std::thread m_thread;
 };
 
