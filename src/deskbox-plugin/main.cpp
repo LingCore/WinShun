@@ -34,6 +34,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <ctime>
+#include <deque>
 #include <fstream>
 #include <iterator>
 #include <memory>
@@ -1297,8 +1298,14 @@ protected:
 
     void shuttingDown() override
     {
-        m_stopping = true;
+        {
+            const std::lock_guard lock(m_mutex);
+            m_stopping = true;
+        }
+        m_windowCv.notify_all();
         m_smartCv.notify_all();
+        if (m_windowThread.joinable())
+            m_windowThread.join();
         if (m_smartThread.joinable())
             m_smartThread.join();
         if (m_host) {
@@ -1541,6 +1548,47 @@ private:
         addBoxInternal(std::move(t));
     }
 
+    // The desktop STA must keep dispatching input while WinShun creates a
+    // window. Only the worker waits for the SDK reply, never the mouse hook.
+    void requestWindow(Json spec)
+    {
+        {
+            const std::lock_guard lock(m_mutex);
+            if (m_stopping)
+                return;
+            if (!m_windowThread.joinable())
+                m_windowThread = std::thread([this] { windowLoop(); });
+            // Repeated requests replace a pending window with the same id.
+            std::erase_if(m_pendingWindows, [&](const Json& pending) {
+                return pending["id"].toString() == spec["id"].toString();
+            });
+            m_pendingWindows.push_back(std::move(spec));
+        }
+        m_windowCv.notify_one();
+    }
+
+    void windowLoop()
+    {
+        for (;;) {
+            Json spec;
+            {
+                std::unique_lock lock(m_mutex);
+                m_windowCv.wait(lock, [this] { return m_stopping || !m_pendingWindows.empty(); });
+                if (m_stopping)
+                    return;
+                spec = std::move(m_pendingWindows.front());
+                m_pendingWindows.pop_front();
+            }
+            const auto id = spec["id"].toString();
+            const auto start = ::GetTickCount64();
+            const auto reply = openUi(std::move(spec), &m_stopping);
+            const auto ms = ::GetTickCount64() - start;
+            if (!m_stopping && (reply.has("error") || ms >= 150))
+                log("warning", "ui_open " + id + " elapsed_ms=" + std::to_string(ms)
+                    + " error=" + std::to_string(reply["error"]["code"].toInt(0)));
+        }
+    }
+
     void openManager(const std::string& tab)
     {
         openManagerWithPanel(tab, "none");
@@ -1558,7 +1606,7 @@ private:
         const deskbox::ConflictReport conflicts = precomputed
             ? *precomputed
             : deskbox::detectDesktopConflicts(dbl, chinese());
-        openUi(deskbox::buildWelcomeWindow(conflicts, dbl, deskbox::langOf(locale())));
+        requestWindow(deskbox::buildWelcomeWindow(conflicts, dbl, deskbox::langOf(locale())));
     }
 
     void openManagerWithPanel(const std::string& tab, const std::string& panel)
@@ -1582,7 +1630,7 @@ private:
             dbl = m_hostSettings.doubleClickHide;
         }
         const deskbox::ConflictReport conflicts = deskbox::detectDesktopConflicts(dbl, chinese());
-        openUi(deskbox::buildManagerWindow(layout, ui, deskbox::loadUndoHistory(dataPath()),
+        requestWindow(deskbox::buildManagerWindow(layout, ui, deskbox::loadUndoHistory(dataPath()),
             deskbox::listLayoutBackups(dataPath()), deskbox::langOf(locale()), conflicts));
     }
 
@@ -1685,7 +1733,7 @@ private:
         }
         if (hasHostUi()) {
             const deskbox::ConflictReport conflicts = deskbox::detectDesktopConflicts(dbl, chinese());
-            openUi(deskbox::buildManagerWindow(layout, ui, deskbox::loadUndoHistory(dataPath()),
+            requestWindow(deskbox::buildManagerWindow(layout, ui, deskbox::loadUndoHistory(dataPath()),
                 deskbox::listLayoutBackups(dataPath()), deskbox::langOf(locale()), conflicts));
         }
     }
@@ -1740,7 +1788,7 @@ private:
             m_ui.editingNoteText = content;
             uiCopy = m_ui;
         }
-        openUi(deskbox::buildNoteEditorWindow(uiCopy, deskbox::langOf(locale())));
+        requestWindow(deskbox::buildNoteEditorWindow(uiCopy, deskbox::langOf(locale())));
     }
 
     void saveNoteFromUi(const std::string& content)
@@ -1792,7 +1840,7 @@ private:
             m_ui.renameInitial = initial;
             uiCopy = m_ui;
         }
-        openUi(deskbox::buildRenameWindow(uiCopy, deskbox::langOf(locale())));
+        requestWindow(deskbox::buildRenameWindow(uiCopy, deskbox::langOf(locale())));
     }
 
     void applyRenameFromUi(const std::string& rawValue)
@@ -1992,6 +2040,9 @@ private:
     std::mutex m_smartMutex;
     std::condition_variable m_smartCv;
     std::thread m_smartThread;
+    std::deque<Json> m_pendingWindows;
+    std::condition_variable m_windowCv;
+    std::thread m_windowThread;
 };
 
 } // namespace

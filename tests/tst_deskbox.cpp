@@ -1165,6 +1165,83 @@ private slots:
         QCOMPARE(proc.exitCode(), 0);
     }
 
+    void renameDoesNotWaitForHostOnDesktopThread()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = std::filesystem::path(temp.path().toStdWString());
+        const auto folder = root / L"files";
+        QVERIFY(writeBytes(folder / L"before.txt", "rename fixture"));
+        LayoutState layout;
+        layout.hidden = true;
+        Box box;
+        box.id = "test";
+        box.tabs.push_back(Tab {.id = "folder", .title = "Files", .folderPath = winshun::utf8(folder.wstring())});
+        layout.boxes.push_back(box);
+        QVERIFY(saveLayoutFile(root / L"layout.json", layout));
+
+        QProcess proc;
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.insert(u"WINSHUN_DESKBOX_NO_DESKTOP_TOGGLE"_s, u"1"_s);
+        proc.setProcessEnvironment(env);
+        proc.start(QString::fromUtf8(WINSHUN_DESKBOX_EXE), {});
+        QVERIFY(proc.waitForStarted());
+        const auto init = rpcCall(proc, 1, u"initialize"_s, {
+            {u"dataDir"_s, temp.path()}, {u"pluginDir"_s, temp.path()},
+            {u"capabilities"_s, QJsonObject {{u"hostUi"_s, true}}},
+        });
+        QVERIFY(init.contains(u"result"_s));
+        const auto findBox = [&]() -> HWND {
+            HWND handle = nullptr;
+            while ((handle = ::FindWindowExW(nullptr, handle, L"WinShunDeskBoxWindow", nullptr))) {
+                DWORD pid = 0;
+                ::GetWindowThreadProcessId(handle, &pid);
+                if (pid == static_cast<DWORD>(proc.processId()))
+                    return handle;
+            }
+            return nullptr;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(findBox(), 3000);
+        const HWND hwnd = findBox();
+        DWORD_PTR result = 0;
+        QVERIFY(::SendMessageTimeoutW(hwnd, WM_KEYDOWN, VK_DOWN, 0, SMTO_BLOCK, 3000, &result));
+        QElapsedTimer timer;
+        timer.start();
+        QVERIFY(::PostMessageW(hwnd, WM_KEYDOWN, VK_F2, 0));
+        const auto next = [&] {
+            return QJsonDocument::fromJson(QByteArray::fromStdString(readLineBlocking(proc))).object();
+        };
+        const auto send = [&](const QJsonObject& obj) {
+            proc.write(QJsonDocument(obj).toJson(QJsonDocument::Compact) + '\n');
+            proc.waitForBytesWritten(1000);
+        };
+        const auto open = next();
+        const auto args = open[u"params"_s].toObject();
+        QCOMPARE(args[u"name"_s].toString(), u"ui_open"_s);
+        QCOMPARE(args[u"arguments"_s].toObject()[u"values"_s].toObject()[u"rename_value"_s].toString(), u"before.txt"_s);
+        const auto openUs = timer.nsecsElapsed() / 1000;
+        // Hold back the host reply until the desktop thread has had a chance to process input.
+        timer.restart();
+        const auto responsive = ::SendMessageTimeoutW(hwnd, WM_NULL, 0, 0, SMTO_BLOCK, 300, &result);
+        const auto pingUs = timer.nsecsElapsed() / 1000;
+        send({{u"jsonrpc"_s, u"2.0"_s}, {u"id"_s, open[u"id"_s]}, {u"result"_s, QJsonObject {}}});
+        timer.restart();
+        send({{u"jsonrpc"_s, u"2.0"_s}, {u"method"_s, u"ui/event"_s}, {u"params"_s, QJsonObject {
+            {u"windowId"_s, u"rename"_s}, {u"type"_s, u"submit"_s}, {u"id"_s, u"rename_value"_s},
+            {u"values"_s, QJsonObject {{u"rename_value"_s, u"after.txt"_s}}},
+        }}});
+        const auto close = next();
+        qInfo("F2 to request %lld us, desktop ping %lld us, submit to close request %lld us",
+            openUs, pingUs, timer.nsecsElapsed() / 1000);
+        QCOMPARE(close[u"params"_s].toObject()[u"name"_s].toString(), u"ui_close"_s);
+        send({{u"jsonrpc"_s, u"2.0"_s}, {u"id"_s, close[u"id"_s]}, {u"result"_s, QJsonObject {}}});
+        QVERIFY(std::filesystem::exists(folder / L"after.txt"));
+        QVERIFY(!std::filesystem::exists(folder / L"before.txt"));
+        QVERIFY(rpcCall(proc, 2, u"shutdown"_s, {}).contains(u"result"_s));
+        QVERIFY(proc.waitForFinished(5000));
+        QVERIFY2(responsive, "Waiting for ui_open blocked the desktop message loop");
+    }
+
     void performanceBudget()
     {
         // 1. Direct2D software renderer throughput at 150% DPI with 24 items & cached IconBitmaps.
