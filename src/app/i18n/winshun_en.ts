@@ -2393,6 +2393,58 @@
 </context>
 <context>
     <name>ClipboardPage</name>
+    <message numerus="yes">
+        <source>拖动 %Ln 条到分组</source>
+        <translation>
+            <numerusform>Drag %Ln item to a group</numerusform>
+            <numerusform>Drag %Ln items to a group</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>拖动到分组</source>
+        <translation>Drag to a group</translation>
+    </message>
+    <message numerus="yes">
+        <source>移 %Ln 条到新分组…</source>
+        <translation>
+            <numerusform>Move %Ln item to a new group…</numerusform>
+            <numerusform>Move %Ln items to a new group…</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>移到新分组…</source>
+        <translation>Move to a new group…</translation>
+    </message>
+    <message numerus="yes">
+        <source>移出分组（%Ln 条）</source>
+        <translation>
+            <numerusform>Remove %Ln item from group</numerusform>
+            <numerusform>Remove %Ln items from group</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>移出分组</source>
+        <translation>Remove from group</translation>
+    </message>
+    <message numerus="yes">
+        <source>固定 %Ln 条</source>
+        <translation>
+            <numerusform>Pin %Ln item</numerusform>
+            <numerusform>Pin %Ln items</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>固定</source>
+        <translation>Pin</translation>
+    </message>
+    <message>
+        <source>移 %1 条到“%2”</source>
+        <translation>Move %1 items to “%2”</translation>
+    </message>
+    <message>
+        <source>移到“%1”</source>
+        <translation>Move to “%1”</translation>
+    </message>
     <message>
         <source>备注，搜它也能找到这一条</source>
         <translation>A note; searching for it finds this entry too</translation>

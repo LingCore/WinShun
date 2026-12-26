@@ -39,10 +39,91 @@ Item {
             Qt.callLater(() => flick.contentX = Math.min(tabsX, Math.max(0, flick.contentWidth - flick.width)))
     }
 
+    property bool suppressTips: false // entry drag in progress: hide tab-bar hover tips
     signal nameCommitted(string name)
     signal nameCancelled()
     signal menuRequested(int category, point globalPos)
     signal filterMenuRequested(Item anchor)
+    signal entryDropScrolled()
+
+    // Entry drag-to-group highlight and edge auto-scroll state (ClipboardPage).
+    property int entryDropTab: -1
+    property bool entryDropNew: false
+    property int entryDropScrollDir: 0
+    Timer {
+        interval: 16
+        repeat: true
+        running: tabs.entryDropScrollDir !== 0
+        onTriggered: {
+            const maxX = Math.max(0, flick.contentWidth - flick.width)
+            const next = Math.max(0, Math.min(maxX, flick.contentX + tabs.entryDropScrollDir * 8))
+            if (next === flick.contentX) {
+                tabs.entryDropScrollDir = 0
+                return
+            }
+            flick.contentX = next
+            tabs.entryDropScrolled()
+        }
+    }
+    function clearEntryDrop() {
+        entryDropTab = -1
+        entryDropNew = false
+        entryDropScrollDir = 0
+    }
+    function hitEntryDrop(scenePos: point, canAcceptTab) {
+        if (!tabs.visible || tabs.naming) {
+            clearEntryDrop()
+            return null
+        }
+        const tp = tabs.mapFromItem(null, scenePos.x, scenePos.y)
+        if (tp.y < -6 || tp.y > tabs.height + 6 || tp.x < 0 || tp.x > tabs.width) {
+            clearEntryDrop()
+            return null
+        }
+        const fp = flick.mapFromItem(null, scenePos.x, scenePos.y)
+        const maxX = Math.max(0, flick.contentWidth - flick.width)
+        if (maxX > 0 && fp.x >= -12 && fp.x < 24 && flick.contentX > 0)
+            entryDropScrollDir = -1
+        else if (maxX > 0 && fp.x > flick.width - 24 && fp.x <= flick.width + 12 && flick.contentX < maxX)
+            entryDropScrollDir = 1
+        else
+            entryDropScrollDir = 0
+
+        if (fp.x < 0 || fp.x > flick.width) {
+            entryDropTab = -1
+            entryDropNew = false
+            return null
+        }
+        const list = tabs.clipboard.categories
+        for (let i = 0; i < chips.count && i < list.length; ++i) {
+            const it = chips.itemAt(i)
+            if (!it || !it.visible)
+                continue
+            const ip = it.mapFromItem(null, scenePos.x, scenePos.y)
+            if (ip.x >= -3 && ip.x <= it.width + 3) {
+                const data = list[i]
+                if (canAcceptTab(i, data)) {
+                    entryDropTab = i
+                    entryDropNew = false
+                    return { kind: "tab", index: i, group: data.group, pinned: !!data.pinned, title: data.title }
+                }
+                entryDropTab = -1
+                entryDropNew = false
+                return null
+            }
+        }
+        if (addChip.visible) {
+            const ap = addChip.mapFromItem(null, scenePos.x, scenePos.y)
+            if (ap.x >= -3 && ap.x <= addChip.width + 3) {
+                entryDropTab = -1
+                entryDropNew = true
+                return { kind: "new", index: -1, group: -1, pinned: false, title: "" }
+            }
+        }
+        entryDropTab = -1
+        entryDropNew = false
+        return null
+    }
 
     // A tab dragged toward another place in the row (built-in or group's):
     // its chip comes along under the pointer (ghost) and the others make
@@ -224,6 +305,7 @@ Item {
                         hovered: area.containsMouse
                         pressed: area.pressed
                         dragged: tabs.dragging
+                        dropTarget: tabs.entryDropTab === chip.index
                     }
 
                     MouseArea {
@@ -401,6 +483,7 @@ Item {
 
             Item { // + : a new group
                 id: addChip
+                objectName: "clipTabAdd"
                 visible: !tabs.naming
                 width: height
                 height: tabs.metrics.chipHeight + 2
@@ -409,12 +492,21 @@ Item {
                     id: addKey
                     anchors.fill: parent
                     part: Theme.keySurface
-                    hovered: addArea.containsMouse
+                    hovered: addArea.containsMouse || tabs.entryDropNew
                     pressed: addArea.pressed
                     flat: true
                     corner: Theme.chipRadius
                     role: "toolbar"
                     dpr: tabs.dpr
+                }
+
+                Rectangle {
+                    anchors.fill: parent
+                    visible: tabs.entryDropNew
+                    radius: Theme.chipRadius
+                    color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+                    border.width: Theme.edge(tabs.dpr) * 2
+                    border.color: Theme.accent
                 }
 
                 Glyph {
@@ -431,7 +523,10 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: tabs.clipboard.groupNameRequested(-2, 0) // a new, empty group
+                    onClicked: {
+                        addTip.dismiss()
+                        tabs.clipboard.groupNameRequested(-2, 0) // a new, empty group
+                    }
                 }
             }
         }
@@ -562,6 +657,7 @@ Item {
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             cursorShape: Qt.PointingHandCursor
             onClicked: (mouse) => {
+                filterTip.dismiss()
                 if (mouse.button === Qt.RightButton && filterChip.active)
                     tabs.clipboard.setTypeFilter("all")
                 else
@@ -612,18 +708,23 @@ Item {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: tabs.clipboard.pinnedFirst = !tabs.clipboard.pinnedFirst
+            onClicked: {
+                orderTip.dismiss()
+                tabs.clipboard.pinnedFirst = !tabs.clipboard.pinnedFirst
+            }
         }
     }
 
     HoverTip {
-        target: filterArea.containsMouse ? filterChip : null
+        id: filterTip
+        target: !tabs.suppressTips && !tabs.dragging && filterArea.containsMouse ? filterChip : null
         text: filterChip.active ? qsTr("当前仅看%1（点击切换，右键清除筛选）").arg(filterChip.activeLabel)
                                 : qsTr("按类型筛选：文本、链接、图片、文件")
     }
 
     HoverTip {
-        target: orderArea.containsMouse ? orderChip : null
+        id: orderTip
+        target: !tabs.suppressTips && !tabs.dragging && orderArea.containsMouse ? orderChip : null
         text: tabs.clipboard.pinnedFirst ? qsTr("固定的始终排在最前（可拖动调整顺序）。点一下改为平时按时间")
                                          : qsTr("平时按时间，搜索时固定优先。点一下让平时也固定排在最前")
     }
@@ -637,7 +738,8 @@ Item {
     }
 
     HoverTip {
-        target: addArea.containsMouse ? addChip : null
+        id: addTip
+        target: !tabs.suppressTips && !tabs.dragging && addArea.containsMouse ? addChip : null
         text: qsTr("新建分组：放进分组的内容不会过期")
     }
 

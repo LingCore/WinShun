@@ -2389,6 +2389,54 @@
 </context>
 <context>
     <name>ClipboardPage</name>
+    <message numerus="yes">
+        <source>拖动 %Ln 条到分组</source>
+        <translation>
+            <numerusform>拖動 %Ln 條到分組</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>拖动到分组</source>
+        <translation>拖動到分組</translation>
+    </message>
+    <message numerus="yes">
+        <source>移 %Ln 条到新分组…</source>
+        <translation>
+            <numerusform>移 %Ln 條到新分組…</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>移到新分组…</source>
+        <translation>移到新分組…</translation>
+    </message>
+    <message numerus="yes">
+        <source>移出分组（%Ln 条）</source>
+        <translation>
+            <numerusform>移出分組（%Ln 條）</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>移出分组</source>
+        <translation>移出分組</translation>
+    </message>
+    <message numerus="yes">
+        <source>固定 %Ln 条</source>
+        <translation>
+            <numerusform>固定 %Ln 條</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>固定</source>
+        <translation>固定</translation>
+    </message>
+    <message>
+        <source>移 %1 条到“%2”</source>
+        <translation>移 %1 條到「%2」</translation>
+    </message>
+    <message>
+        <source>移到“%1”</source>
+        <translation>移到「%1」</translation>
+    </message>
     <message>
         <source>备注，搜它也能找到这一条</source>
         <translation>備註，搜它也能找到這一條</translation>

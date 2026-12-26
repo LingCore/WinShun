@@ -15,6 +15,7 @@ Item {
     property bool hovered: false
     property bool pressed: false
     property bool dragged: false // the row is being dragged: no hover
+    property bool dropTarget: false // an entry is being dragged over this tab
     readonly property real dpr: Screen.devicePixelRatio
     property UiScale metrics: Theme.metrics
 
@@ -32,11 +33,20 @@ Item {
         anchors.fill: parent
         part: Theme.chipSurface
         checked: card.active
-        hovered: card.hovered && !card.dragged
+        hovered: (card.hovered && !card.dragged) || card.dropTarget
         pressed: card.pressed
         isAll: card.isAll
         role: "group"
         dpr: card.dpr
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        visible: card.dropTarget
+        radius: Theme.chipRadius
+        color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+        border.width: Theme.edge(card.dpr) * 2
+        border.color: Theme.accent
     }
 
     Row {

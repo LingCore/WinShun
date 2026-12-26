@@ -172,6 +172,7 @@ Item {
         list.reveal(row)
     }
     function windowHidden() {
+        cancelEntryDrag()
         findingGroup = false
         pictureViewOpen = false
         closePreview(clipboard.previewRestore) // kept for next time, if asked to (Settings::clipboardPreviewRestore)
@@ -179,6 +180,101 @@ Item {
         numberHints.closed()
         closeContextMenu() // its window kept: made anew, it would draw its first frame again
         tabs.stopNaming()
+    }
+
+    // Left-button drag of an entry: inside the window it targets the group tabs
+    // (全部 leaves a group, 固定/custom groups move there, + names a new group);
+    // once the pointer leaves the window it hands off to Clipboard::dragOut.
+    property int entryDragRow: -1
+    property real entryDragClipId: 0
+    property int entryDragCount: 0
+    property int entryDragKind: 0
+    property bool entryDragPinned: false
+    property string entryDragGroupName: ""
+    property string entryDragLabel: ""
+    property point entryDragPos: Qt.point(0, 0)
+    property point entryDragScenePos: Qt.point(0, 0)
+    property var entryDropTarget: null
+    readonly property bool entryDragActive: entryDragRow >= 0
+
+    function resolveEntryDragRow(): int {
+        if (entryDragRow < 0)
+            return -1
+        if (clipboard.items.idAt(entryDragRow) === entryDragClipId)
+            return entryDragRow
+        const limit = Math.min(clipboard.items.count, 100)
+        for (let i = 0; i < limit; ++i) {
+            if (clipboard.items.idAt(i) === entryDragClipId)
+                return i
+        }
+        return -1
+    }
+    function canAcceptEntryDrop(tabIndex: int, tabData): bool {
+        if (!tabData)
+            return false
+        const cur = page.currentCategory
+        if ((cur.group ?? 0) > 0 && tabData.group === cur.group)
+            return false
+        if (entryDragCount <= 1) {
+            if (tabData.group === 0)
+                return entryDragPinned || entryDragGroupName.length > 0
+            if (tabData.pinned)
+                return !entryDragPinned
+            return entryDragPinned || entryDragGroupName !== tabData.title
+        }
+        if (tabData.group === 0)
+            return (cur.group ?? 0) > 0 || entryDragPinned || entryDragGroupName.length > 0
+        return true
+    }
+    function beginEntryDrag(rowItem, scenePos: point) {
+        clearHover()
+        closeContextMenu()
+        list.stopScrolling()
+        const isPicked = selectedCount > 1 && rowItem.order > 0
+        entryDragRow = rowItem.index
+        entryDragClipId = rowItem.clipId
+        entryDragCount = isPicked ? selectedCount : 1
+        entryDragKind = rowItem.kind
+        entryDragPinned = rowItem.pinned
+        entryDragGroupName = rowItem.groupName
+        entryDragLabel = rowItem.spoken.replace(/\s+/g, " ").trim().slice(0, 48)
+        updateEntryDrag(scenePos)
+    }
+    function updateEntryDrag(scenePos: point) {
+        if (!entryDragActive)
+            return
+        entryDragScenePos = scenePos
+        const p = page.mapFromItem(null, scenePos.x, scenePos.y)
+        if (p.x < 0 || p.x > page.width || p.y < 0 || p.y > page.height) {
+            const targetRow = resolveEntryDragRow()
+            cancelEntryDrag()
+            if (targetRow >= 0)
+                clipboard.dragOut(targetRow)
+            return
+        }
+        entryDragPos = p
+        entryDropTarget = tabs.hitEntryDrop(scenePos, (i, data) => page.canAcceptEntryDrop(i, data))
+    }
+    function finishEntryDrag(commit: bool) {
+        const target = entryDropTarget
+        const rowIdx = commit ? resolveEntryDragRow() : -1
+        cancelEntryDrag()
+        if (!commit || !target || rowIdx < 0)
+            return
+        if (target.kind === "new")
+            clipboard.groupNameRequested(rowIdx, 0)
+        else if (target.kind === "tab")
+            clipboard.moveToGroup(rowIdx, target.group)
+    }
+    function cancelEntryDrag() {
+        entryDragRow = -1
+        entryDragClipId = 0
+        entryDragCount = 0
+        entryDragPinned = false
+        entryDragGroupName = ""
+        entryDragLabel = ""
+        entryDropTarget = null
+        tabs.clearEntryDrop()
     }
 
     // Several rows: Ctrl+click toggles one, Shift+click or Shift+arrows take
@@ -498,7 +594,7 @@ Item {
         // On its way to the preview the pointer passes rows it is not going
         // for: the preview stays unless it stops on one (GitHub #713).
         const passing = previewAim.heading(globalPos, previewArea())
-        if (findingGroup || menuOpen || previewSizing || list.rowDragging || (Qt.application.keyboardModifiers & (Qt.ControlModifier | Qt.ShiftModifier)))
+        if (findingGroup || menuOpen || previewSizing || list.rowDragging || entryDragActive || (Qt.application.keyboardModifiers & (Qt.ControlModifier | Qt.ShiftModifier)))
             return
         // Counted from entering the row, not from the last move: a hand
         // never holds quite still, so restarting on each move kept the
@@ -521,7 +617,7 @@ Item {
         onTriggered: {
             if (aiming && previewAim.over(page.previewArea()))
                 return // gone on into the preview
-            if (!page.findingGroup && !page.menuOpen && !page.previewSizing && !list.rowDragging
+            if (!page.findingGroup && !page.menuOpen && !page.previewSizing && !list.rowDragging && !page.entryDragActive
                     && !(Qt.application.keyboardModifiers & (Qt.ControlModifier | Qt.ShiftModifier))
                     && page.hoverCandidate >= 0 && page.hoverCandidate < list.count) {
                 page.hoverIndex = page.hoverCandidate === list.currentIndex ? -1 : page.hoverCandidate
@@ -873,7 +969,9 @@ Item {
                 return
             break
         case Qt.Key_Escape:
-            if (pictureViewOpen)
+            if (entryDragActive)
+                cancelEntryDrag()
+            else if (pictureViewOpen)
                 pictureViewOpen = false
             else if (selectedCount > 0)
                 clipboard.clearSelection()
@@ -1393,6 +1491,7 @@ Item {
             parentLeft: page.x
             edge: page.frame.resizeMargin(page.dpr)
             clipboard: page.clipboard
+            suppressTips: page.entryDragActive
             onNameCommitted: (name) => page.commitName(name)
             onNameCancelled: {
                 page.notingId = 0
@@ -1401,6 +1500,7 @@ Item {
             }
             onMenuRequested: (category, globalPos) => page.openCategoryMenu(category, globalPos)
             onFilterMenuRequested: (anchorItem) => page.openTypeFilterMenu(anchorItem)
+            onEntryDropScrolled: if (page.entryDragActive) page.updateEntryDrag(page.entryDragScenePos)
         }
 
         // A program named in the search ("@", "@wx"): the programs to choose
@@ -1626,7 +1726,13 @@ Item {
                         metrics: page.metrics
                         dpr: page.dpr
                         actionsPool: clipActions
+                        canDragToGroup: tabs.visible && !tabs.naming && !page.clipboard.holding
+                        entryDragged: page.entryDragActive && (page.entryDragRow === index || (page.entryDragCount > 1 && order > 0))
+                        entryDropAccepted: page.entryDropTarget !== null
                         onDragRequested: (index) => page.clipboard.dragOut(index)
+                        onEntryDragStarted: (index, scenePos) => page.beginEntryDrag(clipRow, scenePos)
+                        onEntryDragMoved: (scenePos) => page.updateEntryDrag(scenePos)
+                        onEntryDragFinished: (commit) => page.finishEntryDrag(commit)
                         onMoveHeld: (held) => {
                             list.rowDragging = held
                             if (held)
@@ -2264,38 +2370,125 @@ Item {
     }
 
     HoverTip {
-        target: separatorArea.containsMouse ? separatorChip : null
+        target: !page.entryDragActive && separatorArea.containsMouse ? separatorChip : null
         text: qsTr("点一下换一种：换行、空格、逗号、Tab、不分隔")
     }
 
     HoverTip {
-        target: spotArea.containsMouse ? spotKey : null
+        target: !page.entryDragActive && spotArea.containsMouse ? spotKey : null
         text: qsTr("以后剪贴板都开在这里；设置 › 剪贴板里可以改回")
     }
 
     HoverTip {
         id: clearTip
-        target: clearArea.containsMouse ? clearKey : null
+        target: !page.entryDragActive && clearArea.containsMouse ? clearKey : null
         text: page.clipboard.clearable < page.clipboard.total
               ? qsTr("清空 %Ln 条，固定和分组里的保留（Ctrl+Z 可撤销）", "", page.clipboard.clearable)
               : qsTr("清空全部 %Ln 条（Ctrl+Z 可撤销）", "", page.clipboard.clearable)
     }
 
     HoverTip {
-        target: pinButton.tipWanted ? pinButton : null
+        target: !page.entryDragActive && pinButton.tipWanted ? pinButton : null
         text: pinButton.tip
         shortcut: pinButton.tipShortcut
     }
     HoverTip {
-        target: groupButton.tipWanted ? groupButton : null
+        target: !page.entryDragActive && groupButton.tipWanted ? groupButton : null
         text: groupButton.tip
         shortcut: groupButton.tipShortcut
     }
 
     HoverTip {
-        target: eyeButton.tipWanted ? eyeButton : null
+        target: !page.entryDragActive && eyeButton.tipWanted ? eyeButton : null
         text: eyeButton.tip
         shortcut: eyeButton.tipShortcut
+    }
+
+    Item {
+        id: entryDragGhost
+        objectName: "clipEntryDragGhost"
+        visible: page.entryDragActive
+        z: 200
+
+        readonly property bool hasTarget: page.entryDropTarget !== null
+        readonly property string targetGlyph: !hasTarget
+            ? (page.entryDragCount > 1 ? "ph:stack"
+               : page.entryDragKind === 1 ? "ph:link"
+               : page.entryDragKind === 2 || page.entryDragKind === 3 ? "ph:folder"
+               : page.entryDragKind === 4 ? "ph:image" : "ph:text-aa")
+            : page.entryDropTarget.kind === "new" ? "ph:folder-plus"
+            : page.entryDropTarget.group === 0 ? "ph:folder-minus"
+            : page.entryDropTarget.pinned ? "ph:push-pin" : "ph:folder"
+        readonly property string labelText: !hasTarget
+            ? (page.entryDragCount > 1
+               ? qsTr("拖动 %Ln 条到分组", "", page.entryDragCount)
+               : page.entryDragLabel.length > 0 ? page.entryDragLabel : qsTr("拖动到分组"))
+            : page.entryDropTarget.kind === "new"
+               ? (page.entryDragCount > 1 ? qsTr("移 %Ln 条到新分组…", "", page.entryDragCount) : qsTr("移到新分组…"))
+            : page.entryDropTarget.group === 0
+               ? (page.entryDragCount > 1 ? qsTr("移出分组（%Ln 条）", "", page.entryDragCount) : qsTr("移出分组"))
+            : page.entryDropTarget.pinned
+               ? (page.entryDragCount > 1 ? qsTr("固定 %Ln 条", "", page.entryDragCount) : qsTr("固定"))
+            : (page.entryDragCount > 1
+               ? qsTr("移 %1 条到“%2”").arg(page.entryDragCount).arg(page.entryDropTarget.title)
+               : qsTr("移到“%1”").arg(page.entryDropTarget.title))
+        readonly property real hPad: 10
+        readonly property real iconGap: 6
+        readonly property real maxWidth: Math.max(120, Math.min(240, page.width - 24))
+        readonly property real maxTextWidth: Math.max(40, maxWidth - hPad * 2 - 14 - iconGap)
+
+        TextMetrics {
+            id: ghostMetrics
+            font: ghostText.font
+            text: entryDragGhost.labelText
+        }
+
+        width: Theme.snapUp(Math.min(maxWidth, hPad * 2 + 14 + iconGap + ghostMetrics.advanceWidth), page.dpr)
+        height: Theme.snap(page.metrics.chipHeight + 4, page.dpr)
+        readonly property real preferredY: page.entryDragPos.y - height - 14
+        x: Theme.snap(Math.max(8, Math.min(page.width - width - 8, page.entryDragPos.x + 14)), page.dpr)
+        y: Theme.snap(Math.max(6, Math.min(page.height - height - 8,
+            preferredY >= 6 ? preferredY : page.entryDragPos.y + 18)), page.dpr)
+
+        Hook {
+            anchors.fill: parent
+            lazy: true
+            visible: !entryDragGhost.hasTarget
+            part: Theme.menuFrame
+            dpr: page.dpr
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            visible: entryDragGhost.hasTarget
+            radius: Theme.chipRadius
+            color: Theme.accentFill
+        }
+
+        Row {
+            x: entryDragGhost.hPad
+            y: Theme.snap((parent.height - height) / 2, page.dpr)
+            spacing: entryDragGhost.iconGap
+
+            Glyph {
+                anchors.verticalCenter: parent.verticalCenter
+                glyph: entryDragGhost.targetGlyph
+                size: 14
+                color: entryDragGhost.hasTarget ? Theme.accentText : Theme.subtext
+            }
+            Text {
+                id: ghostText
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(ghostMetrics.advanceWidth, entryDragGhost.maxTextWidth)
+                text: entryDragGhost.labelText
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                maximumLineCount: 1
+                color: entryDragGhost.hasTarget ? Theme.accentText : Theme.text
+                font.pixelSize: page.metrics.uiTab
+                font.weight: entryDragGhost.hasTarget ? Theme.fontStrong : Font.Normal
+            }
+        }
     }
 
     // While the menu is open, a click anywhere on the page closes it (a right

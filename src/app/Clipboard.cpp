@@ -2631,8 +2631,12 @@ void Clipboard::moveToGroup(int row, qint64 group)
     if (clips.empty() || (group != 0 && !m_store->group(group)))
         return;
     std::vector<qint64> ids;
-    for (const Clip* c : clips)
-        ids.push_back(c->id);
+    for (const Clip* c : clips) {
+        if (c->group != group)
+            ids.push_back(c->id);
+    }
+    if (ids.empty())
+        return;
     m_store->setGroup(ids, group);
     historyChanged();
     if (group == 0)

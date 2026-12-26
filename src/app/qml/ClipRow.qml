@@ -77,7 +77,17 @@ Item {
     // the lent buttons (not read from them: which set the row has follows this).
     property bool handleHeld: false
     property bool rowButtons: true
-    readonly property bool showActions: handleHeld || ((rowButtons || movable) && (current || area.containsMouse))
+    property bool canDragToGroup: false
+    property bool entryDragged: false
+    property bool entryDropAccepted: false
+    readonly property bool showActions: handleHeld || (!entryDragged && (rowButtons || movable) && (current || area.containsMouse))
+    opacity: entryDragged ? 0.55 : 1
+    onEntryDraggedChanged: {
+        if (!entryDragged && area.entryDragging) {
+            area.entryDragging = false
+            area.draggedOut = true
+        }
+    }
 
     readonly property int titleSize: simple ? metrics.uiBody : metrics.uiTitle // simple: the body's, as Windows' own history
     readonly property bool badgeWanted: hotkey.length > 0 || groupName.length > 0 || (screenshot && !simple)
@@ -138,6 +148,11 @@ Item {
     // in several separate runs and the list declares a transition
     // (docs/pitfalls.md: 搜索后列表下方留着旧行). Shown again when reused.
     ListView.onPooled: {
+        if (area.entryDragging) {
+            area.entryDragging = false
+            area.draggedOut = true
+            row.entryDragFinished(false)
+        }
         row.visible = false
         giveActions()
     }
@@ -167,6 +182,9 @@ Item {
     signal previewRequested(int index) // that button, with clickToPaste; a middle click
     signal hoverLeft(int index)
     signal dragRequested(int index)
+    signal entryDragStarted(int index, point scenePos)
+    signal entryDragMoved(point scenePos)
+    signal entryDragFinished(bool commit)
     signal moveRequested(int from, int to) // its handle dragged over row `to`
     signal moveHeld(bool held) // its handle pressed, let go
     signal menuRequested(int index, point globalPos)
@@ -592,16 +610,21 @@ Item {
 
     MouseArea {
         id: area
-        // Real mouse drags take rows out as files (Clipboard::dragOut); touch still scrolls the list.
+        // Real mouse drags move rows to group tabs inside the window and hand
+        // off to Clipboard::dragOut as files once dragged past the window edge;
+        // right-button drags go straight to Explorer (#338); touch scrolls.
         property point pressedAt: Qt.point(0, 0)
         property bool draggedOut: false
+        property bool entryDragging: false
         property int dragButton: Qt.NoButton // the button that pressed, which drags
         anchors.fill: parent
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+        cursorShape: entryDragging ? (row.entryDropAccepted ? Qt.DragMoveCursor : Qt.ClosedHandCursor) : Qt.ArrowCursor
         onExited: row.hoverLeft(row.index)
         onPressed: (mouse) => {
             draggedOut = false
+            entryDragging = false
             pressedAt = Qt.point(mouse.x, mouse.y)
             dragButton = mouse.button
             // The right button too: Explorer then asks what to do with the drop (#338).
@@ -609,14 +632,39 @@ Item {
                               && mouse.source === Qt.MouseEventNotSynthesized
         }
         onPositionChanged: (mouse) => {
-            if (!pressed)
+            if (!pressed) {
                 row.hoverMoved(row.index, area.mapToGlobal(mouse.x, mouse.y))
-            if (!pressed || !preventStealing || draggedOut || !(mouse.buttons & dragButton))
                 return
+            }
+            if (!preventStealing || draggedOut || !(mouse.buttons & dragButton))
+                return
+            if (entryDragging) {
+                row.entryDragMoved(area.mapToItem(null, mouse.x, mouse.y))
+                return
+            }
             if (Math.hypot(mouse.x - pressedAt.x, mouse.y - pressedAt.y) < Application.styleHints.startDragDistance)
                 return
-            draggedOut = true
-            row.dragRequested(row.index)
+            if (dragButton === Qt.LeftButton && row.canDragToGroup) {
+                entryDragging = true
+                row.entryDragStarted(row.index, area.mapToItem(null, mouse.x, mouse.y))
+            } else {
+                draggedOut = true
+                row.dragRequested(row.index)
+            }
+        }
+        onReleased: {
+            if (entryDragging) {
+                entryDragging = false
+                draggedOut = true
+                row.entryDragFinished(true)
+            }
+        }
+        onCanceled: {
+            if (entryDragging) {
+                entryDragging = false
+                draggedOut = true
+                row.entryDragFinished(false)
+            }
         }
         onClicked: (mouse) => {
             if (draggedOut)

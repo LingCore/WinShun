@@ -2397,6 +2397,62 @@
 </context>
 <context>
     <name>ClipboardPage</name>
+    <message numerus="yes">
+        <source>拖动 %Ln 条到分组</source>
+        <translation>
+            <numerusform>Перетащите %Ln запись в группу</numerusform>
+            <numerusform>Перетащите %Ln записи в группу</numerusform>
+            <numerusform>Перетащите %Ln записей в группу</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>拖动到分组</source>
+        <translation>Перетащите в группу</translation>
+    </message>
+    <message numerus="yes">
+        <source>移 %Ln 条到新分组…</source>
+        <translation>
+            <numerusform>Переместить %Ln запись в новую группу…</numerusform>
+            <numerusform>Переместить %Ln записи в новую группу…</numerusform>
+            <numerusform>Переместить %Ln записей в новую группу…</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>移到新分组…</source>
+        <translation>Переместить в новую группу…</translation>
+    </message>
+    <message numerus="yes">
+        <source>移出分组（%Ln 条）</source>
+        <translation>
+            <numerusform>Убрать из группы (%Ln запись)</numerusform>
+            <numerusform>Убрать из группы (%Ln записи)</numerusform>
+            <numerusform>Убрать из группы (%Ln записей)</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>移出分组</source>
+        <translation>Убрать из группы</translation>
+    </message>
+    <message numerus="yes">
+        <source>固定 %Ln 条</source>
+        <translation>
+            <numerusform>Закрепить %Ln запись</numerusform>
+            <numerusform>Закрепить %Ln записи</numerusform>
+            <numerusform>Закрепить %Ln записей</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>固定</source>
+        <translation>Закрепить</translation>
+    </message>
+    <message>
+        <source>移 %1 条到“%2”</source>
+        <translation>Переместить (%1) в «%2»</translation>
+    </message>
+    <message>
+        <source>移到“%1”</source>
+        <translation>Переместить в «%1»</translation>
+    </message>
     <message>
         <source>备注，搜它也能找到这一条</source>
         <translation>Заметка; поиск по ней также найдет эту запись</translation>
