@@ -346,11 +346,12 @@ class Launcher : public QObject {
     Q_PROPERTY(QString sizeMin READ sizeMin NOTIFY filtersChanged FINAL)
     Q_PROPERTY(QString sizeMax READ sizeMax NOTIFY filtersChanged FINAL)
     Q_PROPERTY(QString folderFilter READ folderFilter NOTIFY filtersChanged FINAL)
-    // 名称 (GitHub #457): what the name begins with, ends with and must not
+    // 名称 (GitHub #457): what the name begins with, ends with, must or must not
     // have, each typed in a box of its own for those who do not know the
     // syntax (nameCondition, Query.h: a condition as a quick filter's).
     Q_PROPERTY(QString nameStarts READ nameStarts NOTIFY filtersChanged FINAL)
     Q_PROPERTY(QString nameEnds READ nameEnds NOTIFY filtersChanged FINAL)
+    Q_PROPERTY(QString nameContains READ nameContains NOTIFY filtersChanged FINAL)
     Q_PROPERTY(QString nameLacks READ nameLacks NOTIFY filtersChanged FINAL)
     Q_PROPERTY(bool nameFilterSet READ nameFilterSet NOTIFY filtersChanged FINAL)
     Q_PROPERTY(bool filtersActive READ filtersActive NOTIFY filtersChanged FINAL)
@@ -1225,9 +1226,10 @@ public:
     Q_INVOKABLE void setFolderFilter(const QString& path);
     QString nameStarts() const { return m_nameStarts; }
     QString nameEnds() const { return m_nameEnds; }
+    QString nameContains() const { return m_nameContains; }
     QString nameLacks() const { return m_nameLacks; }
     bool nameFilterSet() const { return !m_nameCondition.isEmpty(); }
-    Q_INVOKABLE void setNameFilter(const QString& starts, const QString& ends, const QString& lacks);
+    Q_INVOKABLE void setNameFilter(const QString& starts, const QString& ends, const QString& lacks, const QString& contains = {});
     void clearNameFilter(); // the boxes emptied; the caller tells (filtersChanged) and searches
     Q_INVOKABLE void pickFolderFilter(); // the folder dialog
     Q_INVOKABLE void clearFilters();
@@ -1985,6 +1987,7 @@ private:
     QString m_folderFilter;
     QString m_nameStarts; // 名称, as typed in its boxes …
     QString m_nameEnds;
+    QString m_nameContains;
     QString m_nameLacks;
     QString m_nameCondition; // … and as the query carries them (nameCondition)
     QuickFilters m_quickFilters;

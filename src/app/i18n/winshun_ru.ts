@@ -5796,23 +5796,27 @@
     </message>
     <message>
         <source>%1 项</source>
-        <translation>Выбрано: %1</translation>
+        <translation>%1 из 4</translation>
     </message>
     <message>
         <source>开头是</source>
-        <translation>Начинается с</translation>
+        <translation>Начало</translation>
     </message>
     <message>
         <source>结尾是</source>
-        <translation>Заканчивается на</translation>
+        <translation>Конец</translation>
     </message>
     <message>
-        <source>不包含，空格隔开</source>
-        <translation>Не содержит (через пробел)</translation>
+        <source>包含</source>
+        <translation>Содержит</translation>
     </message>
     <message>
-        <source>按名字的开头、结尾筛选，或者去掉名字里带某些字的；不用记搜索语法</source>
-        <translation>Фильтрация по началу, концу или исключение слов из имени; не нужно запоминать синтаксис поиска</translation>
+        <source>不包含</source>
+        <translation>Исключить</translation>
+    </message>
+    <message>
+        <source>按名称的开头、结尾、包含或不包含的词筛选。多个词用空格隔开，包含的词要全部匹配</source>
+        <translation>Фильтр по началу и концу имени, обязательным и исключённым словам. Разделяйте слова пробелами. Все обязательные слова должны быть в имени.</translation>
     </message>
     <message>
         <source>选择文件夹…</source>

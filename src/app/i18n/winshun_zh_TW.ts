@@ -5777,12 +5777,16 @@
         <translation>結尾是</translation>
     </message>
     <message>
-        <source>不包含，空格隔开</source>
-        <translation>不包含，空格隔開</translation>
+        <source>包含</source>
+        <translation>包含</translation>
     </message>
     <message>
-        <source>按名字的开头、结尾筛选，或者去掉名字里带某些字的；不用记搜索语法</source>
-        <translation>按名字的開頭、結尾篩選，或者去掉名字裡帶某些字的；不用記搜尋語法</translation>
+        <source>不包含</source>
+        <translation>不包含</translation>
+    </message>
+    <message>
+        <source>按名称的开头、结尾、包含或不包含的词筛选。多个词用空格隔开，包含的词要全部匹配</source>
+        <translation>按名稱的開頭、結尾、包含或不包含的詞篩選。多個詞用空格隔開，包含的詞要全部符合</translation>
     </message>
     <message>
         <source>选择文件夹…</source>

@@ -704,14 +704,15 @@ void Launcher::setSizeRange(const QString& minMb, const QString& maxMb)
         search();
 }
 
-void Launcher::setNameFilter(const QString& starts, const QString& ends, const QString& lacks)
+void Launcher::setNameFilter(const QString& starts, const QString& ends, const QString& lacks, const QString& contains)
 {
-    if (starts == m_nameStarts && ends == m_nameEnds && lacks == m_nameLacks)
+    if (starts == m_nameStarts && ends == m_nameEnds && lacks == m_nameLacks && contains == m_nameContains)
         return;
     m_nameStarts = starts;
     m_nameEnds = ends;
+    m_nameContains = contains;
     m_nameLacks = lacks;
-    m_nameCondition = nameCondition(starts, ends, lacks);
+    m_nameCondition = nameCondition(starts, ends, lacks, contains);
     m_chosenPath.clear();
     m_results.setStartPath({});
     emit filtersChanged();
@@ -723,6 +724,7 @@ void Launcher::clearNameFilter()
 {
     m_nameStarts.clear();
     m_nameEnds.clear();
+    m_nameContains.clear();
     m_nameLacks.clear();
     m_nameCondition.clear();
 }

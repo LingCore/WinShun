@@ -119,7 +119,7 @@ QString keywordCompleted(QStringView text, const FileTypes& types, QStringView f
     return {};
 }
 
-QString nameCondition(const QString& starts, const QString& ends, const QString& lacks)
+QString nameCondition(const QString& starts, const QString& ends, const QString& lacks, const QString& contains)
 {
     const auto plain = [](QString text) { return text.remove(u'"').trimmed(); };
     QStringList parts;
@@ -127,6 +127,8 @@ QString nameCondition(const QString& starts, const QString& ends, const QString&
         parts.append(u"regex:\"\\A%1\""_s.arg(QRegularExpression::escape(text)));
     if (const QString text = plain(ends); !text.isEmpty())
         parts.append(u"regex:\"%1(\\.[^.]*)?\\z\""_s.arg(QRegularExpression::escape(text)));
+    for (const QString& word : plain(contains).split(QChar::Space, Qt::SkipEmptyParts))
+        parts.append(u"regex:\"%1\""_s.arg(QRegularExpression::escape(word)));
     for (QString word : plain(lacks).split(QChar::Space, Qt::SkipEmptyParts)) {
         while (word.startsWith(u'!'))
             word.remove(0, 1);

@@ -245,7 +245,7 @@ private slots:
         QCOMPARE(result.type.value_or(-1), type);
     }
 
-    // 名称 in the panel's filters (GitHub #457): the three boxes as a condition.
+    // 名称 in the panel's filters (GitHub #457): the boxes as one condition.
     void nameConditionFromItsBoxes()
     {
         QCOMPARE(nameCondition({}, u"  "_s, u"\"\""_s), QString());
@@ -282,12 +282,21 @@ private slots:
         QVERIFY(!finds(lacks, "报告 - 副本.docx"));
         QVERIFY(!finds(lacks, "A.B.txt"));
         QVERIFY(finds(lacks, "axb.txt")); // the dot is a dot
-        // All three at once, quotes dropped.
-        const QString all = nameCondition(u"\"报告\""_s, u"v2"_s, u"草稿"_s);
-        QCOMPARE(parseQuery(all).terms.size(), 3u);
-        QVERIFY(finds(all, "报告_v2.pdf"));
-        QVERIFY(!finds(all, "报告草稿_v2.pdf"));
-        QVERIFY(!finds(all, "报告_v3.pdf"));
+        // Every included word is literal, in any order, never in a parent folder.
+        const QString contains = nameCondition({}, {}, {}, u"  V2  a.b  ! "_s);
+        const NameMatcher matcher(parseQuery(contains));
+        QVERIFY(matcher.matchPath(u"D:\\work\\!报告A.B-v2终稿.txt"_s, false) >= 0);
+        QVERIFY(matcher.matchPath(u"D:\\work\\!报告AxB-v2终稿.txt"_s, false) < 0);
+        QVERIFY(matcher.matchPath(u"D:\\v2\\!报告A.B终稿.txt"_s, false) < 0);
+        QVERIFY(!finds(contains, "报告A.B-v2终稿.txt"));
+        QCOMPARE(nameCondition({}, {}, {}, u" \"\" "_s), QString());
+        // All four at once, quotes dropped.
+        const QString all = nameCondition(u"\"报告\""_s, u"v2"_s, u"草稿"_s, u"财务"_s);
+        QCOMPARE(parseQuery(all).terms.size(), 4u);
+        QVERIFY(finds(all, "报告_财务_v2.pdf"));
+        QVERIFY(!finds(all, "报告_v2.pdf"));
+        QVERIFY(!finds(all, "报告财务草稿_v2.pdf"));
+        QVERIFY(!finds(all, "报告财务_v3.pdf"));
     }
 
     // Quick filters named by keyword among what is typed (splitQuickFilterQuery).

@@ -5792,12 +5792,16 @@
         <translation>Ends with</translation>
     </message>
     <message>
-        <source>不包含，空格隔开</source>
-        <translation>Without (space-separated)</translation>
+        <source>包含</source>
+        <translation>Contains</translation>
     </message>
     <message>
-        <source>按名字的开头、结尾筛选，或者去掉名字里带某些字的；不用记搜索语法</source>
-        <translation>Filter by how a name starts or ends, or leave out names with certain words; no search syntax to remember</translation>
+        <source>不包含</source>
+        <translation>Without</translation>
+    </message>
+    <message>
+        <source>按名称的开头、结尾、包含或不包含的词筛选。多个词用空格隔开，包含的词要全部匹配</source>
+        <translation>Filter by the start or end of a name, or by words to include or exclude. Separate words with spaces. All included words must match.</translation>
     </message>
     <message>
         <source>选择文件夹…</source>

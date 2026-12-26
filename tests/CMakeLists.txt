@@ -174,6 +174,7 @@ winshun_app_test(tst_clipboardpaste 90 --preview-results --clipboard-hold-pick -
 winshun_app_test(tst_entryrecorder 90 --preview-settings --entry-recorder --width 760 --english --renderer d3d11)
 
 winshun_test(tst_querysyntax LIBRARIES wscore)
+winshun_app_test(tst_namefilters 45 --preview-results --navigation-workflows --name-filters --narrow --renderer d3d11)
 
 winshun_test(tst_fuzzymatch LIBRARIES wscore)
 winshun_test(tst_searchaccel LIBRARIES wscore)

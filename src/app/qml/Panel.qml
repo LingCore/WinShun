@@ -87,13 +87,14 @@ Item {
     }
     // 自定义 was picked from a menu: the keyboard to its first box.
     signal customBoundsRequested(string kind)
-    // 名称 (GitHub #457): its three boxes show once asked for, and for as long as one says something.
+    // 名称 (GitHub #457): its boxes show once asked for, and for as long as one says something.
     property bool nameBoxesOpen: false
     readonly property bool nameBoxesShown: nameBoxesOpen || launcher.nameFilterSet
-    readonly property string nameFilterTip: qsTr("按名字的开头、结尾筛选，或者去掉名字里带某些字的；不用记搜索语法")
-    // How many of the three say something: the row's value (the boxes under it say what).
+    readonly property string nameFilterTip: qsTr("按名称的开头、结尾、包含或不包含的词筛选。多个词用空格隔开，包含的词要全部匹配")
+    // Only the exclusion field treats a leading ! as optional syntax.
     readonly property int nameCount: launcher.nameFilterSet
-        ? [launcher.nameStarts, launcher.nameEnds, launcher.nameLacks].filter(text => text.replace(/[!"]/g, "").trim().length > 0).length : 0
+        ? [launcher.nameStarts, launcher.nameEnds, launcher.nameContains, launcher.nameLacks.replace(/!/g, "")]
+            .filter(text => text.replace(/"/g, "").trim().length > 0).length : 0
     function toggleNameBoxes() {
         if (nameBoxesShown && !launcher.nameFilterSet) {
             nameBoxesOpen = false
@@ -472,13 +473,13 @@ Item {
         id: boxes
         required property real fieldWidth
         visible: panel.nameBoxesShown
-        columns: panel.filtersOnTop ? 3 : 1
+        columns: panel.filtersOnTop ? 4 : 1
         columnSpacing: 6
         rowSpacing: 4
 
         function takeFocus() { starts.takeFocus() }
         function apply() {
-            panel.launcher.setNameFilter(starts.text, ends.text, lacks.text)
+            panel.launcher.setNameFilter(starts.text, ends.text, lacks.text, containsWords.text)
         }
 
         BoundBox {
@@ -495,17 +496,27 @@ Item {
             id: ends
             objectName: "panelNameEnds"
             width: boxes.fieldWidth
-            next: lacks
+            next: containsWords
             placeholder: qsTr("结尾是")
             text: panel.launcher.nameEnds
             onEditingFinished: boxes.apply()
             Component.onCompleted: panel.frame.addControl(ends)
         }
         BoundBox {
+            id: containsWords
+            objectName: "panelNameContains"
+            width: boxes.fieldWidth
+            next: lacks
+            placeholder: qsTr("包含")
+            text: panel.launcher.nameContains
+            onEditingFinished: boxes.apply()
+            Component.onCompleted: panel.frame.addControl(containsWords)
+        }
+        BoundBox {
             id: lacks
             objectName: "panelNameLacks"
-            width: panel.filtersOnTop ? 150 : boxes.fieldWidth
-            placeholder: qsTr("不包含，空格隔开")
+            width: boxes.fieldWidth
+            placeholder: qsTr("不包含")
             text: panel.launcher.nameLacks
             onEditingFinished: boxes.apply()
             Component.onCompleted: panel.frame.addControl(lacks)
@@ -806,7 +817,7 @@ Item {
                     }
                     NameBoxes {
                         id: stripNames
-                        fieldWidth: 110
+                        fieldWidth: Math.min(140, Math.floor((stripView.width - 3 * columnSpacing) / 4))
                     }
 
                     // The quick filters: queries saved under a name (Settings' [QuickFilters]),
@@ -927,6 +938,7 @@ Item {
 
                         Text {
                             x: 20
+                            visible: !sideClear.visible || x + implicitWidth + 6 <= sideClear.x
                             y: panel.onPixel((parent.height - height) / 2)
                             height: Theme.labelRowHeight
                             verticalAlignment: Text.AlignVCenter
@@ -936,6 +948,7 @@ Item {
                             font.weight: Theme.fontStrong
                         }
                         ClearLink {
+                            id: sideClear
                             anchors.right: sideLayoutKey.left
                             anchors.rightMargin: 4
                             y: panel.onPixel((parent.height - height) / 2)
