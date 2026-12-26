@@ -39,19 +39,46 @@ std::string formatStamp(std::int64_t sec)
     return buf;
 }
 
+std::string prettyFolder(const std::string& raw, bool zh)
+{
+    std::string up = winshun::trim(raw);
+    for (char& c : up) {
+        if (c >= 'a' && c <= 'z')
+            c = static_cast<char>(c - 'a' + 'A');
+    }
+    if (up == "%DESKTOP%" || up.empty()) return zh ? "桌面" : "Desktop";
+    if (up == "%DOWNLOADS%") return zh ? "下载" : "Downloads";
+    if (up == "%DOCUMENTS%") return zh ? "文档" : "Documents";
+    if (up == "%PICTURES%") return zh ? "图片" : "Pictures";
+    if (up == "%USERPROFILE%") return zh ? "用户目录" : "User Folder";
+    return raw;
+}
+
 std::string boxSummary(const Box& b, Lang lang)
 {
     const bool zh = lang != Lang::En;
     std::string parts;
-    for (std::size_t i = 0; i < b.tabs.size(); ++i) {
-        if (i) parts += " / ";
-        const Tab& t = b.tabs[i];
-        if (t.kind == BoxKind::Folder)
-            parts += (zh ? "文件夹: " : "Folder: ") + t.folderPath;
-        else if (t.kind == BoxKind::Smart)
-            parts += (zh ? "智能: " : "Smart: ") + (t.smartQuery.empty() ? (zh ? "最近文件" : "Recent files") : t.smartQuery);
+    if (b.tabs.size() > 1) {
+        for (std::size_t i = 0; i < b.tabs.size(); ++i) {
+            if (i) parts += " · ";
+            const Tab& t = b.tabs[i];
+            if (!t.title.empty()) {
+                parts += t.title;
+            } else if (t.kind == BoxKind::Folder) {
+                parts += prettyFolder(t.folderPath, zh);
+            } else if (t.kind == BoxKind::Smart) {
+                parts += zh ? "智能盒子" : "Smart Box";
+            } else {
+                parts += zh ? "随手记" : "Quick Note";
+            }
+        }
+    } else if (const Tab* t = b.currentTab()) {
+        if (t->kind == BoxKind::Folder)
+            parts = (zh ? "文件夹 · " : "Folder · ") + prettyFolder(t->folderPath, zh);
+        else if (t->kind == BoxKind::Smart)
+            parts = (zh ? "智能 · " : "Smart · ") + (t->smartQuery.empty() ? (zh ? "最近文件" : "Recent files") : t->smartQuery);
         else
-            parts += zh ? "随手记" : "Quick Note";
+            parts = zh ? "随手记 · 本地 Markdown" : "Quick Note · Local Markdown";
     }
     if (b.edgeDock)
         parts += zh ? " · 贴边胶囊" : " · Edge capsule";
@@ -62,21 +89,21 @@ std::string boxSummary(const Box& b, Lang lang)
     return parts;
 }
 
-Json buildBoxesTab(const LayoutState& layout, const ManagerState& ui, Lang lang, Json::Object& values)
+Json::Array buildBoxesTab(const LayoutState& layout, const ManagerState& ui, Lang lang, Json::Object& values)
 {
     const bool zh = lang != Lang::En;
     Json::Array children;
 
-    // Quick add toolbar row.
+    // Quick add toolbar row (concise labels so all 4 buttons stay on a single line).
     children.push_back(Json::Object {
         {"type", "row"},
         {"spacing", 8},
         {"wrap", true},
         {"children", Json::Array {
-            makeBtn("auto_categorize", zh ? "一键按类型分盒整理桌面" : "Auto-Categorize Desktop", "ph:broom", "primary"),
-            makeBtn("open_add_folder", zh ? "新建文件夹盒子" : "Add Folder Box", "ph:folder-plus"),
-            makeBtn("open_add_smart", zh ? "新建智能盒子" : "Add Smart Box", "ph:sparkle"),
-            makeBtn("open_add_note", zh ? "新建随手记" : "Add Note Box", "ph:note-pencil"),
+            makeBtn("auto_categorize", zh ? "一键分盒整理" : "Auto-Categorize", "ph:broom", "primary"),
+            makeBtn("open_add_folder", zh ? "文件夹盒子" : "Folder Box", "ph:folder-plus"),
+            makeBtn("open_add_smart", zh ? "智能盒子" : "Smart Box", "ph:sparkle"),
+            makeBtn("open_add_note", zh ? "随手记" : "Quick Note", "ph:note-pencil"),
         }},
     });
 
@@ -149,6 +176,7 @@ Json buildBoxesTab(const LayoutState& layout, const ManagerState& ui, Lang lang,
             {"title", zh ? "还没有桌面盒子" : "No desktop boxes yet"},
             {"text", zh ? "点击上方按钮创建文件夹映射盒子、智能盒子或随手记" : "Create a Folder Box, Smart Box, or Quick Note above"},
         });
+        children.push_back(Json::Object {{"type", "spacer"}, {"fill", true}});
     } else {
         Json::Array items;
         for (const Box& b : layout.boxes) {
@@ -177,10 +205,10 @@ Json buildBoxesTab(const LayoutState& layout, const ManagerState& ui, Lang lang,
         });
     }
 
-    return Json::Object {{"type", "column"}, {"spacing", 10}, {"children", Json(std::move(children))}};
+    return children;
 }
 
-Json buildOrganizeTab(const LayoutState& layout, const ManagerState& ui, const std::vector<UndoBatch>& undoHistory, Lang lang, Json::Object& values)
+Json::Array buildOrganizeTab(const LayoutState& layout, const ManagerState& ui, const std::vector<UndoBatch>& undoHistory, Lang lang, Json::Object& values)
 {
     const bool zh = lang != Lang::En;
     Json::Array children;
@@ -261,7 +289,7 @@ Json buildOrganizeTab(const LayoutState& layout, const ManagerState& ui, const s
 
     Json::Array ruleItems;
     for (const OrganizeRule& r : layout.rules) {
-        std::string sub = (r.sourceFolder.empty() ? "%DESKTOP%" : r.sourceFolder) + " → " + r.targetFolder;
+        std::string sub = prettyFolder(r.sourceFolder, zh) + " → " + r.targetFolder;
         if (!r.extensions.empty())
             sub += " · " + joinExts(r.extensions);
         if (!r.namePattern.empty())
@@ -294,10 +322,10 @@ Json buildOrganizeTab(const LayoutState& layout, const ManagerState& ui, const s
         });
     }
 
-    return Json::Object {{"type", "column"}, {"spacing", 10}, {"children", Json(std::move(children))}};
+    return children;
 }
 
-Json buildBackupsTab(const LayoutState& layout, const std::vector<BackupInfo>& backups, Lang lang, Json::Object& values)
+Json::Array buildBackupsTab(const LayoutState& layout, const std::vector<BackupInfo>& backups, Lang lang, Json::Object& values)
 {
     const bool zh = lang != Lang::En;
     values["hide_desktop_icons"] = layout.hideDesktopIcons;
@@ -325,6 +353,7 @@ Json buildBackupsTab(const LayoutState& layout, const std::vector<BackupInfo>& b
         {"children", Json::Array {
             makeBtn("create_backup", zh ? "立即备份当前布局" : "Backup Layout Now", "ph:floppy-disk", "primary"),
             makeBtn("reset_layout", zh ? "恢复默认布局" : "Reset Default Layout", "ph:arrow-counter-clockwise"),
+            Json(Json::Object {{"type", "spacer"}, {"fill", true}}),
         }},
     });
 
@@ -335,6 +364,7 @@ Json buildBackupsTab(const LayoutState& layout, const std::vector<BackupInfo>& b
             {"title", zh ? "还没有布局备份" : "No layout backups yet"},
             {"text", zh ? "调整好盒子位置后，点上方按钮存一份快照，重排或换屏后一键恢复" : "Save a snapshot once your boxes are arranged so you can restore anytime"},
         });
+        children.push_back(Json::Object {{"type", "spacer"}, {"fill", true}});
     } else {
         Json::Array items;
         for (const BackupInfo& bi : backups) {
@@ -350,7 +380,7 @@ Json buildBackupsTab(const LayoutState& layout, const std::vector<BackupInfo>& b
         children.push_back(Json::Object {{"type", "list"}, {"id", "backups_list"}, {"fill", true}, {"items", Json(std::move(items))}});
     }
 
-    return Json::Object {{"type", "column"}, {"spacing", 10}, {"children", Json(std::move(children))}};
+    return children;
 }
 
 } // namespace
@@ -373,11 +403,12 @@ Json buildManagerWindow(const LayoutState& layout, const ManagerState& ui,
     body.push_back(Json::Object {
         {"type", "tabs"},
         {"id", "main_tabs"},
+        {"fill", true},
         {"current", ui.activeTab},
         {"tabs", Json::Array {
-            Json(Json::Object {{"id", "boxes"}, {"title", zh ? "桌面盒子" : "Boxes"}, {"body", buildBoxesTab(layout, ui, lang, values)}}),
-            Json(Json::Object {{"id", "organize"}, {"title", zh ? "自动整理" : "Auto-Organize"}, {"body", buildOrganizeTab(layout, ui, undoHistory, lang, values)}}),
-            Json(Json::Object {{"id", "backups"}, {"title", zh ? "显示与备份" : "Display & Backups"}, {"body", buildBackupsTab(layout, backups, lang, values)}}),
+            Json(Json::Object {{"id", "boxes"}, {"title", zh ? "桌面盒子" : "Boxes"}, {"body", Json(buildBoxesTab(layout, ui, lang, values))}}),
+            Json(Json::Object {{"id", "organize"}, {"title", zh ? "自动整理" : "Auto-Organize"}, {"body", Json(buildOrganizeTab(layout, ui, undoHistory, lang, values))}}),
+            Json(Json::Object {{"id", "backups"}, {"title", zh ? "显示与备份" : "Display & Backups"}, {"body", Json(buildBackupsTab(layout, backups, lang, values))}}),
         }},
     });
 
@@ -393,7 +424,7 @@ Json buildManagerWindow(const LayoutState& layout, const ManagerState& ui,
         {"height", 580},
         {"minWidth", 500},
         {"minHeight", 460},
-        {"scrollable", false},
+        {"scrollable", ui.panel != "none"},
         {"body", Json(std::move(body))},
         {"values", Json(std::move(values))},
         {"footer", Json::Object {{"text", footer}}},
@@ -455,6 +486,7 @@ Json buildRenameWindow(const ManagerState& ui, Lang lang)
                 {"label", isTab ? (zh ? "标签页名称" : "Tab title") : (zh ? "新名称（不能包含 \\ / : * ? \" < > |）" : "New name (cannot contain \\ / : * ? \" < > |)")},
                 {"placeholder", ui.renameInitial},
             }),
+            Json(Json::Object {{"type", "spacer"}, {"fill", true}}),
         }},
         {"values", Json::Object {{"rename_value", ui.renameInitial}}},
         {"focus", "rename_value"},

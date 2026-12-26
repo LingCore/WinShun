@@ -475,8 +475,38 @@ private slots:
         ManagerState ui;
         const auto win = buildManagerWindow(layout, ui, {}, {}, Lang::Zh);
         QCOMPARE(win["id"].toString(), std::string("main"));
+        QCOMPARE(win["scrollable"].toBool(), false);
         QVERIFY(win["body"].isArray());
         QVERIFY(!win["body"].toArray().empty());
+
+        // Regression: tabs MUST set fill=true and every tab's body MUST be an array
+        // containing a fill=true node so PluginUiWindow's fixedContent never vertically
+        // centers tabs (which caused the tab bar to jump up/down on tab switch).
+        const auto& tabsNode = win["body"].toArray()[0];
+        QCOMPARE(tabsNode["type"].toString(), std::string("tabs"));
+        QCOMPARE(tabsNode["fill"].toBool(), true);
+        QCOMPARE(tabsNode["tabs"].toArray().size(), 3u);
+        for (const auto& tabObj : tabsNode["tabs"].toArray()) {
+            QVERIFY(tabObj["body"].isArray());
+            const auto& nodes = tabObj["body"].toArray();
+            QVERIFY(!nodes.empty());
+            const bool hasFill = std::ranges::any_of(nodes, [](const winshun::Json& n) { return n["fill"].toBool(); });
+            QVERIFY2(hasFill, "Every tab body must contain a fill=true child to pin PageTabs to the top");
+        }
+
+        // Empty layout & empty backups still keep a fill=true spacer in every tab.
+        LayoutState emptyLayout;
+        const auto emptyWin = buildManagerWindow(emptyLayout, ui, {}, {}, Lang::Zh);
+        for (const auto& tabObj : emptyWin["body"].toArray()[0]["tabs"].toArray()) {
+            const auto& nodes = tabObj["body"].toArray();
+            QVERIFY(std::ranges::any_of(nodes, [](const winshun::Json& n) { return n["fill"].toBool(); }));
+        }
+
+        // Form panels switch scrollable=true so tall forms never clip at minHeight.
+        ui.panel = "add_smart";
+        const auto formWin = buildManagerWindow(layout, ui, {}, {}, Lang::Zh);
+        QCOMPARE(formWin["scrollable"].toBool(), true);
+        ui.panel = "none";
 
         ui.editingNoteTitle = "随手记";
         ui.editingNoteText = "# Hello";
@@ -489,6 +519,7 @@ private slots:
         const auto renWin = buildRenameWindow(ui, Lang::Zh);
         QCOMPARE(renWin["id"].toString(), std::string("rename"));
         QCOMPARE(renWin["values"]["rename_value"].toString(), std::string("report.pdf"));
+        QVERIFY(std::ranges::any_of(renWin["body"].toArray(), [](const winshun::Json& n) { return n["fill"].toBool(); }));
     }
 
     void processPipeLifecycleAndPreview()
