@@ -2138,9 +2138,11 @@ void CaptureApp::translatePin(capture::PinWindow* pin, bool own, const QString& 
 
     // 2) Prescanned lines from Capture's smartPrescan or PinWindow's background auto-OCR (0 ms OCR!),
     //    provided they were read by the currently selected OCR model (#861).
+    //    Skip an empty auto-OCR cache so an explicit Translate/Retry actually scans again.
     const std::optional<QList<capture::RedactLine>> knownLines = prescanned
         ? prescanned
-        : (pin->hasRecognizedLines() && !pin->translationShown() && pin->recognizedModelKey() == modelKey
+        : (pin->hasRecognizedLines() && !pin->recognizedLines().isEmpty() && !pin->translationShown()
+                  && pin->recognizedModelKey() == modelKey
                   ? std::optional<QList<capture::RedactLine>>(pin->recognizedLines())
                   : std::nullopt);
     if (knownLines) {

@@ -477,6 +477,73 @@ private slots:
         QCOMPARE(read(drawn({u"剪贴板历史"_s}, 16, QColor(230, 230, 230), QColor(32, 32, 32))), u"剪贴板历史"_s);
     }
 
+    // Small single-line and narrow captures (especially 31..47 px high or wide,
+    // which used to skip padding and round down to 32 px in DBNet detection,
+    // dropping boxes below kBoxThreshold).
+    void smallSingleLineCaptures()
+    {
+        const auto card = [](int w, int h, QColor paper, QColor ink, const QString& text, const QString& family, int px,
+                              Qt::Alignment align = Qt::AlignCenter, QColor border = {}) {
+            QImage image(w, h, QImage::Format_RGB32);
+            image.fill(paper);
+            QPainter painter(&image);
+            if (border.isValid()) {
+                painter.setPen(border);
+                painter.drawRect(0, 0, w - 1, h - 1);
+            }
+            if (!text.isEmpty()) {
+                QFont font(family);
+                font.setPixelSize(px);
+                painter.setFont(font);
+                painter.setPen(ink);
+                painter.drawText(image.rect().adjusted(6, 2, -6, -2), align, text);
+            }
+            return image;
+        };
+
+        QString error;
+        const std::unique_ptr<ws::PaddleOcr> ocr = ws::PaddleOcr::load(QCoreApplication::applicationDirPath(), 2, &error);
+        QVERIFY2(ocr, qPrintable(error));
+
+        const auto checkRead = [&](const char* label, const QImage& image, const QString& expected) {
+            QList<ws::OcrPiece> pieces;
+            QVERIFY2(ocr->readPieces(image, &pieces, &error), qPrintable(error));
+            const QString got = ws::ocrLines(pieces).join(u'\n');
+            QStringList boxes;
+            for (const ws::OcrPiece& p : pieces) {
+                const QRectF r = p.quad.boundingRect();
+                boxes.append(u"[%1,%2 %3x%4]"_s.arg(r.x(), 0, 'f', 1).arg(r.y(), 0, 'f', 1).arg(r.width(), 0, 'f', 1).arg(r.height(), 0, 'f', 1));
+            }
+            QVERIFY2(got == expected, qPrintable(u"%1: got '%2', expected '%3', boxes=%4"_s.arg(QLatin1StringView(label), got, expected, boxes.join(u' '))));
+            for (const ws::OcrPiece& p : pieces)
+                QVERIFY2(image.rect().contains(p.quad.boundingRect().toAlignedRect()), label);
+        };
+
+        checkRead("dark Lemon 112x47",
+            card(112, 47, QColor(34, 34, 34), QColor(128, 128, 128), u"Lemon"_s, u"Segoe UI"_s, 22, Qt::AlignLeft | Qt::AlignBottom),
+            u"Lemon"_s);
+        checkRead("light Lemon 112x47",
+            card(112, 47, Qt::white, QColor(30, 30, 30), u"Lemon"_s, u"Segoe UI"_s, 22),
+            u"Lemon"_s);
+        checkRead("light OK 46x46",
+            card(46, 46, Qt::white, QColor(30, 30, 30), u"OK"_s, u"Segoe UI"_s, 22),
+            u"OK"_s);
+        checkRead("light CJK 64x36",
+            card(64, 36, Qt::white, QColor(30, 30, 30), u"确认"_s, u"Microsoft YaHei UI"_s, 22),
+            u"确认"_s);
+        checkRead("wide strip 300x40",
+            card(300, 40, Qt::white, QColor(30, 30, 30), u"Settings and Preferences"_s, u"Segoe UI"_s, 18),
+            u"Settings and Preferences"_s);
+
+        const QImage vertical = card(160, 40, Qt::white, QColor(30, 30, 30), u"Vertical"_s, u"Segoe UI"_s, 22)
+                                    .transformed(QTransform().rotate(90));
+        checkRead("narrow vertical 40x160", vertical, u"Vertical"_s);
+
+        // Padding small non-text regions must not produce false detections.
+        checkRead("blank dark 112x47", card(112, 47, QColor(34, 34, 34), Qt::white, {}, u"Segoe UI"_s, 22), {});
+        checkRead("blank bordered 96x38", card(96, 38, Qt::white, Qt::black, {}, u"Segoe UI"_s, 22, Qt::AlignCenter, QColor(90, 90, 90)), {});
+    }
+
     // A long screenshot, looked at in strips: every line once.
     void tallPicture()
     {

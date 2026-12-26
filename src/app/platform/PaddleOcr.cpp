@@ -33,6 +33,11 @@ namespace {
 // stays that of a 2000 x 512 strip whatever the picture's shape.
 constexpr int kMaxWidth = 2000; // wider: made smaller to find the text in it
 constexpr int kMinSide = 30; // narrower: made larger
+// Small captures (31..47 px high or wide) otherwise skip padding and round
+// down to 32 px in detect() (a single 32-stride feature row/column), diluting
+// dilated box scores below kBoxThreshold; padding short sides to 96 px keeps
+// them at 1:1 scale with enough surrounding context for DBNet.
+constexpr int kMinDetectSide = 96;
 // The height looked at in one go. Finding the lines takes ~80 bytes a pixel
 // looked at, for as long as it lasts: a whole 1920 x 1080 screenshot at once
 // was 184 MB on top of the program's own, each time a picture was copied
@@ -145,6 +150,41 @@ QImage scaledRgb(const QImage& image, int w, int h)
 int round32(double v)
 {
     return std::max(32, static_cast<int>(std::lround(v / 32)) * 32);
+}
+
+// Median RGB along the picture's border so small-image padding blends with the
+// real background instead of creating artificial black edges beside light text.
+QColor borderColor(const QImage& rgb)
+{
+    const int w = rgb.width();
+    const int h = rgb.height();
+    if (w <= 0 || h <= 0)
+        return Qt::black;
+    std::vector<uchar> r, g, b;
+    const int stepX = std::max(1, w / 32);
+    const int stepY = std::max(1, h / 32);
+    const auto sample = [&](int x, int y) {
+        const uchar* p = rgb.constScanLine(y) + 3 * x;
+        r.push_back(p[0]);
+        g.push_back(p[1]);
+        b.push_back(p[2]);
+    };
+    for (int x = 0; x < w; x += stepX) {
+        sample(x, 0);
+        if (h > 1)
+            sample(x, h - 1);
+    }
+    for (int y = stepY; y < h - 1; y += stepY) {
+        sample(0, y);
+        if (w > 1)
+            sample(w - 1, y);
+    }
+    const auto median = [](std::vector<uchar>& v) -> int {
+        const std::size_t mid = v.size() / 2;
+        std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(mid), v.end());
+        return v[mid];
+    };
+    return QColor(median(r), median(g), median(b));
 }
 
 // The smallest rectangle around the points (rotating calipers over their
@@ -1382,15 +1422,25 @@ bool PaddleOcr::find(
             const int across = std::min(kMaxWidth, look.width() - left);
             const bool lastTile = left + across >= look.width();
             QImage tile = across == look.width() ? look : look.copy(left, 0, across, look.height());
-            // A thin strip gets black above and below: the model finds its text then.
-            int padding = 0;
-            if (tile.height() <= kMinSide || tile.width() > 8 * tile.height()) {
-                padding = std::abs(std::max(tile.width() / 8, kMinSide) * 2 - tile.height()) / 2;
-                QImage padded(tile.width(), tile.height() + 2 * padding, QImage::Format_RGB888);
-                padded.fill(Qt::black);
+            // Small captures and thin strips get black padding so the 32-stride
+            // detection model sees whole lines without shrinking 31..47 px sides to 32 px.
+            int padX = 0;
+            int padY = 0;
+            int targetHeight = tile.height();
+            if (tile.height() < kMinDetectSide)
+                targetHeight = kMinDetectSide;
+            if (tile.width() > 8 * tile.height())
+                targetHeight = std::max(targetHeight, std::max(tile.width() / 8, kMinSide) * 2);
+            if (targetHeight > tile.height())
+                padY = (targetHeight - tile.height() + 1) / 2;
+            if (tile.width() < kMinDetectSide)
+                padX = (kMinDetectSide - tile.width() + 1) / 2;
+            if (padX > 0 || padY > 0) {
+                QImage padded(tile.width() + 2 * padX, tile.height() + 2 * padY, QImage::Format_RGB888);
+                padded.fill(borderColor(tile));
                 {
                     QPainter painter(&padded);
-                    painter.drawImage(0, padding, tile);
+                    painter.drawImage(padX, padY, tile);
                 }
                 tile = padded;
             }
@@ -1417,8 +1467,10 @@ bool PaddleOcr::find(
                             return false;
                         }
                         for (QPointF& p : quad) // to the picture's own pixels
-                            p = QPointF(std::clamp((p.x() + left) / scale, 0.0, static_cast<double>(picture.width())),
-                                std::clamp((p.y() + top - padding) / scale, 0.0, static_cast<double>(picture.height())));
+                            p = QPointF(std::clamp((p.x() + left - padX) / scale, 0.0, static_cast<double>(picture.width())),
+                                std::clamp((p.y() + top - padY) / scale, 0.0, static_cast<double>(picture.height())));
+                        if (distance(quad[0], quad[1]) <= 3 || distance(quad[0], quad[3]) <= 3)
+                            continue;
                         tileBoxes.emplace_back(tiles, quad);
                     }
                     if (options.progress)
