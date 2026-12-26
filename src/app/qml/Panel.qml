@@ -468,6 +468,50 @@ Item {
         Keys.onTabPressed: if (next) next.takeFocus(); else panel.searchBar.focusAtEnd()
     }
 
+    component NameBoxes: Grid {
+        id: boxes
+        required property real fieldWidth
+        visible: panel.nameBoxesShown
+        columns: panel.filtersOnTop ? 3 : 1
+        columnSpacing: 6
+        rowSpacing: 4
+
+        function takeFocus() { starts.takeFocus() }
+        function apply() {
+            panel.launcher.setNameFilter(starts.text, ends.text, lacks.text)
+        }
+
+        BoundBox {
+            id: starts
+            objectName: "panelNameStarts"
+            width: boxes.fieldWidth
+            next: ends
+            placeholder: qsTr("开头是")
+            text: panel.launcher.nameStarts
+            onEditingFinished: boxes.apply()
+            Component.onCompleted: panel.frame.addControl(starts)
+        }
+        BoundBox {
+            id: ends
+            objectName: "panelNameEnds"
+            width: boxes.fieldWidth
+            next: lacks
+            placeholder: qsTr("结尾是")
+            text: panel.launcher.nameEnds
+            onEditingFinished: boxes.apply()
+            Component.onCompleted: panel.frame.addControl(ends)
+        }
+        BoundBox {
+            id: lacks
+            objectName: "panelNameLacks"
+            width: panel.filtersOnTop ? 150 : boxes.fieldWidth
+            placeholder: qsTr("不包含，空格隔开")
+            text: panel.launcher.nameLacks
+            onEditingFinished: boxes.apply()
+            Component.onCompleted: panel.frame.addControl(lacks)
+        }
+    }
+
     // One line of the list down the left: a kind of file (its icon, its name), or a filter
     // with what it is set to at the right (时间 · 最近 7 天), which opens its choices.
     component FilterRow: Item {
@@ -760,36 +804,11 @@ Item {
                         active: panel.launcher.nameFilterSet
                         onClicked: panel.toggleNameBoxes()
                     }
-                    BoundBox { // 名称: how it begins, how it ends, what it must not have
-                        id: nameStarts
-                        objectName: "panelNameStarts"
-                        visible: panel.nameBoxesShown
-                        next: nameEnds
-                        placeholder: qsTr("开头是")
-                        text: panel.launcher.nameStarts
-                        onEditingFinished: panel.launcher.setNameFilter(text, nameEnds.text, nameLacks.text)
-                        Component.onCompleted: panel.frame.addControl(nameStarts)
+                    NameBoxes {
+                        id: stripNames
+                        fieldWidth: 110
                     }
-                    BoundBox {
-                        id: nameEnds
-                        objectName: "panelNameEnds"
-                        visible: panel.nameBoxesShown
-                        next: nameLacks
-                        placeholder: qsTr("结尾是")
-                        text: panel.launcher.nameEnds
-                        onEditingFinished: panel.launcher.setNameFilter(nameStarts.text, text, nameLacks.text)
-                        Component.onCompleted: panel.frame.addControl(nameEnds)
-                    }
-                    BoundBox {
-                        id: nameLacks
-                        objectName: "panelNameLacks"
-                        visible: panel.nameBoxesShown
-                        implicitWidth: 150
-                        placeholder: qsTr("不包含，空格隔开")
-                        text: panel.launcher.nameLacks
-                        onEditingFinished: panel.launcher.setNameFilter(nameStarts.text, nameEnds.text, text)
-                        Component.onCompleted: panel.frame.addControl(nameLacks)
-                    }
+
                     // The quick filters: queries saved under a name (Settings' [QuickFilters]),
                     // any number on at once, and all of them apply. The + is always there.
                     Item {
@@ -849,8 +868,8 @@ Item {
             Connections {
                 target: panel
                 function onCustomBoundsRequested(kind) {
-                    const first = kind === "date" ? dateFrom : kind === "name" ? nameStarts : sizeMin
-                    const last = kind === "date" ? dateTo : kind === "name" ? nameLacks : sizeMax
+                    const first = kind === "date" ? dateFrom : kind === "name" ? stripNames : sizeMin
+                    const last = kind === "date" ? dateTo : kind === "name" ? stripNames : sizeMax
                     first.takeFocus()
                     strip.revealFirst = first
                     strip.revealLast = last
@@ -1056,42 +1075,12 @@ Item {
                         marked: panel.launcher.nameFilterSet
                         onClicked: panel.toggleNameBoxes()
                     }
-                    Column { // 名称: how it begins, how it ends, what it must not have
+                    NameBoxes {
+                        id: sideNames
                         x: 12
-                        visible: panel.nameBoxesShown
-                        spacing: 4
+                        fieldWidth: filterColumn.width - 24
                         topPadding: 2
                         bottomPadding: 6
-
-                        BoundBox {
-                            id: nameStarts
-                            objectName: "panelNameStarts"
-                            width: filterColumn.width - 24
-                            next: nameEnds
-                            placeholder: qsTr("开头是")
-                            text: panel.launcher.nameStarts
-                            onEditingFinished: panel.launcher.setNameFilter(text, nameEnds.text, nameLacks.text)
-                            Component.onCompleted: panel.frame.addControl(nameStarts)
-                        }
-                        BoundBox {
-                            id: nameEnds
-                            objectName: "panelNameEnds"
-                            width: filterColumn.width - 24
-                            next: nameLacks
-                            placeholder: qsTr("结尾是")
-                            text: panel.launcher.nameEnds
-                            onEditingFinished: panel.launcher.setNameFilter(nameStarts.text, text, nameLacks.text)
-                            Component.onCompleted: panel.frame.addControl(nameEnds)
-                        }
-                        BoundBox {
-                            id: nameLacks
-                            objectName: "panelNameLacks"
-                            width: filterColumn.width - 24
-                            placeholder: qsTr("不包含，空格隔开")
-                            text: panel.launcher.nameLacks
-                            onEditingFinished: panel.launcher.setNameFilter(nameStarts.text, nameEnds.text, text)
-                            Component.onCompleted: panel.frame.addControl(nameLacks)
-                        }
                     }
 
                     // The quick filters: queries saved under a name (Settings' [QuickFilters]),
@@ -1147,7 +1136,7 @@ Item {
                     if (kind === "date")
                         dateFrom.takeFocus()
                     else if (kind === "name")
-                        nameStarts.takeFocus()
+                        sideNames.takeFocus()
                     else
                         sizeMin.takeFocus()
                 }
