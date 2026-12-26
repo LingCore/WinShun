@@ -2393,6 +2393,14 @@
 </context>
 <context>
     <name>ClipboardPage</name>
+    <message>
+        <source>点此用输入法</source>
+        <translation>Click to type</translation>
+    </message>
+    <message>
+        <source>搜索</source>
+        <translation>Search</translation>
+    </message>
     <message numerus="yes">
         <source>拖动 %Ln 条到分组</source>
         <translation>
@@ -11197,8 +11205,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Shortcuts for single entries</translation>
     </message>
     <message>
-        <source>给常用的一条设一个快捷键，在任何程序里按下就直接粘贴它。设了快捷键的会放进“固定”，不会过期。</source>
-        <translation>Give an entry you use often a shortcut of its own: press it in any program to paste that entry. Entries with a shortcut go into Pinned and never expire.</translation>
+        <source>单个字母只在剪贴板里粘贴，点搜索框后可正常打字。组合键和功能键全局生效。设了快捷键的内容不会过期。</source>
+        <translation>A single letter pastes only in the clipboard panel. Click the search box to type. Key combinations and function keys work everywhere. Entries with shortcuts never expire.</translation>
     </message>
     <message>
         <source>快捷键;热键;单条;条目;一键粘贴;常用语;片段;Ditto;hotkey;snippet</source>
@@ -13717,6 +13725,18 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>数据目录;data;日志;剪贴板;设置文件</source>
         <translation>data folder;data;logs;clipboard;settings file</translation>
+    </message>
+    <message>
+        <source>剪贴板 · 字母粘贴</source>
+        <translation>Clipboard · Letter shortcuts</translation>
+    </message>
+    <message>
+        <source>仅剪贴板 · %1</source>
+        <translation>Clipboard only · %1</translation>
+    </message>
+    <message>
+        <source>按字母或组合键…</source>
+        <translation>Press a letter or shortcut…</translation>
     </message>
 </context>
 <context>
@@ -17089,6 +17109,42 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>显示“%1”</source>
         <translation>Show “%1”</translation>
+    </message>
+    <message>
+        <source>特殊粘贴</source>
+        <translation>Paste special</translation>
+    </message>
+    <message>
+        <source>返回</source>
+        <translation>Back</translation>
+    </message>
+    <message>
+        <source>去掉首尾空白</source>
+        <translation>Trim leading and trailing whitespace</translation>
+    </message>
+    <message>
+        <source>合成一行，用空格分隔</source>
+        <translation>Join lines with spaces</translation>
+    </message>
+    <message>
+        <source>合成一行，用制表符分隔</source>
+        <translation>Join lines with tabs</translation>
+    </message>
+    <message>
+        <source>删除换行符</source>
+        <translation>Remove line breaks</translation>
+    </message>
+    <message>
+        <source>转为大写</source>
+        <translation>Convert to uppercase</translation>
+    </message>
+    <message>
+        <source>转为小写</source>
+        <translation>Convert to lowercase</translation>
+    </message>
+    <message>
+        <source>处理后没有可粘贴的文字</source>
+        <translation>No text left to paste</translation>
     </message>
 </context>
 <context>

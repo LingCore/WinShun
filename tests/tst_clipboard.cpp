@@ -530,6 +530,26 @@ private slots:
     }
 
     // A history from before entries had shortcuts: the column is added.
+    void panelLetterSurvivesReopen()
+    {
+        QTemporaryDir dir;
+        ClipStore store(dir.path());
+        QVERIFY(store.open(kStart));
+        const auto id = store.add(text(u"固定电话"_s), kStart);
+        const auto group = store.addGroup(u"报表"_s);
+        store.setGroup(std::span(&id, 1), group);
+        QVERIFY(store.setHotkey(id, u"P"_s));
+        store.close();
+        QVERIFY(store.open(kStart + 1));
+        QCOMPARE(store.hotkeyEntry(u"p"_s), id);
+        QCOMPARE(store.clip(id)->group, group);
+        // An older build must never register P system-wide.
+        QCOMPARE(store.clip(id)->hotkey, u"local:P"_s);
+        QVERIFY(store.setHotkey(id, u"Ctrl+Alt+P"_s));
+        QCOMPARE(store.hotkeyEntry(u"P"_s), 0);
+        QCOMPARE(store.hotkeyEntry(u"Ctrl+Alt+P"_s), id);
+    }
+
     void hotkeyColumnAddedToAnOldHistory()
     {
         QTemporaryDir dir;

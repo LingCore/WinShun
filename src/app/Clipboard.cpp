@@ -1135,11 +1135,15 @@ void Clipboard::syncEntryHotkeys()
     // The entries' own shortcuts, for App to register: given, taken away,
     // or gone with their entry (deleted, expired, put back by undo).
     std::vector<std::pair<qint64, QString>> hotkeys;
+    QVariantMap letters;
     for (const Clip& c : m_store->clips()) {
-        if (!c.hotkey.isEmpty())
+        if (c.panelOnly())
+            letters.insert(c.hotkeyText(), c.id);
+        else if (!c.hotkey.isEmpty())
             hotkeys.emplace_back(c.id, c.hotkey);
     }
-    if (hotkeys != m_entryHotkeys) {
+    if (hotkeys != m_entryHotkeys || letters != m_entryLetters) {
+        m_entryLetters = std::move(letters);
         m_entryHotkeys = std::move(hotkeys);
         emit entryHotkeysChanged();
     }
@@ -1925,12 +1929,16 @@ void Clipboard::aimAtFrontProgram()
         m_target = foreground;
 }
 
+static bool allWords(const std::vector<const Clip*>& clips)
+{
+    return !clips.empty() && std::ranges::none_of(clips, [](const Clip* c) {
+        return c->kind == ClipKind::Image || c->kind == ClipKind::Files;
+    });
+}
+
 bool Clipboard::pastesPlain(const std::vector<const Clip*>& clips, bool usuallyPlain, bool other)
 {
-    const bool words = !clips.empty() && std::ranges::none_of(clips, [](const Clip* c) {
-        return c->kind == ClipKind::Files || c->kind == ClipKind::Image;
-    });
-    return words ? usuallyPlain != other : other;
+    return allWords(clips) ? usuallyPlain != other : other;
 }
 
 void Clipboard::paste(int row, bool other)
@@ -1939,22 +1947,56 @@ void Clipboard::paste(int row, bool other)
         pasteClips(targets(row), other);
 }
 
-void Clipboard::pasteClips(const std::vector<const Clip*>& clips, bool other)
+static QString specialPaste(QString text, Clipboard::Action action)
 {
-    if (m_pasting || clips.empty())
+    switch (action) {
+    case Clipboard::PasteTrimmed: return std::move(text).trimmed();
+    case Clipboard::PasteUpper: return std::move(text).toUpper();
+    case Clipboard::PasteLower: return std::move(text).toLower();
+    default: break;
+    }
+    // One record per line. Excel terminates the last record too. Keep
+    // empty cells between records and count CRLF as one separator.
+    qsizetype out = 0;
+    for (qsizetype i = 0; i < text.size(); ++i) {
+        const QChar ch = text.at(i);
+        if (ch != u'\r' && ch != u'\n' && ch != QChar::LineSeparator && ch != QChar::ParagraphSeparator) {
+            text[out++] = ch;
+            continue;
+        }
+        if (ch == u'\r' && i + 1 < text.size() && text.at(i + 1) == u'\n')
+            ++i;
+        if (action != Clipboard::PasteJoined && i + 1 < text.size())
+            text[out++] = action == Clipboard::PasteTabs ? u'\t' : u' ';
+    }
+    text.truncate(out);
+    return text;
+}
+
+void Clipboard::pasteClips(const std::vector<const Clip*>& clips, bool other, Action action)
+{
+    const bool special = action != Paste;
+    if (m_pasting || clips.empty() || (special && !allWords(clips)))
         return;
     aimAtFrontProgram();
-    const bool plainText = pastesPlain(clips, m_pastePlain, other);
+    const bool plainText = special || pastesPlain(clips, m_pastePlain, other);
     std::vector<qint64> touched;
     if (clips.size() > 1) {
         for (const Clip* c : clips)
             touched.push_back(c->id);
     }
     QString problem;
+    ClipWrite write = writeFor(clips, plainText || m_field.item, &problem, m_field.item ? nullptr : m_target);
+    if (special) {
+        write.text = specialPaste(std::move(write.text), action);
+        if (write.text.isEmpty()) {
+            flash(tr("处理后没有可粘贴的文字"));
+            return;
+        }
+    }
     if (m_field.item) {
         // A field of Win顺's own takes text, a file list as its paths (gone
         // or not); the clipboard holds the entry after, as any paste leaves it.
-        ClipWrite write = writeFor(clips, true, &problem);
         m_fieldText = m_field.oneLine ? textfield::oneLine(write.text) : write.text;
         if (m_fieldText.isEmpty()) {
             flash(tr("%1里只能粘贴文字").arg(m_field.name));
@@ -1968,22 +2010,16 @@ void Clipboard::pasteClips(const std::vector<const Clip*>& clips, bool other)
         return;
     }
     if (m_typeTextPaste) {
-        const bool allWords = std::ranges::none_of(clips, [](const Clip* c) {
-            return c->kind == ClipKind::Image || c->kind == ClipKind::Files;
-        });
         const bool keepRich = !plainText && clips.size() == 1
             && (clips.front()->html || clips.front()->rtf || clips.front()->formats);
-        if (allWords && !keepRich) {
-            ClipWrite plainWrite = writeFor(clips, true, &problem, m_target);
-            if (!plainWrite.text.isEmpty() && static_cast<std::size_t>(plainWrite.text.size()) <= paste::kMaxTypedChars) {
-                if (touched.empty() && clips.size() == 1)
-                    touched.push_back(clips.front()->id);
-                startTypeText(std::move(plainWrite.text), std::move(touched));
-                return;
-            }
+        if (!keepRich && allWords(clips) && !write.text.isEmpty()
+            && static_cast<std::size_t>(write.text.size()) <= paste::kMaxTypedChars) {
+            if (touched.empty())
+                touched.push_back(clips.front()->id);
+            startTypeText(std::move(write.text), std::move(touched));
+            return;
         }
     }
-    ClipWrite write = writeFor(clips, plainText, &problem, m_target);
     if (write.empty()) {
         flash(problem);
         return;
@@ -2497,6 +2533,15 @@ void Clipboard::pasteDirect(qint64 id, HWND target)
     }
     m_target = window;
     startPaste(std::move(write), Into::CurrentProgram, {}, {});
+}
+
+void Clipboard::pasteLetter(const QString& letter)
+{
+    if (!m_active || m_holding || !m_query.isEmpty() || m_model.selectedCount() || !m_entryLetters.contains(letter))
+        return;
+    const Clip* clip = m_store->clip(m_entryLetters.value(letter).toLongLong());
+    if (clip && clip->panelOnly() && clip->hotkeyText() == letter)
+        pasteClips({clip}, false);
 }
 
 void Clipboard::pasteByHotkey(qint64 id, HWND target)
@@ -3055,6 +3100,21 @@ QVariantList Clipboard::menuItems(int row) const
     } else if (!onlyImages && field.isEmpty()) {
         items.append(entry(PasteOther, tr("粘贴为纯文本"), u"Shift+Enter"_s, u""_s));
     }
+    if (allWords(clips)) {
+        auto special = entry(-1, tr("特殊粘贴"), {}, u"ph:magic-wand"_s);
+        auto back = entry(-1, tr("返回"), {}, u"ph:arrow-left"_s);
+        back.insert(u"back"_s, true);
+        special.insert(u"choices"_s, QVariantList {
+            back,
+            entry(PasteTrimmed, tr("去掉首尾空白"), {}, {}),
+            entry(PasteSpaces, tr("合成一行，用空格分隔"), {}, {}),
+            entry(PasteTabs, tr("合成一行，用制表符分隔"), {}, {}),
+            entry(PasteJoined, tr("删除换行符"), {}, {}),
+            entry(PasteUpper, tr("转为大写"), {}, {}),
+            entry(PasteLower, tr("转为小写"), {}, {}),
+        });
+        items.append(special);
+    }
     if (!onlyImages && field.isEmpty())
         items.append(entry(TypeText, tr("逐字输入"), m_keys.text(ClipKeyAction::TypeText), u"ph:keyboard"_s));
     items.append(entry(Copy, many ? tr("复制 %Ln 条", nullptr, n) : tr("复制"), u"Ctrl+C"_s, u""_s));
@@ -3098,7 +3158,7 @@ QVariantList Clipboard::menuItems(int row) const
     // settings. Its keys in the words, not as the menu's shortcut: pressed
     // here those would act on the current row (ClipboardPage.menuShortcut).
     if (!many) {
-        const QString& keys = clips.front()->hotkey;
+        const QString keys = clips.front()->hotkeyText();
         items.append(entry(SetHotkey, keys.isEmpty() ? tr("设置快捷键…") : tr("更改快捷键（%1）…").arg(keys), QString(),
             u"\uE765"_s)); // Keyboard
         if (!keys.isEmpty())
@@ -3252,6 +3312,14 @@ void Clipboard::trigger(int row, int action)
     case PasteOther:
         paste(row, true); // `other`
         break;
+    case PasteTrimmed:
+    case PasteSpaces:
+    case PasteTabs:
+    case PasteJoined:
+    case PasteUpper:
+    case PasteLower:
+        pasteClips(targets(row), false, static_cast<Action>(action));
+        break;
     case TypeText:
         typeEntry(row);
         break;
@@ -3287,7 +3355,7 @@ void Clipboard::trigger(int row, int action)
         break;
     case RemoveHotkey:
         if (const Clip* c = one(); c && !c->hotkey.isEmpty()) {
-            const QString keys = c->hotkey;
+            const QString keys = c->hotkeyText();
             m_store->setHotkey(c->id, {});
             refresh();
             syncEntryHotkeys();

@@ -170,6 +170,8 @@ winshun_app_test(tst_wsplugin 180 --probe-runtime --ws-plugin-check $<TARGET_FIL
 # The clipboard's 清空 key: what is in no group goes, 固定 and the groups stay,
 # Ctrl+Z brings it back.
 winshun_app_test(tst_clipboardclear 90 --preview-results --clipboard-clear --renderer d3d11)
+winshun_app_test(tst_clipboardpaste 90 --preview-results --clipboard-hold-pick --renderer d3d11)
+winshun_app_test(tst_entryrecorder 90 --preview-settings --entry-recorder --width 760 --english --renderer d3d11)
 
 winshun_test(tst_querysyntax LIBRARIES wscore)
 

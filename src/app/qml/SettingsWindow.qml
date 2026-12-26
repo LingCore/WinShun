@@ -124,13 +124,13 @@ Window {
                 }
                 section.rows.push(entry)
             }
-            if (where === "global") {
+            if (where === "global" || clipboard) {
                 const rows = window.editor.clipboardEntryHotkeys
-                    .filter(row => row.hotkey.length > 0)
+                    .filter(row => row.hotkey.length > 0 && !!row.local === clipboard)
                     .map(row => ({ keys: row.hotkey, text: qsTr("粘贴“%1”").arg(row.title),
                                    setting: { page: "clipboard", tab: 1, part: "clipEntryHotkeysSection" } }))
                 if (rows.length > 0)
-                    sections.push({ title: qsTr("剪贴板 · 单条内容"), rows: rows })
+                    sections.push({ title: clipboard ? qsTr("剪贴板 · 字母粘贴") : qsTr("剪贴板 · 单条内容"), rows: rows })
             }
         }
         sections[0].note = qsTr("所有快捷键都在这里；带“去设置”的可以自己改。")
@@ -1497,7 +1497,6 @@ Window {
     function showClipboardPage() { showPage(clipboardPage) } // App::showClipboardSettings
     // App::showEntryHotkeySettings: that entry's row in 单条内容的快捷键, recording its keys.
     function showClipboardEntryHotkey(id) {
-        const wasLoaded = pageItem(clipboardPage) !== null
         const section = part(clipboardPage, "clipEntryHotkeysSection")
         const row = section ? section.rowOf(id) : null
         if (!row) {
@@ -1505,8 +1504,9 @@ Window {
             return
         }
         goTo(row)
-        if (!wasLoaded)
-            scrollAfterFrame = row
+        // The width of a translated recorder can wrap the controls even
+        // on an already loaded page. Scroll again after its final layout.
+        scrollAfterFrame = row
         row.recorder.forceActiveFocus()
     }
     function showWebPage() { showPluginPage("winshun.web") } // App::showWebSettings
@@ -9643,7 +9643,7 @@ Window {
                 width: parent.width
                 title: qsTr("单条内容的快捷键")
                 glyph: "\uE765" // Keyboard
-                note: qsTr("给常用的一条设一个快捷键，在任何程序里按下就直接粘贴它。设了快捷键的会放进“固定”，不会过期。")
+                note: qsTr("单个字母只在剪贴板里粘贴，点搜索框后可正常打字。组合键和功能键全局生效。设了快捷键的内容不会过期。")
 
                 // The entry whose keys are being recorded, 0 for none (the page's recordingHotkey).
                 property real recordingId: 0
@@ -9681,12 +9681,15 @@ Window {
                         readonly property real clipId: modelData.id
                         readonly property HotkeyRecorder recorder: entryRecorder
 
+                        // Keep the layout stable while Clear disappears during recording.
+                        stackControl: controlRoom - entryRecorder.implicitWidth - clearEntry.implicitWidth - 8 < 128
                         title: modelData.title
-                        description: modelData.detail
+                        description: modelData.local ? qsTr("仅剪贴板 · %1").arg(modelData.detail) : modelData.detail
                         keywords: clipEntryHotkeysSection.words
                         values: [modelData.hotkey, modelData.title]
 
                         FlatButton {
+                            id: clearEntry
                             dpr: window.dpr
                             visible: entryRow.modelData.hotkey.length > 0 && !entryRecorder.recording
                             flat: true
@@ -9696,6 +9699,8 @@ Window {
                         HotkeyRecorder {
                             id: entryRecorder
                             objectName: "entryHotkeyRecorder"
+                            allowLetter: true
+                            prompt: qsTr("按字母或组合键…")
                             hotkey: entryRow.modelData.hotkey
                             onRecorded: (hotkey) => window.editor.setClipboardEntryHotkey(entryRow.clipId, hotkey)
                             onRecordingChanged: {

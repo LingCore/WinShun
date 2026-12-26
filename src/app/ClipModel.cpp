@@ -572,7 +572,7 @@ QVariant ClipModel::data(const QModelIndex& index, int role) const
     case PastedRole:
         return m_marksPasted && c->pasted > 0;
     case HotkeyRole:
-        return c->hotkey;
+        return c->hotkeyText();
     case FormulaWidthRole:
         return drawnFormula(*c) ? c->width / kClipLookScale : 0.0;
     case FormulaHeightRole:

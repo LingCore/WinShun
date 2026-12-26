@@ -825,7 +825,8 @@ Item {
             event.accepted = true
             return
         }
-        if (menuOpen && contextMenu.handleKey(event)) {
+        const hadMenu = menuOpen
+        if (hadMenu && contextMenu.handleKey(event)) {
             event.accepted = true
             return
         }
@@ -882,6 +883,19 @@ Item {
                 groupPicker.handleKey(event)
             }
             return // editing stays in the field; clipboard actions cannot run on a group row
+        }
+        // Letter jump above owns its visible row labels. Leave ordinary
+        // typing alone once the user has clicked the field or begun a query.
+        if (event.modifiers === Qt.NoModifier && event.key >= Qt.Key_A && event.key <= Qt.Key_Z
+                && !hadMenu && !pictureViewOpen && editingId === 0 && !tabs.naming && !clipboard.holding
+                && selectedCount === 0 && !header.fieldEngaged && !input.inputMethodComposing && input.text.length === 0) {
+            const letter = String.fromCharCode(event.key)
+            if (clipboard.entryLetters[letter] !== undefined) {
+                if (!event.isAutoRepeat)
+                    clipboard.pasteLetter(letter)
+                event.accepted = true
+                return
+            }
         }
         if (event.key === Qt.Key_Alt) {
             event.accepted = true // alone, it would open the window menu
@@ -1128,6 +1142,7 @@ Item {
         function onShown() {
             page.closePreview(page.clipboard.previewRestore)
             page.findingGroup = false
+            header.fieldEngaged = false
             input.text = ""
             page.pinyinHint = false
             pinyinHintTimer.stop()
@@ -1369,14 +1384,17 @@ Item {
                     anchors.fill: parent
                     anchors.rightMargin: clipboardMascot.shown && !clipboardMascot.ducked ? clipboardMascot.mascotWidth + 6 : 0
                     verticalAlignment: Text.AlignVCenter
+                    FontMetrics { id: hintMetrics; font: input.font }
+                    readonly property string searchHint: page.clipboard.keysRouted
+                        ? qsTr("拼音搜索，点这里用输入法") : qsTr("搜索剪贴板，@ 按来源筛选")
                     text: page.findingGroup ? qsTr("输入分组名，回车进入")
                         : (page.currentCategory.group ?? 0) > 0 ? qsTr("在“%1”中搜索").arg(page.currentCategory.title)
                         : page.pinyinHint ? page.pinyinHintText
                         // Without the focus the keys are letters (pinyin finds
                         // Chinese), and the click that brings the input method
                         // is said where it is made (GitHub #470).
-                        : page.clipboard.keysRouted ? qsTr("拼音搜索，点这里用输入法")
-                        : qsTr("搜索剪贴板，@ 按来源筛选")
+                        : hintMetrics.advanceWidth(searchHint) <= width ? searchHint
+                        : page.clipboard.keysRouted ? qsTr("点此用输入法") : qsTr("搜索")
                     textFormat: Text.PlainText
                     color: fieldPart.out("placeholderColor", Theme.faint)
                     font: input.font

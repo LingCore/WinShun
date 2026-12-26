@@ -2397,6 +2397,14 @@
 </context>
 <context>
     <name>ClipboardPage</name>
+    <message>
+        <source>点此用输入法</source>
+        <translation>Ввод текста</translation>
+    </message>
+    <message>
+        <source>搜索</source>
+        <translation>Поиск</translation>
+    </message>
     <message numerus="yes">
         <source>拖动 %Ln 条到分组</source>
         <translation>
@@ -11227,8 +11235,8 @@
         <translation>Горячие клавиши для отдельных записей</translation>
     </message>
     <message>
-        <source>给常用的一条设一个快捷键，在任何程序里按下就直接粘贴它。设了快捷键的会放进“固定”，不会过期。</source>
-        <translation>Присвойте часто используемой записи горячую клавишу: нажмите её в любой программе, чтобы вставить запись. Записи с горячими клавишами попадают в «Закрепленные» и не истекают.</translation>
+        <source>单个字母只在剪贴板里粘贴，点搜索框后可正常打字。组合键和功能键全局生效。设了快捷键的内容不会过期。</source>
+        <translation>Одна буква вставляет запись только в панели буфера обмена. Чтобы ввести текст, щёлкните поле поиска. Сочетания и функциональные клавиши работают везде. Записи с горячими клавишами хранятся бессрочно.</translation>
     </message>
     <message>
         <source>快捷键;热键;单条;条目;一键粘贴;常用语;片段;Ditto;hotkey;snippet</source>
@@ -13749,6 +13757,18 @@
     <message>
         <source>数据目录;data;日志;剪贴板;设置文件</source>
         <translation>папка данных;data;журналы;буфер обмена;файл настроек</translation>
+    </message>
+    <message>
+        <source>剪贴板 · 字母粘贴</source>
+        <translation>Буфер обмена · Быстрая вставка по букве</translation>
+    </message>
+    <message>
+        <source>仅剪贴板 · %1</source>
+        <translation>Только в буфере обмена · %1</translation>
+    </message>
+    <message>
+        <source>按字母或组合键…</source>
+        <translation>Буква или сочетание…</translation>
     </message>
 </context>
 <context>
@@ -17161,6 +17181,42 @@
     <message>
         <source>显示“%1”</source>
         <translation>Показать «%1»</translation>
+    </message>
+    <message>
+        <source>特殊粘贴</source>
+        <translation>Специальная вставка</translation>
+    </message>
+    <message>
+        <source>返回</source>
+        <translation>Назад</translation>
+    </message>
+    <message>
+        <source>去掉首尾空白</source>
+        <translation>Убрать пробелы по краям</translation>
+    </message>
+    <message>
+        <source>合成一行，用空格分隔</source>
+        <translation>В одну строку через пробел</translation>
+    </message>
+    <message>
+        <source>合成一行，用制表符分隔</source>
+        <translation>В одну строку через табуляцию</translation>
+    </message>
+    <message>
+        <source>删除换行符</source>
+        <translation>Убрать переносы строк</translation>
+    </message>
+    <message>
+        <source>转为大写</source>
+        <translation>В верхний регистр</translation>
+    </message>
+    <message>
+        <source>转为小写</source>
+        <translation>В нижний регистр</translation>
+    </message>
+    <message>
+        <source>处理后没有可粘贴的文字</source>
+        <translation>Нет текста для вставки</translation>
     </message>
 </context>
 <context>

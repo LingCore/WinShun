@@ -15,6 +15,7 @@ Window {
     property int row: -1
     property var key // what the row was (a path): the page closes the menu if a refresh puts another there
     property var entries: []
+    property var parentList: null
     property int highlighted: -1
     property real heightLimit: Infinity
     property bool keyboardHighlight: false
@@ -44,6 +45,7 @@ Window {
     // leave the screen there.
     // With a button anchor, align the right edges and fit on one side of it.
     function popup(row, key, items, pos, fromKeyboard, upward, anchor = null) {
+        parentList = null
         if (!place(row, key, items, pos, fromKeyboard, upward, anchor))
             return
         reveal.show()
@@ -108,6 +110,7 @@ Window {
     }
 
     function dismiss() {
+        parentList = null
         visible = false
         highlighted = -1
     }
@@ -116,6 +119,20 @@ Window {
         const entry = entries[i]
         if (!entry || entry.separator || entry.heading || entry.enabled === false)
             return
+        // One level of choices in this same non-activating window.
+        if (entry.choices) {
+            parentList = { items: entries, index: i, pos: Qt.point(x, y) }
+            place(row, key, entry.choices, parentList.pos, false, false)
+            moveHighlight(step(0, 1)) // first action after Back
+            return
+        }
+        if (entry.back && parentList) {
+            const previous = parentList
+            parentList = null
+            place(row, key, previous.items, previous.pos, false, false)
+            moveHighlight(previous.index)
+            return
+        }
         const r = row
         dismiss()
         triggered(r, entry.action)
@@ -203,11 +220,19 @@ Window {
                 dismiss()
             return true
         case Qt.Key_Escape:
-        case Qt.Key_Menu:
         case Qt.Key_Left:
+            if (parentList)
+                activate(0)
+            else
+                dismiss()
+            return true
+        case Qt.Key_Menu:
             dismiss()
             return true
         case Qt.Key_Right:
+            if (entries[highlighted]?.choices)
+                activate(highlighted)
+            return true
         case Qt.Key_PageUp:
         case Qt.Key_PageDown:
             return true
@@ -376,6 +401,15 @@ Window {
                     elide: Text.ElideRight
                     color: entry.disabled ? Theme.faint : entry.danger ? Theme.danger : Theme.text
                     font.pixelSize: Theme.menuTextSize
+                }
+
+                Glyph {
+                    visible: !!entry.modelData.choices
+                    anchors.right: parent.right
+                    anchors.rightMargin: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    glyph: "ph:caret-right"
+                    color: Theme.subtext
                 }
 
                 Text {

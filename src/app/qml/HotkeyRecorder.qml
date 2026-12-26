@@ -15,6 +15,7 @@ Rectangle {
 
     property string hotkey
     property bool previewShortcut: false
+    property bool allowLetter: false // Only a clipboard entry can own a panel-local letter.
     property bool keyMode: false
     // tapMode: one key to double tap, a modifier alone too. Every key but
     // Tab goes to keyPressed (whoever takes it calls stop()); Esc cancels,
@@ -193,10 +194,11 @@ Rectangle {
         // The number pad's keys make no hotkey: "Ctrl+0" would be the main row's 0.
         const key = event.modifiers & Qt.KeypadModifier ? "" : keyName(event.key)
         const combination = mods.concat([key]).join("+")
+        const letter = allowLetter && event.modifiers === Qt.NoModifier && event.key >= Qt.Key_A && event.key <= Qt.Key_Z
         if (key.length === 0) {
             partial = qsTr("这个键不能用，换一个试试")
             partialIsHint = true
-        } else if (!(previewShortcut ? HotkeyRule.previewAllowed(combination) : HotkeyRule.allowed(combination))) {
+        } else if (!letter && !(previewShortcut ? HotkeyRule.previewAllowed(combination) : HotkeyRule.allowed(combination))) {
             partial = previewShortcut ? qsTr("这个快捷键与其他操作冲突") : qsTr("请同时按住 Ctrl、Alt 或 Win")
             partialIsHint = true
         } else {

@@ -127,10 +127,12 @@ struct Clip {
     // two ends (secrets::veiled) in place of the dots. Only with `masked`;
     // 遮住内容 by hand afterwards makes it dots, 显示内容 shows it for good.
     bool secret = false;
-    // A global shortcut of its own (as Ditto's): pressed in any program, it
-    // pastes this entry there. "Ctrl+Alt+1"; empty: none. No two entries
-    // share one (ClipStore::setHotkey).
+    // A global shortcut ("Ctrl+Alt+1"), a letter in the open panel
+    // ("local:P"), or none. A bare letter on disk could be registered
+    // system-wide by an older build.
     QString hotkey;
+    bool panelOnly() const { return hotkey.startsWith(u"local:"); }
+    QString hotkeyText() const { return panelOnly() ? hotkey.mid(6) : hotkey; }
     bool read = false;
     // Image: taken with Win顺's own screen capture (src/capture), not copied
     // from a program: the screenshot history (jt, the 截图 tag, MCP's

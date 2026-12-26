@@ -65,6 +65,7 @@ class Clipboard : public QObject {
     friend struct preview::PasteWriteProbe; // what a paste would write, the native clipboard untouched
     // The clipboard window is shown (App).
     Q_PROPERTY(bool active READ active NOTIFY activeChanged FINAL)
+    Q_PROPERTY(QVariantMap entryLetters READ entryLetters NOTIFY entryHotkeysChanged FINAL)
     // Shown over another program that keeps the focus: the keys come from
     // KeyRouter (App), the search field shows its caret without the focus.
     Q_PROPERTY(bool keysRouted READ keysRouted NOTIFY keysRoutedChanged FINAL)
@@ -226,6 +227,7 @@ public:
         RemoveHotkey, // 去掉快捷键
         Compare, // two texts in the user's own compare program (comparetool, GitHub #803)
         OnlySource, // 只看从这个程序复制的: the search names the entry's program ("@微信"; GitHub #598)
+        PasteTrimmed, PasteSpaces, PasteTabs, PasteJoined, PasteUpper, PasteLower,
         ShowTab = 500, // on a tab, + the hidden tab's place (hiddenTabKeys): back into the row
         MoveToGroup = 1000, // + the group's id
     };
@@ -467,7 +469,9 @@ public:
     // up, as its row would paste; else straight into `target`, the program
     // in front, as pasteDirect.
     void pasteByHotkey(qint64 id, HWND target);
-    // The entries that have a shortcut of their own, [{id, hotkey}] in the
+    const QVariantMap& entryLetters() const { return m_entryLetters; }
+    Q_INVOKABLE void pasteLetter(const QString& letter);
+    // The entries that have a global shortcut, [{id, hotkey}] in the
     // history's order; entryHotkeysChanged when that changes.
     const std::vector<std::pair<qint64, QString>>& entryHotkeys() const { return m_entryHotkeys; }
     // 粘贴为纯文本's global hotkey (GitHub #408), as PureText: the text the
@@ -676,7 +680,7 @@ private:
     void cancelOverwrittenPaste(DWORD current);
     void aimAtFrontProgram(); // pinned, clicked: the paste goes to the program in front now
     std::vector<const Clip*> targets(int row) const; // the row, or the picked ones it is one of
-    void pasteClips(const std::vector<const Clip*>& clips, bool other);
+    void pasteClips(const std::vector<const Clip*>& clips, bool other, Action action = Paste);
     void typeEntry(int row);
     void startTypeText(QString text, std::vector<qint64> touched); // paste(), once the rows are entries
     // A picture 贴到屏幕 and 编辑 take: an entry's own, or a file it names.
@@ -826,6 +830,7 @@ private:
     QStringList m_tabOrder; // every tab's key in the row's own order; the ones not listed come after
     QStringList m_tabHidden; // the built-in tabs put away (never "all")
     QString m_openTab = QStringLiteral("all");
+    QVariantMap m_entryLetters; // letter -> entry id, outside the system hotkey table
     std::vector<std::pair<qint64, QString>> m_entryHotkeys; // entryHotkeys(), as of the last refresh()
     QString m_lastTab; // the tab key it was left on (the database's lastTab), for 上次看的
     QString m_status;

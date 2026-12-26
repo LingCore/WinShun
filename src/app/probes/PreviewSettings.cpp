@@ -1240,6 +1240,47 @@ int runSettings(const QStringList& args)
     QMetaObject::invokeMethod(window, "loadAllPages");
     settle(window);
 
+    if (args.contains(u"--entry-recorder"_s)) {
+        QString recorded;
+        const auto connection = QObject::connect(editor, &SettingsEditor::clipboardEntryHotkeyRequested, window,
+            [&](qint64 id, const QString& keys) { if (id == 47) recorded = keys; });
+        QMetaObject::invokeMethod(window, "showClipboardEntryHotkey", Q_ARG(QVariant, 47));
+        settle(window);
+        const auto checkRecorder = [&](const auto& self, QQuickItem* item, bool recording) -> bool {
+            if (!item->isVisible())
+                return false;
+            if (item->objectName() == u"entryHotkeyRecorder"
+                && (recording ? item->property("recording").toBool() : item->property("hotkey").toString() == u"P")) {
+                const auto box = item->mapRectToScene(item->boundingRect());
+                return box.bottom() <= window->height() && box.top() >= 0 && box.right() <= window->width();
+            }
+            for (auto* child : item->childItems()) {
+                if (self(self, child, recording))
+                    return true;
+            }
+            return false;
+        };
+        if (!checkRecorder(checkRecorder, window->contentItem(), true))
+            qWarning("preview: the recorder opened outside the visible window");
+        bool saved = saveGrab(window, out.filePath(u"entry-recording.png"_s));
+        QKeyEvent down(QEvent::KeyPress, Qt::Key_P, Qt::NoModifier, u"p"_s);
+        QKeyEvent up(QEvent::KeyRelease, Qt::Key_P, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &down);
+        QCoreApplication::sendEvent(window, &up);
+        QObject::disconnect(connection);
+        if (recorded != u"P" || editor->recordingHotkey())
+            qWarning("preview: the entry recorder did not accept P");
+        auto rows = editor->clipboardEntryHotkeys();
+        auto row = rows.last().toMap();
+        row.insert(u"hotkey"_s, recorded);
+        row.insert(u"local"_s, true);
+        rows.last() = row;
+        editor->setClipboardEntryHotkeys(rows);
+        settle(window);
+        if (!checkRecorder(checkRecorder, window->contentItem(), false))
+            qWarning("preview: the recorded letter moved outside the visible window");
+        return finish(window, saved && saveGrab(window, out.filePath(u"entry-recorded.png"_s)));
+    }
     if (args.contains(u"--navigation-settings"_s))
         return finish(window, checkNavigationSettings(window, editor, out));
     if (args.contains(u"--plugin-offline-gallery"_s))

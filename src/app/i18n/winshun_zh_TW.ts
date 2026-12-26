@@ -2389,6 +2389,14 @@
 </context>
 <context>
     <name>ClipboardPage</name>
+    <message>
+        <source>点此用输入法</source>
+        <translation>點此用輸入法</translation>
+    </message>
+    <message>
+        <source>搜索</source>
+        <translation>搜尋</translation>
+    </message>
     <message numerus="yes">
         <source>拖动 %Ln 条到分组</source>
         <translation>
@@ -11167,8 +11175,8 @@
         <translation>單條內容的快捷鍵</translation>
     </message>
     <message>
-        <source>给常用的一条设一个快捷键，在任何程序里按下就直接粘贴它。设了快捷键的会放进“固定”，不会过期。</source>
-        <translation>給常用的一條設一個快捷鍵，在任何程式裡按下就直接貼上它。設了快捷鍵的會放進「固定」，不會過期。</translation>
+        <source>单个字母只在剪贴板里粘贴，点搜索框后可正常打字。组合键和功能键全局生效。设了快捷键的内容不会过期。</source>
+        <translation>單個字母只在剪貼簿中貼上，點選搜尋框後可正常打字。組合鍵和功能鍵全域生效。設了快速鍵的內容不會過期。</translation>
     </message>
     <message>
         <source>快捷键;热键;单条;条目;一键粘贴;常用语;片段;Ditto;hotkey;snippet</source>
@@ -13685,6 +13693,18 @@
     <message>
         <source>数据目录;data;日志;剪贴板;设置文件</source>
         <translation>資料目錄;data;日誌;剪貼簿;設定檔案</translation>
+    </message>
+    <message>
+        <source>剪贴板 · 字母粘贴</source>
+        <translation>剪貼簿 · 字母貼上</translation>
+    </message>
+    <message>
+        <source>仅剪贴板 · %1</source>
+        <translation>僅剪貼簿 · %1</translation>
+    </message>
+    <message>
+        <source>按字母或组合键…</source>
+        <translation>按字母或組合鍵…</translation>
     </message>
 </context>
 <context>
@@ -17017,6 +17037,42 @@
     <message>
         <source>显示“%1”</source>
         <translation>顯示「%1」</translation>
+    </message>
+    <message>
+        <source>特殊粘贴</source>
+        <translation>選擇性貼上</translation>
+    </message>
+    <message>
+        <source>返回</source>
+        <translation>返回</translation>
+    </message>
+    <message>
+        <source>去掉首尾空白</source>
+        <translation>移除頭尾空白</translation>
+    </message>
+    <message>
+        <source>合成一行，用空格分隔</source>
+        <translation>合成一行，以空格分隔</translation>
+    </message>
+    <message>
+        <source>合成一行，用制表符分隔</source>
+        <translation>合成一行，以定位字元分隔</translation>
+    </message>
+    <message>
+        <source>删除换行符</source>
+        <translation>移除換行字元</translation>
+    </message>
+    <message>
+        <source>转为大写</source>
+        <translation>轉為大寫</translation>
+    </message>
+    <message>
+        <source>转为小写</source>
+        <translation>轉為小寫</translation>
+    </message>
+    <message>
+        <source>处理后没有可粘贴的文字</source>
+        <translation>處理後沒有可貼上的文字</translation>
     </message>
 </context>
 <context>

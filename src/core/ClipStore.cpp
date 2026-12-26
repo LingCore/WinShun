@@ -1485,12 +1485,23 @@ bool ClipStore::setPage(qint64 id, const QString& title, const QString& summary)
     return true;
 }
 
+static QString storedHotkey(const QString& hotkey)
+{
+    const QString keys = hotkey.trimmed();
+    if (keys.size() == 1) {
+        const QChar letter = keys.front().toUpper();
+        if (letter >= u'A' && letter <= u'Z')
+            return u"local:"_s + letter;
+    }
+    return keys;
+}
+
 bool ClipStore::setHotkey(qint64 id, const QString& hotkey)
 {
     Clip* owner = entry(id);
     if (!m_open || !owner)
         return false;
-    const QString keys = hotkey.trimmed();
+    const QString keys = storedHotkey(hotkey);
     if (owner->hotkey == keys)
         return true;
     // The keys are one entry's: whichever had them gives them up.
@@ -1528,7 +1539,7 @@ bool ClipStore::setHotkey(qint64 id, const QString& hotkey)
 
 qint64 ClipStore::hotkeyEntry(const QString& hotkey) const
 {
-    const QString keys = hotkey.trimmed();
+    const QString keys = storedHotkey(hotkey);
     if (keys.isEmpty())
         return 0;
     const auto it = std::ranges::find_if(m_clips, [&](const Clip& c) { return c.hotkey.compare(keys, Qt::CaseInsensitive) == 0; });

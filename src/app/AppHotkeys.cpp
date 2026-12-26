@@ -1151,7 +1151,7 @@ QVariantList App::entryHotkeyRows() const
         const QString error = m_entryHotkeyRefused.first == c->id ? m_entryHotkeyRefused.second
                                                                    : m_entryHotkeyErrors.value(c->id);
         rows.append(QVariantMap {{u"id"_s, c->id}, {u"title"_s, title}, {u"detail"_s, detail},
-            {u"hotkey"_s, c->hotkey}, {u"error"_s, error}});
+            {u"hotkey"_s, c->hotkeyText()}, {u"local"_s, c->panelOnly()}, {u"error"_s, error}});
     }
     return rows;
 }

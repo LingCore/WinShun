@@ -1157,6 +1157,7 @@ bool checkClipboardHoldPick(QQmlEngine* engine, const QDir& output)
     Clipboard clipboard(&store, &watcher);
     PasteWriteProbe::hold(clipboard);
     clipboard.setNumberKeys(u"ctrl"_s);
+    clipboard.setListWidth(360);
     clipboard.setRowOptions(u"paste"_s, u"standard"_s, SystemTheme::uiSize()); // 单击粘贴: a click pastes, unless held
     clipboard.setActive(true);
     clipboard.handleShown();
@@ -1290,7 +1291,7 @@ bool checkClipboardHoldPick(QQmlEngine* engine, const QDir& output)
     QObject::connect(&clipboard, &Clipboard::dismissRequested, &clipboard, [&dismissed] { ++dismissed; });
     QObject::connect(&clipboard, &Clipboard::keysReleased, &clipboard, [&released] { ++released; });
     check(click(1, {}) && pasting() && dismissed == 0, "set to copy, a click did not write the row, or went before it was written");
-    check(PasteWriteProbe::written(clipboard) == words[1] && dismissed == 1 && clipboard.statusText() == u"已复制"_s,
+    check(PasteWriteProbe::written(clipboard) == words[1] && dismissed == 1 && clipboard.statusText() == Clipboard::tr("已复制"),
         "set to copy, the window did not go once the clicked row was on the clipboard");
     check(click(2, Qt::ControlModifier) && !pasting() && clipboard.items()->selectedCount() == 1,
         "set to copy, Ctrl+click copied instead of picking the row");
@@ -1304,6 +1305,110 @@ bool checkClipboardHoldPick(QQmlEngine* engine, const QDir& output)
     check(saveGrab(window, output.filePath(u"clipboard-click-copy.png"_s)), "the window did not render");
     clipboard.setPinned(false);
 
+    // A fixed letter follows the entry even when its group isn't on screen.
+    const qint64 phone = clipboard.items()->idAt(2);
+    const auto group = store.addGroup(u"报表"_s);
+    store.setGroup(std::span(&phone, 1), group);
+    store.setHotkey(phone, u"P"_s);
+    const QString column = u" Ab\r\n\r\n中\nc\rD\r\n"_s;
+    const qint64 sheet = store.add(ClipCapture {.kind = ClipKind::Text, .text = column, .html = "table"}, now + 1);
+    clipboard.historyChanged();
+    clipboard.handleShown();
+    settle(window);
+    check(clipboard.entryHotkeys().empty(), "a panel letter would be registered globally");
+    key(Qt::Key_P, {});
+    check(taken() == words[2], "P did not paste its entry");
+    if (auto* field = visualNamed(window->contentItem(), u"clipboardSearchField"_s)) {
+        const QPointF at = field->mapToScene({6, field->height() / 2});
+        QMouseEvent press(QEvent::MouseButtonPress, at, window->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, {});
+        QMouseEvent release(QEvent::MouseButtonRelease, at, window->mapToGlobal(at), Qt::LeftButton, {}, {});
+        QCoreApplication::sendEvent(window, &press);
+        QCoreApplication::sendEvent(window, &release);
+        QKeyEvent type(QEvent::KeyPress, Qt::Key_P, Qt::NoModifier, u"p"_s);
+        QCoreApplication::sendEvent(window, &type);
+        check(!pasting() && clipboard.query() == u"p", "a click in the search field did not reserve P for typing");
+    } else {
+        check(false, "search field missing");
+    }
+    clipboard.handleShown();
+    clipboard.setQuery(u"Ab"_s);
+    key(Qt::Key_P, {});
+    check(!pasting(), "P pasted while searching");
+    clipboard.setQuery({});
+    clipboard.handleShown();
+    settle(window);
+    key(Qt::Key_P, Qt::ShiftModifier);
+    check(!pasting(), "Shift+P pasted P");
+    QKeyEvent repeat(QEvent::KeyPress, Qt::Key_P, Qt::NoModifier, u"p"_s, true);
+    QCoreApplication::sendEvent(window, &repeat);
+    check(!pasting() && clipboard.query().isEmpty(), "a repeated P pasted or typed again");
+    const auto placeholderFits = [&] {
+        auto* hint = visualNamed(window->contentItem(), u"clipboardSearchPlaceholder"_s);
+        return hint && hint->isVisible() && !hint->property("text").toString().isEmpty() && !hint->property("truncated").toBool();
+    };
+    check(placeholderFits(), "search hint cut off at minimum width");
+    check(saveGrab(window, output.filePath(u"clipboard-letter.png"_s)), "entry badge missing");
+    clipboard.setKeysRouted(true);
+    settle(window);
+    check(placeholderFits(), "routed search hint cut off at minimum width");
+    check(saveGrab(window, output.filePath(u"clipboard-routed.png"_s)), "routed search hint missing");
+    clipboard.setKeysRouted(false);
+    store.setHotkey(phone, {});
+    clipboard.historyChanged();
+    key(Qt::Key_P, {});
+    check(!pasting(), "P pasted after clearing its binding");
+
+    clipboard.setQuery(u"Ab"_s);
+    settle(window);
+    check(clipboard.items()->idAt(0) == sheet, "column missing");
+    const QVariantList menu = clipboard.menuItems(0);
+    QVariantList choices;
+    int index = 0;
+    for (const auto& item : menu) {
+        choices = item.toMap().value(u"choices"_s).toList();
+        if (!choices.isEmpty())
+            break;
+        ++index;
+    }
+    check(choices.size() == 7, "special paste choices missing");
+    if (choices.size() == 7) {
+        clipboard.contextMenuKeyPressed();
+        settle(window);
+        auto* popup = qobject_cast<QQuickWindow*>(page->property("contextMenu").value<QObject*>());
+        check(popup && popup->isVisible(), "context menu missing");
+        if (popup) {
+            check(saveGrab(popup, output.filePath(u"paste-menu.png"_s)), "cannot render paste menu");
+            for (int i = 0; i < index; ++i)
+                key(Qt::Key_Down, {});
+            key(Qt::Key_Right, {});
+            check(saveGrab(popup, output.filePath(u"paste-choices.png"_s)), "cannot render paste choices");
+            key(Qt::Key_Escape, {});
+            check(popup->isVisible() && !pasting(), "Esc failed to go back without pasting");
+            key(Qt::Key_Return, {});
+            key(Qt::Key_Return, {});
+            check(taken() == column.trimmed(), "Enter did not paste trimmed text");
+        }
+        const QStringList expected {column.trimmed(), u" Ab  中 c D"_s, u" Ab\t\t中\tc\tD"_s,
+            u" Ab中cD"_s, column.toUpper(), column.toLower()};
+        for (int i = 0; i < expected.size(); ++i) {
+            clipboard.trigger(0, choices[i + 1].toMap().value(u"action"_s).toInt());
+            const auto write = PasteWriteProbe::takeWrite(clipboard);
+            check(write.text == expected[i] && write.html.isEmpty() && write.id == sheet, "wrong special paste");
+        }
+        clipboard.paste(0, false);
+        check(taken() == column && store.payload(sheet).html == "table", "special paste changed the original");
+        clipboard.setQuery({});
+        clipboard.toggleSelected(1);
+        clipboard.toggleSelected(0);
+        clipboard.trigger(0, Clipboard::PasteUpper);
+        check(taken() == words[0] + u"\r\n" + column.toUpper(), "special paste lost selection order");
+        clipboard.clearSelection();
+        store.add(ClipCapture {.kind = ClipKind::Text, .text = u"  \t "_s}, now + 2);
+        clipboard.historyChanged();
+        clipboard.trigger(0, Clipboard::PasteTrimmed);
+        check(!pasting() && clipboard.statusText() == Clipboard::tr("处理后没有可粘贴的文字"),
+            "empty result tried to overwrite the clipboard");
+    }
     check(!watcher.running(), "fixture must never start the native clipboard writer");
     window->hide();
     say(u"clipboard hold pick: held, Ctrl+3 / a click / Ctrl+click pick rows and letting go pastes them, Ctrl+3 also with the number keys Alt's or off; Ctrl+2 unheld pastes at once; set to copy, a click copies and the window goes (pinned: stays); native clipboard untouched"_s);
