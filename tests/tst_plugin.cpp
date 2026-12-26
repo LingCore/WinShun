@@ -6046,7 +6046,8 @@ private slots:
         });
         QElapsedTimer clock;
         QVERIFY(f.host->query(u"fk a"_s, Scope::All, 1));
-        QTest::qWait(60);
+        // Starting the runner synchronously under coverage can outlast the timer.
+        // Queue the next keystroke before yielding, then pause between the two warm queries.
         QVERIFY(f.host->query(u"fk ab"_s, Scope::All, 2));
         QTest::qWait(60);
         clock.start();
