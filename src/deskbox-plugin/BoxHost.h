@@ -94,6 +94,9 @@ private:
     void uiThreadMain();
     void processSync();
     void rebuildWindows();
+    void syncDesktopIcons(const LayoutState& layout, FolderCache& cache);
+    void dragItem(BoxWindow& bw, const std::wstring& path);
+    bool acceptsDrop(const BoxWindow& bw) const;
     void refreshBoxContent(BoxWindow& bw, bool reloadDisk, FolderCache* cache = nullptr);
     void rebuildWatchers();
     void paintBox(BoxWindow& bw);
@@ -158,6 +161,11 @@ private:
     HHOOK m_mouseHook = nullptr;
     bool m_hidIconsForDesktopDblClick = false;
     bool m_menuOpen = false;
+    bool m_dragActive = false;
+    enum class FileOrigin { Other, DesktopBox, DesktopIcon };
+    FileOrigin m_fileOrigin = FileOrigin::Other;
+    bool m_restoreIcon = false;
+    std::set<std::wstring> m_placedIcons;
 
     std::unique_ptr<BoxRenderer> m_renderer;
     std::unique_ptr<IconCache> m_iconCache;

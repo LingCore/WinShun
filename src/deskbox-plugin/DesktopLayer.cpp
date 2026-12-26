@@ -49,6 +49,41 @@ BOOL CALLBACK enumWorkerWProc(HWND hwnd, LPARAM lParam)
 
 } // namespace
 
+std::optional<RectI> desktopIconRect(DesktopPosition point, const RectI& work, UINT dpi, const std::vector<RectI>& occupied)
+{
+    const int w = ::MulDiv(kDesktopIconWidth, dpi, 96);
+    const int h = ::MulDiv(kDesktopIconHeight, dpi, 96);
+    if (w <= 0 || h <= 0 || work.width() < w || work.height() < h)
+        return std::nullopt;
+    // Align the icon (above its caption) with the pointer. Only search for another slot on collision.
+    const int x = std::clamp(point.x, work.left + w / 2, work.right - w + w / 2) - w / 2;
+    const int anchor = ::MulDiv(23, dpi, 96);
+    const int y = std::clamp(point.y, work.top + anchor, work.bottom - h + anchor) - anchor;
+    auto free = [&](const RectI& r) {
+        return std::ranges::none_of(occupied, [&](const RectI& o) {
+            return r.left < o.right && o.left < r.right && r.top < o.bottom && o.top < r.bottom;
+        });
+    };
+    const RectI wanted {x, y, x + w, y + h};
+    if (free(wanted))
+        return wanted;
+
+    std::optional<RectI> closest;
+    double distance = 0;
+    for (int top = work.top; top + h <= work.bottom; top += h) {
+        for (int left = work.left; left + w <= work.right; left += w) {
+            const double dx = left - x, dy = top - y;
+            const double d = dx * dx + dy * dy;
+            const RectI slot {left, top, left + w, top + h};
+            if ((!closest || d < distance) && free(slot)) {
+                closest = slot;
+                distance = d;
+            }
+        }
+    }
+    return closest;
+}
+
 std::vector<MonitorInfo> enumerateMonitors()
 {
     std::vector<MonitorInfo> out;

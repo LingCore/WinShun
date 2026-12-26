@@ -20,6 +20,10 @@ struct MonitorInfo {
     bool primary = false;
 };
 
+inline constexpr int kDesktopIconWidth = 96;
+inline constexpr int kDesktopIconHeight = 80;
+std::optional<RectI> desktopIconRect(DesktopPosition point, const RectI& work, UINT dpi, const std::vector<RectI>& occupied);
+
 // Enumerates all active monitors with PerMonitorV2 DPI and work areas.
 std::vector<MonitorInfo> enumerateMonitors();
 RectI primaryWorkAreaLogical();

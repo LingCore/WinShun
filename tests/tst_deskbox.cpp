@@ -31,10 +31,13 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QTest>
 
 #include <psapi.h>
+#include <shlobj.h>
+#include <wrl/client.h>
 
 #include <fstream>
 
@@ -204,6 +207,39 @@ private slots:
         QCOMPARE(state.boxes.back().tabs[0].id, tabId);
         // Single-tab box refuses to split further.
         QVERIFY(!splitTabToNewBox(state, *splitId, tabId, 200, 200).has_value());
+    }
+
+    void desktopIconLayout()
+    {
+        using winshun::Json;
+        const std::string path = "C:/Users/Public/Desktop/测试.lnk";
+        Json saved = toJson(defaultLayout({0, 0, 1200, 800}, true));
+        saved.set("desktopIcons", Json::Array {
+            Json::Object {{"path", path}, {"x", -300}, {"y", 410}},
+            Json::Object {{"path", path}, {"x", -240}, {"y", 420}},
+            Json::Object {{"path", ""}},
+        });
+        auto restored = layoutFromJson(saved);
+        QVERIFY(restored);
+        const auto icons = toJson(*restored)["desktopIcons"].toArray();
+        QCOMPARE(icons.size(), 1u);
+        QCOMPARE(icons.front()["path"].toString(), path);
+        QCOMPARE(icons.front()["x"].toInt(), -240);
+        QCOMPARE(icons.front()["y"].toInt(), 420);
+    }
+
+    void desktopIconPlacement()
+    {
+        const RectI work {-1920, 0, 0, 1040};
+        const auto atEdge = desktopIconRect({-1, 1039}, work, 144, {});
+        QVERIFY(atEdge);
+        QCOMPARE(atEdge->right, 0);
+        QCOMPARE(atEdge->bottom, 1040);
+        QCOMPARE(atEdge->width(), kDesktopIconWidth * 3 / 2);
+        const auto near = desktopIconRect({-12, 1010}, work, 144, {*atEdge});
+        QVERIFY(near);
+        QVERIFY(near->right <= atEdge->left || near->bottom <= atEdge->top);
+        QVERIFY(!desktopIconRect({-40, 200}, work, 144, {work}));
     }
 
     void geometrySnapAndClamp()
@@ -395,6 +431,65 @@ private slots:
         QVERIFY(loadUndoHistory(dataDir).empty());
     }
 
+    void shellDropNegotiation()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto path = std::filesystem::path(temp.path().toStdWString()).make_preferred() / L"测试.txt";
+        QVERIFY(writeBytes(path, "test"));
+        QVERIFY(SUCCEEDED(::OleInitialize(nullptr)));
+        const auto cleanup = qScopeGuard([] { ::OleUninitialize(); });
+        Microsoft::WRL::ComPtr<IShellItem> item;
+        QVERIFY(SUCCEEDED(::SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&item))));
+        Microsoft::WRL::ComPtr<IDataObject> data;
+        QVERIFY(SUCCEEDED(item->BindToHandler(nullptr, BHID_DataObject, IID_PPV_ARGS(&data))));
+
+        bool writable = true;
+        bool copy = false;
+        std::vector<std::wstring> received;
+        BoxDropTarget target({
+            .canAccept = [&] { return writable; },
+            .onDropFiles = [&](const auto& files, bool copyMode) {
+                received = files;
+                copy = copyMode;
+                return true;
+            },
+        });
+        // A copy-only source must never be moved, even if Shift is down.
+        DWORD effect = DROPEFFECT_COPY;
+        target.DragEnter(data.Get(), MK_SHIFT, {}, &effect);
+        QCOMPARE(effect, DWORD(DROPEFFECT_COPY));
+        target.Drop(data.Get(), MK_SHIFT, {}, &effect);
+        QCOMPARE(received.size(), 1u);
+        QCOMPARE(received.front(), path.wstring());
+        QVERIFY(copy);
+        QCOMPARE(effect, DWORD(DROPEFFECT_COPY));
+
+        // Hovering another tab can change the destination before release.
+        received.clear();
+        effect = DROPEFFECT_MOVE;
+        target.DragEnter(data.Get(), 0, {}, &effect);
+        writable = false;
+        target.DragOver(0, {}, &effect);
+        QCOMPARE(effect, DWORD(DROPEFFECT_NONE));
+        effect = DROPEFFECT_MOVE;
+        target.Drop(data.Get(), 0, {}, &effect);
+        QCOMPARE(effect, DWORD(DROPEFFECT_NONE));
+        QVERIFY(received.empty());
+
+        effect = DROPEFFECT_MOVE;
+        target.DragEnter(data.Get(), 0, {}, &effect);
+        QCOMPARE(effect, DWORD(DROPEFFECT_NONE));
+        writable = true;
+        effect = DROPEFFECT_MOVE;
+        target.DragOver(0, {}, &effect);
+        QCOMPARE(effect, DWORD(DROPEFFECT_MOVE));
+        target.Drop(data.Get(), 0, {}, &effect);
+        QCOMPARE(received.size(), 1u);
+        QVERIFY(!copy);
+        QCOMPARE(effect, DWORD(DROPEFFECT_NONE)); // the receiver owns the move
+    }
+
     void shellFileCreationAndRename()
     {
         QTemporaryDir temp;
@@ -435,6 +530,29 @@ private slots:
         QVERIFY(!err.empty());
         QVERIFY(!renameFileOrFolder(*t2, L"工作笔记.txt", &err));
         QVERIFY(std::filesystem::exists(std::filesystem::path(*t2)));
+    }
+
+    void desktopIconHitAndPrivacy()
+    {
+        BoxRenderer renderer;
+        QVERIFY(renderer.init());
+        Surface surface;
+        QVERIFY(surface.ensure(kDesktopIconWidth * 3 / 2, kDesktopIconHeight * 3 / 2));
+        RenderState state;
+        state.desktopIcon = true;
+        state.visibleItems.push_back(FileEntry {L"项目报告.pdf", L"C:\\test.pdf", L"pdf"});
+        std::vector<HitZone> hits;
+        const auto look = lookOf(winshun::Json::Object {}, "dark", "zh", 88);
+        QVERIFY(renderer.render(surface, look, 144, state, hits));
+        QCOMPARE(hits.size(), 1u);
+        QCOMPARE(BoxRenderer::hitTest(hits, surface.width / 2, 35).kind, HitKind::Item);
+        QCOMPARE(BoxRenderer::hitTest(hits, surface.width / 2, 80).kind, HitKind::Item);
+        const auto* pixels = static_cast<const std::uint32_t*>(surface.bits);
+        QVERIFY((pixels[0] >> 24) > 0); // no click-through gaps between the icon and label
+        state.globalPrivacy = true;
+        QVERIFY(renderer.render(surface, look, 144, state, hits));
+        QVERIFY(hits.empty());
+        QVERIFY(std::all_of(pixels, pixels + surface.width * surface.height, [](auto pixel) { return pixel == 0; }));
     }
 
     void lookAndRendererHitTest()
@@ -923,6 +1041,18 @@ private slots:
         const double avgFrameMs = static_cast<double>(renderTimer.nsecsElapsed()) / 1e6 / kFrames;
         qInfo("BoxRenderer 150%% DPI (24 items, cached D2D bitmaps + reusable brush): %.3f ms/frame", avgFrameMs);
         QVERIFY2(avgFrameMs < 5.0, "Software render exceeded 5.0 ms/frame budget");
+
+        st.desktopIcon = true;
+        st.visibleItems.resize(1);
+        QVERIFY(surface.ensure(kDesktopIconWidth * 3 / 2, kDesktopIconHeight * 3 / 2));
+        QVERIFY(renderer.render(surface, look, 144, st, hits));
+        renderTimer.restart();
+        for (int f = 0; f < kFrames; ++f) {
+            st.hoverIndex = f % 2 - 1;
+            QVERIFY(renderer.render(surface, look, 144, st, hits));
+        }
+        qInfo("Desktop icon 150%% DPI: %.3f ms/frame, %d bytes per BGRA surface",
+            static_cast<double>(renderTimer.nsecsElapsed()) / 1e6 / kFrames, surface.width * surface.height * 4);
 
         // 2. Pinyin filtering & zero-alloc natural sorting across 500 entries.
         std::vector<FileEntry> many;

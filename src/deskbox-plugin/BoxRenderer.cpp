@@ -351,6 +351,64 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
     const float bgAlpha = privacyActive ? 1.0f : (state.peekActive ? 0.985f : userAlpha);
     const D2D1_RECT_F cardR = D2D1::RectF(0.f, 0.f, W, H);
 
+    auto gridFont = [&] {
+        auto* labelFmt = textFormat(look.fontFamily, DWRITE_FONT_WEIGHT_NORMAL, 10.8f * scale, look.lang,
+            DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_WORD_WRAPPING_WRAP);
+        if (labelFmt) {
+            labelFmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+            // Keep 2-line grid labels compact with Alibaba PuHuiTi 3.0 (whose default winAscent+winDescent is ~1.5x).
+            labelFmt->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, 13.5f * scale, 10.8f * scale);
+        }
+        return labelFmt;
+    };
+    auto drawGridItem = [&](const D2D1_RECT_F& tileR, const FileEntry& entry, IDWriteTextFormat* labelFmt) {
+        const int iconPx = pxOf(34.f, scale);
+        const float iconSz = static_cast<float>(iconPx);
+        const float ix = std::floor(tileR.left + (tileR.right - tileR.left - iconSz) * 0.5f);
+        const float iy = tileR.top + static_cast<float>(pxOf(6.f, scale));
+        const D2D1_RECT_F iconR = D2D1::RectF(ix, iy, ix + iconSz, iy + iconSz);
+        std::shared_ptr<const IconBitmap> bmp = state.iconProvider ? state.iconProvider(entry, iconPx) : nullptr;
+        if (bmp && bmp->valid()) {
+            if (ID2D1Bitmap* d2dBmp = cachedBitmap(*bmp)) {
+                m_target->DrawBitmap(d2dBmp, fitAspectRect(iconR, bmp->width, bmp->height), 1.f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+                if (bmp->id == 0)
+                    d2dBmp->Release();
+            }
+        } else {
+            drawFallbackIcon(m_target, iconR, entry, look, scale);
+        }
+
+        const std::wstring label = entry.displayName(state.showExtensions);
+        const D2D1_RECT_F labelR = D2D1::RectF(tileR.left + 3.f * scale, iconR.bottom + 4.f * scale, tileR.right - 3.f * scale, tileR.bottom - 3.f * scale);
+        if (labelFmt) {
+            if (state.desktopIcon) {
+                auto shadow = labelR;
+                shadow.top += scale;
+                shadow.bottom += scale;
+                if (auto* tb = solidBrush(D2D1::ColorF(0x000000, 0.95f)))
+                    m_target->DrawTextW(label.c_str(), static_cast<UINT32>(label.size()), labelFmt, shadow, tb, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            }
+            if (auto* tb = solidBrush(toD2D(state.desktopIcon ? 0xffffffffu : look.text)))
+                m_target->DrawTextW(label.c_str(), static_cast<UINT32>(label.size()), labelFmt, labelR, tb, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        }
+    };
+
+    if (state.desktopIcon) {
+        if (!privacyActive && !state.visibleItems.empty()) {
+            // Alpha zero would pass clicks through the gaps between glyphs to Explorer.
+            m_target->Clear(D2D1::ColorF(0, 1.f / 255.f));
+            if (state.selectedIndex == 0 || state.hoverIndex == 0)
+                fillRound(m_target, m_brush, cardR, look.controlRadius * scale,
+                    toD2D(look.accent, state.selectedIndex == 0 ? 0.34f : 0.20f));
+            hits.push_back({HitKind::Item, bindRect, 0});
+            drawGridItem(cardR, state.visibleItems.front(), gridFont());
+        }
+        const HRESULT hr = m_target->EndDraw();
+        if (hr == D2DERR_RECREATE_TARGET)
+            clearTargetResources();
+        return SUCCEEDED(hr);
+    }
+
     auto drawFrostedBackdrop = [&](const D2D1_RECT_F& targetRect, float targetRadius) {
         if (privacyActive || state.peekActive || look.boxBlurPct <= 0 || !state.backdrop || !state.backdrop->valid())
             return false;
@@ -625,7 +683,17 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
         const D2D1_RECT_F contentClip = D2D1::RectF(bodyLeft, bodyTop, bodyRight, std::max(bodyTop + 1.f, bodyBottom));
         m_target->PushAxisAlignedClip(contentClip, D2D1_ANTIALIAS_MODE_ALIASED);
 
-        if (isPrivacyNow) {
+        if (state.dropRestore) {
+            const float cx = W * 0.5f;
+            const float cy = (contentClip.top + contentClip.bottom) * 0.5f;
+            m_phosphor.draw(m_target, m_brush, PhIcon::SquaresFour, cx, cy - 11.f * scale, 24.f * scale, toD2D(activeAccent));
+            const auto tip = winshun::wide(tr(look.lang, "松开恢复自动归类", "放開恢復自動分類", "Drop to auto-categorize"));
+            if (auto* fmt = textFormat(look.fontFamily, DWRITE_FONT_WEIGHT_SEMI_BOLD, 12.f * scale, look.lang, DWRITE_TEXT_ALIGNMENT_CENTER)) {
+                if (auto* b = solidBrush(toD2D(look.text)))
+                    m_target->DrawTextW(tip.c_str(), static_cast<UINT32>(tip.size()), fmt,
+                        D2D1::RectF(bodyLeft, cy + 4.f * scale, bodyRight, cy + 25.f * scale), b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            }
+        } else if (isPrivacyNow) {
             // Privacy Shield overlay: official Phosphor lock-simple icon.
             const float cx = (contentClip.left + contentClip.right) * 0.5f;
             const float cy = (contentClip.top + contentClip.bottom) * 0.5f - 8.f * scale;
@@ -773,16 +841,7 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
             state.maxScrollY = std::max(0, static_cast<int>(std::ceil(totalH - viewH)));
             const int scrollY = std::clamp(state.scrollY, 0, state.maxScrollY);
 
-            const float iconSz = static_cast<float>(pxOf(34.f, scale));
-            const int iconPx = static_cast<int>(iconSz);
-            auto* labelFmt = textFormat(look.fontFamily, DWRITE_FONT_WEIGHT_NORMAL, 10.8f * scale, look.lang,
-                DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_WORD_WRAPPING_WRAP);
-            if (labelFmt) {
-                labelFmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
-                // Keep 2-line grid labels compact with Alibaba PuHuiTi 3.0 (whose default winAscent+winDescent is ~1.5x).
-                labelFmt->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, 13.5f * scale, 10.8f * scale);
-            }
-
+            auto* labelFmt = gridFont();
             const int firstRow = std::max(0, static_cast<int>(std::floor(static_cast<float>(scrollY) / (tileH + gapY))));
             const std::size_t firstVis = static_cast<std::size_t>(firstRow) * static_cast<std::size_t>(cols);
             for (std::size_t i = firstVis; i < state.visibleItems.size(); ++i) {
@@ -803,26 +862,7 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
                 else if (static_cast<int>(i) == state.hoverIndex)
                     fillRound(m_target, m_brush, tileR, look.controlRadius * scale, toD2D(look.hover));
 
-                const float ix = std::floor(tileR.left + (tileW - iconSz) * 0.5f);
-                const float iy = tileR.top + static_cast<float>(pxOf(6.f, scale));
-                const D2D1_RECT_F iconR = D2D1::RectF(ix, iy, ix + iconSz, iy + iconSz);
-                std::shared_ptr<const IconBitmap> bmp = state.iconProvider ? state.iconProvider(entry, iconPx) : nullptr;
-                if (bmp && bmp->valid()) {
-                    if (ID2D1Bitmap* d2dBmp = cachedBitmap(*bmp)) {
-                        m_target->DrawBitmap(d2dBmp, fitAspectRect(iconR, bmp->width, bmp->height), 1.f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
-                        if (bmp->id == 0)
-                            d2dBmp->Release();
-                    }
-                } else {
-                    drawFallbackIcon(m_target, iconR, entry, look, scale);
-                }
-
-                const std::wstring label = entry.displayName(state.showExtensions);
-                const D2D1_RECT_F labelR = D2D1::RectF(tileR.left + 3.f * scale, iconR.bottom + 4.f * scale, tileR.right - 3.f * scale, tileR.bottom - 3.f * scale);
-                if (labelFmt) {
-                    if (auto* tb = solidBrush(toD2D(look.text)))
-                        m_target->DrawTextW(label.c_str(), static_cast<UINT32>(label.size()), labelFmt, labelR, tb, D2D1_DRAW_TEXT_OPTIONS_CLIP);
-                }
+                drawGridItem(tileR, entry, labelFmt);
             }
         }
 
@@ -857,7 +897,9 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
     }
 
     // Drag-drop highlight overlay when dragging files OR another box's tab onto this box.
-    if (state.tabDropTarget) {
+    if (state.dropRestore) {
+        strokeRound(m_target, m_brush, cardR, radius, 2.f * scale, toD2D(activeAccent));
+    } else if (state.tabDropTarget) {
         strokeRound(m_target, m_brush, cardR, radius, 2.f * scale, toD2D(activeAccent));
         const float pillH = 26.f * scale;
         const float pillW = std::min(W - 24.f * scale, 180.f * scale);

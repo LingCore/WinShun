@@ -134,6 +134,9 @@ std::shared_ptr<IconBitmap> hiconToBitmap(HICON hicon, int pixelSize)
 
 class SimpleDropSource final : public IDropSource {
 public:
+    explicit SimpleDropSource(std::function<bool(POINT)> hit) : m_desktopHit(std::move(hit)) {}
+    std::optional<POINT> desktopPoint;
+
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override
     {
         if (!ppv) return E_POINTER;
@@ -154,15 +157,34 @@ public:
     }
     HRESULT STDMETHODCALLTYPE QueryContinueDrag(BOOL fEscapePressed, DWORD grfKeyState) override
     {
-        if (fEscapePressed)
+        if (fEscapePressed || (grfKeyState & MK_RBUTTON))
             return DRAGDROP_S_CANCEL;
-        if ((grfKeyState & (MK_LBUTTON | MK_RBUTTON)) == 0)
-            return DRAGDROP_S_DROP;
+        if (grfKeyState & MK_LBUTTON)
+            return S_OK;
+        if (const auto pt = desktopUnderCursor()) {
+            desktopPoint = pt;
+            return DRAGDROP_S_CANCEL;
+        }
+        return DRAGDROP_S_DROP;
+    }
+    HRESULT STDMETHODCALLTYPE GiveFeedback(DWORD) override
+    {
+        if (!desktopUnderCursor())
+            return DRAGDROP_S_USEDEFAULTCURSORS;
+        ::SetCursor(::LoadCursorW(nullptr, IDC_SIZEALL));
         return S_OK;
     }
-    HRESULT STDMETHODCALLTYPE GiveFeedback(DWORD) override { return DRAGDROP_S_USEDEFAULTCURSORS; }
 
 private:
+    std::optional<POINT> desktopUnderCursor() const
+    {
+        POINT pt {};
+        if (m_desktopHit && ::GetCursorPos(&pt) && m_desktopHit(pt))
+            return pt;
+        return std::nullopt;
+    }
+
+    std::function<bool(POINT)> m_desktopHit;
     std::atomic<ULONG> m_ref {1};
 };
 
@@ -508,7 +530,8 @@ bool shellTransferFiles(const std::vector<std::wstring>& files, const std::wstri
     }
     if (added == 0)
         return false;
-    return SUCCEEDED(op->PerformOperations());
+    BOOL aborted = TRUE;
+    return SUCCEEDED(op->PerformOperations()) && SUCCEEDED(op->GetAnyOperationsAborted(&aborted)) && !aborted;
 }
 
 bool showNativeContextMenu(HWND owner, POINT screenPt, const std::wstring& path)
@@ -560,42 +583,22 @@ bool showNativeContextMenu(HWND owner, POINT screenPt, const std::wstring& path)
     return true;
 }
 
-bool startShellFileDrag(const std::vector<std::wstring>& files)
+FileDragResult startShellFileDrag(const std::wstring& path, std::function<bool(POINT)> desktopHit)
 {
-    if (files.empty())
-        return false;
-    // Build a Shell IDataObject for the first file (or sibling files in the same folder).
-    std::vector<PIDLIST_ABSOLUTE> fullPidls;
-    fullPidls.reserve(files.size());
-    for (const std::wstring& path : files) {
-        PIDLIST_ABSOLUTE pidl = nullptr;
-        if (SUCCEEDED(::SHParseDisplayName(path.c_str(), nullptr, &pidl, 0, nullptr)) && pidl)
-            fullPidls.push_back(pidl);
-    }
-    if (fullPidls.empty())
-        return false;
+    ComPtr<IShellItem> item;
+    HRESULT hr = ::SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&item));
+    if (FAILED(hr))
+        return {hr};
+    ComPtr<IDataObject> data;
+    hr = item->BindToHandler(nullptr, BHID_DataObject, IID_PPV_ARGS(&data));
+    if (FAILED(hr))
+        return {hr};
 
-    ComPtr<IShellFolder> parent;
-    PCUITEMID_CHILD firstChild = nullptr;
-    HRESULT hr = ::SHBindToParent(fullPidls.front(), IID_PPV_ARGS(&parent), &firstChild);
-    ComPtr<IDataObject> dataObj;
-    if (SUCCEEDED(hr) && parent && firstChild) {
-        // Use all children sharing the same parent folder if multiple, else the first item.
-        std::vector<PCUITEMID_CHILD> children;
-        children.push_back(firstChild);
-        hr = parent->GetUIObjectOf(nullptr, static_cast<UINT>(children.size()), children.data(),
-            IID_IDataObject, nullptr, reinterpret_cast<void**>(dataObj.GetAddressOf()));
-    }
-    for (PIDLIST_ABSOLUTE p : fullPidls)
-        ::CoTaskMemFree(p);
-    if (FAILED(hr) || !dataObj)
-        return false;
-
-    ComPtr<IDropSource> source;
-    source.Attach(new SimpleDropSource());
+    ComPtr<SimpleDropSource> source;
+    source.Attach(new SimpleDropSource(std::move(desktopHit)));
     DWORD effect = DROPEFFECT_NONE;
-    const HRESULT dragHr = ::DoDragDrop(dataObj.Get(), source.Get(), DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK, &effect);
-    return dragHr == DRAGDROP_S_DROP;
+    hr = ::SHDoDragDrop(nullptr, data.Get(), source.Get(), DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK, &effect);
+    return {hr, source->desktopPoint};
 }
 
 // ---- IconCache ----------------------------------------------------------------
@@ -957,47 +960,36 @@ std::vector<std::wstring> BoxDropTarget::extractFiles(IDataObject* pDataObj)
     return out;
 }
 
-DWORD BoxDropTarget::chooseEffect(DWORD grfKeyState, DWORD allowed, bool* copyOut) const
+namespace {
+
+DWORD dropEffect(DWORD keys, DWORD allowed)
 {
-    bool copy = false;
-    if ((grfKeyState & MK_CONTROL) != 0)
-        copy = true;
-    else if ((grfKeyState & MK_SHIFT) != 0)
-        copy = false;
-    else
-        copy = (allowed & DROPEFFECT_MOVE) == 0;
-    if (copyOut) *copyOut = copy;
-    if (copy && (allowed & DROPEFFECT_COPY) != 0)
-        return DROPEFFECT_COPY;
-    if (!copy && (allowed & DROPEFFECT_MOVE) != 0)
-        return DROPEFFECT_MOVE;
-    return (allowed & DROPEFFECT_COPY) != 0 ? DROPEFFECT_COPY : DROPEFFECT_NONE;
+    if ((keys & MK_CONTROL) || !(allowed & DROPEFFECT_MOVE))
+        return allowed & DROPEFFECT_COPY;
+    return DROPEFFECT_MOVE;
 }
 
-HRESULT STDMETHODCALLTYPE BoxDropTarget::DragEnter(IDataObject* pDataObj, DWORD grfKeyState, POINTL pt, DWORD* pdwEffect)
+} // namespace
+
+DWORD BoxDropTarget::feedback(DWORD keys, DWORD allowed, POINTL pt)
 {
-    m_accepting = (!m_cb.canAccept || m_cb.canAccept()) && hasFiles(pDataObj);
-    if (!m_accepting) {
-        *pdwEffect = DROPEFFECT_NONE;
-        return S_OK;
-    }
-    bool copy = false;
-    *pdwEffect = chooseEffect(grfKeyState, *pdwEffect, &copy);
+    const DWORD effect = m_accepting ? dropEffect(keys, allowed) : DROPEFFECT_NONE;
+    // Give hover-switching a chance even on a read-only tab, then check the current tab.
     if (m_cb.onDragFeedback)
-        m_cb.onDragFeedback(*pdwEffect != DROPEFFECT_NONE, copy, POINT {pt.x, pt.y});
+        m_cb.onDragFeedback(effect != DROPEFFECT_NONE, effect == DROPEFFECT_COPY, POINT {pt.x, pt.y});
+    return effect && (!m_cb.canAccept || m_cb.canAccept()) ? effect : DROPEFFECT_NONE;
+}
+
+HRESULT STDMETHODCALLTYPE BoxDropTarget::DragEnter(IDataObject* data, DWORD keys, POINTL pt, DWORD* effect)
+{
+    m_accepting = hasFiles(data);
+    *effect = feedback(keys, *effect, pt);
     return S_OK;
 }
 
-HRESULT STDMETHODCALLTYPE BoxDropTarget::DragOver(DWORD grfKeyState, POINTL pt, DWORD* pdwEffect)
+HRESULT STDMETHODCALLTYPE BoxDropTarget::DragOver(DWORD keys, POINTL pt, DWORD* effect)
 {
-    if (!m_accepting) {
-        *pdwEffect = DROPEFFECT_NONE;
-        return S_OK;
-    }
-    bool copy = false;
-    *pdwEffect = chooseEffect(grfKeyState, *pdwEffect, &copy);
-    if (m_cb.onDragFeedback)
-        m_cb.onDragFeedback(*pdwEffect != DROPEFFECT_NONE, copy, POINT {pt.x, pt.y});
+    *effect = feedback(keys, *effect, pt);
     return S_OK;
 }
 
@@ -1009,21 +1001,18 @@ HRESULT STDMETHODCALLTYPE BoxDropTarget::DragLeave()
     return S_OK;
 }
 
-HRESULT STDMETHODCALLTYPE BoxDropTarget::Drop(IDataObject* pDataObj, DWORD grfKeyState, POINTL pt, DWORD* pdwEffect)
+HRESULT STDMETHODCALLTYPE BoxDropTarget::Drop(IDataObject* pDataObj, DWORD grfKeyState, POINTL, DWORD* pdwEffect)
 {
-    const bool ok = m_accepting;
-    m_accepting = false;
-    if (m_cb.onDragFeedback)
-        m_cb.onDragFeedback(false, false, POINT {pt.x, pt.y});
-    if (!ok) {
-        *pdwEffect = DROPEFFECT_NONE;
-        return S_OK;
+    const DWORD effect = m_accepting && (!m_cb.canAccept || m_cb.canAccept())
+        ? dropEffect(grfKeyState, *pdwEffect) : DROPEFFECT_NONE;
+    DragLeave();
+    // IFileOperation handles the move itself. Never ask the source to delete its copy.
+    *pdwEffect = DROPEFFECT_NONE;
+    if (effect && m_cb.onDropFiles) {
+        const auto files = extractFiles(pDataObj);
+        if (!files.empty() && m_cb.onDropFiles(files, effect == DROPEFFECT_COPY) && effect == DROPEFFECT_COPY)
+            *pdwEffect = DROPEFFECT_COPY;
     }
-    bool copy = false;
-    *pdwEffect = chooseEffect(grfKeyState, *pdwEffect, &copy);
-    const auto files = extractFiles(pDataObj);
-    if (!files.empty() && *pdwEffect != DROPEFFECT_NONE && m_cb.onDropFiles)
-        m_cb.onDropFiles(files, copy);
     return S_OK;
 }
 

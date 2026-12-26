@@ -770,6 +770,9 @@ OrganizeRule ruleFromJson(const Json& j)
 
 Json toJson(const LayoutState& s)
 {
+    Json::Array icons;
+    for (const auto& [path, pos] : s.desktopIcons)
+        icons.emplace_back(Json::Object {{"path", winshun::utf8(path)}, {"x", pos.x}, {"y", pos.y}});
     Json::Array boxes;
     for (const Box& b : s.boxes)
         boxes.push_back(toJson(b));
@@ -782,6 +785,7 @@ Json toJson(const LayoutState& s)
         {"privacyMode", s.privacyMode},
         {"hideDesktopIcons", s.hideDesktopIcons},
         {"onboardingShown", s.onboardingShown},
+        {"desktopIcons", Json(std::move(icons))},
         {"boxes", Json(std::move(boxes))},
         {"rules", Json(std::move(rules))},
     });
@@ -798,6 +802,11 @@ std::optional<LayoutState> layoutFromJson(const Json& j)
     s.hideDesktopIcons = j["hideDesktopIcons"].toBool(false);
     // Existing pre-v1.3 layout files default onboardingShown to true so upgrading users aren't interrupted.
     s.onboardingShown = j["onboardingShown"].isBool() ? j["onboardingShown"].toBool() : true;
+    for (const Json& icon : j["desktopIcons"].toArray()) {
+        const auto path = winshun::wide(icon["path"].toString());
+        if (!path.empty() && icon["x"].isNumber() && icon["y"].isNumber())
+            s.desktopIcons[path] = {static_cast<int>(icon["x"].toInt()), static_cast<int>(icon["y"].toInt())};
+    }
     for (const Json& bj : j["boxes"].toArray()) {
         if (!bj.isObject())
             continue;

@@ -93,6 +93,8 @@ struct RenderState {
     bool snapActive = false;
     bool capsuleMode = false; // tucked against screen edge as a slim hover-expand pill
     bool tabDropTarget = false; // another box's tab is being dragged onto this box
+    bool desktopIcon = false; // one standalone desktop item, no box chrome
+    bool dropRestore = false;
     bool dropActive = false;
     bool dropCopyMode = false;
     bool showExtensions = false;

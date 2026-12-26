@@ -211,7 +211,7 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
     auto renderCase = [&](const wchar_t* fileName, const std::string& style, bool dark, const std::string& locale,
                           UINT dpi, const deskbox::Box& box, const std::vector<deskbox::FileEntry>& items,
                           const std::wstring& filter = {}, bool peek = false, const std::wstring& note = {},
-                          bool capsuleMode = false, bool tabDropTarget = false) {
+                          bool capsuleMode = false, bool tabDropTarget = false, bool restore = false, bool desktopIcon = false) {
         Json appearance = Json::Object {{"uiStyle", style}, {"corners", "round"}, {"resolvedUiFont", "Alibaba PuHuiTi 3.0"}};
         deskbox::Look look = deskbox::lookOf(appearance, dark ? "dark" : "light", locale, 92, 0);
         const double scale = static_cast<double>(dpi) / 96.0;
@@ -228,10 +228,12 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
         st.peekActive = peek;
         st.capsuleMode = capsuleMode;
         st.tabDropTarget = tabDropTarget;
+        st.dropActive = st.dropRestore = restore;
+        st.desktopIcon = desktopIcon;
         st.noteText = note;
         st.nowSec = nowSec;
         st.hoverIndex = items.empty() ? -1 : 1;
-        st.selectedIndex = items.empty() ? -1 : 0;
+        st.selectedIndex = items.empty() || desktopIcon ? -1 : 0;
 
         std::vector<deskbox::HitZone> hits;
         if (!renderer.render(surface, look, dpi, st, hits))
@@ -252,6 +254,23 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
         makeBox(340, 240, false, true, deskbox::ViewMode::Grid, false, true), sampleItems);
     ok &= renderCase(L"collapsed-header.png", "brand", false, "zh", 96,
         makeBox(340, 240, true, false, deskbox::ViewMode::Grid, true, true), sampleItems);
+
+    for (const std::string lang : {"zh", "zh_TW", "en"}) {
+        const auto& items = lang == "en" ? sampleEn : sampleItems;
+        for (const bool dark : {false, true}) {
+            const std::wstring suffix = winshun::wide(lang) + (dark ? L"-dark.png" : L"-light.png");
+            const UINT dpi = lang == "zh_TW" ? 120 : lang == "en" ? 168 : dark ? 144 : 96;
+            auto box = makeBox(deskbox::kMinBoxWidth, deskbox::kMinBoxHeight, false, false, deskbox::ViewMode::Grid, false, lang != "en");
+            if (lang == "zh_TW")
+                box.tabs.front().title = "桌面檔案";
+            ok &= renderCase((L"restore-" + suffix).c_str(), "fluent", dark, lang, dpi, box, items,
+                {}, false, {}, false, false, true);
+            box.width = deskbox::kDesktopIconWidth;
+            box.height = deskbox::kDesktopIconHeight;
+            ok &= renderCase((L"icon-" + suffix).c_str(), "fluent", dark, lang, dpi, box, {items[1]},
+                {}, false, {}, false, false, false, true);
+        }
+    }
 
     deskbox::Box noteBox;
     noteBox.id = "note";
@@ -1018,6 +1037,7 @@ protected:
                 }
                 saveState();
                 deskbox::setDesktopIconsVisible(!hide);
+                syncHostLayout();
                 return;
             }
         }
@@ -1789,8 +1809,22 @@ private:
 
         std::wstring err;
         if (deskbox::renameFileOrFolder(winshun::wide(targetPath), winshun::wide(newName), &err)) {
-            if (m_host)
+            bool repositioned = false;
+            {
+                const std::lock_guard lock(m_mutex);
+                auto icon = m_layout.desktopIcons.extract(winshun::wide(targetPath));
+                if (icon) {
+                    const auto renamed = winshun::fsPath(targetPath).parent_path() / winshun::wide(newName);
+                    m_layout.desktopIcons.insert_or_assign(renamed.wstring(), icon.mapped());
+                    repositioned = true;
+                }
+            }
+            if (repositioned) {
+                saveState();
+                syncHostLayout();
+            } else if (m_host) {
                 m_host->refreshAllFolders();
+            }
             closeUi("rename");
         } else {
             updateUi(Json::Object {{"id", "rename"}, {"notice", Json::Object {

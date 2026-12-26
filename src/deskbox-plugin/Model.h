@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -89,12 +90,20 @@ struct OrganizeRule {
     bool operator==(const OrganizeRule&) const = default;
 };
 
+// Physical screen point under the icon, including negative coordinates on secondary displays.
+struct DesktopPosition {
+    int x = 0;
+    int y = 0;
+    bool operator==(const DesktopPosition&) const = default;
+};
+
 struct LayoutState {
     int version = 1;
     bool hidden = false; // user toggled hide-all boxes
     bool privacyMode = false; // global privacy shield
     bool hideDesktopIcons = false; // opt-in system desktop icon hide
     bool onboardingShown = false; // true after first-run welcome card has been shown
+    std::map<std::wstring, DesktopPosition> desktopIcons;
     std::vector<Box> boxes;
     std::vector<OrganizeRule> rules;
 

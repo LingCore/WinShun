@@ -3,7 +3,7 @@
 //   - Debounced real-time folder watchers (ReadDirectoryChangesW)
 //   - Bounded-LRU async icon & thumbnail cache (IShellItemImageFactory / SHGetFileInfoW)
 //   - Native file open, Explorer reveal, Shell context menu (IContextMenu)
-//   - Native OLE drag-in (IDropTarget + IFileOperation) and drag-out (DoDragDrop)
+//   - Native OLE drag-in (IDropTarget + IFileOperation) and drag-out (SHDoDragDrop)
 #pragma once
 
 #include "Matcher.h"
@@ -71,8 +71,12 @@ bool shellTrashFiles(const std::vector<std::wstring>& files, HWND owner = nullpt
 bool shellTransferFiles(const std::vector<std::wstring>& files, const std::wstring& targetDir, bool copy, HWND owner = nullptr);
 // Displays the native Windows Shell right-click context menu for `path` at `screenPt`.
 bool showNativeContextMenu(HWND owner, POINT screenPt, const std::wstring& path);
-// Initiates an OLE drag-out operation for `files` so they can be dropped into Explorer, WeChat, browsers, etc.
-bool startShellFileDrag(const std::vector<std::wstring>& files);
+// A desktop layout drop cancels the Shell operation before it can touch a real file.
+struct FileDragResult {
+    HRESULT status = E_FAIL;
+    std::optional<POINT> desktopPoint;
+};
+FileDragResult startShellFileDrag(const std::wstring& path, std::function<bool(POINT)> desktopHit);
 
 // Bounded-LRU async icon & thumbnail cache (on-demand STA worker thread with
 // 10s idle auto-exit so COM/Shell caches release when idle, <= kMaxEntries).
@@ -144,7 +148,7 @@ public:
     struct Callbacks {
         std::function<bool()> canAccept;
         std::function<void(bool active, bool copyMode, POINT screenPt)> onDragFeedback;
-        std::function<void(const std::vector<std::wstring>& files, bool copyMode)> onDropFiles;
+        std::function<bool(const std::vector<std::wstring>& files, bool copyMode)> onDropFiles;
     };
 
     explicit BoxDropTarget(Callbacks cb);
@@ -163,12 +167,11 @@ public:
 private:
     static bool hasFiles(IDataObject* pDataObj);
     static std::vector<std::wstring> extractFiles(IDataObject* pDataObj);
-    DWORD chooseEffect(DWORD grfKeyState, DWORD allowed, bool* copyOut) const;
+    DWORD feedback(DWORD keys, DWORD allowed, POINTL pt);
 
     std::atomic<ULONG> m_ref {1};
     Callbacks m_cb;
     bool m_accepting = false;
-    std::wstring m_firstSourceRoot;
 };
 
 } // namespace deskbox

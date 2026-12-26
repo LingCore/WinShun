@@ -36,6 +36,7 @@ constexpr UINT_PTR kTimerHostIconFlush = 1;
 constexpr UINT_PTR kTimerHostIdleTrim = 2;
 constexpr UINT_PTR kTimerHostSaveLayout = 3;
 constexpr UINT_PTR kTimerHostSaveAppearance = 4;
+constexpr UINT_PTR kTimerHostDeferredLayout = 5;
 
 enum class DragMode {
     None,
@@ -208,7 +209,13 @@ struct BoxHost::BoxWindow {
     DragMode dragMode = DragMode::None;
     POINT dragStartScreen {};
     POINT itemPressClient {};
-    int itemPressIndex = -1;
+    std::wstring itemPressPath;
+
+    bool desktopRoot() const
+    {
+        const Tab* tab = state.box.currentTab();
+        return tab && tab->kind == BoxKind::Folder && subPathStack.empty() && isDesktopToken(tab->folderPath);
+    }
     int tabPressIndex = -1;
     HitKind lastDownHitKind = HitKind::None;
     RECT dragStartWindowRect {};
@@ -551,6 +558,15 @@ LRESULT CALLBACK BoxHost::hostWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         return FALSE;
     }
+    // Shell drag/drop and popup menus pump messages. Never destroy their owner mid-call.
+    if (msg == WM_TIMER && wp == kTimerHostDeferredLayout) {
+        if (!self->m_dragActive && !self->m_menuOpen) {
+            ::KillTimer(hwnd, wp);
+            self->rebuildWindows();
+            self->rebuildWatchers();
+        }
+        return 0;
+    }
     if (msg == kMsgWake) {
         self->processSync();
         return 0;
@@ -567,7 +583,7 @@ LRESULT CALLBACK BoxHost::hostWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if (!bw->hwnd || !::IsWindowVisible(bw->hwnd) || bw->state.box.collapsed || bw->state.capsuleMode)
                 continue;
             const Tab* t = bw->state.box.currentTab();
-            if (!t || t->kind == BoxKind::Note || bw->state.visibleItems.empty())
+            if ((!bw->state.desktopIcon && (!t || t->kind == BoxKind::Note)) || bw->state.visibleItems.empty())
                 continue;
             self->paintBox(*bw);
         }
@@ -598,6 +614,15 @@ LRESULT CALLBACK BoxHost::hostWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         const std::wstring pubDesktop = publicDesktopFolder();
         FolderCache cache;
+        if (!self->m_placedIcons.empty()
+            && (changed.contains(pubDesktop) || changed.contains(winshun::wide(resolveKnownPath("%DESKTOP%"))))) {
+            LayoutState layout;
+            {
+                const std::lock_guard lock(self->m_mutex);
+                layout = self->m_layout;
+            }
+            self->syncDesktopIcons(layout, cache);
+        }
         for (auto& [id, bw] : self->m_windows) {
             const Tab* t = bw->state.box.currentTab();
             if (!t || t->kind != BoxKind::Folder)
@@ -925,7 +950,7 @@ void BoxHost::setEdgeCapsuleState(BoxWindow& bw, bool capsule)
 BoxHost::BoxWindow* BoxHost::findBoxWindowAtScreen(POINT pt, const std::string& excludeId)
 {
     for (auto& [id, bw] : m_windows) {
-        if (id == excludeId || !bw->hwnd || !::IsWindowVisible(bw->hwnd))
+        if (bw->state.desktopIcon || id == excludeId || !bw->hwnd || !::IsWindowVisible(bw->hwnd))
             continue;
         RECT rc {};
         if (::GetWindowRect(bw->hwnd, &rc) && ::PtInRect(&rc, pt))
@@ -944,8 +969,152 @@ void BoxHost::clearTabDropHighlights()
     }
 }
 
+bool BoxHost::acceptsDrop(const BoxWindow& bw) const
+{
+    const Tab* tab = bw.state.box.currentTab();
+    if (bw.state.box.collapsed || !tab || tab->kind != BoxKind::Folder)
+        return false;
+    // All desktop categories share the same folder. A loose icon can be put
+    // back in it, but moving a categorized file to itself would be misleading.
+    return m_fileOrigin != FileOrigin::DesktopBox || !bw.desktopRoot();
+}
+
+void BoxHost::dragItem(BoxWindow& bw, const std::wstring& path)
+{
+    if (m_dragActive || bw.state.globalPrivacy || bw.state.box.privacy)
+        return;
+    const HWND owner = bw.hwnd;
+    const std::string id = bw.id;
+    const bool desktop = bw.state.desktopIcon || bw.desktopRoot();
+    bool hideNative = false;
+    {
+        const std::lock_guard lock(m_mutex);
+        hideNative = m_layout.hideDesktopIcons;
+    }
+    FileDragResult result;
+    {
+        const ScopedFlag dragging(m_dragActive);
+        m_fileOrigin = bw.state.desktopIcon ? FileOrigin::DesktopIcon : desktop ? FileOrigin::DesktopBox : FileOrigin::Other;
+        m_restoreIcon = false;
+        std::function<bool(POINT)> hit;
+        if (desktop && hideNative && !desktopIconsVisible())
+            hit = [](POINT pt) { return isDesktopBlankHwnd(::WindowFromPoint(pt)); };
+        result = startShellFileDrag(path, std::move(hit));
+        m_fileOrigin = FileOrigin::Other;
+    }
+    if (FAILED(result.status) && m_cb.onLog)
+        m_cb.onLog("warning", "Shell file drag HRESULT=" + std::to_string(result.status));
+
+    if (result.desktopPoint || m_restoreIcon) {
+        LayoutState layout;
+        {
+            const std::lock_guard lock(m_mutex);
+            if (m_restoreIcon)
+                m_layout.desktopIcons.erase(path);
+            else if (m_layout.hideDesktopIcons && result.desktopPoint)
+                m_layout.desktopIcons[path] = {result.desktopPoint->x, result.desktopPoint->y};
+            layout = m_layout;
+        }
+        FolderCache cache;
+        syncDesktopIcons(layout, cache);
+        for (auto& [key, box] : m_windows) {
+            if (!box->desktopRoot())
+                continue;
+            box->state.selectedIndex = -1;
+            refreshBoxContent(*box, true, &cache);
+            paintBox(*box);
+        }
+        rebuildWatchers();
+        saveAndNotifyLayout(true);
+    } else if (auto it = m_windows.find(id); it != m_windows.end() && it->second->hwnd == owner) {
+        refreshBoxContent(*it->second, true);
+        paintBox(*it->second);
+    }
+}
+
+void BoxHost::syncDesktopIcons(const LayoutState& layout, FolderCache& cache)
+{
+    if (m_placedIcons.empty() && (layout.desktopIcons.empty() || !layout.hideDesktopIcons))
+        return;
+    if (m_dragActive || m_menuOpen) {
+        ::SetTimer(m_hostHwnd, kTimerHostDeferredLayout, 100, nullptr);
+        return;
+    }
+    std::vector<RectI> occupied;
+    for (const auto& [id, bw] : m_windows) {
+        RECT r {};
+        if (!bw->state.desktopIcon && ::GetWindowRect(bw->hwnd, &r))
+            occupied.push_back({r.left, r.top, r.right, r.bottom});
+    }
+
+    // A restored layout is only a set of positions. Never open an arbitrary
+    // path from a backup; take the file from the same listing as the boxes.
+    m_placedIcons.clear();
+    if (layout.hideDesktopIcons && !layout.desktopIcons.empty()) {
+        for (const auto& dir : {winshun::wide(resolveKnownPath("%DESKTOP%")), publicDesktopFolder()}) {
+            if (dir.empty())
+                continue;
+            auto [it, added] = cache.try_emplace(dir);
+            if (added)
+                it->second.second = enumerateFolder(dir, &it->second.first);
+            for (const FileEntry& entry : it->second.second) {
+                const auto pos = layout.desktopIcons.find(entry.fullPath);
+                if (pos == layout.desktopIcons.end())
+                    continue;
+                const POINT pt {pos->second.x, pos->second.y};
+                MONITORINFO mi {sizeof(mi)};
+                if (!::GetMonitorInfoW(::MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mi))
+                    continue;
+                const RectI work {mi.rcWork.left, mi.rcWork.top, mi.rcWork.right, mi.rcWork.bottom};
+                const auto rect = desktopIconRect(pos->second, work, dpiForRect(work), occupied);
+                if (!rect)
+                    continue; // No room: keep the item accessible in its category.
+                const std::string key = "icon:" + winshun::utf8(entry.fullPath);
+                auto window = m_windows.find(key);
+                if (window == m_windows.end()) {
+                    auto icon = std::make_unique<BoxWindow>();
+                    icon->id = key;
+                    icon->state.desktopIcon = true;
+                    icon->hwnd = ::CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW, kBoxClass, L"WinShunDesktopIcon",
+                        WS_POPUP, rect->left, rect->top, rect->width(), rect->height(), nullptr, nullptr, ::GetModuleHandleW(nullptr), this);
+                    if (!icon->hwnd)
+                        continue;
+                    ::SetPropW(icon->hwnd, L"DeskBoxPtr", icon.get());
+                    window = m_windows.emplace(key, std::move(icon)).first;
+                }
+                BoxWindow& bw = *window->second;
+                if (!bw.state.desktopIcon)
+                    continue;
+                bw.state.visibleItems = {entry};
+                refreshBoxContent(bw, false);
+                ::SetWindowPos(bw.hwnd, nullptr, rect->left, rect->top, rect->width(), rect->height(), SWP_NOZORDER | SWP_NOACTIVATE);
+                if (layout.hidden && !m_peekActive.load()) {
+                    ::ShowWindow(bw.hwnd, SW_HIDE);
+                } else {
+                    paintBox(bw);
+                    ::ShowWindow(bw.hwnd, SW_SHOWNA);
+                    setPeekLayer(bw.hwnd, m_peekActive.load(), false);
+                }
+                occupied.push_back(*rect);
+                m_placedIcons.insert(entry.fullPath);
+            }
+        }
+    }
+    std::erase_if(m_windows, [this](const auto& pair) {
+        const auto& bw = *pair.second;
+        if (!bw.state.desktopIcon || m_placedIcons.contains(bw.state.visibleItems.front().fullPath))
+            return false;
+        ::DestroyWindow(bw.hwnd);
+        return true;
+    });
+}
+
 void BoxHost::rebuildWindows()
 {
+    if (m_dragActive || m_menuOpen) {
+        ::SetTimer(m_hostHwnd, kTimerHostDeferredLayout, 100, nullptr);
+        return;
+    }
     LayoutState layout;
     {
         const std::lock_guard lock(m_mutex);
@@ -958,7 +1127,7 @@ void BoxHost::rebuildWindows()
 
     // Destroy windows for removed boxes.
     for (auto it = m_windows.begin(); it != m_windows.end();) {
-        if (!keep.contains(it->first)) {
+        if (!it->second->state.desktopIcon && !keep.contains(it->first)) {
             if (it->second->hwnd) {
                 if (it->second->dropTarget) {
                     ::RevokeDragDrop(it->second->hwnd);
@@ -1004,11 +1173,11 @@ void BoxHost::rebuildWindows()
             BoxWindow* rawBw = bw.get();
             bw->dropTarget = new BoxDropTarget(BoxDropTarget::Callbacks {
                 .canAccept = [this, rawBw]() {
-                    if (rawBw->state.box.collapsed)
-                        return false;
-                    return std::ranges::any_of(rawBw->state.box.tabs, [](const Tab& t) { return t.kind == BoxKind::Folder; });
+                    return acceptsDrop(*rawBw);
                 },
                 .onDragFeedback = [this, rawBw](bool active, bool copyMode, POINT screenPt) {
+                    if (active && rawBw->state.box.collapsed)
+                        return;
                     if (active && rawBw->state.box.edgeDock && rawBw->state.capsuleMode)
                         setEdgeCapsuleState(*rawBw, false);
                     bool switchedTab = false;
@@ -1041,8 +1210,8 @@ void BoxHost::rebuildWindows()
                     } else {
                         rawBw->dragHoverTab = -1;
                     }
-                    const Tab* curTab = rawBw->state.box.currentTab();
-                    const bool nextDropActive = active && curTab && curTab->kind == BoxKind::Folder;
+                    const bool nextDropActive = active && acceptsDrop(*rawBw);
+                    rawBw->state.dropRestore = nextDropActive && m_fileOrigin == FileOrigin::DesktopIcon && rawBw->desktopRoot();
                     if (switchedTab || rawBw->state.dropActive != nextDropActive || rawBw->state.dropCopyMode != copyMode) {
                         rawBw->state.dropActive = nextDropActive;
                         rawBw->state.dropCopyMode = copyMode;
@@ -1052,18 +1221,20 @@ void BoxHost::rebuildWindows()
                 .onDropFiles = [this, rawBw](const std::vector<std::wstring>& files, bool copyMode) {
                     rawBw->dragHoverTab = -1;
                     const Tab* t = rawBw->state.box.currentTab();
-                    if (!t || t->kind != BoxKind::Folder)
-                        return;
-                    const std::wstring target = resolveTabFolder(*rawBw, *t);
-                    if (target.empty())
-                        return;
-                    if (shellTransferFiles(files, target, copyMode, rawBw->hwnd)) {
-                        refreshBoxContent(*rawBw, true);
-                        paintBox(*rawBw);
+                    if (m_fileOrigin == FileOrigin::DesktopIcon && rawBw->desktopRoot()) {
+                        m_restoreIcon = true;
+                        return true;
                     }
+                    if (!t || t->kind != BoxKind::Folder || !shellTransferFiles(files, resolveTabFolder(*rawBw, *t), copyMode, rawBw->hwnd))
+                        return false;
+                    refreshBoxContent(*rawBw, true);
+                    paintBox(*rawBw);
+                    return true;
                 },
             });
-            ::RegisterDragDrop(bw->hwnd, bw->dropTarget);
+            const HRESULT hr = ::RegisterDragDrop(bw->hwnd, bw->dropTarget);
+            if (FAILED(hr) && m_cb.onLog)
+                m_cb.onLog("warning", "RegisterDragDrop HRESULT=" + std::to_string(hr));
             it = m_windows.emplace(b.id, std::move(bw)).first;
         } else {
             it->second->state.box = b;
@@ -1073,8 +1244,13 @@ void BoxHost::rebuildWindows()
             }
             ::SetWindowPos(it->second->hwnd, nullptr, pxX, pxY, pxW, pxH, SWP_NOZORDER | SWP_NOACTIVATE);
         }
+    }
 
-        BoxWindow& bw = *it->second;
+    syncDesktopIcons(layout, folderCache);
+    for (auto& [id, window] : m_windows) {
+        BoxWindow& bw = *window;
+        if (bw.state.desktopIcon)
+            continue;
         refreshBoxContent(bw, true, &folderCache);
         if (layout.hidden && !m_peekActive.load()) {
             ::ShowWindow(bw.hwnd, SW_HIDE);
@@ -1095,6 +1271,11 @@ void BoxHost::rebuildWindows()
 void BoxHost::rebuildWatchers()
 {
     std::set<std::wstring> wanted;
+    if (!m_placedIcons.empty()) {
+        wanted.insert(winshun::wide(resolveKnownPath("%DESKTOP%")));
+        wanted.insert(publicDesktopFolder());
+        wanted.erase(L"");
+    }
     for (const auto& [id, bw] : m_windows) {
         if (const Tab* t = bw->state.box.currentTab(); t && t->kind == BoxKind::Folder) {
             const std::wstring folder = resolveTabFolder(*bw, *t);
@@ -1153,6 +1334,11 @@ void BoxHost::refreshBoxContent(BoxWindow& bw, bool reloadDisk, FolderCache* cac
     bw.state.peekActive = m_peekActive.load();
     bw.state.showExtensions = settings.showExtensions;
     bw.state.defaultListView = settings.defaultListView;
+    if (bw.state.desktopIcon) {
+        if (globalPrivacy)
+            bw.state.selectedIndex = bw.state.hoverIndex = -1;
+        return;
+    }
     bw.state.nowSec = static_cast<std::int64_t>(std::time(nullptr));
     bw.state.currentSubfolder = bw.subPathStack.empty() ? std::wstring() : bw.subPathStack.back();
     bw.state.statusNotice.clear();
@@ -1217,6 +1403,8 @@ void BoxHost::refreshBoxContent(BoxWindow& bw, bool reloadDisk, FolderCache* cac
                     scoped.push_back(e);
             }
         }
+        if (bw.desktopRoot() && !m_placedIcons.empty())
+            std::erase_if(scoped, [this](const FileEntry& e) { return m_placedIcons.contains(e.fullPath); });
         bw.state.visibleItems = filterAndSort(scoped, bw.state.filterQuery, tab->sortBy, tab->sortDesc);
     } else if (tab->kind == BoxKind::Smart) {
         bool haveCache = false;
@@ -1275,7 +1463,7 @@ void BoxHost::paintBox(BoxWindow& bw)
     }
     bw.state.peekActive = m_peekActive.load();
     bw.state.windowScreenRect = rc;
-    const bool needBackdrop = look.boxBlurPct > 0 && !bw.state.peekActive && !bw.state.globalPrivacy && !bw.state.box.privacy;
+    const bool needBackdrop = !bw.state.desktopIcon && look.boxBlurPct > 0 && !bw.state.peekActive && !bw.state.globalPrivacy && !bw.state.box.privacy;
     bw.state.backdrop = needBackdrop ? m_wallpaperBlur.getForRect(rc, look.boxBlurPct) : nullptr;
     bw.state.iconProvider = [this](const FileEntry& entry, int pixelSize) {
         return m_iconCache ? m_iconCache->getOrRequest(entry.fullPath, entry.isFolder, pixelSize) : nullptr;
@@ -1653,16 +1841,15 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
 
-        if (bw.dragMode == DragMode::ItemPress && bw.itemPressIndex >= 0
-            && bw.itemPressIndex < static_cast<int>(bw.state.visibleItems.size())) {
-            if (std::abs(x - bw.itemPressClient.x) >= 6 || std::abs(y - bw.itemPressClient.y) >= 6) {
-                const std::wstring dragPath = bw.state.visibleItems[static_cast<std::size_t>(bw.itemPressIndex)].fullPath;
+        if (bw.dragMode == DragMode::ItemPress && !bw.itemPressPath.empty()) {
+            if (!(wp & MK_LBUTTON) || ::GetCapture() != bw.hwnd) {
                 bw.dragMode = DragMode::None;
-                bw.itemPressIndex = -1;
+                bw.itemPressPath.clear();
+            } else if (std::abs(x - bw.itemPressClient.x) >= 6 || std::abs(y - bw.itemPressClient.y) >= 6) {
+                const auto path = std::exchange(bw.itemPressPath, {});
+                bw.dragMode = DragMode::None;
                 ::ReleaseCapture();
-                startShellFileDrag({dragPath});
-                refreshBoxContent(bw, true);
-                paintBox(bw);
+                dragItem(bw, path);
                 return 0;
             }
         } else if (bw.dragMode != DragMode::None && bw.dragMode != DragMode::ItemPress) {
@@ -1727,7 +1914,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                 };
                 std::vector<RectI> siblings;
                 for (const auto& [otherId, otherBw] : m_windows) {
-                    if (otherId == bw.id || !otherBw->hwnd || !::IsWindowVisible(otherBw->hwnd))
+                    if (otherBw->state.desktopIcon || otherId == bw.id || !otherBw->hwnd || !::IsWindowVisible(otherBw->hwnd))
                         continue;
                     RECT orc {};
                     if (::GetWindowRect(otherBw->hwnd, &orc)) {
@@ -1945,10 +2132,12 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             }
             return 0;
         case HitKind::Item:
+            if (z.index < 0 || z.index >= static_cast<int>(bw.state.visibleItems.size()))
+                return 0;
             bw.state.selectedIndex = z.index;
             bw.dragMode = DragMode::ItemPress;
             bw.itemPressClient = POINT {x, y};
-            bw.itemPressIndex = z.index;
+            bw.itemPressPath = bw.state.visibleItems[static_cast<std::size_t>(z.index)].fullPath;
             ::SetCapture(bw.hwnd);
             paintBox(bw);
             return 0;
@@ -1980,12 +2169,18 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
     }
+    case WM_CAPTURECHANGED:
+        if (bw.dragMode == DragMode::ItemPress) {
+            bw.dragMode = DragMode::None;
+            bw.itemPressPath.clear();
+        }
+        break;
     case WM_LBUTTONUP: {
         if (bw.dragMode != DragMode::None) {
             const DragMode finished = bw.dragMode;
             const int draggedTabIdx = bw.tabPressIndex;
             bw.dragMode = DragMode::None;
-            bw.itemPressIndex = -1;
+            bw.itemPressPath.clear();
             bw.tabPressIndex = -1;
             bw.state.snapActive = false;
             ::ReleaseCapture();
@@ -2061,7 +2256,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                     snap = m_settings.snapToGrid;
                 }
                 for (const auto& [otherId, otherBw] : m_windows) {
-                    if (otherId == bw.id || !otherBw->hwnd || !::IsWindowVisible(otherBw->hwnd))
+                    if (otherBw->state.desktopIcon || otherId == bw.id || !otherBw->hwnd || !::IsWindowVisible(otherBw->hwnd))
                         continue;
                     RECT orc {};
                     if (::GetWindowRect(otherBw->hwnd, &orc)) {
@@ -2099,6 +2294,8 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                     SWP_NOZORDER | SWP_NOACTIVATE);
                 paintBox(bw);
                 saveAndNotifyLayout();
+                if (!m_placedIcons.empty())
+                    ::SetTimer(m_hostHwnd, kTimerHostDeferredLayout, 100, nullptr);
             }
         }
         return 0;
@@ -2162,7 +2359,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             bw.state.selectedIndex = z.index;
             paintBox(bw);
             showItemContextMenu(bw, bw.state.visibleItems[static_cast<std::size_t>(z.index)], screen);
-        } else {
+        } else if (!bw.state.desktopIcon) {
             showBoxHeaderMenu(bw, screen);
         }
         return 0;
@@ -2220,6 +2417,10 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
     case WM_KILLFOCUS: {
         ::KillTimer(bw.hwnd, kTimerCaret);
         bool needRepaint = bw.state.searchCaretVisible;
+        if (bw.state.desktopIcon && bw.state.selectedIndex != -1) {
+            bw.state.selectedIndex = -1;
+            needRepaint = true;
+        }
         bw.state.searchCaretVisible = false;
         if (bw.state.searchActive && bw.state.filterQuery.empty()) {
             bw.state.searchActive = false;
@@ -2281,7 +2482,9 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_KEYDOWN: {
-        if (wp == 'F' && (::GetKeyState(VK_CONTROL) & 0x8000) != 0) {
+        if (bw.state.desktopIcon && bw.state.globalPrivacy)
+            return 0;
+        if (!bw.state.desktopIcon && wp == 'F' && (::GetKeyState(VK_CONTROL) & 0x8000) != 0) {
             openBoxSearch(bw);
             return 0;
         }
@@ -2342,7 +2545,9 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         }
         if (wp == VK_DELETE && bw.state.selectedIndex >= 0 && bw.state.selectedIndex < static_cast<int>(bw.state.visibleItems.size())) {
             const FileEntry entry = bw.state.visibleItems[static_cast<std::size_t>(bw.state.selectedIndex)];
-            if (shellTrashFiles({entry.fullPath}, bw.hwnd)) {
+            const bool icon = bw.state.desktopIcon;
+            // A Shell confirmation may pump a watcher update that removes the icon window.
+            if (shellTrashFiles({entry.fullPath}, bw.hwnd) && !icon) {
                 refreshBoxContent(bw, true);
                 paintBox(bw);
             }
@@ -2500,6 +2705,8 @@ void BoxHost::updateOtherTabSearchHint(BoxWindow& bw)
                         raw.push_back(pe);
                 }
             }
+            if (isDesktopToken(t.folderPath) && !m_placedIcons.empty())
+                std::erase_if(raw, [this](const FileEntry& e) { return m_placedIcons.contains(e.fullPath); });
             if (!t.filterMode.empty()) {
                 std::vector<FileEntry> scoped;
                 scoped.reserve(raw.size());
@@ -2920,7 +3127,7 @@ void BoxHost::showTabContextMenu(BoxWindow& bw, int tabIndex, POINT screenPt)
 
     std::vector<std::string> mergeTargets;
     for (const auto& [otherId, otherBw] : m_windows) {
-        if (otherId == bw.id || mergeTargets.size() >= 6)
+        if (otherBw->state.desktopIcon || otherId == bw.id || mergeTargets.size() >= 6)
             continue;
         const Tab* ot = otherBw->state.box.currentTab();
         const std::wstring otherTitle = ot ? winshun::wide(ot->title) : winshun::wide(otherId);
@@ -2942,8 +3149,11 @@ void BoxHost::showTabContextMenu(BoxWindow& bw, int tabIndex, POINT screenPt)
             .icon = PhIcon::X});
     }
 
-    const ScopedFlag guard {m_menuOpen};
-    const int cmd = showThemedMenu(bw.hwnd, screenPt, look, entries);
+    int cmd;
+    {
+        const ScopedFlag guard {m_menuOpen};
+        cmd = showThemedMenu(bw.hwnd, screenPt, look, entries);
+    }
 
     if (cmd == kRename) {
         if (m_cb.onRequestRenameTab)
