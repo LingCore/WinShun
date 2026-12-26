@@ -8,9 +8,17 @@
 #include <cstdio>
 #include <ctime>
 #include <cwctype>
+#include <optional>
 
 namespace deskbox {
 namespace {
+
+inline wchar_t fastLowerChar(wchar_t c) noexcept
+{
+    if (c >= L'A' && c <= L'Z')
+        return static_cast<wchar_t>(c - L'A' + L'a');
+    return c < 128 ? c : static_cast<wchar_t>(::towlower(c));
+}
 
 std::wstring lowerWide(std::wstring s)
 {
@@ -55,26 +63,61 @@ std::vector<std::wstring> splitTerms(const std::wstring& query)
     return terms;
 }
 
-bool matchSingleTerm(const std::wstring& originalText, const std::wstring& loweredText, const std::wstring& term)
-{
-    const std::wstring loweredTerm = lowerWide(term);
-    if (loweredText.find(loweredTerm) != std::wstring::npos)
-        return true;
+struct PreparedTerm {
+    std::wstring lowered;
+    std::optional<ws::pinyin::Matcher> pinyin;
+    char singleInitial = 0;
 
-    std::string ascii;
-    if (!toAsciiFolded(loweredTerm, ascii))
-        return false;
-
-    const std::u16string_view u16 = asU16(originalText);
-    if (ws::pinyin::isPinyinTerm(ascii)) {
-        const ws::pinyin::Matcher matcher(ascii, false);
-        if (matcher.valid() && matcher.findUtf16(u16).has_value())
-            return true;
-    } else if (ascii.size() == 1 && ascii[0] >= 'a' && ascii[0] <= 'z') {
-        if (ws::pinyin::findInitialUtf16(u16, ascii[0]).has_value())
-            return true;
+    static PreparedTerm build(const std::wstring& raw)
+    {
+        PreparedTerm t;
+        t.lowered = lowerWide(raw);
+        std::string ascii;
+        if (toAsciiFolded(t.lowered, ascii)) {
+            if (ws::pinyin::isPinyinTerm(ascii)) {
+                ws::pinyin::Matcher m(ascii, false);
+                if (m.valid())
+                    t.pinyin.emplace(std::move(m));
+            } else if (ascii.size() == 1 && ascii[0] >= 'a' && ascii[0] <= 'z') {
+                t.singleInitial = ascii[0];
+            }
+        }
+        return t;
     }
-    return false;
+
+    bool matches(const std::wstring& originalText, const std::wstring& loweredText) const
+    {
+        if (loweredText.find(lowered) != std::wstring::npos)
+            return true;
+        const std::u16string_view u16 = asU16(originalText);
+        if (pinyin && pinyin->findUtf16(u16).has_value())
+            return true;
+        if (singleInitial != 0 && ws::pinyin::findInitialUtf16(u16, singleInitial).has_value())
+            return true;
+        return false;
+    }
+};
+
+std::vector<PreparedTerm> prepareQuery(const std::wstring& query)
+{
+    std::vector<PreparedTerm> out;
+    const auto raw = splitTerms(query);
+    out.reserve(raw.size());
+    for (const std::wstring& r : raw)
+        out.push_back(PreparedTerm::build(r));
+    return out;
+}
+
+bool matchesPrepared(const std::wstring& text, const std::vector<PreparedTerm>& terms)
+{
+    if (terms.empty())
+        return true;
+    const std::wstring lowered = lowerWide(text);
+    for (const PreparedTerm& t : terms) {
+        if (!t.matches(text, lowered))
+            return false;
+    }
+    return true;
 }
 
 } // namespace
@@ -139,31 +182,30 @@ std::wstring formatModifiedTime(std::int64_t unixSec, std::int64_t nowSec, bool 
 
 int compareNatural(const std::wstring& a, const std::wstring& b)
 {
-    const std::wstring la = lowerWide(a);
-    const std::wstring lb = lowerWide(b);
     std::size_t ia = 0;
     std::size_t ib = 0;
-    while (ia < la.size() && ib < lb.size()) {
-        const bool da = la[ia] >= L'0' && la[ia] <= L'9';
-        const bool db = lb[ib] >= L'0' && lb[ib] <= L'9';
+    while (ia < a.size() && ib < b.size()) {
+        const wchar_t ca = a[ia];
+        const wchar_t cb = b[ib];
+        const bool da = ca >= L'0' && ca <= L'9';
+        const bool db = cb >= L'0' && cb <= L'9';
         if (da && db) {
             std::size_t za = ia;
-            while (za < la.size() && la[za] == L'0') ++za;
+            while (za < a.size() && a[za] == L'0') ++za;
             std::size_t zb = ib;
-            while (zb < lb.size() && lb[zb] == L'0') ++zb;
+            while (zb < b.size() && b[zb] == L'0') ++zb;
             std::size_t ea = za;
-            while (ea < la.size() && la[ea] >= L'0' && la[ea] <= L'9') ++ea;
+            while (ea < a.size() && a[ea] >= L'0' && a[ea] <= L'9') ++ea;
             std::size_t eb = zb;
-            while (eb < lb.size() && lb[eb] >= L'0' && lb[eb] <= L'9') ++eb;
+            while (eb < b.size() && b[eb] >= L'0' && b[eb] <= L'9') ++eb;
             const std::size_t lenA = ea - za;
             const std::size_t lenB = eb - zb;
             if (lenA != lenB)
                 return lenA < lenB ? -1 : 1;
             for (std::size_t k = 0; k < lenA; ++k) {
-                if (la[za + k] != lb[zb + k])
-                    return la[za + k] < lb[zb + k] ? -1 : 1;
+                if (a[za + k] != b[zb + k])
+                    return a[za + k] < b[zb + k] ? -1 : 1;
             }
-            // Equal numeric value: shorter leading zeros first for determinism.
             const std::size_t fullA = ea - ia;
             const std::size_t fullB = eb - ib;
             if (fullA != fullB)
@@ -172,36 +214,32 @@ int compareNatural(const std::wstring& a, const std::wstring& b)
             ib = eb;
             continue;
         }
-        if (la[ia] != lb[ib])
-            return la[ia] < lb[ib] ? -1 : 1;
+        const wchar_t la = fastLowerChar(ca);
+        const wchar_t lb = fastLowerChar(cb);
+        if (la != lb)
+            return la < lb ? -1 : 1;
         ++ia;
         ++ib;
     }
-    if (ia == la.size() && ib == lb.size())
+    if (ia == a.size() && ib == b.size())
         return 0;
-    return ia == la.size() ? -1 : 1;
+    return ia == a.size() ? -1 : 1;
 }
 
 bool matchesQuery(const std::wstring& text, const std::wstring& query)
 {
-    const auto terms = splitTerms(query);
-    if (terms.empty())
-        return true;
-    const std::wstring lowered = lowerWide(text);
-    for (const std::wstring& term : terms) {
-        if (!matchSingleTerm(text, lowered, term))
-            return false;
-    }
-    return true;
+    const auto terms = prepareQuery(query);
+    return matchesPrepared(text, terms);
 }
 
 std::vector<FileEntry> filterAndSort(const std::vector<FileEntry>& entries, const std::wstring& filterQuery, SortBy sortBy, bool desc)
 {
+    const auto terms = filterQuery.empty() ? std::vector<PreparedTerm> {} : prepareQuery(filterQuery);
     std::vector<FileEntry> out;
     out.reserve(entries.size());
     for (const FileEntry& e : entries) {
-        if (filterQuery.empty() || matchesQuery(e.name, filterQuery)
-            || (!e.subtitle.empty() && matchesQuery(e.subtitle, filterQuery))) {
+        if (terms.empty() || matchesPrepared(e.name, terms)
+            || (!e.subtitle.empty() && matchesPrepared(e.subtitle, terms))) {
             out.push_back(e);
         }
     }

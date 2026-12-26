@@ -15,6 +15,18 @@ using Microsoft::WRL::ComPtr;
 namespace deskbox {
 namespace {
 
+std::atomic<std::uint64_t> g_nextIconId {1};
+
+int bucketIconSize(int pixelSize) noexcept
+{
+    if (pixelSize <= 20) return 20;
+    if (pixelSize <= 28) return 28;
+    if (pixelSize <= 36) return 36;
+    if (pixelSize <= 52) return 52;
+    if (pixelSize <= 64) return 64;
+    return 96;
+}
+
 std::int64_t fileTimeToUnixSec(const FILETIME& ft) noexcept
 {
     const std::uint64_t ticks = (static_cast<std::uint64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
@@ -55,6 +67,7 @@ std::shared_ptr<IconBitmap> hbitmapToPremultiplied(HBITMAP hbmp)
     bi.bmiHeader.biCompression = BI_RGB;
 
     auto out = std::make_shared<IconBitmap>();
+    out->id = g_nextIconId.fetch_add(1, std::memory_order_relaxed);
     out->width = w;
     out->height = h;
     out->pixels.resize(static_cast<std::size_t>(w) * h * 4);
@@ -451,7 +464,7 @@ IconCache::~IconCache()
 
 std::shared_ptr<const IconBitmap> IconCache::getOrRequest(const std::wstring& path, bool isFolder, int pixelSize)
 {
-    const int clampedSize = std::clamp(pixelSize, 16, 96);
+    const int clampedSize = bucketIconSize(std::clamp(pixelSize, 16, 96));
     const std::wstring key = path + L"|" + std::to_wstring(clampedSize);
     {
         const std::lock_guard lock(m_mutex);

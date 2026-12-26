@@ -28,6 +28,7 @@ namespace deskbox {
 
 // Premultiplied 32-bit BGRA icon/thumbnail bitmap (CPU memory, no GDI handle held).
 struct IconBitmap {
+    std::uint64_t id = 0;
     int width = 0;
     int height = 0;
     std::vector<std::uint8_t> pixels; // BGRA premultiplied, size == width * height * 4

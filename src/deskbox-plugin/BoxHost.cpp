@@ -27,6 +27,8 @@ constexpr UINT kMsgDesktopDblClick = WM_APP + 6;
 
 constexpr UINT_PTR kTimerFade = 1;
 constexpr UINT_PTR kTimerEdgeTuck = 2;
+constexpr UINT_PTR kTimerScroll = 3;
+constexpr UINT_PTR kTimerHostIconFlush = 1;
 
 enum class DragMode {
     None,
@@ -171,9 +173,20 @@ struct BoxHost::BoxWindow {
 
     BYTE fadeAlpha = 255;
     ULONGLONG fadeStartTick = 0;
+    int scrollTargetY = 0;
+    bool scrollAnimating = false;
     int dragHoverTab = -1;
     ULONGLONG dragHoverStartTick = 0;
     bool edgeExpanded = false;
+
+    void resetScroll()
+    {
+        state.scrollY = 0;
+        scrollTargetY = 0;
+        scrollAnimating = false;
+        if (hwnd)
+            ::KillTimer(hwnd, kTimerScroll);
+    }
 };
 
 BoxHost::BoxHost(std::filesystem::path dataDir, HostCallbacks cb)
@@ -355,7 +368,7 @@ void BoxHost::uiThreadMain()
         m_renderer = std::make_unique<BoxRenderer>();
         m_renderer->init();
         m_iconCache = std::make_unique<IconCache>([this] {
-            if (m_hostHwnd && ::IsWindow(m_hostHwnd))
+            if (!m_iconsDirty.exchange(true, std::memory_order_acq_rel) && m_hostHwnd && ::IsWindow(m_hostHwnd))
                 ::PostMessageW(m_hostHwnd, kMsgIconsReady, 0, 0);
         });
 
@@ -427,14 +440,28 @@ LRESULT CALLBACK BoxHost::hostWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     if (msg == kMsgIconsReady) {
-        for (auto& [id, bw] : self->m_windows)
+        // Coalesce burst icon arrivals into ~30 Hz batch repaints instead of painting per icon.
+        ::SetTimer(hwnd, kTimerHostIconFlush, 32, nullptr);
+        return 0;
+    }
+    if (msg == WM_TIMER && wp == kTimerHostIconFlush) {
+        ::KillTimer(hwnd, kTimerHostIconFlush);
+        self->m_iconsDirty.store(false, std::memory_order_release);
+        for (auto& [id, bw] : self->m_windows) {
+            if (!bw->hwnd || !::IsWindowVisible(bw->hwnd) || bw->state.box.collapsed || bw->state.capsuleMode)
+                continue;
+            const Tab* t = bw->state.box.currentTab();
+            if (!t || t->kind == BoxKind::Note || bw->state.visibleItems.empty())
+                continue;
             self->paintBox(*bw);
+        }
         return 0;
     }
     if (msg == kMsgFolderChanged) {
+        FolderCache cache;
         for (auto& [id, bw] : self->m_windows) {
             if (const Tab* t = bw->state.box.currentTab(); t && t->kind == BoxKind::Folder) {
-                self->refreshBoxContent(*bw, true);
+                self->refreshBoxContent(*bw, true, &cache);
                 self->paintBox(*bw);
             }
         }
@@ -488,8 +515,9 @@ void BoxHost::processSync()
         rebuildWindows();
         rebuildWatchers();
     } else if (needLook || needRefresh) {
+        FolderCache cache;
         for (auto& [id, bw] : m_windows) {
-            refreshBoxContent(*bw, needRefresh);
+            refreshBoxContent(*bw, needRefresh, needRefresh ? &cache : nullptr);
             paintBox(*bw);
         }
     }
@@ -584,8 +612,14 @@ void BoxHost::startFadeIn(BoxWindow& bw)
         return;
     bw.fadeAlpha = 36;
     bw.fadeStartTick = ::GetTickCount64();
-    ::SetTimer(bw.hwnd, kTimerFade, 16, nullptr);
-    paintBox(bw);
+    ::SetTimer(bw.hwnd, kTimerFade, 10, nullptr);
+    RECT rc {};
+    if (::GetWindowRect(bw.hwnd, &rc) && bw.surface.dc
+        && bw.surface.width == (rc.right - rc.left) && bw.surface.height == (rc.bottom - rc.top)) {
+        presentBox(bw);
+    } else {
+        paintBox(bw);
+    }
 }
 
 void BoxHost::setEdgeCapsuleState(BoxWindow& bw, bool capsule)
@@ -692,6 +726,7 @@ void BoxHost::rebuildWindows()
             break;
         }
     }
+    FolderCache folderCache;
 
     for (const Box& b : layout.boxes) {
         auto it = m_windows.find(b.id);
@@ -724,6 +759,7 @@ void BoxHost::rebuildWindows()
                 .onDragFeedback = [this, rawBw](bool active, bool copyMode, POINT screenPt) {
                     if (active && rawBw->state.box.edgeDock && rawBw->state.capsuleMode)
                         setEdgeCapsuleState(*rawBw, false);
+                    bool switchedTab = false;
                     if (active) {
                         POINT clientPt = screenPt;
                         ::ScreenToClient(rawBw->hwnd, &clientPt);
@@ -739,12 +775,13 @@ void BoxHost::rebuildWindows()
                                 rawBw->state.box.activeTab = z.index;
                                 rawBw->subPathStack.clear();
                                 rawBw->state.filterQuery.clear();
-                                rawBw->state.scrollY = 0;
+                                rawBw->resetScroll();
                                 rawBw->state.selectedIndex = -1;
                                 rawBw->dragHoverTab = -1;
                                 refreshBoxContent(*rawBw, true);
                                 rebuildWatchers();
                                 saveAndNotifyLayout();
+                                switchedTab = true;
                             }
                         } else {
                             rawBw->dragHoverTab = -1;
@@ -753,9 +790,12 @@ void BoxHost::rebuildWindows()
                         rawBw->dragHoverTab = -1;
                     }
                     const Tab* curTab = rawBw->state.box.currentTab();
-                    rawBw->state.dropActive = active && curTab && curTab->kind == BoxKind::Folder;
-                    rawBw->state.dropCopyMode = copyMode;
-                    paintBox(*rawBw);
+                    const bool nextDropActive = active && curTab && curTab->kind == BoxKind::Folder;
+                    if (switchedTab || rawBw->state.dropActive != nextDropActive || rawBw->state.dropCopyMode != copyMode) {
+                        rawBw->state.dropActive = nextDropActive;
+                        rawBw->state.dropCopyMode = copyMode;
+                        paintBox(*rawBw);
+                    }
                 },
                 .onDropFiles = [this, rawBw](const std::vector<std::wstring>& files, bool copyMode) {
                     rawBw->dragHoverTab = -1;
@@ -790,7 +830,7 @@ void BoxHost::rebuildWindows()
         }
 
         BoxWindow& bw = *it->second;
-        refreshBoxContent(bw, true);
+        refreshBoxContent(bw, true, &folderCache);
         if (layout.hidden && !m_peekActive.load()) {
             ::ShowWindow(bw.hwnd, SW_HIDE);
         } else {
@@ -865,7 +905,7 @@ std::wstring BoxHost::loadNoteText(const Tab& tab) const
     return winshun::wide(utf8Text);
 }
 
-void BoxHost::refreshBoxContent(BoxWindow& bw, bool reloadDisk)
+void BoxHost::refreshBoxContent(BoxWindow& bw, bool reloadDisk, FolderCache* cache)
 {
     Look look;
     HostSettings settings;
@@ -891,11 +931,28 @@ void BoxHost::refreshBoxContent(BoxWindow& bw, bool reloadDisk)
         return;
     }
 
+    auto readFolderCached = [&](const std::wstring& dir, bool* existsOut) -> const std::vector<FileEntry>& {
+        if (cache) {
+            if (auto it = cache->find(dir); it != cache->end()) {
+                if (existsOut) *existsOut = it->second.first;
+                return it->second.second;
+            }
+            bool ex = false;
+            auto list = enumerateFolder(dir, &ex);
+            auto [ins, _] = cache->emplace(dir, std::make_pair(ex, std::move(list)));
+            if (existsOut) *existsOut = ins->second.first;
+            return ins->second.second;
+        }
+        static thread_local std::vector<FileEntry> scratch;
+        scratch = enumerateFolder(dir, existsOut);
+        return scratch;
+    };
+
     if (tab->kind == BoxKind::Folder) {
         if (reloadDisk) {
             const std::wstring dir = resolveTabFolder(bw, *tab);
             bool exists = false;
-            bw.rawItems = enumerateFolder(dir, &exists);
+            bw.rawItems = readFolderCached(dir, &exists);
             // Merge C:\Users\Public\Desktop when viewing Desktop root so all installed
             // app shortcuts (Steam, WeChat, etc.) appear alongside user desktop items.
             if (bw.subPathStack.empty() && isDesktopToken(tab->folderPath)) {
@@ -904,9 +961,9 @@ void BoxHost::refreshBoxContent(BoxWindow& bw, bool reloadDisk)
                     for (const FileEntry& e : bw.rawItems)
                         seen.insert(lowerNameKey(e.name));
                     bool pubExists = false;
-                    for (FileEntry& pe : enumerateFolder(pub, &pubExists)) {
+                    for (const FileEntry& pe : readFolderCached(pub, &pubExists)) {
                         if (seen.insert(lowerNameKey(pe.name)).second)
-                            bw.rawItems.push_back(std::move(pe));
+                            bw.rawItems.push_back(pe);
                     }
                     exists = exists || pubExists;
                 }
@@ -989,9 +1046,19 @@ void BoxHost::paintBox(BoxWindow& bw)
     if (!m_renderer->render(bw.surface, look, dpi, bw.state, bw.hits))
         return;
 
+    presentBox(bw);
+}
+
+void BoxHost::presentBox(BoxWindow& bw)
+{
+    if (!bw.hwnd || !::IsWindow(bw.hwnd) || !bw.surface.dc || bw.surface.width <= 0 || bw.surface.height <= 0)
+        return;
+    RECT rc {};
+    if (!::GetWindowRect(bw.hwnd, &rc))
+        return;
     POINT ptSrc {0, 0};
     POINT ptDst {rc.left, rc.top};
-    SIZE sz {w, h};
+    SIZE sz {bw.surface.width, bw.surface.height};
     BLENDFUNCTION bf {};
     bf.BlendOp = AC_SRC_OVER;
     bf.SourceConstantAlpha = bw.fadeAlpha;
@@ -1133,6 +1200,24 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                 const double t = static_cast<double>(elapsed) / 120.0;
                 const double eased = 1.0 - std::pow(1.0 - t, 3.0);
                 bw.fadeAlpha = static_cast<BYTE>(std::clamp<int>(36 + static_cast<int>(std::lround(219.0 * eased)), 36, 255));
+            }
+            // Zero-repaint alpha presentation: reuses the cached DIB surface directly.
+            presentBox(bw);
+            return 0;
+        }
+        if (wp == kTimerScroll) {
+            const int target = std::clamp(bw.scrollTargetY, 0, bw.state.maxScrollY);
+            const int diff = target - bw.state.scrollY;
+            if (std::abs(diff) <= 1) {
+                bw.state.scrollY = target;
+                bw.scrollTargetY = target;
+                bw.scrollAnimating = false;
+                ::KillTimer(bw.hwnd, kTimerScroll);
+            } else {
+                int stepPx = static_cast<int>(std::lround(diff * 0.34));
+                if (stepPx == 0)
+                    stepPx = diff > 0 ? 1 : -1;
+                bw.state.scrollY += stepPx;
             }
             paintBox(bw);
             return 0;
@@ -1285,9 +1370,21 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                 r.right = static_cast<LONG>(std::lround(snapped.right * curScale));
                 r.bottom = static_cast<LONG>(std::lround(snapped.bottom * curScale));
             }
+            const bool snapChanged = (bw.state.snapActive != didSnap);
             bw.state.snapActive = didSnap;
-            ::SetWindowPos(bw.hwnd, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
-            paintBox(bw);
+            const int newW = r.right - r.left;
+            const int newH = r.bottom - r.top;
+            if (bw.dragMode == DragMode::Move && !snapChanged
+                && bw.surface.dc && bw.surface.width == newW && bw.surface.height == newH) {
+                // Zero-repaint pure compositor move: 144/240 Hz smooth dragging with ~0% CPU.
+                ::SetWindowPos(bw.hwnd, nullptr, r.left, r.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                return 0;
+            }
+            ::SetWindowPos(bw.hwnd, nullptr, r.left, r.top, newW, newH, SWP_NOZORDER | SWP_NOACTIVATE);
+            // Coalesce high-polling-rate mouse resize events so 1000 Hz mice never build lag.
+            MSG nextMove {};
+            if (bw.dragMode == DragMode::Move || !::PeekMessageW(&nextMove, bw.hwnd, WM_MOUSEMOVE, WM_MOUSEMOVE, PM_NOREMOVE))
+                paintBox(bw);
             return 0;
         }
 
@@ -1333,7 +1430,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                     bw.state.box.activeTab = z.index;
                     bw.subPathStack.clear();
                     bw.state.filterQuery.clear();
-                    bw.state.scrollY = 0;
+                    bw.resetScroll();
                     bw.state.selectedIndex = -1;
                     refreshBoxContent(bw, true);
                     rebuildWatchers();
@@ -1351,7 +1448,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         case HitKind::BackButton:
             if (!bw.subPathStack.empty()) {
                 bw.subPathStack.pop_back();
-                bw.state.scrollY = 0;
+                bw.resetScroll();
                 bw.state.filterQuery.clear();
                 refreshBoxContent(bw, true);
                 rebuildWatchers();
@@ -1367,7 +1464,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             if (Tab* t = bw.state.box.currentTab()) {
                 const bool currentlyList = (t->viewMode == ViewMode::List) || (t->viewMode == ViewMode::Inherit && bw.state.defaultListView);
                 t->viewMode = currentlyList ? ViewMode::Grid : ViewMode::List;
-                bw.state.scrollY = 0;
+                bw.resetScroll();
                 paintBox(bw);
                 saveAndNotifyLayout();
             }
@@ -1584,7 +1681,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             if (entry.isFolder && tab && tab->kind == BoxKind::Folder) {
                 bw.subPathStack.push_back(entry.name);
                 bw.state.filterQuery.clear();
-                bw.state.scrollY = 0;
+                bw.resetScroll();
                 bw.state.selectedIndex = -1;
                 refreshBoxContent(bw, true);
                 rebuildWatchers();
@@ -1618,11 +1715,13 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
     case WM_MOUSEWHEEL: {
         const int delta = GET_WHEEL_DELTA_WPARAM(wp);
         const UINT dpi = dpiForWindow(bw.hwnd);
-        const int step = static_cast<int>(std::lround(44.0 * dpi / 96.0));
-        const int next = std::clamp(bw.state.scrollY - (delta / WHEEL_DELTA) * step, 0, bw.state.maxScrollY);
-        if (next != bw.state.scrollY) {
-            bw.state.scrollY = next;
-            paintBox(bw);
+        const int step = static_cast<int>(std::lround(52.0 * dpi / 96.0));
+        const int base = bw.scrollAnimating ? bw.scrollTargetY : bw.state.scrollY;
+        const int next = std::clamp(base - (delta / WHEEL_DELTA) * step, 0, bw.state.maxScrollY);
+        if (next != bw.state.scrollY || next != bw.scrollTargetY) {
+            bw.scrollTargetY = next;
+            bw.scrollAnimating = true;
+            ::SetTimer(bw.hwnd, kTimerScroll, 10, nullptr);
         }
         return 0;
     }
@@ -1632,7 +1731,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             const Tab* t = bw.state.box.currentTab();
             if (t && t->kind != BoxKind::Note) {
                 bw.state.filterQuery.push_back(ch);
-                bw.state.scrollY = 0;
+                bw.resetScroll();
                 refreshBoxContent(bw, false);
                 bw.state.selectedIndex = bw.state.visibleItems.empty() ? -1 : 0;
                 paintBox(bw);
@@ -1658,7 +1757,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                 paintBox(bw);
             } else if (!bw.subPathStack.empty()) {
                 bw.subPathStack.pop_back();
-                bw.state.scrollY = 0;
+                bw.resetScroll();
                 refreshBoxContent(bw, true);
                 rebuildWatchers();
                 paintBox(bw);
@@ -1671,7 +1770,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             if (entry.isFolder && tab && tab->kind == BoxKind::Folder) {
                 bw.subPathStack.push_back(entry.name);
                 bw.state.filterQuery.clear();
-                bw.state.scrollY = 0;
+                bw.resetScroll();
                 bw.state.selectedIndex = -1;
                 refreshBoxContent(bw, true);
                 rebuildWatchers();
@@ -1860,7 +1959,7 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt)
         if (tab) {
             const bool listNow = tab->viewMode == ViewMode::List || (tab->viewMode == ViewMode::Inherit && bw.state.defaultListView);
             tab->viewMode = listNow ? ViewMode::Grid : ViewMode::List;
-            bw.state.scrollY = 0;
+            bw.resetScroll();
             paintBox(bw);
             saveAndNotifyLayout();
         }
@@ -2069,7 +2168,7 @@ void BoxHost::showTabContextMenu(BoxWindow& bw, int tabIndex, POINT screenPt)
         bw.state.box.activeTab = std::clamp(bw.state.box.activeTab, 0, static_cast<int>(bw.state.box.tabs.size()) - 1);
         bw.subPathStack.clear();
         bw.state.filterQuery.clear();
-        bw.state.scrollY = 0;
+        bw.resetScroll();
         bw.state.selectedIndex = -1;
         refreshBoxContent(bw, true);
         rebuildWatchers();

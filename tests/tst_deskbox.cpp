@@ -632,6 +632,81 @@ private slots:
         QVERIFY2(proc.waitForFinished(5000), "WinShunDeskBox did not exit after shutdown");
         QCOMPARE(proc.exitCode(), 0);
     }
+
+    void performanceBudget()
+    {
+        // 1. Direct2D software renderer throughput at 150% DPI with 24 items & cached IconBitmaps.
+        BoxRenderer renderer;
+        QVERIFY(renderer.init());
+        Surface surface;
+        QVERIFY(surface.ensure(540, 450)); // 360x300 at 150% DPI
+
+        const winshun::Json appearance = winshun::Json::Object {{"uiStyle", "brand"}, {"corners", "round"}};
+        const Look look = lookOf(appearance, "dark", "zh", 88);
+
+        std::vector<std::shared_ptr<IconBitmap>> icons;
+        RenderState st;
+        st.box.id = "perf";
+        st.box.width = 360;
+        st.box.height = 300;
+        st.box.tabs.push_back(Tab {.id = "t1", .title = "常用软件", .kind = BoxKind::Folder});
+        st.box.tabs.push_back(Tab {.id = "t2", .title = "文档资料", .kind = BoxKind::Folder});
+        st.nowSec = 1798250400;
+        for (int i = 0; i < 24; ++i) {
+            st.visibleItems.push_back(FileEntry {
+                L"2026年度项目报告_" + std::to_wstring(i) + L".pdf",
+                L"C:\\Perf\\report_" + std::to_wstring(i) + L".pdf",
+                L"pdf", L"", false, 102400, st.nowSec - i * 60,
+            });
+            auto bmp = std::make_shared<IconBitmap>();
+            bmp->id = static_cast<std::uint64_t>(1000 + i);
+            bmp->width = 48;
+            bmp->height = 48;
+            bmp->pixels.assign(48u * 48u * 4u, 0x80u);
+            icons.push_back(std::move(bmp));
+        }
+        st.iconProvider = [&](const FileEntry& e, int) -> std::shared_ptr<const IconBitmap> {
+            const std::size_t idx = std::hash<std::wstring> {}(e.fullPath) % icons.size();
+            return icons[idx];
+        };
+
+        std::vector<HitZone> hits;
+        // Warm up text format & D2D bitmap caches.
+        QVERIFY(renderer.render(surface, look, 144, st, hits));
+
+        QElapsedTimer renderTimer;
+        renderTimer.start();
+        constexpr int kFrames = 100;
+        for (int f = 0; f < kFrames; ++f) {
+            st.hoverIndex = f % 12;
+            st.scrollY = (f * 3) % 120;
+            QVERIFY(renderer.render(surface, look, 144, st, hits));
+        }
+        const double avgFrameMs = static_cast<double>(renderTimer.nsecsElapsed()) / 1e6 / kFrames;
+        qInfo("BoxRenderer 150%% DPI (24 items, cached D2D bitmaps + reusable brush): %.3f ms/frame", avgFrameMs);
+        QVERIFY2(avgFrameMs < 5.0, "Software render exceeded 5.0 ms/frame budget");
+
+        // 2. Pinyin filtering & zero-alloc natural sorting across 500 entries.
+        std::vector<FileEntry> many;
+        many.reserve(500);
+        for (int i = 0; i < 500; ++i) {
+            many.push_back(FileEntry {
+                (i % 5 == 0 ? L"季度计划报告_" : L"项目素材文件_") + std::to_wstring(500 - i) + L".pdf",
+                L"C:\\Many\\f" + std::to_wstring(i) + L".pdf",
+                L"pdf", L"", (i % 20 == 0), static_cast<std::uint64_t>(i * 512), st.nowSec - i,
+            });
+        }
+        QElapsedTimer matchTimer;
+        matchTimer.start();
+        constexpr int kRounds = 20;
+        std::size_t matched = 0;
+        for (int r = 0; r < kRounds; ++r)
+            matched = filterAndSort(many, L"bg", SortBy::Name, false).size();
+        const double avgMatchMs = static_cast<double>(matchTimer.nsecsElapsed()) / 1e6 / kRounds;
+        qInfo("Matcher filterAndSort (500 items, Pinyin 'bg', %zu hits): %.3f ms", matched, avgMatchMs);
+        QCOMPARE(matched, 100u);
+        QVERIFY2(avgMatchMs < 10.0, "Pinyin filterAndSort exceeded 10 ms budget");
+    }
 };
 
 QTEST_MAIN(DeskBoxTest)

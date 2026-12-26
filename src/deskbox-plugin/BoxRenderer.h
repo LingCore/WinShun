@@ -15,10 +15,12 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <list>
 #include <map>
 #include <memory>
 #include <string>
 #include <tuple>
+#include <unordered_map>
 #include <vector>
 
 namespace deskbox {
@@ -113,6 +115,9 @@ public:
 
 private:
     bool makeTarget();
+    void clearTargetResources();
+    ID2D1SolidColorBrush* solidBrush(D2D1_COLOR_F color);
+    ID2D1Bitmap* cachedBitmap(const IconBitmap& bmp);
     IDWriteTextFormat* textFormat(const std::wstring& family, DWRITE_FONT_WEIGHT weight, float px, Lang lang,
         DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_WORD_WRAPPING wrap = DWRITE_WORD_WRAPPING_NO_WRAP);
     void drawFallbackIcon(ID2D1RenderTarget* rt, const D2D1_RECT_F& iconRect, const FileEntry& entry, const Look& look, float scale);
@@ -120,7 +125,12 @@ private:
     ID2D1Factory* m_d2d = nullptr;
     IDWriteFactory* m_write = nullptr;
     ID2D1DCRenderTarget* m_target = nullptr;
+    ID2D1SolidColorBrush* m_brush = nullptr;
     std::map<std::tuple<std::wstring, int, int, int, int, int>, IDWriteTextFormat*> m_formats;
+
+    static constexpr std::size_t kMaxBitmapCache = 256;
+    std::list<std::uint64_t> m_bitmapLru;
+    std::unordered_map<std::uint64_t, std::pair<ID2D1Bitmap*, std::list<std::uint64_t>::iterator>> m_bitmaps;
 };
 
 } // namespace deskbox

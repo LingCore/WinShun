@@ -76,13 +76,15 @@ public:
 
 private:
     struct BoxWindow;
+    using FolderCache = std::map<std::wstring, std::pair<bool, std::vector<FileEntry>>>;
 
     void uiThreadMain();
     void processSync();
     void rebuildWindows();
-    void refreshBoxContent(BoxWindow& bw, bool reloadDisk);
+    void refreshBoxContent(BoxWindow& bw, bool reloadDisk, FolderCache* cache = nullptr);
     void rebuildWatchers();
     void paintBox(BoxWindow& bw);
+    void presentBox(BoxWindow& bw);
     void applyZOrderAll(bool activateFirst, const std::string& focusBoxId = {});
     void saveAndNotifyLayout();
     void updateDesktopHook();
@@ -122,6 +124,7 @@ private:
 
     std::atomic<bool> m_peekActive {false};
     std::atomic<bool> m_stopRequested {false};
+    std::atomic<bool> m_iconsDirty {false};
     DWORD m_uiThreadId = 0;
     HWND m_hostHwnd = nullptr;
     UINT m_taskbarMsg = 0;
