@@ -32,6 +32,6 @@ target_include_directories(WinShunDeskBox PRIVATE
     ${PROJECT_SOURCE_DIR}/src/plugins-common
     ${PROJECT_SOURCE_DIR}/src/core)
 target_link_libraries(WinShunDeskBox PRIVATE
-    winshun_options d2d1 dwrite windowscodecs shcore shell32 shlwapi ole32 oleaut32 user32 gdi32 psapi winmm imm32)
+    winshun_options d2d1 dwrite windowscodecs shcore shell32 shlwapi ole32 oleaut32 user32 gdi32 uxtheme psapi winmm imm32)
 winshun_standalone(WinShunDeskBox "Win顺 桌面盒子" DATA PHOSPHOR_DESKBOX RCDATA ../src/deskbox-plugin/icons/PhosphorDeskBox.ttf)
 winshun_library_plugin(winshun.deskbox PROGRAMS WinShunDeskBox)

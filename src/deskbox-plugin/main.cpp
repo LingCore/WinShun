@@ -216,8 +216,11 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
         Json appearance = Json::Object {{"uiStyle", style}, {"corners", "round"}, {"resolvedUiFont", "Alibaba PuHuiTi 3.0"}};
         deskbox::Look look = deskbox::lookOf(appearance, dark ? "dark" : "light", locale, 92, 0);
         const double scale = static_cast<double>(dpi) / 96.0;
-        const int pxW = static_cast<int>(std::lround(box.width * scale));
-        const int pxH = static_cast<int>(std::lround((box.collapsed && preview != Preview::Capsule ? deskbox::kCollapsedHeight : box.height) * scale));
+        const bool standalone = preview == Preview::DesktopIcon;
+        const auto metrics = standalone ? deskbox::desktopIconMetrics({48, 115, 148, 144}, dpi) : deskbox::DesktopIconMetrics {};
+        const int pxW = standalone ? metrics.width : static_cast<int>(std::lround(box.width * scale));
+        const int pxH = standalone ? metrics.height
+            : static_cast<int>(std::lround((box.collapsed && preview != Preview::Capsule ? deskbox::kCollapsedHeight : box.height) * scale));
 
         deskbox::Surface surface;
         if (!surface.ensure(pxW, pxH))
@@ -230,11 +233,12 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
         st.capsuleMode = preview == Preview::Capsule;
         st.tabDropTarget = preview == Preview::TabDrop;
         st.dropActive = st.dropRestore = preview == Preview::Restore;
-        st.desktopIcon = preview == Preview::DesktopIcon;
+        st.desktopIcon = standalone;
+        st.desktopMetrics = metrics;
         st.noteText = note;
         st.nowSec = nowSec;
         st.hoverIndex = items.empty() ? -1 : 1;
-        if (!st.desktopIcon)
+        if (!st.desktopIcon || dark)
             st.selection.select(st.visibleItems, 0);
 
         if (preview == Preview::Reorder) {
@@ -278,8 +282,6 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
             box.tabs.front().viewMode = deskbox::ViewMode::List;
             ok &= renderCase((L"reorder-list-" + suffix).c_str(), "fluent", dark, lang, dpi, box, items,
                 {}, false, {}, Preview::Reorder);
-            box.width = deskbox::kDesktopIconWidth;
-            box.height = deskbox::kDesktopIconHeight;
             ok &= renderCase((L"icon-" + suffix).c_str(), "fluent", dark, lang, dpi, box, {items[1]},
                 {}, false, {}, Preview::DesktopIcon);
         }

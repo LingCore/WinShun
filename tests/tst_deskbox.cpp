@@ -231,25 +231,47 @@ private slots:
     void desktopIconPlacement()
     {
         const RectI work {-1920, 0, 0, 1040};
-        const auto atEdge = desktopIconRect({-1, 1039}, work, 144, {});
+        const DesktopView desktop {48, 115, 148, 144};
+        const auto metrics = desktopIconMetrics(desktop, 144);
+        QCOMPARE(metrics.iconPx, 72);
+        QCOMPARE(metrics.width, 115);
+        QVERIFY(metrics.height >= 148);
+        const auto atEdge = desktopIconRect({-1, 1039}, work, metrics, {});
         QVERIFY(atEdge);
         QCOMPARE(atEdge->right, 0);
         QCOMPARE(atEdge->bottom, 1040);
-        QCOMPARE(atEdge->width(), kDesktopIconWidth * 3 / 2);
-        const auto near = desktopIconRect({-12, 1010}, work, 144, {*atEdge});
+        QCOMPARE(atEdge->width(), metrics.width);
+        const auto near = desktopIconRect({-12, 1010}, work, metrics, {*atEdge});
         QVERIFY(near);
         QVERIFY(near->right <= atEdge->left || near->bottom <= atEdge->top);
-        QVERIFY(!desktopIconRect({-40, 200}, work, 144, {work}));
+        QVERIFY(!desktopIconRect({-40, 200}, work, metrics, {work}));
 
-        const auto group = desktopGroupPositions({-250, 300}, work, 144, {}, 3);
+        const auto group = desktopGroupPositions({-250, 300}, work, metrics, {}, 3);
         QCOMPARE(group.size(), 3u);
         QVERIFY(group[0] != group[1] && group[0] != group[2] && group[1] != group[2]);
         // Removing the first icon does not pull a sibling back into its place.
-        const auto second = desktopIconRect(group[1], work, 144, {});
+        const auto second = desktopIconRect(group[1], work, metrics, {});
         QVERIFY(second);
-        QCOMPARE(second, desktopIconRect(group[1], work, 144, {*desktopIconRect(group[0], work, 144, {})}));
-        const RectI oneSlot {0, 0, kDesktopIconWidth, kDesktopIconHeight};
-        QCOMPARE(desktopGroupPositions({50, 20}, oneSlot, 96, {}, 200).size(), 1u);
+        QCOMPARE(second, desktopIconRect(group[1], work, metrics, {*desktopIconRect(group[0], work, metrics, {})}));
+        const RectI oneSlot {0, 0, metrics.width, metrics.height};
+        QCOMPARE(desktopGroupPositions({50, 20}, oneSlot, metrics, {}, 200).size(), 1u);
+    }
+
+    void desktopIconScaleAndAnchor()
+    {
+        const RectI work {0, 0, 2560, 1440};
+        for (UINT dpi : {96u, 120u, 144u, 168u}) {
+            for (int size : {32, 48, 96, 128}) {
+                const auto m = desktopIconMetrics({size, 0, 0, 96}, dpi);
+                QCOMPARE(m.iconPx, ::MulDiv(size, dpi, 96));
+                QVERIFY(m.width >= m.iconPx + 2 * m.padding);
+                QVERIFY(m.height >= m.iconPx + 2 * m.linePx + 4 * m.padding);
+                const auto r = desktopIconRect({1202, 347}, work, m, {});
+                QVERIFY(r);
+                QCOMPARE(r->left + r->width() / 2, 1202);
+                QCOMPARE(r->top + m.anchorY(), 347);
+            }
+        }
     }
 
     void geometrySnapAndClamp()
@@ -629,18 +651,34 @@ private slots:
         BoxRenderer renderer;
         QVERIFY(renderer.init());
         Surface surface;
-        QVERIFY(surface.ensure(kDesktopIconWidth * 3 / 2, kDesktopIconHeight * 3 / 2));
         RenderState state;
         state.desktopIcon = true;
+        state.desktopMetrics = desktopIconMetrics({48, 115, 148, 144}, 144);
+        QVERIFY(surface.ensure(state.desktopMetrics.width, state.desktopMetrics.height));
         state.visibleItems.push_back(FileEntry {L"项目报告.pdf", L"C:\\test.pdf", L"pdf"});
         std::vector<HitZone> hits;
         const auto look = lookOf(winshun::Json::Object {}, "dark", "zh", 88);
+        int requestedPixels = 0;
+        state.iconProvider = [&](const FileEntry&, int size) {
+            requestedPixels = size;
+            return std::shared_ptr<const IconBitmap> {};
+        };
         QVERIFY(renderer.render(surface, look, 144, state, hits));
+        QCOMPARE(requestedPixels, 72); // Explorer's 48 at 150%, independent of the compact grid
         QCOMPARE(hits.size(), 1u);
         QCOMPARE(BoxRenderer::hitTest(hits, surface.width / 2, 35).kind, HitKind::Item);
         QCOMPARE(BoxRenderer::hitTest(hits, surface.width / 2, 80).kind, HitKind::Item);
         const auto* pixels = static_cast<const std::uint32_t*>(surface.bits);
+        QVERIFY(hits.front().rect.bottom < surface.height);
+        QCOMPARE(BoxRenderer::hitTest(hits, surface.width / 2, surface.height - 1).kind, HitKind::None);
+        QCOMPARE(pixels[surface.width * surface.height - 1], 0u);
+        state.selection.select(state.visibleItems, 0);
+        QVERIFY(renderer.render(surface, look, 144, state, hits));
+        QVERIFY((pixels[10 * surface.width + 10] >> 24) > 1);
         QVERIFY((pixels[0] >> 24) > 0); // no click-through gaps between the icon and label
+        state.visibleItems.front().name = L"Quarterly-Report-2026.pdf";
+        QVERIFY(renderer.render(surface, look, 144, state, hits));
+        QVERIFY(hits.front().rect.bottom >= state.desktopMetrics.iconPx + 2 * state.desktopMetrics.linePx);
         state.globalPrivacy = true;
         QVERIFY(renderer.render(surface, look, 144, state, hits));
         QVERIFY(hits.empty());
@@ -1149,7 +1187,8 @@ private slots:
         st.selection = {};
         st.desktopIcon = true;
         st.visibleItems.resize(1);
-        QVERIFY(surface.ensure(kDesktopIconWidth * 3 / 2, kDesktopIconHeight * 3 / 2));
+        st.desktopMetrics = desktopIconMetrics({48, 115, 148, 144}, 144);
+        QVERIFY(surface.ensure(st.desktopMetrics.width, st.desktopMetrics.height));
         QVERIFY(renderer.render(surface, look, 144, st, hits));
         renderTimer.restart();
         for (int f = 0; f < kFrames; ++f) {

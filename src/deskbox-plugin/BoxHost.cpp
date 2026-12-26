@@ -26,6 +26,7 @@ constexpr UINT kMsgFolderChanged = WM_APP + 3;
 constexpr UINT kMsgStop = WM_APP + 4;
 constexpr UINT kMsgPeekChange = WM_APP + 5;
 constexpr UINT kMsgDesktopDblClick = WM_APP + 6;
+constexpr UINT kMsgDesktopView = WM_APP + 7;
 
 constexpr UINT_PTR kTimerFade = 1;
 constexpr UINT_PTR kTimerEdgeTuck = 2;
@@ -476,6 +477,8 @@ void BoxHost::uiThreadMain()
         ::RegisterClassExW(&boxWc);
 
         m_hostHwnd = ::CreateWindowExW(0, kHostClass, L"", WS_OVERLAPPED, 0, 0, 0, 0, nullptr, nullptr, ::GetModuleHandleW(nullptr), this);
+        m_desktopView = savedDesktopView();
+        requestDesktopView();
         m_renderer = std::make_unique<BoxRenderer>();
         m_renderer->init();
         m_iconCache = std::make_unique<IconCache>([this] {
@@ -534,6 +537,7 @@ void BoxHost::uiThreadMain()
             }
         }
         m_windows.clear();
+        m_pendingView = {};
         m_iconCache.reset();
         m_renderer.reset();
         if (m_hostHwnd) {
@@ -581,6 +585,18 @@ LRESULT CALLBACK BoxHost::hostWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             ::KillTimer(hwnd, wp);
             self->rebuildWindows();
             self->rebuildWatchers();
+        }
+        return 0;
+    }
+    if (msg == kMsgDesktopView) {
+        auto& pending = self->m_pendingView;
+        if (pending.valid() && pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            const auto view = pending.get();
+            if (view && *view != self->m_desktopView) {
+                self->m_desktopView = *view;
+                if (!self->m_placedIcons.empty())
+                    ::SetTimer(hwnd, kTimerHostDeferredLayout, 100, nullptr);
+            }
         }
         return 0;
     }
@@ -673,6 +689,7 @@ LRESULT CALLBACK BoxHost::hostWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     if (self->m_taskbarMsg != 0 && msg == self->m_taskbarMsg) {
         // Explorer restarted: re-attach every desktop box to the new desktop host!
+        self->requestDesktopView();
         self->applyZOrderAll(false);
         return 0;
     }
@@ -683,6 +700,11 @@ LRESULT CALLBACK BoxHost::hostWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 self->paintBox(*bw);
         }
         return 0;
+    }
+    if (msg == WM_SETTINGCHANGE || msg == WM_THEMECHANGED || msg == WM_DISPLAYCHANGE) {
+        self->requestDesktopView();
+        if (!self->m_placedIcons.empty() && msg != WM_DISPLAYCHANGE)
+            ::SetTimer(hwnd, kTimerHostDeferredLayout, 100, nullptr);
     }
     if (msg == WM_DISPLAYCHANGE) {
         self->m_wallpaperBlur.clear();
@@ -1088,7 +1110,8 @@ void BoxHost::dragItems(BoxWindow& bw, const FilePaths& paths)
                 if (::GetWindowRect(other->hwnd, &r))
                     occupied.push_back({r.left, r.top, r.right, r.bottom});
             }
-            positions = desktopGroupPositions({pt.x, pt.y}, work, dpiForRect(work), std::move(occupied), paths.size());
+            const auto metrics = desktopIconMetrics(m_desktopView, dpiForRect(work));
+            positions = desktopGroupPositions({pt.x, pt.y}, work, metrics, std::move(occupied), paths.size());
         }
         LayoutState layout;
         {
@@ -1118,6 +1141,36 @@ void BoxHost::dragItems(BoxWindow& bw, const FilePaths& paths)
     }
 }
 
+void BoxHost::requestDesktopView()
+{
+    // Explorer may be busy or restarting. Never wait for a COM call on the
+    // interaction thread, even during shutdown. The worker owns no BoxHost state.
+    if (m_pendingView.valid() || !m_hostHwnd)
+        return;
+    std::packaged_task<std::optional<DesktopView>()> read([]() -> std::optional<DesktopView> {
+        if (FAILED(::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)))
+            return std::nullopt;
+        std::optional<DesktopView> view;
+        try {
+            view = explorerDesktopView();
+        } catch (...) {
+            // Keep the saved desktop metrics if the Shell is unavailable.
+        }
+        ::CoUninitialize();
+        return view;
+    });
+    m_pendingView = read.get_future();
+    std::thread([hwnd = m_hostHwnd, task = std::move(read)]() mutable {
+        try {
+            task();
+            DWORD process = 0;
+            if (::GetWindowThreadProcessId(hwnd, &process) && process == ::GetCurrentProcessId())
+                ::PostMessageW(hwnd, kMsgDesktopView, 0, 0);
+        } catch (...) {
+        }
+    }).detach();
+}
+
 void BoxHost::syncDesktopIcons(const LayoutState& layout, FolderCache& cache)
 {
     if (m_placedIcons.empty() && (layout.desktopIcons.empty() || !layout.hideDesktopIcons))
@@ -1137,6 +1190,7 @@ void BoxHost::syncDesktopIcons(const LayoutState& layout, FolderCache& cache)
     // path from a backup; take the file from the same listing as the boxes.
     m_placedIcons.clear();
     if (layout.hideDesktopIcons && !layout.desktopIcons.empty()) {
+        std::map<UINT, DesktopIconMetrics> perDpi;
         for (const auto& dir : {winshun::wide(resolveKnownPath("%DESKTOP%")), publicDesktopFolder()}) {
             if (dir.empty())
                 continue;
@@ -1152,7 +1206,11 @@ void BoxHost::syncDesktopIcons(const LayoutState& layout, FolderCache& cache)
                 if (!::GetMonitorInfoW(::MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mi))
                     continue;
                 const RectI work {mi.rcWork.left, mi.rcWork.top, mi.rcWork.right, mi.rcWork.bottom};
-                const auto rect = desktopIconRect(pos->second, work, dpiForRect(work), occupied);
+                const UINT dpi = dpiForRect(work);
+                auto [metrics, first] = perDpi.try_emplace(dpi);
+                if (first)
+                    metrics->second = desktopIconMetrics(m_desktopView, dpi);
+                const auto rect = desktopIconRect(pos->second, work, metrics->second, occupied);
                 if (!rect)
                     continue; // No room: keep the item accessible in its category.
                 const std::string key = "icon:" + winshun::utf8(entry.fullPath);
@@ -1171,6 +1229,7 @@ void BoxHost::syncDesktopIcons(const LayoutState& layout, FolderCache& cache)
                 BoxWindow& bw = *window->second;
                 if (!bw.state.desktopIcon)
                     continue;
+                bw.state.desktopMetrics = metrics->second;
                 bw.state.visibleItems = {entry};
                 refreshBoxContent(bw, false);
                 ::SetWindowPos(bw.hwnd, nullptr, rect->left, rect->top, rect->width(), rect->height(), SWP_NOZORDER | SWP_NOACTIVATE);
@@ -1578,8 +1637,8 @@ void BoxHost::paintBox(BoxWindow& bw)
     bw.state.windowScreenRect = rc;
     const bool needBackdrop = !bw.state.desktopIcon && look.boxBlurPct > 0 && !bw.state.peekActive && !bw.state.globalPrivacy && !bw.state.box.privacy;
     bw.state.backdrop = needBackdrop ? m_wallpaperBlur.getForRect(rc, look.boxBlurPct) : nullptr;
-    bw.state.iconProvider = [this](const FileEntry& entry, int pixelSize) {
-        return m_iconCache ? m_iconCache->getOrRequest(entry.fullPath, entry.isFolder, pixelSize) : nullptr;
+    bw.state.iconProvider = [this, desktop = bw.state.desktopIcon](const FileEntry& entry, int pixelSize) {
+        return m_iconCache ? m_iconCache->getOrRequest(entry.fullPath, entry.isFolder, pixelSize, desktop) : nullptr;
     };
 
     const UINT dpi = dpiForWindow(bw.hwnd);
@@ -1710,6 +1769,10 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_DPICHANGED: {
+        if (bw.state.desktopIcon) {
+            ::SetTimer(m_hostHwnd, kTimerHostDeferredLayout, 100, nullptr);
+            return 0;
+        }
         const auto* suggested = reinterpret_cast<const RECT*>(lp);
         if (suggested) {
             ::SetWindowPos(bw.hwnd, nullptr, suggested->left, suggested->top,
@@ -2751,6 +2814,8 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
         if (wp == VK_F5) {
+            if (bw.state.desktopIcon || bw.desktopRoot())
+                requestDesktopView();
             if (const Tab* t = bw.state.box.currentTab()) {
                 if (t->kind == BoxKind::Smart) {
                     if (m_cb.onRequestSmartRefresh)

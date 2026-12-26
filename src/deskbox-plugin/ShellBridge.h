@@ -90,7 +90,7 @@ public:
     IconCache& operator=(const IconCache&) = delete;
 
     // Returns cached icon if available; otherwise queues async extraction and returns nullptr.
-    std::shared_ptr<const IconBitmap> getOrRequest(const std::wstring& path, bool isFolder, int pixelSize);
+    std::shared_ptr<const IconBitmap> getOrRequest(const std::wstring& path, bool isFolder, int pixelSize, bool desktop = false);
     void trimIdle(std::size_t maxKeep = 64);
     void clear();
 
@@ -100,10 +100,11 @@ private:
         std::wstring path;
         bool isFolder = false;
         int pixelSize = 48;
+        bool desktop = false;
     };
 
     void workerLoop();
-    static std::shared_ptr<IconBitmap> extractIcon(const std::wstring& path, bool isFolder, int pixelSize);
+    static std::shared_ptr<IconBitmap> extractIcon(const std::wstring& path, bool isFolder, int pixelSize, bool desktop);
 
     static constexpr std::size_t kMaxEntries = 128;
 

@@ -20,11 +20,33 @@ struct MonitorInfo {
     bool primary = false;
 };
 
-inline constexpr int kDesktopIconWidth = 96;
-inline constexpr int kDesktopIconHeight = 80;
-std::optional<RectI> desktopIconRect(DesktopPosition point, const RectI& work, UINT dpi, const std::vector<RectI>& occupied);
+// Explorer reports icon size in logical units and grid spacing in desktop pixels.
+struct DesktopView {
+    int iconSize = 48;
+    int spacingX = 0;
+    int spacingY = 0;
+    UINT dpi = 96;
+    bool operator==(const DesktopView&) const = default;
+};
 
-std::vector<DesktopPosition> desktopGroupPositions(DesktopPosition point, const RectI& work, UINT dpi,
+struct DesktopIconMetrics {
+    int width = 0;
+    int height = 0;
+    int iconPx = 0;
+    int padding = 0;
+    int fontPx = 0;
+    int linePx = 0;
+    LOGFONTW font {};
+    int anchorY() const { return padding + iconPx / 2; }
+};
+
+// Called off the UI thread, in an initialized COM apartment. Reads only.
+std::optional<DesktopView> explorerDesktopView();
+DesktopView savedDesktopView();
+DesktopIconMetrics desktopIconMetrics(const DesktopView& view, UINT dpi);
+std::optional<RectI> desktopIconRect(DesktopPosition point, const RectI& work, const DesktopIconMetrics& metrics,
+    const std::vector<RectI>& occupied);
+std::vector<DesktopPosition> desktopGroupPositions(DesktopPosition point, const RectI& work, const DesktopIconMetrics& metrics,
     std::vector<RectI> occupied, std::size_t count);
 
 // Enumerates all active monitors with PerMonitorV2 DPI and work areas.

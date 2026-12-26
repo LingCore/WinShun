@@ -16,6 +16,7 @@
 #include <atomic>
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -94,6 +95,7 @@ private:
     void uiThreadMain();
     void processSync();
     void rebuildWindows();
+    void requestDesktopView();
     void syncDesktopIcons(const LayoutState& layout, FolderCache& cache);
     void dragItems(BoxWindow& bw, const FilePaths& paths);
     bool sameDragView(const BoxWindow& bw) const;
@@ -172,6 +174,8 @@ private:
     std::wstring m_dragFolder;
     int m_reorderSlot = -1;
     std::set<std::wstring> m_placedIcons;
+    DesktopView m_desktopView;
+    std::future<std::optional<DesktopView>> m_pendingView;
 
     std::unique_ptr<BoxRenderer> m_renderer;
     std::unique_ptr<IconCache> m_iconCache;

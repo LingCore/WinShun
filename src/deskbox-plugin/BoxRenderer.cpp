@@ -1,5 +1,7 @@
 #include "BoxRenderer.h"
 
+#include <uxtheme.h>
+#include <vssym32.h>
 #include <wincodec.h>
 #include <wrl/client.h>
 
@@ -79,6 +81,33 @@ void drawLine(ID2D1RenderTarget* rt, ID2D1SolidColorBrush* brush, float x1, floa
     if (!brush) return;
     brush->SetColor(color);
     rt->DrawLine(D2D1::Point2F(x1, y1), D2D1::Point2F(x2, y2), brush, width);
+}
+
+// The Desktop visual style supplies the actual translucent hot/selection pixels.
+bool drawDesktopHighlight(ID2D1RenderTarget* target, UINT dpi, int width, int height, bool selected)
+{
+    Surface background;
+    if (!background.ensure(width, height))
+        return false;
+    HTHEME theme = ::OpenThemeDataForDpi(nullptr, L"Desktop::ListView", dpi);
+    if (!theme)
+        return false;
+    const RECT rect {0, 0, width, height};
+    const HRESULT hr = ::DrawThemeBackground(theme, background.dc, LVP_LISTITEM,
+        selected ? LISS_SELECTED : LISS_HOT, &rect, nullptr);
+    ::CloseThemeData(theme);
+    if (FAILED(hr))
+        return false;
+    ::GdiFlush();
+    const auto* pixels = static_cast<const std::uint32_t*>(background.bits);
+    if (!(pixels[width * (height / 2) + width / 2] >> 24))
+        return false;
+    const auto props = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+    ComPtr<ID2D1Bitmap> image;
+    if (FAILED(target->CreateBitmap(D2D1::SizeU(width, height), pixels, width * 4, &props, &image)))
+        return false;
+    target->DrawBitmap(image.Get());
+    return true;
 }
 
 std::uint32_t extensionColor(const FileEntry& e, const Look& look) noexcept
@@ -361,11 +390,10 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
         }
         return labelFmt;
     };
-    auto drawGridItem = [&](const D2D1_RECT_F& tileR, const FileEntry& entry, IDWriteTextFormat* labelFmt) {
-        const int iconPx = pxOf(34.f, scale);
+    auto drawIcon = [&](const D2D1_RECT_F& tileR, const FileEntry& entry, int iconPx, int top) {
         const float iconSz = static_cast<float>(iconPx);
         const float ix = std::floor(tileR.left + (tileR.right - tileR.left - iconSz) * 0.5f);
-        const float iy = tileR.top + static_cast<float>(pxOf(6.f, scale));
+        const float iy = tileR.top + static_cast<float>(top);
         const D2D1_RECT_F iconR = D2D1::RectF(ix, iy, ix + iconSz, iy + iconSz);
         std::shared_ptr<const IconBitmap> bmp = state.iconProvider ? state.iconProvider(entry, iconPx) : nullptr;
         if (bmp && bmp->valid()) {
@@ -378,30 +406,54 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
             drawFallbackIcon(m_target, iconR, entry, look, scale);
         }
 
+        return iconR;
+    };
+    auto drawGridItem = [&](const D2D1_RECT_F& tileR, const FileEntry& entry, IDWriteTextFormat* labelFmt) {
+        const auto iconR = drawIcon(tileR, entry, pxOf(34.f, scale), pxOf(6.f, scale));
         const std::wstring label = entry.displayName(state.showExtensions);
         const D2D1_RECT_F labelR = D2D1::RectF(tileR.left + 3.f * scale, iconR.bottom + 4.f * scale, tileR.right - 3.f * scale, tileR.bottom - 3.f * scale);
         if (labelFmt) {
-            if (state.desktopIcon) {
-                auto shadow = labelR;
-                shadow.top += scale;
-                shadow.bottom += scale;
-                if (auto* tb = solidBrush(D2D1::ColorF(0x000000, 0.95f)))
-                    m_target->DrawTextW(label.c_str(), static_cast<UINT32>(label.size()), labelFmt, shadow, tb, D2D1_DRAW_TEXT_OPTIONS_CLIP);
-            }
-            if (auto* tb = solidBrush(toD2D(state.desktopIcon ? 0xffffffffu : look.text)))
+            if (auto* tb = solidBrush(toD2D(look.text)))
                 m_target->DrawTextW(label.c_str(), static_cast<UINT32>(label.size()), labelFmt, labelR, tb, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
     };
 
     if (state.desktopIcon) {
         if (!privacyActive && !state.visibleItems.empty()) {
-            // Alpha zero would pass clicks through the gaps between glyphs to Explorer.
-            m_target->Clear(D2D1::ColorF(0, 1.f / 255.f));
-            if (!state.selection.paths.empty() || state.hoverIndex == 0)
-                fillRound(m_target, m_brush, cardR, look.controlRadius * scale,
-                    toD2D(look.accent, !state.selection.paths.empty() ? 0.34f : 0.20f));
-            hits.push_back({HitKind::Item, bindRect, 0});
-            drawGridItem(cardR, state.visibleItems.front(), gridFont());
+            const auto& entry = state.visibleItems.front();
+            const auto& m = state.desktopMetrics;
+            const auto label = entry.displayName(state.showExtensions && entry.ext != L"lnk");
+            const float pad = static_cast<float>(m.padding);
+            const float captionTop = static_cast<float>(m.iconPx + 2 * m.padding);
+            const float line = static_cast<float>(m.linePx);
+            auto* fmt = textFormat(m.font.lfFaceName, static_cast<DWRITE_FONT_WEIGHT>(m.font.lfWeight),
+                static_cast<float>(m.fontPx), look.lang, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_WORD_WRAPPING_CHARACTER);
+            ComPtr<IDWriteTextLayout> caption;
+            DWRITE_TEXT_METRICS text {};
+            if (fmt && SUCCEEDED(m_write->CreateTextLayout(label.c_str(), static_cast<UINT32>(label.size()), fmt,
+                    std::max(1.f, W - 2 * pad), 2 * line, &caption))) {
+                caption->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+                caption->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, line, static_cast<float>(m.fontPx));
+                caption->GetMetrics(&text);
+            }
+
+            // A short caption occupies one line. Leave the unused grid area transparent to clicks.
+            const int bottom = std::min(surface.height, static_cast<int>(std::ceil(captionTop + std::max(line, text.height) + pad)));
+            const auto hit = D2D1::RectF(0, 0, W, static_cast<float>(bottom));
+            m_target->FillRectangle(hit, solidBrush(D2D1::ColorF(0, 1.f / 255.f)));
+            const bool selected = !state.selection.paths.empty();
+            if ((selected || state.hoverIndex == 0) && !drawDesktopHighlight(m_target, dpi, surface.width, bottom, selected))
+                fillRound(m_target, m_brush, hit, pad, toD2D(look.accent, selected ? 0.30f : 0.16f));
+            hits.push_back({HitKind::Item, RECT {0, 0, surface.width, bottom}, 0});
+            drawIcon(hit, entry, m.iconPx, m.padding);
+            if (caption) {
+                const float offset = std::max(1.f, std::floor(scale));
+                auto* shadow = solidBrush(D2D1::ColorF(0, 0.62f));
+                for (float dx : {-offset, 0.f, offset})
+                    m_target->DrawTextLayout({pad + dx, captionTop + offset}, caption.Get(), shadow, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                m_target->DrawTextLayout({pad, captionTop}, caption.Get(), solidBrush(D2D1::ColorF(0xffffff)),
+                    D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            }
         }
         const HRESULT hr = m_target->EndDraw();
         if (hr == D2DERR_RECREATE_TARGET)

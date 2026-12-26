@@ -4,6 +4,7 @@
 #include <shlobj.h>
 #include <shlwapi.h>
 #include <shobjidl.h>
+#include <commoncontrols.h>
 #include <wrl/client.h>
 
 #include <algorithm>
@@ -678,10 +679,10 @@ IconCache::~IconCache()
         m_worker.join();
 }
 
-std::shared_ptr<const IconBitmap> IconCache::getOrRequest(const std::wstring& path, bool isFolder, int pixelSize)
+std::shared_ptr<const IconBitmap> IconCache::getOrRequest(const std::wstring& path, bool isFolder, int pixelSize, bool desktop)
 {
-    const int clampedSize = bucketIconSize(std::clamp(pixelSize, 16, 96));
-    const std::wstring key = path + L"|" + std::to_wstring(clampedSize);
+    const int clampedSize = desktop ? std::clamp(pixelSize, 16, 256) : bucketIconSize(pixelSize);
+    const std::wstring key = path + (desktop ? L"|desktop|" : L"|") + std::to_wstring(clampedSize);
     std::thread oldFinished;
     {
         const std::lock_guard lock(m_mutex);
@@ -691,7 +692,7 @@ std::shared_ptr<const IconBitmap> IconCache::getOrRequest(const std::wstring& pa
         }
         if (!m_pending.contains(key) && !m_stop) {
             m_pending[key] = true;
-            m_queue.push_back(Request {key, path, isFolder, clampedSize});
+            m_queue.push_back(Request {key, path, isFolder, clampedSize, desktop});
             if (!m_workerRunning) {
                 oldFinished = std::move(m_worker);
                 m_workerRunning = true;
@@ -744,7 +745,7 @@ void IconCache::workerLoop()
                 req = std::move(m_queue.front());
                 m_queue.pop_front();
             }
-            auto bmp = extractIcon(req.path, req.isFolder, req.pixelSize);
+            auto bmp = extractIcon(req.path, req.isFolder, req.pixelSize, req.desktop);
             bool notify = false;
             {
                 const std::lock_guard lock(m_mutex);
@@ -776,8 +777,42 @@ void IconCache::workerLoop()
     }
 }
 
-std::shared_ptr<IconBitmap> IconCache::extractIcon(const std::wstring& path, bool isFolder, int pixelSize)
+// Ask the Shell for the shortcut's own overlay, including any system customizations.
+// IShellItemImageFactory by itself normally supplies just the target's artwork.
+static std::shared_ptr<IconBitmap> desktopShortcut(const std::wstring& path, int pixelSize)
 {
+    SHFILEINFOW info {};
+    if (!::SHGetFileInfoW(path.c_str(), 0, &info, sizeof(info),
+            SHGFI_SYSICONINDEX | SHGFI_ICON | SHGFI_ADDOVERLAYS | SHGFI_OVERLAYINDEX))
+        return {};
+    if (info.hIcon)
+        ::DestroyIcon(info.hIcon);
+    const auto index = static_cast<unsigned>(info.iIcon);
+    const UINT overlay = INDEXTOOVERLAYMASK((index >> 24));
+    for (int size : {SHIL_LARGE, SHIL_EXTRALARGE, SHIL_JUMBO}) {
+        ComPtr<IImageList> list;
+        int width = 0, height = 0;
+        if (FAILED(::SHGetImageList(size, IID_PPV_ARGS(&list))) || FAILED(list->GetIconSize(&width, &height))
+            || width < pixelSize || height < pixelSize)
+            continue;
+        HICON icon = nullptr;
+        if (SUCCEEDED(list->GetIcon(index & 0xffffff, ILD_TRANSPARENT | overlay, &icon)) && icon) {
+            // Preserve the Shell bitmap's native pixels. Direct2D scales it once
+            // with interpolation instead of DrawIconEx's jagged integer stretch.
+            auto bitmap = hiconToBitmap(icon, width);
+            ::DestroyIcon(icon);
+            return bitmap;
+        }
+    }
+    return {};
+}
+
+std::shared_ptr<IconBitmap> IconCache::extractIcon(const std::wstring& path, bool isFolder, int pixelSize, bool desktop)
+{
+    if (desktop && !isFolder && lowerExtOf(path, false) == L"lnk") {
+        if (auto bitmap = desktopShortcut(path, pixelSize))
+            return bitmap;
+    }
     // Prefer IShellItemImageFactory for crisp DPI-scaled icons & thumbnails.
     ComPtr<IShellItemImageFactory> factory;
     if (SUCCEEDED(::SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&factory))) && factory) {

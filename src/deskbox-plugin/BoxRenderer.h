@@ -3,6 +3,7 @@
 // offscreen PNG export in --preview mode), returning exact hit-test geometry.
 #pragma once
 
+#include "DesktopLayer.h"
 #include "Look.h"
 #include "Matcher.h"
 #include "Model.h"
@@ -94,6 +95,7 @@ struct RenderState {
     bool capsuleMode = false; // tucked against screen edge as a slim hover-expand pill
     bool tabDropTarget = false; // another box's tab is being dragged onto this box
     bool desktopIcon = false; // one standalone desktop item, no box chrome
+    DesktopIconMetrics desktopMetrics;
     bool dropRestore = false;
     bool dropActive = false;
     bool dropCopyMode = false;

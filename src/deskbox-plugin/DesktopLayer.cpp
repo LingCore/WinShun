@@ -1,6 +1,9 @@
 #include "DesktopLayer.h"
 
+#include <ole2.h>
+#include <exdisp.h>
 #include <shellscalingapi.h>
+#include <wrl/client.h>
 #include <shlobj.h>
 
 #include <algorithm>
@@ -49,20 +52,81 @@ BOOL CALLBACK enumWorkerWProc(HWND hwnd, LPARAM lParam)
 
 } // namespace
 
-static int desktopIconAnchorY(UINT dpi)
+std::optional<DesktopView> explorerDesktopView()
 {
-    return ::MulDiv(23, dpi, 96);
+    using Microsoft::WRL::ComPtr;
+    ComPtr<IShellWindows> windows;
+    if (FAILED(::CoCreateInstance(CLSID_ShellWindows, nullptr, CLSCTX_LOCAL_SERVER, IID_PPV_ARGS(&windows))))
+        return std::nullopt;
+    VARIANT desktop {};
+    desktop.vt = VT_I4;
+    desktop.lVal = CSIDL_DESKTOP;
+    VARIANT none {};
+    long hwnd = 0;
+    ComPtr<IDispatch> found;
+    ComPtr<IServiceProvider> services;
+    ComPtr<IShellBrowser> browser;
+    ComPtr<IShellView> shell;
+    ComPtr<IFolderView2> view;
+    if (windows->FindWindowSW(&desktop, &none, SWC_DESKTOP, &hwnd, SWFO_NEEDDISPATCH, &found) != S_OK || !found
+        || FAILED(found.As(&services)) || FAILED(services->QueryService(SID_STopLevelBrowser, IID_PPV_ARGS(&browser)))
+        || FAILED(browser->QueryActiveShellView(&shell)) || !shell || FAILED(shell.As(&view)))
+        return std::nullopt;
+
+    DesktopView result;
+    FOLDERVIEWMODE mode {};
+    if (view->GetViewModeAndIconSize(&mode, &result.iconSize) != S_OK || result.iconSize <= 0)
+        return std::nullopt;
+    HWND window = nullptr;
+    POINT spacing {};
+    if (shell->GetWindow(&window) == S_OK && window && view->GetSpacing(&spacing) == S_OK) {
+        result.dpi = dpiForWindow(window);
+        result.spacingX = spacing.x;
+        result.spacingY = spacing.y;
+    }
+    return result;
 }
 
-std::optional<RectI> desktopIconRect(DesktopPosition point, const RectI& work, UINT dpi, const std::vector<RectI>& occupied)
+DesktopView savedDesktopView()
 {
-    const int w = ::MulDiv(kDesktopIconWidth, dpi, 96);
-    const int h = ::MulDiv(kDesktopIconHeight, dpi, 96);
+    DesktopView result;
+    DWORD size = 0, bytes = sizeof(size);
+    if (::RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\Shell\\Bags\\1\\Desktop",
+            L"IconSize", RRF_RT_REG_DWORD, nullptr, &size, &bytes) == ERROR_SUCCESS && size >= 16 && size <= 256)
+        result.iconSize = static_cast<int>(size);
+    return result;
+}
+
+DesktopIconMetrics desktopIconMetrics(const DesktopView& view, UINT dpi)
+{
+    DesktopIconMetrics m;
+    m.iconPx = ::MulDiv(std::clamp(view.iconSize, 16, 256), dpi, 96);
+    m.padding = ::MulDiv(2, dpi, 96);
+    if (!::SystemParametersInfoForDpi(SPI_GETICONTITLELOGFONT, sizeof(m.font), &m.font, 0, dpi)) {
+        m.font.lfHeight = -::MulDiv(12, dpi, 96);
+        m.font.lfWeight = FW_NORMAL;
+        ::wcscpy_s(m.font.lfFaceName, L"Segoe UI");
+    }
+    m.fontPx = std::max(1, static_cast<int>(std::abs(m.font.lfHeight)));
+    m.linePx = ::MulDiv(m.fontPx, 13, 10);
+    const auto spacing = [&](int value, int fallback) {
+        return value > 0 && value <= 4096 && view.dpi ? ::MulDiv(value, dpi, view.dpi) : ::GetSystemMetricsForDpi(fallback, dpi);
+    };
+    m.width = std::max(m.iconPx + 2 * m.padding, spacing(view.spacingX, SM_CXICONSPACING));
+    m.height = std::max(m.iconPx + 2 * m.linePx + 4 * m.padding, spacing(view.spacingY, SM_CYICONSPACING));
+    return m;
+}
+
+std::optional<RectI> desktopIconRect(DesktopPosition point, const RectI& work, const DesktopIconMetrics& metrics,
+    const std::vector<RectI>& occupied)
+{
+    const int w = metrics.width;
+    const int h = metrics.height;
     if (w <= 0 || h <= 0 || work.width() < w || work.height() < h)
         return std::nullopt;
     // Align the icon (above its caption) with the pointer. Only search for another slot on collision.
     const int x = std::clamp(point.x, work.left + w / 2, work.right - w + w / 2) - w / 2;
-    const int anchor = desktopIconAnchorY(dpi);
+    const int anchor = metrics.anchorY();
     const int y = std::clamp(point.y, work.top + anchor, work.bottom - h + anchor) - anchor;
     auto free = [&](const RectI& r) {
         return std::ranges::none_of(occupied, [&](const RectI& o) {
@@ -89,15 +153,15 @@ std::optional<RectI> desktopIconRect(DesktopPosition point, const RectI& work, U
     return closest;
 }
 
-std::vector<DesktopPosition> desktopGroupPositions(DesktopPosition point, const RectI& work, UINT dpi,
+std::vector<DesktopPosition> desktopGroupPositions(DesktopPosition point, const RectI& work, const DesktopIconMetrics& metrics,
     std::vector<RectI> occupied, std::size_t count)
 {
     std::vector<DesktopPosition> result;
     while (result.size() < count) {
-        const auto rect = desktopIconRect(point, work, dpi, occupied);
+        const auto rect = desktopIconRect(point, work, metrics, occupied);
         if (!rect)
             break; // Keep any overflow in the source box.
-        result.push_back({rect->left + rect->width() / 2, rect->top + desktopIconAnchorY(dpi)});
+        result.push_back({rect->left + rect->width() / 2, rect->top + metrics.anchorY()});
         occupied.push_back(*rect);
     }
     return result;
