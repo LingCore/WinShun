@@ -3,6 +3,7 @@
 #include <shlobj.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -467,6 +468,57 @@ RectI clampBoxRect(RectI rect, const RectI& workArea, bool collapsed)
     int x = std::clamp(rect.left, workArea.left, std::max(workArea.left, workArea.right - w));
     int y = std::clamp(rect.top, workArea.top, std::max(workArea.top, workArea.bottom - h));
     return RectI {x, y, x + w, y + h};
+}
+
+std::vector<RectI> fitBoxRects(const std::vector<Box>& boxes, const std::vector<RectI>& workAreas)
+{
+    std::vector<RectI> original, fitted;
+    if (boxes.size() != workAreas.size())
+        return {};
+    std::map<std::array<int, 4>, std::vector<std::size_t>> groups;
+    for (std::size_t i = 0; i < boxes.size(); ++i) {
+        const auto& b = boxes[i];
+        const auto& work = workAreas[i];
+        original.push_back({b.x, b.y, b.x + b.width, b.y + (b.collapsed ? kCollapsedHeight : b.height)});
+        fitted.push_back(clampBoxRect(original.back(), work, b.collapsed));
+        if (!b.edgeDock)
+            groups[{work.left, work.top, work.right, work.bottom}].push_back(i);
+    }
+
+    // Clamping each window separately can stack whole rows on top of one
+    // another. Fit the group only along an axis that lost its separation.
+    for (const auto& [bounds, indices] : groups) {
+        const auto fitAxis = [&](int RectI::*start, int RectI::*end, int lo, int hi) {
+            bool collided = false;
+            int first = original[indices.front()].*start;
+            int last = original[indices.front()].*end;
+            for (const auto i : indices) {
+                first = std::min(first, original[i].*start);
+                last = std::max(last, original[i].*end);
+                for (const auto j : indices) {
+                    if (original[i].*end <= original[j].*start && fitted[i].*end > fitted[j].*start)
+                        collided = true;
+                }
+            }
+            if (!collided || last <= first || hi <= lo)
+                return;
+            const double span = static_cast<double>(last) - first;
+            const double ratio = std::min(1.0, (hi - lo) / span);
+            const int origin = std::clamp(first, lo, std::max(lo, hi - static_cast<int>(std::lround(span * ratio))));
+            const auto project = [&](int x) {
+                return origin + static_cast<int>(std::lround((static_cast<double>(x) - first) * ratio));
+            };
+            for (const auto i : indices) {
+                auto& r = fitted[i];
+                r.*start = project(original[i].*start);
+                r.*end = project(original[i].*end);
+                r = clampBoxRect(r, workAreas[i], boxes[i].collapsed);
+            }
+        };
+        fitAxis(&RectI::left, &RectI::right, bounds[0], bounds[2]);
+        fitAxis(&RectI::top, &RectI::bottom, bounds[1], bounds[3]);
+    }
+    return fitted;
 }
 
 RectI snapBoxRect(RectI rect, const RectI& workArea, const std::vector<RectI>& siblings, bool snapGrid, int grid, int edgeDist, bool* didSnap)

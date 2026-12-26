@@ -71,7 +71,7 @@ std::string readLineBlocking(QProcess& proc, int timeoutMs = 5000)
     return proc.readLine().trimmed().toStdString();
 }
 
-QJsonObject rpcCall(QProcess& proc, int id, const QString& method, const QJsonObject& params)
+QJsonObject rpcCall(QProcess& proc, int id, const QString& method, const QJsonObject& params, QJsonObject* uiUpdate = nullptr)
 {
     const QJsonObject req {{u"jsonrpc"_s, u"2.0"_s}, {u"id"_s, id}, {u"method"_s, method}, {u"params"_s, params}};
     const QByteArray wire = QJsonDocument(req).toJson(QJsonDocument::Compact) + '\n';
@@ -95,6 +95,8 @@ QJsonObject rpcCall(QProcess& proc, int id, const QString& method, const QJsonOb
         // If plugin called winshun/tool (e.g. register_hotkeys / recent_files), answer it cleanly.
         if (obj.value(u"method"_s).toString() == u"winshun/tool"_s && obj.contains(u"id"_s)) {
             const QString toolName = obj.value(u"params"_s).toObject().value(u"name"_s).toString();
+            if (uiUpdate && toolName == u"ui_update"_s)
+                *uiUpdate = obj.value(u"params"_s).toObject().value(u"arguments"_s).toObject();
             QJsonObject result;
             if (toolName == u"register_hotkeys"_s)
                 result = QJsonObject {{u"errors"_s, QJsonObject {}}};
@@ -338,6 +340,39 @@ private slots:
                 QCOMPARE(r->top + m.anchorY(), 347);
             }
         }
+    }
+
+    void workspaceShrinkKeepsSeparateBoxesAccessible()
+    {
+        // A 1024x768 guest at 100% switched to 1600x900 at 150%.
+        const RectI original {0, 0, 1024, 728};
+        const auto layout = defaultLayout(original, true);
+        const auto boxes = layout.boxes;
+        for (const auto work : {RectI {0, 0, 1067, 560}, RectI {0, 0, 800, 560}, original}) {
+            const auto rects = fitBoxRects(boxes, std::vector<RectI>(boxes.size(), work));
+            QCOMPARE(rects.size(), 4u);
+            for (size_t i = 0; i < rects.size(); ++i) {
+                const auto& r = rects[i];
+                QVERIFY(r.left >= 0 && r.top >= 0 && r.right <= work.right && r.bottom <= work.bottom);
+                QVERIFY(r.width() >= kMinBoxWidth && r.height() >= kMinBoxHeight);
+                for (size_t j = 0; j < i; ++j) {
+                    const auto& other = rects[j];
+                    QVERIFY(r.right <= other.left || r.left >= other.right || r.top >= other.bottom || r.bottom <= other.top);
+                }
+                if (work == original)
+                    QCOMPARE(r, (RectI {boxes[i].x, boxes[i].y, boxes[i].x + boxes[i].width, boxes[i].y + boxes[i].height}));
+            }
+        }
+        auto custom = boxes;
+        custom[0].collapsed = true;
+        custom[1].x = -500;
+        const RectI secondary {-1280, 0, 0, 680};
+        const RectI smaller {0, 0, 900, 540};
+        const auto fitted = fitBoxRects(custom, {smaller, secondary, smaller, smaller});
+        QCOMPARE(fitted[0].height(), kCollapsedHeight);
+        QCOMPARE(fitted[1].left, -500);
+        QCOMPARE(fitted[1].width(), custom[1].width);
+        QCOMPARE(layout.boxes, boxes);
     }
 
     void geometrySnapAndClamp()
@@ -1331,6 +1366,75 @@ private slots:
         QVERIFY(stopResp.contains(u"result"_s));
         QVERIFY2(proc.waitForFinished(5000), "WinShunDeskBox did not exit after shutdown");
         QCOMPARE(proc.exitCode(), 0);
+    }
+
+    void existingLayoutDoesNotRepeatWelcome()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto dir = std::filesystem::path(temp.path().toStdWString());
+        LayoutState saved = categorizedDesktopLayout({0, 0, 1280, 720}, true);
+        saved.hidden = true;
+        saved.onboardingShown = false; // Older versions wrote the pre-welcome snapshot back on drag.
+        QVERIFY(saveLayoutFile(dir / L"layout.json", saved));
+        QProcess proc;
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.insert(u"WINSHUN_DESKBOX_NO_DESKTOP_TOGGLE"_s, u"1"_s);
+        proc.setProcessEnvironment(env);
+        proc.start(QString::fromUtf8(WINSHUN_DESKBOX_EXE), {});
+        QVERIFY(proc.waitForStarted());
+        QVERIFY(rpcCall(proc, 1, u"initialize"_s, {
+            {u"dataDir"_s, temp.path()}, {u"pluginDir"_s, temp.path()},
+        }).contains(u"result"_s));
+        QVERIFY(rpcCall(proc, 2, u"action"_s, {
+            {u"command"_s, u"desk"_s}, {u"action"_s, u"default"_s},
+            {u"item"_s, QJsonObject {{u"id"_s, u"privacy"_s}}},
+        }).contains(u"result"_s));
+        QVERIFY(rpcCall(proc, 3, u"shutdown"_s, {}).contains(u"result"_s));
+        QVERIFY(proc.waitForFinished(5000));
+        const auto updated = loadLayoutFile(dir / L"layout.json");
+        QVERIFY(updated && updated->privacyMode);
+        QVERIFY(updated->onboardingShown);
+    }
+
+    void undoConflictShowsWarningAndCanRetry()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto dir = std::filesystem::path(temp.path().toStdWString());
+        const auto desk = dir / L"test-desktop";
+        const auto original = desk / L"sample.txt";
+        auto layout = defaultLayout({0, 0, 1280, 720}, false);
+        layout.hidden = true;
+        QVERIFY(saveLayoutFile(dir / L"layout.json", layout));
+        QVERIFY(writeBytes(original, "sample"));
+        QCOMPARE(executeOrganizePlan(planNativeDesktop(layout, desk), dir).moved, 1);
+        QVERIFY(writeBytes(original, "new occupant"));
+
+        QProcess proc;
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.insert(u"WINSHUN_DESKBOX_NO_DESKTOP_TOGGLE"_s, u"1"_s);
+        proc.setProcessEnvironment(env);
+        proc.start(QString::fromUtf8(WINSHUN_DESKBOX_EXE), {});
+        QVERIFY(proc.waitForStarted());
+        QVERIFY(rpcCall(proc, 1, u"initialize"_s, {
+            {u"dataDir"_s, temp.path()}, {u"pluginDir"_s, temp.path()},
+            {u"capabilities"_s, QJsonObject {{u"hostUi"_s, true}}},
+        }).contains(u"result"_s));
+        auto undoTone = [&](int id) {
+            proc.write(R"({"jsonrpc":"2.0","method":"ui/event","params":{"windowId":"main","type":"click","id":"undo_organize"}})" "\n");
+            QJsonObject update;
+            rpcCall(proc, id, u"trayMenu"_s, {}, &update);
+            return update.value(u"body"_s).toArray().at(0).toObject().value(u"tone"_s).toString();
+        };
+        QCOMPARE(undoTone(2), u"warn"_s);
+        QVERIFY(!loadUndoHistory(dir).empty());
+        std::filesystem::rename(original, desk / L"keep.txt");
+        QCOMPARE(undoTone(3), u"ok"_s);
+        QVERIFY(loadUndoHistory(dir).empty());
+        QVERIFY(std::filesystem::exists(original));
+        QVERIFY(rpcCall(proc, 4, u"shutdown"_s, {}).contains(u"result"_s));
+        QVERIFY(proc.waitForFinished(5000));
     }
 
     void inlineRenameWhileHostWindowIsPending()

@@ -724,7 +724,8 @@ LRESULT CALLBACK BoxHost::hostWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     if (msg == WM_SETTINGCHANGE || msg == WM_THEMECHANGED || msg == WM_DISPLAYCHANGE) {
         self->requestDesktopView();
-        if (!self->m_placedIcons.empty() && msg != WM_DISPLAYCHANGE)
+        if (msg != WM_DISPLAYCHANGE && (!self->m_placedIcons.empty()
+                || (msg == WM_SETTINGCHANGE && wp == SPI_SETWORKAREA)))
             ::SetTimer(hwnd, kTimerHostDeferredLayout, 100, nullptr);
     }
     if (msg == WM_DISPLAYCHANGE) {
@@ -1398,15 +1399,21 @@ void BoxHost::rebuildWindows()
     const auto monitors = enumerateMonitors();
     FolderCache folderCache;
 
-    for (const Box& b : layout.boxes) {
-        UINT boxDpi = 96;
-        const RectI boxWork = workAreaLogicalForBox(monitors, b.x, b.y, b.width, b.height, &boxDpi);
-        const double scale = static_cast<double>(boxDpi) / 96.0;
-        const RectI clamped = clampBoxRect(RectI {b.x, b.y, b.x + b.width, b.y + b.height}, boxWork, b.collapsed);
+    std::vector<RectI> workAreas;
+    std::vector<UINT> dpis(layout.boxes.size(), 96);
+    for (std::size_t i = 0; i < layout.boxes.size(); ++i) {
+        const auto& b = layout.boxes[i];
+        workAreas.push_back(workAreaLogicalForBox(monitors, b.x, b.y, b.width, b.height, &dpis[i]));
+    }
+    const auto bounds = fitBoxRects(layout.boxes, workAreas);
+    for (std::size_t i = 0; i < layout.boxes.size(); ++i) {
+        const auto& b = layout.boxes[i];
+        const double scale = static_cast<double>(dpis[i]) / 96.0;
+        const auto& clamped = bounds[i];
         const int pxX = static_cast<int>(std::lround(clamped.left * scale));
         const int pxY = static_cast<int>(std::lround(clamped.top * scale));
-        const int pxW = static_cast<int>(std::lround(clamped.width() * scale));
-        const int pxH = static_cast<int>(std::lround(clamped.height() * scale));
+        const int pxW = static_cast<int>(std::lround(clamped.right * scale)) - pxX;
+        const int pxH = static_cast<int>(std::lround(clamped.bottom * scale)) - pxY;
 
         auto it = m_windows.find(b.id);
         const bool isNew = (it == m_windows.end());
@@ -1946,6 +1953,10 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                 suggested->right - suggested->left, suggested->bottom - suggested->top, SWP_NOZORDER | SWP_NOACTIVATE);
         }
         paintBox(bw);
+        // Windows supplies a suggested rectangle per window, before all
+        // monitors report the new work area. Reconcile the group once settled.
+        if (bw.dragMode == DragMode::None)
+            ::SetTimer(m_hostHwnd, kTimerHostDeferredLayout, 100, nullptr);
         return 0;
     }
     case WM_SETCURSOR: {

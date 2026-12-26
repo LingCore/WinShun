@@ -162,6 +162,8 @@ std::vector<OrganizeRule> defaultOrganizeRules(bool chinese);
 bool matchesCategoryFilter(const std::string& filterMode, bool isFolder, const std::wstring& lowerExt);
 
 // Geometry helpers: clamp inside monitor work area and snap to grid + neighbors.
+// Temporary per-monitor fit. Never write the projected bounds into the saved layout.
+std::vector<RectI> fitBoxRects(const std::vector<Box>& boxes, const std::vector<RectI>& workAreas);
 RectI clampBoxRect(RectI rect, const RectI& workArea, bool collapsed);
 RectI snapBoxRect(RectI rect, const RectI& workArea, const std::vector<RectI>& siblings, bool snapGrid,
     int grid = kSnapGrid, int edgeDist = kSnapEdge, bool* didSnap = nullptr);

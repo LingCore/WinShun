@@ -606,6 +606,9 @@ protected:
             const std::lock_guard lock(m_mutex);
             dblClickHideNow = m_hostSettings.doubleClickHide && !m_layout.nativeDesktop;
             needOnboarding = !m_layout.onboardingShown;
+            // BoxHost later writes a complete snapshot (drag, toggle, sort).
+            // Give it the same first-run state that we persist.
+            m_layout.onboardingShown = true;
         }
         const deskbox::ConflictReport conflicts = deskbox::detectDesktopConflicts(dblClickHideNow, chinese());
         const bool headlessTest = (winshun::env("WINSHUN_DESKBOX_NO_DESKTOP_TOGGLE") == "1");
@@ -635,10 +638,6 @@ protected:
 
         if (!headlessTest) {
             if (needOnboarding) {
-                {
-                    const std::lock_guard lock(m_mutex);
-                    m_layout.onboardingShown = true;
-                }
                 saveState();
                 openWelcomeWindow(&conflicts);
             } else if (!conflicts.thirdPartyApps.empty()) {
@@ -1308,8 +1307,7 @@ protected:
             }
             refreshManagerUi();
         } else if (id == "undo_organize") {
-            const std::string msg = runUndoFromCommand();
-            setNotice("ok", msg);
+            runUndoFromCommand(true);
         } else if (id == "create_backup") {
             deskbox::LayoutState copy;
             {
@@ -1330,7 +1328,6 @@ protected:
                 next.hideDesktopIcons = m_layout.hideDesktopIcons;
                 next.rules = m_layout.rules;
             }
-            next.onboardingShown = true;
             replaceLayout(std::move(next), zh("已恢复默认布局，原布局已备份。", "Default layout restored. Previous layout backed up."));
         }
     }
@@ -1436,6 +1433,7 @@ private:
             return;
         std::string err;
         bool before = false;
+        next.onboardingShown = true;
         const bool after = next.hideDesktopIcons;
         {
             const std::lock_guard diskLock(m_layoutWrite);
@@ -1483,6 +1481,9 @@ private:
             const std::lock_guard lock(m_mutex);
             if (loaded) {
                 m_layout = std::move(*loaded);
+                // Earlier builds could write the first-run flag back to false.
+                // An existing layout is not a new installation.
+                m_layout.onboardingShown = true;
                 if (m_layout.rules.empty())
                     m_layout.rules = deskbox::defaultOrganizeRules(chinese());
             } else {
@@ -1743,6 +1744,7 @@ private:
             const auto keepRules = m_layout.rules;
             m_layout = deskbox::categorizedDesktopLayout(deskbox::primaryWorkAreaLogical(), chinese());
             m_layout.hideDesktopIcons = iconsHiddenNow;
+            m_layout.onboardingShown = true;
             if (!keepRules.empty())
                 m_layout.rules = keepRules;
             selectFirstNonEmptyTabs(m_layout);
@@ -1840,16 +1842,24 @@ private:
         }
     }
 
-    std::string runUndoFromCommand()
+    std::string runUndoFromCommand(bool updateManager = false)
     {
         const deskbox::UndoResult res = deskbox::undoLastOrganize(dataPath());
-        if (m_host) m_host->refreshAllFolders();
-        if (res.batchId.empty())
-            return zh("没有可撤销的整理记录", "No organize history to undo");
-        if (res.failed == 0)
-            return zh("已撤销上次整理，还原了 ", "Undid last organize: restored ") + std::to_string(res.restored) + zh(" 个文件", " files");
-        return zh("已还原 ", "Restored ") + std::to_string(res.restored) + zh(" 个文件，", " files, ")
-            + std::to_string(res.failed) + zh(" 个未恢复。请检查同名文件、权限和文件占用后重试。", " not restored. Check name conflicts, permissions and file locks, then retry.");
+        if (m_host)
+            m_host->refreshAllFolders();
+        const int pending = res.failed + res.skipped;
+        std::string message;
+        if (res.batchId.empty()) {
+            message = zh("没有可撤销的整理记录", "No organize history to undo");
+        } else if (pending == 0) {
+            message = zh("已撤销上次整理，还原了 ", "Undid last organize: restored ") + std::to_string(res.restored) + zh(" 个文件", " files");
+        } else {
+            message = zh("已还原 ", "Restored ") + std::to_string(res.restored) + zh(" 个文件，", " files, ")
+                + std::to_string(pending) + zh(" 个未恢复。请检查同名文件、权限或文件占用。", " not restored. Check conflicts, permissions and file locks.");
+        }
+        if (updateManager)
+            setNotice(!res.batchId.empty() && pending == 0 ? "ok" : "warn", message);
+        return message;
     }
 
     void openNoteWindow(const std::string& boxId, const std::string& tabId)
