@@ -9,8 +9,10 @@
 #include <dwrite_3.h>
 #include <wrl/client.h>
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
+#include <string>
 #include <vector>
 
 namespace deskbox {
@@ -120,5 +122,15 @@ private:
 
 // Shared process-wide UI font collection (DirectWrite font collections are thread-safe).
 UiFontCollection& sharedUiFonts(IDWriteFactory* writeFactory);
+
+// Renders a Phosphor icon into a multi-DPI (16/24/32 px PNG-in-ICO) Windows `.ico` file.
+bool exportPhosphorIco(PhIcon icon, D2D1_COLOR_F color, const std::filesystem::path& outPath,
+    const std::filesystem::path& fallbackFontFile = {});
+
+// Ensures the 5 theme-matched Phosphor `.ico` files for the Windows desktop right-click
+// submenu exist under `dir` (0.0 ms no-op when already cached on disk).
+// Returns the 5 absolute `.ico` paths matching DesktopLayer's 001..005 verbs.
+std::array<std::wstring, 5> ensureDesktopMenuIcons(const std::filesystem::path& dir, bool darkMenu,
+    const std::filesystem::path& fallbackFontFile = {});
 
 } // namespace deskbox

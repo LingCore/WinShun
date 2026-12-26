@@ -269,8 +269,20 @@ bool regWriteSz(const std::wstring& keyPath, const wchar_t* valueName, const std
 
 } // namespace
 
+bool windowsExplorerMenuIsDark(bool fallbackDark)
+{
+    DWORD val = fallbackDark ? 0u : 1u;
+    DWORD size = sizeof(val);
+    const LONG rc = ::RegGetValueW(HKEY_CURRENT_USER,
+        L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+        L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &val, &size);
+    if (rc != ERROR_SUCCESS)
+        return fallbackDark;
+    return val == 0u;
+}
+
 bool applyDesktopContextMenu(bool enabled, const std::wstring& exePath, const std::wstring& iconSpec,
-    bool chinese, const wchar_t* baseKeyPath)
+    bool chinese, const std::array<std::wstring, 5>& subIcons, const wchar_t* baseKeyPath)
 {
     if (!baseKeyPath || !baseKeyPath[0])
         return false;
@@ -296,16 +308,19 @@ bool applyDesktopContextMenu(bool enabled, const std::wstring& exePath, const st
         const wchar_t* enTitle;
         const wchar_t* cmdArg;
     };
-    constexpr SubVerb kVerbs[] = {
+    constexpr SubVerb kVerbs[5] = {
         {L"001", L"\u4e00\u952e\u6309\u7c7b\u578b\u5206\u76d2\u6574\u7406\u684c\u9762", L"Auto-Categorize Desktop", L"auto-categorize"},
         {L"002", L"\u9690\u85cf / \u663e\u793a\u5168\u90e8\u684c\u9762\u76d2\u5b50", L"Hide / Show All Boxes", L"toggle"},
         {L"003", L"\u901f\u89c8\u684c\u9762\u76d2\u5b50\uff08\u7f6e\u9876\u6d6e\u51fa\uff09", L"Peek Boxes on Top", L"peek"},
         {L"004", L"\u5207\u6362\u9690\u79c1\u906e\u853d\u6a21\u5f0f", L"Toggle Privacy Shield", L"privacy"},
         {L"005", L"\u7ba1\u7406\u684c\u9762\u76d2\u5b50\u4e0e\u89c4\u5219\u2026", L"Manage Desktop Boxes\u2026", L"manage"},
     };
-    for (const SubVerb& v : kVerbs) {
+    for (std::size_t i = 0; i < 5; ++i) {
+        const SubVerb& v = kVerbs[i];
         const std::wstring verbKey = root + L"\\shell\\" + v.key;
         ok &= regWriteSz(verbKey, L"MUIVerb", chinese ? v.zhTitle : v.enTitle);
+        if (!subIcons[i].empty())
+            ok &= regWriteSz(verbKey, L"Icon", subIcons[i]);
         ok &= regWriteSz(verbKey + L"\\command", nullptr, L"\"" + exePath + L"\" --cmd " + v.cmdArg);
     }
     return ok;

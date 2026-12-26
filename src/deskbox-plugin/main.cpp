@@ -404,6 +404,11 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
                   L"Calip-0.1.8-windows-x64-portable.exe", L"18.4 MB \u00b7 \u4eca\u5929 11:05")
             && deskbox::BoxRenderer::saveSurfacePng(ts, outDir / L"tooltip-brand-dark-150.png");
     }
+    for (const bool dark : {true, false}) {
+        const auto icons = deskbox::ensureDesktopMenuIcons(outDir / L"menu-icons", dark);
+        for (const auto& p : icons)
+            ok &= !p.empty();
+    }
 
     return ok ? 0 : 1;
 }
@@ -624,14 +629,18 @@ protected:
 
     void appearanceChanged() override
     {
+        bool ctxMenu = true;
         if (m_host) {
             deskbox::Look l;
             {
                 const std::lock_guard lock(m_mutex);
                 l = currentLookLocked();
+                ctxMenu = m_hostSettings.desktopContextMenu;
             }
             m_host->applyLook(l);
         }
+        if (winshun::env("WINSHUN_DESKBOX_NO_DESKTOP_TOGGLE") != "1")
+            syncDesktopContextMenu(ctxMenu);
     }
 
     void hotkey(const std::string& key) override
@@ -1275,7 +1284,12 @@ private:
             if (std::filesystem::is_regular_file(winshunExe, ec))
                 iconSpec = winshunExe.wstring() + L",0";
         }
-        deskbox::applyDesktopContextMenu(enabled, exePath, iconSpec, chinese());
+        std::array<std::wstring, 5> subIcons {};
+        if (enabled) {
+            const bool darkMenu = deskbox::windowsExplorerMenuIsDark(theme() == "dark");
+            subIcons = deskbox::ensureDesktopMenuIcons(dataPath() / L"menu-icons", darkMenu);
+        }
+        deskbox::applyDesktopContextMenu(enabled, exePath, iconSpec, chinese(), subIcons);
     }
     std::string zh(const std::string& cn, const std::string& en) const { return chinese() ? cn : en; }
 

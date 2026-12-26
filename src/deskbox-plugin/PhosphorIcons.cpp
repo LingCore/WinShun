@@ -2,6 +2,9 @@
 
 #include "winshun.h"
 
+#include <objbase.h>
+#include <wincodec.h>
+
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
@@ -254,6 +257,257 @@ UiFontCollection& sharedUiFonts(IDWriteFactory* writeFactory)
 #endif
     }
     return s_fonts;
+}
+
+namespace {
+
+#pragma pack(push, 1)
+struct IcoDirHeader {
+    std::uint16_t reserved = 0;
+    std::uint16_t type = 1; // 1 = ICO
+    std::uint16_t count = 0;
+};
+
+struct IcoDirEntry {
+    std::uint8_t width = 0;
+    std::uint8_t height = 0;
+    std::uint8_t colorCount = 0;
+    std::uint8_t reserved = 0;
+    std::uint16_t planes = 1;
+    std::uint16_t bitCount = 32;
+    std::uint32_t bytesInRes = 0;
+    std::uint32_t imageOffset = 0;
+};
+#pragma pack(pop)
+
+struct ScopedComInit {
+    bool shouldUninit = false;
+    ScopedComInit()
+    {
+        const HRESULT hr = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        shouldUninit = (hr == S_OK || hr == S_FALSE);
+    }
+    ~ScopedComInit()
+    {
+        if (shouldUninit)
+            ::CoUninitialize();
+    }
+};
+
+bool renderGlyphPng(ID2D1Factory* d2d, IWICImagingFactory* wic, const PhosphorFont& font,
+    PhIcon icon, D2D1_COLOR_F color, UINT sizePx, std::vector<std::uint8_t>& pngOut)
+{
+    Microsoft::WRL::ComPtr<IWICBitmap> wicBmp;
+    if (FAILED(wic->CreateBitmap(sizePx, sizePx, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &wicBmp)) || !wicBmp)
+        return false;
+
+    D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
+        D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
+        96.f, 96.f);
+    Microsoft::WRL::ComPtr<ID2D1RenderTarget> rt;
+    if (FAILED(d2d->CreateWicBitmapRenderTarget(wicBmp.Get(), props, &rt)) || !rt)
+        return false;
+
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;
+    if (FAILED(rt->CreateSolidColorBrush(color, &brush)) || !brush)
+        return false;
+
+    rt->BeginDraw();
+    rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+    rt->Clear(D2D1::ColorF(0.f, 0.f, 0.f, 0.f));
+    const float center = static_cast<float>(sizePx) * 0.5f;
+    const float emSize = static_cast<float>(sizePx) * 0.875f; // 14 / 21 / 28 px inside 16 / 24 / 32 px
+    const bool drawn = font.draw(rt.Get(), brush.Get(), icon, center, center, emSize, color);
+    if (FAILED(rt->EndDraw()) || !drawn)
+        return false;
+
+    // Un-premultiply PBGRA -> straight BGRA so anti-aliased glyph edges never show dark halos.
+    Microsoft::WRL::ComPtr<IWICFormatConverter> converter;
+    if (FAILED(wic->CreateFormatConverter(&converter)) || !converter)
+        return false;
+    if (FAILED(converter->Initialize(wicBmp.Get(), GUID_WICPixelFormat32bppBGRA,
+            WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom)))
+        return false;
+
+    Microsoft::WRL::ComPtr<IStream> memStream;
+    if (FAILED(::CreateStreamOnHGlobal(nullptr, TRUE, &memStream)) || !memStream)
+        return false;
+
+    Microsoft::WRL::ComPtr<IWICBitmapEncoder> encoder;
+    if (FAILED(wic->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder)) || !encoder)
+        return false;
+    if (FAILED(encoder->Initialize(memStream.Get(), WICBitmapEncoderNoCache)))
+        return false;
+
+    Microsoft::WRL::ComPtr<IWICBitmapFrameEncode> frame;
+    if (FAILED(encoder->CreateNewFrame(&frame, nullptr)) || !frame)
+        return false;
+    if (FAILED(frame->Initialize(nullptr)))
+        return false;
+    if (FAILED(frame->SetSize(sizePx, sizePx)))
+        return false;
+    WICPixelFormatGUID fmt = GUID_WICPixelFormat32bppBGRA;
+    if (FAILED(frame->SetPixelFormat(&fmt)))
+        return false;
+    if (FAILED(frame->WriteSource(converter.Get(), nullptr)))
+        return false;
+    if (FAILED(frame->Commit()) || FAILED(encoder->Commit()))
+        return false;
+
+    HGLOBAL hMem = nullptr;
+    if (FAILED(::GetHGlobalFromStream(memStream.Get(), &hMem)) || !hMem)
+        return false;
+    const SIZE_T byteCount = ::GlobalSize(hMem);
+    if (byteCount == 0)
+        return false;
+    const void* locked = ::GlobalLock(hMem);
+    if (!locked)
+        return false;
+    pngOut.assign(static_cast<const std::uint8_t*>(locked), static_cast<const std::uint8_t*>(locked) + byteCount);
+    ::GlobalUnlock(hMem);
+    return true;
+}
+
+bool writeMultiSizeIco(ID2D1Factory* d2d, IWICImagingFactory* wic, const PhosphorFont& font,
+    PhIcon icon, D2D1_COLOR_F color, const std::filesystem::path& outPath)
+{
+    constexpr UINT kSizes[] = {16, 24, 32};
+    std::array<std::vector<std::uint8_t>, std::size(kSizes)> pngs;
+    for (std::size_t i = 0; i < std::size(kSizes); ++i) {
+        if (!renderGlyphPng(d2d, wic, font, icon, color, kSizes[i], pngs[i]))
+            return false;
+    }
+
+    std::error_code ec;
+    std::filesystem::create_directories(outPath.parent_path(), ec);
+    const std::filesystem::path tmpPath = outPath.wstring() + L".tmp";
+    std::ofstream out(tmpPath, std::ios::binary | std::ios::trunc);
+    if (!out)
+        return false;
+
+    IcoDirHeader hdr {};
+    hdr.count = static_cast<std::uint16_t>(std::size(kSizes));
+    out.write(reinterpret_cast<const char*>(&hdr), sizeof(hdr));
+
+    std::uint32_t offset = static_cast<std::uint32_t>(sizeof(IcoDirHeader) + sizeof(IcoDirEntry) * std::size(kSizes));
+    for (std::size_t i = 0; i < std::size(kSizes); ++i) {
+        IcoDirEntry entry {};
+        entry.width = static_cast<std::uint8_t>(kSizes[i] >= 256 ? 0 : kSizes[i]);
+        entry.height = static_cast<std::uint8_t>(kSizes[i] >= 256 ? 0 : kSizes[i]);
+        entry.bytesInRes = static_cast<std::uint32_t>(pngs[i].size());
+        entry.imageOffset = offset;
+        offset += entry.bytesInRes;
+        out.write(reinterpret_cast<const char*>(&entry), sizeof(entry));
+    }
+    for (const auto& png : pngs)
+        out.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
+    out.close();
+    if (!out)
+        return false;
+
+    std::filesystem::rename(tmpPath, outPath, ec);
+    if (ec) {
+        ec.clear();
+        std::filesystem::remove(outPath, ec);
+        ec.clear();
+        std::filesystem::rename(tmpPath, outPath, ec);
+    }
+    return !ec;
+}
+
+} // namespace
+
+bool exportPhosphorIco(PhIcon icon, D2D1_COLOR_F color, const std::filesystem::path& outPath,
+    const std::filesystem::path& fallbackFontFile)
+{
+    ScopedComInit com;
+    Microsoft::WRL::ComPtr<ID2D1Factory> d2d;
+    if (FAILED(::D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2d.GetAddressOf())) || !d2d)
+        return false;
+    Microsoft::WRL::ComPtr<IDWriteFactory> dw;
+    if (FAILED(::DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+            reinterpret_cast<IUnknown**>(dw.GetAddressOf()))) || !dw)
+        return false;
+    Microsoft::WRL::ComPtr<IWICImagingFactory> wic;
+    if (FAILED(::CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic))) || !wic)
+        return false;
+
+    PhosphorFont font;
+    std::filesystem::path fb = fallbackFontFile;
+#ifdef WINSHUN_DESKBOX_PHOSPHOR_FONT
+    if (fb.empty())
+        fb = winshun::fsPath(WINSHUN_DESKBOX_PHOSPHOR_FONT);
+#endif
+    if (!font.init(dw.Get(), fb))
+        return false;
+    return writeMultiSizeIco(d2d.Get(), wic.Get(), font, icon, color, outPath);
+}
+
+std::array<std::wstring, 5> ensureDesktopMenuIcons(const std::filesystem::path& dir, bool darkMenu,
+    const std::filesystem::path& fallbackFontFile)
+{
+    std::array<std::wstring, 5> paths {};
+    if (dir.empty())
+        return paths;
+
+    struct MenuIconSpec {
+        const wchar_t* stem;
+        PhIcon icon;
+    };
+    constexpr MenuIconSpec kSpecs[5] = {
+        {L"organize", PhIcon::Sparkle},
+        {L"toggle", PhIcon::Eye},
+        {L"peek", PhIcon::ArrowSquareOut},
+        {L"privacy", PhIcon::EyeSlash},
+        {L"manage", PhIcon::GearSix},
+    };
+    const wchar_t* tone = darkMenu ? L"dark" : L"light";
+
+    std::error_code ec;
+    bool allPresent = true;
+    for (std::size_t i = 0; i < 5; ++i) {
+        const std::filesystem::path p = dir / (std::wstring(L"v1-") + kSpecs[i].stem + L"-" + tone + L".ico");
+        paths[i] = p.wstring();
+        if (!std::filesystem::is_regular_file(p, ec) || std::filesystem::file_size(p, ec) == 0)
+            allPresent = false;
+    }
+    if (allPresent)
+        return paths;
+
+    ScopedComInit com;
+    Microsoft::WRL::ComPtr<ID2D1Factory> d2d;
+    Microsoft::WRL::ComPtr<IDWriteFactory> dw;
+    Microsoft::WRL::ComPtr<IWICImagingFactory> wic;
+    if (FAILED(::D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2d.GetAddressOf())) || !d2d
+        || FAILED(::DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+            reinterpret_cast<IUnknown**>(dw.GetAddressOf()))) || !dw
+        || FAILED(::CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic))) || !wic) {
+        return {};
+    }
+
+    PhosphorFont font;
+    std::filesystem::path fb = fallbackFontFile;
+#ifdef WINSHUN_DESKBOX_PHOSPHOR_FONT
+    if (fb.empty())
+        fb = winshun::fsPath(WINSHUN_DESKBOX_PHOSPHOR_FONT);
+#endif
+    if (!font.init(dw.Get(), fb))
+        return {};
+
+    // Crisp monochrome matching Windows 11 dark (#2B2B2B) and light (#F9F9F9) Explorer context menus.
+    const D2D1_COLOR_F ink = darkMenu
+        ? D2D1::ColorF(0xEAEAEAu, 0.96f)
+        : D2D1::ColorF(0x222222u, 0.92f);
+
+    for (std::size_t i = 0; i < 5; ++i) {
+        const std::filesystem::path p(paths[i]);
+        if (std::filesystem::is_regular_file(p, ec) && std::filesystem::file_size(p, ec) > 0)
+            continue;
+        if (!writeMultiSizeIco(d2d.Get(), wic.Get(), font, kSpecs[i].icon, ink, p))
+            paths[i].clear();
+    }
+    return paths;
 }
 
 } // namespace deskbox

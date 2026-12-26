@@ -558,13 +558,36 @@ private slots:
         QVERIFY(std::ranges::any_of(hits, [](const HitZone& z) { return z.kind == HitKind::SwitchMatchTab && z.index == 1; }));
         QVERIFY(emptySearch.searchInputRect.right > emptySearch.searchInputRect.left);
 
-        // HKCU desktop context menu registration & zero-residue cleanup (isolated test key only).
+        // Multi-DPI theme-matched Phosphor `.ico` generation + Windows LoadImageW verification.
+        QTemporaryDir iconDir;
+        QVERIFY(iconDir.isValid());
+        const auto darkIcons = ensureDesktopMenuIcons(winshun::fsPath(iconDir.path().toStdString()), true);
+        const auto lightIcons = ensureDesktopMenuIcons(winshun::fsPath(iconDir.path().toStdString()), false);
+        for (std::size_t i = 0; i < 5; ++i) {
+            QVERIFY2(!darkIcons[i].empty(), "dark menu icon path empty");
+            QVERIFY2(!lightIcons[i].empty(), "light menu icon path empty");
+            QVERIFY(std::filesystem::is_regular_file(darkIcons[i]));
+            QVERIFY(std::filesystem::is_regular_file(lightIcons[i]));
+            HICON h16 = static_cast<HICON>(::LoadImageW(nullptr, darkIcons[i].c_str(), IMAGE_ICON, 16, 16, LR_LOADFROMFILE));
+            HICON h24 = static_cast<HICON>(::LoadImageW(nullptr, darkIcons[i].c_str(), IMAGE_ICON, 24, 24, LR_LOADFROMFILE));
+            QVERIFY2(h16 != nullptr, "Windows LoadImageW failed to decode 16px Phosphor ICO");
+            QVERIFY2(h24 != nullptr, "Windows LoadImageW failed to decode 24px Phosphor ICO");
+            ::DestroyIcon(h16);
+            ::DestroyIcon(h24);
+        }
+
+        // HKCU desktop context menu registration (with per-verb Phosphor icons) & zero-residue cleanup.
         constexpr wchar_t kTestRegKey[] = L"Software\\WinShunDeskBoxTest_MenuVerify";
-        QVERIFY(applyDesktopContextMenu(true, L"C:\\Test\\WinShunDeskBox.exe", L"C:\\Test\\WinShun.exe,0", true, kTestRegKey));
+        QVERIFY(applyDesktopContextMenu(true, L"C:\\Test\\WinShunDeskBox.exe", L"C:\\Test\\WinShun.exe,0", true, darkIcons, kTestRegKey));
         HKEY hCheck = nullptr;
         QCOMPARE(::RegOpenKeyExW(HKEY_CURRENT_USER, (std::wstring(kTestRegKey) + L"\\shell\\001\\command").c_str(), 0, KEY_READ, &hCheck), ERROR_SUCCESS);
         if (hCheck) ::RegCloseKey(hCheck);
-        QVERIFY(applyDesktopContextMenu(false, {}, {}, true, kTestRegKey));
+        wchar_t regIconBuf[512] {};
+        DWORD regIconBytes = sizeof(regIconBuf);
+        QCOMPARE(::RegGetValueW(HKEY_CURRENT_USER, (std::wstring(kTestRegKey) + L"\\shell\\001").c_str(),
+                     L"Icon", RRF_RT_REG_SZ, nullptr, regIconBuf, &regIconBytes), ERROR_SUCCESS);
+        QCOMPARE(std::wstring(regIconBuf), darkIcons[0]);
+        QVERIFY(applyDesktopContextMenu(false, {}, {}, true, {}, kTestRegKey));
         QCOMPARE(::RegOpenKeyExW(HKEY_CURRENT_USER, kTestRegKey, 0, KEY_READ, &hCheck), ERROR_FILE_NOT_FOUND);
 
         // Bundled Win顺 UI font (Alibaba PuHuiTi 3.0) loads into DirectWrite & normalizes Qt's family name.

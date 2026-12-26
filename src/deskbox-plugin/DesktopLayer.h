@@ -7,6 +7,7 @@
 
 #include <windows.h>
 
+#include <array>
 #include <vector>
 
 namespace deskbox {
@@ -59,11 +60,16 @@ inline constexpr ULONG_PTR kCopyDataDeskBoxCmd = 0x57534442u; // 'WSDB'
 inline constexpr wchar_t kDeskBoxHostWindowClass[] = L"WinShunDeskBoxHost";
 inline constexpr wchar_t kDesktopBgMenuRegPath[] = L"Software\\Classes\\DesktopBackground\\Shell\\WinShun.DeskBox";
 
+// Returns whether Windows Explorer's context menu uses dark mode (`AppsUseLightTheme == 0`).
+bool windowsExplorerMenuIsDark(bool fallbackDark);
+
 // Installs or cleanly removes our zero-DLL-injection HKCU cascading submenu under
 // `baseKeyPath` (defaults to `kDesktopBgMenuRegPath`).
+// `subIcons` optionally provides per-verb `.ico` paths for the 5 child actions (001..005).
 // Appears in Win10 desktop right-click & Win11 "显示更多选项" / Shift+right-click.
 bool applyDesktopContextMenu(bool enabled, const std::wstring& exePath, const std::wstring& iconSpec,
-    bool chinese, const wchar_t* baseKeyPath = kDesktopBgMenuRegPath);
+    bool chinese, const std::array<std::wstring, 5>& subIcons = {},
+    const wchar_t* baseKeyPath = kDesktopBgMenuRegPath);
 
 // Sends a UTF-8 command ("auto-categorize" | "toggle" | "peek" | "privacy" | "manage")
 // to the running WinShunDeskBoxHost window. Returns true if delivered.
