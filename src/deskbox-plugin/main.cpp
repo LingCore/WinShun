@@ -334,12 +334,6 @@ protected:
         cbs.onOpenManager = [this](const std::string&) {
             openManager("boxes");
         };
-        cbs.onAddNewBox = [this]() {
-            openManagerWithPanel("boxes", "add_folder");
-        };
-        cbs.onOrganizeDesktop = [this]() {
-            previewOrganizeInManager();
-        };
         cbs.onAutoCategorizeDesktop = [this]() {
             autoCategorizeDesktop(false);
         };

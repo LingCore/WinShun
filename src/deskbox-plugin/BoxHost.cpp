@@ -117,6 +117,14 @@ RectI dockedExpandedRect(const Box& b, const RectI& work, const std::string& edg
     return clampBoxRect(r, work, b.collapsed);
 }
 
+struct ScopedFlag {
+    bool& flag;
+    explicit ScopedFlag(bool& f) : flag(f) { flag = true; }
+    ~ScopedFlag() { flag = false; }
+    ScopedFlag(const ScopedFlag&) = delete;
+    ScopedFlag& operator=(const ScopedFlag&) = delete;
+};
+
 bool isDesktopToken(const std::string& raw)
 {
     std::string s = winshun::trim(raw);
@@ -1188,15 +1196,20 @@ void BoxHost::applyZOrderAll(bool activateFirst, const std::string& focusBoxId)
     }
 }
 
+void BoxHost::syncLayoutFromWindowsLocked()
+{
+    for (Box& b : m_layout.boxes) {
+        if (auto it = m_windows.find(b.id); it != m_windows.end())
+            b = it->second->state.box;
+    }
+}
+
 void BoxHost::saveAndNotifyLayout()
 {
     LayoutState snapshot;
     {
         const std::lock_guard lock(m_mutex);
-        for (Box& b : m_layout.boxes) {
-            if (auto it = m_windows.find(b.id); it != m_windows.end())
-                b = it->second->state.box;
-        }
+        syncLayoutFromWindowsLocked();
         snapshot = m_layout;
     }
     if (m_cb.onLayoutChanged)
@@ -1635,10 +1648,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                         bool merged = false;
                         {
                             const std::lock_guard lock(m_mutex);
-                            for (Box& b : m_layout.boxes) {
-                                if (auto it = m_windows.find(b.id); it != m_windows.end())
-                                    b = it->second->state.box;
-                            }
+                            syncLayoutFromWindowsLocked();
                             merged = mergeTabIntoBox(m_layout, srcBoxId, tabId, dstBoxId);
                         }
                         if (merged) {
@@ -1659,10 +1669,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                             bool split = false;
                             {
                                 const std::lock_guard lock(m_mutex);
-                                for (Box& b : m_layout.boxes) {
-                                    if (auto it = m_windows.find(b.id); it != m_windows.end())
-                                        b = it->second->state.box;
-                                }
+                                syncLayoutFromWindowsLocked();
                                 split = splitTabToNewBox(m_layout, srcBoxId, tabId, dropX, dropY).has_value();
                             }
                             if (split) {
@@ -1981,12 +1988,7 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt)
         .checked = dblClickHide});
     entries.push_back(MenuEntry {.id = kManage, .text = zh ? L"\u7ba1\u7406\u684c\u9762\u76d2\u5b50\u4e0e\u89c4\u5219\u2026" : L"Manage Boxes & Rules\u2026"});
 
-    struct MenuGuard {
-        bool& flag;
-        ~MenuGuard() { flag = false; }
-    };
-    m_menuOpen = true;
-    const MenuGuard guard {m_menuOpen};
+    const ScopedFlag guard {m_menuOpen};
     const int cmd = showThemedMenu(bw.hwnd, screenPt, look, entries);
 
     switch (cmd) {
@@ -2202,12 +2204,7 @@ void BoxHost::showTabContextMenu(BoxWindow& bw, int tabIndex, POINT screenPt)
             .danger = true});
     }
 
-    struct MenuGuard {
-        bool& flag;
-        ~MenuGuard() { flag = false; }
-    };
-    m_menuOpen = true;
-    const MenuGuard guard {m_menuOpen};
+    const ScopedFlag guard {m_menuOpen};
     const int cmd = showThemedMenu(bw.hwnd, screenPt, look, entries);
 
     if (cmd == kRename) {
@@ -2220,10 +2217,7 @@ void BoxHost::showTabContextMenu(BoxWindow& bw, int tabIndex, POINT screenPt)
         bool ok = false;
         {
             const std::lock_guard lock(m_mutex);
-            for (Box& b : m_layout.boxes) {
-                if (auto it = m_windows.find(b.id); it != m_windows.end())
-                    b = it->second->state.box;
-            }
+            syncLayoutFromWindowsLocked();
             ok = splitTabToNewBox(m_layout, srcId, targetTab.id, newX, newY).has_value();
         }
         if (ok) {
@@ -2237,10 +2231,7 @@ void BoxHost::showTabContextMenu(BoxWindow& bw, int tabIndex, POINT screenPt)
         bool ok = false;
         {
             const std::lock_guard lock(m_mutex);
-            for (Box& b : m_layout.boxes) {
-                if (auto it = m_windows.find(b.id); it != m_windows.end())
-                    b = it->second->state.box;
-            }
+            syncLayoutFromWindowsLocked();
             ok = mergeTabIntoBox(m_layout, srcId, targetTab.id, dstId);
         }
         if (ok) {
@@ -2283,12 +2274,7 @@ void BoxHost::showItemContextMenu(BoxWindow& bw, const FileEntry& entry, POINT s
         {.id = kSystemMenu, .text = zh ? L"Windows \u7cfb\u7edf\u53f3\u952e\u83dc\u5355\u2026" : L"Windows System Menu\u2026"},
     };
 
-    struct MenuGuard {
-        bool& flag;
-        ~MenuGuard() { flag = false; }
-    };
-    m_menuOpen = true;
-    const MenuGuard guard {m_menuOpen};
+    const ScopedFlag guard {m_menuOpen};
     const int cmd = showThemedMenu(bw.hwnd, screenPt, look, entries);
 
     switch (cmd) {

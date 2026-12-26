@@ -36,8 +36,6 @@ struct HostCallbacks {
     std::function<void(const LayoutState&)> onLayoutChanged;
     std::function<void(const std::string& boxId, const std::string& tabId)> onEditNote;
     std::function<void(const std::string& boxId)> onOpenManager;
-    std::function<void()> onAddNewBox;
-    std::function<void()> onOrganizeDesktop;
     std::function<void()> onAutoCategorizeDesktop;
     std::function<void()> onUndoOrganize;
     std::function<void(bool hide)> onToggleDesktopIcons;
@@ -89,6 +87,7 @@ private:
     void trimIdleResources();
     void applyZOrderAll(bool activateFirst, const std::string& focusBoxId = {});
     void saveAndNotifyLayout();
+    void syncLayoutFromWindowsLocked();
     void updateDesktopHook();
     void handleDesktopBlankDoubleClick();
     void startFadeIn(BoxWindow& bw);

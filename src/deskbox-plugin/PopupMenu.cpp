@@ -118,13 +118,13 @@ bool paintMenu(ID2D1Factory* d2d, IDWriteFactory* write, Surface& surface, const
     rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
     rt->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
 
+    ComPtr<ID2D1SolidColorBrush> brush;
+    if (FAILED(rt->CreateSolidColorBrush(d2dColor(look.menuBackground | 0xFF000000u), &brush)))
+        return false;
+
     // Menu background surface (opaque solid matching Win顺 nativeLook).
     const D2D1_RECT_F card = D2D1::RectF(0.f, 0.f, static_cast<float>(m.width), static_cast<float>(m.height));
-    {
-        ComPtr<ID2D1SolidColorBrush> bg;
-        if (SUCCEEDED(rt->CreateSolidColorBrush(d2dColor(look.menuBackground | 0xFF000000u), &bg)))
-            rt->FillRoundedRectangle(D2D1::RoundedRect(card, radius, radius), bg.Get());
-    }
+    rt->FillRoundedRectangle(D2D1::RoundedRect(card, radius, radius), brush.Get());
 
     const wchar_t* loc = look.lang == Lang::En ? L"en-us" : look.lang == Lang::ZhTw ? L"zh-tw" : L"zh-cn";
     ComPtr<IDWriteTextFormat> fmtText;
@@ -156,61 +156,51 @@ bool paintMenu(ID2D1Factory* d2d, IDWriteFactory* write, Surface& surface, const
         const RECT& ir = m.itemRects[i];
         if (e.separator) {
             const float y = std::floor((static_cast<float>(ir.top) + static_cast<float>(ir.bottom)) * 0.5f) + 0.5f;
-            ComPtr<ID2D1SolidColorBrush> div;
-            if (SUCCEEDED(rt->CreateSolidColorBrush(d2dColor(look.divider), &div)))
-                rt->DrawLine(D2D1::Point2F(static_cast<float>(ir.left) + 6.f * scale, y),
-                    D2D1::Point2F(static_cast<float>(ir.right) - 6.f * scale, y), div.Get(), borderW);
+            brush->SetColor(d2dColor(look.divider));
+            rt->DrawLine(D2D1::Point2F(static_cast<float>(ir.left) + 6.f * scale, y),
+                D2D1::Point2F(static_cast<float>(ir.right) - 6.f * scale, y), brush.Get(), borderW);
             continue;
         }
 
         const D2D1_RECT_F rowR = D2D1::RectF(static_cast<float>(ir.left), static_cast<float>(ir.top),
             static_cast<float>(ir.right), static_cast<float>(ir.bottom));
         if (static_cast<int>(i) == hoverIndex && e.enabled) {
-            ComPtr<ID2D1SolidColorBrush> hov;
-            if (SUCCEEDED(rt->CreateSolidColorBrush(d2dColor(look.menuHover), &hov)))
-                rt->FillRoundedRectangle(D2D1::RoundedRect(rowR, itemRadius, itemRadius), hov.Get());
+            brush->SetColor(d2dColor(look.menuHover));
+            rt->FillRoundedRectangle(D2D1::RoundedRect(rowR, itemRadius, itemRadius), brush.Get());
         }
 
         // Crisp D2D checkmark for checked entries.
         if (e.checked) {
-            ComPtr<ID2D1SolidColorBrush> chk;
-            if (SUCCEEDED(rt->CreateSolidColorBrush(d2dColor(e.enabled ? look.accent : look.faint), &chk))) {
-                const float cx = rowR.left + checkCol * 0.52f;
-                const float cy = (rowR.top + rowR.bottom) * 0.5f;
-                const float sw = std::max(1.5f, 1.6f * scale);
-                rt->DrawLine(D2D1::Point2F(cx - 4.2f * scale, cy + 0.2f * scale),
-                    D2D1::Point2F(cx - 1.2f * scale, cy + 3.2f * scale), chk.Get(), sw);
-                rt->DrawLine(D2D1::Point2F(cx - 1.2f * scale, cy + 3.2f * scale),
-                    D2D1::Point2F(cx + 4.4f * scale, cy - 3.2f * scale), chk.Get(), sw);
-            }
+            brush->SetColor(d2dColor(e.enabled ? look.accent : look.faint));
+            const float cx = rowR.left + checkCol * 0.52f;
+            const float cy = (rowR.top + rowR.bottom) * 0.5f;
+            const float sw = std::max(1.5f, 1.6f * scale);
+            rt->DrawLine(D2D1::Point2F(cx - 4.2f * scale, cy + 0.2f * scale),
+                D2D1::Point2F(cx - 1.2f * scale, cy + 3.2f * scale), brush.Get(), sw);
+            rt->DrawLine(D2D1::Point2F(cx - 1.2f * scale, cy + 3.2f * scale),
+                D2D1::Point2F(cx + 4.4f * scale, cy - 3.2f * scale), brush.Get(), sw);
         }
 
         const std::uint32_t textCol = !e.enabled ? look.faint : (e.danger ? look.danger : look.text);
         if (fmtText) {
-            ComPtr<ID2D1SolidColorBrush> tb;
-            if (SUCCEEDED(rt->CreateSolidColorBrush(d2dColor(textCol), &tb))) {
-                const float rightInset = e.shortcut.empty() ? 10.f * scale : 72.f * scale;
-                const D2D1_RECT_F tr = D2D1::RectF(rowR.left + checkCol, rowR.top, rowR.right - rightInset, rowR.bottom);
-                rt->DrawTextW(e.text.c_str(), static_cast<UINT32>(e.text.size()), fmtText.Get(), tr, tb.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
-            }
+            brush->SetColor(d2dColor(textCol));
+            const float rightInset = e.shortcut.empty() ? 10.f * scale : 72.f * scale;
+            const D2D1_RECT_F tr = D2D1::RectF(rowR.left + checkCol, rowR.top, rowR.right - rightInset, rowR.bottom);
+            rt->DrawTextW(e.text.c_str(), static_cast<UINT32>(e.text.size()), fmtText.Get(), tr, brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
         if (!e.shortcut.empty() && fmtShort) {
-            ComPtr<ID2D1SolidColorBrush> sb;
-            if (SUCCEEDED(rt->CreateSolidColorBrush(d2dColor(look.faint), &sb))) {
-                const D2D1_RECT_F sr = D2D1::RectF(rowR.right - 74.f * scale, rowR.top, rowR.right - 10.f * scale, rowR.bottom);
-                rt->DrawTextW(e.shortcut.c_str(), static_cast<UINT32>(e.shortcut.size()), fmtShort.Get(), sr, sb.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
-            }
+            brush->SetColor(d2dColor(look.faint));
+            const D2D1_RECT_F sr = D2D1::RectF(rowR.right - 74.f * scale, rowR.top, rowR.right - 10.f * scale, rowR.bottom);
+            rt->DrawTextW(e.shortcut.c_str(), static_cast<UINT32>(e.shortcut.size()), fmtShort.Get(), sr, brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
     }
 
     // Crisp outer border.
     {
-        ComPtr<ID2D1SolidColorBrush> edge;
-        if (SUCCEEDED(rt->CreateSolidColorBrush(d2dColor(look.menuEdge), &edge))) {
-            const float h = borderW * 0.5f;
-            const float inner = std::max(0.f, radius - h);
-            rt->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(h, h, card.right - h, card.bottom - h), inner, inner), edge.Get(), borderW);
-        }
+        brush->SetColor(d2dColor(look.menuEdge));
+        const float h = borderW * 0.5f;
+        const float inner = std::max(0.f, radius - h);
+        rt->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(h, h, card.right - h, card.bottom - h), inner, inner), brush.Get(), borderW);
     }
 
     return SUCCEEDED(rt->EndDraw());
