@@ -27,11 +27,14 @@ constexpr UINT kMsgStop = WM_APP + 4;
 constexpr UINT kMsgPeekChange = WM_APP + 5;
 constexpr UINT kMsgDesktopDblClick = WM_APP + 6;
 constexpr UINT kMsgDesktopView = WM_APP + 7;
+constexpr UINT kMsgDesktopMenu = WM_APP + 8;
 
 constexpr UINT_PTR kTimerFade = 1;
 constexpr UINT_PTR kTimerEdgeTuck = 2;
 constexpr UINT_PTR kTimerScroll = 3;
 constexpr UINT_PTR kTimerTooltip = 4;
+constexpr UINT_PTR kTimerDesktopMenu = 6;
+constexpr UINT kDesktopMenuTimeoutMs = 2500;
 constexpr UINT_PTR kTimerCaret = 5;
 constexpr UINT_PTR kTimerHostIconFlush = 1;
 constexpr UINT_PTR kTimerHostIdleTrim = 2;
@@ -520,6 +523,7 @@ void BoxHost::uiThreadMain()
             ::DispatchMessageW(&msg);
         }
 
+        cancelDesktopMenu();
         m_rename.stop();
         // Flush any debounced saves and restore OS timer resolution before destroying windows.
         flushPendingLayoutSave();
@@ -886,6 +890,7 @@ void BoxHost::handleDesktopBlankDoubleClick()
     if (nowHidden) {
         m_peekActive = false;
         m_rename.close();
+        cancelDesktopMenu();
         if (winshun::env("WINSHUN_DESKBOX_NO_DESKTOP_TOGGLE") != "1" && desktopIconsVisible()) {
             m_hidIconsForDesktopDblClick = true;
             setDesktopIconsVisible(false);
@@ -1328,8 +1333,10 @@ void BoxHost::rebuildWindows()
         layout = m_layout;
     }
 
-    if (layout.hidden || layout.privacyMode)
+    if (layout.hidden || layout.privacyMode) {
+        cancelDesktopMenu();
         m_rename.close();
+    }
     std::set<std::string> keep;
     for (const Box& b : layout.boxes)
         keep.insert(b.id);
@@ -1575,6 +1582,8 @@ void BoxHost::refreshBoxContent(BoxWindow& bw, bool reloadDisk, FolderCache* cac
     if (globalPrivacy || bw.state.box.privacy) {
         if (bw.hwnd == m_rename.owner())
             m_rename.close();
+        if (m_desktopMenu && bw.hwnd == m_desktopMenu->owner)
+            cancelDesktopMenu();
         bw.state.selection = {};
         bw.state.hoverIndex = -1;
     }
@@ -1829,7 +1838,13 @@ LRESULT CALLBACK BoxHost::boxWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
 LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
 {
+    if (m_desktopMenu && (msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN || msg == WM_MOUSEWHEEL
+            || msg == WM_KEYDOWN || (msg == WM_DESTROY && bw.hwnd == m_desktopMenu->owner)))
+        cancelDesktopMenu();
     switch (msg) {
+    case kMsgDesktopMenu:
+        checkDesktopMenu(bw);
+        return 0;
     case WM_WINDOWPOSCHANGING: {
         // When not in Peek mode, keep window anchored at bottom Z-order so it never covers active apps.
         if (!m_peekActive.load()) {
@@ -1892,6 +1907,10 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         break;
     }
     case WM_TIMER: {
+        if (wp == kTimerDesktopMenu) {
+            checkDesktopMenu(bw);
+            return 0;
+        }
         if (wp == kTimerFade) {
             const ULONGLONG elapsed = ::GetTickCount64() - bw.fadeStartTick;
             if (elapsed >= 120) {
@@ -2624,7 +2643,8 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             bw.state.selection.select(bw.state.visibleItems, z.index);
             const auto entry = bw.state.visibleItems[z.index];
             paintBox(bw);
-            showItemContextMenu(bw, entry, screen);
+            if (!bw.state.desktopIcon || !requestDesktopMenu(bw, entry, screen))
+                showItemContextMenu(bw, entry, screen);
         } else if (!bw.state.desktopIcon) {
             showBoxHeaderMenu(bw, screen);
         }
@@ -2683,7 +2703,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
     case WM_KILLFOCUS: {
         ::KillTimer(bw.hwnd, kTimerCaret);
         bool needRepaint = bw.state.searchCaretVisible;
-        if (bw.state.desktopIcon && !bw.state.selection.paths.empty()) {
+        if (bw.state.desktopIcon && (!m_desktopMenu || m_desktopMenu->owner != bw.hwnd) && !bw.state.selection.paths.empty()) {
             bw.state.selection = {};
             needRepaint = true;
         }
@@ -3546,6 +3566,70 @@ void BoxHost::showTabContextMenu(BoxWindow& bw, int tabIndex, POINT screenPt)
     }
 }
 
+bool BoxHost::requestDesktopMenu(BoxWindow& bw, const FileEntry& entry, POINT screenPt)
+{
+    ::SetFocus(bw.hwnd);
+    cancelDesktopMenu();
+    if (!::SetTimer(bw.hwnd, kTimerDesktopMenu, kDesktopMenuTimeoutMs + 16, nullptr))
+        return false;
+    m_desktopMenu = openDesktopMenu(bw.hwnd, screenPt, entry.fullPath, ::GetKeyState(VK_SHIFT) < 0, kMsgDesktopMenu);
+    return true;
+}
+
+void BoxHost::cancelDesktopMenu()
+{
+    if (auto menu = std::exchange(m_desktopMenu, {})) {
+        ::KillTimer(menu->owner, kTimerDesktopMenu);
+        menu->cancel();
+    }
+}
+
+void BoxHost::checkDesktopMenu(BoxWindow& bw)
+{
+    using State = DesktopMenu::State;
+    if (!m_desktopMenu || m_desktopMenu->owner != bw.hwnd)
+        return;
+    const auto menu = m_desktopMenu;
+    if (::GetTickCount64() - menu->started >= kDesktopMenuTimeoutMs)
+        menu->failWhileLoading();
+    const auto state = menu->state.load();
+    if (state == State::Loading || state == State::Tracking)
+        return;
+    ::KillTimer(bw.hwnd, kTimerDesktopMenu);
+    m_desktopMenu.reset();
+    if (bw.state.visibleItems.empty() || bw.state.globalPrivacy || bw.state.box.privacy || !::IsWindowVisible(bw.hwnd))
+        return;
+    const auto entry = bw.state.visibleItems.front();
+    const auto elapsed = state == State::Unavailable ? ::GetTickCount64() - menu->started : menu->loadMs.load();
+    if (m_cb.onLog && (elapsed >= 150 || state == State::Unavailable || state == State::InvokeFailed)) {
+        std::string detail;
+        if (state == State::Unavailable)
+            detail = " unavailable";
+        if (state == State::InvokeFailed)
+            detail = " invoke HRESULT=" + std::to_string(menu->invocation);
+        m_cb.onLog("warning", "desktop menu load_ms=" + std::to_string(elapsed) + detail);
+    }
+    if (state == State::InvokeFailed && m_cb.onNotify) {
+        Lang lang;
+        {
+            const std::lock_guard lock(m_mutex);
+            lang = m_look.lang;
+        }
+        m_cb.onNotify(tr(lang, "系统菜单命令未完成，请检查文件和权限。错误码 ",
+            "系統選單命令未完成，請檢查檔案和權限。錯誤碼 ",
+            "Windows could not complete the command. Check the file and permissions. Error ")
+            + std::to_string(menu->invocation));
+    }
+    if (state == State::Rename) {
+        beginRename(bw, entry);
+    } else if (state == State::Unavailable && ::GetForegroundWindow() == menu->foreground) {
+        showItemContextMenu(bw, entry, menu->point);
+    } else if (::GetFocus() != bw.hwnd) {
+        bw.state.selection = {};
+        paintBox(bw);
+    }
+}
+
 void BoxHost::showItemContextMenu(BoxWindow& bw, const FileEntry& entry, POINT screenPt)
 {
     Look look;
@@ -3602,6 +3686,10 @@ void BoxHost::showItemContextMenu(BoxWindow& bw, const FileEntry& entry, POINT s
         showFileProperties(entry.fullPath, bw.hwnd);
         break;
     case kSystemMenu:
+        if (bw.state.desktopIcon) {
+            requestDesktopMenu(bw, entry, screenPt);
+            break;
+        }
         showNativeContextMenu(bw.hwnd, screenPt, entry.fullPath);
         refreshBoxContent(bw, true);
         paintBox(bw);

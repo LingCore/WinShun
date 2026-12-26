@@ -71,6 +71,24 @@ bool shellTrashFiles(const std::vector<std::wstring>& files, HWND owner = nullpt
 bool shellTransferFiles(const std::vector<std::wstring>& files, const std::wstring& targetDir, bool copy, HWND owner = nullptr);
 // Displays the native Windows Shell right-click context menu for `path` at `screenPt`.
 bool showNativeContextMenu(HWND owner, POINT screenPt, const std::wstring& path);
+// A loose icon asks for its menu on a separate STA. All Shell interfaces and
+// menu handles stay on that thread. The desktop thread only observes the result.
+struct DesktopMenu {
+    enum class State { Loading, Tracking, Canceled, Unavailable, Rename, Invoked, InvokeFailed };
+    HWND owner = nullptr;
+    HWND foreground = nullptr;
+    POINT point {};
+    ULONGLONG started = 0;
+    std::atomic<State> state {State::Loading};
+    std::atomic<HWND> popup {nullptr};
+    std::atomic<ULONGLONG> loadMs {0};
+    HRESULT invocation = S_OK;
+    bool startTracking();
+    bool failWhileLoading();
+    void cancel();
+};
+std::shared_ptr<DesktopMenu> openDesktopMenu(HWND owner, POINT screenPt, const std::wstring& path, bool extended, UINT readyMessage);
+
 // A desktop layout drop cancels the Shell operation before it can touch a real file.
 struct FileDragResult {
     HRESULT status = E_FAIL;

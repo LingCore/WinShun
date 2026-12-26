@@ -651,6 +651,35 @@ private slots:
         QCOMPARE(effect, DWORD(DROPEFFECT_NONE)); // the receiver owns the move
     }
 
+    void desktopMenuDismissal()
+    {
+        DesktopMenu menu;
+        QVERIFY(menu.startTracking());
+        QVERIFY(!menu.failWhileLoading()); // a slow choice is not a failed load
+        menu.cancel();
+        QCOMPARE(menu.state.load(), DesktopMenu::State::Canceled);
+
+        DesktopMenu abandoned;
+        abandoned.cancel();
+        QVERIFY(!abandoned.startTracking());
+        QVERIFY(!abandoned.failWhileLoading());
+        DesktopMenu timeout;
+        QVERIFY(timeout.failWhileLoading());
+        QVERIFY(!timeout.startTracking()); // late extensions cannot cover the fallback
+        timeout.cancel();
+        QCOMPARE(timeout.state.load(), DesktopMenu::State::Unavailable);
+
+        // Real shell failure: a file disappeared between the click and menu construction.
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        HWND owner = ::CreateWindowExW(WS_EX_TOOLWINDOW, L"STATIC", L"", WS_POPUP, 0, 0, 1, 1,
+            nullptr, nullptr, ::GetModuleHandleW(nullptr), nullptr);
+        QVERIFY(owner);
+        const auto cleanup = qScopeGuard([&] { ::DestroyWindow(owner); });
+        auto missing = openDesktopMenu(owner, {}, QDir::toNativeSeparators(temp.filePath(u"missing.txt"_s)).toStdWString(), false, WM_NULL);
+        QTRY_COMPARE_WITH_TIMEOUT(missing->state.load(), DesktopMenu::State::Unavailable, 3000);
+    }
+
     void shellFileCreationAndRename()
     {
         QTemporaryDir temp;

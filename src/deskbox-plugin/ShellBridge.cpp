@@ -543,7 +543,12 @@ bool shellTransferFiles(const std::vector<std::wstring>& files, const std::wstri
     return SUCCEEDED(op->PerformOperations()) && SUCCEEDED(op->GetAnyOperationsAborted(&aborted)) && !aborted;
 }
 
-bool showNativeContextMenu(HWND owner, POINT screenPt, const std::wstring& path)
+namespace {
+
+constexpr UINT kIdFirst = 1;
+constexpr UINT kIdLast = 0x7FFF;
+
+bool buildShellMenu(HWND owner, const std::wstring& path, UINT flags, ComPtr<IContextMenu>& cm, HMENU& menu)
 {
     if (!owner || path.empty())
         return false;
@@ -559,35 +564,231 @@ bool showNativeContextMenu(HWND owner, POINT screenPt, const std::wstring& path)
         return false;
     }
 
-    ComPtr<IContextMenu> cm;
     hr = folder->GetUIObjectOf(owner, 1, &child, IID_IContextMenu, nullptr, reinterpret_cast<void**>(cm.GetAddressOf()));
     ::CoTaskMemFree(fullPidl);
     if (FAILED(hr) || !cm)
         return false;
 
-    HMENU menu = ::CreatePopupMenu();
+    menu = ::CreatePopupMenu();
     if (!menu)
         return false;
-    constexpr UINT kIdFirst = 1;
-    constexpr UINT kIdLast = 0x7FFF;
-    if (FAILED(cm->QueryContextMenu(menu, 0, kIdFirst, kIdLast, CMF_NORMAL | CMF_EXPLORE))) {
+    if (FAILED(cm->QueryContextMenu(menu, 0, kIdFirst, kIdLast, flags)) || ::GetMenuItemCount(menu) <= 0) {
         ::DestroyMenu(menu);
         return false;
     }
 
+    return true;
+}
+
+HRESULT invokeShellMenu(IContextMenu* cm, UINT cmd, HWND owner, POINT point, DWORD flags)
+{
+    CMINVOKECOMMANDINFOEX info {};
+    info.cbSize = sizeof(info);
+    info.fMask = CMIC_MASK_UNICODE | CMIC_MASK_PTINVOKE | flags;
+    info.hwnd = owner;
+    info.lpVerb = MAKEINTRESOURCEA(cmd - kIdFirst);
+    info.lpVerbW = MAKEINTRESOURCEW(cmd - kIdFirst);
+    info.nShow = SW_SHOWNORMAL;
+    info.ptInvoke = point;
+    return cm->InvokeCommand(reinterpret_cast<LPCMINVOKECOMMANDINFO>(&info));
+}
+
+struct MenuHandler {
+    ComPtr<IContextMenu2> menu2;
+    ComPtr<IContextMenu3> menu3;
+};
+
+LRESULT CALLBACK desktopMenuProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
+{
+    auto* handler = reinterpret_cast<MenuHandler*>(::GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    if (handler && (msg == WM_INITMENUPOPUP || msg == WM_DRAWITEM || msg == WM_MEASUREITEM || msg == WM_MENUCHAR)) {
+        if (handler->menu3) {
+            LRESULT result = 0;
+            if (SUCCEEDED(handler->menu3->HandleMenuMsg2(msg, wp, lp, &result)))
+                return result;
+        } else if (handler->menu2 && SUCCEEDED(handler->menu2->HandleMenuMsg(msg, wp, lp))) {
+            return 0;
+        }
+    }
+    return ::DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+bool renameVerb(IContextMenu* cm, UINT offset)
+{
+    wchar_t wide[128] {};
+    if (SUCCEEDED(cm->GetCommandString(offset, GCS_VERBW, nullptr, reinterpret_cast<char*>(wide), 128))
+        && ::lstrcmpiW(wide, L"rename") == 0)
+        return true;
+    char ansi[128] {};
+    return SUCCEEDED(cm->GetCommandString(offset, GCS_VERBA, nullptr, ansi, 128)) && ::lstrcmpiA(ansi, "rename") == 0;
+}
+
+using MenuState = DesktopMenu::State;
+
+MenuState trackDesktopMenu(DesktopMenu& request, HWND popup, const std::wstring& path, bool extended)
+{
+    ComPtr<IContextMenu> cm;
+    HMENU native = nullptr;
+    const UINT flags = CMF_ITEMMENU | CMF_CANRENAME | (extended ? CMF_EXTENDEDVERBS : 0);
+    if (!buildShellMenu(popup, path, flags, cm, native))
+        return MenuState::Unavailable;
+    const std::unique_ptr<std::remove_pointer_t<HMENU>, decltype(&::DestroyMenu)> menu(native, ::DestroyMenu);
+    MenuHandler handler;
+    if (FAILED(cm.As(&handler.menu3)))
+        cm.As(&handler.menu2);
+    request.loadMs = ::GetTickCount64() - request.started;
+    if (!::IsWindowVisible(request.owner) || ::GetForegroundWindow() != request.foreground || !request.startTracking())
+        return MenuState::Canceled;
+
+    // A menu needs a window on its own thread to receive dynamic submenu
+    // messages. Do not attach this thread's input queue to the desktop.
+    ::SetWindowLongPtrW(popup, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&handler));
+    ::SetLayeredWindowAttributes(popup, 0, 0, LWA_ALPHA);
+    ::ShowWindow(popup, SW_SHOW);
+    ::SetForegroundWindow(popup);
+    const POINT pt = request.point;
+    const UINT cmd = ::TrackPopupMenuEx(native, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, popup, nullptr);
+    ::SetWindowLongPtrW(popup, GWLP_USERDATA, 0);
+    if (cmd < kIdFirst || cmd > kIdLast || request.state != MenuState::Tracking)
+        return MenuState::Canceled;
+    if (renameVerb(cm.Get(), cmd - kIdFirst))
+        return MenuState::Rename;
+
+    DWORD mask = CMIC_MASK_NOASYNC;
+    if (::GetKeyState(VK_SHIFT) < 0)
+        mask |= CMIC_MASK_SHIFT_DOWN;
+    if (::GetKeyState(VK_CONTROL) < 0)
+        mask |= CMIC_MASK_CONTROL_DOWN;
+    request.invocation = invokeShellMenu(cm.Get(), cmd, request.owner, pt, mask);
+    // Cut/copy may use delayed rendering. Keep the clipboard valid after this STA exits.
+    if (::GetWindowThreadProcessId(::GetClipboardOwner(), nullptr) == ::GetCurrentThreadId())
+        ::OleFlushClipboard();
+    if (request.invocation == E_ABORT || request.invocation == HRESULT_FROM_WIN32(ERROR_CANCELLED))
+        return MenuState::Canceled;
+    return FAILED(request.invocation) ? MenuState::InvokeFailed : MenuState::Invoked;
+}
+
+void followSystemMenuTheme()
+{
+    // Like WindowEffects::setMenuTheme, but leave light/dark selection to
+    // Windows. Ordinal 135 expects TRUE on 1809 and AllowDark (1) thereafter.
+    static std::once_flag once;
+    std::call_once(once, [] {
+        using SetMode = int(WINAPI*)(int);
+        using Flush = void(WINAPI*)();
+        const auto theme = ::LoadLibraryExW(L"uxtheme.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if (!theme)
+            return;
+        if (const auto set = reinterpret_cast<SetMode>(::GetProcAddress(theme, MAKEINTRESOURCEA(135)))) {
+            set(1);
+            if (const auto flush = reinterpret_cast<Flush>(::GetProcAddress(theme, MAKEINTRESOURCEA(136))))
+                flush();
+        }
+    });
+}
+
+void runDesktopMenu(DesktopMenu& request, const std::wstring& path, bool extended)
+{
+    if (FAILED(::OleInitialize(nullptr))) {
+        request.failWhileLoading();
+        return;
+    }
+    followSystemMenuTheme();
+    WNDCLASSW wc {};
+    wc.hInstance = ::GetModuleHandleW(nullptr);
+    wc.lpszClassName = L"WinShunDeskBoxShellMenu";
+    wc.lpfnWndProc = desktopMenuProc;
+    ::RegisterClassW(&wc);
+    HWND popup = ::CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED, wc.lpszClassName, L"", WS_POPUP,
+        request.point.x, request.point.y, 1, 1, nullptr, nullptr, wc.hInstance, nullptr);
+    MenuState result = MenuState::Unavailable;
+    if (popup) {
+        request.popup = popup;
+        try {
+            result = trackDesktopMenu(request, popup, path, extended);
+        } catch (...) {
+            ::SetWindowLongPtrW(popup, GWLP_USERDATA, 0);
+            if (request.state == MenuState::Tracking)
+                result = MenuState::Canceled;
+        }
+        request.popup = nullptr;
+        ::DestroyWindow(popup);
+    }
+    if (result == MenuState::Unavailable)
+        request.failWhileLoading();
+    else if (result == MenuState::Canceled)
+        request.cancel();
+    else {
+        auto expected = MenuState::Tracking;
+        request.state.compare_exchange_strong(expected, result);
+    }
+    ::OleUninitialize();
+}
+
+} // namespace
+
+bool DesktopMenu::startTracking()
+{
+    auto expected = State::Loading;
+    return state.compare_exchange_strong(expected, State::Tracking);
+}
+
+bool DesktopMenu::failWhileLoading()
+{
+    auto expected = State::Loading;
+    return state.compare_exchange_strong(expected, State::Unavailable);
+}
+
+void DesktopMenu::cancel()
+{
+    auto expected = State::Loading;
+    if (state.compare_exchange_strong(expected, State::Canceled))
+        return;
+    expected = State::Tracking;
+    if (state.compare_exchange_strong(expected, State::Canceled)) {
+        if (HWND hwnd = popup.load())
+            ::PostMessageW(hwnd, WM_CANCELMODE, 0, 0);
+    }
+}
+
+std::shared_ptr<DesktopMenu> openDesktopMenu(HWND owner, POINT screenPt, const std::wstring& path, bool extended, UINT readyMessage)
+{
+    auto request = std::make_shared<DesktopMenu>();
+    request->owner = owner;
+    request->point = screenPt;
+    request->foreground = ::GetForegroundWindow();
+    request->started = ::GetTickCount64();
+    // A hung shell extension must not create an unbounded queue of workers.
+    static std::atomic<int> workers {0};
+    if (workers.fetch_add(1) < 2) {
+        try {
+            std::thread([request, path, extended, readyMessage] {
+                runDesktopMenu(*request, path, extended);
+                --workers;
+                DWORD process = 0;
+                if (::GetWindowThreadProcessId(request->owner, &process) && process == ::GetCurrentProcessId())
+                    ::PostMessageW(request->owner, readyMessage, 0, 0);
+            }).detach();
+            return request;
+        } catch (const std::system_error&) {
+        }
+    }
+    --workers;
+    request->failWhileLoading();
+    ::PostMessageW(owner, readyMessage, 0, 0);
+    return request;
+}
+
+bool showNativeContextMenu(HWND owner, POINT screenPt, const std::wstring& path)
+{
+    ComPtr<IContextMenu> cm;
+    HMENU menu = nullptr;
+    if (!buildShellMenu(owner, path, CMF_NORMAL | CMF_EXPLORE, cm, menu))
+        return false;
     ::SetForegroundWindow(owner);
     const UINT cmd = ::TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screenPt.x, screenPt.y, owner, nullptr);
-    if (cmd >= kIdFirst && cmd <= kIdLast) {
-        CMINVOKECOMMANDINFOEX info {};
-        info.cbSize = sizeof(info);
-        info.fMask = CMIC_MASK_UNICODE | CMIC_MASK_PTINVOKE;
-        info.hwnd = owner;
-        info.lpVerb = MAKEINTRESOURCEA(cmd - kIdFirst);
-        info.lpVerbW = MAKEINTRESOURCEW(cmd - kIdFirst);
-        info.nShow = SW_SHOWNORMAL;
-        info.ptInvoke = screenPt;
-        cm->InvokeCommand(reinterpret_cast<LPCMINVOKECOMMANDINFO>(&info));
-    }
+    if (cmd >= kIdFirst && cmd <= kIdLast)
+        invokeShellMenu(cm.Get(), cmd, owner, screenPt, 0);
     ::DestroyMenu(menu);
     return true;
 }

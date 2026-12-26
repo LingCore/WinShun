@@ -135,6 +135,9 @@ private:
 
     void showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* anchorRect = nullptr);
     void showTabContextMenu(BoxWindow& bw, int tabIndex, POINT screenPt);
+    bool requestDesktopMenu(BoxWindow& bw, const FileEntry& entry, POINT screenPt);
+    void cancelDesktopMenu();
+    void checkDesktopMenu(BoxWindow& bw);
     void showItemContextMenu(BoxWindow& bw, const FileEntry& entry, POINT screenPt);
     void beginRename(BoxWindow& bw, const FileEntry& entry);
     void openBoxSearch(BoxWindow& bw);
@@ -172,6 +175,7 @@ private:
     HHOOK m_mouseHook = nullptr;
     bool m_hidIconsForDesktopDblClick = false;
     bool m_menuOpen = false;
+    std::shared_ptr<DesktopMenu> m_desktopMenu;
     bool m_dragActive = false;
     enum class FileOrigin { Other, DesktopBox, DesktopIcon };
     FileOrigin m_fileOrigin = FileOrigin::Other;
