@@ -32,6 +32,12 @@ Item {
     property real boxWidth: Math.max(52, Math.ceil(widest.advanceWidth) + 24)
     property real unitWidth: hasUnit ? Math.ceil(unitText.implicitWidth) : 0
     readonly property real unitSpace: editable && unitWidth > 0 ? 6 + unitWidth : 0
+    readonly property bool exactGrid: stepSize > 0
+        && Math.abs(((to - from) / stepSize) - Math.round((to - from) / stepSize)) < 1e-6
+    readonly property real snappedValue: snap(slider.value)
+    property real lastPreviewed: NaN
+
+    Accessible.role: Accessible.Grouping
 
     signal previewed(real value)
     signal committed(real value)
@@ -58,18 +64,26 @@ Item {
         const k = steps > 0 ? Math.floor(n + 1e-9) + steps : Math.ceil(n - 1e-9) + steps
         return root.snap(Math.min(Math.max(root.from + k * root.stepSize, root.from), root.to))
     }
+    function emitPreview(v) {
+        if (v !== root.lastPreviewed) {
+            root.lastPreviewed = v
+            root.previewed(v)
+        }
+    }
     function commit() {
-        root.committed(root.snap(slider.value))
+        const v = root.snap(slider.value)
+        root.lastPreviewed = v
+        root.committed(v)
         slider.value = Qt.binding(() => root.value) // what the setting holds now
     }
     function typed(text) {
         const n = Number(String(text).replace(/[,\s]/g, ""))
         if (String(text).trim().length > 0 && isFinite(n) && root.snap(n) !== root.snap(root.value)) {
             slider.value = root.snap(n)
-            root.previewed(slider.value)
+            root.emitPreview(slider.value)
             root.commit()
         }
-        box.text = Qt.binding(() => root.shown(slider.value)) // also a value fitted to the one it had
+        box.text = Qt.binding(() => root.shown(root.snappedValue)) // also a value fitted to the one it had
     }
 
     implicitWidth: editable ? 176 + 10 + boxWidth + unitSpace : 240
@@ -85,6 +99,8 @@ Item {
         height: parent.height
         from: root.from
         to: root.to
+        stepSize: root.exactGrid ? root.stepSize : 0
+        snapMode: root.exactGrid ? Controls.Slider.SnapAlways : Controls.Slider.NoSnap
         value: root.value
         Accessible.name: root.label
         Keys.onPressed: (event) => {
@@ -106,7 +122,7 @@ Item {
             slider.pressed = true // as Qt's own arrow keys: committed when the key comes up
             if (target !== slider.value) {
                 slider.value = target
-                root.previewed(target)
+                root.emitPreview(target)
             }
         }
         // Held, a key repeats, each repeat after a release: only the last one ends it.
@@ -114,13 +130,16 @@ Item {
         onActiveFocusChanged: if (!slider.activeFocus && slider.pressed) slider.pressed = false // left while a key was down
         onMoved: {
             const v = root.snap(slider.value)
-            if (v !== slider.value)
-                slider.value = v // on a step while dragged; its binding comes back with the commit
-            root.previewed(v)
+            root.emitPreview(v)
             if (!slider.pressed)
                 root.commit()
         }
-        onPressedChanged: if (!slider.pressed) root.commit()
+        onPressedChanged: {
+            if (slider.pressed)
+                root.lastPreviewed = root.snap(slider.value)
+            else
+                root.commit()
+        }
         background: Rectangle {
             x: slider.leftPadding + slider.handle.width / 2
             y: (slider.height - height) / 2
@@ -160,14 +179,16 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         width: 36
         horizontalAlignment: Text.AlignRight
-        text: root.shown(slider.value) + root.unit
+        text: root.shown(root.snappedValue) + root.unit
         font.pixelSize: Theme.fontBody
         color: Theme.subtext
     }
     InputBox { // the value to type (editable): Enter or leaving it commits it, fitted
         id: box
         objectName: "settingSliderValue"
-        visible: root.editable
+        // Swap to the lightweight dragReadout while actively dragging so rapid
+        // slider movement never floods TextInput/DoubleValidator/UIA notifications.
+        visible: root.editable && !slider.pressed
         anchors.right: parent.right
         anchors.rightMargin: root.unitSpace
         anchors.verticalCenter: parent.verticalCenter
@@ -175,13 +196,29 @@ Item {
         height: Math.min(32, root.height)
         dpr: root.dpr
         horizontalAlignment: TextInput.AlignHCenter
-        text: root.shown(slider.value)
+        text: slider.pressed ? root.shown(root.value) : root.shown(root.snappedValue)
         validator: DoubleValidator { notation: DoubleValidator.StandardNotation; decimals: root.decimals }
         Accessible.name: root.label
         onEditingFinished: root.typed(text)
         // The validator lets Enter, and leaving, say so only for a number:
         // left empty (or "-"), the box shows the value again, nothing saved.
         onInputFocusedChanged: if (!inputFocused) root.typed(text)
+    }
+    Rectangle {
+        visible: root.editable && slider.pressed
+        anchors.fill: box
+        radius: Theme.controlRadius
+        color: Theme.control
+        border.width: Theme.edge(root.pixelRatio)
+        border.color: Theme.controlBorder
+
+        Text {
+            anchors.centerIn: parent
+            text: root.shown(root.snappedValue)
+            textFormat: Text.PlainText
+            font.pixelSize: Theme.fontBody
+            color: Theme.text
+        }
     }
     Text {
         id: unitText

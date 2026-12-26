@@ -831,6 +831,7 @@ Rectangle {
                 width: parent.width
                 spacing: 6
                 visible: card.settings.length > 0
+                Accessible.role: Accessible.Grouping
 
                 FontMetrics { id: valueMetrics; font.pixelSize: Theme.fontBody }
 
@@ -849,6 +850,7 @@ Rectangle {
                     delegate: Item {
                         id: settingRow
 
+                        Accessible.role: Accessible.Grouping
                         required property int index
                         readonly property var modelData: card.settings[index] ?? ({})
                         readonly property string kind: modelData.type ?? ""
