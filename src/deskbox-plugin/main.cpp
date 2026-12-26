@@ -357,7 +357,7 @@ protected:
             settingsCopy = m_hostSettings;
         }
         m_host->start(layoutCopy, lookCopy, settingsCopy);
-        if (layoutCopy.hideDesktopIcons)
+        if (layoutCopy.hideDesktopIcons && winshun::env("WINSHUN_DESKBOX_NO_DESKTOP_TOGGLE") != "1")
             deskbox::setDesktopIconsVisible(false);
 
         m_stopping = false;
@@ -875,12 +875,17 @@ protected:
                 setNotice("error", zh("备份失败：", "Backup failed: ") + err);
             }
         } else if (id == "reset_layout") {
+            const bool iconsHiddenNow = (winshun::env("WINSHUN_DESKBOX_NO_DESKTOP_TOGGLE") == "1")
+                ? true
+                : deskbox::setDesktopIconsVisible(false);
             {
                 const std::lock_guard lock(m_mutex);
                 deskbox::createLayoutBackup(dataPath(), m_layout);
                 m_layout = deskbox::defaultLayout(deskbox::primaryWorkAreaLogical(), chinese());
+                m_layout.hideDesktopIcons = iconsHiddenNow;
+                selectFirstNonEmptyTabs(m_layout);
                 m_ui.noticeTone = "ok";
-                m_ui.noticeText = zh("已恢复默认布局（原布局已自动备份）", "Reset to default layout (previous layout backed up)");
+                m_ui.noticeText = zh("已恢复默认整理布局（原布局已自动备份）", "Reset to default organized layout (previous layout backed up)");
             }
             saveState();
             syncHostLayout();
@@ -904,7 +909,7 @@ protected:
             const std::lock_guard lock(m_mutex);
             restoreIcons = m_layout.hideDesktopIcons;
         }
-        if (restoreIcons)
+        if (restoreIcons && winshun::env("WINSHUN_DESKBOX_NO_DESKTOP_TOGGLE") != "1")
             deskbox::setDesktopIconsVisible(true);
     }
 
@@ -922,21 +927,53 @@ private:
         return deskbox::lookOf(appearance(), theme(), locale(), m_hostSettings.boxOpacityPct);
     }
 
+    static void selectFirstNonEmptyTabs(deskbox::LayoutState& layout)
+    {
+        std::vector<deskbox::FileEntry> desktopEntries = deskbox::enumerateFolder(winshun::wide(deskbox::resolveKnownPath("%DESKTOP%")));
+        if (const std::wstring pub = deskbox::publicDesktopFolder(); !pub.empty()) {
+            auto pubEntries = deskbox::enumerateFolder(pub);
+            desktopEntries.insert(desktopEntries.end(), std::make_move_iterator(pubEntries.begin()), std::make_move_iterator(pubEntries.end()));
+        }
+        for (deskbox::Box& b : layout.boxes) {
+            if (b.tabs.size() <= 1)
+                continue;
+            for (std::size_t ti = 0; ti < b.tabs.size(); ++ti) {
+                const deskbox::Tab& t = b.tabs[ti];
+                if (t.kind != deskbox::BoxKind::Folder || t.filterMode.empty())
+                    continue;
+                const bool hasAny = std::ranges::any_of(desktopEntries, [&](const deskbox::FileEntry& e) {
+                    return deskbox::matchesCategoryFilter(t.filterMode, e.isFolder, e.ext);
+                });
+                if (hasAny) {
+                    b.activeTab = static_cast<int>(ti);
+                    break;
+                }
+            }
+        }
+    }
+
     void loadState()
     {
         const std::filesystem::path file = dataPath() / L"layout.json";
         std::string err;
         auto loaded = deskbox::loadLayoutFile(file, &err);
-        const std::lock_guard lock(m_mutex);
-        if (loaded) {
-            m_layout = std::move(*loaded);
-            if (m_layout.rules.empty())
-                m_layout.rules = deskbox::defaultOrganizeRules(chinese());
-        } else {
-            if (!err.empty())
-                log("warning", "layout load fallback: " + err);
-            m_layout = deskbox::defaultLayout(deskbox::primaryWorkAreaLogical(), chinese());
+        bool firstRun = false;
+        {
+            const std::lock_guard lock(m_mutex);
+            if (loaded) {
+                m_layout = std::move(*loaded);
+                if (m_layout.rules.empty())
+                    m_layout.rules = deskbox::defaultOrganizeRules(chinese());
+            } else {
+                if (!err.empty())
+                    log("warning", "layout load fallback: " + err);
+                m_layout = deskbox::defaultLayout(deskbox::primaryWorkAreaLogical(), chinese());
+                selectFirstNonEmptyTabs(m_layout);
+                firstRun = true;
+            }
         }
+        if (firstRun)
+            saveState();
     }
 
     void saveState()
@@ -1073,17 +1110,9 @@ private:
 
     void autoCategorizeDesktop(bool updateManager)
     {
-        // Enumerate user + public Desktop once so multi-tab category boxes automatically
-        // land on the first tab that actually has files (instead of an empty tab).
-        std::vector<deskbox::FileEntry> desktopEntries = deskbox::enumerateFolder(winshun::wide(deskbox::resolveKnownPath("%DESKTOP%")));
-        if (const std::wstring pub = deskbox::publicDesktopFolder(); !pub.empty()) {
-            auto pubEntries = deskbox::enumerateFolder(pub);
-            desktopEntries.insert(desktopEntries.end(), std::make_move_iterator(pubEntries.begin()), std::make_move_iterator(pubEntries.end()));
-        }
-
-        // Hide duplicate native Windows desktop icons so the wallpaper becomes clean
-        // immediately (restored automatically when disabling the plugin or toggling off).
-        const bool iconsHiddenNow = deskbox::setDesktopIconsVisible(false);
+        const bool iconsHiddenNow = (winshun::env("WINSHUN_DESKBOX_NO_DESKTOP_TOGGLE") == "1")
+            ? true
+            : deskbox::setDesktopIconsVisible(false);
 
         {
             const std::lock_guard lock(m_mutex);
@@ -1093,23 +1122,7 @@ private:
             m_layout.hideDesktopIcons = iconsHiddenNow;
             if (!keepRules.empty())
                 m_layout.rules = keepRules;
-
-            for (deskbox::Box& b : m_layout.boxes) {
-                if (b.tabs.size() <= 1)
-                    continue;
-                for (std::size_t ti = 0; ti < b.tabs.size(); ++ti) {
-                    const deskbox::Tab& t = b.tabs[ti];
-                    if (t.kind != deskbox::BoxKind::Folder || t.filterMode.empty())
-                        continue;
-                    const bool hasAny = std::ranges::any_of(desktopEntries, [&](const deskbox::FileEntry& e) {
-                        return deskbox::matchesCategoryFilter(t.filterMode, e.isFolder, e.ext);
-                    });
-                    if (hasAny) {
-                        b.activeTab = static_cast<int>(ti);
-                        break;
-                    }
-                }
-            }
+            selectFirstNonEmptyTabs(m_layout);
 
             m_ui.panel = "none";
             m_ui.noticeTone = "ok";

@@ -136,9 +136,10 @@ private slots:
         const std::filesystem::path layoutFile = dataDir / L"layout.json";
 
         LayoutState state = defaultLayout(RectI {0, 0, 1920, 1040}, true);
-        QCOMPARE(state.boxes.size(), 2u);
-        QCOMPARE(state.boxes[0].tabs.size(), 2u);
-        QCOMPARE(state.boxes[1].tabs.size(), 2u);
+        QCOMPARE(state.boxes.size(), 4u);
+        QVERIFY(state.hideDesktopIcons);
+        QCOMPARE(state.boxes[0].tabs.size(), 1u); // Apps
+        QCOMPARE(state.boxes[1].tabs.size(), 3u); // Docs / Images / Others
         state.privacyMode = true;
         state.boxes[0].accentHex = "#A8402C";
         state.boxes[1].collapsed = true;
@@ -157,17 +158,12 @@ private slots:
         QVERIFY2(backupPath.has_value(), err.c_str());
         const auto backups = listLayoutBackups(dataDir);
         QCOMPARE(backups.size(), 1u);
-        QCOMPARE(backups[0].boxCount, 2);
+        QCOMPARE(backups[0].boxCount, 4);
 
-        // Merge tab from box 1 into box 0.
-        const std::string tabId = state.boxes[1].tabs[0].id;
-        QVERIFY(mergeTabIntoBox(state, state.boxes[1].id, tabId, state.boxes[0].id));
-        QCOMPARE(state.boxes[0].tabs.size(), 3u);
-        QCOMPARE(state.boxes[1].tabs.size(), 1u);
-        // Merge the last remaining tab -> source box is removed cleanly.
-        const std::string lastTabId = state.boxes[1].tabs[0].id;
-        QVERIFY(mergeTabIntoBox(state, state.boxes[1].id, lastTabId, state.boxes[0].id));
-        QCOMPARE(state.boxes.size(), 1u);
+        // Merge tab from box 0 (single tab) into box 1 -> box 0 is removed cleanly.
+        const std::string tabId = state.boxes[0].tabs[0].id;
+        QVERIFY(mergeTabIntoBox(state, state.boxes[0].id, tabId, state.boxes[1].id));
+        QCOMPARE(state.boxes.size(), 3u);
         QCOMPARE(state.boxes[0].tabs.size(), 4u);
     }
 
@@ -445,6 +441,9 @@ private slots:
 
         // 2. Test full JSON-RPC resident lifecycle over stdio pipes.
         QProcess proc;
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert(u"WINSHUN_DESKBOX_NO_DESKTOP_TOGGLE"_s, u"1"_s);
+        proc.setProcessEnvironment(env);
         proc.start(QString::fromUtf8(WINSHUN_DESKBOX_EXE), {});
         QVERIFY2(proc.waitForStarted(5000), "WinShunDeskBox failed to start");
 

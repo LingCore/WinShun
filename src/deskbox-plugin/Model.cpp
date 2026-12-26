@@ -249,69 +249,8 @@ std::vector<OrganizeRule> defaultOrganizeRules(bool chinese)
 
 LayoutState defaultLayout(const RectI& workArea, bool chinese)
 {
-    LayoutState state;
-    const int margin = 20;
-    const int gap = 14;
-    const int boxW = std::clamp(348, kMinBoxWidth, std::max(kMinBoxWidth, workArea.width() / 3));
-    const int availH = std::max(kMinBoxHeight * 2 + gap, workArea.height() - margin * 2);
-    const int boxH1 = std::clamp((availH - gap) / 2, kMinBoxHeight, 360);
-    const int boxH2 = std::clamp((availH - gap) / 2, kMinBoxHeight, 320);
-    const int x = std::max(workArea.left + margin, workArea.right - margin - boxW);
-    const int y1 = workArea.top + margin;
-    const int y2 = y1 + boxH1 + gap;
-
-    // Box 1: Real-folder portal (Desktop + Downloads tabbed together!)
-    Box portal;
-    portal.id = "b-portal";
-    portal.x = x;
-    portal.y = y1;
-    portal.width = boxW;
-    portal.height = boxH1;
-    portal.tabs.push_back(Tab {
-        .id = "t-desktop",
-        .title = chinese ? "桌面文件" : "Desktop",
-        .kind = BoxKind::Folder,
-        .folderPath = "%DESKTOP%",
-        .sortBy = SortBy::Modified,
-        .sortDesc = true,
-    });
-    portal.tabs.push_back(Tab {
-        .id = "t-downloads",
-        .title = chinese ? "下载" : "Downloads",
-        .kind = BoxKind::Folder,
-        .folderPath = "%DOWNLOADS%",
-        .sortBy = SortBy::Modified,
-        .sortDesc = true,
-    });
-    state.boxes.push_back(std::move(portal));
-
-    // Box 2: WinShun-indexed Smart Box (Recent 7-day files + Scratchpad Note tab)
-    Box smart;
-    smart.id = "b-smart";
-    smart.x = x;
-    smart.y = y2;
-    smart.width = boxW;
-    smart.height = boxH2;
-    smart.tabs.push_back(Tab {
-        .id = "t-recent",
-        .title = chinese ? "最近 7 天文件" : "Recent 7 Days",
-        .kind = BoxKind::Smart,
-        .smartQuery = "",
-        .smartScope = "recent",
-        .smartDays = 7,
-        .smartLimit = 36,
-        .sortBy = SortBy::Modified,
-        .sortDesc = true,
-        .viewMode = ViewMode::List,
-    });
-    smart.tabs.push_back(Tab {
-        .id = "t-note",
-        .title = chinese ? "随手记" : "Quick Note",
-        .kind = BoxKind::Note,
-    });
-    state.boxes.push_back(std::move(smart));
-
-    state.rules = defaultOrganizeRules(chinese);
+    LayoutState state = categorizedDesktopLayout(workArea, chinese);
+    state.hideDesktopIcons = true;
     return state;
 }
 
