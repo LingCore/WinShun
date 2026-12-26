@@ -46,8 +46,20 @@ bool shellOpenRecycleBin();
 std::optional<std::wstring> createUniqueSubfolder(const std::wstring& parentDir, bool chinese);
 // Creates a new uniquely-named empty text file inside `parentDir`.
 std::optional<std::wstring> createUniqueTextFile(const std::wstring& parentDir, bool chinese);
+// Creates a new uniquely-named Markdown note (.md) inside `parentDir`.
+std::optional<std::wstring> createUniqueMarkdownFile(const std::wstring& parentDir, bool chinese);
 // Safely renames `fullPath` to `newLeafName` in the same folder (refuses invalid chars or overwrite).
 bool renameFileOrFolder(const std::wstring& fullPath, const std::wstring& newLeafName, std::wstring* errorOut = nullptr);
+// Opens Windows Terminal (or PowerShell fallback) at `dir`.
+bool openTerminalAt(const std::wstring& dir);
+// Opens native Windows File Properties dialog for `path`.
+bool showFileProperties(const std::wstring& path, HWND owner = nullptr);
+// Copies `paths` as CF_HDROP onto the Windows clipboard (compatible with Explorer, WeChat, browsers).
+bool copyFilesToClipboard(const std::vector<std::wstring>& paths);
+// Returns true if the Windows clipboard currently contains CF_HDROP files.
+bool clipboardHasFiles();
+// Pastes CF_HDROP files from the Windows clipboard into `targetDir` via IFileOperation (Explorer Ctrl+Z friendly).
+bool pasteFilesFromClipboard(const std::wstring& targetDir, HWND owner = nullptr);
 
 // Opens a file/folder with default Windows handler (unelevated user rights).
 bool shellOpenPath(const std::wstring& path);

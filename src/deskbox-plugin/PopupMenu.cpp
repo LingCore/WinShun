@@ -51,9 +51,15 @@ MenuMetrics measureMenu(IDWriteFactory* write, const Look& look, UINT dpi, const
 
     float maxTextW = 140.f * scale;
     float maxShortW = 0.f;
+    bool anySwatch = false;
+    bool anySubmenu = false;
     for (const MenuEntry& e : entries) {
         if (e.separator || !fmt)
             continue;
+        if (e.swatchArgb != 0)
+            anySwatch = true;
+        if (!e.children.empty())
+            anySubmenu = true;
         ComPtr<IDWriteTextLayout> lay;
         if (SUCCEEDED(write->CreateTextLayout(e.text.c_str(), static_cast<UINT32>(e.text.size()), fmt.Get(), 600.f * scale, m.rowH, &lay))) {
             DWRITE_TEXT_METRICS tm {};
@@ -71,9 +77,10 @@ MenuMetrics measureMenu(IDWriteFactory* write, const Look& look, UINT dpi, const
     }
 
     const float checkCol = 24.f * scale;
-    const float rightPad = 14.f * scale;
+    const float swatchExtra = anySwatch ? 16.f * scale : 0.f;
+    const float rightPad = (anySubmenu ? 24.f : 14.f) * scale;
     const float shortGap = maxShortW > 0.f ? 18.f * scale : 0.f;
-    const float totalW = std::clamp(m.pad * 2.f + checkCol + maxTextW + shortGap + maxShortW + rightPad, 180.f * scale, 340.f * scale);
+    const float totalW = std::clamp(m.pad * 2.f + checkCol + swatchExtra + maxTextW + shortGap + maxShortW + rightPad, 184.f * scale, 350.f * scale);
     m.width = static_cast<int>(std::ceil(totalW));
 
     float y = m.pad;
@@ -182,16 +189,39 @@ bool paintMenu(ID2D1Factory* d2d, IDWriteFactory* write, Surface& surface, const
                 D2D1::Point2F(cx + 4.4f * scale, cy - 3.2f * scale), brush.Get(), sw);
         }
 
+        // Optional color swatch dot (e.g. per-box accent color picker).
+        float textLeft = rowR.left + checkCol;
+        if (e.swatchArgb != 0) {
+            const float dotR = 4.5f * scale;
+            const float dotCx = textLeft + dotR + 1.f * scale;
+            const float dotCy = (rowR.top + rowR.bottom) * 0.5f;
+            brush->SetColor(d2dColor(e.swatchArgb));
+            rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(dotCx, dotCy), dotR, dotR), brush.Get());
+            brush->SetColor(d2dColor(look.menuEdge, 0.9f));
+            rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(dotCx, dotCy), dotR, dotR), brush.Get(), borderW);
+            textLeft += 16.f * scale;
+        }
+
         const std::uint32_t textCol = !e.enabled ? look.faint : (e.danger ? look.danger : look.text);
         if (fmtText) {
             brush->SetColor(d2dColor(textCol));
-            const float rightInset = e.shortcut.empty() ? 10.f * scale : 72.f * scale;
-            const D2D1_RECT_F tr = D2D1::RectF(rowR.left + checkCol, rowR.top, rowR.right - rightInset, rowR.bottom);
+            const float rightInset = !e.children.empty() ? 22.f * scale : (e.shortcut.empty() ? 10.f * scale : 74.f * scale);
+            const D2D1_RECT_F tr = D2D1::RectF(textLeft, rowR.top, rowR.right - rightInset, rowR.bottom);
             rt->DrawTextW(e.text.c_str(), static_cast<UINT32>(e.text.size()), fmtText.Get(), tr, brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
-        if (!e.shortcut.empty() && fmtShort) {
+        if (!e.children.empty()) {
+            // Crisp right-pointing submenu chevron.
+            brush->SetColor(d2dColor(e.enabled ? look.subtext : look.faint));
+            const float ax = rowR.right - 12.f * scale;
+            const float ay = (rowR.top + rowR.bottom) * 0.5f;
+            const float dx = 2.6f * scale;
+            const float dy = 4.0f * scale;
+            const float sw = std::max(1.25f, 1.3f * scale);
+            rt->DrawLine(D2D1::Point2F(ax - dx, ay - dy), D2D1::Point2F(ax + dx, ay), brush.Get(), sw);
+            rt->DrawLine(D2D1::Point2F(ax + dx, ay), D2D1::Point2F(ax - dx, ay + dy), brush.Get(), sw);
+        } else if (!e.shortcut.empty() && fmtShort) {
             brush->SetColor(d2dColor(look.faint));
-            const D2D1_RECT_F sr = D2D1::RectF(rowR.right - 74.f * scale, rowR.top, rowR.right - 10.f * scale, rowR.bottom);
+            const D2D1_RECT_F sr = D2D1::RectF(rowR.right - 76.f * scale, rowR.top, rowR.right - 10.f * scale, rowR.bottom);
             rt->DrawTextW(e.shortcut.c_str(), static_cast<UINT32>(e.shortcut.size()), fmtShort.Get(), sr, brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
     }
@@ -212,6 +242,7 @@ struct MenuSession {
     IDWriteFactory* write = nullptr;
     Look look;
     UINT dpi = 96;
+    RECT workArea {0, 0, 1920, 1040};
     const std::vector<MenuEntry>* entries = nullptr;
     MenuMetrics metrics;
     Surface surface;
@@ -219,6 +250,26 @@ struct MenuSession {
     int hover = -1;
     int chosenId = 0;
     bool done = false;
+
+    struct Child {
+        const std::vector<MenuEntry>* entries = nullptr;
+        MenuMetrics metrics;
+        Surface surface;
+        HWND hwnd = nullptr;
+        RECT screenRect {};
+        int parentIndex = -1;
+        int hover = -1;
+    } child;
+
+    static int hitInList(const std::vector<MenuEntry>& list, const MenuMetrics& m, int x, int y)
+    {
+        const POINT pt {x, y};
+        for (std::size_t i = 0; i < list.size(); ++i) {
+            if (!list[i].separator && list[i].enabled && ::PtInRect(&m.itemRects[i], pt))
+                return static_cast<int>(i);
+        }
+        return -1;
+    }
 
     void redraw()
     {
@@ -233,14 +284,76 @@ struct MenuSession {
         ::UpdateLayeredWindow(hwnd, nullptr, &dst, &sz, surface.dc, &src, 0, &bf, ULW_ALPHA);
     }
 
+    void redrawChild()
+    {
+        if (!child.hwnd || !child.entries || !paintMenu(d2d, write, child.surface, look, dpi, *child.entries, child.metrics, child.hover))
+            return;
+        POINT src {0, 0};
+        POINT dst {child.screenRect.left, child.screenRect.top};
+        SIZE sz {child.metrics.width, child.metrics.height};
+        BLENDFUNCTION bf {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+        ::UpdateLayeredWindow(child.hwnd, nullptr, &dst, &sz, child.surface.dc, &src, 0, &bf, ULW_ALPHA);
+    }
+
+    void closeChild()
+    {
+        if (child.hwnd && ::IsWindow(child.hwnd))
+            ::DestroyWindow(child.hwnd);
+        child.hwnd = nullptr;
+        child.entries = nullptr;
+        child.parentIndex = -1;
+        child.hover = -1;
+        child.surface.reset();
+    }
+
+    void openChild(int parentIdx, bool selectFirst = false)
+    {
+        if (parentIdx < 0 || parentIdx >= static_cast<int>(entries->size()))
+            return;
+        const MenuEntry& parent = (*entries)[static_cast<std::size_t>(parentIdx)];
+        if (parent.children.empty() || !parent.enabled)
+            return;
+        if (child.hwnd && child.parentIndex == parentIdx) {
+            if (selectFirst && child.hover < 0)
+                moveChildSelection(1);
+            return;
+        }
+        closeChild();
+
+        child.entries = &parent.children;
+        child.metrics = measureMenu(write, look, dpi, *child.entries);
+        child.parentIndex = parentIdx;
+        child.hover = -1;
+
+        RECT rootRc {};
+        ::GetWindowRect(hwnd, &rootRc);
+        const RECT& rowRc = metrics.itemRects[static_cast<std::size_t>(parentIdx)];
+        const int overlap = static_cast<int>(std::lround(4.0 * dpi / 96.0));
+        int x = rootRc.right - overlap;
+        if (x + child.metrics.width > workArea.right - 6)
+            x = std::max<int>(workArea.left + 6, rootRc.left - child.metrics.width + overlap);
+        int y = rootRc.top + rowRc.top - static_cast<int>(std::lround(child.metrics.pad));
+        if (y + child.metrics.height > workArea.bottom - 6)
+            y = std::max<int>(workArea.top + 6, workArea.bottom - 6 - child.metrics.height);
+        child.screenRect = RECT {x, y, x + child.metrics.width, y + child.metrics.height};
+
+        child.hwnd = ::CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+            kMenuClass, L"", WS_POPUP, x, y, child.metrics.width, child.metrics.height,
+            hwnd, nullptr, ::GetModuleHandleW(nullptr), nullptr);
+        if (!child.hwnd) {
+            closeChild();
+            return;
+        }
+        if (selectFirst)
+            moveChildSelection(1);
+        else
+            redrawChild();
+        ::ShowWindow(child.hwnd, SW_SHOWNA);
+    }
+
     int hitAt(int x, int y) const
     {
-        const POINT pt {x, y};
-        for (std::size_t i = 0; i < entries->size(); ++i) {
-            if (!(*entries)[i].separator && (*entries)[i].enabled && ::PtInRect(&metrics.itemRects[i], pt))
-                return static_cast<int>(i);
-        }
-        return -1;
+        return hitInList(*entries, metrics, x, y);
     }
 
     void moveSelection(int delta)
@@ -252,7 +365,24 @@ struct MenuSession {
             cur = (cur + delta + n) % n;
             if (!(*entries)[static_cast<std::size_t>(cur)].separator && (*entries)[static_cast<std::size_t>(cur)].enabled) {
                 hover = cur;
+                closeChild();
                 redraw();
+                return;
+            }
+        }
+    }
+
+    void moveChildSelection(int delta)
+    {
+        if (!child.entries) return;
+        const int n = static_cast<int>(child.entries->size());
+        if (n <= 0) return;
+        int cur = child.hover;
+        for (int step = 0; step < n; ++step) {
+            cur = (cur + delta + n) % n;
+            if (!(*child.entries)[static_cast<std::size_t>(cur)].separator && (*child.entries)[static_cast<std::size_t>(cur)].enabled) {
+                child.hover = cur;
+                redrawChild();
                 return;
             }
         }
@@ -272,10 +402,50 @@ LRESULT CALLBACK menuWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
     switch (msg) {
     case WM_MOUSEMOVE: {
-        const int idx = s->hitAt(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
-        if (idx != s->hover) {
-            s->hover = idx;
-            s->redraw();
+        const int x = GET_X_LPARAM(lp);
+        const int y = GET_Y_LPARAM(lp);
+        POINT screenPt {x, y};
+        ::ClientToScreen(hwnd, &screenPt);
+
+        if (s->child.hwnd && ::PtInRect(&s->child.screenRect, screenPt)) {
+            const int cIdx = MenuSession::hitInList(*s->child.entries, s->child.metrics,
+                screenPt.x - s->child.screenRect.left, screenPt.y - s->child.screenRect.top);
+            if (cIdx != s->child.hover) {
+                s->child.hover = cIdx;
+                s->redrawChild();
+            }
+            if (s->hover != s->child.parentIndex) {
+                s->hover = s->child.parentIndex;
+                s->redraw();
+            }
+            return 0;
+        }
+
+        const int idx = s->hitAt(x, y);
+        if (idx >= 0) {
+            if (s->child.hwnd && s->child.hover != -1) {
+                s->child.hover = -1;
+                s->redrawChild();
+            }
+            if (idx != s->hover) {
+                s->hover = idx;
+                s->redraw();
+            }
+            const MenuEntry& e = (*s->entries)[static_cast<std::size_t>(idx)];
+            if (!e.children.empty())
+                s->openChild(idx, false);
+            else if (s->child.hwnd)
+                s->closeChild();
+        } else {
+            if (s->child.hwnd) {
+                if (s->child.hover != -1) {
+                    s->child.hover = -1;
+                    s->redrawChild();
+                }
+            } else if (s->hover != -1) {
+                s->hover = -1;
+                s->redraw();
+            }
         }
         return 0;
     }
@@ -283,10 +453,28 @@ LRESULT CALLBACK menuWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_RBUTTONUP: {
         const int x = GET_X_LPARAM(lp);
         const int y = GET_Y_LPARAM(lp);
+        POINT screenPt {x, y};
+        ::ClientToScreen(hwnd, &screenPt);
+
+        if (s->child.hwnd && ::PtInRect(&s->child.screenRect, screenPt)) {
+            const int cIdx = MenuSession::hitInList(*s->child.entries, s->child.metrics,
+                screenPt.x - s->child.screenRect.left, screenPt.y - s->child.screenRect.top);
+            if (cIdx >= 0) {
+                s->chosenId = (*s->child.entries)[static_cast<std::size_t>(cIdx)].id;
+                s->done = true;
+            }
+            return 0;
+        }
+
         const int idx = s->hitAt(x, y);
         if (idx >= 0) {
-            s->chosenId = (*s->entries)[static_cast<std::size_t>(idx)].id;
-            s->done = true;
+            const MenuEntry& e = (*s->entries)[static_cast<std::size_t>(idx)];
+            if (!e.children.empty()) {
+                s->openChild(idx, false);
+            } else {
+                s->chosenId = e.id;
+                s->done = true;
+            }
         } else if (x < 0 || y < 0 || x >= s->metrics.width || y >= s->metrics.height) {
             s->done = true;
         }
@@ -296,26 +484,54 @@ LRESULT CALLBACK menuWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_RBUTTONDOWN: {
         const int x = GET_X_LPARAM(lp);
         const int y = GET_Y_LPARAM(lp);
-        if (x < 0 || y < 0 || x >= s->metrics.width || y >= s->metrics.height)
+        POINT screenPt {x, y};
+        ::ClientToScreen(hwnd, &screenPt);
+        const bool inChild = s->child.hwnd && ::PtInRect(&s->child.screenRect, screenPt);
+        const bool inRoot = x >= 0 && y >= 0 && x < s->metrics.width && y < s->metrics.height;
+        if (!inChild && !inRoot)
             s->done = true;
         return 0;
     }
     case WM_KEYDOWN: {
         if (wp == VK_ESCAPE) {
-            s->done = true;
+            if (s->child.hwnd)
+                s->closeChild();
+            else
+                s->done = true;
+            return 0;
+        }
+        if (wp == VK_LEFT && s->child.hwnd) {
+            s->closeChild();
+            return 0;
+        }
+        if (wp == VK_RIGHT && !s->child.hwnd && s->hover >= 0 && s->hover < static_cast<int>(s->entries->size())) {
+            if (!(*s->entries)[static_cast<std::size_t>(s->hover)].children.empty())
+                s->openChild(s->hover, true);
             return 0;
         }
         if (wp == VK_DOWN) {
-            s->moveSelection(1);
+            if (s->child.hwnd) s->moveChildSelection(1);
+            else s->moveSelection(1);
             return 0;
         }
         if (wp == VK_UP) {
-            s->moveSelection(-1);
+            if (s->child.hwnd) s->moveChildSelection(-1);
+            else s->moveSelection(-1);
             return 0;
         }
-        if (wp == VK_RETURN && s->hover >= 0 && s->hover < static_cast<int>(s->entries->size())) {
-            s->chosenId = (*s->entries)[static_cast<std::size_t>(s->hover)].id;
-            s->done = true;
+        if (wp == VK_RETURN) {
+            if (s->child.hwnd && s->child.hover >= 0 && s->child.hover < static_cast<int>(s->child.entries->size())) {
+                s->chosenId = (*s->child.entries)[static_cast<std::size_t>(s->child.hover)].id;
+                s->done = true;
+            } else if (s->hover >= 0 && s->hover < static_cast<int>(s->entries->size())) {
+                const MenuEntry& e = (*s->entries)[static_cast<std::size_t>(s->hover)];
+                if (!e.children.empty())
+                    s->openChild(s->hover, true);
+                else {
+                    s->chosenId = e.id;
+                    s->done = true;
+                }
+            }
             return 0;
         }
         return 0;
@@ -377,6 +593,7 @@ int showThemedMenu(HWND owner, POINT screenPt, const Look& look, const std::vect
     RECT work {0, 0, 1920, 1040};
     if (hMon && ::GetMonitorInfoW(hMon, &mi))
         work = mi.rcWork;
+    session.workArea = work;
 
     int x = screenPt.x;
     int y = screenPt.y;
@@ -408,6 +625,7 @@ int showThemedMenu(HWND owner, POINT screenPt, const Look& look, const std::vect
 
     if (::GetCapture() == session.hwnd)
         ::ReleaseCapture();
+    session.closeChild();
     ::DestroyWindow(session.hwnd);
     return session.chosenId;
 }

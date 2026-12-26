@@ -10,6 +10,7 @@
 //   - Offscreen visual preview (--preview <dir>) PNG generation
 
 #include "BoxRenderer.h"
+#include "ConflictCheck.h"
 #include "DesktopLayer.h"
 #include "Look.h"
 #include "ManagerUi.h"
@@ -142,6 +143,8 @@ private slots:
         LayoutState state = defaultLayout(RectI {0, 0, 1920, 1040}, true);
         QCOMPARE(state.boxes.size(), 4u);
         QVERIFY(state.hideDesktopIcons);
+        QVERIFY(!state.onboardingShown);
+        state.onboardingShown = true;
         QCOMPARE(state.boxes[0].tabs.size(), 1u); // Apps
         QCOMPARE(state.boxes[1].tabs.size(), 3u); // Docs / Images / Others
         state.privacyMode = true;
@@ -155,6 +158,13 @@ private slots:
         const auto loaded = loadLayoutFile(layoutFile, &err);
         QVERIFY2(loaded.has_value(), err.c_str());
         QCOMPARE(*loaded, state);
+
+        // Legacy layout.json without onboardingShown defaults to true so existing users aren't re-prompted.
+        const std::filesystem::path legacyFile = dataDir / L"legacy.json";
+        QVERIFY(writeBytes(legacyFile, R"({"version":1,"boxes":[]})"));
+        const auto legacy = loadLayoutFile(legacyFile, &err);
+        QVERIFY2(legacy.has_value(), err.c_str());
+        QVERIFY(legacy->onboardingShown);
 
         // Verify no mojibake sibling folder was created next to 中文配置目录.
         QCOMPARE(QDir(temp.path()).entryList(QDir::Dirs | QDir::NoDotAndDotDot), QStringList {u"中文配置目录"_s});
@@ -388,12 +398,19 @@ private slots:
         QVERIFY(std::filesystem::is_directory(std::filesystem::path(*f1)));
         QVERIFY(std::filesystem::is_directory(std::filesystem::path(*f2)));
 
-        // Create unique text files.
+        // Create unique text & Markdown files.
         const auto t1 = createUniqueTextFile(dir.wstring(), false);
         const auto t2 = createUniqueTextFile(dir.wstring(), false);
         QVERIFY(t1.has_value() && t2.has_value());
         QVERIFY(*t1 != *t2);
         QVERIFY(std::filesystem::is_regular_file(std::filesystem::path(*t1)));
+
+        const auto m1 = createUniqueMarkdownFile(dir.wstring(), true);
+        const auto m2 = createUniqueMarkdownFile(dir.wstring(), true);
+        QVERIFY(m1.has_value() && m2.has_value());
+        QVERIFY(*m1 != *m2);
+        QVERIFY(std::filesystem::path(*m1).extension() == L".md");
+        QVERIFY(std::filesystem::is_regular_file(std::filesystem::path(*m1)));
 
         // Valid rename works.
         std::wstring err;
@@ -467,15 +484,17 @@ private slots:
         QVERIFY(!BoxRenderer::isSingleClickControl(HitKind::HeaderDrag));
         QVERIFY(!BoxRenderer::isSingleClickControl(HitKind::Item));
 
-        // Verify themed popup menu renders cleanly with Win顺 nativeLook menu tokens.
+        // Verify themed popup menu renders cascading arrows & color swatches cleanly.
         Surface menuSurf;
         const std::vector<MenuEntry> entries = {
-            {.id = 1, .text = L"一键整理桌面"},
+            {.id = 1, .text = L"新建", .children = {
+                {.id = 11, .text = L"新建文件夹"},
+            }},
             MenuEntry::sep(),
-            {.id = 2, .text = L"紧凑列表视图", .checked = true},
+            {.id = 2, .text = L"暖红", .checked = true, .swatchArgb = 0xFFC84B31u},
         };
         QVERIFY(renderThemedMenuPreview(menuSurf, look, 144, entries, 0));
-        QVERIFY(menuSurf.width >= 200 && menuSurf.height >= 90);
+        QVERIFY(menuSurf.width >= 180 && menuSurf.height >= 90);
         const auto* mpx = static_cast<const std::uint8_t*>(menuSurf.bits);
         QCOMPARE(mpx[(40 * menuSurf.width + 40) * 4 + 3], std::uint8_t {255}); // solid themed menu surface
 
@@ -552,6 +571,47 @@ private slots:
         QVERIFY(std::ranges::any_of(renWin["body"].toArray(), [](const winshun::Json& n) { return n["fill"].toBool(); }));
     }
 
+    void conflictDetectionAndWelcomeUi()
+    {
+        // Known third-party desktop organizers match case-insensitively; unrelated apps do not.
+        QVERIFY(!matchOrganizerProcessName(L"Coodesker.exe", true).empty());
+        QVERIFY(!matchOrganizerProcessName(L"coodesker64.exe", false).empty());
+        QVERIFY(!matchOrganizerProcessName(L"Fences.exe", true).empty());
+        QVERIFY(!matchOrganizerProcessName(L"DesktopMgr64.exe", true).empty());
+        QVERIFY(!matchOrganizerProcessName(L"PecoFence.exe", false).empty());
+        QVERIFY(!matchOrganizerProcessName(L"DeskBox.exe", true).empty());
+        QVERIFY(matchOrganizerProcessName(L"explorer.exe", true).empty());
+        QVERIFY(matchOrganizerProcessName(L"WinShun.exe", true).empty());
+        QVERIFY(matchOrganizerProcessName(L"wallpaper64.exe", true).empty());
+
+        // WinShun.ini FolderMenu double-click conflict parser.
+        QVERIFY(!parseWinShunFolderMenuConflict("[General]\nFolderMenu=off\nFolderMenuDesktop=true\nFolderMenuDouble=true\n"));
+        QVERIFY(!parseWinShunFolderMenuConflict("[General]\nFolderMenu=on\nFolderMenuDesktop=true\nFolderMenuDouble=false\n"));
+        QVERIFY(!parseWinShunFolderMenuConflict("[General]\nFolderMenu=on\nFolderMenuDesktop=false\nFolderMenuDouble=true\n"));
+        QVERIFY(parseWinShunFolderMenuConflict("[General]\nFolderMenu=on\nFolderMenuDesktop=true\nFolderMenuDouble=true\n"));
+        QVERIFY(parseWinShunFolderMenuConflict("[General]\nFolderMenu=desktop\nFolderMenuDesktop=true\nFolderMenuDouble=true\n"));
+
+        // Welcome window JSON: clean state vs third-party conflict vs gesture conflict.
+        const ConflictReport clean;
+        const auto cleanWin = buildWelcomeWindow(clean, true, Lang::Zh);
+        QCOMPARE(cleanWin["id"].toString(), std::string("welcome"));
+        QCOMPARE(cleanWin["body"].toArray()[0]["tone"].toString(), std::string("ok"));
+
+        ConflictReport thirdParty;
+        thirdParty.thirdPartyApps = {"酷呆桌面 (Coodesker)"};
+        const auto warnWin = buildWelcomeWindow(thirdParty, true, Lang::Zh);
+        QCOMPARE(warnWin["body"].toArray()[0]["tone"].toString(), std::string("warn"));
+        QCOMPARE(warnWin["body"].toArray()[0]["action"]["id"].toString(), std::string("welcome_takeover"));
+
+        // Manager window also surfaces the conflict banner at the top when present.
+        const LayoutState layout = defaultLayout(RectI {0, 0, 1920, 1040}, true);
+        ManagerState ui;
+        const auto mgrWithConflict = buildManagerWindow(layout, ui, {}, {}, Lang::Zh, thirdParty);
+        QCOMPARE(mgrWithConflict["body"].toArray()[0]["type"].toString(), std::string("banner"));
+        QCOMPARE(mgrWithConflict["body"].toArray()[0]["tone"].toString(), std::string("warn"));
+        QCOMPARE(mgrWithConflict["body"].toArray()[0]["action"]["id"].toString(), std::string("recheck_conflicts"));
+    }
+
     void processPipeLifecycleAndPreview()
     {
         QTemporaryDir temp;
@@ -575,6 +635,7 @@ private slots:
                 u"collapsed-header.png"_s,
                 u"note-light-zh.png"_s,
                 u"menu-brand-dark-150.png"_s,
+                u"menu-submenu-150.png"_s,
                 u"menu-fluent-light-150.png"_s,
                 u"edge-capsule-right-150.png"_s,
                 u"edge-capsule-top-150.png"_s,

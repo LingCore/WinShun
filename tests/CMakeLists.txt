@@ -916,6 +916,7 @@ winshun_test(tst_otp
 winshun_test(tst_deskbox
     SOURCES deskbox-plugin/Model.cpp deskbox-plugin/Matcher.cpp
             deskbox-plugin/Organizer.cpp deskbox-plugin/BoxRenderer.cpp
+            deskbox-plugin/ConflictCheck.cpp
             deskbox-plugin/PopupMenu.cpp deskbox-plugin/DesktopLayer.cpp
             deskbox-plugin/ShellBridge.cpp deskbox-plugin/ManagerUi.cpp
     INCLUDES deskbox-plugin plugins-sdk core

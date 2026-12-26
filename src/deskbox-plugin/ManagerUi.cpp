@@ -383,15 +383,62 @@ Json::Array buildBackupsTab(const LayoutState& layout, const std::vector<BackupI
     return children;
 }
 
+std::string joinApps(const std::vector<std::string>& apps, bool zh)
+{
+    std::string out;
+    for (std::size_t i = 0; i < apps.size(); ++i) {
+        if (i) out += zh ? "、" : ", ";
+        out += apps[i];
+    }
+    return out;
+}
+
+Json buildConflictBanner(const ConflictReport& conflicts, bool zh, bool inWelcome)
+{
+    if (!conflicts.thirdPartyApps.empty()) {
+        const std::string names = joinApps(conflicts.thirdPartyApps, zh);
+        Json::Object o {
+            {"type", "banner"},
+            {"tone", "warn"},
+            {"title", zh ? ("检测到其他桌面整理软件正在运行：" + names)
+                         : ("Another desktop organizer is running: " + names)},
+            {"text", zh ? "两款桌面整理同时运行容易出现盒子叠压、原生图标开关冲突或双击互相抢占。建议先退出对方，再一键接管整理；或仅把本插件当映射盒子试用。"
+                        : "Running two desktop organizers together can cause overlapping boxes and icon/double-click conflicts. Quit the other app before taking over desktop icons, or use boxes without hiding native icons."},
+            {"action", makeBtn(inWelcome ? "welcome_takeover" : "recheck_conflicts",
+                           inWelcome ? (zh ? "我已退出，立即接管" : "I've Quit — Organize Now")
+                                     : (zh ? "重新检测" : "Re-check"),
+                           "ph:arrows-clockwise")},
+        };
+        return Json(std::move(o));
+    }
+    if (conflicts.winShunFolderMenuDblClick) {
+        Json::Object o {
+            {"type", "banner"},
+            {"tone", "warn"},
+            {"title", zh ? "检测到双击桌面手势冲突" : "Desktop Double-Click Gesture Overlap"},
+            {"text", zh ? "你同时开启了 Win顺「双击桌面弹出文件夹菜单」与本插件「双击桌面空白处隐藏全部」。建议把 Win顺 文件夹菜单改为中键，或点击右侧按钮关闭本插件的双击清屏。"
+                        : "Both WinShun's Desktop Folder Menu and Desktop Boxes' double-click hide are set to double-click. Switch WinShun's Folder Menu to middle-click, or turn off double-click hide here."},
+            {"action", makeBtn(inWelcome ? "welcome_disable_dblclick" : "disable_dblclick_hide",
+                           zh ? "关闭本插件双击清屏" : "Disable Double-Click Hide")},
+        };
+        return Json(std::move(o));
+    }
+    return Json();
+}
+
 } // namespace
 
 Json buildManagerWindow(const LayoutState& layout, const ManagerState& ui,
-    const std::vector<UndoBatch>& undoHistory, const std::vector<BackupInfo>& backups, Lang lang)
+    const std::vector<UndoBatch>& undoHistory, const std::vector<BackupInfo>& backups,
+    Lang lang, const ConflictReport& conflicts)
 {
     const bool zh = lang != Lang::En;
     Json::Array body;
     Json::Object values;
 
+    if (conflicts.any()) {
+        body.push_back(buildConflictBanner(conflicts, zh, false));
+    }
     if (!ui.noticeText.empty()) {
         body.push_back(Json::Object {
             {"type", "banner"},
@@ -495,6 +542,84 @@ Json buildRenameWindow(const ManagerState& ui, Lang lang)
             {"actions", Json::Array {
                 Json(Json::Object {{"type", "button"}, {"text", zh ? "取消" : "Cancel"}, {"close", true}}),
                 makeBtn("confirm_rename", zh ? "确定" : "Rename", "ph:check", "primary"),
+            }},
+        }},
+    });
+}
+
+Json buildWelcomeWindow(const ConflictReport& conflicts, bool doubleClickHide, Lang lang)
+{
+    const bool zh = lang != Lang::En;
+    Json::Array body;
+
+    if (conflicts.any()) {
+        body.push_back(buildConflictBanner(conflicts, zh, true));
+    } else {
+        body.push_back(Json::Object {
+            {"type", "banner"},
+            {"tone", "ok"},
+            {"title", zh ? "已为你自动分盒整理桌面，原文件 100% 保持不动"
+                         : "Your desktop is organized — every original file stays untouched"},
+            {"text", zh ? "桌面文件仍在原来的文件夹里，只是按类型分盒展示并临时隐藏了重复的原生图标；关闭或卸载插件后桌面自动恢复原样，不锁文件、不注入资源管理器。"
+                        : "Your files never leave their real folders. Duplicate native icons are hidden cleanly and restored automatically if you disable or uninstall this plugin."},
+        });
+    }
+
+    body.push_back(Json::Object {
+        {"type", "card"},
+        {"title", zh ? "5 条最顺手的技巧" : "5 Quick Tips"},
+        {"children", Json::Array {
+            Json(Json::Object {
+                {"type", "kv"},
+                {"items", Json::Array {
+                    Json(Json::Object {
+                        {"label", zh ? "双击桌面空白处" : "Double-click desktop"},
+                        {"value", doubleClickHide
+                                ? (zh ? "一键隐藏全部盒子与图标，还你纯净壁纸；再双击平滑恢复"
+                                      : "Hide all boxes & desktop icons for a clean wallpaper; double-click again to restore")
+                                : (zh ? "当前已关闭，可在盒子右键「桌面设置」里随时开启"
+                                      : "Currently off — enable anytime in Box Menu › Desktop Settings")},
+                    }),
+                    Json(Json::Object {
+                        {"label", zh ? "多标签拖拽" : "Tab drag & drop"},
+                        {"value", zh ? "按住标签页拖到另一盒子即可合并，拖到空白处拆成独立盒子；拖文件悬停标签自动切页"
+                                     : "Drag a tab onto another box to merge, or onto empty desktop to split; hover a tab while dragging files to auto-switch"},
+                    }),
+                    Json(Json::Object {
+                        {"label", zh ? "贴边胶囊与隐私" : "Capsule & privacy"},
+                        {"value", zh ? "右键盒子「外观与行为」可开贴边自动收起胶囊与卡片点缀色；Win+Alt+P 一键投屏隐私遮蔽"
+                                     : "Right-click › Appearance & Behavior for edge auto-dock capsule & accent color; Win+Alt+P toggles Privacy Shield"},
+                    }),
+                    Json(Json::Object {
+                        {"label", zh ? "速览与拼音筛选" : "Peek & Pinyin filter"},
+                        {"value", zh ? "全屏工作时按 Win+Alt+Space 把盒子浮到最前，点进盒子直接打拼音/字母即时筛选"
+                                     : "Press Win+Alt+Space while working full-screen to bring boxes to front; type to filter immediately"},
+                    }),
+                    Json(Json::Object {
+                        {"label", zh ? "盒内完整闭环" : "Full in-box workflow"},
+                        {"value", zh ? "支持 Ctrl+C / Ctrl+V 复制粘贴文件、F2 重命名、Del 移入回收站，右键直达新建、终端与回收站"
+                                     : "Supports Ctrl+C / Ctrl+V copy & paste, F2 rename, Delete to Recycle Bin, plus New File, Terminal & Recycle Bin in right-click menu"},
+                    }),
+                }},
+            }),
+        }},
+    });
+
+    return Json(Json::Object {
+        {"id", "welcome"},
+        {"title", zh ? "欢迎使用桌面盒子" : "Welcome to Desktop Boxes"},
+        {"icon", "ph:squares-four"},
+        {"width", 580},
+        {"height", conflicts.any() ? 515 : 475},
+        {"minWidth", 480},
+        {"minHeight", 420},
+        {"scrollable", true},
+        {"body", Json(std::move(body))},
+        {"footer", Json::Object {
+            {"text", zh ? "此提示仅首次显示，随时可在右键菜单「桌面设置」再看" : "Shown once — reopen anytime from Box Menu › Desktop Settings"},
+            {"actions", Json::Array {
+                makeBtn("welcome_open_manager", zh ? "管理盒子与规则…" : "Manage Boxes…"),
+                Json(Json::Object {{"type", "button"}, {"text", zh ? "开始使用" : "Get Started"}, {"variant", "primary"}, {"close", true}}),
             }},
         }},
     });

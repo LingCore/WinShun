@@ -22,6 +22,8 @@ struct MenuEntry {
     bool checked = false;
     bool enabled = true;
     bool danger = false;
+    std::uint32_t swatchArgb = 0; // optional color dot (0xAARRGGBB) shown before text
+    std::vector<MenuEntry> children; // optional 1-level cascading submenu
 
     static MenuEntry sep() { return MenuEntry {.separator = true}; }
 };

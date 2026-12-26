@@ -94,6 +94,7 @@ struct LayoutState {
     bool hidden = false; // user toggled hide-all boxes
     bool privacyMode = false; // global privacy shield
     bool hideDesktopIcons = false; // opt-in system desktop icon hide
+    bool onboardingShown = false; // true after first-run welcome card has been shown
     std::vector<Box> boxes;
     std::vector<OrganizeRule> rules;
 

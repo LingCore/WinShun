@@ -19,6 +19,7 @@
 
 #include "BoxHost.h"
 #include "BoxRenderer.h"
+#include "ConflictCheck.h"
 #include "DesktopLayer.h"
 #include "IdleTrim.h"
 #include "Look.h"
@@ -61,6 +62,7 @@ constexpr const char* kIconNote = "ph:note-pencil";
 constexpr const char* kIconOrganize = "ph:broom";
 constexpr const char* kIconUndo = "ph:arrow-u-up-left";
 constexpr const char* kIconTrash = "ph:trash";
+constexpr const char* kIconInfo = "ph:info";
 
 int intSetting(const Json& s, const char* key, int fallback, int low, int high)
 {
@@ -283,27 +285,62 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
         ok &= renderCase(L"tab-drop-target-150.png", "fluent", true, "zh", 144, dropBox, sampleItems, {}, false, {}, false, true);
     }
 
-    // Themed D2D popup menu previews (Brand Dark & Fluent Light at 150% DPI).
+    // Themed D2D popup menu previews (cascading top-level + color-swatch submenu at 150% DPI).
     const std::vector<deskbox::MenuEntry> menuSample = {
-        {.id = 1, .text = L"\u4e00\u952e\u6309\u7c7b\u578b\u5206\u76d2\u6574\u7406\u684c\u9762"},
-        {.id = 2, .text = L"\u6574\u7406\u684c\u9762\u6587\u4ef6\uff08\u9884\u89c8\u79fb\u52a8\uff09\u2026"},
-        {.id = 3, .text = L"\u9690\u85cf\u7cfb\u7edf\u539f\u751f\u684c\u9762\u56fe\u6807", .checked = true},
+        {.id = 1, .text = L"\u65b0\u5efa", .children = {
+            {.id = 11, .text = L"\u65b0\u5efa\u6587\u4ef6\u5939"},
+            {.id = 12, .text = L"\u65b0\u5efa\u6587\u672c\u6587\u6863 (.txt)"},
+            {.id = 13, .text = L"\u65b0\u5efa Markdown \u7b14\u8bb0 (.md)"},
+        }},
+        {.id = 2, .text = L"\u7c98\u8d34 (Ctrl+V)", .enabled = false},
         deskbox::MenuEntry::sep(),
-        {.id = 4, .text = L"\u56fe\u6807\u7f51\u683c\u89c6\u56fe"},
-        {.id = 5, .text = L"\u7d27\u51d1\u5217\u8868\u89c6\u56fe", .checked = true},
+        {.id = 3, .text = L"\u5728\u8d44\u6e90\u7ba1\u7406\u5668\u4e2d\u6253\u5f00"},
+        {.id = 4, .text = L"\u5728\u6b64\u6253\u5f00\u7ec8\u7aef"},
         deskbox::MenuEntry::sep(),
-        {.id = 6, .text = L"\u7ba1\u7406\u684c\u9762\u76d2\u5b50\u4e0e\u89c4\u5219\u2026"},
+        {.id = 5, .text = L"\u6392\u5e8f\u65b9\u5f0f", .children = {
+            {.id = 51, .text = L"\u6309\u540d\u79f0", .checked = true},
+            {.id = 52, .text = L"\u6309\u4fee\u6539\u65f6\u95f4"},
+        }},
+        {.id = 6, .text = L"\u5916\u89c2\u4e0e\u884c\u4e3a", .children = {
+            {.id = 61, .text = L"\u56fe\u6807\u7f51\u683c\u89c6\u56fe", .checked = true},
+            {.id = 62, .text = L"\u7d27\u51d1\u5217\u8868\u89c6\u56fe"},
+        }},
+        {.id = 7, .text = L"\u684c\u9762\u6574\u7406", .children = {
+            {.id = 71, .text = L"\u4e00\u952e\u6309\u7c7b\u578b\u5206\u76d2\u6574\u7406\u684c\u9762"},
+        }},
+        deskbox::MenuEntry::sep(),
+        {.id = 8, .text = L"\u7ba1\u7406\u684c\u9762\u76d2\u5b50\u4e0e\u89c4\u5219\u2026"},
+    };
+    const std::vector<deskbox::MenuEntry> swatchSubmenuSample = {
+        {.id = 1, .text = L"\u56fe\u6807\u7f51\u683c\u89c6\u56fe", .checked = true},
+        {.id = 2, .text = L"\u7d27\u51d1\u5217\u8868\u89c6\u56fe"},
+        deskbox::MenuEntry::sep(),
+        {.id = 3, .text = L"\u8d34\u8fb9\u81ea\u52a8\u6536\u8d77\uff08\u80f6\u56ca\uff09"},
+        {.id = 4, .text = L"\u9501\u5b9a\u4f4d\u7f6e\u4e0e\u5927\u5c0f"},
+        deskbox::MenuEntry::sep(),
+        {.id = 10, .text = L"\u9ed8\u8ba4\u4e3b\u9898\u8272", .checked = true, .swatchArgb = 0xFFE86F51u},
+        {.id = 11, .text = L"\u6696\u7ea2", .swatchArgb = 0xFFC84B31u},
+        {.id = 12, .text = L"\u6674\u84dd", .swatchArgb = 0xFF2B6CB0u},
+        {.id = 13, .text = L"\u7fe0\u7eff", .swatchArgb = 0xFF2F855Au},
+        {.id = 14, .text = L"\u7425\u73c0", .swatchArgb = 0xFFB7791Fu},
+        {.id = 15, .text = L"\u7d2b\u7f57\u5170", .swatchArgb = 0xFF6B46C1u},
     };
     {
         deskbox::Surface ms;
         const deskbox::Look brandDark = deskbox::lookOf(Json::Object {{"uiStyle", "brand"}, {"corners", "round"}}, "dark", "zh", 92);
-        ok &= deskbox::renderThemedMenuPreview(ms, brandDark, 144, menuSample, 1)
+        ok &= deskbox::renderThemedMenuPreview(ms, brandDark, 144, menuSample, 0)
             && deskbox::BoxRenderer::saveSurfacePng(ms, outDir / L"menu-brand-dark-150.png");
     }
     {
         deskbox::Surface ms;
+        const deskbox::Look brandDark = deskbox::lookOf(Json::Object {{"uiStyle", "brand"}, {"corners", "round"}}, "dark", "zh", 92);
+        ok &= deskbox::renderThemedMenuPreview(ms, brandDark, 144, swatchSubmenuSample, 8)
+            && deskbox::BoxRenderer::saveSurfacePng(ms, outDir / L"menu-submenu-150.png");
+    }
+    {
+        deskbox::Surface ms;
         const deskbox::Look fluentLight = deskbox::lookOf(Json::Object {{"uiStyle", "fluent"}, {"corners", "round"}}, "light", "zh", 92);
-        ok &= deskbox::renderThemedMenuPreview(ms, fluentLight, 144, menuSample, 0)
+        ok &= deskbox::renderThemedMenuPreview(ms, fluentLight, 144, menuSample, 6)
             && deskbox::BoxRenderer::saveSurfacePng(ms, outDir / L"menu-fluent-light-150.png");
     }
     {
@@ -341,12 +378,35 @@ protected:
         cbs.onOpenManager = [this](const std::string&) {
             openManager("boxes");
         };
+        cbs.onAddNewBox = [this]() {
+            openManagerWithPanel("boxes", "add_folder");
+        };
+        cbs.onPreviewOrganize = [this]() {
+            previewOrganizeInManager();
+        };
+        cbs.onOpenWelcome = [this]() {
+            openWelcomeWindow();
+        };
         cbs.onAutoCategorizeDesktop = [this]() {
             autoCategorizeDesktop(false);
         };
         cbs.onUndoOrganize = [this]() {
             const std::string msg = runUndoFromCommand();
             notifyUser(msg);
+        };
+        cbs.onRemoveBox = [this](const std::string& boxId) {
+            bool removed = false;
+            {
+                const std::lock_guard lock(m_mutex);
+                const std::size_t before = m_layout.boxes.size();
+                std::erase_if(m_layout.boxes, [&](const deskbox::Box& b) { return b.id == boxId; });
+                removed = m_layout.boxes.size() != before;
+            }
+            if (removed) {
+                saveState();
+                syncHostLayout();
+                notifyUser(zh("已移除盒子（磁盘上的原文件保持不动）", "Box removed (your files on disk are untouched)"));
+            }
         };
         cbs.onToggleDesktopIcons = [this](bool hide) {
             const bool ok = deskbox::setDesktopIconsVisible(!hide);
@@ -392,6 +452,23 @@ protected:
             log(level, text);
         };
 
+        bool dblClickHideNow = true;
+        bool needOnboarding = false;
+        {
+            const std::lock_guard lock(m_mutex);
+            dblClickHideNow = m_hostSettings.doubleClickHide;
+            needOnboarding = !m_layout.onboardingShown;
+        }
+        const deskbox::ConflictReport conflicts = deskbox::detectDesktopConflicts(dblClickHideNow, chinese());
+        const bool headlessTest = (winshun::env("WINSHUN_DESKBOX_NO_DESKTOP_TOGGLE") == "1");
+
+        // On first run, if another desktop organizer is already running, do NOT fight it
+        // by hiding native desktop icons — keep icons visible and let the user decide in the welcome card.
+        if (needOnboarding && !conflicts.thirdPartyApps.empty()) {
+            const std::lock_guard lock(m_mutex);
+            m_layout.hideDesktopIcons = false;
+        }
+
         m_host = std::make_unique<deskbox::BoxHost>(dataPath(), std::move(cbs));
         deskbox::LayoutState layoutCopy;
         deskbox::Look lookCopy;
@@ -403,8 +480,28 @@ protected:
             settingsCopy = m_hostSettings;
         }
         m_host->start(layoutCopy, lookCopy, settingsCopy);
-        if (layoutCopy.hideDesktopIcons && winshun::env("WINSHUN_DESKBOX_NO_DESKTOP_TOGGLE") != "1")
+        if (layoutCopy.hideDesktopIcons && !headlessTest)
             deskbox::setDesktopIconsVisible(false);
+
+        if (!headlessTest) {
+            if (needOnboarding) {
+                {
+                    const std::lock_guard lock(m_mutex);
+                    m_layout.onboardingShown = true;
+                }
+                saveState();
+                openWelcomeWindow(&conflicts);
+            } else if (!conflicts.thirdPartyApps.empty()) {
+                std::string names;
+                for (std::size_t i = 0; i < conflicts.thirdPartyApps.size(); ++i) {
+                    if (i) names += chinese() ? "、" : ", ";
+                    names += conflicts.thirdPartyApps[i];
+                }
+                log("warning", "detected running desktop organizer conflict: " + names);
+                notifyUser(zh("检测到其他桌面整理软件正在运行（" + names + "），容易冲突，建议退出对方或只保留一款",
+                    "Another desktop organizer is running (" + names + "). Quit one to avoid conflicts."));
+            }
+        }
 
         m_stopping = false;
         m_smartThread = std::thread([this] { smartRefreshLoop(); });
@@ -489,6 +586,7 @@ protected:
         items.push_back(Json::Object {{"id", "undo"}, {"title", zh("撤销上次整理", "Undo Last Organize")}, {"enabled", hasUndo}});
         items.push_back(Json::Object {});
         items.push_back(Json::Object {{"id", "recycle_bin"}, {"title", zh("打开回收站", "Open Recycle Bin")}});
+        items.push_back(Json::Object {{"id", "welcome"}, {"title", zh("上手提示与冲突检测…", "Quick Tips & Conflict Check…")}});
         items.push_back(Json::Object {{"id", "manage"}, {"title", zh("管理桌面盒子…", "Manage Desktop Boxes…")}});
         return Json(std::move(items));
     }
@@ -509,6 +607,8 @@ protected:
             runUndoFromCommand();
         } else if (id == "recycle_bin") {
             deskbox::shellOpenRecycleBin();
+        } else if (id == "welcome") {
+            openWelcomeWindow();
         } else if (id == "manage") {
             openManager("boxes");
         }
@@ -574,6 +674,8 @@ protected:
         }
         addCmd("recycle_bin", zh("打开回收站", "Open Recycle Bin"),
             zh("隐藏原生桌面图标后也能一键直达回收站", "Open Windows Recycle Bin directly"), kIconTrash, false);
+        addCmd("welcome", zh("上手提示与冲突检测…", "Quick Tips & Conflict Check…"),
+            zh("查看快捷操作指南，并检测酷呆/Fences/腾讯桌面等其他桌面整理软件冲突", "View quick tips and check for conflicts with other desktop organizers"), kIconInfo, false);
         addCmd("manage", zh("管理桌面盒子与规则…", "Manage Desktop Boxes & Rules…"),
             zh("新建文件夹/智能/随手记盒子、编辑归类规则与布局备份", "Create Folder/Smart/Note boxes, rules, and layout backups"), kIconMain);
 
@@ -666,6 +768,10 @@ protected:
             deskbox::shellOpenRecycleBin();
             return {effect::hide()};
         }
+        if (id == "welcome") {
+            openWelcomeWindow();
+            return {effect::hide()};
+        }
         if (id == "manage" || id == "none") {
             openManager("boxes");
             return {effect::hide()};
@@ -708,6 +814,50 @@ protected:
         if (winId == "rename") {
             if ((type == "click" && id == "confirm_rename") || (type == "submit" && id == "rename_value")) {
                 applyRenameFromUi(values["rename_value"].toString());
+            }
+            return;
+        }
+        if (winId == "welcome") {
+            if (type == "click") {
+                if (id == "welcome_takeover") {
+                    bool dbl = true;
+                    {
+                        const std::lock_guard lock(m_mutex);
+                        dbl = m_hostSettings.doubleClickHide;
+                    }
+                    const deskbox::ConflictReport c = deskbox::detectDesktopConflicts(dbl, chinese());
+                    if (!c.thirdPartyApps.empty()) {
+                        std::string names;
+                        for (std::size_t i = 0; i < c.thirdPartyApps.size(); ++i) {
+                            if (i) names += chinese() ? "、" : ", ";
+                            names += c.thirdPartyApps[i];
+                        }
+                        updateUi(Json::Object {{"id", "welcome"}, {"notice", Json::Object {
+                            {"text", zh("仍检测到 " + names + " 正在运行，请先退出它再点一次",
+                                        names + " is still running — quit it first, then try again")},
+                            {"tone", "warn"},
+                            {"durationMs", 4000},
+                        }}});
+                    } else {
+                        autoCategorizeDesktop(false);
+                        closeUi("welcome");
+                    }
+                } else if (id == "welcome_disable_dblclick") {
+                    deskbox::HostSettings copy;
+                    {
+                        const std::lock_guard lock(m_mutex);
+                        m_hostSettings.doubleClickHide = false;
+                        copy = m_hostSettings;
+                    }
+                    updateSettings(Json::Object {{"doubleClickHide", false}});
+                    if (m_host)
+                        m_host->applySettings(copy);
+                    const deskbox::ConflictReport c = deskbox::detectDesktopConflicts(false, chinese());
+                    updateUi(deskbox::buildWelcomeWindow(c, false, deskbox::langOf(locale())));
+                } else if (id == "welcome_open_manager") {
+                    closeUi("welcome");
+                    openManager("boxes");
+                }
             }
             return;
         }
@@ -814,7 +964,28 @@ protected:
         if (type != "click" && type != "submit")
             return;
 
-        if (id == "auto_categorize") {
+        if (id == "recheck_conflicts") {
+            bool dbl = true;
+            {
+                const std::lock_guard lock(m_mutex);
+                dbl = m_hostSettings.doubleClickHide;
+            }
+            const deskbox::ConflictReport c = deskbox::detectDesktopConflicts(dbl, chinese());
+            setNotice(c.any() ? "warn" : "ok",
+                c.any() ? zh("仍存在冲突，请先退出上方列出的软件", "Conflict still detected — please quit the listed app first")
+                        : zh("未检测到桌面整理冲突", "No desktop organizer conflicts detected"));
+        } else if (id == "disable_dblclick_hide") {
+            deskbox::HostSettings copy;
+            {
+                const std::lock_guard lock(m_mutex);
+                m_hostSettings.doubleClickHide = false;
+                copy = m_hostSettings;
+            }
+            updateSettings(Json::Object {{"doubleClickHide", false}});
+            if (m_host)
+                m_host->applySettings(copy);
+            setNotice("ok", zh("已关闭本插件的双击桌面清屏", "Double-click desktop hide disabled"));
+        } else if (id == "auto_categorize") {
             autoCategorizeDesktop(true);
         } else if (id == "open_add_folder") {
             setUiPanel("boxes", "add_folder");
@@ -1150,6 +1321,21 @@ private:
         openManagerWithPanel(tab, "none");
     }
 
+    void openWelcomeWindow(const deskbox::ConflictReport* precomputed = nullptr)
+    {
+        if (!hasHostUi())
+            return;
+        bool dbl = true;
+        {
+            const std::lock_guard lock(m_mutex);
+            dbl = m_hostSettings.doubleClickHide;
+        }
+        const deskbox::ConflictReport conflicts = precomputed
+            ? *precomputed
+            : deskbox::detectDesktopConflicts(dbl, chinese());
+        openUi(deskbox::buildWelcomeWindow(conflicts, dbl, deskbox::langOf(locale())));
+    }
+
     void openManagerWithPanel(const std::string& tab, const std::string& panel)
     {
         if (!hasHostUi()) {
@@ -1158,6 +1344,7 @@ private:
         }
         deskbox::LayoutState layout;
         deskbox::ManagerState ui;
+        bool dbl = true;
         {
             const std::lock_guard lock(m_mutex);
             m_ui.activeTab = tab;
@@ -1165,9 +1352,11 @@ private:
             m_ui.noticeText.clear();
             layout = m_layout;
             ui = m_ui;
+            dbl = m_hostSettings.doubleClickHide;
         }
+        const deskbox::ConflictReport conflicts = deskbox::detectDesktopConflicts(dbl, chinese());
         openUi(deskbox::buildManagerWindow(layout, ui, deskbox::loadUndoHistory(dataPath()),
-            deskbox::listLayoutBackups(dataPath()), deskbox::langOf(locale())));
+            deskbox::listLayoutBackups(dataPath()), deskbox::langOf(locale()), conflicts));
     }
 
     void autoCategorizeDesktop(bool updateManager)
@@ -1211,13 +1400,16 @@ private:
             return;
         deskbox::LayoutState layout;
         deskbox::ManagerState ui;
+        bool dbl = true;
         {
             const std::lock_guard lock(m_mutex);
             layout = m_layout;
             ui = m_ui;
+            dbl = m_hostSettings.doubleClickHide;
         }
+        const deskbox::ConflictReport conflicts = deskbox::detectDesktopConflicts(dbl, chinese());
         updateUi(deskbox::buildManagerWindow(layout, ui, deskbox::loadUndoHistory(dataPath()),
-            deskbox::listLayoutBackups(dataPath()), deskbox::langOf(locale())));
+            deskbox::listLayoutBackups(dataPath()), deskbox::langOf(locale()), conflicts));
     }
 
     void setUiPanel(const std::string& tab, const std::string& panel)
@@ -1251,6 +1443,7 @@ private:
         deskbox::OrganizePlan plan = deskbox::planOrganize(rules);
         deskbox::LayoutState layout;
         deskbox::ManagerState ui;
+        bool dbl = true;
         {
             const std::lock_guard lock(m_mutex);
             m_ui.activeTab = "organize";
@@ -1259,10 +1452,12 @@ private:
             m_ui.noticeText.clear();
             layout = m_layout;
             ui = m_ui;
+            dbl = m_hostSettings.doubleClickHide;
         }
         if (hasHostUi()) {
+            const deskbox::ConflictReport conflicts = deskbox::detectDesktopConflicts(dbl, chinese());
             openUi(deskbox::buildManagerWindow(layout, ui, deskbox::loadUndoHistory(dataPath()),
-                deskbox::listLayoutBackups(dataPath()), deskbox::langOf(locale())));
+                deskbox::listLayoutBackups(dataPath()), deskbox::langOf(locale()), conflicts));
         }
     }
 

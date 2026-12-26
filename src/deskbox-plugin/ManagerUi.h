@@ -3,6 +3,7 @@
 //   - Quick Note editor window (edits local Markdown files for Note tabs)
 #pragma once
 
+#include "ConflictCheck.h"
 #include "Look.h"
 #include "Model.h"
 #include "Organizer.h"
@@ -35,7 +36,11 @@ struct ManagerState {
 
 // Builds the Win顺 `ui_open` / `ui_update` JSON spec for the Manager window.
 winshun::Json buildManagerWindow(const LayoutState& layout, const ManagerState& ui,
-    const std::vector<UndoBatch>& undoHistory, const std::vector<BackupInfo>& backups, Lang lang);
+    const std::vector<UndoBatch>& undoHistory, const std::vector<BackupInfo>& backups,
+    Lang lang, const ConflictReport& conflicts = {});
+
+// Builds the Win顺 `ui_open` JSON spec for the one-time Welcome & Conflict Check card.
+winshun::Json buildWelcomeWindow(const ConflictReport& conflicts, bool doubleClickHide, Lang lang);
 
 // Builds the Win顺 `ui_open` JSON spec for editing a Quick Note tab.
 winshun::Json buildNoteEditorWindow(const ManagerState& ui, Lang lang);

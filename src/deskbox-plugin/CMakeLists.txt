@@ -12,6 +12,7 @@ add_executable(WinShunDeskBox
     main.cpp
     BoxHost.cpp BoxHost.h
     BoxRenderer.cpp BoxRenderer.h
+    ConflictCheck.cpp ConflictCheck.h
     DesktopLayer.cpp DesktopLayer.h
     Look.h
     ManagerUi.cpp ManagerUi.h

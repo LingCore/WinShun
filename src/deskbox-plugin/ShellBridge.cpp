@@ -258,6 +258,161 @@ std::optional<std::wstring> createUniqueTextFile(const std::wstring& parentDir, 
     return std::nullopt;
 }
 
+std::optional<std::wstring> createUniqueMarkdownFile(const std::wstring& parentDir, bool chinese)
+{
+    if (parentDir.empty())
+        return std::nullopt;
+    const std::filesystem::path base(parentDir);
+    const std::wstring baseStem = chinese ? L"\u65b0\u5efa\u7b14\u8bb0" : L"New Note";
+    std::error_code ec;
+    for (int i = 1; i < 1000; ++i) {
+        const std::wstring name = i == 1 ? (baseStem + L".md") : (baseStem + L" (" + std::to_wstring(i) + L").md");
+        const std::filesystem::path target = base / name;
+        if (std::filesystem::exists(target, ec))
+            continue;
+        HANDLE h = ::CreateFileW(target.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (h != INVALID_HANDLE_VALUE) {
+            ::CloseHandle(h);
+            return target.wstring();
+        }
+    }
+    return std::nullopt;
+}
+
+bool openTerminalAt(const std::wstring& dir)
+{
+    if (dir.empty())
+        return false;
+    // Prefer Windows Terminal (wt.exe), falling back to PowerShell.
+    wchar_t wtPath[MAX_PATH] {};
+    if (::SearchPathW(nullptr, L"wt.exe", nullptr, MAX_PATH, wtPath, nullptr) > 0) {
+        const std::wstring params = L"-d \"" + dir + L"\"";
+        SHELLEXECUTEINFOW sei {};
+        sei.cbSize = sizeof(sei);
+        sei.lpVerb = L"open";
+        sei.lpFile = wtPath;
+        sei.lpParameters = params.c_str();
+        sei.nShow = SW_SHOWNORMAL;
+        if (::ShellExecuteExW(&sei))
+            return true;
+    }
+    SHELLEXECUTEINFOW sei {};
+    sei.cbSize = sizeof(sei);
+    sei.lpVerb = L"open";
+    sei.lpFile = L"powershell.exe";
+    sei.lpDirectory = dir.c_str();
+    sei.nShow = SW_SHOWNORMAL;
+    return ::ShellExecuteExW(&sei) != FALSE;
+}
+
+bool showFileProperties(const std::wstring& path, HWND owner)
+{
+    if (path.empty())
+        return false;
+    SHELLEXECUTEINFOW sei {};
+    sei.cbSize = sizeof(sei);
+    sei.fMask = SEE_MASK_INVOKEIDLIST;
+    sei.hwnd = owner;
+    sei.lpVerb = L"properties";
+    sei.lpFile = path.c_str();
+    sei.nShow = SW_SHOW;
+    return ::ShellExecuteExW(&sei) != FALSE;
+}
+
+bool copyFilesToClipboard(const std::vector<std::wstring>& paths)
+{
+    if (paths.empty())
+        return false;
+    std::size_t chars = 1; // trailing double-null
+    for (const std::wstring& p : paths)
+        chars += p.size() + 1;
+    const std::size_t totalBytes = sizeof(DROPFILES) + chars * sizeof(wchar_t);
+
+    HGLOBAL hDrop = ::GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, totalBytes);
+    if (!hDrop)
+        return false;
+    if (void* mem = ::GlobalLock(hDrop)) {
+        auto* df = static_cast<DROPFILES*>(mem);
+        df->pFiles = sizeof(DROPFILES);
+        df->fWide = TRUE;
+        wchar_t* dst = reinterpret_cast<wchar_t*>(static_cast<std::uint8_t*>(mem) + sizeof(DROPFILES));
+        for (const std::wstring& p : paths) {
+            std::memcpy(dst, p.c_str(), (p.size() + 1) * sizeof(wchar_t));
+            dst += p.size() + 1;
+        }
+        *dst = L'\0';
+        ::GlobalUnlock(hDrop);
+    } else {
+        ::GlobalFree(hDrop);
+        return false;
+    }
+
+    if (!::OpenClipboard(nullptr)) {
+        ::GlobalFree(hDrop);
+        return false;
+    }
+    ::EmptyClipboard();
+    if (!::SetClipboardData(CF_HDROP, hDrop)) {
+        ::GlobalFree(hDrop);
+        ::CloseClipboard();
+        return false;
+    }
+    const UINT cfEffect = ::RegisterClipboardFormatW(CFSTR_PREFERREDDROPEFFECT);
+    if (HGLOBAL hEff = ::GlobalAlloc(GMEM_MOVEABLE, sizeof(DWORD))) {
+        if (DWORD* p = static_cast<DWORD*>(::GlobalLock(hEff))) {
+            *p = DROPEFFECT_COPY;
+            ::GlobalUnlock(hEff);
+            if (!::SetClipboardData(cfEffect, hEff))
+                ::GlobalFree(hEff);
+        } else {
+            ::GlobalFree(hEff);
+        }
+    }
+    ::CloseClipboard();
+    return true;
+}
+
+bool clipboardHasFiles()
+{
+    return ::IsClipboardFormatAvailable(CF_HDROP) != FALSE;
+}
+
+bool pasteFilesFromClipboard(const std::wstring& targetDir, HWND owner)
+{
+    if (targetDir.empty() || !clipboardHasFiles())
+        return false;
+    std::vector<std::wstring> files;
+    bool cutMode = false;
+    if (!::OpenClipboard(owner))
+        return false;
+    if (HANDLE hDrop = ::GetClipboardData(CF_HDROP)) {
+        if (auto drop = static_cast<HDROP>(::GlobalLock(hDrop))) {
+            const UINT count = ::DragQueryFileW(drop, 0xFFFFFFFFu, nullptr, 0);
+            files.reserve(count);
+            for (UINT i = 0; i < count; ++i) {
+                const UINT len = ::DragQueryFileW(drop, i, nullptr, 0);
+                if (len > 0) {
+                    std::wstring p(len, L'\0');
+                    ::DragQueryFileW(drop, i, p.data(), len + 1);
+                    files.push_back(std::move(p));
+                }
+            }
+            ::GlobalUnlock(hDrop);
+        }
+    }
+    const UINT cfEffect = ::RegisterClipboardFormatW(CFSTR_PREFERREDDROPEFFECT);
+    if (HANDLE hEff = ::GetClipboardData(cfEffect)) {
+        if (const auto* eff = static_cast<const DWORD*>(::GlobalLock(hEff))) {
+            cutMode = (*eff & DROPEFFECT_MOVE) != 0 && (*eff & DROPEFFECT_COPY) == 0;
+            ::GlobalUnlock(hEff);
+        }
+    }
+    ::CloseClipboard();
+    if (files.empty())
+        return false;
+    return shellTransferFiles(files, targetDir, !cutMode, owner);
+}
+
 bool renameFileOrFolder(const std::wstring& fullPath, const std::wstring& newLeafName, std::wstring* errorOut)
 {
     if (fullPath.empty() || newLeafName.empty())

@@ -1927,6 +1927,10 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         }
         if (wp == VK_RETURN && bw.state.selectedIndex >= 0 && bw.state.selectedIndex < static_cast<int>(bw.state.visibleItems.size())) {
             const FileEntry entry = bw.state.visibleItems[static_cast<std::size_t>(bw.state.selectedIndex)];
+            if ((::GetKeyState(VK_MENU) & 0x8000) != 0) {
+                showFileProperties(entry.fullPath, bw.hwnd);
+                return 0;
+            }
             const Tab* tab = bw.state.box.currentTab();
             if (entry.isFolder && tab && tab->kind == BoxKind::Folder) {
                 bw.subPathStack.push_back(entry.name);
@@ -1965,8 +1969,24 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                 const std::lock_guard lock(m_mutex);
                 zh = m_look.lang != Lang::En;
             }
-            if (copyTextToClipboard(entry.fullPath) && m_cb.onNotify)
-                m_cb.onNotify(zh ? "\u5df2\u590d\u5236\u8def\u5f84" : "Path copied");
+            const bool shiftHeld = (::GetKeyState(VK_SHIFT) & 0x8000) != 0;
+            if (shiftHeld) {
+                if (copyTextToClipboard(entry.fullPath) && m_cb.onNotify)
+                    m_cb.onNotify(zh ? "\u5df2\u590d\u5236\u8def\u5f84" : "Path copied");
+            } else {
+                if (copyFilesToClipboard({entry.fullPath}) && m_cb.onNotify)
+                    m_cb.onNotify(zh ? "\u5df2\u590d\u5236\u6587\u4ef6" : "File copied");
+            }
+            return 0;
+        }
+        if (wp == 'V' && (::GetKeyState(VK_CONTROL) & 0x8000) != 0) {
+            if (const Tab* t = bw.state.box.currentTab(); t && t->kind == BoxKind::Folder && clipboardHasFiles()) {
+                const std::wstring dir = resolveTabFolder(bw, *t);
+                if (pasteFilesFromClipboard(dir, bw.hwnd)) {
+                    refreshBoxContent(bw, true);
+                    paintBox(bw);
+                }
+            }
             return 0;
         }
         if (wp == VK_F5) {
@@ -2001,7 +2021,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
 void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt)
 {
     Look look;
-    bool dblClickHide = false;
+    bool dblClickHide = true;
     {
         const std::lock_guard lock(m_mutex);
         look = m_look;
@@ -2010,122 +2030,194 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt)
     const bool iconsHidden = !desktopIconsVisible();
     const bool zh = look.lang != Lang::En;
     Tab* tab = bw.state.box.currentTab();
+    const bool isFolder = tab && tab->kind == BoxKind::Folder;
+    const bool isSmart = tab && tab->kind == BoxKind::Smart;
+    const bool isNote = tab && tab->kind == BoxKind::Note;
     const bool canUndo = m_cb.hasUndoHistory && m_cb.hasUndoHistory();
+    const bool canPaste = isFolder && clipboardHasFiles();
     const int accentIdx = accentPresetIndex(bw.state.box.accentHex);
-    const std::wstring accentLabel = (zh ? L"\u5361\u7247\u70b9\u7f00\u8272\uff1a" : L"Card Accent: ")
-        + std::wstring(zh ? kAccentPresets[accentIdx].zhName : kAccentPresets[accentIdx].enName);
 
     enum Cmd {
         kNewFolder = 1,
         kNewTextFile,
+        kNewMarkdown,
+        kNewBox,
+        kPaste,
         kOpenFolder,
-        kOpenRecycleBin,
+        kOpenTerminal,
         kEditNote,
         kRefresh,
-        kToggleView,
+        kViewGrid,
+        kViewList,
         kSortName,
         kSortMod,
         kSortSize,
         kSortType,
+        kSortAsc,
+        kSortDesc,
         kToggleCollapse,
         kToggleEdgeDock,
         kTogglePrivacy,
         kToggleLock,
-        kCycleAccent,
-        kAutoCategorize,
+        kAccentBase = 50, // 50..55 for kAccentPresets
+        kAutoCategorize = 70,
+        kPreviewOrganize,
         kUndoOrganize,
+        kOpenRecycleBin,
         kToggleDesktopIcons,
         kToggleDblClickHide,
+        kOpenWelcome,
         kManage,
+        kRemoveBox,
     };
 
     std::vector<MenuEntry> entries;
-    if (tab && tab->kind == BoxKind::Folder) {
-        entries.push_back(MenuEntry {.id = kNewFolder, .text = zh ? L"\u65b0\u5efa\u6587\u4ef6\u5939" : L"New Folder"});
-        entries.push_back(MenuEntry {.id = kNewTextFile, .text = zh ? L"\u65b0\u5efa\u6587\u672c\u6587\u6863" : L"New Text File"});
+
+    // 1. Primary creation & file actions for this box.
+    if (isFolder) {
+        std::vector<MenuEntry> newSub = {
+            {.id = kNewFolder, .text = zh ? L"\u6587\u4ef6\u5939" : L"Folder"},
+            {.id = kNewTextFile, .text = zh ? L"\u6587\u672c\u6587\u6863 (.txt)" : L"Text Document (.txt)"},
+            {.id = kNewMarkdown, .text = zh ? L"Markdown \u7b14\u8bb0 (.md)" : L"Markdown Note (.md)"},
+            MenuEntry::sep(),
+            {.id = kNewBox, .text = zh ? L"\u65b0\u5efa\u684c\u9762\u76d2\u5b50\u2026" : L"New Desktop Box\u2026"},
+        };
+        entries.push_back(MenuEntry {.text = zh ? L"\u65b0\u5efa" : L"New", .children = std::move(newSub)});
+        entries.push_back(MenuEntry {.id = kPaste, .text = zh ? L"\u7c98\u8d34" : L"Paste", .shortcut = L"Ctrl+V", .enabled = canPaste});
         entries.push_back(MenuEntry {.id = kOpenFolder, .text = zh ? L"\u5728\u8d44\u6e90\u7ba1\u7406\u5668\u4e2d\u6253\u5f00" : L"Open in File Explorer"});
-        entries.push_back(MenuEntry {.id = kOpenRecycleBin, .text = zh ? L"\u6253\u5f00\u56de\u6536\u7ad9" : L"Open Recycle Bin"});
+        entries.push_back(MenuEntry {.id = kOpenTerminal, .text = zh ? L"\u5728\u6b64\u6253\u5f00\u7ec8\u7aef" : L"Open in Terminal"});
         entries.push_back(MenuEntry::sep());
-    } else if (tab && tab->kind == BoxKind::Smart) {
-        entries.push_back(MenuEntry {.id = kRefresh, .text = zh ? L"\u7acb\u5373\u5237\u65b0\u667a\u80fd\u76d2\u5b50" : L"Refresh Smart Box"});
-        entries.push_back(MenuEntry {.id = kOpenRecycleBin, .text = zh ? L"\u6253\u5f00\u56de\u6536\u7ad9" : L"Open Recycle Bin"});
+    } else if (isSmart) {
+        entries.push_back(MenuEntry {.id = kRefresh, .text = zh ? L"\u7acb\u5373\u5237\u65b0\u667a\u80fd\u76d2\u5b50" : L"Refresh Smart Box", .shortcut = L"F5"});
+        entries.push_back(MenuEntry {.id = kNewBox, .text = zh ? L"\u65b0\u5efa\u684c\u9762\u76d2\u5b50\u2026" : L"New Desktop Box\u2026"});
         entries.push_back(MenuEntry::sep());
-    } else if (tab && tab->kind == BoxKind::Note) {
+    } else if (isNote) {
         entries.push_back(MenuEntry {.id = kEditNote, .text = zh ? L"\u7f16\u8f91\u968f\u624b\u8bb0\u2026" : L"Edit Quick Note\u2026"});
-        entries.push_back(MenuEntry {.id = kOpenRecycleBin, .text = zh ? L"\u6253\u5f00\u56de\u6536\u7ad9" : L"Open Recycle Bin"});
+        entries.push_back(MenuEntry {.id = kNewBox, .text = zh ? L"\u65b0\u5efa\u684c\u9762\u76d2\u5b50\u2026" : L"New Desktop Box\u2026"});
         entries.push_back(MenuEntry::sep());
     }
 
-    if (tab && tab->kind != BoxKind::Note) {
-        const bool listNow = tab->viewMode == ViewMode::List || (tab->viewMode == ViewMode::Inherit && bw.state.defaultListView);
-        entries.push_back(MenuEntry {.id = kToggleView,
-            .text = listNow ? (zh ? L"\u5207\u6362\u4e3a\u56fe\u6807\u7f51\u683c\u89c6\u56fe" : L"Switch to Icon Grid View")
-                            : (zh ? L"\u5207\u6362\u4e3a\u7d27\u51d1\u5217\u8868\u89c6\u56fe" : L"Switch to Compact List View")});
-        entries.push_back(MenuEntry {.id = kSortName, .text = zh ? L"\u6309\u540d\u79f0\u6392\u5e8f" : L"Sort by Name", .checked = tab->sortBy == SortBy::Name});
-        entries.push_back(MenuEntry {.id = kSortMod, .text = zh ? L"\u6309\u4fee\u6539\u65f6\u95f4\u6392\u5e8f" : L"Sort by Modified", .checked = tab->sortBy == SortBy::Modified});
-        entries.push_back(MenuEntry {.id = kSortSize, .text = zh ? L"\u6309\u5927\u5c0f\u6392\u5e8f" : L"Sort by Size", .checked = tab->sortBy == SortBy::Size});
-        entries.push_back(MenuEntry {.id = kSortType, .text = zh ? L"\u6309\u7c7b\u578b\u6392\u5e8f" : L"Sort by Type", .checked = tab->sortBy == SortBy::Type});
-        entries.push_back(MenuEntry::sep());
+    // 2. Cascading Sort + Appearance & Behavior submenus (keeps top-level menu ultra-compact!).
+    if (tab && !isNote) {
+        std::vector<MenuEntry> sortSub = {
+            {.id = kSortName, .text = zh ? L"\u6309\u540d\u79f0" : L"Name", .checked = tab->sortBy == SortBy::Name},
+            {.id = kSortMod, .text = zh ? L"\u6309\u4fee\u6539\u65f6\u95f4" : L"Date Modified", .checked = tab->sortBy == SortBy::Modified},
+            {.id = kSortSize, .text = zh ? L"\u6309\u5927\u5c0f" : L"Size", .checked = tab->sortBy == SortBy::Size},
+            {.id = kSortType, .text = zh ? L"\u6309\u7c7b\u578b" : L"Type", .checked = tab->sortBy == SortBy::Type},
+            MenuEntry::sep(),
+            {.id = kSortAsc, .text = zh ? L"\u5347\u5e8f" : L"Ascending", .checked = !tab->sortDesc},
+            {.id = kSortDesc, .text = zh ? L"\u964d\u5e8f" : L"Descending", .checked = tab->sortDesc},
+        };
+        entries.push_back(MenuEntry {.text = zh ? L"\u6392\u5e8f\u65b9\u5f0f" : L"Sort By", .children = std::move(sortSub)});
     }
 
-    entries.push_back(MenuEntry {.id = kToggleCollapse, .text = zh ? L"\u5377\u8d77\u4e3a\u6807\u9898\u6761" : L"Roll Up to Header", .checked = bw.state.box.collapsed});
-    entries.push_back(MenuEntry {.id = kToggleEdgeDock, .text = zh ? L"\u8d34\u8fb9\u81ea\u52a8\u6536\u8d77\uff08\u80f6\u56ca\uff09" : L"Edge Auto-Dock Capsule", .checked = bw.state.box.edgeDock});
-    entries.push_back(MenuEntry {.id = kTogglePrivacy, .text = zh ? L"\u9690\u79c1\u906e\u853d\u6b64\u76d2\u5b50" : L"Privacy Shield This Box", .checked = bw.state.box.privacy});
-    entries.push_back(MenuEntry {.id = kToggleLock, .text = zh ? L"\u9501\u5b9a\u4f4d\u7f6e\u4e0e\u5927\u5c0f" : L"Lock Position & Size", .checked = bw.state.box.locked});
-    entries.push_back(MenuEntry {.id = kCycleAccent, .text = accentLabel});
+    {
+        std::vector<MenuEntry> lookSub;
+        if (tab && !isNote) {
+            const bool listNow = tab->viewMode == ViewMode::List || (tab->viewMode == ViewMode::Inherit && bw.state.defaultListView);
+            lookSub.push_back(MenuEntry {.id = kViewGrid, .text = zh ? L"\u56fe\u6807\u7f51\u683c\u89c6\u56fe" : L"Icon Grid View", .checked = !listNow});
+            lookSub.push_back(MenuEntry {.id = kViewList, .text = zh ? L"\u7d27\u51d1\u5217\u8868\u89c6\u56fe" : L"Compact List View", .checked = listNow});
+            lookSub.push_back(MenuEntry::sep());
+        }
+        lookSub.push_back(MenuEntry {.id = kToggleCollapse, .text = zh ? L"\u5377\u8d77\u4e3a\u6807\u9898\u6761" : L"Roll Up to Header", .checked = bw.state.box.collapsed});
+        lookSub.push_back(MenuEntry {.id = kToggleEdgeDock, .text = zh ? L"\u8d34\u8fb9\u81ea\u52a8\u6536\u8d77\uff08\u80f6\u56ca\uff09" : L"Edge Auto-Dock Capsule", .checked = bw.state.box.edgeDock});
+        lookSub.push_back(MenuEntry {.id = kTogglePrivacy, .text = zh ? L"\u9690\u79c1\u906e\u853d\u6b64\u76d2\u5b50" : L"Privacy Shield This Box", .checked = bw.state.box.privacy});
+        lookSub.push_back(MenuEntry {.id = kToggleLock, .text = zh ? L"\u9501\u5b9a\u4f4d\u7f6e\u4e0e\u5927\u5c0f" : L"Lock Position & Size", .checked = bw.state.box.locked});
+        lookSub.push_back(MenuEntry::sep());
+        for (int i = 0; i < static_cast<int>(std::size(kAccentPresets)); ++i) {
+            const std::uint32_t swatch = i == 0 ? look.accent : argbOf(kAccentPresets[i].hex);
+            lookSub.push_back(MenuEntry {
+                .id = kAccentBase + i,
+                .text = (zh ? L"\u70b9\u7f00\u8272\uff1a" : L"Accent: ") + std::wstring(zh ? kAccentPresets[i].zhName : kAccentPresets[i].enName),
+                .checked = (i == accentIdx),
+                .swatchArgb = swatch,
+            });
+        }
+        entries.push_back(MenuEntry {.text = zh ? L"\u5916\u89c2\u4e0e\u884c\u4e3a" : L"Appearance & Behavior", .children = std::move(lookSub)});
+    }
     entries.push_back(MenuEntry::sep());
 
-    entries.push_back(MenuEntry {.id = kAutoCategorize,
-        .text = zh ? L"\u4e00\u952e\u6309\u7c7b\u578b\u5206\u76d2\u6574\u7406\u684c\u9762" : L"Auto-Categorize Desktop"});
-    if (canUndo) {
-        entries.push_back(MenuEntry {.id = kUndoOrganize,
-            .text = zh ? L"\u64a4\u9500\u4e0a\u6b21\u6574\u7406" : L"Undo Last Organize"});
+    // 3. Desktop Organize + Desktop Settings submenus.
+    {
+        std::vector<MenuEntry> orgSub = {
+            {.id = kAutoCategorize, .text = zh ? L"\u4e00\u952e\u6309\u7c7b\u578b\u5206\u76d2\u6574\u7406" : L"Auto-Categorize Desktop"},
+            {.id = kPreviewOrganize, .text = zh ? L"\u6574\u7406\u684c\u9762\u6587\u4ef6\uff08\u9884\u89c8\u79fb\u52a8\uff09\u2026" : L"Organize Desktop Files (Preview)\u2026"},
+        };
+        if (canUndo)
+            orgSub.push_back(MenuEntry {.id = kUndoOrganize, .text = zh ? L"\u64a4\u9500\u4e0a\u6b21\u6574\u7406" : L"Undo Last Organize"});
+        orgSub.push_back(MenuEntry::sep());
+        orgSub.push_back(MenuEntry {.id = kOpenRecycleBin, .text = zh ? L"\u6253\u5f00\u56de\u6536\u7ad9" : L"Open Recycle Bin"});
+        entries.push_back(MenuEntry {.text = zh ? L"\u684c\u9762\u6574\u7406" : L"Organize Desktop", .children = std::move(orgSub)});
     }
-    entries.push_back(MenuEntry {.id = kToggleDesktopIcons,
-        .text = zh ? L"\u9690\u85cf\u7cfb\u7edf\u539f\u751f\u684c\u9762\u56fe\u6807" : L"Hide Native Desktop Icons",
-        .checked = iconsHidden});
-    entries.push_back(MenuEntry {.id = kToggleDblClickHide,
-        .text = zh ? L"\u53cc\u51fb\u684c\u9762\u7a7a\u767d\u5904\u9690\u85cf\u5168\u90e8" : L"Double-Click Desktop to Hide All",
-        .checked = dblClickHide});
+    {
+        std::vector<MenuEntry> deskSub = {
+            {.id = kToggleDesktopIcons, .text = zh ? L"\u9690\u85cf\u7cfb\u7edf\u539f\u751f\u684c\u9762\u56fe\u6807" : L"Hide Native Desktop Icons", .checked = iconsHidden},
+            {.id = kToggleDblClickHide, .text = zh ? L"\u53cc\u51fb\u684c\u9762\u7a7a\u767d\u5904\u9690\u85cf\u5168\u90e8" : L"Double-Click Desktop to Hide All", .checked = dblClickHide},
+            MenuEntry::sep(),
+            {.id = kOpenWelcome, .text = zh ? L"\u65b0\u624b\u4e0a\u624b\u63d0\u793a\u4e0e\u51b2\u7a81\u68c0\u6d4b\u2026" : L"Quick Tips & Conflict Check\u2026"},
+        };
+        entries.push_back(MenuEntry {.text = zh ? L"\u684c\u9762\u8bbe\u7f6e" : L"Desktop Settings", .children = std::move(deskSub)});
+    }
+    entries.push_back(MenuEntry::sep());
     entries.push_back(MenuEntry {.id = kManage, .text = zh ? L"\u7ba1\u7406\u684c\u9762\u76d2\u5b50\u4e0e\u89c4\u5219\u2026" : L"Manage Boxes & Rules\u2026"});
+    entries.push_back(MenuEntry {.id = kRemoveBox, .text = zh ? L"\u79fb\u9664\u6b64\u76d2\u5b50\uff08\u4e0d\u5220\u6587\u4ef6\uff09" : L"Remove This Box (Keep Files)", .danger = true});
 
     const ScopedFlag guard {m_menuOpen};
     const int cmd = showThemedMenu(bw.hwnd, screenPt, look, entries);
 
+    if (cmd >= kAccentBase && cmd < kAccentBase + static_cast<int>(std::size(kAccentPresets))) {
+        bw.state.box.accentHex = kAccentPresets[cmd - kAccentBase].hex;
+        paintBox(bw);
+        saveAndNotifyLayout();
+        return;
+    }
+
+    auto createAndRename = [&](std::optional<std::wstring> created, const char* zhFail, const char* enFail) {
+        if (created) {
+            refreshBoxContent(bw, true);
+            paintBox(bw);
+            if (m_cb.onRequestRenameFile) {
+                const std::filesystem::path p(*created);
+                m_cb.onRequestRenameFile(winshun::utf8(*created), winshun::utf8(p.filename().wstring()));
+            }
+        } else if (m_cb.onNotify) {
+            m_cb.onNotify(zh ? zhFail : enFail);
+        }
+    };
+
     switch (cmd) {
     case kNewFolder:
-        if (tab && tab->kind == BoxKind::Folder) {
-            const std::wstring dir = resolveTabFolder(bw, *tab);
-            if (auto created = createUniqueSubfolder(dir, zh)) {
-                refreshBoxContent(bw, true);
-                paintBox(bw);
-                if (m_cb.onRequestRenameFile) {
-                    const std::filesystem::path p(*created);
-                    m_cb.onRequestRenameFile(winshun::utf8(*created), winshun::utf8(p.filename().wstring()));
-                }
-            } else if (m_cb.onNotify) {
-                m_cb.onNotify(zh ? "\u65b0\u5efa\u6587\u4ef6\u5939\u5931\u8d25\uff0c\u8bf7\u68c0\u67e5\u76ee\u5f55\u6743\u9650" : "Could not create folder; check directory permissions");
-            }
-        }
+        if (isFolder)
+            createAndRename(createUniqueSubfolder(resolveTabFolder(bw, *tab), zh),
+                "\u65b0\u5efa\u6587\u4ef6\u5939\u5931\u8d25\uff0c\u8bf7\u68c0\u67e5\u76ee\u5f55\u6743\u9650", "Could not create folder; check directory permissions");
         break;
     case kNewTextFile:
-        if (tab && tab->kind == BoxKind::Folder) {
-            const std::wstring dir = resolveTabFolder(bw, *tab);
-            if (auto created = createUniqueTextFile(dir, zh)) {
-                refreshBoxContent(bw, true);
-                paintBox(bw);
-                if (m_cb.onRequestRenameFile) {
-                    const std::filesystem::path p(*created);
-                    m_cb.onRequestRenameFile(winshun::utf8(*created), winshun::utf8(p.filename().wstring()));
-                }
-            } else if (m_cb.onNotify) {
-                m_cb.onNotify(zh ? "\u65b0\u5efa\u6587\u672c\u6587\u6863\u5931\u8d25\uff0c\u8bf7\u68c0\u67e5\u76ee\u5f55\u6743\u9650" : "Could not create text file; check directory permissions");
-            }
+        if (isFolder)
+            createAndRename(createUniqueTextFile(resolveTabFolder(bw, *tab), zh),
+                "\u65b0\u5efa\u6587\u672c\u6587\u6863\u5931\u8d25\uff0c\u8bf7\u68c0\u67e5\u76ee\u5f55\u6743\u9650", "Could not create text file; check directory permissions");
+        break;
+    case kNewMarkdown:
+        if (isFolder)
+            createAndRename(createUniqueMarkdownFile(resolveTabFolder(bw, *tab), zh),
+                "\u65b0\u5efa Markdown \u7b14\u8bb0\u5931\u8d25\uff0c\u8bf7\u68c0\u67e5\u76ee\u5f55\u6743\u9650", "Could not create Markdown file; check directory permissions");
+        break;
+    case kNewBox:
+        if (m_cb.onAddNewBox)
+            m_cb.onAddNewBox();
+        break;
+    case kPaste:
+        if (isFolder && pasteFilesFromClipboard(resolveTabFolder(bw, *tab), bw.hwnd)) {
+            refreshBoxContent(bw, true);
+            paintBox(bw);
         }
         break;
     case kOpenFolder:
         if (tab)
             shellOpenPath(resolveTabFolder(bw, *tab));
+        break;
+    case kOpenTerminal:
+        if (isFolder)
+            openTerminalAt(resolveTabFolder(bw, *tab));
         break;
     case kOpenRecycleBin:
         shellOpenRecycleBin();
@@ -2135,7 +2227,7 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt)
             m_cb.onEditNote(bw.id, tab->id);
         break;
     case kRefresh:
-        if (tab && tab->kind == BoxKind::Smart) {
+        if (isSmart) {
             if (m_cb.onRequestSmartRefresh)
                 m_cb.onRequestSmartRefresh(bw.id, tab->id);
         } else {
@@ -2143,10 +2235,10 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt)
             paintBox(bw);
         }
         break;
-    case kToggleView:
+    case kViewGrid:
+    case kViewList:
         if (tab) {
-            const bool listNow = tab->viewMode == ViewMode::List || (tab->viewMode == ViewMode::Inherit && bw.state.defaultListView);
-            tab->viewMode = listNow ? ViewMode::Grid : ViewMode::List;
+            tab->viewMode = cmd == kViewGrid ? ViewMode::Grid : ViewMode::List;
             bw.resetScroll();
             paintBox(bw);
             saveAndNotifyLayout();
@@ -2167,6 +2259,15 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt)
                 tab->sortBy = next;
                 tab->sortDesc = (next == SortBy::Modified || next == SortBy::Size);
             }
+            refreshBoxContent(bw, false);
+            paintBox(bw);
+            saveAndNotifyLayout();
+        }
+        break;
+    case kSortAsc:
+    case kSortDesc:
+        if (tab) {
+            tab->sortDesc = (cmd == kSortDesc);
             refreshBoxContent(bw, false);
             paintBox(bw);
             saveAndNotifyLayout();
@@ -2223,16 +2324,13 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt)
         paintBox(bw);
         saveAndNotifyLayout();
         break;
-    case kCycleAccent: {
-        const int nextIdx = (accentIdx + 1) % static_cast<int>(std::size(kAccentPresets));
-        bw.state.box.accentHex = kAccentPresets[nextIdx].hex;
-        paintBox(bw);
-        saveAndNotifyLayout();
-        break;
-    }
     case kAutoCategorize:
         if (m_cb.onAutoCategorizeDesktop)
             m_cb.onAutoCategorizeDesktop();
+        break;
+    case kPreviewOrganize:
+        if (m_cb.onPreviewOrganize)
+            m_cb.onPreviewOrganize();
         break;
     case kUndoOrganize:
         if (m_cb.onUndoOrganize)
@@ -2253,9 +2351,17 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt)
             m_cb.onToggleDoubleClickHide(next);
         break;
     }
+    case kOpenWelcome:
+        if (m_cb.onOpenWelcome)
+            m_cb.onOpenWelcome();
+        break;
     case kManage:
         if (m_cb.onOpenManager)
             m_cb.onOpenManager(bw.id);
+        break;
+    case kRemoveBox:
+        if (m_cb.onRemoveBox)
+            m_cb.onRemoveBox(bw.id);
         break;
     default:
         break;
@@ -2362,16 +2468,18 @@ void BoxHost::showItemContextMenu(BoxWindow& bw, const FileEntry& entry, POINT s
         look = m_look;
     }
     const bool zh = look.lang != Lang::En;
-    enum Cmd { kOpen = 1, kReveal, kCopyPath, kRename, kTrash, kSystemMenu };
+    enum Cmd { kOpen = 1, kReveal, kCopyFile, kCopyPath, kRename, kTrash, kProperties, kSystemMenu };
 
     const std::vector<MenuEntry> entries = {
-        {.id = kOpen, .text = zh ? L"\u6253\u5f00" : L"Open"},
+        {.id = kOpen, .text = zh ? L"\u6253\u5f00" : L"Open", .shortcut = L"Enter"},
         {.id = kReveal, .text = zh ? L"\u6253\u5f00\u6240\u5728\u6587\u4ef6\u5939" : L"Show in Folder"},
-        {.id = kCopyPath, .text = zh ? L"\u590d\u5236\u5b8c\u6574\u8def\u5f84" : L"Copy Full Path"},
+        MenuEntry::sep(),
+        {.id = kCopyFile, .text = zh ? L"\u590d\u5236" : L"Copy", .shortcut = L"Ctrl+C"},
+        {.id = kCopyPath, .text = zh ? L"\u590d\u5236\u5b8c\u6574\u8def\u5f84" : L"Copy Full Path", .shortcut = L"Ctrl+Shift+C"},
         {.id = kRename, .text = zh ? L"\u91cd\u547d\u540d\u2026" : L"Rename\u2026", .shortcut = L"F2"},
+        {.id = kTrash, .text = zh ? L"\u5220\u9664\u5230\u56de\u6536\u7ad9" : L"Move to Recycle Bin", .shortcut = L"Del", .danger = true},
         MenuEntry::sep(),
-        {.id = kTrash, .text = zh ? L"\u5220\u9664\u5230\u56de\u6536\u7ad9" : L"Move to Recycle Bin", .danger = true},
-        MenuEntry::sep(),
+        {.id = kProperties, .text = zh ? L"\u5c5e\u6027" : L"Properties", .shortcut = L"Alt+Enter"},
         {.id = kSystemMenu, .text = zh ? L"Windows \u7cfb\u7edf\u53f3\u952e\u83dc\u5355\u2026" : L"Windows System Menu\u2026"},
     };
 
@@ -2387,6 +2495,10 @@ void BoxHost::showItemContextMenu(BoxWindow& bw, const FileEntry& entry, POINT s
     case kReveal:
         shellRevealPath(entry.fullPath);
         break;
+    case kCopyFile:
+        if (copyFilesToClipboard({entry.fullPath}) && m_cb.onNotify)
+            m_cb.onNotify(zh ? "\u5df2\u590d\u5236\u6587\u4ef6" : "File copied");
+        break;
     case kCopyPath:
         if (copyTextToClipboard(entry.fullPath) && m_cb.onNotify)
             m_cb.onNotify(zh ? "\u5df2\u590d\u5236\u8def\u5f84" : "Path copied");
@@ -2400,6 +2512,9 @@ void BoxHost::showItemContextMenu(BoxWindow& bw, const FileEntry& entry, POINT s
             refreshBoxContent(bw, true);
             paintBox(bw);
         }
+        break;
+    case kProperties:
+        showFileProperties(entry.fullPath, bw.hwnd);
         break;
     case kSystemMenu:
         showNativeContextMenu(bw.hwnd, screenPt, entry.fullPath);

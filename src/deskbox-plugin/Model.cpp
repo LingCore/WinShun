@@ -781,6 +781,7 @@ Json toJson(const LayoutState& s)
         {"hidden", s.hidden},
         {"privacyMode", s.privacyMode},
         {"hideDesktopIcons", s.hideDesktopIcons},
+        {"onboardingShown", s.onboardingShown},
         {"boxes", Json(std::move(boxes))},
         {"rules", Json(std::move(rules))},
     });
@@ -795,6 +796,8 @@ std::optional<LayoutState> layoutFromJson(const Json& j)
     s.hidden = j["hidden"].toBool(false);
     s.privacyMode = j["privacyMode"].toBool(false);
     s.hideDesktopIcons = j["hideDesktopIcons"].toBool(false);
+    // Existing pre-v1.3 layout files default onboardingShown to true so upgrading users aren't interrupted.
+    s.onboardingShown = j["onboardingShown"].isBool() ? j["onboardingShown"].toBool() : true;
     for (const Json& bj : j["boxes"].toArray()) {
         if (!bj.isObject())
             continue;
