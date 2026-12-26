@@ -77,6 +77,10 @@ class CaptureOcr : public QObject {
     Q_PROPERTY(QString activeLanguageName READ activeLanguageName NOTIFY changed FINAL)
     // [Capture] OcrMergeLines: the window shows the words read with each paragraph's lines joined (合并换行 lit).
     Q_PROPERTY(bool mergeLinesByDefault READ mergeLinesByDefault NOTIFY mergeLinesByDefaultChanged FINAL)
+    // [Capture] OcrAutoCopy: copies recognized text to the clipboard automatically once read() succeeds.
+    Q_PROPERTY(bool autoCopy READ autoCopy NOTIFY autoCopyChanged FINAL)
+    // True for the current round when done() auto-copied the recognized text.
+    Q_PROPERTY(bool autoCopied READ autoCopied NOTIFY changed FINAL)
     // The picture the words are read from, for the window to show beside
     // them; null when they are from no picture (二维码, words read before).
     // With a signal of its own: the window lets it go when it closes.
@@ -109,7 +113,8 @@ public:
     // `thenTranslate`: and asks for the words' translation once they are read.
     // `translation`: the words' translation is this already (a pin of 截图翻译
     // asked for its words): shown under them once they are read, nothing asked for.
-    void read(const QImage& image, double dpr, bool thenTranslate = false, const QString& translation = {});
+    // `allowAutoCopy`: false when reopening already-copied text (e.g. OcrBubble's 编辑).
+    void read(const QImage& image, double dpr, bool thenTranslate = false, const QString& translation = {}, bool allowAutoCopy = true);
     // Plain text read without touching the OCR window or running table
     // structure detection (slanet-plus.onnx): used by quick OCR copy/search.
     // Single-slot: a newer readText() supersedes any pending one.
@@ -200,6 +205,15 @@ public:
             emit mergeLinesByDefaultChanged();
         }
     }
+    bool autoCopy() const { return m_autoCopy; }
+    void setAutoCopy(bool on)
+    {
+        if (m_autoCopy != on) {
+            m_autoCopy = on;
+            emit autoCopyChanged();
+        }
+    }
+    bool autoCopied() const { return m_autoCopied; }
     QString table() const { return m_table; }
     // The same table for the programs that take one with its merged cells
     // (Excel, WPS, Word): <table> with rowspan and colspan (OcrTable::html).
@@ -244,6 +258,7 @@ public:
 signals:
     void changed();
     void mergeLinesByDefaultChanged();
+    void autoCopyChanged();
     void pictureChanged();
     void copyRequested(const QString& text);
     // The table as text (tabs between cells) and as HTML: both go to the clipboard.
@@ -318,6 +333,11 @@ private:
     QString m_title;
     QString m_link;
     bool m_mergeLinesByDefault = false;
+    bool m_autoCopy = false;
+    bool m_allowAutoCopy = false;
+    bool m_autoCopied = false;
+    bool m_pendingAllowAutoCopy = true;
+    bool m_restoreAllowAutoCopy = true;
     QString m_table;
     QString m_tableHtml;
     int m_round = 0;

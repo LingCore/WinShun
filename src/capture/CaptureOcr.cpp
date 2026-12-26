@@ -76,6 +76,8 @@ void CaptureOcr::setPicture(const QImage& picture)
 
 void CaptureOcr::releasePicture()
 {
+    m_allowAutoCopy = false;
+    m_autoCopied = false;
     if (m_busy) {
         supersede(m_jobUnwanted);
         ++m_round;
@@ -94,7 +96,7 @@ QVariantList CaptureOcr::selectionBoxes(int from, int to) const
     return boxes;
 }
 
-void CaptureOcr::read(const QImage& image, double dpr, bool thenTranslate, const QString& translation)
+void CaptureOcr::read(const QImage& image, double dpr, bool thenTranslate, const QString& translation, bool allowAutoCopy)
 {
     clearTranslation();
     m_map = {};
@@ -102,6 +104,8 @@ void CaptureOcr::read(const QImage& image, double dpr, bool thenTranslate, const
     m_pictureDpr = dpr;
     m_knownTranslation = translation.trimmed();
     m_thenTranslate = thenTranslate && m_knownTranslation.isEmpty();
+    m_allowAutoCopy = allowAutoCopy && !thenTranslate && m_knownTranslation.isEmpty();
+    m_autoCopied = false;
     m_pendingImage = {};
     ++m_round;
     m_unsure = false;
@@ -123,6 +127,7 @@ void CaptureOcr::read(const QImage& image, double dpr, bool thenTranslate, const
         m_busy = false;
         m_pendingImage = image;
         m_pendingDpr = dpr;
+        m_pendingAllowAutoCopy = m_allowAutoCopy;
         m_message = tr("增强文字识别尚未安装。安装后可以离线使用，并继续识别这张图片。");
         emit changed();
         return;
@@ -229,6 +234,7 @@ void CaptureOcr::restoreDefaultLanguage()
         return;
     m_restoreThenTranslate = m_thenTranslate || m_translating || !m_knownTranslation.isEmpty()
         || !m_translation.isEmpty() || !m_translationNote.isEmpty() || !m_translationNeeds.isEmpty();
+    m_restoreAllowAutoCopy = m_allowAutoCopy;
     if (!m_picture.isNull()) {
         m_busy = true;
         emit changed();
@@ -243,6 +249,7 @@ void CaptureOcr::restoreDefaultLanguage()
 void CaptureOcr::defaultLanguageRestored(bool ok)
 {
     const bool thenTranslate = std::exchange(m_restoreThenTranslate, false);
+    const bool allowAutoCopy = std::exchange(m_restoreAllowAutoCopy, true);
     if (!ok) {
         m_busy = false;
         emit changed();
@@ -251,7 +258,7 @@ void CaptureOcr::defaultLanguageRestored(bool ok)
     }
     m_activeLanguage.clear();
     if (!m_picture.isNull()) {
-        read(m_picture, m_pictureDpr, thenTranslate);
+        read(m_picture, m_pictureDpr, thenTranslate, {}, allowAutoCopy);
     } else {
         m_busy = false;
         emit changed();
@@ -261,7 +268,7 @@ void CaptureOcr::defaultLanguageRestored(bool ok)
 void CaptureOcr::retry()
 {
     if (!m_pendingImage.isNull() && available())
-        read(std::exchange(m_pendingImage, {}), m_pendingDpr, m_thenTranslate, QString(m_knownTranslation));
+        read(std::exchange(m_pendingImage, {}), m_pendingDpr, m_thenTranslate, QString(m_knownTranslation), m_pendingAllowAutoCopy);
 }
 
 void CaptureOcr::showTexts(const QStringList& texts, const QString& title, const QString& none)
@@ -269,6 +276,8 @@ void CaptureOcr::showTexts(const QStringList& texts, const QString& title, const
     clearTranslation();
     m_thenTranslate = false;
     m_knownTranslation.clear();
+    m_allowAutoCopy = false;
+    m_autoCopied = false;
     m_pendingImage = {};
     ++m_round;
     m_unsure = false;
@@ -291,6 +300,8 @@ void CaptureOcr::showText(const QString& text, const QString& table, const QStri
 {
     clearTranslation();
     m_thenTranslate = false;
+    m_allowAutoCopy = false;
+    m_autoCopied = false;
     m_pendingImage = {};
     ++m_round;
     m_unsure = false;
@@ -489,7 +500,19 @@ void CaptureOcr::done(int round, const QString& text, const OcrTable& table, con
         m_message = tr("图片里没有找到文字。");
     else
         m_message.clear();
+    m_autoCopied = false;
+    QString toAutoCopy;
+    if (m_message.isEmpty() && m_autoCopy && m_allowAutoCopy && m_knownTranslation.isEmpty() && !m_thenTranslate
+        && !text.trimmed().isEmpty()) {
+        toAutoCopy = m_mergeLinesByDefault ? mergeLines(text) : text;
+        if (!toAutoCopy.trimmed().isEmpty())
+            m_autoCopied = true;
+        else
+            toAutoCopy.clear();
+    }
     emit changed();
+    if (!toAutoCopy.isEmpty())
+        emit copyRequested(toAutoCopy);
     // The translation the pin shows already: under the words, with no second request.
     if (const QString known = std::exchange(m_knownTranslation, {}); !known.isEmpty() && m_message.isEmpty()) {
         m_translating = false;

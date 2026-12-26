@@ -391,6 +391,75 @@ private slots:
         QVERIFY(!reader.translationShown());
     }
 
+    // 识别文字后自动复制 (off by default): copies once on plain recognition
+    // (respecting mergeLinesByDefault), never on empty/QR/translation/bubble-edit.
+    void readAutoCopy()
+    {
+        using namespace ws::capture;
+        CaptureOcr reader;
+        QSignalSpy copied(&reader, &CaptureOcr::copyRequested);
+        QVERIFY(!reader.autoCopy());
+        QVERIFY(!reader.autoCopied());
+
+        const QImage sample = drawn({u"第一行测试内容"_s, u"第二行继续写。"_s}, 20, Qt::black, Qt::white);
+        reader.read(sample, 1.5);
+        QTRY_VERIFY_WITH_TIMEOUT(!reader.busy(), 15000);
+        QVERIFY(!reader.text().isEmpty());
+        QCOMPARE(copied.count(), 0);
+        QVERIFY(!reader.autoCopied());
+
+        reader.setAutoCopy(true);
+        QVERIFY(reader.autoCopy());
+        reader.read(sample, 1.5);
+        QTRY_VERIFY_WITH_TIMEOUT(!reader.busy(), 15000);
+        QCOMPARE(copied.count(), 1);
+        QCOMPARE(copied.last().at(0).toString(), reader.text());
+        QVERIFY(reader.autoCopied());
+
+        // With mergeLinesByDefault enabled, auto-copy puts the merged text on the clipboard.
+        reader.setMergeLinesByDefault(true);
+        reader.read(sample, 1.5);
+        QTRY_VERIFY_WITH_TIMEOUT(!reader.busy(), 15000);
+        QCOMPARE(copied.count(), 2);
+        QCOMPARE(copied.last().at(0).toString(), CaptureOcr::mergeLines(reader.text()));
+        QVERIFY(reader.autoCopied());
+        reader.setMergeLinesByDefault(false);
+
+        // Blank image: nothing read, nothing copied.
+        QImage blank(300, 80, QImage::Format_RGB32);
+        blank.fill(Qt::white);
+        reader.read(blank, 1.5);
+        QTRY_VERIFY_WITH_TIMEOUT(!reader.busy(), 15000);
+        QCOMPARE(copied.count(), 2);
+        QVERIFY(!reader.autoCopied());
+
+        // Translation flows do not clobber the clipboard with source text.
+        reader.read(sample, 1.5, true);
+        QTRY_VERIFY_WITH_TIMEOUT(!reader.busy(), 15000);
+        QCOMPARE(copied.count(), 2);
+        QVERIFY(!reader.autoCopied());
+
+        reader.read(sample, 1.5, false, u"已知译文"_s);
+        QTRY_VERIFY_WITH_TIMEOUT(!reader.busy(), 15000);
+        QCOMPARE(copied.count(), 2);
+        QVERIFY(!reader.autoCopied());
+
+        // Re-opening from OcrBubble Edit (allowAutoCopy = false) skips duplicate auto-copy.
+        reader.read(sample, 1.5, false, {}, false);
+        QTRY_VERIFY_WITH_TIMEOUT(!reader.busy(), 15000);
+        QCOMPARE(copied.count(), 2);
+        QVERIFY(!reader.autoCopied());
+
+        // QR codes and pre-read text never auto-copy.
+        reader.showTexts({u"https://example.com"_s}, u"二维码"_s, u"没找到"_s);
+        QCOMPARE(copied.count(), 2);
+        QVERIFY(!reader.autoCopied());
+
+        reader.showText(u"已读文字"_s);
+        QCOMPARE(copied.count(), 2);
+        QVERIFY(!reader.autoCopied());
+    }
+
     // Small UI text, Chinese with English and decimals, one line each.
     void screenshotText()
     {

@@ -528,6 +528,14 @@ Column {
                         title: qsTr("识别出的文字自动合并换行")
                         tip: qsTr("将同一段因屏幕宽度折开的行合并为一段（保留句末、列表项和空行）；识别窗口右上角可随时切回原换行")
                     }
+
+                    ToggleRow {
+                        key: "captureOcrAutoCopy"
+                        objectName: "captureOcrAutoCopySwitch"
+                        title: qsTr("识别文字后自动复制")
+                        tip: qsTr("打开“识别结果”窗口并识别出文字后自动复制到剪贴板；窗口保持打开，仍可对照原图修改或再点“复制全部”")
+                        keywords: qsTr("自动复制;识别文字;ocr;auto;copy;clipboard").split(";")
+                    }
                 }
 
                 SettingsSection { // 截图翻译 (#356): the same picking, the words translated in place when it ends

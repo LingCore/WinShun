@@ -322,6 +322,22 @@ int runSettings(const QStringList& args)
         say(u"captureOcrMergeLinesSwitch: %1"_s.arg(switched ? u"ok"_s : mergeSwitch ? u"WRONG"_s : u"not found"_s));
         ok = ok && switched;
     }
+    // 识别文字后自动复制: off by default, on and off again through its switch, saved at once.
+    {
+        QObject* row = window->findChild<QObject*>(u"captureOcrAutoCopySwitch"_s);
+        QObject* autoCopySwitch = row ? row->findChild<QObject*>(u"toggleRowSwitch"_s) : nullptr;
+        bool switched = autoCopySwitch && !editor.captureOcrAutoCopy() && !autoCopySwitch->property("checked").toBool();
+        for (const bool enabled : {true, false}) {
+            if (!switched)
+                break;
+            QMetaObject::invokeMethod(autoCopySwitch, "toggled", Q_ARG(bool, enabled));
+            settle(window);
+            switched = editor.captureOcrAutoCopy() == enabled && autoCopySwitch->property("checked").toBool() == enabled
+                && CaptureOptions::load(temporary.filePath(u"capture.ini"_s)).ocrAutoCopy == enabled;
+        }
+        say(u"captureOcrAutoCopySwitch: %1"_s.arg(switched ? u"ok"_s : autoCopySwitch ? u"WRONG"_s : u"not found"_s));
+        ok = ok && switched;
+    }
     // 识别后显示结果卡片: on by default, off and on again through the switch.
     {
         QObject* bubble = window->findChild<QObject*>(u"captureOcrBubbleSwitch"_s);

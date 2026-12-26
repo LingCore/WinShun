@@ -50,6 +50,8 @@ struct CaptureOptions {
     int ocrBubbleSeconds = 2;
     // The words read have each paragraph's lines joined (合并换行) before they are shown or copied.
     bool ocrMergeLines = false;
+    // Automatically copy recognized text to the clipboard when the OCR window finishes reading.
+    bool ocrAutoCopy = false;
     bool ocrPicture = true; // 识别文字's window shows the picture beside its words (the button in its header)
     // 晾衣绳 (Clothesline.h): the screenshots just taken hang at the top of the screen.
     bool line = true;
@@ -204,6 +206,7 @@ class CaptureSettings : public QObject {
     Q_PROPERTY(bool captureOcrBubble READ captureOcrBubble WRITE setCaptureOcrBubble NOTIFY changed FINAL)
     Q_PROPERTY(int captureOcrBubbleSeconds READ captureOcrBubbleSeconds WRITE setCaptureOcrBubbleSeconds NOTIFY changed FINAL)
     Q_PROPERTY(bool captureOcrMergeLines READ captureOcrMergeLines WRITE setCaptureOcrMergeLines NOTIFY changed FINAL)
+    Q_PROPERTY(bool captureOcrAutoCopy READ captureOcrAutoCopy WRITE setCaptureOcrAutoCopy NOTIFY changed FINAL)
     Q_PROPERTY(bool captureLine READ captureLine WRITE setCaptureLine NOTIFY changed FINAL)
     Q_PROPERTY(bool captureLineAuto READ captureLineAuto WRITE setCaptureLineAuto NOTIFY changed FINAL)
     Q_PROPERTY(bool captureLineEdge READ captureLineEdge WRITE setCaptureLineEdge NOTIFY changed FINAL)
@@ -325,6 +328,8 @@ public:
     void setCaptureOcrBubbleSeconds(int seconds);
     bool captureOcrMergeLines() const { return m_options.ocrMergeLines; }
     void setCaptureOcrMergeLines(bool v) { change(m_options.ocrMergeLines, v); }
+    bool captureOcrAutoCopy() const { return m_options.ocrAutoCopy; }
+    void setCaptureOcrAutoCopy(bool v) { change(m_options.ocrAutoCopy, v); }
     bool captureLine() const { return m_options.line; }
     void setCaptureLine(bool v) { change(m_options.line, v); }
     bool captureLineAuto() const { return m_options.lineAuto; }

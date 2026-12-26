@@ -114,6 +114,38 @@ bool previewOcrPictures(QQuickWindow* window, capture::CaptureOcr& reader, const
         all = saveGrab(window, out.filePath(u"ocr-picture-wide-translated.png"_s)) && reader.translationShown() && all;
         reader.closeTranslation();
     }
+    // Auto-copy on recognition completion: copies once, shows ✓ Copied without shifting button or window width,
+    // and reverts as soon as the user edits the text.
+    {
+        QString autoCopiedText;
+        int copyCount = 0;
+        const auto onCopy = QObject::connect(&reader, &capture::CaptureOcr::copyRequested, &reader, [&](const QString& text) {
+            autoCopiedText = text;
+            ++copyCount;
+        });
+        reader.setAutoCopy(true);
+        reader.read(drawn({420, 110}, 16, u"取件码 4-2-3087，请在今天 21:00 前到东门快递柜领取。"_s), window->devicePixelRatio());
+        QElapsedTimer reading;
+        for (reading.start(); reader.busy() && reading.elapsed() < 20'000;)
+            pump(30);
+        settle(window);
+        QObject::disconnect(onCopy);
+        const auto* copyBtn = window->findChild<QQuickItem*>(u"copyAllWords"_s);
+        const bool shown = window->property("autoCopiedShown").toBool();
+        const int widthWhileCopied = window->width();
+        const qreal btnWidthWhileCopied = copyBtn ? copyBtn->width() : 0;
+        all = saveGrab(window, out.filePath(u"ocr-picture-auto-copied.png"_s)) && all;
+        words->setProperty("text", words->property("text").toString() + u" "_s);
+        settle(window);
+        const bool clearedOnEdit = !window->property("autoCopiedShown").toBool();
+        const bool steadyWidth = window->width() == widthWhileCopied && copyBtn && qFuzzyCompare(copyBtn->width(), btnWidthWhileCopied);
+        const bool autoOk = copyCount == 1 && !autoCopiedText.isEmpty() && autoCopiedText == reader.text()
+            && reader.autoCopied() && shown && clearedOnEdit && steadyWidth;
+        note(u"autoCopy: %1 (copies=%2, shown=%3, cleared=%4, steady=%5, width=%6)"_s
+                 .arg(autoOk ? u"ok"_s : u"FAIL"_s).arg(copyCount).arg(shown).arg(clearedOnEdit).arg(steadyWidth).arg(widthWhileCopied));
+        all = autoOk && all;
+        reader.setAutoCopy(false);
+    }
     // Non-Chinese language pack active (#861): lit globe button + banner with one-click switch back.
     if (const QString tiny = QCoreApplication::applicationDirPath() + u"/ocr/PP-OCRv6_rec_tiny.onnx"_s; QFileInfo::exists(tiny)) {
         const QString ownDir = ocr::ownFolder();

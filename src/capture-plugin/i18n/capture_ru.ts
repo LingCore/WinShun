@@ -1637,6 +1637,18 @@
         <translation>Автоматическое объединение переносов в распознанном тексте</translation>
     </message>
     <message>
+        <source>识别文字后自动复制</source>
+        <translation>Автоматически копировать распознанный текст</translation>
+    </message>
+    <message>
+        <source>打开“识别结果”窗口并识别出文字后自动复制到剪贴板；窗口保持打开，仍可对照原图修改或再点“复制全部”</source>
+        <translation>Автоматически копирует распознанный текст в буфер обмена после завершения распознавания в окне результатов; окно остаётся открытым для сверки с изображением, правки или повторного копирования</translation>
+    </message>
+    <message>
+        <source>自动复制;识别文字;ocr;auto;copy;clipboard</source>
+        <translation>автокопирование;распознавание текста;ocr;auto;copy;clipboard</translation>
+    </message>
+    <message>
         <source>贴图后自动识别文字</source>
         <translation>Автоматическое распознавание текста после создания пина</translation>
     </message>
@@ -3303,6 +3315,10 @@
     <message>
         <source>复制全部文字并关闭</source>
         <translation>Копировать весь текст и закрыть</translation>
+    </message>
+    <message>
+        <source>已自动复制到剪贴板；点击可再次复制并关闭</source>
+        <translation>Автоматически скопировано в буфер обмена; нажмите, чтобы скопировать снова и закрыть</translation>
     </message>
     <message>
         <source>复制为表格</source>

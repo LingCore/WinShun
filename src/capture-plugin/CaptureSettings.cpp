@@ -204,6 +204,7 @@ CaptureOptions CaptureOptions::load(const QString& file, std::chrono::millisecon
     const int bubbleSeconds = readOrDefault(s, u"Capture/OcrBubbleSeconds"_s, d.ocrBubbleSeconds);
     o.ocrBubbleSeconds = bubbleSeconds == 0 || bubbleSeconds == 2 || bubbleSeconds == 4 ? bubbleSeconds : d.ocrBubbleSeconds;
     o.ocrMergeLines = readOrDefault(s, u"Capture/OcrMergeLines"_s, d.ocrMergeLines);
+    o.ocrAutoCopy = readOrDefault(s, u"Capture/OcrAutoCopy"_s, d.ocrAutoCopy);
     o.line = readOrDefault(s, u"Capture/Line"_s, d.line);
     o.lineAuto = readOrDefault(s, u"Capture/LineAuto"_s, d.lineAuto);
     o.lineEdge = readOrDefault(s, u"Capture/LineEdge"_s, d.lineEdge);
@@ -367,6 +368,7 @@ void CaptureOptions::writeTo(QSettings& s) const
     s.setValue(u"Capture/OcrPicture"_s, ocrPicture);
     s.setValue(u"Capture/OcrBubbleSeconds"_s, ocrBubbleSeconds);
     s.setValue(u"Capture/OcrMergeLines"_s, ocrMergeLines);
+    s.setValue(u"Capture/OcrAutoCopy"_s, ocrAutoCopy);
     s.setValue(u"Capture/Line"_s, line);
     s.setValue(u"Capture/LineAuto"_s, lineAuto);
     s.setValue(u"Capture/LineEdge"_s, lineEdge);

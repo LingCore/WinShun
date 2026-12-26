@@ -1087,8 +1087,10 @@ void CaptureApp::apply()
             m_pins->loadGroups(o.pinGroups, o.activePinGroup);
     }
     applyPinKeep();
-    if (m_captureOcr)
+    if (m_captureOcr) {
         m_captureOcr->setMergeLinesByDefault(o.ocrMergeLines);
+        m_captureOcr->setAutoCopy(o.ocrAutoCopy);
+    }
     if (m_editor) {
         m_editor->setKeepTool(o.keepTool);
         m_editor->setKeys(o.keys);
@@ -1516,6 +1518,7 @@ capture::CaptureOcr& CaptureApp::captureOcr()
     if (!m_captureOcr) {
         m_captureOcr = std::make_unique<capture::CaptureOcr>();
         m_captureOcr->setMergeLinesByDefault(m_settings.options().ocrMergeLines);
+        m_captureOcr->setAutoCopy(m_settings.options().ocrAutoCopy);
         connect(m_captureOcr.get(), &capture::CaptureOcr::setupRequested, this, [this] {
             m_resumeOcr = m_ocrWindow && m_ocrWindow->isVisible();
             if (m_resumeOcr)
@@ -1635,7 +1638,7 @@ void CaptureApp::prepareWindow(QQuickWindow* window, bool backdrop, std::functio
 // 识别文字 (CaptureOcr, OcrPanel.qml): one window, made the first time,
 // beside the picture, taking the focus (the text can be edited).
 void CaptureApp::showCaptureOcr(const QImage& image, double dpr, const QRect& where, const QStringList* texts, bool translate,
-    const QString& translation)
+    const QString& translation, bool allowAutoCopy)
 {
     m_resumeOcr = false;
     ensureUiFonts();
@@ -1697,7 +1700,7 @@ void CaptureApp::showCaptureOcr(const QImage& image, double dpr, const QRect& wh
     if (texts)
         captureOcr().showTexts(*texts, tr("二维码"), tr("选区里没有找到二维码。"));
     else
-        captureOcr().read(image, dpr, translate, translation);
+        captureOcr().read(image, dpr, translate, translation, allowAutoCopy);
     placeNear(m_ocrWindow, where, m_captureOcr->pictureSize());
     m_ocrPlaced = m_ocrWindow->position();
     m_ocrWindow->show();
@@ -2700,12 +2703,12 @@ void CaptureApp::editOcrText(const QString& text)
     if (m_bubbleWatch)
         m_bubbleWatch->stop();
     if (!image.isNull() && capture::CaptureOcr::available()) {
-        showCaptureOcr(image, m_quickOcrDpr, m_quickOcrWhere);
+        showCaptureOcr(image, m_quickOcrDpr, m_quickOcrWhere, nullptr, false, {}, false);
         return;
     }
     if (text.isEmpty())
         return;
-    showCaptureOcr(QImage(), 1.0, m_quickOcrWhere);
+    showCaptureOcr(QImage(), 1.0, m_quickOcrWhere, nullptr, false, {}, false);
     captureOcr().showText(text);
 }
 

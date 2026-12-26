@@ -1637,6 +1637,18 @@
         <translation>辨識出的文字自動合併換行</translation>
     </message>
     <message>
+        <source>识别文字后自动复制</source>
+        <translation>辨識文字後自動複製</translation>
+    </message>
+    <message>
+        <source>打开“识别结果”窗口并识别出文字后自动复制到剪贴板；窗口保持打开，仍可对照原图修改或再点“复制全部”</source>
+        <translation>開啟「辨識結果」視窗並辨識出文字後自動複製到剪貼簿；視窗保持開啟，仍可對照原圖修改或再點「複製全部」</translation>
+    </message>
+    <message>
+        <source>自动复制;识别文字;ocr;auto;copy;clipboard</source>
+        <translation>自動複製;辨識文字;ocr;auto;copy;clipboard</translation>
+    </message>
+    <message>
         <source>贴图后自动识别文字</source>
         <translation>貼圖後自動辨識文字</translation>
     </message>
@@ -3303,6 +3315,10 @@
     <message>
         <source>复制全部文字并关闭</source>
         <translation>複製全部文字並關閉</translation>
+    </message>
+    <message>
+        <source>已自动复制到剪贴板；点击可再次复制并关闭</source>
+        <translation>已自動複製到剪貼簿；點擊可再次複製並關閉</translation>
     </message>
     <message>
         <source>复制为表格</source>

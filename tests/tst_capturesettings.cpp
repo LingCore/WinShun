@@ -465,6 +465,26 @@ private slots:
         QVERIFY(!CaptureOptions::load(file).ocrMergeLines);
     }
 
+    // 识别文字后自动复制 (off by default): saved at once, read back, no redundant signal.
+    void ocrAutoCopy()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(u"capture.ini"_s);
+        QVERIFY(!CaptureOptions::load(file).ocrAutoCopy);
+        ws::captureplugin::CaptureSettings settings(file);
+        QVERIFY(!settings.captureOcrAutoCopy());
+        QSignalSpy changed(&settings, &ws::captureplugin::CaptureSettings::changed);
+        settings.setProperty("captureOcrAutoCopy", true);
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(settings.captureOcrAutoCopy());
+        QVERIFY(CaptureOptions::load(file).ocrAutoCopy);
+        settings.setCaptureOcrAutoCopy(true);
+        QCOMPARE(changed.count(), 1);
+        writeByHand(file, "OcrAutoCopy", "false");
+        QVERIFY(!CaptureOptions::load(file).ocrAutoCopy);
+    }
+
     // 重启后恢复贴图 (#629, on) and where a recording's keys show (#628, the
     // bottom right): read back, and a place that is none is the default.
     void pinKeepAndRecordingKeysPlace()

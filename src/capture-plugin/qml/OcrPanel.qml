@@ -93,12 +93,19 @@ Window {
     title: qsTr("识别结果") // Qt adds " - Win顺"
     width: stacked ? Math.max(wordsWidth, pictureWidth) : wordsWidth + pictureWidth
     height: ocr.translationShown ? plainHeight + translationHeight : plainHeight
-    onVisibleChanged: if (!visible) headerTip.dismiss()
+    onVisibleChanged: {
+        if (!visible) {
+            headerTip.dismiss()
+            autoCopiedTimer.stop()
+            autoCopiedShown = false
+        }
+    }
 
     readonly property int translationHeight: 200
     property bool linesMerged: false
     property string textBeforeMerge: ""
     property bool copiedShown: false
+    property bool autoCopiedShown: false
     readonly property bool canMergeLines: words.text.indexOf("\n") >= 0
                                           && window.ocr.mergeLines(words.text) !== words.text
     readonly property string activeText: words.selectedText.length > 0 ? words.selectedText : words.text
@@ -160,6 +167,11 @@ Window {
         id: copiedTimer
         interval: 1500
         onTriggered: window.copiedShown = false
+    }
+    Timer {
+        id: autoCopiedTimer
+        interval: 2000
+        onTriggered: window.autoCopiedShown = false
     }
 
     // 复制 beside what is selected in a text (the words, their translation):
@@ -255,7 +267,9 @@ Window {
             window.linesMerged = false
             window.textBeforeMerge = ""
             window.copiedShown = false
+            window.autoCopiedShown = false
             copiedTimer.stop()
+            autoCopiedTimer.stop()
             if (!window.ocr.busy) {
                 words.text = window.ocr.text
                 // 默认合并换行 (the settings): the words read arrive joined, 合并换行 lit, a click on it the lines as read.
@@ -266,6 +280,10 @@ Window {
                         words.text = merged
                         window.linesMerged = true
                     }
+                }
+                if (window.ocr.autoCopied) {
+                    window.autoCopiedShown = true
+                    autoCopiedTimer.restart()
                 }
                 words.cursorPosition = 0
                 words.forceActiveFocus()
@@ -320,8 +338,13 @@ Window {
                 id: copyAllButton
                 dpr: window.dpr
                 objectName: "copyAllWords"
+                readonly property int stableWidth: Math.ceil(Math.max(copyAllLabelMetrics.advanceWidth,
+                                                                      14 + contentSpacing + copyAllDoneMetrics.advanceWidth)) + 24
+                width: (window.ocr.autoCopy || window.autoCopiedShown) ? Math.max(implicitWidth, stableWidth) : implicitWidth
                 highlighted: window.ocr.link.length === 0
-                text: qsTr("复制全部")
+                glyph: window.autoCopiedShown ? "ph:check" : ""
+                glyphSize: 14
+                text: window.autoCopiedShown ? qsTr("已复制") : qsTr("复制全部")
                 enabled: !window.ocr.busy && words.text.length > 0
                 onClicked: {
                     window.ocr.copyAll(words.text)
@@ -329,6 +352,19 @@ Window {
                 }
                 Component.onCompleted: window.frame.addControl(copyAllButton)
                 HoverHandler { id: copyAllHover }
+
+                TextMetrics {
+                    id: copyAllLabelMetrics
+                    font.pixelSize: copyAllButton.fontSize
+                    font.weight: Theme.fontStrong
+                    text: qsTr("复制全部")
+                }
+                TextMetrics {
+                    id: copyAllDoneMetrics
+                    font.pixelSize: copyAllButton.fontSize
+                    font.weight: Theme.fontStrong
+                    text: qsTr("已复制")
+                }
             }
             FlatButton { // the words read stand as a table: tab between cells, so Excel and WPS paste them into cells
                 id: copyTableButton
@@ -744,6 +780,10 @@ Window {
                 onCursorRectangleChanged: flick.ensureVisible(cursorRectangle)
                 // The words keep their places in the picture while they are edited.
                 onTextChanged: {
+                    if (window.autoCopiedShown) {
+                        window.autoCopiedShown = false
+                        autoCopiedTimer.stop()
+                    }
                     window.ocr.wordsEdited(text)
                     window.refreshMarks()
                 }
@@ -1036,7 +1076,8 @@ Window {
             : mergeButtonHover.hovered ? mergeButton
             : languageButtonHover.hovered ? languageButton
             : closeButtonHover.hovered ? closeButton : null
-        text: copyAllHover.hovered ? qsTr("复制全部文字并关闭")
+        text: copyAllHover.hovered
+            ? (window.autoCopiedShown ? qsTr("已自动复制到剪贴板；点击可再次复制并关闭") : qsTr("复制全部文字并关闭"))
             : copyTableHover.hovered ? qsTr("复制为表格并关闭，可粘进 Excel / WPS")
             : webButtonHover.hovered && window.activeUrl.length > 0 ? window.activeUrl
             : copyTranslationHover.hovered ? copyTranslationButton.Accessible.name
