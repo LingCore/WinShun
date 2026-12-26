@@ -314,6 +314,23 @@ HWND findDesktopHost()
     return ::FindWindowW(L"Progman", L"Program Manager");
 }
 
+void positionAboveDesktop(HWND hwnd)
+{
+    // Win+D can raise Progman above HWND_BOTTOM. Inserting at the absolute
+    // bottom then leaves visible boxes behind Explorer's icon list.
+    HWND after = HWND_BOTTOM;
+    if (const HWND host = ::GetWindow(hwnd, GW_OWNER)) {
+        after = ::GetWindow(host, GW_HWNDPREV);
+        if (after == hwnd)
+            return;
+        // Inserting after a topmost window could promote the box to that band.
+        if (after && (::GetWindowLongPtrW(after, GWL_EXSTYLE) & WS_EX_TOPMOST))
+            after = HWND_TOP;
+    }
+    ::SetWindowPos(hwnd, after, 0, 0, 0, 0,
+        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+}
+
 void attachToDesktopLayer(HWND hwnd)
 {
     if (!hwnd || !::IsWindow(hwnd))
@@ -324,8 +341,7 @@ void attachToDesktopLayer(HWND hwnd)
     if (HWND host = findDesktopHost(); host && ::IsWindow(host)) {
         ::SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(host));
     }
-    ::SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0,
-        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    positionAboveDesktop(hwnd);
 }
 
 void setPeekLayer(HWND hwnd, bool peek, bool activate)

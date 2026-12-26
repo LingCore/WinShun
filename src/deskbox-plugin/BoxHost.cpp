@@ -1935,11 +1935,11 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         checkDesktopMenu(bw);
         return 0;
     case WM_WINDOWPOSCHANGING: {
-        // When not in Peek mode, keep window anchored at bottom Z-order so it never covers active apps.
-        if (!m_peekActive.load()) {
-            auto* wpInfo = reinterpret_cast<WINDOWPOS*>(lp);
-            wpInfo->hwndInsertAfter = HWND_BOTTOM;
-        }
+        // Clicking a box must not raise it over apps. Let Explorer move the
+        // entire owner group together on Win+D, including after leaving Peek.
+        auto& pos = *reinterpret_cast<WINDOWPOS*>(lp);
+        if (!m_peekActive.load() && !(pos.flags & SWP_NOACTIVATE))
+            pos.flags |= SWP_NOZORDER;
         return 0;
     }
     case WM_DPICHANGED: {

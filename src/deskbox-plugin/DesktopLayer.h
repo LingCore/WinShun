@@ -68,6 +68,9 @@ std::wstring publicDesktopFolder();
 HWND findShellDefView();
 HWND findDesktopHost();
 
+// Place a box directly above its owner without moving the owner itself.
+void positionAboveDesktop(HWND hwnd);
+
 // Attaches `hwnd` (a WS_POPUP | WS_EX_TOOLWINDOW) to the desktop layer so it
 // sits below all normal app windows and survives Win+D (Show Desktop).
 void attachToDesktopLayer(HWND hwnd);

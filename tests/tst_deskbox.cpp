@@ -817,6 +817,34 @@ private slots:
         QCOMPARE(effect, DWORD(DROPEFFECT_NONE)); // the receiver owns the move
     }
 
+    void desktopLayerTracksRaisedOwner()
+    {
+        // Win+D can raise Progman above the bottom of the Z order. Use only
+        // hidden test windows, never the actual Explorer desktop.
+        const auto popup = [](HWND owner) {
+            return ::CreateWindowExW(WS_EX_TOOLWINDOW, L"STATIC", L"", WS_POPUP,
+                0, 0, 1, 1, owner, nullptr, ::GetModuleHandleW(nullptr), nullptr);
+        };
+        HWND desktop = popup(nullptr);
+        HWND box = popup(desktop);
+        HWND application = popup(nullptr);
+        const auto cleanup = qScopeGuard([&] {
+            ::DestroyWindow(application);
+            ::DestroyWindow(box);
+            ::DestroyWindow(desktop);
+        });
+        QVERIFY(desktop && box && application);
+        constexpr UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+        QVERIFY(::SetWindowPos(application, box, 0, 0, 0, 0, flags));
+        QVERIFY(::SetWindowPos(desktop, application, 0, 0, 0, 0, flags));
+        QCOMPARE(::GetWindow(desktop, GW_HWNDPREV), application);
+        positionAboveDesktop(box);
+        positionAboveDesktop(box);
+        QCOMPARE(::GetWindow(desktop, GW_HWNDPREV), box);
+        QCOMPARE(::GetWindow(box, GW_HWNDPREV), application);
+        QVERIFY(!(::GetWindowLongPtrW(box, GWL_EXSTYLE) & WS_EX_TOPMOST));
+    }
+
     void desktopMenuDismissal()
     {
         DesktopMenu menu;
