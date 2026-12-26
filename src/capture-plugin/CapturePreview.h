@@ -128,6 +128,7 @@ int runTaskView(const QStringList& args); // the hotkey over Task View, a window
 int runPresenter(const QStringList& args); // the presenter's white and black boards off the screen (PresenterPreview.cpp)
 int runCollage(const QStringList& args); // the 拼图 window off the screen (CollagePreview.cpp)
 int runPinHistory(const QStringList& args); // the 历史贴图 window off the screen (PinHistoryPreview.cpp)
+int runOcr(const QStringList& args); // OcrPanel and OcrBubble off the screen (OcrPreview.cpp)
 void pump(int ms);
 void settle(QQuickWindow* window, int passes = 4);
 void showOffScreen(QQuickWindow* window);
