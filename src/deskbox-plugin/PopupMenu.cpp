@@ -46,8 +46,10 @@ MenuMetrics measureMenu(IDWriteFactory* write, const Look& look, UINT dpi, const
     m.sepH = std::round(9.f * scale);
 
     const wchar_t* loc = look.lang == Lang::En ? L"en-us" : look.lang == Lang::ZhTw ? L"zh-tw" : L"zh-cn";
+    UiFontCollection& uiFonts = sharedUiFonts(write);
+    const std::wstring fontFamily = uiFonts.resolveFamily(look.fontFamily);
     ComPtr<IDWriteTextFormat> fmt;
-    write->CreateTextFormat(look.fontFamily.c_str(), nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+    write->CreateTextFormat(fontFamily.c_str(), uiFonts.collection(), DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
         DWRITE_FONT_STRETCH_NORMAL, 12.5f * scale, loc, &fmt);
 
     float maxTextW = 140.f * scale;
@@ -143,8 +145,10 @@ bool paintMenu(ID2D1Factory* d2d, IDWriteFactory* write, Surface& surface, const
     rt->FillRoundedRectangle(D2D1::RoundedRect(card, radius, radius), brush.Get());
 
     const wchar_t* loc = look.lang == Lang::En ? L"en-us" : look.lang == Lang::ZhTw ? L"zh-tw" : L"zh-cn";
+    UiFontCollection& uiFonts = sharedUiFonts(write);
+    const std::wstring fontFamily = uiFonts.resolveFamily(look.fontFamily);
     ComPtr<IDWriteTextFormat> fmtText;
-    write->CreateTextFormat(look.fontFamily.c_str(), nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+    write->CreateTextFormat(fontFamily.c_str(), uiFonts.collection(), DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
         DWRITE_FONT_STRETCH_NORMAL, 12.5f * scale, loc, &fmtText);
     if (fmtText) {
         fmtText->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
@@ -158,7 +162,7 @@ bool paintMenu(ID2D1Factory* d2d, IDWriteFactory* write, Surface& surface, const
     }
 
     ComPtr<IDWriteTextFormat> fmtShort;
-    write->CreateTextFormat(look.fontFamily.c_str(), nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+    write->CreateTextFormat(fontFamily.c_str(), uiFonts.collection(), DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
         DWRITE_FONT_STRETCH_NORMAL, 11.f * scale, loc, &fmtShort);
     if (fmtShort) {
         fmtShort->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
@@ -551,7 +555,47 @@ LRESULT CALLBACK menuWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
 } // namespace
 
-int showThemedMenu(HWND owner, POINT screenPt, const Look& look, const std::vector<MenuEntry>& entries)
+RECT placePopupMenuRect(POINT screenPt, const RECT* anchorRect, int menuW, int menuH, const RECT& work, UINT dpi) noexcept
+{
+    const int margin = 6;
+    const int gap = static_cast<int>(std::lround(4.0 * static_cast<double>(dpi) / 96.0));
+    int x = screenPt.x;
+    int y = screenPt.y;
+
+    if (anchorRect) {
+        // Button-anchored dropdown: right-align to the button's right edge and open
+        // cleanly below the button (flipping above if near the bottom edge) so the
+        // entry button stays 100% uncovered.
+        x = anchorRect->right - menuW;
+        if (x < work.left + margin)
+            x = anchorRect->left;
+        if (x + menuW > work.right - margin)
+            x = std::max<int>(work.left + margin, work.right - margin - menuW);
+
+        y = anchorRect->bottom + gap;
+        if (y + menuH > work.bottom - margin) {
+            const int aboveY = anchorRect->top - gap - menuH;
+            if (aboveY >= work.top + margin)
+                y = aboveY;
+            else
+                y = std::max<int>(work.top + margin, work.bottom - margin - menuH);
+        }
+    } else {
+        if (x + menuW > work.right - margin)
+            x = std::max<int>(work.left + margin, screenPt.x - menuW);
+        if (x < work.left + margin)
+            x = work.left + margin;
+        if (y + menuH > work.bottom - margin)
+            y = std::max<int>(work.top + margin, screenPt.y - menuH);
+        if (y < work.top + margin)
+            y = work.top + margin;
+    }
+
+    return RECT {x, y, x + menuW, y + menuH};
+}
+
+int showThemedMenu(HWND owner, POINT screenPt, const Look& look, const std::vector<MenuEntry>& entries,
+    const RECT* anchorRect)
 {
     if (entries.empty())
         return 0;
@@ -574,7 +618,7 @@ int showThemedMenu(HWND owner, POINT screenPt, const Look& look, const std::vect
         return 0;
     }
 
-    const RECT probe {screenPt.x, screenPt.y, screenPt.x + 1, screenPt.y + 1};
+    const RECT probe = anchorRect ? *anchorRect : RECT {screenPt.x, screenPt.y, screenPt.x + 1, screenPt.y + 1};
     UINT dpi = 96;
     workAreaLogicalForRect(probe, &dpi);
 
@@ -587,7 +631,7 @@ int showThemedMenu(HWND owner, POINT screenPt, const Look& look, const std::vect
     session.metrics = measureMenu(write.Get(), look, dpi, entries);
 
     // Clamp menu cleanly inside the monitor's physical work area (never clips off screen edge!).
-    HMONITOR hMon = ::MonitorFromPoint(screenPt, MONITOR_DEFAULTTONEAREST);
+    HMONITOR hMon = ::MonitorFromRect(&probe, MONITOR_DEFAULTTONEAREST);
     MONITORINFO mi {};
     mi.cbSize = sizeof(mi);
     RECT work {0, 0, 1920, 1040};
@@ -595,15 +639,9 @@ int showThemedMenu(HWND owner, POINT screenPt, const Look& look, const std::vect
         work = mi.rcWork;
     session.workArea = work;
 
-    int x = screenPt.x;
-    int y = screenPt.y;
-    if (x + session.metrics.width > work.right - 6)
-        x = std::max<int>(work.left + 6, screenPt.x - session.metrics.width);
-    if (y + session.metrics.height > work.bottom - 6)
-        y = std::max<int>(work.top + 6, work.bottom - 6 - session.metrics.height);
-
+    const RECT placed = placePopupMenuRect(screenPt, anchorRect, session.metrics.width, session.metrics.height, work, dpi);
     session.hwnd = ::CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, kMenuClass, L"",
-        WS_POPUP, x, y, session.metrics.width, session.metrics.height, owner, nullptr, ::GetModuleHandleW(nullptr), &session);
+        WS_POPUP, placed.left, placed.top, session.metrics.width, session.metrics.height, owner, nullptr, ::GetModuleHandleW(nullptr), &session);
     if (!session.hwnd)
         return 0;
 
@@ -660,11 +698,13 @@ bool renderThemedTooltip(Surface& surface, const Look& look, UINT dpi, const std
     const float maxContentW = 340.f * scale;
     const wchar_t* loc = look.lang == Lang::En ? L"en-us" : look.lang == Lang::ZhTw ? L"zh-tw" : L"zh-cn";
 
+    UiFontCollection& uiFonts = sharedUiFonts(write.Get());
+    const std::wstring fontFamily = uiFonts.resolveFamily(look.fontFamily);
     ComPtr<IDWriteTextFormat> fmtTitle;
     ComPtr<IDWriteTextFormat> fmtDetail;
-    write->CreateTextFormat(look.fontFamily.c_str(), nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL,
+    write->CreateTextFormat(fontFamily.c_str(), uiFonts.collection(), DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL,
         DWRITE_FONT_STRETCH_NORMAL, 12.f * scale, loc, &fmtTitle);
-    write->CreateTextFormat(look.fontFamily.c_str(), nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+    write->CreateTextFormat(fontFamily.c_str(), uiFonts.collection(), DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
         DWRITE_FONT_STRETCH_NORMAL, 10.5f * scale, loc, &fmtDetail);
     if (!fmtTitle)
         return false;

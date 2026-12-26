@@ -1,8 +1,13 @@
 #include "PhosphorIcons.h"
 
+#include "winshun.h"
+
 #include <cmath>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <mutex>
+#include <string>
 
 namespace deskbox {
 namespace {
@@ -10,6 +15,49 @@ namespace {
 constexpr wchar_t kPhosphorResource[] = L"PHOSPHOR_DESKBOX";
 // Phosphor.ttf metrics: UPM = 1024, ascent = 960, descent = -64 (baseline at 15/16 of em).
 constexpr float kBaselineFraction = 960.f / 1024.f;
+constexpr wchar_t kBundledUiFontName[] = L"AlibabaPuHuiTi-3-55-Regular.ttf";
+
+std::filesystem::path findBundledUiFontFile(const std::filesystem::path& explicitFile)
+{
+    std::error_code ec;
+    if (!explicitFile.empty() && std::filesystem::is_regular_file(explicitFile, ec))
+        return explicitFile;
+
+    if (const DWORD need = ::GetEnvironmentVariableW(L"WS_APP_DIR", nullptr, 0); need > 1) {
+        std::wstring appDir(need - 1, L'\0');
+        if (::GetEnvironmentVariableW(L"WS_APP_DIR", appDir.data(), need) > 0) {
+            const std::filesystem::path p = std::filesystem::path(appDir) / L"fonts" / kBundledUiFontName;
+            if (std::filesystem::is_regular_file(p, ec))
+                return p;
+        }
+    }
+
+    // Fallback: look near our executable (covers portable layouts and dev builds).
+    wchar_t exeBuf[MAX_PATH * 2] {};
+    if (::GetModuleFileNameW(nullptr, exeBuf, static_cast<DWORD>(std::size(exeBuf))) > 0) {
+        std::filesystem::path dir = std::filesystem::path(exeBuf).parent_path();
+        for (int up = 0; up < 5 && !dir.empty(); ++up) {
+            for (const std::filesystem::path& cand : {
+                     dir / L"fonts" / kBundledUiFontName,
+                     dir / L"resources" / L"fonts" / kBundledUiFontName,
+                 }) {
+                if (std::filesystem::is_regular_file(cand, ec))
+                    return cand;
+            }
+            dir = dir.parent_path();
+        }
+    }
+    return {};
+}
+
+bool isPuHuiTiRequest(const std::wstring& s)
+{
+    if (s.empty())
+        return false;
+    std::wstring low = s;
+    ::CharLowerBuffW(low.data(), static_cast<DWORD>(low.size()));
+    return low.find(L"puhuiti") != std::wstring::npos || low.find(L"\u666e\u60e0\u4f53") != std::wstring::npos;
+}
 
 } // namespace
 
@@ -111,6 +159,101 @@ bool PhosphorFont::draw(ID2D1RenderTarget* rt, ID2D1SolidColorBrush* brush, PhIc
     brush->SetColor(color);
     rt->DrawGlyphRun(D2D1::Point2F(originX, originY), &run, brush, DWRITE_MEASURING_MODE_NATURAL);
     return true;
+}
+
+// ---- UiFontCollection ---------------------------------------------------------
+
+bool UiFontCollection::init(IDWriteFactory* writeFactory, const std::filesystem::path& explicitFontFile)
+{
+    if (m_collection)
+        return true;
+    if (m_attempted && explicitFontFile.empty())
+        return false;
+    m_attempted = true;
+    if (!writeFactory)
+        return false;
+
+    const std::filesystem::path fontPath = findBundledUiFontFile(explicitFontFile);
+    if (fontPath.empty())
+        return false;
+
+    Microsoft::WRL::ComPtr<IDWriteFactory5> f5;
+    if (FAILED(writeFactory->QueryInterface(IID_PPV_ARGS(&f5))) || !f5)
+        return false;
+
+    Microsoft::WRL::ComPtr<IDWriteFontFile> fontFile;
+    if (FAILED(f5->CreateFontFileReference(fontPath.c_str(), nullptr, &fontFile)) || !fontFile)
+        return false;
+
+    // First build a standalone font set from the bundled file to read its exact DirectWrite family name.
+    Microsoft::WRL::ComPtr<IDWriteFontSetBuilder1> probeBuilder;
+    if (FAILED(f5->CreateFontSetBuilder(&probeBuilder)) || !probeBuilder)
+        return false;
+    if (FAILED(probeBuilder->AddFontFile(fontFile.Get())))
+        return false;
+
+    Microsoft::WRL::ComPtr<IDWriteFontSet> bundledSet;
+    if (FAILED(probeBuilder->CreateFontSet(&bundledSet)) || !bundledSet)
+        return false;
+
+    Microsoft::WRL::ComPtr<IDWriteLocalizedStrings> familyNames;
+    BOOL exists = FALSE;
+    if (SUCCEEDED(bundledSet->GetPropertyValues(0, DWRITE_FONT_PROPERTY_ID_FAMILY_NAME, &exists, &familyNames)) && exists && familyNames) {
+        UINT32 idx = 0;
+        BOOL foundEn = FALSE;
+        if (FAILED(familyNames->FindLocaleName(L"en-us", &idx, &foundEn)) || !foundEn)
+            idx = 0;
+        UINT32 len = 0;
+        if (SUCCEEDED(familyNames->GetStringLength(idx, &len)) && len > 0) {
+            std::wstring name(len + 1, L'\0');
+            if (SUCCEEDED(familyNames->GetString(idx, name.data(), len + 1))) {
+                name.resize(len);
+                m_bundledFamily = std::move(name);
+            }
+        }
+    }
+    if (m_bundledFamily.empty())
+        m_bundledFamily = L"Alibaba PuHuiTi 3.0";
+
+    // Merge the bundled font set with the Windows system font set so both Win顺's bundled font
+    // AND any user-selected system font / fallback glyphs resolve seamlessly.
+    Microsoft::WRL::ComPtr<IDWriteFontSetBuilder1> mergedBuilder;
+    if (FAILED(f5->CreateFontSetBuilder(&mergedBuilder)) || !mergedBuilder)
+        return false;
+    if (FAILED(mergedBuilder->AddFontSet(bundledSet.Get())))
+        return false;
+    Microsoft::WRL::ComPtr<IDWriteFontSet> sysSet;
+    if (SUCCEEDED(f5->GetSystemFontSet(&sysSet)) && sysSet)
+        mergedBuilder->AddFontSet(sysSet.Get());
+
+    Microsoft::WRL::ComPtr<IDWriteFontSet> mergedSet;
+    if (FAILED(mergedBuilder->CreateFontSet(&mergedSet)) || !mergedSet)
+        return false;
+    if (FAILED(f5->CreateFontCollectionFromFontSet(mergedSet.Get(), &m_collection)) || !m_collection)
+        return false;
+    return true;
+}
+
+std::wstring UiFontCollection::resolveFamily(const std::wstring& requested) const
+{
+    if (!m_bundledFamily.empty() && isPuHuiTiRequest(requested))
+        return m_bundledFamily;
+    return requested;
+}
+
+UiFontCollection& sharedUiFonts(IDWriteFactory* writeFactory)
+{
+    static std::mutex s_mu;
+    static UiFontCollection s_fonts;
+    const std::lock_guard lock(s_mu);
+    if (!s_fonts.collection() && writeFactory) {
+#ifdef WINSHUN_DESKBOX_UI_FONT
+        s_fonts.init(writeFactory, winshun::fsPath(WINSHUN_DESKBOX_UI_FONT));
+#else
+        s_fonts.init(writeFactory);
+#endif
+    }
+    return s_fonts;
 }
 
 } // namespace deskbox

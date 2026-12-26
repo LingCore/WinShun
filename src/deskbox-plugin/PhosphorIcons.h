@@ -62,4 +62,37 @@ private:
     bool m_loaderRegistered = false;
 };
 
+// Loads Win顺's bundled UI font (<WS_APP_DIR>\fonts\AlibabaPuHuiTi-3-55-Regular.ttf)
+// merged with the Windows system font set via DirectWrite's zero-copy file reference,
+// so box labels, menus, and tooltips render the exact same Alibaba PuHuiTi 3.0 font
+// as Win顺 itself while preserving full fallback to user-chosen system fonts.
+class UiFontCollection {
+public:
+    UiFontCollection() = default;
+    ~UiFontCollection() = default;
+
+    UiFontCollection(const UiFontCollection&) = delete;
+    UiFontCollection& operator=(const UiFontCollection&) = delete;
+
+    // Initializes lazily from `explicitFontFile` (if given), %WS_APP_DIR%\fonts\AlibabaPuHuiTi-3-55-Regular.ttf,
+    // or fallback paths near the executable. Safe to call repeatedly.
+    bool init(IDWriteFactory* writeFactory, const std::filesystem::path& explicitFontFile = {});
+
+    // Returns the merged IDWriteFontCollection (nullptr if bundled font wasn't found -> system default).
+    IDWriteFontCollection* collection() const noexcept { return m_collection.Get(); }
+    // DirectWrite typographic family name of the loaded bundled font (e.g. L"Alibaba PuHuiTi 3.0").
+    const std::wstring& bundledFamily() const noexcept { return m_bundledFamily; }
+    // Maps Qt/Win顺 font family names (including "Alibaba PuHuiTi 3.0 55 Regular" / "阿里巴巴普惠体 3.0")
+    // to the exact DirectWrite family name in `collection()`.
+    std::wstring resolveFamily(const std::wstring& requested) const;
+
+private:
+    Microsoft::WRL::ComPtr<IDWriteFontCollection1> m_collection;
+    std::wstring m_bundledFamily;
+    bool m_attempted = false;
+};
+
+// Shared process-wide UI font collection (DirectWrite font collections are thread-safe).
+UiFontCollection& sharedUiFonts(IDWriteFactory* writeFactory);
+
 } // namespace deskbox

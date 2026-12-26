@@ -1789,9 +1789,13 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
         case HitKind::MenuButton: {
-            POINT pt {x, y};
-            ::ClientToScreen(bw.hwnd, &pt);
-            showBoxHeaderMenu(bw, pt);
+            POINT tl {z.rect.left, z.rect.top};
+            POINT br {z.rect.right, z.rect.bottom};
+            ::ClientToScreen(bw.hwnd, &tl);
+            ::ClientToScreen(bw.hwnd, &br);
+            const RECT anchorScreen {tl.x, tl.y, br.x, br.y};
+            POINT pt {br.x, br.y};
+            showBoxHeaderMenu(bw, pt, &anchorScreen);
             return 0;
         }
         case HitKind::FilterClear:
@@ -2214,7 +2218,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
     return ::DefWindowProcW(bw.hwnd, msg, wp, lp);
 }
 
-void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt)
+void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* anchorRect)
 {
     Look look;
     bool dblClickHide = true;
@@ -2359,7 +2363,7 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt)
     entries.push_back(MenuEntry {.id = kRemoveBox, .text = zh ? L"\u79fb\u9664\u6b64\u76d2\u5b50\uff08\u4e0d\u5220\u6587\u4ef6\uff09" : L"Remove This Box (Keep Files)", .danger = true});
 
     const ScopedFlag guard {m_menuOpen};
-    const int cmd = showThemedMenu(bw.hwnd, screenPt, look, entries);
+    const int cmd = showThemedMenu(bw.hwnd, screenPt, look, entries, anchorRect);
 
     if (cmd >= kAccentBase && cmd < kAccentBase + static_cast<int>(std::size(kAccentPresets))) {
         bw.state.box.accentHex = kAccentPresets[cmd - kAccentBase].hex;

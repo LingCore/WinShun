@@ -28,9 +28,16 @@ struct MenuEntry {
     static MenuEntry sep() { return MenuEntry {.separator = true}; }
 };
 
-// Shows a themed modal popup menu anchored at `screenPt`, clamped within the
-// monitor work area. Returns the chosen `MenuEntry::id` or 0 if dismissed.
-int showThemedMenu(HWND owner, POINT screenPt, const Look& look, const std::vector<MenuEntry>& entries);
+// Computes the physical screen rect for a popup menu. When `anchorRect` is
+// provided (e.g. a header button), the menu drops cleanly below `anchorRect`,
+// right-aligned to `anchorRect->right` (flipping above `anchorRect->top` if
+// near the bottom edge) so it never covers the entry button.
+RECT placePopupMenuRect(POINT screenPt, const RECT* anchorRect, int menuW, int menuH, const RECT& work, UINT dpi) noexcept;
+
+// Shows a themed modal popup menu anchored at `screenPt` (or below `anchorRect`),
+// clamped within the monitor work area. Returns the chosen `MenuEntry::id` or 0 if dismissed.
+int showThemedMenu(HWND owner, POINT screenPt, const Look& look, const std::vector<MenuEntry>& entries,
+    const RECT* anchorRect = nullptr);
 
 // Renders the themed menu offscreen into `surface` (used by --preview and tests).
 bool renderThemedMenuPreview(Surface& surface, const Look& look, UINT dpi, const std::vector<MenuEntry>& entries, int hoverIndex = -1);

@@ -925,6 +925,7 @@ winshun_test(tst_deskbox
     DEFINITIONS WINSHUN_DESKBOX_EXE="$<TARGET_FILE:WinShunDeskBox>"
                 WINSHUN_DESKBOX_MANIFEST="${PROJECT_SOURCE_DIR}/src/deskbox-plugin/package/plugin.json"
                 WINSHUN_DESKBOX_PHOSPHOR_FONT="${PROJECT_SOURCE_DIR}/src/deskbox-plugin/icons/PhosphorDeskBox.ttf"
+                WINSHUN_DESKBOX_UI_FONT="${PROJECT_SOURCE_DIR}/resources/fonts/AlibabaPuHuiTi-3-55-Regular.ttf"
     DEPENDS WinShunDeskBox)
 
 # winshun.topmost's windows (src/topmost-plugin/Pins) and the line round one

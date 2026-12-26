@@ -212,7 +212,7 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
                           UINT dpi, const deskbox::Box& box, const std::vector<deskbox::FileEntry>& items,
                           const std::wstring& filter = {}, bool peek = false, const std::wstring& note = {},
                           bool capsuleMode = false, bool tabDropTarget = false) {
-        Json appearance = Json::Object {{"uiStyle", style}, {"corners", "round"}};
+        Json appearance = Json::Object {{"uiStyle", style}, {"corners", "round"}, {"resolvedUiFont", "Alibaba PuHuiTi 3.0"}};
         deskbox::Look look = deskbox::lookOf(appearance, dark ? "dark" : "light", locale, 92, 0);
         const double scale = static_cast<double>(dpi) / 96.0;
         const int pxW = static_cast<int>(std::lround(box.width * scale));
@@ -313,7 +313,7 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
 
         auto renderFrosted = [&](const wchar_t* name, bool dark, int opacityPct) {
             const deskbox::Box b = makeBox(360, 290, false, false, deskbox::ViewMode::Grid, true, true);
-            const deskbox::Look lk = deskbox::lookOf(Json::Object {{"uiStyle", "brand"}, {"corners", "round"}}, dark ? "dark" : "light", "zh", opacityPct, 65);
+            const deskbox::Look lk = deskbox::lookOf(Json::Object {{"uiStyle", "brand"}, {"corners", "round"}, {"resolvedUiFont", "Alibaba PuHuiTi 3.0"}}, dark ? "dark" : "light", "zh", opacityPct, 65);
             deskbox::Surface s;
             if (!s.ensure(540, 435))
                 return false;
@@ -375,25 +375,25 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
     };
     {
         deskbox::Surface ms;
-        const deskbox::Look brandDark = deskbox::lookOf(Json::Object {{"uiStyle", "brand"}, {"corners", "round"}}, "dark", "zh", 92);
+        const deskbox::Look brandDark = deskbox::lookOf(Json::Object {{"uiStyle", "brand"}, {"corners", "round"}, {"resolvedUiFont", "Alibaba PuHuiTi 3.0"}}, "dark", "zh", 92);
         ok &= deskbox::renderThemedMenuPreview(ms, brandDark, 144, menuSample, 0)
             && deskbox::BoxRenderer::saveSurfacePng(ms, outDir / L"menu-brand-dark-150.png");
     }
     {
         deskbox::Surface ms;
-        const deskbox::Look brandDark = deskbox::lookOf(Json::Object {{"uiStyle", "brand"}, {"corners", "round"}}, "dark", "zh", 92);
+        const deskbox::Look brandDark = deskbox::lookOf(Json::Object {{"uiStyle", "brand"}, {"corners", "round"}, {"resolvedUiFont", "Alibaba PuHuiTi 3.0"}}, "dark", "zh", 92);
         ok &= deskbox::renderThemedMenuPreview(ms, brandDark, 144, swatchSubmenuSample, 8)
             && deskbox::BoxRenderer::saveSurfacePng(ms, outDir / L"menu-submenu-150.png");
     }
     {
         deskbox::Surface ms;
-        const deskbox::Look fluentLight = deskbox::lookOf(Json::Object {{"uiStyle", "fluent"}, {"corners", "round"}}, "light", "zh", 92);
+        const deskbox::Look fluentLight = deskbox::lookOf(Json::Object {{"uiStyle", "fluent"}, {"corners", "round"}, {"resolvedUiFont", "Alibaba PuHuiTi 3.0"}}, "light", "zh", 92);
         ok &= deskbox::renderThemedMenuPreview(ms, fluentLight, 144, menuSample, 6)
             && deskbox::BoxRenderer::saveSurfacePng(ms, outDir / L"menu-fluent-light-150.png");
     }
     {
         deskbox::Surface ts;
-        const deskbox::Look brandDark = deskbox::lookOf(Json::Object {{"uiStyle", "brand"}, {"corners", "round"}}, "dark", "zh", 92);
+        const deskbox::Look brandDark = deskbox::lookOf(Json::Object {{"uiStyle", "brand"}, {"corners", "round"}, {"resolvedUiFont", "Alibaba PuHuiTi 3.0"}}, "dark", "zh", 92);
         ok &= deskbox::renderThemedTooltip(ts, brandDark, 144,
                   L"Calip-0.1.8-windows-x64-portable.exe", L"18.4 MB \u00b7 \u4eca\u5929 11:05")
             && deskbox::BoxRenderer::saveSurfacePng(ts, outDir / L"tooltip-brand-dark-150.png");

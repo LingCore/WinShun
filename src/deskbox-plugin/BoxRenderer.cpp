@@ -288,7 +288,9 @@ IDWriteTextFormat* BoxRenderer::textFormat(const std::wstring& family, DWRITE_FO
 
     IDWriteTextFormat* fmt = nullptr;
     const wchar_t* loc = lang == Lang::En ? L"en-us" : lang == Lang::ZhTw ? L"zh-tw" : L"zh-cn";
-    if (FAILED(m_write->CreateTextFormat(family.c_str(), nullptr, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, px, loc, &fmt)))
+    UiFontCollection& uiFonts = sharedUiFonts(m_write);
+    const std::wstring resolvedFamily = uiFonts.resolveFamily(family);
+    if (FAILED(m_write->CreateTextFormat(resolvedFamily.c_str(), uiFonts.collection(), weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, px, loc, &fmt)))
         return nullptr;
     fmt->SetTextAlignment(align);
     fmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
@@ -714,8 +716,11 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
             const int iconPx = static_cast<int>(iconSz);
             auto* labelFmt = textFormat(look.fontFamily, DWRITE_FONT_WEIGHT_NORMAL, 10.8f * scale, look.lang,
                 DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_WORD_WRAPPING_WRAP);
-            if (labelFmt)
+            if (labelFmt) {
                 labelFmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+                // Keep 2-line grid labels compact with Alibaba PuHuiTi 3.0 (whose default winAscent+winDescent is ~1.5x).
+                labelFmt->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, 13.5f * scale, 10.8f * scale);
+            }
 
             const int firstRow = std::max(0, static_cast<int>(std::floor(static_cast<float>(scrollY) / (tileH + gapY))));
             const std::size_t firstVis = static_cast<std::size_t>(firstRow) * static_cast<std::size_t>(cols);

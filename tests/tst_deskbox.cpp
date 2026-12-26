@@ -509,6 +509,29 @@ private slots:
         const auto* mpx = static_cast<const std::uint8_t*>(menuSurf.bits);
         QCOMPARE(mpx[(40 * menuSurf.width + 40) * 4 + 3], std::uint8_t {255}); // solid themed menu surface
 
+        // Regression: button-anchored dropdown menu must NEVER cover the entry button.
+        const RECT work {0, 0, 1920, 1040};
+        const RECT btnTopRight {1100, 40, 1136, 76};
+        const RECT placedBelow = placePopupMenuRect(POINT {1136, 76}, &btnTopRight, 260, 340, work, 144);
+        QCOMPARE(placedBelow.right, btnTopRight.right);
+        QVERIFY(placedBelow.top > btnTopRight.bottom); // strictly below entry button
+        RECT overlap {};
+        QVERIFY(!::IntersectRect(&overlap, &placedBelow, &btnTopRight));
+
+        // Near bottom of screen: flips cleanly above the entry button without covering it.
+        const RECT btnNearBottom {1100, 920, 1136, 956};
+        const RECT placedAbove = placePopupMenuRect(POINT {1136, 956}, &btnNearBottom, 260, 340, work, 144);
+        QVERIFY(placedAbove.bottom < btnNearBottom.top);
+        QVERIFY(!::IntersectRect(&overlap, &placedAbove, &btnNearBottom));
+
+        // Bundled Win顺 UI font (Alibaba PuHuiTi 3.0) loads into DirectWrite & normalizes Qt's family name.
+        Microsoft::WRL::ComPtr<IDWriteFactory> dw;
+        QVERIFY(SUCCEEDED(::DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(dw.GetAddressOf()))));
+        UiFontCollection& uiFonts = sharedUiFonts(dw.Get());
+        QVERIFY2(uiFonts.collection() != nullptr, "AlibabaPuHuiTi-3-55-Regular.ttf failed to load into DirectWrite");
+        QCOMPARE(uiFonts.resolveFamily(L"Alibaba PuHuiTi 3.0 55 Regular"), uiFonts.bundledFamily());
+        QCOMPARE(uiFonts.resolveFamily(L"阿里巴巴普惠体 3.0"), uiFonts.bundledFamily());
+
         // Verify pixels were actually painted (non-zero alpha in card body).
         const auto* px = static_cast<const std::uint8_t*>(surface.bits);
         QVERIFY(px[(200 * surface.width + 200) * 4 + 3] > 150);

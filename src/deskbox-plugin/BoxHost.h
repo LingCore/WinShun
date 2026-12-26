@@ -118,7 +118,7 @@ private:
     static LRESULT CALLBACK desktopMouseProc(int nCode, WPARAM wp, LPARAM lp);
     LRESULT handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp);
 
-    void showBoxHeaderMenu(BoxWindow& bw, POINT screenPt);
+    void showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* anchorRect = nullptr);
     void showTabContextMenu(BoxWindow& bw, int tabIndex, POINT screenPt);
     void showItemContextMenu(BoxWindow& bw, const FileEntry& entry, POINT screenPt);
 
