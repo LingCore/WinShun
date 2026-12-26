@@ -24,7 +24,7 @@ SettingRow {
         : ocrModel.languageStatus.length > 0 ? ocrModel.languageStatus
         : ocrModel.language.length > 0 ? qsTr("现在按“%1”来认：截图识别、剪贴板图片和图片搜索都用它，英文和数字照常；中文、日文认不出，选“不用”就换回来。").arg(nameOf(ocrModel.language))
         : ocrModel.ownName.length > 0 ? qsTr("正在使用你自己的模型（见上一行）；在这里选一种语言会换掉它。")
-        : qsTr("要认韩文、俄文、泰文等，在这里选一种，下载约 8–14 MB。选了以后中文、日文认不出，随时可以换回来；日文和繁体字用上一行的高精度识别模型。")
+        : qsTr("截图、剪贴板图片和图片搜索共用。选韩、俄、泰文等（约 8–14 MB）后中文、日文认不出，随时可换回“不用”；日文和繁体字用上一行的高精度模型。")
     bodyShown: ocrModel.languageBusy || ocrModel.languageLink.length > 0
 
     FlatButton {

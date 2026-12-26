@@ -5219,6 +5219,10 @@
         <translation>圖片裡沒有找到文字</translation>
     </message>
     <message>
+        <source>未找到文字（当前为其他语言识别）</source>
+        <translation>未找到文字（目前為其他語言辨識）</translation>
+    </message>
+    <message>
         <source>重试</source>
         <translation>重試</translation>
     </message>

@@ -1376,7 +1376,22 @@ private slots:
         const TranslateBarState readyState {TranslateBarState::Mode::Ready, true, true, u"zh"_s, {}, {}, false};
         const TranslateBarState busyState {TranslateBarState::Mode::Busy, true, true, {}, u"正在翻译 3/8…"_s, {}, false};
         const TranslateBarState errState {TranslateBarState::Mode::Error, false, false, {}, u"请先设置翻译服务"_s, u"设置翻译服务…"_s, true};
+        const QStringList otherLangErrors {
+            u"未找到文字（当前为其他语言识别）"_s,
+            u"未找到文字（目前為其他語言辨識）"_s,
+            u"No text (other OCR language)"_s,
+            u"Нет текста (другой язык OCR)"_s,
+        };
         for (const double scale : {1.0, 1.5}) {
+            QFont barFont = QGuiApplication::font();
+            barFont.setPixelSize(std::max(1, static_cast<int>(std::lround(12.5 * scale))));
+            const QFontMetrics barFm(barFont);
+            const int maxMsgW = static_cast<int>(std::lround(220.0 * scale));
+            for (const QString& msg : otherLangErrors) {
+                QVERIFY2(barFm.horizontalAdvance(msg) <= maxMsgW, qUtf8Printable(msg));
+                const TranslateBarState otherErr {TranslateBarState::Mode::Error, false, false, {}, msg, u"重试"_s, false};
+                QVERIFY(!PinTranslateBar::picture(otherErr, scale, scale > 1.2 ? darkLook : lightLook, -1).isNull());
+            }
             for (const TranslateBarState& st : {readyState, busyState, errState}) {
                 const QSize sz = PinTranslateBar::barSize(st, scale);
                 QVERIFY(!sz.isEmpty());

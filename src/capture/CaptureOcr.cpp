@@ -82,6 +82,7 @@ void CaptureOcr::releasePicture()
         m_busy = false;
         emit changed();
     }
+    m_restoreThenTranslate = false;
     setPicture({});
 }
 
@@ -226,6 +227,8 @@ void CaptureOcr::restoreDefaultLanguage()
 {
     if (m_activeLanguage.isEmpty())
         return;
+    m_restoreThenTranslate = m_thenTranslate || m_translating || !m_knownTranslation.isEmpty()
+        || !m_translation.isEmpty() || !m_translationNote.isEmpty() || !m_translationNeeds.isEmpty();
     if (!m_picture.isNull()) {
         m_busy = true;
         emit changed();
@@ -239,6 +242,7 @@ void CaptureOcr::restoreDefaultLanguage()
 
 void CaptureOcr::defaultLanguageRestored(bool ok)
 {
+    const bool thenTranslate = std::exchange(m_restoreThenTranslate, false);
     if (!ok) {
         m_busy = false;
         emit changed();
@@ -247,7 +251,7 @@ void CaptureOcr::defaultLanguageRestored(bool ok)
     }
     m_activeLanguage.clear();
     if (!m_picture.isNull()) {
-        read(m_picture, m_pictureDpr);
+        read(m_picture, m_pictureDpr, thenTranslate);
     } else {
         m_busy = false;
         emit changed();
@@ -271,6 +275,7 @@ void CaptureOcr::showTexts(const QStringList& texts, const QString& title, const
     m_activeLanguage.clear();
     supersede(m_jobUnwanted); // a reading still under way is for a picture no longer shown
     m_map = {};
+    m_restoreThenTranslate = false;
     setPicture({});
     m_busy = false;
     m_title = title;
@@ -292,6 +297,7 @@ void CaptureOcr::showText(const QString& text, const QString& table, const QStri
     m_activeLanguage.clear();
     supersede(m_jobUnwanted);
     m_map = {};
+    m_restoreThenTranslate = false;
     setPicture({});
     m_busy = false;
     m_title.clear();

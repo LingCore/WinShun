@@ -2091,6 +2091,13 @@ QStringList splitTranslationLines(const QString& text, qsizetype expected)
     return lines;
 }
 
+QString noTextTranslationError()
+{
+    if (!ocr::activeLanguageId().isEmpty())
+        return CaptureApp::tr("未找到文字（当前为其他语言识别）");
+    return CaptureApp::tr("图片里没有找到文字");
+}
+
 } // namespace
 
 void CaptureApp::translatePin(capture::PinWindow* pin, bool own, const QString& target,
@@ -2136,7 +2143,7 @@ void CaptureApp::translatePin(capture::PinWindow* pin, bool own, const QString& 
     if (knownLines) {
         const QList<capture::TextBlock> blocks = capture::ocrBlocks(*knownLines);
         if (blocks.isEmpty()) {
-            pin->setTranslationError(tr("图片里没有找到文字"), tr("重试"), false, revision);
+            pin->setTranslationError(noTextTranslationError(), tr("重试"), false, revision);
             return;
         }
         pin->setTranslationPending(*knownLines, blocks, normTarget, tr("正在翻译…"), revision, modelKey);
@@ -2156,7 +2163,7 @@ void CaptureApp::translatePin(capture::PinWindow* pin, bool own, const QString& 
             return;
         const QList<capture::TextBlock> blocks = capture::ocrBlocks(lines);
         if (blocks.isEmpty()) {
-            pin->setTranslationError(CaptureApp::tr("图片里没有找到文字"), CaptureApp::tr("重试"), false, revision);
+            pin->setTranslationError(noTextTranslationError(), CaptureApp::tr("重试"), false, revision);
             return;
         }
         pin->setTranslationPending(lines, blocks, normTarget, CaptureApp::tr("正在翻译…"), revision, modelKey);

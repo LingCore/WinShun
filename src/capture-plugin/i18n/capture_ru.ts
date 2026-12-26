@@ -5219,6 +5219,10 @@
         <translation>Текст на изображении не найден</translation>
     </message>
     <message>
+        <source>未找到文字（当前为其他语言识别）</source>
+        <translation>Нет текста (другой язык OCR)</translation>
+    </message>
+    <message>
         <source>重试</source>
         <translation>Повторить</translation>
     </message>

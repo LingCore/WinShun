@@ -5373,8 +5373,8 @@
         <translation>Using your own model (see the row above); picking a language here replaces it.</translation>
     </message>
     <message>
-        <source>要认韩文、俄文、泰文等，在这里选一种，下载约 8–14 MB。选了以后中文、日文认不出，随时可以换回来；日文和繁体字用上一行的高精度识别模型。</source>
-        <translation>To read Korean, Russian, Thai and others, pick one here (a download of about 8–14 MB). While one is picked, Chinese and Japanese are not read; you can go back at any time. For Japanese and traditional Chinese use the high-accuracy model in the row above.</translation>
+        <source>截图、剪贴板图片和图片搜索共用。选韩、俄、泰文等（约 8–14 MB）后中文、日文认不出，随时可换回“不用”；日文和繁体字用上一行的高精度模型。</source>
+        <translation>Shared by screenshots, clipboard and image search. Pick Korean, Russian, Thai, etc. (~8–14 MB); Chinese and Japanese are not read until switched back to None. For Japanese and traditional Chinese, use the model above.</translation>
     </message>
     <message>
         <source>取消</source>

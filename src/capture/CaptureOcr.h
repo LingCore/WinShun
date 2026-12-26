@@ -327,6 +327,7 @@ private:
     double m_pictureDpr = 1;
     OcrTextMap m_map;
     bool m_thenTranslate = false;
+    bool m_restoreThenTranslate = false; // re-translate after switching back to default OCR language
     QString m_knownTranslation; // read(): shown with the words once read
     bool m_translating = false;
     int m_translateTicket = 0;

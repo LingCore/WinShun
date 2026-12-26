@@ -1483,6 +1483,63 @@ private slots:
         QVERIFY2(reader.text().contains(u"中文"_s), qUtf8Printable(reader.text()));
     }
 
+    // Switching back from a non-Chinese language model while OcrPanel is in
+    // translation mode (e.g. opened from screenshot translation's Compare
+    // button) must re-read in Chinese/English and trigger re-translation (#861).
+    void restoreDefaultLanguageRetranslatesWhenInTranslationMode()
+    {
+        const QString build = QCoreApplication::applicationDirPath();
+        const QString tiny = build + u"/ocr/PP-OCRv6_rec_tiny.onnx"_s;
+        if (!QFileInfo::exists(tiny))
+            QSKIP("bundled PP-OCRv6 tiny model is not next to the test binary");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString beforeRoot = ws::ocr::componentsRoot();
+        const QString beforeProgram = ws::capture::CaptureOcr::programFolder();
+        const auto restore = qScopeGuard([&] {
+            ws::ocr::setComponentsRoot(beforeRoot);
+            ws::capture::CaptureOcr::setProgramFolder(beforeProgram);
+        });
+        ws::ocr::setComponentsRoot(temporary.filePath(u"components"_s));
+        ws::capture::CaptureOcr::setProgramFolder(build);
+
+        QVERIFY(QDir().mkpath(ws::ocr::ownFolder()));
+        QVERIFY(QFile::copy(tiny, ws::ocr::ownFolder() + u"/model.onnx"_s));
+        {
+            QFile receipt(ws::ocr::ownFolder() + u"/.ready"_s);
+            QVERIFY(receipt.open(QIODevice::WriteOnly));
+            receipt.write("latin_PP-OCRv5_rec_mobile.onnx");
+        }
+
+        QImage pic(320, 80, QImage::Format_RGB32);
+        pic.fill(Qt::white);
+        {
+            QPainter painter(&pic);
+            QFont font(u"Microsoft YaHei UI"_s);
+            font.setPixelSize(22);
+            painter.setFont(font);
+            painter.setPen(Qt::black);
+            painter.drawText(pic.rect().adjusted(10, 10, -10, -10), Qt::AlignVCenter, u"中文识别测试 2026"_s);
+        }
+
+        ws::capture::CaptureOcr reader;
+        QSignalSpy translateSpy(&reader, &ws::capture::CaptureOcr::translateRequested);
+        reader.read(pic, 1.5, false, u"stale translation"_s);
+        QTRY_VERIFY_WITH_TIMEOUT(!reader.busy(), 15000);
+        QCOMPARE(reader.activeLanguage(), u"latin"_s);
+        QCOMPARE(reader.translation(), u"stale translation"_s);
+        QCOMPARE(translateSpy.count(), 0);
+
+        const int roundBefore = reader.round();
+        reader.restoreDefaultLanguage();
+        QTRY_VERIFY_WITH_TIMEOUT(!reader.busy() && reader.round() > roundBefore, 15000);
+        QVERIFY(reader.activeLanguage().isEmpty());
+        QVERIFY2(reader.text().contains(u"中文"_s), qUtf8Printable(reader.text()));
+        QCOMPARE(translateSpy.count(), 1);
+        QVERIFY2(translateSpy.first().first().toString().contains(u"中文"_s),
+            qUtf8Printable(translateSpy.first().first().toString()));
+    }
+
 };
 
 int main(int argc, char** argv)

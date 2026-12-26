@@ -5219,6 +5219,10 @@ Original video kept at: %2</translation>
         <translation>No text found in the picture</translation>
     </message>
     <message>
+        <source>未找到文字（当前为其他语言识别）</source>
+        <translation>No text (other OCR language)</translation>
+    </message>
+    <message>
         <source>重试</source>
         <translation>Retry</translation>
     </message>
