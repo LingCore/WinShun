@@ -564,6 +564,71 @@ private slots:
         }
     }
 
+    void shellSingleDragImage()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto path = std::filesystem::path(temp.path().toStdWString()) / L"icon.txt";
+        QVERIFY(writeBytes(path, "fixture"));
+        QVERIFY(SUCCEEDED(::OleInitialize(nullptr)));
+        const auto cleanup = qScopeGuard([] { ::OleUninitialize(); });
+        Microsoft::WRL::ComPtr<IDataObject> data;
+        BoxRenderer renderer;
+        QVERIFY(renderer.init());
+        RenderState st;
+        st.desktopIcon = true;
+        st.desktopMetrics = desktopIconMetrics({48, 115, 148, 144}, 144);
+        st.visibleItems.push_back({L"icon.txt", path.wstring(), L"txt"});
+        st.selection.select(st.visibleItems, 0);
+        auto icon = std::make_shared<IconBitmap>();
+        icon->width = icon->height = 72;
+        icon->pixels.resize(72 * 72 * 4);
+        for (int i = 18 * 72; i < 36 * 72; ++i) {
+            icon->pixels[i * 4 + 2] = 96;
+            icon->pixels[i * 4 + 3] = 128;
+        }
+        st.iconProvider = [icon](const FileEntry&, int) { return icon; };
+        const auto look = lookOf(winshun::Json::Object {}, "dark", "zh", 88);
+        Surface item, preview;
+        QVERIFY(item.ensure(st.desktopMetrics.width, st.desktopMetrics.height));
+        std::vector<HitZone> hits;
+        QVERIFY(renderer.render(item, look, 144, st, hits));
+        QVERIFY(!hits.empty());
+        const auto& hit = hits.front();
+        const POINT press {hit.icon.left + 7, hit.icon.top + 22};
+        const auto drag = renderer.dragImage(preview, look, st, hit, press);
+        QCOMPARE(drag.side, 72);
+        QCOMPARE(drag.hotspot.x, 7);
+        QCOMPARE(drag.hotspot.y, 22);
+        QCOMPARE(drag.pixels.front(), 0u); // transparent corner, no selection rectangle
+        QCOMPARE(drag.pixels[22 * 72 + 7], 0x80600000u);
+        QVERIFY(SUCCEEDED(createFileDragData({path.wstring()}, data.GetAddressOf(), drag)));
+        FORMATETC image {static_cast<CLIPFORMAT>(::RegisterClipboardFormatW(L"DragImageBits")),
+            nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+        QVERIFY2(data->QueryGetData(&image) == S_OK, "Shell will substitute its large generic file picture");
+        FORMATETC drop {CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+        QCOMPARE(data->QueryGetData(&drop), S_OK);
+        const auto caption = renderer.dragImage(preview, look, st, hit, {45, hit.icon.bottom + 3});
+        QCOMPARE(caption.hotspot.x, 36);
+        QCOMPARE(caption.hotspot.y, 36);
+        st.globalPrivacy = true;
+        QVERIFY(renderer.dragImage(preview, look, st, hit, press).pixels.empty());
+
+        st.globalPrivacy = st.desktopIcon = false;
+        st.box.tabs.push_back(Tab {.id = "test", .title = "Files"});
+        QVERIFY(item.ensure(330, 345));
+        for (const auto mode : {ViewMode::Grid, ViewMode::List}) {
+            st.box.tabs.front().viewMode = mode;
+            QVERIFY(renderer.render(item, look, 144, st, hits));
+            const auto file = std::ranges::find(hits, HitKind::Item, &HitZone::kind);
+            QVERIFY(file != hits.end());
+            const auto picture = renderer.dragImage(preview, look, st, *file, {file->icon.left + 5, file->icon.top + 3});
+            QCOMPARE(picture.side, mode == ViewMode::Grid ? 51 : 27);
+            QCOMPARE(picture.hotspot.x, 5);
+            QCOMPARE(picture.hotspot.y, 3);
+        }
+    }
+
     void shellMultiFileDrag()
     {
         QTemporaryDir temp;

@@ -20,6 +20,7 @@
 #include <memory>
 #include <mutex>
 #include <set>
+#include <span>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -94,8 +95,14 @@ struct FileDragResult {
     HRESULT status = E_FAIL;
     std::optional<POINT> desktopPoint;
 };
-HRESULT createFileDragData(const FilePaths& paths, IDataObject** result);
-FileDragResult startShellFileDrag(const FilePaths& paths, std::function<bool(POINT)> desktopHit);
+// Non-owning view of one transparent, square, premultiplied BGRA surface.
+struct FileDragImage {
+    int side = 0;
+    POINT hotspot {};
+    std::span<const std::uint32_t> pixels;
+};
+HRESULT createFileDragData(const FilePaths& paths, IDataObject** result, const FileDragImage& image = {});
+FileDragResult startShellFileDrag(const FilePaths& paths, std::function<bool(POINT)> desktopHit, const FileDragImage& image);
 
 // Bounded-LRU async icon & thumbnail cache (on-demand STA worker thread with
 // 10s idle auto-exit so COM/Shell caches release when idle, <= kMaxEntries).

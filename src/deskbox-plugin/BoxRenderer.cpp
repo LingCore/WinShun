@@ -335,7 +335,7 @@ IDWriteTextFormat* BoxRenderer::textFormat(const std::wstring& family, DWRITE_FO
     return fmt;
 }
 
-void BoxRenderer::drawFallbackIcon(ID2D1RenderTarget* rt, const D2D1_RECT_F& iconRect, const FileEntry& entry, const Look& look, float scale)
+void BoxRenderer::drawFallbackIcon(ID2D1RenderTarget* rt, const D2D1_RECT_F& iconRect, const FileEntry& entry, const Look& look)
 {
     const float w = iconRect.right - iconRect.left;
     const float h = iconRect.bottom - iconRect.top;
@@ -345,7 +345,49 @@ void BoxRenderer::drawFallbackIcon(ID2D1RenderTarget* rt, const D2D1_RECT_F& ico
     const float em = std::min(w, h);
     // Official Phosphor Regular Folder/File glyphs (zero text badges or hand-drawn shapes).
     m_phosphor.draw(rt, m_brush, entry.isFolder ? PhIcon::Folder : PhIcon::File, cx, cy, em, toD2D(col, 0.92f));
-    (void)scale;
+}
+
+void BoxRenderer::drawFileIcon(const RenderState& state, const FileEntry& entry, const Look& look, const D2D1_RECT_F& rect, int size)
+{
+    const auto bmp = state.iconProvider ? state.iconProvider(entry, size) : nullptr;
+    if (bmp && bmp->valid()) {
+        if (auto* bitmap = cachedBitmap(*bmp)) {
+            m_target->DrawBitmap(bitmap, fitAspectRect(rect, bmp->width, bmp->height), 1.f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            if (bmp->id == 0)
+                bitmap->Release();
+            return;
+        }
+    }
+    drawFallbackIcon(m_target, rect, entry, look);
+}
+
+FileDragImage BoxRenderer::dragImage(Surface& surface, const Look& look, const RenderState& state, const HitZone& hit, POINT press)
+{
+    if (state.globalPrivacy || state.box.privacy || hit.kind != HitKind::Item
+        || hit.index < 0 || hit.index >= static_cast<int>(state.visibleItems.size()))
+        return {};
+    const int side = hit.icon.right - hit.icon.left;
+    if (side <= 0 || !m_d2d || (!m_target && !makeTarget()) || !surface.ensure(side, side))
+        return {};
+    const RECT bounds {0, 0, side, side};
+    if (FAILED(m_target->BindDC(surface.dc, &bounds)))
+        return {};
+    m_target->BeginDraw();
+    m_target->SetTransform(D2D1::Matrix3x2F::Identity());
+    m_target->Clear(D2D1::ColorF(0, 0.f));
+    const float size = static_cast<float>(side);
+    drawFileIcon(state, state.visibleItems[hit.index], look, D2D1::RectF(0, 0, size, size), side);
+    const HRESULT hr = m_target->EndDraw();
+    if (hr == D2DERR_RECREATE_TARGET)
+        clearTargetResources();
+    if (FAILED(hr))
+        return {};
+
+    // A press on the caption has no corresponding pixel in the drag image.
+    const POINT hotspot = ::PtInRect(&hit.icon, press)
+        ? POINT {press.x - hit.icon.left, press.y - hit.icon.top}
+        : POINT {side / 2, side / 2};
+    return {side, hotspot, {static_cast<const std::uint32_t*>(surface.bits), static_cast<std::size_t>(side) * side}};
 }
 
 bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderState& state, std::vector<HitZone>& hits)
@@ -395,17 +437,8 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
         const float ix = std::floor(tileR.left + (tileR.right - tileR.left - iconSz) * 0.5f);
         const float iy = tileR.top + static_cast<float>(top);
         const D2D1_RECT_F iconR = D2D1::RectF(ix, iy, ix + iconSz, iy + iconSz);
-        std::shared_ptr<const IconBitmap> bmp = state.iconProvider ? state.iconProvider(entry, iconPx) : nullptr;
-        if (bmp && bmp->valid()) {
-            if (ID2D1Bitmap* d2dBmp = cachedBitmap(*bmp)) {
-                m_target->DrawBitmap(d2dBmp, fitAspectRect(iconR, bmp->width, bmp->height), 1.f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
-                if (bmp->id == 0)
-                    d2dBmp->Release();
-            }
-        } else {
-            drawFallbackIcon(m_target, iconR, entry, look, scale);
-        }
-
+        drawFileIcon(state, entry, look, iconR, iconPx);
+        hits.back().icon = makeRect(iconR.left, iconR.top, iconR.right, iconR.bottom);
         return iconR;
     };
     auto drawGridItem = [&](const D2D1_RECT_F& tileR, const FileEntry& entry, IDWriteTextFormat* labelFmt) {
@@ -852,16 +885,8 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
                 const float ix = rowR.left + 6.f * scale;
                 const float iy = rowR.top + (rowH - iconSz) * 0.5f;
                 const D2D1_RECT_F iconR = D2D1::RectF(ix, iy, ix + iconSz, iy + iconSz);
-                std::shared_ptr<const IconBitmap> bmp = state.iconProvider ? state.iconProvider(entry, iconPx) : nullptr;
-                if (bmp && bmp->valid()) {
-                    if (ID2D1Bitmap* d2dBmp = cachedBitmap(*bmp)) {
-                        m_target->DrawBitmap(d2dBmp, fitAspectRect(iconR, bmp->width, bmp->height), 1.f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
-                        if (bmp->id == 0)
-                            d2dBmp->Release();
-                    }
-                } else {
-                    drawFallbackIcon(m_target, iconR, entry, look, scale);
-                }
+                drawFileIcon(state, entry, look, iconR, iconPx);
+                hits.back().icon = makeRect(iconR.left, iconR.top, iconR.right, iconR.bottom);
 
                 const std::wstring label = entry.displayName(state.showExtensions);
                 const D2D1_RECT_F nameR = D2D1::RectF(iconR.right + 7.f * scale, rowR.top, rowR.right - metaW - 6.f * scale, rowR.bottom);

@@ -73,6 +73,7 @@ struct HitZone {
     HitKind kind = HitKind::None;
     RECT rect {}; // physical pixels inside window
     int index = -1; // tab index or visible item index
+    RECT icon {}; // unclipped physical icon bounds, without label or selection
 };
 
 // A wrapped gap has two visual positions: end of one row or start of the next.
@@ -152,6 +153,9 @@ public:
     // Populates `hits` and updates `state.maxScrollY`.
     bool render(Surface& surface, const Look& look, UINT dpi, RenderState& state, std::vector<HitZone>& hits);
 
+    // The returned pixels are valid until surface is reused or destroyed.
+    FileDragImage dragImage(Surface& surface, const Look& look, const RenderState& state, const HitZone& hit, POINT press);
+
     // Hit-tests a physical window-relative point against the last rendered zones.
     static Insertion insertionSlot(const std::vector<HitZone>& hits, POINT pt, bool list);
     static HitZone hitTest(const std::vector<HitZone>& hits, int px, int py);
@@ -179,7 +183,8 @@ private:
     float measureTabWidth(const std::wstring& title, bool active, const Look& look, float scale, IDWriteTextFormat* fmt);
     IDWriteTextFormat* textFormat(const std::wstring& family, DWRITE_FONT_WEIGHT weight, float px, Lang lang,
         DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_WORD_WRAPPING wrap = DWRITE_WORD_WRAPPING_NO_WRAP);
-    void drawFallbackIcon(ID2D1RenderTarget* rt, const D2D1_RECT_F& iconRect, const FileEntry& entry, const Look& look, float scale);
+    void drawFileIcon(const RenderState& state, const FileEntry& entry, const Look& look, const D2D1_RECT_F& rect, int size);
+    void drawFallbackIcon(ID2D1RenderTarget* rt, const D2D1_RECT_F& iconRect, const FileEntry& entry, const Look& look);
 
     ID2D1Factory* m_d2d = nullptr;
     IDWriteFactory* m_write = nullptr;

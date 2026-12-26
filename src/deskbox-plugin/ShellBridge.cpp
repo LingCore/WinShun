@@ -172,7 +172,7 @@ public:
     {
         if (!desktopUnderCursor())
             return DRAGDROP_S_USEDEFAULTCURSORS;
-        ::SetCursor(::LoadCursorW(nullptr, IDC_SIZEALL));
+        ::SetCursor(::LoadCursorW(nullptr, IDC_ARROW));
         return S_OK;
     }
 
@@ -793,7 +793,46 @@ bool showNativeContextMenu(HWND owner, POINT screenPt, const std::wstring& path)
     return true;
 }
 
-HRESULT createFileDragData(const FilePaths& paths, IDataObject** result)
+static void attachDragImage(IDataObject* data, const FileDragImage& image)
+{
+    const int side = image.side;
+    if (side <= 0 || image.pixels.size() != static_cast<std::size_t>(side) * side)
+        return;
+    ComPtr<IDragSourceHelper> helper;
+    if (FAILED(::CoCreateInstance(CLSID_DragDropHelper, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&helper))))
+        return;
+
+    BITMAPINFO info {};
+    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = side;
+    info.bmiHeader.biHeight = -side;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    HBITMAP bitmap = ::CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!bitmap)
+        return;
+
+    // InitializeFromBitmap premultiplies once itself. Passing D2D pixels
+    // directly would darken antialiased edges and translucent shortcuts.
+    auto* out = static_cast<std::uint32_t*>(bits);
+    for (const auto pixel : image.pixels) {
+        const unsigned a = pixel >> 24;
+        if (a == 0 || a == 255) {
+            *out++ = a ? pixel : 0;
+            continue;
+        }
+        const auto channel = [a](unsigned v) { return std::min(255u, ((v & 255u) * 255u + a / 2) / a); };
+        *out++ = (a << 24) | (channel(pixel >> 16) << 16) | (channel(pixel >> 8) << 8) | channel(pixel);
+    }
+
+    SHDRAGIMAGE drag {{side, side}, image.hotspot, bitmap, CLR_NONE};
+    if (FAILED(helper->InitializeFromBitmap(&drag, data)))
+        ::DeleteObject(bitmap);
+}
+
+HRESULT createFileDragData(const FilePaths& paths, IDataObject** result, const FileDragImage& image)
 {
     if (!result)
         return E_POINTER;
@@ -844,14 +883,16 @@ HRESULT createFileDragData(const FilePaths& paths, IDataObject** result)
         ::ReleaseStgMedium(&medium);
         return hr;
     }
+    if (paths.size() == 1)
+        attachDragImage(data.Get(), image);
     *result = data.Detach();
     return S_OK;
 }
 
-FileDragResult startShellFileDrag(const FilePaths& paths, std::function<bool(POINT)> desktopHit)
+FileDragResult startShellFileDrag(const FilePaths& paths, std::function<bool(POINT)> desktopHit, const FileDragImage& image)
 {
     ComPtr<IDataObject> data;
-    HRESULT hr = createFileDragData(paths, data.GetAddressOf());
+    HRESULT hr = createFileDragData(paths, data.GetAddressOf(), image);
     if (FAILED(hr))
         return {hr};
 

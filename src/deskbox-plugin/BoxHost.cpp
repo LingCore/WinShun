@@ -1131,6 +1131,21 @@ void BoxHost::dragItems(BoxWindow& bw, const FilePaths& paths)
         const std::lock_guard lock(m_mutex);
         hideNative = m_layout.hideDesktopIcons;
     }
+    Surface surface;
+    FileDragImage image;
+    if (paths.size() == 1) {
+        const auto item = BoxRenderer::hitTest(bw.hits, bw.itemPressClient.x, bw.itemPressClient.y);
+        const auto& items = bw.state.visibleItems;
+        if (item.kind == HitKind::Item && item.index >= 0 && item.index < static_cast<int>(items.size())
+            && items[item.index].fullPath == paths.front()) {
+            Look look;
+            {
+                const std::lock_guard lock(m_mutex);
+                look = m_look;
+            }
+            image = m_renderer->dragImage(surface, look, bw.state, item, bw.itemPressClient);
+        }
+    }
     FileDragResult result;
     {
         const ScopedFlag dragging(m_dragActive);
@@ -1143,7 +1158,7 @@ void BoxHost::dragItems(BoxWindow& bw, const FilePaths& paths)
         std::function<bool(POINT)> hit;
         if (desktop && hideNative && !desktopIconsVisible())
             hit = [](POINT pt) { return isDesktopBlankHwnd(::WindowFromPoint(pt)); };
-        result = startShellFileDrag(paths, std::move(hit));
+        result = startShellFileDrag(paths, std::move(hit), image);
         m_dragSource = nullptr;
         m_fileOrigin = FileOrigin::Other;
     }
@@ -1174,7 +1189,12 @@ void BoxHost::dragItems(BoxWindow& bw, const FilePaths& paths)
                     occupied.push_back({r.left, r.top, r.right, r.bottom});
             }
             const auto metrics = desktopIconMetrics(m_desktopView, dpiForRect(work));
-            positions = desktopGroupPositions({pt.x, pt.y}, work, metrics, std::move(occupied), paths.size());
+            DesktopPosition center {pt.x, pt.y};
+            if (bw.state.desktopIcon && image.side > 0) {
+                center.x += image.side / 2 - image.hotspot.x;
+                center.y += image.side / 2 - image.hotspot.y;
+            }
+            positions = desktopGroupPositions(center, work, metrics, std::move(occupied), paths.size());
         }
         LayoutState layout;
         {
