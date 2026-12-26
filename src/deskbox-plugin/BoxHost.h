@@ -124,6 +124,8 @@ private:
     BoxWindow* findBoxWindowAtScreen(POINT pt, const std::string& excludeId = {});
     void clearTabDropHighlights();
 
+    Lang currentLanguage();
+    bool prepareFolder(const BoxWindow& bw, const Tab& tab);
     std::wstring resolveTabFolder(const BoxWindow& bw, const Tab& tab) const;
     std::filesystem::path noteFileForTab(const Tab& tab) const;
     std::wstring loadNoteText(const Tab& tab) const;

@@ -18,10 +18,12 @@ struct PlannedMove {
     std::string ruleId;
     std::string ruleName;
     bool renamedForCollision = false;
+    std::string identity; // Same-volume native desktop moves only.
 };
 
 struct OrganizePlan {
     std::vector<PlannedMove> moves;
+    bool nativeDesktop = false;
     int skippedSystem = 0;
     int skippedReparse = 0;
     int skippedUnmatched = 0;
@@ -30,6 +32,7 @@ struct OrganizePlan {
 struct UndoMove {
     std::string from; // original path before organize (UTF-8)
     std::string to; // destination path after organize (UTF-8)
+    std::string identity;
 };
 
 struct UndoBatch {
@@ -40,6 +43,7 @@ struct UndoBatch {
 };
 
 struct OrganizeResult {
+    std::vector<UndoMove> completed;
     int moved = 0;
     int failed = 0;
     std::string batchId;
@@ -67,13 +71,15 @@ std::filesystem::path uniqueDestination(const std::filesystem::path& targetDir, 
 // (skipping hidden/system/reparse-point items and directories).
 OrganizePlan planOrganize(const std::vector<OrganizeRule>& rules, std::int64_t nowUnixSec = 0);
 
+OrganizePlan planNativeDesktop(const LayoutState& layout, const std::filesystem::path& desktop);
+
 // Executes `plan`, persists an UndoBatch in `<dataDir>/undo.json`.
 // When `useShellOp` is true, uses Windows IFileOperation (Explorer Ctrl+Z friendly);
 // otherwise uses MoveFileExW (used in unit tests or headless fallback).
 OrganizeResult executeOrganizePlan(const OrganizePlan& plan, const std::filesystem::path& dataDir, bool useShellOp = false);
 
 // Undo history management (`<dataDir>/undo.json`, retains latest 20 batches).
-std::vector<UndoBatch> loadUndoHistory(const std::filesystem::path& dataDir);
+std::vector<UndoBatch> loadUndoHistory(const std::filesystem::path& dataDir, bool* readable = nullptr);
 UndoResult undoLastOrganize(const std::filesystem::path& dataDir);
 
 } // namespace deskbox

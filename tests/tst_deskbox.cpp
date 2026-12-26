@@ -157,7 +157,8 @@ private slots:
 
         LayoutState state = defaultLayout(RectI {0, 0, 1920, 1040}, true);
         QCOMPARE(state.boxes.size(), 4u);
-        QVERIFY(state.hideDesktopIcons);
+        QVERIFY(!state.hideDesktopIcons);
+        QVERIFY(state.boxes.front().tabs.front().folderPath != "%DESKTOP%");
         QVERIFY(!state.onboardingShown);
         state.onboardingShown = true;
         QCOMPARE(state.boxes[0].tabs.size(), 1u); // Apps
@@ -173,6 +174,9 @@ private slots:
         const auto loaded = loadLayoutFile(layoutFile, &err);
         QVERIFY2(loaded.has_value(), err.c_str());
         QCOMPARE(*loaded, state);
+        auto mixed = toJson(state);
+        mixed.set("hideDesktopIcons", true);
+        QVERIFY(!layoutFromJson(mixed)->hideDesktopIcons);
 
         // Legacy layout.json without onboardingShown defaults to true so existing users aren't re-prompted.
         const std::filesystem::path legacyFile = dataDir / L"legacy.json";
@@ -207,6 +211,68 @@ private slots:
         QCOMPARE(state.boxes.back().tabs[0].id, tabId);
         // Single-tab box refuses to split further.
         QVERIFY(!splitTabToNewBox(state, *splitId, tabId, 200, 200).has_value());
+    }
+
+    void nativeDesktopMigrationAndRecovery()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = std::filesystem::path(temp.path().toStdWString());
+        const auto desk = root / L"sample";
+        const auto data = root / L"state";
+        const auto file = desk / L"notes.txt";
+        const auto loose = desk / L"outside.png";
+        const auto storage = desk / L"WinShun Boxes" / L"docs";
+        QVERIFY(writeBytes(file, "original"));
+        QVERIFY(writeBytes(loose, "outside"));
+        QVERIFY(writeBytes(desk / L"folder" / L"nested.txt", "unrelated"));
+        auto layout = categorizedDesktopLayout({0, 0, 1920, 1080}, true);
+        layout.hideDesktopIcons = true;
+        layout.desktopIcons[loose.wstring()] = {-42, 135};
+        layout.boxes[1].tabs[0].manualOrders[L""] = {file.wstring()};
+        const auto old = layout;
+        useNativeDesktop(layout);
+        QVERIFY(layout.nativeDesktop && !layout.hideDesktopIcons);
+        QCOMPARE(layout.desktopIcons, old.desktopIcons);
+        QCOMPARE(layout.boxes[1].tabs[0].manualOrders, old.boxes[1].tabs[0].manualOrders);
+        QCOMPARE(layout.boxes[2].tabs.back(), old.boxes[2].tabs.back());
+        QCOMPARE(layout.boxes.back(), old.boxes.back());
+        QCOMPARE(layout.boxes[1].tabs.front().folderPath, std::string("%DESKTOP%\\WinShun Boxes\\docs"));
+        const auto roundTrip = layoutFromJson(toJson(layout));
+        QVERIFY(roundTrip && *roundTrip == layout);
+        QVERIFY(!layoutFromJson(toJson(old))->nativeDesktop);
+        auto plan = planNativeDesktop(layout, desk);
+        QCOMPARE(plan.moves.size(), 1u);
+        QCOMPARE(plan.moves.front().to, storage / file.filename());
+        QVERIFY(!std::filesystem::exists(storage));
+        const auto damaged = root / L"damaged";
+        QVERIFY(writeBytes(damaged / L"undo.json", "{"));
+        QCOMPARE(executeOrganizePlan(plan, damaged).moved, 0);
+        QVERIFY(std::filesystem::exists(file));
+        QVERIFY(writeBytes(plan.moves.front().to, "arrived later"));
+        QCOMPARE(executeOrganizePlan(plan, data).moved, 0);
+        QVERIFY(std::filesystem::exists(file));
+        plan = planNativeDesktop(layout, desk);
+        QVERIFY(plan.moves.front().renamedForCollision);
+        const auto dest = plan.moves.front().to;
+        std::filesystem::rename(file, desk / L"old.tmp");
+        QVERIFY(writeBytes(file, "different source"));
+        QCOMPARE(executeOrganizePlan(plan, data).moved, 0);
+        std::filesystem::rename(file, desk / L"new.tmp");
+        std::filesystem::rename(desk / L"old.tmp", file);
+        QCOMPARE(executeOrganizePlan(plan, data).moved, 1);
+        QVERIFY(!std::filesystem::exists(file));
+        QVERIFY(std::filesystem::exists(loose));
+        std::filesystem::rename(dest, storage / L"kept.txt");
+        QVERIFY(writeBytes(dest, "unrelated"));
+        QCOMPARE(undoLastOrganize(data).restored, 0);
+        QVERIFY(!loadUndoHistory(data).empty());
+        std::filesystem::rename(dest, storage / L"unrelated.txt");
+        std::filesystem::rename(storage / L"kept.txt", dest);
+        QCOMPARE(undoLastOrganize(data).restored, 1);
+        QVERIFY(std::filesystem::exists(file));
+        QVERIFY(std::filesystem::exists(storage / L"unrelated.txt"));
+        QVERIFY(loadUndoHistory(data).empty());
     }
 
     void desktopIconLayout()
@@ -1088,6 +1154,14 @@ private slots:
         const auto formWin = buildManagerWindow(layout, ui, {}, {}, Lang::Zh);
         QCOMPARE(formWin["scrollable"].toBool(), true);
         ui.panel = "none";
+
+        ui.activeTab = "backups";
+        const auto backupsWin = buildManagerWindow(layout, ui, {}, {}, Lang::En);
+        QVERIFY(backupsWin["scrollable"].toBool());
+        QVERIFY(backupsWin.dump().find("use_native_desktop") == std::string::npos);
+        const auto migration = buildManagerWindow(categorizedDesktopLayout({0, 0, 1920, 1080}, false), ui, {}, {}, Lang::En);
+        QVERIFY(migration["scrollable"].toBool());
+        QVERIFY(migration.dump().find("use_native_desktop") != std::string::npos);
 
         ui.editingNoteTitle = "随手记";
         ui.editingNoteText = "# Hello";

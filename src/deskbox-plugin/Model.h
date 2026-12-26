@@ -106,6 +106,7 @@ struct LayoutState {
     int version = 1;
     bool hidden = false; // user toggled hide-all boxes
     bool privacyMode = false; // global privacy shield
+    bool nativeDesktop = false; // Missing in layouts from 1.10 and earlier.
     bool hideDesktopIcons = false; // opt-in system desktop icon hide
     bool onboardingShown = false; // true after first-run welcome card has been shown
     std::map<std::wstring, DesktopPosition> desktopIcons;
@@ -147,7 +148,10 @@ std::string resolveKnownPath(const std::string& raw);
 // Generates a unique short opaque ID ("b-...", "t-...", "r-...").
 std::string makeId(const char* prefix);
 
-// Starter layout placed neatly along the right edge of the primary work area.
+// Convert only legacy category tabs. Custom folder mappings and desktop coordinates survive.
+void useNativeDesktop(LayoutState& state);
+std::string storageCategory(const Tab& tab);
+bool safeStorageDirectory(const std::filesystem::path& folder, bool create);
 LayoutState defaultLayout(const RectI& workArea, bool chinese);
 // One-click categorized desktop layout: organizes Desktop into clean non-destructive
 // category boxes (Apps, Documents & Files, Folders, Recent + Note) without moving files.

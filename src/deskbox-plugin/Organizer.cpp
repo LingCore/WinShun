@@ -1,12 +1,15 @@
 #include "Organizer.h"
 
 #include <shellapi.h>
+#include <shlobj.h>
+#include <mutex>
 #include <shobjidl.h>
 #include <windows.h>
 #include <wrl/client.h>
 
 #include <algorithm>
 #include <ctime>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <set>
@@ -15,6 +18,48 @@ namespace deskbox {
 namespace {
 
 using winshun::Json;
+std::mutex operationMutex;
+
+std::string identityOf(HANDLE file)
+{
+    BY_HANDLE_FILE_INFORMATION info {};
+    if (!::GetFileInformationByHandle(file, &info)
+        || (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT
+            | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_OFFLINE))
+        || (!info.nFileIndexHigh && !info.nFileIndexLow))
+        return {};
+    return std::to_string(info.dwVolumeSerialNumber) + "-" + std::to_string(info.nFileIndexHigh) + "-"
+        + std::to_string(info.nFileIndexLow) + "-" + std::to_string(info.ftCreationTime.dwHighDateTime)
+        + "-" + std::to_string(info.ftCreationTime.dwLowDateTime);
+}
+
+struct FileHandle {
+    HANDLE value;
+    explicit FileHandle(const std::filesystem::path& file, DWORD access = 0)
+        : value(::CreateFileW(file.c_str(), FILE_READ_ATTRIBUTES | access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+              nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr)) {}
+    ~FileHandle() { if (value != INVALID_HANDLE_VALUE) ::CloseHandle(value); }
+    FileHandle(const FileHandle&) = delete;
+    FileHandle& operator=(const FileHandle&) = delete;
+};
+
+// The same handle identifies and renames the file. No fallback to copying or
+// replacing a destination if it appeared since the preview.
+bool renameIdentified(const std::filesystem::path& from, const std::filesystem::path& to, const std::string& id)
+{
+    FileHandle source(from, DELETE);
+    if (id.empty() || identityOf(source.value) != id)
+        return false;
+    const auto bytes = static_cast<DWORD>(to.native().size() * sizeof(wchar_t));
+    std::vector<unsigned char> buffer(sizeof(FILE_RENAME_INFO) + bytes);
+    auto* info = reinterpret_cast<FILE_RENAME_INFO*>(buffer.data());
+    info->FileNameLength = bytes;
+    std::memcpy(info->FileName, to.c_str(), bytes);
+    if (!::SetFileInformationByHandle(source.value, FileRenameInfo, info, static_cast<DWORD>(buffer.size())))
+        return false;
+    ::SHChangeNotify(SHCNE_RENAMEITEM, SHCNF_PATHW | SHCNF_FLUSHNOWAIT, from.c_str(), to.c_str());
+    return true;
+}
 
 std::wstring lowerWide(std::wstring s)
 {
@@ -121,7 +166,7 @@ bool saveUndoHistory(const std::filesystem::path& dataDir, const std::vector<Und
     for (const UndoBatch& b : batches) {
         Json::Array moves;
         for (const UndoMove& m : b.moves)
-            moves.push_back(Json::Object {{"from", m.from}, {"to", m.to}});
+            moves.push_back(Json::Object {{"from", m.from}, {"to", m.to}, {"identity", m.identity}});
         Json::Array dirs;
         for (const std::string& d : b.createdDirs)
             dirs.push_back(d);
@@ -142,6 +187,7 @@ bool saveUndoHistory(const std::filesystem::path& dataDir, const std::vector<Und
         if (!out)
             return false;
         out.write(dump.data(), static_cast<std::streamsize>(dump.size()));
+        out.close();
         if (!out)
             return false;
     }
@@ -307,11 +353,117 @@ OrganizePlan planOrganize(const std::vector<OrganizeRule>& rules, std::int64_t n
     return plan;
 }
 
+OrganizePlan planNativeDesktop(const LayoutState& layout, const std::filesystem::path& desktop)
+{
+    OrganizePlan plan;
+    plan.nativeDesktop = true;
+    if (!layout.nativeDesktop || !desktop.is_absolute())
+        return plan;
+    std::map<std::string, std::string> categories;
+    for (const auto& box : layout.boxes)
+        for (const auto& tab : box.tabs)
+            if (const auto key = storageCategory(tab); !key.empty() && key != "folders")
+                categories.emplace(key, tab.title);
+    std::vector<std::filesystem::path> reserved;
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(desktop, ec), end; !ec && it != end; it.increment(ec)) {
+        const auto& file = it->path();
+        const auto name = file.filename().wstring();
+        auto ext = lowerWide(file.extension().wstring());
+        if (!ext.empty())
+            ext.erase(0, 1);
+        if (lowerWide(name) == L"desktop.ini" || name.starts_with(L"~$") || ext == L"tmp" || ext == L"part"
+            || ext == L"crdownload" || ext == L"download" || layout.desktopIcons.contains(file.wstring()))
+            continue;
+        const auto category = std::ranges::find_if(categories, [&](const auto& entry) {
+            return matchesCategoryFilter(entry.first, false, ext);
+        });
+        if (category == categories.end())
+            continue;
+        const auto folder = desktop / L"WinShun Boxes" / winshun::wide(category->first);
+        if (!safeStorageDirectory(folder, false))
+            continue;
+        const auto id = identityOf(FileHandle(file).value);
+        if (id.empty())
+            continue;
+        bool renamed = false;
+        const auto target = uniqueDestination(folder, name, reserved, &renamed);
+        reserved.push_back(target);
+        plan.moves.push_back({file, target, category->first, category->second, renamed, id});
+    }
+    return plan;
+}
+
+static OrganizeResult executeNativePlan(const OrganizePlan& plan, const std::filesystem::path& dataDir)
+{
+    OrganizeResult res;
+    bool readable = false;
+    auto history = loadUndoHistory(dataDir, &readable);
+    if (!readable) {
+        res.failed = static_cast<int>(plan.moves.size());
+        res.lastError = "undo.json";
+        return res;
+    }
+    UndoBatch batch;
+    batch.id = makeId("native");
+    batch.timestampSec = static_cast<std::int64_t>(std::time(nullptr));
+    for (const auto& m : plan.moves) {
+        if (m.identity.empty() || m.to.parent_path().parent_path().parent_path() != m.from.parent_path()
+            || !safeStorageDirectory(m.to.parent_path(), false) || ::GetFileAttributesW(m.to.c_str()) != INVALID_FILE_ATTRIBUTES) {
+            ++res.failed;
+            continue;
+        }
+        batch.moves.push_back({winshun::utf8(m.from.wstring()), winshun::utf8(m.to.wstring()), m.identity});
+    }
+    if (!batch.moves.empty()) {
+        history.push_back(batch);
+        if (!saveUndoHistory(dataDir, history)) {
+            res.failed = static_cast<int>(plan.moves.size());
+            res.lastError = "undo.json";
+            return res;
+        }
+        for (const auto& move : batch.moves) {
+            const auto from = winshun::fsPath(move.from);
+            const auto to = winshun::fsPath(move.to);
+            if (safeStorageDirectory(to.parent_path(), true) && renameIdentified(from, to, move.identity)) {
+                res.completed.push_back(move);
+                ++res.moved;
+            } else {
+                ++res.failed;
+            }
+        }
+        if (res.completed.empty())
+            history.pop_back();
+        else {
+            res.batchId = batch.id;
+            history.back().moves = res.completed;
+        }
+        // The durable intent remains recoverable even if this final write fails.
+        if (!saveUndoHistory(dataDir, history))
+            res.lastError = "undo.json";
+    }
+    if (res.failed && res.lastError.empty())
+        res.lastError = "Check names, file locks and folder permissions";
+    return res;
+}
+
 OrganizeResult executeOrganizePlan(const OrganizePlan& plan, const std::filesystem::path& dataDir, bool useShellOp)
 {
     OrganizeResult res;
     if (plan.moves.empty())
         return res;
+
+    const std::lock_guard lock(operationMutex);
+    if (plan.nativeDesktop)
+        return executeNativePlan(plan, dataDir);
+
+    bool readable = false;
+    auto history = loadUndoHistory(dataDir, &readable);
+    if (!readable) {
+        res.failed = static_cast<int>(plan.moves.size());
+        res.lastError = "undo.json";
+        return res;
+    }
 
     // Ensure COM STA is initialized on the caller thread so IFileOperation works
     // and registers moves with Explorer's Ctrl+Z undo stack.
@@ -370,26 +522,37 @@ OrganizeResult executeOrganizePlan(const OrganizePlan& plan, const std::filesyst
 
     if (!batch.moves.empty()) {
         res.batchId = batch.id;
-        auto history = loadUndoHistory(dataDir);
         history.push_back(std::move(batch));
-        if (history.size() > 20)
-            history.erase(history.begin(), history.begin() + static_cast<std::ptrdiff_t>(history.size() - 20));
-        saveUndoHistory(dataDir, history);
+        // Native moves also carry recovery information. Never expire that
+        // information as a side effect of organizing by a custom rule.
+        const auto ordinary = [](const UndoBatch& b) { return !b.id.starts_with("native-"); };
+        if (std::ranges::count_if(history, ordinary) > 20)
+            history.erase(std::ranges::find_if(history, ordinary));
+        if (!saveUndoHistory(dataDir, history))
+            res.lastError = "undo.json";
     }
     return res;
 }
 
-std::vector<UndoBatch> loadUndoHistory(const std::filesystem::path& dataDir)
+std::vector<UndoBatch> loadUndoHistory(const std::filesystem::path& dataDir, bool* readable)
 {
+    if (readable)
+        *readable = false;
     std::vector<UndoBatch> out;
     const std::filesystem::path file = dataDir / L"undo.json";
     std::ifstream in(file, std::ios::binary);
-    if (!in)
+    if (!in) {
+        std::error_code ec;
+        if (readable)
+            *readable = !std::filesystem::exists(file, ec) && !ec;
         return out;
+    }
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     const auto parsed = Json::parse(text);
-    if (!parsed || !parsed->isObject())
+    if (!parsed || !(*parsed)["batches"].isArray())
         return out;
+    if (readable)
+        *readable = true;
     for (const Json& bj : (*parsed)["batches"].toArray()) {
         if (!bj.isObject())
             continue;
@@ -400,7 +563,7 @@ std::vector<UndoBatch> loadUndoHistory(const std::filesystem::path& dataDir)
             const std::string from = mj["from"].toString();
             const std::string to = mj["to"].toString();
             if (!from.empty() && !to.empty())
-                b.moves.push_back(UndoMove {from, to});
+                b.moves.push_back(UndoMove {from, to, mj["identity"].toString()});
         }
         for (const Json& dj : bj["createdDirs"].toArray()) {
             if (dj.isString() && !dj.toString().empty())
@@ -414,6 +577,7 @@ std::vector<UndoBatch> loadUndoHistory(const std::filesystem::path& dataDir)
 
 UndoResult undoLastOrganize(const std::filesystem::path& dataDir)
 {
+    const std::lock_guard lock(operationMutex);
     UndoResult res;
     auto history = loadUndoHistory(dataDir);
     if (history.empty())
@@ -422,11 +586,31 @@ UndoResult undoLastOrganize(const std::filesystem::path& dataDir)
     history.pop_back();
     res.batchId = batch.id;
 
+    UndoBatch retry = batch;
+    retry.moves.clear();
     // Reverse order of moves.
     for (auto it = batch.moves.rbegin(); it != batch.moves.rend(); ++it) {
         const std::filesystem::path current = winshun::fsPath(it->to);
         const std::filesystem::path orig = winshun::fsPath(it->from);
         std::error_code ec;
+        if (!it->identity.empty()) {
+            if (current.parent_path().parent_path().parent_path() != orig.parent_path()) {
+                ++res.failed;
+                retry.moves.push_back(*it);
+                continue;
+            }
+            if (identityOf(FileHandle(orig).value) == it->identity)
+                continue; // Interrupted before this move, or already restored.
+            if (safeStorageDirectory(current.parent_path(), false)
+                && renameIdentified(current, orig, it->identity)) {
+                ++res.restored;
+            } else {
+                ++res.failed;
+                retry.moves.push_back(*it);
+                res.lastError = "Check original name, identity and folder permissions";
+            }
+            continue;
+        }
         if (!std::filesystem::exists(current, ec)) {
             ++res.skipped;
             continue;
@@ -444,6 +628,11 @@ UndoResult undoLastOrganize(const std::filesystem::path& dataDir)
             ++res.failed;
             res.lastError = err;
         }
+    }
+
+    if (!retry.moves.empty()) {
+        std::ranges::reverse(retry.moves);
+        history.push_back(std::move(retry));
     }
 
     // Remove directories that were created by this batch ONLY if they are now empty

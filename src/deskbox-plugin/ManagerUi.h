@@ -42,7 +42,7 @@ winshun::Json buildManagerWindow(const LayoutState& layout, const ManagerState& 
     Lang lang, const ConflictReport& conflicts = {});
 
 // Builds the Win顺 `ui_open` JSON spec for the one-time Welcome & Conflict Check card.
-winshun::Json buildWelcomeWindow(const ConflictReport& conflicts, bool doubleClickHide, Lang lang);
+winshun::Json buildWelcomeWindow(const ConflictReport& conflicts, bool doubleClickHide, Lang lang, bool native = true);
 
 // Builds the Win顺 `ui_open` JSON spec for editing a Quick Note tab.
 winshun::Json buildNoteEditorWindow(const ManagerState& ui, Lang lang);

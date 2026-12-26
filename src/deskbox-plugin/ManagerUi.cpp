@@ -46,6 +46,8 @@ std::string prettyFolder(const std::string& raw, bool zh)
         if (c >= 'a' && c <= 'z')
             c = static_cast<char>(c - 'a' + 'A');
     }
+    if (up.starts_with("%DESKTOP%\\WINSHUN BOXES\\"))
+        return (zh ? "桌面" : "Desktop") + raw.substr(9);
     if (up == "%DESKTOP%" || up.empty()) return zh ? "桌面" : "Desktop";
     if (up == "%DOWNLOADS%") return zh ? "下载" : "Downloads";
     if (up == "%DOCUMENTS%") return zh ? "文档" : "Documents";
@@ -100,7 +102,7 @@ Json::Array buildBoxesTab(const LayoutState& layout, const ManagerState& ui, Lan
         {"spacing", 8},
         {"wrap", true},
         {"children", Json::Array {
-            makeBtn("auto_categorize", zh ? "一键分盒整理" : "Auto-Categorize", "ph:broom", "primary"),
+            makeBtn("auto_categorize", layout.nativeDesktop ? (zh ? "预览收纳" : "Preview Moves") : (zh ? "一键分盒整理" : "Auto-Categorize"), "ph:broom", "primary"),
             makeBtn("open_add_folder", zh ? "文件夹盒子" : "Folder Box", "ph:folder-plus"),
             makeBtn("open_add_smart", zh ? "智能盒子" : "Smart Box", "ph:sparkle"),
             makeBtn("open_add_note", zh ? "随手记" : "Quick Note", "ph:note-pencil"),
@@ -109,7 +111,7 @@ Json::Array buildBoxesTab(const LayoutState& layout, const ManagerState& ui, Lan
 
     if (ui.panel == "add_folder") {
         values["folder_title"] = "";
-        values["folder_path"] = "%DESKTOP%";
+        values["folder_path"] = layout.nativeDesktop ? "" : "%DESKTOP%";
         children.push_back(Json::Object {
             {"type", "card"},
             {"title", zh ? "新建真实文件夹映射盒子" : "New Folder Portal Box"},
@@ -256,12 +258,14 @@ Json::Array buildOrganizeTab(const LayoutState& layout, const ManagerState& ui, 
             children.push_back(Json::Object {
                 {"type", "banner"},
                 {"tone", "ok"},
-                {"title", zh ? "桌面很整洁，没有待移动的文件" : "Already tidy — nothing to move"},
-                {"text", zh ? "当前启用的规则未匹配到可整理的顶层文件。" : "No top-level files matched the enabled rules."},
+                {"title", zh ? "没有待移动的文件" : "No files to move"},
+                {"text", ui.lastPlan.nativeDesktop
+                    ? (zh ? "仅收纳当前用户桌面上的普通文件，跳过文件夹、云占位符和原先单独摆放的图标。" : "Only local desktop files qualify. Folders, placeholders and previously loose icons stay put.")
+                    : (zh ? "当前启用的规则未匹配到可整理的顶层文件。" : "No top-level files matched the enabled rules.")},
             });
         } else {
             Json::Array previewItems;
-            const std::size_t shown = std::min<std::size_t>(ui.lastPlan.moves.size(), 100);
+            const std::size_t shown = ui.lastPlan.moves.size();
             for (std::size_t i = 0; i < shown; ++i) {
                 const PlannedMove& m = ui.lastPlan.moves[i];
                 previewItems.push_back(Json::Object {
@@ -328,7 +332,7 @@ Json::Array buildOrganizeTab(const LayoutState& layout, const ManagerState& ui, 
 Json::Array buildBackupsTab(const LayoutState& layout, const ManagerState& ui, const std::vector<BackupInfo>& backups, Lang lang, Json::Object& values)
 {
     const bool zh = lang != Lang::En;
-    values["hide_desktop_icons"] = layout.hideDesktopIcons;
+
     values["global_privacy"] = layout.privacyMode;
     values["box_opacity"] = std::clamp(ui.boxOpacityPct, 0, 100);
     values["box_blur"] = std::clamp(ui.boxBlurPct, 0, 100);
@@ -356,13 +360,17 @@ Json::Array buildBackupsTab(const LayoutState& layout, const ManagerState& ui, c
                 {"title", zh ? "全局隐私遮蔽模式" : "Global Privacy Shield"},
                 {"description", zh ? "隐藏所有盒子里的文件名和缩略图，投屏、录屏更安心" : "Mask filenames and thumbnails across every box while sharing your screen"},
                 {"control", Json::Object {{"type", "toggle"}, {"id", "global_privacy"}}}}),
-            Json(Json::Object {{"type", "settingRow"},
-                {"title", zh ? "隐藏 Windows 原生桌面图标" : "Hide Windows Native Desktop Icons"},
-                {"description", zh ? "不注入资源管理器，通过系统原生命令开关；卸载插件后文件仍在原位置" : "Uses Windows' native desktop icon toggle without Explorer injection"},
-                {"control", Json::Object {{"type", "toggle"}, {"id", "hide_desktop_icons"}}}}),
         }},
     });
 
+    if (!layout.nativeDesktop) {
+        children.insert(children.begin(), Json::Object {
+            {"type", "banner"}, {"tone", "info"},
+            {"title", zh ? "让 Windows 管理盒外图标" : "Use the Windows desktop"},
+            {"text", zh ? "自动备份布局。切换不移动文件，拖入分类盒才会移动。" : "Switching saves your layout. Files move only when you put them in boxes."},
+            {"action", makeBtn("use_native_desktop", zh ? "切换到原生桌面" : "Switch desktop", "ph:desktop")},
+        });
+    }
     children.push_back(Json::Object {
         {"type", "row"},
         {"spacing", 8},
@@ -418,10 +426,10 @@ Json buildConflictBanner(const ConflictReport& conflicts, bool zh, bool inWelcom
             {"tone", "warn"},
             {"title", zh ? ("检测到其他桌面整理软件正在运行：" + names)
                          : ("Another desktop organizer is running: " + names)},
-            {"text", zh ? "两款桌面整理同时运行容易出现盒子叠压、原生图标开关冲突或双击互相抢占。建议先退出对方，再一键接管整理；或仅把本插件当映射盒子试用。"
-                        : "Running two desktop organizers together can cause overlapping boxes and icon/double-click conflicts. Quit the other app before taking over desktop icons, or use boxes without hiding native icons."},
+            {"text", zh ? "两款桌面整理同时运行容易出现盒子叠压、原生图标开关冲突或双击互相抢占。建议先退出其他桌面整理软件。"
+                        : "Running two desktop organizers together can cause overlapping boxes and icon/double-click conflicts. Close the other organizer first."},
             {"action", makeBtn(inWelcome ? "welcome_takeover" : "recheck_conflicts",
-                           inWelcome ? (zh ? "我已退出，立即接管" : "I've Quit — Organize Now")
+                           inWelcome ? (zh ? "重新检测" : "Re-check")
                                      : (zh ? "重新检测" : "Re-check"),
                            "ph:arrows-clockwise")},
         };
@@ -487,7 +495,7 @@ Json buildManagerWindow(const LayoutState& layout, const ManagerState& ui,
         {"height", 580},
         {"minWidth", 500},
         {"minHeight", 460},
-        {"scrollable", ui.panel != "none"},
+        {"scrollable", ui.panel != "none" || ui.activeTab == "backups"},
         {"body", Json(std::move(body))},
         {"values", Json(std::move(values))},
         {"footer", Json::Object {{"text", footer}}},
@@ -563,7 +571,7 @@ Json buildRenameWindow(const ManagerState& ui, Lang lang)
     });
 }
 
-Json buildWelcomeWindow(const ConflictReport& conflicts, bool doubleClickHide, Lang lang)
+Json buildWelcomeWindow(const ConflictReport& conflicts, bool doubleClickHide, Lang lang, bool native)
 {
     const bool zh = lang != Lang::En;
     Json::Array body;
@@ -574,10 +582,11 @@ Json buildWelcomeWindow(const ConflictReport& conflicts, bool doubleClickHide, L
         body.push_back(Json::Object {
             {"type", "banner"},
             {"tone", "ok"},
-            {"title", zh ? "已为你自动分盒整理桌面，原文件 100% 保持不动"
-                         : "Your desktop is organized — every original file stays untouched"},
-            {"text", zh ? "桌面文件仍在原来的文件夹里，只是按类型分盒展示并临时隐藏了重复的原生图标；关闭或卸载插件后桌面自动恢复原样，不锁文件、不注入资源管理器。"
-                        : "Your files never leave their real folders. Duplicate native icons are hidden cleanly and restored automatically if you disable or uninstall this plugin."},
+            {"title", !native ? (zh ? "正在使用原有布局" : "Using the classic layout")
+                         : zh ? "盒外图标由 Windows 管理" : "Windows manages icons outside your boxes"},
+            {"text", !native ? (zh ? "在「显示与备份」中切换到原生桌面，可保留布局且不移动文件。" : "Switch to the Windows desktop under Display & Backups without moving files.")
+                        : zh ? "把文件拖入分类盒会移到桌面的 WinShun Boxes 文件夹。按住 Ctrl 拖入可复制。也可以在管理窗口预览收纳清单。"
+                        : "Drop files into category boxes to move them to WinShun Boxes on your desktop. Hold Ctrl to copy. Preview moves in the manager."},
         });
     }
 
@@ -589,32 +598,34 @@ Json buildWelcomeWindow(const ConflictReport& conflicts, bool doubleClickHide, L
                 {"type", "kv"},
                 {"items", Json::Array {
                     Json(Json::Object {
-                        {"label", zh ? "双击桌面空白处" : "Double-click desktop"},
-                        {"value", doubleClickHide
-                                ? (zh ? "一键隐藏全部盒子与图标，还你纯净壁纸；再双击平滑恢复"
-                                      : "Hide all boxes & desktop icons for a clean wallpaper; double-click again to restore")
+                        {"label", native ? (zh ? "查看盒子下的图标" : "Reveal icons") : (zh ? "双击桌面空白处" : "Double-click desktop")},
+                        {"value", native ? (zh ? "从托盘菜单隐藏全部盒子，再次选择即可恢复。也可以设置隐藏快捷键。"
+                                               : "Toggle boxes from the tray.")
+                                : doubleClickHide
+                                ? (zh ? "隐藏全部盒子，再双击恢复"
+                                      : "Hide all boxes. Double-click again to restore.")
                                 : (zh ? "当前已关闭，可在盒子右键「桌面设置」里随时开启"
                                       : "Currently off — enable anytime in Box Menu › Desktop Settings")},
                     }),
                     Json(Json::Object {
                         {"label", zh ? "多标签拖拽" : "Tab drag & drop"},
                         {"value", zh ? "按住标签页拖到另一盒子即可合并，拖到空白处拆成独立盒子；拖文件悬停标签自动切页"
-                                     : "Drag a tab onto another box to merge, or onto empty desktop to split; hover a tab while dragging files to auto-switch"},
+                                     : "Drag tabs to join or split boxes."},
                     }),
                     Json(Json::Object {
                         {"label", zh ? "贴边胶囊与隐私" : "Capsule & privacy"},
                         {"value", zh ? "右键盒子「外观与行为」可开贴边自动收起胶囊与卡片点缀色；Win+Alt+P 一键投屏隐私遮蔽"
-                                     : "Right-click › Appearance & Behavior for edge auto-dock capsule & accent color; Win+Alt+P toggles Privacy Shield"},
+                                     : "Win+Alt+P masks box contents."},
                     }),
                     Json(Json::Object {
                         {"label", zh ? "速览与拼音筛选" : "Peek & Pinyin filter"},
                         {"value", zh ? "全屏工作时按 Win+Alt+Space 把盒子浮到最前，点进盒子直接打拼音/字母即时筛选"
-                                     : "Press Win+Alt+Space while working full-screen to bring boxes to front; type to filter immediately"},
+                                     : "Win+Alt+Space shows boxes."},
                     }),
                     Json(Json::Object {
-                        {"label", zh ? "盒内完整闭环" : "Full in-box workflow"},
+                        {"label", zh ? "盒内文件操作" : "Rename"},
                         {"value", zh ? "支持 Ctrl+C / Ctrl+V 复制粘贴文件、F2 重命名、Del 移入回收站，右键直达新建、终端与回收站"
-                                     : "Supports Ctrl+C / Ctrl+V copy & paste, F2 rename, Delete to Recycle Bin, plus New File, Terminal & Recycle Bin in right-click menu"},
+                                     : "F2 renames a file in place."},
                     }),
                 }},
             }),
@@ -623,7 +634,7 @@ Json buildWelcomeWindow(const ConflictReport& conflicts, bool doubleClickHide, L
 
     return Json(Json::Object {
         {"id", "welcome"},
-        {"title", zh ? "欢迎使用桌面盒子" : "Welcome to Desktop Boxes"},
+        {"title", zh ? "欢迎使用桌面盒子" : "Desktop Boxes"},
         {"icon", "ph:squares-four"},
         {"width", 580},
         {"height", conflicts.any() ? 515 : 475},
@@ -632,7 +643,7 @@ Json buildWelcomeWindow(const ConflictReport& conflicts, bool doubleClickHide, L
         {"scrollable", true},
         {"body", Json(std::move(body))},
         {"footer", Json::Object {
-            {"text", zh ? "此提示仅首次显示，随时可在右键菜单「桌面设置」再看" : "Shown once — reopen anytime from Box Menu › Desktop Settings"},
+            {"text", zh ? "可在「桌面设置」重看" : "See Desktop Settings"},
             {"actions", Json::Array {
                 makeBtn("welcome_open_manager", zh ? "管理盒子与规则…" : "Manage Boxes…"),
                 Json(Json::Object {{"type", "button"}, {"text", zh ? "开始使用" : "Get Started"}, {"variant", "primary"}, {"close", true}}),

@@ -1,5 +1,7 @@
 #include "ShellBridge.h"
 
+#include "DesktopLayer.h"
+
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shlwapi.h>
@@ -519,6 +521,16 @@ bool shellTransferFiles(const std::vector<std::wstring>& files, const std::wstri
 {
     if (files.empty() || targetDir.empty())
         return false;
+    // Explorer's desktop combines the current user's files and all-users
+    // shortcuts. Never move a public shortcut out from under other accounts.
+    if (!copy) {
+        const auto shared = publicDesktopFolder();
+        for (const auto& file : files) {
+            const auto parent = std::filesystem::path(file).lexically_normal().parent_path();
+            if (!shared.empty() && ::CompareStringOrdinal(parent.c_str(), -1, shared.c_str(), -1, TRUE) == CSTR_EQUAL)
+                return false;
+        }
+    }
     ComPtr<IFileOperation> op;
     if (FAILED(::CoCreateInstance(CLSID_FileOperation, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&op))))
         return false;

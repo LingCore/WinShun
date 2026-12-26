@@ -168,8 +168,7 @@ std::string resolveKnownPath(const std::string& raw)
             const std::size_t n = std::strlen(tok.name);
             if (trimmed.size() == n || trimmed[n] == '\\' || trimmed[n] == '/') {
                 const std::string base = knownFolderUtf8(tok.id);
-                if (!base.empty())
-                    return base + trimmed.substr(n);
+                return base.empty() ? std::string {} : base + trimmed.substr(n);
             }
         }
     }
@@ -247,10 +246,65 @@ std::vector<OrganizeRule> defaultOrganizeRules(bool chinese)
     };
 }
 
+namespace {
+constexpr std::string_view storagePrefix = "%DESKTOP%\\WinShun Boxes\\";
+constexpr std::string_view categories[] = {"apps", "docs", "images", "folders", "others"};
+}
+
+std::string storageCategory(const Tab& tab)
+{
+    if (tab.kind != BoxKind::Folder || !tab.folderPath.starts_with(storagePrefix))
+        return {};
+    const auto key = tab.folderPath.substr(storagePrefix.size());
+    return std::ranges::find(categories, key) != std::end(categories) ? key : std::string {};
+}
+
+void useNativeDesktop(LayoutState& state)
+{
+    state.version = std::max(state.version, 2);
+    state.nativeDesktop = true;
+    state.hideDesktopIcons = false;
+    for (Box& box : state.boxes) {
+        for (Tab& tab : box.tabs) {
+            if (tab.kind == BoxKind::Folder && tab.folderPath == "%DESKTOP%"
+                && std::ranges::find(categories, tab.filterMode) != std::end(categories)) {
+                tab.folderPath = std::string(storagePrefix) + tab.filterMode;
+                tab.filterMode.clear(); // Every file dropped in this real folder must remain reachable.
+            }
+        }
+    }
+}
+
+// Never follow an existing junction for either component we manage. The known
+// Desktop itself can legitimately be redirected. Do not create it if missing.
+bool safeStorageDirectory(const std::filesystem::path& folder, bool create)
+{
+    const auto root = folder.parent_path();
+    if (!folder.is_absolute() || root.filename() != L"WinShun Boxes"
+        || std::ranges::find(categories, winshun::utf8(folder.filename().wstring())) == std::end(categories))
+        return false;
+    for (const auto& part : {root, folder}) {
+        DWORD attrs = ::GetFileAttributesW(part.c_str());
+        if (attrs == INVALID_FILE_ATTRIBUTES) {
+            const DWORD err = ::GetLastError();
+            if (err != ERROR_FILE_NOT_FOUND && err != ERROR_PATH_NOT_FOUND)
+                return false;
+            if (!create)
+                return true;
+            if (!::CreateDirectoryW(part.c_str(), nullptr) && ::GetLastError() != ERROR_ALREADY_EXISTS)
+                return false;
+            attrs = ::GetFileAttributesW(part.c_str());
+        }
+        if (attrs == INVALID_FILE_ATTRIBUTES || !(attrs & FILE_ATTRIBUTE_DIRECTORY) || (attrs & FILE_ATTRIBUTE_REPARSE_POINT))
+            return false;
+    }
+    return true;
+}
+
 LayoutState defaultLayout(const RectI& workArea, bool chinese)
 {
     LayoutState state = categorizedDesktopLayout(workArea, chinese);
-    state.hideDesktopIcons = true;
+    useNativeDesktop(state);
     return state;
 }
 
@@ -802,6 +856,7 @@ Json toJson(const LayoutState& s)
         {"version", s.version},
         {"hidden", s.hidden},
         {"privacyMode", s.privacyMode},
+        {"nativeDesktop", s.nativeDesktop},
         {"hideDesktopIcons", s.hideDesktopIcons},
         {"onboardingShown", s.onboardingShown},
         {"desktopIcons", Json(std::move(icons))},
@@ -818,7 +873,8 @@ std::optional<LayoutState> layoutFromJson(const Json& j)
     s.version = static_cast<int>(j["version"].toInt(1));
     s.hidden = j["hidden"].toBool(false);
     s.privacyMode = j["privacyMode"].toBool(false);
-    s.hideDesktopIcons = j["hideDesktopIcons"].toBool(false);
+    s.nativeDesktop = j["nativeDesktop"].toBool(false);
+    s.hideDesktopIcons = !s.nativeDesktop && j["hideDesktopIcons"].toBool(false);
     // Existing pre-v1.3 layout files default onboardingShown to true so upgrading users aren't interrupted.
     s.onboardingShown = j["onboardingShown"].isBool() ? j["onboardingShown"].toBool() : true;
     for (const Json& icon : j["desktopIcons"].toArray()) {
@@ -848,8 +904,11 @@ bool saveLayoutFile(const std::filesystem::path& file, const LayoutState& state,
 std::optional<LayoutState> loadLayoutFile(const std::filesystem::path& file, std::string* error)
 {
     std::error_code ec;
-    if (!std::filesystem::exists(file, ec))
+    if (!std::filesystem::exists(file, ec)) {
+        if (error && ec)
+            *error = "cannot query layout file";
         return std::nullopt;
+    }
     std::ifstream in(file, std::ios::binary);
     if (!in) {
         if (error)

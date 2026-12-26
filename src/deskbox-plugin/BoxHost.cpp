@@ -763,6 +763,8 @@ void BoxHost::processSync()
         rebuildWindows();
         rebuildWatchers();
     } else if (needLook || needRefresh) {
+        if (needRefresh)
+            rebuildWatchers();
         FolderCache cache;
         for (auto& [id, bw] : m_windows) {
             refreshBoxContent(*bw, needRefresh, needRefresh ? &cache : nullptr);
@@ -860,7 +862,7 @@ void BoxHost::updateDesktopHook()
     bool want = false;
     {
         const std::lock_guard lock(m_mutex);
-        want = m_settings.doubleClickHide;
+        want = m_settings.doubleClickHide && !m_layout.nativeDesktop;
     }
     if (winshun::env("WINSHUN_DESKBOX_NO_DESKTOP_TOGGLE") == "1")
         want = false;
@@ -884,6 +886,8 @@ void BoxHost::handleDesktopBlankDoubleClick()
     bool nowHidden = false;
     {
         const std::lock_guard lock(m_mutex);
+        if (m_layout.nativeDesktop)
+            return;
         m_layout.hidden = !m_layout.hidden;
         nowHidden = m_layout.hidden;
     }
@@ -1230,6 +1234,11 @@ void BoxHost::requestDesktopView()
 {
     // Explorer may be busy or restarting. Never wait for a COM call on the
     // interaction thread, even during shutdown. The worker owns no BoxHost state.
+    {
+        const std::lock_guard lock(m_mutex);
+        if (m_layout.nativeDesktop)
+            return;
+    }
     if (m_pendingView.valid() || !m_hostHwnd)
         return;
     std::packaged_task<std::optional<DesktopView>()> read([]() -> std::optional<DesktopView> {
@@ -1353,6 +1362,11 @@ void BoxHost::rebuildWindows()
         layout = m_layout;
     }
 
+    if (layout.nativeDesktop && m_hidIconsForDesktopDblClick) {
+        m_hidIconsForDesktopDblClick = false;
+        if (winshun::env("WINSHUN_DESKBOX_NO_DESKTOP_TOGGLE") != "1")
+            setDesktopIconsVisible(true);
+    }
     if (layout.hidden || layout.privacyMode) {
         cancelDesktopMenu();
         m_rename.close();
@@ -1490,8 +1504,15 @@ void BoxHost::rebuildWindows()
                         m_restoreIcon = IconReturn {rawBw->id, slot};
                         return true;
                     }
-                    if (!t || t->kind != BoxKind::Folder || !shellTransferFiles(files, resolveTabFolder(*rawBw, *t), copyMode, rawBw->hwnd))
+                    if (!t || t->kind != BoxKind::Folder || !prepareFolder(*rawBw, *t))
                         return false;
+                    if (!shellTransferFiles(files, resolveTabFolder(*rawBw, *t), copyMode, rawBw->hwnd)) {
+                        if (m_cb.onNotify)
+                            m_cb.onNotify(tr(currentLanguage(), "未完成拖放，请检查权限和文件占用。公共桌面请按 Ctrl 复制。",
+                                "未完成拖放，請檢查權限及檔案占用。公用桌面請按 Ctrl 複製。",
+                                "Drop incomplete. Check access and file locks. Use Ctrl to copy public desktop items."));
+                        return false;
+                    }
                     refreshBoxContent(*rawBw, true);
                     paintBox(*rawBw);
                     return true;
@@ -1502,6 +1523,15 @@ void BoxHost::rebuildWindows()
                 m_cb.onLog("warning", "RegisterDragDrop HRESULT=" + std::to_string(hr));
             it = m_windows.emplace(b.id, std::move(bw)).first;
         } else {
+            const auto* oldTab = it->second->state.box.currentTab();
+            const auto* newTab = b.currentTab();
+            if (!oldTab || !newTab || oldTab->id != newTab->id || oldTab->folderPath != newTab->folderPath) {
+                it->second->subPathStack.clear();
+                it->second->state.selection = {};
+                it->second->resetScroll();
+                if (m_rename.owner() == it->second->hwnd)
+                    m_rename.close();
+            }
             it->second->state.box = b;
             if (!b.edgeDock) {
                 it->second->state.capsuleMode = false;
@@ -1544,7 +1574,8 @@ void BoxHost::rebuildWatchers()
     for (const auto& [id, bw] : m_windows) {
         if (const Tab* t = bw->state.box.currentTab(); t && t->kind == BoxKind::Folder) {
             const std::wstring folder = resolveTabFolder(*bw, *t);
-            if (!folder.empty())
+            if (!folder.empty() && (storageCategory(*t).empty()
+                    || ::GetFileAttributesW(folder.c_str()) != INVALID_FILE_ATTRIBUTES))
                 wanted.insert(folder);
             if (bw->subPathStack.empty() && isDesktopToken(t->folderPath)) {
                 if (const std::wstring pub = publicDesktopFolder(); !pub.empty())
@@ -1556,12 +1587,40 @@ void BoxHost::rebuildWatchers()
         m_folderWatcher->setFolders(std::move(wanted));
 }
 
+Lang BoxHost::currentLanguage()
+{
+    const std::lock_guard lock(m_mutex);
+    return m_look.lang;
+}
+
+bool BoxHost::prepareFolder(const BoxWindow& bw, const Tab& tab)
+{
+    if (storageCategory(tab).empty())
+        return true;
+    const auto path = winshun::fsPath(resolveKnownPath(tab.folderPath));
+    const bool missing = ::GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES;
+    if (!safeStorageDirectory(path, true)) {
+        if (m_cb.onLog)
+            m_cb.onLog("warning", "storage directory: access or reparse point");
+        if (m_cb.onNotify)
+            m_cb.onNotify(tr(currentLanguage(), "请检查桌面 WinShun Boxes 的写入权限和目录链接。",
+                "請檢查桌面 WinShun Boxes 的寫入權限和目錄連結。",
+                "Check write access and folder links under WinShun Boxes on the desktop."));
+        return false;
+    }
+    if (missing)
+        rebuildWatchers();
+    return !resolveTabFolder(bw, tab).empty();
+}
+
 std::wstring BoxHost::resolveTabFolder(const BoxWindow& bw, const Tab& tab) const
 {
     const std::string resolved = resolveKnownPath(tab.folderPath);
     if (resolved.empty())
         return {};
     std::filesystem::path p = winshun::fsPath(resolved);
+    if (!storageCategory(tab).empty() && !safeStorageDirectory(p, false))
+        return {};
     for (const std::wstring& seg : bw.subPathStack)
         p /= seg;
     return p.lexically_normal().wstring();
@@ -1657,7 +1716,10 @@ void BoxHost::refreshBoxContent(BoxWindow& bw, bool reloadDisk, FolderCache* cac
                     exists = exists || pubExists;
                 }
             }
-            if (!exists) {
+            if (!dir.empty() && !storageCategory(*tab).empty() && bw.subPathStack.empty()
+                && bw.rawItems.empty() && bw.state.filterQuery.empty()) {
+                bw.state.statusNotice = storageDropHint(look.lang);
+            } else if (!exists) {
                 bw.state.statusNotice = trW(look.lang,
                     L"\u6587\u4ef6\u5939\u4e0d\u5b58\u5728\u6216\u65e0\u6cd5\u8bbf\u95ee",
                     L"Folder is missing or unavailable");
@@ -2914,6 +2976,8 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                 }
             }
             if (const Tab* t = bw.state.box.currentTab(); t && t->kind == BoxKind::Folder && clipboardHasFiles()) {
+                if (!prepareFolder(bw, *t))
+                    return 0;
                 const std::wstring dir = resolveTabFolder(bw, *t);
                 if (pasteFilesFromClipboard(dir, bw.hwnd)) {
                     refreshBoxContent(bw, true);
@@ -3077,6 +3141,8 @@ void BoxHost::updateOtherTabSearchHint(BoxWindow& bw)
             if (resolved.empty())
                 continue;
             bool exists = false;
+            if (!storageCategory(t).empty() && !safeStorageDirectory(winshun::fsPath(resolved), false))
+                continue;
             raw = enumerateFolder(winshun::wide(resolved), &exists);
             if (isDesktopToken(t.folderPath) && !pubDesktop.empty()) {
                 std::set<std::wstring> seen;
@@ -3122,13 +3188,15 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* ancho
     Look look;
     bool dblClickHide = true;
     bool deskCtxMenu = true;
+    bool native = false;
     {
         const std::lock_guard lock(m_mutex);
         look = m_look;
         dblClickHide = m_settings.doubleClickHide;
         deskCtxMenu = m_settings.desktopContextMenu;
+        native = m_layout.nativeDesktop;
     }
-    const bool iconsHidden = !desktopIconsVisible();
+    const bool iconsHidden = !native && !desktopIconsVisible();
     const bool zh = look.lang != Lang::En;
     Tab* tab = bw.state.box.currentTab();
     const bool isFolder = tab && tab->kind == BoxKind::Folder;
@@ -3251,6 +3319,8 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* ancho
             {.id = kAutoCategorize, .text = zh ? L"\u4e00\u952e\u6309\u7c7b\u578b\u5206\u76d2\u6574\u7406" : L"Auto-Categorize Desktop", .icon = PhIcon::Sparkle},
             {.id = kPreviewOrganize, .text = zh ? L"\u6574\u7406\u684c\u9762\u6587\u4ef6\uff08\u9884\u89c8\u79fb\u52a8\uff09\u2026" : L"Organize Desktop Files (Preview)\u2026", .icon = PhIcon::Broom},
         };
+        if (native)
+            orgSub.front().text = zh ? L"预览按类型收纳…" : L"Preview Category Moves…";
         if (canUndo)
             orgSub.push_back(MenuEntry {.id = kUndoOrganize, .text = zh ? L"\u64a4\u9500\u4e0a\u6b21\u6574\u7406" : L"Undo Last Organize", .icon = PhIcon::ArrowUUpLeft});
         orgSub.push_back(MenuEntry::sep());
@@ -3265,6 +3335,8 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* ancho
             MenuEntry::sep(),
             {.id = kOpenWelcome, .text = zh ? L"\u65b0\u624b\u4e0a\u624b\u63d0\u793a\u4e0e\u51b2\u7a81\u68c0\u6d4b\u2026" : L"Quick Tips & Conflict Check\u2026", .icon = PhIcon::Info},
         };
+        if (native)
+            std::erase_if(deskSub, [](const MenuEntry& e) { return e.id == kToggleDesktopIcons || e.id == kToggleDblClickHide; });
         entries.push_back(MenuEntry {.text = zh ? L"\u684c\u9762\u8bbe\u7f6e" : L"Desktop Settings", .icon = PhIcon::SlidersHorizontal, .children = std::move(deskSub)});
     }
     entries.push_back(MenuEntry::sep());
@@ -3292,6 +3364,9 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* ancho
         }
     };
 
+    if (isFolder && (cmd == kNewFolder || cmd == kNewTextFile || cmd == kNewMarkdown
+            || cmd == kPaste || cmd == kOpenFolder || cmd == kOpenTerminal) && !prepareFolder(bw, *tab))
+        return;
     switch (cmd) {
     case kSearchBox:
         openBoxSearch(bw);

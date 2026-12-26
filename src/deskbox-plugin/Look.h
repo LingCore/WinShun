@@ -40,6 +40,12 @@ inline const char* tr(Lang lang, const char* zh, const char* en) noexcept
     return lang == Lang::En ? en : zh;
 }
 
+inline const wchar_t* storageDropHint(Lang lang) noexcept
+{
+    return lang == Lang::En ? L"Drop to move · Ctrl to copy"
+        : lang == Lang::ZhTw ? L"拖入移動 · Ctrl 複製" : L"拖入移动 · Ctrl 复制";
+}
+
 inline const wchar_t* trW(Lang lang, const wchar_t* zh, const wchar_t* en) noexcept
 {
     return lang == Lang::En ? en : zh;
