@@ -126,7 +126,9 @@ private slots:
         QVERIFY(m.commands[0].keywords.contains(u"盒子"_s));
         QVERIFY(m.commands[0].keywords.contains(u"desk"_s));
         QVERIFY(m.settings.size() >= 7);
-        QVERIFY(std::ranges::any_of(m.settings, [](const auto& s) { return s.key == u"doubleClickHide"_s; }));
+        const auto dblIt = std::ranges::find_if(m.settings, [](const auto& s) { return s.key == u"doubleClickHide"_s; });
+        QVERIFY(dblIt != m.settings.end());
+        QCOMPARE(dblIt->defaultValue.toBool(), true);
     }
 
     void layoutPersistenceAndChinesePath()

@@ -28,7 +28,7 @@ struct HostSettings {
     bool snapToGrid = true;
     bool showExtensions = false;
     bool defaultListView = false;
-    bool doubleClickHide = false;
+    bool doubleClickHide = true;
     int boxOpacityPct = 88;
 };
 

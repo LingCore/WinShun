@@ -1069,7 +1069,7 @@ private:
             m_hostSettings.snapToGrid = !s["snapToGrid"].isBool() || s["snapToGrid"].toBool();
             m_hostSettings.showExtensions = s["showExtensions"].toBool(false);
             m_hostSettings.defaultListView = s["viewMode"].toString() == "list";
-            m_hostSettings.doubleClickHide = s["doubleClickHide"].toBool(false);
+            m_hostSettings.doubleClickHide = !s["doubleClickHide"].isBool() || s["doubleClickHide"].toBool();
             m_hostSettings.boxOpacityPct = intSetting(s, "boxOpacity", 88, 40, 100);
             m_smartRefreshSec = intSetting(s, "smartRefreshSec", 30, 10, 300);
             m_peekKey = winshun::trim(s["peekHotkey"].toString());

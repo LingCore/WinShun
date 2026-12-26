@@ -76,6 +76,8 @@ int accentPresetIndex(const std::string& hex)
 BoxHost* s_hookHost = nullptr;
 DWORD s_lastDesktopClickTick = 0;
 POINT s_lastDesktopClickPt {};
+POINT s_lastDesktopDownPt {};
+bool s_haveDesktopDown = false;
 
 bool isDesktopBlankHwnd(HWND hwnd)
 {
@@ -594,26 +596,41 @@ void BoxHost::trimIdleResources()
 
 LRESULT CALLBACK BoxHost::desktopMouseProc(int nCode, WPARAM wp, LPARAM lp)
 {
-    if (nCode == HC_ACTION && wp == WM_LBUTTONUP && s_hookHost && s_hookHost->m_hostHwnd) {
+    if (nCode == HC_ACTION && s_hookHost && s_hookHost->m_hostHwnd) {
         const auto* ms = reinterpret_cast<const MSLLHOOKSTRUCT*>(lp);
         if (ms && (ms->flags & LLMHF_INJECTED) == 0) {
-            HWND under = ::WindowFromPoint(ms->pt);
-            if (isDesktopBlankHwnd(under)) {
-                const DWORD now = ms->time;
-                const DWORD dblMs = ::GetDoubleClickTime();
-                const int dx = std::abs(ms->pt.x - s_lastDesktopClickPt.x);
-                const int dy = std::abs(ms->pt.y - s_lastDesktopClickPt.y);
-                if (s_lastDesktopClickTick != 0 && (now - s_lastDesktopClickTick) <= dblMs
-                    && dx <= ::GetSystemMetrics(SM_CXDOUBLECLK)
-                    && dy <= ::GetSystemMetrics(SM_CYDOUBLECLK)) {
+            if (wp == WM_LBUTTONDOWN) {
+                s_lastDesktopDownPt = ms->pt;
+                s_haveDesktopDown = true;
+            } else if (wp == WM_LBUTTONUP) {
+                const bool wasDrag = s_haveDesktopDown
+                    && (std::abs(ms->pt.x - s_lastDesktopDownPt.x) > 12
+                        || std::abs(ms->pt.y - s_lastDesktopDownPt.y) > 12);
+                s_haveDesktopDown = false;
+                if (wasDrag) {
                     s_lastDesktopClickTick = 0;
-                    ::PostMessageW(s_hookHost->m_hostHwnd, kMsgDesktopDblClick, 0, 0);
                 } else {
-                    s_lastDesktopClickTick = now;
-                    s_lastDesktopClickPt = ms->pt;
+                    HWND under = ::WindowFromPoint(ms->pt);
+                    if (isDesktopBlankHwnd(under)) {
+                        const DWORD now = ms->time;
+                        const DWORD dblMs = std::max<DWORD>(350, ::GetDoubleClickTime());
+                        // Physical-pixel tolerance forgiving enough for 150%/200% DPI hand jitter.
+                        const int tolX = std::max(10, ::GetSystemMetrics(SM_CXDOUBLECLK) * 2);
+                        const int tolY = std::max(10, ::GetSystemMetrics(SM_CYDOUBLECLK) * 2);
+                        const int dx = std::abs(ms->pt.x - s_lastDesktopClickPt.x);
+                        const int dy = std::abs(ms->pt.y - s_lastDesktopClickPt.y);
+                        if (s_lastDesktopClickTick != 0 && (now - s_lastDesktopClickTick) <= dblMs
+                            && dx <= tolX && dy <= tolY) {
+                            s_lastDesktopClickTick = 0;
+                            ::PostMessageW(s_hookHost->m_hostHwnd, kMsgDesktopDblClick, 0, 0);
+                        } else {
+                            s_lastDesktopClickTick = now;
+                            s_lastDesktopClickPt = ms->pt;
+                        }
+                    } else {
+                        s_lastDesktopClickTick = 0;
+                    }
                 }
-            } else {
-                s_lastDesktopClickTick = 0;
             }
         }
     }
@@ -627,9 +644,12 @@ void BoxHost::updateDesktopHook()
         const std::lock_guard lock(m_mutex);
         want = m_settings.doubleClickHide;
     }
+    if (winshun::env("WINSHUN_DESKBOX_NO_DESKTOP_TOGGLE") == "1")
+        want = false;
     if (want && !m_mouseHook) {
         s_hookHost = this;
         s_lastDesktopClickTick = 0;
+        s_haveDesktopDown = false;
         m_mouseHook = ::SetWindowsHookExW(WH_MOUSE_LL, desktopMouseProc, ::GetModuleHandleW(nullptr), 0);
         if (!m_mouseHook && m_cb.onLog)
             m_cb.onLog("warning", "SetWindowsHookExW(WH_MOUSE_LL) failed for doubleClickHide");
@@ -669,7 +689,10 @@ void BoxHost::handleDesktopBlankDoubleClick()
                 continue;
             ::ShowWindow(bw->hwnd, SW_SHOWNA);
             attachToDesktopLayer(bw->hwnd);
-            startFadeIn(*bw);
+            if (bw->state.box.edgeDock)
+                setEdgeCapsuleState(*bw, true);
+            else
+                startFadeIn(*bw);
         }
     }
     saveAndNotifyLayout();
