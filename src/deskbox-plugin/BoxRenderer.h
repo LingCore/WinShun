@@ -94,6 +94,8 @@ struct RenderState {
     int hoverTab = -1;
     int scrollY = 0; // physical pixels
     int maxScrollY = 0; // output populated by render()
+    int scrollRowStepPx = 0; // output populated by render() (rowH+gap or tileH+gap)
+    bool lastRenderedListView = false; // output populated by render()
     float scrollbarTrackTop = 0.f; // output populated by render()
     float scrollbarTrackH = 0.f;
     float scrollbarThumbH = 0.f;
@@ -102,6 +104,14 @@ struct RenderState {
     std::int64_t nowSec = 0;
     std::function<std::shared_ptr<const IconBitmap>(const FileEntry&, int pixelSize)> iconProvider;
 };
+
+// Computes the next mouse-wheel scroll target matching Win顺's ListWheelScroll:
+//   - Honors Windows SPI_GETWHEELSCROLLLINES (default 3)
+//   - Snaps discrete mouse-wheel notches to exact row boundaries (never slices icons in half)
+//   - Discards untravelled momentum immediately on direction reversal
+//   - Preserves smooth fractional steps for precision touchpads (|wheelDelta| < 120)
+double computeWheelScrollTarget(double currentPos, double prevTarget, int prevDir, bool animating,
+    int wheelDelta, int rowStepPx, bool listView, int systemWheelLines, int maxScrollY) noexcept;
 
 class BoxRenderer {
 public:

@@ -555,6 +555,8 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
 
     // Body area when expanded.
     state.maxScrollY = 0;
+    state.scrollRowStepPx = 0;
+    state.lastRenderedListView = isListView;
     if (!state.box.collapsed && H > headerH + 6.f * scale) {
         drawLine(m_target, m_brush, borderW, headerH, W - borderW, headerH, borderW, toD2D(look.divider));
 
@@ -638,6 +640,7 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
             // Compact list view: icon + display name + right-aligned date/size.
             const float rowH = static_cast<float>(pxOf(30.f, scale));
             const float rowGap = static_cast<float>(pxOf(2.f, scale));
+            state.scrollRowStepPx = static_cast<int>(std::lround(rowH + rowGap));
             const float totalH = static_cast<float>(state.visibleItems.size()) * (rowH + rowGap);
             const float viewH = contentClip.bottom - contentClip.top;
             state.maxScrollY = std::max(0, static_cast<int>(std::ceil(totalH - viewH)));
@@ -706,6 +709,7 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
             const float gapY = static_cast<float>(pxOf(6.f, scale));
             const float tileW = std::floor((availW - gapX * static_cast<float>(cols - 1)) / static_cast<float>(cols));
             const float tileH = static_cast<float>(pxOf(76.f, scale));
+            state.scrollRowStepPx = static_cast<int>(std::lround(tileH + gapY));
             const int rows = static_cast<int>((state.visibleItems.size() + static_cast<std::size_t>(cols) - 1) / static_cast<std::size_t>(cols));
             const float totalH = static_cast<float>(rows) * (tileH + gapY);
             const float viewH = contentClip.bottom - contentClip.top;
@@ -869,6 +873,45 @@ HitZone BoxRenderer::hitTest(const std::vector<HitZone>& hits, int px, int py)
     if (auto z = findFirst([](HitKind k) { return k == HitKind::HeaderDrag; }))
         return *z;
     return HitZone {};
+}
+
+double computeWheelScrollTarget(double currentPos, double prevTarget, int prevDir, bool animating,
+    int wheelDelta, int rowStepPx, bool listView, int systemWheelLines, int maxScrollY) noexcept
+{
+    if (maxScrollY <= 0 || wheelDelta == 0)
+        return std::clamp(currentPos, 0.0, static_cast<double>(std::max(0, maxScrollY)));
+
+    const int nextDir = wheelDelta > 0 ? -1 : 1; // positive wheel delta scrolls up (smaller scrollY)
+    const bool continuing = animating && prevDir == nextDir;
+    const double base = continuing ? prevTarget : currentPos;
+
+    const int lines = (systemWheelLines <= 0 || systemWheelLines > 20) ? 3 : systemWheelLines;
+    const double unitRow = static_cast<double>(std::max(16, rowStepPx));
+    const double notchPx = listView
+        ? (unitRow * static_cast<double>(lines))
+        : (unitRow * std::max(1.0, std::round(static_cast<double>(lines) / 3.0)));
+    const double notches = -static_cast<double>(wheelDelta) / 120.0;
+    double raw = base + notches * notchPx;
+
+    // Discrete mouse-wheel notches snap cleanly onto row boundaries so icons and text rows
+    // never stop sliced in half; precision touchpads (|delta| < 120) stay free-flowing.
+    if (std::abs(wheelDelta) >= 120 && rowStepPx > 0) {
+        const double maxD = static_cast<double>(maxScrollY);
+        if (raw <= 0.0) {
+            raw = 0.0;
+        } else if (raw >= maxD) {
+            raw = maxD;
+        } else {
+            double snapped = std::round(raw / unitRow) * unitRow;
+            // Ensure a full wheel notch always advances at least one row when not at a boundary.
+            if (nextDir > 0 && snapped <= base + 0.5)
+                snapped = std::min(maxD, (std::floor(base / unitRow) + 1.0) * unitRow);
+            else if (nextDir < 0 && snapped >= base - 0.5)
+                snapped = std::max(0.0, (std::ceil(base / unitRow) - 1.0) * unitRow);
+            raw = snapped;
+        }
+    }
+    return std::clamp(raw, 0.0, static_cast<double>(maxScrollY));
 }
 
 bool BoxRenderer::saveSurfacePng(const Surface& surface, const std::filesystem::path& pngPath)

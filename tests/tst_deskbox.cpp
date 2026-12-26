@@ -85,7 +85,9 @@ QJsonObject rpcCall(QProcess& proc, int id, const QString& method, const QJsonOb
         if (!doc.isObject())
             continue;
         const QJsonObject obj = doc.object();
-        if (obj.contains(u"id"_s) && obj.value(u"id"_s).toInt(-1) == id)
+        // JSON-RPC 2.0 responses never carry "method"; skip incoming plugin->host tool requests
+        // whose auto-incrementing id can legitimately equal our caller's request id.
+        if (!obj.contains(u"method"_s) && obj.contains(u"id"_s) && obj.value(u"id"_s).toInt(-1) == id)
             return obj;
         // If plugin called winshun/tool (e.g. register_hotkeys / recent_files), answer it cleanly.
         if (obj.value(u"method"_s).toString() == u"winshun/tool"_s && obj.contains(u"id"_s)) {
@@ -528,6 +530,17 @@ private slots:
         // must NOT immediately dismiss the menu; dragging out after pressing inside DOES dismiss.
         QVERIFY(!shouldDismissOnMouseUpOutside(false));
         QVERIFY(shouldDismissOnMouseUpOutside(true));
+
+        // Wheel scroll target: Grid snaps cleanly to full rows (123px @ 150% DPI), List advances
+        // by SPI_GETWHEELSCROLLLINES (3 rows), and direction reversal discards leftover momentum.
+        QCOMPARE(computeWheelScrollTarget(0.0, 0.0, 0, false, -120, 123, false, 3, 500), 123.0);
+        QCOMPARE(computeWheelScrollTarget(30.0, 123.0, 1, true, -120, 123, false, 3, 500), 246.0);
+        // Immediate reversal while animating downward from 30 -> 246 starts from 30, not 246!
+        QCOMPARE(computeWheelScrollTarget(30.0, 246.0, 1, true, +120, 123, false, 3, 500), 0.0);
+        // List view: 1 notch = 3 rows (3 * 48 = 144).
+        QCOMPARE(computeWheelScrollTarget(0.0, 0.0, 0, false, -120, 48, true, 3, 600), 144.0);
+        // Precision touchpad small delta moves proportionally without truncation to 0.
+        QVERIFY(computeWheelScrollTarget(0.0, 0.0, 0, false, -20, 48, true, 3, 600) > 20.0);
 
         // Bundled Win顺 UI font (Alibaba PuHuiTi 3.0) loads into DirectWrite & normalizes Qt's family name.
         Microsoft::WRL::ComPtr<IDWriteFactory> dw;
