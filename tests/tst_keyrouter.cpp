@@ -97,7 +97,9 @@ int receiver(bool shellCompanion = false, bool inDesktop = false)
     }
     ::ImmAssociateContextEx(window, nullptr, 0); // the fixture records raw letters, independent of the user's IME mode
     ::ShowWindow(window, SW_SHOWNORMAL);
-    ::SetForegroundWindow(window);
+    // Launched by a background test runner, the receiver may be refused
+    // the foreground even though ShowWindow succeeded (#878).
+    foreground::give(window);
     std::printf("window:%llu\n", static_cast<unsigned long long>(reinterpret_cast<UINT_PTR>(window)));
     if (shellCompanion) {
         const HWND companion = ::CreateWindowExW(WS_EX_TOOLWINDOW, type.lpszClassName, L"WinShun shell companion test",
@@ -508,6 +510,8 @@ private slots:
         // must drop WH_KEYBOARD_LL so downstream hooks (AutoHotkey) still see keys.
         QTRY_VERIFY_WITH_TIMEOUT(!typing.isHooked(), 2000);
         const auto sendF24 = [&](bool up) {
+            if (::GetForegroundWindow() != own)
+                return false;
             INPUT input {};
             input.type = INPUT_KEYBOARD;
             input.ki.wVk = VK_F24;
