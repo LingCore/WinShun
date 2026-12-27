@@ -151,7 +151,7 @@
 | `>ipconfig /all`、`>regedit` | 运行命令，和 `Win+R`、命令提示符一样；只打 `>` 列出运行过的 |
 | `size:>10mb`、`dm:7d` | 大于 10 MB、7 天内改过 |
 
-更多写法（正则、类型筛选等）见 [搜索语法](docs/使用说明.md#搜索语法)。
+点搜索框底栏的圆形 i 按钮，选择“搜索语法”，可以点选例子直接填入搜索框。更多写法见 [搜索语法](docs/使用说明.md#搜索语法)。
 
 ### 下载安装
 
@@ -442,7 +442,7 @@ All keys: [docs/features.en.md](docs/features.en.md#keys).
 | `>ipconfig /all`, `>regedit` | Runs a command, as `Win+R` or a command prompt would; `>` alone lists those run before |
 | `size:>10mb`, `dm:7d` | Over 10 MB, changed in the last 7 days |
 
-Regex, kinds and more: [Query syntax](docs/features.en.md#file-search).
+Click the round i button at the bottom of the search box, choose *Search syntax* and click an example to insert it. See [Query syntax](docs/features.en.md#file-search) for more.
 
 ### Download and install
 

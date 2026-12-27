@@ -103,7 +103,8 @@ Item {
     // as the row: the list makes it formulaNeeded high, a picture's at most
     // (ClipboardPage). Its note before it, as before words.
     readonly property real textRoom: width - textColumn.x - restRightMargin
-    readonly property real noteRoom: formula && title.length > 0 ? Math.min(formulaNote.implicitWidth, textRoom / 2) : 0
+    readonly property real noteRoom: formula && title.length > 0 && formulaLoader.item
+                                      ? Math.min(formulaLoader.item.noteWidth, textRoom / 2) : 0
     readonly property real noteGap: noteRoom > 0 ? Math.round(titleSize / 2) : 0
     readonly property real lookLetters: 11 * 96 / 72 // 公式识别's letters, in the document's pixels
     // The size its letters show at: as the words', the room's, the detail line's at least.
@@ -385,7 +386,7 @@ Item {
             Text {
                 id: pictureCount
                 anchors.centerIn: parent
-                text: row.fileCount
+                text: row.fileCount > 1 ? row.fileCount : ""
                 color: "white"
                 font.pixelSize: 11
                 font.weight: Font.DemiBold
@@ -406,7 +407,7 @@ Item {
 
             CenteredNumber {
                 id: orderText
-                text: row.order
+                text: row.order > 0 ? row.order : ""
                 color: Theme.accentText
                 font.pixelSize: 12
                 font.weight: Theme.fontStrong
@@ -447,77 +448,85 @@ Item {
         anchors.rightMargin: row.showActions ? (row.actions !== null ? row.actions.actionsWidth : 0) + 14 + 8 : row.restRightMargin
         spacing: 4
 
-        Item { // a formula, drawn; its note (the title then) before it
-            id: formulaLine
-            objectName: "clipboardRowFormula"
-            // Under the buttons: cut short, with an ellipsis as words have.
-            readonly property bool cut: formulaPicture.width > width - formulaClip.x + 0.5
-            visible: row.formula && formulaPicture.status !== Image.Error // else its note, its form in the detail
+        // Most histories have no drawn formulas. Keep this slot in the
+        // column, and make its image and text only for a row that needs it.
+        Loader {
+            id: formulaLoader
             width: parent.width
-            height: row.upToPixel(Math.max(formulaPicture.height, formulaNote.visible ? formulaNote.implicitHeight : 0))
+            active: row.formula
+            visible: item !== null && !item.failed // fall back to the note on error
+            sourceComponent: Item {
+                id: formulaLine
+                objectName: "clipboardRowFormula"
+                // Under the buttons: cut short, with an ellipsis as words have.
+                readonly property bool cut: formulaPicture.width > width - formulaClip.x + 0.5
+                readonly property bool failed: formulaPicture.status === Image.Error
+                readonly property real noteWidth: formulaNote.implicitWidth
+                implicitHeight: row.upToPixel(Math.max(formulaPicture.height, formulaNote.visible ? formulaNote.implicitHeight : 0))
 
-            Text {
-                id: formulaNote
-                objectName: "clipboardFormulaNote"
-                visible: row.noteRoom > 0
-                y: row.onPixel((parent.height - height) / 2)
-                width: row.noteRoom
-                height: row.upToPixel(implicitHeight)
-                text: row.formula ? row.title : ""
-                textFormat: row.title.indexOf("<") < 0 && row.title.indexOf("&") < 0 ? Text.PlainText : Text.StyledText // escaped in C++
-                elide: Text.ElideRight
-                maximumLineCount: 1
-                color: Theme.text
-                font.pixelSize: row.titleSize
-            }
-
-            Item {
-                id: formulaClip
-                x: row.noteRoom > 0 ? row.onPixel(row.noteRoom + row.noteGap) : 0
-                width: formulaLine.cut ? Math.max(0, formulaLine.width - x - formulaEllipsis.implicitWidth) : formulaPicture.width
-                height: parent.height
-                clip: formulaLine.cut
-
-                Image {
-                    id: formulaPicture
-                    objectName: "clipboardFormula"
-                    // Scaled once, when loaded, to the size it shows at, drawn
-                    // pixel for pixel on whole pixels: sharp (as a thumbnail).
+                Text {
+                    id: formulaNote
+                    objectName: "clipboardFormulaNote"
+                    visible: row.noteRoom > 0
                     y: row.onPixel((parent.height - height) / 2)
-                    width: implicitWidth > 0 ? implicitWidth : row.formulaShownWidth
-                    height: implicitHeight > 0 ? implicitHeight : row.formulaShownHeight
-                    // Not while pooled (the roles undefined), nor while its file is written.
-                    source: row.formula && row.formulaShownWidth > 0 && row.image.indexOf(":") > 0
-                            ? row.image + "?ink=" + row.formulaInk : ""
-                    // By its width alone: its height follows exactly (both
-                    // rounded down, the narrower fit would win).
-                    sourceSize.width: row.formulaShownWidth
-                    asynchronous: true
-                    smooth: false
+                    width: row.noteRoom
+                    height: row.upToPixel(implicitHeight)
+                    text: row.formula ? row.title : ""
+                    textFormat: row.title.indexOf("<") < 0 && row.title.indexOf("&") < 0 ? Text.PlainText : Text.StyledText // escaped in C++
+                    elide: Text.ElideRight
+                    maximumLineCount: 1
+                    color: Theme.text
+                    font.pixelSize: row.titleSize
                 }
-            }
 
-            Text {
-                id: formulaEllipsis
-                objectName: "clipboardFormulaEllipsis"
-                visible: formulaLine.cut
-                x: formulaClip.x + formulaClip.width
-                y: row.onPixel((parent.height - height) / 2)
-                height: row.upToPixel(implicitHeight)
-                text: "…"
-                color: Theme.text
-                font.pixelSize: row.titleSize
+                Item {
+                    id: formulaClip
+                    x: row.noteRoom > 0 ? row.onPixel(row.noteRoom + row.noteGap) : 0
+                    width: formulaLine.cut ? Math.max(0, formulaLine.width - x - formulaEllipsis.implicitWidth) : formulaPicture.width
+                    height: parent.height
+                    clip: formulaLine.cut
+
+                    Image {
+                        id: formulaPicture
+                        objectName: "clipboardFormula"
+                        // Scaled once, when loaded, to the size it shows at, drawn
+                        // pixel for pixel on whole pixels: sharp (as a thumbnail).
+                        y: row.onPixel((parent.height - height) / 2)
+                        width: implicitWidth > 0 ? implicitWidth : row.formulaShownWidth
+                        height: implicitHeight > 0 ? implicitHeight : row.formulaShownHeight
+                        // Not while pooled (the roles undefined), nor while its file is written.
+                        source: row.formula && row.formulaShownWidth > 0 && row.image.indexOf(":") > 0
+                                ? row.image + "?ink=" + row.formulaInk : ""
+                        // By its width alone: its height follows exactly (both
+                        // rounded down, the narrower fit would win).
+                        sourceSize.width: row.formulaShownWidth
+                        asynchronous: true
+                        smooth: false
+                    }
+                }
+
+                Text {
+                    id: formulaEllipsis
+                    objectName: "clipboardFormulaEllipsis"
+                    visible: formulaLine.cut
+                    x: formulaClip.x + formulaClip.width
+                    y: row.onPixel((parent.height - height) / 2)
+                    height: row.upToPixel(implicitHeight)
+                    text: "…"
+                    color: Theme.text
+                    font.pixelSize: row.titleSize
+                }
             }
         }
 
         Text {
             id: titleText
             objectName: "clipboardRowTitle"
-            visible: (!(row.simple && row.picture) || row.searching) && !formulaLine.visible
+            visible: (!(row.simple && row.picture) || row.searching) && !formulaLoader.visible
             width: parent.width - (besideAddress.visible ? besideAddress.width + 12 : 0)
             height: row.upToPixel(implicitHeight)
-            text: row.title
-            textFormat: row.title.indexOf("<") < 0 && row.title.indexOf("&") < 0 ? Text.PlainText : Text.StyledText // highlighted; escaped in C++
+            text: row.simple && row.picture && !row.searching ? "" : row.title
+            textFormat: text.indexOf("<") < 0 && text.indexOf("&") < 0 ? Text.PlainText : Text.StyledText // highlighted; escaped in C++
             elide: Text.ElideRight
             wrapMode: row.wrapped ? Text.Wrap : Text.NoWrap
             maximumLineCount: row.wrapped && row.address.length === 0 ? 2 : 1
@@ -531,7 +540,7 @@ Item {
             objectName: "clipboardRowDetail"
             visible: !row.metrics.dense && (!row.simple || row.address.length > 0)
             width: parent.width
-            text: row.simple ? row.address : row.detail
+            text: row.metrics.dense ? "" : row.simple ? row.address : row.detail
             textFormat: Text.PlainText
             elide: Text.ElideRight
             maximumLineCount: 1
@@ -548,7 +557,7 @@ Item {
         y: row.onPixel((row.height - height) / 2)
         width: Math.min(row.upToPixel(implicitWidth), Math.max(textColumn.width - titleText.implicitWidth - 12, textColumn.width * 0.45))
         height: row.upToPixel(implicitHeight)
-        text: row.address
+        text: row.metrics.dense ? row.address : ""
         textFormat: Text.PlainText
         elide: Text.ElideRight
         maximumLineCount: 1
@@ -581,7 +590,7 @@ Item {
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                text: row.hotkey.length > 0 ? row.hotkey : row.groupName.length > 0 ? row.groupName : qsTr("截图")
+                text: !row.badgeWanted ? "" : row.hotkey.length > 0 ? row.hotkey : row.groupName.length > 0 ? row.groupName : qsTr("截图")
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
                 width: Math.min(implicitWidth, row.hotkey.length > 0 ? 160 : 96)

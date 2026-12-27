@@ -67,6 +67,10 @@ public:
     // it does not; else {score, title, description} with the words found
     // marked (StyledText), and the values and inner titles a word is in.
     Q_INVOKABLE QVariant match(int revision, const QVariantMap& fields) const;
+    // SettingRow holds the native fields while the search is active. Only
+    // changes to the option itself have to cross the JS / C++ boundary again.
+    Q_INVOKABLE QVariant prepare(const QVariantMap& fields) const;
+    Q_INVOKABLE QVariant matchPrepared(int revision, const QVariant& prepared) const;
 
     // A row is on show with `score`, or no longer (-1).
     Q_INVOKABLE void report(QObject* row, QObject* section, int page, int score);

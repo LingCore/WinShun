@@ -28,7 +28,7 @@ Column {
     readonly property var pageInfo: column && column.pages !== undefined ? column.pages[page] ?? null : null
     // What its rows are found by besides their own words: the page's title and
     // the other words people look for it by, the section's title.
-    function contextWords(): var {
+    readonly property var contextWords: {
         const words = pageInfo ? [pageInfo.title] : []
         if (pageInfo && column.pageKeywords !== undefined)
             words.push(...(column.pageKeywords[page] ?? "").split(";").filter(word => word.length > 0))
@@ -43,7 +43,7 @@ Column {
     readonly property int found: searching && search.total >= 0 ? search.sectionCount(section) : 0
     // While searching: the first section of its page on show, which carries the page's name.
     readonly property bool leads: {
-        if (!searching || !parent)
+        if (!searching || found === 0 || !parent)
             return false
         const siblings = parent.children
         for (let i = 0; i < siblings.length; ++i) {
@@ -138,6 +138,7 @@ Column {
         height: Theme.snap(card.implicitHeight, section.dpr) // whole device pixels: the bottom edge as crisp as the top
 
         Hook { // the style's card (Theme.cardPart): fill and 1 px edge
+            lazy: true
             anchors.fill: parent
             part: Theme.cardPart
             dpr: section.dpr

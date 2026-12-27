@@ -20,6 +20,7 @@
 #include "App.h"
 #include "Clipboard.h"
 #include "ClipboardDisplay.h"
+#include "DisplayRows.h"
 #include "DiagnosticLog.h"
 #include "AppCatalog.h"
 #include "UserAppsSettings.h"
@@ -1517,17 +1518,22 @@ int runSettings(const QStringList& args)
         unlimited.maxItems = 0;
         unlimited.maxDays = 0;
         store.setLimits(unlimited, now);
+        // Build the long history in one batch. Adding 60,000 entries to
+        // the front one at a time made setup dominate the actual probe.
+        std::vector<ClipImportItem> history(entries);
         for (int i = 0; i < entries; ++i) {
-            ClipCapture clip;
+            auto& clip = history[static_cast<std::size_t>(i)];
             clip.text = u"display rows entry %1"_s.arg(i);
             clip.source = u"Display probe"_s;
-            store.add(clip, now - (entries - i) * 1000LL);
+            clip.created = clip.used = now - (entries - i) * 1000LL;
         }
+        check(store.importClips(std::move(history), u"Display probe"_s).added == entries, u"fixture imported"_s);
         store.flush();
         ClipboardWatcher watcher({}, {});
         Clipboard clipboard(&store, &watcher);
         clipboard.setQuery(QString());
         check(clipboard.items()->count() == entries, u"%1 entries listed"_s.arg(clipboard.items()->count()));
+        check(DisplayRows().roleNames() == clipboard.items()->roleNames(), u"both processes expose the same row roles"_s);
         Placement placement(clipProfile.filePath(u"placement.ini"_s), u"Clipboard"_s);
         ClipboardDisplay display(&clipboard, window, &placement, true);
         display.start();
@@ -1562,6 +1568,9 @@ int runSettings(const QStringList& args)
         display.event(u"probeShowRow"_s, {entries - 1});
         check(told(u"clipboard-display-rows-wanted: "_s, 3000), u"rows it does not hold are asked for"_s);
         check(told(u"holds-last=1"_s, 3000), u"the rows at the end came"_s);
+        display.event(u"probeShowRow"_s, {entries - 1});
+        check(told(u"clipboard-display-delegate: %1 ready"_s.arg(entries - 1), 3000),
+            u"the last row has a live delegate with the right id and accessible text"_s);
         // A new copy: the list starts over, one longer.
         ClipCapture more;
         more.text = u"display rows entry, new"_s;
@@ -1575,6 +1584,10 @@ int runSettings(const QStringList& args)
         const int found = clipboard.items()->count();
         check(found > 0 && found < entries && told(u"clipboard-display-rows: count=%1 "_s.arg(found), 3000),
             u"a search lists the %1 found"_s.arg(found));
+        clipboard.trigger(0, Clipboard::EditText);
+        check(told(u"clipboard-display-edit: first row"_s, 3000), u"the text edit request reached the display"_s);
+        check(!output.contains(u"Cannot create delegate") && !output.contains(u"no signal of the target matches"),
+            u"the display created the rows and connected the panel signals"_s);
         say(output);
         DWORD cloaked = 0;
         check(!display.handle() || (::DwmGetWindowAttribute(display.handle(), DWMWA_CLOAKED, &cloaked, sizeof cloaked) == S_OK && cloaked != 0),

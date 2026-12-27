@@ -101,7 +101,8 @@ public:
     // whenever the store changes. Rows that stay keep their delegates (rows
     // that come and go are inserted and removed, not the whole list reset),
     // unless `reset` is asked for (switching category, search or order) or the
-    // diff is too large/fragmented.
+    // diff is too large/fragmented. Small search edits can reuse the visible
+    // slots even when the entries themselves change.
     // Picked entries stay picked while they are in the history, listed or
     // not: pick one, search for the next, pick that too.
     void setRows(const std::vector<int>& rows, const QString& query, bool reset = false);
@@ -116,6 +117,7 @@ public:
     // Rows pasted before get a mark: wanted while a paste leaves the entry in
     // its place (ClipStore::keepsPlaceOnPaste); else the last pasted is on top.
     void setMarksPasted(bool on);
+    void invalidateFileProbes(); // before refreshing the rows on open
     void refreshTimes(); // "3 分钟前" moved on
     void retranslate() { refreshTimes(); }
     void pictureSaved(qint64 id); // its file is there now (ClipStore::imagePending)

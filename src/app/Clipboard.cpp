@@ -1450,7 +1450,9 @@ void Clipboard::handleShown()
         emit categoryChanged();
     }
     m_categoryKey = tabKey(categoryList()[static_cast<std::size_t>(m_category)]);
-    m_model.refreshTimes();
+    // refresh() updates the clock and notifies the view even for the same
+    // entries. Do not first redraw the list from the previous opening.
+    m_model.invalidateFileProbes();
     refresh(true);
     // Its hotkey held (beginSteps, before this): on the first entry from
     // now on, not the first row, which a copy just coming in would take.

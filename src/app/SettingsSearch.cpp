@@ -89,11 +89,22 @@ void SettingsSearch::setCurrent(QObject* row)
     emit currentChanged();
 }
 
-QVariant SettingsSearch::match(int /*revision*/, const QVariantMap& fields) const
+QVariant SettingsSearch::prepare(const QVariantMap& fields) const
 {
-    if (m_now.parsed.isEmpty())
+    return QVariant::fromValue(fieldsOf(fields));
+}
+
+QVariant SettingsSearch::match(int revision, const QVariantMap& fields) const
+{
+    return matchPrepared(revision, prepare(fields));
+}
+
+QVariant SettingsSearch::matchPrepared(int /*revision*/, const QVariant& prepared) const
+{
+    const auto* fields = get_if<settingsmatch::Fields>(&prepared);
+    if (!fields || m_now.parsed.isEmpty())
         return {};
-    const settingsmatch::Fields f = fieldsOf(fields);
+    const auto& f = *fields;
     const settingsmatch::Match found = settingsmatch::match(m_now.parsed, f);
     if (found.score < 0)
         return {};

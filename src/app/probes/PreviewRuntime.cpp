@@ -2992,7 +2992,16 @@ bool probeSettingsSearch(App& app, const QStringList& args, const QDir& out)
 
     // Every page looked at, one after another: the last few stay.
     for (int page = 0; page < (measure ? js(u"pageSlots.length"_s).toInt() : 6); ++page) {
-        js(u"showPage(%1)"_s.arg(page));
+        if (page == 1 && !measure)
+            js(u"navigate(resultsPage); navigate(scopePage)"_s); // faster than the next frame
+        js(u"navigate(%1)"_s.arg(page));
+        qint64 took = 0;
+        const qint64 block = longestBlock(5000, [&] { return window->property("currentPage").toInt() == page; }, &took);
+        say(u"settings navigation: page %1 in %2 ms, longest timer gap %3 ms"_s.arg(page).arg(took).arg(block));
+        check(window->property("currentPage").toInt() == page, u"category did not open"_s);
+        if (page == 1 && !measure)
+            check(js(u"pageItem(resultsPage) === null && pageItem(scopePage) === null && keysSlot.loadMs < 0"_s).toBool(),
+                u"rapid navigation made skipped pages or forced the last one synchronously"_s);
         guiThreadIdle(350); // before the one left goes
         look();
         guiThreadIdle(350);
@@ -3030,13 +3039,26 @@ bool probeSettingsSearch(App& app, const QStringList& args, const QDir& out)
         mostSoFar(u"six words typed"_s);
 
     // What is said of the pages not made, against the pages themselves.
-    QJsonArray words;
+    QJsonArray words, edits;
     for (const QString& query : {u"s"_s, u"剪贴板"_s, u"剪贴板 图片"_s, u"快捷键"_s, u"Ctrl"_s, u"主题"_s, u"索引"_s, u"去设置"_s, u"win"_s,
              u"开"_s, u"zxqj"_s, u"搜索语法"_s, u"内存"_s}) {
         js(u"searchBox.clear(); recentPages = [0]; pointedPage = -1; dropPages()"_s);
         until(madeNow + u" <= 2"_s, 1000);
         js(u"searchBox.setText('%1')"_s.arg(query));
-        const int waited = until(u"appliedQuery === '%1'"_s.arg(query), 10'000);
+        int waited = 0;
+        if (words.isEmpty() && !measure) {
+            // The first letter used to force whole pages to finish synchronously.
+            // Time the event loop, but check the load path, independent of CPU speed.
+            qint64 took = 0;
+            const auto applied = [&] { return window->property("appliedQuery").toString() == query; };
+            const qint64 block = longestBlock(10'000, applied, &took);
+            waited = applied() ? static_cast<int>(took) : -1;
+            say(u"settings search: cold lookup in %1 ms, longest timer gap %2 ms"_s.arg(took).arg(block));
+            check(js(u"searchReady && Array.from({length: pageSlots.length}, (_, i) => i === 0 || pageSlots[i].loadMs < 0).every(Boolean)"_s).toBool(),
+                u"typing built whole pages synchronously"_s);
+        } else {
+            waited = until(u"appliedQuery === '%1'"_s.arg(query), 10'000);
+        }
         if (!check(waited >= 0, u"never looked up: "_s + query))
             continue;
         const QString said = js(answer).toString();
@@ -3055,6 +3077,20 @@ bool probeSettingsSearch(App& app, const QStringList& args, const QDir& out)
         check(said == found, u"'%1': said %2, the pages say %3"_s.arg(query, said, found));
         const QString hidden = js(u"results().filter(r => !r.row.visible).map(r => r.row.title).join(' | ')"_s).toString();
         check(hidden.isEmpty(), u"'%1': counted, not on show: %2"_s.arg(query, hidden));
+        if (query == u"剪贴板") {
+            // Narrow a populated list and undo the edit. Measure the work
+            // done on the input thread, without waiting for a repaint.
+            for (int i = 0; i < 12; ++i) {
+                const QString text = i % 2 ? query : u"剪贴板 图片"_s;
+                QElapsedTimer timer;
+                timer.start();
+                js(u"searchBox.setText('%1')"_s.arg(text));
+                edits.append(timer.nsecsElapsed() / 1e6);
+                check(window->property("appliedQuery").toString() == text, u"loaded results did not update immediately"_s);
+                guiThreadIdle(20);
+            }
+            check(js(answer).toString() == found, u"undoing the edit did not restore the same results"_s);
+        }
     }
 
     // ↓ from the last result there to one whose page is not; then Enter, before and after the results are there.
@@ -3088,7 +3124,7 @@ bool probeSettingsSearch(App& app, const QStringList& args, const QDir& out)
     QFile json(out.filePath(u"settings-search.json"_s));
     return json.open(QIODevice::WriteOnly)
         && json.write(QJsonDocument(QJsonObject {{u"stages"_s, stages}, {u"typed"_s, typed}, {u"words"_s, words},
-                                        {u"passed"_s, passed}}).toJson()) > 0
+                                        {u"edit_ms"_s, edits}, {u"passed"_s, passed}}).toJson()) > 0
         && passed;
 }
 

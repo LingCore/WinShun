@@ -44,9 +44,7 @@ Item {
     readonly property SettingsSearch search: section ? section.search : null
     readonly property bool searching: search !== null && search.active
     // The labels on the controls: the choices of a ScopeTabs, the words on
-    // buttons. Kept only while searching ([] otherwise: not worked out for
-    // every row as it is made).
-    readonly property var options: searching ? controlLabels() : []
+    // buttons. Read when learning this page or preparing a live row.
     function controlLabels(): var {
         const labels = []
         for (let i = 0; i < trailingRow.children.length; ++i) {
@@ -58,8 +56,6 @@ Item {
         }
         return labels
     }
-    // Its page's title and other words for the page, its section's title (kept only while searching).
-    readonly property var context: searching ? section.contextWords() : []
     // What it can be found by.
     function fields(): var {
         return {
@@ -67,8 +63,8 @@ Item {
             description: row.description,
             tip: row.tip,
             keywords: row.keywords,
-            options: searching ? row.options : controlLabels(),
-            context: searching ? row.context : section.contextWords(),
+            options: controlLabels(),
+            context: section.contextWords,
             values: row.values,
             inner: row.inner
         }
@@ -85,8 +81,10 @@ Item {
             words.unlocks.push(unlocks[i])
         return words
     }
-    // How the words typed fit (SettingsSearch.match); undefined when they don't.
-    readonly property var hit: searching ? search.match(search.revision, fields()) : undefined
+    // Keep the field dependencies separate from the query. Typing another
+    // letter reuses the converted fields, editing a control rebuilds them.
+    readonly property var prepared: searching ? search.prepare(fields()) : undefined
+    readonly property var hit: prepared && search ? search.matchPrepared(search.revision, prepared) : undefined
     readonly property bool found: !!hit
     // The titles of the rows this one keeps away that the words fit.
     readonly property var unlocked: {
@@ -192,10 +190,11 @@ Item {
         return marks
     }
     function ensureTipBadge(): void {
-        if (tip.length > 0 && !tipBadge)
+        if (visible && tip.length > 0 && !tipBadge)
             tipBadge = madePart("SettingRowTip.qml", titleRow, { row: row, title: titleText })
     }
     onTipChanged: if (_completed) ensureTipBadge()
+    onVisibleChanged: if (_completed && visible) ensureTipBadge()
     Component.onCompleted: {
         _completed = true
         ensureTipBadge()
@@ -229,6 +228,7 @@ Item {
     visible: shown && (!searching || score >= 0)
 
     Hook { // separates rows inside a card (Theme.separator); the first row has none above it
+        lazy: true
         x: row.sub ? row.leftInset : row.edge
         width: parent.width - x - row.edge
         height: row.edge

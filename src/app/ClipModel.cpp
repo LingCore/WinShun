@@ -11,6 +11,7 @@
 
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QGuiApplication>
 #include <QLocale>
 #include <QMimeDatabase>
 #include <QSet>
@@ -384,7 +385,7 @@ qint64 ClipModel::idAt(int row) const
 
 QHash<int, QByteArray> ClipModel::roleNames() const
 {
-    return {
+    static const QHash<int, QByteArray> roles {
         {IdRole, "clipId"},
         {KindRole, "kind"},
         {TitleRole, "title"},
@@ -407,6 +408,7 @@ QHash<int, QByteArray> ClipModel::roleNames() const
         {SpokenRole, "spoken"},
         {AddressRole, "address"},
     };
+    return roles;
 }
 
 QVariant ClipModel::data(const QModelIndex& index, int role) const
@@ -794,7 +796,8 @@ void ClipModel::setMarksPasted(bool on)
 void ClipModel::setRows(const std::vector<int>& rows, const QString& query, bool reset)
 {
     const int before = count();
-    if (query != m_query) {
+    const bool queryChanged = query != m_query;
+    if (queryChanged) {
         m_query = query;
         m_matcher = ClipMatcher(query);
     }
@@ -818,6 +821,26 @@ void ClipModel::setRows(const std::vector<int>& rows, const QString& query, bool
         m_storeRows = rows;
         if (count() > 0) // times, titles (the query), groups
             emit dataChanged(index(0), index(count() - 1));
+    } else if (reset && queryChanged && !ids.empty() && !m_ids.empty() && ids.size() != m_ids.size()
+        && std::max(ids.size(), m_ids.size()) - std::min(ids.size(), m_ids.size()) <= kMaxIncrementalDelta
+        && QGuiApplication::mouseButtons() == Qt::NoButton && persistentIndexList().isEmpty()) {
+        // Typing returns to the top. Rebind the common slots and change only
+        // the tail, never insert before the current item (#846). Keep a real
+        // reset for an active mouse gesture or a persistent index, and for
+        // equal-length replacements (ClipboardDisplay needs a structural
+        // signal to discard its cached ranges when identities change).
+        const int after = static_cast<int>(ids.size());
+        if (before < after)
+            beginInsertRows({}, before, after - 1);
+        else
+            beginRemoveRows({}, after, before - 1);
+        m_ids = std::move(ids);
+        m_storeRows = rows;
+        if (before < after)
+            endInsertRows();
+        else
+            endRemoveRows();
+        emit dataChanged(index(0), index(std::min(before, after) - 1));
     } else if (reset || m_ids.empty() || ids.empty()) {
         // Explicit list replacement (category/search/order switch) or empty
         // transition: reset in O(1) without allocating large sets or shifting
@@ -1014,13 +1037,18 @@ bool ClipModel::moveOne(const std::vector<qint64>& ids, const std::vector<int>& 
     return true;
 }
 
-void ClipModel::refreshTimes()
+void ClipModel::invalidateFileProbes()
 {
-    updateNow(QDateTime::currentMSecsSinceEpoch());
     for (auto it = m_fileProbes.begin(); it != m_fileProbes.end(); ++it) {
         if (it->ready)
             it->stale = true;
     }
+}
+
+void ClipModel::refreshTimes()
+{
+    updateNow(QDateTime::currentMSecsSinceEpoch());
+    invalidateFileProbes();
     m_rowCache.clear();
     if (count() > 0)
         emit dataChanged(index(0), index(count() - 1), {TitleRole, SpokenRole, DetailRole, AddressRole, MissingRole, IconRole, ImageRole, GroupRole, PinnedRole});
@@ -1086,10 +1114,27 @@ void ClipModel::selectRange(int from, int to, bool add)
     to = std::clamp(to, 0, count() - 1);
     if (!add)
         m_selected.clear();
+    // Every id occurs once in the list. Only the previous picks can
+    // overlap the range, never the rows just appended. Avoid allocating a
+    // hash for ordinary small selections or a Shift selection from scratch.
+    const qsizetype previous = m_selected.size();
+    const int length = std::abs(to - from) + 1;
+    QSet<qint64> picked;
+    if (previous > 16 && length > 1)
+        picked = QSet<qint64>(m_selected.cbegin(), m_selected.cend());
+    if (previous == 0)
+        m_selected.reserve(length);
     const int step = from <= to ? 1 : -1;
+    const auto alreadyPicked = [&](qint64 id) {
+        if (!picked.isEmpty())
+            return picked.contains(id);
+        const auto end = m_selected.cbegin() + previous;
+        return std::find(m_selected.cbegin(), end, id) != end;
+    };
     for (int row = from;; row += step) {
-        if (const Clip* c = at(row); c && !m_selected.contains(c->id))
-            m_selected.append(c->id);
+        const qint64 id = idAt(row);
+        if (previous == 0 || !alreadyPicked(id))
+            m_selected.append(id);
         if (row == to)
             break;
     }
@@ -1133,9 +1178,20 @@ int ClipModel::selectListed(bool grouped)
 
 int ClipModel::keptLeft() const
 {
-    if (m_selected.isEmpty() || !std::ranges::equal(listedIds(false), m_selected))
+    if (m_selected.isEmpty() || m_selected.size() > count())
         return 0;
-    return static_cast<int>(listedIds(true).size()) - static_cast<int>(m_selected.size());
+    qsizetype picked = 0;
+    int kept = 0;
+    for (const qint64 id : m_ids) {
+        const Clip* clip = m_store->clip(id);
+        if (!clip)
+            continue;
+        if (clip->group != 0)
+            ++kept;
+        else if (picked >= m_selected.size() || m_selected[picked++] != id)
+            return 0;
+    }
+    return picked == m_selected.size() ? kept : 0;
 }
 
 std::vector<const Clip*> ClipModel::selection() const

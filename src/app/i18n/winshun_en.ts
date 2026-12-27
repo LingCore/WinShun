@@ -12495,8 +12495,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Search syntax · %1</translation>
     </message>
     <message>
-        <source>搜索框、搜索面板和快捷筛选里都能这样写，几种条件可以写在一起，比如 %1。搜索框底栏的 ⓘ 里也有这张表，点一下例子就加到搜索框里。</source>
-        <translation>Write these in the search box, the search panel and quick filters, several together, as %1. The ⓘ in the search box&apos;s footer has this table too: a click on an example adds it to the search box.</translation>
+        <source>搜索框、搜索面板和快捷筛选里都能这样写，几种条件可以写在一起，比如 %1。点搜索框底栏的圆形 i 按钮，选择“搜索语法”，点一下例子就能填入搜索框。</source>
+        <translation>You can combine these conditions in the search box, search panel and quick filters, for example %1. Click the round i button at the bottom of the search box, choose “Search syntax” and click an example to insert it.</translation>
     </message>
     <message>
         <source>报告 ext:docx dm:7d</source>

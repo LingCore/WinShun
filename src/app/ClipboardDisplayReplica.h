@@ -58,6 +58,7 @@ signals:
     void pinyinHintRequested();
     void groupNameRequested(int row, qint64 group);
     void noteRequested(qint64 id, const QString& note, int color);
+    void textEditRequested(qint64 id, const QString& text);
     void pinnedChanged();
     void previewOpenChanged();
     void previewWidthChanged();

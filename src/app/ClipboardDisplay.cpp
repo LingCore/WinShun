@@ -115,6 +115,9 @@ ClipboardDisplay::ClipboardDisplay(Clipboard* clipboard, QQuickWindow* window, P
     connect(clipboard, &Clipboard::noteRequested, this, [this](qint64 id, const QString& note, int color) {
         event(u"noteRequested"_s, {id, note, color});
     });
+    connect(clipboard, &Clipboard::textEditRequested, this, [this](qint64 id, const QString& text) {
+        event(u"textEditRequested"_s, {id, text});
+    });
     connect(clipboard, &Clipboard::stepped, this, [this](int row) { event(u"stepped"_s, {row}); });
     connect(clipboard, &Clipboard::browseStepRequested, this, [this] { event(u"browseStepRequested"_s); });
     connect(clipboard, &Clipboard::listChanged, this, [this] { event(u"listChanged"_s); });
@@ -406,8 +409,9 @@ void ClipboardDisplay::synchronize()
     for (const clipdisplay::Span& span : {spans.head, spans.around}) {
         for (int i = span.from; i < span.to; ++i) {
             QJsonObject row;
+            const auto index = model->index(i);
             for (auto role = roles.cbegin(); role != roles.cend(); ++role)
-                row.insert(QString::fromLatin1(role.value()), jsonValue(model->data(model->index(i), role.key())));
+                row.insert(QLatin1StringView(role.value()), jsonValue(model->data(index, role.key())));
             rows.rows.emplace_back(i, std::move(row));
         }
     }

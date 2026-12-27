@@ -65,7 +65,7 @@ Rectangle {
     property real contentWidth: 0 // what `row` is: the tabs on one line, or the room less the margin when wrapped
     // Lines of the full tab height; one line as high as the tabs are shown (a host may hold them lower).
     readonly property real contentHeight: lines.length > 1 ? lines.length * tabHeight + (lines.length - 1) * lineGap : shownTabHeight
-    property string placed // what placeSegments last laid out, to skip a repeat
+    property bool readyForLayout: false
     readonly property int margin: 3 // around the tabs, inside the track
     readonly property int tabGap: 2
     readonly property int lineGap: 4
@@ -85,8 +85,13 @@ Rectangle {
     // when they fit the room itself, so that the current tab's bolder words cannot send them back and forth.
     readonly property int slack: 12
     property bool wrapped: false
-    onRoomChanged: placeSegments()
-    Component.onCompleted: placeSegments()
+    // Resizing a window normally changes only the empty room around a
+    // single track. Until it needs wrapping the segments haven't moved.
+    onRoomChanged: if (wrapped || (room > 0 && naturalWidth > room - 2 * margin + slack)) placeSegments()
+    Component.onCompleted: {
+        readyForLayout = true
+        placeSegments()
+    }
 
     readonly property int currentTab: {
         for (let i = 0; i < labels.length; ++i) {
@@ -121,6 +126,8 @@ Rectangle {
     property bool placing: false
     property bool placeAgain: false
     function placeSegments() {
+        if (!readyForLayout) // the Repeater is still building the initial labels
+            return
         placeAgain = true
         if (placing)
             return
@@ -152,6 +159,22 @@ Rectangle {
             wrapped = false
         const limit = wrapped ? fit : Infinity
         const pitch = tabHeight + lineGap
+        const rowWidth = wrapped ? fit : natural
+        // Compare numeric inputs with the existing layout, without serializing
+        // every position and segment to JSON on each animated width change.
+        if (natural === naturalWidth && rowWidth === contentWidth && place.length === count) {
+            let same = true
+            for (let i = 0; i < count; ++i) {
+                const spot = place[i]
+                const old = lines[spot.line].segments[spot.local]
+                if (old.width !== widths[i] || old.label !== words[i] || spot.y !== spot.line * pitch) {
+                    same = false
+                    break
+                }
+            }
+            if (same)
+                return
+        }
         const spots = []
         const made = []
         let x = 0
@@ -171,11 +194,6 @@ Rectangle {
         }
         if (made.length === 0)
             made.push({ width: 0, segments: [] })
-        const rowWidth = wrapped ? fit : natural
-        const signature = JSON.stringify([spots, made, rowWidth, natural])
-        if (signature === placed)
-            return
-        placed = signature
         place = spots
         lines = made
         naturalWidth = natural
@@ -260,6 +278,7 @@ Rectangle {
         Repeater {
             id: tabRepeater
             model: tabs.labels
+            onCountChanged: tabs.placeSegments()
 
             delegate: Rectangle {
                 id: tab

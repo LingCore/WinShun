@@ -141,7 +141,7 @@ Window {
             sections.push({ title: qsTr("搜索语法 · %1").arg(group.title), tab: keysSyntaxTab,
                             rows: group.rows.map(row => ({ keys: row.example, text: row.text })) })
         sections[sections.length - syntax.length].note =
-            qsTr("搜索框、搜索面板和快捷筛选里都能这样写，几种条件可以写在一起，比如 %1。搜索框底栏的 ⓘ 里也有这张表，点一下例子就加到搜索框里。")
+            qsTr("搜索框、搜索面板和快捷筛选里都能这样写，几种条件可以写在一起，比如 %1。点搜索框底栏的圆形 i 按钮，选择“搜索语法”，点一下例子就能填入搜索框。")
                 .arg(qsTr("报告 ext:docx dm:7d", "search syntax example"))
         return sections
     }
@@ -194,7 +194,7 @@ Window {
     }
     property int currentPage: 0
     // A category chosen in the list whose page is not made yet: the list
-    // shows the choice at once, the page follows a frame later (navigate). -1: none.
+    // shows the choice at once, the page follows when ready (navigate). -1: none.
     property int navPending: -1
     readonly property int navPage: navPending >= 0 ? navPending : currentPage
     property int navHovered: -1 // the category under the pointer (hoverNav)
@@ -288,6 +288,7 @@ Window {
         editor.hurryIncubation(window, false)
         navPrefetch.stop()
         navPending = -1
+        navLoading = null
         navHovered = -1
         pointedPage = -1
         edgeGate.cancel()
@@ -500,8 +501,7 @@ Window {
     // ---- The pages and the search (SettingsSearch) --------------------------
     // The search knows every page's options without the pages: once the box
     // takes the keyboard each is made in the background, read, and put away
-    // unless it is to stay (fillStep; a page per turn when something typed
-    // waits for it, fillNow). Then what is typed is looked up at once, and
+    // unless it is to stay (fillStep). Then what is typed is looked up at once, and
     // only the pages with the results in view are made before they are shown
     // (lookUp); those further down as the results are scrolled (moreResults).
     readonly property bool searchReady: settingsSearch.known === pageSlots.length
@@ -520,7 +520,9 @@ Window {
         const shortcuts = []
         if (index === keysPage && !keysSlot.whole) {
             const page = [pages[index].title].concat(pageKeywords[index].split(";"))
-            for (const section of shortcutSections) {
+            // learn() already visits the groups made so far. A new letter
+            // may arrive between any two groups (fillShortcuts).
+            for (const section of shortcutSections.slice(shortcutModel.count)) {
                 for (const row of section.rows)
                     shortcuts.push({ title: row.text, keywords: [row.keys], values: [row.keys],
                                      options: [qsTr("去设置")], context: page.concat(section.title) })
@@ -549,6 +551,11 @@ Window {
         if (fillFast && visible) {
             fillInBackground()
             Qt.callLater(window.fillStep)
+        } else if (visible && !searchReady) {
+            // Left an empty box: don't build the rest of the window for a
+            // search that never happened. Keep the words already learned.
+            fillTimer.stop()
+            dropWait.restart()
         }
     }
     // The pages not read yet, one after another in the background (fillTimer;
@@ -563,17 +570,15 @@ Window {
         repeat: true
         onTriggered: window.fillStep()
     }
-    // One page at a time, made in the background 8 ms at a time whenever the
-    // event loop is idle (PageSlot.prefetch: the engine's incubation, hurried:
-    // SettingsEditor.hurryIncubation), frames and input in between, not 40 to
-    // 150 ms at once; the next as soon as one is made (pageMade). None started
-    // while the page is being scrolled.
+    // Keep the same refresh-rate-sized slices after the first keystroke:
+    // forcing completion then used to block input for an entire page. Only
+    // lookUpNow (a programmatic jump) needs the answer before returning.
     function fillStep(): void {
         if (!visible || searchReady) {
             fillTimer.stop()
             return
         }
-        if (fillWaited) // fillNow's
+        if (!fillTimer.running || navPending >= 0)
             return
         const next = nextToRead()
         if (pageItem(next) !== null) {
@@ -585,23 +590,10 @@ Window {
             if (pageSlots[i].incubator !== null)
                 return
         }
-        if (!flick.moving && !flick.flicking && !wheelScroll.running) {
+        if (searchBox.query.length > 0 || (!flick.moving && !flick.flicking && !wheelScroll.running)) {
             pageSlots[next].prefetch()
             editor.hurryIncubation(window, true) // stops by itself once the page is made
         }
-    }
-    // Something typed waits for searchReady: the rest made and read now, a page
-    // per turn of the event loop, keys and frames in between; sooner than the
-    // background's few ms per frame.
-    readonly property bool fillWaited: !searchReady && searchBox.query.length > 0
-    onFillWaitedChanged: if (fillWaited && visible) Qt.callLater(window.fillNow)
-    function fillNow(): void {
-        if (!fillWaited || !visible)
-            return
-        const next = nextToRead()
-        loadPage(next)
-        readAndLeave(next)
-        Qt.callLater(window.fillNow)
     }
     onSearchReadyChanged: {
         if (!searchReady)
@@ -617,21 +609,31 @@ Window {
     function pageMade(): void {
         if (!visible)
             return
-        if (fillTimer.running && !fillWaited)
+        if (fillTimer.running)
             fillStep()
         lookUp()
         moreResults()
     }
     // The next page of the search's: in the background, or at once.
     function makeForSearch(index: int): void {
-        if (index === keysPage)
-            shortcutsWanted = true
         if (pageItem(index) === null) {
             pageSlots[index].prefetch()
             editor.hurryIncubation(window, true)
-        } else {
-            makeShortcuts(shortcutSections.length) // all that was missing
+        } else if (index === keysPage) {
+            Qt.callLater(window.fillShortcuts)
+        }
+    }
+    // These Repeaters are synchronous even on an incubated page. Give input
+    // a turn between groups, and report the page only when it is whole.
+    function fillShortcuts(): void {
+        if (!visible || !keysSlot.item || keysSlot.whole || searchBox.query.length === 0)
+            return
+        makeShortcuts(shortcutModel.count + 1)
+        if (keysSlot.whole) {
+            shortcutsWanted = true
             Qt.callLater(window.pageMade)
+        } else {
+            Qt.callLater(window.fillShortcuts)
         }
     }
     function makeNow(index: int): bool {
@@ -1069,10 +1071,8 @@ Window {
             edgeGate.noteSwitched(0)
     }
 
-    // A category chosen in the list (a press, ↑ ↓, Enter). Its page at once
-    // if it is made. If not (20–120 ms to make one never shown, measured
-    // 2026-11-19), the list shows the choice in the next frame and the page
-    // is made right after, instead of nothing moving until it is there.
+    // A press or arrow key selects immediately. Coalesce rapid choices and
+    // finish making the page between input events, as for hover prefetch.
     function navigate(index: int): void {
         navPrefetch.stop()
         if (index === gleaningPage || searching || pageItem(index) !== null) {
@@ -1080,19 +1080,39 @@ Window {
             return
         }
         navPending = index
-        navFrames.frames = 0
+        Qt.callLater(window.prepareNavigation)
     }
-    FrameAnimation { // navPending's page made on the second tick: a frame with the choice has been synced in between
-        id: navFrames
-        property int frames: 0
-        running: window.navPending >= 0
-        onTriggered: {
-            if (++frames < 2)
+    function prepareNavigation(): void {
+        if (navLoading && navLoading.incubator)
+            return // finish just this one, then go to the latest choice
+        navLoading = null
+        if (!visible || navPending < 0)
+            return
+        const slot = pageSlots[navPending]
+        if (!slot.item) {
+            slot.prefetch()
+            if (slot.incubator) {
+                navLoading = slot
+                editor.hurryIncubation(window, true)
                 return
-            const index = window.navPending
-            window.navPending = -1
-            if (!window.searching) // typed into the box meanwhile: the search's
-                window.showPage(index)
+            }
+            if (!slot.item) {
+                navPending = -1 // PageSlot reported the creation error
+                return
+            }
+        }
+        showPage(navPending)
+    }
+    property PageSlot navLoading: null
+    Connections {
+        target: window.navLoading
+        function onIncubatorChanged() {
+            if (window.navLoading && !window.navLoading.incubator) {
+                if (!window.navLoading.item && window.navPending === window.navLoading.index)
+                    window.navPending = -1
+                dropWait.restart() // another choice may have superseded this one
+                Qt.callLater(window.prepareNavigation)
+            }
         }
     }
     // The pointer resting on a category whose page is not made: the page made
@@ -1234,12 +1254,20 @@ Window {
         return list
     }
 
-    // The row that fits best is the one Enter goes to.
+    // Enter needs only the highest score. Walk siblings for document order
+    // only on ties within the winning page. Arrow keys still use results().
     function pickBest() {
         let best = null
-        for (const result of results()) {
-            if (!best || result.score > best.score)
+        let bestPage = -1
+        for (const result of settingsSearch.results()) {
+            if (best && result.score < best.score)
+                continue
+            const page = result.row.section?.page ?? 0
+            if (!best || result.score > best.score || page < bestPage
+                    || (page === bestPage && result.row.orderKey() < best.row.orderKey())) {
                 best = result
+                bestPage = page
+            }
         }
         settingsSearch.current = best ? best.row : null
     }
@@ -2128,6 +2156,8 @@ Window {
             onQueryChanged: {
                 if (query.length === 0)
                     window.activatePending = false
+                else
+                    window.navPending = -1
                 window.lookUp()
             }
         }
@@ -3713,19 +3743,26 @@ Window {
                                 color: Theme.faint
                                 font.pixelSize: Theme.fontCaption
                             }
-                            FlatButton {
-                                dpr: window.dpr
+                            Loader {
+                                id: jump
                                 anchors.verticalCenter: parent.verticalCenter
-                                visible: (shortcutRow.modelData?.setting ?? null) !== null
-                                text: qsTr("去设置")
-                                onClicked: {
-                                    const target = shortcutRow.modelData.setting
-                                    if (target.capture)
-                                        window.showCaptureCard()
-                                    else if (target.part)
-                                        window.showPart(target.page, target.part)
-                                    else
-                                        window.showSetting(target.page, target.tab)
+                                active: (shortcutRow.modelData?.setting ?? null) !== null
+                                visible: active
+                                // Keep controlLabels() in sync with readPage() even
+                                // for the fixed shortcuts that never need a button.
+                                readonly property var labels: [qsTr("去设置")]
+                                sourceComponent: FlatButton {
+                                    dpr: window.dpr
+                                    text: jump.labels[0]
+                                    onClicked: {
+                                        const target = shortcutRow.modelData.setting
+                                        if (target.capture)
+                                            window.showCaptureCard()
+                                        else if (target.part)
+                                            window.showPart(target.page, target.part)
+                                        else
+                                            window.showSetting(target.page, target.tab)
+                                    }
                                 }
                             }
                         }

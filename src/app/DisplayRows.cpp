@@ -13,7 +13,7 @@ DisplayRows::DisplayRows(QObject* parent)
 {
     const QList<QByteArray> names {"clipId", "kind", "title", "detail", "icon", "image", "swatch", "order",
         "groupName", "pinned", "missing", "movable", "afterPinned", "screenshot", "pasted", "fileCount", "hotkey",
-        "formulaWidth", "formulaHeight"};
+        "formulaWidth", "formulaHeight", "spoken", "address"};
     for (int i = 0; i < names.size(); ++i)
         m_roles.insert(Qt::UserRole + i + 1, names[i]);
 }
@@ -25,7 +25,10 @@ QVariant DisplayRows::data(const QModelIndex& index, int role) const
     const int row = index.row();
     if (row < 0 || row >= count())
         return {};
-    const QString name = QString::fromLatin1(m_roles.value(role));
+    const auto key = m_roles.constFind(role);
+    if (key == m_roles.cend())
+        return {};
+    const QLatin1StringView name(key.value());
     const auto it = m_rows.constFind(row);
     if (it == m_rows.cend()) {
         want(row);

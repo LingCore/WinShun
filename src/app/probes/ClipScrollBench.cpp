@@ -840,6 +840,48 @@ int runClipScrollBench(const QDir& output, const QStringList& args)
     result.insert(u"phases"_s, phaseResults);
     result.insert(u"private_ws_mb"_s, privateBytes() / 1048576.0);
     report(u"bench: private working set %1 MB"_s.arg(privateBytes() / 1048576.0, 0, 'f', 1));
+    // After scrolling, so the repeated searches don't prime the thumbnail
+    // cache. Include the ListView's layout, but no wait for a frame.
+    QJsonArray edits;
+    const int before = clipboard.items()->count();
+    for (int i = 0; i < 12; ++i) {
+        QElapsedTimer timer;
+        timer.start();
+        clipboard.setQuery(i % 2 ? QString() : u"中文"_s);
+        if (!QMetaObject::invokeMethod(list, "forceLayout"))
+            return 4;
+        edits.append(timer.nsecsElapsed() / 1e6);
+        pumpFor(40);
+        const int count = clipboard.items()->count();
+        if (list->property("count").toInt() != count || (i % 2 && count != before)) {
+            report(u"bench: list count did not follow the query"_s);
+            return 4;
+        }
+        auto* row = list->property("currentItem").value<QQuickItem*>();
+        if (count > 0 && (!row || list->property("currentIndex").toInt() != 0
+                || row->property("clipId").toLongLong() != clipboard.items()->idAt(0)
+                || row->property("title") != clipboard.items()->data(clipboard.items()->index(0), ClipModel::TitleRole))) {
+            report(u"bench: stale selection, id or title after filtering"_s);
+            return 4;
+        }
+    }
+    result.insert(u"filter_ms"_s, edits);
+    if (auto* row = list->property("currentItem").value<QQuickItem*>())
+        result.insert(u"row_objects"_s, row->findChildren<QObject*>().size());
+    QJsonArray reopen;
+    int refreshes = 0;
+    const auto changed = QObject::connect(clipboard.items(), &ClipModel::dataChanged, [&] { ++refreshes; });
+    for (int i = 0; i < 10; ++i) {
+        QElapsedTimer timer;
+        refreshes = 0;
+        timer.start();
+        clipboard.handleShown();
+        reopen.append(timer.nsecsElapsed() / 1e6);
+        result.insert(u"show_refreshes"_s, refreshes);
+        pumpFor(40);
+    }
+    QObject::disconnect(changed);
+    result.insert(u"handle_shown_ms"_s, reopen);
     window->hide();
     QFile out(output.filePath(u"clipscroll.json"_s));
     if (out.open(QIODevice::WriteOnly))

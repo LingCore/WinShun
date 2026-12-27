@@ -291,6 +291,37 @@ private slots:
         QCOMPARE(f.model.keptLeft(), 0);
     }
 
+    void filteringRebindsSlotsWithoutChangingPicks()
+    {
+        Fixture f;
+        auto& model = f.model;
+        const auto search = [&](const QString& query) {
+            model.setRows(f.store.find({ClipFilter::Category::All, 0, query}), query, true);
+        };
+        model.toggle(1); // 香蕉, away while looking for 苹果
+        QSignalSpy resets(&model, &QAbstractItemModel::modelReset);
+        QSignalSpy removed(&model, &QAbstractItemModel::rowsRemoved);
+        QSignalSpy inserted(&model, &QAbstractItemModel::rowsInserted);
+        search(u"苹果"_s);
+        QCOMPARE(model.count(), 2);
+        QCOMPARE(removed.size(), 1);
+        QCOMPARE(removed.front()[1].toInt(), 2); // only the tail
+        QCOMPARE(model.data(model.index(1), ClipModel::SpokenRole).toString(), u"苹果派"_s);
+        QVERIFY(!model.isSelected(1));
+        model.toggle(1);
+        search({});
+        QCOMPARE(resets.size(), 0);
+        QCOMPARE(inserted.size(), 1);
+        QCOMPARE(inserted.front()[1].toInt(), 2);
+        QCOMPARE(f.picked(), (QStringList {u"香蕉"_s, u"苹果派"_s}));
+        QCOMPARE(model.data(model.index(2), ClipModel::OrderRole).toInt(), 2);
+        // A persistent index must never silently start referring to a different clip.
+        const QPersistentModelIndex banana(model.index(1));
+        search(u"苹果"_s);
+        QVERIFY(!banana.isValid());
+        QCOMPARE(resets.size(), 1);
+    }
+
     // Orthogonal content-type filtering composes with both 全部 and any group.
     void orthogonalTypeFilterComposesWithGroups()
     {
@@ -600,6 +631,21 @@ private slots:
         QCOMPARE(model.keptLeft(), 0);
         QCOMPARE(model.selection().size(), std::size_t(38));
         QVERIFY2(timer.elapsed() < 200, qPrintable(u"picking took %1 ms"_s.arg(timer.elapsed())));
+
+        // Shift up from the end, then extend an overlapping range down.
+        // The original paste order must survive, even for the overlap.
+        timer.restart();
+        model.selectRange(n, 2, false);
+        model.selectRange(0, n, true);
+        const qint64 rangeUs = timer.nsecsElapsed() / 1000;
+        qInfo("30001-row reverse and overlapping selections: %lld us", rangeUs);
+        QCOMPARE(model.selectedCount(), n + 1);
+        const auto order = [&](int row) { return model.data(model.index(row), ClipModel::OrderRole).toInt(); };
+        QCOMPARE(order(n), 1);
+        QCOMPARE(order(2), n - 1);
+        QCOMPARE(order(0), n);
+        QCOMPARE(order(1), n + 1);
+        QCOMPARE(model.keptLeft(), 0);
 
         // All of them picked, out of their group, listed again.
         timer.restart();

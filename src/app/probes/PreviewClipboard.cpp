@@ -662,6 +662,8 @@ bool checkClipboardInteractions(QQmlEngine* engine, const QDir& output, Clipboar
             check(shortTitle && shortTitle->isVisible() && shortTitle->property("lineCount").toInt() == 1,
                 "simple: short words stay one line");
             check(pictureTitle && !pictureTitle->isVisible(), "simple: a picture must show without its name");
+            check(!rowPart(0, u"clipboardRowFormula"_s) && !rowPart(2, u"clipboardRowFormula"_s),
+                "ordinary text and picture rows should not create a formula renderer");
             check(saveGrab(window, output.filePath(u"clipboard-simple.png"_s)), "the simple look did not render");
             clipboard.setRowOptions(u"select"_s, u"small"_s, SystemTheme::uiSize());
             settle(window);
@@ -771,6 +773,14 @@ bool checkClipboardInteractions(QQmlEngine* engine, const QDir& output, Clipboar
             settle(window, 3);
             check(page->property("previewOpen").toBool() && saveGrab(window, output.filePath(u"clipboard-formula-preview.png"_s)),
                 "the formula's preview did not render");
+            // Simulate a background completion first on the neighbouring
+            // entry, then on the entry the preview actually shows.
+            const auto revision = [&] { return page->property("previewRevision").toInt(); };
+            const int before = revision();
+            clipboard.items()->pictureRead(clipboard.items()->idAt(1));
+            check(revision() == before, "an unrelated row rebuilt the open preview");
+            clipboard.items()->pictureRead(clipboard.items()->idAt(0));
+            check(revision() == before + 1, "the open preview missed a change to its own row");
             QMetaObject::invokeMethod(page, "togglePreview", Q_ARG(QVariant, QVariant(0)));
             std::vector<qint64> gone {id, longId};
             store.remove(gone);
@@ -916,6 +926,11 @@ bool checkClipboardInteractions(QQmlEngine* engine, const QDir& output, Clipboar
         say(u"clipboard search logo: shared SVG loaded; spacing, focus and both header positions checked"_s);
     } else {
         check(false, "clipboard search logo and field must be present");
+    }
+    if (mode == ClipboardCheck::Rows) {
+        check(!watcher.running(), "row probe must not capture the native clipboard");
+        window->hide();
+        return ok;
     }
     if (mode == ClipboardCheck::Sizing) {
         const bool passed = checkClipboardSizing(window, clipboard, placement, store, page, output);

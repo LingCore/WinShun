@@ -15,7 +15,10 @@ Item {
 
     required property int index
     required property string name
-    required property string nameHtml
+    // Read optional roles only for the cells using them. A required role
+    // would be computed on every row change even with its column hidden.
+    // Roles can be undefined as the list lets go of its model.
+    required property var model
     required property var nameMatches
     required property string folder
     required property var folderMatches
@@ -23,28 +26,18 @@ Item {
     required property bool isDir
     required property string icon
     required property string thumbnail // a picture's, video's, PDF's; "" for none (see ResultRow)
-    required property string snippetHtml
-    required property int line
     required property string location
     required property bool isApp
-    required property bool place
-    required property bool web
     required property bool plugin
     required property bool pluginFile // ... that stands for a file: dragged out as that file (GitHub #448)
     readonly property bool draggable: (!isApp || pluginFile) && !offline && !missing
-    required property string source
     required property bool selected
     required property string size // "1.2 MB"; empty for a folder, an app, or not known
     required property string modifiedDate // "2026-10-14 14:32"; empty when not known
-    required property string createdDate
-    required property string typeName
-    required property string folderName
     required property bool offline
     required property bool missing
     required property bool empty // a folder with nothing in it, a file of 0 bytes (GitHub #391)
     required property bool opened // opened from this list already, the same words searched for: tagged
-    required property bool favorite
-    required property bool recent
     readonly property string emptyTag: !empty ? "" : isDir ? qsTranslate("ResultRow", "空文件夹") : qsTranslate("ResultRow", "空文件")
     readonly property string openedTag: opened ? qsTranslate("ResultRow", "打开过") : ""
     readonly property string fullNameTag: !opened ? emptyTag : emptyTag.length > 0 ? qsTranslate("ResultRow", "打开过 · %1").arg(emptyTag) : openedTag
@@ -220,9 +213,8 @@ Item {
         width: Math.min(implicitWidth, row.nameRoom)
         y: row.narrowMode ? row.onPixel(row.height / 2 - height) : row.onPixel((row.height - height) / 2)
         opacity: row.offline || row.missing ? 0.6 : 1
-        readonly property string renderedText: row.results && !row.isApp // the end kept, matches or none (see ResultRow)
-              ? row.results.elidedHtml(row.name, row.nameMatches, row.nameRoom, font, row.results.highlightColor, row.results.highlightWeight)
-              : row.nameHtml
+        readonly property string renderedText: !row.results ? "" : row.isApp ? (row.model.nameHtml ?? "")
+              : row.results.elidedHtml(row.name, row.nameMatches, row.nameRoom, font, row.results.highlightColor, row.results.highlightWeight)
         text: renderedText
         textFormat: renderedText.indexOf("<") < 0 && renderedText.indexOf("&") < 0 ? Text.PlainText : Text.StyledText
         elide: Text.ElideRight
@@ -262,9 +254,12 @@ Item {
         x: row.nameX + 28
         width: Math.max(0, row.nameWidth - 28)
         y: row.onPixel(row.height / 2 + 2)
-        text: row.location.length > 0
-            ? (row.folderName.length > 0 ? row.location + " · " + row.folderName : row.location)
-            : row.folderName
+        text: {
+            if (!row.narrowMode)
+                return ""
+            const folder = row.model.folderName ?? ""
+            return row.location.length > 0 && folder.length > 0 ? row.location + " · " + folder : row.location || folder
+        }
         textFormat: Text.PlainText
         elide: Text.ElideRight
         maximumLineCount: 1
@@ -280,12 +275,12 @@ Item {
     Text {
         id: folderText
         objectName: "panelPathText"
-        readonly property bool marked: row.folderMatches.length > 0 && row.results !== null
+        readonly property bool marked: row.pathWidth > 0 && row.folderMatches.length > 0 && row.results !== null
         visible: row.pathWidth > 0
         x: row.pathX
         width: Math.max(0, row.pathWidth)
         y: row.onPixel((row.height - height) / 2)
-        text: marked ? row.results.highlightedHtml(row.folder, row.folderMatches, row.results.highlightColor, row.results.highlightWeight)
+        text: row.pathWidth <= 0 ? "" : marked ? row.results.highlightedHtml(row.folder, row.folderMatches, row.results.highlightColor, row.results.highlightWeight)
             : row.folder
         textFormat: marked ? Text.StyledText : Text.PlainText
         elide: Text.ElideRight
@@ -303,7 +298,7 @@ Item {
         // A long sheet's name must not push its line out.
         width: Math.min(implicitWidth, row.matchWidth * 0.5)
         y: row.onPixel((row.height - height) / 2)
-        text: row.location
+        text: row.matchWidth > 0 ? row.location : ""
         textFormat: Text.PlainText
         elide: Text.ElideRight
         color: Theme.faint
@@ -316,7 +311,7 @@ Item {
         x: row.matchX + (placeText.visible ? placeText.width + 8 : 0)
         width: Math.max(0, row.matchWidth - (placeText.visible ? placeText.width + 8 : 0))
         y: row.onPixel((row.height - height) / 2)
-        text: row.snippetHtml
+        text: row.matchWidth > 0 ? (row.model.snippetHtml ?? "") : ""
         textFormat: Text.StyledText
         elide: Text.ElideRight
         maximumLineCount: 1
@@ -327,9 +322,8 @@ Item {
     Repeater {
         model: row.columns
         delegate: Text {
-            required property var modelData
-            readonly property string columnId: modelData.id
-            visible: !row.narrowMode && columnId !== "name" && columnId !== "path" && columnId !== "match"
+            required property string modelData
+            readonly property string columnId: modelData
             x: row.columnX(columnId)
             width: Math.max(0, row.columnWidth(columnId))
             y: row.onPixel((row.height - height) / 2)
@@ -341,10 +335,10 @@ Item {
                         : row.isApp ? ""
                         : row.offline ? qsTr("离线") : row.missing ? qsTr("已不存在") : row.size
                 case "modified": return row.modifiedDate
-                case "created": return row.createdDate
-                case "type": return row.typeName
-                case "folder": return row.folderName
-                case "source": return row.source
+                case "created": return row.model.createdDate ?? ""
+                case "type": return row.model.typeName ?? ""
+                case "folder": return row.model.folderName ?? ""
+                case "source": return row.model.source ?? ""
                 default: return ""
                 }
             }

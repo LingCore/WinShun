@@ -225,6 +225,17 @@ Item {
         y: panel.bottomDetails ? footer.y - panel.paneHeight - 6 : footer.y
     }
     readonly property var columnSpecs: launcher.panelColumns.visibleColumns
+    // Name, path and match have dedicated cells. Share just the remaining
+    // column ids across rows, so a resize doesn't rebuild every Repeater.
+    readonly property string extraColumnKey: {
+        const ids = []
+        for (const column of columnSpecs) {
+            if (column.id !== "name" && column.id !== "path" && column.id !== "match")
+                ids.push(column.id)
+        }
+        return ids.join(",")
+    }
+    readonly property var extraColumns: extraColumnKey ? extraColumnKey.split(",") : []
     property string resizingColumn: ""
     property real resizingWidth: 0
     readonly property var columnLayout: {
@@ -1495,7 +1506,7 @@ Item {
             width: list.contentWidth
             height: panel.narrowList ? Math.max(Theme.panelRowHeight + 12, 46) : Theme.panelRowHeight
             narrowMode: panel.narrowList
-            columns: panel.columnSpecs
+            columns: panel.narrowList ? [] : panel.extraColumns
             columnLayout: panel.columnLayout
             nameTip: panel.nameTip
             dpr: panel.dpr

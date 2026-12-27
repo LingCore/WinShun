@@ -24,6 +24,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMouseEvent>
+#include <QPointer>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QRegularExpression>
@@ -280,8 +281,34 @@ bool checkForegroundMemory(QQmlEngine* engine, const QDir& output, bool requireL
         buttonSets += typeName(object) == u"ResultActions"_s;
     check(buttonSets == 3, u"result rows share three sets of buttons (%1)"_s.arg(buttonSets));
     check(window->grabWindow().save(output.filePath(u"compact.png"_s)), u"compact launcher renders"_s);
+    // Measure synchronous delegate work in each view, separately from the
+    // worker, icon loading and frame scheduling. Give the files real metadata.
+    const auto updates = [&] {
+        QJsonArray timings;
+        const auto original = launcher.results()->items();
+        auto files = original;
+        for (int n = 0; n < files.size(); ++n) {
+            files[n].modified = 1'790'000'000 + n * 3600;
+            files[n].size = 1024 + n * 4096;
+        }
+        auto reversed = files;
+        std::reverse(reversed.begin(), reversed.end());
+        QElapsedTimer timer;
+        for (int change = 0; change < 20; ++change) {
+            timer.start();
+            launcher.results()->assign(change % 2 ? files : reversed, {launcher.query()});
+            timings.append(timer.nsecsElapsed() / 1e6);
+            settle(15);
+        }
+        launcher.results()->assign(original, {launcher.query()});
+        settle(40);
+        return timings;
+    };
+    const QJsonArray compactUpdates = updates();
     QObject* kept = nullptr;
     QJsonObject panelBreakdown;
+    QJsonArray panelUpdates;
+    QObject* compactList = window->property("view").value<QObject*>();
     for (int i = 0; i < 4; ++i) {
         QElapsedTimer timer;
         timer.start();
@@ -311,11 +338,45 @@ bool checkForegroundMemory(QQmlEngine* engine, const QDir& output, bool requireL
             samples.append(memory(u"panel_first"_s, root.get()));
             panelBreakdown = breakdown(root.get());
             check(window->grabWindow().save(output.filePath(u"panel.png"_s)), u"full panel renders"_s);
+            check(compactList && compactList->property("count").toInt() == 0, u"the hidden compact list follows no results"_s);
+            panelUpdates = updates();
+            const auto original = launcher.results()->items();
+            // An optional column reads its model role when shown, keeps the
+            // same cells on resize and follows a replacement in the same row.
+            launcher.panelColumns()->toggle(u"type"_s);
+            settle(40);
+            const auto typeCell = [&]() -> QQuickItem* {
+                auto* view = window->property("view").value<QObject*>();
+                auto* row = view ? view->property("currentItem").value<QQuickItem*>() : nullptr;
+                if (row)
+                    for (auto* child : row->childItems())
+                        if (child->property("columnId").toString() == u"type")
+                            return child;
+                return nullptr;
+            };
+            const QPointer<QQuickItem> cell = typeCell();
+            const QString firstType = cell ? cell->property("text").toString() : QString();
+            launcher.panelColumns()->resize(u"type"_s, 150);
+            settle(40);
+            check(cell && cell == typeCell() && !firstType.isEmpty(), u"resizing keeps the type cells"_s);
+            if (!original.isEmpty()) {
+                auto changed = original;
+                changed.front().name = u"memory-report-1.pdf"_s;
+                changed.front().path = u"D:/memory-report-1.pdf"_s;
+                launcher.results()->assign(changed, {launcher.query()});
+                settle(40);
+                const auto expected = launcher.results()->data(launcher.results()->index(0), ResultModel::TypeNameRole).toString();
+                check(cell && firstType != expected && cell->property("text").toString() == expected, u"the type follows the result"_s);
+                launcher.results()->assign(original, {launcher.query()});
+            }
+            launcher.panelColumns()->reset();
         }
         launcher.setPanel(false);
         window->resize(760, 420);
         settle();
         check(!window->property("panel").toBool(), u"return to compact launcher"_s);
+        check(compactList && compactList->property("count").toInt() == launcher.results()->count()
+                && compactList->property("currentIndex").toInt() >= 0, u"compact results and selection restored"_s);
     }
     samples.append(memory(u"compact_after_panel"_s, root.get()));
     // A tooltip makes its bubble the first time it shows (after the mouse has
@@ -361,7 +422,7 @@ bool checkForegroundMemory(QQmlEngine* engine, const QDir& output, bool requireL
         add(u"report.docx"_s, u"D:/work/report.docx"_s, [](SearchResult&) {});
         add(u"work"_s, u"D:/work"_s, [](SearchResult& r) { r.isDir = true; });
         add(u"notes.txt"_s, u"D:/work/notes.txt"_s, [](SearchResult&) {});
-        g_madeUpPrograms.append(u"Start Menu/Demo.lnk"_s);
+        g_madeUpPrograms.append(QDir::toNativeSeparators(u"Start Menu/Demo.lnk"_s));
         add(u"Demo"_s, u"C:/ProgramData/Microsoft/Windows/Start Menu/Demo.lnk"_s, [](SearchResult& r) {
             r.app = AppKind::Desktop;
             r.elevatable = true;
@@ -495,7 +556,7 @@ bool checkForegroundMemory(QQmlEngine* engine, const QDir& output, bool requireL
     report.write(QJsonDocument(QJsonObject {{u"passed"_s, passed}, {u"checks"_s, checks},
         {u"samples"_s, samples}, {u"creation_ms"_s, creationMs},
         {u"preload_ms"_s, preloadMs}, {u"preload_longest_block_ms"_s, preloadBlockMs}, {u"queries"_s, queries}, {u"panel_openings"_s, switches},
-        {u"compact_breakdown"_s, compactBreakdown},
+        {u"compact_breakdown"_s, compactBreakdown}, {u"compact_updates_ms"_s, compactUpdates}, {u"panel_updates_ms"_s, panelUpdates},
         {u"results_breakdown"_s, resultsBreakdown}, {u"row_stepping"_s, stepping}, {u"tip_showing"_s, tipShows}, {u"lending"_s, lending},{u"panel_breakdown"_s, panelBreakdown}}).toJson());
     return passed;
 }

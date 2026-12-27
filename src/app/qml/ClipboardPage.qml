@@ -1104,7 +1104,15 @@ Item {
     property int previewRevision: 0
     Connections {
         target: page.clipboard.items
-        function onDataChanged() { page.previewRevision++ }
+        function onDataChanged(first, last) {
+            if (!page.previewOpen && !page.hoverShown && !page.pictureViewOpen)
+                return
+            // A background file probe can finish for any row. Only rebuild
+            // the preview if its entry was in the changed range.
+            const at = page.pictureViewOpen && !page.previewOpen ? list.currentIndex : page.previewIndex
+            if (at >= first.row && at <= last.row)
+                page.previewRevision++
+        }
         function onModelReset() { // an entry moved up (copied again): stay on a row
             page.clearHover()
             const held = page.clipboard.heldRow()
@@ -1176,6 +1184,9 @@ Item {
                 page.selectHeld((list.currentIndex + 1) % list.count)
         }
         function onQueryChanged() {
+            // A search may replace the entry in a visible slot in place.
+            previewClickTimer.stop()
+            page.clearHover()
             pointerKeys.keysMoved() // typed: the keys are for the entries it finds
             pinyinHintTimer.stop() // also for a paste, which goes past handleKey
             if (!page.findingGroup) page.syncSearch()

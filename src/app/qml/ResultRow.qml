@@ -43,7 +43,9 @@ Item {
 
     required property int index
     required property string name
-    required property string nameHtml
+    // Read optional roles at their point of use. Required roles are fetched
+    // for every delegate update, even for hidden dates, tips and switches.
+    required property var model
     required property var nameMatches // where the terms are in the name: start, length, ...
     required property string folder
     required property var folderMatches // where in it the terms the name lacks are: start, length, ...
@@ -51,7 +53,7 @@ Item {
     required property bool isDir
     required property string icon
     required property string thumbnail // a picture's, video's, PDF's; "" for none
-    required property string snippetHtml
+    readonly property string snippetHtml: contentMode ? (model.snippetHtml ?? "") : ""
     required property int line
     required property string location // of a content match: "第 3 行", "第 2 页"
     required property bool recent
@@ -66,10 +68,6 @@ Item {
     required property bool copyable
     required property bool settingsAction
     required property bool selected // one of several picked with Ctrl / Shift
-    required property string modified // "昨天 14:32"; empty for an app, or not known
-    required property string modifiedFull
-    required property string modifiedDate // "2026-10-15 14:32", for the tip
-    required property string size // "1.2 MB", for the tip
     required property bool offline // on a network share that cannot be reached now: dimmed, tagged
     required property bool plugin // a plugin's row
     required property bool windowResult
@@ -107,6 +105,8 @@ Item {
     // What is said right after the name: tray status, opened, empty (GitHub #391, #674, #859).
     readonly property string trayTag: trayResult ? qsTr("托盘运行中") : ""
     readonly property string nameTag: {
+        if (!trayResult && !opened && !empty)
+            return ""
         const parts = []
         if (trayTag.length > 0)
             parts.push(trayTag)
@@ -117,18 +117,16 @@ Item {
         return parts.join(" · ")
     }
     required property string switchId // a system switch's row (SearchResult::switchId)
-    required property int switchOn // -1 not known, 0 off, 1 on, 2 mixed
-    required property int switchLevel // the volume, 0–100; -1 not known, or another switch
-    required property bool switchBusy // being written
-    required property string switchError // why the last try failed; the second line in red
+    readonly property int switchOn: switchReady ? (model.switchOn ?? -1) : -1
+    readonly property string switchError: switchId.length > 0 ? (model.switchError ?? "") : ""
     required property bool switchReady // draws its switch (else an ordinary place, with its tag)
     property bool showModified: true
     property bool compact: false
     // 密集 (the folder box, which is `compact`, keeps its two short lines).
     readonly property bool dense: Theme.metrics.dense && !compact
     property bool showSize: false
-    readonly property bool sizeShown: showSize && size.length > 0
-    readonly property bool modifiedShown: showModified && modified.length > 0
+    readonly property bool sizeShown: fileSize.text.length > 0
+    readonly property bool modifiedShown: date.text.length > 0
     property int hint: 0 // its number for the number keys (Ctrl+1…); 0 for none
     property bool reserveHintSpace: false // keep one shared left gutter across every row, as ClipRow and DialogBarRow do
     property string hintModifier: "Ctrl" // ... with this held
@@ -159,7 +157,7 @@ Item {
     readonly property real nameTop: textColumn.y
     readonly property real nameBottom: textColumn.y + nameLine.height
     // With rows selected, the background marks them; the current row keeps only its accent pill.
-    readonly property int selectedCount: ListView.view ? ListView.view.model.selectedCount : 0
+    readonly property int selectedCount: results ? results.selectedCount : 0
     readonly property var results: ListView.view ? ListView.view.model : null // the ResultModel
     // The narrow folder panel keeps filenames stable. Its actions remain
     // available from the context menu and keyboard shortcuts.
@@ -312,7 +310,8 @@ Item {
             return
         }
         nameTip.offer(row, title, {
-            name: name, folder: folderLine.away ? folderAway : folder, path: path, size: size, modified: modifiedDate,
+            name: name, folder: folderLine.away ? folderAway : folder, path: path,
+            size: model.size ?? "", modified: model.modifiedDate ?? "",
             onDisk: !isApp && !offline && !missing, at: area.mapToGlobal(area.mouseX, area.mouseY)
         })
     }
@@ -459,9 +458,8 @@ Item {
                 // highlights its own.
                 readonly property string renderedText: row.presentation === "word" ? row.wordTitle
                     : row.structured ? row.name
-                    : row.results && !row.isApp
-                      ? row.results.elidedHtml(row.name, row.nameMatches, nameLine.nameRoom, font, row.results.highlightColor, row.results.highlightWeight)
-                      : row.nameHtml
+                    : !row.results ? "" : row.isApp ? (row.model.nameHtml ?? "")
+                    : row.results.elidedHtml(row.name, row.nameMatches, nameLine.nameRoom, font, row.results.highlightColor, row.results.highlightWeight)
                 text: renderedText
                 textFormat: row.structured || (renderedText.indexOf("<") < 0 && renderedText.indexOf("&") < 0) ? Text.PlainText : Text.StyledText
                 elide: Text.ElideRight
@@ -575,7 +573,7 @@ Item {
                 anchors.left: emptyChip.visible ? emptyChip.right : title.right
                 anchors.leftMargin: 8
                 anchors.right: parent.right
-                text: row.folder
+                text: row.contentMode && !row.dense ? row.folder : ""
                 textFormat: Text.PlainText
                 elide: Text.ElideMiddle
                 color: Theme.faint
@@ -652,7 +650,7 @@ Item {
             anchors.rightMargin: row.dense && row.modifiedShown ? date.implicitWidth + 12 : 0
             y: row.modifiedShown && !row.dense ? row.onPixel(textColumn.y + title.baselineOffset - baselineOffset)
                                                : row.onPixel((row.height - height) / 2)
-            text: row.size
+            text: row.showSize ? (row.model.size ?? "") : ""
             textFormat: Text.PlainText
             color: Theme.faint
             font.pixelSize: row.compact ? 12 : Theme.uiCaption
@@ -665,7 +663,7 @@ Item {
             anchors.right: parent.right
             y: row.sizeShown && !row.dense ? row.onPixel(textColumn.y + folderLine.y + folderLine.baselineOffset - baselineOffset)
                                            : row.onPixel((row.height - height) / 2)
-            text: row.modified
+            text: row.showModified ? (row.model.modified ?? "") : ""
             textFormat: Text.PlainText
             color: Theme.faint
             font.pixelSize: row.compact ? 12 : Theme.uiCaption
@@ -822,7 +820,7 @@ Item {
                 checked: row.switchOn === 1
                 mixed: row.switchOn === 2
                 unknown: row.switchOn < 0
-                busy: row.switchBusy
+                busy: row.switchReady && (row.model.switchBusy ?? false)
                 onToggled: row.switchClicked(row.index)
             }
         }
@@ -837,7 +835,7 @@ Item {
             anchors.bottom: parent.bottom
             opacity: switchControl.item ? switchControl.item.opacity : 1 // dimmed with the switch while a write takes long
             sourceComponent: SwitchLevel {
-                value: row.switchLevel
+                value: row.levelShown ? (row.model.switchLevel ?? -1) : -1
                 muted: row.switchOn === 0
                 dpr: row.dpr
             }
@@ -864,7 +862,7 @@ Item {
                                       && area.mouseX >= numberSlot.x && area.mouseX < numberSlot.x + numberSlot.width
                                       && area.mouseY >= numberSlot.y && area.mouseY < numberSlot.y + numberSlot.height
         target: hovered ? hovered : onDate ? date : onKeys ? numberSlot : null
-        text: hovered ? hovered.tip : onDate ? row.modifiedFull
+        text: hovered ? hovered.tip : onDate ? (row.model.modifiedFull ?? "")
             : !onKeys ? ""
             : row.hintLetter.length === 0 && row.hintTaken
                 ? qsTr("%1 是你给 Win顺 设的快捷键，在这里按也是那个快捷键。可在设置的“结果列表”里改用 %2")

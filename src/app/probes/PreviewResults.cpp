@@ -2440,6 +2440,8 @@ int runResults(const QStringList& args)
         return checkAudioPreview(&engine, out, args.contains(u"--narrow"_s)) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--drop-pie-sources"_s))
         return checkDropPieSources(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--clipboard-rows"_s))
+        return checkClipboardInteractions(&engine, out, ClipboardCheck::Rows) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--clipboard-sizing"_s))
         return checkClipboardInteractions(&engine, out, ClipboardCheck::Sizing) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--clipboard-hold-pick"_s))
@@ -2648,6 +2650,10 @@ int runResults(const QStringList& args)
     if (args.contains(u"--file-metadata"_s)) {
         checkLauncherFilters(window, &engine, out, false);
         saved = checkClipboardInteractions(&engine, out) && saved;
+    }
+    // --row-metadata: just the six size/date combinations and their layout,
+    // without running the clipboard and filter workflows.
+    if (args.contains(u"--file-metadata"_s) || args.contains(u"--row-metadata"_s)) {
         SearchResults files;
         const QDateTime when(QDate(2024, 3, 5), QTime(14, 32));
         const QDateTime now(QDate(2026, 10, 25), QTime(15, 0));
@@ -2724,8 +2730,11 @@ int runResults(const QStringList& args)
                         const QString dateText = results.data(results.index(i), ResultModel::ModifiedRole).toString();
                         const bool sizeVisible = (mode.size || mode.sort) && !sizeText.isEmpty();
                         const bool dateVisible = mode.date && !dateText.isEmpty();
+                        // Hidden labels must not lay out values. Turning them
+                        // back on must still pick up the current row.
                         if (size->isVisible() != sizeVisible || date->isVisible() != dateVisible
-                            || size->property("text").toString() != sizeText || date->property("text").toString() != dateText)
+                            || size->property("text").toString() != (sizeVisible ? sizeText : QString())
+                            || date->property("text").toString() != (dateVisible ? dateText : QString()))
                             qWarning("preview: wrong metadata for row %d", i);
                         if (meta->isVisible() && (text->width() < 0 || text->x() + text->width() + 15 > meta->x()
                             || meta->x() + meta->width() > row->width()))

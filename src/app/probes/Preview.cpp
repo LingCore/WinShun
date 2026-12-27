@@ -316,6 +316,7 @@ qint64 longestBlock(int ms, const std::function<bool()>& until, qint64* took)
     clock.start();
     qint64 last = 0;
     qint64 longest = 0;
+    QEventLoop loop; // let deleteLater run between pages, as in the application
     QTimer tick;
     tick.setTimerType(Qt::PreciseTimer);
     tick.setInterval(1);
@@ -323,11 +324,13 @@ qint64 longestBlock(int ms, const std::function<bool()>& until, qint64* took)
         const qint64 now = clock.elapsed();
         longest = std::max(longest, now - last);
         last = now;
+        if (now >= ms || until())
+            loop.quit();
     });
-    tick.start();
-    while (clock.elapsed() < ms && !until())
-        QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
-    tick.stop();
+    if (!until()) {
+        tick.start();
+        loop.exec();
+    }
     if (took)
         *took = clock.elapsed();
     return longest;
