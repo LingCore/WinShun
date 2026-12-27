@@ -1902,6 +1902,7 @@ void PinWindow::setRecognizedLines(QList<RedactLine> lines, bool announce)
     m_autoScan = false;
     if (std::exchange(m_copyAllWhenReady, false)) {
         copyAllRecognizedText();
+        refreshCursor();
         return;
     }
     if (m_textMode) {
@@ -1947,33 +1948,8 @@ void PinWindow::startReadLines(bool background)
             if (!token || !*token || cancel->load(std::memory_order_acquire) || m_scanCancel != cancel)
                 return;
             m_scanCancel.reset();
-            m_lines = std::move(lines);
             m_readModelKey = modelKey;
-            m_readState = ReadState::Ready;
-            const bool wasAuto = std::exchange(m_autoScan, false);
-            if (std::exchange(m_copyAllWhenReady, false)) {
-                const QString all = ws::capture::pickedText(allPickedLines(m_lines));
-                if (!all.isEmpty() && m_host.copyText) {
-                    copyAllWords(all);
-                    showPill(PillKind::CopiedAll);
-                } else {
-                    showPill(PillKind::NoText);
-                }
-                render();
-                refreshCursor();
-                return;
-            }
-            if (m_textMode) {
-                showPill(PillKind::PickHint); // 拖选文字 · Esc 退出, for a moment
-                render();
-                refreshCursor();
-                return;
-            }
-            if (wasAuto && m_autoOcr && !m_lines.isEmpty() && !m_dragging && !m_picking && m_form == PinForm::Full) {
-                showPill(PillKind::AutoReady);
-                render();
-            }
-            refreshCursor();
+            setRecognizedLines(std::move(lines), m_autoScan && m_autoOcr);
         },
         cancel);
 }
