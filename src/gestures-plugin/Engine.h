@@ -45,6 +45,9 @@
 
 namespace gestures {
 
+// Pass a gesture's foreground permission to the process performing its action.
+bool allowForeground(DWORD process);
+
 // What a translation came back as (the host's translate_text).
 struct Translation {
     enum class State { Ok, NoService, NoPlugin, Failed };

@@ -43,6 +43,8 @@
 
 ## 最近的版本
 
+- **2.14.1**（#878） 修复手势打开程序、文件、网址或运行命令后，窗口有时留在原窗口后面的问题。勾选“不显示窗口”的命令仍在后台运行。
+
 - **2.13.1**：补全手势画板 `PadReader` 重置录入状态时的属性变更通知，避免录制面板界面偶发不刷新。权限不变。
 
 - **2.13.0**：「程序」页新增**程序分组**（#826），多个程序共用一套手势与滚轮规则，单个程序规则自动优先覆盖分组；「常规」页新增 3×3 九宫格**拖动调整窗口大小**并支持自定义移动/缩放的修饰键与鼠标键组合（#829）；恢复“运行命令”动作里的不显示窗口与管理员运行说明。权限不变。
@@ -113,6 +115,7 @@ A resident C++ plugin from the plugin library (Settings → Plugins → Plugin l
 - **Gesture button + wheel**: previous / next tab by default; no menu on release after the wheel was used. Start turning it within about a second of the press; the pointer need not move first (#769). Each gesture button can have its own.
 - **Per program & program groups** (#826): under the Programs tab, create a named group (such as “Browsers”) to share gestures and wheel actions across similar apps, while rules for a single program override the group (or set one to “Do nothing” to turn it off there). Priority: single program > program group > global (when an app belongs to multiple groups, the later group wins).
 - **Programs left alone** (#651): a program on the “programs left alone” list has no gestures, and by default no corners and edges either; turn on “Corners and edges still work in those programs” (General page) to leave only the mouse buttons plain there (the right button stays Photoshop's, the volume at the screen's edge still works). To leave the program in front alone without opening the settings, give a gesture, corner, edge or shortcut the action “No gestures in this program” (under Window) and do it in that program: it joins the list, and the note says where to take it back.
+- **Opening apps** (2.14.1) asks Windows to bring the app forward. This also applies to files, links and visible commands. Hidden commands stay in the background.
 - **Actions**: page, tab, window (including “No gestures in this program”), text, WinShun, media and system actions (lock, screen off, sleep, shut down, restart, sign out), any keys, open a folder, program or address, run a command, or type some text.
 - **Downloads and the like**: Downloads, Desktop, Documents, This PC and the Recycle Bin are one click in the open panel; any other folder, file or program can be chosen or typed.
 - **Run a command** (needs WinShun 0.85.0): as in the Run box (Win+R), e.g. `ipconfig /all` or a `.bat`; a console's output stays in its window. Optionally with no window, or as administrator.

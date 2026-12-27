@@ -163,7 +163,8 @@ protected:
         gestures::EngineOptions o;
         o.log = [this](const std::string& text) { log("info", text); };
         o.showSearch = [this] { showSearch(); };
-        o.screenshot = [this](const std::string& item) { screenshot(item); };        o.open = [this](const std::wstring& target) { open(target); };
+        o.screenshot = [this](const std::string& item) { screenshot(item); };
+        o.open = [this](const std::wstring& target) { open(target); };
         o.run = [this](const std::wstring& line, const std::wstring& words, bool hidden, bool admin) {
             spawnWorker([this, line = winshun::utf8(line), words = winshun::utf8(words), hidden, admin] {
                 runLine(line, words, hidden, admin);
@@ -514,6 +515,7 @@ private:
     void askHost(std::string name, Json arguments)
     {
         spawnWorker([this, name = std::move(name), arguments = std::move(arguments)]() mutable {
+            letWinShunToTheFront();
             const Json answer = tool(name, std::move(arguments), &m_stopping);
             if (answer.has("error"))
                 log("warning", name + ": " + answer["error"]["message"].toString());
@@ -563,7 +565,6 @@ private:
     // process bring a window to the front: Win顺 is given that.
     void showSearch()
     {
-        letWinShunToTheFront();
         askHost("show_launcher", Json::Object {{"text", ""}, {"toggle", true}});
     }
 
@@ -572,7 +573,10 @@ private:
         DWORD pid = 0;
         if (const HWND window = ::FindWindowW(kMessageWindow, nullptr))
             ::GetWindowThreadProcessId(window, &pid);
-        ::AllowSetForegroundWindow(pid ? pid : ASFW_ANY);
+        if (!pid)
+            log("warning", "foreground: WinShun message window not found");
+        else if (!gestures::allowForeground(pid))
+            log("warning", "foreground: Windows refused the handoff to WinShun, error " + std::to_string(::GetLastError()));
     }
 
     // 截图, 贴图, 识别文字: the screenshot plugin's, started by Win顺 (which
@@ -580,8 +584,8 @@ private:
     // its card, and why is said.
     void screenshot(const std::string& item)
     {
-        letWinShunToTheFront();
         spawnWorker([this, item] {
+            letWinShunToTheFront();
             const Json answer = tool("screenshot", Json::Object {{"item", item}}, &m_stopping);
             const bool zh = chinese();
             if (answer.has("error")) {
@@ -617,6 +621,7 @@ private:
                 runLine(t.find(' ') == std::string::npos ? t : '"' + t + '"', {}, false, false);
                 return;
             }
+            letWinShunToTheFront();
             const Json answer = web ? tool("open_url", Json::Object {{"url", t}}, &m_stopping)
                                     : tool("open_item", Json::Object {{"path", t}}, &m_stopping);
             if (answer.has("error")) {
@@ -637,6 +642,8 @@ private:
             arguments.set("hidden", true);
         if (admin)
             arguments.set("admin", true);
+        if (!hidden)
+            letWinShunToTheFront();
         const Json answer = tool("run_line", std::move(arguments), &m_stopping);
         const bool zh = chinese();
         if (answer.has("error")) {

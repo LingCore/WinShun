@@ -2198,19 +2198,24 @@ void Engine::typeText(const std::wstring& words)
         ::SendInput(static_cast<UINT>(in.size()), in.data(), sizeof(INPUT));
 }
 
-// `root` in front, for keys to go to it. Windows lets the process that sent
-// the latest input set the foreground: an input that does nothing first,
-// as Win顺 does (WindowEffects.cpp bringToFront).
+// A mouse hook may have consumed the gesture without making us the
+// recipient of the last input. As in win::bringToFront, try an empty input
+// only when refused. For an Open action it is the host that calls the shell.
+bool allowForeground(DWORD process)
+{
+    if (::AllowSetForegroundWindow(process))
+        return true;
+    INPUT nothing {};
+    nothing.type = INPUT_MOUSE;
+    nothing.mi.dwExtraInfo = kOwnInput;
+    return ::SendInput(1, &nothing, sizeof nothing) == 1 && ::AllowSetForegroundWindow(process);
+}
+
 bool Engine::bringToFront(HWND root)
 {
     if (::GetForegroundWindow() == root)
         return true;
-    if (!::AllowSetForegroundWindow(::GetCurrentProcessId())) {
-        INPUT nothing {};
-        nothing.type = INPUT_MOUSE;
-        nothing.mi.dwExtraInfo = kOwnInput;
-        ::SendInput(1, &nothing, sizeof nothing);
-    }
+    allowForeground(::GetCurrentProcessId());
     if (::IsIconic(root))
         ::ShowWindow(root, SW_RESTORE);
     ::SetForegroundWindow(root);
