@@ -21,6 +21,46 @@
 
 namespace ws {
 
+NameMatchCache::Lookup NameMatchCache::find(const NameMatcher& matcher, const NameMatcher::CacheSignature& sig)
+{
+    if (!sig.cacheable)
+        return {};
+    const std::lock_guard lock(m_mutex);
+    Slot* parent = nullptr;
+    for (Slot& slot : m_entries) {
+        if (slot.sig.fullKey == sig.fullKey) {
+            slot.lastUse = ++m_clock;
+            return {slot.names, true};
+        }
+        if ((!parent || slot.names->size() < parent->names->size()) && matcher.canNarrowFrom(slot.sig))
+            parent = &slot;
+    }
+    if (!parent)
+        return {};
+    parent->lastUse = ++m_clock;
+    return {parent->names, false};
+}
+
+void NameMatchCache::store(const NameMatcher::CacheSignature& sig, const Names& names)
+{
+    constexpr std::size_t kMaxSlots = 8;
+    constexpr std::size_t kMaxNamesPerSlot = 262'144;
+    if (!sig.cacheable || !names || names->size() > kMaxNamesPerSlot)
+        return;
+    const std::lock_guard lock(m_mutex);
+    for (Slot& slot : m_entries) {
+        if (slot.sig.fullKey == sig.fullKey) {
+            slot.names = names;
+            slot.lastUse = ++m_clock;
+            return;
+        }
+    }
+    if (m_entries.size() >= kMaxSlots)
+        *std::ranges::min_element(m_entries, {}, &Slot::lastUse) = {sig, names, ++m_clock};
+    else
+        m_entries.push_back({sig, names, ++m_clock});
+}
+
 namespace {
 
 constexpr std::size_t kSliceSize = 16384; // divides FileIndex::kChunkSize
@@ -377,24 +417,30 @@ std::shared_ptr<const SearchAccel> buildSearchAccel(const FileIndex& index, Work
     return accel;
 }
 
-void ensureSearchAccelNames(const FileIndex& index, const SearchAccel& accel, WorkerPool& pool)
+void ensureSearchAccelNames(const FileIndex& index, const SearchAccel& accel, WorkerPool& pool,
+    bool wantPinyin, bool wantInitials)
 {
-    if ((accel.lazyBuilt.load(std::memory_order_acquire) & SearchAccel::kLazyNames) != 0)
+    // Numbers alone use program initials, syllable marks use pinyin. When
+    // both are needed, keep building them in a single pass over the names.
+    const auto wanted = static_cast<std::uint8_t>((wantPinyin ? SearchAccel::kLazyHan : 0)
+        | (wantInitials ? SearchAccel::kLazyPrograms : 0));
+    if ((accel.lazyBuilt.load(std::memory_order_acquire) & wanted) == wanted)
         return;
     const std::lock_guard<std::mutex> lock(accel.lazyMutex);
-    if ((accel.lazyBuilt.load(std::memory_order_relaxed) & SearchAccel::kLazyNames) != 0)
+    const auto missing = wanted & ~accel.lazyBuilt.load(std::memory_order_relaxed);
+    if (!missing)
         return;
-    if (accel.distinctHanNames == 0 && accel.distinctProgramNames == 0) {
-        accel.lazyBuilt.fetch_or(SearchAccel::kLazyNames, std::memory_order_release);
-        return;
-    }
+    const bool buildHan = missing & SearchAccel::kLazyHan;
+    const bool buildProg = missing & SearchAccel::kLazyPrograms;
     const std::size_t chunks = accel.indexedNameChunks;
-    std::vector<SearchAccel::HanName> localHan(accel.distinctHanNames);
-    std::vector<std::uint32_t> localProg(accel.distinctProgramNames);
+    std::vector<SearchAccel::HanName> localHan(buildHan ? accel.distinctHanNames : 0);
+    std::vector<std::uint32_t> localProg(buildProg ? accel.distinctProgramNames : 0);
     pool.parallelFor(chunks, [&](std::size_t c) {
-        const std::uint32_t used = accel.chunkUsedBytes[c];
-        if (used == 0)
+        const bool han = buildHan && accel.chunkHanStart[c] != accel.chunkHanStart[c + 1];
+        const bool prog = buildProg && accel.chunkProgStart[c] != accel.chunkProgStart[c + 1];
+        if (!han && !prog)
             return;
+        const std::uint32_t used = accel.chunkUsedBytes[c];
         const char* const base = index.nameChunkData(c);
         std::uint32_t nid = accel.chunkFirstName[c];
         std::uint32_t hanIdx = accel.chunkHanStart[c];
@@ -404,17 +450,19 @@ void ensureSearchAccelNames(const FileIndex& index, const SearchAccel& accel, Wo
             const std::string_view nm = FileIndex::storedNameView(base + at);
             const auto traits = static_cast<unsigned char>(nm.data()[-1]);
             const std::size_t extLen = traits & 0x7Fu;
-            if (traits & 0x80u)
+            if (han && (traits & 0x80u))
                 localHan[hanIdx++] = {nid, pinyin::masksUtf8(nm)};
-            if (extLen == 3 && nm.size() > 4 && SearchAccel::isProgramExt(nm.substr(nm.size() - 3)))
+            if (prog && extLen == 3 && nm.size() > 4 && SearchAccel::isProgramExt(nm.substr(nm.size() - 3)))
                 localProg[progIdx++] = nid;
             ++nid;
             at = static_cast<std::size_t>(nm.data() + nm.size() - base);
         }
     });
-    accel.hanNames.swap(localHan);
-    accel.programNames.swap(localProg);
-    accel.lazyBuilt.fetch_or(SearchAccel::kLazyNames, std::memory_order_release);
+    if (buildHan)
+        accel.hanNames.swap(localHan);
+    if (buildProg)
+        accel.programNames.swap(localProg);
+    accel.lazyBuilt.fetch_or(wanted, std::memory_order_release);
 }
 
 void ensureSearchAccelExt(const FileIndex& index, const SearchAccel& accel, WorkerPool& pool)
@@ -567,64 +615,113 @@ void ensureSearchAccelEntries(const FileIndex& index, const SearchAccel& accel, 
     if ((accel.lazyBuilt.load(std::memory_order_relaxed) & SearchAccel::kLazyEntries) != 0)
         return;
     const std::size_t slotCount = accel.indexedSlots;
-    const std::size_t totalNames = accel.distinctNames;
-    if (totalNames == 0 || slotCount == 0) {
-        accel.nameEntryStart.assign(totalNames + 1, 0);
-        accel.nameEntries.clear();
-        accel.lazyBuilt.fetch_or(SearchAccel::kLazyEntries, std::memory_order_release);
-        return;
-    }
     const std::size_t slices = (slotCount + kSliceSize - 1) / kSliceSize;
-    std::vector<std::uint32_t> localStart(totalNames + 1, 0);
-    pool.parallelFor(slices, [&](std::size_t slice) {
-        const std::size_t first = slice * kSliceSize;
-        const std::size_t count = std::min(kSliceSize, slotCount - first);
-        const EntryScan* entries
-            = index.scanChunk(first >> FileIndex::kChunkBits).data() + (first & (FileIndex::kChunkSize - 1));
-        for (std::size_t i = 0; i < count; ++i) {
-            const EntryScan& e = entries[i];
-            if (e.flags & (EntryFlag::Deleted | EntryFlag::Root))
-                continue;
-            const std::uint32_t nid = accel.locateExactOffset(e.nameOffset);
-            if (nid != SearchAccel::kNoName) {
-                std::atomic_ref<std::uint32_t>(localStart[nid]).fetch_add(1, std::memory_order_relaxed);
-            }
-        }
-    });
-
-    std::uint32_t totalEntries = 0;
-    for (std::uint32_t nid = 0; nid < totalNames; ++nid) {
-        const std::uint32_t c = localStart[nid];
-        localStart[nid] = totalEntries;
-        totalEntries += c;
-    }
-    localStart[totalNames] = totalEntries;
-    std::vector<EntryId> localEntries(totalEntries);
-
-    if (totalEntries > 0) {
-        pool.parallelFor(slices, [&](std::size_t slice) {
+    // When many folders reuse a small vocabulary, avoid contended atomics:
+    // give each worker private cursors, bounded to 1/16 word per slot.
+    const std::size_t workers = std::min(slices, static_cast<std::size_t>(pool.size()));
+    const bool local = workers * accel.distinctNames <= slotCount / 16;
+    const std::size_t parts = local ? workers : slices;
+    std::vector<EntryId> byName(accel.distinctNames, kNoEntry);
+    const auto scan = [&](std::size_t part, auto visit) {
+        const std::size_t last = slices * (part + 1) / parts;
+        for (std::size_t slice = slices * part / parts; slice < last; ++slice) {
             const std::size_t first = slice * kSliceSize;
             const std::size_t count = std::min(kSliceSize, slotCount - first);
             const EntryScan* entries
                 = index.scanChunk(first >> FileIndex::kChunkBits).data() + (first & (FileIndex::kChunkSize - 1));
+            std::uint32_t next = 0;
             for (std::size_t i = 0; i < count; ++i) {
                 const EntryScan& e = entries[i];
                 if (e.flags & (EntryFlag::Deleted | EntryFlag::Root))
                     continue;
-                const std::uint32_t nid = accel.locateExactOffset(e.nameOffset);
-                if (nid != SearchAccel::kNoName) {
-                    const std::uint32_t pos
-                        = std::atomic_ref<std::uint32_t>(localStart[nid]).fetch_add(1, std::memory_order_relaxed);
-                    localEntries[pos] = static_cast<EntryId>(first + i);
-                }
+                // Stored in entry order on a walk, except for interned names and later renames.
+                const std::uint32_t nid = next < accel.distinctNames && accel.nameOffsets[next] == e.nameOffset
+                    ? next : accel.locateExactOffset(e.nameOffset);
+                if (nid == SearchAccel::kNoName)
+                    continue;
+                next = nid + 1;
+                visit(nid, static_cast<EntryId>(first + i));
             }
+        }
+    };
+
+    constexpr std::uint32_t kShared = 1u << SearchAccel::kEntryBits;
+    constexpr auto relaxed = std::memory_order_relaxed;
+    std::vector<std::vector<std::uint32_t>> cursors;
+    std::size_t total = 0;
+    if (local) {
+        cursors.resize(parts, std::vector<std::uint32_t>(accel.distinctNames));
+        pool.parallelFor(parts, [&](std::size_t part) {
+            auto& counts = cursors[part];
+            scan(part, [&](std::uint32_t nid, EntryId) { ++counts[nid]; });
         });
-        std::memmove(localStart.data() + 1, localStart.data(),
-            static_cast<std::size_t>(totalNames) * sizeof(std::uint32_t));
-        localStart[0] = 0;
+        for (std::uint32_t nid = 0; nid < accel.distinctNames; ++nid) {
+            std::uint32_t count = 0;
+            for (const auto& c : cursors)
+                count += c[nid];
+            if (count != 0) {
+                byName[nid] = kShared + count;
+                total += count + (count >= SearchAccel::kLongList);
+            }
+        }
+    } else {
+        // The first entry fits in the slot. The second changes it into a tagged
+        // count. From then on the slot only grows, even across slice boundaries.
+        std::vector<std::uint32_t> sizes(parts);
+        pool.parallelFor(parts, [&](std::size_t part) {
+            std::uint32_t words = 0;
+            scan(part, [&](std::uint32_t nid, EntryId id) {
+                std::atomic_ref<EntryId> slot(byName[nid]);
+                EntryId old = slot.load(relaxed);
+                if (old == kNoEntry && slot.compare_exchange_strong(old, id, relaxed))
+                    return;
+                if (old < kShared && slot.compare_exchange_strong(old, kShared + 2, relaxed)) {
+                    words += 2;
+                    return;
+                }
+                const auto count = slot.fetch_add(1, relaxed) + 1 - kShared;
+                words += count == SearchAccel::kLongList ? 2 : 1;
+            });
+            sizes[part] = words;
+        });
+        for (const auto n : sizes)
+            total += n;
     }
-    accel.nameEntryStart.swap(localStart);
-    accel.nameEntries.swap(localEntries);
+
+    std::vector<EntryId> lists(total);
+    if (total != 0) {
+        // Advancing the write cursor leaves the end offset in place.
+        std::uint32_t start = 0;
+        for (std::uint32_t nid = 0; nid < accel.distinctNames; ++nid) {
+            EntryId& slot = byName[nid];
+            if (slot < kShared || slot == kNoEntry)
+                continue;
+            const auto count = slot - kShared;
+            auto pos = start;
+            if (local) {
+                for (auto& c : cursors)
+                    pos += std::exchange(c[nid], pos);
+            }
+            slot = (std::min(count, SearchAccel::kLongList) << SearchAccel::kEntryBits) | pos;
+            start += count;
+            if (count >= SearchAccel::kLongList)
+                lists[start++] = count;
+        }
+        pool.parallelFor(parts, [&](std::size_t part) {
+            if (local) {
+                auto& cursor = cursors[part];
+                scan(part, [&](std::uint32_t nid, EntryId id) { lists[cursor[nid]++] = id; });
+                return;
+            }
+            scan(part, [&](std::uint32_t nid, EntryId id) {
+                std::atomic_ref<EntryId> slot(byName[nid]);
+                if (slot.load(relaxed) >= kShared)
+                    lists[slot.fetch_add(1, relaxed) & SearchAccel::kEntryMask] = id;
+            });
+        });
+    }
+    accel.nameEntry.swap(byName);
+    accel.nameEntries.swap(lists);
     accel.lazyBuilt.fetch_or(SearchAccel::kLazyEntries, std::memory_order_release);
 }
 
@@ -643,93 +740,6 @@ std::shared_ptr<const SearchAccel> acquireSearchAccel(
     return index.installSearchAccel(std::move(built), trimEpoch, movedOut);
 }
 
-// Per-FileIndex LRU ring buffer of Pass-1 matched NameIds (keyed by immutable
-// SearchAccel instance + NameMatcher::CacheSignature). Freed automatically by
-// FileIndex::trimCaches(), FileIndex::compact(), and ~FileIndex().
-struct NameMatchCache {
-    static constexpr std::size_t kMaxSlots = 8;
-    static constexpr std::size_t kMaxNamesPerSlot = 262'144;
-    static constexpr std::uint32_t kFuzzyFlag = 0x8000'0000u;
-    static constexpr std::uint32_t kNameMask = 0x7FFF'FFFFu;
-
-    struct Slot {
-        std::weak_ptr<const SearchAccel> accel;
-        NameMatcher::CacheSignature sig;
-        std::shared_ptr<const std::vector<std::uint32_t>> names;
-        std::uint64_t lastUse = 0;
-    };
-
-    std::mutex mutex;
-    std::uint64_t clock = 0;
-    std::vector<Slot> entries;
-
-    std::shared_ptr<const std::vector<std::uint32_t>> findExact(
-        const std::shared_ptr<const SearchAccel>& accel, const NameMatcher::CacheSignature& sig)
-    {
-        if (!sig.cacheable)
-            return {};
-        const std::lock_guard lock(mutex);
-        for (Slot& s : entries) {
-            if (s.accel.lock() == accel && s.sig.fullKey == sig.fullKey) {
-                s.lastUse = ++clock;
-                return s.names;
-            }
-        }
-        return {};
-    }
-
-    std::shared_ptr<const std::vector<std::uint32_t>> findNarrowParent(
-        const std::shared_ptr<const SearchAccel>& accel, const NameMatcher& matcher)
-    {
-        const std::lock_guard lock(mutex);
-        Slot* best = nullptr;
-        for (Slot& s : entries) {
-            if (s.accel.lock() != accel || !s.names)
-                continue;
-            if (!matcher.canNarrowFrom(s.sig))
-                continue;
-            if (!best || s.names->size() < best->names->size())
-                best = &s;
-        }
-        if (!best)
-            return {};
-        best->lastUse = ++clock;
-        return best->names;
-    }
-
-    void store(const std::shared_ptr<const SearchAccel>& accel, const NameMatcher::CacheSignature& sig,
-        const std::shared_ptr<const std::vector<std::uint32_t>>& names)
-    {
-        if (!sig.cacheable || !names || names->size() > kMaxNamesPerSlot)
-            return;
-        const std::lock_guard lock(mutex);
-        for (Slot& s : entries) {
-            if (s.accel.lock() == accel && s.sig.fullKey == sig.fullKey) {
-                s.names = names;
-                s.lastUse = ++clock;
-                return;
-            }
-        }
-        // Drop expired entries first.
-        std::erase_if(entries, [](const Slot& s) { return s.accel.expired(); });
-        if (entries.size() >= kMaxSlots) {
-            auto victim = std::min_element(entries.begin(), entries.end(),
-                [](const Slot& a, const Slot& b) { return a.lastUse < b.lastUse; });
-            *victim = {accel, sig, names, ++clock};
-        } else {
-            entries.push_back({accel, sig, names, ++clock});
-        }
-    }
-};
-
-std::shared_ptr<NameMatchCache> acquireNameMatchCache(const FileIndex& index)
-{
-    if (auto existing = std::static_pointer_cast<NameMatchCache>(index.searchCache()))
-        return existing;
-    auto fresh = std::make_shared<NameMatchCache>();
-    index.setSearchCache(fresh);
-    return std::static_pointer_cast<NameMatchCache>(index.searchCache());
-}
 
 struct DistinctNameMatchResult {
     std::shared_ptr<const std::vector<std::uint32_t>> names;
@@ -774,20 +784,18 @@ struct MatchBudget {
 // overLimit=true (with null names) when matched names exceed maxMatches (>0).
 // When bounded, scans stop mid-chunk/mid-pass once the budget is exceeded so
 // the caller can fall back to EntryScan without scanning or holding the rest.
-// Note: multi-term / pinyin+initials chunk-stream queries count pre-dedup hits
-// against maxMatches, which is a safe conservative upper bound for fallback.
 DistinctNameMatchResult matchDistinctNamesAccel(const FileIndex& index,
     const std::shared_ptr<const SearchAccel>& accel, const NameMatcher& matcher, WorkerPool& pool,
     const std::function<bool()>& isCancelled, std::size_t maxMatches)
 {
-    const auto cache = acquireNameMatchCache(index);
     const NameMatcher::CacheSignature sig = matcher.cacheSignature();
+    auto cached = accel->matches.find(matcher, sig);
 
     // 1. Exact cache hit (instant on sort/filter/limit change or backspace).
-    if (auto exact = cache->findExact(accel, sig)) {
-        if (maxMatches > 0 && exact->size() > maxMatches)
+    if (cached.exact) {
+        if (maxMatches > 0 && cached.names->size() > maxMatches)
             return {.overLimit = true};
-        return {.names = std::move(exact)};
+        return {.names = std::move(cached.names)};
     }
 
     const auto packId = [](std::uint32_t nid, NameMatcher::NameCandidate kind) noexcept -> std::uint32_t {
@@ -795,7 +803,7 @@ DistinctNameMatchResult matchDistinctNamesAccel(const FileIndex& index,
     };
 
     // 2. Prefix narrowing from a cached shorter single-term query.
-    if (auto parent = cache->findNarrowParent(accel, matcher)) {
+    if (const auto& parent = cached.names) {
         auto out = std::make_shared<std::vector<std::uint32_t>>();
         const std::size_t n = parent->size();
         if (n <= 4096) {
@@ -863,7 +871,7 @@ DistinctNameMatchResult matchDistinctNamesAccel(const FileIndex& index,
             for (const auto& v : local)
                 out->insert(out->end(), v.begin(), v.end());
         }
-        cache->store(accel, sig, out);
+        accel->matches.store(sig, out);
         return {.names = std::move(out)};
     }
 
@@ -883,7 +891,7 @@ DistinctNameMatchResult matchDistinctNamesAccel(const FileIndex& index,
         }
         if (totalCand == 0) {
             auto out = std::make_shared<std::vector<std::uint32_t>>();
-            cache->store(accel, sig, out);
+            accel->matches.store(sig, out);
             return {.names = std::move(out)};
         }
         if (extPath.decides) {
@@ -893,7 +901,7 @@ DistinctNameMatchResult matchDistinctNamesAccel(const FileIndex& index,
             out->reserve(totalCand);
             for (const auto span : buckets)
                 out->insert(out->end(), span.begin(), span.end());
-            cache->store(accel, sig, out);
+            accel->matches.store(sig, out);
             return {.names = std::move(out)};
         }
         auto out = std::make_shared<std::vector<std::uint32_t>>();
@@ -974,7 +982,7 @@ DistinctNameMatchResult matchDistinctNamesAccel(const FileIndex& index,
             for (const auto& v : local)
                 out->insert(out->end(), v.begin(), v.end());
         }
-        cache->store(accel, sig, out);
+        accel->matches.store(sig, out);
         return {.names = std::move(out)};
     }
 
@@ -989,6 +997,54 @@ DistinctNameMatchResult matchDistinctNamesAccel(const FileIndex& index,
         std::atomic<bool> cancelled {false};
         MatchBudget budget(maxMatches);
 
+        // A single source visits names in order. When more terms, pinyin
+        // or initials can hit the same name again, mark just this chunk's
+        // hits before the next source. Count each name once against the
+        // budget and avoid a serial sort of the whole index's matches.
+        struct ChunkMatches {
+            std::vector<std::uint32_t>& hits;
+            MatchBudget& budget;
+            std::uint32_t first;
+            std::uint32_t end;
+            std::vector<std::uint64_t> seen;
+            std::size_t pending = 0;
+
+            void nextSource()
+            {
+                if (hits.empty() || !seen.empty())
+                    return;
+                seen.resize((end - first + 63) / 64);
+                for (const auto id : hits)
+                    mark(id);
+            }
+
+            void mark(std::uint32_t id)
+            {
+                const auto bit = (id & NameMatchCache::kNameMask) - first;
+                seen[bit >> 6] |= std::uint64_t {1} << (bit & 63);
+            }
+
+            bool contains(std::uint32_t nid) const
+            {
+                const auto bit = nid - first;
+                return !seen.empty() && ((seen[bit >> 6] >> (bit & 63)) & 1);
+            }
+
+            bool append(std::uint32_t id)
+            {
+                if (!seen.empty())
+                    mark(id);
+                hits.push_back(id);
+                return !budget.flushStep || ++pending < budget.flushStep || budget.add(std::exchange(pending, 0));
+            }
+
+            void finish()
+            {
+                if (pending)
+                    budget.add(pending);
+            }
+        };
+
         struct ChunkScanCtx {
             const SearchAccel* accel;
             const NameMatcher* matcher;
@@ -997,16 +1053,14 @@ DistinctNameMatchResult matchDistinctNamesAccel(const FileIndex& index,
             std::size_t termLen;
             bool decides;
             std::uint32_t lastValidId;
-            std::vector<std::uint32_t>* out;
-            MatchBudget* budget;
-            std::size_t pending;
+            ChunkMatches& matches;
         };
         const auto onHit = [](std::uint32_t pos, void* raw) noexcept -> bool {
             auto* ctx = static_cast<ChunkScanCtx*>(raw);
-            if (ctx->budget->isExceeded())
+            if (ctx->matches.budget.isExceeded())
                 return false;
             const std::uint32_t nid = ctx->accel->locateInChunk(ctx->chunk, pos);
-            if (nid == SearchAccel::kNoName || nid == ctx->lastValidId)
+            if (nid == SearchAccel::kNoName || nid == ctx->lastValidId || ctx->matches.contains(nid))
                 return true;
             const char* rec
                 = ctx->base + (ctx->accel->nameOffsets[nid] & (FileIndex::kNameChunkSize - 1));
@@ -1015,25 +1069,14 @@ DistinctNameMatchResult matchDistinctNamesAccel(const FileIndex& index,
             if (pos < textStart || pos + ctx->termLen > textStart + nm.size())
                 return true; // match overlapped record header or crossed into next record
             ctx->lastValidId = nid;
-            bool pushed = false;
-            if (ctx->decides) {
-                ctx->out->push_back(nid);
-                pushed = true;
-            } else {
-                const auto traits = static_cast<unsigned char>(nm.data()[-1]);
-                const auto kind = ctx->matcher->classifyName(nm, traits & 0x7Fu, (traits & 0x80u) != 0);
-                if (kind != NameMatcher::NameCandidate::None) {
-                    ctx->out->push_back(kind == NameMatcher::NameCandidate::FuzzyOnly ? (nid | NameMatchCache::kFuzzyFlag) : nid);
-                    pushed = true;
-                }
-            }
-            if (pushed && ctx->budget->flushStep && ++ctx->pending >= ctx->budget->flushStep) {
-                const std::size_t k = ctx->pending;
-                ctx->pending = 0;
-                if (!ctx->budget->add(k))
-                    return false;
-            }
-            return true;
+            if (ctx->decides)
+                return ctx->matches.append(nid);
+            const auto traits = static_cast<unsigned char>(nm.data()[-1]);
+            const auto kind = ctx->matcher->classifyName(nm, traits & 0x7Fu, (traits & 0x80u) != 0);
+            if (kind == NameMatcher::NameCandidate::None)
+                return true;
+            return ctx->matches.append(kind == NameMatcher::NameCandidate::FuzzyOnly
+                ? (nid | NameMatchCache::kFuzzyFlag) : nid);
         };
 
         pool.parallelFor(chunks, [&](std::size_t c) {
@@ -1047,16 +1090,16 @@ DistinctNameMatchResult matchDistinctNamesAccel(const FileIndex& index,
             if (used == 0)
                 return;
             const char* const base = index.nameChunkData(c);
-            std::vector<std::uint32_t>& dst = chunkHits[c];
+            ChunkMatches matches {chunkHits[c], budget, accel->chunkFirstName[c], accel->chunkFirstName[c + 1]};
             for (const NameMatcher::LiteralTermRef& term : litPath.terms) {
                 if (budget.isExceeded())
                     break;
+                matches.nextSource();
                 ChunkScanCtx ctx {accel.get(), &matcher, base, c, term.text.size(), litPath.decides,
-                    SearchAccel::kNoName, &dst, &budget, 0};
+                    SearchAccel::kNoName, matches};
                 text::scanFoldedPaddedChunk(base, used, term.text, onHit, &ctx);
-                if (ctx.pending > 0 && !budget.add(ctx.pending))
-                    break;
             }
+            matches.finish();
         });
         if (cancelled.load())
             return {.cancelled = true};
@@ -1067,73 +1110,67 @@ DistinctNameMatchResult matchDistinctNamesAccel(const FileIndex& index,
             && std::ranges::any_of(litPath.terms, [](const NameMatcher::LiteralTermRef& t) { return t.pinyin != nullptr; });
         const bool wantInitials = accel->distinctProgramNames > 0
             && std::ranges::any_of(litPath.terms, [](const NameMatcher::LiteralTermRef& t) { return t.initials; });
-        if (wantPinyin || wantInitials)
-            ensureSearchAccelNames(index, *accel, pool);
-        const bool anyPinyin = wantPinyin && !accel->hanNames.empty();
-        const bool anyInitials = wantInitials && !accel->programNames.empty();
-
-        std::vector<std::vector<std::uint32_t>> hanHits;
-        if (anyPinyin) {
-            constexpr std::size_t kHanBlock = 8192;
-            const std::size_t hanCount = accel->hanNames.size();
-            const std::size_t hanBatches = (hanCount + kHanBlock - 1) / kHanBlock;
-            hanHits.resize(hanBatches);
-            pool.parallelFor(hanBatches, [&](std::size_t b) {
+        if (wantPinyin || wantInitials) {
+            ensureSearchAccelNames(index, *accel, pool, wantPinyin, wantInitials);
+            pool.parallelFor(chunks, [&](std::size_t c) {
                 if (cancelled.load(std::memory_order_relaxed) || (isCancelled && isCancelled())) {
                     cancelled.store(true, std::memory_order_relaxed);
                     return;
                 }
                 if (budget.isExceeded())
                     return;
-                const std::size_t from = b * kHanBlock;
-                const std::size_t to = std::min(hanCount, from + kHanBlock);
-                std::vector<std::uint32_t>& dst = hanHits[b];
-                const SearchAccel::HanName* const hans = accel->hanNames.data();
-                std::size_t pending = 0;
-                for (std::size_t i = from; i < to; ++i) {
-                    if (budget.isExceeded())
-                        break;
-                    const SearchAccel::HanName& h = hans[i];
-                    bool maskHit = false;
-                    for (const NameMatcher::LiteralTermRef& term : litPath.terms) {
-                        if (term.pinyin && term.pinyin->mayMatch(h.masks)) {
-                            maskHit = true;
-                            break;
+                ChunkMatches matches {chunkHits[c], budget, accel->chunkFirstName[c], accel->chunkFirstName[c + 1]};
+                const auto include = [&](std::uint32_t nid, std::string_view nm, std::size_t extLen, bool han) {
+                    if (litPath.decides)
+                        return matches.append(nid);
+                    const auto kind = matcher.classifyName(nm, extLen, han);
+                    return kind == NameMatcher::NameCandidate::None || matches.append(packId(nid, kind));
+                };
+                if (wantPinyin && accel->chunkHanStart[c] != accel->chunkHanStart[c + 1]) {
+                    matches.nextSource();
+                    for (auto i = accel->chunkHanStart[c]; i < accel->chunkHanStart[c + 1]; ++i) {
+                        if (budget.isExceeded())
+                            return;
+                        const auto& h = accel->hanNames[i];
+                        if (matches.contains(h.nameId))
+                            continue;
+                        std::size_t extLen = 0;
+                        std::string_view nm;
+                        for (const auto& term : litPath.terms) {
+                            if (!term.pinyin || !term.pinyin->mayMatch(h.masks))
+                                continue;
+                            if (nm.empty())
+                                nm = index.nameWithExt(accel->nameOffsets[h.nameId], extLen);
+                            if (term.pinyin->findUtf8(nm)) {
+                                if (!include(h.nameId, nm, extLen, true))
+                                    return;
+                                break;
+                            }
                         }
-                    }
-                    if (!maskHit)
-                        continue;
-                    std::size_t extLen = 0;
-                    const std::string_view nm = index.nameWithExt(accel->nameOffsets[h.nameId], extLen);
-                    bool matchedPinyin = false;
-                    for (const NameMatcher::LiteralTermRef& term : litPath.terms) {
-                        if (term.pinyin && term.pinyin->mayMatch(h.masks) && term.pinyin->findUtf8(nm)) {
-                            matchedPinyin = true;
-                            break;
-                        }
-                    }
-                    if (!matchedPinyin)
-                        continue;
-                    bool pushed = false;
-                    if (litPath.decides) {
-                        dst.push_back(h.nameId);
-                        pushed = true;
-                    } else {
-                        const auto kind = matcher.classifyName(nm, extLen, true);
-                        if (kind != NameMatcher::NameCandidate::None) {
-                            dst.push_back(packId(h.nameId, kind));
-                            pushed = true;
-                        }
-                    }
-                    if (pushed && budget.flushStep && ++pending >= budget.flushStep) {
-                        const std::size_t k = pending;
-                        pending = 0;
-                        if (!budget.add(k))
-                            break;
                     }
                 }
-                if (pending > 0)
-                    budget.add(pending);
+                if (wantInitials && accel->chunkProgStart[c] != accel->chunkProgStart[c + 1]) {
+                    matches.nextSource();
+                    for (auto i = accel->chunkProgStart[c]; i < accel->chunkProgStart[c + 1]; ++i) {
+                        if (budget.isExceeded())
+                            return;
+                        const auto nid = accel->programNames[i];
+                        if (matches.contains(nid))
+                            continue;
+                        std::size_t extLen = 0;
+                        bool han = false;
+                        const std::string_view nm = index.nameWithTraits(accel->nameOffsets[nid], extLen, han);
+                        const std::string_view stem = nm.substr(0, nm.size() - 4);
+                        for (const auto& term : litPath.terms) {
+                            if (term.initials && text::wordInitialsMatch(stem, term.text)) {
+                                if (!include(nid, nm, extLen, han))
+                                    return;
+                                break;
+                            }
+                        }
+                    }
+                }
+                matches.finish();
             });
             if (cancelled.load())
                 return {.cancelled = true};
@@ -1141,121 +1178,14 @@ DistinctNameMatchResult matchDistinctNamesAccel(const FileIndex& index,
                 return {.overLimit = true};
         }
 
-        std::vector<std::uint32_t> progHits;
-        if (anyInitials) {
-            const std::size_t progCount = accel->programNames.size();
-            if (progCount <= 4096) {
-                for (const std::uint32_t nid : accel->programNames) {
-                    std::size_t extLen = 0;
-                    bool han = false;
-                    const std::string_view nm = index.nameWithTraits(accel->nameOffsets[nid], extLen, han);
-                    const std::string_view stem = nm.substr(0, nm.size() - 4);
-                    bool matchedInit = false;
-                    for (const NameMatcher::LiteralTermRef& term : litPath.terms) {
-                        if (term.initials && text::wordInitialsMatch(stem, term.text)) {
-                            matchedInit = true;
-                            break;
-                        }
-                    }
-                    if (!matchedInit)
-                        continue;
-                    bool pushed = false;
-                    if (litPath.decides) {
-                        progHits.push_back(nid);
-                        pushed = true;
-                    } else {
-                        const auto kind = matcher.classifyName(nm, extLen, han);
-                        if (kind != NameMatcher::NameCandidate::None) {
-                            progHits.push_back(packId(nid, kind));
-                            pushed = true;
-                        }
-                    }
-                    if (pushed && !budget.add(1))
-                        return {.overLimit = true};
-                }
-            } else {
-                constexpr std::size_t kProgBlock = 4096;
-                const std::size_t progBatches = (progCount + kProgBlock - 1) / kProgBlock;
-                std::vector<std::vector<std::uint32_t>> localProg(progBatches);
-                pool.parallelFor(progBatches, [&](std::size_t b) {
-                    if (cancelled.load(std::memory_order_relaxed) || (isCancelled && isCancelled())) {
-                        cancelled.store(true, std::memory_order_relaxed);
-                        return;
-                    }
-                    if (budget.isExceeded())
-                        return;
-                    const std::size_t from = b * kProgBlock;
-                    const std::size_t to = std::min(progCount, from + kProgBlock);
-                    std::vector<std::uint32_t>& dst = localProg[b];
-                    std::size_t pending = 0;
-                    for (std::size_t i = from; i < to; ++i) {
-                        if (budget.isExceeded())
-                            break;
-                        const std::uint32_t nid = accel->programNames[i];
-                        std::size_t extLen = 0;
-                        bool han = false;
-                        const std::string_view nm = index.nameWithTraits(accel->nameOffsets[nid], extLen, han);
-                        const std::string_view stem = nm.substr(0, nm.size() - 4);
-                        bool matchedInit = false;
-                        for (const NameMatcher::LiteralTermRef& term : litPath.terms) {
-                            if (term.initials && text::wordInitialsMatch(stem, term.text)) {
-                                matchedInit = true;
-                                break;
-                            }
-                        }
-                        if (!matchedInit)
-                            continue;
-                        bool pushed = false;
-                        if (litPath.decides) {
-                            dst.push_back(nid);
-                            pushed = true;
-                        } else {
-                            const auto kind = matcher.classifyName(nm, extLen, han);
-                            if (kind != NameMatcher::NameCandidate::None) {
-                                dst.push_back(packId(nid, kind));
-                                pushed = true;
-                            }
-                        }
-                        if (pushed && budget.flushStep && ++pending >= budget.flushStep) {
-                            const std::size_t k = pending;
-                            pending = 0;
-                            if (!budget.add(k))
-                                break;
-                        }
-                    }
-                    if (pending > 0)
-                        budget.add(pending);
-                });
-                if (cancelled.load())
-                    return {.cancelled = true};
-                if (budget.isExceeded())
-                    return {.overLimit = true};
-                for (const auto& v : localProg)
-                    progHits.insert(progHits.end(), v.begin(), v.end());
-            }
-        }
-
-        std::size_t total = progHits.size();
+        std::size_t total = 0;
         for (const auto& v : chunkHits)
             total += v.size();
-        for (const auto& v : hanHits)
-            total += v.size();
-        if (maxMatches > 0 && total > maxMatches)
-            return {.overLimit = true};
         auto out = std::make_shared<std::vector<std::uint32_t>>();
         out->reserve(total);
         for (const auto& v : chunkHits)
             out->insert(out->end(), v.begin(), v.end());
-        const bool hadExtraSources = !progHits.empty()
-            || std::ranges::any_of(hanHits, [](const auto& v) { return !v.empty(); });
-        for (const auto& v : hanHits)
-            out->insert(out->end(), v.begin(), v.end());
-        out->insert(out->end(), progHits.begin(), progHits.end());
-        if (hadExtraSources || litPath.terms.size() > 1) {
-            std::sort(out->begin(), out->end());
-            out->erase(std::unique(out->begin(), out->end()), out->end());
-        }
-        cache->store(accel, sig, out);
+        accel->matches.store(sig, out);
         return {.names = std::move(out)};
     }
 
@@ -1314,8 +1244,43 @@ DistinctNameMatchResult matchDistinctNamesAccel(const FileIndex& index,
     out->reserve(total);
     for (const auto& v : chunkHits)
         out->insert(out->end(), v.begin(), v.end());
-    cache->store(accel, sig, out);
+    accel->matches.store(sig, out);
     return {.names = std::move(out)};
+}
+
+// A few matching names can still mean hundreds of thousands of entries
+// (index.js in many projects). Split those lists too, so ranking them can
+// share the pool and notice a new query between batches.
+constexpr std::size_t kPostingBatch = 2048;
+struct NameBatch {
+    std::size_t first;
+    std::size_t end;
+    std::size_t skip = 0; // nonzero only for a batch of one long list
+};
+
+std::vector<NameBatch> splitPostings(const SearchAccel& accel, std::span<const std::uint32_t> names)
+{
+    std::vector<NameBatch> batches;
+    std::size_t first = 0;
+    std::size_t pending = 0;
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        const auto count = accel.entriesOf(names[i] & NameMatchCache::kNameMask).size();
+        if (pending && pending + count > kPostingBatch) {
+            batches.push_back({first, i});
+            first = i;
+            pending = 0;
+        }
+        if (count > kPostingBatch) {
+            for (std::size_t skip = 0; skip < count; skip += kPostingBatch)
+                batches.push_back({i, i + 1, skip});
+            first = i + 1;
+        } else {
+            pending += count;
+        }
+    }
+    if (pending)
+        batches.push_back({first, names.size()});
+    return batches;
 }
 
 // The best `limit` of `hits`, best first. Picked, then only those sorted:
@@ -1646,22 +1611,21 @@ NameSearchOutput search(const FileIndex& index, const NameMatcher& matcher, cons
                 // Estimate candidate posting count to decide single-thread vs parallel Pass 2.
                 const std::size_t nameCount = matchedNames->size();
                 std::size_t totalPostings = 0;
-                bool smallWork = (nameCount <= 4096);
-                if (smallWork) {
+                constexpr std::size_t kNameBatch = 256;
+                std::vector<NameBatch> batches;
+                const bool fewNames = nameCount <= 4096;
+                if (fewNames) {
                     for (const std::uint32_t packed : *matchedNames) {
                         const std::uint32_t nid = packed & NameMatchCache::kNameMask;
-                        totalPostings += accel->nameEntryStart[nid + 1] - accel->nameEntryStart[nid];
-                        if (totalPostings + tailCount + moved.size() > 2048) {
-                            smallWork = false;
+                        totalPostings += accel->entriesOf(nid).size();
+                        if (totalPostings > kPostingBatch) {
+                            batches = splitPostings(*accel, *matchedNames);
                             break;
                         }
                     }
-                    if (smallWork && totalPostings + tailCount + moved.size() > 2048)
-                        smallWork = false;
                 }
-
-                constexpr std::size_t kNameBatch = 256;
-                const std::size_t nameBatches = (nameCount + kNameBatch - 1) / kNameBatch;
+                const bool smallWork = fewNames && totalPostings + tailCount + moved.size() <= kPostingBatch;
+                const std::size_t nameBatches = batches.empty() ? (nameCount + kNameBatch - 1) / kNameBatch : batches.size();
                 const std::size_t parts = smallWork
                     ? 1
                     : std::max<std::size_t>(1, std::min(nameBatches + ((tailCount > 0 || !moved.empty()) ? 1 : 0),
@@ -1830,14 +1794,16 @@ NameSearchOutput search(const FileIndex& index, const NameMatcher& matcher, cons
                             cancelled.store(true, std::memory_order_relaxed);
                             return;
                         }
-                        const std::size_t from = b * kNameBatch;
-                        const std::size_t to = std::min(nameCount, from + kNameBatch);
-                        for (std::size_t i = from; i < to; ++i) {
+                        const auto batch = batches.empty()
+                            ? NameBatch {b * kNameBatch, std::min(nameCount, (b + 1) * kNameBatch)} : batches[b];
+                        for (std::size_t i = batch.first; i < batch.end; ++i) {
                             const std::uint32_t packed = (*matchedNames)[i];
                             const std::uint32_t nid = packed & NameMatchCache::kNameMask;
                             const bool isFuzzyOnly = (packed & NameMatchCache::kFuzzyFlag) != 0;
                             const std::uint32_t expectedOffset = accel->nameOffsets[nid];
-                            const auto postings = accel->entriesOf(nid);
+                            auto postings = accel->entriesOf(nid);
+                            if (!batches.empty() && postings.size() > kPostingBatch)
+                                postings = postings.subspan(batch.skip, std::min(kPostingBatch, postings.size() - batch.skip));
                             if (postings.empty())
                                 continue;
 
@@ -3421,7 +3387,7 @@ bool isWorkFile(std::string_view name, bool isDir) noexcept
 std::vector<EntryId> findRelativePath(const FileIndex& index, const std::vector<std::string>& names, bool foldersOnly,
     std::size_t limit, WorkerPool& pool, const std::function<bool()>& isCancelled)
 {
-    if (names.empty() || limit == 0 || names.back().size() > 0xFFFF)
+    if (names.empty() || limit == 0 || names.back().size() > 0xFFFF || (isCancelled && isCancelled()))
         return {};
     const std::string& last = names.back();
     const std::size_t slotCount = index.slotCount();
@@ -3440,10 +3406,16 @@ std::vector<EntryId> findRelativePath(const FileIndex& index, const std::vector<
         if (const auto accel = acquireSearchAccel(index, pool, moved)) {
             std::vector<std::uint32_t> matchedNids;
             const std::uint8_t lastExtLen = extensionLength(last, false);
-            if (lastExtLen > 0 && lastExtLen < 0x80) {
+            // Reuse an existing extension table. For one exact filename the
+            // chunk scan costs far less than building buckets for every name.
+            if (lastExtLen > 0 && lastExtLen < 0x80
+                && (accel->lazyBuilt.load(std::memory_order_acquire) & SearchAccel::kLazyExt)) {
                 ensureSearchAccelExt(index, *accel, pool);
                 const std::string foldedExt = text::foldAscii(std::string_view(last).substr(last.size() - lastExtLen));
+                std::size_t checked = 0;
                 for (const std::uint32_t nid : accel->namesWithExtension(index, foldedExt)) {
+                    if (++checked % kPostingBatch == 0 && isCancelled && isCancelled())
+                        return {};
                     const std::string_view nm = index.nameAt(accel->nameOffsets[nid]);
                     if (nm.size() == last.size() && text::equalsIgnoreAsciiCase(nm, last))
                         matchedNids.push_back(nid);
@@ -3517,12 +3489,31 @@ std::vector<EntryId> findRelativePath(const FileIndex& index, const std::vector<
                     matchedNids.insert(matchedNids.end(), v.begin(), v.end());
             }
 
+            // Postings from different slices aren't ordered. Keep the lowest
+            // IDs in a bounded heap, including later renames to a lower ID.
             std::vector<EntryId> ids;
+            const auto canEnter = [&](EntryId id) { return ids.size() < limit || id < ids.front(); };
+            const auto keep = [&](EntryId id) {
+                if (ids.size() < limit) {
+                    ids.push_back(id);
+                    if (ids.size() == limit)
+                        std::make_heap(ids.begin(), ids.end());
+                } else {
+                    std::pop_heap(ids.begin(), ids.end());
+                    ids.back() = id;
+                    std::push_heap(ids.begin(), ids.end());
+                }
+            };
             if (!matchedNids.empty())
                 ensureSearchAccelEntries(index, *accel, pool);
+            std::size_t checked = 0;
             for (const std::uint32_t nid : matchedNids) {
                 const std::uint32_t expectedOffset = accel->nameOffsets[nid];
                 for (const EntryId id : accel->entriesOf(nid)) {
+                    if (++checked % kPostingBatch == 0 && isCancelled && isCancelled())
+                        return {};
+                    if (!canEnter(id))
+                        continue;
                     const EntryScan& e = index.scan(id);
                     if ((e.flags & (EntryFlag::Deleted | EntryFlag::Root)) || (foldersOnly && !e.isDir())
                         || e.nameOffset != expectedOffset)
@@ -3530,34 +3521,26 @@ std::vector<EntryId> findRelativePath(const FileIndex& index, const std::vector<
                     if (!moved.empty() && std::binary_search(moved.begin(), moved.end(), id))
                         continue;
                     if (parentsMatch(e.parent))
-                        ids.push_back(id);
+                        keep(id);
                 }
             }
-            for (std::size_t rawId = accel->indexedSlots; rawId < slotCount; ++rawId) {
-                const auto id = static_cast<EntryId>(rawId);
+            const auto checkLive = [&](EntryId id) {
                 const EntryScan& e = index.scan(id);
                 if ((e.flags & (EntryFlag::Deleted | EntryFlag::Root)) || (foldersOnly && !e.isDir()))
-                    continue;
+                    return;
                 const std::string_view nm = index.name(e);
                 if (nm.size() == last.size() && text::equalsIgnoreAsciiCase(nm, last) && parentsMatch(e.parent))
-                    ids.push_back(id);
-            }
+                    keep(id);
+            };
             for (const EntryId id : moved) {
-                if (id >= slotCount)
-                    continue;
-                const EntryScan& e = index.scan(id);
-                if ((e.flags & (EntryFlag::Deleted | EntryFlag::Root)) || (foldersOnly && !e.isDir()))
-                    continue;
-                const std::string_view nm = index.name(e);
-                if (nm.size() == last.size() && text::equalsIgnoreAsciiCase(nm, last) && parentsMatch(e.parent))
-                    ids.push_back(id);
+                if (id >= slotCount || !canEnter(id))
+                    break; // sorted by ID
+                checkLive(id);
             }
+            for (std::size_t i = accel->indexedSlots; i < slotCount && ids.size() < limit; ++i)
+                checkLive(static_cast<EntryId>(i));
             if (isCancelled && isCancelled())
                 return {};
-            if (ids.size() > limit) {
-                std::nth_element(ids.begin(), ids.begin() + static_cast<std::ptrdiff_t>(limit), ids.end());
-                ids.resize(limit);
-            }
             std::sort(ids.begin(), ids.end());
             return ids;
         }

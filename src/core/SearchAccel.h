@@ -2,17 +2,45 @@
 
 #include "FileIndex.h"
 #include "Pinyin.h"
+#include "Query.h"
 #include "TextUtil.h"
 
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <span>
 #include <string_view>
 #include <vector>
 
 namespace ws {
+
+// Matched NameIds belong to exactly one SearchAccel. Holding that snapshot
+// also keeps its prefix cache alive across concurrent FileIndex::trimCaches().
+class NameMatchCache {
+public:
+    static constexpr std::uint32_t kFuzzyFlag = 0x8000'0000u;
+    static constexpr std::uint32_t kNameMask = 0x7FFF'FFFFu;
+    using Names = std::shared_ptr<const std::vector<std::uint32_t>>;
+    struct Lookup {
+        Names names;
+        bool exact = false;
+    };
+
+    Lookup find(const NameMatcher& matcher, const NameMatcher::CacheSignature& sig);
+    void store(const NameMatcher::CacheSignature& sig, const Names& names);
+
+private:
+    struct Slot {
+        NameMatcher::CacheSignature sig;
+        Names names;
+        std::uint64_t lastUse = 0;
+    };
+    std::mutex m_mutex;
+    std::uint64_t m_clock = 0;
+    std::vector<Slot> m_entries;
+};
 
 // Read-only acceleration tables derived lazily from a privately held FileIndex
 // under FileIndex::readLock(). The name/extension/entry subsets are filled on
@@ -40,6 +68,7 @@ struct SearchAccel {
     std::size_t indexedNameChunks = 0;
     std::uint32_t distinctNames = 0;
     std::uint64_t generation = 0;
+    mutable NameMatchCache matches;
 
     // Chunk metadata & O(1) byte-position / offset -> NameId mapping.
     std::vector<std::uint32_t> chunkFirstName; // size = indexedNameChunks + 1
@@ -61,17 +90,25 @@ struct SearchAccel {
     mutable std::vector<ExtSlot> extTable;           // power-of-two capacity (or empty)
     mutable std::vector<std::uint32_t> extNameIds;
 
-    // CSR inverted index: NameId -> non-deleted non-root EntryIds (< indexedSlots) (lazy).
-    mutable std::vector<std::uint32_t> nameEntryStart; // size = distinctNames + 1
+    // A name with one entry holds its EntryId directly. For shared names the
+    // low 24 bits point just past the list, the high byte gives its length.
+    // Lists of 255 or more store the full length immediately after the IDs.
+    static constexpr unsigned kEntryBits = 24;
+    static constexpr std::uint32_t kEntryMask = (1u << kEntryBits) - 1;
+    static constexpr std::uint32_t kLongList = 255;
+    static_assert(FileIndex::kAccelMaxSlots + FileIndex::kAccelMaxSlots / kLongList < kEntryMask);
+    mutable std::vector<EntryId> nameEntry; // one per NameId, kNoEntry for none
     mutable std::vector<EntryId> nameEntries;
 
     // Lazy segment state. buildSearchAccel() fills only the always-needed name
     // lookup core; names/ext/entries are filled on first use by the matching
     // ensure helpers in NameSearch.cpp (lock-free acquire fast path, lazyMutex
     // on miss, release publish after swap).
-    static constexpr std::uint8_t kLazyNames = 1;
+    static constexpr std::uint8_t kLazyHan = 1;
     static constexpr std::uint8_t kLazyExt = 2;
     static constexpr std::uint8_t kLazyEntries = 4;
+    static constexpr std::uint8_t kLazyPrograms = 8;
+    static constexpr std::uint8_t kLazyNames = kLazyHan | kLazyPrograms;
     mutable std::mutex lazyMutex;
     mutable std::atomic<std::uint8_t> lazyBuilt {0};
 
@@ -98,6 +135,7 @@ struct SearchAccel {
         return false;
     }
 
+    // Capacity of the lookup tables, excluding cached query results.
     std::size_t memoryBytes() const
     {
         const std::lock_guard lock(lazyMutex);
@@ -111,7 +149,7 @@ struct SearchAccel {
             + programNames.capacity() * sizeof(std::uint32_t)
             + extTable.capacity() * sizeof(ExtSlot)
             + extNameIds.capacity() * sizeof(std::uint32_t)
-            + nameEntryStart.capacity() * sizeof(std::uint32_t)
+            + nameEntry.capacity() * sizeof(EntryId)
             + nameEntries.capacity() * sizeof(EntryId);
     }
 
@@ -139,9 +177,15 @@ struct SearchAccel {
 
     std::span<const EntryId> entriesOf(std::uint32_t nameId) const noexcept
     {
-        const std::uint32_t from = nameEntryStart[nameId];
-        const std::uint32_t to = nameEntryStart[nameId + 1];
-        return {nameEntries.data() + from, to - from};
+        const EntryId& entry = nameEntry[nameId];
+        if (entry <= kEntryMask)
+            return {&entry, 1};
+        if (entry == kNoEntry)
+            return {};
+        const std::uint32_t end = entry & kEntryMask;
+        const std::uint32_t length = entry >> kEntryBits;
+        const std::uint32_t count = length == kLongList ? nameEntries[end] : length;
+        return {nameEntries.data() + end - count, count};
     }
 
     std::span<const std::uint32_t> namesWithExtension(const FileIndex& index, std::string_view foldedExt) const noexcept

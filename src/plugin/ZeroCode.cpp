@@ -5,6 +5,9 @@
 
 #include <QDir>
 
+#include <algorithm>
+#include <utility>
+
 #include <shlobj.h>
 
 using namespace Qt::StringLiterals;
@@ -33,6 +36,8 @@ namespace {
 
 QString expanded(const QString& path)
 {
+    if (!path.contains(u'%'))
+        return path;
     // Older zero-code manifests name these folders below %USERPROFILE%.
     // Resolve the symbolic prefix before expanding the environment so moved
     // and OneDrive-managed folders follow the user's current Windows settings.
@@ -91,7 +96,7 @@ Items runZeroCode(const Command& command, const QString& text, const QString& lo
             item.title = words.isEmpty() ? displayWebUrl(item.open.target) : words;
         item.subtitle = displayWebUrl(item.open.target);
         item.copy = item.open.target;
-        items.push_back(item);
+        items.push_back(std::move(item));
         break;
     }
     case Run::Kind::Program: {
@@ -103,7 +108,7 @@ Items runZeroCode(const Command& command, const QString& text, const QString& lo
         if (item.title.isEmpty())
             item.title = QFileInfo(item.open.target).completeBaseName();
         item.subtitle = item.open.args.isEmpty() ? item.open.target : item.open.target + u' ' + item.open.args;
-        items.push_back(item);
+        items.push_back(std::move(item));
         break;
     }
     case Run::Kind::Folder: {
@@ -114,7 +119,7 @@ Items runZeroCode(const Command& command, const QString& text, const QString& lo
             item.title = QFileInfo(item.open.target).fileName();
         item.subtitle = item.open.target;
         item.copy = item.open.target;
-        items.push_back(item);
+        items.push_back(std::move(item));
         break;
     }
     case Run::Kind::Search: {
@@ -124,33 +129,42 @@ Items runZeroCode(const Command& command, const QString& text, const QString& lo
         if (item.title.isEmpty())
             item.title = item.searchQuery;
         item.subtitle = item.searchQuery;
-        items.push_back(item);
+        items.push_back(std::move(item));
         break;
     }
     case Run::Kind::Items: {
+        const auto terms = words.split(u' ', Qt::SkipEmptyParts);
+        const auto fallbackIcon = parseIcon(command.icon);
         for (const QJsonValue& v : command.run.items) {
-            Item item = parseItem(v.toObject());
-            if (item.title.isEmpty())
-                continue;
-            if (!words.isEmpty()) {
-                const QString haystack = item.match.isEmpty() ? item.title + u'\n' + item.subtitle : item.match;
-                bool all = true;
-                for (const QString& word : words.split(u' ', Qt::SkipEmptyParts))
-                    all = all && haystack.contains(word, Qt::CaseInsensitive);
-                if (!all)
+            const QJsonObject row = v.toObject();
+            // Avoid decoding actions, previews and icons for discarded rows.
+            if (!terms.isEmpty()) {
+                QString haystack = row.value(u"match"_s).toString();
+                if (haystack.isEmpty())
+                    haystack = row.value(u"title"_s).toString() + u'\n' + row.value(u"subtitle"_s).toString();
+                if (!std::ranges::all_of(terms, [&](const QString& word) {
+                        return haystack.contains(word, Qt::CaseInsensitive);
+                    }))
                     continue;
             }
+            Item item = parseItem(row);
+            if (item.title.isEmpty())
+                continue;
             if (item.icon.kind == IconSpec::Kind::None)
-                item.icon = parseIcon(command.icon);
+                item.icon = fallbackIcon;
             // A manifest is written once for every machine: %USERPROFILE%
             // and the like in a path are expanded here.
+            const bool showTarget = item.open.kind == Open::Kind::Path && item.subtitle.contains(u'%')
+                && item.subtitle == item.open.target;
             if (item.open.kind == Open::Kind::Path) {
                 item.open.target = QDir::toNativeSeparators(expanded(item.open.target));
                 item.open.cwd = QDir::toNativeSeparators(expanded(item.open.cwd));
             }
-            if (item.subtitle.contains(u'%'))
+            if (showTarget)
+                item.subtitle = item.open.target;
+            else if (item.subtitle.contains(u'%'))
                 item.subtitle = QDir::toNativeSeparators(expanded(item.subtitle));
-            items.push_back(item);
+            items.push_back(std::move(item));
             if (items.size() >= kMaxItems)
                 break;
         }

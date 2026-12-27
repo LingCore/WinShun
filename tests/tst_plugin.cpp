@@ -1982,8 +1982,11 @@ private slots:
         QVERIFY(f.host->query(u"ssh fuwu"_s, Scope::All, 6));
         QCOMPARE(f.finalFor(6)->items.size(), 1);
         QCOMPARE(f.finalFor(6)->items[0].title, u"服务器"_s);
-        QVERIFY(f.host->query(u"ssh nas"_s, Scope::All, 7));
+        QVERIFY(f.host->query(u"ssh 168  NAS"_s, Scope::All, 7));
+        QCOMPARE(f.finalFor(7)->items.size(), 1);
         QCOMPARE(f.finalFor(7)->items[0].copy, u"ssh nas"_s);
+        QVERIFY(f.host->query(u"ssh 服务器 fuwu"_s, Scope::All, 13));
+        QVERIFY(f.finalFor(13)->items.isEmpty()); // explicit match replaces the displayed title
         // Not in 全部, and not a keyword.
         QVERIFY(!f.host->query(u"gh x"_s, Scope::Files, 8));
         QVERIFY(!f.host->query(u"ghx"_s, Scope::All, 9));

@@ -3,6 +3,7 @@
 #include "Query.h"
 #include "Wtf8.h"
 
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -159,6 +160,8 @@ QString webAddressPath(const QString& address)
 
 std::optional<TypedKeyword> typedKeyword(const WebShortcuts& shortcuts, QStringView text)
 {
+    if (shortcuts.isEmpty())
+        return std::nullopt;
     text = text.trimmed();
     qsizetype end = 0;
     while (end < text.size() && !text[end].isSpace())
@@ -175,6 +178,8 @@ std::optional<TypedKeyword> typedKeyword(const WebShortcuts& shortcuts, QStringV
             break; // a page takes no words; its keyword may still end them for another's search
         return TypedKeyword {i, words};
     }
+    if (end == text.size())
+        return std::nullopt; // just one word, already checked
     // The words first and the keyword after them ("how to cook eggs gg"), for
     // whoever thinks of the site last (GitHub #320).
     qsizetype start = text.size();
@@ -185,7 +190,7 @@ std::optional<TypedKeyword> typedKeyword(const WebShortcuts& shortcuts, QStringV
     if (before.isEmpty())
         return std::nullopt;
     for (qsizetype i = 0; i < shortcuts.size(); ++i) {
-        if (shortcuts[i].searches() && shortcuts[i].keyword.compare(last, Qt::CaseInsensitive) == 0)
+        if (shortcuts[i].keyword.compare(last, Qt::CaseInsensitive) == 0 && shortcuts[i].searches())
             return TypedKeyword {i, before.toString(), true};
     }
     return std::nullopt;
@@ -361,6 +366,7 @@ std::optional<WebShortcutFile> readWebShortcutsFile(QByteArrayView json, bool* n
         return std::nullopt;
     }
     WebShortcutFile result;
+    QHash<QString, qsizetype> positions;
     for (const QJsonValue& value : file.value(u"shortcuts"_s).toArray()) {
         const QJsonObject entry = value.toObject();
         WebShortcutFileEntry read;
@@ -385,13 +391,14 @@ std::optional<WebShortcutFile> readWebShortcutsFile(QByteArrayView json, bool* n
             read.iconData = QByteArray::fromBase64(icon.mid(comma + 1).toLatin1());
         }
         // The later of two with one keyword: it replaces the earlier in its place.
-        const auto same = std::find_if(result.entries.begin(), result.entries.end(), [&](const WebShortcutFileEntry& e) {
-            return e.shortcut.keyword.compare(shortcut.keyword, Qt::CaseInsensitive) == 0;
-        });
-        if (same != result.entries.end())
-            *same = read;
-        else
-            result.entries.append(read);
+        const auto key = shortcut.keyword.toCaseFolded();
+        const auto pos = positions.value(key, -1);
+        if (pos < 0) {
+            positions.insert(key, result.entries.size());
+            result.entries.append(std::move(read));
+        } else {
+            result.entries[pos] = std::move(read);
+        }
     }
     return result;
 }
@@ -399,15 +406,20 @@ std::optional<WebShortcutFile> readWebShortcutsFile(QByteArrayView json, bool* n
 WebMerge mergeWebShortcuts(WebShortcuts& into, const WebShortcuts& from)
 {
     WebMerge merge;
+    QHash<QString, qsizetype> positions;
+    positions.reserve(into.size() + from.size());
+    // If the existing list already has duplicates, replace its first match.
+    for (qsizetype i = into.size(); i > 0; --i)
+        positions.insert(into.at(i - 1).keyword.toCaseFolded(), i - 1);
     for (const WebShortcut& shortcut : from) {
-        const auto same = std::find_if(into.begin(), into.end(), [&](const WebShortcut& s) {
-            return s.keyword.compare(shortcut.keyword, Qt::CaseInsensitive) == 0;
-        });
-        if (same == into.end()) {
+        const auto key = shortcut.keyword.toCaseFolded();
+        const auto pos = positions.value(key, -1);
+        if (pos < 0) {
+            positions.insert(key, into.size());
             into.append(shortcut);
             ++merge.added;
-        } else if (*same != shortcut) {
-            *same = shortcut;
+        } else if (into.at(pos) != shortcut) {
+            into[pos] = shortcut;
             ++merge.updated;
         } else {
             ++merge.unchanged;

@@ -500,18 +500,6 @@ std::shared_ptr<const SearchAccel> FileIndex::installSearchAccel(
     return res;
 }
 
-std::shared_ptr<void> FileIndex::searchCache() const
-{
-    const std::lock_guard lock(m_cacheMutex);
-    return m_searchCache;
-}
-
-void FileIndex::setSearchCache(std::shared_ptr<void> cache) const
-{
-    const std::lock_guard lock(m_cacheMutex);
-    m_searchCache = std::move(cache);
-}
-
 void FileIndex::trimCaches() const noexcept
 {
     const std::lock_guard lock(m_cacheMutex);
@@ -523,7 +511,6 @@ void FileIndex::trimCaches() const noexcept
     m_folderRanksVersion = ~std::uint64_t {0};
     m_folderSizesCache.reset();
     m_folderSizesVersion = ~std::uint64_t {0};
-    m_searchCache.reset();
 }
 
 void FileIndex::noteAccelMoved(EntryId id)

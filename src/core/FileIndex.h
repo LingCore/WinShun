@@ -443,8 +443,6 @@ public:
     std::shared_ptr<const SearchAccel> cachedSearchAccel(std::vector<EntryId>& movedOut, std::uint64_t& trimEpochOut) const;
     std::shared_ptr<const SearchAccel> installSearchAccel(
         std::shared_ptr<const SearchAccel> accel, std::uint64_t trimEpoch, std::vector<EntryId>& movedOut) const;
-    std::shared_ptr<void> searchCache() const;
-    void setSearchCache(std::shared_ptr<void> cache) const;
     void trimCaches() const noexcept;
 
     // The entries of a chunk, each put together as entry() does: for a pass
@@ -786,7 +784,6 @@ private:
     mutable std::shared_ptr<const std::vector<std::uint32_t>> m_folderRanksCache;
     mutable std::uint64_t m_folderSizesVersion = ~std::uint64_t {0};
     mutable std::shared_ptr<const std::vector<FileSize>> m_folderSizesCache;
-    mutable std::shared_ptr<void> m_searchCache;
 };
 
 std::uint8_t extensionLength(std::string_view name, bool isDir) noexcept;

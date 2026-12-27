@@ -165,6 +165,58 @@ private slots:
         QVERIFY(!overLimit);
     }
 
+    void searchAccelOverlappingMatches()
+    {
+        FileIndex index;
+        const auto root = index.addRoot("D:");
+        index.add(root, "报告_bg.txt", 0); // both literal and pinyin
+        index.add(root, "报告.pdf", 0);
+        index.add(root, "Budget Guide.exe", 0);
+        WorkerPool pool(4);
+        for (const auto& text : {u"bg"_s, u"bg bg"_s}) {
+            const NameMatcher matcher(parseQuery(text));
+            bool overLimit = false;
+            QCOMPARE(matchDistinctNamesAccelForTest(index, matcher, 3, pool, overLimit), std::size_t {3});
+            QVERIFY(!overLimit);
+            QCOMPARE(matchDistinctNamesAccelForTest(index, matcher, 2, pool, overLimit), std::size_t {0});
+            QVERIFY(overLimit);
+            const auto out = searchNames(index, matcher, {}, pool, {});
+            QCOMPARE(out.totalMatches, std::size_t {3});
+            QCOMPARE(out.hits.size(), std::size_t {3});
+        }
+    }
+
+    void searchWhileTrimming()
+    {
+        FileIndex index;
+        const auto root = index.addRoot("D:");
+        const auto id = index.add(root, "record-9277.txt", 0);
+        const NameMatcher matcher(parseQuery(u"record-9277"_s));
+        WorkerPool pool(1);
+        // IdleTrim drops the index's reference, even while a reader is
+        // getting or publishing its prefix cache. The query must keep its own.
+        std::atomic<bool> failed = false;
+        std::jthread trim([&](std::stop_token stop) {
+            try {
+                while (!stop.stop_requested()) {
+                    index.trimCaches();
+                    std::this_thread::yield();
+                }
+            } catch (...) {
+                failed = true;
+            }
+        });
+        for (int i = 0; i < 4000; ++i) {
+            const auto lock = index.readLock();
+            const auto out = searchNames(index, matcher, {}, pool, {});
+            QCOMPARE(out.totalMatches, std::size_t {1});
+            QCOMPARE(out.hits.front().id, id);
+        }
+        trim.request_stop();
+        trim.join();
+        QVERIFY(!failed);
+    }
+
     void searchAccelLazySections()
     {
         // buildSearchAccel fills only the always-needed name lookup core; the
@@ -176,6 +228,7 @@ private slots:
         index.add(dir, "报告.txt", 0);
         index.add(dir, "a_1.md", 0);
         index.add(dir, "setup.exe", 0);
+        const EntryId numbered = index.add(dir, "1_2.exe", 0);
         WorkerPool pool(4);
 
         QVERIFY(ws::warmSearchAccel(index, pool));
@@ -185,14 +238,14 @@ private slots:
         QVERIFY(accel);
         QCOMPARE(accel->lazyBuilt.load(std::memory_order_acquire), std::uint8_t {0});
         QVERIFY(accel->hanNames.empty() && accel->programNames.empty());
-        QVERIFY(accel->extTable.empty() && accel->nameEntryStart.empty() && accel->nameEntries.empty());
+        QVERIFY(accel->extTable.empty() && accel->nameEntry.empty() && accel->nameEntries.empty());
 
         // Plain numeric literal query: only the postings are needed.
         const auto plain = searchNames(index, NameMatcher(ws::parseQuery(u"a_1"_s)), {.limit = 10}, pool, {});
         QCOMPARE(plain.totalMatches, std::size_t {1});
         QCOMPARE(accel->lazyBuilt.load(std::memory_order_acquire), SearchAccel::kLazyEntries);
-        QCOMPARE(accel->nameEntryStart.size(), static_cast<std::size_t>(accel->distinctNames + 1));
-        QVERIFY(!accel->nameEntries.empty());
+        QCOMPARE(accel->nameEntry.size(), static_cast<std::size_t>(accel->distinctNames));
+        QVERIFY(accel->nameEntries.empty());
         QVERIFY(accel->extTable.empty());
 
         // ext: query: the extension index is made on first use.
@@ -201,6 +254,13 @@ private slots:
         QCOMPARE(accel->lazyBuilt.load(std::memory_order_acquire),
             static_cast<std::uint8_t>(SearchAccel::kLazyEntries | SearchAccel::kLazyExt));
         QVERIFY(!accel->extTable.empty());
+
+        // Digits can be the initials of a program, but never need pinyin masks.
+        const auto digits = searchNames(index, NameMatcher(ws::parseQuery(u"12"_s)), {.limit = 10}, pool, {});
+        QCOMPARE(digits.totalMatches, std::size_t {1});
+        QCOMPARE(digits.hits.front().id, numbered);
+        QVERIFY(!accel->programNames.empty());
+        QVERIFY(accel->hanNames.empty());
 
         // Pinyin query: the Han name table is made on first use.
         const auto pinyin = searchNames(index, NameMatcher(ws::parseQuery(u"baogao"_s)), {.limit = 10}, pool, {});
@@ -214,6 +274,17 @@ private slots:
         QCOMPARE(again.totalMatches, std::size_t {1});
         QCOMPARE(accel->lazyBuilt.load(std::memory_order_acquire),
             static_cast<std::uint8_t>(SearchAccel::kLazyEntries | SearchAccel::kLazyExt | SearchAccel::kLazyNames));
+
+        // The other order, after trim. Syllable marks rule out program initials.
+        index.trimCaches();
+        const auto syllables = searchNames(index, NameMatcher(ws::parseQuery(u"bao'gao"_s)), {.limit = 10}, pool, {});
+        QCOMPARE(syllables.totalMatches, std::size_t {1});
+        const auto fresh = index.cachedSearchAccel(moved, epoch);
+        QVERIFY(fresh && !fresh->hanNames.empty());
+        QVERIFY(fresh->programNames.empty());
+        const auto both = searchNames(index, NameMatcher(ws::parseQuery(u"12"_s)), {.limit = 10}, pool, {});
+        QCOMPARE(both.totalMatches, std::size_t {1});
+        QCOMPARE(both.hits.front().id, numbered);
     }
 
     void searchAccelEntriesAcrossSlicesAndChunks()
@@ -246,6 +317,80 @@ private slots:
         std::sort(actual.begin(), actual.end());
         std::sort(expected.begin(), expected.end());
         QCOMPARE(actual, expected);
+    }
+
+    void searchAccelSharedNames()
+    {
+        // Names are stored before their entries and reused across slices.
+        // Exercise both sides of the short-list limit, including empty
+        // records and a shared name which becomes unique before the build.
+        FileIndex index;
+        const EntryId root = index.addRoot("D:");
+        const auto shared = index.storeName("shared.txt");
+        const auto pair = index.storeName("pair.txt");
+        const auto medium = index.storeName("medium.txt");
+        const auto longer = index.storeName("longer.txt");
+        const auto other = index.storeName("other.txt");
+        const auto unused = index.storeName("unused.txt");
+        std::vector<EntryId> expected;
+        for (int i = 0; i < 66000; ++i) {
+            const auto dir = index.add(root, "dir_" + std::to_string(i), EntryFlag::Directory);
+            expected.push_back(index.addStored(dir, shared, 0));
+            if (i < 2)
+                index.addStored(dir, pair, 0);
+            if (i < 254)
+                index.addStored(dir, medium, 0);
+            if (i < 255)
+                index.addStored(dir, longer, 0);
+        }
+        const auto only = index.addStored(root, other, 0);
+        const auto removed = index.addStored(index.parent(expected.front()), other, 0);
+        WorkerPool pool(4);
+        QVERIFY(warmSearchAccel(index, pool));
+        QVERIFY(index.remove(removed));
+        std::vector<EntryId> moved;
+        std::uint64_t epoch = 0;
+        const auto accel = index.cachedSearchAccel(moved, epoch);
+        QVERIFY(accel);
+        const auto before = accel->memoryBytes();
+        const NameMatcher matcher(parseQuery(u"shared.txt"_s));
+        const auto out = searchNames(index, matcher, {.limit = 20}, pool, {});
+        QCOMPARE(out.totalMatches, expected.size());
+        QCOMPARE(out.hits.size(), std::size_t {20});
+        for (std::size_t i = 0; i < out.hits.size(); ++i)
+            QCOMPARE(out.hits[i].id, expected[i]);
+        const auto entries = [&](std::uint32_t offset) { return accel->entriesOf(accel->locateExactOffset(offset)); };
+        const auto hits = entries(shared);
+        std::vector<EntryId> actual(hits.begin(), hits.end());
+        std::sort(actual.begin(), actual.end());
+        QCOMPARE(actual, expected);
+        QCOMPARE(entries(pair).size(), std::size_t {2});
+        QCOMPARE(entries(medium).size(), std::size_t {254});
+        QCOMPARE(entries(longer).size(), std::size_t {255});
+        QCOMPARE(entries(other).size(), std::size_t {1});
+        QCOMPARE(entries(other).front(), only);
+        QVERIFY(entries(unused).empty());
+        QVERIFY(entries(index.scan(root).nameOffset).empty());
+        // One word per name, with a separate list only for shared names.
+        QVERIFY(accel->memoryBytes() - before < (accel->distinctNames + expected.size() + 1000) * sizeof(EntryId));
+
+        // A cache hit on a single name may still have a long list to rank.
+        // Allow the initial check and the first batch, then change the query.
+        std::atomic<int> polls = 0;
+        const auto cancelled = searchNames(index, matcher, {.limit = 20}, pool, [&] { return ++polls >= 3; });
+        QVERIFY(cancelled.cancelled);
+        QVERIFY(cancelled.hits.empty());
+
+        // Completing an exact path needs neither all the matching IDs nor
+        // the full extension index. The subset must use the lowest IDs.
+        const auto paths = findRelativePath(index, {"SHARED.txt"}, false, 20, pool, {});
+        QCOMPARE(paths, std::vector<EntryId>(expected.begin(), expected.begin() + 20));
+        QVERIFY(paths.capacity() < expected.size());
+        QVERIFY(accel->extTable.empty());
+        QCOMPARE(findRelativePath(index, {"dir_65999", "shared.txt"}, false, 1, pool, {}),
+            std::vector<EntryId> {expected.back()});
+        polls = 0;
+        QVERIFY(findRelativePath(index, {"shared.txt"}, false, 20, pool, [&] { return ++polls >= 3; }).empty());
     }
 
     void searchAccelLazyAfterLiveMutations()
@@ -315,6 +460,12 @@ private slots:
         const auto initTail = searchNames(index, NameMatcher(ws::parseQuery(u"nt"_s)), {.limit = 10}, pool, {});
         QCOMPARE(initTail.totalMatches, std::size_t {1});
         QCOMPARE(initTail.hits[0].id, progTail);
+
+        // A rename can beat both the already indexed entry and a tail entry
+        // even when the result limit was reached before checking moved IDs.
+        QVERIFY(index.move(md1, dir2, "setup.exe"));
+        index.add(root, "Setup.exe", 0);
+        QCOMPARE(findRelativePath(index, {"SETUP.EXE"}, false, 1, pool, {}), std::vector<EntryId> {md1});
 
         // Non-chunk-stream query and findRelativePath miss must not eagerly build unused sections.
         index.trimCaches();
