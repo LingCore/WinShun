@@ -10,6 +10,6 @@ struct SmartRequest {
 };
 
 SmartRequest smartRequest(const Tab& tab);
-std::vector<FileEntry> smartEntries(const Tab& tab, const winshun::Json& answer);
+std::vector<FileEntry> smartEntries(const Tab& tab, const winshun::Json& answer, std::int64_t nowSec);
 
 } // namespace deskbox

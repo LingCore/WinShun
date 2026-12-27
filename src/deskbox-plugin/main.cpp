@@ -34,6 +34,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <ctime>
 #include <deque>
 #include <fstream>
 #include <iterator>
@@ -255,6 +256,16 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
                 {}, false, {}, Preview::Reorder);
             ok &= renderCase((L"icon-" + suffix).c_str(), "fluent", dark, lang, dpi, box, {items[1]},
                 {}, false, {}, Preview::DesktopIcon);
+            auto& smart = box.tabs.front();
+            smart.kind = deskbox::BoxKind::Smart;
+            smart.title = lang == "en" ? "Recent 7d" : "最近 7 天";
+            const Json answer = Json::Object {{"items", Json::Array {
+                Json::Object {{"path", "C:/Work/Project.v2"}, {"type", "folder"}, {"modified", nowSec - 3600}},
+                Json::Object {{"path", "C:/Work/Plan.pdf"}, {"type", "file"}, {"modified", nowSec - 86400}},
+                Json::Object {{"path", "C:/Work/Old.pdf"}, {"type", "file"}, {"modified", nowSec - 8 * 86400}},
+            }}};
+            ok &= renderCase((L"smart-" + suffix).c_str(), "fluent", dark, lang, dpi, box,
+                deskbox::smartEntries(smart, answer, nowSec));
         }
     }
 
@@ -2061,7 +2072,7 @@ private:
                     m_host->setSmartItems(t.id, {}, winshun::wide(zh("索引暂不可用", "WinShun index unavailable")));
                 continue;
             }
-            auto entries = deskbox::smartEntries(t, answer);
+            auto entries = deskbox::smartEntries(t, answer, std::time(nullptr));
             if (m_host)
                 m_host->setSmartItems(t.id, std::move(entries));
         }

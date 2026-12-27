@@ -19,6 +19,7 @@
 #include "Organizer.h"
 #include "PhosphorIcons.h"
 #include "PopupMenu.h"
+#include "SmartBox.h"
 #include "TestJunction.h"
 #include "WallpaperBlur.h"
 #include "Manifest.h"
@@ -148,6 +149,58 @@ private slots:
         QVERIFY(blurIt != m.settings.end());
         QCOMPARE(blurIt->min.value_or(-1.0), 0.0);
         QCOMPARE(blurIt->max.value_or(-1.0), 100.0);
+    }
+
+    void smartBoxDayRangeSurvivesReload()
+    {
+        Tab tab {.id = "reports", .kind = BoxKind::Smart, .smartScope = "files", .smartDays = 0};
+        QCOMPARE(tabFromJson(toJson(tab)).smartDays, 0);
+        // Old versions omitted smartDays only for unlimited smart tabs.
+        QCOMPARE(tabFromJson(winshun::Json::Object {{"kind", "smart"}, {"smartScope", "files"}}).smartDays, 0);
+        tab.smartDays = 14;
+        QCOMPARE(tabFromJson(toJson(tab)).smartDays, 14);
+    }
+
+    void smartBoxSearchWindow()
+    {
+        using winshun::Json;
+        Tab tab {.kind = BoxKind::Smart, .smartQuery = "ext:pdf;docx", .smartScope = "files"};
+        constexpr qint64 now = 1'800'000'000;
+        const Json answer = Json::Object {{"items", Json::Array {
+            Json::Object {{"path", "C:/new.pdf"}, {"modified", now - 7 * 86400}},
+            Json::Object {{"path", "C:/old.docx"}, {"modified", now - 7 * 86400 - 1}},
+            Json::Object {{"path", "C:/unknown.pdf"}, {"modified", nullptr}},
+        }}};
+        const auto entries = smartEntries(tab, answer, now);
+        QCOMPARE(entries.size(), 1u);
+        QCOMPARE(entries.front().name, std::wstring(L"new.pdf"));
+        const auto request = smartRequest(tab);
+        QCOMPARE(request.arguments["query"].toString(), tab.smartQuery);
+        QCOMPARE(request.arguments["sort"].toString(), std::string("modified"));
+        tab.smartDays = 0;
+        QCOMPARE(smartEntries(tab, answer, now).size(), 3u);
+        tab.smartScope = "recent";
+        QCOMPARE(smartRequest(tab).arguments["kind"].toString(), std::string("files"));
+        tab.smartQuery.clear();
+        QCOMPARE(smartRequest(tab).name, "recent_files");
+        tab.smartDays = 7;
+        QCOMPARE(smartRequest(tab).arguments["days"].toInt(), 7);
+    }
+
+    void smartBoxFolderAndTimeZone()
+    {
+        using winshun::Json;
+        const Tab tab {.kind = BoxKind::Smart, .smartQuery = "project", .smartScope = "folders", .smartDays = 0};
+        const Json answer = Json::Object {{"items", Json::Array {
+            Json::Object {{"path", "C:/project.v2"}, {"type", "folder"}, {"modified", "2026-01-01T08:00:00+08:00"}},
+            Json::Object {{"path", "C:/project.v1"}, {"type", "folder"}, {"modified", "2025-12-31T19:00:00-05:00"}},
+        }}};
+        const auto entries = smartEntries(tab, answer, 1'767'225'600);
+        QCOMPARE(entries.size(), 2u);
+        QVERIFY(entries[0].isFolder);
+        QVERIFY(entries[0].ext.empty());
+        QCOMPARE(entries[0].modifiedSec, 1767225600);
+        QCOMPARE(entries[1].modifiedSec, entries[0].modifiedSec);
     }
 
     void layoutPersistenceAndChinesePath()

@@ -770,7 +770,7 @@ Json toJson(const Tab& t)
     if (!t.filterMode.empty()) o["filterMode"] = t.filterMode;
     if (!t.smartQuery.empty()) o["smartQuery"] = t.smartQuery;
     if (!t.smartScope.empty()) o["smartScope"] = t.smartScope;
-    if (t.smartDays > 0) o["smartDays"] = t.smartDays;
+    o["smartDays"] = t.smartDays;
     if (t.smartLimit > 0) o["smartLimit"] = t.smartLimit;
     if (!t.notePath.empty()) o["notePath"] = t.notePath;
     return Json(std::move(o));
@@ -787,7 +787,8 @@ Tab tabFromJson(const Json& j)
     t.filterMode = j["filterMode"].toString();
     t.smartQuery = j["smartQuery"].toString();
     t.smartScope = j["smartScope"].isString() && !j["smartScope"].toString().empty() ? j["smartScope"].toString() : "all";
-    t.smartDays = static_cast<int>(std::clamp(j["smartDays"].toInt(7), 0ll, 3650ll));
+    // Older writers omitted zero but always stored positive values, including the 7-day default.
+    t.smartDays = static_cast<int>(std::clamp(j["smartDays"].toInt(t.kind == BoxKind::Smart ? 0 : 7), 0ll, 3650ll));
     t.smartLimit = static_cast<int>(std::clamp(j["smartLimit"].toInt(40), 5ll, 200ll));
     t.notePath = j["notePath"].toString();
     t.sortBy = sortFromString(j["sortBy"].toString());
