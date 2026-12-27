@@ -118,6 +118,9 @@ public:
         // a program made some of the taps (SendInput), for the log: which
         // modifier keys, how far apart; empty otherwise.
         std::function<void(const Tap&)> doubleCtrl;
+        // A physical Space that reached Raw Input, after the keyboard hooks.
+        // Observes an existing registration only. Never asks for one.
+        std::function<void(HWND, DWORD)> spacePassed;
         // With doubleCtrl: whether Windows keeps the keys pressed in
         // `window` from this process's Raw Input (a window run as
         // administrator, this process with normal rights:

@@ -394,14 +394,19 @@ void QuickLook::open(HWND root, HWND tab)
 
 // Space taken and no preview to be seen: where that ended, for the diagnostics
 // (two reports, after File Explorer had crashed and after Windows' Photos, and
-// nothing in the package to tell by). Each way once a run; no file's name.
+// nothing in the package to tell by). Throttle bursts, not the rest of the
+// run: the failure being reported may be hours after the first one (#875).
 void QuickLook::journal(const QString& step, QJsonObject details)
 {
-    if (m_journaled.contains(step))
+    // A rejected press never set m_tab. Its source comes from the hook,
+    // not the previous preview (which may have been on another surface).
+    const QString surface = details.value(u"surface"_s).toString(m_tab ? u"folder"_s : u"desktop"_s);
+    auto& last = m_journaled[step + u'/' + surface];
+    if (last.isValid() && last.elapsed() < 10000)
         return;
-    m_journaled.append(step);
+    last.start();
     details[u"step"_s] = step;
-    details[u"desktop"_s] = m_tab == nullptr;
+    details[u"desktop"_s] = surface == u"desktop";
     diagnostics::record(u"space-preview"_s, std::move(details));
 }
 
@@ -415,6 +420,7 @@ QJsonObject QuickLook::diagnosticStatus() const
     const QQuickWindow* window = m_preview ? m_preview->window() : nullptr;
     return {
         {u"showing"_s, isShowing()},
+        {u"last_open_ms_ago"_s, m_openedAt.isValid() ? m_openedAt.elapsed() : -1},
         {u"waiting"_s, m_waiting},
         {u"looking"_s, m_looking},
         {u"pinned"_s, m_pinned},

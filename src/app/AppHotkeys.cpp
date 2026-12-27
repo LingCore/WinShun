@@ -60,6 +60,7 @@
 #include "platform/ExternalPreview.h"
 #include "platform/FileDialog.h"
 #include "platform/FileManagers.h"
+#include "platform/FolderViewHit.h"
 #include "platform/Foreground.h"
 #include "platform/Http.h"
 #include "platform/IniStore.h"
@@ -74,6 +75,7 @@
 #include "CaptureSurfaceProtocol.h"
 #include "platform/ServiceDialogNav.h"
 #include "platform/ServiceKeyListener.h"
+#include "platform/TypeToSearch.h"
 #include "platform/Shell.h"
 #include "SwitchPlugin.h"
 #include "platform/TaskbarSearch.h"
@@ -146,6 +148,16 @@ void App::applyKeyListener(bool force)
         if (listenTo != 0) {
             // Called on the listener thread: hop to the GUI thread.
             KeyListener::Callbacks callbacks;
+            callbacks.spacePassed = [this](HWND front, DWORD time) {
+                // Keep ordinary typing in other applications off the GUI queue.
+                if (!front || (!folderview::isOpusLister(front) && !folderview::isShellFileDialog(front)
+                        && folderview::classifyWindow(front).surface == folderview::Surface::None))
+                    return;
+                QMetaObject::invokeMethod(this, [this, front, time] {
+                    if (m_typing && m_settings.spacePreview)
+                        m_typing->checkSpace(front, time);
+                }, Qt::QueuedConnection);
+            };
             if (doubleTap)
                 callbacks.doubleCtrl = [this](const KeyListener::Tap& tap) {
                     // A program made the taps: which keys came, for "it opens by itself".

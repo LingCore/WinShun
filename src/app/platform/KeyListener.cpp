@@ -512,6 +512,9 @@ void KeyListener::onInput(HRAWINPUT input)
     // (DoubleTapDetector::behind).
     const auto time = static_cast<std::uint32_t>(::GetMessageTime());
     const auto late = static_cast<std::int32_t>(static_cast<std::uint32_t>(::GetTickCount()) - time);
+    if (m_callbacks.spacePassed && raw.header.hDevice && raw.data.keyboard.VKey == VK_SPACE
+        && !(raw.data.keyboard.Flags & RI_KEY_BREAK))
+        m_callbacks.spacePassed(::GetForegroundWindow(), time);
     onKeyboard(raw.data.keyboard, raw.header.hDevice != nullptr, time, late > 0 ? static_cast<std::uint32_t>(late) : 0);
 }
 

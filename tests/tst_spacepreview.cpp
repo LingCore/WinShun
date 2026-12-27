@@ -73,6 +73,22 @@ private slots:
         QCOMPARE(keys.key(kVkSpace, true, upOverFiles(), 6066), kSwallow);
     }
 
+    void anotherKeyCannotRenewALostRelease()
+    {
+        Keys keys;
+        QCOMPARE(keys.key(kVkSpace, true, onFiles(), 1000), kShow);
+        keys.frontChanged(); // Space came up while the hook was away.
+        QCOMPARE(keys.key(kVkEscape, true, upOverFiles(), 4000), kClose);
+        QCOMPARE(keys.key(kVkEscape, false, onFiles(), 4050), kSwallow);
+        QCOMPARE(keys.key(kVkSpace, true, onFiles(), 4200), kShow);
+
+        // An unseen Esc release likewise cannot make Esc inert in a new preview.
+        QCOMPARE(keys.key(kVkSpace, false, upOverFiles(), 4250), kSwallow);
+        QCOMPARE(keys.key(kVkEscape, true, upOverFiles(), 4400), kClose);
+        QCOMPARE(keys.key(kVkSpace, true, onFiles(), 7000), kShow);
+        QCOMPARE(keys.key(kVkEscape, true, upOverFiles(), 7100), kClose);
+    }
+
     void aSpaceAnywhereElse()
     {
         Keys keys;
