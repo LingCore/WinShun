@@ -1688,8 +1688,8 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     m_launcher->setFileChoice(ini::Store::of(statePath()).value(u"Search/FileType"_s).toString());
     // And the scope the user left it in (GitHub #263; after the strip's
     // choice, which says 文件 or 文件夹). Not where every opening starts
-    // over in 全部 (clearOnOpen): there is nothing to come back to.
-    if (!m_settings.clearOnOpen)
+    // over in 全部 (clearAfterMinutes == 0): there is nothing to come back to.
+    if (m_settings.clearAfterMinutes != 0)
         m_launcher->restoreScope();
     {
         const ini::Store& state = ini::Store::of(statePath());

@@ -1223,8 +1223,16 @@
         <translation>Built-in preview</translation>
     </message>
     <message>
-        <source>每次打开时清空搜索</source>
-        <translation>Clear the search each time it opens</translation>
+        <source>重新打开时清空搜索</source>
+        <translation>Clear search when reopening</translation>
+    </message>
+    <message>
+        <source>每次打开</source>
+        <translation>Every opening</translation>
+    </message>
+    <message>
+        <source>不清空</source>
+        <translation>Never</translation>
     </message>
     <message>
         <source>打开时切换为英文输入</source>
@@ -9273,12 +9281,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Automatically expands to the search panel on “Search here” or when switching to Content (keeps last full-screen state)</translation>
     </message>
     <message>
-        <source>关闭时保留上次的文字并全选，直接输入就会替换</source>
-        <translation>When off, keeps the previous query selected so typing replaces it immediately</translation>
+        <source>未清空时保留上次的文字并全选，直接输入就会替换；选分钟数会在关闭超过该时间后再打开时清空并回到“全部”</source>
+        <translation>When kept, the previous query stays selected so typing replaces it; picking minutes clears it and returns to All once closed for that long</translation>
     </message>
     <message>
-        <source>关闭“每次打开时清空搜索”后生效</source>
-        <translation>Takes effect when “Clear search on open” is off</translation>
+        <source>未设为“每次打开”清空搜索时生效</source>
+        <translation>Takes effect unless search is cleared on every opening</translation>
     </message>
     <message>
         <source>失焦或打开结果后收起；临时钉住按 Ctrl+T</source>
@@ -10953,12 +10961,40 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>None</translation>
     </message>
     <message>
-        <source>每次打开时清空搜索</source>
-        <translation>Clear the search each time it opens</translation>
+        <source>重新打开时清空搜索</source>
+        <translation>Clear search when reopening</translation>
     </message>
     <message>
-        <source>清空;清除;上次;保留;隐私;搜索框;clear;privacy</source>
-        <translation>clear;empty;last;keep;privacy;search box;reset</translation>
+        <source>清空;清除;上次;保留;闲置;超时;每次打开时清空搜索;隐私;搜索框;clear;idle;privacy</source>
+        <translation>clear;empty;last;keep;idle;timeout;clear the search each time it opens;every open;privacy;search box;reset</translation>
+    </message>
+    <message>
+        <source>不清空</source>
+        <translation>Never</translation>
+    </message>
+    <message>
+        <source>1 分钟后</source>
+        <translation>After 1 minute</translation>
+    </message>
+    <message>
+        <source>5 分钟后</source>
+        <translation>After 5 minutes</translation>
+    </message>
+    <message>
+        <source>10 分钟后</source>
+        <translation>After 10 minutes</translation>
+    </message>
+    <message>
+        <source>30 分钟后</source>
+        <translation>After 30 minutes</translation>
+    </message>
+    <message>
+        <source>%1 分钟后</source>
+        <translation>After %1 minutes</translation>
+    </message>
+    <message>
+        <source>每次打开</source>
+        <translation>Every opening</translation>
     </message>
     <message>
         <source>打开时切换为英文输入</source>

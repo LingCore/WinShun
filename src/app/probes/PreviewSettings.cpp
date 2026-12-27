@@ -859,7 +859,7 @@ bool checkSettingsSearch(QQuickWindow* window, QQuickItem* input, QObject* setti
         {QCoreApplication::translate("SettingsWindow", "显示文件大小"), resultsPage, 1},
         {QCoreApplication::translate("SettingsWindow", "选中收藏文件夹时按 Tab"), resultsPage, 1},
         {QCoreApplication::translate("SettingsWindow", "收藏图标最多显示行数"), resultsPage, 1}, // feedback 2026-11-28
-        {QCoreApplication::translate("SettingsWindow", "每次打开时清空搜索"), resultsPage, 2},
+        {QCoreApplication::translate("SettingsWindow", "重新打开时清空搜索"), resultsPage, 2},
         // "File types" also matches preferred types in English; its visible prefix is unambiguous.
         {chinese ? u"文件类型"_s : u":folder"_s, resultsPage, 3},
     };

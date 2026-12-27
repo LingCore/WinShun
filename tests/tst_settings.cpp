@@ -3633,6 +3633,82 @@ private slots:
         recovered.load();
         QVERIFY(recovered.hoverTipsInterface && recovered.hoverTipsActions && recovered.hoverTipsPaths);
     }
+
+    // GitHub #874: idle timeout for clearing the search box on reopen, legacy
+    // Launcher/ClearOnOpen migration, clamping, and wall-clock elapsed boundary.
+    void clearAfterMinutesPreferenceAndTrigger()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+
+        ws::Settings fresh;
+        fresh.load();
+        QCOMPARE(fresh.clearAfterMinutes, -1);
+
+        // Save 10 minutes -> persists new key and keeps legacy ClearOnOpen=false.
+        fresh.clearAfterMinutes = 10;
+        QVERIFY(fresh.saveChecked());
+        ws::Settings loaded;
+        loaded.load();
+        QCOMPARE(loaded.clearAfterMinutes, 10);
+        {
+            QSettings raw(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            QCOMPARE(raw.value(u"Launcher/ClearAfterMinutes"_s).toInt(), 10);
+            QCOMPARE(raw.value(u"Launcher/ClearOnOpen"_s).toBool(), false);
+        }
+
+        // Save 0 (every opening) -> legacy ClearOnOpen stays true.
+        loaded.clearAfterMinutes = 0;
+        QVERIFY(loaded.saveChecked());
+        {
+            QSettings raw(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            QCOMPARE(raw.value(u"Launcher/ClearAfterMinutes"_s).toInt(), 0);
+            QCOMPARE(raw.value(u"Launcher/ClearOnOpen"_s).toBool(), true);
+        }
+
+        // Out-of-range hand edits clamp cleanly to [-1, 1440].
+        {
+            QSettings raw(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            raw.setValue(u"Launcher/ClearAfterMinutes"_s, 9999);
+            raw.sync();
+        }
+        ws::Settings high;
+        high.load();
+        QCOMPARE(high.clearAfterMinutes, 1440);
+        {
+            QSettings raw(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            raw.setValue(u"Launcher/ClearAfterMinutes"_s, -5);
+            raw.sync();
+        }
+        ws::Settings low;
+        low.load();
+        QCOMPARE(low.clearAfterMinutes, -1);
+
+        // Legacy profile with only Launcher/ClearOnOpen=true migrates to 0 (every opening).
+        QTemporaryDir legacyOn;
+        QVERIFY(legacyOn.isValid());
+        ws::Settings::useProfile(legacyOn.path());
+        {
+            QSettings raw(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            raw.setValue(u"Launcher/ClearOnOpen"_s, true);
+            raw.sync();
+        }
+        ws::Settings migrated;
+        migrated.load();
+        QCOMPARE(migrated.clearAfterMinutes, 0);
+
+        // Trigger boundaries (wall-clock ms so sleep/hibernate counts as idle).
+        constexpr qint64 t0 = 1'700'000'000'000LL;
+        QVERIFY(!ws::Settings::shouldClearSearchOnOpen(-1, t0, t0 + 86'400'000LL));
+        QVERIFY(ws::Settings::shouldClearSearchOnOpen(0, 0, t0));
+        QVERIFY(ws::Settings::shouldClearSearchOnOpen(0, t0, t0));
+        QVERIFY(!ws::Settings::shouldClearSearchOnOpen(10, 0, t0));
+        QVERIFY(!ws::Settings::shouldClearSearchOnOpen(10, t0, t0 + 10 * 60'000LL - 1));
+        QVERIFY(ws::Settings::shouldClearSearchOnOpen(10, t0, t0 + 10 * 60'000LL));
+        QVERIFY(ws::Settings::shouldClearSearchOnOpen(10, t0, t0 + 2 * 3600'000LL));
+        QVERIFY(!ws::Settings::shouldClearSearchOnOpen(10, t0, t0 - 60'000LL)); // clock moved backwards
+    }
 };
 
 QTEST_GUILESS_MAIN(SettingsTest)

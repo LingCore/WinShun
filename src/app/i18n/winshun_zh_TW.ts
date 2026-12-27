@@ -1223,8 +1223,16 @@
         <translation>內建預覽</translation>
     </message>
     <message>
-        <source>每次打开时清空搜索</source>
-        <translation>每次開啟時清空搜尋</translation>
+        <source>重新打开时清空搜索</source>
+        <translation>重新開啟時清空搜尋</translation>
+    </message>
+    <message>
+        <source>每次打开</source>
+        <translation>每次開啟</translation>
+    </message>
+    <message>
+        <source>不清空</source>
+        <translation>不清空</translation>
     </message>
     <message>
         <source>打开时切换为英文输入</source>
@@ -9244,12 +9252,12 @@
         <translation>右鍵「在此搜尋」或切到「內容」時自動展開為搜尋面板（沿用上次是否鋪滿螢幕）</translation>
     </message>
     <message>
-        <source>关闭时保留上次的文字并全选，直接输入就会替换</source>
-        <translation>關閉時保留上次的文字並全選，直接輸入就會替換</translation>
+        <source>未清空时保留上次的文字并全选，直接输入就会替换；选分钟数会在关闭超过该时间后再打开时清空并回到“全部”</source>
+        <translation>未清空時保留上次的文字並全選，直接輸入就會替換；選分鐘數會在關閉超過該時間後再開啟時清空並回到「全部」</translation>
     </message>
     <message>
-        <source>关闭“每次打开时清空搜索”后生效</source>
-        <translation>關閉「每次開啟時清空搜尋」後生效</translation>
+        <source>未设为“每次打开”清空搜索时生效</source>
+        <translation>未設為「每次開啟」清空搜尋時生效</translation>
     </message>
     <message>
         <source>失焦或打开结果后收起；临时钉住按 Ctrl+T</source>
@@ -10923,12 +10931,40 @@
         <translation>不顯示</translation>
     </message>
     <message>
-        <source>每次打开时清空搜索</source>
-        <translation>每次開啟時清空搜尋</translation>
+        <source>重新打开时清空搜索</source>
+        <translation>重新開啟時清空搜尋</translation>
     </message>
     <message>
-        <source>清空;清除;上次;保留;隐私;搜索框;clear;privacy</source>
-        <translation>清空;清除;上次;保留;隱私;搜尋框;clear;privacy</translation>
+        <source>清空;清除;上次;保留;闲置;超时;每次打开时清空搜索;隐私;搜索框;clear;idle;privacy</source>
+        <translation>清空;清除;上次;保留;閒置;逾時;每次開啟時清空搜尋;隱私;搜尋框;clear;idle;privacy</translation>
+    </message>
+    <message>
+        <source>不清空</source>
+        <translation>不清空</translation>
+    </message>
+    <message>
+        <source>1 分钟后</source>
+        <translation>1 分鐘後</translation>
+    </message>
+    <message>
+        <source>5 分钟后</source>
+        <translation>5 分鐘後</translation>
+    </message>
+    <message>
+        <source>10 分钟后</source>
+        <translation>10 分鐘後</translation>
+    </message>
+    <message>
+        <source>30 分钟后</source>
+        <translation>30 分鐘後</translation>
+    </message>
+    <message>
+        <source>%1 分钟后</source>
+        <translation>%1 分鐘後</translation>
+    </message>
+    <message>
+        <source>每次打开</source>
+        <translation>每次開啟</translation>
     </message>
     <message>
         <source>打开时切换为英文输入</source>

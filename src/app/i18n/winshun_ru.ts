@@ -1223,8 +1223,16 @@
         <translation>Встроенный предпросмотр</translation>
     </message>
     <message>
-        <source>每次打开时清空搜索</source>
-        <translation>Очищать поиск при каждом открытии</translation>
+        <source>重新打开时清空搜索</source>
+        <translation>Очищать поиск при повторном открытии</translation>
+    </message>
+    <message>
+        <source>每次打开</source>
+        <translation>Каждый раз</translation>
+    </message>
+    <message>
+        <source>不清空</source>
+        <translation>Не очищать</translation>
     </message>
     <message>
         <source>打开时切换为英文输入</source>
@@ -9302,12 +9310,12 @@
         <translation>Автоматически разворачивает панель поиска при «Искать здесь» или переключении на «Содержимое» (сохраняя полноэкранный режим)</translation>
     </message>
     <message>
-        <source>关闭时保留上次的文字并全选，直接输入就会替换</source>
-        <translation>При выключении сохраняет прошлый запрос выделенным — ввод сразу заменит его</translation>
+        <source>未清空时保留上次的文字并全选，直接输入就会替换；选分钟数会在关闭超过该时间后再打开时清空并回到“全部”</source>
+        <translation>Без очистки прошлый запрос остаётся выделенным и сразу заменяется при вводе; при выборе минут поле очистится и вернётся в «Все», если окно было закрыто дольше этого времени</translation>
     </message>
     <message>
-        <source>关闭“每次打开时清空搜索”后生效</source>
-        <translation>Работает при выключенном «Очищать поиск при открытии»</translation>
+        <source>未设为“每次打开”清空搜索时生效</source>
+        <translation>Работает, если не выбрана очистка при каждом открытии</translation>
     </message>
     <message>
         <source>失焦或打开结果后收起；临时钉住按 Ctrl+T</source>
@@ -10983,12 +10991,40 @@
         <translation>Ничего</translation>
     </message>
     <message>
-        <source>每次打开时清空搜索</source>
-        <translation>Очищать поиск при каждом открытии</translation>
+        <source>重新打开时清空搜索</source>
+        <translation>Очищать поиск при повторном открытии</translation>
     </message>
     <message>
-        <source>清空;清除;上次;保留;隐私;搜索框;clear;privacy</source>
-        <translation>очистить;пусто;последний;сохранить;конфиденциальность;поисковая строка;сброс</translation>
+        <source>清空;清除;上次;保留;闲置;超时;每次打开时清空搜索;隐私;搜索框;clear;idle;privacy</source>
+        <translation>очистить;пусто;последний;сохранить;простой;таймаут;очищать поиск при каждом открытии;каждый раз;конфиденциальность;поисковая строка;сброс</translation>
+    </message>
+    <message>
+        <source>不清空</source>
+        <translation>Не очищать</translation>
+    </message>
+    <message>
+        <source>1 分钟后</source>
+        <translation>Через 1 минуту</translation>
+    </message>
+    <message>
+        <source>5 分钟后</source>
+        <translation>Через 5 минут</translation>
+    </message>
+    <message>
+        <source>10 分钟后</source>
+        <translation>Через 10 минут</translation>
+    </message>
+    <message>
+        <source>30 分钟后</source>
+        <translation>Через 30 минут</translation>
+    </message>
+    <message>
+        <source>%1 分钟后</source>
+        <translation>Через %1 мин</translation>
+    </message>
+    <message>
+        <source>每次打开</source>
+        <translation>Каждый раз</translation>
     </message>
     <message>
         <source>打开时切换为英文输入</source>

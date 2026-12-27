@@ -6577,26 +6577,61 @@ Window {
                 }
 
                 SettingRow {
-                    title: qsTr("每次打开时清空搜索")
-                    keywords: qsTr("清空;清除;上次;保留;隐私;搜索框;clear;privacy").split(";")
-                    tip: qsTr("关闭时保留上次的文字并全选，直接输入就会替换")
+                    id: clearSearchRow
+                    title: qsTr("重新打开时清空搜索")
+                    keywords: qsTr("清空;清除;上次;保留;闲置;超时;每次打开时清空搜索;隐私;搜索框;clear;idle;privacy").split(";")
+                    tip: qsTr("未清空时保留上次的文字并全选，直接输入就会替换；选分钟数会在关闭超过该时间后再打开时清空并回到“全部”")
 
-                    ToggleSwitch {
+                    ChoiceBox {
+                        id: clearAfterPicker
+                        objectName: "clearAfterPicker"
+                        implicitWidth: 196
+                        implicitHeight: 36
+                        readonly property var options: {
+                            const list = [
+                                { text: qsTr("不清空"), value: -1 },
+                                { text: qsTr("1 分钟后"), value: 1 },
+                                { text: qsTr("5 分钟后"), value: 5 },
+                                { text: qsTr("10 分钟后"), value: 10 },
+                                { text: qsTr("30 分钟后"), value: 30 },
+                                { text: qsTr("每次打开"), value: 0 },
+                            ]
+                            const v = window.editor.clearAfterMinutes
+                            if (v > 0 && !list.some(o => o.value === v))
+                                list.splice(list.length - 1, 0, { text: qsTr("%1 分钟后").arg(v), value: v })
+                            return list
+                        }
+                        model: options
+                        textRole: "text"
+                        valueRole: "value"
+                        currentIndex: options.findIndex(o => o.value === window.editor.clearAfterMinutes)
+                        onActivated: window.editor.clearAfterMinutes = currentValue
+                        Accessible.name: qsTr("重新打开时清空搜索")
                         dpr: window.dpr
-                        checked: window.editor.clearOnOpen
-                        onToggled: (on) => window.editor.clearOnOpen = on
+                        leftPadding: 12
+                        contentItem: Text {
+                            text: clearAfterPicker.displayText
+                            font: clearAfterPicker.font
+                            color: clearAfterPicker.palette.buttonText
+                            verticalAlignment: Text.AlignVCenter
+                            elide: Text.ElideRight
+                        }
+                        Connections {
+                            target: clearAfterPicker.popup
+                            function onOpened() { window.frame.addPopup(clearAfterPicker.popup.background) }
+                        }
                     }
                 }
 
                 SettingRow {
                     title: qsTr("回到上次的位置")
                     keywords: qsTr("上次;位置;滚动;记住;选中;恢复;scroll;position;remember").split(";")
-                    description: qsTr("关闭“每次打开时清空搜索”后生效")
+                    description: qsTr("未设为“每次打开”清空搜索时生效")
 
                     ToggleSwitch {
                         objectName: "reopenWhereLeftSwitch"
                         dpr: window.dpr
-                        enabled: !window.editor.clearOnOpen
+                        enabled: window.editor.clearAfterMinutes !== 0
                         checked: window.editor.reopenWhereLeft
                         onToggled: (on) => window.editor.reopenWhereLeft = on
                     }

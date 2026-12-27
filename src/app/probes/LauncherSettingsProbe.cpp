@@ -467,7 +467,7 @@ struct LauncherSettingsProbe {
         };
 
         app.m_settings.shortcutAgain = u"close"_s;
-        app.m_settings.clearOnOpen = false;
+        app.m_settings.clearAfterMinutes = -1;
         // Opened as the tray opens it: no word about a shortcut that did not open it.
         app.showLauncher();
         pump(900);
@@ -548,7 +548,7 @@ struct LauncherSettingsProbe {
             ::SendInput(1, &input, sizeof(INPUT));
         };
 
-        app.m_settings.clearOnOpen = false;
+        app.m_settings.clearAfterMinutes = -1;
         app.showLauncher(u"dragprobe"_s); // the caller's file (--idle-open-index <its folder>)
         wait.restart();
         while (rows() == 0 && wait.elapsed() < 15000)

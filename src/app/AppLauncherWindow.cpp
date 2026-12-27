@@ -629,8 +629,11 @@ void App::showLauncher(const QString& asked, const std::optional<taskbar::Spot>&
     // Opened anew (not back from on its way out, not up already): as at its
     // first opening, if so set. Still hidden or cloaked until the rows for
     // it are drawn, so the old words and rows are never seen.
-    if (m_settings.clearOnOpen && !wasClosing && (!m_window->isVisible() || m_prewarming.load()))
+    if (!wasClosing && (!m_window->isVisible() || m_prewarming.load())
+        && Settings::shouldClearSearchOnOpen(m_settings.clearAfterMinutes, m_launcherClosedEpochMs,
+            QDateTime::currentMSecsSinceEpoch())) {
         m_launcher->startOver();
+    }
     // Nor there to be seen until then, however it went last (seenBy, GitHub #111).
     if (!m_window->isVisible() || m_prewarming.load())
         m_launcherRevealedAt.reset();
@@ -1241,6 +1244,7 @@ void App::hideLauncher()
     if (m_launcher->systemMenuOpen())
         ::EndMenu(); // the shell's menu over it (Shift+right-click) goes with it: double Ctrl, say
     m_launcherHidden.start();
+    m_launcherClosedEpochMs = QDateTime::currentMSecsSinceEpoch();
     m_boxPressGrace.stop();
     m_namesRevealWait.stop();
     m_deferredSharesLook = false;

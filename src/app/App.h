@@ -923,6 +923,7 @@ private:
     win32::UniqueHandle m_taskbarEvent; // set by the taskbar button (WinShunSearch.exe)
     std::unique_ptr<QWinEventNotifier> m_taskbarNotifier; // waits on it; goes first
     QElapsedTimer m_launcherHidden; // since the launcher last went away
+    qint64 m_launcherClosedEpochMs = 0; // wall-clock ms when hideLauncher() ran (counts sleep/hibernate, GitHub #874)
     QElapsedTimer m_launcherShown; // since it was last asked for
     // The front taken back from a window nobody can see (launcherLostFront),
     // this many times since it was asked for: one that insists gets it.

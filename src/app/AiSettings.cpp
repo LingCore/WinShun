@@ -933,9 +933,13 @@ std::vector<Entry> buildCatalog()
     add(boolean({"Launcher/SearchLogo", QT_TRANSLATE_NOOP("AiSettings", "搜索框显示 Logo"), "results", 2,
                     "The Logo at the left end of the search box, the clipboard's and the bar by file dialogs too. Off: plainer boxes; drag it by the small bar at its top, open the settings with Ctrl+, or the tray icon, and a pinned box shows a pin at its right end."},
         &Settings::searchLogo));
-    add(boolean({"Launcher/ClearOnOpen", QT_TRANSLATE_NOOP("AiSettings", "每次打开时清空搜索"), "results", 2,
-                    "Each time the search box opens nothing is typed and the scope is 全部, instead of keeping the last words selected."},
-        &Settings::clearOnOpen));
+    add(integer({"Launcher/ClearAfterMinutes", QT_TRANSLATE_NOOP("AiSettings", "重新打开时清空搜索"), "results", 2,
+                    "Minutes the search box stays closed before the next opening starts over with nothing typed and the scope set to 全部: "
+                    "-1 keeps the last words selected, 0 clears on every opening, and 1..1440 clears after being closed at least that many minutes. "
+                    "The settings window offers never, 1, 5, 10, 30 minutes and every opening."},
+        &Settings::clearAfterMinutes, 1, 1440,
+        QT_TRANSLATE_NOOP("AiSettings", "每次打开"), "every opening",
+        QT_TRANSLATE_NOOP("AiSettings", "不清空"), "never"));
     add(choice({"Launcher/OpenMode", QT_TRANSLATE_NOOP("AiSettings", "默认打开形态"), "results", 2,
                    "How the launcher opens by default: small search box, search panel, or full-screen search panel."},
         &Settings::openMode,

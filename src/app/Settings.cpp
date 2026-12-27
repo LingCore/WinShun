@@ -1349,7 +1349,11 @@ void Settings::load()
         homeApps = d.homeApps;
     homeAppsHidden = readOrDefault(s, u"Results/HomeAppsHidden"_s, d.homeAppsHidden);
     homeAppsHidden.removeAll(QString());
-    clearOnOpen = readOrDefault(s, u"Launcher/ClearOnOpen"_s, d.clearOnOpen);
+    if (s.contains(u"Launcher/ClearAfterMinutes"_s)) {
+        clearAfterMinutes = std::clamp(readOrDefault(s, u"Launcher/ClearAfterMinutes"_s, d.clearAfterMinutes), -1, 1440);
+    } else {
+        clearAfterMinutes = readOrDefault(s, u"Launcher/ClearOnOpen"_s, false) ? 0 : -1;
+    }
     openMode = readOrDefault(s, u"Launcher/OpenMode"_s, d.openMode).trimmed().toLower();
     if (openMode != u"panel" && openMode != u"fullscreen")
         openMode = d.openMode;
@@ -1955,7 +1959,8 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Results/FavoritesOnStart"_s, favoritesOnStart);
     s.setValue(u"Results/FavoriteTiles"_s, favoriteTiles);
     s.setValue(u"Results/FavoriteTileLines"_s, favoriteTileLines);
-    s.setValue(u"Launcher/ClearOnOpen"_s, clearOnOpen);
+    s.setValue(u"Launcher/ClearAfterMinutes"_s, clearAfterMinutes);
+    s.setValue(u"Launcher/ClearOnOpen"_s, clearAfterMinutes == 0);
     s.setValue(u"Launcher/OpenMode"_s, openMode);
     s.setValue(u"Launcher/AutoPanelForContent"_s, autoPanelForContent);
     s.setValue(u"Launcher/ReopenWhereLeft"_s, reopenWhereLeft);

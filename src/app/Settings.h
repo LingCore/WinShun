@@ -403,9 +403,21 @@ struct Settings {
     // How many lines of those icons show at once, 1..10 (feedback 2026-11-28);
     // more by the wheel, fewer where the screen has no room.
     int favoriteTileLines = 3;
-    // Each time the launcher opens, nothing is typed and the scope is 全部, as
-    // at its first opening (GitHub #24); else it keeps the words, selected.
-    bool clearOnOpen = false;
+    // Minutes the launcher stays closed before the next opening starts over
+    // with an empty query and 全部 scope (GitHub #24, #874):
+    //   -1 = never (keep the last words selected)
+    //    0 = every opening (legacy Launcher/ClearOnOpen=true)
+    //   >0 = clear after being closed at least this many minutes (1..1440)
+    int clearAfterMinutes = -1;
+    static constexpr bool shouldClearSearchOnOpen(int minutes, qint64 closedAtEpochMs, qint64 nowEpochMs) noexcept
+    {
+        if (minutes == 0)
+            return true;
+        if (minutes < 0 || closedAtEpochMs <= 0)
+            return false;
+        const qint64 elapsed = nowEpochMs - closedAtEpochMs;
+        return elapsed >= static_cast<qint64>(minutes) * 60'000;
+    }
     // box | panel | fullscreen: how the launcher opens by default (small box,
     // full search panel, or full-screen search panel filling the work area).
     QString openMode = QStringLiteral("box");

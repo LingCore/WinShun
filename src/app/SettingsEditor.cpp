@@ -660,11 +660,12 @@ void SettingsEditor::setFavoriteTileLines(int lines)
     commit();
 }
 
-void SettingsEditor::setClearOnOpen(bool on)
+void SettingsEditor::setClearAfterMinutes(int minutes)
 {
-    if (m_settings.clearOnOpen == on)
+    const int clamped = std::clamp(minutes, -1, 1440);
+    if (m_settings.clearAfterMinutes == clamped)
         return;
-    m_settings.clearOnOpen = on;
+    m_settings.clearAfterMinutes = clamped;
     commit();
 }
 
