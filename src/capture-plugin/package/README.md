@@ -26,6 +26,8 @@ Win顺 的官方可选插件，需要 Win顺 0.23.0 或更新版本（个别功�
 
 ## 最近的版本
 
+- **1.9.1**（#877） 贴图菜单打开时，后台识字完成后保留结果，跳过这次提示，避免打断菜单操作。
+
 - **1.9.0** 可在设置里开启“识别文字后自动复制”（默认关闭）。识别结果窗口保持打开，方便对照原图。切回中英文时会重新识别并更新译文，也改善了窄条截图的识别。
 
 - **1.6.0**：贴图编辑将画布窗口与独立悬浮工具栏拆开，画布严格按图片尺寸自适应（小贴图不再被工具栏撑宽），缩放与拖动同步跟随；贴图编辑与图片编辑双向共享“记住上次标注工具”（#850）；“贴图快捷键内容”第三项改为“仅历史贴图”，只找回真正贴过并关闭的贴图而不碰剪贴板（#835）；识别文字窗口点“复制全部”或“复制为表格”后自动关闭并补全工具栏提示（#852）。权限不变。
@@ -121,6 +123,8 @@ An official optional plugin for WinShun 0.23.0 or later (a few features need a n
 - **Recording**: MP4 or GIF, switching between area and full screen at any time; another take keeps the range. Four qualities, Smaller file, Standard, High and Ultra (Ultra records a region up to 1920×1080 at twice its size for sharp coloured text), 15, 30 or 60 frames a second, an optional cursor trail; a recording can be thrown away halfway.
 - **Presenter and whiteboard**: `cap whiteboard` or a hotkey from the settings draws on the live desktop; `X` laser pointer, `W` whiteboard, `K` blackboard, `Esc` or a right click hands the mouse and keyboard back.
 - **Hints**: while capturing and on a clicked pin, the keys are listed at the bottom left; `?` or `F1` shows or hides them, and the settings can turn them off.
+
+**1.9.1** keeps recognized text available and skips the notification if a pin menu is open when recognition finishes (#877).
 
 **1.9.0** adds optional automatic copying after recognition (off by default). The result stays open for review. Switching back to Chinese and English refreshes the translation. Short strips of text are easier to recognize.
 

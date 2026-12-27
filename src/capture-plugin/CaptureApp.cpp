@@ -2817,7 +2817,19 @@ capture::PinManager& CaptureApp::pins()
         callbacks.popupMenu = [this](HWND owner, const std::vector<shell::MenuItem>& items, POINT at) {
             ensureTheme();
             QObject* theme = m_qml.singletonInstance<QObject*>(u"WinShun"_s, u"Theme"_s);
-            return traymenu::popup(owner, items, at, theme);
+            // #877: distinguish a menu dismissed while OCR was pending from
+            // one that stayed usable through the reply. No text or command.
+            const auto* pending = diagnostics::enabled() && m_pins ? m_pins->menuPin() : nullptr;
+            if (!pending || !pending->autoOcrPending())
+                return traymenu::popup(owner, items, at, theme);
+            QElapsedTimer age;
+            age.start();
+            const int chosen = traymenu::popup(owner, items, at, theme);
+            if (m_pins && m_pins->menuPin() == pending) {
+                diagnostics::record(u"pin-menu-ocr"_s, {{u"menu_ms"_s, age.elapsed()}, {u"chosen"_s, chosen != 0},
+                    {u"ready"_s, pending->hasRecognizedLines()}, {u"owner_front"_s, ::GetForegroundWindow() == owner}});
+            }
+            return chosen;
         };
         callbacks.copyText = [this](const QString& text) {
             if (!text.isEmpty())

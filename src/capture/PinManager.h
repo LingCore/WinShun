@@ -113,6 +113,7 @@ public:
     // `pin` is one of the pins on the screen (not closed since): for what
     // keeps a pointer to one meanwhile (the editing window).
     bool contains(const PinWindow* pin) const;
+    const PinWindow* menuPin() const { return m_menuPin && contains(m_menuPin) ? m_menuPin : nullptr; }
     // Whether an open pin currently tracks PinHistory entry `historyId` (#446).
     bool hasHistoryPin(quint64 historyId) const;
     PinWindow* findHistoryPin(quint64 historyId) const;

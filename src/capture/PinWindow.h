@@ -310,6 +310,7 @@ public:
 
     // ---- picking text ----
     bool autoOcr() const { return m_autoOcr; }
+    bool autoOcrPending() const { return m_autoScan; }
     void setAutoOcr(bool on); // quietly reads lines for direct mouse selection and instant copy-all
     // Supplies already-known lines (copied-text card layout or capture prescan) without re-running OCR.
     void setRecognizedLines(QList<RedactLine> lines, bool announce = false);

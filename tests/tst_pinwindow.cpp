@@ -25,12 +25,75 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
+// TrackPopupMenuEx runs its own message loop. Deliver the scan result there,
+// then wait another turn to see whether the menu survived it (#877).
+thread_local std::function<void()> menuTick;
+
+void CALLBACK tickInMenu(HWND, UINT, UINT_PTR, DWORD)
+{
+    if (menuTick)
+        menuTick();
+}
+
 } // namespace
 
 class TestPinWindow : public QObject {
     Q_OBJECT
 
 private slots:
+
+    void autoOcrKeepsMenuOpen()
+    {
+        QImage image(320, 180, QImage::Format_RGB32);
+        image.fill(Qt::white);
+        std::function<void(QList<RedactLine>)> reply;
+        QString copied;
+        PinWindow::Host host;
+        host.copyText = [&](const QString& text) { copied = text; };
+        host.readLines = [&](const QImage&, double, std::function<void(QList<RedactLine>)> done,
+                             std::shared_ptr<const std::atomic<bool>>) { reply = std::move(done); };
+        const HMENU menu = ::CreatePopupMenu();
+        QVERIFY(menu);
+        const auto destroy = qScopeGuard([menu] { ::DestroyMenu(menu); });
+        QVERIFY(::AppendMenuW(menu, MF_STRING, 1, L"Copy"));
+        int chosen = 0;
+        host.menu = [&](PinWindow* owner, POINT at) {
+            chosen = ::TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
+                at.x, at.y, owner->hwnd(), nullptr);
+        };
+        PinWindow pin(image, QPoint(40, 40), std::move(host));
+        pin.setAutoOcr(true);
+        QVERIFY(reply);
+        QVERIFY(pin.autoOcrPending());
+        int ticks = 0;
+        menuTick = [&] {
+            if (++ticks == 1) {
+                RedactLine line;
+                line.text = u"sample"_s;
+                line.quad = QPolygonF(QRectF(10, 10, 80, 20));
+                reply({line});
+            } else if (ticks == 2) {
+                // Only our fixture receives these, even on a shared desktop.
+                ::PostMessageW(pin.hwnd(), WM_KEYDOWN, VK_DOWN, 1);
+                ::PostMessageW(pin.hwnd(), WM_KEYDOWN, VK_RETURN, 1);
+            } else {
+                ::EndMenu(); // bound a failure to select
+            }
+        };
+        const UINT_PTR timer = ::SetTimer(nullptr, 0, 80, tickInMenu);
+        const auto stop = qScopeGuard([timer] {
+            ::KillTimer(nullptr, timer);
+            menuTick = {};
+        });
+        QVERIFY(timer);
+        ::SendMessageW(pin.hwnd(), WM_CONTEXTMENU, reinterpret_cast<WPARAM>(pin.hwnd()), MAKELPARAM(90, 90));
+        QCOMPARE(chosen, 1);
+        QVERIFY(!pin.autoOcrPending());
+        QVERIFY(pin.hasRecognizedLines());
+        QCOMPARE(pin.textHintAlpha(), 0);
+        QVERIFY(pin.copyAllRecognizedText());
+        QCOMPARE(copied, u"sample"_s);
+    }
 
     // A pin stands off what is behind it whatever its colour: a black shadow
     // alone was nothing on a dark page (GitHub #821). Over white it darkens as

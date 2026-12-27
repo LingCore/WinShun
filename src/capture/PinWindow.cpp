@@ -1905,6 +1905,14 @@ void PinWindow::setRecognizedLines(QList<RedactLine> lines, bool announce)
         refreshCursor();
         return;
     }
+    // TrackPopupMenuEx dispatches OCR replies in its nested loop. Keep the
+    // words, but leave the menu's cursor and stacking order alone (#877).
+    // This also covers a menu on a different pin on the same UI thread.
+    if (!m_textMode) {
+        GUITHREADINFO gui {sizeof gui};
+        if (::GetGUIThreadInfo(::GetCurrentThreadId(), &gui) && (gui.flags & GUI_INMENUMODE))
+            return;
+    }
     if (m_textMode) {
         showPill(PillKind::PickHint);
         render();
