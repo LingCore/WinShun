@@ -61,6 +61,7 @@ constexpr auto kPublishEvery = 1s; // winshun/status while files go through
 constexpr std::size_t kSample = 24; // files read for the estimate
 constexpr int kReadChars = 60000; // of one file: more than its passages take
 constexpr int kUserAwaySec = 60; // a local model works flat out after that much quiet
+constexpr auto kMaxYieldRest = 30s; // cap per-batch yield rest well below localmodel's idle unload window
 constexpr std::size_t kResults = 30;
 // Rows shown however far below the best: the best one only. With 3, "猫打针的记录"
 // showed a father's health check (2026-10-13).
@@ -1113,8 +1114,11 @@ private:
         } else {
             // Away or busy: again in a while, a longer one each time.
             ++failures;
+            const int minutes = std::min(30, 1 << std::min(failures, 5));
+            winshun::debug("semantic: indexing stopped (failure #" + std::to_string(failures)
+                + ", retry in " + std::to_string(minutes) + " min): " + failed);
             setPhase(Phase::Failed, failed);
-            rest(std::chrono::minutes(std::min(30, 1 << std::min(failures, 5))));
+            rest(std::chrono::minutes(minutes));
         }
         return true;
     }
@@ -1364,7 +1368,6 @@ private:
                 m_store->flush();
                 return "-";
             }
-            const auto started = std::chrono::steady_clock::now();
             NewFile file;
             file.path = todo[i].path;
             file.stamp = todo[i].stamp;
@@ -1374,18 +1377,44 @@ private:
                 if (!parts.empty()) {
                     // The file's name goes with each passage: it says much about what the file is.
                     const std::string name = fileName(file.path);
-                    std::vector<std::string> inputs;
-                    for (const Passage& part : parts)
-                        inputs.push_back(name + "\n" + part.text);
-                    wsplugin::crashnote::doing("indexer: asking the model for vectors");
-                    const Embedded e = embed(p, inputs, false, chinese());
-                    wsplugin::crashnote::doing("indexer: storing vectors");
-                    if (!e.error.empty() && !e.badInput) {
-                        m_store->flush();
-                        return e.loading ? kModelLoading : e.error;
+                    const std::size_t step = static_cast<std::size_t>(std::max(1, p.batch));
+                    EmbedHooks hooks;
+                    hooks.canceled = [&] { return changed(generation); };
+                    for (std::size_t from = 0; from < parts.size(); from += step) {
+                        waitWhilePaused(generation);
+                        if (changed(generation)) {
+                            m_store->flush();
+                            return "-";
+                        }
+                        const std::size_t to = std::min(parts.size(), from + step);
+                        std::vector<std::string> batchInputs;
+                        batchInputs.reserve(to - from);
+                        for (std::size_t k = from; k < to; ++k)
+                            batchInputs.push_back(name + "\n" + parts[k].text);
+                        const auto batchStarted = std::chrono::steady_clock::now();
+                        wsplugin::crashnote::doing("indexer: asking the model for vectors");
+                        const Embedded e = embed(p, batchInputs, false, chinese(), hooks);
+                        wsplugin::crashnote::doing("indexer: storing vectors");
+                        if (changed(generation)) {
+                            m_store->flush();
+                            return "-";
+                        }
+                        if (!e.error.empty() && !e.badInput) {
+                            m_store->flush();
+                            return e.loading ? kModelLoading : e.error;
+                        }
+                        if (e.error.empty()) {
+                            for (std::size_t k = 0; k < e.vectors.size() && from + k < to; ++k)
+                                file.passages.push_back({parts[from + k].where, snippet(parts[from + k].text, 160), e.vectors[k]});
+                        }
+                        // A model on this computer takes the CPU (or the GPU): while the
+                        // user is at it, work a third of the time, yielding per batch and
+                        // capping the pause well under the local model's idle unload window.
+                        if (p.local && (to < parts.size() || i + 1 < todo.size()) && userIdleSeconds() < kUserAwaySec) {
+                            const auto elapsed = std::chrono::steady_clock::now() - batchStarted;
+                            rest(std::min<std::chrono::steady_clock::duration>(2 * elapsed, kMaxYieldRest));
+                        }
                     }
-                    for (std::size_t k = 0; k < e.vectors.size() && k < parts.size(); ++k)
-                        file.passages.push_back({parts[k].where, snippet(parts[k].text, 160), e.vectors[k]});
                 }
             }
             // Gone, unreadable or refused: kept without passages, so it is not tried again until it changes.
@@ -1400,10 +1429,6 @@ private:
                 m_store->flush();
                 lastFlush = now;
             }
-            // A model on this computer takes the CPU (or the GPU): while the
-            // user is at it, it works a third of the time.
-            if (p.local && userIdleSeconds() < kUserAwaySec)
-                rest(2 * (std::chrono::steady_clock::now() - started));
         }
         wsplugin::crashnote::doing("indexer: writing and compacting the stored vectors");
         m_store->flush();

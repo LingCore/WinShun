@@ -689,6 +689,182 @@ private slots:
         send("shutdown", Json::Object {}, 5);
         QVERIFY(QTest::qWaitFor([&] { return process.state() == QProcess::NotRunning; }, 10000));
     }
+
+    // Issue #879: local model batches keep requests small (2 passages per call),
+    // split and retry when a batch times out right after a cold load or on a
+    // slow CPU (when /v1/models already shows loading=false), retry when the PC
+    // slept mid-request, keep waiting when loading=true, and log diagnostics
+    // without leaking passage text.
+    void localBatchTimeoutRecoveryAndDiagnostics()
+    {
+        using winshun::Json;
+        const auto json = [](const Json& value) { return QByteArray::fromStdString(value.dump()); };
+
+        // Local preset uses a small batch matching llama-server's 2 slots.
+        Provider localPreset = providerFrom(Json::Object {{"provider", "local"}}, true);
+        QCOMPARE(localPreset.batch, 2);
+
+        struct ServerState {
+            bool loading = false;
+            int stallFirst = 0; // first N POST /v1/embeddings calls stall past timeout
+            bool stallMulti = false; // POST with >1 input stalls past timeout
+            int posts = 0;
+            std::vector<int> postSizes;
+        } state;
+
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            while (QTcpSocket* socket = server.nextPendingConnection()) {
+                auto buffer = std::make_shared<QByteArray>();
+                connect(socket, &QTcpSocket::readyRead, socket, [&, socket, buffer] {
+                    buffer->append(socket->readAll());
+                    const qsizetype headEnd = buffer->indexOf("\r\n\r\n");
+                    if (headEnd < 0)
+                        return;
+                    const QByteArray head = buffer->left(headEnd);
+                    qsizetype contentLength = 0;
+                    for (const QByteArray& line : head.split('\n')) {
+                        if (line.toLower().startsWith("content-length:"))
+                            contentLength = line.mid(15).trimmed().toLongLong();
+                    }
+                    if (buffer->size() < headEnd + 4 + contentLength)
+                        return;
+                    const QByteArray bodyBytes = buffer->mid(headEnd + 4, contentLength);
+                    if (head.startsWith("GET ")) {
+                        const QByteArray models = json(Json::Object {
+                            {"object", "list"},
+                            {"data", Json::Array {Json::Object {{"id", "qwen3-embedding-0.6b"}, {"kind", "embedding"}, {"loading", state.loading}}}}});
+                        socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: "
+                            + QByteArray::number(models.size()) + "\r\n\r\n" + models);
+                        socket->disconnectFromHost();
+                        return;
+                    }
+                    ++state.posts;
+                    const auto parsed = Json::parse(bodyBytes.toStdString());
+                    const int count = parsed ? static_cast<int>((*parsed)["input"].toArray().size()) : 0;
+                    state.postSizes.push_back(count);
+                    if (state.posts <= state.stallFirst || (state.stallMulti && count > 1))
+                        return; // stall without replying until WinHTTP times out
+                    Json::Array data;
+                    for (int i = 0; i < count; ++i) {
+                        const std::string text = (*parsed)["input"].toArray()[static_cast<std::size_t>(i)].toString();
+                        const double tag = static_cast<double>(text.size() % 17 + 1);
+                        data.push_back(Json::Object {{"index", i}, {"embedding", Json::Array {tag, 1.0}}});
+                    }
+                    const QByteArray reply = json(Json::Object {{"data", Json(std::move(data))}});
+                    socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: "
+                        + QByteArray::number(reply.size()) + "\r\n\r\n" + reply);
+                    socket->disconnectFromHost();
+                });
+                connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+            }
+        });
+
+        Provider p = providerFrom(Json::Object {{"provider", "local"},
+            {"localEndpoint", "http://127.0.0.1:" + std::to_string(server.serverPort()) + "/v1"}}, true);
+        setModel(p, "qwen3-embedding-0.6b");
+
+        const auto runEmbed = [&](const std::vector<std::string>& texts, const EmbedHooks& hooks) {
+            auto future = std::async(std::launch::async, [&] { return embed(p, texts, false, true, hooks); });
+            while (future.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready)
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+            return future.get();
+        };
+
+        // 1. Multi-item batch times out (slow CPU or cold start that just finished,
+        //    so /v1/models reports loading=false): splits to single items and succeeds.
+        {
+            state = {};
+            state.stallMulti = true;
+            std::vector<std::string> logs;
+            EmbedHooks hooks;
+            hooks.batchTimeoutMs = 300;
+            hooks.log = [&](const std::string& line) { logs.push_back(line); };
+            const Embedded r = runEmbed({"SECRET_PASSAGE_ALPHA", "SECRET_PASSAGE_BETA_LONGER"}, hooks);
+            QVERIFY2(r.error.empty(), r.error.c_str());
+            QCOMPARE(r.vectors.size(), std::size_t(2));
+            QVERIFY(r.vectors[0] != r.vectors[1]);
+            QCOMPARE(state.postSizes, (std::vector<int> {2, 1, 1}));
+            QVERIFY(!logs.empty());
+            for (const std::string& line : logs) {
+                QVERIFY(line.find("SECRET_PASSAGE") == std::string::npos);
+            }
+        }
+
+        // 2. Single-item batch times out because a cold load took most of the window
+        //    and finished right before timeout (loading=false): retries once and succeeds.
+        {
+            state = {};
+            state.stallFirst = 1;
+            EmbedHooks hooks;
+            hooks.batchTimeoutMs = 300;
+            hooks.log = [](const std::string&) {};
+            const Embedded r = runEmbed({"ONLY_ONE_PASSAGE"}, hooks);
+            QVERIFY2(r.error.empty(), r.error.c_str());
+            QCOMPARE(r.vectors.size(), std::size_t(1));
+            QCOMPARE(state.postSizes, (std::vector<int> {1, 1}));
+        }
+
+        // 3. System sleep / Modern Standby during the request: wall clock jumps far
+        //    ahead of unbiased awake clock; retries without failing.
+        {
+            state = {};
+            state.stallFirst = 1;
+            int ticks = 0;
+            std::vector<std::string> logs;
+            EmbedHooks hooks;
+            hooks.batchTimeoutMs = 300;
+            hooks.now = [&]() -> ClockSample {
+                ++ticks;
+                if (ticks == 1)
+                    return {1000, 1000};
+                if (ticks == 2)
+                    return {121000, 1500}; // 120s wall time, only 0.5s awake -> slept
+                return {122000, 2500};
+            };
+            hooks.log = [&](const std::string& line) { logs.push_back(line); };
+            const Embedded r = runEmbed({"SLEEP_PASSAGE_A", "SLEEP_PASSAGE_B"}, hooks);
+            QVERIFY2(r.error.empty(), r.error.c_str());
+            QCOMPARE(r.vectors.size(), std::size_t(2));
+            QCOMPARE(state.postSizes, (std::vector<int> {2, 2}));
+            QVERIFY(std::any_of(logs.begin(), logs.end(), [](const std::string& s) { return s.find("sleep") != std::string::npos; }));
+        }
+
+        // 4. Model is still loading (loading=true): stop immediately and report loading
+        //    so the indexer enters waitForModel() instead of burning retries.
+        {
+            state = {};
+            state.loading = true;
+            state.stallFirst = 10;
+            EmbedHooks hooks;
+            hooks.batchTimeoutMs = 300;
+            hooks.log = [](const std::string&) {};
+            const Embedded r = runEmbed({"LOADING_A", "LOADING_B"}, hooks);
+            QVERIFY(r.loading);
+            QCOMPARE(state.posts, 1);
+        }
+
+        // 5. Persistent timeout gives up cleanly with bounded retries and diagnostic log.
+        {
+            state = {};
+            state.stallFirst = 10;
+            std::vector<std::string> logs;
+            EmbedHooks hooks;
+            hooks.batchTimeoutMs = 300;
+            hooks.log = [&](const std::string& line) { logs.push_back(line); };
+            const Embedded r = runEmbed({"SENSITIVE_DOC_TEXT_1", "SENSITIVE_DOC_TEXT_2"}, hooks);
+            QVERIFY(!r.error.empty() && r.retryLater && !r.loading);
+            QVERIFY2(r.error.find("没有及时回答") != std::string::npos, r.error.c_str());
+            QVERIFY(state.posts <= 2); // initial 2-item batch + 1 split item fails -> stops
+            QVERIFY(std::any_of(logs.begin(), logs.end(), [](const std::string& s) {
+                return s.find("12002") != std::string::npos && s.find("local") != std::string::npos;
+            }));
+            for (const std::string& line : logs) {
+                QVERIFY(line.find("SENSITIVE_DOC_TEXT") == std::string::npos);
+            }
+        }
+    }
 };
 
 QTEST_GUILESS_MAIN(TestSemantic)

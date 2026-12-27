@@ -7,10 +7,25 @@
 
 #include "winshun.h"
 
+#include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
 namespace semantic {
+
+struct ClockSample {
+    std::uint64_t wallMs = 0; // advances during sleep / Modern Standby (GetTickCount64)
+    std::uint64_t awakeMs = 0; // paused during sleep / hibernation (QueryUnbiasedInterruptTime)
+};
+
+struct EmbedHooks {
+    int queryTimeoutMs = 8000;
+    int batchTimeoutMs = 60000;
+    std::function<ClockSample()> now; // default: Windows wall + unbiased interrupt clocks
+    std::function<bool()> canceled; // checked before retrying / splitting
+    std::function<void(const std::string&)> log; // default: winshun::debug
+};
 
 struct Provider {
     std::string id; // none | local | ollama | lmstudio | siliconflow | bailian | openai | custom
@@ -53,6 +68,7 @@ struct Embedded {
 };
 
 // `query`: the texts are what the user typed (queryPrefix), else passages.
-Embedded embed(const Provider& provider, const std::vector<std::string>& texts, bool query, bool chinese);
+Embedded embed(const Provider& provider, const std::vector<std::string>& texts, bool query, bool chinese,
+    const EmbedHooks& hooks = {});
 
 } // namespace semantic

@@ -142,7 +142,8 @@ public:
                   return engine(role).acquire();
               },
               [this](int delta, const std::string& path) { engine(roleOf(path)).busy(delta); },
-              [this](const std::string& method, const std::string& path) { return answerHere(method, path); })
+              [this](const std::string& method, const std::string& path) { return answerHere(method, path); },
+              [this](const std::string& what) { log("warn", what); })
     {
     }
     ~LocalModel() override { stopAll(); }

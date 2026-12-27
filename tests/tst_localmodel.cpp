@@ -1242,6 +1242,102 @@ private slots:
         QVERIFY(!std::filesystem::exists(std::filesystem::path(target).concat(L".part")));
         QVERIFY(!std::filesystem::exists(std::filesystem::path(target).concat(L".part.map")));
     }
+
+    // Issue #879: when a client times out and closes while acquire() is still
+    // loading llama-server, Relay must not forward the abandoned request to
+    // upstream (which would waste CPU and block subsequent retries), and must
+    // record a diagnostic note without leaking the request body.
+    void relayDropsAbandonedRequestAndLogsDisconnect()
+    {
+        std::atomic_bool clientClosed = false;
+        std::atomic_bool inAcquire = false;
+        Server upstream([](SOCKET client, const std::string&) {
+            sendText(client, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}");
+        });
+        std::mutex logMutex;
+        std::vector<std::string> logs;
+        lm::Relay relay(
+            [&](const std::string&, const std::string&) {
+                inAcquire = true;
+                for (int i = 0; i < 100 && !clientClosed.load(); ++i)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                std::this_thread::sleep_for(std::chrono::milliseconds(30)); // let FIN arrive
+                return lm::Target {upstream.port()};
+            },
+            [](int, const std::string&) {},
+            [](const std::string&, const std::string&) { return std::optional<std::pair<int, std::string>>(); },
+            [&](const std::string& note) {
+                const std::lock_guard lock(logMutex);
+                logs.push_back(note);
+            });
+        std::string error;
+        QVERIFY2(relay.listen(0, error, true), error.c_str());
+
+        {
+            Sock client(::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP));
+            sockaddr_in a {};
+            a.sin_family = AF_INET;
+            a.sin_port = htons(static_cast<u_short>(relay.port()));
+            a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            QCOMPARE(::connect(client.s, reinterpret_cast<const sockaddr*>(&a), sizeof a), 0);
+            const std::string body = "{\"input\":[\"TOP_SECRET_EMBED_TEXT\"]}";
+            const std::string req = "POST /v1/embeddings HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(relay.port())
+                + "\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+            QVERIFY(sendText(client.s, req));
+            QVERIFY(QTest::qWaitFor([&] { return inAcquire.load(); }, 3000));
+            // Client times out and disconnects before acquire() finishes.
+        }
+        clientClosed = true;
+        QVERIFY(QTest::qWaitFor([&] {
+            const std::lock_guard lock(logMutex);
+            return !logs.empty();
+        }, 3000));
+        relay.close();
+
+        QCOMPARE(upstream.requests().size(), std::size_t(0));
+        QVERIFY2(logs.front().find("/v1/embeddings") != std::string::npos, logs.front().c_str());
+        QVERIFY(logs.front().find("TOP_SECRET_EMBED_TEXT") == std::string::npos);
+
+        // Also log when the client closes while waiting for a slow upstream response.
+        std::atomic_bool upstreamGot = false;
+        std::atomic_bool releaseUpstream = false;
+        Server slowUpstream([&](SOCKET, const std::string&) {
+            upstreamGot = true;
+            for (int i = 0; i < 200 && !releaseUpstream.load(); ++i)
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        });
+        logs.clear();
+        lm::Relay relay2(
+            [&](const std::string&, const std::string&) { return lm::Target {slowUpstream.port()}; },
+            [](int, const std::string&) {},
+            [](const std::string&, const std::string&) { return std::optional<std::pair<int, std::string>>(); },
+            [&](const std::string& note) {
+                const std::lock_guard lock(logMutex);
+                logs.push_back(note);
+            });
+        QVERIFY2(relay2.listen(0, error, true), error.c_str());
+        {
+            Sock client(::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP));
+            sockaddr_in a {};
+            a.sin_family = AF_INET;
+            a.sin_port = htons(static_cast<u_short>(relay2.port()));
+            a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            QCOMPARE(::connect(client.s, reinterpret_cast<const sockaddr*>(&a), sizeof a), 0);
+            const std::string body = "{\"input\":[\"ANOTHER_SECRET_TEXT\"]}";
+            const std::string req = "POST /v1/embeddings HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(relay2.port())
+                + "\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+            QVERIFY(sendText(client.s, req));
+            QVERIFY(QTest::qWaitFor([&] { return upstreamGot.load(); }, 3000));
+        }
+        QVERIFY(QTest::qWaitFor([&] {
+            const std::lock_guard lock(logMutex);
+            return !logs.empty();
+        }, 3000));
+        releaseUpstream = true;
+        relay2.close();
+        QVERIFY2(logs.front().find("/v1/embeddings") != std::string::npos, logs.front().c_str());
+        QVERIFY(logs.front().find("ANOTHER_SECRET_TEXT") == std::string::npos);
+    }
 };
 
 int main(int argc, char** argv)

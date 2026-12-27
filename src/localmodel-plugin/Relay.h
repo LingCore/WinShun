@@ -48,8 +48,10 @@ public:
     using Busy = std::function<void(int delta, const std::string& path)>;
     // A request answered without the server ({status, JSON body}): /health, /v1/models.
     using Local = std::function<std::optional<std::pair<int, std::string>>(const std::string& method, const std::string& path)>;
+    // Diagnostic note for abandoned/timed-out requests (no request body).
+    using Report = std::function<void(const std::string&)>;
 
-    Relay(Acquire acquire, Busy busy, Local local);
+    Relay(Acquire acquire, Busy busy, Local local, Report report = {});
     Relay(const Relay&) = delete;
     Relay& operator=(const Relay&) = delete;
     ~Relay();
@@ -66,6 +68,7 @@ private:
     Acquire m_acquire;
     Busy m_busy;
     Local m_local;
+    Report m_report;
     SOCKET m_listener = INVALID_SOCKET;
     int m_port = 0;
     std::thread m_acceptor;

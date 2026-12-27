@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstdio>
 #include <vector>
 
 namespace lm {
@@ -51,6 +52,28 @@ bool sendAll(SOCKET socket, const char* data, std::size_t size)
     return true;
 }
 
+bool clientClosed(SOCKET client)
+{
+    WSAPOLLFD fd {client, POLLRDNORM, 0};
+    const int ready = ::WSAPoll(&fd, 1, 0);
+    if (ready <= 0)
+        return false;
+    if (fd.revents & (POLLHUP | POLLERR | POLLNVAL))
+        return true;
+    if (fd.revents & POLLRDNORM) {
+        char peek = 0;
+        return ::recv(client, &peek, 1, MSG_PEEK) <= 0;
+    }
+    return false;
+}
+
+std::string secondsText(std::chrono::steady_clock::duration d)
+{
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "%.1f", std::chrono::duration<double>(d).count());
+    return buf;
+}
+
 } // namespace
 
 std::string errorJson(const std::string& message, const std::string& code)
@@ -81,7 +104,13 @@ bool allowedOrigin(std::string_view origin, int port)
     return false;
 }
 
-Relay::Relay(Acquire acquire, Busy busy, Local local) : m_acquire(std::move(acquire)), m_busy(std::move(busy)), m_local(std::move(local)) {}
+Relay::Relay(Acquire acquire, Busy busy, Local local, Report report)
+    : m_acquire(std::move(acquire))
+    , m_busy(std::move(busy))
+    , m_local(std::move(local))
+    , m_report(std::move(report))
+{
+}
 
 Relay::~Relay() { close(); }
 
@@ -243,9 +272,17 @@ void Relay::serve(SOCKET client)
         const std::string& path;
         ~Done() { busy(-1, path); }
     } done {m_busy, head.path};
+    const auto started = std::chrono::steady_clock::now();
     const Target target = m_acquire(head.method, head.path);
+    const auto acquired = std::chrono::steady_clock::now();
     if (!target.port) {
         refuse(target.status, target.message, target.code);
+        return;
+    }
+    if (m_closing || clientClosed(client)) {
+        if (!m_closing && m_report)
+            m_report("client closed while waiting for model on " + head.path + " (acquire "
+                + secondsText(acquired - started) + " s)");
         return;
     }
     const SOCKET upstream = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
@@ -301,8 +338,14 @@ void Relay::serve(SOCKET client)
         }
         if (fds[1].revents & (POLLRDNORM | POLLHUP | POLLERR | POLLNVAL)) {
             const int got = ::recv(client, buffer.data(), static_cast<int>(buffer.size()), 0);
-            if (got <= 0)
+            if (got <= 0) {
+                if (forwarded == 0 && !m_closing && m_report) {
+                    const auto now = std::chrono::steady_clock::now();
+                    m_report("client closed before response on " + head.path + " (acquire "
+                        + secondsText(acquired - started) + " s, upstream " + secondsText(now - acquired) + " s)");
+                }
                 break; // gone (anything more it sends is no request of this connection)
+            }
         }
     }
     ::closesocket(upstream);

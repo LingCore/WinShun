@@ -24,7 +24,7 @@ struct Preset {
     int batch;
 };
 constexpr Preset kPresets[] = {
-    {"local", "本地模型", "Local models", "http://127.0.0.1:39281/v1", "", true, 8},
+    {"local", "本地模型", "Local models", "http://127.0.0.1:39281/v1", "", true, 2},
     {"ollama", "Ollama（本机）", "Ollama (this PC)", "http://127.0.0.1:11434/v1", "qwen3-embedding:0.6b", true, 10},
     {"lmstudio", "LM Studio（本机）", "LM Studio (this PC)", "http://127.0.0.1:1234/v1", "", true, 10},
     {"siliconflow", "硅基流动", "SiliconFlow", "https://api.siliconflow.cn/v1", "BAAI/bge-m3", false, 10},
@@ -235,6 +235,42 @@ void normalize(std::vector<float>& v)
         x *= scale;
 }
 
+ClockSample sampleClock(const EmbedHooks& hooks)
+{
+    if (hooks.now)
+        return hooks.now();
+    ULONGLONG unbiased = 0;
+    ::QueryUnbiasedInterruptTime(&unbiased);
+    return {::GetTickCount64(), unbiased / 10000ull};
+}
+
+std::pair<std::uint64_t, std::uint64_t> elapsedMs(const ClockSample& before, const ClockSample& after)
+{
+    const std::uint64_t wall = after.wallMs >= before.wallMs ? after.wallMs - before.wallMs : 0;
+    const std::uint64_t awake = after.awakeMs >= before.awakeMs ? after.awakeMs - before.awakeMs : 0;
+    return {wall, awake};
+}
+
+bool sleptDuring(const ClockSample& before, const ClockSample& after)
+{
+    const auto [wall, awake] = elapsedMs(before, after);
+    return wall > awake && (wall - awake) >= 5000;
+}
+
+void emitLog(const EmbedHooks& hooks, const std::string& line)
+{
+    if (hooks.log)
+        hooks.log(line);
+    else
+        winshun::debug(line);
+}
+
+std::string timingTag(const ClockSample& before, const ClockSample& after)
+{
+    const auto [wall, awake] = elapsedMs(before, after);
+    return "wall=" + std::to_string(wall) + "ms awake=" + std::to_string(awake) + "ms";
+}
+
 } // namespace
 
 std::string Provider::signature() const
@@ -335,8 +371,12 @@ std::string localModel(const Provider& provider, bool chinese, std::string& mode
                    : "Local models has no embedding model: download or pick one in its settings";
 }
 
-Embedded embed(const Provider& provider, const std::vector<std::string>& texts, bool query, bool chinese)
+Embedded embed(const Provider& provider, const std::vector<std::string>& texts, bool query, bool chinese,
+    const EmbedHooks& hooks)
 {
+    const int queryTimeoutMs = hooks.queryTimeoutMs > 0 ? hooks.queryTimeoutMs : kQueryTimeoutMs;
+    const int batchTimeoutMs = hooks.batchTimeoutMs > 0 ? hooks.batchTimeoutMs : kBatchTimeoutMs;
+    const auto isCanceled = [&] { return hooks.canceled && hooks.canceled(); };
     Embedded out;
     const auto url = crack(provider.endpoint + "/embeddings");
     if (!url) {
@@ -344,65 +384,125 @@ Embedded embed(const Provider& provider, const std::vector<std::string>& texts, 
         return out;
     }
     const std::string& prefix = query ? provider.queryPrefix : provider.docPrefix;
-    for (std::size_t from = 0; from < texts.size(); from += static_cast<std::size_t>(provider.batch)) {
-        const std::size_t to = std::min(texts.size(), from + static_cast<std::size_t>(provider.batch));
-        winshun::Json::Array input;
-        for (std::size_t i = from; i < to; ++i)
-            input.push_back(prefix + texts[i]);
-        const winshun::Json request = winshun::Json::Object {{"model", provider.model}, {"input", winshun::Json(std::move(input))},
-            {"encoding_format", "float"}};
-        const std::string body = request.dump();
-        const Response r = send(*url, &body, provider.key, query ? kQueryTimeoutMs : kBatchTimeoutMs);
-        if (r.error) {
-            out.error = networkError(r.error, provider, chinese);
-            out.retryLater = true;
-            std::string model;
-            if (r.error == ERROR_WINHTTP_TIMEOUT && provider.id == "local" && localModel(provider, chinese, model, &out.loading).empty()
-                && out.loading)
-                out.error = chinese ? "本地模型正在加载，等一会儿再搜" : "The local model is loading: search again in a moment";
-            return out;
-        }
-        if (r.status != 200) {
-            const std::string said = serviceMessage(r.body);
-            if (fromLocalModels(r.body)) { // its own words say what to do (download, wait, look at its card)
-                out.error = said;
+    const auto runRange = [&](auto& self, std::size_t from, std::size_t to, bool fromSplit) -> bool {
+        int sleepRetries = 0;
+        int coldRetries = 0;
+        for (;;) {
+            if (isCanceled()) {
                 out.retryLater = true;
-                return out;
+                return false;
             }
-            if (r.status == 401 || r.status == 403)
-                out.error = (chinese ? "密钥不对或没有权限：" : "The key was refused: ") + said;
-            else if (r.status == 404)
-                out.error = (chinese ? "接口地址或模型名不对：" : "Wrong endpoint or model: ") + said;
-            else if (r.status == 429 || r.status >= 500)
-                out.error = (chinese ? "服务忙，稍后再试：" : "The service is busy: ") + said;
-            else
-                out.error = (chinese ? "服务拒绝了：" : "The service refused: ") + said;
-            out.retryLater = r.status == 429 || r.status >= 500;
-            out.badInput = r.status == 400 || r.status == 413 || r.status == 422; // llama.cpp: 400 for a text past its context
-            return out;
-        }
-        const auto json = winshun::Json::parse(r.body);
-        const winshun::Json::Array& data = json ? (*json)["data"].toArray() : winshun::Json::Array {};
-        if (data.size() != to - from) {
-            out.error = chinese ? "服务的回答看不懂（不是 OpenAI 兼容的 embeddings？）" : "Unexpected answer (not OpenAI-compatible embeddings?)";
-            return out;
-        }
-        std::vector<std::vector<float>> batch(data.size());
-        for (std::size_t i = 0; i < data.size(); ++i) {
-            const std::size_t at = data[i]["index"].isNumber() ? static_cast<std::size_t>(data[i]["index"].toInt()) : i;
-            const winshun::Json::Array& values = data[i]["embedding"].toArray();
-            if (at >= batch.size() || values.empty()) {
-                out.error = chinese ? "服务回答的向量不完整" : "The service's vectors are incomplete";
-                return out;
+            const std::size_t count = to - from;
+            std::size_t totalBytes = 0;
+            winshun::Json::Array input;
+            for (std::size_t i = from; i < to; ++i) {
+                totalBytes += prefix.size() + texts[i].size();
+                input.push_back(prefix + texts[i]);
             }
-            std::vector<float>& v = batch[at];
-            v.reserve(values.size());
-            for (const winshun::Json& x : values)
-                v.push_back(static_cast<float>(x.toNumber()));
-            normalize(v);
+            const winshun::Json request = winshun::Json::Object {{"model", provider.model}, {"input", winshun::Json(std::move(input))},
+                {"encoding_format", "float"}};
+            const std::string body = request.dump();
+            const ClockSample before = sampleClock(hooks);
+            const Response r = send(*url, &body, provider.key, query ? queryTimeoutMs : batchTimeoutMs);
+            const ClockSample after = sampleClock(hooks);
+            if (r.error) {
+                if (r.error == ERROR_WINHTTP_TIMEOUT && provider.id == "local") {
+                    std::string model;
+                    bool loading = false;
+                    if (localModel(provider, chinese, model, &loading).empty() && loading) {
+                        out.loading = true;
+                        out.retryLater = true;
+                        out.error = chinese ? "本地模型正在加载，等一会儿再搜" : "The local model is loading: search again in a moment";
+                        emitLog(hooks, "semantic: embed timed out while local model is loading (provider=" + provider.id
+                            + " mode=" + (query ? "query" : "batch") + " n=" + std::to_string(count)
+                            + " bytes=" + std::to_string(totalBytes) + " " + timingTag(before, after) + ")");
+                        return false;
+                    }
+                }
+                if (!query && !isCanceled()) {
+                    if (sleptDuring(before, after) && sleepRetries < 2) {
+                        ++sleepRetries;
+                        emitLog(hooks, "semantic: embed interrupted by system sleep (provider=" + provider.id
+                            + " n=" + std::to_string(count) + " bytes=" + std::to_string(totalBytes)
+                            + " error=" + std::to_string(r.error) + " " + timingTag(before, after) + "), retrying");
+                        continue;
+                    }
+                    if (r.error == ERROR_WINHTTP_TIMEOUT) {
+                        if (count > 1) {
+                            emitLog(hooks, "semantic: embed batch timed out (provider=" + provider.id
+                                + " n=" + std::to_string(count) + " bytes=" + std::to_string(totalBytes)
+                                + " error=" + std::to_string(r.error) + " " + timingTag(before, after) + "), splitting");
+                            const std::size_t mid = from + count / 2;
+                            return self(self, from, mid, true) && self(self, mid, to, true);
+                        }
+                        if (!fromSplit && provider.local && coldRetries < 1) {
+                            ++coldRetries;
+                            emitLog(hooks, "semantic: embed single item timed out after possible cold load (provider=" + provider.id
+                                + " bytes=" + std::to_string(totalBytes) + " error=" + std::to_string(r.error)
+                                + " " + timingTag(before, after) + "), retrying once");
+                            continue;
+                        }
+                    }
+                }
+                emitLog(hooks, "semantic: embed failed (provider=" + provider.id + " mode=" + (query ? "query" : "batch")
+                    + " n=" + std::to_string(count) + " bytes=" + std::to_string(totalBytes)
+                    + " error=" + std::to_string(r.error) + " " + timingTag(before, after) + ")");
+                out.error = networkError(r.error, provider, chinese);
+                out.retryLater = true;
+                return false;
+            }
+            if (r.status != 200) {
+                emitLog(hooks, "semantic: embed HTTP " + std::to_string(r.status) + " (provider=" + provider.id
+                    + " mode=" + (query ? "query" : "batch") + " n=" + std::to_string(count)
+                    + " bytes=" + std::to_string(totalBytes) + " " + timingTag(before, after) + ")");
+                const std::string said = serviceMessage(r.body);
+                if (fromLocalModels(r.body)) { // its own words say what to do (download, wait, look at its card)
+                    out.error = said;
+                    out.retryLater = true;
+                    return false;
+                }
+                if (r.status == 401 || r.status == 403)
+                    out.error = (chinese ? "密钥不对或没有权限：" : "The key was refused: ") + said;
+                else if (r.status == 404)
+                    out.error = (chinese ? "接口地址或模型名不对：" : "Wrong endpoint or model: ") + said;
+                else if (r.status == 429 || r.status >= 500)
+                    out.error = (chinese ? "服务忙，稍后再试：" : "The service is busy: ") + said;
+                else
+                    out.error = (chinese ? "服务拒绝了：" : "The service refused: ") + said;
+                out.retryLater = r.status == 429 || r.status >= 500;
+                out.badInput = r.status == 400 || r.status == 413 || r.status == 422; // llama.cpp: 400 for a text past its context
+                return false;
+            }
+            const auto json = winshun::Json::parse(r.body);
+            const winshun::Json::Array& data = json ? (*json)["data"].toArray() : winshun::Json::Array {};
+            if (data.size() != count) {
+                out.error = chinese ? "服务的回答看不懂（不是 OpenAI 兼容的 embeddings？）" : "Unexpected answer (not OpenAI-compatible embeddings?)";
+                return false;
+            }
+            std::vector<std::vector<float>> batch(data.size());
+            for (std::size_t i = 0; i < data.size(); ++i) {
+                const std::size_t at = data[i]["index"].isNumber() ? static_cast<std::size_t>(data[i]["index"].toInt()) : i;
+                const winshun::Json::Array& values = data[i]["embedding"].toArray();
+                if (at >= batch.size() || values.empty()) {
+                    out.error = chinese ? "服务回答的向量不完整" : "The service's vectors are incomplete";
+                    return false;
+                }
+                std::vector<float>& v = batch[at];
+                v.reserve(values.size());
+                for (const winshun::Json& x : values)
+                    v.push_back(static_cast<float>(x.toNumber()));
+                normalize(v);
+            }
+            for (auto& v : batch)
+                out.vectors.push_back(std::move(v));
+            return true;
         }
-        for (auto& v : batch)
-            out.vectors.push_back(std::move(v));
+    };
+    const std::size_t step = static_cast<std::size_t>(std::max(1, provider.batch));
+    for (std::size_t from = 0; from < texts.size(); from += step) {
+        const std::size_t to = std::min(texts.size(), from + step);
+        if (!runRange(runRange, from, to, false))
+            return out;
     }
     return out;
 }
