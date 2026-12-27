@@ -322,6 +322,12 @@ void Recognizer::reset(int x, int y, int stroke)
 bool Recognizer::add(int x, int y)
 {
     const std::string before = gesture();
+    advance(x, y);
+    return gesture() != before;
+}
+
+void Recognizer::advance(int x, int y)
+{
     m_lastX = x;
     m_lastY = y;
     m_left = std::min(m_left, x);
@@ -387,7 +393,6 @@ bool Recognizer::add(int x, int y)
         default: m_tail = std::max(y - m_y, 0); break;
         }
     }
-    return gesture() != before;
 }
 
 std::string_view Recognizer::circle() const
@@ -409,6 +414,8 @@ std::string_view Recognizer::circle() const
 
 std::string Recognizer::strokes(int share) const
 {
+    if (m_strokes.size() <= 1)
+        return m_directions;
     // Again once strokes have joined across one left out (a wobble halfway
     // down a stroke): what is left is measured against the whole of it.
     std::vector<Stroke> kept = m_strokes;
@@ -479,9 +486,15 @@ std::string Recognizer::slant() const
     // Where it was farthest from its start: the stroke's end. What came
     // after is the way back of a V (no slant), or the flick of letting go.
     std::size_t farthest = 0;
+    double farthestSquared = 0;
     for (std::size_t i = 1; i < points.size(); ++i) {
-        if (from(i) > from(farthest))
+        const double dx = double(points[i].first) - m_startX;
+        const double dy = double(points[i].second) - m_startY;
+        const double squared = dx * dx + dy * dy;
+        if (squared > farthestSquared) {
+            farthestSquared = squared;
             farthest = i;
+        }
     }
     const double reach = from(farthest);
     if (reach < m_stroke)
@@ -554,6 +567,8 @@ std::string Recognizer::vee() const
             if (points[i].second * down > points[tip].second * down)
                 tip = i;
         }
+        if (tip == 0 || tip + 1 == points.size())
+            continue; // An endpoint leaves one arm with zero length.
         std::size_t start = tip;
         std::size_t end = tip;
         for (std::size_t i = 0; i < points.size(); ++i) {
@@ -2617,7 +2632,7 @@ SessionResult GestureSession::onButtonUp(MouseButton btn, int x, int y)
             } else if (chordKey != 0 && !chordKeyNameStr.empty()) {
                 res.gesture = formatGestureTrigger(MouseButton::Any, chordStroke, MouseButton::Any, 0, chordKeyNameStr);
             } else {
-                m_recognizer.add(x, y);
+                m_recognizer.advance(x, y);
                 res.gesture = m_recognizer.gesture();
                 res.loose = m_recognizer.loose();
                 res.shape = m_recognizer.shape();
@@ -2735,7 +2750,7 @@ SessionResult GestureSession::onMove(int x, int y)
     if (m_state == State::Gesturing) {
         if (m_chordButton != MouseButton::Any || m_chordKey != 0)
             return res; // freeze stroke once a secondary mouse or keyboard chord is armed
-        m_recognizer.add(x, y);
+        m_recognizer.advance(x, y);
         res.event = SessionResult::Event::Move;
         res.button = m_activeButton;
         res.gesture = m_recognizer.gesture();

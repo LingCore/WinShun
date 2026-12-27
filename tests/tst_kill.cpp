@@ -126,6 +126,13 @@ private slots:
         QVERIFY(std::find(asked.begin(), asked.end(), 12u) == asked.end());
         QVERIFY(std::find(asked.begin(), asked.end(), 99u) == asked.end());
         QCOMPARE(pids(kill::pick(all, L"google", false, 30, 99, more)), (Pids {12}));
+        int reads = 0;
+        const auto first = kill::pick(all, L"shared description", false, 1, 99, [&](unsigned long) {
+            ++reads;
+            return std::wstring(L"shared description");
+        });
+        QCOMPARE(first.size(), std::size_t(1));
+        QCOMPARE(reads, 1);
     }
 
     void nothingTypedLeavesOutWindowsOwnUnlessAsked()

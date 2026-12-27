@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <unordered_set>
 
 namespace expander {
 
@@ -82,6 +83,7 @@ bool isWordChar(wchar_t c)
 Phrases parse(std::wstring_view setting)
 {
     Phrases out;
+    std::unordered_set<std::wstring> accepted;
     struct Reading {
         Phrase phrase;
         bool kept = true; // no problem with its abbreviation
@@ -94,8 +96,10 @@ Phrases parse(std::wstring_view setting)
             return;
         if (current->kept && current->phrase.text.empty())
             out.problems.push_back({Problem::Kind::NoText, current->phrase.line, current->phrase.abbreviation});
-        else if (current->kept)
+        else if (current->kept) {
+            accepted.insert(current->phrase.abbreviation);
             out.list.push_back(std::move(current->phrase));
+        }
         current.reset();
     };
 
@@ -148,7 +152,7 @@ Phrases parse(std::wstring_view setting)
             problem = Problem::Kind::TooLong;
         else if (std::ranges::any_of(a, notTyped))
             problem = Problem::Kind::NotTyped;
-        else if (std::ranges::any_of(out.list, [&](const Phrase& p) { return p.abbreviation == a; }))
+        else if (accepted.contains(a))
             problem = Problem::Kind::Repeated;
         if (problem) {
             out.problems.push_back({*problem, number, a});
@@ -160,38 +164,44 @@ Phrases parse(std::wstring_view setting)
     return out;
 }
 
-std::optional<Match> find(const std::vector<Phrase>& phrases, std::wstring_view typed)
+// Build the spellings when settings change, outside the keyboard hook.
+// A later exact spelling beats an automatic variant. Ties keep the first.
+PhraseIndex::PhraseIndex(std::vector<Phrase> phrases) : m_phrases(std::move(phrases))
 {
-    enum Form { None, Capitals, Capitalized, Written }; // the better one later
-    const Phrase* best = nullptr;
-    Form bestForm = None;
-    for (const Phrase& p : phrases) {
-        const std::wstring& a = p.abbreviation;
-        if (a.empty() || a.size() > typed.size() || (best && a.size() < best->abbreviation.size()))
+    for (std::size_t i = 0; i < m_phrases.size(); ++i) {
+        const auto& a = m_phrases[i].abbreviation;
+        if (a.empty() || a.size() > kLongest)
             continue;
-        const std::size_t at = typed.size() - a.size();
-        if (at > 0 && isWordChar(a.front()) && isWordChar(typed[at - 1]))
-            continue;
-        const std::wstring_view tail = typed.substr(at);
-        Form form = None;
-        if (tail == a)
-            form = Written;
-        else if (lowerCase(a.front()) && tail == capitalized(a))
-            form = Capitalized;
-        else if (std::ranges::count_if(a, cased) >= 2 && std::ranges::any_of(a, lowerCase) && tail == upper(a))
-            form = Capitals;
-        if (form == None || (best && a.size() == best->abbreviation.size() && form <= bestForm))
-            continue;
-        best = &p;
-        bestForm = form;
+        m_lengths[a.size()] = true;
+        const auto add = [&](std::wstring spelling, Form form) {
+            const auto [it, inserted] = m_forms.try_emplace(std::move(spelling), Choice {i, form});
+            if (!inserted && it->second.form < form)
+                it->second = {i, form};
+        };
+        add(a, Written);
+        if (lowerCase(a.front()))
+            add(capitalized(a), Capitalized);
+        if (std::ranges::count_if(a, cased) >= 2 && std::ranges::any_of(a, lowerCase))
+            add(upper(a), Capitals);
     }
-    if (!best)
-        return std::nullopt;
-    Match m;
-    m.phrase = best;
-    m.typedLength = best->abbreviation.size();
-    m.text = bestForm == Capitals ? upper(best->text) : bestForm == Capitalized ? capitalized(best->text) : best->text;
-    return m;
+}
+
+std::optional<Match> PhraseIndex::find(std::wstring_view typed) const
+{
+    for (std::size_t n = std::min(kLongest, typed.size()); n > 0; --n) {
+        if (!m_lengths[n])
+            continue;
+        const std::size_t at = typed.size() - n;
+        const auto it = m_forms.find(typed.substr(at));
+        if (it == m_forms.end())
+            continue;
+        const auto [index, form] = it->second;
+        const Phrase& p = m_phrases[index];
+        if (at > 0 && isWordChar(p.abbreviation.front()) && isWordChar(typed[at - 1]))
+            continue;
+        return Match {&p, n, form == Capitals ? upper(p.text) : form == Capitalized ? capitalized(p.text) : p.text};
+    }
+    return std::nullopt;
 }
 
 std::size_t codePoints(std::wstring_view text)

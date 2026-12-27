@@ -73,6 +73,15 @@ public:
     void configure(const Config& config, std::int64_t now);
     const Config& config() const { return m_config; }
 
+    // Only a notice or a due break consults Windows' notification state.
+    bool needsQuietState(std::int64_t now, std::int64_t wall) const
+    {
+        if (m_phase == Phase::Paused)
+            return m_pausedUntil != kManualPause && wall >= m_pausedUntil && m_config.headsUpMs >= m_config.intervalMs;
+        return m_phase == Phase::HeadsUp || m_phase == Phase::Pending
+            || (m_phase == Phase::Working && now >= m_dueAt - m_config.headsUpMs);
+    }
+
     void tick(const Sense& s);
     State state(std::int64_t now, std::int64_t wall) const;
 

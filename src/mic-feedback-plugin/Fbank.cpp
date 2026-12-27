@@ -124,16 +124,22 @@ void resampleMonoGeneric(std::size_t frames, std::uint32_t sampleRate, ReadMonoF
     // for the standard Windows WASAPI 48 kHz -> 16 kHz path.
     if (sampleRate == 48000u) {
         const std::size_t outCount = frames / 3u;
+        if (!outCount)
+            return;
+        // Adjacent five-sample windows overlap by two frames. Mix each
+        // input frame once, duplicating the first one at the left edge.
+        float s0 = readMono(0);
+        float s1 = s0;
         const std::size_t base = out.size();
         out.resize(base + outCount);
         for (std::size_t i = 0; i < outCount; ++i) {
             const std::size_t c = i * 3u;
-            const float s0 = readMono(c > 1 ? c - 2 : 0);
-            const float s1 = readMono(c > 0 ? c - 1 : 0);
-            const float s2 = readMono(c);
-            const float s3 = readMono(std::min(c + 1, frames - 1));
-            const float s4 = readMono(std::min(c + 2, frames - 1));
+            const float s2 = i == 0 ? s0 : readMono(c);
+            const float s3 = readMono(c + 1);
+            const float s4 = readMono(c + 2);
             out[base + i] = std::clamp(0.08f * s0 + 0.24f * s1 + 0.36f * s2 + 0.24f * s3 + 0.08f * s4, -1.f, 1.f);
+            s0 = s3;
+            s1 = s4;
         }
         return;
     }

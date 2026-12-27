@@ -123,6 +123,18 @@ private slots:
         QCOMPARE(folded("AbC 报价.XLSX"), std::string("abc 报价.xlsx"));
     }
 
+    void foldedSearchOffsets()
+    {
+        // Resume inside a names buffer and return absolute positions, even
+        // when the match straddles a vector boundary or ends at the last byte.
+        const std::string names = "ReadMe.txt\n" + std::string(49, 'a') + "报价单\\READme.txt\n" + std::string(64, 'b') + "ReadME.TXT";
+        const auto lower = folded(names);
+        for (const auto needle : {"", "a", "readme.txt", "报价", ".txt", "missing"}) {
+            for (std::size_t from = 0; from <= names.size() + 1; ++from)
+                QCOMPARE(findFolded(names, needle, from), lower.find(needle, from));
+        }
+    }
+
     void searchByName()
     {
         Index index;

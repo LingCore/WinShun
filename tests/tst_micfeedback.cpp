@@ -301,6 +301,19 @@ private slots:
         QVERIFY(!meter.snapshot(5900).visible);
     }
 
+    void overlappingAudioWindows()
+    {
+        const float frames[] {1.f, 0.f, -1.f, 0.5f, 0.f, 1.f, -1.f, 0.f};
+        std::vector<float> out {0.25f};
+        resampleTo16kMonoFloat32(frames, 2, 1, 48000, out);
+        QCOMPARE(out.size(), std::size_t(1));
+        resampleTo16kMonoFloat32(frames, 8, 1, 48000, out);
+        QCOMPARE(out.size(), std::size_t(3));
+        QCOMPARE(out[0], 0.25f);
+        QCOMPARE(out[1], 0.6f);
+        QCOMPARE(out[2], 0.02f);
+    }
+
     void fbankLfrCmvnAndWavEncoding()
     {
         // 1 second of 48 kHz stereo PCM16 sine wave -> 16 kHz mono (~16000 samples).

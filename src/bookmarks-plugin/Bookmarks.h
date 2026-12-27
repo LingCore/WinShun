@@ -9,7 +9,10 @@
 #include "winshun.h"
 #include "Pinyin.h" // the app's own matcher and table (src/core), built in
 
+#include <algorithm>
+#include <map>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace bm {
@@ -62,6 +65,50 @@ std::vector<std::string> profileFiles(
 // then `extraFile` when it is an existing file, and the AccountBookmarks
 // beside it.
 std::vector<std::string> bookmarkFiles(const std::string& localAppData, const std::string& extraFile, Browsers browsers = {});
+
+// Only a few possible scores. Keep the first 50 of each in input order,
+// with the original id even for hits promoted above earlier ones. Format
+// titles, dates, icons and actions only for the final 50.
+template<class Page>
+class RankedPages {
+    struct Hit {
+        const Page* page;
+        std::size_t id;
+    };
+    static constexpr std::size_t limit = 50;
+    int bestScore;
+    std::unordered_set<std::string> seen;
+    std::map<int, std::vector<Hit>, std::greater<>> ranks;
+
+public:
+    explicit RankedPages(int maximum) : bestScore(maximum) {}
+
+    // Once the highest rank is full, later pages cannot change the result.
+    bool add(const Page& page, int score)
+    {
+        if (!seen.insert(lower(page.url)).second)
+            return false;
+        auto& group = ranks[score];
+        if (group.size() < limit)
+            group.push_back({&page, seen.size() - 1});
+        return score == bestScore && group.size() == limit;
+    }
+
+    winshun::Items rows(auto format) const
+    {
+        winshun::Items result;
+        result.reserve(std::min(limit, seen.size()));
+        for (const auto& [score, group] : ranks) {
+            for (const auto& hit : group) {
+                result.push_back(format(*hit.page, hit.id));
+                result.back().score = score;
+                if (result.size() == limit)
+                    return result;
+            }
+        }
+        return result;
+    }
+};
 
 // The rows for the typed `text`: at most 50, the best ranked ones first. A
 // word of letters also matches as the pinyin of Chinese characters in the title

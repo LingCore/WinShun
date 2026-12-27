@@ -820,11 +820,18 @@ Answer answerFromText(const Settings& settings, const std::string& content, std:
 
 void StreamReader::feed(std::string_view chunk)
 {
+    // Search only incoming bytes. A server may send one long JSON line
+    // in hundreds of chunks, or many complete events in one chunk.
+    for (std::size_t end; (end = chunk.find('\n')) != std::string_view::npos; chunk.remove_prefix(end + 1)) {
+        if (m_pending.empty()) {
+            line(chunk.substr(0, end));
+        } else {
+            m_pending.append(chunk.substr(0, end));
+            line(m_pending);
+            m_pending.clear();
+        }
+    }
     m_pending.append(chunk);
-    std::size_t from = 0;
-    for (std::size_t end; (end = m_pending.find('\n', from)) != std::string::npos; from = end + 1)
-        line(std::string_view(m_pending).substr(from, end - from));
-    m_pending.erase(0, from);
 }
 
 void StreamReader::line(std::string_view text)
@@ -842,12 +849,14 @@ void StreamReader::line(std::string_view text)
     const auto json = Json::parse(data);
     if (!json)
         return;
-    if (const std::string said = serviceMessage(data); (*json)["error"].isObject() || (*json)["error"].isString()) {
-        m_error = said;
+    if ((*json)["error"].isObject() || (*json)["error"].isString()) {
+        m_error = serviceMessage(data);
         return;
     }
-    const Json& choice = (*json)["choices"].toArray().empty() ? Json() : (*json)["choices"].toArray()[0];
-    const Json& delta = choice["delta"];
+    const auto& choices = (*json)["choices"].toArray();
+    if (choices.empty())
+        return;
+    const Json& delta = choices.front()["delta"];
     m_text += delta["content"].toString();
     // What the model reasons is not the answer: only that it does is kept
     // (reasoning_content: DeepSeek, Zhipu, Ark, DashScope; reasoning: OpenRouter, Ollama, vLLM).

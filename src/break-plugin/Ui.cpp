@@ -472,8 +472,18 @@ private:
         // sleep nor lock): as after a sleep.
         restartIfAway(m_tickedAt);
         m_tickedAt = now;
-        if (now - m_quietAt >= kQuietEveryMs) {
-            const bool quiet = m_core.quietRule && quietTime();
+        bool checkQuiet;
+        std::int64_t away;
+        {
+            const std::lock_guard lock(m_core.mutex);
+            checkQuiet = m_core.quietRule && m_core.schedule.needsQuietState(now, wall);
+            away = m_core.schedule.config().resetIdleMs;
+        }
+        if (!checkQuiet) {
+            m_quiet = false;
+            m_quietAt = -kQuietEveryMs; // sample again as soon as a notice becomes due
+        } else if (now - m_quietAt >= kQuietEveryMs) {
+            const bool quiet = quietTime();
             if (quiet != m_quiet && m_core.log)
                 m_core.log(quiet ? "breaks wait: notification state " + std::to_string(notificationState()) + ", Do not disturb "
                                      + std::to_string(focusAssist())
@@ -481,7 +491,9 @@ private:
             m_quiet = quiet;
             m_quietAt = now;
         }
-        const Sense sense {now, wall, idleMs(), m_quiet, m_locked, displayKeptOn()};
+        const auto idle = idleMs();
+        const bool keptOn = idle >= std::min(away, Schedule::kPresentMs) && displayKeptOn();
+        const Sense sense {now, wall, idle, m_quiet, m_locked, keptOn};
         State st;
         {
             const std::lock_guard lock(m_core.mutex);

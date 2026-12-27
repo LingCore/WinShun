@@ -714,6 +714,33 @@ private slots:
             QVERIFY2(!text.contains(name), qPrintable(name));
     }
 
+    void sharedPageKeepsEachLocation()
+    {
+        QTemporaryDir temp;
+        Store store(temp.filePath(u"index"_s));
+        ws::OcrPiece first, last;
+        first.text = u"第一季度"_s;
+        last.text = u"年度報銷附件"_s;
+        for (int i = 1; i <= 2; ++i) {
+            const QString path = temp.filePath(u"scan%1.pdf"_s.arg(i));
+            write(path, "fixture");
+            const QFileInfo info(path);
+            store.beginFile(path, info.size(), info.lastModified().toMSecsSinceEpoch(), QByteArray::number(i), u"test"_s, 1);
+            const auto asset = store.putAsset("shared", QSize(100, 100), {first, last});
+            store.addPage(asset, u"page"_s, {{u"kind"_s, u"pdf"_s}, {u"page"_s, i}});
+            store.finishFile();
+        }
+        const auto hits = store.search(u"报销"_s, 10);
+        QCOMPARE(hits.size(), 2);
+        for (int i = 0; i < 2; ++i) {
+            QCOMPARE(hits[i].source.value(u"page"_s).toInt(), i + 1);
+            QCOMPARE(hits[i].snippet, last.text);
+        }
+        const auto next = store.search(u"季度"_s, 10);
+        QCOMPARE(next.size(), 2);
+        QCOMPARE(next.last().snippet, first.text);
+    }
+
     void filtersAndCancellation()
     {
         QTemporaryDir temp;

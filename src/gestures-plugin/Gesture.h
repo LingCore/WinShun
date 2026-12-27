@@ -55,6 +55,8 @@ public:
     void reset(int x, int y, int stroke);
     // True when what it reads as (gesture()) changed.
     bool add(int x, int y);
+    // On the hook thread the session reads the resulting gesture itself.
+    void advance(int x, int y);
     // Every direction it went, the short strokes too.
     const std::string& directions() const { return m_directions; }
     // "cw" or "ccw" when it is a circle, else the directions of its strokes.

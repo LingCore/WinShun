@@ -976,8 +976,8 @@ winshun_test(tst_micfeedback
 # the plugin's program with the C runtime) is asked of WinShunArchive.exe
 # itself, on the small archives of fixtures/archives.
 winshun_test(tst_archive
-    SOURCES archive-plugin/Index.cpp
-    INCLUDES archive-plugin archive-reader plugins-common
+    SOURCES archive-plugin/Index.cpp core/TextUtil.cpp
+    INCLUDES archive-plugin archive-reader plugins-common core
     DEFINITIONS WINSHUN_ARCHIVE_EXE="$<TARGET_FILE:WinShunArchive>"
                 WINSHUN_ARCHIVE_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/archives"
     DEPENDS WinShunArchive)

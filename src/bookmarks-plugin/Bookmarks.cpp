@@ -1,13 +1,11 @@
 #include "Bookmarks.h"
 
 #include <algorithm>
-#include <set>
 
 namespace bm {
 
 namespace {
 
-constexpr std::size_t kMaxRows = 50;
 constexpr const char* kSeparator = " › ";
 constexpr const char* kGlyph = "glyph:U+E734";
 
@@ -139,6 +137,15 @@ std::string lower(const std::string& s)
 {
     if (s.empty())
         return {};
+    // Most addresses are ASCII. Avoid a UTF-16 round trip on each one.
+    if (std::all_of(s.begin(), s.end(), [](unsigned char c) { return c < 128; })) {
+        std::string ascii = s;
+        for (char& c : ascii) {
+            if (c >= 'A' && c <= 'Z')
+                c = static_cast<char>(c + ('a' - 'A'));
+        }
+        return ascii;
+    }
     const std::wstring in = winshun::wide(s);
     std::wstring out(in.size(), L'\0');
     const int n = ::LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_LOWERCASE, in.data(), static_cast<int>(in.size()), out.data(),
@@ -205,7 +212,7 @@ std::vector<Entry> parseFile(const std::string& content, const std::string& brow
 {
     std::vector<Entry> out;
     const std::size_t skip = startsWith(content, "\xEF\xBB\xBF") ? 3 : 0;
-    const auto data = winshun::Json::parse(content.substr(skip));
+    const auto data = skip ? winshun::Json::parse(content.substr(skip)) : winshun::Json::parse(content);
     if (!data || !data->isObject())
         return out;
     for (const auto& [key, root] : (*data)["roots"].toObject()) {
@@ -361,79 +368,65 @@ winshun::Items search(const std::vector<Entry>& entries, const std::string& text
     pinyin.reserve(typed.size());
     for (const std::string& word : typed)
         pinyin.emplace_back(word);
-    winshun::Items rows;
-    std::set<std::string> seen;
+    RankedPages<Entry> matches(80);
+    // Bookmarks are visited folder by folder. Reuse just the last spelling.
+    const std::string* lastFolder = nullptr;
+    std::string folder;
     for (const Entry& e : entries) {
-        // Shown and matched decoded, opened as it is.
-        const std::string shown = unquote(e.url);
-        const std::string haystack = lower(e.title + "\n" + e.url + "\n" + shown + "\n" + e.folder);
-        // Typed letters match either literally, anywhere, or as the pinyin of a
-        // Chinese character in the title or in a folder the user named: "wa"
-        // finds the bookmarks filed under 网安, as the app's own search reads
-        // folders (Query.cpp). The address is left out of the pinyin: it is
-        // ASCII nearly always, so reading it would cost a comparison per
-        // bookmark and find nothing, and an address is not something the user
-        // named. The browser's own two folders are left out too -- see
-        // spelledFolder(). The newline keeps a match from spanning two names.
-        const std::string title = lower(e.title);
+        const std::string title = typed.empty() ? std::string() : lower(e.title);
         const bool titleHan = ws::pinyin::hasHan(title);
-        const std::string spelled = title + "\n" + spelledFolder(e.folder);
-        const bool spelledHan = ws::pinyin::hasHan(spelled);
-        const auto missing = [&haystack, &spelled, &pinyin, spelledHan](const std::string& w, std::size_t i) {
-            if (haystack.find(w) != std::string::npos)
-                return false;
-            const ws::pinyin::Matcher& m = pinyin[i];
-            return !spelledHan || !m.valid() || !m.findUtf8(spelled);
-        };
+        std::string other;
+        int score = 80;
         bool keep = true;
         for (std::size_t i = 0; i < typed.size(); ++i) {
-            if (missing(typed[i], i)) {
-                keep = false;
-                break;
-            }
-        }
-        if (!keep)
-            continue;
-        if (!seen.insert(lower(e.url)).second)
-            continue;
-        // Title matches rank above address-only matches, and a title that says
-        // the words outranks one that only spells them in pinyin ("西安" before
-        // "在线" for "xian"), as the app ranks it. Among pinyin matches, one at
-        // the start of the title ranks higher still: "西安交通大学" opens with
-        // 西安, while "在线" only hides "xian" after 在.
-        bool allInTitle = true; // every term is in the title ...
-        bool allLiteral = true; // ... and says it without pinyin
-        bool spelledAtStart = true; // every spelled term starts the title
-        for (std::size_t i = 0; i < typed.size() && allInTitle; ++i) {
-            if (title.find(typed[i]) != std::string::npos)
+            const auto& word = typed[i];
+            if (title.find(word) != std::string::npos)
                 continue;
-            allLiteral = false;
-            const ws::pinyin::Matcher& m = pinyin[i];
-            if (!titleHan || !m.valid())
-                allInTitle = false;
-            else if (const auto span = m.findUtf8(title); span.has_value())
-                spelledAtStart = spelledAtStart && span->start == 0;
-            else
-                allInTitle = false;
+            // A title spelled from the start ranks ahead of one matched
+            // inside ("西安" before "在线" for "xian"). The weakest term wins.
+            const auto& matcher = pinyin[i];
+            if (titleHan && matcher.valid()) {
+                if (const auto span = matcher.findUtf8(title)) {
+                    score = std::min(score, span->start == 0 ? 76 : 70);
+                    continue;
+                }
+            }
+            score = 60;
+            if (other.empty()) {
+                other = lower(e.url + "\n" + e.folder);
+                if (e.url.find('%') != std::string::npos)
+                    other += "\n" + lower(unquote(e.url));
+            }
+            if (other.find(word) != std::string::npos)
+                continue;
+            // A term may not span the title and folder. Either name
+            // containing Han enables spelling for the pair, so "xi'an"
+            // also matches "Xian" under 旅行, at the folder score.
+            if (matcher.valid()) {
+                if (!lastFolder || *lastFolder != e.folder) {
+                    lastFolder = &e.folder;
+                    folder = spelledFolder(e.folder);
+                }
+                if (titleHan || ws::pinyin::hasHan(folder)) {
+                    if (matcher.findUtf8(folder) || (!titleHan && matcher.hasSyllableMarks() && matcher.findUtf8(title)))
+                        continue;
+                }
+            }
+            keep = false;
+            break;
         }
-        const int inTitle = allInTitle ? (allLiteral ? 2 : spelledAtStart ? 1 : 0) : -1;
+        if (keep && matches.add(e, score))
+            break;
+    }
+    auto rows = matches.rows([](const Entry& e, std::size_t id) {
+        const std::string shown = unquote(e.url);
         const std::string low = lower(e.url);
         const bool web = startsWith(low, "https://") || startsWith(low, "http://");
-        rows.push_back(winshun::Item("bm-" + std::to_string(rows.size()), e.title.empty() ? shown : e.title, join({&e.browser, &e.folder, &shown}))
-                           // The site's own icon; Win顺 fetches and keeps it.
-                           .withIcon(web ? "site:" + e.url : kGlyph)
-                           .withScore(inTitle == 2 ? 80 : inTitle == 1 ? 76 : inTitle == 0 ? 70 : 60)
-                           .withUrl(e.url)
-                           .withCopy(e.url));
-        rows.back().match = e.title + " " + shown;
-    }
-    // These can run to every bookmark there is, so the cap belongs after the
-    // ranking, not before it: cutting the first 50 in file order would drop a
-    // title that says the word for one that only happens to sit earlier in the
-    // file. Over the whole list, the ranking decides which 50 they are.
-    std::stable_sort(rows.begin(), rows.end(), [](const winshun::Item& a, const winshun::Item& b) { return a.score > b.score; });
-    if (rows.size() > kMaxRows)
-        rows.resize(kMaxRows);
+        winshun::Item item("bm-" + std::to_string(id), e.title.empty() ? shown : e.title, join({&e.browser, &e.folder, &shown}));
+        item.withIcon(web ? "site:" + e.url : kGlyph).withUrl(e.url).withCopy(e.url);
+        item.match = e.title + " " + shown;
+        return item;
+    });
     if (!rows.empty())
         return rows;
     if (entries.empty()) {

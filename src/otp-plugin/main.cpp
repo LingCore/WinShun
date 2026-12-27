@@ -9,6 +9,7 @@
 
 #include "winshun.h"
 
+#include "AccountOrder.h"
 #include "Import.h"
 #include "Store.h"
 
@@ -48,32 +49,13 @@ std::int64_t now()
     return static_cast<std::int64_t>(std::time(nullptr));
 }
 
-std::string lowered(const std::string& text)
-{
-    std::wstring out = winshun::wide(text);
-    if (!out.empty())
-        ::CharLowerBuffW(out.data(), static_cast<DWORD>(out.size()));
-    return winshun::utf8(out);
-}
+using otp::lowered;
 
 std::string called(const Account& a, bool zh)
 {
     if (a.name.empty())
         return a.issuer;
     return a.issuer + (zh ? "（" : " (") + a.name + (zh ? "）" : ")");
-}
-
-bool matches(const Account& a, const std::string& filter) // every word of `filter` in its names
-{
-    const std::string names = lowered(a.issuer + ' ' + a.name);
-    std::size_t at = 0;
-    while ((at = filter.find_first_not_of(' ', at)) != std::string::npos) {
-        const std::size_t end = std::min(filter.size(), filter.find(' ', at));
-        if (names.find(filter.substr(at, end - at)) == std::string::npos)
-            return false;
-        at = end;
-    }
-    return true;
 }
 
 bool holdsLink(const std::string& text)
@@ -338,16 +320,9 @@ private:
         }
         problem(items);
 
-        std::vector<const Account*> found;
-        for (const Account& a : m_store->accounts()) {
-            if (matches(a, filter))
-                found.push_back(&a);
-        }
-        std::ranges::stable_sort(found, [](const Account* a, const Account* b) {
-            return a->used != b->used ? a->used > b->used : lowered(a->issuer) < lowered(b->issuer);
-        });
-        for (const Account* a : found)
-            items.push_back(accountRow(*a));
+        const auto found = otp::accountOrder(m_store->accounts(), filter, true);
+        for (const auto& row : found)
+            items.push_back(accountRow(*row.account));
         if (!filter.empty() && !m_clipKey.empty())
             items.push_back(keyRow("add-clip", typed, true));
 
@@ -540,11 +515,8 @@ private:
         }
 
         Json::Array list;
-        std::vector<const Account*> order;
-        for (const Account& a : accounts)
-            order.push_back(&a);
-        std::ranges::stable_sort(order, {}, [](const Account* a) { return lowered(a->issuer); });
-        for (const Account* a : order) {
+        for (const auto& row : otp::accountOrder(accounts, {}, false)) {
+            const Account* a = row.account;
             list.push_back(Json::Object {{"id", a->id}, {"title", a->issuer}, {"subtitle", a->name},
                 {"actions", Json::Array {Json(Json::Object {{"id", "rename"}, {"icon", "ph:pencil-simple"}, {"tooltip", zh("改名", "Rename")}}),
                     Json(Json::Object {{"id", "delete"}, {"icon", "ph:trash"}, {"tooltip", zh("删除", "Delete")}})}}});

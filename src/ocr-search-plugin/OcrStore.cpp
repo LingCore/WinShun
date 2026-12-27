@@ -936,7 +936,7 @@ QList<OcrPiece> piecesFromJson(const QJsonArray& array)
     return out;
 }
 
-QList<OcrPiece> Store::pieces(qint64 id, QSize* size) const
+QJsonArray Store::pieceData(qint64 id, QSize* size) const
 {
     QSqlQuery q(m_db);
     q.prepare(u"SELECT pieces,width,height FROM assets WHERE id=?"_s);
@@ -946,14 +946,21 @@ QList<OcrPiece> Store::pieces(qint64 id, QSize* size) const
         return {};
     if (size)
         *size = QSize(q.value(1).toInt(), q.value(2).toInt());
-    return piecesFromJson(QJsonDocument::fromJson(qUncompress(q.value(0).toByteArray())).array());
+    return QJsonDocument::fromJson(qUncompress(q.value(0).toByteArray())).array();
+}
+
+QList<OcrPiece> Store::pieces(qint64 id, QSize* size) const
+{
+    return piecesFromJson(pieceData(id, size));
 }
 
 QList<Hit> Store::search(const QString& words, int limit, const QJsonObject& filters, const Cancel& cancel) const
 {
+    if (limit <= 0 || (cancel && cancel()))
+        return {};
     const ContentQuery scope = splitContentQuery(words.left(512));
     const QStringList terms = searchTerms(scope.words);
-    if (terms.isEmpty() || limit <= 0)
+    if (terms.isEmpty())
         return {};
     QStringList candidates;
     for (const QString& term : terms) {
@@ -1027,6 +1034,7 @@ QList<Hit> Store::search(const QString& words, int limit, const QJsonObject& fil
         return (!from.isValid() || info.lastModified() >= from) && (!to.isValid() || info.lastModified() < to);
     };
     QSqlQuery files(m_db);
+    files.setForwardOnly(true);
     QString sql = u"SELECT display,size,modified,path FROM files WHERE status IN ('ready','partial')"_s;
     // Intersect at file level: separate search words may match different pages.
     for (qsizetype i = 0; i < candidates.size(); ++i)
@@ -1035,12 +1043,22 @@ QList<Hit> Store::search(const QString& words, int limit, const QJsonObject& fil
     files.prepare(sql);
     for (const QString& candidate : candidates)
         files.addBindValue(candidate);
+    if (cancel && cancel())
+        return {};
     checked(files);
     QSqlQuery pages(m_db);
+    pages.setForwardOnly(true);
     pages.prepare(
         u"SELECT a.id,a.text,p.label,p.source FROM pages p JOIN assets a ON a.id=p.asset WHERE p.file=? ORDER BY p.number"_s);
     QList<Hit> out;
-    QHash<qint64, QString> cache;
+    // Files can share recognised images. Keep only the matching terms and
+    // the fallback excerpt for each page, never the whole decompressed text.
+    struct Match {
+        QList<qsizetype> terms;
+        QString excerpt;
+    };
+    QHash<qint64, Match> cache;
+    QHash<qint64, QString> snippets; // bounded by the number of returned rows
     while (files.next()) {
         if (cancel && cancel())
             break;
@@ -1058,31 +1076,32 @@ QList<Hit> Store::search(const QString& words, int limit, const QJsonObject& fil
             if (cancel && cancel())
                 return out;
             const qint64 asset = pages.value(0).toLongLong();
-            QString text;
-            const auto cached = cache.constFind(asset);
-            if (cached != cache.cend())
-                text = *cached;
-            else {
-                text = QString::fromUtf8(qUncompress(pages.value(1).toByteArray()));
+            auto cached = cache.constFind(asset);
+            if (cached == cache.cend()) {
+                const auto text = QString::fromUtf8(qUncompress(pages.value(1).toByteArray()));
+                Match match;
+                for (qsizetype i = 0; i < terms.size(); ++i) {
+                    if (containsTerm(text, terms[i]))
+                        match.terms.append(i);
+                }
+                if (!match.terms.isEmpty())
+                    match.excerpt = text.left(140);
                 if (cache.size() >= 64)
                     cache.clear();
-                cache.insert(asset, text);
+                cached = cache.insert(asset, std::move(match));
             }
-            int count = 0;
-            for (qsizetype term = 0; term < terms.size(); ++term) {
-                if (!containsTerm(text, terms[term]))
-                    continue;
-                ++count;
+            for (const auto term : cached->terms) {
                 if (!found[term]) {
                     found[term] = true;
                     --remaining;
                 }
             }
+            const int count = int(cached->terms.size());
             if (count > bestCount) {
                 bestCount = count;
                 best = {path, {}, {}, asset, 0, 0, QJsonDocument::fromJson(pages.value(3).toString().toUtf8()).object()};
                 best.location = locationText(best.source, pages.value(2).toString());
-                bestText = text;
+                bestText = cached->excerpt;
             }
             if (!remaining)
                 break;
@@ -1097,16 +1116,24 @@ QList<Hit> Store::search(const QString& words, int limit, const QJsonObject& fil
         best.size = info.size();
         best.modified = info.lastModified().toSecsSinceEpoch();
         best.source.insert(u"fileModifiedMs"_s, info.lastModified().toMSecsSinceEpoch());
-        for (const auto& piece : pieces(best.asset)) {
-            const QString text = normalized(piece.text);
-            if (std::any_of(
-                    terms.begin(), terms.end(), [&](const QString& term) { return containsTerm(text, term); })) {
-                best.snippet = piece.text.left(140);
-                break;
+        if (const auto it = snippets.constFind(best.asset); it != snippets.cend()) {
+            best.snippet = *it;
+        } else {
+            // Only the preview needs scores and bounding boxes. Stop at the
+            // first matching line and preserve its original spelling.
+            best.snippet = bestText;
+            for (const auto& piece : pieceData(best.asset, nullptr)) {
+                if (cancel && cancel())
+                    return out;
+                const QString line = piece.toObject().value(u"text"_s).toString();
+                const QString text = normalized(line);
+                if (std::ranges::any_of(terms, [&](const QString& term) { return containsTerm(text, term); })) {
+                    best.snippet = line.left(140);
+                    break;
+                }
             }
+            snippets.insert(best.asset, best.snippet);
         }
-        if (best.snippet.isEmpty())
-            best.snippet = bestText.left(140);
         out.append(std::move(best));
         if (out.size() >= std::min(limit, 200))
             break;

@@ -300,13 +300,16 @@ LoadResult loadObj(const QString& path)
         Catalog catalog(*scene, path, library);
         MeshPart part;
         std::unordered_map<Corner, quint32, CornerHash> seen;
+        std::vector<Corner> corners; // reuse the polygon buffer across faces
 
         const auto vertexOf = [&](const Corner& c, const QVector3D& faceNormal) {
             // Without normals in the file each face has its own: such corners
             // are not the same point for the card, and are left unshared.
+            const quint32 index = quint32(part.vertices.size());
             if (c.normal >= 0) {
-                if (const auto found = seen.find(c); found != seen.end())
-                    return found->second;
+                const auto [it, inserted] = seen.try_emplace(c, index);
+                if (!inserted)
+                    return it->second;
             }
             Vertex vertex;
             vertex.position = positions[size_t(c.position)];
@@ -315,10 +318,7 @@ LoadResult loadObj(const QString& path)
                 vertex.normal = faceNormal;
             if (c.uv >= 0)
                 vertex.uv = uvs[size_t(c.uv)];
-            const quint32 index = quint32(part.vertices.size());
             part.vertices.push_back(vertex);
-            if (c.normal >= 0)
-                seen.emplace(c, index);
             scene->boundsMin = QVector3D(std::min(scene->boundsMin.x(), vertex.position.x()),
                 std::min(scene->boundsMin.y(), vertex.position.y()),
                 std::min(scene->boundsMin.z(), vertex.position.z()));
@@ -393,7 +393,7 @@ LoadResult loadObj(const QString& path)
             } else if (command == u"o"_sv) {
                 ++objects;
             } else if (command == u"f"_sv) {
-                std::vector<Corner> corners;
+                corners.clear();
                 bool usable = true;
                 eachToken(args, [&](QStringView token) {
                     if (!usable)

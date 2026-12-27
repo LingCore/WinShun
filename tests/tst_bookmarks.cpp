@@ -318,10 +318,7 @@ private slots:
         QCOMPARE(rows.size(), size_t(50));
         QCOMPARE(q(rows[49].title), Q("Mark 49"));
         QCOMPARE(rows[49].id, std::string("bm-49"));
-        // The cap applies to the ranking's own order: every match is ranked,
-        // then the first 50 are kept. These 200 all score the same, and
-        // stable_sort leaves them in file order, so "Mark 49" is still the
-        // 50th -- the cap is not what puts it there.
+        // A more selective query can still reach the very last entry.
         many.push_back(entry("Mark Z", "https://z.example/", "Bar"));
         QCOMPARE(search(many, "z.example", true).size(), size_t(1));
         QCOMPARE(search(many, "mark", true).size(), size_t(50));
@@ -400,6 +397,16 @@ private slots:
         // A term may not span the title and the folder: the newline stops it.
         QVERIFY(!search(all, "box书", true).front().valid);
     }
+    void syllableMarksInMixedNames()
+    {
+        const auto rows = search({entry("Xian", "https://a.test/", "旅行"), entry("西安", "https://b.test/"),
+                                  entry("Xian", "https://c.test/", "Travel")}, "xi'an", true);
+        QCOMPARE(rows.size(), size_t(2));
+        QCOMPARE(rows[0].id, std::string("bm-1"));
+        QCOMPARE(rows[0].score, 76);
+        QCOMPARE(rows[1].id, std::string("bm-0"));
+        QCOMPARE(rows[1].score, 60);
+    }
     // The browser's own two folders are not read as pinyin. Every profile has
     // them, under the same name, so they say nothing about what is inside --
     // and 书签栏 spells "sql" (shu-qian-lan) while 其他书签 starts "qt"
@@ -450,6 +457,7 @@ private slots:
         // in file order would have left it out entirely.
         QCOMPARE(q(rows.front().title), Q("西安交通大学"));
         QCOMPARE(rows.front().score, 76);
+        QCOMPARE(rows.front().id, std::string("bm-60")); // id counts even the hits beyond the cap
         QCOMPARE(q(rows[1].title), Q("在线工具1")); // stable: file order within a score
         QCOMPARE(rows[1].score, 70);
     }
@@ -581,6 +589,22 @@ private slots:
         QCOMPARE(q(rows[0].title), Q("Page 0")); // said in the title, the last opened first
         QVERIFY(std::ranges::all_of(rows, [](const winshun::Item& row) { return row.score == 80; }));
         QVERIFY(std::ranges::any_of(searchHistory(many, "itself", true, now), [](const winshun::Item& row) { return row.title == "The page itself"; }));
+    }
+
+    void historyLateTitleAndDuplicate()
+    {
+        const auto now = localMicros(2026, 11, 14, 12, 0);
+        std::vector<Visit> visits {{"Guide", "https://other.test/", "Edge", now - 1000},
+                                   {"Guide", "https://GUIDE.test/55", "Edge", now - 500}};
+        for (int i = 0; i < 60; ++i)
+            visits.push_back({"Docs", "https://guide.test/" + std::to_string(i), "Chrome", now - i});
+        const auto rows = searchHistory(visits, "guide", true, now);
+        QCOMPARE(rows.size(), size_t(50));
+        // The more recent match claims its URL even beyond the first 50.
+        QCOMPARE(rows[0].id, std::string("bh-60"));
+        QCOMPARE(rows[0].copy, std::string("https://other.test/"));
+        QCOMPARE(rows[1].id, std::string("bh-0"));
+        QCOMPARE(rows[49].id, std::string("bh-48"));
     }
 
     // Firefox's places.sqlite: bookmarks with their folders, Firefox's own

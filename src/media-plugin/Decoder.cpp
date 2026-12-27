@@ -1,4 +1,5 @@
 #include "Decoder.h"
+#include "Rotate.h"
 
 #include "MediaFrameProtocol.h"
 
@@ -343,35 +344,6 @@ void applyLutBgra(std::uint8_t* data, int w, int h, int stride, const std::array
             row[2] = lut[row[2]];
             row += 4;
         }
-    }
-}
-
-void rotateBgra(const std::uint8_t* src, int srcW, int srcH, int srcStride,
-    std::uint8_t* dst, int dstW, int dstH, int dstStride, int degrees)
-{
-    const auto* s32 = reinterpret_cast<const std::uint32_t*>(src);
-    const int sPitch = srcStride / 4;
-    auto* d32 = reinterpret_cast<std::uint32_t*>(dst);
-    const int dPitch = dstStride / 4;
-
-    if (degrees == 90) {
-        // 90 degrees clockwise: (x, y) -> (srcH - 1 - y, x)
-        for (int y = 0; y < srcH; ++y)
-            for (int x = 0; x < srcW; ++x)
-                d32[x * dPitch + (srcH - 1 - y)] = s32[y * sPitch + x];
-    } else if (degrees == 180) {
-        for (int y = 0; y < srcH; ++y)
-            for (int x = 0; x < srcW; ++x)
-                d32[(srcH - 1 - y) * dPitch + (srcW - 1 - x)] = s32[y * sPitch + x];
-    } else if (degrees == 270) {
-        // 270 degrees clockwise (90 CCW): (x, y) -> (y, srcW - 1 - x)
-        for (int y = 0; y < srcH; ++y)
-            for (int x = 0; x < srcW; ++x)
-                d32[(srcW - 1 - x) * dPitch + y] = s32[y * sPitch + x];
-    } else {
-        for (int y = 0; y < std::min(srcH, dstH); ++y)
-            std::memcpy(dst + static_cast<std::size_t>(y) * dstStride,
-                src + static_cast<std::size_t>(y) * srcStride, static_cast<std::size_t>(std::min(srcW, dstW)) * 4);
     }
 }
 

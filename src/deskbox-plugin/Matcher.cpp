@@ -326,16 +326,29 @@ bool matchesQuery(const std::wstring& text, const std::wstring& query)
     return matchesPrepared(text, terms);
 }
 
-std::vector<FileEntry> filterAndSort(const std::vector<FileEntry>& entries, const std::wstring& filterQuery, SortBy sortBy, bool desc)
+static bool matchesEntry(const FileEntry& e, const std::vector<PreparedTerm>& terms, const EntryScope& scope)
 {
-    const auto terms = filterQuery.empty() ? std::vector<PreparedTerm> {} : prepareQuery(filterQuery);
+    if (scope.excluded && scope.excluded->contains(e.fullPath))
+        return false;
+    return matchesCategoryFilter(scope.category, e.isFolder, e.ext)
+        && (matchesPrepared(e.name, terms) || (!e.subtitle.empty() && matchesPrepared(e.subtitle, terms)));
+}
+
+std::size_t countMatches(const std::vector<FileEntry>& entries, const std::wstring& query, const EntryScope& scope)
+{
+    const auto terms = prepareQuery(query);
+    return static_cast<std::size_t>(std::ranges::count_if(entries, [&](const FileEntry& e) { return matchesEntry(e, terms, scope); }));
+}
+
+std::vector<FileEntry> filterAndSort(const std::vector<FileEntry>& entries, const std::wstring& filterQuery,
+    SortBy sortBy, bool desc, const EntryScope& scope)
+{
+    const auto terms = prepareQuery(filterQuery);
     std::vector<FileEntry> out;
     out.reserve(entries.size());
     for (const FileEntry& e : entries) {
-        if (terms.empty() || matchesPrepared(e.name, terms)
-            || (!e.subtitle.empty() && matchesPrepared(e.subtitle, terms))) {
+        if (matchesEntry(e, terms, scope))
             out.push_back(e);
-        }
     }
     std::ranges::stable_sort(out, [sortBy, desc](const FileEntry& a, const FileEntry& b) {
         if (a.isFolder != b.isFolder)

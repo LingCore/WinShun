@@ -484,6 +484,20 @@ private slots:
         QCOMPARE(gItem->description.pick(u"ru"_s), u"Быстрый поиск элементов"_s);
     }
 
+    void sharedDetailsAndStableLimit()
+    {
+        std::vector<Target> targets(500, Target {.name = L"项目", .detail = L"工作资料"});
+        targets[200].detail = L"存档";
+        targets[499].name = L"计划";
+        const auto rows = filterTargets(targets, L"项目 工作", Filter::All, 300);
+        QCOMPARE(rows.size(), std::size_t(300));
+        QCOMPARE(rows.back().targetIndex, std::size_t(300));
+        QCOMPARE(rows.back().nameSpans.front(), (Span {0, 2}));
+        QCOMPARE(rows.back().detailSpans.front(), (Span {0, 2}));
+        const auto changed = filterTargets(targets, L"存档");
+        QCOMPARE(changed.size(), std::size_t(1));
+        QCOMPARE(changed.front().targetIndex, std::size_t(200));
+    }
     void pinyinAndFuzzyMatching()
     {
         std::vector<Target> targets;

@@ -27,9 +27,9 @@ const Phrase* phraseOf(const Phrases& p, std::wstring_view abbreviation)
 }
 
 // What the text typed so far turns into, or "" for nothing.
-QString expanded(const std::vector<Phrase>& phrases, std::wstring_view typed)
+QString expanded(const PhraseIndex& phrases, std::wstring_view typed)
 {
-    const std::optional<Match> m = find(phrases, typed);
+    const std::optional<Match> m = phrases.find(typed);
     return m ? q(m->text) : QString();
 }
 
@@ -93,7 +93,7 @@ private slots:
 
     void theAbbreviationTypedEndsWith()
     {
-        const std::vector<Phrase> phrases = parse(L"cmd = command\nbtw = by the way\n;sig = Best regards\nsig = signature\ne.g = for example").list;
+        const PhraseIndex phrases(parse(L"cmd = command\nbtw = by the way\n;sig = Best regards\nsig = signature\ne.g = for example").list);
         QCOMPARE(expanded(phrases, L"run cmd"), u"command"_s);
         QCOMPARE(expanded(phrases, L"cmd"), u"command"_s); // nothing before it
         QCOMPARE(expanded(phrases, L"(cmd"), u"command"_s); // punctuation before it
@@ -107,14 +107,14 @@ private slots:
         QCOMPARE(expanded(phrases, L"word;sig"), u"Best regards"_s);
         QCOMPARE(expanded(phrases, L" sig"), u"signature"_s);
         QCOMPARE(expanded(phrases, L"see e.g"), u"for example"_s);
-        const std::optional<Match> m = find(phrases, L"see e.g");
+        const std::optional<Match> m = phrases.find(L"see e.g");
         QCOMPARE(int(m->typedLength), 3);
         QCOMPARE(q(m->phrase->abbreviation), u"e.g"_s);
     }
 
     void theCaseItIsTypedIn()
     {
-        const std::vector<Phrase> phrases = parse(L"btw = by the way\nms = millisecond\nMS = Microsoft\nOK = okay\na1 = (first) answer\nx = ex").list;
+        const PhraseIndex phrases(parse(L"btw = by the way\nms = millisecond\nMS = Microsoft\nOK = okay\na1 = (first) answer\nx = ex").list);
         QCOMPARE(expanded(phrases, L"btw"), u"by the way"_s);
         QCOMPARE(expanded(phrases, L"Btw"), u"By the way"_s);
         QCOMPARE(expanded(phrases, L"BTW"), u"BY THE WAY"_s);
@@ -131,6 +131,10 @@ private slots:
         // One letter: a capital is the first letter's, the text's first letter follows.
         QCOMPARE(expanded(phrases, L"A1"), u"(First) answer"_s);
         QCOMPARE(expanded(phrases, L"X"), u"Ex"_s);
+        const PhraseIndex variants(parse(L"abc = first\nAbc = second\nABC = third\n;abc = longer").list);
+        QCOMPARE(expanded(variants, L"Abc"), u"second"_s);
+        QCOMPARE(expanded(variants, L"ABC"), u"third"_s);
+        QCOMPARE(expanded(variants, L"word;ABC"), u"LONGER"_s);
     }
 
     void backspacesCountCodePoints()

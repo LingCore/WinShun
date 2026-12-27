@@ -894,20 +894,23 @@ private:
         };
         const tr::Response response = send(settings, request, job.local ? kLocalJobBudgetMs : kJobBudgetMs, &job.canceled,
             [&](std::string_view chunk) {
+                const auto previous = stream.text().size();
+                const bool thinking = stream.thinking();
                 stream.feed(chunk);
+                if (previous == stream.text().size() && thinking == stream.thinking())
+                    return;
                 bool tell = false;
                 {
                     const std::lock_guard lock(job.mutex);
                     // That the model began to think is said at once: it is
                     // what the row waits for, perhaps for seconds.
                     const bool began = stream.thinking() && !job.thinking;
-                    if (stream.text() != job.sofar || stream.thinking() != job.thinking) {
-                        job.sofar = stream.text();
-                        job.thinking = stream.thinking();
-                        job.busy = false;
-                        ++job.version;
-                        tell = began || Clock::now() - told >= 250ms;
-                    }
+                    // StreamReader only appends. Copy just this chunk's new answer bytes.
+                    job.sofar.append(stream.text(), previous);
+                    job.thinking = stream.thinking();
+                    job.busy = false;
+                    ++job.version;
+                    tell = began || Clock::now() - told >= 250ms;
                 }
                 job.changed.notify_all();
                 if (tell) {

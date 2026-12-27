@@ -2677,7 +2677,7 @@ void Engine::tick()
 
 Snapshot Engine::snapshot() const
 {
-    const std::lock_guard lock(m_mutex);
+    std::unique_lock lock(m_mutex);
     Snapshot s;
     s.running = m_running;
     s.problem = m_problem;
@@ -2688,6 +2688,7 @@ Snapshot Engine::snapshot() const
     s.paused = m_options.paused;
     s.pairingLeftMs = std::max<std::int64_t>(0, m_pairingUntil - nowMs());
     s.acceptingPairing = m_options.acceptPairing || s.pairingLeftMs > 0;
+    s.members.reserve(m_peers.size());
     for (const auto& [id, peer] : m_peers) {
         MemberView v;
         v.deviceId = id;
@@ -2704,11 +2705,6 @@ Snapshot Engine::snapshot() const
         }
         s.members.push_back(std::move(v));
     }
-    std::ranges::sort(s.members, [](const MemberView& a, const MemberView& b) {
-        if ((a.state == PeerState::Online) != (b.state == PeerState::Online))
-            return a.state == PeerState::Online;
-        return a.name < b.name;
-    });
     for (const auto& [id, nearby] : m_nearby) {
         if (nearby.groupId == m_groupId || m_peers.count(id))
             continue;
@@ -2716,13 +2712,22 @@ Snapshot Engine::snapshot() const
         v.platform = platformName(v.platform);
         s.nearby.push_back(std::move(v));
     }
+    s.pairs.reserve(m_pairs.size());
     for (const auto& [id, pair] : m_pairs)
         s.pairs.push_back(pair.view);
+    s.files.reserve(m_incoming.size());
     for (const auto& [id, in] : m_incoming)
         s.files.push_back(in.view);
-    std::ranges::sort(s.files, std::greater<>(), &FilesView::timestampMs);
+    s.received.reserve(m_received.size());
     for (const Received& r : m_received)
         s.received.push_back(r.view);
+    lock.unlock(); // sorting the copies need not hold up transfers
+    std::ranges::sort(s.members, [](const MemberView& a, const MemberView& b) {
+        if ((a.state == PeerState::Online) != (b.state == PeerState::Online))
+            return a.state == PeerState::Online;
+        return a.name < b.name;
+    });
+    std::ranges::sort(s.files, std::greater<>(), &FilesView::timestampMs);
     return s;
 }
 

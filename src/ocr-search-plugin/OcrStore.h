@@ -93,6 +93,7 @@ public:
     void recheckDone();
 
 private:
+    QJsonArray pieceData(qint64 id, QSize* size) const;
     void exec(const QString& sql) const;
     void begin();
     void commit();

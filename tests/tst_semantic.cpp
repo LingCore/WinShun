@@ -135,6 +135,28 @@ private slots:
         QCOMPARE(snippet("  lead", 10), std::string("lead"));
     }
 
+    void signedScoresAndOddDimensions()
+    {
+        for (unsigned dims : {1u, 15u, 16u, 17u, 31u, 32u, 65u, 1024u, 8192u}) {
+            QTemporaryDir dir;
+            Store store(dir.path().toStdWString() + L"\\semantic");
+            QVERIFY(store.open("signed"));
+            std::vector<float> a(dims, 1.0f);
+            for (unsigned i = 0; i < dims; i += 3)
+                a[i] = -1.0f;
+            auto b = a;
+            for (float& value : b)
+                value = -value;
+            store.add(file("same", 1, {a}));
+            store.add(file("opposite", 1, {b}));
+            QVERIFY(store.flush());
+            QVERIFY(store.search(a, 0).empty());
+            const auto hits = store.search(a, 2);
+            QCOMPARE(hits.size(), std::size_t(2));
+            QCOMPARE(hits.front().score, float(dims));
+            QCOMPARE(hits.back().score, -float(dims));
+        }
+    }
     void storeFindsReplacesRemoves()
     {
         QTemporaryDir dir;

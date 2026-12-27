@@ -366,7 +366,8 @@ int JsonTree::reveal(int node)
             chain.push_back(p);
     }
     for (auto it = chain.rbegin(); it != chain.rend(); ++it)
-        open(rowOf(*it));
+        if (!m_open[std::size_t(*it)])
+            open(rowOf(*it));
     return rowOf(node);
 }
 
@@ -430,18 +431,11 @@ int JsonTree::search(const QString& words)
     if (m_document && !m_document->isEmpty() && !words.isEmpty()) {
         const auto& nodes = m_document->nodes;
         // In the order shown: depth first, members in order, a string's document under it.
-        std::vector<int> stack;
-        if (m_depth[0] < 0) {
-            std::vector<int> top;
-            for (int c = m_document->firstChild(0); c >= 0; c = nodes[std::size_t(c)].next)
-                top.push_back(c);
-            stack.assign(top.rbegin(), top.rend());
-        } else {
-            stack.push_back(0);
-        }
-        while (!stack.empty()) {
-            const int n = stack.back();
-            stack.pop_back();
+        // Keep only the next sibling of each ancestor, even for very
+        // wide arrays. Embedded documents follow the same firstChild rule.
+        std::vector<int> pending;
+        int n = m_depth[0] < 0 ? m_document->firstChild(0) : 0;
+        while (n >= 0) {
             const Node& node = nodes[std::size_t(n)];
             quint8 flags = 0;
             const int parent = node.parent;
@@ -453,10 +447,19 @@ int JsonTree::search(const QString& words)
                 m_match[std::size_t(n)] = flags;
                 m_matches.push_back(n);
             }
-            std::vector<int> children;
-            for (int c = m_document->firstChild(n); c >= 0; c = nodes[std::size_t(c)].next)
-                children.push_back(c);
-            stack.insert(stack.end(), children.rbegin(), children.rend());
+            const int child = m_document->firstChild(n);
+            if (child >= 0) {
+                if (node.next >= 0)
+                    pending.push_back(node.next);
+                n = child;
+            } else if (node.next >= 0) {
+                n = node.next;
+            } else if (!pending.empty()) {
+                n = pending.back();
+                pending.pop_back();
+            } else {
+                break;
+            }
         }
     }
     int row = -1;
@@ -479,11 +482,16 @@ int JsonTree::step(int direction)
 {
     if (m_matches.empty())
         return -1;
+    const int previous = m_matches[std::size_t(m_current)];
     const int count = int(m_matches.size());
     m_current = ((m_current + (direction < 0 ? -1 : 1)) % count + count) % count;
     const int row = reveal(m_matches[std::size_t(m_current)]);
-    if (!m_rows.empty())
-        emit dataChanged(index(0), index(int(m_rows.size()) - 1), {CurrentRole});
+    // Opening parents can move the previous match to another row.
+    const int before = rowOf(previous);
+    if (before >= 0 && before != row)
+        emit dataChanged(index(before), index(before), {CurrentRole});
+    if (row >= 0)
+        emit dataChanged(index(row), index(row), {CurrentRole});
     emit matchesChanged();
     return row;
 }

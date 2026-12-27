@@ -538,6 +538,10 @@ std::vector<Match> filterTargets(const std::vector<Target>& targets, std::wstrin
         std::wstring folded;
         std::string ascii;
         std::optional<ws::pinyin::Matcher> pinyin;
+        // Neighbouring controls often share the same breadcrumb. Its
+        // match and highlight offsets are valid for that exact text only.
+        std::wstring_view lastDetail;
+        std::optional<TermHit> detailHit;
     };
     std::vector<CompiledTerm> compiled;
     compiled.reserve(parsed.terms.size());
@@ -555,27 +559,33 @@ std::vector<Match> filterTargets(const std::vector<Target>& targets, std::wstrin
         if (!matchesFilter(t.kind, effectiveFilter))
             continue;
         const FoldedText foldedName = foldUnicode(t.name);
-        const FoldedText foldedDetail = foldUnicode(t.detail);
+        std::optional<FoldedText> foldedDetail;
 
         int totalScore = 0;
         std::vector<Span> nameSpans;
         std::vector<Span> detailSpans;
         bool matchedAll = true;
-        for (const CompiledTerm& ct : compiled) {
+        for (CompiledTerm& ct : compiled) {
             const ws::pinyin::Matcher* pm = ct.pinyin ? &*ct.pinyin : nullptr;
             const auto nameHit = matchField(t.name, foldedName, ct.folded, ct.ascii, pm);
-            const auto detailHit = t.detail.empty()
-                ? std::nullopt
-                : matchField(t.detail, foldedDetail, ct.folded, ct.ascii, pm);
             const int nameScore = nameHit ? (nameHit->score + 200) : -1;
-            const int detailScore = detailHit ? detailHit->score : -1;
-            if (nameScore >= detailScore && nameHit) {
+            if (ct.lastDetail != t.detail) {
+                ct.lastDetail = t.detail;
+                ct.detailHit.reset();
+                if (!t.detail.empty()) {
+                    if (!foldedDetail)
+                        foldedDetail = foldUnicode(t.detail);
+                    ct.detailHit = matchField(t.detail, *foldedDetail, ct.folded, ct.ascii, pm);
+                }
+            }
+            const auto& detailHit = ct.detailHit;
+            if (nameHit && (!detailHit || nameScore >= detailHit->score)) {
                 totalScore += nameScore;
                 nameSpans.insert(nameSpans.end(), nameHit->spans.begin(), nameHit->spans.end());
                 continue;
             }
             if (detailHit) {
-                totalScore += detailScore;
+                totalScore += detailHit->score;
                 detailSpans.insert(detailSpans.end(), detailHit->spans.begin(), detailHit->spans.end());
                 continue;
             }
@@ -593,16 +603,23 @@ std::vector<Match> filterTargets(const std::vector<Target>& targets, std::wstrin
         results.push_back(Match {
             .targetIndex = i,
             .score = totalScore,
-            .nameSpans = mergeSpans(std::move(nameSpans)),
-            .detailSpans = mergeSpans(std::move(detailSpans)),
+            .nameSpans = std::move(nameSpans),
+            .detailSpans = std::move(detailSpans),
         });
     }
 
-    std::ranges::stable_sort(results, [](const Match& a, const Match& b) {
-        return a.score > b.score;
-    });
-    if (results.size() > limit)
+    const auto better = [](const Match& a, const Match& b) {
+        return a.score != b.score ? a.score > b.score : a.targetIndex < b.targetIndex;
+    };
+    if (results.size() > limit) {
+        std::nth_element(results.begin(), results.begin() + static_cast<std::ptrdiff_t>(limit), results.end(), better);
         results.resize(limit);
+    }
+    std::ranges::sort(results, better);
+    for (auto& match : results) {
+        match.nameSpans = mergeSpans(std::move(match.nameSpans));
+        match.detailSpans = mergeSpans(std::move(match.detailSpans));
+    }
     return results;
 }
 

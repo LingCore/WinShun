@@ -502,6 +502,14 @@ private slots:
         const auto filtered = filterAndSort(raw, L"jdbg", SortBy::Name, false);
         QCOMPARE(filtered.size(), 1u);
         QCOMPARE(filtered[0].name, std::wstring(L"季度报告.pdf"));
+        const std::set<std::wstring> placed {raw[0].fullPath};
+        const EntryScope scope {"docs", &placed};
+        QCOMPARE(countMatches(raw, L"", scope), std::size_t(2));
+        QCOMPARE(countMatches(raw, L"note", scope), std::size_t(1));
+        QCOMPARE(countMatches(raw, L"jdbg", scope), filtered.size());
+        const auto visible = filterAndSort(raw, L"note", SortBy::Name, false, scope);
+        QCOMPARE(visible.size(), std::size_t(1));
+        QCOMPARE(visible.front(), raw[2]);
 
         QCOMPARE(formatFileSize(512), std::wstring(L"512 B"));
         QCOMPARE(formatFileSize(1536), std::wstring(L"1.5 KB"));

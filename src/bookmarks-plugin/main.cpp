@@ -37,7 +37,10 @@ int main()
             for (const std::string& path : files) {
                 std::vector<bm::Visit> found = bm::isPlaces(path) ? bm::readPlacesHistory(path, bm::browserOf(path, chinese))
                                                                   : bm::readHistory(path, bm::browserOf(path, chinese));
-                visits.insert(visits.end(), std::make_move_iterator(found.begin()), std::make_move_iterator(found.end()));
+                if (visits.empty())
+                    visits = std::move(found);
+                else
+                    visits.insert(visits.end(), std::make_move_iterator(found.begin()), std::make_move_iterator(found.end()));
             }
             rows = bm::searchHistory(std::move(visits), q.text, chinese, bm::historyNow(), !files.empty());
         }
@@ -49,9 +52,12 @@ int main()
     std::vector<std::string> files = bm::bookmarkFiles(winshun::env("LOCALAPPDATA"), extraFile, browsers);
     files.insert(files.end(), firefox.begin(), firefox.end());
     for (const std::string& path : files) {
-        const std::vector<bm::Entry> found = bm::isPlaces(path) ? bm::readPlaces(path, bm::browserOf(path, chinese), chinese)
-                                                                : bm::parseFile(bm::readFile(path), bm::browserOf(path, chinese));
-        entries.insert(entries.end(), found.begin(), found.end());
+        std::vector<bm::Entry> found = bm::isPlaces(path) ? bm::readPlaces(path, bm::browserOf(path, chinese), chinese)
+                                                          : bm::parseFile(bm::readFile(path), bm::browserOf(path, chinese));
+        if (entries.empty())
+            entries = std::move(found);
+        else
+            entries.insert(entries.end(), std::make_move_iterator(found.begin()), std::make_move_iterator(found.end()));
     }
 
     // `cache`: the same words again within a minute are not run again. The

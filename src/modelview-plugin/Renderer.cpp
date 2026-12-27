@@ -528,7 +528,12 @@ struct Renderer::Impl {
 
         // The solid ones first; then the see-through ones over them, which do
         // not hide each other.
+        bool hasTransparent = false;
+        if (options.wireframe)
+            setObject(wireColor, 1.0f, 2.0f);
         for (const bool seeThrough : {false, true}) {
+            if (seeThrough && !hasTransparent)
+                break;
             context->OMSetDepthStencilState(seeThrough ? depthNoWrite.Get() : depthWrite.Get(), 0);
             for (const GpuPart& part : parts) {
                 const UINT stride = sizeof(Vertex);
@@ -541,15 +546,16 @@ struct Renderer::Impl {
                         ? scene->materials[size_t(submesh.material)]
                         : Material {};
                     const float opacity = options.wireframe ? 1.0f : material.opacity;
-                    if ((opacity < 1.0f) != seeThrough)
+                    if ((opacity < 1.0f) != seeThrough) {
+                        if (!seeThrough)
+                            hasTransparent = true;
                         continue;
+                    }
                     ID3D11ShaderResourceView* view = nullptr;
                     if (!options.wireframe && options.textures && material.texture >= 0
                         && size_t(material.texture) < textures.size())
                         view = textures[size_t(material.texture)].Get();
-                    if (options.wireframe)
-                        setObject(wireColor, 1.0f, 2.0f);
-                    else
+                    if (!options.wireframe)
                         setObject(QVector4D(material.baseColor, 1.0f), opacity, view ? 1.0f : 0.0f);
                     context->PSSetShaderResources(0, 1, &view);
                     context->DrawIndexed(submesh.indexCount, submesh.firstIndex, 0);

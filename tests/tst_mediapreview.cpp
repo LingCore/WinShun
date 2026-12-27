@@ -1,6 +1,9 @@
 #include "MediaDecoderClient.h"
 #include "MediaProbe.h"
 #include "Manifest.h"
+#include "../src/media-plugin/Rotate.h"
+
+#include <vector>
 
 #include <QByteArray>
 #include <QDir>
@@ -138,6 +141,30 @@ class MediaPreviewTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void rotatedFrames()
+    {
+        // Odd sizes span tile boundaries. Padding at both ends of the
+        // conversion must stay out of the pixels.
+        constexpr int w = 71, h = 37, pitch = w + 3;
+        std::vector<std::uint32_t> src(pitch * h);
+        for (std::size_t i = 0; i < src.size(); ++i)
+            src[i] = std::uint32_t(i + 1);
+        for (int angle : {90, 180, 270}) {
+            const int width = angle == 180 ? w : h, height = angle == 180 ? h : w;
+            const int stride = width + 5;
+            std::vector<std::uint32_t> dst(stride * height);
+            ws::mediadec::rotateBgra(reinterpret_cast<const std::uint8_t*>(src.data()), w, h, pitch * 4,
+                reinterpret_cast<std::uint8_t*>(dst.data()), width, height, stride * 4, angle);
+            for (int y = 0; y < height; ++y) {
+                for (int x = 0; x < width; ++x) {
+                    const int sx = angle == 90 ? y : angle == 180 ? w - 1 - x : w - 1 - y;
+                    const int sy = angle == 90 ? h - 1 - x : angle == 180 ? h - 1 - y : x;
+                    QCOMPARE(dst[y * stride + x], src[sy * pitch + sx]);
+                }
+                QCOMPARE(dst[y * stride + width], 0u);
+            }
+        }
+    }
     void probeDetectsSonyXavc10Bit422Lpcm();
     void probeDetectsStandardHevcAndFloatWav();
     void probeHandlesDamagedBytesSafely();

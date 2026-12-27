@@ -113,6 +113,7 @@ protected:
         const auto onTop = std::ranges::count_if(all, [](const topmost::Window& w) { return w.pinned; });
 
         Items items;
+        items.reserve(all.size() + 1);
         for (const topmost::Window& w : all) {
             if (!topmost::matches(w, filter))
                 continue;
@@ -127,7 +128,7 @@ protected:
             row.icon = w.path.empty() ? std::string(w.pinned ? kIcon : kOffIcon) : "file:" + winshun::utf8(w.path);
             row.data = Json::Object {{"window", std::to_string(reinterpret_cast<std::uintptr_t>(w.hwnd))},
                 {"pid", static_cast<unsigned long long>(w.pid)}, {"on", !w.pinned}};
-            items.push_back(row);
+            items.push_back(std::move(row));
         }
         if (onTop > 1 && filter.empty()) {
             Item none("none", zh ? "全部取消置顶" : "Take every window off the top",

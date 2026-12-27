@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <cstdio>
-#include <set>
 
 namespace bm {
 
@@ -27,7 +26,6 @@ std::string immutableUri(const std::string& path)
 
 namespace {
 
-constexpr std::size_t kMaxRows = 50;
 constexpr const char* kGlyph = "glyph:U+E81C"; // History
 constexpr long long kMicrosPerDay = 24ll * 60 * 60 * 1'000'000;
 
@@ -146,20 +144,19 @@ std::string visitTime(long long lastVisit, long long now, bool chinese)
 winshun::Items searchHistory(std::vector<Visit> visits, const std::string& text, bool chinese, long long now, bool files)
 {
     // Several browsers and profiles as one history: the last opened first.
-    std::stable_sort(visits.begin(), visits.end(), [](const Visit& a, const Visit& b) { return a.lastVisit > b.lastVisit; });
+    const auto newer = [](const Visit& a, const Visit& b) { return a.lastVisit > b.lastVisit; };
+    if (!std::is_sorted(visits.begin(), visits.end(), newer))
+        std::stable_sort(visits.begin(), visits.end(), newer);
     const std::vector<std::string> typed = words(text);
     std::vector<ws::pinyin::Matcher> pinyin;
     pinyin.reserve(typed.size());
     for (const std::string& word : typed)
         pinyin.emplace_back(word);
 
-    winshun::Items rows;
-    std::set<std::string> seen;
+    RankedPages<Visit> matches(typed.empty() ? 70 : 80);
     for (const Visit& v : visits) {
-        // Shown and matched decoded, opened as it is.
-        const std::string shown = unquote(v.url);
         const std::string title = lower(v.title);
-        const std::string address = lower(v.url + "\n" + shown);
+        std::string address;
         const bool han = ws::pinyin::hasHan(title);
         bool keep = true;
         bool inTitle = true; // every word is in the title, said or spelled
@@ -171,27 +168,25 @@ winshun::Items searchHistory(std::vector<Visit> visits, const std::string& text,
             if (han && pinyin[i].valid() && pinyin[i].findUtf8(title))
                 continue;
             inTitle = false;
+            if (address.empty())
+                address = v.url.find('%') == std::string::npos ? lower(v.url) : lower(v.url + "\n" + unquote(v.url));
             keep = address.find(typed[i]) != std::string::npos;
         }
-        if (!keep || !seen.insert(lower(v.url)).second)
+        if (!keep)
             continue;
+        if (matches.add(v, typed.empty() ? 70 : inTitle ? (literal ? 80 : 74) : 62))
+            break;
+    }
+    auto rows = matches.rows([now, chinese](const Visit& v, std::size_t id) {
+        const std::string shown = unquote(v.url);
         const std::string low = lower(v.url);
         const bool web = low.compare(0, 8, "https://") == 0 || low.compare(0, 7, "http://") == 0;
         const std::string when = visitTime(v.lastVisit, now, chinese);
-        rows.push_back(winshun::Item("bh-" + std::to_string(rows.size()), v.title.empty() ? shown : v.title, join({&v.browser, &when, &shown}))
-                           .withIcon(web ? "site:" + v.url : kGlyph)
-                           .withScore(typed.empty() ? 70 : inTitle ? (literal ? 80 : 74) : 62)
-                           .withUrl(v.url)
-                           .withCopy(v.url));
-        rows.back().match = v.title + " " + shown;
-        // Nothing typed, or every row as good as the next can be: the first 50 are the 50.
-        if (typed.empty() && rows.size() == kMaxRows)
-            break;
-    }
-    // Ranked over all that matched, then cut: the last opened first within a rank.
-    std::stable_sort(rows.begin(), rows.end(), [](const winshun::Item& a, const winshun::Item& b) { return a.score > b.score; });
-    if (rows.size() > kMaxRows)
-        rows.resize(kMaxRows);
+        winshun::Item item("bh-" + std::to_string(id), v.title.empty() ? shown : v.title, join({&v.browser, &when, &shown}));
+        item.withIcon(web ? "site:" + v.url : kGlyph).withUrl(v.url).withCopy(v.url);
+        item.match = v.title + " " + shown;
+        return item;
+    });
     if (!rows.empty())
         return rows;
     if (!files) {

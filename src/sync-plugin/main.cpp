@@ -157,7 +157,7 @@ private:
     void start();
     void stop();
     void firewallLoop();
-    Items rows(const std::string& words);
+    Items rows(const std::string& words, const Snapshot& s);
     Effects refreshed(const std::string& words, Effects before = {});
     std::string keywordSpace() const;
     std::string ago(std::int64_t ms) const;
@@ -467,7 +467,7 @@ void SyncPlugin::saveToDownloads(const std::string& transferId)
     toast(t("已存到「下载」", "Saved to Downloads"), what, {effect::openPath(localsend::narrow(downloads))});
 }
 
-Items SyncPlugin::rows(const std::string& rawWords)
+Items SyncPlugin::rows(const std::string& rawWords, const Snapshot& s)
 {
     Items out;
     if (!m_engine || !m_startProblem.empty()) {
@@ -480,7 +480,6 @@ Items SyncPlugin::rows(const std::string& rawWords)
         return out;
     }
     const std::string words = localsend::trimmed(rawWords);
-    const Snapshot s = m_engine->snapshot();
     localsend::FirewallFacts firewall;
     std::string confirmRemove;
     {
@@ -721,10 +720,11 @@ Json SyncPlugin::queryResult(const winshun::Query& q)
         const std::lock_guard lock(m_mutex);
         m_keyword = q.keyword;
     }
-    const Items items = rows(q.text);
+    // Use one snapshot for the rows and their refresh interval.
+    const Snapshot s = m_engine ? m_engine->snapshot() : Snapshot {};
+    const Items items = rows(q.text, s);
     bool busy = false;
     if (m_engine) {
-        const Snapshot s = m_engine->snapshot();
         busy = s.pairingLeftMs > 0;
         for (const PairView& p : s.pairs)
             busy = busy || p.stage == PairView::Stage::Connecting || p.stage == PairView::Stage::Confirm;
@@ -736,7 +736,7 @@ Json SyncPlugin::queryResult(const winshun::Query& q)
 
 Effects SyncPlugin::refreshed(const std::string& words, Effects before)
 {
-    before.push_back(effect::replace(rows(words)));
+    before.push_back(effect::replace(rows(words, m_engine ? m_engine->snapshot() : Snapshot {})));
     before.push_back(effect::keep());
     return before;
 }

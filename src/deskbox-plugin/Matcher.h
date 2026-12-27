@@ -53,7 +53,14 @@ int compareNatural(const std::wstring& a, const std::wstring& b);
 // Case-insensitive Unicode + Win顺 Pinyin matcher (supports multiple space-separated terms).
 bool matchesQuery(const std::wstring& text, const std::wstring& query);
 
-// Filters and sorts `entries` in-place (folders first, then by `sortBy`).
-std::vector<FileEntry> filterAndSort(const std::vector<FileEntry>& entries, const std::wstring& filterQuery, SortBy sortBy, bool desc);
+// Apply the same category and desktop exclusions to the rows and the other-tab count.
+struct EntryScope {
+    std::string category;
+    const std::set<std::wstring>* excluded = nullptr;
+};
+
+std::size_t countMatches(const std::vector<FileEntry>& entries, const std::wstring& query, const EntryScope& scope = {});
+std::vector<FileEntry> filterAndSort(const std::vector<FileEntry>& entries, const std::wstring& filterQuery,
+    SortBy sortBy, bool desc, const EntryScope& scope = {});
 
 } // namespace deskbox

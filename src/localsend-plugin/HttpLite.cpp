@@ -134,8 +134,9 @@ bool Reader::fill()
 
 ReadResult Reader::line(std::string& out, std::size_t maxBytes)
 {
+    std::size_t scanned = 0;
     for (;;) {
-        const std::size_t at = m_buffer.find("\r\n", m_at);
+        const std::size_t at = m_buffer.find("\r\n", m_at + scanned);
         if (at != std::string::npos) {
             if (at - m_at > maxBytes)
                 return ReadResult::TooLarge;
@@ -145,6 +146,8 @@ ReadResult Reader::line(std::string& out, std::size_t maxBytes)
         }
         if (buffered() > maxBytes)
             return ReadResult::TooLarge;
+        // fill() may compact the buffer. Revisit only a possible trailing CR.
+        scanned = buffered() ? buffered() - 1 : 0;
         if (!fill())
             return buffered() == 0 ? ReadResult::Closed : ReadResult::Malformed;
     }
@@ -216,6 +219,22 @@ ReadResult Reader::body(const Head& head, bool request, std::uint64_t maxBytes,
     // `n` bytes to the sink; false when the stream ended first (or the sink said stop).
     const auto take = [&](std::uint64_t n, bool& stopped) {
         while (n > 0) {
+            // Large uploads can go straight to the sink without an extra
+            // copy through the header buffer. Never read past this chunk.
+            if (!buffered() && n >= 64 * 1024) {
+                char chunk[64 * 1024];
+                const int got = m_stream.receive(chunk, sizeof chunk);
+                if (got <= 0)
+                    return false;
+                const auto size = static_cast<std::size_t>(got);
+                if (!sink(chunk, size)) {
+                    stopped = true;
+                    return false;
+                }
+                n -= size;
+                total += size;
+                continue;
+            }
             if (buffered() == 0 && !fill())
                 return false;
             const std::size_t k = static_cast<std::size_t>(std::min<std::uint64_t>(n, buffered()));

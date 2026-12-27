@@ -1,7 +1,7 @@
 #include "Index.h"
+#include "TextUtil.h"
 
 #include <algorithm>
-#include <array>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -20,13 +20,6 @@ constexpr std::uint32_t kNoContents = 0xFFFF'FFFF;
 constexpr std::size_t kMostHits = 20'000; // looked at for the best of them
 constexpr std::size_t kMostWords = 16;
 constexpr std::size_t kMaxPath = 32 * 1024;
-
-constexpr std::array<unsigned char, 256> kFold = [] {
-    std::array<unsigned char, 256> table {};
-    for (std::size_t i = 0; i < table.size(); ++i)
-        table[i] = static_cast<unsigned char>(i >= 'A' && i <= 'Z' ? i + ('a' - 'A') : i);
-    return table;
-}();
 
 std::string_view fileNameOf(std::string_view path)
 {
@@ -47,7 +40,7 @@ bool under(std::string_view path, const std::vector<std::string>& folders)
         if (folder.empty() || path.size() <= folder.size())
             return false;
         const bool separated = folder.back() == '\\' || path[folder.size()] == '\\';
-        return separated && findFolded(path.substr(0, folder.size()), folded(folder)) == 0;
+        return separated && ws::text::equalsIgnoreAsciiCase(path.substr(0, folder.size()), folder);
     });
 }
 
@@ -200,9 +193,9 @@ std::vector<Line> matching(const Contents& contents, const std::vector<std::stri
     const std::string_view names = contents.names;
     const bool anyOne = must == 0;
     std::unordered_set<std::uint32_t> seen; // anyOne: a member two of the words are in
-    std::size_t counted = 0; // lines before `countedAt`
-    std::size_t countedAt = 0;
     const auto look = [&](std::size_t anchor) {
+        std::size_t counted = 0;
+        std::size_t countedAt = 0;
         std::size_t at = 0;
         while (lines.size() < most && (at = findFolded(names, needles[anchor], at)) != std::string_view::npos) {
             const std::size_t before = names.rfind('\n', at);
@@ -211,22 +204,21 @@ std::vector<Line> matching(const Contents& contents, const std::vector<std::stri
             if (end == std::string_view::npos)
                 break;
             const std::string_view line = names.substr(start, end - start);
+            const std::size_t hit = at;
             at = end + 1;
-            if (!anyOne) {
+            if (!anyOne && needles.size() > 1) {
                 bool all = true;
                 for (std::size_t i = 0; i < needles.size() && all; ++i)
                     all = i == anchor || !(must >> i & 1) || findFolded(line, needles[i]) != std::string_view::npos;
                 if (!all)
                     continue;
             }
-            if (start < countedAt) { // an earlier anchor went past it (anyOne): counted from the top again
-                counted = 0;
-                countedAt = 0;
-            }
-            counted += static_cast<std::size_t>(std::ranges::count(names.substr(countedAt, start - countedAt), '\n'));
-            countedAt = start;
-            const auto index = static_cast<std::uint32_t>(counted);
-            if (anyOne && !seen.insert(index).second)
+            // Count only skipped members. Consecutive matches need no rescan.
+            if (start > countedAt)
+                counted += static_cast<std::size_t>(std::ranges::count(names.substr(countedAt, start - countedAt), '\n'));
+            const auto index = static_cast<std::uint32_t>(counted++);
+            countedAt = at;
+            if (anyOne && needles.size() > 1 && !seen.insert(index).second)
                 continue;
             const std::string_view own = fileNameOf(line);
             if (!where.extensions.empty()) {
@@ -234,9 +226,12 @@ std::vector<Line> matching(const Contents& contents, const std::vector<std::stri
                 if (std::ranges::find(where.extensions, type) == where.extensions.end())
                     continue;
             }
-            const bool inOwnName = std::ranges::all_of(needles, [&](const std::string& w) {
-                return findFolded(own, w) != std::string_view::npos;
-            });
+            bool inOwnName = true;
+            for (std::size_t i = 0; i < needles.size() && inOwnName; ++i) {
+                if (i == anchor && hit >= end - own.size())
+                    continue;
+                inOwnName = findFolded(own, needles[i]) != std::string_view::npos;
+            }
             lines.push_back({index, static_cast<std::uint32_t>(start), static_cast<std::uint32_t>(line.size()),
                 static_cast<std::uint32_t>(own.size()), inOwnName ? 0 : 1});
         }
@@ -258,32 +253,17 @@ std::vector<Line> matching(const Contents& contents, const std::vector<std::stri
 
 std::string folded(std::string_view text)
 {
-    std::string out(text);
-    for (char& c : out)
-        c = static_cast<char>(kFold[static_cast<unsigned char>(c)]);
-    return out;
+    return ws::text::foldAscii(text);
 }
 
 std::size_t findFolded(std::string_view hay, std::string_view needle, std::size_t from) noexcept
 {
-    if (needle.empty())
-        return from <= hay.size() ? from : std::string_view::npos;
-    if (hay.size() < needle.size())
-        return std::string_view::npos;
-    const auto* h = reinterpret_cast<const unsigned char*>(hay.data());
-    const auto* n = reinterpret_cast<const unsigned char*>(needle.data());
-    const unsigned char first = n[0];
-    const std::size_t last = hay.size() - needle.size();
-    for (std::size_t i = from; i <= last; ++i) {
-        if (kFold[h[i]] != first)
-            continue;
-        std::size_t k = 1;
-        while (k < needle.size() && kFold[h[i + k]] == n[k])
-            ++k;
-        if (k == needle.size())
-            return i;
-    }
-    return std::string_view::npos;
+    // The concatenated member names have no padding. Keep short file names
+    // on the scalar path and translate offsets back to the whole archive.
+    if (from > hay.size() || hay.size() - from < 32)
+        return ws::text::findFolded(hay, needle, from);
+    const auto hit = ws::text::findFoldedSimd(hay.substr(from), needle);
+    return hit == std::string_view::npos ? hit : from + hit;
 }
 
 std::vector<std::string> wordsOf(std::string_view text)
@@ -559,8 +539,10 @@ Found Index::search(const std::vector<std::string>& words, std::size_t limit, co
         }
         const auto [at, fresh] = looked.try_emplace({entry->contents.get(), must});
         if (fresh)
-            at->second = matching(*entry->contents, needles, must, where, kMostHits);
+            at->second = matching(*entry->contents, needles, must, where, kMostHits - scored.size());
         const std::uint32_t copy = copies[entry->contents.get()]++;
+        if (scored.empty())
+            scored.reserve(at->second.size());
         for (const Line& line : at->second) {
             if (scored.size() >= kMostHits)
                 break;

@@ -214,16 +214,23 @@ Session noted(Session stored, std::vector<SavedWindow> now, long long time)
         std::vector<SavedWindow> gone;
         std::vector<SavedWindow> lost; // the tabs gone from a window that stayed, a window each
         for (const SavedWindow& was : stored.windows) {
-            const auto still = std::ranges::find_if(now, [&](const SavedWindow& w) { return w.id == was.id; });
-            const bool there = still != now.end();
-            const bool elsewhere = std::ranges::all_of(was.tabs, [&](const std::wstring& tab) { return shownIn(tab, now); });
-            if (was.id && !there && !elsewhere)
-                gone.push_back(was);
-            if (!was.id || !there || was.tabIds.size() != was.tabs.size() || still->tabIds.size() != still->tabs.size())
+            if (!was.id)
+                continue;
+            const auto still = std::ranges::find(now, was.id, &SavedWindow::id);
+            if (still == now.end()) {
+                // Only a vanished window might have become tabs elsewhere.
+                if (!std::ranges::all_of(was.tabs, [&](const std::wstring& tab) { return shownIn(tab, now); }))
+                    gone.push_back(was);
+                continue;
+            }
+            if (was.tabIds.size() != was.tabs.size() || still->tabIds.size() != still->tabs.size()
+                || was.tabIds == still->tabIds)
                 continue;
             SavedWindow tabs;
             tabs.id = was.id;
             for (std::size_t i = 0; i < was.tabs.size(); ++i) {
+                if (i < still->tabIds.size() && was.tabIds[i] == still->tabIds[i])
+                    continue;
                 if (!tabOpenIn(was.tabIds[i], now) && !shownIn(was.tabs[i], now))
                     tabs.tabs.push_back(was.tabs[i]);
             }

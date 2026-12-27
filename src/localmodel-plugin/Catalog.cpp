@@ -124,6 +124,14 @@ public:
 
     bool skip(std::uint64_t bytes)
     {
+        // Tokenizer entries are usually a handful of bytes. Consume these
+        // from the stream buffer instead of seeking for every token. read()
+        // fails on a short last entry just as the size check below does.
+        if (bytes <= 256) {
+            char discarded[256];
+            m_in.read(discarded, static_cast<std::streamsize>(bytes));
+            return good();
+        }
         const auto at = static_cast<std::uint64_t>(m_in.tellg());
         if (!good() || bytes > m_size || at > m_size - bytes)
             return false;
@@ -155,8 +163,8 @@ public:
         if (const auto size = scalarSize(type))
             return skip(*size);
         if (type == String) {
-            std::string ignored;
-            return string(ignored, 0);
+            std::uint64_t length = 0;
+            return get(length) && skip(length);
         }
         if (type != Array || depth > 2)
             return false;

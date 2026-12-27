@@ -379,6 +379,7 @@ private:
             std::string place;
             std::string label;
             cb::Remote backup;
+            std::optional<cb::Name> parsed;
         };
         std::vector<Row> backups;
         bool reading = false;
@@ -411,19 +412,23 @@ private:
                     .withIcon("ph:cloud").withData(data).withActions({{"backup", zh ? "立即备份" : "Back up now", "Enter"}}));
             }
             reading = reading || (!place.listed && place.error.empty());
-            for (const cb::Remote& backup : place.backups)
-                backups.push_back({key, label, backup});
+            // Each provider is newest first. Anything past its first
+            // kMaxRows cannot make the combined list, even on ties.
+            const auto take = std::min(kMaxRows, place.backups.size());
+            for (std::size_t i = 0; i < take; ++i)
+                backups.push_back({key, label, place.backups[i], std::nullopt});
         }
         std::stable_sort(backups.begin(), backups.end(), [](const Row& a, const Row& b) { return a.backup.name > b.backup.name; });
         if (backups.size() > kMaxRows)
             backups.resize(kMaxRows);
         std::map<std::string, int> sameMinute;
-        for (const Row& row : backups) {
-            if (const auto parsed = cb::parseName(row.backup.name))
-                ++sameMinute[row.place + parsed->when];
+        for (Row& row : backups) {
+            row.parsed = cb::parseName(row.backup.name);
+            if (row.parsed)
+                ++sameMinute[row.place + row.parsed->when];
         }
         for (const Row& row : backups) {
-            const auto parsed = cb::parseName(row.backup.name);
+            const auto& parsed = row.parsed;
             if (!parsed)
                 continue;
             std::string title = parsed->when;
@@ -942,14 +947,17 @@ private:
                     prune(*l.target, backups, name, config.keep);
                 } else {
                     backups = l.backups;
-                    backups.insert(backups.begin(), cb::Remote {name, static_cast<long long>(fileBytes), {}});
+                    // Another machine's clock can be ahead of ours.
+                    const auto at = std::lower_bound(backups.begin(), backups.end(), name,
+                        [](const cb::Remote& remote, const std::string& value) { return remote.name > value; });
+                    backups.insert(at, cb::Remote {name, static_cast<long long>(fileBytes), {}});
                 }
                 const std::lock_guard lock(m_mutex);
                 Place& place = m_places[l.target->key()];
                 place.hash = hash;
                 place.name = name;
                 place.error.clear();
-                place.backups = backups;
+                place.backups = std::move(backups);
                 place.listed = true;
                 place.triedAt = Clock::now();
             }

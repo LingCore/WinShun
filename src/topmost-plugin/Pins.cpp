@@ -336,7 +336,9 @@ std::vector<Window> windows()
     std::vector<Window> found;
     ::EnumWindows(
         [](HWND hwnd, LPARAM out) -> BOOL {
-            if (listed(factsOf(hwnd)))
+            // Most top-level windows are hidden helpers. Avoid DWM, title
+            // and owner queries for them. Minimized windows are still visible.
+            if (::IsWindowVisible(hwnd) && listed(factsOf(hwnd)))
                 reinterpret_cast<std::vector<Window>*>(out)->push_back(describe(hwnd));
             return TRUE;
         },

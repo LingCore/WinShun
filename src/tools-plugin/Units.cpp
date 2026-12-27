@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string_view>
+#include <unordered_map>
 
 namespace tools::units {
 
@@ -125,19 +127,24 @@ const Unit* find(const std::string& name)
     const std::string key = lower(trim(name));
     if (key.empty())
         return nullptr;
-    for (const Unit& u : kUnits) {
-        const char* p = u.names;
-        while (*p) {
-            const char* end = std::strchr(p, '|');
-            const std::size_t n = end ? static_cast<std::size_t>(end - p) : std::strlen(p);
-            if (key.size() == n && key.compare(0, n, p, n) == 0)
-                return &u;
-            p += n;
-            if (*p == '|')
-                ++p;
+    // The calculator tries conversion on every edit. Split the fixed
+    // aliases once, with views into the unit table and first spelling wins.
+    static const auto aliases = [] {
+        std::unordered_map<std::string_view, const Unit*> table;
+        for (const Unit& unit : kUnits) {
+            std::string_view names(unit.names);
+            while (!names.empty()) {
+                const auto end = names.find('|');
+                table.try_emplace(names.substr(0, end), &unit);
+                if (end == std::string_view::npos)
+                    break;
+                names.remove_prefix(end + 1);
+            }
         }
-    }
-    return nullptr;
+        return table;
+    }();
+    const auto it = aliases.find(key);
+    return it == aliases.end() ? nullptr : it->second;
 }
 
 std::optional<Request> parse(const std::string& given)

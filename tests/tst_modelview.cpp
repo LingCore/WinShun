@@ -350,6 +350,21 @@ void ModelViewTest::rendersModel()
     }
     QVERIFY2(lit > 200, qPrintable(QStringLiteral("only %1 lit pixels").arg(lit)));
     QVERIFY(qGray(image.pixel(120, 90)) > 10);
+
+    auto translucent = std::make_shared<ModelScene>(*result.scene);
+    for (auto& material : translucent->materials)
+        material.opacity = 0.5f;
+    const auto glass = renderer.render(translucent, camera, image.size(), options);
+    QCOMPARE(glass.size(), image.size());
+    QVERIFY(qGray(glass.pixel(120, 90)) > 2);
+    options.wireframe = true;
+    const auto wire = renderer.render(translucent, camera, image.size(), options);
+    QCOMPARE(wire.size(), image.size());
+    int edges = 0;
+    for (int y = 0; y < wire.height(); ++y)
+        for (int x = 0; x < wire.width(); ++x)
+            edges += qGray(wire.pixel(x, y)) > 2;
+    QVERIFY(edges > 0 && edges < lit);
     QVERIFY2(softened > 40, qPrintable(QStringLiteral("only %1 softened outline pixels").arg(softened)));
 }
 

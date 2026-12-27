@@ -196,7 +196,14 @@ std::vector<Process> pick(std::vector<Process> all, std::wstring_view text, bool
         const unsigned long long value = std::wcstoull(typed.c_str(), nullptr, 10);
         wanted = value <= 0xFFFFFFFFull ? static_cast<unsigned long>(value) : 0;
     }
+    // Rank before asking Windows for descriptions. Once the visible
+    // rows are full, no later process can displace one of them.
+    if (!rows)
+        return {};
+    if (!number)
+        std::stable_sort(all.begin(), all.end(), [](const Process& a, const Process& b) { return a.workingSet > b.workingSet; });
     std::vector<Process> out;
+    out.reserve(std::min(rows, all.size()));
     for (Process& p : all) {
         if (p.pid == 0 || p.pid == self)
             continue;
@@ -210,16 +217,14 @@ std::vector<Process> pick(std::vector<Process> all, std::wstring_view text, bool
             continue;
         }
         out.push_back(std::move(p));
+        if (out.size() == rows)
+            break;
     }
-    std::stable_sort(out.begin(), out.end(), [](const Process& a, const Process& b) { return a.workingSet > b.workingSet; });
-    if (out.size() > rows)
-        out.resize(rows);
     return out;
 }
 
-std::wstring pathOf(unsigned long pid)
+static std::wstring imagePath(const Handle& h)
 {
-    const Handle h = open(PROCESS_QUERY_LIMITED_INFORMATION, pid);
     if (!h)
         return {};
     std::wstring path(MAX_PATH, L'\0');
@@ -235,11 +240,16 @@ std::wstring pathOf(unsigned long pid)
     }
 }
 
+std::wstring pathOf(unsigned long pid)
+{
+    return imagePath(open(PROCESS_QUERY_LIMITED_INFORMATION, pid));
+}
+
 Facts factsOf(unsigned long pid)
 {
     Facts facts;
-    facts.path = pathOf(pid);
     const Handle limited = open(PROCESS_QUERY_LIMITED_INFORMATION, pid);
+    facts.path = imagePath(limited);
     if (limited)
         facts.started = createdAt(limited.get());
     if (const Handle terminate = open(PROCESS_TERMINATE, pid))

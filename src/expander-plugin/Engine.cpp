@@ -341,12 +341,12 @@ bool Engine::onKey(WPARAM message, const KBDLLHOOKSTRUCT& k)
             return false;
         }
         push(chars);
-        if (const std::optional<Match> m = find(s->phrases, m_typed))
+        if (const std::optional<Match> m = s->phrases.find(m_typed))
             return expand(*m, nullptr, {});
         return false;
     }
     if (chars.size() == 1 && !isWordChar(c)) { // an abbreviation's end, if one was typed
-        if (const std::optional<Match> m = find(s->phrases, m_typed); m && expand(*m, &k, chars))
+        if (const std::optional<Match> m = s->phrases.find(m_typed); m && expand(*m, &k, chars))
             return true;
     }
     if (lineKey)

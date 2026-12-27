@@ -778,6 +778,21 @@ private slots:
         QCOMPARE(read("\r\n\r\n\r\nGET / HTTP/1.1\r\n\r\n", true), kMalformed); // blank lines: two at most
     }
 
+    void largeBodyRetainsNextRequest()
+    {
+        const std::string payload(200000, 'x');
+        MemoryStream in("POST /upload HTTP/1.1\r\nContent-Length: 200000\r\n\r\n" + payload
+            + "GET /info HTTP/1.1\r\n\r\n", 17001);
+        http::Reader reader(in);
+        http::Head head;
+        QCOMPARE(code(reader.head(head, true)), kOk);
+        std::string body;
+        QCOMPARE(code(reader.bodyText(head, true, payload.size(), body)), kOk);
+        QCOMPARE(body, payload);
+        QCOMPARE(code(reader.head(head, true)), kOk);
+        QCOMPARE(head.path, std::string("/info"));
+    }
+
     void httpBodies()
     {
         const auto body = [](const std::string& text, bool request, std::uint64_t max, std::string& out, std::uint64_t* bytes = nullptr) {

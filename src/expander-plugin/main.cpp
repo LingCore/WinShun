@@ -35,7 +35,7 @@ expander::Phrases phrasesOf(const Json& s)
 expander::Settings settingsFrom(const Json& s)
 {
     expander::Settings out;
-    out.phrases = phrasesOf(s).list;
+    out.phrases = expander::PhraseIndex(phrasesOf(s).list);
     out.instant = s["instant"].isBool() && s["instant"].toBool();
     out.dropSpace = s["dropSpace"].isBool() && s["dropSpace"].toBool();
     out.excluded = expander::programList(winshun::wide(s["exclude"].toString()));

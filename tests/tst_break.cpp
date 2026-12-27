@@ -155,6 +155,27 @@ private slots:
         QCOMPARE(r.state().untilDueMs, 30 * kSec); // the whole notice
     }
 
+    void quietCheckOnlyWhenRelevant()
+    {
+        Run r;
+        QVERIFY(!r.s.needsQuietState(19 * kMin, 0));
+        QVERIFY(r.s.needsQuietState(19 * kMin + 30 * kSec, 0));
+        r.step(19 * kMin + 30 * kSec);
+        QVERIFY(r.s.needsQuietState(r.now, 0));
+        r.s.pause();
+        QVERIFY(!r.s.needsQuietState(30 * kMin, 0));
+        auto c = config();
+        c.headsUpMs = 0;
+        Run instant(c);
+        QVERIFY(!instant.s.needsQuietState(20 * kMin - 1, 0));
+        QVERIFY(instant.s.needsQuietState(20 * kMin, 0));
+        c.headsUpMs = c.intervalMs;
+        Run paused(c);
+        paused.s.pause(5000);
+        QVERIFY(!paused.s.needsQuietState(0, 4999));
+        QVERIFY(paused.s.needsQuietState(0, 5000));
+    }
+
     void quietHoldsTheBreakBack()
     {
         Run r;

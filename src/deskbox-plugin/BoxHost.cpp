@@ -1864,19 +1864,12 @@ void BoxHost::refreshBoxContent(BoxWindow& bw, bool reloadDisk, FolderCache* cac
                     L"Folder is missing or unavailable");
             }
         }
-        std::vector<FileEntry> scoped;
-        if (tab->filterMode.empty() || !bw.subPathStack.empty()) {
-            scoped = bw.rawItems;
-        } else {
-            scoped.reserve(bw.rawItems.size());
-            for (const FileEntry& e : bw.rawItems) {
-                if (matchesCategoryFilter(tab->filterMode, e.isFolder, e.ext))
-                    scoped.push_back(e);
-            }
-        }
+        EntryScope scope;
+        if (bw.subPathStack.empty())
+            scope.category = tab->filterMode;
         if (bw.desktopRoot() && !m_placedIcons.empty())
-            std::erase_if(scoped, [this](const FileEntry& e) { return m_placedIcons.contains(e.fullPath); });
-        bw.state.visibleItems = filterAndSort(scoped, bw.state.filterQuery, tab->sortBy, tab->sortDesc);
+            scope.excluded = &m_placedIcons;
+        bw.state.visibleItems = filterAndSort(bw.rawItems, bw.state.filterQuery, tab->sortBy, tab->sortDesc, scope);
     } else if (tab->kind == BoxKind::Smart) {
         bool haveCache = false;
         {
@@ -3324,6 +3317,7 @@ void BoxHost::updateOtherTabSearchHint(BoxWindow& bw)
         if (t.kind == BoxKind::Note)
             continue;
         std::vector<FileEntry> raw;
+        EntryScope scope;
         if (t.kind == BoxKind::Folder) {
             const std::string resolved = resolveKnownPath(t.folderPath);
             if (resolved.empty())
@@ -3343,22 +3337,14 @@ void BoxHost::updateOtherTabSearchHint(BoxWindow& bw)
                 }
             }
             if (isDesktopToken(t.folderPath) && !m_placedIcons.empty())
-                std::erase_if(raw, [this](const FileEntry& e) { return m_placedIcons.contains(e.fullPath); });
-            if (!t.filterMode.empty()) {
-                std::vector<FileEntry> scoped;
-                scoped.reserve(raw.size());
-                for (const FileEntry& e : raw) {
-                    if (matchesCategoryFilter(t.filterMode, e.isFolder, e.ext))
-                        scoped.push_back(e);
-                }
-                raw = std::move(scoped);
-            }
+                scope.excluded = &m_placedIcons;
+            scope.category = t.filterMode;
         } else if (t.kind == BoxKind::Smart) {
             const std::lock_guard lock(m_mutex);
             if (auto it = m_smartCache.find(t.id); it != m_smartCache.end())
                 raw = it->second;
         }
-        const int count = static_cast<int>(filterAndSort(raw, bw.state.filterQuery, t.sortBy, t.sortDesc).size());
+        const int count = static_cast<int>(countMatches(raw, bw.state.filterQuery, scope));
         if (count > bestCount) {
             bestCount = count;
             bestIndex = i;

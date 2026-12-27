@@ -4,7 +4,9 @@
 // builds in again; Engine.cpp does the typing.
 #pragma once
 
+#include <array>
 #include <cstddef>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -67,7 +69,22 @@ struct Match {
 // small one, or the first letter a capital (Btw: By the way) where it is a
 // small one; other mixtures are not it. One that starts with a letter or a
 // digit must come after something else (or nothing).
-std::optional<Match> find(const std::vector<Phrase>& phrases, std::wstring_view typed);
+class PhraseIndex {
+public:
+    PhraseIndex() = default;
+    explicit PhraseIndex(std::vector<Phrase> phrases);
+    std::optional<Match> find(std::wstring_view typed) const;
+
+private:
+    enum Form { Capitals, Capitalized, Written };
+    struct Choice {
+        std::size_t index;
+        Form form;
+    };
+    std::vector<Phrase> m_phrases;
+    std::map<std::wstring, Choice, std::less<>> m_forms;
+    std::array<bool, kLongest + 1> m_lengths {};
+};
 
 // Code points in `text` (a surrogate pair is one): the Backspaces it takes.
 std::size_t codePoints(std::wstring_view text);

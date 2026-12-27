@@ -51,8 +51,10 @@ public:
     {
         // In bands, so that a long screenshot needs no small copy of all of itself.
         constexpr int kBand = 1024;
+        Grid grid;
+        std::vector<Cell> spare;
         for (int top = m_box.top(); top <= m_box.bottom(); top += kBand)
-            band(top, std::min(top + kBand - 1, m_box.bottom()));
+            band(grid, spare, top, std::min(top + kBand - 1, m_box.bottom()));
     }
 
 private:
@@ -60,18 +62,17 @@ private:
     int cellBefore(int v) const { return floorDiv(2 * v + 1 - m_step, 2 * m_step); }
     int beyond(int v) const { return 2 * v + 1 - m_step - cellBefore(v) * 2 * m_step; }
 
-    void band(int top, int bottom)
+    void band(Grid& grid, std::vector<Cell>& spare, int top, int bottom)
     {
         const int margin = m_shift + 3 * m_radius;
-        Grid grid;
         grid.left = cellBefore(m_box.left()) - margin;
         grid.top = cellBefore(top) - margin;
         grid.width = cellBefore(m_box.right()) + 2 + margin - grid.left;
         grid.height = cellBefore(bottom) + 2 + margin - grid.top;
         grid.cells.resize(std::size_t(grid.width) * std::size_t(grid.height));
         shrink(grid);
-        scatter(grid);
-        std::vector<Cell> spare(grid.cells.size());
+        spare.resize(grid.cells.size());
+        scatter(grid, spare);
         for (int i = 0; i < 3; ++i) {
             spreadRows(grid, spare);
             spreadColumns(grid, spare);
@@ -139,21 +140,23 @@ private:
         }
     }
 
-    void scatter(Grid& grid) const
+    void scatter(Grid& grid, std::vector<Cell>& to) const
     {
-        const std::vector<Cell> from = grid.cells;
+        // Read the original cells throughout this pass. The following
+        // spread can then overwrite them without copying the band.
         std::vector<float> across(std::size_t(grid.width));
         std::vector<float> down(std::size_t(grid.width));
         for (int cy = 0; cy < grid.height; ++cy) {
             offsets(across, grid, cy, m_seed);
             offsets(down, grid, cy, mix(m_seed));
-            Cell* cells = grid.row(cy);
+            Cell* cells = to.data() + std::size_t(cy) * std::size_t(grid.width);
             for (int cx = 0; cx < grid.width; ++cx) {
                 const int x = std::clamp(cx + int(std::lround(across[std::size_t(cx)])), 0, grid.width - 1);
                 const int y = std::clamp(cy + int(std::lround(down[std::size_t(cx)])), 0, grid.height - 1);
-                cells[cx] = from[std::size_t(y) * std::size_t(grid.width) + std::size_t(x)];
+                cells[cx] = grid.row(y)[x];
             }
         }
+        grid.cells.swap(to);
     }
 
     // A running mean over 2 r + 1 cells; beyond the grid there is nothing (its margin is never shown).

@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstring>
 #include <fstream>
+#include <emmintrin.h>
 
 namespace semantic {
 
@@ -92,8 +93,23 @@ std::wstring segmentName(std::uint32_t number, const wchar_t* extension)
 
 std::int32_t dot(const std::int8_t* a, const std::int8_t* b, std::uint32_t n)
 {
-    std::int32_t sum = 0;
-    for (std::uint32_t i = 0; i < n; ++i)
+    // SSE2 on x64. Sign-extend both int8 vectors before multiplying:
+    // pair sums and the entire dot product (at most 8192 terms) fit int32.
+    __m128i sums = _mm_setzero_si128();
+    std::uint32_t i = 0;
+    for (; i + 16 <= n; i += 16) {
+        const auto x = _mm_loadu_si128(reinterpret_cast<const __m128i*>(a + i));
+        const auto y = _mm_loadu_si128(reinterpret_cast<const __m128i*>(b + i));
+        const auto sx = _mm_cmpgt_epi8(_mm_setzero_si128(), x);
+        const auto sy = _mm_cmpgt_epi8(_mm_setzero_si128(), y);
+        const auto lo = _mm_madd_epi16(_mm_unpacklo_epi8(x, sx), _mm_unpacklo_epi8(y, sy));
+        const auto hi = _mm_madd_epi16(_mm_unpackhi_epi8(x, sx), _mm_unpackhi_epi8(y, sy));
+        sums = _mm_add_epi32(sums, _mm_add_epi32(lo, hi));
+    }
+    sums = _mm_add_epi32(sums, _mm_srli_si128(sums, 8));
+    sums = _mm_add_epi32(sums, _mm_srli_si128(sums, 4));
+    std::int32_t sum = _mm_cvtsi128_si32(sums);
+    for (; i < n; ++i)
         sum += static_cast<std::int32_t>(a[i]) * static_cast<std::int32_t>(b[i]);
     return sum;
 }
@@ -501,7 +517,7 @@ bool Store::compactIfWorth()
 std::vector<Hit> Store::search(const std::vector<float>& query, std::size_t files) const
 {
     const std::shared_lock lock(m_mutex);
-    if (m_dims == 0 || query.size() != m_dims)
+    if (files == 0 || m_dims == 0 || query.size() != m_dims)
         return {};
     std::vector<std::int8_t> q(m_dims);
     const float qScale = quantize(query, q.data());

@@ -11,9 +11,10 @@ winshun_libarchive()
 add_executable(WinShunArchive
     main.cpp
     Index.cpp Index.h
+    ${PROJECT_SOURCE_DIR}/src/core/TextUtil.cpp ${PROJECT_SOURCE_DIR}/src/core/TextUtil.h
     ${PROJECT_SOURCE_DIR}/src/archive-reader/Lister.cpp ${PROJECT_SOURCE_DIR}/src/archive-reader/Lister.h
 )
-target_include_directories(WinShunArchive PRIVATE ${PROJECT_SOURCE_DIR}/src/archive-reader ${PROJECT_SOURCE_DIR}/src/plugins-sdk
+target_include_directories(WinShunArchive PRIVATE ${PROJECT_SOURCE_DIR}/src/core ${PROJECT_SOURCE_DIR}/src/archive-reader ${PROJECT_SOURCE_DIR}/src/plugins-sdk
     ${PROJECT_SOURCE_DIR}/src/plugins-common)
 target_link_libraries(WinShunArchive PRIVATE winshun_options wsarchive_deps psapi)
 winshun_standalone(WinShunArchive "Win顺 压缩包搜索")

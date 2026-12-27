@@ -5,6 +5,7 @@
 // WinShunOtp.exe itself over its pipe: a link typed, added, found by name and
 // copied, and still there when it is started again.
 
+#include "AccountOrder.h"
 #include "Import.h"
 #include "Store.h"
 
@@ -42,6 +43,20 @@ class OtpTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void accountOrdering()
+    {
+        const std::vector<Account> accounts {{.issuer = "Alpha", .name = "Work"}, {.issuer = "ALPHA", .name = "Home"},
+            {.issuer = "Beta", .name = "Work", .used = 10}};
+        const auto all = accountOrder(accounts, {}, false);
+        QCOMPARE(all.size(), std::size_t(3));
+        QCOMPARE(all[0].account, &accounts[0]);
+        QCOMPARE(all[1].account, &accounts[1]);
+        const auto found = accountOrder(accounts, "work  a", true);
+        QCOMPARE(found.size(), std::size_t(2));
+        QCOMPARE(found[0].account, &accounts[2]);
+        QCOMPARE(found[1].account, &accounts[0]);
+    }
+
     void codes_data()
     {
         QTest::addColumn<int>("algorithm");

@@ -6,6 +6,7 @@
 #include <QJsonArray>
 #include <QPointer>
 
+#include <atomic>
 #include <utility>
 
 using namespace Qt::StringLiterals;
@@ -20,14 +21,30 @@ Service::Service(SwitchBackends backends, Protocol& protocol)
             backend->close();
     });
     const QPointer self(this);
+    // Audio and radio notifications may arrive on different threads. Queue
+    // only one event per burst, retaining all the distinct switch ids.
+    static_assert(switchwire::kIds.size() <= 32);
+    const auto pending = std::make_shared<std::atomic_uint32_t>(0);
     for (const auto& backend : m_backends) {
         for (const QString& id : backend->ids()) {
             if (switchwire::known(id))
                 m_byId.insert(id, backend.get());
         }
         backend->setStopToken(m_worker->stopToken());
-        backend->watch([self](const QString& id) {
-            QMetaObject::invokeMethod(self, [self, id] { if (self) self->changed(id); }, Qt::QueuedConnection);
+        backend->watch([self, pending](const QString& id) {
+            const auto& ids = switchwire::kIds;
+            const auto at = std::ranges::find(ids, id);
+            if (at == ids.end() || pending->fetch_or(1u << (at - ids.begin())) != 0)
+                return;
+            QMetaObject::invokeMethod(self, [self, pending] {
+                const auto changes = pending->exchange(0);
+                if (!self)
+                    return;
+                for (std::size_t i = 0; i < switchwire::kIds.size(); ++i) {
+                    if (changes & (1u << i))
+                        self->changed(switchwire::kIds[i].toString());
+                }
+            }, Qt::QueuedConnection);
         });
     }
     m_notify.setSingleShot(true);
