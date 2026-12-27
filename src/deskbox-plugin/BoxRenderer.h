@@ -50,6 +50,7 @@ enum class HitKind {
     None,
     HeaderDrag,
     Tab,
+    TabOverflow,
     BackButton,
     SearchButton,
     PrivacyButton,
@@ -103,7 +104,8 @@ struct RenderState {
     bool peekActive = false;
     bool snapActive = false;
     bool capsuleMode = false; // tucked against screen edge as a slim hover-expand pill
-    bool tabDropTarget = false; // another box's tab is being dragged onto this box
+    bool tabDropTarget = false; // another box or tab is being dragged onto this box
+    std::wstring mergeTargetTitle; // non-empty while dragging this box over another box's header
     bool desktopIcon = false; // one standalone desktop item, no box chrome
     DesktopIconMetrics desktopMetrics;
     bool dropRestore = false;
@@ -166,7 +168,7 @@ public:
     // must dispatch as another single click rather than being swallowed).
     static constexpr bool isSingleClickControl(HitKind kind) noexcept
     {
-        return kind == HitKind::Tab || kind == HitKind::BackButton
+        return kind == HitKind::Tab || kind == HitKind::TabOverflow || kind == HitKind::BackButton
             || kind == HitKind::SearchButton
             || kind == HitKind::PrivacyButton || kind == HitKind::ViewButton
             || kind == HitKind::CollapseButton || kind == HitKind::MenuButton

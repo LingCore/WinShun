@@ -613,9 +613,9 @@ Json buildWelcomeWindow(const ConflictReport& conflicts, bool doubleClickHide, L
                                       : "Currently off — enable anytime in Box Menu › Desktop Settings")},
                     }),
                     Json(Json::Object {
-                        {"label", zh ? "多标签拖拽" : "Tab drag & drop"},
-                        {"value", zh ? "按住标签页拖到另一盒子即可合并，拖到空白处拆成独立盒子；拖文件悬停标签自动切页"
-                                     : "Drag tabs to join or split boxes."},
+                        {"label", zh ? "多标签合并" : "Merge & tabs"},
+                        {"value", zh ? "拖盒子到另一盒子标题栏、右键「合并到」或拖标签页均可合并；拖标签到空白处拆成独立盒子，按住 Alt 拖可自由摆放"
+                                     : "Drag a box onto another header, right-click Merge Into, or drag tabs to merge/split; hold Alt while dragging to bypass snap."},
                     }),
                     Json(Json::Object {
                         {"label", zh ? "贴边胶囊与隐私" : "Capsule & privacy"},

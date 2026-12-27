@@ -132,8 +132,10 @@ struct RectI {
 inline constexpr int kMinBoxWidth = 220;
 inline constexpr int kMinBoxHeight = 140;
 inline constexpr int kCollapsedHeight = 38;
-inline constexpr int kSnapGrid = 12;
-inline constexpr int kSnapEdge = 18;
+inline constexpr int kSnapGrid = 8;
+inline constexpr int kSnapEdge = 12;
+inline constexpr int kSnapGap = 6;
+inline constexpr int kScreenMargin = 12;
 
 std::string kindToString(BoxKind k);
 BoxKind kindFromString(const std::string& s);
@@ -173,6 +175,8 @@ RectI snapResizeRect(RectI rect, int resizeMask, const RectI& workArea, const st
 
 // Merge a tab from source box into target box (removes source box if emptied).
 bool mergeTabIntoBox(LayoutState& state, const std::string& sourceBoxId, const std::string& tabId, const std::string& targetBoxId);
+// Merge every tab of source box into target box, preserving source's active tab as the newly selected one.
+bool mergeBoxIntoBox(LayoutState& state, const std::string& sourceBoxId, const std::string& targetBoxId);
 // Split a tab out of a multi-tab box into its own independent box placed at (x, y).
 std::optional<std::string> splitTabToNewBox(LayoutState& state, const std::string& sourceBoxId, const std::string& tabId, int x, int y);
 

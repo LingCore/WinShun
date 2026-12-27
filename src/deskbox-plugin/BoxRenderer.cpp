@@ -676,30 +676,71 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
                 m_target->DrawTextW(title.c_str(), static_cast<UINT32>(title.size()), fmt, titleR, textBrush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
     } else {
-        // Multi-tab strip with DirectWrite-measured exact tab widths and active indicator pill.
+        // Multi-tab strip with DirectWrite-measured exact tab widths, keeping the
+        // active tab always visible and showing an overflow selector when crowded.
         const float tabGap = 4.f * scale;
-        const float maxTabW = std::max(44.f * scale, (tabAvailW - tabGap * static_cast<float>(tabCount - 1)) / static_cast<float>(tabCount));
+        const float minTabW = 42.f * scale;
         auto* fmtActive = textFormat(look.fontFamily, DWRITE_FONT_WEIGHT_SEMI_BOLD, 11.5f * scale, look.lang, DWRITE_TEXT_ALIGNMENT_CENTER);
         auto* fmtNormal = textFormat(look.fontFamily, DWRITE_FONT_WEIGHT_NORMAL, 11.5f * scale, look.lang, DWRITE_TEXT_ALIGNMENT_CENTER);
+
+        const int activeIdx = std::clamp(state.box.activeTab, 0, static_cast<int>(tabCount) - 1);
+        const auto maxTabsFor = [&](float avail) noexcept -> int {
+            return std::max(1, static_cast<int>(std::floor((avail + tabGap) / (minTabW + tabGap))));
+        };
+        const bool hasOverflow = static_cast<int>(tabCount) > maxTabsFor(tabAvailW);
+        const float overflowW = btnSize;
+        const float stripW = hasOverflow ? std::max(minTabW, tabAvailW - overflowW - tabGap) : tabAvailW;
+        const int visCount = hasOverflow ? std::min(static_cast<int>(tabCount), maxTabsFor(stripW)) : static_cast<int>(tabCount);
+        const int startIdx = activeIdx >= visCount ? (activeIdx - visCount + 1) : 0;
+        const int endIdx = std::min(static_cast<int>(tabCount), startIdx + visCount);
+
+        std::vector<float> wantW(static_cast<std::size_t>(endIdx - startIdx), minTabW);
+        float totalWant = 0.f;
+        for (int idx = startIdx; idx < endIdx; ++idx) {
+            const bool isActive = idx == activeIdx;
+            const std::wstring tTitle = winshun::wide(state.box.tabs[static_cast<std::size_t>(idx)].title);
+            const float measuredW = measureTabWidth(tTitle, isActive, look, scale, isActive ? fmtActive : fmtNormal);
+            const float w = std::max(minTabW, measuredW + 14.f * scale);
+            wantW[static_cast<std::size_t>(idx - startIdx)] = w;
+            totalWant += w;
+        }
+        const float totalGap = tabGap * static_cast<float>(std::max(0, endIdx - startIdx - 1));
+        std::vector<float> finalW = wantW;
+        if (totalWant + totalGap > stripW && endIdx > startIdx) {
+            // Allocate full width to short tabs first, then share remaining space fairly.
+            const float budget = std::max(minTabW, stripW - totalGap);
+            const float evenW = budget / static_cast<float>(endIdx - startIdx);
+            float fixedSum = 0.f;
+            int wideCount = 0;
+            for (float w : wantW) {
+                if (w <= evenW)
+                    fixedSum += w;
+                else
+                    ++wideCount;
+            }
+            const float wideCap = wideCount > 0 ? std::max(minTabW, (budget - fixedSum) / static_cast<float>(wideCount)) : evenW;
+            for (float& w : finalW) {
+                if (w > evenW)
+                    w = wideCap;
+            }
+        }
+
         float tx = leftEdge;
-        for (std::size_t i = 0; i < tabCount; ++i) {
-            const bool isActive = static_cast<int>(i) == state.box.activeTab;
-            const std::wstring tTitle = winshun::wide(state.box.tabs[i].title);
+        for (int idx = startIdx; idx < endIdx; ++idx) {
+            const bool isActive = idx == activeIdx;
+            const std::wstring tTitle = winshun::wide(state.box.tabs[static_cast<std::size_t>(idx)].title);
             IDWriteTextFormat* fmt = isActive ? fmtActive : fmtNormal;
-            const float measuredW = measureTabWidth(tTitle, isActive, look, scale, fmt);
-            const float tabW = std::min(maxTabW, std::max(44.f * scale, measuredW + 16.f * scale));
-            if (tx + 30.f * scale > leftEdge + tabAvailW)
+            const float clampedW = std::min(finalW[static_cast<std::size_t>(idx - startIdx)], std::max(0.f, leftEdge + stripW - tx));
+            if (clampedW < 18.f * scale)
                 break;
-            const float clampedW = std::min(tabW, leftEdge + tabAvailW - tx);
             const D2D1_RECT_F tabR = D2D1::RectF(tx, btnY, tx + clampedW, btnY + btnSize);
-            hits.push_back(HitZone {HitKind::Tab, makeRect(tabR.left, tabR.top, tabR.right, tabR.bottom), static_cast<int>(i)});
+            hits.push_back(HitZone {HitKind::Tab, makeRect(tabR.left, tabR.top, tabR.right, tabR.bottom), idx});
             if (isActive) {
                 fillRound(m_target, m_brush, tabR, look.smallRadius * scale, toD2D(look.layer, 0.92f));
-                // Subtle accent bottom indicator.
                 const float indW = std::max(12.f * scale, clampedW * 0.42f);
                 const float indX = (tabR.left + tabR.right - indW) * 0.5f;
                 fillRound(m_target, m_brush, D2D1::RectF(indX, tabR.bottom - 2.f * scale, indX + indW, tabR.bottom), scale, toD2D(activeAccent));
-            } else if (state.hoverTab == static_cast<int>(i)) {
+            } else if (state.hoverTab == idx) {
                 fillRound(m_target, m_brush, tabR, look.smallRadius * scale, toD2D(look.hover));
             }
             if (fmt) {
@@ -709,6 +750,16 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
                 }
             }
             tx += clampedW + tabGap;
+        }
+        if (hasOverflow) {
+            const float ox = std::min(tx, leftEdge + tabAvailW - overflowW);
+            const D2D1_RECT_F ovR = D2D1::RectF(ox, btnY, ox + overflowW, btnY + btnSize);
+            hits.push_back(HitZone {HitKind::TabOverflow, makeRect(ovR.left, ovR.top, ovR.right, ovR.bottom), -1});
+            const bool ovHot = state.hoverButton == HitKind::TabOverflow;
+            fillRound(m_target, m_brush, ovR, look.smallRadius * scale, toD2D(ovHot ? look.hover : look.tagFill));
+            m_phosphor.draw(m_target, m_brush, PhIcon::CaretDown,
+                (ovR.left + ovR.right) * 0.5f, (ovR.top + ovR.bottom) * 0.5f, 12.f * scale,
+                toD2D(ovHot ? look.text : look.subtext));
         }
     }
 
@@ -1011,16 +1062,54 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
     // Drag-drop highlight overlay when dragging files OR another box's tab onto this box.
     if (state.dropRestore) {
         strokeRound(m_target, m_brush, cardR, radius, 2.f * scale, toD2D(activeAccent));
+    } else if (!state.mergeTargetTitle.empty()) {
+        const bool compactBar = state.box.collapsed || H < headerH + 42.f * scale;
+        const std::wstring tip = look.lang == Lang::En
+            ? (L"Merge into \"" + state.mergeTargetTitle + L"\"")
+            : look.lang == Lang::ZhTw
+                ? (L"\u653e\u958b\u4ee5\u5408\u4f75\u81f3\u300c" + state.mergeTargetTitle + L"\u300d")
+                : (L"\u677e\u5f00\u4ee5\u5408\u5e76\u5230\u300c" + state.mergeTargetTitle + L"\u300d");
+        if (compactBar) {
+            fillRound(m_target, m_brush, cardR, radius, toD2D(look.accentFill, 1.f));
+            if (auto* fmt = textFormat(look.fontFamily, DWRITE_FONT_WEIGHT_SEMI_BOLD, 11.5f * scale, look.lang, DWRITE_TEXT_ALIGNMENT_CENTER)) {
+                if (auto* ab = solidBrush(toD2D(look.accentText)))
+                    m_target->DrawTextW(tip.c_str(), static_cast<UINT32>(tip.size()), fmt,
+                        D2D1::RectF(10.f * scale, 0.f, W - 10.f * scale, H), ab, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            }
+        } else {
+            strokeRound(m_target, m_brush, cardR, radius, 2.f * scale, toD2D(activeAccent));
+            const float pillH = 26.f * scale;
+            const float pillW = std::min(W - 20.f * scale, 224.f * scale);
+            const float pillTop = headerH + 10.f * scale;
+            const D2D1_RECT_F pillR = D2D1::RectF((W - pillW) * 0.5f, pillTop, (W + pillW) * 0.5f, pillTop + pillH);
+            fillRound(m_target, m_brush, pillR, look.controlRadius * scale, toD2D(look.accentFill, 1.f));
+            if (auto* fmt = textFormat(look.fontFamily, DWRITE_FONT_WEIGHT_SEMI_BOLD, 11.2f * scale, look.lang, DWRITE_TEXT_ALIGNMENT_CENTER)) {
+                if (auto* ab = solidBrush(toD2D(look.accentText)))
+                    m_target->DrawTextW(tip.c_str(), static_cast<UINT32>(tip.size()), fmt,
+                        D2D1::RectF(pillR.left + 8.f * scale, pillR.top, pillR.right - 8.f * scale, pillR.bottom), ab, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            }
+        }
     } else if (state.tabDropTarget) {
-        strokeRound(m_target, m_brush, cardR, radius, 2.f * scale, toD2D(activeAccent));
-        const float pillH = 26.f * scale;
-        const float pillW = std::min(W - 24.f * scale, 180.f * scale);
-        const D2D1_RECT_F pillR = D2D1::RectF((W - pillW) * 0.5f, H - pillH - 12.f * scale, (W + pillW) * 0.5f, H - 12.f * scale);
-        fillRound(m_target, m_brush, pillR, look.controlRadius * scale, toD2D(look.accentFill, 0.95f));
-        const std::wstring tip = trW(look.lang, L"\u677e\u5f00\u4ee5\u5408\u5e76\u6b64\u6807\u7b7e\u9875", L"Drop to merge tab here");
-        if (auto* fmt = textFormat(look.fontFamily, DWRITE_FONT_WEIGHT_SEMI_BOLD, 11.5f * scale, look.lang, DWRITE_TEXT_ALIGNMENT_CENTER)) {
-            if (auto* ab = solidBrush(toD2D(look.accentText)))
-                m_target->DrawTextW(tip.c_str(), static_cast<UINT32>(tip.size()), fmt, pillR, ab, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        const bool compactBar = state.box.collapsed || H < headerH + 42.f * scale;
+        const std::wstring tip = trW(look.lang, L"\u677e\u5f00\u4ee5\u5408\u5e76\u4e3a\u6807\u7b7e\u9875",
+            L"\u653e\u958b\u4ee5\u5408\u4f75\u70ba\u5206\u9801", L"Drop to merge as tab");
+        if (compactBar) {
+            fillRound(m_target, m_brush, cardR, radius, toD2D(look.accentFill, 1.f));
+            if (auto* fmt = textFormat(look.fontFamily, DWRITE_FONT_WEIGHT_SEMI_BOLD, 11.5f * scale, look.lang, DWRITE_TEXT_ALIGNMENT_CENTER)) {
+                if (auto* ab = solidBrush(toD2D(look.accentText)))
+                    m_target->DrawTextW(tip.c_str(), static_cast<UINT32>(tip.size()), fmt,
+                        D2D1::RectF(10.f * scale, 0.f, W - 10.f * scale, H), ab, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            }
+        } else {
+            strokeRound(m_target, m_brush, cardR, radius, 2.f * scale, toD2D(activeAccent));
+            const float pillH = 26.f * scale;
+            const float pillW = std::min(W - 20.f * scale, 188.f * scale);
+            const D2D1_RECT_F pillR = D2D1::RectF((W - pillW) * 0.5f, H - pillH - 12.f * scale, (W + pillW) * 0.5f, H - 12.f * scale);
+            fillRound(m_target, m_brush, pillR, look.controlRadius * scale, toD2D(look.accentFill, 1.f));
+            if (auto* fmt = textFormat(look.fontFamily, DWRITE_FONT_WEIGHT_SEMI_BOLD, 11.5f * scale, look.lang, DWRITE_TEXT_ALIGNMENT_CENTER)) {
+                if (auto* ab = solidBrush(toD2D(look.accentText)))
+                    m_target->DrawTextW(tip.c_str(), static_cast<UINT32>(tip.size()), fmt, pillR, ab, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            }
         }
     } else if (state.dropActive) {
         strokeRound(m_target, m_brush, cardR, radius, 2.f * scale, toD2D(activeAccent));

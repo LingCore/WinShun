@@ -123,7 +123,10 @@ private:
     void startFadeIn(BoxWindow& bw);
     void setEdgeCapsuleState(BoxWindow& bw, bool capsule);
     BoxWindow* findBoxWindowAtScreen(POINT pt, const std::string& excludeId = {});
+    BoxWindow* findBoxHeaderAtScreen(POINT pt, const std::string& excludeId = {});
     void clearTabDropHighlights();
+    void switchActiveTab(BoxWindow& bw, int nextIndex);
+    void showTabOverflowMenu(BoxWindow& bw, const RECT& anchorClientRect);
 
     Lang currentLanguage();
     bool prepareFolder(const BoxWindow& bw, const Tab& tab);

@@ -210,7 +210,7 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
         return b;
     };
 
-    enum class Preview { Normal, EmptyStorage, Capsule, TabDrop, Restore, AutoRestore, DesktopIcon, Reorder };
+    enum class Preview { Normal, EmptyStorage, Capsule, TabDrop, MergeSource, Restore, AutoRestore, DesktopIcon, Reorder };
     auto renderCase = [&](const wchar_t* fileName, const std::string& style, bool dark, const std::string& locale,
                           UINT dpi, const deskbox::Box& box, const std::vector<deskbox::FileEntry>& items,
                           const std::wstring& filter = {}, bool peek = false, const std::wstring& note = {},
@@ -236,6 +236,9 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
             st.statusNotice = deskbox::storageDropHint(look.lang);
         st.capsuleMode = preview == Preview::Capsule;
         st.tabDropTarget = preview == Preview::TabDrop;
+        if (preview == Preview::MergeSource) {
+            st.mergeTargetTitle = locale == "en" ? L"Documents" : locale == "zh_TW" ? L"\u6587\u4ef6\u8cc7\u6599" : L"\u6587\u6863\u8d44\u6599";
+        }
         st.dropActive = st.dropRestore = preview == Preview::Restore || preview == Preview::AutoRestore;
         st.desktopIcon = standalone;
         st.desktopMetrics = metrics;
@@ -334,6 +337,40 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
 
         deskbox::Box dropBox = makeBox(340, 260, false, false, deskbox::ViewMode::Grid, true, true);
         ok &= renderCase(L"tab-drop-target-150.png", "fluent", true, "zh", 144, dropBox, sampleItems, {}, false, {}, Preview::TabDrop);
+        deskbox::Box dropCollapsed = makeBox(260, 220, true, false, deskbox::ViewMode::Grid, false, true);
+        ok &= renderCase(L"tab-drop-collapsed-150.png", "brand", false, "zh", 144, dropCollapsed, sampleItems, {}, false, {}, Preview::TabDrop);
+
+        // Whole-box merge source preview & crowded narrow multi-tab overflow across zh / zh_TW / en, light / dark.
+        for (const std::string lang : {"zh", "zh_TW", "en"}) {
+            const auto& items = lang == "en" ? sampleEn : sampleItems;
+            for (const bool dark : {false, true}) {
+                const std::wstring suffix = winshun::wide(lang) + (dark ? L"-dark.png" : L"-light.png");
+                const UINT dpi = dark ? 144 : 96;
+                deskbox::Box manyTabs;
+                manyTabs.id = "overflow";
+                manyTabs.width = deskbox::kMinBoxWidth;
+                manyTabs.height = 200;
+                manyTabs.activeTab = 4;
+                const char* t1 = lang == "en" ? "Apps" : lang == "zh_TW" ? "\u5e38\u7528\u8edf\u9ad4" : "\u5e38\u7528\u8f6f\u4ef6";
+                const char* t2 = lang == "en" ? "Docs" : lang == "zh_TW" ? "\u6587\u4ef6\u8cc7\u6599" : "\u6587\u6863\u8d44\u6599";
+                const char* t3 = lang == "en" ? "Images" : lang == "zh_TW" ? "\u5716\u7247\u7d20\u6750" : "\u56fe\u7247\u7d20\u6750";
+                const char* t4 = lang == "en" ? "Downloads" : lang == "zh_TW" ? "\u4e0b\u8f09" : "\u4e0b\u8f7d";
+                const char* t5 = lang == "en" ? "Projects" : lang == "zh_TW" ? "\u5c08\u6848\u76ee\u9304" : "\u9879\u76ee\u76ee\u5f55";
+                manyTabs.tabs = {
+                    {.id = "to1", .title = t1, .kind = deskbox::BoxKind::Folder, .folderPath = "%DESKTOP%"},
+                    {.id = "to2", .title = t2, .kind = deskbox::BoxKind::Folder, .folderPath = "%DOCUMENTS%"},
+                    {.id = "to3", .title = t3, .kind = deskbox::BoxKind::Folder, .folderPath = "%PICTURES%"},
+                    {.id = "to4", .title = t4, .kind = deskbox::BoxKind::Folder, .folderPath = "%DOWNLOADS%"},
+                    {.id = "to5", .title = t5, .kind = deskbox::BoxKind::Folder, .folderPath = "%USERPROFILE%"},
+                };
+                ok &= renderCase((L"tab-overflow-narrow-" + suffix).c_str(), "fluent", dark, lang, dpi, manyTabs, items);
+
+                deskbox::Box srcBox = makeBox(deskbox::kMinBoxWidth, 180, false, false, deskbox::ViewMode::Grid, false, lang != "en");
+                if (lang == "zh_TW")
+                    srcBox.tabs.front().title = "\u5e38\u7528\u8edf\u9ad4";
+                ok &= renderCase((L"merge-source-narrow-" + suffix).c_str(), "brand", dark, lang, dpi, srcBox, items, {}, false, {}, Preview::MergeSource);
+            }
+        }
     }
 
     // Frosted wallpaper blur previews at 150% DPI (dark & light over a rich aurora gradient).

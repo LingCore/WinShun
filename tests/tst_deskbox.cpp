@@ -213,6 +213,21 @@ private slots:
         QCOMPARE(state.boxes.back().tabs[0].id, tabId);
         // Single-tab box refuses to split further.
         QVERIFY(!splitTabToNewBox(state, *splitId, tabId, 200, 200).has_value());
+
+        // Whole-box merge: multi-tab box into single-tab box preserves all tabs & active tab.
+        QVERIFY(!mergeBoxIntoBox(state, *splitId, *splitId));
+        QVERIFY(!mergeBoxIntoBox(state, "missing", *splitId));
+        const std::string multiId = state.boxes[0].id;
+        state.boxes[0].activeTab = 1; // Images
+        const std::string expectedActiveId = state.boxes[0].tabs[1].id;
+        const std::size_t expectedTabs = state.boxes[0].tabs.size() + state.boxes.back().tabs.size();
+        QVERIFY(mergeBoxIntoBox(state, multiId, *splitId));
+        QCOMPARE(state.boxes.size(), 3u);
+        const auto mergedIt = std::ranges::find(state.boxes, *splitId, &Box::id);
+        QVERIFY(mergedIt != state.boxes.end());
+        QCOMPARE(mergedIt->tabs.size(), expectedTabs);
+        QVERIFY(mergedIt->currentTab() != nullptr);
+        QCOMPARE(mergedIt->currentTab()->id, expectedActiveId);
     }
 
     void nativeDesktopMigrationAndRecovery()
@@ -391,24 +406,30 @@ private slots:
         QCOMPARE(collapsed.right, 1920);
         QCOMPARE(collapsed.bottom, 1040);
 
-        // Snapping near screen edge (within kSnapEdge=14) snaps to outer 16px margin.
-        const RectI nearRight = snapBoxRect(RectI {1920 - 340 - 20, 22, 1920 - 20, 322}, work, {}, true);
-        QCOMPARE(nearRight.right, 1920 - 16);
-        QCOMPARE(nearRight.top, 16);
+        // Snapping near screen edge (within kSnapEdge) snaps to outer kScreenMargin.
+        const RectI nearRight = snapBoxRect(RectI {1920 - 340 - 16, 18, 1920 - 16, 318}, work, {}, true);
+        QCOMPARE(nearRight.right, 1920 - kScreenMargin);
+        QCOMPARE(nearRight.top, kScreenMargin);
 
-        // Snapping near sibling box docks cleanly with 12px gap and aligned left edge, reporting didSnap.
-        const RectI sibling {1560, 16, 1904, 320};
+        // Snapping near sibling box docks cleanly with compact kSnapGap (6px) and aligned left edge.
+        const RectI sibling {1400, 12, 1744, 320};
         bool didSnap = false;
-        const RectI below = snapBoxRect(RectI {1564, 336, 1908, 636}, work, {sibling}, true, kSnapGrid, kSnapEdge, &didSnap);
+        const RectI below = snapBoxRect(RectI {1404, 330, 1748, 630}, work, {sibling}, true, kSnapGrid, kSnapEdge, &didSnap);
         QVERIFY(didSnap);
-        QCOMPARE(below.left, 1560);
-        QCOMPARE(below.top, 332); // 320 + 12 gap
+        QCOMPARE(below.left, 1400);
+        QCOMPARE(below.top, 320 + kSnapGap);
 
-        // Live resize snapping aligns right edge to sibling right edge.
+        // Live resize snapping aligns right edge to sibling right edge, and bottom to sibling top - kSnapGap.
         bool didResizeSnap = false;
-        const RectI resized = snapResizeRect(RectI {1560, 332, 1898, 632}, 2, work, {sibling}, false, kSnapGrid, kSnapEdge, &didResizeSnap);
+        const RectI resized = snapResizeRect(RectI {1400, 326, 1738, 626}, 2, work, {sibling}, false, kSnapGrid, kSnapEdge, &didResizeSnap);
         QVERIFY(didResizeSnap);
-        QCOMPARE(resized.right, 1904);
+        QCOMPARE(resized.right, 1744);
+
+        const RectI lowerSibling {1400, 640, 1744, 920};
+        bool didBottomSnap = false;
+        const RectI resizedBottom = snapResizeRect(RectI {1400, 326, 1744, 630}, 4, work, {lowerSibling}, false, kSnapGrid, kSnapEdge, &didBottomSnap);
+        QVERIFY(didBottomSnap);
+        QCOMPARE(resizedBottom.bottom, 640 - kSnapGap);
 
         // Categorized desktop layout & category filter checks.
         const LayoutState cat = categorizedDesktopLayout(work, true);
@@ -1160,6 +1181,45 @@ private slots:
         st.capsuleMode = false;
         st.tabDropTarget = true;
         QVERIFY(renderer.render(surface, look, 144, st, hits));
+
+        // Crowded narrow box (220dp) with 5 merged tabs: active last tab stays visible + TabOverflow button appears without overlap.
+        {
+            RenderState crowded = st;
+            crowded.tabDropTarget = false;
+            crowded.box.width = kMinBoxWidth;
+            crowded.box.height = 200;
+            crowded.box.activeTab = 4;
+            crowded.box.tabs = {
+                {.id = "ct1", .title = "常用软件", .kind = BoxKind::Folder},
+                {.id = "ct2", .title = "文档资料", .kind = BoxKind::Folder},
+                {.id = "ct3", .title = "图片素材", .kind = BoxKind::Folder},
+                {.id = "ct4", .title = "下载", .kind = BoxKind::Folder},
+                {.id = "ct5", .title = "项目目录", .kind = BoxKind::Folder},
+            };
+            Surface narrowSurf;
+            QVERIFY(narrowSurf.ensure(static_cast<int>(kMinBoxWidth * 1.5), static_cast<int>(200 * 1.5)));
+            std::vector<HitZone> narrowHits;
+            QVERIFY(renderer.render(narrowSurf, look, 144, crowded, narrowHits));
+            const auto activeTabHit = std::ranges::find_if(narrowHits, [](const HitZone& z) { return z.kind == HitKind::Tab && z.index == 4; });
+            const auto overflowHit = std::ranges::find_if(narrowHits, [](const HitZone& z) { return z.kind == HitKind::TabOverflow; });
+            const auto privHit = std::ranges::find_if(narrowHits, [](const HitZone& z) { return z.kind == HitKind::PrivacyButton; });
+            QVERIFY2(activeTabHit != narrowHits.end(), "active tab must stay visible when tabs overflow");
+            QVERIFY2(overflowHit != narrowHits.end(), "TabOverflow button must appear on crowded narrow header");
+            QVERIFY(privHit != narrowHits.end());
+            QVERIFY(activeTabHit->rect.right <= overflowHit->rect.left);
+            QVERIFY(overflowHit->rect.right <= privHit->rect.left);
+            QVERIFY(BoxRenderer::isSingleClickControl(HitKind::TabOverflow));
+
+            // Merge source pill + collapsed tab drop target render cleanly without crash.
+            crowded.mergeTargetTitle = L"文档资料";
+            QVERIFY(renderer.render(narrowSurf, look, 144, crowded, narrowHits));
+            crowded.mergeTargetTitle.clear();
+            crowded.box.collapsed = true;
+            crowded.tabDropTarget = true;
+            Surface colSurf;
+            QVERIFY(colSurf.ensure(static_cast<int>(kMinBoxWidth * 1.5), static_cast<int>(kCollapsedHeight * 1.5)));
+            QVERIFY(renderer.render(colSurf, look, 144, crowded, narrowHits));
+        }
 
         // Verify WallpaperBlur 3-pass box blur & coordinate mapping & frosted rendering at 0% opacity.
         auto backdrop = std::make_shared<BlurredBackdrop>();

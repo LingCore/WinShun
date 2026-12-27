@@ -312,8 +312,8 @@ LayoutState defaultLayout(const RectI& workArea, bool chinese)
 LayoutState categorizedDesktopLayout(const RectI& workArea, bool chinese)
 {
     LayoutState state;
-    const int margin = 16;
-    const int gap = 12;
+    const int margin = kScreenMargin;
+    const int gap = kSnapGap;
     const int availW = std::max(kMinBoxWidth * 2 + gap, workArea.width() - margin * 2);
     const int availH = std::max(kMinBoxHeight * 2 + gap, workArea.height() - margin * 2);
     const int colW = std::clamp(348, kMinBoxWidth, std::max(kMinBoxWidth, (availW - gap) / 3));
@@ -552,28 +552,27 @@ RectI snapBoxRect(RectI rect, const RectI& workArea, const std::vector<RectI>& s
         }
     };
 
-    // Screen work-area edges (with comfortable outer margin or flush edge).
+    // Screen work-area edges (flush edge or compact outer margin).
     trySnapX(workArea.left);
-    trySnapX(workArea.left + 16);
+    trySnapX(workArea.left + kScreenMargin);
     trySnapX(workArea.right - w);
-    trySnapX(workArea.right - w - 16);
+    trySnapX(workArea.right - w - kScreenMargin);
     trySnapY(workArea.top);
-    trySnapY(workArea.top + 16);
+    trySnapY(workArea.top + kScreenMargin);
     trySnapY(workArea.bottom - h);
-    trySnapY(workArea.bottom - h - 16);
+    trySnapY(workArea.bottom - h - kScreenMargin);
 
-    // Sibling boxes: align edges or dock with a neat 12px gap.
-    constexpr int kGap = 12;
+    // Sibling boxes: align edges or dock with a compact kSnapGap gap.
     for (const RectI& s : siblings) {
         trySnapX(s.left);
         trySnapX(s.right - w);
-        trySnapX(s.right + kGap);
-        trySnapX(s.left - w - kGap);
+        trySnapX(s.right + kSnapGap);
+        trySnapX(s.left - w - kSnapGap);
 
         trySnapY(s.top);
         trySnapY(s.bottom - h);
-        trySnapY(s.bottom + kGap);
-        trySnapY(s.top - h - kGap);
+        trySnapY(s.bottom + kSnapGap);
+        trySnapY(s.top - h - kSnapGap);
     }
 
     if (snappedX)
@@ -598,22 +597,6 @@ RectI snapResizeRect(RectI rect, int resizeMask, const RectI& workArea, const st
 {
     // resizeMask bits: 1=left, 2=right, 4=bottom
     bool snapped = false;
-    constexpr int kGap = 12;
-    auto snapCoord = [&](int& value, std::initializer_list<int> targets) {
-        int best = value;
-        int bestDist = edgeDist + 1;
-        for (int t : targets) {
-            const int d = std::abs(value - t);
-            if (d < bestDist) {
-                bestDist = d;
-                best = t;
-            }
-        }
-        if (bestDist <= edgeDist) {
-            value = best;
-            snapped = true;
-        }
-    };
 
     if ((resizeMask & 1) != 0) {
         int best = rect.left;
@@ -624,10 +607,10 @@ RectI snapResizeRect(RectI rect, int resizeMask, const RectI& workArea, const st
             if (d < bestDist) { bestDist = d; best = t; }
         };
         consider(workArea.left);
-        consider(workArea.left + 16);
+        consider(workArea.left + kScreenMargin);
         for (const RectI& s : siblings) {
             consider(s.left);
-            consider(s.right + kGap);
+            consider(s.right + kSnapGap);
         }
         if (bestDist <= edgeDist) { rect.left = best; snapped = true; }
     }
@@ -640,10 +623,10 @@ RectI snapResizeRect(RectI rect, int resizeMask, const RectI& workArea, const st
             if (d < bestDist) { bestDist = d; best = t; }
         };
         consider(workArea.right);
-        consider(workArea.right - 16);
+        consider(workArea.right - kScreenMargin);
         for (const RectI& s : siblings) {
             consider(s.right);
-            consider(s.left - kGap);
+            consider(s.left - kSnapGap);
         }
         if (bestDist <= edgeDist) { rect.right = best; snapped = true; }
     }
@@ -656,14 +639,13 @@ RectI snapResizeRect(RectI rect, int resizeMask, const RectI& workArea, const st
             if (d < bestDist) { bestDist = d; best = t; }
         };
         consider(workArea.bottom);
-        consider(workArea.bottom - 16);
+        consider(workArea.bottom - kScreenMargin);
         for (const RectI& s : siblings) {
             consider(s.bottom);
-            consider(s.top - kGap);
+            consider(s.top - kSnapGap);
         }
         if (bestDist <= edgeDist) { rect.bottom = best; snapped = true; }
     }
-    (void)snapCoord;
     (void)snapGrid;
     (void)grid;
     if (didSnap)
@@ -691,6 +673,23 @@ bool mergeTabIntoBox(LayoutState& state, const std::string& sourceBoxId, const s
     } else if (srcIt->activeTab >= static_cast<int>(srcIt->tabs.size())) {
         srcIt->activeTab = static_cast<int>(srcIt->tabs.size()) - 1;
     }
+    return true;
+}
+
+bool mergeBoxIntoBox(LayoutState& state, const std::string& sourceBoxId, const std::string& targetBoxId)
+{
+    if (sourceBoxId == targetBoxId)
+        return false;
+    auto srcIt = std::ranges::find(state.boxes, sourceBoxId, &Box::id);
+    auto dstIt = std::ranges::find(state.boxes, targetBoxId, &Box::id);
+    if (srcIt == state.boxes.end() || dstIt == state.boxes.end() || srcIt->tabs.empty())
+        return false;
+    const int baseIndex = static_cast<int>(dstIt->tabs.size());
+    const int srcActive = std::clamp(srcIt->activeTab, 0, static_cast<int>(srcIt->tabs.size()) - 1);
+    for (Tab& t : srcIt->tabs)
+        dstIt->tabs.push_back(std::move(t));
+    dstIt->activeTab = baseIndex + srcActive;
+    state.boxes.erase(srcIt);
     return true;
 }
 

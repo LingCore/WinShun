@@ -1083,14 +1083,98 @@ BoxHost::BoxWindow* BoxHost::findBoxWindowAtScreen(POINT pt, const std::string& 
     return nullptr;
 }
 
+BoxHost::BoxWindow* BoxHost::findBoxHeaderAtScreen(POINT pt, const std::string& excludeId)
+{
+    for (auto& [id, bw] : m_windows) {
+        if (bw->state.desktopIcon || bw->state.capsuleMode || id == excludeId || !bw->hwnd || !::IsWindowVisible(bw->hwnd))
+            continue;
+        RECT rc {};
+        if (!::GetWindowRect(bw->hwnd, &rc))
+            continue;
+        const UINT dpi = dpiForWindow(bw->hwnd);
+        const int headerPx = static_cast<int>(std::lround(static_cast<double>(kCollapsedHeight) * dpi / 96.0));
+        RECT headerRc = rc;
+        headerRc.bottom = std::min(rc.bottom, rc.top + std::max(1, headerPx));
+        if (::PtInRect(&headerRc, pt))
+            return bw.get();
+    }
+    return nullptr;
+}
+
 void BoxHost::clearTabDropHighlights()
 {
     for (auto& [id, bw] : m_windows) {
+        bool changed = false;
         if (bw->state.tabDropTarget) {
             bw->state.tabDropTarget = false;
-            paintBox(*bw);
+            changed = true;
         }
+        if (!bw->state.mergeTargetTitle.empty()) {
+            bw->state.mergeTargetTitle.clear();
+            changed = true;
+        }
+        if (changed)
+            paintBox(*bw);
     }
+}
+
+void BoxHost::switchActiveTab(BoxWindow& bw, int nextIndex)
+{
+    if (nextIndex < 0 || nextIndex >= static_cast<int>(bw.state.box.tabs.size()) || nextIndex == bw.state.box.activeTab)
+        return;
+    bw.state.box.activeTab = nextIndex;
+    bw.subPathStack.clear();
+    bw.state.filterQuery.clear();
+    bw.state.searchActive = false;
+    bw.state.searchCaretVisible = false;
+    bw.state.otherTabMatchIndex = -1;
+    bw.state.otherTabMatchCount = 0;
+    bw.state.otherTabMatchTitle.clear();
+    ::KillTimer(bw.hwnd, kTimerCaret);
+    bw.resetScroll();
+    bw.state.selection = {};
+    refreshBoxContent(bw, true);
+    rebuildWatchers();
+    paintBox(bw);
+    saveAndNotifyLayout();
+}
+
+void BoxHost::showTabOverflowMenu(BoxWindow& bw, const RECT& anchorClientRect)
+{
+    if (bw.state.box.tabs.size() < 2)
+        return;
+    Look look;
+    {
+        const std::lock_guard lock(m_mutex);
+        look = m_look;
+    }
+    std::vector<MenuEntry> entries;
+    entries.reserve(bw.state.box.tabs.size());
+    for (int i = 0; i < static_cast<int>(bw.state.box.tabs.size()); ++i) {
+        const Tab& t = bw.state.box.tabs[static_cast<std::size_t>(i)];
+        const PhIcon icon = t.kind == BoxKind::Smart ? PhIcon::Sparkle
+            : t.kind == BoxKind::Note                ? PhIcon::NotePencil
+                                                     : PhIcon::Folder;
+        entries.push_back(MenuEntry {
+            .id = i + 1,
+            .text = winshun::wide(t.title),
+            .checked = (i == bw.state.box.activeTab),
+            .icon = icon,
+        });
+    }
+    POINT tl {anchorClientRect.left, anchorClientRect.top};
+    POINT br {anchorClientRect.right, anchorClientRect.bottom};
+    ::ClientToScreen(bw.hwnd, &tl);
+    ::ClientToScreen(bw.hwnd, &br);
+    const RECT anchorScreen {tl.x, tl.y, br.x, br.y};
+    const POINT pt {tl.x, br.y};
+    int cmd = 0;
+    {
+        const ScopedFlag guard {m_menuOpen};
+        cmd = showThemedMenu(bw.hwnd, pt, look, entries, &anchorScreen);
+    }
+    if (cmd >= 1 && cmd <= static_cast<int>(bw.state.box.tabs.size()))
+        switchActiveTab(bw, cmd - 1);
 }
 
 bool BoxHost::sameDragView(const BoxWindow& bw) const
@@ -2294,6 +2378,30 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                 break;
             }
 
+            // Dragging a whole box over another box's header offers a one-drop merge.
+            BoxWindow* mergeTarget = (bw.dragMode == DragMode::Move && !bw.state.desktopIcon)
+                ? findBoxHeaderAtScreen(cur, bw.id)
+                : nullptr;
+            if (bw.dragMode == DragMode::Move) {
+                for (auto& [otherId, otherBw] : m_windows) {
+                    if (otherId == bw.id)
+                        continue;
+                    const bool want = (otherBw.get() == mergeTarget);
+                    if (otherBw->state.tabDropTarget != want) {
+                        otherBw->state.tabDropTarget = want;
+                        paintBox(*otherBw);
+                    }
+                }
+            }
+            std::wstring nextMergeTitle;
+            if (mergeTarget) {
+                const Tab* mt = mergeTarget->state.box.currentTab();
+                nextMergeTitle = mt ? winshun::wide(mt->title) : winshun::wide(mergeTarget->id);
+                ::SetCursor(::LoadCursorW(nullptr, IDC_HAND));
+            }
+            const bool mergeTitleChanged = (bw.state.mergeTargetTitle != nextMergeTitle);
+            bw.state.mergeTargetTitle = std::move(nextMergeTitle);
+
             // Live magnetic snapping during drag/resize (hold Alt to temporarily free-drag).
             bool snapEnabled = true;
             {
@@ -2302,7 +2410,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             }
             const bool altHeld = (::GetKeyState(VK_MENU) & 0x8000) != 0;
             bool didSnap = false;
-            if (snapEnabled && !altHeld) {
+            if (snapEnabled && !altHeld && !mergeTarget) {
                 UINT curDpi = dpi;
                 const RectI curWork = workAreaLogicalForRect(r, &curDpi);
                 const double curScale = static_cast<double>(curDpi) / 96.0;
@@ -2344,7 +2452,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                 blurEnabled = m_look.boxBlurPct > 0;
             }
             const bool needLiveBackdropMove = blurEnabled && !bw.state.peekActive && !bw.state.globalPrivacy && !bw.state.box.privacy;
-            if (bw.dragMode == DragMode::Move && !snapChanged && !needLiveBackdropMove && bw.hasPainted) {
+            if (bw.dragMode == DragMode::Move && !snapChanged && !mergeTitleChanged && !needLiveBackdropMove && bw.hasPainted) {
                 // Zero-repaint pure compositor move (works even after idle DIB reclaim):
                 // DWM keeps the layered window texture and slides it at native refresh rate.
                 ::SetWindowPos(bw.hwnd, nullptr, r.left, r.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
@@ -2361,7 +2469,8 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         const HitZone z = BoxRenderer::hitTest(bw.hits, x, y);
         const int newHoverItem = z.kind == HitKind::Item && bw.state.wheelMotion == WheelMotion::Idle ? z.index : -1;
         const int newHoverTab = (z.kind == HitKind::Tab) ? z.index : -1;
-        const HitKind newHoverBtn = (z.kind == HitKind::BackButton || z.kind == HitKind::SearchButton
+        const HitKind newHoverBtn = (z.kind == HitKind::TabOverflow || z.kind == HitKind::BackButton
+                                        || z.kind == HitKind::SearchButton
                                         || z.kind == HitKind::PrivacyButton
                                         || z.kind == HitKind::ViewButton || z.kind == HitKind::CollapseButton
                                         || z.kind == HitKind::MenuButton || z.kind == HitKind::FilterClear
@@ -2410,23 +2519,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         switch (z.kind) {
         case HitKind::Tab:
             if (z.index >= 0 && z.index < static_cast<int>(bw.state.box.tabs.size())) {
-                if (z.index != bw.state.box.activeTab) {
-                    bw.state.box.activeTab = z.index;
-                    bw.subPathStack.clear();
-                    bw.state.filterQuery.clear();
-                    bw.state.searchActive = false;
-                    bw.state.searchCaretVisible = false;
-                    bw.state.otherTabMatchIndex = -1;
-                    bw.state.otherTabMatchCount = 0;
-                    bw.state.otherTabMatchTitle.clear();
-                    ::KillTimer(bw.hwnd, kTimerCaret);
-                    bw.resetScroll();
-                    bw.state.selection = {};
-                    refreshBoxContent(bw, true);
-                    rebuildWatchers();
-                    paintBox(bw);
-                    saveAndNotifyLayout();
-                }
+                switchActiveTab(bw, z.index);
                 if (!bw.state.box.locked) {
                     bw.dragMode = DragMode::TabPress;
                     bw.tabPressIndex = z.index;
@@ -2434,6 +2527,9 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                     ::SetCapture(bw.hwnd);
                 }
             }
+            return 0;
+        case HitKind::TabOverflow:
+            showTabOverflowMenu(bw, z.rect);
             return 0;
         case HitKind::BackButton:
             if (!bw.subPathStack.empty()) {
@@ -2578,9 +2674,17 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         }
     }
     case WM_CAPTURECHANGED:
-        if (bw.dragMode == DragMode::ItemPress) {
+        if (bw.dragMode != DragMode::None) {
+            const bool hadDropHighlights = (bw.dragMode == DragMode::TabDrag || bw.dragMode == DragMode::Move);
+            const bool wasSnapActive = bw.state.snapActive;
             bw.dragMode = DragMode::None;
             bw.itemPressPath.clear();
+            bw.tabPressIndex = -1;
+            bw.state.snapActive = false;
+            if (hadDropHighlights)
+                clearTabDropHighlights();
+            if (wasSnapActive)
+                paintBox(bw);
         }
         break;
     case WM_LBUTTONUP: {
@@ -2653,6 +2757,28 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                 return 0;
             }
             if (finished != DragMode::ItemPress && finished != DragMode::TabPress) {
+                if (finished == DragMode::Move && !bw.state.desktopIcon) {
+                    POINT cur {};
+                    ::GetCursorPos(&cur);
+                    BoxWindow* mergeTarget = findBoxHeaderAtScreen(cur, bw.id);
+                    clearTabDropHighlights();
+                    if (mergeTarget) {
+                        const std::string srcBoxId = bw.id;
+                        const std::string dstBoxId = mergeTarget->id;
+                        bool merged = false;
+                        {
+                            const std::lock_guard lock(m_mutex);
+                            syncLayoutFromWindowsLocked();
+                            merged = mergeBoxIntoBox(m_layout, srcBoxId, dstBoxId);
+                        }
+                        if (merged) {
+                            rebuildWindows();
+                            rebuildWatchers();
+                            saveAndNotifyLayout();
+                            return 0;
+                        }
+                    }
+                }
                 RECT rc {};
                 ::GetWindowRect(bw.hwnd, &rc);
                 UINT dpi = dpiForWindow(bw.hwnd);
@@ -2784,10 +2910,21 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
     case WM_MOUSEWHEEL: {
         ::KillTimer(bw.hwnd, kTimerTooltip);
         m_tooltip.hide();
-        if (bw.state.maxScrollY <= 0)
-            return 0;
         const int delta = GET_WHEEL_DELTA_WPARAM(wp);
         if (delta == 0)
+            return 0;
+        if (bw.state.box.tabs.size() >= 2) {
+            POINT pt {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+            ::ScreenToClient(bw.hwnd, &pt);
+            const HitZone hz = BoxRenderer::hitTest(bw.hits, pt.x, pt.y);
+            if (hz.kind == HitKind::Tab || hz.kind == HitKind::TabOverflow) {
+                const int step = delta > 0 ? -1 : 1;
+                const int nextIdx = std::clamp(bw.state.box.activeTab + step, 0, static_cast<int>(bw.state.box.tabs.size()) - 1);
+                switchActiveTab(bw, nextIdx);
+                return 0;
+            }
+        }
+        if (bw.state.maxScrollY <= 0)
             return 0;
         UINT sysLines = 3;
         ::SystemParametersInfoW(SPI_GETWHEELSCROLLLINES, 0, &sysLines, 0);
@@ -3280,6 +3417,7 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* ancho
         kToggleEdgeDock,
         kTogglePrivacy,
         kToggleLock,
+        kRenameBox,
         kAccentBase = 50, // 50..55 for kAccentPresets
         kAutoCategorize = 70,
         kPreviewOrganize,
@@ -3291,6 +3429,7 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* ancho
         kOpenWelcome,
         kManage,
         kRemoveBox,
+        kMergeBase = 200,
     };
 
     std::vector<MenuEntry> entries;
@@ -3340,6 +3479,16 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* ancho
 
     {
         std::vector<MenuEntry> lookSub;
+        if (tab) {
+            lookSub.push_back(MenuEntry {
+                .id = kRenameBox,
+                .text = bw.state.box.tabs.size() >= 2
+                    ? trW(look.lang, L"\u91cd\u547d\u540d\u5f53\u524d\u6807\u7b7e\u9875\u2026", L"\u91cd\u65b0\u547d\u540d\u76ee\u524d\u5206\u9801\u2026", L"Rename Current Tab\u2026")
+                    : trW(look.lang, L"\u91cd\u547d\u540d\u6b64\u76d2\u5b50\u2026", L"\u91cd\u65b0\u547d\u540d\u6b64\u76d2\u5b50\u2026", L"Rename Box\u2026"),
+                .icon = PhIcon::PencilSimple,
+            });
+            lookSub.push_back(MenuEntry::sep());
+        }
         if (tab && !isNote) {
             const bool listNow = tab->viewMode == ViewMode::List || (tab->viewMode == ViewMode::Inherit && bw.state.defaultListView);
             lookSub.push_back(MenuEntry {.id = kViewGrid, .text = zh ? L"\u56fe\u6807\u7f51\u683c\u89c6\u56fe" : L"Icon Grid View", .checked = !listNow, .icon = PhIcon::SquaresFour});
@@ -3361,6 +3510,31 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* ancho
             });
         }
         entries.push_back(MenuEntry {.text = zh ? L"\u5916\u89c2\u4e0e\u884c\u4e3a" : L"Appearance & Behavior", .icon = PhIcon::Palette, .children = std::move(lookSub)});
+    }
+    std::vector<std::string> mergeTargets;
+    {
+        std::vector<MenuEntry> mergeSub;
+        for (const auto& [otherId, otherBw] : m_windows) {
+            if (otherBw->state.desktopIcon || otherId == bw.id)
+                continue;
+            const Tab* ot = otherBw->state.box.currentTab();
+            std::wstring label = ot ? winshun::wide(ot->title) : winshun::wide(otherId);
+            if (otherBw->state.box.tabs.size() > 1)
+                label += L" (" + std::to_wstring(otherBw->state.box.tabs.size()) + L")";
+            mergeSub.push_back(MenuEntry {
+                .id = kMergeBase + static_cast<int>(mergeTargets.size()),
+                .text = std::move(label),
+                .icon = PhIcon::SquaresFour,
+            });
+            mergeTargets.push_back(otherId);
+        }
+        if (!mergeSub.empty()) {
+            entries.push_back(MenuEntry {
+                .text = trW(look.lang, L"\u5408\u5e76\u5230", L"\u5408\u4f75\u81f3", L"Merge Into"),
+                .icon = PhIcon::SquaresFour,
+                .children = std::move(mergeSub),
+            });
+        }
     }
     entries.push_back(MenuEntry::sep());
 
@@ -3396,6 +3570,23 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* ancho
 
     const ScopedFlag guard {m_menuOpen};
     const int cmd = showThemedMenu(bw.hwnd, screenPt, look, entries, anchorRect);
+
+    if (cmd >= kMergeBase && cmd < kMergeBase + static_cast<int>(mergeTargets.size())) {
+        const std::string srcId = bw.id;
+        const std::string dstId = mergeTargets[static_cast<std::size_t>(cmd - kMergeBase)];
+        bool ok = false;
+        {
+            const std::lock_guard lock(m_mutex);
+            syncLayoutFromWindowsLocked();
+            ok = mergeBoxIntoBox(m_layout, srcId, dstId);
+        }
+        if (ok) {
+            rebuildWindows();
+            rebuildWatchers();
+            saveAndNotifyLayout();
+        }
+        return;
+    }
 
     if (cmd >= kAccentBase && cmd < kAccentBase + static_cast<int>(std::size(kAccentPresets))) {
         bw.state.box.accentHex = kAccentPresets[cmd - kAccentBase].hex;
@@ -3561,6 +3752,10 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* ancho
         paintBox(bw);
         saveAndNotifyLayout();
         break;
+    case kRenameBox:
+        if (Tab* cur = bw.state.box.currentTab(); cur && m_cb.onRequestRenameTab)
+            m_cb.onRequestRenameTab(bw.id, cur->id, cur->title);
+        break;
     case kAutoCategorize:
         if (m_cb.onAutoCategorizeDesktop)
             m_cb.onAutoCategorizeDesktop();
@@ -3624,40 +3819,59 @@ void BoxHost::showTabContextMenu(BoxWindow& bw, int tabIndex, POINT screenPt)
         const std::lock_guard lock(m_mutex);
         look = m_look;
     }
-    const bool zh = look.lang != Lang::En;
     const Tab targetTab = bw.state.box.tabs[static_cast<std::size_t>(tabIndex)];
     const bool multiTab = bw.state.box.tabs.size() >= 2;
 
     enum Cmd { kRename = 1, kSplit = 2, kClose = 3, kMergeBase = 100 };
 
     std::vector<MenuEntry> entries;
-    entries.push_back(MenuEntry {.id = kRename, .text = zh ? L"\u91cd\u547d\u540d\u6807\u7b7e\u9875\u2026" : L"Rename Tab\u2026", .icon = PhIcon::PencilSimple});
+    entries.push_back(MenuEntry {
+        .id = kRename,
+        .text = trW(look.lang, L"\u91cd\u547d\u540d\u6807\u7b7e\u9875\u2026", L"\u91cd\u65b0\u547d\u540d\u5206\u9801\u2026", L"Rename Tab\u2026"),
+        .icon = PhIcon::PencilSimple,
+    });
     if (multiTab) {
-        entries.push_back(MenuEntry {.id = kSplit, .text = zh ? L"\u62c6\u5206\u4e3a\u72ec\u7acb\u76d2\u5b50" : L"Split into New Box", .icon = PhIcon::ArrowSquareOut});
+        entries.push_back(MenuEntry {
+            .id = kSplit,
+            .text = trW(look.lang, L"\u62c6\u5206\u4e3a\u72ec\u7acb\u76d2\u5b50", L"\u62c6\u5206\u70ba\u7368\u7acb\u76d2\u5b50", L"Split into New Box"),
+            .icon = PhIcon::ArrowSquareOut,
+        });
     }
 
     std::vector<std::string> mergeTargets;
+    std::vector<MenuEntry> mergeSub;
     for (const auto& [otherId, otherBw] : m_windows) {
-        if (otherBw->state.desktopIcon || otherId == bw.id || mergeTargets.size() >= 6)
+        if (otherBw->state.desktopIcon || otherId == bw.id)
             continue;
         const Tab* ot = otherBw->state.box.currentTab();
-        const std::wstring otherTitle = ot ? winshun::wide(ot->title) : winshun::wide(otherId);
-        if (mergeTargets.empty())
-            entries.push_back(MenuEntry::sep());
-        entries.push_back(MenuEntry {
+        std::wstring label = ot ? winshun::wide(ot->title) : winshun::wide(otherId);
+        if (otherBw->state.box.tabs.size() > 1)
+            label += L" (" + std::to_wstring(otherBw->state.box.tabs.size()) + L")";
+        mergeSub.push_back(MenuEntry {
             .id = kMergeBase + static_cast<int>(mergeTargets.size()),
-            .text = (zh ? L"\u5408\u5e76\u5230\u300c" : L"Merge into \"") + otherTitle + (zh ? L"\u300d" : L"\""),
+            .text = std::move(label),
             .icon = PhIcon::SquaresFour,
         });
         mergeTargets.push_back(otherId);
     }
+    if (!mergeSub.empty()) {
+        entries.push_back(MenuEntry::sep());
+        entries.push_back(MenuEntry {
+            .text = trW(look.lang, L"\u5408\u5e76\u5230", L"\u5408\u4f75\u81f3", L"Merge Into"),
+            .icon = PhIcon::SquaresFour,
+            .children = std::move(mergeSub),
+        });
+    }
 
     if (multiTab) {
         entries.push_back(MenuEntry::sep());
-        entries.push_back(MenuEntry {.id = kClose,
-            .text = zh ? L"\u5173\u95ed\u6b64\u6807\u7b7e\u9875\uff08\u4e0d\u5220\u6587\u4ef6\uff09" : L"Close Tab (Keep Files)",
+        entries.push_back(MenuEntry {
+            .id = kClose,
+            .text = trW(look.lang, L"\u5173\u95ed\u6b64\u6807\u7b7e\u9875\uff08\u4e0d\u5220\u6587\u4ef6\uff09",
+                L"\u95dc\u9589\u6b64\u5206\u9801\uff08\u4e0d\u522a\u6a94\u6848\uff09", L"Close Tab (Keep Files)"),
             .danger = true,
-            .icon = PhIcon::X});
+            .icon = PhIcon::X,
+        });
     }
 
     int cmd;
