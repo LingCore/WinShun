@@ -211,6 +211,13 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.99.29**
+
+- **搜索框闲置自动清空与面板名称词筛选**（#874）：可在设置里按关闭后经过的分钟数自动清空上次输入；搜索面板侧栏与顶部统一支持按名称包含的词筛选，正文关键词保持不变。
+- **桌面盒子 1.12.0 多标签合并与多项修复**（#875、#877、#878、#879）：支持拖动任意盒子到标题栏合并为多标签页并收紧吸附间距，收纳保留回收站和此电脑；修复空格预览偶发失效、贴图右键菜单被识字打断、鼠标手势启动程序不置顶及按意思找本机嵌入超时，全面优化界面、索引与插件流畅度。
+
+详见 [0.99.29 发布说明](docs/release-notes/v0.99.29.md)。
+
 **0.99.28**
 
 - **桌面盒子**上架插件库。把常用文件夹放在桌面，按 `Win+Alt+Space` 在其他窗口上方速览。拖入分类盒会移动文件，按住 `Ctrl` 可复制。
@@ -230,14 +237,7 @@ winget install LingCore.WinShun
 - 🇹🇼 **原生繁體中文（台灣）與 Markdown / 文件夹预览增强**（#872、#843、#848）：主程式、資源管理器右鍵選單與全部官方外掛全面支援繁體中文（台灣）並依系統自動切換；Markdown 预览新增左侧可折叠标题目录大纲与代码块语法高亮，文件夹支持空格/`Alt+P` 直接看目录树，快捷键菜单的“此电脑”直接展开磁盘分区。
 - 📌 **可视化历史贴图总览、Tessoa 集成与多项体验修复**（截图与录屏 1.8.0、云备份 1.5.0、语音与麦克风 2.1.0、窗内定位 1.1.0、本地模型 1.2.8，#857–#870）：新增可视化历史贴图管理窗口并修复长截图重影与晾衣绳就地重编辑；接入 Tessoa 默认文件管理器与原标签页打开；支持拼音/别名搜已开窗口并直接唤醒托盘隐藏程序；修复密码框模拟键入、`.otf` 字体识别、内存一键归还锁页解锁、备份按 ID 记录官方插件以及缺失组件清晰报错。
 
-详见 [0.99.26 发布说明](docs/release-notes/v0.99.26.md)。
-
-**0.99.25**
-
-- 🎙️ **语音与麦克风 2.0.0：全局语音输入与语音控制**：原麦克风反馈升级为语音与麦克风，可保持纯本地波形检测，也可启用零键盘钩子全局语音打字（`右 Alt` 长按/双击免提）与独立指令键语音操控 Win顺 和 Windows（`右 Ctrl` 或口令唤醒），支持离线多模型（Qwen3-ASR GPU/CPU、Parakeet TDT、Whisper Turbo、SenseVoice-Small）与云端识别、多音字热词纠偏、可选 AI 润色及语音历史。
-- 🌐 **截图原位翻译升级、自动保存与默认圆角**（截图与录屏 1.7.0、翻译 2.14.0，#853、#855）：原位截图翻译新增悬浮操作条、目标语言实时切换、毛玻璃圆角卡片、悬停原文对照与 `Shift+T`，并复用预扫描 OCR 显著降内存；新增截图自动保存开关与默认圆角设置；同时修复 Arke 0.14+ 打字搜索漏触发（#856）并支持 Pulse 提权文件对话框。
-
-详见 [0.99.25 发布说明](docs/release-notes/v0.99.25.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.99.26 发布说明](docs/release-notes/v0.99.26.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -502,6 +502,13 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.99.29**
+
+- **Idle auto-clear & panel name-contains filter** (#874): optionally clear the previous search after the launcher stays closed for a chosen number of minutes; the search panel sidebar and top filter bar share name inputs and add a Contains filter that leaves content queries intact.
+- **Desktop Boxes 1.12.0 tab merging & key fixes** (#875, #877, #878, #879): drag any box onto another title bar to merge into tabs with tighter snapping and preserved Recycle Bin/This PC; fixes intermittent Space preview drops, pin menu interruptions from background OCR, mouse gesture foreground handoff and local embedding batch timeouts, plus UI, index and plugin responsiveness improvements.
+
+See the [0.99.29 release notes](docs/release-notes/v0.99.29.md).
+
 **0.99.28**
 
 - **Desktop Boxes** is now in the plugin library. Keep folders on the desktop and press `Win+Alt+Space` to bring them forward. Dropping files into a category moves them. Hold `Ctrl` to copy.
@@ -521,14 +528,7 @@ See the [0.99.27 release notes](docs/release-notes/v0.99.27.md).
 - 🇹🇼 **Native Traditional Chinese (zh_TW) & Markdown / folder preview upgrades** (#872, #843, #848): embeds Traditional Chinese (Taiwan) UI across WinShun, all official plugins, and the File Explorer context menu with auto-detection under Follow system; Markdown previews gain a collapsible heading outline sidebar and syntax-highlighted fenced code blocks, folders preview as an interactive directory tree, and This PC in the shortcut folder menu expands into drives.
 - 📌 **Visual Pin history overview, Tessoa integration & key fixes** (Screenshot and recording 1.8.0, Cloud backup 1.5.0, Voice & Mic 2.1.0, Find in window 1.1.0, Local models 1.2.8, #857–#870): adds a visual Pin history window and fixes long-screenshot ghosting and in-place clothesline editing; integrates Tessoa with tab listing, API 3 picker, and opt-in open-in-origin-tab; matches open windows by app name/initials and wakes tray apps directly; fixes password-field typing, `.otf` UI fonts, manual memory give-back unpinning, ID-based official plugin backups, and missing-helper diagnostics.
 
-See the [0.99.26 release notes](docs/release-notes/v0.99.26.md).
-
-**0.99.25**
-
-- 🎙️ **Voice & Mic 2.0.0: global voice dictation & voice control**: upgrades Microphone feedback to Voice & Mic — stay in zero-recording local waveform mode, or turn on zero-hook global voice typing (`Right Alt` hold-to-talk / double-tap hands-free lock) and dedicated voice commands (`Right Ctrl` or wake word) with offline multi-model / Vulkan GPU ASR (Qwen3-ASR, Parakeet TDT, Whisper Turbo, SenseVoice-Small), cloud ASR, polyphonic hotword correction, optional AI polish, and searchable voice history.
-- 🌐 **Modernized in-place screenshot translation, auto-save & default corner radius** (Screenshot and recording 1.7.0, Translate 2.14.0, #853, #855): adds a floating bar, live target language switcher, frosted-glass vector cards, hover Original+Translation comparison, and `Shift+T` while reusing prescan OCR and cutting pin RAM; adds automatic screenshot saving and default corner radius settings; fixes Arke 0.14+ type-to-search misses (#856) and supports elevated Pulse file pickers.
-
-See the [0.99.25 release notes](docs/release-notes/v0.99.25.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.99.26 release notes](docs/release-notes/v0.99.26.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
