@@ -212,10 +212,7 @@ winshun_test(tst_previewhost
     LIBRARIES Qt6::Gui advapi32 comctl32 gdi32 dwmapi ole32 shell32 shlwapi user32
     PROPERTIES TIMEOUT 90)
 
-qt_add_executable(tst_spacepreview tst_spacepreview.cpp) # 空格预览's keys (GitHub #637)
-target_include_directories(tst_spacepreview PRIVATE ${PROJECT_SOURCE_DIR}/src/core)
-target_link_libraries(tst_spacepreview PRIVATE Qt6::Core Qt6::Test)
-add_test(NAME tst_spacepreview COMMAND tst_spacepreview)
+winshun_test(tst_spacepreview INCLUDES core LIBRARIES Qt6::Core) # 空格预览's keys (GitHub #637)
 
 winshun_test(tst_launchernavigation INCLUDES app LIBRARIES wscore)
 
