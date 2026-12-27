@@ -4942,7 +4942,7 @@
     </message>
     <message>
         <source>鼠标穿透（按住 Ctrl 可操作）</source>
-        <translation>Клик через (удерживайте Ctrl, чтобы использовать)</translation>
+        <translation>Сквозные клики (зажмите Ctrl)</translation>
     </message>
     <message>
         <source>边框和阴影</source>
