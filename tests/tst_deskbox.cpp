@@ -1663,7 +1663,13 @@ private slots:
             proc.write(R"({"jsonrpc":"2.0","method":"ui/event","params":{"windowId":"main","type":"click","id":"undo_organize"}})" "\n");
             QJsonObject update;
             rpcCall(proc, id, u"trayMenu"_s, {}, &update);
-            return update.value(u"body"_s).toArray().at(0).toObject().value(u"tone"_s).toString();
+            // A running desktop organizer adds a separate warning with a conflict action above the result.
+            for (const auto& node : update.value(u"body"_s).toArray()) {
+                const auto banner = node.toObject();
+                if (banner.value(u"type"_s).toString() == u"banner" && !banner.contains(u"action"_s))
+                    return banner.value(u"tone"_s).toString();
+            }
+            return QString {};
         };
         QCOMPARE(undoTone(2), u"warn"_s);
         QVERIFY(!loadUndoHistory(dir).empty());
