@@ -914,7 +914,7 @@ winshun_test(tst_otp
 # reparse-point safety), Direct2D software renderer & hit testing, hostUi specs,
 # manifest validation, end-to-end JSON-RPC lifecycle, and --preview PNG export.
 winshun_test(tst_deskbox
-    SOURCES deskbox-plugin/Model.cpp deskbox-plugin/Matcher.cpp
+    SOURCES deskbox-plugin/Model.cpp deskbox-plugin/Matcher.cpp deskbox-plugin/SmartBox.cpp
             deskbox-plugin/Organizer.cpp deskbox-plugin/BoxRenderer.cpp
             deskbox-plugin/ConflictCheck.cpp deskbox-plugin/PhosphorIcons.cpp
             deskbox-plugin/WallpaperBlur.cpp

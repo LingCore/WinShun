@@ -23,6 +23,7 @@ add_executable(WinShunDeskBox
     PopupMenu.cpp PopupMenu.h
     RenameEditor.cpp RenameEditor.h
     ShellBridge.cpp ShellBridge.h
+    SmartBox.cpp SmartBox.h
     WallpaperBlur.cpp WallpaperBlur.h
     WinShunDeskBox.manifest
     ${PROJECT_SOURCE_DIR}/src/core/Pinyin.cpp ${PROJECT_SOURCE_DIR}/src/core/Pinyin.h
