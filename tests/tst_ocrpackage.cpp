@@ -1169,6 +1169,36 @@ private slots:
         QVERIFY(ws::ocr::ownModel().file.isEmpty());
         QTRY_VERIFY_WITH_TIMEOUT(other.language().isEmpty(), 5000);
 
+        // Reopen with no network. Switching back after "不用" must work offline.
+        {
+            const QMutexLocker lock(&mutex);
+            served.clear();
+            asked.clear();
+        }
+        ws::OcrModel reopened(nullptr, web, ws::ocr::preciseSpec(), build);
+        reopened.setLanguages({korean});
+        reopened.useLanguage(u"korean"_s);
+        QTRY_VERIFY_WITH_TIMEOUT(!reopened.working(), 60000);
+        QCOMPARE(reopened.language(), u"korean"_s);
+        QVERIFY(asked.isEmpty());
+        reopened.useLanguage({});
+        QTRY_VERIFY_WITH_TIMEOUT(row.language().isEmpty(), 5000); // the other window's watcher has caught up
+
+        // A same-size but damaged cache entry must never become the active model.
+        QFile cached(QDir(ws::ocr::componentsRoot()).filePath(u"ocr-languages/korean_rec.onnx"_s));
+        QVERIFY(cached.open(QIODevice::ReadWrite));
+        QCOMPARE(cached.write(QByteArray(1, char(model.front() ^ 1))), 1);
+        cached.close();
+        served = model;
+        row.useLanguage(u"korean"_s);
+        QTRY_VERIFY_WITH_TIMEOUT(!row.working(), 60000);
+        QCOMPARE(asked, QStringList {korean.model.url});
+        QCOMPARE(row.language(), u"korean"_s);
+        QVERIFY(cached.open(QIODevice::ReadOnly));
+        QCOMPARE(cached.readAll(), model);
+        cached.close();
+        row.useLanguage({});
+
         // The same file fetched by hand and picked as a model of the user's own.
         const QString byHand = temporary.filePath(u"korean_rec.onnx"_s);
         QVERIFY(QFile::copy(real.fileName(), byHand));

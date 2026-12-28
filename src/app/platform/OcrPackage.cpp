@@ -529,7 +529,7 @@ void OcrModel::useLanguage(const QString& id)
     m_busy = true;
     m_languageTask = true;
     m_progress = 0;
-    m_languageStatus = tr("正在下载这种语言的识别模型…");
+    m_languageStatus = tr("正在检查这个模型…");
     m_cancel = std::make_shared<std::atomic_bool>(false);
     emit changed();
     m_worker = std::jthread([self = QPointer(this), spec = found->model, folder = m_programFolder, cancel = m_cancel, fetcher = m_fetcher] {
@@ -552,22 +552,54 @@ void OcrModel::useLanguage(const QString& id)
         const auto genuine = [&](const QByteArray& content) {
             return content.size() == spec.size && QCryptographicHash::hash(content, QCryptographicHash::Sha256).toHex() == spec.sha256;
         };
-        const download::Fetched fetched = download::fetch(spec.url, spec.size, web, progress, genuine);
-        recordDownload(u"ocr-language"_s, spec.url, fetched, *cancel);
+        // Keep verified downloads apart from the active model. Switching back to
+        // the default reader removes only that active copy. Never cache user files.
+        const QString name = ocr::fileName(spec);
+        const QDir cache(ocr::componentsRoot() + u"/ocr-languages"_s);
+        const QString path = cache.filePath(name);
+        const auto linked = [](const QFileInfo& entry) { return entry.isJunction() || entry.isSymbolicLink(); };
+        const bool local = !linked(QFileInfo(cache.path())) && !linked(QFileInfo(path));
+        QByteArray bytes;
+        if (QFile saved(path); local && saved.open(QIODevice::ReadOnly) && saved.size() == spec.size)
+            bytes = saved.read(spec.size);
+        const bool hit = genuine(bytes);
         QString error;
-        QString link; // to fetch it by hand, where this computer could not
-        if (fetched.status != 200 || !genuine(fetched.body)) {
-            error = tr("下载没有完成，请检查网络后重试。这台电脑连不上网时，点下面的“复制下载地址”。");
-            link = spec.url;
-        } else {
-            // Under its own name: what the receipt keeps and refresh() knows it by.
+        QString link;
+        if (!hit && !cancel->load()) {
+            bytes.clear();
+            if (self)
+                QMetaObject::invokeMethod(self, [self] {
+                    if (self && !self->m_cancel->load()) {
+                        self->m_languageStatus = tr("正在下载这种语言的识别模型…");
+                        emit self->changed();
+                    }
+                }, Qt::QueuedConnection);
+            auto fetched = download::fetch(spec.url, spec.size, web, progress, genuine);
+            recordDownload(u"ocr-language"_s, spec.url, fetched, *cancel);
+            if (fetched.status == 200 && genuine(fetched.body))
+                bytes = std::move(fetched.body);
+            else {
+                error = tr("下载没有完成，请检查网络后重试。这台电脑连不上网时，点下面的“复制下载地址”。");
+                link = spec.url;
+            }
+        }
+        if (error.isEmpty() && !cancel->load()) {
+            // Install the exact bytes checked above even if another window replaces
+            // the cache entry. The receipt identifies the language by file name.
             QTemporaryDir fetchedTo;
-            const QString file = fetchedTo.filePath(ocr::fileName(spec));
+            const QString file = fetchedTo.filePath(name);
             QSaveFile saved(file);
-            if (!fetchedTo.isValid() || !saved.open(QIODevice::WriteOnly) || saved.write(fetched.body) != fetched.body.size() || !saved.commit())
+            if (!fetchedTo.isValid() || !saved.open(QIODevice::WriteOnly) || saved.write(bytes) != bytes.size() || !saved.commit())
                 error = tr("无法保存这个模型，请检查磁盘空间。");
             else
                 error = ocr::installOwn(file, folder, *cancel);
+            if (local && !hit && error.isEmpty() && !cancel->load()) {
+                QSaveFile keep(path);
+                if (!cache.mkpath(u"."_s) || !keep.open(QIODevice::WriteOnly) || keep.write(bytes) != bytes.size() || !keep.commit()) {
+                    qWarning("OCR: could not cache the installed language model");
+                    diagnostics::record(u"ocr-language-cache-write-failed"_s, {{u"error"_s, int(keep.error())}});
+                }
+            }
         }
         if (cancel->load()) {
             error = tr("已取消。");
