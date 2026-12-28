@@ -1,4 +1,4 @@
-// --preview-capture-tools <dir> --pin-history [--english|--russian] [--dark] [--style ...]:
+// --preview-capture-tools <dir> --pin-history [--english|--russian|--traditional] [--dark] [--style ...]:
 // the 历史贴图 window (#868) off the screen across its states and narrowest size.
 #include "CapturePreview.h"
 
@@ -62,7 +62,8 @@ int runPinHistory(const QStringList& args)
     QDir().mkpath(out.path());
     QTranslator translator;
     if ((args.contains(u"--english"_s) && translator.load(u":/i18n/capture_en.qm"_s))
-        || (args.contains(u"--russian"_s) && translator.load(u":/i18n/capture_ru.qm"_s)))
+        || (args.contains(u"--russian"_s) && translator.load(u":/i18n/capture_ru.qm"_s))
+        || (args.contains(u"--traditional"_s) && translator.load(u":/i18n/capture_zh_TW.qm"_s)))
         QCoreApplication::installTranslator(&translator);
 
     CapturePinHistory model;
@@ -96,9 +97,18 @@ int runPinHistory(const QStringList& args)
             }
         }
         bool clearFits = true;
+        qreal headerLeftRight = 0;
+        for (const char* badge : {"pinHistorySummary", "pinHistoryOrderBadge", "pinHistoryScopeBadge"}) {
+            if (const QQuickItem* item = part(QString::fromLatin1(badge)); item && item->isVisible()) {
+                const QRectF r = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
+                headerLeftRight = std::max(headerLeftRight, r.right());
+            }
+        }
         if (const QQuickItem* clearBtn = part(u"pinHistoryClear"_s); clearBtn && clearBtn->isVisible()) {
             const QRectF cr = clearBtn->mapRectToScene(QRectF(0, 0, clearBtn->width(), clearBtn->height()));
-            clearFits = cr.right() <= window->width() && cr.left() >= 0;
+            clearFits = cr.right() <= window->width() && cr.left() >= headerLeftRight + 4;
+        } else {
+            clearFits = headerLeftRight <= window->width();
         }
         bool gridFits = true;
         int cols = 0;
@@ -108,8 +118,8 @@ int runPinHistory(const QStringList& args)
             gridFits = cols >= 2 && cols * cellW <= grid->width() + 0.5;
         }
         check(rightEdge <= window->width() && clearFits && gridFits,
-            u"%1: %2 x %3 logical, cols=%4, footer buttons right=%5, clearFits=%6"_s.arg(name).arg(window->width()).arg(window->height())
-                .arg(cols).arg(rightEdge).arg(clearFits));
+            u"%1: %2 x %3 logical, cols=%4, headerLeftRight=%5, footer buttons right=%6, clearFits=%7"_s.arg(name).arg(window->width())
+                .arg(window->height()).arg(cols).arg(headerLeftRight).arg(rightEdge).arg(clearFits));
     };
 
     const auto shot = [&](const QString& name) {
@@ -121,54 +131,65 @@ int runPinHistory(const QStringList& args)
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     const QString recentClosed = QCoreApplication::translate("ws::captureplugin::CapturePinHistory", "最近关闭优先");
 
-    // 1. Populated state (mix of on-screen, annotated, text card, disk-only).
+    // 1. Populated state (mix of on-screen pin, closed pin, text card, unpinned capture, disk-only).
     std::vector<CapturePinHistory::PreviewEntry> entries;
     entries.push_back({u"mem:1"_s,
         CapturePinHistory::makeThumbnail(samplePicture({640, 380}, QColor(248, 250, 252), QColor(37, 99, 235), QColor(24, 34, 48),
             u"Q3 Sprint Board"_s, {u"API migration: done"_s, u"UI polish & i18n review"_s, u"Release checklist ready"_s})),
-        {1920, 1080}, now - 25 * 1000, {}, true, true, false, 0});
+        {1920, 1080}, now - 25 * 1000, {}, true, true, false, true, 0});
     entries.push_back({u"mem:2"_s,
         CapturePinHistory::makeThumbnail(samplePicture({560, 340}, QColor(255, 251, 235), QColor(217, 119, 6), QColor(68, 45, 20),
             u"Invoice #2026-12"_s, {u"Subtotal: 1,280.00"_s, u"Tax: 102.40"_s, u"Total: 1,382.40"_s})),
-        {1280, 720}, now - 4 * 60 * 1000, {}, false, true, false, 1});
+        {1280, 720}, now - 4 * 60 * 1000, {}, false, true, false, true, 1});
     entries.push_back({u"mem:3"_s,
         CapturePinHistory::makeThumbnail(samplePicture({480, 260}, QColor(243, 244, 246), QColor(16, 185, 129), QColor(31, 41, 55),
             u"curl -s https://api.example.com"_s, {u"Authorization: Bearer ****"_s, u"200 OK · 42 ms"_s})),
-        {480, 260}, now - 18 * 60 * 1000, u"curl -s https://api.example.com/v2/status"_s, false, false, false, 2});
+        {480, 260}, now - 18 * 60 * 1000, u"curl -s https://api.example.com/v2/status"_s, false, false, false, true, 2});
     entries.push_back({u"mem:4"_s,
         CapturePinHistory::makeThumbnail(samplePicture({600, 360}, QColor(239, 246, 255), QColor(99, 102, 241), QColor(30, 41, 59),
             u"Architecture Notes"_s, {u"1. Zero idle memory"_s, u"2. Async thumbnail decode"_s, u"3. Direct folder shortcuts"_s})),
-        {1440, 900}, now - 75 * 60 * 1000, {}, false, false, false, 3});
+        {1440, 900}, now - 75 * 60 * 1000, {}, false, false, false, false, 3});
     entries.push_back({u"disk:1700000000000"_s,
         CapturePinHistory::makeThumbnail(samplePicture({640, 380}, QColor(245, 243, 255), QColor(139, 92, 246), QColor(46, 16, 101),
             u"Previous Session"_s, {u"Saved in capture-history"_s, u"Restorable after restart"_s})),
-        {2560, 1440}, now - 5 * 3600 * 1000, {}, false, false, true, 4});
+        {2560, 1440}, now - 5 * 3600 * 1000, {}, false, false, true, false, 4});
     entries.push_back({u"mem:6"_s,
         CapturePinHistory::makeThumbnail(samplePicture({500, 320}, QColor(254, 242, 242), QColor(239, 68, 68), QColor(69, 10, 10),
             u"Error Stack"_s, {u"Line 42: null handle"_s, u"Fixed in commit #868"_s})),
-        {1024, 640}, now - 9 * 3600 * 1000, {}, false, false, false, 5});
+        {1024, 640}, now - 9 * 3600 * 1000, {}, false, false, false, true, 5});
+
+    std::vector<CapturePinHistory::PreviewEntry> pinsOnlyEntries;
+    pinsOnlyEntries.push_back(entries[0]);
+    pinsOnlyEntries.push_back(entries[1]);
+    pinsOnlyEntries.push_back(entries[2]);
 
     model.setPreviewState(true, false, recentClosed,
         QCoreApplication::translate("ws::captureplugin::CapturePinHistory", "%1 项 · %2").arg(6).arg(u"3.8 MB"_s),
         u"F3"_s, std::move(entries));
     shot(u"list"_s);
 
-    // 2. Narrowest window size (checks zero truncation / overlap in all 3 languages).
+    // 2. Narrowest window size (checks zero truncation / overlap in all 4 languages).
     window->resize(window->minimumWidth(), window->minimumHeight());
     settle(window);
     shot(u"narrowest"_s);
 
-    // 3. Notice toast + wide size.
+    // 3. Pins-only mode.
     window->resize(760, 560);
+    model.setPreviewState(true, true, recentClosed,
+        QCoreApplication::translate("ws::captureplugin::CapturePinHistory", "%1 项 · %2").arg(3).arg(u"1.6 MB"_s),
+        u"F3"_s, std::move(pinsOnlyEntries));
+    shot(u"pins-only"_s);
+
+    // 4. Notice toast + wide size.
     model.say(QCoreApplication::translate("ws::captureplugin::CapturePinHistory", "已贴回屏幕"));
     shot(u"notice"_s);
     model.say({});
 
-    // 4. Empty (enabled).
+    // 5. Empty (enabled).
     model.setPreviewState(true, false, recentClosed, {}, u"F3"_s, {});
     shot(u"empty"_s);
 
-    // 5. Disabled in settings.
+    // 6. Disabled in settings.
     model.setPreviewState(false, false, recentClosed, {}, u"F3"_s, {});
     shot(u"disabled"_s);
 

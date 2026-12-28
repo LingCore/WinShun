@@ -556,9 +556,12 @@ void CaptureApp::requested(const QJsonValue& id, const QString& method, const QJ
             ? tr("优先贴剪贴板图片或复制的图片文件（不贴文字），否则贴回历史截图")
             : tr("优先贴剪贴板图片、复制的图片文件或文字，否则贴回最近截图");
         add(u"last"_s, tr("贴图"), pinDesc, u"E718"_s, u"贴 钉 贴图 pin paste sticker"_s);
-        add(u"pinHistory"_s, tr("历史贴图"),
-            m_settings.options().pinHistoryHotkey.isEmpty() ? tr("直观查看、恢复或删除历史贴图")
-                                                            : tr("快捷键 %1").arg(m_settings.options().pinHistoryHotkey),
+        const QString historyDesc = !m_settings.options().pinHistoryHotkey.isEmpty()
+            ? tr("快捷键 %1").arg(m_settings.options().pinHistoryHotkey)
+            : m_settings.options().pinSource == u"pins"_s
+                ? tr("直观查看、恢复或删除历史贴图")
+                : tr("查看、恢复或删除历史贴图与最近截图");
+        add(u"pinHistory"_s, tr("历史贴图"), historyDesc,
             u"E81C"_s, u"历史贴图 贴图历史 恢复贴图 找回贴图 贴图总览 pin history recall"_s);
         add(u"screenshotHistory"_s, tr("截图历史"), tr("在搜索框列出截过的图，支持按图中文字查找与删除"), u"E8B9"_s,
             u"截图历史 历史截图 jt screenshot history"_s);
@@ -3612,6 +3615,7 @@ void CaptureApp::encodeHistoryAsync(quint64 id, quint64 generation, QImage image
             if (!self)
                 return;
             self->m_pinHistory.setEncodedPng(id, generation, std::move(png));
+            self->refreshPinHistoryWindow();
             self->m_idleTrim->poke();
         }, Qt::QueuedConnection);
     });

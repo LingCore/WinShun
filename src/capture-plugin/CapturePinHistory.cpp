@@ -83,6 +83,8 @@ QVariant CapturePinHistory::data(const QModelIndex& index, int role) const
         return item.annotated;
     case DiskOnlyRole:
         return item.diskOnly;
+    case PinnedRole:
+        return item.pinned;
     case RestoreRankRole:
         return item.restoreRank;
     default:
@@ -102,8 +104,18 @@ QHash<int, QByteArray> CapturePinHistory::roleNames() const
         {OpenRole, "onScreen"},
         {AnnotatedRole, "annotated"},
         {DiskOnlyRole, "diskOnly"},
+        {PinnedRole, "pinned"},
         {RestoreRankRole, "restoreRank"},
     };
+}
+
+void CapturePinHistory::setActive(bool on)
+{
+    if (m_active == on)
+        return;
+    m_active = on;
+    if (!m_active)
+        releaseThumbnails();
 }
 
 QString CapturePinHistory::formatTimestamp(qint64 ms, qint64 nowMs)
@@ -136,6 +148,8 @@ QString CapturePinHistory::formatBytes(std::size_t bytes)
 void CapturePinHistory::refresh(const capture::PinHistory& history, const std::function<bool(quint64)>& isOpen,
     const QString& diskFolder, const QStringList& diskIds, const QString& pinHotkey)
 {
+    if (!m_active)
+        return;
     stopDecode();
 
     m_historyEnabled = history.enabled();
@@ -169,6 +183,7 @@ void CapturePinHistory::refresh(const capture::PinHistory& history, const std::f
             row.onScreen = open;
             row.annotated = !entry->project.isEmpty();
             row.diskOnly = false;
+            row.pinned = entry->pinned;
             if (eligible)
                 row.restoreRank = ++restorable;
 
@@ -207,6 +222,7 @@ void CapturePinHistory::refresh(const capture::PinHistory& history, const std::f
                 row.timestampMs = summary->createdMs;
                 row.annotated = summary->annotated;
                 row.diskOnly = true;
+                row.pinned = false;
                 row.restoreRank = ++restorable;
 
                 keptCacheKeys.insert(row.cacheKey);
@@ -234,7 +250,7 @@ void CapturePinHistory::refresh(const capture::PinHistory& history, const std::f
             ++it;
     }
 
-    const std::size_t memBytes = history.totalBytes();
+    const std::size_t memBytes = history.visibleBytes();
     if (next.empty())
         m_usageText.clear();
     else if (memBytes > 0)
@@ -292,6 +308,7 @@ void CapturePinHistory::setPreviewState(bool historyEnabled, bool pinsOnly, cons
         row.onScreen = src.onScreen;
         row.annotated = src.annotated;
         row.diskOnly = src.diskOnly;
+        row.pinned = src.pinned;
         row.restoreRank = src.restoreRank;
         if (row.restoreRank > 0)
             ++restorable;
@@ -415,3 +432,5 @@ void CapturePinHistory::applyDecoded(
 }
 
 } // namespace ws::captureplugin
+
+#include "moc_CapturePinHistory.cpp"

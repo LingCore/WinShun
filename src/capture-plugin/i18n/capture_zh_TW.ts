@@ -2305,8 +2305,8 @@
         <translation>剪貼簿未變時，連按貼圖快捷鍵按順序恢復歷史截圖/貼圖及標註；關閉則只貼目前內容</translation>
     </message>
     <message>
-        <source>全部：贴剪贴板图片/文字并找回历史；不贴文字：忽略剪贴板文字；仅历史贴图：只找回已关闭的贴图。托盘和 cap 的“贴图”同步生效，截图时按它仍贴选区</source>
-        <translation>全部：貼剪貼簿圖片/文字並找回歷史；不貼文字：忽略剪貼簿文字；僅歷史貼圖：只找回已關閉的貼圖。系統匣和 cap 的「貼圖」同步生效，截圖時按它仍貼選區</translation>
+        <source>全部：贴剪贴板图片/文字并找回历史贴图与最近截图；不贴文字：忽略剪贴板文字；仅历史贴图：只保留并找回真正贴到屏幕上的图。托盘、cap 的“贴图”和历史贴图窗口同步生效，截图时按它仍贴选区</source>
+        <translation>全部：貼剪貼簿圖片/文字並找回歷史貼圖與最近截圖；不貼文字：忽略剪貼簿文字；僅歷史貼圖：只保留並找回真正貼到螢幕上的圖。系統匣、cap 的「貼圖」和歷史貼圖視窗同步生效，截圖時按它仍貼選區</translation>
     </message>
     <message>
         <source>切换分组仅显示当前组贴图；删组后贴图归入“默认”</source>
@@ -3443,6 +3443,18 @@
         <translation>僅歷史貼圖</translation>
     </message>
     <message>
+        <source>含未贴截图</source>
+        <translation>含未貼截圖</translation>
+    </message>
+    <message>
+        <source>当前只收集贴到屏幕上过的图；点击可前往截图设置调整</source>
+        <translation>目前只收集貼到螢幕上過的圖；點選可前往截圖設定調整</translation>
+    </message>
+    <message>
+        <source>当前同时包含未贴过的截图；点击前往“截图设置 › 贴图 › 贴图快捷键内容”可改为仅历史贴图</source>
+        <translation>目前同時包含未貼過的截圖；點選前往「截圖設定 › 貼圖 › 貼圖快捷鍵內容」可改為僅歷史貼圖</translation>
+    </message>
+    <message>
         <source>确认清空？</source>
         <translation>確認清空？</translation>
     </message>
@@ -3457,6 +3469,10 @@
     <message>
         <source>贴图 %1，%2</source>
         <translation>貼圖 %1，%2</translation>
+    </message>
+    <message>
+        <source>未贴截图 %1，%2</source>
+        <translation>未貼截圖 %1，%2</translation>
     </message>
     <message>
         <source>显示中</source>
@@ -3475,8 +3491,12 @@
         <translation>截圖</translation>
     </message>
     <message>
-        <source>磁盘</source>
-        <translation>磁碟</translation>
+        <source>磁盘截图</source>
+        <translation>磁碟截圖</translation>
+    </message>
+    <message>
+        <source>未贴截图</source>
+        <translation>未貼截圖</translation>
     </message>
     <message>
         <source>复制</source>
@@ -5840,6 +5860,10 @@
     <message>
         <source>直观查看、恢复或删除历史贴图</source>
         <translation>直觀檢視、恢復或刪除歷史貼圖</translation>
+    </message>
+    <message>
+        <source>查看、恢复或删除历史贴图与最近截图</source>
+        <translation>檢視、恢復或刪除歷史貼圖與最近截圖</translation>
     </message>
     <message>
         <source>截图历史</source>

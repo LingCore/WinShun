@@ -25,8 +25,11 @@ Window {
 
     width: 760
     height: 560
+    readonly property real headerLeftWidth: summaryText.implicitWidth
+        + (orderBadge.visible ? orderBadge.implicitWidth + 8 : 0)
+        + (scopeBadge.visible ? scopeBadge.implicitWidth + 8 : 0)
     minimumWidth: Math.ceil(Math.max(540,
-        headerActions.implicitWidth + 240 + 2 * padding,
+        headerLeftWidth + (clearButton.visible ? clearButton.implicitWidth + 12 : 0) + 2 * padding + 12,
         footerLinks.implicitWidth + 2 * padding + 24))
     minimumHeight: 420
     color: Theme.backdrop && SystemTheme.materials && window.active ? "transparent" : Theme.page
@@ -137,6 +140,7 @@ Window {
             spacing: 8
 
             Text {
+                id: summaryText
                 objectName: "pinHistorySummary"
                 Layout.fillWidth: false
                 text: !window.history.historyEnabled
@@ -150,6 +154,7 @@ Window {
             }
 
             Rectangle {
+                id: orderBadge
                 objectName: "pinHistoryOrderBadge"
                 visible: window.history.historyEnabled && window.history.orderLabel.length > 0
                 implicitWidth: orderText.implicitWidth + 14
@@ -167,19 +172,41 @@ Window {
             }
 
             Rectangle {
-                objectName: "pinHistoryPinsOnlyBadge"
-                visible: window.history.historyEnabled && window.history.pinsOnly
-                implicitWidth: pinsOnlyText.implicitWidth + 14
+                id: scopeBadge
+                objectName: "pinHistoryScopeBadge"
+                visible: window.history.historyEnabled
+                implicitWidth: scopeText.implicitWidth + 14
                 implicitHeight: 22
                 radius: Theme.smallRadius
-                color: Theme.badge
+                color: scopeArea.pressed ? Theme.pressed
+                     : scopeArea.containsMouse ? Theme.hover
+                     : Theme.badge
+                border.width: Theme.edge(window.dpr)
+                border.color: scopeArea.containsMouse ? Theme.controlBorder : "transparent"
+                Accessible.role: Accessible.Button
+                Accessible.name: scopeText.text
+                Accessible.description: window.history.pinsOnly
+                    ? qsTr("当前只收集贴到屏幕上过的图；点击可前往截图设置调整")
+                    : qsTr("当前同时包含未贴过的截图；点击前往“截图设置 › 贴图 › 贴图快捷键内容”可改为仅历史贴图")
+                Accessible.onPressAction: window.history.openSettings()
 
                 Text {
-                    id: pinsOnlyText
+                    id: scopeText
                     anchors.centerIn: parent
-                    text: qsTr("仅历史贴图")
-                    color: Theme.subtext
+                    text: window.history.pinsOnly ? qsTr("仅历史贴图") : qsTr("含未贴截图")
+                    color: scopeArea.containsMouse ? Theme.text : Theme.subtext
                     font.pixelSize: Theme.uiCaption
+                }
+
+                MouseArea {
+                    id: scopeArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        panelTip.dismiss()
+                        window.history.openSettings()
+                    }
                 }
             }
 
@@ -266,6 +293,7 @@ Window {
                 required property bool onScreen
                 required property bool annotated
                 required property bool diskOnly
+                required property bool pinned
                 required property int restoreRank
 
                 readonly property bool selected: grid.currentIndex === index
@@ -277,7 +305,9 @@ Window {
                 Accessible.role: Accessible.ListItem
                 Accessible.name: isTextPin
                     ? qsTr("文字贴图：%1，%2").arg(copiedText).arg(timeText)
-                    : qsTr("贴图 %1，%2").arg(pixels).arg(timeText)
+                    : pinned
+                        ? qsTr("贴图 %1，%2").arg(pixels).arg(timeText)
+                        : qsTr("未贴截图 %1，%2").arg(pixels).arg(timeText)
 
                 Rectangle {
                     id: card
@@ -413,7 +443,8 @@ Window {
                                 text: {
                                     const parts = []
                                     if (cell.timeText.length > 0) parts.push(cell.timeText)
-                                    if (cell.diskOnly) parts.push(qsTr("磁盘"))
+                                    if (cell.diskOnly) parts.push(qsTr("磁盘截图"))
+                                    else if (!cell.pinned && !cell.isTextPin) parts.push(qsTr("未贴截图"))
                                     return parts.join(" · ")
                                 }
                                 color: Theme.subtext
@@ -636,6 +667,15 @@ Window {
 
     WindowEdge {
         fill: Theme.page
+    }
+
+    HoverTip {
+        id: panelTip
+        dpr: window.dpr
+        target: scopeArea.containsMouse ? scopeBadge : null
+        text: window.history.pinsOnly
+            ? qsTr("当前只收集贴到屏幕上过的图；点击可前往截图设置调整")
+            : qsTr("当前同时包含未贴过的截图；点击前往“截图设置 › 贴图 › 贴图快捷键内容”可改为仅历史贴图")
     }
 
     // ---- compact card icon button --------------------------------------------------------------

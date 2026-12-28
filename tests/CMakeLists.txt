@@ -1217,9 +1217,15 @@ winshun_test(tst_printscreen
     INCLUDES app/platform core
     LIBRARIES wscapture Qt6::Core advapi32 user32)
 
-# Pin history cycling (#446): recall ordering, edit/close refresh, PNG compression
-# generation guard, eviction, and rendering on-disk CaptureHistory shots.
-winshun_test(tst_pinhistory LIBRARIES wscapture PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+# Pin history cycling (#446) and visual overview model (#868): recall ordering,
+# edit/close refresh, PNG compression generation guard, eviction, visible byte
+# usage, pinned-vs-capture provenance, hidden-window thumbnail guard, and
+# rendering on-disk CaptureHistory shots.
+winshun_test(tst_pinhistory
+    SOURCES capture-plugin/CapturePinHistory.cpp capture-plugin/CapturePinHistory.h
+    INCLUDES capture-plugin
+    LIBRARIES wscapture Qt6::Qml
+    PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
 # 晾衣绳 (src/capture/Clothesline): where the pictures hang, when the line comes
 # down and goes back, and what hangs with its files (only its own are deleted).

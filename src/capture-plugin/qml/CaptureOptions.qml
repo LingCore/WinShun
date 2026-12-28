@@ -1349,7 +1349,7 @@ Column {
 
                     SettingRow { // #828, #835: what the pin shortcut (and tray/cap Pin) reads
                         title: qsTr("贴图快捷键内容")
-                        tip: qsTr("全部：贴剪贴板图片/文字并找回历史；不贴文字：忽略剪贴板文字；仅历史贴图：只找回已关闭的贴图。托盘和 cap 的“贴图”同步生效，截图时按它仍贴选区")
+                        tip: qsTr("全部：贴剪贴板图片/文字并找回历史贴图与最近截图；不贴文字：忽略剪贴板文字；仅历史贴图：只保留并找回真正贴到屏幕上的图。托盘、cap 的“贴图”和历史贴图窗口同步生效，截图时按它仍贴选区")
 
                         ScopeTabs {
                             objectName: "capturePinSourceTabs"

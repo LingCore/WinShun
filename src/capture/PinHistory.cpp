@@ -75,6 +75,19 @@ std::size_t PinHistory::totalBytes() const
     return total;
 }
 
+std::size_t PinHistory::visibleBytes() const
+{
+    if (!enabled())
+        return 0;
+    std::size_t total = 0;
+    for (const PinHistoryEntry& entry : m_entries) {
+        if (m_pinsOnly && !entry.pinned)
+            continue;
+        total += entryBytes(entry);
+    }
+    return total;
+}
+
 quint64 PinHistory::record(PinHistoryEntry entry)
 {
     if (!enabled() || (entry.image.isNull() && entry.png.isEmpty()))

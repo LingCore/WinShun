@@ -2305,8 +2305,8 @@
         <translation>When the clipboard hasn’t changed, repeated presses recall past pins/captures with annotations; Off pins only the current item</translation>
     </message>
     <message>
-        <source>全部：贴剪贴板图片/文字并找回历史；不贴文字：忽略剪贴板文字；仅历史贴图：只找回已关闭的贴图。托盘和 cap 的“贴图”同步生效，截图时按它仍贴选区</source>
-        <translation>All: pins clipboard images/text and recalls history. No text: ignores clipboard text. Pin history only: recalls only previously closed pins. Also applies to tray and cap; during capture always pins selection</translation>
+        <source>全部：贴剪贴板图片/文字并找回历史贴图与最近截图；不贴文字：忽略剪贴板文字；仅历史贴图：只保留并找回真正贴到屏幕上的图。托盘、cap 的“贴图”和历史贴图窗口同步生效，截图时按它仍贴选区</source>
+        <translation>All: pins clipboard images/text and recalls past pins and recent captures. No text: ignores clipboard text. Closed pins: keeps and recalls only images pinned to the screen. Applies to tray, cap Pin, and the Pin history window; during capture always pins selection</translation>
     </message>
     <message>
         <source>切换分组仅显示当前组贴图；删组后贴图归入“默认”</source>
@@ -3443,6 +3443,18 @@
         <translation>Closed pins</translation>
     </message>
     <message>
+        <source>含未贴截图</source>
+        <translation>Includes captures</translation>
+    </message>
+    <message>
+        <source>当前只收集贴到屏幕上过的图；点击可前往截图设置调整</source>
+        <translation>Only images pinned to the screen are kept; click to open capture settings</translation>
+    </message>
+    <message>
+        <source>当前同时包含未贴过的截图；点击前往“截图设置 › 贴图 › 贴图快捷键内容”可改为仅历史贴图</source>
+        <translation>Includes unpinned captures too; click to open “Capture settings › Pins › Pin shortcut source” to keep closed pins only</translation>
+    </message>
+    <message>
         <source>确认清空？</source>
         <translation>Clear all?</translation>
     </message>
@@ -3457,6 +3469,10 @@
     <message>
         <source>贴图 %1，%2</source>
         <translation>Pin %1, %2</translation>
+    </message>
+    <message>
+        <source>未贴截图 %1，%2</source>
+        <translation>Unpinned capture %1, %2</translation>
     </message>
     <message>
         <source>显示中</source>
@@ -3475,8 +3491,12 @@
         <translation>Screenshot</translation>
     </message>
     <message>
-        <source>磁盘</source>
-        <translation>Disk</translation>
+        <source>磁盘截图</source>
+        <translation>On disk</translation>
+    </message>
+    <message>
+        <source>未贴截图</source>
+        <translation>Unpinned</translation>
     </message>
     <message>
         <source>复制</source>
@@ -5841,6 +5861,10 @@ Original video kept at: %2</translation>
     <message>
         <source>直观查看、恢复或删除历史贴图</source>
         <translation>Browse, restore, or delete recallable pins</translation>
+    </message>
+    <message>
+        <source>查看、恢复或删除历史贴图与最近截图</source>
+        <translation>Browse, restore, or delete recallable pins and recent captures</translation>
     </message>
     <message>
         <source>截图历史</source>

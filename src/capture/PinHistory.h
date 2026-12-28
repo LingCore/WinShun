@@ -63,6 +63,8 @@ public:
     void setMaxBytes(std::size_t bytes);
     std::size_t maxBytes() const { return m_maxBytes; }
     std::size_t totalBytes() const;
+    // Bytes held by entries visible under the current mode (excludes hidden unpinned captures in pinsOnly mode).
+    std::size_t visibleBytes() const;
 
     void setOrder(PinHistoryOrder order) { m_order = order; }
     PinHistoryOrder order() const { return m_order; }
