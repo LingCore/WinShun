@@ -18,6 +18,8 @@
 #include "LongCapture.h"
 #include "PinKeyCard.h"
 #include "PinKeyLook.h"
+#include "PinManager.h"
+#include "TrayMenu.h"
 #include "WindowFrame.h"
 #include "platform/OcrFiles.h"
 #include "RawClicks.h"
@@ -2923,6 +2925,70 @@ int runEditPin(const QStringList& args)
     return finish(window, ok);
 }
 
+// Exercise the actual menu dispatch on a small pin without touching the clipboard or reading the desktop.
+int runPinMarks(const QStringList& args)
+{
+    using namespace capture;
+    const QDir out(valueAfter(args, kCaptureToolsFlag));
+    QDir().mkpath(out.path());
+    QTranslator translator;
+    if ((args.contains(u"--english"_s) && translator.load(u":/i18n/capture_en.qm"_s))
+        || (args.contains(u"--russian"_s) && translator.load(u":/i18n/capture_ru.qm"_s))
+        || (args.contains(u"--traditional"_s) && translator.load(u":/i18n/capture_zh_TW.qm"_s)))
+        QCoreApplication::installTranslator(&translator);
+    QQmlEngine engine;
+    QObject* theme = engine.singletonInstance<QObject*>(u"WinShun"_s, u"Theme"_s);
+    if (!theme)
+        return 3;
+    const bool dark = args.contains(u"--dark"_s);
+    const double scale = valueAfter(args, u"--scale", u"1"_s).toDouble();
+    int row = 0;
+    bool ok = true;
+    PinManager::Callbacks callbacks;
+    callbacks.popupMenu = [&](HWND, const std::vector<shell::MenuItem>& items, POINT) {
+        const auto mark = std::ranges::find(items, u"ph:highlighter"_s, &shell::MenuItem::glyph);
+        if (mark == items.end() || mark->children.size() < 3)
+            return 0;
+        if (row == 1) {
+            ok &= traymenu::render(items, theme, scale, int(mark - items.begin())).save(out.filePath(u"menu.png"_s));
+            ok &= traymenu::render(mark->children, theme, scale, 1).save(out.filePath(u"marks.png"_s));
+        }
+        return mark->children[row].id;
+    };
+    PinManager manager(std::move(callbacks));
+    QImage picture(240, 114, QImage::Format_RGB32);
+    picture.fill(dark ? QColor(32, 32, 32) : Qt::white);
+    const QStringList text {u"Project notes"_s, u"12 December"_s, u"Draft for review"_s};
+    QList<RedactLine> lines;
+    {
+        QPainter painter(&picture);
+        QFont font = QGuiApplication::font();
+        font.setPixelSize(19);
+        painter.setFont(font);
+        painter.setPen(dark ? Qt::white : Qt::black);
+        for (const auto& str : text) {
+            const int y = 9 + int(lines.size()) * 34;
+            painter.drawText(16, y + 18, str);
+            RedactLine line;
+            line.text = str;
+            line.quad = QPolygonF(QRectF(16, y, painter.fontMetrics().horizontalAdvance(str), 22));
+            lines.append(line);
+        }
+    }
+    PinWindow* pin = manager.pin(picture, {36, 36});
+    if (!pin)
+        return 3;
+    for (; row < 3; ++row) {
+        pin->setRecognizedLines({lines[row]});
+        pin->selectAllText();
+        const int revision = pin->revision();
+        ::SendMessageW(pin->hwnd(), WM_CONTEXTMENU, 0, -1);
+        if (pin->revision() == revision)
+            return 4;
+    }
+    return ok && pin->image().save(out.filePath(u"pin.png"_s)) ? 0 : 5;
+}
+
 // --preview-capture-tools <dir> --pin-keys [--english|--russian] [--scrollable]: a pin's key card (GitHub #343,
 // PinKeyCard) in the 界面风格 asked for, with the default keys and text
 // recognition there, over a plain desktop (pin-keys.png): the very pixels
@@ -3181,6 +3247,8 @@ int runCaptureTools(const QStringList& args)
         return runPinHistory(args);
     if (args.contains(u"--edit-window"_s) && args.contains(u"--pin"_s))
         return runEditPin(args);
+    if (args.contains(u"--pin-marks"_s))
+        return runPinMarks(args);
     if (args.contains(u"--pin-keys"_s))
         return runPinKeys(args);
     if (args.contains(u"--edit-window"_s))

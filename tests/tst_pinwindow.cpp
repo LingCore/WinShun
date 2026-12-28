@@ -8,6 +8,7 @@
 #include "PinKeyCard.h"
 #include "PinPill.h"
 #include "PinWindow.h"
+#include "AnnotationFormat.h"
 
 #include <QElapsedTimer>
 #include <QGuiApplication>
@@ -41,6 +42,113 @@ class TestPinWindow : public QObject {
     Q_OBJECT
 
 private slots:
+
+    void dragToMarkAndUndo()
+    {
+        QImage base(360, 150, QImage::Format_RGB32);
+        base.fill(Qt::white);
+        QPoint cursor;
+        PinWindow::Host host;
+        host.cursor = [&] { return cursor; };
+        PinWindow pin(base, {90, 90}, std::move(host));
+        RedactLine line;
+        line.text = u"ABCDEFGHIJ"_s;
+        line.quad = QPolygonF(QRectF(80, 60, 200, 20));
+        for (int i = 0; i < 10; ++i)
+            line.chars.append({i, (i + 0.5f) / 10});
+        pin.setAutoOcr(true);
+        pin.setRecognizedLines({line});
+        BYTE keys[256] {};
+        QVERIFY(::GetKeyboardState(keys));
+        const auto restoreKeys = qScopeGuard([&keys] { ::SetKeyboardState(keys); });
+        BYTE held[256] {};
+        QVERIFY(::SetKeyboardState(held));
+        cursor = pin.pictureRect().topLeft() + QPoint(122, 70);
+        ::SendMessageW(pin.hwnd(), WM_LBUTTONDOWN, MK_LBUTTON, 0);
+        cursor.rx() += 76;
+        ::SendMessageW(pin.hwnd(), WM_MOUSEMOVE, MK_LBUTTON, 0);
+        ::SendMessageW(pin.hwnd(), WM_LBUTTONUP, 0, 0);
+        QCOMPARE(pin.pickedText(), u"CDEF"_s);
+        QVERIFY(pin.markPickedText(PinWindow::TextMark::Highlight));
+        const auto marked = pin.image();
+        const auto editable = pin.editingProject();
+        QCOMPARE(editable.base, base);
+        QCOMPARE(editable.doc.items.size(), 1);
+        QCOMPARE(marked.pixel(85, 70), base.pixel(85, 70));
+        QVERIFY(marked.pixel(160, 70) != base.pixel(160, 70));
+        QCOMPARE(marked.pixel(270, 70), base.pixel(270, 70));
+        held[VK_CONTROL] = 0x80;
+        QVERIFY(::SetKeyboardState(held));
+        ::SendMessageW(pin.hwnd(), WM_KEYDOWN, 'Z', 0);
+        QCOMPARE(pin.image(), base);
+        ::SendMessageW(pin.hwnd(), WM_KEYDOWN, 'Y', 0);
+        QCOMPARE(pin.image(), marked);
+        pin.flip(true);
+        QCOMPARE(pin.image(), flippedImage(marked, true));
+        QVERIFY(!pin.canUndoTextMark());
+    }
+
+    void marksOnPickedText()
+    {
+        QImage image(320, 160, QImage::Format_RGB32);
+        image.fill(Qt::white);
+        PinWindow pin(image, QPoint(40, 40), {});
+        RedactLine line;
+        line.text = u"Words"_s;
+        line.quad = QPolygonF(QRectF(20, 20, 100, 20));
+        RedactLine second = line;
+        second.quad.translate(0, 40);
+        pin.setRecognizedLines({line, second});
+        using Mark = PinWindow::TextMark;
+        QVERIFY(!pin.markPickedText(Mark::Highlight));
+        for (auto style : {Mark::Highlight, Mark::Underline, Mark::Wave}) {
+            pin.selectAllText();
+            const int before = pin.revision();
+            QVERIFY(pin.markPickedText(style));
+            QVERIFY(pin.revision() > before);
+            QVERIFY(!pin.hasPickedText());
+            QVERIFY(pin.hasRecognizedLines());
+            const QImage marked = pin.image();
+            QCOMPARE(marked.pixel(5, 5), qRgb(255, 255, 255));
+            QCOMPARE(marked.pixel(50, 30) != image.pixel(50, 30), style == Mark::Highlight);
+            QCOMPARE(marked.pixel(50, 70), marked.pixel(50, 30));
+            QVERIFY(marked.copy(20, 35, 100, 8) != image.copy(20, 35, 100, 8));
+            QCOMPARE(marked.copy(20, 35, 100, 8), marked.copy(20, 75, 100, 8));
+            if (style != Mark::Highlight)
+                QCOMPARE(marked.copy(24, 35, 1, 8) == marked.copy(27, 35, 1, 8), style == Mark::Underline);
+            pin.undoTextMark();
+            QCOMPARE(pin.image(), image); // one undo covers both lines
+            pin.undoTextMark(true);
+            QCOMPARE(pin.image(), marked);
+            pin.undoTextMark();
+        }
+        QImage base(400, 240, QImage::Format_RGB32);
+        base.fill(Qt::white);
+        annot::Document doc;
+        doc.canvas = base.size();
+        doc.crop = QRect(QPoint(50, 60), image.size());
+        pin.setProject(annot::writeProject(doc, base));
+        pin.selectAllText();
+        QVERIFY(pin.markPickedText(Mark::Highlight));
+        const auto project = annot::readProject(pin.project(), nullptr);
+        QVERIFY(project);
+        QCOMPARE(project->doc.items.size(), 2);
+        QCOMPARE(annot::itemBox(project->doc.items.front()).topLeft(), QPoint(70, 80));
+        const auto marked = pin.image();
+        pin.collapse(PinForm::Tile);
+        QCOMPARE(pin.image(), marked);
+        pin.expand();
+        QCOMPARE(pin.image(), marked);
+        QImage translation(image.size(), QImage::Format_RGB32);
+        translation.fill(Qt::lightGray);
+        QVERIFY(pin.setTranslation(translation, u"Translated"_s, pin.revision()));
+        QCOMPARE(pin.image(), translation);
+        pin.showOtherSide();
+        QCOMPARE(pin.image(), marked);
+        pin.setPicture(image, {});
+        QVERIFY(!pin.canUndoTextMark());
+        QCOMPARE(pin.image(), image);
+    }
 
     void autoOcrKeepsMenuOpen()
     {

@@ -43,6 +43,8 @@
 //     --collage [--english|--russian] --app-dir <dir>: the 拼图 window (#802) off the screen,
 //     empty, with three pictures down and across, each background, a notice, at its narrowest
 //     and too long to make (collage-*.png); its footer's words whole and its buttons inside it.
+//     --pin-marks [--traditional|--english|--russian] [--dark]: selected text on a small pin,
+//     its menu and the three mark commands (pin.png, menu.png, marks.png).
 //     --pin-history [--english|--russian] [--dark] [--style ...] --app-dir <dir>: the 历史贴图
 //     window (#868) off the screen across populated, narrowest, notice, empty and disabled states
 //     (pin-history-*.png); checks header/footer layout with zero truncation or overlap.

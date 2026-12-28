@@ -4889,6 +4889,30 @@
         <translation>Копировать текст</translation>
     </message>
     <message>
+        <source>标注文字</source>
+        <translation>Разметка текста</translation>
+    </message>
+    <message>
+        <source>高亮</source>
+        <translation>Выделить цветом</translation>
+    </message>
+    <message>
+        <source>下划线</source>
+        <translation>Подчеркнуть</translation>
+    </message>
+    <message>
+        <source>波浪线</source>
+        <translation>Волнистая линия</translation>
+    </message>
+    <message>
+        <source>撤销标注</source>
+        <translation>Отменить разметку</translation>
+    </message>
+    <message>
+        <source>重做标注</source>
+        <translation>Повторить разметку</translation>
+    </message>
+    <message>
         <source>复制选中文字</source>
         <translation>Копировать выделенный текст</translation>
     </message>
@@ -4982,7 +5006,7 @@
     </message>
     <message>
         <source>识别文字（安装增强识别…）</source>
-        <translation>Распознать текст (установить улучшенное распознавание…)</translation>
+        <translation>Установить OCR…</translation>
     </message>
     <message>
         <source>加入拼图</source>

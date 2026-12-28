@@ -246,7 +246,7 @@ public:
     // picture that cannot be read).
     bool openHistory(qint64 clipId);
     // A pin: its project, else its picture.
-    bool openPin(PinTarget pin);
+    bool openPin(PinTarget pin, annot::Project project = {});
     // A picture with nothing behind it (a long capture, a local image file, or a
     // PinHistory entry whose editable annotations can be restored via `projectBytes`).
     // `sourcePath`: original writable image file path (#427), empty when none.

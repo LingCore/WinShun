@@ -4889,6 +4889,30 @@
         <translation>複製文字</translation>
     </message>
     <message>
+        <source>标注文字</source>
+        <translation>標註文字</translation>
+    </message>
+    <message>
+        <source>高亮</source>
+        <translation>螢光標記</translation>
+    </message>
+    <message>
+        <source>下划线</source>
+        <translation>底線</translation>
+    </message>
+    <message>
+        <source>波浪线</source>
+        <translation>波浪線</translation>
+    </message>
+    <message>
+        <source>撤销标注</source>
+        <translation>復原標註</translation>
+    </message>
+    <message>
+        <source>重做标注</source>
+        <translation>重做標註</translation>
+    </message>
+    <message>
         <source>复制选中文字</source>
         <translation>複製選中文字</translation>
     </message>

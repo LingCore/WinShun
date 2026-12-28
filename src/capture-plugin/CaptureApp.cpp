@@ -3309,8 +3309,6 @@ void CaptureApp::editPin(capture::PinWindow* pin)
         return;
     // The pin is lent for as long as the window is open; it may be closed meanwhile.
     capture::CaptureEditor::PinTarget target;
-    target.image = pin->readableImage(); // a see-through picture is edited on its page
-    target.project = pin->project();
     target.picture = pin->pictureRect();
     target.zoom = pin->zoom();
     target.sourcePath = pin->sourcePath();
@@ -3338,7 +3336,7 @@ void CaptureApp::editPin(capture::PinWindow* pin)
     target.saveSource = [this, alive, pin](const QImage& image, const QString& path) {
         saveToSource(alive() ? pin : nullptr, image, path);
     };
-    if (!editor->openPin(std::move(target)))
+    if (!editor->openPin(std::move(target), pin->editingProject()))
         notify(tr("没能编辑这张图片"), tr("读不出这张图。"));
 }
 

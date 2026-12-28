@@ -1,5 +1,11 @@
 #include "PinWindow.h"
 
+#include "AnnotationCommands.h"
+#include "AnnotationFormat.h"
+
+#include <QCache>
+#include <QPainterPath>
+
 #include <QBuffer>
 #include <QCoreApplication>
 #include <QDebug>
@@ -161,6 +167,55 @@ bool typesQuestionMark(UINT virtualKey, LPARAM lParam)
 
 } // namespace
 
+// The pin keeps only the strokes in image pixels, never a bitmap per undo.
+// Each selection is a single editor command, even across several lines.
+struct PinWindow::Marks {
+    annot::Document doc;
+    annot::CommandStack history;
+    // Repainting every spline on each mouse move quickly dominates a frame.
+    // Only the narrow strips under text are cached, never a full pin.
+    mutable QCache<quint32, QImage> strokes {2 * 1024 * 1024};
+
+    void paint(QImage& image, QRect clip, QPoint origin, double zoom) const
+    {
+        if (doc.items.isEmpty())
+            return;
+        QPainter p(&image);
+        p.setClipRect(clip);
+        p.translate(origin);
+        p.scale(zoom, zoom);
+        p.setRenderHint(QPainter::SmoothPixmapTransform, zoom != 1.0);
+        const QRectF visible = p.clipBoundingRect();
+        for (const auto& item : doc.items) {
+            QColor color(item.style.color);
+            if (item.kind == annot::Kind::Marker) {
+                color.setAlphaF(item.style.markerOpacity / 100.0);
+                p.fillRect(annot::itemBox(item), color);
+                continue;
+            }
+            // Every crest is at most four pixels from the baseline.
+            const QRect area = QRectF(item.points.front(), item.points.back()).normalized()
+                .adjusted(-4, -12, 4, 12).toAlignedRect();
+            if (!visible.intersects(area))
+                continue;
+            if (const auto* cached = strokes.object(item.id)) {
+                p.drawImage(area.topLeft(), *cached);
+                continue;
+            }
+            QImage strip(area.size(), QImage::Format_ARGB32_Premultiplied);
+            strip.fill(Qt::transparent);
+            {
+                QPainter stroke(&strip);
+                stroke.setRenderHint(QPainter::Antialiasing);
+                stroke.strokePath(annot::linePath(annot::translated(item, -area.topLeft())),
+                    QPen(color, item.style.width, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            }
+            p.drawImage(area.topLeft(), strip);
+            strokes.insert(item.id, new QImage(strip), strip.sizeInBytes());
+        }
+    }
+};
+
 PinWindow::PinWindow(const QImage& image, QPoint origin, Host host, std::optional<QPoint> fitAbout, bool framed,
     std::optional<Kept> kept)
     : m_host(std::move(host))
@@ -263,45 +318,104 @@ QSize PinWindow::fullSize() const
     return m_image.isNull() ? m_imageSize : m_image.size();
 }
 
-QImage PinWindow::image() const
+QImage PinWindow::rawPicture() const
 {
-    if (!m_translateLayout.isEmpty() && m_translationShown)
-        return translatedImage();
     if (!m_image.isNull())
         return m_image;
-    if (m_png.isEmpty())
-        return {};
     QImage decoded;
-    if (!decoded.loadFromData(m_png, "PNG"))
-        return {};
-    return pinPixels(decoded);
+    return !m_png.isEmpty() && decoded.loadFromData(m_png, "PNG") ? pinPixels(decoded) : QImage();
+}
+
+QImage PinWindow::markedPicture(QImage picture, bool translated) const
+{
+    if (const auto& marks = m_marks[translated]; marks && !picture.isNull())
+        marks->paint(picture, picture.rect(), {}, 1.0);
+    return picture;
+}
+
+QImage PinWindow::image() const
+{
+    return m_translationShown ? translatedImage() : originalImage();
 }
 
 QImage PinWindow::originalImage() const
 {
-    if (!m_translateLayout.isEmpty()) {
-        if (!m_image.isNull())
-            return m_image;
-        if (m_png.isEmpty())
-            return {};
-        QImage decoded;
-        return decoded.loadFromData(m_png, "PNG") ? pinPixels(decoded) : QImage();
-    }
-    return m_translationShown && !m_other.isNull() ? m_other : image();
+    return markedPicture(m_translationShown && !m_other.isNull() ? m_other : rawPicture(), false);
 }
 
 QImage PinWindow::translatedImage() const
 {
+    return markedPicture(rawTranslation(), true);
+}
+
+QImage PinWindow::rawTranslation() const
+{
     if (!m_translateLayout.isEmpty()) {
         if (m_bakedTranslation.isNull()) {
-            const QImage orig = originalImage();
+            const QImage orig = rawPicture();
             if (!orig.isNull())
                 m_bakedTranslation = renderTranslatedLayout(
                     orig.format() == QImage::Format_RGB32 ? orig : pinOnPage(orig), m_translateLayout);
         }
         return m_bakedTranslation;
     }
-    return m_other.isNull() ? QImage() : m_translationShown ? image() : m_other;
+    if (m_other.isNull())
+        return {};
+    return m_translationShown ? rawPicture() : m_other;
+}
+
+QByteArray PinWindow::packed() const
+{
+    // The collapsed PNG is the unmarked base. The history must take image()
+    // instead when that would lose a mark or the visible translation.
+    return m_translationShown || (m_marks[0] && !m_marks[0]->doc.items.isEmpty()) ? QByteArray() : m_png;
+}
+
+QString PinWindow::copiedText() const
+{
+    const auto& marks = m_marks[m_translationShown];
+    return marks && !marks->doc.items.isEmpty() ? QString() : m_copiedText;
+}
+
+QByteArray PinWindow::project() const
+{
+    // History already saves a plain pin with its marks baked into the PNG.
+    // Preserve an existing layered project alongside that picture.
+    const auto& marks = m_marks[m_translationShown];
+    if (m_project.isEmpty() || !marks || marks->doc.items.isEmpty())
+        return m_project;
+    const auto project = editingProject();
+    return project.basePng.isEmpty() ? QByteArray() : annot::writeProject(project.doc, project.base, project.basePng);
+}
+
+annot::Project PinWindow::editingProject() const
+{
+    // Pass the base and the vector items straight to the editor. Encoding
+    // and immediately decoding a long screenshot would stall the UI.
+    annot::Project project;
+    if (!m_project.isEmpty()) {
+        if (auto saved = annot::readProject(m_project, nullptr))
+            project = std::move(*saved);
+    }
+    const auto& marks = m_marks[m_translationShown];
+    if (project.base.isNull()) {
+        project.base = pinOnPage(m_translationShown ? rawTranslation() : rawPicture());
+        if (marks)
+            project.doc = marks->doc;
+        else {
+            project.doc.canvas = project.base.size();
+            project.doc.crop = project.base.rect();
+            project.doc.dpr = 0; // the editor's display
+        }
+    } else if (marks && !marks->doc.items.isEmpty()) {
+        auto items = marks->doc.items;
+        for (auto& item : items) {
+            item = annot::translated(item, project.doc.crop.topLeft());
+            item.id = item.seq = 0;
+        }
+        annot::AddItems(std::move(items)).apply(project.doc);
+    }
+    return project;
 }
 
 QImage PinWindow::readableImage() const
@@ -635,6 +749,8 @@ void PinWindow::render()
             QPointF(picture.left() - m_scroll.x(), picture.top() - m_scroll.y()), QRectF(picture),
             m_hoveredTranslateBlock, accent, m_shimmerPhase);
     }
+    if (m_form == PinForm::Full && m_marks[m_translationShown])
+        m_marks[m_translationShown]->paint(canvas, picture, picture.topLeft() - m_scroll, m_zoom);
     if (m_form == PinForm::Full
         && (!m_picked.isEmpty() || (m_picking && !m_pickDirect && !m_pickBand.isEmpty())))
         drawTextLayer(canvas, picture);
@@ -1308,6 +1424,7 @@ bool PinWindow::setTranslation(const QImage& translated, const QString& words, i
     m_otherReadState = m_readState;
     m_lines.clear();
     m_readState = ReadState::Unread;
+    m_marks[1].reset();
     m_other = std::exchange(m_image, translated.convertToFormat(QImage::Format_RGB32));
     m_translatedWords = words;
     m_translationShown = true;
@@ -1354,6 +1471,7 @@ bool PinWindow::setTranslationPending(const QList<RedactLine>& originalLines, co
         m_readState = ReadState::Ready;
     }
     const QImage base = readableOriginal();
+    m_marks[1].reset();
     m_translateLayout = buildPendingLayout(base, blocks, QGuiApplication::font());
     m_translationShown = true;
     m_translateBarState = {TranslateBarState::Mode::Busy, true, hasOtherSide(), m_translateTarget, statusText, {}, false};
@@ -1488,6 +1606,8 @@ void PinWindow::showOtherSide()
 void PinWindow::forgetOtherSide()
 {
     ++m_revision;
+    m_marks[0].reset();
+    m_marks[1].reset();
     m_other = {};
     m_bakedTranslation = {};
     m_otherLines.clear();
@@ -1639,8 +1759,7 @@ void PinWindow::rotate(bool clockwise)
 {
     if (!m_hwnd || m_form != PinForm::Full || m_image.isNull())
         return;
-    if (!m_translateLayout.isEmpty() && m_translationShown)
-        m_image = translatedImage();
+    m_image = image();
     invalidateLines();
     const QRect before = pictureRect();
     const QImage::Format format = m_image.format();
@@ -1668,8 +1787,7 @@ void PinWindow::flip(bool horizontal)
 {
     if (!m_hwnd || m_form != PinForm::Full || m_image.isNull())
         return;
-    if (!m_translateLayout.isEmpty() && m_translationShown)
-        m_image = translatedImage();
+    m_image = image();
     invalidateLines();
     m_image = flippedImage(m_image, horizontal);
     m_scaled = {};
@@ -1704,7 +1822,7 @@ void PinWindow::collapse(PinForm to)
     QImage thumb;
     // A see-through picture's thumbnail on a checker: opaque, something to click.
     const int checker = std::max(2, static_cast<int>(std::lround(4 * dpr())));
-    const QImage thumbSrc = (!m_translateLayout.isEmpty() && m_translationShown) ? translatedImage() : m_image;
+    const QImage thumbSrc = image();
     if (to == PinForm::Tile) {
         const QSize size = tileThumbSize(m_imageSize, dpr());
         thumb = pinOnChecker(thumbSrc.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation), checker)
@@ -1771,7 +1889,7 @@ void PinWindow::expand()
         m_encode->cancelled = true;
         m_encode.reset();
     }
-    QImage full = m_image.isNull() ? image() : m_image;
+    QImage full = rawPicture();
     if (full.isNull())
         return; // the bytes do not decode: the thumbnail stays
     const QPoint origin = m_form == PinForm::Tile ? expandedOrigin(m_savedOrigin, m_tileAtCollapse, m_origin) : m_savedOrigin;
@@ -2045,6 +2163,87 @@ void PinWindow::selectAllText()
 QString PinWindow::pickedText() const
 {
     return ws::capture::pickedText(m_picked);
+}
+
+bool PinWindow::canMarkText() const
+{
+    return m_hwnd && m_form == PinForm::Full && hasPickedText() && m_translateBarState.mode != TranslateBarState::Mode::Busy;
+}
+
+bool PinWindow::markPickedText(TextMark style)
+{
+    if (!canMarkText())
+        return false;
+    QList<annot::Item> items;
+    for (const auto& line : std::as_const(m_picked)) {
+        const QRect box = line.box.toAlignedRect().intersected(QRect({}, m_imageSize));
+        if (box.isEmpty())
+            continue;
+        annot::Item item;
+        if (style == TextMark::Highlight) {
+            item.kind = annot::Kind::Marker;
+            item.style.markerMode = annot::MarkerMode::Rectangle;
+            item.style.color = qRgb(255, 216, 0);
+            item.style.markerOpacity = 38;
+            item.points = {box.topLeft(), box.bottomRight() + QPoint(1, 1)};
+        } else {
+            const int width = std::clamp(qRound(box.height() / 13.0), 1, 5);
+            const bool wave = style == TextMark::Wave && box.width() >= 5;
+            const double amplitude = wave ? std::clamp(box.height() / 13.0, 1.0, 4.0) : 0.0;
+            const double y = std::min<double>(box.bottom() + 1, m_imageSize.height() - amplitude - width / 2.0);
+            item.kind = annot::Kind::Line;
+            item.style.color = qRgb(230, 51, 65);
+            item.style.width = width;
+            item.style.lineMode = wave ? annot::LineMode::Spline : annot::LineMode::Straight;
+            const int steps = wave ? std::max(2, qRound(box.width() / (amplitude * 2.5))) : 1;
+            for (int i = 0; i <= steps; ++i)
+                item.points.append({box.left() + 0.5 + (box.width() - 1.0) * i / steps, y + (i % 2 ? amplitude : -amplitude)});
+        }
+        items.push_back(std::move(item));
+    }
+    if (items.isEmpty())
+        return false;
+    auto& marks = m_marks[m_translationShown];
+    if (!marks) {
+        marks = std::make_unique<Marks>();
+        marks->doc.canvas = m_imageSize;
+        marks->doc.crop = QRect({}, m_imageSize);
+        marks->doc.dpr = dpr();
+    }
+    marks->history.push(std::make_unique<annot::AddItems>(std::move(items)), marks->doc, ::GetTickCount64());
+    marksChanged();
+    return true;
+}
+
+bool PinWindow::canUndoTextMark(bool redo) const
+{
+    const auto& marks = m_marks[m_translationShown];
+    return m_form == PinForm::Full && m_translateBarState.mode != TranslateBarState::Mode::Busy
+        && marks && (redo ? marks->history.canRedo() : marks->history.canUndo());
+}
+
+void PinWindow::undoTextMark(bool redo)
+{
+    if (!canUndoTextMark(redo))
+        return;
+    auto& marks = *m_marks[m_translationShown];
+    if (redo)
+        marks.history.redo(marks.doc);
+    else {
+        // Undo restores nextId. A different new mark can reuse that ID.
+        const auto change = marks.history.undo(marks.doc);
+        for (auto id : change.ids)
+            marks.strokes.remove(id);
+    }
+    marksChanged();
+}
+
+void PinWindow::marksChanged()
+{
+    ++m_revision;
+    resetTextInteraction();
+    render();
+    refreshCursor();
 }
 
 bool PinWindow::copyPickedText()
@@ -2607,6 +2806,11 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
         const bool alt = ::GetKeyState(VK_MENU) < 0;
         const QKeyCombination pressed = CaptureKeys::fromVirtualKey(static_cast<unsigned>(wParam), ctrl, shift, alt);
         const auto action = m_keys.triggered(KeyContext::PinWindow, pressed.key(), pressed.keyboardModifiers());
+        if (!action && ctrl && !alt && !shift && (wParam == 'Z' || wParam == 'Y') && canUndoTextMark(wParam == 'Y')) {
+            if (!(lParam & (1LL << 30)))
+                undoTextMark(wParam == 'Y');
+            return 0;
+        }
         // ? or F1 shows or hides the key card (#343), unless F1 is one of the user's keys here.
         if (!action && !ctrl && !alt && (wParam == VK_F1 ? !shift : typesQuestionMark(static_cast<UINT>(wParam), lParam))) {
             if (m_host.toggleHints)

@@ -23,6 +23,8 @@
 
 namespace ws::capture {
 
+namespace annot { struct Project; }
+
 // What a pin tells its owner about the keyboard and the mouse, for its key
 // card (GitHub #343, PinHintPolicy): a button down or let go, a key or the wheel.
 enum class PinInput { Press, Release, Key };
@@ -187,11 +189,12 @@ public:
     void setScreenshot(bool on) { m_screenshot = on; }
     // The annotated picture's editable form (opaque bytes, empty: none),
     // kept for the editing window of stage 4b.
-    const QByteArray& project() const { return m_project; }
+    QByteArray project() const;
+    annot::Project editingProject() const;
     void setProject(QByteArray project) { m_project = std::move(project); }
     // A pin of copied words (GitHub #388): what Ctrl+C copies instead of the
     // picture, until it is edited (setPicture); empty: a picture's pin.
-    const QString& copiedText() const { return m_copiedText; }
+    QString copiedText() const;
     void setCopiedText(QString text) { m_copiedText = std::move(text); }
     // Entry id in PinHistory (#446), 0 when untracked.
     quint64 historyId() const { return m_historyId; }
@@ -302,7 +305,7 @@ public:
     void collapse(PinForm to); // Tile or Edge
     void expand();
     // The PNG bytes kept while collapsed (empty while they are being made, or when in full).
-    const QByteArray& packed() const { return m_png; }
+    QByteArray packed() const;
     // The tab on the top edge, when it is one.
     std::optional<QRect> edgeTab() const;
     // A tab put back where it was along its edge (a pin coming back), clear of the other tabs.
@@ -327,6 +330,11 @@ public:
     bool hasPickedText() const { return !m_picked.isEmpty(); }
     QString pickedText() const; // the lines picked now
     bool copyPickedText(); // copies pickedText() and shows confirmation pill
+    enum class TextMark { Highlight, Underline, Wave };
+    bool canMarkText() const;
+    bool markPickedText(TextMark style);
+    bool canUndoTextMark(bool redo = false) const;
+    void undoTextMark(bool redo = false);
     // Copies all recognized text directly from cached lines (or runs/joins a scan);
     // returns false only when OCR is unavailable/unwired so the caller can show OCR setup.
     bool copyAllRecognizedText();
@@ -385,6 +393,12 @@ private:
     double minZoom() const; // the smallest step, or the fitted zoom below it
     double maxAllowedZoom() const;
     void drawTextLayer(QImage& canvas, const QRect& picture);
+    struct Marks;
+    std::unique_ptr<Marks> m_marks[2]; // original and translation have different text geometry
+    QImage rawPicture() const;
+    QImage rawTranslation() const;
+    QImage markedPicture(QImage picture, bool translated) const;
+    void marksChanged();
     void drawScrollbars(QImage& canvas, const QRect& window);
     int hitScrollbar(QPoint cursor) const; // 0: none, 1: vertical, 2: horizontal
     void updateScrollHover(QPoint cursor);

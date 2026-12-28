@@ -505,12 +505,11 @@ bool CaptureEditor::openHistory(qint64 clipId)
     return begin(std::move(project), editview::Origin::History);
 }
 
-bool CaptureEditor::openPin(PinTarget pin)
+bool CaptureEditor::openPin(PinTarget pin, annot::Project project)
 {
     if (pin.alive && !pin.alive())
         return false;
-    annot::Project project;
-    if (!pin.project.isEmpty()) {
+    if (project.base.isNull() && !pin.project.isEmpty()) {
         if (std::optional<annot::Project> read = annot::readProject(pin.project, nullptr))
             project = std::move(*read);
     }

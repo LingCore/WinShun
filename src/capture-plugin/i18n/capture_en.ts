@@ -4889,6 +4889,30 @@ click here to cancel</translation>
         <translation>Copy text</translation>
     </message>
     <message>
+        <source>标注文字</source>
+        <translation>Mark text</translation>
+    </message>
+    <message>
+        <source>高亮</source>
+        <translation>Highlight</translation>
+    </message>
+    <message>
+        <source>下划线</source>
+        <translation>Underline</translation>
+    </message>
+    <message>
+        <source>波浪线</source>
+        <translation>Wavy underline</translation>
+    </message>
+    <message>
+        <source>撤销标注</source>
+        <translation>Undo mark</translation>
+    </message>
+    <message>
+        <source>重做标注</source>
+        <translation>Redo mark</translation>
+    </message>
+    <message>
         <source>复制选中文字</source>
         <translation>Copy selected text</translation>
     </message>
@@ -4982,7 +5006,7 @@ click here to cancel</translation>
     </message>
     <message>
         <source>识别文字（安装增强识别…）</source>
-        <translation>Recognize text (install enhanced recognition…)</translation>
+        <translation>Recognize text (install OCR…)</translation>
     </message>
     <message>
         <source>加入拼图</source>
