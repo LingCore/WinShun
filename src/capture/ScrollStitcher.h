@@ -90,6 +90,9 @@ public:
     bool full() const { return m_full; }
     int fixedTop() const { return m_top; }
     int fixedBottom() const { return m_bottom; }
+    // Stationary sides kept once in the output (top/bottom when sideways).
+    int activeFixedLeft() const;
+    int activeFixedRight() const;
     // The topmost frame's header + the content + the bottommost frame's
     // footer, Format_RGB32. Either end can grow from the initial viewport.
     QImage result() const;
@@ -138,8 +141,6 @@ private:
     bool bounced(const Analysis& end, const Analysis& now, int gone, bool top = false) const;
     int limitHeight() const;
     const uint32_t* resultRow(int y) const; // content coordinate, with the original uncovered header
-    int activeFixedLeft() const;
-    int activeFixedRight() const;
     std::vector<uint32_t> fixedColumnBackground(int leftFix, int rightFix) const;
     void copyResultRow(int y, uint32_t* dst, int leftFix, int rightFix, const std::vector<uint32_t>& bg) const;
     void updateFixedColumns(const Analysis& a, const Analysis& b, int dy, int zoneFrom, int zoneTo);

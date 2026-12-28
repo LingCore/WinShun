@@ -1756,19 +1756,34 @@ private slots:
     // Verifies: (1) exact dx at every small/medium step (no duplicated or
     // clipped letters in the table), (2) the fixed top header appears cleanly
     // once at the left and never smears/repeats across the rest of the width.
+    void horizontalTableUnderTallFixedHeader_data()
+    {
+        QTest::addColumn<int>("fixedH");
+        QTest::addColumn<bool>("tableAtTop");
+        QTest::newRow("header") << 148 << false;
+        // Only a narrow strip scrolls. The page on either side can occupy
+        // over 80% of the height compared, excluding the scrollbar.
+        QTest::newRow("table-at-bottom") << 480 << false;
+        QTest::newRow("table-at-top") << 560 << true;
+    }
+
     void horizontalTableUnderTallFixedHeader()
     {
+        QFETCH(int, fixedH);
+        QFETCH(bool, tableAtTop);
+        const auto orient = [tableAtTop](QImage image) {
+            return tableAtTop ? std::move(image).flipped(Qt::Vertical) : image;
+        };
         constexpr int frameW = 880;
-        constexpr int frameH = 260;
-        constexpr int fixedH = 148; // 57% of viewport height (> 50%)
+        const int frameH = fixedH + 112;
         constexpr int tableW = 2400;
         constexpr int ignoreBottom = 16;
 
-        // Build the static top header (880 x 148): logo, KPIs, title, tab bar, dividers.
+        // Static page above the table: logo, KPIs, title, tab bar, dividers.
         QImage header(frameW, fixedH, QImage::Format_RGB32);
         fill(header, 0, fixedH, kPaper);
         fill(header, 38, 1, qRgb(225, 228, 232)); // top divider
-        fill(header, 136, 1, qRgb(215, 218, 222)); // tab bar bottom divider
+        fill(header, fixedH - 12, 1, qRgb(215, 218, 222)); // tab bar bottom divider
         // Logo + top nav
         for (int y = 8; y < 28; ++y)
             for (int x = 16; x < 72; ++x)
@@ -1777,9 +1792,9 @@ private slots:
         // KPI row + "Reports" + tab bar spanning across h/4 (= 220)
         text(header, 48, 140, 840, 1002);
         text(header, 88, 16, 160, 1003);
-        text(header, 114, 16, 620, 1004); // tabs right across x = 220 (h/4)
+        text(header, fixedH - 34, 16, 620, 1004); // tabs right across x = 220 (h/4)
         for (int x = 150; x < 215; ++x)
-            header.setPixel(x, 134, qRgb(32, 64, 128)); // active tab underline
+            header.setPixel(x, fixedH - 14, qRgb(32, 64, 128)); // active tab underline
 
         // Build the wide scrolling table (2400 x 112): sparse headers,
         // repeating empty filter boxes, and one shaded data row with continuous text.
@@ -1824,7 +1839,7 @@ private slots:
             for (int y = 0; y < tableH; ++y)
                 std::memcpy(f.scanLine(fixedH + y),
                     reinterpret_cast<const QRgb*>(table.constScanLine(y)) + scrollX, size_t(frameW) * 4);
-            return f;
+            return orient(std::move(f));
         };
 
         ScrollStitcher stitcher(QSize(frameW, frameH), {}, {ignoreBottom, true});
@@ -1847,7 +1862,7 @@ private slots:
                                .arg(pos).arg(stepDx).arg(stateName(step.state)).arg(step.dy)));
         }
 
-        const QImage result = stitcher.result();
+        const QImage result = orient(stitcher.result());
         QCOMPARE(result.size(), QSize(pos + frameW, frameH));
         // 1. The scrolling table must match ground truth pixel-for-pixel.
         QPoint at;
@@ -1867,7 +1882,7 @@ private slots:
             }
         }
         // 4. Live preview of the trailing end must also show the clean header (not smeared text).
-        const QImage prev = stitcher.preview(QSize(400, frameH));
+        const QImage prev = orient(stitcher.preview(QSize(400, frameH)));
         QCOMPARE(prev.height(), frameH);
         for (int y = 0; y < fixedH; ++y) {
             const auto* row = reinterpret_cast<const QRgb*>(prev.constScanLine(y));

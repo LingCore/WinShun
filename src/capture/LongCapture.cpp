@@ -1343,6 +1343,8 @@ void LongCapture::engine(Run& r)
         }
         // The picture, then the memory back (the stream and UI Automation go with this scope).
         if (r.stop != 2 && stitcher->height() > 0) {
+            log(u"fixed %1 in output: %2/%3 px"_s.arg(sideways ? u"top/bottom"_s : u"left/right"_s)
+                    .arg(stitcher->activeFixedLeft()).arg(stitcher->activeFixedRight()));
             picture = stitcher->result();
             if (picture.isNull())
                 how = u"image allocation failed"_s;

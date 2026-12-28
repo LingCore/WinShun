@@ -107,6 +107,9 @@ struct ScrollStitcher::Analysis {
     std::vector<uint8_t> mean; // h x kSegments
     std::vector<uint8_t> act; // h x kSegments, 0 = flat (cross-axis visual texture)
     std::vector<uint8_t> scrollAct; // h x kSegments, 0 = flat or invariant along scroll axis
+    // The preview and export use the same starting frame. For a narrow
+    // scrolling strip, avoid scanning almost the whole page on each preview.
+    mutable std::vector<std::optional<uint32_t>> columnBackground;
     // Flat CSR index: (segment, brightness, texture) -> contiguous slice of rows.
     std::array<uint32_t, kBuckets + 1> bucketOffset {};
     std::vector<int> bucketRows;
@@ -1763,20 +1766,19 @@ void ScrollStitcher::updateFixedColumns(const Analysis& a, const Analysis& b, in
     }
 }
 
+// A table may scroll in just a narrow strip. updateFixedColumns already
+// stops at the first moving pixel column on each side. A percentage cutoff
+// here would discard the entire stationary page as the table gets narrower.
 int ScrollStitcher::activeFixedLeft() const
 {
-    if (!m_nearAnalysis || height() <= m_size.height() || m_fixedLeftPx <= 0 || m_fixedLeftTravel < 24)
+    if (!m_nearAnalysis || height() <= m_size.height() || m_fixedLeftTravel < 24)
         return 0;
-    const int limit = m_nearAnalysis->width * 4 / 5;
-    return m_fixedLeftPx <= limit ? m_fixedLeftPx : 0;
+    return m_fixedLeftPx;
 }
 
 int ScrollStitcher::activeFixedRight() const
 {
     if (!m_nearAnalysis || height() <= m_size.height() || m_fixedRightPx <= 0 || m_fixedRightTravel < 24)
-        return 0;
-    const int limit = m_nearAnalysis->width * 4 / 5;
-    if (m_fixedRightPx > limit)
         return 0;
     return m_fixedRightPx + (!m_fixedRightIgnoredMoved ? (m_size.width() - m_nearAnalysis->width) : 0);
 }
@@ -1797,9 +1799,16 @@ std::vector<uint32_t> ScrollStitcher::fixedColumnBackground(int leftFix, int rig
     // 4-bit-per-channel RGB histogram per fixed column picks the true dominant
     // background pixel (never synthesizing blended hues) while preserving
     // continuous divider lines along that column.
+    auto& cached = m_nearAnalysis->columnBackground;
+    cached.resize(size_t(w));
     std::array<uint16_t, 4096> counts {};
     std::array<uint32_t, 4096> sample {};
     const auto computeCol = [&](int x) {
+        auto& color = cached[size_t(x)];
+        if (color) {
+            bg[size_t(x)] = *color;
+            return;
+        }
         counts.fill(0);
         uint16_t bestCount = 0;
         uint32_t bestColor = 0;
@@ -1814,6 +1823,7 @@ std::vector<uint32_t> ScrollStitcher::fixedColumnBackground(int leftFix, int rig
                 bestColor = sample[bin];
             }
         }
+        color = bestColor;
         bg[size_t(x)] = bestColor;
     };
     for (int x = 0; x < leftFix; ++x)
