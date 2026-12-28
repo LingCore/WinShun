@@ -113,6 +113,8 @@ struct LayoutState {
     std::map<std::wstring, DesktopPosition> desktopIcons;
     std::vector<Box> boxes;
     std::vector<OrganizeRule> rules;
+    // Empty uses the Windows Desktop. Only built-in category tabs follow this setting.
+    std::string storageParent;
 
     bool operator==(const LayoutState&) const = default;
 };
@@ -154,7 +156,10 @@ std::string makeId(const char* prefix);
 // Convert only legacy category tabs. Custom folder mappings and desktop coordinates survive.
 void useNativeDesktop(LayoutState& state);
 std::string storageCategory(const Tab& tab);
-bool safeStorageDirectory(const std::filesystem::path& folder, bool create);
+std::optional<std::string> chosenStorageParent(const std::string& selected);
+std::filesystem::path storageRoot(const std::string& parent, const std::filesystem::path& desktop);
+std::string resolveTabPath(const Tab& tab, const std::string& parent);
+bool safeStorageDirectory(const std::filesystem::path& folder, bool create, const std::string& parent);
 LayoutState defaultLayout(const RectI& workArea, bool chinese);
 // One-click categorized desktop layout: organizes Desktop into clean non-destructive
 // category boxes (Apps, Documents & Files, Folders, Recent + Note) without moving files.

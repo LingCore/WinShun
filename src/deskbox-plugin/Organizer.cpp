@@ -35,8 +35,8 @@ std::string identityOf(HANDLE file)
 
 struct FileHandle {
     HANDLE value;
-    explicit FileHandle(const std::filesystem::path& file, DWORD access = 0)
-        : value(::CreateFileW(file.c_str(), FILE_READ_ATTRIBUTES | access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+    explicit FileHandle(const std::filesystem::path& file, DWORD access = 0, DWORD share = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+        : value(::CreateFileW(file.c_str(), FILE_READ_ATTRIBUTES | access, share,
               nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr)) {}
     ~FileHandle() { if (value != INVALID_HANDLE_VALUE) ::CloseHandle(value); }
     FileHandle(const FileHandle&) = delete;
@@ -172,6 +172,8 @@ bool saveUndoHistory(const std::filesystem::path& dataDir, const std::vector<Und
             dirs.push_back(d);
         arr.push_back(Json::Object {
             {"id", b.id},
+            {"desktop", b.desktop},
+            {"storageParent", b.storageParent},
             {"timestampSec", static_cast<long long>(b.timestampSec)},
             {"moves", Json(std::move(moves))},
             {"createdDirs", Json(std::move(dirs))},
@@ -357,13 +359,24 @@ OrganizePlan planNativeDesktop(const LayoutState& layout, const std::filesystem:
 {
     OrganizePlan plan;
     plan.nativeDesktop = true;
+    plan.desktop = desktop;
+    plan.storageParent = layout.storageParent;
     if (!layout.nativeDesktop || !desktop.is_absolute())
         return plan;
+    const auto storage = storageRoot(layout.storageParent, desktop);
     std::map<std::string, std::string> categories;
-    for (const auto& box : layout.boxes)
-        for (const auto& tab : box.tabs)
-            if (const auto key = storageCategory(tab); !key.empty() && key != "folders")
-                categories.emplace(key, tab.title);
+    for (const auto& box : layout.boxes) {
+        for (const auto& tab : box.tabs) {
+            const auto key = storageCategory(tab);
+            if (key.empty() || key == "folders")
+                continue;
+            if (!safeStorageDirectory(storage / winshun::wide(key), false, layout.storageParent)) {
+                plan.storageUnavailable = true;
+                return plan;
+            }
+            categories.emplace(key, tab.title);
+        }
+    }
     std::vector<std::filesystem::path> reserved;
     std::error_code ec;
     for (std::filesystem::directory_iterator it(desktop, ec), end; !ec && it != end; it.increment(ec)) {
@@ -380,9 +393,7 @@ OrganizePlan planNativeDesktop(const LayoutState& layout, const std::filesystem:
         });
         if (category == categories.end())
             continue;
-        const auto folder = desktop / L"WinShun Boxes" / winshun::wide(category->first);
-        if (!safeStorageDirectory(folder, false))
-            continue;
+        const auto folder = storage / winshun::wide(category->first);
         const auto id = identityOf(FileHandle(file).value);
         if (id.empty())
             continue;
@@ -394,7 +405,75 @@ OrganizePlan planNativeDesktop(const LayoutState& layout, const std::filesystem:
     return plan;
 }
 
-static OrganizeResult executeNativePlan(const OrganizePlan& plan, const std::filesystem::path& dataDir)
+namespace {
+
+bool differentDrive(const std::filesystem::path& from, const std::filesystem::path& to)
+{
+    return _wcsicmp(from.root_name().c_str(), to.root_name().c_str()) != 0;
+}
+
+// Remember which file Windows actually created. A same-sized replacement
+// between CopyFileEx and reopening the destination must not count as our copy.
+struct CopyTarget {
+    const std::atomic<bool>* stopping;
+    BY_HANDLE_FILE_INFORMATION info {};
+
+    static DWORD CALLBACK progress(LARGE_INTEGER, LARGE_INTEGER, LARGE_INTEGER, LARGE_INTEGER,
+        DWORD stream, DWORD reason, HANDLE, HANDLE target, LPVOID context)
+    {
+        auto& copy = *static_cast<CopyTarget*>(context);
+        if (copy.stopping && *copy.stopping)
+            return PROGRESS_CANCEL;
+        if (stream == 1 && reason == CALLBACK_STREAM_SWITCH && !::GetFileInformationByHandle(target, &copy.info))
+            return PROGRESS_CANCEL;
+        return PROGRESS_CONTINUE;
+    }
+
+    bool matches(HANDLE file) const
+    {
+        BY_HANDLE_FILE_INFORMATION now {};
+        return ::GetFileInformationByHandle(file, &now) && info.dwVolumeSerialNumber == now.dwVolumeSerialNumber
+            && info.nFileIndexHigh == now.nFileIndexHigh && info.nFileIndexLow == now.nFileIndexLow;
+    }
+};
+
+// Across drives a rename cannot preserve the file ID. Lock the source while
+// copying, then verify it again under a delete handle. Never remove it until
+// the new copy is flushed, held against replacement and recorded for undo.
+template<class Record>
+bool copyIdentified(const std::filesystem::path& from, const std::filesystem::path& to,
+    const std::string& expected, const std::atomic<bool>* stopping, Record record)
+{
+    CopyTarget target {stopping};
+    FILE_BASIC_INFO before {};
+    LARGE_INTEGER size {};
+    {
+        FileHandle source(from, GENERIC_READ, FILE_SHARE_READ);
+        if (expected.empty() || identityOf(source.value) != expected
+            || !::GetFileInformationByHandleEx(source.value, FileBasicInfo, &before, sizeof(before))
+            || (before.FileAttributes & FILE_ATTRIBUTE_READONLY) || !::GetFileSizeEx(source.value, &size)
+            || !::CopyFileExW(from.c_str(), to.c_str(), CopyTarget::progress, &target, nullptr, COPY_FILE_FAIL_IF_EXISTS))
+            return false;
+    }
+    FileHandle source(from, DELETE, FILE_SHARE_READ);
+    FileHandle copy(to, GENERIC_WRITE, FILE_SHARE_READ);
+    const auto newId = identityOf(copy.value);
+    FILE_BASIC_INFO after {};
+    LARGE_INTEGER copied {};
+    if (newId.empty() || !target.matches(copy.value) || identityOf(source.value) != expected
+        || !::GetFileInformationByHandleEx(source.value, FileBasicInfo, &after, sizeof(after))
+        || after.ChangeTime.QuadPart != before.ChangeTime.QuadPart
+        || !::GetFileSizeEx(copy.value, &copied) || copied.QuadPart != size.QuadPart
+        || !::FlushFileBuffers(copy.value) || !record(newId))
+        return false; // If either copy might have changed, preserve both.
+    FILE_DISPOSITION_INFO disposition {TRUE};
+    return ::SetFileInformationByHandle(source.value, FileDispositionInfo, &disposition, sizeof(disposition)) != FALSE;
+}
+
+} // namespace
+
+static OrganizeResult executeNativePlan(const OrganizePlan& plan, const std::filesystem::path& dataDir,
+    const std::atomic<bool>* stopping)
 {
     OrganizeResult res;
     bool readable = false;
@@ -406,10 +485,13 @@ static OrganizeResult executeNativePlan(const OrganizePlan& plan, const std::fil
     }
     UndoBatch batch;
     batch.id = makeId("native");
+    batch.desktop = winshun::utf8(plan.desktop.wstring());
+    batch.storageParent = plan.storageParent;
     batch.timestampSec = static_cast<std::int64_t>(std::time(nullptr));
     for (const auto& m : plan.moves) {
-        if (m.identity.empty() || m.to.parent_path().parent_path().parent_path() != m.from.parent_path()
-            || !safeStorageDirectory(m.to.parent_path(), false) || ::GetFileAttributesW(m.to.c_str()) != INVALID_FILE_ATTRIBUTES) {
+        if (m.identity.empty() || m.from.parent_path() != plan.desktop
+            || m.to.parent_path().parent_path() != storageRoot(plan.storageParent, plan.desktop)
+            || !safeStorageDirectory(m.to.parent_path(), false, plan.storageParent) || ::GetFileAttributesW(m.to.c_str()) != INVALID_FILE_ATTRIBUTES) {
             ++res.failed;
             continue;
         }
@@ -422,10 +504,19 @@ static OrganizeResult executeNativePlan(const OrganizePlan& plan, const std::fil
             res.lastError = "undo.json";
             return res;
         }
-        for (const auto& move : batch.moves) {
+        for (auto& move : history.back().moves) {
             const auto from = winshun::fsPath(move.from);
             const auto to = winshun::fsPath(move.to);
-            if (safeStorageDirectory(to.parent_path(), true) && renameIdentified(from, to, move.identity)) {
+            const auto record = [&](const std::string& id) {
+                move.identity = id;
+                if (saveUndoHistory(dataDir, history))
+                    return true;
+                res.lastError = "undo.json";
+                return false;
+            };
+            if ((!stopping || !*stopping) && safeStorageDirectory(to.parent_path(), true, plan.storageParent)
+                && (differentDrive(from, to) ? copyIdentified(from, to, move.identity, stopping, record)
+                                             : renameIdentified(from, to, move.identity))) {
                 res.completed.push_back(move);
                 ++res.moved;
             } else {
@@ -447,7 +538,8 @@ static OrganizeResult executeNativePlan(const OrganizePlan& plan, const std::fil
     return res;
 }
 
-OrganizeResult executeOrganizePlan(const OrganizePlan& plan, const std::filesystem::path& dataDir, bool useShellOp)
+OrganizeResult executeOrganizePlan(const OrganizePlan& plan, const std::filesystem::path& dataDir, bool useShellOp,
+    const std::atomic<bool>* stopping)
 {
     OrganizeResult res;
     if (plan.moves.empty())
@@ -455,7 +547,7 @@ OrganizeResult executeOrganizePlan(const OrganizePlan& plan, const std::filesyst
 
     const std::lock_guard lock(operationMutex);
     if (plan.nativeDesktop)
-        return executeNativePlan(plan, dataDir);
+        return executeNativePlan(plan, dataDir, stopping);
 
     bool readable = false;
     auto history = loadUndoHistory(dataDir, &readable);
@@ -558,6 +650,8 @@ std::vector<UndoBatch> loadUndoHistory(const std::filesystem::path& dataDir, boo
             continue;
         UndoBatch b;
         b.id = bj["id"].toString();
+        b.desktop = bj["desktop"].toString();
+        b.storageParent = bj["storageParent"].toString();
         b.timestampSec = bj["timestampSec"].toInt(0);
         for (const Json& mj : bj["moves"].toArray()) {
             const std::string from = mj["from"].toString();
@@ -575,7 +669,7 @@ std::vector<UndoBatch> loadUndoHistory(const std::filesystem::path& dataDir, boo
     return out;
 }
 
-UndoResult undoLastOrganize(const std::filesystem::path& dataDir)
+UndoResult undoLastOrganize(const std::filesystem::path& dataDir, const std::atomic<bool>* stopping)
 {
     const std::lock_guard lock(operationMutex);
     UndoResult res;
@@ -594,15 +688,19 @@ UndoResult undoLastOrganize(const std::filesystem::path& dataDir)
         const std::filesystem::path orig = winshun::fsPath(it->from);
         std::error_code ec;
         if (!it->identity.empty()) {
-            if (current.parent_path().parent_path().parent_path() != orig.parent_path()) {
+            // Older desktop batches had no parent: only the original desktop was allowed.
+            if ((!batch.desktop.empty() && winshun::fsPath(batch.desktop) != orig.parent_path())
+                || (!batch.storageParent.empty() && batch.desktop.empty())
+                || current.parent_path().parent_path() != storageRoot(batch.storageParent, orig.parent_path())) {
                 ++res.failed;
                 retry.moves.push_back(*it);
                 continue;
             }
             if (identityOf(FileHandle(orig).value) == it->identity)
                 continue; // Interrupted before this move, or already restored.
-            if (safeStorageDirectory(current.parent_path(), false)
-                && renameIdentified(current, orig, it->identity)) {
+            if ((!stopping || !*stopping) && safeStorageDirectory(current.parent_path(), false, batch.storageParent)
+                && (differentDrive(current, orig) ? copyIdentified(current, orig, it->identity, stopping, [](const auto&) { return true; })
+                                                  : renameIdentified(current, orig, it->identity))) {
                 ++res.restored;
             } else {
                 ++res.failed;

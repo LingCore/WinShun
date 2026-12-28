@@ -1541,6 +1541,8 @@ void BoxHost::rebuildWindows()
         layout = m_layout;
     }
 
+    const bool storageChanged = m_storageParent != layout.storageParent;
+    m_storageParent = layout.storageParent;
     if (layout.nativeDesktop && m_hidIconsForDesktopDblClick) {
         m_hidIconsForDesktopDblClick = false;
         if (winshun::env("WINSHUN_DESKBOX_NO_DESKTOP_TOGGLE") != "1")
@@ -1706,7 +1708,8 @@ void BoxHost::rebuildWindows()
         } else {
             const auto* oldTab = it->second->state.box.currentTab();
             const auto* newTab = b.currentTab();
-            if (!oldTab || !newTab || oldTab->id != newTab->id || oldTab->folderPath != newTab->folderPath) {
+            if (!oldTab || !newTab || oldTab->id != newTab->id || oldTab->folderPath != newTab->folderPath
+                || (storageChanged && !storageCategory(*newTab).empty())) {
                 it->second->subPathStack.clear();
                 it->second->state.selection = {};
                 it->second->resetScroll();
@@ -1774,15 +1777,15 @@ bool BoxHost::prepareFolder(const BoxWindow& bw, const Tab& tab)
 {
     if (storageCategory(tab).empty())
         return true;
-    const auto path = winshun::fsPath(resolveKnownPath(tab.folderPath));
+    const auto path = winshun::fsPath(resolveTabPath(tab, m_storageParent));
     const bool missing = ::GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES;
-    if (!safeStorageDirectory(path, true)) {
+    if (!safeStorageDirectory(path, true, m_storageParent)) {
         if (m_cb.onLog)
             m_cb.onLog("warning", "storage directory: access or reparse point");
         if (m_cb.onNotify)
-            m_cb.onNotify(tr(currentLanguage(), "请检查桌面 WinShun Boxes 的写入权限和目录链接。",
-                "請檢查桌面 WinShun Boxes 的寫入權限和目錄連結。",
-                "Check write access and folder links under WinShun Boxes on the desktop."));
+            m_cb.onNotify(tr(currentLanguage(), "请检查收纳位置是否可用、有写入权限且不含目录链接。",
+                "請檢查收納位置是否可用、有寫入權限且不含目錄連結。",
+                "Check that the storage location is available, writable and free of folder links."));
         return false;
     }
     if (missing)
@@ -1792,11 +1795,11 @@ bool BoxHost::prepareFolder(const BoxWindow& bw, const Tab& tab)
 
 std::wstring BoxHost::resolveTabFolder(const BoxWindow& bw, const Tab& tab) const
 {
-    const std::string resolved = resolveKnownPath(tab.folderPath);
+    const std::string resolved = resolveTabPath(tab, m_storageParent);
     if (resolved.empty())
         return {};
     std::filesystem::path p = winshun::fsPath(resolved);
-    if (!storageCategory(tab).empty() && !safeStorageDirectory(p, false))
+    if (!storageCategory(tab).empty() && !safeStorageDirectory(p, false, m_storageParent))
         return {};
     for (const std::wstring& seg : bw.subPathStack)
         p /= seg;
@@ -3364,11 +3367,11 @@ void BoxHost::updateOtherTabSearchHint(BoxWindow& bw)
         std::vector<FileEntry> raw;
         EntryScope scope;
         if (t.kind == BoxKind::Folder) {
-            const std::string resolved = resolveKnownPath(t.folderPath);
+            const std::string resolved = resolveTabPath(t, m_storageParent);
             if (resolved.empty())
                 continue;
             bool exists = false;
-            if (!storageCategory(t).empty() && !safeStorageDirectory(winshun::fsPath(resolved), false))
+            if (!storageCategory(t).empty() && !safeStorageDirectory(winshun::fsPath(resolved), false, m_storageParent))
                 continue;
             raw = enumerateFolder(winshun::wide(resolved), &exists);
             if (isDesktopToken(t.folderPath) && !pubDesktop.empty()) {

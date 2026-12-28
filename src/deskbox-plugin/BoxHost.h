@@ -163,6 +163,7 @@ private:
 
     std::mutex m_mutex;
     LayoutState m_layout;
+    std::string m_storageParent; // UI thread: location used by the current set of windows
     Look m_look;
     HostSettings m_settings;
     std::map<std::string, std::vector<FileEntry>> m_smartCache;

@@ -5,6 +5,7 @@
 
 #include "Model.h"
 
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -18,12 +19,15 @@ struct PlannedMove {
     std::string ruleId;
     std::string ruleName;
     bool renamedForCollision = false;
-    std::string identity; // Same-volume native desktop moves only.
+    std::string identity; // Native desktop file identity at preview time.
 };
 
 struct OrganizePlan {
     std::vector<PlannedMove> moves;
     bool nativeDesktop = false;
+    std::filesystem::path desktop;
+    std::string storageParent;
+    bool storageUnavailable = false;
     int skippedSystem = 0;
     int skippedReparse = 0;
     int skippedUnmatched = 0;
@@ -39,6 +43,8 @@ struct UndoBatch {
     std::string id;
     std::int64_t timestampSec = 0;
     std::vector<UndoMove> moves;
+    std::string storageParent; // snapshot for undo after changing the category location
+    std::string desktop;
     std::vector<std::string> createdDirs; // dirs created during execution (UTF-8)
 };
 
@@ -76,10 +82,11 @@ OrganizePlan planNativeDesktop(const LayoutState& layout, const std::filesystem:
 // Executes `plan`, persists an UndoBatch in `<dataDir>/undo.json`.
 // When `useShellOp` is true, uses Windows IFileOperation (Explorer Ctrl+Z friendly);
 // otherwise uses MoveFileExW (used in unit tests or headless fallback).
-OrganizeResult executeOrganizePlan(const OrganizePlan& plan, const std::filesystem::path& dataDir, bool useShellOp = false);
+OrganizeResult executeOrganizePlan(const OrganizePlan& plan, const std::filesystem::path& dataDir, bool useShellOp = false,
+    const std::atomic<bool>* stopping = nullptr);
 
 // Undo history management (`<dataDir>/undo.json`, retains latest 20 batches).
 std::vector<UndoBatch> loadUndoHistory(const std::filesystem::path& dataDir, bool* readable = nullptr);
-UndoResult undoLastOrganize(const std::filesystem::path& dataDir);
+UndoResult undoLastOrganize(const std::filesystem::path& dataDir, const std::atomic<bool>* stopping = nullptr);
 
 } // namespace deskbox

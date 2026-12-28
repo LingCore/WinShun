@@ -22,6 +22,7 @@ struct ManagerState {
     std::string noticeText;
     std::string noticeTone; // ok | warn | error
     std::optional<BackupInfo> pendingDeletion;
+    std::optional<std::string> storageDraft;
     OrganizePlan lastPlan;
     std::string editingNoteBoxId;
     std::string editingNoteTabId;

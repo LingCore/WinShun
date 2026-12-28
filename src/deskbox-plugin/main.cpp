@@ -501,8 +501,8 @@ protected:
         cbs.onLayoutChanged = [this](const deskbox::LayoutState& next) {
             {
                 const std::lock_guard lock(m_mutex);
-                if (m_layout.nativeDesktop != next.nativeDesktop)
-                    return; // A pending legacy drag/save must not undo a mode switch.
+                if (m_layout.nativeDesktop != next.nativeDesktop || m_layout.storageParent != next.storageParent)
+                    return; // An older drag/save must not undo a mode or location switch.
                 m_layout = next;
             }
             saveState();
@@ -861,7 +861,7 @@ protected:
             zh("投屏/录屏时隐藏所有盒子里的文件名和缩略图", "Hide filenames and thumbnails across every box"), kIconPrivacy);
         if (layout.nativeDesktop)
             addCmd("auto-categorize", zh("预览按类型收纳", "Preview Category Moves"),
-                zh("确认后移动到桌面的 WinShun Boxes 文件夹", "Move files to WinShun Boxes on your desktop after review"), kIconOrganize);
+                zh("确认后移动到 ", "Review moves to ") + winshun::utf8(deskbox::storageRoot(layout.storageParent, winshun::fsPath(deskbox::resolveKnownPath("%DESKTOP%"))).wstring()), kIconOrganize);
         else
             addCmd("auto-categorize", zh("按类型收纳…", "Organize by Category…"),
                 zh("先切换到原生桌面，再预览要移动的文件", "Switch to the Windows desktop before reviewing moves"), kIconOrganize);
@@ -887,7 +887,7 @@ protected:
             std::string sub;
             const char* icon = kIconFolder;
             if (t->kind == deskbox::BoxKind::Folder) {
-                sub = zh("文件夹盒子 · ", "Folder Box · ") + t->folderPath;
+                sub = zh("文件夹盒子 · ", "Folder Box · ") + deskbox::resolveTabPath(*t, layout.storageParent);
                 icon = kIconFolder;
             } else if (t->kind == deskbox::BoxKind::Smart) {
                 sub = zh("智能盒子 · ", "Smart Box · ") + (t->smartQuery.empty() ? zh("最近文件", "Recent files") : t->smartQuery);
@@ -988,10 +988,18 @@ protected:
             const std::string boxId = a.item["data"]["boxId"].toString();
             const std::string folder = a.item["data"]["folder"].toString();
             if (a.action == "open" && !folder.empty()) {
-                const auto path = deskbox::resolveKnownPath(folder);
-                if (!deskbox::storageCategory(deskbox::Tab {.folderPath = folder}).empty()
-                    && !deskbox::safeStorageDirectory(winshun::fsPath(path), true))
-                    return {effect::notify(zh("请检查桌面 WinShun Boxes 的写入权限和目录链接。", "Check permissions and folder links under WinShun Boxes."))};
+                const deskbox::Tab tab {.folderPath = folder};
+                std::string parent;
+                {
+                    const std::lock_guard lock(m_mutex);
+                    parent = m_layout.storageParent;
+                }
+                const auto path = deskbox::resolveTabPath(tab, parent);
+                if (!deskbox::storageCategory(tab).empty()
+                    && !deskbox::safeStorageDirectory(winshun::fsPath(path), true, parent)) {
+                    log("warning", "deskbox stage=open_category error=storage_unavailable");
+                    return {effect::notify(zh("请检查收纳位置、文件夹权限和目录链接。", "Check the storage location, permissions and folder links."))};
+                }
                 if (m_host)
                     m_host->refreshAllFolders();
                 return {effect::openPath(path), effect::hide()};
@@ -1214,6 +1222,10 @@ protected:
             replaceLayout(std::move(next), zh("已备份旧布局。文件仍在原处，点「预览收纳」查看移动清单。", "Layout backed up. Files stayed in place. Select Preview Moves to review them."));
         } else if (id == "auto_categorize") {
             autoCategorizeDesktop(true);
+        } else if (id == "open_storage" && nativeDesktop()) {
+            setUiPanel("boxes", "storage");
+        } else if ((id == "save_storage" || id == "default_storage") && type == "click") {
+            changeStorage(id == "default_storage", winshun::trim(values["storage_parent"].toString()));
         } else if (id == "open_add_folder") {
             setUiPanel("boxes", "add_folder");
         } else if (id == "open_add_smart") {
@@ -1300,51 +1312,17 @@ protected:
             deskbox::OrganizePlan plan;
             {
                 const std::lock_guard lock(m_mutex);
-                if (m_ui.panel != "preview_organize" || m_ui.lastPlan.moves.empty())
+                if (m_transferring || m_ui.panel != "preview_organize" || m_ui.lastPlan.moves.empty())
                     return;
                 plan = std::exchange(m_ui.lastPlan, {});
-            }
-            const deskbox::OrganizeResult res = deskbox::executeOrganizePlan(plan, dataPath(), true);
-            {
-                const std::lock_guard lock(m_mutex);
                 m_ui.panel = "none";
-                m_ui.lastPlan = {};
-                if (plan.nativeDesktop) {
-                    for (auto& box : m_layout.boxes) {
-                        for (auto& tab : box.tabs) {
-                            if (deskbox::storageCategory(tab).empty())
-                                continue;
-                            auto order = tab.manualOrders.find(L"");
-                            if (order == tab.manualOrders.end())
-                                continue;
-                            for (const auto& move : res.completed)
-                                std::ranges::replace(order->second, winshun::wide(move.from), winshun::wide(move.to));
-                        }
-                    }
-                }
-                if (res.lastError == "undo.json") {
-                    log("warning", "organize: undo.json unavailable");
-                    m_ui.noticeTone = "warn";
-                    m_ui.noticeText = zh("已移动 ", "Moved ") + std::to_string(res.moved)
-                        + zh(" 个文件。无法读写撤销记录，请检查 undo.json 和磁盘空间。", " files. Check undo.json permissions and disk space.");
-                } else if (res.failed == 0) {
-                    m_ui.noticeTone = "ok";
-                    m_ui.noticeText = zh("已整理 ", "Organized ") + std::to_string(res.moved) + zh(" 个文件，随时可一键撤销", " files (Undo available)");
-                } else {
-                    m_ui.noticeTone = "warn";
-                    m_ui.noticeText = zh("已移动 ", "Moved ") + std::to_string(res.moved) + zh(" 个文件，", " files, ")
-                        + std::to_string(res.failed) + (plan.nativeDesktop
-                            ? zh(" 个未移动。请检查同名文件、权限或文件占用。", " skipped. Check conflicts, permissions and file locks.")
-                            : zh(" 个失败（", " failed (") + res.lastError + ")");
-                }
             }
-            if (plan.nativeDesktop) {
-                saveState();
-                syncHostLayout();
-            } else if (m_host) {
-                m_host->refreshAllFolders();
+            if (plan.nativeDesktop && !plan.storageParent.empty()) {
+                setNotice("info", deskbox::tr(deskbox::langOf(locale()), "正在收纳文件…", "正在收納檔案…", "Moving files…"));
+                startStorageTask([this, plan = std::move(plan)] { finishOrganize(plan); });
+            } else {
+                finishOrganize(plan);
             }
-            refreshManagerUi();
         } else if (id == "undo_organize") {
             runUndoFromCommand(true);
         } else if (id == "recycle_backup" && type == "click") {
@@ -1404,6 +1382,8 @@ protected:
         }
         m_requestCv.notify_all();
         m_smartCv.notify_all();
+        if (m_storageThread.joinable())
+            m_storageThread.join();
         if (m_requestThread.joinable())
             m_requestThread.join();
         if (m_smartThread.joinable())
@@ -1465,11 +1445,43 @@ private:
         return m_layout.nativeDesktop;
     }
 
+    void changeStorage(bool useDesktop, const std::string& folder)
+    {
+        const auto lang = deskbox::langOf(locale());
+        deskbox::LayoutState next;
+        {
+            const std::lock_guard lock(m_mutex);
+            if (m_ui.panel != "storage" || m_ui.activeTab != "boxes" || !m_layout.nativeDesktop)
+                return;
+            next = m_layout;
+            m_ui.storageDraft = folder;
+        }
+        const auto parent = useDesktop ? std::optional<std::string>("") : deskbox::chosenStorageParent(folder);
+        if (!parent) {
+            log("warning", "deskbox stage=storage_location error=invalid_parent");
+            setNotice("warn", deskbox::tr(lang, "请选择已有的本地文件夹，避开目录链接和收纳子目录。",
+                "請選取現有的本機資料夾，避開目錄連結及收納子目錄。",
+                "Choose an existing local folder outside links and category subfolders."));
+            return;
+        }
+        if (*parent == next.storageParent) {
+            setUiPanel("boxes", "none");
+            return;
+        }
+        next.storageParent = *parent;
+        replaceLayout(std::move(next), deskbox::tr(lang, "已切换收纳位置，原文件没有移动。",
+            "已切換收納位置，原檔案沒有移動。", "Storage changed. Existing files stayed in place."), true);
+    }
+
     // Commit the backup and the new layout before changing either window layer.
-    void replaceLayout(deskbox::LayoutState next, const std::string& notice)
+    void replaceLayout(deskbox::LayoutState next, const std::string& notice, bool switchingStorage = false)
     {
         if (m_layoutBlocked)
             return;
+        if (m_transferring) {
+            setNotice("warn", zh("请等文件处理完再切换。", "Wait until the transfer finishes before switching."));
+            return;
+        }
         std::string err;
         bool before = false;
         next.onboardingShown = true;
@@ -1480,6 +1492,9 @@ private:
             const std::lock_guard diskLock(m_layoutWrite);
             const std::lock_guard lock(m_mutex);
             before = m_layout.hideDesktopIcons;
+            // The collection is local to this machine, not a layout preference.
+            if (!switchingStorage)
+                next.storageParent = m_layout.storageParent;
             if (deskbox::createLayoutBackup(dataPath(), m_layout, &err)
                 && deskbox::saveLayoutFile(dataPath() / L"layout.json", next, &err)) {
                 if (!m_layout.nativeDesktop && next.nativeDesktop)
@@ -1835,6 +1850,7 @@ private:
             const std::lock_guard lock(m_mutex);
             m_ui.activeTab = tab;
             m_ui.panel = panel;
+            m_ui.storageDraft.reset();
             m_ui.noticeText.clear();
             m_ui.boxOpacityPct = m_hostSettings.boxOpacityPct;
             m_ui.boxBlurPct = m_hostSettings.boxBlurPct;
@@ -1880,7 +1896,7 @@ private:
         }
         const deskbox::ConflictReport conflicts = deskbox::detectDesktopConflicts(dbl, chinese());
         updateUi(deskbox::buildManagerWindow(layout, ui, deskbox::loadUndoHistory(dataPath()),
-            deskbox::listLayoutBackups(dataPath()), deskbox::langOf(locale()), conflicts));
+            deskbox::listLayoutBackups(dataPath()), deskbox::langOf(locale()), conflicts), &m_stopping);
     }
 
     void setUiPanel(const std::string& tab, const std::string& panel)
@@ -1889,6 +1905,7 @@ private:
             const std::lock_guard lock(m_mutex);
             m_ui.activeTab = tab;
             m_ui.panel = panel;
+            m_ui.storageDraft.reset();
             m_ui.noticeText.clear();
         }
         refreshManagerUi();
@@ -1914,11 +1931,13 @@ private:
         deskbox::OrganizePlan plan = categories
             ? deskbox::planNativeDesktop(layout, winshun::fsPath(deskbox::resolveKnownPath("%DESKTOP%")))
             : deskbox::planOrganize(layout.rules);
+        if (plan.storageUnavailable)
+            log("warning", "deskbox stage=preview_category error=storage_unavailable");
         deskbox::ManagerState ui;
         bool dbl = true;
         {
             const std::lock_guard lock(m_mutex);
-            if (layout.nativeDesktop != m_layout.nativeDesktop)
+            if (layout.nativeDesktop != m_layout.nativeDesktop || layout.storageParent != m_layout.storageParent)
                 return;
             m_ui.activeTab = "organize";
             m_ui.panel = "preview_organize";
@@ -1937,9 +1956,91 @@ private:
         }
     }
 
+    // A collection on a different drive can take minutes to copy. Keep it
+    // off both the desktop STA and the queue used for opening files/previews.
+    void startStorageTask(std::function<void()> task)
+    {
+        const std::lock_guard lock(m_mutex);
+        if (m_stopping || m_transferring.exchange(true))
+            return;
+        m_storageThread = std::jthread([this, task = std::move(task)] {
+            try {
+                task();
+            } catch (...) {
+                log("warning", "deskbox stage=storage_transfer error=exception");
+                notifyUser(zh("收纳中断，请检查收纳目录和磁盘空间。", "Transfer interrupted. Check storage and free space."));
+            }
+            m_transferring = false;
+        });
+    }
+
+    void finishOrganize(const deskbox::OrganizePlan& plan)
+    {
+        const deskbox::OrganizeResult res = deskbox::executeOrganizePlan(plan, dataPath(), true, &m_stopping);
+        {
+            const std::lock_guard lock(m_mutex);
+            if (plan.nativeDesktop) {
+                for (auto& box : m_layout.boxes) {
+                    for (auto& tab : box.tabs) {
+                        if (deskbox::storageCategory(tab).empty())
+                            continue;
+                        auto order = tab.manualOrders.find(L"");
+                        if (order == tab.manualOrders.end())
+                            continue;
+                        for (const auto& move : res.completed)
+                            std::ranges::replace(order->second, winshun::wide(move.from), winshun::wide(move.to));
+                    }
+                }
+            }
+            if (res.lastError == "undo.json") {
+                log("warning", "organize: undo.json unavailable");
+                m_ui.noticeTone = "warn";
+                m_ui.noticeText = zh("已移动 ", "Moved ") + std::to_string(res.moved)
+                    + zh(" 个文件。无法读写撤销记录，请检查 undo.json 和磁盘空间。", " files. Check undo.json permissions and disk space.");
+            } else if (res.failed == 0) {
+                m_ui.noticeTone = "ok";
+                m_ui.noticeText = zh("已整理 ", "Organized ") + std::to_string(res.moved) + zh(" 个文件，随时可一键撤销", " files (Undo available)");
+            } else {
+                m_ui.noticeTone = "warn";
+                m_ui.noticeText = zh("已移动 ", "Moved ") + std::to_string(res.moved) + zh(" 个文件，", " files, ")
+                    + std::to_string(res.failed) + (plan.nativeDesktop
+                        ? zh(" 个未完成。请检查重名、文件占用、权限和磁盘空间。跨盘中断时可能保留两份文件。",
+                            " incomplete. Check names, locks, permissions and free space. Interrupted transfers may leave both copies.")
+                        : zh(" 个失败（", " failed (") + res.lastError + ")");
+            }
+        }
+        if (res.failed && plan.nativeDesktop)
+            log("warning", "deskbox stage=category_move failed=" + std::to_string(res.failed));
+        if (plan.nativeDesktop) {
+            saveState();
+            syncHostLayout();
+        } else if (m_host) {
+            m_host->refreshAllFolders();
+        }
+        refreshManagerUi();
+    }
+
     std::string runUndoFromCommand(bool updateManager = false)
     {
-        const deskbox::UndoResult res = deskbox::undoLastOrganize(dataPath());
+        const auto busy = deskbox::tr(deskbox::langOf(locale()), "正在处理文件，请稍候。", "正在處理檔案，請稍候。", "File transfer in progress. Please wait.");
+        if (m_transferring)
+            return busy;
+        const auto history = deskbox::loadUndoHistory(dataPath());
+        if (history.empty() || history.back().storageParent.empty())
+            return finishUndo(updateManager);
+        if (updateManager)
+            setNotice("info", busy);
+        startStorageTask([this, updateManager] {
+            const auto result = finishUndo(updateManager);
+            if (!updateManager)
+                notifyUser(result);
+        });
+        return busy;
+    }
+
+    std::string finishUndo(bool updateManager)
+    {
+        const deskbox::UndoResult res = deskbox::undoLastOrganize(dataPath(), &m_stopping);
         if (m_host)
             m_host->refreshAllFolders();
         const int pending = res.failed + res.skipped;
@@ -1949,8 +2050,9 @@ private:
         } else if (pending == 0) {
             message = zh("已撤销上次整理，还原了 ", "Undid last organize: restored ") + std::to_string(res.restored) + zh(" 个文件", " files");
         } else {
+            log("warning", "deskbox stage=undo_organize pending=" + std::to_string(pending));
             message = zh("已还原 ", "Restored ") + std::to_string(res.restored) + zh(" 个文件，", " files, ")
-                + std::to_string(pending) + zh(" 个未恢复。请检查同名文件、权限或文件占用。", " not restored. Check conflicts, permissions and file locks.");
+                + std::to_string(pending) + zh(" 个未恢复。请检查收纳位置、同名文件、权限、占用和磁盘空间。", " not restored. Check storage, conflicts, permissions, locks and free space.");
         }
         if (updateManager)
             setNotice(!res.batchId.empty() && pending == 0 ? "ok" : "warn", message);
@@ -2230,6 +2332,8 @@ private:
     std::deque<HostRequest> m_requests;
     std::condition_variable m_requestCv;
     std::thread m_requestThread;
+    std::atomic<bool> m_transferring {false};
+    std::jthread m_storageThread;
 };
 
 } // namespace

@@ -276,13 +276,83 @@ void useNativeDesktop(LayoutState& state)
     }
 }
 
+namespace {
+
+// A custom parent is chosen by the user and must already exist. Check each
+// component again before use, even if the layout came from a backup.
+bool localStorageParent(const std::filesystem::path& parent)
+{
+    const auto drive = parent.root_name().wstring();
+    if (!parent.is_absolute() || drive.size() != 2 || drive[1] != L':'
+        || ::GetDriveTypeW(parent.root_path().c_str()) != DRIVE_FIXED)
+        return false;
+    auto path = parent.root_path();
+    for (const auto& part : parent.relative_path()) {
+        const auto& name = part.native();
+        if (name.empty() || name.back() == L'.' || name.back() == L' ' || name.find(L':') != std::wstring::npos
+            || _wcsicmp(name.c_str(), L"WinShun Boxes") == 0)
+            return false;
+        path /= part;
+        const DWORD attrs = ::GetFileAttributesW(path.c_str());
+        if (attrs == INVALID_FILE_ATTRIBUTES || !(attrs & FILE_ATTRIBUTE_DIRECTORY) || (attrs & FILE_ATTRIBUTE_REPARSE_POINT))
+            return false;
+    }
+    return true;
+}
+
+} // namespace
+
+std::filesystem::path storageRoot(const std::string& parent, const std::filesystem::path& desktop)
+{
+    const auto base = parent.empty() ? desktop : winshun::fsPath(parent);
+    return base.is_absolute() ? base / L"WinShun Boxes" : std::filesystem::path();
+}
+
+std::optional<std::string> chosenStorageParent(const std::string& selected)
+{
+    if (selected.empty() || selected.find('\0') != std::string::npos)
+        return std::nullopt;
+    auto path = winshun::fsPath(selected).make_preferred();
+    if (!path.has_filename() && path != path.root_path())
+        path = path.parent_path();
+    // Picking the existing collection must not make WinShun Boxes inside itself.
+    if (_wcsicmp(path.filename().c_str(), L"WinShun Boxes") == 0)
+        path = path.parent_path();
+    const auto desktop = winshun::fsPath(resolveKnownPath("%DESKTOP%"));
+    if (!desktop.empty() && _wcsicmp(path.c_str(), desktop.c_str()) == 0)
+        return std::string();
+    if (!localStorageParent(path))
+        return std::nullopt;
+    const auto parent = winshun::utf8(path.wstring());
+    const auto root = storageRoot(parent, {});
+    for (auto key : categories) {
+        if (!safeStorageDirectory(root / winshun::wide(std::string(key)), false, parent))
+            return std::nullopt;
+    }
+    return parent;
+}
+
+std::string resolveTabPath(const Tab& tab, const std::string& parent)
+{
+    // Keep the stable legacy category token in the layout. Never expand
+    // environment variables in a literal directory returned by the picker.
+    const auto key = storageCategory(tab);
+    if (parent.empty() || key.empty())
+        return resolveKnownPath(tab.folderPath);
+    const auto root = storageRoot(parent, {});
+    return root.empty() ? std::string() : winshun::utf8((root / winshun::wide(key)).wstring());
+}
+
 // Never follow an existing junction for either component we manage. The known
 // Desktop itself can legitimately be redirected. Do not create it if missing.
-bool safeStorageDirectory(const std::filesystem::path& folder, bool create)
+bool safeStorageDirectory(const std::filesystem::path& folder, bool create, const std::string& parent)
 {
     const auto root = folder.parent_path();
     if (!folder.is_absolute() || root.filename() != L"WinShun Boxes"
         || std::ranges::find(categories, winshun::utf8(folder.filename().wstring())) == std::end(categories))
+        return false;
+    if (!parent.empty() && (parent.find('\0') != std::string::npos
+            || root.parent_path() != winshun::fsPath(parent) || !localStorageParent(root.parent_path())))
         return false;
     for (const auto& part : {root, folder}) {
         DWORD attrs = ::GetFileAttributesW(part.c_str());
@@ -924,6 +994,7 @@ Json toJson(const LayoutState& s)
         {"hidden", s.hidden},
         {"privacyMode", s.privacyMode},
         {"nativeDesktop", s.nativeDesktop},
+        {"storageParent", s.storageParent},
         {"hideDesktopIcons", s.hideDesktopIcons},
         {"nativeDesktopOfferShown", s.nativeDesktopOfferShown},
         {"onboardingShown", s.onboardingShown},
@@ -942,6 +1013,7 @@ std::optional<LayoutState> layoutFromJson(const Json& j)
     s.hidden = j["hidden"].toBool(false);
     s.privacyMode = j["privacyMode"].toBool(false);
     s.nativeDesktop = j["nativeDesktop"].toBool(false);
+    s.storageParent = j["storageParent"].toString();
     s.hideDesktopIcons = !s.nativeDesktop && j["hideDesktopIcons"].toBool(false);
     s.nativeDesktopOfferShown = j["nativeDesktopOfferShown"].toBool(false);
     // Existing pre-v1.3 layout files default onboardingShown to true so upgrading users aren't interrupted.

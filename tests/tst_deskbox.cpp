@@ -375,6 +375,106 @@ private slots:
         QVERIFY(loadUndoHistory(data).empty());
     }
 
+    void categoryStoragePreviewMoveAndUndo_data()
+    {
+        QTest::addColumn<bool>("besideTest");
+        QTest::newRow("system-temp") << false;
+        QTest::newRow("build-drive") << true;
+    }
+
+    void categoryStoragePreviewMoveAndUndo()
+    {
+        QFETCH(bool, besideTest);
+        QTemporaryDir temp;
+        QTemporaryDir target((besideTest ? QCoreApplication::applicationDirPath() : QDir::tempPath()) + u"/storage-XXXXXX"_s);
+        QVERIFY(temp.isValid() && target.isValid());
+        const auto root = std::filesystem::path(temp.path().toStdWString());
+        const auto desk = root / L"Desktop";
+        const auto data = root / L"data";
+        const auto source = desk / L"notes.txt";
+        const auto parent = std::filesystem::path(target.path().toStdWString());
+        const auto folder = parent / L"WinShun Boxes" / L"docs";
+        const auto dest = folder / source.filename();
+        const auto previous = desk / L"WinShun Boxes" / L"docs" / L"old.txt";
+        QVERIFY(writeBytes(source, "payload"));
+        QVERIFY(writeBytes(previous, "earlier"));
+        auto json = toJson(defaultLayout({0, 0, 1280, 720}, true));
+        json.set("storageParent", winshun::utf8(parent.wstring()));
+        const auto layout = layoutFromJson(json);
+        QVERIFY(layout);
+        const auto plan = planNativeDesktop(*layout, desk);
+        QCOMPARE(plan.moves.size(), 1u);
+        QCOMPARE(plan.moves.front().to, dest);
+        QVERIFY(!std::filesystem::exists(folder.parent_path()));
+        QVERIFY(writeBytes(dest, "occupied"));
+        QCOMPARE(executeOrganizePlan(plan, data).moved, 0);
+        const auto updated = planNativeDesktop(*layout, desk);
+        QCOMPARE(updated.moves.size(), 1u);
+        const auto moved = updated.moves.front().to;
+        QVERIFY(moved != dest);
+        QCOMPARE(executeOrganizePlan(updated, data).moved, 1);
+        QVERIFY(std::filesystem::exists(moved) && !std::filesystem::exists(source));
+        QVERIFY(writeBytes(source, "occupied"));
+        QCOMPARE(undoLastOrganize(data).failed, 1);
+        QVERIFY(std::filesystem::exists(moved));
+        std::filesystem::rename(source, desk / L"other.txt");
+        QCOMPARE(undoLastOrganize(data).restored, 1);
+        QVERIFY(std::filesystem::exists(previous) && std::filesystem::exists(dest));
+        QVERIFY(!std::filesystem::exists(moved));
+        QFile check(QString::fromStdWString(source.wstring()));
+        QVERIFY(check.open(QIODevice::ReadOnly));
+        QCOMPARE(check.readAll(), QByteArray("payload"));
+        check.close();
+        // An empty file also has a file ID. A replacement must not be undone.
+        const auto empty = desk / L"empty.txt";
+        QVERIFY(writeBytes(empty, ""));
+        auto again = planNativeDesktop(*layout, desk);
+        std::erase_if(again.moves, [&](const PlannedMove& m) { return m.from != empty; });
+        QCOMPARE(again.moves.size(), 1u);
+        QCOMPARE(executeOrganizePlan(again, data).moved, 1);
+        const auto saved = again.moves.front().to;
+        std::filesystem::rename(saved, folder / L"parked.txt");
+        QVERIFY(writeBytes(saved, "replacement"));
+        QCOMPARE(undoLastOrganize(data).failed, 1);
+        QVERIFY(!std::filesystem::exists(empty));
+        QVERIFY(std::filesystem::exists(saved));
+    }
+
+    void storageDoesNotRedirectMappingsOrFollowLinks()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        MadeLinks links;
+        const auto root = std::filesystem::path(temp.path().toStdWString());
+        const auto desktop = root / L"desktop";
+        const auto parent = root / L"files";
+        const auto original = desktop / L"book.pdf";
+        const auto outside = root / L"outside";
+        QVERIFY(writeBytes(original, "pdf"));
+        QVERIFY(std::filesystem::create_directory(parent));
+        QVERIFY(std::filesystem::create_directory(outside));
+        auto layout = defaultLayout({0, 0, 1280, 720}, true);
+        const auto chosen = chosenStorageParent(winshun::utf8(parent.wstring()));
+        QVERIFY(chosen && !chosen->empty());
+        layout.storageParent = *chosen;
+        const auto& docs = layout.boxes[1].tabs.front();
+        const auto storage = parent / L"WinShun Boxes";
+        QCOMPARE(winshun::fsPath(resolveTabPath(docs, *chosen)), storage / L"docs");
+        const Tab mapping {.folderPath = winshun::utf8(outside.wstring())};
+        QCOMPARE(resolveTabPath(mapping, *chosen), mapping.folderPath);
+        QCOMPARE(chosenStorageParent(winshun::utf8(storage.wstring())), chosen);
+        const auto plan = planNativeDesktop(layout, desktop);
+        QCOMPARE(plan.moves.size(), 1u);
+        std::filesystem::rename(parent, root / L"old");
+        QVERIFY(planNativeDesktop(layout, desktop).storageUnavailable);
+        QVERIFY(!std::filesystem::exists(desktop / L"WinShun Boxes"));
+        QVERIFY(makeJunction(links << QString::fromStdWString(parent.wstring()), QString::fromStdWString(outside.wstring())));
+        QVERIFY(!chosenStorageParent(*chosen));
+        QCOMPARE(executeOrganizePlan(plan, root / L"data").moved, 0);
+        QVERIFY(std::filesystem::is_empty(outside));
+        QVERIFY(std::filesystem::exists(original));
+    }
+
     void desktopIconLayout()
     {
         using winshun::Json;
@@ -1664,6 +1764,8 @@ private slots:
         QCOMPARE(mgrWithConflict["body"].toArray()[0]["type"].toString(), std::string("banner"));
         QCOMPARE(mgrWithConflict["body"].toArray()[0]["tone"].toString(), std::string("warn"));
         QCOMPARE(mgrWithConflict["body"].toArray()[0]["action"]["id"].toString(), std::string("recheck_conflicts"));
+        ui.noticeText = "Storage changed. Existing files stayed in place.";
+        QVERIFY(buildManagerWindow(layout, ui, {}, {}, Lang::En, thirdParty)["scrollable"].toBool());
     }
 
     void processPipeLifecycleAndPreview()
@@ -1781,6 +1883,70 @@ private slots:
         QCOMPARE(proc.exitCode(), 0);
     }
 
+    void changeCategoryStorageWithoutMovingFiles()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto dir = std::filesystem::path(temp.path().toStdWString());
+        const auto folder = dir / L"资料";
+        const auto root = folder / L"WinShun Boxes";
+        QVERIFY(writeBytes(folder / L"untouched.txt", "original"));
+        auto original = defaultLayout({0, 0, 1280, 720}, true);
+        original.hidden = true;
+        original.onboardingShown = true;
+        const auto file = dir / L"layout.json";
+        QVERIFY(saveLayoutFile(file, original));
+        QProcess proc;
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.insert(u"WINSHUN_DESKBOX_NO_DESKTOP_TOGGLE"_s, u"1"_s);
+        proc.setProcessEnvironment(env);
+        proc.start(QString::fromUtf8(WINSHUN_DESKBOX_EXE), {});
+        QVERIFY(proc.waitForStarted());
+        int seq = 1;
+        const auto stop = qScopeGuard([&] {
+            rpcCall(proc, ++seq, u"shutdown"_s, {});
+            proc.waitForFinished(5000);
+        });
+        QVERIFY(rpcCall(proc, seq, u"initialize"_s, {
+            {u"dataDir"_s, temp.path()}, {u"pluginDir"_s, temp.path()},
+            {u"capabilities"_s, QJsonObject {{u"hostUi"_s, true}}},
+        }).contains(u"result"_s));
+        const auto click = [&](QString id, QString path = {}) {
+            const QJsonObject event {{u"windowId"_s, u"main"_s}, {u"type"_s, u"click"_s}, {u"id"_s, id},
+                {u"values"_s, QJsonObject {{u"storage_parent"_s, path}}}};
+            proc.write(QJsonDocument(QJsonObject {{u"jsonrpc"_s, u"2.0"_s}, {u"method"_s, u"ui/event"_s},
+                {u"params"_s, event}}).toJson(QJsonDocument::Compact) + '\n');
+            QJsonObject update;
+            rpcCall(proc, ++seq, u"trayMenu"_s, {}, &update);
+            return QJsonDocument(update).toJson(QJsonDocument::Compact);
+        };
+        QVERIFY(click(u"open_storage"_s).contains("storage_parent"));
+        QVERIFY(click(u"save_storage"_s, u"..\\bad"_s).contains(R"("tone":"warn")"));
+        QVERIFY(listLayoutBackups(dir).empty());
+        const auto parent = QDir::toNativeSeparators(QString::fromStdWString(folder.wstring()));
+        QVERIFY(click(u"save_storage"_s, parent).contains(R"("tone":"ok")"));
+        const auto saved = loadLayoutFile(file);
+        QVERIFY(saved);
+        QCOMPARE(toJson(*saved)["storageParent"].toString(), parent.toStdString());
+        QCOMPARE(listLayoutBackups(dir).size(), 1u);
+        QVERIFY(!std::filesystem::exists(root));
+        const auto backup = listLayoutBackups(dir).front();
+        const QJsonObject restore {{u"windowId"_s, u"main"_s}, {u"type"_s, u"itemAction"_s},
+            {u"id"_s, u"backups_list"_s}, {u"action"_s, u"restore_backup"_s},
+            {u"item"_s, QJsonObject {{u"id"_s, QString::fromStdString(backup.name)}}}};
+        proc.write(QJsonDocument(QJsonObject {{u"jsonrpc"_s, u"2.0"_s}, {u"method"_s, u"ui/event"_s},
+            {u"params"_s, restore}}).toJson(QJsonDocument::Compact) + '\n');
+        rpcCall(proc, ++seq, u"trayMenu"_s, {});
+        QCOMPARE(loadLayoutFile(file)->storageParent, parent.toStdString());
+        click(u"reset_layout"_s);
+        QCOMPARE(toJson(*loadLayoutFile(file))["storageParent"].toString(), parent.toStdString());
+        click(u"open_storage"_s);
+        QVERIFY(click(u"default_storage"_s).contains(R"("tone":"ok")"));
+        QVERIFY(toJson(*loadLayoutFile(file))["storageParent"].toString().empty());
+        QVERIFY(std::filesystem::exists(folder / L"untouched.txt"));
+        QVERIFY(!std::filesystem::exists(root));
+    }
+
     void legacyOrganizeRequiresNativeDesktopConsent()
     {
         QTemporaryDir temp;
@@ -1873,6 +2039,52 @@ private slots:
         QVERIFY(updated->onboardingShown);
     }
 
+    void undoAfterStorageSwitch()
+    {
+        QTemporaryDir temp;
+        QTemporaryDir target(QCoreApplication::applicationDirPath() + u"/storage-XXXXXX"_s);
+        QVERIFY(temp.isValid() && target.isValid());
+        const auto data = std::filesystem::path(temp.path().toStdWString());
+        const auto desk = data / L"test-desktop";
+        const auto original = desk / L"book.pdf";
+        const std::string content(8 * 1024 * 1024, 'a');
+        QVERIFY(writeBytes(original, content));
+        auto layout = defaultLayout({0, 0, 1280, 720}, false);
+        layout.storageParent = target.path().toStdString();
+        const auto plan = planNativeDesktop(layout, desk);
+        QCOMPARE(plan.moves.size(), 1u);
+        QElapsedTimer timer;
+        timer.start();
+        QCOMPARE(executeOrganizePlan(plan, data).moved, 1);
+        const auto moveMs = timer.elapsed();
+        layout.hidden = layout.onboardingShown = true;
+        layout.storageParent.clear();
+        QVERIFY(saveLayoutFile(data / L"layout.json", layout));
+
+        QProcess proc;
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.insert(u"WINSHUN_DESKBOX_NO_DESKTOP_TOGGLE"_s, u"1"_s);
+        proc.setProcessEnvironment(env);
+        proc.start(QString::fromUtf8(WINSHUN_DESKBOX_EXE), {});
+        QVERIFY(proc.waitForStarted());
+        QVERIFY(rpcCall(proc, 1, u"initialize"_s, {
+            {u"dataDir"_s, temp.path()}, {u"pluginDir"_s, temp.path()},
+            {u"capabilities"_s, QJsonObject {{u"hostUi"_s, true}}},
+        }).contains(u"result"_s));
+        timer.restart();
+        proc.write(R"({"jsonrpc":"2.0","method":"ui/event","params":{"windowId":"main","type":"click","id":"undo_organize"}})" "\n");
+        QVERIFY(rpcCall(proc, 2, u"trayMenu"_s, {}).contains(u"result"_s));
+        const auto responseMs = timer.elapsed();
+        QTRY_VERIFY(!std::filesystem::exists(plan.moves.front().to) && std::filesystem::exists(original));
+        qInfo() << "8 MiB move (ms)" << moveMs << "menu during undo (ms)" << responseMs << "undo observed (ms)" << timer.elapsed();
+        QVERIFY(rpcCall(proc, 3, u"shutdown"_s, {}).contains(u"result"_s));
+        QVERIFY(proc.waitForFinished(5000));
+        QVERIFY(loadUndoHistory(data).empty());
+        QFile file(QString::fromStdWString(original.wstring()));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QVERIFY(file.readAll().toStdString() == content);
+    }
+
     void undoConflictShowsWarningAndCanRetry()
     {
         QTemporaryDir temp;
@@ -1919,13 +2131,21 @@ private slots:
         QVERIFY(proc.waitForFinished(5000));
     }
 
+    void openAndPreviewFromBox_data()
+    {
+        QTest::addColumn<bool>("category");
+        QTest::newRow("mapped") << false;
+        QTest::newRow("custom-storage") << true;
+    }
+
     void openAndPreviewFromBox()
     {
+        QFETCH(bool, category);
         QTemporaryDir temp;
         QVERIFY(temp.isValid());
         const auto root = std::filesystem::path(temp.path().toStdWString());
-        const auto files = root / L"files";
-        QVERIFY(std::filesystem::create_directory(files));
+        const auto files = category ? root / L"WinShun Boxes" / L"apps" : root / L"files";
+        QVERIFY(std::filesystem::create_directories(files));
         const auto path = files / L"Sample App.lnk";
         // Even if this regresses to direct execution, the target only renders test images.
         Microsoft::WRL::ComPtr<IShellLinkW> link;
@@ -1938,7 +2158,10 @@ private slots:
         LayoutState layout {.nativeDesktop = true, .onboardingShown = true};
         auto& box = layout.boxes.emplace_back();
         box.id = "test";
-        box.tabs.push_back({.id = "files", .title = "Files", .folderPath = winshun::utf8(files.wstring())});
+        if (category)
+            layout.storageParent = winshun::utf8(root.wstring());
+        box.tabs.push_back({.id = "files", .title = "Files",
+            .folderPath = category ? "%DESKTOP%\\WinShun Boxes\\apps" : winshun::utf8(files.wstring())});
         QVERIFY(saveLayoutFile(root / L"layout.json", layout));
 
         QProcess proc;
