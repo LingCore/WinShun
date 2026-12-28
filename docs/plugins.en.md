@@ -580,6 +580,10 @@ wsbench --mcp-host --plugins D:\plugins --app-dir "C:\Program Files\WinShun"  # 
 - **Keyword taken.** It clashed with a Web search keyword or another plugin's; the user's own wins and the card says so. Pick another.
 - **Can the plugin folder be changed?** A `normal` plugin runs as you and can change what you can — that is what developer mode's reload relies on. Use `strict` to keep a plugin from changing itself.
 
+### Search box placeholder
+
+Declare `"searchPlaceholder": true` on a resident plugin with `start: "eager"` and `idleExitSec: 0`. The first enabled provider in catalog order wins. The asynchronous `placeholder` request sends only `opened` (a new opening versus a refresh) and `locale`. Return `{"text":"…","refreshMs":60000}`. The host shows one plain line, reverting to the default on failure, empty text or more than 512 UTF-16 units. A positive optional refresh interval is clamped to 1000–60000 ms while shown. Return local content immediately and fetch remote data in the background. See [One line](../src/yiyan-plugin/package/README.md).
+
 ### Web search host capability
 
 `webSearch: true` is reserved for official `winshun.web`: no `runtime`, an empty `commands` array, and sites from plugin settings. The host supplies URL handling, result rendering and a lazily loaded editor. An absent or disabled provider contributes no results or keywords and requests no suggestions. Legacy official URL manifests are adapted in memory without rewriting user files. Packaging sets `minWinShun` to the current host version.

@@ -882,6 +882,11 @@ std::optional<Manifest> Manifest::parse(const QByteArray& json, QString* error)
         }
     }
     m.settingsWindow = o.value(u"settingsWindow"_s).toBool();
+    if (o.contains(u"searchPlaceholder"_s) && !o.value(u"searchPlaceholder"_s).isBool())
+        check.fail(u"searchPlaceholder 要是布尔值"_s);
+    m.searchPlaceholder = o.value(u"searchPlaceholder"_s).toBool();
+    if (m.searchPlaceholder && (!m.resident() || m.runtime->start != StartWhen::Eager || m.runtime->idleExitSec != 0))
+        check.fail(u"searchPlaceholder 要常驻，start eager 和 idleExitSec 0"_s);
     if (o.contains(u"systemSwitches"_s) && !o.value(u"systemSwitches"_s).isBool())
         check.fail(u"systemSwitches 要是布尔值"_s);
     m.systemSwitches = o.value(u"systemSwitches"_s).toBool();

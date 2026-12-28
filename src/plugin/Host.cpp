@@ -884,6 +884,8 @@ void Host::setPluginSettings(const QString& id, const QJsonObject& settings)
     const auto it = m_plugins.find(id);
     if (it != m_plugins.end() && it->second->phase == Plugin::Phase::Ready && it->second->session)
         it->second->session->notify(u"settingsChanged"_s, {{u"settings"_s, pluginSettings(id)}});
+    if (const Entry* e = entry(id); e && e->manifest && e->manifest->searchPlaceholder)
+        emit placeholderSettingsChanged(id);
 }
 
 QString Host::dataDir(const QString& id) const

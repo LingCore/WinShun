@@ -624,6 +624,10 @@ wsbench --mcp-host --plugins D:\plugins --app-dir "C:\Program Files\WinShun"  # 
 - **关键字被占。** 和设置里"网页搜索"的关键字或别的插件撞了，用户设的赢，卡片上写明；改一个或让用户改。
 - **插件目录能被改吗。** `normal` 插件就是以你的身份运行，你能改的它都能改——这是开发者模式"改了脚本自动重载"的前提。要防插件改自己，用 `strict`。
 
+### 搜索框占位文字
+
+清单声明 `"searchPlaceholder": true`，需常驻、`start: "eager"`、`idleExitSec: 0`。启用多个时使用目录列表里的第一个。宿主在唤出和刷新时异步请求 `placeholder`，参数只有 `opened`（是否新唤出）和 `locale`，不传搜索词。返回 `{"text":"…","refreshMs":60000}`，单行纯文本，最多 512 个 UTF-16 单元。空值、超长或请求失败恢复默认。可省略刷新间隔，正值限于 1000–60000 毫秒，隐藏时停止。先返回本地内容，网络请求放后台。示例见 [一言](../src/yiyan-plugin/package/README.md)。
+
 ### 网页搜索宿主能力
 
 `webSearch: true` 为官方 `winshun.web` 保留：不声明 `runtime`，`commands` 为空，网站来自插件设置。宿主提供通用网址解析、结果渲染和懒加载编辑器；停用或缺少插件时不提供结果、不占用关键词、不请求建议。旧版官方零代码清单在内存中兼容为这一能力，不重写用户文件。插件包构建时将 `minWinShun` 设为当前主程序版本。

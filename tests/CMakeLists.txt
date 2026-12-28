@@ -854,6 +854,9 @@ winshun_test(tst_localsend
 # then three engines on 127.0.0.1 pairing, sharing and revoking.
 winshun_test(tst_shunsync LIBRARIES wsshunsync DEFINITIONS SHUNSYNC_VECTORS="${PROJECT_SOURCE_DIR}/docs/shunsync-test-vectors.json")
 
+winshun_app_test(tst_placeholder 30 --preview-results --placeholder --renderer d3d11)
+winshun_test(tst_yiyan DEFINITIONS YIYAN_EXE="$<TARGET_FILE:WinShunYiyan>" DEPENDS WinShunYiyan WinShunPluginHost)
+
 # winshun.break's clock (src/break-plugin/Schedule), built in again: the
 # notice, the wait for a pause in typing, long breaks, time away, quiet
 # times, postpone, skip and strict, with made-up times.

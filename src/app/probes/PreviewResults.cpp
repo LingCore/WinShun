@@ -46,6 +46,7 @@
 #include "FolderMenu.h"
 #include "Query.h"
 #include "Host.h"
+#include "Version.h"
 #include "PdfPreviewProbe.h"
 #include "Secrets.h"
 #include "platform/SiteIcons.h"
@@ -832,7 +833,7 @@ bool checkIconStandIn(QQmlEngine* qmlEngine, const QDir& output)
 // there is none yet, one unfavorited from the row; no row; the choices handed
 // on for the settings to keep. No app is ever opened: nothing here clicks a
 // tile with the left button or presses Enter on one.
-bool checkHomeApps(QQmlEngine* qmlEngine, const QDir& output)
+bool checkHomeApps(QQmlEngine* qmlEngine, const QDir& output, bool placeholder)
 {
     bool ok = true;
     const auto check = [&](bool condition, const QString& reason) {
@@ -853,7 +854,7 @@ bool checkHomeApps(QQmlEngine* qmlEngine, const QDir& output)
         app.prepare();
         return app;
     };
-    const AppList list {program(u"记事本"_s, u"System32\\notepad.exe"_s),
+    const AppList list = placeholder ? AppList{} : AppList {program(u"记事本"_s, u"System32\\notepad.exe"_s),
         program(u"Windows PowerShell ISE"_s, u"System32\\WindowsPowerShell\\v1.0\\powershell_ise.exe"_s),
         program(u"画图"_s, u"System32\\mspaint.exe"_s), program(u"命令提示符"_s, u"System32\\cmd.exe"_s),
         program(u"注册表编辑器"_s, u"regedit.exe"_s), program(u"任务管理器"_s, u"System32\\Taskmgr.exe"_s),
@@ -889,6 +890,56 @@ bool checkHomeApps(QQmlEngine* qmlEngine, const QDir& output)
     launcher.setWindow(window);
     frame.setWindow(window);
     placement.setWindow(window);
+    if (placeholder) {
+        const auto app = QCoreApplication::applicationDirPath();
+        const auto id = u"winshun.yiyan"_s;
+        // test.ps1 builds the program without staging the whole library.
+        const auto root = temporary.filePath(u"plugins"_s);
+        const auto folder = root + u'/' + id;
+        if (!QDir().mkpath(folder)
+            || !QFile::copy(app + u"/generated/winshun.yiyan.json"_s, folder + u"/plugin.json"_s)
+            || !QFile::copy(app + u"/WinShunYiyan.exe"_s, folder + u"/WinShunYiyan.exe"_s))
+            return false;
+        plugin::Host host({.userPluginDir = root,
+            .runnerExe = QDir::toNativeSeparators(app + u"/WinShunPluginHost.exe"_s),
+            .appDir = app, .version = QStringLiteral(WINSHUN_VERSION)});
+        host.catalog().scan();
+        host.setEnabled(id, true);
+        launcher.setPluginHost(&host);
+        host.setPluginSettings(id, {{u"format"_s, u"{date} {weekday} · {time}"_s}});
+        host.preload();
+        showOffScreen(window);
+        launcher.handleShown(true);
+        settle(window);
+        window->setWidth(640);
+        const auto wait = [&](auto ready) {
+            QElapsedTimer elapsed;
+            elapsed.start();
+            while (!ready() && elapsed.elapsed() < 5000)
+                pump(20);
+            settle(window);
+            return ready();
+        };
+        check(wait([&] { return launcher.pluginPlaceholder().contains(u':'); }), u"clock missing"_s);
+        auto* hint = visualNamed(window->contentItem(), u"launcherPlaceholder"_s);
+        check(hint && hint->isVisible() && hint->property("text").toString() == launcher.pluginPlaceholder()
+                && !hint->property("truncated").toBool(), u"clock not shown in full"_s);
+        check(window->grabWindow().save(output.filePath(u"clock.png"_s)), u"clock screenshot"_s);
+        launcher.setQuery(u"WinShun"_s);
+        settle(window);
+        check(hint && !hint->isVisible(), u"hint overlaps input"_s);
+        launcher.setQuery({});
+        host.setPluginSettings(id, {{u"format"_s, u"{quote}"_s}, {u"lines"_s, u"<b>Win顺</b>"_s}});
+        check(wait([&] { return launcher.pluginPlaceholder() == u"<b>Win顺</b>"; }), u"settings change"_s);
+        host.setEnabled(id, false);
+        settle(window);
+        check(launcher.pluginPlaceholder().isEmpty() && hint && hint->isVisible()
+                && !hint->property("text").toString().contains(u"<b>"), u"disabled provider"_s);
+        launcher.handleHidden();
+        launcher.setPluginHost(nullptr);
+        host.shutdown(false);
+        return ok;
+    }
     // The row shows only in the box standing on the taskbar, which Placement
     // keeps there: on the screen, then, but unseen and taking no click.
     window->setFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus | Qt::WindowTransparentForInput);
@@ -2470,8 +2521,10 @@ int runResults(const QStringList& args)
         return checkTrayAppRow(&engine, out, valueAfter(args, u"--width").toInt()) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--icon-stand-in"_s))
         return checkIconStandIn(&engine, out) ? 0 : 4; // the held lookup is named in the log, as it should be
-    if (args.contains(u"--home-apps"_s))
-        return checkHomeApps(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--placeholder"_s))
+        QLocale::setDefault(QLocale(previewLanguage(args)));
+    if (args.contains(u"--home-apps"_s) || args.contains(u"--placeholder"_s))
+        return checkHomeApps(&engine, out, args.contains(u"--placeholder"_s)) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--spreadsheet-preview"_s))
         return checkSpreadsheetPreview(&engine, out, valueAfter(args, u"--width").toInt()) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--content-pane"_s)) {

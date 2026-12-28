@@ -394,6 +394,9 @@ Launcher::Launcher(IndexService* index, AppCatalog* apps, SystemCatalog* places,
     m_runningTick.setInterval(1500ms);
     connect(&m_runningTick, &QTimer::timeout, this, &Launcher::runningTicked);
 
+    m_placeholderTimer.setSingleShot(true);
+    m_placeholderTimer.setTimerType(Qt::PreciseTimer);
+    connect(&m_placeholderTimer, &QTimer::timeout, this, [this] { requestPlaceholder(false); });
     m_statusPoll.setInterval(500ms); // live item count while the index is being built
     connect(&m_statusPoll, &QTimer::timeout, this, [this] {
         if (m_index->state() != IndexService::State::Ready || m_index->isRefreshing())
@@ -518,6 +521,7 @@ Launcher::~Launcher()
 void Launcher::setPluginHost(plugin::Host* host)
 {
     m_plugins = host;
+    updatePlaceholderProvider();
     m_merge.reset();
     if (!host)
         return;
@@ -526,6 +530,15 @@ void Launcher::setPluginHost(plugin::Host* host)
     m_merge->setMoreText(tr("（%1 查看全部）"));
     m_merge->setHintText(tr("按空格进入；Enter 或 Tab 也行"));
     m_merge->setPrefixHintText(tr("按 Tab 补全；Enter 直接进入"));
+    connect(&host->catalog(), &plugin::Catalog::changed, this, &Launcher::updatePlaceholderProvider);
+    connect(host, &plugin::Host::placeholderSettingsChanged, this, [this](const QString& id) {
+        if (id == m_placeholderProvider)
+            requestPlaceholder(false);
+    });
+    connect(host, &plugin::Host::stateChanged, this, [this](const QString& id) {
+        if (id == m_placeholderProvider)
+            updatePlaceholderProvider();
+    });
     connect(host, &plugin::Host::queryTaken, this, &Launcher::onPluginTaken);
     connect(host, &plugin::Host::results, this, &Launcher::onPluginResults);
     connect(host, &plugin::Host::queryFinished, this, &Launcher::onPluginFinished);
@@ -535,6 +548,54 @@ void Launcher::setPluginHost(plugin::Host* host)
     // A card's button (获取密钥): an http(s) page, opened as a row's link is.
     connect(host, &plugin::Host::statusLink, this, [](const QString&, const QString& url) { shell::openUrl(url); });
     connect(host, &plugin::Host::actionDone, this, &Launcher::onPluginActionDone);
+}
+
+void Launcher::setPluginPlaceholder(QString text)
+{
+    if (m_pluginPlaceholder != text) {
+        m_pluginPlaceholder = std::move(text);
+        emit pluginPlaceholderChanged();
+    }
+}
+
+void Launcher::updatePlaceholderProvider()
+{
+    QString provider;
+    if (m_plugins) {
+        for (const auto& entry : m_plugins->catalog().entries()) {
+            if (entry.manifest && entry.manifest->searchPlaceholder && m_plugins->catalog().enabled(entry.id)) {
+                provider = entry.id;
+                break;
+            }
+        }
+    }
+    if (provider != m_placeholderProvider || (!provider.isEmpty()
+            && m_plugins->state(provider).status != plugin::Host::State::Status::Running)) {
+        ++m_placeholderRequest;
+        m_placeholderTimer.stop();
+        setPluginPlaceholder({});
+        m_placeholderProvider = provider;
+    }
+    requestPlaceholder(false);
+}
+
+void Launcher::requestPlaceholder(bool opened)
+{
+    if (!m_plugins || m_placeholderProvider.isEmpty() || !m_statusPoll.isActive())
+        return;
+    m_placeholderTimer.stop();
+    // A reply from before a hide, provider change or newer opening is stale.
+    m_plugins->request(m_placeholderProvider, u"placeholder"_s, {{u"opened"_s, opened}, {u"locale"_s, uiLocale()}},
+        [self = QPointer<Launcher>(this), serial = ++m_placeholderRequest](bool ok, const QJsonValue& reply) {
+            if (!self || serial != self->m_placeholderRequest)
+                return;
+            const auto result = ok ? reply.toObject() : QJsonObject{};
+            const QString text = result.value(u"text"_s).toString().simplified();
+            self->setPluginPlaceholder(text.size() <= 512 ? text : QString{});
+            const int delay = result.value(u"refreshMs"_s).toInt();
+            if (delay > 0)
+                self->m_placeholderTimer.start(std::clamp(delay, 1000, 60000));
+        });
 }
 
 void Launcher::updateQueryPrefix()
@@ -1426,6 +1487,7 @@ void Launcher::handleShown(bool deferBackgroundWork)
     refreshFrequentApps(!deferBackgroundWork);
     if (!deferSearch)
         tellPinHint(); // else after that search, which clears what the footer says (finishShownRefresh)
+    requestPlaceholder(true);
     emit shown();
 }
 
@@ -1464,6 +1526,7 @@ void Launcher::finishShownRefresh()
 
 void Launcher::retranslate()
 {
+    requestPlaceholder(false);
     m_columns.retranslate();
     m_results.retranslate();
     m_appTiles.retranslate();
@@ -1496,6 +1559,8 @@ void Launcher::handleHidden()
     m_results.setSelection({});
     m_held.reset();
     m_statusPoll.stop();
+    m_placeholderTimer.stop();
+    ++m_placeholderRequest;
     m_awakeTick.stop();
     m_contentDebounce.stop();
     m_slowSearch.stop();

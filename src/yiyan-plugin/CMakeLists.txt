@@ -1,0 +1,5 @@
+add_executable(WinShunYiyan main.cpp ../translate-plugin/Http.cpp)
+target_include_directories(WinShunYiyan PRIVATE ../plugins-sdk ../translate-plugin)
+target_link_libraries(WinShunYiyan PRIVATE winshun_options winhttp)
+winshun_standalone(WinShunYiyan "Win顺 一言")
+winshun_library_plugin(winshun.yiyan PROGRAMS WinShunYiyan NEEDS_THIS_VERSION)

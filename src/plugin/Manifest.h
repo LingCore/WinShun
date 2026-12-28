@@ -245,6 +245,7 @@ struct Manifest {
     Text trayMenu;
     QStringList pictures;
     bool settingsWindow = false;
+    bool searchPlaceholder = false; // provides plain text for the empty launcher
     bool systemSwitches = false; // provider of the search UI's existing switch rows
     bool webSearch = false; // declarative URL provider; no process or static keyword commands
     // The command that translates (GitHub #340): Win顺 hands it a text as

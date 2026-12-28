@@ -645,15 +645,18 @@ Item {
             anchors.fill: parent
             anchors.rightMargin: seasonalMascot.shown && !seasonalMascot.ducked ? seasonalMascot.mascotWidth + 4 : 0
             verticalAlignment: Text.AlignVCenter
+            objectName: "launcherPlaceholder"
             text: bar.folderMode && bar.launcher.typingFolder.length > 0
                   ? qsTr("搜索 %1").arg(bar.launcher.typingFolder)
+                  : bar.launcher.pluginPlaceholder.length > 0 ? bar.launcher.pluginPlaceholder
                   : Theme.seasonalHoliday === "christmas" ? qsTr("冬日安暖，圣诞快乐…")
                   : Theme.seasonalHoliday === "spring" ? qsTr("岁岁常欢愉，万事皆顺意…")
                   : bar.launcher.placeholder
+            textFormat: Text.PlainText
             color: fieldPart.out("placeholderColor", Theme.faint)
             opacity: 0.55
             font.family: input.font.family
-            font.pixelSize: Theme.seasonalActive && !(bar.folderMode && bar.launcher.typingFolder.length > 0)
+            font.pixelSize: Theme.seasonalActive && !bar.launcher.pluginPlaceholder && !(bar.folderMode && bar.launcher.typingFolder.length > 0)
                             ? Math.max(14, input.font.pixelSize - 3) : input.font.pixelSize
             elide: Text.ElideRight
             visible: input.text.length === 0 && input.preeditText.length === 0

@@ -160,6 +160,7 @@ int runPlugins(const QStringList& args)
         options.appDir = QDir::toNativeSeparators(appDir);
         options.logPath = Settings::profile() + u"/plugins.log"_s;
         options.version = QStringLiteral(WINSHUN_VERSION);
+        options.locale = previewLanguage(args);
         realHost = std::make_unique<plugin::Host>(options);
         for (const QString& put : valuesAfter(args, u"--plugin-file"_s)) {
             const qsizetype slash = put.indexOf(u'/');
