@@ -87,7 +87,7 @@
 | 小工具 | `= 1+2*3` 计算（只打 `=` 列出算过的账），`12 inch to cm` 换算，`#ff8800` 颜色，还有时间戳、UUID、Base64、哈希 | 随包 |
 | 结束进程 | `kill 进程名` | 随包 |
 | [系统开关](docs/使用说明.md#系统开关) | 深色模式、蓝牙、WLAN、音量等一键切换：`关蓝牙`、`静音`、`音量 30`、`保持唤醒 1小时`；还有 `关机`、`重启`、`锁屏`（关机、重启要先确认，可单独关掉） | 随包，默认关 |
-| [截图与录屏](docs/使用说明.md#截图) | 截图、标注、打码、聚光灯、横向和竖向长截图、拼图（滚轮浏览、拖动缩略图排序）、贴图（拖选文字后可复制、加高亮、下划线或波浪线，分组、用滚轮浏览历史贴图、删除单条记录、可屏蔽文字或仅找回历史贴图）、原位截图翻译（本机识字，沿用翻译插件的服务，可拖选部分译文后右键复制）、自动保存与默认圆角、录屏和 GIF、演示白板。首次截图或打开白板时跳过隐藏标题栏的字体查找，取不到画面时给出提示并可立即重试 | 随安装包附带，插件库更新 |
+| [截图与录屏](docs/使用说明.md#截图) | 截图、标注、打码、聚光灯、横向和竖向长截图、拼图（滚轮浏览、拖动缩略图排序）、贴图（拖选文字后可复制、加高亮、下划线或波浪线，分组、用滚轮浏览历史贴图、删除单条记录、可屏蔽文字或仅找回历史贴图）、原位截图翻译（本机识字，沿用翻译插件的服务，工具条跟随界面语言，可拖选部分译文后右键复制）、自动保存与默认圆角、录屏和 GIF、演示白板。首次截图或打开白板时跳过隐藏标题栏的字体查找，2K/4K 大截图截完即拷减少粘贴等待，取不到画面时给出提示并可立即重试 | 随安装包附带，插件库更新 |
 | [图片文字搜索](docs/使用说明.md#图片文字搜索) | 搜图片和扫描件里的字，或 `ocr 关键词` | 插件库 |
 | [按意思找](docs/使用说明.md#ai-与模型) | `? 去年报销的规定`，不记得原词也能按意思找到文档 | 插件库 |
 | [翻译](docs/使用说明.md#ai-与模型) | `tr 句子` 翻译，`dict 单词` 查离线英汉词典，`dict ねこ` 查离线日英词典，`aidict 单词` 用 AI 解释；支持智谱 GLM 等免费模型、百度翻译 / DeepL / 微软机器翻译和本地离线模型，截图翻译也用它 | 插件库 |
@@ -215,6 +215,13 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.99.31**
+
+- **一言插件 1.1.0、插件存储位置迁移与文件夹图片预览**：新上架官方插件「一言」，可在空搜索框显示日期、时间、星期或短句，支持导入 TXT 句库与定时轮换；设置 › 常规支持将插件与下载的模型整体移到其他磁盘；预览本地文件夹时在目录树上方显示最多六张图片缩略图，快捷键支持直接录制 `Copilot` 键。
+- **大截图快拷与重点修复**（#893、#894，截图与录屏 1.10.2、桌面盒子 1.15.4、两步验证码 1.0.4）：2K/4K 大截图先写位图并行压缩消除粘贴等待，修复首次截图/白板/全屏面板遍历字体卡顿与桌面盒子 `Win+D`/点击后的窗口层级错乱，插件原生管理窗口小屏支持滚轮下拉。
+
+详见 [0.99.31 发布说明](docs/release-notes/v0.99.31.md)。
+
 **0.99.30**
 
 - **预览表格时直接复制**。在 Excel 或 WPS 文件预览里切到「表格」，就能复制单元格、行或列。收起内容详情后释放文件内存，再展开仍能回到原来的匹配位置。
@@ -234,14 +241,7 @@ winget install LingCore.WinShun
 - **桌面盒子**上架插件库。把常用文件夹放在桌面，按 `Win+Alt+Space` 在其他窗口上方速览。拖入分类盒会移动文件，按住 `Ctrl` 可复制。
 - **剪贴板**支持拖到标签分组、给常用内容绑定面板内字母键，以及用“特殊粘贴”把 Excel 一列转成一行。截图识字可自动复制，鼠标手势可搭配键盘按键。
 
-详见 [0.99.28 发布说明](docs/release-notes/v0.99.28.md)。
-
-**0.99.27**
-
-- 📂 **收藏文件夹关键字内搜与剪贴板分组/类型分离筛选**（#867）：在主搜索框或“打开/另存为”对话框中输入收藏文件夹关键字加空格（如 `dev login`）即可直接在该目录内搜索，单输关键字仍回车打开；剪贴板顶栏专注分组标签，内容类型筛选（文本/链接/图片/文件）独立至右侧按钮可组合叠加，同时保护 `Ctrl+A` 与长按删除不误删置顶和分组条目并收窄默认预览宽。
-- 🔍 **截图 OCR 模型热切换、一键换回中英文与直开网址**（截图与录屏 1.8.1、语音与麦克风 2.1.1、鼠标手势 2.13.3，#861）：切换或移除 OCR 模型后立即重载并失效贴图缓存，非中英文语言包活跃时高亮提醒并一键换回中英文，识别网址/裸域名按钮自动变为“打开网址”；便携应用支持厂商/分类二级目录扫描并对齐工作目录，语音命令改开系统默认浏览器。
-
-详见 [0.99.27 发布说明](docs/release-notes/v0.99.27.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.99.28 发布说明](docs/release-notes/v0.99.28.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -382,7 +382,7 @@ Some plugins come with WinShun; the rest are installed when you want them from *
 | Tools | `= 1+2*3` calculator (`=` alone lists past sums), `12 inch to cm`, `#ff8800` colors, timestamps, UUID, Base64, hashes | Bundled |
 | Kill | `kill process` | Bundled |
 | System switches | Dark mode, Bluetooth, WLAN, volume and more in one step: `bluetooth off`, `mute`, `volume 30`, `awake 1h`; also `shutdown`, `restart` and `lock` (shut down and restart ask first; can be turned off alone) | Bundled, off by default |
-| [Screenshot and recording](docs/features.en.md#screenshots-and-recording) | Capture, mark up, redact, spotlight, horizontal and vertical scrolling screenshots, collages with scrollable thumbnails and drag sorting, pins with text selection, highlighting, straight and wavy underlines, groups and scrollable pin history, in-place translation with local OCR and the Translate plugin, drag selection to copy part of a translation, auto-save and default corner radius, MP4 and GIF recording, presenter and whiteboard. The first capture or whiteboard skips a font scan. If no image is available, you can retry immediately | Comes with the setup; updated from the plugin library |
+| [Screenshot and recording](docs/features.en.md#screenshots-and-recording) | Capture, mark up, redact, spotlight, horizontal and vertical scrolling screenshots, collages with scrollable thumbnails and drag sorting, pins with text selection, highlighting, straight and wavy underlines, groups and scrollable pin history, in-place translation with local OCR and the Translate plugin (with localized toolbar and drag selection to copy part of a translation), auto-save and default corner radius, MP4 and GIF recording, presenter and whiteboard. The first capture or whiteboard skips a font scan, 2K/4K captures copy without waiting for PNG encoding, and empty frames can be retried immediately | Comes with the setup; updated from the plugin library |
 | Image text search | Search the words in pictures and scans, or `ocr words` | Plugin library |
 | Search by meaning | `? last year's expense rules` | Plugin library |
 | Translate | `tr sentence` to translate, `dict word`, `dict 银行` and `dict ねこ` for offline English, Chinese and Japanese dictionaries, `aidict word` for AI explanations; supports free models such as Zhipu GLM, Baidu / DeepL / Microsoft machine translation, and local offline models; screenshot translation uses it too | Plugin library |
@@ -510,6 +510,13 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.99.31**
+
+- **One line 1.1.0, plugin storage migration and folder image thumbnails.** New official plugin One line puts dates, clocks or quotes in the empty search box with TXT import and timed rotation; Settings › General can move plugins and downloaded models to another drive; local folder previews show up to six image thumbnails above the tree, and the `Copilot` key can be recorded directly.
+- **Faster 2K/4K screenshot copy & key fixes** (#893, #894; Screenshot and recording 1.10.2, Desktop Boxes 1.15.4, Two-step codes 1.0.4). Writes DIB immediately while encoding PNG in parallel to eliminate paste waits, skips font scans on first capture/whiteboard/full-screen panels, fixes Desktop Boxes z-order after clicks and `Win+D`, and fixes scrolling in host-rendered plugin windows on small screens.
+
+See the [0.99.31 release notes](docs/release-notes/v0.99.31.md).
+
 **0.99.30**
 
 - **Copy from a spreadsheet preview.** Switch to Table in an Excel or WPS preview to copy cells, rows or columns. Closing content details releases the file from memory and reopening returns to the same match.
@@ -529,14 +536,7 @@ See the [0.99.29 release notes](docs/release-notes/v0.99.29.md).
 - **Desktop Boxes** is now in the plugin library. Keep folders on the desktop and press `Win+Alt+Space` to bring them forward. Dropping files into a category moves them. Hold `Ctrl` to copy.
 - **Clipboard history** now supports dragging entries onto group tabs, panel-only letter shortcuts and Paste special for turning an Excel column into a row. Screenshot OCR can copy results automatically, and mouse gestures can include a keyboard key.
 
-See the [0.99.28 release notes](docs/release-notes/v0.99.28.md).
-
-**0.99.27**
-
-- 📂 **In-folder favorite keyword search & orthogonal clipboard type filter** (#867): type a favorite folder keyword followed by a space (e.g. `dev login`) in the launcher or Open/Save dialogs to search directly inside that folder; clipboard group tabs stay dedicated to groups while Text/Links/Images/Files move to a composable right-side filter button, with safer `Ctrl+A`/Delete auto-repeat guards and a tighter 420 px default preview.
-- 🔍 **Instant OCR model reload, one-click CN/EN switch & direct URL opening** (Screenshot and recording 1.8.1, Voice & Mic 2.1.1, Mouse gestures 2.13.3, #861): reloads OCR readers and pin caches immediately on model changes, highlights active non-Chinese language packs with one-click Switch to CN/EN, and turns recognized links/bare domains into Open URL; scans deeper portable app subfolders with proper CWD and opens the default browser for voice commands.
-
-See the [0.99.27 release notes](docs/release-notes/v0.99.27.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.99.28 release notes](docs/release-notes/v0.99.28.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 

@@ -1127,6 +1127,7 @@ int runSettings(const QStringList& args)
     indexState.folder = u"C:\\Users\\me\\AppData\\Local\\WinShun"_s;
     indexState.size = u"112 MB"_s;
     editor->setIndexFolderState(indexState);
+    editor->setProperty("pluginFolder", u"C:\\Users\\me\\AppData\\Local\\WinShun\\plugins"_s);
     // --plugin-move: the relocation confirmation at minimum window width, no disk changes.
     if (args.contains(u"--plugin-move"_s))
         editor->setProperty("pluginTarget", u"D:\\Apps and data\\WinShun\\plugins"_s);

@@ -508,7 +508,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(int backupKeep READ backupKeep WRITE setBackupKeep NOTIFY changed FINAL) // 保留几份: 3, 5, 10
     Q_PROPERTY(bool restartRequired READ restartRequired NOTIFY changed FINAL)
     Q_PROPERTY(bool isDefault READ isDefault NOTIFY changed FINAL)
-    Q_PROPERTY(QString pluginFolder READ pluginFolder CONSTANT FINAL)
+    Q_PROPERTY(QString pluginFolder MEMBER m_pluginFolder NOTIFY pluginStorageChanged FINAL)
     Q_PROPERTY(QString pluginSize MEMBER m_pluginSize NOTIFY pluginStorageChanged FINAL)
     Q_PROPERTY(QString pluginTarget MEMBER m_pluginTarget NOTIFY pluginStorageChanged FINAL)
     Q_PROPERTY(QString pluginProblem MEMBER m_pluginProblem NOTIFY pluginStorageChanged FINAL)
@@ -1749,7 +1749,7 @@ private:
     QString m_contentIndexTone = QStringLiteral("ok");
     double m_contentIndexProgress = -1;
     HealthMonitor* m_monitor = nullptr; // App's
-    const QString m_pluginFolder;
+    QString m_pluginFolder;
     QString m_pluginSize, m_pluginTarget, m_pluginProblem;
     int m_pluginCheck = 0;
     bool m_measuringPlugins = false;
