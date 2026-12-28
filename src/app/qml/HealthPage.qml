@@ -79,29 +79,11 @@ SettingsPage {
                 width: parent.width - 36
                 spacing: 0
 
-                Row { // the bar
-                    id: bar
-                    readonly property real total: Math.max(1, healthPage.h.total ?? 1)
+                MemoryBar {
+                    objectName: "healthMemoryBar"
                     width: parent.width
-                    height: 8
-                    spacing: 0
-
-                    Repeater {
-                        model: healthPage.shownParts
-                        delegate: Rectangle {
-                            required property int index
-                            required property var modelData
-                            readonly property bool first: index === 0
-                            readonly property bool last: index === healthPage.shownParts.length - 1
-                            width: Math.round(bar.width * modelData.mb / bar.total * healthPage.dpr) / healthPage.dpr
-                            height: bar.height
-                            color: healthPage.partColor(modelData.key)
-                            topLeftRadius: first ? 4 : 0
-                            bottomLeftRadius: first ? 4 : 0
-                            topRightRadius: last ? 4 : 0
-                            bottomRightRadius: last ? 4 : 0
-                        }
-                    }
+                    dpr: healthPage.dpr
+                    entries: healthPage.shownParts.map(p => ({ value: p.mb, color: healthPage.partColor(p.key) }))
                 }
 
                 Item { width: 1; height: 8 }
@@ -245,7 +227,7 @@ SettingsPage {
                         color: Theme.track
 
                         Rectangle {
-                            width: Math.max(height, parent.width * Math.min(1, task.modelData.fraction))
+                            width: Math.min(parent.width, Math.max(height, parent.width * Math.min(1, task.modelData.fraction)))
                             height: parent.height
                             radius: parent.radius
                             color: Theme.accentFill

@@ -78,4 +78,15 @@ struct Map {
 // committed: off the GUI thread.
 Map map(std::vector<std::pair<const void*, std::size_t>> fileIndex);
 
+// The main process's private working set told apart by what holds it, bytes
+// (the 运行状况 page's parts and the diagnostics package's: one sum for both).
+struct Split {
+    double fileIndex = 0;
+    double windows = 0;
+    double kept = 0;
+    double pictures = 0;
+    double program = 0;
+};
+Split split(const Map& m, double main, std::uint64_t fileIndexTables, std::uint64_t cachedPictures, std::uint64_t kept);
+
 } // namespace ws::memory

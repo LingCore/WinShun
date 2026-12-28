@@ -838,6 +838,132 @@ private slots:
         }
     }
 
+    // MemoryBar (运行状况): segments always fit inside bar.width with exact
+    // device-pixel seams, clean pill caps even when an end segment is zero or
+    // narrower than the corner radius, and an empty track when all entries are 0.
+    void memoryBarStaysInsideAndRoundsEnds()
+    {
+        QQmlEngine engine;
+        const QUrl folder = qmlFolder();
+        const auto makeEntry = [](double value, const QString& color) {
+            return QVariantMap {{u"value"_s, value}, {u"color"_s, QColor(color)}};
+        };
+
+        // 1. Pure geometry across fractional DPIs and odd widths: zero gaps, zero overflow.
+        QQmlComponent comp(&engine, folder.resolved(QUrl(u"MemoryBar.qml"_s)));
+        QVERIFY2(!comp.isError(), qPrintable(comp.errorString()));
+        const QVariantList mixed {
+            makeEntry(0.0, u"#5AA9F5"_s),
+            makeEntry(-5.0, u"#E57FB8"_s),
+            makeEntry(7.4, u"#5AA9F5"_s),
+            makeEntry(22.0, u"#A98BF0"_s),
+            makeEntry(0.9, u"#F0A85A"_s),
+            makeEntry(1.7, u"#8FA3B8"_s),
+            makeEntry(40.0, u"#6E7F94"_s),
+            makeEntry(2.5, u"#45C2B6"_s),
+            makeEntry(3.1, u"#E57FB8"_s),
+        };
+        for (const double dpr : {1.0, 1.25, 1.5, 1.75}) {
+            for (const double w : {399.0, 400.0, 541.0}) {
+                std::unique_ptr<QObject> obj(comp.createWithInitialProperties({
+                    {u"width"_s, w},
+                    {u"dpr"_s, dpr},
+                    {u"entries"_s, mixed},
+                }));
+                QVERIFY2(obj, qPrintable(comp.errorString()));
+                const int totalPx = obj->property("totalPx").toInt();
+                QVERIFY(totalPx > 0);
+                QVERIFY(totalPx / dpr <= w + 1e-6);
+                const QVariantList segs = obj->property("segments").toList();
+                QCOMPARE(segs.size(), 7);
+                int prevEnd = 0;
+                for (const QVariant& item : segs) {
+                    const QVariantMap s = item.toMap();
+                    const int startPx = s.value(u"startPx"_s).toInt();
+                    const int endPx = s.value(u"endPx"_s).toInt();
+                    QCOMPARE(startPx, prevEnd);
+                    QVERIFY(endPx > startPx);
+                    QVERIFY(endPx <= totalPx);
+                    prevEnd = endPx;
+                }
+                QCOMPARE(prevEnd, totalPx);
+            }
+        }
+
+        // 2. Rendered pixels in a window wider than the bar: no pixel ever escapes
+        // outside [barX, barX + barWidth], and tiny/zero end segments keep rounded caps.
+        QQuickWindow window;
+        window.setFlags(Qt::FramelessWindowHint);
+        window.setColor(QColor(u"#181818"_s));
+        window.resize(360, 40);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const double dpr = window.devicePixelRatio();
+
+        std::unique_ptr<QObject> obj(comp.createWithInitialProperties({
+            {u"x"_s, 20.0},
+            {u"y"_s, 16.0},
+            {u"width"_s, 200.0},
+            {u"dpr"_s, dpr},
+            {u"entries"_s, QVariantList {
+                makeEntry(0.0, u"#5AA9F5"_s),
+                makeEntry(1.0, u"#5AA9F5"_s),
+                makeEntry(198.0, u"#A98BF0"_s),
+                makeEntry(1.0, u"#45C2B6"_s),
+            }},
+        }));
+        QVERIFY2(obj, qPrintable(comp.errorString()));
+        auto* bar = qobject_cast<QQuickItem*>(obj.get());
+        QVERIFY(bar);
+        bar->setParentItem(window.contentItem());
+        QTest::qWait(40);
+
+        const auto checkBounds = [&](const QImage& img, const char* label) {
+            QVERIFY(!img.isNull());
+            const QRgb bg = qRgb(0x18, 0x18, 0x18);
+            const int leftPx = int(std::floor(20.0 * dpr)) - 1;
+            const int rightPx = int(std::ceil(220.0 * dpr)) + 1;
+            for (int y = 0; y < img.height(); ++y) {
+                for (int x = 0; x < img.width(); ++x) {
+                    if (x < leftPx || x > rightPx) {
+                        QVERIFY2(img.pixel(x, y) == bg,
+                            qPrintable(u"%1: pixel escaped bar bounds at (%2, %3)"_s.arg(QLatin1StringView(label)).arg(x).arg(y)));
+                    }
+                }
+            }
+        };
+
+        // Tiny 1-px end segments: no overflow and outer top-left corner stays rounded (bg).
+        const QImage narrowImg = window.grabWindow();
+        checkBounds(narrowImg, "narrow-ends");
+        const int cornerX = int(std::round(20.0 * dpr));
+        const int cornerY = int(std::round(16.0 * dpr));
+        QCOMPARE(narrowImg.pixel(cornerX, cornerY), qRgb(0x18, 0x18, 0x18));
+        // Middle of bar is painted purple (#A98BF0), proving it rendered.
+        QCOMPARE(narrowImg.pixel(int(std::round(120.0 * dpr)), int(std::round(20.0 * dpr))), qRgb(0xA9, 0x8B, 0xF0));
+
+        // Huge entries (simulating stale breakdown >> total): still stays strictly inside [20, 220].
+        bar->setProperty("entries", QVariantList {
+            makeEntry(500.0, u"#5AA9F5"_s),
+            makeEntry(500.0, u"#6E7F94"_s),
+        });
+        QTest::qWait(40);
+        checkBounds(window.grabWindow(), "huge-entries");
+
+        // All-zero entries: no segment children, track renders inside [20, 220].
+        bar->setProperty("entries", QVariantList {
+            makeEntry(0.0, u"#5AA9F5"_s),
+            makeEntry(0.0, u"#A98BF0"_s),
+        });
+        QTest::qWait(40);
+        QCOMPARE(bar->property("segments").toList().size(), 0);
+        const QImage emptyImg = window.grabWindow();
+        checkBounds(emptyImg, "empty-track");
+        QVERIFY(emptyImg.pixel(int(std::round(120.0 * dpr)), int(std::round(20.0 * dpr))) != qRgb(0x18, 0x18, 0x18));
+
+        window.hide();
+    }
+
 };
 
 QTEST_MAIN(AppearanceTest)

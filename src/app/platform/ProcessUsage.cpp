@@ -382,4 +382,36 @@ std::uint64_t residentBytes(const std::vector<std::pair<const void*, std::size_t
     return pages * kPage;
 }
 
+Split split(const Map& m, double main, std::uint64_t fileIndexTables, std::uint64_t cachedPictures, std::uint64_t kept)
+{
+    const double mainBytes = std::max(0.0, main);
+    // On the heap, resident or not: the tables, the pictures. Counted no
+    // further than what is resident of the heap (`other`).
+    double heap = static_cast<double>(m.other);
+    const double tables = std::min<double>(static_cast<double>(fileIndexTables), heap);
+    heap -= tables;
+    Split s;
+    s.pictures = std::min<double>(static_cast<double>(cachedPictures), heap);
+    s.program = static_cast<double>(m.ownProgram + m.qt + m.graphics + m.system + m.stacks);
+    s.fileIndex = static_cast<double>(m.fileIndex) + tables;
+    const double mapped = s.fileIndex + s.pictures + s.program;
+    if (mapped > mainBytes) {
+        // `m` is up to two seconds older than `main` (and not atomic with it):
+        // after a trim `main` can fall below the map's parts. Scale them into
+        // `main` so the parts never add up past the process's memory.
+        const double scale = mainBytes > 0.0 ? mainBytes / mapped : 0.0;
+        s.fileIndex *= scale;
+        s.pictures *= scale;
+        s.program *= scale;
+        return s;
+    }
+    s.windows = mainBytes - mapped;
+    // Of the windows' share, what stays when the memory is given back, so
+    // that the next opening is quick: a part of its own, or a Win顺 at rest
+    // looks as if its windows were still in use (GitHub #459).
+    s.kept = std::min<double>(static_cast<double>(kept), s.windows);
+    s.windows -= s.kept;
+    return s;
+}
+
 } // namespace ws::memory

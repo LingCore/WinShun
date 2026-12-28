@@ -14,6 +14,7 @@
 #include <windows.h>
 
 #include <atomic>
+#include <cmath>
 #include <utility>
 #include <vector>
 
@@ -193,6 +194,55 @@ private slots:
         trim.poke();
         QTRY_COMPARE_WITH_TIMEOUT(trim.pinnedBytes(), std::size_t {0}, 5000);
         QTRY_VERIFY_WITH_TIMEOUT(kept.resident() < (std::uint64_t {8} << 20), 5000);
+    }
+
+    void memorySplitNeverExceedsMain()
+    {
+        constexpr double mb = 1024.0 * 1024.0;
+        ws::memory::Map m;
+        m.fileIndex = std::uint64_t {30} << 20;
+        m.ownProgram = std::uint64_t {2} << 20;
+        m.qt = std::uint64_t {4} << 20;
+        m.graphics = std::uint64_t {2} << 20;
+        m.system = std::uint64_t {1} << 20;
+        m.stacks = std::uint64_t {1} << 20;
+        m.other = std::uint64_t {20} << 20;
+        m.total = m.fileIndex + m.ownProgram + m.qt + m.graphics + m.system + m.stacks + m.other;
+        const std::uint64_t tables = std::uint64_t {6} << 20;
+        const std::uint64_t pictures = std::uint64_t {4} << 20;
+        const std::uint64_t kept = std::uint64_t {8} << 20;
+        const auto sumOf = [](const ws::memory::Split& s) {
+            return s.fileIndex + s.windows + s.kept + s.pictures + s.program;
+        };
+
+        // Steady state: main >= mapped (36 + 4 + 10 = 50 MB); surplus splits into kept + windows.
+        const ws::memory::Split steady = ws::memory::split(m, 70.0 * mb, tables, pictures, kept);
+        QVERIFY(std::abs(sumOf(steady) - 70.0 * mb) < 1.0);
+        QVERIFY(std::abs(steady.fileIndex - 36.0 * mb) < 1.0);
+        QVERIFY(std::abs(steady.pictures - 4.0 * mb) < 1.0);
+        QVERIFY(std::abs(steady.program - 10.0 * mb) < 1.0);
+        QVERIFY(std::abs(steady.kept - 8.0 * mb) < 1.0);
+        QVERIFY(std::abs(steady.windows - 12.0 * mb) < 1.0);
+
+        // Stale map right after trim: main fell from 60 MB to 5 MB while the map still holds 50 MB.
+        const ws::memory::Split shrunk = ws::memory::split(m, 5.0 * mb, tables, pictures, kept);
+        QVERIFY2(std::abs(sumOf(shrunk) - 5.0 * mb) < 1.0,
+            qPrintable(u"split summed to %1 MB for 5 MB main"_s.arg(sumOf(shrunk) / mb)));
+        QCOMPARE(shrunk.windows, 0.0);
+        QCOMPARE(shrunk.kept, 0.0);
+        QVERIFY(std::abs(shrunk.fileIndex - 3.6 * mb) < 1.0);
+        QVERIFY(std::abs(shrunk.pictures - 0.4 * mb) < 1.0);
+        QVERIFY(std::abs(shrunk.program - 1.0 * mb) < 1.0);
+
+        // Trimmed to 0 MB (or negative guard): every part collapses cleanly to 0.
+        for (const double emptyMain : {0.0, -4.0 * mb}) {
+            const ws::memory::Split empty = ws::memory::split(m, emptyMain, tables, pictures, kept);
+            QCOMPARE(empty.fileIndex, 0.0);
+            QCOMPARE(empty.windows, 0.0);
+            QCOMPARE(empty.kept, 0.0);
+            QCOMPARE(empty.pictures, 0.0);
+            QCOMPARE(empty.program, 0.0);
+        }
     }
 };
 

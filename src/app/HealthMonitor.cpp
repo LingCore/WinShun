@@ -82,31 +82,6 @@ QString clock(std::int64_t ms, std::int64_t nowMs)
 // quarter of a minute is no answer to "why is the memory still there".
 constexpr qint64 kHeldWorthTellingMs = 60'000;
 
-// The main process's private working set by what holds it, bytes (the page's
-// parts and the diagnostics package's: one sum for both).
-struct Split {
-    double fileIndex = 0, windows = 0, kept = 0, pictures = 0, program = 0;
-};
-Split split(const memory::Map& m, double main, std::uint64_t fileIndexTables, std::uint64_t cachedPictures, std::uint64_t kept)
-{
-    // On the heap, resident or not: the tables, the pictures. Counted no
-    // further than what is resident of the heap (`other`).
-    double heap = static_cast<double>(m.other);
-    const double tables = std::min<double>(static_cast<double>(fileIndexTables), heap);
-    heap -= tables;
-    Split s;
-    s.pictures = std::min<double>(static_cast<double>(cachedPictures), heap);
-    s.program = static_cast<double>(m.ownProgram + m.qt + m.graphics + m.system + m.stacks);
-    s.fileIndex = static_cast<double>(m.fileIndex) + tables;
-    s.windows = std::max(0.0, main - s.fileIndex - s.pictures - s.program);
-    // Of the windows' share, what stays when the memory is given back, so
-    // that the next opening is quick: a part of its own, or a Win顺 at rest
-    // looks as if its windows were still in use (GitHub #459).
-    s.kept = std::min<double>(static_cast<double>(kept), s.windows);
-    s.windows -= s.kept;
-    return s;
-}
-
 double tenths(double bytes) // MB, one decimal
 {
     return std::round(bytes / kMb * 10) / 10;
@@ -204,7 +179,7 @@ QJsonObject HealthMonitor::snapshot(Blocks fileIndex, std::uint64_t fileIndexTab
         out[u"processes"_s] = processes;
         out[u"total_mb"_s] = tenths(main + plugins + documents); // Task Manager's row of Win顺
         out[u"service_mb"_s] = tenths(service);
-        const Split s = split(m, main, fileIndexTables, pictures, keptNow);
+        const memory::Split s = memory::split(m, main, fileIndexTables, pictures, keptNow);
         out[u"parts_mb"_s] = QJsonObject {{u"file_index"_s, tenths(s.fileIndex)}, {u"windows"_s, tenths(s.windows)},
             {u"kept"_s, tenths(s.kept)}, {u"pictures"_s, tenths(s.pictures)}, {u"program"_s, tenths(s.program)},
             {u"plugins"_s, tenths(plugins)}, {u"documents"_s, tenths(documents)}};
@@ -442,7 +417,7 @@ void HealthMonitor::publish()
     if (m_mapped) {
         const memory::Map& m = m_mapped->map;
         const auto [fileIndex, windows, kept, pictures, program]
-            = split(m, static_cast<double>(r.main), m_mapped->fileIndexTables, m_mapped->pictures, m_mapped->kept);
+            = memory::split(m, static_cast<double>(r.main), m_mapped->fileIndexTables, m_mapped->pictures, m_mapped->kept);
         const double parked = std::max(0.0, static_cast<double>(m_fileIndexHeld)
             - static_cast<double>(m.fileIndex + m.fileIndexShared)) / kMb;
         QString indexNote = tr("搜文件名用的");
