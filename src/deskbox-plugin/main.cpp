@@ -1363,10 +1363,10 @@ protected:
             const std::lock_guard lock(m_mutex);
             m_stopping = true;
         }
-        m_windowCv.notify_all();
+        m_requestCv.notify_all();
         m_smartCv.notify_all();
-        if (m_windowThread.joinable())
-            m_windowThread.join();
+        if (m_requestThread.joinable())
+            m_requestThread.join();
         if (m_smartThread.joinable())
             m_smartThread.join();
         if (m_host) {
@@ -1644,45 +1644,59 @@ private:
         addBoxInternal(std::move(t));
     }
 
-    // The desktop STA must keep dispatching input while WinShun creates a
-    // window. Only the worker waits for the SDK reply, never the mouse hook.
-    void requestWindow(Json spec)
+    // Only the worker waits for host replies. A desktop STA blocked on a
+    // round trip cannot process input, paint or service Shell callbacks.
+    struct HostRequest {
+        std::string windowId;
+        std::function<void()> run;
+    };
+
+    void enqueue(HostRequest request)
     {
         {
             const std::lock_guard lock(m_mutex);
             if (m_stopping)
                 return;
-            if (!m_windowThread.joinable())
-                m_windowThread = std::thread([this] { windowLoop(); });
-            // Repeated requests replace a pending window with the same id.
-            std::erase_if(m_pendingWindows, [&](const Json& pending) {
-                return pending["id"].toString() == spec["id"].toString();
-            });
-            m_pendingWindows.push_back(std::move(spec));
+            if (!m_requestThread.joinable())
+                m_requestThread = std::thread([this] { requestLoop(); });
+            if (!request.windowId.empty())
+                std::erase_if(m_requests, [&](const HostRequest& pending) { return pending.windowId == request.windowId; });
+            m_requests.push_back(std::move(request));
         }
-        m_windowCv.notify_one();
+        m_requestCv.notify_one();
     }
 
-    void windowLoop()
+    void requestLoop()
     {
         for (;;) {
-            Json spec;
+            HostRequest next;
             {
                 std::unique_lock lock(m_mutex);
-                m_windowCv.wait(lock, [this] { return m_stopping || !m_pendingWindows.empty(); });
+                m_requestCv.wait(lock, [this] { return m_stopping || !m_requests.empty(); });
                 if (m_stopping)
                     return;
-                spec = std::move(m_pendingWindows.front());
-                m_pendingWindows.pop_front();
+                next = std::move(m_requests.front());
+                m_requests.pop_front();
             }
-            const auto id = spec["id"].toString();
+            try {
+                next.run();
+            } catch (...) {
+                log("warning", "deskbox stage=host_request error=exception");
+            }
+        }
+    }
+
+    void requestWindow(Json spec)
+    {
+        const auto id = spec["id"].toString();
+        enqueue({id, [this, id, spec = std::move(spec)]() mutable {
             const auto start = ::GetTickCount64();
             const auto reply = openUi(std::move(spec), &m_stopping);
             const auto ms = ::GetTickCount64() - start;
             if (!m_stopping && (reply.has("error") || ms >= 150))
                 log("warning", "ui_open " + id + " elapsed_ms=" + std::to_string(ms)
                     + " error=" + std::to_string(reply["error"]["code"].toInt(0)));
-        }
+        }});
     }
 
     void openManager(const std::string& tab)
@@ -2110,9 +2124,9 @@ private:
     std::mutex m_smartMutex;
     std::condition_variable m_smartCv;
     std::thread m_smartThread;
-    std::deque<Json> m_pendingWindows;
-    std::condition_variable m_windowCv;
-    std::thread m_windowThread;
+    std::deque<HostRequest> m_requests;
+    std::condition_variable m_requestCv;
+    std::thread m_requestThread;
 };
 
 } // namespace

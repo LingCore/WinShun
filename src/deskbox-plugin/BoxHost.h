@@ -146,6 +146,7 @@ private:
     void cancelDesktopMenu();
     void checkDesktopMenu(BoxWindow& bw);
     void showItemContextMenu(BoxWindow& bw, const FileEntry& entry, POINT screenPt);
+    void activateItem(BoxWindow& bw, const FileEntry& entry);
     void beginRename(BoxWindow& bw, const FileEntry& entry);
     void toggleRollUp(BoxWindow& bw);
     void openBoxSearch(BoxWindow& bw);

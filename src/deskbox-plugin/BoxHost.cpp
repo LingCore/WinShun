@@ -2882,20 +2882,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         }
         if (z.kind == HitKind::Item && z.index >= 0 && z.index < static_cast<int>(bw.state.visibleItems.size())) {
             const FileEntry entry = bw.state.visibleItems[static_cast<std::size_t>(z.index)];
-            const Tab* tab = bw.state.box.currentTab();
-            if (entry.isFolder && tab && tab->kind == BoxKind::Folder) {
-                bw.subPathStack.push_back(entry.name);
-                bw.state.filterQuery.clear();
-                bw.resetScroll();
-                bw.state.selection = {};
-                refreshBoxContent(bw, true);
-                rebuildWatchers();
-                paintBox(bw);
-            } else {
-                shellOpenPath(entry.fullPath);
-                if (m_peekActive.load())
-                    setPeek(false);
-            }
+            activateItem(bw, entry);
             return 0;
         }
         return 0;
@@ -3111,20 +3098,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                 showFileProperties(entry.fullPath, bw.hwnd);
                 return 0;
             }
-            const Tab* tab = bw.state.box.currentTab();
-            if (entry.isFolder && tab && tab->kind == BoxKind::Folder) {
-                bw.subPathStack.push_back(entry.name);
-                bw.state.filterQuery.clear();
-                bw.resetScroll();
-                bw.state.selection = {};
-                refreshBoxContent(bw, true);
-                rebuildWatchers();
-                paintBox(bw);
-            } else {
-                shellOpenPath(entry.fullPath);
-                if (m_peekActive.load())
-                    setPeek(false);
-            }
+            activateItem(bw, entry);
             return 0;
         }
         if (wp == VK_F2 && selected >= 0 && selected < static_cast<int>(bw.state.visibleItems.size())) {
@@ -3223,6 +3197,24 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         return ::DefWindowProcW(bw.hwnd, msg, wp, lp);
     }
     return ::DefWindowProcW(bw.hwnd, msg, wp, lp);
+}
+
+void BoxHost::activateItem(BoxWindow& bw, const FileEntry& entry)
+{
+    const Tab* tab = bw.state.box.currentTab();
+    if (entry.isFolder && tab && tab->kind == BoxKind::Folder) {
+        bw.subPathStack.push_back(entry.name);
+        bw.state.filterQuery.clear();
+        bw.resetScroll();
+        bw.state.selection = {};
+        refreshBoxContent(bw, true);
+        rebuildWatchers();
+        paintBox(bw);
+    } else {
+        shellOpenPath(entry.fullPath);
+        if (m_peekActive.load())
+            setPeek(false);
+    }
 }
 
 void BoxHost::beginRename(BoxWindow& bw, const FileEntry& entry)
