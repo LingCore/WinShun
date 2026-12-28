@@ -1697,6 +1697,13 @@ void BoxHost::rebuildWindows()
                         return false;
                     }
                     refreshBoxContent(*rawBw, true);
+                    if (rawBw->state.visibleItems.empty() && m_cb.onLog) {
+                        // A successful shell operation can still leave an empty view.
+                        // Distinguish enumeration from filtering without logging paths.
+                        m_cb.onLog("warning", "deskbox stage=drop_refresh visible=0 entries=" + std::to_string(rawBw->rawItems.size())
+                                + " sources=" + std::to_string(files.size()) + " copy=" + std::to_string(copyMode)
+                                + " search=" + std::to_string(!rawBw->state.filterQuery.empty()));
+                    }
                     paintBox(*rawBw);
                     return true;
                 },

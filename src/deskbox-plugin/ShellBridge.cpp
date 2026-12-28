@@ -571,17 +571,14 @@ bool shellTrashFiles(const std::vector<std::wstring>& files, HWND owner)
         return false;
     op->SetOwnerWindow(owner);
     op->SetOperationFlags(FOF_ALLOWUNDO | FOFX_RECYCLEONDELETE | FOF_WANTNUKEWARNING);
-    int added = 0;
-    for (const std::wstring& f : files) {
+    for (const auto& file : files) {
         ComPtr<IShellItem> item;
-        if (SUCCEEDED(::SHCreateItemFromParsingName(f.c_str(), nullptr, IID_PPV_ARGS(&item)))) {
-            if (SUCCEEDED(op->DeleteItem(item.Get(), nullptr)))
-                ++added;
-        }
+        if (FAILED(::SHCreateItemFromParsingName(file.c_str(), nullptr, IID_PPV_ARGS(&item)))
+            || FAILED(op->DeleteItem(item.Get(), nullptr)))
+            return false;
     }
-    if (added == 0)
-        return false;
-    return SUCCEEDED(op->PerformOperations());
+    BOOL aborted = TRUE;
+    return SUCCEEDED(op->PerformOperations()) && SUCCEEDED(op->GetAnyOperationsAborted(&aborted)) && !aborted;
 }
 
 bool shellTransferFiles(const std::vector<std::wstring>& files, const std::wstring& targetDir, bool copy, HWND owner)
@@ -606,18 +603,17 @@ bool shellTransferFiles(const std::vector<std::wstring>& files, const std::wstri
     ComPtr<IShellItem> dstFolder;
     if (FAILED(::SHCreateItemFromParsingName(targetDir.c_str(), nullptr, IID_PPV_ARGS(&dstFolder))))
         return false;
-    int added = 0;
-    for (const std::wstring& f : files) {
+    // Queue the whole selection before doing anything. A missing source
+    // must not turn a failed batch into a successful move of the other files.
+    for (const auto& file : files) {
         ComPtr<IShellItem> item;
-        if (SUCCEEDED(::SHCreateItemFromParsingName(f.c_str(), nullptr, IID_PPV_ARGS(&item)))) {
-            const HRESULT hr = copy ? op->CopyItem(item.Get(), dstFolder.Get(), nullptr, nullptr)
-                                    : op->MoveItem(item.Get(), dstFolder.Get(), nullptr, nullptr);
-            if (SUCCEEDED(hr))
-                ++added;
-        }
+        if (FAILED(::SHCreateItemFromParsingName(file.c_str(), nullptr, IID_PPV_ARGS(&item))))
+            return false;
+        const HRESULT hr = copy ? op->CopyItem(item.Get(), dstFolder.Get(), nullptr, nullptr)
+                                : op->MoveItem(item.Get(), dstFolder.Get(), nullptr, nullptr);
+        if (FAILED(hr))
+            return false;
     }
-    if (added == 0)
-        return false;
     BOOL aborted = TRUE;
     return SUCCEEDED(op->PerformOperations()) && SUCCEEDED(op->GetAnyOperationsAborted(&aborted)) && !aborted;
 }

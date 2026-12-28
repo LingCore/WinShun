@@ -1066,6 +1066,30 @@ private slots:
         }
     }
 
+    void shellTransferRejectsIncompleteBatch()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = std::filesystem::path(QDir::toNativeSeparators(temp.path()).toStdWString());
+        const auto box = root / L"box";
+        const auto file = root / L"sample.txt";
+        QVERIFY(std::filesystem::create_directory(box));
+        QVERIFY(writeBytes(file, "fixture"));
+        QVERIFY(SUCCEEDED(::OleInitialize(nullptr)));
+        const auto cleanup = qScopeGuard([] { ::OleUninitialize(); });
+        // A shortcut disappeared after the drag began. Do not move the rest
+        // and claim the entire drop succeeded. Clipboard paste uses this too.
+        const FilePaths batch {file.wstring(), (root / L"gone.lnk").wstring()};
+        QVERIFY(!shellTransferFiles(batch, box.wstring(), false));
+        QVERIFY(!shellTransferFiles(batch, box.wstring(), true));
+        QVERIFY(!shellTrashFiles(batch));
+        QVERIFY(std::filesystem::exists(file));
+        QVERIFY(std::filesystem::is_empty(box));
+        QVERIFY(shellTransferFiles({file.wstring()}, box.wstring(), true));
+        QVERIFY(std::filesystem::exists(box / file.filename()));
+        QVERIFY(std::filesystem::exists(file));
+    }
+
     void shellSingleDragImage()
     {
         QTemporaryDir temp;
