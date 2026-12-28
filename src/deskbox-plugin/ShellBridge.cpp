@@ -671,19 +671,6 @@ bool buildShellMenu(HWND owner, const std::wstring& path, UINT flags, ComPtr<ICo
     return true;
 }
 
-HRESULT invokeShellMenu(IContextMenu* cm, UINT cmd, HWND owner, POINT point, DWORD flags)
-{
-    CMINVOKECOMMANDINFOEX info {};
-    info.cbSize = sizeof(info);
-    info.fMask = CMIC_MASK_UNICODE | CMIC_MASK_PTINVOKE | flags;
-    info.hwnd = owner;
-    info.lpVerb = MAKEINTRESOURCEA(cmd - kIdFirst);
-    info.lpVerbW = MAKEINTRESOURCEW(cmd - kIdFirst);
-    info.nShow = SW_SHOWNORMAL;
-    info.ptInvoke = point;
-    return cm->InvokeCommand(reinterpret_cast<LPCMINVOKECOMMANDINFO>(&info));
-}
-
 struct MenuHandler {
     ComPtr<IContextMenu2> menu2;
     ComPtr<IContextMenu3> menu3;
@@ -752,13 +739,11 @@ MenuState trackDesktopMenu(DesktopMenu& request, HWND popup, const std::wstring&
         mask |= CMIC_MASK_SHIFT_DOWN;
     if (::GetKeyState(VK_CONTROL) < 0)
         mask |= CMIC_MASK_CONTROL_DOWN;
-    request.invocation = invokeShellMenu(cm.Get(), cmd, request.owner, pt, mask);
+    const auto result = request.invoke(cm.Get(), cmd - kIdFirst, mask);
     // Cut/copy may use delayed rendering. Keep the clipboard valid after this STA exits.
     if (::GetWindowThreadProcessId(::GetClipboardOwner(), nullptr) == ::GetCurrentThreadId())
         ::OleFlushClipboard();
-    if (request.invocation == E_ABORT || request.invocation == HRESULT_FROM_WIN32(ERROR_CANCELLED))
-        return MenuState::Canceled;
-    return FAILED(request.invocation) ? MenuState::InvokeFailed : MenuState::Invoked;
+    return result;
 }
 
 void followSystemMenuTheme()
@@ -820,6 +805,22 @@ void runDesktopMenu(DesktopMenu& request, const std::wstring& path, bool extende
 
 } // namespace
 
+DesktopMenu::State DesktopMenu::invoke(IContextMenu* menu, UINT offset, DWORD flags)
+{
+    CMINVOKECOMMANDINFOEX info {};
+    info.cbSize = sizeof(info);
+    info.fMask = CMIC_MASK_UNICODE | CMIC_MASK_PTINVOKE | flags;
+    info.hwnd = owner;
+    info.lpVerb = MAKEINTRESOURCEA(offset);
+    info.lpVerbW = MAKEINTRESOURCEW(offset);
+    info.nShow = SW_SHOWNORMAL;
+    info.ptInvoke = point;
+    invocation = menu->InvokeCommand(reinterpret_cast<LPCMINVOKECOMMANDINFO>(&info));
+    if (invocation == E_ABORT || invocation == HRESULT_FROM_WIN32(ERROR_CANCELLED))
+        return State::Canceled;
+    return FAILED(invocation) ? State::InvokeFailed : State::Invoked;
+}
+
 bool DesktopMenu::startTracking()
 {
     auto expected = State::Loading;
@@ -872,18 +873,21 @@ std::shared_ptr<DesktopMenu> openDesktopMenu(HWND owner, POINT screenPt, const s
     return request;
 }
 
-bool showNativeContextMenu(HWND owner, POINT screenPt, const std::wstring& path)
+DesktopMenu::State showNativeContextMenu(HWND owner, POINT screenPt, const std::wstring& path)
 {
     ComPtr<IContextMenu> cm;
     HMENU menu = nullptr;
     if (!buildShellMenu(owner, path, CMF_NORMAL | CMF_EXPLORE, cm, menu))
-        return false;
+        return MenuState::Unavailable;
     ::SetForegroundWindow(owner);
     const UINT cmd = ::TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screenPt.x, screenPt.y, owner, nullptr);
-    if (cmd >= kIdFirst && cmd <= kIdLast)
-        invokeShellMenu(cm.Get(), cmd, owner, screenPt, 0);
+    DesktopMenu request;
+    request.owner = owner;
+    request.point = screenPt;
+    const auto result = cmd >= kIdFirst && cmd <= kIdLast
+        ? request.invoke(cm.Get(), cmd - kIdFirst, 0) : MenuState::Canceled;
     ::DestroyMenu(menu);
-    return true;
+    return result;
 }
 
 static void attachDragImage(IDataObject* data, const FileDragImage& image)

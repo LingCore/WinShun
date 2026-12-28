@@ -4,6 +4,7 @@
 #include "AutostartRun.h"
 #include "CommandLaunch.h"
 #include "DiagnosticLog.h"
+#include "ExplorerLaunch.h"
 #include "RunLine.h"
 #include "PackagedApp.h"
 #include "PathText.h"
@@ -27,14 +28,9 @@
 #include <QSettings>
 #include <QUrl>
 
-#include <ole2.h> // before exdisp.h: WIN32_LEAN_AND_MEAN keeps it out of windows.h
-
-#include <exdisp.h>
 #include <propkey.h>
 #include <sddl.h>
 #include <shellapi.h>
-#include <shldisp.h>
-#include <shlguid.h>
 #include <shlobj.h>
 #include <shlwapi.h>
 #include <shobjidl.h>
@@ -58,27 +54,7 @@ using Microsoft::WRL::ComPtr;
 
 namespace ws {
 
-namespace {
-
-// Owner of a BSTR.
-class Bstr {
-public:
-    Bstr() = default;
-    explicit Bstr(const wchar_t* s)
-        : m_p(s ? ::SysAllocString(s) : nullptr)
-    {
-    }
-    Bstr(const Bstr&) = delete;
-    Bstr& operator=(const Bstr&) = delete;
-    ~Bstr() { ::SysFreeString(m_p); }
-    operator BSTR() const noexcept { return m_p; }
-    BSTR* out() noexcept { return &m_p; }
-
-private:
-    BSTR m_p = nullptr;
-};
-
-} // namespace
+using explorer::Bstr;
 
 namespace shell {
 
@@ -96,90 +72,6 @@ template <typename Fn> void runOnShellThread(Fn&& fn)
         if (SUCCEEDED(hr))
             ::CoUninitialize();
     }).detach();
-}
-
-// The Application object of an Explorer window: its shell view -> the view's
-// background -> Application. Null for a window without a folder view.
-ComPtr<IShellDispatch2> applicationOf(IDispatch* window)
-{
-    ComPtr<IServiceProvider> services;
-    ComPtr<IShellBrowser> browser;
-    ComPtr<IShellView> view;
-    ComPtr<IDispatch> background;
-    ComPtr<IShellFolderViewDual> folderView;
-    ComPtr<IDispatch> application;
-    ComPtr<IShellDispatch2> shell;
-    if (FAILED(window->QueryInterface(IID_PPV_ARGS(&services)))
-        || FAILED(services->QueryService(SID_STopLevelBrowser, IID_PPV_ARGS(&browser)))
-        || FAILED(browser->QueryActiveShellView(&view))
-        || FAILED(view->GetItemObject(SVGIO_BACKGROUND, IID_PPV_ARGS(&background)))
-        || FAILED(background.As(&folderView)) || FAILED(folderView->get_Application(&application))
-        || FAILED(application.As(&shell)))
-        return nullptr;
-    return shell;
-}
-
-// Explorer's own Application object: the desktop's, else any folder
-// window's. An Explorer that has run for long can drop its desktop from
-// ShellWindows while its folder windows stay (see pitfalls). Null when
-// there is no Explorer window at all.
-ComPtr<IShellDispatch2> explorerApplication()
-{
-    ComPtr<IShellWindows> windows;
-    if (FAILED(::CoCreateInstance(CLSID_ShellWindows, nullptr, CLSCTX_LOCAL_SERVER, IID_PPV_ARGS(&windows))))
-        return nullptr;
-    VARIANT desktop {};
-    desktop.vt = VT_I4;
-    desktop.lVal = CSIDL_DESKTOP;
-    VARIANT none {};
-    long hwnd = 0;
-    ComPtr<IDispatch> found;
-    if (windows->FindWindowSW(&desktop, &none, SWC_DESKTOP, &hwnd, SWFO_NEEDDISPATCH, &found) == S_OK && found)
-        if (ComPtr<IShellDispatch2> shell = applicationOf(found.Get()))
-            return shell;
-    long count = 0;
-    if (FAILED(windows->get_Count(&count)))
-        return nullptr;
-    for (long i = 0; i < count; ++i) {
-        VARIANT index {};
-        index.vt = VT_I4;
-        index.lVal = i;
-        ComPtr<IDispatch> window;
-        if (windows->Item(index, &window) == S_OK && window)
-            if (ComPtr<IShellDispatch2> shell = applicationOf(window.Get()))
-                return shell;
-    }
-    return nullptr;
-}
-
-// Launch through the desktop shell, as opening an item in Explorer does.
-// Besides keeping normal rights when we are elevated, this gives apps the
-// shell as their caller (Foxit warns about an unsigned direct caller, #64).
-// This preserves the shell's file associations and security checks.
-bool executeAsUser(const std::wstring& file, const std::wstring& args, const std::wstring& dir)
-{
-    const ComPtr<IShellDispatch2> shell = explorerApplication();
-    if (!shell)
-        return false;
-
-    const Bstr target(file.c_str());
-    const Bstr arguments(args.empty() ? nullptr : args.c_str());
-    const Bstr directory(dir.empty() ? nullptr : dir.c_str());
-    VARIANT parameters {};
-    if (arguments) {
-        parameters.vt = VT_BSTR;
-        parameters.bstrVal = arguments; // still owned by `arguments`
-    }
-    VARIANT workDir {};
-    if (directory) {
-        workDir.vt = VT_BSTR;
-        workDir.bstrVal = directory; // still owned by `directory`
-    }
-    VARIANT verb {};
-    VARIANT show {};
-    show.vt = VT_I4;
-    show.lVal = SW_SHOWNORMAL;
-    return SUCCEEDED(shell->ShellExecute(target, parameters, workDir, verb, show));
 }
 
 // An environment block for a program started with `token`'s user: CreateEnvironmentBlock reads the
@@ -550,7 +442,7 @@ bool executeUnelevated(const std::wstring& file, const std::wstring& args, const
     }
     if (startsConsole(file, dir))
         return executeConsoleProgram(file, args, dir);
-    if (executeAsUser(file, args, dir))
+    if (SUCCEEDED(explorer::execute(file, args, dir)))
         return true;
     if (!integrity::processElevated()) {
         SHELLEXECUTEINFOW sei {sizeof(SHELLEXECUTEINFOW)};
@@ -564,7 +456,7 @@ bool executeUnelevated(const std::wstring& file, const std::wstring& args, const
     for (int attempt = 0; attempt < 10; ++attempt) {
         if (attempt > 0)
             ::Sleep(300);
-        if ((attempt > 0 && executeAsUser(file, args, dir)) || executeWithShellToken(file, args, dir))
+        if ((attempt > 0 && SUCCEEDED(explorer::execute(file, args, dir))) || executeWithShellToken(file, args, dir))
             return true;
     }
     return false;

@@ -26,6 +26,8 @@
 #include <unordered_map>
 #include <vector>
 
+struct IContextMenu;
+
 namespace deskbox {
 
 // Premultiplied 32-bit BGRA icon/thumbnail bitmap (CPU memory, no GDI handle held).
@@ -72,8 +74,6 @@ bool shellTrashFiles(const std::vector<std::wstring>& files, HWND owner = nullpt
 HRESULT recycleBackup(const std::filesystem::path& path);
 // Copies or moves `files` into `targetDir` via IFileOperation (Explorer Ctrl+Z friendly).
 bool shellTransferFiles(const std::vector<std::wstring>& files, const std::wstring& targetDir, bool copy, HWND owner = nullptr);
-// Displays the native Windows Shell right-click context menu for `path` at `screenPt`.
-bool showNativeContextMenu(HWND owner, POINT screenPt, const std::wstring& path);
 // A loose icon asks for its menu on a separate STA. All Shell interfaces and
 // menu handles stay on that thread. The desktop thread only observes the result.
 struct DesktopMenu {
@@ -86,10 +86,12 @@ struct DesktopMenu {
     std::atomic<HWND> popup {nullptr};
     std::atomic<ULONGLONG> loadMs {0};
     HRESULT invocation = S_OK;
+    State invoke(IContextMenu* menu, UINT offset, DWORD flags);
     bool startTracking();
     bool failWhileLoading();
     void cancel();
 };
+DesktopMenu::State showNativeContextMenu(HWND owner, POINT screenPt, const std::wstring& path);
 std::shared_ptr<DesktopMenu> openDesktopMenu(HWND owner, POINT screenPt, const std::wstring& path, bool extended, UINT readyMessage);
 
 // A desktop layout drop cancels the Shell operation before it can touch a real file.
