@@ -343,7 +343,8 @@ private slots:
         auto plan = planNativeDesktop(layout, desk);
         QCOMPARE(plan.moves.size(), 1u);
         QCOMPARE(plan.moves.front().to, storage / file.filename());
-        QVERIFY(!std::filesystem::exists(storage));
+        // Previewing a default category must not leave an empty folder on the desktop.
+        QVERIFY(!std::filesystem::exists(storage.parent_path()));
         const auto damaged = root / L"damaged";
         QVERIFY(writeBytes(damaged / L"undo.json", "{"));
         QCOMPARE(executeOrganizePlan(plan, damaged).moved, 0);
