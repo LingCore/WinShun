@@ -560,7 +560,9 @@ Window {
     Timer { interval: 1000; running: window.arriving; onTriggered: window.arriving = false }
     // See-through to Mica, as the settings window (see there).
     color: Theme.backdrop && SystemTheme.materials && (window.active || window.arriving || SystemTheme.uiStyle === "liquid") ? "transparent" : Theme.background
-    flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+    // F11 on a monitor without a taskbar enters full screen. Suppress Qt's
+    // hidden caption and the font scan for it, as in CaptureOverlay (#893).
+    flags: Qt.Tool | Qt.FramelessWindowHint | Qt.CustomizeWindowHint | Qt.WindowStaysOnTopHint
     title: qsTr("Win顺")
 
     Binding {

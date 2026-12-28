@@ -178,8 +178,10 @@ private slots:
     void fullScreenOverlaysOmitTheNativeCaption()
     {
         const QRegularExpression flags(uR"(\bflags\s*:\s*([^\n]+))"_s);
-        for (const auto& name : {u"CaptureOverlay.qml"_s, u"PresenterOverlay.qml"_s}) {
-            const QString source = withoutComments(read(kRoot + u"/src/capture-plugin/qml/"_s + name));
+        // F11 fills the work area, which is the entire monitor without a taskbar.
+        for (const auto& name : {u"capture-plugin/qml/CaptureOverlay.qml"_s, u"capture-plugin/qml/PresenterOverlay.qml"_s,
+                 u"app/qml/Main.qml"_s}) {
+            const QString source = withoutComments(read(kRoot + u"/src/"_s + name));
             const QString hints = flags.match(source).captured(1);
             QVERIFY2(hints.contains(u"Qt.CustomizeWindowHint") && !hints.contains(u"Qt.WindowTitleHint"), qPrintable(name));
         }

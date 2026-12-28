@@ -27,5 +27,8 @@ bool checkDragRefresh(App& app, const QStringList& args, const QDir& output);
 // Writes expand-hint.png (the footer with the hint) and expand-hint.json.
 bool checkExpandHint(App& app, const QStringList& args, const QDir& output);
 
+// --probe-runtime <folder> --panel-fill-check --renderer d3d11: F11, reopen and restore.
+bool checkPanelFill(App& app, const QDir& output);
+
 } // namespace preview
 } // namespace ws

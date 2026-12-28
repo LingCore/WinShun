@@ -22470,7 +22470,7 @@
     </message>
     <message>
         <source>电子书</source>
-        <translation>Электронные книги</translation>
+        <translation>Эл. книги</translation>
     </message>
     <message>
         <source>代码</source>
