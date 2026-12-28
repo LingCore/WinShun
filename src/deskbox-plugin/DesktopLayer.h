@@ -8,6 +8,7 @@
 #include <windows.h>
 
 #include <array>
+#include <span>
 #include <vector>
 
 namespace deskbox {
@@ -71,6 +72,33 @@ HWND findDesktopHost();
 
 // Keep the desktop host and other windows in place while attaching a box.
 void positionAboveDesktop(HWND hwnd, HWND host);
+
+// Popups and Shell dialogs owned by a desktop-attached box raise Explorer's
+// entire owner group over applications when activated. Only detached Peek
+// boxes may own them.
+HWND detachedPopupOwner(HWND owner);
+
+// True when a visible desktop box is separated from `host` by a visible
+// foreign window (e.g. clicking the desktop raises owned boxes over apps while
+// Progman stays at the bottom), is below `host`, or still carries WS_EX_TOPMOST.
+bool boxSeparatedFromDesktop(HWND hwnd, HWND host, std::span<const HWND> group);
+
+// Restores any visible desktop boxes (except those temporarily detached during
+// activation) that drifted away from `host` or lost their owner, preserving
+// their relative Z order.
+void keepBoxesAboveDesktop(std::span<const HWND> visibleBoxes, std::span<const HWND> pendingOwnerRestore, HWND host);
+
+// Handles WM_WINDOWPOSCHANGING on a box window. Returns true when the box's
+// desktop owner was detached and `restoreMessage` posted so activation does
+// not register the box as Explorer's last active popup.
+bool handleBoxWindowPosChanging(HWND hwnd, WINDOWPOS& pos, bool peekActive, UINT restoreMessage);
+
+// Handles WM_WINDOWPOSCHANGED on a box window so clicking the desktop (which
+// sends SWP_NOACTIVATE Z-order raises to owned boxes while Progman stays at
+// bottom) cannot leave boxes above normal applications, while Win+D raises
+// Progman and boxes together cleanly.
+void handleBoxWindowPosChanged(HWND hwnd, const WINDOWPOS& pos, bool peekActive,
+    std::span<const HWND> visibleBoxes, std::span<const HWND> pendingOwnerRestore, HWND host);
 
 // Show on the desktop, or detach and promote to topmost for Peek.
 void showBoxWindow(HWND hwnd, bool peek, bool activate = false);

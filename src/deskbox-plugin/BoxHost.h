@@ -122,6 +122,7 @@ private:
     void syncAnimationTimerResolution();
     void syncLayoutFromWindowsLocked();
     void watchDesktopParent();
+    void reconcileDesktopLayer(HWND host = nullptr);
     void updateDesktopHook();
     void handleDesktopBlankDoubleClick();
     void startFadeIn(BoxWindow& bw);
@@ -188,7 +189,9 @@ private:
     HWND m_hostHwnd = nullptr;
     UINT m_taskbarMsg = 0;
     HWINEVENTHOOK m_desktopParentHook = nullptr;
+    HWINEVENTHOOK m_zOrderHook = nullptr;
     HHOOK m_mouseHook = nullptr;
+    int m_reconcilingZOrder = 0;
     bool m_hidIconsForDesktopDblClick = false;
     bool m_menuOpen = false;
     std::shared_ptr<DesktopMenu> m_desktopMenu;

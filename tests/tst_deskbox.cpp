@@ -1296,6 +1296,200 @@ private slots:
         }
     }
 
+    void desktopClickAndBoxClickKeepAppsAboveBoxes()
+    {
+        // Reproduces #894 with offscreen test windows (never touching Explorer):
+        // Clicking the desktop activates its host (which keeps itself at bottom)
+        // while Win32 tries to raise all owned boxes above open apps. Clicking
+        // one box afterward used to drop only that box below the app, sandwiching
+        // the app between sibling boxes.
+        constexpr UINT kRestoreMsg = WM_APP + 10;
+        struct Harness {
+            HWND desktop = nullptr;
+            bool inWinD = false;
+            bool reconciling = false;
+            std::vector<HWND> boxes;
+            std::vector<HWND> pending;
+
+            void reconcile()
+            {
+                if (reconciling)
+                    return;
+                reconciling = true;
+                keepBoxesAboveDesktop(boxes, pending, desktop);
+                reconciling = false;
+            }
+        } harness;
+
+        auto deskProc = [](HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) -> LRESULT {
+            auto* h = reinterpret_cast<Harness*>(::GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+            if (msg == WM_NCCREATE) {
+                ::SetWindowLongPtrW(hwnd, GWLP_USERDATA,
+                    reinterpret_cast<LONG_PTR>(reinterpret_cast<const CREATESTRUCTW*>(lp)->lpCreateParams));
+                return TRUE;
+            }
+            if (h && msg == WM_WINDOWPOSCHANGING) {
+                auto& pos = *reinterpret_cast<WINDOWPOS*>(lp);
+                // Outside Win+D, Explorer's Progman keeps itself at HWND_BOTTOM on click.
+                if (!h->inWinD && !(pos.flags & SWP_NOACTIVATE))
+                    pos.hwndInsertAfter = HWND_BOTTOM;
+                return 0;
+            }
+            return ::DefWindowProcW(hwnd, msg, wp, lp);
+        };
+        auto boxProc = [](HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) -> LRESULT {
+            auto* h = reinterpret_cast<Harness*>(::GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+            if (msg == WM_NCCREATE) {
+                ::SetWindowLongPtrW(hwnd, GWLP_USERDATA,
+                    reinterpret_cast<LONG_PTR>(reinterpret_cast<const CREATESTRUCTW*>(lp)->lpCreateParams));
+                return TRUE;
+            }
+            if (!h)
+                return ::DefWindowProcW(hwnd, msg, wp, lp);
+            if (msg == kRestoreMsg) {
+                std::erase(h->pending, hwnd);
+                if (!h->reconciling) {
+                    h->reconciling = true;
+                    positionAboveDesktop(hwnd, h->desktop);
+                    keepBoxesAboveDesktop(h->boxes, h->pending, h->desktop);
+                    h->reconciling = false;
+                }
+                return 0;
+            }
+            if (msg == WM_WINDOWPOSCHANGING) {
+                auto& pos = *reinterpret_cast<WINDOWPOS*>(lp);
+                if (handleBoxWindowPosChanging(hwnd, pos, false, kRestoreMsg))
+                    h->pending.push_back(hwnd);
+                return 0;
+            }
+            if (msg == WM_WINDOWPOSCHANGED) {
+                const auto& pos = *reinterpret_cast<const WINDOWPOS*>(lp);
+                if (!h->reconciling) {
+                    h->reconciling = true;
+                    handleBoxWindowPosChanged(hwnd, pos, false, h->boxes, h->pending, h->desktop);
+                    h->reconciling = false;
+                }
+            }
+            return ::DefWindowProcW(hwnd, msg, wp, lp);
+        };
+
+        const HINSTANCE inst = ::GetModuleHandleW(nullptr);
+        WNDCLASSW deskWc {};
+        deskWc.lpfnWndProc = deskProc;
+        deskWc.hInstance = inst;
+        deskWc.lpszClassName = L"WinShunTestDesk894";
+        ::RegisterClassW(&deskWc);
+        WNDCLASSW boxWc {};
+        boxWc.lpfnWndProc = boxProc;
+        boxWc.hInstance = inst;
+        boxWc.lpszClassName = L"WinShunTestBox894";
+        ::RegisterClassW(&boxWc);
+
+        auto makeOffscreen = [&](LPCWSTR cls) {
+            return ::CreateWindowExW(WS_EX_TOOLWINDOW, cls, L"", WS_POPUP,
+                -30000, -30000, 40, 40, nullptr, nullptr, inst, &harness);
+        };
+        HWND desktop = makeOffscreen(deskWc.lpszClassName);
+        HWND boxA = makeOffscreen(boxWc.lpszClassName);
+        HWND boxB = makeOffscreen(boxWc.lpszClassName);
+        HWND boxC = makeOffscreen(boxWc.lpszClassName);
+        HWND app = ::CreateWindowExW(WS_EX_TOOLWINDOW, L"STATIC", L"", WS_POPUP,
+            -30000, -30000, 40, 40, nullptr, nullptr, inst, nullptr);
+        harness.desktop = desktop;
+        harness.boxes = {boxA, boxB, boxC};
+        const auto cleanup = qScopeGuard([&] {
+            ::DestroyWindow(app);
+            ::DestroyWindow(boxC);
+            ::DestroyWindow(boxB);
+            ::DestroyWindow(boxA);
+            ::DestroyWindow(desktop);
+            ::UnregisterClassW(boxWc.lpszClassName, inst);
+            ::UnregisterClassW(deskWc.lpszClassName, inst);
+        });
+        QVERIFY(desktop && boxA && boxB && boxC && app);
+
+        auto pump = [] {
+            MSG msg {};
+            while (::PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+                ::TranslateMessage(&msg);
+                ::DispatchMessageW(&msg);
+            }
+        };
+        auto zOrderAbove = [](HWND upper, HWND lower) {
+            for (HWND cur = ::GetWindow(upper, GW_HWNDNEXT); cur; cur = ::GetWindow(cur, GW_HWNDNEXT)) {
+                if (cur == lower)
+                    return true;
+            }
+            return false;
+        };
+
+        ::ShowWindow(desktop, SW_SHOWNOACTIVATE);
+        ::ShowWindow(app, SW_SHOWNOACTIVATE);
+        constexpr UINT placeFlags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+        QVERIFY(::SetWindowPos(desktop, app, 0, 0, 0, 0, placeFlags));
+        harness.reconciling = true;
+        for (HWND box : harness.boxes) {
+            positionAboveDesktop(box, desktop);
+            ::SetWindowPos(box, nullptr, 0, 0, 0, 0,
+                SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER);
+        }
+        harness.reconciling = false;
+        ::SetActiveWindow(app);
+        pump();
+
+        // Popup/dialog ownership must detach from desktop-owned boxes, but keep detached Peek boxes.
+        QCOMPARE(detachedPopupOwner(boxA), HWND(nullptr));
+        QCOMPARE(detachedPopupOwner(app), app);
+
+        // 1. Clicking the desktop must NOT lift any box above the application.
+        ::SetActiveWindow(desktop);
+        pump();
+        for (HWND box : harness.boxes) {
+            QVERIFY2(zOrderAbove(app, box), "box jumped above app after clicking desktop");
+            QVERIFY2(zOrderAbove(box, desktop), "box fell behind desktop");
+            QCOMPARE(::GetWindow(box, GW_OWNER), desktop);
+        }
+        // Relative order of sibling boxes is preserved.
+        QVERIFY(zOrderAbove(boxA, boxB));
+        QVERIFY(zOrderAbove(boxB, boxC));
+
+        // 2. Clicking one box ("随手记") right after clicking desktop must keep ALL boxes below app.
+        ::SetActiveWindow(boxC);
+        pump();
+        for (HWND box : harness.boxes) {
+            QVERIFY2(zOrderAbove(app, box), "box jumped above app after clicking box");
+            QVERIFY2(zOrderAbove(box, desktop), "box fell behind desktop after clicking box");
+            QCOMPARE(::GetWindow(box, GW_OWNER), desktop);
+        }
+
+        // 3. Win+D raises desktop and all boxes above the app together.
+        harness.inWinD = true;
+        QVERIFY(::SetWindowPos(desktop, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE));
+        harness.inWinD = false;
+        pump();
+        QVERIFY(zOrderAbove(desktop, app));
+        for (HWND box : harness.boxes)
+            QVERIFY2(zOrderAbove(box, desktop), "box fell behind desktop on Win+D");
+
+        // 4. Clicking a box during Win+D keeps it above the raised desktop without becoming its last active popup.
+        ::SetActiveWindow(boxC);
+        pump();
+        QCOMPARE(::GetLastActivePopup(desktop), desktop);
+        for (HWND box : harness.boxes) {
+            QVERIFY(zOrderAbove(box, desktop));
+            QCOMPARE(::GetWindow(box, GW_OWNER), desktop);
+        }
+
+        // 5. Lowering desktop back (even with SWP_NOOWNERZORDER) + foreground reconciliation returns all boxes below app.
+        QVERIFY(::SetWindowPos(desktop, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER));
+        pump();
+        harness.reconcile();
+        for (HWND box : harness.boxes) {
+            QVERIFY2(zOrderAbove(app, box), "box stayed above app after desktop lowered");
+            QVERIFY(zOrderAbove(box, desktop));
+        }
+    }
+
     void systemMenuOpenLeavesThePluginJob()
     {
         // Never invoke a real file association in a regression test. An

@@ -332,7 +332,7 @@ bool showFileProperties(const std::wstring& path, HWND owner)
     SHELLEXECUTEINFOW sei {};
     sei.cbSize = sizeof(sei);
     sei.fMask = SEE_MASK_INVOKEIDLIST;
-    sei.hwnd = owner;
+    sei.hwnd = detachedPopupOwner(owner);
     sei.lpVerb = L"properties";
     sei.lpFile = path.c_str();
     sei.nShow = SW_SHOW;
@@ -569,7 +569,7 @@ bool shellTrashFiles(const std::vector<std::wstring>& files, HWND owner)
     ComPtr<IFileOperation> op;
     if (FAILED(::CoCreateInstance(CLSID_FileOperation, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&op))))
         return false;
-    op->SetOwnerWindow(owner);
+    op->SetOwnerWindow(detachedPopupOwner(owner));
     op->SetOperationFlags(FOF_ALLOWUNDO | FOFX_RECYCLEONDELETE | FOF_WANTNUKEWARNING);
     for (const auto& file : files) {
         ComPtr<IShellItem> item;
@@ -598,7 +598,7 @@ bool shellTransferFiles(const std::vector<std::wstring>& files, const std::wstri
     ComPtr<IFileOperation> op;
     if (FAILED(::CoCreateInstance(CLSID_FileOperation, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&op))))
         return false;
-    op->SetOwnerWindow(owner);
+    op->SetOwnerWindow(detachedPopupOwner(owner));
     op->SetOperationFlags(FOF_ALLOWUNDO | FOF_NOCONFIRMMKDIR | FOF_RENAMEONCOLLISION);
     ComPtr<IShellItem> dstFolder;
     if (FAILED(::SHCreateItemFromParsingName(targetDir.c_str(), nullptr, IID_PPV_ARGS(&dstFolder))))
@@ -691,9 +691,9 @@ std::optional<MenuState> localCommand(IContextMenu* cm, UINT offset)
     // Some extensions only supply the ANSI canonical verb.
     char verb[128] {};
     if (SUCCEEDED(cm->GetCommandString(offset, GCS_VERBA, nullptr, verb, 127))) {
-        if (::lstrcmpiA(verb, "open") == 0)
+        if (::_stricmp(verb, "open") == 0)
             return MenuState::Open;
-        if (::lstrcmpiA(verb, "rename") == 0)
+        if (::_stricmp(verb, "rename") == 0)
             return MenuState::Rename;
     }
     return std::nullopt;
@@ -805,7 +805,7 @@ DesktopMenu::State DesktopMenu::invoke(IContextMenu* menu, UINT offset, DWORD fl
     CMINVOKECOMMANDINFOEX info {};
     info.cbSize = sizeof(info);
     info.fMask = CMIC_MASK_UNICODE | CMIC_MASK_PTINVOKE | flags;
-    info.hwnd = owner;
+    info.hwnd = detachedPopupOwner(owner);
     info.lpVerb = MAKEINTRESOURCEA(offset);
     info.lpVerbW = MAKEINTRESOURCEW(offset);
     info.nShow = SW_SHOWNORMAL;
@@ -871,14 +871,37 @@ std::shared_ptr<DesktopMenu> openDesktopMenu(HWND owner, POINT screenPt, const s
 
 DesktopMenu::State showNativeContextMenu(HWND owner, POINT screenPt, const std::wstring& path)
 {
+    followSystemMenuTheme();
+    WNDCLASSW wc {};
+    wc.hInstance = ::GetModuleHandleW(nullptr);
+    wc.lpszClassName = L"WinShunDeskBoxShellMenu";
+    wc.lpfnWndProc = desktopMenuProc;
+    ::RegisterClassW(&wc);
+    const HWND popupOwner = detachedPopupOwner(owner);
+    HWND popup = ::CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED, wc.lpszClassName, L"", WS_POPUP,
+        screenPt.x, screenPt.y, 1, 1, popupOwner, nullptr, wc.hInstance, nullptr);
+    if (!popup)
+        return MenuState::Unavailable;
+    struct PopupGuard {
+        HWND hwnd;
+        ~PopupGuard() { ::DestroyWindow(hwnd); }
+    } popupGuard {popup};
+
     ComPtr<IContextMenu> cm;
     HMENU menu = nullptr;
-    if (!buildShellMenu(owner, path, CMF_NORMAL | CMF_EXPLORE, cm, menu))
+    if (!buildShellMenu(popup, path, CMF_NORMAL | CMF_EXPLORE, cm, menu))
         return MenuState::Unavailable;
-    ::SetForegroundWindow(owner);
-    const UINT cmd = ::TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screenPt.x, screenPt.y, owner, nullptr);
+    MenuHandler handler;
+    if (FAILED(cm.As(&handler.menu3)))
+        cm.As(&handler.menu2);
+    ::SetWindowLongPtrW(popup, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&handler));
+    ::SetLayeredWindowAttributes(popup, 0, 0, LWA_ALPHA);
+    ::ShowWindow(popup, SW_SHOW);
+    ::SetForegroundWindow(popup);
+    const UINT cmd = ::TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screenPt.x, screenPt.y, popup, nullptr);
+    ::SetWindowLongPtrW(popup, GWLP_USERDATA, 0);
     DesktopMenu request;
-    request.owner = owner;
+    request.owner = popupOwner;
     request.point = screenPt;
     const auto result = cmd >= kIdFirst && cmd <= kIdLast
         ? request.invoke(cm.Get(), cmd - kIdFirst, 0) : MenuState::Canceled;

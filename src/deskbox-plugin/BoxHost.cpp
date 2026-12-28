@@ -30,6 +30,7 @@ constexpr UINT kMsgDesktopView = WM_APP + 7;
 constexpr UINT kMsgDesktopMenu = WM_APP + 8;
 constexpr UINT kMsgDesktopParent = WM_APP + 9;
 constexpr UINT kMsgRestoreOwner = WM_APP + 10;
+constexpr UINT kMsgDesktopZOrder = WM_APP + 11;
 
 constexpr UINT_PTR kTimerFade = 1;
 constexpr UINT_PTR kTimerEdgeTuck = 2;
@@ -135,6 +136,7 @@ std::wstring readClipboardText()
 // Out-of-context WinEvents run on the subscribing UI thread. On Win10,
 // Win+D can reparent the existing DefView without recreating the taskbar.
 thread_local HWND s_desktopListener = nullptr;
+thread_local bool s_zOrderQueued = false;
 
 void CALLBACK desktopParentChanged(HWINEVENTHOOK, DWORD, HWND hwnd, LONG object, LONG child, DWORD, DWORD)
 {
@@ -143,6 +145,14 @@ void CALLBACK desktopParentChanged(HWINEVENTHOOK, DWORD, HWND hwnd, LONG object,
     wchar_t cls[64] {};
     if (::GetClassNameW(hwnd, cls, 64) && std::wstring_view(cls) == L"SHELLDLL_DefView")
         ::PostMessageW(s_desktopListener, kMsgDesktopParent, 0, 0);
+}
+
+void CALLBACK desktopZOrderChanged(HWINEVENTHOOK, DWORD, HWND hwnd, LONG object, LONG child, DWORD, DWORD)
+{
+    if (hwnd != ::GetDesktopWindow() || object != OBJID_CLIENT || child != CHILDID_SELF)
+        return;
+    if (s_desktopListener && !s_zOrderQueued && ::PostMessageW(s_desktopListener, kMsgDesktopZOrder, 0, 0))
+        s_zOrderQueued = true;
 }
 
 BoxHost* s_hookHost = nullptr;
@@ -201,6 +211,14 @@ struct ScopedFlag {
     ~ScopedFlag() { flag = false; }
     ScopedFlag(const ScopedFlag&) = delete;
     ScopedFlag& operator=(const ScopedFlag&) = delete;
+};
+
+struct ScopedDepth {
+    int& depth;
+    explicit ScopedDepth(int& d) : depth(d) { ++depth; }
+    ~ScopedDepth() { --depth; }
+    ScopedDepth(const ScopedDepth&) = delete;
+    ScopedDepth& operator=(const ScopedDepth&) = delete;
 };
 
 bool isDesktopToken(const std::string& raw)
@@ -311,6 +329,7 @@ struct BoxHost::BoxWindow {
     int dragHoverTab = -1;
     ULONGLONG dragHoverStartTick = 0;
     bool edgeExpanded = false;
+    bool pendingOwnerRestore = false;
 
     void stopWheel()
     {
@@ -543,6 +562,8 @@ void BoxHost::uiThreadMain()
 
         m_hostHwnd = ::CreateWindowExW(0, kHostClass, L"", WS_OVERLAPPED, 0, 0, 0, 0, nullptr, nullptr, ::GetModuleHandleW(nullptr), this);
         watchDesktopParent();
+        m_zOrderHook = ::SetWinEventHook(EVENT_OBJECT_REORDER, EVENT_OBJECT_REORDER,
+            nullptr, desktopZOrderChanged, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         m_desktopView = savedDesktopView();
         requestDesktopView();
         m_renderer = std::make_unique<BoxRenderer>();
@@ -594,6 +615,10 @@ void BoxHost::uiThreadMain()
         m_wallpaperBlur.clear();
         // Clean up hooks, watchers, drop targets, windows, and renderer on this STA thread.
         s_desktopListener = nullptr;
+        s_zOrderQueued = false;
+        if (m_zOrderHook)
+            ::UnhookWinEvent(m_zOrderHook);
+        m_zOrderHook = nullptr;
         if (m_desktopParentHook)
             ::UnhookWinEvent(m_desktopParentHook);
         m_desktopParentHook = nullptr;
@@ -784,14 +809,14 @@ LRESULT CALLBACK BoxHost::hostWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     if (msg == kMsgDesktopParent) {
-        if (!self->m_peekActive.load()) {
-            if (const HWND host = findDesktopHost()) {
-                for (const auto& [id, bw] : self->m_windows) {
-                    if (::IsWindowVisible(bw->hwnd) && ::GetWindow(bw->hwnd, GW_OWNER) != host)
-                        positionAboveDesktop(bw->hwnd, host);
-                }
-            }
-        }
+        if (!self->m_peekActive.load())
+            self->reconcileDesktopLayer();
+        return 0;
+    }
+    if (msg == kMsgDesktopZOrder) {
+        s_zOrderQueued = false;
+        if (!self->m_peekActive.load())
+            self->reconcileDesktopLayer();
         return 0;
     }
     if (msg == WM_SETTINGCHANGE && wp == SPI_SETDESKWALLPAPER) {
@@ -949,6 +974,30 @@ void BoxHost::watchDesktopParent()
         nullptr, desktopParentChanged, pid, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
 }
 
+void BoxHost::reconcileDesktopLayer(HWND host)
+{
+    if (m_peekActive.load() || m_reconcilingZOrder > 0)
+        return;
+    if (!host)
+        host = findDesktopHost();
+    if (!host || !::IsWindow(host))
+        return;
+    std::vector<HWND> visible;
+    std::vector<HWND> pending;
+    visible.reserve(m_windows.size());
+    for (const auto& [id, bw] : m_windows) {
+        if (!bw->hwnd || !::IsWindowVisible(bw->hwnd))
+            continue;
+        visible.push_back(bw->hwnd);
+        if (bw->pendingOwnerRestore)
+            pending.push_back(bw->hwnd);
+    }
+    if (visible.empty())
+        return;
+    const ScopedDepth guard(m_reconcilingZOrder);
+    keepBoxesAboveDesktop(visible, pending, host);
+}
+
 void BoxHost::updateDesktopHook()
 {
     bool want = false;
@@ -1000,6 +1049,7 @@ void BoxHost::handleDesktopBlankDoubleClick()
             m_hidIconsForDesktopDblClick = false;
             setDesktopIconsVisible(true);
         }
+        const ScopedDepth zGuard(m_reconcilingZOrder);
         for (auto& [id, bw] : m_windows) {
             if (!bw->hwnd)
                 continue;
@@ -1453,6 +1503,7 @@ void BoxHost::syncDesktopIcons(const LayoutState& layout, FolderCache& cache)
         ::SetTimer(m_hostHwnd, kTimerHostDeferredLayout, 100, nullptr);
         return;
     }
+    const ScopedDepth zGuard(m_reconcilingZOrder);
     std::vector<RectI> occupied;
     for (const auto& [id, bw] : m_windows) {
         RECT r {};
@@ -1732,6 +1783,7 @@ void BoxHost::rebuildWindows()
         }
     }
 
+    const ScopedDepth zGuard(m_reconcilingZOrder);
     syncDesktopIcons(layout, folderCache);
     for (auto& [id, window] : m_windows) {
         BoxWindow& bw = *window;
@@ -2018,6 +2070,7 @@ void BoxHost::applyZOrderAll(bool activateFirst, const std::string& focusBoxId)
         hidden = m_layout.hidden;
     }
 
+    const ScopedDepth zGuard(m_reconcilingZOrder);
     bool activated = false;
     for (auto& [id, bw] : m_windows) {
         if (!bw->hwnd || !::IsWindow(bw->hwnd))
@@ -2107,21 +2160,37 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         checkDesktopMenu(bw);
         return 0;
     case kMsgRestoreOwner:
+        bw.pendingOwnerRestore = false;
         if (!m_peekActive.load() && ::IsWindowVisible(bw.hwnd))
-            positionAboveDesktop(bw.hwnd, findDesktopHost());
+            reconcileDesktopLayer();
         return 0;
     case WM_WINDOWPOSCHANGING: {
         // Clicking a box must not raise it over apps. Let Explorer move the
         // entire owner group together on Win+D, including after leaving Peek.
         auto& pos = *reinterpret_cast<WINDOWPOS*>(lp);
-        if (!m_peekActive.load() && !(pos.flags & SWP_NOACTIVATE)) {
-            pos.flags |= SWP_NOZORDER;
-            // Activation (including focus returning from a popup) must not
-            // register this box as Explorer's last active popup on Win+D.
-            if (::GetWindow(bw.hwnd, GW_OWNER) && ::PostMessageW(bw.hwnd, kMsgRestoreOwner, 0, 0))
-                ::SetWindowLongPtrW(bw.hwnd, GWLP_HWNDPARENT, 0);
-        }
+        if (handleBoxWindowPosChanging(bw.hwnd, pos, m_peekActive.load(), kMsgRestoreOwner))
+            bw.pendingOwnerRestore = true;
         return 0;
+    }
+    case WM_WINDOWPOSCHANGED: {
+        const auto& pos = *reinterpret_cast<const WINDOWPOS*>(lp);
+        if (!m_peekActive.load() && m_reconcilingZOrder == 0 && !(pos.flags & SWP_NOZORDER) && ::IsWindowVisible(bw.hwnd)) {
+            if (const HWND host = findDesktopHost()) {
+                std::vector<HWND> visible;
+                std::vector<HWND> pending;
+                visible.reserve(m_windows.size());
+                for (const auto& [id, other] : m_windows) {
+                    if (!other->hwnd || !::IsWindowVisible(other->hwnd))
+                        continue;
+                    visible.push_back(other->hwnd);
+                    if (other->pendingOwnerRestore)
+                        pending.push_back(other->hwnd);
+                }
+                const ScopedDepth zGuard(m_reconcilingZOrder);
+                handleBoxWindowPosChanged(bw.hwnd, pos, false, visible, pending, host);
+            }
+        }
+        break;
     }
     case WM_DPICHANGED: {
         if (bw.state.desktopIcon) {

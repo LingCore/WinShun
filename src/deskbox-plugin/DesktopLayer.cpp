@@ -322,6 +322,19 @@ HWND findDesktopHost()
     return ::FindWindowW(L"Progman", L"Program Manager");
 }
 
+namespace {
+
+bool windowIsAbove(HWND upper, HWND lower)
+{
+    for (HWND cur = ::GetWindow(upper, GW_HWNDNEXT); cur; cur = ::GetWindow(cur, GW_HWNDNEXT)) {
+        if (cur == lower)
+            return true;
+    }
+    return false;
+}
+
+} // namespace
+
 void positionAboveDesktop(HWND hwnd, HWND host)
 {
     // A hidden box may still be in the Peek band. Demote it before joining
@@ -334,18 +347,128 @@ void positionAboveDesktop(HWND hwnd, HWND host)
     if (::GetWindow(hwnd, GW_OWNER) != host)
         ::SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(host));
 
-    // Win+D can raise Progman above HWND_BOTTOM. Inserting at the absolute
-    // bottom then leaves visible boxes behind Explorer's icon list.
-    HWND after = HWND_BOTTOM;
-    if (host) {
-        after = ::GetWindow(host, GW_HWNDPREV);
+    if (!host) {
+        ::SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, flags);
+        return;
+    }
+
+    // Win+D can raise Progman above HWND_BOTTOM, so prefer inserting directly
+    // above `host`. On real Windows 11, hidden UIPI-protected windows such as
+    // CicLoaderWndClass (ctfmon) or Dwm often sit immediately above Progman and
+    // make SetWindowPos(hwnd, after, ...) fail with ERROR_ACCESS_DENIED (5).
+    HWND after = ::GetWindow(host, GW_HWNDPREV);
+    if (after == hwnd)
+        return;
+    // Inserting after a topmost window could promote the box to that band.
+    if (after && (::GetWindowLongPtrW(after, GWL_EXSTYLE) & WS_EX_TOPMOST))
+        after = HWND_TOP;
+    if (::SetWindowPos(hwnd, after, 0, 0, 0, 0, flags))
+        return;
+
+    // Because `hwnd` is owned by `host`, HWND_BOTTOM bypasses UIPI on `after`
+    // and clamps `hwnd` right above `host` (below even elevated applications)
+    // whenever `host` is at the bottom of normal windows.
+    if (::SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, flags) && windowIsAbove(hwnd, host))
+        return;
+
+    // `host` is raised (Win+D) and HWND_BOTTOM dropped `hwnd` behind it: walk
+    // upward past any UIPI-protected windows until SetWindowPos accepts one.
+    while (after && after != HWND_TOP) {
+        after = ::GetWindow(after, GW_HWNDPREV);
         if (after == hwnd)
             return;
-        // Inserting after a topmost window could promote the box to that band.
-        if (after && (::GetWindowLongPtrW(after, GWL_EXSTYLE) & WS_EX_TOPMOST))
-            after = HWND_TOP;
+        if (after && (::GetWindowLongPtrW(after, GWL_EXSTYLE) & WS_EX_TOPMOST)) {
+            ::SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, flags);
+            return;
+        }
+        if (::SetWindowPos(hwnd, after, 0, 0, 0, 0, flags))
+            return;
     }
-    ::SetWindowPos(hwnd, after, 0, 0, 0, 0, flags);
+    ::SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, flags);
+}
+
+HWND detachedPopupOwner(HWND owner)
+{
+    return (owner && ::GetWindow(owner, GW_OWNER)) ? nullptr : owner;
+}
+
+bool boxSeparatedFromDesktop(HWND hwnd, HWND host, std::span<const HWND> group)
+{
+    if (!hwnd || !host || !::IsWindow(hwnd) || !::IsWindow(host))
+        return false;
+    if ((::GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0)
+        return true;
+    for (HWND cur = ::GetWindow(hwnd, GW_HWNDNEXT); cur; cur = ::GetWindow(cur, GW_HWNDNEXT)) {
+        if (cur == host)
+            return false;
+        if (::GetWindow(cur, GW_OWNER) == host || std::ranges::find(group, cur) != group.end())
+            continue;
+        if (::IsWindowVisible(cur))
+            return true;
+    }
+    return true;
+}
+
+void keepBoxesAboveDesktop(std::span<const HWND> visibleBoxes, std::span<const HWND> pendingOwnerRestore, HWND host)
+{
+    if (!host || !::IsWindow(host) || visibleBoxes.empty())
+        return;
+
+    std::vector<HWND> toMove;
+    toMove.reserve(visibleBoxes.size());
+    for (HWND hwnd : visibleBoxes) {
+        if (!hwnd || !::IsWindowVisible(hwnd))
+            continue;
+        if (std::ranges::find(pendingOwnerRestore, hwnd) != pendingOwnerRestore.end())
+            continue;
+        if (::GetWindow(hwnd, GW_OWNER) != host || boxSeparatedFromDesktop(hwnd, host, visibleBoxes))
+            toMove.push_back(hwnd);
+    }
+    if (toMove.empty())
+        return;
+
+    // Position top-to-bottom so consecutive positionAboveDesktop calls preserve
+    // the boxes' relative Z order right above the desktop host.
+    std::vector<HWND> ordered;
+    ordered.reserve(toMove.size());
+    if (toMove.size() == 1) {
+        ordered.push_back(toMove.front());
+    } else {
+        for (HWND cur = ::GetWindow(host, GW_HWNDPREV); cur && ordered.size() < toMove.size();
+             cur = ::GetWindow(cur, GW_HWNDPREV)) {
+            if (std::ranges::find(toMove, cur) != toMove.end())
+                ordered.push_back(cur);
+        }
+        std::ranges::reverse(ordered);
+        for (HWND hwnd : toMove) {
+            if (std::ranges::find(ordered, hwnd) == ordered.end())
+                ordered.push_back(hwnd);
+        }
+    }
+
+    for (HWND hwnd : ordered)
+        positionAboveDesktop(hwnd, host);
+}
+
+bool handleBoxWindowPosChanging(HWND hwnd, WINDOWPOS& pos, bool peekActive, UINT restoreMessage)
+{
+    if (!peekActive && !(pos.flags & SWP_NOACTIVATE)) {
+        pos.flags |= SWP_NOZORDER;
+        if (::GetWindow(hwnd, GW_OWNER) && ::PostMessageW(hwnd, restoreMessage, 0, 0)) {
+            ::SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, 0);
+            return true;
+        }
+    }
+    return false;
+}
+
+void handleBoxWindowPosChanged(HWND hwnd, const WINDOWPOS& pos, bool peekActive,
+    std::span<const HWND> visibleBoxes, std::span<const HWND> pendingOwnerRestore, HWND host)
+{
+    if (peekActive || (pos.flags & SWP_NOZORDER) || !hwnd || !host || !::IsWindowVisible(hwnd))
+        return;
+    if (boxSeparatedFromDesktop(hwnd, host, visibleBoxes))
+        keepBoxesAboveDesktop(visibleBoxes, pendingOwnerRestore, host);
 }
 
 void showBoxWindow(HWND hwnd, bool peek, bool activate)
