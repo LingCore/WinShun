@@ -194,6 +194,14 @@ RectI primaryWorkAreaLogical()
     return RectI {0, 0, 1920, 1040};
 }
 
+RectI boxPixelRect(const RectI& logical, UINT dpi)
+{
+    const auto px = [scale = dpi / 96.0](int value) { return static_cast<int>(std::lround(value * scale)); };
+    const int x = px(logical.left);
+    const int y = px(logical.top);
+    return {x, y, x + px(logical.width()), y + px(logical.height())};
+}
+
 RectI workAreaLogicalForRect(const RECT& physicalRect, UINT* dpiOut)
 {
     HMONITOR hMon = ::MonitorFromRect(&physicalRect, MONITOR_DEFAULTTONEAREST);

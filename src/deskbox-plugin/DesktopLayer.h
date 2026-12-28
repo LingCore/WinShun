@@ -52,6 +52,7 @@ std::vector<DesktopPosition> desktopGroupPositions(DesktopPosition point, const 
 // Enumerates all active monitors with PerMonitorV2 DPI and work areas.
 std::vector<MonitorInfo> enumerateMonitors();
 RectI primaryWorkAreaLogical();
+RectI boxPixelRect(const RectI& logical, UINT dpi);
 // Work area (in logical coordinates at that monitor's DPI) of the monitor containing `hwnd` or `screenPt`.
 RectI workAreaLogicalForWindow(HWND hwnd);
 RectI workAreaLogicalForRect(const RECT& physicalRect, UINT* dpiOut = nullptr);

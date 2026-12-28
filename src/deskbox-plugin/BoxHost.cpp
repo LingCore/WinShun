@@ -1035,7 +1035,6 @@ void BoxHost::setEdgeCapsuleState(BoxWindow& bw, bool capsule)
     ::GetWindowRect(bw.hwnd, &cur);
     UINT dpi = dpiForWindow(bw.hwnd);
     const RectI work = workAreaLogicalForRect(cur, &dpi);
-    const double scale = static_cast<double>(dpi) / 96.0;
 
     if (bw.state.box.dockEdge.empty()) {
         const RectI boxR {bw.state.box.x, bw.state.box.y, bw.state.box.x + bw.state.box.width, bw.state.box.y + bw.state.box.height};
@@ -1050,23 +1049,15 @@ void BoxHost::setEdgeCapsuleState(BoxWindow& bw, bool capsule)
         bw.state.capsuleMode = true;
         bw.edgeExpanded = false;
         const RectI cap = edgeCapsuleRect(expanded, work, bw.state.box.dockEdge);
-        ::SetWindowPos(bw.hwnd, nullptr,
-            static_cast<int>(std::lround(cap.left * scale)),
-            static_cast<int>(std::lround(cap.top * scale)),
-            static_cast<int>(std::lround(cap.width() * scale)),
-            static_cast<int>(std::lround(cap.height() * scale)),
-            SWP_NOZORDER | SWP_NOACTIVATE);
+        const auto px = boxPixelRect(cap, dpi);
+        ::SetWindowPos(bw.hwnd, nullptr, px.left, px.top, px.width(), px.height(), SWP_NOZORDER | SWP_NOACTIVATE);
         paintBox(bw);
     } else {
         ::KillTimer(bw.hwnd, kTimerEdgeTuck);
         bw.state.capsuleMode = false;
         bw.edgeExpanded = true;
-        ::SetWindowPos(bw.hwnd, nullptr,
-            static_cast<int>(std::lround(expanded.left * scale)),
-            static_cast<int>(std::lround(expanded.top * scale)),
-            static_cast<int>(std::lround(expanded.width() * scale)),
-            static_cast<int>(std::lround(expanded.height() * scale)),
-            SWP_NOZORDER | SWP_NOACTIVATE);
+        const auto px = boxPixelRect(expanded, dpi);
+        ::SetWindowPos(bw.hwnd, nullptr, px.left, px.top, px.width(), px.height(), SWP_NOZORDER | SWP_NOACTIVATE);
         startFadeIn(bw);
     }
 }
@@ -2558,12 +2549,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             bw.state.box.collapsed = !bw.state.box.collapsed;
             if (bw.state.box.collapsed)
                 closeBoxSearch(bw, true);
-            const UINT dpi = dpiForWindow(bw.hwnd);
-            const double scale = static_cast<double>(dpi) / 96.0;
-            const int h = static_cast<int>(std::lround((bw.state.box.collapsed ? kCollapsedHeight : bw.state.box.height) * scale));
-            RECT rc {};
-            ::GetWindowRect(bw.hwnd, &rc);
-            ::SetWindowPos(bw.hwnd, nullptr, rc.left, rc.top, rc.right - rc.left, h, SWP_NOZORDER | SWP_NOACTIVATE);
+            resizeRolledBox(bw);
             paintBox(bw);
             saveAndNotifyLayout();
             return 0;
@@ -2820,12 +2806,8 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                     bw.state.box.y = snapped.top;
                 }
 
-                ::SetWindowPos(bw.hwnd, nullptr,
-                    static_cast<int>(std::lround(snapped.left * scale)),
-                    static_cast<int>(std::lround(snapped.top * scale)),
-                    static_cast<int>(std::lround(snapped.width() * scale)),
-                    static_cast<int>(std::lround(snapped.height() * scale)),
-                    SWP_NOZORDER | SWP_NOACTIVATE);
+                const auto px = boxPixelRect(snapped, dpi);
+                ::SetWindowPos(bw.hwnd, nullptr, px.left, px.top, px.width(), px.height(), SWP_NOZORDER | SWP_NOACTIVATE);
                 paintBox(bw);
                 saveAndNotifyLayout();
                 if (!m_placedIcons.empty())
@@ -2844,12 +2826,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         if (z.kind == HitKind::HeaderDrag && bw.lastDownHitKind == HitKind::HeaderDrag) {
             // Double-click title bar toggles roll-up collapse (only when both clicks hit HeaderDrag).
             bw.state.box.collapsed = !bw.state.box.collapsed;
-            const UINT dpi = dpiForWindow(bw.hwnd);
-            const double scale = static_cast<double>(dpi) / 96.0;
-            const int h = static_cast<int>(std::lround((bw.state.box.collapsed ? kCollapsedHeight : bw.state.box.height) * scale));
-            RECT rc {};
-            ::GetWindowRect(bw.hwnd, &rc);
-            ::SetWindowPos(bw.hwnd, nullptr, rc.left, rc.top, rc.right - rc.left, h, SWP_NOZORDER | SWP_NOACTIVATE);
+            resizeRolledBox(bw);
             paintBox(bw);
             saveAndNotifyLayout();
             return 0;
@@ -3253,6 +3230,16 @@ void BoxHost::beginRename(BoxWindow& bw, const FileEntry& entry)
         m_cb.onRequestRenameFile(winshun::utf8(entry.fullPath), winshun::utf8(entry.name));
 }
 
+void BoxHost::resizeRolledBox(BoxWindow& bw)
+{
+    const UINT dpi = dpiForWindow(bw.hwnd);
+    const double scale = static_cast<double>(dpi) / 96.0;
+    const int h = static_cast<int>(std::lround((bw.state.box.collapsed ? kCollapsedHeight : bw.state.box.height) * scale));
+    RECT rc {};
+    ::GetWindowRect(bw.hwnd, &rc);
+    ::SetWindowPos(bw.hwnd, nullptr, rc.left, rc.top, rc.right - rc.left, h, SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
 void BoxHost::openBoxSearch(BoxWindow& bw)
 {
     const Tab* t = bw.state.box.currentTab();
@@ -3260,12 +3247,7 @@ void BoxHost::openBoxSearch(BoxWindow& bw)
         return;
     if (bw.state.box.collapsed) {
         bw.state.box.collapsed = false;
-        const UINT dpi = dpiForWindow(bw.hwnd);
-        const double scale = static_cast<double>(dpi) / 96.0;
-        const int h = static_cast<int>(std::lround(bw.state.box.height * scale));
-        RECT rc {};
-        ::GetWindowRect(bw.hwnd, &rc);
-        ::SetWindowPos(bw.hwnd, nullptr, rc.left, rc.top, rc.right - rc.left, h, SWP_NOZORDER | SWP_NOACTIVATE);
+        resizeRolledBox(bw);
         saveAndNotifyLayout();
     }
     if (bw.state.box.edgeDock && bw.state.capsuleMode)
@@ -3689,12 +3671,7 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* ancho
         break;
     case kToggleCollapse: {
         bw.state.box.collapsed = !bw.state.box.collapsed;
-        const UINT dpi = dpiForWindow(bw.hwnd);
-        const double scale = static_cast<double>(dpi) / 96.0;
-        const int h = static_cast<int>(std::lround((bw.state.box.collapsed ? kCollapsedHeight : bw.state.box.height) * scale));
-        RECT rc {};
-        ::GetWindowRect(bw.hwnd, &rc);
-        ::SetWindowPos(bw.hwnd, nullptr, rc.left, rc.top, rc.right - rc.left, h, SWP_NOZORDER | SWP_NOACTIVATE);
+        resizeRolledBox(bw);
         paintBox(bw);
         saveAndNotifyLayout();
         break;
