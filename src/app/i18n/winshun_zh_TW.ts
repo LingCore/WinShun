@@ -18297,13 +18297,17 @@
         <source>插件没有提供内容</source>
         <translation>外掛沒有提供內容</translation>
     </message>
-    <message>
-        <source>插件提供的文字 · 前 %1 行</source>
-        <translation>外掛提供的文字 · 前 %1 行</translation>
+    <message numerus="yes">
+        <source>插件提供的文字 · 前 %n 行</source>
+        <translation>
+            <numerusform>外掛提供的文字 · 前 %n 行</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>插件提供的文字 · %1 行</source>
-        <translation>外掛提供的文字 · %1 行</translation>
+    <message numerus="yes">
+        <source>插件提供的文字 · %n 行</source>
+        <translation>
+            <numerusform>外掛提供的文字 · %n 行</numerusform>
+        </translation>
     </message>
     <message>
         <source>找不到这个文件，可能已被移动或删除</source>
@@ -18367,13 +18371,17 @@
         <source>只显示文字</source>
         <translation>只顯示文字</translation>
     </message>
-    <message>
-        <source>前 %1 行</source>
-        <translation>前 %1 行</translation>
+    <message numerus="yes">
+        <source>前 %n 行</source>
+        <translation>
+            <numerusform>前 %n 行</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>%1 行</source>
-        <translation>%1 行</translation>
+    <message numerus="yes">
+        <source>%n 行</source>
+        <translation>
+            <numerusform>%n 行</numerusform>
+        </translation>
     </message>
     <message>
         <source>类型</source>

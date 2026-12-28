@@ -30,6 +30,7 @@ private slots:
     {
         QTranslator translator;
         const auto deleted = [](int count) { return QCoreApplication::translate("ws::Launcher", "已删除 %Ln 项", nullptr, count); };
+        const auto lines = [](int count) { return QCoreApplication::translate("ws::FilePreview", "%n 行", nullptr, count); };
         ws::uiLanguage::apply(translator, u"winshun"_s, u"ru_RU"_s);
         QCOMPARE(QLocale().language(), QLocale::Russian);
         QCOMPARE(deleted(1), u"Удалён 1 элемент"_s);
@@ -37,7 +38,12 @@ private slots:
         QCOMPARE(deleted(5), u"Удалено 5 элементов"_s);
         QCOMPARE(deleted(11), u"Удалено 11 элементов"_s);
         QCOMPARE(deleted(21), u"Удалён 21 элемент"_s);
+        QCOMPARE(lines(1), u"1 строка"_s);
+        QCOMPARE(lines(2), u"2 строки"_s);
+        QCOMPARE(lines(5), u"5 строк"_s);
         ws::uiLanguage::apply(translator, u"winshun"_s, u"en"_s);
+        QCOMPARE(lines(1), u"1 line"_s);
+        QCOMPARE(lines(2), u"2 lines"_s);
         QCOMPARE(QCoreApplication::translate("SettingsWindow", "语言"), u"Language"_s);
         ws::uiLanguage::apply(translator, u"winshun"_s, u"zh_TW"_s);
         QCOMPARE(QLocale().language(), QLocale::Chinese);

@@ -1722,9 +1722,9 @@ void FilePreview::load(const Item& item, LoadMode mode)
             } else {
                 loaded->kind = Text;
                 const int count = split(text, *loaded);
-                loaded->summary = (text.size() < item.text->size()
-                        ? QCoreApplication::translate("ws::FilePreview", "插件提供的文字 · 前 %1 行")
-                        : QCoreApplication::translate("ws::FilePreview", "插件提供的文字 · %1 行")).arg(count);
+                loaded->summary = text.size() < item.text->size()
+                    ? QCoreApplication::translate("ws::FilePreview", "插件提供的文字 · 前 %n 行", nullptr, count)
+                    : QCoreApplication::translate("ws::FilePreview", "插件提供的文字 · %n 行", nullptr, count);
             }
         } else if (!::GetFileAttributesExW(native.c_str(), GetFileExInfoStandard, &data)) {
             const DWORD error = ::GetLastError();
@@ -2021,8 +2021,8 @@ void FilePreview::load(const Item& item, LoadMode mode)
                         encoding = head.codePage == 936 ? u"GBK"_s : head.codePage == 950 ? u"Big5"_s : u"ANSI %1"_s.arg(head.codePage);
                         break;
                     }
-                    const QString lines = head.cut ? QCoreApplication::translate("ws::FilePreview", "前 %1 行").arg(count)
-                                                   : QCoreApplication::translate("ws::FilePreview", "%1 行").arg(count);
+                    const QString lines = head.cut ? QCoreApplication::translate("ws::FilePreview", "前 %n 行", nullptr, count)
+                                                   : QCoreApplication::translate("ws::FilePreview", "%n 行", nullptr, count);
                     summary.insert(1, encoding);
                     summary.insert(2, lines);
                     loaded->textSummary = encoding + u" · " + lines;

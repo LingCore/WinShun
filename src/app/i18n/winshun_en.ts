@@ -18384,13 +18384,19 @@ Content index: %5</translation>
         <source>插件没有提供内容</source>
         <translation>The plugin gave no content</translation>
     </message>
-    <message>
-        <source>插件提供的文字 · 前 %1 行</source>
-        <translation>Text from the plugin · first %1 lines</translation>
+    <message numerus="yes">
+        <source>插件提供的文字 · 前 %n 行</source>
+        <translation>
+            <numerusform>Text from the plugin · first %n line</numerusform>
+            <numerusform>Text from the plugin · first %n lines</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>插件提供的文字 · %1 行</source>
-        <translation>Text from the plugin · %1 lines</translation>
+    <message numerus="yes">
+        <source>插件提供的文字 · %n 行</source>
+        <translation>
+            <numerusform>Text from the plugin · %n line</numerusform>
+            <numerusform>Text from the plugin · %n lines</numerusform>
+        </translation>
     </message>
     <message>
         <source>找不到这个文件，可能已被移动或删除</source>
@@ -18456,13 +18462,19 @@ Run it with normal rights to preview this file</translation>
         <source>只显示文字</source>
         <translation>Text only</translation>
     </message>
-    <message>
-        <source>前 %1 行</source>
-        <translation>First %1 lines</translation>
+    <message numerus="yes">
+        <source>前 %n 行</source>
+        <translation>
+            <numerusform>First %n line</numerusform>
+            <numerusform>First %n lines</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>%1 行</source>
-        <translation>%1 lines</translation>
+    <message numerus="yes">
+        <source>%n 行</source>
+        <translation>
+            <numerusform>%n line</numerusform>
+            <numerusform>%n lines</numerusform>
+        </translation>
     </message>
     <message>
         <source>类型</source>

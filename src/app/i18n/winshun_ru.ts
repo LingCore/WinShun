@@ -18471,13 +18471,21 @@
         <source>插件没有提供内容</source>
         <translation>Плагин не предоставил содержимое</translation>
     </message>
-    <message>
-        <source>插件提供的文字 · 前 %1 行</source>
-        <translation>Текст из плагина · первые %1 строк</translation>
+    <message numerus="yes">
+        <source>插件提供的文字 · 前 %n 行</source>
+        <translation>
+            <numerusform>Текст из плагина · показана %n строка</numerusform>
+            <numerusform>Текст из плагина · показаны %n строки</numerusform>
+            <numerusform>Текст из плагина · показано %n строк</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>插件提供的文字 · %1 行</source>
-        <translation>Текст из плагина · %1 строк</translation>
+    <message numerus="yes">
+        <source>插件提供的文字 · %n 行</source>
+        <translation>
+            <numerusform>Текст из плагина · %n строка</numerusform>
+            <numerusform>Текст из плагина · %n строки</numerusform>
+            <numerusform>Текст из плагина · %n строк</numerusform>
+        </translation>
     </message>
     <message>
         <source>找不到这个文件，可能已被移动或删除</source>
@@ -18545,13 +18553,21 @@
         <source>只显示文字</source>
         <translation>Только текст</translation>
     </message>
-    <message>
-        <source>前 %1 行</source>
-        <translation>Первые %1 строк</translation>
+    <message numerus="yes">
+        <source>前 %n 行</source>
+        <translation>
+            <numerusform>Показана %n строка из начала файла</numerusform>
+            <numerusform>Показаны %n строки из начала файла</numerusform>
+            <numerusform>Показано %n строк из начала файла</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>%1 行</source>
-        <translation>Строк: %1</translation>
+    <message numerus="yes">
+        <source>%n 行</source>
+        <translation>
+            <numerusform>%n строка</numerusform>
+            <numerusform>%n строки</numerusform>
+            <numerusform>%n строк</numerusform>
+        </translation>
     </message>
     <message>
         <source>类型</source>
