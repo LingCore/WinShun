@@ -1,4 +1,4 @@
-// --preview-capture-tools <dir> --collage [--english|--russian]: the 拼图
+// --preview-capture-tools <dir> --collage [--english|--russian|--traditional]: the 拼图
 // window (#802) off the screen in its states.
 #include "CapturePreview.h"
 
@@ -42,7 +42,8 @@ int runCollage(const QStringList& args)
     QDir().mkpath(out.path());
     QTranslator translator;
     if ((args.contains(u"--english"_s) && translator.load(u":/i18n/capture_en.qm"_s))
-        || (args.contains(u"--russian"_s) && translator.load(u":/i18n/capture_ru.qm"_s)))
+        || (args.contains(u"--russian"_s) && translator.load(u":/i18n/capture_ru.qm"_s))
+        || (args.contains(u"--traditional"_s) && translator.load(u":/i18n/capture_zh_TW.qm"_s)))
         QCoreApplication::installTranslator(&translator);
     CaptureCollage model;
     model.setKeys(u"Alt+D"_s, false);
@@ -163,6 +164,27 @@ int runCollage(const QStringList& args)
     window->resize(window->minimumWidth(), window->minimumHeight());
     settle(window);
     shot(u"narrowest"_s);
+    for (int i = 0; i < 6; ++i)
+        model.add(pictures.front());
+    shot(u"scrollable"_s);
+    const auto checkLabels = [&](auto&& self, QQuickItem* item) -> void {
+        if (!item || !item->isVisible())
+            return;
+        if (item->property("truncated").toBool())
+            check(false, u"truncated collage label: "_s + item->property("text").toString());
+        for (auto* child : item->childItems())
+            self(self, child);
+    };
+    checkLabels(checkLabels, part(u"collagePictures"_s));
+    auto* list = part(u"collageList"_s);
+    check(checkWheelScroll(list), u"wheel moves collage thumbnails down and back up"_s);
+    const auto first = model.data(model.index(0), CaptureCollage::SizeRole);
+    pressThumbnail(list, 70);
+    check(first.isValid() && model.data(model.index(1), CaptureCollage::SizeRole) == first,
+        u"dragged first thumbnail to the second row"_s);
+    model.move(1, 0);
+    while (model.count() > 3)
+        model.remove(model.count() - 1);
     model.setDirection(CaptureCollage::Down);
 
     // Longer than a picture may be: said, and nothing to make.

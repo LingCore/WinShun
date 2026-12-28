@@ -106,6 +106,7 @@ Window {
         // ---- the pictures, in their order ----------------------------------------------------
 
         ColumnLayout {
+            objectName: "collagePictures"
             Layout.preferredWidth: window.listWidth
             Layout.fillWidth: false
             Layout.fillHeight: true
@@ -114,7 +115,7 @@ Window {
             Caption {
                 Layout.fillWidth: true
                 text: window.hasPictures ? qsTr("%1 张，拖动调整顺序").arg(window.collage.count) : qsTr("图片")
-                elide: Text.ElideRight
+                wrapMode: Text.Wrap
             }
             Item {
                 Layout.fillWidth: true
@@ -122,13 +123,14 @@ Window {
 
                 Flickable {
                     id: listView
+                    objectName: "collageList"
                     anchors.fill: parent
                     anchors.rightMargin: scrollBar.visible ? 10 : 0
                     clip: true
                     contentWidth: width
                     contentHeight: rows.height
                     boundsBehavior: Flickable.StopAtBounds
-                    interactive: false // a press drags a picture to its place; the wheel and the bar scroll
+                    acceptedButtons: Qt.NoButton // DragHandler reorders pictures. Keep wheel scrolling enabled.
 
                     Item {
                         id: rows
@@ -185,7 +187,7 @@ Window {
                                 PictureView {
                                     id: picture
                                     x: 6
-                                    width: 84
+                                    width: height
                                     height: parent.height - 12
                                     anchors.verticalCenter: parent.verticalCenter
                                     image: row.thumbnail
@@ -195,7 +197,7 @@ Window {
                                 }
                                 Column {
                                     anchors.left: picture.right
-                                    anchors.leftMargin: 10
+                                    anchors.leftMargin: 8
                                     anchors.right: remove.left
                                     anchors.rightMargin: 4
                                     anchors.verticalCenter: parent.verticalCenter

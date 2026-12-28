@@ -53,6 +53,7 @@
 #include <QTimer>
 #include <QTemporaryDir>
 #include <QTranslator>
+#include <QWheelEvent>
 
 #include <windows.h>
 #include <psapi.h>
@@ -146,6 +147,48 @@ void settle(QQuickWindow* window, int passes)
         if (window->contentItem()->height() == window->height() && pass > 0)
             break;
     }
+}
+
+// Deliver to the window over a thumbnail, including the delegate's input
+// handlers. Calling the scroll helper directly misses a disabled WheelHandler.
+bool checkWheelScroll(QQuickItem* view)
+{
+    if (!view || view->property("contentHeight").toReal() <= view->height())
+        return false;
+    QQuickWindow* window = view->window();
+    const auto turn = [&](int angle) {
+        const QPointF at = view->mapToScene(QPointF(36, 32));
+        QWheelEvent wheel(at, window->mapToGlobal(at), {}, {0, angle}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(window, &wheel);
+        settle(window, 2);
+        return view->property("contentY").toReal();
+    };
+    const qreal start = view->property("contentY").toReal();
+    const qreal down = turn(-120);
+    const qreal up = turn(120);
+    note(u"%1 wheel: %2 -> %3 -> %4"_s.arg(view->objectName()).arg(start).arg(down).arg(up));
+    return down > start && up < down;
+}
+
+void pressThumbnail(QQuickItem* view, int dragDistance)
+{
+    if (!view)
+        return;
+    QQuickWindow* window = view->window();
+    int timestamp = 0;
+    const auto send = [&](QEvent::Type type, int dy, Qt::MouseButtons buttons) {
+        const QPointF at = view->mapToScene(QPointF(36, 32 + dy));
+        timestamp += 16;
+        qt_handleMouseEvent(window, at, window->mapToGlobal(at), buttons, type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+            type, Qt::NoModifier, timestamp);
+        QCoreApplication::processEvents();
+    };
+    send(QEvent::MouseButtonPress, 0, Qt::LeftButton);
+    if (dragDistance) {
+        send(QEvent::MouseMove, dragDistance / 2, Qt::LeftButton);
+        send(QEvent::MouseMove, dragDistance, Qt::LeftButton);
+    }
+    send(QEvent::MouseButtonRelease, dragDistance, Qt::NoButton);
 }
 
 namespace {

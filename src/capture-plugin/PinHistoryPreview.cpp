@@ -172,6 +172,12 @@ int runPinHistory(const QStringList& args)
     window->resize(window->minimumWidth(), window->minimumHeight());
     settle(window);
     shot(u"narrowest"_s);
+    auto* grid = part(u"pinHistoryGrid"_s);
+    check(checkWheelScroll(grid), u"wheel moves pin history down and back up"_s);
+    int restored = 0;
+    QObject::connect(&model, &CapturePinHistory::restoreRequested, window, [&] { ++restored; });
+    pressThumbnail(grid);
+    check(restored == 1, u"one click restores one pin after scrolling"_s);
 
     // 3. Pins-only mode.
     window->resize(760, 560);

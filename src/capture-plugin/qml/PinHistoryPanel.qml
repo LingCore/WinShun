@@ -272,7 +272,7 @@ Window {
             visible: window.hasItems
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            interactive: false // wheel & scrollbar drive scrolling cleanly
+            acceptedButtons: Qt.NoButton // Leave clicks to cards. ListWheelScroll needs an interactive view.
             currentIndex: window.hasItems ? 0 : -1
             Accessible.role: Accessible.List
 

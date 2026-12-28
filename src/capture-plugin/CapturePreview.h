@@ -133,6 +133,8 @@ int runPinHistory(const QStringList& args); // the 历史贴图 window off the s
 int runOcr(const QStringList& args); // OcrPanel and OcrBubble off the screen (OcrPreview.cpp)
 void pump(int ms);
 void settle(QQuickWindow* window, int passes = 4);
+bool checkWheelScroll(QQuickItem* view);
+void pressThumbnail(QQuickItem* view, int dragDistance = 0);
 void showOffScreen(QQuickWindow* window);
 bool saveGrab(QQuickWindow* window, const QString& path);
 QQuickItem* visualItem(QQuickItem* root, const QString& name);
