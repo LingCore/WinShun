@@ -80,12 +80,14 @@ struct QueryTerm {
     bool quoted = false; // surrounded by quotes: always literal, never fuzzy
     bool fuzzy = false; // explicit fz:/fuzzy: subsequence term (independent of normal syntax)
     struct RegexPrefilter {
-        std::vector<std::string> anyLiterals; // top-level alternation: every match contains >= 1 folded literal
+        std::vector<std::string> anyLiterals; // alternatives or Unicode case equivalents: at least one must occur
         std::uint64_t asciiLo = 0; // bytes 0..63 allowed in mandatory class run
         std::uint64_t asciiHi = 0; // bytes 64..127 allowed in mandatory class run
         std::uint16_t minRun = 0;  // minimum consecutive matching bytes required (0: disabled)
         bool nonAsciiCannotMatch = false; // true for pure ASCII bracket classes without Unicode case-fold aliases
         bool exactAscii = false; // entire regex is just this unanchored ASCII class run (skip PCRE2 on ASCII hits)
+        bool literalPrefix = false; // ^word or word$ with at most the ſ/K case equivalents
+        bool literalSuffix = false; // both for ^word$
     };
 
     // A cheap pre-filter, folded: wildcard terms' longest part without * or ?;
@@ -264,7 +266,13 @@ public:
     // at the entries whose name may match. `fileExtLength` as for a file;
     // `han`: whether it has Chinese characters.
     bool nameMayMatch(std::string_view name, std::size_t fileExtLength, bool han) const;
-    NameCandidate classifyName(std::string_view name, std::size_t fileExtLength, bool han) const;
+    // A parallel scan may keep its own compiled expression for this matcher.
+    // Use one per chunk and only with the matcher it was made for.
+    struct NameScan {
+        unsigned calls = 0;
+        std::optional<QRegularExpression> expression;
+    };
+    NameCandidate classifyName(std::string_view name, std::size_t fileExtLength, bool han, NameScan* scan = nullptr) const;
     // Whether nameMayMatch() ever says no (a query of folders alone does not).
     bool filtersNames() const noexcept;
     // Whether this matcher has any explicit fz: or automatic fuzzy terms.
@@ -293,8 +301,7 @@ public:
         bool excludedFile = false;
         bool exactNameFile = false;
     };
-    PreScoredName preScoreName(std::string_view name, std::size_t fileExtLength, bool han, bool checkExcluded,
-        bool wantExactName) const;
+    PreScoredName preScoreName(std::string_view name, std::size_t fileExtLength, bool han, bool checkExcluded) const;
 
     struct ExtFastPath {
         std::vector<std::string> extensions; // folded, without dot, each 1..127 bytes

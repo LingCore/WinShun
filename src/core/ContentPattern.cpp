@@ -38,6 +38,13 @@ bool looksLikeCode(QStringView text)
     return std::ranges::any_of(kSigns, [&](QStringView s) { return text.contains(s); });
 }
 
+bool needsUnicodeCaseFold(QChar c) noexcept
+{
+    // Some non-letters (Ⅳ) have case too.
+    return c.unicode() >= 0x80 && (c.isSurrogate() || c.isLower() || c.isUpper() || c.isTitleCase()
+        || c.toUpper() != c.toLower() || c.toCaseFolded() != c);
+}
+
 QStringList contentTerms(const QString& text)
 {
     const QString trimmed = text.trimmed();
@@ -229,11 +236,9 @@ Part repeated(const Part& part, int min, int max)
 // when its other case is not ASCII's to fold, or it is half a character.
 std::optional<QChar> plainChar(QChar c)
 {
-    if (c.unicode() < 0x80)
-        return c.toLower();
-    if (c.isSurrogate() || c.toLower() != c || c.toUpper() != c || c.toCaseFolded() != c)
+    if (needsUnicodeCaseFold(c))
         return std::nullopt;
-    return c;
+    return c.toLower();
 }
 
 Part charPart(QChar c)
@@ -701,9 +706,10 @@ public:
         }
         if (m_out.needles.size() == ContentPattern::kMaxNeedles)
             return std::nullopt;
-        // A line at a time, whatever ends it: $ before "\r\n" too. An
-        // expression that runs away on a long line gives up on it.
-        QRegularExpression expression(u"(*LIMIT_MATCH=200000)(*LIMIT_DEPTH=200)(*ANYCRLF)"_s + pattern,
+        // Only non-empty matches have text to show. Let PCRE advance on
+        // character boundaries, even when the next character is a surrogate
+        // pair. ANYCRLF also lets $ match before "\r\n".
+        QRegularExpression expression(u"(*LIMIT_MATCH=200000)(*LIMIT_DEPTH=200)(*ANYCRLF)(*NOTEMPTY)"_s + pattern,
             QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption
                 | QRegularExpression::MultilineOption);
         if (pattern.isEmpty() || !expression.isValid()) {

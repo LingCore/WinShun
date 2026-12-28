@@ -6,7 +6,6 @@
 #include <QString>
 #include <QStringList>
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -18,9 +17,11 @@
 
 namespace ws {
 
-enum class TextEncoding { Utf8, Utf16LE, Utf16BE, Ansi };
+// Without a BOM, ASCII and even the start of the first non-ASCII
+// character may not yet distinguish UTF-8 from the local code page.
+enum class TextEncoding { Utf8, Utf16LE, Utf16BE, Ansi, Undecided };
 
-// Case-insensitive (ASCII letters) Boyer-Moore-Horspool over raw bytes.
+// SIMD search over raw bytes, folding ASCII letters.
 class ByteFinder {
 public:
     ByteFinder() = default;
@@ -32,7 +33,6 @@ public:
 
 private:
     std::string m_needle;
-    std::array<std::size_t, 256> m_skip {};
 };
 
 struct ContentMatch {
@@ -99,14 +99,21 @@ public:
         bool* unreadable = nullptr) const;
     std::optional<ContentMatch> scan(const ReadFn& read, std::size_t chunkSize, const CancelFn& cancelled) const;
 
-    static TextEncoding detect(std::string_view head, std::size_t* bomLength);
+    static TextEncoding detect(std::string_view head, std::size_t* bomLength, bool complete = false);
+    static TextEncoding detectUnmarked(std::string_view bytes, bool complete = false);
     static bool isUtf8(std::string_view bytes, bool allowTruncatedTail);
+    // How much ends on a character boundary. At most three bytes of an
+    // unfinished character (four-byte UTF-8, or UTF-16) need carrying.
+    static constexpr std::size_t kMaxPartial = 3;
+    static std::size_t wholeBytes(std::string_view bytes, TextEncoding encoding, unsigned codePage) noexcept;
     // The code page of files that are neither UTF-8 nor UTF-16 (GBK on Chinese Windows).
     static unsigned legacyCodePage();
     // A whole text file as a person would read it: by its BOM, else as UTF-8
     // when it is, else in the legacy code page.
     static QString decodeText(std::string_view bytes);
-    // How much of a file detect() looks at, and scan() reads at a time.
+    // With the encoding already detected and the BOM removed.
+    static QString decodeText(std::string_view bytes, TextEncoding encoding);
+    // How much of a file scan() reads at a time.
     static constexpr std::size_t kChunkBytes = 512 * 1024;
 
 private:
@@ -137,7 +144,8 @@ private:
 
     std::vector<Term> m_terms;
     std::vector<std::uint32_t> m_ways; // ContentPattern::ways
-    std::uint32_t m_regexTerms = 0; // which of the terms are expressions
+    std::uint32_t m_decodedTerms = 0; // expressions and words that need Unicode case folding
+    std::size_t m_wordOverlap = 0; // bytes of a decoded word that could straddle a long-line cut
     unsigned m_codePage = 0;
 };
 

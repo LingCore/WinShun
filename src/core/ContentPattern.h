@@ -17,6 +17,10 @@ QStringList queryWords(const QString& text);
 // Characters that name searches have no use for, but lines of code are full of.
 bool looksLikeCode(QStringView text);
 
+// A non-ASCII character whose other case a byte search could miss.
+// A surrogate alone cannot tell us the case of the whole character.
+bool needsUnicodeCaseFold(QChar c) noexcept;
+
 // What a content search looks for, every one somewhere in the file: the
 // words ("报告 2025"), or a line of code as it is, quotes, spaces and all
 // (printf("%d", *p)). As plain words only: contentPattern() reads the rest.

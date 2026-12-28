@@ -293,8 +293,7 @@ QString requiredLiteral(QStringView pattern)
             if (repeated && i < pattern.size() && (pattern[i] == u'?' || pattern[i] == u'+'))
                 ++i; // lazy or possessive
         }
-        const bool sure = depth == 0 && plain && !optional
-            && (plain->unicode() < 0x80 || (!plain->isLower() && !plain->isUpper() && !plain->isTitleCase())) && !plain->isSurrogate();
+        const bool sure = depth == 0 && plain && !optional && !needsUnicodeCaseFold(*plain);
         if (sure)
             run.append(*plain);
         if (!sure || repeated)
@@ -1347,14 +1346,13 @@ ParsedQuery parseQuery(const QString& text, bool regexTerms, bool allowFuzzyPref
             : token.startsWith(u"re:", Qt::CaseInsensitive) ? 3 : 0;
         const bool prefixed = regexPrefix != 0;
         const bool regex = prefixed || regexTerms;
-        const bool anchored = !quotedLiteral && (token.startsWith(u'^') || token.endsWith(u'$'));
-        if (regex || anchored) {
+        const bool prefix = !quotedLiteral && token.startsWith(u'^');
+        const bool suffix = !quotedLiteral && token.endsWith(u'$');
+        if (regex || prefix || suffix) {
             QString pattern;
             if (regex) {
                 pattern = prefixed ? token.mid(regexPrefix) : token;
             } else {
-                const bool prefix = token.startsWith(u'^');
-                const bool suffix = token.endsWith(u'$');
                 token = token.mid(prefix ? 1 : 0, token.size() - (prefix ? 1 : 0) - (suffix ? 1 : 0));
                 pattern = (prefix ? u"\\A"_s : QString()) + QRegularExpression::escape(token)
                     + (suffix ? u"\\z"_s : QString());
@@ -1369,9 +1367,24 @@ ParsedQuery parseQuery(const QString& text, bool regexTerms, bool allowFuzzyPref
                 return q;
             }
             term.expression.optimize();
-            term.literal = foldedUtf8(regex ? requiredLiteral(pattern) : token);
+            // Anchors use the same Unicode case folding as an explicit regex.
+            // A folded byte search for the entire token would reject e.g. ^über on Überblick.
+            term.literal = foldedUtf8(requiredLiteral(pattern));
             if (regex)
                 term.regexPrefilter = buildRegexPrefilter(pattern, !term.literal.empty());
+            else if (!term.literal.empty() && term.literal == term.text) {
+                term.regexPrefilter.literalPrefix = prefix;
+                term.regexPrefilter.literalSuffix = suffix;
+            }
+            // PCRE also folds long s and the Kelvin sign to ASCII. Let the
+            // expression decide those names without disabling the fast scan.
+            auto& any = term.regexPrefilter.anyLiterals;
+            if (term.literal.find_first_of("ks") != std::string::npos)
+                any.push_back(std::exchange(term.literal, {}));
+            for (const auto& [letter, other] : {std::pair {'s', "ſ"}, {'k', "K"}}) {
+                if (std::ranges::any_of(any, [letter](const auto& s) { return s.find(letter) != std::string::npos; }))
+                    any.emplace_back(other);
+            }
             if (!regex && !term.negated && !token.isEmpty())
                 q.highlights.append(token);
             q.terms.push_back(std::move(term));
@@ -1642,6 +1655,15 @@ NameMatcher::MatchResult betterMatch(NameMatcher::MatchResult a, NameMatcher::Ma
     return a.score >= b.score ? a : b;
 }
 
+int scoreWithCoverage(int score, std::size_t covered, std::size_t length) noexcept
+{
+    if (length && covered)
+        score += static_cast<int>(25 * std::min(covered, length) / length);
+    // Negative means no match. A less common reading in the middle of a
+    // long name (hang in 年度银行账单明细.xlsx) can cost more than it earns.
+    return std::max(0, score);
+}
+
 bool programInitials(std::string_view name, std::size_t extLength, std::string_view initials)
 {
     if (extLength != 3 || name.size() <= extLength + 1)
@@ -1662,11 +1684,23 @@ template <bool Padded> std::size_t find(std::string_view haystack, std::string_v
         return text::findFolded(haystack, folded);
 }
 
-template <bool Padded> bool regexMatchesTerm(const QueryTerm& t, std::string_view name)
+template <bool Padded> bool regexMatchesTerm(const QueryTerm& t, std::string_view name, NameMatcher::NameScan* scan = nullptr)
 {
+    const QueryTerm::RegexPrefilter& pf = t.regexPrefilter;
+    if (pf.literalPrefix || pf.literalSuffix) {
+        const std::size_t n = t.text.size();
+        if (name.size() < n)
+            return false;
+        const auto part = pf.literalPrefix && pf.literalSuffix ? name
+            : name.substr(pf.literalPrefix ? 0 : name.size() - n, n);
+        if (text::equalsFolded(part, t.text))
+            return true;
+        // Only a longer UTF-8 spelling (ſ or K) can still match this edge.
+        if (pf.anyLiterals.empty() || text::findFirstNonAscii(part.data(), part.size()) == part.size())
+            return false;
+    }
     if (!t.literal.empty() && find<Padded>(name, t.literal) == text::npos)
         return false;
-    const QueryTerm::RegexPrefilter& pf = t.regexPrefilter;
     if (!pf.anyLiterals.empty()) {
         bool any = false;
         for (const std::string& lit : pf.anyLiterals) {
@@ -1685,7 +1719,16 @@ template <bool Padded> bool regexMatchesTerm(const QueryTerm& t, std::string_vie
         if (rc == RunCheck::ExactMatch)
             return true;
     }
-    return regexMatches(t.expression, name);
+    // QRegularExpression copies share their data. For frequent matches
+    // compiling once per chunk avoids contention between workers. Keep
+    // using the original for sparse candidates where compiling costs more.
+    constexpr unsigned kShareThrough = 64;
+    if (!scan || (!scan->expression && ++scan->calls <= kShareThrough))
+        return regexMatches(t.expression, name);
+    if (!scan->expression)
+        scan->expression.emplace(t.expression.pattern(), t.expression.patternOptions());
+    Q_ASSERT(*scan->expression == t.expression);
+    return regexMatches(*scan->expression, name);
 }
 
 } // namespace
@@ -1903,9 +1946,7 @@ NameMatcher::MatchResult NameMatcher::score(std::string_view name, bool isDir, H
         }
     }
 
-    if (!name.empty() && covered > 0)
-        score += static_cast<int>(25 * std::min(covered, name.size()) / name.size());
-    return {score, usedFuzzy, exactSuffix};
+    return {scoreWithCoverage(score, covered, name.size()), usedFuzzy, exactSuffix};
 }
 
 namespace {
@@ -2138,7 +2179,8 @@ NameMatcher::MatchResult NameMatcher::matchShownDetailed(const FileIndex& index,
     return scored;
 }
 
-NameMatcher::NameCandidate NameMatcher::classifyName(std::string_view name, std::size_t fileExtLength, bool han) const
+NameMatcher::NameCandidate NameMatcher::classifyName(
+    std::string_view name, std::size_t fileExtLength, bool han, NameScan* scan) const
 {
     if (m_invalid)
         return NameCandidate::None;
@@ -2179,7 +2221,7 @@ NameMatcher::NameCandidate NameMatcher::classifyName(std::string_view name, std:
         }
     } else if (!m_hasFuzzy && m_positive.size() == 1 && m_positive[0].term.regex && m_negative.empty()
         && m_extensions.empty()) {
-        return regexMatchesTerm<true>(m_positive[0].term, name) ? NameCandidate::Normal : NameCandidate::None;
+        return regexMatchesTerm<true>(m_positive[0].term, name, scan) ? NameCandidate::Normal : NameCandidate::None;
     } else if (!m_hasFuzzy && !m_positive.empty() && m_extensions.empty() && m_negative.empty()
         && m_positive.size() <= 64
         && (m_positive.size() == 64 ? m_folderTerms == ~std::uint64_t {0}
@@ -2220,7 +2262,7 @@ bool NameMatcher::canPreScoreName() const noexcept
 }
 
 NameMatcher::PreScoredName NameMatcher::preScoreName(
-    std::string_view name, std::size_t fileExtLength, bool han, bool checkExcluded, bool wantExactName) const
+    std::string_view name, std::size_t fileExtLength, bool han, bool checkExcluded) const
 {
     PreScoredName out;
     if (!m_excluded.empty() && fileExtLength > 0 && fileExtLength <= m_excludedLongest) {
@@ -2249,8 +2291,7 @@ NameMatcher::PreScoredName NameMatcher::preScoreName(
                 pos = text::findFolded(name, t, pos + 1);
             }
         }
-        if (!name.empty())
-            base += static_cast<int>(25 * std::min(t.size(), name.size()) / name.size());
+        base = scoreWithCoverage(base, t.size(), name.size());
         int fileScore = base;
         int dirScore = m_filesOnly ? -1 : base;
         if (text::equalsFolded(name, t)) {
@@ -2269,16 +2310,17 @@ NameMatcher::PreScoredName NameMatcher::preScoreName(
         return out;
     }
 
-    auto span = p.pinyin.valid() && han ? p.pinyin.findUtf8(name) : std::nullopt;
+    // An exact name or suffix would have matched literally above.
+    // This name already passed classification. Try the preferred reading
+    // first so most pinyin hits need only one scan for their score.
+    const bool tryPinyin = han && p.pinyin.valid();
+    auto span = tryPinyin ? p.commonPinyin.findUtf8(name) : std::nullopt;
+    const int penalty = span ? 0 : 12;
+    if (tryPinyin && !span)
+        span = p.pinyin.findUtf8(name);
     if (span) {
-        int base = -12;
-        if (const auto common = p.commonPinyin.findUtf8(name)) {
-            span = common;
-            base = 0;
-        }
-        base += span->start == 0 ? 26 : text::isWordStart(name, span->start) ? 16 : 4;
-        if (!name.empty() && span->length > 0)
-            base += static_cast<int>(25 * std::min(span->length, name.size()) / name.size());
+        int base = (span->start == 0 ? 26 : text::isWordStart(name, span->start) ? 16 : 4) - penalty;
+        base = scoreWithCoverage(base, span->length, name.size());
         int fileScore = base;
         int dirScore = m_filesOnly ? -1 : base;
         if (span->start == 0) {
@@ -2289,29 +2331,12 @@ NameMatcher::PreScoredName NameMatcher::preScoreName(
         }
         out.fileScore = (!checkExcluded && out.excludedFile) ? -1 : fileScore;
         out.dirScore = dirScore;
-        out.exactSuffix = m_suffixQuery && name.size() >= t.size()
-            && text::equalsFolded(name.substr(name.size() - t.size()), t);
-        if (wantExactName)
-            out.exactNameFile = text::equalsFolded(name, t)
-                || (fileStem < name.size() && text::equalsFolded(name.substr(0, fileStem), t));
         return out;
     }
 
     if (p.initials && programInitials(name, fileExtLength, t)) {
-        int fileScore = 12;
-        if (!name.empty())
-            fileScore += static_cast<int>(25 * std::min(t.size(), name.size()) / name.size());
-        if (text::equalsFolded(name, t)) {
-            fileScore += 60;
-            out.exactNameFile = true;
-        } else if (fileStem < name.size() && text::equalsFolded(name.substr(0, fileStem), t)) {
-            fileScore += 45;
-            out.exactNameFile = true;
-        }
-        out.fileScore = (!checkExcluded && out.excludedFile) ? -1 : fileScore;
+        out.fileScore = (!checkExcluded && out.excludedFile) ? -1 : scoreWithCoverage(12, t.size(), name.size());
         out.dirScore = -1; // programInitials applies only to files
-        out.exactSuffix = m_suffixQuery && name.size() >= t.size()
-            && text::equalsFolded(name.substr(name.size() - t.size()), t);
     }
     return out;
 }
@@ -2387,7 +2412,7 @@ NameMatcher::LiteralFastPath NameMatcher::literalFastPath() const
         out.terms.push_back({bestLit->literal, nullptr, false});
         return out;
     }
-    // Top-level alternation regex whose branches all require literals (e.g. "regex:(foo|bar)").
+    // Alternatives or Unicode case equivalents, at least one required.
     for (const Positive& p : m_positive) {
         const QueryTerm& t = p.term;
         if (t.regex && !t.regexPrefilter.anyLiterals.empty() && t.regexPrefilter.anyLiterals.size() <= 8) {

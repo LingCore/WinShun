@@ -9,7 +9,6 @@ namespace ws::pinyin {
 namespace {
 
 constexpr std::size_t kMaxTerm = 63; // positions 0..63 fit in one 64-bit state set
-constexpr std::size_t kMaxText = 512; // code points; file names have at most 255
 
 constexpr bool isAsciiLetter(char c) noexcept
 {
@@ -19,25 +18,6 @@ constexpr bool isAsciiLetter(char c) noexcept
 constexpr bool isAsciiDigit(char c) noexcept
 {
     return c >= '0' && c <= '9';
-}
-
-std::size_t decodeUtf16(std::u16string_view s, char32_t* out, std::uint16_t* offsets) noexcept
-{
-    std::size_t n = 0;
-    std::size_t i = 0;
-    while (i < s.size() && n < kMaxText) {
-        char32_t c = s[i];
-        std::size_t len = 1;
-        if (c >= 0xD800 && c <= 0xDBFF && i + 1 < s.size() && s[i + 1] >= 0xDC00 && s[i + 1] <= 0xDFFF) {
-            c = 0x10000 + ((c - 0xD800) << 10) + (s[i + 1] - 0xDC00);
-            len = 2;
-        }
-        offsets[n] = static_cast<std::uint16_t>(i);
-        out[n++] = c;
-        i += len;
-    }
-    offsets[n] = static_cast<std::uint16_t>(i);
-    return n;
 }
 
 // One code point of UTF-8 (WTF-8) at s[i]; sets its length in bytes.
@@ -257,7 +237,7 @@ bool Matcher::canStart(char32_t c) const noexcept
     return isHan(c) && (initials(c) & m_firstInitial);
 }
 
-std::optional<Span> Matcher::find(std::span<const char32_t> text) const noexcept
+template <typename Unit> std::optional<Span> Matcher::findUnits(std::span<const Unit> text) const noexcept
 {
     if (m_length == 0)
         return std::nullopt;
@@ -275,6 +255,11 @@ std::optional<Span> Matcher::find(std::span<const char32_t> text) const noexcept
         }
     }
     return std::nullopt;
+}
+
+std::optional<Span> Matcher::find(std::span<const char32_t> text) const noexcept
+{
+    return findUnits(text);
 }
 
 std::optional<Span> Matcher::findUtf8(std::string_view text) const noexcept
@@ -303,13 +288,9 @@ std::optional<Span> Matcher::findUtf8(std::string_view text) const noexcept
 
 std::optional<Span> Matcher::findUtf16(std::u16string_view text) const noexcept
 {
-    char32_t points[kMaxText];
-    std::uint16_t offsets[kMaxText + 1];
-    const std::size_t n = decodeUtf16(text, points, offsets);
-    const auto span = find({points, n});
-    if (!span)
-        return std::nullopt;
-    return Span {offsets[span->start], static_cast<std::size_t>(offsets[span->start + span->length] - offsets[span->start])};
+    // Only ASCII and Han in the BMP can match. Both halves of a surrogate
+    // pair break a match, so scanning code units gives UTF-16 offsets directly.
+    return findUnits(std::span(text));
 }
 
 } // namespace ws::pinyin

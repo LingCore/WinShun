@@ -971,15 +971,29 @@ Collector::Collector(TextEncoding encoding, unsigned ansiCodePage)
     , m_codePage(ansiCodePage)
     , m_trigrams((kTrigrams + 63) / 64, 0)
 {
-    if (encoding == TextEncoding::Ansi) {
-        CPINFO info {};
-        m_doubleByte = ::GetCPInfo(ansiCodePage, &info) && info.MaxCharSize > 1;
-    }
 }
 
 void Collector::feed(const char* data, std::size_t size)
 {
+    std::string joined;
+    if (!m_carry.empty() && (m_encoding == TextEncoding::Undecided || m_encoding == TextEncoding::Ansi)) {
+        joined = std::exchange(m_carry, {});
+        joined.append(data, size);
+        data = joined.data();
+        size = joined.size();
+    }
+    if (m_encoding == TextEncoding::Undecided) {
+        const auto ascii = asciiRun(reinterpret_cast<const unsigned char*>(data), size);
+        if (ascii == size)
+            return;
+        data += ascii;
+        size -= ascii;
+        m_encoding = ContentScanner::detectUnmarked({data, size});
+    }
     switch (m_encoding) {
+    case TextEncoding::Undecided:
+        m_carry.assign(data, size); // the first non-ASCII character is split
+        break;
     case TextEncoding::Utf8:
         feedUtf8(data, size);
         break;
@@ -988,7 +1002,11 @@ void Collector::feed(const char* data, std::size_t size)
         feedUtf16(data, size);
         break;
     case TextEncoding::Ansi:
-        if (m_doubleByte) {
+        if (!m_doubleByte.has_value()) {
+            CPINFO info {};
+            m_doubleByte = ::GetCPInfo(m_codePage, &info) && info.MaxCharSize > 1;
+        }
+        if (*m_doubleByte) {
             feedAnsi(data, size);
         } else {
             // A single-byte code page: ASCII below 0x80, no CJK characters.
@@ -1135,23 +1153,7 @@ void Collector::feedUtf16(const char* p, std::size_t n)
 void Collector::feedAnsi(const char* p, std::size_t n)
 {
     // Whole characters only: a lead byte at the end waits for the next chunk.
-    std::string joined;
-    if (!m_carry.empty()) {
-        joined = std::exchange(m_carry, {});
-        joined.append(p, n);
-        p = joined.data();
-        n = joined.size();
-    }
-    std::size_t end = 0;
-    while (end < n) {
-        if (::IsDBCSLeadByteEx(m_codePage, static_cast<BYTE>(p[end]))) {
-            if (end + 1 >= n)
-                break;
-            end += 2;
-        } else {
-            ++end;
-        }
-    }
+    const std::size_t end = ContentScanner::wholeBytes({p, n}, TextEncoding::Ansi, m_codePage);
     m_carry.assign(p + end, n - end);
     if (end == 0)
         return;
@@ -1208,6 +1210,10 @@ void Collector::add(char32_t c)
 
 std::vector<Key> Collector::finish()
 {
+    if (m_encoding == TextEncoding::Undecided && !m_carry.empty()) {
+        m_encoding = TextEncoding::Ansi; // no next chunk to complete a UTF-8 character
+        feed("", 0);
+    }
     std::sort(m_keys.begin(), m_keys.end());
     m_keys.erase(std::unique(m_keys.begin(), m_keys.end()), m_keys.end());
     std::size_t count = m_keys.size();

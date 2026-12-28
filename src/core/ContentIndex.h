@@ -110,7 +110,7 @@ private:
 
     TextEncoding m_encoding;
     unsigned m_codePage;
-    bool m_doubleByte = false; // the ANSI code page has characters of two bytes
+    std::optional<bool> m_doubleByte; // checked when the first ANSI bytes arrive
     std::string m_carry; // the start of a character cut off by the end of a chunk
     char16_t m_highSurrogate = 0;
     char32_t m_previous = 0; // the character before, when it is indexed

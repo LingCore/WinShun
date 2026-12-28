@@ -6,6 +6,7 @@
 #include <QStringDecoder>
 
 #include <windows.h>
+#include <emmintrin.h>
 
 #include <algorithm>
 #include <bit>
@@ -19,12 +20,10 @@ namespace ws {
 // ---- ByteFinder ---------------------------------------------------------
 
 ByteFinder::ByteFinder(std::string needle)
-    : m_needle(text::foldAscii(needle))
+    : m_needle(std::move(needle))
 {
-    const std::size_t m = m_needle.size();
-    m_skip.fill(m == 0 ? 1 : m);
-    for (std::size_t j = 0; j + 1 < m; ++j)
-        m_skip[static_cast<unsigned char>(m_needle[j])] = m - 1 - j;
+    for (char& c : m_needle)
+        c = static_cast<char>(text::fold(c));
 }
 
 std::size_t ByteFinder::find(const char* data, std::size_t length, std::size_t from) const noexcept
@@ -46,7 +45,7 @@ constexpr std::size_t kLongLineBytes = 8 * 1024; // a line longer is packed code
 // The same for a regular expression's match, found in the text decoded.
 constexpr qsizetype kContextChars = 300;
 constexpr qsizetype kLongLineChars = 4096;
-constexpr std::size_t kRegexTailBytes = 64 * 1024; // of a line not yet whole, kept for the next chunk
+constexpr std::size_t kDecodedTailBytes = 64 * 1024; // of a line not yet whole, kept for the next chunk
 
 unsigned systemLegacyCodePage()
 {
@@ -72,6 +71,13 @@ unsigned systemLegacyCodePage()
 std::size_t unitOf(TextEncoding e) noexcept
 {
     return e == TextEncoding::Utf16LE || e == TextEncoding::Utf16BE ? 2 : 1;
+}
+
+std::size_t utf8Length(unsigned char lead) noexcept
+{
+    if (lead < 0xC2 || lead > 0xF4)
+        return 0;
+    return lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
 }
 
 // `i + unit <= length` must hold.
@@ -110,8 +116,25 @@ std::size_t fill(const ContentScanner::ReadFn& read, char* buffer, std::size_t c
     return total;
 }
 
-QString cleanLine(QString s)
+// QStringDecoder can pass unpaired UTF-16 surrogates through unchanged.
+// Replace each in place so match offsets still refer to the original text.
+void replaceUnpaired(QString& text)
 {
+    QChar* const end = text.data() + text.size();
+    for (QChar* p = text.data(); p != end; ++p) {
+        if (!p->isSurrogate())
+            continue;
+        if (p->isHighSurrogate() && p + 1 != end && p[1].isLowSurrogate())
+            ++p;
+        else
+            *p = QChar::ReplacementCharacter;
+    }
+}
+
+QString cleanLine(QString s, TextEncoding encoding)
+{
+    if (unitOf(encoding) == 2 && !s.isValidUtf16())
+        replaceUnpaired(s);
     s.replace(u'\t', u' ');
     s.remove(u'\r');
     s.remove(u'\n');
@@ -133,14 +156,17 @@ ContentScanner::ContentScanner(const ContentPattern& pattern, unsigned ansiCodeP
     : m_ways(pattern.ways)
     , m_codePage(ansiCodePage != 0 ? ansiCodePage : legacyCodePage())
 {
+    m_terms.reserve(pattern.needles.size());
     for (const ContentNeedle& needle : pattern.needles) {
         const QString& text = needle.text;
         Term& term = m_terms.emplace_back();
         term.text = text;
-        if (needle.regex) {
-            term.regex = true;
+        if (needle.regex || std::ranges::any_of(text, needsUnicodeCaseFold)) {
+            term.regex = needle.regex;
             term.expression = needle.expression;
-            m_regexTerms |= std::uint32_t {1} << (m_terms.size() - 1);
+            m_decodedTerms |= std::uint32_t {1} << (m_terms.size() - 1);
+            if (!needle.regex)
+                m_wordOverlap = std::max(m_wordOverlap, 4 * static_cast<std::size_t>(text.size()));
             continue;
         }
         term.utf8 = ByteFinder(text.toUtf8().toStdString());
@@ -181,8 +207,17 @@ template <typename F> void ContentScanner::forEachHit(const Term& term, QStringV
         }
         return;
     }
+    QString repaired;
     while (from <= text.size()) {
         const QRegularExpressionMatch match = term.expression.matchView(text, from);
+        // PCRE validates the subject already. Only rescan a whole window
+        // for malformed UTF-16 if it rejected the input.
+        if (!match.isValid() && !text.isValidUtf16()) {
+            repaired = text.toString();
+            replaceUnpaired(repaired);
+            text = repaired;
+            continue;
+        }
         if (!match.hasMatch())
             return;
         const qsizetype at = match.capturedStart();
@@ -479,19 +514,8 @@ bool ContentScanner::isUtf8(std::string_view b, bool allowTruncatedTail)
         i += text::findFirstNonAscii(b.data() + i, n - i);
         if (i >= n)
             break;
-        const auto c = static_cast<unsigned char>(b[i]);
-        if (c < 0x80) {
-            ++i;
-            continue;
-        }
-        std::size_t len = 0;
-        if (c >= 0xC2 && c <= 0xDF)
-            len = 2;
-        else if (c >= 0xE0 && c <= 0xEF)
-            len = 3;
-        else if (c >= 0xF0 && c <= 0xF4)
-            len = 4;
-        else
+        const auto len = utf8Length(static_cast<unsigned char>(b[i]));
+        if (!len)
             return false;
         const std::size_t avail = std::min(len, n - i);
         for (std::size_t k = 1; k < avail; ++k) {
@@ -505,7 +529,68 @@ bool ContentScanner::isUtf8(std::string_view b, bool allowTruncatedTail)
     return true;
 }
 
-TextEncoding ContentScanner::detect(std::string_view head, std::size_t* bomLength)
+TextEncoding ContentScanner::detectUnmarked(std::string_view bytes, bool complete)
+{
+    const auto at = text::findFirstNonAscii(bytes.data(), bytes.size());
+    if (at == bytes.size())
+        return complete ? TextEncoding::Utf8 : TextEncoding::Undecided;
+    bytes.remove_prefix(at);
+    if (!isUtf8(bytes, true))
+        return TextEncoding::Ansi;
+    // A lone C4 could be UTF-8 or the first byte of GBK 你 (C4 E3).
+    if (bytes.size() < utf8Length(static_cast<unsigned char>(bytes.front())))
+        return complete ? TextEncoding::Ansi : TextEncoding::Undecided;
+    return TextEncoding::Utf8;
+}
+
+std::size_t ContentScanner::wholeBytes(std::string_view bytes, TextEncoding encoding, unsigned codePage) noexcept
+{
+    const auto at = [&](std::size_t i) { return static_cast<unsigned char>(bytes[i]); };
+    if (encoding == TextEncoding::Utf16LE || encoding == TextEncoding::Utf16BE) {
+        const std::size_t even = bytes.size() & ~std::size_t {1};
+        if (even >= 2) {
+            const auto high = at(even - (encoding == TextEncoding::Utf16LE ? 1 : 2));
+            if (high >= 0xD8 && high <= 0xDB)
+                return even - 2;
+        }
+        return even;
+    }
+    if (encoding != TextEncoding::Ansi) {
+        // A complete character can have three continuation bytes, a
+        // partial one at most two. Bound the walk even on malformed input.
+        for (std::size_t n = 1; n <= std::min(kMaxPartial, bytes.size()); ++n) {
+            const auto c = at(bytes.size() - n);
+            if ((c & 0xC0) != 0x80)
+                return utf8Length(c) > n ? bytes.size() - n : bytes.size();
+        }
+        return bytes.size();
+    }
+
+    // A trail byte can itself look like a lead byte. Only an odd run
+    // of possible leads at the end leaves a character unfinished.
+    if (bytes.empty() || !::IsDBCSLeadByteEx(codePage, static_cast<BYTE>(bytes.back())))
+        return bytes.size();
+    std::size_t first = bytes.size() - 1;
+    // In GBK a whole paragraph can be one such run. With a single
+    // lead-byte range, check 16 bytes at a time for a byte outside it.
+    CPINFO info {};
+    if (first >= 16 && ::GetCPInfo(codePage, &info) && info.LeadByte[0] && !info.LeadByte[2]) {
+        const auto low = _mm_set1_epi8(static_cast<char>(info.LeadByte[0]));
+        const auto width = _mm_set1_epi8(static_cast<char>(info.LeadByte[1] - info.LeadByte[0]));
+        while (first >= 16) {
+            const auto block = _mm_loadu_si128(reinterpret_cast<const __m128i*>(bytes.data() + first - 16));
+            const auto outside = _mm_subs_epu8(_mm_sub_epi8(block, low), width);
+            if (_mm_movemask_epi8(_mm_cmpeq_epi8(outside, _mm_setzero_si128())) != 0xFFFF)
+                break;
+            first -= 16;
+        }
+    }
+    while (first > 0 && ::IsDBCSLeadByteEx(codePage, static_cast<BYTE>(bytes[first - 1])))
+        --first;
+    return bytes.size() - ((bytes.size() - first) & 1);
+}
+
+TextEncoding ContentScanner::detect(std::string_view head, std::size_t* bomLength, bool complete)
 {
     const auto at = [&](std::size_t i) { return static_cast<unsigned char>(head[i]); };
     std::size_t bom = 0;
@@ -518,8 +603,8 @@ TextEncoding ContentScanner::detect(std::string_view head, std::size_t* bomLengt
     } else if (head.size() >= 2 && at(0) == 0xFE && at(1) == 0xFF) {
         bom = 2;
         encoding = TextEncoding::Utf16BE;
-    } else if (!isUtf8(head, true)) {
-        encoding = TextEncoding::Ansi;
+    } else {
+        encoding = detectUnmarked(head, complete);
     }
     if (bomLength)
         *bomLength = bom;
@@ -529,8 +614,16 @@ TextEncoding ContentScanner::detect(std::string_view head, std::size_t* bomLengt
 QString ContentScanner::decodeText(std::string_view bytes)
 {
     std::size_t bom = 0;
-    const TextEncoding encoding = detect(bytes, &bom);
-    return decode(bytes.data() + bom, bytes.size() - bom, encoding, legacyCodePage());
+    const TextEncoding encoding = detect(bytes, &bom, true);
+    return decodeText(bytes.substr(bom), encoding);
+}
+
+QString ContentScanner::decodeText(std::string_view bytes, TextEncoding encoding)
+{
+    QString text = decode(bytes.data(), bytes.size(), encoding, legacyCodePage());
+    if (unitOf(encoding) == 2 && !text.isValidUtf16())
+        replaceUnpaired(text);
+    return text;
 }
 
 QString ContentScanner::decode(const char* data, std::size_t length, TextEncoding encoding) const
@@ -542,14 +635,12 @@ QString ContentScanner::decode(const char* data, std::size_t length, TextEncodin
 {
     const auto len = static_cast<qsizetype>(length);
     switch (encoding) {
+    case TextEncoding::Undecided:
     case TextEncoding::Utf8:
         return QString::fromUtf8(data, len);
-    case TextEncoding::Utf16LE: {
-        QStringDecoder decoder(QStringConverter::Utf16LE);
-        return decoder(QByteArrayView(data, len));
-    }
+    case TextEncoding::Utf16LE:
     case TextEncoding::Utf16BE: {
-        QStringDecoder decoder(QStringConverter::Utf16BE);
+        QStringDecoder decoder(encoding == TextEncoding::Utf16LE ? QStringConverter::Utf16LE : QStringConverter::Utf16BE);
         return decoder(QByteArrayView(data, len));
     }
     case TextEncoding::Ansi: {
@@ -573,12 +664,12 @@ std::optional<ContentMatch> ContentScanner::scan(
     std::size_t longestNeedle = 0;
     for (const Term& t : m_terms)
         longestNeedle = std::max({longestNeedle, t.utf8.size(), t.utf16le.size(), t.ansi ? t.ansi->size() : 0});
-    // An expression is run on whole lines: what a chunk ends with of a line
-    // not yet whole waits for the next one, up to this much of it.
-    const std::size_t tailMax = m_regexTerms != 0 ? kRegexTailBytes : 0;
+    // Decode complete lines, holding an unfinished line up to this many bytes.
+    const std::size_t tailMax = m_decodedTerms != 0 ? std::max(kDecodedTailBytes, m_wordOverlap) : 0;
 
     thread_local std::vector<char> buffer;
-    buffer.resize(chunkSize + std::max(longestNeedle, tailMax) + 2);
+    // The retained part may need rounding to whole characters at both ends.
+    buffer.resize(chunkSize + std::max(longestNeedle, tailMax) + 2 * kMaxPartial);
     char* data = buffer.data();
 
     std::size_t windowLength = fill(read, data, chunkSize);
@@ -587,46 +678,46 @@ std::optional<ContentMatch> ContentScanner::scan(
     bool last = windowLength < chunkSize; // the window ends the file
 
     std::size_t bom = 0;
-    const TextEncoding encoding = detect({data, windowLength}, &bom);
+    TextEncoding encoding = detect({data, windowLength}, &bom, last);
     const auto bit = [](std::size_t t) { return std::uint32_t {1} << t; };
-    std::vector<const ByteFinder*> finders(m_terms.size(), nullptr); // none: an expression, or a term that cannot be
+    std::vector<const ByteFinder*> finders(m_terms.size(), nullptr);
     std::uint32_t dead = 0; // the terms that cannot be in this file
-    for (std::size_t t = 0; t < m_terms.size(); ++t) {
-        const Term& term = m_terms[t];
-        if (term.regex)
-            continue;
-        switch (encoding) {
-        case TextEncoding::Utf8:
-            finders[t] = &term.utf8;
-            break;
-        case TextEncoding::Utf16LE:
-            finders[t] = &term.utf16le;
-            break;
-        case TextEncoding::Utf16BE:
-            finders[t] = &term.utf16be;
-            break;
-        case TextEncoding::Ansi:
-            if (term.ansi)
-                finders[t] = &*term.ansi;
-            else
-                dead |= bit(t); // the code page cannot write it
-            break;
-        }
-    }
-    // The terms of the ways that can still be: the only ones looked for.
     std::uint32_t wanted = 0;
-    for (const std::uint32_t way : m_ways) {
-        if (!(way & dead))
-            wanted |= way;
-    }
+    std::size_t needleBytes = 0;
+    const auto selectFinders = [&] {
+        dead = 0;
+        for (std::size_t t = 0; t < m_terms.size(); ++t) {
+            const Term& term = m_terms[t];
+            if (m_decodedTerms & bit(t))
+                continue;
+            switch (encoding) {
+            case TextEncoding::Undecided:
+            case TextEncoding::Utf8: finders[t] = &term.utf8; break;
+            case TextEncoding::Utf16LE: finders[t] = &term.utf16le; break;
+            case TextEncoding::Utf16BE: finders[t] = &term.utf16be; break;
+            case TextEncoding::Ansi:
+                finders[t] = term.ansi ? &*term.ansi : nullptr;
+                if (!term.ansi)
+                    dead |= bit(t);
+                break;
+            }
+        }
+        // The terms of the ways that can still be: the only ones looked for.
+        wanted = 0;
+        for (const std::uint32_t way : m_ways) {
+            if (!(way & dead))
+                wanted |= way;
+        }
+        needleBytes = 0;
+        for (std::size_t t = 0; t < finders.size(); ++t) {
+            if (finders[t] && (wanted & bit(t)))
+                needleBytes = std::max(needleBytes, finders[t]->size());
+        }
+    };
+    selectFinders();
     if (wanted == 0)
         return std::nullopt;
     const std::size_t unit = unitOf(encoding);
-    std::size_t needleBytes = 0;
-    for (std::size_t t = 0; t < finders.size(); ++t) {
-        if (finders[t] && (wanted & bit(t)))
-            needleBytes = std::max(needleBytes, finders[t]->size());
-    }
 
     std::uint32_t seen = 0; // the terms found so far
     struct Best {
@@ -646,10 +737,27 @@ std::optional<ContentMatch> ContentScanner::scan(
 
     std::uint64_t linesBeforeWindow = 0;
     std::size_t windowFloor = bom; // first byte that belongs to the text
-    std::size_t regexFloor = bom; // first byte no expression was run on yet (the start of a line)
+    std::size_t decodeFrom = bom; // first byte to decode in this window
     for (;;) {
         if (cancelled && cancelled())
             return std::nullopt;
+
+        // Never decode an incomplete character as U+FFFD. A byte-only
+        // search can wait until it has a hit to check the excerpt's ends.
+        const bool decodeWindow = m_decodedTerms != 0 || encoding == TextEncoding::Undecided;
+        const auto ready = !last && decodeWindow ? wholeBytes({data, windowLength}, encoding, m_codePage) : windowLength;
+        const std::size_t pending = windowLength - ready;
+        windowLength = ready;
+
+        // Successive byte hits in a long line can all start on a trail
+        // byte. Reuse the last known boundary within this window.
+        std::size_t boundary = 0;
+        const auto boundaryAt = [&](std::size_t at) {
+            if (at < boundary)
+                boundary = 0;
+            boundary += wholeBytes({data + boundary, at - boundary}, encoding, m_codePage);
+            return boundary;
+        };
 
         // Newlines counted up to a place in the window, onward from the last one asked.
         std::size_t countedTo = 0;
@@ -683,8 +791,8 @@ std::optional<ContentMatch> ContentScanner::scan(
         const auto look = [&](std::size_t t, std::size_t pos, std::size_t& next) {
             const std::size_t bytes = finders[t]->size();
             next = pos + 1;
-            if (unit == 2 && (pos & 1))
-                return false; // straddles two UTF-16 code units
+            if ((unit == 2 && (pos & 1)) || (encoding == TextEncoding::Ansi && boundaryAt(pos) != pos))
+                return false; // starts in the middle of a character
 
             // Line bounds around the candidate, capped so huge lines stay cheap.
             std::size_t from = pos;
@@ -696,10 +804,8 @@ std::optional<ContentMatch> ContentScanner::scan(
                 }
                 from -= unit;
             }
-            if (!atLineStart && encoding == TextEncoding::Utf8) {
-                while (from < pos && (static_cast<unsigned char>(data[from]) & 0xC0) == 0x80)
-                    ++from;
-            }
+            if (!atLineStart)
+                from = boundaryAt(from);
             std::size_t to = pos + bytes;
             while (to + unit <= windowLength && to - pos < kContextBytes + bytes && !isNewline(data, to, encoding))
                 to += unit;
@@ -719,7 +825,9 @@ std::optional<ContentMatch> ContentScanner::scan(
             }
             const bool longLine = lineTo - lineFrom >= kLongLineBytes;
 
-            QString line = cleanLine(decode(data + from, to - from, encoding));
+            if (to == windowLength ? !last : to - pos == kContextBytes + bytes)
+                to = boundaryAt(to);
+            QString line = cleanLine(decode(data + from, to - from, encoding), encoding);
             const std::uint32_t has = termsIn(line);
             if (!(has & bit(t)))
                 return false; // byte-level false positive (e.g. a GBK trail byte)
@@ -739,19 +847,22 @@ std::optional<ContentMatch> ContentScanner::scan(
             }
         }
 
-        // The expressions, on the whole lines of the window, decoded: up to
+        // The terms needing decoded text, on the whole lines of the window: up to
         // its last line break (the rest is seen with the next chunk), or all
         // of it at the end of the file and of a line longer than is waited for.
-        std::size_t regexEnd = windowLength;
-        if (m_regexTerms != 0 && !last) {
+        std::size_t decodeTo = windowLength;
+        std::size_t overlap = 0;
+        if (m_decodedTerms != 0 && !last) {
             std::size_t at = windowLength - (windowLength - windowFloor) % unit;
-            const std::size_t stop = at > regexFloor + unit && at - regexFloor > tailMax ? at - tailMax : regexFloor;
+            const std::size_t stop = at > decodeFrom + unit && at - decodeFrom > tailMax ? at - tailMax : decodeFrom;
             while (at >= stop + unit && !isNewline(data, at - unit, encoding))
                 at -= unit;
             if (at >= stop + unit)
-                regexEnd = at;
-            else if (windowLength - regexFloor <= tailMax)
-                regexEnd = regexFloor; // one line so far: none of it yet
+                decodeTo = at;
+            else if (windowLength - decodeFrom <= tailMax)
+                decodeTo = decodeFrom; // one line so far: none of it yet
+            else if (m_wordOverlap)
+                overlap = decodeTo - boundaryAt(decodeTo - m_wordOverlap);
         }
         // The lines of the window read as text, and the line breaks counted in
         // it up to a place, onward as above.
@@ -759,14 +870,14 @@ std::optional<ContentMatch> ContentScanner::scan(
         bool haveDecoded = false;
         qsizetype countedChars = 0;
         std::uint64_t countedCharLines = 0;
-        const auto regexLineNumberAt = [&](qsizetype at) {
+        const auto decodedLineNumberAt = [&](qsizetype at) {
             if (at < countedChars)
                 countedChars = countedCharLines = 0;
             countedCharLines += static_cast<std::uint64_t>(QStringView(decoded).sliced(countedChars, at - countedChars).count(u'\n'));
             countedChars = at;
-            return static_cast<int>(linesBeforeWindow + countNewlines(data, regexFloor, encoding) + countedCharLines + 1);
+            return static_cast<int>(linesBeforeWindow + countNewlines(data, decodeFrom, encoding) + countedCharLines + 1);
         };
-        // A match of expression `t` in the text decoded: its line noted, as
+        // A match of term `t` in the decoded text: its line noted, as
         // look() does. Where to look on: past the line.
         const auto lookText = [&](std::size_t t, qsizetype at) {
             const QStringView all(decoded);
@@ -790,20 +901,20 @@ std::optional<ContentMatch> ContentScanner::scan(
             while (lineTo < all.size() && lineTo - at < kLongLineChars && all[lineTo] != u'\n')
                 ++lineTo;
             const bool longLine = lineTo - lineFrom >= kLongLineChars;
-            QString line = cleanLine(all.sliced(from, to - from).toString());
+            QString line = cleanLine(all.sliced(from, to - from).toString(), encoding);
             // The expression matched there, whatever it makes of the piece
             // cut out of a long line (a ^ or a lookbehind may not match it).
             const std::uint32_t has = termsIn(line) | bit(t);
-            note(std::move(line), has, longLine, [&] { return regexLineNumberAt(at); });
+            note(std::move(line), has, longLine, [&] { return decodedLineNumberAt(at); });
             return lineTo;
         };
         const auto decodeLines = [&] {
-            if (!haveDecoded && regexEnd > regexFloor)
-                decoded = decode(data + regexFloor, regexEnd - regexFloor, encoding);
+            if (!haveDecoded && decodeTo > decodeFrom)
+                decoded = decode(data + decodeFrom, decodeTo - decodeFrom, encoding);
             haveDecoded = true;
         };
         for (std::size_t t = 0; t < m_terms.size(); ++t) {
-            if (!(m_regexTerms & wanted & ~seen & bit(t)))
+            if (!(m_decodedTerms & wanted & ~seen & bit(t)))
                 continue;
             decodeLines();
             forEachHit(m_terms[t], decoded, 0, [&](qsizetype at, qsizetype) {
@@ -828,7 +939,7 @@ std::optional<ContentMatch> ContentScanner::scan(
                         look(t, pos, next);
                         --looks;
                     }
-                } else if (m_terms[t].regex) {
+                } else if (m_decodedTerms & bit(t)) {
                     decodeLines();
                     qsizetype from = 0;
                     while (better() && looks > 0 && from <= decoded.size()) {
@@ -868,22 +979,29 @@ std::optional<ContentMatch> ContentScanner::scan(
             return std::nullopt;
 
         // Slide the window, keeping a tail so matches across chunks are
-        // found, and the lines no expression was run on yet.
+        // found, and any unfinished line still to be decoded.
         std::size_t keep = needleBytes > unit ? needleBytes - unit : 0;
         keep = std::min(keep, windowLength - windowFloor);
-        if (unit == 2)
-            keep &= ~std::size_t {1};
-        const std::size_t tail = windowLength - regexEnd;
-        keep = std::max(keep, tail);
+        const std::size_t tail = windowLength - decodeTo + overlap;
+        // Even a one-byte search (keep == 0) needs a lead byte before the cut.
+        keep = keep >= tail ? windowLength - boundaryAt(windowLength - keep) : tail;
         linesBeforeWindow += countNewlines(data, windowLength - keep, encoding);
-        std::memmove(data, data + windowLength - keep, keep);
-        const std::size_t got = fill(read, data + keep, chunkSize);
-        if (got == 0 && tail == 0)
+        std::memmove(data, data + windowLength - keep, keep + pending);
+        const std::size_t got = fill(read, data + keep + pending, chunkSize);
+        if (got == 0 && pending == 0 && tail == 0)
             return std::nullopt;
         last = got < chunkSize;
-        windowLength = keep + got;
+        if (encoding == TextEncoding::Undecided) {
+            encoding = detectUnmarked({data + keep, pending + got}, last);
+            if (encoding == TextEncoding::Ansi) {
+                selectFinders();
+                if (wanted == 0)
+                    return std::nullopt;
+            }
+        }
+        windowLength = keep + pending + got;
         windowFloor = 0;
-        regexFloor = keep - tail;
+        decodeFrom = keep - tail;
     }
 }
 

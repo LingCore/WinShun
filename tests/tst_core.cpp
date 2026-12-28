@@ -8056,7 +8056,7 @@ private slots:
     }
 
     // The grams the bulk path takes from a file's bytes are those readFile()
-    // takes from the file: the encoding from the first chunk, the chunks the same.
+    // takes from the file, with the same chunk boundaries and encoding detection.
     void collectTextMatchesReadFile()
     {
         QTemporaryDir dir;
@@ -15537,9 +15537,22 @@ private slots:
         QCOMPARE(m->snippet, u"发布说明 … 版本 v12.3"_s);
         // Matching nothing is no match.
         QVERIFY(!scan(u"x*"_s, "abc\n"));
+        // An empty match before an emoji must not leave the next search
+        // in the middle of a surrogate pair.
+        m = scan(uR"(\d*)"_s, u"📅2026 年\n"_s.toUtf8());
+        QVERIFY(m);
+        QCOMPARE(m->matches, (QList<std::pair<qsizetype, qsizetype>> {{2, 4}}));
         // UTF-16 and GBK: on the text, not the bytes.
         m = scan(uR"(季度\w告)"_s, utf16le(u"第一行\r\n季度报告\r\n"_s, true));
         QVERIFY(m && m->line == 2 && m->snippet == u"季度报告");
+        // A damaged UTF-16 character shouldn't invalidate the rest
+        // of the regex subject, or move an otherwise valid match.
+        for (const char16_t bad : {char16_t(0xD800), char16_t(0xDC00)}) {
+            const auto damaged = utf16le(u"📅"_s + QChar(bad) + u" 2026"_s, true);
+            m = scan(uR"(\d+)"_s, damaged);
+            QVERIFY(m && m->snippet == u"📅\uFFFD 2026");
+            QCOMPARE(m->matches, (QList<std::pair<qsizetype, qsizetype>> {{4, 4}}));
+        }
         m = scan(u"测试.本$"_s, encode(u"空\n测试文本\n"_s, 936));
         QVERIFY(m && m->line == 2);
 
@@ -15567,6 +15580,21 @@ private slots:
         m = scan(uR"(needle\dend)"_s, packed, 4096);
         QVERIFY(m && m->line == 1 && m->longLine);
         QVERIFY(m->snippet.contains(u"needle7end"));
+
+        // Even in a long line, a cut inside a character must neither
+        // hide the character from regex nor put U+FFFD in its neighbour's snippet.
+        const QString line = u"已知 "_s + QString(70000, u'x') + u" target📅"_s;
+        for (const auto& bytes : {line.toUtf8(), utf16le(line, true)}) {
+            const auto chunk = static_cast<std::size_t>(bytes.size() - 2);
+            m = scan(u"📅"_s, bytes, chunk);
+            QVERIFY(m && m->snippet.contains(u"📅"));
+            QVERIFY(!scan(u"\uFFFD"_s, bytes, chunk));
+            const auto plain = ContentScanner(u"target"_s).scan(reader(bytes), chunk, {});
+            QVERIFY(plain && plain->snippet.isValidUtf16() && !plain->snippet.contains(QChar(0xFFFD)));
+        }
+        // The byte limit on a hit's context can also fall inside a character.
+        const QByteArray context = "target" + QByteArray(599, 'x') + u"📅"_s.toUtf8();
+        QVERIFY(!ContentScanner(contentPattern(u"target re:\uFFFD"_s)).scan(reader(context), 4096, {}));
     }
 
     void contentIndexPattern()
@@ -15722,6 +15750,23 @@ private slots:
         }
     }
 
+    void contentUnicodeCase()
+    {
+        // Byte-level ASCII folding cannot find other cases of Ü or ё.
+        const QString body = u"first line\nÜberblick и ОТЧЁТ\n"_s;
+        const ContentScanner scanner(QStringList {u"überblick"_s, u"отчёт"_s});
+        for (const auto& bytes : {body.toUtf8(), utf16le(body, true)}) {
+            const auto found = scanner.scan(reader(bytes, 3), 16, {});
+            QVERIFY(found);
+            QCOMPARE(found->line, 2);
+            QCOMPARE(found->matches, (QList<std::pair<qsizetype, qsizetype>> {{0, 9}, {12, 5}}));
+        }
+        // Even a line too long to hold for the next chunk can have a word
+        // spanning the cut, with a character split between its bytes.
+        const QByteArray packed = QByteArray(70000 - 1, 'a') + u"Überblick"_s.toUtf8();
+        QVERIFY(ContentScanner(u"überblick"_s).scan(reader(packed), 70000, {}));
+    }
+
     void contentUtf16()
     {
         const QByteArray data = utf16le(u"alpha\r\nbeta Gamma 测试\r\n"_s, true);
@@ -15745,6 +15790,20 @@ private slots:
         QCOMPARE(m->line, 2);
         QCOMPARE(m->snippet, u"这是测试文本 Hello"_s);
 
+        // Only the Chinese text after the ASCII introduction distinguishes
+        // UTF-8 from GBK. An explicit UTF-8 BOM still wins.
+        const QByteArray late = QByteArray(32, 'x') + "\n" + gbk;
+        const auto after = ContentScanner(u"测试文本"_s, 936).scan(reader(late, 3), 16, {});
+        QVERIFY(after && after->line == 3);
+        QVERIFY(!ContentScanner(u"测试文本"_s, 936).scan(reader(QByteArray::fromHex("efbbbf") + late), 16, {}));
+        // The first byte of 你 (GBK C4 E3) alone could start a UTF-8 character.
+        for (const auto& bytes : {encode(u"你好"_s, 936), u"你好"_s.toUtf8()}) {
+            const QByteArray splitFirst = QByteArray(15, 'x') + bytes;
+            QVERIFY(ContentScanner(u"你好"_s, 936).scan(reader(splitFirst, 1), 16, {}));
+            const auto encoding = ContentScanner::detect({splitFirst.constData(), 16}, nullptr);
+            QCOMPARE(gramsOf(splitFirst, encoding, 16), gramsOf(u"xxxxxxxxxxxxxxx你好"_s));
+        }
+
         // A GBK character whose trail byte is 'a' must not match the needle "a".
         QChar tricky;
         for (char16_t c = 0x4E00; c < 0x9FA5 && tricky.isNull(); ++c) {
@@ -15755,6 +15814,14 @@ private slots:
         QVERIFY(!tricky.isNull());
         const QString line = QString(4, tricky) + u'\n';
         QVERIFY(!ContentScanner(u"a"_s, 936).scan(reader(encode(line + line, 936)), 4096, {}));
+        // The lead byte ends the first chunk. Its trail still belongs to
+        // the same character, even for a one-byte search.
+        const QByteArray split = encode(u"啊"_s, 936) + QByteArray(13, 'x') + encode(QString(tricky), 936);
+        QVERIFY(!ContentScanner(u"a"_s, 936).scan(reader(split), 16, {}));
+        // In GBK the middle two bytes of 中文 spell 形 on their own.
+        const QByteArray run = encode(u"中文"_s.repeated(80) + u"结尾"_s, 936);
+        QVERIFY(!ContentScanner(u"形"_s, 936).scan(reader(run), 64, {}));
+        QVERIFY(ContentScanner(u"文结尾"_s, 936).scan(reader(run), 64, {}));
         const auto real = ContentScanner(u"a"_s, 936).scan(reader(encode(line + tricky + u" A\n"_s, 936)), 4096, {});
         QVERIFY(real);
         QCOMPARE(real->line, 2);
@@ -15805,8 +15872,8 @@ private slots:
             utf16be.append(static_cast<char>(c.unicode() >> 8));
             utf16be.append(static_cast<char>(c.unicode() & 0xFF));
         }
-        const QString chinese = u"第一行 English 中文内容\n季度报告：收入增长。"_s; // what GBK can hold
-        for (const std::size_t chunk : {1, 2, 3, 5, 7, 4096}) {
+        const QString chinese = u"第一行 English 中文内容\n季度报告：收入增长。"_s + u"中文"_s.repeated(24);
+        for (const std::size_t chunk : {1, 2, 3, 5, 7, 31, 32, 33, 4096}) {
             QCOMPARE(gramsOf(utf8, TextEncoding::Utf8, chunk), keys);
             QCOMPARE(gramsOf(utf16le(text, false), TextEncoding::Utf16LE, chunk), keys);
             QCOMPARE(gramsOf(utf16be, TextEncoding::Utf16BE, chunk), keys);
@@ -16364,6 +16431,18 @@ private slots:
         const auto ansi = write(u"e.txt"_s, QByteArray("plain \xB0\xA1 GBK"));
         QCOMPARE(ContentIndexer::scanFile(ansi, 0, ContentScanner(u"\U0001F600"_s), {}).text.keys,
             ContentIndexer::readFile(ansi, 0, {}).keys); // the phrase cannot be in it: read anyway
+        if (ContentScanner::legacyCodePage() == 936) {
+            const auto word = u"你好季度报告"_s;
+            const QByteArray bytes = QByteArray(2 * ContentScanner::kChunkBytes - 2, 'x') + "\n" + encode(word, 936);
+            const auto path = write(u"late-gbk.txt"_s, bytes);
+            const auto indexed = ContentIndexer::readFile(path, 0, {});
+            QVERIFY(hasAll(indexed.keys, word));
+            QCOMPARE(ContentIndexer::collectText({bytes.constData(), std::size_t(bytes.size())}, 1).keys, indexed.keys);
+            const auto searched = ContentIndexer::scanFile(path, 0, ContentScanner(word), {});
+            QVERIFY(searched.match && searched.match->line == 2);
+            QCOMPARE(searched.text.keys, indexed.keys);
+            QVERIFY(filetext::read(path, {}, 0, {}).text.endsWith(word));
+        }
         const auto overLimit = ContentIndexer::scanFile(utf8, 4, contract, {});
         QCOMPARE(overLimit.text.outcome, ContentIndexer::Outcome::Empty);
         QVERIFY(overLimit.text.large && !overLimit.match);

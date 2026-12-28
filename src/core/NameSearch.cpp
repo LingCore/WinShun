@@ -196,8 +196,9 @@ public:
             std::fill_n(m_words.data() + chunk * kWordsPerChunk, kWordsPerChunk, 0);
             if (trackFuzzy)
                 std::fill_n(m_fuzzyOnly.data() + chunk * kWordsPerChunk, kWordsPerChunk, 0);
+            NameMatcher::NameScan scan;
             index.forEachNameWithTraits(chunk, [&](std::uint32_t offset, std::string_view name, std::size_t extLen, bool han) {
-                const auto kind = classify(name, extLen, han);
+                const auto kind = classify(name, extLen, han, scan);
                 if (kind != NameMatcher::NameCandidate::None) {
                     const std::size_t bit = bitOf(offset);
                     const std::uint64_t mask = std::uint64_t {1} << (bit & 63);
@@ -990,7 +991,8 @@ DistinctNameMatchResult matchDistinctNamesAccel(const FileIndex& index,
     const NameMatcher::LiteralFastPath litPath = matcher.literalFastPath();
     const bool useChunkStream = litPath.mode != NameMatcher::LiteralFastPath::Mode::None
         && !litPath.terms.empty()
-        && std::ranges::all_of(litPath.terms, [](const NameMatcher::LiteralTermRef& t) { return t.text.size() >= 2; });
+        && (matcher.singleRegexPreVerified()
+            || std::ranges::all_of(litPath.terms, [](const NameMatcher::LiteralTermRef& t) { return t.text.size() >= 2; }));
     if (useChunkStream) {
         const std::size_t chunks = accel->indexedNameChunks;
         std::vector<std::vector<std::uint32_t>> chunkHits(chunks);
@@ -1048,6 +1050,7 @@ DistinctNameMatchResult matchDistinctNamesAccel(const FileIndex& index,
         struct ChunkScanCtx {
             const SearchAccel* accel;
             const NameMatcher* matcher;
+            NameMatcher::NameScan& scan;
             const char* base;
             std::size_t chunk;
             std::size_t termLen;
@@ -1072,7 +1075,7 @@ DistinctNameMatchResult matchDistinctNamesAccel(const FileIndex& index,
             if (ctx->decides)
                 return ctx->matches.append(nid);
             const auto traits = static_cast<unsigned char>(nm.data()[-1]);
-            const auto kind = ctx->matcher->classifyName(nm, traits & 0x7Fu, (traits & 0x80u) != 0);
+            const auto kind = ctx->matcher->classifyName(nm, traits & 0x7Fu, (traits & 0x80u) != 0, &ctx->scan);
             if (kind == NameMatcher::NameCandidate::None)
                 return true;
             return ctx->matches.append(kind == NameMatcher::NameCandidate::FuzzyOnly
@@ -1091,11 +1094,12 @@ DistinctNameMatchResult matchDistinctNamesAccel(const FileIndex& index,
                 return;
             const char* const base = index.nameChunkData(c);
             ChunkMatches matches {chunkHits[c], budget, accel->chunkFirstName[c], accel->chunkFirstName[c + 1]};
+            NameMatcher::NameScan scan;
             for (const NameMatcher::LiteralTermRef& term : litPath.terms) {
                 if (budget.isExceeded())
                     break;
                 matches.nextSource();
-                ChunkScanCtx ctx {accel.get(), &matcher, base, c, term.text.size(), litPath.decides,
+                ChunkScanCtx ctx {accel.get(), &matcher, scan, base, c, term.text.size(), litPath.decides,
                     SearchAccel::kNoName, matches};
                 text::scanFoldedPaddedChunk(base, used, term.text, onHit, &ctx);
             }
@@ -1208,6 +1212,7 @@ DistinctNameMatchResult matchDistinctNamesAccel(const FileIndex& index,
         const char* const base = index.nameChunkData(c);
         std::uint32_t nid = accel->chunkFirstName[c];
         std::vector<std::uint32_t>& dst = chunkHits[c];
+        NameMatcher::NameScan scan;
         std::size_t at = 0;
         std::size_t pending = 0;
         while (at < used && base[at] != 0) {
@@ -1215,7 +1220,7 @@ DistinctNameMatchResult matchDistinctNamesAccel(const FileIndex& index,
                 break;
             const std::string_view nm = FileIndex::storedNameView(base + at);
             const auto traits = static_cast<unsigned char>(nm.data()[-1]);
-            const auto kind = matcher.classifyName(nm, traits & 0x7Fu, (traits & 0x80u) != 0);
+            const auto kind = matcher.classifyName(nm, traits & 0x7Fu, (traits & 0x80u) != 0, &scan);
             if (kind != NameMatcher::NameCandidate::None) {
                 dst.push_back(packId(nid, kind));
                 if (budget.flushStep && ++pending >= budget.flushStep) {
@@ -1814,7 +1819,7 @@ NameSearchOutput search(const FileIndex& index, const NameMatcher& matcher, cons
                                 const bool isPref = prefer && extLen > 0
                                     && options.preferred.has(nm.substr(nm.size() - extLen));
                                 const NameMatcher::PreScoredName ns
-                                    = matcher.preScoreName(nm, extLen, han, checkExcluded, isPref);
+                                    = matcher.preScoreName(nm, extLen, han, checkExcluded);
                                 if (ns.fileScore < 0 && ns.dirScore < 0)
                                     continue;
                                 const std::vector<std::uint16_t>* kinds
@@ -2056,8 +2061,9 @@ NameSearchOutput search(const FileIndex& index, const NameMatcher& matcher, cons
         names = &NameBits::forThisThread();
         const bool trackFuzzy = matcher.hasFuzzyTerms();
         const bool built = names->build(
-            index, pool, isCancelled, trackFuzzy, [&](std::string_view name, std::size_t extLength, bool han) {
-                return matcher.classifyName(name, extLength, han);
+            index, pool, isCancelled, trackFuzzy,
+            [&](std::string_view name, std::size_t extLength, bool han, NameMatcher::NameScan& scan) {
+                return matcher.classifyName(name, extLength, han, &scan);
             });
         if (!built) {
             output.cancelled = true;
@@ -2217,7 +2223,7 @@ NameSearchOutput search(const FileIndex& index, const NameMatcher& matcher, cons
                     }
                     const bool isPref = prefer && !e.isDir() && extLen > 0
                         && options.preferred.has(nm.substr(nm.size() - extLen));
-                    const NameMatcher::PreScoredName ns = matcher.preScoreName(nm, extLen, false, false, isPref);
+                    const NameMatcher::PreScoredName ns = matcher.preScoreName(nm, extLen, false, false);
                     int score = (e.isDir() ? ns.dirScore : ns.fileScore) + sBonus;
                     if (isPref) {
                         score += PreferredTypes::kBonus;
@@ -3550,7 +3556,7 @@ std::vector<EntryId> findRelativePath(const FileIndex& index, const std::vector<
     std::vector<std::vector<EntryId>> partial(slices);
     std::atomic<bool> cancelled {false};
     NameBits& named = NameBits::forThisThread();
-    if (!named.build(index, pool, isCancelled, false, [&](std::string_view name, std::size_t, bool) {
+    if (!named.build(index, pool, isCancelled, false, [&](std::string_view name, std::size_t, bool, NameMatcher::NameScan&) {
             return name.size() == last.size() && text::equalsIgnoreAsciiCase(name, last)
                 ? NameMatcher::NameCandidate::Normal
                 : NameMatcher::NameCandidate::None;

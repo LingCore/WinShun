@@ -71,6 +71,26 @@ private slots:
         const auto ends = cd::find(doc, contentPattern(u"none$ ^tel x*"_s, true).needles);
         QCOMPARE(ends.counts, (std::vector<qint64> {1, 2, 0}));
     }
+    void nonEmptyMatchesAfterEmoji()
+    {
+        const QString csv = u"标题,日期\n例会,📅2026\n"_s;
+        const auto doc = cd::document({csv.toStdString(), {}, {}, false});
+        const auto needles = contentPattern(uR"(regex:\d*)"_s).needles;
+        const auto matches = std::make_shared<cd::Matches>(cd::find(doc, needles));
+        QCOMPARE(matches->items.size(), 1u);
+        QCOMPARE(matches->items.front().start, 5);
+        QCOMPARE(matches->items.front().length, 4);
+
+        const auto rows = cd::filter(*matches, {true}, {}, 0);
+        ContentTableModel model;
+        model.assign(contenttable::parseDelimited(csv, false, false), matches, rows.lines, rows.matches,
+            needles, {true}, {}, -1, false, QColor(u"#0066CC"_s), true, {}, {});
+        QCOMPARE(model.rowCount(), 1);
+        QCOMPARE(model.firstMatchedColumnAt(0), 1); // no digits in the first column
+        const auto cells = model.data(model.index(0), ContentTableModel::Cells).toList();
+        QCOMPARE(cells.size(), 2);
+        QVERIFY(cells.at(1).toMap().value(u"hit"_s).toBool());
+    }
     void refinementIsIndependentOfContext()
     {
         const auto found = cd::find(cd::document({"Needle region\nneedle regional\nneedle other\nREGION\n", {}, {}, false}), {u"needle"_s});

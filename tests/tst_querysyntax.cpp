@@ -32,6 +32,8 @@ private slots:
         QTest::newRow("prefix-no") << u"^IMG"_s << u"MY_IMG.png"_s << false;
         QTest::newRow("suffix") << u".pdf$"_s << u"report.pdf.bak"_s << false;
         QTest::newRow("whole-name") << u"^readme.md$"_s << u"README.md"_s << true;
+        QTest::newRow("prefix-accented") << u"^über"_s << u"Überblick.pdf"_s << true;
+        QTest::newRow("suffix-negated-cyrillic") << u"!отчёт$"_s << u"ИТОГОВЫЙ ОТЧЁТ"_s << false;
         QTest::newRow("no-pinyin-anchor") << u"^baogao"_s << u"报告.md"_s << false;
         QTest::newRow("regex") << u"regex:^IMG_\\d+\\.(jpg|png)$"_s << u"img_012.PNG"_s << true;
         QTest::newRow("re-alias") << u"re:^IMG_\\d+\\.(jpg|png)$"_s << u"img_012.PNG"_s << true;
@@ -41,6 +43,7 @@ private slots:
         QTest::newRow("quoted-re-is-literal") << u"\"re:[\""_s << u"re:[.txt"_s << true;
         QTest::newRow("regex-not-number") << u"regex:^IMG_\\d+\\.(jpg|png)$"_s << u"IMG_a.png"_s << false;
         QTest::newRow("regex-case-escape") << u"regex:^\\D+$"_s << u"abc.png"_s << true;
+        QTest::newRow("regex-roman-numeral") << u"re:ⅳ类"_s << u"Ⅳ类.txt"_s << true;
         QTest::newRow("regex-negative") << u"*.png !regex:^temp"_s << u"temp123.png"_s << false;
         QTest::newRow("regex-space") << u"regex:\"^annual report\\.pdf$\""_s << u"Annual Report.pdf"_s << true;
         QTest::newRow("quoted-regex-is-literal") << u"\"regex:[\""_s << u"regex:[.txt"_s << true;
@@ -106,7 +109,7 @@ private slots:
     {
         QTest::addColumn<QString>("pattern");
         QTest::addColumn<QString>("literal");
-        QTest::newRow("tail") << u"disk.*"_s << u"disk"_s;
+        QTest::newRow("tail") << u"drive.*"_s << u"drive"_s;
         QTest::newRow("anchored") << u"^IMG_\\d+"_s << u"img_"_s;
         QTest::newRow("escaped-dot") << u"\\.pdf$"_s << u".pdf"_s;
         QTest::newRow("escaped-run") << u"file\\.txt"_s << u"file.txt"_s;
@@ -140,13 +143,51 @@ private slots:
     {
         FileIndex index;
         const auto root = index.addRoot("T:");
+        for (int i = 2; i <= 128; ++i)
+            index.add(root, "img_" + std::to_string(i) + ".png", 0);
         const auto upper = index.add(root, "IMG_1.png", 0);
-        index.add(root, "img_2.png", 0);
         WorkerPool pool(2);
         const auto lock = index.readLock();
         const auto output = searchNames(index, NameMatcher(parseQuery(u"(?-i)^IMG_\\d"_s, true)), {.limit = 20}, pool, {});
         QCOMPARE(output.totalMatches, std::size_t(1));
         QCOMPARE(output.hits.front().id, upper);
+    }
+
+    void regexCaseEquivalents()
+    {
+        FileIndex index;
+        const auto root = index.addRoot("T:");
+        index.add(root, "Disk.txt", 0);
+        index.add(root, "Diſk.txt", 0);
+        index.add(root, "DisK.txt", 0);
+        index.add(root, "Skip.txt", 0);
+        WorkerPool pool(2);
+        const auto lock = index.readLock();
+        for (const auto& text : {u"^disk"_s, u"re:disk.*"_s, u"re:(disk|drive)"_s}) {
+            const auto out = searchNames(index, NameMatcher(parseQuery(text)), {}, pool, {});
+            QCOMPARE(out.totalMatches, std::size_t {3});
+        }
+    }
+
+    void pinyinInsideLongNames()
+    {
+        FileIndex index;
+        const auto root = index.addRoot("T:");
+        const auto bank = index.add(root, "年度银行账单明细.xlsx", 0);
+        const auto user = index.add(root, "年度用户账单明细.xlsx", 0);
+        WorkerPool pool(2);
+        const auto lock = index.readLock();
+        // 行 usually reads xing. The penalty for hang can lower a match's
+        // rank, but must not drop it when it covers little of the name.
+        const NameMatcher initials(parseQuery(u"yh"_s));
+        const auto found = searchNames(index, initials, {}, pool, {});
+        QCOMPARE(found.hits.size(), std::size_t {2});
+        QCOMPARE(found.hits.at(0).id, user);
+        QCOMPARE(found.hits.at(1).id, bank);
+        const NameMatcher full(parseQuery(u"yinhang"_s));
+        QVERIFY(full.matchPath(index.path(bank), false) >= 0);
+        QVERIFY(full.matchName(index.name(bank)) >= 0);
+        QCOMPARE(searchNames(index, full, {}, pool, {}).totalMatches, std::size_t {1});
     }
 
     void programInitialsInIndexAndApps()

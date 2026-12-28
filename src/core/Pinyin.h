@@ -101,6 +101,7 @@ public:
     std::optional<Span> findUtf16(std::u16string_view text) const noexcept;
 
 private:
+    template <typename Unit> std::optional<Span> findUnits(std::span<const Unit> text) const noexcept;
     bool canStart(char32_t c) const noexcept;
     std::uint64_t step(char32_t c, std::uint64_t states) const noexcept;
 
