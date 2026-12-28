@@ -3,6 +3,8 @@
 // --console service on WINSHUN_KEY_TEST_PIPE, without installing/replacing it.
 #include "KeyListener.h"
 #include "HotkeyPresses.h"
+#include "HotkeyText.h"
+#include "CopilotKey.h"
 #include "HotkeyRecheck.h"
 #include "KeyListenerProtocol.h"
 #include "LoneAlt.h"
@@ -104,6 +106,27 @@ class KeyListenerTest : public QObject {
     }
 
 private slots:
+    void copilotKey()
+    {
+        QCOMPARE(hotkeys::launcherLabel(u"Win+Shift+F23"_s), u"Copilot"_s);
+        QCOMPARE(hotkeys::launcherLabel(u"Shift+Meta+F23"_s), u"Copilot"_s);
+        QCOMPARE(hotkeys::launcherLabel(u"Win+C"_s), u"Win+C"_s);
+        using enum CopilotKey::Action;
+        CopilotKey::Press key;
+        const auto chord = Qt::MetaModifier | Qt::ShiftModifier;
+        QCOMPARE(key.event('C', true, Qt::MetaModifier), Pass);
+        QCOMPARE(key.event(VK_F23, true, Qt::ShiftModifier), Pass);
+        QCOMPARE(key.event(VK_F23, true, chord | Qt::ControlModifier), Pass);
+        QCOMPARE(key.event(VK_F23, true, chord | Qt::AltModifier), Pass);
+        QCOMPARE(key.event(VK_F23, true, chord, true), Pass); // held before binding
+        QCOMPARE(key.event(VK_F23, false, chord), Pass);
+        QCOMPARE(key.event(VK_F23, true, chord), Open);
+        QCOMPARE(key.event(VK_LWIN, false, Qt::ShiftModifier), Pass);
+        QCOMPARE(key.event(VK_F23, true, {}), Consume); // held across focus change
+        QCOMPARE(key.event(VK_F23, false, {}), Consume);
+        QCOMPARE(key.event(VK_F23, true, chord), Open);
+    }
+
     void routingAndHandover()
     {
         std::atomic<int> count {0};

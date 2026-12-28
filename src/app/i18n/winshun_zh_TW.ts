@@ -10597,6 +10597,10 @@
         <translation>熱鍵;組合鍵;搜尋框;hotkey;shortcut</translation>
     </message>
     <message>
+        <source>清除快捷键后，Copilot 键恢复原来的功能</source>
+        <translation>清除快速鍵後，Copilot 鍵會恢復原來的功能</translation>
+    </message>
+    <message>
         <source>打开搜索框的组合键，例如 Alt+Space</source>
         <translation>開啟搜尋框的組合鍵，例如 Alt+Space</translation>
     </message>
@@ -15123,6 +15127,10 @@
     <message>
         <source>Win顺</source>
         <translation>Win順</translation>
+    </message>
+    <message>
+        <source>无法监听 Copilot 键（错误 %1）。请重新录制或换一个快捷键。若仍有问题，请导出 WinShun-diagnostics.zip。</source>
+        <translation>無法監聽 Copilot 鍵（錯誤 %1）。請重新錄製或換一個快速鍵。若仍有問題，請匯出 WinShun-diagnostics.zip。</translation>
     </message>
     <message>
         <source>“%1” 已被其他程序或系统占用，请换一个。</source>

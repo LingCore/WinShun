@@ -7,10 +7,15 @@
 #include <windows.h>
 
 #include <array>
+#include <atomic>
 #include <string>
 #include <utility>
 
 namespace ws::keyboardhook {
+
+// Number key hooks (including a draining one) already forward passed keys
+// to KeyListener. A simultaneous Copilot hook must not forward them twice.
+inline std::atomic_uint numberHooks {0};
 
 inline bool held(int vk)
 {

@@ -10627,6 +10627,10 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>hotkey;shortcut;combo;search box</translation>
     </message>
     <message>
+        <source>清除快捷键后，Copilot 键恢复原来的功能</source>
+        <translation>Clear the shortcut to restore the original Copilot key action.</translation>
+    </message>
+    <message>
         <source>打开搜索框的组合键，例如 Alt+Space</source>
         <translation>Key combo to open the search box, e.g. Alt+Space</translation>
     </message>
@@ -15156,6 +15160,10 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>Win顺</source>
         <translation>WinShun</translation>
+    </message>
+    <message>
+        <source>无法监听 Copilot 键（错误 %1）。请重新录制或换一个快捷键。若仍有问题，请导出 WinShun-diagnostics.zip。</source>
+        <translation>Could not listen for the Copilot key (error %1). Record it again or choose another shortcut. If this continues, export WinShun-diagnostics.zip.</translation>
     </message>
     <message>
         <source>“%1” 已被其他程序或系统占用，请换一个。</source>

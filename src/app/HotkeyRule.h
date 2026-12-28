@@ -23,6 +23,7 @@ public:
     }
 
     Q_INVOKABLE bool allowed(const QString& shortcut) const { return hotkeys::allowed(shortcut); }
+    Q_INVOKABLE QString launcherLabel(const QString& shortcut) const { return hotkeys::launcherLabel(shortcut); }
     Q_INVOKABLE bool previewAllowed(const QString& shortcut) const { return previewkeys::allowed(shortcut); }
 };
 

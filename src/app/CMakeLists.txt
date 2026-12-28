@@ -163,7 +163,8 @@ qt_add_executable(WinShun WIN32
     platform/MonoLogo.cpp platform/MonoLogo.h
     platform/TrayBadge.cpp platform/TrayBadge.h
     platform/NetworkNotifier.cpp platform/NetworkNotifier.h
-    platform/NumberKeys.cpp platform/NumberKeys.h
+    platform/NumberKeys.cpp platform/NumberKeys.h platform/KeyboardHook.h
+    platform/CopilotKey.cpp platform/CopilotKey.h
     platform/Paster.cpp platform/Paster.h
     platform/PointerWatch.cpp platform/PointerWatch.h
     platform/Power.cpp platform/Power.h

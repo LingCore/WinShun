@@ -149,6 +149,18 @@ inline QString normalized(const QString& shortcut)
     return parts.join(u'+');
 }
 
+// Keep the chord in settings and conflict checks. Only the launcher can
+// take the dedicated key when the shell already owns the chord.
+inline bool isCopilot(const QString& shortcut)
+{
+    return normalized(shortcut) == u"win+shift+f23";
+}
+
+inline QString launcherLabel(const QString& shortcut)
+{
+    return isCopilot(shortcut) ? u"Copilot"_s : shortcut;
+}
+
 // What may be a hotkey (Settings::hotkeyAllowed: the settings window's
 // recorder and AI): a function key alone, or a key with Ctrl, Alt or Win.
 // Shift alone makes one with a key that types: a letter, a digit, ` or

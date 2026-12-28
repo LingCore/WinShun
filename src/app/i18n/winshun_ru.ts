@@ -10657,6 +10657,10 @@
         <translation>горячая клавиша;сочетание;строка поиска;hotkey;shortcut</translation>
     </message>
     <message>
+        <source>清除快捷键后，Copilot 键恢复原来的功能</source>
+        <translation>Очистите сочетание, чтобы вернуть клавише Copilot прежнее действие.</translation>
+    </message>
+    <message>
         <source>打开搜索框的组合键，例如 Alt+Space</source>
         <translation>Сочетание для открытия строки поиска, например Alt+Space</translation>
     </message>
@@ -15189,6 +15193,10 @@
     <message>
         <source>Win顺</source>
         <translation>WinShun</translation>
+    </message>
+    <message>
+        <source>无法监听 Copilot 键（错误 %1）。请重新录制或换一个快捷键。若仍有问题，请导出 WinShun-diagnostics.zip。</source>
+        <translation>Не удалось включить обработку клавиши Copilot (ошибка %1). Запишите сочетание заново или выберите другое. Если проблема повторится, экспортируйте WinShun-diagnostics.zip.</translation>
     </message>
     <message>
         <source>“%1” 已被其他程序或系统占用，请换一个。</source>

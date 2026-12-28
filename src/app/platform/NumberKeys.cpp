@@ -61,6 +61,8 @@ Hook::Hook(Modifier modifier, unsigned digits, std::function<void(const Key&)> o
         // header); shared with a hold of TypeToSearch's still on.
         std::optional<KeyboardRawInputAside> rawInputAside(std::in_place, &logRawInput);
         HHOOK hook = ::SetWindowsHookExW(WH_KEYBOARD_LL, &Hook::keyboardProc, ::GetModuleHandleW(nullptr), 0);
+        if (hook)
+            ++numberHooks;
         m_active = hook != nullptr;
         if (!hook)
             qWarning("Number keys: no keyboard hook (error %lu)", ::GetLastError());
@@ -72,13 +74,16 @@ Hook::Hook(Modifier modifier, unsigned digits, std::function<void(const Key&)> o
                 // thread stays for WM_QUIT (its id is not used up for another).
                 if (msg.hwnd == nullptr && msg.message == kDrainMessage && hook && m_draining && m_taken.none()) {
                     ::UnhookWindowsHookEx(std::exchange(hook, nullptr));
+                    --numberHooks;
                     rawInputAside.reset();
                     if (m_drained)
                         m_drained();
                 }
             }
-            if (hook)
+            if (hook) {
                 ::UnhookWindowsHookEx(hook);
+                --numberHooks;
+            }
         }
         rawInputAside.reset();
     });

@@ -79,7 +79,8 @@ Window {
     readonly property int keysListTab: 1 // 快捷键 › 按键一览
     readonly property int keysSyntaxTab: 2 // 快捷键 › 搜索语法 (GitHub #516): made as 按键一览's sections, after them
     // What opens the search box and the clipboard now, "" for nothing set (按键一览, 功能一览).
-    readonly property string openKeys: [editor.doubleCtrl && editor.doubleTapAction === "launcher" ? qsTr("双击 %1").arg(tapKey) : "", editor.hotkey, editor.taskbarWinS ? "Win+S" : ""].filter(keys => keys.length > 0).join(" / ")
+    readonly property string launcherKey: HotkeyRule.launcherLabel(editor.hotkey)
+    readonly property string openKeys: [editor.doubleCtrl && editor.doubleTapAction === "launcher" ? qsTr("双击 %1").arg(tapKey) : "", launcherKey, editor.taskbarWinS ? "Win+S" : ""].filter(keys => keys.length > 0).join(" / ")
     readonly property string clipboardOpenKeys: [editor.doubleCtrl && editor.doubleTapAction === "clipboard" ? qsTr("双击 %1").arg(tapKey) : "", editor.clipboardTapInForce ? qsTr("双击 %1").arg(editor.clipboardTapInForce) : "", editor.clipboardWinV ? "Win+V" : "", editor.clipboardHotkey].filter(keys => keys.length > 0).join(" / ")
     // 按键一览: every shortcut of the search box and the clipboard (Shortcuts),
     // in sections [{title, note, rows: [{keys, text, setting}]}].
@@ -3527,9 +3528,11 @@ Window {
                 SettingRow {
                     id: hotkeyRow
                     title: qsTr("快捷键")
-                    keywords: qsTr("热键;组合键;搜索框;hotkey;shortcut").split(";")
-                    values: [window.editor.hotkey]
-                    description: qsTr("打开搜索框的组合键，例如 Alt+Space")
+                    keywords: qsTr("热键;组合键;搜索框;hotkey;shortcut").split(";").concat(["Copilot"])
+                    values: [window.launcherKey, window.editor.hotkey]
+                    description: window.launcherKey === "Copilot" && !window.editor.hotkeyError
+                                 ? qsTr("清除快捷键后，Copilot 键恢复原来的功能")
+                                 : qsTr("打开搜索框的组合键，例如 Alt+Space")
 
                     FlatButton {
                         dpr: window.dpr
@@ -3540,7 +3543,7 @@ Window {
                     }
                     HotkeyRecorder {
                         id: hotkeyRecorder
-                        hotkey: window.editor.hotkey
+                        hotkey: window.launcherKey
                         onRecorded: (hotkey) => window.editor.hotkey = hotkey
                     }
 

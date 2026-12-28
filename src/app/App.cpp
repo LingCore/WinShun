@@ -488,6 +488,7 @@ App::~App()
     siteicons::shutdown(); // an icon arriving now would be told to no one
     m_keyRouter.reset(); // no keys taken from here on
     m_launcherRouting.router.reset();
+    m_copilotKey.reset();
     m_numberKeyHook.reset();
     m_drainingNumberKeyHook.reset();
     m_drainingRouters.clear();

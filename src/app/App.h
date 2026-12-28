@@ -9,6 +9,7 @@
 #include "Win32Util.h"
 #include "CopySound.h"
 #include "platform/ClipboardWatcher.h"
+#include "platform/CopilotKey.h"
 #include "platform/HoldWatch.h"
 #include "platform/HotPages.h"
 #include "platform/InputMode.h"
@@ -964,6 +965,7 @@ private:
     QStringList m_tessoaPickerLogged; // the programs whose Tessoa window was logged this run, lower case
     QStringList m_adminTapLogged; // "program verdict": each in the log and the journal once a run
     QElapsedTimer m_keyListenerMade; // the service's listener answers within this of the key listener's start
+    std::unique_ptr<CopilotKey> m_copilotKey;
     bool m_hotkeyOverAdmin = false; // the hotkey is registered and has a modifier: it comes over administrator windows too
     // Refused the front (whether Qt became active or not): a press elsewhere
     // on the window already in front raises no event. Watch while that lasts
@@ -1301,6 +1303,7 @@ private:
     // What of Win顺's these keys are registered as; empty: nothing of its own.
     QString hotkeyHolder(const QString& keys) const;
     // Why Windows refused them: who has them, when that is Win顺 itself.
+    QString listenForCopilot();
     QString hotkeyTakenMessage(const QString& keys) const;
     QHash<qint64, QString> m_entryHotkeyErrors; // an entry -> why its keys do not work
     // Keys refused as they were recorded (another entry's, Win顺's own): the

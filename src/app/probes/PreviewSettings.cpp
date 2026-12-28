@@ -999,7 +999,8 @@ int runSettings(const QStringList& args)
         settings.shares.append({u"\\\\nas\\video"_s, {}});
         settings.excludedPaths.append(u"\\\\nas\\video"_s);
     }
-    settings.hotkey = u"Alt+Space"_s;
+    // --launcher-hotkey Win+Shift+F23: the dedicated key in the recorder and shortcut list.
+    settings.hotkey = valueAfter(args, u"--launcher-hotkey", u"Alt+Space"_s);
     settings.doubleCtrlExcludedApps = {u"TheFinals.exe"_s};
     settings.clipboardHotkey = u"Win+Alt+V"_s;
     if (args.contains(u"--clipboard-disabled"_s))

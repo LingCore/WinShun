@@ -297,8 +297,29 @@ void App::onPlainHotkey(std::uint32_t vk, bool sent)
     }
 }
 
+QString App::listenForCopilot()
+{
+    m_copilotKey = std::make_unique<CopilotKey>([this](DWORD time) {
+        QMetaObject::invokeMethod(this, [this, time] {
+            if (!m_copilotKey || recordingHotkey())
+                return;
+            const auto pressedAt = tickTime(time, ::GetTickCount64());
+            beginTrigger(TriggerSource::Hotkey, pressedAt);
+            toggleLauncher(true, pressedAt);
+        }, Qt::QueuedConnection);
+    });
+    const DWORD error = m_copilotKey->error();
+    if (!error)
+        return {};
+    m_copilotKey.reset();
+    qWarning("Copilot key: listener installation failed (error %lu)", error);
+    diagnostics::record(u"copilot-key"_s, {{u"stage"_s, u"install"_s}, {u"error"_s, static_cast<qint64>(error)}});
+    return tr("无法监听 Copilot 键（错误 %1）。请重新录制或换一个快捷键。若仍有问题，请导出 WinShun-diagnostics.zip。").arg(error);
+}
+
 void App::applyHotkey()
 {
+    m_copilotKey.reset();
     m_messages->unregisterHotkey(kHotkeyId);
     m_messages->unregisterHotkey(kPanelHotkeyId);
     m_messages->unregisterHotkey(kSettingsHotkeyId);
@@ -309,11 +330,16 @@ void App::applyHotkey()
         const QString chord = raw.trimmed();
         QString error;
         if (!chord.isEmpty() && !m_messages->registerHotkey(id, chord)) {
+            const DWORD reason = ::GetLastError();
             UINT modifiers = 0;
             UINT vk = 0;
-            error = MessageWindow::parseHotkey(chord, &modifiers, &vk)
-                ? hotkeyTakenMessage(chord)
-                : tr("无法识别“%1”，请重新设置。").arg(chord);
+            if (!MessageWindow::parseHotkey(chord, &modifiers, &vk))
+                error = tr("无法识别“%1”，请重新设置。").arg(chord);
+            else if (id == kHotkeyId && reason == ERROR_HOTKEY_ALREADY_REGISTERED
+                && hotkeys::isCopilot(chord) && hotkeyHolder(chord).isEmpty() && m_keyListenerMode >= 0)
+                error = listenForCopilot();
+            else
+                error = hotkeyTakenMessage(chord);
         }
         noteApplyProblem(settingKey, error);
         if (!settingsShown() && !error.isEmpty() && !m_aiApplying)
@@ -326,7 +352,7 @@ void App::applyHotkey()
     // comes (docs/pitfalls.md): the one AdminTapHint names.
     UINT hotkeyModifiers = 0;
     UINT hotkeyKey = 0;
-    m_hotkeyOverAdmin = !hotkey.isEmpty() && hotkeyError.isEmpty()
+    m_hotkeyOverAdmin = !m_copilotKey && !hotkey.isEmpty() && hotkeyError.isEmpty()
         && MessageWindow::parseHotkey(hotkey, &hotkeyModifiers, &hotkeyKey)
         && (hotkeyModifiers & (MOD_ALT | MOD_CONTROL | MOD_SHIFT | MOD_WIN)) != 0;
     const QString panelError = registerChord(kPanelHotkeyId, m_settings.panelHotkey, u"Launcher/PanelHotkey"_s);
@@ -965,6 +991,8 @@ void App::setPluginHotkeyErrors(const QString& owner, const QJsonObject& errors)
 
 QString App::hotkeyHolder(const QString& keys) const
 {
+    if (m_copilotKey && hotkeys::isCopilot(keys))
+        return tr("“呼出搜索框”");
     if (const int id = m_messages ? m_messages->hotkeyHolder(keys) : 0) {
         if (id == kHotkeyId)
             return tr("“呼出搜索框”");

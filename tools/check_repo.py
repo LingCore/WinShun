@@ -43,6 +43,7 @@ API_USERS = {
         {
             "src/app/platform/HoldWatch.cpp": "while a shortcut is held",
             "src/app/platform/KeyRouter.cpp": "while the clipboard window shows without the focus",
+            "src/app/platform/CopilotKey.cpp": "only for the launcher when Windows holds the dedicated key",
             "src/app/platform/NumberKeys.cpp": "while the number keys are taken",
             "src/app/platform/ShortcutCapture.cpp": "while a shortcut is recorded",
             "src/app/platform/TypeToSearch.cpp": "while Explorer is in front",

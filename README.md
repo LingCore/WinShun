@@ -120,7 +120,7 @@
 
 | 按键 | 作用 |
 |---|---|
-| 双击 `Ctrl` | 打开 / 关闭搜索框（可以改成双击 `Alt`、`Shift`，或 `Alt+Space` 这类组合键） |
+| 双击 `Ctrl` | 打开 / 关闭搜索框。可改成双击 `Alt`、`Shift`，或录制 `Alt+Space` 等组合键，也可直接录制 `Copilot` 键（`Win+Shift+F23`） |
 | `Enter` | 打开 |
 | `Ctrl+Enter` | 打开所在文件夹 |
 | `Ctrl+Shift+Enter` | 以管理员身份运行 |
@@ -413,7 +413,7 @@ Hand it to an AI assistant: `npx skills add LingCore/WinShun` installs WinShun's
 
 | Key | Action |
 |---|---|
-| `Ctrl` twice | Open / close the search box (or Alt or Shift twice, or a shortcut such as `Alt+Space`) |
+| `Ctrl` twice | Open / close the search box (or Alt or Shift twice, or a shortcut such as `Alt+Space`). You can also record the `Copilot` key (`Win+Shift+F23`). |
 | `Enter` | Open |
 | `Ctrl+Enter` | Show in folder |
 | `Ctrl+Shift+Enter` | Run as administrator |
