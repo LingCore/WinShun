@@ -143,8 +143,8 @@ Json::Array buildBoxesTab(const LayoutState& layout, const ManagerState& ui, Lan
     });
 
     if (ui.panel == "add_folder") {
-        values["folder_title"] = "";
-        values["folder_path"] = layout.nativeDesktop ? "" : "%DESKTOP%";
+        values["folder_title"] = ui.folderDraft ? ui.folderDraft->title : "";
+        values["folder_path"] = ui.folderDraft ? ui.folderDraft->path : (layout.nativeDesktop ? "" : "%DESKTOP%");
         children.push_back(Json::Object {
             {"type", "card"},
             {"title", zh ? "新建真实文件夹映射盒子" : "New Folder Portal Box"},
@@ -262,11 +262,11 @@ Json::Array buildOrganizeTab(const LayoutState& layout, const ManagerState& ui, 
     children.push_back(Json::Object {{"type", "row"}, {"spacing", 8}, {"wrap", true}, {"children", Json(std::move(actionRow))}});
 
     if (ui.panel == "add_rule") {
-        values["rule_name"] = "";
-        values["rule_source"] = "%DESKTOP%";
-        values["rule_target"] = "";
-        values["rule_exts"] = "";
-        values["rule_pattern"] = "";
+        values["rule_name"] = ui.ruleDraft ? ui.ruleDraft->name : "";
+        values["rule_source"] = ui.ruleDraft ? ui.ruleDraft->source : "%DESKTOP%";
+        values["rule_target"] = ui.ruleDraft ? ui.ruleDraft->target : "";
+        values["rule_exts"] = ui.ruleDraft ? ui.ruleDraft->exts : "";
+        values["rule_pattern"] = ui.ruleDraft ? ui.ruleDraft->pattern : "";
         children.push_back(Json::Object {
             {"type", "card"},
             {"title", zh ? "新增自动归类规则" : "Add Organize Rule"},
@@ -569,7 +569,7 @@ Json buildManagerWindow(const LayoutState& layout, const ManagerState& ui,
         {"height", 580},
         {"minWidth", 500},
         {"minHeight", 460},
-        {"scrollable", ui.panel != "none" || ui.activeTab == "backups" || conflicts.any() || !ui.noticeText.empty()},
+        {"scrollable", true},
         {"body", Json(std::move(body))},
         {"values", Json(std::move(values))},
         {"footer", Json::Object {{"text", footer}}},

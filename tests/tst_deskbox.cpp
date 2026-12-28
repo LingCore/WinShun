@@ -1922,7 +1922,9 @@ private slots:
         ManagerState ui;
         const auto win = buildManagerWindow(layout, ui, {}, {}, Lang::Zh);
         QCOMPARE(win["id"].toString(), std::string("main"));
-        QCOMPARE(win["scrollable"].toBool(), false);
+        // Manager window stays scrollable from open so small screens and inline
+        // forms (like Add Organize Rule) always scroll even on older WinShun hosts.
+        QCOMPARE(win["scrollable"].toBool(), true);
         QVERIFY(win["body"].isArray());
         QVERIFY(!win["body"].toArray().empty());
 
@@ -1953,10 +1955,22 @@ private slots:
         QCOMPARE(win["values"]["box_opacity"].toInt(-1), 72);
         QCOMPARE(win["values"]["box_blur"].toInt(-1), 60);
 
-        // Form panels switch scrollable=true so tall forms never clip at minHeight.
+        // Form panels keep scrollable=true and preserve drafts on validation errors.
         ui.panel = "add_smart";
         const auto formWin = buildManagerWindow(layout, ui, {}, {}, Lang::Zh);
         QCOMPARE(formWin["scrollable"].toBool(), true);
+
+        ui.activeTab = "organize";
+        ui.panel = "add_rule";
+        ui.ruleDraft = RuleDraft {.name = "发票", .source = "D:\\Desktop", .target = "发票归档", .exts = "pdf", .pattern = "*发票*"};
+        const auto ruleWin = buildManagerWindow(layout, ui, {}, {}, Lang::Zh);
+        QCOMPARE(ruleWin["scrollable"].toBool(), true);
+        QCOMPARE(ruleWin["values"]["rule_name"].toString(), std::string("发票"));
+        QCOMPARE(ruleWin["values"]["rule_source"].toString(), std::string("D:\\Desktop"));
+        QCOMPARE(ruleWin["values"]["rule_target"].toString(), std::string("发票归档"));
+        QCOMPARE(ruleWin["values"]["rule_exts"].toString(), std::string("pdf"));
+        QCOMPARE(ruleWin["values"]["rule_pattern"].toString(), std::string("*发票*"));
+        ui.ruleDraft.reset();
         ui.panel = "none";
 
         ui.activeTab = "backups";

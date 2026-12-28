@@ -1080,6 +1080,7 @@ protected:
             const std::lock_guard lock(m_mutex);
             m_ui.lastPlan = {};
             m_ui.panel = "none";
+            m_ui.clearDrafts();
             return;
         }
 
@@ -1088,6 +1089,7 @@ protected:
                 const std::lock_guard lock(m_mutex);
                 m_ui.activeTab = ev["value"].toString();
                 m_ui.panel = "none";
+                m_ui.clearDrafts();
                 m_ui.noticeText.clear();
             }
             refreshManagerUi();
@@ -1238,11 +1240,16 @@ protected:
             {
                 const std::lock_guard lock(m_mutex);
                 m_ui.panel = "none";
+                m_ui.clearDrafts();
             }
             refreshManagerUi();
         } else if (id == "save_folder_box") {
             const std::string path = winshun::trim(values["folder_path"].toString());
             if (path.empty()) {
+                {
+                    const std::lock_guard lock(m_mutex);
+                    m_ui.folderDraft = deskbox::FolderDraft {values["folder_title"].toString(), values["folder_path"].toString()};
+                }
                 setNotice("warn", zh("请先选择要映射的文件夹", "Please pick a folder first"));
                 return;
             }
@@ -1253,6 +1260,7 @@ protected:
             {
                 const std::lock_guard lock(m_mutex);
                 m_ui.panel = "none";
+                m_ui.folderDraft.reset();
                 m_ui.noticeTone = "ok";
                 m_ui.noticeText = zh("已创建文件夹盒子：", "Created folder box: ") + title;
             }
@@ -1293,6 +1301,16 @@ protected:
             r.extensions = splitCommaList(values["rule_exts"].toString());
             r.namePattern = winshun::trim(values["rule_pattern"].toString());
             if (r.name.empty() || r.targetFolder.empty() || (r.extensions.empty() && r.namePattern.empty())) {
+                {
+                    const std::lock_guard lock(m_mutex);
+                    m_ui.ruleDraft = deskbox::RuleDraft {
+                        values["rule_name"].toString(),
+                        values["rule_source"].toString(),
+                        values["rule_target"].toString(),
+                        values["rule_exts"].toString(),
+                        values["rule_pattern"].toString(),
+                    };
+                }
                 setNotice("warn", zh("请填写规则名称、目标文件夹，以及至少一个扩展名或文件名通配符",
                     "Enter a name, target folder, and at least one extension or filename pattern"));
                 return;
@@ -1301,6 +1319,7 @@ protected:
                 const std::lock_guard lock(m_mutex);
                 m_layout.rules.push_back(std::move(r));
                 m_ui.panel = "none";
+                m_ui.ruleDraft.reset();
                 m_ui.noticeTone = "ok";
                 m_ui.noticeText = zh("已添加自动整理规则", "Organize rule added");
             }
@@ -1502,6 +1521,7 @@ private:
                     m_ui.activeTab = "boxes";
                 m_layout = std::move(next);
                 m_ui.panel = "none";
+                m_ui.clearDrafts();
                 m_ui.lastPlan = {};
                 m_ui.noticeTone = "ok";
                 m_ui.noticeText = notice;
@@ -1854,7 +1874,7 @@ private:
             const std::lock_guard lock(m_mutex);
             m_ui.activeTab = tab;
             m_ui.panel = panel;
-            m_ui.storageDraft.reset();
+            m_ui.clearDrafts();
             m_ui.noticeText.clear();
             m_ui.boxOpacityPct = m_hostSettings.boxOpacityPct;
             m_ui.boxBlurPct = m_hostSettings.boxBlurPct;
@@ -1909,7 +1929,7 @@ private:
             const std::lock_guard lock(m_mutex);
             m_ui.activeTab = tab;
             m_ui.panel = panel;
-            m_ui.storageDraft.reset();
+            m_ui.clearDrafts();
             m_ui.noticeText.clear();
         }
         refreshManagerUi();
