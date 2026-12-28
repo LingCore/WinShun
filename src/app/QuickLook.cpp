@@ -420,6 +420,7 @@ QJsonObject QuickLook::diagnosticStatus() const
     const QQuickWindow* window = m_preview ? m_preview->window() : nullptr;
     return {
         {u"showing"_s, isShowing()},
+        {u"last_closed"_s, m_lastClosed},
         {u"last_open_ms_ago"_s, m_openedAt.isValid() ? m_openedAt.elapsed() : -1},
         {u"waiting"_s, m_waiting},
         {u"looking"_s, m_looking},
@@ -437,6 +438,19 @@ void QuickLook::close()
 {
     const bool was = isShowing();
     const bool hadRoot = m_root != nullptr;
+    // By the time Settings exports diagnostics the preview has usually closed,
+    // leaving only a hidden window and an empty kind (feedback b92dad7a).
+    if (was) {
+        const QQuickWindow* window = m_preview->window();
+        const HWND hwnd = window && window->handle() ? reinterpret_cast<HWND>(window->winId()) : nullptr;
+        m_lastClosed = {{u"kind"_s, static_cast<int>(m_preview->kind())}, {u"waiting"_s, m_waiting},
+            {u"reading"_s, m_preview->reading()}, {u"external"_s, m_external},
+            {u"visible"_s, hwnd && ::IsWindowVisible(hwnd)}, {u"exposed"_s, window && window->isExposed()},
+            {u"on_monitor"_s, hwnd && ::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL)}};
+        DWORD cloaked = 0;
+        if (hwnd && SUCCEEDED(::DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof cloaked)))
+            m_lastClosed[u"cloaked"_s] = cloaked != 0;
+    }
     ++m_session;
     m_waiting = false;
     m_lookAgain = false;

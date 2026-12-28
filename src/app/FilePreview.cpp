@@ -2379,7 +2379,11 @@ void FilePreview::showWindow(QSize wanted)
 
 void FilePreview::revealWindow()
 {
+    const bool timedOut = m_reveal.timedOut();
     uncloakWindow();
+    if (timedOut)
+        diagnostics::record(u"preview-frame-timeout"_s, {{u"kind"_s, static_cast<int>(m_kind)},
+            {u"standalone"_s, m_standalone}, {u"exposed"_s, m_window && m_window->isExposed()}});
 }
 
 void FilePreview::uncloakWindow()

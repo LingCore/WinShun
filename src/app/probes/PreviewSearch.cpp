@@ -1940,6 +1940,10 @@ bool checkPreviewReveal(QQmlEngine* engine, const QDir& output)
         quickLook.close();
         pump(20);
         check(!lookWin->isVisible() && !isCloaked(lookWin), u"#844: closed preview is hidden and not left cloaked"_s);
+        const auto closed = quickLook.diagnosticStatus().value(u"last_closed"_s).toObject();
+        check(closed.value(u"visible"_s).toBool() && closed.value(u"on_monitor"_s).toBool()
+                && !closed.value(u"cloaked"_s).toBool(true),
+            u"diagnostics retain the preview's display state from before it was hidden"_s);
 
         // 2. Reopen via Arke previewFile on file B (different size & kind): must start cloaked and reveal on frameSwapped.
         WNDCLASSW arkeClass {};

@@ -153,6 +153,7 @@ private:
     unsigned m_held = 0; // HeldKeys, as last told
     QHash<QString, QElapsedTimer> m_journaled;
     QElapsedTimer m_openedAt; // since open() ran (for early closed-by-watch diagnostics)
+    QJsonObject m_lastClosed; // display state before hiding, without the file or its location
     QElapsedTimer m_closedAt; // since close() ran (for stale-showing recovery guard)
     // Used and let go on the worker's thread. The worker last: its thread is
     // joined before anything it reports to goes.
