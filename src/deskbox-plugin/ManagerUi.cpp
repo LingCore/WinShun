@@ -329,6 +329,17 @@ Json::Array buildOrganizeTab(const LayoutState& layout, const ManagerState& ui, 
     return children;
 }
 
+std::string backupTitle(const BackupInfo& backup)
+{
+    // listLayoutBackups validates layout-YYYYMMDD-HHMMSS[-n].
+    const auto& id = backup.name;
+    if (id.size() < 22)
+        return id;
+    return id.substr(7, 4) + "-" + id.substr(11, 2) + "-" + id.substr(13, 2) + "  "
+        + id.substr(16, 2) + ":" + id.substr(18, 2) + ":" + id.substr(20, 2)
+        + (id.size() > 23 ? "  #" + id.substr(23) : "");
+}
+
 Json::Array buildBackupsTab(const LayoutState& layout, const ManagerState& ui, const std::vector<BackupInfo>& backups, Lang lang, Json::Object& values)
 {
     const bool zh = lang != Lang::En;
@@ -338,27 +349,44 @@ Json::Array buildBackupsTab(const LayoutState& layout, const ManagerState& ui, c
     values["box_blur"] = std::clamp(ui.boxBlurPct, 0, 100);
 
     Json::Array children;
+    if (ui.panel == "delete_backup" && ui.pendingDeletion) {
+        const auto& backup = *ui.pendingDeletion;
+        children.push_back(Json::Object {
+            {"type", "card"},
+            {"title", tr(lang, "将这份备份移到回收站？", "將這份備份移到資源回收筒？", "Move this backup to the Recycle Bin?")},
+            {"children", Json::Array {
+                Json::Object {{"type", "text"}, {"text", backupTitle(backup)}},
+                Json::Object {{"type", "text"}, {"tone", "muted"},
+                    {"text", tr(lang, "当前布局、盒内文件和其他备份都会保留。", "目前的配置、盒內檔案和其他備份都會保留。",
+                        "Your current layout, files and other backups will stay in place.")}},
+                Json::Object {{"type", "row"}, {"spacing", 8}, {"children", Json::Array {
+                    Json::Object {{"type", "spacer"}, {"fill", true}},
+                    makeBtn("cancel_panel", tr(lang, "取消", "取消", "Cancel")),
+                    makeBtn("recycle_backup", tr(lang, "移到回收站", "移到資源回收筒", "Move to Recycle Bin"), "ph:trash", "danger"),
+                }}},
+            }},
+        });
+        children.push_back(Json::Object {{"type", "spacer"}, {"fill", true}});
+        return children;
+    }
     children.push_back(Json::Object {
         {"type", "card"},
-        {"title", zh ? "外观、毛玻璃与隐私" : "Appearance, Blur & Privacy"},
         {"children", Json::Array {
             Json(Json::Object {{"type", "settingRow"},
-                {"title", zh ? "盒子背景不透明度" : "Box Surface Opacity"},
-                {"description", zh ? "拖动实时生效；0% 为纯透/纯毛玻璃，100% 为不透明实底" : "Live preview while dragging; 0% for pure glass, 100% for solid"},
+                {"title", tr(lang, "背景不透明度", "背景不透明度", "Background opacity")},
                 {"control", Json::Object {
                     {"type", "slider"}, {"id", "box_opacity"},
                     {"min", 0}, {"max", 100}, {"step", 1}, {"unit", "%"}, {"live", true},
                 }}}),
             Json(Json::Object {{"type", "settingRow"},
-                {"title", zh ? "毛玻璃背景模糊强度" : "Frosted Wallpaper Blur"},
-                {"description", zh ? "采样壁纸实时生成高斯模糊毛玻璃，拖动流畅不掉帧；设为 0% 关闭" : "Smooth wallpaper-sampled Gaussian blur with zero drag stutter; 0% disables blur"},
+                {"title", tr(lang, "壁纸模糊强度", "桌布模糊強度", "Wallpaper blur")},
                 {"control", Json::Object {
                     {"type", "slider"}, {"id", "box_blur"},
                     {"min", 0}, {"max", 100}, {"step", 5}, {"unit", "%"}, {"live", true},
                 }}}),
             Json(Json::Object {{"type", "settingRow"},
-                {"title", zh ? "全局隐私遮蔽模式" : "Global Privacy Shield"},
-                {"description", zh ? "隐藏所有盒子里的文件名和缩略图，投屏、录屏更安心" : "Mask filenames and thumbnails across every box while sharing your screen"},
+                {"title", tr(lang, "隐私遮蔽", "隱私遮蔽", "Privacy shield")},
+                {"description", tr(lang, "隐藏所有盒子里的文件名和缩略图", "隱藏所有盒子中的檔名和縮圖", "Hide filenames and thumbnails in all boxes")},
                 {"control", Json::Object {{"type", "toggle"}, {"id", "global_privacy"}}}}),
         }},
     });
@@ -378,8 +406,8 @@ Json::Array buildBackupsTab(const LayoutState& layout, const ManagerState& ui, c
         {"type", "row"},
         {"spacing", 8},
         {"children", Json::Array {
-            makeBtn("create_backup", zh ? "立即备份当前布局" : "Backup Layout Now", "ph:floppy-disk", "primary"),
-            makeBtn("reset_layout", zh ? "恢复默认布局" : "Reset Default Layout", "ph:arrow-counter-clockwise"),
+            makeBtn("create_backup", tr(lang, "备份当前布局", "備份目前配置", "Back up layout"), "ph:floppy-disk", "primary"),
+            makeBtn("reset_layout", tr(lang, "恢复默认布局", "還原預設配置", "Reset layout"), "ph:arrow-counter-clockwise"),
             Json(Json::Object {{"type", "spacer"}, {"fill", true}}),
         }},
     });
@@ -397,10 +425,12 @@ Json::Array buildBackupsTab(const LayoutState& layout, const ManagerState& ui, c
         for (const BackupInfo& bi : backups) {
             items.push_back(Json::Object {
                 {"id", bi.name},
-                {"title", bi.name},
-                {"subtitle", std::to_string(bi.boxCount) + (zh ? " 个盒子" : " boxes")},
+                {"title", backupTitle(bi)},
+                {"subtitle", std::to_string(bi.boxCount) + tr(lang, " 个盒子", " 個盒子", bi.boxCount == 1 ? " box" : " boxes")},
                 {"actions", Json::Array {
-                    Json(Json::Object {{"id", "restore_backup"}, {"icon", "ph:arrow-counter-clockwise"}, {"tooltip", zh ? "恢复此备份" : "Restore this backup"}}),
+                    Json(Json::Object {{"id", "restore_backup"}, {"icon", "ph:arrow-counter-clockwise"}, {"tooltip", tr(lang, "恢复此备份", "還原此備份", "Restore this backup")}}),
+                    Json(Json::Object {{"id", "delete_backup"}, {"icon", "ph:trash"},
+                        {"tooltip", tr(lang, "删除此备份…", "刪除此備份…", "Delete this backup…")}}),
                 }},
             });
         }
@@ -465,7 +495,7 @@ Json buildManagerWindow(const LayoutState& layout, const ManagerState& ui,
     // over the tab node's initial "current" value.
     Json::Object values {{"main_tabs", ui.activeTab}};
 
-    if (conflicts.any()) {
+    if (conflicts.any() && ui.panel != "delete_backup") {
         body.push_back(buildConflictBanner(conflicts, zh, false));
     }
     if (!ui.noticeText.empty()) {
@@ -483,14 +513,16 @@ Json buildManagerWindow(const LayoutState& layout, const ManagerState& ui,
         {"current", ui.activeTab},
         {"tabs", Json::Array {
             Json(Json::Object {{"id", "boxes"}, {"title", zh ? "桌面盒子" : "Boxes"}, {"body", Json(buildBoxesTab(layout, ui, lang, values))}}),
-            Json(Json::Object {{"id", "organize"}, {"title", zh ? "自动整理" : "Auto-Organize"}, {"body", Json(buildOrganizeTab(layout, ui, undoHistory, lang, values))}}),
-            Json(Json::Object {{"id", "backups"}, {"title", zh ? "显示与备份" : "Display & Backups"}, {"body", Json(buildBackupsTab(layout, ui, backups, lang, values))}}),
+            Json(Json::Object {{"id", "organize"}, {"title", tr(lang, "自动整理", "自動整理", "Auto-Organize")}, {"body", Json(buildOrganizeTab(layout, ui, undoHistory, lang, values))}}),
+            Json(Json::Object {{"id", "backups"}, {"title", tr(lang, "显示与备份", "顯示與備份", "Display & Backups")}, {"body", Json(buildBackupsTab(layout, ui, backups, lang, values))}}),
         }},
     });
 
-    const std::string footer = zh
-        ? (std::to_string(layout.boxes.size()) + " 个盒子 · 真实文件夹优先，不锁文件、不注入资源管理器")
-        : (std::to_string(layout.boxes.size()) + (layout.boxes.size() == 1 ? " box" : " boxes") + " · Real folders first, zero Explorer injection");
+    const std::string footer = std::to_string(layout.boxes.size()) + tr(lang,
+        " 个盒子 · 真实文件夹优先，不锁文件、不注入资源管理器",
+        " 個盒子 · 使用真實資料夾，不鎖定檔案、不注入檔案總管",
+        layout.boxes.size() == 1 ? " box · Real folders first, zero Explorer injection"
+                                 : " boxes · Real folders first, zero Explorer injection");
 
     return Json(Json::Object {
         {"id", "main"},

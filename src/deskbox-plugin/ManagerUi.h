@@ -18,9 +18,10 @@ namespace deskbox {
 
 struct ManagerState {
     std::string activeTab = "boxes"; // boxes | organize | backups
-    std::string panel = "none"; // none | add_folder | add_smart | add_note | add_rule | preview_organize
+    std::string panel = "none"; // none | add_folder | add_smart | add_note | add_rule | preview_organize | delete_backup
     std::string noticeText;
     std::string noticeTone; // ok | warn | error
+    std::optional<BackupInfo> pendingDeletion;
     OrganizePlan lastPlan;
     std::string editingNoteBoxId;
     std::string editingNoteTabId;

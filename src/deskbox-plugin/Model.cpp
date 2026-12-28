@@ -935,7 +935,7 @@ Json toJson(const LayoutState& s)
 
 std::optional<LayoutState> layoutFromJson(const Json& j)
 {
-    if (!j.isObject())
+    if (!j.isObject() || !j["boxes"].isArray())
         return std::nullopt;
     LayoutState s;
     s.version = static_cast<int>(j["version"].toInt(1));
@@ -994,9 +994,30 @@ std::optional<LayoutState> loadLayoutFile(const std::filesystem::path& file, std
     }
     auto state = layoutFromJson(*parsed);
     if (!state && error)
-        *error = "layout JSON is not an object";
+        *error = "layout JSON has no box list";
     return state;
 }
+
+namespace {
+
+bool backupDirectory(const std::filesystem::path& dir)
+{
+    const DWORD attrs = ::GetFileAttributesW(dir.c_str());
+    return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY) && !(attrs & FILE_ATTRIBUTE_REPARSE_POINT);
+}
+
+bool snapshotName(std::wstring_view name)
+{
+    // layout-YYYYMMDD-HHMMSS, optionally followed by a collision number.
+    const auto digits = [](std::wstring_view part) {
+        return !part.empty() && std::ranges::all_of(part, [](wchar_t c) { return c >= L'0' && c <= L'9'; });
+    };
+    return name.size() >= 22 && name.starts_with(L"layout-") && digits(name.substr(7, 8))
+        && name[15] == L'-' && digits(name.substr(16, 6))
+        && (name.size() == 22 || (name[22] == L'-' && digits(name.substr(23))));
+}
+
+} // namespace
 
 std::optional<std::filesystem::path> createLayoutBackup(const std::filesystem::path& dataDir, const LayoutState& state, std::string* error)
 {
@@ -1008,6 +1029,12 @@ std::optional<std::filesystem::path> createLayoutBackup(const std::filesystem::p
     const std::filesystem::path dir = dataDir / L"backups";
     std::filesystem::path target = dir / (std::wstring(stamp) + L".json");
     std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    if (ec || !backupDirectory(dir)) {
+        if (error)
+            *error = "backup directory unavailable or redirected";
+        return std::nullopt;
+    }
     for (int i = 2; std::filesystem::exists(target, ec); ++i)
         target = dir / (std::wstring(stamp) + L"-" + std::to_wstring(i) + L".json");
     if (!saveLayoutFile(target, state, error))
@@ -1015,10 +1042,10 @@ std::optional<std::filesystem::path> createLayoutBackup(const std::filesystem::p
 
     // Retain the latest 20 backups.
     auto backups = listLayoutBackups(dataDir);
-    if (backups.size() > 20) {
-        for (std::size_t i = 20; i < backups.size(); ++i)
-            std::filesystem::remove(backups[i].path, ec);
-    }
+    // Never immediately prune the file just written if the clock went back.
+    std::erase_if(backups, [&](const BackupInfo& item) { return item.path == target; });
+    for (std::size_t i = 19; i < backups.size(); ++i)
+        std::filesystem::remove(backups[i].path, ec);
     return target;
 }
 
@@ -1027,19 +1054,36 @@ std::vector<BackupInfo> listLayoutBackups(const std::filesystem::path& dataDir)
     std::vector<BackupInfo> out;
     const std::filesystem::path dir = dataDir / L"backups";
     std::error_code ec;
-    if (!std::filesystem::exists(dir, ec))
+    if (!backupDirectory(dir))
         return out;
-    for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
-        if (!entry.is_regular_file(ec) || entry.path().extension() != L".json")
+    for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        const auto& entry = *it;
+        if (entry.path().extension() != L".json" || !snapshotName(entry.path().stem().wstring()))
+            continue;
+        const auto attrs = ::GetFileAttributesW(entry.path().c_str());
+        if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
+            continue;
+        const auto loaded = loadLayoutFile(entry.path());
+        if (!loaded)
             continue;
         BackupInfo info;
         info.name = winshun::utf8(entry.path().stem().wstring());
         info.path = entry.path();
-        if (const auto loaded = loadLayoutFile(entry.path()))
-            info.boxCount = static_cast<int>(loaded->boxes.size());
-        out.push_back(std::move(info));
+        info.boxCount = static_cast<int>(loaded->boxes.size());
+        info.modified = entry.last_write_time(ec);
+        if (!ec)
+            out.push_back(std::move(info));
     }
-    std::ranges::sort(out, [](const BackupInfo& a, const BackupInfo& b) { return a.name > b.name; });
+    std::ranges::sort(out, [](const BackupInfo& a, const BackupInfo& b) {
+        const auto stamp = [](const BackupInfo& item) { return std::string_view(item.name).substr(0, 22); };
+        if (stamp(a) != stamp(b))
+            return stamp(a) > stamp(b);
+        if (a.modified != b.modified)
+            return a.modified > b.modified;
+        if (a.name.size() != b.name.size())
+            return a.name.size() > b.name.size();
+        return a.name > b.name;
+    });
     return out;
 }
 

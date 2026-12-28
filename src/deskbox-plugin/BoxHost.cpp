@@ -3018,6 +3018,18 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_CHAR: {
         const wchar_t ch = static_cast<wchar_t>(wp);
+        // Handle the translated character once. Handling only VK_SPACE would
+        // leave a queued WM_CHAR which opens search behind the preview.
+        if (ch == L' ' && !bw.state.searchActive && bw.state.filterQuery.empty()
+            && !(::GetKeyState(VK_SHIFT) & 0x8000) && !(::GetKeyState(VK_CONTROL) & 0x8000)) {
+            if ((lp & (1L << 30)) || bw.state.globalPrivacy || bw.state.box.privacy || bw.state.box.collapsed
+                || bw.state.capsuleMode || bw.state.selection.paths.size() != 1 || bw.dragMode != DragMode::None)
+                return 0;
+            const int index = bw.state.selection.focusedIndex(bw.state.visibleItems);
+            if (index >= 0 && m_cb.onPreview)
+                m_cb.onPreview(bw.hwnd, bw.state.visibleItems[index].fullPath);
+            return 0;
+        }
         if (ch >= 0x20 && ch != 0x7F && !bw.state.globalPrivacy && !bw.state.box.privacy) {
             const Tab* t = bw.state.box.currentTab();
             if (t && t->kind != BoxKind::Note) {
@@ -3202,7 +3214,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
 void BoxHost::activateItem(BoxWindow& bw, const FileEntry& entry)
 {
     const Tab* tab = bw.state.box.currentTab();
-    if (entry.isFolder && tab && tab->kind == BoxKind::Folder) {
+    if (!bw.state.desktopIcon && entry.isFolder && tab && tab->kind == BoxKind::Folder) {
         bw.subPathStack.push_back(entry.name);
         bw.state.filterQuery.clear();
         bw.resetScroll();
@@ -3211,7 +3223,7 @@ void BoxHost::activateItem(BoxWindow& bw, const FileEntry& entry)
         rebuildWatchers();
         paintBox(bw);
     } else {
-        shellOpenPath(entry.fullPath);
+        m_cb.onOpenPath(entry.fullPath, PathAction::Open);
         if (m_peekActive.load())
             setPeek(false);
     }
@@ -3659,7 +3671,7 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* ancho
         break;
     case kOpenFolder:
         if (tab)
-            shellOpenPath(resolveTabFolder(bw, *tab));
+            m_cb.onOpenPath(resolveTabFolder(bw, *tab), PathAction::Open);
         break;
     case kOpenTerminal:
         if (isFolder)
@@ -4027,12 +4039,12 @@ void BoxHost::showItemContextMenu(BoxWindow& bw, const FileEntry& entry, POINT s
 
     switch (cmd) {
     case kOpen:
-        shellOpenPath(entry.fullPath);
+        m_cb.onOpenPath(entry.fullPath, PathAction::Open);
         if (m_peekActive.load())
             setPeek(false);
         break;
     case kReveal:
-        shellRevealPath(entry.fullPath);
+        m_cb.onOpenPath(entry.fullPath, PathAction::Reveal);
         break;
     case kCopyFile:
         if (copyFilesToClipboard({entry.fullPath}) && m_cb.onNotify)

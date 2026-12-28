@@ -210,6 +210,8 @@ struct BackupInfo {
     std::string name;
     std::filesystem::path path;
     int boxCount = 0;
+    std::filesystem::file_time_type modified {};
+    bool operator==(const BackupInfo&) const = default;
 };
 std::optional<std::filesystem::path> createLayoutBackup(const std::filesystem::path& dataDir, const LayoutState& state, std::string* error = nullptr);
 std::vector<BackupInfo> listLayoutBackups(const std::filesystem::path& dataDir);

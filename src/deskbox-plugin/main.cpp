@@ -492,6 +492,12 @@ protected:
         applySettingsAndHotkeys();
 
         deskbox::HostCallbacks cbs;
+        cbs.onOpenPath = [this](const std::wstring& path, deskbox::PathAction action) {
+            enqueue({{}, [this, path, action] { openPath(path, action); }});
+        };
+        cbs.onPreview = [this](HWND owner, const std::wstring& path) {
+            enqueue({{}, [this, owner, path] { preview(owner, path); }});
+        };
         cbs.onLayoutChanged = [this](const deskbox::LayoutState& next) {
             {
                 const std::lock_guard lock(m_mutex);
@@ -1155,10 +1161,18 @@ protected:
                 }
             } else if (id == "backups_list") {
                 const auto backups = deskbox::listLayoutBackups(dataPath());
-                if (auto it = std::ranges::find(backups, itemId, &deskbox::BackupInfo::name); it != backups.end()) {
-                    if (auto loaded = deskbox::loadLayoutFile(it->path)) {
-                        replaceLayout(std::move(*loaded), zh("已恢复布局。文件位置未变。", "Layout restored. No files moved."));
+                const auto it = std::ranges::find(backups, itemId, &deskbox::BackupInfo::name);
+                if (it == backups.end()) {
+                    setNotice("warn", deskbox::tr(deskbox::langOf(locale()), "备份已更改，请重新选择。", "備份已變更，請重新選擇。", "Backups changed. Select one again."));
+                } else if (type == "itemAction" && act == "delete_backup") {
+                    {
+                        const std::lock_guard lock(m_mutex);
+                        m_ui.pendingDeletion = *it;
                     }
+                    setUiPanel("backups", "delete_backup");
+                } else if (type == "activate" || act == "restore_backup") {
+                    if (auto loaded = deskbox::loadLayoutFile(it->path))
+                        replaceLayout(std::move(*loaded), zh("已恢复布局。文件位置未变。", "Layout restored. No files moved."));
                 }
             }
             return;
@@ -1333,6 +1347,31 @@ protected:
             refreshManagerUi();
         } else if (id == "undo_organize") {
             runUndoFromCommand(true);
+        } else if (id == "recycle_backup" && type == "click") {
+            std::optional<deskbox::BackupInfo> requested;
+            {
+                const std::lock_guard lock(m_mutex);
+                if (m_ui.panel != "delete_backup" || m_ui.activeTab != "backups" || !m_ui.pendingDeletion)
+                    return;
+                m_ui.panel = "none";
+                requested = std::exchange(m_ui.pendingDeletion, std::nullopt);
+            }
+            enqueue({{}, [this, snapshot = std::move(*requested)] {
+                const auto backups = deskbox::listLayoutBackups(dataPath());
+                if (std::ranges::find(backups, snapshot) == backups.end()) {
+                    setNotice("warn", deskbox::tr(deskbox::langOf(locale()), "备份已更改，请重新选择。", "備份已變更，請重新選擇。", "Backups changed. Select one again."));
+                    return;
+                }
+                const auto result = deskbox::recycleBackup(snapshot.path);
+                if (SUCCEEDED(result)) {
+                    setNotice("ok", deskbox::tr(deskbox::langOf(locale()), "备份已移到回收站。", "備份已移到資源回收筒。", "Backup moved to the Recycle Bin."));
+                } else {
+                    const auto code = std::to_string(static_cast<unsigned long>(result));
+                    log("warning", "deskbox stage=recycle_backup hresult=" + code);
+                    setNotice("error", zh("请检查文件占用、权限和回收站设置。若仍有问题，请导出 WinShun-diagnostics.zip。回收备份错误 " + code,
+                        "Check file locks, permissions and Recycle Bin settings. If this persists, export WinShun-diagnostics.zip. Recycle error " + code));
+                }
+            }});
         } else if (id == "create_backup") {
             deskbox::LayoutState copy;
             {
@@ -1668,13 +1707,14 @@ private:
 
     void requestLoop()
     {
+        const HRESULT com = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
         for (;;) {
             HostRequest next;
             {
                 std::unique_lock lock(m_mutex);
                 m_requestCv.wait(lock, [this] { return m_stopping || !m_requests.empty(); });
                 if (m_stopping)
-                    return;
+                    break;
                 next = std::move(m_requests.front());
                 m_requests.pop_front();
             }
@@ -1684,6 +1724,69 @@ private:
                 log("warning", "deskbox stage=host_request error=exception");
             }
         }
+        if (SUCCEEDED(com))
+            ::CoUninitialize();
+    }
+
+    HWND hostWindow()
+    {
+        const HWND target = ::FindWindowExW(HWND_MESSAGE, nullptr, L"WinShun.SearchHere", nullptr);
+        DWORD pid = 0;
+        if (target)
+            ::GetWindowThreadProcessId(target, &pid);
+        if (pid && !::AllowSetForegroundWindow(pid))
+            log("warning", "deskbox stage=foreground error=" + std::to_string(::GetLastError()));
+        return target;
+    }
+
+    void openPath(const std::wstring& path, deskbox::PathAction action)
+    {
+        if (path.empty())
+            return;
+        const bool reveal = action == deskbox::PathAction::Reveal;
+        // An arbitrary UNC mapping need not be an indexed remote root.
+        // Keep direct network access for these paths, outside open_item's scope.
+        const bool network = path.starts_with(L"\\\\");
+        long long error = 0;
+        if (network) {
+            if (reveal ? deskbox::shellRevealPath(path) : deskbox::shellOpenPath(path))
+                return;
+            error = ::GetLastError();
+        } else {
+            // A child started here would inherit our job's memory limit and
+            // be killed with the plugin. Let the host launch the item.
+            hostWindow();
+            const auto target = reveal ? path : deskbox::openTarget(path);
+            const auto answer = tool(reveal ? "show_in_folder" : "open_item",
+                Json::Object {{"path", winshun::utf8(target)}}, &m_stopping);
+            if (m_stopping || answer["opened"].toBool())
+                return;
+            error = answer["error"]["code"].toInt(-1);
+        }
+        const auto code = std::to_string(error);
+        log("warning", "deskbox stage=open_item network=" + std::to_string(network)
+            + " reveal=" + std::to_string(reveal) + " error=" + code);
+        notifyUser(zh("无法打开，请检查文件位置、快捷方式目标和访问权限。若仍有问题，请导出 WinShun-diagnostics.zip。打开阶段错误 " + code,
+            "Check the file location, shortcut target and access. If this persists, export WinShun-diagnostics.zip. Open error " + code));
+    }
+
+    void preview(HWND owner, const std::wstring& path)
+    {
+        if (!::IsWindow(owner) || path.empty())
+            return;
+        // Same external preview contract as WinShunSearch.exe --preview.
+        const HWND target = hostWindow();
+        auto text = std::to_wstring(reinterpret_cast<std::uintptr_t>(owner)) + L'\n' + path;
+        COPYDATASTRUCT data {0x57535056, static_cast<DWORD>((text.size() + 1) * sizeof(wchar_t)), text.data()};
+        DWORD_PTR accepted = 0;
+        ::SetLastError(ERROR_SUCCESS);
+        if (target && ::SendMessageTimeoutW(target, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&data),
+                SMTO_ABORTIFHUNG | SMTO_BLOCK, 1500, &accepted) && accepted)
+            return;
+        const auto code = std::to_string(target ? ::GetLastError() : ERROR_INVALID_WINDOW_HANDLE);
+        log("warning", "deskbox stage=preview error=" + code);
+        notifyUser(zh("预览未响应，请检查 Win顺 是否正在运行并更新到最新版。若仍有问题，请导出 WinShun-diagnostics.zip。预览错误 " + code,
+            "Check that WinShun is running and up to date. If this persists, export WinShun-diagnostics.zip. Preview error " + code));
     }
 
     void requestWindow(Json spec)

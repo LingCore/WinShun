@@ -39,8 +39,12 @@ struct HostSettings {
     int boxBlurPct = 60;
 };
 
+enum class PathAction { Open, Reveal };
+
 struct HostCallbacks {
     std::function<void(const LayoutState&)> onLayoutChanged;
+    std::function<void(const std::wstring& path, PathAction action)> onOpenPath;
+    std::function<void(HWND owner, const std::wstring& path)> onPreview;
     std::function<void(const std::string& boxId, const std::string& tabId)> onEditNote;
     std::function<void(const std::string& boxId)> onOpenManager;
     std::function<void()> onAddNewBox;

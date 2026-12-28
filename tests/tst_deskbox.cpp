@@ -283,6 +283,35 @@ private slots:
         QCOMPARE(mergedIt->currentTab()->id, expectedActiveId);
     }
 
+    void backupRetentionOnlyTouchesSnapshots()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = std::filesystem::path(temp.path().toStdWString());
+        const auto dir = root / L"backups";
+        QVERIFY(writeBytes(dir / L"0-other.json", "{}"));
+        QVERIFY(writeBytes(dir / L"layout-20000101-010101.json", R"({"other":true})"));
+        for (int i = 0; i < 21; ++i)
+            QVERIFY(createLayoutBackup(root, LayoutState {}));
+        QVERIFY(std::filesystem::exists(dir / L"0-other.json"));
+        QVERIFY(std::filesystem::exists(dir / L"layout-20000101-010101.json"));
+        const auto backups = listLayoutBackups(root);
+        QCOMPARE(backups.size(), 20u);
+        const auto spec = buildManagerWindow({}, ManagerState {.activeTab = "backups"}, {}, backups, Lang::En);
+        QVERIFY(spec.dump().find("delete_backup") != std::string::npos);
+        const auto old = dir / L"layout-20000101-100000.json";
+        QVERIFY(saveLayoutFile(old, LayoutState {}));
+        std::filesystem::last_write_time(old, backups.front().modified + std::chrono::seconds(2));
+        // Copying back a snapshot must not make it appear newer than today's.
+        const auto restored = listLayoutBackups(root);
+        QCOMPARE(restored.back().path.wstring(), old.wstring());
+        const ManagerState confirm {.activeTab = "backups", .panel = "delete_backup", .pendingDeletion = restored.back()};
+        const auto card = buildManagerWindow({}, confirm, {}, restored, Lang::En).dump();
+        QVERIFY(card.find("recycle_backup") != std::string::npos);
+        QVERIFY(card.find("2000-01-01  10:00:00") != std::string::npos);
+        QVERIFY(card.find("backups_list") == std::string::npos);
+    }
+
     void nativeDesktopMigrationAndRecovery()
     {
         QTemporaryDir temp;
@@ -1887,6 +1916,130 @@ private slots:
         QVERIFY(std::filesystem::exists(original));
         QVERIFY(rpcCall(proc, 4, u"shutdown"_s, {}).contains(u"result"_s));
         QVERIFY(proc.waitForFinished(5000));
+    }
+
+    void openAndPreviewFromBox()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = std::filesystem::path(temp.path().toStdWString());
+        const auto files = root / L"files";
+        QVERIFY(std::filesystem::create_directory(files));
+        const auto path = files / L"Sample App.lnk";
+        // Even if this regresses to direct execution, the target only renders test images.
+        Microsoft::WRL::ComPtr<IShellLinkW> link;
+        QVERIFY(SUCCEEDED(::CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link))));
+        QVERIFY(SUCCEEDED(link->SetPath(QString::fromUtf8(WINSHUN_DESKBOX_EXE).toStdWString().c_str())));
+        QVERIFY(SUCCEEDED(link->SetArguments((L"--preview \"" + (root / L"images").wstring() + L"\"").c_str())));
+        Microsoft::WRL::ComPtr<IPersistFile> persist;
+        QVERIFY(SUCCEEDED(link.As(&persist)));
+        QVERIFY(SUCCEEDED(persist->Save(path.c_str(), TRUE)));
+        LayoutState layout {.nativeDesktop = true, .onboardingShown = true};
+        auto& box = layout.boxes.emplace_back();
+        box.id = "test";
+        box.tabs.push_back({.id = "files", .title = "Files", .folderPath = winshun::utf8(files.wstring())});
+        QVERIFY(saveLayoutFile(root / L"layout.json", layout));
+
+        QProcess proc;
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.insert(u"WINSHUN_DESKBOX_NO_DESKTOP_TOGGLE"_s, u"1"_s);
+        proc.setProcessEnvironment(env);
+        proc.start(QString::fromUtf8(WINSHUN_DESKBOX_EXE), {});
+        QVERIFY(proc.waitForStarted());
+        const auto stop = qScopeGuard([&] {
+            rpcCall(proc, 2, u"shutdown"_s, {});
+            proc.waitForFinished(5000);
+        });
+        QVERIFY(rpcCall(proc, 1, u"initialize"_s, {
+            {u"dataDir"_s, temp.path()}, {u"pluginDir"_s, temp.path()},
+            {u"settings"_s, QJsonObject {{u"boxBlur"_s, 0}}},
+        }).contains(u"result"_s));
+        const auto findBox = [&]() -> HWND {
+            HWND h = nullptr;
+            while ((h = ::FindWindowExW(nullptr, h, L"WinShunDeskBoxWindow", nullptr))) {
+                DWORD pid = 0;
+                ::GetWindowThreadProcessId(h, &pid);
+                if (pid == static_cast<DWORD>(proc.processId()) && ::IsWindowVisible(h))
+                    return h;
+            }
+            return nullptr;
+        };
+        QTRY_VERIFY(findBox());
+        HWND hwnd = findBox();
+        ::SendMessageW(hwnd, WM_KEYDOWN, VK_DOWN, 0);
+        ::SendMessageW(hwnd, WM_KEYDOWN, VK_RETURN, 0);
+        const auto expected = QDir::toNativeSeparators(QString::fromStdWString(path.wstring()));
+        const auto expectOpen = [&](const QString& target) {
+            QJsonObject open;
+            QElapsedTimer timer;
+            timer.start();
+            do {
+                open = QJsonDocument::fromJson(QByteArray::fromStdString(readLineBlocking(proc, 2500))).object();
+            } while (!open.isEmpty() && !open.contains(u"id"_s) && timer.elapsed() < 2500);
+            QCOMPARE(open[u"method"_s].toString(), u"winshun/tool"_s);
+            const auto params = open[u"params"_s].toObject();
+            QCOMPARE(params[u"name"_s].toString(), u"open_item"_s);
+            QCOMPARE(params[u"arguments"_s].toObject()[u"path"_s].toString(), target);
+            const QJsonObject reply {{u"jsonrpc"_s, u"2.0"_s}, {u"id"_s, open[u"id"_s]},
+                {u"result"_s, QJsonObject {{u"opened"_s, true}}}};
+            proc.write(QJsonDocument(reply).toJson(QJsonDocument::Compact) + '\n');
+            proc.waitForBytesWritten();
+        };
+        expectOpen(expected);
+        QVERIFY(!std::filesystem::exists(root / L"images"));
+        // Receive the same message as WinShunSearch --preview on the test desktop.
+        constexpr auto cls = L"WinShun.SearchHere";
+        if (::FindWindowExW(HWND_MESSAGE, nullptr, cls, nullptr))
+            QSKIP("The preview receiver must run on an isolated desktop");
+        WNDCLASSW wc {};
+        wc.hInstance = ::GetModuleHandleW(nullptr);
+        wc.lpszClassName = cls;
+        wc.lpfnWndProc = [](HWND window, UINT msg, WPARAM wp, LPARAM lp) -> LRESULT {
+            if (msg == WM_COPYDATA) {
+                const auto& data = *reinterpret_cast<const COPYDATASTRUCT*>(lp);
+                auto* requests = reinterpret_cast<QStringList*>(::GetWindowLongPtrW(window, GWLP_USERDATA));
+                if (data.dwData == 0x57535056 && requests && data.cbData >= sizeof(wchar_t)) {
+                    requests->append(QString::fromWCharArray(static_cast<const wchar_t*>(data.lpData), data.cbData / sizeof(wchar_t) - 1));
+                    return TRUE;
+                }
+                return FALSE;
+            }
+            return ::DefWindowProcW(window, msg, wp, lp);
+        };
+        QVERIFY(::RegisterClassW(&wc));
+        QStringList requests;
+        HWND receiver = ::CreateWindowExW(0, cls, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, wc.hInstance, nullptr);
+        const auto cleanup = qScopeGuard([&] {
+            ::DestroyWindow(receiver);
+            ::UnregisterClassW(cls, wc.hInstance);
+        });
+        QVERIFY(receiver);
+        ::SetWindowLongPtrW(receiver, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&requests));
+        const auto space = [&] { ::PostMessageW(hwnd, WM_KEYDOWN, VK_SPACE, 1); };
+        space();
+        QTRY_COMPARE_WITH_TIMEOUT(requests.size(), 1, 2000);
+        QCOMPARE(requests.front(), QString::number(reinterpret_cast<quintptr>(hwnd)) + u'\n' + expected);
+        ::PostMessageW(hwnd, WM_CHAR, ' ', 1 | (1L << 30)); // holding Space
+        ::PostMessageW(hwnd, WM_CHAR, 'S', 1);
+        ::PostMessageW(hwnd, WM_CHAR, ' ', 1); // a space within the search
+        ::PostMessageW(hwnd, WM_KEYDOWN, VK_ESCAPE, 1);
+        ::PostMessageW(hwnd, WM_KEYDOWN, VK_DOWN, 1);
+        space();
+        QTRY_COMPARE_WITH_TIMEOUT(requests.size(), 2, 2000);
+        QCOMPARE(requests.front(), requests.back());
+
+        // A folder shortcut should go through the host's folder manager.
+        // Double-click the same cell after replacing the link, without resolving
+        // the link during enumeration or changing the actual box directory.
+        const auto folder = root / L"Other folder";
+        QVERIFY(std::filesystem::create_directory(folder));
+        QVERIFY(SUCCEEDED(link->SetPath(folder.c_str())));
+        QVERIFY(SUCCEEDED(link->SetArguments(L"")));
+        QVERIFY(SUCCEEDED(persist->Save(path.c_str(), TRUE)));
+        const int dpi = ::GetDpiForWindow(hwnd);
+        ::SendMessageW(hwnd, WM_LBUTTONDBLCLK, MK_LBUTTON,
+            MAKELPARAM(::MulDiv(40, dpi, 96), ::MulDiv(70, dpi, 96)));
+        expectOpen(QDir::toNativeSeparators(QString::fromStdWString(folder.wstring())));
     }
 
     void inlineRenameWhileHostWindowIsPending()

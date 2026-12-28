@@ -8,6 +8,7 @@
 #include <shobjidl.h>
 #include <commoncontrols.h>
 #include <wrl/client.h>
+#include <wrl/implements.h>
 
 #include <algorithm>
 #include <chrono>
@@ -471,6 +472,26 @@ bool renameFileOrFolder(const std::wstring& fullPath, const std::wstring& newLea
     return false;
 }
 
+std::wstring openTarget(const std::wstring& path)
+{
+    // Only inspect a shortcut on activation, on the request STA. The host
+    // selects the user's file manager for directories, not for .lnk files.
+    // Keep programs, arguments and special Shell objects intact.
+    if (_wcsicmp(::PathFindExtensionW(path.c_str()), L".lnk") != 0)
+        return path;
+    ComPtr<IShellLinkW> link;
+    ComPtr<IPersistFile> persist;
+    wchar_t target[MAX_PATH] {};
+    wchar_t args[MAX_PATH] {};
+    if (FAILED(::CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link)))
+        || FAILED(link.As(&persist)) || FAILED(persist->Load(path.c_str(), STGM_READ))
+        || FAILED(link->GetArguments(args, MAX_PATH)) || args[0]
+        || link->GetPath(target, MAX_PATH, nullptr, SLGP_RAWPATH) != S_OK
+        || ::PathIsRelativeW(target) || ::PathIsNetworkPathW(target) || !::PathIsDirectoryW(target))
+        return path;
+    return target;
+}
+
 bool shellOpenPath(const std::wstring& path)
 {
     if (path.empty())
@@ -493,6 +514,64 @@ bool shellRevealPath(const std::wstring& path)
     const HRESULT hr = ::SHOpenFolderAndSelectItems(pidl, 0, nullptr, 0);
     ::CoTaskMemFree(pidl);
     return SUCCEEDED(hr);
+}
+
+namespace {
+class RecycleSink : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>,
+                     IFileOperationProgressSink> {
+public:
+    HRESULT result = E_ABORT;
+
+    IFACEMETHODIMP PreDeleteItem(DWORD flags, IShellItem*) override
+    {
+        // Veto any permanent-delete step, including a retry without recycling.
+        return (flags & TSF_DELETE_RECYCLE_IF_POSSIBLE) ? S_OK : E_ABORT;
+    }
+    IFACEMETHODIMP PostDeleteItem(DWORD, IShellItem*, HRESULT hr, IShellItem* recycled) override
+    {
+        result = FAILED(hr) ? hr : recycled ? S_OK : E_ABORT;
+        return S_OK;
+    }
+    IFACEMETHODIMP PostCopyItem(DWORD, IShellItem*, IShellItem*, LPCWSTR, HRESULT, IShellItem*) override { return S_OK; }
+    IFACEMETHODIMP StartOperations() override { return S_OK; }
+    IFACEMETHODIMP FinishOperations(HRESULT) override { return S_OK; }
+    IFACEMETHODIMP PreRenameItem(DWORD, IShellItem*, LPCWSTR) override { return S_OK; }
+    IFACEMETHODIMP PostRenameItem(DWORD, IShellItem*, LPCWSTR, HRESULT, IShellItem*) override { return S_OK; }
+    IFACEMETHODIMP PreMoveItem(DWORD, IShellItem*, IShellItem*, LPCWSTR) override { return S_OK; }
+    IFACEMETHODIMP PostMoveItem(DWORD, IShellItem*, IShellItem*, LPCWSTR, HRESULT, IShellItem*) override { return S_OK; }
+    IFACEMETHODIMP PreCopyItem(DWORD, IShellItem*, IShellItem*, LPCWSTR) override { return S_OK; }
+    IFACEMETHODIMP PreNewItem(DWORD, IShellItem*, LPCWSTR) override { return S_OK; }
+    IFACEMETHODIMP PostNewItem(DWORD, IShellItem*, LPCWSTR, LPCWSTR, DWORD, HRESULT, IShellItem*) override { return S_OK; }
+    IFACEMETHODIMP UpdateProgress(UINT, UINT) override { return S_OK; }
+    IFACEMETHODIMP ResetTimer() override { return S_OK; }
+    IFACEMETHODIMP PauseTimer() override { return S_OK; }
+    IFACEMETHODIMP ResumeTimer() override { return S_OK; }
+};
+} // namespace
+
+HRESULT recycleBackup(const std::filesystem::path& path)
+{
+    const auto root = path.root_path().wstring();
+    if (root.empty() || ::GetDriveTypeW(root.c_str()) != DRIVE_FIXED)
+        return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
+    SHQUERYRBINFO bin {sizeof(bin)};
+    HRESULT hr = ::SHQueryRecycleBinW(root.c_str(), &bin);
+    if (FAILED(hr))
+        return hr;
+    const auto sink = Microsoft::WRL::Make<RecycleSink>();
+    if (!sink)
+        return E_OUTOFMEMORY;
+    ComPtr<IFileOperation> op;
+    ComPtr<IShellItem> item;
+    BOOL aborted = FALSE;
+    if (FAILED(hr = ::CoCreateInstance(CLSID_FileOperation, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&op)))
+        || FAILED(hr = ::SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&item)))
+        || FAILED(hr = op->SetOperationFlags(FOFX_RECYCLEONDELETE | FOF_ALLOWUNDO | FOF_NO_UI | FOFX_EARLYFAILURE))
+        || FAILED(hr = op->DeleteItem(item.Get(), sink.Get()))
+        || FAILED(hr = op->PerformOperations())
+        || FAILED(hr = op->GetAnyOperationsAborted(&aborted)))
+        return hr;
+    return aborted ? E_ABORT : sink->result;
 }
 
 bool shellTrashFiles(const std::vector<std::wstring>& files, HWND owner)

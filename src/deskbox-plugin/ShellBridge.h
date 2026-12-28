@@ -62,12 +62,14 @@ bool clipboardHasFiles();
 // Pastes CF_HDROP files from the Windows clipboard into `targetDir` via IFileOperation (Explorer Ctrl+Z friendly).
 bool pasteFilesFromClipboard(const std::wstring& targetDir, HWND owner = nullptr);
 
+std::wstring openTarget(const std::wstring& path);
 // Opens a file/folder with default Windows handler (unelevated user rights).
 bool shellOpenPath(const std::wstring& path);
 // Opens Explorer and selects `path`.
 bool shellRevealPath(const std::wstring& path);
 // Moves `files` to Recycle Bin via IFileOperation.
 bool shellTrashFiles(const std::vector<std::wstring>& files, HWND owner = nullptr);
+HRESULT recycleBackup(const std::filesystem::path& path);
 // Copies or moves `files` into `targetDir` via IFileOperation (Explorer Ctrl+Z friendly).
 bool shellTransferFiles(const std::vector<std::wstring>& files, const std::wstring& targetDir, bool copy, HWND owner = nullptr);
 // Displays the native Windows Shell right-click context menu for `path` at `screenPt`.
