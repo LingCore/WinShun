@@ -240,6 +240,10 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
             auto box = makeBox(deskbox::kMinBoxWidth, deskbox::kMinBoxHeight, false, false, deskbox::ViewMode::Grid, false, lang != "en");
             if (lang == "zh_TW")
                 box.tabs.front().title = "桌面檔案";
+            box.collapsed = true;
+            ok &= renderCase((L"rolled-" + suffix).c_str(), "fluent", dark, lang, dpi, box, {});
+            box.collapsed = false;
+            ok &= renderCase((L"expanded-" + suffix).c_str(), "fluent", dark, lang, dpi, box, {items.front()});
             ok &= renderCase((L"storage-" + suffix).c_str(), "fluent", dark, lang, dpi, box, {},
                 {}, false, {}, Preview::EmptyStorage);
             ok &= renderCase((L"restore-" + suffix).c_str(), "fluent", dark, lang, dpi, box, items,

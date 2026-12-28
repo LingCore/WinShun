@@ -521,17 +521,18 @@ std::vector<RectI> fitBoxRects(const std::vector<Box>& boxes, const std::vector<
     return fitted;
 }
 
-RectI snapBoxRect(RectI rect, const RectI& workArea, const std::vector<RectI>& siblings, bool snapGrid, int grid, int edgeDist, bool* didSnap)
+RectI snapBoxRect(RectI rect, const RectI& workArea, const std::vector<RectI>& siblings, bool snapGrid, bool collapsed, bool* didSnap)
 {
-    int w = std::max(kMinBoxWidth, rect.width());
-    int h = std::max(kCollapsedHeight, rect.height());
+    const int w = std::max(kMinBoxWidth, rect.width());
+    // Rounded physical edges can differ by one logical pixel after a drag.
+    const int h = collapsed ? kCollapsedHeight : std::max(kMinBoxHeight, rect.height());
     int x = rect.left;
     int y = rect.top;
 
     bool snappedX = false;
     bool snappedY = false;
-    int bestDistX = edgeDist + 1;
-    int bestDistY = edgeDist + 1;
+    int bestDistX = kSnapEdge + 1;
+    int bestDistY = kSnapEdge + 1;
     int bestX = x;
     int bestY = y;
 
@@ -582,14 +583,14 @@ RectI snapBoxRect(RectI rect, const RectI& workArea, const std::vector<RectI>& s
     if (didSnap)
         *didSnap = snappedX || snappedY;
 
-    if (snapGrid && grid > 1) {
+    if (snapGrid) {
         if (!snappedX)
-            x = workArea.left + static_cast<int>(std::lround(static_cast<double>(x - workArea.left) / grid)) * grid;
+            x = workArea.left + static_cast<int>(std::lround(static_cast<double>(x - workArea.left) / kSnapGrid)) * kSnapGrid;
         if (!snappedY)
-            y = workArea.top + static_cast<int>(std::lround(static_cast<double>(y - workArea.top) / grid)) * grid;
+            y = workArea.top + static_cast<int>(std::lround(static_cast<double>(y - workArea.top) / kSnapGrid)) * kSnapGrid;
     }
 
-    return clampBoxRect(RectI {x, y, x + w, y + h}, workArea, h == kCollapsedHeight);
+    return clampBoxRect(RectI {x, y, x + w, y + h}, workArea, collapsed);
 }
 
 RectI snapResizeRect(RectI rect, int resizeMask, const RectI& workArea, const std::vector<RectI>& siblings,

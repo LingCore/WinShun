@@ -443,6 +443,93 @@ private slots:
         QCOMPARE(layout.boxes, boxes);
     }
 
+    void rollUpAtBottom()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto work = primaryWorkAreaLogical();
+        LayoutState layout {.nativeDesktop = true, .onboardingShown = true};
+        auto& box = layout.boxes.emplace_back();
+        box.id = "bottom";
+        box.x = work.left + 32;
+        box.y = work.bottom - kCollapsedHeight;
+        box.collapsed = true;
+        box.tabs.push_back(Tab {.id = "folder", .title = "Test", .folderPath = temp.path().toStdString()});
+        QVERIFY(saveLayoutFile(std::filesystem::path(temp.path().toStdWString()) / L"layout.json", layout));
+
+        QProcess proc;
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.insert(u"WINSHUN_DESKBOX_NO_DESKTOP_TOGGLE"_s, u"1"_s);
+        proc.setProcessEnvironment(env);
+        proc.start(QString::fromUtf8(WINSHUN_DESKBOX_EXE), {});
+        QVERIFY(proc.waitForStarted());
+        const auto stop = qScopeGuard([&] {
+            rpcCall(proc, 2, u"shutdown"_s, {});
+            proc.waitForFinished(5000);
+        });
+        QVERIFY(rpcCall(proc, 1, u"initialize"_s, {
+            {u"dataDir"_s, temp.path()}, {u"pluginDir"_s, temp.path()},
+        }).contains(u"result"_s));
+        const auto findBox = [&]() -> HWND {
+            HWND h = nullptr;
+            while ((h = ::FindWindowExW(nullptr, h, L"WinShunDeskBoxWindow", nullptr))) {
+                DWORD pid = 0;
+                ::GetWindowThreadProcessId(h, &pid);
+                if (pid == static_cast<DWORD>(proc.processId()) && ::IsWindowVisible(h))
+                    return h;
+            }
+            return nullptr;
+        };
+        QTRY_VERIFY(findBox());
+        HWND hwnd = findBox();
+        RECT bar {}, expanded {}, restored {};
+        QVERIFY(::GetWindowRect(hwnd, &bar));
+        const UINT dpi = dpiForWindow(hwnd);
+        const LPARAM arrow = MAKELPARAM(bar.right - bar.left - ::MulDiv(49, dpi, 96), (bar.bottom - bar.top) / 2);
+        ::SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, arrow);
+        QVERIFY(::GetWindowRect(hwnd, &expanded));
+        QCOMPARE(expanded.bottom, bar.bottom);
+        QCOMPARE(expanded.bottom - expanded.top, ::MulDiv(box.height, dpi, 96));
+        ::SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, arrow);
+        QVERIFY(::GetWindowRect(hwnd, &restored));
+        QVERIFY(::EqualRect(&bar, &restored));
+        ::SendMessageW(hwnd, WM_CHAR, 'a', 0);
+        QVERIFY(::GetWindowRect(hwnd, &restored));
+        QVERIFY(::EqualRect(&expanded, &restored));
+        const LPARAM header = MAKELPARAM(20, (bar.bottom - bar.top) / 2);
+        ::SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, header);
+        ::SendMessageW(hwnd, WM_LBUTTONUP, 0, header);
+        ::SendMessageW(hwnd, WM_LBUTTONDBLCLK, MK_LBUTTON, header);
+        QVERIFY(::GetWindowRect(hwnd, &restored));
+        QVERIFY(::EqualRect(&bar, &restored));
+    }
+
+    void dragRolledHeaderAtFractionalDpi()
+    {
+        // At 125%, a 48 px header can span 39 logical pixels after rounding both edges.
+        const RectI work {0, 0, 1536, 824};
+        const RectI dragged {31, ::MulDiv(979, 96, 120), 379, ::MulDiv(1027, 96, 120)};
+        QCOMPARE(dragged.height(), 39);
+        const auto snapped = snapBoxRect(dragged, work, {}, true, true);
+        QCOMPARE(snapped.height(), kCollapsedHeight);
+        QCOMPARE(snapped.bottom, work.bottom);
+    }
+
+    void snappedEdgesStayPutOnRelease()
+    {
+        // Live drag and release must use the same right and bottom edges.
+        const RectI work {0, 0, 1536, 824};
+        const RectI guide {0, 0, 254, 158};
+        const auto aligned = snapBoxRect({34, 18, 255, 159}, work, {guide}, false);
+        QCOMPARE(aligned.right, guide.right);
+        QCOMPARE(aligned.bottom, guide.bottom);
+        for (UINT dpi : {96u, 120u, 144u, 168u}) {
+            const auto px = boxPixelRect(aligned, dpi);
+            QCOMPARE(px.right, ::MulDiv(guide.right, dpi, 96));
+            QCOMPARE(px.bottom, ::MulDiv(guide.bottom, dpi, 96));
+        }
+    }
+
     void geometrySnapAndClamp()
     {
         const RectI work {0, 0, 1920, 1040};
@@ -467,7 +554,7 @@ private slots:
         // Snapping near sibling box docks cleanly with compact kSnapGap (6px) and aligned left edge.
         const RectI sibling {1400, 12, 1744, 320};
         bool didSnap = false;
-        const RectI below = snapBoxRect(RectI {1404, 330, 1748, 630}, work, {sibling}, true, kSnapGrid, kSnapEdge, &didSnap);
+        const RectI below = snapBoxRect(RectI {1404, 330, 1748, 630}, work, {sibling}, true, false, &didSnap);
         QVERIFY(didSnap);
         QCOMPARE(below.left, 1400);
         QCOMPARE(below.top, 320 + kSnapGap);

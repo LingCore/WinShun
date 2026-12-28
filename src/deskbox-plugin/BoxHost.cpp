@@ -46,6 +46,7 @@ constexpr UINT_PTR kTimerHostDeferredLayout = 5;
 
 enum class DragMode {
     None,
+    HeaderPress,
     Move,
     ResizeLeft,
     ResizeRight,
@@ -1042,7 +1043,8 @@ void BoxHost::setEdgeCapsuleState(BoxWindow& bw, bool capsule)
     }
     const RectI expanded = dockedExpandedRect(bw.state.box, work, bw.state.box.dockEdge);
     bw.state.box.x = expanded.left;
-    bw.state.box.y = expanded.top;
+    if (bw.state.box.dockEdge == "top")
+        bw.state.box.y = expanded.top;
 
     if (capsule) {
         ::KillTimer(bw.hwnd, kTimerEdgeTuck);
@@ -1530,17 +1532,13 @@ void BoxHost::rebuildWindows()
     std::vector<UINT> dpis(layout.boxes.size(), 96);
     for (std::size_t i = 0; i < layout.boxes.size(); ++i) {
         const auto& b = layout.boxes[i];
-        workAreas.push_back(workAreaLogicalForBox(monitors, b.x, b.y, b.width, b.height, &dpis[i]));
+        // The saved header can be just above a second, vertically stacked display.
+        workAreas.push_back(workAreaLogicalForBox(monitors, b.x, b.y, b.width, kCollapsedHeight, &dpis[i]));
     }
     const auto bounds = fitBoxRects(layout.boxes, workAreas);
     for (std::size_t i = 0; i < layout.boxes.size(); ++i) {
         const auto& b = layout.boxes[i];
-        const double scale = static_cast<double>(dpis[i]) / 96.0;
-        const auto& clamped = bounds[i];
-        const int pxX = static_cast<int>(std::lround(clamped.left * scale));
-        const int pxY = static_cast<int>(std::lround(clamped.top * scale));
-        const int pxW = static_cast<int>(std::lround(clamped.right * scale)) - pxX;
-        const int pxH = static_cast<int>(std::lround(clamped.bottom * scale)) - pxY;
+        const auto px = boxPixelRect(bounds[i], dpis[i]);
 
         auto it = m_windows.find(b.id);
         const bool isNew = (it == m_windows.end());
@@ -1550,7 +1548,7 @@ void BoxHost::rebuildWindows()
             bw->state.box = b;
 
             bw->hwnd = ::CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW, kBoxClass, L"WinShunDeskBox",
-                WS_POPUP, pxX, pxY, pxW, pxH, nullptr, nullptr, ::GetModuleHandleW(nullptr), this);
+                WS_POPUP, px.left, px.top, px.width(), px.height(), nullptr, nullptr, ::GetModuleHandleW(nullptr), this);
             if (!bw->hwnd)
                 continue;
             ::SetPropW(bw->hwnd, L"DeskBoxPtr", bw.get());
@@ -1671,7 +1669,7 @@ void BoxHost::rebuildWindows()
                 it->second->state.capsuleMode = false;
                 it->second->edgeExpanded = false;
             }
-            ::SetWindowPos(it->second->hwnd, nullptr, pxX, pxY, pxW, pxH, SWP_NOZORDER | SWP_NOACTIVATE);
+            ::SetWindowPos(it->second->hwnd, nullptr, px.left, px.top, px.width(), px.height(), SWP_NOZORDER | SWP_NOACTIVATE);
         }
     }
 
@@ -2325,6 +2323,11 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             ::GetCursorPos(&cur);
             const int dx = cur.x - bw.dragStartScreen.x;
             const int dy = cur.y - bw.dragStartScreen.y;
+            if (bw.dragMode == DragMode::HeaderPress) {
+                if (!dx && !dy)
+                    return 0;
+                bw.dragMode = DragMode::Move;
+            }
             RECT r = bw.dragStartWindowRect;
             UINT dpi = dpiForWindow(bw.hwnd);
             const RectI work = workAreaLogicalForRect(r, &dpi);
@@ -2419,12 +2422,10 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                     }
                 }
                 const RectI snapped = bw.dragMode == DragMode::Move
-                    ? snapBoxRect(logical, curWork, siblings, false, kSnapGrid, kSnapEdge, &didSnap)
+                    ? snapBoxRect(logical, curWork, siblings, false, bw.state.box.collapsed, &didSnap)
                     : snapResizeRect(logical, resizeMask, curWork, siblings, false, kSnapGrid, kSnapEdge, &didSnap);
-                r.left = static_cast<LONG>(std::lround(snapped.left * curScale));
-                r.top = static_cast<LONG>(std::lround(snapped.top * curScale));
-                r.right = static_cast<LONG>(std::lround(snapped.right * curScale));
-                r.bottom = static_cast<LONG>(std::lround(snapped.bottom * curScale));
+                const auto px = boxPixelRect(snapped, curDpi);
+                r = {px.left, px.top, px.right, px.bottom};
             }
             const bool snapChanged = (bw.state.snapActive != didSnap);
             bw.state.snapActive = didSnap;
@@ -2546,12 +2547,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             }
             return 0;
         case HitKind::CollapseButton: {
-            bw.state.box.collapsed = !bw.state.box.collapsed;
-            if (bw.state.box.collapsed)
-                closeBoxSearch(bw, true);
-            resizeRolledBox(bw);
-            paintBox(bw);
-            saveAndNotifyLayout();
+            toggleRollUp(bw);
             return 0;
         }
         case HitKind::MenuButton: {
@@ -2622,7 +2618,8 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         case HitKind::HeaderDrag:
             if (!bw.state.box.locked) {
-                bw.dragMode = DragMode::Move;
+                // The first click of a double-click must not snap or save a temporary position.
+                bw.dragMode = DragMode::HeaderPress;
                 ::GetCursorPos(&bw.dragStartScreen);
                 ::GetWindowRect(bw.hwnd, &bw.dragStartWindowRect);
                 ::SetCapture(bw.hwnd);
@@ -2735,7 +2732,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                 paintBox(bw);
                 return 0;
             }
-            if (finished != DragMode::ItemPress && finished != DragMode::TabPress) {
+            if (finished != DragMode::ItemPress && finished != DragMode::TabPress && finished != DragMode::HeaderPress) {
                 if (finished == DragMode::Move && !bw.state.desktopIcon) {
                     POINT cur {};
                     ::GetCursorPos(&cur);
@@ -2790,7 +2787,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                 }
                 const bool altHeld = (::GetKeyState(VK_MENU) & 0x8000) != 0;
                 RectI snapped = (finished == DragMode::Move && snap && !altHeld)
-                    ? snapBoxRect(logical, work, siblings, true, kSnapGrid, kSnapEdge)
+                    ? snapBoxRect(logical, work, siblings, true, bw.state.box.collapsed)
                     : clampBoxRect(logical, work, bw.state.box.collapsed);
 
                 bw.state.box.x = snapped.left;
@@ -2825,10 +2822,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             return handleBoxMessage(bw, WM_LBUTTONDOWN, wp, lp);
         if (z.kind == HitKind::HeaderDrag && bw.lastDownHitKind == HitKind::HeaderDrag) {
             // Double-click title bar toggles roll-up collapse (only when both clicks hit HeaderDrag).
-            bw.state.box.collapsed = !bw.state.box.collapsed;
-            resizeRolledBox(bw);
-            paintBox(bw);
-            saveAndNotifyLayout();
+            toggleRollUp(bw);
             return 0;
         }
         if (z.kind == HitKind::NoteBody) {
@@ -2985,10 +2979,12 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_CHAR: {
         const wchar_t ch = static_cast<wchar_t>(wp);
-        if (ch >= 0x20 && ch != 0x7F) {
+        if (ch >= 0x20 && ch != 0x7F && !bw.state.globalPrivacy && !bw.state.box.privacy) {
             const Tab* t = bw.state.box.currentTab();
             if (t && t->kind != BoxKind::Note) {
                 if (bw.state.filterQuery.size() < 80) {
+                    if (bw.state.box.collapsed)
+                        openBoxSearch(bw);
                     if (!bw.state.searchActive) {
                         bw.state.searchActive = true;
                         bw.state.searchCaretVisible = true;
@@ -3230,14 +3226,24 @@ void BoxHost::beginRename(BoxWindow& bw, const FileEntry& entry)
         m_cb.onRequestRenameFile(winshun::utf8(entry.fullPath), winshun::utf8(entry.name));
 }
 
-void BoxHost::resizeRolledBox(BoxWindow& bw)
+void BoxHost::toggleRollUp(BoxWindow& bw)
 {
-    const UINT dpi = dpiForWindow(bw.hwnd);
-    const double scale = static_cast<double>(dpi) / 96.0;
-    const int h = static_cast<int>(std::lround((bw.state.box.collapsed ? kCollapsedHeight : bw.state.box.height) * scale));
     RECT rc {};
-    ::GetWindowRect(bw.hwnd, &rc);
-    ::SetWindowPos(bw.hwnd, nullptr, rc.left, rc.top, rc.right - rc.left, h, SWP_NOZORDER | SWP_NOACTIVATE);
+    if (!::GetWindowRect(bw.hwnd, &rc))
+        return;
+    UINT dpi = 96;
+    const auto work = workAreaLogicalForRect(rc, &dpi);
+    auto& box = bw.state.box;
+    box.collapsed = !box.collapsed;
+    if (box.collapsed)
+        closeBoxSearch(bw, true);
+    // Keep the saved anchor for the next roll-up, including after a restart.
+    const int top = box.collapsed ? box.y : ::MulDiv(rc.top, 96, dpi);
+    const auto bounds = clampBoxRect({box.x, top, box.x + box.width, top + box.height}, work, box.collapsed);
+    const auto px = boxPixelRect(bounds, dpi);
+    ::SetWindowPos(bw.hwnd, nullptr, rc.left, px.top, rc.right - rc.left, px.height(), SWP_NOZORDER | SWP_NOACTIVATE);
+    paintBox(bw);
+    saveAndNotifyLayout();
 }
 
 void BoxHost::openBoxSearch(BoxWindow& bw)
@@ -3245,11 +3251,8 @@ void BoxHost::openBoxSearch(BoxWindow& bw)
     const Tab* t = bw.state.box.currentTab();
     if (!t || t->kind == BoxKind::Note)
         return;
-    if (bw.state.box.collapsed) {
-        bw.state.box.collapsed = false;
-        resizeRolledBox(bw);
-        saveAndNotifyLayout();
-    }
+    if (bw.state.box.collapsed)
+        toggleRollUp(bw);
     if (bw.state.box.edgeDock && bw.state.capsuleMode)
         setEdgeCapsuleState(bw, false);
     bw.state.searchActive = true;
@@ -3670,10 +3673,7 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* ancho
         }
         break;
     case kToggleCollapse: {
-        bw.state.box.collapsed = !bw.state.box.collapsed;
-        resizeRolledBox(bw);
-        paintBox(bw);
-        saveAndNotifyLayout();
+        toggleRollUp(bw);
         break;
     }
     case kToggleEdgeDock: {
@@ -3691,15 +3691,13 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* ancho
             bw.state.capsuleMode = false;
             bw.edgeExpanded = false;
             ::KillTimer(bw.hwnd, kTimerEdgeTuck);
-            const UINT dpi = dpiForWindow(bw.hwnd);
-            const double scale = static_cast<double>(dpi) / 96.0;
-            const int h = bw.state.box.collapsed ? kCollapsedHeight : bw.state.box.height;
-            ::SetWindowPos(bw.hwnd, nullptr,
-                static_cast<int>(std::lround(bw.state.box.x * scale)),
-                static_cast<int>(std::lround(bw.state.box.y * scale)),
-                static_cast<int>(std::lround(bw.state.box.width * scale)),
-                static_cast<int>(std::lround(h * scale)),
-                SWP_NOZORDER | SWP_NOACTIVATE);
+            RECT rc {};
+            ::GetWindowRect(bw.hwnd, &rc);
+            UINT dpi = 96;
+            const auto work = workAreaLogicalForRect(rc, &dpi);
+            const auto& box = bw.state.box;
+            const auto px = boxPixelRect(clampBoxRect({box.x, box.y, box.x + box.width, box.y + box.height}, work, box.collapsed), dpi);
+            ::SetWindowPos(bw.hwnd, nullptr, px.left, px.top, px.width(), px.height(), SWP_NOZORDER | SWP_NOACTIVATE);
             paintBox(bw);
         }
         saveAndNotifyLayout();

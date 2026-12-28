@@ -197,9 +197,9 @@ RectI primaryWorkAreaLogical()
 RectI boxPixelRect(const RectI& logical, UINT dpi)
 {
     const auto px = [scale = dpi / 96.0](int value) { return static_cast<int>(std::lround(value * scale)); };
-    const int x = px(logical.left);
-    const int y = px(logical.top);
-    return {x, y, x + px(logical.width()), y + px(logical.height())};
+    // Round shared edges once. Rounding position and size separately can
+    // shift the far edge by a pixel between dragging, release and reload.
+    return {px(logical.left), px(logical.top), px(logical.right), px(logical.bottom)};
 }
 
 RectI workAreaLogicalForRect(const RECT& physicalRect, UINT* dpiOut)

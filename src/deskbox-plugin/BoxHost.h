@@ -146,7 +146,7 @@ private:
     void checkDesktopMenu(BoxWindow& bw);
     void showItemContextMenu(BoxWindow& bw, const FileEntry& entry, POINT screenPt);
     void beginRename(BoxWindow& bw, const FileEntry& entry);
-    void resizeRolledBox(BoxWindow& bw);
+    void toggleRollUp(BoxWindow& bw);
     void openBoxSearch(BoxWindow& bw);
     void closeBoxSearch(BoxWindow& bw, bool clearQuery);
     void updateOtherTabSearchHint(BoxWindow& bw);

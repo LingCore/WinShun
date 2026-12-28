@@ -52,7 +52,7 @@ struct Tab {
 struct Box {
     std::string id;
     int x = 0; // logical pixels relative to virtual desktop origin (or monitor work area)
-    int y = 0;
+    int y = 0; // Saved header position. Expanding may temporarily shift the window up.
     int width = 340;
     int height = 280;
     bool collapsed = false; // rolled up to header bar
@@ -169,7 +169,7 @@ bool matchesCategoryFilter(const std::string& filterMode, bool isFolder, const s
 std::vector<RectI> fitBoxRects(const std::vector<Box>& boxes, const std::vector<RectI>& workAreas);
 RectI clampBoxRect(RectI rect, const RectI& workArea, bool collapsed);
 RectI snapBoxRect(RectI rect, const RectI& workArea, const std::vector<RectI>& siblings, bool snapGrid,
-    int grid = kSnapGrid, int edgeDist = kSnapEdge, bool* didSnap = nullptr);
+    bool collapsed = false, bool* didSnap = nullptr);
 RectI snapResizeRect(RectI rect, int resizeMask, const RectI& workArea, const std::vector<RectI>& siblings,
     bool snapGrid, int grid = kSnapGrid, int edgeDist = kSnapEdge, bool* didSnap = nullptr);
 
