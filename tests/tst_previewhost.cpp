@@ -699,6 +699,9 @@ private slots:
         ws::PreviewHost::Failure notReg;
         notReg.step = ws::PreviewHost::Failure::Starting;
         notReg.error = REGDB_E_CLASSNOTREG;
+        QVERIFY(ws::PreviewHost::missingRegistration(notReg));
+        QVERIFY(!ws::PreviewHost::missingRegistration({ws::PreviewHost::Failure::Drawing, REGDB_E_CLASSNOTREG}));
+        QVERIFY(!ws::PreviewHost::missingRegistration({ws::PreviewHost::Failure::Starting, E_ACCESSDENIED}));
 
         const auto checkWps = [&](const QString& extension, const QString& progId) {
             ws::PreviewHost::HandlerInfo info;
@@ -723,7 +726,9 @@ private slots:
 
         ws::PreviewHost::HandlerInfo msOfficeByClsid;
         msOfficeByClsid.extension = u".xlsx"_s;
+        msOfficeByClsid.progId = u"ET.Xlsx.6"_s; // The default app need not own the chosen preview handler.
         msOfficeByClsid.clsid = QUuid(u"{00020827-0000-0000-C000-000000000046}"_s);
+        QVERIFY(!msOfficeByClsid.isWps());
         QVERIFY(ws::PreviewHost::failureMessage(notReg, msOfficeByClsid).contains(u"Microsoft Office"_s));
 
         ws::PreviewHost::HandlerInfo genericOfficeInfo;

@@ -94,6 +94,7 @@ std::map<std::pair<QString, QUuid>, QUuid> g_fallback;
 constexpr wchar_t kPreviewHandlerIid[] = L"{8895b1c6-b41f-4c1c-a562-0d564250836f}";
 const QUuid kWordPreviewer(u"{84F66100-FF7C-4fb4-B0C0-02CD7FB668FE}"_s);
 const QUuid kExcelPreviewer(u"{00020827-0000-0000-C000-000000000046}"_s);
+const QUuid kWpsSpreadsheetPreviewer(u"{e260f96c-8ef4-4c24-a2b9-455f1d116531}"_s);
 const QUuid kPowerPointPreviewer(u"{65235197-874B-4A07-BDC5-E65EA825B718}"_s);
 
 std::optional<QUuid> parseUuid(const QString& text)
@@ -127,10 +128,8 @@ std::optional<QUuid> officePreviewerFor(const QString& ext)
     return std::nullopt;
 }
 
-bool isMissingRegistration(PreviewHost::Failure::Step step, HRESULT hr)
+bool registrationError(HRESULT hr)
 {
-    if (step != PreviewHost::Failure::Starting && step != PreviewHost::Failure::Making)
-        return false;
     return hr == REGDB_E_CLASSNOTREG || hr == CO_E_CLASSSTRING || hr == CO_E_DLLNOTFOUND
         || hr == HRESULT_FROM_WIN32(ERROR_MOD_NOT_FOUND) || hr == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)
         || hr == HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND);
@@ -643,7 +642,7 @@ struct PreviewHost::Worker {
         if (SUCCEEDED(hr))
             return std::nullopt;
         Failure primaryFailure {step, hr, detail, false};
-        if (isMissingRegistration(step, hr)) {
+        if (missingRegistration(primaryFailure)) {
             const QList<QUuid> alts = PreviewHost::alternateHandlers(r.path, r.handler, true);
             for (const QUuid& alt : alts) {
                 primaryFailure.detail |= Failure::TriedAlternate;
@@ -1305,6 +1304,26 @@ QStringList PreviewHost::initAttempts(unsigned detail)
     return list;
 }
 
+bool PreviewHost::missingRegistration(const Failure& failure)
+{
+    return (failure.step == Failure::Starting || failure.step == Failure::Making) && registrationError(failure.error);
+}
+
+bool PreviewHost::HandlerInfo::isWps() const
+{
+    // The preview class and the default application can belong to different suites.
+    if (clsid == kWpsSpreadsheetPreviewer)
+        return true;
+    if (isOfficeBuiltinClsid(clsid))
+        return false;
+    const QString prog = progId.toLower();
+    const QString bin = (localServer + u' ' + inproc).toLower();
+    return prog.startsWith(u"kwps."_s) || prog.startsWith(u"ket."_s) || prog.startsWith(u"kwpp."_s)
+        || prog.startsWith(u"wps."_s) || prog.startsWith(u"et."_s) || prog.startsWith(u"wpp."_s)
+        || name.contains(u"wps"_s, Qt::CaseInsensitive) || name.contains(u"kingsoft"_s, Qt::CaseInsensitive)
+        || bin.contains(u"wps"_s) || bin.contains(u"kso"_s);
+}
+
 QString PreviewHost::failureMessage(const Failure& failure, const HandlerInfo& info, bool skippedEarlier)
 {
     static const QStringList kOffice {u".doc"_s, u".docx"_s, u".docm"_s, u".dotx"_s, u".xls"_s, u".xlsx"_s, u".xlsm"_s,
@@ -1334,26 +1353,18 @@ QString PreviewHost::failureMessage(const Failure& failure, const HandlerInfo& i
         return QCoreApplication::translate("ws::FilePreview", "预览区域还没准备好，请点“重试”；若仍无法显示，请导出诊断包发给开发者");
 
     const HRESULT hr = static_cast<HRESULT>(failure.error);
-    const bool missingRegistration = hr == REGDB_E_CLASSNOTREG || hr == CO_E_CLASSSTRING || hr == CO_E_DLLNOTFOUND
-        || hr == HRESULT_FROM_WIN32(ERROR_MOD_NOT_FOUND) || hr == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)
-        || hr == HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND)
-        || (failure.step == Failure::Starting && (info.scope == u"missing"_s || info.serverFileExists == false));
-    if (missingRegistration) {
+    if (registrationError(hr)
+        || (failure.step == Failure::Starting && (info.scope == u"missing"_s || info.serverFileExists == false))) {
         const QString detail = code.isEmpty() ? QString() : QCoreApplication::translate("ws::FilePreview", "（%1）").arg(code);
         const QString lowerProg = info.progId.toLower();
         const QString lowerName = info.name.toLower();
         const QString lowerBin = (info.localServer + u' ' + info.inproc).toLower();
-        const bool isWps = lowerProg.startsWith(u"kwps."_s) || lowerProg.startsWith(u"ket."_s)
-            || lowerProg.startsWith(u"kwpp."_s) || lowerProg.startsWith(u"wps."_s)
-            || lowerProg.startsWith(u"et."_s) || lowerProg.startsWith(u"wpp."_s)
-            || lowerName.contains(u"wps"_s) || lowerName.contains(u"kingsoft"_s)
-            || lowerBin.contains(u"wps"_s) || lowerBin.contains(u"kso"_s);
         const bool isMsOffice = lowerProg.startsWith(u"word."_s) || lowerProg.startsWith(u"excel."_s)
             || lowerProg.startsWith(u"powerpoint."_s) || lowerName.contains(u"microsoft word"_s)
             || lowerName.contains(u"microsoft excel"_s) || lowerName.contains(u"microsoft powerpoint"_s)
             || lowerBin.contains(u"winword"_s) || lowerBin.contains(u"excel"_s) || lowerBin.contains(u"powerpnt"_s)
             || isOfficeBuiltinClsid(info.clsid);
-        if (isWps)
+        if (info.isWps())
             return QCoreApplication::translate("ws::FilePreview",
                 "WPS 预览不可用%1。请在 WPS 首页「设置 › 系统预览窗格设置」开启该格式的预览。若已开启，请在「配置和修复工具 › 高级 › 重置修复」点“重新注册组件”。仍有问题请导出诊断发给开发者")
                 .arg(detail);

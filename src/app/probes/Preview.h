@@ -86,6 +86,7 @@
 //     fixtures, selection races, filtering, report scopes and native preview.
 //     --spreadsheet-preview switches a workbook from its normal preview to
 //     copyable cells, changes sheets and returns to the original view.
+//     It also checks automatic cell display after a missing WPS handler.
 //     --foreground-memory measures private bytes, working sets, object counts,
 //     search and panel-opening times using Main.qml and 2,000 fixture names.
 //     --require-lazy-panel also checks deferred creation and reuse;

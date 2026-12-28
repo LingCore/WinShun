@@ -45,6 +45,9 @@ namespace ws {
 
 class ComWorker;
 class PreviewHost;
+namespace preview {
+struct SpreadsheetProbe;
+}
 namespace extpreview {
 enum class Engine;
 }
@@ -68,6 +71,7 @@ enum class Engine;
 class FilePreview : public QObject {
     Q_OBJECT
     QML_ELEMENT
+    friend struct preview::SpreadsheetProbe;
     QML_UNCREATABLE("Provided by the application")
     Q_PROPERTY(Kind kind READ kind NOTIFY contentChanged FINAL)
     Q_PROPERTY(QString name READ name NOTIFY contentChanged FINAL)
@@ -439,7 +443,7 @@ private:
     class Images;
 
     QString textRange(int firstRow, int firstPos, int lastRow, int lastPos) const;
-    enum class LoadMode { Default, Follow, Table }; // Follow: a handler waits until the row stayed
+    enum class LoadMode { Default, Follow, Table, LeaveTable }; // Follow: a handler waits until the row stayed
     void load(const Item& item, LoadMode mode = LoadMode::Default);
     void clearTable();
     void showReading(); // nothing of the file yet: its name, and that it is being read

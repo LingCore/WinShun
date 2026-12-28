@@ -18747,6 +18747,10 @@ Run it with normal rights to preview this file</translation>
         <source>仅显示部分单元格</source>
         <translation>Only some cells are shown</translation>
     </message>
+    <message>
+        <source>内置表格</source>
+        <translation>Built-in table</translation>
+    </message>
 </context>
 <context>
     <name>ws::FolderMenu</name>

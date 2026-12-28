@@ -18841,6 +18841,10 @@
         <source>仅显示部分单元格</source>
         <translation>Показана только часть ячеек</translation>
     </message>
+    <message>
+        <source>内置表格</source>
+        <translation>Таблица</translation>
+    </message>
 </context>
 <context>
     <name>ws::FolderMenu</name>

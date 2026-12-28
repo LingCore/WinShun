@@ -100,6 +100,7 @@ public:
         QString hkcuShellex; // CLSID directly under HKCU\Software\Classes\<ext>\shellex
         QString hklmShellex; // CLSID directly under HKLM\Software\Classes\<ext>\shellex
         std::optional<bool> serverFileExists; // local drive target exists; nullopt when bare/remote/absent
+        bool isWps() const;
     };
     static HandlerInfo inspect(const QString& pathOrExtension, const QUuid& knownClsid = {}, bool checkFile = true);
     // Healthy registered alternate preview handlers for `pathOrExtension` besides `primary`
@@ -107,6 +108,7 @@ public:
     static QList<QUuid> alternateHandlers(const QString& pathOrExtension, const QUuid& primary, bool checkFile = true);
     static QString stepName(Failure::Step step);
     static QStringList initAttempts(unsigned detail);
+    static bool missingRegistration(const Failure& failure);
     static QString failureMessage(const Failure& failure, const HandlerInfo& info, bool skippedEarlier = false);
     static QJsonObject handlerJson(const HandlerInfo& info);
     static QJsonObject failureJson(const Failure& failure, const HandlerInfo& info, bool elevated);

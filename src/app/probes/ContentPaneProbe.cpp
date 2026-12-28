@@ -136,6 +136,17 @@ QByteArray richSpreadsheet()
 }
 }
 
+// Reproduce the failed COM activation without modifying the user's Office associations.
+struct SpreadsheetProbe {
+    static void failed(FilePreview& look, const QString& path, long error)
+    {
+        look.m_noHandlerFor = path;
+        look.m_failedHandler = FilePreview::PendingFailure {PreviewHost::Failure::Starting, error, 0, false,
+            QUuid(u"{e260f96c-8ef4-4c24-a2b9-455f1d116531}"_s)};
+        look.load({.path = path, .name = QFileInfo(path).fileName()});
+    }
+};
+
 bool checkSpreadsheetPreview(QQmlEngine* engine, const QDir& output, int width)
 {
     keepWindowsUnseen();
@@ -230,9 +241,61 @@ bool checkSpreadsheetPreview(QQmlEngine* engine, const QDir& output, int width)
     click(button, button->boundingRect().center());
     const bool restored = until([&] { return !look.reading() && !grid(); }) && !look.hasSelection()
         && !look.tableModel() && look.kind() == FilePreview::Text && zone.exists();
-    look.close();
     qInfo() << "Cell, menu, sheet change, column scope, original preview:" << picked << actions << switched << scoped << restored;
-    return picked && headerFits && saved && actions && switched && scoped && restored;
+    if (!picked || !headerFits || !saved || !actions || !switched || !scoped || !restored) return false;
+
+    if (width == window->minimumWidth())
+        look.setUserSize(window->minimumSize());
+    for (const auto& suffix : {u".xlsm"_s, u".et"_s}) {
+        const QString path = QDir::toNativeSeparators(temp.filePath(u"月度订单明细"_s + suffix));
+        QFile book(path);
+        if (!book.open(QIODevice::WriteOnly) || book.write(bytes) != bytes.size()) return false;
+        book.close();
+        SpreadsheetProbe::failed(look, path, E_ACCESSDENIED);
+        if (!until([&] { return !look.reading(); }) || grid() || look.kind() != FilePreview::Text) return false;
+        const auto initial = privateKiB();
+        timer.restart();
+        SpreadsheetProbe::failed(look, path, REGDB_E_CLASSNOTREG);
+        if (!until([&] { return !look.reading(); }) || !grid() || !look.tableModel()
+            || look.sheetNames().size() != 2 || look.tableModel()->cellTextAt(2, 0) != u"SO-260301"
+            || look.plain() != FilePreview::Formatted) {
+            qWarning() << "Missing WPS preview must show the workbook automatically" << suffix << look.kind();
+            return false;
+        }
+        window->grabWindow();
+        qInfo() << "WPS fallback" << suffix << "ms" << timer.elapsed() << "private KiB" << initial << privateKiB();
+        if (!window->grabWindow().save(output.filePath(u"fallback"_s + suffix + u".png"_s))) return false;
+        click(button, button->boundingRect().center());
+        if (!until([&] { return !look.reading(); }) || grid() || look.tableModel() || look.kind() != FilePreview::Text
+            || look.plain() != FilePreview::HandlerFailed || !look.plainNote().contains(u"0x80040154"_s)) return false;
+        auto* retry = named(window->contentItem(), u"previewShowFormatted"_s);
+        if (!retry || !retry->isVisible()) return false;
+        // Mark just this test file before retry so no real Office server starts.
+        QFile mark(path + u":Zone.Identifier"_s);
+        if (!mark.open(QIODevice::WriteOnly) || mark.write("[ZoneTransfer]\r\nZoneId=3\r\n") <= 0) return false;
+        mark.close();
+        click(retry, retry->boundingRect().center());
+        if (!until([&] { return !look.reading(); }) || grid() || look.plain() == FilePreview::HandlerFailed || !mark.exists())
+            return false;
+    }
+    // An HTML table exported as .xls must not turn into the raw markup.
+    QFile report(temp.filePath(u"订单清单.xls"_s));
+    if (!report.open(QIODevice::WriteOnly) || report.write("<table><tr><td>Order</td><td>SO-260301</td></tr></table>") <= 0)
+        return false;
+    report.close();
+    SpreadsheetProbe::failed(look, QDir::toNativeSeparators(report.fileName()), REGDB_E_CLASSNOTREG);
+    if (!until([&] { return !look.reading(); }) || !look.tableModel() || look.tableModel()->cellTextAt(0, 1) != u"SO-260301") {
+        qWarning() << "Expected cells for an HTML export" << look.kind();
+        return false;
+    }
+    // A plain text export with the same suffix has no grid.
+    if (!report.open(QIODevice::WriteOnly) || report.write("Order SO-260301") <= 0) return false;
+    report.close();
+    SpreadsheetProbe::failed(look, QDir::toNativeSeparators(report.fileName()), REGDB_E_CLASSNOTREG);
+    const bool keptText = until([&] { return !look.reading(); }) && !grid() && !look.tableMode()
+        && look.allText().contains(u"SO-260301"_s);
+    look.close();
+    return keptText;
 }
 
 bool checkContentPane(QQmlEngine* qml, const QDir& output)

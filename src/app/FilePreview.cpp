@@ -99,9 +99,12 @@ qint64 g_failureCount = 0;
 std::deque<QJsonObject> g_recentFallbacks;
 qint64 g_fallbackCount = 0;
 
-void recordPreviewFailure(const PreviewHost::Failure& failure, const PreviewHost::HandlerInfo& info, bool elevated)
+void recordPreviewFailure(const PreviewHost::Failure& failure, const PreviewHost::HandlerInfo& info, bool elevated,
+    std::optional<bool> tableFallback)
 {
     QJsonObject event = PreviewHost::failureJson(failure, info, elevated);
+    if (tableFallback)
+        event[u"table_fallback"_s] = *tableFallback;
     diagnostics::record(u"preview-handler-failed"_s, event);
     event[u"at"_s] = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
     std::lock_guard lock(g_failuresMutex);
@@ -1445,7 +1448,7 @@ void FilePreview::toggleTable()
 {
     if (!m_open || m_external || m_reading || !m_spreadsheet)
         return;
-    load(m_item, m_tableMode ? LoadMode::Default : LoadMode::Table);
+    load(m_item, m_tableMode ? LoadMode::LeaveTable : LoadMode::Table);
     m_keepPlace = true;
 }
 
@@ -1676,7 +1679,7 @@ void FilePreview::load(const Item& item, LoadMode mode)
         return count;
     };
     Lane* const lane = laneForNext();
-    lane->worker.post([self, lane, item, textTypes, noHandler, failed, generation, stale, split, language, pdf, asTable, drives = m_drives] {
+    lane->worker.post([self, lane, item, textTypes, noHandler, failed, generation, stale, split, language, pdf, mode, drives = m_drives] {
         if (stale())
             return;
         // What the thread is at, until this file is done with (however it ends).
@@ -1762,20 +1765,29 @@ void FilePreview::load(const Item& item, LoadMode mode)
             QString archiveWhy; // an archive that could not be listed: why, among its facts
             const bool isPdf = suffix == u"pdf";
             QString pdfWhy; // a PDF whose pages could not be shown: why, among its facts
-            if (asTable && loaded->spreadsheet) {
+            const auto readTable = [&] {
                 step("reading spreadsheet cells (the document reader)");
                 auto result = previewReader().extractTableFile(native, kDocumentBytes, stale);
                 if (stale())
-                    return;
-                loaded->tableMode = true;
-                if (result.status == extractproto::Status::Ok && !result.workbook.sheets.empty()) {
-                    loaded->kind = Table;
-                    if (result.workbook.truncated)
-                        summary.prepend(FilePreview::tr("仅显示部分单元格"));
-                    loaded->workbook = std::make_shared<const tableproto::Workbook>(std::move(result.workbook));
-                } else {
-                    loaded->message = tableReadError(result);
+                    return false;
+                if (result.status != extractproto::Status::Ok || result.workbook.sheets.empty()) {
+                    if (mode == LoadMode::Table) {
+                        loaded->tableMode = true; // the user can switch back from the error
+                        loaded->message = tableReadError(result);
+                    }
+                    return false;
                 }
+                loaded->tableMode = true;
+                loaded->kind = Table;
+                if (result.workbook.truncated)
+                    summary.prepend(FilePreview::tr("仅显示部分单元格"));
+                loaded->workbook = std::make_shared<const tableproto::Workbook>(std::move(result.workbook));
+                return true;
+            };
+            if (mode == LoadMode::Table && loaded->spreadsheet) {
+                readTable();
+                if (stale())
+                    return;
                 done = true;
             } else if (isDir) {
                 step("counting what the folder holds");
@@ -1994,6 +2006,9 @@ void FilePreview::load(const Item& item, LoadMode mode)
                     break;
                 }
             } else if (!cloudOnly && !isPdf
+                // A spreadsheet export can be HTML. Let the document reader try
+                // its cells and then its text, before treating markup as plain text.
+                && !(noHandler && loaded->spreadsheet && bytes <= kDocumentBytes)
                 && (isText(suffix, textTypes) || suffix.isEmpty() || noHandler || !PreviewHost::handlerFor(path))) {
                 // A text kind; or no extension, or nothing else would show
                 // it: text if it reads as text.
@@ -2066,7 +2081,6 @@ void FilePreview::load(const Item& item, LoadMode mode)
             // should: why, said under it.
             if (!done && !isDir && !cloudOnly && !isPdf) {
                 if (noHandler || PreviewHost::gaveUpOn(path)) {
-                    loaded->plain = HandlerFailed;
                     const bool skippedEarlier = !noHandler;
                     PreviewHost::Failure why;
                     QUuid clsid;
@@ -2080,9 +2094,27 @@ void FilePreview::load(const Item& item, LoadMode mode)
                         why.step = PreviewHost::Failure::NoAnswer;
                     }
                     const PreviewHost::HandlerInfo info = PreviewHost::inspect(path, clsid, true);
-                    loaded->plainNote = PreviewHost::failureMessage(why, info, skippedEarlier);
+                    // The host has already tried registered alternatives. Leaving the grid
+                    // explicitly must reveal the repair instructions and Retry, not reopen it.
+                    std::optional<bool> tableFallback;
+                    if (loaded->spreadsheet && mode != LoadMode::LeaveTable && !fromInternet && bytes <= kDocumentBytes
+                        && PreviewHost::missingRegistration(why) && info.isWps() && !stale()) {
+                        done = readTable();
+                        if (stale())
+                            return;
+                        tableFallback = done;
+                        if (done) {
+                            if (!loaded->workbook->truncated)
+                                summary.prepend(FilePreview::tr("内置表格"));
+                            loaded->textSummary = summary.first();
+                        }
+                    }
+                    if (!done) {
+                        loaded->plain = HandlerFailed;
+                        loaded->plainNote = PreviewHost::failureMessage(why, info, skippedEarlier);
+                    }
                     if (failed && !failed->recorded)
-                        recordPreviewFailure(why, info, integrity::processElevated());
+                        recordPreviewFailure(why, info, integrity::processElevated(), tableFallback);
                 } else if (const bool has = PreviewHost::handlerFor(path).has_value(); has && fromInternet) {
                     loaded->plain = FromInternet;
                 } else if (!has && isDocumentPath(native) && !path.endsWith(u".epub", Qt::CaseInsensitive)
