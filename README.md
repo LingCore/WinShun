@@ -215,6 +215,13 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.99.32**
+
+- **二进制文件只读十六进制预览**（#895）：按空格或 `Alt+P` 预览 `.bin`、`.rom`、`.fw` 等文件时默认直接显示前 256 KB 十六进制与 ASCII 布局，读完即释句柄不锁编译与烧录，支持窄窗 8 字节自适应与复制；其他本地二进制文件也可在标题栏一键切换。
+- **汇编/文本预览主题统一与滚轮顺滑**（#896）：跳过白底系统文本预览组件，使 `.asm` 等纯文本统一跟随 Win顺 深浅色主题；为文本、目录树与表格预览统一接入平滑滚轮消除过大惯性；修复运行状况页内存分布条与任务进度条溢出边界。
+
+详见 [0.99.32 发布说明](docs/release-notes/v0.99.32.md)。
+
 **0.99.31**
 
 - **一言插件 1.1.0、插件存储位置迁移与文件夹图片预览**：新上架官方插件「一言」，可在空搜索框显示日期、时间、星期或短句，支持导入 TXT 句库与定时轮换；设置 › 常规支持将插件与下载的模型整体移到其他磁盘；预览本地文件夹时在目录树上方显示最多六张图片缩略图，快捷键支持直接录制 `Copilot` 键。
@@ -234,14 +241,7 @@ winget install LingCore.WinShun
 - **搜索框闲置自动清空与面板名称词筛选**（#874）：可在设置里按关闭后经过的分钟数自动清空上次输入；搜索面板侧栏与顶部统一支持按名称包含的词筛选，正文关键词保持不变。
 - **桌面盒子 1.12.0 多标签合并与多项修复**（#875、#877、#878、#879）：支持拖动任意盒子到标题栏合并为多标签页并收紧吸附间距，收纳保留回收站和此电脑；修复空格预览偶发失效、贴图右键菜单被识字打断、鼠标手势启动程序不置顶及按意思找本机嵌入超时，全面优化界面、索引与插件流畅度。
 
-详见 [0.99.29 发布说明](docs/release-notes/v0.99.29.md)。
-
-**0.99.28**
-
-- **桌面盒子**上架插件库。把常用文件夹放在桌面，按 `Win+Alt+Space` 在其他窗口上方速览。拖入分类盒会移动文件，按住 `Ctrl` 可复制。
-- **剪贴板**支持拖到标签分组、给常用内容绑定面板内字母键，以及用“特殊粘贴”把 Excel 一列转成一行。截图识字可自动复制，鼠标手势可搭配键盘按键。
-
-详见 [0.99.28 发布说明](docs/release-notes/v0.99.28.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.99.29 发布说明](docs/release-notes/v0.99.29.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -510,6 +510,13 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.99.32**
+
+- **Read-only hexadecimal preview for binary files** (#895): `.bin`, `.rom`, `.fw` and other binary files open directly in a read-only hex and ASCII view of the first 256 KB without locking file handles, with 16/8-byte adaptive width and copy support; other local binaries offer a one-click Hex toggle in the header.
+- **Themed `.asm`/text preview, smooth wheel scroll & Health bar fix** (#896): skips Windows' white-background TXT previewer so `.asm` and plain-text files follow WinShun's light and dark themes; adds smooth wheel scrolling to text, tree and table previews; fixes memory bar and progress bar overflow on the Health page.
+
+See the [0.99.32 release notes](docs/release-notes/v0.99.32.md).
+
 **0.99.31**
 
 - **One line 1.1.0, plugin storage migration and folder image thumbnails.** New official plugin One line puts dates, clocks or quotes in the empty search box with TXT import and timed rotation; Settings › General can move plugins and downloaded models to another drive; local folder previews show up to six image thumbnails above the tree, and the `Copilot` key can be recorded directly.
@@ -529,14 +536,7 @@ See the [0.99.30 release notes](docs/release-notes/v0.99.30.md).
 - **Idle auto-clear & panel name-contains filter** (#874): optionally clear the previous search after the launcher stays closed for a chosen number of minutes; the search panel sidebar and top filter bar share name inputs and add a Contains filter that leaves content queries intact.
 - **Desktop Boxes 1.12.0 tab merging & key fixes** (#875, #877, #878, #879): drag any box onto another title bar to merge into tabs with tighter snapping and preserved Recycle Bin/This PC; fixes intermittent Space preview drops, pin menu interruptions from background OCR, mouse gesture foreground handoff and local embedding batch timeouts, plus UI, index and plugin responsiveness improvements.
 
-See the [0.99.29 release notes](docs/release-notes/v0.99.29.md).
-
-**0.99.28**
-
-- **Desktop Boxes** is now in the plugin library. Keep folders on the desktop and press `Win+Alt+Space` to bring them forward. Dropping files into a category moves them. Hold `Ctrl` to copy.
-- **Clipboard history** now supports dragging entries onto group tabs, panel-only letter shortcuts and Paste special for turning an Excel column into a row. Screenshot OCR can copy results automatically, and mouse gestures can include a keyboard key.
-
-See the [0.99.28 release notes](docs/release-notes/v0.99.28.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.99.29 release notes](docs/release-notes/v0.99.29.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
