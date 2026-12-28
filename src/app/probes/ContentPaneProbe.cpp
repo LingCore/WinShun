@@ -44,6 +44,12 @@
 using namespace Qt::StringLiterals;
 namespace ws::preview {
 namespace {
+SIZE_T privateKiB()
+{
+    PROCESS_MEMORY_COUNTERS_EX counters {};
+    ::GetProcessMemoryInfo(::GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof counters);
+    return counters.PrivateUsage / 1024;
+}
 void wait(int ms)
 {
     QEventLoop loop;
@@ -193,11 +199,6 @@ bool checkSpreadsheetPreview(QQmlEngine* engine, const QDir& output, int width)
         qWarning("Expected the spreadsheet switch beside the original preview");
         return false;
     }
-    const auto privateKiB = [] {
-        PROCESS_MEMORY_COUNTERS_EX counters {};
-        ::GetProcessMemoryInfo(::GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof counters);
-        return counters.PrivateUsage / 1024;
-    };
     window->grabWindow();
     const auto before = privateKiB();
     QElapsedTimer timer;
@@ -367,6 +368,36 @@ bool checkContentPane(QQmlEngine* qml, const QDir& output)
         passed = passed && value;
         if (!value) qWarning().noquote() << "content pane failed:" << key;
     };
+    if (QCoreApplication::arguments().contains(u"--content-memory"_s)) {
+        ContentPane details(&index);
+        details.loadPreferences(temp.filePath(u"memory-pane.ini"_s));
+        const QByteArray line("needle order details 2026-12-28 10:00:00 region 12345678901\n");
+        const QString path = write(u"订单明细.txt"_s, line.repeated(200000));
+        details.setOpened(true);
+        details.setTab(2);
+        details.setActive(true);
+        details.update({}, u"needle"_s, path, {}, {}, {path, path, {}, {}, false, {}, false}, 1, 1, true, false, {}, 0);
+        const auto loaded = [&] { return !details.busy() && details.textLines()->rowCount() >= 200000; };
+        const auto empty = [&] { return !details.textLines()->rowCount() && !details.hits()->rowCount(); };
+        check(u"loaded"_s, until(loaded));
+        wait(300);
+        results.insert(u"shown_mib"_s, privateKiB() / 1024.0);
+        details.setOpened(false);
+        check(u"collapsed"_s, empty());
+        wait(500);
+        results.insert(u"collapsed_mib"_s, privateKiB() / 1024.0);
+        details.setOpened(true);
+        check(u"reopened"_s, until(loaded));
+        details.setTab(0);
+        check(u"left_details"_s, empty());
+        details.setTab(2);
+        check(u"returned"_s, until(loaded));
+        details.setActive(false);
+        check(u"inactive"_s, empty());
+        window->hide();
+        QFile log(output.filePath(u"content-memory.json"_s));
+        return log.open(QIODevice::WriteOnly) && log.write(QJsonDocument(results).toJson()) > 0 && passed;
+    }
     const auto snap = [&](const QString& name) {
         window->contentItem()->setSize(QSizeF(window->size()));
         window->requestUpdate();
@@ -639,8 +670,10 @@ bool checkContentPane(QQmlEngine* qml, const QDir& output)
     changed.write("needle needle changed\n"); changed.close();
     pane->refresh();
     check(u"version_invalidation"_s, until([&] { return !pane->busy() && termCount() == 2; }));
+    pane->nextMatch(1);
+    const QString beforeClose = pane->matchStatus();
     pane->setOpened(false);
-    check(u"closed_has_no_detail_work"_s, !pane->busy());
+    check(u"closed_has_no_detail_work"_s, !pane->busy() && !pane->hits()->rowCount() && !pane->textLines()->rowCount());
     // The table alone, wide and at the narrowest the window goes: nothing cut that need not be, nothing over anything.
     window->resize(1300, 820);
     check(u"table_screenshot"_s, snap(u"table"_s));
@@ -652,6 +685,7 @@ bool checkContentPane(QQmlEngine* qml, const QDir& output)
     restored.loadPreferences(temp.filePath(u"pane.ini"_s));
     check(u"preferences_persist"_s, !restored.opened() && restored.preferredWidth() == 480 && restored.tab() == 2);
     pane->setOpened(true);
+    check(u"reopened_same_match"_s, until([&] { return !pane->busy() && pane->matchStatus() == beforeClose; }));
     window->resize(640, 520);
     check(u"narrow_geometry"_s, until([&] {
         auto* detail = named(window->contentItem(), u"contentPaneView"_s);
@@ -1038,6 +1072,7 @@ bool checkContentPane(QQmlEngine* qml, const QDir& output)
         pane->setPreferredWidth(420);
     }
     pane->setActive(false);
+    check(u"inactive_releases_table"_s, !pane->hasTable() && !pane->hitTable()->rowCount() && !pane->textTable()->rowCount());
     window->hide();
     QFile log(output.filePath(u"content-pane.json"_s));
     if (log.open(QIODevice::WriteOnly)) log.write(QJsonDocument(results).toJson(QJsonDocument::Indented));

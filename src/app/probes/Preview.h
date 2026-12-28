@@ -84,6 +84,8 @@
 //     checks the continuation in the box, panel and gallery without busy waits.
 //     --content-pane checks all five detail tabs with real text/spreadsheet
 //     fixtures, selection races, filtering, report scopes and native preview.
+//     Add --content-memory to check release and reopening of 200,000 lines
+//     and record private commit in content-memory.json instead.
 //     --spreadsheet-preview switches a workbook from its normal preview to
 //     copyable cells, changes sheets and returns to the original view.
 //     It also checks automatic cell display after a missing WPS handler.

@@ -18,9 +18,11 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QSaveFile>
+#include <QScopeGuard>
 #include <QSettings>
 #include <algorithm>
 #include <numeric>
+#include <utility>
 
 using namespace Qt::StringLiterals;
 
@@ -208,6 +210,13 @@ struct ContentPane::Worker {
     Cached last;
     std::unique_ptr<DocExtractor> extractor;
 
+    void clearFiles()
+    {
+        cache.clear();
+        lastKey.clear();
+        last = {};
+    }
+
     std::shared_ptr<const tableproto::Workbook> loadWorkbook(const QString& path,
         const std::shared_ptr<const contentdetails::Document>& doc, qint64 limit, const std::function<bool()>& cancel)
     {
@@ -257,6 +266,10 @@ struct ContentPane::Worker {
             }
             return {last.document, last.workbook, {}, last.fromIndex};
         }
+        // The last file can exceed the cache budget. A hit for another
+        // file must not keep that extra reference alive.
+        lastKey.clear();
+        last = {};
         if (auto* cached = cache.object(key)) {
             if (wantTable && !cached->tableAttempted) {
                 cached->workbook = loadWorkbook(path, cached->document, limit, cancel);
@@ -552,12 +565,9 @@ void ContentPane::update(SearchEngine::Request request, const QString& words, co
             m_userColWidths.clear();
         }
         m_sheet = -1;
-        m_matches.reset();
-        m_workbook.reset();
-        m_rows = {};
         m_current = -1;
         m_message = current.message;
-        showRows();
+        clearRows();
         schedule();
         startPreview(); // the tab follows to the new row (no flash of nothing between)
     }
@@ -595,12 +605,29 @@ void ContentPane::update(SearchEngine::Request request, const QString& words, co
         m_summary += u'\n' + tr("分布仅展示部分条目，完整数据见报告。");
     emit summaryChanged();
 }
+void ContentPane::clearRows()
+{
+    m_matches.reset();
+    m_workbook.reset();
+    m_rows = {};
+    showRows(); // the line and table models share the document too
+}
+void ContentPane::clearDetailFiles()
+{
+    if (std::exchange(m_detailFilesCached, false))
+        m_detailWorker->post([state = m_detailState] { state->clearFiles(); });
+}
 void ContentPane::schedule()
 {
     ++m_detailState->generation;
     m_debounce.stop();
     const bool readable = !m_path.isEmpty() || m_subject.text;
-    m_busy = m_active && m_opened && (m_tab == 1 || m_tab == 2) && (readable || m_subject.waiting) && !m_terms.isEmpty();
+    const bool showing = m_active && m_opened && (m_tab == 1 || m_tab == 2);
+    m_busy = showing && (readable || m_subject.waiting) && !m_terms.isEmpty();
+    if (!m_busy || m_path.isEmpty() || m_subject.text)
+        clearDetailFiles();
+    if (!m_busy && (m_matches || m_workbook))
+        clearRows(); // keep m_current for reopening the same result
     if (m_busy && readable) m_debounce.start(); // waiting: update() comes again with the answer
     emit changed();
 }
@@ -619,6 +646,7 @@ void ContentPane::load()
     const auto sheet = m_sheet;
     const auto limit = m_request.contentSizeLimits.of(path.toStdWString());
     if (!m_detailWorker) m_detailWorker = std::make_unique<ComWorker>();
+    m_detailFilesCached = !text;
     m_detailWorker->post([this, state, ticket, sources, path, text, cut, terms, enabled, filter, context, sheet, limit] {
         const auto cancel = [&] { return state->generation.load() != ticket; };
         if (cancel()) return;
@@ -792,8 +820,7 @@ void ContentPane::openCurrent()
 }
 void ContentPane::refresh()
 {
-    const auto state = m_detailState;
-    if (m_detailWorker) m_detailWorker->post([state] { state->cache.clear(); state->lastKey.clear(); state->last = {}; });
+    clearDetailFiles();
     closePreview();
     schedule();
     startPreview();
@@ -1008,6 +1035,9 @@ void ContentPane::buildReport(SearchResults files, bool full, bool complete, boo
     if (!m_reportWorker) m_reportWorker = std::make_unique<ComWorker>();
     m_reportWorker->post([this, state, ticket, sources, files = std::move(files), limits, terms, query, radius,
                             full, complete, includeFiles, includeMatches, context, leftOut] {
+        // Reports own their output. Drop the input even on cancellation, on
+        // this same worker before the next report can start.
+        const auto release = qScopeGuard([&] { state->clearFiles(); });
         const auto cancel = [&] { return state->generation.load() != ticket; };
         auto report = std::make_shared<contentreport::Report>();
         report->title = tr("Win顺 · 内容搜索报告");
