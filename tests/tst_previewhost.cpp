@@ -717,6 +717,51 @@ private slots:
         checkWps(u".xlsm"_s, u"ET.Xlsm.6"_s);
         checkWps(u".et"_s, u"KET.Workbook.9"_s);
 
+        // Presentation formats explain that built-in slide layout preview is not supported
+        // alongside WPS / Office repair guidance across failure and missing-handler paths.
+        const auto checkWpsPpt = [&](const QString& extension, const QString& progId) {
+            ws::PreviewHost::HandlerInfo info;
+            info.extension = extension;
+            info.progId = progId;
+            info.clsid = missingClsid;
+            const QString failedHint = ws::PreviewHost::failureMessage(notReg, info);
+            QVERIFY(failedHint.contains(u"0x80040154"_s));
+            QVERIFY(failedHint.contains(u"暂不支持内置幻灯片排版预览"_s));
+            const auto settings = failedHint.indexOf(u"系统预览窗格设置"_s);
+            QVERIFY(settings >= 0 && failedHint.indexOf(u"重新注册组件"_s) > settings);
+
+            const QString noHandlerHint = ws::PreviewHost::noHandlerMessage(info);
+            QVERIFY(noHandlerHint.contains(u"暂不支持内置幻灯片排版预览"_s));
+            QVERIFY(noHandlerHint.contains(u"系统预览窗格设置"_s));
+            QVERIFY(noHandlerHint.contains(u"重新注册组件"_s));
+        };
+        checkWpsPpt(u".pptx"_s, u"WPP.PPTX.6"_s);
+        checkWpsPpt(u".dps"_s, u"KWPP.Presentation.12"_s);
+
+        ws::PreviewHost::HandlerInfo msPptInfo;
+        msPptInfo.extension = u".ppsx"_s;
+        msPptInfo.progId = u"PowerPoint.SlideShow.12"_s;
+        msPptInfo.clsid = missingClsid;
+        const QString msPptFail = ws::PreviewHost::failureMessage(notReg, msPptInfo);
+        QVERIFY(msPptFail.contains(u"暂不支持内置幻灯片排版预览"_s) && msPptFail.contains(u"快速修复"_s));
+        const QString msPptNoHandler = ws::PreviewHost::noHandlerMessage(msPptInfo);
+        QVERIFY(msPptNoHandler.contains(u"暂不支持内置幻灯片排版预览"_s) && msPptNoHandler.contains(u"快速修复"_s));
+
+        ws::PreviewHost::HandlerInfo genericPptInfo;
+        genericPptInfo.extension = u".potx"_s;
+        genericPptInfo.clsid = missingClsid;
+        QVERIFY(ws::PreviewHost::failureMessage(notReg, genericPptInfo).contains(u"暂不支持内置幻灯片排版预览"_s));
+        QVERIFY(ws::PreviewHost::noHandlerMessage(genericPptInfo).contains(u"Microsoft Office"_s));
+
+        ws::PreviewHost::HandlerInfo dpsNoSuite;
+        dpsNoSuite.extension = u".dps"_s;
+        const QString dpsHint = ws::PreviewHost::noHandlerMessage(dpsNoSuite);
+        QVERIFY(dpsHint.contains(u"暂不支持内置幻灯片排版预览"_s) && dpsHint.contains(u"WPS Office"_s));
+
+        ws::PreviewHost::HandlerInfo docxNoSuite;
+        docxNoSuite.extension = u".docx"_s;
+        QVERIFY(ws::PreviewHost::noHandlerMessage(docxNoSuite).isEmpty());
+
         ws::PreviewHost::HandlerInfo msOfficeInfo;
         msOfficeInfo.extension = u".docx"_s;
         msOfficeInfo.progId = u"Word.Document.12"_s;

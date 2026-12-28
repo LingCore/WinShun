@@ -18656,12 +18656,68 @@ Run it with normal rights to preview this file</translation>
         <translation>WPS preview unavailable%1. Enable this format in WPS Settings › System Preview Pane Settings. If already on, re-register components in WPS Repair Tools › Advanced › Reset and Repair. Still stuck? Send diagnostics to the developer.</translation>
     </message>
     <message>
+        <source>WPS 预览不可用%1，暂不支持内置幻灯片排版预览。请在 WPS 首页「设置 › 系统预览窗格设置」开启该格式的预览。若已开启，请在「配置和修复工具 › 高级 › 重置修复」点“重新注册组件”。仍有问题请导出诊断发给开发者</source>
+        <translation>WPS preview unavailable%1; built-in slide layout preview is not supported. Enable this format in WPS Settings › System Preview Pane Settings. If already on, re-register components in WPS Repair Tools › Advanced › Reset and Repair. Still stuck? Send diagnostics to the developer.</translation>
+    </message>
+    <message>
         <source>Microsoft Office 的预览组件未注册或已失效%1。可在系统「已安装的应用」里对 Office 执行“快速修复”后再点“重试”；仍有问题请导出诊断包发给开发者</source>
         <translation>The Microsoft Office preview handler is not registered or is broken%1. Run Quick Repair for Office in Windows Installed apps, then click Try again; if it still fails, export diagnostics for the developer</translation>
     </message>
     <message>
+        <source>Microsoft Office 的预览组件未注册或已失效%1，暂不支持内置幻灯片排版预览。可在系统「已安装的应用」里对 Office 执行“快速修复”后再点“重试”；仍有问题请导出诊断包发给开发者</source>
+        <translation>The Microsoft Office preview handler is not registered or is broken%1; built-in slide layout preview is not supported. Run Quick Repair for Office in Windows Installed apps, then click Try again; if it still fails, export diagnostics for the developer</translation>
+    </message>
+    <message>
         <source>系统的 Office / WPS 预览组件未注册或已失效%1。可在「WPS 配置工具 › 重置修复」或系统「已安装的应用 › Office 快速修复」修复后再点“重试”；仍有问题请导出诊断包发给开发者</source>
         <translation>The Office / WPS preview handler is not registered or is broken%1. Run Reset &amp; Repair in WPS Configuration Tools or Quick Repair for Office in Windows Installed apps, then click Try again; if it still fails, export diagnostics for the developer</translation>
+    </message>
+    <message>
+        <source>系统的 Office / WPS 预览组件未注册或已失效%1，暂不支持内置幻灯片排版预览。可在「WPS 配置工具 › 重置修复」或系统「已安装的应用 › Office 快速修复」修复后再点“重试”；仍有问题请导出诊断包发给开发者</source>
+        <translation>The Office / WPS preview handler is not registered or is broken%1; built-in slide layout preview is not supported. Run Reset &amp; Repair in WPS Configuration Tools or Quick Repair for Office in Windows Installed apps, then click Try again; if it still fails, export diagnostics for the developer</translation>
+    </message>
+    <message>
+        <source>暂不支持内置幻灯片排版预览。请在 WPS 首页「设置 › 系统预览窗格设置」开启该格式的预览；若已开启，请在「配置和修复工具 › 高级 › 重置修复」点“重新注册组件”</source>
+        <translation>Built-in slide layout preview is not supported. Enable this format in WPS Settings › System Preview Pane Settings; if already on, re-register components in WPS Repair Tools › Advanced › Reset and Repair</translation>
+    </message>
+    <message>
+        <source>WPS 未开启该格式的预览，不能按原样显示。请在 WPS 首页「设置 › 系统预览窗格设置」开启；若已开启，请在「配置和修复工具 › 高级 › 重置修复」点“重新注册组件”</source>
+        <translation>WPS preview is not enabled for this format. Enable it in WPS Settings › System Preview Pane Settings; if already on, re-register components in WPS Repair Tools › Advanced › Reset and Repair</translation>
+    </message>
+    <message>
+        <source>暂不支持内置幻灯片排版预览，Microsoft Office 预览组件未注册。可在系统「已安装的应用」里对 Office 执行“快速修复”</source>
+        <translation>Built-in slide layout preview is not supported and the Microsoft Office preview handler is not registered. Run Quick Repair for Office in Windows Installed apps</translation>
+    </message>
+    <message>
+        <source>Microsoft Office 预览组件未注册，不能按原样显示。可在系统「已安装的应用」里对 Office 执行“快速修复”</source>
+        <translation>The Microsoft Office preview handler is not registered. Run Quick Repair for Office in Windows Installed apps</translation>
+    </message>
+    <message>
+        <source>电脑上没有它的预览程序，暂不支持内置幻灯片排版预览（WPS 演示文件请安装较新的 WPS Office 并开启系统预览窗格）</source>
+        <translation>No preview handler is installed and built-in slide layout preview is not supported (install a recent WPS Office and enable System Preview Pane for WPS presentations)</translation>
+    </message>
+    <message>
+        <source>电脑上没有它的预览程序，暂不支持内置幻灯片排版预览（请安装 Microsoft Office 或较新的 WPS Office 并开启预览）</source>
+        <translation>No preview handler is installed and built-in slide layout preview is not supported (install Microsoft Office or a recent WPS Office and enable preview)</translation>
+    </message>
+    <message>
+        <source>超过 64 MB，没有读取里面的文字，请直接打开查看</source>
+        <translation>Over 64 MB; text was not extracted. Open the file directly to view it</translation>
+    </message>
+    <message>
+        <source>文档已加密，请打开并输入密码查看</source>
+        <translation>This document is password-protected. Open it and enter the password to view</translation>
+    </message>
+    <message>
+        <source>没有可提取的文字（可能主要是图片），暂不支持内置幻灯片排版预览，请直接打开查看</source>
+        <translation>No extractable text (likely mostly images). Built-in slide layout preview is not supported; open the file directly to view it</translation>
+    </message>
+    <message>
+        <source>没有可提取的文字，请直接打开查看</source>
+        <translation>No extractable text. Open the file directly to view it</translation>
+    </message>
+    <message>
+        <source>没能读出里面的文字（格式不支持、文件被占用或已损坏），请直接打开查看</source>
+        <translation>Could not extract text (unsupported format, file in use, or damaged). Open the file directly to view it</translation>
     </message>
     <message>
         <source>系统的预览组件未注册或已失效%1，可尝试修复安装对应软件；仍有问题请导出诊断包发给开发者</source>

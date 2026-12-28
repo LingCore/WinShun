@@ -18562,6 +18562,62 @@
         <translation>WPS 預覽無法使用%1。請在 WPS「設定 › 系統預覽窗格設定」開啟此格式。若已開啟，請在「設定和修復工具 › 進階 › 重設修復」按「重新註冊元件」。若仍有問題，請匯出診斷給開發者</translation>
     </message>
     <message>
+        <source>WPS 预览不可用%1，暂不支持内置幻灯片排版预览。请在 WPS 首页「设置 › 系统预览窗格设置」开启该格式的预览。若已开启，请在「配置和修复工具 › 高级 › 重置修复」点“重新注册组件”。仍有问题请导出诊断发给开发者</source>
+        <translation>WPS 預覽無法使用%1，暫不支援內建投影片排版預覽。請在 WPS「設定 › 系統預覽窗格設定」開啟此格式。若已開啟，請在「設定和修復工具 › 進階 › 重設修復」按「重新註冊元件」。若仍有問題，請匯出診斷給開發者</translation>
+    </message>
+    <message>
+        <source>Microsoft Office 的预览组件未注册或已失效%1，暂不支持内置幻灯片排版预览。可在系统「已安装的应用」里对 Office 执行“快速修复”后再点“重试”；仍有问题请导出诊断包发给开发者</source>
+        <translation>Microsoft Office 的預覽元件未註冊或已失效%1，暫不支援內建投影片排版預覽。可在系統「已安裝的應用」裡對 Office 執行「快速修復」後再點「重試」；仍有問題請匯出診斷包給開發者</translation>
+    </message>
+    <message>
+        <source>系统的 Office / WPS 预览组件未注册或已失效%1，暂不支持内置幻灯片排版预览。可在「WPS 配置工具 › 重置修复」或系统「已安装的应用 › Office 快速修复」修复后再点“重试”；仍有问题请导出诊断包发给开发者</source>
+        <translation>系統的 Office / WPS 預覽元件未註冊或已失效%1，暫不支援內建投影片排版預覽。可在「WPS 配置工具 › 重置修復」或系統「已安裝的應用 › Office 快速修復」修復後再點「重試」；仍有問題請匯出診斷包給開發者</translation>
+    </message>
+    <message>
+        <source>暂不支持内置幻灯片排版预览。请在 WPS 首页「设置 › 系统预览窗格设置」开启该格式的预览；若已开启，请在「配置和修复工具 › 高级 › 重置修复」点“重新注册组件”</source>
+        <translation>暫不支援內建投影片排版預覽。請在 WPS 首頁「設定 › 系統預覽窗格設定」開啟此格式的預覽；若已開啟，請在「設定和修復工具 › 進階 › 重設修復」按「重新註冊元件」</translation>
+    </message>
+    <message>
+        <source>WPS 未开启该格式的预览，不能按原样显示。请在 WPS 首页「设置 › 系统预览窗格设置」开启；若已开启，请在「配置和修复工具 › 高级 › 重置修复」点“重新注册组件”</source>
+        <translation>WPS 未開啟此格式的預覽，無法按原樣顯示。請在 WPS 首頁「設定 › 系統預覽窗格設定」開啟；若已開啟，請在「設定和修復工具 › 進階 › 重設修復」按「重新註冊元件」</translation>
+    </message>
+    <message>
+        <source>暂不支持内置幻灯片排版预览，Microsoft Office 预览组件未注册。可在系统「已安装的应用」里对 Office 执行“快速修复”</source>
+        <translation>暫不支援內建投影片排版預覽，Microsoft Office 預覽元件未註冊。可在系統「已安裝的應用」裡對 Office 執行「快速修復」</translation>
+    </message>
+    <message>
+        <source>Microsoft Office 预览组件未注册，不能按原样显示。可在系统「已安装的应用」里对 Office 执行“快速修复”</source>
+        <translation>Microsoft Office 預覽元件未註冊，無法按原樣顯示。可在系統「已安裝的應用」裡對 Office 執行「快速修復」</translation>
+    </message>
+    <message>
+        <source>电脑上没有它的预览程序，暂不支持内置幻灯片排版预览（WPS 演示文件请安装较新的 WPS Office 并开启系统预览窗格）</source>
+        <translation>電腦上沒有它的預覽程式，暫不支援內建投影片排版預覽（WPS 簡報檔請安裝較新的 WPS Office 並開啟系統預覽窗格）</translation>
+    </message>
+    <message>
+        <source>电脑上没有它的预览程序，暂不支持内置幻灯片排版预览（请安装 Microsoft Office 或较新的 WPS Office 并开启预览）</source>
+        <translation>電腦上沒有它的預覽程式，暫不支援內建投影片排版預覽（請安裝 Microsoft Office 或較新的 WPS Office 並開啟預覽）</translation>
+    </message>
+    <message>
+        <source>超过 64 MB，没有读取里面的文字，请直接打开查看</source>
+        <translation>超過 64 MB，沒有讀取裡面的文字，請直接開啟檢視</translation>
+    </message>
+    <message>
+        <source>文档已加密，请打开并输入密码查看</source>
+        <translation>文件已加密，請開啟並輸入密碼檢視</translation>
+    </message>
+    <message>
+        <source>没有可提取的文字（可能主要是图片），暂不支持内置幻灯片排版预览，请直接打开查看</source>
+        <translation>沒有可擷取的文字（可能主要是圖片），暫不支援內建投影片排版預覽，請直接開啟檢視</translation>
+    </message>
+    <message>
+        <source>没有可提取的文字，请直接打开查看</source>
+        <translation>沒有可擷取的文字，請直接開啟檢視</translation>
+    </message>
+    <message>
+        <source>没能读出里面的文字（格式不支持、文件被占用或已损坏），请直接打开查看</source>
+        <translation>無法讀出裡面的文字（格式不支援、檔案被佔用或已損壞），請直接開啟檢視</translation>
+    </message>
+    <message>
         <source>Microsoft Office 的预览组件未注册或已失效%1。可在系统「已安装的应用」里对 Office 执行“快速修复”后再点“重试”；仍有问题请导出诊断包发给开发者</source>
         <translation>Microsoft Office 的預覽元件未註冊或已失效%1。可在系統「已安裝的應用」裡對 Office 執行「快速修復」後再點「重試」；仍有問題請匯出診斷包發給開發者</translation>
     </message>

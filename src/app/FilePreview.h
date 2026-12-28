@@ -115,7 +115,7 @@ class FilePreview : public QObject {
     // A document shown without its formatting (its text, or only what is
     // known of it): why, which PreviewBody says under it.
     Q_PROPERTY(Plain plain READ plain NOTIFY contentChanged FINAL)
-    // Specific reason when plain === HandlerFailed (what failed and what to do).
+    // Specific reason when plain === HandlerFailed or NoHandler (what failed and what to do).
     Q_PROPERTY(QString plainNote READ plainNote NOTIFY contentChanged FINAL)
     // Export WinShun-diagnostics.zip straight from a failed preview.
     Q_PROPERTY(bool canExportDiagnostics READ canExportDiagnostics NOTIFY diagnosticsChanged FINAL)

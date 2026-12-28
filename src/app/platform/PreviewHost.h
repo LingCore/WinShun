@@ -110,6 +110,7 @@ public:
     static QStringList initAttempts(unsigned detail);
     static bool missingRegistration(const Failure& failure);
     static QString failureMessage(const Failure& failure, const HandlerInfo& info, bool skippedEarlier = false);
+    static QString noHandlerMessage(const HandlerInfo& info);
     static QJsonObject handlerJson(const HandlerInfo& info);
     static QJsonObject failureJson(const Failure& failure, const HandlerInfo& info, bool elevated);
     // Registered Windows preview handlers under HKLM/HKCU ...\CurrentVersion\PreviewHandlers

@@ -815,6 +815,25 @@ bool checkPreviewInteractions(QQmlEngine* engine, const QDir& output)
             check(whyText && !whyText->property("truncated").toBool()
                     && whyText->mapToScene({whyText->width(), 0}).x() <= diagBtn->mapToScene({0, 0}).x() + 1,
                 u"wide, WPS repair hint fits beside buttons without clipping or overlap"_s);
+            PreviewHost::HandlerInfo pptWpsInfo;
+            pptWpsInfo.extension = u".pptx"_s;
+            pptWpsInfo.progId = u"WPP.PPTX.6"_s;
+            look->setPlainForCheck(FilePreview::HandlerFailed, PreviewHost::failureMessage(notReg, pptWpsInfo));
+            wait(40);
+            lookWindow->grabWindow().save(output.filePath(u"handler-failed-ppt-wps.png"_s));
+            check(whyText && !whyText->property("truncated").toBool()
+                    && whyText->property("text").toString().contains(u"暂不支持内置幻灯片排版预览"_s)
+                    && whyText->mapToScene({whyText->width(), 0}).x() <= diagBtn->mapToScene({0, 0}).x() + 1,
+                u"wide, PPT WPS repair hint explains no built-in slide renderer without clipping"_s);
+            look->setPlainForCheck(FilePreview::NoHandler, PreviewHost::noHandlerMessage(pptWpsInfo));
+            wait(40);
+            lookWindow->grabWindow().save(output.filePath(u"no-handler-ppt-wps.png"_s));
+            check(whyBar && whyBar->isVisible() && whyText && !whyText->property("truncated").toBool()
+                    && whyText->property("text").toString().contains(u"暂不支持内置幻灯片排版预览"_s)
+                    && whyText->property("text").toString().contains(u"系统预览窗格设置"_s),
+                u"NoHandler shows custom PPT WPS plainNote without clipping"_s);
+            look->setPlainForCheck(FilePreview::HandlerFailed, PreviewHost::failureMessage(notReg, pptWpsInfo));
+            wait(40);
             look->exportDiagnostics();
             wait(40);
             check(exported == 1 && whyText && whyText->property("text").toString().contains(u"WinShun-diagnostics.zip"_s),

@@ -1529,6 +1529,7 @@ Item {
                     ? (body.preview.diagnosticsNotice.length > 0 ? body.preview.diagnosticsNotice
                        : body.preview.plainNote.length > 0 ? body.preview.plainNote
                        : qsTr("预览程序没能打开它"))
+                : body.preview.plainNote.length > 0 ? body.preview.plainNote
                 : qsTr("电脑上没有它的预览程序，不能按原样显示（Word、Excel、PowerPoint 文件要装 Microsoft Office 或较新的 WPS Office）")
             textFormat: Text.PlainText
             wrapMode: Text.Wrap

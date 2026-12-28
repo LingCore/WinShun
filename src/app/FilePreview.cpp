@@ -171,6 +171,13 @@ bool isArchive(const QString& suffix)
     return kTypes.contains(suffix);
 }
 
+bool isPresentationSuffix(const QString& suffix)
+{
+    static const QStringList kTypes {u"ppt"_s, u"pptx"_s, u"pptm"_s, u"pps"_s, u"ppsx"_s, u"ppsm"_s, u"pot"_s,
+        u"potx"_s, u"potm"_s, u"dps"_s, u"dpt"_s};
+    return kTypes.contains(suffix);
+}
+
 // A compressed single file is not an archive (a .gz of a log): when it holds
 // no tar, there is nothing to list and nothing to say about it.
 bool isSingleFileKind(const QString& suffix)
@@ -1765,6 +1772,7 @@ void FilePreview::load(const Item& item, LoadMode mode)
             QString archiveWhy; // an archive that could not be listed: why, among its facts
             const bool isPdf = suffix == u"pdf";
             QString pdfWhy; // a PDF whose pages could not be shown: why, among its facts
+            QString docWhy; // a document whose text could not be read: why, among its facts
             const auto readTable = [&] {
                 step("reading spreadsheet cells (the document reader)");
                 auto result = previewReader().extractTableFile(native, kDocumentBytes, stale);
@@ -2120,6 +2128,7 @@ void FilePreview::load(const Item& item, LoadMode mode)
                 } else if (!has && isDocumentPath(native) && !path.endsWith(u".epub", Qt::CaseInsensitive)
                     && !path.endsWith(u".rtf", Qt::CaseInsensitive)) {
                     loaded->plain = NoHandler; // (an e-book or RTF has no Office handler to wish for: its text is shown)
+                    loaded->plainNote = PreviewHost::noHandlerMessage(PreviewHost::inspect(path, {}, false));
                 }
             }
             // A document nothing here shows (no Office, only WPS; its handler
@@ -2160,13 +2169,26 @@ void FilePreview::load(const Item& item, LoadMode mode)
                         ? QCoreApplication::translate("ws::FilePreview", "这份 PDF 里没有可以复制的文字，多半是扫描的图片")
                         : QCoreApplication::translate("ws::FilePreview", "没能读出这份 PDF 里的文字");
                     done = true;
+                } else if (!done && !pdfAsText) {
+                    docWhy = read.large
+                        ? QCoreApplication::translate("ws::FilePreview", "超过 64 MB，没有读取里面的文字，请直接打开查看")
+                        : read.retry
+                        ? extractorStartMessage(previewReader().lastStartFailure())
+                        : read.status == extractproto::Status::Encrypted
+                        ? QCoreApplication::translate("ws::FilePreview", "文档已加密，请打开并输入密码查看")
+                        : read.status == extractproto::Status::NoText || read.status == extractproto::Status::Ok
+                        ? (isPresentationSuffix(suffix)
+                                  ? QCoreApplication::translate("ws::FilePreview",
+                                      "没有可提取的文字（可能主要是图片），暂不支持内置幻灯片排版预览，请直接打开查看")
+                                  : QCoreApplication::translate("ws::FilePreview", "没有可提取的文字，请直接打开查看"))
+                        : QCoreApplication::translate("ws::FilePreview", "没能读出里面的文字（格式不支持、文件被占用或已损坏），请直接打开查看");
                 }
             }
             if (!done) {
                 loaded->kind = Facts;
                 fact(QCoreApplication::translate("ws::FilePreview", "类型"), type);
                 fact(QCoreApplication::translate("ws::FilePreview", "里面的文件"), archiveWhy);
-                fact(QCoreApplication::translate("ws::FilePreview", "预览"), pdfWhy);
+                fact(QCoreApplication::translate("ws::FilePreview", "预览"), !pdfWhy.isEmpty() ? pdfWhy : docWhy);
                 if (!isDir)
                     fact(QCoreApplication::translate("ws::FilePreview", "大小"), sizeText(static_cast<std::uint64_t>(bytes)) + (bytes >= 1024 ? u" (%1 B)"_s.arg(QLocale().toString(bytes)) : QString()));
                 fact(QCoreApplication::translate("ws::FilePreview", "修改时间"), modified);
