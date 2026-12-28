@@ -43,6 +43,35 @@ class TestPinWindow : public QObject {
 
 private slots:
 
+    void translatedTextDrag()
+    {
+        QImage image(360, 150, QImage::Format_RGB32);
+        image.fill(Qt::white);
+        QPoint cursor;
+        PinWindow::Host host;
+        host.cursor = [&] { return cursor; };
+        PinWindow pin(image, {90, 90}, std::move(host));
+        pin.setAutoOcr(true);
+        TranslatedBlock block;
+        block.box = block.cover = block.drawArea = QRect(80, 50, 200, 40);
+        block.translated = block.display = u"截图翻译文字"_s;
+        block.fontPx = 20;
+        block.flags = Qt::AlignCenter;
+        const TranslatedLayout layout {image.size(), QGuiApplication::font().family(), {block}};
+        QVERIFY(pin.setTranslationLayout(layout, u"zh"_s, {}, pin.revision()));
+        const QPoint origin = pin.pictureRect().topLeft();
+        const QRectF line = pin.recognizedLines().first().quad.boundingRect();
+        const int span = qRound(line.width() / 3);
+        for (int direction : {1, -1}) {
+            cursor = origin + line.center().toPoint() - QPoint(direction * span / 2, 0);
+            ::SendMessageW(pin.hwnd(), WM_LBUTTONDOWN, MK_LBUTTON, 0);
+            cursor.rx() += direction * span;
+            ::SendMessageW(pin.hwnd(), WM_MOUSEMOVE, MK_LBUTTON, 0);
+            ::SendMessageW(pin.hwnd(), WM_LBUTTONUP, 0, 0);
+            QCOMPARE(pin.pickedText(), u"翻译"_s);
+        }
+    }
+
     void dragToMarkAndUndo()
     {
         QImage base(360, 150, QImage::Format_RGB32);
@@ -148,6 +177,56 @@ private slots:
         pin.setPicture(image, {});
         QVERIFY(!pin.canUndoTextMark());
         QCOMPARE(pin.image(), image);
+    }
+
+    void translationMenuStaysAbovePin()
+    {
+        QImage image(360, 150, QImage::Format_RGB32);
+        image.fill(Qt::white);
+        const HMENU menu = ::CreatePopupMenu();
+        QVERIFY(menu);
+        const auto destroy = qScopeGuard([menu] { ::DestroyMenu(menu); });
+        QVERIFY(::AppendMenuW(menu, MF_STRING, 1, L"Copy"));
+        PinWindow::Host host;
+        host.cursor = [] { return QPoint(220, 160); };
+        host.menu = [&](PinWindow* owner, POINT at) {
+            ::TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
+                at.x, at.y, owner->hwnd(), nullptr);
+        };
+        PinWindow pin(image, {90, 90}, std::move(host));
+        TranslatedBlock block;
+        block.box = block.cover = block.drawArea = QRect(80, 50, 200, 40);
+        block.translated = block.display = u"Translation"_s;
+        const TranslatedLayout layout {image.size(), QGuiApplication::font().family(), {block}};
+        QVERIFY(pin.setTranslationLayout(layout, u"en"_s, {}, pin.revision()));
+        const auto menuAbovePin = [&] {
+            for (HWND w = ::GetWindow(pin.hwnd(), GW_HWNDPREV); w; w = ::GetWindow(w, GW_HWNDPREV)) {
+                if (::GetWindowThreadProcessId(w, nullptr) != ::GetCurrentThreadId())
+                    continue;
+                MENUBARINFO info {sizeof info};
+                if (::GetMenuBarInfo(w, OBJID_CLIENT, 0, &info) && info.hMenu == menu)
+                    return true;
+            }
+            return false;
+        };
+        bool before = false;
+        bool above = false;
+        menuTick = [&] {
+            before = menuAbovePin();
+            // An arriving hover can show a topmost owned window during the menu loop.
+            ::SendMessageW(pin.hwnd(), WM_MOUSEMOVE, 0, 0);
+            above = menuAbovePin();
+            ::EndMenu();
+        };
+        const UINT_PTR timer = ::SetTimer(nullptr, 0, 80, tickInMenu);
+        const auto stop = qScopeGuard([timer] {
+            ::KillTimer(nullptr, timer);
+            menuTick = {};
+        });
+        QVERIFY(timer);
+        ::SendMessageW(pin.hwnd(), WM_CONTEXTMENU, reinterpret_cast<WPARAM>(pin.hwnd()), MAKELPARAM(220, 160));
+        QVERIFY(before);
+        QVERIFY(above);
     }
 
     void autoOcrKeepsMenuOpen()

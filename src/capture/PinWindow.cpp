@@ -9,6 +9,7 @@
 #include <QBuffer>
 #include <QCoreApplication>
 #include <QDebug>
+#include <QGuiApplication>
 #include <QPainter>
 
 #include <imm.h>
@@ -44,6 +45,14 @@ constexpr qint64 kSelectionHintHoldMs = 1800;
 constexpr qint64 kCopiedHoldMs = 1500;
 // Skip automatic background OCR on tiny swatches or giant stitched pictures (> 4K*4K); manual T / Shift+C still reads them.
 constexpr qint64 kAutoOcrMaxPixels = 16'000'000;
+
+// Showing a topmost owned window can lift the whole pin above a tracking
+// menu. Hover timers and asynchronous replies still run in its nested loop.
+bool inMenuLoop()
+{
+    GUITHREADINFO gui {sizeof gui};
+    return ::GetGUIThreadInfo(::GetCurrentThreadId(), &gui) && (gui.flags & GUI_INMENUMODE);
+}
 
 qint64 steadyNowMs()
 {
@@ -1080,7 +1089,7 @@ void PinWindow::syncPills()
     };
 
     QRect hintRect;
-    if (m_hintAlpha > 0 && !m_hint.isEmpty()) {
+    if (m_hintAlpha > 0 && !m_hint.isEmpty() && (m_hintPill.visible() || !inMenuLoop())) {
         const QSize size = PinPill::pillSize(m_hint, scale);
         const PinPillPlace place = placePinPill(picture, m_frame.border, size, bounds, PinPillEdge::Top, gap, inset, {}, close);
         hintRect = place.rect;
@@ -1090,7 +1099,7 @@ void PinWindow::syncPills()
     }
 
     const QString textLabel = m_pillAlpha > 0 && m_pillKind != PillKind::None && !m_picking ? textPillText() : QString();
-    if (!textLabel.isEmpty()) {
+    if (!textLabel.isEmpty() && (m_textPill.visible() || !inMenuLoop())) {
         const QSize size = PinPill::pillSize(textLabel, scale);
         const QRect avoid = hintRect.united(m_translateBar.rect());
         const PinPillPlace place = placePinPill(picture, m_frame.border, size, bounds, PinPillEdge::Bottom, gap, inset, avoid, close);
@@ -1124,7 +1133,7 @@ bool PinWindow::wantsTranslateBar() const
 
 void PinWindow::syncTranslateChrome()
 {
-    if (!wantsTranslateBar()) {
+    if (!wantsTranslateBar() || (!m_translateBar.visible() && inMenuLoop())) {
         m_translateBar.hide();
         if (!m_tracking || !m_translationShown || m_translateLayout.isEmpty())
             hideTranslateTip();
@@ -1153,7 +1162,8 @@ void PinWindow::hideTranslateTip()
 void PinWindow::showTranslateTipFor(int blockIndex)
 {
     if (!m_hwnd || !visibleNow() || m_form != PinForm::Full || !m_translationShown || m_dragging || m_picking
-        || (m_clickThrough && !m_reachable) || blockIndex < 0 || blockIndex >= m_translateLayout.blocks.size()) {
+        || (m_clickThrough && !m_reachable) || blockIndex < 0 || blockIndex >= m_translateLayout.blocks.size()
+        || inMenuLoop()) {
         hideTranslateTip();
         return;
     }
@@ -2026,11 +2036,8 @@ void PinWindow::setRecognizedLines(QList<RedactLine> lines, bool announce)
     // TrackPopupMenuEx dispatches OCR replies in its nested loop. Keep the
     // words, but leave the menu's cursor and stacking order alone (#877).
     // This also covers a menu on a different pin on the same UI thread.
-    if (!m_textMode) {
-        GUITHREADINFO gui {sizeof gui};
-        if (::GetGUIThreadInfo(::GetCurrentThreadId(), &gui) && (gui.flags & GUI_INMENUMODE))
-            return;
-    }
+    if (!m_textMode && inMenuLoop())
+        return;
     if (m_textMode) {
         showPill(PillKind::PickHint);
         render();

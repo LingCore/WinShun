@@ -428,33 +428,38 @@ QList<RedactLine> TranslatedLayout::selectableLines() const
 
         const double totalH = std::max(1.0, y);
         const double offsetY = (b.flags & Qt::AlignVCenter) ? std::max(0.0, (b.drawArea.height() - totalH) * 0.5) : 0.0;
-        const QFontMetricsF fm(font);
         for (int i = 0; i < layout.lineCount(); ++i) {
             const QTextLine tl = layout.lineAt(i);
-            const QString lineText = b.translated.mid(tl.textStart(), tl.textLength()).trimmed();
+            const auto raw = QStringView(b.translated).mid(tl.textStart(), tl.textLength());
+            const auto lineText = raw.trimmed();
             if (lineText.isEmpty())
                 continue;
+            const int start = tl.textStart() + static_cast<int>(lineText.data() - raw.data());
             const QRectF nat = tl.naturalTextRect();
             const double left = b.drawArea.left() + nat.left();
             const double top = b.drawArea.top() + offsetY + tl.y();
             const double width = std::max(1.0, nat.width());
             const double height = std::max(1.0, tl.height());
             RedactLine rl;
-            rl.text = lineText;
+            rl.text = lineText.toString();
             rl.quad = QPolygonF({
                 QPointF(left, top),
                 QPointF(left + width, top),
                 QPointF(left + width, top + height),
                 QPointF(left, top + height),
             });
-            // Character x ranges along the line for smooth partial selection.
-            double cx = left;
-            const double scaleX = fm.horizontalAdvance(lineText) > 0 ? width / fm.horizontalAdvance(lineText) : 1.0;
+            // RedactLine uses a UTF-16 index and a relative centre, even for
+            // centred and wrapped lines. Keep each shaped cluster together.
             rl.chars.reserve(lineText.size());
-            for (qsizetype c = 0; c < lineText.size(); ++c) {
-                const double adv = fm.horizontalAdvance(lineText.at(c)) * scaleX;
-                rl.chars.append({cx, cx + std::max(1.0, adv)});
-                cx += adv;
+            const int end = start + static_cast<int>(lineText.size());
+            for (int pos = start; pos < end;) {
+                const int next = std::clamp(layout.nextCursorPosition(pos), pos + 1, end);
+                const double middle = (tl.cursorToX(pos) + tl.cursorToX(next)) * 0.5;
+                const float along = static_cast<float>(std::clamp((middle - nat.left()) / width, 0.0, 1.0));
+                while (pos < next) {
+                    rl.chars.append({pos - start, along});
+                    ++pos;
+                }
             }
             out.append(std::move(rl));
         }
