@@ -75,6 +75,12 @@ struct HitZone {
     RECT rect {}; // physical pixels inside window
     int index = -1; // tab index or visible item index
     RECT icon {}; // unclipped physical icon bounds, without label or selection
+    bool truncated = false;
+};
+
+struct TabDrop {
+    int slot = -1; // gap in the original order, before removal
+    int scroll = 0;
 };
 
 // A wrapped gap has two visual positions: end of one row or start of the next.
@@ -120,6 +126,8 @@ struct RenderState {
     RECT itemViewport {};
     HitKind hoverButton = HitKind::None;
     int hoverTab = -1;
+    int dragFirstTab = -1;
+    int tabInsert = -1;
     int scrollY = 0; // physical pixels
     int maxScrollY = 0; // output populated by render()
     int itemsPerRow = 1;
@@ -163,6 +171,7 @@ public:
 
     // Hit-tests a physical window-relative point against the last rendered zones.
     static Insertion insertionSlot(const std::vector<HitZone>& hits, POINT pt, bool list);
+    static TabDrop tabDrop(const std::vector<HitZone>& hits, POINT pt, int count);
     static HitZone hitTest(const std::vector<HitZone>& hits, int px, int py);
     // True for controls that execute on every single click (so WM_LBUTTONDBLCLK
     // must dispatch as another single click rather than being swallowed).

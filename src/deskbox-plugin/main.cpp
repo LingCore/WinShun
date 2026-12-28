@@ -162,7 +162,7 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
         return b;
     };
 
-    enum class Preview { Normal, EmptyStorage, Capsule, TabDrop, MergeSource, Restore, AutoRestore, DesktopIcon, Reorder };
+    enum class Preview { Normal, EmptyStorage, Capsule, TabDrop, TabOrder, MergeSource, Restore, AutoRestore, DesktopIcon, Reorder };
     auto renderCase = [&](const wchar_t* fileName, const std::string& style, bool dark, const std::string& locale,
                           UINT dpi, const deskbox::Box& box, const std::vector<deskbox::FileEntry>& items,
                           const std::wstring& filter = {}, bool peek = false, const std::wstring& note = {},
@@ -188,6 +188,8 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
             st.statusNotice = deskbox::storageDropHint(look.lang);
         st.capsuleMode = preview == Preview::Capsule;
         st.tabDropTarget = preview == Preview::TabDrop;
+        if (preview == Preview::TabOrder)
+            st.tabInsert = box.activeTab - 1;
         if (preview == Preview::MergeSource) {
             st.mergeTargetTitle = locale == "en" ? L"Documents" : locale == "zh_TW" ? L"\u6587\u4ef6\u8cc7\u6599" : L"\u6587\u6863\u8d44\u6599";
         }
@@ -330,6 +332,15 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
                     {.id = "to5", .title = t5, .kind = deskbox::BoxKind::Folder, .folderPath = "%USERPROFILE%"},
                 };
                 ok &= renderCase((L"tab-overflow-narrow-" + suffix).c_str(), "fluent", dark, lang, dpi, manyTabs, items);
+                manyTabs.tabs.back().title = lang == "en" ? "Quarterly planning and project review documents"
+                    : lang == "zh_TW" ? "季度工作規劃與專案評審資料" : "季度工作规划与项目评审资料";
+                const UINT dragDpi = lang == "zh_TW" ? 120 : lang == "en" ? 168 : dpi;
+                ok &= renderCase((L"tab-order-" + suffix).c_str(), "fluent", dark, lang, dragDpi, manyTabs, {items.front()},
+                    {}, false, {}, Preview::TabOrder);
+                deskbox::Surface tip;
+                const auto tipLook = deskbox::lookOf(Json::Object {{"uiStyle", "fluent"}}, dark ? "dark" : "light", lang, 92, 0);
+                ok &= deskbox::renderThemedTooltip(tip, tipLook, dragDpi, winshun::wide(manyTabs.tabs.back().title), {})
+                    && deskbox::BoxRenderer::saveSurfacePng(tip, outDir / (L"tab-title-" + suffix));
 
                 deskbox::Box srcBox = makeBox(deskbox::kMinBoxWidth, 180, false, false, deskbox::ViewMode::Grid, false, lang != "en");
                 if (lang == "zh_TW")

@@ -521,8 +521,9 @@ std::vector<RectI> fitBoxRects(const std::vector<Box>& boxes, const std::vector<
     return fitted;
 }
 
-RectI snapBoxRect(RectI rect, const RectI& workArea, const std::vector<RectI>& siblings, bool snapGrid, bool collapsed, bool* didSnap)
+RectI snapBoxRect(RectI rect, const RectI& workArea, const std::vector<RectI>& siblings, MoveSnap options, bool* didSnap)
 {
+    const auto [snapGrid, collapsed, gap] = options;
     const int w = std::max(kMinBoxWidth, rect.width());
     // Rounded physical edges can differ by one logical pixel after a drag.
     const int h = collapsed ? kCollapsedHeight : std::max(kMinBoxHeight, rect.height());
@@ -563,17 +564,17 @@ RectI snapBoxRect(RectI rect, const RectI& workArea, const std::vector<RectI>& s
     trySnapY(workArea.bottom - h);
     trySnapY(workArea.bottom - h - kScreenMargin);
 
-    // Sibling boxes: align edges or dock with a compact kSnapGap gap.
+    // Sibling boxes: align edges or dock at the requested distance.
     for (const RectI& s : siblings) {
         trySnapX(s.left);
         trySnapX(s.right - w);
-        trySnapX(s.right + kSnapGap);
-        trySnapX(s.left - w - kSnapGap);
+        trySnapX(s.right + gap);
+        trySnapX(s.left - w - gap);
 
         trySnapY(s.top);
         trySnapY(s.bottom - h);
-        trySnapY(s.bottom + kSnapGap);
-        trySnapY(s.top - h - kSnapGap);
+        trySnapY(s.bottom + gap);
+        trySnapY(s.top - h - gap);
     }
 
     if (snappedX)
@@ -594,14 +595,14 @@ RectI snapBoxRect(RectI rect, const RectI& workArea, const std::vector<RectI>& s
 }
 
 RectI snapResizeRect(RectI rect, int resizeMask, const RectI& workArea, const std::vector<RectI>& siblings,
-    bool snapGrid, int grid, int edgeDist, bool* didSnap)
+    int gap, bool* didSnap)
 {
     // resizeMask bits: 1=left, 2=right, 4=bottom
     bool snapped = false;
 
     if ((resizeMask & 1) != 0) {
         int best = rect.left;
-        int bestDist = edgeDist + 1;
+        int bestDist = kSnapEdge + 1;
         auto consider = [&](int t) {
             if (rect.right - t < kMinBoxWidth) return;
             const int d = std::abs(rect.left - t);
@@ -611,13 +612,13 @@ RectI snapResizeRect(RectI rect, int resizeMask, const RectI& workArea, const st
         consider(workArea.left + kScreenMargin);
         for (const RectI& s : siblings) {
             consider(s.left);
-            consider(s.right + kSnapGap);
+            consider(s.right + gap);
         }
-        if (bestDist <= edgeDist) { rect.left = best; snapped = true; }
+        if (bestDist <= kSnapEdge) { rect.left = best; snapped = true; }
     }
     if ((resizeMask & 2) != 0) {
         int best = rect.right;
-        int bestDist = edgeDist + 1;
+        int bestDist = kSnapEdge + 1;
         auto consider = [&](int t) {
             if (t - rect.left < kMinBoxWidth) return;
             const int d = std::abs(rect.right - t);
@@ -627,13 +628,13 @@ RectI snapResizeRect(RectI rect, int resizeMask, const RectI& workArea, const st
         consider(workArea.right - kScreenMargin);
         for (const RectI& s : siblings) {
             consider(s.right);
-            consider(s.left - kSnapGap);
+            consider(s.left - gap);
         }
-        if (bestDist <= edgeDist) { rect.right = best; snapped = true; }
+        if (bestDist <= kSnapEdge) { rect.right = best; snapped = true; }
     }
     if ((resizeMask & 4) != 0) {
         int best = rect.bottom;
-        int bestDist = edgeDist + 1;
+        int bestDist = kSnapEdge + 1;
         auto consider = [&](int t) {
             if (t - rect.top < kMinBoxHeight) return;
             const int d = std::abs(rect.bottom - t);
@@ -643,15 +644,28 @@ RectI snapResizeRect(RectI rect, int resizeMask, const RectI& workArea, const st
         consider(workArea.bottom - kScreenMargin);
         for (const RectI& s : siblings) {
             consider(s.bottom);
-            consider(s.top - kSnapGap);
+            consider(s.top - gap);
         }
-        if (bestDist <= edgeDist) { rect.bottom = best; snapped = true; }
+        if (bestDist <= kSnapEdge) { rect.bottom = best; snapped = true; }
     }
-    (void)snapGrid;
-    (void)grid;
     if (didSnap)
         *didSnap = snapped;
     return clampBoxRect(rect, workArea, false);
+}
+
+bool moveActiveTab(Box& box, int slot)
+{
+    const int from = box.activeTab;
+    const int count = static_cast<int>(box.tabs.size());
+    if (box.locked || from < 0 || from >= count || slot < 0 || slot > count || slot == from || slot == from + 1)
+        return false;
+    auto first = box.tabs.begin();
+    if (slot < from)
+        std::rotate(first + slot, first + from, first + from + 1);
+    else
+        std::rotate(first + from, first + from + 1, first + slot);
+    box.activeTab = slot < from ? slot : slot - 1;
+    return true;
 }
 
 bool mergeTabIntoBox(LayoutState& state, const std::string& sourceBoxId, const std::string& tabId, const std::string& targetBoxId)

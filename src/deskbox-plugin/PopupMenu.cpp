@@ -822,12 +822,13 @@ bool renderThemedTooltip(Surface& surface, const Look& look, UINT dpi, const std
         fmtDetail->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
 
     ComPtr<IDWriteTextLayout> titleLay;
-    if (FAILED(write->CreateTextLayout(title.c_str(), static_cast<UINT32>(title.size()), fmtTitle.Get(), maxContentW, 96.f * scale, &titleLay)))
+    const float titleLimit = (detail.empty() ? 360.f : 96.f) * scale;
+    if (FAILED(write->CreateTextLayout(title.c_str(), static_cast<UINT32>(title.size()), fmtTitle.Get(), maxContentW, titleLimit, &titleLay)))
         return false;
     DWRITE_TEXT_METRICS tm {};
     titleLay->GetMetrics(&tm);
     const float titleW = std::min(maxContentW, std::ceil(tm.widthIncludingTrailingWhitespace));
-    const float titleH = std::min(56.f * scale, std::ceil(tm.height));
+    const float titleH = std::min(detail.empty() ? titleLimit : 56.f * scale, std::ceil(tm.height));
 
     float detailW = 0.f;
     float detailH = 0.f;

@@ -691,7 +691,9 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
         const float overflowW = btnSize;
         const float stripW = hasOverflow ? std::max(minTabW, tabAvailW - overflowW - tabGap) : tabAvailW;
         const int visCount = hasOverflow ? std::min(static_cast<int>(tabCount), maxTabsFor(stripW)) : static_cast<int>(tabCount);
-        const int startIdx = activeIdx >= visCount ? (activeIdx - visCount + 1) : 0;
+        const int startIdx = state.dragFirstTab >= 0
+            ? std::min(state.dragFirstTab, static_cast<int>(tabCount) - visCount)
+            : std::max(0, activeIdx - visCount + 1);
         const int endIdx = std::min(static_cast<int>(tabCount), startIdx + visCount);
 
         std::vector<float> wantW(static_cast<std::size_t>(endIdx - startIdx), minTabW);
@@ -735,6 +737,12 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
                 break;
             const D2D1_RECT_F tabR = D2D1::RectF(tx, btnY, tx + clampedW, btnY + btnSize);
             hits.push_back(HitZone {HitKind::Tab, makeRect(tabR.left, tabR.top, tabR.right, tabR.bottom), idx});
+            hits.back().truncated = wantW[static_cast<std::size_t>(idx - startIdx)] > clampedW + 4.f * scale;
+            if (state.tabInsert == idx || (idx + 1 == endIdx && state.tabInsert == endIdx)) {
+                const float x = state.tabInsert == idx ? tabR.left - tabGap * .5f : tabR.right + tabGap * .5f;
+                fillRound(m_target, m_brush, D2D1::RectF(x - scale, tabR.top, x + scale, tabR.bottom),
+                    scale, toD2D(activeAccent));
+            }
             if (isActive) {
                 fillRound(m_target, m_brush, tabR, look.smallRadius * scale, toD2D(look.layer, 0.92f));
                 const float indW = std::max(12.f * scale, clampedW * 0.42f);
@@ -1150,6 +1158,38 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
         return false;
     }
     return SUCCEEDED(endHr);
+}
+
+TabDrop BoxRenderer::tabDrop(const std::vector<HitZone>& hits, POINT pt, int count)
+{
+    const HitZone* first = nullptr;
+    const HitZone* last = nullptr;
+    int right = 0;
+    int slot = -1;
+    for (const auto& hit : hits) {
+        if (hit.kind == HitKind::TabOverflow)
+            right = hit.rect.right;
+        if (hit.kind == HitKind::HeaderDrag) {
+            if (!::PtInRect(&hit.rect, pt))
+                return {};
+            break;
+        }
+        if (hit.kind != HitKind::Tab)
+            continue;
+        if (!first)
+            first = &hit;
+        last = &hit;
+        if (slot < 0 && pt.x < (hit.rect.left + hit.rect.right) / 2)
+            slot = hit.index;
+    }
+    if (!first)
+        return {};
+    const int edge = (first->rect.bottom - first->rect.top) / 2;
+    if (pt.x < first->rect.left - edge || pt.x > std::max<int>(right, last->rect.right + edge))
+        return {};
+    const bool back = first->index > 0 && pt.x < first->rect.left + edge;
+    const bool forward = last->index + 1 < count && pt.x >= last->rect.right - edge;
+    return {slot < 0 ? last->index + 1 : slot, back ? -1 : forward ? 1 : 0};
 }
 
 Insertion BoxRenderer::insertionSlot(const std::vector<HitZone>& hits, POINT pt, bool list)

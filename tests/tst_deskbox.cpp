@@ -504,13 +504,110 @@ private slots:
         QVERIFY(::EqualRect(&bar, &restored));
     }
 
+    void dragTabsAndSnapBoxes()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto dir = std::filesystem::path(temp.path().toStdWString());
+        const auto file = dir / L"layout.json";
+        const auto work = primaryWorkAreaLogical();
+        LayoutState layout {.nativeDesktop = true, .onboardingShown = true};
+        for (int i : {0, 1}) {
+            auto& box = layout.boxes.emplace_back();
+            box.id = std::to_string(i);
+            box.x = work.left + 32;
+            box.y = work.top + 24 + i * 240;
+            box.width = i ? kMinBoxWidth : 420;
+            box.height = 180;
+            for (const auto* name : {"A", "B", "C", "D", "E"})
+                box.tabs.push_back(Tab {.id = box.id + name, .title = name, .kind = BoxKind::Note});
+        }
+        QVERIFY(saveLayoutFile(file, layout));
+        QProcess proc;
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.insert(u"WINSHUN_DESKBOX_NO_DESKTOP_TOGGLE"_s, u"1"_s);
+        proc.setProcessEnvironment(env);
+        proc.start(QString::fromUtf8(WINSHUN_DESKBOX_EXE), {});
+        QVERIFY(proc.waitForStarted());
+        const auto stop = qScopeGuard([&] {
+            rpcCall(proc, 2, u"shutdown"_s, {});
+            proc.waitForFinished(5000);
+        });
+        QVERIFY(rpcCall(proc, 1, u"initialize"_s, {
+            {u"dataDir"_s, temp.path()}, {u"pluginDir"_s, temp.path()},
+            {u"settings"_s, QJsonObject {{u"boxBlur"_s, 0}}},
+        }).contains(u"result"_s));
+        const auto windows = [&](const wchar_t* cls) {
+            std::vector<HWND> result;
+            HWND h = nullptr;
+            while ((h = ::FindWindowExW(nullptr, h, cls, nullptr))) {
+                DWORD pid = 0;
+                ::GetWindowThreadProcessId(h, &pid);
+                if (pid == static_cast<DWORD>(proc.processId()) && ::IsWindowVisible(h))
+                    result.push_back(h);
+            }
+            return result;
+        };
+        const auto rect = [](HWND h) { RECT r {}; ::GetWindowRect(h, &r); return r; };
+        constexpr auto cls = L"WinShunDeskBoxWindow";
+        QTRY_COMPARE(windows(cls).size(), 2u);
+        auto boxes = windows(cls);
+        if (rect(boxes[0]).top > rect(boxes[1]).top)
+            std::swap(boxes[0], boxes[1]);
+        const auto h = boxes.front();
+        const auto dpi = dpiForWindow(h);
+        const auto pt = [dpi](int x, int y) { return MAKELPARAM(::MulDiv(x, dpi, 96), ::MulDiv(y, dpi, 96)); };
+        const auto drag = [&](LPARAM start, LPARAM end, WPARAM keys = 0) {
+            ::SendMessageW(h, WM_LBUTTONDOWN, MK_LBUTTON | keys, start);
+            ::SendMessageW(h, WM_MOUSEMOVE, MK_LBUTTON | keys, end);
+            ::SendMessageW(h, WM_LBUTTONUP, keys, end);
+        };
+        drag(pt(24, 19), pt(136, 19)); // A after C, still selected
+        const auto order = [&]() -> std::string {
+            auto saved = loadLayoutFile(file);
+            if (!saved || saved->boxes.size() != 2 || saved->boxes.front().tabs.size() != 5)
+                return {};
+            const auto& box = saved->boxes.front();
+            return box.tabs[0].title + box.tabs[1].title + box.tabs[2].title + box.currentTab()->title;
+        };
+        QTRY_COMPARE_WITH_TIMEOUT(order(), std::string("BCAA"), 1500);
+        drag(pt(123, 19), pt(16, 19));
+        QTRY_COMPARE_WITH_TIMEOUT(order(), std::string("ABCA"), 1500);
+        ::SendMessageW(h, WM_LBUTTONDOWN, MK_LBUTTON, pt(24, 19));
+        ::SendMessageW(h, WM_MOUSEMOVE, MK_LBUTTON, pt(136, 19));
+        ::SendMessageW(h, WM_KEYDOWN, VK_ESCAPE, 0);
+        ::SendMessageW(h, WM_LBUTTONUP, 0, pt(136, 19));
+        // Move A beyond the visible pair in a narrow strip.
+        const auto narrow = boxes.back();
+        ::SendMessageW(narrow, WM_LBUTTONDOWN, MK_LBUTTON, pt(24, 19));
+        ::SendMessageW(narrow, WM_MOUSEMOVE, MK_LBUTTON, pt(110, 19));
+        QTest::qWait(1450); // three 400 ms edge-scroll ticks
+        ::SendMessageW(narrow, WM_LBUTTONUP, 0, pt(110, 19));
+        const auto movedToEnd = [&]() {
+            const auto saved = loadLayoutFile(file);
+            if (!saved || saved->boxes.size() != 2)
+                return false;
+            const auto& last = saved->boxes.back();
+            return last.activeTab == 4 && last.tabs.size() == 5 && last.tabs.back().title == "A";
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(movedToEnd(), 1500);
+        QCOMPARE(order(), std::string("ABCA"));
+        const auto lower = rect(boxes.back());
+        drag(pt(110, 178), pt(110, 235), MK_SHIFT);
+        QCOMPARE(rect(h).bottom, lower.top);
+        drag(pt(110, 238), pt(110, 231));
+        QCOMPARE(rect(h).bottom, ::MulDiv(layout.boxes[1].y - kSnapGap, dpi, 96));
+        drag(pt(64, 3), pt(64, 8), MK_SHIFT);
+        QCOMPARE(rect(h).bottom, lower.top);
+    }
+
     void dragRolledHeaderAtFractionalDpi()
     {
         // At 125%, a 48 px header can span 39 logical pixels after rounding both edges.
         const RectI work {0, 0, 1536, 824};
         const RectI dragged {31, ::MulDiv(979, 96, 120), 379, ::MulDiv(1027, 96, 120)};
         QCOMPARE(dragged.height(), 39);
-        const auto snapped = snapBoxRect(dragged, work, {}, true, true);
+        const auto snapped = snapBoxRect(dragged, work, {}, {.grid = true, .collapsed = true});
         QCOMPARE(snapped.height(), kCollapsedHeight);
         QCOMPARE(snapped.bottom, work.bottom);
     }
@@ -520,7 +617,7 @@ private slots:
         // Live drag and release must use the same right and bottom edges.
         const RectI work {0, 0, 1536, 824};
         const RectI guide {0, 0, 254, 158};
-        const auto aligned = snapBoxRect({34, 18, 255, 159}, work, {guide}, false);
+        const auto aligned = snapBoxRect({34, 18, 255, 159}, work, {guide});
         QCOMPARE(aligned.right, guide.right);
         QCOMPARE(aligned.bottom, guide.bottom);
         for (UINT dpi : {96u, 120u, 144u, 168u}) {
@@ -547,27 +644,31 @@ private slots:
         QCOMPARE(collapsed.bottom, 1040);
 
         // Snapping near screen edge (within kSnapEdge) snaps to outer kScreenMargin.
-        const RectI nearRight = snapBoxRect(RectI {1920 - 340 - 16, 18, 1920 - 16, 318}, work, {}, true);
+        const RectI nearRight = snapBoxRect(RectI {1920 - 340 - 16, 18, 1920 - 16, 318}, work, {}, {.grid = true});
         QCOMPARE(nearRight.right, 1920 - kScreenMargin);
         QCOMPARE(nearRight.top, kScreenMargin);
 
         // Snapping near sibling box docks cleanly with compact kSnapGap (6px) and aligned left edge.
         const RectI sibling {1400, 12, 1744, 320};
         bool didSnap = false;
-        const RectI below = snapBoxRect(RectI {1404, 330, 1748, 630}, work, {sibling}, true, false, &didSnap);
+        const RectI below = snapBoxRect(RectI {1404, 330, 1748, 630}, work, {sibling}, {.grid = true}, &didSnap);
         QVERIFY(didSnap);
         QCOMPARE(below.left, 1400);
         QCOMPARE(below.top, 320 + kSnapGap);
+        const auto flush = snapBoxRect({1058, 20, 1402, 320}, work, {sibling}, {.gap = 0});
+        QCOMPARE(flush.right, sibling.left);
+        QCOMPARE(snapResizeRect({1060, 20, 1396, 320}, 2, work, {sibling}, 0).right, sibling.left);
+        QCOMPARE(snapResizeRect({1404, 20, 1744, 320}, 1, work, {flush}, 0).left, flush.right);
 
         // Live resize snapping aligns right edge to sibling right edge, and bottom to sibling top - kSnapGap.
         bool didResizeSnap = false;
-        const RectI resized = snapResizeRect(RectI {1400, 326, 1738, 626}, 2, work, {sibling}, false, kSnapGrid, kSnapEdge, &didResizeSnap);
+        const RectI resized = snapResizeRect(RectI {1400, 326, 1738, 626}, 2, work, {sibling}, kSnapGap, &didResizeSnap);
         QVERIFY(didResizeSnap);
         QCOMPARE(resized.right, 1744);
 
         const RectI lowerSibling {1400, 640, 1744, 920};
         bool didBottomSnap = false;
-        const RectI resizedBottom = snapResizeRect(RectI {1400, 326, 1744, 630}, 4, work, {lowerSibling}, false, kSnapGrid, kSnapEdge, &didBottomSnap);
+        const RectI resizedBottom = snapResizeRect(RectI {1400, 326, 1744, 630}, 4, work, {lowerSibling}, kSnapGap, &didBottomSnap);
         QVERIFY(didBottomSnap);
         QCOMPARE(resizedBottom.bottom, 640 - kSnapGap);
 
@@ -1357,6 +1458,26 @@ private slots:
             QVERIFY(activeTabHit->rect.right <= overflowHit->rect.left);
             QVERIFY(overflowHit->rect.right <= privHit->rect.left);
             QVERIFY(BoxRenderer::isSingleClickControl(HitKind::TabOverflow));
+            crowded.box.tabs.back().title = "Quarterly planning and project review documents";
+            QVERIFY(renderer.render(narrowSurf, look, 144, crowded, narrowHits));
+            const auto clipped = std::ranges::find_if(narrowHits, [](const HitZone& z) {
+                return z.kind == HitKind::Tab && z.index == 4 && z.truncated;
+            });
+            QVERIFY(clipped != narrowHits.end());
+            const auto first = std::ranges::find(narrowHits, HitKind::Tab, &HitZone::kind);
+            QVERIFY(!first->truncated);
+            const auto left = BoxRenderer::tabDrop(narrowHits, {first->rect.left, first->rect.top}, 5);
+            QCOMPARE(left.slot, first->index);
+            QCOMPARE(left.scroll, -1);
+            QCOMPARE(BoxRenderer::tabDrop(narrowHits, {first->rect.left, 120}, 5).slot, -1);
+            crowded.dragFirstTab = 0;
+            QVERIFY(renderer.render(narrowSurf, look, 144, crowded, narrowHits));
+            const auto more = std::ranges::find(narrowHits, HitKind::TabOverflow, &HitZone::kind);
+            QVERIFY(more != narrowHits.end());
+            const auto right = BoxRenderer::tabDrop(narrowHits, {more->rect.left, more->rect.top}, 5);
+            QCOMPARE(right.scroll, 1);
+            QCOMPARE(right.slot, 2);
+            crowded.dragFirstTab = -1;
 
             // Merge source pill + collapsed tab drop target render cleanly without crash.
             crowded.mergeTargetTitle = L"文档资料";

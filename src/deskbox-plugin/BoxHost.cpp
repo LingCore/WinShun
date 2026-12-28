@@ -36,6 +36,7 @@ constexpr UINT_PTR kTimerEdgeTuck = 2;
 constexpr UINT_PTR kTimerScroll = 3;
 constexpr UINT_PTR kTimerTooltip = 4;
 constexpr UINT_PTR kTimerDesktopMenu = 6;
+constexpr UINT_PTR kTimerTabScroll = 7;
 constexpr UINT kDesktopMenuTimeoutMs = 2500;
 constexpr UINT_PTR kTimerCaret = 5;
 constexpr UINT_PTR kTimerHostIconFlush = 1;
@@ -58,6 +59,25 @@ enum class DragMode {
     TabPress,
     TabDrag,
 };
+
+int resizeEdges(DragMode mode)
+{
+    switch (mode) {
+    case DragMode::ResizeLeft: return 1;
+    case DragMode::ResizeRight: return 2;
+    case DragMode::ResizeBottom: return 4;
+    case DragMode::ResizeBottomLeft: return 1 | 4;
+    case DragMode::ResizeBottomRight: return 2 | 4;
+    default: return 0;
+    }
+}
+
+POINT screenPoint(HWND hwnd, LPARAM lp)
+{
+    POINT pt {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+    ::ClientToScreen(hwnd, &pt);
+    return pt;
+}
 
 struct AccentPreset {
     const char* hex;
@@ -263,7 +283,17 @@ struct BoxHost::BoxWindow {
         const Tab* tab = state.box.currentTab();
         return tab && tab->kind == BoxKind::Folder && subPathStack.empty() && isDesktopToken(tab->folderPath);
     }
-    int tabPressIndex = -1;
+    std::string pressedTabId;
+    int tabScroll = 0;
+    POINT tabDragClient {};
+    void clearTabDrag()
+    {
+        if (tabScroll)
+            ::KillTimer(hwnd, kTimerTabScroll);
+        tabScroll = 0;
+        state.tabInsert = state.dragFirstTab = -1;
+        pressedTabId.clear();
+    }
     HitKind lastDownHitKind = HitKind::None;
     RECT dragStartWindowRect {};
     bool trackingMouse = false;
@@ -2210,18 +2240,39 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                 ::SetTimer(m_hostHwnd, kTimerHostIdleTrim, 15000, nullptr);
             return 0;
         }
+        if (wp == kTimerTabScroll) {
+            if (bw.dragMode == DragMode::TabDrag && bw.tabScroll) {
+                bw.state.dragFirstTab += bw.tabScroll;
+                bw.state.tabInsert += bw.tabScroll;
+                paintBox(bw);
+                if (bw.state.dragFirstTab <= 0 || bw.state.tabInsert >= static_cast<int>(bw.state.box.tabs.size())) {
+                    ::KillTimer(bw.hwnd, kTimerTabScroll);
+                    bw.tabScroll = 0;
+                }
+            }
+            return 0;
+        }
         if (wp == kTimerTooltip) {
             ::KillTimer(bw.hwnd, kTimerTooltip);
             if (m_menuOpen || bw.dragMode != DragMode::None || bw.state.wheelMotion != WheelMotion::Idle
-                || bw.state.box.collapsed || bw.state.capsuleMode || bw.state.globalPrivacy || bw.state.box.privacy) {
+                || bw.state.capsuleMode || bw.state.globalPrivacy || bw.state.box.privacy) {
                 return 0;
             }
-            if (bw.state.hoverIndex >= 0 && bw.state.hoverIndex < static_cast<int>(bw.state.visibleItems.size())) {
-                Look look;
-                {
-                    const std::lock_guard lock(m_mutex);
-                    look = m_look;
+            Look look;
+            {
+                const std::lock_guard lock(m_mutex);
+                look = m_look;
+            }
+            if (bw.state.hoverTab >= 0 && bw.state.hoverTab < static_cast<int>(bw.state.box.tabs.size())) {
+                for (const auto& hit : bw.hits) {
+                    if (hit.kind == HitKind::Tab && hit.index == bw.state.hoverTab && hit.truncated) {
+                        POINT anchor {hit.rect.left, hit.rect.bottom};
+                        ::ClientToScreen(bw.hwnd, &anchor);
+                        m_tooltip.show(anchor, look, winshun::wide(bw.state.box.tabs[hit.index].title), {});
+                        break;
+                    }
                 }
+            } else if (!bw.state.box.collapsed && bw.state.hoverIndex >= 0 && bw.state.hoverIndex < static_cast<int>(bw.state.visibleItems.size())) {
                 const bool zh = look.lang != Lang::En;
                 const FileEntry& entry = bw.state.visibleItems[static_cast<std::size_t>(bw.state.hoverIndex)];
                 std::wstring detail;
@@ -2286,17 +2337,28 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         }
 
         if (bw.dragMode == DragMode::TabPress) {
-            POINT cur {};
-            ::GetCursorPos(&cur);
+            const POINT cur = screenPoint(bw.hwnd, lp);
             if (std::abs(cur.x - bw.dragStartScreen.x) >= 10 || std::abs(cur.y - bw.dragStartScreen.y) >= 10)
                 bw.dragMode = DragMode::TabDrag;
             else
                 return 0;
         }
         if (bw.dragMode == DragMode::TabDrag) {
-            POINT cur {};
-            ::GetCursorPos(&cur);
-            BoxWindow* target = findBoxWindowAtScreen(cur, bw.id);
+            const POINT cur = screenPoint(bw.hwnd, lp);
+            bw.tabDragClient = {x, y};
+            const auto drop = BoxRenderer::tabDrop(bw.hits, bw.tabDragClient, static_cast<int>(bw.state.box.tabs.size()));
+            BoxWindow* target = drop.slot >= 0 ? nullptr : findBoxWindowAtScreen(cur, bw.id);
+            if (bw.tabScroll != drop.scroll) {
+                bw.tabScroll = drop.scroll;
+                if (bw.tabScroll)
+                    ::SetTimer(bw.hwnd, kTimerTabScroll, 400, nullptr);
+                else
+                    ::KillTimer(bw.hwnd, kTimerTabScroll);
+            }
+            if (bw.state.tabInsert != drop.slot) {
+                bw.state.tabInsert = drop.slot;
+                paintBox(bw);
+            }
             for (auto& [otherId, otherBw] : m_windows) {
                 const bool want = (otherBw.get() == target);
                 if (otherBw->state.tabDropTarget != want) {
@@ -2304,7 +2366,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                     paintBox(*otherBw);
                 }
             }
-            ::SetCursor(::LoadCursorW(nullptr, target ? IDC_HAND : IDC_SIZEALL));
+            ::SetCursor(::LoadCursorW(nullptr, drop.slot >= 0 ? IDC_SIZEWE : target ? IDC_HAND : IDC_SIZEALL));
             return 0;
         }
 
@@ -2338,8 +2400,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                 return 0;
             }
         } else if (bw.dragMode != DragMode::None && bw.dragMode != DragMode::ItemPress) {
-            POINT cur {};
-            ::GetCursorPos(&cur);
+            const POINT cur = screenPoint(bw.hwnd, lp);
             const int dx = cur.x - bw.dragStartScreen.x;
             const int dy = cur.y - bw.dragStartScreen.y;
             if (bw.dragMode == DragMode::HeaderPress) {
@@ -2349,43 +2410,24 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             }
             RECT r = bw.dragStartWindowRect;
             UINT dpi = dpiForWindow(bw.hwnd);
-            const RectI work = workAreaLogicalForRect(r, &dpi);
+            workAreaLogicalForRect(r, &dpi);
             const double scale = static_cast<double>(dpi) / 96.0;
             const int minW = static_cast<int>(std::lround(kMinBoxWidth * scale));
             const int minH = static_cast<int>(std::lround(kMinBoxHeight * scale));
-            int resizeMask = 0;
-            switch (bw.dragMode) {
-            case DragMode::Move:
+            const int resizeMask = resizeEdges(bw.dragMode);
+            if (bw.dragMode == DragMode::Move)
                 ::OffsetRect(&r, dx, dy);
-                break;
-            case DragMode::ResizeRight:
-                r.right = std::max(r.left + minW, r.right + dx);
-                resizeMask = 2;
-                break;
-            case DragMode::ResizeLeft:
+            if (resizeMask & 1)
                 r.left = std::min(r.right - minW, r.left + dx);
-                resizeMask = 1;
-                break;
-            case DragMode::ResizeBottom:
-                r.bottom = std::max(r.top + minH, r.bottom + dy);
-                resizeMask = 4;
-                break;
-            case DragMode::ResizeBottomRight:
+            if (resizeMask & 2)
                 r.right = std::max(r.left + minW, r.right + dx);
+            if (resizeMask & 4)
                 r.bottom = std::max(r.top + minH, r.bottom + dy);
-                resizeMask = 2 | 4;
-                break;
-            case DragMode::ResizeBottomLeft:
-                r.left = std::min(r.right - minW, r.left + dx);
-                r.bottom = std::max(r.top + minH, r.bottom + dy);
-                resizeMask = 1 | 4;
-                break;
-            default:
-                break;
-            }
 
+            const bool flush = (wp & MK_SHIFT) != 0;
+            const int gap = flush ? 0 : kSnapGap;
             // Dragging a whole box over another box's header offers a one-drop merge.
-            BoxWindow* mergeTarget = (bw.dragMode == DragMode::Move && !bw.state.desktopIcon)
+            BoxWindow* mergeTarget = (!flush && bw.dragMode == DragMode::Move && !bw.state.desktopIcon)
                 ? findBoxHeaderAtScreen(cur, bw.id)
                 : nullptr;
             if (bw.dragMode == DragMode::Move) {
@@ -2416,14 +2458,14 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             }
             const bool altHeld = (::GetKeyState(VK_MENU) & 0x8000) != 0;
             bool didSnap = false;
-            if (snapEnabled && !altHeld && !mergeTarget) {
+            if ((snapEnabled || flush) && !altHeld && !mergeTarget) {
                 UINT curDpi = dpi;
                 const RectI curWork = workAreaLogicalForRect(r, &curDpi);
                 const auto logical = logicalRect(r, curDpi);
                 const auto siblings = siblingRects(bw, curDpi);
                 const RectI snapped = bw.dragMode == DragMode::Move
-                    ? snapBoxRect(logical, curWork, siblings, false, bw.state.box.collapsed, &didSnap)
-                    : snapResizeRect(logical, resizeMask, curWork, siblings, false, kSnapGrid, kSnapEdge, &didSnap);
+                    ? snapBoxRect(logical, curWork, siblings, {.collapsed = bw.state.box.collapsed, .gap = gap}, &didSnap)
+                    : snapResizeRect(logical, resizeMask, curWork, siblings, gap, &didSnap);
                 const auto px = boxPixelRect(snapped, curDpi);
                 r = {px.left, px.top, px.right, px.bottom};
             }
@@ -2464,10 +2506,10 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             ? z.kind
             : HitKind::None;
         if (newHoverItem != bw.state.hoverIndex || newHoverTab != bw.state.hoverTab || newHoverBtn != bw.state.hoverButton) {
-            if (newHoverItem != bw.state.hoverIndex) {
+            if (newHoverItem != bw.state.hoverIndex || newHoverTab != bw.state.hoverTab) {
                 m_tooltip.hide();
                 ::KillTimer(bw.hwnd, kTimerTooltip);
-                if (newHoverItem >= 0 && !bw.state.globalPrivacy && !bw.state.box.privacy)
+                if ((newHoverItem >= 0 || (newHoverTab >= 0 && z.truncated)) && !bw.state.globalPrivacy && !bw.state.box.privacy)
                     ::SetTimer(bw.hwnd, kTimerTooltip, 450, nullptr);
             }
             bw.state.hoverIndex = newHoverItem;
@@ -2504,13 +2546,16 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         switch (z.kind) {
         case HitKind::Tab:
             if (z.index >= 0 && z.index < static_cast<int>(bw.state.box.tabs.size())) {
-                switchActiveTab(bw, z.index);
                 if (!bw.state.box.locked) {
                     bw.dragMode = DragMode::TabPress;
-                    bw.tabPressIndex = z.index;
-                    ::GetCursorPos(&bw.dragStartScreen);
+                    bw.pressedTabId = bw.state.box.tabs[z.index].id;
+                    bw.state.hoverTab = -1;
+                    const auto first = std::ranges::find(bw.hits, HitKind::Tab, &HitZone::kind);
+                    bw.state.dragFirstTab = first->index;
+                    bw.dragStartScreen = screenPoint(bw.hwnd, lp);
                     ::SetCapture(bw.hwnd);
                 }
+                switchActiveTab(bw, z.index);
             }
             return 0;
         case HitKind::TabOverflow:
@@ -2620,7 +2665,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             if (!bw.state.box.locked) {
                 // The first click of a double-click must not snap or save a temporary position.
                 bw.dragMode = DragMode::HeaderPress;
-                ::GetCursorPos(&bw.dragStartScreen);
+                bw.dragStartScreen = screenPoint(bw.hwnd, lp);
                 ::GetWindowRect(bw.hwnd, &bw.dragStartWindowRect);
                 ::SetCapture(bw.hwnd);
             }
@@ -2636,7 +2681,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                     : z.kind == HitKind::ResizeBottom              ? DragMode::ResizeBottom
                     : z.kind == HitKind::ResizeBottomLeft          ? DragMode::ResizeBottomLeft
                                                                    : DragMode::ResizeBottomRight;
-                ::GetCursorPos(&bw.dragStartScreen);
+                bw.dragStartScreen = screenPoint(bw.hwnd, lp);
                 ::GetWindowRect(bw.hwnd, &bw.dragStartWindowRect);
                 ::SetCapture(bw.hwnd);
             }
@@ -2655,18 +2700,30 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             const bool wasSnapActive = bw.state.snapActive;
             bw.dragMode = DragMode::None;
             bw.itemPressPath.clear();
-            bw.tabPressIndex = -1;
+            const bool wasTabPress = !bw.pressedTabId.empty();
+            bw.clearTabDrag();
             bw.state.snapActive = false;
             if (hadDropHighlights)
                 clearTabDropHighlights();
-            if (wasSnapActive)
+            if (wasSnapActive || wasTabPress)
                 paintBox(bw);
         }
         break;
     case WM_LBUTTONUP: {
         if (bw.dragMode != DragMode::None) {
             const DragMode finished = bw.dragMode;
-            const int draggedTabIdx = bw.tabPressIndex;
+            int tabSlot = -1;
+            bool validTab = false;
+            if (finished == DragMode::TabDrag) {
+                const auto* active = bw.state.box.currentTab();
+                validTab = active && active->id == bw.pressedTabId && !bw.state.box.locked;
+                // Scrolling may have brought different-width tabs under a stationary pointer.
+                // In that case commit the insertion line that was actually shown.
+                const POINT pt {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+                tabSlot = pt.x == bw.tabDragClient.x && pt.y == bw.tabDragClient.y
+                    ? bw.state.tabInsert
+                    : BoxRenderer::tabDrop(bw.hits, pt, static_cast<int>(bw.state.box.tabs.size())).slot;
+            }
             if (finished == DragMode::ItemPress && bw.selectOnRelease) {
                 const auto& items = bw.state.visibleItems;
                 const auto at = std::ranges::find(items, bw.itemPressPath, &FileEntry::fullPath);
@@ -2676,17 +2733,25 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             }
             bw.dragMode = DragMode::None;
             bw.itemPressPath.clear();
-            bw.tabPressIndex = -1;
+            bw.clearTabDrag();
             bw.state.snapActive = false;
             ::ReleaseCapture();
 
+            if (finished == DragMode::TabPress) {
+                paintBox(bw);
+                return 0;
+            }
             if (finished == DragMode::TabDrag) {
                 clearTabDropHighlights();
-                if (draggedTabIdx >= 0 && draggedTabIdx < static_cast<int>(bw.state.box.tabs.size())) {
+                if (validTab && tabSlot >= 0 && moveActiveTab(bw.state.box, tabSlot)) {
+                    updateOtherTabSearchHint(bw);
+                    saveAndNotifyLayout();
+                }
+                paintBox(bw);
+                if (validTab && tabSlot < 0) {
                     const std::string srcBoxId = bw.id;
-                    const std::string tabId = bw.state.box.tabs[static_cast<std::size_t>(draggedTabIdx)].id;
-                    POINT cur {};
-                    ::GetCursorPos(&cur);
+                    const std::string tabId = bw.state.box.currentTab()->id;
+                    const POINT cur = screenPoint(bw.hwnd, lp);
                     if (BoxWindow* target = findBoxWindowAtScreen(cur, srcBoxId)) {
                         const std::string dstBoxId = target->id;
                         bool merged = false;
@@ -2732,11 +2797,11 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                 paintBox(bw);
                 return 0;
             }
-            if (finished != DragMode::ItemPress && finished != DragMode::TabPress && finished != DragMode::HeaderPress) {
+            if (finished != DragMode::ItemPress && finished != DragMode::HeaderPress) {
+                const bool flush = (wp & MK_SHIFT) != 0;
                 if (finished == DragMode::Move && !bw.state.desktopIcon) {
-                    POINT cur {};
-                    ::GetCursorPos(&cur);
-                    BoxWindow* mergeTarget = findBoxHeaderAtScreen(cur, bw.id);
+                    const POINT cur = screenPoint(bw.hwnd, lp);
+                    BoxWindow* mergeTarget = flush ? nullptr : findBoxHeaderAtScreen(cur, bw.id);
                     clearTabDropHighlights();
                     if (mergeTarget) {
                         const std::string srcBoxId = bw.id;
@@ -2765,11 +2830,15 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                     const std::lock_guard lock(m_mutex);
                     snap = m_settings.snapToGrid;
                 }
-                const auto siblings = siblingRects(bw, dpi);
                 const bool altHeld = (::GetKeyState(VK_MENU) & 0x8000) != 0;
-                RectI snapped = (finished == DragMode::Move && snap && !altHeld)
-                    ? snapBoxRect(logical, work, siblings, true, bw.state.box.collapsed)
-                    : clampBoxRect(logical, work, bw.state.box.collapsed);
+                RectI snapped = clampBoxRect(logical, work, bw.state.box.collapsed);
+                if ((snap || flush) && !altHeld) {
+                    const int gap = flush ? 0 : kSnapGap;
+                    const auto siblings = siblingRects(bw, dpi);
+                    snapped = finished == DragMode::Move
+                        ? snapBoxRect(logical, work, siblings, {.grid = true, .collapsed = bw.state.box.collapsed, .gap = gap})
+                        : snapResizeRect(logical, resizeEdges(finished), work, siblings, gap);
+                }
 
                 bw.state.box.x = snapped.left;
                 bw.state.box.y = snapped.top;
@@ -2853,6 +2922,8 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_MOUSEWHEEL: {
+        if (bw.dragMode == DragMode::TabDrag || bw.dragMode == DragMode::TabPress)
+            return 0;
         ::KillTimer(bw.hwnd, kTimerTooltip);
         m_tooltip.hide();
         const int delta = GET_WHEEL_DELTA_WPARAM(wp);
@@ -2985,6 +3056,10 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_KEYDOWN: {
+        if (wp == VK_ESCAPE && (bw.dragMode == DragMode::TabDrag || bw.dragMode == DragMode::TabPress)) {
+            ::ReleaseCapture();
+            return 0;
+        }
         if ((bw.state.globalPrivacy || bw.state.box.privacy) && wp != VK_ESCAPE)
             return 0;
         if (wp == 'A' && (::GetKeyState(VK_CONTROL) & 0x8000) != 0) {

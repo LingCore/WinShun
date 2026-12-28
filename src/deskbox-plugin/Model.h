@@ -168,11 +168,17 @@ bool matchesCategoryFilter(const std::string& filterMode, bool isFolder, const s
 // Temporary per-monitor fit. Never write the projected bounds into the saved layout.
 std::vector<RectI> fitBoxRects(const std::vector<Box>& boxes, const std::vector<RectI>& workAreas);
 RectI clampBoxRect(RectI rect, const RectI& workArea, bool collapsed);
-RectI snapBoxRect(RectI rect, const RectI& workArea, const std::vector<RectI>& siblings, bool snapGrid,
-    bool collapsed = false, bool* didSnap = nullptr);
+struct MoveSnap {
+    bool grid = false;
+    bool collapsed = false;
+    int gap = kSnapGap;
+};
+RectI snapBoxRect(RectI rect, const RectI& workArea, const std::vector<RectI>& siblings,
+    MoveSnap options = {}, bool* didSnap = nullptr);
 RectI snapResizeRect(RectI rect, int resizeMask, const RectI& workArea, const std::vector<RectI>& siblings,
-    bool snapGrid, int grid = kSnapGrid, int edgeDist = kSnapEdge, bool* didSnap = nullptr);
+    int gap = kSnapGap, bool* didSnap = nullptr);
 
+bool moveActiveTab(Box& box, int slot);
 // Merge a tab from source box into target box (removes source box if emptied).
 bool mergeTabIntoBox(LayoutState& state, const std::string& sourceBoxId, const std::string& tabId, const std::string& targetBoxId);
 // Merge every tab of source box into target box, preserving source's active tab as the newly selected one.
