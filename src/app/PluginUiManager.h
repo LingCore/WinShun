@@ -146,6 +146,7 @@ signals:
     void patchChanged();
     void noticeChanged();
     void focusChanged();
+    void insertRequested(const QString& target, const QString& text);
 
 private:
     void syncFromSpec(bool rebuildTree, bool rebuildFooter);

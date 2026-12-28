@@ -1,13 +1,15 @@
 #include "winshun.h"
 #include "Http.h"
+#include "QuoteFiles.h"
 
 #include <algorithm>
+#include <fstream>
 #include <future>
-#include <random>
-#include <sstream>
+#include <thread>
 
 namespace {
 using namespace winshun;
+using yiyan::Obj;
 using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
 
@@ -84,17 +86,24 @@ Answer fetch(const std::string& categories, bool zh, const std::atomic_bool* can
     return {{}, zh ? "返回的短句格式不正确" : "Invalid quote response"};
 }
 
-class Yiyan final : public Plugin {
+class Yiyan final : public Plugin, public std::enable_shared_from_this<Yiyan> {
     std::string name() const override { return "winshun.yiyan"; }
 
     void initialized() override { reportSource(); }
 
     void reportSource()
     {
-        if (settings()["source"].toString() == "online")
+        if (settings()["source"].toString() == "online" && yiyan::usesQuote(settings()["format"].toString()))
             status("Hitokoto · hitokoto.cn");
-        else
-            status(locale() == "ru" ? "Локально" : locale() == "zh_TW" ? "本機短句" : chinese() ? "本地短句" : "Local quotes");
+        else {
+            const yiyan::Words t{locale()};
+            if (!yiyan::usesQuote(settings()["format"].toString()))
+                status(t("自定义文字", "自訂文字", "Custom text", "Свой текст"));
+            else if (yiyan::source(settings()) == "mine")
+                status(t("我的句库", "我的句庫", "My lines", "Мои фразы") + " · " + std::to_string(yiyan::lines(settings()["lines"].toString()).size()));
+            else
+                status(t("内置短句", "內建短句", "Built-in quotes", "Встроенные фразы"));
+        }
     }
 
     void settingsChanged(const Json&) override
@@ -102,43 +111,152 @@ class Yiyan final : public Plugin {
         m_cancel = true;
         m_current.clear();
         m_cached.clear();
-        m_period = -1;
+        m_lang.clear();
+        m_reset = true;
         m_line.clear();
         reportSource();
     }
 
     void shuttingDown() override { m_cancel = true; }
 
-    std::string local(const std::string& lang)
+    static yiyan::View view(const Json& values, const yiyan::Words& t)
     {
-        std::istringstream lines(settings()["lines"].toString());
-        std::vector<std::string> choices;
-        for (std::string line; std::getline(lines, line);) {
-            if (auto clean = trim(line); !clean.empty())
-                choices.push_back(std::move(clean));
-        }
-        if (choices.empty()) {
-            if (lang == "en")
-                choices = {"One thing at a time.", "Start small.", "Make time for a pause."};
-            else if (lang == "ru")
-                choices = {"Всё по порядку.", "Начни с малого.", "Время для паузы."};
-            else if (lang == "zh_TW")
-                choices = {"一次做好一件事", "從一小步開始", "別忘了抬頭看看遠處"};
-            else
-                choices = {"一次做好一件事", "从一小步开始", "别忘了抬头看看远处"};
-        }
-        const auto other = std::remove(choices.begin(), choices.end(), m_line);
-        const auto count = other == choices.begin() ? choices.size() : static_cast<size_t>(other - choices.begin());
-        return choices[std::uniform_int_distribution<size_t>(0, count - 1)(m_rng)];
+        SYSTEMTIME now;
+        GetLocalTime(&now);
+        const auto sample = yiyan::phrases(values, t.lang).front();
+        return {values, t, render(values["format"].toString(), now, t.lang, sample)};
     }
 
-    bool online(bool rotate, const std::string& lang)
+    void showSettings() override
     {
-        std::string categories;
-        for (char c : std::string_view("ikdlabch")) {
-            if (settings()[std::string(1, c).c_str()].toBool(c == 'i' || c == 'k'))
-                categories += c;
+        ++m_editor;
+        if (!hasHostUi())
+            return;
+        const auto result = openUi(view(settings(), {locale()}).window(settings()));
+        if (result.has("error"))
+            log("error", result["error"]["message"].toString());
+    }
+
+    void uiEvent(const Json& event) override
+    {
+        const auto& kind = event["type"].toString();
+        const auto& id = event["id"].toString();
+        if (kind == "close") {
+            ++m_editor;
+            return;
         }
+        if (m_dialog)
+            return;
+        const auto& values = event["values"];
+        const yiyan::Words t{locale()};
+        if (kind == "change" || kind == "submit") {
+            updateUi(Obj{{"id", "main"}, {"patch", view(values, t).patch()}});
+        } else if (kind == "click" && id == "save") {
+            if (!view(values, t).problem.empty())
+                return;
+            auto saved = values.toObject();
+            saved["lines"] = yiyan::join(yiyan::lines(values["lines"].toString()));
+            const int amount = yiyan::interval(values);
+            saved["interval"] = amount ? amount : 30;
+            updateSettings(std::move(saved));
+            closeUi();
+        } else if (kind == "click" && (id == "import" || id == "export")) {
+            transfer(values, t, id == "export");
+        }
+    }
+
+    static void lockForm(Json& patch, bool busy)
+    {
+        for (const char* key : {"lines", "format", "source", "frequency", "order", "interval", "unit", "import", "export"})
+            patch.set(key, Obj{{"disabled", busy}});
+        if (busy)
+            patch.set("save", Obj{{"disabled", true}});
+    }
+
+    // A file picker and slow disk I/O run off the request thread. Keep
+    // the draft stable and discard late replies after a close/reopen.
+    void transfer(const Json& values, const yiyan::Words& t, bool save)
+    {
+        if (m_dialog.exchange(true))
+            return;
+        const auto ticket = m_editor.load();
+        Json busy;
+        lockForm(busy, true);
+        updateUi(Obj{{"id", "main"}, {"patch", busy}});
+        std::thread([self = shared_from_this(), ticket, values, t, save] {
+            const HRESULT hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+            std::filesystem::path path;
+            DWORD error = FAILED(hr) ? static_cast<DWORD>(hr) : yiyan::chooseTextFile(save, t, path);
+            if (SUCCEEDED(hr))
+                CoUninitialize();
+            auto draft = values.toObject();
+            const auto& old = values["lines"].toString();
+            std::string merged;
+            if (!error)
+                error = save ? yiyan::exportLines(path, old) : yiyan::importLines(path, old, merged);
+            if (ticket != self->m_editor) {
+                self->m_dialog = false;
+                return;
+            }
+            Obj update{{"id", "main"}};
+            if (!error && !save) {
+                draft["lines"] = merged;
+                update["values"] = Obj{{"lines", merged}};
+            }
+            if (error != ERROR_CANCELLED) {
+                const auto text = error ? yiyan::fileError(t, error)
+                    : save ? t("已导出", "已匯出", "Exported", "Экспортировано")
+                           : t("已合并去重，保存后生效", "已合併去重，儲存後生效", "Merged. Save to apply.", "Список объединён. Нажмите «Сохранить».");
+                if (error)
+                    self->log("warning", std::string(save ? "TXT export " : "TXT import ") + std::to_string(error));
+                update["notice"] = Obj{{"text", text}, {"tone", error ? "error" : "ok"}};
+            }
+            const auto form = view(draft, t);
+            Json patch = form.patch();
+            lockForm(patch, false);
+            update["patch"] = patch;
+            self->m_dialog = false;
+            self->updateUi(std::move(update));
+        }).detach();
+    }
+
+    bool rotate(const std::string& lang, bool opened, const SYSTEMTIME& now)
+    {
+        const auto& v = settings();
+        const auto& mode = v["frequency"].toString();
+        const bool timed = mode == "hour" || mode == "day" || mode == "interval";
+        const bool remember = timed && !dataDir().empty() && yiyan::source(v) != "online";
+        const bool shuffle = v["order"].toString() != "sequence";
+        const int minutes = std::max(1, yiyan::interval(v)) * (v["unit"].toString() == "hours" ? 60 : 1);
+        const int day = (now.wYear * 100 + now.wMonth) * 100 + now.wDay;
+        const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
+        if (m_lang != lang) {
+            m_lang = lang;
+            m_schedule = {};
+            m_deck.reset(yiyan::phrases(v, lang));
+            if (remember && !m_reset) {
+                std::ifstream in(dataPath() / L"rotation.txt");
+                m_line = m_deck.restore(in, m_schedule, shuffle);
+            }
+            m_reset = false;
+        }
+        const bool due = m_schedule.advance(mode, minutes, seconds, day * 24 + now.wHour, opened);
+        if (due) {
+            m_line = m_deck.draw(shuffle);
+            if (remember) {
+                std::ofstream out(dataPath() / L"rotation.txt");
+                m_deck.save(out, m_schedule);
+                if (!out.flush())
+                    log("warning", "Cannot save quote position in the plugin data folder");
+            }
+        }
+        return due;
+    }
+
+    bool online(bool due, const std::string& lang)
+    {
+        const auto categories = yiyan::categories(settings());
         if (categories.empty())
             return false;
         if (m_job.valid() && m_job.wait_for(0ms) == std::future_status::ready) {
@@ -157,7 +275,7 @@ class Yiyan final : public Plugin {
         }
         if (!m_cached.empty())
             m_line = m_cached;
-        if (!m_job.valid() && (rotate || m_cached.empty()) && Clock::now() >= m_retry) {
+        if (!m_job.valid() && (due || m_cached.empty()) && Clock::now() >= m_retry) {
             m_cancel = false;
             m_retry = Clock::now() + 10s;
             m_job = std::async(std::launch::async, fetch, categories, lang.starts_with("zh"), &m_cancel);
@@ -172,18 +290,11 @@ class Yiyan final : public Plugin {
         const auto& lang = params["locale"].toString();
         const auto& format = settings()["format"].toString();
         const auto has = [&](std::string_view key) { return format.find(key) != std::string::npos; };
-        const bool quote = has("{quote}") || has("{一言}");
+        const bool quote = yiyan::usesQuote(format);
         const auto& frequency = settings()["frequency"].toString();
-        const bool hour = frequency == "hour";
-        const bool onOpen = !hour && frequency != "day";
-        const int day = (now.wYear * 100 + now.wMonth) * 100 + now.wDay;
-        const int period = hour ? day * 24 + now.wHour : day;
-        const bool rotate = period != m_period || (onOpen && params["opened"].toBool()) || lang != m_lang;
-        m_period = period;
-        m_lang = lang;
-        if (quote && rotate)
-            m_line = local(lang);
-        const bool fetching = quote && settings()["source"].toString() == "online" && online(rotate, lang);
+        const bool onOpen = frequency.empty() || frequency == "open";
+        const bool due = quote && rotate(lang, params["opened"].toBool(), now);
+        const bool fetching = quote && settings()["source"].toString() == "online" && online(due, lang);
         m_current = render(format, now, lang, m_line);
         const int untilMinute = (60 - now.wSecond) * 1000 - now.wMilliseconds;
         const bool refresh = has("{time}") || has("{时间}") || has("{時間}")
@@ -198,8 +309,11 @@ class Yiyan final : public Plugin {
         return {Item("line", m_current).withCopy(m_current)};
     }
 
-    std::mt19937 m_rng{std::random_device{}()};
-    int m_period = -1;
+    std::atomic<int> m_editor = 0;
+    std::atomic_bool m_dialog = false;
+    yiyan::Schedule m_schedule;
+    yiyan::Deck m_deck;
+    bool m_reset = false;
     std::string m_lang, m_line, m_current, m_cached;
     Clock::time_point m_retry;
     std::atomic_bool m_cancel = false;
@@ -209,5 +323,5 @@ class Yiyan final : public Plugin {
 
 int main()
 {
-    return Yiyan().serve();
+    return std::make_shared<Yiyan>()->serve();
 }

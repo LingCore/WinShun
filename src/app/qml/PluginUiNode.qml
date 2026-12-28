@@ -869,13 +869,12 @@ Item {
             Accessible.onPressAction: btn.clicked()
             activeFocusOnTab: host.tabFocus
 
-            onClicked: host.controller.clickButton(
-                host.nodeId,
-                String(host.prop("copy", "")),
-                String(host.prop("copyFrom", "")),
-                String(host.prop("openUrl", "")),
-                Boolean(host.node.close)
-            )
+            onClicked: {
+                if (host.node.insertInto)
+                    host.controller.insertRequested(host.node.insertInto, host.node.insertText)
+                host.controller.clickButton(host.nodeId, String(host.prop("copy", "")),
+                    String(host.prop("copyFrom", "")), String(host.prop("openUrl", "")), Boolean(host.node.close))
+            }
 
             HoverHandler { id: btnHover }
             HoverTip {
@@ -942,6 +941,13 @@ Item {
                 }
                 Connections {
                     target: host.controller
+                    function onInsertRequested(target: string, value: string) {
+                        if (target !== host.nodeId || !inp.visible || !inp.enabled || host.node.password || inp.readOnly)
+                            return
+                        inp.insertAtCaret(value)
+                        liveTimer.stop()
+                        host.controller.setValue(host.nodeId, inp.text, true, "change")
+                    }
                     function onValuesChanged() {
                         if (!inp.inputFocused && inp.text !== inpWrap.curVal)
                             inp.text = inpWrap.curVal

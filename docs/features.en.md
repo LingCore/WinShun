@@ -122,9 +122,14 @@ On a fresh install the search bar beside Open / Save dialogs, the folder menu an
 
 ## One line
 
-Install **One line** from **Settings › Plugins › Plugin library**. Expand its card and enter a phrase or a pattern like `{date} {weekday} · {time}` or `{weekday} · {quote}`. Clear the pattern or disable the plugin to restore the usual hint. Folder hints take priority. Typing hides the line.
+Install and enable **One line** in **Settings › Plugins › Plugin library**. Click **Settings** beside its switch. Type a phrase or place the cursor and click a field to insert it. Check the preview and click **Save**. Save an empty pattern or disable the plugin to restore the usual hint.
 
-Enter one phrase per line in **My lines** or leave it blank for built-in phrases. Rotate on open, hourly or daily. The default is offline. With `{quote}` in the pattern, you can choose Hitokoto and select categories. Requests send the categories and length limit. The site sees your IP. Rapid opens reuse recent quotes. If offline, the last successful quote or a local phrase appears. Type `yiyan` and a space to see the full line.
+- **Clock**. Try `{date} {weekday} · {time}`. Quote settings appear only when the pattern includes a quote.
+- **Your own lines**. Try `{weekday} · {quote}`. Select **My lines** and type one phrase per line. Import appends UTF-8 TXT files and skips blank lines and duplicates. Export writes the current draft.
+- **Timing**. Cycle through the list or shuffle without repeats within a round. Rotate on open, hourly, daily or at a custom interval such as 30 minutes or 2 hours. Timed local lists keep their position across restarts.
+- **Hitokoto**. Local by default. Select categories for random Chinese quotes online. Preview stays offline. Requests send only categories and a length limit. The site sees your IP. Rapid opens reuse recent quotes. Offline, the last cached quote or a local phrase appears.
+
+Typing hides the placeholder and folder hints take priority. Type `yiyan` and a space for the full line.
 
 ## Web search
 

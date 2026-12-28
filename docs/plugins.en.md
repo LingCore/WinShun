@@ -303,6 +303,7 @@ In **Settings → Plugins → Developer → New plugin…**, choose the **Python
   - Layout: `column`, `row`, `card`, `section`, `split`, `tabs`, `spacer`, `divider`
   - Display: `text`, `code`, `badge`, `banner`, `progress`, `kv`, `image`, `empty`
   - Interactive: `button`, `input`, `textarea`, `toggle`, `checkbox`, `choice`, `slider`, `file`, `folder`, `settingRow`, `list`
+- **Insert at the caret**. Give a button `"insertInto": "format", "insertText": "{date}"` to insert text into the editable single-line input named `format` in the same window. Replaces the selection and sends a `change` event. Password, hidden, disabled and read-only fields are excluded.
 - **Local button actions**: `copy`, `copyFrom` (copies the live value/text of a named node), `openUrl` (`http`/`https`/`mailto`), and `close: true` run in the host without a round trip (and still notify `click` if `id` is set).
 - **In-place updates**: Use `ui_update` with `patch` (per-node property updates by `id`) or `values` to update controls without rebuilding the tree or losing scroll/focus.
 - **Keyboard navigation**: `tabFocus: false` skips a button, input, textarea, or checkbox in the Tab order. `tabMovesFocus: true` on a textarea makes Tab and Shift+Tab move focus instead of inserting a tab.

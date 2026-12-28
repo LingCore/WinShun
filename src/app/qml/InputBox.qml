@@ -23,6 +23,16 @@ Rectangle {
     signal editingFinished()
 
     function clear() { input.text = "" }
+    function insertAtCaret(value: string) {
+        const start = input.selectionStart
+        const end = input.selectionEnd
+        if (input.readOnly || input.length - (end - start) + value.length > input.maximumLength)
+            return
+        input.forceActiveFocus()
+        input.remove(start, end)
+        input.insert(start, value)
+        input.cursorPosition = start + value.length
+    }
     function takeFocus() { input.forceActiveFocus() }
     function select(from: int, to: int) { input.select(from, to) }
     function showStart() { input.cursorPosition = 0 } // a text longer than the box: its beginning in view

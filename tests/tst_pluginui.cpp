@@ -408,6 +408,8 @@ private slots:
                 QJsonObject {{u"type"_s, u"input"_s}, {u"id"_s, u"src"_s}, {u"value"_s, u"abc"_s}},
                 QJsonObject {{u"type"_s, u"code"_s}, {u"id"_s, u"out"_s}, {u"text"_s, u"ABC"_s}},
                 QJsonObject {{u"type"_s, u"button"_s}, {u"id"_s, u"go"_s}, {u"text"_s, u"执行"_s}},
+                QJsonObject {{u"type"_s, u"button"_s}, {u"id"_s, u"date"_s}, {u"text"_s, u"日期"_s},
+                    {u"insertInto"_s, u"src"_s}, {u"insertText"_s, u"{日期}"_s}},
                 QJsonObject {{u"type"_s, u"button"_s}, {u"text"_s, u"复制输出"_s}, {u"copyFrom"_s, u"out"_s}},
                 QJsonObject {{u"type"_s, u"button"_s}, {u"text"_s, u"打开链接"_s}, {u"openUrl"_s, u"https://example.com"_s}},
                 QJsonObject {{u"type"_s, u"file"_s}, {u"id"_s, u"f"_s}},
@@ -443,6 +445,13 @@ private slots:
         QCOMPARE(events[1].value(u"id"_s).toString(), u"go"_s);
         QCOMPARE(events[1].value(u"values"_s).toObject().value(u"src"_s).toString(), u"hello"_s);
         QVERIFY(interactions >= 2);
+
+        auto* input = findVisual(win->contentItem(), u"pluginUiInput_src"_s);
+        auto* date = findVisual(win->contentItem(), u"pluginUiButton_date"_s);
+        QVERIFY(input && date);
+        QVERIFY(QMetaObject::invokeMethod(input, "select", Q_ARG(int, 1), Q_ARG(int, 4)));
+        QVERIFY(QMetaObject::invokeMethod(date, "clicked"));
+        QCOMPARE(ctrl->valueOf(u"src"_s).toString(), u"h{日期}o"_s);
 
         // Patch updates node property in place without rebuilding tree.
         QSignalSpy treeSpy(ctrl, &PluginUiController::treeChanged);
