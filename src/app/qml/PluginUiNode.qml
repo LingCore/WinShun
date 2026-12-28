@@ -1069,7 +1069,7 @@ Item {
                     contentWidth: width
                     contentHeight: taEdit.implicitHeight
                     boundsBehavior: Flickable.StopAtBounds
-                    interactive: contentHeight > height
+                    interactive: contentHeight > height + 0.5
 
                     ListWheelScroll {
                         view: taFlick

@@ -144,6 +144,8 @@ Item {
                 reuseItems: true
                 spacing: 2
                 boundsBehavior: Flickable.StopAtBounds
+                // Scrolls only when rows overflow; otherwise wheel events pass through to an enclosing scrollable page.
+                interactive: contentHeight > height + 0.5
                 activeFocusOnTab: true
                 model: root.filteredItems
                 highlightFollowsCurrentItem: true

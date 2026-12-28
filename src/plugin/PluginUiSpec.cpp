@@ -1363,6 +1363,8 @@ std::optional<UpdateSpec> parseUpdate(const QJsonObject& arguments, const Contex
         u.collapsed = arguments.value(u"collapsed"_s).toBool(false);
     if (arguments.contains(u"alwaysOnTop"_s))
         u.alwaysOnTop = arguments.value(u"alwaysOnTop"_s).toBool(false);
+    if (arguments.contains(u"scrollable"_s))
+        u.scrollable = arguments.value(u"scrollable"_s).toBool(true);
 
     ParseState state {0, ctx};
     if (arguments.contains(u"toolbar"_s)) {
@@ -1452,6 +1454,8 @@ bool applyUpdate(WindowSpec& spec, const UpdateSpec& update, const Context& ctx,
         spec.alwaysOnTop = *update.alwaysOnTop;
         spec.hasAlwaysOnTop = true;
     }
+    if (update.scrollable)
+        spec.scrollable = *update.scrollable;
     if (update.toolbar) {
         spec.toolbar = *update.toolbar;
         changed = true;

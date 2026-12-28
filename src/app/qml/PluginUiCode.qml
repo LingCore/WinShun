@@ -95,7 +95,7 @@ Item {
         contentWidth: width
         contentHeight: editor.implicitHeight + 18
         boundsBehavior: Flickable.StopAtBounds
-        interactive: contentHeight > height
+        interactive: contentHeight > height + 0.5
 
         ListWheelScroll {
             view: flick

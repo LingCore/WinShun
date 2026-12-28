@@ -102,6 +102,7 @@ struct UpdateSpec {
     QString iconGlyph;
     std::optional<bool> collapsed;
     std::optional<bool> alwaysOnTop;
+    std::optional<bool> scrollable;
     std::optional<QJsonArray> toolbar;
     std::optional<QJsonArray> body;
     bool clearFooter = false;

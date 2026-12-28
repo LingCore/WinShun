@@ -24,6 +24,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QUrl>
+#include <QWheelEvent>
 
 #include <memory>
 #include <windows.h>
@@ -946,6 +947,175 @@ private slots:
         QCOMPARE(menu->property("open").toBool(), false);
         win->close();
     }
+
+    // Regression: ui_update must honour `scrollable` so a window opened with
+    // scrollable=false (e.g. DeskBox manager) becomes scrollable when a tall
+    // form panel opens; the scrollbar must clear scrollContent, non-overflowing
+    // nested lists must let wheel events scroll the page, and a fill=true list
+    // in a scrollable window must still fill tall viewports without dead space.
+    void scrollableUpdateWheelAndFillHeight()
+    {
+        QQmlApplicationEngine engine;
+        PluginUiManager::Options opts;
+        opts.engine = [&engine] { return static_cast<QQmlEngine*>(&engine); };
+        opts.offscreen = true;
+        opts.pluginDisplayName = [](const QString&) { return u"桌面盒子"_s; };
+        PluginUiManager manager(std::move(opts));
+
+        const auto makeRules = [] {
+            return QJsonArray {
+                QJsonObject {{u"id"_s, u"r1"_s}, {u"title"_s, u"文档"_s}, {u"subtitle"_s, u"桌面 → 文档"_s}},
+                QJsonObject {{u"id"_s, u"r2"_s}, {u"title"_s, u"图片"_s}, {u"subtitle"_s, u"桌面 → 图片"_s}},
+                QJsonObject {{u"id"_s, u"r3"_s}, {u"title"_s, u"压缩包"_s}, {u"subtitle"_s, u"桌面 → 压缩包"_s}},
+            };
+        };
+        const auto makeShortTabBody = [&] {
+            return QJsonArray {
+                QJsonObject {{u"type"_s, u"row"_s}, {u"spacing"_s, 8}, {u"children"_s, QJsonArray {
+                    QJsonObject {{u"type"_s, u"button"_s}, {u"id"_s, u"open_add_rule"_s}, {u"text"_s, u"新增规则"_s}},
+                }}},
+                QJsonObject {{u"type"_s, u"list"_s}, {u"id"_s, u"rules_list"_s}, {u"fill"_s, true}, {u"items"_s, makeRules()}},
+            };
+        };
+        const auto makeTallRuleTabBody = [&] {
+            return QJsonArray {
+                QJsonObject {{u"type"_s, u"row"_s}, {u"spacing"_s, 8}, {u"children"_s, QJsonArray {
+                    QJsonObject {{u"type"_s, u"button"_s}, {u"id"_s, u"open_add_rule"_s}, {u"text"_s, u"新增规则"_s}},
+                }}},
+                QJsonObject {{u"type"_s, u"card"_s}, {u"id"_s, u"add_rule_card"_s}, {u"title"_s, u"新增自动归类规则"_s}, {u"children"_s, QJsonArray {
+                    QJsonObject {{u"type"_s, u"input"_s}, {u"id"_s, u"rule_name"_s}, {u"label"_s, u"规则名称"_s}},
+                    QJsonObject {{u"type"_s, u"folder"_s}, {u"id"_s, u"rule_source"_s}, {u"label"_s, u"源文件夹"_s}},
+                    QJsonObject {{u"type"_s, u"input"_s}, {u"id"_s, u"rule_target"_s}, {u"label"_s, u"目标文件夹"_s}},
+                    QJsonObject {{u"type"_s, u"input"_s}, {u"id"_s, u"rule_exts"_s}, {u"label"_s, u"扩展名"_s}},
+                    QJsonObject {{u"type"_s, u"input"_s}, {u"id"_s, u"rule_pattern"_s}, {u"label"_s, u"文件名通配符"_s}},
+                    QJsonObject {{u"type"_s, u"row"_s}, {u"spacing"_s, 8}, {u"children"_s, QJsonArray {
+                        QJsonObject {{u"type"_s, u"spacer"_s}, {u"fill"_s, true}},
+                        QJsonObject {{u"type"_s, u"button"_s}, {u"id"_s, u"cancel_panel"_s}, {u"text"_s, u"取消"_s}},
+                        QJsonObject {{u"type"_s, u"button"_s}, {u"id"_s, u"save_rule"_s}, {u"text"_s, u"保存规则"_s}, {u"variant"_s, u"primary"_s}},
+                    }}},
+                }}},
+                QJsonObject {{u"type"_s, u"list"_s}, {u"id"_s, u"rules_list"_s}, {u"fill"_s, true}, {u"items"_s, makeRules()}},
+            };
+        };
+        const auto wrapTabs = [](const QJsonArray& tabBody) {
+            return QJsonArray {
+                QJsonObject {{u"type"_s, u"tabs"_s}, {u"id"_s, u"main_tabs"_s}, {u"fill"_s, true}, {u"current"_s, u"organize"_s}, {u"tabs"_s, QJsonArray {
+                    QJsonObject {{u"id"_s, u"organize"_s}, {u"title"_s, u"自动整理"_s}, {u"body"_s, tabBody}},
+                }}},
+            };
+        };
+
+        QString err;
+        QVERIFY2(!manager.openWindow(u"winshun.deskbox"_s, {}, QJsonObject {
+            {u"id"_s, u"main"_s},
+            {u"title"_s, u"桌面盒子"_s},
+            {u"width"_s, 500},
+            {u"height"_s, 460},
+            {u"minWidth"_s, 500},
+            {u"minHeight"_s, 460},
+            {u"scrollable"_s, false},
+            {u"body"_s, wrapTabs(makeShortTabBody())},
+            {u"footer"_s, QJsonObject {{u"text"_s, u"3 个盒子"_s}}},
+        }, &err).isEmpty(), qUtf8Printable(err));
+
+        QQuickWindow* win = manager.windowFor(u"winshun.deskbox"_s, u"main"_s);
+        PluginUiController* ctrl = manager.controllerFor(u"winshun.deskbox"_s, u"main"_s);
+        QVERIFY(win && ctrl);
+        QCOMPARE(ctrl->scrollable(), false);
+
+        win->setProperty("_q_showWithoutActivating", true);
+        win->show();
+        QVERIFY(QTest::qWaitForWindowExposed(win));
+        QTRY_VERIFY(win->contentItem()->height() >= 450);
+
+        // Update into tall add_rule panel with scrollable=true.
+        QVERIFY2(!manager.updateWindow(u"winshun.deskbox"_s, {}, QJsonObject {
+            {u"id"_s, u"main"_s},
+            {u"scrollable"_s, true},
+            {u"body"_s, wrapTabs(makeTallRuleTabBody())},
+        }, &err).isEmpty(), qUtf8Printable(err));
+        QCOMPARE(ctrl->scrollable(), true);
+
+        QQuickItem* flick = findVisual(win->contentItem(), u"pluginUiBodyFlick"_s);
+        QQuickItem* scrollBar = findVisual(win->contentItem(), u"pluginUiBodyScrollBar"_s);
+        QQuickItem* scrollContent = findVisual(win->contentItem(), u"pluginUiScrollContent"_s);
+        QVERIFY2(flick && scrollBar && scrollContent, "PluginUiWindow must expose scrollable body items");
+        QTRY_VERIFY(flick->isVisible());
+        auto* tabsItem = findVisual(scrollContent, u"pluginUiNode_main_tabs"_s);
+        auto* saveBtn = findVisual(scrollContent, u"pluginUiButton_save_rule"_s);
+        QTRY_VERIFY2(flick->property("contentHeight").toReal() > flick->height() + 100.0,
+            qPrintable(u"flick h=%1 contentH=%2 scrollContent impH=%3 h=%4 children=%5 tabs=%6 tabsImpH=%7 tabsVis=%8 saveBtn=%9"_s
+                .arg(flick->height())
+                .arg(flick->property("contentHeight").toReal())
+                .arg(scrollContent->implicitHeight())
+                .arg(scrollContent->height())
+                .arg(scrollContent->childItems().size())
+                .arg(tabsItem != nullptr)
+                .arg(tabsItem ? tabsItem->implicitHeight() : -1)
+                .arg(tabsItem ? tabsItem->isVisible() : false)
+                .arg(saveBtn != nullptr)));
+        QTRY_VERIFY(flick->property("interactive").toBool());
+        QTRY_VERIFY(scrollBar->isVisible());
+
+        // Scrollbar must sit to the right of scrollContent with no overlap.
+        const QPointF contentRight = scrollContent->mapToScene(QPointF(scrollContent->width(), 0));
+        const QPointF barLeft = scrollBar->mapToScene(QPointF(0, 0));
+        QVERIFY2(contentRight.x() <= barLeft.x() + 0.5,
+            qPrintable(u"scrollContent right %1 overlaps scrollBar left %2"_s.arg(contentRight.x()).arg(barLeft.x())));
+
+        const auto sendWheel = [&](QPoint local, int notches) {
+            QWheelEvent ev(QPointF(local), QPointF(win->mapToGlobal(local)), QPoint(), QPoint(0, 120 * notches),
+                Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+            QTest::lastMouseTimestamp += 300;
+            ev.setTimestamp(QTest::lastMouseTimestamp);
+            QCoreApplication::sendEvent(win, &ev);
+        };
+
+        // Wheel over the form card scrolls the window body downward.
+        const QPoint cardMid = flick->mapToScene(QPointF(flick->width() * 0.4, flick->height() * 0.5)).toPoint();
+        sendWheel(cardMid, -2);
+        QTRY_VERIFY2(flick->property("contentY").toReal() > 30.0,
+            qPrintable(u"wheel over form did not scroll, contentY=%1"_s.arg(flick->property("contentY").toReal())));
+
+        // Scroll further so the non-overflowing nested rules_list enters view, then wheel directly over it.
+        const qreal maxY = flick->property("contentHeight").toReal() - flick->height();
+        flick->setProperty("contentY", std::max(0.0, maxY - 120.0));
+        QQuickItem* listView = findVisual(win->contentItem(), u"pluginUiList_rules_list"_s);
+        QVERIFY(listView);
+        QTRY_COMPARE(listView->property("interactive").toBool(), false);
+        const qreal beforeListWheel = flick->property("contentY").toReal();
+        const QPoint listMid = listView->mapToScene(QPointF(listView->width() * 0.5, 40.0)).toPoint();
+        sendWheel(listMid, -2);
+        QTRY_VERIFY2(flick->property("contentY").toReal() > beforeListWheel + 10.0,
+            qPrintable(u"wheel over non-overflowing nested list was swallowed: %1 -> %2"_s
+                .arg(beforeListWheel).arg(flick->property("contentY").toReal())));
+
+        // Switching back to the short tab clamps contentY to 0 and expands the fill=true list on a tall window.
+        win->resize(660, 580);
+        QTRY_VERIFY(win->contentItem()->height() >= 570);
+        QVERIFY2(!manager.updateWindow(u"winshun.deskbox"_s, {}, QJsonObject {
+            {u"id"_s, u"main"_s},
+            {u"scrollable"_s, true},
+            {u"body"_s, wrapTabs(makeShortTabBody())},
+        }, &err).isEmpty(), qUtf8Printable(err));
+        QTRY_COMPARE(flick->property("contentY").toReal(), 0.0);
+        QTRY_COMPARE(scrollBar->isVisible(), false);
+        QQuickItem* expandedList = findVisual(win->contentItem(), u"pluginUiList_rules_list"_s);
+        QVERIFY(expandedList);
+        QTRY_VERIFY2(expandedList->height() > 300.0,
+            qPrintable(u"fill=true list did not expand to fill tall scrollable window: height=%1"_s.arg(expandedList->height())));
+
+        // Switching scrollable back to false via ui_update also takes effect.
+        QVERIFY2(!manager.updateWindow(u"winshun.deskbox"_s, {}, QJsonObject {
+            {u"id"_s, u"main"_s},
+            {u"scrollable"_s, false},
+        }, &err).isEmpty(), qUtf8Printable(err));
+        QCOMPARE(ctrl->scrollable(), false);
+        QTRY_COMPARE(flick->isVisible(), false);
+
+        manager.closeAll();
+    }
+
     // QQuickTextInput::setCursorDelegate() deletes the old cursorItem synchronously.
     // Toggling cursorDelegate inside a textChanged / cursorPositionChanged / activeFocusChanged
     // reaction (e.g. SettingsSearchBox flipping `warm` when clearing a search on 拾穗计划)

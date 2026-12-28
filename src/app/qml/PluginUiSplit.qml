@@ -40,6 +40,8 @@ Item {
         width: root.vertical ? root.width : root.firstExtent
         height: root.vertical ? root.firstExtent : root.height
         clip: true
+        property bool reserveScrollBar: false
+        function syncScrollBar() { reserveScrollBar = firstScroll.visible }
 
         Flickable {
             id: firstFlick
@@ -49,7 +51,8 @@ Item {
             contentWidth: width
             contentHeight: firstChild.implicitHeight
             boundsBehavior: Flickable.StopAtBounds
-            interactive: !firstChild.fillsViewport && contentHeight > height
+            acceptedButtons: Qt.NoButton
+            interactive: !firstChild.fillsViewport && contentHeight > height + 0.5
 
             ListWheelScroll {
                 view: firstFlick
@@ -59,15 +62,27 @@ Item {
             PluginUiSlot {
                 id: firstChild
                 readonly property bool fillsViewport: Boolean(root.node.first && (root.node.first.fill || root.node.first.type === "list" || root.node.first.type === "split"))
-                width: firstFlick.width
+                width: Math.max(0, firstFlick.width - (firstPane.reserveScrollBar ? firstScroll.width : 0))
                 height: fillsViewport ? firstFlick.height : implicitHeight
                 node: root.node.first
                 controller: root.controller
                 windowFrame: root.windowFrame
                 dpr: root.dpr
                 nodeComponent: root.nodeComponent
-                availableWidth: firstFlick.width
+                availableWidth: width
             }
+        }
+
+        ListScrollBar {
+            id: firstScroll
+            visible: !firstChild.fillsViewport && scrollable
+            dpr: root.dpr
+            flickable: firstFlick
+            anchors.right: firstFlick.right
+            anchors.top: firstFlick.top
+            anchors.bottom: firstFlick.bottom
+            onVisibleChanged: Qt.callLater(firstPane.syncScrollBar)
+            Component.onCompleted: Qt.callLater(firstPane.syncScrollBar)
         }
     }
 
@@ -111,6 +126,8 @@ Item {
         width: root.vertical ? root.width : Math.max(0, root.width - x)
         height: root.vertical ? Math.max(0, root.height - y) : root.height
         clip: true
+        property bool reserveScrollBar: false
+        function syncScrollBar() { reserveScrollBar = secondScroll.visible }
 
         Flickable {
             id: secondFlick
@@ -120,7 +137,8 @@ Item {
             contentWidth: width
             contentHeight: secondChild.implicitHeight
             boundsBehavior: Flickable.StopAtBounds
-            interactive: !secondChild.fillsViewport && contentHeight > height
+            acceptedButtons: Qt.NoButton
+            interactive: !secondChild.fillsViewport && contentHeight > height + 0.5
 
             ListWheelScroll {
                 view: secondFlick
@@ -130,15 +148,27 @@ Item {
             PluginUiSlot {
                 id: secondChild
                 readonly property bool fillsViewport: Boolean(root.node.second && (root.node.second.fill || root.node.second.type === "list" || root.node.second.type === "split"))
-                width: secondFlick.width
+                width: Math.max(0, secondFlick.width - (secondPane.reserveScrollBar ? secondScroll.width : 0))
                 height: fillsViewport ? secondFlick.height : implicitHeight
                 node: root.node.second
                 controller: root.controller
                 windowFrame: root.windowFrame
                 dpr: root.dpr
                 nodeComponent: root.nodeComponent
-                availableWidth: secondFlick.width
+                availableWidth: width
             }
+        }
+
+        ListScrollBar {
+            id: secondScroll
+            visible: !secondChild.fillsViewport && scrollable
+            dpr: root.dpr
+            flickable: secondFlick
+            anchors.right: secondFlick.right
+            anchors.top: secondFlick.top
+            anchors.bottom: secondFlick.bottom
+            onVisibleChanged: Qt.callLater(secondPane.syncScrollBar)
+            Component.onCompleted: Qt.callLater(secondPane.syncScrollBar)
         }
     }
 }

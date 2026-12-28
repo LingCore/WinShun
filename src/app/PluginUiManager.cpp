@@ -244,7 +244,7 @@ bool PluginUiController::applyUpdate(const plugin::ui::UpdateSpec& update, const
 {
     const bool hadStructureReplace = update.toolbar.has_value() || update.body.has_value();
     const bool hadChromeChange = update.title.has_value() || update.subtitle.has_value() || update.hasIcon
-        || update.collapsed.has_value() || update.alwaysOnTop.has_value();
+        || update.collapsed.has_value() || update.alwaysOnTop.has_value() || update.scrollable.has_value();
     const bool hadFooterChange = update.clearFooter || update.footer.has_value();
     const QJsonObject oldFooter = m_spec.footer;
 
