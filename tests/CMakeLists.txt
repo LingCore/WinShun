@@ -162,6 +162,8 @@ winshun_test(tst_contentdetails
     PROPERTIES TIMEOUT 90 ENVIRONMENT "QT_FORCE_STDERR_LOGGING=1")
 winshun_app_test(tst_contentpane 120 --preview-results --content-pane --renderer d3d11)
 winshun_app_test(tst_spreadsheetpreview 60 --preview-results --spreadsheet-preview --renderer d3d11 --russian --size roomy --width 580)
+winshun_app_test(tst_hexpreviewui 60 --preview-results --hex-preview --renderer d3d11)
+winshun_app_test(tst_hexpreviewnarrow 60 --preview-results --hex-preview --renderer d3d11 --narrow --russian --size roomy)
 
 # ws plugin (GitHub #251), end to end: the real ws.exe against the real App,
 # isolated (--probe-runtime) and on a pipe of the probe's own, through the
@@ -203,6 +205,11 @@ winshun_test(tst_markdownpreview
     SOURCES app/MarkdownPreview.cpp app/MarkdownPreview.h core/SyntaxSpans.cpp core/SyntaxSpans.h
     INCLUDES app core
     LIBRARIES Qt6::Gui)
+
+winshun_test(tst_hexpreview
+    SOURCES app/HexRows.cpp app/HexRows.h
+    INCLUDES app core
+    LIBRARIES wscore Qt6::Qml)
 
 # A preview handler whose program has gone (Word closed behind Win顺's back) is
 # started again: a handler of the test's own, served by a second process.

@@ -7276,6 +7276,18 @@
 <context>
     <name>PreviewBody</name>
     <message>
+        <source>十六进制预览</source>
+        <translation>十六進位預覽</translation>
+    </message>
+    <message>
+        <source>偏移</source>
+        <translation>位移</translation>
+    </message>
+    <message>
+        <source>十六进制内容</source>
+        <translation>十六進位內容</translation>
+    </message>
+    <message>
         <source>文档目录</source>
         <translation>文件目錄</translation>
     </message>
@@ -14288,6 +14300,25 @@
     </message>
 </context>
 <context>
+    <name>HexButton</name>
+    <message>
+        <source>信息</source>
+        <translation>資訊</translation>
+    </message>
+    <message>
+        <source>十六进制</source>
+        <translation>十六進位</translation>
+    </message>
+    <message>
+        <source>返回文件信息</source>
+        <translation>返回檔案資訊</translation>
+    </message>
+    <message>
+        <source>以十六进制查看文件内容</source>
+        <translation>以十六進位檢視檔案內容</translation>
+    </message>
+</context>
+<context>
     <name>SpreadsheetButton</name>
     <message>
         <source>返回预览</source>
@@ -18383,6 +18414,34 @@
 </context>
 <context>
     <name>ws::FilePreview</name>
+    <message>
+        <source>文件正被其他程序占用，暂时读不到字节内容。请关闭占用程序后重试</source>
+        <translation>檔案正被其他程式占用，暫時讀不到位元組內容。請關閉占用程式後重試</translation>
+    </message>
+    <message>
+        <source>没有读取这个文件的权限</source>
+        <translation>沒有讀取這個檔案的權限</translation>
+    </message>
+    <message>
+        <source>读取二进制内容失败（错误 %1）。请稍后再试；若仍失败，请到「设置 › 常规 › 诊断日志」导出 WinShun-diagnostics.zip 发给开发者</source>
+        <translation>讀取二進位內容失敗（錯誤 %1）。請稍後再試；若仍失敗，請到「設定 › 一般 › 診斷記錄」匯出 WinShun-diagnostics.zip 傳給開發者</translation>
+    </message>
+    <message>
+        <source>前 %1</source>
+        <translation>前 %1</translation>
+    </message>
+    <message>
+        <source>十六进制</source>
+        <translation>十六進位</translation>
+    </message>
+    <message>
+        <source>十六进制 · 前 %1</source>
+        <translation>十六進位 · 前 %1</translation>
+    </message>
+    <message>
+        <source>十六进制 · %1</source>
+        <translation>十六進位 · %1</translation>
+    </message>
     <message>
         <source>%1 文件</source>
         <translation>%1 檔案</translation>

@@ -460,6 +460,10 @@ struct FilePreview::Loaded {
     bool spreadsheet = false;
     bool tableMode = false;
     std::shared_ptr<const tableproto::Workbook> workbook;
+    bool hexAvailable = false;
+    bool hexMode = false;
+    QByteArray hexBytes;
+    qint64 hexTotalBytes = 0;
     QImage image; // Picture; Facts: the thumbnail or icon
     QSize imageSize; // Picture: as decoded
     QString summary;
@@ -534,6 +538,16 @@ static QString tableReadError(const DocExtractor::TableResult& result)
     if (result.status == Status::Failed)
         return FilePreview::tr("读取单元格时出错，文件可能被占用。请稍后重试，仍有问题请从设置导出 WinShun-diagnostics.zip");
     return FilePreview::tr("表格格式不支持或文件已损坏，请用 Excel 或 WPS 打开后另存为 .xlsx");
+}
+
+static QString hexReadError(unsigned long error)
+{
+    if (error == ERROR_SHARING_VIOLATION || error == ERROR_LOCK_VIOLATION)
+        return FilePreview::tr("文件正被其他程序占用，暂时读不到字节内容。请关闭占用程序后重试");
+    if (error == ERROR_ACCESS_DENIED)
+        return FilePreview::tr("没有读取这个文件的权限");
+    return FilePreview::tr("读取二进制内容失败（错误 %1）。请稍后再试；若仍失败，请到「设置 › 常规 › 诊断日志」导出 WinShun-diagnostics.zip 发给开发者")
+        .arg(error);
 }
 
 // Opens a PDF for its pages and draws the one it opens at: `at`, or the first
@@ -701,6 +715,10 @@ FilePreview::FilePreview(QString imageScheme, bool embedded, QObject* parent)
     connect(m_host.get(), &PreviewHost::failed, this, &FilePreview::handlerFailed);
     connect(m_host.get(), &PreviewHost::fallbackUsed, this, [](const QString& path, const QUuid& primary, const QUuid& alternate) {
         recordPreviewFallback(path, primary, alternate, integrity::processElevated());
+    });
+    connect(&m_hex, &HexRows::layoutChanged, this, [this] {
+        if (m_kind == Hex)
+            setSelection(0, 0, 0, 0);
     });
     m_slowTimer.setSingleShot(true);
     connect(&m_slowTimer, &QTimer::timeout, this, [this] {
@@ -916,14 +934,21 @@ bool FilePreview::allSelected() const
         return false;
     if (!m_picked.isEmpty())
         return m_allPicked;
-    const QStringList rows = m_lines.stringList();
-    if (rows.isEmpty())
-        return false;
     const bool forward = m_selFromRow < m_selToRow || (m_selFromRow == m_selToRow && m_selFromPos <= m_selToPos);
     const int firstRow = forward ? m_selFromRow : m_selToRow;
     const int firstPos = forward ? m_selFromPos : m_selToPos;
     const int lastRow = forward ? m_selToRow : m_selFromRow;
     const int lastPos = forward ? m_selToPos : m_selFromPos;
+    if (m_kind == Hex) {
+        const int rows = m_hex.rowCount();
+        if (rows == 0)
+            return false;
+        const int endRow = rows - 1;
+        return firstRow == 0 && firstPos == 0 && lastRow == endRow && lastPos >= static_cast<int>(m_hex.rowText(endRow).size());
+    }
+    const QStringList rows = m_lines.stringList();
+    if (rows.isEmpty())
+        return false;
     const int endRow = static_cast<int>(rows.size()) - 1;
     return firstRow == 0 && firstPos == 0 && lastRow == endRow && lastPos >= static_cast<int>(rows[endRow].size());
 }
@@ -934,7 +959,10 @@ bool FilePreview::selectAll()
         return false;
     m_textInteracted = true;
     m_selectingAll = true;
-    if (!markdownRendered()) {
+    if (m_kind == Hex) {
+        const int last = m_hex.rowCount() - 1;
+        setSelection(0, 0, last, static_cast<int>(m_hex.rowText(last).size()));
+    } else if (!markdownRendered()) {
         const QStringList rows = m_lines.stringList();
         const int last = static_cast<int>(rows.size()) - 1;
         setSelection(0, 0, last, static_cast<int>(rows[last].size()));
@@ -1303,6 +1331,8 @@ void FilePreview::openLink(const QString& link) const
 
 QString FilePreview::textRange(int firstRow, int firstPos, int lastRow, int lastPos) const
 {
+    if (m_kind == Hex)
+        return m_hex.textRange(firstRow, firstPos, lastRow, lastPos);
     const QStringList rows = m_lines.stringList();
     if (rows.isEmpty())
         return {};
@@ -1324,6 +1354,8 @@ QString FilePreview::allText() const
 {
     if (!hasText())
         return {};
+    if (m_kind == Hex)
+        return m_hex.allText();
     const QStringList rows = m_lines.stringList();
     const int last = static_cast<int>(rows.size()) - 1;
     return textRange(0, 0, last, static_cast<int>(rows[last].size()));
@@ -1367,6 +1399,9 @@ void FilePreview::follow(const std::optional<Item>& item)
         m_reading = false;
         m_kind = Message;
         clearTable();
+        m_hexAvailable = false;
+        m_hexMode = false;
+        m_hex.clear();
         setSelection(0, 0, 0, 0);
         closePages();
         m_plain = Formatted;
@@ -1428,6 +1463,9 @@ void FilePreview::close()
     m_reading = false;
     m_kind = Loading;
     clearTable();
+    m_hexAvailable = false;
+    m_hexMode = false;
+    m_hex.clear();
     closePages();
     m_pagesTextFor.clear();
     m_plain = Formatted;
@@ -1481,6 +1519,14 @@ void FilePreview::toggleTable()
     if (!m_open || m_external || m_reading || !m_spreadsheet)
         return;
     load(m_item, m_tableMode ? LoadMode::LeaveTable : LoadMode::Table);
+    m_keepPlace = true;
+}
+
+void FilePreview::toggleHex()
+{
+    if (!m_open || m_external || m_reading || !m_hexAvailable)
+        return;
+    load(m_item, m_hexMode ? LoadMode::LeaveHex : LoadMode::Hex);
     m_keepPlace = true;
 }
 
@@ -1631,7 +1677,7 @@ void FilePreview::load(const Item& item, LoadMode mode)
     // the rows look slow (GitHub #186). A document's own window is gone
     // already and a video must stop: those give way at once.
     if (asTable || m_tableMode
-        || (m_kind != Text && m_kind != Picture && m_kind != Facts && m_kind != Message && m_kind != Archive && m_kind != Pages))
+        || (m_kind != Text && m_kind != Hex && m_kind != Picture && m_kind != Facts && m_kind != Message && m_kind != Archive && m_kind != Pages))
         showReading();
 
     const QStringList textTypes = m_textExtensions;
@@ -1798,6 +1844,50 @@ void FilePreview::load(const Item& item, LoadMode mode)
             const bool isPdf = suffix == u"pdf";
             QString pdfWhy; // a PDF whose pages could not be shown: why, among its facts
             QString docWhy; // a document whose text could not be read: why, among its facts
+            QString hexWhy; // a binary file whose head bytes could not be read: why, among its facts
+            const auto readHex = [&] {
+                step("reading binary bytes");
+                if (bytes == 0) {
+                    loaded->kind = Message;
+                    loaded->message = FilePreview::tr("空文件");
+                    return true;
+                }
+                const HexReadResult hex = readHexHead(native, kHexPreviewBytes);
+                if (stale())
+                    return false;
+                if (!hex.ok()) {
+                    qWarning("WinShun: hex preview failed for .%s (error %lu)", qUtf8Printable(suffix), hex.error);
+                    diagnostics::record(u"preview-hex-read"_s,
+                        {{u"ext"_s, suffix}, {u"error"_s, static_cast<qint64>(hex.error)}});
+                    if (mode == LoadMode::Hex) {
+                        loaded->hexAvailable = true;
+                        loaded->hexMode = true; // allow switching back to Facts
+                        loaded->kind = Message;
+                        loaded->message = hexReadError(hex.error);
+                        return true;
+                    }
+                    hexWhy = hexReadError(hex.error);
+                    return false;
+                }
+                if (hex.bytes.isEmpty()) {
+                    loaded->kind = Message;
+                    loaded->message = FilePreview::tr("空文件");
+                    return true;
+                }
+                loaded->kind = Hex;
+                loaded->hexAvailable = true;
+                loaded->hexMode = true;
+                loaded->hexBytes = hex.bytes;
+                loaded->hexTotalBytes = hex.totalBytes;
+                const QString part = hex.truncated()
+                    ? FilePreview::tr("前 %1").arg(sizeText(static_cast<std::uint64_t>(hex.bytes.size())))
+                    : FilePreview::tr("十六进制");
+                summary.insert(1, part);
+                loaded->textSummary = hex.truncated()
+                    ? FilePreview::tr("十六进制 · 前 %1").arg(sizeText(static_cast<std::uint64_t>(hex.bytes.size())))
+                    : FilePreview::tr("十六进制 · %1").arg(sizeText(static_cast<std::uint64_t>(hex.totalBytes)));
+                return true;
+            };
             const auto readTable = [&] {
                 step("reading spreadsheet cells (the document reader)");
                 auto result = previewReader().extractTableFile(native, kDocumentBytes, stale);
@@ -1819,6 +1909,11 @@ void FilePreview::load(const Item& item, LoadMode mode)
             };
             if (mode == LoadMode::Table && loaded->spreadsheet) {
                 readTable();
+                if (stale())
+                    return;
+                done = true;
+            } else if (mode == LoadMode::Hex && !isDir && !cloudOnly) {
+                readHex();
                 if (stale())
                     return;
                 done = true;
@@ -2039,7 +2134,9 @@ void FilePreview::load(const Item& item, LoadMode mode)
                                               : tr("没能读出来");
                     break;
                 }
-            } else if (!cloudOnly && !isPdf
+            } else if (!cloudOnly && mode != LoadMode::LeaveHex && isHexBinarySuffix(suffix) && !textTypes.contains(suffix)) {
+                done = readHex();
+            } else if (!cloudOnly && !isPdf && mode != LoadMode::LeaveHex
                 // A spreadsheet export can be HTML. Let the document reader try
                 // its cells and then its text, before treating markup as plain text.
                 && !(noHandler && loaded->spreadsheet && bytes <= kDocumentBytes)
@@ -2212,9 +2309,12 @@ void FilePreview::load(const Item& item, LoadMode mode)
             }
             if (!done) {
                 loaded->kind = Facts;
+                if (!isDir && !cloudOnly && bytes > 0 && loaded->plain == Formatted
+                    && archiveWhy.isEmpty() && pdfWhy.isEmpty() && docWhy.isEmpty())
+                    loaded->hexAvailable = true;
                 fact(QCoreApplication::translate("ws::FilePreview", "类型"), type);
                 fact(QCoreApplication::translate("ws::FilePreview", "里面的文件"), archiveWhy);
-                fact(QCoreApplication::translate("ws::FilePreview", "预览"), !pdfWhy.isEmpty() ? pdfWhy : docWhy);
+                fact(QCoreApplication::translate("ws::FilePreview", "预览"), !pdfWhy.isEmpty() ? pdfWhy : !docWhy.isEmpty() ? docWhy : hexWhy);
                 if (!isDir)
                     fact(QCoreApplication::translate("ws::FilePreview", "大小"), sizeText(static_cast<std::uint64_t>(bytes)) + (bytes >= 1024 ? u" (%1 B)"_s.arg(QLocale().toString(bytes)) : QString()));
                 fact(QCoreApplication::translate("ws::FilePreview", "修改时间"), modified);
@@ -2254,6 +2354,12 @@ void FilePreview::apply(quint64 generation, std::shared_ptr<Loaded> loaded)
     m_kind = loaded->kind;
     m_spreadsheet = loaded->spreadsheet;
     m_tableMode = loaded->tableMode;
+    m_hexAvailable = loaded->hexAvailable;
+    m_hexMode = loaded->hexMode;
+    if (loaded->kind == Hex)
+        m_hex.reset(std::move(loaded->hexBytes), loaded->hexTotalBytes);
+    else
+        m_hex.clear();
     m_plain = loaded->plain;
     m_plainNote = loaded->plainNote;
     m_summary = loaded->summary;
@@ -2328,6 +2434,9 @@ void FilePreview::apply(quint64 generation, std::shared_ptr<Loaded> loaded)
 void FilePreview::showReading()
 {
     clearTable();
+    m_hexAvailable = false;
+    m_hexMode = false;
+    m_hex.clear();
     setSelection(0, 0, 0, 0);
     m_shown = m_item;
     m_source = m_item.path;
@@ -2488,6 +2597,15 @@ QRect FilePreview::placeBeside(QSize wanted)
         want = QSize(820, std::clamp(kHeader + kPad + m_textRows * line, 280, tallest * 85 / 100));
         break;
     }
+    case Hex: {
+        const int step = uisize::fontStep(uisize::parse(SystemTheme::uiSize()));
+        const int line = step == 0 ? 18 : step == 2 ? 22 : 20;
+        const int hexWidth = step == 0 ? 600 : step == 2 ? 760 : 680;
+        constexpr int kHexHead = 32;
+        const int rows = std::max(1, (m_hex.byteCount() + 15) / 16);
+        want = QSize(hexWidth, std::clamp(kHeader + kPad + kHexHead + rows * line, 280, tallest * 85 / 100));
+        break;
+    }
     case Archive: {
         // As tall as its rows at first (the ones the folders left open), and what is said above them.
         const int step = uisize::fontStep(uisize::parse(SystemTheme::uiSize()));
@@ -2633,6 +2751,15 @@ QRect FilePreview::placeCentred(QSize wanted)
         const int step = uisize::fontStep(uisize::parse(SystemTheme::uiSize()));
         const int line = step == 0 ? 18 : step == 2 ? 22 : 20;
         want = QSize(960, std::clamp(chrome + kPad + m_textRows * line, 360, most.height()));
+        break;
+    }
+    case Hex: {
+        const int step = uisize::fontStep(uisize::parse(SystemTheme::uiSize()));
+        const int line = step == 0 ? 18 : step == 2 ? 22 : 20;
+        const int hexWidth = step == 0 ? 620 : step == 2 ? 780 : 700;
+        constexpr int kHexHead = 32;
+        const int rows = std::max(1, (m_hex.byteCount() + 15) / 16);
+        want = QSize(hexWidth, std::clamp(chrome + kPad + kHexHead + rows * line, 360, most.height()));
         break;
     }
     case Archive: {

@@ -58,6 +58,7 @@ qt_add_executable(WinShun WIN32
     probes/ArchivePreviewProbe.cpp probes/ArchivePreviewProbe.h
     probes/PdfPreviewProbe.cpp probes/PdfPreviewProbe.h
     probes/AudioPreviewProbe.cpp probes/AudioPreviewProbe.h
+    probes/HexPreviewProbe.cpp probes/HexPreviewProbe.h
     probes/ContentPaneProbe.cpp probes/ContentPaneProbe.h
     probes/ForegroundMemoryProbe.cpp probes/ForegroundMemoryProbe.h
     probes/ForegroundUseProbe.cpp probes/ForegroundUseProbe.h
@@ -282,6 +283,7 @@ set(qml_files
     qml/PdfPreview.qml
     qml/PdfTextButton.qml
     qml/SpreadsheetButton.qml
+    qml/HexButton.qml
     qml/PdfThumbnailsButton.qml
     qml/VideoPreview.qml
     qml/HoverTip.qml
@@ -488,6 +490,7 @@ qt_add_qml_module(WinShun
         KeyPresser.cpp KeyPresser.h
         FilePreview.cpp FilePreview.h
         ArchiveRows.cpp ArchiveRows.h # the tree in the preview of an archive (#739)
+        HexRows.cpp HexRows.h # read-only hex dump rows for binary preview (#895)
         PdfPageModel.cpp PdfPageModel.h # a PDF's pages in the preview (#813): where they are
         PdfPageRenderer.cpp PdfPageRenderer.h # ... and their pictures
         MarkdownPreview.cpp MarkdownPreview.h

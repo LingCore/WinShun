@@ -104,11 +104,11 @@ Item {
         }
     }
 
-    // Tracks pointer over text/Markdown so Ctrl+A in the launcher or clipboard
-    // selects preview text instead of result rows (GitHub #755).
+    // Tracks pointer over text/Markdown/hex so Ctrl+A in the launcher or clipboard
+    // selects preview text instead of result rows (GitHub #755, #895).
     HoverHandler {
         id: textHover
-        enabled: lines.shown || markdown.shown
+        enabled: lines.shown || markdown.shown || hex.shown
         onHoveredChanged: body.preview.setPointerInText(enabled && hovered)
         onEnabledChanged: body.preview.setPointerInText(enabled && hovered)
     }
@@ -503,6 +503,331 @@ Item {
         anchors.rightMargin: body.resizeMargin
         anchors.top: lines.top
         anchors.bottom: lines.bottom
+    }
+
+    // Read-only hex dump for binary files (GitHub #895): offset + grouped hex
+    // bytes + printable ASCII in a virtualized list. Auto-switches from 16 to 8
+    // bytes/row in narrow windows so columns stay aligned with no wrapping or
+    // horizontal clipping at any DPI scale or UI size.
+    Item {
+        id: hex
+        objectName: "previewHexView"
+        readonly property bool shown: body.preview.kind === FilePreview.Hex
+        readonly property int sidePad: width < 420 ? 12 : body.padding
+        readonly property real rightReserve: Math.max(sidePad, body.resizeMargin + 16)
+        readonly property real usableWidth: Math.max(0, width - sidePad - rightReserve)
+        readonly property int targetBytes: usableWidth >= hexSample16.advanceWidth ? 16 : 8
+        // Keep font size even so 150% DPI renders crisp whole physical pixels.
+        readonly property int fontSize: targetBytes === 8 && usableWidth < hexSample8.advanceWidth && Theme.uiCaption > 12
+            ? 12 : Theme.uiCaption
+        readonly property real rowHeight: body.onPixel(Math.max(hexSampleRow.implicitHeight, fontSize + 6))
+        readonly property list<color> hexColors: [Theme.faint, Theme.subtext]
+
+        function syncColumns() {
+            if (shown && width > 0)
+                body.preview.hexRows.bytesPerRow = targetBytes
+        }
+
+        visible: shown
+        anchors.fill: parent
+        Accessible.role: Accessible.Pane
+        Accessible.name: qsTr("十六进制预览")
+        onShownChanged: syncColumns()
+        onTargetBytesChanged: syncColumns()
+        onWidthChanged: syncColumns()
+        Component.onCompleted: syncColumns()
+
+        Text {
+            id: hexBaseFont
+            visible: false
+            font.family: "Consolas"
+            font.pixelSize: Theme.uiCaption
+        }
+        Text {
+            id: hexFont
+            visible: false
+            font.family: "Consolas"
+            font.pixelSize: hex.fontSize
+            font.contextFontMerging: true
+        }
+        Text {
+            id: hexSampleRow
+            visible: false
+            font: hexFont.font
+            text: "00000000"
+        }
+        TextMetrics {
+            id: hexSample16
+            font: hexBaseFont.font
+            text: "00000000  00 01 02 03 04 05 06 07  08 09 0A 0B 0C 0D 0E 0F  0123456789ABCDEF"
+        }
+        TextMetrics {
+            id: hexSample8
+            font: hexBaseFont.font
+            text: "00000000  00 01 02 03  04 05 06 07  01234567"
+        }
+        TextMetrics {
+            id: hexOffsetCol
+            font: hexFont.font
+            text: "00000000"
+        }
+        TextMetrics {
+            id: hexBytesStart
+            font: hexFont.font
+            text: "00000000  "
+        }
+        TextMetrics {
+            id: hexAsciiStart
+            font: hexFont.font
+            text: "00000000  " + body.preview.hexRows.hexHeader + "  "
+        }
+
+        Item {
+            id: hexHead
+            objectName: "previewHexHeader"
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            height: body.onPixel(Math.max(28, hexOffsetLabel.implicitHeight + 12))
+            Accessible.role: Accessible.Grouping
+
+            Text {
+                id: hexOffsetLabel
+                objectName: "previewHexOffsetHeader"
+                x: hex.sidePad
+                y: body.onPixel((parent.height - height) / 2)
+                width: hexOffsetCol.advanceWidth + 4
+                text: qsTr("偏移")
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                color: Theme.faint
+                font: hexFont.font
+            }
+            Text {
+                id: hexBytesLabel
+                objectName: "previewHexBytesHeader"
+                x: hex.sidePad + hexBytesStart.advanceWidth
+                y: body.onPixel((parent.height - height) / 2)
+                text: body.preview.hexRows.hexHeader
+                textFormat: Text.PlainText
+                color: Theme.faint
+                font: hexFont.font
+            }
+            Text {
+                id: hexAsciiLabel
+                objectName: "previewHexAsciiHeader"
+                x: hex.sidePad + hexAsciiStart.advanceWidth
+                y: body.onPixel((parent.height - height) / 2)
+                width: Math.max(0, parent.width - x - hex.sidePad)
+                text: "ASCII"
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                color: Theme.faint
+                font: hexFont.font
+            }
+            Hook {
+                anchors.bottom: parent.bottom
+                width: parent.width
+                height: Theme.edge(body.dpr)
+                part: Theme.separator
+                dpr: body.dpr
+            }
+        }
+
+        ListView {
+            id: hexList
+            objectName: "previewHexRows"
+            property int anchorRow: 0
+            property int anchorPos: 0
+            property int focusRow: 0
+            property int focusPos: 0
+            readonly property bool backwards: focusRow < anchorRow || (focusRow === anchorRow && focusPos < anchorPos)
+            readonly property int fromRow: backwards ? focusRow : anchorRow
+            readonly property int fromPos: backwards ? focusPos : anchorPos
+            readonly property int toRow: backwards ? anchorRow : focusRow
+            readonly property int toPos: backwards ? anchorPos : focusPos
+
+            function pick(aRow: int, aPos: int, fRow: int, fPos: int) {
+                anchorRow = aRow
+                anchorPos = aPos
+                focusRow = fRow
+                focusPos = fPos
+                body.preview.setSelection(fromRow, fromPos, toRow, toPos)
+            }
+            function pointAt(x: real, y: real): var {
+                if (count === 0)
+                    return null
+                const row = indexAt(1, contentY + Math.max(0, Math.min(height - 1, y)))
+                if (row < 0)
+                    return {row: count - 1, pos: itemAtIndex(count - 1)?.length ?? 0}
+                const item = itemAtIndex(row)
+                if (!item)
+                    return null
+                return {row: row, pos: y < 0 ? 0 : y >= height ? item.length : item.positionAt(x, y)}
+            }
+
+            anchors.top: hexHead.bottom
+            anchors.topMargin: 4
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 6
+            clip: true
+            model: hex.shown ? body.preview.hexRows : null
+            boundsBehavior: Flickable.StopAtBounds
+            reuseItems: true
+            Accessible.role: Accessible.List
+            Accessible.name: qsTr("十六进制内容")
+
+            Connections {
+                target: body.preview
+                function onContentChanged() {
+                    hexList.pick(0, 0, 0, 0)
+                    if (hex.shown)
+                        hexList.positionViewAtBeginning()
+                }
+                function onSelectAllRequested() {
+                    if (hex.shown && hexList.count > 0) {
+                        const last = hexList.count - 1
+                        hexList.pick(0, 0, last, body.preview.hexRowAt(last).length)
+                    }
+                }
+                function onScrollRequested(action) {
+                    if (hex.shown)
+                        body.scrollList(hexList, action, hex.rowHeight * 3)
+                }
+            }
+            Connections {
+                target: body.preview.hexRows
+                function onLayoutChanged() { hexList.pick(0, 0, 0, 0) }
+            }
+
+            delegate: Item {
+                id: hexRow
+                required property int index
+                readonly property int rev: body.preview.revision
+                readonly property int bpr: body.preview.hexRows.bytesPerRow
+                readonly property string content: (rev, bpr, body.preview.hexRowAt(index))
+                readonly property int length: hexRowText.length
+                readonly property bool inPick: (hexList.fromRow !== hexList.toRow || hexList.fromPos !== hexList.toPos)
+                    && index >= hexList.fromRow && index <= hexList.toRow
+                readonly property int pickFrom: inPick && index === hexList.fromRow ? hexList.fromPos : 0
+                readonly property int pickTo: !inPick ? 0 : index === hexList.toRow ? hexList.toPos : hexRowText.length
+
+                width: hexList.width
+                height: hex.rowHeight
+                Accessible.role: Accessible.ListItem
+                Accessible.name: content
+
+                function positionAt(x: real, y: real): int {
+                    const p = hexList.mapToItem(hexRowText, x, y)
+                    return hexRowText.positionAt(Math.max(0, Math.min(hexRowText.width, p.x)),
+                                                 Math.max(0, Math.min(hexRowText.height, p.y)))
+                }
+                function wordAt(position: int): var {
+                    hexRowText.cursorPosition = position
+                    hexRowText.selectWord()
+                    return {from: hexRowText.selectionStart, to: hexRowText.selectionEnd}
+                }
+                function showPick() { hexRowText.select(pickFrom, pickTo) }
+                onPickFromChanged: showPick()
+                onPickToChanged: showPick()
+                Component.onCompleted: showPick()
+                ListView.onReused: showPick()
+
+                TextEdit {
+                    id: hexRowText
+                    x: hex.sidePad
+                    y: body.onPixel((parent.height - height) / 2)
+                    width: Math.max(1, hexList.width - hex.sidePad - hex.rightReserve)
+                    text: hexRow.content
+                    textFormat: TextEdit.PlainText
+                    wrapMode: TextEdit.NoWrap
+                    readOnly: true
+                    activeFocusOnPress: false
+                    persistentSelection: true
+                    selectionColor: Theme.textSelection
+                    selectedTextColor: Theme.text
+                    color: Theme.text
+                    font: hexFont.font
+                }
+                LineHighlighter {
+                    textDocument: hexRowText.textDocument
+                    spans: (hexRow.rev, hexRow.bpr, body.preview.hexSpansAt(hexRow.index))
+                    colors: hex.hexColors
+                    basePixelSize: hexFont.font.pixelSize
+                }
+            }
+        }
+        MouseArea {
+            id: hexPicker
+            objectName: "previewHexPicker"
+            property real lastX: 0
+            property real lastY: 0
+            visible: hex.shown
+            anchors.fill: hexList
+            acceptedButtons: Qt.LeftButton
+            cursorShape: Qt.IBeamCursor
+
+            ListWheelScroll {
+                view: hexList
+                lineHeight: hex.rowHeight
+                snapRows: true
+                animate: SystemTheme.animations
+            }
+
+            function extend() {
+                const at = hexList.pointAt(lastX, lastY)
+                if (at)
+                    hexList.pick(hexList.anchorRow, hexList.anchorPos, at.row, at.pos)
+            }
+            onPressed: (mouse) => {
+                if (mouse.source !== Qt.MouseEventNotSynthesized) {
+                    mouse.accepted = false
+                    return
+                }
+                body.preview.markTextInteracted()
+                const at = hexList.pointAt(mouse.x, mouse.y)
+                if (at)
+                    hexList.pick(at.row, at.pos, at.row, at.pos)
+            }
+            onPositionChanged: (mouse) => {
+                if (!pressed)
+                    return
+                lastX = mouse.x
+                lastY = mouse.y
+                extend()
+            }
+            onDoubleClicked: (mouse) => {
+                const at = hexList.pointAt(mouse.x, mouse.y)
+                const item = at ? hexList.itemAtIndex(at.row) : null
+                if (item) {
+                    const word = item.wordAt(at.pos)
+                    hexList.pick(at.row, word.from, at.row, word.to)
+                }
+            }
+            Timer {
+                interval: 30
+                repeat: true
+                running: hexPicker.pressed && (hexPicker.lastY < 0 || hexPicker.lastY > hexPicker.height)
+                onTriggered: {
+                    const step = Math.min(60, 4 + Math.abs(hexPicker.lastY < 0 ? hexPicker.lastY : hexPicker.lastY - hexPicker.height) / 4)
+                    hexList.contentY = Math.max(hexList.originY, Math.min(hexList.originY + hexList.contentHeight - hexList.height,
+                                                                          hexList.contentY + (hexPicker.lastY < 0 ? -step : step)))
+                    hexPicker.extend()
+                }
+            }
+        }
+        ListScrollBar {
+            objectName: "previewHexBar"
+            dpr: body.dpr
+            visible: hex.shown && hexList.contentHeight > hexList.height
+            flickable: hexList
+            anchors.right: parent.right
+            anchors.rightMargin: body.resizeMargin
+            anchors.top: hexList.top
+            anchors.bottom: hexList.bottom
+        }
     }
 
     // Left heading-outline sidebar for Markdown documents with >= 2 headings (GitHub #843).

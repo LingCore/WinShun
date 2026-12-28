@@ -38,6 +38,7 @@ Item {
         width: parent.width - 24 - (copyAllButton.visible ? copyAllButton.width + 6 : 0)
                - (pdfTextButton.visible ? pdfTextButton.width + 6 : 0)
                - (spreadsheetButton.visible ? spreadsheetButton.width + 6 : 0)
+               - (hexButton.visible ? hexButton.width + 6 : 0)
                - (pdfThumbsButton.visible ? pdfThumbsButton.width + 6 : 0)
                - (mdOutlineButton.visible ? mdOutlineButton.width + 6 : 0)
         visible: text.length > 0
@@ -73,6 +74,17 @@ Item {
     }
     SpreadsheetButton {
         id: spreadsheetButton
+        dpr: root.pixelRatio
+        preview: root.preview
+        width: 24
+        height: 24
+        glyphSize: 14
+        anchors.right: copyAllButton.visible ? copyAllButton.left : parent.right
+        anchors.rightMargin: copyAllButton.visible ? 2 : 10
+        anchors.verticalCenter: summary.verticalCenter
+    }
+    HexButton {
+        id: hexButton
         dpr: root.pixelRatio
         preview: root.preview
         width: 24

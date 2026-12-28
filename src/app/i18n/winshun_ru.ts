@@ -7312,6 +7312,18 @@
 <context>
     <name>PreviewBody</name>
     <message>
+        <source>十六进制预览</source>
+        <translation>Шестнадцатеричный просмотр</translation>
+    </message>
+    <message>
+        <source>偏移</source>
+        <translation>Смещение</translation>
+    </message>
+    <message>
+        <source>十六进制内容</source>
+        <translation>Шестнадцатеричный дамп</translation>
+    </message>
+    <message>
         <source>文档目录</source>
         <translation>Оглавление документа</translation>
     </message>
@@ -14352,6 +14364,25 @@
     </message>
 </context>
 <context>
+    <name>HexButton</name>
+    <message>
+        <source>信息</source>
+        <translation>Сведения</translation>
+    </message>
+    <message>
+        <source>十六进制</source>
+        <translation>Hex</translation>
+    </message>
+    <message>
+        <source>返回文件信息</source>
+        <translation>Вернуться к сведениям о файле</translation>
+    </message>
+    <message>
+        <source>以十六进制查看文件内容</source>
+        <translation>Показать байты в шестнадцатеричном виде</translation>
+    </message>
+</context>
+<context>
     <name>SpreadsheetButton</name>
     <message>
         <source>返回预览</source>
@@ -18557,6 +18588,34 @@
 </context>
 <context>
     <name>ws::FilePreview</name>
+    <message>
+        <source>文件正被其他程序占用，暂时读不到字节内容。请关闭占用程序后重试</source>
+        <translation>Файл занят другой программой, поэтому прочитать его байты сейчас нельзя. Закройте эту программу и попробуйте снова</translation>
+    </message>
+    <message>
+        <source>没有读取这个文件的权限</source>
+        <translation>Нет прав на чтение этого файла</translation>
+    </message>
+    <message>
+        <source>读取二进制内容失败（错误 %1）。请稍后再试；若仍失败，请到「设置 › 常规 › 诊断日志」导出 WinShun-diagnostics.zip 发给开发者</source>
+        <translation>Не удалось прочитать двоичные данные (ошибка %1). Повторите позже; если проблема сохранится, экспортируйте WinShun-diagnostics.zip в «Настройки › Общие › Журналы диагностики» и отправьте разработчику</translation>
+    </message>
+    <message>
+        <source>前 %1</source>
+        <translation>Первые %1</translation>
+    </message>
+    <message>
+        <source>十六进制</source>
+        <translation>Hex</translation>
+    </message>
+    <message>
+        <source>十六进制 · 前 %1</source>
+        <translation>Hex · первые %1</translation>
+    </message>
+    <message>
+        <source>十六进制 · %1</source>
+        <translation>Hex · %1</translation>
+    </message>
     <message>
         <source>%1 文件</source>
         <translation>%1 Файл</translation>

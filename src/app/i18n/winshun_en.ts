@@ -7294,6 +7294,18 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
 <context>
     <name>PreviewBody</name>
     <message>
+        <source>十六进制预览</source>
+        <translation>Hex preview</translation>
+    </message>
+    <message>
+        <source>偏移</source>
+        <translation>Offset</translation>
+    </message>
+    <message>
+        <source>十六进制内容</source>
+        <translation>Hex dump</translation>
+    </message>
+    <message>
         <source>文档目录</source>
         <translation>Document outline</translation>
     </message>
@@ -14320,6 +14332,25 @@ Double-click grip: expand/collapse search panel</translation>
     </message>
 </context>
 <context>
+    <name>HexButton</name>
+    <message>
+        <source>信息</source>
+        <translation>Info</translation>
+    </message>
+    <message>
+        <source>十六进制</source>
+        <translation>Hex</translation>
+    </message>
+    <message>
+        <source>返回文件信息</source>
+        <translation>Back to file details</translation>
+    </message>
+    <message>
+        <source>以十六进制查看文件内容</source>
+        <translation>View bytes in hex</translation>
+    </message>
+</context>
+<context>
     <name>SpreadsheetButton</name>
     <message>
         <source>返回预览</source>
@@ -18470,6 +18501,34 @@ Content index: %5</translation>
 </context>
 <context>
     <name>ws::FilePreview</name>
+    <message>
+        <source>文件正被其他程序占用，暂时读不到字节内容。请关闭占用程序后重试</source>
+        <translation>Another program is holding the file, so its bytes cannot be read right now. Close that program and try again</translation>
+    </message>
+    <message>
+        <source>没有读取这个文件的权限</source>
+        <translation>No permission to read this file</translation>
+    </message>
+    <message>
+        <source>读取二进制内容失败（错误 %1）。请稍后再试；若仍失败，请到「设置 › 常规 › 诊断日志」导出 WinShun-diagnostics.zip 发给开发者</source>
+        <translation>Could not read binary bytes (error %1). Try again later; if it still fails, export WinShun-diagnostics.zip under Settings › General › Diagnostic logs and send it to the developer</translation>
+    </message>
+    <message>
+        <source>前 %1</source>
+        <translation>First %1</translation>
+    </message>
+    <message>
+        <source>十六进制</source>
+        <translation>Hex</translation>
+    </message>
+    <message>
+        <source>十六进制 · 前 %1</source>
+        <translation>Hex · first %1</translation>
+    </message>
+    <message>
+        <source>十六进制 · %1</source>
+        <translation>Hex · %1</translation>
+    </message>
     <message>
         <source>%1 文件</source>
         <translation>%1 File</translation>

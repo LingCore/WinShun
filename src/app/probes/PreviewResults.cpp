@@ -15,6 +15,7 @@
 #include "ClipScrollBench.h"
 #include "ArchivePreviewProbe.h"
 #include "AudioPreviewProbe.h"
+#include "HexPreviewProbe.h"
 #include "ContentPaneProbe.h"
 #include "BackupFiles.h"
 #include "BackupSecrets.h"
@@ -2489,6 +2490,8 @@ int runResults(const QStringList& args)
         return checkPdfPreview(&engine, out, valueAfter(args, u"--file"), args.contains(u"--narrow"_s)) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--audio-preview"_s))
         return checkAudioPreview(&engine, out, args.contains(u"--narrow"_s)) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--hex-preview"_s))
+        return checkHexPreview(&engine, out, args.contains(u"--narrow"_s), valueAfter(args, u"--width").toInt()) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--drop-pie-sources"_s))
         return checkDropPieSources(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--clipboard-rows"_s))

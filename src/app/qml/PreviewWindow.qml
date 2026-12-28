@@ -108,6 +108,7 @@ Window {
             }
             readonly property real labelRoom: window.width - 160 - visibleChildren.length * (32 + spacing)
             readonly property real afterTable: labelRoom - (spreadsheetButton.showLabel ? labelCost(spreadsheetButton.label) : 0)
+                - (hexButton.showLabel ? labelCost(hexButton.label) : 0)
             readonly property real afterOpen: afterTable - (openButton.text.length ? labelCost(openButton.text) : 0)
             readonly property real afterAll: afterOpen - (copyAllButton.visible && copyAllButton.text.length ? labelCost(copyAllButton.text) : 0)
 
@@ -265,6 +266,16 @@ Window {
                 showLabel: visible && window.width >= 560 && buttons.labelRoom >= buttons.labelCost(label)
                 height: 32
                 Component.onCompleted: window.frame.addControl(spreadsheetButton)
+            }
+            HexButton {
+                id: hexButton
+                dpr: window.dpr
+                preview: window.preview
+                tipHost: window.preview
+                tipFloor: window.tipFloor
+                showLabel: visible && window.width >= 560 && buttons.labelRoom >= buttons.labelCost(label)
+                height: 32
+                Component.onCompleted: window.frame.addControl(hexButton)
             }
             PdfTextButton {
                 id: pdfTextButton

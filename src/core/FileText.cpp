@@ -265,6 +265,22 @@ unsigned ansiCodePageOf(std::string_view body)
 
 } // namespace
 
+bool looksBinary(std::string_view sample) noexcept
+{
+    const std::size_t n = std::min(sample.size(), kBinaryProbe);
+    if (n == 0)
+        return false;
+    if (std::memchr(sample.data(), 0, n))
+        return true;
+    std::size_t control = 0;
+    for (std::size_t i = 0; i < n; ++i) {
+        const auto b = static_cast<unsigned char>(sample[i]);
+        if ((b < 0x20 && b != '\t' && b != '\n' && b != '\r' && b != '\f' && b != 0x1B) || b == 0x7F)
+            ++control;
+    }
+    return control * 20 > n;
+}
+
 Head decodeHead(std::string_view bytes, std::uint64_t total)
 {
     Head head;
@@ -274,7 +290,7 @@ Head decodeHead(std::string_view bytes, std::uint64_t total)
     // 512 KB would otherwise come out as UTF-8 gone wrong.
     const TextEncoding encoding = ContentScanner::detect(bytes, &bom, total <= bytes.size());
     const bool wide = encoding == TextEncoding::Utf16LE || encoding == TextEncoding::Utf16BE;
-    if (!wide && std::memchr(bytes.data(), 0, std::min(bytes.size(), kBinaryProbe))) {
+    if (!wide && looksBinary(bytes)) {
         head.status = Status::NotText;
         return head;
     }
@@ -328,15 +344,35 @@ Head readHead(const std::wstring& path, std::size_t maxBytes)
     if (!file.valid())
         return head;
     const std::size_t want = static_cast<std::size_t>(std::min<std::uint64_t>(size, maxBytes));
-    std::string bytes(want, '\0');
+    const std::size_t probeWant = std::min(want, kBinaryProbe);
+    std::string bytes(probeWant, '\0');
     std::size_t got = 0;
-    while (got < want) {
-        DWORD n = 0;
-        if (!::ReadFile(file.get(), bytes.data() + got, static_cast<DWORD>(want - got), &n, nullptr))
+    const auto readMore = [&](std::size_t target) {
+        if (bytes.size() < target)
+            bytes.resize(target);
+        while (got < target) {
+            DWORD n = 0;
+            if (!::ReadFile(file.get(), bytes.data() + got, static_cast<DWORD>(target - got), &n, nullptr))
+                return false;
+            if (n == 0)
+                break;
+            got += n;
+        }
+        return true;
+    };
+    if (!readMore(probeWant))
+        return head;
+    if (want > got && got == probeWant) {
+        const auto b0 = static_cast<unsigned char>(bytes[0]);
+        const auto b1 = got >= 2 ? static_cast<unsigned char>(bytes[1]) : 0;
+        const bool utf16Bom = (b0 == 0xFF && b1 == 0xFE) || (b0 == 0xFE && b1 == 0xFF);
+        if (!utf16Bom && looksBinary(std::string_view(bytes.data(), got))) {
+            head.status = Status::NotText;
+            head.size = std::max<std::uint64_t>(size, got);
             return head;
-        if (n == 0)
-            break;
-        got += n;
+        }
+        if (!readMore(want))
+            return head;
     }
     bytes.resize(got);
     return decodeHead(bytes, std::max<std::uint64_t>(size, got));

@@ -70,9 +70,10 @@ Result read(void* file, const std::wstring& path, const Sources& sources, std::i
 // first `maxBytes` decoded as the content search decodes it (BOM, else valid
 // UTF-8, else the ANSI code page: GBK on Chinese Windows), line ends made
 // "\n". Cut at the last whole line that fits (or the last whole character,
-// when one line is longer than that). Status Ok, NotText (a NUL near the
-// start: a binary file), Missing, Folder, CloudOnly or Unreadable; never
-// reads a cloud file that is not on this computer.
+// when one line is longer than that). Status Ok, NotText (a NUL or >5%
+// control bytes near the start: a binary file, stopping after the 64 KB
+// probe), Missing, Folder, CloudOnly or Unreadable; never reads a cloud file
+// that is not on this computer.
 enum class HeadEncoding { Utf8, Utf8Bom, Utf16LE, Utf16BE, Ansi };
 struct Head {
     Status status = Status::Unreadable;
@@ -82,6 +83,7 @@ struct Head {
     bool cut = false; // the file goes on past `text`
     std::uint64_t size = 0; // the file's, in bytes
 };
+bool looksBinary(std::string_view sample) noexcept;
 Head readHead(const std::wstring& path, std::size_t maxBytes);
 // The same on bytes in memory (`total`: how long the file is; more than
 // bytes.size() means they are only its start).
