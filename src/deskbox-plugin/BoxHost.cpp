@@ -151,6 +151,12 @@ bool isDesktopBlankHwnd(HWND hwnd)
     return rootView == L"Progman" || rootView == L"WorkerW";
 }
 
+RectI logicalRect(const RECT& rect, UINT dpi)
+{
+    const auto logical = [scale = dpi / 96.0](LONG px) { return static_cast<int>(std::lround(px / scale)); };
+    return {logical(rect.left), logical(rect.top), logical(rect.right), logical(rect.bottom)};
+}
+
 RectI dockedExpandedRect(const Box& b, const RectI& work, const std::string& edge)
 {
     const int h = b.collapsed ? kCollapsedHeight : std::max(kMinBoxHeight, b.height);
@@ -1062,6 +1068,19 @@ void BoxHost::setEdgeCapsuleState(BoxWindow& bw, bool capsule)
         ::SetWindowPos(bw.hwnd, nullptr, px.left, px.top, px.width(), px.height(), SWP_NOZORDER | SWP_NOACTIVATE);
         startFadeIn(bw);
     }
+}
+
+std::vector<RectI> BoxHost::siblingRects(const BoxWindow& bw, UINT dpi) const
+{
+    std::vector<RectI> siblings;
+    for (const auto& [id, other] : m_windows) {
+        if (other->state.desktopIcon || id == bw.id || !other->hwnd || !::IsWindowVisible(other->hwnd))
+            continue;
+        RECT rc {};
+        if (::GetWindowRect(other->hwnd, &rc))
+            siblings.push_back(logicalRect(rc, dpi));
+    }
+    return siblings;
 }
 
 BoxHost::BoxWindow* BoxHost::findBoxWindowAtScreen(POINT pt, const std::string& excludeId)
@@ -2400,27 +2419,8 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             if (snapEnabled && !altHeld && !mergeTarget) {
                 UINT curDpi = dpi;
                 const RectI curWork = workAreaLogicalForRect(r, &curDpi);
-                const double curScale = static_cast<double>(curDpi) / 96.0;
-                RectI logical {
-                    static_cast<int>(std::lround(r.left / curScale)),
-                    static_cast<int>(std::lround(r.top / curScale)),
-                    static_cast<int>(std::lround(r.right / curScale)),
-                    static_cast<int>(std::lround(r.bottom / curScale)),
-                };
-                std::vector<RectI> siblings;
-                for (const auto& [otherId, otherBw] : m_windows) {
-                    if (otherBw->state.desktopIcon || otherId == bw.id || !otherBw->hwnd || !::IsWindowVisible(otherBw->hwnd))
-                        continue;
-                    RECT orc {};
-                    if (::GetWindowRect(otherBw->hwnd, &orc)) {
-                        siblings.push_back(RectI {
-                            static_cast<int>(std::lround(orc.left / curScale)),
-                            static_cast<int>(std::lround(orc.top / curScale)),
-                            static_cast<int>(std::lround(orc.right / curScale)),
-                            static_cast<int>(std::lround(orc.bottom / curScale)),
-                        });
-                    }
-                }
+                const auto logical = logicalRect(r, curDpi);
+                const auto siblings = siblingRects(bw, curDpi);
                 const RectI snapped = bw.dragMode == DragMode::Move
                     ? snapBoxRect(logical, curWork, siblings, false, bw.state.box.collapsed, &didSnap)
                     : snapResizeRect(logical, resizeMask, curWork, siblings, false, kSnapGrid, kSnapEdge, &didSnap);
@@ -2759,32 +2759,13 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
                 ::GetWindowRect(bw.hwnd, &rc);
                 UINT dpi = dpiForWindow(bw.hwnd);
                 const RectI work = workAreaLogicalForRect(rc, &dpi);
-                const double scale = static_cast<double>(dpi) / 96.0;
-                RectI logical {
-                    static_cast<int>(std::lround(rc.left / scale)),
-                    static_cast<int>(std::lround(rc.top / scale)),
-                    static_cast<int>(std::lround(rc.right / scale)),
-                    static_cast<int>(std::lround(rc.bottom / scale)),
-                };
+                const auto logical = logicalRect(rc, dpi);
                 bool snap = true;
-                std::vector<RectI> siblings;
                 {
                     const std::lock_guard lock(m_mutex);
                     snap = m_settings.snapToGrid;
                 }
-                for (const auto& [otherId, otherBw] : m_windows) {
-                    if (otherBw->state.desktopIcon || otherId == bw.id || !otherBw->hwnd || !::IsWindowVisible(otherBw->hwnd))
-                        continue;
-                    RECT orc {};
-                    if (::GetWindowRect(otherBw->hwnd, &orc)) {
-                        siblings.push_back(RectI {
-                            static_cast<int>(std::lround(orc.left / scale)),
-                            static_cast<int>(std::lround(orc.top / scale)),
-                            static_cast<int>(std::lround(orc.right / scale)),
-                            static_cast<int>(std::lround(orc.bottom / scale)),
-                        });
-                    }
-                }
+                const auto siblings = siblingRects(bw, dpi);
                 const bool altHeld = (::GetKeyState(VK_MENU) & 0x8000) != 0;
                 RectI snapped = (finished == DragMode::Move && snap && !altHeld)
                     ? snapBoxRect(logical, work, siblings, true, bw.state.box.collapsed)

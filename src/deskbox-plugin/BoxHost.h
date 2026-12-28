@@ -124,6 +124,7 @@ private:
     void setEdgeCapsuleState(BoxWindow& bw, bool capsule);
     BoxWindow* findBoxWindowAtScreen(POINT pt, const std::string& excludeId = {});
     BoxWindow* findBoxHeaderAtScreen(POINT pt, const std::string& excludeId = {});
+    std::vector<RectI> siblingRects(const BoxWindow& bw, UINT dpi) const;
     void clearTabDropHighlights();
     void switchActiveTab(BoxWindow& bw, int nextIndex);
     void showTabOverflowMenu(BoxWindow& bw, const RECT& anchorClientRect);
