@@ -206,12 +206,13 @@ winshun_test(tst_markdownpreview
 
 # A preview handler whose program has gone (Word closed behind Win顺's back) is
 # started again: a handler of the test's own, served by a second process.
+# The cases share a COM class: one registers it for the user while another expects it to be missing.
 winshun_test(tst_previewhost
     SOURCES app/platform/PreviewHost.cpp app/platform/PreviewHost.h app/platform/PreviewHelper.cpp
         app/platform/PreviewHelper.h app/platform/FrontKeeper.cpp app/platform/WindowEffects.cpp app/platform/Foreground.cpp
     INCLUDES app core
     LIBRARIES Qt6::Gui advapi32 comctl32 gdi32 dwmapi ole32 shell32 shlwapi user32
-    PROPERTIES TIMEOUT 90)
+    PROPERTIES TIMEOUT 90 RESOURCE_LOCK preview_handler)
 
 winshun_test(tst_spacepreview INCLUDES core LIBRARIES Qt6::Core) # 空格预览's keys (GitHub #637)
 
