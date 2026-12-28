@@ -83,7 +83,7 @@ void RawKeys::input(const RAWKEYBOARD& key, DWORD time)
     if (isDown(VK_LWIN) || isDown(VK_RWIN))
         held |= MOD_WIN;
     if (const auto id = listenedKeyPressed(m_keys, vk, held); id && m_pressed)
-        m_pressed(*id);
+        m_pressed(*id, time);
 }
 
 LRESULT CALLBACK RawKeys::windowProc(HWND hwnd, UINT message, WPARAM w, LPARAM l)

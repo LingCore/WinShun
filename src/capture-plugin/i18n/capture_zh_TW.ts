@@ -4138,6 +4138,10 @@
         <translation>截圖翻譯：拖選區域，或單擊視窗 · Esc 取消</translation>
     </message>
     <message>
+        <source>没有可用的屏幕画面。请确认桌面已解锁、远程连接正常，切换显示器后稍等再试。若仍异常，请在“设置 › 常规 › 诊断日志”导出 WinShun-diagnostics.zip。</source>
+        <translation>沒有可用的螢幕畫面。請確認桌面已解鎖、遠端連線正常，切換顯示器後稍候再試。若仍異常，請在「設定 › 一般 › 診斷記錄」匯出 WinShun-diagnostics.zip。</translation>
+    </message>
+    <message>
         <source>全屏的应用挡住了截图，请先退出全屏再截图</source>
         <translation>全螢幕的應用擋住了截圖，請先退出全螢幕再截圖</translation>
     </message>

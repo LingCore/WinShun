@@ -1,6 +1,7 @@
 #include "platform/PluginHotkeys.h"
 #include "platform/HotkeyText.h"
 #include "platform/PlainHotkeys.h"
+#include "HotkeyTiming.h"
 
 #include <QCoreApplication>
 #include <QScopeGuard>
@@ -227,8 +228,10 @@ private slots:
         QVERIFY(!first.isEmpty());
         int calls = 0;
         QString lastOwner, lastKey;
-        PluginHotkeys registry([&](const QString& owner, const QString& key) {
+        quint64 pressed = 0;
+        PluginHotkeys registry([&](const QString& owner, const QString& key, quint64 at) {
             ++calls; lastOwner = owner; lastKey = key;
+            pressed = at;
         });
         QVERIFY(registry.replace(u"capture"_s, {first}).isEmpty());
         const HWND window = ::FindWindowExW(HWND_MESSAGE, nullptr, L"WinShun.PluginHotkeys", nullptr);
@@ -240,10 +243,43 @@ private slots:
         QVERIFY(registry.replace(u"other"_s, {first}).isEmpty());
         QCoreApplication::processEvents();
         QCOMPARE(calls, 0);
+        const auto before = ::GetTickCount64();
         QVERIFY(::PostMessageW(window, WM_HOTKEY, 2, 0));
+        const auto after = ::GetTickCount64();
+        ::Sleep(50); // the host is busy: dispatch time must not replace the press
         QTRY_COMPARE(calls, 1);
+        QVERIFY(pressed >= before && pressed <= after);
         QCOMPARE(lastOwner, u"other"_s);
         QCOMPARE(lastKey, first);
+    }
+
+    void hotkeyToFirstFrame()
+    {
+        using ws::HotkeyTiming;
+        constexpr qint64 sent = 0x1'0000'0008;
+        const auto params = HotkeyTiming::notification(u"F4"_s, sent - 120, sent);
+        QCOMPARE(params.value(u"key"_s).toString(), u"F4"_s);
+        QJsonObject details;
+        HotkeyTiming::received(params, sent + 35).report(details, sent + 55, 80);
+        QCOMPARE(details.value(u"host_queue_ms"_s).toInteger(), 120);
+        QCOMPARE(details.value(u"delivery_ms"_s).toInteger(), 35);
+        QCOMPARE(details.value(u"prepare_ms"_s).toInteger(), 20);
+        QCOMPARE(details.value(u"hotkey_to_overlay_ms"_s).toInteger(), 255);
+        QVERIFY(!details.contains(u"key"_s));
+
+        details = {};
+        HotkeyTiming::received({}, sent).report(details, sent + 5, 80); // old host
+        QVERIFY(!details.contains(u"hotkey_to_overlay_ms"_s));
+        HotkeyTiming::received(params, sent - 1).report(details, sent + 5, 80); // out of order
+        QVERIFY(!details.contains(u"delivery_ms"_s));
+        HotkeyTiming::received(params, sent).report(details, sent + 5, -1); // cancelled before reveal
+        QVERIFY(!details.contains(u"hotkey_to_overlay_ms"_s));
+
+        details = {};
+        HotkeyTiming::local(0xfffffff0, sent).report(details, sent + 5, 80);
+        QCOMPARE(details.value(u"local_queue_ms"_s).toInteger(), 24);
+        QCOMPARE(details.value(u"hotkey_to_overlay_ms"_s).toInteger(), 109);
+        QVERIFY(!details.contains(u"host_queue_ms"_s));
     }
 
     void destructorReleasesKeys()
@@ -266,7 +302,7 @@ private slots:
         const QString first = freeKey();
         QVERIFY(!first.isEmpty());
         int calls = 0;
-        PluginHotkeys registry([&](const QString&, const QString&) { ++calls; });
+        PluginHotkeys registry([&](const QString&, const QString&, quint64) { ++calls; });
         QVERIFY(registry.replace(u"topmost"_s, {first}).isEmpty());
         QVERIFY(!available(first));
         QVERIFY(!registry.suspended());

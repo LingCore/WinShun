@@ -731,7 +731,8 @@ private:
     void refreshTrayBadge(); // the tray icon's dot and its tooltip
     QString doubleCtrlName() const;
     void updateDoubleTapActions();
-    bool invokePluginAction(QStringView encoded);
+    bool invokePluginAction(QStringView encoded, std::uint64_t pressedAt);
+    bool notifyPluginHotkey(const QString& owner, const QString& key, std::uint64_t pressedAt);
     void runTrayAction(const QString& action, std::uint64_t pressedAt);
     void armReveal();
     void typedRowsShown();
@@ -984,6 +985,7 @@ private:
     std::optional<std::uint64_t> m_clipRevealedAt;
     std::unique_ptr<TriggerJournal> m_triggers; // what each press came to, for the diagnostics journal
     diagnostics::JournalBudget m_tapNotes; // double taps that came to nothing (journalTapNote)
+    diagnostics::JournalBudget m_pluginHotkeyNotes;
     // Whether a hidden pointer was Windows' doing on a key press (GameGuard;
     // with double tap and its pause in games).
     std::unique_ptr<PointerWatch> m_pointerWatch;

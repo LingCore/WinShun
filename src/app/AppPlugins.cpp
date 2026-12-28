@@ -1349,13 +1349,13 @@ void App::createPluginHost()
     m_pluginsUpdatedAtStart = static_cast<int>(
         std::ranges::count_if(applied, [](const plugin::updates::Applied& a) { return !a.dropped && a.error.isEmpty(); }));
     m_pluginHost = std::make_unique<plugin::Host>(options);
-    m_pluginKeyRelay = std::make_unique<PluginHotkeys>([this](const QString& owner, const QString& key) {
+    m_pluginKeyRelay = std::make_unique<PluginHotkeys>([this](const QString& owner, const QString& key, quint64 pressedAt) {
         if (owner == kCommandKeysOwner)
             commandHotkey(key);
         else if (owner == kFavoriteKeysOwner)
             favoriteHotkey(key);
         else
-            m_pluginHost->notify(owner, u"hotkey"_s, {{u"key"_s, key}}, true);
+            notifyPluginHotkey(owner, key, pressedAt);
     });
     {
         PluginUpdates::Options updateOptions;

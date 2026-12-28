@@ -325,7 +325,7 @@ Under **Settings › General › Plugin storage**, choose **Change** and select 
 
 ## Screenshots and recording
 
-**First capture after startup** (#893). Screenshot and recording 1.10.2 skips the font scan for a hidden title bar that could delay the first screenshot or whiteboard by a second or two. Your shortcuts stay the same.
+**First capture after startup** (#893). Screenshot and recording 1.10.2 skips the font scan for a hidden title bar that could delay the first screenshot or whiteboard by a second or two. Your shortcuts stay the same. Diagnostics separate time in the host queue, delivery to the plugin, preparation and time to show the overlay. With older hosts, only the stages the plugin can measure are shown. If no screen image is available, check that the desktop is unlocked and the remote session is connected. You can retry with the same shortcut.
 
 **Copy text after recognition** is off by default. Enable it in the Screenshot and recording plugin to copy recognized text once and keep the result window open for review. Editing the result leaves the clipboard alone until you copy again.
 

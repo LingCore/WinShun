@@ -4138,6 +4138,10 @@ The unfinished recording is kept at: %1</translation>
         <translation>Translate: drag over an area, or click a window · Esc cancels</translation>
     </message>
     <message>
+        <source>没有可用的屏幕画面。请确认桌面已解锁、远程连接正常，切换显示器后稍等再试。若仍异常，请在“设置 › 常规 › 诊断日志”导出 WinShun-diagnostics.zip。</source>
+        <translation>No screen image was available. Unlock the desktop, check your remote connection or wait a moment after switching displays. If this persists, export WinShun-diagnostics.zip under Settings › General › Diagnostic log.</translation>
+    </message>
+    <message>
         <source>全屏的应用挡住了截图，请先退出全屏再截图</source>
         <translation>A full-screen app is in front of the screenshot. Leave full screen first, then take it.</translation>
     </message>

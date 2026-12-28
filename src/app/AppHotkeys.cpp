@@ -45,6 +45,7 @@
 #include "Secrets.h"
 #include "ServiceVolumeAccess.h"
 #include "ShortcutAgain.h"
+#include "HotkeyTiming.h"
 #include "SettingsEditor.h"
 #include "SystemCatalog.h"
 #include "Tools.h"
@@ -1616,14 +1617,28 @@ void App::updateDoubleTapActions()
     m_settingsEditor->setDoubleTapPluginActions(actions);
 }
 
-bool App::invokePluginAction(QStringView encoded)
+bool App::notifyPluginHotkey(const QString& owner, const QString& key, std::uint64_t pressedAt)
+{
+    const auto sent = ::GetTickCount64();
+    const bool accepted = m_pluginHost && m_pluginHost->notify(owner, u"hotkey"_s,
+        HotkeyTiming::notification(key, static_cast<qint64>(pressedAt), static_cast<qint64>(sent)), true);
+    // The host can say when it queued a notification, not when the plugin acted on it.
+    const auto done = ::GetTickCount64();
+    if (pressedAt <= sent && m_pluginHotkeyNotes.take(!accepted || done - pressedAt >= 100, done)) {
+        diagnostics::record(u"plugin-hotkey"_s, {{u"plugin"_s, owner}, {u"accepted"_s, accepted},
+            {u"host_queue_ms"_s, static_cast<qint64>(sent - pressedAt)}, {u"notify_ms"_s, static_cast<qint64>(done - sent)}});
+    }
+    return accepted;
+}
+
+bool App::invokePluginAction(QStringView encoded, std::uint64_t pressedAt)
 {
     const auto action = doubletap::decode(encoded);
     if (action.plugin.isEmpty())
         return false;
     const auto found = m_pluginTapActions.find(action.plugin);
     return m_pluginHost && found != m_pluginTapActions.end() && found->second.contains(action.key)
-        && m_pluginHost->notify(action.plugin, u"hotkey"_s, {{u"key"_s, action.key}}, true);
+        && notifyPluginHotkey(action.plugin, action.key, pressedAt);
 }
 
 void App::runTrayAction(const QString& action, std::uint64_t pressedAt)
@@ -1673,7 +1688,7 @@ void App::runTrayAction(const QString& action, std::uint64_t pressedAt)
                               : tr("复制的内容会重新记入剪贴板历史。"));
         return;
     }
-    if (!invokePluginAction(action)) {
+    if (!invokePluginAction(action, pressedAt)) {
         m_messages->showNotification(tr("托盘图标动作暂不可用"),
             tr("请启用对应插件，并在“系统整合 › 任务栏”中重新选择托盘点击操作。"));
     }
@@ -1705,7 +1720,7 @@ void App::onDoubleCtrl(const KeyListener::Tap& tap)
         }
         if (m_settings.doubleTapAction != u"launcher") {
             m_triggers->decided("plugin-action");
-            if (!invokePluginAction(m_settings.doubleTapAction)) {
+            if (!invokePluginAction(m_settings.doubleTapAction, pressedAt)) {
                 m_messages->showNotification(tr("双击动作暂不可用"),
                     tr("请启用对应插件，并在“快捷键”的双击设置中重新选择动作。"));
             }

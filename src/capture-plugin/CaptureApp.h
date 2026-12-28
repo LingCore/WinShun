@@ -2,6 +2,7 @@
 
 #include "CaptureSettings.h"
 #include "GameGuard.h"
+#include "HotkeyTiming.h"
 #include "PinHistory.h"
 #include "PrintScreen.h"
 #include "SmartRedact.h"
@@ -159,11 +160,11 @@ private:
     void captureOcrThen(const QImage& image, double dpr, const QRect& where, OcrThen then);
     // 识别屏幕文字 (#198) / 识别屏幕表格 / 截图翻译 (#356): the hotkey, search box, tray menu.
     enum class OcrMode { Read, ReadTable, Translate };
-    void startOcr(OcrMode mode = OcrMode::Read);
+    void startOcr(OcrMode mode = OcrMode::Read, HotkeyTiming timing = {});
     // 截图并直接贴图 (#450): the hotkey, the search box, the tray menu.
-    void startPinCapture();
+    void startPinCapture(HotkeyTiming timing = {});
     // 截图并直接复制 (#612): the same three ways in.
-    void startCopyCapture();
+    void startCopyCapture(HotkeyTiming timing = {});
     void startWholeCapture(bool window); // 截当前窗口 / 截当前屏幕, then what the settings say
     void ocrPressed(const QImage& image, double dpr, const QRect& where);
     void readScreenText(const QImage& image, double dpr, const QRect& where);
@@ -239,7 +240,7 @@ private:
     // ---- hotkeys, on a window of its own ----
     static LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM w, LPARAM l);
     // `listened`: not a hotkey but a press read from the keyboard (RawKeys), in a game with 再按一次.
-    void hotkey(int id, bool listened = false);
+    void hotkey(int id, HotkeyTiming timing, bool listened = false);
     // "再按一次 … 截图" (KeyAgainHint.qml): a capture hotkey held back in a game until pressed again.
     void showKeyAgainHint(int id);
     bool hideKeyAgainHint(); // whether it was up

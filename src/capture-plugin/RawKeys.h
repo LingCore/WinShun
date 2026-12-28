@@ -21,7 +21,7 @@ class RawKeys {
 public:
     // `pressed` runs on the thread that made this, from inside the window's
     // procedure: it should not do much, nor end this.
-    using Pressed = std::function<void(int id)>;
+    using Pressed = std::function<void(int id, DWORD time)>;
 
     explicit RawKeys(Pressed pressed);
     ~RawKeys();

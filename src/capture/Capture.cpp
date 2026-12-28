@@ -828,7 +828,7 @@ void Capture::destroyOverlays()
     m_standby.Reset(); // the monitors changed, the graphics card with them perhaps
 }
 
-void Capture::trigger()
+void Capture::trigger(HotkeyTiming timing)
 {
     if (m_recorder && m_recorder->active()) {
         m_recorder->finish();
@@ -844,7 +844,7 @@ void Capture::trigger()
     }
     switch (m_state) {
     case State::Idle:
-        start();
+        start(QuickPurpose::None, timing);
         break;
     case State::Waiting:
     case State::Showing:
@@ -856,21 +856,21 @@ void Capture::trigger()
     }
 }
 
-void Capture::triggerOcr(OcrPurpose purpose)
+void Capture::triggerOcr(OcrPurpose purpose, HotkeyTiming timing)
 {
     triggerQuick(purpose == OcrPurpose::Translate ? QuickPurpose::Translate
         : purpose == OcrPurpose::ReadTable        ? QuickPurpose::ReadTable
-                                                  : QuickPurpose::ReadText);
+                                                  : QuickPurpose::ReadText, timing);
 }
 
-void Capture::triggerPin()
+void Capture::triggerPin(HotkeyTiming timing)
 {
-    triggerQuick(QuickPurpose::Pin);
+    triggerQuick(QuickPurpose::Pin, timing);
 }
 
-void Capture::triggerCopy()
+void Capture::triggerCopy(HotkeyTiming timing)
 {
-    triggerQuick(QuickPurpose::Copy);
+    triggerQuick(QuickPurpose::Copy, timing);
 }
 
 void Capture::triggerRecord()
@@ -975,14 +975,14 @@ void Capture::selectAgain(const QRect& region)
     m_again = {}; // a start that gave up before choosing does not leave it to the next capture
 }
 
-void Capture::triggerQuick(QuickPurpose purpose)
+void Capture::triggerQuick(QuickPurpose purpose, HotkeyTiming timing)
 {
     if (purpose == QuickPurpose::None)
         return;
     if ((m_recorder && m_recorder->active()) || m_countdown || (m_long && m_long->running()))
         return;
     if (m_state == State::Idle) {
-        start(purpose);
+        start(purpose, timing);
         return;
     }
     if (m_state != State::Waiting && m_state != State::Showing)
@@ -1029,7 +1029,7 @@ QString Capture::quickNotice() const
     return {};
 }
 
-void Capture::start(QuickPurpose purpose)
+void Capture::start(QuickPurpose purpose, HotkeyTiming timing)
 {
     const bool quiet = std::exchange(m_quietStart, false);
     if (QGuiApplication::screens().isEmpty())
@@ -1039,6 +1039,8 @@ void Capture::start(QuickPurpose purpose)
     m_quickPurpose = purpose;
     m_openingNotice.clear();
     const bool ocrOnly = purpose == QuickPurpose::ReadText || purpose == QuickPurpose::ReadTable || purpose == QuickPurpose::Translate;
+    m_hotkey = timing;
+    m_startedAt = static_cast<qint64>(::GetTickCount64());
     m_clock.start();
     m_faultsBefore = pageFaults();
     m_reported = false;
@@ -1122,7 +1124,9 @@ void Capture::start(QuickPurpose purpose)
             overlay.model->setToolbarBounds({});
         const HMONITOR monitor = overlay.monitor();
         const auto shot = std::ranges::find(m_shots, monitor, &Grabber::Shot::monitor);
-        if (shot == m_shots.end() || !overlay.window) {
+        // A failed BitBlt still leaves a monitor in the list. show() cannot
+        // reveal an empty image, so it must not start a selection either.
+        if (shot == m_shots.end() || shot->image.isNull() || !overlay.window) {
             overlay.model->setImage({});
             continue;
         }
@@ -1132,11 +1136,24 @@ void Capture::start(QuickPurpose purpose)
         screens.push_back(overlay.model);
     }
     if (screens.empty()) {
-        qWarning() << "Screen capture: no monitor matched the overlays; made again";
+        const bool noImage = std::ranges::none_of(m_shots, [](const Grabber::Shot& shot) { return !shot.image.isNull(); });
+        const QString stage = noImage ? u"grab"_s : u"monitor-match"_s;
+        qWarning().noquote() << "Screen capture: no usable screen at" << stage << "after" << m_grabMs << "ms";
+        QJsonObject details {{u"stage"_s, stage}, {u"grab_ms"_s, m_grabMs},
+            {u"monitors"_s, static_cast<qint64>(m_shots.size())}, {u"rebuilding"_s, !noImage}};
+        m_hotkey.report(details, m_startedAt, -1);
+        diagnostics::record(u"capture-start-failed"_s, details);
         m_shots.clear();
         m_cursorPatches.clear();
         m_snapshot.clear();
-        screensChanged();
+        if (!noImage)
+            screensChanged();
+        else
+            m_trim.start();
+        if (m_callbacks.ended)
+            m_callbacks.ended();
+        if (m_callbacks.cannotShow)
+            m_callbacks.cannotShow(tr("没有可用的屏幕画面。请确认桌面已解锁、远程连接正常，切换显示器后稍等再试。若仍异常，请在“设置 › 常规 › 诊断日志”导出 WinShun-diagnostics.zip。"));
         return;
     }
     // The models keep their overlay's index: the session addresses them by it.
@@ -1411,7 +1428,7 @@ void Capture::onSurfaceReady(const std::vector<HWND>&)
     m_reported = true;
     m_upClock.start();
     m_upFaults = static_cast<qint64>(pageFaults() - m_faultsBefore);
-    qInfo().noquote() << u"Screen capture: overlay up %1 ms after the hotkey (grab %2 ms: %3; %4 windows listed in %5 ms; session begun at %7 ms, windows shown at %8 ms; %9 page faults; over full-screen %10 via UIAccess surface in %6 ms)"_s
+    qInfo().noquote() << u"Screen capture: overlay up %1 ms after preparation (grab %2 ms: %3; %4 windows listed in %5 ms; session begun at %7 ms, windows shown at %8 ms; %9 page faults; over full-screen %10 via UIAccess surface in %6 ms)"_s
                              .arg(m_clock.elapsed())
                              .arg(m_grabMs)
                              .arg(m_grabReport)
@@ -1570,7 +1587,7 @@ void Capture::shellViewTick()
     const bool front = window && win::bringToFront(window) != win::Front::Refused;
     if (window)
         window->requestActivate();
-    qInfo().noquote() << u"Screen capture: %1 closed%2, the overlay in front %3 ms after the hotkey%4"_s
+    qInfo().noquote() << u"Screen capture: %1 closed%2, the overlay in front %3 ms after preparation%4"_s
                              .arg(QString::fromWCharArray(name))
                              .arg(m_shellViewEscMs >= 0 ? u" with Esc at %1 ms"_s.arg(m_shellViewEscMs) : QString())
                              .arg(m_shellViewMs)
@@ -1796,7 +1813,8 @@ void Capture::recordCapture(CaptureSession::Action action, const QRect& rect)
     }
     const bool software = QQuickWindow::sceneGraphBackend() == "software"_L1; // graphicsApi() says Direct3D then too
     const QRect selected = !rect.isEmpty() ? rect : m_session.hasSelection() ? m_session.selectionRect() : QRect();
-    QJsonObject details {{u"overlay_up_ms"_s, m_reported && m_upClock.isValid() ? m_clock.elapsed() - m_upClock.elapsed() : -1},
+    const qint64 overlayMs = m_reported && m_upClock.isValid() ? m_clock.msecsTo(m_upClock) : -1;
+    QJsonObject details {{u"overlay_up_ms"_s, overlayMs},
         {u"grab_ms"_s, m_grabMs}, {u"begun_ms"_s, m_beginMs}, {u"shown_ms"_s, m_showMs},
         {u"page_faults"_s, m_reported ? m_upFaults : -1}, {u"refresh_hz"_s, refresh}, {u"graphics"_s, cards},
         {u"presented"_s, software ? u"software"_s : qEnvironmentVariableIsSet("WINSHUN_CAPTURE_FLIP") ? u"flip"_s : u"copy"_s},
@@ -1813,6 +1831,7 @@ void Capture::recordCapture(CaptureSession::Action action, const QRect& rect)
         {u"session_ms"_s, m_upClock.isValid() ? m_upClock.elapsed() : -1}, {u"outcome"_s, outcomeName(action)},
         {u"selection"_s, sizeText(selected.size())}, {u"stalls"_s, m_stalls.summary()}, {u"pointer"_s, m_pointerFacts},
         {u"cursor_shown"_s, m_cursorShown}};
+    m_hotkey.report(details, m_startedAt, overlayMs);
     if (!m_allGestureFrames.empty())
         details[u"gesture_frames"_s] = diag::frameStats(m_allGestureFrames);
     if (m_prescanMs >= 0)
@@ -1909,7 +1928,7 @@ void Capture::frameDrawn(QQuickWindow* window)
         m_reported = true;
         m_upClock.start();
         m_upFaults = static_cast<qint64>(pageFaults() - m_faultsBefore);
-        qInfo().noquote() << u"Screen capture: overlay up %1 ms after the hotkey (grab %2 ms: %3; %4 windows listed in %5 ms; session begun at %7 ms, windows shown at %8 ms; %9 page faults%6)"_s
+        qInfo().noquote() << u"Screen capture: overlay up %1 ms after preparation (grab %2 ms: %3; %4 windows listed in %5 ms; session begun at %7 ms, windows shown at %8 ms; %9 page faults%6)"_s
                                  .arg(m_clock.elapsed())
                                  .arg(m_grabMs)
                                  .arg(m_grabReport)

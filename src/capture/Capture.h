@@ -11,6 +11,7 @@
 #include "DisplayPulse.h"
 #include "Grabber.h"
 #include "GraphicsLoss.h"
+#include "HotkeyTiming.h"
 #include "LongCapture.h"
 #include "PictureElements.h"
 #include "PictureSave.h"
@@ -262,7 +263,7 @@ public:
     // The hotkey, PrtScn, the tray menu: a capture, or the end of the one
     // under way (what a key opened, the same key closes; a long screenshot
     // is finished).
-    void trigger();
+    void trigger(HotkeyTiming timing = {});
     // 识别屏幕文字 (#198): the frozen screens with only the shade, the outline
     // and the magnifier; a drag or a click on a window reads its words
     // (Callbacks::readText). Again while it is up: it ends. While a capture,
@@ -272,17 +273,17 @@ public:
     // pressed. The key of the other purpose while one is up: this one's picking
     // goes on with the other purpose (it is not closed).
     enum class OcrPurpose { Read, Translate, ReadTable };
-    void triggerOcr(OcrPurpose purpose = OcrPurpose::Read);
+    void triggerOcr(OcrPurpose purpose = OcrPurpose::Read, HotkeyTiming timing = {});
     // 截图并直接贴图 (#450): drag or click a window to pin immediately with no
     // toolbar. Again while it is up: it ends. While a capture is already open
     // with a selection, pins that selection immediately; with no selection (or in
     // OCR/translate picking), switches to quick pin picking.
-    void triggerPin();
+    void triggerPin(HotkeyTiming timing = {});
     // 截图并直接复制 (#612): the same picking, what is picked copied and the
     // capture closed, as 选好就复制 does for every capture; for one key beside
     // the capture's own, which goes on to the toolbar. Again, during a
     // capture and during another picking: as triggerPin().
-    void triggerCopy();
+    void triggerCopy(HotkeyTiming timing = {});
     // 录屏 and 长截图 by name (the search box, the tray): the same picking, and
     // the region picked goes straight to the recording bar or starts the long
     // screenshot, as those buttons of the toolbar do.
@@ -381,8 +382,8 @@ private:
     void buildOverlays(bool warmWithGrab = false);
     void destroyOverlays();
     void screensChanged(); // monitors came, went or changed: everything made again
-    void triggerQuick(QuickPurpose purpose);
-    void start(QuickPurpose purpose = QuickPurpose::None);
+    void triggerQuick(QuickPurpose purpose, HotkeyTiming timing = {});
+    void start(QuickPurpose purpose = QuickPurpose::None, HotkeyTiming timing = {});
     QString quickNotice() const; // what the picking says by the pointer
     void selectAgain(const QRect& region); // 改选区 on a long screenshot: a capture with its region selected
     void show();
@@ -460,7 +461,9 @@ private:
     bool m_cursorInShot = false; // current capture's state; starts from m_includeCursor
     WindowSnapshot m_snapshot;
     State m_state = State::Idle;
-    QElapsedTimer m_clock; // since the hotkey
+    HotkeyTiming m_hotkey;
+    qint64 m_startedAt = 0; // same tick clock as the host
+    QElapsedTimer m_clock; // since preparation finished
     bool m_includeCursor = false;
     bool m_hdrFile = false;
     bool m_autoSave = false;

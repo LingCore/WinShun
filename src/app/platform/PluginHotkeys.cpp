@@ -1,4 +1,5 @@
 #include "PluginHotkeys.h"
+#include "ShortcutAgain.h"
 #include "HotkeyText.h"
 #include "PlainHotkeys.h"
 
@@ -182,12 +183,13 @@ LRESULT CALLBACK PluginHotkeys::windowProc(HWND window, UINT message, WPARAM w, 
     }
     auto* self = reinterpret_cast<PluginHotkeys*>(::GetWindowLongPtrW(window, GWLP_USERDATA));
     if (self && message == WM_HOTKEY) {
-        if (!self->m_suspended && self->m_presses.press(HIWORD(l), static_cast<std::uint32_t>(::GetMessageTime()))) {
+        const auto time = static_cast<std::uint32_t>(::GetMessageTime());
+        if (!self->m_suspended && self->m_presses.press(HIWORD(l), time)) {
             plainkeys::maskShiftTap(l);
             const auto it = self->m_keys.find(static_cast<int>(w));
             if (it != self->m_keys.end() && self->m_pressed) {
                 const Key key = it->second; // the callback may replace the registrations
-                self->m_pressed(key.owner, key.text);
+                self->m_pressed(key.owner, key.text, tickTime(time, ::GetTickCount64()));
             }
         }
         return 0;

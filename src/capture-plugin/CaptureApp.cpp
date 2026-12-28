@@ -723,6 +723,7 @@ void CaptureApp::requested(const QJsonValue& id, const QString& method, const QJ
 void CaptureApp::notified(const QString& method, const QJsonObject& params)
 {
     if (method == u"hotkey" && m_hostHotkeys && !m_settings.recordingHotkey()) {
+        const auto timing = HotkeyTiming::received(params, static_cast<qint64>(::GetTickCount64()));
         const QString key = hotkeys::normalized(params.value(u"key"_s).toString());
         const auto& o = m_settings.options();
         const std::pair<int, QString> shortcuts[] {{CaptureKey, o.hotkey}, {PinsKey, o.pinsHotkey},
@@ -732,7 +733,7 @@ void CaptureApp::notified(const QString& method, const QJsonObject& params)
             {PinGroupKey, o.pinGroupHotkey}, {CopyCaptureKey, o.copyCaptureHotkey}, {PinHistoryKey, o.pinHistoryHotkey}};
         for (const auto& [id, shortcut] : shortcuts) {
             if (!key.isEmpty() && key == hotkeys::normalized(shortcut)) {
-                hotkey(id);
+                hotkey(id, timing);
                 break;
             }
         }
@@ -1233,10 +1234,12 @@ void CaptureApp::applyHotkeys()
     if (!guardedKeysListened(guarding, m_keysLetGo))
         m_rawKeys.reset();
     else if (!m_rawKeys) {
-        m_rawKeys = std::make_unique<RawKeys>([this](int id) {
+        m_rawKeys = std::make_unique<RawKeys>([this](int id, DWORD time) {
             // Not from inside the window's procedure: a capture started there, or
             // this ended, would be pulled from under it.
-            QMetaObject::invokeMethod(this, [this, id] { hotkey(id, true); }, Qt::QueuedConnection);
+            QMetaObject::invokeMethod(this, [this, id, time] {
+                hotkey(id, HotkeyTiming::local(time, ::GetTickCount64()), true);
+            }, Qt::QueuedConnection);
         });
         if (!m_rawKeys->active()) {
             diagnostics::record(u"capture-raw-keys-unavailable"_s, {{u"active"_s, false}});
@@ -2431,26 +2434,26 @@ void CaptureApp::captureOcrThen(const QImage& image, double dpr, const QRect& wh
 // screenshot's hotkey is, when the user asked for that (the hotkey only).
 // 截图翻译 (#356) is the same picking: its region goes to translateInPlace
 // when the mouse is let go, the toolbar's 翻译 pressed for the user.
-void CaptureApp::startOcr(OcrMode mode)
+void CaptureApp::startOcr(OcrMode mode, HotkeyTiming timing)
 {
     if (!m_capture)
         return;
     using Purpose = capture::Capture::OcrPurpose;
     m_capture->triggerOcr(mode == OcrMode::Translate ? Purpose::Translate
         : mode == OcrMode::ReadTable                 ? Purpose::ReadTable
-                                                     : Purpose::Read);
+                                                     : Purpose::Read, timing);
 }
 
-void CaptureApp::startPinCapture()
+void CaptureApp::startPinCapture(HotkeyTiming timing)
 {
     if (m_capture)
-        m_capture->triggerPin();
+        m_capture->triggerPin(timing);
 }
 
-void CaptureApp::startCopyCapture()
+void CaptureApp::startCopyCapture(HotkeyTiming timing)
 {
     if (m_capture)
-        m_capture->triggerCopy();
+        m_capture->triggerCopy(timing);
 }
 
 void CaptureApp::startWholeCapture(bool window)
@@ -4373,13 +4376,14 @@ LRESULT CALLBACK CaptureApp::windowProc(HWND hwnd, UINT message, WPARAM w, LPARA
 {
     auto* self = reinterpret_cast<CaptureApp*>(::GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     if (self && message == WM_HOTKEY) {
-        self->hotkey(static_cast<int>(w));
+        const auto time = static_cast<std::uint32_t>(::GetMessageTime());
+        self->hotkey(static_cast<int>(w), HotkeyTiming::local(time, ::GetTickCount64()));
         return 0;
     }
     return ::DefWindowProcW(hwnd, message, w, l);
 }
 
-void CaptureApp::hotkey(int id, bool listened)
+void CaptureApp::hotkey(int id, HotkeyTiming timing, bool listened)
 {
     if (listened && m_settings.recordingHotkey())
         return; // a key box is recording: what is pressed is its shortcut, not ours
@@ -4413,7 +4417,7 @@ void CaptureApp::hotkey(int id, bool listened)
         if (heldInFullScreen())
             break;
         if (m_capture)
-            m_capture->trigger();
+            m_capture->trigger(timing);
         break;
     case OcrKey: // held back in full screen as the screenshot's
     case OcrTableKey:
@@ -4423,13 +4427,13 @@ void CaptureApp::hotkey(int id, bool listened)
         if (heldInFullScreen())
             break;
         if (id == PinCaptureKey)
-            startPinCapture();
+            startPinCapture(timing);
         else if (id == CopyCaptureKey)
-            startCopyCapture();
+            startCopyCapture(timing);
         else
             startOcr(id == TranslateKey ? OcrMode::Translate
                 : id == OcrTableKey     ? OcrMode::ReadTable
-                                        : OcrMode::Read);
+                                        : OcrMode::Read, timing);
         break;
     case LastPinKey:
         // One key for both (#469): while capturing it pins the selection, in

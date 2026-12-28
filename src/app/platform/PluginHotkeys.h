@@ -18,7 +18,7 @@ namespace ws {
 // such keys back from an administrator's window for it (plainkeys, #243).
 class PluginHotkeys {
 public:
-    using Pressed = std::function<void(const QString& owner, const QString& key)>;
+    using Pressed = std::function<void(const QString& owner, const QString& key, quint64 pressedAt)>;
     explicit PluginHotkeys(Pressed pressed);
     ~PluginHotkeys();
     PluginHotkeys(const PluginHotkeys&) = delete;
