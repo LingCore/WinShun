@@ -136,6 +136,7 @@ class FilePreview : public QObject {
     // ("3 个文件夹，12 个文件 · 解压后 4.1 MB"); and what is not all there is
     // to say of it (cut short, names hidden, a password).
     Q_PROPERTY(QAbstractItemModel* archiveRows READ archiveRows CONSTANT FINAL)
+    Q_PROPERTY(QStringList folderThumbnails READ folderThumbnails NOTIFY contentChanged FINAL)
     Q_PROPERTY(QString archiveSummary READ archiveSummary NOTIFY contentChanged FINAL)
     Q_PROPERTY(QString archiveNote READ archiveNote NOTIFY contentChanged FINAL)
     // A picture in the archive, shown where its list was (官网 66d5f578): which
@@ -336,6 +337,7 @@ public:
     // A link clicked in it: a web or mail address is opened, nothing else.
     Q_INVOKABLE void openLink(const QString& link) const;
     QAbstractItemModel* archiveRows() { return &m_archive; }
+    QStringList folderThumbnails() const { return m_folderThumbnails; }
     QString archiveSummary() const { return m_archiveSummary; }
     QString archiveNote() const { return m_archiveNote; }
     Q_INVOKABLE void toggleArchiveFolder(int row) { m_archive.toggle(row); }
@@ -566,6 +568,7 @@ private:
     QStringList m_facts;
     QString m_message;
     ArchiveRows m_archive;
+    QStringList m_folderThumbnails;
     QString m_archiveSummary;
     QString m_archiveNote;
     // The pictures in the archive shown (ArchiveRows' picture role): the

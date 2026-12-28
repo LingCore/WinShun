@@ -1114,6 +1114,28 @@ Item {
                 color: Theme.subtext
                 font.pixelSize: Theme.uiCaption
             }
+            Row {
+                id: folderPictures
+                objectName: "folderPictures"
+                width: parent.width
+                spacing: 6
+                readonly property int side: Math.max(1, Math.min(96, Math.floor((width - (samples.count - 1) * spacing)
+                    / Math.max(1, samples.count)), Math.floor(archive.height / 4)))
+                Repeater {
+                    id: samples
+                    model: archive.shown ? body.preview.folderThumbnails : []
+                    delegate: Image {
+                        required property string modelData
+                        width: folderPictures.side
+                        height: width
+                        source: modelData
+                        sourceSize: Qt.size(96, 96)
+                        fillMode: Image.PreserveAspectFit
+                        asynchronous: true
+                        visible: status === Image.Ready && implicitWidth > 0
+                    }
+                }
+            }
         }
         Hook {
             id: archiveRule
@@ -1204,7 +1226,7 @@ Item {
                 Text {
                     id: sizeText
                     anchors.right: parent.right
-                    anchors.rightMargin: body.padding
+                    anchors.rightMargin: archiveScroll.visible ? Math.max(body.padding, body.resizeMargin + archiveScroll.width + 4) : body.padding
                     anchors.verticalCenter: parent.verticalCenter
                     text: row.folder && row.items.length > 0 ? (row.size.length > 0 ? row.items + "  ·  " + row.size : row.items) : row.size
                     textFormat: Text.PlainText
@@ -1238,6 +1260,7 @@ Item {
             }
         }
         ListScrollBar {
+            id: archiveScroll
             dpr: body.dpr
             visible: archive.shown && !archivePicture.shown && archiveList.contentHeight > archiveList.height
             flickable: archiveList

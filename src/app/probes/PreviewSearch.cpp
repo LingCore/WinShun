@@ -25,6 +25,8 @@
 #include "platform/WindowSearch.h"
 #include "CommandLine.h"
 #include "FilePreview.h"
+#include "ContentPane.h"
+#include "ThumbnailProvider.h"
 #include "QuickLook.h"
 #include "PluginSettings.h"
 #include "ResultModel.h"
@@ -1902,6 +1904,12 @@ bool checkPreviewReveal(QQmlEngine* engine, const QDir& output)
     if (QFile f(fileB); f.open(QIODevice::WriteOnly))
         f.write("付款凭证编号 2026-12-23\n金额核对无误\n审批人：张明\n");
 
+    // Folder preview samples only the first few direct, visible pictures.
+    for (int i = 0; i < 8; ++i) {
+        QImage sample(i % 2 ? 96 : 144, i % 2 ? 144 : 96, QImage::Format_RGB32);
+        sample.fill(QColor::fromHsv(15 + i * 36, 140, 192));
+        check(sample.save(folder + u"\\色样 %1.png"_s.arg(i + 1)), u"write sample picture"_s);
+    }
     QuickLook quickLook(temp.filePath(u"quicklook-state.ini"_s));
     FilePreview* look = quickLook.preview();
     look->setBuiltInOnly(true);
@@ -1925,6 +1933,8 @@ bool checkPreviewReveal(QQmlEngine* engine, const QDir& output)
     });
 
     QElapsedTimer timeout;
+    const qint64 cachedBefore = ThumbnailProvider::cachedBytes();
+    qint64 addedBytes = 0;
     // 1. Preview file A (folder), wait until drawn & revealed, then close.
     look->show({.path = folder, .name = u"文档目录"_s, .isDir = true});
     timeout.restart();
@@ -1937,6 +1947,29 @@ bool checkPreviewReveal(QQmlEngine* engine, const QDir& output)
     qint64 sameFileRevealMs = -1;
     if (lookWin) {
         settle(lookWin);
+        const auto shownSamples = [](QQuickItem* root) {
+            const auto* row = shownNamed(root, u"folderPictures"_s);
+            if (!row)
+                return 0;
+            int visible = 0;
+            for (auto* child : row->childItems()) {
+                if (child->isVisible() && child->width() > 0)
+                    ++visible;
+            }
+            return visible;
+        };
+        timeout.restart();
+        while (shownSamples(lookWin->contentItem()) < 6 && timeout.elapsed() < 4000)
+            pump(20);
+        addedBytes = ThumbnailProvider::cachedBytes() - cachedBefore;
+        check(shownSamples(lookWin->contentItem()) == 6 && look->folderThumbnails().size() == 6,
+            u"folder shows six loaded thumbnails for eight pictures"_s);
+        check(saveGrab(lookWin, output.filePath(u"folder-pictures.png"_s)), u"save folder preview"_s);
+        lookWin->resize(360, 280);
+        pump(150);
+        check(shownSamples(lookWin->contentItem()) == 6 && shownNamed(lookWin->contentItem(), u"previewArchiveRows"_s),
+            u"narrow preview keeps the pictures and folder tree"_s);
+        check(saveGrab(lookWin, output.filePath(u"folder-narrow.png"_s)), u"save narrow folder preview"_s);
         quickLook.close();
         pump(20);
         check(!lookWin->isVisible() && !isCloaked(lookWin), u"#844: closed preview is hidden and not left cloaked"_s);
@@ -1944,6 +1977,28 @@ bool checkPreviewReveal(QQmlEngine* engine, const QDir& output)
         check(closed.value(u"visible"_s).toBool() && closed.value(u"on_monitor"_s).toBool()
                 && !closed.value(u"cloaked"_s).toBool(true),
             u"diagnostics retain the preview's display state from before it was hidden"_s);
+
+        // The search panel embeds the same body, without PreviewWindow.
+        {
+            ContentPane pane(nullptr);
+            pane.filePreview()->addImageProviders(engine);
+            QQuickWindow host;
+            host.resize(320, 360);
+            QQmlComponent component(engine, u"WinShun"_s, u"ContentPreviewView"_s);
+            std::unique_ptr<QObject> view(component.createWithInitialProperties({{u"pane"_s, QVariant::fromValue(&pane)}}));
+            auto* item = qobject_cast<QQuickItem*>(view.get());
+            check(item != nullptr, u"create search panel preview"_s);
+            if (item) {
+                item->setParentItem(host.contentItem());
+                item->setSize(host.size());
+                showOffScreen(&host);
+                pane.setResultPreview(true, FilePreview::Item {.path = folder, .name = u"文档目录"_s, .isDir = true});
+                timeout.restart();
+                while (shownSamples(item) < 6 && timeout.elapsed() < 4000)
+                    pump(20);
+                check(shownSamples(item) == 6, u"folder thumbnails in search panel"_s);
+            }
+        }
 
         // 2. Reopen via Arke previewFile on file B (different size & kind): must start cloaked and reveal on frameSwapped.
         WNDCLASSW arkeClass {};
@@ -1974,6 +2029,8 @@ bool checkPreviewReveal(QQmlEngine* engine, const QDir& output)
         QObject::disconnect(watchShow);
         if (sawShow && !isCloaked(lookWin))
             arkeRevealMs = revealClock.elapsed();
+        check(shownSamples(lookWin->contentItem()) == 0 && look->folderThumbnails().isEmpty(),
+            u"switching to text releases folder thumbnails"_s);
         check(sawShow && cloakedOnShow, u"#844: reopening preview for Arke stays cloaked until fresh frame renders"_s);
         check(lookWin->isVisible() && !isCloaked(lookWin), u"#844: reopened preview reveals once fresh frame swaps"_s);
         check(arkeRevealMs >= 0 && arkeRevealMs < 250, u"#844: Arke reopen uncloaks via frameSwapped before 300 ms fallback"_s);
@@ -2115,6 +2172,7 @@ bool checkPreviewReveal(QQmlEngine* engine, const QDir& output)
     if (report.open(QIODevice::WriteOnly)) {
         report.write(QJsonDocument(QJsonObject {
             {u"passed"_s, passed},
+            {u"folder_cache_bytes"_s, addedBytes},
             {u"arke_reveal_ms"_s, arkeRevealMs},
             {u"same_file_reveal_ms"_s, sameFileRevealMs},
             {u"checks"_s, checks},

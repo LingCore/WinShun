@@ -10,6 +10,7 @@
 #include "UiSize.h"
 
 #include "FileIconProvider.h"
+#include "ThumbnailProvider.h"
 #include "PictureFile.h"
 #include "Query.h"
 #include "FileText.h"
@@ -188,6 +189,7 @@ bool isSingleFileKind(const QString& suffix)
 constexpr std::chrono::milliseconds kArchiveTime {3000}; // an archive is read for its list this long at the most
 constexpr std::size_t kArchiveRows = 5000; // rows of its tree that are made; the totals count all
 constexpr std::size_t kArchiveOpenRows = 200; // rows shown at first: folders open as deep as that lets
+constexpr int kFolderPictureHeight = 96; // maximum sample height above the directory tree
 constexpr int kArchiveHead = 56; // what is said above the rows (PreviewBody.qml), about, for the window's height
 
 // The document reader for the preview (one process at a time, started
@@ -368,14 +370,19 @@ bool isText(const QString& suffix, const QStringList& more)
     return kTypes.contains(suffix) || more.contains(suffix);
 }
 
-QString timeText(const FILETIME& time)
+qint64 modifiedMs(const FILETIME& time)
 {
     ULARGE_INTEGER t;
     t.LowPart = time.dwLowDateTime;
     t.HighPart = time.dwHighDateTime;
-    if (t.QuadPart == 0)
+    return (static_cast<qint64>(t.QuadPart) - 116444736000000000LL) / 10000;
+}
+
+QString timeText(const FILETIME& time)
+{
+    if (time.dwHighDateTime == 0 && time.dwLowDateTime == 0)
         return {};
-    const qint64 ms = static_cast<qint64>((t.QuadPart - 116444736000000000ULL) / 10000);
+    const qint64 ms = modifiedMs(time);
     return QDateTime::fromMSecsSinceEpoch(ms).toLocalTime().toString(u"yyyy-MM-dd HH:mm"_s);
 }
 
@@ -403,7 +410,7 @@ bool fromTheInternet(const std::wstring& path)
 
 // What a folder holds directly: its folders and its files, counted up to a
 // limit (a folder of a million files would take long).
-std::pair<int, int> countFolder(const QString& path, bool* more, const std::function<bool()>& stale)
+std::pair<int, int> countFolder(const QString& path, bool* more, QStringList* pictures, const std::function<bool()>& stale)
 {
     int folders = 0;
     int files = 0;
@@ -420,8 +427,22 @@ std::pair<int, int> countFolder(const QString& path, bool* more, const std::func
             continue;
         if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
             ++folders;
-        else
+        else {
             ++files;
+            // Reuse this enumeration. Never open files here or sample subfolders.
+            constexpr DWORD skip = FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_REPARSE_POINT
+                | FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS;
+            if (pictures && pictures->size() < 6 && !(data.dwFileAttributes & skip)) {
+                const auto dot = name.rfind(L'.');
+                if (dot != name.npos && isPicture(QString::fromWCharArray(data.cFileName + dot + 1).toLower())) {
+                    const QString file = QDir::toNativeSeparators(QDir(path).filePath(QString::fromWCharArray(data.cFileName)));
+                    const auto stamp = static_cast<std::uint32_t>(modifiedMs(data.ftLastWriteTime) / 1000);
+                    const QString url = ThumbnailProvider::url(file, stamp);
+                    if (!url.isEmpty())
+                        pictures->append(url);
+                }
+            }
+        }
         if (folders + files >= kFolderItemsCounted) {
             *more = true;
             break;
@@ -457,6 +478,7 @@ struct FilePreview::Loaded {
     QUuid handler; // Handler: the preview handler's CLSID
     QList<ArchiveRows::Row> archive; // Archive: the tree
     int archiveOpen = 0; // ... its folders open above this depth
+    QStringList folderThumbnails;
     QString archiveSummary;
     QString archiveNote;
     QList<ArchivePicture> archivePictures; // ... the pictures in it a click shows
@@ -769,6 +791,8 @@ void FilePreview::addImageProviders(QQmlEngine* engine)
     private:
         std::shared_ptr<Images> m_images;
     };
+    if (!engine->imageProvider(u"thumbnail"_s))
+        engine->addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
     const QString pages = m_imageScheme + u"-pages"_s;
     engine->removeImageProvider(m_imageScheme); // another preview's, before this one was made
     engine->removeImageProvider(pages);
@@ -1414,6 +1438,7 @@ void FilePreview::close()
     m_message.clear();
     m_lines.setStringList({});
     m_archive.clear();
+    m_folderThumbnails.clear();
     m_archiveSummary.clear();
     m_archiveNote.clear();
     closeArchivePicture();
@@ -1800,7 +1825,10 @@ void FilePreview::load(const Item& item, LoadMode mode)
             } else if (isDir) {
                 step("counting what the folder holds");
                 bool more = false;
-                const auto [folders, files] = countFolder(path, &more, stale);
+                const bool remote = native.starts_with(L"\\\\")
+                    || (native.size() >= 3 && native[1] == L':' && ::GetDriveTypeW(native.substr(0, 3).c_str()) == DRIVE_REMOTE);
+                const bool sample = !remote && !cloudOnly && !(data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT);
+                const auto [folders, files] = countFolder(path, &more, sample ? &loaded->folderThumbnails : nullptr, stale);
                 const QString holds = folders + files == 0 ? QCoreApplication::translate("ws::FilePreview", "空文件夹")
                     : more ? QCoreApplication::translate("ws::FilePreview", "%1 项以上").arg(kFolderItemsCounted)
                     : folders == 0 ? QCoreApplication::translate("ws::FilePreview", "%n 个文件", nullptr, files)
@@ -1811,8 +1839,6 @@ void FilePreview::load(const Item& item, LoadMode mode)
                 // Directory tree preview for non-empty, locally accessible folders (#843).
                 if (!cloudOnly && folders + files > 0 && !stale()) {
                     step("listing the folder tree");
-                    const bool remote = native.starts_with(L"\\\\")
-                        || (native.size() >= 3 && native[1] == L':' && ::GetDriveTypeW(native.substr(0, 3).c_str()) == DRIVE_REMOTE);
                     archivetree::FolderScanOptions scanOptions;
                     if (remote) {
                         scanOptions.maxEntries = 500;
@@ -2257,6 +2283,7 @@ void FilePreview::apply(quint64 generation, std::shared_ptr<Loaded> loaded)
     m_lineCount = loaded->lineCount;
     m_textRows = loaded->rows;
     m_lines.setStringList(loaded->lines);
+    m_folderThumbnails = std::move(loaded->folderThumbnails);
     m_archiveSummary = loaded->archiveSummary;
     m_archiveNote = loaded->archiveNote;
     if (loaded->kind == Archive)
@@ -2467,7 +2494,8 @@ QRect FilePreview::placeBeside(QSize wanted)
         const int row = step == 0 ? 26 : step == 2 ? 30 : 28;
         // With pictures a click shows in its place: room for one from the start (no window that jumps on a click).
         const int least = m_archivePictures.isEmpty() ? 320 : std::min(560, tallest * 85 / 100);
-        want = QSize(760, std::clamp(kHeader + kPad + kArchiveHead + m_archive.rowCount() * row, least, tallest * 85 / 100));
+        want = QSize(760, std::clamp(kHeader + kPad + kArchiveHead + (m_folderThumbnails.isEmpty() ? 0 : kFolderPictureHeight)
+            + m_archive.rowCount() * row, least, tallest * 85 / 100));
         break;
     }
     case Video:
@@ -2611,7 +2639,8 @@ QRect FilePreview::placeCentred(QSize wanted)
         const int step = uisize::fontStep(uisize::parse(SystemTheme::uiSize()));
         const int row = step == 0 ? 26 : step == 2 ? 30 : 28;
         const int least = m_archivePictures.isEmpty() ? 360 : std::min(600, most.height()); // room for a picture (above)
-        want = QSize(820, std::clamp(chrome + kPad + kArchiveHead + m_archive.rowCount() * row, least, most.height()));
+        want = QSize(820, std::clamp(chrome + kPad + kArchiveHead + (m_folderThumbnails.isEmpty() ? 0 : kFolderPictureHeight)
+            + m_archive.rowCount() * row, least, most.height()));
         break;
     }
     case Table:
