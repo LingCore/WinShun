@@ -1620,22 +1620,23 @@ private slots:
             zoomed.save(QDir(visualOut).filePath(u"translate-2x-vector.png"_s));
 
             // (d) EN & RU localization visual check (Ready / Busy / Error bars + tooltip at 150% DPI).
-            QImage sheetI18n(1100, 640, QImage::Format_RGB32);
+            constexpr int columnWidth = 760;
+            QImage sheetI18n(2 * columnWidth, 640, QImage::Format_RGB32);
             sheetI18n.fill(QColor(232, 236, 242));
             {
                 QPainter p(&sheetI18n);
-                p.fillRect(550, 0, 550, 640, QColor(20, 22, 26));
+                p.fillRect(columnWidth, 0, columnWidth, sheetI18n.height(), QColor(20, 22, 26));
                 const QDir appDir(QCoreApplication::applicationDirPath());
                 const auto drawLocale = [&](const QString& qmName, int xOff, const TranslateChromeLook& lk,
                                             const QString& noTextMsg, const QString& retryLabel) {
                     QTranslator tr;
                     const bool loaded = tr.load(appDir.filePath(qmName)) || tr.load(appDir.filePath(u"tests/"_s + qmName))
                         || tr.load(appDir.filePath(u"src/capture-plugin/"_s + qmName));
-                    if (loaded)
-                        QCoreApplication::installTranslator(&tr);
+                    QVERIFY2(loaded, qPrintable(qmName));
+                    QVERIFY(!tr.translate("ws::capture::PinTranslateBar", "译文").isEmpty());
+                    QCoreApplication::installTranslator(&tr);
                     const auto removeGuard = qScopeGuard([&] {
-                        if (loaded)
-                            QCoreApplication::removeTranslator(&tr);
+                        QCoreApplication::removeTranslator(&tr);
                     });
                     const TranslateBarState rdy {TranslateBarState::Mode::Ready, true, true, u"en"_s, {}, {}, false};
                     const TranslateBarState bsy {TranslateBarState::Mode::Busy, true, true, {}, {}, {}, false};
@@ -1650,7 +1651,7 @@ private slots:
                         u"Adjust monitor resolution, refresh rate and sound output."_s, 1.5, lk));
                 };
                 drawLocale(u"capture_en.qm"_s, 20, lightLook, u"No text found in image"_s, u"Retry"_s);
-                drawLocale(u"capture_ru.qm"_s, 570, darkLook, u"Текст на изображении не найден"_s, u"Повторить"_s);
+                drawLocale(u"capture_ru.qm"_s, columnWidth + 20, darkLook, u"Текст на изображении не найден"_s, u"Повторить"_s);
             }
             sheetI18n.save(QDir(visualOut).filePath(u"translate-i18n-en-ru.png"_s));
         }
