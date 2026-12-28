@@ -42,6 +42,7 @@
 #include <QJsonObject>
 #include <QLocale>
 #include <QQuickWindow>
+#include <QScopeGuard>
 #include <QScopedValueRollback>
 #include <QScreen>
 #include <QStyleHints>
@@ -204,14 +205,7 @@ Clipboard::Clipboard(ClipStore* store, ClipboardWatcher* watcher, QObject* paren
         }
         if (m_into == Into::Program && paste::modifiersDown() && m_pasteClock.elapsed() < kModifierWaitMs)
             return;
-        m_keysTimer.stop();
-        // On the clipboard first (the watcher's thread), then into the window.
-        if (!std::exchange(m_writeAnnounced, true))
-            emit clipboardWriteStarted();
-        m_watcher->write(m_write, [this](std::optional<DWORD> sequence) {
-            QMetaObject::invokeMethod(this, [this, sequence] { onWritten(sequence); }, Qt::QueuedConnection);
-        });
-        m_write.image = {}; // the watcher's from here: a full screen's pixels are not kept until the next paste
+        beginWrite();
     });
     m_focusTimer.setInterval(10ms);
     connect(&m_focusTimer, &QTimer::timeout, this, [this] {
@@ -1736,7 +1730,25 @@ void Clipboard::startPaste(ClipWrite write, Into into, std::vector<qint64> touch
     m_touched = std::move(touched);
     m_doneMessage = std::move(done);
     m_pasteClock.start();
-    m_keysTimer.start();
+    // Only pasting into another program waits for modifier keys to be let go;
+    // plain clipboard copies and own-field writes start immediately.
+    if (m_into == Into::CurrentProgram || m_into == Into::Program)
+        m_keysTimer.start();
+    else
+        beginWrite();
+}
+
+void Clipboard::beginWrite()
+{
+    m_keysTimer.stop();
+    // On the clipboard first (the watcher's thread), then into the window.
+    if (!std::exchange(m_writeAnnounced, true))
+        emit clipboardWriteStarted();
+    m_watcher->write(m_write, [this](std::optional<DWORD> sequence) {
+        QMetaObject::invokeMethod(this, [this, sequence] { onWritten(sequence); }, Qt::QueuedConnection);
+    });
+    m_write.image = {}; // the watcher's from here: a full screen's pixels are not kept until the next paste
+    m_write.delayedPng.reset();
 }
 
 void Clipboard::onWritten(std::optional<DWORD> sequence)
@@ -2415,26 +2427,33 @@ void Clipboard::copyImage(const QImage& image, bool remember, bool screenshot, Q
 {
     if (image.isNull())
         return;
-    // Its encoding comes before the write, a whole screen taking a moment:
-    // announced from here, that wait is part of the write for a pin meanwhile.
+    // Put CF_DIB / CF_DIBV5 on the clipboard immediately with Win32 delayed
+    // rendering for PNG / image/png, while fast PNG encoding, pixel hashing
+    // and QR scanning run in parallel off the paste critical path.
     const std::uint64_t generation = ++m_imageCopyGen;
     if (!std::exchange(m_writeAnnounced, true))
         emit clipboardWriteStarted();
-    encodeImage(image, remember, screenshot, std::move(project), true, generation, std::move(imageOrigin), std::move(words), quiet);
+    auto delayedPng = std::make_shared<DelayedClipboardPng>();
+    const bool keep = remember && m_recording && !m_paused;
+    encodeImage(image, keep, screenshot, std::move(project), delayedPng, std::move(words));
+    writeCopiedImage(image, std::move(delayedPng), screenshot, generation, std::move(imageOrigin), quiet);
 }
 
 void Clipboard::recordImage(const QImage& image, QByteArray project, bool screenshot, std::optional<QString> words)
 {
     if (!m_recording || m_paused)
         return; // nothing to keep: no need to encode it either
-    encodeImage(image, true, screenshot, std::move(project), false, 0, {}, std::move(words));
+    encodeImage(image, true, screenshot, std::move(project), {}, std::move(words));
 }
 
-void Clipboard::encodeImage(const QImage& image, bool remember, bool screenshot, QByteArray project, bool toClipboard,
-    std::uint64_t generation, QString imageOrigin, std::optional<QString> words, bool quiet)
+void Clipboard::encodeImage(const QImage& image, bool remember, bool screenshot, QByteArray project,
+    std::shared_ptr<DelayedClipboardPng> delayedPng, std::optional<QString> words)
 {
-    if (image.isNull())
+    if (image.isNull()) {
+        if (delayedPng)
+            delayedPng->fulfill({});
         return;
+    }
     // A whole screen takes a moment to encode: queued on a background worker so
     // back-to-back copies never block the GUI thread on join().
     // Words read elsewhere are PP-OCRv6's: taken where that is the reader
@@ -2443,76 +2462,90 @@ void Clipboard::encodeImage(const QImage& image, bool remember, bool screenshot,
         words.reset();
     if (!m_imageWorker)
         m_imageWorker = std::make_unique<ComWorker>(ComWorker::Apartment::MultiThreaded);
-    m_imageWorker->post([this, image, remember, screenshot, project = std::move(project), toClipboard, generation,
-                            imageOrigin = std::move(imageOrigin), words = std::move(words), quiet]() mutable {
-        // A code's content with the words, as a reading here adds it (GitHub #305).
-        if (words)
-            words = capture::withQrCodes(*words, image);
+    m_imageWorker->post([this, image, remember, screenshot, project = std::move(project),
+                            delayedPng = std::move(delayedPng), words = std::move(words)]() mutable {
+        // Always fulfill the delayed PNG handle even if encoding fails or throws,
+        // so WM_RENDERFORMAT / WM_RENDERALLFORMATS can never block indefinitely.
+        const auto finishDelayed = qScopeGuard([&delayedPng] {
+            if (delayedPng)
+                delayedPng->fulfill({});
+        });
         QByteArray png;
-        QBuffer buffer(&png);
-        buffer.open(QIODevice::WriteOnly);
-        image.save(&buffer, "PNG");
-        const QByteArray hash = imagePixelHash(image);
-        // The pixels go on to the clipboard as they are: decoding the PNG just
-        // made, to write them, cost a second copy of a full screen and its time.
-        QMetaObject::invokeMethod(this,
-            [this, png, pixels = toClipboard ? image : QImage(), hash, size = image.size(), remember, screenshot, project, toClipboard,
-                generation, imageOrigin, words, quiet] {
-                storeImage(png, pixels, hash, size, remember, screenshot, project, toClipboard, generation, imageOrigin, words, quiet);
-            },
-            Qt::QueuedConnection);
+        try {
+            // Fast lossless PNG first so any clipboard reader requesting PNG / image/png
+            // is unblocked before pixel hashing or QR scanning runs for history.
+            png = encodeFastPng(image);
+        } catch (...) {
+            png.clear();
+        }
+        if (delayedPng)
+            delayedPng->fulfill(png);
+        if (!remember || png.isEmpty())
+            return;
+        try {
+            // A code's content with the words, as a reading here adds it (GitHub #305).
+            if (words)
+                words = capture::withQrCodes(*words, image);
+            const QByteArray hash = imagePixelHash(image);
+            const QSize size = image.size();
+            QMetaObject::invokeMethod(this,
+                [this, png = std::move(png), hash, size, screenshot, project = std::move(project), words = std::move(words)] {
+                    storeImage(png, hash, size, screenshot, project, words);
+                },
+                Qt::QueuedConnection);
+        } catch (...) {
+        }
     });
 }
 
-void Clipboard::storeImage(const QByteArray& png, const QImage& image, const QByteArray& hash, QSize size, bool remember,
-    bool screenshot, const QByteArray& project, bool toClipboard, std::uint64_t generation, const QString& imageOrigin,
-    const std::optional<QString>& words, bool quiet, int retries)
+void Clipboard::writeCopiedImage(const QImage& image, std::shared_ptr<DelayedClipboardPng> delayedPng, bool screenshot,
+    std::uint64_t generation, QString imageOrigin, bool quiet, int retries)
 {
-    const bool currentCopy = toClipboard && generation == m_imageCopyGen;
-    if (png.isEmpty()) {
-        if (currentCopy && std::exchange(m_writeAnnounced, false))
-            emit clipboardWritten(0);
-        return;
-    }
-    if (currentCopy && m_pasting) { // a paste from the window still under way: wait briefly, bounded
+    if (generation != m_imageCopyGen)
+        return; // superseded by a newer copyImage: leave clipboard & signal to the newer one
+    if (m_pasting) { // a paste from the window still under way: wait briefly, bounded
         if (retries < 40) {
             QTimer::singleShot(50ms, this,
-                [this, png, image, hash, size, remember, screenshot, project, generation, imageOrigin, words, quiet, retries] {
-                    storeImage(png, image, hash, size, remember, screenshot, project, true, generation, imageOrigin, words, quiet, retries + 1);
+                [this, image, delayedPng = std::move(delayedPng), screenshot, generation,
+                    imageOrigin = std::move(imageOrigin), quiet, retries]() mutable {
+                    writeCopiedImage(image, std::move(delayedPng), screenshot, generation, std::move(imageOrigin), quiet, retries + 1);
                 });
             return;
         }
         if (std::exchange(m_writeAnnounced, false))
             emit clipboardWritten(0);
-        toClipboard = false;
+        return;
     }
     ClipWrite write;
-    write.imageData = png;
     write.image = image;
-    write.imageOrigin = imageOrigin;
+    write.delayedPng = std::move(delayedPng);
+    write.imageOrigin = std::move(imageOrigin);
     write.quiet = quiet;
-    if (remember && m_recording && !m_paused) { // a copy like any other: in the history, on top
-        ClipCapture capture;
-        capture.kind = ClipKind::Image;
-        capture.imageData = png;
-        capture.hash = hash;
-        capture.width = size.width();
-        capture.height = size.height();
-        capture.source = screenshot ? tr("Win顺 截图") : tr("Win顺");
-        capture.sourcePath = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
-        capture.screenshot = screenshot;
-        capture.project = project;
-        write.id = m_store->add(capture, now());
-        if (words && write.id > 0) {
-            if (m_wordsInHand.size() >= 16) // files that never got saved: their pictures are read at the next start
-                m_wordsInHand.clear();
-            m_wordsInHand.insert(write.id, *words);
-        }
-        historyChanged();
-    }
-    if (!toClipboard || !currentCopy)
-        return; // history only or superseded by a newer copyImage: leave clipboard & signal to the newer one
     startPaste(std::move(write), Into::Clipboard, {}, screenshot ? tr("已复制截图") : tr("已复制图片"));
+}
+
+void Clipboard::storeImage(const QByteArray& png, const QByteArray& hash, QSize size, bool screenshot,
+    const QByteArray& project, const std::optional<QString>& words)
+{
+    if (png.isEmpty() || !m_recording || m_paused)
+        return;
+    ClipCapture capture;
+    capture.kind = ClipKind::Image;
+    capture.imageData = png;
+    capture.hash = hash;
+    capture.width = size.width();
+    capture.height = size.height();
+    capture.source = screenshot ? tr("Win顺 截图") : tr("Win顺");
+    capture.sourcePath = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
+    capture.screenshot = screenshot;
+    capture.project = project;
+    const qint64 id = m_store->add(capture, now());
+    if (words && id > 0) {
+        if (m_wordsInHand.size() >= 16) // files that never got saved: their pictures are read at the next start
+            m_wordsInHand.clear();
+        m_wordsInHand.insert(id, *words);
+    }
+    historyChanged();
 }
 
 void Clipboard::pasteDirect(qint64 id, HWND target)

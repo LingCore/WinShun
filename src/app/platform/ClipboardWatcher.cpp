@@ -880,6 +880,7 @@ void ClipboardWatcher::startWorker(bool captureInitial)
             ::SendMessageW(hwnd, WM_CLOSE, 0, 0);
         m_programNames = decltype(m_programNames){};
         m_held.reset();
+        m_delayedPng.reset();
     });
     ready.wait();
 }
@@ -1030,6 +1031,8 @@ LRESULT CALLBACK ClipboardWatcher::wndProc(HWND hwnd, UINT msg, WPARAM wParam, L
         } else if (wParam == kIdleTimer && self) {
             std::unique_lock lock(self->m_lifecycleMutex, std::try_to_lock);
             if (lock.owns_lock() && !self->recordingEnabled() && self->m_pendingWrites == 0) {
+                if (self->m_delayedPng && self->m_delayedPng->source && !self->m_delayedPng->source->isReady())
+                    return 0; // wait another tick so WM_RENDERALLFORMATS never blocks under m_lifecycleMutex
                 ::KillTimer(hwnd, kIdleTimer);
                 ::SendMessageW(hwnd, WM_CLOSE, 0, 0);
             }
@@ -1061,6 +1064,18 @@ LRESULT CALLBACK ClipboardWatcher::wndProc(HWND hwnd, UINT msg, WPARAM wParam, L
         }
         return 0;
     }
+    case WM_RENDERFORMAT:
+        if (self)
+            self->renderDelayedFormat(static_cast<UINT>(wParam));
+        return 0;
+    case WM_RENDERALLFORMATS:
+        if (self)
+            self->renderAllDelayedFormats(hwnd);
+        return 0;
+    case WM_DESTROYCLIPBOARD:
+        if (self)
+            self->m_delayedPng.reset();
+        return 0;
     case WM_CLOSE:
         if (self && self->m_listening.exchange(false))
             ::RemoveClipboardFormatListener(hwnd);
@@ -1085,10 +1100,11 @@ QJsonObject ClipboardWatcher::diagnosticStatus() const
         {u"recent_writes"_s, m_recentWrites}};
 }
 
-bool ClipboardWatcher::openClipboard(DWORD* lastError, int* attempts, int maxWaitMs)
+bool ClipboardWatcher::openClipboard(DWORD* lastError, int* attempts, int maxWaitMs, HWND owner)
 {
     // Another program may hold it for a moment (it is writing it, reading it
     // like us, or a remote-control client is syncing a screenshot; #768).
+    const HWND target = owner ? owner : m_window.load();
     const auto started = std::chrono::steady_clock::now();
     const auto deadline = started + std::chrono::milliseconds(std::max(0, maxWaitMs));
     int count = 0;
@@ -1096,7 +1112,7 @@ bool ClipboardWatcher::openClipboard(DWORD* lastError, int* attempts, int maxWai
         ++count;
         if (attempts)
             *attempts = count;
-        if (::OpenClipboard(m_window.load()))
+        if (::OpenClipboard(target))
             return true;
         if (lastError)
             *lastError = ::GetLastError();
@@ -1680,6 +1696,55 @@ void ClipboardWatcher::read()
         m_callbacks.captured(std::move(capture));
 }
 
+void ClipboardWatcher::renderDelayedFormat(UINT format)
+{
+    if (!m_delayedPng)
+        return;
+    const Formats& f = formats();
+    bool* pending = format == f.png ? &m_delayedPng->pngPending
+        : format == f.pngMime       ? &m_delayedPng->pngMimePending
+                                    : nullptr;
+    if (!pending)
+        return;
+    const QByteArray png = m_delayedPng->source ? m_delayedPng->source->wait() : QByteArray();
+    *pending = false;
+    if (!png.isEmpty()) {
+        if (const HGLOBAL handle = globalCopy(png.constData(), static_cast<std::size_t>(png.size()))) {
+            if (!::SetClipboardData(format, handle))
+                ::GlobalFree(handle);
+        }
+    }
+    if (!m_delayedPng->pngPending && !m_delayedPng->pngMimePending)
+        m_delayedPng.reset();
+}
+
+void ClipboardWatcher::renderAllDelayedFormats(HWND hwnd)
+{
+    if (!m_delayedPng)
+        return;
+    const DelayedPngOffer offer = std::move(*m_delayedPng);
+    m_delayedPng.reset();
+    if (!offer.pngPending && !offer.pngMimePending)
+        return;
+    const QByteArray png = offer.source ? offer.source->wait() : QByteArray();
+    if (png.isEmpty())
+        return;
+    if (!openClipboard(nullptr, nullptr, kWriteOpenWaitMs, hwnd))
+        return;
+    const auto close = qScopeGuard([] { ::CloseClipboard(); });
+    if (::GetClipboardOwner() != hwnd)
+        return;
+    const Formats& f = formats();
+    for (const auto& [format, pending] : std::array {std::pair {f.png, offer.pngPending}, std::pair {f.pngMime, offer.pngMimePending}}) {
+        if (!pending)
+            continue;
+        if (const HGLOBAL handle = globalCopy(png.constData(), static_cast<std::size_t>(png.size()))) {
+            if (!::SetClipboardData(format, handle))
+                ::GlobalFree(handle);
+        }
+    }
+}
+
 std::optional<DWORD> ClipboardWatcher::writeNow(const ClipWrite& data)
 {
     if (data.empty())
@@ -1689,12 +1754,14 @@ std::optional<DWORD> ClipboardWatcher::writeNow(const ClipWrite& data)
     // never read back to release it.
     releaseHeld(true);
     const Formats& f = formats();
-    std::vector<std::pair<UINT, HANDLE>> items; // memory, a metafile for CF_ENHMETAFILE
+    std::vector<std::pair<UINT, HANDLE>> items; // memory, a metafile for CF_ENHMETAFILE, or nullptr for delayed rendering
     const auto add = [&](UINT format, const void* bytes, std::size_t size) {
         if (const HGLOBAL handle = globalCopy(bytes, size))
             items.emplace_back(format, handle);
     };
     const auto release = [](UINT format, HANDLE handle) {
+        if (!handle)
+            return;
         if (format == CF_ENHMETAFILE)
             ::DeleteEnhMetaFile(static_cast<HENHMETAFILE>(handle));
         else
@@ -1744,41 +1811,54 @@ std::optional<DWORD> ClipboardWatcher::writeNow(const ClipWrite& data)
         const DWORD effect = DROPEFFECT_COPY; // pasting from the history never moves files
         add(f.dropEffect, &effect, sizeof effect);
     }
-    if (!data.imagePath.isEmpty() || !data.imageData.isEmpty()) {
-        DecodedClipImage picture;
-        if (!data.image.isNull() && !data.imageData.isEmpty()) { // a PNG and its pixels, both in hand
-            picture.data = data.imageData;
-            picture.firstFrame = data.image;
+    std::optional<DelayedPngOffer> pendingDelayedPng;
+    const bool delayedImage = data.delayedPng && !data.image.isNull() && data.imageData.isEmpty() && data.imagePath.isEmpty();
+    if (delayedImage || !data.imagePath.isEmpty() || !data.imageData.isEmpty()) {
+        QImage firstFrame;
+        if (delayedImage) {
+            firstFrame = data.image;
+            // Advertise PNG / image/png via Win32 delayed rendering while CF_DIB and
+            // CF_DIBV5 land immediately below, so pastes never wait for PNG compression.
+            items.emplace_back(f.png, nullptr);
+            items.emplace_back(f.pngMime, nullptr);
+            pendingDelayedPng = DelayedPngOffer {data.delayedPng, true, true};
         } else {
-            QByteArray encoded = data.imageData;
-            if (encoded.isEmpty()) {
-                QFile file(data.imagePath);
-                if (!file.open(QIODevice::ReadOnly) || file.size() > kClipMaxImageBytes)
-                    return fail();
-                encoded = file.readAll();
+            DecodedClipImage picture;
+            if (!data.image.isNull() && !data.imageData.isEmpty()) { // a PNG and its pixels, both in hand
+                picture.data = data.imageData;
+                picture.firstFrame = data.image;
+            } else {
+                QByteArray encoded = data.imageData;
+                if (encoded.isEmpty()) {
+                    QFile file(data.imagePath);
+                    if (!file.open(QIODevice::ReadOnly) || file.size() > kClipMaxImageBytes)
+                        return fail();
+                    encoded = file.readAll();
+                }
+                picture = decodeClipImage(std::move(encoded), false);
             }
-            picture = decodeClipImage(std::move(encoded), false);
-        }
-        if (picture.firstFrame.isNull())
-            return fail();
-        // Original formats precede the still fallback so capable targets
-        // receive all frames. Simpler editors can still paste the first frame.
-        if (picture.format != ClipImageFormat::Png) {
-            for (const ClipImageOffer& offer : clipImageOffers()) {
-                if (offer.format != picture.format)
-                    continue;
-                const QString name = offer.name.toString();
-                add(::RegisterClipboardFormatW(qUtf16Printable(name)), picture.data.constData(),
-                    static_cast<std::size_t>(picture.data.size()));
+            if (picture.firstFrame.isNull())
+                return fail();
+            // Original formats precede the still fallback so capable targets
+            // receive all frames. Simpler editors can still paste the first frame.
+            if (picture.format != ClipImageFormat::Png) {
+                for (const ClipImageOffer& offer : clipImageOffers()) {
+                    if (offer.format != picture.format)
+                        continue;
+                    const QString name = offer.name.toString();
+                    add(::RegisterClipboardFormatW(qUtf16Printable(name)), picture.data.constData(),
+                        static_cast<std::size_t>(picture.data.size()));
+                }
             }
+            const QByteArray png = picture.format == ClipImageFormat::Png ? picture.data : encodeClipImage(picture.firstFrame).data;
+            if (png.isEmpty())
+                return fail();
+            add(f.png, png.constData(), static_cast<std::size_t>(png.size()));
+            add(f.pngMime, png.constData(), static_cast<std::size_t>(png.size()));
+            firstFrame = std::move(picture.firstFrame);
         }
-        const QByteArray png = picture.format == ClipImageFormat::Png ? picture.data : encodeClipImage(picture.firstFrame).data;
-        if (png.isEmpty())
-            return fail();
-        add(f.png, png.constData(), static_cast<std::size_t>(png.size()));
-        add(f.pngMime, png.constData(), static_cast<std::size_t>(png.size()));
         // Not copied where its rows can be written as they are.
-        const QImage image = dibRowsReady(picture.firstFrame) ? picture.firstFrame : picture.firstFrame.convertToFormat(QImage::Format_ARGB32);
+        const QImage image = dibRowsReady(firstFrame) ? firstFrame : firstFrame.convertToFormat(QImage::Format_ARGB32);
         const auto addDib = [&](UINT format, const void* header, std::size_t headerSize) {
             if (const HGLOBAL handle = globalDib(static_cast<const BITMAPINFOHEADER*>(header), headerSize, image))
                 items.emplace_back(format, handle);
@@ -1876,11 +1956,21 @@ std::optional<DWORD> ClipboardWatcher::writeNow(const ClipWrite& data)
     }
     bool ok = true;
     for (const auto& [format, handle] : items) {
+        if (!handle) {
+            // SetClipboardData(format, nullptr) returns nullptr on success too;
+            // Win32 reports failure via GetLastError() != ERROR_SUCCESS.
+            ::SetLastError(ERROR_SUCCESS);
+            if (!::SetClipboardData(format, nullptr) && ::GetLastError() != ERROR_SUCCESS)
+                ok = false;
+            continue;
+        }
         if (!::SetClipboardData(format, handle)) { // the clipboard owns it once this works
             release(format, handle);
             ok = false;
         }
     }
+    if (ok && pendingDelayedPng)
+        m_delayedPng = std::move(pendingDelayedPng);
     const DWORD lockedSequence = ::GetClipboardSequenceNumber();
     ::CloseClipboard();
     // Windows can advance the sequence when CloseClipboard adds synthesized

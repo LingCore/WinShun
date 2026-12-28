@@ -3,6 +3,7 @@
 #include <QBuffer>
 #include <QCryptographicHash>
 #include <QImageReader>
+#include <QImageWriter>
 
 #include <windows.h>
 
@@ -10,8 +11,36 @@
 #include <array>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 
 namespace ws {
+
+namespace {
+
+// QImageWriter's PNG quality maps inversely to zlib compression level: 80 is
+// zlib level 1 (same as CaptureHistory), lossless and ~4x faster on 2K/4K screens.
+constexpr int kFastPngQuality = 80;
+
+bool allPixelsOpaque(const QImage& image)
+{
+    if (!image.hasAlphaChannel())
+        return true;
+    const QImage::Format format = image.format();
+    if (format != QImage::Format_ARGB32 && format != QImage::Format_ARGB32_Premultiplied)
+        return false;
+    const int width = image.width();
+    const int height = image.height();
+    for (int y = 0; y < height; ++y) {
+        const auto* row = reinterpret_cast<const QRgb*>(image.constScanLine(y));
+        for (int x = 0; x < width; ++x) {
+            if ((row[x] & 0xFF000000u) != 0xFF000000u)
+                return false;
+        }
+    }
+    return true;
+}
+
+} // namespace
 
 std::span<const ClipImageOffer> clipImageOffers()
 {
@@ -29,6 +58,28 @@ std::span<const ClipImageOffer> clipImageOffers()
     return offers;
 }
 
+QByteArray encodeFastPng(const QImage& image)
+{
+    if (image.isNull())
+        return {};
+    // Opaque ARGB32/ARGB32_Premultiplied screenshots can be encoded as 3-channel
+    // RGB PNG directly through a zero-copy RGB32 view (no 4th channel to filter/deflate).
+    const QImage::Format format = image.format();
+    const QImage source = (format == QImage::Format_ARGB32 || format == QImage::Format_ARGB32_Premultiplied)
+            && allPixelsOpaque(image)
+        ? QImage(image.constBits(), image.width(), image.height(), image.bytesPerLine(), QImage::Format_RGB32)
+        : image;
+    QByteArray png;
+    QBuffer buffer(&png);
+    if (!buffer.open(QIODevice::WriteOnly))
+        return {};
+    QImageWriter writer(&buffer, "PNG");
+    writer.setQuality(kFastPngQuality);
+    if (!writer.write(source))
+        return {};
+    return png;
+}
+
 DecodedClipImage encodeClipImage(const QImage& image)
 {
     DecodedClipImage result;
@@ -38,8 +89,8 @@ DecodedClipImage encodeClipImage(const QImage& image)
         result.tooBig = true;
         return result;
     }
-    QBuffer buffer(&result.data);
-    if (!buffer.open(QIODevice::WriteOnly) || !image.save(&buffer, "PNG"))
+    result.data = encodeFastPng(image);
+    if (result.data.isEmpty())
         return {};
     if (result.data.size() > kClipMaxImageBytes) {
         result.data.clear();
@@ -104,12 +155,39 @@ DecodedClipImage decodeClipImage(QByteArray data, bool hashed)
 
 QByteArray imagePixelHash(const QImage& image)
 {
-    const QImage argb = image.convertToFormat(QImage::Format_ARGB32);
     QCryptographicHash hash(QCryptographicHash::Sha1);
-    const qint32 size[] {argb.width(), argb.height()};
+    const qint32 size[] {image.width(), image.height()};
     hash.addData(QByteArrayView(reinterpret_cast<const char*>(size), sizeof size));
+    const QImage::Format format = image.format();
+    const int width = image.width();
+    const int height = image.height();
+    const qsizetype rowBytes = static_cast<qsizetype>(width) * 4;
+    if (format == QImage::Format_ARGB32) {
+        for (int y = 0; y < height; ++y)
+            hash.addData(QByteArrayView(reinterpret_cast<const char*>(image.constScanLine(y)), rowBytes));
+        return hash.result();
+    }
+    if (format == QImage::Format_RGB32 || format == QImage::Format_ARGB32_Premultiplied) {
+        // Hash row-by-row in canonical Format_ARGB32 form without allocating a full-screen copy.
+        std::vector<QRgb> row(static_cast<std::size_t>(width));
+        for (int y = 0; y < height; ++y) {
+            const auto* src = reinterpret_cast<const QRgb*>(image.constScanLine(y));
+            if (format == QImage::Format_RGB32) {
+                for (int x = 0; x < width; ++x)
+                    row[static_cast<std::size_t>(x)] = src[x] | 0xFF000000u;
+            } else {
+                for (int x = 0; x < width; ++x) {
+                    const QRgb p = src[x];
+                    row[static_cast<std::size_t>(x)] = (p & 0xFF000000u) == 0xFF000000u ? p : qUnpremultiply(p);
+                }
+            }
+            hash.addData(QByteArrayView(reinterpret_cast<const char*>(row.data()), rowBytes));
+        }
+        return hash.result();
+    }
+    const QImage argb = image.convertToFormat(QImage::Format_ARGB32);
     for (int y = 0; y < argb.height(); ++y)
-        hash.addData(QByteArrayView(reinterpret_cast<const char*>(argb.constScanLine(y)), argb.width() * 4));
+        hash.addData(QByteArrayView(reinterpret_cast<const char*>(argb.constScanLine(y)), rowBytes));
     return hash.result();
 }
 

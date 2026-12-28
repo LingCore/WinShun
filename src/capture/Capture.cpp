@@ -2048,6 +2048,7 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
         m_fullScreen = nullptr;
     const int cornerRadius = CaptureSession::roundsPicture(action) ? m_session.cornerRadius() : 0;
     QImage picture;
+    std::optional<annot::Project> packedProject;
     QByteArray project;
     std::optional<QList<RedactLine>> prescanned;
     std::shared_ptr<HdrPixels> hdr; // saved from an HDR monitor: the picture as it showed it
@@ -2108,8 +2109,8 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
                 if (hdr)
                     paintSdrOver(*hdr, picture, composed); // the annotations in the HDR file too
                 picture = composed;
-                const annot::Project packed = annotation->project();
-                project = annot::writeProject(packed.doc, packed.base);
+                if (!ocrOnly)
+                    packedProject = annotation->project();
             }
         } else if (!picture.isNull() && !m_session.hasAnnotations() && m_session.annotationScreen() == screen) {
             prescanned = annotation->prescannedLines(rect);
@@ -2214,6 +2215,8 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
         }
         return;
     }
+    if (packedProject)
+        project = annot::writeProject(packedProject->doc, packedProject->base);
     if (m_keepLast) {
         m_last = picture;
         m_lastOrigin = origin;

@@ -700,13 +700,14 @@ private:
     ClipWrite writeFor(
         const std::vector<const Clip*>& clips, bool plainText, QString* problem, HWND target = nullptr) const;
     void startPaste(ClipWrite write, Into into, std::vector<qint64> touched, QString done);
-    void encodeImage(const QImage& image, bool remember, bool screenshot, QByteArray project, bool toClipboard, std::uint64_t generation,
-        QString imageOrigin = {}, std::optional<QString> words = {}, bool quiet = false);
-    // copyImage's (and recordImage's), encoded
-    // `image`: the pixels `png` was made of, for the clipboard (none for the history alone).
-    void storeImage(const QByteArray& png, const QImage& image, const QByteArray& hash, QSize size, bool remember, bool screenshot,
-        const QByteArray& project, bool toClipboard, std::uint64_t generation, const QString& imageOrigin,
-        const std::optional<QString>& words, bool quiet, int retries = 0);
+    void beginWrite(); // dispatches m_write to m_watcher immediately
+    void encodeImage(const QImage& image, bool remember, bool screenshot, QByteArray project,
+        std::shared_ptr<DelayedClipboardPng> delayedPng, std::optional<QString> words = {});
+    void writeCopiedImage(const QImage& image, std::shared_ptr<DelayedClipboardPng> delayedPng, bool screenshot,
+        std::uint64_t generation, QString imageOrigin, bool quiet, int retries = 0);
+    // copyImage's (and recordImage's) history entry, encoded off the GUI thread.
+    void storeImage(const QByteArray& png, const QByteArray& hash, QSize size, bool screenshot,
+        const QByteArray& project, const std::optional<QString>& words);
     void onWritten(std::optional<DWORD> sequence);
     void reactivateTarget(); // m_pasteWindow, in front all along, if it reads the clipboard only as it comes
     void returnToField(QString text); // `text` typed into it; none: Esc

@@ -36,6 +36,10 @@ struct DecodedClipImage {
 DecodedClipImage decodeClipImage(QByteArray data, bool hashed = true);
 DecodedClipImage encodeClipImage(const QImage& image); // bitmap fallback as PNG
 
+// Lossless fast PNG (zlib level 1, RGB when all pixels are opaque): ~4x faster
+// than Qt's default compression on 2K/4K captures with identical pixels.
+QByteArray encodeFastPng(const QImage& image);
+
 // A picture's identity in the history (ClipCapture::hash): the same pixels
 // copied again are the same entry, whatever format they came in.
 QByteArray imagePixelHash(const QImage& image);

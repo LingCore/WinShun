@@ -13,13 +13,54 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <thread>
 #include <unordered_map>
 
 namespace ws {
+
+// Asynchronous PNG payload for Win32 delayed clipboard rendering: CF_DIB and
+// CF_DIBV5 land on the clipboard immediately, while PNG / image/png are
+// advertised via SetClipboardData(format, nullptr) and supplied from this
+// handle on WM_RENDERFORMAT / WM_RENDERALLFORMATS once background encoding
+// finishes (often already ready before the user presses Ctrl+V).
+class DelayedClipboardPng {
+public:
+    void fulfill(QByteArray png)
+    {
+        {
+            const std::lock_guard lock(m_mutex);
+            if (m_ready)
+                return;
+            m_png = std::move(png);
+            m_ready = true;
+        }
+        m_cv.notify_all();
+    }
+
+    bool isReady() const
+    {
+        const std::lock_guard lock(m_mutex);
+        return m_ready;
+    }
+
+    QByteArray wait()
+    {
+        std::unique_lock lock(m_mutex);
+        m_cv.wait(lock, [this] { return m_ready; });
+        return m_png;
+    }
+
+private:
+    mutable std::mutex m_mutex;
+    std::condition_variable m_cv;
+    bool m_ready = false;
+    QByteArray m_png;
+};
 
 // What a paste puts on the clipboard.
 struct ClipWrite {
@@ -34,6 +75,10 @@ struct ClipWrite {
     // imageData's pixels, when whoever asks has them already (a screenshot
     // just taken): written as they are, not decoded from imageData again.
     QImage image;
+    // When set with `image` (and no eager `imageData`/`imagePath`), CF_DIB and
+    // CF_DIBV5 are placed immediately while PNG / image/png use Win32 delayed
+    // rendering backed by this handle.
+    std::shared_ptr<DelayedClipboardPng> delayedPng;
     QString imageOrigin; // opaque identity written with these pixels, even without history
     // An equation's or an embedded object's own formats (packClipFormats()),
     // put first, in the order the program that copied it put them: Word and
@@ -47,7 +92,8 @@ struct ClipWrite {
 
     bool empty() const
     {
-        return text.isEmpty() && files.isEmpty() && imagePath.isEmpty() && imageData.isEmpty() && formats.isEmpty();
+        return text.isEmpty() && files.isEmpty() && imagePath.isEmpty() && imageData.isEmpty()
+            && !(delayedPng && !image.isNull()) && formats.isEmpty();
     }
 };
 
@@ -153,14 +199,21 @@ private:
         ClipCapture capture;
         DWORD writer = 0;
     };
+    struct DelayedPngOffer {
+        std::shared_ptr<DelayedClipboardPng> source;
+        bool pngPending = false;
+        bool pngMimePending = false;
+    };
     static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     void read();
     // A copy was offered but its data not given: asked for again in a moment.
     void askAgain(std::chrono::steady_clock::duration took, QJsonObject& diagnostic);
     void releaseHeld(bool record); // the held copy into the history, or dropped
+    void renderDelayedFormat(UINT format); // WM_RENDERFORMAT (caller holds clipboard open)
+    void renderAllDelayedFormats(HWND hwnd); // WM_RENDERALLFORMATS (opens clipboard itself)
     std::optional<DWORD> writeNow(const ClipWrite& data);
     std::optional<QString> readPlainTextNow();
-    bool openClipboard(DWORD* lastError = nullptr, int* attempts = nullptr, int maxWaitMs = 240);
+    bool openClipboard(DWORD* lastError = nullptr, int* attempts = nullptr, int maxWaitMs = 240, HWND owner = nullptr);
     void startWorker(bool captureInitial); // m_lifecycleMutex held
     void configureWatching(HWND window); // on the worker
     bool recordingEnabled();
@@ -188,6 +241,7 @@ private:
     std::chrono::steady_clock::time_point m_lastTextAt;
     std::unordered_map<std::wstring, QString> m_programNames;
     std::optional<Held> m_held;
+    std::optional<DelayedPngOffer> m_delayedPng;
 };
 
 } // namespace ws

@@ -12,6 +12,7 @@
 
 #include <QBuffer>
 #include <QClipboard>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFontDatabase>
@@ -622,6 +623,146 @@ private slots:
         };
         QCOMPARE(pixelAt(3, 2), QColor(250, 10, 20));
         QCOMPARE(pixelAt(12, 8), QColor(35, 120, 210));
+    }
+
+    // Fast PNG encoding strips alpha for opaque ARGB32 screenshots while preserving
+    // alpha for transparent ones, and row-wise imagePixelHash matches Format_ARGB32.
+    void fastPngAndPixelHashMatchReference()
+    {
+        QImage opaque(23, 17, QImage::Format_ARGB32_Premultiplied);
+        opaque.fill(qRgba(40, 130, 210, 255));
+        opaque.setPixel(5, 3, qRgba(240, 20, 30, 255));
+        const QByteArray opaquePng = encodeFastPng(opaque);
+        QVERIFY(!opaquePng.isEmpty());
+        const QImage opaqueDecoded = QImage::fromData(opaquePng, "PNG");
+        QCOMPARE(opaqueDecoded.size(), opaque.size());
+        QVERIFY(!opaqueDecoded.hasAlphaChannel());
+        QCOMPARE(opaqueDecoded.pixelColor(5, 3), QColor(240, 20, 30));
+        QCOMPARE(opaqueDecoded.pixelColor(22, 16), QColor(40, 130, 210));
+
+        QImage rounded(19, 15, QImage::Format_ARGB32_Premultiplied);
+        rounded.fill(qRgba(40, 130, 210, 255));
+        rounded.setPixel(0, 0, qRgba(0, 0, 0, 0));
+        rounded.setPixel(1, 0, qPremultiply(qRgba(80, 160, 240, 128)));
+        const QByteArray roundedPng = encodeFastPng(rounded);
+        QVERIFY(!roundedPng.isEmpty());
+        const QImage roundedDecoded = QImage::fromData(roundedPng, "PNG").convertToFormat(QImage::Format_ARGB32);
+        QCOMPARE(roundedDecoded.pixel(0, 0), qRgba(0, 0, 0, 0));
+        QCOMPARE(roundedDecoded.pixel(1, 0), qUnpremultiply(qPremultiply(qRgba(80, 160, 240, 128))));
+        QCOMPARE(roundedDecoded.pixel(18, 14), qRgba(40, 130, 210, 255));
+
+        // imagePixelHash must match canonical Format_ARGB32 across all common formats,
+        // including RGB32 with zeroed unused fourth bytes and premultiplied translucency.
+        QImage rgb32ZeroAlpha(11, 7, QImage::Format_RGB32);
+        for (int y = 0; y < rgb32ZeroAlpha.height(); ++y) {
+            auto* row = reinterpret_cast<QRgb*>(rgb32ZeroAlpha.scanLine(y));
+            for (int x = 0; x < rgb32ZeroAlpha.width(); ++x)
+                row[x] = static_cast<QRgb>((x * 19 + y * 7) & 0x00FFFFFFu);
+        }
+        const auto referenceHash = [](const QImage& img) {
+            const QImage argb = img.convertToFormat(QImage::Format_ARGB32);
+            QCryptographicHash h(QCryptographicHash::Sha1);
+            const qint32 sz[] {argb.width(), argb.height()};
+            h.addData(QByteArrayView(reinterpret_cast<const char*>(sz), sizeof sz));
+            for (int y = 0; y < argb.height(); ++y)
+                h.addData(QByteArrayView(reinterpret_cast<const char*>(argb.constScanLine(y)), argb.width() * 4));
+            return h.result();
+        };
+        QCOMPARE(imagePixelHash(rgb32ZeroAlpha), referenceHash(rgb32ZeroAlpha));
+        QCOMPARE(imagePixelHash(opaque), referenceHash(opaque));
+        QCOMPARE(imagePixelHash(rounded), referenceHash(rounded));
+        QCOMPARE(imagePixelHash(rounded.convertToFormat(QImage::Format_ARGB32)), referenceHash(rounded));
+        QCOMPARE(imagePixelHash(rounded.convertToFormat(QImage::Format_RGBA8888)), referenceHash(rounded));
+    }
+
+    // Large screenshots put CF_DIB / CF_DIBV5 on the clipboard immediately while
+    // PNG / image/png use Win32 delayed rendering backed by background encoding.
+    // Immediate pastes reading DIB/BITMAP succeed before PNG finishes; pastes
+    // reading PNG/image/png get exact bytes via WM_RENDERFORMAT (without bumping
+    // the clipboard sequence), and closing the watcher preserves PNG via WM_RENDERALLFORMATS.
+    void delayedPngMakesDibReadyImmediatelyAndRendersPngOnDemand()
+    {
+        if (!m_isolated)
+            QSKIP("Private clipboard unavailable; the user's clipboard is never used");
+        QImage picture(17, 13, QImage::Format_ARGB32_Premultiplied);
+        picture.fill(qRgba(35, 120, 210, 255));
+        picture.setPixel(0, 0, qRgba(0, 0, 0, 0));
+        picture.setPixel(4, 3, qRgba(250, 10, 20, 255));
+        const QByteArray expectedPng = encodeFastPng(picture);
+        QVERIFY(!expectedPng.isEmpty());
+
+        {
+            ClipboardWatcher watcher({.record = true}, {});
+            auto delayed = std::make_shared<DelayedClipboardPng>();
+            std::atomic<DWORD> writtenSeq = 0;
+            std::atomic<int> copied = -1;
+            QElapsedTimer elapsed;
+            elapsed.start();
+            watcher.write({.image = picture, .delayedPng = delayed}, [&](std::optional<DWORD> seq) {
+                writtenSeq = seq.value_or(0);
+                copied = seq ? 1 : 0;
+            });
+            // Write completes immediately even though delayedPng is NOT fulfilled yet.
+            QTRY_COMPARE_WITH_TIMEOUT(copied.load(), 1, 3000);
+            QVERIFY(!delayed->isReady());
+            QVERIFY2(elapsed.elapsed() < 1500, qPrintable(QString::number(elapsed.elapsed())));
+
+            // CF_DIB, CF_DIBV5 and CF_BITMAP are already readable before PNG is ready,
+            // and PNG / image/png are already advertised on the clipboard.
+            const UINT pngFmt = ::RegisterClipboardFormatW(L"PNG");
+            const UINT pngMimeFmt = ::RegisterClipboardFormatW(L"image/png");
+            QVERIFY(::IsClipboardFormatAvailable(CF_DIB));
+            QVERIFY(::IsClipboardFormatAvailable(CF_DIBV5));
+            QVERIFY(::IsClipboardFormatAvailable(CF_BITMAP));
+            QVERIFY(::IsClipboardFormatAvailable(pngFmt));
+            QVERIFY(::IsClipboardFormatAvailable(pngMimeFmt));
+
+            QVERIFY(::OpenClipboard(nullptr));
+            {
+                const auto close = qScopeGuard([] { ::CloseClipboard(); });
+                const HANDLE dibHandle = ::GetClipboardData(CF_DIBV5);
+                QVERIFY(dibHandle);
+                const void* ptr = ::GlobalLock(dibHandle);
+                QVERIFY(ptr);
+                const QByteArray dib(static_cast<const char*>(ptr), static_cast<qsizetype>(::GlobalSize(dibHandle)));
+                ::GlobalUnlock(dibHandle);
+                const QImage back = imageFromDib(dib);
+                QCOMPARE(back.size(), picture.size());
+                QCOMPARE(back.pixelColor(4, 3), QColor(250, 10, 20));
+                QCOMPARE(back.pixelColor(0, 0).alpha(), 0);
+            }
+            QVERIFY(!delayed->isReady());
+
+            // Fulfill delayedPng on a background thread while a reader asks for PNG:
+            // WM_RENDERFORMAT supplies the bytes and leaves the sequence unchanged.
+            const DWORD seqBeforeRender = ::GetClipboardSequenceNumber();
+            std::thread encoder([delayed, expectedPng] {
+                std::this_thread::sleep_for(std::chrono::milliseconds(60));
+                delayed->fulfill(expectedPng);
+            });
+            QCOMPARE(clipboardBytes(L"PNG"), expectedPng);
+            QCOMPARE(clipboardBytes(L"image/png"), expectedPng);
+            encoder.join();
+            QCOMPARE(::GetClipboardSequenceNumber(), seqBeforeRender);
+
+            // Replacing with a second delayed image drops the first cleanly via WM_DESTROYCLIPBOARD.
+            QImage second(15, 11, QImage::Format_ARGB32_Premultiplied);
+            second.fill(qRgba(90, 200, 70, 255));
+            const QByteArray secondPng = encodeFastPng(second);
+            auto delayed2 = std::make_shared<DelayedClipboardPng>();
+            delayed2->fulfill(secondPng);
+            copied = -1;
+            watcher.write({.image = second, .delayedPng = delayed2}, [&](std::optional<DWORD> seq) { copied = seq ? 1 : 0; });
+            QTRY_COMPARE_WITH_TIMEOUT(copied.load(), 1, 3000);
+            // Leave PNG unrendered when `watcher` destructs: WM_RENDERALLFORMATS must materialize both.
+        }
+
+        // After ClipboardWatcher has been destroyed, Windows clipboard still holds the full PNGs!
+        QImage secondExpected(15, 11, QImage::Format_ARGB32_Premultiplied);
+        secondExpected.fill(qRgba(90, 200, 70, 255));
+        const QByteArray secondPng = encodeFastPng(secondExpected);
+        QCOMPARE(clipboardBytes(L"PNG"), secondPng);
+        QCOMPARE(clipboardBytes(L"image/png"), secondPng);
     }
 
     // 有道词典's 划词 presses Ctrl+C in the program in front; files copied
