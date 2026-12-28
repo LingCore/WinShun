@@ -864,6 +864,7 @@ private:
     // there for this paste: made to leave it and come back (paste::reactivate),
     // or back from the clipboard window that had it. Its keys wait longer (#432).
     bool m_reactivated = false;
+    bool m_holdWrites = false; // probes only (PasteWriteProbe): keep every write off the native clipboard
     const char* m_route = ""; // which way the paste went, for the journal (onWritten)
     QTimer m_keysTimer; // waits for the modifier keys to be let go
     QTimer m_focusTimer; // waits for the target to be in front

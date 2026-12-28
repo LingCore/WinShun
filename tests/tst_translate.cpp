@@ -2849,7 +2849,10 @@ bank,[bæŋk],"n. a financial institution\nn. land beside a river","n. 银行\n[
             {"dataDir", data.path().toStdString()},
             {"locale", "zh"},
             {"capabilities", Json::Object {{"statusLinks", true}}},
-            {"settings", Json::Object {{"provider", "baidu"}, {"baiduKey", "secret"}, {"baiduEndpoint", endpoint}}},
+            {"settings", Json::Object {
+                {"provider", "baidu"}, {"baiduKey", "secret"}, {"baiduEndpoint", endpoint},
+                {"localEndpoint", kNoLocalModels},
+            }},
         }, 1);
         QVERIFY(plugin.answered(1));
         QCOMPARE(requests, 0);
@@ -2858,6 +2861,7 @@ bank,[bæŋk],"n. a financial institution\nn. land beside a river","n. 银行\n[
         std::size_t seen = plugin.statuses.size();
         plugin.send("settingsChanged", Json::Object {{"settings", Json::Object {
             {"provider", "baidu"}, {"baiduAppId", "20250001"}, {"baiduKey", "secret"}, {"baiduEndpoint", endpoint},
+            {"localEndpoint", kNoLocalModels},
         }}});
         QVERIFY(toneCame("ok", seen));
         QCOMPARE(requests, 2);
@@ -2924,7 +2928,7 @@ bank,[bæŋk],"n. a financial institution\nn. land beside a river","n. 银行\n[
         plugin.send("initialize", Json::Object {
             {"dataDir", data.path().toStdString()},
             {"locale", "zh"},
-            {"settings", Json::Object {{"provider", "openai"}, {"endpoint", endpoint}, {"model", "mock"}}},
+            {"settings", Json::Object {{"provider", "openai"}, {"endpoint", endpoint}, {"model", "mock"}, {"localEndpoint", kNoLocalModels}}},
         }, 1);
         QVERIFY(plugin.answered(1));
 

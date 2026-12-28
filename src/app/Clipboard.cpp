@@ -1731,8 +1731,9 @@ void Clipboard::startPaste(ClipWrite write, Into into, std::vector<qint64> touch
     m_doneMessage = std::move(done);
     m_pasteClock.start();
     // Only pasting into another program waits for modifier keys to be let go;
-    // plain clipboard copies and own-field writes start immediately.
-    if (m_into == Into::CurrentProgram || m_into == Into::Program)
+    // plain clipboard copies and own-field writes start immediately (unless
+    // held off the native clipboard by PasteWriteProbe).
+    if (m_holdWrites || m_into == Into::CurrentProgram || m_into == Into::Program)
         m_keysTimer.start();
     else
         beginWrite();

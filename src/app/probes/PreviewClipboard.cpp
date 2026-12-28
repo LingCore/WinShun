@@ -88,7 +88,11 @@ namespace ws::preview {
 struct PasteWriteProbe {
     // Keeps every write for takeWrite() or written(). Left to its 10 ms timer,
     // it reached the real clipboard while a check was still settling.
-    static void hold(Clipboard& clipboard) { clipboard.m_keysTimer.setInterval(std::chrono::hours(1)); }
+    static void hold(Clipboard& clipboard)
+    {
+        clipboard.m_holdWrites = true;
+        clipboard.m_keysTimer.setInterval(std::chrono::hours(1));
+    }
     static ClipWrite takeWrite(Clipboard& clipboard)
     {
         clipboard.m_keysTimer.stop();
