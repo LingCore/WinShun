@@ -67,7 +67,9 @@ Window {
         }
     }
 
-    flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
+    // Frameless alone still lets Qt paint a title on entering full screen.
+    // Its thin font can make the first capture wait for every system font (#893).
+    flags: Qt.Tool | Qt.FramelessWindowHint | Qt.CustomizeWindowHint | Qt.WindowStaysOnTopHint
     color: "black"
     title: qsTr("截图")
 

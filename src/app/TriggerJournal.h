@@ -3,6 +3,8 @@
 #include "JournalBudget.h"
 #include "platform/WindowEffects.h"
 
+#include <QString>
+
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -24,7 +26,8 @@ enum class TriggerWindow : std::uint8_t { Launcher, Clipboard };
 // that took a second or more, how many of them from the disk: hard_faults,
 // which tells a wait for the disk from one for the graphics), whether the
 // service's key helper is in use and the keyboard's Raw Input registration
-// is in place. Nothing typed, no names. Written once the window is seen, or
+// is in place. Nothing typed. For an ignored tap, the program's base name
+// only, as in GameGuard's warning. Written once the window is seen, or
 // the press is done with: never between the press and the window coming.
 // The slow, refused and ignored ones are all kept, up to a limit an hour;
 // the ordinary ones a few (JournalBudget). On the GUI thread.
@@ -45,6 +48,9 @@ public:
         // The last keys seen as it was told (KeyListener::Tap::keys):
         // modifiers by name, any other only as "key".
         std::string keys;
+        // The input clock from the first press to the second release.
+        // Older helpers may only report the release (#893).
+        std::optional<std::uint32_t> spanMs;
     };
     struct Context {
         bool helper = false; // the service's key helper tells of double taps
@@ -69,7 +75,7 @@ public:
     void decided(const char* action, std::optional<Window> coming = {});
     // GameGuard's reason, and the facts it went by (k... below): written now.
     static constexpr std::uint8_t kCovers = 1, kExclusive = 2, kHidden = 4, kConfined = 8, kCaptured = 16, kTyping = 32;
-    void ignored(const char* reason, std::uint8_t facts);
+    void ignored(const char* reason, std::uint8_t facts, const QString& program);
     void front(win::Front how, double ms);
     // Synchronous GUI show setup finished (showLauncher / showClipboard).
     void showDone();
@@ -90,6 +96,7 @@ private:
         Context context;
         const char* action = nullptr;
         const char* ignored = nullptr;
+        QString ignoredOver;
         std::uint8_t facts = 0;
         std::optional<Window> coming;
         std::optional<win::Front> front;

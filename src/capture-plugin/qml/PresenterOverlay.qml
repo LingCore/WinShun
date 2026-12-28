@@ -22,7 +22,8 @@ Window {
     readonly property bool onBoard: boardKind !== PresenterState.Board.None
     readonly property int boardFadeMs: 120
 
-    flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+    // No native caption on entering full screen, as in CaptureOverlay (#893).
+    flags: Qt.Tool | Qt.FramelessWindowHint | Qt.CustomizeWindowHint | Qt.WindowStaysOnTopHint
     color: "transparent"
     title: qsTr("演示")
 

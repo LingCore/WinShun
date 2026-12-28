@@ -80,6 +80,7 @@ const char* frontName(win::Front front)
 
 // Past these it is what the issue is about.
 constexpr std::int64_t kSlowQueueMs = 100;
+constexpr std::uint32_t kSlowTapMs = 600;
 constexpr std::int64_t kSlowSeenMs = 150;
 constexpr std::int64_t kHardFaultsFromMs = 1000;
 constexpr double kSlowFrontMs = 50;
@@ -120,12 +121,13 @@ void TriggerJournal::decided(const char* action, std::optional<Window> coming)
         write(*std::exchange(m_entry, std::nullopt));
 }
 
-void TriggerJournal::ignored(const char* reason, std::uint8_t facts)
+void TriggerJournal::ignored(const char* reason, std::uint8_t facts, const QString& program)
 {
     if (!m_entry)
         return;
     m_entry->action = "ignored";
     m_entry->ignored = reason;
+    m_entry->ignoredOver = program;
     m_entry->facts = facts;
     write(*std::exchange(m_entry, std::nullopt));
 }
@@ -189,7 +191,8 @@ void TriggerJournal::write(const Entry& entry)
         || (entry.coming && !seenMs) || entry.ignored || entry.front == win::Front::Refused
         || entry.frontMs > kSlowFrontMs || (rawInput != "ok" && rawInput != "off")
         || (entry.context.told
-            && (std::string_view(entry.context.told->from) == "own-backup" || entry.context.told->queuedMs > 0));
+            && (std::string_view(entry.context.told->from) == "own-backup" || entry.context.told->queuedMs > 0
+                || entry.context.told->spanMs >= kSlowTapMs));
     if (!m_budget.take(notable, ::GetTickCount64()))
         return;
     const MemorySnapshot memAfter = memorySnapshot();
@@ -228,6 +231,8 @@ void TriggerJournal::write(const Entry& entry)
     if (const std::optional<Told>& told = entry.context.told) {
         details.insert(u"tap_from"_s, QString::fromLatin1(told->from));
         details.insert(u"listener_ms"_s, static_cast<qint64>(told->listenerMs));
+        if (told->spanMs)
+            details.insert(u"tap_span_ms"_s, static_cast<qint64>(*told->spanMs));
         if (told->queuedMs > 0)
             details.insert(u"queued_ms"_s, static_cast<qint64>(told->queuedMs));
         if (!told->keys.empty())
@@ -235,6 +240,7 @@ void TriggerJournal::write(const Entry& entry)
     }
     if (entry.ignored) {
         details.insert(u"ignored"_s, QString::fromLatin1(entry.ignored));
+        details.insert(u"front_program"_s, entry.ignoredOver);
         QStringList facts;
         for (const auto& [bit, name] : {std::pair {kCovers, "covers"}, std::pair {kExclusive, "exclusive"},
                  std::pair {kHidden, "hidden"}, std::pair {kConfined, "confined"}, std::pair {kCaptured, "captured"},

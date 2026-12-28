@@ -107,7 +107,7 @@ Item {
         if (!editing)
             return
         const w = box.Window.window
-        if (w)
+        if (w && !(w.flags & Qt.WindowDoesNotAcceptFocus))
             w.requestActivate()
         wField.input.forceActiveFocus()
         wField.input.selectAll()

@@ -325,6 +325,8 @@ Under **Settings › General › Plugin storage**, choose **Change** and select 
 
 ## Screenshots and recording
 
+**First capture after startup** (#893). Screenshot and recording 1.10.2 skips the font scan for a hidden title bar that could delay the first screenshot or whiteboard by a second or two. Your shortcuts stay the same.
+
 **Copy text after recognition** is off by default. Enable it in the Screenshot and recording plugin to copy recognized text once and keep the result window open for review. Editing the result leaves the clipboard alone until you copy again.
 
 - **Type what you want to do** (Screenshot and recording 1.1.70): in the search box, `ocr`, `screenshot`, `record screen`, `long screenshot` or `whiteboard` (in Chinese or pinyin too) brings up that function, and `Enter` does it, with its hotkey written under it. Only the whole word counts, so a file search such as `screenshot notes` is unaffected; `cap` still lists every command. Record screen and Long screenshot can be started this way and from the tray menu: pick the area and they begin. `clipboard` brings up Clipboard history the same way.

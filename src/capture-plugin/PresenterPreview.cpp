@@ -3,6 +3,7 @@
 
 #include "AnnotationModel.h"
 #include "Presenter.h"
+#include "UiLanguage.h"
 
 #include <QColor>
 #include <QCoreApplication>
@@ -34,7 +35,7 @@ QString valueAfter(const QStringList& args, QStringView flag)
 
 } // namespace
 
-// --preview-presenter <folder> [--laser] [--english] [--scale 2] [--renderer d3d11]:
+// --preview-presenter <folder> [--laser] [--english|--traditional|--russian] [--scale 2] [--renderer d3d11]:
 // the presenter's white and black boards drawn off the screen (1000x625
 // logical px, no foreground, nothing remembered on disk). The ink comes through
 // the ink window's own mouse routing; the toolbar is drawn over the board
@@ -46,8 +47,11 @@ int runPresenter(const QStringList& args)
     const QDir out(valueAfter(args, kPresenterFlag));
     QDir().mkpath(out.path());
     QTranslator translator;
-    if (args.contains(u"--english"_s) && translator.load(u":/i18n/capture_en.qm"_s))
-        QCoreApplication::installTranslator(&translator);
+    const QString language = args.contains(u"--english"_s) ? u"en"_s
+        : args.contains(u"--traditional"_s)                ? u"zh_TW"_s
+        : args.contains(u"--russian"_s)                    ? u"ru"_s
+                                                          : u"zh"_s;
+    uiLanguage::apply(translator, u"capture"_s, language);
     const qreal dpr = QGuiApplication::primaryScreen()->devicePixelRatio();
     const QSize logical(1000, 625);
     constexpr int toolbarTop = 12; // PresenterHost's kToolbarTop

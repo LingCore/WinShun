@@ -201,7 +201,7 @@ Item {
                 return
             syncMeasured()
             const w = over.Window.window
-            if (w)
+            if (w && !(w.flags & Qt.WindowDoesNotAcceptFocus))
                 w.requestActivate()
             edit.forceActiveFocus()
             if (ed.clickX < 0)
@@ -411,7 +411,7 @@ Item {
             if (!active)
                 return
             const w = over.Window.window
-            if (w)
+            if (w && !(w.flags & Qt.WindowDoesNotAcceptFocus))
                 w.requestActivate()
             numberInput.forceActiveFocus()
             numberInput.selectAll()

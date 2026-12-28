@@ -87,7 +87,7 @@
 | 小工具 | `= 1+2*3` 计算（只打 `=` 列出算过的账），`12 inch to cm` 换算，`#ff8800` 颜色，还有时间戳、UUID、Base64、哈希 | 随包 |
 | 结束进程 | `kill 进程名` | 随包 |
 | [系统开关](docs/使用说明.md#系统开关) | 深色模式、蓝牙、WLAN、音量等一键切换：`关蓝牙`、`静音`、`音量 30`、`保持唤醒 1小时`；还有 `关机`、`重启`、`锁屏`（关机、重启要先确认，可单独关掉） | 随包，默认关 |
-| [截图与录屏](docs/使用说明.md#截图) | 截图、标注、打码、聚光灯、横向和竖向长截图、拼图（滚轮浏览、拖动缩略图排序）、贴图（拖选文字后可复制、加高亮、下划线或波浪线，分组、用滚轮浏览历史贴图、删除单条记录、可屏蔽文字或仅找回历史贴图）、原位截图翻译（本机识字，沿用翻译插件的服务，可拖选部分译文后右键复制）、自动保存与默认圆角、录屏和 GIF、演示白板 | 随安装包附带，插件库更新 |
+| [截图与录屏](docs/使用说明.md#截图) | 截图、标注、打码、聚光灯、横向和竖向长截图、拼图（滚轮浏览、拖动缩略图排序）、贴图（拖选文字后可复制、加高亮、下划线或波浪线，分组、用滚轮浏览历史贴图、删除单条记录、可屏蔽文字或仅找回历史贴图）、原位截图翻译（本机识字，沿用翻译插件的服务，可拖选部分译文后右键复制）、自动保存与默认圆角、录屏和 GIF、演示白板。首次截图或打开白板时不再为隐藏的标题栏遍历系统字体 | 随安装包附带，插件库更新 |
 | [图片文字搜索](docs/使用说明.md#图片文字搜索) | 搜图片和扫描件里的字，或 `ocr 关键词` | 插件库 |
 | [按意思找](docs/使用说明.md#ai-与模型) | `? 去年报销的规定`，不记得原词也能按意思找到文档 | 插件库 |
 | [翻译](docs/使用说明.md#ai-与模型) | `tr 句子` 翻译，`dict 单词` 查离线英汉词典，`dict ねこ` 查离线日英词典，`aidict 单词` 用 AI 解释；支持智谱 GLM 等免费模型、百度翻译 / DeepL / 微软机器翻译和本地离线模型，截图翻译也用它 | 插件库 |
@@ -255,7 +255,7 @@ Win顺 自己建索引，不用装 Everything。文件名、拼音、应用和�
 <details>
 <summary><b>双击 Ctrl 和别的软件冲突？</b></summary>
 
-Listary、PowerToys 的“查找鼠标”默认也用双击 Ctrl，关掉其中一边就行，或者让 Win顺 改用双击 Alt 或 Shift、只认左边或右边的键（设置 › 快捷键 › 打开 Win顺 › 双击哪个键、用哪一边；输入法用 Shift 切换中英文的，双击 Shift 会切换两次，最后回到原来的状态）。也可以在 Win顺 里改用别的组合键。游戏全屏、藏起鼠标时，Win顺 默认不响应双击 Ctrl。
+Listary、PowerToys 的“查找鼠标”默认也用双击 Ctrl，关掉其中一边就行，或者让 Win顺 改用双击 Alt 或 Shift、只认左边或右边的键（设置 › 快捷键 › 打开 Win顺 › 双击哪个键、用哪一边；输入法用 Shift 切换中英文的，双击 Shift 会切换两次，最后回到原来的状态）。也可以在 Win顺 里改用别的组合键。游戏独占全屏，或远程控制等软件隐藏并限制鼠标时，Win顺 默认忽略双击 Ctrl，避免误触。需要在这类窗口里呼出搜索框，可在“设置 › 快捷键”关闭“玩游戏时不响应双击 Ctrl”。
 
 </details>
 
@@ -380,7 +380,7 @@ Some plugins come with WinShun; the rest are installed when you want them from *
 | Tools | `= 1+2*3` calculator (`=` alone lists past sums), `12 inch to cm`, `#ff8800` colors, timestamps, UUID, Base64, hashes | Bundled |
 | Kill | `kill process` | Bundled |
 | System switches | Dark mode, Bluetooth, WLAN, volume and more in one step: `bluetooth off`, `mute`, `volume 30`, `awake 1h`; also `shutdown`, `restart` and `lock` (shut down and restart ask first; can be turned off alone) | Bundled, off by default |
-| [Screenshot and recording](docs/features.en.md#screenshots-and-recording) | Capture, mark up, redact, spotlight, horizontal and vertical scrolling screenshots, collages with scrollable thumbnails and drag sorting, pins with text selection, highlighting, straight and wavy underlines, groups and scrollable pin history, in-place translation with local OCR and the Translate plugin, drag selection to copy part of a translation, auto-save and default corner radius, MP4 and GIF recording, presenter and whiteboard | Comes with the setup; updated from the plugin library |
+| [Screenshot and recording](docs/features.en.md#screenshots-and-recording) | Capture, mark up, redact, spotlight, horizontal and vertical scrolling screenshots, collages with scrollable thumbnails and drag sorting, pins with text selection, highlighting, straight and wavy underlines, groups and scrollable pin history, in-place translation with local OCR and the Translate plugin, drag selection to copy part of a translation, auto-save and default corner radius, MP4 and GIF recording, presenter and whiteboard. Opening the first capture or whiteboard skips a system font scan for the hidden title bar | Comes with the setup; updated from the plugin library |
 | Image text search | Search the words in pictures and scans, or `ocr words` | Plugin library |
 | Search by meaning | `? last year's expense rules` | Plugin library |
 | Translate | `tr sentence` to translate, `dict word`, `dict 银行` and `dict ねこ` for offline English, Chinese and Japanese dictionaries, `aidict word` for AI explanations; supports free models such as Zhipu GLM, Baidu / DeepL / Microsoft machine translation, and local offline models; screenshot translation uses it too | Plugin library |
@@ -548,7 +548,7 @@ WinShun builds its own index, so Everything is not needed. File names, pinyin, a
 <details>
 <summary><b>Ctrl twice clashes with another program?</b></summary>
 
-Listary and PowerToys' Find My Mouse use it too: turn it off on one side, let WinShun use Alt or Shift twice instead, or count only the left or the right key (Settings › Shortcuts › Open WinShun › Key to press twice / Which side), or give WinShun another shortcut. (An input method that switches language with Shift switches twice on a double Shift, so it ends where it began.) Full-screen games and games that hide the mouse are ignored by default.
+Listary and PowerToys' Find My Mouse use it too: turn it off on one side, let WinShun use Alt or Shift twice instead, or count only the left or the right key (Settings › Shortcuts › Open WinShun › Key to press twice / Which side), or give WinShun another shortcut. (An input method that switches language with Shift switches twice on a double Shift, so it ends where it began.) WinShun ignores double Ctrl by default in exclusive full-screen games and when an app such as a remote desktop client hides and confines the pointer. To use it there, turn off **Ignore Ctrl twice while gaming** in **Settings › Shortcuts**.
 
 </details>
 

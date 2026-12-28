@@ -1689,7 +1689,8 @@ void App::onDoubleCtrl(const KeyListener::Tap& tap)
         TriggerJournal::Told {tap.from == KeyListener::Tap::From::Helper  ? "helper"
                 : tap.from == KeyListener::Tap::From::OwnBackup ? "own-backup"
                                                                 : "own",
-            static_cast<std::int64_t>(static_cast<std::int32_t>(tap.toldAt - tap.time)), tap.queuedMs, tap.keys});
+            static_cast<std::int64_t>(static_cast<std::int32_t>(tap.toldAt - tap.time)), tap.queuedMs, tap.keys,
+            tap.firstPress ? std::optional(tap.time - *tap.firstPress) : std::nullopt});
     ForegroundFacts facts = foreground::facts();
     // Hidden by Windows as the user typed ("hide pointer while typing"),
     // not by a game: the mouse is not taken (GitHub #111).
@@ -1727,7 +1728,8 @@ void App::onDoubleCtrl(const KeyListener::Tap& tap)
             | (facts.exclusiveFullScreen ? TriggerJournal::kExclusive : 0)
             | (facts.cursorHidden ? TriggerJournal::kHidden : 0) | (facts.cursorConfined ? TriggerJournal::kConfined : 0)
             | (facts.cursorCaptured ? TriggerJournal::kCaptured : 0)
-            | (facts.cursorHiddenByTyping ? TriggerJournal::kTyping : 0)));
+            | (facts.cursorHiddenByTyping ? TriggerJournal::kTyping : 0)),
+        facts.program);
     const QString key = facts.program + u' ' + QString::number(static_cast<int>(reason));
     if (!m_doubleCtrlIgnoredLogged.contains(key)) {
         m_doubleCtrlIgnoredLogged.append(key);
