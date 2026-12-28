@@ -946,6 +946,92 @@ private slots:
         QCOMPARE(menu->property("open").toBool(), false);
         win->close();
     }
+    // QQuickTextInput::setCursorDelegate() deletes the old cursorItem synchronously.
+    // Toggling cursorDelegate inside a textChanged / cursorPositionChanged / activeFocusChanged
+    // reaction (e.g. SettingsSearchBox flipping `warm` when clearing a search on 拾穗计划)
+    // must not trigger Qt's fatal "Object destroyed while one of its QML signal handlers is in progress".
+    void caretSurvivesDelegateToggleDuringInputSignals()
+    {
+        QQmlEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(R"(
+import QtQuick
+import WinShun
+
+Window {
+    id: win
+    width: 320
+    height: 100
+    visible: true
+    property bool warm: true
+    property bool dropOnMove: false
+    property bool dropOnFocus: false
+    readonly property alias field: input
+    readonly property string query: input.text
+    onQueryChanged: warm = (query.length === 0)
+
+    TextInput {
+        id: input
+        anchors.fill: parent
+        cursorVisible: true
+        cursorDelegate: !win.warm ? caretPart : null
+        Component {
+            id: caretPart
+            Caret {
+                objectName: "testCaret"
+                color: Theme.text
+                dpr: 1.5
+            }
+        }
+        onCursorPositionChanged: if (win.dropOnMove) win.warm = true
+        onActiveFocusChanged: if (win.dropOnFocus) win.warm = true
+    }
+}
+)"), QUrl(u"qrc:/test/CaretToggle.qml"_s));
+        QVERIFY2(comp.isReady(), qPrintable(comp.errorString()));
+        std::unique_ptr<QObject> root(comp.create());
+        QVERIFY2(root, qPrintable(comp.errorString()));
+        auto* win = qobject_cast<QQuickWindow*>(root.get());
+        QVERIFY(win);
+        auto* input = win->property("field").value<QQuickItem*>();
+        QVERIFY(input);
+
+        // 1. Type then clear: warm flips true -> false (Caret created) -> true (Caret deleted during textChanged).
+        input->setProperty("text", u"s"_s);
+        QCOMPARE(win->property("warm").toBool(), false);
+        QQuickItem* caret = findVisual(input, u"testCaret"_s);
+        QVERIFY(caret);
+
+        // Verify Caret still wakes (sets lit=true) on text edit and cursor move while alive.
+        caret->setProperty("lit", false);
+        input->setProperty("text", u"se"_s);
+        QCOMPARE(caret->property("lit").toBool(), true);
+        caret->setProperty("lit", false);
+        input->setProperty("cursorPosition", 1);
+        QCOMPARE(caret->property("lit").toBool(), true);
+
+        // Clearing text synchronously switches cursorDelegate back to null during textChanged.
+        input->setProperty("text", QString());
+        QCOMPARE(win->property("warm").toBool(), true);
+        QVERIFY(!findVisual(input, u"testCaret"_s));
+
+        // 2. Flip cursorDelegate back to null during cursorPositionChanged.
+        input->setProperty("text", u"ab"_s);
+        QVERIFY(findVisual(input, u"testCaret"_s));
+        win->setProperty("dropOnMove", true);
+        input->setProperty("cursorPosition", 1);
+        QCOMPARE(win->property("warm").toBool(), true);
+        QVERIFY(!findVisual(input, u"testCaret"_s));
+
+        // 3. Flip cursorDelegate back to null during activeFocusChanged.
+        win->setProperty("dropOnMove", false);
+        input->setProperty("text", u"abc"_s);
+        QVERIFY(findVisual(input, u"testCaret"_s));
+        win->setProperty("dropOnFocus", true);
+        input->forceActiveFocus();
+        QCoreApplication::processEvents();
+        QCOMPARE(win->property("warm").toBool(), true);
+    }
 };
 
 QTEST_MAIN(TestPluginUi)

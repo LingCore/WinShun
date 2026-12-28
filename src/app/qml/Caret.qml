@@ -60,13 +60,19 @@ Rectangle {
         id: blink
         interval: Math.max(1, caret.flash / 2)
         repeat: true
-        running: caret.wanted && caret.flash > 0 && caret.textInput.activeFocus
+        running: caret.wanted && caret.flash > 0 && caret.watchedFocus
         onTriggered: caret.lit = !caret.lit
     }
-    Connections {
-        target: caret.textInput
-        function onCursorPositionChanged() { caret.wake() }
-        function onTextChanged() { caret.wake() }
-        function onActiveFocusChanged() { caret.wake() }
-    }
+    // Watch TextInput through property bindings rather than `Connections {
+    // target: caret.textInput }`: QQuickTextInput::setCursorDelegate() deletes
+    // the old cursorItem synchronously, so a Connections handler on textChanged,
+    // cursorPositionChanged or activeFocusChanged triggers qFatal ("Object
+    // destroyed while one of its QML signal handlers is in progress") whenever
+    // another listener on that signal toggles cursorDelegate.
+    readonly property int watchedCursorPosition: textInput ? textInput.cursorPosition : -1
+    readonly property string watchedText: textInput ? textInput.text : ""
+    readonly property bool watchedFocus: textInput ? textInput.activeFocus : false
+    onWatchedCursorPositionChanged: wake()
+    onWatchedTextChanged: wake()
+    onWatchedFocusChanged: wake()
 }

@@ -3119,6 +3119,22 @@ bool probeSettingsSearch(App& app, const QStringList& args, const QDir& out)
     const int left = js(madeNow).toInt();
     stage(u"search cleared"_s);
     check(keepAll || left <= 4, u"%1 pages stayed after the search"_s.arg(left));
+
+    // Searching and clearing from 拾穗计划 (warm scene) with a custom-caret style
+    // toggles SettingsSearchBox's cursorDelegate inside textChanged (Caret.qml).
+    const QString prevStyle = SystemTheme::uiStyle();
+    SystemTheme::setUiStyle(u"brand"_s);
+    js(u"showPage('gleaning', 0)"_s);
+    until(u"warm === true"_s, 2000);
+    check(js(u"warm === true"_s).toBool(), u"gleaning page did not enter warm mode"_s);
+    js(u"searchBox.setText('s')"_s);
+    until(u"appliedQuery === 's' && !warm"_s, 5000);
+    check(js(u"searching && !warm"_s).toBool(), u"searching from gleaning page did not leave warm mode"_s);
+    js(u"searchBox.clear()"_s);
+    until(u"!searching && warm"_s, 2000);
+    check(js(u"!searching && warm"_s).toBool(), u"clearing search from gleaning page did not return to warm mode"_s);
+    SystemTheme::setUiStyle(prevStyle);
+
     window->close();
 
     QFile json(out.filePath(u"settings-search.json"_s));
