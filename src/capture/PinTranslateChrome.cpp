@@ -1,6 +1,5 @@
 #include "PinTranslateChrome.h"
 
-#include <QCoreApplication>
 #include <QDebug>
 #include <QFont>
 #include <QFontMetrics>
@@ -80,34 +79,29 @@ QColor onAccentInk(const QColor& fill)
     return luma >= 165 ? QColor(18, 22, 28) : QColor(Qt::white);
 }
 
-QString trBar(const char* text)
-{
-    return QCoreApplication::translate("ws::capture::PinTranslateBar", text);
-}
-
 } // namespace
 
 QString translateTargetLabel(const QString& code)
 {
     const QString c = code.trimmed().toLower();
     if (c.isEmpty() || c == u"auto")
-        return trBar("自动");
+        return PinTranslateBar::tr("自动");
     if (c == u"zh")
-        return trBar("中文");
+        return PinTranslateBar::tr("中文");
     if (c == u"en")
-        return trBar("英文");
+        return PinTranslateBar::tr("英文");
     if (c == u"ja")
-        return trBar("日文");
+        return PinTranslateBar::tr("日文");
     if (c == u"ko")
-        return trBar("韩文");
+        return PinTranslateBar::tr("韩文");
     if (c == u"fr")
-        return trBar("法文");
+        return PinTranslateBar::tr("法文");
     if (c == u"de")
-        return trBar("德文");
+        return PinTranslateBar::tr("德文");
     if (c == u"es")
-        return trBar("西文");
+        return PinTranslateBar::tr("西文");
     if (c == u"ru")
-        return trBar("俄文");
+        return PinTranslateBar::tr("俄文");
     return c.toUpper();
 }
 
@@ -148,40 +142,40 @@ std::vector<PinTranslateBar::Button> PinTranslateBar::layoutButtons(const Transl
 
     if (state.mode == TranslateBarState::Mode::Busy) {
         if (state.hasTranslation) {
-            addButton(TranslateBarAction::ShowOriginal, trBar("原文"), !state.showingTranslation, false, true, false, false, false);
-            addButton(TranslateBarAction::ShowTranslation, trBar("译文"), state.showingTranslation, false, false, true, false, false);
+            addButton(TranslateBarAction::ShowOriginal, PinTranslateBar::tr("原文"), !state.showingTranslation, false, true, false, false, false);
+            addButton(TranslateBarAction::ShowTranslation, PinTranslateBar::tr("译文"), state.showingTranslation, false, false, true, false, false);
             x += divGap;
         }
-        const QString text = state.statusText.isEmpty() ? trBar("正在翻译…") : state.statusText;
+        const QString text = state.statusText.isEmpty() ? PinTranslateBar::tr("正在翻译…") : state.statusText;
         const int dotW = px(14, dpr);
         const int statusW = dotW + fm.horizontalAdvance(text) + px(6, dpr);
         if (outStatusRect)
             *outStatusRect = QRect(x, padOuterY, statusW, btnH);
         x += statusW;
     } else if (state.mode == TranslateBarState::Mode::Error) {
-        const QString msg = state.statusText.isEmpty() ? trBar("翻译失败") : state.statusText;
+        const QString msg = state.statusText.isEmpty() ? PinTranslateBar::tr("翻译失败") : state.statusText;
         const int maxMsgW = px(220, dpr);
         const int msgW = std::min(maxMsgW, fm.horizontalAdvance(msg) + px(6, dpr));
         if (outStatusRect)
             *outStatusRect = QRect(x + px(4, dpr), padOuterY, msgW, btnH);
         x += msgW + px(6, dpr);
         if (state.errorIsSetup) {
-            addButton(TranslateBarAction::Setup, state.errorActionLabel.isEmpty() ? trBar("设置翻译…") : state.errorActionLabel,
+            addButton(TranslateBarAction::Setup, state.errorActionLabel.isEmpty() ? PinTranslateBar::tr("设置翻译…") : state.errorActionLabel,
                 false, true, false, false, false, false);
-            addButton(TranslateBarAction::Retry, trBar("重试"), false, false, false, false, false, false);
+            addButton(TranslateBarAction::Retry, PinTranslateBar::tr("重试"), false, false, false, false, false, false);
         } else {
-            addButton(TranslateBarAction::Retry, state.errorActionLabel.isEmpty() ? trBar("重试") : state.errorActionLabel,
+            addButton(TranslateBarAction::Retry, state.errorActionLabel.isEmpty() ? PinTranslateBar::tr("重试") : state.errorActionLabel,
                 false, true, false, false, false, false);
             if (state.errorHasSource)
-                addButton(TranslateBarAction::Compare, trBar("原文"), false, false, false, false, false, false);
+                addButton(TranslateBarAction::Compare, PinTranslateBar::tr("原文"), false, false, false, false, false, false);
         }
     } else {
         // Ready state: [原文|译文]  [自动 ▾]  |  [复制]  [对照]
-        addButton(TranslateBarAction::ShowOriginal, trBar("原文"), !state.showingTranslation, false, true, false, false, false);
-        addButton(TranslateBarAction::ShowTranslation, trBar("译文"), state.showingTranslation, false, false, true, false, false);
+        addButton(TranslateBarAction::ShowOriginal, PinTranslateBar::tr("原文"), !state.showingTranslation, false, true, false, false, false);
+        addButton(TranslateBarAction::ShowTranslation, PinTranslateBar::tr("译文"), state.showingTranslation, false, false, true, false, false);
         addButton(TranslateBarAction::ChooseTarget, translateTargetLabel(state.targetCode), false, false, false, false, true, false);
-        addButton(TranslateBarAction::CopyText, trBar("复制"), false, false, false, false, false, true);
-        addButton(TranslateBarAction::Compare, trBar("对照"), false, false, false, false, false, false);
+        addButton(TranslateBarAction::CopyText, PinTranslateBar::tr("复制"), false, false, false, false, false, true);
+        addButton(TranslateBarAction::Compare, PinTranslateBar::tr("对照"), false, false, false, false, false, false);
     }
 
     outBodySize = QSize(x + padOuterX, btnH + 2 * padOuterY);
@@ -319,10 +313,10 @@ void PinTranslateBar::paint(QImage& canvas, const TranslateBarState& state, doub
             const QRect textR(sr.left() + px(14, dpr), sr.top(), sr.width() - px(14, dpr), sr.height());
             painter.setPen(ink);
             painter.drawText(textR, Qt::AlignVCenter | Qt::AlignLeft,
-                state.statusText.isEmpty() ? trBar("正在翻译…") : state.statusText);
+                state.statusText.isEmpty() ? PinTranslateBar::tr("正在翻译…") : state.statusText);
         } else if (state.mode == TranslateBarState::Mode::Error) {
             painter.setPen(look.dark ? QColor(255, 168, 158) : QColor(186, 42, 34));
-            const QString shown = fm.elidedText(state.statusText.isEmpty() ? trBar("翻译失败") : state.statusText,
+            const QString shown = fm.elidedText(state.statusText.isEmpty() ? PinTranslateBar::tr("翻译失败") : state.statusText,
                 Qt::ElideRight, sr.width());
             painter.drawText(sr, Qt::AlignVCenter | Qt::AlignLeft, shown);
         }
@@ -771,7 +765,7 @@ void PinTranslateTip::paint(QImage& canvas, const QString& original, const QStri
     if (!original.isEmpty()) {
         painter.setFont(tagFont);
         painter.setPen(mutedInk(look));
-        painter.drawText(QRect(body.left() + padX, y, contentW, fmTag.height()), Qt::AlignLeft | Qt::AlignVCenter, trBar("原文"));
+        painter.drawText(QRect(body.left() + padX, y, contentW, fmTag.height()), Qt::AlignLeft | Qt::AlignVCenter, PinTranslateBar::tr("原文"));
         y += fmTag.height() + px(2, dpr);
 
         const int maxOrigH = fmOrig.lineSpacing() * 4;
@@ -793,7 +787,7 @@ void PinTranslateTip::paint(QImage& canvas, const QString& original, const QStri
     if (!translated.isEmpty()) {
         painter.setFont(tagFont);
         painter.setPen(accentFill(look));
-        painter.drawText(QRect(body.left() + padX, y, contentW, fmTag.height()), Qt::AlignLeft | Qt::AlignVCenter, trBar("译文"));
+        painter.drawText(QRect(body.left() + padX, y, contentW, fmTag.height()), Qt::AlignLeft | Qt::AlignVCenter, PinTranslateBar::tr("译文"));
         y += fmTag.height() + px(2, dpr);
 
         const int remainH = std::max(fmTrans.height(), body.bottom() - padY - y + 1);

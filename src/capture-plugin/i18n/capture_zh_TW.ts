@@ -5034,6 +5034,77 @@
     </message>
 </context>
 <context>
+    <name>ws::capture::PinTranslateBar</name>
+    <message>
+        <source>自动</source>
+        <translation>自動</translation>
+    </message>
+    <message>
+        <source>中文</source>
+        <translation>中文</translation>
+    </message>
+    <message>
+        <source>英文</source>
+        <translation>英文</translation>
+    </message>
+    <message>
+        <source>日文</source>
+        <translation>日文</translation>
+    </message>
+    <message>
+        <source>韩文</source>
+        <translation>韓文</translation>
+    </message>
+    <message>
+        <source>法文</source>
+        <translation>法文</translation>
+    </message>
+    <message>
+        <source>德文</source>
+        <translation>德文</translation>
+    </message>
+    <message>
+        <source>西文</source>
+        <translation>西文</translation>
+    </message>
+    <message>
+        <source>俄文</source>
+        <translation>俄文</translation>
+    </message>
+    <message>
+        <source>原文</source>
+        <translation>原文</translation>
+    </message>
+    <message>
+        <source>译文</source>
+        <translation>譯文</translation>
+    </message>
+    <message>
+        <source>正在翻译…</source>
+        <translation>正在翻譯…</translation>
+    </message>
+    <message>
+        <source>翻译失败</source>
+        <translation>翻譯失敗</translation>
+    </message>
+    <message>
+        <source>设置翻译…</source>
+        <translation>設定翻譯…</translation>
+    </message>
+    <message>
+        <source>重试</source>
+        <translation>重試</translation>
+    </message>
+    <message>
+        <source>复制</source>
+        <translation>複製</translation>
+    </message>
+    <message>
+        <source>对照</source>
+        <translation>對照</translation>
+    </message>
+</context>
+<context>
     <name>ws::capture::PinWindow</name>
     <message>
         <source>已识别文字，可拖选</source>

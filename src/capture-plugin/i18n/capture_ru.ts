@@ -5034,6 +5034,77 @@
     </message>
 </context>
 <context>
+    <name>ws::capture::PinTranslateBar</name>
+    <message>
+        <source>自动</source>
+        <translation>Авто</translation>
+    </message>
+    <message>
+        <source>中文</source>
+        <translation>Китайский</translation>
+    </message>
+    <message>
+        <source>英文</source>
+        <translation>Английский</translation>
+    </message>
+    <message>
+        <source>日文</source>
+        <translation>Японский</translation>
+    </message>
+    <message>
+        <source>韩文</source>
+        <translation>Корейский</translation>
+    </message>
+    <message>
+        <source>法文</source>
+        <translation>Французский</translation>
+    </message>
+    <message>
+        <source>德文</source>
+        <translation>Немецкий</translation>
+    </message>
+    <message>
+        <source>西文</source>
+        <translation>Испанский</translation>
+    </message>
+    <message>
+        <source>俄文</source>
+        <translation>Русский</translation>
+    </message>
+    <message>
+        <source>原文</source>
+        <translation>Оригинал</translation>
+    </message>
+    <message>
+        <source>译文</source>
+        <translation>Перевод</translation>
+    </message>
+    <message>
+        <source>正在翻译…</source>
+        <translation>Переводим…</translation>
+    </message>
+    <message>
+        <source>翻译失败</source>
+        <translation>Ошибка перевода</translation>
+    </message>
+    <message>
+        <source>设置翻译…</source>
+        <translation>Настройки перевода…</translation>
+    </message>
+    <message>
+        <source>重试</source>
+        <translation>Повторить</translation>
+    </message>
+    <message>
+        <source>复制</source>
+        <translation>Копировать</translation>
+    </message>
+    <message>
+        <source>对照</source>
+        <translation>Сравнить</translation>
+    </message>
+</context>
+<context>
     <name>ws::capture::PinWindow</name>
     <message>
         <source>已识别文字，可拖选</source>

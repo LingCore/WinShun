@@ -5034,6 +5034,77 @@ click here to cancel</translation>
     </message>
 </context>
 <context>
+    <name>ws::capture::PinTranslateBar</name>
+    <message>
+        <source>自动</source>
+        <translation>Auto</translation>
+    </message>
+    <message>
+        <source>中文</source>
+        <translation>Chinese</translation>
+    </message>
+    <message>
+        <source>英文</source>
+        <translation>English</translation>
+    </message>
+    <message>
+        <source>日文</source>
+        <translation>Japanese</translation>
+    </message>
+    <message>
+        <source>韩文</source>
+        <translation>Korean</translation>
+    </message>
+    <message>
+        <source>法文</source>
+        <translation>French</translation>
+    </message>
+    <message>
+        <source>德文</source>
+        <translation>German</translation>
+    </message>
+    <message>
+        <source>西文</source>
+        <translation>Spanish</translation>
+    </message>
+    <message>
+        <source>俄文</source>
+        <translation>Russian</translation>
+    </message>
+    <message>
+        <source>原文</source>
+        <translation>Original</translation>
+    </message>
+    <message>
+        <source>译文</source>
+        <translation>Translation</translation>
+    </message>
+    <message>
+        <source>正在翻译…</source>
+        <translation>Translating…</translation>
+    </message>
+    <message>
+        <source>翻译失败</source>
+        <translation>Translation failed</translation>
+    </message>
+    <message>
+        <source>设置翻译…</source>
+        <translation>Translation settings…</translation>
+    </message>
+    <message>
+        <source>重试</source>
+        <translation>Retry</translation>
+    </message>
+    <message>
+        <source>复制</source>
+        <translation>Copy</translation>
+    </message>
+    <message>
+        <source>对照</source>
+        <translation>Compare</translation>
+    </message>
+</context>
+<context>
     <name>ws::capture::PinWindow</name>
     <message>
         <source>已识别文字，可拖选</source>

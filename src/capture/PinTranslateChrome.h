@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QColor>
+#include <QCoreApplication>
 #include <QImage>
 #include <QPoint>
 #include <QRect>
@@ -57,6 +58,7 @@ QString translateTargetLabel(const QString& code);
 // Floats cleanly below (or above) the pin using placePinPill so even tiny pins
 // stay unobstructed; zero QQuickWindow overhead and never steals window focus.
 class PinTranslateBar {
+    Q_DECLARE_TR_FUNCTIONS(ws::capture::PinTranslateBar)
 public:
     using ActionCallback = std::function<void(TranslateBarAction action, QPoint screenAnchor)>;
     using HoverCallback = std::function<void(bool hovered)>;

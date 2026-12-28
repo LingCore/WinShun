@@ -110,6 +110,8 @@ qt_add_lupdate(WinShunCaptureApp LUPDATE_TARGET capture_lupdate
             ${PROJECT_SOURCE_DIR}/src/capture/PictureWrite.cpp
             ${PROJECT_SOURCE_DIR}/src/capture/PinGroups.cpp
             ${PROJECT_SOURCE_DIR}/src/capture/PinKeyCard.cpp
+            ${PROJECT_SOURCE_DIR}/src/capture/PinTranslateChrome.cpp
+            ${PROJECT_SOURCE_DIR}/src/capture/PinTranslateChrome.h
             ${PROJECT_SOURCE_DIR}/src/capture/Recording.cpp
             ${PROJECT_SOURCE_DIR}/src/capture/RecordingWorker.cpp
     OPTIONS -source-language zh_CN -no-obsolete -locations none)
