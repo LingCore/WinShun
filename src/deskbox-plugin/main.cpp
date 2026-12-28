@@ -1763,10 +1763,13 @@ private:
         // Keep direct network access for these paths, outside open_item's scope.
         const bool network = path.starts_with(L"\\\\");
         long long error = 0;
-        if (network) {
-            if (reveal ? deskbox::shellRevealPath(path) : deskbox::shellOpenPath(path))
+        const bool terminal = action == deskbox::PathAction::Terminal;
+        if (terminal || network) {
+            const HRESULT hr = terminal ? deskbox::openTerminalAt(path)
+                : reveal ? deskbox::shellRevealPath(path) : deskbox::shellOpenPath(path);
+            if (SUCCEEDED(hr))
                 return;
-            error = ::GetLastError();
+            error = hr;
         } else {
             // A child started here would inherit our job's memory limit and
             // be killed with the plugin. Let the host launch the item.
@@ -1780,7 +1783,7 @@ private:
         }
         const auto code = std::to_string(error);
         log("warning", "deskbox stage=open_item network=" + std::to_string(network)
-            + " reveal=" + std::to_string(reveal) + " error=" + code);
+            + " reveal=" + std::to_string(reveal) + " terminal=" + std::to_string(terminal) + " error=" + code);
         notifyUser(zh("无法打开，请检查文件位置、快捷方式目标和访问权限。若仍有问题，请导出 WinShun-diagnostics.zip。打开阶段错误 " + code,
             "Check the file location, shortcut target and access. If this persists, export WinShun-diagnostics.zip. Open error " + code));
     }

@@ -39,6 +39,7 @@
 #include <psapi.h>
 #include <shlobj.h>
 #include <wrl/client.h>
+#include <wrl/implements.h>
 
 #include <fstream>
 
@@ -1271,6 +1272,43 @@ private slots:
         }
     }
 
+    void systemMenuOpenLeavesThePluginJob()
+    {
+        // Never invoke a real file association in a regression test. An
+        // extension can expose just the ANSI spelling of the canonical verb.
+        struct Menu final : Microsoft::WRL::RuntimeClass<Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>, IContextMenu> {
+            bool invoked = false;
+            HRESULT STDMETHODCALLTYPE QueryContextMenu(HMENU, UINT, UINT, UINT, UINT) override { return E_NOTIMPL; }
+            HRESULT STDMETHODCALLTYPE InvokeCommand(CMINVOKECOMMANDINFO*) override
+            {
+                invoked = true;
+                return S_OK;
+            }
+            HRESULT STDMETHODCALLTYPE GetCommandString(UINT_PTR offset, UINT type, UINT*, LPSTR out, UINT size) override
+            {
+                if (type == GCS_VERBW && offset == 7) {
+                    ::lstrcpynW(reinterpret_cast<wchar_t*>(out), L"Open", size);
+                    return S_OK;
+                }
+                if (type != GCS_VERBA)
+                    return E_NOTIMPL;
+                ::lstrcpynA(out, offset == 8 ? "open" : offset == 9 ? "openas" : "rename", size);
+                return S_OK;
+            }
+        };
+        auto menu = Microsoft::WRL::Make<Menu>();
+        DesktopMenu request;
+        for (UINT offset : {7u, 8u}) {
+            const auto result = request.invoke(menu.Get(), offset, 0);
+            QVERIFY(!menu->invoked);
+            QCOMPARE(result, DesktopMenu::State::Open);
+        }
+        QCOMPARE(request.invoke(menu.Get(), 10, 0), DesktopMenu::State::Rename);
+        QVERIFY(!menu->invoked);
+        QCOMPARE(request.invoke(menu.Get(), 9, 0), DesktopMenu::State::Invoked);
+        QVERIFY(menu->invoked);
+    }
+
     void desktopMenuDismissal()
     {
         DesktopMenu menu;
@@ -2134,27 +2172,34 @@ private slots:
     void openAndPreviewFromBox_data()
     {
         QTest::addColumn<bool>("category");
-        QTest::newRow("mapped") << false;
-        QTest::newRow("custom-storage") << true;
+        QTest::addColumn<QString>("extension");
+        QTest::newRow("mapped") << false << u"lnk"_s;
+        QTest::newRow("custom-storage") << true << u"lnk"_s;
+        for (const auto* ext : {"docx", "xlsx", "exe", "url"})
+            QTest::newRow(ext) << true << QString::fromLatin1(ext);
     }
 
     void openAndPreviewFromBox()
     {
         QFETCH(bool, category);
+        QFETCH(QString, extension);
         QTemporaryDir temp;
         QVERIFY(temp.isValid());
         const auto root = std::filesystem::path(temp.path().toStdWString());
         const auto files = category ? root / L"WinShun Boxes" / L"apps" : root / L"files";
         QVERIFY(std::filesystem::create_directories(files));
-        const auto path = files / L"Sample App.lnk";
-        // Even if this regresses to direct execution, the target only renders test images.
+        const auto path = files / (L"Sample App." + extension.toStdWString());
         Microsoft::WRL::ComPtr<IShellLinkW> link;
-        QVERIFY(SUCCEEDED(::CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link))));
-        QVERIFY(SUCCEEDED(link->SetPath(QString::fromUtf8(WINSHUN_DESKBOX_EXE).toStdWString().c_str())));
-        QVERIFY(SUCCEEDED(link->SetArguments((L"--preview \"" + (root / L"images").wstring() + L"\"").c_str())));
         Microsoft::WRL::ComPtr<IPersistFile> persist;
-        QVERIFY(SUCCEEDED(link.As(&persist)));
-        QVERIFY(SUCCEEDED(persist->Save(path.c_str(), TRUE)));
+        if (extension == u"lnk") {
+            QVERIFY(SUCCEEDED(::CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link))));
+            QVERIFY(SUCCEEDED(link->SetPath(QString::fromUtf8(WINSHUN_DESKBOX_EXE).toStdWString().c_str())));
+            QVERIFY(SUCCEEDED(link->SetArguments((L"--preview \"" + (root / L"images").wstring() + L"\"").c_str())));
+            QVERIFY(SUCCEEDED(link.As(&persist)));
+            QVERIFY(SUCCEEDED(persist->Save(path.c_str(), TRUE)));
+        } else {
+            QVERIFY(writeBytes(path, {}));
+        }
         LayoutState layout {.nativeDesktop = true, .onboardingShown = true};
         auto& box = layout.boxes.emplace_back();
         box.id = "test";
@@ -2210,6 +2255,16 @@ private slots:
             proc.waitForBytesWritten();
         };
         expectOpen(expected);
+        const auto doubleClick = [&] {
+            const int dpi = ::GetDpiForWindow(hwnd);
+            ::SendMessageW(hwnd, WM_LBUTTONDBLCLK, MK_LBUTTON,
+                MAKELPARAM(::MulDiv(40, dpi, 96), ::MulDiv(70, dpi, 96)));
+        };
+        if (!link) {
+            doubleClick();
+            expectOpen(expected);
+            return;
+        }
         QVERIFY(!std::filesystem::exists(root / L"images"));
         // Receive the same message as WinShunSearch --preview on the test desktop.
         constexpr auto cls = L"WinShun.SearchHere";
@@ -2260,9 +2315,7 @@ private slots:
         QVERIFY(SUCCEEDED(link->SetPath(folder.c_str())));
         QVERIFY(SUCCEEDED(link->SetArguments(L"")));
         QVERIFY(SUCCEEDED(persist->Save(path.c_str(), TRUE)));
-        const int dpi = ::GetDpiForWindow(hwnd);
-        ::SendMessageW(hwnd, WM_LBUTTONDBLCLK, MK_LBUTTON,
-            MAKELPARAM(::MulDiv(40, dpi, 96), ::MulDiv(70, dpi, 96)));
+        doubleClick();
         expectOpen(QDir::toNativeSeparators(QString::fromStdWString(folder.wstring())));
     }
 

@@ -1,6 +1,7 @@
 #include "ShellBridge.h"
 
 #include "DesktopLayer.h"
+#include "ExplorerLaunch.h"
 
 #include <shellapi.h>
 #include <shlobj.h>
@@ -305,30 +306,23 @@ std::optional<std::wstring> createUniqueMarkdownFile(const std::wstring& parentD
     return std::nullopt;
 }
 
-bool openTerminalAt(const std::wstring& dir)
+HRESULT openTerminalAt(const std::wstring& dir)
 {
     if (dir.empty())
-        return false;
-    // Prefer Windows Terminal (wt.exe), falling back to PowerShell.
-    wchar_t wtPath[MAX_PATH] {};
-    if (::SearchPathW(nullptr, L"wt.exe", nullptr, MAX_PATH, wtPath, nullptr) > 0) {
-        const std::wstring params = L"-d \"" + dir + L"\"";
-        SHELLEXECUTEINFOW sei {};
-        sei.cbSize = sizeof(sei);
-        sei.lpVerb = L"open";
-        sei.lpFile = wtPath;
-        sei.lpParameters = params.c_str();
-        sei.nShow = SW_SHOWNORMAL;
-        if (::ShellExecuteExW(&sei))
-            return true;
+        return E_INVALIDARG;
+    // Start both terminals outside the plugin job, including the fallback.
+    wchar_t wt[MAX_PATH] {};
+    const DWORD length = ::SearchPathW(nullptr, L"wt.exe", nullptr, MAX_PATH, wt, nullptr);
+    if (length && length < MAX_PATH) {
+        const auto args = L"-d \"" + dir + (dir.ends_with(L'\\') ? L"\\\"" : L"\"");
+        if (SUCCEEDED(ws::explorer::execute(wt, args, {})))
+            return S_OK;
     }
-    SHELLEXECUTEINFOW sei {};
-    sei.cbSize = sizeof(sei);
-    sei.lpVerb = L"open";
-    sei.lpFile = L"powershell.exe";
-    sei.lpDirectory = dir.c_str();
-    sei.nShow = SW_SHOWNORMAL;
-    return ::ShellExecuteExW(&sei) != FALSE;
+    wchar_t system[MAX_PATH] {};
+    const UINT size = ::GetSystemDirectoryW(system, MAX_PATH);
+    if (!size || size >= MAX_PATH)
+        return HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND);
+    return ws::explorer::execute(std::wstring(system) + L"\\WindowsPowerShell\\v1.0\\powershell.exe", {}, dir);
 }
 
 bool showFileProperties(const std::wstring& path, HWND owner)
@@ -492,28 +486,22 @@ std::wstring openTarget(const std::wstring& path)
     return target;
 }
 
-bool shellOpenPath(const std::wstring& path)
+HRESULT shellOpenPath(const std::wstring& path)
 {
-    if (path.empty())
-        return false;
-    SHELLEXECUTEINFOW sei {};
-    sei.cbSize = sizeof(sei);
-    sei.lpVerb = L"open";
-    sei.lpFile = path.c_str();
-    sei.nShow = SW_SHOWNORMAL;
-    return ::ShellExecuteExW(&sei) != FALSE;
+    return path.empty() ? E_INVALIDARG : ws::explorer::execute(path, {}, {});
 }
 
-bool shellRevealPath(const std::wstring& path)
+HRESULT shellRevealPath(const std::wstring& path)
 {
     if (path.empty())
-        return false;
+        return E_INVALIDARG;
     PIDLIST_ABSOLUTE pidl = nullptr;
-    if (FAILED(::SHParseDisplayName(path.c_str(), nullptr, &pidl, 0, nullptr)) || !pidl)
-        return false;
+    const HRESULT parsed = ::SHParseDisplayName(path.c_str(), nullptr, &pidl, 0, nullptr);
+    if (FAILED(parsed) || !pidl)
+        return FAILED(parsed) ? parsed : E_FAIL;
     const HRESULT hr = ::SHOpenFolderAndSelectItems(pidl, 0, nullptr, 0);
     ::CoTaskMemFree(pidl);
-    return SUCCEEDED(hr);
+    return hr;
 }
 
 namespace {
@@ -691,26 +679,36 @@ LRESULT CALLBACK desktopMenuProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     return ::DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-bool renameVerb(IContextMenu* cm, UINT offset)
-{
-    wchar_t wide[128] {};
-    if (SUCCEEDED(cm->GetCommandString(offset, GCS_VERBW, nullptr, reinterpret_cast<char*>(wide), 128))
-        && ::lstrcmpiW(wide, L"rename") == 0)
-        return true;
-    // Some handlers only return the ASCII canonical verb. Compare the entire token, including its terminator.
-    char verb[128] {};
-    return SUCCEEDED(cm->GetCommandString(offset, GCS_VERBA, nullptr, verb, 128))
-        && _strnicmp(verb, "rename", sizeof("rename")) == 0;
-}
-
 using MenuState = DesktopMenu::State;
 
-MenuState trackDesktopMenu(DesktopMenu& request, HWND popup, const std::wstring& path, bool extended)
+// Only the plain Open command belongs to the host. Keep Open With,
+// Run as administrator and other extension commands with the Shell.
+std::optional<MenuState> localCommand(IContextMenu* cm, UINT offset)
+{
+    wchar_t wide[128] {};
+    if (SUCCEEDED(cm->GetCommandString(offset, GCS_VERBW, nullptr, reinterpret_cast<char*>(wide), 127))) {
+        if (::lstrcmpiW(wide, L"open") == 0)
+            return MenuState::Open;
+        if (::lstrcmpiW(wide, L"rename") == 0)
+            return MenuState::Rename;
+    }
+    // Some extensions only supply the ANSI canonical verb.
+    char verb[128] {};
+    if (SUCCEEDED(cm->GetCommandString(offset, GCS_VERBA, nullptr, verb, 127))) {
+        if (::lstrcmpiA(verb, "open") == 0)
+            return MenuState::Open;
+        if (::lstrcmpiA(verb, "rename") == 0)
+            return MenuState::Rename;
+    }
+    return std::nullopt;
+}
+
+MenuState trackDesktopMenu(DesktopMenu& request, HWND popup, bool extended)
 {
     ComPtr<IContextMenu> cm;
     HMENU native = nullptr;
     const UINT flags = CMF_ITEMMENU | CMF_CANRENAME | (extended ? CMF_EXTENDEDVERBS : 0);
-    if (!buildShellMenu(popup, path, flags, cm, native))
+    if (!buildShellMenu(popup, request.path, flags, cm, native))
         return MenuState::Unavailable;
     const std::unique_ptr<std::remove_pointer_t<HMENU>, decltype(&::DestroyMenu)> menu(native, ::DestroyMenu);
     MenuHandler handler;
@@ -731,8 +729,6 @@ MenuState trackDesktopMenu(DesktopMenu& request, HWND popup, const std::wstring&
     ::SetWindowLongPtrW(popup, GWLP_USERDATA, 0);
     if (cmd < kIdFirst || cmd > kIdLast || request.state != MenuState::Tracking)
         return MenuState::Canceled;
-    if (renameVerb(cm.Get(), cmd - kIdFirst))
-        return MenuState::Rename;
 
     DWORD mask = CMIC_MASK_NOASYNC;
     if (::GetKeyState(VK_SHIFT) < 0)
@@ -765,7 +761,7 @@ void followSystemMenuTheme()
     });
 }
 
-void runDesktopMenu(DesktopMenu& request, const std::wstring& path, bool extended)
+void runDesktopMenu(DesktopMenu& request, bool extended)
 {
     if (FAILED(::OleInitialize(nullptr))) {
         request.failWhileLoading();
@@ -783,7 +779,7 @@ void runDesktopMenu(DesktopMenu& request, const std::wstring& path, bool extende
     if (popup) {
         request.popup = popup;
         try {
-            result = trackDesktopMenu(request, popup, path, extended);
+            result = trackDesktopMenu(request, popup, extended);
         } catch (...) {
             ::SetWindowLongPtrW(popup, GWLP_USERDATA, 0);
             if (request.state == MenuState::Tracking)
@@ -807,6 +803,9 @@ void runDesktopMenu(DesktopMenu& request, const std::wstring& path, bool extende
 
 DesktopMenu::State DesktopMenu::invoke(IContextMenu* menu, UINT offset, DWORD flags)
 {
+    if (const auto command = localCommand(menu, offset))
+        return *command;
+
     CMINVOKECOMMANDINFOEX info {};
     info.cbSize = sizeof(info);
     info.fMask = CMIC_MASK_UNICODE | CMIC_MASK_PTINVOKE | flags;
@@ -849,6 +848,7 @@ std::shared_ptr<DesktopMenu> openDesktopMenu(HWND owner, POINT screenPt, const s
 {
     auto request = std::make_shared<DesktopMenu>();
     request->owner = owner;
+    request->path = path;
     request->point = screenPt;
     request->foreground = ::GetForegroundWindow();
     request->started = ::GetTickCount64();
@@ -856,8 +856,8 @@ std::shared_ptr<DesktopMenu> openDesktopMenu(HWND owner, POINT screenPt, const s
     static std::atomic<int> workers {0};
     if (workers.fetch_add(1) < 2) {
         try {
-            std::thread([request, path, extended, readyMessage] {
-                runDesktopMenu(*request, path, extended);
+            std::thread([request, extended, readyMessage] {
+                runDesktopMenu(*request, extended);
                 --workers;
                 DWORD process = 0;
                 if (::GetWindowThreadProcessId(request->owner, &process) && process == ::GetCurrentProcessId())

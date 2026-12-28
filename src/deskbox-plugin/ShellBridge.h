@@ -54,7 +54,7 @@ std::optional<std::wstring> createUniqueMarkdownFile(const std::wstring& parentD
 // Safely renames `fullPath` to `newLeafName` in the same folder (refuses invalid chars or overwrite).
 bool renameFileOrFolder(const std::wstring& fullPath, const std::wstring& newLeafName, std::wstring* errorOut = nullptr);
 // Opens Windows Terminal (or PowerShell fallback) at `dir`.
-bool openTerminalAt(const std::wstring& dir);
+HRESULT openTerminalAt(const std::wstring& dir);
 // Opens native Windows File Properties dialog for `path`.
 bool showFileProperties(const std::wstring& path, HWND owner = nullptr);
 // Copies `paths` as CF_HDROP onto the Windows clipboard (compatible with Explorer, WeChat, browsers).
@@ -66,9 +66,9 @@ bool pasteFilesFromClipboard(const std::wstring& targetDir, HWND owner = nullptr
 
 std::wstring openTarget(const std::wstring& path);
 // Opens a file/folder with default Windows handler (unelevated user rights).
-bool shellOpenPath(const std::wstring& path);
+HRESULT shellOpenPath(const std::wstring& path);
 // Opens Explorer and selects `path`.
-bool shellRevealPath(const std::wstring& path);
+HRESULT shellRevealPath(const std::wstring& path);
 // Moves `files` to Recycle Bin via IFileOperation.
 bool shellTrashFiles(const std::vector<std::wstring>& files, HWND owner = nullptr);
 HRESULT recycleBackup(const std::filesystem::path& path);
@@ -77,9 +77,10 @@ bool shellTransferFiles(const std::vector<std::wstring>& files, const std::wstri
 // A loose icon asks for its menu on a separate STA. All Shell interfaces and
 // menu handles stay on that thread. The desktop thread only observes the result.
 struct DesktopMenu {
-    enum class State { Loading, Tracking, Canceled, Unavailable, Rename, Invoked, InvokeFailed };
+    enum class State { Loading, Tracking, Canceled, Unavailable, Rename, Open, Invoked, InvokeFailed };
     HWND owner = nullptr;
     HWND foreground = nullptr;
+    std::wstring path;
     POINT point {};
     ULONGLONG started = 0;
     std::atomic<State> state {State::Loading};

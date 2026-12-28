@@ -3214,6 +3214,13 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
     return ::DefWindowProcW(bw.hwnd, msg, wp, lp);
 }
 
+void BoxHost::openItem(const std::wstring& path)
+{
+    m_cb.onOpenPath(path, PathAction::Open);
+    if (m_peekActive.load())
+        setPeek(false);
+}
+
 void BoxHost::activateItem(BoxWindow& bw, const FileEntry& entry)
 {
     const Tab* tab = bw.state.box.currentTab();
@@ -3226,9 +3233,7 @@ void BoxHost::activateItem(BoxWindow& bw, const FileEntry& entry)
         rebuildWatchers();
         paintBox(bw);
     } else {
-        m_cb.onOpenPath(entry.fullPath, PathAction::Open);
-        if (m_peekActive.load())
-            setPeek(false);
+        openItem(entry.fullPath);
     }
 }
 
@@ -3678,7 +3683,7 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* ancho
         break;
     case kOpenTerminal:
         if (isFolder)
-            openTerminalAt(resolveTabFolder(bw, *tab));
+            m_cb.onOpenPath(resolveTabFolder(bw, *tab), PathAction::Terminal);
         break;
     case kOpenRecycleBin:
         shellOpenRecycleBin();
@@ -4004,7 +4009,9 @@ void BoxHost::checkDesktopMenu(BoxWindow& bw)
             "Windows could not complete the command. Check the file and permissions. Error ")
             + std::to_string(menu->invocation));
     }
-    if (state == State::Rename) {
+    if (state == State::Open) {
+        openItem(menu->path);
+    } else if (state == State::Rename) {
         beginRename(bw, entry);
     } else if (state == State::Unavailable && ::GetForegroundWindow() == menu->foreground) {
         showItemContextMenu(bw, entry, menu->point);
@@ -4042,9 +4049,7 @@ void BoxHost::showItemContextMenu(BoxWindow& bw, const FileEntry& entry, POINT s
 
     switch (cmd) {
     case kOpen:
-        m_cb.onOpenPath(entry.fullPath, PathAction::Open);
-        if (m_peekActive.load())
-            setPeek(false);
+        openItem(entry.fullPath);
         break;
     case kReveal:
         m_cb.onOpenPath(entry.fullPath, PathAction::Reveal);
@@ -4074,7 +4079,10 @@ void BoxHost::showItemContextMenu(BoxWindow& bw, const FileEntry& entry, POINT s
             requestDesktopMenu(bw, entry, screenPt);
             break;
         }
-        showNativeContextMenu(bw.hwnd, screenPt, entry.fullPath);
+        if (const auto result = showNativeContextMenu(bw.hwnd, screenPt, entry.fullPath); result == DesktopMenu::State::Open)
+            openItem(entry.fullPath);
+        else if (result == DesktopMenu::State::Rename)
+            beginRename(bw, entry);
         refreshBoxContent(bw, true);
         paintBox(bw);
         break;

@@ -39,7 +39,7 @@ struct HostSettings {
     int boxBlurPct = 60;
 };
 
-enum class PathAction { Open, Reveal };
+enum class PathAction { Open, Reveal, Terminal };
 
 struct HostCallbacks {
     std::function<void(const LayoutState&)> onLayoutChanged;
@@ -150,6 +150,7 @@ private:
     void cancelDesktopMenu();
     void checkDesktopMenu(BoxWindow& bw);
     void showItemContextMenu(BoxWindow& bw, const FileEntry& entry, POINT screenPt);
+    void openItem(const std::wstring& path);
     void activateItem(BoxWindow& bw, const FileEntry& entry);
     void beginRename(BoxWindow& bw, const FileEntry& entry);
     void toggleRollUp(BoxWindow& bw);
