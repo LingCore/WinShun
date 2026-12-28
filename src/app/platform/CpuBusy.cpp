@@ -109,6 +109,7 @@ void CpuBusyWatch::run()
 {
     try {
         const auto totals = [this] { return m_options.context ? m_options.context() : QJsonObject(); };
+        const auto bulkBytes = [this] { return m_options.bulkBytes ? m_options.bulkBytes() : 0; };
         const auto isExpectedBusy = [this] { return m_options.expectedBusy && m_options.expectedBusy(); };
         const qint64 every = m_options.every.count();
         int episodes = 0;
@@ -120,7 +121,7 @@ void CpuBusyWatch::run()
         qint64 lastAt = awakeMs(), lastCpu = processMs();
         ProcessIo lastIo = processIo();
         WriteWindow writeWindow(m_options.writeWindow.count());
-        writeWindow.push(lastAt, lastIo.writeBytes, lastIo.readBytes);
+        writeWindow.push(lastAt, lastIo.writeBytes, lastIo.readBytes, bulkBytes());
         int writeEpisodes = 0;
         qint64 writeLoggedAt = 0;
         bool anomalyFired = false;
@@ -131,7 +132,7 @@ void CpuBusyWatch::run()
             const qint64 at = awakeMs(), cpu = processMs();
             const ProcessIo io = processIo();
             const QJsonObject nowTotals = totals();
-            writeWindow.push(at, io.writeBytes, io.readBytes);
+            writeWindow.push(at, io.writeBytes, io.readBytes, bulkBytes());
             bool sampledStacks = false;
             // Slept through (the clock stood still): no reading, and nothing ends.
             const bool read = at - lastAt >= every * 9 / 10;
@@ -203,8 +204,8 @@ void CpuBusyWatch::run()
 
             // Self-protection & proactive alert: at most once per run.
             if (read && !anomalyFired && m_options.onAnomaly) {
-                const bool writeAmpAlert = wd.ms > 0 && wd.writeBytes >= m_options.writeAlertBytes
-                    && (wd.writeBytes / 4) >= wd.readBytes;
+                const bool writeAmpAlert = wd.ms > 0
+                    && WriteWindow::amplified(wd.writeBytes, wd.readBytes, m_options.writeAlertBytes);
                 const bool writeHugeAlert = wd.ms > 0 && wd.writeBytes >= m_options.writeUnconditionalBytes && !isExpectedBusy();
                 const bool cpuSustainedAlert = busy && busyReadings >= m_options.readings
                     && m_options.cpuAlertAfter.count() > 0 && (at - beganAt) >= m_options.cpuAlertAfter.count()

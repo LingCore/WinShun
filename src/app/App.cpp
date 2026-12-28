@@ -877,6 +877,10 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
             [](const QString& event, QJsonObject details) { diagnostics::record(event, std::move(details)); },
             CpuBusyWatch::Options {
                 .context = &diagnostics::framesDrawn,
+                .bulkBytes = [index = m_index.get()]() -> std::uint64_t {
+                    const auto* content = index ? index->contentIndexer() : nullptr;
+                    return content ? content->bulkStats().bytes : 0;
+                },
                 .expectedBusy = [index = m_index.get()] {
                     if (!index)
                         return false;

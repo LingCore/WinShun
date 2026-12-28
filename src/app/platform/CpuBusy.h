@@ -5,6 +5,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -58,11 +59,11 @@ public:
         {
         }
 
-        void push(qint64 atMs, std::uint64_t writeBytes, std::uint64_t readBytes)
+        void push(qint64 atMs, std::uint64_t writeBytes, std::uint64_t readBytes, std::uint64_t bulkBytes = 0)
         {
             if (!m_samples.empty() && atMs < m_samples.back().atMs)
                 m_samples.clear(); // clock went backward: restart cleanly
-            m_samples.push_back({atMs, writeBytes, readBytes});
+            m_samples.push_back({atMs, writeBytes, readBytes, bulkBytes});
             // Keep one sample at or before the window boundary so the span covers up to m_windowMs.
             while (m_samples.size() > 2 && atMs - m_samples[1].atMs >= m_windowMs)
                 m_samples.pop_front();
@@ -74,24 +75,30 @@ public:
                 return {};
             const Sample& first = m_samples.front();
             const Sample& last = m_samples.back();
+            // The index service reads on our behalf. Direct volume reads can
+            // appear in both totals, so use the larger delta, not their sum.
+            const auto process = last.readBytes >= first.readBytes ? last.readBytes - first.readBytes : 0;
+            const auto bulk = last.bulkBytes >= first.bulkBytes ? last.bulkBytes - first.bulkBytes : 0;
             return {
                 last.atMs > first.atMs ? last.atMs - first.atMs : 0,
                 last.writeBytes >= first.writeBytes ? last.writeBytes - first.writeBytes : 0,
-                last.readBytes >= first.readBytes ? last.readBytes - first.readBytes : 0,
+                std::max(process, bulk),
             };
         }
 
-        // Legitimate content indexing reads ~50x more than it writes, and
+        // Legitimate content indexing normally reads more than it writes, and
         // backups read at least as much as they write. Runaway write
         // amplification / merge loops / log storms have Write >> Read.
+        static constexpr bool amplified(std::uint64_t writeBytes, std::uint64_t readBytes,
+            std::uint64_t minWriteBytes, std::uint64_t ratio = 4) noexcept
+        {
+            return writeBytes >= minWriteBytes && (ratio == 0 || (writeBytes / ratio) >= readBytes);
+        }
+
         static constexpr bool isWriteStorm(std::uint64_t writeBytes, std::uint64_t readBytes,
             std::uint64_t minWriteBytes, std::uint64_t unconditionalBytes, std::uint64_t ratio = 4) noexcept
         {
-            if (writeBytes >= unconditionalBytes)
-                return true;
-            if (writeBytes < minWriteBytes)
-                return false;
-            return ratio == 0 || (writeBytes / ratio) >= readBytes;
+            return writeBytes >= unconditionalBytes || amplified(writeBytes, readBytes, minWriteBytes, ratio);
         }
 
     private:
@@ -99,6 +106,7 @@ public:
             qint64 atMs = 0;
             std::uint64_t writeBytes = 0;
             std::uint64_t readBytes = 0;
+            std::uint64_t bulkBytes = 0;
         };
         qint64 m_windowMs = 600'000;
         std::deque<Sample> m_samples;
@@ -123,6 +131,8 @@ public:
         // Totals that only count up, by name, read every `every` on the
         // watch's thread: what they grew by while busy is written down.
         std::function<QJsonObject()> context;
+        // Cumulative file bytes consumed by the bulk indexer, including service reads.
+        std::function<std::uint64_t()> bulkBytes;
         // True while high CPU or heavy I/O is expected (initial file index
         // build, actively progressing content build). Must be thread-safe.
         std::function<bool()> expectedBusy;

@@ -532,6 +532,28 @@ private slots:
         QVERIFY(filter.check(u"never seen fatal 2"_s, QtFatalMsg, start + 9ms).write);
     }
 
+    void writeWindowCountsBulkReadsInTheSameInterval()
+    {
+        using W = CpuBusyWatch::WriteWindow;
+        constexpr std::uint64_t mb = 1ULL << 20;
+        W window;
+        window.push(0, 0, 0, 0);
+        // Two pauses from feedback ef31662c. Most input came from the index service.
+        window.push(110'000, 1148 * mb, 98 * mb, 5'404'727'164ULL);
+        auto d = window.delta();
+        QVERIFY(!W::isWriteStorm(d.writeBytes, d.readBytes, 1024 * mb, 2048 * mb));
+        window.push(0, 0, 0, 0);
+        window.push(131'000, 1506 * mb, 55 * mb, 5'023'761'005ULL);
+        d = window.delta();
+        QVERIFY(!W::isWriteStorm(d.writeBytes, d.readBytes, 1024 * mb, 2048 * mb));
+
+        // Earlier progress must not excuse a later loop. Direct reads can appear in both counters.
+        window.push(731'000, 2530 * mb, 311 * mb, 5'023'761'005ULL + 256 * mb);
+        d = window.delta();
+        QCOMPARE(d.readBytes, 256 * mb);
+        QVERIFY(W::isWriteStorm(d.writeBytes, d.readBytes, 1024 * mb, 2048 * mb));
+    }
+
     void writeWindowDetectsWriteAmplificationNotNormalIndexing()
     {
         using W = CpuBusyWatch::WriteWindow;
