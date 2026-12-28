@@ -18550,8 +18550,8 @@
         <translation>（%1）</translation>
     </message>
     <message>
-        <source>WPS 的预览组件未注册或已失效%1。可在开始菜单打开「WPS Office 配置工具 › 高级 › 重置修复」重新注册组件后再点“重试”；仍有问题请导出诊断包发给开发者</source>
-        <translation>WPS 的預覽元件未註冊或已失效%1。可在開始選單開啟「WPS Office 配置工具 › 高階 › 重置修復」重新註冊元件後再點「重試」；仍有問題請匯出診斷包發給開發者</translation>
+        <source>WPS 预览不可用%1。请在 WPS 首页「设置 › 系统预览窗格设置」开启该格式的预览。若已开启，请在「配置和修复工具 › 高级 › 重置修复」点“重新注册组件”。仍有问题请导出诊断发给开发者</source>
+        <translation>WPS 預覽無法使用%1。請在 WPS「設定 › 系統預覽窗格設定」開啟此格式。若已開啟，請在「設定和修復工具 › 進階 › 重設修復」按「重新註冊元件」。若仍有問題，請匯出診斷給開發者</translation>
     </message>
     <message>
         <source>Microsoft Office 的预览组件未注册或已失效%1。可在系统「已安装的应用」里对 Office 执行“快速修复”后再点“重试”；仍有问题请导出诊断包发给开发者</source>

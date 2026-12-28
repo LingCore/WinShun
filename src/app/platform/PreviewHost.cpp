@@ -1355,7 +1355,7 @@ QString PreviewHost::failureMessage(const Failure& failure, const HandlerInfo& i
             || isOfficeBuiltinClsid(info.clsid);
         if (isWps)
             return QCoreApplication::translate("ws::FilePreview",
-                "WPS 的预览组件未注册或已失效%1。可在开始菜单打开「WPS Office 配置工具 › 高级 › 重置修复」重新注册组件后再点“重试”；仍有问题请导出诊断包发给开发者")
+                "WPS 预览不可用%1。请在 WPS 首页「设置 › 系统预览窗格设置」开启该格式的预览。若已开启，请在「配置和修复工具 › 高级 › 重置修复」点“重新注册组件”。仍有问题请导出诊断发给开发者")
                 .arg(detail);
         if (isMsOffice)
             return QCoreApplication::translate("ws::FilePreview",

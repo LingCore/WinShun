@@ -18640,8 +18640,8 @@ Run it with normal rights to preview this file</translation>
         <translation> (%1)</translation>
     </message>
     <message>
-        <source>WPS 的预览组件未注册或已失效%1。可在开始菜单打开「WPS Office 配置工具 › 高级 › 重置修复」重新注册组件后再点“重试”；仍有问题请导出诊断包发给开发者</source>
-        <translation>The WPS preview handler is not registered or is broken%1. Open WPS Office Configuration Tools › Advanced › Reset &amp; Repair from the Start menu to re-register components, then click Try again; if it still fails, export diagnostics for the developer</translation>
+        <source>WPS 预览不可用%1。请在 WPS 首页「设置 › 系统预览窗格设置」开启该格式的预览。若已开启，请在「配置和修复工具 › 高级 › 重置修复」点“重新注册组件”。仍有问题请导出诊断发给开发者</source>
+        <translation>WPS preview unavailable%1. Enable this format in WPS Settings › System Preview Pane Settings. If already on, re-register components in WPS Repair Tools › Advanced › Reset and Repair. Still stuck? Send diagnostics to the developer.</translation>
     </message>
     <message>
         <source>Microsoft Office 的预览组件未注册或已失效%1。可在系统「已安装的应用」里对 Office 执行“快速修复”后再点“重试”；仍有问题请导出诊断包发给开发者</source>

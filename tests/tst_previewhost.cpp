@@ -700,12 +700,19 @@ private slots:
         notReg.step = ws::PreviewHost::Failure::Starting;
         notReg.error = REGDB_E_CLASSNOTREG;
 
-        ws::PreviewHost::HandlerInfo wpsInfo;
-        wpsInfo.extension = u".docx"_s;
-        wpsInfo.progId = u"KWPS.Document.12"_s;
-        wpsInfo.clsid = missingClsid;
-        const QString wpsNotReg = ws::PreviewHost::failureMessage(notReg, wpsInfo);
-        QVERIFY(wpsNotReg.contains(u"WPS Office 配置工具"_s) && wpsNotReg.contains(u"0x80040154"_s));
+        const auto checkWps = [&](const QString& extension, const QString& progId) {
+            ws::PreviewHost::HandlerInfo info;
+            info.extension = extension;
+            info.progId = progId;
+            info.clsid = missingClsid;
+            const QString hint = ws::PreviewHost::failureMessage(notReg, info);
+            QVERIFY(hint.contains(u"0x80040154"_s));
+            const auto settings = hint.indexOf(u"系统预览窗格设置");
+            QVERIFY(settings >= 0 && hint.indexOf(u"重新注册组件") > settings);
+        };
+        checkWps(u".docx"_s, u"KWPS.Document.12"_s);
+        checkWps(u".xlsm"_s, u"ET.Xlsm.6"_s);
+        checkWps(u".et"_s, u"KET.Workbook.9"_s);
 
         ws::PreviewHost::HandlerInfo msOfficeInfo;
         msOfficeInfo.extension = u".docx"_s;
