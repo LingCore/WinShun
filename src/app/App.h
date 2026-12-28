@@ -273,6 +273,8 @@ public:
     // rights (that mode left while running elevated).
     enum class Elevation { Same, Elevated, Unelevated };
     std::optional<QStringList> restartArguments() const { return m_restartArguments; }
+    QString pluginMoveTarget() const { return m_pluginMoveTarget; }
+    QString runningLanguage() const { return m_language; }
     Elevation restartElevation() const { return m_restartElevation; }
 
     // Called from SettingsNotice.qml, so public: QML leaves out private
@@ -1334,6 +1336,7 @@ private:
     QString m_renderer; // the one in use; changing it takes a restart
     QString m_language; // resolved: zh or en
     QTranslator m_translator; // English; the source strings are Chinese
+    QString m_pluginMoveTarget;
     std::optional<QStringList> m_restartArguments;
     Elevation m_restartElevation = Elevation::Same;
 

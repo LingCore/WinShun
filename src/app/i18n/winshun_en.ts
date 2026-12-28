@@ -6691,6 +6691,37 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
     </message>
 </context>
 <context>
+    <name>PluginStorage</name>
+    <message>
+        <source>正在迁移并校验插件和数据…</source>
+        <translation>Moving and verifying plugins and data…</translation>
+    </message>
+    <message>
+        <source>目标位置冲突。请选择其他文件夹。</source>
+        <translation>The destination conflicts with an existing folder. Choose another location.</translation>
+    </message>
+    <message>
+        <source>目标磁盘空间不足。</source>
+        <translation>Not enough space on the destination drive.</translation>
+    </message>
+    <message>
+        <source>已迁移，但原目录有文件未能清理。请检查文件占用和权限。</source>
+        <translation>Move complete. Some files remain in the old folder. Check for open files and access permissions.</translation>
+    </message>
+    <message>
+        <source>无法复制或校验。请检查文件占用、目录链接和写入权限。</source>
+        <translation>Copy or verification failed. Check for open files, folder links and write permissions.</translation>
+    </message>
+    <message>
+        <source>已保留原位置，重启后继续使用。</source>
+        <translation>WinShun will keep using the original folder after restart.</translation>
+    </message>
+    <message>
+        <source>如需帮助，请导出 WinShun-diagnostics.zip（阶段 %1）。</source>
+        <translation>For help, export WinShun-diagnostics.zip (stage %1).</translation>
+    </message>
+</context>
+<context>
     <name>PluginTile</name>
     <message>
         <source>作者：%1</source>
@@ -6893,6 +6924,57 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
     </message>
 </context>
 <context>
+    <name>PluginStorageRow</name>
+    <message>
+        <source>插件存储位置</source>
+        <translation>Plugin storage</translation>
+    </message>
+    <message>
+        <source>随插件下载的语音和本地大模型会一起迁移。共享的文字识别和公式识别组件、自己选择的外部模型文件留在原处。</source>
+        <translation>Downloaded speech and local AI models move with their plugins. Shared OCR and formula recognition components and external model files you selected stay in place.</translation>
+    </message>
+    <message>
+        <source>插件安装位置;迁移插件;模型;磁盘空间;C盘;D盘</source>
+        <translation>plugin location;move plugins;models;disk space;drive</translation>
+    </message>
+    <message>
+        <source>位置不可用，请检查磁盘和权限后重启 Win顺</source>
+        <translation>Storage unavailable. Check the drive and permissions, then restart WinShun.</translation>
+    </message>
+    <message>
+        <source>插件、模型和数据，共 %1</source>
+        <translation>Plugins, models and data · %1</translation>
+    </message>
+    <message>
+        <source>插件、模型和数据</source>
+        <translation>Plugins, models and data</translation>
+    </message>
+    <message>
+        <source>打开</source>
+        <translation>Open</translation>
+    </message>
+    <message>
+        <source>更改</source>
+        <translation>Change</translation>
+    </message>
+    <message>
+        <source>恢复默认</source>
+        <translation>Restore</translation>
+    </message>
+    <message>
+        <source>将插件、模型和数据移到 %1，完成后重启 Win顺。</source>
+        <translation>Move plugins, models and data to %1 and restart WinShun?</translation>
+    </message>
+    <message>
+        <source>迁移并重启</source>
+        <translation>Move and restart</translation>
+    </message>
+    <message>
+        <source>取消</source>
+        <translation>Cancel</translation>
+    </message>
+</context>
+<context>
     <name>PluginsSection</name>
     <message>
         <source>随 Win顺 一起提供；关闭后停止对应功能，暂不支持单独卸载</source>
@@ -7004,6 +7086,10 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
     <message>
         <source>在 Arke 文件列表中输入字母或数字，搜索当前分栏的文件夹</source>
         <translation>Type letters or digits in an Arke file list to search the active pane’s folder.</translation>
+    </message>
+    <message>
+        <source>插件存储位置</source>
+        <translation>Plugin storage</translation>
     </message>
     <message>
         <source>记录插件通信消息并自动重载脚本，显示“开发者”标签</source>
@@ -15742,6 +15828,10 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>“%1” could not start and was turned off: %2</translation>
     </message>
     <message>
+        <source>插件存储位置不可用。请检查磁盘连接和文件夹权限，然后重启 Win顺。</source>
+        <translation>Plugin storage unavailable. Check the drive connection and folder permissions, then restart WinShun.</translation>
+    </message>
+    <message>
         <source>已重新加载 %1</source>
         <translation>Reloaded %1</translation>
     </message>
@@ -22902,6 +22992,14 @@ Run it with normal rights to preview this file</translation>
     <message>
         <source>%1 上没有共享文件夹</source>
         <translation>%1 shares no folders</translation>
+    </message>
+    <message>
+        <source>选择存放插件的文件夹（将在里面创建 WinShun\plugins）</source>
+        <translation>Choose a folder for plugins (WinShun\plugins will be created inside)</translation>
+    </message>
+    <message>
+        <source>请选择本机固定 NTFS 磁盘上的新位置，不能使用已有目录或原目录的子目录。</source>
+        <translation>Choose a new location on a fixed local NTFS drive, outside the current folder.</translation>
     </message>
     <message>
         <source>选择备份文件夹（可以选同步盘里的文件夹）</source>

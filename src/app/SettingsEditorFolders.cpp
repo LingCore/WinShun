@@ -1,8 +1,18 @@
 // SettingsEditor's folders of 结果列表: 优先显示的文件夹 and those 最近修改 is
-// listed from.
+// listed from, and the plugin storage picker on General.
 #include "SettingsEditor.h"
 
 #include "PathText.h"
+#include "PluginStorage.h"
+#include "DiagnosticLog.h"
+
+#include <QCoreApplication>
+#include <QJsonObject>
+#include <QPointer>
+#include <QThreadPool>
+#include <QTimer>
+
+#include <utility>
 
 using namespace Qt::StringLiterals;
 
@@ -110,6 +120,74 @@ void SettingsEditor::setIdleFolders(const QStringList& preferred, const QStringL
     m_idlePreferredFolders = preferred;
     m_idleNewestFolders = newest;
     emit idleFoldersChanged();
+}
+
+void SettingsEditor::measurePlugins()
+{
+    if (m_measuringPlugins || m_pluginFolder.isEmpty())
+        return;
+    m_measuringPlugins = true;
+    QThreadPool::globalInstance()->start([guard = QPointer(this), path = QDir::fromNativeSeparators(m_pluginFolder)] {
+        const qint64 bytes = pluginstorage::size(path);
+        QMetaObject::invokeMethod(qApp, [guard, bytes] {
+            if (!guard)
+                return;
+            guard->m_measuringPlugins = false;
+            guard->m_pluginSize = bytes <= 0 ? QString()
+                : QLocale().formattedDataSize(bytes, 1, QLocale::DataSizeTraditionalFormat);
+            emit guard->pluginStorageChanged();
+        });
+    });
+}
+
+void SettingsEditor::choosePluginFolder(bool reset)
+{
+    QTimer::singleShot(0, this, [this, reset] {
+        QPointer guard(this);
+        const QString picked = reset ? Settings::dataDir() : pickFolder(tr("选择存放插件的文件夹（将在里面创建 WinShun\\plugins）"));
+        if (!guard || picked.isEmpty())
+            return;
+        const QString parent = QDir::cleanPath(QDir::fromNativeSeparators(picked));
+        const QString target = QDir::cleanPath(parent + (reset ? u"/plugins"_s : u"/WinShun/plugins"_s));
+        m_pluginTarget.clear();
+        m_pluginProblem.clear();
+        const int request = ++m_pluginCheck;
+        const QString source = QDir::fromNativeSeparators(m_pluginFolder);
+        if (source.compare(target, Qt::CaseInsensitive) == 0) {
+            emit pluginStorageChanged();
+            return;
+        }
+        const QString data = Settings::dataDir();
+        emit pluginStorageChanged();
+        QThreadPool::globalInstance()->start([guard, data, target, request] {
+            const auto result = pluginstorage::check(data, target);
+            QMetaObject::invokeMethod(qApp, [guard, result, target, request] {
+                if (!guard || request != guard->m_pluginCheck)
+                    return;
+                if (result == pluginstorage::Result::Ok) {
+                    guard->m_pluginTarget = QDir::toNativeSeparators(target);
+                } else {
+                    qWarning("Plugin storage check: stage %d", int(result));
+                    diagnostics::record(u"plugin-storage-check"_s, {{u"result"_s, int(result)}});
+                    if (result == pluginstorage::Result::Space)
+                        guard->m_pluginProblem = QCoreApplication::translate("PluginStorage", "目标磁盘空间不足。");
+                    else if (result == pluginstorage::Result::Conflict)
+                        guard->m_pluginProblem = tr("请选择本机固定 NTFS 磁盘上的新位置，不能使用已有目录或原目录的子目录。");
+                    else
+                        guard->m_pluginProblem = QCoreApplication::translate("PluginStorage", "无法复制或校验。请检查文件占用、目录链接和写入权限。");
+                }
+                emit guard->pluginStorageChanged();
+            });
+        });
+    });
+}
+
+void SettingsEditor::finishPluginMove(bool confirmed)
+{
+    const QString target = std::exchange(m_pluginTarget, {});
+    emit pluginStorageChanged();
+    if (confirmed && !target.isEmpty())
+        emit pluginMoveRequested(QDir::fromNativeSeparators(target));
 }
 
 } // namespace ws

@@ -65,6 +65,7 @@ public:
     struct Options {
         QString userPluginDir; // %LOCALAPPDATA%\WinShun\plugins
         QString bundledPluginDir; // <install dir>\plugins; may be empty
+        QString profileDir; // shared components stay with the profile when plugins move
         QString dataRoot; // where <id>.data folders go; empty: userPluginDir
         QString logPath; // plugins.log; empty: no file
         QString runnerExe; // WinShunPluginHost.exe

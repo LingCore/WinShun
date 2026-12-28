@@ -667,7 +667,7 @@ bool App::showOnboarding(const StartOptions& options)
             QCoreApplication::exit(1);
             return;
         }
-        if (!m_settings.onboardingCapturePending) {
+        if (!m_settings.onboardingCapturePending || !m_pluginHost) {
             finishOnboarding(options);
             return;
         }

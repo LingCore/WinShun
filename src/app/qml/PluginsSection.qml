@@ -527,11 +527,14 @@ SettingsSection {
                     { text: qsTr("插件文件夹"), glyph: "" }, // Folder
                     { text: qsTr("压缩包（.zip / .wsplugin）"), glyph: "" }, // ZipFolder
                     { text: qsTr("从插件库挑选"), glyph: "" }, // Shop
+                    { text: qsTr("插件存储位置"), glyph: "" },
                     { text: qsTr("打开插件所在的文件夹"), glyph: "" } // FolderOpen
                 ]
                 onActivated: (index) => {
-                    if (index === 3)
+                    if (index === 4)
                         pluginsSection.plugins.openUserDir()
+                    else if (index === 3)
+                        pluginsSection.settingRequested("pluginStorage")
                     else if (index === 2)
                         pluginsSection.column.openPage(pluginsSection.page, 1)
                     else if (index === 1)

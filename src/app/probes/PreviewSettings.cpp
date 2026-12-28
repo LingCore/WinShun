@@ -1126,6 +1126,9 @@ int runSettings(const QStringList& args)
     indexState.folder = u"C:\\Users\\me\\AppData\\Local\\WinShun"_s;
     indexState.size = u"112 MB"_s;
     editor->setIndexFolderState(indexState);
+    // --plugin-move: the relocation confirmation at minimum window width, no disk changes.
+    if (args.contains(u"--plugin-move"_s))
+        editor->setProperty("pluginTarget", u"D:\\Apps and data\\WinShun\\plugins"_s);
     editor->setContentIndexStatus(u"已收录 337,215 个文件，其中 5,815 个文档"_s);
     // The 运行状况 page (settings page 10): made-up current readings, indexing content or (--health-idle) at rest;
     // --health-memory-load <percent>: Windows' memory that much in use (IdleTrim::kShortOfMemoryLoad and up: the

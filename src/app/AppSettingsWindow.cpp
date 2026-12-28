@@ -452,6 +452,10 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
                     ? tr("剪贴板历史已还原")
                     : tr("没有还原：%1").arg(started.problem),
                 true);
+        connect(editor, &SettingsEditor::pluginMoveRequested, this, [this](const QString& target) {
+            m_pluginMoveTarget = target;
+            restart({u"--settings"_s, u"--settings-at"_s, u"pluginStorage"_s});
+        });
         connect(editor, &SettingsEditor::restartRequested, this, [this] { restart({u"--settings"_s}); });
         connect(editor, &SettingsEditor::historyClearRequested, this, [this, editor] {
             m_launcher->clearHistory();

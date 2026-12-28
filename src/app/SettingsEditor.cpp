@@ -1,3 +1,4 @@
+#include "PluginStorage.h"
 #include "SettingsEditor.h"
 #include "DoubleTapAction.h"
 #include "TrayAction.h"
@@ -197,6 +198,7 @@ SettingsEditor::SettingsEditor(const Settings& settings, const QString& runningR
     : QObject(parent)
     , m_settings(settings)
     , m_runningRenderer(runningRenderer)
+    , m_pluginFolder(QDir::toNativeSeparators(pluginstorage::folder(Settings::dataDir())))
     , m_knownShares(unc::knownShares())
     , m_knownWsl(wsl::distributions())
     , m_knownFolders(Settings::knownFolders())

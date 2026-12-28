@@ -1455,7 +1455,8 @@ Runner::Spec Host::specFor(Plugin& p, const Entry& e, RunKind kind, const Pendin
             spec.env.push_back({u"TMP"_s, temp});
         }
     }
-    spec.env.push_back({u"WS_COMPONENTS_DIR"_s, QDir::toNativeSeparators(QDir(m_options.dataRoot).absoluteFilePath(u"../components"_s))});
+    spec.env.push_back({u"WS_COMPONENTS_DIR"_s, QDir::toNativeSeparators(m_options.profileDir.isEmpty()
+        ? QDir(m_options.dataRoot).absoluteFilePath(u"../components"_s) : QDir(m_options.profileDir).filePath(u"components"_s))});
     spec.env.push_back({u"WS_APP_DIR"_s, appDir});
     spec.env.push_back({u"WS_LOCALE"_s, m_options.locale});
     spec.env.push_back({u"WS_THEME"_s, m_options.theme});

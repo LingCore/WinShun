@@ -1,3 +1,4 @@
+#include "PluginStorage.h"
 #include "Settings.h"
 #include "AppCatalog.h"
 #include "DoubleTapAction.h"
@@ -1769,8 +1770,9 @@ void Settings::load()
             }
             webShortcuts = legacy ? readWebShortcuts(s, defaults, webSuggestions) : defaults;
             QJsonArray legacyCommands;
-            QFile userManifest(QDir(dataDir()).filePath(u"plugins/winshun.web/plugin.json"_s));
-            if (userManifest.open(QIODevice::ReadOnly) && userManifest.size() <= (1 << 20)) {
+            const QString root = pluginstorage::folder(dataDir());
+            QFile userManifest(QDir(root).filePath(u"winshun.web/plugin.json"_s));
+            if (!root.isEmpty() && userManifest.open(QIODevice::ReadOnly) && userManifest.size() <= (1 << 20)) {
                 const auto object = QJsonDocument::fromJson(userManifest.readAll()).object();
                 if (!object.contains(u"runtime"_s) && object.value(u"id"_s).toString() == webplugin::kId)
                     legacyCommands = object.value(u"commands"_s).toArray();
@@ -2191,7 +2193,7 @@ OwnFolders Settings::ownFolders() const
         std::wstring p = normalizePath(path);
         return p.size() == 2 && p[1] == L':' ? std::wstring() : p;
     };
-    OwnFolders own {.data = folder(dataDir()), .index = {}, .plugins = normalizePath(dataDir() + u"\\plugins"_s)};
+    OwnFolders own {.data = folder(dataDir()), .index = {}, .plugins = normalizePath(pluginstorage::folder(dataDir()))};
     if (!indexFolder.isEmpty()) {
         if (std::wstring index = folder(indexDir()); !win32::equalsIgnoreCase(index, own.data))
             own.index = std::move(index);
@@ -2228,8 +2230,10 @@ CrawlRules Settings::crawlRules() const
     }
     if (searchOwnData && !own.data.empty())
         rules.lowPriorityPaths.push_back(own.data);
-    rules.keptPaths.push_back(own.plugins);
-    rules.lowPriorityPaths.push_back(own.plugins);
+    if (!own.plugins.empty()) {
+        rules.keptPaths.push_back(own.plugins);
+        rules.lowPriorityPaths.push_back(own.plugins);
+    }
     for (const QString& n : excludedNames) {
         if (!n.trimmed().isEmpty() && !everythingCompat)
             rules.excludedNames.push_back(normalizeName(n));

@@ -371,6 +371,7 @@ set(qml_files
     qml/UserAppsSection.qml
     qml/FileManagerCommandField.qml
     qml/PluginsSection.qml
+    qml/PluginStorageRow.qml
     qml/OcrPackageRow.qml
     qml/OcrModelRow.qml
     qml/OcrLanguageRow.qml
@@ -527,6 +528,7 @@ qt_add_qml_module(WinShun
         FolderSizes.cpp FolderSizes.h
         PanelColumns.cpp PanelColumns.h
         SettingsCommand.h
+        PluginStorage.cpp PluginStorage.h
         SettingsEditor.cpp SettingsEditorAi.cpp SettingsEditorFolders.cpp SettingsEditor.h
         ReceivedFolders.cpp ReceivedFolders.h # where chat programs keep the files somebody sent
         Diagnostics.cpp Diagnostics.h

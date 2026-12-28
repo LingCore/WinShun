@@ -1551,6 +1551,10 @@ Window {
     // wrote it); after 索引方式 changed the rights it runs with, that row.
     function place() { return pages[currentPage].id + "," + currentTab }
     function showPlace(where) {
+        if (where === "pluginStorage") {
+            showPart(generalPage, "pluginStorageRow")
+            return
+        }
         if (where === "indexAccess") {
             goTo(part(scopePage, "indexAccessRow"))
             return
@@ -2484,7 +2488,7 @@ Window {
                 host: settingsContext
                 content: Component { SettingsPage {
                     host: settingsContext
-                    parts: ({ proxyRow: proxyRow, rendererRow: rendererRow, indexFolderRow: indexFolderRow })
+                    parts: ({ proxyRow: proxyRow, rendererRow: rendererRow, indexFolderRow: indexFolderRow, pluginStorageRow: pluginStorageRow })
                     onResetForReopen: resetButton.confirming = false
             // <page general>
             SettingsSection {
@@ -3182,6 +3186,11 @@ Window {
                             wrapMode: Text.Wrap
                         }
                     ]
+                }
+
+                PluginStorageRow {
+                    id: pluginStorageRow
+                    editor: window.editor
                 }
 
                 SettingRow {
@@ -10143,7 +10152,9 @@ Window {
                 lockedElsewhere: pluginDevSection.lockedRows
                 onDetailToggled: (open) => window.pluginDetailToggled(open, 0)
                 onSettingRequested: (which) => {
-                    if (which === "dropPie")
+                    if (which === "pluginStorage")
+                        window.showPart(window.generalPage, "pluginStorageRow")
+                    else if (which === "dropPie")
                         window.showPart(window.favoritesPage, "dropPieRow")
                     else
                         window.showPart(window.integrationPage, which === "folderMenu" ? "folderMenuRow"

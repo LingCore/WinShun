@@ -508,6 +508,10 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(int backupKeep READ backupKeep WRITE setBackupKeep NOTIFY changed FINAL) // 保留几份: 3, 5, 10
     Q_PROPERTY(bool restartRequired READ restartRequired NOTIFY changed FINAL)
     Q_PROPERTY(bool isDefault READ isDefault NOTIFY changed FINAL)
+    Q_PROPERTY(QString pluginFolder READ pluginFolder CONSTANT FINAL)
+    Q_PROPERTY(QString pluginSize MEMBER m_pluginSize NOTIFY pluginStorageChanged FINAL)
+    Q_PROPERTY(QString pluginTarget MEMBER m_pluginTarget NOTIFY pluginStorageChanged FINAL)
+    Q_PROPERTY(QString pluginProblem MEMBER m_pluginProblem NOTIFY pluginStorageChanged FINAL)
     Q_PROPERTY(QString dataFolder READ dataFolder CONSTANT FINAL)
     Q_PROPERTY(QString diagnosticsStatus READ diagnosticsStatus NOTIFY diagnosticsChanged FINAL)
     Q_PROPERTY(bool diagnosticsBusy READ diagnosticsBusy NOTIFY diagnosticsChanged FINAL)
@@ -972,6 +976,7 @@ public:
     void setUsageReport(bool on);
     bool restartRequired() const { return Settings::resolveRenderer(m_settings.renderer) != m_runningRenderer; }
     bool isDefault() const;
+    QString pluginFolder() const { return m_pluginFolder; }
     QString dataFolder() const { return Settings::dataDir(); }
     QString diagnosticsStatus() const { return m_diagnosticsStatus; }
     bool diagnosticsBusy() const { return m_diagnosticsBusy; }
@@ -1501,6 +1506,9 @@ public:
     Q_INVOKABLE void clearHistory() { emit historyClearRequested(); }
     Q_INVOKABLE void resetLauncherWidth() { emit launcherWidthResetRequested(); }
     Q_INVOKABLE void openDataFolder();
+    Q_INVOKABLE void measurePlugins();
+    Q_INVOKABLE void choosePluginFolder(bool reset);
+    Q_INVOKABLE void finishPluginMove(bool confirmed);
     Q_INVOKABLE void exportDiagnostics();
     Q_INVOKABLE void learnDialogRule(); // a rule for the window the user brings to the front next
     Q_INVOKABLE void openDialogRules(); // dialogs.json in the editor
@@ -1617,6 +1625,8 @@ signals:
     void monitorChanged();
     void giveBackMemoryRequested();
     void pagesWentAway();
+    void pluginStorageChanged();
+    void pluginMoveRequested(const QString& target);
     void indexFolderChanged();
     void recordingHotkeyChanged(); // the app suspends its hotkeys meanwhile
     void autostartChanged();
@@ -1739,6 +1749,10 @@ private:
     QString m_contentIndexTone = QStringLiteral("ok");
     double m_contentIndexProgress = -1;
     HealthMonitor* m_monitor = nullptr; // App's
+    const QString m_pluginFolder;
+    QString m_pluginSize, m_pluginTarget, m_pluginProblem;
+    int m_pluginCheck = 0;
+    bool m_measuringPlugins = false;
     IndexFolderState m_indexFolderState;
     IndexAccessState m_indexAccessState;
     QStringList m_fileManagers {QStringLiteral("explorer")};

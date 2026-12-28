@@ -6707,6 +6707,37 @@
     </message>
 </context>
 <context>
+    <name>PluginStorage</name>
+    <message>
+        <source>正在迁移并校验插件和数据…</source>
+        <translation>Перенос и проверка плагинов и данных…</translation>
+    </message>
+    <message>
+        <source>目标位置冲突。请选择其他文件夹。</source>
+        <translation>Папка назначения уже занята. Выберите другую.</translation>
+    </message>
+    <message>
+        <source>目标磁盘空间不足。</source>
+        <translation>На целевом диске недостаточно места.</translation>
+    </message>
+    <message>
+        <source>已迁移，但原目录有文件未能清理。请检查文件占用和权限。</source>
+        <translation>Перенос завершён. В старой папке остались файлы. Проверьте права доступа и закройте открытые файлы.</translation>
+    </message>
+    <message>
+        <source>无法复制或校验。请检查文件占用、目录链接和写入权限。</source>
+        <translation>Ошибка копирования или проверки. Проверьте открытые файлы, ссылки на папки и права на запись.</translation>
+    </message>
+    <message>
+        <source>已保留原位置，重启后继续使用。</source>
+        <translation>После перезапуска WinShun продолжит использовать исходную папку.</translation>
+    </message>
+    <message>
+        <source>如需帮助，请导出 WinShun-diagnostics.zip（阶段 %1）。</source>
+        <translation>Для получения помощи экспортируйте WinShun-diagnostics.zip (этап %1).</translation>
+    </message>
+</context>
+<context>
     <name>PluginTile</name>
     <message>
         <source>作者：%1</source>
@@ -6909,6 +6940,57 @@
     </message>
 </context>
 <context>
+    <name>PluginStorageRow</name>
+    <message>
+        <source>插件存储位置</source>
+        <translation>Папка плагинов</translation>
+    </message>
+    <message>
+        <source>随插件下载的语音和本地大模型会一起迁移。共享的文字识别和公式识别组件、自己选择的外部模型文件留在原处。</source>
+        <translation>Загруженные речевые и языковые модели переносятся с плагинами. Общие компоненты распознавания текста и формул и выбранные вами внешние файлы моделей остаются на месте.</translation>
+    </message>
+    <message>
+        <source>插件安装位置;迁移插件;模型;磁盘空间;C盘;D盘</source>
+        <translation>путь установки;перенос плагинов;модели;место на диске</translation>
+    </message>
+    <message>
+        <source>位置不可用，请检查磁盘和权限后重启 Win顺</source>
+        <translation>Папка недоступна. Проверьте диск и права доступа, затем перезапустите WinShun.</translation>
+    </message>
+    <message>
+        <source>插件、模型和数据，共 %1</source>
+        <translation>Плагины, модели и данные · %1</translation>
+    </message>
+    <message>
+        <source>插件、模型和数据</source>
+        <translation>Плагины, модели и данные</translation>
+    </message>
+    <message>
+        <source>打开</source>
+        <translation>Открыть</translation>
+    </message>
+    <message>
+        <source>更改</source>
+        <translation>Изменить</translation>
+    </message>
+    <message>
+        <source>恢复默认</source>
+        <translation>Восстановить</translation>
+    </message>
+    <message>
+        <source>将插件、模型和数据移到 %1，完成后重启 Win顺。</source>
+        <translation>Перенести плагины, модели и данные в %1 и перезапустить WinShun?</translation>
+    </message>
+    <message>
+        <source>迁移并重启</source>
+        <translation>Перенести и перезапустить</translation>
+    </message>
+    <message>
+        <source>取消</source>
+        <translation>Отмена</translation>
+    </message>
+</context>
+<context>
     <name>PluginsSection</name>
     <message>
         <source>随 Win顺 一起提供；关闭后停止对应功能，暂不支持单独卸载</source>
@@ -7021,6 +7103,10 @@
     <message>
         <source>在 Arke 文件列表中输入字母或数字，搜索当前分栏的文件夹</source>
         <translation>Введите буквы или цифры в списке файлов Arke для поиска в папке активной панели.</translation>
+    </message>
+    <message>
+        <source>插件存储位置</source>
+        <translation>Папка плагинов</translation>
     </message>
     <message>
         <source>记录插件通信消息并自动重载脚本，显示“开发者”标签</source>
@@ -15785,6 +15871,10 @@
         <translation>«%1» не удалось запустить, отключен: %2</translation>
     </message>
     <message>
+        <source>插件存储位置不可用。请检查磁盘连接和文件夹权限，然后重启 Win顺。</source>
+        <translation>Папка плагинов недоступна. Проверьте подключение диска и права доступа, затем перезапустите WinShun.</translation>
+    </message>
+    <message>
         <source>已重新加载 %1</source>
         <translation>Перезагружен %1</translation>
     </message>
@@ -23068,6 +23158,14 @@
     <message>
         <source>%1 上没有共享文件夹</source>
         <translation>%1 не делит папки</translation>
+    </message>
+    <message>
+        <source>选择存放插件的文件夹（将在里面创建 WinShun\plugins）</source>
+        <translation>Выберите папку для плагинов (в ней будет создана WinShun\plugins)</translation>
+    </message>
+    <message>
+        <source>请选择本机固定 NTFS 磁盘上的新位置，不能使用已有目录或原目录的子目录。</source>
+        <translation>Выберите новую папку вне исходной на локальном несъёмном диске NTFS.</translation>
     </message>
     <message>
         <source>选择备份文件夹（可以选同步盘里的文件夹）</source>

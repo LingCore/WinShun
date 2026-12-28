@@ -1,3 +1,4 @@
+#include "PluginStorage.h"
 #include "Diagnostics.h"
 
 #include "Version.h"
@@ -164,7 +165,7 @@ QJsonObject storageSummary(const QString& appDir, const QString& dataFolder, con
 {
     const QString normData = normalizedDir(dataFolder);
     const QString normIndex = normalizedDir(indexFolder.isEmpty() ? dataFolder : indexFolder);
-    const QString pluginsDir = dataFolder.isEmpty() ? QString() : QDir(dataFolder).filePath(u"plugins"_s);
+    const QString pluginsDir = dataFolder.isEmpty() ? QString() : pluginstorage::folder(dataFolder);
 
     QJsonObject byPlugin;
     std::uint64_t pluginsBytes = 0;
@@ -247,9 +248,11 @@ Exported exportArchive(Log& log, const QString& dataFolder, const QString& servi
     add(updates, u"setup.log"_s, u"app/setup.log"_s, kMaxUpdateLogBytes);
     // The screenshot plugin's own journal (its process's: capture, capture-stall,
     // idle-trim, long-capture): times, sizes and pointer facts, nothing captured.
-    const QString captureJournal = QDir(dataFolder).filePath(u"plugins/winshun.capture.data/diagnostics"_s);
-    add(captureJournal, u"events.jsonl"_s, u"capture/events.jsonl"_s);
-    add(captureJournal, u"events.1.jsonl"_s, u"capture/events.1.jsonl"_s);
+    if (const QString plugins = pluginstorage::folder(dataFolder); !plugins.isEmpty()) {
+        const QString captureJournal = QDir(plugins).filePath(u"winshun.capture.data/diagnostics"_s);
+        add(captureJournal, u"events.jsonl"_s, u"capture/events.jsonl"_s);
+        add(captureJournal, u"events.1.jsonl"_s, u"capture/events.1.jsonl"_s);
+    }
     add(serviceFolder, u"service.log"_s, u"service/service.log"_s);
     add(serviceFolder, u"service.old.log"_s, u"service/service.old.log"_s);
     context[u"schema_version"_s] = 1;

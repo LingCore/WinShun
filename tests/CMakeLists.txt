@@ -700,6 +700,7 @@ winshun_test(tst_receivedfolders SOURCES app/ReceivedFolders.cpp INCLUDES app LI
 # removed, and restoring (a path leaving the folder refused), some parts only
 # (GitHub #502); the plugins' passwords sealed with the backup password, in
 # credentials of the test's own.
+winshun_test(tst_pluginstorage SOURCES app/PluginStorage.cpp app/BackupFiles.cpp INCLUDES app LIBRARIES wsplugin miniz Qt6::Gui advapi32)
 winshun_test(tst_backup SOURCES app/BackupFiles.cpp app/BackupSecrets.cpp INCLUDES app LIBRARIES miniz Qt6::Core advapi32 bcrypt)
 
 # Sites' icons as read from what a site sends (PNG, ICO), damaged ones too;

@@ -1,4 +1,5 @@
 // App's plugins: the host, the pictures and tools they are lent, the plugins that come with it.
+#include "PluginStorage.h"
 #include "App.h"
 #include "AppParts.h"
 #include "DoubleTapAction.h"
@@ -17,6 +18,7 @@
 #include "ClipBackupFiles.h"
 #include "ClipStore.h"
 #include "Clipboard.h"
+#include "DiagnosticLog.h"
 #include "Diagnostics.h"
 #include "Favorites.h"
 #include "FileIconProvider.h"
@@ -1316,7 +1318,14 @@ void App::createPluginHost()
     const QString dataDir = Settings::dataDir();
     const QString appDir = QDir::toNativeSeparators(QCoreApplication::applicationDirPath());
     plugin::Host::Options options;
-    options.userPluginDir = dataDir + u"\\plugins"_s;
+    options.userPluginDir = QDir::toNativeSeparators(pluginstorage::folder(dataDir));
+    if (options.userPluginDir.isEmpty()) {
+        qWarning("Plugin storage unavailable: catalog disabled");
+        diagnostics::record(u"plugin-storage-unavailable"_s, {});
+        setPluginRecoveryState(tr("插件存储位置不可用。请检查磁盘连接和文件夹权限，然后重启 Win顺。"), false);
+        return;
+    }
+    options.profileDir = dataDir;
     if (QFileInfo::exists(appDir + u"\\plugins"_s))
         options.bundledPluginDir = appDir + u"\\plugins"_s;
     options.maxResident = m_settings.pluginMaxResident; // the user's cap on resident plugins, 0 for none (GitHub #252)
@@ -1610,7 +1619,7 @@ void App::createPluginHost()
 // turned on with its settings (MovedPlugins.h), fetched with the others.
 void App::moveCapture()
 {
-    if (!m_settings.captureEnabled || m_settings.plugin(moved::kCapture))
+    if (!m_pluginHost || !m_settings.captureEnabled || m_settings.plugin(moved::kCapture))
         return;
     if (!moved::moveCaptureSettings(Settings::filePath(), m_pluginHost->options().dataRoot)) {
         qWarning() << "Screenshot: its settings not moved to the plugin; tried again at the next start";

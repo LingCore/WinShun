@@ -628,7 +628,9 @@ bool isWritableSourceFile(const QString& path, const QString& internalDataDir)
         // so clipboard cache images inside %APPDATA%\WinShun\images are never treated as user files.
         const QDir dataDir(internalDataDir);
         if (QFileInfo(internalDataDir).fileName().compare(u"winshun.capture.data"_s, Qt::CaseInsensitive) == 0) {
-            const QString hostProfile = QDir::cleanPath(dataDir.absoluteFilePath(u"../.."_s));
+            const QString components = qEnvironmentVariable("WS_COMPONENTS_DIR");
+            const QString hostProfile = components.isEmpty() ? QDir::cleanPath(dataDir.absoluteFilePath(u"../.."_s))
+                                                             : QFileInfo(components).absolutePath();
             if (isInsideDirectory(trimmed, hostProfile))
                 return false;
         }

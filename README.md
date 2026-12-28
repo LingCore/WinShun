@@ -80,7 +80,7 @@
 
 ### 插件
 
-有些插件随 Win顺 装好，其余的要用时到 **设置 › 插件 › 插件库** 里装上。
+有些插件随 Win顺 装好，其余的要用时到 **设置 › 插件 › 插件库** 里装上。要把已安装的插件及其模型和数据移到其他盘，打开 **设置 › 常规 › 插件存储位置**。
 
 | 插件 | 怎么用 | 从哪来 |
 |---|---|---|
@@ -372,7 +372,7 @@ Every feature in detail: **[docs/features.en.md](docs/features.en.md)**. Screens
 
 ### Plugins
 
-Some plugins come with WinShun; the rest are installed when you want them from **Settings › Plugins › Plugin library**.
+Some plugins come with WinShun; the rest are installed when you want them from **Settings › Plugins › Plugin library**. Move installed plugins along with their downloaded models and data to another drive under **Settings › General › Plugin storage**.
 
 | Plugin | How | Where from |
 |---|---|---|

@@ -1,3 +1,4 @@
+#include "PluginStorage.h"
 #include "BackupFiles.h"
 
 #include <QCoreApplication>
@@ -118,6 +119,8 @@ bool isOfficialPluginId(QStringView id) noexcept
 // plugins are recorded by ID in backup.json and reinstalled from the library.
 bool heldDataFile(const QString& relative, bool includeOfficialPlugins = true)
 {
+    if (relative.compare(u"plugins"_s + pluginstorage::marker, Qt::CaseInsensitive) == 0)
+        return false; // the local disk identity must never travel with a backup
     if (relative.endsWith(u".log"_s, Qt::CaseInsensitive))
         return false;
     if (relative.startsWith(u"plugins/"_s)) {
@@ -188,13 +191,19 @@ QList<File> collectFiles(const QString& settingsFile, const QString& dataFolder,
             files.append({u"data/"_s + QString::fromUtf16(name), path});
     }
     for (const char16_t* folder : kDataFolders) {
-        const QString root = data.filePath(QString::fromUtf16(folder));
+        const QString prefix = QString::fromUtf16(folder);
+        // A staged archive always uses the logical layout. Its contents
+        // must never be able to select a directory outside staging.
+        const QString root = prefix == u"plugins" && !includeOfficialPlugins
+            ? pluginstorage::folder(dataFolder) : data.filePath(prefix);
+        if (root.isEmpty())
+            continue;
         QDirIterator it(root, QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
         while (it.hasNext()) {
             const QFileInfo info = it.nextFileInfo();
             if (info.isSymLink() || info.size() > kMaxFileBytes)
                 continue;
-            const QString name = data.relativeFilePath(info.filePath());
+            const QString name = prefix + u'/' + QDir(root).relativeFilePath(info.filePath());
             if (!heldDataFile(name, includeOfficialPlugins))
                 continue;
             files.append({u"data/"_s + name, info.filePath()});
@@ -447,7 +456,10 @@ QList<File> collect(const QString& settingsFile, const QString& dataFolder)
 QStringList libraryPlugins(const QString& dataFolder)
 {
     QStringList ids;
-    const QDir pluginsDir(QDir(dataFolder).filePath(u"plugins"_s));
+    const QString root = pluginstorage::folder(dataFolder);
+    if (root.isEmpty())
+        return {};
+    const QDir pluginsDir(root);
     for (const QFileInfo& info : pluginsDir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
         const QString id = info.fileName();
         if (isOfficialPluginId(id) && QFileInfo(QDir(info.filePath()).filePath(u"plugin.json"_s)).isFile())
@@ -951,17 +963,23 @@ QString apply(const QString& staged, const QString& settingsFile, const QString&
     if (!previous.isValid())
         return tr("写不进 %1").arg(QDir::toNativeSeparators(staged));
     QList<Change> changes;
+    const QString plugins = pluginstorage::folder(dataFolder);
     const QList<File> files = collectFiles(ini, dir.filePath(u"data"_s), true);
     for (const File& file : files) {
         const bool isSettings = file.name == kSettingsName;
         if (isSettings ? !settingsTaken : !parts.testFlag(partOfFile(file.name)))
             continue;
         const QString relative = isSettings ? QFileInfo(settingsFile).fileName() : file.name.mid(5);
-        const QString root = isSettings ? QFileInfo(settingsFile).absolutePath() : dataFolder;
-        const QString target = QDir(root).filePath(relative);
+        const bool plugin = !isSettings && relative.startsWith(u"plugins/"_s);
+        const QString root = isSettings ? QFileInfo(settingsFile).absolutePath() : plugin ? plugins : dataFolder;
+        if (root.isEmpty())
+            return tr("写不进 %1").arg(dataFolder);
+        const QString local = plugin ? relative.mid(8) : relative;
+        const QString target = QDir(root).filePath(local);
         const QString before = previous.filePath(file.name);
         const bool existed = QFileInfo::exists(target);
-        if (hasLinkedParent(root, relative) || QFileInfo(target).isDir() || !QDir().mkpath(QFileInfo(target).path())
+        if ((plugin && (QFileInfo(root).isJunction() || QFileInfo(root).isSymLink()))
+            || hasLinkedParent(root, local) || QFileInfo(target).isDir() || !QDir().mkpath(QFileInfo(target).path())
             || (existed && (!QDir().mkpath(QFileInfo(before).path()) || !QFile::copy(target, before))))
             return tr("写不进 %1").arg(QDir::toNativeSeparators(target));
         // From another computer: what a plugin's settings keep of this one stays.

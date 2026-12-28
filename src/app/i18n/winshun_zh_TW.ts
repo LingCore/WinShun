@@ -6877,6 +6877,88 @@
     </message>
 </context>
 <context>
+    <name>PluginStorage</name>
+    <message>
+        <source>正在迁移并校验插件和数据…</source>
+        <translation>正在遷移並校驗外掛和資料…</translation>
+    </message>
+    <message>
+        <source>目标位置冲突。请选择其他文件夹。</source>
+        <translation>目標位置衝突。請選擇其他資料夾。</translation>
+    </message>
+    <message>
+        <source>目标磁盘空间不足。</source>
+        <translation>目標磁碟空間不足。</translation>
+    </message>
+    <message>
+        <source>已迁移，但原目录有文件未能清理。请检查文件占用和权限。</source>
+        <translation>已遷移，但原目錄有檔案未能清理。請檢查檔案佔用和權限。</translation>
+    </message>
+    <message>
+        <source>无法复制或校验。请检查文件占用、目录链接和写入权限。</source>
+        <translation>無法複製或校驗。請檢查檔案佔用、目錄連結和寫入權限。</translation>
+    </message>
+    <message>
+        <source>已保留原位置，重启后继续使用。</source>
+        <translation>已保留原位置，重啟後繼續使用。</translation>
+    </message>
+    <message>
+        <source>如需帮助，请导出 WinShun-diagnostics.zip（阶段 %1）。</source>
+        <translation>如需幫助，請匯出 WinShun-diagnostics.zip（階段 %1）。</translation>
+    </message>
+</context>
+<context>
+    <name>PluginStorageRow</name>
+    <message>
+        <source>插件存储位置</source>
+        <translation>外掛儲存位置</translation>
+    </message>
+    <message>
+        <source>随插件下载的语音和本地大模型会一起迁移。共享的文字识别和公式识别组件、自己选择的外部模型文件留在原处。</source>
+        <translation>隨外掛下載的語音和本機大模型會一起移轉。共用的文字辨識和公式辨識元件、自己選擇的外部模型檔案留在原處。</translation>
+    </message>
+    <message>
+        <source>插件安装位置;迁移插件;模型;磁盘空间;C盘;D盘</source>
+        <translation>外掛安裝位置;遷移外掛;模型;磁碟空間;C盤;D盤</translation>
+    </message>
+    <message>
+        <source>位置不可用，请检查磁盘和权限后重启 Win顺</source>
+        <translation>位置不可用，請檢查磁碟和權限後重啟 Win順</translation>
+    </message>
+    <message>
+        <source>插件、模型和数据，共 %1</source>
+        <translation>外掛、模型和資料，共 %1</translation>
+    </message>
+    <message>
+        <source>插件、模型和数据</source>
+        <translation>外掛、模型和資料</translation>
+    </message>
+    <message>
+        <source>打开</source>
+        <translation>開啟</translation>
+    </message>
+    <message>
+        <source>更改</source>
+        <translation>更改</translation>
+    </message>
+    <message>
+        <source>恢复默认</source>
+        <translation>恢復預設</translation>
+    </message>
+    <message>
+        <source>将插件、模型和数据移到 %1，完成后重启 Win顺。</source>
+        <translation>將外掛、模型和資料移到 %1，完成後重啟 Win順。</translation>
+    </message>
+    <message>
+        <source>迁移并重启</source>
+        <translation>遷移並重啟</translation>
+    </message>
+    <message>
+        <source>取消</source>
+        <translation>取消</translation>
+    </message>
+</context>
+<context>
     <name>PluginsSection</name>
     <message>
         <source>随 Win顺 一起提供；关闭后停止对应功能，暂不支持单独卸载</source>
@@ -7185,6 +7267,10 @@
     <message>
         <source>不限</source>
         <translation>不限</translation>
+    </message>
+    <message>
+        <source>插件存储位置</source>
+        <translation>外掛儲存位置</translation>
     </message>
 </context>
 <context>
@@ -16163,6 +16249,10 @@
         <source>已启用：呼出键再按一次展开，Esc 关闭（设置里可改回）</source>
         <translation>已啟用：喚出鍵再按一次展開，Esc 關閉（設定裡可改回）</translation>
     </message>
+    <message>
+        <source>插件存储位置不可用。请检查磁盘连接和文件夹权限，然后重启 Win顺。</source>
+        <translation>外掛儲存位置不可用。請檢查磁碟連線和資料夾權限，然後重啟 Win順。</translation>
+    </message>
 </context>
 <context>
     <name>ws::BackgroundStatus</name>
@@ -23226,6 +23316,14 @@
     <message>
         <source>这个快捷键已用于其他文件操作，请换一个</source>
         <translation>這個快捷鍵已用於其他檔案操作，請換一個</translation>
+    </message>
+    <message>
+        <source>选择存放插件的文件夹（将在里面创建 WinShun\plugins）</source>
+        <translation>選擇存放外掛的資料夾（將在裡面建立 WinShun\plugins）</translation>
+    </message>
+    <message>
+        <source>请选择本机固定 NTFS 磁盘上的新位置，不能使用已有目录或原目录的子目录。</source>
+        <translation>請選擇本機固定 NTFS 磁碟上的新位置，不能使用已有目錄或原目錄的子目錄。</translation>
     </message>
 </context>
 <context>
