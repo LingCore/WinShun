@@ -1,6 +1,7 @@
 #include "PluginUiPreview.h"
 
 #include "PluginUiManager.h"
+#include "PreviewParts.h"
 #include "SystemTheme.h"
 
 #include <QCoreApplication>
@@ -17,6 +18,7 @@
 #include <QQuickWindow>
 #include <QStyleHints>
 #include <QThread>
+#include <QTranslator>
 
 #include <cstdio>
 
@@ -264,6 +266,8 @@ QJsonObject sampleToolSpec()
 
 int runPluginUi(const QStringList& args)
 {
+    QTranslator translator;
+    applyPreviewLanguage(translator, args);
     const QString folder = optionAfter(args, u"--preview-plugin-ui");
     if (folder.isEmpty()) {
         std::fprintf(stderr, "usage: WinShun --preview-plugin-ui <folder> [--style fluent|brand|tactile|liquid] [--dark] [--scale 1.5] [--renderer d3d11] [--collapsed]\n"
