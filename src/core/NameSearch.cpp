@@ -224,13 +224,6 @@ public:
         return (m_fuzzyOnly[bit >> 6] >> (bit & 63)) & 1;
     }
 
-    static NameBits& forThisThread()
-    {
-        thread_local NameBits bits;
-        return bits;
-    }
-
-private:
     static constexpr std::size_t kMinRecord = 3;
     static constexpr std::size_t kWordsPerChunk = (FileIndex::kNameChunkSize / kMinRecord + 63) / 64;
     static std::size_t bitOf(std::uint32_t offset) noexcept
@@ -239,6 +232,7 @@ private:
             + (offset & (FileIndex::kNameChunkSize - 1)) / kMinRecord;
     }
 
+private:
     bool m_hasFuzzy = false;
     std::vector<std::uint64_t> m_words;
     std::vector<std::uint64_t> m_fuzzyOnly;
@@ -2052,8 +2046,9 @@ NameSearchOutput search(const FileIndex& index, const NameMatcher& matcher, cons
     std::atomic<std::size_t> folderTotal {0};
 
     NameBits* names = nullptr;
+    NameBits threadNames; // this search's own: let go of when it ends (no thread keeps an index's worth)
     if (matcher.filtersNames()) {
-        names = &NameBits::forThisThread();
+        names = &threadNames;
         const bool trackFuzzy = matcher.hasFuzzyTerms();
         const bool built = names->build(
             index, pool, isCancelled, trackFuzzy, [&](std::string_view name, std::size_t extLength, bool han) {
@@ -3549,7 +3544,7 @@ std::vector<EntryId> findRelativePath(const FileIndex& index, const std::vector<
     const std::size_t slices = (slotCount + kSliceSize - 1) / kSliceSize;
     std::vector<std::vector<EntryId>> partial(slices);
     std::atomic<bool> cancelled {false};
-    NameBits& named = NameBits::forThisThread();
+    NameBits named; // this search's own: let go of when it ends
     if (!named.build(index, pool, isCancelled, false, [&](std::string_view name, std::size_t, bool) {
             return name.size() == last.size() && text::equalsIgnoreAsciiCase(name, last)
                 ? NameMatcher::NameCandidate::Normal

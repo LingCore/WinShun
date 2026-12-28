@@ -84,6 +84,8 @@
 //     checks the continuation in the box, panel and gallery without busy waits.
 //     --content-pane checks all five detail tabs with real text/spreadsheet
 //     fixtures, selection races, filtering, report scopes and native preview.
+//     --content-memory adds a 12 MB, 200,000-line text file and records
+//     memory_shown_mb, memory_after_put_away_mb and memory_freed_mb.
 //     --foreground-memory measures private bytes, working sets, object counts,
 //     search and panel-opening times using Main.qml and 2,000 fixture names.
 //     --require-lazy-panel also checks deferred creation and reuse;

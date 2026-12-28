@@ -510,6 +510,7 @@ void ContentPane::setTab(int value)
     if (m_tab == value) return;
     m_tab = value;
     closePreview();
+    if (value != 1 && value != 2 && value != 3) releaseDetailsCache(); // the tabs that read a file are behind us
     savePreferences();
     emit preferencesChanged();
     schedule();
@@ -519,7 +520,10 @@ void ContentPane::setActive(bool value)
 {
     if (m_active == value) return;
     m_active = value;
-    if (!value && !m_resultPreview) closePreview();
+    if (!value) {
+        if (!m_resultPreview) closePreview();
+        releaseMemory(); // another scope, or the panel put away: what was read is on disk
+    }
     schedule();
     emit activeChanged();
     startPreview();
@@ -799,11 +803,48 @@ void ContentPane::openCurrent()
 }
 void ContentPane::refresh()
 {
-    const auto state = m_detailState;
-    if (m_detailWorker) m_detailWorker->post([state] { state->cache.clear(); state->lastKey.clear(); state->last = {}; });
+    releaseDetailsCache();
+    releaseReportCache();
     closePreview();
     schedule();
     startPreview();
+}
+void ContentPane::releaseDetailsCache()
+{
+    const auto state = m_detailState;
+    if (!m_detailWorker) return;
+    m_detailWorker->post([state] {
+        state->cache.clear();
+        state->lastKey.clear();
+        state->last = {};
+    });
+}
+void ContentPane::releaseReportCache()
+{
+    const auto state = m_reportState;
+    if (!m_reportWorker) return;
+    const quint64 ticket = state->generation.load();
+    m_reportWorker->post([state, ticket] {
+        if (state->generation.load() != ticket) return; // another report is reading: its files stay
+        state->cache.clear();
+        state->lastKey.clear();
+        state->last = {};
+    });
+}
+void ContentPane::releaseMemory()
+{
+    releaseDetailsCache();
+    releaseReportCache();
+    // What the models share holds the decoded document (twice its text and the
+    // lines): let it go too. A pane that comes back reads the file again.
+    if (m_matches || m_workbook) {
+        m_matches.reset();
+        m_workbook.reset();
+        m_rows = {};
+        m_current = -1;
+        showRows();
+        emit changed();
+    }
 }
 void ContentPane::copyOut(const QString& text)
 {
@@ -993,6 +1034,7 @@ void ContentPane::cancelReport()
     ++m_reportState->generation;
     m_auditId = 0;
     if (m_audit) m_audit->cancel();
+    releaseReportCache(); // a stopped report leaves its files to be read again on request
     if (m_reporting) {
         m_reporting = false;
         m_reportStatus = tr("已取消，未生成报告");
@@ -1094,6 +1136,9 @@ void ContentPane::buildReport(SearchResults files, bool full, bool complete, boo
         for (auto it = typeMatches.cbegin(); it != typeMatches.cend(); ++it) distribution.rows.push_back({u'.' + it.key(), QString::number(it.value())});
         for (auto it = folderMatches.cbegin(); it != folderMatches.cend(); ++it) distribution.rows.push_back({it.key(), QString::number(it.value())});
         report->tables.push_back(std::move(distribution));
+        state->cache.clear(); // the report holds what it read; the files stay on disk
+        state->lastKey.clear();
+        state->last = {};
         const QString preview = report->title + u'\n' + report->notes.join(u'\n');
         QMetaObject::invokeMethod(this, [this, state, ticket, report, preview, full] {
             if (state->generation.load() != ticket) return;

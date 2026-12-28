@@ -429,6 +429,8 @@ App::App()
         QPixmapCache::clear();
         if (m_qml)
             m_qml->collectGarbage();
+        if (m_launcher)
+            m_launcher->releaseCaches(); // row details and files read, not on show
         if (m_idleTrim)
             m_idleTrim->poke();
     });
@@ -441,6 +443,8 @@ App::App()
             if (m_typing)
                 m_typing->checkFront();
         });
+        if (qGuiApp->applicationState() != Qt::ApplicationActive)
+            m_idleCacheTrim.start(); // started in the background: no change of state to wait for
     }
 }
 
@@ -2920,6 +2924,8 @@ void App::giveMemoryBack()
         m_settingsQml->collectGarbage();
         m_settingsQml->trimComponentCache();
     }
+    if (m_launcher)
+        m_launcher->releaseCaches(); // row details and files read, not on show
     // Give deleteLater() from unloaded settings pages a turn before unlocking
     // pinned pages and trimming working sets.
     QTimer::singleShot(200ms, this, [this] {

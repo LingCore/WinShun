@@ -212,6 +212,10 @@ public:
     Q_INVOKABLE void setPreviewArea(QQuickItem* area, bool dark);
     Q_INVOKABLE void movePreview();
     void closePreview();
+    // Lets go of the decoded text and tables of files no longer on show (a
+    // file's bytes are on disk): the app giving memory back, or the pane's
+    // tab moving away from the details' ones.
+    void releaseMemory();
     // The 预览 tab is on show (the page laid out, its window visible).
     bool previewShown() const;
     bool ownsForeground() const;
@@ -234,6 +238,8 @@ private:
     struct Worker;
     void schedule();
     void load();
+    void releaseDetailsCache();
+    void releaseReportCache();
     void showRows();
     void flashCopyFeedback(const QString& text);
     void copyOut(const QString& text);

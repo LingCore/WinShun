@@ -164,6 +164,19 @@ void Launcher::detailsAnswered(const QString& key, bool ok, const plugin::Detail
         m_detailsTimer.start();
 }
 
+// The app giving memory back, or the launcher in the background for a while:
+// the rows' details and the files read for the panel go; shown again, they
+// are asked for and read anew. What is on show keeps its own copy.
+void Launcher::releaseCaches()
+{
+    m_detailsTimer.stop();
+    m_detailsWant = {};
+    m_details.clear();
+    m_detailsFailed.clear();
+    if (m_contentPane)
+        m_contentPane->releaseMemory();
+}
+
 void Launcher::setPreview(FilePreview* preview)
 {
     m_preview = preview;

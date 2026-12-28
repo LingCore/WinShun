@@ -701,6 +701,9 @@ public:
     bool contentEnabled() const { return m_contentEnabled; }
     bool contentIndex() const { return m_contentIndex; }
     ContentPane* contentPane() { return m_contentPane.get(); }
+    // Lets go of the row details and read files no longer on show: the app
+    // giving memory back, or the launcher in the background for a while.
+    void releaseCaches();
     void setContentIndex(bool on);
     // The strip's switch: contentIndexRequested, the app changes the setting.
     Q_INVOKABLE void requestContentIndex(bool on) { emit contentIndexRequested(on); }

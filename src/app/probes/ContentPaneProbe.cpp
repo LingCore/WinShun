@@ -35,6 +35,11 @@
 #include <QTemporaryDir>
 #include <QTimer>
 #include <miniz.h>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <psapi.h>
 
 #include <functional>
 
@@ -46,6 +51,13 @@ void wait(int ms)
     QEventLoop loop;
     QTimer::singleShot(ms, &loop, &QEventLoop::quit);
     loop.exec();
+}
+double privateMB()
+{
+    PROCESS_MEMORY_COUNTERS_EX counters {};
+    counters.cb = sizeof counters;
+    return ::GetProcessMemoryInfo(::GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof counters)
+        ? static_cast<double>(counters.PrivateUsage) / (1024.0 * 1024.0) : 0.0;
 }
 QByteArray onePagePdf()
 {
@@ -854,6 +866,29 @@ bool checkContentPane(QQmlEngine* qml, const QDir& output)
         check(u"table_csv_native_grid"_s, pane->hasTable() && hitTable->headerRowNumber() == 1
             && hitTable->columns().size() == 4 && hitTable->cellTextAt(0, 1) == u"星辰科技, 上海"_s);
         pane->setPreferredWidth(420);
+    }
+    if (QCoreApplication::arguments().contains(u"--content-memory"_s)) {
+        // A file of many lines: what the pane keeps once its text is on show,
+        // and what it still keeps after it was put away (--content-memory).
+        const QByteArray line = "bigfiletoken 华东 region \xe8\xae\xa2\xe5\x8d\x95\xe6\x98\x8e\xe7\xbb\x86 2026-12-28 10:00:00\n";
+        QByteArray big;
+        big.reserve(line.size() * 200000);
+        for (int i = 0; i < 200000; ++i) big += line;
+        const QString large = write(u"大文件.txt"_s, big);
+        launcher.setQuery(u"bigfiletoken"_s);
+        pane->setTab(2);
+        check(u"memory_file_shown"_s, until([&] { return launcher.results()->indexOf(large) >= 0; }, 4000) && choose(large));
+        wait(500);
+        const double held = privateMB();
+        const int rows = pane->hits()->rowCount();
+        pane->setActive(false);
+        wait(1000);
+        const double after = privateMB();
+        results.insert(u"memory_shown_mb"_s, held);
+        results.insert(u"memory_after_put_away_mb"_s, after);
+        results.insert(u"memory_freed_mb"_s, held - after);
+        results.insert(u"memory_rows"_s, rows);
+        results.insert(u"memory_file_bytes"_s, big.size());
     }
     pane->setActive(false);
     window->hide();
