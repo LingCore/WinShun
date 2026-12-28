@@ -92,6 +92,7 @@ std::map<QUuid, int> g_hung;
 std::map<std::pair<QString, QUuid>, QUuid> g_fallback;
 
 constexpr wchar_t kPreviewHandlerIid[] = L"{8895b1c6-b41f-4c1c-a562-0d564250836f}";
+const QUuid kWindowsTxtPreviewer(u"{1531d583-8375-4d3f-b5fb-d23bbd169f22}"_s);
 const QUuid kWordPreviewer(u"{84F66100-FF7C-4fb4-B0C0-02CD7FB668FE}"_s);
 const QUuid kExcelPreviewer(u"{00020827-0000-0000-C000-000000000046}"_s);
 const QUuid kWpsSpreadsheetPreviewer(u"{e260f96c-8ef4-4c24-a2b9-455f1d116531}"_s);
@@ -1135,11 +1136,21 @@ std::shared_ptr<PreviewHost::Worker> PreviewHost::worker()
     return m_worker;
 }
 
+bool PreviewHost::isPlainTextHandler(const QUuid& clsid) noexcept
+{
+    return !clsid.isNull() && clsid == kWindowsTxtPreviewer;
+}
+
 std::optional<QUuid> PreviewHost::handlerFor(const QString& path)
 {
     const QString ext = extensionOf(path);
     const std::optional<QUuid> primary = registeredHandler(path);
     if (primary) {
+        // Never hand PerceivedType=text files (.asm, .s, .inc, ...) to Windows'
+        // legacy white-background TXT Previewer; WinShun's own text view handles
+        // encoding, syntax highlighting, theme colours and scrolling directly (#896).
+        if (isPlainTextHandler(*primary))
+            return std::nullopt;
         {
             std::lock_guard lock(g_hungMutex);
             if (const auto at = g_fallback.find({ext, *primary}); at != g_fallback.end()) {
@@ -1203,7 +1214,7 @@ QList<QUuid> PreviewHost::alternateHandlers(const QString& pathOrExtension, cons
     if (!primary.isNull())
         seen << primary;
     const auto consider = [&](const QUuid& candidate) {
-        if (candidate.isNull() || seen.contains(candidate))
+        if (candidate.isNull() || isPlainTextHandler(candidate) || seen.contains(candidate))
             return;
         seen << candidate;
         if (givenUp(candidate))

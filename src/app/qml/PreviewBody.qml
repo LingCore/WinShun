@@ -452,6 +452,14 @@ Item {
         anchors.fill: lines
         acceptedButtons: Qt.LeftButton
         cursorShape: Qt.IBeamCursor
+
+        ListWheelScroll {
+            view: lines
+            lineHeight: Math.max(18, lineFont.font.pixelSize + 6)
+            logicalPixelSteps: true
+            animate: SystemTheme.animations
+        }
+
         function extend() {
             const at = lines.pointAt(lastX, lastY)
             if (at)
@@ -1486,6 +1494,13 @@ Item {
             model: archive.shown ? body.preview.archiveRows : null
             boundsBehavior: Flickable.StopAtBounds
             reuseItems: true
+
+            ListWheelScroll {
+                view: archiveList
+                lineHeight: archive.rowHeight
+                snapRows: true
+                animate: SystemTheme.animations
+            }
 
             Connections {
                 target: body.preview

@@ -512,6 +512,13 @@ Item {
                 contentItem: Rectangle { implicitHeight: 6; radius: Theme.pillRadius(height); color: Theme.faint }
             }
 
+            ListWheelScroll {
+                view: tableList
+                acceptedModifiers: Qt.NoModifier
+                lineHeight: table.rowHeight
+                logicalPixelSteps: true
+                animate: SystemTheme.animations
+            }
             WheelHandler {
                 enabled: table.pane !== null
                 acceptedModifiers: Qt.ControlModifier

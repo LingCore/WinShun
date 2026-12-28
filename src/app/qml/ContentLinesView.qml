@@ -41,6 +41,13 @@ ListView {
         height: 8
         contentItem: Rectangle { implicitHeight: 6; radius: Theme.pillRadius(height); color: Theme.faint }
     }
+    ListWheelScroll {
+        view: view
+        acceptedModifiers: Qt.NoModifier
+        lineHeight: Math.max(18, Math.round(view.bodyPointSize / 0.75) + 6)
+        logicalPixelSteps: true
+        animate: SystemTheme.animations
+    }
     WheelHandler {
         acceptedModifiers: Qt.ControlModifier
         onWheel: event => {

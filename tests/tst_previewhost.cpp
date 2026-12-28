@@ -895,6 +895,26 @@ private slots:
         QVERIFY(found);
     }
 
+    // GitHub #896: Windows registers its legacy white-background TXT Previewer
+    // ({1531d583-...}) on every PerceivedType=text extension (.asm, .s, .inc, ...).
+    // PreviewHost must not hand plain-text files over to that legacy handler so
+    // WinShun's own theme-consistent text preview handles them instead.
+    void ignoresWindowsPlainTextPreviewer()
+    {
+        QFETCH_GLOBAL(bool, helper);
+        if (helper)
+            return;
+        const QUuid winTxt(u"{1531d583-8375-4d3f-b5fb-d23bbd169f22}"_s);
+        const QUuid word(u"{84F66100-FF7C-4fb4-B0C0-02CD7FB668FE}"_s);
+        QVERIFY(ws::PreviewHost::isPlainTextHandler(winTxt));
+        QVERIFY(!ws::PreviewHost::isPlainTextHandler(word));
+        QVERIFY(!ws::PreviewHost::isPlainTextHandler({}));
+        for (const QString& name : {u"startup.asm"_s, u"vectors.s"_s, u"defs.inc"_s, u"notes.txt"_s}) {
+            const std::optional<QUuid> got = ws::PreviewHost::handlerFor(name);
+            QVERIFY2(!got || *got != winTxt, qUtf8Printable(name + u" resolved to Windows TXT Previewer"_s));
+        }
+    }
+
     // GitHub #795: PreviewHost::scroll delivers wheel scrolling to the hosted
     // handler window without taking focus, both in-process and via PreviewHelper.
     void scrollsHostedHandler()

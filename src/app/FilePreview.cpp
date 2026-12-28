@@ -366,8 +366,15 @@ bool isText(const QString& suffix, const QStringList& more)
         u"vue"_s, u"svelte"_s, u"qml"_s, u"cmake"_s, u"gradle"_s, u"properties"_s, u"reg"_s, u"srt"_s, u"ass"_s,
         u"vtt"_s, u"lrc"_s, u"tex"_s, u"bib"_s, u"rst"_s, u"adoc"_s, u"diff"_s, u"patch"_s, u"gitignore"_s,
         u"gitattributes"_s, u"editorconfig"_s, u"env"_s, u"nfo"_s, u"inf"_s, u"manifest"_s, u"sln"_s, u"vcxproj"_s,
-        u"csproj"_s, u"props"_s, u"targets"_s, u"svg"_s};
-    return kTypes.contains(suffix) || more.contains(suffix);
+        u"csproj"_s, u"props"_s, u"targets"_s, u"svg"_s,
+        // Assembly, embedded, hardware description, build and extra code types (#896)
+        u"asm"_s, u"s"_s, u"inc"_s, u"ld"_s, u"lds"_s, u"map"_s, u"hex"_s, u"ihex"_s, u"srec"_s, u"s19"_s, u"def"_s,
+        u"rc"_s, u"rc2"_s, u"idl"_s, u"mak"_s, u"v"_s, u"sv"_s, u"vhd"_s, u"vhdl"_s, u"zig"_s, u"nim"_s, u"vb"_s,
+        u"vbs"_s, u"fs"_s, u"fsx"_s, u"jl"_s, u"ex"_s, u"exs"_s, u"erl"_s, u"hs"_s, u"ml"_s, u"clj"_s, u"wgsl"_s,
+        u"nix"_s, u"tf"_s, u"hcl"_s, u"graphql"_s, u"prisma"_s, u"dtd"_s, u"wsdl"_s, u"dic"_s, u"scp"_s};
+    if (kTypes.contains(suffix) || more.contains(suffix))
+        return true;
+    return !suffix.isEmpty() && syntax::languageFor(u"x."_s + suffix) != syntax::Language::None;
 }
 
 qint64 modifiedMs(const FILETIME& time)
