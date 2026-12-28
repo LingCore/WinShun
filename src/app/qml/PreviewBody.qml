@@ -51,6 +51,59 @@ Item {
 
     clip: true
 
+    Loader {
+        anchors.fill: parent
+        anchors.margins: 8
+        active: body.preview.kind === FilePreview.Table
+        sourceComponent: Item {
+            ListView {
+                id: sheets
+                width: parent.width
+                height: visible ? 28 : 0
+                visible: count > 1
+                orientation: ListView.Horizontal
+                clip: true
+                spacing: 4
+                model: body.preview.sheetNames
+                RowWheel { view: sheets }
+                delegate: ContentChip {
+                    required property int index
+                    required property string modelData
+                    objectName: "previewSheet" + index
+                    text: modelData
+                    maximumWidth: Math.min(280, sheets.width)
+                    checked: grid.tableModel.activeSheet === index
+                    checkable: false
+                    focusPolicy: Qt.NoFocus
+                    onClicked: if (!checked) body.preview.showSheet(index)
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.checked: checked
+                }
+            }
+            ContentTableView {
+                id: grid
+                objectName: "previewTable"
+                anchors.fill: parent
+                anchors.topMargin: sheets.visible ? sheets.height + 6 : 0
+                preview: body.preview
+                textView: true
+                dpr: body.dpr
+            }
+            Connections {
+                target: body.preview
+                function onScrollRequested(action) {
+                    const view = grid.view
+                    if (action === FilePreview.LineLeft || action === FilePreview.LineRight) {
+                        const dx = (action === FilePreview.LineLeft ? -1 : 1) * Math.max(40, Math.round(view.width * 0.15))
+                        view.contentX = Math.max(0, Math.min(view.contentWidth - view.width, view.contentX + dx))
+                    } else {
+                        body.scrollList(view, action, grid.rowHeight * 3)
+                    }
+                }
+            }
+        }
+    }
+
     // Tracks pointer over text/Markdown so Ctrl+A in the launcher or clipboard
     // selects preview text instead of result rows (GitHub #755).
     HoverHandler {

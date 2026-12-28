@@ -18,6 +18,8 @@
 
 namespace ws::contenttable {
 
+bool isSpreadsheetSuffix(QStringView suffix);
+
 // 0 -> "A", 25 -> "Z", 26 -> "AA".
 QString excelColumnName(int col);
 
@@ -82,6 +84,7 @@ public:
     int selectedCol() const { return m_selectedCol; }
 
     void clear();
+    void previewSheet(std::shared_ptr<const tableproto::Workbook> workbook, int sheet);
     void assign(std::shared_ptr<const tableproto::Workbook> workbook,
         std::shared_ptr<const contentdetails::Matches> matches,
         const std::vector<int>& docLines,

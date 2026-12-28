@@ -3105,6 +3105,10 @@
         <source>选择左侧文件查看详情</source>
         <translation>Выберите файл слева для просмотра деталей</translation>
     </message>
+    <message>
+        <source>这张工作表没有可复制的单元格</source>
+        <translation>На этом листе нет ячеек для копирования</translation>
+    </message>
 </context>
 <context>
     <name>CopyLinkButton</name>
@@ -14258,6 +14262,25 @@
     </message>
 </context>
 <context>
+    <name>SpreadsheetButton</name>
+    <message>
+        <source>返回预览</source>
+        <translation>К просмотру</translation>
+    </message>
+    <message>
+        <source>表格</source>
+        <translation>Таблица</translation>
+    </message>
+    <message>
+        <source>返回文件预览</source>
+        <translation>Вернуться к просмотру файла</translation>
+    </message>
+    <message>
+        <source>以表格查看，可选中和复制单元格</source>
+        <translation>Показать таблицу для выделения и копирования ячеек</translation>
+    </message>
+</context>
+<context>
     <name>SyntaxSheet</name>
     <message>
         <source>点一下例子，就加到搜索框里</source>
@@ -18777,6 +18800,30 @@
     <message>
         <source>诊断包已生成，把 WinShun-diagnostics.zip 发给开发者即可</source>
         <translation>Диагностический архив готов. Отправьте WinShun-diagnostics.zip разработчику.</translation>
+    </message>
+    <message>
+        <source>文件超过 64 MB，请用 Excel 或 WPS 打开后复制</source>
+        <translation>Файл больше 64 МБ. Для копирования ячеек откройте его в Excel или WPS.</translation>
+    </message>
+    <message>
+        <source>表格已加密，请用 Excel 或 WPS 打开并输入密码</source>
+        <translation>Откройте зашифрованную книгу в Excel или WPS и введите пароль.</translation>
+    </message>
+    <message>
+        <source>没有可复制的单元格</source>
+        <translation>Нет ячеек для копирования</translation>
+    </message>
+    <message>
+        <source>读取单元格时出错，文件可能被占用。请稍后重试，仍有问题请从设置导出 WinShun-diagnostics.zip</source>
+        <translation>Не удалось прочитать ячейки. Возможно, файл занят. Повторите попытку позже. Если ошибка останется, экспортируйте WinShun-diagnostics.zip в настройках.</translation>
+    </message>
+    <message>
+        <source>表格格式不支持或文件已损坏，请用 Excel 或 WPS 打开后另存为 .xlsx</source>
+        <translation>Формат не поддерживается или файл повреждён. Откройте его в Excel или WPS и сохраните копию в формате .xlsx.</translation>
+    </message>
+    <message>
+        <source>仅显示部分单元格</source>
+        <translation>Показана только часть ячеек</translation>
     </message>
 </context>
 <context>

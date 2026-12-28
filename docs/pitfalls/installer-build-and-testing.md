@@ -95,6 +95,8 @@ inja -t query cmake_object_order_depends_target_<目标> 看有没有排上。(#
 
 ### 单元测试与离屏探针
 
+- **Excel 预览探针退了，隐藏桌面还在**：Office 的预览服务由 COM 启动，短时探针退出后可能留下 `EXCEL.EXE -Embedding`，连续换桌面截图时还遇到过 `giving 0x86420004` → 只测内置表格时，给测试自己建的工作簿写入 `Zone.Identifier`（`ZoneId=3`），核对返回预览后仍保留标记。需要测原样预览时单独跑带真实处理程序的用例。检查残留时按测试桌面枚举窗口并核对进程、启动时间和命令行，不能按进程名清理。
+
 - **模拟点击点在真实应用上，测试把程序真的启动了（2026-12-20）**：`--apps-grid` 列的是这台电脑自己的应用，点图标角上的星标时，隐去的窗口恰好收到系统的“鼠标离开”，星标消失，这一下落到图标上，用户桌面上开了 17 个管理员权限的 Application Verifier → 移动和点击之间不跑事件循环，按下前一刻确认要点的控件就在那里，不在就不按；只想知道点击归谁时，直接问判断函数。同理，`tst_contentpane` 双击的列分隔线曾滚到右侧窗格底下，点中了窗格的布局按钮（时过时不过）→ 先滚进可见范围再点。
 - **“离屏”的探针窗口跑到用户屏幕上、测试写了用户的剪贴板（2026-12-19）**：带 `Placement` 的探针先把窗口放在 24000 像素外，`Placement` 一调整大小就把它挪回真实屏幕，`tst_contentpane` 因此在用户眼前开了 9 秒，画面还跟着真实屏幕的大小和鼠标位置变；它验证复制时又直接写系统剪贴板 → 探针里有 `Placement` 就先调 `keepWindowsUnseen()`（窗口在原处但隐去，鼠标也点不到），要验证复制就接管输出（`ContentPane::setCopier`）；写完用 `GetClipboardSequenceNumber` 前后对一下。
 - **怀疑越界或用了已释放的内存（#791 那类），又不好复现**：全部测试带 AddressSanitizer 跑一遍 → `cmake --preset asan -DWINSHUN_WARNINGS_AS_ERRORS=OFF` 再加 `-DCMAKE_CXX_FLAGS="/DWIN32 /D_WINDOWS /EHsc /fsanitize=address"`、`-DCMAKE_C_FLAGS="/DWIN32 /D_WINDOWS /fsanitize=address"`（第三方库一起带上），`cmake --build build\asan`；每个 `tst_*.exe` 用 `testscope run <秒> <桌面名> <输出文件> -- <程序>` 在隐藏桌面跑，`PATH` 里要有 `cl.exe` 所在目录（`clang_rt.asan_dynamic-x86_64.dll`），在输出里搜 `AddressSanitizer`。不算问题的：沙箱里的进程找不到那个 DLL（`0xC0000135`）、作业的内存上限、要前台的测试、Windows 自己的 `GdiConvertBitmapV5`。读文件的解析器另有 `build\asan\wsfuzz.exe`。全量约 20 分钟、12.6 GB，用完删 `build\asan`。

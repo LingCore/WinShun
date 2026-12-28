@@ -3083,6 +3083,10 @@
         <source>选择左侧文件查看详情</source>
         <translation>選擇左側檔案檢視詳情</translation>
     </message>
+    <message>
+        <source>这张工作表没有可复制的单元格</source>
+        <translation>此工作表沒有可複製的儲存格</translation>
+    </message>
 </context>
 <context>
     <name>CopyLinkButton</name>
@@ -14194,6 +14198,25 @@
     </message>
 </context>
 <context>
+    <name>SpreadsheetButton</name>
+    <message>
+        <source>返回预览</source>
+        <translation>返回預覽</translation>
+    </message>
+    <message>
+        <source>表格</source>
+        <translation>表格</translation>
+    </message>
+    <message>
+        <source>返回文件预览</source>
+        <translation>返回檔案預覽</translation>
+    </message>
+    <message>
+        <source>以表格查看，可选中和复制单元格</source>
+        <translation>以表格檢視，可選取並複製儲存格</translation>
+    </message>
+</context>
+<context>
     <name>SyntaxSheet</name>
     <message>
         <source>点一下例子，就加到搜索框里</source>
@@ -18597,6 +18620,30 @@
     <message>
         <source>诊断包已生成，把 WinShun-diagnostics.zip 发给开发者即可</source>
         <translation>診斷包已生成，把 WinShun-diagnostics.zip 發給開發者即可</translation>
+    </message>
+    <message>
+        <source>文件超过 64 MB，请用 Excel 或 WPS 打开后复制</source>
+        <translation>檔案超過 64 MB，請用 Excel 或 WPS 開啟後複製</translation>
+    </message>
+    <message>
+        <source>表格已加密，请用 Excel 或 WPS 打开并输入密码</source>
+        <translation>表格已加密，請用 Excel 或 WPS 開啟並輸入密碼</translation>
+    </message>
+    <message>
+        <source>没有可复制的单元格</source>
+        <translation>沒有可複製的儲存格</translation>
+    </message>
+    <message>
+        <source>读取单元格时出错，文件可能被占用。请稍后重试，仍有问题请从设置导出 WinShun-diagnostics.zip</source>
+        <translation>讀取儲存格時發生錯誤，檔案可能被佔用。請稍後重試，仍有問題請從設定匯出 WinShun-diagnostics.zip</translation>
+    </message>
+    <message>
+        <source>表格格式不支持或文件已损坏，请用 Excel 或 WPS 打开后另存为 .xlsx</source>
+        <translation>表格格式不支援或檔案已損壞，請用 Excel 或 WPS 開啟後另存新檔 .xlsx</translation>
+    </message>
+    <message>
+        <source>仅显示部分单元格</source>
+        <translation>僅顯示部分儲存格</translation>
     </message>
 </context>
 <context>

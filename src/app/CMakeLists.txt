@@ -280,6 +280,7 @@ set(qml_files
     qml/MarkdownOutlineButton.qml
     qml/PdfPreview.qml
     qml/PdfTextButton.qml
+    qml/SpreadsheetButton.qml
     qml/PdfThumbnailsButton.qml
     qml/VideoPreview.qml
     qml/HoverTip.qml

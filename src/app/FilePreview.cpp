@@ -426,6 +426,9 @@ std::pair<int, int> countFolder(const QString& path, bool* more, const std::func
 // What the worker found out about a file.
 struct FilePreview::Loaded {
     Kind kind = Message;
+    bool spreadsheet = false;
+    bool tableMode = false;
+    std::shared_ptr<const tableproto::Workbook> workbook;
     QImage image; // Picture; Facts: the thumbnail or icon
     QSize imageSize; // Picture: as decoded
     QString summary;
@@ -478,6 +481,27 @@ QString extractorStartMessage(const DocExtractor::StartFailure& failure)
             .arg(QString::fromLatin1(failure.step))
             .arg(failure.error);
     return tr("后台读取程序 WinShunExtract.exe 未能启动。请稍后再试；若仍失败，请到「设置 › 常规 › 诊断日志」导出 WinShun-diagnostics.zip 发给开发者");
+}
+
+static QString tableReadError(const DocExtractor::TableResult& result)
+{
+    using extractproto::Status;
+    const auto failure = result.retry ? previewReader().lastStartFailure() : DocExtractor::StartFailure {};
+    qWarning("WinShun: spreadsheet preview could not read cells (status %d, large %d, retry %d)",
+        int(result.status), int(result.large), int(result.retry));
+    diagnostics::record(u"preview-table-read"_s, {{u"status"_s, int(result.status)}, {u"large"_s, result.large},
+        {u"retry"_s, result.retry}, {u"start_error"_s, static_cast<qint64>(failure.error)}});
+    if (result.large)
+        return FilePreview::tr("文件超过 64 MB，请用 Excel 或 WPS 打开后复制");
+    if (result.retry)
+        return extractorStartMessage(failure);
+    if (result.status == Status::Encrypted)
+        return FilePreview::tr("表格已加密，请用 Excel 或 WPS 打开并输入密码");
+    if (result.status == Status::NoText || result.status == Status::Ok)
+        return FilePreview::tr("没有可复制的单元格");
+    if (result.status == Status::Failed)
+        return FilePreview::tr("读取单元格时出错，文件可能被占用。请稍后重试，仍有问题请从设置导出 WinShun-diagnostics.zip");
+    return FilePreview::tr("表格格式不支持或文件已损坏，请用 Excel 或 WPS 打开后另存为 .xlsx");
 }
 
 // Opens a PDF for its pages and draws the one it opens at: `at`, or the first
@@ -1308,6 +1332,8 @@ void FilePreview::follow(const std::optional<Item>& item)
         clearDiagnosticsNotice();
         m_reading = false;
         m_kind = Message;
+        clearTable();
+        setSelection(0, 0, 0, 0);
         closePages();
         m_plain = Formatted;
         m_plainNote.clear();
@@ -1320,7 +1346,7 @@ void FilePreview::follow(const std::optional<Item>& item)
         return;
     }
     if (!m_item.same(*item))
-        load(*item, true);
+        load(*item, LoadMode::Follow);
 }
 
 void FilePreview::postponeHandler()
@@ -1367,6 +1393,7 @@ void FilePreview::close()
     clearDiagnosticsNotice();
     m_reading = false;
     m_kind = Loading;
+    clearTable();
     closePages();
     m_pagesTextFor.clear();
     m_plain = Formatted;
@@ -1403,6 +1430,55 @@ void FilePreview::closePages()
     m_startRow = -1;
     m_pages.close();
     m_pageRenderer->close(); // and lets go of the file
+}
+
+void FilePreview::clearTable()
+{
+    m_spreadsheet = false;
+    m_tableMode = false;
+    m_workbook.reset();
+    if (m_table)
+        m_table.release()->deleteLater(); // the Loader drops its view on contentChanged
+}
+
+void FilePreview::toggleTable()
+{
+    if (!m_open || m_external || m_reading || !m_spreadsheet)
+        return;
+    load(m_item, m_tableMode ? LoadMode::Default : LoadMode::Table);
+    m_keepPlace = true;
+}
+
+QStringList FilePreview::sheetNames() const
+{
+    QStringList names;
+    if (m_workbook) {
+        for (const auto& sheet : m_workbook->sheets)
+            names.append(QString::fromUtf8(sheet.name));
+    }
+    return names;
+}
+
+void FilePreview::showSheet(int sheet)
+{
+    if (m_workbook && sheet >= 0 && sheet < std::ssize(m_workbook->sheets))
+        m_table->previewSheet(m_workbook, sheet);
+}
+
+void FilePreview::copyTableRow(int row, bool withHeader) const
+{
+    if (m_table && row >= 0) {
+        if (const auto text = m_table->formatTsv(withHeader, row); !text.isEmpty())
+            QGuiApplication::clipboard()->setText(text);
+    }
+}
+
+void FilePreview::copyTableColumn(int column) const
+{
+    if (m_table) {
+        if (const auto text = m_table->formatColumnValues(column); !text.isEmpty())
+            QGuiApplication::clipboard()->setText(text);
+    }
 }
 
 void FilePreview::togglePages()
@@ -1502,10 +1578,11 @@ void FilePreview::setWaiting(bool slow, bool stalled)
     emit slowChanged();
 }
 
-void FilePreview::load(const Item& item, bool followed)
+void FilePreview::load(const Item& item, LoadMode mode)
 {
     const quint64 generation = ++m_generation;
-    m_handlerNotBefore = followed ? QDeadlineTimer(kFollowedHandlerWait) : QDeadlineTimer();
+    const bool asTable = mode == LoadMode::Table;
+    m_handlerNotBefore = mode == LoadMode::Follow ? QDeadlineTimer(kFollowedHandlerWait) : QDeadlineTimer();
     m_item = item;
     m_reading = true;
     m_keepPlace = false;
@@ -1518,7 +1595,8 @@ void FilePreview::load(const Item& item, bool followed)
     // and an empty window between two files is what made going through
     // the rows look slow (GitHub #186). A document's own window is gone
     // already and a video must stop: those give way at once.
-    if (m_kind != Text && m_kind != Picture && m_kind != Facts && m_kind != Message && m_kind != Archive && m_kind != Pages)
+    if (asTable || m_tableMode
+        || (m_kind != Text && m_kind != Picture && m_kind != Facts && m_kind != Message && m_kind != Archive && m_kind != Pages))
         showReading();
 
     const QStringList textTypes = m_textExtensions;
@@ -1598,7 +1676,7 @@ void FilePreview::load(const Item& item, bool followed)
         return count;
     };
     Lane* const lane = laneForNext();
-    lane->worker.post([self, lane, item, textTypes, noHandler, failed, generation, stale, split, language, pdf, drives = m_drives] {
+    lane->worker.post([self, lane, item, textTypes, noHandler, failed, generation, stale, split, language, pdf, asTable, drives = m_drives] {
         if (stale())
             return;
         // What the thread is at, until this file is done with (however it ends).
@@ -1677,13 +1755,29 @@ void FilePreview::load(const Item& item, bool followed)
             };
             constexpr DWORD kNotHere = FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS;
             const bool cloudOnly = (data.dwFileAttributes & kNotHere) != 0;
+            loaded->spreadsheet = !cloudOnly && contenttable::isSpreadsheetSuffix(suffix);
             if (isDir && !cloudOnly && (data.dwFileAttributes & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_SYSTEM)))
                 loaded->folderIcon = shellname::folderIcon(path);
             bool done = false;
             QString archiveWhy; // an archive that could not be listed: why, among its facts
             const bool isPdf = suffix == u"pdf";
             QString pdfWhy; // a PDF whose pages could not be shown: why, among its facts
-            if (isDir) {
+            if (asTable && loaded->spreadsheet) {
+                step("reading spreadsheet cells (the document reader)");
+                auto result = previewReader().extractTableFile(native, kDocumentBytes, stale);
+                if (stale())
+                    return;
+                loaded->tableMode = true;
+                if (result.status == extractproto::Status::Ok && !result.workbook.sheets.empty()) {
+                    loaded->kind = Table;
+                    if (result.workbook.truncated)
+                        summary.prepend(FilePreview::tr("仅显示部分单元格"));
+                    loaded->workbook = std::make_shared<const tableproto::Workbook>(std::move(result.workbook));
+                } else {
+                    loaded->message = tableReadError(result);
+                }
+                done = true;
+            } else if (isDir) {
                 step("counting what the folder holds");
                 bool more = false;
                 const auto [folders, files] = countFolder(path, &more, stale);
@@ -2078,6 +2172,8 @@ void FilePreview::apply(quint64 generation, std::shared_ptr<Loaded> loaded)
     m_source = loaded->source;
     m_folderIcon = loaded->folderIcon;
     m_kind = loaded->kind;
+    m_spreadsheet = loaded->spreadsheet;
+    m_tableMode = loaded->tableMode;
     m_plain = loaded->plain;
     m_plainNote = loaded->plainNote;
     m_summary = loaded->summary;
@@ -2094,6 +2190,16 @@ void FilePreview::apply(quint64 generation, std::shared_ptr<Loaded> loaded)
     ++m_revision;
     m_textInteracted = false;
     setSelection(0, 0, 0, 0);
+    if (loaded->workbook) {
+        m_workbook = std::move(loaded->workbook);
+        m_table = std::make_unique<ContentTableModel>();
+        connect(m_table.get(), &ContentTableModel::selectionChanged, this, [this] {
+            const int row = m_table->selectedRow();
+            const int col = m_table->selectedCol();
+            setPickedText(row >= 0 && col < 0 ? m_table->formatTsv(false, row) : m_table->cellTextAt(row, col));
+        });
+        showSheet(0);
+    }
     m_lineCount = loaded->lineCount;
     m_textRows = loaded->rows;
     m_lines.setStringList(loaded->lines);
@@ -2140,6 +2246,8 @@ void FilePreview::apply(quint64 generation, std::shared_ptr<Loaded> loaded)
 
 void FilePreview::showReading()
 {
+    clearTable();
+    setSelection(0, 0, 0, 0);
     m_shown = m_item;
     m_source = m_item.path;
     m_folderIcon.clear();
@@ -2313,6 +2421,7 @@ QRect FilePreview::placeBeside(QSize wanted)
         want = QSize(std::max(360, qCeil(wanted.width() / screen->devicePixelRatio()) + kPad),
             std::max(280, qCeil(wanted.height() / screen->devicePixelRatio()) + kPad + kHeader));
         break;
+    case Table:
     case Handler: want = QSize(900, tallest * 90 / 100); break;
     case Pages: { // as tall as they are, up to that: a single slide leaves no bare half of a window under it
         const int pageWidth = s_pdfThumbnails && m_pages.pageCount() > 1 && kPagesWidth >= kPdfThumbsMinWidth
@@ -2447,6 +2556,7 @@ QRect FilePreview::placeCentred(QSize wanted)
         want = QSize(820, std::clamp(chrome + kPad + kArchiveHead + m_archive.rowCount() * row, least, most.height()));
         break;
     }
+    case Table:
     case Handler:
         want = QSize(1040, most.height());
         break;

@@ -7,12 +7,14 @@ Item {
     id: table
     property real dpr: 0 // the window's, passed by the host (GitHub #111)
     readonly property real pixelRatio: dpr > 0 ? dpr : Screen.devicePixelRatio // Screen only without one
-    required property ContentPane pane
-    required property Launcher launcher
+    property ContentPane pane: null
+    property Launcher launcher: null
+    property FilePreview preview: null
     property bool textView: false
 
-    readonly property ContentTableModel tableModel: textView ? pane.textTable : pane.hitTable
-    readonly property int fontScale: pane.fontScale
+    readonly property ContentTableModel tableModel: preview ? preview.tableModel : textView ? pane.textTable : pane.hitTable
+    readonly property alias view: tableList
+    readonly property int fontScale: pane ? pane.fontScale : 100
     readonly property real scaleFactor: fontScale / 100.0
     readonly property real bodyPointSize: (fontScale === 100 ? Theme.uiBody : Math.max(9, Math.round(Theme.uiBody * scaleFactor * pixelRatio) / pixelRatio)) * 0.75
     readonly property real captionPointSize: (fontScale === 100 ? Theme.uiCaption : Math.max(8, Math.round(Theme.uiCaption * scaleFactor * pixelRatio) / pixelRatio)) * 0.75
@@ -80,7 +82,7 @@ Item {
         }
     }
     function syncTopSheet() {
-        if (pane.sheet >= 0 || tableList.count === 0) return
+        if (!pane || pane.sheet >= 0 || tableList.count === 0) return
         const idx = tableList.indexAt(tableList.contentX + gutterWidth + 4, tableList.contentY + 6)
         if (idx >= 0) {
             const item = tableList.itemAtIndex(idx)
@@ -103,12 +105,14 @@ Item {
             items.push({ text: qsTr("复制整行（含表头）"), glyph: "ph:table", action: 3 })
         if (colIdx >= 0 && colIdx < cols.length)
             items.push({ text: qsTr("复制 %1 列全部值").arg(cols[colIdx].letter), glyph: "ph:columns", action: 4 })
-        items.push({ separator: true })
-        if (tableModel.headerPinned && tableModel.headerRowNumber === rowNum)
-            items.push({ text: qsTr("恢复自动识别表头"), glyph: "ph:push-pin", action: 6 })
-        else if (rowNum > 0)
-            items.push({ text: qsTr("将第 %1 行设为表头行").arg(rowNum), glyph: "ph:push-pin", action: 5 })
-        items.push({ text: qsTr("打开文件"), action: 7 })
+        if (pane) {
+            items.push({ separator: true })
+            if (tableModel.headerPinned && tableModel.headerRowNumber === rowNum)
+                items.push({ text: qsTr("恢复自动识别表头"), glyph: "ph:push-pin", action: 6 })
+            else if (rowNum > 0)
+                items.push({ text: qsTr("将第 %1 行设为表头行").arg(rowNum), glyph: "ph:push-pin", action: 5 })
+            items.push({ text: qsTr("打开文件"), action: 7 })
+        }
         cellMenuLoader.active = true
         if (cellMenuLoader.item)
             cellMenuLoader.item.popup(rowIdx, "tableCell", items, globalPos, false)
@@ -124,7 +128,7 @@ Item {
             items.push({ text: qsTr("复制 %1 列全部值").arg(cols[colIdx].letter), glyph: "ph:columns", action: 4 })
             items.push({ text: qsTr("自适应本列宽度"), glyph: "ph:arrows-horizontal", action: 8 })
         }
-        if (tableModel.headerRowNumber > 0 || tableModel.headerPinned) {
+        if (pane && (tableModel.headerRowNumber > 0 || tableModel.headerPinned)) {
             items.push({ separator: true })
             if (tableModel.headerPinned)
                 items.push({ text: qsTr("恢复自动识别表头"), glyph: "ph:push-pin", action: 6 })
@@ -161,12 +165,36 @@ Item {
         }
     }
 
+    Connections {
+        target: table.tableModel
+        function onModelReset() {
+            cellMenuLoader.item?.dismiss()
+            tableList.contentX = 0
+            tableList.positionViewAtBeginning()
+        }
+        enabled: table.preview !== null
+    }
+    TapHandler {
+        enabled: table.preview !== null && (cellMenuLoader.item?.visible ?? false)
+        onPressedChanged: if (pressed) cellMenuLoader.item.dismiss()
+    }
     Loader {
         id: cellMenuLoader
         active: false
         sourceComponent: ContextMenu {
-            host: table.launcher
+            host: table.preview ?? table.launcher
             onTriggered: (row, action) => {
+                if (table.preview) {
+                    if (action === 1)
+                        table.preview.copySelection()
+                    else if (action === 2 || action === 3)
+                        table.preview.copyTableRow(table.menuRow, action === 3)
+                    else if (action === 4)
+                        table.preview.copyTableColumn(table.menuCol)
+                    else if (action === 8)
+                        table.tableModel.autoFitColumn(table.menuCol)
+                    return
+                }
                 if (action === 1)
                     table.pane.copyTableCell(table.menuRow, table.menuCol, table.textView)
                 else if (action === 2)
@@ -367,6 +395,7 @@ Item {
                 }
                 MouseArea {
                     id: cornerArea
+                    enabled: table.pane !== null
                     anchors.fill: parent
                     hoverEnabled: true
                     acceptedButtons: Qt.RightButton
@@ -412,12 +441,13 @@ Item {
             bottomMargin: horizontalScroll.visible ? 10 : 0
             flickableDirection: Flickable.AutoFlickIfNeeded
             boundsBehavior: Flickable.StopAtBounds
-            activeFocusOnTab: true
+            activeFocusOnTab: table.pane !== null
             Accessible.role: Accessible.Table
             Accessible.name: table.textView ? qsTr("表格全文预览") : qsTr("表格匹配结果")
 
             onContentYChanged: table.syncTopSheet()
 
+            Keys.enabled: table.pane !== null
             Keys.onPressed: event => {
                 const mods = event.modifiers & ~Qt.KeypadModifier
                 if (event.key === Qt.Key_C && mods === Qt.ControlModifier) {
@@ -483,6 +513,7 @@ Item {
             }
 
             WheelHandler {
+                enabled: table.pane !== null
                 acceptedModifiers: Qt.ControlModifier
                 onWheel: event => {
                     if (event.angleDelta.y !== 0)
@@ -706,16 +737,21 @@ Item {
                     z: 5
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                     onClicked: mouse => {
-                        tableList.forceActiveFocus()
                         const inGutter = (mouse.x - tableList.contentX) < table.gutterWidth
                         const colIdx = inGutter ? -1 : table.columnAtX(mouse.x - table.gutterWidth)
-                        table.pane.selectTableCell(rowItem.index, colIdx, table.textView)
+                        if (table.preview) {
+                            // The launcher or Explorer still owns Ctrl+C and the arrow keys.
+                            table.tableModel.setSelection(rowItem.index, colIdx)
+                        } else {
+                            tableList.forceActiveFocus()
+                            table.pane.selectTableCell(rowItem.index, colIdx, table.textView)
+                        }
                         if (mouse.button === Qt.RightButton)
                             table.openCellMenu(rowItem.index, colIdx, rowItem.sheetIndex, rowItem.rowNumber,
                                 rowMouse.mapToGlobal(mouse.x, mouse.y))
                     }
                     onDoubleClicked: mouse => {
-                        if (mouse.button === Qt.LeftButton)
+                        if (table.pane && mouse.button === Qt.LeftButton)
                             table.pane.activateTableRow(rowItem.index, table.textView)
                     }
                 }
@@ -724,8 +760,9 @@ Item {
             Text {
                 anchors.centerIn: parent
                 width: parent.width - 32
-                visible: tableList.count === 0 && !table.pane.busy
-                text: table.pane.title.length > 0 ? qsTr("没有可显示的内容，请检查筛选条件或读取提示") : qsTr("选择左侧文件查看详情")
+                visible: tableList.count === 0 && !table.pane?.busy
+                text: table.preview ? qsTr("这张工作表没有可复制的单元格")
+                    : table.pane.title.length > 0 ? qsTr("没有可显示的内容，请检查筛选条件或读取提示") : qsTr("选择左侧文件查看详情")
                 wrapMode: Text.Wrap
                 horizontalAlignment: Text.AlignHCenter
                 color: Theme.subtext

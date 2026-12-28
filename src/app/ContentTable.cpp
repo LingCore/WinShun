@@ -9,6 +9,12 @@ using namespace Qt::StringLiterals;
 
 namespace ws::contenttable {
 
+bool isSpreadsheetSuffix(QStringView suffix)
+{
+    return suffix == u"xlsx" || suffix == u"xlsm" || suffix == u"xls" || suffix == u"xlt"
+        || suffix == u"xltx" || suffix == u"xltm" || suffix == u"et";
+}
+
 namespace {
 
 bool isNumericOrDateLike(std::string_view text)
@@ -454,6 +460,11 @@ int ContentTableModel::measureCellWidth(const QString& text) const
             units += 8.2;
     }
     return static_cast<int>(std::ceil(units)) + 26;
+}
+
+void ContentTableModel::previewSheet(std::shared_ptr<const tableproto::Workbook> workbook, int sheet)
+{
+    assign(std::move(workbook), {}, {}, {}, {}, {}, {}, sheet, true, {}, false, {}, {});
 }
 
 void ContentTableModel::assign(std::shared_ptr<const tableproto::Workbook> workbook,

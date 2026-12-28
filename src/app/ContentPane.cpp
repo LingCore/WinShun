@@ -55,19 +55,12 @@ doctext::DocText plainText(const QString& text, bool cut)
 bool isTabularSuffix(const QString& path)
 {
     const QString suffix = QFileInfo(path).suffix().toLower();
-    static const QStringList kKinds {u"xlsx"_s, u"xlsm"_s, u"xls"_s, u"xlt"_s, u"xltx"_s, u"xltm"_s, u"et"_s, u"csv"_s, u"tsv"_s};
-    return kKinds.contains(suffix);
+    return contenttable::isSpreadsheetSuffix(suffix) || suffix == u"csv" || suffix == u"tsv";
 }
 bool isDelimitedSuffix(const QString& path)
 {
     const QString suffix = QFileInfo(path).suffix().toLower();
     return suffix == u"csv" || suffix == u"tsv";
-}
-bool isSpreadsheetDocSuffix(const QString& path)
-{
-    const QString suffix = QFileInfo(path).suffix().toLower();
-    static const QStringList kKinds {u"xlsx"_s, u"xlsm"_s, u"xls"_s, u"xlt"_s, u"xltx"_s, u"xltm"_s, u"et"_s};
-    return kKinds.contains(suffix);
 }
 QString readError(filetext::Status status)
 {
@@ -221,7 +214,7 @@ struct ContentPane::Worker {
         if (!doc || cancel())
             return {};
         const QString suffix = QFileInfo(path).suffix().toLower();
-        if (isSpreadsheetDocSuffix(path) || !doc->sheets.isEmpty()) {
+        if (contenttable::isSpreadsheetSuffix(QFileInfo(path).suffix().toLower()) || !doc->sheets.isEmpty()) {
             if (!extractor)
                 extractor = std::make_unique<DocExtractor>(1, DocExtractor::Priority::Normal);
             const auto res = extractor->extractTableFile(path.toStdWString(), limit, cancel);

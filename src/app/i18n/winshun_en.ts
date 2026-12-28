@@ -3094,6 +3094,10 @@
         <source>选择左侧文件查看详情</source>
         <translation>Select a file to view its details</translation>
     </message>
+    <message>
+        <source>这张工作表没有可复制的单元格</source>
+        <translation>This sheet has no cells to copy</translation>
+    </message>
 </context>
 <context>
     <name>CopyLinkButton</name>
@@ -14226,6 +14230,25 @@ Double-click grip: expand/collapse search panel</translation>
     </message>
 </context>
 <context>
+    <name>SpreadsheetButton</name>
+    <message>
+        <source>返回预览</source>
+        <translation>Back to preview</translation>
+    </message>
+    <message>
+        <source>表格</source>
+        <translation>Table</translation>
+    </message>
+    <message>
+        <source>返回文件预览</source>
+        <translation>Back to file preview</translation>
+    </message>
+    <message>
+        <source>以表格查看，可选中和复制单元格</source>
+        <translation>View as a table to select and copy cells</translation>
+    </message>
+</context>
+<context>
     <name>SyntaxSheet</name>
     <message>
         <source>点一下例子，就加到搜索框里</source>
@@ -18687,6 +18710,30 @@ Run it with normal rights to preview this file</translation>
     <message>
         <source>诊断包已生成，把 WinShun-diagnostics.zip 发给开发者即可</source>
         <translation>Diagnostics ready. Send WinShun-diagnostics.zip to the developer.</translation>
+    </message>
+    <message>
+        <source>文件超过 64 MB，请用 Excel 或 WPS 打开后复制</source>
+        <translation>This file is over 64 MB. Open it in Excel or WPS to copy cells.</translation>
+    </message>
+    <message>
+        <source>表格已加密，请用 Excel 或 WPS 打开并输入密码</source>
+        <translation>Open this encrypted workbook in Excel or WPS and enter the password.</translation>
+    </message>
+    <message>
+        <source>没有可复制的单元格</source>
+        <translation>No cells to copy</translation>
+    </message>
+    <message>
+        <source>读取单元格时出错，文件可能被占用。请稍后重试，仍有问题请从设置导出 WinShun-diagnostics.zip</source>
+        <translation>Could not read the cells. The file may be in use. Try again later. If the problem persists, export WinShun-diagnostics.zip from Settings.</translation>
+    </message>
+    <message>
+        <source>表格格式不支持或文件已损坏，请用 Excel 或 WPS 打开后另存为 .xlsx</source>
+        <translation>The format is unsupported or the file is damaged. Open it in Excel or WPS and save a copy as .xlsx.</translation>
+    </message>
+    <message>
+        <source>仅显示部分单元格</source>
+        <translation>Only some cells are shown</translation>
     </message>
 </context>
 <context>

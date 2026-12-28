@@ -9,6 +9,7 @@
 #include "Launcher.h"
 #include "Placement.h"
 #include "Preview.h"
+#include "QuickLook.h"
 #include "SystemCatalog.h"
 #include "WindowFrame.h"
 #include "platform/ClipboardWatcher.h"
@@ -35,6 +36,8 @@
 #include <QTemporaryDir>
 #include <QTimer>
 #include <miniz.h>
+#include <windows.h>
+#include <psapi.h>
 
 #include <functional>
 
@@ -131,6 +134,105 @@ QByteArray richSpreadsheet()
     mz_zip_writer_end(&zip);
     return result;
 }
+}
+
+bool checkSpreadsheetPreview(QQmlEngine* engine, const QDir& output, int width)
+{
+    keepWindowsUnseen();
+    QTemporaryDir temp;
+    if (!temp.isValid()) return false;
+    QFile file(temp.filePath(u"月度订单明细.xlsx"_s));
+    const auto bytes = richSpreadsheet();
+    if (bytes.isEmpty() || !file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size()) return false;
+    file.close();
+    // Exercise the downloaded-file path without starting an Office COM server
+    // on every short-lived screenshot desktop. The panel test covers native Office.
+    QFile zone(file.fileName() + u":Zone.Identifier"_s);
+    if (!zone.open(QIODevice::WriteOnly) || zone.write("[ZoneTransfer]\r\nZoneId=3\r\n") <= 0) return false;
+    zone.close();
+    QuickLook quick(temp.filePath(u"quicklook.ini"_s));
+    auto& look = *quick.preview();
+    look.setBuiltInOnly(true);
+    look.addImageProviders(engine);
+    WindowFrame frame(false);
+    QQmlComponent component(engine, u"WinShun"_s, u"PreviewWindow"_s);
+    std::unique_ptr<QObject> root(component.createWithInitialProperties({
+        {u"preview"_s, QVariant::fromValue(&look)}, {u"frame"_s, QVariant::fromValue(&frame)},
+        {u"quickLook"_s, QVariant::fromValue(&quick)}}));
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    if (!window) return false;
+    window->create();
+    frame.setWindow(window);
+    look.setWindowFactory([window] { return window; });
+    look.setStandalone(QGuiApplication::primaryScreen());
+    look.setUserSize(QSize(width > 0 ? width : 760, 420));
+    const auto click = [window](QQuickItem* item, QPointF point, Qt::MouseButton button = Qt::LeftButton) {
+        const QPointF at = item->mapToScene(point);
+        QMouseEvent press(QEvent::MouseButtonPress, at, window->mapToGlobal(at), button, button, {});
+        QMouseEvent release(QEvent::MouseButtonRelease, at, window->mapToGlobal(at), button, {}, {});
+        QCoreApplication::sendEvent(window, &press);
+        QCoreApplication::sendEvent(window, &release);
+    };
+    look.show({.path = QDir::toNativeSeparators(file.fileName()), .name = QFileInfo(file).fileName()});
+    if (!until([&] { return !look.reading(); })) return false;
+    wait(150);
+    auto* button = named(window->contentItem(), u"previewSpreadsheet"_s);
+    const auto grid = [&] { return named(window->contentItem(), u"previewTable"_s); };
+    if (!button || !button->isVisible() || grid() || look.tableModel() || look.kind() != FilePreview::Text) {
+        qWarning("Expected the spreadsheet switch beside the original preview");
+        return false;
+    }
+    const auto privateKiB = [] {
+        PROCESS_MEMORY_COUNTERS_EX counters {};
+        ::GetProcessMemoryInfo(::GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof counters);
+        return counters.PrivateUsage / 1024;
+    };
+    window->grabWindow();
+    const auto before = privateKiB();
+    QElapsedTimer timer;
+    timer.start();
+    click(button, button->boundingRect().center());
+    if (!until([&] { return grid() && !look.reading(); })) return false;
+    window->grabWindow(); // a cloaked desktop need not have laid out the delegates yet
+    qInfo() << "Spreadsheet ready in ms" << timer.elapsed();
+    wait(100);
+    auto* list = named(grid(), u"contentTextTableList"_s);
+    if (!list) return false;
+    const int gutter = grid()->property("gutterWidth").toInt();
+    const int row = grid()->property("rowHeight").toInt();
+    click(list, {gutter + 16., row * 2.5});
+    wait(80);
+    // The exact selection used by both Alt+P and Space, without touching the user's clipboard.
+    const auto copyKey = [&] {
+        return spacepreview::Keys().key('C', true, {.files = true, .ctrl = true,
+            .showing = quick.isShowing(), .textPicked = quick.hasTextPicked()}, 1000);
+    };
+    const bool picked = look.selectedText() == u"SO-260301" && copyKey().act == spacepreview::Act::Copy;
+    const auto* name = named(window->contentItem(), u"previewName"_s);
+    const bool headerFits = name && name->width() >= 48;
+    const bool saved = window->grabWindow().save(output.filePath(u"spreadsheet.png"_s));
+    qInfo() << "Preview process private KiB before and after showing the sheet" << before << privateKiB();
+    click(list, {gutter + 16., row * 2.5}, Qt::RightButton);
+    wait(100);
+    QPointer<QQuickWindow> menu;
+    for (auto* candidate : QGuiApplication::topLevelWindows()) {
+        if (candidate->isVisible() && candidate->property("key").toString() == u"tableCell")
+            menu = qobject_cast<QQuickWindow*>(candidate);
+    }
+    const bool actions = menu && menu->grabWindow().save(output.filePath(u"spreadsheet-menu.png"_s));
+    auto* second = named(window->contentItem(), u"previewSheet1"_s);
+    if (!second || !second->isVisible()) return false;
+    click(second, second->boundingRect().center());
+    wait(80);
+    const bool switched = (!menu || !menu->isVisible()) && !copyKey().take && look.tableModel()->activeSheet() == 1;
+    click(list, {gutter + 16., row * 1.5});
+    const bool scoped = look.selectedText() == u"SO-260399" && !look.tableModel()->formatColumnValues(0).contains(u"SO-260301");
+    click(button, button->boundingRect().center());
+    const bool restored = until([&] { return !look.reading() && !grid(); }) && !look.hasSelection()
+        && !look.tableModel() && look.kind() == FilePreview::Text && zone.exists();
+    look.close();
+    qInfo() << "Cell, menu, sheet change, column scope, original preview:" << picked << actions << switched << scoped << restored;
+    return picked && headerFits && saved && actions && switched && scoped && restored;
 }
 
 bool checkContentPane(QQmlEngine* qml, const QDir& output)
@@ -558,10 +660,11 @@ bool checkContentPane(QQmlEngine* qml, const QDir& output)
     pane->setTab(3);
     if (resultList) resultList->setProperty("currentIndex", launcher.results()->indexOf(sheet));
     FilePreview* tabPreview = pane->filePreview();
-    // A document: through its handler, or (none here, or it failed) a thumbnail and what is known.
+    // A document: its handler, or the extracted text / file details when unavailable.
     const bool previewSettled = until([&] {
         return tabPreview->path() == sheet
-            && ((tabPreview->kind() == FilePreview::Handler && pane->previewRect().has_value()) || tabPreview->kind() == FilePreview::Facts);
+            && ((tabPreview->kind() == FilePreview::Handler && pane->previewRect().has_value())
+                || tabPreview->kind() == FilePreview::Facts || tabPreview->kind() == FilePreview::Text);
     }, 15000);
     check(u"real_handler_or_explicit_fallback"_s, previewSettled);
     results.insert(u"real_xlsx_preview_visible"_s, pane->previewRect().has_value());
@@ -574,6 +677,21 @@ bool checkContentPane(QQmlEngine* qml, const QDir& output)
     }
     check(u"preview_tab_screenshot"_s, snap(u"preview"_s));
     results.insert(u"xlsx_handler_installed"_s, PreviewHost::handlerFor(sheet).has_value());
+    auto* switchView = named(window->contentItem(), u"previewSpreadsheet"_s);
+    check(u"spreadsheet_available_in_panel"_s, switchView && until([&] { return switchView->isVisible() && !tabPreview->reading(); }));
+    if (switchView && switchView->isVisible()) {
+        QMetaObject::invokeMethod(switchView, "clicked");
+        check(u"spreadsheet_replaces_native_popup"_s, until([&] {
+            return tabPreview->kind() == FilePreview::Table && !pane->previewRect() && tabPreview->tableModel();
+        }));
+        if (auto* table = tabPreview->tableModel()) {
+            table->setSelection(0, 3); // D7, with B7 and C7 empty
+            check(u"spreadsheet_sparse_cell"_s, tabPreview->selectedText() == u"region");
+            check(u"spreadsheet_panel_screenshot"_s, snap(u"preview-cells"_s));
+            table->setSelection(0, 1);
+            check(u"empty_cell_clears_copy"_s, !tabPreview->hasSelection());
+        }
+    }
 
     // GitHub #224: the 预览 tab shows what the launcher's own preview does: a
     // Markdown file (no handler for it here, as on most PCs) as its text.
@@ -588,6 +706,7 @@ bool checkContentPane(QQmlEngine* qml, const QDir& output)
         return tabPreview->path() == markdown && tabPreview->kind() == FilePreview::Text && tabPreview->lineCount() == 6;
     }));
     check(u"markdown_preview_summary"_s, tabPreview->summary().contains(u"UTF-8"_s));
+    check(u"changing_file_clears_preview_cells"_s, !tabPreview->tableModel() && !tabPreview->hasSelection() && !tabPreview->spreadsheet());
     auto* previewBody = named(window->contentItem(), u"contentPreviewBody"_s);
     auto* previewLines = named(window->contentItem(), u"previewTextLines"_s);
     check(u"markdown_preview_drawn"_s, previewBody && previewBody->isVisible() && previewLines && previewLines->isVisible()

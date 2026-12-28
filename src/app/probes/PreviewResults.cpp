@@ -2472,6 +2472,8 @@ int runResults(const QStringList& args)
         return checkIconStandIn(&engine, out) ? 0 : 4; // the held lookup is named in the log, as it should be
     if (args.contains(u"--home-apps"_s))
         return checkHomeApps(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--spreadsheet-preview"_s))
+        return checkSpreadsheetPreview(&engine, out, valueAfter(args, u"--width").toInt()) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--content-pane"_s)) {
         engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
         return checkContentPane(&engine, out) ? std::min(g_warnings, 100) : 4;
