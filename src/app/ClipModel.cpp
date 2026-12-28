@@ -166,10 +166,21 @@ QString oneLine(QStringView text)
             line += u' ';
         space = false;
         line += c;
-        if (line.size() >= kTitleChars)
+        if (line.size() >= kTitleChars) {
+            if (c.isHighSurrogate())
+                line.chop(1);
             break;
+        }
     }
     return line;
+}
+
+QString matchExcerpt(QStringView text, qsizetype firstChar, qsizetype match)
+{
+    qsizetype from = std::max(firstChar, match - kLeadIn);
+    if (from > firstChar && text[from].isLowSurrogate())
+        --from;
+    return (from > firstChar ? u"…"_s : QString()) + oneLine(text.sliced(from));
 }
 
 bool isLocal(const QString& path)
@@ -600,12 +611,7 @@ QString ClipModel::title(const Clip& clip, bool marked) const
         const QList<std::pair<qsizetype, qsizetype>> spans = matcher.spans(words);
         if (spans.isEmpty())
             return tr("图片 %1 × %2").arg(clip.width).arg(clip.height);
-        qsizetype first = words.size();
-        for (const auto& span : spans)
-            first = std::min(first, span.first);
-        const qsizetype from = std::max<qsizetype>(0, first - kLeadIn);
-        const QString line = (from > 0 ? u"…"_s : QString()) + oneLine(QStringView(words).mid(from));
-        return tr("图片：") + mark(line);
+        return tr("图片：") + mark(matchExcerpt(words, 0, spans.front().first));
     }
     case ClipKind::Files: {
         const QStringList files = clip.files();
@@ -645,13 +651,8 @@ QString ClipModel::title(const Clip& clip, bool marked) const
     QString line = oneLine(text.mid(firstChar));
     if (!m_query.isEmpty()) {
         const QList<std::pair<qsizetype, qsizetype>> spans = matcher.spans(text);
-        if (!spans.isEmpty() && matcher.spans(line).size() < spans.size()) {
-            qsizetype first = text.size();
-            for (const auto& span : spans)
-                first = std::min(first, span.first);
-            const qsizetype from = std::max(firstChar, first - kLeadIn);
-            line = (from > firstChar ? u"…"_s : QString()) + oneLine(text.mid(from));
-        }
+        if (!spans.isEmpty() && matcher.spans(line).size() < spans.size())
+            line = matchExcerpt(text, firstChar, spans.front().first);
     }
     // Words that are all blank, with a page behind them: a table copied with
     // its cells empty (ClipboardWatcher, GitHub #729), from PowerPoint (HTML)

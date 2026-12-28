@@ -413,6 +413,10 @@ private slots:
         ClipStore store(dir.filePath(u"history"_s));
         QVERIFY(store.open(kStart));
         const qint64 words = store.add(text(u"  <b>会议纪要</b> & 待办\n第二行"_s), kStart);
+        // An emoji straddles each cut, at the end of the normal preview
+        // and at the start of the excerpt around a match deep in the text.
+        const QString body = QString(199, u'字') + u"📅"_s + QString(500, u'字') + u"📅"_s + QString(15, u'字') + u"会议"_s;
+        const qint64 longEntry = store.add(text(body), kStart);
         ClipCapture picture;
         picture.kind = ClipKind::Image;
         picture.width = 320;
@@ -423,6 +427,7 @@ private slots:
         QBuffer png(&picture.imageData);
         QVERIFY(png.open(QIODevice::WriteOnly) && pixels.save(&png, "PNG"));
         const qint64 image = store.add(picture, kStart + 1);
+        store.setPictureText(image, body);
         const qint64 hidden = store.add(text(u"sk-live-51HqTestKey"_s), kStart + 2);
         store.setNote(hidden, u"支付接口的密钥"_s);
         store.setMasked(std::array {hidden}, true);
@@ -447,6 +452,7 @@ private slots:
         const auto spoken = [&](qint64 id) { return model.data(model.index(model.rowOf(id)), ClipModel::SpokenRole).toString(); };
         const auto title = [&](qint64 id) { return model.data(model.index(model.rowOf(id)), ClipModel::TitleRole).toString(); };
         QCOMPARE(spoken(words), u"<b>会议纪要</b> & 待办 第二行"_s);
+        QVERIFY(spoken(longEntry).isValidUtf16());
         QVERIFY(title(words).contains(u"&lt;b&gt;"_s)); // the title is StyledText
         QCOMPARE(spoken(image), u"图片 320 × 240"_s);
         QCOMPARE(spoken(hidden), u"支付接口的密钥"_s);
@@ -466,6 +472,13 @@ private slots:
         model.setRows(store.find({}), u"待办"_s);
         QVERIFY(title(words).contains(u"<font"_s));
         QCOMPARE(spoken(words), u"<b>会议纪要</b> & 待办 第二行"_s);
+        const ClipFilter filter {.query = u"hy"_s};
+        model.setRows(store.find(filter), filter.query);
+        for (const auto id : {longEntry, image}) {
+            QVERIFY(spoken(id).isValidUtf16());
+            QVERIFY(spoken(id).contains(u"会议"_s));
+            QVERIFY(title(id).contains(u"<font"_s));
+        }
 
         // Told again when the title may have changed (a picture's words read).
         QSignalSpy changed(&model, &ClipModel::dataChanged);

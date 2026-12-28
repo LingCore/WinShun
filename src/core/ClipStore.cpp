@@ -22,12 +22,15 @@
 #include <QSqlQuery>
 
 #include <algorithm>
+#include <array>
+#include <compare>
 #include <condition_variable>
 #include <deque>
 #include <future>
 #include <limits>
 #include <mutex>
 #include <optional>
+#include <ranges>
 #include <stop_token>
 #include <thread>
 #include <type_traits>
@@ -52,6 +55,13 @@ constexpr qint64 kDayMs = 24ll * 60 * 60 * 1000;
 constexpr int kMaskedSecret = 2; // the masked column: 1 kept from view by hand, 2 as a key found (Clip::secret)
 constexpr qsizetype kPinyinChars = 4096; // pinyin is for words near the start: searching it further costs too much
 constexpr quint32 kFormatsMagic = 0x57534631; // "WSF1": packClipFormats()
+
+QString limitedText(const QString& text, qsizetype units)
+{
+    if (units > 0 && text.size() > units && text.at(units - 1).isHighSurrogate())
+        --units;
+    return text.left(units);
+}
 
 QString unquoted(QString line)
 {
@@ -264,11 +274,16 @@ QString joinedSource(QStringView source)
     return source.toString().remove(u' ').remove(QChar(0x3000));
 }
 
+bool hasSourceSpace(QStringView source)
+{
+    return source.contains(u' ') || source.contains(QChar(0x3000));
+}
+
 bool sameSourceWord(QStringView source, QStringView word)
 {
     if (source.size() == word.size())
         return source.compare(word, Qt::CaseInsensitive) == 0;
-    return source.size() > word.size() && (source.contains(u' ') || source.contains(QChar(0x3000)))
+    return source.size() > word.size() && hasSourceSpace(source)
         && joinedSource(source).compare(word, Qt::CaseInsensitive) == 0;
 }
 
@@ -285,8 +300,16 @@ ClipMatcher::ClipMatcher(const QString& query, std::span<const Clip> history)
             continue;
         Term term {source ? word.mid(1) : word, std::nullopt};
         const std::string folded = term.text.toLower().toStdString();
-        if (pinyin::isPinyinTerm(folded))
+        if (pinyin::isPinyinTerm(folded)) {
             term.pinyin.emplace(folded);
+            // Pinyin covers ASCII literals too. Overlap enough to catch
+            // a word crossing the boundary. Qt also folds ſ to s and K to k,
+            // so keep its full search for those letters.
+            if (folded.find_first_of("ks") == std::string::npos)
+                term.literalFrom = kPinyinChars - term.text.size() + 1;
+        } else if (std::ranges::all_of(term.text, [](QChar c) { return pinyin::isHan(c.unicode()); })) {
+            term.literalCase = Qt::CaseSensitive; // Han has no case
+        }
         (source ? m_sourceTerms : m_terms).append(std::move(term));
     }
     // The source picker marks a complete word as selected. Resolve it before
@@ -298,24 +321,16 @@ ClipMatcher::ClipMatcher(const QString& query, std::span<const Clip> history)
     }
 }
 
-bool ClipMatcher::find(const Term& term, QStringView text, qsizetype* start, qsizetype* length)
+std::optional<pinyin::Span> ClipMatcher::Term::findPinyin(QStringView value) const
 {
-    const qsizetype i = text.indexOf(term.text, 0, Qt::CaseInsensitive);
-    if (i >= 0) {
-        *start = i;
-        *length = term.text.size();
+    return pinyin ? pinyin->findUtf16(value.left(kPinyinChars)) : std::nullopt;
+}
+
+bool ClipMatcher::Term::matches(QStringView value) const
+{
+    if (findPinyin(value))
         return true;
-    }
-    if (!term.pinyin || !term.pinyin->valid())
-        return false;
-    const QStringView head = text.left(kPinyinChars);
-    const auto span = term.pinyin->findUtf16(
-        std::u16string_view(reinterpret_cast<const char16_t*>(head.utf16()), static_cast<std::size_t>(head.size())));
-    if (!span)
-        return false;
-    *start = static_cast<qsizetype>(span->start);
-    *length = static_cast<qsizetype>(span->length);
-    return true;
+    return value.size() >= literalFrom + text.size() && value.indexOf(text, literalFrom, literalCase) >= 0;
 }
 
 bool ClipMatcher::matchesSource(QStringView source) const
@@ -324,22 +339,21 @@ bool ClipMatcher::matchesSource(QStringView source) const
         return true;
     if (m_exactSource)
         return sameSourceWord(source, m_sourceTerms.front().text);
-    qsizetype start = 0;
-    qsizetype length = 0;
     QString joined; // the name without its spaces, made when a term is not in the name as it is
     return std::ranges::all_of(m_sourceTerms, [&](const Term& term) {
-        if (find(term, source, &start, &length))
+        if (term.matches(source))
             return true;
-        if (joined.isEmpty())
+        if (joined.isEmpty()) {
+            if (!hasSourceSpace(source))
+                return false;
             joined = joinedSource(source);
-        return joined.size() != source.size() && find(term, joined, &start, &length);
+        }
+        return term.matches(joined);
     });
 }
 
 bool ClipMatcher::matches(const Clip& clip, bool linkTitles) const
 {
-    qsizetype start = 0;
-    qsizetype length = 0;
     if (!matchesSource(clip.source))
         return false;
     const QString& text = clip.searchText(); // a picture: the words in it
@@ -347,8 +361,8 @@ bool ClipMatcher::matches(const Clip& clip, bool linkTitles) const
     for (const Term& term : m_terms) { // each in the entry, or in the user's note for it (GitHub #267)
         // One kept from view: not by what it says (a row found would tell).
         // A link also by its page's title (GitHub #573), which its row shows.
-        if ((clip.masked || !(find(term, text, &start, &length) || (titled && find(term, clip.title, &start, &length))))
-            && (clip.note.isEmpty() || !find(term, clip.note, &start, &length)))
+        if ((clip.masked || !(term.matches(text) || (titled && term.matches(clip.title))))
+            && (clip.note.isEmpty() || !term.matches(clip.note)))
             return false;
     }
     return true;
@@ -358,9 +372,7 @@ bool ClipMatcher::matchesNote(const Clip& clip) const
 {
     if (m_terms.isEmpty() || clip.note.isEmpty())
         return false;
-    qsizetype start = 0;
-    qsizetype length = 0;
-    return std::ranges::any_of(m_terms, [&](const Term& term) { return find(term, clip.note, &start, &length); });
+    return std::ranges::any_of(m_terms, [&](const Term& term) { return term.matches(clip.note); });
 }
 
 std::vector<ClipSource> clipSources(const std::vector<Clip>& clips)
@@ -399,10 +411,11 @@ QList<std::pair<qsizetype, qsizetype>> ClipMatcher::spans(QStringView text) cons
     std::ranges::stable_sort(order, std::ranges::greater {}, [](const Term* term) { return term->text.size(); });
     QList<std::pair<qsizetype, qsizetype>> spans;
     for (const Term* term : order) {
-        qsizetype start = placeToMark(text, term->text, spans);
-        qsizetype length = term->text.size();
-        if (start >= 0 || find(*term, text, &start, &length)) // else as pinyin
-            spans.append({start, length});
+        const qsizetype start = placeToMark(text, term->text, spans);
+        if (start >= 0)
+            spans.append({start, term->text.size()});
+        else if (const auto span = term->findPinyin(text))
+            spans.append({static_cast<qsizetype>(span->start), static_cast<qsizetype>(span->length)});
     }
     std::ranges::sort(spans);
     return spans;
@@ -689,7 +702,9 @@ bool ClipStore::open(qint64 now)
             Clip clip;
             clip.id = clips.value(0).toLongLong();
             clip.kind = static_cast<ClipKind>(std::clamp(clips.value(1).toInt(), 0, static_cast<int>(ClipKind::Image)));
-            clip.text = clips.value(2).toString();
+            // SQLite substr counts code points. Apply the same UTF-16
+            // limit as a new copy even when the text contains emoji.
+            clip.text = limitedText(clips.value(2).toString(), kTextInMemory);
             clip.textLength = clips.value(3).toLongLong();
             clip.hash = clips.value(4).toByteArray();
             clip.created = clips.value(5).toLongLong();
@@ -1035,7 +1050,7 @@ qint64 ClipStore::add(const ClipCapture& capture, qint64 now, std::optional<AddD
     Clip clip;
     clip.id = id;
     clip.kind = capture.kind;
-    clip.text = capture.text.left(kTextInMemory);
+    clip.text = limitedText(capture.text, kTextInMemory);
     clip.textLength = capture.text.size();
     clip.hash = hash;
     clip.created = now;
@@ -1447,7 +1462,7 @@ void ClipStore::setNote(qint64 id, const QString& note, int color)
     if (!m_open || !c)
         return;
     // One line: what a line break or a tab was is a space.
-    const QString words = note.simplified().left(kNoteLength);
+    const QString words = limitedText(note.simplified(), kNoteLength);
     const auto hue = static_cast<std::uint8_t>(words.isEmpty() || color < 0 || color > kNoteColors ? 0 : color);
     if (c->note == words && c->noteColor == hue)
         return;
@@ -1564,7 +1579,7 @@ ClipStore::TextChange ClipStore::setText(qint64 id, const QString& edited)
     if (!m_keepsDuplicates && std::ranges::any_of(m_clips, [&](const Clip& c) { return c.id != id && c.hash == hash; }))
         return TextChange::Duplicate;
     edits->kind = kind;
-    edits->text = words.left(kTextInMemory);
+    edits->text = limitedText(words, kTextInMemory);
     edits->textLength = words.size();
     edits->hash = hash;
     // Its formatted versions (and WPS's own copy) would paste the old
@@ -1738,13 +1753,13 @@ ClipImportResult ClipStore::importClips(std::vector<ClipImportItem> items, const
         Clip& clip = p.clip;
         clip.id = m_nextId++;
         clip.kind = item.kind;
-        clip.text = item.text.left(kTextInMemory);
+        clip.text = limitedText(item.text, kTextInMemory);
         clip.textLength = item.text.size();
         clip.hash = hash;
         clip.created = item.created;
         clip.used = std::max(item.used, item.created);
         clip.source = item.source;
-        clip.note = item.note.simplified().left(kNoteLength);
+        clip.note = limitedText(item.note.simplified(), kNoteLength);
         clip.group = groupId;
         clip.rank = nextRank[groupId]++;
         clip.width = item.width;
@@ -2058,38 +2073,27 @@ std::vector<int> ClipStore::find(const ClipFilter& filter, int* pinnedLeading) c
         std::ranges::stable_sort(rows.begin(), rest.begin(), {}, rank);
         leading = static_cast<int>(rest.begin() - rows.begin());
     } else if (matcher.hasTerms()) {
-        std::vector<int> pinned;
-        for (const int row : rows) {
-            if (m_clips[static_cast<std::size_t>(row)].group == kPinned)
-                pinned.push_back(row);
-        }
-        if (!pinned.empty()) {
-            std::ranges::stable_sort(pinned, [&](int a, int b) {
-                const Clip& x = m_clips[static_cast<std::size_t>(a)];
-                const Clip& y = m_clips[static_cast<std::size_t>(b)];
-                const bool xNote = matcher.matchesNote(x);
-                const bool yNote = matcher.matchesNote(y);
-                if (xNote != yNote)
-                    return xNote;
-                return x.rank < y.rank;
-            });
-            const std::size_t promote = std::min<std::size_t>(pinned.size(), kSearchPinnedPromoted);
-            std::vector<int> reordered;
-            reordered.reserve(rows.size());
-            reordered.insert(reordered.end(), pinned.begin(), pinned.begin() + static_cast<std::ptrdiff_t>(promote));
-            const auto promoted = [&](int row) {
-                for (std::size_t k = 0; k < promote; ++k) {
-                    if (pinned[k] == row)
-                        return true;
-                }
-                return false;
-            };
-            for (const int row : rows) {
-                if (!promoted(row))
-                    reordered.push_back(row);
-            }
-            rows = std::move(reordered);
-            leading = static_cast<int>(promote);
+        // Only the few promoted pins need ordering. Look up notes outside
+        // the comparisons and keep the newest row first on equal ranks.
+        struct Pin {
+            bool withoutNoteMatch;
+            qint64 rank;
+            int row;
+            auto operator<=>(const Pin&) const = default;
+        };
+        auto pinned = rows | std::views::filter([&](int row) {
+            return m_clips[static_cast<std::size_t>(row)].group == kPinned;
+        }) | std::views::transform([&](int row) {
+            const Clip& clip = m_clips[static_cast<std::size_t>(row)];
+            return Pin {!matcher.matchesNote(clip), clip.rank, row};
+        });
+        std::array<Pin, kSearchPinnedPromoted> first;
+        const auto end = std::ranges::partial_sort_copy(pinned, first).out;
+        for (auto it = first.begin(); it != end; ++it) {
+            const auto from = rows.begin() + leading;
+            const auto found = std::find(from, rows.end(), it->row);
+            std::rotate(from, found, found + 1);
+            ++leading;
         }
     }
     if (pinnedLeading)
