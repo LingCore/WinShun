@@ -533,7 +533,7 @@ private:
         }
 
         Json out = Json::Object {{"id", "main"}, {"title", zh("两步验证码", "Two-step codes")}, {"icon", kIcon}, {"width", 560}, {"height", 540}, {"minWidth", 460},
-            {"minHeight", 520}, {"scrollable", false}, {"body", Json(std::move(body))}, {"values", Json(std::move(values))}, {"focus", focus}};
+            {"minHeight", 520}, {"scrollable", m_panel != Panel::None || m_note.isObject()}, {"body", Json(std::move(body))}, {"values", Json(std::move(values))}, {"focus", focus}};
         Json exporting = button("export", zh("导出…", "Export…"), "ph:export");
         exporting.set("disabled", accounts.empty());
         out.set("toolbar", Json::Array {button("add", zh("添加", "Add"), "ph:plus"), button("import", zh("从文件导入…", "Import a file…"), "ph:download-simple"), exporting});
