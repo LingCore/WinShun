@@ -1319,6 +1319,10 @@ private:
     // Foreground non-WinShun window when the launcher opened/focused: queried
     // lazily on m_typingWorker when the user enters ">" run mode (GitHub #626).
     HWND m_runContextWindow = nullptr;
+    // File list that had the keyboard when this search began. A script can
+    // use its selection immediately, while the launcher is still fading out.
+    HWND m_launchFileView = nullptr;
+    DWORD m_launchFilePid = 0;
     std::uint64_t m_contextFolderAsk = 0;
     std::unique_ptr<KeyPresser> m_keyPresser; // made the first time one is
     QPointer<QQuickWindow> m_window;

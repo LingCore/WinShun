@@ -566,6 +566,18 @@ void App::showLauncher(const QString& asked, const std::optional<taskbar::Spot>&
     if (front)
         ::GetWindowThreadProcessId(front, &frontPid);
     const bool externalFront = front && frontPid != ::GetCurrentProcessId();
+    m_launchFileView = nullptr;
+    if (externalFront && !launcherShown() && !inBox && !spot) {
+        GUITHREADINFO info {sizeof info};
+        if (::GetGUIThreadInfo(0, &info) && info.hwndActive == front && info.hwndFocus) {
+            const auto hit = folderview::classify(info.hwndFocus, {}, true);
+            if (hit.root == front && !hit.hosted
+                && (hit.surface == folderview::Surface::Desktop || hit.surface == folderview::Surface::Explorer)) {
+                m_launchFileView = hit.view;
+                m_launchFilePid = frontPid;
+            }
+        }
+    }
     // Optional: when opened by shortcut or double-tap from a file manager
     // window, remember it so opening a folder or Ctrl+Enter revealing a single
     // item navigates that window's current tab in place.
@@ -1102,6 +1114,7 @@ void App::launcherLostFront()
         m_launcher->systemCommandDone();
     }
     if (m_launcher->pinned()) { // stays up until Esc: over every window, or among them (PinnedStacking)
+        m_launchFileView = nullptr;
         if (m_pinnedStacking.lostFront(PinnedStacking::Clock::now()))
             applyLauncherPin(); // not to what it opened: a click elsewhere
         cancelTypingSelection();
@@ -1231,6 +1244,7 @@ void App::logLauncherLostFront(HWND front)
 void App::hideLauncher()
 {
     ++m_contextFolderAsk;
+    m_launchFileView = nullptr;
     m_runContextWindow = nullptr;
     if (m_launcher)
         m_launcher->resetContextFolder();

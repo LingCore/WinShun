@@ -1267,6 +1267,7 @@ signals:
     void resultsReplaced(); // results for a new query: select the first row
     void namesShown(); // a name search finished and its rows are in the model
     void typingAwaitedChanged();
+    void launchingExternal(); // before dispatching a single file, app or command to the shell
     void dismissRequested();
     void escaped(); // Esc closed it (dismiss), before dismissRequested: nothing opened
     // Not started: it would have needed administrator rights to start at all

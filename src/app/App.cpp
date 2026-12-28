@@ -977,6 +977,27 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     m_preview = std::make_unique<FilePreview>();
     m_preview->setWindowFactory([this] { return createPreviewWindow(); });
     m_launcher->setPreview(m_preview.get());
+    // Hiding alone activates the next window in Z order, rarely the desktop.
+    // Give the file list the front while we still have it, before a fast
+    // script can inspect the foreground. Never retry over a user's switch.
+    connect(m_launcher.get(), &Launcher::launchingExternal, this, [this] {
+        const HWND target = m_runContextWindow;
+        if (!m_launchFileView || !target || !m_window || m_launcher->pinned() || m_launcherClosing)
+            return;
+        DWORD pid = 0;
+        if (!::GetWindowThreadProcessId(target, &pid) || pid != m_launchFilePid
+            || !::IsChild(target, m_launchFileView) || !::IsWindowVisible(m_launchFileView)
+            || ::IsIconic(target) || !::IsWindowEnabled(target)
+            || ::GetForegroundWindow() != reinterpret_cast<HWND>(m_window->winId()))
+            return;
+        cancelTypingSelection();
+        restoreLauncherInputMode();
+        ::AllowSetForegroundWindow(ASFW_ANY); // as in shell::open, before giving up that permission
+        if (!::SetForegroundWindow(target)) {
+            qInfo() << "Launcher: Windows declined to return focus to the file view before launch";
+            diagnostics::record(u"launch-focus-refused"_s, {{u"desktop"_s, target == ::GetShellWindow()}});
+        }
+    });
     // Done with it (a result opened, a command run): hidden, unless pinned to
     // stay for the next one too.
     connect(m_launcher.get(), &Launcher::dismissRequested, this, [this] {

@@ -834,6 +834,7 @@ void Launcher::openFrequentApp(int index)
         return;
     const FrequentApp app = m_frequent[static_cast<std::size_t>(index)];
     remember(app.path);
+    emit launchingExternal();
     shell::launchApp(app.path, false, reportFailure(app.name));
     emit dismissRequested();
 }

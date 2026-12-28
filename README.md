@@ -153,6 +153,8 @@
 | `>ipconfig /all`、`>regedit` | 运行命令，和 `Win+R`、命令提示符一样；只打 `>` 列出运行过的 |
 | `size:>10mb`、`dm:7d` | 大于 10 MB、7 天内改过 |
 
+想用脚本处理选中的文件？在桌面或资源管理器选好文件，双击 Ctrl 搜索脚本，按回车。Win顺 会先尝试把焦点还给原来的文件列表。[查看适用范围](docs/使用说明.md#运行命令代替-winr-和命令提示符)
+
 点搜索框底栏的圆形 i 按钮，选择“搜索语法”，可以点选例子直接填入搜索框。更多写法见 [搜索语法](docs/使用说明.md#搜索语法)。
 
 ### 下载安装
@@ -445,6 +447,8 @@ All keys: [docs/features.en.md](docs/features.en.md#keys).
 | `D:\My Files\` | Goes into that folder and lists it |
 | `>ipconfig /all`, `>regedit` | Runs a command, as `Win+R` or a command prompt would; `>` alone lists those run before |
 | `size:>10mb`, `dm:7d` | Over 10 MB, changed in the last 7 days |
+
+To run a script on a selection, select files on the desktop or in File Explorer, press Ctrl twice, find the script and press Enter. WinShun tries to return focus to the file list before launch. [See how this works](docs/features.en.md#apps-and-settings).
 
 Click the round i button at the bottom of the search box, choose *Search syntax* and click an example to insert it. See [Query syntax](docs/features.en.md#file-search) for more.
 

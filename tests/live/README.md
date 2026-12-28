@@ -26,6 +26,7 @@
 | `clipboard-window` | 剪贴板窗口的按住快捷键、点选、粘贴（#538、#539） | 桌面，退出 Win顺 |
 | `list-row-names` | 读屏软件读到的行名 | 桌面，退出 Win顺 |
 | `menu-first-show` | 右键菜单第一次弹出的速度 | 桌面，退出 Win顺 |
+| `launch-focus` | 从桌面呼出搜索框，运行 AutoHotkey v2 脚本时的前台、键盘焦点和多选 | 桌面，临时选中两个图标，需 pywin32 |
 | `dialog-nav-elevated` | 管理员权限程序的“打开”对话框（#143） | 桌面，管理员 |
 | `paste-elevated`、`hold-paste` | 往管理员权限的窗口里粘贴（#277），按住快捷键粘贴（#287） | 桌面，管理员 |
 | `idle-memory` | `--idle-open-check`：内存被别的程序拿走后再呼出 | 管理员，整台电脑会卡一下 |
