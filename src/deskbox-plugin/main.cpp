@@ -1377,6 +1377,7 @@ protected:
     void shuttingDown() override
     {
         {
+            const std::lock_guard smartLock(m_smartMutex);
             const std::lock_guard lock(m_mutex);
             m_stopping = true;
         }
@@ -2250,7 +2251,10 @@ private:
 
     void triggerSmartRefresh()
     {
-        m_smartRefreshRequested = true;
+        {
+            const std::lock_guard lock(m_smartMutex);
+            m_smartRefreshRequested = true;
+        }
         m_smartCv.notify_all();
     }
 
