@@ -107,6 +107,7 @@ struct RenderState {
     std::wstring noteText;
     std::wstring statusNotice; // e.g. missing folder or loading
     bool globalPrivacy = false;
+    bool externalFolders = false;
     bool peekActive = false;
     bool snapActive = false;
     bool capsuleMode = false; // tucked against screen edge as a slim hover-expand pill
@@ -143,11 +144,12 @@ struct RenderState {
     std::vector<std::shared_ptr<const IconBitmap>> displayedIcons;
     std::function<std::shared_ptr<const IconBitmap>(const FileEntry&, int pixelSize)> iconProvider;
 
-    bool opensInsideBox(const FileEntry& entry) const
+    bool isSubfolder(const FileEntry& entry) const
     {
         const Tab* tab = box.currentTab();
         return !desktopIcon && entry.isFolder && tab && tab->kind == BoxKind::Folder;
     }
+    bool opensInsideBox(const FileEntry& entry) const { return !externalFolders && isSubfolder(entry); }
 };
 
 // Computes the next mouse-wheel scroll target matching Win顺's ListWheelScroll:

@@ -24,7 +24,7 @@ std::vector<MenuEntry> ItemMenu::entries(Lang lang, const RenderState& state, co
 {
     const bool inside = state.opensInsideBox(entry);
     return {
-        {.id = kOpen, .text = inside ? openInFileManagerText(lang) : trW(lang, L"打开", L"開啟", L"Open"),
+        {.id = kOpen, .text = state.isSubfolder(entry) ? openInFileManagerText(lang) : trW(lang, L"打开", L"開啟", L"Open"),
             .shortcut = inside ? L"" : L"Enter", .icon = PhIcon::ArrowSquareOut},
         {.id = kReveal, .text = trW(lang, L"打开所在文件夹", L"開啟所在資料夾", L"Show in Folder"), .icon = PhIcon::FolderOpen},
         MenuEntry::sep(),

@@ -993,6 +993,7 @@ Json toJson(const LayoutState& s)
         {"version", s.version},
         {"hidden", s.hidden},
         {"privacyMode", s.privacyMode},
+        {"externalFolders", s.externalFolders},
         {"nativeDesktop", s.nativeDesktop},
         {"storageParent", s.storageParent},
         {"hideDesktopIcons", s.hideDesktopIcons},
@@ -1012,6 +1013,7 @@ std::optional<LayoutState> layoutFromJson(const Json& j)
     s.version = static_cast<int>(j["version"].toInt(1));
     s.hidden = j["hidden"].toBool(false);
     s.privacyMode = j["privacyMode"].toBool(false);
+    s.externalFolders = j["externalFolders"].toBool(false);
     s.nativeDesktop = j["nativeDesktop"].toBool(false);
     s.storageParent = j["storageParent"].toString();
     s.hideDesktopIcons = !s.nativeDesktop && j["hideDesktopIcons"].toBool(false);

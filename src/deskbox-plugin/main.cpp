@@ -236,6 +236,14 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
 
     for (const std::string lang : {"zh", "zh_TW", "en"}) {
         const auto& items = lang == "en" ? sampleEn : sampleItems;
+        auto layout = deskbox::defaultLayout({0, 0, 1440, 900}, lang != "en");
+        layout.externalFolders = true;
+        const auto spec = deskbox::buildManagerWindow(layout, {.activeTab = "backups"}, {},
+            {{.name = "layout-20261226-091500", .boxCount = static_cast<int>(layout.boxes.size())}}, deskbox::langOf(lang));
+        std::ofstream manager(outDir / ("manager-" + lang + ".json"), std::ios::binary);
+        manager << spec.dump();
+        manager.close();
+        ok &= manager.good();
         for (const bool dark : {false, true}) {
             const std::wstring suffix = winshun::wide(lang) + (dark ? L"-dark.png" : L"-light.png");
             const UINT dpi = lang == "zh_TW" ? 120 : lang == "en" ? 168 : dark ? 144 : 96;
@@ -249,6 +257,10 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
             ok &= deskbox::renderThemedMenuPreview(menu, menuLook, dpi,
                 deskbox::ItemMenu::entries(menuLook.lang, state, items.front()), 0)
                 && deskbox::BoxRenderer::saveSurfacePng(menu, outDir / (L"folder-menu-" + suffix));
+            state.externalFolders = true;
+            ok &= deskbox::renderThemedMenuPreview(menu, menuLook, dpi,
+                deskbox::ItemMenu::entries(menuLook.lang, state, items.front()), 0)
+                && deskbox::BoxRenderer::saveSurfacePng(menu, outDir / (L"external-menu-" + suffix));
             box.collapsed = true;
             ok &= renderCase((L"rolled-" + suffix).c_str(), "fluent", dark, lang, dpi, box, {});
             box.collapsed = false;
@@ -1121,11 +1133,14 @@ protected:
                     m_host->applyAppearanceValues(op, bl, true);
                 return;
             }
-            if (id == "global_privacy") {
+            if (id == "global_privacy" || id == "external_folders") {
                 const bool on = ev["value"].toBool();
                 {
                     const std::lock_guard lock(m_mutex);
-                    m_layout.privacyMode = on;
+                    if (id == "global_privacy")
+                        m_layout.privacyMode = on;
+                    else
+                        m_layout.externalFolders = on;
                 }
                 saveState();
                 syncHostLayout();
@@ -1519,6 +1534,8 @@ private:
             const std::lock_guard diskLock(m_layoutWrite);
             const std::lock_guard lock(m_mutex);
             before = m_layout.hideDesktopIcons;
+            // Restoring box positions should not change how folders open.
+            next.externalFolders = m_layout.externalFolders;
             // The collection is local to this machine, not a layout preference.
             if (!switchingStorage)
                 next.storageParent = m_layout.storageParent;

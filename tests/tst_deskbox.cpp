@@ -1540,6 +1540,10 @@ private slots:
             return ItemMenu::entries(Lang::En, state, entry).front().shortcut == L"Enter";
         };
         QVERIFY(hasEnter(FileEntry {}));
+        state.externalFolders = true;
+        QVERIFY(hasEnter(folder));
+        QCOMPARE(ItemMenu::entries(Lang::Zh, state, folder).front().text, std::wstring(L"在文件管理器中打开"));
+        state.externalFolders = false;
         state.desktopIcon = true;
         QVERIFY(hasEnter(folder));
         state.desktopIcon = false;
@@ -1974,6 +1978,8 @@ private slots:
         // Manager includes live opacity & frosted blur sliders in the Display & Backups tab.
         QCOMPARE(win["values"]["box_opacity"].toInt(-1), 72);
         QCOMPARE(win["values"]["box_blur"].toInt(-1), 60);
+        QVERIFY(win["values"]["external_folders"].isBool());
+        QVERIFY(!win["values"]["external_folders"].toBool());
 
         // Form panels keep scrollable=true and preserve drafts on validation errors.
         ui.panel = "add_smart";
@@ -2521,6 +2527,28 @@ private slots:
             const int menuDpi = ::GetDpiForWindow(menu);
             QVERIFY(::PostMessageW(menu, WM_LBUTTONUP, 0, MAKELPARAM(::MulDiv(55, menuDpi, 96), ::MulDiv(28, menuDpi, 96))));
             expectOpen(expected);
+            // #908: opt in through the manager. Both activation paths leave
+            // the box at its root, and switching back restores browsing.
+            const auto setExternal = [&](bool enabled, int seq) {
+                const QJsonObject event {{u"windowId"_s, u"main"_s}, {u"type"_s, u"change"_s},
+                    {u"id"_s, u"external_folders"_s}, {u"value"_s, enabled}};
+                proc.write(QJsonDocument(QJsonObject {{u"jsonrpc"_s, u"2.0"_s}, {u"method"_s, u"ui/event"_s},
+                    {u"params"_s, event}}).toJson(QJsonDocument::Compact) + '\n');
+                QVERIFY(rpcCall(proc, seq, u"trayMenu"_s, {}).contains(u"result"_s));
+                const auto saved = loadLayoutFile(root / L"layout.json");
+                QVERIFY(saved);
+                const auto spec = buildManagerWindow(*saved, ManagerState {.activeTab = "backups"}, {}, {}, Lang::En);
+                QCOMPARE(spec["values"]["external_folders"].toBool(!enabled), enabled);
+            };
+            setExternal(true, 3);
+            if (QTest::currentTestFailed())
+                return;
+            doubleClick();
+            expectOpen(expected);
+            ::SendMessageW(hwnd, WM_KEYDOWN, VK_DOWN, 0);
+            ::SendMessageW(hwnd, WM_KEYDOWN, VK_RETURN, 0);
+            expectOpen(expected);
+            setExternal(false, 4);
             // Double-click still browses in place. Enter now opens the file inside.
             doubleClick();
             ::SendMessageW(hwnd, WM_KEYDOWN, VK_DOWN, 0);

@@ -1895,6 +1895,7 @@ void BoxHost::refreshBoxContent(BoxWindow& bw, bool reloadDisk, FolderCache* cac
         look = m_look;
         settings = m_settings;
         globalPrivacy = m_layout.privacyMode;
+        bw.state.externalFolders = m_layout.externalFolders;
     }
     bw.state.globalPrivacy = globalPrivacy;
     bw.state.peekActive = m_peekActive.load();

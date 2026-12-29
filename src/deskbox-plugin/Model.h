@@ -106,6 +106,7 @@ struct LayoutState {
     int version = 1;
     bool hidden = false; // user toggled hide-all boxes
     bool privacyMode = false; // global privacy shield
+    bool externalFolders = false; // open subfolders with WinShun's file manager
     bool nativeDesktop = false; // Missing in layouts from 1.10 and earlier.
     bool hideDesktopIcons = false; // opt-in system desktop icon hide
     bool nativeDesktopOfferShown = false; // Legacy layouts hiding the Windows icon list.

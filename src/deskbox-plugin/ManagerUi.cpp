@@ -385,6 +385,7 @@ Json::Array buildBackupsTab(const LayoutState& layout, const ManagerState& ui, c
     const bool zh = lang != Lang::En;
 
     values["global_privacy"] = layout.privacyMode;
+    values["external_folders"] = layout.externalFolders;
     values["box_opacity"] = std::clamp(ui.boxOpacityPct, 0, 100);
     values["box_blur"] = std::clamp(ui.boxBlurPct, 0, 100);
 
@@ -424,6 +425,11 @@ Json::Array buildBackupsTab(const LayoutState& layout, const ManagerState& ui, c
                     {"type", "slider"}, {"id", "box_blur"},
                     {"min", 0}, {"max", 100}, {"step", 5}, {"unit", "%"}, {"live", true},
                 }}}),
+            Json(Json::Object {{"type", "settingRow"},
+                {"title", tr(lang, "用文件管理器打开子文件夹", "用檔案管理員開啟子資料夾", "Open subfolders in file manager")},
+                {"description", tr(lang, "双击或按 Enter 时，盒子留在原处", "雙擊或按 Enter 時，盒子留在原處",
+                    "Applies to double-click and Enter")},
+                {"control", Json::Object {{"type", "toggle"}, {"id", "external_folders"}}}}),
             Json(Json::Object {{"type", "settingRow"},
                 {"title", tr(lang, "隐私遮蔽", "隱私遮蔽", "Privacy shield")},
                 {"description", tr(lang, "隐藏所有盒子里的文件名和缩略图", "隱藏所有盒子中的檔名和縮圖", "Hide filenames and thumbnails in all boxes")},
