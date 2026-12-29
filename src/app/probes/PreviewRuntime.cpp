@@ -3152,6 +3152,7 @@ bool probeSettingsSearch(App& app, const QStringList& args, const QDir& out)
 //   | theme <light|dark|system> | set <SettingsEditor property> <value>
 //   | call <SettingsEditor method> (one without arguments: exportDiagnostics)
 //   | windows (their places into windows.json) | press <objectName> (its clicked())
+//   | watch-launch (foreground HWND before the next launch into launch-front.txt)
 //   | profile (the profile folder into profile.txt)
 // Each batch done is counted in <folder>\ack.txt.
 int runLive(App& app, const QDir& out)
@@ -3232,6 +3233,22 @@ int runLive(App& app, const QDir& out)
             } else if (verb == u"launcher") {
                 // Observe the isolated instance without sending a --dump to the installed copy.
                 app.dumpLauncher(out.filePath(u"launcher.json"_s));
+            } else if (verb == u"watch-launch") {
+                // After App's focus handoff, before shell dispatch. A slow script
+                // alone would also pass if hiding the launcher restored focus later.
+                for (QWindow* window : QGuiApplication::allWindows()) {
+                    if (auto* launcher = window->property("launcher").value<Launcher*>()) {
+                        QObject::connect(launcher, &Launcher::launchingExternal, window, [out, window] {
+                            const auto front = reinterpret_cast<quintptr>(::GetForegroundWindow());
+                            QTimer::singleShot(0, window, [out, front] {
+                                QFile file(out.filePath(u"launch-front.txt"_s));
+                                if (file.open(QIODevice::WriteOnly))
+                                    file.write(QByteArray::number(front));
+                            });
+                        }, Qt::SingleShotConnection);
+                        break;
+                    }
+                }
             } else if (verb == u"windows") {
                 QJsonArray list;
                 for (QWindow* window : QGuiApplication::topLevelWindows()) {

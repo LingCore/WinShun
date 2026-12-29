@@ -977,24 +977,24 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     m_preview = std::make_unique<FilePreview>();
     m_preview->setWindowFactory([this] { return createPreviewWindow(); });
     m_launcher->setPreview(m_preview.get());
-    // Hiding alone activates the next window in Z order, rarely the desktop.
-    // Give the file list the front while we still have it, before a fast
-    // script can inspect the foreground. Never retry over a user's switch.
+    // A script can read the foreground before the launcher finishes fading
+    // out. Give it back once, without waiting or overriding a user's switch.
     connect(m_launcher.get(), &Launcher::launchingExternal, this, [this] {
         const HWND target = m_runContextWindow;
-        if (!m_launchFileView || !target || !m_window || m_launcher->pinned() || m_launcherClosing)
+        if (!m_launchFocus || !target || !m_window || m_launcher->pinned() || m_launcherClosing)
             return;
         DWORD pid = 0;
-        if (!::GetWindowThreadProcessId(target, &pid) || pid != m_launchFilePid
-            || !::IsChild(target, m_launchFileView) || !::IsWindowVisible(m_launchFileView)
-            || ::IsIconic(target) || !::IsWindowEnabled(target)
+        if (!::GetWindowThreadProcessId(target, &pid) || pid != m_launchPid
+            || ::GetAncestor(m_launchFocus, GA_ROOT) != target || !::IsWindowVisible(m_launchFocus)
+            || ::IsIconic(target) || !::IsWindowEnabled(target) || isCloaked(target)
+            || win::isShellView(target) || win::isShellFlyout(target)
             || ::GetForegroundWindow() != reinterpret_cast<HWND>(m_window->winId()))
             return;
         cancelTypingSelection();
         restoreLauncherInputMode();
         ::AllowSetForegroundWindow(ASFW_ANY); // as in shell::open, before giving up that permission
         if (!::SetForegroundWindow(target)) {
-            qInfo() << "Launcher: Windows declined to return focus to the file view before launch";
+            qInfo() << "Launcher: Windows declined to return focus to the original window before launch";
             diagnostics::record(u"launch-focus-refused"_s, {{u"desktop"_s, target == ::GetShellWindow()}});
         }
     });

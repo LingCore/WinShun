@@ -573,7 +573,9 @@ int run(const QStringList& args)
         return 2;
     }
     g_previous = qInstallMessageHandler(countWarnings);
-    hurryAnimations();
+    // A script can read the foreground during the normal 120 ms fade-out.
+    if (!runtimeMode || !args.contains(u"--live"_s) || !args.contains(u"--normal-animations"_s))
+        hurryAnimations();
     QGuiApplication::styleHints()->setCursorFlashTime(0); // a caret that blinks makes two pictures of one state
     g_edges = args.contains(u"--edges"_s) || args.contains(u"--tree"_s);
     QGuiApplication::styleHints()->setColorScheme(args.contains(u"--dark"_s) ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);

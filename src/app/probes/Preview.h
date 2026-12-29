@@ -112,6 +112,8 @@
 //     screen's own scale, beside the user's Win顺, with a few made-up clips,
 //     taking commands from <folder>\cmd.txt until <folder>\stop exists
 //     (runLive in PreviewRuntime.cpp): a real-window audit without stopping theirs.
+//     With --live, --normal-animations keeps the usual fade-out time so a
+//     script launched from the search box can check which window has focus.
 //     A separate production startup probe: real App::start, temporary profile,
 //     process-local HKCU redirection, no global shortcuts/service/shell setup.
 //     --scope-restore-check <all|files|content> [--clear-on-open] writes that
