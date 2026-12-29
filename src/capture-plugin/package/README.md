@@ -27,6 +27,7 @@ Win顺 的官方可选插件，需要 Win顺 0.23.0 或更新版本（个别功�
 
 ## 最近的版本
 
+- **1.10.5** 框选后将鼠标移近任意一角，向内拖空心圆，让截图四角一起变圆。向外拖到 0 恢复直角，拖动中按 `Esc` 撤销。外侧方块仍用于调整选区大小。Move near a corner and drag the inner circle inward to round all four corners of the image. Drag outward to 0 for square corners or press `Esc` during a drag to cancel. The outer squares resize the selection.
 - **1.10.4** 截图选区框和遮罩改为圆角，拖动四角的圆点可以调整大小。截图默认仍是直角。窄屏下标注栏的按钮不再超出屏幕，修复英文和俄文取色提示显示不全的问题。The selection frame and overlay have rounded corners and round resize handles. Images keep square corners by default. Annotation controls fit narrow screens, and English and Russian colour picker hints are shown in full.
 - **1.10.3** 悬停圆角按钮即可拖动滑条，滚轮每格调 1 像素，默认半径也可自定。长截图提示增加拖动边缘裁剪的说明。Hover over Rounded corners to drag the slider or scroll one pixel at a time. Settings also accepts a custom default. Scrolling capture explains how to crop the edges.
 - **1.10.2** 修复启动后第一次截图或打开演示白板时，因遍历系统字体卡住一两秒的问题。诊断日志分段记录截图快捷键到选区出现的耗时。取不到屏幕画面时会提示原因，下次按键直接重试。带标注的 2K/4K 大图截完先收起遮罩并快速无损打包，减少截完粘贴等待。
