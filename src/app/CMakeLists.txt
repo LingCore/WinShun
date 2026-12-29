@@ -534,7 +534,7 @@ qt_add_qml_module(WinShun
         PanelColumns.cpp PanelColumns.h
         SettingsCommand.h
         PluginStorage.cpp PluginStorage.h
-        SettingsEditor.cpp SettingsEditorAi.cpp SettingsEditorFolders.cpp SettingsEditor.h
+        SettingsEditor.cpp SettingsEditorDialogs.cpp SettingsEditorAi.cpp SettingsEditorFolders.cpp SettingsEditor.h
         ReceivedFolders.cpp ReceivedFolders.h # where chat programs keep the files somebody sent
         Diagnostics.cpp Diagnostics.h
         DisplayDiagnostics.cpp DisplayDiagnostics.h # how Win顺 draws, for display problems (GitHub #70)
