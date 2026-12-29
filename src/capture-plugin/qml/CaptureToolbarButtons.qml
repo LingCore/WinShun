@@ -15,7 +15,7 @@ QtObject {
     readonly property var glyphs: ({
         eraser: "ph:eraser",
         undo: String.fromCharCode(0xE7A7), redo: String.fromCharCode(0xE7A6), ocr: String.fromCharCode(0xE8D2),
-        table: "ph:table", formula: "ph:function", translate: String.fromCharCode(0xE8C1), qr: String.fromCharCode(0xED14),
+        ocrcopy: "ph:clipboard-text", table: "ph:table", formula: "ph:function", translate: String.fromCharCode(0xE8C1), qr: String.fromCharCode(0xED14),
         long: String.fromCharCode(0xEC8F), record: String.fromCharCode(0xE714), delay: String.fromCharCode(0xE916),
         cursor: "ph:cursor-click",
         round: "ph:frame-corners", pin: String.fromCharCode(0xE718), hang: "ph:coat-hanger", collage: "ph:images", save: String.fromCharCode(0xE74E),
@@ -29,7 +29,7 @@ QtObject {
         spotlight: qsTranslate("Annotation", "聚光灯"),
         eraser: qsTr("橡皮擦"),
         undo: qsTr("撤销"), redo: qsTr("重做"), ocr: qsTr("识别文字"), table: qsTr("识别表格"), formula: qsTr("公式识别"),
-        translate: qsTr("翻译"),
+        ocrcopy: qsTranslate("CaptureOptions", "识别文字并复制"), translate: qsTr("翻译"),
         qr: qsTr("二维码"), long: qsTr("长截图"), record: qsTr("录屏"), delay: qsTr("延时"), cursor: qsTr("光标"), round: qsTr("圆角"), pin: qsTr("贴图"),
         hang: qsTr("挂到晾衣绳"), collage: qsTr("加入拼图"), save: qsTr("保存"), help: qsTr("全部按键"), cancel: qsTr("取消"), copy: qsTr("复制")
     })

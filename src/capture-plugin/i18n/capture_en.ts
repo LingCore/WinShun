@@ -4,6 +4,10 @@
 <context>
     <name>AnnotateLayer</name>
     <message>
+        <source>点数字选字号 · 点箭头看更多 · 滚轮微调</source>
+        <translation>Click a size or the arrow for more. Scroll to fine-tune.</translation>
+    </message>
+    <message>
         <source>再按一次关掉 · 滚轮或 [ ] 改粗细 · H 隐藏工具条</source>
         <translation>Press the key again to turn it off · wheel or [ ] changes the size · H hides the toolbar</translation>
     </message>
@@ -127,6 +131,10 @@
     <message>
         <source>字号 %1</source>
         <translation>Font size %1</translation>
+    </message>
+    <message>
+        <source>更多字号，滚轮微调</source>
+        <translation>More font sizes. Scroll to fine-tune.</translation>
     </message>
     <message>
         <source>粗体</source>
@@ -810,10 +818,6 @@
     <message>
         <source>识别文字：打开识别结果窗口</source>
         <translation>Read text: open the result window</translation>
-    </message>
-    <message>
-        <source>识别文字：打开识别结果窗口（按 Shift+C 直接识别并复制）</source>
-        <translation>Read text: open the result window (Shift+C copies directly)</translation>
     </message>
     <message>
         <source>识别表格</source>

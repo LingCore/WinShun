@@ -2368,6 +2368,51 @@ int runKeyHints(const QStringList& args)
     return finish(window, ok);
 }
 
+// --edit-window --quick-tools [--pin]: the small pin bar needs its own popup
+// window. In the ordinary editor the picker must stay in the editor instead.
+bool checkEditorSizes(QQuickWindow* bar, capture::CaptureEditor& editor, const QDir& out)
+{
+    editor.model()->setTool(int(capture::annot::Kind::Text));
+    settle(bar);
+    if (!editor.pinMode())
+        bar->resize(bar->minimumWidth(), bar->height());
+    settle(bar);
+    int time = 0;
+    const auto click = [&](QQuickItem* item) {
+        auto* host = item->window();
+        const QPointF at = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
+        qt_handleMouseEvent(host, at, host->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, QEvent::MouseButtonPress, {}, time += 500);
+        qt_handleMouseEvent(host, at, host->mapToGlobal(at), Qt::NoButton, Qt::LeftButton, QEvent::MouseButtonRelease, {}, time += 16);
+        settle(bar);
+    };
+    auto* arrow = visualItem(bar->contentItem(), u"captureFontSizes"_s);
+    if (!arrow || !arrow->isVisible()) {
+        say(u"size picker: no arrow on the editing bar"_s);
+        return false;
+    }
+    click(arrow);
+    for (auto* candidate : QGuiApplication::allWindows()) {
+        auto* menu = qobject_cast<QQuickWindow*>(candidate);
+        if (!menu || !menu->isVisible())
+            continue;
+        auto* value = visualItem(menu->contentItem(), u"captureFontSize120"_s);
+        if (!value || !value->isVisible())
+            continue;
+        const QPointF at = arrow->mapToGlobal(arrow->boundingRect().center());
+        const bool fits = (menu != bar) == editor.pinMode()
+            && QRectF(QPointF(), QSizeF(menu->size())).contains(value->mapRectToScene(value->boundingRect()))
+            && (menu == bar || (!menu->geometry().intersects(bar->geometry()) && qAbs(menu->geometry().center().x() - at.x()) < 3));
+        say(u"size picker at %1,%2 over button %3,%4: %5"_s.arg(menu->x()).arg(menu->y()).arg(at.x()).arg(at.y())
+            .arg(fits ? u"ok"_s : u"FAIL"_s));
+        const bool saved = saveGrab(menu, out.filePath(u"sizes.png"_s));
+        click(value);
+        return fits && saved && editor.model()->panel().value(u"size"_s).toInt() == 120
+            && saveGrab(bar, out.filePath(u"chosen.png"_s));
+    }
+    say(u"size picker: last choice missing"_s);
+    return false;
+}
+
 // --preview-capture-tools <dir> --edit-window [--english|--russian] [--tool <kind>] [--line]:
 // the editing window (EditWindow, 编辑 on a pin or a picture) over a plain
 // picture, off the screen, in the 界面风格 asked for: its title bar, toolbar
@@ -2391,6 +2436,8 @@ int runEditWindow(const QStringList& args)
     if (english && translator.load(u":/i18n/capture_en.qm"_s))
         QCoreApplication::installTranslator(&translator);
     else if (russian && translator.load(u":/i18n/capture_ru.qm"_s))
+        QCoreApplication::installTranslator(&translator);
+    else if (args.contains(u"--traditional"_s) && translator.load(u":/i18n/capture_zh_TW.qm"_s))
         QCoreApplication::installTranslator(&translator);
     QQmlApplicationEngine engine;
     CaptureEditor editor;
@@ -2444,6 +2491,11 @@ int runEditWindow(const QStringList& args)
         say(u"edit window: the picture did not open"_s);
     if (!window->isVisible())
         showOffScreen(window);
+    if (args.contains(u"--quick-tools"_s)) {
+        ok = checkEditorSizes(window, editor, out) && ok;
+        editor.close();
+        return finish(window, ok);
+    }
     const auto setTool = [&editor](annot::Kind kind) {
         for (qsizetype i = 0; i < annot::tools().size(); ++i) {
             if (annot::tools()[i].kind == kind)
@@ -2625,6 +2677,18 @@ int runEditWindow(const QStringList& args)
 int runEditPin(const QStringList& args)
 {
     using namespace capture;
+    const bool quickTools = args.contains(u"--quick-tools"_s);
+    if (quickTools) {
+        // Exercise the detached popup with an active canvas and an on-screen
+        // toolbar, only on testscope's own hidden desktop.
+        wchar_t desktop[256] {};
+        DWORD bytes = 0;
+        if (!::GetUserObjectInformationW(::GetThreadDesktop(::GetCurrentThreadId()), UOI_NAME, desktop, sizeof desktop, &bytes)
+            || !QString::fromWCharArray(desktop).startsWith(u"WinShun-preview-")) {
+            say(u"--pin --quick-tools needs a WinShun-preview- desktop"_s);
+            return 2;
+        }
+    }
     const QDir out(valueAfter(args, kCaptureToolsFlag));
     QDir().mkpath(out.path());
     QTranslator translator;
@@ -2633,6 +2697,8 @@ int runEditPin(const QStringList& args)
     if (english && translator.load(u":/i18n/capture_en.qm"_s))
         QCoreApplication::installTranslator(&translator);
     else if (russian && translator.load(u":/i18n/capture_ru.qm"_s))
+        QCoreApplication::installTranslator(&translator);
+    else if (quickTools && args.contains(u"--traditional"_s) && translator.load(u":/i18n/capture_zh_TW.qm"_s))
         QCoreApplication::installTranslator(&translator);
     QQmlApplicationEngine engine;
     CaptureEditor editor;
@@ -2739,6 +2805,24 @@ int runEditPin(const QStringList& args)
         return saved;
     };
     bool ok = true;
+    if (quickTools) {
+        CaptureEditor::PinTarget target;
+        target.image = picture(QSize(300, 200));
+        target.picture = QRect(work.center(), target.image.size());
+        target.alive = [] { return true; };
+        target.setShown = [](bool) {};
+        target.replace = [](const QImage&, const QByteArray&) {};
+        ok = editor.openPin(std::move(target));
+        window->setFlags(Qt::Tool | Qt::FramelessWindowHint);
+        window->setPosition(200, 410);
+        window->show();
+        window->requestActivate();
+        barWin->setPosition(175, 300);
+        ok = ok && checkEditorSizes(barWin, editor, out);
+        editor.close();
+        delete barWin;
+        return finish(window, ok);
+    }
     const auto shot = [&](const QString& name, const QRect& where, bool below, bool withTool = true, double zoomAfter = 0.0) {
         CaptureEditor::PinTarget target;
         target.image = picture(where.size());
@@ -3198,7 +3282,7 @@ int runCaptureTools(const QStringList& args)
         return runToolbarDrag(args);
     if (args.contains(u"--shift-aside"_s))
         return runShiftAside(args);
-    if (args.contains(u"--families"_s) || args.contains(u"--corners"_s) || args.contains(u"--frame"_s))
+    if (args.contains(u"--families"_s) || args.contains(u"--corners"_s) || args.contains(u"--frame"_s) || args.contains(u"--quick-tools"_s))
         return runToolbarPopups(args, QDir(valueAfter(args, kCaptureToolsFlag)));
     if (args.contains(u"--code-button"_s))
         return runCodeButton(args);

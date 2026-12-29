@@ -4,6 +4,10 @@
 <context>
     <name>AnnotateLayer</name>
     <message>
+        <source>点数字选字号 · 点箭头看更多 · 滚轮微调</source>
+        <translation>Выберите размер. Стрелка открывает список, колесо меняет размер.</translation>
+    </message>
+    <message>
         <source>再按一次关掉 · 滚轮或 [ ] 改粗细 · H 隐藏工具条</source>
         <translation>Нажмите клавишу снова, чтобы выключить · колесо или [ ] — толщина · H скрывает панель инструментов</translation>
     </message>
@@ -127,6 +131,10 @@
     <message>
         <source>字号 %1</source>
         <translation>Размер шрифта %1</translation>
+    </message>
+    <message>
+        <source>更多字号，滚轮微调</source>
+        <translation>Другие размеры шрифта. Колесо мыши для точной настройки.</translation>
     </message>
     <message>
         <source>粗体</source>
@@ -810,10 +818,6 @@
     <message>
         <source>识别文字：打开识别结果窗口</source>
         <translation>Чтение текста: откройте окно результатов</translation>
-    </message>
-    <message>
-        <source>识别文字：打开识别结果窗口（按 Shift+C 直接识别并复制）</source>
-        <translation>Чтение текста: открыть окно результатов (Shift+C — сразу скопировать)</translation>
     </message>
     <message>
         <source>识别表格</source>

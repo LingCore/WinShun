@@ -47,10 +47,16 @@ Item {
                     || (id === "collage" && !collageable)
                     || ((id === "round" || id === "cursor") && session === null)) // a capture's, not the editing window's
                 continue
-            const group = buttons.group(id.split("+")[0])
+            const members = id.split("+")
+            const group = buttons.group(members[0])
             if (last >= 0 && group !== last)
                 out.push("|")
-            out.push(id)
+            // Copy is a second way to read the same selection, never an extra
+            // toolbar slot. Follow OCR when moved, grouped or hidden (#912).
+            const ocr = members.indexOf("ocr")
+            if (session && ocrAvailable && ocr >= 0)
+                members.splice(ocr + 1, 0, "ocrcopy")
+            out.push(members.join("+"))
             last = group
         }
         return out
@@ -150,7 +156,8 @@ Item {
         if (kind >= 0)
             annot.tool = annot.tool === kind && !pick ? -1 : kind
         else
-            act({ ocr: CaptureSession.Ocr, table: CaptureSession.OcrTable, formula: CaptureSession.Formula, qr: CaptureSession.Qr }[id])
+            act({ ocr: CaptureSession.Ocr, ocrcopy: CaptureSession.OcrCopy, table: CaptureSession.OcrTable,
+                  formula: CaptureSession.Formula, qr: CaptureSession.Qr }[id])
     }
     function toolKeys(kind) {
         const t = annot ? annot.tools[kind] : null
@@ -389,7 +396,8 @@ Item {
         sourceComponent: CaptureFamilyMenu {
             area: bar.Window.contentItem
             buttons: bar.buttons
-            keyOf: (id) => bar.buttons.isTool(id) ? bar.toolKeys(bar.buttons.toolKinds[id]) : ({ formula: "Shift+F", qr: "Q" })[id] ?? ""
+            keyOf: (id) => bar.buttons.isTool(id) ? bar.toolKeys(bar.buttons.toolKinds[id])
+                                                : ({ ocrcopy: "Shift+C", formula: "Shift+F", qr: "Q" })[id] ?? ""
             opensDown: bar.opensDown
             allowed: bar.visible && bar.enabled && !bar.keysOpen && !bar.dragging
             dpr: bar.dpr
@@ -511,9 +519,8 @@ Item {
             objectName: "captureToolbarOcr"
             glyph: bar.buttons.glyphs.ocr
             name: qsTr("识别文字")
-            tipText: !bar.ocrAvailable ? qsTr("识别文字：安装增强文字识别后继续，安装后可离线使用")
-                   : bar.editor ? qsTr("识别文字：打开识别结果窗口")
-                                : qsTr("识别文字：打开识别结果窗口（按 Shift+C 直接识别并复制）")
+            tipText: bar.ocrAvailable ? qsTr("识别文字：打开识别结果窗口")
+                                      : qsTr("识别文字：安装增强文字识别后继续，安装后可离线使用")
             acceptsRightClick: true // 识别表格, as it was before that had a button of its own
             onClicked: bar.act(CaptureSession.Ocr)
             onRightClicked: bar.act(CaptureSession.OcrTable)
@@ -739,6 +746,15 @@ Item {
                 iconSize: bar.iconSize
                 dpr: bar.dpr
                 onClicked: bar.pressed(face, false)
+                onRightClicked: {
+                    // The separate OCR button has always read tables on a right click.
+                    if (slot.modelData === "ocr+ocrcopy") {
+                        menu.dismiss()
+                        bar.act(CaptureSession.OcrTable)
+                    } else {
+                        menu.show(this)
+                    }
+                }
             }
         }
 

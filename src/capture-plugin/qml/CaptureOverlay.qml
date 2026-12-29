@@ -254,7 +254,7 @@ Window {
         barRect: Qt.rect(toolbar.x + bar.x, toolbar.y + bar.y, bar.width, bar.height)
         blockRect: toolbar.visibleRows
         toolbarSide: toolbar.side
-        toolbarShown: toolbar.visible
+        toolbarShown: toolbar.visible && !toolbar.menuOpen
         keyHintsShowing: keyHints.showing
     }
 
@@ -277,7 +277,7 @@ Window {
         dpr: overlay.dpr
         // With a selection, on its monitor; before one, where the pointer is.
         here: overlay.session.hasSelection ? overlay.homeSelected : overlay.screenModel.cursorHere
-        suppressed: bar.keysOpen
+        suppressed: bar.keysOpen || toolbar.menuOpen
         blockers: overlay.homeSelected
             ? [Qt.rect(overlay.px(overlay.selection.x), overlay.py(overlay.selection.y),
                        overlay.px(overlay.selection.width), overlay.py(overlay.selection.height)),
@@ -345,6 +345,7 @@ Window {
         property bool panelMade: false
         onPanelShownChanged: if (panelShown) panelMade = true
         readonly property AnnotateStylePanel panel: stylePanelLoader.item as AnnotateStylePanel
+        readonly property bool menuOpen: (panel?.sizeMenuOpen ?? false) || (bar.familyMenu?.visible ?? false)
         readonly property AnnotateSmartHint smartHint: smartHintLoader.item as AnnotateSmartHint
         // A drawing, moving or reshaping gesture reaching the rows in view
         // (3.5): the toolbar fades out of the way until it ends. For an
@@ -468,6 +469,7 @@ Window {
                 y: toolbar.panelY
                 height: toolbar.panelHeight
                 room: Math.max(0, overlay.px(toolbar.toolbarArea.width) - 8)
+                toolbarRect: toolbar.visibleRows
                 annot: overlay.annotation
                 dpr: overlay.dpr
                 direction: toolbar.side === "below" ? 1 : -1

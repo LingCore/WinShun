@@ -87,7 +87,8 @@ Item {
 
         allowed: over.home && over.toolbarShown && !over.keyHintsShowing
         clickable: true
-        words: qsTr("再按一次关掉 · 滚轮或 [ ] 改粗细 · H 隐藏工具条")
+        words: visible && over.annot?.panel.sizes !== undefined ? qsTr("点数字选字号 · 点箭头看更多 · 滚轮微调")
+                                                               : qsTr("再按一次关掉 · 滚轮或 [ ] 改粗细 · H 隐藏工具条")
         x: over.snap(leftRoom ? over.barRect.x - over.hintGap - width
                                : over.clampX(over.barRect.x + over.barRect.width - width, width))
         y: over.snap(leftRoom ? over.barRect.y + (over.barRect.height - height) / 2

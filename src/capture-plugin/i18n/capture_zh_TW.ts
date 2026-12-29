@@ -4,6 +4,10 @@
 <context>
     <name>AnnotateLayer</name>
     <message>
+        <source>点数字选字号 · 点箭头看更多 · 滚轮微调</source>
+        <translation>點數字選字級 · 點箭頭看更多 · 滾輪微調</translation>
+    </message>
+    <message>
         <source>再按一次关掉 · 滚轮或 [ ] 改粗细 · H 隐藏工具条</source>
         <translation>再按一次關掉 · 滾輪或 [ ] 改粗細 · H 隱藏工具條</translation>
     </message>
@@ -127,6 +131,10 @@
     <message>
         <source>字号 %1</source>
         <translation>字級 %1</translation>
+    </message>
+    <message>
+        <source>更多字号，滚轮微调</source>
+        <translation>更多字級，滾輪微調</translation>
     </message>
     <message>
         <source>粗体</source>
@@ -810,10 +818,6 @@
     <message>
         <source>识别文字：打开识别结果窗口</source>
         <translation>辨識文字：開啟辨識結果視窗</translation>
-    </message>
-    <message>
-        <source>识别文字：打开识别结果窗口（按 Shift+C 直接识别并复制）</source>
-        <translation>辨識文字：開啟辨識結果視窗（按 Shift+C 直接辨識並複製）</translation>
     </message>
     <message>
         <source>识别表格</source>

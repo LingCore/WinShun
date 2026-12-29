@@ -42,7 +42,8 @@ int runToolbarPopups(const QStringList& args, const QDir& out)
         QCoreApplication::installTranslator(&translator);
     const qreal dpr = QGuiApplication::primaryScreen()->devicePixelRatio();
     const bool frame = args.contains(u"--frame"_s);
-    const QSize logical = frame ? QSize(760, 560) : QSize(1120, 800);
+    const bool quickTools = args.contains(u"--quick-tools"_s);
+    const QSize logical = frame || quickTools ? QSize(760, 560) : QSize(1120, 800);
     const QSize pixels(qRound(logical.width() * dpr), qRound(logical.height() * dpr));
     QImage image(pixels, QImage::Format_RGB32);
     {
@@ -115,6 +116,113 @@ int runToolbarPopups(const QStringList& args, const QDir& out)
         const int at = session.annotation()->tool();
         return at < 0 ? QString() : annot::kindName(annot::tools()[at].kind);
     };
+    // --quick-tools (#912). Check the action sent by the real toolbar
+    // without starting a reader or touching the desktop clipboard.
+    if (quickTools) {
+        using Action = CaptureSession::Action;
+        QList<Action> actions;
+        QObject::connect(&session, &CaptureSession::finished, &session, [&](Action action) { actions.append(action); });
+        session.setKeyHints(false);
+        session.setOcrAvailable(true);
+        drag({100, 60}, {660, 260});
+        const QRectF bounds{QPointF(), QSizeF(logical)};
+        for (const bool grouped : {false, true}) {
+            session.setButtonFamilies(grouped);
+            settle(window);
+            auto* button = part(u"captureFamily_ocr"_s);
+            if (!button) {
+                check(false, u"reading button offers a menu"_s);
+                continue;
+            }
+            const QPointF at = middle(button);
+            mouse(QEvent::MouseMove, at, Qt::NoButton);
+            rest(320);
+            auto* copy = part(u"captureFamilyMenu_ocrcopy"_s);
+            check(menu() && bounds.contains(boxOf(menu())) && copy && copy->isVisible(), u"copy text on the reading menu"_s);
+            grab(grouped ? u"read-grouped"_s : u"read"_s);
+            if (copy)
+                click(middle(copy));
+            check(actions == QList<Action>{Action::OcrCopy} && !menu(), u"one direct copy from the menu"_s);
+            actions.clear();
+            if (!grouped)
+                click(at);
+            mouse(QEvent::MouseButtonPress, at, Qt::RightButton, Qt::RightButton);
+            mouse(QEvent::MouseButtonRelease, at, Qt::NoButton, Qt::RightButton);
+            if (!grouped) {
+                check(actions == QList<Action>{Action::Ocr, Action::OcrTable}, u"left still opens, right still reads a table"_s);
+                actions.clear();
+            } else {
+                check(menu() && actions.isEmpty(), u"right click on a group still opens its menu"_s);
+            }
+            mouse(QEvent::MouseMove, {20, 20}, Qt::NoButton);
+        }
+        session.setButtonFamilies(false);
+        session.setOcrAvailable(false);
+        settle(window);
+        check(part(u"captureToolbarOcr"_s) && !part(u"captureFamily_ocr"_s), u"without OCR keep the install prompt"_s);
+        auto* model = session.annotation();
+        for (const auto kind : {annot::Kind::Text, annot::Kind::Number}) {
+            if (kind == annot::Kind::Number) {
+                model->setTool(-1);
+                session.pointerPress(0, screen.selection().center(), Qt::RightButton);
+                drag({100, 275}, {660, 520});
+            }
+            const QRect selected = screen.selection();
+            model->setTool(int(kind));
+            rest(200);
+            if (kind == annot::Kind::Text) {
+                click({220, 145});
+                QKeyEvent type(QEvent::KeyPress, Qt::Key_A, Qt::NoModifier, u"A"_s);
+                QCoreApplication::sendEvent(window, &type);
+            }
+            auto* more = part(u"captureFontSizes"_s);
+            if (!more) {
+                check(false, u"font size picker is reachable"_s);
+                continue;
+            }
+            const auto size = [&] { return model->panel().value(u"size"_s).toInt(); };
+            const QRectF before = boxOf(more);
+            const QPointF at = middle(more);
+            mouse(QEvent::MouseMove, at, Qt::NoButton);
+            QElapsedTimer elapsed;
+            elapsed.start();
+            mouse(QEvent::MouseButtonPress, at, Qt::LeftButton);
+            mouse(QEvent::MouseButtonRelease, at, Qt::NoButton);
+            note(u"size picker input ms: %1"_s.arg(elapsed.nsecsElapsed() / 1e6));
+            settle(window);
+            auto* choice = part(u"captureFontSize28"_s);
+            auto* hint = part(u"annotateToolHint"_s);
+            auto* grid = part(u"captureSizeChoices"_s);
+            auto* toolbar = part(u"captureToolbar"_s);
+            check(choice && choice->isVisible() && grid && toolbar && bounds.contains(boxOf(grid))
+                    && !boxOf(grid).intersects(boxOf(toolbar)) && (!hint || !hint->isVisible()),
+                u"28 is on the size picker, clear of the toolbar and first tool hint"_s);
+            grab(annot::kindName(kind) + u"-sizes"_s);
+            if (choice)
+                click(middle(choice));
+            check(size() == 28 && boxOf(more) == before, u"picked 28 without shifting the panel"_s);
+            click(middle(more));
+            QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &escape);
+            settle(window);
+            choice = part(u"captureFontSize28"_s);
+            check((!choice || !choice->isVisible()) && size() == 28 && tool() == annot::kindName(kind)
+                    && screen.selection() == selected && actions.isEmpty(), u"Esc dismisses only the size picker"_s);
+            if (kind == annot::Kind::Text) {
+                QKeyEvent type(QEvent::KeyPress, Qt::Key_B, Qt::NoModifier, u"B"_s);
+                QCoreApplication::sendEvent(window, &type);
+                check(model->editingText() && model->editing().value(u"text"_s) == u"AB"_s,
+                    u"typing continues at the same caret after picking a size"_s);
+            } else {
+                click(at);
+                click(at);
+                check(!part(u"captureSizeChoices"_s) && size() == 28 && actions.isEmpty(),
+                    u"clicking the same arrow closes the menu without applying another size"_s);
+            }
+            grab(annot::kindName(kind) + u"-chosen"_s);
+        }
+        return finish(window, ok);
+    }
     if (frame) {
         // Compare to the backdrop on the same scanline. The frame should curve
         // before and after the press, even when the picture is square.

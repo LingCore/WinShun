@@ -20,6 +20,7 @@ Item {
     property int iconSize: 18
     property real dpr: 1
     signal clicked()
+    signal rightClicked()
 
     readonly property bool open: menu !== null && menu.owner === family
 
@@ -82,7 +83,7 @@ Item {
         onPressAndHold: family.menu.show(family)
         onClicked: (mouse) => {
             if (mouse.button === Qt.RightButton) {
-                family.menu.show(family)
+                family.rightClicked()
                 return
             }
             family.menu.dismiss() // not under the pointer again until it comes back

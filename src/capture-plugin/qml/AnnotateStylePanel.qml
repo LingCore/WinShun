@@ -20,6 +20,8 @@ Item {
     property bool picker: true
     // The width there is for it, logical px: on a narrow screen (1920 px at 175 %) the outline's name gives way.
     property real room: Infinity
+    property rect toolbarRect // all rows to avoid in a capture, in window coordinates
+    readonly property bool sizeMenuOpen: sizePicker.item?.visible ?? false
     // In a pin's editing window (GitHub #343) the window is the card: no card of its own.
     property bool flat: false
     // HoverTip's `host`: a tip with no room in a short window goes into one of its own.
@@ -634,24 +636,68 @@ Item {
 
         Separator { visible: panel.showSizes }
         Row { // font sizes (text, numbers)
+            id: sizes
             visible: panel.showSizes
+            readonly property int current: panel.p.size ?? 18
+            readonly property var presets: panel.p.sizes ?? []
+            function step(delta: int) {
+                panel.change({size: panel.clampStep(current, delta, 10, 120)})
+            }
             Repeater {
-                model: panel.p.sizes !== undefined ? panel.p.sizes : []
+                model: sizes.presets
                 delegate: WordButton {
                     required property int modelData
                     words: String(modelData)
-                    checked: panel.p.size === modelData
+                    checked: sizes.current === modelData
                     tip: qsTr("字号 %1").arg(modelData)
                     tipKeys: "[  ]"
+                    Accessible.name: tip
+                    Accessible.checkable: true
+                    Accessible.checked: checked
+                    Accessible.onPressAction: clicked()
                     onClicked: panel.change({size: modelData})
-                    onWheeled: (step) => panel.change({size: panel.clampStep(panel.p.size ?? 18, step, 10, 120)})
+                    onWheeled: (step) => sizes.step(step)
                 }
             }
-            ValueLabel {
-                value: panel.p.size !== undefined ? panel.p.size : 0
-                presets: panel.p.sizes !== undefined ? panel.p.sizes : []
-                widest: "888"
-                onWheeled: (step) => panel.change({size: panel.clampStep(panel.p.size ?? 18, step, 10, 120)})
+            PanelButton { // The space already reserved for a value between presets (#657, #912).
+                id: moreSizes
+                objectName: "captureFontSizes"
+                width: Math.ceil((digits.advanceWidth + 2 * panel.textPad) / 4) * 4
+                checked: sizes.presets.indexOf(sizes.current) < 0
+                tip: qsTr("更多字号，滚轮微调")
+                Accessible.role: Accessible.ButtonMenu
+                Accessible.description: qsTr("字号 %1").arg(sizes.current)
+                Accessible.onPressAction: clicked()
+                onWheeled: (step) => sizes.step(step)
+                onClicked: {
+                    panel.tipItem = null
+                    sizePicker.active = true
+                    sizePicker.item?.open()
+                }
+                onVisibleChanged: if (!visible) sizePicker.item?.close()
+                TextMetrics {
+                    id: digits
+                    text: "888"
+                    font.pixelSize: Theme.fontCaption
+                }
+                Row {
+                    anchors.centerIn: parent
+                    anchors.verticalCenterOffset: moreSizes.markOffsetY
+                    spacing: 2
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: moreSizes.checked
+                        text: String(sizes.current)
+                        font.pixelSize: Theme.fontCaption
+                        color: moreSizes.foreground
+                    }
+                    Glyph {
+                        anchors.verticalCenter: parent.verticalCenter
+                        iconName: "caret-down"
+                        size: moreSizes.checked ? 12 : 16
+                        color: moreSizes.foreground
+                    }
+                }
             }
         }
 
@@ -1038,6 +1084,79 @@ Item {
                 glyph: String.fromCharCode(0xE777) // UpdateRestore
                 size: panel.layerGlyph
                 color: resetButton.foreground
+            }
+        }
+    }
+
+    // The grid is built only when a size beyond the four shortcuts is wanted.
+    Loader {
+        id: sizePicker
+        active: false
+        sourceComponent: Controls.Popup {
+            id: sizeMenu
+            readonly property var choices: [10, 12, 14, 16, 18, 20, 22, 24, 26, 28,
+                                            32, 36, 40, 48, 56, 64, 72, 80, 96, 120]
+            // Pin and presentation toolbars have only their own height.
+            popupType: panel.flat || !panel.picker ? Controls.Popup.Window : Controls.Popup.Item
+            parent: panel.Window.contentItem
+            margins: 4
+            padding: panel.pad
+            width: grid.cellWidth * 5 + padding * 2
+            height: grid.cellHeight * 4 + padding * 2
+            modal: true
+            dim: false
+            focus: true
+            closePolicy: Controls.Popup.CloseOnEscape | Controls.Popup.CloseOnPressOutside
+            enter: null
+            exit: null
+            onAboutToShow: {
+                const at = moreSizes.mapToItem(parent, moreSizes.width / 2, 0)
+                const bar = panel.toolbarRect.width > 0 ? panel.toolbarRect
+                            : panel.mapToItem(parent, Qt.rect(0, 0, panel.width, panel.height))
+                const above = bar.y - height - 4
+                const below = bar.y + bar.height + 4
+                const fitsBelow = below + height + margins <= parent.height
+                x = panel.snap(at.x - width / 2)
+                const down = popupType === Controls.Popup.Window ? panel.direction > 0
+                             : fitsBelow && (panel.direction > 0 || above < margins)
+                y = panel.snap(down ? below : above)
+                const frame = panel.Window.window?.frame
+                if (frame)
+                    frame.addPopup(background)
+            }
+            onOpened: grid.currentIndex = choices.indexOf(sizes.current)
+            function choose(value: int) {
+                close()
+                panel.change({size: value})
+            }
+            background: Hook {
+                part: Theme.menuFrame
+                dpr: panel.dpr
+            }
+            contentItem: GridView {
+                id: grid
+                objectName: "captureSizeChoices"
+                focus: true
+                interactive: false
+                keyNavigationEnabled: true
+                Accessible.name: moreSizes.tip
+                cellWidth: moreSizes.width
+                cellHeight: panel.controlHeight
+                model: sizeMenu.visible ? sizeMenu.choices : []
+                Keys.onReturnPressed: if (currentIndex >= 0) sizeMenu.choose(model[currentIndex])
+                Keys.onEnterPressed: if (currentIndex >= 0) sizeMenu.choose(model[currentIndex])
+                delegate: WordButton {
+                    required property int modelData
+                    objectName: "captureFontSize" + modelData
+                    width: grid.cellWidth
+                    words: String(modelData)
+                    checked: GridView.isCurrentItem
+                    Accessible.name: qsTr("字号 %1").arg(modelData)
+                    Accessible.checkable: true
+                    Accessible.checked: checked
+                    Accessible.onPressAction: clicked()
+                    onClicked: sizeMenu.choose(modelData)
+                }
             }
         }
     }
