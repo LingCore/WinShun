@@ -106,12 +106,25 @@
 // code is the number of QML warnings (4: a picture not saved or a check
 // failed), so that a check script can tell.
 
+#include <QEvent>
 #include <QStringList>
+#include <QtGui/qtguiglobal.h>
 
 #include <functional>
 
+class QDir;
+class QWindow;
 class QQuickItem;
 class QQuickWindow;
+
+QT_BEGIN_NAMESPACE
+// QtGui's own, exported for QTest (qtestmouse.h): mouse input through
+// QGuiApplication, as the system's comes, with a press position and its
+// grabs. A DragHandler inside a MouseArea needs it: a QMouseEvent sent to
+// the window has no press position, and the handler loses the drag to the area.
+Q_GUI_EXPORT void qt_handleMouseEvent(QWindow* window, const QPointF& local, const QPointF& global, Qt::MouseButtons state,
+    Qt::MouseButton button, QEvent::Type type, Qt::KeyboardModifiers mods, int timestamp);
+QT_END_NAMESPACE
 
 namespace ws::captureplugin {
 class CaptureSettings;
@@ -133,6 +146,8 @@ int runPresenter(const QStringList& args); // the presenter's white and black bo
 int runCollage(const QStringList& args); // the 拼图 window off the screen (CollagePreview.cpp)
 int runPinHistory(const QStringList& args); // the 历史贴图 window off the screen (PinHistoryPreview.cpp)
 int runOcr(const QStringList& args); // OcrPanel and OcrBubble off the screen (OcrPreview.cpp)
+int runToolbarPopups(const QStringList& args, const QDir& out);
+double quantileOf(const QList<double>& sorted, double p);
 void pump(int ms);
 void settle(QQuickWindow* window, int passes = 4);
 bool checkWheelScroll(QQuickItem* view);
