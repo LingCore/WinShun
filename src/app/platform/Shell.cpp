@@ -25,6 +25,7 @@
 #include <QGuiApplication>
 #include <QJsonObject>
 #include <QMimeData>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QUrl>
 
@@ -43,6 +44,7 @@
 #include <array>
 #include <atomic>
 #include <cstddef>
+#include <cwchar>
 #include <mutex>
 #include <optional>
 #include <thread>
@@ -88,11 +90,94 @@ public:
         if (m_block)
             ::DestroyEnvironmentBlock(m_block);
     }
-    bool create(HANDLE token, bool inherit) { return ::CreateEnvironmentBlock(&m_block, token, inherit) && m_block; }
-    LPVOID get() const noexcept { return m_block; }
+    bool create(HANDLE token, bool inherit)
+    {
+        if (!::CreateEnvironmentBlock(&m_block, token, inherit) || !m_block)
+            return failed("CreateEnvironmentBlock");
+        expandPath();
+        return true;
+    }
+
+    bool createForCurrentUser(bool inherit)
+    {
+        HANDLE raw = nullptr;
+        if (!::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE, &raw))
+            return failed("OpenProcessToken");
+        const win32::UniqueHandle token(raw);
+        return create(token.get(), inherit);
+    }
+
+    LPVOID get() noexcept { return m_expanded.empty() ? m_block : m_expanded.data(); }
 
 private:
+    static bool failed(const char* step, DWORD error = ::GetLastError())
+    {
+        qWarning("WinShun: %s failed preparing the program's environment (error %lu)", step, error);
+        diagnostics::record(u"launch-environment-failed"_s,
+            {{u"step"_s, QString::fromLatin1(step)}, {u"error"_s, static_cast<qint64>(error)}});
+        return false;
+    }
+
+    const wchar_t* value(QStringView name) const
+    {
+        for (const auto* at = static_cast<const wchar_t*>(m_block); *at;) {
+            const QStringView entry(at);
+            if (entry.size() > name.size() && entry[name.size()] == u'=' && entry.startsWith(name, Qt::CaseInsensitive))
+                return at + name.size() + 1;
+            at += entry.size() + 1;
+        }
+        return nullptr;
+    }
+
+    // A PATH saved as REG_SZ can still contain %JAVA_HOME%\bin (#904).
+    // Resolve once, against the target user's fresh block. Never consult
+    // WinShun's own (possibly stale or elevated) environment or expand PATH into itself.
+    void expandPath()
+    {
+        const wchar_t* path = value(u"Path");
+        if (!path || !std::wcschr(path, L'%'))
+            return;
+        const QStringView original(path);
+        std::wstring expanded;
+        qsizetype copied = 0;
+        bool unresolved = false;
+        static const QRegularExpression variable(u"%([^%;=]+)%"_s);
+        auto matches = variable.globalMatchView(original);
+        while (matches.hasNext()) {
+            const auto match = matches.next();
+            const QStringView name = match.capturedView(1);
+            const wchar_t* replacement = name.compare(u"Path", Qt::CaseInsensitive) == 0 ? nullptr : value(name);
+            if (!replacement || !*replacement) {
+                unresolved = true;
+                continue;
+            }
+            expanded.append(path + copied, path + match.capturedStart());
+            expanded.append(replacement);
+            copied = match.capturedEnd();
+            if (expanded.size() > 32767)
+                break;
+        }
+        if (expanded.size() + static_cast<std::size_t>(original.size() - copied) > 32767) {
+            failed("expand PATH", ERROR_BUFFER_OVERFLOW);
+            return;
+        }
+        diagnostics::record(u"launch-path-expansion"_s, {{u"changed"_s, copied != 0}, {u"unresolved"_s, unresolved}});
+        if (!copied)
+            return;
+        expanded.append(path + copied);
+
+        // Keep every other entry and the terminating double NUL.
+        const wchar_t* tail = path + original.size();
+        const wchar_t* end = tail + 1;
+        while (*end)
+            end += std::wcslen(end) + 1;
+        m_expanded.assign(static_cast<const wchar_t*>(m_block), path);
+        m_expanded.append(expanded);
+        m_expanded.append(tail, end + 1);
+    }
+
     LPVOID m_block = nullptr;
+    std::wstring m_expanded;
 };
 
 // "以管理员身份运行此程序" ticked in a program's properties (the compatibility
@@ -365,12 +450,8 @@ bool executeConsoleProgram(const std::wstring& file, const std::wstring& args, c
         return false;
     if (integrity::processElevated())
         return startWithShellToken(std::move(command), dir).valid();
-    HANDLE ownToken = nullptr;
-    if (!::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE | TOKEN_IMPERSONATE, &ownToken))
-        return false;
-    const win32::UniqueHandle token(ownToken);
     EnvironmentBlock environment;
-    const DWORD flags = environment.create(token.get(), false) ? CREATE_UNICODE_ENVIRONMENT : 0;
+    const DWORD flags = environment.createForCurrentUser(false) ? CREATE_UNICODE_ENVIRONMENT : 0;
     STARTUPINFOW startup {sizeof(STARTUPINFOW)};
     PROCESS_INFORMATION started {};
     if (!::CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, flags, environment.get(),
@@ -493,9 +574,13 @@ bool startHidden(const commandlaunch::Plan& plan, const std::wstring& dir)
     std::wstring line = plan.commandLine.toStdWString();
     if (integrity::processElevated()) // the user's normal rights: the shell's token
         return startWithShellToken(std::move(line), dir, CREATE_NO_WINDOW).valid();
+    EnvironmentBlock environment;
+    DWORD flags = CREATE_NO_WINDOW;
+    if (environment.createForCurrentUser(true))
+        flags |= CREATE_UNICODE_ENVIRONMENT;
     STARTUPINFOW startup {sizeof(STARTUPINFOW)};
     PROCESS_INFORMATION started {};
-    if (!::CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
+    if (!::CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, flags, environment.get(),
             dir.empty() ? nullptr : dir.c_str(), &startup, &started))
         return false;
     ::CloseHandle(started.hThread);
@@ -1437,13 +1522,9 @@ Captured runUnelevatedCaptured(const std::wstring& program, const std::wstring& 
         // Our own account's variables as the registry has them now, over ours (a variable set
         // after this program started, setx for CLAUDE_CONFIG_DIR, is seen).
         EnvironmentBlock environment;
-        HANDLE ownToken = nullptr;
         DWORD flags = CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT;
-        if (::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE, &ownToken)) {
-            const win32::UniqueHandle owned(ownToken);
-            if (environment.create(ownToken, true))
-                flags |= CREATE_UNICODE_ENVIRONMENT;
-        }
+        if (environment.createForCurrentUser(true))
+            flags |= CREATE_UNICODE_ENVIRONMENT;
         PROCESS_INFORMATION started {};
         if (::UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited, sizeof inherited, nullptr,
                 nullptr)

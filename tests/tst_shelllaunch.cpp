@@ -29,6 +29,7 @@
 #include <QXmlStreamReader>
 
 #include <objbase.h>
+#include <sddl.h>
 #include <commctrl.h>
 #include <shlobj.h>
 #include <shobjidl.h>
@@ -2278,6 +2279,82 @@ private slots:
         const QString expected = explicitDirectory ? temporary.path()
             : QString::fromWCharArray(system, static_cast<qsizetype>(length)) + u"/WindowsPowerShell/v1.0"_s;
         QCOMPARE(QDir::cleanPath(result.value(u"cwd"_s).toString()).toLower(), QDir::cleanPath(expected).toLower());
+    }
+
+    // CreateEnvironmentBlock reads HKU\<sid>, not HKCU. Redirect just this
+    // process's view to a private key. Never write the user's actual PATH.
+    void consoleFindsProgramThroughPathVariable_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::newRow("console") << u"console"_s;
+        QTest::newRow("silent") << u"silent"_s;
+        QTest::newRow("captured") << u"captured"_s;
+    }
+
+    void consoleFindsProgramThroughPathVariable()
+    {
+        QFETCH(QString, mode);
+        if (ws::integrity::processElevated())
+            QSKIP("Needs the test process and the console to use the same ordinary user token");
+        QTemporaryDir dir(QDir::tempPath() + u"/WinShun path-XXXXXX"_s);
+        QVERIFY(dir.isValid() && QDir(dir.path()).mkdir(u"bin"_s));
+        const QString probe = QUuid::createUuid().toString(QUuid::Id128) + u".cmd"_s;
+        QFile script(dir.filePath(u"bin/"_s + probe));
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        QVERIFY(script.write("@if defined WS904_HOME (echo found) else (echo lost variable after PATH)\r\n") > 0);
+        script.close();
+
+        alignas(TOKEN_USER) BYTE user[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+        DWORD size = 0;
+        QVERIFY(::GetTokenInformation(::GetCurrentProcessToken(), TokenUser, user, sizeof user, &size));
+        LPWSTR sid = nullptr;
+        QVERIFY(::ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER*>(user)->User.Sid, &sid));
+        const std::wstring account(sid);
+        ::LocalFree(sid);
+        const std::wstring root = L"Software\\WinShun-Test-" + QUuid::createUuid().toString().toStdWString();
+        HKEY users = nullptr;
+        QCOMPARE(::RegCreateKeyExW(HKEY_CURRENT_USER, root.c_str(), 0, nullptr, REG_OPTION_VOLATILE, KEY_ALL_ACCESS,
+                     nullptr, &users, nullptr), ERROR_SUCCESS);
+        const std::wstring key = account + L"\\Environment";
+        const auto cleanup = qScopeGuard([&] {
+            ::RegOverridePredefKey(HKEY_USERS, nullptr);
+            ::RegDeleteKeyW(users, key.c_str());
+            ::RegDeleteKeyW(users, account.c_str());
+            ::RegCloseKey(users);
+            ::RegDeleteKeyW(HKEY_CURRENT_USER, root.c_str());
+        });
+        HKEY env = nullptr;
+        QCOMPARE(::RegCreateKeyExW(users, key.c_str(), 0, nullptr, REG_OPTION_VOLATILE, KEY_SET_VALUE,
+                     nullptr, &env, nullptr), ERROR_SUCCESS);
+        const auto close = qScopeGuard([&] { ::RegCloseKey(env); });
+        const auto put = [&](const wchar_t* name, const std::wstring& value) {
+            return ::RegSetValueExW(env, name, 0, REG_SZ, reinterpret_cast<const BYTE*>(value.c_str()),
+                static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)));
+        };
+        QCOMPARE(put(L"WS904_HOME", QDir::toNativeSeparators(dir.path()).toStdWString()), ERROR_SUCCESS);
+        QCOMPARE(put(L"Path", L"%WS904_UNKNOWN%\\bin;%Path%;%ws904_home%\\bin"), ERROR_SUCCESS);
+        QCOMPARE(::RegOverridePredefKey(HKEY_USERS, users), ERROR_SUCCESS);
+
+        const QString cmd = qEnvironmentVariable("ComSpec");
+        const QString args = u"/d /c "_s + probe;
+        if (mode == u"captured") {
+            const auto run = ws::shell::runUnelevatedCaptured(cmd.toStdWString(), args.toStdWString(), 10000);
+            QVERIFY(run.started && !run.timedOut);
+            QCOMPARE(run.exitCode, 0ul);
+            QCOMPARE(QByteArray::fromStdString(run.output).trimmed(), QByteArray("found"));
+            return;
+        }
+        const auto done = std::make_shared<std::atomic<int>>(-1);
+        ws::shell::runCustom(u'"' + cmd + u"\" "_s + args + u" >result.txt 2>&1"_s,
+            dir.path(), {}, [done](bool ok) { done->store(ok ? 1 : 0); }, {.silent = mode == u"silent"});
+        QTRY_COMPARE_WITH_TIMEOUT(done->load(), 1, 10000);
+        QFile output(dir.filePath(u"result.txt"_s));
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(output).size() > 0, 10000);
+        QVERIFY(output.open(QIODevice::ReadOnly));
+        const QByteArray result = output.readAll().trimmed();
+        output.close();
+        QTRY_VERIFY_WITH_TIMEOUT(dir.remove(), 5000); // cmd may still hold its working directory
+        QCOMPARE(result, QByteArray("found"));
     }
 
     // A console program run for what it writes (the Skill is installed so): both
