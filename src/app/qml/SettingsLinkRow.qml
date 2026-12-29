@@ -158,7 +158,8 @@ Item {
                 textFormat: Text.PlainText
                 color: linkRow.interactive ? Theme.accent : Theme.subtext
                 font.pixelSize: Theme.fontCaption
-                elide: Text.ElideRight
+                wrapMode: Text.Wrap
+                horizontalAlignment: Text.AlignRight
             }
 
             Glyph {
