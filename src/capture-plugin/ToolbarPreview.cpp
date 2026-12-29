@@ -154,14 +154,73 @@ int runToolbarPopups(const QStringList& args, const QDir& out)
         check(curved(shot), u"rounded outline after release"_s);
         const int x = selection.left() - half;
         const int y = selection.bottom() + 1 + half;
-        check(!selection.isEmpty() && !shot.isNull() && shot.pixel(x, y) == shot.pixel(x - 16, y)
+        check(!selection.isEmpty() && !shot.isNull() && shot.pixel(x, y) != shot.pixel(x - 16, y)
                 && shot.pixel(selection.left(), selection.bottom() + 1) != shot.pixel(x - 16, selection.bottom() + 1),
-            u"corner grip has a round face at the original drag point"_s);
+            u"the outer resize handle is square"_s);
         check(session.cornerRadius() == 0 && screen.selection() == selection, u"picture stays square and the same size"_s);
+        const auto grip = [&](int i) { return part(u"captureCornerGrip"_s + QString::number(i)); };
+        const auto visible = [](QQuickItem* item) { return item && item->isVisible(); };
+        mouse(QEvent::MouseMove, {400, 280}, Qt::NoButton);
+        settle(window);
+        check(!visible(grip(0)), u"no radius handles over the middle"_s);
+        mouse(QEvent::MouseMove, {252, 212}, Qt::NoButton);
+        settle(window);
+        check(visible(grip(0)) && visible(grip(1)) && visible(grip(2)) && visible(grip(3)),
+            u"approaching a corner reveals four inner handles"_s);
+        if (!visible(grip(0)))
+            return finish(window, false);
+        grab(u"radius-handles"_s);
+        for (int i = 0; i < 4; ++i) {
+            const QPointF inward(i & 1 ? -1 : 1, i & 2 ? -1 : 1);
+            const QPointF start = middle(grip(i));
+            mouse(QEvent::MouseMove, start, Qt::NoButton);
+            check(visible(grip(i)), u"the inner circle stays visible under the cursor"_s);
+            mouse(QEvent::MouseButtonPress, start, Qt::LeftButton);
+            mouse(QEvent::MouseMove, start + inward * 12, Qt::LeftButton);
+            settle(window);
+            check(session.cornerRadius() > 0 && session.cornerRadius() < kMaxCornerRadius
+                    && screen.selection() == selection && visible(part(u"captureCornerValue"_s)) && !screen.magnifierShown(),
+                u"dragging inward previews the image radius without moving the selection"_s);
+            if (!i) {
+                grab(u"radius-drag"_s);
+                const QImage output = roundedCorners(image.copy(selection), session.cornerRadius());
+                check(output.size() == selection.size() && !qAlpha(output.pixel(0, 0))
+                        && output.pixel(output.width() / 2, 0) == image.pixel(selection.center().x(), selection.top()),
+                    u"the chosen image radius clears corners and keeps the top edge"_s);
+            }
+            mouse(QEvent::MouseMove, start + inward * 90, Qt::LeftButton);
+            mouse(QEvent::MouseButtonRelease, start + inward * 90, Qt::NoButton);
+            settle(window);
+            check(session.cornerRadius() == kMaxCornerRadius && screen.selection() == selection,
+                u"radius stops at the toolbar limit"_s);
+            mouse(QEvent::MouseMove, start, Qt::NoButton);
+            settle(window);
+            const QPointF from = middle(grip(i));
+            drag(from, start - inward * 8);
+            check(session.cornerRadius() == 0 && screen.selection() == selection, u"outward restores square output"_s);
+        }
+        session.setCornerRadius(20);
+        mouse(QEvent::MouseMove, {254, 214}, Qt::NoButton);
+        settle(window);
+        const QPointF initial = middle(grip(0));
+        mouse(QEvent::MouseMove, initial, Qt::NoButton);
+        mouse(QEvent::MouseButtonPress, initial, Qt::LeftButton);
+        const QPointF moved = initial + QPointF(12, 12);
+        mouse(QEvent::MouseMove, moved, Qt::LeftButton);
+        const bool adjusted = session.cornerRadius() > 20;
+        QKeyEvent cancel(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &cancel);
+        mouse(QEvent::MouseButtonRelease, moved, Qt::NoButton);
+        check(adjusted && session.cornerRadius() == 20 && screen.selection() == selection,
+            u"Esc restores the previous radius without dismissing the selection"_s);
+        session.setCornerRadius(0);
         drag({240, 200}, {200, 160});
         check(screen.selection().bottomRight() == selection.bottomRight() && screen.selection().contains(selection)
                 && screen.selection() != selection, u"the corner still resizes the selection"_s);
         session.annotation()->setTool(0);
+        mouse(QEvent::MouseMove, {216, 176}, Qt::NoButton);
+        settle(window);
+        check(!visible(grip(0)), u"annotation tools own the corners while drawing"_s);
         session.annotation()->pickColor();
         mouse(QEvent::MouseMove, {410, 320}, Qt::NoButton);
         settle(window);
@@ -180,6 +239,11 @@ int runToolbarPopups(const QStringList& args, const QDir& out)
         if (reachable)
             click(middle(reset));
         check(reachable && changed && radius() != 31, u"last style button fits and resets the radius"_s);
+        model->setTool(-1);
+        drag({200, 160}, {530, 330});
+        mouse(QEvent::MouseMove, {546, 346}, Qt::NoButton);
+        settle(window);
+        check(screen.selection().width() < 40 * dpr && !visible(grip(0)), u"a small selection keeps room to move"_s);
         return finish(window, ok);
     }
     // The list's place: on the window, off its own button and off the other row.

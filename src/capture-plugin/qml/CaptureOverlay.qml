@@ -27,7 +27,7 @@ Window {
     // A square picture still has a soft outline. A chosen image radius
     // replaces it, in the picture's own pixels. Neither affects hit testing.
     readonly property real outlineRadius: 8
-    readonly property real selectionRadius: session.cornerRadius > 0 ? px(session.cornerRadius) : outlineRadius
+    readonly property real selectionRadius: session.cornerRadius > 0 || corners.dragging ? px(session.cornerRadius) : outlineRadius
     readonly property rect selection: screenModel.selection
     readonly property bool selectedHere: selection.width > 0
     readonly property bool hoverMotionOn: SystemTheme.animations && session.hoverAnimation !== "off"
@@ -226,11 +226,19 @@ Window {
                 y: overlay.py(lineY - Math.floor(frame.handle / 2))
                 width: overlay.px(frame.handle)
                 height: overlay.py(frame.handle)
-                radius: modelData[0] !== 0.5 && modelData[1] !== 0.5 ? width / 2 : 0
                 color: Theme.accentFill
                 border.width: overlay.px(1)
                 border.color: Theme.accentText
             }
+        }
+
+        CaptureCornerHandles {
+            id: corners
+            anchors.fill: parent
+            session: overlay.session
+            screenModel: overlay.screenModel
+            annot: overlay.annotation
+            keyTarget: keys
         }
     }
 
@@ -668,6 +676,12 @@ Window {
         id: keys
         focus: true
         function handleKey(event) {
+            if (corners.dragging) {
+                if (event.key === Qt.Key_Escape)
+                    corners.cancel()
+                event.accepted = true
+                return
+            }
             if (event.key === Qt.Key_Escape && bar.closeKeys()) { // the key list first
                 event.accepted = true
                 return
