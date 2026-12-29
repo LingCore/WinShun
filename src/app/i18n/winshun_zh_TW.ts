@@ -8590,12 +8590,12 @@
         <translation>資料夾選單快捷鍵</translation>
     </message>
     <message>
-        <source>当前为 %1 · 在文件管理器或对话框中弹出常用文件夹菜单</source>
-        <translation>目前為 %1 · 在檔案管理器或對話方塊中彈出常用資料夾選單</translation>
+        <source>%1 · 在任意窗口打开文件夹菜单</source>
+        <translation>%1 · 在任意視窗開啟資料夾選單</translation>
     </message>
     <message>
-        <source>未设置；也可在资源管理器或桌面空白处双击或按中键弹出</source>
-        <translation>未設定；也可在檔案總管或桌面空白處雙擊或按中鍵彈出</translation>
+        <source>设好后，在任意窗口都能打开收藏的应用和文件夹</source>
+        <translation>設好後，在任意視窗都能開啟收藏的應用和資料夾</translation>
     </message>
     <message>
         <source>系统整合 › 文件夹菜单</source>
@@ -9650,6 +9650,14 @@
         <translation>開機時自動啟動</translation>
     </message>
     <message>
+        <source>登录 Windows 后在后台运行，不弹出搜索框</source>
+        <translation>登入 Windows 後在背景執行，不彈出搜尋框</translation>
+    </message>
+    <message>
+        <source>完成首次引导后，如需手动静默启动，在快捷方式的“目标”末尾加一个空格和 --background，参数放在引号外。</source>
+        <translation>完成首次引導後，如需手動靜默啟動，在捷徑的「目標」末尾加一個空格和 --background，引數放在引號外。</translation>
+    </message>
+    <message>
         <source>历史;最近;记录;history;recent</source>
         <translation>歷史;最近;記錄;history;recent</translation>
     </message>
@@ -10396,8 +10404,12 @@
         <translation>用快捷鍵彈出資料夾選單</translation>
     </message>
     <message>
-        <source>快捷键;热键;组合键;文件夹菜单;收藏;最近;对话框;Directory Opus;Total Commander;XYplorer;Pulse;OneCommander;Arke;hotkey;folder menu</source>
-        <translation>快捷鍵;熱鍵;組合鍵;資料夾選單;收藏;最近;對話方塊;Directory Opus;Total Commander;XYplorer;Pulse;OneCommander;Arke;hotkey;folder menu</translation>
+        <source>在其他窗口也能打开收藏的应用和文件夹，再按一次收起菜单</source>
+        <translation>在其他視窗也能開啟收藏的應用和資料夾，再按一次收起選單</translation>
+    </message>
+    <message>
+        <source>快捷键;热键;组合键;文件夹菜单;收藏;最近;对话框;Directory Opus;Total Commander;XYplorer;Pulse;OneCommander;Arke;hotkey;folder menu;快速启动;快捷启动;收藏菜单</source>
+        <translation>快捷鍵;熱鍵;組合鍵;資料夾選單;收藏;最近;對話方塊;Directory Opus;Total Commander;XYplorer;Pulse;OneCommander;Arke;hotkey;folder menu;快速啟動;快捷啟動;收藏選單</translation>
     </message>
     <message>
         <source>圆角</source>
@@ -10529,8 +10541,8 @@
         <translation>向 lcstp.com 上報匿名活躍計數，僅用於統計使用者數</translation>
     </message>
     <message>
-        <source>自启;开机启动;启动;后台;登录;autostart;startup</source>
-        <translation>自啟;開機啟動;啟動;背景;登入;autostart;startup</translation>
+        <source>自启;开机启动;启动;后台;登录;autostart;startup;静默启动;后台启动;--background</source>
+        <translation>自啟;開機啟動;啟動;背景;登入;autostart;startup;靜默啟動;背景啟動;--background</translation>
     </message>
     <message>
         <source>导出一份 ZIP 备份，便于迁移到新电脑</source>

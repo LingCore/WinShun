@@ -2592,7 +2592,9 @@ Window {
 
                 SettingRow {
                     title: qsTr("开机时自动启动")
-                    keywords: qsTr("自启;开机启动;启动;后台;登录;autostart;startup").split(";")
+                    description: qsTr("登录 Windows 后在后台运行，不弹出搜索框")
+                    tip: qsTr("完成首次引导后，如需手动静默启动，在快捷方式的“目标”末尾加一个空格和 --background，参数放在引号外。")
+                    keywords: qsTr("自启;开机启动;启动;后台;登录;autostart;startup;静默启动;后台启动;--background").split(";")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -3678,8 +3680,8 @@ Window {
                     iconName: "folder-open"
                     title: qsTr("文件夹菜单快捷键")
                     description: window.editor.folderMenuHotkey.length > 0
-                                 ? qsTr("当前为 %1 · 在文件管理器或对话框中弹出常用文件夹菜单").arg(window.editor.folderMenuHotkey)
-                                 : qsTr("未设置；也可在资源管理器或桌面空白处双击或按中键弹出")
+                                 ? qsTr("%1 · 在任意窗口打开文件夹菜单").arg(window.editor.folderMenuHotkey)
+                                 : qsTr("设好后，在任意窗口都能打开收藏的应用和文件夹")
                     destination: qsTr("系统整合 › 文件夹菜单")
                     targetPage: "integration"
                     targetPart: "folderMenuHotkeyRow"
@@ -8393,11 +8395,14 @@ Window {
                     // Shown with the double click off too: the hotkey alone
                     // brings the menu (GitHub #25).
                     title: qsTr("用快捷键弹出文件夹菜单")
-                    keywords: qsTr("快捷键;热键;组合键;文件夹菜单;收藏;最近;对话框;Directory Opus;Total Commander;XYplorer;Pulse;OneCommander;Arke;hotkey;folder menu").split(";")
+                    stackControl: controlRoom - folderMenuHotkeyRecorder.implicitWidth - clearFolderMenuHotkey.implicitWidth - 8 < 240
+                    description: qsTr("在其他窗口也能打开收藏的应用和文件夹，再按一次收起菜单")
+                    keywords: qsTr("快捷键;热键;组合键;文件夹菜单;收藏;最近;对话框;Directory Opus;Total Commander;XYplorer;Pulse;OneCommander;Arke;hotkey;folder menu;快速启动;快捷启动;收藏菜单").split(";")
                     values: [window.editor.folderMenuHotkey]
                     tip: qsTr("支持资源管理器、桌面、Directory Opus、Total Commander、XYplorer、OneCommander、Arke 及“打开/另存为”对话框（在当前窗口跳转）；在 Pulse 中交给 Pulse 处理；在其他窗口中用默认文件管理器打开。再按一次关闭")
 
                     FlatButton {
+                        id: clearFolderMenuHotkey
                         dpr: window.dpr
                         visible: window.editor.folderMenuHotkey.length > 0 && !folderMenuHotkeyRecorder.recording
                         flat: true

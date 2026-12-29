@@ -835,6 +835,7 @@ bool checkSettingsSearch(QQuickWindow* window, QQuickItem* input, QObject* setti
         // Shown as 内置功能 cards too, the rows of their own page first (open_settings searches them by title).
         {QCoreApplication::translate("SettingsWindow", "在空白处弹出文件夹快捷菜单"), integrationPage, 2}, // 文件夹菜单
         {QCoreApplication::translate("SettingsWindow", "菜单里列出的内容"), integrationPage, 2},
+        {chinese ? u"快速启动"_s : traditional ? u"快速啟動"_s : english ? u"quick launch"_s : u"быстрый запуск"_s, integrationPage, 2},
         {QCoreApplication::translate("SettingsWindow", "收藏夹里显示的类型"), integrationPage, 2},
         {QCoreApplication::translate("SettingsWindow", "收藏夹显示方式"), integrationPage, 2},
         {QCoreApplication::translate("SettingsWindow", "文件夹的子列也列出文件"), integrationPage, 2}, // GitHub #384
@@ -844,6 +845,8 @@ bool checkSettingsSearch(QQuickWindow* window, QQuickItem* input, QObject* setti
         {QCoreApplication::translate("SettingsWindow", "结果行按钮"), resultsPage, 1}, // its keys, with their icons
         // Apart from 自动检查更新 since 0.56.0; "自动更新" finds both.
         {QCoreApplication::translate("SettingsWindow", "自动更新插件"), window->property("generalPage").toInt(), 0},
+        {chinese ? u"静默启动"_s : traditional ? u"靜默啟動"_s : english ? u"silent startup"_s : u"тихий запуск"_s,
+            window->property("generalPage").toInt(), 0},
         {u"AI"_s, aiPage, 0},
         {keepsChinese ? u"命令行"_s : traditional ? u"命令列"_s : QString(), aiPage, 0},
         {u"ws"_s, aiPage, 0}, // the word itself before the WSL folders it starts (Russian: "Команда ws")
@@ -1053,6 +1056,8 @@ int runSettings(const QStringList& args)
     }
     // --launcher-hotkey Win+Shift+F23: the dedicated key in the recorder and shortcut list.
     settings.hotkey = valueAfter(args, u"--launcher-hotkey", u"Alt+Space"_s);
+    // --folder-menu-hotkey Ctrl+Alt+Shift+F12: the assigned key on the Shortcuts page and in the folder menu recorder.
+    settings.folderMenuHotkey = valueAfter(args, u"--folder-menu-hotkey");
     settings.doubleCtrlExcludedApps = {u"TheFinals.exe"_s};
     settings.clipboardHotkey = u"Win+Alt+V"_s;
     if (args.contains(u"--clipboard-disabled"_s))

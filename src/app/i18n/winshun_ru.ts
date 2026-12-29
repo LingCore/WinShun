@@ -8629,15 +8629,15 @@
     </message>
     <message>
         <source>文件夹菜单快捷键</source>
-        <translation>Меню папок › Сокращение</translation>
+        <translation>Горячая клавиша меню папок</translation>
     </message>
     <message>
-        <source>当前为 %1 · 在文件管理器或对话框中弹出常用文件夹菜单</source>
-        <translation>Установлено %1 · Открывает меню папок в файловых менеджерах или диалоговых окнах</translation>
+        <source>%1 · 在任意窗口打开文件夹菜单</source>
+        <translation>%1 · Меню папок в любом окне</translation>
     </message>
     <message>
-        <source>未设置；也可在资源管理器或桌面空白处双击或按中键弹出</source>
-        <translation>Не установлено; также можно открыть двойным кликом или нажатием средней кнопки мыши по свободному месту</translation>
+        <source>设好后，在任意窗口都能打开收藏的应用和文件夹</source>
+        <translation>Задайте сочетание клавиш для доступа к избранным приложениям и папкам из любого окна</translation>
     </message>
     <message>
         <source>系统整合 › 文件夹菜单</source>
@@ -9708,6 +9708,14 @@
         <translation>Автозапуск при входе в систему</translation>
     </message>
     <message>
+        <source>登录 Windows 后在后台运行，不弹出搜索框</source>
+        <translation>При входе в систему окно поиска не открывается</translation>
+    </message>
+    <message>
+        <source>完成首次引导后，如需手动静默启动，在快捷方式的“目标”末尾加一个空格和 --background，参数放在引号外。</source>
+        <translation>После первой настройки доступен тихий запуск через ярлык. В поле «Объект» после закрывающей кавычки добавьте пробел и --background.</translation>
+    </message>
+    <message>
         <source>历史;最近;记录;history;recent</source>
         <translation>история;недавние;запись;history;recent</translation>
     </message>
@@ -10453,11 +10461,15 @@
     </message>
     <message>
         <source>用快捷键弹出文件夹菜单</source>
-        <translation>Меню папки по ярлыку</translation>
+        <translation>Меню папок по горячей клавише</translation>
     </message>
     <message>
-        <source>快捷键;热键;组合键;文件夹菜单;收藏;最近;对话框;Directory Opus;Total Commander;XYplorer;Pulse;OneCommander;Arke;hotkey;folder menu</source>
-        <translation>ярлык;горячая клавиша;комбинация клавиш;меню папок;избранное;недавнее;диалоговое окно;Directory Opus;Total Commander;XYplorer;Pulse;OneCommander;Arke</translation>
+        <source>在其他窗口也能打开收藏的应用和文件夹，再按一次收起菜单</source>
+        <translation>Открывайте избранные приложения и папки из других программ. Повторное нажатие закрывает меню.</translation>
+    </message>
+    <message>
+        <source>快捷键;热键;组合键;文件夹菜单;收藏;最近;对话框;Directory Opus;Total Commander;XYplorer;Pulse;OneCommander;Arke;hotkey;folder menu;快速启动;快捷启动;收藏菜单</source>
+        <translation>ярлык;горячая клавиша;комбинация клавиш;меню папок;избранное;недавнее;диалоговое окно;Directory Opus;Total Commander;XYplorer;Pulse;OneCommander;Arke;быстрый запуск;меню избранного</translation>
     </message>
     <message>
         <source>圆角</source>
@@ -10589,8 +10601,8 @@
         <translation>Отправляет анонимный счётчик на lcstp.com только для подсчёта пользователей</translation>
     </message>
     <message>
-        <source>自启;开机启动;启动;后台;登录;autostart;startup</source>
-        <translation>автозапуск;автозагрузка;старт;вход;фон;autostart;startup</translation>
+        <source>自启;开机启动;启动;后台;登录;autostart;startup;静默启动;后台启动;--background</source>
+        <translation>автозапуск;автозагрузка;старт;вход;фон;autostart;startup;тихий запуск;запуск в фоне;--background</translation>
     </message>
     <message>
         <source>导出一份 ZIP 备份，便于迁移到新电脑</source>

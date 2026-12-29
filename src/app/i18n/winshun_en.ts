@@ -752,7 +752,7 @@
     </message>
     <message>
         <source>用快捷键弹出文件夹菜单</source>
-        <translation>Folder menu on a shortcut</translation>
+        <translation>Open the folder menu with a shortcut</translation>
     </message>
     <message>
         <source>转到文件管理器的文件夹</source>
@@ -8611,12 +8611,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Folder menu shortcut</translation>
     </message>
     <message>
-        <source>当前为 %1 · 在文件管理器或对话框中弹出常用文件夹菜单</source>
-        <translation>Set to %1 · Opens the folder menu in file managers or dialogs</translation>
+        <source>%1 · 在任意窗口打开文件夹菜单</source>
+        <translation>%1 · Open the folder menu from any window</translation>
     </message>
     <message>
-        <source>未设置；也可在资源管理器或桌面空白处双击或按中键弹出</source>
-        <translation>Not set; can also open by double-clicking or middle-clicking blank space</translation>
+        <source>设好后，在任意窗口都能打开收藏的应用和文件夹</source>
+        <translation>Set a shortcut to open favorite apps and folders from any window</translation>
     </message>
     <message>
         <source>系统整合 › 文件夹菜单</source>
@@ -9679,6 +9679,14 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Start with Windows</translation>
     </message>
     <message>
+        <source>登录 Windows 后在后台运行，不弹出搜索框</source>
+        <translation>Run in the background at sign-in without opening search</translation>
+    </message>
+    <message>
+        <source>完成首次引导后，如需手动静默启动，在快捷方式的“目标”末尾加一个空格和 --background，参数放在引号外。</source>
+        <translation>For silent startup after first-time setup, add a space and --background after the closing quote in the shortcut’s Target field.</translation>
+    </message>
+    <message>
         <source>历史;最近;记录;history;recent</source>
         <translation>history;recent;remember</translation>
     </message>
@@ -10423,11 +10431,15 @@ Double-click grip: expand/collapse search panel</translation>
     </message>
     <message>
         <source>用快捷键弹出文件夹菜单</source>
-        <translation>Folder menu on a shortcut</translation>
+        <translation>Open the folder menu with a shortcut</translation>
     </message>
     <message>
-        <source>快捷键;热键;组合键;文件夹菜单;收藏;最近;对话框;Directory Opus;Total Commander;XYplorer;Pulse;OneCommander;Arke;hotkey;folder menu</source>
-        <translation>shortcut;hotkey;key combination;folder menu;favorites;recent;file dialog;Directory Opus;Total Commander;XYplorer;Pulse;OneCommander;Arke</translation>
+        <source>在其他窗口也能打开收藏的应用和文件夹，再按一次收起菜单</source>
+        <translation>Open favorite apps and folders from any window. Press again to close the menu.</translation>
+    </message>
+    <message>
+        <source>快捷键;热键;组合键;文件夹菜单;收藏;最近;对话框;Directory Opus;Total Commander;XYplorer;Pulse;OneCommander;Arke;hotkey;folder menu;快速启动;快捷启动;收藏菜单</source>
+        <translation>shortcut;hotkey;key combination;folder menu;favorites;recent;file dialog;Directory Opus;Total Commander;XYplorer;Pulse;OneCommander;Arke;quick launch;favorites menu</translation>
     </message>
     <message>
         <source>圆角</source>
@@ -10559,8 +10571,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Sends an anonymous active count to lcstp.com to measure user count</translation>
     </message>
     <message>
-        <source>自启;开机启动;启动;后台;登录;autostart;startup</source>
-        <translation>autostart;startup;boot;login;background</translation>
+        <source>自启;开机启动;启动;后台;登录;autostart;startup;静默启动;后台启动;--background</source>
+        <translation>autostart;startup;boot;login;background;silent startup;start minimized;--background</translation>
     </message>
     <message>
         <source>导出一份 ZIP 备份，便于迁移到新电脑</source>
