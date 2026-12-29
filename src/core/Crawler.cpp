@@ -719,13 +719,19 @@ bool foldedLess(std::string_view a, std::string_view b) noexcept
 // which a share has while what is gone from it is only noted (GitHub #227).
 class ChildMap {
 public:
+    // Sorting buys logarithmic name lookup only above this size. Small
+    // directories are common; a bounded linear scan avoids sorting each one.
+    static constexpr std::size_t kLinearLookupLimit = 16;
+
     void assign(const FileIndex& index, EntryId dir, bool exactCase)
     {
         m_exactCase = exactCase;
         m_children.clear();
         for (EntryId c = index.entry(dir).firstChild(); c != kNoEntry; c = index.entry(c).nextSibling)
             m_children.push_back({index.name(c), c, index.scan(c).isDir()});
-        std::sort(m_children.begin(), m_children.end(), byName);
+        m_sorted = m_children.size() > kLinearLookupLimit;
+        if (m_sorted)
+            std::sort(m_children.begin(), m_children.end(), byName);
     }
 
     // Takes the child that is `name`, a folder or a file as it is, in this
@@ -759,23 +765,35 @@ private:
     // oldest. Another one each time would be filled again at each reading.
     EntryId take(std::string_view name, bool folder, bool same)
     {
-        const auto [first, last] = std::equal_range(m_children.begin(), m_children.end(), Child {name, kNoEntry}, byName);
-        auto pick = last;
-        for (auto it = first; it != last; ++it) {
+        auto pick = m_children.end();
+        const auto consider = [&](auto it) {
             if (it->id == kNoEntry)
-                continue; // taken already
+                return; // taken already
+            if (foldedLess(it->name, name) || foldedLess(name, it->name))
+                return;
             const bool spelled = it->name == name;
             const bool kind = it->folder == folder;
             const bool fits = same ? spelled && kind : spelled != kind && (spelled || !m_exactCase);
             // A rename before a replacement: it keeps what the folder holds.
-            if (fits && (pick == last || kind > (pick->folder == folder) || (kind == (pick->folder == folder) && it->id < pick->id)))
+            if (fits && (pick == m_children.end() || kind > (pick->folder == folder)
+                            || (kind == (pick->folder == folder) && it->id < pick->id)))
                 pick = it;
+        };
+        if (m_sorted) {
+            const auto [first, last] =
+                std::equal_range(m_children.begin(), m_children.end(), Child {name, kNoEntry}, byName);
+            for (auto it = first; it != last; ++it)
+                consider(it);
+        } else {
+            for (auto it = m_children.begin(); it != m_children.end(); ++it)
+                consider(it);
         }
-        return pick == last ? kNoEntry : std::exchange(pick->id, kNoEntry);
+        return pick == m_children.end() ? kNoEntry : std::exchange(pick->id, kNoEntry);
     }
 
     std::vector<Child> m_children;
     bool m_exactCase = false;
+    bool m_sorted = false;
 };
 
 // Takes items out of the index, or only notes them in `deferred` (see sync()).

@@ -8846,6 +8846,249 @@ private slots:
         QCOMPARE(names, (std::vector<std::string> {"NEW.txt", "x.txt"}));
     }
 
+    void crawlerChildMapLookupBoundary()
+    {
+        const Crawler crawler({});
+        for (const std::size_t childCount : {std::size_t {16}, std::size_t {17}}) {
+            FileIndex index;
+            const EntryId root = index.addRoot("C:");
+            std::vector<std::string> names;
+            std::vector<std::wstring> wideNames;
+            names.reserve(childCount);
+            wideNames.reserve(childCount);
+            for (std::size_t i = 0; i < childCount; ++i) {
+                names.push_back("child-" + std::to_string(i));
+                wideNames.emplace_back(names.back().begin(), names.back().end());
+            }
+            const Crawler::Lister list = [&](const Crawler::Root& dir, DirListing& out) {
+                out.clear();
+                for (std::size_t i = childCount; i > 0; --i)
+                    crawler.addToListing(out, dir, names[i - 1], wideNames[i - 1], 0, false, 0, 0);
+                return true;
+            };
+            const auto sync = [&] { return crawler.sync(index, {{root, L"C:", 0}}, 1, false, {}, list); };
+
+            QVERIFY(sync());
+            QCOMPARE(index.liveCount(), childCount + 1);
+            std::vector<EntryId> originalIds;
+            for (const std::string& name : names) {
+                const std::wstring path = L"C:\\" + std::wstring(name.begin(), name.end());
+                const EntryId id = index.findPath(path);
+                QVERIFY(id != kNoEntry);
+                originalIds.push_back(id);
+            }
+
+            QVERIFY(sync());
+            QCOMPARE(index.liveCount(), childCount + 1);
+            for (std::size_t i = 0; i < names.size(); ++i) {
+                const std::wstring path = L"C:\\" + std::wstring(names[i].begin(), names[i].end());
+                QCOMPARE(index.findPath(path), originalIds[i]);
+            }
+        }
+    }
+
+    void crawlerChildMapReconciliationBoundary()
+    {
+        const Crawler crawler({});
+        for (const std::size_t childCount : {std::size_t {16}, std::size_t {17}}) {
+            FileIndex index;
+            const EntryId root = index.addRoot("C:");
+            const EntryId keep = index.add(root, "Keep.txt", 0);
+            const EntryId duplicateOld = index.add(root, "Dupe.txt", 0);
+            const EntryId duplicateOther = index.add(root, "DUPE.TXT", 0);
+            const EntryId swappedFolder = index.add(root, "swap", EntryFlag::Directory);
+            index.add(swappedFolder, "old-child.txt", 0);
+
+            std::vector<EntryId> oldChildren {keep, duplicateOld, duplicateOther, swappedFolder};
+            while (oldChildren.size() < childCount)
+                oldChildren.push_back(index.add(root, "gone-" + std::to_string(oldChildren.size()) + ".txt", 0));
+
+            const Crawler::Lister list = [&](const Crawler::Root& dir, DirListing& out) {
+                out.clear();
+                if (std::ranges::count(dir.path, L'\\') != 0)
+                    return true;
+                crawler.addToListing(out, dir, "swap", {}, 0, false, 0, 0); // folder -> file
+                crawler.addToListing(out, dir, "dupe.txt", {}, 0, false, 0, 0); // folded duplicate -> case rename
+                crawler.addToListing(out, dir, "KEEP.txt", {}, 0, false, 0, 0); // case-only rename
+                return true;
+            };
+
+            std::vector<EntryId> gone;
+            QVERIFY(crawler.sync(index, {{root, L"C:", 0}}, 1, false, {}, list, &gone, nullptr));
+            QCOMPARE(index.name(keep), std::string_view("KEEP.txt"));
+            QCOMPARE(index.name(duplicateOld), std::string_view("dupe.txt")); // oldest equivalent entry wins
+            QVERIFY(std::ranges::find(gone, duplicateOther) != gone.end());
+            QVERIFY(std::ranges::find(gone, swappedFolder) != gone.end());
+            QCOMPARE(index.liveCount(), childCount + 3); // deferred removals remain live; replacement file is added
+
+            std::set<EntryId> expectedGone(oldChildren.begin(), oldChildren.end());
+            expectedGone.erase(keep);
+            expectedGone.erase(duplicateOld);
+            const std::set<EntryId> actualGone(gone.begin(), gone.end()); // ordering is deliberately not part of the contract
+            QCOMPARE(actualGone, expectedGone);
+
+            EntryId swappedFile = kNoEntry;
+            for (EntryId child = index.entry(root).firstChild(); child != kNoEntry; child = index.entry(child).nextSibling) {
+                if (child != swappedFolder && index.name(child) == "swap" && !index.scan(child).isDir())
+                    swappedFile = child;
+            }
+            QVERIFY(swappedFile != kNoEntry);
+            QVERIFY(swappedFile != swappedFolder);
+
+            for (const EntryId id : gone)
+                index.remove(id); // The caller applies deferred removals only after it believes the pass.
+            QCOMPARE(index.liveCount(), std::size_t {4}); // root, KEEP.txt, dupe.txt, and the new swap file
+            QCOMPARE(index.findPath(L"C:\\KEEP.txt"), keep);
+            QCOMPARE(index.findPath(L"C:\\DUPE.TXT"), duplicateOld);
+            QCOMPARE(index.findPath(L"C:\\swap\\old-child.txt"), kNoEntry);
+        }
+    }
+
+    void crawlerChildMapWslCaseBoundary()
+    {
+        const Crawler crawler({});
+        for (const std::size_t childCount : {std::size_t {16}, std::size_t {17}}) {
+            FileIndex index;
+            const EntryId root = index.addRoot("\\\\wsl.localhost\\Ubuntu");
+            const EntryId original = index.add(root, "Case.txt", 0);
+            std::vector<EntryId> stable;
+            while (stable.size() + 1 < childCount) {
+                const std::string name = "keep-" + std::to_string(stable.size()) + ".txt";
+                stable.push_back(index.add(root, name, 0));
+            }
+            const Crawler::Lister list = [&](const Crawler::Root& dir, DirListing& out) {
+                out.clear();
+                if (dir.id != root)
+                    return true;
+                crawler.addToListing(out, dir, "case.txt", {}, 0, false, 0, 0);
+                for (std::size_t i = 0; i < stable.size(); ++i) {
+                    const std::string name = "keep-" + std::to_string(i) + ".txt";
+                    crawler.addToListing(out, dir, name, {}, 0, false, 0, 0);
+                }
+                return true;
+            };
+
+            std::vector<EntryId> gone;
+            QVERIFY(crawler.sync(index, {{root, L"\\\\wsl.localhost\\Ubuntu", 0}}, 1, false, {}, list, &gone, nullptr));
+            QVERIFY(std::ranges::find(gone, original) != gone.end()); // WSL names are case-sensitive
+            QCOMPARE(index.findPath(L"\\\\wsl.localhost\\Ubuntu\\Case.txt"), original);
+            const EntryId newCase = index.findPath(L"\\\\wsl.localhost\\Ubuntu\\case.txt");
+            QVERIFY(newCase != kNoEntry);
+            QVERIFY(newCase != original);
+            for (const EntryId id : stable)
+                QVERIFY(std::ranges::find(gone, id) == gone.end());
+
+            for (const EntryId id : gone)
+                index.remove(id); // WSL's old-case entry is removed only after the pass is believed.
+            QCOMPARE(index.liveCount(), childCount + 1);
+            QCOMPARE(index.findPath(L"\\\\wsl.localhost\\Ubuntu\\Case.txt"), kNoEntry);
+            QCOMPARE(index.findPath(L"\\\\wsl.localhost\\Ubuntu\\case.txt"), newCase);
+        }
+    }
+
+    // Opt-in A/B probe for ChildMap reconciliation in mostly-small folders.
+    // Run with WINSHUN_CRAWLER_CHILD_BENCH=small or million; the listing is
+    // synthetic so this measures Crawler/index coordination, not disk I/O.
+    void crawlerChildMapBenchmark()
+    {
+        const QByteArray mode = qgetenv("WINSHUN_CRAWLER_CHILD_BENCH");
+        if (mode != "small" && mode != "million")
+            QSKIP("Set WINSHUN_CRAWLER_CHILD_BENCH=small or million to run the opt-in probe.");
+
+        const int topCount = mode == "million" ? 1000 : 100;
+        const int leavesPerTop = mode == "million" ? 250 : 50;
+        constexpr int filesPerLeaf = 3;
+        std::vector<std::string> topNames;
+        std::vector<std::wstring> topWideNames;
+        std::vector<std::string> leafNames;
+        std::vector<std::wstring> leafWideNames;
+        topNames.reserve(topCount);
+        topWideNames.reserve(topCount);
+        leafNames.reserve(leavesPerTop);
+        leafWideNames.reserve(leavesPerTop);
+        for (int i = 0; i < topCount; ++i) {
+            topNames.push_back("d" + std::to_string(i));
+            topWideNames.emplace_back(topNames.back().begin(), topNames.back().end());
+        }
+        for (int i = 0; i < leavesPerTop; ++i) {
+            leafNames.push_back("s" + std::to_string(i));
+            leafWideNames.emplace_back(leafNames.back().begin(), leafNames.back().end());
+        }
+        constexpr std::array<std::string_view, filesPerLeaf> files {"f0.txt", "f1.txt", "f2.txt"};
+
+        FileIndex index;
+        const EntryId root = index.addRoot("C:");
+        const Crawler crawler({});
+        const Crawler::Lister list = [&](const Crawler::Root& dir, DirListing& out) {
+            out.clear();
+            const auto depth = std::ranges::count(dir.path, L'\\');
+            if (depth == 0) {
+                for (int i = 0; i < topCount; ++i)
+                    crawler.addToListing(out, dir, topNames[i], topWideNames[i], EntryFlag::Directory, true, 0, 0);
+            } else if (depth == 1) {
+                for (int i = 0; i < leavesPerTop; ++i)
+                    crawler.addToListing(out, dir, leafNames[i], leafWideNames[i], EntryFlag::Directory, true, 0, 0);
+            } else {
+                for (const std::string_view name : files)
+                    crawler.addToListing(out, dir, name, {}, 0, false, 0, 0);
+            }
+            return true;
+        };
+        const auto sync = [&] { return crawler.sync(index, {{root, L"C:", 0}}, 1, false, {}, list); };
+        const std::size_t expected = 1 + std::size_t(topCount) + std::size_t(topCount) * leavesPerTop
+            + std::size_t(topCount) * leavesPerTop * filesPerLeaf;
+        QVERIFY(sync()); // Construct the exact same live index before timing each binary.
+        QCOMPARE(index.liveCount(), expected);
+        QVERIFY(sync()); // Warm the no-change pass outside the measured samples.
+
+        PROCESS_MEMORY_COUNTERS_EX memory {};
+        QVERIFY(::GetProcessMemoryInfo(::GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof memory));
+        std::atomic<SIZE_T> peakPrivate {memory.PrivateUsage};
+        std::jthread sampler([&](std::stop_token stop) {
+            PROCESS_MEMORY_COUNTERS_EX sample {};
+            while (!stop.stop_requested()) {
+                if (::GetProcessMemoryInfo(::GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&sample), sizeof sample)) {
+                    SIZE_T prior = peakPrivate.load(std::memory_order_relaxed);
+                    while (prior < sample.PrivateUsage
+                        && !peakPrivate.compare_exchange_weak(prior, sample.PrivateUsage, std::memory_order_relaxed)) {}
+                }
+                ::Sleep(1);
+            }
+        });
+
+        std::vector<qint64> samples;
+        constexpr int sampleCount = 11;
+        for (int i = 0; i < sampleCount; ++i) {
+            QElapsedTimer timer;
+            timer.start();
+            QVERIFY(sync());
+            samples.push_back(timer.nsecsElapsed());
+            QCOMPARE(index.liveCount(), expected);
+        }
+        sampler.request_stop();
+        sampler.join();
+        std::sort(samples.begin(), samples.end());
+
+        std::uint64_t checksum = 14695981039346656037ull;
+        for (std::size_t i = 0; i < index.slotCount(); ++i) {
+            const EntryId id = static_cast<EntryId>(i);
+            const auto& entry = index.entry(id);
+            checksum = (checksum ^ id) * 1099511628211ull;
+            checksum = (checksum ^ entry.parent) * 1099511628211ull;
+            for (const unsigned char byte : index.name(id))
+                checksum = (checksum ^ byte) * 1099511628211ull;
+        }
+        const std::wstring lastDir = L"C:\\d" + std::to_wstring(topCount - 1) + L"\\s"
+            + std::to_wstring(leavesPerTop - 1);
+        const std::wstring lastFile = lastDir + L"\\f2.txt";
+        QVERIFY(index.findPath(lastFile) != kNoEntry);
+        qInfo().noquote() << "crawler-child-map mode=" << mode << "threads=1 entries=" << expected
+                          << "samples=" << sampleCount << "min_ns=" << samples.front()
+                          << "median_ns=" << samples[samples.size() / 2] << "max_ns=" << samples.back()
+                          << "sync_private_peak_delta=" << (peakPrivate.load(std::memory_order_relaxed) - memory.PrivateUsage)
+                          << "checksum=" << QString::number(checksum, 16);
+    }
+
     void uncPaths()
     {
         QCOMPARE(unc::normalize(L"\\\\Host\\Share\\"), std::wstring(L"\\\\Host\\Share"));
