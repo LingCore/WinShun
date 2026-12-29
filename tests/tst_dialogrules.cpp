@@ -5,6 +5,7 @@
 // own, and against a WPF window in another process (PowerShell), the kind
 // ArcGIS Pro shows. Neither is ArcGIS: none is installed here.
 
+#include "FixtureIme.h"
 #include "platform/DialogRules.h"
 #include "platform/FileDialog.h"
 
@@ -180,6 +181,9 @@ rules::Rule nativeRule(bool byButton)
 
 class TestDialogRules : public QObject {
     Q_OBJECT
+public:
+    static void initMain() { disableFixtureIme(); }
+
 private slots:
     void initTestCase() { QVERIFY(SUCCEEDED(::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))); }
     void cleanup() { rules::setRules({}); }

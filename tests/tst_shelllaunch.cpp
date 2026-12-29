@@ -1,3 +1,4 @@
+#include "FixtureIme.h"
 #include "CommandLaunch.h"
 #include "PathText.h"
 #include "platform/ComCallLimit.h"
@@ -29,6 +30,7 @@
 #include <QXmlStreamReader>
 
 #include <objbase.h>
+#include <msctf.h>
 #include <sddl.h>
 #include <commctrl.h>
 #include <shlobj.h>
@@ -298,6 +300,20 @@ int rustyfilesFixture(const QString& ready, const QString& stateFile)
 
 int pickerProbe()
 {
+    // This one-shot child owns the hidden desktop's text services until
+    // process exit. Otherwise RichEdit releases the last reference as the
+    // picker closes, waiting indefinitely for the local MSCTF monitor
+    // when a system IME cannot register on that desktop. Only the child
+    // keeps this apartment alive, never the test runner or the application.
+    if (SUCCEEDED(::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) {
+        Microsoft::WRL::ComPtr<ITfThreadMgr> manager;
+        TfClientId client = TF_CLIENTID_NULL;
+        if (SUCCEEDED(::CoCreateInstance(CLSID_TF_ThreadMgr, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&manager)))
+            && SUCCEEDED(manager->Activate(&client)))
+            manager.Detach(); // process lifetime, including destruction of the shell controls
+        else
+            ::CoUninitialize();
+    }
     QTemporaryDir fixture;
     if (!fixture.isValid())
         return 1;
@@ -2564,6 +2580,7 @@ private slots:
 
 int main(int argc, char** argv)
 {
+    disableFixtureIme();
     // "--run-hidden <command line>": the helper in between, as in WinShun.exe.
     if (const int hidden = ws::shell::hiddenHelper(); hidden >= 0)
         return hidden;

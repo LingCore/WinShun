@@ -7,6 +7,7 @@
 // the file-name-box route (GitHub #143) against the Windows XP style and, in
 // a copy of this test named acad.exe (ctest -R tst_dialognav_cad), against
 // the stand-in for AutoCAD's own window (FakeCustomFileDialog.h).
+#include "FixtureIme.h"
 #include "DialogNav.h"
 #include "FakeCustomFileDialog.h"
 #include "FakeFileDialog.h"
@@ -169,6 +170,9 @@ struct Window {
 
 class TestDialogNav : public QObject {
     Q_OBJECT
+public:
+    static void initMain() { disableFixtureIme(); }
+
 private slots:
     void initTestCase()
     {
