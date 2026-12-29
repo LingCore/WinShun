@@ -168,7 +168,7 @@
 | **安装版** `WinShun-版本号-x64-setup.exe` | 大多数人。选“为所有用户安装”（管理员账户默认就是它，一个人用的电脑也一样）：带索引服务，最快；“只为我安装”给没有管理员权限的账户，只索引你选的文件夹 |
 | **便携版** `WinShun-版本号-x64-portable.zip` | 不想安装。解压后运行 `WinShun.exe`，设置和索引都在旁边的 `data` 文件夹，可以整个带走；不要了就在设置 › 常规里点“清理并退出”，再删文件夹 |
 | **离线安装版** `WinShun-版本号-x64-offline-setup.exe` | 没网的电脑（内网）。自带增强文字识别组件，和除“本地模型”和“媒体预览增强”外的官方插件：插件库连不上时，设置 › 插件 › 插件库就列出安装包自带的这一份 |
-| **Scoop** | `scoop bucket add winshun https://github.com/LingCore/WinShun`，再 `scoop install winshun` |
+| **Scoop** | 不用克隆源码仓库，直接运行 `scoop install https://raw.githubusercontent.com/LingCore/WinShun/main/bucket/winshun.json` |
 | **WinGet** | `winget install LingCore.WinShun` |
 
 **更新**：右键托盘图标选“检查更新”可重新查询最新版，不必逐版安装。有新版本时托盘图标和搜索框底部会标出来（想弹通知可在设置里打开），点“下载并安装”，Win顺 自己下载、核对 SHA-256 后装好并重新打开，设置和索引都保留。替换程序文件时，快捷键会短暂失效，Win顺 重新启动后就能用。卸载在 Windows 的“设置 → 应用”里。
@@ -180,7 +180,9 @@ AI 工具（Claude Code、Cursor 等）正连着 Win顺 时，安装程序会先
 
 不想安装的话，下载 `WinShun-版本号-x64-portable.zip`，解压到任意文件夹，运行里面的 `WinShun.exe` 就行。设置、记录、剪贴板历史和索引都存在它旁边的 `data` 文件夹里，整个文件夹可以拷到 U 盘或别的电脑；第一次启动时，这台电脑上原来的设置和数据（`%APPDATA%\WinShun`、`%LOCALAPPDATA%\WinShun`）会复制过来，原处的不动。升级时把新版解压到同一个位置覆盖，`data` 留着。删掉 `data` 文件夹（先退出 Win顺），就和安装版一样存在原来的地方。
 
-用 [Scoop](https://scoop.sh) 管理软件的话，两行命令装好：
+上表的 [Scoop](https://scoop.sh) 命令直接读取清单，以后更新也从同一网址读取。已经通过 `winshun` bucket 安装的，保留它就能照常更新。
+
+如果访问不了 `raw.githubusercontent.com`，可以用下面两行安装。添加 bucket 时会克隆整个 Win顺 仓库。
 
 ```powershell
 scoop bucket add winshun https://github.com/LingCore/WinShun
@@ -478,7 +480,7 @@ Get it from the [Releases page](https://github.com/LingCore/WinShun/releases/lat
 | **Setup** `WinShun-<version>-x64-setup.exe` | Most people. Take “for all users” (the default for an administrator account, also on a computer only you use): it comes with the index service, the fastest; “for me only” is for accounts without administrator rights and indexes only the folders you choose |
 | **Portable** `WinShun-<version>-x64-portable.zip` | No installer. Unzip and run `WinShun.exe`; settings and index live in the `data` folder beside it, so the whole folder can travel |
 | **Offline setup** `WinShun-<version>-x64-offline-setup.exe` | PCs without internet (an intranet). Includes enhanced text recognition and the official plugins except Local models and Media preview: when the plugin library cannot be reached, Settings › Plugins › Plugin library lists the setup's own copy |
-| **Scoop** | `scoop bucket add winshun https://github.com/LingCore/WinShun`, then `scoop install winshun` |
+| **Scoop** | Install without cloning the repository using `scoop install https://raw.githubusercontent.com/LingCore/WinShun/main/bucket/winshun.json` |
 | **WinGet** | `winget install LingCore.WinShun` |
 
 **Updates**: Choose “Check for updates” from the tray menu to check again. You can go straight to the latest release. “Download and install” downloads it, checks its SHA-256, installs it and starts again, keeping your settings and index. Hotkeys pause while program files are replaced and work again when WinShun restarts. Uninstall from Windows Settings → Apps.
@@ -490,7 +492,9 @@ If an AI tool (Claude Code, Cursor …) is connected to WinShun, Setup asks firs
 
 To skip the installer, download `WinShun-<version>-x64-portable.zip`, unzip it anywhere and run `WinShun.exe` in it. Settings, history, clipboard and index are kept in the `data` folder beside it, so the whole folder can go on a USB stick or another PC; on the first start, what this PC already has (`%APPDATA%\WinShun`, `%LOCALAPPDATA%\WinShun`) is copied in, the originals left in place. To upgrade, unzip the newer one over it and keep `data`. Without the `data` folder (quit WinShun first), it keeps them where the installed copy does.
 
-With [Scoop](https://scoop.sh), two commands do it:
+The [Scoop](https://scoop.sh) command in the table reads the manifest directly and uses the same URL for updates. If you installed from the `winshun` bucket, keep it for updates.
+
+If you can’t reach `raw.githubusercontent.com`, use the two commands below. Adding the bucket clones the full WinShun repository.
 
 ```powershell
 scoop bucket add winshun https://github.com/LingCore/WinShun
