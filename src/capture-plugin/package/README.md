@@ -27,6 +27,7 @@ Win顺 的官方可选插件，需要 Win顺 0.23.0 或更新版本（个别功�
 
 ## 最近的版本
 
+- **1.10.3** 悬停圆角按钮即可拖动滑条，滚轮每格调 1 像素，默认半径也可自定。长截图提示增加拖动边缘裁剪的说明。Hover over Rounded corners to drag the slider or scroll one pixel at a time. Settings also accepts a custom default. Scrolling capture explains how to crop the edges.
 - **1.10.2** 修复启动后第一次截图或打开演示白板时，因遍历系统字体卡住一两秒的问题。诊断日志分段记录截图快捷键到选区出现的耗时。取不到屏幕画面时会提示原因，下次按键直接重试。带标注的 2K/4K 大图截完先收起遮罩并快速无损打包，减少截完粘贴等待。
 - **1.10.1** 历史贴图和拼图左侧的缩略图列表可以用滚轮上下浏览。修复拼图列表中图片序号和尺寸显示不全的问题。
 

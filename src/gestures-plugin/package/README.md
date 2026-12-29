@@ -43,6 +43,7 @@
 
 ## 最近的版本
 
+- **2.14.2** 划词工具条的「搜索或打开」会在选中网址时打开它，选中普通文字时搜索。The selection toolbar now labels this action “Search or open” to explain how it handles links.
 - **2.14.1**（#878） 修复手势打开程序、文件、网址或运行命令后，窗口有时留在原窗口后面的问题。勾选“不显示窗口”的命令仍在后台运行。
 
 - **2.13.1**：补全手势画板 `PadReader` 重置录入状态时的属性变更通知，避免录制面板界面偶发不刷新。权限不变。

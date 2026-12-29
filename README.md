@@ -218,6 +218,13 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.99.33**
+
+- **剪贴板同步 1.0.12** 增加文件收件箱。关掉通知后，搜「同步 收件箱」就能稍后接收。剪贴板顶栏显示待收批数，空间够时直接列出四种内容类型。
+- **打开和另存为** 对话框里的 Ctrl+G 可以改键。**截图与录屏 1.10.3** 支持拖动滑条预览圆角，滚轮每格微调 1 像素。
+
+详见 [0.99.33 发布说明](docs/release-notes/v0.99.33.md)。
+
 **0.99.32**
 
 - **二进制文件只读十六进制预览**（#895）：按空格或 `Alt+P` 预览 `.bin`、`.rom`、`.fw` 等文件时默认直接显示前 256 KB 十六进制与 ASCII 布局，读完即释句柄不锁编译与烧录，支持窄窗 8 字节自适应与复制；其他本地二进制文件也可在标题栏一键切换。
@@ -237,14 +244,7 @@ winget install LingCore.WinShun
 - **预览表格时直接复制**。在 Excel 或 WPS 文件预览里切到「表格」，就能复制单元格、行或列。收起内容详情后释放文件内存，再展开仍能回到原来的匹配位置。
 - **桌面盒子 1.15.1** 支持拖动标签排序、按住 Shift 无缝贴齐和更改分类收纳位置。**截图与录屏 1.10.1** 支持选中贴图文字后加高亮、下划线或波浪线。
 
-详见 [0.99.30 发布说明](docs/release-notes/v0.99.30.md)。
-
-**0.99.29**
-
-- **搜索框闲置自动清空与面板名称词筛选**（#874）：可在设置里按关闭后经过的分钟数自动清空上次输入；搜索面板侧栏与顶部统一支持按名称包含的词筛选，正文关键词保持不变。
-- **桌面盒子 1.12.0 多标签合并与多项修复**（#875、#877、#878、#879）：支持拖动任意盒子到标题栏合并为多标签页并收紧吸附间距，收纳保留回收站和此电脑；修复空格预览偶发失效、贴图右键菜单被识字打断、鼠标手势启动程序不置顶及按意思找本机嵌入超时，全面优化界面、索引与插件流畅度。
-
-详见 [0.99.29 发布说明](docs/release-notes/v0.99.29.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.99.30 发布说明](docs/release-notes/v0.99.30.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -526,6 +526,13 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.99.33**
+
+- **Clipboard sync 1.0.12** adds a file inbox. Dismiss a notification and type “sync inbox” to receive files later. The clipboard header counts pending batches and shows all four type filters when space allows.
+- **Open and Save As** dialogs now let you reassign Ctrl+G. In **Screenshot and recording 1.10.3**, drag the slider to preview rounded corners or turn the wheel one pixel at a time.
+
+See the [0.99.33 release notes](docs/release-notes/v0.99.33.md).
+
 **0.99.32**
 
 - **Read-only hexadecimal preview for binary files** (#895): `.bin`, `.rom`, `.fw` and other binary files open directly in a read-only hex and ASCII view of the first 256 KB without locking file handles, with 16/8-byte adaptive width and copy support; other local binaries offer a one-click Hex toggle in the header.
@@ -545,14 +552,7 @@ See the [0.99.31 release notes](docs/release-notes/v0.99.31.md).
 - **Copy from a spreadsheet preview.** Switch to Table in an Excel or WPS preview to copy cells, rows or columns. Closing content details releases the file from memory and reopening returns to the same match.
 - **Desktop Boxes 1.15.1** adds tab reordering, gapless snapping with Shift and a choice of storage location. **Screenshot and recording 1.10.1** lets you highlight or underline text on a pinned image.
 
-See the [0.99.30 release notes](docs/release-notes/v0.99.30.md).
-
-**0.99.29**
-
-- **Idle auto-clear & panel name-contains filter** (#874): optionally clear the previous search after the launcher stays closed for a chosen number of minutes; the search panel sidebar and top filter bar share name inputs and add a Contains filter that leaves content queries intact.
-- **Desktop Boxes 1.12.0 tab merging & key fixes** (#875, #877, #878, #879): drag any box onto another title bar to merge into tabs with tighter snapping and preserved Recycle Bin/This PC; fixes intermittent Space preview drops, pin menu interruptions from background OCR, mouse gesture foreground handoff and local embedding batch timeouts, plus UI, index and plugin responsiveness improvements.
-
-See the [0.99.29 release notes](docs/release-notes/v0.99.29.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.99.30 release notes](docs/release-notes/v0.99.30.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
