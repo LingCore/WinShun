@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from PIL import Image
 
 sys.dont_write_bytecode = True
 
@@ -41,13 +42,22 @@ def capture(build: Path, work: Path, app_dir: Path) -> None:
 
 
 def export(work: Path) -> None:
+    with Image.open(work / "capture/settings/corner-radius.png") as settings:
+        settings.crop((48, 382, 1072, 1078)).save(work / "save-options.png")
+    with Image.open(work / "capture/long/long-panel-manual.png") as first, \
+         Image.open(work / "capture/long/long-panel-cut.png") as second:
+        panels = Image.new("RGBA", (first.width, first.height + second.height + 40))
+        for panel, y in ((first, 0), (second, first.height + 40)):
+            panels.alpha_composite(poster_pipeline.art.screen_piece(panel.convert("RGBA"), radius=16), (0, y))
+        panels.save(work / "crop.png")
     rows = (
         ("sync", "app/clipboard/clipboard-sync.png", "剪贴板同步，[文件稍后收]", "右上角显示待收批数，搜「同步 收件箱」查看和接收"),
-        ("clipboard-type-filter", "app/clipboard/clipboard-wide.png", "剪贴板[按类型筛选]", "宽窗口直接选文本、链接、图片或文件，窄窗口点「类型」"),
-        ("dialog-jump", "app/dialog/jump.png", "文件夹跳转[快捷键可改]", "打开或另存为时跳到文件管理器当前目录，退格键恢复 Ctrl+G"),
+        ("clipboard-type-filter", "app/clipboard/clipboard-wide.png", "剪贴板[按类型筛选]", "四种类型直接选，窗口窄时点「类型」"),
+        ("dialog-jump", "app/dialog/jump.png", "文件夹跳转[快捷键可改]", "跳到文件管理器当前目录，默认 Ctrl+G"),
         ("capture-round", "capture/tools/corners-below.png", "拖动滑条，[预览圆角]", "悬停圆角按钮，滚轮每格调 1 像素，右键恢复直角"),
-        ("capture-autosave", "capture/settings/corner-radius.png", "截图[默认圆角]", "从直角到 64 像素，下次截图直接用选好的半径"),
-        ("gestures-selection", "selection.png", "选中文字，[搜索或打开]", "在划词工具条点一下，网址直接打开，普通文字交给搜索引擎"),
+        ("capture-autosave", "save-options.png", "截图[默认圆角与自动保存]", "设好默认半径，复制或贴图时自动保存一份"),
+        ("longshot-crop", "crop.png", "长截图[多截了怎么办]", "往回滚点「截到这里」，或进编辑拖动边缘裁剪"),
+        ("gestures-selection", "selection.png", "选中文字，[搜索或打开]", "点划词工具条，网址直接打开，文字用来搜索"),
     )
     sources = {key: ("L-" + key, path, 0) for key, path, _, _ in rows}
     posters = tuple((key, "L-" + key, title, subtitle) for key, _, title, subtitle in rows)
