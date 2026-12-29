@@ -197,7 +197,21 @@ Window {
         width: overlay.px(overlay.selection.width)
         height: overlay.py(overlay.selection.height)
 
+        Rectangle {
+            visible: shade.rounded
+            x: -overlay.px(overlay.line)
+            y: -overlay.py(overlay.line)
+            width: frame.width - 2 * x
+            height: frame.height - 2 * y
+            radius: shade.cornerRadius + border.width
+            color: "transparent"
+            border.width: overlay.px(overlay.line)
+            border.pixelAligned: false
+            border.color: Theme.accent
+            antialiasing: true
+        }
         Item { // four solid edges leave the selection uncovered (#498, #824)
+            visible: !shade.rounded
             readonly property real lineX: overlay.px(overlay.line)
             readonly property real lineY: overlay.py(overlay.line)
 

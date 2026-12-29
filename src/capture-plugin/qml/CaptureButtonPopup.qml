@@ -12,6 +12,9 @@ Item {
     property bool opensDown: true // the toolbar lies below the selection
     property bool allowed: true // off: closed, and stays so
     property real dpr: 1
+    property bool interacting: false
+    property bool centered: false
+    signal wheeled(int delta)
 
     property Item owner: null
     readonly property int gap: 8 // off the button: past the toolbar's card, and a little
@@ -31,7 +34,8 @@ Item {
         const below = at.y + button.height + gap
         const up = nearSelection === opensDown
         const fits = (y) => y >= margin && y + height <= area.height - margin
-        x = snap(Math.max(margin, Math.min(at.x - 4, area.width - width - margin)))
+        const left = centered ? at.x + (button.width - width) / 2 : at.x - 4
+        x = snap(Math.max(margin, Math.min(left, area.width - width - margin)))
         y = snap(fits(up ? above : below) || !fits(up ? below : above) ? (up ? above : below) : (up ? below : above))
     }
     function dismiss() {
@@ -64,6 +68,12 @@ Item {
             owner = null
     }
     onAllowedChanged: if (!allowed) dismiss()
+    onInteractingChanged: {
+        if (interacting)
+            leaving.stop()
+        else if (owner && !within.hovered)
+            leaving.restart()
+    }
 
     visible: owner !== null
 
@@ -84,7 +94,7 @@ Item {
             if (hovered) {
                 resting.stop()
                 leaving.stop()
-            } else {
+            } else if (!popup.interacting) {
                 leaving.restart()
             }
         }
@@ -101,7 +111,9 @@ Item {
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         cursorShape: Qt.ArrowCursor
-        onWheel: (wheel) => { wheel.accepted = true }
+        onWheel: (wheel) => {
+            wheel.accepted = true
+            popup.wheeled(wheel.angleDelta.y)
+        }
     }
-
 }

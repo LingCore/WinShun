@@ -20,6 +20,8 @@ Item {
     property int decimals: 0 // digits after the point, as the value is shown
     property string unit: "%"
     property bool editable: false
+    readonly property alias pressed: slider.pressed
+    property alias sliderFocusPolicy: slider.focusPolicy
     property color rail: Theme.track // the track not filled in; a host on a card passes a stronger one
     property string label
     property real dpr: 0 // the window's, passed by a host that has it (GitHub #111)

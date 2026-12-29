@@ -432,12 +432,8 @@
         <translation>Показать / скрыть курсор мыши на снимке (только для этого снимка)</translation>
     </message>
     <message>
-        <source>圆角 %1 像素：再点一下换下一档，右键改回直角</source>
-        <translation>Радиус %1 пикс. Нажмите ещё раз, чтобы увеличить, или правой кнопкой, чтобы убрать скругление</translation>
-    </message>
-    <message>
-        <source>圆角：点一下，复制、保存、贴图的图片四角变圆（6、12、20 像素三档）；默认圆角可在截图设置里固定</source>
-        <translation>Скруглить углы при копировании, сохранении и закреплении (6, 12 или 20 пикс.); значение по умолчанию задаётся в настройках скриншота</translation>
+        <source>点击换档，滚轮微调，右键恢复直角</source>
+        <translation>Щелчок — шаг, колесо — ±1, ПКМ — сброс</translation>
     </message>
     <message>
         <source>另存为：选择保存位置</source>
@@ -1529,8 +1525,8 @@
         <translation>Также действует для «Копировать сразу». Для редкого использования назначьте «Копировать и закрепить» во вкладке «Мышь»</translation>
     </message>
     <message>
-        <source>复制、保存、贴图均生效；截图时仍可在工具条临时换档或右键改回直角</source>
-        <translation>Действует для копирования, сохранения и закрепления; можно временно менять на панели или сбросить ПКМ</translation>
+        <source>0 为直角。复制、保存、贴图时生效，截图时可在工具条上临时调整</source>
+        <translation>0 — прямые углы. Применяется при копировании, сохранении и закреплении. Для одного снимка радиус можно изменить на панели инструментов.</translation>
     </message>
     <message>
         <source>复制、贴图、挂到晾衣绳或完成长截图时自动存一份</source>
@@ -2015,22 +2011,6 @@
     <message>
         <source>圆角;直角;方角;像素;默认;固定;corner;rounded;radius</source>
         <translation>скругление;углы;прямые;радиус;по умолчанию;пикс</translation>
-    </message>
-    <message>
-        <source>直角</source>
-        <translation>Прямые</translation>
-    </message>
-    <message>
-        <source>6 像素</source>
-        <translation>6 пикс.</translation>
-    </message>
-    <message>
-        <source>12 像素</source>
-        <translation>12 пикс.</translation>
-    </message>
-    <message>
-        <source>20 像素</source>
-        <translation>20 пикс.</translation>
     </message>
     <message>
         <source>HDR 屏幕上同时保存 HDR 图片</source>

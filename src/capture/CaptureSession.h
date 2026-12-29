@@ -6,6 +6,7 @@
 #include "Geometry.h"
 #include "HoverMotion.h"
 #include "KeyHintPolicy.h"
+#include "RoundedCorners.h"
 #include "SizePresets.h"
 #include "ToolbarLayout.h"
 
@@ -330,6 +331,9 @@ public:
     // Collage: into the 拼图 window (#802, Alt+D), the clipboard left alone.
     enum class Action { Copy, Save, Cancel, Pin, Ocr, OcrCopy, OcrSearch, OcrWeb, Long, Qr, Delay, CopyPin, Record, SavePrevious, SaveAs, OcrTranslate, Formula, Hang, SavePdf, OcrTable, Collage, HangNew };
     Q_ENUM(Action)
+
+    enum class Limit { MaxCornerRadius = kMaxCornerRadius };
+    Q_ENUM(Limit)
     // One-shot picking modes: a drag or click finishes immediately without the toolbar.
     // Ocr: 识别屏幕文字 / 截图翻译 (#198, #356); Pin: 截图并直接贴图 (#450);
     // Copy: 截图并直接复制 (#612), 选好就复制 for this capture alone.

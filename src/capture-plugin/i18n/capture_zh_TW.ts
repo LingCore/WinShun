@@ -432,12 +432,8 @@
         <translation>顯示 / 隱藏畫面裡的滑鼠游標（只管這次截圖）</translation>
     </message>
     <message>
-        <source>圆角 %1 像素：再点一下换下一档，右键改回直角</source>
-        <translation>圓角 %1 畫素：再點一下換下一檔，右鍵改回直角</translation>
-    </message>
-    <message>
-        <source>圆角：点一下，复制、保存、贴图的图片四角变圆（6、12、20 像素三档）；默认圆角可在截图设置里固定</source>
-        <translation>圓角：點一下，複製、儲存、貼圖的圖片四角變圓（6、12、20 畫素三檔）；預設圓角可在截圖設定裡固定</translation>
+        <source>点击换档，滚轮微调，右键恢复直角</source>
+        <translation>點選換檔，滾輪微調，右鍵恢復直角</translation>
     </message>
     <message>
         <source>另存为：选择保存位置</source>
@@ -1529,8 +1525,8 @@
         <translation>也適用於「選好就複製」。只想偶爾使用時，可在「滑鼠」分類裡配置「複製並貼圖」</translation>
     </message>
     <message>
-        <source>复制、保存、贴图均生效；截图时仍可在工具条临时换档或右键改回直角</source>
-        <translation>複製、儲存、貼圖均生效；截圖時仍可在工具條臨時換檔或右鍵改回直角</translation>
+        <source>0 为直角。复制、保存、贴图时生效，截图时可在工具条上临时调整</source>
+        <translation>0 為直角。複製、儲存、貼圖時生效，截圖時可在工具列上暫時調整</translation>
     </message>
     <message>
         <source>复制、贴图、挂到晾衣绳或完成长截图时自动存一份</source>
@@ -2015,22 +2011,6 @@
     <message>
         <source>圆角;直角;方角;像素;默认;固定;corner;rounded;radius</source>
         <translation>圓角;直角;方角;畫素;預設;固定;corner;rounded;radius</translation>
-    </message>
-    <message>
-        <source>直角</source>
-        <translation>直角</translation>
-    </message>
-    <message>
-        <source>6 像素</source>
-        <translation>6 畫素</translation>
-    </message>
-    <message>
-        <source>12 像素</source>
-        <translation>12 畫素</translation>
-    </message>
-    <message>
-        <source>20 像素</source>
-        <translation>20 畫素</translation>
     </message>
     <message>
         <source>HDR 屏幕上同时保存 HDR 图片</source>

@@ -207,6 +207,10 @@ Item {
     function snap(v) { return Math.round(v * dpr) / dpr }
     // Esc while the key list, or a button's list, is open closes it (CaptureOverlay asks first).
     function closeKeys() {
+        if (corners.visible) {
+            corners.dismiss()
+            return true
+        }
         if (familyMenu !== null && familyMenu.owner !== null) {
             familyMenu.dismiss()
             return true
@@ -240,6 +244,7 @@ Item {
             session.toolbarSecondRowExpanded = !session.toolbarSecondRowExpanded
     }
     onSecondShownChanged: {
+        corners.dismiss()
         if (!secondShown) {
             if (familyMenu !== null && familyMenu.owner !== null)
                 familyMenu.dismiss()
@@ -392,6 +397,71 @@ Item {
         }
     }
 
+    CaptureButtonPopup {
+        id: corners
+        objectName: "captureCornerPopup"
+        parent: bar.Window.contentItem
+        area: bar.Window.contentItem
+        z: 891
+        nearSelection: bar.firstRow.includes("round")
+        centered: true
+        opensDown: bar.opensDown
+        allowed: bar.visible && bar.enabled && !bar.keysOpen && !bar.dragging && bar.session !== null
+        dpr: bar.dpr
+        width: Math.ceil(Math.max(caption.implicitWidth + 216, hint.implicitWidth + 24))
+        height: hint.y + hint.height + 8
+        interacting: radiusLoader.item?.pressed ?? false
+        onWheeled: (delta) => adjust(delta)
+
+        // Precision wheels can split one notch across events or combine several.
+        property int wheelRemainder: 0
+        onOwnerChanged: wheelRemainder = 0
+        function adjust(delta) {
+            if (!delta || interacting)
+                return
+            const total = wheelRemainder + delta
+            const steps = Math.trunc(total / 120)
+            wheelRemainder = total % 120
+            if (steps)
+                bar.session.setCornerRadius(bar.session.cornerRadius + steps)
+        }
+
+        Text {
+            id: caption
+            x: 12
+            y: bar.snap(22 - height / 2)
+            text: qsTr("圆角")
+            font.pixelSize: Theme.fontBody
+            color: Theme.text
+        }
+        Loader {
+            id: radiusLoader
+            active: corners.visible
+            x: caption.x + Math.ceil(caption.implicitWidth) + 10
+            y: 4
+            width: corners.width - x - 12
+            sourceComponent: SettingSlider {
+                label: caption.text
+                rail: Theme.controlBorder
+                dpr: bar.dpr
+                sliderFocusPolicy: Qt.NoFocus // Enter, arrows and Esc still belong to the selection
+                to: CaptureSession.MaxCornerRadius
+                unit: " px"
+                value: bar.session ? bar.session.cornerRadius : 0
+                onPreviewed: (value) => bar.session.setCornerRadius(value)
+                onCommitted: (value) => bar.session.setCornerRadius(value)
+            }
+        }
+        Text {
+            id: hint
+            x: caption.x
+            y: 40
+            text: qsTr("点击换档，滚轮微调，右键恢复直角")
+            font.pixelSize: Theme.fontCaption
+            color: Theme.subtext
+        }
+    }
+
     // ---- the buttons, each made where the rows above name it ----
 
     readonly property var parts: ({
@@ -541,14 +611,23 @@ Item {
     Component { // the corners of what this capture copies, saves or pins (CaptureSession.cornerRadius)
         id: roundPart
         ActionButton {
+            id: roundButton
             readonly property int radius: bar.session ? bar.session.cornerRadius : 0
             objectName: "captureToolbarRound"
             glyph: bar.buttons.glyphs.round
             name: qsTr("圆角")
             checked: radius > 0
             acceptsRightClick: true
-            tipText: radius > 0 ? qsTr("圆角 %1 像素：再点一下换下一档，右键改回直角").arg(radius)
-                                : qsTr("圆角：点一下，复制、保存、贴图的图片四角变圆（6、12、20 像素三档）；默认圆角可在截图设置里固定")
+            Accessible.description: hint.text
+            onHoveredChanged: hovered ? corners.restOn(roundButton) : corners.letGo(roundButton)
+            Component.onDestruction: corners.forget(roundButton)
+            WheelHandler {
+                target: null
+                onWheel: (event) => {
+                    corners.show(roundButton)
+                    corners.adjust(event.angleDelta.y)
+                }
+            }
             onClicked: bar.session.stepCornerRadius()
             onRightClicked: bar.session.setCornerRadius(0)
         }
@@ -673,7 +752,7 @@ Item {
     }
 
     HoverTip {
-        target: bar.visible && !bar.keysOpen && !bar.dragging && bar.tip ? bar.tip.item : null
+        target: bar.visible && !bar.keysOpen && !bar.dragging && !corners.visible && bar.tip ? bar.tip.item : null
         text: {
             const a = bar.annot
             const t = bar.tip
@@ -969,6 +1048,7 @@ Item {
         property bool primary: false
         property bool checked: false // on, as a tool in hand is
         property bool acceptsRightClick: false
+        readonly property alias hovered: actionArea.containsMouse
         signal clicked()
         signal rightClicked()
 

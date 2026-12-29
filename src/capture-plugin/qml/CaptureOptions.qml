@@ -843,17 +843,22 @@ Column {
                         title: qsTr("截图带上鼠标指针")
                     }
                     SettingRow { // GitHub #855: default rounded corner radius for every capture
+                        id: cornerRow
                         objectName: "captureCornerRadiusRow"
                         title: qsTr("截图默认圆角")
-                        tip: qsTr("复制、保存、贴图均生效；截图时仍可在工具条临时换档或右键改回直角")
+                        tip: qsTr("0 为直角。复制、保存、贴图时生效，截图时可在工具条上临时调整")
                         keywords: qsTr("圆角;直角;方角;像素;默认;固定;corner;rounded;radius").split(";")
 
-                        ScopeTabs {
-                            objectName: "captureCornerRadiusTabs"
-                            readonly property var values: [0, 6, 12, 20]
-                            labels: [qsTr("直角"), qsTr("6 像素"), qsTr("12 像素"), qsTr("20 像素")]
-                            current: values.indexOf(card.editor.captureCornerRadius)
-                            onActivated: (index) => card.editor.captureCornerRadius = values[index]
+                        SettingSlider {
+                            objectName: "captureCornerRadiusSlider"
+                            label: cornerRow.title
+                            rail: Theme.controlBorder
+                            dpr: card.dpr
+                            to: CaptureSession.MaxCornerRadius
+                            unit: "px"
+                            editable: true
+                            value: card.editor.captureCornerRadius
+                            onCommitted: (value) => card.editor.captureCornerRadius = value
                         }
                     }
                     ToggleRow { // GitHub #853: automatically save screenshots on copy/pin/hang/long

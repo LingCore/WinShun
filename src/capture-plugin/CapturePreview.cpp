@@ -305,6 +305,33 @@ int runSettings(const QStringList& args)
     window->resize(560, 640);
     showOffScreen(window);
     settle(window);
+    if (args.contains(u"--corners"_s)) {
+        auto* options = visualItem(window->contentItem(), u"captureOptions"_s);
+        auto* page = visualItem(window->contentItem(), u"captureSettingsFlick"_s);
+        if (!options || !page)
+            return finish(window, false);
+        options->setProperty("currentGroup", 2);
+        settle(window);
+        auto* control = visualItem(options, u"captureCornerRadiusSlider"_s);
+        if (!control) {
+            say(u"missing custom corner radius control"_s);
+            return finish(window, false);
+        }
+        page->setProperty("contentY", page->property("contentY").toReal() + control->mapToScene(QPointF()).y() - 320);
+        settle(window);
+        auto* box = visualItem(control, u"settingSliderValue"_s);
+        if (!box || !QMetaObject::invokeMethod(box, "takeFocus"))
+            return finish(window, false);
+        for (int key : {Qt::Key_A, Qt::Key_2, Qt::Key_9, Qt::Key_Return}) {
+            QKeyEvent press(QEvent::KeyPress, key, key == Qt::Key_A ? Qt::ControlModifier : Qt::NoModifier,
+                key == Qt::Key_2 || key == Qt::Key_9 ? QString::number(key - Qt::Key_0) : QString());
+            QCoreApplication::sendEvent(window, &press);
+        }
+        settle(window);
+        const bool saved = editor.captureCornerRadius() == 29 && control->property("snappedValue").toInt() == 29
+            && CaptureOptions::load(temporary.filePath(u"capture.ini"_s)).cornerRadius == 29;
+        return finish(window, saveGrab(window, out.filePath(u"corner-radius.png"_s)) && saved);
+    }
     // 游戏和全屏程序里按截图快捷键: each choice reaches the editor and the isolated file, ending on 直接截图.
     QObject* toggle = window->findChild<QObject*>(u"captureGuardedKeysTabs"_s);
     bool ok = toggle != nullptr;
@@ -431,7 +458,7 @@ int runSettings(const QStringList& args)
             options->setProperty("currentGroup", 2);
             settle(window);
             for (const auto [name, file] : std::array {std::pair {u"captureLineWeightTabs"_s, u"line-weight.png"_s},
-                     std::pair {u"captureCornerRadiusTabs"_s, u"corner-radius.png"_s},
+                     std::pair {u"captureCornerRadiusSlider"_s, u"corner-radius.png"_s},
                      std::pair {u"captureAutoSaveRow"_s, u"auto-save.png"_s}}) {
                 if (QQuickItem* item = visualItem(window->contentItem(), name)) {
                     page->setProperty("contentY", page->property("contentY").toReal() + item->mapToScene(QPointF()).y() - 320);
@@ -462,7 +489,6 @@ int runSettings(const QStringList& args)
     say(u"captureAutoSaveRow: %1"_s.arg(autoSaveOk ? u"ok"_s : u"WRONG"_s));
     choices = choices && autoSaveOk
         && choose("captureLineWeightTabs", "captureLineWeight", {{2, u"thick"_s}, {0, u"thin"_s}}, [](const CaptureOptions& o) { return QVariant(o.lineWeight); })
-        && choose("captureCornerRadiusTabs", "captureCornerRadius", {{2, 12}, {0, 0}}, [](const CaptureOptions& o) { return QVariant(o.cornerRadius); })
         && choose("captureDelayTabs", "captureDelay", {{0, 3}, {1, 5}}, [](const CaptureOptions& o) { return QVariant(o.delay); })
         && choose("captureHistoryTabs", "captureHistoryCount", {{2, 30}, {1, 10}}, [](const CaptureOptions& o) { return QVariant(o.historyCount); })
         && choose("captureSaveFormatTabs", "captureSaveFormat", {{1, u"jpg"_s}, {0, u"png"_s}}, [](const CaptureOptions& o) { return QVariant(o.saveFormat); })
@@ -1504,8 +1530,9 @@ int runShiftAside(const QStringList& args)
 // several brings its list, out of the toolbar's other row and on the window; a
 // click in it picks, and the button then shows that tool and takes it up with
 // one click; the list goes when the pointer does and with Esc. With the
-// toolbar below the selection and above it.
-int runFamilies(const QStringList& args)
+// toolbar below the selection and above it. --corners checks the same
+// layouts with separate buttons and the corner radius slider.
+int runToolbarPopups(const QStringList& args)
 {
     using namespace capture;
     const QDir out(valueAfter(args, kCaptureToolsFlag));
@@ -1531,7 +1558,8 @@ int runFamilies(const QStringList& args)
     screen.setImage(image);
     CaptureSession session;
     session.setLineAvailable(true);
-    session.setButtonFamilies(true);
+    const bool corners = args.contains(u"--corners"_s);
+    session.setButtonFamilies(!corners);
     session.begin({&screen}, {{QRect(QPoint(), pixels)}, [](std::size_t) { return std::vector<QRect>(); }});
     QQmlApplicationEngine engine;
     QQmlComponent component(&engine, u"WinShun"_s, u"CaptureOverlay"_s);
@@ -1548,9 +1576,9 @@ int runFamilies(const QStringList& args)
         ok = ok && condition;
     };
     int timestamp = 0;
-    const auto mouse = [&](QEvent::Type type, QPointF at, Qt::MouseButtons held) {
+    const auto mouse = [&](QEvent::Type type, QPointF at, Qt::MouseButtons held, Qt::MouseButton button = Qt::LeftButton) {
         timestamp += type == QEvent::MouseButtonRelease ? 1000 : 16;
-        qt_handleMouseEvent(window, at, window->mapToGlobal(at), held, type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+        qt_handleMouseEvent(window, at, window->mapToGlobal(at), held, type == QEvent::MouseMove ? Qt::NoButton : button,
             type, Qt::NoModifier, timestamp);
         QCoreApplication::processEvents();
     };
@@ -1602,6 +1630,76 @@ int runFamilies(const QStringList& args)
             drag({160, 160}, {960, 480});
         else
             drag({160, 360}, {960, 790});
+        if (corners) {
+            auto* button = part(u"captureToolbarRound"_s);
+            if (!button)
+                return finish(window, false);
+            const QRect selection = screen.selection();
+            const QPointF at = middle(button);
+            mouse(QEvent::MouseMove, at, Qt::NoButton);
+            rest(350);
+            auto* panel = part(u"captureCornerPopup"_s);
+            auto* slider = panel ? visualItem(panel, u"settingSlider"_s) : nullptr;
+            check(slider && slider->isVisible(), side + u": hover shows radius slider"_s);
+            if (!slider)
+                return finish(window, false);
+            check(QRectF(QPointF(), QSizeF(logical)).contains(boxOf(panel)) && !boxOf(panel).intersects(boxOf(button))
+                && !boxOf(panel).intersects(boxOf(part(u"captureToolbarRow2"_s))), side + u": slider clear of both rows"_s);
+            click(at);
+            check(session.cornerRadius() == 6, u"click still steps"_s);
+            const auto wheel = [&](QPointF pos, int delta) {
+                QWheelEvent event(pos, window->mapToGlobal(pos), {}, {0, delta}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+                QCoreApplication::sendEvent(window, &event);
+                settle(window);
+            };
+            wheel(at, 60);
+            wheel(at, 60);
+            check(session.cornerRadius() == 7, u"two half-notches move the radius by one pixel"_s);
+            const int before = session.cornerRadius();
+            wheel(at, 240);
+            check(session.cornerRadius() == before + 2, u"two notches in one event move it by two"_s);
+            const auto center = middle(slider);
+            const auto outside = center + QPointF(slider->width(), 0);
+            mouse(QEvent::MouseMove, center, Qt::NoButton);
+            mouse(QEvent::MouseButtonPress, center, Qt::LeftButton);
+            mouse(QEvent::MouseMove, outside, Qt::LeftButton);
+            rest(300);
+            check(panel->isVisible() && session.cornerRadius() == 64, u"drag beyond track stays open and previews 64"_s);
+            QList<double> moves;
+            for (int i = 1; i <= 128; ++i) {
+                QElapsedTimer elapsed;
+                elapsed.start();
+                mouse(QEvent::MouseMove, outside - QPointF((outside.x() - center.x()) * i / 64, 0), Qt::LeftButton);
+                moves.append(elapsed.nsecsElapsed() / 1e6);
+            }
+            std::sort(moves.begin(), moves.end());
+            say(u"radius drag input p95 (128 moves, ms): %1"_s.arg(quantileOf(moves, 0.95)));
+            check(session.cornerRadius() == 0, u"the other end previews square corners"_s);
+            mouse(QEvent::MouseMove, center, Qt::LeftButton);
+            mouse(QEvent::MouseButtonRelease, center, Qt::NoButton);
+            wheel(center, -120);
+            check(session.cornerRadius() == 31 && screen.selection() == selection, u"slider drag and wheel leave the selection alone"_s);
+            // Compare the lower left to the same row of the backdrop, away from the size box at the top.
+            const QImage shot = window->grabWindow();
+            const auto edge = [&](int offset) {
+                const int y = selection.bottom() - offset;
+                return shot.pixel(selection.x() - 1, y) != shot.pixel(selection.x() - 16, y);
+            };
+            check(!shot.isNull() && !edge(9) && edge(90), u"selection outline follows the rounded preview"_s);
+            grab(u"corners-"_s + side);
+            mouse(QEvent::MouseMove, at, Qt::NoButton);
+            mouse(QEvent::MouseButtonPress, at, Qt::RightButton, Qt::RightButton);
+            mouse(QEvent::MouseButtonRelease, at, Qt::NoButton, Qt::RightButton);
+            check(session.cornerRadius() == 0 && screen.selection() == selection, u"right click restores square corners"_s);
+            QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &escape);
+            settle(window);
+            panel = part(u"captureCornerPopup"_s);
+            check((!panel || !panel->isVisible()) && session.hasSelection(), u"Esc closes only the slider"_s);
+            session.pointerPress(0, selection.center(), Qt::RightButton);
+            settle(window);
+            continue;
+        }
         QQuickItem* rect = part(u"captureFamily_rect"_s);
         QQuickItem* ocr = part(u"captureFamily_ocr"_s);
         check(rect && ocr && part(u"captureFamily_arrow"_s) && part(u"captureFamily_pen"_s), side + u": four buttons of several"_s);
@@ -1663,6 +1761,8 @@ int runFamilies(const QStringList& args)
         session.pointerPress(0, QPoint(qRound(300 * dpr), qRound(600 * dpr)), Qt::RightButton); // back to choosing
         settle(window);
     }
+    if (corners)
+        return finish(window, ok);
     // No room on that side (the toolbar near the screen's bottom): on the window all the same, over the other row.
     drag({160, 160}, {960, 660});
     mouse(QEvent::MouseMove, middle(part(u"captureFamily_ocr"_s)), Qt::NoButton);
@@ -3316,8 +3416,8 @@ int runCaptureTools(const QStringList& args)
         return runToolbarDrag(args);
     if (args.contains(u"--shift-aside"_s))
         return runShiftAside(args);
-    if (args.contains(u"--families"_s))
-        return runFamilies(args);
+    if (args.contains(u"--families"_s) || args.contains(u"--corners"_s))
+        return runToolbarPopups(args);
     if (args.contains(u"--code-button"_s))
         return runCodeButton(args);
     using namespace capture;
