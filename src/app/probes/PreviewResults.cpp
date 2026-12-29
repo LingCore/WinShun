@@ -857,7 +857,7 @@ bool checkHomeApps(QQmlEngine* qmlEngine, const QDir& output, bool placeholder)
     };
     const AppList list = placeholder ? AppList{} : AppList {program(u"记事本"_s, u"System32\\notepad.exe"_s),
         program(u"Windows PowerShell ISE"_s, u"System32\\WindowsPowerShell\\v1.0\\powershell_ise.exe"_s),
-        program(u"画图"_s, u"System32\\mspaint.exe"_s), program(u"命令提示符"_s, u"System32\\cmd.exe"_s),
+        program(u"文件资源管理器"_s, u"explorer.exe"_s), program(u"命令提示符"_s, u"System32\\cmd.exe"_s),
         program(u"注册表编辑器"_s, u"regedit.exe"_s), program(u"任务管理器"_s, u"System32\\Taskmgr.exe"_s),
         program(u"字符映射表"_s, u"System32\\charmap.exe"_s), program(u"磁盘清理"_s, u"System32\\cleanmgr.exe"_s)};
     apps.setApps(std::make_shared<const AppList>(list));
