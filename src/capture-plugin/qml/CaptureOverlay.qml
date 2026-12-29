@@ -593,6 +593,7 @@ Window {
             }
             Text {
                 id: hint
+                objectName: "captureLoupeHint"
                 width: parent.width
                 // With the eyedropper on (I) the magnifier is its: a click takes the colour for the tool.
                 text: overlay.annotation !== null && overlay.annotation.picking ? qsTr("单击取色 · Esc 取消")
