@@ -22,19 +22,20 @@ private slots:
     // every file named 2.2 on the PC. Now the dialog's folder first, as
     // typing in a folder's window; the box being ours (ownBox), a favorite's
     // keyword, the favorites found and names that only sound alike stay as
-    // anywhere. Typed in the folder's window itself: as before.
+    // anywhere. The folder's window itself recognizes only exact folder keywords.
     void dialogBarSearchesTheDialogsFolderFirst()
     {
         QTemporaryDir disk; // real files: the folder's own level is read from the disk
         QVERIFY(disk.isValid());
         const QDir root(disk.path());
         const QStringList folders {u"Program Files/RevokeMsgPatcher.v2.2"_s, u"Program Files/Telegram"_s, u"elsewhere/tools"_s,
-            u"fav/收藏2.2"_s};
+            u"fav/收藏2.2"_s, u"fav/dzmd"_s};
         for (const QString& folder : folders)
             QVERIFY(root.mkpath(folder));
         const QStringList files {u"Program Files/RevokeMsgPatcher.v2.2/RevokeMsgPatcher.exe"_s,
             u"Program Files/Telegram/年度报告.txt"_s, u"elsewhere/python-2.2.txt"_s, u"elsewhere/lib2.2.dll"_s,
-            u"elsewhere/tools/setup-2.2.exe"_s, u"elsewhere/年度报告-旧.txt"_s};
+            u"elsewhere/tools/setup-2.2.exe"_s, u"elsewhere/年度报告-旧.txt"_s,
+            u"Program Files/dzmd.txt"_s, u"elsewhere/dzmd.txt"_s};
         for (const QString& file : files) {
             QFile f(root.filePath(file));
             QVERIFY(f.open(QIODevice::WriteOnly));
@@ -70,16 +71,19 @@ private slots:
         QSignalSpy spy(&engine, &SearchEngine::resultsReady);
         const QString programFiles = QDir::toNativeSeparators(root.filePath(u"Program Files"_s));
         const QString favorite = QDir::toNativeSeparators(root.filePath(u"fav/收藏2.2"_s));
+        SearchEngine::Request base;
+        base.scope = Scope::Files; // Open dialog
+        base.favorites = {{Favorite::Kind::Folder, favorite, u"收藏2.2"_s, u"rmp"_s},
+            {Favorite::Kind::Folder, QDir::toNativeSeparators(root.filePath(u"fav/dzmd"_s)), u"dzmd"_s, u"dzmd"_s},
+            {Favorite::Kind::File, QDir::toNativeSeparators(root.filePath(u"elsewhere/dzmd.txt"_s)), u"dzmd.txt"_s, u"filekey"_s}};
         const auto search = [&](const QString& text, bool ownBox, bool only = false) {
             spy.clear();
-            SearchEngine::Request request; // as DialogBar::search asks, for an Open dialog
+            SearchEngine::Request request = base;
             request.text = text;
             request.currentFolder = programFiles;
             request.currentFolderOnly = only;
             request.ownBox = ownBox;
-            request.scope = Scope::Files;
             request.kindOrder = KindOrder::FilesFirst;
-            request.favorites = {{Favorite::Kind::Folder, favorite, u"收藏2.2"_s, u"rmp"_s}};
             engine.submit(std::move(request));
             QStringList names; // "~" before a row found elsewhere, "*" before a favorite, "?" sounds alike
             if (!spy.wait(5000))
@@ -106,12 +110,25 @@ private slots:
         const QStringList alike = search(u"年度报高"_s, true);
         QVERIFY2(alike == (QStringList {u"?年度报告.txt"_s, u"?~年度报告-旧.txt"_s}), qPrintable(alike.join(u'|')));
 
-        // Typed in the folder's window (Explorer, Opus): no keywords, the
-        // favorites in their place, no names that sound alike (as ever).
+        // Typed in the folder's window (Explorer, Arke, ...): an exact folder
+        // keyword wins, even when the folder is already a hit elsewhere (#867).
+        base.scope = Scope::All;
         const QStringList typedThere = search(u"2.2"_s, false);
         QVERIFY2(!typedThere.isEmpty() && typedThere.first() == u"RevokeMsgPatcher.v2.2", qPrintable(typedThere.join(u'|')));
-        QVERIFY2(!search(u"rmp"_s, false).contains(u"*收藏2.2"_s), "a keyword typed in a folder's window");
+        QCOMPARE(search(u"RMP"_s, false).value(0), u"*收藏2.2"_s);
+        QCOMPARE(search(u"dzmd"_s, false), (QStringList {u"*dzmd"_s, u"dzmd.txt"_s, u"*~dzmd.txt"_s}));
+        QVERIFY(!search(u"rm"_s, false).contains(u"*收藏2.2"_s));
+        QVERIFY(search(u"filekey"_s, false).isEmpty());
+        QCOMPARE(search(u"dzmd"_s, false, true), QStringList {u"dzmd.txt"_s});
+        base.currentFolderLevel = true;
+        QCOMPARE(search(u"dzmd"_s, false, true), QStringList {u"dzmd.txt"_s});
+        base.currentFolderLevel = false;
+        base.regex = true;
+        QVERIFY(!search(u"rmp"_s, false).contains(u"*收藏2.2"_s));
+        base.regex = false;
         QCOMPARE(search(u"年度报高"_s, false), QStringList {});
+        base.extensions = {u"txt"_s};
+        QCOMPARE(search(u"dzmd"_s, false), (QStringList {u"dzmd.txt"_s, u"*~dzmd.txt"_s}));
     }
 
     // GitHub #110: typed in a folder's window, what is in that folder (at any

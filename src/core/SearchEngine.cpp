@@ -1364,12 +1364,35 @@ SearchResults favoriteRows(const QList<const Favorite*>& favorites, const AppLis
     return out;
 }
 
+bool currentFolderFirst(const SearchEngine::Request& request)
+{
+    return !request.currentFolder.isEmpty() && !request.currentFolderOnly && !request.currentFolderLevel;
+}
+
 // Whether the words are read as anywhere: nothing typed in a folder's window,
 // or typed in Win顺's own box beside one with its rows first (Request::ownBox).
 bool wordsAsAnywhere(const SearchEngine::Request& request)
 {
-    return request.currentFolder.isEmpty()
-        || (request.ownBox && !request.currentFolderOnly && !request.currentFolderLevel);
+    return request.currentFolder.isEmpty() || (request.ownBox && currentFolderFirst(request));
+}
+
+qsizetype favoriteKeywordForSearch(const SearchEngine::Request& request, bool keywords)
+{
+    const auto& favorites = request.favorites;
+    if (!request.commandPath.isEmpty())
+        return indexOfFavorite(favorites, request.commandPath);
+    if (keywords) {
+        const qsizetype command = typedCommandKeyword(favorites, request.text);
+        return command >= 0 ? command : typedFavoriteKeyword(favorites, request.text);
+    }
+
+    // Typing in a file manager (#867): only a complete folder shortcut
+    // may precede local names. Never launch a command or leave a restricted search.
+    if (!currentFolderFirst(request) || request.regex || !request.typeFolders.isEmpty()
+        || !request.conditions.isEmpty() || !request.folders.isEmpty() || request.filter.any())
+        return -1;
+    const qsizetype at = typedFavoriteKeyword(favorites, request.text);
+    return at >= 0 && favorites[at].kind == Favorite::Kind::Folder ? at : -1;
 }
 
 // What was chosen before puts a row first; one only guessed (`guesses`: fuzzy
@@ -1407,12 +1430,8 @@ void promoteFavorites(SearchResults& results, qint64& total, const SearchEngine:
     }
 
     QList<const Favorite*> wanted;
-    // Typed in a folder's window (GitHub #110), the words are looked for in
-    // it, never a keyword: they need not end in a space there.
     const bool keywords = wordsAsAnywhere(request) && request.typeFolders.isEmpty();
-    const qsizetype command = !request.commandPath.isEmpty() ? indexOfFavorite(favorites, request.commandPath)
-        : keywords ? typedCommandKeyword(favorites, request.text) : -1;
-    const qsizetype keyword = command >= 0 ? command : keywords ? typedFavoriteKeyword(favorites, request.text) : -1;
+    const qsizetype keyword = favoriteKeywordForSearch(request, keywords);
     if (keyword >= 0 && favoriteShown(request.scope, favorites[keyword], types))
         wanted.push_back(&favorites[keyword]);
     const bool keyed = !wanted.isEmpty();
@@ -1485,6 +1504,7 @@ void promoteFavorites(SearchResults& results, qint64& total, const SearchEngine:
     if (keyed && !put.isEmpty() && put.first().path.compare(favorites[keyword].path, Qt::CaseInsensitive) == 0) {
         put.first().score = kTypedKeywordScore; // as a web keyword's row: nothing a plugin pushes goes above it
         put.first().exact = true;
+        put.first().elsewhere = false; // an existing hit moved above local rows must not bring the Elsewhere heading
     }
     // A page kept is listed once, as its favorite: its site's row found by the
     // same words goes (a keyword typed keeps its row, and its suggestions).
@@ -1943,7 +1963,7 @@ void SearchEngine::runNameSearch(const Job& job)
         // unless only that folder is asked for.
         const bool typedIn = !request.currentFolder.isEmpty();
         const bool levelOnly = typedIn && request.currentFolderLevel;
-        const bool insideFirst = typedIn && !request.currentFolderOnly && !levelOnly;
+        const bool insideFirst = currentFolderFirst(request);
         const pathtext::TypedPath typedPath = typedIn
             ? pathtext::TypedPath {pathtext::pathFromText(request.currentFolder), request.text}
             : request.regex ? pathtext::TypedPath() : pathtext::splitTyped(request.text);
