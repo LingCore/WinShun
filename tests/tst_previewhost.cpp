@@ -97,6 +97,8 @@ public:
     HRESULT STDMETHODCALLTYPE SetRect(const RECT* rect) override
     {
         m_rect = *rect;
+        if (m_page && !m_excelLike)
+            ::SetWindowLongPtrW(m_page, GWLP_USERDATA, ++m_resizes);
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE DoPreview() override
@@ -132,6 +134,7 @@ private:
     const bool m_excelLike;
     HWND m_parent = nullptr;
     HWND m_page = nullptr;
+    LONG_PTR m_resizes = 0;
     RECT m_rect {};
 };
 
@@ -388,6 +391,27 @@ private slots:
             host.hide();
             QTRY_VERIFY(!shownPage(host));
         }
+    }
+
+    // SetWindow already gave the handler its size. PowerPoint redraws on
+    // each SetRect, even when only the position of the popup changed.
+    void onlyAResizeRelaysANewSize()
+    {
+        ws::PreviewHost host(way());
+        Server server;
+        QVERIFY(server.ready());
+        show(host, 1);
+        QTRY_VERIFY_WITH_TIMEOUT(shownPage(host), 10'000);
+        const HWND page = shownPage(host);
+        const auto resizes = [page] { return ::GetWindowLongPtrW(page, GWLP_USERDATA); };
+        QCOMPARE(resizes(), 0);
+        host.move(-3900, 100, -3500, 500);
+        QTRY_COMPARE(host.visibleRect().value_or(QRect()), QRect(-3900, 100, 400, 400));
+        host.move(-3900, 100, -3500, 501);
+        QTRY_COMPARE(host.visibleRect().value_or(QRect()), QRect(-3900, 100, 400, 401));
+        QTRY_COMPARE(resizes(), 1);
+        host.hide();
+        QTRY_VERIFY(!shownPage(host));
     }
 
     // Nothing to start again: said once, and no going round.

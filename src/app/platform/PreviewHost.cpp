@@ -496,6 +496,7 @@ struct PreviewHost::Worker {
 
     // On the thread.
     ComPtr<IPreviewHandler> handler;
+    RECT handlerRect {}; // client size last given to this handler, independent of screen position
     ComPtr<Frame> frame;
     std::map<QUuid, ComPtr<IClassFactory>> factories; // kept (locked) while previews come: Word stays up
     HWND above = nullptr; // the preview window, which the popup goes just above
@@ -689,6 +690,12 @@ struct PreviewHost::Worker {
         return primaryFailure;
     }
 
+    // Physical pixels, never empty (PowerToys' handlers put off DoPreview otherwise).
+    static RECT clientRect(const RECT& rect)
+    {
+        return {0, 0, std::max(1L, rect.right - rect.left), std::max(1L, rect.bottom - rect.top)};
+    }
+
     // One try: the handler made, given the file and told to draw it. `step`:
     // where it stopped.
     HRESULT open(const Request& r, HWND hwnd, Failure::Step& step, unsigned& detail)
@@ -725,11 +732,9 @@ struct PreviewHost::Worker {
         above = r.window;
         placeOver(hwnd, r.window, &r.rect); // still hidden
         handler = made;
-        // Physical pixels, the popup's client area; never empty (PowerToys'
-        // handlers put off DoPreview until it is not).
-        RECT client {0, 0, std::max(1L, r.rect.right - r.rect.left), std::max(1L, r.rect.bottom - r.rect.top)};
+        handlerRect = clientRect(r.rect);
         step = Failure::SettingWindow;
-        hr = handler->SetWindow(hwnd, &client);
+        hr = handler->SetWindow(hwnd, &handlerRect);
         if (SUCCEEDED(hr)) {
             step = Failure::Drawing;
             hr = handler->DoPreview();
@@ -738,12 +743,13 @@ struct PreviewHost::Worker {
         // own size (the preview window's, handed to the search panel's 预览
         // tab), may lay the page out for that one's: its top cut off (GitHub
         // #224). A size it did not have makes it lay out for this one; the
-        // popup is still hidden.
-        if (SUCCEEDED(hr)) {
-            RECT other = client;
+        // popup is still hidden. Keep this specific to Word: the same two
+        // calls delay the first slide in PowerPoint.
+        if (SUCCEEDED(hr) && r.handler == kWordPreviewer) {
+            RECT other = handlerRect;
             ++other.bottom;
             handler->SetRect(&other);
-            handler->SetRect(&client);
+            handler->SetRect(&handlerRect);
         }
         return hr;
     }
@@ -792,10 +798,11 @@ struct PreviewHost::Worker {
         if (!rect)
             return;
         placeOver(hwnd, above, &*rect);
-        if (handler) {
-            RECT client {0, 0, std::max(1L, rect->right - rect->left), std::max(1L, rect->bottom - rect->top)};
+        const RECT client = clientRect(*rect);
+        if (handler && !::EqualRect(&client, &handlerRect)) {
             busy = true;
-            handler->SetRect(&client);
+            if (SUCCEEDED(handler->SetRect(&client)))
+                handlerRect = client;
             busy = false;
             quitIfAsked();
         }
@@ -999,6 +1006,10 @@ void PreviewHost::answered(quint64 ticket, const QUuid& usedHandler)
     }
     if (switched)
         emit fallbackUsed(m_request.path, primary, usedHandler);
+    // The popup is up. The handler may still be painting its first page.
+    if (const qint64 ms = m_since.elapsed(); ms >= 500)
+        qInfo("Preview: %s popup for %s after %lld ms (helper=%s)", qUtf8Printable(m_server),
+            qUtf8Printable(extensionOf(m_request.path)), ms, m_helper ? "yes" : "no");
     emit shown(ticket);
 }
 
