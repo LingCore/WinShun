@@ -214,7 +214,7 @@ Item {
         width: chipRow.implicitWidth + 12
         height: chipRow.implicitHeight + 4
         radius: Theme.smallControlRadius
-        color: Theme.accentFill
+        color: chipArea.containsMouse ? Qt.darker(Theme.accentFill, 1.1) : Theme.accentFill
 
         Row {
             id: chipRow
@@ -242,12 +242,12 @@ Item {
                 font.pixelSize: Theme.fontCaption
             }
             Glyph { // it opens
+                objectName: "captureSizeCaret"
                 anchors.verticalCenter: parent.verticalCenter
                 visible: box.selectedHere
                 iconName: "caret-down"
                 size: 12
                 color: Theme.accentText
-                opacity: chipArea.containsMouse ? 1 : 0.7
             }
         }
 

@@ -1607,6 +1607,9 @@ int runFamilies(const QStringList& args)
         check(rect && ocr && part(u"captureFamily_arrow"_s) && part(u"captureFamily_pen"_s), side + u": four buttons of several"_s);
         if (!rect || !ocr)
             break;
+        const auto* caret = part(u"captureSizeCaret"_s);
+        check(caret && caret->isVisible() && qFuzzyCompare(caret->opacity(), 1.0),
+            side + u": the size menu arrow uses full ink before hover"_s);
         grab(u"families-%1-1"_s.arg(side));
         mouse(QEvent::MouseMove, middle(rect), Qt::NoButton);
         pump(80);
