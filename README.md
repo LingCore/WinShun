@@ -269,10 +269,11 @@ Listary、PowerToys 的“查找鼠标”默认也用双击 Ctrl，关掉其中�
 </details>
 
 <details>
-<summary><b>占多少内存？索引能不放 C 盘吗？</b></summary>
+<summary><b>占多少内存？索引和数据能放到其他盘吗？</b></summary>
 
 - **内存**：用着的时候主要是文件索引，每 100 万个文件约 30 MB；三百万个文件的电脑上，搜索时整个程序约 150～230 MB。关掉搜索框约 20 秒后，Win顺 把用不着的内存还给系统，任务管理器里降到几十 MB（留着的是下次呼出要用的那部分）；系统内存已用到 70% 以上、可用内存又不到 4 GB 时，下次呼出和搜索要用的那部分先留着（还回去马上被别的程序占走，下次搜索要从硬盘一点点读回来，会卡几秒），其余照常归还。想看内存花在哪、闲着时为什么没降下来，打开 **设置 › 运行状况**。
-- **索引位置**：在 **设置 › 常规 › 索引位置** 里，可以移到其他内置硬盘。
+- **想腾出 C 盘空间**，先看 **设置 › 常规** 里的 **索引位置** 和 **插件存储位置**，两处都能查看占用大小，分别移到其他内置硬盘。
+- **数据文件夹** 里的搜索记录、剪贴板历史和日志不会跟着移动。安装版不能单独更改这个位置。想把这些也放在 D 盘，可以退出 Win顺，把便携版解压到 D 盘并从那里启动。首次启动会复制原有设置和历史，旧数据仍留在 C 盘。
 
 </details>
 
@@ -573,10 +574,11 @@ With “Direct (administrator)” chosen, WinShun runs as administrator, and Win
 </details>
 
 <details>
-<summary><b>How much memory? Can the index leave drive C?</b></summary>
+<summary><b>How much memory does WinShun use? Can I keep the index and data on another drive?</b></summary>
 
 - **Memory**: mostly the file index while in use, about 30 MB per million files; on a PC with three million files the whole app uses about 150–230 MB while searching. About 20 seconds after the search box closes, WinShun gives what it no longer needs back to Windows, and Task Manager shows a few dozen MB (what the next opening needs stays); while 70 % or more of the PC's memory is in use and less than 4 GB of it is left, what the next opening and search need stays (given back then, other programs take it at once and the next search reads it back from the disk for seconds), and the rest goes back as usual. **Settings › Health** shows where it goes, and why it stayed up at rest when it did.
-- **Index location**: the index can move to another built-in drive under **Settings › General › Index location**.
+- **To free up space on C**, check **Index location** and **Plugin storage** under **Settings › General**. Each shows how much space it uses and lets you move it to another internal drive.
+- **Data folder** holds search history, clipboard history and logs. Neither move changes this folder, and the installed version has no separate setting for it. To keep this data on D, quit WinShun, unzip the portable version on D and run it from there. On first launch it copies your settings and history, leaving the originals on C.
 
 </details>
 
