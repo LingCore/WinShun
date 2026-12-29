@@ -1990,6 +1990,51 @@ bool checkPreferredFolders(QQmlEngine* qml, const QDir& output)
     return passed;
 }
 
+// --empty-footer: stop at the last line of favorites. A message or a single
+// control must be able to bring the footer back after it has disappeared.
+bool checkEmptyFooter(QQuickWindow* window, Launcher& launcher, const QDir& output)
+{
+    auto* footer = visualNamed(window->contentItem(), u"launcherFooter"_s);
+    auto* tiles = visualNamed(window->contentItem(), u"favoriteTiles"_s);
+    if (!footer || !tiles)
+        return false;
+    bool passed = true;
+    const auto check = [&](const QString& name, bool shown) {
+        settle(window);
+        const qreal bottom = tiles->mapToScene({0, tiles->height()}).y();
+        const qreal gap = window->height() - bottom;
+        const bool ok = tiles->isVisible() && tiles->height() > 0 && footer->isVisible() == shown
+            && qAbs(gap - (shown ? footer->height() : 0)) < 1;
+        say(u"%1 %2: window %3, tiles end %4, footer visible %5"_s.arg(ok ? u"ok"_s : u"FAIL"_s, name)
+                .arg(window->height()).arg(bottom).arg(footer->isVisible()));
+        passed = saveGrab(window, output.filePath(name + u".png"_s)) && ok && passed;
+    };
+    launcher.setKeyboardHints(false, false);
+    check(u"favorites"_s, false);
+    launcher.setPinned(true);
+    check(u"pinned"_s, true);
+    QElapsedTimer elapsed;
+    for (elapsed.start(); !launcher.statusText().isEmpty() && elapsed.elapsed() < 3000;)
+        pump(20);
+    check(u"quiet"_s, false);
+    launcher.setUpdateVersion(u"1.2.3"_s);
+    check(u"update"_s, true);
+    launcher.setUpdateVersion({});
+    launcher.setKeyboardHints(true, false);
+    check(u"help"_s, true);
+    launcher.setKeyboardHints(false, true);
+    check(u"keys"_s, true);
+    launcher.setCurrentRow(-1); // hints enabled but no key has a label
+    check(u"no-keys"_s, false);
+    launcher.setCurrentRow(0);
+    check(u"keys-back"_s, true);
+    launcher.setKeyboardHints(false, false);
+    check(u"hidden-again"_s, false);
+    launcher.setStartList(Launcher::RecentlyOpened);
+    check(u"recent"_s, true);
+    return passed;
+}
+
 // --plugin-favorite-reopen: production Main.qml/Launcher/SearchEngine. A
 // plugin's function kept in the favorites (局域网传输, the command's own row)
 // came once more each time the window was closed and opened again
@@ -1997,8 +2042,9 @@ bool checkPreferredFolders(QQmlEngine* qml, const QDir& output)
 // place, and the plugins' rows on screen were put back among the new ones,
 // though the favorites' come with them. Nothing typed (the tiles) and typed
 // (the favorite promoted), each reopened twice: the favorite there once.
-bool checkPluginFavoriteReopen(QQmlEngine* qml, const QDir& output)
+bool checkFavoriteTiles(QQmlEngine* qml, const QDir& output, bool emptyFooter)
 {
+    keepWindowsUnseen();
     QTemporaryDir temporary;
     if (!temporary.isValid()) return false;
     IndexService::Options opts;
@@ -2029,6 +2075,16 @@ bool checkPluginFavoriteReopen(QQmlEngine* qml, const QDir& output)
     Favorite plugin {Favorite::Kind::Plugin, pluginPath, u"局域网传输"_s, {}};
     plugin.pluginItem = QJsonObject {{u"id"_s, u"#hint"_s}, {u"title"_s, u"局域网传输"_s}};
     if (!favorites.add(kept) || !favorites.add(plugin)) return false;
+    if (emptyFooter) {
+        launcher.setStartList(Launcher::NoStartList);
+        launcher.setScopeButton(true);
+        launcher.setRecordHistory(false);
+        for (int i = 1; i <= 10; ++i) {
+            const QString path = temporary.filePath(u"Folder %1"_s.arg(i));
+            if (!QDir().mkdir(path) || !favorites.add(favoriteForPath(QDir::toNativeSeparators(path), true)))
+                return false;
+        }
+    }
     launcher.setFavorites(&favorites);
     launcher.setStartOptions(5, true);
     launcher.setFavoriteTiles(true);
@@ -2082,13 +2138,23 @@ bool checkPluginFavoriteReopen(QQmlEngine* qml, const QDir& output)
     const auto check = [&](const QString& name, bool okay) {
         report.insert(name, okay);
         passed = passed && okay;
-        if (!okay) say(u"plugin favorite reopen failed: "_s + name);
+        if (!okay) say(u"favorite tiles failed: "_s + name);
     };
     index.start();
     check(u"index_ready"_s, waitFor([&] { return index.state() == IndexService::State::Ready; }, 30000));
     launcher.setScope(Launcher::All);
+    if (emptyFooter)
+        placement.rememberWidth(640, 640);
     showOffScreen(window);
-    launcher.handleShown();
+    launcher.handleShown(/*deferBackgroundWork=*/emptyFooter); // the footer only needs the isolated favorites
+    if (emptyFooter) {
+        check(u"two_lines"_s, settled() && launcher.tileRows() == 12 && window->width() == 640);
+        check(u"empty_footer"_s, checkEmptyFooter(window, launcher, output));
+        launcher.handleHidden();
+        window->hide();
+        index.shutdown();
+        return passed;
+    }
     check(u"first_shown"_s, settled() && waitFor([&] { return launcher.tileRows() == 2; }));
 
     // Nothing typed: the two favorites as tiles, the plugin's once, each time.
@@ -2593,9 +2659,9 @@ int runResults(const QStringList& args)
         engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
         return checkPreferredFolders(&engine, out) ? std::min(g_warnings, 100) : 4;
     }
-    if (args.contains(u"--plugin-favorite-reopen"_s)) {
+    if (args.contains(u"--plugin-favorite-reopen"_s) || args.contains(u"--empty-footer"_s)) {
         engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
-        return checkPluginFavoriteReopen(&engine, out) ? std::min(g_warnings, 100) : 4;
+        return checkFavoriteTiles(&engine, out, args.contains(u"--empty-footer"_s)) ? std::min(g_warnings, 100) : 4;
     }
     ResultModel results;
     results.setThumbnails(false); // synthetic paths: no thumbnail handler or real file access

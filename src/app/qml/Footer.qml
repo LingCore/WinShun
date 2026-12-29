@@ -41,7 +41,12 @@ Item {
     readonly property real hintsRight: updateMark.visible ? updateMark.x - 8 : info.visible ? info.x - 8
         : clearHistory.visible ? clearHistory.x - 8 : viewSwitch.visible ? viewSwitch.x - 10 : width - 18
 
-    implicitHeight: compact ? 32 : Theme.footerHeight
+    // A hidden parent makes every child's visible false. Ask what belongs
+    // here instead, so the first message, button or key can bring it back.
+    readonly property bool hasContent: launcher.panel || order.wanted || launcher.shortcutHelp || launcher.canClearHistory
+                                       || launcher.updateVersion.length > 0 || shownStatus.length > 0 || launcher.statusActionText.length > 0
+                                       || (launcher.footerHints && (enterHint.label.length > 0 || secondHint.label.length > 0 || tabHint.wanted))
+    implicitHeight: hasContent ? (compact ? 32 : Theme.footerHeight) : showBusy ? progressLine.height : 0
 
     // The chrome's layer (as the search row's), on the window's base.
     Rectangle {
@@ -329,9 +334,10 @@ Item {
         id: order
         objectName: "footerOrder" // the previews click its last chip
         // Not at the start with no start list (set so in the settings, GitHub #24).
-        visible: (footer.panelOrder || (footer.launcher.pluginKeyword.length === 0 && !footer.launcher.panel)) // the panel's columns order it, the big pictures have none
-                 && footer.launcher.scope !== Launcher.Apps // the apps' own order: by use, or by name
-                 && !(footer.atStart && footer.launcher.startList === Launcher.NoStartList)
+        readonly property bool wanted: (footer.panelOrder || (footer.launcher.pluginKeyword.length === 0 && !footer.launcher.panel))
+                                       && footer.launcher.scope !== Launcher.Apps // the apps' own order: by use, or by name
+                                       && !(footer.atStart && footer.launcher.startList === Launcher.NoStartList)
+        visible: wanted
         anchors.left: parent.left
         anchors.leftMargin: 16
         anchors.verticalCenter: parent.verticalCenter

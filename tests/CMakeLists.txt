@@ -234,6 +234,7 @@ winshun_app_test(tst_keywordscope 90 --preview-results --keyword-scope --rendere
 # folder's window (a terminal opens there, GitHub #430). Nothing is opened in
 # the shell.
 winshun_app_test(tst_launcherfilters 90 --preview-results --file-type-folder --renderer d3d11)
+winshun_app_test(tst_emptyfooter 60 --preview-results --empty-footer --renderer d3d11)
 
 # First-run gating and draft/commit behavior in the real App and QML, with
 # temporary profiles and process-local HKCU redirection. No clipboard writes.

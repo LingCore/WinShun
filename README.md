@@ -159,6 +159,8 @@
 
 点搜索框底栏的圆形 i 按钮，选择“搜索语法”，可以点选例子直接填入搜索框。更多写法见 [搜索语法](docs/使用说明.md#搜索语法)。
 
+在 **设置 › 结果列表 › 显示与预览 › 键盘提示** 里可以隐藏 i 按钮和按键提示。底栏没有其他内容时会自动收起。
+
 ### 下载安装
 
 到[官网下载页](https://lcstp.com/projects/winshun#downloads)（走国内加速线路）、[CNB 镜像](https://cnb.cool/lcstp/WinShun/-/releases)（腾讯云，国内快）或 [GitHub Releases](https://github.com/LingCore/WinShun/releases/latest)（三处是同一份文件）下载。系统要求：Windows 10 或 11，64 位。
@@ -470,6 +472,8 @@ All keys: [docs/features.en.md](docs/features.en.md#keys).
 To run a script on the current window, press Ctrl twice in that window, find the script and press Enter. WinShun tries to return focus before launch so the script can work with text in an editor or selected files in Explorer. [See how this works](docs/features.en.md#apps-and-settings).
 
 Click the round i button at the bottom of the search box, choose *Search syntax* and click an example to insert it. See [Query syntax](docs/features.en.md#file-search) for more.
+
+Hide the i button and key hints under **Settings › Result list › Display and preview › Keyboard hints**. The footer collapses when there's nothing else to show.
 
 ### Download and install
 

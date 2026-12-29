@@ -2736,7 +2736,7 @@ Window {
             compact: window.folderMode
             objectName: "launcherFooter" // the previews read sortMenuOpen
             width: parent.width
-            visible: !window.pureEmpty && !window.clipboardBelow
+            visible: !window.pureEmpty && !window.clipboardBelow && implicitHeight > 0
             launcher: window.launcher
             frame: window.frame
             dpr: window.dpr
