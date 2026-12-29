@@ -517,7 +517,7 @@ private:
     std::map<grams::Fingerprint, ContentId> m_memoryContents; // those contents
     bool m_flushing = false; // memory is being written to a segment (flush)
     std::condition_variable_any m_flushed; // ... no longer
-    std::uint64_t m_generation = 0; // goes up when contents are dropped (resetLocked) or numbered anew (merge)
+    std::uint64_t m_generation = 0; // contents dropped, renumbered or moved out of m_memoryContents
     ContentId m_contentEnd = 0;
     std::uint64_t m_nextSegment = 1;
     std::vector<std::uint64_t> m_obsolete; // segment files no longer used, to delete once no snapshot refers to them
