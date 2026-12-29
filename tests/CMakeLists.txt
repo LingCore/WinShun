@@ -226,6 +226,9 @@ winshun_test(tst_spacepreview INCLUDES core LIBRARIES Qt6::Core) # 空格预览'
 
 winshun_test(tst_launchernavigation INCLUDES app LIBRARIES wscore)
 
+# Keyword transitions and the rendered command icon on the selected tab.
+winshun_app_test(tst_keywordscope 90 --preview-results --keyword-scope --renderer d3d11)
+
 # The launcher's controller on a temporary index: scopes and kinds of file,
 # Tab into folders and back, what Enter does and says for a row typed in a
 # folder's window (a terminal opens there, GitHub #430). Nothing is opened in

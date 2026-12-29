@@ -39,6 +39,7 @@ Item {
 
         Item {
             id: pluginIconSlot
+            objectName: "pluginIconSlot"
             x: 8
             anchors.verticalCenter: parent.verticalCenter
             width: 16
@@ -71,8 +72,9 @@ Item {
                 width: pluginImage.width
                 height: pluginImage.height
                 source: pluginImage
-                colorization: 1 // exact accentText regardless of source luminance; shape is the glyph's alpha
-                colorizationColor: Theme.accentText
+                // Tinting retains the row icon's grey luminance. Lift the ink
+                // to white (accentText) while keeping antialiased edges.
+                brightness: 1
             }
         }
 

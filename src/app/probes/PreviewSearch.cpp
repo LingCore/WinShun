@@ -3123,7 +3123,7 @@ bool checkKeywordScope(QQmlEngine* engine, const QDir& output)
             return false;
         }
         manifest.write(R"({"manifest":1,"id":"test.keys","name":"Keys fixture","version":"1.0.0","commands":[
-            {"id":"sum","keyword":"sum","title":"求和","run":{"items":[{"id":"r","title":"3*7 = 21"}]}},
+            {"id":"sum","keyword":"sum","title":"求和","icon":"ph:arrows-clockwise","run":{"items":[{"id":"r","title":"3*7 = 21"}]}},
             {"id":"calc","keyword":"calc","mode":"instant","title":"Calc","run":{"items":[{"id":"r","title":"1+1 = 2"}]}}]})");
     }
     plugin::Host host({.userPluginDir = temporary.filePath(u"plugins"_s)});
@@ -3160,7 +3160,7 @@ bool checkKeywordScope(QQmlEngine* engine, const QDir& output)
     launcher.setWindow(window);
     frame.setWindow(window);
     placement.setWindow(window);
-    placement.rememberWidth(760, 640);
+    placement.rememberWidth(640, 640);
     showOffScreen(window);
     placement.placeOn(window->screen());
 
@@ -3249,8 +3249,24 @@ bool checkKeywordScope(QQmlEngine* engine, const QDir& output)
         const QString wordsGo = start.scope == Launcher::Apps ? QCoreApplication::translate("ws::Launcher", "改搜应用")
                                                               : QCoreApplication::translate("ws::Launcher", "改搜文件名");
         check(launcher.keyHints().value(u"tab"_s).toString() == wordsGo, start.name + u": Shift+Tab says where the words go"_s);
-        if (!pictured)
+        if (!pictured) {
             pictured = saveGrab(window, output.filePath(u"keyword-scope-command.png"_s));
+            // Check the rendered strokes. A white tint can still leave a grey glyph.
+            const auto* slot = visualNamed(tabs, u"pluginIconSlot"_s);
+            int peak = 0;
+            if (slot) {
+                const QImage image = window->grabWindow();
+                const qreal scale = image.devicePixelRatio();
+                const QRect area = QRectF(slot->mapToScene(QPointF()) * scale, slot->size() * scale)
+                                       .toAlignedRect().intersected(image.rect());
+                for (int y = area.top(); y <= area.bottom(); ++y)
+                    for (int x = area.left(); x <= area.right(); ++x) {
+                        const QColor c = image.pixelColor(x, y);
+                        peak = std::max(peak, std::min({c.red(), c.green(), c.blue()}));
+                    }
+            }
+            check(peak >= 220, u"command icon has white strokes (peak %1)"_s.arg(peak));
+        }
         erase(4);
         check(launcher.query() == u"sum" && launcher.scope() == start.scope && launcher.fileType() == fileType
                 && launcher.pluginKeyword().isEmpty() && tabs->property("current").toInt() == start.tab,
