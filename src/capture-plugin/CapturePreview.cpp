@@ -1647,6 +1647,11 @@ int runToolbarPopups(const QStringList& args)
         mouse(QEvent::MouseButtonRelease, {560, 360}, Qt::NoButton);
         settle(window);
         grab(u"selected"_s);
+        const auto hintFits = [&] {
+            auto* hint = part(u"captureLoupeHint"_s);
+            return hint && hint->isVisible() && !hint->property("truncated").toBool();
+        };
+        check(hintFits(), u"the loupe shows both colour shortcuts"_s);
         const QImage shot = window->grabWindow();
         check(curved(shot), u"rounded outline after release"_s);
         const int x = selection.left() - half;
@@ -1658,6 +1663,12 @@ int runToolbarPopups(const QStringList& args)
         drag({240, 200}, {200, 160});
         check(screen.selection().bottomRight() == selection.bottomRight() && screen.selection().contains(selection)
                 && screen.selection() != selection, u"the corner still resizes the selection"_s);
+        session.annotation()->setTool(0);
+        session.annotation()->pickColor();
+        mouse(QEvent::MouseMove, {360, 260}, Qt::NoButton);
+        settle(window);
+        check(session.annotation()->picking() && hintFits(), u"the eyedropper shows how to pick and cancel"_s);
+        grab(u"eyedropper"_s);
         return finish(window, ok);
     }
     // The list's place: on the window, off its own button and off the other row.

@@ -541,7 +541,7 @@
     </message>
     <message>
         <source>复制颜色并结束截图；单按 Shift 换颜色格式（HEX 带或不带 #、RGB、HSL）</source>
-        <translation>Скопируйте цвет и завершите снимок; удержание Shift меняет формат (HEX с или без #, RGB, HSL)</translation>
+        <translation>Скопировать цвет и завершить снимок. Нажмите и отпустите Shift для смены формата (HEX с # или без, RGB, HSL)</translation>
     </message>
     <message>
         <source>识别选区里的文字并复制</source>
@@ -2473,11 +2473,13 @@
     </message>
     <message>
         <source>C 复制 · Shift 换格式</source>
-        <translation>C — копировать · Shift — сменить формат</translation>
+        <translation>C — копировать
+Shift — формат</translation>
     </message>
     <message>
         <source>单击取色 · Esc 取消</source>
-        <translation>Клик для выбора · Esc отмена</translation>
+        <translation>Щелчок — выбор
+Esc — отмена</translation>
     </message>
     <message>
         <source>截图</source>

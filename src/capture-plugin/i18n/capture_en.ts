@@ -2473,11 +2473,13 @@
     </message>
     <message>
         <source>C 复制 · Shift 换格式</source>
-        <translation>C copies · Shift changes the format</translation>
+        <translation>C — Copy
+Shift — Format</translation>
     </message>
     <message>
         <source>单击取色 · Esc 取消</source>
-        <translation>Click to pick · Esc cancels</translation>
+        <translation>Click to pick
+Esc to cancel</translation>
     </message>
     <message>
         <source>截图</source>
