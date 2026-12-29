@@ -124,7 +124,7 @@ Item {
     }
     function same(a, b) { return String(a).toUpperCase() === String(b).toUpperCase() }
 
-    implicitWidth: row.width + 2 * pad
+    implicitWidth: Math.min(room, row.width + 2 * pad)
     implicitHeight: controlHeight + 2 * pad
     transform: Translate { id: shift }
 
@@ -198,6 +198,10 @@ Item {
         x: panel.pad
         y: panel.pad
         height: panel.controlHeight
+        // Fit the controls and their mouse areas together. Keep the card's
+        // height and its position relative to the toolbar unchanged.
+        transformOrigin: Item.Left
+        scale: width > 0 ? Math.min(1, Math.max(0, panel.width - 2 * panel.pad) / width) : 1
 
         Row {
             visible: panel.p.lineMode !== undefined
@@ -1023,6 +1027,7 @@ Item {
         Separator { visible: panel.kind >= 0 || panel.p.selected === true }
         PanelButton { // the defaults again, for the object and for the tool
             id: resetButton
+            objectName: "captureStyleReset"
             visible: panel.kind >= 0 || panel.p.selected === true
             tip: qsTr("恢复默认样式")
             onClicked: panel.annot.resetStyle()
