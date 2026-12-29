@@ -4,8 +4,8 @@ import QtQuick
 import WinShun
 
 // The clipboard page's scope tabs: 全部, 固定 and custom groups, plus a + that
-// makes a new one. Content-type filtering (文本 / 链接 / 图片 / 文件) sits in
-// its own compact control on the right, orthogonal to the tabs. Tab and
+// makes a new one. Type filters sit on the right, independent of the
+// selected group. Tab and
 // Shift+Tab switch tabs. Naming a group (new or renamed) happens in a field at
 // the end of the row; Enter keeps the name, Esc drops it. An entry's note is
 // typed in the same field, the tabs put away meanwhile: the row is the box and
@@ -112,7 +112,7 @@ Item {
                 return null
             }
         }
-        if (addChip.visible) {
+        if (addChip.visible && addChip.enabled) {
             const ap = addChip.mapFromItem(null, scenePos.x, scenePos.y)
             if (ap.x >= -3 && ap.x <= addChip.width + 3) {
                 entryDropTab = -1
@@ -232,13 +232,21 @@ Item {
         id: flick
         objectName: "clipTabsView"
         anchors.fill: parent
-        readonly property real rightControls: orderChip.width + (filterChip.visible ? filterChip.width + 4 : 0)
+        // Test the two natural widths before reserving any space for filtering.
+        // Using flick.width here would let a change of mode reverse itself.
+        readonly property real room: tabs.width - 34 - orderChip.width // both margins and the gap before the controls
+        readonly property bool showTypes: row.implicitWidth + types.implicitWidth + 4 <= room
+        readonly property real filterWidth: tabs.naming ? 0 : 4 + (showTypes ? types.implicitWidth : filterChip.width)
+        readonly property real rightControls: orderChip.width + filterWidth
         // Not all the tabs fit: room for the carets that say so (RowEnd), the
         // left one inside the window's sizing border.
-        readonly property bool crowded: row.implicitWidth > tabs.width - 34 - rightControls
+        readonly property bool crowded: row.implicitWidth > room - filterWidth
         anchors.leftMargin: crowded ? 14 + tabs.edge : 14
         anchors.rightMargin: 14 + rightControls + (crowded ? 14 : 6)
         contentWidth: row.implicitWidth
+        // Resizing or changing the compact filter's label can push the selected
+        // group out of view without changing which group is active.
+        onWidthChanged: Qt.callLater(tabs.revealActiveTab)
         // While a name is typed the box at the end stays in sight: the row is laid out
         // a moment after the box grows, so this follows the width it comes to.
         onContentWidthChanged: if (tabs.naming) contentX = Math.max(0, contentWidth - width)
@@ -485,6 +493,9 @@ Item {
                 id: addChip
                 objectName: "clipTabAdd"
                 visible: !tabs.naming
+                // Keep the scroll range, but don't leave half a plus beside the scroll arrow.
+                enabled: x + width <= flick.contentX + flick.width + 0.5
+                opacity: enabled ? 1 : 0
                 width: height
                 height: tabs.metrics.chipHeight + 2
 
@@ -574,95 +585,127 @@ Item {
         cursorShape: tabs.settling ? Qt.ArrowCursor : Qt.ClosedHandCursor
     }
 
-    // Content-type filter (文本 / 链接 / 图片 / 文件), orthogonal to the group
-    // tabs: icon-only when showing all types, expanded to an active chip with
-    // the type's icon and name when filtered. Right-click clears an active filter.
-    Item {
-        id: filterChip
-        objectName: "clipTypeFilterButton"
-        visible: !tabs.naming
-        anchors.right: orderChip.left
-        anchors.rightMargin: 4
-        anchors.verticalCenter: parent.verticalCenter
+    readonly property string activeType: clipboard.typeFilter ?? "all"
+    function typeTitle(key: string): string {
+        switch (key) {
+        case "text": return qsTr("文本")
+        case "links": return qsTr("链接")
+        case "images": return qsTr("图片")
+        case "files": return qsTr("文件")
+        default: return qsTr("类型")
+        }
+    }
 
-        readonly property string activeType: tabs.clipboard.typeFilter ?? "all"
-        readonly property bool active: activeType !== "all"
-        readonly property string activeGlyph: activeType === "text" ? "ph:text-aa"
-            : activeType === "links" ? "ph:link"
-            : activeType === "images" ? "ph:image"
-            : activeType === "files" ? "ph:folder" : "ph:funnel"
-        readonly property string activeLabel: activeType === "text" ? qsTr("文本")
-            : activeType === "links" ? qsTr("链接")
-            : activeType === "images" ? qsTr("图片")
-            : activeType === "files" ? qsTr("文件") : qsTr("全部类型")
-        readonly property real lead: Theme.snap((height - 14) / 2, tabs.dpr)
+    component TypeKey: Item {
+        id: button
+        required property string label
+        required property bool active
+        required property int textSize
+        property bool menu: false
+        readonly property bool hovered: area.containsMouse
+        readonly property color foreground: key.out("foreground", active ? Theme.accentText : hovered ? Theme.text : Theme.subtext)
+        readonly property real dpr: Screen.devicePixelRatio
+        signal chosen()
+        signal cleared()
 
-        height: tabs.metrics.chipHeight + 2
-        width: active ? Math.ceil(lead + filterContent.implicitWidth) + 10 : height
+        width: Math.ceil(title.implicitWidth) + (menu ? 30 : 12)
         Accessible.role: Accessible.Button
-        Accessible.name: active ? qsTr("类型筛选：%1").arg(activeLabel) : qsTr("按类型筛选")
-        Accessible.onPressAction: tabs.filterMenuRequested(filterChip)
+        Accessible.name: label
+        Accessible.checkable: !menu
+        Accessible.checked: !menu && active
+        Accessible.onPressAction: chosen()
 
         Hook {
-            id: filterKey
+            id: key
             anchors.fill: parent
             part: Theme.keySurface
-            hovered: filterArea.containsMouse
-            pressed: filterArea.pressed
-            checked: filterChip.active
-            flat: !filterChip.active
+            hovered: area.containsMouse
+            pressed: area.pressed
+            checked: button.active
+            flat: !button.active
             corner: Theme.chipRadius
             role: "toolbar"
-            dpr: tabs.dpr
+            dpr: button.dpr
         }
-
-        Glyph {
-            visible: !filterChip.active
-            x: Theme.snap((parent.width - width) / 2, tabs.dpr)
-            y: Theme.snap((parent.height - height) / 2, tabs.dpr)
-            glyph: "ph:funnel"
-            size: tabs.metrics.dense ? 14 : 18
-            color: filterKey.out("foreground", filterArea.containsMouse ? Theme.text : Theme.subtext)
-            inkScale: filterKey.out("contentScale", 1)
+        Text {
+            id: title
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.verticalCenterOffset: key.out("contentOffsetY", 0)
+            x: button.menu ? 8 : 6
+            text: button.label
+            textFormat: Text.PlainText
+            color: button.foreground
+            font.pixelSize: button.textSize
         }
-
-        Row {
-            id: filterContent
-            visible: filterChip.active
-            x: filterChip.lead
-            y: Theme.snap((parent.height - height) / 2, tabs.dpr)
-            spacing: 4
-
-            Glyph {
-                anchors.verticalCenter: parent.verticalCenter
-                glyph: filterChip.activeGlyph
-                size: 14
-                color: filterKey.out("foreground", Theme.accentText)
-                inkScale: filterKey.out("contentScale", 1)
-            }
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: filterChip.activeLabel
-                textFormat: Text.PlainText
-                color: filterKey.out("foreground", Theme.accentText)
-                font.pixelSize: tabs.metrics.uiTab
-                font.weight: Theme.fontStrong
-            }
-        }
-
         MouseArea {
-            id: filterArea
+            id: area
             anchors.fill: parent
             hoverEnabled: true
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             cursorShape: Qt.PointingHandCursor
-            onClicked: (mouse) => {
-                filterTip.dismiss()
-                if (mouse.button === Qt.RightButton && filterChip.active)
-                    tabs.clipboard.setTypeFilter("all")
-                else
-                    tabs.filterMenuRequested(filterChip)
+            onClicked: mouse => {
+                if (mouse.button === Qt.LeftButton)
+                    button.chosen()
+                else if (button.active)
+                    button.cleared()
+                else if (button.menu)
+                    button.chosen()
             }
+        }
+    }
+
+    Row {
+        id: types
+        visible: !tabs.naming && flick.showTypes
+        anchors.right: orderChip.left
+        anchors.rightMargin: 4
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: 2
+
+        Repeater {
+            model: ["text", "links", "images", "files"]
+            delegate: TypeKey {
+                required property string modelData
+                objectName: "clipType-" + modelData
+                label: tabs.typeTitle(modelData)
+                active: tabs.activeType === modelData
+                height: orderChip.height
+                textSize: tabs.metrics.uiTab
+                onChosen: tabs.clipboard.setTypeFilter(active ? "all" : modelData)
+                onCleared: tabs.clipboard.setTypeFilter("all")
+            }
+        }
+    }
+
+    TypeKey {
+        id: filterChip
+        objectName: "clipTypeFilterButton"
+        visible: !tabs.naming && !flick.showTypes
+        anchors.right: orderChip.left
+        anchors.rightMargin: 4
+        anchors.verticalCenter: parent.verticalCenter
+        height: orderChip.height
+        textSize: tabs.metrics.uiTab
+        menu: true
+        active: tabs.activeType !== "all"
+        label: tabs.typeTitle(tabs.activeType)
+        Accessible.name: active ? qsTr("类型筛选：%1").arg(label) : qsTr("按类型筛选")
+        onChosen: {
+            filterTip.dismiss()
+            tabs.filterMenuRequested(filterChip)
+        }
+        onCleared: {
+            filterTip.dismiss()
+            tabs.clipboard.setTypeFilter("all")
+        }
+
+        Glyph {
+            anchors.right: parent.right
+            anchors.rightMargin: 6
+            anchors.verticalCenter: parent.verticalCenter
+            glyph: "ph:caret-down"
+            size: 12
+            color: filterChip.foreground
         }
     }
 
@@ -717,8 +760,8 @@ Item {
 
     HoverTip {
         id: filterTip
-        target: !tabs.suppressTips && !tabs.dragging && filterArea.containsMouse ? filterChip : null
-        text: filterChip.active ? qsTr("当前仅看%1（点击切换，右键清除筛选）").arg(filterChip.activeLabel)
+        target: !tabs.suppressTips && !tabs.dragging && filterChip.hovered ? filterChip : null
+        text: filterChip.active ? qsTr("当前仅看%1（点击切换，右键清除筛选）").arg(filterChip.label)
                                 : qsTr("按类型筛选：文本、链接、图片、文件")
     }
 
@@ -727,6 +770,14 @@ Item {
         target: !tabs.suppressTips && !tabs.dragging && orderArea.containsMouse ? orderChip : null
         text: tabs.clipboard.pinnedFirst ? qsTr("固定的始终排在最前（可拖动调整顺序）。点一下改为平时按时间")
                                          : qsTr("平时按时间，搜索时固定优先。点一下让平时也固定排在最前")
+    }
+
+    function revealActiveTab() {
+        if (!flick.crowded || tabs.naming || tabs.dragging || tabs.suppressTips || flick.moving)
+            return
+        const item = chips.itemAt(tabs.clipboard.category)
+        if (item)
+            ensureVisible(item)
     }
 
     function ensureVisible(item) {

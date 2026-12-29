@@ -2356,8 +2356,8 @@
         <translation>檔案</translation>
     </message>
     <message>
-        <source>全部类型</source>
-        <translation>全部類型</translation>
+        <source>类型</source>
+        <translation>類型</translation>
     </message>
     <message>
         <source>类型筛选：%1</source>

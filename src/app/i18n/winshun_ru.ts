@@ -2357,15 +2357,15 @@
     </message>
     <message>
         <source>图片</source>
-        <translation>Фото</translation>
+        <translation>Картинки</translation>
     </message>
     <message>
         <source>文件</source>
         <translation>Файлы</translation>
     </message>
     <message>
-        <source>全部类型</source>
-        <translation>Все типы</translation>
+        <source>类型</source>
+        <translation>Тип</translation>
     </message>
     <message>
         <source>类型筛选：%1</source>
@@ -2571,7 +2571,7 @@
     </message>
     <message>
         <source>图片</source>
-        <translation>Изображения</translation>
+        <translation>Картинки</translation>
     </message>
     <message>
         <source>文件</source>

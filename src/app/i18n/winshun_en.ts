@@ -2360,8 +2360,8 @@
         <translation>Files</translation>
     </message>
     <message>
-        <source>全部类型</source>
-        <translation>All types</translation>
+        <source>类型</source>
+        <translation>Type</translation>
     </message>
     <message>
         <source>类型筛选：%1</source>
@@ -16752,7 +16752,7 @@ Double-click grip: expand/collapse search panel</translation>
     </message>
     <message>
         <source>图片</source>
-        <translation>Pictures</translation>
+        <translation>Images</translation>
     </message>
     <message>
         <source>文件</source>

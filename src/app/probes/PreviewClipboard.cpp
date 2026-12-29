@@ -1574,27 +1574,57 @@ bool checkClipboardClear(QQmlEngine* engine, const QDir& output)
     settle(window);
     press(Qt::Key_A, Qt::ControlModifier);
     check(clipboard.items()->selectedCount() == 1, "Ctrl+A inside a group tab did not select its entries");
-    // Orthogonal type filter: button visible on the right of tabs, filters both 全部 and inside a group.
+    // #903: a type is a one-click filter when the tabs leave enough room.
+    // With less room, the same selection belongs to the compact menu.
     clipboard.handleShown();
     settle(window);
-    QQuickItem* filterBtn = visualNamed(window->contentItem(), u"clipTypeFilterButton"_s);
-    check(filterBtn && filterBtn->isVisible(), "the type filter button is missing from the tab bar");
+    const int savedWidth = window->width();
+    window->resize(760, window->height());
+    settle(window);
+    auto* filterBtn = visualNamed(window->contentItem(), u"clipTypeFilterButton"_s);
+    const auto clickType = [&](const QString& type) {
+        auto* item = visualNamed(window->contentItem(), u"clipType-"_s + type);
+        if (!item || !item->isVisible()) {
+            check(false, "missing direct type choice in a wide clipboard");
+            return;
+        }
+        const QPointF at = item->mapToScene(item->boundingRect().center());
+        systemMouse(window, QEvent::MouseButtonPress, at);
+        systemMouse(window, QEvent::MouseButtonRelease, at);
+        settle(window);
+    };
+    check(filterBtn && !filterBtn->isVisible(), "wide clipboard still shows the type menu");
+    for (const QString& type : {u"text"_s, u"images"_s, u"files"_s}) {
+        clickType(type);
+        check(clipboard.typeFilter() == type && clipboard.category() == 0, "direct type choice changed scope or did not filter");
+    }
+    clickType(u"files"_s);
+    check(clipboard.typeFilter() == u"all"_s, "clicking a selected type again did not clear it");
     const qint64 linkInGroup = store.add(ClipCapture {.kind = ClipKind::Link, .text = u"https://example.org/work"_s, .source = u"记事本"_s}, now + 10);
     store.setGroup(std::array {linkInGroup}, group);
     clipboard.historyChanged();
     clipboard.setCategory(2); // 常用 (has 1 text + 1 link)
     settle(window);
     check(clipboard.items()->count() == 2, "group tab did not list both its text and link");
-    clipboard.setTypeFilter(u"links"_s);
-    settle(window);
+    clickType(u"links"_s);
     check(clipboard.items()->count() == 1 && clipboard.items()->idAt(0) == linkInGroup,
         "orthogonal type filter did not narrow the active group tab to links");
     check(saveGrab(window, output.filePath(u"clipboard-type-filter.png"_s)), "active type filter chip did not render");
     // Narrowest window (360 px): active type filter chip and keptLeft footer must fit without overlap or truncation.
-    const int savedWidth = window->width();
     window->resize(window->minimumWidth(), window->height());
     settle(window);
+    check(filterBtn && filterBtn->isVisible() && clipboard.typeFilter() == u"links"_s && clipboard.category() == 2,
+        "narrow clipboard lost the active type or group");
+    const auto* view = visualNamed(window->contentItem(), u"clipTabsView"_s);
+    const auto* selected = visualNamed(window->contentItem(), u"clipTab2"_s);
+    const QRectF bounds = view && selected ? selected->mapRectToItem(view, selected->boundingRect()) : QRectF();
+    check(view && !bounds.isEmpty() && bounds.left() >= -1 && bounds.right() <= view->width() + 1,
+        "shrinking the clipboard scrolled the selected group out of sight");
     check(saveGrab(window, output.filePath(u"clipboard-narrow-filter.png"_s)), "narrow window with type filter did not render");
+    window->resize(savedWidth, window->height());
+    settle(window);
+    check(saveGrab(window, output.filePath(u"clipboard-default-filter.png"_s)), "default window with type filter did not render");
+    window->resize(window->minimumWidth(), window->height());
     clipboard.setCategory(0);
     clipboard.setTypeFilter(u"all"_s);
     settle(window);
@@ -1604,7 +1634,6 @@ bool checkClipboardClear(QQmlEngine* engine, const QDir& output)
         "narrowest window truncated the kept-entries selection footer");
     check(saveGrab(window, output.filePath(u"clipboard-narrow-kept.png"_s)), "narrow window selection footer did not render");
     clipboard.clearSelection();
-    window->resize(savedWidth, window->height());
     clipboard.setCategory(2);
     clipboard.setTypeFilter(u"links"_s);
     settle(window);
@@ -1619,6 +1648,18 @@ bool checkClipboardClear(QQmlEngine* engine, const QDir& output)
     }
     check(clipboard.typeFilter() == u"all"_s && clipboard.items()->count() == 2,
         "right-clicking the active type filter chip did not clear it");
+    if (filterBtn && filterBtn->isVisible()) {
+        const QPointF at = filterBtn->mapToScene(filterBtn->boundingRect().center());
+        systemMouse(window, QEvent::MouseButtonPress, at);
+        systemMouse(window, QEvent::MouseButtonRelease, at);
+        settle(window);
+        auto* page = visualNamed(window->contentItem(), u"clipboardPage"_s);
+        check(page && page->property("menuOpen").toBool() && page->property("menuTypeFilter").toBool(),
+            "compact type control did not open its menu");
+        if (page)
+            QMetaObject::invokeMethod(page, "closeContextMenu");
+    }
+    window->resize(savedWidth, window->height());
     store.remove(std::array {linkInGroup});
     clipboard.historyChanged();
 
@@ -1794,6 +1835,18 @@ bool checkClipboardClear(QQmlEngine* engine, const QDir& output)
                 "releasing a short drag inside the list must cancel silently");
         }
     }
+
+    // Same width, different group count: the group tabs take precedence.
+    clipboard.setCategory(0);
+    const qint64 extraGroup = store.addGroup(u"常用的工作资料和项目链接"_s);
+    clipboard.historyChanged();
+    settle(window);
+    check(filterBtn && filterBtn->isVisible(), "long group tabs did not collapse the type choices");
+    store.removeGroup(extraGroup);
+    store.removeGroup(group);
+    clipboard.historyChanged();
+    settle(window);
+    check(saveGrab(window, output.filePath(u"clipboard-types.png"_s)), "clipboard without custom groups did not render");
 
     // Dragged, while it opens elsewhere next time: a key in the footer keeps it there.
     clipboard.handleShown();
