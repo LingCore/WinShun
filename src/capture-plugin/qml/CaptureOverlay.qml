@@ -24,6 +24,10 @@ Window {
     // The line round what is chosen, in whole screen pixels: the same one a
     // long screenshot and a recording have.
     readonly property int line: session.frameLine(dpr, session.frameWeight)
+    // A square picture still has a soft outline. A chosen image radius
+    // replaces it, in the picture's own pixels. Neither affects hit testing.
+    readonly property real outlineRadius: 8
+    readonly property real selectionRadius: session.cornerRadius > 0 ? px(session.cornerRadius) : outlineRadius
     readonly property rect selection: screenModel.selection
     readonly property bool selectedHere: selection.width > 0
     readonly property bool hoverMotionOn: SystemTheme.animations && session.hoverAnimation !== "off"
@@ -103,47 +107,13 @@ Window {
 
         readonly property color tint: Qt.rgba(0, 0, 0, 0.45)
         readonly property bool clearHere: overlay.selectedHere || overlay.hoverHere
-        // Within the window: one over several monitors reaches beyond its edges.
-        readonly property real edgeLeft: Math.max(0, Math.min(width, overlay.px(overlay.shown.x)))
-        readonly property real edgeTop: Math.max(0, Math.min(height, overlay.py(overlay.shown.y)))
-        readonly property real edgeRight: Math.max(0, Math.min(width, overlay.px(overlay.shown.x + overlay.shown.width)))
-        readonly property real edgeBottom: Math.max(0, Math.min(height, overlay.py(overlay.shown.y + overlay.shown.height)))
-        // 圆角 (the toolbar's button): the selection's corners are rounded, in logical px
-        // here; none while only a window is hovered. One ring takes the place of the four bars.
-        readonly property real cornerRadius: !overlay.selectedHere ? 0
-            : Math.min(overlay.px(overlay.session.cornerRadius), overlay.px(overlay.selection.width) / 2,
-                       overlay.py(overlay.selection.height) / 2)
-        readonly property bool rounded: cornerRadius > 0
 
         anchors.fill: parent
         visible: overlay.screenModel.dimmed
 
         Rectangle {
-            visible: !shade.rounded || !shade.clearHere
-            width: parent.width
-            height: shade.clearHere ? shade.edgeTop : parent.height
-            color: shade.tint
-        }
-        Rectangle {
-            visible: shade.clearHere && !shade.rounded
-            y: shade.edgeBottom
-            width: parent.width
-            height: parent.height - shade.edgeBottom
-            color: shade.tint
-        }
-        Rectangle {
-            visible: shade.clearHere && !shade.rounded
-            y: shade.edgeTop
-            width: shade.edgeLeft
-            height: shade.edgeBottom - shade.edgeTop
-            color: shade.tint
-        }
-        Rectangle {
-            visible: shade.clearHere && !shade.rounded
-            x: shade.edgeRight
-            y: shade.edgeTop
-            width: parent.width - shade.edgeRight
-            height: shade.edgeBottom - shade.edgeTop
+            visible: !shade.clearHere
+            anchors.fill: parent
             color: shade.tint
         }
         Rectangle { // a ring around the selection, wide enough to reach every corner of the window; its inner edge is the rounded selection
@@ -151,39 +121,37 @@ Window {
 
             readonly property real reach: Math.ceil(Math.hypot(shade.width, shade.height)) + 2
 
-            visible: shade.clearHere && shade.rounded
+            visible: shade.clearHere
             objectName: "captureCornerRing"
             x: overlay.px(overlay.shown.x) - reach
             y: overlay.py(overlay.shown.y) - reach
             width: overlay.px(overlay.shown.width) + 2 * reach
             height: overlay.py(overlay.shown.height) + 2 * reach
-            radius: shade.cornerRadius + reach
+            radius: reach + (overlay.selectedHere ? overlay.selectionRadius : overlay.outlineRadius)
             color: "transparent"
             border.width: reach
+            border.pixelAligned: false
             border.color: shade.tint
             antialiasing: true
         }
     }
 
-    Item { // the window or control a click picks (or Shift+click unions with, #776)
+    component Outline: Rectangle {
+        radius: overlay.outlineRadius
+        color: "transparent"
+        border.width: overlay.px(overlay.line)
+        border.pixelAligned: false
+        border.color: Theme.accent
+        antialiasing: true
+    }
+
+    Outline { // the window or control a click picks (or Shift+click unions with, #776)
         visible: overlay.hoverHere || overlay.addHoverHere
         x: overlay.px(overlay.hover.x)
         y: overlay.py(overlay.hover.y)
         width: overlay.px(overlay.hover.width)
         height: overlay.py(overlay.hover.height)
-
-        readonly property real lineX: overlay.px(overlay.line)
-        readonly property real lineY: overlay.py(overlay.line)
-
-        Rectangle {
-            visible: overlay.addHoverHere
-            anchors.fill: parent
-            color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
-        }
-        Rectangle { x: 0; y: 0; width: parent.width; height: parent.lineY; color: Theme.accent }
-        Rectangle { x: 0; y: parent.height - parent.lineY; width: parent.width; height: parent.lineY; color: Theme.accent }
-        Rectangle { x: 0; y: parent.lineY; width: parent.lineX; height: Math.max(0, parent.height - 2 * parent.lineY); color: Theme.accent }
-        Rectangle { x: parent.width - parent.lineX; y: parent.lineY; width: parent.lineX; height: Math.max(0, parent.height - 2 * parent.lineY); color: Theme.accent }
+        color: overlay.addHoverHere ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14) : "transparent"
     }
 
     Item { // the selection's frame, just outside it, and its eight handles
@@ -197,33 +165,12 @@ Window {
         width: overlay.px(overlay.selection.width)
         height: overlay.py(overlay.selection.height)
 
-        Rectangle {
-            visible: shade.rounded
+        Outline {
             x: -overlay.px(overlay.line)
             y: -overlay.py(overlay.line)
             width: frame.width - 2 * x
             height: frame.height - 2 * y
-            radius: shade.cornerRadius + border.width
-            color: "transparent"
-            border.width: overlay.px(overlay.line)
-            border.pixelAligned: false
-            border.color: Theme.accent
-            antialiasing: true
-        }
-        Item { // four solid edges leave the selection uncovered (#498, #824)
-            visible: !shade.rounded
-            readonly property real lineX: overlay.px(overlay.line)
-            readonly property real lineY: overlay.py(overlay.line)
-
-            x: -lineX
-            y: -lineY
-            width: parent.width + 2 * lineX
-            height: parent.height + 2 * lineY
-
-            Rectangle { x: 0; y: 0; width: parent.width; height: parent.lineY; color: Theme.accent }
-            Rectangle { x: 0; y: parent.height - parent.lineY; width: parent.width; height: parent.lineY; color: Theme.accent }
-            Rectangle { x: 0; y: parent.lineY; width: parent.lineX; height: Math.max(0, parent.height - 2 * parent.lineY); color: Theme.accent }
-            Rectangle { x: parent.width - parent.lineX; y: parent.lineY; width: parent.lineX; height: Math.max(0, parent.height - 2 * parent.lineY); color: Theme.accent }
+            radius: overlay.selectionRadius + border.width
         }
 
         Repeater {
@@ -279,6 +226,7 @@ Window {
                 y: overlay.py(lineY - Math.floor(frame.handle / 2))
                 width: overlay.px(frame.handle)
                 height: overlay.py(frame.handle)
+                radius: modelData[0] !== 0.5 && modelData[1] !== 0.5 ? width / 2 : 0
                 color: Theme.accentFill
                 border.width: overlay.px(1)
                 border.color: Theme.accentText

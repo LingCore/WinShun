@@ -1543,7 +1543,8 @@ int runToolbarPopups(const QStringList& args)
         || (args.contains(u"--traditional"_s) && translator.load(u":/i18n/capture_zh_TW.qm"_s)))
         QCoreApplication::installTranslator(&translator);
     const qreal dpr = QGuiApplication::primaryScreen()->devicePixelRatio();
-    const QSize logical(1120, 800);
+    const bool frame = args.contains(u"--frame"_s);
+    const QSize logical = frame ? QSize(760, 560) : QSize(1120, 800);
     const QSize pixels(qRound(logical.width() * dpr), qRound(logical.height() * dpr));
     QImage image(pixels, QImage::Format_RGB32);
     {
@@ -1560,7 +1561,10 @@ int runToolbarPopups(const QStringList& args)
     session.setLineAvailable(true);
     const bool corners = args.contains(u"--corners"_s);
     session.setButtonFamilies(!corners);
-    session.begin({&screen}, {{QRect(QPoint(), pixels)}, [](std::size_t) { return std::vector<QRect>(); }});
+    const QRect desktop(QPoint(), pixels);
+    const int inset = qRound(80 * dpr);
+    session.begin({&screen}, {{frame ? desktop.marginsRemoved(QMargins(inset, inset, inset, inset)) : desktop},
+        [](std::size_t) { return std::vector<QRect>(); }});
     QQmlApplicationEngine engine;
     QQmlComponent component(&engine, u"WinShun"_s, u"CaptureOverlay"_s);
     auto* window = qobject_cast<QQuickWindow*>(component.createWithInitialProperties({
@@ -1613,6 +1617,49 @@ int runToolbarPopups(const QStringList& args)
         const int at = session.annotation()->tool();
         return at < 0 ? QString() : annot::kindName(annot::tools()[at].kind);
     };
+    if (frame) {
+        // Compare to the backdrop on the same scanline. The frame should curve
+        // before and after the press, even when the picture is square.
+        session.setKeyHints(false);
+        session.setHoverAnimation(HoverSpeed::Off);
+        mouse(QEvent::MouseMove, {240, 200}, Qt::NoButton);
+        settle(window);
+        grab(u"hover"_s);
+        const auto hover = screen.hover();
+        const auto hovered = window->grabWindow();
+        check(hover.x() == inset && !hovered.isNull()
+                && hovered.pixel(hover.topRight()) == hovered.pixel(hover.right() + 16, hover.top())
+                && hovered.pixel(hover.topRight()) != hovered.pixel(hover.right() - 32, hover.top()),
+            u"window outline and shade follow the same curve"_s);
+        mouse(QEvent::MouseButtonPress, {240, 200}, Qt::LeftButton);
+        mouse(QEvent::MouseMove, {560, 360}, Qt::LeftButton);
+        settle(window);
+        grab(u"drag"_s);
+        const QRect selection = screen.selection();
+        const int half = selectionHandle(dpr) / 2;
+        const auto curved = [&](const QImage& image) {
+            // Just past the grip, the outside pixel has already left the straight edge.
+            const int x = selection.left() - selectionLine(dpr);
+            return !image.isNull() && !selection.isEmpty()
+                && image.pixel(x, selection.bottom() - half) != image.pixel(x, selection.bottom() - 32);
+        };
+        check(curved(window->grabWindow()), u"rounded outline while dragging"_s);
+        mouse(QEvent::MouseButtonRelease, {560, 360}, Qt::NoButton);
+        settle(window);
+        grab(u"selected"_s);
+        const QImage shot = window->grabWindow();
+        check(curved(shot), u"rounded outline after release"_s);
+        const int x = selection.left() - half;
+        const int y = selection.bottom() + 1 + half;
+        check(!selection.isEmpty() && !shot.isNull() && shot.pixel(x, y) == shot.pixel(x - 16, y)
+                && shot.pixel(selection.left(), selection.bottom() + 1) != shot.pixel(x - 16, selection.bottom() + 1),
+            u"corner grip has a round face at the original drag point"_s);
+        check(session.cornerRadius() == 0 && screen.selection() == selection, u"picture stays square and the same size"_s);
+        drag({240, 200}, {200, 160});
+        check(screen.selection().bottomRight() == selection.bottomRight() && screen.selection().contains(selection)
+                && screen.selection() != selection, u"the corner still resizes the selection"_s);
+        return finish(window, ok);
+    }
     // The list's place: on the window, off its own button and off the other row.
     const auto placed = [&](const QString& family, const QString& otherRow) {
         QQuickItem* list = menu();
@@ -3416,7 +3463,7 @@ int runCaptureTools(const QStringList& args)
         return runToolbarDrag(args);
     if (args.contains(u"--shift-aside"_s))
         return runShiftAside(args);
-    if (args.contains(u"--families"_s) || args.contains(u"--corners"_s))
+    if (args.contains(u"--families"_s) || args.contains(u"--corners"_s) || args.contains(u"--frame"_s))
         return runToolbarPopups(args);
     if (args.contains(u"--code-button"_s))
         return runCodeButton(args);
