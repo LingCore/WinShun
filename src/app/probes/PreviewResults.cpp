@@ -1992,7 +1992,7 @@ bool checkPreferredFolders(QQmlEngine* qml, const QDir& output)
 
 // --empty-footer: stop at the last line of favorites. A message or a single
 // control must be able to bring the footer back after it has disappeared.
-bool checkEmptyFooter(QQuickWindow* window, Launcher& launcher, const QDir& output)
+bool checkEmptyFooter(QQuickWindow* window, Launcher& launcher, Favorites& favorites, const QDir& output)
 {
     auto* footer = visualNamed(window->contentItem(), u"launcherFooter"_s);
     auto* tiles = visualNamed(window->contentItem(), u"favoriteTiles"_s);
@@ -2030,8 +2030,59 @@ bool checkEmptyFooter(QQuickWindow* window, Launcher& launcher, const QDir& outp
     check(u"keys-back"_s, true);
     launcher.setKeyboardHints(false, false);
     check(u"hidden-again"_s, false);
+
+    const auto heading = [&](const QString& name, bool add, bool more, bool groups) {
+        settle(window);
+        const auto shown = [&](const QString& id) { return shownNamed(tiles, id) != nullptr; };
+        const bool ok = shown(u"favoriteTilesAddButton"_s) == add && shown(u"favoriteTilesMore"_s) == more
+            && shown(u"favoriteTilesGroupStrip"_s) == groups;
+        say((ok ? u"ok: "_s : u"FAIL: "_s) + name);
+        passed = saveGrab(window, output.filePath(name + u".png"_s)) && ok && passed;
+    };
+    launcher.setFavoriteTileLines(1);
+    heading(u"overflow"_s, true, true, false);
+    launcher.setFavoriteTileLines(2);
+    heading(u"all-fit"_s, false, false, false);
+
+    // The star's menu opens on the first favorite. End reaches management,
+    // even beyond the first page. Never press Enter on a favorite.
+    const auto key = [&](int code, Qt::KeyboardModifiers modifiers = {}) {
+        QKeyEvent event(QEvent::KeyPress, code, modifiers);
+        QCoreApplication::sendEvent(window, &event);
+        pump(100);
+    };
+    key(Qt::Key_B, Qt::AltModifier);
+    QQuickWindow* menu = nullptr;
+    for (auto* other : QGuiApplication::allWindows()) {
+        if (other->isVisible() && other->objectName() == u"searchFavoritesMenu")
+            menu = qobject_cast<QQuickWindow*>(other);
+    }
+    if (!menu || menu->property("highlighted").toInt() != 0)
+        return false;
+    key(Qt::Key_End);
+    settle(menu);
+    const auto entries = menu->property("entries").toList();
+    const bool manage = entries.size() == launcher.tileRows() + 2 && menu->property("highlighted").toInt() == entries.size() - 1
+        && entries.last().toMap().value(u"text"_s) == QCoreApplication::translate("FavoriteTiles", "添加或管理收藏");
+    passed = saveGrab(menu, output.filePath(u"manage.png"_s)) && passed;
+    int requests = 0;
+    const auto connection = QObject::connect(&launcher, &Launcher::favoriteSettingsRequested, [&](const QString& path) {
+        if (path.isEmpty()) ++requests;
+    });
+    key(manage ? Qt::Key_Return : Qt::Key_Escape);
+    QObject::disconnect(connection);
+    if (requests != 1 || menu->isVisible()) {
+        say(u"FAIL: the star menu did not open favorite settings"_s);
+        passed = false;
+    }
+
     launcher.setStartList(Launcher::RecentlyOpened);
     check(u"recent"_s, true);
+    launcher.setRecordHistory(true);
+    heading(u"with-history"_s, true, false, false);
+    launcher.setStartList(Launcher::NoStartList);
+    if (favorites.addGroup(u"Work"_s).isEmpty()) return false;
+    heading(u"grouped"_s, true, false, true);
     return passed;
 }
 
@@ -2079,6 +2130,7 @@ bool checkFavoriteTiles(QQmlEngine* qml, const QDir& output, bool emptyFooter)
         launcher.setStartList(Launcher::NoStartList);
         launcher.setScopeButton(true);
         launcher.setRecordHistory(false);
+        history.record(QDir::toNativeSeparators(temporary.path()), QDateTime::currentMSecsSinceEpoch());
         for (int i = 1; i <= 10; ++i) {
             const QString path = temporary.filePath(u"Folder %1"_s.arg(i));
             if (!QDir().mkdir(path) || !favorites.add(favoriteForPath(QDir::toNativeSeparators(path), true)))
@@ -2149,7 +2201,7 @@ bool checkFavoriteTiles(QQmlEngine* qml, const QDir& output, bool emptyFooter)
     launcher.handleShown(/*deferBackgroundWork=*/emptyFooter); // the footer only needs the isolated favorites
     if (emptyFooter) {
         check(u"two_lines"_s, settled() && launcher.tileRows() == 12 && window->width() == 640);
-        check(u"empty_footer"_s, checkEmptyFooter(window, launcher, output));
+        check(u"empty_footer"_s, checkEmptyFooter(window, launcher, favorites, output));
         launcher.handleHidden();
         window->hide();
         index.shutdown();

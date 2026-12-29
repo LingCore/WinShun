@@ -11,7 +11,7 @@ import WinShun
 // rest), the keyboard's current row and the picked ones show on them, and
 // ← → ↑ ↓ go along the grid (Main.qml). Held a moment, a tile comes off and
 // goes where it is dragged, the others making room; let go there, the
-// favorites keep that order (Favorites::move). More lines than maxLines (the
+// favorites keep that order (Favorites::move). More lines than fit (the
 // user's 收藏图标最多显示行数, fewer where the screen has no room: Main.qml): the
 // wheel moves them by whole lines, and the caption says how many are out of view.
 Item {
@@ -24,7 +24,8 @@ Item {
     property real viewY: 0
     property int currentRow: -1 // the list's current row: a tile when one of them
     property int selectedCount: 0 // changes as rows are picked: the tiles ask again
-    property int maxLines: 3 // the most lines shown at once; the rest by the wheel
+    required property int availableHeight // after the search bar, footer and rows below, -1 before placement
+    required property bool standalone // the only results, with the star menu available
 
     signal clicked(int index, int modifiers)
     signal doubleClicked(int index, int modifiers)
@@ -44,13 +45,23 @@ Item {
     readonly property int tileWidth: Math.max(8, Math.floor((width - 32) / columns / 8) * 8)
     readonly property int sideMargin: Math.max(0, Math.floor((width - columns * tileWidth) / 8) * 4)
     readonly property int lines: Math.ceil(count / columns)
-    readonly property int shownLines: Math.min(lines, Math.max(1, maxLines))
+    readonly property int padding: 4
+    // Try the grid without a heading first. Basing this on shownLines would
+    // make the last line depend on the heading it could free space for.
+    readonly property bool showHeading: !standalone || hasGroups || lines > linesThatFit(padding)
+    readonly property int topInset: showHeading ? Theme.labelRowHeight : padding
+    readonly property int shownLines: Math.min(lines, linesThatFit(topInset))
+    function linesThatFit(top: int): int {
+        if (availableHeight < 0)
+            return launcher.favoriteTileLines
+        return Math.max(1, Math.min(launcher.favoriteTileLines, Math.floor((availableHeight - top - padding) / tileHeight)))
+    }
     // Tiles on the lines out of view, above and below.
     readonly property int outOfView: lines > shownLines
                                      ? count - Math.min(count, (firstLine + shownLines) * columns) + firstLine * columns : 0
 
-    implicitHeight: count > 0 ? Theme.labelRowHeight + shownLines * tileHeight + 4
-                  : hasGroups ? Theme.labelRowHeight + 44 : 0
+    implicitHeight: count > 0 ? topInset + shownLines * tileHeight + padding
+                  : hasGroups ? topInset + 44 : 0
 
     // Dragging: the tile held, and the place it would go to (or a group pill hovered).
     property int dragFrom: -1
@@ -110,7 +121,7 @@ Item {
     }
 
     Text {
-        visible: !block.hasGroups
+        visible: block.showHeading && !block.hasGroups
         x: 20
         height: Theme.labelRowHeight
         verticalAlignment: Text.AlignVCenter
@@ -151,6 +162,7 @@ Item {
     Item { // quick entry to Settings › 收藏夹 to add apps, files or folders
         id: addButton
         objectName: "favoriteTilesAddButton"
+        visible: block.showHeading
         anchors.right: parent.right
         anchors.rightMargin: 16
         y: Theme.snap((Theme.labelRowHeight - height) / 2, block.dpr)
@@ -214,7 +226,7 @@ Item {
 
     Item { // friendly empty-group note so switching to an empty group never traps the user
         visible: block.hasGroups && block.count === 0
-        y: Theme.labelRowHeight
+        y: block.topInset
         width: parent.width
         height: visible ? 44 : 0
 
@@ -232,7 +244,7 @@ Item {
 
     Item {
         id: area
-        y: Theme.labelRowHeight
+        y: block.topInset
         width: parent.width
         height: block.shownLines * block.tileHeight
         visible: block.count > 0

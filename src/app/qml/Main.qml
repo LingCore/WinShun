@@ -69,9 +69,6 @@ Window {
     // actually exist (e.g. a keep-awake status row) so the icon grid gets full room.
     readonly property int reservedRowsBelow: launcher.startList === Launcher.NoStartList
         ? Math.min(minRows, Math.max(0, launcher.results.count - tileRows)) : minRows
-    readonly property int favoriteTileLines: placement.room <= 0 ? launcher.favoriteTileLines
-        : Math.max(1, Math.min(launcher.favoriteTileLines, Math.floor((placement.room - chromeBesideTiles - reservedRowsBelow * rowHeight
-                                                                       - Theme.labelRowHeight - 4) / favoriteTiles.tileHeight)))
     // TypeStrip's animated height sizes this window through the column, so
     // its outer edge, rows and footer follow the same animation. At the
     // taskbar the list gives the strip its room and the window stays full height.
@@ -1952,7 +1949,9 @@ Window {
             launcher: window.launcher
             nameTip: nameTip
             dpr: window.dpr
-            maxLines: window.favoriteTileLines
+            availableHeight: window.placement.room <= 0 ? -1
+                : Math.max(0, window.placement.room - window.chromeBesideTiles - window.reservedRowsBelow * window.rowHeight)
+            standalone: boxBar.favoritesAvailable && !window.fullHeight && window.launcher.results.count === window.tileRows
             viewY: layout.y + y
             currentRow: window.isTileRow(view.currentIndex) ? view.currentIndex : -1
             selectedCount: window.selectedCount

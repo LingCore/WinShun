@@ -78,7 +78,10 @@ Item {
         historyPicker.close()
         headerMenu.active = true
         const anchor = favoritesButton.visible ? favoritesButton : input
-        headerMenu.item.popup(-1, "favorites", launcher.favoriteMenuItems(),
+        const items = launcher.favoriteMenuItems()
+        items.push({ separator: true })
+        items.push({ text: qsTranslate("FavoriteTiles", "添加或管理收藏"), glyph: "ph:plus", action: items.length, manage: true })
+        headerMenu.item.popup(-1, "favorites", items,
                               anchor.mapToGlobal(anchor.width, anchor.height + 4), fromKeyboard, false, anchor)
     }
     function activateLogoPosition() {
@@ -129,7 +132,10 @@ Item {
             host: bar.launcher
             onTriggered: (row, action) => {
                 if (key === "favorites") {
-                    bar.launcher.openMenuFavorite(entries[action].path)
+                    if (entries[action].manage)
+                        bar.launcher.openFavoritesSettings()
+                    else
+                        bar.launcher.openMenuFavorite(entries[action].path)
                     return
                 }
                 if (key === "edit") {

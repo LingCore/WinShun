@@ -71,7 +71,7 @@
 | 📋 | [剪贴板历史](docs/使用说明.md#剪贴板历史) ¹ | 代替 `Win+V`，保存文字、图片和文件，支持拖动归组、分组查找、按类型筛选、长文本和图片文字的拼音搜索、悬停预览、单条全局或面板字母快捷键、特殊粘贴与自定义面板快捷键；能从 CopyQ、Ditto 搬过来 |
 | 📂 | [“打开”“另存为”对话框](docs/使用说明.md#打开另存为对话框) ² | 对话框旁多一个搜索框，在文件列表里直接打字就搜，支持预览确认文件（`Alt+P` / 中键 / 空框按空格）；`Ctrl+G` 转到文件管理器正开着的文件夹，也支持 Tessoa 0.33.1 及以上版本接管的对话框 |
 | 🖱️ | [在资源管理器里](docs/使用说明.md#在资源管理器里) ² | 双击空白处弹出常用文件夹，可一层层走进子文件夹；在文件列表里直接打字就搜，在“当前文件夹优先”模式下输入完整的收藏文件夹关键词可直接打开 |
-| ⭐ | [收藏夹](docs/使用说明.md#收藏夹) | 给文件、文件夹和应用设关键词，或用文件夹菜单快捷键直接打开收藏；点列头按名称、日期、类型、大小排好；还能自定义命令（也可放进文件的右键菜单）、收藏快捷键和插件的功能 |
+| ⭐ | [收藏夹](docs/使用说明.md#收藏夹) | 给文件、文件夹和应用设关键词，或用文件夹菜单快捷键直接打开收藏。点搜索框的星标（`Alt+B`）可添加或管理收藏，点列头按名称、日期、类型、大小排好。还能自定义命令（也可放进文件的右键菜单）、收藏快捷键和插件的功能 |
 | 🔎 | [任务栏搜索框](docs/使用说明.md#任务栏搜索框) ² | 在 Windows 10 / 11 任务栏上放一个 Win顺 的搜索框 |
 | 🤖 | [AI 助手和命令行](docs/使用说明.md#给-ai-助手用mcp) ² | 让 Claude、Cursor 等 AI 搜你的文件（默认只读）；终端里用 `ws` 命令搜 |
 | 🎨 | [外观和备份](docs/使用说明.md#外观设置和备份) | 四种界面风格（含液态玻璃），自选字体与界面大小；设置自动备份，换电脑一键迁移，几台电脑的设置和收藏可以自动同步，也可以用云备份插件传到 WebDAV 或 GitHub 私有仓库 |
@@ -385,7 +385,7 @@ No installer, or Scoop and WinGet? See [Download and install](#download-and-inst
 | 📋 | [Clipboard history](docs/features.en.md#clipboard-history) ¹ | Replaces `Win+V` with text, pictures and files, drag-to-group, group search, type filters, pinyin search in long entries and text from pictures, hover previews, global shortcuts or panel-only letters for saved entries, Paste special and customizable panel shortcuts; imports from CopyQ and Ditto |
 | 📂 | [Open / Save dialogs](docs/features.en.md#open-and-save-dialogs) ² | A search bar beside the dialog, and typing in its file list searches; `Ctrl+G` jumps to the folder open in your file manager. This also works in Tessoa's replacement dialogs (0.33.1+) |
 | 🖱️ | [In File Explorer](docs/features.en.md#in-file-explorer) ² | Double-click empty space for your folders and the folders inside them; type in a file list to search. With the current folder first, type a favorite folder’s full keyword and press `Enter` to open it |
-| ⭐ | [Favorites](docs/features.en.md#favorites) | Open files, folders and apps by keyword or from the folder menu with a global shortcut. Sort favorites by name, date, type or size. Add your own commands (also available when you right-click files), key combinations and plugin actions |
+| ⭐ | [Favorites](docs/features.en.md#favorites) | Open files, folders and apps by keyword or from the folder menu with a global shortcut. Use the star menu (`Alt+B`) to add or manage favorites. Sort favorites by name, date, type or size. Add your own commands (also available when you right-click files), key combinations and plugin actions |
 | 🔎 | [Taskbar search box](docs/features.en.md#taskbar-search-box) ² | A WinShun search box on the Windows 10 / 11 taskbar |
 | 🤖 | [AI assistants and the command line](docs/features.en.md#ai-assistants-mcp) ² | Let Claude, Cursor and others search your files (read-only by default); `ws` searches from a terminal |
 | 🎨 | [Looks and backup](docs/features.en.md#looks-and-settings) | Four interface styles (including Liquid Glass), your font and interface size; settings backups and migration, settings and favorites kept the same across computers, to WebDAV or a private GitHub repository with the Cloud Backup plugin |
