@@ -1350,6 +1350,24 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     connect(m_clipboard.get(), &Clipboard::pinTextRequested, this, &App::pinText);
     connect(m_clipboard.get(), &Clipboard::editRequested, this,
         [this](qint64 id, const QString& file) { pictureAction(u"edit"_s, id, file, false); });
+    connect(m_clipboard.get(), &Clipboard::syncRequested, this, [this](const QString& text, const QStringList& files) {
+        const QString id = u"winshun.sync"_s;
+        hideClipboard(false);
+        const QString keyword = m_pluginHost && m_pluginHost->catalog().enabled(id)
+            ? m_pluginHost->catalog().keywordsOf(id, u"sync").value(0) : QString();
+        if (keyword.isEmpty()) {
+            showPluginSettings(id);
+            return;
+        }
+        if (m_launcher->panel())
+            setPanel(false);
+        if (text.isEmpty() && files.isEmpty()) {
+            showLauncher(keyword + u' ');
+        } else {
+            showLauncher();
+            m_launcher->runPluginCommand(id, u"sync"_s, u"clipboard"_s, text, files);
+        }
+    });
     connect(m_clipboard.get(), &Clipboard::lanSendSetupRequested, this, [this](bool update) {
         hideClipboard(false);
         if (update) {

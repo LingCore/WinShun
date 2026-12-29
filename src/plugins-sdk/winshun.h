@@ -997,9 +997,11 @@ public:
     // it when it changes, a second apart at most; an empty text takes it
     // away, and so does the process ending. Older Win顺 ignores it.
     void status(const std::string& text, double progress = -1, const std::string& tone = {},
-        const std::vector<std::pair<std::string, std::string>>& actions = {}, Json choiceAction = {})
+        const std::vector<std::pair<std::string, std::string>>& actions = {}, Json choiceAction = {}, int badge = 0)
     {
         Json::Object params {{"text", text}};
+        if (badge > 0)
+            params.emplace("badge", badge);
         if (progress >= 0)
             params.emplace("progress", progress);
         if (!tone.empty())

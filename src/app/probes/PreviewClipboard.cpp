@@ -16,6 +16,7 @@
 #include "DiagnosticLog.h"
 #include "AppCatalog.h"
 #include "History.h"
+#include "Host.h"
 #include "IndexService.h"
 #include "Launcher.h"
 #include "Placement.h"
@@ -404,6 +405,44 @@ bool checkClipboardInteractions(QQmlEngine* engine, const QDir& output, Clipboar
     check(logo && logo->isVisible() && logo->property("status").toInt() == 1
             && logo->property("source").toUrl() == QUrl(u"qrc:/branding/logo.svg"_s),
         "clipboard search must load the shared program logo");
+    if (mode == ClipboardCheck::Sync) {
+        auto* button = visualNamed(window->contentItem(), u"clipboardSyncButton"_s);
+        auto* groups = visualNamed(window->contentItem(), u"clipboardGroupButton"_s);
+        check(button && groups && button->isVisible() && groups->x() + groups->width() <= button->x(),
+            "sync button missing or overlapped");
+        int requests = 0;
+        QString selected;
+        const auto connection = QObject::connect(&clipboard, &Clipboard::syncRequested, &clipboard,
+            [&](const QString& text, const QStringList&) { ++requests; selected = text; });
+        if (button)
+            QMetaObject::invokeMethod(button, "clicked");
+        check(requests == 1 && selected.isEmpty(), "setup must not share anything");
+        const auto sample = u"项目资料 · 第二版"_s;
+        store.add(ClipCapture {.kind = ClipKind::Text, .text = sample, .source = u"Win顺 · Laptop"_s},
+            QDateTime::currentMSecsSinceEpoch() + 1);
+        clipboard.historyChanged();
+        clipboard.trigger(0, Clipboard::SendSync);
+        check(requests == 1, "offline history must stay local");
+        auto* badge = visualNamed(window->contentItem(), u"clipboardSyncPending"_s);
+        check(badge && !badge->isVisible(), "empty inbox must have no badge");
+        const auto report = plugin::Host::reportFrom({{u"text"_s, u"1 online · 12 pending"_s}, {u"badge"_s, 12}});
+        check(report && report->badge == 12, "plugin inbox count lost in host");
+        if (report)
+            clipboard.setSyncStatus(report->text, true, report->badge);
+        settle(window);
+        check(badge && badge->isVisible() && badge->width() > badge->height(), "two-digit inbox count missing");
+        check(button && button->property("accent").toBool() && button->property("tip").toString().contains(u"1 online"),
+            "online status missing");
+        clipboard.trigger(0, Clipboard::SendSync);
+        check(requests == 2 && selected == sample, "wrong history selection");
+        QObject::disconnect(connection);
+        check(saveGrab(window, output.filePath(u"clipboard-sync.png"_s)), "sync button did not render");
+        clipboard.setSyncStatus(u"1 online"_s, true);
+        check(badge && !badge->isVisible(), "clearing inbox must hide its badge");
+        check(!watcher.running(), "must not watch the native clipboard");
+        window->hide();
+        return ok;
+    }
     if (logo && searchField) {
         for (const bool searchAtBottom : {false, true}) {
             clipboard.setLayoutOptions(true, searchAtBottom);

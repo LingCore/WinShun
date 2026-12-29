@@ -2406,6 +2406,14 @@
 <context>
     <name>ClipboardPage</name>
     <message>
+        <source>开启跨设备剪贴板同步</source>
+        <translation>Включить синхронизацию буфера между устройствами</translation>
+    </message>
+    <message>
+        <source>剪贴板同步 · %1</source>
+        <translation>Синхронизация буфера · %1</translation>
+    </message>
+    <message>
         <source>点此用输入法</source>
         <translation>Ввод текста</translation>
     </message>
@@ -15042,6 +15050,10 @@
 <context>
     <name>ws::App</name>
     <message>
+        <source>打开剪贴板同步</source>
+        <translation>Открыть синхронизацию буфера</translation>
+    </message>
+    <message>
         <source>“呼出搜索框”</source>
         <translation>«Открыть окно поиска»</translation>
     </message>
@@ -16698,6 +16710,10 @@
 </context>
 <context>
     <name>ws::Clipboard</name>
+    <message>
+        <source>发送到同步设备…</source>
+        <translation>Отправить на связанное устройство…</translation>
+    </message>
     <message>
         <source>贴首帧到屏幕</source>
         <translation>Закрепить первый кадр на экране</translation>

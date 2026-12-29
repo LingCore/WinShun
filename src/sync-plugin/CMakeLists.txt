@@ -16,7 +16,7 @@ set(sync_sources
     Crypto.cpp Crypto.h
     X25519.cpp
     Protocol.cpp Protocol.h
-    Engine.cpp Engine.h
+    Engine.cpp Engine.h Inbox.cpp PairingUi.h
     ${sync_localsend_sources}
 )
 set(sync_libraries ws2_32 iphlpapi bcrypt crypt32 ole32 oleaut32 shell32 shlwapi advapi32 user32 windowscodecs)

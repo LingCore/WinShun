@@ -7,6 +7,7 @@
 // a device removed.
 
 #include "Engine.h"
+#include "PairingUi.h"
 #include "FileHold.h"
 #include "Crypto.h"
 #include "Protocol.h"
@@ -21,6 +22,7 @@
 #include <QTest>
 #include <QtEndian>
 
+#include <algorithm>
 #include <limits>
 #include <mutex>
 
@@ -65,8 +67,12 @@ public:
             watcher->localImage(png, 2, 2);
         return true;
     }
-    bool putFiles(const std::vector<std::wstring>& paths, const std::string&) override
+    std::atomic_uint32_t revision {1};
+    std::uint32_t sequence() const override { return revision.load(); }
+    bool putFiles(const std::vector<std::wstring>& paths, const std::string&, std::uint32_t expected) override
     {
+        if (expected != sequence())
+            return false;
         {
             const std::lock_guard lock(m_mutex);
             m_files.push_back(paths);
@@ -116,12 +122,16 @@ private:
 struct Device {
     QTemporaryDir dir;
     RecordingSink sink;
+    std::atomic_bool copyDuringPull {false};
+    std::atomic_uint64_t notifiedPair {0};
     std::unique_ptr<Engine> engine;
+    Options options;
+    Events events;
 
     Device(const char* label, const char* name, const char* platform, bool directFiles = true,
         std::uint64_t prefetch = 20ull * 1024 * 1024, bool acceptPairing = true)
     {
-        Options options;
+        options.cacheBytes = 3; // even one received file can exceed the budget
         options.prefetchBytes = prefetch; // the plugin's default is 0 (asMacShun)
         options.acceptPairing = acceptPairing;
         options.deviceName = name;
@@ -131,13 +141,26 @@ struct Device {
         options.preferredPort = 0;
         options.discovery = false;
         options.directFiles = directFiles;
-        Events events;
+        events.pairingRequest = [this](const PairView& p) { notifiedPair = p.id; };
+        events.changed = [this] {
+            if (copyDuringPull && engine && std::ranges::any_of(engine->snapshot().files,
+                    [](const FilesView& f) { return f.stage == FilesView::Stage::Pulling; }))
+                ++sink.revision;
+        };
         if (qEnvironmentVariableIsSet("SHUNSYNC_LOG")) {
             const std::string who = label; // ASCII: the test log is not UTF-8
             events.log = [who](const std::string& line) { qInfo("[%s] %s", who.c_str(), line.c_str()); };
         }
         engine = std::make_unique<Engine>(options, sink, events);
         sink.watcher = engine.get();
+    }
+    bool restart()
+    {
+        options.preferredPort = engine->port();
+        engine->stop();
+        engine = std::make_unique<Engine>(options, sink, events);
+        sink.watcher = engine.get();
+        return engine->start();
     }
     ~Device()
     {
@@ -428,16 +451,110 @@ private slots:
         a.engine->localFiles({QDir::toNativeSeparators(source.filePath(QStringLiteral("小.txt"))).toStdWString()});
         QTRY_COMPARE_WITH_TIMEOUT(c.engine->snapshot().files.size(), std::size_t(1), 10000);
         const FilesView offered = c.engine->snapshot().files.front();
+        QCOMPARE(c.engine->originName(a.id()), std::string("书房 PC"));
+        QVERIFY(!a.engine->localText("not queued", newUuid()));
         QVERIFY(offered.stage == FilesView::Stage::Offered);
+        QCOMPARE(offered.firstName, std::string("小.txt"));
         QTest::qWait(500);
         QCOMPARE(c.sink.files(), std::size_t(0));
+        QVERIFY(c.engine->holdForSave(offered.transferId));
+        QVERIFY(!c.engine->holdForSave(offered.transferId));
         c.engine->pullFiles(offered.transferId, false);
         QTRY_VERIFY_WITH_TIMEOUT(c.engine->snapshot().files.front().stage == FilesView::Stage::Ready, 10000);
         QTest::qWait(300);
         QCOMPARE(c.sink.files(), std::size_t(0));
+        c.engine->releaseSave(offered.transferId);
         c.engine->pullFiles(offered.transferId);
         QTRY_COMPARE_WITH_TIMEOUT(c.sink.files(), std::size_t(1), 10000);
         QCOMPARE(readAll(c.sink.lastFiles().front()), QByteArray("small"));
+        QVERIFY(!QFileInfo(QString::fromStdWString(c.sink.lastFiles().front())).isHidden());
+
+        QVERIFY(c.engine->holdForSave(offered.transferId)); // a save still using the first batch
+        c.copyDuringPull = true;
+        a.engine->localFiles({QDir::toNativeSeparators(source.filePath(QStringLiteral("小.txt"))).toStdWString()});
+        QTRY_COMPARE_WITH_TIMEOUT(c.engine->snapshot().files.size(), std::size_t(2), 10000);
+        const auto next = c.engine->snapshot().files.front().transferId;
+        c.engine->pullFiles(next);
+        QTRY_VERIFY_WITH_TIMEOUT(c.engine->snapshot().files.front().clipboardSkipped, 10000);
+        QCOMPARE(c.sink.files(), std::size_t(1));
+        QCOMPARE(readAll(c.sink.lastFiles().front()), QByteArray("small"));
+        c.engine->releaseSave(offered.transferId);
+        c.engine->pullFiles(next);
+        QTRY_COMPARE_WITH_TIMEOUT(c.sink.files(), std::size_t(2), 10000);
+    }
+
+    void inboxSurvivesRestart()
+    {
+        Device a("A", "Desk", "windows", true, 0);
+        Device b("B", "Laptop", "windows", true, 0);
+        QVERIFY(a.engine->start() && b.engine->start());
+        QVERIFY(b.engine->joinWithInvite(a.engine->invite()));
+        QTRY_VERIFY_WITH_TIMEOUT(a.onlineWith(b.id()) && b.onlineWith(a.id()), 10000);
+        QTemporaryDir source;
+        const auto path = source.filePath(QStringLiteral("later.txt"));
+        QVERIFY(writeFile(path, "later"));
+        const auto publish = [&] { return a.engine->localFiles({QDir::toNativeSeparators(path).toStdWString()}); };
+        QVERIFY(publish());
+        QTRY_COMPARE_WITH_TIMEOUT(b.engine->snapshot().files.size(), 1u, 5000);
+        const auto offer = b.engine->snapshot().files.front();
+        QVERIFY(offer.pending() && offer.online && offer.expiresMs > offer.timestampMs);
+        QCOMPARE(b.sink.files(), 0u);
+        a.engine->stop();
+        QVERIFY(b.restart());
+        QCOMPARE(b.engine->snapshot().files.size(), 1u);
+        QVERIFY(!b.engine->snapshot().files.front().online);
+        const auto stored = readAll(b.dir.filePath(QStringLiteral("Transfers/i-") + QString::fromStdString(offer.transferId)).toStdWString());
+        QVERIFY(!stored.isEmpty() && !stored.contains("later.txt"));
+        QVERIFY(a.restart());
+        QTRY_VERIFY_WITH_TIMEOUT(b.onlineWith(a.id()) && a.onlineWith(b.id()), 15000);
+        QCOMPARE(b.sink.files(), 0u);
+        b.engine->pullFiles(offer.transferId);
+        QTRY_COMPARE_WITH_TIMEOUT(b.sink.files(), 1u, 10000);
+        QCOMPARE(readAll(b.sink.lastFiles().front()), QByteArray("later"));
+        QVERIFY(publish());
+        QTRY_COMPARE_WITH_TIMEOUT(b.engine->snapshot().files.size(), 2u, 5000);
+        const auto pending = b.engine->snapshot().files.front().transferId;
+        QVERIFY(publish());
+        QTRY_COMPARE_WITH_TIMEOUT(b.engine->snapshot().files.size(), 3u, 5000);
+        const auto next = b.engine->snapshot().files.front().transferId;
+        QCOMPARE(b.engine->dismissFiles({pending, offer.transferId}), 1u); // leave the new arrival and received copy alone
+        QVERIFY(writeFile(path, "changed after offer"));
+        b.engine->pullFiles(next);
+        QTRY_VERIFY_WITH_TIMEOUT(std::ranges::any_of(b.engine->snapshot().files,
+            [](const FilesView& f) { return f.problem == "source_changed" && !f.pending(); }), 10000);
+        QCOMPARE(b.sink.files(), 1u);
+        QCOMPARE(b.engine->dismissFiles({next, offer.transferId}), 1u);
+        QVERIFY(b.restart());
+        QCOMPARE(b.engine->snapshot().files.size(), 1u);
+        QVERIFY(b.engine->snapshot().files.front().stage == FilesView::Stage::Ready);
+        QVERIFY(QFileInfo::exists(path));
+    }
+
+    void pairingKeyboardAndAddresses()
+    {
+        // An open list keeps its keyboard row when another row appears above it (#113).
+        Snapshot s;
+        s.deviceName = "Desk";
+        PairView p;
+        p.id = 7;
+        p.incoming = true;
+        p.name = "Laptop";
+        p.sas = "124356";
+        p.stage = PairView::Stage::Confirm;
+        s.pairs.push_back(p);
+        const auto prompt = pairing::request(p, "Laptop", true);
+        QCOMPARE(prompt.actions.at(0).id, std::string("accept"));
+        QCOMPARE(prompt.actions.at(0).key, std::string("Enter"));
+        QCOMPARE(prompt.data["pair"].toInt(), 7);
+        QVERIFY(prompt.title.find("124 356") != std::string::npos);
+        QCOMPARE(pairing::selfAction(s), std::string("reviewPair")); // neither pause nor accept
+        QVERIFY(pairing::reviewed(s, "配对 #7"));
+        QVERIFY(!pairing::reviewed(s, "配对 #8"));
+        s.pairs.front().stage = PairView::Stage::Failed;
+        QVERIFY(!pairing::pending(s));
+        QCOMPARE(pairing::selfAction(s), std::string("pause"));
+        QCOMPARE(pairing::address("192.168.1.9", kTcpPort), std::string("192.168.1.9"));
+        QCOMPARE(pairing::address("192.168.1.9", 41200), std::string("192.168.1.9:41200"));
     }
 
     void threeDevices()
@@ -465,7 +582,14 @@ private slots:
         QCOMPARE(incoming.sas.size(), std::size_t(6));
         QCOMPARE(incoming.sas, b.pair(asked).sas);
         QCOMPARE(incoming.name, std::string("MacBook"));
-        a.engine->answerPair(incoming.id, true);
+        QTRY_COMPARE_WITH_TIMEOUT(a.notifiedPair.load(), incoming.id, 3000);
+        const auto snapshot = a.engine->snapshot();
+        const auto* selected = pairing::reviewed(snapshot, pairing::review(a.notifiedPair.load(), false));
+        QVERIFY(selected);
+        const auto prompt = pairing::request(*selected, selected->name, false).toJson();
+        QCOMPARE(prompt["actions"].toArray().front()["id"].toString(), std::string("accept"));
+        QVERIFY(a.engine->answerPair(prompt["data"]["pair"].toInt(), true));
+        QVERIFY(!a.engine->answerPair(incoming.id, true)); // a second Enter cannot accept a stale request
         QTRY_VERIFY_WITH_TIMEOUT(b.pair(asked).stage == PairView::Stage::Done, 10000);
         QTRY_VERIFY_WITH_TIMEOUT(a.onlineWith(b.id()) && b.onlineWith(a.id()), 15000);
         QCOMPARE(a.engine->snapshot().groupId, b.engine->snapshot().groupId);

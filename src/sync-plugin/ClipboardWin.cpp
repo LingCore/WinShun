@@ -555,8 +555,10 @@ std::optional<Copied> ClipboardWin::current()
     return *result;
 }
 
-bool ClipboardWin::write(const std::vector<std::pair<UINT, HGLOBAL>>& formats, const std::string& originDeviceId)
+bool ClipboardWin::write(const std::vector<std::pair<UINT, HGLOBAL>>& formats, const std::string& originDeviceId,
+    std::optional<std::uint32_t> expected)
 {
+    const std::string name = deviceName && !originDeviceId.empty() ? deviceName(originDeviceId) : std::string();
     // On the window's thread: the clipboard's owner is our window.
     bool open = false;
     for (int tries = 0; tries < 20 && !open; ++tries) {
@@ -564,10 +566,13 @@ bool ClipboardWin::write(const std::vector<std::pair<UINT, HGLOBAL>>& formats, c
         if (!open)
             ::Sleep(15);
     }
-    if (!open) {
+    // Compare under the clipboard lock, immediately before EmptyClipboard.
+    if (!open || (expected && *expected != sequence())) {
+        if (open)
+            ::CloseClipboard();
         for (const auto& [format, h] : formats)
             ::GlobalFree(h);
-        if (m_log)
+        if (!open && m_log)
             m_log("clipboard: busy, not written");
         return false;
     }
@@ -582,6 +587,12 @@ bool ClipboardWin::write(const std::vector<std::pair<UINT, HGLOBAL>>& formats, c
     if (const HGLOBAL origin = globalOf(originDeviceId.data(), originDeviceId.size())) {
         if (!::SetClipboardData(m_originFormat, origin))
             ::GlobalFree(origin);
+    }
+    if (!name.empty()) {
+        if (const HGLOBAL h = globalOf(name.c_str(), name.size() + 1)) {
+            if (!::SetClipboardData(::RegisterClipboardFormatW(L"ShunSync.DeviceName"), h))
+                ::GlobalFree(h);
+        }
     }
     ::CloseClipboard();
     m_ownSequence = ::GetClipboardSequenceNumber();
@@ -612,7 +623,7 @@ bool ClipboardWin::putImage(const Bytes& png, const std::string& originDeviceId)
     });
 }
 
-bool ClipboardWin::putFiles(const std::vector<std::wstring>& paths, const std::string& originDeviceId)
+bool ClipboardWin::putFiles(const std::vector<std::wstring>& paths, const std::string& originDeviceId, std::uint32_t expected)
 {
     std::wstring list;
     for (const std::wstring& path : paths) {
@@ -626,7 +637,7 @@ bool ClipboardWin::putFiles(const std::vector<std::wstring>& paths, const std::s
     header.fWide = TRUE;
     std::memcpy(drop.data(), &header, sizeof header);
     std::memcpy(drop.data() + sizeof header, list.data(), list.size() * sizeof(wchar_t));
-    return onWindow([this, drop, originDeviceId] {
+    return onWindow([this, drop, originDeviceId, expected] {
         std::vector<std::pair<UINT, HGLOBAL>> formats;
         if (const HGLOBAL h = globalOf(drop.data(), drop.size()))
             formats.emplace_back(CF_HDROP, h);
@@ -638,7 +649,7 @@ bool ClipboardWin::putFiles(const std::vector<std::wstring>& paths, const std::s
                 ::GlobalFree(h);
             return false;
         }
-        return write(formats, originDeviceId);
+        return write(formats, originDeviceId, expected);
     });
 }
 

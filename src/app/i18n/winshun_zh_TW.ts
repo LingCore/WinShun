@@ -2398,6 +2398,14 @@
 <context>
     <name>ClipboardPage</name>
     <message>
+        <source>开启跨设备剪贴板同步</source>
+        <translation>開啟跨裝置剪貼簿同步</translation>
+    </message>
+    <message>
+        <source>剪贴板同步 · %1</source>
+        <translation>剪貼簿同步 · %1</translation>
+    </message>
+    <message>
         <source>点此用输入法</source>
         <translation>點此用輸入法</translation>
     </message>
@@ -14978,6 +14986,10 @@
 <context>
     <name>ws::App</name>
     <message>
+        <source>打开剪贴板同步</source>
+        <translation>開啟剪貼簿同步</translation>
+    </message>
+    <message>
         <source>“呼出搜索框”</source>
         <translation>「喚出搜尋框」</translation>
     </message>
@@ -16600,6 +16612,10 @@
 </context>
 <context>
     <name>ws::Clipboard</name>
+    <message>
+        <source>发送到同步设备…</source>
+        <translation>傳送到同步裝置…</translation>
+    </message>
     <message>
         <source>贴首帧到屏幕</source>
         <translation>貼首幀到螢幕</translation>

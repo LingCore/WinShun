@@ -2335,9 +2335,21 @@ void Clipboard::compare(int row)
         flash(tr("%1 没能启动（错误 %2），请确认它能正常打开").arg(tool->name).arg(failure.error));
 }
 
-void Clipboard::sendLan(int row)
+void Clipboard::setSyncStatus(const QString& status, bool online, int pending)
 {
-    if (!m_lanSendAvailable) {
+    if (m_syncStatus == status && m_syncOnline == online && m_syncPending == pending)
+        return;
+    m_syncStatus = status;
+    m_syncOnline = online;
+    m_syncPending = pending;
+    emit syncStatusChanged();
+}
+
+void Clipboard::sendSelection(int row, bool sync)
+{
+    if (sync && !m_syncOnline)
+        return;
+    if (!sync && !m_lanSendAvailable) {
         emit lanSendSetupRequested(m_lanSendUpdate);
         return;
     }
@@ -2350,9 +2362,10 @@ void Clipboard::sendLan(int row)
         flash(tr("图片还在保存，请稍后再试"));
         return;
     }
+    const auto send = sync ? &Clipboard::syncRequested : &Clipboard::lanSendRequested;
     const auto plan = clipfiles::planSend(*m_store, clips, QLocale().language() != QLocale::Chinese, separator());
     if (!plan.text.isEmpty()) {
-        emit lanSendRequested(plan.text, {});
+        (this->*send)(plan.text, {});
         return;
     }
     if (plan.attachments.files.empty() || plan.attachments.missing) {
@@ -2364,16 +2377,16 @@ void Clipboard::sendLan(int row)
     const QString folder = m_dragFolder + u"/send "_s + QString::number(++m_drags);
     if (!m_sendWorker)
         m_sendWorker = std::make_unique<ComWorker>();
-    m_sendWorker->post([this, files = plan.attachments, folder] {
+    m_sendWorker->post([this, files = plan.attachments, folder, send] {
         const auto ready = clipfiles::prepareSend(files, folder);
-        QMetaObject::invokeMethod(this, [this, ready] {
+        QMetaObject::invokeMethod(this, [this, ready, send] {
             m_sending = false;
             if (ready.error != clipfiles::Error::None || ready.paths.isEmpty()) {
                 flash(ready.error == clipfiles::Error::TooMany ? tr("选的文件太多了，最多一次 1000 项")
                     : ready.error == clipfiles::Error::Missing ? tr("选中的内容已不存在，无法发送") : tr("无法准备发送内容，请重试"));
                 return;
             }
-            emit lanSendRequested({}, ready.paths);
+            (this->*send)({}, ready.paths);
         }, Qt::QueuedConnection);
     });
 }
@@ -3210,6 +3223,8 @@ QVariantList Clipboard::menuItems(int row) const
     }
     items.append(entry(SaveFiles, many ? tr("保存 %Ln 条为文件…", nullptr, n) : tr("保存为文件…"),
         m_keys.text(ClipKeyAction::SaveFiles), u"\uE74E"_s));
+    if (m_syncOnline)
+        items.append(entry(SendSync, tr("发送到同步设备…"), QString(), u"ph:arrows-clockwise"_s));
     items.append(entry(SendLan, m_lanSendAvailable ? tr("用局域网发送…")
         : m_lanSendUpdate ? tr("更新局域网传输…") : tr("启用局域网传输…"), QString(), u"\uE724"_s));
     if (many && std::all_of(clips.begin(), clips.end(), [](const Clip* c) {
@@ -3421,8 +3436,9 @@ void Clipboard::trigger(int row, int action)
     case SaveMerged:
         saveAsFiles(row, action == SaveMerged);
         break;
+    case SendSync:
     case SendLan:
-        sendLan(row);
+        sendSelection(row, action == SendSync);
         break;
     case Compare:
         compare(row);

@@ -1262,6 +1262,7 @@ void Host::onRefresh(const QString& id)
 std::optional<Host::Report> Host::reportFrom(const QJsonObject& params)
 {
     Report report;
+    report.badge = std::clamp(params.value(u"badge"_s).toInt(), 0, 99);
     report.text = params.value(u"text"_s).toString().simplified().left(kReportText);
     if (report.text.isEmpty())
         return std::nullopt;

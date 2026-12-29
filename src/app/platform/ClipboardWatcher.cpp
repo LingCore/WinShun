@@ -1440,6 +1440,14 @@ void ClipboardWatcher::read()
     // Check the owner under the lock: it may have changed during OpenClipboard retries.
     const DWORD openedOwner = windowProcess(::GetClipboardOwner());
     const QString openedOwnerExe = openedOwner == pid ? sourceExe : executableName(processPath(openedOwner));
+    QString syncDevice;
+    if (openedOwnerExe.compare(u"WinShunSync.exe", Qt::CaseInsensitive) == 0) {
+        const UINT format = ::RegisterClipboardFormatW(L"ShunSync.DeviceName");
+        if (format && ::IsClipboardFormatAvailable(format)) {
+            const QByteArray bytes = readBytes(format, 512);
+            syncDevice = QString::fromUtf8(bytes.constData()).simplified().left(64);
+        }
+    }
     const bool wordDocument = hasText && openedOwnerExe.compare(u"WINWORD.EXE", Qt::CaseInsensitive) == 0
         && !::IsClipboardFormatAvailable(f.mathMl);
     if (wordDocument)
@@ -1683,7 +1691,7 @@ void ClipboardWatcher::read()
     if (capture.hash.isEmpty()) // here, not on the GUI thread: megabytes of text take a while
         capture.hash = clipHash(capture.kind, capture.text);
     capture.sourcePath = QString::fromStdWString(path);
-    capture.source = programName(path);
+    capture.source = syncDevice.isEmpty() ? programName(path) : u"Win顺 · "_s + syncDevice;
     capture.initial = initial;
     if (!hasText && !initial) { // perhaps 有道词典's (see the class)
         diagnostic[u"outcome"_s] = u"held"_s;

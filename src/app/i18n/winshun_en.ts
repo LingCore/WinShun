@@ -2402,6 +2402,14 @@
 <context>
     <name>ClipboardPage</name>
     <message>
+        <source>开启跨设备剪贴板同步</source>
+        <translation>Enable clipboard sync across devices</translation>
+    </message>
+    <message>
+        <source>剪贴板同步 · %1</source>
+        <translation>Clipboard sync · %1</translation>
+    </message>
+    <message>
         <source>点此用输入法</source>
         <translation>Click to type</translation>
     </message>
@@ -15010,6 +15018,10 @@ Double-click grip: expand/collapse search panel</translation>
 <context>
     <name>ws::App</name>
     <message>
+        <source>打开剪贴板同步</source>
+        <translation>Open clipboard sync</translation>
+    </message>
+    <message>
         <source>“呼出搜索框”</source>
         <translation>“Open the search box”</translation>
     </message>
@@ -16649,6 +16661,10 @@ Double-click grip: expand/collapse search panel</translation>
 </context>
 <context>
     <name>ws::Clipboard</name>
+    <message>
+        <source>发送到同步设备…</source>
+        <translation>Send to a synced device…</translation>
+    </message>
     <message>
         <source>贴首帧到屏幕</source>
         <translation>Pin first frame to screen</translation>

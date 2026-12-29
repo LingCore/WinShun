@@ -30,7 +30,6 @@ namespace {
 constexpr std::size_t kMaxHandshakeFrame = 64 * 1024;
 constexpr std::size_t kMaxQueuedBytes = 96u * 1024 * 1024; // a member that takes no more is let go
 constexpr std::size_t kMaxText = 4u * 1024 * 1024; // UTF-8; a clip_text frame stays under 20 MB however it is escaped
-constexpr std::size_t kMaxEntries = 20000; // files and folders in one copy
 constexpr std::size_t kMaxPendingPairs = 1; // one at a time, as Mac顺
 constexpr std::int64_t kPairAskMs = 8'000; // one request per device (or address) in this time, as Mac顺
 constexpr std::size_t kPacedBytes = 4u * 1024 * 1024; // a file served over a sync link: at most this much queued
@@ -43,9 +42,6 @@ constexpr std::int64_t kBeaconMs = 5'000;
 constexpr std::int64_t kNearbyMs = 20'000;
 constexpr std::int64_t kEchoMs = 5'000;
 constexpr std::int64_t kCollisionMs = 5'000;
-constexpr std::int64_t kOutgoingMs = 24ll * 3600 * 1000;
-constexpr std::uint64_t kCacheBytes = 2ull * 1024 * 1024 * 1024;
-constexpr std::int64_t kCacheMs = 7ll * 24 * 3600 * 1000;
 
 std::string socketHost(const sockaddr_storage& address)
 {
@@ -129,37 +125,53 @@ Bytes jsonFrame(const Json& message)
     return plain;
 }
 
-SOCKET connectTo(const std::string& host, std::uint16_t port, int timeoutMs)
+SOCKET connectTo(const std::string& host, std::uint16_t port, int timeoutMs, int* failure = nullptr)
 {
     addrinfoW hints {};
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
     hints.ai_protocol = IPPROTO_TCP;
     addrinfoW* found = nullptr;
-    if (::GetAddrInfoW(localsend::wide(host).c_str(), std::to_wstring(port).c_str(), &hints, &found) != 0)
+    const int resolved = ::GetAddrInfoW(localsend::wide(host).c_str(), std::to_wstring(port).c_str(), &hints, &found);
+    if (resolved != 0) {
+        if (failure)
+            *failure = resolved;
         return INVALID_SOCKET;
+    }
     SOCKET result = INVALID_SOCKET;
     for (addrinfoW* a = found; a && result == INVALID_SOCKET; a = a->ai_next) {
         const SOCKET s = ::socket(a->ai_family, a->ai_socktype, a->ai_protocol);
-        if (s == INVALID_SOCKET)
+        if (s == INVALID_SOCKET) {
+            if (failure)
+                *failure = ::WSAGetLastError();
             continue;
+        }
         u_long nonBlocking = 1;
-        ::ioctlsocket(s, FIONBIO, &nonBlocking);
-        ::connect(s, a->ai_addr, static_cast<int>(a->ai_addrlen));
+        int error = 0;
+        if (::ioctlsocket(s, FIONBIO, &nonBlocking) != 0
+            || ::connect(s, a->ai_addr, static_cast<int>(a->ai_addrlen)) != 0)
+            error = ::WSAGetLastError();
         fd_set writable, failed;
         FD_ZERO(&writable);
         FD_ZERO(&failed);
         FD_SET(s, &writable);
         FD_SET(s, &failed);
         timeval wait {timeoutMs / 1000, (timeoutMs % 1000) * 1000};
-        int error = 0;
-        int length = sizeof error;
-        if (::select(0, nullptr, &writable, &failed, &wait) == 1 && FD_ISSET(s, &writable)
-            && ::getsockopt(s, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&error), &length) == 0 && error == 0) {
+        if (error == WSAEWOULDBLOCK) {
+            const int ready = ::select(0, nullptr, &writable, &failed, &wait);
+            int length = sizeof error;
+            if (ready <= 0)
+                error = ready == 0 ? WSAETIMEDOUT : ::WSAGetLastError();
+            else if (::getsockopt(s, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&error), &length) != 0)
+                error = ::WSAGetLastError();
+        }
+        if (!error) {
             nonBlocking = 0;
             ::ioctlsocket(s, FIONBIO, &nonBlocking);
             result = s;
         } else {
+            if (failure)
+                *failure = error;
             ::closesocket(s);
         }
     }
@@ -458,6 +470,7 @@ bool Engine::start(std::string* problem)
         m_listener = listener;
         m_running = true;
     }
+    loadTransfers(); // no network threads yet
     m_stopping = false;
     m_acceptThread = std::thread([this, listener] { acceptLoop(listener); });
     if (m_options.discovery)
@@ -495,6 +508,7 @@ void Engine::stop()
     if (m_tickThread.joinable())
         m_tickThread.join();
     reap(true);
+    flushTransfers();
     ::WSACleanup();
 }
 
@@ -612,6 +626,7 @@ void Engine::saveIdentityLocked() const
 
 void Engine::newGroupLocked(Bytes key, bool keepPeers)
 {
+    resetTransfersLocked();
     m_groupKey = std::move(key);
     m_groupId = groupIdOf(m_groupKey);
     m_revoked.clear();
@@ -690,31 +705,34 @@ std::vector<std::shared_ptr<Engine::Conn>> Engine::links() const
     return out;
 }
 
-void Engine::send(const std::shared_ptr<Conn>& conn, Bytes plaintext)
+bool Engine::send(const std::shared_ptr<Conn>& conn, Bytes plaintext)
 {
     if (!conn || conn->closed)
-        return;
+        return false;
     {
         const std::lock_guard lock(conn->queueMutex);
         if (conn->queued + plaintext.size() > kMaxQueuedBytes) {
             log("a member takes nothing more: let go");
             conn->close();
-            return;
+            return false;
         }
         conn->queued += plaintext.size();
         conn->queue.push_back(std::move(plaintext));
     }
     conn->queueCv.notify_all();
+    return true;
 }
 
 void Engine::sendJson(const std::shared_ptr<Conn>& conn, const Json& message) { send(conn, jsonFrame(message)); }
 
-void Engine::broadcast(const Bytes& plaintext, const std::string& target)
+bool Engine::broadcast(const Bytes& plaintext, const std::string& target)
 {
+    bool queued = false;
     for (const auto& conn : links()) {
         if (target.empty() || conn->peerId == target)
-            send(conn, plaintext);
+            queued |= send(conn, plaintext);
     }
+    return queued;
 }
 
 void Engine::acceptLoop(SOCKET listener)
@@ -1151,6 +1169,38 @@ void Engine::closeAllLinks()
 
 // ---- messages ----------------------------------------------------------------------
 
+bool Engine::readEntries(const Json& m, Incoming& in)
+{
+    std::set<std::uint32_t> indexes;
+    for (const Json& e : m["entries"].toArray()) {
+        EntryIn entry;
+        const auto index = e["index"].toInt(-1);
+        entry.relativePath = e["relativePath"].toString();
+        entry.directory = e["isDirectory"].toBool();
+        entry.size = static_cast<std::uint64_t>(std::max<long long>(0, e["size"].toInt()));
+        entry.modifiedMs = e["modifiedMs"].toInt();
+        if (index < 0 || index > 0x7FFFFFFF || !validRelativePath(entry.relativePath)
+            || !localsend::safeRelativePath(entry.relativePath) || !indexes.insert(static_cast<std::uint32_t>(index)).second)
+            continue; // a name that is not one is left out
+        entry.index = static_cast<std::uint32_t>(index);
+        if (entry.relativePath.find('/') == std::string::npos) {
+            if (in.view.firstName.empty())
+                in.view.firstName = entry.relativePath;
+            (entry.directory ? in.view.folders : in.view.files) += 1;
+        }
+        if (!entry.directory) {
+            if (entry.size > std::numeric_limits<std::uint64_t>::max() - in.view.totalBytes)
+                in.view.totalBytes = std::numeric_limits<std::uint64_t>::max();
+            else
+                in.view.totalBytes += entry.size;
+        }
+        in.entries.push_back(std::move(entry));
+        if (in.entries.size() > kMaxEntries)
+            return false;
+    }
+    return !in.entries.empty();
+}
+
 void Engine::onJson(const std::shared_ptr<Conn>& conn, const std::string& text)
 {
     const std::optional<Json> parsed = parseJson(text);
@@ -1178,7 +1228,7 @@ void Engine::onJson(const std::shared_ptr<Conn>& conn, const std::string& text)
         const long long offset = m["offset"].toInt(-1);
         spawn("serve file", [this, conn, transferId, index, offset] {
             const std::lock_guard serving(conn->serving);
-            serveFile(transferId, index, offset, [this, &conn](Bytes plaintext) { return sendPaced(conn, std::move(plaintext)); });
+            serveFile(conn->peerId, transferId, index, offset, [this, &conn](Bytes plaintext) { return sendPaced(conn, std::move(plaintext)); });
         });
     } else if (type == "file_pull_done" || type == "file_pull_err") {
         Bytes plain(1, static_cast<char>(FrameKind::Json));
@@ -1262,46 +1312,22 @@ void Engine::onJson(const std::shared_ptr<Conn>& conn, const std::string& text)
         in.view.originName = localsend::cutUtf8(m["originDeviceName"].toString(), 128);
         in.view.timestampMs = ts;
         in.originId = origin;
-        in.eventTs = ts;
-        std::set<std::uint32_t> indexes;
-        for (const Json& e : m["entries"].toArray()) {
-            EntryIn entry;
-            const auto index = e["index"].toInt(-1);
-            entry.relativePath = e["relativePath"].toString();
-            entry.directory = e["isDirectory"].toBool();
-            entry.size = static_cast<std::uint64_t>(std::max<long long>(0, e["size"].toInt()));
-            entry.modifiedMs = e["modifiedMs"].toInt();
-            if (index < 0 || index > 0x7FFFFFFF || !validRelativePath(entry.relativePath)
-                || !localsend::safeRelativePath(entry.relativePath) || !indexes.insert(static_cast<std::uint32_t>(index)).second)
-                continue; // a name that is not one is left out
-            entry.index = static_cast<std::uint32_t>(index);
-            if (entry.relativePath.find('/') == std::string::npos)
-                (entry.directory ? in.view.folders : in.view.files) += 1; // what was copied, not what is in it
-            if (!entry.directory) {
-                if (entry.size > std::numeric_limits<std::uint64_t>::max() - in.view.totalBytes)
-                    in.view.totalBytes = std::numeric_limits<std::uint64_t>::max();
-                else
-                    in.view.totalBytes += entry.size;
-            }
-            in.entries.push_back(std::move(entry));
-            if (in.entries.size() > kMaxEntries)
-                return;
-        }
-        if (in.entries.empty())
+        in.view.expiresMs = nowMs() + kOfferLifetime;
+        if (!readEntries(m, in))
             return;
         const bool latest = !target.empty() || newest(ts, origin);
         const bool fewBytes = prefetch > 0 && in.view.totalBytes <= prefetch;
         const std::uint64_t totalBytes = in.view.totalBytes;
-        in.writeWhenDone = autoWrite && latest;
         in.cancel = std::make_shared<std::atomic_bool>(false);
         {
             const std::lock_guard lock(m_mutex);
             m_incoming[transferId] = std::move(in);
+            m_transfersDirty = true;
             // The oldest non-pulling lists go: at most 20 kept (plus any actively pulling).
-            while (m_incoming.size() > 20) {
+            while (m_incoming.size() > kOfferLimit) {
                 auto oldest = m_incoming.end();
                 for (auto it = m_incoming.begin(); it != m_incoming.end(); ++it) {
-                    if (it->second.view.stage == FilesView::Stage::Pulling)
+                    if (it->second.view.stage == FilesView::Stage::Pulling || it->second.saving || it->second.writeWhenDone)
                         continue;
                     if (oldest == m_incoming.end() || it->second.view.timestampMs < oldest->second.view.timestampMs)
                         oldest = it;
@@ -1311,6 +1337,7 @@ void Engine::onJson(const std::shared_ptr<Conn>& conn, const std::string& text)
                 m_incoming.erase(oldest);
             }
         }
+        m_wake.notify_one(); // persist a manual offer even when the list is closed
         Received r;
         r.view.eventId = eventId;
         r.view.kind = ReceivedView::Kind::Files;
@@ -1323,10 +1350,8 @@ void Engine::onJson(const std::shared_ptr<Conn>& conn, const std::string& text)
             pullFiles(transferId);
         } else if (latest && notice) {
             const std::string who = localsend::cutUtf8(m["originDeviceName"].toString(), 64);
-            if (zh())
-                toast(who + " 复制了文件（" + localsend::sizeText(totalBytes) + "）", "点这里接收并复制，或存到「下载」");
-            else
-                toast(who + " copied files (" + localsend::sizeText(totalBytes) + ")", "Click to receive and copy them, or save them to Downloads");
+            if (m_events.fileOffered)
+                m_events.fileOffered(who + (zh() ? " 复制了文件 · " : " copied files · ") + localsend::sizeText(totalBytes), transferId);
         }
         changed();
     }
@@ -1420,6 +1445,7 @@ void Engine::recordReceived(Received received)
 
 std::string Engine::originName(const std::string& id) const
 {
+    const std::lock_guard lock(m_mutex);
     const auto peer = m_peers.find(id);
     return peer != m_peers.end() ? peer->second.name : std::string();
 }
@@ -1452,22 +1478,22 @@ bool Engine::rewrite(const std::string& eventId)
 
 // ---- what is copied here ---------------------------------------------------------------
 
-void Engine::localText(std::string text, const std::string& target)
+bool Engine::localText(std::string text, const std::string& target)
 {
     text = normalizedText(std::move(text));
     if (text.empty() || text.size() > kMaxText)
-        return;
+        return false;
     const std::string fingerprint = hexLower(sha256(text));
     if (target.empty() && echoOf(fingerprint))
-        return; // our own write coming back
+        return false; // our own write coming back
     Json message;
     {
         const std::lock_guard lock(m_mutex);
         if (m_options.paused || !m_running)
-            return;
+            return false;
         const std::int64_t now = nowMs();
         if (target.empty() && fingerprint == m_lastSentFingerprint && now - m_lastSentMs < 1500)
-            return; // the same copy told twice
+            return false; // the same copy told twice
         m_lastSentFingerprint = fingerprint;
         m_lastSentMs = now;
         m_lastTs = std::max(now, m_lastTs + 1);
@@ -1477,24 +1503,24 @@ void Engine::localText(std::string text, const std::string& target)
             {"fingerprint", fingerprint}, {"text", text}};
         message.set("targetDeviceId", target.empty() ? Json(nullptr) : Json(target));
     }
-    broadcast(jsonFrame(message), target);
+    return broadcast(jsonFrame(message), target);
 }
 
-void Engine::localImage(Bytes png, int width, int height, const std::string& target)
+bool Engine::localImage(Bytes png, int width, int height, const std::string& target)
 {
     if (png.empty() || png.size() > kMaxImageBytes)
-        return;
+        return false;
     const std::string fingerprint = hexLower(sha256(png));
     if (target.empty() && echoOf(fingerprint))
-        return;
+        return false;
     Json meta;
     {
         const std::lock_guard lock(m_mutex);
         if (m_options.paused || !m_running)
-            return;
+            return false;
         const std::int64_t now = nowMs();
         if (target.empty() && fingerprint == m_lastSentFingerprint && now - m_lastSentMs < 1500)
-            return;
+            return false;
         m_lastSentFingerprint = fingerprint;
         m_lastSentMs = now;
         m_lastTs = std::max(now, m_lastTs + 1);
@@ -1509,25 +1535,26 @@ void Engine::localImage(Bytes png, int width, int height, const std::string& tar
     putBe32(frame, static_cast<std::uint32_t>(metaText.size()));
     frame += metaText;
     frame += png;
-    broadcast(frame, target);
+    return broadcast(frame, target);
 }
 
-void Engine::localFiles(std::vector<std::wstring> paths, const std::string& target)
+bool Engine::localFiles(std::vector<std::wstring> paths, const std::string& target)
 {
     {
         const std::lock_guard lock(m_mutex);
         if (m_options.paused || !m_running || !m_options.shareFiles || paths.empty())
-            return;
+            return false;
     }
     if (target.empty() && echoOf(pathsFingerprint(paths)))
-        return; // the files just pulled here, put on the clipboard
+        return false; // the files just pulled here, put on the clipboard
     spawn("files", [this, paths = std::move(paths), target]() mutable { filesManifest(std::move(paths), target); });
+    return true;
 }
 
 void Engine::filesManifest(std::vector<std::wstring> paths, std::string target)
 {
     Outgoing out;
-    out.createdMs = nowMs();
+    out.target = target;
     Json::Array entries;
     std::uint64_t total = 0;
     std::string fingerprintInput;
@@ -1535,7 +1562,7 @@ void Engine::filesManifest(std::vector<std::wstring> paths, std::string target)
     const auto add = [&](const std::wstring& path, const std::string& relative, bool directory, std::uint64_t size,
                          std::int64_t modified) {
         const auto index = static_cast<std::uint32_t>(out.files.size());
-        out.files.push_back({directory ? std::wstring() : path, size});
+        out.files.push_back({directory ? std::wstring() : path, size, modified});
         entries.push_back(Json::Object {{"index", static_cast<double>(index)}, {"relativePath", relative},
             {"isDirectory", directory}, {"size", static_cast<double>(size)}, {"modifiedMs", static_cast<double>(modified)}});
         total += size;
@@ -1586,8 +1613,10 @@ void Engine::filesManifest(std::vector<std::wstring> paths, std::string target)
             break;
     }
     if (tooMany || out.files.empty()) {
-        if (tooMany)
-            log("files: more than 20000 in one copy, not shared");
+        log(tooMany ? "files: more than 20000 entries" : "files: no readable entries");
+        toast(zh() ? "文件未发送" : "Files not sent",
+            tooMany ? (zh() ? "文件和文件夹合计超过 20,000 项，请分批复制" : "Over 20,000 entries. Copy in smaller batches.")
+                    : (zh() ? "请检查文件是否还在、是否有读取权限" : "Check that the files still exist and can be read."));
         return;
     }
     const std::string transferId = newUuid();
@@ -1596,8 +1625,10 @@ void Engine::filesManifest(std::vector<std::wstring> paths, std::string target)
         const std::lock_guard lock(m_mutex);
         if (m_options.paused || !m_running)
             return;
+        out.createdMs = nowMs();
         m_outgoing[transferId] = std::move(out);
-        while (m_outgoing.size() > 20)
+        m_transfersDirty = true;
+        while (m_outgoing.size() > kOfferLimit)
             m_outgoing.erase(std::ranges::min_element(m_outgoing, {}, [](const auto& p) { return p.second.createdMs; }));
         m_lastTs = std::max(nowMs(), m_lastTs + 1);
         m_lastOrigin = m_deviceId;
@@ -1607,7 +1638,9 @@ void Engine::filesManifest(std::vector<std::wstring> paths, std::string target)
             {"totalBytes", static_cast<double>(total)}, {"entries", Json(std::move(entries))}};
         message.set("targetDeviceId", target.empty() ? Json(nullptr) : Json(target));
     }
-    broadcast(jsonFrame(message), target);
+    m_wake.notify_one();
+    if (!broadcast(jsonFrame(message), target) && !target.empty())
+        toast(zh() ? "文件未发送" : "Files not sent", zh() ? "设备已断开，请重新连接后再发" : "Reconnect the device and try again.");
 }
 
 // Another member pulls files copied here over a file connection: one
@@ -1626,35 +1659,44 @@ void Engine::serveFiles(const std::shared_ptr<Conn>& conn)
         if (type != "file_pull_req")
             continue;
         const auto emit = [&conn](Bytes plaintext) { return conn->writeSealed(plaintext); };
-        if (!serveFile((*request)["transferId"].toString(), (*request)["fileIndex"].toInt(-1), (*request)["offset"].toInt(-1), emit))
+        if (!serveFile(conn->peerId, (*request)["transferId"].toString(), (*request)["fileIndex"].toInt(-1), (*request)["offset"].toInt(-1), emit))
             return;
     }
 }
 
 // The file's bytes from `offset` in 0x02 chunks of 256 KB, then their
 // count and SHA-256 (file_pull_done), or why not (file_pull_err).
-bool Engine::serveFile(const std::string& transferId, long long index, long long offset, const std::function<bool(Bytes)>& emit)
+bool Engine::serveFile(const std::string& peer, const std::string& transferId, long long index, long long offset, const std::function<bool(Bytes)>& emit)
 {
-    std::wstring path;
+    OutgoingFile offered;
+    bool paused;
     {
         const std::lock_guard lock(m_mutex);
+        paused = m_options.paused || !m_options.shareFiles;
         const auto it = m_outgoing.find(localsend::lower(transferId)); // ours are lower case; a Mac may write them in capitals
-        if (it != m_outgoing.end() && index >= 0 && static_cast<std::size_t>(index) < it->second.files.size())
-            path = it->second.files[static_cast<std::size_t>(index)].path;
+        if (it != m_outgoing.end() && !paused
+            && (it->second.target.empty() || it->second.target == peer) && nowMs() < it->second.createdMs + kOfferLifetime
+            && index >= 0 && static_cast<std::size_t>(index) < it->second.files.size())
+            offered = it->second.files[static_cast<std::size_t>(index)];
     }
     const auto fail = [&](const char* code, const char* message) {
         return emit(jsonFrame(Json::Object {{"type", "file_pull_err"}, {"transferId", transferId}, {"fileIndex", static_cast<double>(index)},
             {"code", code}, {"message", message}}));
     };
+    if (paused)
+        return fail("paused", "file sharing paused");
     const auto tid = uuidBytes(transferId);
     localsend::Handle file;
-    if (!path.empty() && tid)
-        file = localsend::Handle(::CreateFileW(longPath(path).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+    if (!offered.path.empty() && tid)
+        file = localsend::Handle(::CreateFileW(longPath(offered.path).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
             nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
     if (!file.valid())
         return fail("not_found", "no such file offered here");
     LARGE_INTEGER size {};
-    ::GetFileSizeEx(file.get(), &size);
+    FILETIME modified {};
+    if (!::GetFileSizeEx(file.get(), &size) || !::GetFileTime(file.get(), nullptr, nullptr, &modified)
+        || static_cast<std::uint64_t>(size.QuadPart) != offered.size || unixMsOf(modified) != offered.modifiedMs)
+        return fail("source_changed", "the file changed after it was offered");
     if (offset < 0 || offset > size.QuadPart)
         return fail("invalid_offset", "the offset is past the end");
     LARGE_INTEGER at {};
@@ -1719,13 +1761,34 @@ void Engine::relayed(const std::string& transferId, Bytes plaintext)
     relay->cv.notify_all();
 }
 
+bool Engine::holdForSave(const std::string& id)
+{
+    const std::lock_guard lock(m_mutex);
+    const auto it = m_incoming.find(id);
+    if (it == m_incoming.end() || it->second.saving)
+        return false;
+    it->second.saving = true;
+    return true;
+}
+
+void Engine::releaseSave(const std::string& id)
+{
+    const std::lock_guard lock(m_mutex);
+    if (const auto it = m_incoming.find(id); it != m_incoming.end())
+        it->second.saving = false;
+}
+
 void Engine::pullFiles(const std::string& transferId, bool toClipboard)
 {
+    const auto sequence = m_sink.sequence();
     {
         const std::lock_guard lock(m_mutex);
         const auto it = m_incoming.find(transferId);
-        if (it == m_incoming.end() || it->second.view.stage == FilesView::Stage::Pulling)
+        if (it == m_incoming.end() || it->second.view.stage == FilesView::Stage::Pulling || it->second.writeWhenDone
+            || it->second.view.unavailable() || (it->second.view.pending() && it->second.view.expiresMs <= nowMs()))
             return;
+        it->second.sequence = sequence;
+        it->second.view.clipboardSkipped = false;
         it->second.writeWhenDone = toClipboard; // asked for (or small and the newest): onto the clipboard when here
         if (it->second.view.stage != FilesView::Stage::Ready) {
             it->second.view.stage = FilesView::Stage::Pulling;
@@ -1799,13 +1862,18 @@ void Engine::pull(const std::string& transferId)
     }
     const auto finishWith = [&](FilesView::Stage stage, const std::string& problem) {
         bool write = false;
+        std::uint32_t expected = 0;
         {
             const std::lock_guard lock(m_mutex);
             if (const auto it = m_incoming.find(transferId); it != m_incoming.end()) {
                 it->second.view.stage = stage;
                 it->second.view.problem = problem;
+                if (stage == FilesView::Stage::Ready)
+                    m_lastReady = transferId;
+                m_transfersDirty = true;
+                expected = it->second.sequence;
                 write = stage == FilesView::Stage::Ready && it->second.writeWhenDone;
-                it->second.writeWhenDone = false;
+                it->second.writeWhenDone = write;
             }
         }
         if (write) {
@@ -1814,8 +1882,16 @@ void Engine::pull(const std::string& transferId)
                 m_echoFingerprint = pathsFingerprint(tops);
                 m_echoUntil = nowMs() + kEchoMs;
             }
-            if (m_sink.putFiles(tops, originId)) {
-                const std::lock_guard lock(m_mutex);
+            const bool written = m_sink.putFiles(tops, originId, expected);
+            const auto writtenSequence = m_sink.sequence();
+            const std::lock_guard lock(m_mutex);
+            if (auto it = m_incoming.find(transferId); it != m_incoming.end()) {
+                it->second.writeWhenDone = false;
+                it->second.view.clipboardSkipped = !written;
+            }
+            if (written) {
+                m_clipboardFiles = transferId;
+                m_clipboardSequence = writtenSequence;
                 for (Received& r : m_received) {
                     if (r.view.transferId == transferId)
                         r.view.written = true;
@@ -1876,8 +1952,7 @@ void Engine::pull(const std::string& transferId)
             return conn->writeSealed(jsonFrame(message));
         if (relay->link->closed)
             return false;
-        send(relay->link, jsonFrame(message));
-        return true;
+        return send(relay->link, jsonFrame(message));
     };
     const auto next = [&]() -> std::optional<Bytes> {
         if (conn)
@@ -1910,12 +1985,16 @@ void Engine::pull(const std::string& transferId)
         std::error_code error;
         if (e.directory) {
             std::filesystem::create_directories(std::filesystem::path(longPath(full)), error);
+            if (error) {
+                ok = false;
+                problem = "disk";
+            }
             continue;
         }
         std::filesystem::create_directories(std::filesystem::path(longPath(full)).parent_path(), error);
         const std::wstring part = full + L".shunsync-part";
         localsend::Handle out(::CreateFileW(longPath(part).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
-            FILE_ATTRIBUTE_HIDDEN | FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
+            FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
         if (!out.valid()) {
             ok = false;
             problem = "disk";
@@ -2031,13 +2110,19 @@ void Engine::pull(const std::string& transferId)
 }
 
 // <data>\SharedFiles: what came more than 7 days ago goes, then the oldest
-// until all of it is under 2 GB.
+// until under budget. Keep the latest batch and any active clipboard/save.
 void Engine::sweepCache()
 {
+    const std::lock_guard sweep(m_sweepMutex);
+    std::uint64_t budget;
     std::wstring root;
+    const auto sequence = m_sink.sequence();
     std::set<std::wstring> busy;
     {
         const std::lock_guard lock(m_mutex);
+        budget = m_options.cacheBytes;
+        if (sequence != m_clipboardSequence)
+            m_clipboardFiles.clear();
         root = joinPath(m_options.dataDir, L"SharedFiles");
         for (const auto& [id, in] : m_incoming) {
             if (in.view.stage == FilesView::Stage::Pulling)
@@ -2046,7 +2131,7 @@ void Engine::sweepCache()
     }
     std::error_code error;
     namespace fs = std::filesystem;
-    if (!fs::is_directory(root, error))
+    if (!fs::is_directory(root, error) || (::GetFileAttributesW(root.c_str()) & FILE_ATTRIBUTE_REPARSE_POINT))
         return;
     struct Folder {
         fs::path path;
@@ -2055,23 +2140,31 @@ void Engine::sweepCache()
     };
     std::vector<Folder> folders;
     for (const auto& entry : fs::directory_iterator(root, error)) {
-        if (!entry.is_directory(error) || busy.count(entry.path().filename().wstring()))
+        if (!entry.is_directory(error) || busy.count(entry.path().filename().wstring())
+            || !uuidBytes(localsend::narrow(entry.path().filename().wstring())))
             continue;
         Folder f;
         f.path = entry.path();
         WIN32_FILE_ATTRIBUTE_DATA data;
-        if (::GetFileAttributesExW(f.path.c_str(), GetFileExInfoStandard, &data))
-            f.modifiedMs = unixMsOf(data.ftCreationTime);
+        if (!::GetFileAttributesExW(f.path.c_str(), GetFileExInfoStandard, &data)
+            || (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
+            continue;
+        f.modifiedMs = unixMsOf(data.ftCreationTime);
         // increment(), not a range for: that one throws when a folder below is gone or does not open.
         fs::recursive_directory_iterator file(longPath(f.path.wstring()), fs::directory_options::skip_permission_denied, error);
         for (; !error && file != fs::recursive_directory_iterator(); file.increment(error)) {
+            if (::GetFileAttributesW(file->path().c_str()) & FILE_ATTRIBUTE_REPARSE_POINT) {
+                error = std::make_error_code(std::errc::operation_not_permitted);
+                break;
+            }
             std::error_code unread;
             if (!file->is_regular_file(unread))
                 continue;
             if (const std::uintmax_t size = file->file_size(unread); !unread)
                 f.bytes += size;
         }
-        folders.push_back(std::move(f));
+        if (!error)
+            folders.push_back(std::move(f));
     }
     std::ranges::sort(folders, {}, &Folder::modifiedMs);
     std::uint64_t total = 0;
@@ -2079,10 +2172,25 @@ void Engine::sweepCache()
         total += f.bytes;
     const std::int64_t now = nowMs();
     for (const Folder& f : folders) {
-        if (now - f.modifiedMs < kCacheMs && total <= kCacheBytes)
+        if (now - f.modifiedMs < kReceivedLifetime && total <= budget)
             break;
+        const auto id = localsend::narrow(f.path.filename().wstring());
+        if (fs::symlink_status(f.path, error).type() != fs::file_type::directory)
+            continue;
+        {
+            const std::lock_guard lock(m_mutex);
+            const auto it = m_incoming.find(id);
+            if (id == m_lastReady || id == m_clipboardFiles || (it != m_incoming.end()
+                && (it->second.saving || it->second.writeWhenDone || it->second.view.stage == FilesView::Stage::Pulling)))
+                continue;
+            if (it != m_incoming.end() && it->second.view.stage == FilesView::Stage::Ready) {
+                m_incoming.erase(it);
+                m_transfersDirty = true;
+            }
+        }
         fs::remove_all(fs::path(longPath(f.path.wstring())), error);
-        total -= std::min(total, f.bytes);
+        if (!error)
+            total -= std::min(total, f.bytes);
     }
 }
 
@@ -2097,6 +2205,7 @@ void Engine::rotate(const Bytes& key, const std::vector<std::string>& revoked)
         if (removed) {
             newGroupLocked(randomBytes(kKeyBytes), false); // this PC was taken out: on its own again
         } else {
+            resetTransfersLocked();
             m_groupKey = key;
             m_groupId = groupIdOf(key);
             for (const std::string& id : revoked) {
@@ -2140,6 +2249,7 @@ void Engine::removeDevice(const std::string& deviceId)
     }
     {
         const std::lock_guard lock(m_mutex);
+        resetTransfersLocked();
         m_groupKey = key;
         m_groupId = groupIdOf(key);
         m_peers.erase(deviceId);
@@ -2213,11 +2323,13 @@ void Engine::closePairing()
 void Engine::serverPair(const std::shared_ptr<Conn>& conn, const std::string& peerId, const std::string& name,
     const std::string& platform, const std::string& sas, std::uint16_t listenPort)
 {
+    PairView request;
     {
         const std::lock_guard lock(m_mutex);
         Pair pair;
         pair.view.id = m_nextPair++;
         pair.view.incoming = true;
+        pair.view.peerId = peerId;
         pair.view.name = name;
         pair.view.platform = platform;
         pair.view.sas = sas;
@@ -2227,26 +2339,24 @@ void Engine::serverPair(const std::shared_ptr<Conn>& conn, const std::string& pe
         pair.host = conn->host;
         pair.peerPort = listenPort;
         pair.updatedMs = nowMs();
+        request = pair.view;
         m_pairs[pair.view.id] = std::move(pair);
     }
-    const std::string shownSas = sas.size() == 6 ? sas.substr(0, 3) + " " + sas.substr(3) : sas;
-    if (zh())
-        toast("「" + (name.empty() ? std::string("新设备") : name) + "」想加入剪贴板同步", "确认码 " + shownSas + "，打开「同步」核对后同意");
-    else
-        toast((name.empty() ? std::string("A new device") : name) + " asks to join clipboard sync",
-            "Code " + shownSas + ": open sync, check it, then agree");
+    if (m_events.pairingRequest)
+        m_events.pairingRequest(request);
     changed();
 }
 
-void Engine::answerPair(std::uint64_t id, bool accept)
+bool Engine::answerPair(std::uint64_t id, bool accept)
 {
     std::shared_ptr<Conn> conn;
     Json message;
     {
         const std::lock_guard lock(m_mutex);
         const auto it = m_pairs.find(id);
-        if (it == m_pairs.end() || !it->second.view.incoming || it->second.view.stage != PairView::Stage::Confirm || !it->second.conn)
-            return;
+        if (it == m_pairs.end() || !it->second.view.incoming || it->second.view.stage != PairView::Stage::Confirm
+            || !it->second.conn || it->second.conn->closed)
+            return false;
         Pair& pair = it->second;
         conn = pair.conn;
         if (accept) {
@@ -2265,7 +2375,14 @@ void Engine::answerPair(std::uint64_t id, bool accept)
         }
         pair.updatedMs = nowMs();
     }
-    sendJson(conn, message);
+    const bool queued = send(conn, jsonFrame(message));
+    if (!queued) {
+        const std::lock_guard lock(m_mutex);
+        if (const auto it = m_pairs.find(id); it != m_pairs.end()) {
+            it->second.view.stage = PairView::Stage::Failed;
+            it->second.view.problem = "lost";
+        }
+    }
     {
         const std::lock_guard lock(conn->queueMutex);
         conn->closeWhenFlushed = true;
@@ -2273,6 +2390,7 @@ void Engine::answerPair(std::uint64_t id, bool accept)
     conn->queueCv.notify_all();
     m_wake.notify_all();
     changed();
+    return queued;
 }
 
 std::uint64_t Engine::pairWith(const std::string& deviceIdOrAddress)
@@ -2321,9 +2439,12 @@ void Engine::pairClient(std::uint64_t id, std::string host, std::uint16_t port)
         }
         changed();
     };
-    const SOCKET s = connectTo(host, port, 5000);
+    int error = 0;
+    const SOCKET s = connectTo(host, port, 5000, &error);
     if (s == INVALID_SOCKET) {
-        fail("unreachable");
+        log("pair connect failed: Winsock " + std::to_string(error));
+        fail(error == WSAETIMEDOUT ? "connect_timeout" : error == WSAECONNREFUSED ? "refused"
+            : error == WSAHOST_NOT_FOUND || error == WSATRY_AGAIN ? "resolve" : "unreachable");
         return;
     }
     auto conn = std::make_shared<Conn>();
@@ -2560,9 +2681,14 @@ void Engine::sendBeacons(SOCKET udp)
         interfaces = localsend::currentInterfaces();
         listed = nowMs();
     }
+    std::vector<Snapshot::LocalAddress> addresses;
     for (const localsend::Interface& i : interfaces) {
-        if (!localsend::usable(i)
-            || !localsend::receiveAllowed(i, allNetworks ? localsend::ReceiveNetworks::All : localsend::ReceiveNetworks::Trusted, {}))
+        if (!localsend::usable(i))
+            continue;
+        const bool advertised = localsend::receiveAllowed(i,
+            allNetworks ? localsend::ReceiveNetworks::All : localsend::ReceiveNetworks::Trusted, {});
+        addresses.push_back({i.ip, advertised, i.category == localsend::Interface::Category::Public});
+        if (!advertised)
             continue;
         const std::uint32_t mask = i.prefix <= 0 ? 0 : (i.prefix >= 32 ? 0xFFFFFFFFu : ~((1u << (32 - i.prefix)) - 1));
         sockaddr_in to {};
@@ -2571,6 +2697,13 @@ void Engine::sendBeacons(SOCKET udp)
         to.sin_addr.s_addr = ::htonl(i.address | ~mask);
         ::sendto(udp, text.data(), static_cast<int>(text.size()), 0, reinterpret_cast<const sockaddr*>(&to), sizeof to);
     }
+    {
+        const std::lock_guard lock(m_mutex);
+        if (m_localAddresses == addresses)
+            return;
+        m_localAddresses = std::move(addresses);
+    }
+    changed();
 }
 
 void Engine::tickLoop()
@@ -2632,8 +2765,14 @@ void Engine::tick()
                 ++it;
             }
         }
-        for (auto it = m_outgoing.begin(); it != m_outgoing.end();) {
-            it = now - it->second.createdMs > kOutgoingMs ? m_outgoing.erase(it) : std::next(it);
+        if (std::erase_if(m_outgoing, [now](const auto& p) { return now - p.second.createdMs >= kOfferLifetime; }))
+            m_transfersDirty = true;
+        if (std::erase_if(m_incoming, [now](const auto& p) {
+                const auto& in = p.second;
+                return (in.view.pending() || in.view.unavailable()) && !in.saving && in.view.expiresMs <= now;
+            })) {
+            m_transfersDirty = true;
+            show = true;
         }
         if (!m_options.paused) {
             for (auto& [id, peer] : m_peers) {
@@ -2669,6 +2808,7 @@ void Engine::tick()
     for (auto& [host, port, id] : dials)
         spawn("dial", [this, host, port, id] { dial(host, port, id); });
     reap(false);
+    flushTransfers();
     if (show)
         changed();
 }
@@ -2685,6 +2825,7 @@ Snapshot Engine::snapshot() const
     s.deviceName = m_options.deviceName;
     s.groupId = m_groupId;
     s.port = m_port.load();
+    s.addresses = m_localAddresses;
     s.paused = m_options.paused;
     s.pairingLeftMs = std::max<std::int64_t>(0, m_pairingUntil - nowMs());
     s.acceptingPairing = m_options.acceptPairing || s.pairingLeftMs > 0;
@@ -2716,8 +2857,10 @@ Snapshot Engine::snapshot() const
     for (const auto& [id, pair] : m_pairs)
         s.pairs.push_back(pair.view);
     s.files.reserve(m_incoming.size());
-    for (const auto& [id, in] : m_incoming)
+    for (const auto& [id, in] : m_incoming) {
         s.files.push_back(in.view);
+        s.files.back().online = !s.paused && m_options.shareFiles && m_links.count(in.originId);
+    }
     s.received.reserve(m_received.size());
     for (const Received& r : m_received)
         s.received.push_back(r.view);
@@ -2727,7 +2870,12 @@ Snapshot Engine::snapshot() const
             return a.state == PeerState::Online;
         return a.name < b.name;
     });
-    std::ranges::sort(s.files, std::greater<>(), &FilesView::timestampMs);
+    std::ranges::sort(s.files, [](const FilesView& a, const FilesView& b) {
+        const auto section = [](const FilesView& f) {
+            return f.stage == FilesView::Stage::Pulling ? 0 : f.pending() ? 1 : f.unavailable() ? 3 : 2;
+        };
+        return section(a) != section(b) ? section(a) < section(b) : a.timestampMs > b.timestampMs;
+    });
     return s;
 }
 

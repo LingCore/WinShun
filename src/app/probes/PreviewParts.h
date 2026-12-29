@@ -177,9 +177,10 @@ void checkLauncherFilters(QQuickWindow* window, QQmlEngine* qmlEngine, const QDi
 bool checkClipboardSizing(QQuickWindow* window, Clipboard& clipboard, Placement& placement,
     ClipStore& store, QQuickItem* page, const QDir& output);
 
+// --clipboard-sync checks the header action and history handoff with a temporary store.
 // --clipboard-rows exercises rows and previews on a private desktop,
 // without the system mouse drag used by --clipboard-sizing.
-enum class ClipboardCheck { All, Sizing, Rows };
+enum class ClipboardCheck { All, Sizing, Rows, Sync };
 
 bool checkClipboardInteractions(QQmlEngine* engine, const QDir& output, ClipboardCheck mode = ClipboardCheck::All);
 

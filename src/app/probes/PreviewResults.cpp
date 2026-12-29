@@ -1404,7 +1404,9 @@ bool checkFooterTip(QQmlEngine* qmlEngine, const QDir& output, int width)
 // there pushed Ctrl+Enter's hint out and back with each key typed. Real
 // Main.qml, Launcher and plugin host, with a resident PowerShell plugin that
 // answers 1.5 s late; nothing of the user's is touched.
-bool checkFooterStatus(QQmlEngine* qmlEngine, const QDir& output, int width)
+// --pairing-keys uses the same isolated resident host to check the default
+// action for a notification's single request with Enter and a row click.
+bool checkResidentPlugin(QQmlEngine* qmlEngine, const QDir& output, int width, bool pairingKeys)
 {
     bool ok = true;
     QStringList failures;
@@ -1437,7 +1439,17 @@ while ($null -ne ($line = $in.ReadLine())) {
     try { $m = $line | ConvertFrom-Json } catch { continue }
     switch ($m.method) {
         'initialize' { Send @{ id = $m.id; result = @{ protocolVersion = '1'; name = 'test.slow' } } }
-        'query' { Start-Sleep -Milliseconds 1500; Send @{ id = $m.id; result = @{ items = @() } } }
+        'query' {
+            if ($m.params.text -eq 'pair #7') {
+                $request = @{ id='pair-7'; title='Code 123 456'; subtitle='Compare the codes before agreeing'; data=@{pair=7}
+                    actions=@(@{id='accept';title='Agree';key='Enter'},@{id='decline';title='Decline';key='Ctrl+Enter'}) }
+                Send @{id=$m.id; result=@{items=@($request)}}
+            } else { Start-Sleep -Milliseconds 1500; Send @{ id = $m.id; result = @{ items = @() } } }
+        }
+        'action' {
+            $answer = $m.params.action + '-' + $m.params.item.data.pair
+            Send @{id=$m.id; result=@{effects=@(@{type='setQuery';text=$answer},@{type='keep'})}}
+        }
         'shutdown' { Send @{ id = $m.id; result = @{} }; exit 0 }
         default { if ($null -ne $m.id) { Send @{ id = $m.id; result = @{} } } }
     }
@@ -1489,6 +1501,41 @@ while ($null -ne ($line = $in.ReadLine())) {
     placement.setWindow(window);
     showOffScreen(window);
     launcher.setScope(Launcher::All);
+    if (pairingKeys) {
+        const auto until = [&](auto ready) {
+            QElapsedTimer timer;
+            timer.start();
+            while (!ready() && timer.elapsed() < 6000)
+                pump(10);
+            return ready();
+        };
+        launcher.handleShown();
+        for (bool keyboard : {true, false}) {
+            launcher.openedFromToast(u"test.slow"_s);
+            launcher.setQuery(u"slowfind pair #7"_s);
+            if (!until([&] {
+                    const auto* row = launcher.results()->at(0);
+                    return launcher.currentRow() == 0 && row && row->name == u"Code 123 456" && !launcher.stale();
+                })) {
+                check(false, u"pair request did not receive keyboard focus"_s);
+                break;
+            }
+            settle(window);
+            if (keyboard) {
+                QKeyEvent down(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+                QKeyEvent up(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier);
+                QCoreApplication::sendEvent(window, &down);
+                QCoreApplication::sendEvent(window, &up);
+            } else {
+                launcher.clickRow(0, false);
+            }
+            check(until([&] { return launcher.query() == u"accept-7"; }),
+                keyboard ? u"Enter did not approve request 7"_s : u"row click did not approve request 7"_s);
+        }
+        launcher.handleHidden();
+        window->hide();
+        return ok;
+    }
     auto* status = visualNamed(window->contentItem(), u"footerStatus"_s);
     auto* hints = visualNamed(window->contentItem(), u"footerKeyHints"_s);
     if (!status || !hints) {
@@ -2494,6 +2541,10 @@ int runResults(const QStringList& args)
         return checkHexPreview(&engine, out, args.contains(u"--narrow"_s), valueAfter(args, u"--width").toInt()) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--drop-pie-sources"_s))
         return checkDropPieSources(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--pairing-keys"_s))
+        return checkResidentPlugin(&engine, out, 680, true) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--clipboard-sync"_s))
+        return checkClipboardInteractions(&engine, out, ClipboardCheck::Sync) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--clipboard-rows"_s))
         return checkClipboardInteractions(&engine, out, ClipboardCheck::Rows) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--clipboard-sizing"_s))
@@ -2677,7 +2728,7 @@ int runResults(const QStringList& args)
     if (args.contains(u"--footer-tip"_s))
         return finish(window, checkFooterTip(&engine, out, valueAfter(args, u"--width", u"760"_s).toInt()) && saved);
     if (args.contains(u"--footer-status"_s))
-        return finish(window, checkFooterStatus(&engine, out, valueAfter(args, u"--width", u"760"_s).toInt()) && saved);
+        return finish(window, checkResidentPlugin(&engine, out, valueAfter(args, u"--width", u"760"_s).toInt(), false) && saved);
     if (args.contains(u"--shortcut-panel"_s))
         return finish(window, checkShortcutPanels(&engine, out) && saved);
     if (args.contains(u"--search-caret"_s))

@@ -1271,6 +1271,7 @@ Item {
                 page.frame.addControl(pinButton)
                 page.frame.addControl(eyeButton)
                 page.frame.addControl(groupButton)
+                page.frame.addControl(syncButton)
             }
 
             // The style's search field (Theme.searchField), as the launcher's
@@ -1474,12 +1475,51 @@ Item {
             }
 
             RowAction {
+                id: syncButton
+                objectName: "clipboardSyncButton"
+                visible: !page.simple && !page.intoField && !page.findingGroup
+                dpr: page.dpr
+                small: page.metrics.dense
+                anchors.right: eyeButton.left
+                anchors.rightMargin: 4
+                anchors.verticalCenter: parent.verticalCenter
+                iconName: "arrows-clockwise"
+                accent: page.clipboard.syncOnline
+                tip: page.clipboard.syncStatus.length ? qsTr("剪贴板同步 · %1").arg(page.clipboard.syncStatus) : qsTr("开启跨设备剪贴板同步")
+                Accessible.role: Accessible.Button
+                Accessible.name: tip
+                Accessible.onPressAction: page.clipboard.openSync()
+                onClicked: page.clipboard.openSync()
+
+                Rectangle {
+                    objectName: "clipboardSyncPending"
+                    visible: page.clipboard.syncPending > 0
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.rightMargin: -2
+                    anchors.topMargin: -2
+                    height: syncButton.small ? 13 : 15
+                    width: Math.max(height, Math.ceil(countText.implicitWidth) + 6)
+                    radius: height / 2
+                    color: Theme.accentFill
+                    Text {
+                        id: countText
+                        anchors.centerIn: parent
+                        font.pixelSize: syncButton.small ? 10 : 11
+                        font.weight: Font.DemiBold
+                        color: Theme.accentText
+                        text: page.clipboard.syncPending
+                    }
+                }
+            }
+
+            RowAction {
                 id: groupButton
                 objectName: "clipboardGroupButton"
                 visible: !page.simple
                 dpr: page.dpr
                 small: page.metrics.dense
-                anchors.right: eyeButton.left
+                anchors.right: syncButton.visible ? syncButton.left : eyeButton.left
                 anchors.rightMargin: 4
                 anchors.verticalCenter: parent.verticalCenter
                 glyph: "\uE8B7"
@@ -2420,6 +2460,10 @@ Item {
         target: !page.entryDragActive && pinButton.tipWanted ? pinButton : null
         text: pinButton.tip
         shortcut: pinButton.tipShortcut
+    }
+    HoverTip {
+        target: !page.entryDragActive && syncButton.tipWanted ? syncButton : null
+        text: syncButton.tip
     }
     HoverTip {
         target: !page.entryDragActive && groupButton.tipWanted ? groupButton : null

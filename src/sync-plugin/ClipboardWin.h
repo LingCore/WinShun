@@ -67,7 +67,9 @@ public:
 
     bool putText(const std::string& text, const std::string& originDeviceId) override;
     bool putImage(const Bytes& png, const std::string& originDeviceId) override;
-    bool putFiles(const std::vector<std::wstring>& paths, const std::string& originDeviceId) override;
+    std::function<std::string(const std::string&)> deviceName;
+    std::uint32_t sequence() const override { return ::GetClipboardSequenceNumber(); }
+    bool putFiles(const std::vector<std::wstring>& paths, const std::string& originDeviceId, std::uint32_t expected) override;
     // The invite code: pasted as text anywhere, but kept out of clipboard
     // histories, the cloud clipboard and every watcher, this one too.
     bool putSecret(const std::string& text);
@@ -83,7 +85,8 @@ private:
     void changedNow();
     std::optional<Copied> olePicture() const;
     std::optional<Copied> read(bool skipOurs, bool* busy);
-    bool write(const std::vector<std::pair<UINT, HGLOBAL>>& formats, const std::string& originDeviceId);
+    bool write(const std::vector<std::pair<UINT, HGLOBAL>>& formats, const std::string& originDeviceId,
+        std::optional<std::uint32_t> expected = {});
 
     CopiedHandler m_copied;
     std::function<void(const std::string&)> m_log;

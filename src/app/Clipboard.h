@@ -69,6 +69,9 @@ class Clipboard : public QObject {
     // Shown over another program that keeps the focus: the keys come from
     // KeyRouter (App), the search field shows its caret without the focus.
     Q_PROPERTY(bool keysRouted READ keysRouted NOTIFY keysRoutedChanged FINAL)
+    Q_PROPERTY(QString syncStatus READ syncStatus NOTIFY syncStatusChanged FINAL)
+    Q_PROPERTY(int syncPending READ syncPending NOTIFY syncStatusChanged FINAL)
+    Q_PROPERTY(bool syncOnline READ syncOnline NOTIFY syncStatusChanged FINAL)
     // Pinned (the button in its header, issue #8): it stays up, on top of the
     // others, through pastes, clicks elsewhere and other programs coming to
     // the front, and takes no focus: a click on an entry pastes into the
@@ -228,6 +231,7 @@ public:
         Compare, // two texts in the user's own compare program (comparetool, GitHub #803)
         OnlySource, // 只看从这个程序复制的: the search names the entry's program ("@微信"; GitHub #598)
         PasteTrimmed, PasteSpaces, PasteTabs, PasteJoined, PasteUpper, PasteLower,
+        SendSync,
         ShowTab = 500, // on a tab, + the hidden tab's place (hiddenTabKeys): back into the row
         MoveToGroup = 1000, // + the group's id
     };
@@ -340,6 +344,11 @@ public:
     QString separatorName() const;
     bool canUndo() const { return !m_removed.empty() || m_removedGroup.has_value(); }
 
+    QString syncStatus() const { return m_syncStatus; }
+    bool syncOnline() const { return m_syncOnline; }
+    int syncPending() const { return m_syncPending; }
+    void setSyncStatus(const QString& status, bool online, int pending = 0);
+    Q_INVOKABLE void openSync() { emit syncRequested({}, {}); }
     bool pinned() const { return m_pinned; }
     void setPinned(bool pinned);
     // Inside close(): the pin it drops is not to be acted on (App takes no keys back for a window on its way out).
@@ -582,6 +591,8 @@ signals:
     void browseStepRequested(); // own-window hotkey: next row, no paste on release
     void activeChanged();
     void keysRoutedChanged();
+    void syncStatusChanged();
+    void syncRequested(const QString& text, const QStringList& files);
     void pinnedChanged();
     void previewOpenChanged();
     void previewWidthChanged();
@@ -725,7 +736,7 @@ private:
     void saveAsFiles(int row, bool merged);
     static bool comparable(const std::vector<const Clip*>& clips); // two entries of words, none kept from view
     void compare(int row);
-    void sendLan(int row);
+    void sendSelection(int row, bool sync);
     void placeFile(); // showFile's, as things are now
 
     ClipStore* m_store;
@@ -775,6 +786,9 @@ private:
     bool m_dragging = false;
     bool m_saving = false; // saveAsFiles: from the menu until written
     bool m_sending = false; // preparing this selection, before choosing a device
+    QString m_syncStatus;
+    bool m_syncOnline = false;
+    int m_syncPending = 0;
     bool m_lanSendAvailable = false;
     bool m_lanSendUpdate = false;
     bool m_active = false;

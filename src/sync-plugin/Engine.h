@@ -61,7 +61,8 @@ public:
     virtual ~ClipboardSink() = default;
     virtual bool putText(const std::string& text, const std::string& originDeviceId) = 0; // '\n' line ends
     virtual bool putImage(const Bytes& png, const std::string& originDeviceId) = 0;
-    virtual bool putFiles(const std::vector<std::wstring>& paths, const std::string& originDeviceId) = 0;
+    virtual std::uint32_t sequence() const = 0;
+    virtual bool putFiles(const std::vector<std::wstring>& paths, const std::string& originDeviceId, std::uint32_t expected) = 0;
 };
 
 struct Options {
@@ -74,6 +75,7 @@ struct Options {
     bool autoWrite = true; // what comes goes on the clipboard
     bool shareFiles = true;
     std::uint64_t prefetchBytes = 0; // files up to this come by themselves (0: none, Mac顺's default)
+    std::uint64_t cacheBytes = 2ull * 1024 * 1024 * 1024;
     bool fileNotice = true; // a notification when files copied elsewhere wait here
     bool acceptPairing = true; // pairing asked for answered without the 2-minute window (Mac顺's default)
     bool paused = false; // nothing sent, nothing taken
@@ -83,9 +85,13 @@ struct Options {
     bool chinese = true; // the notifications' language
 };
 
+struct PairView;
+
 struct Events {
     std::function<void()> changed; // what the 同步 list shows changed
     std::function<void(const std::string& title, const std::string& text)> toast;
+    std::function<void(const std::string& title, const std::string& transferId)> fileOffered;
+    std::function<void(const PairView&)> pairingRequest;
     std::function<void(const std::string& line)> log; // nothing private: no text, no file names
 };
 
@@ -115,6 +121,7 @@ struct PairView {
     bool incoming = false; // another device asks to join ours
     std::string name;
     std::string platform;
+    std::string peerId; // identify the device after an incoming request was accepted
     std::string sas; // "" until the handshake is done
     enum class Stage { Connecting, Confirm, Done, Failed } stage = Stage::Connecting;
     std::string problem; // Failed: "pairing_closed", "declined", "unreachable", "lost"
@@ -123,11 +130,17 @@ struct PairView {
 struct FilesView {
     std::string transferId;
     std::string originName;
+    std::string firstName;
+    bool clipboardSkipped = false;
+    bool online = false;
+    std::int64_t expiresMs = 0;
     std::size_t files = 0; // copied as such (top level), not the files in the folders
     std::size_t folders = 0;
     std::uint64_t totalBytes = 0;
     std::uint64_t receivedBytes = 0;
     enum class Stage { Offered, Pulling, Ready, Failed } stage = Stage::Offered;
+    bool unavailable() const { return problem == "source_changed" || problem == "not_found"; }
+    bool pending() const { return stage == Stage::Offered || (stage == Stage::Failed && !unavailable()); }
     std::string problem;
     std::int64_t timestampMs = 0;
 };
@@ -152,6 +165,13 @@ struct Snapshot {
     bool paused = false;
     std::int64_t pairingLeftMs = 0; // the window open for new devices: how long still
     bool acceptingPairing = false; // pairing asked for is answered now (always, or the window)
+    struct LocalAddress {
+        std::string ip;
+        bool advertised = false;
+        bool publicNetwork = false;
+        bool operator==(const LocalAddress&) const = default;
+    };
+    std::vector<LocalAddress> addresses;
     std::vector<MemberView> members;
     std::vector<NearbyView> nearby;
     std::vector<PairView> pairs;
@@ -171,9 +191,9 @@ public:
     void setOptions(const Options& options); // name, switches, addresses (dataDir and the port stay)
 
     // This PC's clipboard changed: what it holds now. `target`: to that member only.
-    void localText(std::string text, const std::string& target = {});
-    void localImage(Bytes png, int width, int height, const std::string& target = {});
-    void localFiles(std::vector<std::wstring> paths, const std::string& target = {});
+    bool localText(std::string text, const std::string& target = {});
+    bool localImage(Bytes png, int width, int height, const std::string& target = {});
+    bool localFiles(std::vector<std::wstring> paths, const std::string& target = {});
 
     Snapshot snapshot() const;
     std::uint16_t port() const noexcept { return m_port.load(); }
@@ -186,13 +206,17 @@ public:
     void closePairing();
     // Ask to join the group of a device seen nearby (its id) or at "host:port".
     std::uint64_t pairWith(const std::string& deviceIdOrAddress);
-    void answerPair(std::uint64_t id, bool accept);
+    bool answerPair(std::uint64_t id, bool accept);
     void cancelPair(std::uint64_t id); // ours, or forget a finished one
     std::string invite() const; // the code, with this PC's address
     bool joinWithInvite(const std::string& text);
     void removeDevice(const std::string& deviceId); // a new key for the others
     // Onto the clipboard when here, or (toClipboard false: 存到下载) only into SharedFiles.
     void pullFiles(const std::string& transferId, bool toClipboard = true);
+    std::string originName(const std::string& id) const;
+    bool holdForSave(const std::string& id);
+    void releaseSave(const std::string& id);
+    std::size_t dismissFiles(const std::vector<std::string>& ids);
     void cancelPull(const std::string& transferId); // what came so far deleted
     // A received text or image put on the clipboard again (Enter in the list).
     bool rewrite(const std::string& eventId);
@@ -223,11 +247,17 @@ private:
         std::uint16_t peerPort = 0;
         std::int64_t updatedMs = 0;
     };
+    static constexpr std::int64_t kOfferLifetime = 24ll * 3600 * 1000;
+    static constexpr std::int64_t kReceivedLifetime = 7 * kOfferLifetime;
+    static constexpr std::size_t kOfferLimit = 20;
+    static constexpr std::size_t kMaxEntries = 20000; // files and folders in one copy
     struct OutgoingFile {
         std::wstring path;
         std::uint64_t size = 0;
+        std::int64_t modifiedMs = 0;
     };
     struct Outgoing { // files copied here, offered to the others
+        std::string target;
         std::vector<OutgoingFile> files; // by fileIndex (folders: empty path)
         std::int64_t createdMs = 0;
     };
@@ -242,8 +272,8 @@ private:
         FilesView view;
         std::string originId;
         std::vector<EntryIn> entries;
-        std::string eventKey; // timestamp + origin, for "is it still the newest"
-        std::int64_t eventTs = 0;
+        std::uint32_t sequence = 0;
+        bool saving = false;
         bool writeWhenDone = false;
         std::shared_ptr<std::atomic_bool> cancel;
     };
@@ -279,12 +309,12 @@ private:
     void serveFiles(const std::shared_ptr<Conn>& conn); // a file connection's requests
     // One file_pull_req answered through `emit` (chunks, then done or err);
     // false when `emit` failed (the connection is gone).
-    bool serveFile(const std::string& transferId, long long index, long long offset, const std::function<bool(Bytes)>& emit);
+    bool serveFile(const std::string& peer, const std::string& transferId, long long index, long long offset, const std::function<bool(Bytes)>& emit);
     bool sendPaced(const std::shared_ptr<Conn>& conn, Bytes plaintext); // waits while much is queued
     void relayed(const std::string& transferId, Bytes plaintext);
-    void send(const std::shared_ptr<Conn>& conn, Bytes plaintext);
+    bool send(const std::shared_ptr<Conn>& conn, Bytes plaintext);
     void sendJson(const std::shared_ptr<Conn>& conn, const winshun::Json& message);
-    void broadcast(const Bytes& plaintext, const std::string& target);
+    bool broadcast(const Bytes& plaintext, const std::string& target);
     std::vector<std::shared_ptr<Conn>> links() const; // authenticated sync connections
     void spawn(const char* what, std::function<void()> work);
     void reap(bool all);
@@ -309,11 +339,14 @@ private:
     bool newest(std::int64_t ts, const std::string& origin);
     void recordReceived(Received received);
     bool echoOf(const std::string& fingerprint);
-    std::string originName(const std::string& id) const;
 
     // Files
     void filesManifest(std::vector<std::wstring> paths, std::string target);
     void pull(const std::string& transferId);
+    static bool readEntries(const winshun::Json& message, Incoming& in);
+    void loadTransfers();
+    void flushTransfers();
+    void resetTransfersLocked();
     void sweepCache();
 
     // Discovery and the clock
@@ -349,13 +382,20 @@ private:
     std::atomic<int> m_linkCount {0}; // m_links.size(), for linked()
     std::set<std::shared_ptr<Conn>> m_conns; // every open connection
     std::map<std::string, Nearby> m_nearby;
+    std::vector<Snapshot::LocalAddress> m_localAddresses;
     std::map<std::string, std::int64_t> m_dialing; // "host:port" being dialed -> since
     std::int64_t m_pairingUntil = 0;
     std::map<std::string, std::int64_t> m_pairAsked; // who asked to pair (device id, or address), when
     std::map<std::uint64_t, Pair> m_pairs;
     std::uint64_t m_nextPair = 1;
+    bool m_transfersDirty = false;
+    std::map<std::string, bool> m_storedTransfers; // tick thread: key -> received in full
     std::map<std::string, Outgoing> m_outgoing;
     std::map<std::string, Incoming> m_incoming;
+    std::mutex m_sweepMutex;
+    std::string m_lastReady;
+    std::string m_clipboardFiles;
+    std::uint32_t m_clipboardSequence = 0;
     std::map<std::string, std::shared_ptr<Relay>> m_relays; // by transferId
     std::deque<Received> m_received;
     std::deque<std::pair<std::string, std::int64_t>> m_seenEvents; // event ids, for duplicates

@@ -1480,6 +1480,16 @@ void App::createPluginHost()
             return m_pluginUi && m_pluginUi->hasVisibleWindow(id);
         });
     }
+    const auto syncStatus = [this](const QString& id) {
+        if (id != u"winshun.sync" || !m_clipboard)
+            return;
+        const auto report = m_pluginHost->state(id).report;
+        const bool enabled = m_pluginHost->catalog().enabled(id);
+        m_clipboard->setSyncStatus(!enabled ? QString() : report ? report->text : tr("打开剪贴板同步"),
+            enabled && report && report->tone == u"ok", enabled && report ? report->badge : 0);
+    };
+    connect(m_pluginHost.get(), &plugin::Host::reportChanged, this, syncStatus);
+    connect(m_pluginHost.get(), &plugin::Host::stateChanged, this, syncStatus);
     connect(m_pluginHost.get(), &plugin::Host::stateChanged, this, [this](const QString& id) {
         if (!m_pluginHost->catalog().enabled(id)) {
             m_pluginKeyRelay->remove(id);
@@ -1571,7 +1581,16 @@ void App::createPluginHost()
                     }
                     if (!query.isEmpty()) {
                         m_launcher->openedFromToast(id);
-                        showLauncher(query);
+                        // Only a click on this transfer's notification may start
+                        // receiving. Merely typing/pasting a query never does.
+                        static const QRegularExpression receive(u"^\\S+ receive:([a-fA-F0-9-]{36})$"_s);
+                        const auto match = receive.match(query);
+                        if (id == u"winshun.sync" && match.hasMatch()) {
+                            showLauncher();
+                            m_launcher->runPluginCommand(id, u"sync"_s, u"receiveNotice"_s, match.captured(1), {});
+                        } else {
+                            showLauncher(query);
+                        }
                     }
                     m_launcher->applyPluginEffects(id, effects);
                 };
