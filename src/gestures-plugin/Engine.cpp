@@ -271,7 +271,7 @@ BarButton barButton(const Rule& rule, bool chinese)
         case Builtin::Undo: set(BarIcon::Undo); break;
         case Builtin::Redo: set(BarIcon::Redo); break;
         case Builtin::SelectAll: set(BarIcon::SelectAll); break;
-        case Builtin::WebSearch: set(BarIcon::Search, L"搜索", L"Search"); break;
+        case Builtin::WebSearch: set(BarIcon::Search, L"搜索或打开", L"Search or open"); break;
         case Builtin::FindInWinShun: set(BarIcon::Find, L"找文件", L"Find"); break;
         case Builtin::Translate: set(BarIcon::Translate); break;
         case Builtin::QrCode: set(BarIcon::QrCode, L"二维码", L"QR code"); break;
