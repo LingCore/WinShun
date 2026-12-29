@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QByteArray>
 #include <QDeadlineTimer>
 #include <QElapsedTimer>
 #include <QImage>
@@ -520,6 +521,31 @@ private:
     HexRows m_hex;
     bool m_hexAvailable = false;
     bool m_hexMode = false;
+    // Both sides of the Hex toggle, as last loaded: going back to a side of
+    // the same, unchanged file shows what was kept instead of reading it again.
+    struct HexSide {
+        QString path;
+        qint64 size = -1;
+        qint64 modified = 0;
+        Kind kind = Message;
+        bool hexAvailable = false;
+        bool hexMode = false;
+        QByteArray hexBytes;
+        qint64 hexTotalBytes = 0;
+        QImage image;
+        QSize imageSize;
+        QString summary;
+        QString textSummary;
+        QStringList facts;
+        QString message;
+        Plain plain = Formatted;
+        QString plainNote;
+        QString source;
+        QString folderIcon;
+        bool isDir = false;
+    };
+    std::optional<HexSide> m_hexFacts;
+    std::optional<HexSide> m_hexView;
     bool m_keepPlace = false; // ... in the window as it is: the button stays under the pointer
     int m_startRow = -1;
 
