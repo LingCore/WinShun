@@ -459,7 +459,7 @@ Window {
                 x: toolbar.rowX(width)
                 y: toolbar.panelY
                 height: toolbar.panelHeight
-                room: overlay.width - 8
+                room: Math.max(0, overlay.px(toolbar.toolbarArea.width) - 8)
                 annot: overlay.annotation
                 dpr: overlay.dpr
                 direction: toolbar.side === "below" ? 1 : -1

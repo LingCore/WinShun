@@ -1665,10 +1665,23 @@ int runToolbarPopups(const QStringList& args)
                 && screen.selection() != selection, u"the corner still resizes the selection"_s);
         session.annotation()->setTool(0);
         session.annotation()->pickColor();
-        mouse(QEvent::MouseMove, {360, 260}, Qt::NoButton);
+        mouse(QEvent::MouseMove, {410, 320}, Qt::NoButton);
         settle(window);
         check(session.annotation()->picking() && hintFits(), u"the eyedropper shows how to pick and cancel"_s);
         grab(u"eyedropper"_s);
+        auto* model = session.annotation();
+        model->pickColor(false);
+        model->setPanel({{u"cornerRadius"_s, 31}});
+        mouse(QEvent::MouseMove, {410, 320}, Qt::NoButton);
+        settle(window);
+        grab(u"rectangle"_s);
+        auto* reset = part(u"captureStyleReset"_s);
+        const bool reachable = reset && reset->isVisible() && QRectF(QPointF(), QSizeF(logical)).contains(boxOf(reset));
+        const auto radius = [&] { return model->panel().value(u"cornerRadius"_s).toInt(); };
+        const bool changed = radius() == 31;
+        if (reachable)
+            click(middle(reset));
+        check(reachable && changed && radius() != 31, u"last style button fits and resets the radius"_s);
         return finish(window, ok);
     }
     // The list's place: on the window, off its own button and off the other row.
