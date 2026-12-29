@@ -11,6 +11,8 @@
 //     dragged over a made-up screen (--interactive: on the screen, for a
 //     real mouse). --shift-aside: the toolbar and the size box out of the way
 //     of an element to add with Shift (GitHub #776).
+//     --frame: the window outline, a drag and the selection on a narrow screen.
+//     --corners: the radius slider with the toolbar above and below the selection.
 //     --brush: real overlay mouse routing, stabilized traces and pixel equality
 //     with the export compositor; --interactive accepts the real mouse instead.
 //     --brush-performance: visible 12-second, up-to-500-Hz stroke; records
