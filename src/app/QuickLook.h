@@ -152,6 +152,8 @@ private:
     QStringList m_skipTypes;
     unsigned m_held = 0; // HeldKeys, as last told
     QHash<QString, QElapsedTimer> m_journaled;
+    QJsonObject m_lastIgnored;
+    QElapsedTimer m_ignoredAt;
     QElapsedTimer m_openedAt; // since open() ran (for early closed-by-watch diagnostics)
     QJsonObject m_lastClosed; // display state before hiding, without the file or its location
     QElapsedTimer m_closedAt; // since close() ran (for stale-showing recovery guard)

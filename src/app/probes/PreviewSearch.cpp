@@ -1978,6 +1978,15 @@ bool checkPreviewReveal(QQmlEngine* engine, const QDir& output)
                 && !closed.value(u"cloaked"_s).toBool(true),
             u"diagnostics retain the preview's display state from before it was hidden"_s);
 
+        // #875: opening settings changes the foreground, and the second
+        // report falls inside the journal's throttle for the same reason.
+        for (int mask : {1, 8})
+            quickLook.recordIgnored(u"modifiers"_s, {{u"surface"_s, u"opus"_s}, {u"modifiers"_s, mask}});
+        const auto ignored = quickLook.diagnosticStatus().value(u"last_ignored"_s).toObject();
+        check(ignored.value(u"surface"_s).toString() == u"opus" && ignored.value(u"why"_s).toString() == u"modifiers"
+                && ignored.value(u"modifiers"_s).toInt() == 8 && ignored.value(u"ms_ago"_s).toInteger(-1) >= 0,
+            u"diagnostics keep the latest ignored preview even when the journal throttles it"_s);
+
         // The search panel embeds the same body, without PreviewWindow.
         {
             ContentPane pane(nullptr);

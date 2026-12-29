@@ -423,14 +423,23 @@ void QuickLook::journal(const QString& step, QJsonObject details)
 
 void QuickLook::recordIgnored(const QString& why, QJsonObject details)
 {
+    // Settings takes the foreground before diagnostics are exported (#875).
+    // Keep the latest report even when the journal suppresses a repeat.
+    m_lastIgnored = details;
+    m_lastIgnored[u"why"_s] = why;
+    m_ignoredAt.restart();
     journal(u"ignored:"_s + why, std::move(details));
 }
 
 QJsonObject QuickLook::diagnosticStatus() const
 {
     const QQuickWindow* window = m_preview ? m_preview->window() : nullptr;
+    QJsonObject ignored = m_lastIgnored;
+    if (m_ignoredAt.isValid())
+        ignored[u"ms_ago"_s] = m_ignoredAt.elapsed();
     return {
         {u"showing"_s, isShowing()},
+        {u"last_ignored"_s, ignored},
         {u"last_closed"_s, m_lastClosed},
         {u"last_open_ms_ago"_s, m_openedAt.isValid() ? m_openedAt.elapsed() : -1},
         {u"waiting"_s, m_waiting},

@@ -293,7 +293,7 @@ Listary、PowerToys 的“查找鼠标”默认也用双击 Ctrl，关掉其中�
 
 内容索引反复合并失败时，先导出诊断，别急着清空索引。旧索引里同一份内容重复编号的问题会在合并时处理。写盘告警统计的是整个进程的写入量，不能直接当成索引增加的大小。
 
-到 **设置 › 常规 › 诊断日志** 点“导出诊断日志”（文档预览失败时也可在预览底栏直接点“导出诊断”），把打开的文件夹里的 `WinShun-diagnostics.zip` 发到 GitHub Issues 或论坛。诊断包记的是版本、系统、磁盘、索引进度和错误、闪退时停在程序的哪个位置、文档预览组件的注册概况和失败错误码，以及界面显示、字体和剪贴板按键转发的状态、已装插件的版本和插件日志末尾（字显示不对时先导出再重启），不含设置、剪贴板内容、搜索历史和文档正文。
+到 **设置 › 常规 › 诊断日志** 点“导出诊断日志”（文档预览失败时也可在预览底栏直接点“导出诊断”），把打开的文件夹里的 `WinShun-diagnostics.zip` 发到 GitHub Issues 或论坛。诊断包记的是版本、系统、磁盘、索引进度和错误、闪退时停在程序的哪个位置、文档预览组件的注册概况和失败错误码、空格预览最近一次上报的跳过原因或监听恢复情况，以及界面显示、字体和剪贴板按键转发的状态、已装插件的版本和插件日志末尾（字显示不对时先导出再重启），不含设置、剪贴板内容、搜索历史和文档正文。
 
 </details>
 
@@ -602,7 +602,7 @@ In Coodesker 2, enable **使用系统原生菜单** (use the system menu) under 
 
 If content index merges keep failing, export diagnostics before clearing the index. Merging now handles copies assigned separate IDs by older versions. Disk write alerts count writes across the process, including data later replaced or removed.
 
-Under **Settings › General › Diagnostic logs**, click “Export diagnostic logs” (or click “Export diagnostics” directly in a failed document preview bar) and attach the `WinShun-diagnostics.zip` from the folder that opens to a GitHub issue. It holds the version, system, disks, indexing progress and errors, where the program stopped if it crashed, registered document preview handlers and recent failure codes, the installed plugins' versions and the tail of the plugin log, not your settings, clipboard, search history or document text.
+Under **Settings › General › Diagnostic logs**, click “Export diagnostic logs” (or click “Export diagnostics” directly in a failed document preview bar) and attach the `WinShun-diagnostics.zip` from the folder that opens to a GitHub issue. It holds the version, system, disks, indexing progress and errors, where the program stopped if it crashed, registered document preview handlers and recent failure codes, the last reported reason for skipping a Space preview or restoring its listener, the installed plugins' versions and the tail of the plugin log, not your settings, clipboard, search history or document text.
 
 </details>
 
