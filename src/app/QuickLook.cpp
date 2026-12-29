@@ -407,6 +407,17 @@ void QuickLook::journal(const QString& step, QJsonObject details)
     last.start();
     details[u"step"_s] = step;
     details[u"desktop"_s] = surface == u"desktop";
+    // A desktop organizer can own the focused list while Explorer answers
+    // for the desktop with an empty selection (#898). Never log its title.
+    if (surface == u"desktop" && step == u"nothing-selected" && m_root && m_root == ::GetForegroundWindow()) {
+        GUITHREADINFO gui {sizeof gui};
+        if (::GetGUIThreadInfo(::GetWindowThreadProcessId(m_root, nullptr), &gui) && gui.hwndFocus) {
+            details[u"focus_program"_s] = foreground::programOf(gui.hwndFocus);
+            wchar_t name[64] {};
+            if (::GetClassNameW(gui.hwndFocus, name, static_cast<int>(std::size(name))))
+                details[u"focus_class"_s] = QString::fromWCharArray(name);
+        }
+    }
     diagnostics::record(u"space-preview"_s, std::move(details));
 }
 

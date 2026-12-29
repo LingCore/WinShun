@@ -92,6 +92,14 @@ std::wstring nameOf(IShellItem* item, SIGDN kind)
     return name;
 }
 
+ComPtr<IShellItemArray> selectedItems(IFolderView2* view)
+{
+    ComPtr<IShellItemArray> selected;
+    if (FAILED(view->Items(SVGIO_SELECTION, IID_PPV_ARGS(&selected))))
+        return nullptr;
+    return selected;
+}
+
 } // namespace
 
 // The count first, then Items, not GetSelection: the same thing in Windows' own
@@ -101,18 +109,21 @@ std::wstring nameOf(IShellItem* item, SIGDN kind)
 ComPtr<IShellItemArray> selectionOf(IFolderView2* view)
 {
     int count = 0;
-    ComPtr<IShellItemArray> selected;
-    if (FAILED(view->ItemCount(SVGIO_SELECTION, &count)) || count <= 0
-        || FAILED(view->Items(SVGIO_SELECTION, IID_PPV_ARGS(&selected))))
+    if (FAILED(view->ItemCount(SVGIO_SELECTION, &count)) || count <= 0)
         return nullptr;
-    return selected;
+    return selectedItems(view);
 }
 
 ComPtr<IShellItem> chosenIn(IFolderView2* view)
 {
+    // A desktop organizer can leave Explorer's focus and selection state
+    // on an older icon (#898). Only a multi-selection needs a tie-breaker.
+    int count = 0;
+    if (FAILED(view->ItemCount(SVGIO_SELECTION, &count)) || count <= 0)
+        return nullptr;
     ComPtr<IShellItem> item;
     int focused = -1;
-    if (SUCCEEDED(view->GetFocusedItem(&focused)) && focused >= 0) {
+    if (count > 1 && SUCCEEDED(view->GetFocusedItem(&focused)) && focused >= 0) {
         PITEMID_CHILD child = nullptr;
         if (SUCCEEDED(view->Item(focused, &child)) && child) {
             DWORD state = 0;
@@ -122,7 +133,7 @@ ComPtr<IShellItem> chosenIn(IFolderView2* view)
         }
     }
     if (!item) {
-        if (const ComPtr<IShellItemArray> selected = selectionOf(view))
+        if (const ComPtr<IShellItemArray> selected = selectedItems(view))
             selected->GetItemAt(0, &item);
     }
     return item;

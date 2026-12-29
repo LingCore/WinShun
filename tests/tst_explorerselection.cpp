@@ -143,6 +143,8 @@ private slots:
         view->count = 1;
         view->stale = {m_beta};
         QCOMPARE(nameOf(ws::explorerselection::chosenIn(view.Get()).Get()), u"gamma.txt"_s);
+        view->focused = m_beta; // Explorer's own focus can also be stale.
+        QCOMPARE(nameOf(ws::explorerselection::chosenIn(view.Get()).Get()), u"gamma.txt"_s);
     }
 
     // ... then blank space: the count alone says so, both lists still name beta.
@@ -151,6 +153,7 @@ private slots:
         const auto view = Microsoft::WRL::Make<View>();
         view->picked = {m_beta};
         view->stale = {m_beta};
+        view->focused = m_beta;
         QVERIFY(!ws::explorerselection::chosenIn(view.Get()));
         QVERIFY(!ws::explorerselection::selectionOf(view.Get()));
     }

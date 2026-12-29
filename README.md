@@ -277,6 +277,13 @@ Listary、PowerToys 的“查找鼠标”默认也用双击 Ctrl，关掉其中�
 </details>
 
 <details>
+<summary><b>资源管理器能按空格预览，酷呆桌面上没反应？</b></summary>
+
+在酷呆桌面 2 的 **高级设置** 勾选 **使用系统原生菜单**，再重启酷呆桌面。关闭这项时，Win顺 可能读不到选中的图标。
+
+</details>
+
+<details>
 <summary><b>索引很慢，或者出了问题？</b></summary>
 
 到 **设置 › 常规 › 诊断日志** 点“导出诊断日志”（文档预览失败时也可在预览底栏直接点“导出诊断”），把打开的文件夹里的 `WinShun-diagnostics.zip` 发到 GitHub Issues 或论坛。诊断包记的是版本、系统、磁盘、索引进度和错误、闪退时停在程序的哪个位置、文档预览组件的注册概况和失败错误码，以及界面显示、字体和剪贴板按键转发的状态、已装插件的版本和插件日志末尾（字显示不对时先导出再重启），不含设置、剪贴板内容、搜索历史和文档正文。
@@ -568,6 +575,13 @@ With “Direct (administrator)” chosen, WinShun runs as administrator, and Win
 
 - **Memory**: mostly the file index while in use, about 30 MB per million files; on a PC with three million files the whole app uses about 150–230 MB while searching. About 20 seconds after the search box closes, WinShun gives what it no longer needs back to Windows, and Task Manager shows a few dozen MB (what the next opening needs stays); while 70 % or more of the PC's memory is in use and less than 4 GB of it is left, what the next opening and search need stays (given back then, other programs take it at once and the next search reads it back from the disk for seconds), and the rest goes back as usual. **Settings › Health** shows where it goes, and why it stayed up at rest when it did.
 - **Index location**: the index can move to another built-in drive under **Settings › General › Index location**.
+
+</details>
+
+<details>
+<summary><b>Space works in File Explorer but not on a Coodesker desktop?</b></summary>
+
+In Coodesker 2, enable **使用系统原生菜单** (use the system menu) under **高级设置** (advanced settings), then restart Coodesker. With this option off, WinShun may be unable to read the selected icon.
 
 </details>
 
