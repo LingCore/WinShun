@@ -373,8 +373,15 @@ bool checkClipboardInteractions(QQmlEngine* engine, const QDir& output, Clipboar
     if (!store.open(QDateTime::currentMSecsSinceEpoch())) { check(false, "temporary history could not open"); return false; }
     // Missing files stop before the native clipboard writer. The double
     // click still runs the production paste handler, safely on this fixture.
-    store.add(ClipCapture {.kind = ClipKind::Files,
-        .text = QDir::toNativeSeparators(temporary.filePath(u"不存在的演示文件.txt"_s))}, QDateTime::currentMSecsSinceEpoch());
+    if (mode == ClipboardCheck::Sync) {
+        const auto now = QDateTime::currentMSecsSinceEpoch();
+        store.add(ClipCapture {.kind = ClipKind::Text, .text = u"周五前确认印刷数量和装订方式"_s}, now - 180000);
+        store.add(ClipCapture {.kind = ClipKind::Text, .text = u"https://example.org/design"_s}, now - 120000);
+        store.add(ClipCapture {.kind = ClipKind::Text, .text = u"设计评审 · 周四下午三点 · 会议室 A"_s}, now - 60000);
+    } else {
+        store.add(ClipCapture {.kind = ClipKind::Files,
+            .text = QDir::toNativeSeparators(temporary.filePath(u"不存在的演示文件.txt"_s))}, QDateTime::currentMSecsSinceEpoch());
+    }
     ClipboardWatcher watcher({}, {});
     Clipboard clipboard(&store, &watcher);
     clipboard.setRowOptions(u"select"_s, u"standard"_s, SystemTheme::uiSize());
@@ -437,6 +444,9 @@ bool checkClipboardInteractions(QQmlEngine* engine, const QDir& output, Clipboar
         check(requests == 2 && selected == sample, "wrong history selection");
         QObject::disconnect(connection);
         check(saveGrab(window, output.filePath(u"clipboard-sync.png"_s)), "sync button did not render");
+        window->resize(760, window->height());
+        settle(window);
+        check(saveGrab(window, output.filePath(u"clipboard-wide.png"_s)), "wide clipboard did not render");
         clipboard.setSyncStatus(u"1 online"_s, true);
         check(badge && !badge->isVisible(), "clearing inbox must hide its badge");
         check(!watcher.running(), "must not watch the native clipboard");
