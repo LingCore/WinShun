@@ -195,13 +195,42 @@ Window {
         readonly property int gap: 4
 
         function snapped(v) { return Math.round(v * dpr) / dpr }
+        // The chip can span two or more lines. Only use the blank space
+        // beside them when it clears every line it would touch.
+        function besideLines(y: real): real {
+            if (edit.effectiveHorizontalAlignment !== TextEdit.AlignLeft)
+                return -1
+            let x = 0
+            const stop = Math.min(y + height, edit.contentHeight)
+            let row = Math.max(0, y)
+            while (row < stop) {
+                const pos = edit.positionAt(edit.width - 1, row + 0.5)
+                if (pos < 0)
+                    return -1
+                const end = edit.positionToRectangle(pos)
+                if (end.y > row + 0.5 || end.y + end.height <= row)
+                    return -1 // a soft wrap can put the caret on the next line
+                x = Math.max(x, end.x + end.width + gap)
+                row = end.y + end.height
+            }
+            return x + width <= edit.width ? x : -1
+        }
         function place() {
             const cursor = edit.cursorRectangle
             const under = cursor.y + cursor.height + gap
             const over = cursor.y - height - gap
             const top = chip.scroller.contentY - room
             const bottom = chip.scroller.contentY + chip.scroller.height + room - height
-            let to = edit.cursorPosition >= edit.selectionEnd ? under : over
+            const forward = edit.cursorPosition >= edit.selectionEnd
+            let to = forward ? under : over
+            if ((forward ? to > bottom : to < top) && cursor.y + cursor.height >= top && cursor.y <= bottom + height) {
+                const y = Math.max(top, Math.min(forward ? cursor.y : cursor.y + cursor.height - height, bottom))
+                const x = besideLines(y)
+                if (x >= 0) {
+                    spot = Qt.point(x, y)
+                    return
+                }
+            }
             if (to > bottom)
                 to = over
             if (to < top)

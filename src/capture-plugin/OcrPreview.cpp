@@ -1,4 +1,4 @@
-// --preview-ocr <dir> [--pictures|--bubble|--translation] [--english|--russian|--traditional]:
+// --preview-ocr <dir> [--pictures|--bubble|--translation|--selection] [--english|--russian|--traditional]:
 // OcrPanel and OcrBubble off the screen across their states, shapes and languages.
 #include "CapturePreview.h"
 
@@ -265,6 +265,42 @@ int runOcr(const QStringList& args)
         showOffScreen(window);
         settle(window);
         return finish(window, previewOcrPictures(window, reader, out));
+    }
+    if (args.contains(u"--selection"_s)) {
+        int ticket = 0;
+        QObject::connect(&reader, &capture::CaptureOcr::translateRequested, &reader, [&](const QString&, int t) { ticket = t; });
+        reader.showText(u"参会提醒\n周四下午三点在三楼会议室开会。\n请带上本月的项目进度表。\n周四见。"_s);
+        reader.translate(reader.text());
+        reader.setTranslation(ticket, capture::CaptureOcr::Translated::Done,
+            u"Meeting reminder\nThursday, 3 pm\nThird floor conference room\nPlease bring this month's progress report.\nThank you.\nSee you there."_s);
+        showOffScreen(window);
+        settle(window);
+        const auto clearOfText = [&](const QString& field, const QString& button, bool backwards) {
+            auto* edit = window->findChild<QQuickItem*>(field);
+            auto* chip = window->findChild<QQuickItem*>(button);
+            if (!edit || !chip)
+                return false;
+            const int length = edit->property("length").toInt();
+            QMetaObject::invokeMethod(edit, "select", Q_ARG(int, backwards ? length : 0), Q_ARG(int, backwards ? 0 : length));
+            settle(window);
+            const auto box = chip->mapRectToItem(edit, chip->boundingRect());
+            const int end = backwards ? int(edit->property("text").toString().indexOf(u'\n')) : length;
+            QRectF lineEnd;
+            if (!QMetaObject::invokeMethod(edit, "positionToRectangle", Q_RETURN_ARG(QRectF, lineEnd), Q_ARG(int, end)))
+                return false;
+            const bool outside = backwards ? box.bottom() <= lineEnd.top() : box.top() >= lineEnd.bottom();
+            const bool clear = chip->isVisible() && box.right() <= edit->width() + 1
+                && (outside || (box.left() >= lineEnd.right() && box.bottom() > lineEnd.top() && box.top() < lineEnd.bottom()));
+            note(u"%1 backwards=%2 at %3,%4: %5"_s.arg(button).arg(backwards).arg(box.x()).arg(box.y()).arg(clear ? u"ok"_s : u"FAIL"_s));
+            return clear;
+        };
+        bool ok = true;
+        for (bool backwards : {false, true}) {
+            ok &= clearOfText(u"ocrWords"_s, u"copySelectedWords"_s, backwards);
+            ok &= clearOfText(u"ocrTranslationText"_s, u"copySelectedTranslation"_s, backwards);
+            ok &= saveGrab(window, out.filePath(backwards ? u"first-line.png"_s : u"last-line.png"_s));
+        }
+        return finish(window, ok);
     }
     // --translation: 翻译's part under the words (#191) in its states, ocr-translation-<state>.png.
     if (args.contains(u"--translation"_s)) {
