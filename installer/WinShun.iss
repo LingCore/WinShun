@@ -321,6 +321,9 @@ const
   MessageWindowClass = 'WinShun.MessageWindow';
   WM_CLOSE = $0010;
 
+function GetTickCount64(): Int64;
+  external 'GetTickCount64@kernel32.dll stdcall';
+
 function WinShunRunning(): Boolean;
 var
   ResultCode: Integer;
@@ -571,7 +574,8 @@ var
 // quit it then.
 function CloseWinShun(Exe: String): Boolean;
 var
-  ResultCode, Waited: Integer;
+  ResultCode: Integer;
+  Deadline: Int64;
 begin
   Result := True;
   MoveRelayAside();
@@ -591,11 +595,13 @@ begin
     PostMessage(FindWindowByClassName(MessageWindowClass), WM_CLOSE, 0, 0)
 #endif
   ;
-  Waited := 0;
-  while WinShunRunning() and (Waited < 15000) do
+  // Count time in tasklist too: thirty calls alone can add ten seconds.
+  Deadline := GetTickCount64() + 15000;
+  while GetTickCount64() < Deadline do
   begin
+    if not WinShunRunning() then
+      exit;
     Sleep(500);
-    Waited := Waited + 500;
   end;
   if WinShunRunning() then
   begin
@@ -1036,21 +1042,25 @@ var
 // until the next restart Win顺 would walk whole disks without it (GitHub #97).
 procedure StopIndexService();
 var
-  ResultCode, Waited: Integer;
+  ResultCode: Integer;
+  Deadline, NextStop: Int64;
 begin
   if not Exec(ExpandConstant('{sys}\sc.exe'), 'stop WinShun', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
     exit;
   if (ResultCode <> 0) and (ResultCode <> 1061) then
     exit; // not installed (1060), or not running (1062)
   ServiceStopped := True;
-  Waited := 0;
-  while (Waited < 15000) and Exec(ExpandConstant('{cmd}'), '/C sc query WinShun | find "STOPPED"', '', SW_HIDE,
+  Deadline := GetTickCount64() + 15000;
+  NextStop := GetTickCount64() + 2000;
+  while (GetTickCount64() < Deadline) and Exec(ExpandConstant('{cmd}'), '/C sc query WinShun | find "STOPPED"', '', SW_HIDE,
           ewWaitUntilTerminated, ResultCode) and (ResultCode <> 0) do
   begin
     Sleep(500);
-    Waited := Waited + 500;
-    if Waited mod 2000 = 0 then
+    if (GetTickCount64() >= NextStop) and (GetTickCount64() < Deadline) then
+    begin
       Exec(ExpandConstant('{sys}\sc.exe'), 'stop WinShun', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+      NextStop := GetTickCount64() + 2000;
+    end;
   end;
 end;
 
@@ -1205,9 +1215,6 @@ function RmGetList(Session: DWORD; var Needed, Count: DWORD; var Infos: TRmProce
 function RmEndSession(Session: DWORD): DWORD;
   external 'RmEndSession@rstrtmgr.dll stdcall delayload';
 
-function GetTickCount(): DWORD;
-  external 'GetTickCount@kernel32.dll stdcall';
-
 var
   // FilesInUse: one of the programs it listed is Win顺's own (WinShun*.exe),
   // which lets go by itself; any other may hold the files for good.
@@ -1322,7 +1329,6 @@ var
   I, N: Integer;
   Target: String;
 begin
-  Left.Clear;
   if AsideFrom = nil then
   begin
     AsideFrom := TStringList.Create;
@@ -1455,94 +1461,79 @@ begin
       Result := Result + '· …' + #13#10;
 end;
 
-// What has Win顺's files open: a line ("· name") for each program, the AI
-// tool's name for a relay; '' when nothing does. When Restart Manager itself
-// fails (no session, no answer) it is logged and '' is returned too: Setup
-// then goes on as it did before this check, and a file still in use is met by
-// Inno Setup's own handling (it retries, then asks Retry / Skip / Cancel,
-// naming the file), so nothing is lost but the nicer list.
-function FilesInUse(): String;
+// Ask only about files that failed FileHeld's open. A reader of an unrelated
+// file must not put the whole update on the long wait for Win顺's own processes.
+function FilesInUse(Files: TStringList): String;
 var
   Session, Needed, Count, Reasons, Status: DWORD;
   Infos: TRmProcessInfos;
-  Files: TStringList;
   Names: array of String;
   I, Pid, Parent: Integer;
   Key, Name, Image, Path, Command, Tool, Line: String;
 begin
   Result := '';
   HoldersOwn := False;
-  if not DirExists(ExpandConstant('{app}')) then
-    exit;
-  Files := TStringList.Create;
   try
+    SetArrayLength(Names, Files.Count);
+    for I := 0 to Files.Count - 1 do
+      Names[I] := Files[I];
+    Key := StringOfChar(' ', 64); // CCH_RM_SESSION_KEY + 1
+    Status := RmStartSession(Session, 0, Key);
+    if Status <> 0 then
+    begin
+      Log(Format('Restart Manager: RmStartSession failed (%d)', [Status]));
+      exit;
+    end;
     try
-      CollectFiles(ExpandConstant('{app}'), Files);
-      if Files.Count = 0 then
-        exit;
-      SetArrayLength(Names, Files.Count);
-      for I := 0 to Files.Count - 1 do
-        Names[I] := Files[I];
-      Key := StringOfChar(' ', 64); // CCH_RM_SESSION_KEY + 1
-      Status := RmStartSession(Session, 0, Key);
+      Status := RmRegisterFiles(Session, Files.Count, Names, 0, 0, 0, 0);
       if Status <> 0 then
       begin
-        Log(Format('Restart Manager: RmStartSession failed (%d)', [Status]));
+        Log(Format('Restart Manager: RmRegisterResources failed (%d)', [Status]));
         exit;
       end;
-      try
-        Status := RmRegisterFiles(Session, Files.Count, Names, 0, 0, 0, 0);
-        if Status <> 0 then
-        begin
-          Log(Format('Restart Manager: RmRegisterResources failed (%d)', [Status]));
-          exit;
-        end;
-        Needed := 0;
-        Count := RmBuffer;
-        Reasons := 0;
-        Status := RmGetList(Session, Needed, Count, Infos, Reasons);
-        if Status <> 0 then
-        begin
-          // 234 (ERROR_MORE_DATA): more than RmBuffer programs, which Needed
-          // says; no list to show then.
-          Log(Format('Restart Manager: RmGetList failed (%d), %d in use', [Status, Needed]));
-          exit;
-        end;
-        for I := 0 to Count - 1 do
-        begin
-          Pid := Infos.Items[I].Process.ProcessId;
-          Name := CharsText(Infos.Items[I].AppName);
-          Image := '';
-          if ProcessInfo(Pid, Image, Path, Command, Parent) and (CompareText(Image, 'svchost.exe') = 0) then
-          begin
-            // A Windows service glancing at a program just started or ended (the
-            // inventory service): it lets go by itself, and Setup retries a file a
-            // few times anyway. Nothing the user could close.
-            Log(Format('In use by process %d (%s), not listed: %s', [Pid, Image, Name]));
-            continue;
-          end;
-          if CompareText(Image, 'WinShunMcp.exe') = 0 then
-          begin
-            Tool := AiToolOf(Pid);
-            if Tool = '' then
-              Tool := CustomMessage('AiTool');
-            Name := FmtMessage(CustomMessage('FilesInUseAi'), [Tool]);
-          end;
-          Log(Format('In use by process %d (%s): %s', [Pid, Image, Name]));
-          if Pos('winshun', Lowercase(Image)) = 1 then
-            HoldersOwn := True;
-          Line := '· ' + Name + #13#10;
-          if Pos(Line, Result) = 0 then
-            Result := Result + Line;
-        end;
-      finally
-        RmEndSession(Session);
+      Needed := 0;
+      Count := RmBuffer;
+      Reasons := 0;
+      Status := RmGetList(Session, Needed, Count, Infos, Reasons);
+      if Status <> 0 then
+      begin
+        // 234 (ERROR_MORE_DATA): more than RmBuffer programs, which Needed
+        // says; no list to show then.
+        Log(Format('Restart Manager: RmGetList failed (%d), %d in use', [Status, Needed]));
+        exit;
       end;
-    except
-      Log('Restart Manager: ' + GetExceptionMessage);
+      for I := 0 to Count - 1 do
+      begin
+        Pid := Infos.Items[I].Process.ProcessId;
+        Name := CharsText(Infos.Items[I].AppName);
+        Image := '';
+        if ProcessInfo(Pid, Image, Path, Command, Parent) and (CompareText(Image, 'svchost.exe') = 0) then
+        begin
+          // A Windows service glancing at a program just started or ended (the
+          // inventory service): it lets go by itself, and Setup retries a file a
+          // few times anyway. Nothing the user could close.
+          Log(Format('In use by process %d (%s), not listed: %s', [Pid, Image, Name]));
+          continue;
+        end;
+        if CompareText(Image, 'WinShunMcp.exe') = 0 then
+        begin
+          Tool := AiToolOf(Pid);
+          if Tool = '' then
+            Tool := CustomMessage('AiTool');
+          Name := FmtMessage(CustomMessage('FilesInUseAi'), [Tool]);
+        end;
+        Log(Format('In use by process %d (%s): %s', [Pid, Image, Name]));
+        if Pos('winshun', Lowercase(Image)) = 1 then
+          HoldersOwn := True;
+        Line := '· ' + Name + #13#10;
+        if Pos(Line, Result) = 0 then
+          Result := Result + Line;
+      end;
+    finally
+      RmEndSession(Session);
     end;
-  finally
-    Files.Free;
+  except
+    Log('Restart Manager: ' + GetExceptionMessage);
   end;
 end;
 
@@ -1591,8 +1582,8 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Tools, Holders, Programs: String;
-  Tries, ResultCode: Integer;
-  Since, Waited, Allowed: DWORD;
+  ResultCode: Integer;
+  Since, Waited, Allowed: Int64;
   Held, Left: TStringList;
 begin
   NoteDesktopLink(); // first: before a file of the new version is there
@@ -1610,25 +1601,18 @@ begin
   RemoveRunAsAdmin(HKCU);
   if IsAdminInstallMode then
     RemoveRunAsAdmin(HKLM64);
-  // Closed, the programs still running from {app} ended, then looked at
-  // whether a file is still held (FileHeld: the files themselves are asked,
-  // not Restart Manager, whose list also has readers that let a file be
-  // replaced, security software for one, GitHub #97). A program ended just now
-  // takes a moment to let go: a few seconds are waited, on the clock, 90 for
-  // Win顺's own (a WinShun.exe whose WebDAV read hung at exit is only let go
-  // when WebClient gives the request up, ~61 s, see pitfalls.md), with what is
-  // waited for on the page. What is held after that is moved out of the way
-  // (MoveHeldAside) and the install goes on. Only a file that cannot be moved
-  // either stops it: asked about (Retry closes everything again), or, silent,
-  // given up with the old version as it was and the reason in the log for
-  // Win顺 to tell ("Update blocked by", read by update::setupBlockedBy).
+  // Once Win顺 is closed, a library loaded elsewhere may stay that way for
+  // hours. Try the rename right away. Give an unknown holder or a failed
+  // rename a short grace period, and our own processes time to finish (a
+  // stuck WebDAV read can take ~61 s). Only a file that still cannot move
+  // blocks the update ("Update blocked by", read by update::setupBlockedBy).
   Held := TStringList.Create;
   Left := TStringList.Create;
   try
     RemoveAsideFiles(ExpandConstant('{app}')); // an earlier Setup's, let go by now
-    Tries := 0;
-    Since := GetTickCount();
+    Since := GetTickCount64();
     repeat
+      Log('Preparing to replace files: closing WinShun');
       // The installed copy if there is one; a portable copy is ended.
       if not CloseWinShun(ExpandConstant('{app}\{#AppExe}')) then
       begin
@@ -1638,20 +1622,31 @@ begin
         Result := CustomMessage('NotClosed');
         exit;
       end;
+      Log('WinShun closed: stopping the service and helpers');
       if IsAdminInstallMode then
         StopIndexService(); // there is no service when installed for the user alone
       if EndProgramsOfApp() then
         Sleep(500); // for the files to be let go
+      Log('Checking for held files');
       HeldFiles(Held);
-      Tries := Tries + 1;
+      Left.Clear; // a file that could not move last time may now be free
       if Held.Count = 0 then
         break;
-      Holders := HoldersInLine(FilesInUse()); // who, for the page, the log and the question; sets HoldersOwn
+      Holders := HoldersInLine(FilesInUse(Held)); // who, for the page, the log and the question; sets HoldersOwn
       if HoldersOwn then
         Allowed := 90000
       else
         Allowed := 4000;
-      Waited := GetTickCount() - Since;
+      Waited := GetTickCount64() - Since;
+      if (Waited >= Allowed) or ((Holders <> '') and not HoldersOwn) then
+      begin
+        MoveHeldAside(Held, Left);
+        if Left.Count = 0 then
+        begin
+          Log(Format('%d held file(s) moved out of the way (held by: %s); installing', [Held.Count, Holders]));
+          break;
+        end;
+      end;
       if Waited < Allowed then
       begin
         if Holders <> '' then
@@ -1662,12 +1657,6 @@ begin
         Sleep(1000);
         continue;
       end;
-      MoveHeldAside(Held, Left);
-      if Left.Count = 0 then
-      begin
-        Log(Format('%d held file(s) moved out of the way (held by: %s); installing', [Held.Count, Holders]));
-        break;
-      end;
       Log('Update blocked by: ' + Holders + ' (' + ExtractFileName(Left[0]) + ')');
       if WizardSilent() then
         break;
@@ -1677,7 +1666,7 @@ begin
         Programs := '';
       if SuppressibleMsgBox(FmtMessage(CustomMessage('FilesStuck'), [LinesOf(Left), Programs]), mbError, MB_RETRYCANCEL, IDCANCEL) <> IDRETRY then
         break;
-      Since := GetTickCount(); // asked to try again: the wait from the start
+      Since := GetTickCount64(); // asked to try again: the wait from the start
     until False;
     if Left.Count > 0 then
     begin

@@ -98,7 +98,7 @@ function Install([string] $setup, [string] $app, [string] $log, [string] $more =
     }
     @{ exit = $process.ExitCode; seconds = [Math]::Round($watch.Elapsed.TotalSeconds, 1) }
 }
-function Hold([string] $how, [string] $file) {
+function Hold([string] $how, [string] $file, [string] $releaseWhen = '') {
     # Another program, not Setup's and not from the program folder: PowerShell itself.
     $ready = "$file.held-flag"
     $body = switch ($how) {
@@ -106,7 +106,10 @@ function Hold([string] $how, [string] $file) {
         'no-sharing' { "`$s = [IO.File]::Open('$file', 'Open', 'Read', 'None')" } # nobody else may touch it
         'reader' { "`$s = [IO.File]::Open('$file', 'Open', 'Read', 'Read, Delete')" } # as security software reads
     }
-    $command = "$body; Set-Content -LiteralPath '$ready' -Value 1; Start-Sleep 600"
+    $wait = if ($releaseWhen) {
+        "for (`$i = 0; `$i -lt 1200 -and -not (Test-Path -LiteralPath '$releaseWhen'); `$i++) { Start-Sleep -Milliseconds 50 }; `$s.Dispose()"
+    } else { 'Start-Sleep 600' }
+    $command = "$body; Set-Content -LiteralPath '$ready' -Value 1; $wait"
     $process = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList '-NoProfile', '-Command', $command -WindowStyle Hidden -PassThru
     $started.Add($process)
     for ($i = 0; $i -lt 100 -and -not (Test-Path -LiteralPath $ready); $i++) { Start-Sleep -Milliseconds 100 }
@@ -178,6 +181,14 @@ Case 'own-programs-running' {
     $r = Install $setup2 $app $log
     & $check ($r.exit -eq 0) "exit $($r.exit)"
     & $check ($own.HasExited -and $helper.HasExited) 'a program running from the folder was left running'
+    # Measure just the close phase. The 15 s for saving data includes tasklist
+    # calls, with some margin here for the relay check and taskkill itself.
+    $phases = @(Select-String -LiteralPath $log -SimpleMatch 'Preparing to replace files: closing WinShun', 'WinShun closed: stopping')
+    $start, $end = $phases | Select-Object -First 2 | ForEach-Object {
+        [datetime]::ParseExact($_.Line.Substring(0, 23), 'yyyy-MM-dd HH:mm:ss.fff', [cultureinfo]::InvariantCulture)
+    }
+    $seconds = ($end - $start).TotalSeconds
+    & $check ($seconds -ge 15 -and $seconds -lt 23) "closing the unresponsive program took $seconds s"
     & $check ((Version $app) -eq '2' -and (Is $app 'WsSetupTest.exe' 2)) 'version 2 is not in place'
     $r
 }
@@ -191,6 +202,10 @@ Case 'library-loaded-elsewhere' {
     & $check (-not $holder.HasExited) 'the other program was ended (it is not ours to end)'
     & $check (@(AsideFiles $app).Count -eq 1) "expected the one old copy beside it, found $(@(AsideFiles $app).Count)"
     & $check (LogHas $log 'moved out of the way') 'the log does not say what was moved'
+    # When Restart Manager identifies our holder, one pass suffices. Counting passes
+    # keeps this independent of the time Windows takes to start Setup on a busy PC.
+    $checks = @(Select-String -LiteralPath $log -SimpleMatch "In use by process $($holder.Id) (")
+    & $check ($checks.Count -le 1) "checked the same external DLL holder $($checks.Count) times before moving the file"
     Release $holder
     $again = Install $setup2 $app "$log.again.log"
     & $check ($again.exit -eq 0 -and @(AsideFiles $app).Count -eq 0) 'the old copy was not removed by the next Setup once let go'
@@ -203,6 +218,17 @@ Case 'file-read-by-another' {
     $r = Install $setup2 $app $log
     & $check ($r.exit -eq 0) "exit $($r.exit): the update did not go through"
     & $check ((Version $app) -eq '2' -and (Is $app 'fonts\Font.ttf' 2)) 'version 2 is not in place'
+    $r
+}
+Case 'file-free-on-retry' {
+    # The other lock goes away after the DLL was moved. The first failed rename
+    # must not block installation when the next check finds everything free.
+    param($app, $log, $check)
+    $loaded = Hold 'loaded' "$app\Lib.dll"
+    $locked = Hold 'no-sharing' "$app\fonts\Font.ttf" "$app\Lib.dll.wsold"
+    $r = Install $setup2 $app $log
+    & $check ($r.exit -eq 0 -and (Is $app 'Lib.dll' 2) -and (Is $app 'fonts\Font.ttf' 2)) "exit $($r.exit) after a temporary lock"
+    & $check (-not $loaded.HasExited) 'the DLL holder was ended'
     $r
 }
 Case 'file-nobody-may-touch' {
