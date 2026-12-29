@@ -22,6 +22,9 @@
 #include "ClipboardDisplay.h"
 #include "DisplayRows.h"
 #include "DiagnosticLog.h"
+#include "DialogBar.h"
+#include "platform/DialogJump.h"
+#include "SearchEngine.h"
 #include "AppCatalog.h"
 #include "UserAppsSettings.h"
 #include "IndexService.h"
@@ -936,6 +939,55 @@ bool checkSettingsSearch(QQuickWindow* window, QQuickItem* input, QObject* setti
 
 } // namespace
 
+struct DialogJumpProbe {
+    static bool check(QQmlEngine* engine, QQuickWindow* dialog, const QDir& out)
+    {
+        // Exercise replacement and release without taking any real system
+        // shortcut. The preview window stands in for the followed dialog.
+        QStringList changes;
+        DialogJump::Callbacks callbacks;
+        callbacks.setHotkey = [&](const QString& keys) { changes.append(keys); return true; };
+        {
+            DialogJump jump(std::move(callbacks));
+            jump.setHotkey(u"Ctrl+G"_s);
+            if (jump.registered())
+                return false;
+            const auto hwnd = reinterpret_cast<HWND>(dialog->winId());
+            jump.setDialog(hwnd, false);
+            jump.setHotkey(u"Ctrl+Q"_s);
+            jump.setHotkey(u"Ctrl+Q"_s);
+            jump.setHotkey({}); // clipboard takes the keys
+            jump.setHotkey(u"Ctrl+Q"_s);
+            jump.setDialog(nullptr, false);
+        }
+        if (changes != QStringList {u"Ctrl+G"_s, {}, u"Ctrl+Q"_s, {}, u"Ctrl+Q"_s, {}})
+            return false;
+
+        QTemporaryDir dir;
+        if (!dir.isValid())
+            return false;
+        IndexService index(dir.path(), {});
+        SearchEngine search(&index);
+        DialogBar bar(&search, nullptr, nullptr, {});
+        bar.m_explorer = {u"C:\\Documents\\Project files"_s};
+        bar.setJumpHotkey(u"Ctrl+Q"_s);
+        QQmlComponent component(engine, u"WinShun"_s, u"DialogBarWindow"_s);
+        std::unique_ptr<QObject> object(component.createWithInitialProperties({{u"bar"_s, QVariant::fromValue(&bar)}}));
+        auto* window = qobject_cast<QQuickWindow*>(object.get());
+        if (!window)
+            return false;
+        bar.setWindow(window);
+        window->resize(760, bar.barHeight());
+        showOffScreen(window);
+        settle(window);
+        if (!saveGrab(window, out.filePath(u"bar.png"_s)))
+            return false;
+        window->setWidth(480);
+        settle(window);
+        return saveGrab(window, out.filePath(u"bar-narrow.png"_s));
+    }
+};
+
 int runSettings(const QStringList& args)
 {
     const QDir out(valueAfter(args, kSettingsFlag));
@@ -1246,6 +1298,40 @@ int runSettings(const QStringList& args)
     QMetaObject::invokeMethod(window, "loadAllPages");
     settle(window);
 
+    if (args.contains(u"--dialog-jump-recorder"_s)) {
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, window->property("integrationPage")), Q_ARG(QVariant, 3));
+        settle(window);
+        auto* recorder = visualNamed(window->contentItem(), u"dialogJumpRecorder"_s);
+        if (!recorder || !recorder->isVisible() || !saveGrab(window, out.filePath(u"jump.png"_s)))
+            return finish(window, false);
+        // A chord held by another program. Do not probe the user's real shortcuts.
+        editor->setHotkeyProbe([](unsigned, unsigned vk) { return vk != 'W'; });
+        const auto press = [&](int key, Qt::KeyboardModifiers mods) {
+            recorder->forceActiveFocus();
+            QKeyEvent down(QEvent::KeyPress, key, mods);
+            QKeyEvent up(QEvent::KeyRelease, key, mods);
+            QCoreApplication::sendEvent(window, &down);
+            QCoreApplication::sendEvent(window, &up);
+            settle(window);
+            return !editor->recordingHotkey();
+        };
+        const auto shows = [&](QStringView keys) {
+            return editor->dialogJumpHotkey() == keys && recorder->property("hotkey").toString() == keys;
+        };
+        bool ok = shows(u"Ctrl+G") && press(Qt::Key_Q, Qt::ControlModifier) && shows(u"Ctrl+Q")
+            && press(Qt::Key_Escape, Qt::NoModifier) && shows(u"Ctrl+Q")
+            && press(Qt::Key_W, Qt::ControlModifier) && !editor->dialogJumpHotkeyError().isEmpty() && shows(u"Ctrl+Q")
+            && saveGrab(window, out.filePath(u"jump-conflict.png"_s));
+        editor->setDialogJump(false);
+        ok = ok && !recorder->isVisible();
+        editor->setDialogJump(true);
+        ok = ok && recorder->isVisible() && shows(u"Ctrl+Q") && press(Qt::Key_Backspace, Qt::NoModifier)
+            && shows(u"Ctrl+G") && editor->dialogJumpHotkeyError().isEmpty();
+        ok = ok && DialogJumpProbe::check(&engine, window, out);
+        if (!ok)
+            qWarning("dialog jump: recording, conflict, toggle or reset failed");
+        return finish(window, ok);
+    }
     if (args.contains(u"--entry-recorder"_s)) {
         QString recorded;
         const auto connection = QObject::connect(editor, &SettingsEditor::clipboardEntryHotkeyRequested, window,

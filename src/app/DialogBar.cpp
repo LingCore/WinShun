@@ -1091,6 +1091,14 @@ void DialogBar::setPreview(FilePreview* preview)
     m_preview = preview;
 }
 
+void DialogBar::setJumpHotkey(const QString& shortcut)
+{
+    if (m_jumpHotkey == shortcut)
+        return;
+    m_jumpHotkey = shortcut;
+    emit resultOptionsChanged();
+}
+
 void DialogBar::setPreviewHotkey(const QString& shortcut)
 {
     const QString value = shortcut.isEmpty() ? QString() : previewkeys::normalized(shortcut);

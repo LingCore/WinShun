@@ -131,7 +131,7 @@
 | `空格`（在资源管理器、桌面里） | 预览选中的文件，再按一次关闭 |
 | `Ctrl+S` | 排序：最匹配 / 最新 / 最早 |
 | `Ctrl+C` / `Ctrl+Shift+C` | 复制文件 / 复制路径 |
-| `Ctrl+G`（在对话框里） | 转到文件管理器正开着的文件夹 |
+| `Ctrl+G`（对话框内，默认） | 转到文件管理器正开着的文件夹，可在 **设置 › 系统整合 › 对话框** 改键 |
 | `Ctrl+,` | 打开设置 |
 
 全部按键见 [快捷键总表](docs/使用说明.md#快捷键总表)。
@@ -435,7 +435,7 @@ Hand it to an AI assistant: `npx skills add LingCore/WinShun` installs WinShun's
 | `Space` (in File Explorer, on the desktop, or in Open / Save dialogs) | Preview the selected file; again to close |
 | `Ctrl+S` | Sort: best match / newest / oldest |
 | `Ctrl+C` / `Ctrl+Shift+C` | Copy the file / copy its path |
-| `Ctrl+G` (in a file dialog) | Go to the folder open in your file manager |
+| `Ctrl+G` (default in file dialogs) | Go to the folder open in your file manager. Change the shortcut in **Settings › Integration › Dialogs** |
 | `Ctrl+,` | Open the settings |
 
 All keys: [docs/features.en.md](docs/features.en.md#keys).

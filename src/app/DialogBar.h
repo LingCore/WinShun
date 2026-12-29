@@ -33,6 +33,8 @@
 
 namespace ws {
 
+namespace preview { struct DialogJumpProbe; }
+
 class FilePreview;
 class SearchEngine;
 
@@ -67,6 +69,7 @@ class SearchEngine;
 // app logo distinguish it from the dialog's own boxes.
 class DialogBar : public QObject {
     Q_OBJECT
+    friend struct preview::DialogJumpProbe;
     QML_ELEMENT
     QML_UNCREATABLE("Provided by the application")
     Q_PROPERTY(QString query READ query WRITE setQuery NOTIFY queryChanged FINAL)
@@ -80,6 +83,7 @@ class DialogBar : public QObject {
     // The folder Ctrl+G goes to (its name); empty when no file manager shows
     // one. "explorer": as before there were others than File Explorer.
     Q_PROPERTY(QString explorerName READ explorerName NOTIFY explorerChanged FINAL)
+    Q_PROPERTY(QString jumpHotkey READ jumpHotkey NOTIFY resultOptionsChanged FINAL)
     Q_PROPERTY(QString explorerPath READ explorerPath NOTIFY explorerChanged FINAL)
     Q_PROPERTY(QString explorerSource READ explorerSource NOTIFY explorerChanged FINAL) // which file manager
     // The folder the dialog showed before it went to the file manager's by itself
@@ -228,6 +232,8 @@ public:
     void setPreview(FilePreview* preview); // file quick preview (GitHub #836)
     QString previewHotkey() const { return m_previewHotkey; }
     void setPreviewHotkey(const QString& shortcut);
+    QString jumpHotkey() const { return m_jumpHotkey; }
+    void setJumpHotkey(const QString& shortcut);
     void setPreviewFollowsPointer(bool on) { m_previewFollowsPointer = on; }
     Q_INVOKABLE bool isPreviewKey(int key, int modifiers) const;
     Q_INVOKABLE bool takesSpacePreview(int key, int modifiers, bool queryEmpty, bool selectionMoved) const;
@@ -555,6 +561,7 @@ private:
     QString m_letterJumpKey = QStringLiteral("auto");
     QString m_letterJumpKeys = QStringLiteral("ASDFGHJKLQWERTYUIOPZXCVBNM");
     QString m_previewHotkey = QStringLiteral("Alt+P");
+    QString m_jumpHotkey;
     QKeySequence m_previewSequence {QStringLiteral("Alt+P")};
     bool m_previewFollowsPointer = true;
     int m_currentRow = -1;

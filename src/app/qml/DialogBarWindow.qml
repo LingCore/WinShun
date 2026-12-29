@@ -727,7 +727,8 @@ Window {
                                                                                    : qsTr("只搜这个文件夹，Ctrl+Shift+D 搜索整个电脑"))
                       : window.bar.quickView === DialogBar.FavoritesView ? qsTr("收藏 · 直接打字即可搜索")
                       : window.bar.quickView === DialogBar.RecentView ? qsTr("最近 · 直接打字即可搜索")
-                      : window.bar.foldersOnly ? qsTr("搜索文件夹，或输入路径") : qsTr("搜索文件或文件夹，或输入路径")
+                      : window.bar.foldersOnly ? qsTr("搜索文件夹，或输入路径")
+                      : window.width < 560 && chip.visible ? qsTr("搜索或输入路径") : qsTr("搜索文件或文件夹，或输入路径")
                 color: Theme.faint
                 font: input.font
                 elide: Text.ElideRight
@@ -839,7 +840,8 @@ Window {
                         font.pixelSize: Theme.uiCaption
                     }
                     Item { // the key that does the same; not where the box would be too short (beside the dialog)
-                        visible: !chip.toOrigin && window.width >= 560
+                        visible: !chip.toOrigin && window.bar.jumpHotkey.length > 0
+                                 && window.width >= 560 + Math.max(0, width - 56)
                         anchors.verticalCenter: parent.verticalCenter
                         width: keyText.implicitWidth + 10
                         height: Theme.keycapHeight - 2
@@ -855,7 +857,7 @@ Window {
                             id: keyText
                             anchors.centerIn: parent
                             anchors.verticalCenterOffset: capPart.out("contentOffsetY", 0)
-                            text: "Ctrl+G"
+                            text: window.bar.jumpHotkey
                             color: capPart.out("foreground", Theme.subtext)
                             font.pixelSize: Theme.uiSmall
                         }

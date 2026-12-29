@@ -1579,9 +1579,7 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
         } else if (id != kDialogJumpHotkeyId) {
             beginTrigger(TriggerSource::Hotkey, pressedAt);
             toggleLauncher(true, pressedAt);
-        } else if (clipboardInCharge())
-            emit m_clipboard->groupSearchRequested(); // Ctrl+G belongs to the visible clipboard, even above a file dialog
-        else if (m_dialogJump && m_settings.dialogJump)
+        } else if (m_dialogJump && m_dialogJump->registered() && !clipboardInCharge())
             m_dialogJump->jump();
     };
     callbacks.shellRestarted = [this] { // Explorer let go of Win+V or Win+S, or took them back
@@ -2054,6 +2052,8 @@ bool App::createClipWindow()
         QMetaObject::invokeMethod(m_clipWindow, "presentNumberHints");
     });
     m_clipDisplay->start();
+    connect(window, &QWindow::activeChanged, this, &App::updateDialogHotkey);
+    connect(window, &QWindow::visibleChanged, this, &App::updateDialogHotkey);
     connect(window, &QWindow::activeChanged, this, [this] {
         // Clicking elsewhere or switching apps hides it, like a menu. Not at
         // once: on the way to another window of ours (the field it goes back

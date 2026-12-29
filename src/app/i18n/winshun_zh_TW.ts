@@ -755,8 +755,8 @@
         <translation>用快捷鍵彈出資料夾選單</translation>
     </message>
     <message>
-        <source>Ctrl+G 转到文件管理器的文件夹</source>
-        <translation>Ctrl+G 轉到檔案管理器的資料夾</translation>
+        <source>转到文件管理器的文件夹</source>
+        <translation>轉到檔案管理器的資料夾</translation>
     </message>
     <message>
         <source>对话框旁的搜索框</source>
@@ -3147,6 +3147,10 @@
     <message>
         <source>管理员窗口：搜索后复制路径再手动粘贴（服务属于另一份 Win顺）</source>
         <translation>系統管理員視窗：搜尋後複製路徑再手動貼上（服務屬於另一份 Win順）</translation>
+    </message>
+    <message>
+        <source>搜索或输入路径</source>
+        <translation>搜尋或輸入路徑</translation>
     </message>
     <message>
         <source>搜索文件夹，或输入路径</source>
@@ -9578,8 +9582,8 @@
         <translation>開啟/儲存對話方塊中仍只列資料夾</translation>
     </message>
     <message>
-        <source>在“打开/另存为”对话框按 Ctrl+G 转到文件管理器当前文件夹。支持资源管理器、Total Commander、Directory Opus、XYplorer、Pulse、OneCommander、Arke（0.11+）、Tessoa（0.22+）和 Rustyfiles；多个窗口或标签时连按 Ctrl+G 切换</source>
-        <translation>在「開啟/另存新檔」對話方塊按 Ctrl+G 轉到檔案管理器目前資料夾。支援檔案總管、Total Commander、Directory Opus、XYplorer、Pulse、OneCommander、Arke（0.11+）、Tessoa（0.22+）和 Rustyfiles；多個視窗或標籤時連按 Ctrl+G 切換</translation>
+        <source>在“打开/另存为”对话框按 %1 转到文件管理器当前文件夹，连按可切换窗口或标签。录制时按退格键恢复 Ctrl+G，按 Esc 取消。</source>
+        <translation>在「開啟/另存新檔」對話方塊按 %1 轉到檔案管理器目前的資料夾，連按可切換視窗或分頁。錄製時按退格鍵還原 Ctrl+G，按 Esc 取消。</translation>
     </message>
     <message>
         <source>对话框旁的搜索框</source>
@@ -9970,12 +9974,12 @@
         <translation>原分頁;目前分頁;回到來源視窗;檔案管理器;原地跳轉;雙擊 Ctrl;快捷鍵;檔案總管;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles;origin;tab;in place</translation>
     </message>
     <message>
-        <source>Ctrl+G 转到文件管理器的文件夹</source>
-        <translation>Ctrl+G 轉到檔案管理器的資料夾</translation>
+        <source>转到文件管理器的文件夹</source>
+        <translation>轉到檔案管理器的資料夾</translation>
     </message>
     <message>
-        <source>跳转;转到;对话框;另存为;打开文件;资源管理器;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles;jump</source>
-        <translation>跳轉;轉到;對話方塊;另存新檔;開啟檔案;檔案總管;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles;jump</translation>
+        <source>跳转;转到;快捷键;对话框;另存为;打开文件;资源管理器;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles;jump</source>
+        <translation>快捷鍵;跳轉;轉到;對話方塊;另存新檔;開啟檔案;檔案總管;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles;jump</translation>
     </message>
     <message>
         <source>对话框自动转到文件管理器的文件夹</source>
@@ -11361,8 +11365,12 @@
         <translation>取消</translation>
     </message>
     <message>
-        <source>不显示搜索框也不自动跳转，Ctrl+G 照常可用</source>
-        <translation>不顯示搜尋框也不自動跳轉，Ctrl+G 照常可用</translation>
+        <source>不显示搜索框也不自动跳转，%1 照常可用</source>
+        <translation>不顯示搜尋框也不自動跳轉，%1 照常可用</translation>
+    </message>
+    <message>
+        <source>不显示搜索框也不自动跳转</source>
+        <translation>不顯示搜尋框也不自動跳轉</translation>
     </message>
     <message>
         <source>打开自绘选文件窗口后回来点“识别窗口”即可适配</source>
@@ -13169,8 +13177,8 @@
         <translation>命令裡的 {path} 會替換為完整路徑（自動加引號）</translation>
     </message>
     <message>
-        <source>自定义文件管理器不支持读取当前正在显示的文件夹：对话框 Ctrl+G 与搜索框建议仅支持资源管理器、Total Commander、Directory Opus、XYplorer、Pulse、OneCommander、Arke、Tessoa 和 Rustyfiles</source>
-        <translation>自定義檔案管理器不支援讀取目前正在顯示的資料夾：對話方塊 Ctrl+G 與搜尋框建議僅支援檔案總管、Total Commander、Directory Opus、XYplorer、Pulse、OneCommander、Arke、Tessoa 和 Rustyfiles</translation>
+        <source>自定义文件管理器不支持读取当前正在显示的文件夹：对话框跳转与搜索框建议仅支持资源管理器、Total Commander、Directory Opus、XYplorer、Pulse、OneCommander、Arke、Tessoa 和 Rustyfiles</source>
+        <translation>自定義檔案管理器不支援讀取目前正在顯示的資料夾：對話方塊跳轉與搜尋框建議僅支援檔案總管、Total Commander、Directory Opus、XYplorer、Pulse、OneCommander、Arke、Tessoa 和 Rustyfiles</translation>
     </message>
     <message>
         <source>搜索时可按 Ctrl+Shift+D 临时切换范围</source>
@@ -15604,8 +15612,8 @@
         <translation>讀取 Rustyfiles 開啟的資料夾</translation>
     </message>
     <message>
-        <source>在 Rustyfiles 的“设置 › 高级”里打开“Let scripts read the open folders”，Ctrl+G 和对话框的建议就能用上它打开的文件夹。</source>
-        <translation>在 Rustyfiles 的「設定 › 高階」裡開啟「Let scripts read the open folders」，Ctrl+G 和對話方塊的建議就能用上它開啟的資料夾。</translation>
+        <source>在 Rustyfiles 的“设置 › 高级”里打开“Let scripts read the open folders”，对话框跳转和建议就能用上它打开的文件夹。</source>
+        <translation>在 Rustyfiles 的「設定 › 高階」裡開啟「Let scripts read the open folders」，對話方塊跳轉和建議就能用上它開啟的資料夾。</translation>
     </message>
     <message>
         <source>这台电脑没有装显卡驱动</source>
@@ -23235,6 +23243,10 @@
     <message>
         <source>这个快捷键用于输入或其他操作，请换一个</source>
         <translation>這個快捷鍵用於輸入或其他操作，請換一個</translation>
+    </message>
+    <message>
+        <source>%1 不可用，仍使用 %2。请换一个组合键。</source>
+        <translation>%1 無法使用，仍使用 %2。請換一個組合鍵。</translation>
     </message>
     <message>
         <source>这个快捷键已用于全局操作，请换一个</source>

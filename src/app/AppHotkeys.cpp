@@ -842,6 +842,7 @@ void App::applyRecordingHotkey()
     applyPluginHotkeysSuspended();
     applyCommandHotkeys();
     applyFavoriteHotkeys(); // last: a favorite's keys are not a command's
+    updateDialogHotkey();
 }
 
 void App::applyFavoriteHotkeys()
@@ -2041,7 +2042,7 @@ void App::tessoaPickerFront(HWND dialog)
         const bool bar = barSays();
         diagnostics::record(u"tessoa-picker"_s, {{u"program"_s, program}, {u"following"_s, following}, {u"bar"_s, bar}});
         const QString line = u"File dialog of %1: Tessoa's own window (Tessoa takes over Open and Save). It cannot be "
-                             u"taken to a folder: no Ctrl+G, no going by itself; %2"_s.arg(
+                             u"taken to a folder: no jump shortcut, no going by itself; %2"_s.arg(
                                  program.isEmpty() ? u"a program"_s : program,
                                  bar ? u"the bar under it copies paths"_s : u"no bar under it (off for it)"_s);
         if (following) // what was asked for does not happen: in the log as it is by default
@@ -2093,7 +2094,7 @@ void App::rustyfilesStateOff()
         m_settingsEditor->setSettings(m_settings); // its copy must not forget it with its next change
     m_backup->soon();
     m_messages->showNotification(tr("读取 Rustyfiles 打开的文件夹"),
-        tr("在 Rustyfiles 的“设置 › 高级”里打开“Let scripts read the open folders”，Ctrl+G 和对话框的建议就能用上它打开的文件夹。"));
+        tr("在 Rustyfiles 的“设置 › 高级”里打开“Let scripts read the open folders”，对话框跳转和建议就能用上它打开的文件夹。"));
 }
 
 // The panel's own hotkey (GitHub #206). Pressed again with the panel up and

@@ -73,6 +73,8 @@ class SettingsEditor : public QObject {
     // The launcher is wider or narrower than at first (dragged at its edge; Placement).
     Q_PROPERTY(bool launcherWidthSet READ launcherWidthSet NOTIFY launcherWidthSetChanged FINAL)
     Q_PROPERTY(bool dialogJump READ dialogJump WRITE setDialogJump NOTIFY changed FINAL)
+    Q_PROPERTY(QString dialogJumpHotkey READ dialogJumpHotkey WRITE setDialogJumpHotkey NOTIFY changed FINAL)
+    Q_PROPERTY(QString dialogJumpHotkeyError READ dialogJumpHotkeyError NOTIFY changed FINAL)
     Q_PROPERTY(bool dialogBar READ dialogBar WRITE setDialogBar NOTIFY changed FINAL)
     Q_PROPERTY(QString dialogBarPlace READ dialogBarPlace WRITE setDialogBarPlace NOTIFY changed FINAL)
     // What the dialog bar searches: "all" (the whole PC), "first" (the
@@ -614,6 +616,9 @@ public:
     void setLauncherWidthSet(bool set); // ... too
     bool dialogJump() const { return m_settings.dialogJump; }
     void setDialogJump(bool on);
+    QString dialogJumpHotkey() const { return m_settings.dialogJumpHotkey; }
+    void setDialogJumpHotkey(const QString& shortcut);
+    QString dialogJumpHotkeyError() const;
     bool dialogBar() const { return m_settings.dialogBar; }
     void setDialogBar(bool on);
     QString dialogBarPlace() const { return m_settings.dialogBarPlace; }
@@ -1722,6 +1727,7 @@ private:
     QString m_dropPieHotkeyError;
     QString m_settingsHotkeyError;
     QString m_previewHotkeyError;
+    QString m_dialogJumpHotkeyError;
     QString m_openHotkeyError;
     QString m_fileActionError;
     QString m_numberKeysNote;

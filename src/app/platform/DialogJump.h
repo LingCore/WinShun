@@ -18,6 +18,8 @@
 
 namespace ws {
 
+namespace preview { struct DialogJumpProbe; }
+
 // Follows the Open and Save dialogs of other programs (see filedialog): which
 // one is in front, and where it is. For Listary's Ctrl+G, which takes the
 // dialog to the folder shown in the file manager window used last (File
@@ -31,8 +33,8 @@ namespace ws {
 class DialogJump {
 public:
     struct Callbacks {
-        // Registers Ctrl+G (true) and says whether that worked, or drops it (false).
-        std::function<bool(bool on)> setHotkey;
+        // An empty shortcut drops the current registration.
+        std::function<bool(const QString& shortcut)> setHotkey;
         // A file dialog came to the front (again), or none is in front now
         // (nullptr). A companion coming to the front changes nothing.
         std::function<void(HWND dialog)> dialogChanged;
@@ -75,7 +77,8 @@ public:
     DialogJump(const DialogJump&) = delete;
     DialogJump& operator=(const DialogJump&) = delete;
 
-    void setHotkeyEnabled(bool on); // Ctrl+G; the dialogs are followed either way
+    void setHotkey(const QString& shortcut);
+    bool registered() const { return m_registered; }
     // On: a dialog goes by itself to the folder shown in the file manager
     // when it comes up (`atOpen`), and each time the user comes back to it
     // from the file manager, unless that folder is the one it was sent to
@@ -115,6 +118,7 @@ public:
     void lookAgain() { follow(::GetForegroundWindow()); }
 
 private:
+    friend struct preview::DialogJumpProbe;
     static void CALLBACK onForeground(HWINEVENTHOOK, DWORD, HWND hwnd, LONG, LONG, DWORD, DWORD);
     static void CALLBACK onLocation(HWINEVENTHOOK, DWORD event, HWND hwnd, LONG object, LONG, DWORD, DWORD);
     static void CALLBACK onPending(HWINEVENTHOOK, DWORD event, HWND hwnd, LONG object, LONG, DWORD, DWORD);
@@ -149,9 +153,9 @@ private:
     HWINEVENTHOOK m_dragHook = nullptr; // the dialog's thread: taken by its frame, let go
     HWND m_dialog = nullptr; // the file dialog in front
     std::vector<HWND> m_companions;
-    bool m_hotkeyEnabled = false;
+    QString m_hotkey;
     bool m_registered = false;
-    bool m_warned = false; // about Ctrl+G being taken, once
+    bool m_warned = false;
     bool m_autoJump = false;
     bool m_atOpen = true;
     HWND m_lastDialog = nullptr; // the file dialog in front last, maybe still open behind others

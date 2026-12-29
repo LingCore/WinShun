@@ -755,8 +755,8 @@
         <translation>Меню папок по горячей клавише</translation>
     </message>
     <message>
-        <source>Ctrl+G 转到文件管理器的文件夹</source>
-        <translation>Ctrl+G: переход к папке из файлового менеджера</translation>
+        <source>转到文件管理器的文件夹</source>
+        <translation>Перейти к папке из файлового менеджера</translation>
     </message>
     <message>
         <source>对话框旁的搜索框</source>
@@ -3169,6 +3169,10 @@
     <message>
         <source>管理员窗口：搜索后复制路径再手动粘贴（服务属于另一份 Win顺）</source>
         <translation>Окно администратора: выполните поиск, скопируйте путь и вставьте вручную (служба принадлежит другой копии WinShun).</translation>
+    </message>
+    <message>
+        <source>搜索或输入路径</source>
+        <translation>Поиск или ввод пути</translation>
     </message>
     <message>
         <source>搜索文件夹，或输入路径</source>
@@ -9636,8 +9640,8 @@
         <translation>В диалогах открытия и сохранения по-прежнему показываются только папки</translation>
     </message>
     <message>
-        <source>在“打开/另存为”对话框按 Ctrl+G 转到文件管理器当前文件夹。支持资源管理器、Total Commander、Directory Opus、XYplorer、Pulse、OneCommander、Arke（0.11+）、Tessoa（0.22+）和 Rustyfiles；多个窗口或标签时连按 Ctrl+G 切换</source>
-        <translation>Нажмите Ctrl+G в диалоге Открыть/Сохранить для перехода к папке файлового менеджера. Поддерживаются Проводник, Total Commander, Directory Opus, XYplorer, Pulse, OneCommander, Arke (0.11+), Tessoa (0.22+) и Rustyfiles; повторные нажатия переключают окна и вкладки</translation>
+        <source>在“打开/另存为”对话框按 %1 转到文件管理器当前文件夹，连按可切换窗口或标签。录制时按退格键恢复 Ctrl+G，按 Esc 取消。</source>
+        <translation>В диалоге открытия или сохранения нажмите %1 для перехода к папке из файлового менеджера. Повторные нажатия переключают окна и вкладки. При записи нажмите Backspace для возврата к Ctrl+G или Esc для отмены.</translation>
     </message>
     <message>
         <source>对话框旁的搜索框</source>
@@ -10028,12 +10032,12 @@
         <translation>текущая вкладка;исходное окно;файловый менеджер;на месте;двойной Ctrl;горячая клавиша;Проводник;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles</translation>
     </message>
     <message>
-        <source>Ctrl+G 转到文件管理器的文件夹</source>
-        <translation>Ctrl+G переходит в папку файловый менеджер</translation>
+        <source>转到文件管理器的文件夹</source>
+        <translation>Перейти к папке из файлового менеджера</translation>
     </message>
     <message>
-        <source>跳转;转到;对话框;另存为;打开文件;资源管理器;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles;jump</source>
-        <translation>переход;перейти;диалоговое окно;сохранить как;открыть файл;проводник;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles;jump</translation>
+        <source>跳转;转到;快捷键;对话框;另存为;打开文件;资源管理器;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles;jump</source>
+        <translation>сочетание клавиш;переход;перейти;диалоговое окно;сохранить как;открыть файл;проводник;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles;jump</translation>
     </message>
     <message>
         <source>对话框自动转到文件管理器的文件夹</source>
@@ -11421,8 +11425,12 @@
         <translation>Отмена</translation>
     </message>
     <message>
-        <source>不显示搜索框也不自动跳转，Ctrl+G 照常可用</source>
-        <translation>Скрывает панель поиска и отключает автопереход; Ctrl+G продолжает работать</translation>
+        <source>不显示搜索框也不自动跳转，%1 照常可用</source>
+        <translation>Скрывает панель поиска и отключает автопереход; %1 продолжает работать</translation>
+    </message>
+    <message>
+        <source>不显示搜索框也不自动跳转</source>
+        <translation>Скрывает панель поиска и отключает автопереход</translation>
     </message>
     <message>
         <source>打开自绘选文件窗口后回来点“识别窗口”即可适配</source>
@@ -13233,8 +13241,8 @@
         <translation>{path} в команде заменяется на полный путь (автоматически добавляются кавычки)</translation>
     </message>
     <message>
-        <source>自定义文件管理器不支持读取当前正在显示的文件夹：对话框 Ctrl+G 与搜索框建议仅支持资源管理器、Total Commander、Directory Opus、XYplorer、Pulse、OneCommander、Arke、Tessoa 和 Rustyfiles</source>
-        <translation>Кастомные файловые менеджеры не могут сообщать о текущей отображаемой папке: Ctrl+G в диалогах и подсказки поиска поддерживают только File Explorer, Total Commander, Directory Opus, XYplorer, Pulse, OneCommander, Arke, Tessoa и Rustyfiles</translation>
+        <source>自定义文件管理器不支持读取当前正在显示的文件夹：对话框跳转与搜索框建议仅支持资源管理器、Total Commander、Directory Opus、XYplorer、Pulse、OneCommander、Arke、Tessoa 和 Rustyfiles</source>
+        <translation>Кастомные файловые менеджеры не могут сообщать о текущей отображаемой папке: сочетание клавиш для перехода в диалогах и подсказки поиска поддерживают только File Explorer, Total Commander, Directory Opus, XYplorer, Pulse, OneCommander, Arke, Tessoa и Rustyfiles</translation>
     </message>
     <message>
         <source>搜索时可按 Ctrl+Shift+D 临时切换范围</source>
@@ -15690,8 +15698,8 @@
         <translation>Чтение папок, открытых в Rustyfiles</translation>
     </message>
     <message>
-        <source>在 Rustyfiles 的“设置 › 高级”里打开“Let scripts read the open folders”，Ctrl+G 和对话框的建议就能用上它打开的文件夹。</source>
-        <translation>В настройках Rustyfiles (Настройки › Дополнительно) включите «Разрешать скриптам читать открытые папки», и Ctrl+G и предложения диалога смогут использовать папки, открытые в ней.</translation>
+        <source>在 Rustyfiles 的“设置 › 高级”里打开“Let scripts read the open folders”，对话框跳转和建议就能用上它打开的文件夹。</source>
+        <translation>В настройках Rustyfiles (Настройки › Дополнительно) включите «Разрешать скриптам читать открытые папки», и сочетание клавиш для перехода и предложения диалога смогут использовать папки, открытые в ней.</translation>
     </message>
     <message>
         <source>这台电脑没有装显卡驱动</source>
@@ -23585,6 +23593,10 @@
     <message>
         <source>这个快捷键用于输入或其他操作，请换一个</source>
         <translation>Эта горячая клавиша зарезервирована для ввода или другого действия. Выберите другую.</translation>
+    </message>
+    <message>
+        <source>%1 不可用，仍使用 %2。请换一个组合键。</source>
+        <translation>Сочетание %1 недоступно. По-прежнему действует %2. Выберите другое сочетание.</translation>
     </message>
     <message>
         <source>这个快捷键已用于全局操作，请换一个</source>

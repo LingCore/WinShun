@@ -661,7 +661,8 @@ private:
     void applyHotkey();
     void recheckHotkeys(const QString& when, bool recordAlways); // registered again after a sleep (GitHub #736)
     void dropPieForSelection(); // the drop pie's own shortcut
-    void applyDialogs(); // Ctrl+G, the bar and going by themselves in file dialogs
+    void applyDialogs(); // jump shortcut, search bar and automatic navigation
+    void updateDialogHotkey();
     void dropDialogBar();
     void applyFolderMenu(); // the menu on a double click in File Explorer (GitHub #22)
     void applyFolderMenuHotkey(); // ... and on its hotkey, anywhere (GitHub #25)

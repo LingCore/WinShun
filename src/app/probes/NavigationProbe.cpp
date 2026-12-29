@@ -3365,7 +3365,7 @@ bool checkDialogRuleSettings(QQuickWindow* window, SettingsEditor* editor, const
         [&](const QString& text, bool done) { editor->setDialogRuleStatus(text, !done); });
     HWND followed = nullptr;
     DialogJump::Callbacks callbacks;
-    callbacks.setHotkey = [](bool) { return true; };
+    callbacks.setHotkey = [](const QString&) { return true; };
     callbacks.dialogChanged = [&](HWND dialog) { followed = dialog; };
     DialogJump jump(std::move(callbacks));
     QObject::connect(&store, &DialogRuleStore::changed, editor, [&] { jump.lookAgain(); });

@@ -755,8 +755,8 @@
         <translation>Folder menu on a shortcut</translation>
     </message>
     <message>
-        <source>Ctrl+G 转到文件管理器的文件夹</source>
-        <translation>Ctrl+G goes to the file manager’s folder</translation>
+        <source>转到文件管理器的文件夹</source>
+        <translation>Go to the file manager’s folder</translation>
     </message>
     <message>
         <source>对话框旁的搜索框</source>
@@ -3158,6 +3158,10 @@
     <message>
         <source>管理员窗口：搜索后复制路径再手动粘贴（服务属于另一份 Win顺）</source>
         <translation>Administrator window: search, copy the path, then paste it (the service belongs to another WinShun).</translation>
+    </message>
+    <message>
+        <source>搜索或输入路径</source>
+        <translation>Search or type a path</translation>
     </message>
     <message>
         <source>搜索文件夹，或输入路径</source>
@@ -9607,8 +9611,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Open/Save dialogs still list folders only</translation>
     </message>
     <message>
-        <source>在“打开/另存为”对话框按 Ctrl+G 转到文件管理器当前文件夹。支持资源管理器、Total Commander、Directory Opus、XYplorer、Pulse、OneCommander、Arke（0.11+）、Tessoa（0.22+）和 Rustyfiles；多个窗口或标签时连按 Ctrl+G 切换</source>
-        <translation>Press Ctrl+G in Open/Save dialogs to jump to your file manager’s folder. Supports Explorer, Total Commander, Directory Opus, XYplorer, Pulse, OneCommander, Arke (0.11+), Tessoa (0.22+), and Rustyfiles; press repeatedly to cycle tabs/windows</translation>
+        <source>在“打开/另存为”对话框按 %1 转到文件管理器当前文件夹，连按可切换窗口或标签。录制时按退格键恢复 Ctrl+G，按 Esc 取消。</source>
+        <translation>In Open or Save As dialogs, press %1 to go to the file manager’s folder. Press again to cycle through windows or tabs. While recording, press Backspace to restore Ctrl+G or Esc to cancel.</translation>
     </message>
     <message>
         <source>对话框旁的搜索框</source>
@@ -9999,12 +10003,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>current tab;origin;file manager;in place;double Ctrl;shortcut;File Explorer;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles</translation>
     </message>
     <message>
-        <source>Ctrl+G 转到文件管理器的文件夹</source>
-        <translation>Ctrl+G goes to the file manager’s folder</translation>
+        <source>转到文件管理器的文件夹</source>
+        <translation>Go to the file manager’s folder</translation>
     </message>
     <message>
-        <source>跳转;转到;对话框;另存为;打开文件;资源管理器;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles;jump</source>
-        <translation>jump;go to;dialog;save as;open file;explorer;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles</translation>
+        <source>跳转;转到;快捷键;对话框;另存为;打开文件;资源管理器;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles;jump</source>
+        <translation>shortcut;jump;go to;dialog;save as;open file;explorer;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles</translation>
     </message>
     <message>
         <source>对话框自动转到文件管理器的文件夹</source>
@@ -11391,8 +11395,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Cancel</translation>
     </message>
     <message>
-        <source>不显示搜索框也不自动跳转，Ctrl+G 照常可用</source>
-        <translation>Hides the search bar and disables auto-jump; Ctrl+G still works</translation>
+        <source>不显示搜索框也不自动跳转，%1 照常可用</source>
+        <translation>Hides the search bar and disables auto-jump; %1 still works</translation>
+    </message>
+    <message>
+        <source>不显示搜索框也不自动跳转</source>
+        <translation>Hides the search bar and disables auto-jump</translation>
     </message>
     <message>
         <source>打开自绘选文件窗口后回来点“识别窗口”即可适配</source>
@@ -13201,8 +13209,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>{path} in the command is replaced with the full path (automatically quoted)</translation>
     </message>
     <message>
-        <source>自定义文件管理器不支持读取当前正在显示的文件夹：对话框 Ctrl+G 与搜索框建议仅支持资源管理器、Total Commander、Directory Opus、XYplorer、Pulse、OneCommander、Arke、Tessoa 和 Rustyfiles</source>
-        <translation>Custom file managers cannot report the currently displayed folder: Ctrl+G in dialogs and search suggestions only support File Explorer, Total Commander, Directory Opus, XYplorer, Pulse, OneCommander, Arke, Tessoa and Rustyfiles</translation>
+        <source>自定义文件管理器不支持读取当前正在显示的文件夹：对话框跳转与搜索框建议仅支持资源管理器、Total Commander、Directory Opus、XYplorer、Pulse、OneCommander、Arke、Tessoa 和 Rustyfiles</source>
+        <translation>Custom file managers cannot report the currently displayed folder: the jump shortcut in dialogs and search suggestions only support File Explorer, Total Commander, Directory Opus, XYplorer, Pulse, OneCommander, Arke, Tessoa and Rustyfiles</translation>
     </message>
     <message>
         <source>搜索时可按 Ctrl+Shift+D 临时切换范围</source>
@@ -15647,8 +15655,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Reading the folders open in Rustyfiles</translation>
     </message>
     <message>
-        <source>在 Rustyfiles 的“设置 › 高级”里打开“Let scripts read the open folders”，Ctrl+G 和对话框的建议就能用上它打开的文件夹。</source>
-        <translation>Turn on “Let scripts read the open folders” in Rustyfiles (Settings › Advanced), and Ctrl+G and the dialog suggestions can use the folders open in it.</translation>
+        <source>在 Rustyfiles 的“设置 › 高级”里打开“Let scripts read the open folders”，对话框跳转和建议就能用上它打开的文件夹。</source>
+        <translation>Turn on “Let scripts read the open folders” in Rustyfiles (Settings › Advanced), and the jump shortcut and the dialog suggestions can use the folders open in it.</translation>
     </message>
     <message>
         <source>这台电脑没有装显卡驱动</source>
@@ -23414,6 +23422,10 @@ Run it with normal rights to preview this file</translation>
     <message>
         <source>这个快捷键用于输入或其他操作，请换一个</source>
         <translation>This shortcut is reserved for typing or another action. Choose another.</translation>
+    </message>
+    <message>
+        <source>%1 不可用，仍使用 %2。请换一个组合键。</source>
+        <translation>%1 is unavailable. %2 is still active. Try another shortcut.</translation>
     </message>
     <message>
         <source>这个快捷键已用于全局操作，请换一个</source>

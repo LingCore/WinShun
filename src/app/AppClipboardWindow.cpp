@@ -514,6 +514,7 @@ bool App::startKeyRouting(HWND target)
     if (m_keyRouter)
         stopKeyRouting();
     m_keyRouter = std::move(router);
+    updateDialogHotkey();
     m_keyRouterTarget = target;
     routeHoldDigits(); // the hold began with the hotkey's press, before this
     if (m_typing)
@@ -537,6 +538,7 @@ void App::stopKeyRouting()
         diagnostics::record(u"clipboard-key-routing-stop"_s,
             {{u"session"_s, static_cast<qint64>(m_keyRouterRun)}, {u"router"_s, m_keyRouter->diagnosticStatus()}});
         m_drainingRouters.push_back(std::move(m_keyRouter));
+        updateDialogHotkey();
         reapDrainingRouters();
         if (m_typing)
             m_typing->setRouted(TypeToSearch::Router::Clipboard, false);

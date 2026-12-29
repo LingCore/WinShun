@@ -474,10 +474,13 @@ void App::applyDialogs()
         dialogRules(); // before the first look at the window in front
     if (followDialogs && !m_dialogJump) {
         DialogJump::Callbacks callbacks;
-        callbacks.setHotkey = [this](bool on) {
-            if (on)
-                return m_messages->registerHotkey(kDialogJumpHotkeyId, u"Ctrl+G"_s);
-            m_messages->unregisterHotkey(kDialogJumpHotkeyId);
+        callbacks.setHotkey = [this](const QString& shortcut) {
+            if (shortcut.isEmpty())
+                m_messages->unregisterHotkey(kDialogJumpHotkeyId);
+            else if (!m_messages->registerHotkey(kDialogJumpHotkeyId, shortcut))
+                return false;
+            if (m_dialogBar)
+                m_dialogBar->setJumpHotkey(shortcut);
             return true;
         };
         callbacks.dialogChanged = [this](HWND dialog) {
@@ -545,12 +548,25 @@ void App::applyDialogs()
         m_serviceNav.reset();
     }
     if (m_dialogJump) {
-        m_dialogJump->setHotkeyEnabled(m_settings.dialogJump);
+        updateDialogHotkey();
         m_dialogJump->setAutoJump(m_settings.dialogAutoJump, m_settings.dialogAutoJumpWhen != u"back");
     }
     // Turned on with a file dialog in front: under it at once.
     if (m_dialogBar && !m_barWindow && m_dialogJump && m_dialogJump->dialog() && createBarWindow())
         m_dialogBar->setDialog(m_dialogJump->dialog());
+}
+
+void App::updateDialogHotkey()
+{
+    if (!m_dialogJump)
+        return;
+    // The clipboard can keep the file dialog in front while routing its
+    // keys. A registered chord would take precedence over its own bindings.
+    const bool enabled = m_settings.dialogJump && !recordingHotkey() && !m_keyRouter && !clipboardInCharge()
+        && !m_settings.dialogJumpHotkeyTaken(m_settings.dialogJumpHotkey);
+    m_dialogJump->setHotkey(enabled ? m_settings.dialogJumpHotkey : QString());
+    if (m_dialogBar)
+        m_dialogBar->setJumpHotkey(m_dialogJump->registered() ? m_settings.dialogJumpHotkey : QString());
 }
 
 void App::answerAutoJump(const QString& when)

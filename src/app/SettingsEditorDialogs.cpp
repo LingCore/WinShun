@@ -1,4 +1,5 @@
 #include "SettingsEditor.h"
+#include "platform/HotkeyText.h"
 
 using namespace Qt::StringLiterals;
 
@@ -100,6 +101,32 @@ void SettingsEditor::setDialogJump(bool on)
     if (m_settings.dialogJump == on)
         return;
     m_settings.dialogJump = on;
+    m_dialogJumpHotkeyError.clear();
+    commit();
+}
+
+QString SettingsEditor::dialogJumpHotkeyError() const
+{
+    if (!m_settings.dialogJump)
+        return {};
+    if (m_settings.dialogJumpHotkeyTaken(m_settings.dialogJumpHotkey))
+        return tr("这个快捷键用于输入或其他操作，请换一个");
+    return m_dialogJumpHotkeyError;
+}
+
+void SettingsEditor::setDialogJumpHotkey(const QString& shortcut)
+{
+    const QString value = shortcut.trimmed().isEmpty() ? Settings::defaults().dialogJumpHotkey : shortcut.trimmed();
+    m_dialogJumpHotkeyError.clear();
+    UINT modifiers = 0, vk = 0;
+    if (!Settings::dialogJumpHotkeyAllowed(value) || m_settings.dialogJumpHotkeyTaken(value)
+        || (m_hotkeyProbe && hotkeys::parse(value, &modifiers, &vk) && !m_hotkeyProbe(modifiers, vk)))
+        m_dialogJumpHotkeyError = tr("%1 不可用，仍使用 %2。请换一个组合键。").arg(value, m_settings.dialogJumpHotkey);
+    if (!m_dialogJumpHotkeyError.isEmpty() || value == m_settings.dialogJumpHotkey) {
+        emit changed();
+        return;
+    }
+    m_settings.dialogJumpHotkey = value;
     commit();
 }
 

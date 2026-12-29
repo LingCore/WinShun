@@ -492,7 +492,7 @@ void DialogJump::setDialog(HWND dialog, bool fromManager)
                 &DialogJump::onLocation, process, thread, WINEVENT_OUTOFCONTEXT);
         }
     }
-    setRegistered(m_hotkeyEnabled && canFollow(dialog));
+    setRegistered(!m_hotkey.isEmpty() && canFollow(dialog));
     if (m_callbacks.dialogChanged)
         m_callbacks.dialogChanged(dialog);
 
@@ -509,10 +509,14 @@ void DialogJump::setDialog(HWND dialog, bool fromManager)
     }
 }
 
-void DialogJump::setHotkeyEnabled(bool on)
+void DialogJump::setHotkey(const QString& shortcut)
 {
-    m_hotkeyEnabled = on;
-    setRegistered(on && canFollow(m_dialog));
+    if (m_hotkey != shortcut) {
+        setRegistered(false);
+        m_hotkey = shortcut;
+        m_warned = false;
+    }
+    refreshElevated();
 }
 
 bool DialogJump::canFollow(HWND dialog) const
@@ -536,7 +540,7 @@ bool DialogJump::elevatedNav(HWND dialog) const
 
 void DialogJump::refreshElevated()
 {
-    setRegistered(m_hotkeyEnabled && canFollow(m_dialog));
+    setRegistered(!m_hotkey.isEmpty() && canFollow(m_dialog));
 }
 
 void DialogJump::setRegistered(bool on)
@@ -544,13 +548,16 @@ void DialogJump::setRegistered(bool on)
     if (on == m_registered)
         return;
     if (!on) {
-        m_callbacks.setHotkey(false);
+        m_callbacks.setHotkey({});
         m_registered = false;
         return;
     }
-    m_registered = m_callbacks.setHotkey(true);
-    if (!m_registered && !std::exchange(m_warned, true))
-        qWarning() << "Ctrl+G is taken by another program: no jumping to the file manager's folder in file dialogs";
+    m_registered = m_callbacks.setHotkey(m_hotkey);
+    if (!m_registered && !std::exchange(m_warned, true)) {
+        const DWORD error = ::GetLastError();
+        qWarning("DialogJump: RegisterHotKey failed (Windows error %lu)", error);
+        diagnostics::record(u"dialog-hotkey-failed"_s, {{u"win32_error"_s, static_cast<qint64>(error)}});
+    }
 }
 
 void DialogJump::noteSent(HWND dialog, const std::wstring& folder, const std::wstring& front)
@@ -632,7 +639,7 @@ void DialogJump::jump()
         return;
     if (isCompanion(::GetForegroundWindow()))
         ::SetForegroundWindow(dialog); // ours is in front, so it may hand that on
-    m_worker.post([this, dialog, elevated, told = watchTold(&m_recheck, "ctrl+g"_L1, dialog)] {
+    m_worker.post([this, dialog, elevated, told = watchTold(&m_recheck, "hotkey"_L1, dialog)] {
         std::vector<std::wstring> folders;
         std::vector<filemanager::Kind> shownIn;
         for (const auto& folder : filemanager::openFolders()) {
@@ -641,7 +648,7 @@ void DialogJump::jump()
         }
         *told = true;
         if (folders.empty()) {
-            recordSkipped("ctrl+g"_L1, dialog, "no-folder"_L1);
+            recordSkipped("hotkey"_L1, dialog, "no-folder"_L1);
             return;
         }
         std::erase_if(m_sentTo, [dialog](const auto& sent) {
@@ -663,11 +670,11 @@ void DialogJump::jump()
         const auto began = std::chrono::steady_clock::now();
         const bool went = goToFolder(dialog, folder);
         const auto from = shownIn[std::ranges::find(folders, folder) - folders.begin()]; // next() is one of them
-        recordMove("ctrl+g"_L1, dialog, went, began, folder, managerId(from));
+        recordMove("hotkey"_L1, dialog, went, began, folder, managerId(from));
         if (went)
             noteSent(dialog, folder, folders.front());
         else
-            qWarning() << "Ctrl+G: the file dialog did not go to the folder";
+            qWarning() << "Dialog shortcut: the file dialog did not go to the folder";
     });
 }
 

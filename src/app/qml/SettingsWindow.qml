@@ -7262,9 +7262,10 @@ Window {
                         trayLeftActionRow: trayLeftActionRow,
                         trayMiddleActionRow: trayMiddleActionRow
                     })
-                    recordingHotkey: folderMenuHotkeyRecorder.recording
+                    recordingHotkey: folderMenuHotkeyRecorder.recording || dialogJumpRecorder.recording
                     onResetForReopen: {
                         folderMenuHotkeyRecorder.stop()
+                        dialogJumpRecorder.stop()
                         taskbarButtonRow.chosen = -1
                         opusMenuRow.confirming = false
                         opusMenuRow.copied = false
@@ -7636,7 +7637,7 @@ Window {
                     title: qsTr("其他文件管理器的命令")
                     keywords: qsTr("文件管理器;自定义;命令;命令行;其他;Tessoa;custom;command").split(";")
                     description: qsTr("命令里的 {path} 会替换为完整路径（自动加引号）")
-                    tip: qsTr("自定义文件管理器不支持读取当前正在显示的文件夹：对话框 Ctrl+G 与搜索框建议仅支持资源管理器、Total Commander、Directory Opus、XYplorer、Pulse、OneCommander、Arke、Tessoa 和 Rustyfiles")
+                    tip: qsTr("自定义文件管理器不支持读取当前正在显示的文件夹：对话框跳转与搜索框建议仅支持资源管理器、Total Commander、Directory Opus、XYplorer、Pulse、OneCommander、Arke、Tessoa 和 Rustyfiles")
                     values: [window.editor.fileManagerOpenCommand, window.editor.fileManagerRevealCommand]
 
                     body: [
@@ -8428,14 +8429,36 @@ Window {
                 glyph: "\uE8E5"
 
                 SettingRow {
-                    title: qsTr("Ctrl+G 转到文件管理器的文件夹")
-                    keywords: qsTr("跳转;转到;对话框;另存为;打开文件;资源管理器;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles;jump").split(";")
-                    tip: qsTr("在“打开/另存为”对话框按 Ctrl+G 转到文件管理器当前文件夹。支持资源管理器、Total Commander、Directory Opus、XYplorer、Pulse、OneCommander、Arke（0.11+）、Tessoa（0.22+）和 Rustyfiles；多个窗口或标签时连按 Ctrl+G 切换")
+                    title: qsTr("转到文件管理器的文件夹")
+                    values: [window.editor.dialogJumpHotkey, "Ctrl+G"]
+                    keywords: qsTr("跳转;转到;快捷键;对话框;另存为;打开文件;资源管理器;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles;jump").split(";")
+                    tip: qsTr("在“打开/另存为”对话框按 %1 转到文件管理器当前文件夹，连按可切换窗口或标签。录制时按退格键恢复 Ctrl+G，按 Esc 取消。").arg(window.editor.dialogJumpHotkey)
+
+                    HotkeyRecorder {
+                        id: dialogJumpRecorder
+                        objectName: "dialogJumpRecorder"
+                        visible: window.editor.dialogJump
+                        hotkey: window.editor.dialogJumpHotkey
+                        onRecorded: hotkey => {
+                            // Restore suspended shortcuts before checking who owns the chord.
+                            dialogJumpRecorder.stop()
+                            window.editor.dialogJumpHotkey = hotkey
+                        }
+                    }
 
                     ToggleSwitch {
                         dpr: window.dpr
                         checked: window.editor.dialogJump
                         onToggled: (on) => window.editor.dialogJump = on
+                    }
+
+                    body: Text {
+                        visible: window.editor.dialogJumpHotkeyError.length > 0
+                        width: parent.width
+                        text: window.editor.dialogJumpHotkeyError
+                        color: Theme.danger
+                        font.pixelSize: Theme.fontCaption
+                        wrapMode: Text.Wrap
                     }
                 }
 
@@ -8609,7 +8632,8 @@ Window {
                     title: qsTr("在这些程序的对话框里停用")
                     keywords: qsTr("排除;黑名单;程序;对话框;exe").split(";")
                     values: window.editor.dialogBarExcludedApps
-                    description: qsTr("不显示搜索框也不自动跳转，Ctrl+G 照常可用")
+                    description: window.editor.dialogJump ? qsTr("不显示搜索框也不自动跳转，%1 照常可用").arg(window.editor.dialogJumpHotkey)
+                                                          : qsTr("不显示搜索框也不自动跳转")
 
                     body: Flow {
                         width: parent.width

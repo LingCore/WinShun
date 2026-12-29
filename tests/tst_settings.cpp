@@ -3547,6 +3547,39 @@ private slots:
         }
     }
 
+    void dialogJumpShortcut()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        const QString path = settled(ws::Settings::filePath());
+        const QString key = u"Launcher/DialogJumpHotkey"_s;
+        const auto roundTrip = [&] {
+            ws::Settings settings;
+            settings.load();
+            settings.save();
+            return QSettings(settled(path), QSettings::IniFormat).value(key).toString();
+        };
+        QCOMPARE(roundTrip(), u"Ctrl+G"_s);
+        ws::Settings settings;
+        settings.hotkey = u"Ctrl+Q"_s;
+        QVERIFY(settings.dialogJumpHotkeyTaken(u"control+q"_s));
+        QVERIFY(settings.dialogJumpHotkeyTaken(settings.previewHotkey));
+        QVERIFY(settings.dialogJumpHotkeyTaken(u"Ctrl+1"_s));
+        QVERIFY(!settings.dialogJumpHotkeyTaken(u"Ctrl+G"_s)); // clipboard group search is local
+        {
+            QSettings ini(path, QSettings::IniFormat);
+            ini.setValue(u"Launcher/DialogJump"_s, false);
+            ini.setValue(key, u"Ctrl+Q"_s);
+        }
+        QCOMPARE(roundTrip(), u"Ctrl+Q"_s);
+        QVERIFY(!QSettings(path, QSettings::IniFormat).value(u"Launcher/DialogJump"_s).toBool());
+        for (const auto& invalid : {u""_s, u"A"_s, u"Shift+A"_s, u"Ctrl+V"_s, u"Alt+F4"_s, u"Alt+B"_s, u"Ctrl+Q+G"_s}) {
+            QSettings(path, QSettings::IniFormat).setValue(key, invalid);
+            QCOMPARE(roundTrip(), u"Ctrl+G"_s);
+        }
+    }
+
     // GitHub #438: dialog bar empty-query sources default all on, persist
     // selectively (including all off), and default on when upgrading old INIs.
     void dialogBarSuggestionSourcesPreference()

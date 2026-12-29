@@ -462,8 +462,8 @@ std::vector<Entry> buildCatalog()
     add(hotkey({"Launcher/FolderMenuHotkey", QT_TRANSLATE_NOOP("AiSettings", "用快捷键弹出文件夹菜单"), "files_and_dialogs", 2,
                    "A shortcut that brings up the folder menu in whatever window is in front, like Ctrl+Alt+D. Empty: none."},
         &Settings::folderMenuHotkey));
-    add(boolean({"Launcher/DialogJump", QT_TRANSLATE_NOOP("AiSettings", "Ctrl+G 转到文件管理器的文件夹"), "files_and_dialogs", 3,
-                    "In an Open or Save dialog, Ctrl+G goes to the folder open in the file manager."},
+    add(boolean({"Launcher/DialogJump", QT_TRANSLATE_NOOP("AiSettings", "转到文件管理器的文件夹"), "files_and_dialogs", 3,
+                    "Use the dialog shortcut (Ctrl+G by default) to go to the folder open in the file manager."},
         &Settings::dialogJump));
     add(boolean({"Launcher/DialogBar", QT_TRANSLATE_NOOP("AiSettings", "对话框旁的搜索框"), "files_and_dialogs", 3,
                     "A search bar beside Open and Save dialogs."},
@@ -534,7 +534,7 @@ std::vector<Entry> buildCatalog()
     }
     {
         Entry& e = add(boolean({"Launcher/DialogAutoJump", QT_TRANSLATE_NOOP("AiSettings", "对话框自动转到文件管理器的文件夹"), "files_and_dialogs", 3,
-                                   "Open and Save dialogs go to the folder open in the file manager by themselves, without Ctrl+G."},
+                                   "Open and Save dialogs go to the folder open in the file manager by themselves, without a shortcut."},
             &Settings::dialogAutoJump));
         e.after = [](State& s) { s.settings.dialogAutoJumpAsked = true; }; // chosen here (a real change): not asked again under the bar
     }
@@ -545,7 +545,7 @@ std::vector<Entry> buildCatalog()
             {u"back"_s, u"when the user comes back to the dialog from the file manager"_s, QT_TRANSLATE_NOOP("AiSettings", "切回来时")}}));
     add(list({"Launcher/DialogBarExcludedApps", QT_TRANSLATE_NOOP("AiSettings", "在这些程序的对话框里停用"), "files_and_dialogs", 3,
                  "Program files (like notepad.exe) whose file dialogs are left alone: no search bar under them, and they do "
-                 "not go to a folder by themselves (Ctrl+G still works)."},
+                 "not go to a folder by themselves (the jump shortcut still works if enabled)."},
         &Settings::dialogBarExcludedApps, ListKind::Programs));
 
     // ---- 常规: 开机启动; 结果列表: 使用记录 ----

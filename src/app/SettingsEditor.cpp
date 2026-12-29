@@ -331,6 +331,7 @@ void SettingsEditor::setSettings(const Settings& settings)
     const bool drives = settings.selectedDrives != m_settings.selectedDrives;
     m_settings = settings;
     m_previewHotkeyError.clear();
+    m_dialogJumpHotkeyError.clear();
     m_openHotkeyError.clear();
     m_fileActionError.clear();
     emit changed();
@@ -965,6 +966,9 @@ void SettingsEditor::setPreviewHotkey(const QString& shortcut)
         error = tr("这个快捷键已用于全局操作，请换一个");
     if (error.isEmpty() && !value.isEmpty() && value == m_settings.openHotkey)
         error = tr("这个快捷键已用来打开结果，请换一个");
+    if (!value.isEmpty() && m_settings.dialogJump && m_settings.dialogBar
+        && hotkeys::normalized(value) == hotkeys::normalized(m_settings.dialogJumpHotkey))
+        error = tr("这个快捷键用于输入或其他操作，请换一个");
     if (m_settings.fileHotkeyTaken(value))
         error = tr("这个快捷键已用于其他文件操作，请换一个");
     m_previewHotkeyError = error;
@@ -1514,6 +1518,10 @@ void SettingsEditor::setRecordingHotkey(bool recording)
     if (m_recordingHotkey == recording)
         return;
     m_recordingHotkey = recording;
+    if (recording && !m_dialogJumpHotkeyError.isEmpty()) {
+        m_dialogJumpHotkeyError.clear();
+        emit changed();
+    }
     m_capture.reset();
     // The recorder gets its keys from the keyboard itself, ahead of Qt,
     // Windows and other programs (see ShortcutCapture), as ordinary key events.

@@ -143,7 +143,8 @@ struct Settings {
     QString proxyAddress;
     bool recordHistory = true; // remember what was opened: listed with nothing typed, first among matches
     bool rememberAdmin = false; // Enter runs as administrator what was last run so from here (GitHub #313)
-    bool dialogJump = true; // Ctrl+G in an Open or Save dialog goes to the folder open in a file manager (filemanager::)
+    bool dialogJump = true; // in an Open or Save dialog, go to the folder open in a file manager
+    QString dialogJumpHotkey = QStringLiteral("Ctrl+G");
     // A search bar under Open and Save dialogs (DialogBar), as Listary has
     // one: on for new installs (GitHub #372), turned off on the 插件 page's
     // 内置功能; an ini from before without the key keeps it on too.
@@ -618,6 +619,8 @@ struct Settings {
     // Shift. A bare letter, Enter, Space, PrintScreen or Shift+letter would
     // take that key from every program.
     static bool hotkeyAllowed(const QString& shortcut);
+    static bool dialogJumpHotkeyAllowed(const QString& shortcut);
+    bool dialogJumpHotkeyTaken(const QString& shortcut) const;
 
     // [Appearance]
     QString theme = QStringLiteral("system"); // system | light | dark
