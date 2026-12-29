@@ -3302,8 +3302,7 @@ void BoxHost::openItem(const std::wstring& path)
 
 void BoxHost::activateItem(BoxWindow& bw, const FileEntry& entry)
 {
-    const Tab* tab = bw.state.box.currentTab();
-    if (!bw.state.desktopIcon && entry.isFolder && tab && tab->kind == BoxKind::Folder) {
+    if (bw.state.opensInsideBox(entry)) {
         bw.subPathStack.push_back(entry.name);
         bw.state.filterQuery.clear();
         bw.resetScroll();
@@ -3564,7 +3563,7 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* ancho
         };
         entries.push_back(MenuEntry {.text = zh ? L"\u65b0\u5efa" : L"New", .icon = PhIcon::Plus, .children = std::move(newSub)});
         entries.push_back(MenuEntry {.id = kPaste, .text = zh ? L"\u7c98\u8d34" : L"Paste", .shortcut = L"Ctrl+V", .enabled = canPaste, .icon = PhIcon::Clipboard});
-        entries.push_back(MenuEntry {.id = kOpenFolder, .text = zh ? L"\u5728\u8d44\u6e90\u7ba1\u7406\u5668\u4e2d\u6253\u5f00" : L"Open in File Explorer", .icon = PhIcon::FolderOpen});
+        entries.push_back(MenuEntry {.id = kOpenFolder, .text = openInFileManagerText(look.lang), .icon = PhIcon::FolderOpen});
         entries.push_back(MenuEntry {.id = kOpenTerminal, .text = zh ? L"\u5728\u6b64\u6253\u5f00\u7ec8\u7aef" : L"Open in Terminal", .icon = PhIcon::TerminalWindow});
         entries.push_back(MenuEntry::sep());
     } else if (isSmart) {
@@ -4109,7 +4108,7 @@ void BoxHost::showItemContextMenu(BoxWindow& bw, const FileEntry& entry, POINT s
     }
     const bool zh = look.lang != Lang::En;
     using enum ItemMenu::Command;
-    const auto entries = ItemMenu::entries(look.lang);
+    const auto entries = ItemMenu::entries(look.lang, bw.state, entry);
 
     const ScopedFlag guard {m_menuOpen};
     const int cmd = showThemedMenu(bw.hwnd, screenPt, look, entries);

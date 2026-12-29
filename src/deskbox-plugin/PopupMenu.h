@@ -31,9 +31,11 @@ struct MenuEntry {
     static MenuEntry section(std::wstring title) { return MenuEntry {.text = std::move(title), .heading = true, .enabled = false}; }
 };
 
+const wchar_t* openInFileManagerText(Lang lang);
+
 struct ItemMenu {
     enum Command { kOpen = 1, kReveal, kCopyFile, kCopyPath, kRename, kTrash, kProperties, kSystemMenu };
-    static std::vector<MenuEntry> entries(Lang lang);
+    static std::vector<MenuEntry> entries(Lang lang, const RenderState& state, const FileEntry& entry);
 };
 
 // Computes the physical screen rect for a popup menu. When `anchorRect` is

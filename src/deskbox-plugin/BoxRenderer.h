@@ -142,6 +142,12 @@ struct RenderState {
     // Pin only icons drawn in this window's viewport, not the entire directory.
     std::vector<std::shared_ptr<const IconBitmap>> displayedIcons;
     std::function<std::shared_ptr<const IconBitmap>(const FileEntry&, int pixelSize)> iconProvider;
+
+    bool opensInsideBox(const FileEntry& entry) const
+    {
+        const Tab* tab = box.currentTab();
+        return !desktopIcon && entry.isFolder && tab && tab->kind == BoxKind::Folder;
+    }
 };
 
 // Computes the next mouse-wheel scroll target matching Win顺's ListWheelScroll:

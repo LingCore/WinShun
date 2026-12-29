@@ -15,20 +15,26 @@ using Microsoft::WRL::ComPtr;
 
 namespace deskbox {
 
-std::vector<MenuEntry> ItemMenu::entries(Lang lang)
+const wchar_t* openInFileManagerText(Lang lang)
 {
-    const bool zh = lang != Lang::En;
+    return trW(lang, L"在文件管理器中打开", L"在檔案管理員中開啟", L"Open in File Manager");
+}
+
+std::vector<MenuEntry> ItemMenu::entries(Lang lang, const RenderState& state, const FileEntry& entry)
+{
+    const bool inside = state.opensInsideBox(entry);
     return {
-        {.id = kOpen, .text = zh ? L"\u6253\u5f00" : L"Open", .shortcut = L"Enter", .icon = PhIcon::ArrowSquareOut},
-        {.id = kReveal, .text = zh ? L"\u6253\u5f00\u6240\u5728\u6587\u4ef6\u5939" : L"Show in Folder", .icon = PhIcon::FolderOpen},
+        {.id = kOpen, .text = inside ? openInFileManagerText(lang) : trW(lang, L"打开", L"開啟", L"Open"),
+            .shortcut = inside ? L"" : L"Enter", .icon = PhIcon::ArrowSquareOut},
+        {.id = kReveal, .text = trW(lang, L"打开所在文件夹", L"開啟所在資料夾", L"Show in Folder"), .icon = PhIcon::FolderOpen},
         MenuEntry::sep(),
-        {.id = kCopyFile, .text = zh ? L"\u590d\u5236" : L"Copy", .shortcut = L"Ctrl+C", .icon = PhIcon::Copy},
-        {.id = kCopyPath, .text = zh ? L"\u590d\u5236\u5b8c\u6574\u8def\u5f84" : L"Copy Full Path", .shortcut = L"Ctrl+Shift+C", .icon = PhIcon::LinkSimple},
-        {.id = kRename, .text = zh ? L"\u91cd\u547d\u540d\u2026" : L"Rename\u2026", .shortcut = L"F2", .icon = PhIcon::PencilSimple},
-        {.id = kTrash, .text = zh ? L"\u5220\u9664\u5230\u56de\u6536\u7ad9" : L"Move to Recycle Bin", .shortcut = L"Del", .danger = true, .icon = PhIcon::Trash},
+        {.id = kCopyFile, .text = trW(lang, L"复制", L"複製", L"Copy"), .shortcut = L"Ctrl+C", .icon = PhIcon::Copy},
+        {.id = kCopyPath, .text = trW(lang, L"复制完整路径", L"複製完整路徑", L"Copy Full Path"), .shortcut = L"Ctrl+Shift+C", .icon = PhIcon::LinkSimple},
+        {.id = kRename, .text = trW(lang, L"重命名…", L"重新命名…", L"Rename…"), .shortcut = L"F2", .icon = PhIcon::PencilSimple},
+        {.id = kTrash, .text = trW(lang, L"删除到回收站", L"移到資源回收筒", L"Move to Recycle Bin"), .shortcut = L"Del", .danger = true, .icon = PhIcon::Trash},
         MenuEntry::sep(),
-        {.id = kProperties, .text = zh ? L"\u5c5e\u6027" : L"Properties", .shortcut = L"Alt+Enter", .icon = PhIcon::Info},
-        {.id = kSystemMenu, .text = zh ? L"Windows \u7cfb\u7edf\u53f3\u952e\u83dc\u5355\u2026" : L"Windows System Menu\u2026", .icon = PhIcon::DotsThree},
+        {.id = kProperties, .text = trW(lang, L"属性", L"內容", L"Properties"), .shortcut = L"Alt+Enter", .icon = PhIcon::Info},
+        {.id = kSystemMenu, .text = trW(lang, L"Windows 系统右键菜单…", L"Windows 系統右鍵選單…", L"Windows System Menu…"), .icon = PhIcon::DotsThree},
     };
 }
 

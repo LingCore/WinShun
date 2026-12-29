@@ -242,6 +242,13 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
             auto box = makeBox(deskbox::kMinBoxWidth, deskbox::kMinBoxHeight, false, false, deskbox::ViewMode::Grid, false, lang != "en");
             if (lang == "zh_TW")
                 box.tabs.front().title = "桌面檔案";
+            deskbox::RenderState state;
+            state.box = box;
+            const auto menuLook = deskbox::lookOf(Json::Object {{"uiStyle", "fluent"}}, dark ? "dark" : "light", lang, 88);
+            deskbox::Surface menu;
+            ok &= deskbox::renderThemedMenuPreview(menu, menuLook, dpi,
+                deskbox::ItemMenu::entries(menuLook.lang, state, items.front()), 0)
+                && deskbox::BoxRenderer::saveSurfacePng(menu, outDir / (L"folder-menu-" + suffix));
             box.collapsed = true;
             ok &= renderCase((L"rolled-" + suffix).c_str(), "fluent", dark, lang, dpi, box, {});
             box.collapsed = false;
@@ -408,7 +415,7 @@ int runOffscreenPreview(const std::filesystem::path& outDir)
             {.id = 13, .text = L"\u65b0\u5efa Markdown \u7b14\u8bb0 (.md)", .icon = deskbox::PhIcon::NotePencil},
         }},
         {.id = 2, .text = L"\u7c98\u8d34", .shortcut = L"Ctrl+V", .enabled = false, .icon = deskbox::PhIcon::Clipboard},
-        {.id = 3, .text = L"\u5728\u8d44\u6e90\u7ba1\u7406\u5668\u4e2d\u6253\u5f00", .icon = deskbox::PhIcon::FolderOpen},
+        {.id = 3, .text = deskbox::openInFileManagerText(deskbox::Lang::Zh), .icon = deskbox::PhIcon::FolderOpen},
         {.id = 4, .text = L"\u5728\u6b64\u6253\u5f00\u7ec8\u7aef", .icon = deskbox::PhIcon::TerminalWindow},
         deskbox::MenuEntry::sep(),
         {.id = 5, .text = L"\u6392\u5e8f\u65b9\u5f0f", .icon = deskbox::PhIcon::ArrowsDownUp, .children = {

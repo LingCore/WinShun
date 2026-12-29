@@ -1527,6 +1527,26 @@ private slots:
         QVERIFY(menu->invoked);
     }
 
+    void folderMenuDistinguishesExternalOpenFromEnter()
+    {
+        RenderState state;
+        state.box.tabs.push_back(Tab {.kind = BoxKind::Folder});
+        const FileEntry folder {.isFolder = true};
+        const auto entries = ItemMenu::entries(Lang::Zh, state, folder);
+        QCOMPARE(entries.front().id, int(ItemMenu::kOpen));
+        QVERIFY(entries.front().shortcut.empty());
+        QCOMPARE(entries.front().text, std::wstring(L"在文件管理器中打开"));
+        const auto hasEnter = [&](const FileEntry& entry) {
+            return ItemMenu::entries(Lang::En, state, entry).front().shortcut == L"Enter";
+        };
+        QVERIFY(hasEnter(FileEntry {}));
+        state.desktopIcon = true;
+        QVERIFY(hasEnter(folder));
+        state.desktopIcon = false;
+        state.box.tabs.front().kind = BoxKind::Smart;
+        QVERIFY(hasEnter(folder));
+    }
+
     void desktopMenuDismissal()
     {
         DesktopMenu menu;
@@ -2406,6 +2426,7 @@ private slots:
         QTest::addColumn<bool>("category");
         QTest::addColumn<QString>("extension");
         QTest::newRow("mapped") << false << u"lnk"_s;
+        QTest::newRow("subfolder") << false << u"folder"_s;
         QTest::newRow("custom-storage") << true << u"lnk"_s;
         for (const auto* ext : {"docx", "xlsx", "exe", "url"})
             QTest::newRow(ext) << true << QString::fromLatin1(ext);
@@ -2423,7 +2444,9 @@ private slots:
         const auto path = files / (L"Sample App." + extension.toStdWString());
         Microsoft::WRL::ComPtr<IShellLinkW> link;
         Microsoft::WRL::ComPtr<IPersistFile> persist;
-        if (extension == u"lnk") {
+        if (extension == u"folder") {
+            QVERIFY(writeBytes(path / L"inside.txt", {}));
+        } else if (extension == u"lnk") {
             QVERIFY(SUCCEEDED(::CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link))));
             QVERIFY(SUCCEEDED(link->SetPath(QString::fromUtf8(WINSHUN_DESKBOX_EXE).toStdWString().c_str())));
             QVERIFY(SUCCEEDED(link->SetArguments((L"--preview \"" + (root / L"images").wstring() + L"\"").c_str())));
@@ -2455,9 +2478,9 @@ private slots:
             {u"dataDir"_s, temp.path()}, {u"pluginDir"_s, temp.path()},
             {u"settings"_s, QJsonObject {{u"boxBlur"_s, 0}}},
         }).contains(u"result"_s));
-        const auto findBox = [&]() -> HWND {
+        const auto findWindow = [&](const wchar_t* cls = L"WinShunDeskBoxWindow") -> HWND {
             HWND h = nullptr;
-            while ((h = ::FindWindowExW(nullptr, h, L"WinShunDeskBoxWindow", nullptr))) {
+            while ((h = ::FindWindowExW(nullptr, h, cls, nullptr))) {
                 DWORD pid = 0;
                 ::GetWindowThreadProcessId(h, &pid);
                 if (pid == static_cast<DWORD>(proc.processId()) && ::IsWindowVisible(h))
@@ -2465,10 +2488,8 @@ private slots:
             }
             return nullptr;
         };
-        QTRY_VERIFY(findBox());
-        HWND hwnd = findBox();
-        ::SendMessageW(hwnd, WM_KEYDOWN, VK_DOWN, 0);
-        ::SendMessageW(hwnd, WM_KEYDOWN, VK_RETURN, 0);
+        QTRY_VERIFY(findWindow());
+        HWND hwnd = findWindow();
         const auto expected = QDir::toNativeSeparators(QString::fromStdWString(path.wstring()));
         const auto expectOpen = [&](const QString& target) {
             QJsonObject open;
@@ -2486,12 +2507,30 @@ private slots:
             proc.write(QJsonDocument(reply).toJson(QJsonDocument::Compact) + '\n');
             proc.waitForBytesWritten();
         };
-        expectOpen(expected);
         const auto doubleClick = [&] {
             const int dpi = ::GetDpiForWindow(hwnd);
             ::SendMessageW(hwnd, WM_LBUTTONDBLCLK, MK_LBUTTON,
                 MAKELPARAM(::MulDiv(40, dpi, 96), ::MulDiv(70, dpi, 96)));
         };
+        if (extension == u"folder") {
+            // The menu opens this folder externally and leaves the box at its root.
+            const int dpi = ::GetDpiForWindow(hwnd);
+            QVERIFY(::PostMessageW(hwnd, WM_RBUTTONUP, 0, MAKELPARAM(::MulDiv(40, dpi, 96), ::MulDiv(70, dpi, 96))));
+            HWND menu = nullptr;
+            QTRY_VERIFY((menu = findWindow(L"WinShunDeskBoxMenu")) != nullptr);
+            const int menuDpi = ::GetDpiForWindow(menu);
+            QVERIFY(::PostMessageW(menu, WM_LBUTTONUP, 0, MAKELPARAM(::MulDiv(55, menuDpi, 96), ::MulDiv(28, menuDpi, 96))));
+            expectOpen(expected);
+            // Double-click still browses in place. Enter now opens the file inside.
+            doubleClick();
+            ::SendMessageW(hwnd, WM_KEYDOWN, VK_DOWN, 0);
+            ::SendMessageW(hwnd, WM_KEYDOWN, VK_RETURN, 0);
+            expectOpen(expected + u"\\inside.txt"_s);
+            return;
+        }
+        ::SendMessageW(hwnd, WM_KEYDOWN, VK_DOWN, 0);
+        ::SendMessageW(hwnd, WM_KEYDOWN, VK_RETURN, 0);
+        expectOpen(expected);
         if (!link) {
             doubleClick();
             expectOpen(expected);
