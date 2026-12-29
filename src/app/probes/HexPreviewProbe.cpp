@@ -226,14 +226,27 @@ bool checkHexPreview(QQmlEngine* engine, const QDir& output, bool narrow, int wi
     check(look.selectedText().startsWith(u"00000000  00 00 02 20"_s), u"selectedText starts with formatted vector table"_s);
 
     // Toggle .bin -> Facts -> Hex.
-    look.toggleHex();
-    waitLoaded();
+    const auto toggle = [&](const char* what) {
+        QElapsedTimer clock;
+        clock.start();
+        look.toggleHex();
+        for (int i = 0; i < 400 && (look.reading() || look.kind() == FilePreview::Loading); ++i)
+            wait(1);
+        qInfo("HexPreviewProbe: %s toggle took %lld ms", what, clock.elapsed());
+        wait(120);
+        window->grabWindow();
+    };
+    toggle("bin to facts (first)");
     check(look.kind() == FilePreview::Facts && look.hexAvailable() && !look.hexMode(),
         u"toggleHex switches .bin cleanly to Facts"_s);
     grab(u"hex-firmware-facts.png"_s);
-    look.toggleHex();
-    waitLoaded();
+    toggle("bin back to hex (kept)");
     check(look.kind() == FilePreview::Hex && look.hexMode(), u"toggleHex switches .bin back to Hex"_s);
+    toggle("bin to facts again (kept)");
+    check(look.kind() == FilePreview::Facts && !look.hexMode(), u"toggleHex returns to the kept facts"_s);
+    grab(u"hex-firmware-facts.png"_s);
+    toggle("bin back to hex again (kept)");
+    check(look.kind() == FilePreview::Hex && look.hexMode(), u"toggleHex returns to the kept hex view"_s);
 
     // All-0xFF erased flash .bin opens directly in Hex (never ANSI mojibake).
     showFile(flashFF);
@@ -245,12 +258,15 @@ bool checkHexPreview(QQmlEngine* engine, const QDir& output, bool narrow, int wi
     check(look.kind() == FilePreview::Facts && look.hexAvailable() && !look.hexMode(),
         u"non-.bin binary opens in Facts with Hex toggle available"_s);
     grab(u"hex-dat-facts.png"_s);
-    look.toggleHex();
-    waitLoaded();
+    toggle("dat to hex (first)");
     check(look.kind() == FilePreview::Hex && look.hexMode(), u"toggleHex opens .dat in Hex mode"_s);
     check(look.allText().contains(u"CALIB_OK"_s) && look.allText().contains(u"_CH01"_s),
         u"ASCII column surfaces embedded strings"_s);
     grab(u"hex-dat-toggled.png"_s);
+    toggle("dat back to facts (kept)");
+    check(look.kind() == FilePreview::Facts && !look.hexMode(), u"toggleHex returns .dat to its kept facts"_s);
+    toggle("dat to hex again (kept)");
+    check(look.kind() == FilePreview::Hex && look.hexMode(), u"toggleHex returns .dat to its kept hex view"_s);
 
     look.close();
     check(look.hexRows()->byteCount() == 0, u"close() releases hex buffer"_s);
