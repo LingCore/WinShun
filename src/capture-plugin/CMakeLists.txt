@@ -30,7 +30,7 @@ foreach(name IN ITEMS CaptureOverlay AnnotateToolbar AnnotateToolIcon AnnotateSt
                       EditWindow EditPinBar EditCropFrame OcrPanel OcrBubble KeyAgainHint LongCapturePanel RecordingPanel RecordingButton RecordingOptions CaptureOptions CaptureSettingsWindow CaptureSaveButton
                       SettingsSearch CaptureKeyHints CaptureKeyList CaptureSizeBox PresenterOverlay PresenterToolbar PinGroupPrompt
                       FormulaPanel CollagePanel PinHistoryPanel CaptureToolbarButtons CaptureToolbarEditor CaptureCodeMarks
-                      CaptureButtonIcon CaptureFamilyButton CaptureFamilyMenu)
+                      CaptureButtonIcon CaptureButtonPopup CaptureFamilyButton CaptureFamilyMenu)
     list(APPEND own_qml "qml/${name}.qml")
 endforeach()
 winshun_window(WinShunCaptureApp
