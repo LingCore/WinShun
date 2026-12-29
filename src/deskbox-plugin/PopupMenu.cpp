@@ -14,6 +14,24 @@
 using Microsoft::WRL::ComPtr;
 
 namespace deskbox {
+
+std::vector<MenuEntry> ItemMenu::entries(Lang lang)
+{
+    const bool zh = lang != Lang::En;
+    return {
+        {.id = kOpen, .text = zh ? L"\u6253\u5f00" : L"Open", .shortcut = L"Enter", .icon = PhIcon::ArrowSquareOut},
+        {.id = kReveal, .text = zh ? L"\u6253\u5f00\u6240\u5728\u6587\u4ef6\u5939" : L"Show in Folder", .icon = PhIcon::FolderOpen},
+        MenuEntry::sep(),
+        {.id = kCopyFile, .text = zh ? L"\u590d\u5236" : L"Copy", .shortcut = L"Ctrl+C", .icon = PhIcon::Copy},
+        {.id = kCopyPath, .text = zh ? L"\u590d\u5236\u5b8c\u6574\u8def\u5f84" : L"Copy Full Path", .shortcut = L"Ctrl+Shift+C", .icon = PhIcon::LinkSimple},
+        {.id = kRename, .text = zh ? L"\u91cd\u547d\u540d\u2026" : L"Rename\u2026", .shortcut = L"F2", .icon = PhIcon::PencilSimple},
+        {.id = kTrash, .text = zh ? L"\u5220\u9664\u5230\u56de\u6536\u7ad9" : L"Move to Recycle Bin", .shortcut = L"Del", .danger = true, .icon = PhIcon::Trash},
+        MenuEntry::sep(),
+        {.id = kProperties, .text = zh ? L"\u5c5e\u6027" : L"Properties", .shortcut = L"Alt+Enter", .icon = PhIcon::Info},
+        {.id = kSystemMenu, .text = zh ? L"Windows \u7cfb\u7edf\u53f3\u952e\u83dc\u5355\u2026" : L"Windows System Menu\u2026", .icon = PhIcon::DotsThree},
+    };
+}
+
 namespace {
 
 constexpr wchar_t kMenuClass[] = L"WinShunDeskBoxMenu";
