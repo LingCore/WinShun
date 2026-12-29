@@ -505,8 +505,8 @@ void prepare(const QStringList& args)
     else
         qputenv("QT_QUICK_BACKEND", "software"); // renders without a window on screen
     qputenv("QT_QPA_PLATFORM", resultsMode || nativeWeb ? "windows:fontengine=freetype" : "windows:fontengine=gdi");
-    if (args.contains(u"--preview-interactions"_s) || args.contains(u"--archive-preview"_s) || args.contains(u"--audio-preview"_s)
-        || (args.contains(u"--pdf-preview"_s) && valueAfter(args, u"--renderer") != u"d3d11")) {
+    if (args.contains(u"--preview-interactions"_s) || args.contains(u"--archive-preview"_s)
+        || ((args.contains(u"--audio-preview"_s) || args.contains(u"--pdf-preview"_s)) && valueAfter(args, u"--renderer") != u"d3d11")) {
         qputenv("QT_QPA_PLATFORM", "offscreen");
         qputenv("QT_QUICK_BACKEND", "software");
         qputenv("QT_QPA_FONTDIR", qgetenv("WINDIR") + "/Fonts");

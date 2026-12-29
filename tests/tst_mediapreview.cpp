@@ -167,6 +167,7 @@ private slots:
     }
     void probeDetectsSonyXavc10Bit422Lpcm();
     void probeDetectsStandardHevcAndFloatWav();
+    void videoWithoutWindowsAudio();
     void probeHandlesDamagedBytesSafely();
     void manifestIsValid();
     void decoderHandlesFloat32WavAndDamagedFile();
@@ -207,6 +208,22 @@ void MediaPreviewTest::probeDetectsStandardHevcAndFloatWav()
     QCOMPARE(wav.audioBits, 32);
     QCOMPARE(wav.audioChannels, 2);
     QCOMPARE(wav.codecSummary(), u"WAV 32-bit Float"_s);
+}
+
+void MediaPreviewTest::videoWithoutWindowsAudio()
+{
+    const auto video = wrapTrack(makeStsd(makeVisualEntry("avc1", {})));
+    const auto audio = wrapTrack(makeStsd(makeAudioEntry("alac")));
+    const auto skipped = ws::media::probeBuffer(mp4Box("moov", video + audio));
+    QCOMPARE(skipped.audioCodec, u"alac"_s);
+    QVERIFY(skipped.mayHaveAudioTrack());
+    QVERIFY(!ws::media::probeBuffer(mp4Box("moov", video)).mayHaveAudioTrack());
+    const auto sound = mp4Box("hdlr", QByteArray(8, '\0') + "soun");
+    QVERIFY(ws::media::probeBuffer(mp4Box("moov", video + mp4Box("trak", mp4Box("mdia", sound)))).mayHaveAudioTrack());
+    QVERIFY(ws::media::probeBuffer(mp4Box("ftyp", QByteArray("isom", 4) + be32(0))).mayHaveAudioTrack());
+    // No audio metadata from this probe for TS or MKV. Let the decoder check.
+    QVERIFY(ws::media::probeBuffer(QByteArray(188, '\x47')).mayHaveAudioTrack());
+    QVERIFY(ws::media::probeBuffer(QByteArray::fromHex("1a45dfa38000000000000000")).mayHaveAudioTrack());
 }
 
 void MediaPreviewTest::probeHandlesDamagedBytesSafely()

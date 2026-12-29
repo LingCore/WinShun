@@ -23857,6 +23857,14 @@
 <context>
     <name>ws::VideoView</name>
     <message>
+        <source>Windows 未识别 %1 音轨。请在「设置 › 插件」中安装或启用「媒体预览增强」。</source>
+        <translation>Windows 未辨識出 %1 音軌。請在「設定 › 外掛」安裝或啟用「媒體預覽增強」。</translation>
+    </message>
+    <message>
+        <source>请重装「媒体预览增强」（%1）。若仍无声，请导出 WinShun-diagnostics.zip 发给开发者。</source>
+        <translation>請重新安裝「媒體預覽增強」（%1）。若仍沒有聲音，請匯出 WinShun-diagnostics.zip 傳給開發人員。</translation>
+    </message>
+    <message>
         <source>系统解码器不支持这个视频（%1）。在「设置 › 插件 › 插件库」安装「媒体预览增强」插件即可预览。</source>
         <translation>系統解碼器不支援這個影片（%1）。在「設定 › 外掛 › 外掛庫」安裝「媒體預覽增強」外掛即可預覽。</translation>
     </message>

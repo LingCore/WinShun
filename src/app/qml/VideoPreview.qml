@@ -32,7 +32,7 @@ Item {
     Item {
         id: screen
         anchors.fill: parent
-        anchors.bottomMargin: bar.visible ? bar.height : 0
+        anchors.bottomMargin: bar.visible ? bar.height + (audioNote.visible ? audioNote.height : 0) : 0
 
         Image {
             id: poster
@@ -170,6 +170,23 @@ Item {
         }
     }
 
+    Text {
+        id: audioNote
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.margins: 12
+        anchors.bottom: bar.top
+        anchors.bottomMargin: 0
+        visible: video.status === VideoView.Ready && text.length > 0
+        text: video.errorDetail
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        horizontalAlignment: Text.AlignHCenter
+        color: Theme.subtext
+        font.pixelSize: Theme.uiCaption
+        Accessible.role: Accessible.StaticText
+        Accessible.name: text
+    }
     Item {
         id: bar
         anchors.left: parent.left
@@ -238,7 +255,7 @@ Item {
             height: 32
             flat: true
             keyboardActivation: false
-            glyph: video.muted || video.volume === 0 ? "ph:speaker-x" : video.volume < 0.5 ? "ph:speaker-low" : "ph:speaker-high"
+            glyph: video.muted ? "ph:speaker-x" : video.volume < 0.5 ? "ph:speaker-low" : "ph:speaker-high"
             Accessible.name: video.muted ? qsTr("取消静音") : qsTr("静音")
             onClicked: video.muted = !video.muted
         }
@@ -251,16 +268,22 @@ Item {
             width: 72
             value: video.muted ? 0 : video.volume
             Accessible.name: qsTr("音量")
-            onMoved: (ratio) => {
-                video.volume = ratio
-                video.muted = ratio === 0
+            function adjust(v, restore) {
+                if (v <= Number.EPSILON) {
+                    video.muted = true
+                    // Restore the level before the drag, not the last pixel near zero.
+                    if (restore > 0)
+                        video.volume = restore
+                } else {
+                    video.volume = v
+                    video.muted = false
+                }
             }
+            onMoved: (ratio) => adjust(ratio, startValue)
             WheelHandler {
                 acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                 onWheel: (event) => {
-                    const v = Math.max(0, Math.min(1, (video.muted ? 0 : video.volume) + event.angleDelta.y / 120 * 0.05))
-                    video.volume = v
-                    video.muted = v === 0
+                    loudness.adjust(loudness.value + event.angleDelta.y / 120 * 0.05, 0)
                 }
             }
         }
@@ -272,6 +295,7 @@ Item {
         id: track
         required property real dpr
         property real value: 0 // 0 to 1
+        property real startValue: 0
         readonly property bool dragging: area.pressed
         readonly property real ratio: dragging ? area.ratio : value
         signal moved(real ratio)
@@ -319,7 +343,10 @@ Item {
             anchors.bottomMargin: -6
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onPressed: (mouse) => follow(mouse.x)
+            onPressed: (mouse) => {
+                track.startValue = track.value
+                follow(mouse.x)
+            }
             onPositionChanged: (mouse) => { if (pressed) follow(mouse.x) }
         }
     }

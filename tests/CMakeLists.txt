@@ -164,6 +164,7 @@ winshun_app_test(tst_contentpane 120 --preview-results --content-pane --renderer
 winshun_app_test(tst_spreadsheetpreview 60 --preview-results --spreadsheet-preview --renderer d3d11 --russian --size roomy --width 580)
 winshun_app_test(tst_hexpreviewui 60 --preview-results --hex-preview --renderer d3d11)
 winshun_app_test(tst_hexpreviewnarrow 60 --preview-results --hex-preview --renderer d3d11 --narrow --russian --size roomy)
+winshun_app_test(tst_previewvolume 45 --preview-results --audio-preview --volume-controls --renderer d3d11 --narrow)
 
 # ws plugin (GitHub #251), end to end: the real ws.exe against the real App,
 # isolated (--probe-runtime) and on a pipe of the probe's own, through the

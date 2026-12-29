@@ -2,6 +2,7 @@
 
 #include <QImage>
 #include <QPointer>
+#include <QPropertyNotifier>
 #include <QQuickItem>
 #include <QRectF>
 #include <QSize>
@@ -124,6 +125,8 @@ private:
     void updateActive();
     bool open();
     bool openMediaFoundation();
+    void checkMissingAudio();
+    void reportMissingAudio(const QString& stage, int code = 0, const QString& detail = {});
     bool openFallback(const QString& reasonStage, unsigned mfCode, unsigned long mfHr);
     void failPlayback(const QString& stage, unsigned code, unsigned long hr, const QString& rawDetail, bool triedFallback);
     void close();
@@ -151,8 +154,13 @@ private:
     quint64 m_generation = 0;
     QPointer<QQuickWindow> m_window;
     QTimer m_tick;
+    QPropertyNotifier m_volumeNotifier;
+    QPropertyNotifier m_muteNotifier;
 
     QString m_errorDetail;
+    QString m_audioCodec;
+    enum class AudioCheck { Probe, Skip, TryPlugin };
+    AudioCheck m_audioCheck = AudioCheck::Probe;
     bool m_canInstallPlugin = false;
     bool m_canExportDiagnostics = false;
 

@@ -24031,6 +24031,14 @@ Run it with normal rights to preview this file</translation>
 <context>
     <name>ws::VideoView</name>
     <message>
+        <source>Windows 未识别 %1 音轨。请在「设置 › 插件」中安装或启用「媒体预览增强」。</source>
+        <translation>Windows skipped the %1 audio track. Install or enable Media preview in Settings › Plugins.</translation>
+    </message>
+    <message>
+        <source>请重装「媒体预览增强」（%1）。若仍无声，请导出 WinShun-diagnostics.zip 发给开发者。</source>
+        <translation>Reinstall Media preview (%1). If audio is still missing, export WinShun-diagnostics.zip and send it to the developer.</translation>
+    </message>
+    <message>
         <source>系统解码器不支持这个视频（%1）。在「设置 › 插件 › 插件库」安装「媒体预览增强」插件即可预览。</source>
         <translation>Windows cannot decode this video (%1). Install the Media preview plugin from Settings › Plugins › Library to preview it.</translation>
     </message>

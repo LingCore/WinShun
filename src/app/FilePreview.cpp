@@ -1869,6 +1869,15 @@ void FilePreview::load(const Item& item, LoadMode mode)
             if (!isDir)
                 summary.append(sizeText(static_cast<std::uint64_t>(bytes)));
             summary.append(modified);
+            const auto mediaSummary = [&](qint64 duration, QSize dimensions = {}) {
+                // In a narrow header keep the length and dimensions (or file
+                // size), leaving out the shell type and modification date.
+                if (!dimensions.isEmpty())
+                    summary.insert(1, u"%1 × %2"_s.arg(dimensions.width()).arg(dimensions.height()));
+                if (duration > 0)
+                    summary.insert(1, durationText(duration));
+                loaded->textSummary = summary.mid(1, duration > 0 ? 2 : 1).join(u" · "_s);
+            };
             const auto fact = [&](const QString& label, const QString& value) {
                 if (!value.isEmpty())
                     loaded->facts << label << value;
@@ -2035,10 +2044,7 @@ void FilePreview::load(const Item& item, LoadMode mode)
                 const VideoProps props = videoProps(native);
                 loaded->kind = Video;
                 loaded->imageSize = props.size;
-                if (!props.size.isEmpty())
-                    summary.insert(1, u"%1 × %2"_s.arg(props.size.width()).arg(props.size.height()));
-                if (props.duration > 0)
-                    summary.insert(1, durationText(props.duration));
+                mediaSummary(props.duration, props.size);
                 if (!stale()) {
                     step("its thumbnail (the shell)");
                     loaded->image = FileIconProvider::largeImage(path, kThumbnailPx);
@@ -2050,8 +2056,7 @@ void FilePreview::load(const Item& item, LoadMode mode)
                 step("its tags and length (the shell)");
                 const AudioProps props = audioProps(native);
                 loaded->kind = Audio;
-                if (props.duration > 0)
-                    summary.insert(1, durationText(props.duration));
+                mediaSummary(props.duration);
                 fact(QCoreApplication::translate("ws::FilePreview", "标题"), props.title);
                 fact(QCoreApplication::translate("ws::FilePreview", "艺术家"), props.artist);
                 fact(QCoreApplication::translate("ws::FilePreview", "专辑"), props.album);

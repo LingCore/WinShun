@@ -24205,6 +24205,14 @@
 <context>
     <name>ws::VideoView</name>
     <message>
+        <source>Windows 未识别 %1 音轨。请在「设置 › 插件」中安装或启用「媒体预览增强」。</source>
+        <translation>Нет звука %1. Установите или включите «Улучшенный предпросмотр медиа» в настройках плагинов.</translation>
+    </message>
+    <message>
+        <source>请重装「媒体预览增强」（%1）。若仍无声，请导出 WinShun-diagnostics.zip 发给开发者。</source>
+        <translation>Переустановите медиаплагин (%1). Если звука нет, отправьте разработчику WinShun-diagnostics.zip.</translation>
+    </message>
+    <message>
         <source>系统解码器不支持这个视频（%1）。在「设置 › 插件 › 插件库」安装「媒体预览增强」插件即可预览。</source>
         <translation>Windows не может декодировать это видео (%1). Установите плагин «Улучшенный предпросмотр медиа» в разделе Настройки › Плагины › Библиотека.</translation>
     </message>

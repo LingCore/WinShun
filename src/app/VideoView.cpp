@@ -4,6 +4,7 @@
 #include "MediaDecoderClient.h"
 #include "MediaProbe.h"
 
+#include <QCoreApplication>
 #include <QFileInfo>
 #include <QJsonObject>
 #include <QMetaObject>
@@ -11,6 +12,7 @@
 #include <QQuickWindow>
 #include <QSGSimpleTextureNode>
 #include <QSGTexture>
+#include <QThreadPool>
 
 #include <d3d11_4.h>
 #include <mfapi.h>
@@ -30,9 +32,10 @@ namespace ws {
 
 namespace {
 
-// For the session: the next video plays as loud as the last one was left.
-double s_volume = 1.0;
-bool s_muted = false;
+// A session can have several preview windows (Space, search, clipboard).
+// Keep their bars and players in sync, including while a window is hidden.
+QProperty<double> s_volume {1.0};
+QProperty<bool> s_muted {false};
 
 std::function<QString()> s_fallbackDecoder;
 std::function<void()> s_pluginOpener;
@@ -139,6 +142,20 @@ VideoView::VideoView(QQuickItem* parent)
     m_tick.setTimerType(Qt::PreciseTimer);
     m_tick.setInterval(8); // a new frame looked for at about twice 60 a second
     connect(&m_tick, &QTimer::timeout, this, &VideoView::tick);
+    m_volumeNotifier = s_volume.addNotifier([this] {
+        if (m_engine)
+            m_engine->SetVolume(volume());
+        if (m_fallback)
+            m_fallback->setVolume(volume());
+        emit volumeChanged();
+    });
+    m_muteNotifier = s_muted.addNotifier([this] {
+        if (m_engine)
+            m_engine->SetMuted(muted());
+        if (m_fallback)
+            m_fallback->setMuted(muted());
+        emit mutedChanged();
+    });
 }
 
 VideoView::~VideoView()
@@ -206,15 +223,12 @@ double VideoView::volume() const
 
 void VideoView::setVolume(double volume)
 {
-    volume = std::clamp(volume, 0.0, 1.0);
-    if (volume == s_volume)
+    // Zero is mute. Keep the last audible level for the speaker button.
+    if (volume <= 0) {
+        setMuted(true);
         return;
-    s_volume = volume;
-    if (m_engine)
-        m_engine->SetVolume(volume);
-    if (m_fallback)
-        m_fallback->setVolume(volume);
-    emit volumeChanged();
+    }
+    s_volume = std::min(volume, 1.0);
 }
 
 bool VideoView::muted() const
@@ -224,14 +238,7 @@ bool VideoView::muted() const
 
 void VideoView::setMuted(bool muted)
 {
-    if (muted == s_muted)
-        return;
     s_muted = muted;
-    if (m_engine)
-        m_engine->SetMuted(muted);
-    if (m_fallback)
-        m_fallback->setMuted(muted);
-    emit mutedChanged();
 }
 
 QRectF VideoView::videoRect() const
@@ -335,12 +342,16 @@ void VideoView::updateActive()
 bool VideoView::open()
 {
     clearError();
+    m_audioCodec.clear();
+    m_audioCheck = AudioCheck::Probe;
     // If the media preview plugin is installed, route formats that Windows Media
     // Foundation either refuses or silently drops audio on (Sony XAVC HS 10-bit
     // 4:2:2 HEVC and LPCM-in-MP4, or MXF/FLV) straight to the plugin decoder.
     if (hasFallbackDecoder()) {
         const QString ext = suffixOf(m_source);
         const media::ProbeInfo probe = safeProbeLocal(m_source);
+        m_audioCodec = probe.audioCodec;
+        m_audioCheck = probe.mayHaveAudioTrack() ? AudioCheck::TryPlugin : AudioCheck::Skip;
         const bool preferPlugin = !mediaFoundationAvailable()
             || ext == u"mxf" || ext == u"flv"
             || probe.isLpcmInMp4()
@@ -402,8 +413,8 @@ bool VideoView::openMediaFoundation()
         qWarning("WinShun: video preview: the media engine did not start (0x%08lx)", static_cast<unsigned long>(hr));
         return false;
     }
-    m_engine->SetVolume(s_volume);
-    m_engine->SetMuted(s_muted);
+    m_engine->SetVolume(volume());
+    m_engine->SetMuted(muted());
     m_engine->SetAutoPlay(TRUE);
     BSTR url = ::SysAllocString(reinterpret_cast<const wchar_t*>(m_source.utf16()));
     hr = m_engine->SetSource(url);
@@ -412,20 +423,76 @@ bool VideoView::openMediaFoundation()
         qWarning("WinShun: video preview: cannot open the file (0x%08lx)", static_cast<unsigned long>(hr));
         return false;
     }
+    clearError(); // a failed direct plugin launch may have left an error
     setStatus(Loading);
     m_tick.start();
     return true;
 }
 
+void VideoView::checkMissingAudio()
+{
+    // Windows can say CANPLAY for the picture while silently skipping the
+    // audio track. Only show a warning for a track we know is there.
+    if (m_audioCheck == AudioCheck::TryPlugin) {
+        openFallback(u"mf-no-audio"_s, 0, 0);
+        return;
+    }
+    if (m_audioCheck == AudioCheck::Skip)
+        return;
+
+    // No plugin: inspect only missing audio, never slow down normal playback.
+    QThreadPool::globalInstance()->start([self = QPointer(this), path = m_source, generation = m_generation] {
+        QString codec;
+        try {
+            codec = safeProbeLocal(path).audioCodec;
+        } catch (...) {
+            qWarning("WinShun: video preview audio probe failed");
+        }
+        QMetaObject::invokeMethod(qApp, [self, generation, codec] {
+            if (!self || generation != self->m_generation || !self->m_engine || self->m_engine->HasAudio())
+                return;
+            if (codec.isEmpty()) {
+                diagnostics::record(u"video-preview-no-audio-track"_s, {{u"ext"_s, suffixOf(self->m_source)}});
+                return;
+            }
+            self->m_audioCodec = codec;
+            self->reportMissingAudio(u"mf-no-audio"_s);
+        }, Qt::QueuedConnection);
+    });
+}
+
+void VideoView::reportMissingAudio(const QString& stage, int code, const QString& detail)
+{
+    const QString ext = suffixOf(m_source);
+    const bool tried = stage != u"mf-no-audio";
+    qWarning("WinShun: video preview missing audio (stage=%s, ext=%s, codec=%s, code=%d)",
+        qPrintable(stage), qPrintable(ext), qPrintable(m_audioCodec), code);
+    diagnostics::record(u"video-preview-missing-audio"_s, {{u"stage"_s, stage}, {u"ext"_s, ext},
+        {u"audio_codec"_s, m_audioCodec}, {u"code"_s, code}, {u"detail"_s, detail}, {u"tried_fallback"_s, tried}});
+    if (m_audioCodec.isEmpty())
+        return;
+    m_errorDetail = tried
+        ? tr("请重装「媒体预览增强」（%1）。若仍无声，请导出 WinShun-diagnostics.zip 发给开发者。").arg(stage)
+        : tr("Windows 未识别 %1 音轨。请在「设置 › 插件」中安装或启用「媒体预览增强」。").arg(m_audioCodec.toUpper());
+    emit errorChanged();
+}
+
 bool VideoView::openFallback(const QString& reasonStage, unsigned mfCode, unsigned long mfHr)
 {
     const QString helperExe = fallbackProgramPath();
-    if (helperExe.isEmpty())
+    const bool recoveringAudio = reasonStage == u"mf-no-audio";
+    if (helperExe.isEmpty()) {
+        if (recoveringAudio)
+            reportMissingAudio(reasonStage);
         return false;
+    }
 
-    closeMediaFoundation();
+    // Keep the working picture until the helper confirms both streams.
+    if (!recoveringAudio) {
+        closeMediaFoundation();
+        ++m_generation;
+    }
     closeFallback();
-    ++m_generation;
     const quint64 generation = m_generation;
 
     auto client = std::make_unique<MediaDecoderClient>();
@@ -434,6 +501,15 @@ bool VideoView::openFallback(const QString& reasonStage, unsigned mfCode, unsign
         QMetaObject::invokeMethod(this, [this, generation, info] {
             if (generation != m_generation || !m_fallback)
                 return;
+            if (m_engine) {
+                if (!info.hasAudio || !info.hasVideo) {
+                    closeFallback();
+                    if (!m_audioCodec.isEmpty())
+                        reportMissingAudio(u"fallback:streams"_s);
+                    return;
+                }
+                closeMediaFoundation();
+            }
             if (std::isfinite(info.duration) && info.duration > 0 && info.duration != m_duration) {
                 m_duration = info.duration;
                 emit durationChanged();
@@ -481,13 +557,21 @@ bool VideoView::openFallback(const QString& reasonStage, unsigned mfCode, unsign
             if (generation != m_generation || !m_fallback)
                 return;
             closeFallback();
+            if (m_engine) {
+                reportMissingAudio(u"fallback:"_s + stage, code);
+                return;
+            }
             failPlayback(u"fallback:"_s + stage, static_cast<unsigned>(code), 0, detail, true);
         }, Qt::QueuedConnection);
     };
 
     QString launchErr;
-    if (!client->start(helperExe, m_source, desiredViewportPixels(), s_volume, s_muted, std::move(cb), &launchErr)) {
+    if (!client->start(helperExe, m_source, desiredViewportPixels(), volume(), muted(), std::move(cb), &launchErr)) {
         qWarning("WinShun: media fallback decoder failed to start (%s)", qPrintable(launchErr));
+        if (recoveringAudio) {
+            reportMissingAudio(u"fallback:launch"_s, 0, launchErr);
+            return false;
+        }
         failPlayback(u"fallback:launch"_s, 0, 0, launchErr, true);
         return false;
     }
@@ -504,7 +588,8 @@ bool VideoView::openFallback(const QString& reasonStage, unsigned mfCode, unsign
     diagnostics::record(u"video-preview-fallback"_s, ev);
 
     m_fallback = std::move(client);
-    setStatus(Loading);
+    if (!recoveringAudio)
+        setStatus(Loading);
     return true;
 }
 
@@ -669,7 +754,11 @@ void VideoView::onEngineEvent(quint64 generation, DWORD event)
         return;
     }
     case MF_MEDIA_ENGINE_EVENT_CANPLAY:
-        setStatus(Ready);
+        if (m_status == Loading) {
+            setStatus(Ready);
+            if (!m_audioOnly && m_engine && m_engine->HasVideo() && !m_engine->HasAudio())
+                checkMissingAudio();
+        }
         break;
     case MF_MEDIA_ENGINE_EVENT_SEEKED:
         m_seeking = false;

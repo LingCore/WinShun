@@ -142,7 +142,7 @@ void scanBoxes(const uchar* data, qsizetype len, int depth, ProbeInfo& info)
         } else if (size == 0) {
             size = static_cast<quint64>(len - pos);
         }
-        if (size < static_cast<quint64>(header) || pos + static_cast<qsizetype>(size) > len)
+        if (size < static_cast<quint64>(header) || size > static_cast<quint64>(len - pos))
             break;
         const uchar* type = data + pos + 4;
         const uchar* payload = data + pos + header;
@@ -150,6 +150,8 @@ void scanBoxes(const uchar* data, qsizetype len, int depth, ProbeInfo& info)
 
         if (std::memcmp(type, "stsd", 4) == 0) {
             parseStsd(payload, payloadLen, info);
+        } else if (std::memcmp(type, "hdlr", 4) == 0 && payloadLen >= 12 && std::memcmp(payload + 8, "soun", 4) == 0) {
+            info.audioHandler = true;
         } else if (std::memcmp(type, "trak", 4) == 0 || std::memcmp(type, "mdia", 4) == 0
             || std::memcmp(type, "minf", 4) == 0 || std::memcmp(type, "stbl", 4) == 0) {
             scanBoxes(payload, payloadLen, depth + 1, info);
@@ -198,7 +200,7 @@ void probeIsoBmff(QIODevice& dev, ProbeInfo& info)
         } else if (size == 0) {
             size = static_cast<quint64>(total - pos);
         }
-        if (size < static_cast<quint64>(header) || pos + static_cast<qint64>(size) > total)
+        if (size < static_cast<quint64>(header) || size > static_cast<quint64>(total - pos))
             break;
         const uchar* type = hdr + 4;
         const qint64 payloadSize = static_cast<qint64>(size) - header;
@@ -216,6 +218,7 @@ void probeIsoBmff(QIODevice& dev, ProbeInfo& info)
             if (dev.seek(pos + header)) {
                 const QByteArray buf = dev.read(toRead);
                 scanBoxes(reinterpret_cast<const uchar*>(buf.constData()), buf.size(), 0, info);
+                info.scannedTracks = buf.size() == payloadSize && !info.videoCodec.isEmpty();
             }
             break; // moov found and parsed
         }
@@ -306,6 +309,13 @@ bool ProbeInfo::isLpcmInMp4() const
 {
     return audioCodec == u"twos" || audioCodec == u"ipcm" || audioCodec == u"sowt" || audioCodec == u"lpcm"
         || audioCodec == u"in24" || audioCodec == u"in32" || audioCodec == u"fl32" || audioCodec == u"fl64";
+}
+
+bool ProbeInfo::mayHaveAudioTrack() const
+{
+    // We inspect MP4/MOV track entries. For other containers (e.g. Opus
+    // in TS), an empty codec tells us nothing about the presence of audio.
+    return !scannedTracks || audioHandler || !audioCodec.isEmpty();
 }
 
 QString ProbeInfo::chromaLabel() const

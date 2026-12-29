@@ -20,10 +20,14 @@ struct ProbeInfo {
     int audioBits = 0;     // bits per sample for WAV
     int audioChannels = 0;
     bool validHeader = false;
+    bool scannedTracks = false;
+    bool audioHandler = false; // a sound track even when the sample entry is unfamiliar
 
     bool isHevc() const;
     bool isHighBitOr422() const;
     bool isLpcmInMp4() const;
+    // When Windows plays just the picture, should the helper check for sound?
+    bool mayHaveAudioTrack() const;
     QString chromaLabel() const;   // "4:2:0", "4:2:2", "4:4:4", or empty
     QString codecSummary() const;  // e.g. "H.265 10-bit 4:2:2 + LPCM"
 };
