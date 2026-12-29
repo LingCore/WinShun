@@ -103,7 +103,7 @@
 | [鼠标手势](src/gestures-plugin/package/README.md) | 按住右键（或中键、侧键，支持鼠标/键盘组合手势）画一下：打开程序并切到前台、后退、关窗口、切标签页；选中文字再画或按快捷键：复制、搜索、翻译，也可以用划词工具条的“搜索或打开”直接访问选中的网址；画圈、屏幕角落、屏幕边、贴边滚轮调音量亮度、右键+滚轮、按程序/程序分组设置，关机重启先倒数；`手势` 暂停 | 插件库 |
 | 缩写展开 | 在任何地方打 `cmd` 再按空格就换成 `command`，缩写和内容自己设，紧接着按退格撤回；`缩写` 列出、暂停 | 插件库 |
 | [两步验证码](src/otp-plugin/package/README.md) | `otp github` 列出登录要的 6 位验证码和剩余秒数，回车复制，不进剪贴板历史；能从 Bitwarden、2FAS、Aegis、谷歌验证器等导入，密钥加密存在本机，不联网 | 插件库 |
-| [桌面盒子](src/deskbox-plugin/package/README.md) | 原生桌面模式按 Windows 设置显示回收站和此电脑等盒外图标。拖入分类盒移动真实文件，Ctrl 拖入复制。多选拖入或粘贴时，如果开始前已有文件找不到，整批都不会移动或复制。可预览收纳，也能把收纳位置改到其他本地磁盘，旧文件留在原处。支持把任意盒子拖到另一盒子标题栏或右键合并为多标签页。左右拖动标签可排序，悬停可看全名，窄窗可用下拉菜单或滚轮切页。移动或缩放盒子时，按住 Shift 无缝贴齐，按住 Alt 自由摆放。底部标题条展开时会自动上移，再卷起回到原位。盒子平时留在程序后面，速览时切回其他程序会自动收起。按 Win+D 显示桌面时可操作盒子，切换缩放时临时调整布局。空闲后保留可见图标。双击子文件夹在盒内浏览，右键选「在文件管理器中打开」可让盒子留在原处。滚动停止后再高亮鼠标所在项。双击、回车和右键「打开」启动的程序不受盒子内存限制。选中一个文件按空格预览，搜索时空格照常输入。可把单份布局备份移到回收站。盒内支持 F2 就地重命名、多选拖放和手动排序，映射真实文件夹、可按修改时间筛选文件和文件夹的智能盒子与随手记、`Win+Alt+Space` 速览置顶与盒内拼音筛选、`Win+Alt+P` 隐私遮蔽、预览与一键撤销桌面整理，不注入资源管理器 | 插件库 |
+| [桌面盒子](src/deskbox-plugin/package/README.md) | 原生桌面模式按 Windows 设置显示回收站和此电脑等盒外图标。拖入分类盒移动真实文件，Ctrl 拖入复制。多选拖入或粘贴时，如果开始前已有文件找不到，整批都不会移动或复制。可预览收纳，也能把收纳位置改到其他本地磁盘，旧文件留在原处。支持把任意盒子拖到另一盒子标题栏或右键合并为多标签页。左右拖动标签可排序，悬停可看全名，窄窗可用下拉菜单或滚轮切页。移动或缩放盒子时，按住 Shift 无缝贴齐，按住 Alt 自由摆放。底部标题条展开时会自动上移，再卷起回到原位。盒子平时留在程序后面，速览时切回其他程序会自动收起。按 Win+D 显示桌面时可操作盒子，切换缩放时临时调整布局。空闲后保留可见图标。双击或回车默认在盒内浏览子文件夹，可在「显示与备份」改用文件管理器。滚动停止后再高亮鼠标所在项。双击、回车和右键「打开」启动的程序不受盒子内存限制。选中一个文件按空格预览，搜索时空格照常输入。可把单份布局备份移到回收站。盒内支持 F2 就地重命名、多选拖放和手动排序，映射真实文件夹、可按修改时间筛选文件和文件夹的智能盒子与随手记、`Win+Alt+Space` 速览置顶与盒内拼音筛选、`Win+Alt+P` 隐私遮蔽、预览与一键撤销桌面整理，不注入资源管理器 | 插件库 |
 | 资源管理器标签页 | 新开的资源管理器窗口并成标签页，`Ctrl+Shift+T` 找回刚关掉的标签页，还能在下次登录后打开上次的标签页（Windows 11 22H2 起） | 插件库 |
 | 窗口置顶 | `Win+Ctrl+T` 让当前窗口一直显示在其他窗口上面，再按一次取消；打 `置顶` 从打开的窗口里挑一个 | 插件库 |
 | [窗内定位](src/window-find-plugin/package/README.md) | 经典列表/树控件里直接打拼音定位条目，或按 `Win+Alt+F` 拼音搜索任意活动窗口的按钮、标签页、列表项与开关，实时高亮框选 | 插件库 |
@@ -218,6 +218,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.99.34**
+
+- **只搜应用**。在设置里搜“只搜应用”，开启“应用”标签，从“全部”按 Shift+Tab 切换。快捷方式和已有应用合并后，仍能搜到快捷方式的名字。
+- **桌面盒子 1.15.5** 可以让双击和回车直接用文件管理器打开子文件夹。空闲后切回桌面，已显示的图标不再重新加载。
+- **截图与录屏 1.10.5** 支持拖动选区内的空心圆调圆角，拖动中按 Esc 撤销。
+
+详见 [0.99.34 发布说明](docs/release-notes/v0.99.34.md)。
+
 **0.99.33**
 
 - **剪贴板同步 1.0.12** 增加文件收件箱。关掉通知后，搜「同步 收件箱」就能稍后接收。剪贴板顶栏显示待收批数，空间够时直接列出四种内容类型。
@@ -238,14 +246,7 @@ winget install LingCore.WinShun
 - **一言插件 1.1.0、插件存储位置迁移与文件夹图片预览**：新上架官方插件「一言」，可在空搜索框显示日期、时间、星期或短句，支持导入 TXT 句库与定时轮换；设置 › 常规支持将插件与下载的模型整体移到其他磁盘；预览本地文件夹时在目录树上方显示最多六张图片缩略图，快捷键支持直接录制 `Copilot` 键。
 - **大截图快拷与重点修复**（#893、#894，截图与录屏 1.10.2、桌面盒子 1.15.4、两步验证码 1.0.4）：2K/4K 大截图先写位图并行压缩消除粘贴等待，修复首次截图/白板/全屏面板遍历字体卡顿与桌面盒子 `Win+D`/点击后的窗口层级错乱，插件原生管理窗口小屏支持滚轮下拉。
 
-详见 [0.99.31 发布说明](docs/release-notes/v0.99.31.md)。
-
-**0.99.30**
-
-- **预览表格时直接复制**。在 Excel 或 WPS 文件预览里切到「表格」，就能复制单元格、行或列。收起内容详情后释放文件内存，再展开仍能回到原来的匹配位置。
-- **桌面盒子 1.15.1** 支持拖动标签排序、按住 Shift 无缝贴齐和更改分类收纳位置。**截图与录屏 1.10.1** 支持选中贴图文字后加高亮、下划线或波浪线。
-
-详见 [0.99.30 发布说明](docs/release-notes/v0.99.30.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.99.31 发布说明](docs/release-notes/v0.99.31.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -412,7 +413,7 @@ Some plugins come with WinShun; the rest are installed when you want them from *
 | [Mouse gestures](src/gestures-plugin/package/README.md) | Hold the right button (or the middle or a side button, plus mouse/keyboard chords) and draw: open an app in the foreground, go back, close the window, switch tabs; select text, then draw or press a shortcut: copy, search, translate, or visit a selected web address with **Search or open** on the selection toolbar; circles, screen corners and edges, the wheel at an edge for volume or brightness, the wheel with the right button, rules per program or program group, a countdown before shutting down; `gestures` pauses them | Plugin library |
 | Text expander | Type `cmd` and a space anywhere and it becomes `command`, with abbreviations of your own; Backspace right after takes it back; `expander` lists and pauses them | Plugin library |
 | [Two-step codes](src/otp-plugin/package/README.md) | `otp github` lists the 6-digit sign-in code with the seconds left, Enter copies it, out of the clipboard histories; imports from Bitwarden, 2FAS, Aegis, Google Authenticator and others, the keys encrypted on this PC and never online | Plugin library |
-| [Desktop Boxes](src/deskbox-plugin/package/README.md) | In native mode, Windows manages icons outside boxes. Organizing files respects your Recycle Bin and This PC settings. Drop files into category boxes to move them, hold Ctrl to copy, or preview moves first. If any selected file is missing before a drop or paste starts, the whole batch stays in place. Choose another local drive under Storage without moving existing files. Drag any box onto another header or right-click Merge Into to combine boxes into top tabs with a dropdown and wheel switching. Drag tabs to reorder and hover for full names. Hold Shift while moving or resizing to snap without a gap, or Alt to place freely. Near the bottom of the screen, boxes shift up to open and return when rolled up. Boxes stay behind apps unless you use Peek. Switching apps ends Peek. Boxes remain accessible with Win+D and adapt to display scaling. Visible icons stay loaded while idle. Double-click a subfolder to browse inside the box, or right-click it and choose **Open in File Manager** to keep the box in place. Hover highlights resume when scrolling stops. Double-click, press Enter or choose Open to launch apps outside the plugin’s memory limit. Press Space to preview a selected file or type spaces while filtering. Individual layout backups can be moved to the Recycle Bin. Includes F2 rename, multi-select, manual ordering, real-folder portals, smart boxes that filter files and folders by modification date, local Markdown notes, `Win+Alt+Space` Peek with pinyin filter, `Win+Alt+P` Privacy Shield, and dry-run auto-organize with one-click Undo (zero Explorer injection) | Plugin library |
+| [Desktop Boxes](src/deskbox-plugin/package/README.md) | In native mode, Windows manages icons outside boxes. Organizing files respects your Recycle Bin and This PC settings. Drop files into category boxes to move them, hold Ctrl to copy, or preview moves first. If any selected file is missing before a drop or paste starts, the whole batch stays in place. Choose another local drive under Storage without moving existing files. Drag any box onto another header or right-click Merge Into to combine boxes into top tabs with a dropdown and wheel switching. Drag tabs to reorder and hover for full names. Hold Shift while moving or resizing to snap without a gap, or Alt to place freely. Near the bottom of the screen, boxes shift up to open and return when rolled up. Boxes stay behind apps unless you use Peek. Switching apps ends Peek. Boxes remain accessible with Win+D and adapt to display scaling. Visible icons stay loaded while idle. Double-click or press Enter to browse subfolders in the box. Switch to your file manager under **Display & Backups**. Hover highlights resume when scrolling stops. Double-click, press Enter or choose Open to launch apps outside the plugin’s memory limit. Press Space to preview a selected file or type spaces while filtering. Individual layout backups can be moved to the Recycle Bin. Includes F2 rename, multi-select, manual ordering, real-folder portals, smart boxes that filter files and folders by modification date, local Markdown notes, `Win+Alt+Space` Peek with pinyin filter, `Win+Alt+P` Privacy Shield, and dry-run auto-organize with one-click Undo (zero Explorer injection) | Plugin library |
 | Explorer tabs | New File Explorer windows open as tabs, `Ctrl+Shift+T` brings back the tab just closed, and the tabs from last time come back after a logon (Windows 11 22H2 or newer) | Plugin library |
 | Always on top | `Win+Ctrl+T` keeps the window in front above the others and takes it off again; `top` lists the open windows to pick one | Plugin library |
 | [Find in window](src/window-find-plugin/package/README.md) | Type pinyin or keywords directly in classic list/tree controls to locate items, or press `Win+Alt+F` to search buttons, tabs, list items and switches across any active window with a live highlight ring | Plugin library |
@@ -527,6 +528,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.99.34**
+
+- **Search apps only**. Search Settings for “apps only” and enable the Apps tab. Press Shift+Tab from All. Shortcuts keep their searchable names when merged with existing apps.
+- **Desktop Boxes 1.15.5** can open subfolders in your file manager with a double-click or Enter. Visible icons stay loaded while idle.
+- **Screenshot and recording 1.10.5** lets you drag a circle inside the selection to round its corners. Press Esc during the drag to cancel.
+
+See the [0.99.34 release notes](docs/release-notes/v0.99.34.md).
+
 **0.99.33**
 
 - **Clipboard sync 1.0.12** adds a file inbox. Dismiss a notification and type “sync inbox” to receive files later. The clipboard header counts pending batches and shows all four type filters when space allows.
@@ -547,14 +556,7 @@ See the [0.99.32 release notes](docs/release-notes/v0.99.32.md).
 - **One line 1.1.0, plugin storage migration and folder image thumbnails.** New official plugin One line puts dates, clocks or quotes in the empty search box with TXT import and timed rotation; Settings › General can move plugins and downloaded models to another drive; local folder previews show up to six image thumbnails above the tree, and the `Copilot` key can be recorded directly.
 - **Faster 2K/4K screenshot copy & key fixes** (#893, #894; Screenshot and recording 1.10.2, Desktop Boxes 1.15.4, Two-step codes 1.0.4). Writes DIB immediately while encoding PNG in parallel to eliminate paste waits, skips font scans on first capture/whiteboard/full-screen panels, fixes Desktop Boxes z-order after clicks and `Win+D`, and fixes scrolling in host-rendered plugin windows on small screens.
 
-See the [0.99.31 release notes](docs/release-notes/v0.99.31.md).
-
-**0.99.30**
-
-- **Copy from a spreadsheet preview.** Switch to Table in an Excel or WPS preview to copy cells, rows or columns. Closing content details releases the file from memory and reopening returns to the same match.
-- **Desktop Boxes 1.15.1** adds tab reordering, gapless snapping with Shift and a choice of storage location. **Screenshot and recording 1.10.1** lets you highlight or underline text on a pinned image.
-
-See the [0.99.30 release notes](docs/release-notes/v0.99.30.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.99.31 release notes](docs/release-notes/v0.99.31.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
