@@ -432,9 +432,7 @@ private slots:
 
         // 2. Auto-OCR with text: ready pill, cursor I-beam / Alt override, Ctrl+A, Ctrl+C, T, Esc, Shift+C, cache.
         {
-            POINT at {};
-            const bool hasCursor = ::GetCursorPos(&at) != FALSE;
-            const QPoint cursor(at.x, at.y);
+            QPoint cursor;
             QImage img(400, 260, QImage::Format_RGB32);
             img.fill(Qt::white);
             int scans = 0;
@@ -453,9 +451,9 @@ private slots:
             host.copyText = [&](const QString& text) { copiedText = text; };
             host.copy = [&](PinWindow*) { copiedImage = true; };
             host.closed = [&](PinWindow*) { closed = true; };
-            // Place pin so real cursor sits inside line 0 (40..160, 40..64) -> offset (80, 52).
-            const QPoint origin = hasCursor ? cursor - QPoint(80, 52) : QPoint(40, 40);
-            PinWindow pin(img, origin, std::move(host));
+            host.cursor = [&] { return cursor; };
+            PinWindow pin(img, {40, 40}, std::move(host));
+            cursor = pin.pictureRect().topLeft() + QPoint(80, 52); // on the first line
             pin.setAutoOcr(true);
             QCOMPARE(scans, 1);
             QVERIFY(reply);
@@ -465,13 +463,13 @@ private slots:
             QCOMPARE(pin.textHintAlpha(), 255);
             QCOMPARE(pin.textPillText(), u"已识别文字，可拖选"_s);
 
-            // Cursor hit-test: I-beam on text, Move when Alt held (only when desktop cursor is readable).
+            // Cursor hit-test: I-beam on text, Move when Alt held.
             BYTE keys[256] {};
             QVERIFY(::GetKeyboardState(keys));
             BYTE held[256] {};
             std::copy(std::begin(keys), std::end(keys), std::begin(held));
             const auto restoreKeys = qScopeGuard([&keys] { ::SetKeyboardState(keys); });
-            if (hasCursor && pin.pictureRect().topLeft() == cursor - QPoint(80, 52)) {
+            {
                 held[VK_MENU] = 0;
                 QVERIFY(::SetKeyboardState(held));
                 QCOMPARE(::SendMessageW(pin.hwnd(), WM_SETCURSOR, reinterpret_cast<WPARAM>(pin.hwnd()),
@@ -485,6 +483,21 @@ private slots:
                 held[VK_MENU] = 0;
                 QVERIFY(::SetKeyboardState(held));
             }
+
+            // Only "none" leaves a double click to the text. It selects just the hit line, without copying.
+            const auto doubleClick = [&] {
+                ::SendMessageW(pin.hwnd(), WM_LBUTTONDOWN, MK_LBUTTON, 0);
+                ::SendMessageW(pin.hwnd(), WM_LBUTTONUP, 0, 0);
+                ::SendMessageW(pin.hwnd(), WM_LBUTTONDBLCLK, MK_LBUTTON, 0);
+                ::SendMessageW(pin.hwnd(), WM_LBUTTONUP, 0, 0);
+            };
+            doubleClick();
+            QVERIFY(!pin.hasPickedText());
+            pin.setDoubleClick(PinDoubleClick::None);
+            doubleClick();
+            QCOMPARE(pin.pickedText(), u"第一行"_s);
+            QVERIFY(copiedText.isEmpty());
+            pin.setDoubleClick(PinDoubleClick::Reset);
 
             // Ctrl+A selects all text; Ctrl+C copies selected text (not image).
             held[VK_CONTROL] = 0x80;
@@ -515,7 +528,10 @@ private slots:
             ::SendMessageW(pin.hwnd(), WM_KEYDOWN, 'T', 0);
             QVERIFY(pin.textMode());
             QCOMPARE(scans, 1);
-            QCOMPARE(pin.textPillText(), u"拖选文字 · Esc 退出"_s);
+            QCOMPARE(pin.textPillText(), u"拖选复制 · 双击复制整行 · Esc 退出"_s);
+            cursor = pin.pictureRect().topLeft() + QPoint(80, 92);
+            doubleClick();
+            QCOMPARE(copiedText, u"第二行"_s);
             ::SendMessageW(pin.hwnd(), WM_KEYDOWN, VK_ESCAPE, 0);
             QVERIFY(!pin.textMode());
             QVERIFY(pin.hasRecognizedLines()); // cache survives endTextPick()

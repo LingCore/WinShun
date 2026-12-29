@@ -982,7 +982,7 @@ QString PinWindow::textPillText() const
     case PillKind::Reading:
         return QCoreApplication::translate("ws::capture::PinWindow", "识别文字中…");
     case PillKind::PickHint:
-        return QCoreApplication::translate("ws::capture::PinWindow", "拖选文字 · Esc 退出");
+        return QCoreApplication::translate("ws::capture::PinWindow", "拖选复制 · 双击复制整行 · Esc 退出");
     case PillKind::SelectionHint:
         return m_keys.has(KeyAction::PinCopy)
             ? QCoreApplication::translate("ws::capture::PinWindow", "%1 复制文字").arg(m_keys.text(KeyAction::PinCopy))

@@ -46,7 +46,7 @@
 //     empty, with three pictures down and across, each background, a notice, at its narrowest
 //     and too long to make (collage-*.png); its footer's words whole and its buttons inside it.
 //     --pin-marks [--traditional|--english|--russian] [--dark]: selected text on a small pin,
-//     its menu and the three mark commands (pin.png, menu.png, marks.png).
+//     its menu, the three mark commands and the text-pick hint (pin.png, menu.png, marks.png, pick.png).
 //     --pin-history [--english|--russian] [--dark] [--style ...] --app-dir <dir>: the 历史贴图
 //     window (#868) off the screen across populated, narrowest, notice, empty and disabled states
 //     (pin-history-*.png); checks header/footer layout with zero truncation or overlap.
@@ -54,6 +54,7 @@
 //     Real settings QML at minimum width; checks the full-screen toggle,
 //     binding and persistence in a temporary profile. Registers no hotkeys.
 //     --pin-image scrolls the real pin shortcut row into view and checks its bounds.
+//     --pin-actions checks the pin double-click choice and shows its editable shortcuts.
 //
 //   WinShunCapture.exe --preview-recording <folder> --renderer d3d11 [--scale 1.5] --auto
 //     A real Capture -> selection -> Recorder -> WGC -> MP4 run over a

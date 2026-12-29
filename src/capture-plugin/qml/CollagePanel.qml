@@ -114,7 +114,7 @@ Window {
 
             Caption {
                 Layout.fillWidth: true
-                text: window.hasPictures ? qsTr("%1 张，拖动调整顺序").arg(window.collage.count) : qsTr("图片")
+                text: window.hasPictures ? qsTr("%1 张，拖动缩略图排序").arg(window.collage.count) : qsTr("图片")
                 wrapMode: Text.Wrap
             }
             Item {

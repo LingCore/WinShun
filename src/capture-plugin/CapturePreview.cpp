@@ -302,6 +302,46 @@ int runSettings(const QStringList& args)
     window->resize(560, 640);
     showOffScreen(window);
     settle(window);
+    if (args.contains(u"--pin-actions"_s)) {
+        auto* options = visualItem(window->contentItem(), u"captureOptions"_s);
+        auto* page = visualItem(window->contentItem(), u"captureSettingsFlick"_s);
+        if (!options || !page)
+            return finish(window, false);
+        options->setProperty("currentGroup", 4);
+        settle(window);
+        auto* tabs = visualItem(options, u"capturePinClickTabs"_s);
+        if (!tabs || !QMetaObject::invokeMethod(tabs, "activated", Q_ARG(int, 3)))
+            return finish(window, false);
+        settle(window);
+        bool ok = true;
+        for (const bool automatic : {true, false}) {
+            editor.setCapturePinAutoOcr(automatic);
+            settle(window);
+            const auto stored = CaptureOptions::load(temporary.filePath(u"capture.ini"_s));
+            ok &= stored.pinAutoOcr == automatic && stored.pinDoubleClick == u"none" && tabs->property("current").toInt() == 3;
+            ok &= saveGrab(window, out.filePath(automatic ? u"pin-actions.png"_s : u"pin-manual.png"_s));
+        }
+        QQuickItem* badge = nullptr;
+        for (auto* item = tabs->parentItem(); item && !badge; item = item->parentItem())
+            badge = item->property("tipBadge").value<QQuickItem*>();
+        if (!badge)
+            return finish(window, false);
+        const QPointF at = badge->mapToScene(badge->boundingRect().center());
+        qt_handleMouseEvent(window, at, window->mapToGlobal(at), Qt::NoButton, Qt::NoButton, QEvent::MouseMove, {}, 100);
+        settle(window);
+        ok &= saveGrab(window, out.filePath(u"pin-action-tip.png"_s));
+        options->setProperty("currentGroup", 1);
+        settle(window);
+        for (const auto& name : {u"captureKeyPinEdit"_s, u"captureEditKeys"_s}) {
+            auto* item = visualItem(options, name);
+            if (!item)
+                return finish(window, false);
+            page->setProperty("contentY", page->property("contentY").toReal() + item->mapToScene(QPointF()).y() - 240);
+            settle(window);
+            ok &= saveGrab(window, out.filePath(name + u".png"_s));
+        }
+        return finish(window, ok);
+    }
     if (args.contains(u"--corners"_s)) {
         auto* options = visualItem(window->contentItem(), u"captureOptions"_s);
         auto* page = visualItem(window->contentItem(), u"captureSettingsFlick"_s);
@@ -2867,10 +2907,15 @@ int runPinMarks(const QStringList& args)
         if (pin->revision() == revision)
             return 4;
     }
+    pin->setRecognizedLines(lines);
+    pin->beginTextPick();
+    const PinPill::Look look {SystemTheme::nativeColor("accentFill", SystemTheme::accentColor()),
+        SystemTheme::nativeReal("controlRadius", 4)};
+    ok &= PinPill::picture(pin->textPillText(), scale, look).save(out.filePath(u"pick.png"_s));
     return ok && pin->image().save(out.filePath(u"pin.png"_s)) ? 0 : 5;
 }
 
-// --preview-capture-tools <dir> --pin-keys [--english|--russian] [--scrollable]: a pin's key card (GitHub #343,
+// --preview-capture-tools <dir> --pin-keys [--english|--russian|--traditional] [--scrollable]: a pin's key card (GitHub #343,
 // PinKeyCard) in the 界面风格 asked for, with the default keys and text
 // recognition there, over a plain desktop (pin-keys.png): the very pixels
 // its layered window shows, shadow and all.
@@ -2883,6 +2928,8 @@ int runPinKeys(const QStringList& args)
     if (args.contains(u"--english"_s) && translator.load(u":/i18n/capture_en.qm"_s))
         QCoreApplication::installTranslator(&translator);
     else if (args.contains(u"--russian"_s) && translator.load(u":/i18n/capture_ru.qm"_s))
+        QCoreApplication::installTranslator(&translator);
+    else if (args.contains(u"--traditional"_s) && translator.load(u":/i18n/capture_zh_TW.qm"_s))
         QCoreApplication::installTranslator(&translator);
     QQmlEngine engine;
     const QObject* theme = engine.singletonInstance<QObject*>(u"WinShun"_s, u"Theme"_s);

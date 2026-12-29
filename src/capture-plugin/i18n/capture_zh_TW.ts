@@ -1597,8 +1597,8 @@
         <translation>恢復之前螢幕截圖時的整屏畫面、選區和標註以便重框或續改；關閉不影響用關鍵詞搜尋截過的圖</translation>
     </message>
     <message>
-        <source>复位：恢复原大小；收起：缩成小方块，单击再展开。贴图快捷键见“按键”分类</source>
-        <translation>復位：恢復原大小；收起：縮成小方塊，單擊再展開。貼圖快捷鍵見「按鍵」分類</translation>
+        <source>复位会恢复原大小，收起会缩成小块。开启下方的自动识别后，“不做”变为“选整行”，双击文字以外的地方仍无动作</source>
+        <translation>復位會恢復原大小，收起會縮成小塊。開啟下方的自動辨識後，「不做」變為「選整行」，雙擊文字以外的地方仍無動作</translation>
     </message>
     <message>
         <source>可在贴图上直接拖选复制文字，拖空白处或按住 Alt 仍可移动；关闭后可按选取文字键或右键开启</source>
@@ -1793,8 +1793,8 @@
         <translation>點一下貼圖再按。清除後仍可從貼圖的右鍵選單操作</translation>
     </message>
     <message>
-        <source>打开图片编辑时。贴图按“编辑”就在贴图上编辑：Enter 完成，Esc 关闭编辑、贴图保持原样。撤销、打码等和截图时一样</source>
-        <translation>開啟圖片編輯時。貼圖按「編輯」就在貼圖上編輯：Enter 完成，Esc 關閉編輯、貼圖保持原樣。復原、打碼等和截圖時一樣</translation>
+        <source>贴图上右键选“编辑与裁剪”，拖动图片的边或角就能裁剪。Enter 完成，Esc 退出编辑。撤销、打码等和截图时一样</source>
+        <translation>在貼圖上按右鍵選「編輯與裁剪」，拖動圖片的邊或角就能裁剪。Enter 完成，Esc 結束編輯。復原、打碼等和截圖時一樣</translation>
     </message>
     <message>
         <source>贴图窗口里的其他按键</source>
@@ -2153,6 +2153,10 @@
     <message>
         <source>不做</source>
         <translation>不做</translation>
+    </message>
+    <message>
+        <source>选整行</source>
+        <translation>選整行</translation>
     </message>
     <message>
         <source>保留原位置、大小、分组和标注；贴图图片存放在本机插件数据里，关闭贴图后立即删除</source>
@@ -2702,8 +2706,8 @@
         <translation>拼圖</translation>
     </message>
     <message>
-        <source>%1 张，拖动调整顺序</source>
-        <translation>%1 張，拖動調整順序</translation>
+        <source>%1 张，拖动缩略图排序</source>
+        <translation>%1 張，拖動縮圖排序</translation>
     </message>
     <message>
         <source>图片</source>
@@ -4281,8 +4285,8 @@
         <translation>關閉貼圖</translation>
     </message>
     <message>
-        <source>编辑</source>
-        <translation>編輯</translation>
+        <source>编辑与裁剪</source>
+        <translation>編輯與裁剪</translation>
     </message>
     <message>
         <source>识别文字</source>
@@ -5015,8 +5019,8 @@
         <translation>儲存為 PDF</translation>
     </message>
     <message>
-        <source>编辑</source>
-        <translation>編輯</translation>
+        <source>编辑与裁剪</source>
+        <translation>編輯與裁剪</translation>
     </message>
     <message>
         <source>识别文字（安装增强识别…）</source>
@@ -5129,8 +5133,8 @@
         <translation>已複製文字 · Esc 退出</translation>
     </message>
     <message>
-        <source>拖选文字 · Esc 退出</source>
-        <translation>拖選文字 · Esc 退出</translation>
+        <source>拖选复制 · 双击复制整行 · Esc 退出</source>
+        <translation>拖選複製 · 雙擊複製整行 · Esc 結束</translation>
     </message>
     <message>
         <source>识别文字中…</source>

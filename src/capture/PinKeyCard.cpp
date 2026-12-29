@@ -110,7 +110,7 @@ std::vector<PinKeyRow> pinKeyRows(const CaptureKeys& keys, bool ocr, bool otherS
         if (!caps.isEmpty())
             rows.push_back({caps, text});
     };
-    add({KeyAction::PinEdit}, menu(QT_TRANSLATE_NOOP("ws::capture::PinManager", "编辑")));
+    add({KeyAction::PinEdit}, menu(QT_TRANSLATE_NOOP("ws::capture::PinManager", "编辑与裁剪")));
     add({KeyAction::PinCopy}, menu(QT_TRANSLATE_NOOP("ws::capture::PinManager", "复制")));
     add({KeyAction::PinSave}, menu(QT_TRANSLATE_NOOP("ws::capture::PinManager", "保存到“屏幕截图”")));
     if (line)

@@ -968,7 +968,7 @@ void PinManager::showMenu(PinWindow* pin, POINT at)
         items.push_back(shell::MenuItem::separator());
     }
     if (full) {
-        items.push_back(command(EditCommand, tr("编辑") + hint(KeyAction::PinEdit), 0xE70F));
+        items.push_back(command(EditCommand, tr("编辑与裁剪") + hint(KeyAction::PinEdit), 0xE70F));
         // A pin of 截图翻译: its words and their translation as text, to check, put right and copy.
         const bool both = pin->hasOtherSide() && !pin->translatedWords().isEmpty() && m_callbacks.ocrTranslated && ocrAvailable;
         items.push_back(command(OcrCommand, (both ? tr("原文和译文") : ocr) + hint(KeyAction::PinOcr), 0xE8A5));

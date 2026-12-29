@@ -35,7 +35,7 @@ enum class KeyAction {
     PinRotateLeft,
     PinFlipHorizontal,
     PinFlipVertical,
-    PinEdit, // the editing window, as the menu's 编辑 (#124)
+    PinEdit, // the editing window, as the menu's 编辑与裁剪 (#124)
     PinOcr, // the menu's 识别文字 (#212)
     PinCollapseEdge, // the menu's 收到屏幕顶边; again: back in full (#212)
     PinOcrCopy, // the menu's 复制文字 (OCR and copy all text, #423)
@@ -91,7 +91,7 @@ inline constexpr std::array kActions {
     ActionInfo {KeyAction::PinFlipVertical, "PinFlipVertical", KeyContext::PinWindow, QKeyCombination(Qt::Key_V),
         QT_TRANSLATE_NOOP("ws::capture::CaptureKeys", "上下翻转")},
     ActionInfo {KeyAction::PinEdit, "PinEdit", KeyContext::PinWindow, QKeyCombination(Qt::Key_E),
-        QT_TRANSLATE_NOOP("ws::capture::CaptureKeys", "编辑")},
+        QT_TRANSLATE_NOOP("ws::capture::CaptureKeys", "编辑与裁剪")},
     ActionInfo {KeyAction::PinOcr, "PinOcr", KeyContext::PinWindow, QKeyCombination(Qt::Key_O),
         QT_TRANSLATE_NOOP("ws::capture::CaptureKeys", "识别文字")},
     ActionInfo {KeyAction::PinCollapseEdge, "PinCollapseEdge", KeyContext::PinWindow, QKeyCombination(Qt::Key_U),

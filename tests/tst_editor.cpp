@@ -1215,6 +1215,34 @@ private slots:
         QVERIFY(!rig.editor.isOpen());
     }
 
+    void cropPinAndReopen()
+    {
+        Rig rig;
+        PinWindow pin(rig.base, {120, 120}, {});
+        QVERIFY(pin.hwnd());
+        const auto edit = [&] {
+            CaptureEditor::PinTarget target;
+            target.picture = pin.pictureRect();
+            target.zoom = pin.zoom();
+            target.alive = [&] { return pin.hwnd() != nullptr; };
+            target.replace = [&](const QImage& image, const QByteArray& project) { pin.setPicture(image, project); };
+            return rig.editor.openPin(std::move(target), pin.editingProject());
+        };
+        QVERIFY(edit());
+        rig.drag(rig.base.rect().bottomRight(), QPoint(300, 200));
+        const QRect crop = rig.editor.model()->cropRect();
+        QVERIFY(crop.size() != rig.base.size());
+        QVERIFY(rig.editor.keyPressed(Qt::Key_Return, 0));
+        QCOMPARE(differing(pin.image(), rig.base.copy(crop)), 0);
+
+        QVERIFY(edit());
+        QCOMPARE(rig.editor.model()->cropRect(), crop);
+        rig.drag(crop.bottomRight(), QPoint(450, 350));
+        QVERIFY(rig.editor.keyPressed(Qt::Key_Return, 0));
+        QCOMPARE(differing(pin.image(), rig.base), 0);
+        QVERIFY(rig.calls.copied.isEmpty());
+    }
+
     void pinDone()
     {
         const QImage picture = noise(QSize(300, 200), 9);

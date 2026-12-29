@@ -647,7 +647,7 @@ Column {
                             { id: "PinSave", name: QT_TRANSLATE_NOOP("ws::capture::CaptureKeys", "保存") },
                             { id: "PinHang", name: QT_TRANSLATE_NOOP("ws::capture::CaptureKeys", "挂到晾衣绳") },
                             { id: "PinCollage", name: QT_TRANSLATE_NOOP("ws::capture::CaptureKeys", "加入拼图") },
-                            { id: "PinEdit", name: QT_TRANSLATE_NOOP("ws::capture::CaptureKeys", "编辑") },
+                            { id: "PinEdit", name: QT_TRANSLATE_NOOP("ws::capture::CaptureKeys", "编辑与裁剪") },
                             { id: "PinOcr", name: QT_TRANSLATE_NOOP("ws::capture::CaptureKeys", "识别文字") },
                             { id: "PinOcrCopy", name: QT_TRANSLATE_NOOP("ws::capture::CaptureKeys", "复制全部文字") },
                             { id: "PinFormula", name: QT_TRANSLATE_NOOP("ws::capture::CaptureKeys", "识别公式") },
@@ -685,12 +685,13 @@ Column {
                 }
 
                 SettingsSection {
+                    objectName: "captureEditKeys"
                     page: 0
                     tab: 1
                     width: parent.width
                     title: qsTr("编辑图片时")
                     glyph: "" // Edit
-                    note: qsTr("打开图片编辑时。贴图按“编辑”就在贴图上编辑：Enter 完成，Esc 关闭编辑、贴图保持原样。撤销、打码等和截图时一样")
+                    note: qsTr("贴图上右键选“编辑与裁剪”，拖动图片的边或角就能裁剪。Enter 完成，Esc 退出编辑。撤销、打码等和截图时一样")
 
                     FixedKeys {
                         readonly property CaptureKeyList keys: CaptureKeyList { editor: true }
@@ -1294,12 +1295,13 @@ Column {
 
                     SettingRow { // what a double click on a pin does
                         title: qsTr("双击贴图")
-                        tip: qsTr("复位：恢复原大小；收起：缩成小方块，单击再展开。贴图快捷键见“按键”分类")
+                        tip: qsTr("复位会恢复原大小，收起会缩成小块。开启下方的自动识别后，“不做”变为“选整行”，双击文字以外的地方仍无动作")
 
                         ScopeTabs {
                             objectName: "capturePinClickTabs"
                             readonly property var values: ["reset", "close", "collapse", "none"]
-                            labels: [qsTr("复位"), qsTr("关闭"), qsTr("收起"), qsTr("不做")]
+                            labels: [qsTr("复位"), qsTr("关闭"), qsTr("收起"),
+                                     card.editor.capturePinAutoOcr ? qsTr("选整行") : qsTr("不做")]
                             current: values.indexOf(card.editor.capturePinDoubleClick)
                             onActivated: (index) => card.editor.capturePinDoubleClick = values[index]
                         }

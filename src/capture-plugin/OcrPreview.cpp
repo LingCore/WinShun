@@ -100,9 +100,26 @@ bool previewOcrPictures(QQuickWindow* window, capture::CaptureOcr& reader, const
         all = saveGrab(window, out.filePath(u"ocr-picture-%1.png"_s.arg(shape.name))) && right && all;
         if (shape.name != u"wide")
             continue;
-        QMetaObject::invokeMethod(words, "select", Q_ARG(int, 2), Q_ARG(int, 40));
+        // Select across lines on the original picture, through the same mouse area as a user.
+        auto* pick = window->findChild<QQuickItem*>(u"ocrPicturePick"_s);
+        const auto boxes = reader.selectionBoxes(0, int(reader.text().size()));
+        if (!pick || boxes.size() < 2) {
+            note(u"FAIL: no picture or lines for Shift+click"_s);
+            return false;
+        }
+        const auto click = [&](QPointF pixel, Qt::KeyboardModifiers mods, int time) {
+            const QPointF at = pick->mapToScene(pixel * view->property("perPixel").toReal());
+            qt_handleMouseEvent(window, at, window->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, QEvent::MouseButtonPress, mods, time);
+            qt_handleMouseEvent(window, at, window->mapToGlobal(at), Qt::NoButton, Qt::LeftButton, QEvent::MouseButtonRelease, mods, time + 16);
+            return reader.positionAt(pixel);
+        };
+        const int from = click(boxes.first().toRectF().center(), Qt::NoModifier, 100);
+        const int to = click(boxes.last().toRectF().center(), Qt::ShiftModifier, 1100);
         settle(window);
-        all = saveGrab(window, out.filePath(u"ocr-picture-wide-selected.png"_s)) && all;
+        const bool selected = from >= 0 && to > from && words->property("selectionStart").toInt() == from
+            && words->property("selectionEnd").toInt() == to;
+        note(u"picture Shift+click %1 to %2: %3"_s.arg(from).arg(to).arg(selected ? u"ok"_s : u"FAIL"_s));
+        all = saveGrab(window, out.filePath(u"ocr-picture-wide-selected.png"_s)) && selected && all;
         QMetaObject::invokeMethod(words, "deselect");
         int ticket = 0;
         const auto asked = QObject::connect(&reader, &capture::CaptureOcr::translateRequested, &reader, [&](const QString&, int t) { ticket = t; });
