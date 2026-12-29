@@ -3183,8 +3183,10 @@
         <translation>Go back with this area still selected: drag its edges and start again. The capture so far is discarded</translation>
     </message>
     <message>
-        <source>滚过头了？停在想要的位置，点“截到这里”去掉多出来的那段</source>
-        <translation>Scrolled too far? Stop where you want it and click “Cut here” to drop the extra part</translation>
+        <source>停在想要的位置，点“截到这里”去掉多出的部分。
+滚轮停不准？点“编辑”，拖动图片边缘裁剪。</source>
+        <translation>Scroll to the end you want and click Cut here.
+For a precise crop, click Edit and drag an edge of the image.</translation>
     </message>
     <message>
         <source>预览里变暗的那段会去掉，长图以选区里这一屏为界；要找回就再滚过去</source>
@@ -4553,20 +4555,28 @@ click here to cancel</translation>
 <context>
     <name>ws::capture::LongCapture</name>
     <message>
-        <source>正在自动滚动，移动鼠标可暂停。Ctrl+C 复制，Enter 编辑（可裁剪、打码），Esc 取消</source>
-        <translation>Auto-scrolling (move mouse to pause). Ctrl+C copies, Enter edits (crop, redact), Esc cancels</translation>
+        <source>正在自动滚动，移动鼠标可暂停。Ctrl+C 复制，Esc 取消。
+点“编辑”（Enter）后，可拖动图片边缘裁剪，也能打码。</source>
+        <translation>Auto-scrolling. Move the mouse to pause. Ctrl+C copies, Esc cancels.
+Click Edit (Enter), then drag an edge to crop or use the redaction tool.</translation>
     </message>
     <message>
-        <source>在区域内左右滚动（Shift+滚轮），滚完按 Ctrl+C 复制，Enter 编辑（可裁剪、打码）</source>
-        <translation>Scroll left or right in the region (Shift+wheel). Ctrl+C copies, Enter edits (crop, redact)</translation>
+        <source>在区域内左右滚动（Shift+滚轮）。Ctrl+C 复制，Esc 取消。
+点“编辑”（Enter）后，可拖动图片边缘裁剪，也能打码。</source>
+        <translation>Scroll sideways in the area (Shift+wheel). Ctrl+C copies, Esc cancels.
+Click Edit (Enter), then drag an edge to crop or use the redaction tool.</translation>
     </message>
     <message>
-        <source>在区域内上下滚动，滚完按 Ctrl+C 复制，Enter 编辑（可裁剪、打码），Esc 取消</source>
-        <translation>Scroll up or down in the region. Ctrl+C copies, Enter edits (crop, redact), Esc cancels</translation>
+        <source>在区域内上下滚动。Ctrl+C 复制，Esc 取消。
+点“编辑”（Enter）后，可拖动图片边缘裁剪，也能打码。</source>
+        <translation>Scroll up or down in the area. Ctrl+C copies, Esc cancels.
+Click Edit (Enter), then drag an edge to crop or use the redaction tool.</translation>
     </message>
     <message>
-        <source>已暂停：把鼠标移回要滚动的区域继续，截够了就点“编辑”或“复制”</source>
-        <translation>Paused: move the mouse back over the region to resume, or click “Edit” or “Copy” when you have enough</translation>
+        <source>已暂停，把鼠标移回选区继续滚动。截够了可点“复制”。
+点“编辑”（Enter）后，可拖动图片边缘裁剪，也能打码。</source>
+        <translation>Paused. Move the mouse back into the area to resume, or click Copy to finish.
+Click Edit (Enter), then drag an edge to crop or use the redaction tool.</translation>
     </message>
     <message>
         <source>这个程序以管理员身份运行，请手动滚动，滚完点“编辑”或“复制”</source>

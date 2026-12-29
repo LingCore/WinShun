@@ -28,7 +28,7 @@ Window {
     readonly property string reselectHint: qsTr("回到截图界面，选区还在：拖边框改好后重新开始，已截取的部分不保留")
     // 截到这里: scrolled too far and back. Set by the panel's preview too.
     property bool cutOffered: panel.capture.pastView > 0
-    readonly property string cutOffer: qsTr("滚过头了？停在想要的位置，点“截到这里”去掉多出来的那段")
+    readonly property string cutOffer: qsTr("停在想要的位置，点“截到这里”去掉多出的部分。\n滚轮停不准？点“编辑”，拖动图片边缘裁剪。")
     readonly property string cutHint: qsTr("预览里变暗的那段会去掉，长图以选区里这一屏为界；要找回就再滚过去")
 
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus

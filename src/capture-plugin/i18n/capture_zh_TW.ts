@@ -3183,8 +3183,10 @@
         <translation>回到截圖介面，選區還在：拖邊框改好後重新開始，已擷取的部分不保留</translation>
     </message>
     <message>
-        <source>滚过头了？停在想要的位置，点“截到这里”去掉多出来的那段</source>
-        <translation>滾過頭了？停在想要的位置，點「截到這裡」去掉多出來的那段</translation>
+        <source>停在想要的位置，点“截到这里”去掉多出的部分。
+滚轮停不准？点“编辑”，拖动图片边缘裁剪。</source>
+        <translation>停在想要的位置，點「截到這裡」去掉多出的部分。
+滾輪停不準？點「編輯」，拖動圖片邊緣裁剪。</translation>
     </message>
     <message>
         <source>预览里变暗的那段会去掉，长图以选区里这一屏为界；要找回就再滚过去</source>
@@ -4553,20 +4555,28 @@
 <context>
     <name>ws::capture::LongCapture</name>
     <message>
-        <source>正在自动滚动，移动鼠标可暂停。Ctrl+C 复制，Enter 编辑（可裁剪、打码），Esc 取消</source>
-        <translation>正在自動捲動，移動滑鼠可暫停。Ctrl+C 複製，Enter 編輯（可裁剪、打碼），Esc 取消</translation>
+        <source>正在自动滚动，移动鼠标可暂停。Ctrl+C 复制，Esc 取消。
+点“编辑”（Enter）后，可拖动图片边缘裁剪，也能打码。</source>
+        <translation>正在自動捲動，移動滑鼠可暫停。Ctrl+C 複製，Esc 取消。
+點「編輯」（Enter）後，可拖動圖片邊緣裁剪，也能打碼。</translation>
     </message>
     <message>
-        <source>在区域内左右滚动（Shift+滚轮），滚完按 Ctrl+C 复制，Enter 编辑（可裁剪、打码）</source>
-        <translation>在區域內左右捲動（Shift+滾輪），滾完按 Ctrl+C 複製，Enter 編輯（可裁剪、打碼）</translation>
+        <source>在区域内左右滚动（Shift+滚轮）。Ctrl+C 复制，Esc 取消。
+点“编辑”（Enter）后，可拖动图片边缘裁剪，也能打码。</source>
+        <translation>在區域內左右捲動（Shift+滾輪）。Ctrl+C 複製，Esc 取消。
+點「編輯」（Enter）後，可拖動圖片邊緣裁剪，也能打碼。</translation>
     </message>
     <message>
-        <source>在区域内上下滚动，滚完按 Ctrl+C 复制，Enter 编辑（可裁剪、打码），Esc 取消</source>
-        <translation>在區域內上下捲動，滾完按 Ctrl+C 複製，Enter 編輯（可裁剪、打碼），Esc 取消</translation>
+        <source>在区域内上下滚动。Ctrl+C 复制，Esc 取消。
+点“编辑”（Enter）后，可拖动图片边缘裁剪，也能打码。</source>
+        <translation>在區域內上下捲動。Ctrl+C 複製，Esc 取消。
+點「編輯」（Enter）後，可拖動圖片邊緣裁剪，也能打碼。</translation>
     </message>
     <message>
-        <source>已暂停：把鼠标移回要滚动的区域继续，截够了就点“编辑”或“复制”</source>
-        <translation>已暫停：把滑鼠移回要捲動的區域繼續，截夠了就點「編輯」或「複製」</translation>
+        <source>已暂停，把鼠标移回选区继续滚动。截够了可点“复制”。
+点“编辑”（Enter）后，可拖动图片边缘裁剪，也能打码。</source>
+        <translation>已暫停，把滑鼠移回選取區域繼續捲動。截夠了可點「複製」。
+點「編輯」（Enter）後，可拖動圖片邊緣裁剪，也能打碼。</translation>
     </message>
     <message>
         <source>这个程序以管理员身份运行，请手动滚动，滚完点“编辑”或“复制”</source>

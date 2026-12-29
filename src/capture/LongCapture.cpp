@@ -375,12 +375,12 @@ QString LongCapture::hintText(Hint hint, bool horizontal, bool elevated)
 {
     switch (hint) {
     case Hint::Auto:
-        return tr("正在自动滚动，移动鼠标可暂停。Ctrl+C 复制，Enter 编辑（可裁剪、打码），Esc 取消");
+        return tr("正在自动滚动，移动鼠标可暂停。Ctrl+C 复制，Esc 取消。\n点“编辑”（Enter）后，可拖动图片边缘裁剪，也能打码。");
     case Hint::Manual:
-        return horizontal ? tr("在区域内左右滚动（Shift+滚轮），滚完按 Ctrl+C 复制，Enter 编辑（可裁剪、打码）")
-                          : tr("在区域内上下滚动，滚完按 Ctrl+C 复制，Enter 编辑（可裁剪、打码），Esc 取消");
+        return horizontal ? tr("在区域内左右滚动（Shift+滚轮）。Ctrl+C 复制，Esc 取消。\n点“编辑”（Enter）后，可拖动图片边缘裁剪，也能打码。")
+                          : tr("在区域内上下滚动。Ctrl+C 复制，Esc 取消。\n点“编辑”（Enter）后，可拖动图片边缘裁剪，也能打码。");
     case Hint::MouseOutside:
-        return tr("已暂停：把鼠标移回要滚动的区域继续，截够了就点“编辑”或“复制”");
+        return tr("已暂停，把鼠标移回选区继续滚动。截够了可点“复制”。\n点“编辑”（Enter）后，可拖动图片边缘裁剪，也能打码。");
     case Hint::Elevated:
         // Not Enter: with an administrator's window in front, Windows gives
         // our hotkeys only with Ctrl, Alt, Shift or Win (tested 2026-10-22),
