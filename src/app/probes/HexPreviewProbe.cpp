@@ -9,6 +9,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
+#include <QDateTime>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -24,6 +25,7 @@
 #include <windows.h>
 #include <psapi.h>
 
+#include <atomic>
 #include <memory>
 
 using namespace Qt::StringLiterals;
@@ -132,12 +134,6 @@ bool checkHexPreview(QQmlEngine* engine, const QDir& output, bool narrow, int wi
     else if (width > 0)
         look.setUserSize(QSize(width, 520));
 
-    const auto waitLoaded = [&] {
-        for (int i = 0; i < 400 && (look.reading() || look.kind() == FilePreview::Loading); ++i)
-            wait(10);
-        wait(120);
-        window->grabWindow();
-    };
     const auto showFile = [&](const QString& path) {
         const QString native = QDir::toNativeSeparators(path);
         QElapsedTimer clock;
@@ -230,7 +226,7 @@ bool checkHexPreview(QQmlEngine* engine, const QDir& output, bool narrow, int wi
         QElapsedTimer clock;
         clock.start();
         look.toggleHex();
-        for (int i = 0; i < 400 && (look.reading() || look.kind() == FilePreview::Loading); ++i)
+        while (clock.elapsed() < 4000 && (look.reading() || look.kind() == FilePreview::Loading))
             wait(1);
         qInfo("HexPreviewProbe: %s toggle took %lld ms", what, clock.elapsed());
         wait(120);
@@ -240,13 +236,38 @@ bool checkHexPreview(QQmlEngine* engine, const QDir& output, bool narrow, int wi
     check(look.kind() == FilePreview::Facts && look.hexAvailable() && !look.hexMode(),
         u"toggleHex switches .bin cleanly to Facts"_s);
     grab(u"hex-firmware-facts.png"_s);
+    // Metadata is still available under an exclusive lock. A second read
+    // of the bytes would fail, and checking the path on the UI thread can
+    // hang the preview when the file is on a disconnected share.
+    const auto checked = std::make_shared<std::atomic_bool>(false);
+    const DWORD ui = ::GetCurrentThreadId();
+    FilePreview::setReadProbe([checked, ui](const QString&) { *checked = ::GetCurrentThreadId() != ui; });
+    const HANDLE locked = ::CreateFileW(QDir::toNativeSeparators(firmware).toStdWString().c_str(),
+        GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    check(locked != INVALID_HANDLE_VALUE, u"held firmware against a second read"_s);
     toggle("bin back to hex (kept)");
+    if (locked != INVALID_HANDLE_VALUE)
+        ::CloseHandle(locked);
+    FilePreview::setReadProbe({});
+    check(checked->load(), u"checked the cached file on the reader thread"_s);
     check(look.kind() == FilePreview::Hex && look.hexMode(), u"toggleHex switches .bin back to Hex"_s);
     toggle("bin to facts again (kept)");
     check(look.kind() == FilePreview::Facts && !look.hexMode(), u"toggleHex returns to the kept facts"_s);
-    grab(u"hex-firmware-facts.png"_s);
     toggle("bin back to hex again (kept)");
     check(look.kind() == FilePreview::Hex && look.hexMode(), u"toggleHex returns to the kept hex view"_s);
+    toggle("bin before replacement");
+    check(writeBytes(firmware, QByteArray(128, 'A')), u"replaced firmware with a smaller file"_s);
+    toggle("bin after resize");
+    check(look.hexRows()->byteCount() == 128, u"size change invalidates the kept bytes"_s);
+    toggle("bin before same-size change");
+    const auto later = QFileInfo(firmware).lastModified().addSecs(10);
+    QFile replacement(firmware);
+    check(replacement.open(QIODevice::WriteOnly) && replacement.write(QByteArray(128, 'B')) == 128
+            && replacement.flush() && replacement.setFileTime(later, QFileDevice::FileModificationTime),
+        u"rewrote firmware with a different timestamp"_s);
+    replacement.close();
+    toggle("bin after timestamp change");
+    check(look.allText().startsWith(u"00000000  42 42"_s), u"same-size edit invalidates the kept bytes"_s);
 
     // All-0xFF erased flash .bin opens directly in Hex (never ANSI mojibake).
     showFile(flashFF);

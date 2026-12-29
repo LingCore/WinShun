@@ -222,6 +222,7 @@ winget install LingCore.WinShun
 
 - **剪贴板同步 1.0.12** 增加文件收件箱。关掉通知后，搜「同步 收件箱」就能稍后接收。剪贴板顶栏显示待收批数，空间够时直接列出四种内容类型。
 - **打开和另存为** 对话框里的 Ctrl+G 可以改键。**截图与录屏 1.10.3** 支持拖动滑条预览圆角，滚轮每格微调 1 像素。
+- **十六进制预览** 在文件属性未变时复用已显示的内容，来回切换更快（#901）。
 
 详见 [0.99.33 发布说明](docs/release-notes/v0.99.33.md)。
 
@@ -530,6 +531,7 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 - **Clipboard sync 1.0.12** adds a file inbox. Dismiss a notification and type “sync inbox” to receive files later. The clipboard header counts pending batches and shows all four type filters when space allows.
 - **Open and Save As** dialogs now let you reassign Ctrl+G. In **Screenshot and recording 1.10.3**, drag the slider to preview rounded corners or turn the wheel one pixel at a time.
+- **Hex preview** switches back to previously shown bytes or file details faster when file attributes are unchanged (#901).
 
 See the [0.99.33 release notes](docs/release-notes/v0.99.33.md).
 

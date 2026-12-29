@@ -462,11 +462,12 @@ std::pair<int, int> countFolder(const QString& path, bool* more, QStringList* pi
 } // namespace
 
 // What the worker found out about a file.
-struct FilePreview::Loaded {
+// Only the two binary preview modes share snapshots. No PDF reader,
+// archive or document model is retained while looking at the other side.
+struct FilePreview::HexSide {
+    WIN32_FILE_ATTRIBUTE_DATA attributes {};
     Kind kind = Message;
     bool spreadsheet = false;
-    bool tableMode = false;
-    std::shared_ptr<const tableproto::Workbook> workbook;
     bool hexAvailable = false;
     bool hexMode = false;
     QByteArray hexBytes;
@@ -476,6 +477,17 @@ struct FilePreview::Loaded {
     QString summary;
     QString textSummary;
     QStringList facts;
+    QString message;
+    Plain plain = Formatted;
+    QString plainNote;
+    QString source; // what was read (FilePreview::source)
+    QString folderIcon; // desktop.ini folder icon spec (GitHub #780)
+    bool isDir = false;
+};
+
+struct FilePreview::Loaded : HexSide {
+    bool tableMode = false;
+    std::shared_ptr<const tableproto::Workbook> workbook;
     QStringList lines;
     QVector<int> numbers;
     QVector<QList<int>> spans; // by row: start, length, kind …
@@ -485,7 +497,6 @@ struct FilePreview::Loaded {
     int rows = 0; // Text: lines as shown, long ones wrapped (about)
     markdownpreview::Document markdownDoc; // virtualized Markdown blocks prepared off the GUI thread
     QUrl markdownBase;
-    QString message;
     QUuid handler; // Handler: the preview handler's CLSID
     QList<ArchiveRows::Row> archive; // Archive: the tree
     int archiveOpen = 0; // ... its folders open above this depth
@@ -499,11 +510,6 @@ struct FilePreview::Loaded {
     double down = 0; // ... how far down it the words searched for are
     bool pagesAsText = false; // a PDF's text (togglePages)
     int startRow = -1;
-    Plain plain = Formatted;
-    QString plainNote;
-    QString source; // what was read (FilePreview::source)
-    QString folderIcon; // desktop.ini folder icon spec (GitHub #780)
-    bool isDir = false;
 };
 
 // Plain-language, actionable reason when WinShunExtract.exe failed to start
@@ -1535,32 +1541,6 @@ void FilePreview::toggleHex()
 {
     if (!m_open || m_external || m_reading || !m_hexAvailable)
         return;
-    const std::optional<HexSide>& side = m_hexMode ? m_hexFacts : m_hexView;
-    if (side && side->path.compare(m_item.path, Qt::CaseInsensitive) == 0) {
-        const QFileInfo info(side->path);
-        if (info.size() == side->size && info.lastModified().toMSecsSinceEpoch() == side->modified) {
-            auto loaded = std::make_shared<Loaded>();
-            loaded->kind = side->kind;
-            loaded->hexAvailable = side->hexAvailable;
-            loaded->hexMode = side->hexMode;
-            loaded->hexBytes = side->hexBytes;
-            loaded->hexTotalBytes = side->hexTotalBytes;
-            loaded->image = side->image;
-            loaded->imageSize = side->imageSize;
-            loaded->summary = side->summary;
-            loaded->textSummary = side->textSummary;
-            loaded->facts = side->facts;
-            loaded->message = side->message;
-            loaded->plain = side->plain;
-            loaded->plainNote = side->plainNote;
-            loaded->source = side->source;
-            loaded->folderIcon = side->folderIcon;
-            loaded->isDir = side->isDir;
-            m_keepPlace = true;
-            apply(++m_generation, std::move(loaded));
-            return;
-        }
-    }
     load(m_item, m_hexMode ? LoadMode::LeaveHex : LoadMode::Hex);
     m_keepPlace = true;
 }
@@ -1791,8 +1771,13 @@ void FilePreview::load(const Item& item, LoadMode mode)
         }
         return count;
     };
+    if (mode != LoadMode::Hex && mode != LoadMode::LeaveHex) {
+        m_hexFacts.reset();
+        m_hexView.reset();
+    }
+    const auto cached = mode == LoadMode::Hex ? m_hexView : m_hexFacts;
     Lane* const lane = laneForNext();
-    lane->worker.post([self, lane, item, textTypes, noHandler, failed, generation, stale, split, language, pdf, mode, drives = m_drives] {
+    lane->worker.post([self, lane, item, cached, textTypes, noHandler, failed, generation, stale, split, language, pdf, mode, drives = m_drives] {
         if (stale())
             return;
         // What the thread is at, until this file is done with (however it ends).
@@ -1822,6 +1807,12 @@ void FilePreview::load(const Item& item, LoadMode mode)
         const std::wstring asked = QString(item.path).replace(u'/', u'\\').toStdWString();
         const std::wstring native = item.inPlace() ? asked : jumptargets::destination(asked, false, drives);
         const QString path = native == asked ? item.path : QString::fromStdWString(native);
+        const auto deliver = [self, generation, loaded] {
+            QMetaObject::invokeMethod(self, [self, generation, loaded] {
+                if (self)
+                    self->apply(generation, loaded);
+            }, Qt::QueuedConnection);
+        };
         loaded->source = path;
         loaded->isDir = item.isDir;
         WIN32_FILE_ATTRIBUTE_DATA data {};
@@ -1854,6 +1845,19 @@ void FilePreview::load(const Item& item, LoadMode mode)
                     path != item.path ? ", by its share" : "", elevated ? ", run as administrator" : "");
             loaded->message = unreadable(error, path != item.path ? DRIVE_REMOTE : type, elevated, item.path);
         } else {
+            // Even a metadata query may block on a network share. Use the
+            // reader's original stamp, never a later stat on the UI thread.
+            loaded->attributes = data;
+            if (cached && cached->source == path && !(data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+                const auto& old = cached->attributes;
+                if (old.dwFileAttributes == data.dwFileAttributes && old.nFileSizeHigh == data.nFileSizeHigh
+                    && old.nFileSizeLow == data.nFileSizeLow && !::CompareFileTime(&old.ftLastWriteTime, &data.ftLastWriteTime)
+                    && !::CompareFileTime(&old.ftCreationTime, &data.ftCreationTime)) {
+                    static_cast<HexSide&>(*loaded) = *cached;
+                    deliver();
+                    return;
+                }
+            }
             const bool isDir = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
             loaded->isDir = isDir;
             const qint64 bytes = (static_cast<qint64>(data.nFileSizeHigh) << 32) | data.nFileSizeLow;
@@ -2365,10 +2369,7 @@ void FilePreview::load(const Item& item, LoadMode mode)
             summary.removeAll(QString());
             loaded->summary = summary.join(u"  ·  "_s);
         }
-        QMetaObject::invokeMethod(self, [self, generation, loaded] {
-            if (self)
-                self->apply(generation, loaded);
-        }, Qt::QueuedConnection);
+        deliver();
     });
 }
 
@@ -2379,30 +2380,9 @@ void FilePreview::apply(quint64 generation, std::shared_ptr<Loaded> loaded)
             m_lane->worker.post([gone = std::shared_ptr(std::move(loaded->pdf.reader))]() mutable { gone.reset(); });
         return;
     }
-    // Kept before apply() moves the fields out: the side the toggle comes back to.
     if (loaded->hexAvailable && (loaded->kind == Hex || loaded->kind == Facts)) {
-        const QFileInfo info(m_item.path);
-        HexSide side;
-        side.path = m_item.path;
-        side.size = info.size();
-        side.modified = info.lastModified().toMSecsSinceEpoch();
-        side.kind = loaded->kind;
-        side.hexAvailable = loaded->hexAvailable;
-        side.hexMode = loaded->hexMode;
-        side.hexBytes = loaded->hexBytes;
-        side.hexTotalBytes = loaded->hexTotalBytes;
-        side.image = loaded->image;
-        side.imageSize = loaded->imageSize;
-        side.summary = loaded->summary;
-        side.textSummary = loaded->textSummary;
-        side.facts = loaded->facts;
-        side.message = loaded->message;
-        side.plain = loaded->plain;
-        side.plainNote = loaded->plainNote;
-        side.source = loaded->source;
-        side.folderIcon = loaded->folderIcon;
-        side.isDir = loaded->isDir;
-        (loaded->kind == Hex ? m_hexView : m_hexFacts) = std::move(side);
+        auto& side = loaded->kind == Hex ? m_hexView : m_hexFacts;
+        side = std::make_shared<HexSide>(*loaded);
     }
     m_slowTimer.stop();
     setWaiting(false);
