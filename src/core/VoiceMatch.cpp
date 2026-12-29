@@ -302,27 +302,30 @@ QString normalizeVoiceTarget(QStringView text)
     return out;
 }
 
-WebSearchResolution resolveWebSearch(const WebShortcuts& shortcuts, QStringView site, QStringView query)
+WebSearchResolution resolveWebSearch(const WebShortcuts& shortcuts, QStringView site, QStringView query, bool truncated)
 {
     WebSearchResolution res;
-    const QString trimmedQuery = query.trimmed().toString();
-    if (trimmedQuery.isEmpty()) {
+    query = query.trimmed();
+    if (query.isEmpty()) {
         res.status = WebSearchResolution::Status::EmptyQuery;
         return res;
     }
     const QString normSite = normalizeVoiceTarget(site);
-    if (normSite.isEmpty()) {
-        // A typed/selected web address (e.g. "BG4JTS.github.io/ohmy-tab") opens directly
-        // even when Web Search shortcuts are empty (matching selectedWordsUrl).
-        if (const std::optional<QString> address = typedWebAddress(trimmedQuery)) {
+    // Recognize the whole selection before limiting search terms. A shortened
+    // prefix can itself look like a valid URL, even if more words follow it.
+    if (normSite.isEmpty() && !truncated) {
+        if (const std::optional<QString> address = typedWebAddress(query)) {
             res.status = WebSearchResolution::Status::Ok;
             res.url = *address;
             return res;
         }
-        if (shortcuts.isEmpty()) {
-            res.status = WebSearchResolution::Status::NoShortcuts;
-            return res;
-        }
+    }
+    if (shortcuts.isEmpty()) {
+        res.status = WebSearchResolution::Status::NoShortcuts;
+        return res;
+    }
+    const QString trimmedQuery = query.left(1000).trimmed().toString();
+    if (normSite.isEmpty()) {
         // Default search engine: respect the user's top searching shortcut in Web Search settings.
         const qsizetype first = defaultWebSearch(shortcuts);
         if (first >= 0) {
@@ -331,11 +334,6 @@ WebSearchResolution resolveWebSearch(const WebShortcuts& shortcuts, QStringView 
             res.siteName = shortcuts[first].name;
             return res;
         }
-        res.status = WebSearchResolution::Status::NoShortcuts;
-        return res;
-    }
-
-    if (shortcuts.isEmpty()) {
         res.status = WebSearchResolution::Status::NoShortcuts;
         return res;
     }

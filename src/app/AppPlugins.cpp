@@ -784,13 +784,14 @@ void App::setUpAppTools()
     // 识别文字并网页搜索 / 语音指定站点搜索: Win顺's default or named web search.
     tools.push_back({u"web_search"_s, plugin::Permission::WinshunOpen,
         [this](const QString&, const QString&, const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done) {
-            const QString text = arguments.value(u"text"_s).toString().simplified().left(1000);
+            const QString text = arguments.value(u"text"_s).toString().simplified();
             const QString site = arguments.value(u"site"_s).toString().simplified().left(100);
             if (text.isEmpty()) {
                 done(toolError(u"text is empty"_s));
                 return;
             }
-            const voicematch::WebSearchResolution res = voicematch::resolveWebSearch(activeWebShortcuts(), site, text);
+            const bool truncated = arguments.value(u"truncated"_s).toBool();
+            const voicematch::WebSearchResolution res = voicematch::resolveWebSearch(activeWebShortcuts(), site, text, truncated);
             if (res.status == voicematch::WebSearchResolution::Status::Ok) {
                 openBrowserUrl(res.url);
                 done({QJsonObject {{u"ok"_s, true}, {u"siteName"_s, res.siteName}, {u"url"_s, res.url}}});

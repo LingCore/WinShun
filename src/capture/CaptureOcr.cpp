@@ -475,11 +475,20 @@ void CaptureOcr::clearTranslation()
     emit translationChanged();
 }
 
+CaptureOcr::WebQuery CaptureOcr::webQuery(const QString& text)
+{
+    // The host adds the scheme if needed. Keep the original address intact
+    // and mark shortened prose so its prefix cannot be opened as a link.
+    const QString line = text.simplified();
+    if (line.size() <= kMaxQuery || typedWebAddress(line))
+        return {line};
+    return {line.left(kMaxQuery), true};
+}
+
 void CaptureOcr::webSearch(const QString& text)
 {
-    const QString query = oneLine(text);
-    if (!query.isEmpty())
-        emit webSearchRequested(query);
+    if (!text.trimmed().isEmpty())
+        emit webSearchRequested(text);
 }
 
 void CaptureOcr::done(int round, const QString& text, const OcrTable& table, const QString& error, const QList<OcrTextMap::Run>& runs,

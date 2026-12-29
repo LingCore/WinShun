@@ -1660,6 +1660,18 @@ private slots:
     void webAddressDetection()
     {
         using ws::capture::CaptureOcr;
+        CaptureOcr reader;
+        QSignalSpy requested(&reader, &CaptureOcr::webSearchRequested);
+        const QString address = u"https://example.com/download?token="_s + QString(1200, u'a') + u"&file=2"_s;
+        reader.webSearch(address);
+        QCOMPARE(requested.size(), 1);
+        const auto link = CaptureOcr::webQuery(requested.takeFirst().at(0).toString());
+        QCOMPARE(link.text, address);
+        QVERIFY(!link.truncated);
+        const auto words = CaptureOcr::webQuery(address + u" notes"_s);
+        QCOMPARE(words.text, address.left(256));
+        QVERIFY(words.truncated);
+
         QCOMPARE(CaptureOcr::webAddress(u"BG4JTS.github.io/ohmy-tab"_s), u"https://BG4JTS.github.io/ohmy-tab"_s);
         QCOMPARE(CaptureOcr::webAddress(u"  https://example.com/a?b=1 \n"_s), u"https://example.com/a?b=1"_s);
         QCOMPARE(CaptureOcr::webAddress(u"localhost:8080/api"_s), u"http://localhost:8080/api"_s);

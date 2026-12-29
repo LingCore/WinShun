@@ -223,7 +223,7 @@ public:
     Q_INVOKABLE void copyTable() { if (!m_table.isEmpty()) emit copyTableRequested(m_table, m_tableHtml); }
     // The text (the selection, else all of it) as one line, for the search box.
     Q_INVOKABLE void search(const QString& text);
-    // The same one line, for the default web search.
+    // Send the full selection. Both OCR entry points prepare it in webQuery().
     Q_INVOKABLE void webSearch(const QString& text);
     // Asks for the translation of the text (the selection, else all of it),
     // its lines put together as paragraphs (ocrParagraphs), up to
@@ -246,6 +246,11 @@ public:
     bool translationShown() const { return m_translating || !m_translation.isEmpty() || !m_translationNote.isEmpty(); }
     // Lines as words, trimmed, cut at what a search box takes; empty when no words.
     static QString oneLine(const QString& text);
+    struct WebQuery {
+        QString text;
+        bool truncated = false;
+    };
+    static WebQuery webQuery(const QString& text);
     // Joins soft-wrapped OCR lines into readable paragraphs while preserving
     // sentence-ending breaks, blank-line paragraph gaps, and list items.
     Q_INVOKABLE static QString mergeLines(const QString& text);

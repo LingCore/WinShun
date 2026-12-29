@@ -24,14 +24,15 @@ struct WebSearchResolution {
     QString siteName;
 };
 
-// Resolves a voice web search against the user's configured WebShortcuts.
-// - Empty `site`: uses the user's default (first searching) shortcut.
+// Resolves web_search for selections, OCR and voice commands.
+// - Empty `site`: opens a complete address directly, otherwise uses the
+//   default shortcut. A truncated selection is only ever a search term.
 // - Non-empty `site`: matches configured shortcuts by keyword, name, common
 //   spoken alias (e.g. "B站" -> 哔哩哔哩), host, or unique prefix/pinyin;
 //   falls back to a small well-known search URL table (e.g. Google) when the
 //   user explicitly named a major engine not in their list; returns UnknownSite
 //   for unfamiliar site names instead of silently searching the default engine.
-WebSearchResolution resolveWebSearch(const WebShortcuts& shortcuts, QStringView site, QStringView query);
+WebSearchResolution resolveWebSearch(const WebShortcuts& shortcuts, QStringView site, QStringView query, bool truncated = false);
 
 struct LaunchTarget {
     enum class Status { Matched, Ambiguous, NotFound };

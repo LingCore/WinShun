@@ -1096,6 +1096,14 @@ private slots:
         const WebSearchResolution bareUrlNoShortcuts = resolveWebSearch({}, {}, u"BG4JTS.github.io/ohmy-tab");
         QCOMPARE(bareUrlNoShortcuts.status, WebSearchResolution::Status::Ok);
         QCOMPARE(bareUrlNoShortcuts.url, u"https://BG4JTS.github.io/ohmy-tab"_s);
+        const QString download = u"https://example.com/download?token="_s + QString(1200, u'a') + u"&file=2"_s;
+        QCOMPARE(resolveWebSearch({}, {}, download).url, download);
+        const QString selected = u"https://github.com/keepassxreboot/keepassxc/releases"_s;
+        QCOMPARE(resolveWebSearch({}, {}, selected).url, selected);
+        QCOMPARE(resolveWebSearch(sites, {}, download.left(256), true).url, sites.first().searchUrl(download.left(256)));
+        // Only search terms are shortened. A URL prefix followed by prose is still a search.
+        QCOMPARE(resolveWebSearch(sites, {}, download + u" notes"_s).url, sites.first().searchUrl(download.left(1000)));
+        QCOMPARE(resolveWebSearch(sites, u"掘金", download).url, sites.last().searchUrl(download.left(1000)));
 
         // 5c. Generic "浏览器" / "默认浏览器" / "browser" resolves to user's default browser
         //     (never hardcoded to Edge), while an explicit favorite named "浏览器" still wins,

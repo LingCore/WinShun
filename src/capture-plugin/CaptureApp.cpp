@@ -2425,7 +2425,7 @@ void CaptureApp::captureOcrThen(const QImage& image, double dpr, const QRect& wh
         if (then == OcrThen::Search)
             self->searchText(capture::CaptureOcr::oneLine(text), false);
         else if (then == OcrThen::Web)
-            self->searchText(capture::CaptureOcr::oneLine(text), true);
+            self->searchText(text, true);
     });
 }
 
@@ -4366,8 +4366,14 @@ void CaptureApp::notify(const QString& title, const QString& text, const QString
 
 void CaptureApp::searchText(const QString& text, bool web)
 {
-    if (!text.trimmed().isEmpty())
-        m_protocol.tool(web ? u"web_search"_s : u"show_launcher"_s, {{u"text"_s, text}});
+    if (text.trimmed().isEmpty())
+        return;
+    if (!web) {
+        m_protocol.tool(u"show_launcher"_s, {{u"text"_s, text}});
+        return;
+    }
+    const auto query = capture::CaptureOcr::webQuery(text);
+    m_protocol.tool(u"web_search"_s, {{u"text"_s, query.text}, {u"truncated"_s, query.truncated}});
 }
 
 // ---- the message window -----------------------------------------------------------
