@@ -1696,7 +1696,7 @@
     </message>
     <message>
         <source>结果列表</source>
-        <translation>Список результатов</translation>
+        <translation>Результаты</translation>
     </message>
     <message>
         <source>网页搜索</source>
@@ -3133,7 +3133,7 @@
     <name>DialogBarRow</name>
     <message>
         <source>%1 是你给 Win顺 设的快捷键，在这里按也是那个快捷键。可在设置的“结果列表”里改用 %2</source>
-        <translation>%1 — это горячая клавиша, которую вы установили для WinShun; нажатие здесь делает то же самое. Вы можете изменить ее на %2 в разделе «Список результатов» в настройках</translation>
+        <translation>%1 — это горячая клавиша, которую вы установили для WinShun; нажатие здесь делает то же самое. Вы можете изменить ее на %2 в разделе «Результаты» в настройках</translation>
     </message>
     <message>
         <source>复制这一行路径</source>
@@ -3838,7 +3838,7 @@
     </message>
     <message>
         <source>结果列表 › 显示与预览</source>
-        <translation>Список результатов › Вид и предпросмотр</translation>
+        <translation>Результаты › Вид и предпросмотр</translation>
     </message>
     <message>
         <source>收藏</source>
@@ -4308,7 +4308,7 @@
     </message>
     <message>
         <source>不输入时列出最近打开的，或选定文件夹里最近修改的文件（在 设置 › 结果列表 里选）</source>
-        <translation>Без запроса: недавно открытое или файлы, недавно измененные в выбранных папках (Настройки › Список результатов)</translation>
+        <translation>Без запроса: недавно открытое или файлы, недавно измененные в выбранных папках (Настройки › Результаты)</translation>
     </message>
     <message>
         <source>不输入时列出最近打开的，或最近修改的文件</source>
@@ -8697,7 +8697,7 @@
     </message>
     <message>
         <source>结果列表 › 操作习惯</source>
-        <translation>Список результатов › Поведение</translation>
+        <translation>Результаты › Поведение</translation>
     </message>
     <message>
         <source>程序自己的选文件窗口</source>
@@ -8724,8 +8724,8 @@
         <translation>Показать вкладку Приложения</translation>
     </message>
     <message>
-        <source>程序;应用;图标;网格;启动台;apps;grid;launchpad</source>
-        <translation>приложения;программы;иконки;сетка;пуск;launcher</translation>
+        <source>程序;应用;图标;网格;启动台;只搜应用;只搜程序;快速启动程序;应用启动器;apps;grid;launchpad</source>
+        <translation>приложения;программы;иконки;сетка;пуск;только приложения;запуск программ;launcher</translation>
     </message>
     <message>
         <source>打开时填入刚复制的文字</source>
@@ -8933,7 +8933,7 @@
     </message>
     <message>
         <source>结果列表</source>
-        <translation>Список результатов</translation>
+        <translation>Результаты</translation>
     </message>
     <message>
         <source>文件内容搜索</source>
@@ -8965,7 +8965,7 @@
     </message>
     <message>
         <source>搜索结果;结果;列表;results</source>
-        <translation>результаты поиска;результаты;список</translation>
+        <translation>результаты поиска;список результатов;список</translation>
     </message>
     <message>
         <source>剪切板;粘贴板;复制;粘贴;clipboard</source>
@@ -9348,8 +9348,8 @@
         <translation>Постоянный фильтр типов файлов в «Все» с приоритетом приложений</translation>
     </message>
     <message>
-        <source>在范围标签末尾增加应用图标网格页</source>
-        <translation>Добавляет вкладку «Приложения» с сеткой значков в конец панели областей</translation>
+        <source>只搜应用。从“全部”按 Shift+Tab 切换。要看所有应用，选下方的“全部”</source>
+        <translation>Искать только приложения. На вкладке «Все» нажмите Shift+Tab, затем выберите «Все» под строкой поиска.</translation>
     </message>
     <message>
         <source>底栏也可按 Ctrl+S 切换；收藏由下面的开关单独控制</source>
@@ -11198,7 +11198,7 @@
     </message>
     <message>
         <source>在“全部”里列出开始菜单里的程序和应用；关掉后只找文件和内容（收藏的应用仍会列出，在开始菜单里打字也一样）</source>
-        <translation>Включить программы и приложения меню «Пуск» в «Все». При выключении ищет только файлы и содержимое; избранные приложения остаются доступны. Также работает при вводе в меню «Пуск».</translation>
+        <translation>Показывать приложения из меню «Пуск» на вкладке «Все». Если отключить, поиск ограничится файлами и их содержимым. Избранные приложения останутся в списке. Это относится и к поиску из меню «Пуск».</translation>
     </message>
     <message>
         <source>搜索系统设置</source>
@@ -13142,7 +13142,7 @@
     </message>
     <message>
         <source>附加搜索源与匹配模式</source>
-        <translation>Дополнительные источники поиска и режимы совпадения</translation>
+        <translation>Источники поиска и режимы сопоставления</translation>
     </message>
     <message>
         <source>未输入时的初始列表</source>
@@ -20761,7 +20761,7 @@
     </message>
     <message>
         <source>已不显示常用应用，可在 设置 › 结果列表 里重新打开</source>
-        <translation>Часто используемые приложения скрыты; включите их снова в Настройках › Список результатов</translation>
+        <translation>Часто используемые приложения скрыты; включите их снова в Настройках › Результаты</translation>
     </message>
     <message>
         <source>已把“%1”加入收藏夹</source>

@@ -843,6 +843,8 @@ bool checkSettingsSearch(QQuickWindow* window, QQuickItem* input, QObject* setti
         {QCoreApplication::translate("SettingsWindow", "在 Directory Opus 里直接打字搜索"), integrationPage, 1},
         {QCoreApplication::translate("SettingsWindow", "在 Arke 里直接打字搜索"), integrationPage, 1},
         {QCoreApplication::translate("SettingsWindow", "结果行按钮"), resultsPage, 1}, // its keys, with their icons
+        {chinese ? u"只搜应用"_s : traditional ? u"只搜尋應用程式"_s : english ? u"apps only"_s : u"только приложения"_s,
+            resultsPage, 1}, // the optional Apps tab (#909)
         // Apart from 自动检查更新 since 0.56.0; "自动更新" finds both.
         {QCoreApplication::translate("SettingsWindow", "自动更新插件"), window->property("generalPage").toInt(), 0},
         {chinese ? u"静默启动"_s : traditional ? u"靜默啟動"_s : english ? u"silent startup"_s : u"тихий запуск"_s,

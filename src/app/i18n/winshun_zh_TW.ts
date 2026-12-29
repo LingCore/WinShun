@@ -8682,8 +8682,8 @@
         <translation>顯示「應用」標籤</translation>
     </message>
     <message>
-        <source>程序;应用;图标;网格;启动台;apps;grid;launchpad</source>
-        <translation>程式;應用;圖示;網格;啟動臺;apps;grid;launchpad</translation>
+        <source>程序;应用;图标;网格;启动台;只搜应用;只搜程序;快速启动程序;应用启动器;apps;grid;launchpad</source>
+        <translation>程式;應用;圖示;網格;啟動臺;只搜尋應用程式;只搜應用;快速啟動程式;應用程式啟動器;apps;grid;launchpad</translation>
     </message>
     <message>
         <source>打开时填入刚复制的文字</source>
@@ -9290,8 +9290,8 @@
         <translation>在「全部」下常駐檔案類型篩選，應用仍優先顯示</translation>
     </message>
     <message>
-        <source>在范围标签末尾增加应用图标网格页</source>
-        <translation>在範圍標籤末尾增加應用圖示網格頁</translation>
+        <source>只搜应用。从“全部”按 Shift+Tab 切换。要看所有应用，选下方的“全部”</source>
+        <translation>只搜尋應用程式。在「全部」按 Shift+Tab 切換，選下方的「全部」可查看所有應用程式</translation>
     </message>
     <message>
         <source>底栏也可按 Ctrl+S 切换；收藏由下面的开关单独控制</source>

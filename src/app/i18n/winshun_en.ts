@@ -8703,8 +8703,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Show the Apps tab</translation>
     </message>
     <message>
-        <source>程序;应用;图标;网格;启动台;apps;grid;launchpad</source>
-        <translation>apps;programs;icons;grid;launchpad;launcher</translation>
+        <source>程序;应用;图标;网格;启动台;只搜应用;只搜程序;快速启动程序;应用启动器;apps;grid;launchpad</source>
+        <translation>apps;programs;icons;grid;launchpad;launcher;apps only;quick app launcher</translation>
     </message>
     <message>
         <source>打开时填入刚复制的文字</source>
@@ -9300,7 +9300,7 @@ Double-click grip: expand/collapse search panel</translation>
     </message>
     <message>
         <source>按程序名找到的排最前，仅标题命中的排在应用后面；关闭后输入程序名总是启动新窗口</source>
-        <translation>App-name matches rank first and title-only matches rank after apps; when off, typing an app name always launches it</translation>
+        <translation>App names rank first. Windows that match by title alone appear after apps. When off, typing an app name always launches it</translation>
     </message>
     <message>
         <source>Windows 设置页、控制面板和系统开关（如“关蓝牙”“音量 30”）</source>
@@ -9319,8 +9319,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Keeps file-type filters under “All” while still prioritizing apps</translation>
     </message>
     <message>
-        <source>在范围标签末尾增加应用图标网格页</source>
-        <translation>Adds an Apps icon-grid tab at the end of the scope bar</translation>
+        <source>只搜应用。从“全部”按 Shift+Tab 切换。要看所有应用，选下方的“全部”</source>
+        <translation>Search apps only. Press Shift+Tab from All, then choose All below the search box to see every app.</translation>
     </message>
     <message>
         <source>底栏也可按 Ctrl+S 切换；收藏由下面的开关单独控制</source>
@@ -14772,7 +14772,7 @@ Double-click grip: expand/collapse search panel</translation>
     </message>
     <message>
         <source>每个软件一个文件夹、或按厂商/分类再套一层时都会收录；有和文件夹同名的程序就只取它</source>
-        <translation>Also scans per-app folders and one extra vendor/category level (e.g. Tencent\Weixin); if an executable matches the folder name, only that one is kept</translation>
+        <translation>Scans app folders up to two levels deep (e.g. Tencent\Weixin). If a program matches its folder name, the others in that folder are skipped</translation>
     </message>
     <message>
         <source>设别名后原名仍可搜；在搜索结果中按 F2 也能改</source>

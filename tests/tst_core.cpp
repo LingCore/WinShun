@@ -14687,6 +14687,25 @@ private slots:
         QVERIFY(desktopFingerprint({desk, everyone}) != before);
         QVERIFY(desktopFingerprint({desk}) != desktopFingerprint({everyone}));
 
+        // #909: keep the name on a shortcut even when its launch is already
+        // listed. A different profile of the same executable must not match.
+        QVERIFY(shortcut(uR"(desk\资料查询.lnk)"_s, chrome));
+        const AppList links = desktopShortcuts({desk});
+        const auto matches = [](const AppList& catalog) {
+            const ParsedQuery q = ws::parseQuery(u"资料查询"_s);
+            QStringList paths;
+            for (const AppHit& hit : searchApps(catalog, q, NameMatcher(q), {}))
+                paths.append(catalog[hit.index].launchPath());
+            return paths;
+        };
+        QCOMPARE(matches(withUserApps(shell, links, {})), QStringList {startMenu.launchPath()});
+        AppList portable = links;
+        portable.push_back(programApp(chrome));
+        QCOMPARE(matches(withUserApps({}, portable, {})), QStringList {chrome});
+        UserApps hidden;
+        hidden.hidden = {desk + uR"(\资料查询.lnk)"_s};
+        QVERIFY(matches(withUserApps(shell, links, hidden)).isEmpty());
+
         // The desktops of this computer: the user's, then everyone's.
         const QStringList real = desktopFolders();
         QVERIFY(real.size() <= 2);

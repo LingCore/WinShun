@@ -6166,8 +6166,8 @@ Window {
 
                 SettingRow {
                     title: qsTr("显示“应用”标签")
-                    description: qsTr("在范围标签末尾增加应用图标网格页")
-                    keywords: qsTr("程序;应用;图标;网格;启动台;apps;grid;launchpad").split(";")
+                    description: qsTr("只搜应用。从“全部”按 Shift+Tab 切换。要看所有应用，选下方的“全部”")
+                    keywords: qsTr("程序;应用;图标;网格;启动台;只搜应用;只搜程序;快速启动程序;应用启动器;apps;grid;launchpad").split(";")
                     ToggleSwitch {
                         objectName: "appsTabToggle"
                         dpr: window.dpr
