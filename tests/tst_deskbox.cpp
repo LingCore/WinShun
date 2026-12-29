@@ -2818,6 +2818,87 @@ private slots:
         QVERIFY2(avgMatchMs < 10.0, "Pinyin filterAndSort exceeded 10 ms budget");
     }
 
+    void visibleIconsSurviveIdleAndOtherBoxes()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        BoxRenderer renderer;
+        QVERIFY(renderer.init());
+        Surface surface;
+        QVERIFY(surface.ensure(1200, 1200));
+        const Look look = lookOf({}, "dark", "zh", 88);
+        std::vector<HitZone> hits;
+        std::atomic<int> ready = 0;
+        IconCache cache([&] { ++ready; });
+        int missing = 0;
+        std::size_t bytes = 0;
+        std::weak_ptr<const IconBitmap> first;
+        const std::filesystem::path root(QDir::toNativeSeparators(temp.path()).toStdWString());
+        RenderState boxes[2];
+        for (auto& box : boxes) {
+            box.box.tabs.push_back(Tab {.id = "files", .kind = BoxKind::Folder});
+            box.iconProvider = [&](const FileEntry& entry, int size) {
+                auto icon = cache.getOrRequest(entry, size);
+                if (!icon) {
+                    ++missing;
+                } else {
+                    bytes += icon->pixels.size();
+                    if (entry.name == L"0.txt")
+                        first = icon;
+                }
+                return icon;
+            };
+            const int base = ready.load();
+            for (int i = base; i < base + 80; ++i) {
+                const auto name = std::to_wstring(i) + L".txt";
+                const auto path = root / name;
+                QVERIFY(writeBytes(path, {}));
+                box.visibleItems.push_back(FileEntry {name, path.wstring(), L"txt"});
+            }
+            QVERIFY(renderer.render(surface, look, 144, box, hits));
+            QCOMPARE(missing, 80);
+            QTRY_COMPARE_WITH_TIMEOUT(ready.load(), base + 80, 5000);
+            missing = 0;
+            bytes = 0;
+            QVERIFY(renderer.render(surface, look, 144, box, hits));
+            QCOMPARE(missing, 0);
+            qInfo("80 visible icons at 150%%: %zu bitmap bytes", bytes);
+
+            // The host discards all D2D resources and trims the shared Shell cache
+            // after 15 seconds. The first repaint must not show generic icons.
+            renderer.trimIdle();
+            cache.trimIdle();
+            for (auto& visible : boxes) {
+                if (visible.visibleItems.empty())
+                    continue;
+                missing = 0;
+                QVERIFY(renderer.render(surface, look, 144, visible, hits));
+                QCOMPARE(missing, 0);
+            }
+        }
+        // A single edit must not reload neighboring icons.
+        auto& changed = boxes[1].visibleItems.front();
+        QVERIFY(writeBytes(changed.fullPath, "new"));
+        changed.sizeBytes = 3;
+        QVERIFY(renderer.render(surface, look, 144, boxes[1], hits));
+        QCOMPARE(missing, 1);
+        QTRY_COMPARE_WITH_TIMEOUT(ready.load(), 161, 5000);
+        boxes[0].box.collapsed = true;
+        QVERIFY(renderer.render(surface, look, 144, boxes[0], hits));
+        cache.trimIdle(0);
+        QVERIFY(first.expired());
+
+        QImage picture(512, 400, QImage::Format_RGB32);
+        picture.fill(Qt::blue);
+        const auto png = root / L"thumbnail.png";
+        QVERIFY(picture.save(QString::fromStdWString(png.wstring())));
+        const FileEntry image {L"thumbnail.png", png.wstring(), L"png"};
+        QVERIFY(!cache.getOrRequest(image, 52));
+        QTRY_COMPARE_WITH_TIMEOUT(ready.load(), 162, 5000);
+        const auto thumbnail = cache.getOrRequest(image, 52);
+        QVERIFY(thumbnail && thumbnail->width <= 52 && thumbnail->height <= 52);
+    }
+
     void idleMemoryReclamationAndWatcher()
     {
         // 1. Verify BoxRenderer::trimIdle() + Surface::reset() release DIB & D2D buffers

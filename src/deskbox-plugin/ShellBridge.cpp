@@ -1037,10 +1037,13 @@ IconCache::~IconCache()
         m_worker.join();
 }
 
-std::shared_ptr<const IconBitmap> IconCache::getOrRequest(const std::wstring& path, bool isFolder, int pixelSize, bool desktop)
+std::shared_ptr<const IconBitmap> IconCache::getOrRequest(const FileEntry& entry, int pixelSize, bool desktop)
 {
     const int clampedSize = desktop ? std::clamp(pixelSize, 16, 256) : bucketIconSize(pixelSize);
-    const std::wstring key = path + (desktop ? L"|desktop|" : L"|") + std::to_wstring(clampedSize);
+    // A changed file at the same path must not inherit a pinned thumbnail.
+    std::wstring key = entry.fullPath + (desktop ? L"|desktop|" : L"|") + std::to_wstring(clampedSize);
+    if (!entry.isFolder)
+        key += L"|" + std::to_wstring(entry.modifiedSec) + L"|" + std::to_wstring(entry.sizeBytes);
     std::thread oldFinished;
     {
         const std::lock_guard lock(m_mutex);
@@ -1050,7 +1053,7 @@ std::shared_ptr<const IconBitmap> IconCache::getOrRequest(const std::wstring& pa
         }
         if (!m_pending.contains(key) && !m_stop) {
             m_pending[key] = true;
-            m_queue.push_back(Request {key, path, isFolder, clampedSize, desktop});
+            m_queue.push_back(Request {key, entry.fullPath, entry.isFolder, clampedSize, desktop});
             if (!m_workerRunning) {
                 oldFinished = std::move(m_worker);
                 m_workerRunning = true;
@@ -1065,14 +1068,24 @@ std::shared_ptr<const IconBitmap> IconCache::getOrRequest(const std::wstring& pa
     return nullptr;
 }
 
+void IconCache::trimLocked(std::size_t keepRecent)
+{
+    // Leave room for new arrivals between paints even when more than a
+    // cacheful of older icons is still on screen.
+    auto tail = m_lru.end();
+    for (auto remaining = m_lru.size(); remaining > keepRecent; --remaining) {
+        const auto it = m_cache.find(*--tail);
+        if (it->second.first.use_count() == 1) {
+            m_cache.erase(it);
+            tail = m_lru.erase(tail);
+        }
+    }
+}
+
 void IconCache::trimIdle(std::size_t maxKeep)
 {
     const std::lock_guard lock(m_mutex);
-    while (m_lru.size() > maxKeep) {
-        const std::wstring victim = m_lru.back();
-        m_lru.pop_back();
-        m_cache.erase(victim);
-    }
+    trimLocked(maxKeep);
     if (m_queue.empty())
         m_queue.shrink_to_fit();
 }
@@ -1113,11 +1126,7 @@ void IconCache::workerLoop()
                         it->second.first = bmp;
                         m_lru.splice(m_lru.begin(), m_lru, it->second.second);
                     } else {
-                        while (m_lru.size() >= kMaxEntries) {
-                            const std::wstring victim = m_lru.back();
-                            m_lru.pop_back();
-                            m_cache.erase(victim);
-                        }
+                        trimLocked(kRecentEntries - 1);
                         m_lru.push_front(req.key);
                         m_cache.emplace(req.key, std::make_pair(std::move(bmp), m_lru.begin()));
                     }
@@ -1176,8 +1185,9 @@ std::shared_ptr<IconBitmap> IconCache::extractIcon(const std::wstring& path, boo
     if (SUCCEEDED(::SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&factory))) && factory) {
         HBITMAP hbmp = nullptr;
         const SIZE sz {pixelSize, pixelSize};
-        const SIIGBF flags = isFolder ? (SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK)
-                                      : (SIIGBF_RESIZETOFIT | SIIGBF_BIGGERSIZEOK);
+        // Keep only the requested resolution. BIGGERSIZEOK can give us a
+        // 96 px thumbnail for every 52 px tile in a window.
+        const SIIGBF flags = isFolder ? SIIGBF_ICONONLY : SIIGBF_RESIZETOFIT;
         if (SUCCEEDED(factory->GetImage(sz, flags, &hbmp)) && hbmp) {
             auto out = hbitmapToPremultiplied(hbmp);
             ::DeleteObject(hbmp);

@@ -910,12 +910,15 @@ void BoxHost::trimIdleResources()
     // safely release the process-local DIBs, software D2D target, and stale icon bitmaps.
     m_tooltip.hide();
     m_wallpaperBlur.clear();
-    for (auto& [id, bw] : m_windows)
+    for (auto& [id, bw] : m_windows) {
+        if (!::IsWindowVisible(bw->hwnd))
+            bw->state.displayedIcons.clear();
         bw->surface.reset();
+    }
     if (m_renderer)
         m_renderer->trimIdle();
     if (m_iconCache)
-        m_iconCache->trimIdle(64);
+        m_iconCache->trimIdle();
     ::HeapCompact(::GetProcessHeap(), 0);
     ::SetProcessWorkingSetSizeEx(::GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1), 0);
 }
@@ -2031,7 +2034,7 @@ void BoxHost::paintBox(BoxWindow& bw)
     const bool needBackdrop = !bw.state.desktopIcon && look.boxBlurPct > 0 && !bw.state.peekActive && !bw.state.globalPrivacy && !bw.state.box.privacy;
     bw.state.backdrop = needBackdrop ? m_wallpaperBlur.getForRect(rc, look.boxBlurPct) : nullptr;
     bw.state.iconProvider = [this, desktop = bw.state.desktopIcon](const FileEntry& entry, int pixelSize) {
-        return m_iconCache ? m_iconCache->getOrRequest(entry.fullPath, entry.isFolder, pixelSize, desktop) : nullptr;
+        return m_iconCache ? m_iconCache->getOrRequest(entry, pixelSize, desktop) : nullptr;
     };
 
     const UINT dpi = dpiForWindow(bw.hwnd);

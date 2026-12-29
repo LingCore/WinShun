@@ -347,7 +347,7 @@ void BoxRenderer::drawFallbackIcon(ID2D1RenderTarget* rt, const D2D1_RECT_F& ico
     m_phosphor.draw(rt, m_brush, entry.isFolder ? PhIcon::Folder : PhIcon::File, cx, cy, em, toD2D(col, 0.92f));
 }
 
-void BoxRenderer::drawFileIcon(const RenderState& state, const FileEntry& entry, const Look& look, const D2D1_RECT_F& rect, int size)
+std::shared_ptr<const IconBitmap> BoxRenderer::drawFileIcon(const RenderState& state, const FileEntry& entry, const Look& look, const D2D1_RECT_F& rect, int size)
 {
     const auto bmp = state.iconProvider ? state.iconProvider(entry, size) : nullptr;
     if (bmp && bmp->valid()) {
@@ -355,10 +355,11 @@ void BoxRenderer::drawFileIcon(const RenderState& state, const FileEntry& entry,
             m_target->DrawBitmap(bitmap, fitAspectRect(rect, bmp->width, bmp->height), 1.f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
             if (bmp->id == 0)
                 bitmap->Release();
-            return;
+            return bmp;
         }
     }
     drawFallbackIcon(m_target, rect, entry, look);
+    return {};
 }
 
 FileDragImage BoxRenderer::dragImage(Surface& surface, const Look& look, const RenderState& state, const HitZone& hit, POINT press)
@@ -408,6 +409,10 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
     if (FAILED(m_target->BindDC(surface.dc, &bindRect)))
         return false;
 
+    // Keep the previous frame alive while the worker publishes icons for other boxes.
+    auto previousIcons = std::move(state.displayedIcons);
+    state.displayedIcons.clear();
+    state.displayedIcons.reserve(previousIcons.size());
     m_target->BeginDraw();
     m_target->SetTransform(D2D1::Matrix3x2F::Identity());
     m_target->Clear(D2D1::ColorF(0, 0.f));
@@ -437,7 +442,7 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
         const float ix = std::floor(tileR.left + (tileR.right - tileR.left - iconSz) * 0.5f);
         const float iy = tileR.top + static_cast<float>(top);
         const D2D1_RECT_F iconR = D2D1::RectF(ix, iy, ix + iconSz, iy + iconSz);
-        drawFileIcon(state, entry, look, iconR, iconPx);
+        state.displayedIcons.push_back(drawFileIcon(state, entry, look, iconR, iconPx));
         hits.back().icon = makeRect(iconR.left, iconR.top, iconR.right, iconR.bottom);
         return iconR;
     };
@@ -944,7 +949,7 @@ bool BoxRenderer::render(Surface& surface, const Look& look, UINT dpi, RenderSta
                 const float ix = rowR.left + 6.f * scale;
                 const float iy = rowR.top + (rowH - iconSz) * 0.5f;
                 const D2D1_RECT_F iconR = D2D1::RectF(ix, iy, ix + iconSz, iy + iconSz);
-                drawFileIcon(state, entry, look, iconR, iconPx);
+                state.displayedIcons.push_back(drawFileIcon(state, entry, look, iconR, iconPx));
                 hits.back().icon = makeRect(iconR.left, iconR.top, iconR.right, iconR.bottom);
 
                 const std::wstring label = entry.displayName(state.showExtensions);

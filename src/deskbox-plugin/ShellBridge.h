@@ -110,7 +110,7 @@ HRESULT createFileDragData(const FilePaths& paths, IDataObject** result, const F
 FileDragResult startShellFileDrag(const FilePaths& paths, std::function<bool(POINT)> desktopHit, const FileDragImage& image);
 
 // Bounded-LRU async icon & thumbnail cache (on-demand STA worker thread with
-// 10s idle auto-exit so COM/Shell caches release when idle, <= kMaxEntries).
+// 10s idle auto-exit). Displayed icons are shared with the renderer.
 class IconCache {
 public:
     explicit IconCache(std::function<void()> onIconReady);
@@ -120,7 +120,7 @@ public:
     IconCache& operator=(const IconCache&) = delete;
 
     // Returns cached icon if available; otherwise queues async extraction and returns nullptr.
-    std::shared_ptr<const IconBitmap> getOrRequest(const std::wstring& path, bool isFolder, int pixelSize, bool desktop = false);
+    std::shared_ptr<const IconBitmap> getOrRequest(const FileEntry& entry, int pixelSize, bool desktop = false);
     void trimIdle(std::size_t maxKeep = 64);
     void clear();
 
@@ -136,7 +136,8 @@ private:
     void workerLoop();
     static std::shared_ptr<IconBitmap> extractIcon(const std::wstring& path, bool isFolder, int pixelSize, bool desktop);
 
-    static constexpr std::size_t kMaxEntries = 128;
+    void trimLocked(std::size_t keepRecent);
+    static constexpr std::size_t kRecentEntries = 128;
 
     std::function<void()> m_onReady;
     std::mutex m_mutex;
