@@ -5710,7 +5710,8 @@ Window {
                     id: extensionsRow
                     sub: true
                     shown: window.editor.contentSearch
-                    title: qsTr("搜索这些类型的文本文件")
+                    title: qsTr("搜索这些文件类型")
+                    description: qsTr("只搜部分文档格式时，关闭“搜索文档”，在这里添加需要的扩展名，如 docx、xlsx。")
                     keywords: qsTr("扩展名;后缀;文件类型;txt;md;extension").split(";")
                     values: window.editor.contentExtensions
 
@@ -5732,8 +5733,10 @@ Window {
                             }
                         },
                         Text {
-                            visible: window.editor.contentExtensions.length === 0
-                            text: qsTr("还没有选择任何类型，内容搜索将找不到结果")
+                            visible: !window.editor.contentDocuments && window.editor.contentExtensions.length === 0
+                            width: parent.width
+                            wrapMode: Text.Wrap
+                            text: qsTr("请添加要搜索的文件扩展名")
                             color: Theme.danger
                             font.pixelSize: Theme.fontCaption
                         },
@@ -5845,6 +5848,7 @@ Window {
 
                     delegate: SettingRow {
                         id: sizeRow
+                        objectName: modelData.files !== undefined ? "documentSizeRow" : ""
 
                         required property int index
                         required property var modelData
@@ -5870,10 +5874,12 @@ Window {
                         }
                         readonly property string extensions: window.editor.contentKindExtensions[index]
 
-                        shown: window.editor.contentSearch && (modelData.files === undefined || window.editor.contentDocuments)
+                        shown: window.editor.contentSearch
+                               && (modelData.files === undefined || window.editor.contentDocuments || extensions.length > 0)
                         title: modelData.title
                         keywords: qsTr("大小;上限;文件大小;size").split(";")
-                        description: modelData.files ?? (extensions.length > 0 ? extensions : qsTr("列表里没有这类文件"))
+                        description: modelData.files !== undefined && window.editor.contentDocuments ? modelData.files
+                                     : extensions.length > 0 ? extensions : qsTr("列表里没有这类文件")
 
                         FlatButton {
                             dpr: window.dpr

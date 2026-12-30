@@ -177,6 +177,7 @@ winshun_app_test(tst_clipboardclear 90 --preview-results --clipboard-clear --ren
 winshun_app_test(tst_clipboardpaste 90 --preview-results --clipboard-hold-pick --renderer d3d11)
 winshun_app_test(tst_dialogjumprecorder 60 --preview-settings --dialog-jump-recorder --width 760 --renderer d3d11)
 winshun_app_test(tst_entryrecorder 90 --preview-settings --entry-recorder --width 760 --english --renderer d3d11)
+winshun_app_test(tst_contentformats 60 --preview-settings --content-formats --width 760 --renderer d3d11)
 
 winshun_test(tst_querysyntax LIBRARIES wscore)
 winshun_app_test(tst_namefilters 45 --preview-results --navigation-workflows --name-filters --narrow --renderer d3d11)

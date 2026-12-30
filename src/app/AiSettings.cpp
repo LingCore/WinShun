@@ -1016,10 +1016,10 @@ std::vector<Entry> buildCatalog()
                     "Searching inside files: the 内容 tab. Off: names only, and no file is read for its text. Turning it on lets the contents of files be searched (also by AI), so that asks the user."},
         &Settings::contentSearch));
     add(recording({"Content/Documents", QT_TRANSLATE_NOOP("AiSettings", "搜索文档"), "content", 4,
-                    "Content search also looks in Word, Excel, PowerPoint and PDF files. Turning it on makes their texts searchable, so that asks the user."},
+                    "Adds all supported document formats to content search and indexing. Extensions explicitly listed in Content/Extensions still apply when off. Turning it on makes document text searchable, so that asks the user."},
         &Settings::contentDocuments));
-    add(list({"Content/Extensions", QT_TRANSLATE_NOOP("AiSettings", "搜索这些类型的文本文件"), "content", 4,
-                 "Extensions (without dot, like txt) of the text files content search reads."},
+    add(list({"Content/Extensions", QT_TRANSLATE_NOOP("AiSettings", "搜索这些文件类型"), "content", 4,
+                 "Extensions to search and index, including individual document formats (e.g. txt, docx, xlsx). To select just some document formats, turn off Content/Documents."},
         &Settings::contentExtensions, ListKind::ContentExtensions));
     add(recording({"Content/IncludeSystemFolders", QT_TRANSLATE_NOOP("AiSettings", "也搜索系统和程序文件夹"), "content", 4,
                     "Content search also looks in system, program and tool folders (node_modules, .git…): slower and noisier. Turning it on asks the user."},

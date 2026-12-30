@@ -17143,6 +17143,54 @@ private slots:
         service.shutdown();
     }
 
+    // #916: the document switch adds a set of extensions to the explicit
+    // list. A listed Office file still needs document extraction without it.
+    void explicitDocumentExtensions()
+    {
+        using namespace std::chrono_literals;
+        QTemporaryDir tree;
+        QTemporaryDir store;
+        QVERIFY(tree.isValid() && store.isValid());
+        const auto write = [&](const QString& name, const QByteArray& bytes) {
+            QFile file(tree.filePath(name));
+            return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+        };
+        QVERIFY(write(u"note.DOCX"_s, makeZip({{"[Content_Types].xml", "<Types/>"},
+            {"_rels/.rels", "<Relationships><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/"
+                            "officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>"},
+            {"word/document.xml", "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">"
+                                  "<w:body><w:p><w:r><w:t>invoice</w:t></w:r></w:p></w:body></w:document>"}})));
+        QVERIFY(write(u"book.pdf"_s, makePdf({{"library"}})));
+        QVERIFY(write(u"book.epub"_s, makeZip({{"mimetype", "application/epub+zip"},
+            {"META-INF/container.xml", "<container><rootfiles><rootfile full-path=\"book.opf\"/></rootfiles></container>"},
+            {"book.opf", "<package><manifest><item id=\"c\" href=\"c.xhtml\" media-type=\"application/xhtml+xml\"/>"
+                         "</manifest><spine><itemref idref=\"c\"/></spine></package>"},
+            {"c.xhtml", "<html><body><p>library</p></body></html>"}})));
+        auto options = walkedOptions(std::vector {QDir::toNativeSeparators(tree.path()).toStdWString()});
+        options.content.enabled = true;
+        options.content.includeLowPriority = true;
+        options.content.extensions = {u"docx"_s};
+        options.content.documents = false;
+        options.contentTiming = {0ms, 0ms, 1h, 0ms};
+        IndexService service(store.path(), options);
+        service.start();
+        const auto content = service.contentIndex();
+        QTRY_COMPARE_WITH_TIMEOUT(content->stats().documents, std::size_t(1), 15'000);
+        QCOMPARE(matchesOf(*content, u"invoice"_s).size(), std::size_t(1));
+        options.content.documents = true;
+        service.setOptions(options);
+        QTRY_COMPARE_WITH_TIMEOUT(matchesOf(*content, u"library"_s).size(), std::size_t(2), 15'000);
+        options.content.documents = false;
+        service.setOptions(options);
+        QTRY_COMPARE_WITH_TIMEOUT(content->stats().documents, std::size_t(1), 15'000);
+        QVERIFY(matchesOf(*content, u"library"_s).empty());
+        QCOMPARE(matchesOf(*content, u"invoice"_s).size(), std::size_t(1));
+        const auto index = service.index();
+        const auto lock = index->readLock();
+        for (const auto& name : {u"book.pdf"_s, u"book.epub"_s})
+            QVERIFY(index->findPath(QDir::toNativeSeparators(tree.filePath(name)).toStdWString()) != kNoEntry);
+    }
+
     void localContentFolders()
     {
         QTemporaryDir tree;

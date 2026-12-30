@@ -1351,8 +1351,8 @@
         <translation>Search documents</translation>
     </message>
     <message>
-        <source>搜索这些类型的文本文件</source>
-        <translation>Search these text file types</translation>
+        <source>搜索这些文件类型</source>
+        <translation>File types to search</translation>
     </message>
     <message>
         <source>也搜索系统和程序文件夹</source>
@@ -9943,8 +9943,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Press Tab in the search box to switch to “Content” and find text inside files.</translation>
     </message>
     <message>
-        <source>还没有选择任何类型，内容搜索将找不到结果</source>
-        <translation>No file types chosen, so content search finds nothing</translation>
+        <source>只搜部分文档格式时，关闭“搜索文档”，在这里添加需要的扩展名，如 docx、xlsx。</source>
+        <translation>To search only certain document formats, turn off “Search documents” and add their extensions here, such as docx and xlsx.</translation>
+    </message>
+    <message>
+        <source>请添加要搜索的文件扩展名</source>
+        <translation>Add the file extensions you want to search.</translation>
     </message>
     <message>
         <source>例如 md, log</source>
@@ -11839,8 +11843,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Search documents</translation>
     </message>
     <message>
-        <source>搜索这些类型的文本文件</source>
-        <translation>Search these text file types</translation>
+        <source>搜索这些文件类型</source>
+        <translation>File types to search</translation>
     </message>
     <message>
         <source>更改</source>

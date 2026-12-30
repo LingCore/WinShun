@@ -1448,6 +1448,40 @@ int runSettings(const QStringList& args)
         return finish(window, previewWebForms(window, editor, out, tree));
     }
 
+    if (args.contains(u"--content-formats"_s)) {
+        // #916: turning off the built-in set still leaves explicitly listed
+        // documents subject to the document size limit.
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(u"scope"_s)), Q_ARG(QVariant, QVariant(4)));
+        settle(window);
+        auto* limit = visualNamed(window->contentItem(), u"documentSizeRow"_s);
+        if (!limit || !limit->isVisible())
+            return finish(window, false);
+        editor->setContentDocuments(false);
+        settle(window);
+        bool ok = !limit->isVisible() && editor->addContentExtensions(u"*.DOCX, xlsx, pptx"_s);
+        settle(window);
+        Settings saved;
+        saved.load();
+        if (saved.contentDocuments || !saved.contentExtensions.contains(u"docx"_s)
+            || !limit->isVisible() || !limit->property("description").toString().contains(u".docx")) {
+            qWarning("content formats: document size limit missing or wrong for explicitly selected formats");
+            ok = false;
+        }
+        window->setHeight(qCeil(flick->property("contentHeight").toReal() + flick->property("y").toReal()));
+        settle(window);
+        ok = saveGrab(window, out.filePath(u"formats.png"_s)) && ok;
+        window->resize(window->minimumWidth(), window->minimumHeight());
+        settle(window);
+        auto* folders = visualNamed(window->contentItem(), u"contentFoldersRow"_s);
+        if (!folders)
+            return finish(window, false);
+        flick->setProperty("contentY", folders->mapToItem(qobject_cast<QQuickItem*>(flick), {0, folders->height()}).y());
+        settle(window);
+        ok = saveGrab(window, out.filePath(u"formats-narrow.png"_s)) && ok;
+        editor->setContentDocuments(true);
+        settle(window);
+        return finish(window, saveGrab(window, out.filePath(u"formats-all.png"_s)) && ok);
+    }
     if (args.contains(u"--wsl-folders"_s)) {
         bool saved = true;
         const auto check = [](bool condition, const char* message) {

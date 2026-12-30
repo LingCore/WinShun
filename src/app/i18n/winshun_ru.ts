@@ -1351,8 +1351,8 @@
         <translation>Поиск документов</translation>
     </message>
     <message>
-        <source>搜索这些类型的文本文件</source>
-        <translation>Искать в текстовых файлах этих типов</translation>
+        <source>搜索这些文件类型</source>
+        <translation>Типы файлов для поиска</translation>
     </message>
     <message>
         <source>也搜索系统和程序文件夹</source>
@@ -9972,8 +9972,12 @@
         <translation>Нажмите Tab в поле поиска, чтобы переключиться на «Содержимое» и найти текст внутри файлов.</translation>
     </message>
     <message>
-        <source>还没有选择任何类型，内容搜索将找不到结果</source>
-        <translation>Типы файлов не выбраны, поэтому поиск по содержимому ничего не найдет</translation>
+        <source>只搜部分文档格式时，关闭“搜索文档”，在这里添加需要的扩展名，如 docx、xlsx。</source>
+        <translation>Чтобы выбрать форматы, отключите «Поиск документов» и добавьте нужные расширения, например docx и xlsx.</translation>
+    </message>
+    <message>
+        <source>请添加要搜索的文件扩展名</source>
+        <translation>Добавьте расширения файлов для поиска.</translation>
     </message>
     <message>
         <source>例如 md, log</source>
@@ -11869,8 +11873,8 @@
         <translation>Поиск документов</translation>
     </message>
     <message>
-        <source>搜索这些类型的文本文件</source>
-        <translation>Поиск этих типов текстовых файлов</translation>
+        <source>搜索这些文件类型</source>
+        <translation>Типы файлов для поиска</translation>
     </message>
     <message>
         <source>更改</source>

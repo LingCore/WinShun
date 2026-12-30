@@ -1351,8 +1351,8 @@
         <translation>搜尋文件</translation>
     </message>
     <message>
-        <source>搜索这些类型的文本文件</source>
-        <translation>搜尋這些類型的文字檔案</translation>
+        <source>搜索这些文件类型</source>
+        <translation>搜尋這些檔案類型</translation>
     </message>
     <message>
         <source>也搜索系统和程序文件夹</source>
@@ -9914,8 +9914,12 @@
         <translation>在搜尋框按 Tab 切換到「內容」，可以查詢檔案裡的文字。</translation>
     </message>
     <message>
-        <source>还没有选择任何类型，内容搜索将找不到结果</source>
-        <translation>還沒有選擇任何類型，內容搜尋將找不到結果</translation>
+        <source>只搜部分文档格式时，关闭“搜索文档”，在这里添加需要的扩展名，如 docx、xlsx。</source>
+        <translation>若只想搜尋部分文件格式，請關閉「搜尋文件」，在這裡新增需要的副檔名，例如 docx、xlsx。</translation>
+    </message>
+    <message>
+        <source>请添加要搜索的文件扩展名</source>
+        <translation>請新增要搜尋的副檔名。</translation>
     </message>
     <message>
         <source>例如 md, log</source>
@@ -11809,8 +11813,8 @@
         <translation>搜尋文件</translation>
     </message>
     <message>
-        <source>搜索这些类型的文本文件</source>
-        <translation>搜尋這些類型的文字檔案</translation>
+        <source>搜索这些文件类型</source>
+        <translation>搜尋這些檔案類型</translation>
     </message>
     <message>
         <source>更改</source>
