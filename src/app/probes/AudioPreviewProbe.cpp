@@ -265,6 +265,33 @@ bool checkAudioPreview(QQmlEngine* engine, const QDir& output, bool narrow)
         other.setMuted(false);
         other.setVolume(0.5);
         check(qFuzzyCompare(level(), 0.5), u"the bar follows volume changes from another preview"_s);
+        // #923: sound persistence restores volume/mute on startup without echoing back,
+        // persists user changes, sanitizes invalid initial values, and preserves audible level when muted.
+        {
+            double savedVolume = -1.0;
+            bool savedMuted = false;
+            int saveCalls = 0;
+            VideoView::setSoundPersistence(0.35, true, [&](double v, bool m) {
+                savedVolume = v;
+                savedMuted = m;
+                ++saveCalls;
+            });
+            check(saveCalls == 0 && qFuzzyCompare(other.volume(), 0.35) && other.muted() && level() == 0,
+                u"#923: initial persisted volume and muted state load without echoing back"_s);
+            other.setMuted(false);
+            check(saveCalls == 1 && qFuzzyCompare(savedVolume, 0.35) && !savedMuted && qFuzzyCompare(level(), 0.35),
+                u"#923: unmuting persists and restores remembered volume"_s);
+            other.setVolume(0.0);
+            check(saveCalls == 2 && qFuzzyCompare(savedVolume, 0.35) && savedMuted,
+                u"#923: setting volume to zero mutes while preserving last audible level"_s);
+            other.setVolume(0.6);
+            check(saveCalls == 3 && qFuzzyCompare(savedVolume, 0.6) && savedMuted,
+                u"#923: volume change persists exact level"_s);
+            VideoView::setSoundPersistence(0.0, false, {});
+            check(qFuzzyCompare(other.volume(), 1.0) && !other.muted(),
+                u"#923: non-positive stored volume falls back to 1.0"_s);
+            other.setVolume(0.5);
+        }
         grab(u"audio-restored.png"_s);
         look.close();
         return passed;

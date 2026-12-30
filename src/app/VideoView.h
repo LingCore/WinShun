@@ -38,7 +38,8 @@ class VideoEngineNotify;
 //
 // Plays as soon as it can. Hidden, its window hidden, or another source:
 // the engine goes (and so the sound, and the file is let go); shown again,
-// it starts over. The volume and muting are kept for the session.
+// it starts over. The volume and muting are kept across windows and restarts
+// when wired via setSoundPersistence().
 class VideoView : public QQuickItem {
     Q_OBJECT
     QML_ELEMENT
@@ -99,6 +100,9 @@ public:
     static void setFallbackDecoder(std::function<QString()> program);
     // Wired by App: opens Settings -> Plugins -> Plugin Library at winshun.media.
     static void setPluginOpener(std::function<void()> openPlugin);
+    // Remembered across restarts (WinShun.state.ini, GitHub #923): initial
+    // volume in (0, 1] and muted flag, plus a callback run whenever either changes.
+    static void setSoundPersistence(double volume, bool muted, std::function<void(double, bool)> keep);
 
 signals:
     void sourceChanged();

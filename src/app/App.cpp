@@ -449,6 +449,7 @@ App::~App()
     FilePreview::setDiagnosticsExporter({});
     VideoView::setFallbackDecoder({});
     VideoView::setPluginOpener({});
+    VideoView::setSoundPersistence(1.0, false, {});
     // Hidden first, while everything it reaches is still there: its reset
     // (SettingsWindow.resetForReopen) then, never from inside its destructor.
     if (m_settingsWindow)
@@ -974,6 +975,14 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
         [](bool on) { ini::Store::of(statePath()).setValue(u"Preview/PdfThumbnails"_s, on); });
     FilePreview::setMarkdownOutline(ini::Store::of(statePath()).value(u"Preview/MarkdownOutline"_s, true).toBool(),
         [](bool on) { ini::Store::of(statePath()).setValue(u"Preview/MarkdownOutline"_s, on); });
+    // Audio/video preview volume and muting across restarts (GitHub #923).
+    VideoView::setSoundPersistence(
+        ini::Store::of(statePath()).value(u"Preview/MediaVolume"_s, 1.0).toDouble(),
+        ini::Store::of(statePath()).value(u"Preview/MediaMuted"_s, false).toBool(),
+        [state = statePath()](double volume, bool muted) {
+            ini::Store::of(state).setValue(u"Preview/MediaVolume"_s, volume);
+            ini::Store::of(state).setValue(u"Preview/MediaMuted"_s, muted);
+        });
     m_preview = std::make_unique<FilePreview>();
     m_preview->setWindowFactory([this] { return createPreviewWindow(); });
     m_launcher->setPreview(m_preview.get());

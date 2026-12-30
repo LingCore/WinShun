@@ -36,6 +36,13 @@ namespace {
 // Keep their bars and players in sync, including while a window is hidden.
 QProperty<double> s_volume {1.0};
 QProperty<bool> s_muted {false};
+std::function<void(double, bool)> s_keepSound;
+
+void persistSound()
+{
+    if (s_keepSound)
+        s_keepSound(s_volume, s_muted);
+}
 
 std::function<QString()> s_fallbackDecoder;
 std::function<void()> s_pluginOpener;
@@ -196,6 +203,15 @@ void VideoView::setPluginOpener(std::function<void()> openPlugin)
     s_pluginOpener = std::move(openPlugin);
 }
 
+void VideoView::setSoundPersistence(double volume, bool muted, std::function<void(double, bool)> keep)
+{
+    s_keepSound = {};
+    const double sanitized = std::isfinite(volume) && volume > 0.0 ? std::clamp(volume, 0.01, 1.0) : 1.0;
+    s_volume = sanitized;
+    s_muted = muted;
+    s_keepSound = std::move(keep);
+}
+
 void VideoView::setSource(const QString& source)
 {
     if (source == m_source)
@@ -224,11 +240,15 @@ double VideoView::volume() const
 void VideoView::setVolume(double volume)
 {
     // Zero is mute. Keep the last audible level for the speaker button.
-    if (volume <= 0) {
+    if (!std::isfinite(volume) || volume <= 0.0) {
         setMuted(true);
         return;
     }
-    s_volume = std::min(volume, 1.0);
+    const double clamped = std::clamp(volume, 0.01, 1.0);
+    if (std::abs(s_volume.value() - clamped) < 1e-6)
+        return;
+    s_volume = clamped;
+    persistSound();
 }
 
 bool VideoView::muted() const
@@ -238,7 +258,10 @@ bool VideoView::muted() const
 
 void VideoView::setMuted(bool muted)
 {
+    if (s_muted.value() == muted)
+        return;
     s_muted = muted;
+    persistSound();
 }
 
 QRectF VideoView::videoRect() const
