@@ -2808,7 +2808,7 @@ void App::applySettings(bool initial)
             : m_settings.homeApps == u"none"                    ? Launcher::NoHome
                                                                 : Launcher::FrequentHome);
     m_launcher->setHomeAppsHidden(m_settings.homeAppsHidden);
-    m_launcher->setFavoriteTiles(m_settings.favoriteTiles);
+    m_launcher->setFavoriteTiles(m_settings.favoriteTiles(), m_settings.favoriteIconsOnly());
     m_launcher->setFavoriteTileLines(m_settings.favoriteTileLines);
     m_preview->setBuiltInOnly(m_settings.previewWith == u"builtin");
     if (m_dialogPreview)

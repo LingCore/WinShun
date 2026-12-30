@@ -1159,8 +1159,16 @@
         <translation>Недавно измененные</translation>
     </message>
     <message>
-        <source>收藏显示为图标</source>
-        <translation>Избранное в виде значков</translation>
+        <source>收藏的样式</source>
+        <translation>Стиль избранного</translation>
+    </message>
+    <message>
+        <source>列表</source>
+        <translation>Список</translation>
+    </message>
+    <message>
+        <source>图标</source>
+        <translation>Значки</translation>
     </message>
     <message>
         <source>收藏图标最多显示行数</source>
@@ -3803,6 +3811,10 @@
     <message>
         <source>搜索框中的收藏显示</source>
         <translation>Отображение избранного в строке поиска</translation>
+    </message>
+    <message>
+        <source>不输入时仅显示图标（最多 %1 行）· 选中收藏文件夹按 Tab %2</source>
+        <translation>Только значки при пустом вводе (до %1 строк) · Tab на папке: %2</translation>
     </message>
     <message>
         <source>不输入时以图标平铺显示（最多 %1 行）· 选中收藏文件夹按 Tab %2</source>
@@ -9376,8 +9388,8 @@
         <translation>При выключении избранное и команды всё равно находятся по имени или ключевому слову</translation>
     </message>
     <message>
-        <source>图标模式可一屏放更多收藏，按住图标稍等再拖动可调整顺序</source>
-        <translation>Плитка вмещает больше элементов на экране; удерживайте значок для перетаскивания</translation>
+        <source>图标模式可一屏放更多收藏，按住图标稍等再拖动可调整顺序；仅图标模式不常显名称，鼠标悬停时查看</source>
+        <translation>Плитка вмещает больше элементов на экране; удерживайте значок для перетаскивания. Режим «Только значки» скрывает подписи и показывает имя при наведении</translation>
     </message>
     <message>
         <source>可填 1–10 行，默认 3 行</source>
@@ -12648,8 +12660,8 @@
         <translation>Восстановить все</translation>
     </message>
     <message>
-        <source>收藏;图标;平铺;网格;多行;排序;拖动;favorite;icon;grid</source>
-        <translation>избранное;иконка;плитка;сетка;строки;сортировка;перемещение;favorite;icon;tile;grid;rows;sort;reorder;drag</translation>
+        <source>收藏;图标;仅图标;无字;隐藏名称;纯图标;平铺;网格;多行;排序;拖动;favorite;icon;grid</source>
+        <translation>избранное;иконка;только значки;без подписей;скрыть имена;плитка;сетка;строки;сортировка;перемещение;favorite;icon;tile;grid;rows;sort;reorder;drag</translation>
     </message>
     <message>
         <source>收藏图标最多显示行数</source>

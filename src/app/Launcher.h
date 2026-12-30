@@ -95,6 +95,7 @@ class Launcher : public QObject {
     // (Main.qml), which leaves them out; favoriteTiles holds their copies.
     Q_PROPERTY(ws::ResultModel* favoriteTiles READ favoriteTiles CONSTANT FINAL)
     Q_PROPERTY(bool favoriteTilesOn READ favoriteTilesOn NOTIFY resultOptionsChanged FINAL)
+    Q_PROPERTY(bool favoriteIconsOnly READ favoriteIconsOnly NOTIFY resultOptionsChanged FINAL)
     Q_PROPERTY(bool favoritesOnStart READ favoritesOnStart NOTIFY resultOptionsChanged FINAL)
     Q_PROPERTY(int tileRows READ tileRows NOTIFY tileRowsChanged FINAL)
     // How many lines of those tiles show at once (Settings::favoriteTileLines).
@@ -581,8 +582,9 @@ public:
     ResultModel* results() { return &m_results; }
     ResultModel* favoriteTiles() { return &m_tiles; }
     bool favoriteTilesOn() const { return m_favoriteTilesOn; }
+    bool favoriteIconsOnly() const { return m_favoriteIconsOnly; }
     bool favoritesOnStart() const { return m_favoritesOnStart; }
-    void setFavoriteTiles(bool on);
+    void setFavoriteTiles(bool on, bool iconsOnly = false);
     int favoriteTileLines() const { return m_favoriteTileLines; }
     void setFavoriteTileLines(int lines);
     int tileRows() const { return m_tileRows; }
@@ -1729,6 +1731,7 @@ private:
     ResultModel m_results;
     ResultModel m_tiles; // the favorites as tiles (setFavoriteTiles); empty otherwise
     bool m_favoriteTilesOn = false;
+    bool m_favoriteIconsOnly = false;
     int m_favoriteTileLines = 3;
     int m_tileRows = 0;
     QString m_favoriteGroup;

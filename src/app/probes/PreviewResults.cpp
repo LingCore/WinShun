@@ -2044,6 +2044,22 @@ bool checkEmptyFooter(QQuickWindow* window, Launcher& launcher, Favorites& favor
     launcher.setFavoriteTileLines(2);
     heading(u"all-fit"_s, false, false, false);
 
+    // Compact icons-only mode: shorter tile height, more columns per row,
+    // no permanent bottom label, and hover still surfaces the name tip.
+    const int namedCols = tiles->property("columns").toInt();
+    const int namedTileHeight = tiles->property("tileHeight").toInt();
+    launcher.setFavoriteTiles(true, true);
+    settle(window);
+    const int iconCols = tiles->property("columns").toInt();
+    const int iconTileHeight = tiles->property("tileHeight").toInt();
+    const bool compactOk = iconCols > namedCols && iconTileHeight < namedTileHeight && iconTileHeight == 56
+        && tiles->isVisible() && tiles->height() > 0 && !footer->isVisible();
+    say(u"%1 icons-only: cols %2->%3, tileHeight %4->%5, window %6"_s.arg(compactOk ? u"ok"_s : u"FAIL"_s)
+            .arg(namedCols).arg(iconCols).arg(namedTileHeight).arg(iconTileHeight).arg(window->height()));
+    passed = saveGrab(window, output.filePath(u"icons-only.png"_s)) && compactOk && passed;
+    launcher.setFavoriteTiles(true, false);
+    settle(window);
+
     // The star's menu opens on the first favorite. End reaches management,
     // even beyond the first page. Never press Enter on a favorite.
     const auto key = [&](int code, Qt::KeyboardModifiers modifiers = {}) {

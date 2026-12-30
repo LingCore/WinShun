@@ -36,12 +36,14 @@ Item {
 
     // Tiles, icons and words on multiples of 4 logical pixels: whole device
     // pixels at 125-200 % (as the 应用 grid's). Taller at larger UI sizes so
-    // the caption never crowds the current tile's accent pill.
-    readonly property int tileHeight: [76, 76, 80, 84][Theme.metrics.level]
+    // the caption never crowds the current tile's accent pill. In icons-only
+    // mode the bottom label is hidden and each tile shrinks to a compact cell.
+    readonly property bool iconsOnly: launcher.favoriteIconsOnly
+    readonly property int tileHeight: iconsOnly ? 56 : [76, 76, 80, 84][Theme.metrics.level]
     readonly property int iconSize: 32
     readonly property int count: tiles.count
     readonly property bool hasGroups: launcher.favoriteGroups.length > 0
-    readonly property int columns: Math.max(1, Math.floor((width - 32) / 88))
+    readonly property int columns: Math.max(1, Math.floor((width - 32) / (iconsOnly ? 60 : 88)))
     readonly property int tileWidth: Math.max(8, Math.floor((width - 32) / columns / 8) * 8)
     readonly property int sideMargin: Math.max(0, Math.floor((width - columns * tileWidth) / 8) * 4)
     readonly property int lines: Math.ceil(count / columns)
@@ -75,6 +77,7 @@ Item {
     onShownLinesChanged: firstLine = Math.max(0, Math.min(firstLine, Math.max(0, lines - shownLines)))
     onCurrentRowChanged: reveal(currentRow)
     onFirstLineChanged: if (nameTip && nameTip.source && nameTip.source.parent === content) nameTip.dismiss()
+    onIconsOnlyChanged: if (nameTip && nameTip.source && nameTip.source.parent === content) nameTip.dismiss()
 
     function resetScroll() {
         firstLine = 0
@@ -319,9 +322,9 @@ Item {
                             block.nameTip.withdraw(tile)
                             return
                         }
-                        block.nameTip.offer(tile, tileLabel, {
+                        block.nameTip.offer(tile, block.iconsOnly ? tileIcon : tileLabel, {
                             name: name, folder: tipFolder, path: path, size: size, modified: modifiedDate,
-                            onDisk: !isApp && !offline && !missing, essential: tileLabel.truncated,
+                            onDisk: !isApp && !offline && !missing, essential: block.iconsOnly || tileLabel.truncated,
                             at: tileArea.mapToGlobal(tileArea.mouseX, tileArea.mouseY)
                         })
                     }
@@ -370,10 +373,11 @@ Item {
                         color: Theme.accentLine
                     }
                     Image { // as a row's icon (ResultRow.qml): its own pixels, unsmoothed
+                        id: tileIcon
                         readonly property int pixels: Math.round(block.iconSize * block.dpr)
 
                         x: (tile.width - block.iconSize) / 2 + 1 / 64
-                        y: 10 + 1 / 64
+                        y: (block.iconsOnly ? (tile.height - block.iconSize) / 2 : 10) + 1 / 64
                         width: pixels / block.dpr
                         height: pixels / block.dpr
                         source: tile.icon
@@ -386,6 +390,7 @@ Item {
                     }
                     Text {
                         id: tileLabel
+                        visible: !block.iconsOnly
                         x: 6
                         y: 48
                         width: parent.width - 12

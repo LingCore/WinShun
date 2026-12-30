@@ -356,7 +356,9 @@ SettingsSection {
         title: qsTr("搜索框中的收藏显示")
         description: section.editor.favoritesOnStart
                      ? (section.editor.favoriteTiles
-                        ? qsTr("不输入时以图标平铺显示（最多 %1 行）· 选中收藏文件夹按 Tab %2")
+                        ? (section.editor.favoriteIconsOnly
+                           ? qsTr("不输入时仅显示图标（最多 %1 行）· 选中收藏文件夹按 Tab %2")
+                           : qsTr("不输入时以图标平铺显示（最多 %1 行）· 选中收藏文件夹按 Tab %2"))
                               .arg(section.editor.favoriteTileLines)
                               .arg(section.editor.tabEntersFavoriteFolder ? qsTr("进入文件夹") : qsTr("切换范围"))
                         : qsTr("不输入时以列表显示（可切换为图标平铺）· 选中收藏文件夹按 Tab %1")

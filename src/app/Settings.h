@@ -398,9 +398,13 @@ struct Settings {
     // a key at its right, the settings open by Ctrl+, or the tray.
     bool searchLogo = true;
     bool favoritesOnStart = true; // show favorites before typing; keywords always work (#135)
-    // Those favorites as a grid of icons over the rows, their names under
-    // them (feedback 2026-11-12/15); off: rows like the rest.
-    bool favoriteTiles = false;
+    // list | tiles | icons: how favorites show before typing:
+    //   list  = rows like the rest (legacy Results/FavoriteTiles=false)
+    //   tiles = grid of icons with their names under them (feedback 2026-11-12/15)
+    //   icons = compact grid of icons without permanent names; hover shows the name
+    QString favoriteStyle = QStringLiteral("list");
+    bool favoriteTiles() const noexcept { return favoriteStyle != QLatin1String("list"); }
+    bool favoriteIconsOnly() const noexcept { return favoriteStyle == QLatin1String("icons"); }
     // How many lines of those icons show at once, 1..10 (feedback 2026-11-28);
     // more by the wheel, fewer where the screen has no room.
     int favoriteTileLines = 3;

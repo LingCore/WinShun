@@ -1383,7 +1383,13 @@ void Settings::load()
     startList = readOrDefault(s, u"Results/StartList"_s, d.startList).trimmed().toLower();
     recentItems = std::clamp(readOrDefault(s, u"Results/RecentItems"_s, d.recentItems), 1, 200);
     favoritesOnStart = readOrDefault(s, u"Results/FavoritesOnStart"_s, d.favoritesOnStart);
-    favoriteTiles = readOrDefault(s, u"Results/FavoriteTiles"_s, d.favoriteTiles);
+    if (s.contains(u"Results/FavoriteStyle"_s)) {
+        favoriteStyle = readOrDefault(s, u"Results/FavoriteStyle"_s, d.favoriteStyle).trimmed().toLower();
+        if (favoriteStyle != u"tiles" && favoriteStyle != u"icons")
+            favoriteStyle = d.favoriteStyle;
+    } else {
+        favoriteStyle = readOrDefault(s, u"Results/FavoriteTiles"_s, false) ? u"tiles"_s : u"list"_s;
+    }
     favoriteTileLines = std::clamp(readOrDefault(s, u"Results/FavoriteTileLines"_s, d.favoriteTileLines), 1, 10);
     if (startList != u"modified" && startList != u"none")
         startList = d.startList;
@@ -2002,7 +2008,8 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Launcher/SearchLogo"_s, searchLogo);
     s.setValue(u"Launcher/LogoRightClick"_s, logoRightClick);
     s.setValue(u"Results/FavoritesOnStart"_s, favoritesOnStart);
-    s.setValue(u"Results/FavoriteTiles"_s, favoriteTiles);
+    s.setValue(u"Results/FavoriteStyle"_s, favoriteStyle);
+    s.setValue(u"Results/FavoriteTiles"_s, favoriteTiles());
     s.setValue(u"Results/FavoriteTileLines"_s, favoriteTileLines);
     s.setValue(u"Launcher/ClearAfterMinutes"_s, clearAfterMinutes);
     s.setValue(u"Launcher/ClearOnOpen"_s, clearAfterMinutes == 0);

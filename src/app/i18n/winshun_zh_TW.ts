@@ -1159,8 +1159,16 @@
         <translation>最近修改</translation>
     </message>
     <message>
-        <source>收藏显示为图标</source>
-        <translation>收藏顯示為圖示</translation>
+        <source>收藏的样式</source>
+        <translation>收藏的樣式</translation>
+    </message>
+    <message>
+        <source>列表</source>
+        <translation>清單</translation>
+    </message>
+    <message>
+        <source>图标</source>
+        <translation>圖示</translation>
     </message>
     <message>
         <source>收藏图标最多显示行数</source>
@@ -3781,6 +3789,10 @@
     <message>
         <source>搜索框中的收藏显示</source>
         <translation>搜尋框中的收藏顯示</translation>
+    </message>
+    <message>
+        <source>不输入时仅显示图标（最多 %1 行）· 选中收藏文件夹按 Tab %2</source>
+        <translation>不輸入時僅顯示圖示（最多 %1 行）· 選中收藏資料夾按 Tab %2</translation>
     </message>
     <message>
         <source>不输入时以图标平铺显示（最多 %1 行）· 选中收藏文件夹按 Tab %2</source>
@@ -9318,8 +9330,8 @@
         <translation>關閉後仍可透過名稱或關鍵詞找到</translation>
     </message>
     <message>
-        <source>图标模式可一屏放更多收藏，按住图标稍等再拖动可调整顺序</source>
-        <translation>圖示模式可一屏放更多收藏，按住圖示稍等再拖動可調整順序</translation>
+        <source>图标模式可一屏放更多收藏，按住图标稍等再拖动可调整顺序；仅图标模式不常显名称，鼠标悬停时查看</source>
+        <translation>圖示模式可一屏放更多收藏，按住圖示稍等再拖動可調整順序；僅圖示模式不常顯名稱，滑鼠懸停時檢視</translation>
     </message>
     <message>
         <source>可填 1–10 行，默认 3 行</source>
@@ -12586,8 +12598,8 @@
         <translation>全部恢復</translation>
     </message>
     <message>
-        <source>收藏;图标;平铺;网格;多行;排序;拖动;favorite;icon;grid</source>
-        <translation>收藏;圖示;平鋪;網格;多行;排序;拖動;favorite;icon;grid</translation>
+        <source>收藏;图标;仅图标;无字;隐藏名称;纯图标;平铺;网格;多行;排序;拖动;favorite;icon;grid</source>
+        <translation>收藏;圖示;僅圖示;無字;隱藏名稱;純圖示;平鋪;網格;多行;排序;拖動;favorite;icon;grid</translation>
     </message>
     <message>
         <source>收藏图标最多显示行数</source>

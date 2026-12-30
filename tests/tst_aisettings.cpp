@@ -167,7 +167,7 @@ private slots:
         // search's nearest row is the one opened, not an exact title.
         const QStringList nearest {u"Launcher/DoubleTapKey"_s, u"Launcher/DoubleCtrlKey"_s, u"Launcher/DoubleCtrlPauseInGames"_s,
             u"Launcher/DoubleCtrlPauseInFullScreen"_s, u"Launcher/DoubleCtrlExcludedApps"_s, u"Launcher/FileManagerRevealCommand"_s,
-            u"Results/DoubleClickToOpen"_s, u"Results/DoubleClickToOpen"_s, u"Results/ClickPreviews"_s, u"Results/FavoriteTiles"_s, u"Results/TabEntersFavoriteFolder"_s, u"Capture/Keyword"_s};
+            u"Results/DoubleClickToOpen"_s, u"Results/DoubleClickToOpen"_s, u"Results/ClickPreviews"_s, u"Results/TabEntersFavoriteFolder"_s, u"Capture/Keyword"_s};
         for (const aisettings::Entry& e : catalog()) {
             if (e.access == Access::Hidden || e.section == u"web" || e.section == u"paste_file" || nearest.contains(e.key))
                 continue;
@@ -440,6 +440,7 @@ private slots:
         QTest::newRow("recent zero") << u"Results/RecentItems"_s << QJsonValue(0) << u"must be a whole number from 1 to 200"_s;
         QTest::newRow("tile lines zero") << u"Results/FavoriteTileLines"_s << QJsonValue(0) << u"must be a whole number from 1 to 10"_s;
         QTest::newRow("tile lines too many") << u"Results/FavoriteTileLines"_s << QJsonValue(11) << u"1 to 10"_s;
+        QTest::newRow("favorite style invalid") << u"Results/FavoriteStyle"_s << QJsonValue(u"grid"_s) << u"list, tiles, icons"_s;
         QTest::newRow("size too big") << u"Content/MaxFileSizeMB"_s << QJsonValue(5000) << u"4096"_s;
         QTest::newRow("size zero") << u"Content/MaxFileSizeMB"_s << QJsonValue(0) << u"4096"_s;
         QTest::newRow("size text") << u"Content/MaxFileSizeMB"_s << QJsonValue(u"big"_s) << u"4096"_s;

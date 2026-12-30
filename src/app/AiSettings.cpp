@@ -795,9 +795,12 @@ std::vector<Entry> buildCatalog()
     add(boolean({"Results/FavoritesOnStart",QT_TRANSLATE_NOOP("AiSettings", "不输入时显示收藏"), "results", 1,
                     "Show favorites before typing. Turning this off keeps their names and keywords searchable."},
         &Settings::favoritesOnStart));
-    add(boolean({"Results/FavoriteTiles", QT_TRANSLATE_NOOP("AiSettings", "收藏显示为图标"), "results", 1,
-                    "With nothing typed, the favorites are a grid of icons with their names under them, over the recent items, instead of rows. Held a moment and dragged, a tile moves to another place in the favorites' order."},
-        &Settings::favoriteTiles));
+    add(choice({"Results/FavoriteStyle", QT_TRANSLATE_NOOP("AiSettings", "收藏的样式"), "results", 1,
+                   "How favorites appear before typing: list rows, icon tiles with names, or compact icon-only tiles whose names show on hover. Held a moment and dragged, a tile moves to another place in the favorites' order."},
+        &Settings::favoriteStyle,
+        {{u"list"_s, u"rows like the rest"_s, QT_TRANSLATE_NOOP("AiSettings", "列表")},
+            {u"tiles"_s, u"grid of icons with their names under them"_s, QT_TRANSLATE_NOOP("AiSettings", "图标")},
+            {u"icons"_s, u"compact grid of icons without permanent names; hover shows the name"_s, QT_TRANSLATE_NOOP("AiSettings", "仅图标")}}));
     add(integer({"Results/FavoriteTileLines", QT_TRANSLATE_NOOP("AiSettings", "收藏图标最多显示行数"), "results", 1,
                     "With the favorites as icons, how many lines of them show at once; the rest scroll by the wheel. Fewer where the screen has no room."},
         &Settings::favoriteTileLines, 1, 10));

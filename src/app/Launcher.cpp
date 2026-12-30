@@ -1325,13 +1325,16 @@ void Launcher::setFavoriteTileLines(int lines)
     emit resultOptionsChanged();
 }
 
-void Launcher::setFavoriteTiles(bool on)
+void Launcher::setFavoriteTiles(bool on, bool iconsOnly)
 {
-    if (m_favoriteTilesOn == on)
+    const bool compact = on && iconsOnly;
+    const bool tilesChanged = m_favoriteTilesOn != on;
+    if (!tilesChanged && m_favoriteIconsOnly == compact)
         return;
     m_favoriteTilesOn = on;
+    m_favoriteIconsOnly = compact;
     emit resultOptionsChanged();
-    if (searchText().isEmpty()) {
+    if (tilesChanged && searchText().isEmpty()) {
         if (m_window && m_window->isVisible())
             search();
         else

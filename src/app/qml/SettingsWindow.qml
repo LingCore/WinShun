@@ -6272,15 +6272,16 @@ Window {
 
                 SettingRow {
                     title: qsTr("收藏的样式")
-                    keywords: qsTr("收藏;图标;平铺;网格;多行;排序;拖动;favorite;icon;grid").split(";")
-                    tip: qsTr("图标模式可一屏放更多收藏，按住图标稍等再拖动可调整顺序")
+                    keywords: qsTr("收藏;图标;仅图标;无字;隐藏名称;纯图标;平铺;网格;多行;排序;拖动;favorite;icon;grid").split(";")
+                    tip: qsTr("图标模式可一屏放更多收藏，按住图标稍等再拖动可调整顺序；仅图标模式不常显名称，鼠标悬停时查看")
 
                     ScopeTabs {
                         objectName: "favoriteTilesChoice"
                         enabled: window.editor.favoritesOnStart
-                        labels: [qsTr("列表"), qsTr("图标")]
-                        current: window.editor.favoriteTiles ? 1 : 0
-                        onActivated: (index) => window.editor.favoriteTiles = index === 1
+                        readonly property var choices: ["list", "tiles", "icons"]
+                        labels: [qsTr("列表"), qsTr("图标"), qsTr("仅图标")]
+                        current: Math.max(0, choices.indexOf(window.editor.favoriteStyle))
+                        onActivated: (index) => window.editor.favoriteStyle = choices[index]
                     }
                 }
 

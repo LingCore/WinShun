@@ -1039,7 +1039,7 @@ int runSettings(const QStringList& args)
     settings.pasteFileEnabled = true; // its card's two ways in
     settings.dialogBar = true; // the rows they keep away when off, whatever the defaults
     settings.folderMenu = u"auto"_s;
-    settings.favoriteTiles = true; // 收藏图标最多显示行数 shows only for the icons
+    settings.favoriteStyle = u"tiles"_s; // 收藏图标最多显示行数 shows only for the icons
     settings.homeAppsHidden = {uR"(C:\Windows\System32\cmd.exe)"_s, uR"(C:\Windows\regedit.exe)"_s}; // the row that restores them shows
     settings.pluginBuiltinsExpanded = args.contains(u"--builtins"_s); // 内置功能's cards on show
     const QString shareOnline = u"\\\\192.168.1.10\\资料"_s;

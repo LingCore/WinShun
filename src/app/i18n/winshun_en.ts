@@ -1159,8 +1159,16 @@
         <translation>Recently modified</translation>
     </message>
     <message>
-        <source>收藏显示为图标</source>
-        <translation>Show favorites as icons</translation>
+        <source>收藏的样式</source>
+        <translation>Favorites style</translation>
+    </message>
+    <message>
+        <source>列表</source>
+        <translation>List</translation>
+    </message>
+    <message>
+        <source>图标</source>
+        <translation>Icons</translation>
     </message>
     <message>
         <source>收藏图标最多显示行数</source>
@@ -3792,6 +3800,10 @@
     <message>
         <source>搜索框中的收藏显示</source>
         <translation>Favorites in the search bar</translation>
+    </message>
+    <message>
+        <source>不输入时仅显示图标（最多 %1 行）· 选中收藏文件夹按 Tab %2</source>
+        <translation>Shown as icons only when empty (up to %1 lines) · Tab on a favorite folder: %2</translation>
     </message>
     <message>
         <source>不输入时以图标平铺显示（最多 %1 行）· 选中收藏文件夹按 Tab %2</source>
@@ -9347,8 +9359,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>When off, favorites and commands are still searchable by name or keyword</translation>
     </message>
     <message>
-        <source>图标模式可一屏放更多收藏，按住图标稍等再拖动可调整顺序</source>
-        <translation>Tile view fits more favorites at once; press and hold an icon to drag and reorder</translation>
+        <source>图标模式可一屏放更多收藏，按住图标稍等再拖动可调整顺序；仅图标模式不常显名称，鼠标悬停时查看</source>
+        <translation>Tile view fits more favorites at once; press and hold an icon to drag and reorder. Icons only hides permanent captions and shows the name on hover</translation>
     </message>
     <message>
         <source>可填 1–10 行，默认 3 行</source>
@@ -12617,8 +12629,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Restore all</translation>
     </message>
     <message>
-        <source>收藏;图标;平铺;网格;多行;排序;拖动;favorite;icon;grid</source>
-        <translation>favorites;icon;tile;grid;rows;sort;reorder;drag</translation>
+        <source>收藏;图标;仅图标;无字;隐藏名称;纯图标;平铺;网格;多行;排序;拖动;favorite;icon;grid</source>
+        <translation>favorites;icon;icons only;no labels;hide names;tile;grid;rows;sort;reorder;drag</translation>
     </message>
     <message>
         <source>收藏图标最多显示行数</source>
