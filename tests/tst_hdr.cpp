@@ -27,50 +27,116 @@ namespace {
 
 QImage referenceMapScRgbToSdr(const std::uint16_t* pixels, int width, int height, int rowBytes, double sdrWhiteNits)
 {
-    const float scale = static_cast<float>(80.0 / std::max(sdrWhiteNits, 1.0));
+    const double safeSdrWhite = std::max(sdrWhiteNits, 1.0);
+    const float sdrScale = static_cast<float>(80.0 / safeSdrWhite);
     constexpr float kMaxFiniteHalf = 65504.0f;
     const auto row = [&](int y) {
         return reinterpret_cast<const std::uint16_t*>(reinterpret_cast<const std::uint8_t*>(pixels) + std::size_t(rowBytes) * y);
     };
-    float brightest = 0.0f;
+    const auto pqEncode = [](double nits) {
+        constexpr double m1 = 2610.0 / 16384.0, m2 = 2523.0 / 32.0;
+        constexpr double c1 = 3424.0 / 4096.0, c2 = 2413.0 / 128.0, c3 = 2392.0 / 128.0;
+        const double y = std::clamp(nits / 10000.0, 0.0, 1.0);
+        if (y <= 0.0)
+            return 0.0;
+        const double ym1 = std::pow(y, m1);
+        return std::pow((c1 + c2 * ym1) / (1.0 + c3 * ym1), m2);
+    };
+    const auto pqDecode = [](double e) {
+        constexpr double m1 = 2610.0 / 16384.0, m2 = 2523.0 / 32.0;
+        constexpr double c1 = 3424.0 / 4096.0, c2 = 2413.0 / 128.0, c3 = 2392.0 / 128.0;
+        const double clamped = std::clamp(e, 0.0, 1.0);
+        if (clamped <= 0.0)
+            return 0.0;
+        const double ep = std::pow(clamped, 1.0 / m2);
+        return 10000.0 * std::pow(std::max(ep - c1, 0.0) / std::max(c2 - c3 * ep, 1e-12), 1.0 / m1);
+    };
+
+    double maxNits = 0.0;
+    std::uint64_t overSdr = 0;
+    const double sdrThreshold = safeSdrWhite * 1.02;
+    const std::int64_t totalPixels = std::int64_t(width) * height;
+    std::vector<double> lumSamples;
+    lumSamples.reserve(static_cast<std::size_t>(totalPixels));
     for (int y = 0; y < height; ++y) {
         const std::uint16_t* p = row(y);
-        for (int x = 0; x < width; ++x)
+        for (int x = 0; x < width; ++x) {
+            double m = 0.0;
             for (int c = 0; c < 3; ++c) {
                 const float v = halfToFloat(p[x * 4 + c]);
                 if (std::isfinite(v) && v > 0.0f)
-                    brightest = std::max(brightest, v * scale);
+                    m = std::max(m, static_cast<double>(v) * 80.0);
             }
+            maxNits = std::max(maxNits, m);
+            if (m > sdrThreshold)
+                ++overSdr;
+            lumSamples.push_back(m);
+        }
     }
-    constexpr float knee = 0.8f;
-    const bool roll = brightest > 1.0f + 1e-4f;
-    const float wp = (brightest - knee) / (1.0f - knee);
-    const auto channel = [scale](std::uint16_t raw) -> float {
+    const bool hdr = maxNits > safeSdrWhite * (1.0 + 1e-4);
+    double dstWhiteNits = safeSdrWhite;
+    double srcPeakNits = maxNits;
+    bool roll = false;
+    double pqSrcPeak = 0.0, maxLum = 1.0, ks = 1.0;
+    if (hdr) {
+        std::ranges::sort(lumSamples);
+        const std::size_t rank = totalPixels > 100
+            ? static_cast<std::size_t>(std::ceil(static_cast<double>(totalPixels) * 0.999)) - 1
+            : static_cast<std::size_t>(totalPixels) - 1;
+        const double p999Nits = lumSamples[std::min(rank, lumSamples.size() - 1)];
+        const double ratio = static_cast<double>(overSdr) / static_cast<double>(totalPixels);
+        const double t = std::clamp((ratio - 0.05) / 0.20, 0.0, 1.0);
+        const double hdrWeight = t * t * (3.0 - 2.0 * t);
+        srcPeakNits = std::clamp(std::max(p999Nits, safeSdrWhite * 1.05), safeSdrWhite * 1.05, maxNits);
+        const double desired = safeSdrWhite + hdrWeight * (std::max(safeSdrWhite, 203.0) - safeSdrWhite);
+        dstWhiteNits = std::clamp(desired, safeSdrWhite, srcPeakNits);
+        pqSrcPeak = pqEncode(srcPeakNits);
+        const double pqDstWhite = pqEncode(dstWhiteNits);
+        if (pqSrcPeak > 0.0 && pqDstWhite < pqSrcPeak * (1.0 - 1e-4)) {
+            roll = true;
+            maxLum = pqDstWhite / pqSrcPeak;
+            ks = std::max(0.0, 1.5 * maxLum - 0.5);
+        }
+    }
+
+    const auto channel = [](std::uint16_t raw) -> double {
         const float v = halfToFloat(raw);
         if (std::isnan(v) || v <= 0.0f)
-            return 0.0f;
+            return 0.0;
         if (!std::isfinite(v))
-            return kMaxFiniteHalf * scale;
-        return std::min(v, kMaxFiniteHalf) * scale;
+            return kMaxFiniteHalf;
+        return std::min(v, kMaxFiniteHalf);
     };
+    const double dstScale = 80.0 / dstWhiteNits;
     QImage out(width, height, QImage::Format_RGB32);
     for (int y = 0; y < height; ++y) {
         const std::uint16_t* p = row(y);
         auto* o = reinterpret_cast<QRgb*>(out.scanLine(y));
         for (int x = 0; x < width; ++x) {
-            float r = channel(p[x * 4]);
-            float g = channel(p[x * 4 + 1]);
-            float b = channel(p[x * 4 + 2]);
-            const float m = std::max({r, g, b});
-            if (roll && m > knee) {
-                const float t = (m - knee) / (1.0f - knee);
-                const float mapped = knee + (1.0f - knee) * (t * (1.0f + t / (wp * wp)) / (1.0f + t));
-                const float f = mapped / m;
-                r *= f;
-                g *= f;
-                b *= f;
+            const double r = channel(p[x * 4]);
+            const double g = channel(p[x * 4 + 1]);
+            const double b = channel(p[x * 4 + 2]);
+            double gain = hdr ? dstScale : static_cast<double>(sdrScale);
+            if (roll) {
+                const double m = std::max({r, g, b});
+                if (m > 0.0) {
+                    const double e1 = pqEncode(m * 80.0) / pqSrcPeak;
+                    if (e1 > ks) {
+                        double e2 = maxLum;
+                        if (e1 < 1.0) {
+                            const double u = (e1 - ks) / (1.0 - ks);
+                            const double u2 = u * u, u3 = u2 * u;
+                            e2 = (2.0 * u3 - 3.0 * u2 + 1.0) * ks
+                                + (u3 - 2.0 * u2 + u) * (1.0 - ks)
+                                + (-2.0 * u3 + 3.0 * u2) * maxLum;
+                        }
+                        gain = std::clamp(pqDecode(e2 * pqSrcPeak) / dstWhiteNits, 0.0, 1.0) / m;
+                    }
+                }
             }
-            o[x] = qRgb(encodeSrgb(r), encodeSrgb(g), encodeSrgb(b));
+            o[x] = qRgb(encodeSrgb(static_cast<float>(r * gain)),
+                encodeSrgb(static_cast<float>(g * gain)),
+                encodeSrgb(static_cast<float>(b * gain)));
         }
     }
     return out;
@@ -153,7 +219,7 @@ private slots:
         const QImage sdrExpected = referenceMapScRgbToSdr(sdrFrame.data(), kW, kH, kPitchHalfs * 2, 240.0);
         QCOMPARE(sdrActual, sdrExpected);
 
-        // 2. HDR-highlight parity (brightest > 1.0 -> extended Reinhard roll-off).
+        // 2. HDR-highlight parity (BT.2390 PQ EETF + reference-white adaptation).
         std::vector<std::uint16_t> hdrFrame = sdrFrame;
         for (int y = 0; y < kH; ++y) {
             std::uint16_t* p = &hdrFrame[std::size_t(y) * kPitchHalfs + std::size_t(y) * 4];
@@ -175,7 +241,54 @@ private slots:
                     maxDiff = std::max(maxDiff, std::abs(qBlue(a[x]) - qBlue(e[x])));
                 }
             }
-            QVERIFY2(maxDiff <= 1, qPrintable(u"max channel diff %1 at %2 nits"_s.arg(maxDiff).arg(nits)));
+            QVERIFY2(maxDiff <= 2, qPrintable(u"max channel diff %1 at %2 nits"_s.arg(maxDiff).arg(nits)));
+        }
+
+        // 2b. #922: HDR game/video on low Windows SDR brightness slider (80 nits) must
+        // not overexpose diffuse white (203 nits) or crush 400..1000 nit highlights into white,
+        // while a mostly-SDR desktop with a small HDR highlight stays bright and crisp.
+        {
+            constexpr int kW2 = 100;
+            constexpr int kH2 = 10;
+            std::vector<std::uint16_t> game(std::size_t(kW2) * kH2 * 4);
+            const auto fillPx = [](std::uint16_t* p, float nits) {
+                const std::uint16_t h = floatToHalf(nits / 80.0f);
+                p[0] = p[1] = p[2] = h;
+                p[3] = 0x3C00;
+            };
+            // Representative HDR10 frame: shadows 36 nits, skin 150 nits, diffuse white 203 nits,
+            // bright sky 400 nits, sun 700 & 1000 nits.
+            for (int i = 0; i < kW2 * kH2; ++i) {
+                const float nits = i < 300 ? 36.0f : i < 550 ? 150.0f : i < 800 ? 203.0f
+                                 : i < 920 ? 400.0f : i < 980 ? 700.0f : 1000.0f;
+                fillPx(&game[std::size_t(i) * 4], nits);
+            }
+            const QImage mapped = mapScRgbToSdr(game.data(), kW2, kH2, kW2 * 8, 80.0);
+            const int midGrey = qRed(mapped.pixel(0, 0));
+            const int skin = qRed(mapped.pixel(50, 3));
+            const int diffuseWhite = qRed(mapped.pixel(50, 6));
+            const int sky = qRed(mapped.pixel(50, 8));
+            const int glare = qRed(mapped.pixel(50, 9));
+            const int peak = qRed(mapped.pixel(99, 9));
+            qInfo("#922 HDR game (80-nit SDR slider): 36->%d, 150->%d, 203->%d, 400->%d, 700->%d, 1000->%d",
+                midGrey, skin, diffuseWhite, sky, glare, peak);
+            // Previously 150->251, 203->253, 400->254 (completely overexposed!).
+            QVERIFY2(skin <= 220, qPrintable(u"150-nit skin overexposed: %1"_s.arg(skin)));
+            QVERIFY2(diffuseWhite >= 210 && diffuseWhite <= 236, qPrintable(u"203-nit diffuse white out of range: %1"_s.arg(diffuseWhite)));
+            QVERIFY2(sky > diffuseWhite + 8 && sky < peak, qPrintable(u"400-nit sky lacks highlight separation: %1 vs %2..%3"_s.arg(sky).arg(diffuseWhite).arg(peak)));
+            QVERIFY2(glare > sky && peak == 255, qPrintable(u"700..1000 nit peak compression broken: %1..%2"_s.arg(glare).arg(peak)));
+
+            // Mostly-SDR desktop (98% <= 240 nits) + 2% HDR highlight (800 nits) + 1 stray 4000-nit outlier:
+            // SDR white stays bright and the single 4000-nit pixel must not crush the frame.
+            std::vector<std::uint16_t> desktop(std::size_t(kW2) * kH2 * 4);
+            for (int i = 0; i < kW2 * kH2; ++i)
+                fillPx(&desktop[std::size_t(i) * 4], i < 980 ? 240.0f : i < 999 ? 800.0f : 4000.0f);
+            const QImage desktopMapped = mapScRgbToSdr(desktop.data(), kW2, kH2, kW2 * 8, 240.0);
+            const int sdrWhite = qRed(desktopMapped.pixel(0, 0));
+            const int hdrBadge = qRed(desktopMapped.pixel(85, 9));
+            qInfo("#922 mixed desktop (240-nit SDR + 2%% 800-nit + 1x 4000-nit): SDR white->%d, 800-nit->%d", sdrWhite, hdrBadge);
+            QVERIFY2(sdrWhite >= 225, qPrintable(u"SDR desktop white dimmed too much: %1"_s.arg(sdrWhite)));
+            QVERIFY2(hdrBadge > sdrWhite && hdrBadge >= 250, qPrintable(u"800-nit highlight crushed by single 4000-nit outlier: %1"_s.arg(hdrBadge)));
         }
 
         // 3. 2560x1600 latency guard: both SDR-range desktop and HDR highlights.

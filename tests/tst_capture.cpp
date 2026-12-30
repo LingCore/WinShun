@@ -767,13 +767,11 @@ private slots:
         const QImage out = mapScRgbToSdr(pixels, 4, 1, 4 * 4 * 2, 80.0);
         QCOMPARE(out.size(), QSize(4, 1));
         QCOMPARE(qRed(out.pixel(0, 0)), 0);
-        QVERIFY(std::abs(qRed(out.pixel(1, 0)) - 188) <= 2); // sRGB(0.5) = 188, under the knee
-        QVERIFY(qRed(out.pixel(2, 0)) > 230 && qRed(out.pixel(2, 0)) < 255);
+        QVERIFY(qRed(out.pixel(1, 0)) > 100 && qRed(out.pixel(1, 0)) < qRed(out.pixel(2, 0)) && qRed(out.pixel(2, 0)) < 255);
         QCOMPARE(qRed(out.pixel(3, 0)), 255);
-        QCOMPARE(qRed(mapScRgbToSdr(pixels, 3, 1, 4 * 4 * 2, 80.0).pixel(2, 0)), 255);
-        // A brighter SDR white (200 nits) makes the same value darker.
-        const QImage dimmer = mapScRgbToSdr(pixels, 4, 1, 4 * 4 * 2, 200.0);
-        QVERIFY(qRed(dimmer.pixel(2, 0)) < 255);
+        const QImage pureSdr = mapScRgbToSdr(pixels, 3, 1, 4 * 4 * 2, 80.0); // Pure SDR: untouched 1:1 sRGB
+        QVERIFY(std::abs(qRed(pureSdr.pixel(1, 0)) - 188) <= 1 && qRed(pureSdr.pixel(2, 0)) == 255);
+        QVERIFY(qRed(mapScRgbToSdr(pixels, 3, 1, 4 * 4 * 2, 200.0).pixel(2, 0)) < 200); // Brighter SDR white dims it
     }
 
     // GitHub #133: the HDR file beside a saved picture. Every half comes back

@@ -50,13 +50,47 @@ bool targetIsHdr(const DISPLAYCONFIG_PATH_TARGET_INFO& target)
     return false;
 }
 
-constexpr float kKnee = 0.8f;
 constexpr float kMaxFiniteHalf = 65504.0f; // largest finite IEEE 754 binary16
 constexpr std::uint16_t kHalfPosInf = 0x7C00u;
+constexpr std::size_t kHalfHistBins = 124; // finite positive binary16 upper byte: 0x00..0x7B
+constexpr double kHdrRefWhiteNits = 203.0; // ITU-R BT.2408 HDR diffuse reference white
+
+// SMPTE ST 2084 (PQ) electro-optical transfer functions (nits <-> [0, 1]).
+constexpr double kPqM1 = 2610.0 / 16384.0;
+constexpr double kPqM2 = 2523.0 / 32.0;
+constexpr double kPqC1 = 3424.0 / 4096.0;
+constexpr double kPqC2 = 2413.0 / 128.0;
+constexpr double kPqC3 = 2392.0 / 128.0;
+
+double pqEncode(double nits) noexcept
+{
+    const double y = std::clamp(nits / 10000.0, 0.0, 1.0);
+    if (y <= 0.0)
+        return 0.0;
+    const double ym1 = std::pow(y, kPqM1);
+    return std::pow((kPqC1 + kPqC2 * ym1) / (1.0 + kPqC3 * ym1), kPqM2);
+}
+
+double pqDecode(double e) noexcept
+{
+    const double clamped = std::clamp(e, 0.0, 1.0);
+    if (clamped <= 0.0)
+        return 0.0;
+    const double ep = std::pow(clamped, 1.0 / kPqM2);
+    const double num = std::max(ep - kPqC1, 0.0);
+    const double den = std::max(kPqC2 - kPqC3 * ep, 1e-12);
+    return 10000.0 * std::pow(num / den, 1.0 / kPqM1);
+}
+
+// Smoothstep in [0, 1] from edge0 to edge1.
+double smoothRamp(double edge0, double edge1, double x) noexcept
+{
+    const double t = std::clamp((x - edge0) / (edge1 - edge0), 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}
 
 struct SdrLut {
     float scale = 0.0f;
-    std::uint16_t kneeRaw = 0; // largest finite positive half with halfToFloat(raw) * scale <= kKnee
     std::array<std::uint8_t, 65536> table {};
 };
 
@@ -71,11 +105,8 @@ std::shared_ptr<const SdrLut> sdrLutFor(float scale)
     }
     auto built = std::make_shared<SdrLut>();
     built->scale = scale;
-    std::uint16_t raw = 0;
-    for (; raw < kHalfPosInf; ++raw) {
+    for (std::uint16_t raw = 0; raw < kHalfPosInf; ++raw) {
         const float v = halfToFloat(raw) * scale;
-        if (v <= kKnee)
-            built->kneeRaw = raw;
         if (v >= 1.0f) {
             std::fill(built->table.begin() + raw, built->table.begin() + kHalfPosInf, std::uint8_t {255});
             break;
@@ -89,6 +120,97 @@ std::shared_ptr<const SdrLut> sdrLutFor(float scale)
         cached = built;
     }
     return built;
+}
+
+struct FrameStats {
+    std::uint16_t maxRaw = 0;
+    std::uint64_t overSdr = 0;
+    std::array<std::uint32_t, kHalfHistBins> hist {};
+};
+
+struct TonePlan {
+    bool roll = false;
+    float dstScale = 1.0f; // 80 / dstWhiteNits
+    std::uint16_t kneeRaw = 0; // finite positive half up to which linear dstScale needs no roll-off
+    std::shared_ptr<const SdrLut> sdrLut;
+    std::vector<float> gainLut; // indexed by positive half [0..kHalfPosInf], linear SDR gain per unit scRGB
+};
+
+TonePlan buildTonePlan(const FrameStats& stats, std::int64_t totalPixels, double sdrWhiteNits)
+{
+    TonePlan plan;
+    const double safeSdrWhite = std::max(sdrWhiteNits, 1.0);
+    const float sdrScale = static_cast<float>(80.0 / safeSdrWhite);
+    const double maxNits = stats.maxRaw ? static_cast<double>(halfToFloat(stats.maxRaw)) * 80.0 : 0.0;
+    if (maxNits <= safeSdrWhite * (1.0 + 1e-4)) {
+        plan.dstScale = sdrScale;
+        plan.sdrLut = sdrLutFor(sdrScale);
+        return plan;
+    }
+
+    // 99.9th percentile from the 124-bin log histogram ignores single-pixel specular
+    // outliers so a handful of extreme pixels cannot crush the rest of the frame.
+    const std::uint64_t targetRank = totalPixels > 100
+        ? static_cast<std::uint64_t>(std::ceil(static_cast<double>(totalPixels) * 0.999))
+        : static_cast<std::uint64_t>(totalPixels);
+    std::uint64_t seen = 0;
+    double p999Nits = maxNits;
+    for (std::size_t b = 0; b < kHalfHistBins; ++b) {
+        seen += stats.hist[b];
+        if (seen >= targetRank) {
+            const std::uint16_t rep = b == 0 ? 0u : static_cast<std::uint16_t>((b << 8) | 0x80u);
+            p999Nits = std::min(maxNits, static_cast<double>(halfToFloat(rep)) * 80.0);
+            break;
+        }
+    }
+
+    const double overSdrRatio = totalPixels > 0 ? static_cast<double>(stats.overSdr) / static_cast<double>(totalPixels) : 0.0;
+    // When a substantial share of the frame exceeds Windows' SDR white level (e.g.
+    // fullscreen HDR game or video with a low SDR brightness slider), smoothly raise
+    // reference diffuse white toward BT.2408 203 nits (capped by scene peak) so HDR
+    // diffuse white is not overexposed; a mostly-SDR desktop stays anchored at sdrWhiteNits.
+    const double hdrWeight = smoothRamp(0.05, 0.25, overSdrRatio);
+    const double srcPeakNits = std::clamp(std::max(p999Nits, safeSdrWhite * 1.05), safeSdrWhite * 1.05, maxNits);
+    const double desiredWhite = safeSdrWhite + hdrWeight * (std::max(safeSdrWhite, kHdrRefWhiteNits) - safeSdrWhite);
+    const double dstWhiteNits = std::clamp(desiredWhite, safeSdrWhite, srcPeakNits);
+    plan.dstScale = static_cast<float>(80.0 / dstWhiteNits);
+    plan.sdrLut = sdrLutFor(plan.dstScale);
+
+    const double pqSrcPeak = pqEncode(srcPeakNits);
+    const double pqDstWhite = pqEncode(dstWhiteNits);
+    if (pqSrcPeak <= 0.0 || pqDstWhite >= pqSrcPeak * (1.0 - 1e-4))
+        return plan; // adapted reference white already covers srcPeakNits cleanly
+
+    // ITU-R BT.2390-10 EETF (Hermite spline in PQ perceptual space).
+    const double maxLum = pqDstWhite / pqSrcPeak;
+    const double ks = std::max(0.0, 1.5 * maxLum - 0.5);
+    const double kneeNits = ks > 0.0 ? pqDecode(ks * pqSrcPeak) : 0.0;
+    const std::uint16_t kneeHalf = kneeNits > 0.0 ? floatToHalf(static_cast<float>(kneeNits / 80.0)) : 0u;
+    plan.kneeRaw = std::min<std::uint16_t>(kneeHalf, kHalfPosInf - 1u);
+    plan.roll = true;
+    plan.gainLut.resize(kHalfPosInf + 1u, plan.dstScale);
+
+    const double span = 1.0 - ks;
+    for (std::uint32_t raw = std::max<std::uint32_t>(1u, plan.kneeRaw + 1u); raw < kHalfPosInf; ++raw) {
+        const double sc = static_cast<double>(halfToFloat(static_cast<std::uint16_t>(raw)));
+        const double nits = sc * 80.0;
+        const double e1 = pqEncode(nits) / pqSrcPeak;
+        double e2 = maxLum;
+        if (e1 <= ks) {
+            e2 = e1;
+        } else if (e1 < 1.0) {
+            const double b = (e1 - ks) / span;
+            const double b2 = b * b;
+            const double b3 = b2 * b;
+            e2 = (2.0 * b3 - 3.0 * b2 + 1.0) * ks
+                + (b3 - 2.0 * b2 + b) * span
+                + (-2.0 * b3 + 3.0 * b2) * maxLum;
+        }
+        const double outLinear = std::clamp(pqDecode(e2 * pqSrcPeak) / dstWhiteNits, 0.0, 1.0);
+        plan.gainLut[raw] = static_cast<float>(outLinear / sc);
+    }
+    plan.gainLut[kHalfPosInf] = 1.0f / kMaxFiniteHalf;
+    return plan;
 }
 
 // Non-negative half bits [0..0x7C00] mapped to float (+Inf clamped to kMaxFiniteHalf);
@@ -229,10 +351,11 @@ QImage mapScRgbToSdr(const std::uint16_t* pixels, int width, int height, int row
 {
     if (!pixels || width <= 0 || height <= 0)
         return {};
-    const float scale = static_cast<float>(80.0 / std::max(sdrWhiteNits, 1.0));
-    const std::shared_ptr<const SdrLut> sdrLut = sdrLutFor(scale);
-    const std::uint8_t* const lut = sdrLut->table.data();
-    const std::uint16_t kneeRaw = sdrLut->kneeRaw;
+    const double safeSdrWhite = std::max(sdrWhiteNits, 1.0);
+    // Threshold slightly above SDR white (1.02x) so rounding noise on SDR desktop white
+    // is never counted as HDR content.
+    const std::uint16_t sdrWhiteRaw = std::min<std::uint16_t>(
+        floatToHalf(static_cast<float>((safeSdrWhite * 1.02) / 80.0)), kHalfPosInf - 1u);
     const auto row = [&](int y) {
         return reinterpret_cast<const std::uint16_t*>(reinterpret_cast<const std::uint8_t*>(pixels) + std::size_t(rowBytes) * y);
     };
@@ -241,29 +364,30 @@ QImage mapScRgbToSdr(const std::uint16_t* pixels, int width, int height, int row
         return {};
 
     // Finite positive IEEE 754 binary16 values (0x0001..0x7BFF) share the exact
-    // ordering of unsigned integers, so finding the brightest channel across
-    // the frame needs no halfToFloat() or floating-point work.
-    const auto scanMaxRaw = [&](int y0, int y1) noexcept -> std::uint16_t {
-        std::uint16_t maxRaw = 0;
+    // ordering of unsigned integers, and their upper byte (raw >> 8) forms a
+    // 124-bin quarter-stop logarithmic histogram with zero floating-point work.
+    const auto scanStrip = [&](int y0, int y1) noexcept -> FrameStats {
+        FrameStats stats;
         for (int y = y0; y < y1; ++y) {
             const std::uint16_t* p = row(y);
             for (int x = 0; x < width; ++x, p += 4) {
-                const std::uint16_t r = p[0];
-                const std::uint16_t g = p[1];
-                const std::uint16_t b = p[2];
-                if (r < kHalfPosInf && r > maxRaw)
-                    maxRaw = r;
-                if (g < kHalfPosInf && g > maxRaw)
-                    maxRaw = g;
-                if (b < kHalfPosInf && b > maxRaw)
-                    maxRaw = b;
+                const std::uint16_t r = p[0] < kHalfPosInf ? p[0] : 0u;
+                const std::uint16_t g = p[1] < kHalfPosInf ? p[1] : 0u;
+                const std::uint16_t b = p[2] < kHalfPosInf ? p[2] : 0u;
+                const std::uint16_t m = std::max({r, g, b});
+                if (m > stats.maxRaw)
+                    stats.maxRaw = m;
+                if (m > sdrWhiteRaw)
+                    ++stats.overSdr;
+                ++stats.hist[m >> 8];
             }
         }
-        return maxRaw;
+        return stats;
     };
 
-    const auto mapStrip = [&](int y0, int y1, bool roll, float invWp2, const float* halfPos) noexcept {
-        if (!roll) {
+    const auto mapStrip = [&](int y0, int y1, const TonePlan& plan, const float* halfPos) noexcept {
+        const std::uint8_t* const lut = plan.sdrLut->table.data();
+        if (!plan.roll) {
             for (int y = y0; y < y1; ++y) {
                 const std::uint16_t* p = row(y);
                 auto* o = reinterpret_cast<QRgb*>(out.scanLine(y));
@@ -272,8 +396,8 @@ QImage mapScRgbToSdr(const std::uint16_t* pixels, int width, int height, int row
             }
             return;
         }
-        constexpr float kRoom = 1.0f - kKnee;
-        constexpr float kInvRoom = 1.0f / kRoom;
+        const std::uint16_t kneeRaw = plan.kneeRaw;
+        const float* const gainLut = plan.gainLut.data();
         for (int y = y0; y < y1; ++y) {
             const std::uint16_t* p = row(y);
             auto* o = reinterpret_cast<QRgb*>(out.scanLine(y));
@@ -289,19 +413,11 @@ QImage mapScRgbToSdr(const std::uint16_t* pixels, int width, int height, int row
                     o[x] = qRgb(lut[rRaw], lut[gRaw], lut[bRaw]);
                     continue;
                 }
-                float r = halfPos[rPos] * scale;
-                float g = halfPos[gPos] * scale;
-                float b = halfPos[bPos] * scale;
-                const float m = std::max({r, g, b});
-                if (m > kKnee) {
-                    const float t = (m - kKnee) * kInvRoom;
-                    const float mapped = kKnee + kRoom * (t * (1.0f + t * invWp2) / (1.0f + t));
-                    const float f = mapped / m;
-                    r *= f;
-                    g *= f;
-                    b *= f;
-                }
-                o[x] = qRgb(encodeSrgbFast(r), encodeSrgbFast(g), encodeSrgbFast(b));
+                const float f = gainLut[mPos];
+                o[x] = qRgb(
+                    encodeSrgbFast(halfPos[rPos] * f),
+                    encodeSrgbFast(halfPos[gPos] * f),
+                    encodeSrgbFast(halfPos[bPos] * f));
             }
         }
     };
@@ -311,37 +427,35 @@ QImage mapScRgbToSdr(const std::uint16_t* pixels, int width, int height, int row
     const int threads = totalPixels >= 262'144 && height >= 64 ? std::clamp(hw, 1, 8) : 1;
 
     if (threads == 1) {
-        const std::uint16_t maxRaw = scanMaxRaw(0, height);
-        const float brightest = maxRaw ? halfToFloat(maxRaw) * scale : 0.0f;
-        const bool roll = brightest > 1.0f + 1e-4f;
-        const float wp = (brightest - kKnee) / (1.0f - kKnee);
-        const float invWp2 = roll ? 1.0f / (wp * wp) : 0.0f;
-        const float* const halfPos = roll ? positiveHalfFloats().data() : nullptr;
-        mapStrip(0, height, roll, invWp2, halfPos);
+        const FrameStats stats = scanStrip(0, height);
+        const TonePlan plan = buildTonePlan(stats, totalPixels, safeSdrWhite);
+        const float* const halfPos = plan.roll ? positiveHalfFloats().data() : nullptr;
+        mapStrip(0, height, plan, halfPos);
         return out;
     }
 
-    std::vector<std::uint16_t> stripMax(static_cast<std::size_t>(threads), 0);
-    bool roll = false;
-    float invWp2 = 0.0f;
+    std::vector<FrameStats> stripStats(static_cast<std::size_t>(threads));
+    TonePlan plan;
     const float* halfPos = nullptr;
     // One team of threads runs both passes so thread startup is paid once.
     std::barrier sync(threads, [&]() noexcept {
-        const std::uint16_t maxRaw = *std::ranges::max_element(stripMax);
-        const float brightest = maxRaw ? halfToFloat(maxRaw) * scale : 0.0f;
-        roll = brightest > 1.0f + 1e-4f;
-        if (roll) {
-            const float wp = (brightest - kKnee) / (1.0f - kKnee);
-            invWp2 = 1.0f / (wp * wp);
-            halfPos = positiveHalfFloats().data();
+        FrameStats merged;
+        for (const FrameStats& s : stripStats) {
+            merged.maxRaw = std::max(merged.maxRaw, s.maxRaw);
+            merged.overSdr += s.overSdr;
+            for (std::size_t b = 0; b < kHalfHistBins; ++b)
+                merged.hist[b] += s.hist[b];
         }
+        plan = buildTonePlan(merged, totalPixels, safeSdrWhite);
+        if (plan.roll)
+            halfPos = positiveHalfFloats().data();
     });
     const auto runStrip = [&](int i) {
         const int y0 = height * i / threads;
         const int y1 = height * (i + 1) / threads;
-        stripMax[static_cast<std::size_t>(i)] = scanMaxRaw(y0, y1);
+        stripStats[static_cast<std::size_t>(i)] = scanStrip(y0, y1);
         sync.arrive_and_wait();
-        mapStrip(y0, y1, roll, invWp2, halfPos);
+        mapStrip(y0, y1, plan, halfPos);
     };
     std::vector<std::thread> workers;
     workers.reserve(static_cast<std::size_t>(threads - 1));

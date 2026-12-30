@@ -26,13 +26,12 @@ bool anyHdrMonitor();
 // Windows composes SDR content at the monitor's SDR white level, so a white
 // SDR pixel arrives as sdrWhiteNits / 80; dividing by that puts SDR content
 // back at 0..1 exactly. When nothing in the frame is brighter, the result is
-// the SDR picture untouched; otherwise everything above a knee is rolled
-// off with the extended Reinhard curve, whose white point is the frame's
-// brightest value, so the brightest highlight just reaches white and none
-// clips. All three channels are scaled by one factor, which keeps the hue.
-// Written from the definitions (IEC 61966-2-1, Reinhard et al. 2002);
-// measured in stage 0 (capture-probe hdr: a lifted SDR frame maps back with
-// no pixel changed).
+// the SDR picture untouched. When the frame contains HDR highlights above SDR
+// white, an ITU-R BT.2390 PQ EETF Hermite roll-off compresses highlights
+// perceptually into [0, 1] (with BT.2408 203-nit reference white adaptation
+// when a large portion of the frame exceeds a low Windows SDR white slider, so
+// HDR games and videos do not blow out, while SDR desktops stay bright). All
+// three channels are scaled by one factor, keeping the hue.
 //
 // `pixels`: `height` rows of `width` half-float RGBA quadruples, `rowBytes`
 // apart.
