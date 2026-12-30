@@ -1,0 +1,250 @@
+#include "Clock.h"
+#include "DiagnosticLog.h"
+#include "Planner.h"
+#include "../capture-plugin/Protocol.h"
+#include "../capture/IdleGraphics.h"
+#include "Phosphor.h"
+#include "PluginWindow.h"
+#include "QmlRuntime.h"
+#include "UiLanguage.h"
+#include "WindowFrame.h"
+#include "platform/IdleTrim.h"
+#include "platform/WindowEffects.h"
+
+#include <QCursor>
+#include <QJsonArray>
+#include <QQmlApplicationEngine>
+#include <QQmlComponent>
+#include <QScreen>
+#include <QThreadPool>
+#include <QTranslator>
+
+using namespace Qt::StringLiterals;
+using namespace ws::calendar;
+using ws::captureplugin::Protocol;
+
+extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, int mode)
+{
+    // --preview-calendar --date YYYY-MM-DD --page 0|1|2 renders the month,
+    // reminder or clock settings in --output, without attaching to Explorer.
+    const bool preview = mode == 1;
+    const auto dir = QString::fromWCharArray(host);
+    const auto args = ws::pluginwindow::arguments();
+    const auto option = [&](const QString& key) {
+        int i = args.indexOf(key);
+        return i < 0 ? QString() : args.value(i + 1);
+    };
+    qInstallMessageHandler(ws::pluginwindow::logToStderrAsUtf8);
+    QByteArray pending;
+    QJsonObject first;
+    if (!preview) {
+        first = Protocol::readFirst(&pending).value_or(QJsonObject {});
+        if (first.value(u"method") != u"initialize"_s)
+            return 2;
+    }
+    const auto params = first.value(u"params").toObject();
+    auto look = params.value(u"appearance").toObject();
+    if (preview)
+        look = {{u"themeSetting"_s, option(u"--theme"_s)}, {u"uiStyle"_s, option(u"--style"_s)},
+            {u"locale"_s, option(u"--locale"_s)}, {u"uiSize"_s, option(u"--size"_s)}};
+    const bool software = look.value(u"renderer").toString() == u"software";
+    qputenv("QT_QPA_PLATFORM", software ? "windows:fontengine=gdi" : "windows:fontengine=freetype");
+    ws::qmlruntime::prepare();
+    QCoreApplication::setLibraryPaths({dir});
+    QCoreApplication::setApplicationName(u"WinShunCalendar"_s);
+    int argc = 1;
+    char name[] = "WinShunCalendar";
+    char* argv[] = {name, nullptr};
+    QGuiApplication app(argc, argv);
+    app.setQuitOnLastWindowClosed(false);
+    QQuickWindow::setGraphicsApi(software ? QSGRendererInterface::Software : QSGRendererInterface::Direct3D11);
+    QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
+    ws::SystemTheme::setBackdropAvailable(false);
+    QTranslator translator;
+    std::unique_ptr<QQmlApplicationEngine> engine;
+    std::unique_ptr<QQuickWindow> panel;
+    const auto appearance = [&](const QJsonObject& a) {
+        const auto locale = a.value(u"locale").toString(u"zh"_s);
+        qputenv("WS_LOCALE", locale.toUtf8());
+        ws::pluginwindow::applyLook(a);
+        ws::uiLanguage::apply(translator, u"calendar"_s, locale);
+        if (engine)
+            engine->retranslate();
+        if (panel)
+            ws::win::setDarkFrame(panel.get(), app.styleHints()->colorScheme() == Qt::ColorScheme::Dark);
+    };
+    appearance(look);
+    const auto data
+        = preview ? option(u"--data-dir"_s) : params.value(u"dataDir").toString(qEnvironmentVariable("WS_DATA_DIR"));
+    if (!preview)
+        ws::diagnostics::initialize(data);
+    Planner planner(data);
+    Clock clock;
+    ws::WindowFrame frame(true);
+    frame.setFixedSize(true);
+    frame.setCaptionGestures(false, false);
+    ws::IdleTrim trim([]() -> const char* { return nullptr; }, [&] { return panel && panel->isVisible(); });
+    trim.setTrimAbove(std::size_t {4} << 20);
+    const auto show = [&](int page) {
+        trim.used();
+        if (!engine) {
+            ws::phosphor::loadFonts();
+            ws::pluginwindow::useUiFont(ws::pluginwindow::uiFontFile(dir));
+            engine = std::make_unique<QQmlApplicationEngine>();
+            engine->addImportPath(dir + u"/qml"_s);
+        }
+        if (!panel) {
+            QQmlComponent component(engine.get(), QUrl(u"qrc:/qt/qml/WinShun/CalendarPanel.qml"_s));
+            panel.reset(qobject_cast<QQuickWindow*>(
+                component.createWithInitialProperties({{u"planner"_s, QVariant::fromValue(&planner)}})));
+            if (!panel) {
+                qWarning().noquote() << component.errorString();
+                ws::diagnostics::record(u"calendar-panel"_s, {{u"stage"_s, u"qml"_s}});
+                return false;
+            }
+            panel->create();
+            if (!preview) {
+                frame.setWindow(panel.get());
+                ws::capture::releaseIdleGraphics(panel.get(), std::chrono::seconds(20), [&] {
+                    engine->collectGarbage();
+                    trim.freed();
+                });
+                QObject::connect(panel.get(), &QWindow::activeChanged, &app, [&] {
+                    if (panel && !panel->isActive() && !clock.underPointer() && panel->property("page").toInt() == 0)
+                        panel->hide();
+                });
+                QObject::connect(panel.get(), &QWindow::visibleChanged, &app, [&](bool visible) {
+                    if (panel && !visible) {
+                        // A closed editor has no live draft. Opening Settings again
+                        // must start from the last committed clock preferences.
+                        panel->setProperty("page", 0);
+                        trim.poke();
+                    }
+                });
+            }
+            ws::win::styleFramelessWindow(panel.get(), false);
+        }
+        if (!panel->isVisible() || panel->property("page").toInt() == 0) {
+            planner.select(preview ? option(u"--date"_s) : QString());
+            panel->setProperty("page", page);
+            QScreen* screen = QGuiApplication::screenAt(QCursor::pos());
+            if (!screen)
+                screen = app.primaryScreen();
+            panel->setScreen(screen);
+            const auto area = screen->availableGeometry().adjusted(10, 10, -10, -10);
+            panel->setProperty("available", preview ? 900 : area.height());
+            const bool above = QCursor::pos().y() < area.top();
+            const bool left = QCursor::pos().x() < area.left();
+            panel->setPosition(preview ? QPoint(-12000, -12000)
+                                       : QPoint(left ? area.left() : area.right() + 1 - panel->width(),
+                                             above ? area.top() : area.bottom() + 1 - panel->height()));
+        }
+        ws::win::setDarkFrame(panel.get(), app.styleHints()->colorScheme() == Qt::ColorScheme::Dark);
+        if (preview) {
+            ws::win::setCloaked(panel.get(), true);
+            panel->setFlag(Qt::WindowDoesNotAcceptFocus, true);
+        }
+        panel->show();
+        if (!preview)
+            ws::win::bringToFront(panel.get());
+        return true;
+    };
+
+    std::unique_ptr<Protocol> protocol;
+    QTimer timer;
+    if (preview) {
+        if (!show(option(u"--page"_s).toInt()))
+            return 3;
+        QTimer::singleShot(600, &app, [&] {
+            const auto out = option(u"--output"_s);
+            const auto image = panel->grabWindow();
+            bool ok = !out.isEmpty() && QDir().mkpath(out) && image.save(out + u"/calendar.png"_s);
+            ok = ok
+                && Clock::render(
+                    planner.clock(), QSize(112, 72), 144, look.value(u"themeSetting").toString() == u"dark", false)
+                       .save(out + u"/clock.png"_s);
+            app.exit(ok ? 0 : 4);
+        });
+    } else {
+        protocol = std::make_unique<Protocol>(pending);
+        QObject::connect(protocol.get(), &Protocol::closed, &app, &QCoreApplication::quit);
+        QObject::connect(protocol.get(), &Protocol::notified, &app, [&](const QString& method, const QJsonObject& p) {
+            if (method == u"appearance") {
+                appearance(p);
+                emit planner.changed();
+                clock.apply(planner.clock());
+            }
+        });
+        QObject::connect(protocol.get(), &Protocol::requested, &app,
+            [&](const QJsonValue& id, const QString& method, const QJsonObject&) {
+                if (method == u"query") {
+                    QJsonObject item {{u"id"_s, u"calendar"_s}, {u"title"_s, Planner::tr("打开日历")},
+                        {u"subtitle"_s, planner.describe(QDate::currentDate().toString(Qt::ISODate))},
+                        {u"icon"_s, u"ph:calendar-blank"_s},
+                        {u"actions"_s,
+                            QJsonArray {QJsonObject {{u"id"_s, u"open"_s}, {u"title"_s, Planner::tr("打开日历")}}}}};
+                    protocol->respond(id, QJsonObject {{u"items"_s, QJsonArray {item}}, {u"cache"_s, 0}});
+                } else if (method == u"action" || method == u"showSettings") {
+                    if (!show(method == u"showSettings" ? 2 : 0)) {
+                        protocol->respondError(
+                            id, -32002, Planner::tr("无法载入日历界面，请导出 WinShun-diagnostics.zip"));
+                        return;
+                    }
+                    protocol->respond(
+                        id, QJsonObject {{u"effects"_s, QJsonArray {QJsonObject {{u"type"_s, u"hide"_s}}}}});
+                } else if (method == u"shutdown") {
+                    protocol->respond(id, QJsonObject {});
+                    app.quit();
+                } else
+                    protocol->respondError(id, -32601, u"Unknown method"_s);
+            });
+        QObject::connect(&clock, &Clock::pressed, &app, [&](bool settings) {
+            if (!settings && panel && panel->isVisible() && panel->property("page").toInt() == 0)
+                panel->hide();
+            else
+                show(settings ? 2 : 0);
+        });
+        QObject::connect(&planner, &Planner::remind, &app, [&](const QString& title, const QString& text) {
+            const QJsonArray click {QJsonObject {{u"type"_s, u"setQuery"_s}, {u"text"_s, u"cal "_s}}};
+            protocol->notify(
+                u"winshun/notify"_s, {{u"toast"_s, true}, {u"title"_s, title}, {u"text"_s, text}, {u"click"_s, click}});
+        });
+        const auto report = [&] {
+            const auto text = planner.issue().isEmpty() ? planner.fallback : planner.issue();
+            protocol->notify(
+                u"winshun/status"_s, {{u"text"_s, text}, {u"tone"_s, text.isEmpty() ? u"ok"_s : u"error"_s}});
+        };
+        QObject::connect(&planner, &Planner::problem, &app, report);
+        QObject::connect(&clock, &Clock::available, &app, [&](bool ok) {
+            const QString why
+                = ok ? QString() : Planner::tr("未找到任务栏时钟。请检查系统时间是否显示，或搜索 cal 打开日历。");
+            if (why != planner.fallback) {
+                planner.fallback = why;
+                if (!ok) {
+                    qWarning("calendar: clock not found, retrying");
+                    ws::diagnostics::record(u"calendar-clock"_s, {{u"stage"_s, u"locate"_s}, {u"retry"_s, true}});
+                }
+                emit planner.problem();
+            }
+        });
+        QObject::connect(&planner, &Planner::clockChanged, &app, [&] { clock.apply(planner.clock()); });
+        protocol->respond(
+            first.value(u"id"), QJsonObject {{u"protocolVersion"_s, u"1"_s}, {u"name"_s, u"winshun.calendar"_s}});
+        if (!planner.issue().isEmpty())
+            report();
+        clock.apply(planner.clock());
+        const auto tick = [&] {
+            const auto now = QDateTime::currentDateTime();
+            planner.tick(now);
+            timer.start(60000 - now.time().msecsSinceStartOfDay() % 60000);
+        };
+        timer.setTimerType(Qt::PreciseTimer);
+        QObject::connect(&timer, &QTimer::timeout, &app, tick);
+        tick();
+    }
+    int result = app.exec();
+    QThreadPool::globalInstance()->waitForDone();
+    panel.reset();
+    engine.reset();
+    return result;
+}

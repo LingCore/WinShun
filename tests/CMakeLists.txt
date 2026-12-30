@@ -871,6 +871,9 @@ winshun_test(tst_localsend
 winshun_test(tst_shunsync LIBRARIES wsshunsync DEFINITIONS SHUNSYNC_VECTORS="${PROJECT_SOURCE_DIR}/docs/shunsync-test-vectors.json")
 
 winshun_app_test(tst_placeholder 30 --preview-results --placeholder --renderer d3d11)
+winshun_test(tst_calendar SOURCES calendar-plugin/Planner.cpp calendar-plugin/Planner.h
+    INCLUDES calendar-plugin core LIBRARIES wsplugin Qt6::QmlIntegration
+    DEFINITIONS WINSHUN_CALENDAR_MANIFEST="${CMAKE_BINARY_DIR}/generated/winshun.calendar.json")
 winshun_test(tst_yiyan DEFINITIONS YIYAN_EXE="$<TARGET_FILE:WinShunYiyan>" DEPENDS WinShunYiyan WinShunPluginHost)
 
 # winshun.break's clock (src/break-plugin/Schedule), built in again: the

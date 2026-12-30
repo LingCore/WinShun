@@ -1,0 +1,15 @@
+{
+  "manifest": 1,
+  "id": "winshun.calendar",
+  "name": {"zh":"时钟与日历","zh_TW":"時鐘與日曆","en":"Clock and calendar","ru":"Часы и календарь"},
+  "version": "1.0.0",
+  "description": {"zh":"自定义任务栏时钟，点击查看农历、节气和调休，提醒生日、纪念日和倒数日","zh_TW":"自訂工作列時鐘，點選檢視農曆、節氣和調休，提醒生日、紀念日和倒數日","en":"Customize the taskbar clock, check the Chinese calendar and get reminders for important dates","ru":"Настройка часов на панели задач, китайский календарь и напоминания о важных датах"},
+  "author": "LingCore",
+  "homepage": "https://github.com/LingCore/WinShun",
+  "license": "MIT",
+  "minWinShun": "0.99.35",
+  "runtime": {"mode":"resident","program":"WinShunCalendar.exe","qt":"host","qtVersion":"6.12.0","start":"eager","idleExitSec":0,"sandbox":"normal","timeoutMs":5000,"memoryMB":512},
+  "permissions": ["ui","notifications","files:write"],
+  "settingsWindow": true,
+  "commands": [{"id":"calendar","keyword":["日历","日曆","时钟","cal"],"title":{"zh":"打开日历","zh_TW":"開啟日曆","en":"Open calendar","ru":"Открыть календарь"},"icon":"ph:calendar-blank"}]
+}

@@ -129,6 +129,14 @@ On a fresh install the search bar beside Open / Save dialogs, the folder menu an
 
 - **Scripts that use the active window**. Press Ctrl twice in the window you want to use, find the script and press Enter. WinShun tries to return focus to that window before launch. An AutoHotkey script can then get the position of the original window or read the selected files on the desktop or in File Explorer. WinShun does not add selected text or paths to the arguments. It skips the focus change if the launcher is pinned, you open several results at once, choose Run as administrator, close or minimize the original window, or switch to another window.
 
+## Clock and calendar
+
+Enable the optional **Clock and calendar** plugin. Click the taskbar clock or search for `cal`. Scroll to change months, use the arrow keys to pick a date, or press Home to return to today. Right-click the clock to edit the two lines (try `HH:mm:ss` and `M/d ddd`). Leave the second blank for one line. Select **System clock** to keep the Windows clock and use search to open the calendar. The plugin leaves Windows settings intact.
+
+The calendar shows Chinese lunar dates, solar terms and mainland China's published [2026](https://www.beijing.gov.cn/cs/gncs/zcwj/202603/t20260327_4568275.html) and [2027](https://chinajob.mohrss.gov.cn/h5/c/2026-11-09/635850.shtml) holiday schedules. H means holiday and W means a makeup workday. Other years have no work schedule.
+
+Select a day and click **Add reminder**. Countdowns occur once. Birthdays and anniversaries recur on the Gregorian or Chinese lunar calendar. Enter the original Gregorian date and check the lunar date shown below it. Missing leap months use the regular month, and missing days use the last day of the month. Click an entry to edit or delete it. The plugin sends a Windows notification at the chosen local time, on the day or 1, 3 or 7 days before it. Missed alerts catch up through the end of the event day. Keep WinShun running with notifications enabled. Data stays in the plugin's local `calendar.json`.
+
 ## One line
 
 Install and enable **One line** in **Settings › Plugins › Plugin library**. Click **Settings** beside its switch. Type a phrase or place the cursor and click a field to insert it. Check the preview and click **Save**. Save an empty pattern or disable the plugin to restore the usual hint.
