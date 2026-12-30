@@ -306,7 +306,8 @@ LRESULT CALLBACK Clock::receive(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
         if (msg == link::tipStatus) {
-            diagnostics::record(u"calendar-clock"_s, {{u"stage"_s, u"tooltip"_s}, {u"hidden"_s, wp != 0}});
+            const auto stage = wp == 2 ? u"popup-closed"_s : wp == 1 ? u"popup-collapsed"_s : u"tooltip-property"_s;
+            diagnostics::record(u"calendar-clock"_s, {{u"stage"_s, stage}, {u"ok"_s, lp != 0}});
             return 0;
         }
         if (msg == link::status) {

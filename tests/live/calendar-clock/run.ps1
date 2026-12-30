@@ -1,7 +1,8 @@
 # 在时间上单击，Right 右键点日期，Twice 双击时间，Drag 从时间拖到日期再松开。
 # 预期 WinShun=1（双击为 2，拖动为 0），Windows=0。后者非零表示手势到达了系统按钮。
 # Tooltip 自动检查悬浮提示的屏蔽、更新与恢复，无需点击。
-param([ValidateSet('Tap', 'Twice', 'Right', 'Drag', 'Tooltip')] [string] $Mode = 'Tap')
+# Popup 检查系统保留的提示控件，Open 检查原生 ToolTip 打开后能否关闭。
+param([ValidateSet('Tap', 'Twice', 'Right', 'Drag', 'Tooltip', 'Popup', 'Open')] [string] $Mode = 'Tap')
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot/../../..").Path
 . "$root/scripts/devshell.ps1"

@@ -25,6 +25,7 @@ namespace x = winrt::Windows::UI::Xaml;
 namespace anim = x::Media::Animation;
 using x::FrameworkElement;
 using x::Controls::TextBlock;
+using x::Controls::ToolTip;
 using x::Input::PointerRoutedEventArgs;
 constexpr UINT refresh = WM_APP + 1;
 
@@ -94,6 +95,9 @@ struct NativeFace {
     winrt::weak_ref<FrameworkElement> surface, icon;
     anim::Storyboard board {nullptr};
     anim::Storyboard tooltip {nullptr};
+    anim::Storyboard popup {nullptr};
+    winrt::weak_ref<ToolTip> popupTip;
+    winrt::event_token opened {};
     winrt::weak_ref<FrameworkElement> tipOwner;
     int64_t tipChange {};
     bool tipReported = false;
@@ -156,6 +160,43 @@ struct NativeFace {
                 tooltip.Stop();
         });
         tooltip = nullptr;
+        releasePopup();
+    }
+
+    void releasePopup() noexcept
+    {
+        protect([&] {
+            if (auto tip = popupTip.get(); tip && opened.value)
+                tip.Opened(opened);
+        });
+        opened = {};
+        popupTip = nullptr;
+        protect([&] {
+            if (popup)
+                popup.Stop();
+        });
+        popup = nullptr;
+    }
+
+    void suppressPopup(const ToolTip& tip)
+    {
+        if (popupTip.get() == tip && popup && tip.Visibility() == x::Visibility::Collapsed)
+            return;
+        releasePopup();
+        // Explorer can retain the control and open it independently of the
+        // attached property. Collapse it before layout, then close it after
+        // XAML has finished dispatching Opened, outside the tree callback.
+        popupTip = tip;
+        if (sink)
+            opened = tip.Opened([w = sink](auto const&, auto const&) noexcept { PostMessageW(w, refresh, 0, 0); });
+        popup = anim::Storyboard();
+        overrideValue(popup, tip, L"Visibility", winrt::box_value(x::Visibility::Collapsed));
+        popup.Begin();
+        popup.SkipToFill();
+        if (sink && !tipReported) {
+            PostMessageW(input->owner, link::tipStatus, 1, tip.Visibility() == x::Visibility::Collapsed);
+            tipReported = true;
+        }
     }
 
     void hideTooltip(const FrameworkElement& clock)
@@ -174,8 +215,13 @@ struct NativeFace {
                     [w = sink](auto const&, auto const&) noexcept { PostMessageW(w, refresh, 0, 0); });
             }
         }
-        if (!Tips::GetToolTip(owner))
+        auto value = Tips::GetToolTip(owner);
+        if (!value)
             return;
+        if (auto tip = value.try_as<ToolTip>()) {
+            suppressPopup(tip);
+            return;
+        }
         // Mask the attached value without replacing the shell's binding.
         // Stopping the animation reveals the latest value, even after a tick.
         if (tooltip)
@@ -185,7 +231,7 @@ struct NativeFace {
         tooltip.Begin();
         tooltip.SkipToFill();
         if (sink && !tipReported) {
-            PostMessageW(input->owner, link::tipStatus, !Tips::GetToolTip(owner), 0);
+            PostMessageW(input->owner, link::tipStatus, 0, !Tips::GetToolTip(owner));
             tipReported = true;
         }
     }
@@ -239,7 +285,14 @@ struct NativeFace {
         if (!top || !bottom || !target || !target.XamlRoot())
             return false;
         input->owner = client;
-        protect([&] { hideTooltip(target); });
+        protect([&] {
+            hideTooltip(target);
+            if (auto tip = popupTip.get(); tip && tip.IsOpen()) {
+                tip.IsOpen(false);
+                if (sink)
+                    PostMessageW(client, link::tipStatus, 2, !tip.IsOpen());
+            }
+        });
         if (board && last == face && (!face.tone || theme == top.ActualTheme()) && top.Text() == face.time
             && (!face.date[0] || bottom.Text() == face.date))
             return true;

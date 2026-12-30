@@ -1,4 +1,5 @@
 #include "NativeFace.h"
+#include <winrt/Windows.UI.Xaml.Controls.Primitives.h>
 #include <winrt/Windows.UI.Xaml.Hosting.h>
 #include <windows.ui.xaml.hosting.desktopwindowxamlsource.h>
 #include <cstdio>
@@ -56,6 +57,65 @@ int main(int argc, char** argv)
         test.surface = parent;
         link::Face face {L"10:10", L"12/30", 0, 0};
         ShowWindow(host, SW_SHOW);
+        if (mode == "Popup" || mode == "Open") {
+            test.sink = host;
+            for (int i = 0; i < 30; ++i) {
+                MSG m;
+                while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
+                    TranslateMessage(&m);
+                    DispatchMessageW(&m);
+                }
+                Sleep(10);
+            }
+            using Tips = x::Controls::ToolTipService;
+            auto visible = [&](int stage) {
+                x::Controls::ToolTip tip;
+                tip.Content(winrt::box_value(L"Wednesday, December 30, 2026"));
+                Tips::SetToolTip(parent, tip);
+                if (stage && !test.apply(host, face))
+                    throw winrt::hresult_error(E_FAIL);
+                if (stage == 2)
+                    test.clear();
+                // Exercise a retained visual and the standard ToolTip.Opened path separately.
+                x::Controls::Primitives::Popup popup;
+                if (mode == "Popup") {
+                    popup.XamlRoot(parent.XamlRoot());
+                    popup.Child(tip);
+                    popup.IsOpen(true);
+                } else {
+                    tip.PlacementTarget(parent);
+                    if (!tip.XamlRoot())
+                        tip.XamlRoot(parent.XamlRoot());
+                    tip.IsOpen(true);
+                }
+                const auto until = GetTickCount64() + 750;
+                while (GetTickCount64() < until) {
+                    MSG m;
+                    while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
+                        if (m.hwnd == host && m.message == refresh && stage == 1)
+                            test.apply(host, face);
+                        TranslateMessage(&m);
+                        DispatchMessageW(&m);
+                    }
+                    Sleep(10);
+                }
+                const bool shown = (popup.IsOpen() || tip.IsOpen()) && tip.Visibility() == x::Visibility::Visible
+                    && tip.ActualWidth() > 0 && tip.ActualHeight() > 0;
+                if (stage == 1 && tip.IsOpen())
+                    correct = false;
+                tip.IsOpen(false);
+                popup.IsOpen(false);
+                popup.Child(nullptr);
+                return shown;
+            };
+            const bool before = visible(0);
+            const bool during = visible(1);
+            const bool after = visible(2);
+            printf("popup before=%d during=%d after=%d\n", before, during, after);
+            src.Close();
+            DestroyWindow(host);
+            return before && !during && after && correct ? 0 : 7;
+        }
         if (mode == "Tooltip") {
             test.sink = host;
             outer.UpdateLayout();
