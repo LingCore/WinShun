@@ -3045,6 +3045,124 @@ private slots:
             watcher.setFolders({});
         }
     }
+
+    void edgeDockRespectsRenameAndTucksAfterSearch()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = std::filesystem::path(temp.path().toStdWString());
+        const auto folder = root / L"files";
+        QVERIFY(writeBytes(folder / L"alpha.txt", "edge dock fixture"));
+
+        const RectI work = primaryWorkAreaLogical();
+        POINT cursor {};
+        ::GetCursorPos(&cursor);
+        const UINT dpi = dpiForRect(work);
+        const int cursorLogicalX = ::MulDiv(cursor.x, 96, dpi);
+        const bool dockLeft = cursorLogicalX >= (work.left + work.right) / 2;
+
+        LayoutState layout;
+        layout.nativeDesktop = true;
+        layout.onboardingShown = true;
+        Box box;
+        box.id = "edge";
+        box.width = 300;
+        box.height = 240;
+        box.x = dockLeft ? work.left : work.right - box.width;
+        box.y = work.top + 80;
+        box.edgeDock = true;
+        box.dockEdge = dockLeft ? "left" : "right";
+        box.tabs.push_back(Tab {.id = "folder", .title = "Files", .folderPath = winshun::utf8(folder.wstring())});
+        layout.boxes.push_back(box);
+        QVERIFY(saveLayoutFile(root / L"layout.json", layout));
+
+        QProcess proc;
+        const auto stopProc = qScopeGuard([&] {
+            if (proc.state() != QProcess::NotRunning) {
+                proc.kill();
+                proc.waitForFinished(2000);
+            }
+        });
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.insert(u"WINSHUN_DESKBOX_NO_DESKTOP_TOGGLE"_s, u"1"_s);
+        proc.setProcessEnvironment(env);
+        proc.start(QString::fromUtf8(WINSHUN_DESKBOX_EXE), {});
+        QVERIFY(proc.waitForStarted());
+        const auto init = rpcCall(proc, 1, u"initialize"_s, {
+            {u"dataDir"_s, temp.path()}, {u"pluginDir"_s, temp.path()},
+            {u"capabilities"_s, QJsonObject {{u"hostUi"_s, true}}},
+        });
+        QVERIFY(init.contains(u"result"_s));
+
+        const auto findWindow = [&](const wchar_t* cls) -> HWND {
+            HWND handle = nullptr;
+            while ((handle = ::FindWindowExW(nullptr, handle, cls, nullptr))) {
+                DWORD pid = 0;
+                ::GetWindowThreadProcessId(handle, &pid);
+                if (pid == static_cast<DWORD>(proc.processId()))
+                    return handle;
+            }
+            return nullptr;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(findWindow(L"WinShunDeskBoxWindow"), 3000);
+        const HWND hwnd = findWindow(L"WinShunDeskBoxWindow");
+        const auto widthOf = [&] {
+            RECT r {};
+            ::GetWindowRect(hwnd, &r);
+            return static_cast<int>(r.right - r.left);
+        };
+        const int maxCapsulePx = ::MulDiv(40, dpiForWindow(hwnd), 96);
+        const int minExpandedPx = ::MulDiv(200, dpiForWindow(hwnd), 96);
+        QTRY_VERIFY_WITH_TIMEOUT(widthOf() <= maxCapsulePx, 2000);
+
+        // 1. Expanding then starting inline rename must keep the box open even if
+        //    WM_MOUSELEAVE arrives, and closing rename must tuck it back.
+        ::PostMessageW(hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(4, 4));
+        QTRY_VERIFY_WITH_TIMEOUT(widthOf() >= minExpandedPx, 1500);
+
+        DWORD_PTR result = 0;
+        QVERIFY(::SendMessageTimeoutW(hwnd, WM_KEYDOWN, VK_DOWN, 0, SMTO_BLOCK, 500, &result));
+        const auto editor = [&]() -> HWND {
+            const HWND frame = findWindow(L"WinShunDeskBoxRename");
+            return frame ? ::FindWindowExW(frame, nullptr, L"Edit", nullptr) : nullptr;
+        };
+        QVERIFY(::PostMessageW(hwnd, WM_KEYDOWN, VK_F2, 0));
+        QTRY_VERIFY_WITH_TIMEOUT(editor(), 1500);
+
+        ::PostMessageW(hwnd, WM_MOUSELEAVE, 0, 0);
+        QTest::qWait(500);
+        QVERIFY2(widthOf() >= minExpandedPx, "Edge-docked box collapsed while inline rename was open");
+
+        QVERIFY(::PostMessageW(editor(), WM_KEYDOWN, VK_ESCAPE, 0));
+        QTRY_VERIFY_WITH_TIMEOUT(!editor(), 1500);
+        QTRY_VERIFY_WITH_TIMEOUT(widthOf() <= maxCapsulePx, 1500);
+
+        // 2. Closing inline search with Esc while the pointer is outside must tuck the box back.
+        ::PostMessageW(hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(4, 4));
+        QTRY_VERIFY_WITH_TIMEOUT(widthOf() >= minExpandedPx, 1500);
+        ::PostMessageW(hwnd, WM_CHAR, 'a', 1);
+        ::PostMessageW(hwnd, WM_MOUSELEAVE, 0, 0);
+        QTest::qWait(500);
+        QVERIFY2(widthOf() >= minExpandedPx, "Edge-docked box collapsed while inline search was active");
+
+        ::PostMessageW(hwnd, WM_KEYDOWN, VK_ESCAPE, 1);
+        QTRY_VERIFY_WITH_TIMEOUT(widthOf() <= maxCapsulePx, 1500);
+
+        // 3. Losing focus with an empty search bar must also tuck the box back.
+        ::PostMessageW(hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(4, 4));
+        QTRY_VERIFY_WITH_TIMEOUT(widthOf() >= minExpandedPx, 1500);
+        ::PostMessageW(hwnd, WM_CHAR, 'a', 1);
+        ::PostMessageW(hwnd, WM_KEYDOWN, VK_BACK, 1);
+        ::PostMessageW(hwnd, WM_MOUSELEAVE, 0, 0);
+        QTest::qWait(500);
+        QVERIFY2(widthOf() >= minExpandedPx, "Edge-docked box collapsed while empty search bar was active");
+
+        ::PostMessageW(hwnd, WM_KILLFOCUS, 0, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(widthOf() <= maxCapsulePx, 1500);
+
+        QVERIFY(rpcCall(proc, 2, u"shutdown"_s, {}).contains(u"result"_s));
+        QVERIFY(proc.waitForFinished(5000));
+    }
 };
 
 QTEST_MAIN(DeskBoxTest)

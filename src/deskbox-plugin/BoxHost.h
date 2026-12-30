@@ -126,6 +126,9 @@ private:
     void updateDesktopHook();
     void handleDesktopBlankDoubleClick();
     void startFadeIn(BoxWindow& bw);
+    bool canEdgeTuck(const BoxWindow& bw) const;
+    void scheduleEdgeTuckIfOutside(BoxWindow& bw);
+    void scheduleEdgeTuckForId(const std::string& boxId);
     void setEdgeCapsuleState(BoxWindow& bw, bool capsule);
     BoxWindow* findBoxWindowAtScreen(POINT pt, const std::string& excludeId = {});
     BoxWindow* findBoxHeaderAtScreen(POINT pt, const std::string& excludeId = {});

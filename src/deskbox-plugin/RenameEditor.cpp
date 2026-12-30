@@ -250,11 +250,16 @@ LRESULT CALLBACK RenameEditor::windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
 void RenameEditor::close()
 {
     if (m_pending.valid()) {
+        const bool notify = m_frame && !m_dismissed;
         m_dismissed = true;
         if (m_frame)
             ::ShowWindow(m_frame, SW_HIDE);
+        if (notify && m_onClosed)
+            m_onClosed(m_owner);
         return;
     }
+    const HWND prevOwner = m_frame ? m_owner : nullptr;
+    const bool notify = prevOwner && !m_dismissed;
     if (m_frame)
         ::DestroyWindow(m_frame);
     m_editing.reset();
@@ -262,10 +267,13 @@ void RenameEditor::close()
         ::DeleteObject(std::exchange(m_background, nullptr));
     if (m_font)
         ::DeleteObject(std::exchange(m_font, nullptr));
+    if (notify && m_onClosed)
+        m_onClosed(prevOwner);
 }
 
 void RenameEditor::stop()
 {
+    m_onClosed = {};
     if (m_pending.valid())
         m_pending.wait();
     m_pending = {};

@@ -17,12 +17,14 @@ namespace deskbox {
 class RenameEditor {
 public:
     using Rename = std::function<std::wstring(const std::wstring&, const std::wstring&, Lang)>;
+    using Closed = std::function<void(HWND)>;
+    void setOnClosed(Closed cb) { m_onClosed = std::move(cb); }
     bool open(HWND owner, RECT label, bool list, UINT dpi, const Look& look, const std::wstring& path,
         const std::wstring& name, bool folder, Rename rename);
     bool handleKey(const MSG& msg);
     void close();
     void stop();
-    HWND owner() const { return m_frame ? m_owner : nullptr; }
+    HWND owner() const { return (m_frame && !m_dismissed) ? m_owner : nullptr; }
 
 private:
     static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
@@ -45,6 +47,7 @@ private:
     bool m_dismissed = false;
     std::optional<wsplugin::Working> m_editing;
     Rename m_rename;
+    Closed m_onClosed;
     std::future<std::wstring> m_pending;
 };
 
