@@ -234,6 +234,7 @@ Window {
 
         CaptureCornerHandles {
             id: corners
+            picture: pictureMouse
             anchors.fill: parent
             session: overlay.session
             screenModel: overlay.screenModel
@@ -653,6 +654,7 @@ Window {
         brushColor: overlay.screenModel.brushColor
 
         MouseArea {
+            id: pictureMouse
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: undefined // inherit CapturePointer's RGBA crosshair

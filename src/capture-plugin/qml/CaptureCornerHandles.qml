@@ -23,9 +23,17 @@ Item {
     property Item activeGrip: null
     property int initialRadius: 0
     readonly property bool dragging: activeGrip !== null
-    readonly property bool revealed: dragging || (nearby.hovered
-        && Math.min(nearby.point.position.x, width - nearby.point.position.x) <= inset + 16
-        && Math.min(nearby.point.position.y, height - nearby.point.position.y) <= inset + 16)
+    // A HoverHandler over the whole selection prevents the picture beneath
+    // from seeing the pointer return from the toolbar (including deferred QR).
+    required property MouseArea picture
+    property Item hoveredGrip: null
+    readonly property bool revealed: dragging || hoveredGrip !== null || (visible && picture.containsMouse && nearCorner())
+
+    function nearCorner() {
+        const p = mapFromItem(picture, picture.mouseX, picture.mouseY)
+        return contains(p) && Math.min(p.x, width - p.x) <= inset + 16
+                           && Math.min(p.y, height - p.y) <= inset + 16
+    }
 
     visible: session.active && !screenModel.adjusting && !session.quickPicking && !session.sizeEditing
              && !session.toolbarHidden && !session.toolsAside && shortSide >= 72
@@ -37,12 +45,6 @@ Item {
             session.setCornerRadius(initialRadius)
             activeGrip = null
         }
-    }
-
-    HoverHandler {
-        id: nearby
-        enabled: handles.visible
-        cursorShape: undefined
     }
 
     Repeater {
@@ -62,6 +64,12 @@ Item {
             x: Theme.snap((dx > 0 ? handles.inset : handles.width - handles.inset) - width / 2, handles.dpr)
             y: Theme.snap((dy > 0 ? handles.inset : handles.height - handles.inset) - height / 2, handles.dpr)
             hoverEnabled: true
+            onContainsMouseChanged: {
+                if (containsMouse)
+                    handles.hoveredGrip = grip
+                else if (handles.hoveredGrip === grip)
+                    handles.hoveredGrip = null
+            }
             cursorShape: dx === dy ? Qt.SizeFDiagCursor : Qt.SizeBDiagCursor
             preventStealing: true
             onPressed: (mouse) => {
