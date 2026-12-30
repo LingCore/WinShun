@@ -152,6 +152,10 @@ inline constexpr qsizetype kMaxAppNameLength = 40;
 // without invisible characters, at most kMaxAppNameLength characters (never
 // half a surrogate pair).
 QString cleanAppName(QStringView typed);
+// The A-Z / # index bucket of an app's display name: ASCII letter, base letter
+// of a accented Latin character, the main pinyin initial of a leading Han
+// character, or '#' for digits, punctuation and other scripts.
+QChar appIndexLetter(QStringView name);
 
 // Whether a file is a program Win顺 lists as an app of its own when it is
 // one of the portable programs or the user named it (programApp): .exe,

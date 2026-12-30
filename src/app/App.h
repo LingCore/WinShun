@@ -639,6 +639,7 @@ private:
     void showWebSettings(); // ... on its 网页搜索 page (a web row's menu)
     void showQuickFilterSettings(const QString& draft); // ... at the quick filters (the + of the panel's chips), `draft` as a new one's query
     void showFileTypeSettings(); // ... on its 结果列表 page, at the file types (the + of the launcher's strip)
+    void showUserAppsSettings(); // ... on its 搜索范围 › 便携软件与别名 page (the apps strip's settings button)
     void showFavoriteSettings(const QString& path); // ... on its 收藏夹 page, at that favorite (a row's menu)
     void showPluginUpdates(); // 设置 › 插件库, only the ones with a newer version
     // Text or files to the LAN transfer plugin's device list; its card in the settings while it is not ready.

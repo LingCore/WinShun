@@ -1551,6 +1551,7 @@ Window {
         goTo(section.filtersRow)
     }
     function showFileTypesPage() { goTo(part(resultsPage, "fileTypesSection").typesRow) } // App::showFileTypeSettings: the launcher strip's +
+    function showUserAppsPage() { showPart(scopePage, "userAppsSection") } // App::showUserAppsSettings: the apps strip's settings button
     // Win顺 restarted from here (App::restart, --settings-at): back where it
     // was, "page,tab" (the page by its id; a number too, as older versions
     // wrote it); after 索引方式 changed the rights it runs with, that row.

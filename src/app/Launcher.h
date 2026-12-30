@@ -104,6 +104,9 @@ class Launcher : public QObject {
     // user has not created any groups (zero visual footprint).
     Q_PROPERTY(QVariantList favoriteGroups READ favoriteGroups NOTIFY favoriteGroupsChanged FINAL)
     Q_PROPERTY(QString favoriteGroup READ favoriteGroup WRITE setFavoriteGroup NOTIFY favoriteGroupChanged FINAL)
+    // Favorite groups scoped to apps (for 应用 › 收藏), synced with the same Favorites data.
+    Q_PROPERTY(QVariantList appFavoriteGroups READ appFavoriteGroups NOTIFY favoriteGroupsChanged FINAL)
+    Q_PROPERTY(QString appFavoriteGroup READ appFavoriteGroup WRITE setAppFavoriteGroup NOTIFY appFavoriteGroupChanged FINAL)
     Q_PROPERTY(QString ungroupedFavoriteKey READ ungroupedFavoriteKey CONSTANT FINAL)
     Q_PROPERTY(ws::PanelColumns* panelColumns READ panelColumns CONSTANT FINAL)
     Q_PROPERTY(ws::ContentPane* contentPane READ contentPane CONSTANT FINAL)
@@ -177,6 +180,8 @@ class Launcher : public QObject {
     // the ones chosen, matched as 全部 matches apps.
     Q_PROPERTY(AppsView appsView READ appsView WRITE setAppsView NOTIFY appsViewChanged FINAL)
     Q_PROPERTY(QList<int> appCounts READ appCounts NOTIFY appCountsChanged FINAL)
+    // A–Z / # index buckets for 应用 › 全部 (empty while filtering or when few apps): [{letter, index, count}].
+    Q_PROPERTY(QVariantList appLetters READ appLetters NOTIFY appLettersChanged FINAL)
     // What the grid draws: copies of 应用's rows. They stay while another
     // scope is on, so its tiles are there to come back to. rowsAreApps: the
     // rows in `results` are 应用's, so it is the grid that shows them and the
@@ -446,6 +451,8 @@ public:
         OpenWithProgram,
         SetHotkey, // 设置全局快捷键: its keys recorded over the row (GitHub #678; Main.qml's box, beginHotkey)
         ExcludeFolder, // 不再搜索此文件夹: a file's or folder's row; the app adds the folder to the excluded ones (excludeFolderRequested)
+        HideFrequentApp, // 不在常用应用里显示: an app in 应用 › 常用 (adds to m_homeHidden, same as the home row)
+        CloseWindow, // 关闭窗口: an open window in 应用 › 运行 (WM_CLOSE)
         PluginAction = 100,
         PluginFileAction = 200
     };
@@ -591,12 +598,16 @@ public:
     QVariantList favoriteGroups() const;
     QString favoriteGroup() const { return m_favoriteGroup; }
     void setFavoriteGroup(const QString& groupId);
+    QVariantList appFavoriteGroups() const;
+    QString appFavoriteGroup() const { return m_appFavoriteGroup; }
+    void setAppFavoriteGroup(const QString& groupId);
     QString ungroupedFavoriteKey() const { return kUngroupedFavoriteFilter.toString(); }
     Q_INVOKABLE bool assignFavoriteGroup(const QString& path, const QString& groupId);
     Q_INVOKABLE void cycleFavoriteGroup(int delta);
     // A tile held and dropped on another's place: the favorites' order
     // changed so (Favorites::move).
-    Q_INVOKABLE void moveFavoriteTile(int from, int to);
+    Q_INVOKABLE bool moveFavoriteTile(int from, int to);
+    Q_INVOKABLE bool moveAppFavorite(int from, int to);
     QString statusText() const;
     QString statusActionText() const;
     Q_INVOKABLE void takeStatusAction();
@@ -867,7 +878,9 @@ public:
     AppsView appsView() const { return m_appsView; }
     void setAppsView(AppsView view);
     Q_INVOKABLE void cycleAppsView(int delta); // Ctrl+Tab in 程序
+    Q_INVOKABLE void editUserApps(); // the apps strip's settings button: userAppsSettingsRequested
     QList<int> appCounts() const { return m_appCounts; }
+    QVariantList appLetters() const { return m_appLetters; }
     ResultModel* appTiles() { return &m_appTiles; }
     bool rowsAreApps() const { return m_rowsAreApps; }
     bool canClearHistory() const;
@@ -1295,6 +1308,9 @@ signals:
     void appsViewChanged();
     void rowsAreAppsChanged();
     void appCountsChanged();
+    void appLettersChanged();
+    void appFavoriteGroupChanged();
+    void userAppsSettingsRequested(); // the settings window, on 搜索范围 › 便携软件与别名
     void webSettingsRequested(); // the settings window, on its 网页搜索 page
     void fileTypeSettingsRequested(); // ... on its 结果列表 page, at the file types
     void fileChipMoveRequested(int from, int to);
@@ -1668,7 +1684,7 @@ private:
     void finishLeftOut(bool stopped); // the one running is over: the hint goes, the footer says what came of it
     void refreshStatus();
     void refreshFrequentApps(bool refreshWindows = true);
-    std::vector<std::size_t> favoriteApps(const AppList& apps) const; // indexes into `apps`
+    std::vector<std::size_t> favoriteApps(const AppList& apps, QStringView groupFilter = {}) const; // indexes into `apps`
     bool matchesShownRows() const;
     void followPreview(); // the current row's file into the open preview
     // The search panel's details on show (内容, the panel, the pane open):
@@ -1738,7 +1754,9 @@ private:
     int m_tileRows = 0;
     QString m_favoriteGroup;
     QString m_shownFavoriteGroup;
+    QString m_appFavoriteGroup;
     void normalizeFavoriteGroup();
+    void normalizeAppFavoriteGroup();
     QString activeEmptyAddGroup() const;
     std::unique_ptr<ContentPane> m_contentPane;
     QPointer<QWindow> m_window;
@@ -2103,6 +2121,7 @@ private:
     AppsView m_appsView = FrequentApps; // kept in the state file (Search/AppsView)
     AppsView m_shownAppsView = FrequentApps; // of the rows on screen, as m_shownText
     QList<int> m_appCounts {0, 0, 0, 0};
+    QVariantList m_appLetters;
     QTimer m_runningTick; // while 运行 is on screen: have the windows changed?
     QStringList m_runningShown; // the windows and tray apps 运行 was last made from (windowKeys)
     // 运行's apps in the tray: asked of ws::tray::running on a thread of its

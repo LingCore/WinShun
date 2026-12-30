@@ -337,7 +337,8 @@ bool checkAppsGrid(QQmlEngine* qmlEngine, const QDir& output)
 
     launcher.setAppsTab(true);
     settle(window);
-    check(tabs->property("labels").toList().size() == 4 && tabs->property("labels").toList().last().toString() == u"应用",
+    check(tabs->property("labels").toList().size() == 4
+              && tabs->property("labels").toList().last().toString() == QCoreApplication::translate("ScopeTabs", "应用"),
         u"应用 is not the fourth and last tab"_s);
     launcher.cycleScope(-1); // Shift+Tab from 全部
     settle(window, 6);
@@ -672,7 +673,167 @@ bool checkAppsGrid(QQmlEngine* qmlEngine, const QDir& output)
     }
     key(Qt::Key_Tab, Qt::ControlModifier);
     check(launcher.appsView() == Launcher::FrequentApps, u"Ctrl+Tab from 运行 is not 常用"_s);
+    // 常用 context menu offers 不在常用应用里显示 and hides the app immediately.
+    if (count() > 0) {
+        const QString hiddenName = name(0);
+        const QVariantList freqMenu = launcher.menuItems(0);
+        const bool hasHide = std::ranges::any_of(freqMenu, [](const QVariant& v) {
+            return v.toMap().value(u"action"_s).toInt() == Launcher::HideFrequentApp;
+        });
+        check(hasHide, u"常用 context menu does not offer 不在常用应用里显示"_s);
+        const int beforeFreq = count();
+        launcher.trigger(0, Launcher::HideFrequentApp);
+        settle(window, 4);
+        check(count() == beforeFreq - 1 && !launcher.homeAppsHidden().isEmpty(),
+            u"不在常用应用里显示 did not remove the app from 常用 (%1)"_s.arg(hiddenName));
+        launcher.setHomeAppsHidden({});
+        settle(window, 4);
+    }
+    // 运行 window context menu offers 关闭窗口 (checked without closing any live desktop window).
+    launcher.setAppsView(Launcher::RunningApps);
+    settle(window, 4);
+    if (count() > 0 && launcher.results()->data(launcher.results()->index(0), ResultModel::WindowResultRole).toBool()) {
+        const QVariantList winMenu = launcher.menuItems(0);
+        const bool hasClose = std::ranges::any_of(winMenu, [](const QVariant& v) {
+            return v.toMap().value(u"action"_s).toInt() == Launcher::CloseWindow;
+        });
+        check(hasClose, u"运行 window context menu does not offer 关闭窗口"_s);
+    }
+
     launcher.setAppsView(Launcher::AllApps);
+    settle(window, 4);
+
+    // Whole-row grid height: bottom row labels must never be sliced in half.
+    const int tileH = grid->property("tileHeight").toInt();
+    const int gridInner = qRound(grid->height()) - 8;
+    check(tileH >= 96 && gridInner > 0 && (gridInner % tileH) == 0,
+        u"appsGrid height (%1) is not aligned to whole tile rows (tileHeight=%2)"_s.arg(grid->height()).arg(tileH));
+
+    // Multi-select is disabled in apps grid (Shift+arrows and Ctrl+A keep single selection).
+    grid->setProperty("currentIndex", 0);
+    settle(window, 2);
+    key(Qt::Key_Right, Qt::ShiftModifier);
+    check(launcher.results()->selectedCount() == 0 && grid->property("currentIndex").toInt() == 1,
+        u"Shift+Right in apps grid created multi-selection"_s);
+    key(Qt::Key_A, Qt::ControlModifier);
+    check(launcher.results()->selectedCount() == 0, u"Ctrl+A in apps grid selected multiple apps"_s);
+
+    // TypeStrip right-side count & manage portable apps button.
+    auto* stripCount = visualNamed(window->contentItem(), u"appsStripCount"_s);
+    auto* stripManage = visualNamed(window->contentItem(), u"appsStripManage"_s);
+    check(stripCount && stripManage && stripManage->isVisible(), u"apps strip count or manage button missing"_s);
+    int userAppsAsked = 0;
+    QObject::connect(&launcher, &Launcher::userAppsSettingsRequested, window, [&] { ++userAppsAsked; });
+    if (stripManage) {
+        const QPointF at = stripManage->mapToScene({stripManage->width() / 2, stripManage->height() / 2});
+        systemMouse(window, QEvent::MouseButtonPress, at);
+        systemMouse(window, QEvent::MouseButtonRelease, at);
+        settle(window, 2);
+        check(userAppsAsked == 1, u"clicking apps strip manage button did not emit userAppsSettingsRequested"_s);
+    }
+
+    // A–Z / # index rail in 全部: visible, jumps accurately on click, hides while typing.
+    auto* rail = visualNamed(window->contentItem(), u"appsLetterRail"_s);
+    const QVariantList letters = launcher.appLetters();
+    check(rail && rail->isVisible() && letters.size() == 27, u"apps A–Z index rail not shown in 全部"_s);
+    int jumpBucket = -1;
+    for (int i = 10; i < letters.size(); ++i) {
+        if (letters[i].toMap().value(u"index"_s).toInt() > columns * 2) {
+            jumpBucket = i;
+            break;
+        }
+    }
+    if (rail && jumpBucket >= 0) {
+        const QVariantMap bucket = letters[jumpBucket].toMap();
+        const QString letter = bucket.value(u"letter"_s).toString();
+        const int targetIndex = bucket.value(u"index"_s).toInt();
+        auto* slot = visualNamed(rail, u"appsLetterSlot_"_s + letter);
+        check(slot != nullptr, u"letter slot %1 not found"_s.arg(letter));
+        if (slot) {
+            const QPointF pt = slot->mapToScene({slot->width() / 2, slot->height() / 2});
+            systemMouse(window, QEvent::MouseButtonPress, pt);
+            systemMouse(window, QEvent::MouseButtonRelease, pt);
+            settle(window, 4);
+            check(grid->property("currentIndex").toInt() == targetIndex && grid->property("contentY").toReal() > 0
+                      && rail->property("activeLetter").toString() == letter,
+                u"clicking letter %1 did not jump to index %2 (at %3, rail=%4)"_s
+                    .arg(letter).arg(targetIndex).arg(grid->property("currentIndex").toInt()).arg(rail->property("activeLetter").toString()));
+            check(saveGrab(window, output.filePath(u"apps-all-rail.png"_s)), u"render 全部 jumped via A–Z rail"_s);
+        }
+        launcher.setQuery(u"a"_s);
+        settle(window, 4);
+        check(!rail->isVisible(), u"A–Z rail stayed visible while typing a search query"_s);
+        launcher.setQuery({});
+        settle(window, 4);
+    }
+
+    // F2 alias rename box on a tile must be comfortably wide (>= 220 px) and stay inside the window.
+    grid->setProperty("currentIndex", 0);
+    settle(window, 2);
+    key(Qt::Key_F2);
+    auto* renameBox = visualNamed(window->contentItem(), u"renameBox"_s);
+    if (renameBox && renameBox->isVisible()) {
+        check(renameBox->width() >= 220 && renameBox->x() >= 0 && renameBox->x() + renameBox->width() <= window->width(),
+            u"F2 alias box on app tile is too narrow or out of bounds (x=%1, w=%2, win=%3)"_s
+                .arg(renameBox->x()).arg(renameBox->width()).arg(window->width()));
+        check(saveGrab(window, output.filePath(u"apps-rename.png"_s)), u"render F2 alias box in apps grid"_s);
+        key(Qt::Key_Escape);
+        settle(window, 2);
+    }
+
+    // 收藏 view: favorite groups strip + filtering + Alt+Left/Right reordering.
+    if (totalApps >= 3) {
+        const QString gWork = favorites.addGroup(u"办公"_s);
+        const QString gTools = favorites.addGroup(u"工具"_s);
+        launcher.trigger(0, Launcher::AddFavorite);
+        launcher.trigger(1, Launcher::AddFavorite);
+        launcher.trigger(2, Launcher::AddFavorite);
+        check(starred(3), u"could not star 3 apps for favorite group/reorder checks"_s);
+        const QString p0 = launcher.results()->data(launcher.results()->index(0), ResultModel::PathRole).toString();
+        const QString p1 = launcher.results()->data(launcher.results()->index(1), ResultModel::PathRole).toString();
+        const QString p2 = launcher.results()->data(launcher.results()->index(2), ResultModel::PathRole).toString();
+        favorites.setItemGroup(p0, gWork);
+        favorites.setItemGroup(p1, gWork);
+        favorites.setItemGroup(p2, gTools);
+        launcher.setAppsView(Launcher::FavoriteApps);
+        settle(window, 6);
+        auto* favGroupBar = visualNamed(window->contentItem(), u"appFavoriteGroupsBar"_s);
+        check(favGroupBar && favGroupBar->isVisible() && count() == 3,
+            u"收藏 favorite group bar not shown or wrong count (%1)"_s.arg(count()));
+        check(saveGrab(window, output.filePath(u"apps-favorites-groups.png"_s)), u"render 收藏 with group strip"_s);
+        // Alt+Right moves the first favorite app to index 1.
+        grid->setProperty("currentIndex", 0);
+        settle(window, 2);
+        const QString before0 = name(0);
+        const QString before1 = name(1);
+        key(Qt::Key_Right, Qt::AltModifier);
+        settle(window, 4);
+        check(grid->property("currentIndex").toInt() == 1 && name(0) == before1 && name(1) == before0,
+            u"Alt+Right did not reorder favorite app tiles"_s);
+        key(Qt::Key_Left, Qt::AltModifier);
+        settle(window, 4);
+        check(grid->property("currentIndex").toInt() == 0 && name(0) == before0 && name(1) == before1,
+            u"Alt+Left did not move favorite app tile back"_s);
+        // Group filtering in 收藏.
+        launcher.setAppFavoriteGroup(gTools);
+        settle(window, 4);
+        check(count() == 1, u"filtering 收藏 by group did not show 1 app (got %1)"_s.arg(count()));
+        launcher.setAppFavoriteGroup({});
+        favorites.removeGroup(gWork);
+        favorites.removeGroup(gTools);
+        favorites.removeAll({p0, p1, p2});
+        launcher.setAppsView(Launcher::AllApps);
+        settle(window, 4);
+    }
+
+    // Narrow window layout check (minimum supported width ~520 px).
+    const int origWidth = window->width();
+    window->setWidth(520);
+    settle(window, 6);
+    check(grid->property("columns").toInt() >= 3 && (!rail || !rail->isVisible() || rail->x() >= 480),
+        u"narrow window apps grid layout broke (cols=%1)"_s.arg(grid->property("columns").toInt()));
+    check(saveGrab(window, output.filePath(u"apps-narrow.png"_s)), u"render narrow apps grid"_s);
+    window->setWidth(origWidth);
     settle(window, 4);
 
     // The panel has no grid: 应用 gives way to 全部 there, and is back with the box.

@@ -202,6 +202,7 @@ set(qml_files
     qml/Main.qml
     qml/AppTile.qml
     qml/AppsGrid.qml
+    qml/AppsLetterRail.qml
     qml/SearchKeys.qml
     qml/Theme.qml
     qml/Hook.qml

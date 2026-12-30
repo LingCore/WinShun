@@ -668,6 +668,11 @@ void App::showFileTypeSettings()
     showSettings([](QQuickWindow* window) { QMetaObject::invokeMethod(window, "showFileTypesPage"); });
 }
 
+void App::showUserAppsSettings()
+{
+    showSettings([](QQuickWindow* window) { QMetaObject::invokeMethod(window, "showUserAppsPage"); });
+}
+
 void App::showQuickFilterSettings(const QString& draft)
 {
     showSettings([draft](QQuickWindow* window) {

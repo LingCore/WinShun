@@ -243,7 +243,7 @@ winget install LingCore.WinShun
 
 **0.99.34**
 
-- **只搜应用**。在设置里搜“只搜应用”，开启“应用”标签，从“全部”按 Shift+Tab 切换。快捷方式和已有应用合并后，仍能搜到快捷方式的名字。
+- **只搜应用**。在设置里搜“只搜应用”，开启“应用”标签，从“全部”按 Shift+Tab 切换。支持运行/常用/收藏/全部四视图、全部视图 A–Z 拼音字母索引条快速定位、收藏分组与拖拽/`Alt+←→` 排序。快捷方式和已有应用合并后，仍能搜到快捷方式的名字。
 - **桌面盒子 1.15.5** 可以让双击和回车直接用文件管理器打开子文件夹。空闲后切回桌面，已显示的图标不再重新加载。
 - **截图与录屏 1.10.5** 支持拖动选区内的空心圆调圆角，拖动中按 Esc 撤销。
 
@@ -562,7 +562,7 @@ See the [0.99.35 release notes](docs/release-notes/v0.99.35.md).
 
 **0.99.34**
 
-- **Search apps only**. Search Settings for “apps only” and enable the Apps tab. Press Shift+Tab from All. Shortcuts keep their searchable names when merged with existing apps.
+- **Search apps only**. Search Settings for “apps only” and enable the Apps tab. Press Shift+Tab from All. Includes Running, Most used, Favorites (with favorite groups, drag and `Alt+←`/`→` reordering), and All with an A–Z / # quick-jump rail. Shortcuts keep their searchable names when merged with existing apps.
 - **Desktop Boxes 1.15.5** can open subfolders in your file manager with a double-click or Enter. Visible icons stay loaded while idle.
 - **Screenshot and recording 1.10.5** lets you drag a circle inside the selection to round its corners. Press Esc during the drag to cancel.
 

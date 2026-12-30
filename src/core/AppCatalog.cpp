@@ -93,6 +93,46 @@ bool isAsciiAlnum(char c) noexcept
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
 }
 
+QChar asciiUpperLetter(char32_t cp) noexcept
+{
+    if (cp >= U'a' && cp <= U'z')
+        return QChar::fromLatin1(static_cast<char>(cp - U'a' + U'A'));
+    if (cp >= U'A' && cp <= U'Z')
+        return QChar::fromLatin1(static_cast<char>(cp));
+    return {};
+}
+
+} // namespace
+
+QChar appIndexLetter(QStringView name)
+{
+    const QStringView trimmed = name.trimmed();
+    if (trimmed.isEmpty())
+        return QChar(u'#');
+    char32_t cp = trimmed[0].unicode();
+    if (trimmed[0].isHighSurrogate() && trimmed.size() > 1 && trimmed[1].isLowSurrogate())
+        cp = QChar::surrogateToUcs4(trimmed[0], trimmed[1]);
+    if (const QChar ascii = asciiUpperLetter(cp); !ascii.isNull())
+        return ascii;
+    if (pinyin::isHan(cp)) {
+        const pinyin::Readings r = pinyin::readings(cp);
+        if (r.count > 0 && !r.items[0].empty()) {
+            if (const QChar initial = asciiUpperLetter(static_cast<unsigned char>(r.items[0][0])); !initial.isNull())
+                return initial;
+        }
+    }
+    if (cp <= 0xFFFF) {
+        const QString decomposed = QChar(static_cast<char16_t>(cp)).decomposition();
+        if (!decomposed.isEmpty()) {
+            if (const QChar base = asciiUpperLetter(decomposed[0].unicode()); !base.isNull())
+                return base;
+        }
+    }
+    return QChar(u'#');
+}
+
+namespace {
+
 bool isAsciiLetterOrDigit(QChar c) noexcept
 {
     return c.unicode() < 128 && isAsciiAlnum(static_cast<char>(c.unicode()));

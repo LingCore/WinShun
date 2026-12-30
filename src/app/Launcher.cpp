@@ -982,6 +982,9 @@ void Launcher::setSwitches(Switches* switches, const QString& stateFile)
         m_favoriteGroup = ini::Store::of(stateFile).value(u"Search/FavoriteGroup"_s).toString();
         normalizeFavoriteGroup();
         emit favoriteGroupChanged();
+        m_appFavoriteGroup = ini::Store::of(stateFile).value(u"Search/AppFavoriteGroup"_s).toString();
+        normalizeAppFavoriteGroup();
+        emit appFavoriteGroupChanged();
     }
     m_contentPane->loadPreferences(stateFile);
     m_switchPageTold = !stateFile.isEmpty() && ini::Store::of(stateFile).value(u"Hints/SwitchPage"_s).toBool();
@@ -1342,16 +1345,35 @@ void Launcher::setFavoriteTiles(bool on, bool iconsOnly)
     }
 }
 
-void Launcher::moveFavoriteTile(int from, int to)
+bool Launcher::moveFavoriteTile(int from, int to)
 {
     const SearchResult* a = m_tiles.at(from);
     const SearchResult* b = m_tiles.at(to);
     if (!m_favorites || !a || !b)
-        return;
+        return false;
     const qsizetype at = m_favorites->indexOf(a->path);
     const qsizetype there = m_favorites->indexOf(b->path);
     if (at >= 0 && there >= 0 && at != there)
-        m_favorites->move(at, there); // saved; the tiles come again in the new order (setFavorites)
+        return m_favorites->move(at, there); // saved; the tiles come again in the new order (setFavorites)
+    return false;
+}
+
+bool Launcher::moveAppFavorite(int from, int to)
+{
+    if (m_scope != Apps || m_appsView != FavoriteApps || !searchText().trimmed().isEmpty())
+        return false;
+    const SearchResult* a = m_appTiles.at(from);
+    const SearchResult* b = m_appTiles.at(to);
+    if (!m_favorites || !a || !b)
+        return false;
+    const qsizetype at = m_favorites->indexOf(a->path);
+    const qsizetype there = m_favorites->indexOf(b->path);
+    if (at >= 0 && there >= 0 && at != there && m_favorites->move(at, there)) {
+        if (m_window && m_window->isVisible())
+            showApps();
+        return true;
+    }
+    return false;
 }
 
 void Launcher::setStartOptions(int recentItems, bool favorites)

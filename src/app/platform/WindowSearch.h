@@ -17,5 +17,7 @@ SearchResults matching(const SearchResults& windows, const QString& query, bool 
 bool current(const SearchResult& window);
 enum class Activation { Switched, Gone, Refused };
 Activation activate(const SearchResult& window);
+// Politely requests that the window close (WM_CLOSE); false if already gone.
+bool closeWindow(const SearchResult& window);
 
 } // namespace ws::windowsearch

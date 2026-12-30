@@ -19,10 +19,13 @@ Item {
     property int iconSize: 40
     property real offPixel: 0 // to whole device pixels, vertically (AppsGrid.offPixel)
     property bool starShown: true // a favorite's; not while the grid's own star is there
+    property bool held: false // being dragged to reorder or move into a favorite group
+    property real tileOpacity: 1
     readonly property alias label: appLabel
     signal opened()
     signal unstarred()
 
+    opacity: tileOpacity
     transform: Translate { y: tile.offPixel }
     Accessible.role: Accessible.Button
     Accessible.name: tile.trayResult ? qsTranslate("AppsGrid", "%1，在托盘里").arg(tile.name) : tile.name
@@ -32,7 +35,7 @@ Item {
         readonly property real side: Math.round(tile.iconSize * tile.dpr) / tile.dpr
 
         x: (tile.width - tile.iconSize) / 2 + 1 / 64
-        y: 12 + 1 / 64
+        y: (Theme.metrics.level < 2 ? 10 : 12) + 1 / 64
         width: side
         height: side
         source: tile.icon
@@ -45,7 +48,7 @@ Item {
     Text {
         id: appLabel
         x: 6
-        y: 58
+        y: Theme.metrics.level < 2 ? 54 : 58
         width: tile.width - 12
         horizontalAlignment: Text.AlignHCenter
         text: tile.name

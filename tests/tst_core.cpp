@@ -23914,6 +23914,25 @@ private slots:
             QVERIFY(index.folderIcon(curId).empty());
         }
     }
+
+    void appIndexLetterGroupsChineseAndLatinNames()
+    {
+        QCOMPARE(appIndexLetter(u"AdGuard"_s), QChar(u'A'));
+        QCOMPARE(appIndexLetter(u"bilibili"_s), QChar(u'B'));
+        QCOMPARE(appIndexLetter(u"  Visual Studio Code"_s), QChar(u'V'));
+        QCOMPARE(appIndexLetter(u"爱奇艺"_s), QChar(u'A'));
+        QCOMPARE(appIndexLetter(u"百度网盘"_s), QChar(u'B'));
+        QCOMPARE(appIndexLetter(u"便笺"_s), QChar(u'B'));
+        QCOMPARE(appIndexLetter(u"哔哩哔哩"_s), QChar(u'B'));
+        QCOMPARE(appIndexLetter(u"微信"_s), QChar(u'W'));
+        QCOMPARE(appIndexLetter(u"计算器"_s), QChar(u'J'));
+        QCOMPARE(appIndexLetter(u"Éclair"_s), QChar(u'E'));
+        QCOMPARE(appIndexLetter(u"7-Zip"_s), QChar(u'#'));
+        QCOMPARE(appIndexLetter(u"360安全卫士"_s), QChar(u'#'));
+        QCOMPARE(appIndexLetter(u"_helper"_s), QChar(u'#'));
+        QCOMPARE(appIndexLetter(u""_s), QChar(u'#'));
+        QCOMPARE(appIndexLetter(u"   "_s), QChar(u'#'));
+    }
 };
 
 QTEST_GUILESS_MAIN(CoreTest)

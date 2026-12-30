@@ -204,4 +204,11 @@ Activation activate(const SearchResult& row)
     return ::SetForegroundWindow(window) ? Activation::Switched : Activation::Refused;
 }
 
+bool closeWindow(const SearchResult& row)
+{
+    if (!current(row))
+        return false;
+    return ::PostMessageW(reinterpret_cast<HWND>(row.windowHandle), WM_CLOSE, 0, 0) != 0;
+}
+
 } // namespace ws::windowsearch

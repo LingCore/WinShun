@@ -98,7 +98,7 @@ Item {
         return [{ type: Launcher.RunningApps, name: qsTr("运行"), tip: qsTr("开着的窗口和托盘里的程序，Enter 切换过去或打开") + count(Launcher.RunningApps), glyph: "ph:play-circle" },
                 { type: Launcher.FrequentApps, name: qsTr("常用"), tip: qsTr("打开最多的应用") + count(Launcher.FrequentApps), glyph: "ph:clock-counter-clockwise" },
                 { type: Launcher.FavoriteApps, name: qsTr("收藏"), tip: qsTr("收藏夹里的应用") + count(Launcher.FavoriteApps), glyph: "ph:star" },
-                { type: Launcher.AllApps, name: qsTr("全部"), tip: qsTr("开始菜单里的所有应用") + count(Launcher.AllApps), glyph: "ph:squares-four" }]
+                { type: Launcher.AllApps, name: qsTr("全部"), tip: qsTr("所有已安装、便携和桌面应用") + count(Launcher.AllApps), glyph: "ph:squares-four" }]
     }
     onAppChipsChanged: updateChips()
     function updateChips() {
@@ -192,6 +192,7 @@ Item {
         frame.addControl(view)
         frame.addControl(edit)
         frame.addControl(indexSwitch) // in 内容 only: WindowFrame skips hidden items
+        frame.addControl(appsManage) // in 应用 only: WindowFrame skips hidden items
     }
 
     // Too many for the width, the chips scroll by whole chips: the first one
@@ -470,7 +471,7 @@ Item {
         x: 12
         // Comes down from under the search box as the strip opens.
         y: strip.height - strip.fullHeight
-        width: Math.min(contentWidth, strip.width - 24 - 4 - edit.width - hint.room - indexSwitch.room) // + stays in view
+        width: Math.min(contentWidth, strip.width - 24 - 4 - edit.width - hint.room - indexSwitch.room - appsTools.room) // + stays in view
         height: strip.fullHeight - 6
         contentWidth: row.width
         contentHeight: height
@@ -849,8 +850,79 @@ Item {
         }
     }
 
+    Item { // 应用: quiet app count and quick jump to portable apps / aliases settings
+        id: appsTools
+
+        readonly property int shownCount: strip.launcher.appTiles.count
+        readonly property bool countFits: strip.apps && view.contentWidth + Math.ceil(appsCount.implicitWidth) + 8 + appsManage.width + 16 <= strip.width - 24
+        readonly property int room: visible ? width + 8 : 0
+
+        x: strip.width - 12 - width
+        y: edit.y
+        width: (countFits ? Math.ceil(appsCount.implicitWidth) + 8 : 0) + appsManage.width
+        height: Theme.typeChipHeight
+        visible: strip.apps
+        opacity: view.opacity
+
+        Text {
+            id: appsCount
+            objectName: "appsStripCount"
+            visible: appsTools.countFits
+            x: 0
+            y: strip.onPixel((appsTools.height - height) / 2)
+            text: qsTr("%1 个").arg(appsTools.shownCount)
+            textFormat: Text.PlainText
+            color: Theme.faint
+            font.pixelSize: Theme.uiCaption
+            font.features: ({ "tnum": 1 })
+        }
+
+        Item {
+            id: appsManage
+            objectName: "appsStripManage"
+            readonly property string tip: qsTr("管理便携软件与别名")
+            readonly property bool tipWanted: appsManageArea.containsMouse
+
+            anchors.right: parent.right
+            width: Theme.typeChipHeight
+            height: Theme.typeChipHeight
+            Accessible.role: Accessible.Button
+            Accessible.name: tip
+            Accessible.onPressAction: strip.launcher.editUserApps()
+
+            Hook {
+                id: appsManageKey
+                anchors.fill: parent
+                part: Theme.keySurface
+                hovered: appsManageArea.containsMouse
+                pressed: appsManageArea.pressed
+                flat: true
+                corner: Theme.chipRadius
+                role: "toolbar"
+                dpr: strip.dpr
+            }
+
+            Glyph {
+                anchors.centerIn: parent
+                anchors.verticalCenterOffset: appsManageKey.out("contentOffsetY", 0)
+                inkScale: appsManageKey.out("contentScale", 1)
+                iconName: "sliders-horizontal"
+                size: 14
+                color: appsManageKey.out("foreground", appsManageArea.containsMouse ? Theme.text : Theme.subtext)
+            }
+
+            MouseArea {
+                id: appsManageArea
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: strip.launcher.editUserApps()
+            }
+        }
+    }
+
     HoverTip {
-        target: !strip.shown ? null : indexSwitch.tipWanted ? indexSwitch : edit.tipWanted ? edit : strip.hoveredChip
-        text: indexSwitch.tipWanted ? indexSwitch.tip : edit.tipWanted ? edit.tip : strip.hoveredTip
+        target: !strip.shown ? null : indexSwitch.tipWanted ? indexSwitch : appsManage.tipWanted ? appsManage : edit.tipWanted ? edit : strip.hoveredChip
+        text: indexSwitch.tipWanted ? indexSwitch.tip : appsManage.tipWanted ? appsManage.tip : edit.tipWanted ? edit.tip : strip.hoveredTip
     }
 }

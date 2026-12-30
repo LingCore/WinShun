@@ -34,6 +34,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <thread>
 
 using namespace Qt::StringLiterals;
@@ -51,6 +52,7 @@ void Launcher::setFavorites(Favorites* favorites)
     if (favorites) {
         connect(favorites, &Favorites::changed, this, [this] {
             normalizeFavoriteGroup();
+            normalizeAppFavoriteGroup();
             emit favoritesChanged();
             emit favoriteGroupsChanged();
             emit folderChipsChanged();
@@ -65,6 +67,7 @@ void Launcher::setFavorites(Favorites* favorites)
         });
     }
     normalizeFavoriteGroup();
+    normalizeAppFavoriteGroup();
     emit favoritesChanged();
     emit favoriteGroupsChanged();
 }
@@ -92,6 +95,79 @@ void Launcher::normalizeFavoriteGroup()
     if (!m_stateFile.isEmpty())
         ini::Store::of(m_stateFile).setValue(u"Search/FavoriteGroup"_s, m_favoriteGroup);
     emit favoriteGroupChanged();
+}
+
+void Launcher::normalizeAppFavoriteGroup()
+{
+    QString next = m_appFavoriteGroup;
+    if (!m_favorites || m_favorites->groups().isEmpty()) {
+        next.clear();
+    } else if (next == kUngroupedFavoriteFilter) {
+        const bool anyUngrouped = std::ranges::any_of(m_favorites->items(), [](const Favorite& f) {
+            return f.kind == Favorite::Kind::App && f.group.isEmpty();
+        });
+        if (!anyUngrouped)
+            next.clear();
+    } else if (!next.isEmpty() && m_favorites->indexOfGroup(next) < 0) {
+        next.clear();
+    }
+    if (next == m_appFavoriteGroup)
+        return;
+    m_appFavoriteGroup = next;
+    if (!m_stateFile.isEmpty())
+        ini::Store::of(m_stateFile).setValue(u"Search/AppFavoriteGroup"_s, m_appFavoriteGroup);
+    emit appFavoriteGroupChanged();
+}
+
+QVariantList Launcher::appFavoriteGroups() const
+{
+    QVariantList out;
+    if (!m_favorites || m_favorites->groups().isEmpty())
+        return out;
+    const auto& items = m_favorites->items();
+    const auto& groups = m_favorites->groups();
+    int total = 0;
+    int ungrouped = 0;
+    QHash<QString, int> counts;
+    for (const Favorite& f : items) {
+        if (f.kind != Favorite::Kind::App)
+            continue;
+        ++total;
+        if (f.group.isEmpty())
+            ++ungrouped;
+        else
+            ++counts[f.group];
+    }
+    out.reserve(groups.size() + 2);
+    out.append(QVariantMap {{u"id"_s, QString()}, {u"name"_s, tr("全部")}, {u"count"_s, total}});
+    for (const FavoriteGroup& g : groups)
+        out.append(QVariantMap {{u"id"_s, g.id}, {u"name"_s, g.name}, {u"count"_s, counts.value(g.id, 0)}});
+    if (ungrouped > 0)
+        out.append(QVariantMap {{u"id"_s, kUngroupedFavoriteFilter.toString()}, {u"name"_s, tr("未分组")}, {u"count"_s, ungrouped}});
+    return out;
+}
+
+void Launcher::setAppFavoriteGroup(const QString& groupId)
+{
+    QString next;
+    if (m_favorites && !m_favorites->groups().isEmpty()) {
+        if (groupId == kUngroupedFavoriteFilter)
+            next = kUngroupedFavoriteFilter.toString();
+        else if (!groupId.isEmpty() && m_favorites->indexOfGroup(groupId) >= 0)
+            next = groupId;
+    }
+    if (next == m_appFavoriteGroup)
+        return;
+    m_appFavoriteGroup = next;
+    if (!m_stateFile.isEmpty())
+        ini::Store::of(m_stateFile).setValue(u"Search/AppFavoriteGroup"_s, m_appFavoriteGroup);
+    emit appFavoriteGroupChanged();
+    if (m_scope == Apps && m_appsView == FavoriteApps) {
+        if (m_window && m_window->isVisible())
+            showApps();
+        else
+            m_shownStale = true;
+    }
 }
 
 QString Launcher::activeEmptyAddGroup() const
@@ -330,7 +406,7 @@ void Launcher::refreshFrequentApps(bool refreshWindows)
 }
 
 // The favorites that are apps, in the favorites' own order: each keeps its place.
-std::vector<std::size_t> Launcher::favoriteApps(const AppList& apps) const
+std::vector<std::size_t> Launcher::favoriteApps(const AppList& apps, QStringView groupFilter) const
 {
     std::vector<std::size_t> favorites;
     if (!m_favorites)
@@ -341,6 +417,8 @@ std::vector<std::size_t> Launcher::favoriteApps(const AppList& apps) const
         byPath.insert(pathtext::pathKey(apps[i].launchPath()), i);
     for (const Favorite& f : m_favorites->items()) {
         if (f.kind != Favorite::Kind::App)
+            continue;
+        if (!groupFilter.isEmpty() && !favoriteMatchesGroupFilter(f, groupFilter))
             continue;
         if (const auto it = byPath.constFind(pathtext::pathKey(f.path)); it != byPath.cend())
             favorites.push_back(*it);
@@ -550,6 +628,11 @@ void Launcher::cycleAppsView(int delta)
     setAppsView(kOrder[((at + delta) % size + size) % size]);
 }
 
+void Launcher::editUserApps()
+{
+    emit userAppsSettingsRequested();
+}
+
 namespace {
 
 // What tells one list of windows from another: which they are, and their titles.
@@ -732,7 +815,10 @@ void Launcher::showApps()
             frequent = ws::frequentApps(*apps, *m_history, m_windowsUses, now, kFrequentShown, m_homeHidden);
         }
         const std::vector<std::size_t> favorites = favoriteApps(*apps);
-        std::vector<std::size_t> all; // uninstallers and manuals aside, by name
+        const std::vector<std::size_t> shownFavorites = text.trimmed().isEmpty() && !m_appFavoriteGroup.isEmpty()
+            ? favoriteApps(*apps, m_appFavoriteGroup)
+            : favorites;
+        std::vector<std::size_t> all; // uninstallers and manuals aside, by A–Z (pinyin initial for Chinese) then name
         all.reserve(apps->size());
         for (std::size_t i = 0; i < apps->size(); ++i) {
             if (!(*apps)[i].auxiliary)
@@ -742,14 +828,25 @@ void Launcher::showApps()
         byName.setCaseSensitivity(Qt::CaseInsensitive);
         byName.setNumericMode(true);
         const auto byAppName = [&](std::size_t a, std::size_t b) { return byName.compare((*apps)[a].name, (*apps)[b].name) < 0; };
-        std::stable_sort(all.begin(), all.end(), byAppName);
+        const auto letterRank = [](QChar c) -> int {
+            const ushort u = c.unicode();
+            return (u >= u'A' && u <= u'Z') ? static_cast<int>(u - u'A') : 26;
+        };
+        std::vector<int> allBucket(apps->size(), 26);
+        for (const std::size_t i : all)
+            allBucket[i] = letterRank(ws::appIndexLetter((*apps)[i].name));
+        std::stable_sort(all.begin(), all.end(), [&](std::size_t a, std::size_t b) {
+            if (allBucket[a] != allBucket[b])
+                return allBucket[a] < allBucket[b];
+            return byName.compare((*apps)[a].name, (*apps)[b].name) < 0;
+        });
         std::stable_sort(inTray.begin(), inTray.end(), byAppName);
         counts[FrequentApps] = static_cast<int>(frequent.size());
         counts[FavoriteApps] = static_cast<int>(favorites.size());
         counts[AllApps] = static_cast<int>(all.size());
 
         { // 运行's rows are the windows, made above, and then the apps in the tray, by name
-            const std::vector<std::size_t>& chosen = m_appsView == FavoriteApps ? favorites
+            const std::vector<std::size_t>& chosen = m_appsView == FavoriteApps ? shownFavorites
                 : m_appsView == AllApps                                         ? all
                 : m_appsView == RunningApps                                     ? inTray
                                                                                 : frequent;
@@ -787,6 +884,28 @@ void Launcher::showApps()
                 }
             }
         }
+    }
+    QVariantList letters;
+    if (m_appsView == AllApps && text.trimmed().isEmpty() && rows.size() >= 12) {
+        std::array<int, 27> first {};
+        first.fill(-1);
+        std::array<int, 27> bucketCount {};
+        for (int i = 0; i < rows.size(); ++i) {
+            const QChar ch = ws::appIndexLetter(rows[i].name);
+            const int b = (ch >= u'A' && ch <= u'Z') ? (ch.unicode() - u'A') : 26;
+            if (first[b] < 0)
+                first[b] = i;
+            ++bucketCount[b];
+        }
+        letters.reserve(27);
+        for (int b = 0; b < 27; ++b) {
+            const QString label = b < 26 ? QString(QChar(static_cast<char16_t>(u'A' + b))) : u"#"_s;
+            letters.append(QVariantMap {{u"letter"_s, label}, {u"index"_s, first[b]}, {u"count"_s, bucketCount[b]}});
+        }
+    }
+    if (letters != m_appLetters) {
+        m_appLetters = std::move(letters);
+        emit appLettersChanged();
     }
     if (counts != m_appCounts) {
         m_appCounts = counts;

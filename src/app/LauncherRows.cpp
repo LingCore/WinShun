@@ -842,6 +842,8 @@ QVariantList Launcher::menuItems(int row) const
     if (r->isWindow()) {
         items.append(entry(Open, tr("切换到窗口"), u"Enter"_s, u"\uE8A7"_s));
         items.append(entry(CopyName, tr("复制窗口标题"), u"Ctrl+C"_s, u"\uE8AC"_s));
+        items.append(separator);
+        items.append(entry(CloseWindow, tr("关闭窗口"), QString(), u"ph:x"_s, true));
         return items;
     }
     if (r->clipId > 0) { // a screenshot of the history
@@ -926,6 +928,10 @@ QVariantList Launcher::menuItems(int row) const
         items.append(separator);
         items.append(entry(CopyName, tr("复制名称"), QString(), u"\uE8AC"_s));
         favoriteItems();
+        if (m_scope == Apps && m_appsView == FrequentApps) {
+            items.append(separator);
+            items.append(entry(HideFrequentApp, tr("不在常用应用里显示"), QString(), u"ph:eye-slash"_s));
+        }
         if (r->recent) {
             items.append(separator);
             items.append(entry(ForgetRecent, tr("从最近使用中移除"), QString(), u"\uE711"_s));
@@ -939,6 +945,10 @@ QVariantList Launcher::menuItems(int row) const
         items.append(entry(CopyPath, tr("复制链接"), u"Ctrl+Shift+C"_s, u"copyPath"_s));
         items.append(entry(CopyName, tr("复制名称"), QString(), u"\uE8AC"_s));
         favoriteItems();
+        if (m_scope == Apps && m_appsView == FrequentApps) {
+            items.append(separator);
+            items.append(entry(HideFrequentApp, tr("不在常用应用里显示"), QString(), u"ph:eye-slash"_s));
+        }
         if (r->recent) {
             items.append(separator);
             items.append(entry(ForgetRecent, tr("从最近使用中移除"), QString(), u"\uE711"_s));
@@ -967,6 +977,10 @@ QVariantList Launcher::menuItems(int row) const
         items.append(entry(CopyPath, tr("复制网址"), u"Ctrl+Shift+C"_s, u"copyPath"_s));
         items.append(entry(CopyName, tr("复制名称"), QString(), u"\uE8AC"_s));
         favoriteItems();
+        if (m_scope == Apps && m_appsView == FrequentApps) {
+            items.append(separator);
+            items.append(entry(HideFrequentApp, tr("不在常用应用里显示"), QString(), u"ph:eye-slash"_s));
+        }
         if (r->recent) {
             items.append(separator);
             items.append(entry(ForgetRecent, tr("从最近使用中移除"), QString(), u"\uE711"_s));
@@ -979,6 +993,10 @@ QVariantList Launcher::menuItems(int row) const
         items.append(entry(CopyPath, tr("复制打开命令"), u"Ctrl+Shift+C"_s, u"copyPath"_s));
         items.append(entry(CopyName, tr("复制名称"), QString(), u"\uE8AC"_s));
         favoriteItems();
+        if (m_scope == Apps && m_appsView == FrequentApps) {
+            items.append(separator);
+            items.append(entry(HideFrequentApp, tr("不在常用应用里显示"), QString(), u"ph:eye-slash"_s));
+        }
         if (r->recent) {
             items.append(separator);
             items.append(entry(ForgetRecent, tr("从最近使用中移除"), QString(), u"\uE711"_s));
@@ -1012,6 +1030,10 @@ QVariantList Launcher::menuItems(int row) const
             items.append(entry(CopyPath, tr("复制完整路径"), u"Ctrl+Shift+C"_s, u"copyPath"_s));
         items.append(entry(CopyName, tr("复制名称"), QString(), u"\uE8AC"_s));
         favoriteItems();
+        if (m_scope == Apps && m_appsView == FrequentApps) {
+            items.append(separator);
+            items.append(entry(HideFrequentApp, tr("不在常用应用里显示"), QString(), u"ph:eye-slash"_s));
+        }
         if (r->recent) {
             items.append(separator);
             items.append(entry(ForgetRecent, tr("从最近使用中移除"), QString(), u"\uE711"_s));

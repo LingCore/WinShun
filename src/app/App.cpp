@@ -1144,6 +1144,7 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     });
     connect(m_launcher.get(), &Launcher::webSettingsRequested, this, &App::showWebSettings);
     connect(m_launcher.get(), &Launcher::fileTypeSettingsRequested, this, &App::showFileTypeSettings);
+    connect(m_launcher.get(), &Launcher::userAppsSettingsRequested, this, &App::showUserAppsSettings);
     // A chip of the strip dragged to another place: the order of the kinds (and 文件夹) in the settings.
     connect(m_launcher.get(), &Launcher::fileChipMoveRequested, this, [this](int from, int to) {
         Settings settings = m_settings;
