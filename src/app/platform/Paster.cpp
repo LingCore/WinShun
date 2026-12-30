@@ -12,10 +12,12 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <cwchar>
 #include <memory>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace ws::paste {
@@ -25,6 +27,9 @@ namespace {
 using Microsoft::WRL::ComPtr;
 
 constexpr DWORD kUiaTimeoutMs = 80;
+// A remote client can discard a burst even when Windows queued every key
+// (#917). Leave a gap between characters on the typing worker, never catch up.
+constexpr auto kTypeInterval = std::chrono::milliseconds(15);
 
 bool held(int vk)
 {
@@ -387,22 +392,31 @@ std::vector<TypeKeyStroke> buildVirtualKeyStrokes(std::wstring_view text, HKL la
 }
 
 TypeResult sendTypedText(HWND target, std::wstring_view text, const std::atomic<bool>& cancelled,
-    InputSender send, int batchChars, int batchDelayMs, TypeMode mode)
+    InputSender send, TypeMode mode)
 {
     const bool checkFocus = target != nullptr;
     const bool useVirtualKeys = mode == TypeMode::VirtualKeys
         || (mode == TypeMode::Auto && checkFocus && focusedControlIsPassword(target));
 
+    TypeResult result {.usedVirtualKeys = useVirtualKeys};
+    const auto stopped = [&] {
+        if (cancelled.load(std::memory_order_relaxed) || (checkFocus && held(VK_ESCAPE)))
+            result.outcome = TypeResult::Outcome::Cancelled;
+        else if (checkFocus && !isForeground(target))
+            result.outcome = TypeResult::Outcome::FocusLost;
+        return result.outcome != TypeResult::Outcome::Done;
+    };
+    const auto surrogatePair = [](WORD high, WORD low) {
+        return high >= 0xD800 && high <= 0xDBFF && low >= 0xDC00 && low <= 0xDFFF;
+    };
     if (useVirtualKeys) {
         const HKL layout = layoutFor(target);
         const bool capsLockOn = (::GetKeyState(VK_CAPITAL) & 1) != 0;
         const std::vector<TypeKeyStroke> strokes = buildVirtualKeyStrokes(text, layout, capsLockOn);
-        TypeResult result {.outcome = TypeResult::Outcome::Done, .charsTyped = 0, .charsTotal = strokes.size(),
-            .usedVirtualKeys = true};
+        result.charsTotal = strokes.size();
         if (strokes.empty())
             return result;
         const WORD shiftScan = static_cast<WORD>(::MapVirtualKeyExW(VK_SHIFT, MAPVK_VK_TO_VSC, layout));
-        const DWORD keyDelayMs = batchDelayMs > 0 ? static_cast<DWORD>(std::min(batchDelayMs, 8)) : 0;
         bool shiftDown = false;
         struct ShiftGuard {
             bool& held;
@@ -429,20 +443,13 @@ TypeResult sendTypedText(HWND target, std::wstring_view text, const std::atomic<
                 return false;
             }
             shiftDown = wantDown;
-            if (keyDelayMs > 0)
-                ::Sleep(keyDelayMs);
-            return true;
+            std::this_thread::sleep_for(kTypeInterval);
+            return !stopped(); // the front may have changed while Shift settled
         };
 
         for (std::size_t i = 0; i < strokes.size();) {
-            if (cancelled.load(std::memory_order_relaxed) || (checkFocus && held(VK_ESCAPE))) {
-                result.outcome = TypeResult::Outcome::Cancelled;
+            if (stopped())
                 return result;
-            }
-            if (checkFocus && !isForeground(target)) {
-                result.outcome = TypeResult::Outcome::FocusLost;
-                return result;
-            }
             const TypeKeyStroke& stroke = strokes[i];
             if (stroke.vk != 0) {
                 if (!setShift(stroke.shift))
@@ -460,18 +467,16 @@ TypeResult sendTypedText(HWND target, std::wstring_view text, const std::atomic<
                 }
                 ++i;
                 ++result.charsTyped;
-                if (keyDelayMs > 0 && (i < strokes.size() || shiftDown))
-                    ::Sleep(keyDelayMs);
             } else {
                 if (!setShift(false))
                     return result;
-                const bool surrogatePair = i + 1 < strokes.size() && strokes[i + 1].vk == 0
-                    && stroke.scan >= 0xD800 && stroke.scan <= 0xDBFF;
+                const bool paired = i + 1 < strokes.size() && strokes[i + 1].vk == 0
+                    && surrogatePair(stroke.scan, strokes[i + 1].scan);
                 std::array<INPUT, 4> buf {};
                 UINT count = 2;
                 buf[0] = makeUnicodeInput(stroke.scan, false);
                 buf[1] = makeUnicodeInput(stroke.scan, true);
-                if (surrogatePair) {
+                if (paired) {
                     buf[2] = makeUnicodeInput(strokes[i + 1].scan, false);
                     buf[3] = makeUnicodeInput(strokes[i + 1].scan, true);
                     count = 4;
@@ -484,12 +489,12 @@ TypeResult sendTypedText(HWND target, std::wstring_view text, const std::atomic<
                     result.outcome = TypeResult::Outcome::Failed;
                     return result;
                 }
-                const std::size_t units = surrogatePair ? 2 : 1;
+                const std::size_t units = paired ? 2 : 1;
                 i += units;
                 result.charsTyped += units;
-                if (keyDelayMs > 0 && i < strokes.size())
-                    ::Sleep(keyDelayMs);
             }
+            if (i < strokes.size() || shiftDown)
+                std::this_thread::sleep_for(kTypeInterval);
         }
         if (shiftDown) {
             INPUT up = makeVkInput(VK_SHIFT, shiftScan, true);
@@ -506,30 +511,15 @@ TypeResult sendTypedText(HWND target, std::wstring_view text, const std::atomic<
         return result;
     }
 
-    const std::vector<INPUT> all = buildTypeInputs(text);
-    const std::size_t totalChars = all.size() / 2;
-    TypeResult result {.outcome = TypeResult::Outcome::Done, .charsTyped = 0, .charsTotal = totalChars};
-    if (all.empty())
-        return result;
-    const std::size_t stepInputs = static_cast<std::size_t>(std::max(1, batchChars)) * 2;
+    auto all = buildTypeInputs(text);
+    result.charsTotal = all.size() / 2;
     for (std::size_t offset = 0; offset < all.size();) {
-        if (cancelled.load(std::memory_order_relaxed) || (checkFocus && held(VK_ESCAPE))) {
-            result.outcome = TypeResult::Outcome::Cancelled;
+        if (stopped())
             return result;
-        }
-        if (checkFocus && !isForeground(target)) {
-            result.outcome = TypeResult::Outcome::FocusLost;
-            return result;
-        }
-        std::size_t count = std::min(stepInputs, all.size() - offset);
-        // Never split a UTF-16 surrogate pair across two batches.
-        if (offset + count < all.size() && count >= 2) {
-            const INPUT& lastDown = all[offset + count - 2];
-            if ((lastDown.ki.dwFlags & KEYEVENTF_UNICODE) && lastDown.ki.wScan >= 0xD800 && lastDown.ki.wScan <= 0xDBFF)
-                count += 2;
-        }
+        const bool paired = offset + 2 < all.size() && surrogatePair(all[offset].ki.wScan, all[offset + 2].ki.wScan);
+        const UINT count = paired ? 4 : 2;
         ::SetLastError(ERROR_SUCCESS);
-        const UINT sent = send(static_cast<UINT>(count), const_cast<INPUT*>(all.data() + offset), sizeof(INPUT));
+        const UINT sent = send(count, all.data() + offset, sizeof(INPUT));
         if (sent != count) {
             result.charsTyped += sent / 2;
             result.error = ::GetLastError();
@@ -538,8 +528,8 @@ TypeResult sendTypedText(HWND target, std::wstring_view text, const std::atomic<
         }
         offset += count;
         result.charsTyped += count / 2;
-        if (offset < all.size() && batchDelayMs > 0)
-            ::Sleep(static_cast<DWORD>(batchDelayMs));
+        if (offset < all.size())
+            std::this_thread::sleep_for(kTypeInterval);
     }
     return result;
 }

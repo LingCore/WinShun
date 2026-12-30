@@ -1,6 +1,7 @@
 #include "platform/Paster.h"
 
 #include <QtTest>
+#include <chrono>
 #include <commctrl.h>
 #include <thread>
 
@@ -163,7 +164,9 @@ private slots:
         QCOMPARE(inputs[8].ki.wScan, WORD(0xD83D));
         QCOMPARE(inputs[10].ki.wScan, WORD(0xDE00));
 
-        // Batching keeps surrogate pair intact in the same SendInput batch.
+        // #917: the clipboard's actual defaults. A target which can process
+        // one character at a time must not receive a burst, even for a short
+        // entry. Both halves of a supplementary character still go together.
         static std::vector<UINT> batchSizes;
         batchSizes.clear();
         const auto fakeSend = [](UINT count, LPINPUT, int) -> UINT {
@@ -171,8 +174,7 @@ private slots:
             return count;
         };
         std::atomic<bool> cancel {false};
-        // batchChars=1: 'A' (2), '\r\n' (2), '\t' (2), '中' (2), emoji pair stays together (4).
-        const paste::TypeResult res = paste::sendTypedText(nullptr, sample, cancel, fakeSend, 1, 0);
+        const paste::TypeResult res = paste::sendTypedText(nullptr, sample, cancel, fakeSend);
         QCOMPARE(res.outcome, paste::TypeResult::Outcome::Done);
         QCOMPARE(res.charsTyped, std::size_t(6));
         QCOMPARE(res.charsTotal, std::size_t(6));
@@ -181,10 +183,66 @@ private slots:
         // Cancellation stops before sending any keystrokes.
         cancel.store(true);
         batchSizes.clear();
-        const paste::TypeResult stopped = paste::sendTypedText(nullptr, L"hello", cancel, fakeSend, 2, 0);
+        const paste::TypeResult stopped = paste::sendTypedText(nullptr, L"hello", cancel, fakeSend);
         QCOMPARE(stopped.outcome, paste::TypeResult::Outcome::Cancelled);
         QCOMPARE(stopped.charsTyped, std::size_t(0));
         QVERIFY(batchSizes.empty());
+    }
+
+    void slowReceiverKeepsRepeatedKeys()
+    {
+        // Model an input bridge that accepts the whole SendInput call but
+        // forwards at most one key press every 10 ms. No clipboard involved.
+        using namespace std::chrono_literals;
+        using Clock = std::chrono::steady_clock;
+        static Clock::time_point ready;
+        static std::wstring received;
+        const auto bridge = [](UINT count, LPINPUT events, int) -> UINT {
+            const auto now = Clock::now();
+            for (UINT i = 0; i < count; ++i) {
+                const auto& key = events[i].ki;
+                if (!(key.dwFlags & KEYEVENTF_KEYUP) && key.wVk != VK_SHIFT && now >= ready) {
+                    received.push_back(key.wVk ? key.wVk : key.wScan);
+                    ready = now + 10ms;
+                }
+            }
+            return count;
+        };
+        const std::wstring digits = L"11223344556677889900";
+        const std::atomic<bool> cancel {false};
+        for (const bool password : {false, true}) {
+            ::SendMessageW(m_edit, EM_SETPASSWORDCHAR, password ? L'*' : 0, 0);
+            ready = {};
+            received.clear();
+            const auto start = Clock::now();
+            const auto result = paste::sendTypedText(m_root, digits, cancel, bridge);
+            QVERIFY(result);
+            QCOMPARE(result.usedVirtualKeys, password);
+            qInfo("slow receiver (%s): %zu/%zu in %lld ms", password ? "password" : "plain", received.size(),
+                digits.size(), std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count());
+            QCOMPARE(received, digits);
+        }
+    }
+
+    void cancelAfterShiftDoesNotTypeIntoAnotherWindow()
+    {
+        // During the pause after pressing Shift, the user can cancel or
+        // switch windows. Release Shift without sending the pending letter.
+        static std::atomic<bool> cancel;
+        static std::vector<WORD> keys;
+        cancel = false;
+        keys.clear();
+        const auto stop = [](UINT count, LPINPUT inputs, int) -> UINT {
+            for (UINT i = 0; i < count; ++i)
+                keys.push_back(inputs[i].ki.wVk);
+            cancel = true;
+            return count;
+        };
+        const auto* letters = (::GetKeyState(VK_CAPITAL) & 1) ? L"aA" : L"Aa";
+        const auto result = paste::sendTypedText(nullptr, letters, cancel, stop, paste::TypeMode::VirtualKeys);
+        QCOMPARE(result.outcome, paste::TypeResult::Outcome::Cancelled);
+        QCOMPARE(result.charsTyped, std::size_t(0));
+        QCOMPARE(keys, (std::vector<WORD> {VK_SHIFT, VK_SHIFT}));
     }
 
     // GitHub #864: safe password controls like QQ's TSSafeEdit subclass an
@@ -260,7 +318,7 @@ private slots:
         };
         std::atomic<bool> cancel {false};
         const paste::TypeResult res = paste::sendTypedText(
-            nullptr, L"ABa\U0001F600", cancel, fakeSend, 12, 0, paste::TypeMode::VirtualKeys);
+            nullptr, L"ABa\U0001F600", cancel, fakeSend, paste::TypeMode::VirtualKeys);
         QCOMPARE(res.outcome, paste::TypeResult::Outcome::Done);
         QVERIFY(res.usedVirtualKeys);
         QCOMPARE(res.charsTyped, std::size_t(5)); // A, B, a, high, low
@@ -283,7 +341,7 @@ private slots:
         cancelAfterCalls = 2; // 1: Shift down, 2: 'A' down+up -> cancel before 'B'
         calls = 0;
         const paste::TypeResult cancelledRes = paste::sendTypedText(
-            nullptr, L"ABC", cancel, fakeSend, 12, 0, paste::TypeMode::VirtualKeys);
+            nullptr, L"ABC", cancel, fakeSend, paste::TypeMode::VirtualKeys);
         cancelPtr = nullptr;
         QCOMPARE(cancelledRes.outcome, paste::TypeResult::Outcome::Cancelled);
         shiftDowns = shiftUps = 0;
@@ -324,7 +382,7 @@ private slots:
         paste::TypeResult res {};
         std::atomic<bool> finished {false};
         std::jthread worker([&] {
-            res = paste::sendTypedText(m_root, password, cancel, &::SendInput, 12, 8);
+            res = paste::sendTypedText(m_root, password, cancel);
             finished.store(true, std::memory_order_release);
         });
         QTRY_VERIFY_WITH_TIMEOUT(finished.load(std::memory_order_acquire), 3000);
@@ -348,14 +406,20 @@ private slots:
         ::SendMessageW(m_edit, EM_SETSEL, 0, -1);
         paste::TypeResult normalRes {};
         finished.store(false, std::memory_order_release);
+        const std::wstring normal = L"ok123重复重复00Aa!!中\U0001F600";
         std::jthread worker2([&] {
-            normalRes = paste::sendTypedText(m_root, L"ok123", cancel, &::SendInput, 12, 8);
+            normalRes = paste::sendTypedText(m_root, normal, cancel);
             finished.store(true, std::memory_order_release);
         });
         QTRY_VERIFY_WITH_TIMEOUT(finished.load(std::memory_order_acquire), 3000);
         worker2.join();
         QCOMPARE(normalRes.outcome, paste::TypeResult::Outcome::Done);
         QVERIFY(!normalRes.usedVirtualKeys);
+        QTRY_VERIFY_WITH_TIMEOUT([&] {
+            wchar_t buf[64] {};
+            ::GetWindowTextW(m_edit, buf, 64);
+            return std::wstring_view(buf) == normal;
+        }(), 1500);
     }
 
     // Custom Shift+Insert list causes sendPasteKeys to emit Shift+Insert

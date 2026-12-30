@@ -248,13 +248,16 @@ Clipboard::Clipboard(ClipStore* store, ClipboardWatcher* watcher, QObject* paren
                 m_typeWorker = std::make_unique<ComWorker>();
             m_typeCancel.store(false, std::memory_order_relaxed);
             m_typeWorker->post([this, target, wide = text.toStdWString()] {
+                QElapsedTimer clock;
+                clock.start();
                 const paste::TypeResult result = paste::sendTypedText(target, wide, m_typeCancel);
                 QMetaObject::invokeMethod(
                     this,
-                    [this, result] {
+                    [this, result, elapsed = clock.elapsed()] {
                         m_pasting = false;
                         diagnostics::record(u"clipboard-type"_s,
-                            {{u"chars_typed"_s, qint64(result.charsTyped)},
+                            {{u"elapsed_ms"_s, elapsed},
+                             {u"chars_typed"_s, qint64(result.charsTyped)},
                              {u"chars_total"_s, qint64(result.charsTotal)},
                              {u"mode"_s, result.usedVirtualKeys ? u"virtual-keys"_s : u"unicode"_s},
                              {u"error"_s, qint64(result.error)},

@@ -117,13 +117,11 @@ struct TypeResult {
     explicit operator bool() const noexcept { return outcome == Outcome::Done; }
 };
 
-// Types `text` into `target` via SendInput in small batches so remote desktops,
-// VMs, and paste-disabled fields accept the characters reliably. Automatically
+// Types one character at a time, keeping UTF-16 pairs together. Automatically
 // switches to physical virtual-key strokes on password controls (#864), while
 // keeping KEYEVENTF_UNICODE on ordinary fields so Chinese IMEs stay bypassed.
 // Stops at once if `cancelled` becomes true, Escape is pressed, or focus leaves `target`.
 TypeResult sendTypedText(HWND target, std::wstring_view text, const std::atomic<bool>& cancelled,
-    InputSender send = &::SendInput, int batchChars = 12, int batchDelayMs = 10,
-    TypeMode mode = TypeMode::Auto);
+    InputSender send = &::SendInput, TypeMode mode = TypeMode::Auto);
 
 } // namespace ws::paste
