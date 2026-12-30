@@ -961,6 +961,15 @@ void CaptureApp::apply()
             if (!editor || !editor->openImage(picture))
                 notify(tr("长截图"), tr("没能打开编辑窗口。"));
         };
+        callbacks.openQrLink = [this](const QString& url, const QRect& where) {
+            // Keep the text available to copy if the host rejects the request.
+            m_protocol.tool(u"open_url"_s, {{u"url"_s, url}}, [this, url, where](const QJsonValue&, const QString& error) {
+                if (!error.isEmpty()) {
+                    const QStringList codes {url};
+                    showCaptureOcr(QImage(), 1.0, where, &codes);
+                }
+            });
+        };
         callbacks.qr = [this](const QStringList& codes, const QRect& where) { showCaptureOcr(QImage(), 1.0, where, &codes); };
         callbacks.colorFormatChanged = [this](const QString& name) {
             if (name != m_settings.options().colorFormat)
@@ -1583,8 +1592,7 @@ capture::CaptureOcr& CaptureApp::captureOcr()
         });
         connect(m_captureOcr.get(), &capture::CaptureOcr::closeRequested, this, [this] { closeCaptureOcr(); });
         connect(m_captureOcr.get(), &capture::CaptureOcr::openLinkRequested, this, [this](const QString& url) {
-            // Only ever from a click on 打开链接; opened by Win顺 (no programs started
-            // here). open_item takes files and folders only (GitHub #225).
+            // As for Ctrl+click, Win顺 opens it. open_item takes files and folders only (#225).
             m_protocol.tool(u"open_url"_s, {{u"url"_s, url}});
         });
         connect(m_captureOcr.get(), &capture::CaptureOcr::modelUnloaded, this, [this] { reclaimMemory(); });

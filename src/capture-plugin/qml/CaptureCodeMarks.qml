@@ -90,7 +90,7 @@ Item {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: marks.session.readCode(mark.index)
+                onClicked: (mouse) => marks.session.readCode(mark.index, mouse.modifiers)
                 onContainsMouseChanged: {
                     if (containsMouse)
                         marks.hovered = mark
@@ -104,6 +104,7 @@ Item {
     HoverTip {
         target: marks.hovered
         text: marks.hovered ? marks.hovered.tipText : ""
+        shortcut: marks.hovered && marks.hovered.modelData.link ? qsTr("Ctrl + 单击直接打开") : ""
         dpr: marks.dpr
     }
 }

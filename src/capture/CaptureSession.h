@@ -329,7 +329,11 @@ public:
     // Hang: onto the 晾衣绳 (F4), the clipboard left alone: where a picture goes
     // because the user sent it there, whether or not the others hang by themselves.
     // Collage: into the 拼图 window (#802, Alt+D), the clipboard left alone.
-    enum class Action { Copy, Save, Cancel, Pin, Ocr, OcrCopy, OcrSearch, OcrWeb, Long, Qr, Delay, CopyPin, Record, SavePrevious, SaveAs, OcrTranslate, Formula, Hang, SavePdf, OcrTable, Collage, HangNew };
+    // OpenQrLink: Ctrl+click on the mark next to a web link, never an entire selection.
+    enum class Action {
+        Copy, Save, Cancel, Pin, Ocr, OcrCopy, OcrSearch, OcrWeb, Long, Qr, Delay, CopyPin, Record, SavePrevious,
+        SaveAs, OcrTranslate, Formula, Hang, SavePdf, OcrTable, Collage, HangNew, OpenQrLink
+    };
     Q_ENUM(Action)
 
     enum class Limit { MaxCornerRadius = kMaxCornerRadius };
@@ -630,9 +634,9 @@ public:
     Q_INVOKABLE void keyReleased(int key); // a Shift alone, let go of: the colour's next format
     Q_INVOKABLE void act(int action); // the toolbar's buttons: an Action
     // The button by a code (codeMarks[index]): the capture ends as 二维码 does, with that code alone.
-    Q_INVOKABLE void readCode(int index);
+    Q_INVOKABLE void readCode(int index, int modifiers = 0);
     QVariantList codeMarks() const;
-    // The code readCode() chose for the Qr action just finished; empty for the toolbar's and Q (read the selection).
+    // The code readCode() chose for Qr or OpenQrLink; empty for the toolbar's and Q (read the selection).
     QString takePickedCode() { return std::exchange(m_pickedCode, {}); }
     // The 贴图 hotkey, the same key as 贴到屏幕 here (#469): as that key does.
     void pinByHotkey();

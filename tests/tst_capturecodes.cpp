@@ -77,6 +77,42 @@ private slots:
         QVERIFY(!changed.wait(CodeMarks::kSettleMs + 700));
     }
 
+    void onlyCtrlClickOnTheChosenWebCodeOpensIt()
+    {
+        CaptureScreen screen(0);
+        QImage page(840, 320, QImage::Format_RGB32);
+        page.fill(Qt::white);
+        const QString url = u"https://example.org/map"_s;
+        const QString text = u"file:///C:/example.txt"_s;
+        {
+            QPainter painter(&page);
+            painter.drawImage(80, 60, qrPicture(url, 5));
+            painter.drawImage(470, 60, qrPicture(text, 5));
+        }
+        screen.setGeometry(page.rect(), 1.0, page.size());
+        screen.setImage(page);
+        CaptureSession session;
+        session.begin({&screen}, {});
+        QVERIFY(session.selectGlobal(page.rect()));
+        QTRY_COMPARE_WITH_TIMEOUT(session.codeMarks().size(), 2, 5000);
+        const int link = session.codeMarks().first().toMap().value(u"link"_s).toBool() ? 0 : 1;
+        using Action = CaptureSession::Action;
+        QSignalSpy finished(&session, &CaptureSession::finished);
+        const auto pick = [&](int index, int modifiers, Action action, const QString& expected) {
+            session.readCode(index, modifiers);
+            QCOMPARE(finished.size(), 1);
+            QCOMPARE(finished.takeFirst().first().value<Action>(), action);
+            QCOMPARE(session.takePickedCode(), expected);
+        };
+        pick(link, Qt::NoModifier, Action::Qr, url);
+        pick(1 - link, Qt::ControlModifier, Action::Qr, text);
+        pick(link, Qt::ControlModifier, Action::OpenQrLink, url);
+        session.act(int(Action::Qr));
+        QCOMPARE(finished.size(), 1);
+        QCOMPARE(finished.takeFirst().first().value<Action>(), Action::Qr);
+        QVERIFY(session.takePickedCode().isEmpty());
+    }
+
     // The toolbar has 二维码 with a code in the selection only, a turned and a
     // small one too (what Q reads), and never moves its buttons while the
     // pointer is on them.

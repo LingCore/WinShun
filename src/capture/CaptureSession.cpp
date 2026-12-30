@@ -606,13 +606,16 @@ QVariantList CaptureSession::codeMarks() const
     return marks;
 }
 
-void CaptureSession::readCode(int index)
+void CaptureSession::readCode(int index, int modifiers)
 {
     const QList<QrCode>& codes = m_codes.codes();
     if (!m_active || index < 0 || index >= codes.size())
         return;
-    m_pickedCode = codes[index].text;
-    finish(Action::Qr);
+    const QString& text = codes[index].text;
+    // Only an explicit Ctrl+click on this mark may bypass the results panel.
+    const QString link = modifiers == Qt::ControlModifier ? qrLink(text) : QString();
+    m_pickedCode = link.isEmpty() ? text : link;
+    finish(link.isEmpty() ? Action::Qr : Action::OpenQrLink);
 }
 
 void CaptureSession::retireAnnotation()

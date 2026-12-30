@@ -173,6 +173,7 @@ QString outcomeName(CaptureSession::Action action)
     case CaptureSession::Action::Cancel: return u"cancelled"_s;
     case CaptureSession::Action::Long: return u"long"_s;
     case CaptureSession::Action::Record: return u"record"_s;
+    case CaptureSession::Action::OpenQrLink:
     case CaptureSession::Action::Qr: return u"qr"_s;
     case CaptureSession::Action::Formula: return u"formula"_s;
     case CaptureSession::Action::Delay: return u"delay"_s;
@@ -344,6 +345,7 @@ bool needsDesktopBand(CaptureSession::Action action, bool readsWords)
     case Action::OcrTranslate:
     case Action::Formula:
     case Action::Qr:
+    case Action::OpenQrLink:
     case Action::Long:
     case Action::Record:
     case Action::Collage: // its window
@@ -2278,6 +2280,10 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
     case CaptureSession::Action::Formula:
         if (m_callbacks.formula)
             m_callbacks.formula(picture, QRect(origin, picture.size()));
+        break;
+    case CaptureSession::Action::OpenQrLink:
+        if (const QString link = m_session.takePickedCode(); !link.isEmpty() && m_callbacks.openQrLink)
+            m_callbacks.openQrLink(link, QRect(origin, picture.size()));
         break;
     case CaptureSession::Action::Qr: {
         // Read off the GUI thread (a whole screen takes a few hundred ms); the

@@ -970,6 +970,10 @@
 <context>
     <name>CaptureCodeMarks</name>
     <message>
+        <source>Ctrl + 单击直接打开</source>
+        <translation>Ctrl + щелчок, чтобы открыть сразу</translation>
+    </message>
+    <message>
         <source>二维码里的链接：%1</source>
         <translation>Ссылка в QR-коде: %1</translation>
     </message>

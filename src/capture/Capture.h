@@ -162,6 +162,7 @@ public:
         // 二维码: the texts of the QR codes read in the selection (empty: none was
         // found) and where the selection was (physical, virtual desktop).
         std::function<void(const QStringList&, const QRect& where)> qr;
+        std::function<void(const QString& url, const QRect& where)> openQrLink;
         // The colour format C copies in (hex, rgb, hsl), when Shift alone changes it.
         std::function<void(const QString&)> colorFormatChanged;
         // Tab switched 只检测窗口 (#360): [Capture] WindowsOnly.
