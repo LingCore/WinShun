@@ -56,6 +56,34 @@ int main(int argc, char** argv)
         test.surface = parent;
         link::Face face {L"10:10", L"12/30", 0, 0};
         ShowWindow(host, SW_SHOW);
+        if (mode == "Tooltip") {
+            test.sink = host;
+            outer.UpdateLayout();
+            using Tips = x::Controls::ToolTipService;
+            auto initial = winrt::box_value(L"Clock");
+            auto latest = winrt::box_value(L"New time");
+            auto neighbor = winrt::box_value(L"Other");
+            Tips::SetToolTip(outer, neighbor);
+            Tips::SetToolTip(parent, initial);
+            if (!test.apply(host, face))
+                return 4;
+            const bool hidden = !Tips::GetToolTip(parent);
+            Tips::SetToolTip(parent, latest);
+            const bool updated = test.apply(host, face) && !Tips::GetToolTip(parent);
+            const bool isolated = Tips::GetToolTip(outer) == neighbor;
+            test.clear();
+            const bool restored = Tips::GetToolTip(parent) == latest;
+            Tips::SetToolTip(parent, nullptr);
+            test.icon = outer;
+            const bool wrapper = test.apply(host, face) && !Tips::GetToolTip(outer);
+            test.clear();
+            const bool reset = Tips::GetToolTip(outer) == neighbor;
+            printf("hidden=%d updated=%d isolated=%d restored=%d wrapper=%d reset=%d\n", hidden, updated, isolated,
+                restored, wrapper, reset);
+            src.Close();
+            DestroyWindow(host);
+            return hidden && updated && isolated && restored && wrapper && reset ? 0 : 6;
+        }
         while (GetTickCount64() < end && IsWindow(host)) {
             MSG m;
             while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {

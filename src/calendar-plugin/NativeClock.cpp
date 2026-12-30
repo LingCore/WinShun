@@ -165,6 +165,21 @@ struct ClockSite : winrt::implements<ClockSite, IObjectWithSite, IVisualTreeServ
                 clock->time = time;
                 clock->date = date;
                 clock->surface = parent;
+                protect([&] {
+                    auto ancestor = parent;
+                    for (int depth = 0; depth < 6; ++depth) {
+                        ancestor = x::Media::VisualTreeHelper::GetParent(ancestor).try_as<FrameworkElement>();
+                        if (!ancestor)
+                            break;
+                        const auto type = winrt::get_class_name(ancestor);
+                        if (type == L"SystemTray.IconView") {
+                            clock->icon = ancestor;
+                            break;
+                        }
+                        if (type == L"SystemTray.NotificationCenterButton")
+                            break;
+                    }
+                });
                 clocks.push_back(std::move(clock));
                 PostMessageW(window, refresh, 0, 0);
                 return;

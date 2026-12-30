@@ -54,7 +54,7 @@ template <class F> HRESULT protect(F&& f) noexcept
 // A discrete override leaves the shell's local value/binding in place.
 // Stopping it reveals what Explorer is currently displaying, even when the
 // system time, format, theme or date changed while we were connected.
-void overrideValue(const anim::Storyboard& board, const TextBlock& block, const wchar_t* property,
+void overrideValue(const anim::Storyboard& board, const FrameworkElement& block, const wchar_t* property,
     const winrt::Windows::Foundation::IInspectable& value)
 {
     anim::DiscreteObjectKeyFrame frame;
@@ -91,8 +91,12 @@ void line(const anim::Storyboard& board, const TextBlock& block, const wchar_t* 
 struct NativeFace {
     InstanceHandle handle {};
     winrt::weak_ref<TextBlock> time, date;
-    winrt::weak_ref<FrameworkElement> surface;
+    winrt::weak_ref<FrameworkElement> surface, icon;
     anim::Storyboard board {nullptr};
+    anim::Storyboard tooltip {nullptr};
+    winrt::weak_ref<FrameworkElement> tipOwner;
+    int64_t tipChange {};
+    bool tipReported = false;
     winrt::event_token down {}, up {}, cancelled {}, tap {}, doubleTap {}, contextTap {};
     int64_t timeChange {}, dateChange {};
     HWND sink {};
@@ -140,6 +144,50 @@ struct NativeFace {
                 board.Stop();
         });
         board = nullptr;
+        protect([&] {
+            if (auto owner = tipOwner.get(); owner && tipChange)
+                owner.UnregisterPropertyChangedCallback(x::Controls::ToolTipService::ToolTipProperty(), tipChange);
+        });
+        tipChange = 0;
+        tipOwner = nullptr;
+        tipReported = false;
+        protect([&] {
+            if (tooltip)
+                tooltip.Stop();
+        });
+        tooltip = nullptr;
+    }
+
+    void hideTooltip(const FrameworkElement& clock)
+    {
+        using Tips = x::Controls::ToolTipService;
+        // The tooltip can be on the content or on its individual tray icon.
+        // Never override the shared notification button or the tray itself.
+        auto owner = tipOwner.get();
+        if (!owner) {
+            owner = Tips::GetToolTip(clock) ? clock : icon.get();
+            if (!owner || !Tips::GetToolTip(owner))
+                return;
+            tipOwner = owner;
+            if (sink) {
+                tipChange = owner.RegisterPropertyChangedCallback(Tips::ToolTipProperty(),
+                    [w = sink](auto const&, auto const&) noexcept { PostMessageW(w, refresh, 0, 0); });
+            }
+        }
+        if (!Tips::GetToolTip(owner))
+            return;
+        // Mask the attached value without replacing the shell's binding.
+        // Stopping the animation reveals the latest value, even after a tick.
+        if (tooltip)
+            tooltip.Stop();
+        tooltip = anim::Storyboard();
+        overrideValue(tooltip, owner, L"(ToolTipService.ToolTip)", nullptr);
+        tooltip.Begin();
+        tooltip.SkipToFill();
+        if (sink && !tipReported) {
+            PostMessageW(input->owner, link::tipStatus, !Tips::GetToolTip(owner), 0);
+            tipReported = true;
+        }
     }
 
     void connectInput(const FrameworkElement& target)
@@ -191,6 +239,7 @@ struct NativeFace {
         if (!top || !bottom || !target || !target.XamlRoot())
             return false;
         input->owner = client;
+        protect([&] { hideTooltip(target); });
         if (board && last == face && (!face.tone || theme == top.ActualTheme()) && top.Text() == face.time
             && (!face.date[0] || bottom.Text() == face.date))
             return true;

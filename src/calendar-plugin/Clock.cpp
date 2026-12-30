@@ -305,6 +305,10 @@ LRESULT CALLBACK Clock::receive(HWND w, UINT msg, WPARAM wp, LPARAM lp)
                 Qt::QueuedConnection);
             return 0;
         }
+        if (msg == link::tipStatus) {
+            diagnostics::record(u"calendar-clock"_s, {{u"stage"_s, u"tooltip"_s}, {u"hidden"_s, wp != 0}});
+            return 0;
+        }
         if (msg == link::status) {
             self->acknowledged = GetTickCount64();
             if (wp)
