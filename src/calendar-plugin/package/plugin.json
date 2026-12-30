@@ -7,7 +7,7 @@
   "author": "LingCore",
   "homepage": "https://github.com/LingCore/WinShun",
   "license": "MIT",
-  "minWinShun": "0.99.35",
+  "minWinShun": "0.99.36",
   "runtime": {"mode":"resident","program":"WinShunCalendar.exe","qt":"host","qtVersion":"6.12.0","start":"eager","idleExitSec":0,"sandbox":"normal","timeoutMs":5000,"memoryMB":512},
   "permissions": ["ui","notifications","files:write"],
   "settingsWindow": true,

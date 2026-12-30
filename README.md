@@ -96,7 +96,7 @@
 | [按意思找](docs/使用说明.md#ai-与模型) | `? 去年报销的规定`，不记得原词也能按意思找到文档 | 插件库 |
 | [翻译](docs/使用说明.md#ai-与模型) | `tr 句子` 翻译，`dict 单词` 查离线英汉词典，`dict ねこ` 查离线日英词典，`aidict 单词` 用 AI 解释；支持智谱 GLM 等免费模型、百度翻译 / DeepL / 微软机器翻译和本地离线模型，截图翻译也用它 | 插件库 |
 | [本地模型](docs/使用说明.md#ai-与模型) | 在这台电脑上跑 AI 模型，内容不出本机：翻译、AI 释义、按意思找选它就能离线用，也能在浏览器里和它对话、给别的软件当接口；`llm` 看状态 | 插件库 |
-| [时钟与日历](docs/使用说明.md#时钟与日历) | 自定义 Windows 11 原生任务栏时钟并隐藏时钟悬浮提示，查看农历、节气和调休，记录生日、纪念日和倒数日 | 可选插件 |
+| [时钟与日历](docs/使用说明.md#时钟与日历) | 自定义 Windows 11 原生任务栏时钟并隐藏时钟悬浮提示，查看农历、节气和调休，记录生日、纪念日和倒数日 | 插件库 |
 | [一言](docs/使用说明.md#一言) | 空搜索框显示日期、时间或短句。可导入 TXT 句库，按自定间隔顺序或随机轮换 | 插件库 |
 | [网页搜索](docs/使用说明.md#网页搜索) | `baidu 天气`、`zhihu 显卡` | 插件库 |
 | 浏览器书签 | `bm 关键词`，搜 Chrome、Edge 的书签，拼音也行；打开开关后 `bh 关键词` 搜浏览历史 | 插件库 |
@@ -225,6 +225,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.99.36**
+
+- **时钟与日历 1.2.0**（#920）：自定义 Windows 11 原生任务栏时钟、农历/节气/调休月历与可点击跳转的农历/公历提醒。
+- **收藏仅图标无字模式**：在「设置 › 结果列表 › 收藏的样式」三选一中新增「仅图标」，收紧网格、隐藏常驻名称，悬停查看全名与路径。
+- **截图与录屏 1.12.0 & 翻译 2.16.0**：截图翻译支持在线与本地模型流式预览和限流协调重试；支持录屏中正常截图、圆角贴图边框与阴影、Ctrl 单击二维码按钮直达网页（#919），并修复跨 DPI 缩放切屏时的窗口裁切问题。
+
+详见 [0.99.36 发布说明](docs/release-notes/v0.99.36.md)。
+
 **0.99.35**
 
 - 截图另存为时能看到文件大小，选 JPEG 或 WebP 还能调画质。把鼠标停在「识别文字」上就能选「识别文字并复制」。
@@ -247,14 +255,7 @@ winget install LingCore.WinShun
 - **打开和另存为** 对话框里的 Ctrl+G 可以改键。**截图与录屏 1.10.3** 支持拖动滑条预览圆角，滚轮每格微调 1 像素。
 - **十六进制预览** 在文件属性未变时复用已显示的内容，来回切换更快（#901）。
 
-详见 [0.99.33 发布说明](docs/release-notes/v0.99.33.md)。
-
-**0.99.32**
-
-- **二进制文件只读十六进制预览**（#895）：按空格或 `Alt+P` 预览 `.bin`、`.rom`、`.fw` 等文件时默认直接显示前 256 KB 十六进制与 ASCII 布局，读完即释句柄不锁编译与烧录，支持窄窗 8 字节自适应与复制；其他本地二进制文件也可在标题栏一键切换。
-- **汇编/文本预览主题统一与滚轮顺滑**（#896）：跳过白底系统文本预览组件，使 `.asm` 等纯文本统一跟随 Win顺 深浅色主题；为文本、目录树与表格预览统一接入平滑滚轮消除过大惯性；修复运行状况页内存分布条与任务进度条溢出边界。
-
-详见 [0.99.32 发布说明](docs/release-notes/v0.99.32.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.99.33 发布说明](docs/release-notes/v0.99.33.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -414,7 +415,7 @@ Some plugins come with WinShun; the rest are installed when you want them from *
 | Search by meaning | `? last year's expense rules` | Plugin library |
 | Translate | `tr sentence` to translate, `dict word`, `dict 银行` and `dict ねこ` for offline English, Chinese and Japanese dictionaries, `aidict word` for AI explanations; supports free models such as Zhipu GLM, Baidu / DeepL / Microsoft machine translation, and local offline models; screenshot translation uses it too | Plugin library |
 | Local models | Runs an AI model on this PC: Translate and Search by meaning work offline with it and nothing leaves the computer; `llm` shows its state | Plugin library |
-| [Clock and calendar](docs/features.en.md#clock-and-calendar) | Customize the native Windows 11 taskbar clock (tabular seconds, lunar/solar terms, zero-flash tooltip suppression, Shift/middle-click Notification Center), native Mica/Acrylic calendar with quick year/month picker, direct lunar entry, milestones, and clickable reminders | Optional plugin |
+| [Clock and calendar](docs/features.en.md#clock-and-calendar) | Customize the native Windows 11 taskbar clock (tabular seconds, lunar/solar terms, zero-flash tooltip suppression, Shift/middle-click Notification Center), native Mica/Acrylic calendar with quick year/month picker, direct lunar entry, milestones, and clickable reminders | Plugin library |
 | [One line](docs/features.en.md#one-line) | Show a clock or quotes in the empty search box. Import TXT lists and cycle or shuffle at custom intervals | Plugin library |
 | Web search | `baidu 天气`, `zhihu 显卡` | Plugin library |
 | Browser bookmarks | `bm words` searches Chrome and Edge bookmarks, pinyin too; once turned on, `bh words` searches the browsing history | Plugin library |
@@ -543,6 +544,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.99.36**
+
+- **Clock and calendar 1.2.0** (#920): native Windows 11 taskbar clock customization, Chinese lunar/solar-term/holiday calendar, and clickable solar/lunar reminders.
+- **Icons only favorites mode**: added **Icons only** to Settings › Result list › Favorites style for a tighter caption-free icon grid with full name and path on hover.
+- **Screenshot and recording 1.12.0 & Translate 2.16.0**: live streaming translation preview for online and local models with coordinated rate-limit backoff; capture during active recording, curved borders and soft shadows for rounded pins, Ctrl-click QR buttons to open links directly (#919), and cross-DPI window clipping fixes.
+
+See the [0.99.36 release notes](docs/release-notes/v0.99.36.md).
+
 **0.99.35**
 
 - Save As shows the estimated screenshot size and lets you adjust JPEG or WebP quality. Hover over Recognize text to copy the text directly.
@@ -565,14 +574,7 @@ See the [0.99.34 release notes](docs/release-notes/v0.99.34.md).
 - **Open and Save As** dialogs now let you reassign Ctrl+G. In **Screenshot and recording 1.10.3**, drag the slider to preview rounded corners or turn the wheel one pixel at a time.
 - **Hex preview** switches back to previously shown bytes or file details faster when file attributes are unchanged (#901).
 
-See the [0.99.33 release notes](docs/release-notes/v0.99.33.md).
-
-**0.99.32**
-
-- **Read-only hexadecimal preview for binary files** (#895): `.bin`, `.rom`, `.fw` and other binary files open directly in a read-only hex and ASCII view of the first 256 KB without locking file handles, with 16/8-byte adaptive width and copy support; other local binaries offer a one-click Hex toggle in the header.
-- **Themed `.asm`/text preview, smooth wheel scroll & Health bar fix** (#896): skips Windows' white-background TXT previewer so `.asm` and plain-text files follow WinShun's light and dark themes; adds smooth wheel scrolling to text, tree and table previews; fixes memory bar and progress bar overflow on the Health page.
-
-See the [0.99.32 release notes](docs/release-notes/v0.99.32.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.99.33 release notes](docs/release-notes/v0.99.33.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
