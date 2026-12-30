@@ -94,7 +94,7 @@
 | [按意思找](docs/使用说明.md#ai-与模型) | `? 去年报销的规定`，不记得原词也能按意思找到文档 | 插件库 |
 | [翻译](docs/使用说明.md#ai-与模型) | `tr 句子` 翻译，`dict 单词` 查离线英汉词典，`dict ねこ` 查离线日英词典，`aidict 单词` 用 AI 解释；支持智谱 GLM 等免费模型、百度翻译 / DeepL / 微软机器翻译和本地离线模型，截图翻译也用它 | 插件库 |
 | [本地模型](docs/使用说明.md#ai-与模型) | 在这台电脑上跑 AI 模型，内容不出本机：翻译、AI 释义、按意思找选它就能离线用，也能在浏览器里和它对话、给别的软件当接口；`llm` 看状态 | 插件库 |
-| [时钟与日历](docs/使用说明.md#时钟与日历) | 自定义任务栏时钟，点开看农历、节气和调休，记录生日、纪念日和倒数日 | 可选插件 |
+| [时钟与日历](docs/使用说明.md#时钟与日历) | 自定义 Windows 11 原生任务栏时钟，查看农历、节气和调休，记录生日、纪念日和倒数日 | 可选插件 |
 | [一言](docs/使用说明.md#一言) | 空搜索框显示日期、时间或短句。可导入 TXT 句库，按自定间隔顺序或随机轮换 | 插件库 |
 | [网页搜索](docs/使用说明.md#网页搜索) | `baidu 天气`、`zhihu 显卡` | 插件库 |
 | 浏览器书签 | `bm 关键词`，搜 Chrome、Edge 的书签，拼音也行；打开开关后 `bh 关键词` 搜浏览历史 | 插件库 |
@@ -410,7 +410,7 @@ Some plugins come with WinShun; the rest are installed when you want them from *
 | Search by meaning | `? last year's expense rules` | Plugin library |
 | Translate | `tr sentence` to translate, `dict word`, `dict 银行` and `dict ねこ` for offline English, Chinese and Japanese dictionaries, `aidict word` for AI explanations; supports free models such as Zhipu GLM, Baidu / DeepL / Microsoft machine translation, and local offline models; screenshot translation uses it too | Plugin library |
 | Local models | Runs an AI model on this PC: Translate and Search by meaning work offline with it and nothing leaves the computer; `llm` shows its state | Plugin library |
-| [Clock and calendar](docs/features.en.md#clock-and-calendar) | Customize the taskbar clock, check the Chinese calendar and set birthday, anniversary or countdown reminders | Optional plugin |
+| [Clock and calendar](docs/features.en.md#clock-and-calendar) | Customize the native Windows 11 clock, check the Chinese calendar and set birthday, anniversary or countdown reminders | Optional plugin |
 | [One line](docs/features.en.md#one-line) | Show a clock or quotes in the empty search box. Import TXT lists and cycle or shuffle at custom intervals | Plugin library |
 | Web search | `baidu 天气`, `zhihu 显卡` | Plugin library |
 | Browser bookmarks | `bm words` searches Chrome and Edge bookmarks, pinyin too; once turned on, `bh words` searches the browsing history | Plugin library |

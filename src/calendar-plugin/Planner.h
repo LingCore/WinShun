@@ -34,6 +34,7 @@ public:
     Q_INVOKABLE void move(int months, int days);
     Q_INVOKABLE QString describe(const QString& iso) const;
     Q_INVOKABLE QString format(const QString& pattern) const;
+    static QString clockText(const QDateTime& now, const QString& pattern);
     Q_INVOKABLE bool configure(const QJsonObject& values);
     Q_INVOKABLE bool save(int index, const QJsonObject& values);
     Q_INVOKABLE bool remove(int index);

@@ -3,6 +3,8 @@
 #include "Manifest.h"
 
 #include <QFile>
+#include <QLocale>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -13,6 +15,25 @@ using namespace Qt::StringLiterals;
 class CalendarTest : public QObject {
     Q_OBJECT
 private slots:
+    void clockFormat()
+    {
+        QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        Planner planner(folder.path());
+        const auto restore = qScopeGuard([locale = QLocale()] { QLocale::setDefault(locale); });
+        QLocale::setDefault(QLocale(QLocale::Chinese, QLocale::China));
+        const QDateTime now(QDate(2027, 2, 6), QTime(13, 14, 15));
+        QCOMPARE(Planner::clockText(now, u"HH:mm:ss {lunar}"_s), u"13:14:15 正月初一"_s);
+        QLocale::setDefault(QLocale::c());
+        QCOMPARE(Planner::clockText(now, u"HH:mm {lunar}"_s), u"13:14 1/1"_s);
+        auto settings = QJsonObject::fromVariantMap(planner.clock());
+        settings.insert(u"bottom"_s, u"{lunar}"_s);
+        QVERIFY(planner.configure(settings));
+        settings.insert(u"top"_s, u"HH:mm\nss"_s);
+        QVERIFY(!planner.configure(settings));
+        QCOMPARE(Planner(folder.path()).clock().value(u"bottom"_s).toString(), u"{lunar}"_s);
+    }
+
     void simultaneousAlertsSurviveHostCoalescing()
     {
         QTemporaryDir dir;

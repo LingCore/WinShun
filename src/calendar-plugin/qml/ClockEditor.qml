@@ -7,7 +7,7 @@ ColumnLayout {
     id: form
     required property Planner planner
     readonly property var settings: planner.clock
-    readonly property var patterns: ["HH:mm", "HH:mm:ss", "h:mm AP"]
+    readonly property var patterns: ["HH:mm", "HH:mm:ss", Qt.locale().name.startsWith("zh") ? "AP h:mm" : "h:mm AP"]
     signal done()
     spacing: 10
     function submit() {
@@ -55,9 +55,8 @@ ColumnLayout {
                             textFormat: Text.PlainText
                             elide: Text.ElideRight
                             color: [Theme.text, Theme.accent, Theme.success][tone.currentIndex] ?? Theme.text
-                            font.family: ["Segoe UI", "Consolas", "Microsoft YaHei UI"][face.currentIndex] ?? "Segoe UI"
-                            font.weight: index ? Font.Normal : Font.DemiBold
-                            font.pixelSize: index ? 14 : 22
+                            font.family: ["Segoe UI Variable Text", "Consolas", "Microsoft YaHei UI"][face.currentIndex] ?? "Segoe UI"
+                            font.pixelSize: Theme.fontBody
                         }
                     }
                 }
@@ -66,7 +65,7 @@ ColumnLayout {
             ChoiceBox {
                 id: mode
                 Layout.fillWidth: true
-                model: [qsTr("Win顺 时钟"), qsTr("系统时钟")]
+                model: [qsTr("自定义系统时钟"), qsTr("保留系统时钟")]
                 currentIndex: form.settings.enabled ? 0 : 1
             }
             RowLayout {
@@ -107,7 +106,7 @@ ColumnLayout {
             Text {
                 Layout.columnSpan: 2
                 Layout.fillWidth: true
-                text: qsTr("HH:mm:ss 时分秒  ·  M/d 月日  ·  ddd 星期")
+                text: qsTr("HH:mm:ss 时分秒  ·  M/d 月日  ·  ddd 星期  ·  {lunar} 农历")
                 color: Theme.subtext
                 font.pixelSize: Theme.fontCaption
                 wrapMode: Text.Wrap
@@ -116,7 +115,7 @@ ColumnLayout {
             ChoiceBox {
                 id: face
                 Layout.fillWidth: true
-                model: ["Segoe UI", "Consolas", "Microsoft YaHei UI"]
+                model: [qsTr("跟随任务栏"), "Consolas", "Microsoft YaHei UI"]
                 currentIndex: form.settings.font
             }
             Label { text: qsTr("颜色") }
@@ -129,7 +128,7 @@ ColumnLayout {
             Text {
                 Layout.columnSpan: 2
                 Layout.fillWidth: true
-                text: form.planner.fallback || qsTr("时钟沿用系统宽度，文字过长会缩小或省略。")
+                text: form.planner.fallback || qsTr("只更改 Windows 11 任务栏时钟，点击时间打开日历。")
                 color: form.planner.fallback ? Theme.caution : Theme.subtext
                 font.pixelSize: Theme.fontCaption
                 wrapMode: Text.Wrap

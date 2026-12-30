@@ -158,11 +158,7 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
         QTimer::singleShot(600, &app, [&] {
             const auto out = option(u"--output"_s);
             const auto image = panel->grabWindow();
-            bool ok = !out.isEmpty() && QDir().mkpath(out) && image.save(out + u"/calendar.png"_s);
-            ok = ok
-                && Clock::render(
-                    planner.clock(), QSize(112, 72), 144, look.value(u"themeSetting").toString() == u"dark", false)
-                       .save(out + u"/clock.png"_s);
+            const bool ok = !out.isEmpty() && QDir().mkpath(out) && image.save(out + u"/calendar.png"_s);
             app.exit(ok ? 0 : 4);
         });
     } else {
@@ -215,15 +211,9 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
                 u"winshun/status"_s, {{u"text"_s, text}, {u"tone"_s, text.isEmpty() ? u"ok"_s : u"error"_s}});
         };
         QObject::connect(&planner, &Planner::problem, &app, report);
-        QObject::connect(&clock, &Clock::available, &app, [&](bool ok) {
-            const QString why
-                = ok ? QString() : Planner::tr("未找到任务栏时钟。请检查系统时间是否显示，或搜索 cal 打开日历。");
+        QObject::connect(&clock, &Clock::availability, &app, [&](const QString& why) {
             if (why != planner.fallback) {
                 planner.fallback = why;
-                if (!ok) {
-                    qWarning("calendar: clock not found, retrying");
-                    ws::diagnostics::record(u"calendar-clock"_s, {{u"stage"_s, u"locate"_s}, {u"retry"_s, true}});
-                }
                 emit planner.problem();
             }
         });

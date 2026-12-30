@@ -1,292 +1,311 @@
 #include "Clock.h"
 
+#include "DiagnosticLog.h"
+#include "Planner.h"
+#include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDateTime>
-#include <QLocale>
-#include <QPainter>
+#include <QDir>
+#include <QFile>
+#include <QOperatingSystemVersion>
+#include <QPointer>
+#include <QStandardPaths>
 #include <QThreadPool>
-#include <QRegularExpression>
+#include <tlhelp32.h>
 #include <ole2.h>
-#include <UIAutomation.h>
-#include <wrl/client.h>
+#include <xamlOM.h>
+#include <thread>
 
 using namespace Qt::StringLiterals;
-using Microsoft::WRL::ComPtr;
 namespace ws::calendar {
 namespace {
-constexpr wchar_t widget[] = L"WinShun.Calendar.Clock";
-
-QRect bounds(HWND w)
+DWORD processOf(HWND w)
 {
-    RECT r {};
-    GetWindowRect(w, &r);
-    return QRect(r.left, r.top, r.right - r.left, r.bottom - r.top);
+    DWORD id = 0;
+    if (w)
+        GetWindowThreadProcessId(w, &id);
+    return id;
 }
 
-bool darkBar()
+// Only the current desktop's actual shell, never an arbitrary window or
+// process supplied by a command, plugin setting or other caller.
+DWORD taskbarProcess()
 {
-    DWORD light = 1, size = sizeof(light);
-    RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
-        L"SystemUsesLightTheme", RRF_RT_REG_DWORD, nullptr, &light, &size);
-    return !light;
+    const auto pid = processOf(GetShellWindow());
+    if (!pid || pid != processOf(FindWindowW(L"Shell_TrayWnd", nullptr)))
+        return 0;
+    return pid;
 }
 
-// Windows 11 has no clock HWND. Do not assume the rightmost tray item is
-// the clock: notifications and Show Desktop can both be to its right.
-QRect measure(HWND bar, IUIAutomation* ui, IUIAutomationCondition* condition)
+HWND endpoint(DWORD pid)
 {
-    const auto area = bounds(bar);
-    if (area.isEmpty())
-        return {};
-    if (auto tray = FindWindowExW(bar, nullptr, L"TrayNotifyWnd", nullptr)) {
-        HWND c = FindWindowExW(tray, nullptr, L"TrayClockWClass", nullptr);
-        if (c && IsWindowVisible(c) && area.contains(bounds(c)))
-            return bounds(c).translated(-area.topLeft());
-    }
-    if (auto c = FindWindowExW(bar, nullptr, L"ClockButton", nullptr);
-        c && IsWindowVisible(c) && area.contains(bounds(c)))
-        return bounds(c).translated(-area.topLeft());
-    ComPtr<IUIAutomationElement> root;
-    ComPtr<IUIAutomationElementArray> found;
-    if (!ui || !condition || FAILED(ui->ElementFromHandle(bar, &root)) || !root
-        || FAILED(root->FindAll(TreeScope_Descendants, condition, &found)) || !found)
-        return {};
-    int count = 0;
-    found->get_Length(&count);
-    QRect match;
-    for (int i = 0; i < count; ++i) {
-        ComPtr<IUIAutomationElement> item;
-        if (FAILED(found->GetElement(i, &item)) || !item)
-            continue;
-        BSTR name = nullptr;
-        RECT r {};
-        item->get_CurrentName(&name);
-        const auto accessible = QString::fromWCharArray(name);
-        SysFreeString(name);
-        static const QRegularExpression time(u"[0-9]{1,2}[:.][0-9]{2}"_s);
-        if (!time.match(accessible).hasMatch() || FAILED(item->get_CurrentBoundingRectangle(&r)))
-            continue;
-        const QRect pos(r.left, r.top, r.right - r.left, r.bottom - r.top);
-        if (!area.contains(pos) || !match.isEmpty() || pos.width() > MulDiv(220, int(GetDpiForWindow(bar)), 96))
-            return {};
-        match = pos.translated(-area.topLeft());
-    }
-    return match;
+    HWND w = FindWindowExW(HWND_MESSAGE, nullptr, link::receiver, nullptr);
+    return w && processOf(w) == pid ? w : nullptr;
 }
 
-QHash<HWND, QRect> positions()
+bool hasOtherStyler()
 {
-    ComPtr<IUIAutomation> ui;
-    ComPtr<IUIAutomationCondition> condition;
-    if (SUCCEEDED(CoCreateInstance(__uuidof(CUIAutomation8), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&ui)))) {
-        ComPtr<IUIAutomation2> timed;
-        if (SUCCEEDED(ui.As(&timed))) {
-            timed->put_ConnectionTimeout(1200);
-            timed->put_TransactionTimeout(1200);
-        }
-        VARIANT v {};
-        v.vt = VT_BSTR;
-        v.bstrVal = SysAllocString(L"SystemTray.OmniButton");
-        ui->CreatePropertyCondition(UIA_ClassNamePropertyId, v, &condition);
-        VariantClear(&v);
-    }
-    QHash<HWND, QRect> result;
-    for (auto type : {L"Shell_TrayWnd", L"Shell_SecondaryTrayWnd"}) {
-        HWND bar = nullptr;
-        while ((bar = FindWindowExW(nullptr, bar, type, nullptr))) {
-            const auto pos = measure(bar, ui.Get(), condition.Get());
-            if (pos.width() >= 32 && pos.height() >= 20)
-                result.insert(bar, pos);
+    const auto list = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (list == INVALID_HANDLE_VALUE)
+        return true;
+    PROCESSENTRY32W item {};
+    item.dwSize = sizeof(item);
+    bool conflict = false;
+    for (BOOL ok = Process32FirstW(list, &item); ok; ok = Process32NextW(list, &item)) {
+        if (!_wcsicmp(item.szExeFile, L"TranslucentTB.exe") || !_wcsicmp(item.szExeFile, L"Windhawk.exe")
+            || !_wcsicmp(item.szExeFile, L"ExplorerBlurMica.exe")) {
+            conflict = true;
+            break;
         }
     }
-    return result;
+    CloseHandle(list);
+    return conflict;
+}
+
+// Explorer holds the XAML extension until sign-out. Keep it off the plugin
+// update path and verify the cached copy against the shipped module.
+QString extension()
+{
+    const QString name = u"WinShunCalendarFace.dll"_s;
+    const auto source = QCoreApplication::applicationDirPath() + u'/' + name;
+    const auto digest = [](const QString& path) {
+        QFile file(path);
+        QCryptographicHash hash(QCryptographicHash::Sha256);
+        if (!file.open(QIODevice::ReadOnly) || !hash.addData(&file))
+            return QByteArray();
+        return hash.result().toHex();
+    };
+    const auto id = digest(source);
+    const auto base = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+    if (id.isEmpty() || base.isEmpty())
+        return {};
+    const auto dir = base + u"/clock/"_s + QString::fromLatin1(id);
+    const auto target = dir + u'/' + name;
+    if (!QDir().mkpath(dir))
+        return {};
+    if (!QFile::exists(target) && !QFile::copy(source, target))
+        return {};
+    return digest(target) == id ? QDir::toNativeSeparators(target) : QString();
+}
+
+HRESULT connectClock()
+{
+    const DWORD pid = taskbarProcess();
+    if (!pid)
+        return HRESULT_FROM_WIN32(ERROR_NOT_READY);
+    if (endpoint(pid))
+        return S_OK;
+    if (hasOtherStyler())
+        return HRESULT_FROM_WIN32(ERROR_BUSY);
+    const auto path = extension().toStdWString();
+    if (path.empty())
+        return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
+    const auto xaml = LoadLibraryExW(L"Windows.UI.Xaml.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (!xaml)
+        return HRESULT_FROM_WIN32(GetLastError());
+    const auto initialize
+        = reinterpret_cast<decltype(&InitializeXamlDiagnosticsEx)>(GetProcAddress(xaml, "InitializeXamlDiagnosticsEx"));
+    if (!initialize)
+        return E_NOTIMPL;
+    HRESULT result = E_FAIL;
+    // Each XAML island has its own diagnostics endpoint. Only the site on
+    // the primary taskbar's UI thread publishes a clock receiver.
+    for (int index = 1; index <= 8 && taskbarProcess() == pid; ++index) {
+        if (endpoint(pid))
+            return S_OK;
+        const auto name = L"VisualDiagConnection" + std::to_wstring(index);
+        std::jthread([&]() noexcept {
+            try {
+                result = initialize(name.c_str(), pid, nullptr, path.c_str(), link::clockClass, nullptr);
+            } catch (...) {
+                result = E_FAIL;
+            }
+        }).join();
+        if (SUCCEEDED(result)) {
+            for (int n = 0; n < 10 && !endpoint(pid); ++n)
+                Sleep(30);
+        }
+        if (result == E_ACCESSDENIED)
+            break;
+    }
+    return endpoint(pid) ? S_OK : FAILED(result) ? result : HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
+}
+
+bool send(HWND from, HWND to, link::Face* face)
+{
+    COPYDATASTRUCT message {link::format, face ? DWORD(sizeof(*face)) : 0, face};
+    DWORD_PTR answer {};
+    return SendMessageTimeoutW(to, WM_COPYDATA, reinterpret_cast<WPARAM>(from), reinterpret_cast<LPARAM>(&message),
+               SMTO_ABORTIFHUNG | SMTO_BLOCK, 100, &answer)
+        && answer;
 }
 } // namespace
 
+Clock::Clock()
+{
+    timer.setSingleShot(true);
+    timer.setTimerType(Qt::PreciseTimer);
+    connect(&timer, &QTimer::timeout, this, &Clock::tick);
+}
+
 Clock::~Clock()
 {
-    for (auto child : std::as_const(children))
-        DestroyWindow(child);
-    if (started)
-        UnregisterClassW(widget, GetModuleHandleW(nullptr));
+    clear();
+    if (sender)
+        DestroyWindow(sender);
+}
+
+void Clock::clear()
+{
+    timer.stop();
+    if (receiver && processOf(receiver) == shell)
+        send(sender, receiver, nullptr);
+    receiver = nullptr;
+    acknowledged = 0;
 }
 
 void Clock::apply(QVariantMap settings)
 {
     prefs = std::move(settings);
-    if (!started) {
-        started = true;
+    if (!prefs.value(u"enabled"_s).toBool()) {
+        clear();
+        blocked = false;
+        report({});
+        return;
+    }
+    if (!sender) {
         WNDCLASSW wc {};
         wc.hInstance = GetModuleHandleW(nullptr);
-        wc.lpfnWndProc = dispatch;
-        wc.lpszClassName = widget;
-        wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+        wc.lpfnWndProc = receive;
+        wc.lpszClassName = link::sender;
         RegisterClassW(&wc);
-        connect(&check, &QTimer::timeout, this, &Clock::locate);
-        refresh.setSingleShot(true);
-        refresh.setTimerType(Qt::PreciseTimer);
-        connect(&refresh, &QTimer::timeout, this, &Clock::paint);
+        sender = CreateWindowExW(0, link::sender, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, wc.hInstance, this);
     }
-    if (!prefs.value(u"enabled"_s).toBool()) {
-        check.stop();
-        refresh.stop();
-        attach({});
-        return;
-    }
-    check.start(15000);
-    locate();
-    paint();
+    tick();
 }
 
-void Clock::locate()
+void Clock::report(const QString& reason, HRESULT code)
 {
-    if (reading)
+    if (issue == reason)
         return;
-    reading = true;
-    // UIA can block on Explorer. Only the resulting rectangles reach the GUI.
-    QThreadPool::globalInstance()->start([this] {
-        const HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        QHash<HWND, QRect> result;
-        try {
-            if (SUCCEEDED(hr))
-                result = positions();
-        } catch (...) {
-            qWarning("calendar: clock measurement");
-        }
-        if (SUCCEEDED(hr))
-            CoUninitialize();
-        QMetaObject::invokeMethod(
-            this,
-            [this, result] {
-                reading = false;
-                if (check.isActive())
-                    attach(result);
-            },
-            Qt::QueuedConnection);
-    });
+    issue = reason;
+    if (!issue.isEmpty()) {
+        qWarning("calendar: native clock unavailable (0x%08lx)", static_cast<unsigned long>(code));
+        diagnostics::record(
+            u"calendar-clock"_s, {{u"stage"_s, u"native"_s}, {u"code"_s, int(code)}, {u"fallback"_s, true}});
+    }
+    emit availability(issue);
 }
 
-void Clock::attach(const QHash<HWND, QRect>& locations)
+void Clock::tick()
 {
-    for (HWND bar : children.keys()) {
-        if (!locations.contains(bar) || !IsWindow(children.value(bar)))
-            DestroyWindow(children.take(bar));
+    if (starting || blocked || !prefs.value(u"enabled"_s).toBool())
+        return;
+    if (!sender || QOperatingSystemVersion::current().microVersion() < 22621) {
+        report(tr("原生时钟需要 Windows 11 22H2 或更高版本，可搜索 cal 打开日历。"), E_NOTIMPL);
+        return;
     }
-    bool changed = false;
-    for (auto i = locations.cbegin(); i != locations.cend(); ++i) {
-        HWND bar = i.key();
-        auto child = children.value(bar);
-        if (!child) {
-            child = CreateWindowExW(WS_EX_LAYERED | WS_EX_NOPARENTNOTIFY, widget, L"Win顺", WS_CHILD | WS_CLIPSIBLINGS,
-                0, 0, 0, 0, bar, nullptr, GetModuleHandleW(nullptr), this);
-            if (!child) {
-                qWarning("calendar: clock window (%lu)", GetLastError());
-                continue;
+    const auto pid = taskbarProcess();
+    if (!pid) {
+        clear();
+        timer.start(3000);
+        return;
+    }
+    const auto now = GetTickCount64();
+    if (shell && shell != pid && started && now - started < 60000) {
+        clear();
+        blocked = true;
+        report(tr("任务栏刚刚重启，已保留系统时钟。可搜索 cal 打开日历。"), E_ABORT);
+        return;
+    }
+    shell = pid;
+    receiver = endpoint(pid);
+    if (!receiver) {
+        starting = true;
+        started = now;
+        QThreadPool::globalInstance()->start([self = QPointer<Clock>(this)] {
+            HRESULT hr = E_FAIL;
+            try {
+                hr = connectClock();
+            } catch (...) {
+                hr = E_FAIL;
             }
-            children.insert(bar, child);
-        }
-        const auto r = i.value();
-        if (bounds(child).translated(-bounds(bar).topLeft()) != r || !IsWindowVisible(child)) {
-            SetWindowPos(child, HWND_TOP, r.x(), r.y(), r.width(), r.height(), SWP_NOACTIVATE | SWP_SHOWWINDOW);
-            changed = true;
-        }
+            QMetaObject::invokeMethod(
+                qApp,
+                [self, hr] {
+                    if (!self)
+                        return;
+                    self->starting = false;
+                    if (!self->prefs.value(u"enabled"_s).toBool())
+                        return;
+                    if (FAILED(hr) || !endpoint(self->shell)) {
+                        self->blocked = true;
+                        self->report(hr == HRESULT_FROM_WIN32(ERROR_BUSY)
+                                ? tr("其他工具正在调整任务栏，已保留系统时钟。可搜索 cal 打开日历。")
+                                : tr("系统时钟未改动，可搜索 cal 打开日历。请导出 WinShun-diagnostics.zip（%1）")
+                                      .arg(QString::number(ULONG(hr), 16)),
+                            hr);
+                        return;
+                    }
+                    self->tick();
+                },
+                Qt::QueuedConnection);
+        });
+        return;
     }
-    if (changed)
-        paint();
-    const HWND primary = FindWindowW(L"Shell_TrayWnd", nullptr);
-    emit available(!check.isActive() || (primary && IsWindowVisible(children.value(primary))));
+    const auto current = QDateTime::currentDateTime();
+    const auto top = prefs.value(u"top"_s).toString(), bottom = prefs.value(u"bottom"_s).toString();
+    link::Face face;
+    const auto time = Planner::clockText(current, top), date = Planner::clockText(current, bottom);
+    face.font = prefs.value(u"font"_s).toInt();
+    face.tone = prefs.value(u"tone"_s).toInt();
+    if (time.isEmpty() || time.size() >= 96 || date.size() >= 96) {
+        clear();
+        report(tr("时钟文字过长或为空，请缩短格式。"), E_INVALIDARG);
+        return;
+    }
+    time.toWCharArray(face.time);
+    date.toWCharArray(face.date);
+    if (!send(sender, receiver, &face) || (acknowledged && now - acknowledged > 10000)) {
+        clear();
+        report(tr("任务栏未响应，保留系统时钟并稍后重试。"), HRESULT_FROM_WIN32(ERROR_TIMEOUT));
+        timer.start(5000);
+        return;
+    }
+    if (!acknowledged)
+        acknowledged = now;
+    const int interval = (top + bottom).contains(u's') ? 1000 : 30000;
+    timer.start(interval - int(current.toMSecsSinceEpoch() % interval));
 }
 
 bool Clock::underPointer() const
 {
-    POINT p {};
-    GetCursorPos(&p);
-    return children.values().contains(WindowFromPoint(p));
+    POINT point {};
+    GetCursorPos(&point);
+    const auto root = GetAncestor(WindowFromPoint(point), GA_ROOT);
+    return root && (link::named(root, L"Shell_TrayWnd") || link::named(root, L"Shell_SecondaryTrayWnd"));
 }
 
-LRESULT CALLBACK Clock::dispatch(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+LRESULT CALLBACK Clock::receive(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
     if (msg == WM_NCCREATE)
         SetWindowLongPtrW(
             w, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams));
     auto self = reinterpret_cast<Clock*>(GetWindowLongPtrW(w, GWLP_USERDATA));
-    if (self) {
-        if (msg == WM_MOUSEACTIVATE)
-            return MA_NOACTIVATE;
-        if (msg == WM_LBUTTONUP || msg == WM_RBUTTONUP) {
-            QMetaObject::invokeMethod(
-                self, [self, msg] { emit self->pressed(msg == WM_RBUTTONUP); }, Qt::QueuedConnection);
+    if (self && self->receiver) {
+        if (msg == link::clicked) {
+            QMetaObject::invokeMethod(self, [self, wp] { emit self->pressed(wp != 0); }, Qt::QueuedConnection);
             return 0;
         }
-        if (msg == WM_MOUSEMOVE && !GetPropW(w, L"hover")) {
-            TRACKMOUSEEVENT track {sizeof(track), TME_LEAVE, w, 0};
-            TrackMouseEvent(&track);
-            SetPropW(w, L"hover", reinterpret_cast<HANDLE>(1));
-            self->paint();
-        } else if (msg == WM_MOUSELEAVE) {
-            RemovePropW(w, L"hover");
-            self->paint();
-        } else if (msg == WM_TIMECHANGE || msg == WM_THEMECHANGED)
-            self->paint();
+        if (msg == link::status) {
+            self->acknowledged = GetTickCount64();
+            if (wp)
+                self->report({});
+            else if (self->acknowledged - self->started > 5000)
+                self->report(tr("未识别系统时钟，已保留原样。可搜索 cal 打开日历。"), HRESULT(lp));
+            return 0;
+        }
     }
     return DefWindowProcW(w, msg, wp, lp);
-}
-
-QImage Clock::render(const QVariantMap& p, QSize size, int dpi, bool dark, bool hover)
-{
-    QImage image(size, QImage::Format_ARGB32_Premultiplied);
-    image.fill(dark ? (hover ? 0xff383b40 : 0xff25272b) : (hover ? 0xffe4eaf2 : 0xfff3f5fa));
-    QPainter painter(&image);
-    const int tone = p.value(u"tone"_s).toInt();
-    painter.setPen(QColor::fromRgb(tone == 1 ? (dark ? 0xff83ceff : 0xff00549a)
-            : tone == 2                      ? (dark ? 0xff86e4cb : 0xff006450)
-                                             : (dark ? 0xfffafafa : 0xff17191c)));
-    const auto now = QDateTime::currentDateTime();
-    const QStringList fonts = {u"Segoe UI"_s, u"Consolas"_s, u"Microsoft YaHei UI"_s};
-    QFont font(fonts.value(p.value(u"font"_s).toInt()));
-    const bool single = p.value(u"bottom"_s).toString().isEmpty() || size.height() < MulDiv(29, dpi, 96);
-    const int height = single ? size.height() : size.height() / 2;
-    for (int i = 0; i < (single ? 1 : 2); ++i) {
-        const auto text = QLocale().toString(now, p.value(i ? u"bottom"_s : u"top"_s).toString());
-        const int width = size.width() - MulDiv(4, dpi, 96);
-        font.setWeight(i ? QFont::Normal : QFont::DemiBold);
-        int px = MulDiv(i ? 12 : 16, dpi, 96);
-        font.setPixelSize(px);
-        while (px > MulDiv(9, dpi, 96)
-            && (QFontMetrics(font).horizontalAdvance(text) > width || QFontMetrics(font).height() > height))
-            font.setPixelSize(--px);
-        painter.setFont(font);
-        painter.drawText(0, i * height, size.width(), height, Qt::AlignCenter,
-            QFontMetrics(font).elidedText(text, Qt::ElideRight, width));
-    }
-    return image;
-}
-
-void Clock::paint()
-{
-    for (auto child : std::as_const(children)) {
-        const auto size = bounds(child).size();
-        if (size.isEmpty())
-            continue;
-        auto image = render(prefs, size, int(GetDpiForWindow(child)), darkBar(), GetPropW(child, L"hover") != nullptr);
-        HDC dc = CreateCompatibleDC(nullptr);
-        HBITMAP bitmap = image.toHBITMAP();
-        auto old = SelectObject(dc, bitmap);
-        POINT origin {};
-        SIZE s {size.width(), size.height()};
-        BLENDFUNCTION blend {AC_SRC_OVER, 0, 255, 0};
-        if (!bitmap || !dc || !UpdateLayeredWindow(child, nullptr, nullptr, &s, dc, &origin, 0, &blend, ULW_ALPHA)) {
-            qWarning("calendar: painting clock (%lu)", GetLastError());
-            ShowWindow(child, SW_HIDE);
-            emit available(false);
-        }
-        SelectObject(dc, old);
-        DeleteObject(bitmap);
-        DeleteDC(dc);
-    }
-    if (check.isActive() && !children.isEmpty()) {
-        int unit
-            = (prefs.value(u"top"_s).toString() + prefs.value(u"bottom"_s).toString()).contains(u's') ? 1000 : 60000;
-        refresh.start(unit - int(QDateTime::currentMSecsSinceEpoch() % unit));
-    }
 }
 } // namespace ws::calendar

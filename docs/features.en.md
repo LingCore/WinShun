@@ -131,7 +131,9 @@ On a fresh install the search bar beside Open / Save dialogs, the folder menu an
 
 ## Clock and calendar
 
-Enable the optional **Clock and calendar** plugin. Click the taskbar clock or search for `cal`. Scroll to change months, use the arrow keys to pick a date, or press Home to return to today. Right-click the clock to edit the two lines (try `HH:mm:ss` and `M/d ddd`). Leave the second blank for one line. Select **System clock** to keep the Windows clock and use search to open the calendar. The plugin leaves Windows settings intact.
+Enable the optional **Clock and calendar** plugin and search for `cal`. On supported Windows 11 taskbars you can also click the time. Scroll to change months, use the arrow keys to pick a date, or press Home to return to today. Open the gear in the calendar to edit the two lines. Try `HH:mm:ss` for the time and `M/d ddd` or `{lunar}` for the date. Leave the second blank for one line.
+
+On Windows 11 22H2 or later the plugin uses Windows XAML diagnostics to load a small extension in Explorer. It styles the existing clock without changing regional settings. Select **Keep Windows clock** to restore the default display and click behavior. The extension can stay loaded until sign-out. If the taskbar is unsupported or a conflicting tool is detected, the clock stays unchanged. Search and reminders still work.
 
 The calendar shows Chinese lunar dates, solar terms and mainland China's published [2026](https://www.beijing.gov.cn/cs/gncs/zcwj/202603/t20260327_4568275.html) and [2027](https://chinajob.mohrss.gov.cn/h5/c/2026-11-09/635850.shtml) holiday schedules. H means holiday and W means a makeup workday. Other years have no work schedule.
 

@@ -178,7 +178,8 @@ bool Planner::store(const QList<Event>& rows, const QJsonObject& prefs)
 
 bool Planner::configure(const QJsonObject& values)
 {
-    if (!validClock(values) || !store(events, values))
+    const auto lines = values.value(u"top").toString() + values.value(u"bottom").toString();
+    if (!validClock(values) || lines.contains(u'\n') || lines.contains(u'\r') || !store(events, values))
         return false;
     settings = values;
     emit clockChanged();
@@ -277,7 +278,15 @@ QString Planner::describe(const QString& text) const
 
 QString Planner::format(const QString& pattern) const
 {
-    return QLocale().toString(QDateTime::currentDateTime(), pattern);
+    return clockText(QDateTime::currentDateTime(), pattern);
+}
+
+QString Planner::clockText(const QDateTime& now, const QString& pattern)
+{
+    auto format = pattern;
+    if (format.contains(u"{lunar}"))
+        format.replace(u"{lunar}"_s, u'\'' + moonName(lunar(now.date()), true) + u'\'');
+    return QLocale().toString(now, format);
 }
 
 QVariantMap Planner::month() const

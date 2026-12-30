@@ -67,14 +67,6 @@
         <translation>顯示</translation>
     </message>
     <message>
-        <source>Win顺 时钟</source>
-        <translation>Win順 時鐘</translation>
-    </message>
-    <message>
-        <source>系统时钟</source>
-        <translation>系統時鐘</translation>
-    </message>
-    <message>
         <source>第一行</source>
         <translation>第一行</translation>
     </message>
@@ -87,12 +79,24 @@
         <translation>留空只顯示一行</translation>
     </message>
     <message>
-        <source>HH:mm:ss 时分秒  ·  M/d 月日  ·  ddd 星期</source>
-        <translation>HH:mm:ss 時分秒  ·  M/d 月日  ·  ddd 星期</translation>
+        <source>自定义系统时钟</source>
+        <translation>自訂系統時鐘</translation>
+    </message>
+    <message>
+        <source>保留系统时钟</source>
+        <translation>保留系統時鐘</translation>
+    </message>
+    <message>
+        <source>HH:mm:ss 时分秒  ·  M/d 月日  ·  ddd 星期  ·  {lunar} 农历</source>
+        <translation>HH:mm:ss 時分秒  ·  M/d 月日  ·  ddd 星期  ·  {lunar} 農曆</translation>
     </message>
     <message>
         <source>字体</source>
         <translation>字型</translation>
+    </message>
+    <message>
+        <source>跟随任务栏</source>
+        <translation>跟隨工作列</translation>
     </message>
     <message>
         <source>颜色</source>
@@ -111,8 +115,8 @@
         <translation>青綠</translation>
     </message>
     <message>
-        <source>时钟沿用系统宽度，文字过长会缩小或省略。</source>
-        <translation>時鐘沿用系統寬度，文字過長會縮小或省略。</translation>
+        <source>只更改 Windows 11 任务栏时钟，点击时间打开日历。</source>
+        <translation>只變更 Windows 11 工作列時鐘，點選時間開啟日曆。</translation>
     </message>
     <message>
         <source>恢复默认</source>
@@ -242,6 +246,37 @@
     </message>
 </context>
 <context>
+    <name>ws::calendar::Clock</name>
+    <message>
+        <source>原生时钟需要 Windows 11 22H2 或更高版本，可搜索 cal 打开日历。</source>
+        <translation>原生時鐘需要 Windows 11 22H2 或更新版本，可搜尋 cal 開啟日曆。</translation>
+    </message>
+    <message>
+        <source>任务栏刚刚重启，已保留系统时钟。可搜索 cal 打开日历。</source>
+        <translation>工作列剛剛重新啟動，已保留系統時鐘。可搜尋 cal 開啟日曆。</translation>
+    </message>
+    <message>
+        <source>其他工具正在调整任务栏，已保留系统时钟。可搜索 cal 打开日历。</source>
+        <translation>其他工具正在調整工作列，已保留系統時鐘。可搜尋 cal 開啟日曆。</translation>
+    </message>
+    <message>
+        <source>系统时钟未改动，可搜索 cal 打开日历。请导出 WinShun-diagnostics.zip（%1）</source>
+        <translation>系統時鐘未改動，可搜尋 cal 開啟日曆。請匯出 WinShun-diagnostics.zip（%1）</translation>
+    </message>
+    <message>
+        <source>时钟文字过长或为空，请缩短格式。</source>
+        <translation>時鐘文字過長或為空，請縮短格式。</translation>
+    </message>
+    <message>
+        <source>任务栏未响应，保留系统时钟并稍后重试。</source>
+        <translation>工作列未回應，保留系統時鐘並稍後重試。</translation>
+    </message>
+    <message>
+        <source>未识别系统时钟，已保留原样。可搜索 cal 打开日历。</source>
+        <translation>未識別系統時鐘，已保留原樣。可搜尋 cal 開啟日曆。</translation>
+    </message>
+</context>
+<context>
     <name>ws::calendar::Planner</name>
     <message>
         <source>打开日历</source>
@@ -250,10 +285,6 @@
     <message>
         <source>无法载入日历界面，请导出 WinShun-diagnostics.zip</source>
         <translation>無法載入日曆介面，請匯出 WinShun-diagnostics.zip</translation>
-    </message>
-    <message>
-        <source>未找到任务栏时钟。请检查系统时间是否显示，或搜索 cal 打开日历。</source>
-        <translation>未找到工作列時鐘。請檢查系統時間是否顯示，或搜尋 cal 開啟日曆。</translation>
     </message>
     <message>
         <source>正二三四五六七八九十冬腊</source>

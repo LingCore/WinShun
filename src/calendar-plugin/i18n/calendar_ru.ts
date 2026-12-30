@@ -67,14 +67,6 @@
         <translation>Вид</translation>
     </message>
     <message>
-        <source>Win顺 时钟</source>
-        <translation>Часы WinShun</translation>
-    </message>
-    <message>
-        <source>系统时钟</source>
-        <translation>Системные часы</translation>
-    </message>
-    <message>
         <source>第一行</source>
         <translation>Строка 1</translation>
     </message>
@@ -87,12 +79,24 @@
         <translation>Для одной строки оставьте пустой</translation>
     </message>
     <message>
-        <source>HH:mm:ss 时分秒  ·  M/d 月日  ·  ddd 星期</source>
-        <translation>HH:mm:ss время  ·  M/d дата  ·  ddd день недели</translation>
+        <source>自定义系统时钟</source>
+        <translation>Настроить часы Windows</translation>
+    </message>
+    <message>
+        <source>保留系统时钟</source>
+        <translation>Оставить часы Windows</translation>
+    </message>
+    <message>
+        <source>HH:mm:ss 时分秒  ·  M/d 月日  ·  ddd 星期  ·  {lunar} 农历</source>
+        <translation>HH:mm:ss время · M/d дата · ddd день недели · {lunar} лунная дата</translation>
     </message>
     <message>
         <source>字体</source>
         <translation>Шрифт</translation>
+    </message>
+    <message>
+        <source>跟随任务栏</source>
+        <translation>Как на панели задач</translation>
     </message>
     <message>
         <source>颜色</source>
@@ -111,8 +115,8 @@
         <translation>Бирюзовый</translation>
     </message>
     <message>
-        <source>时钟沿用系统宽度，文字过长会缩小或省略。</source>
-        <translation>Длинные строки уменьшаются или сокращаются до ширины системных часов.</translation>
+        <source>只更改 Windows 11 任务栏时钟，点击时间打开日历。</source>
+        <translation>Нажмите часы Windows 11, чтобы открыть календарь. Меняется только панель задач.</translation>
     </message>
     <message>
         <source>恢复默认</source>
@@ -242,6 +246,37 @@
     </message>
 </context>
 <context>
+    <name>ws::calendar::Clock</name>
+    <message>
+        <source>原生时钟需要 Windows 11 22H2 或更高版本，可搜索 cal 打开日历。</source>
+        <translation>Для часов нужна Windows 11 22H2 или новее. Введите cal для открытия календаря.</translation>
+    </message>
+    <message>
+        <source>任务栏刚刚重启，已保留系统时钟。可搜索 cal 打开日历。</source>
+        <translation>Панель задач перезапущена. Часы Windows сохранены. Введите cal для открытия календаря.</translation>
+    </message>
+    <message>
+        <source>其他工具正在调整任务栏，已保留系统时钟。可搜索 cal 打开日历。</source>
+        <translation>Панель задач изменена другой программой. Часы Windows сохранены. Введите cal для открытия календаря.</translation>
+    </message>
+    <message>
+        <source>系统时钟未改动，可搜索 cal 打开日历。请导出 WinShun-diagnostics.zip（%1）</source>
+        <translation>Часы не изменены. Введите cal для открытия календаря. Экспортируйте WinShun-diagnostics.zip (%1).</translation>
+    </message>
+    <message>
+        <source>时钟文字过长或为空，请缩短格式。</source>
+        <translation>Текст пуст или слишком длинный. Проверьте формат.</translation>
+    </message>
+    <message>
+        <source>任务栏未响应，保留系统时钟并稍后重试。</source>
+        <translation>Панель задач не отвечает. Часы Windows сохранены. Повторим попытку позже.</translation>
+    </message>
+    <message>
+        <source>未识别系统时钟，已保留原样。可搜索 cal 打开日历。</source>
+        <translation>Часы не распознаны и не изменены. Введите cal для открытия календаря.</translation>
+    </message>
+</context>
+<context>
     <name>ws::calendar::Planner</name>
     <message>
         <source>打开日历</source>
@@ -250,10 +285,6 @@
     <message>
         <source>无法载入日历界面，请导出 WinShun-diagnostics.zip</source>
         <translation>Не удалось открыть календарь. Экспортируйте WinShun-diagnostics.zip.</translation>
-    </message>
-    <message>
-        <source>未找到任务栏时钟。请检查系统时间是否显示，或搜索 cal 打开日历。</source>
-        <translation>Часы не найдены. Включите показ времени или введите cal в поиске.</translation>
     </message>
     <message>
         <source>正二三四五六七八九十冬腊</source>
