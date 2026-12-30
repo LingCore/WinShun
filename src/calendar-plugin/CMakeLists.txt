@@ -5,7 +5,7 @@ set_target_properties(WinShunCalendarFace PROPERTIES MSVC_RUNTIME_LIBRARY "Multi
 winshun_window(WinShunCalendarApp
     SOURCES Main.cpp Calendar.h Planner.h Planner.cpp Clock.h Clock.cpp ../capture-plugin/Protocol.cpp
         ../app/FrameReveal.cpp ../app/PopupReveal.cpp ../app/PopupReveal.h
-    SHARED ChoiceBox ComboPopup InputBox
+    SHARED ChoiceBox ComboPopup InputBox ToggleSwitch ToggleGlow
     OWN qml/CalendarPanel.qml qml/MonthGrid.qml qml/EventEditor.qml qml/ClockEditor.qml qml/CalendarKey.qml)
 qt_add_lupdate(WinShunCalendarApp LUPDATE_TARGET calendar_lupdate
     TS_FILES i18n/calendar_en.ts i18n/calendar_ru.ts i18n/calendar_zh_TW.ts)

@@ -11,6 +11,7 @@
 #include "platform/ClipboardTextMime.h"
 #include "platform/IdleTrim.h"
 #include "platform/WindowEffects.h"
+#include "platform/WindowGraphics.h"
 
 #include <QCursor>
 #include <QJsonArray>
@@ -19,6 +20,7 @@
 #include <QScreen>
 #include <QThreadPool>
 #include <QTranslator>
+#include <shellapi.h>
 
 using namespace Qt::StringLiterals;
 using namespace ws::calendar;
@@ -26,8 +28,9 @@ using ws::captureplugin::Protocol;
 
 extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, int mode)
 {
-    // --preview-calendar --date YYYY-MM-DD --page 0|1|2 renders the month,
-    // reminder or clock settings in --output, without attaching to Explorer.
+    // --preview-calendar --date YYYY-MM-DD --page 0|1|2 [--corners round|square]
+    // [--picker] [--edit <index>] renders the month, year/month picker, reminder
+    // (new or existing) or clock settings in --output, without attaching to Explorer.
     const bool preview = mode == 1;
     const auto dir = QString::fromWCharArray(host);
     const auto args = ws::pluginwindow::arguments();
@@ -35,6 +38,8 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
         int i = args.indexOf(key);
         return i < 0 ? QString() : args.value(i + 1);
     };
+    const bool previewPicker = preview && args.contains(u"--picker"_s);
+    const QString previewEdit = preview ? option(u"--edit"_s) : QString();
     qInstallMessageHandler(ws::pluginwindow::logToStderrAsUtf8);
     QByteArray pending;
     QJsonObject first;
@@ -47,7 +52,9 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
     auto look = params.value(u"appearance").toObject();
     if (preview)
         look = {{u"themeSetting"_s, option(u"--theme"_s)}, {u"uiStyle"_s, option(u"--style"_s)},
-            {u"locale"_s, option(u"--locale"_s)}, {u"uiSize"_s, option(u"--size"_s)}};
+            {u"locale"_s, option(u"--locale"_s)}, {u"uiSize"_s, option(u"--size"_s)},
+            {u"corners"_s, option(u"--corners"_s).isEmpty() ? u"round"_s : option(u"--corners"_s)},
+            {u"transparency"_s, u"off"_s}};
     const bool software = look.value(u"renderer").toString() == u"software";
     qputenv("QT_QPA_PLATFORM", software ? "windows:fontengine=gdi" : "windows:fontengine=freetype");
     if (!software)
@@ -63,7 +70,13 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
     app.setQuitOnLastWindowClosed(false);
     QQuickWindow::setGraphicsApi(software ? QSGRendererInterface::Software : QSGRendererInterface::Direct3D11);
     QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
-    ws::SystemTheme::setBackdropAvailable(false);
+    const bool wantBackdrop = !software && !preview && ws::win::backdropSupported();
+    ws::SystemTheme::setBackdropAvailable(wantBackdrop);
+    if (wantBackdrop) {
+        QFont font = QGuiApplication::font();
+        font.setStyleStrategy(QFont::StyleStrategy(font.styleStrategy() | QFont::NoSubpixelAntialias));
+        QGuiApplication::setFont(font);
+    }
     QTranslator translator;
     std::unique_ptr<QQmlApplicationEngine> engine;
     std::unique_ptr<QQuickWindow> panel;
@@ -71,11 +84,14 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
         const auto locale = a.value(u"locale").toString(u"zh"_s);
         qputenv("WS_LOCALE", locale.toUtf8());
         ws::pluginwindow::applyLook(a);
+        ws::SystemTheme::setBackdropOn(a.value(u"transparency"_s).toString(u"on"_s) == u"on");
         ws::uiLanguage::apply(translator, u"calendar"_s, locale);
         if (engine)
             engine->retranslate();
-        if (panel)
+        if (panel) {
+            ws::win::styleFramelessWindow(panel.get(), wantBackdrop);
             ws::win::setDarkFrame(panel.get(), app.styleHints()->colorScheme() == Qt::ColorScheme::Dark);
+        }
     };
     appearance(look);
     const auto data
@@ -83,6 +99,9 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
     if (!preview)
         ws::diagnostics::initialize(data);
     Planner planner(data);
+    QObject::connect(&planner, &Planner::openSystemDateTimeRequested, &app, [] {
+        ::ShellExecuteW(nullptr, L"open", L"ms-settings:dateandtime", nullptr, nullptr, SW_SHOWNORMAL);
+    });
     Clock clock;
     ws::PopupReveal reveal;
     reveal.setReleaseDelay(std::chrono::seconds(20));
@@ -95,13 +114,21 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
     frame.setCaptionGestures(false, false);
     ws::IdleTrim trim([]() -> const char* { return nullptr; }, [&] { return panel && panel->isVisible(); });
     trim.setTrimAbove(std::size_t {4} << 20);
-    const auto show = [&](int page, bool prepare = false) {
+    QRect anchorArea;
+    bool anchorTop = false;
+    int revealSerial = 0;
+    const auto show = [&](int page, bool prepare = false, const QString& focusDate = QString()) {
         if (prepare && panel && (panel->isVisible() || panel->isSceneGraphInitialized()))
             return true;
         trim.used();
         if (!engine) {
             ws::phosphor::loadFonts();
             ws::pluginwindow::useUiFont(ws::pluginwindow::uiFontFile(dir));
+            if (wantBackdrop) {
+                QFont font = QGuiApplication::font();
+                font.setStyleStrategy(QFont::StyleStrategy(font.styleStrategy() | QFont::NoSubpixelAntialias));
+                QGuiApplication::setFont(font);
+            }
             engine = std::make_unique<QQmlApplicationEngine>();
             engine->addImportPath(dir + u"/qml"_s);
         }
@@ -114,12 +141,23 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
                 ws::diagnostics::record(u"calendar-panel"_s, {{u"stage"_s, u"qml"_s}});
                 return false;
             }
+            if (wantBackdrop)
+                ws::win::keepAlpha(panel.get(), false);
             panel->create();
             if (!preview) {
                 frame.setWindow(panel.get());
                 reveal.setWindow(panel.get());
                 ws::win::keepDarkFrameOnShow(panel.get());
                 ws::win::disableTransitions(panel.get());
+                // Keep bottom-anchored flyout flush above the taskbar when month
+                // height changes between 4, 5 and 6 weeks.
+                QObject::connect(panel.get(), &QWindow::heightChanged, &app, [&](int h) {
+                    if (!panel || !panel->isVisible() || reveal.prewarming() || anchorTop || anchorArea.isEmpty())
+                        return;
+                    const int targetY = anchorArea.bottom() + 1 - h;
+                    if (panel->y() != targetY)
+                        panel->setY(targetY);
+                });
                 QObject::connect(
                     panel.get(), &QQuickWindow::sceneGraphInvalidated, &app,
                     [&] {
@@ -160,20 +198,33 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
                         // A closed editor has no live draft. Opening Settings again
                         // must start from the last committed clock preferences.
                         panel->setProperty("page", 0);
+                        panel->setProperty("pickerOpen", false);
                         trim.poke();
                     }
                 });
             }
-            ws::win::styleFramelessWindow(panel.get(), false);
+            ws::win::styleFramelessWindow(panel.get(), wantBackdrop);
         }
         const bool wasVisible = panel->isVisible() && !reveal.prewarming();
+        if (!prepare) {
+            if (!focusDate.isEmpty())
+                planner.select(focusDate);
+            else if (!wasVisible)
+                planner.select(preview ? option(u"--date"_s) : QString());
+        }
+        if (preview && !previewEdit.isEmpty()) {
+            const auto rows = planner.agenda();
+            const int editIdx = previewEdit.toInt();
+            if (editIdx >= 0 && editIdx < rows.size())
+                panel->setProperty("entry", rows.at(editIdx));
+        }
         if (!wasVisible || panel->property("page").toInt() != page)
             panel->setProperty("page", page);
+        if (previewPicker)
+            panel->setProperty("pickerOpen", true);
         if (!preview)
             ws::win::setOnTop(panel.get(), page == 0);
         if (!wasVisible) {
-            if (!prepare)
-                planner.select(preview ? option(u"--date"_s) : QString());
             const QPoint cursor = QCursor::pos();
             QScreen* screen = QGuiApplication::screenAt(cursor);
             if (!screen)
@@ -182,13 +233,14 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
                 ws::win::moveToMonitorOf(panel.get(), screen->geometry().center());
             const auto full = screen ? screen->geometry() : QRect(0, 0, 1920, 1080);
             const auto avail = screen ? screen->availableGeometry() : full;
-            const auto area = avail.adjusted(12, 12, -12, -12);
-            panel->setProperty("available", preview ? 900 : area.height());
-            const bool barTop = avail.top() > full.top() || cursor.y() < area.top();
-            const bool barLeft = avail.left() > full.left() || cursor.x() < area.left();
+            anchorArea = avail.adjusted(12, 12, -12, -12);
+            panel->setProperty("available", preview ? 900 : anchorArea.height());
+            anchorTop = avail.top() > full.top() || cursor.y() < anchorArea.top();
+            const bool barLeft = avail.left() > full.left() || cursor.x() < anchorArea.left();
+            panel->setProperty("fromTop", anchorTop);
             panel->setPosition(preview ? QPoint(-12000, -12000)
-                                       : QPoint(barLeft ? area.left() : area.right() + 1 - panel->width(),
-                                             barTop ? area.top() : area.bottom() + 1 - panel->height()));
+                                       : QPoint(barLeft ? anchorArea.left() : anchorArea.right() + 1 - panel->width(),
+                                             anchorTop ? anchorArea.top() : anchorArea.bottom() + 1 - panel->height()));
         }
         ws::win::setDarkFrame(panel.get(), app.styleHints()->colorScheme() == Qt::ColorScheme::Dark);
         if (preview) {
@@ -198,6 +250,12 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
         } else if (prepare) {
             reveal.prewarm();
         } else {
+            if (wantBackdrop) {
+                panel->setProperty("arriving", true);
+                ws::win::expectActivation(panel.get());
+            }
+            if (!wasVisible)
+                panel->setProperty("revealSerial", ++revealSerial);
             reveal.show();
             ws::win::bringToFront(panel.get());
         }
@@ -234,7 +292,7 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
             }
         });
         QObject::connect(protocol.get(), &Protocol::requested, &app,
-            [&](const QJsonValue& id, const QString& method, const QJsonObject&) {
+            [&](const QJsonValue& id, const QString& method, const QJsonObject& reqParams) {
                 if (method == u"query") {
                     QJsonObject item {{u"id"_s, u"calendar"_s}, {u"title"_s, Planner::tr("打开日历")},
                         {u"subtitle"_s, planner.describe(QDate::currentDate().toString(Qt::ISODate))},
@@ -244,7 +302,8 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
                     protocol->respond(id, QJsonObject {{u"items"_s, QJsonArray {item}}, {u"cache"_s, 0}});
                 } else if (method == u"action" || method == u"showSettings") {
                     dismissGuard.clear();
-                    if (!show(method == u"showSettings" ? 2 : 0)) {
+                    const QString targetDate = method == u"action" ? reqParams.value(u"text"_s).toString().trimmed() : QString();
+                    if (!show(method == u"showSettings" ? 2 : 0, false, targetDate)) {
                         protocol->respondError(
                             id, -32002, Planner::tr("无法载入日历界面，请导出 WinShun-diagnostics.zip"));
                         return;
@@ -259,6 +318,11 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
                     protocol->respondError(id, -32601, u"Unknown method"_s);
             });
         QObject::connect(&clock, &Clock::approached, &app, [&] { show(0, true); });
+        QObject::connect(&clock, &Clock::notificationCenterRequested, &app, [&] {
+            dismissGuard.clear();
+            if (panel && panel->isVisible())
+                panel->hide();
+        });
         QObject::connect(&clock, &Clock::pressed, &app, [&](bool settings) {
             const auto now = GetTickCount64();
             if (!settings && panel && panel->isVisible() && !reveal.prewarming()
@@ -277,8 +341,9 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
             planner.tick(now);
             timer.start(60000 - now.time().msecsSinceStartOfDay() % 60000);
         });
-        QObject::connect(&planner, &Planner::remind, &app, [&](const QString& title, const QString& text) {
-            const QJsonArray click {QJsonObject {{u"type"_s, u"setQuery"_s}, {u"text"_s, u"cal "_s}}};
+        QObject::connect(&planner, &Planner::remind, &app, [&](const QString& title, const QString& text, const QString& targetDate) {
+            const QString query = targetDate.isEmpty() ? u"cal open"_s : u"cal open:"_s + targetDate;
+            const QJsonArray click {QJsonObject {{u"type"_s, u"setQuery"_s}, {u"text"_s, query}}};
             protocol->notify(
                 u"winshun/notify"_s, {{u"toast"_s, true}, {u"title"_s, title}, {u"text"_s, text}, {u"click"_s, click}});
         });

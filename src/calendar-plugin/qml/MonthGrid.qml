@@ -11,6 +11,8 @@ FocusScope {
     readonly property var info: planner.month
     readonly property int cellWidth: Math.floor(width / 7)
     readonly property int cellHeight: Math.floor((height - 26) / info.weeks)
+    signal dayActivated(string iso)
+
     focus: true
     activeFocusOnTab: true
     onInfoChanged: {
@@ -39,12 +41,14 @@ FocusScope {
             model: grid.info.week
             Text {
                 required property string modelData
+                required property int index
                 width: grid.cellWidth
                 height: 26
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
                 font.pixelSize: Theme.fontCaption
-                color: Theme.subtext
+                font.weight: index > 4 ? Font.Medium : Font.Normal
+                color: index > 4 ? Theme.accent : Theme.subtext
                 text: modelData
             }
         }
@@ -63,8 +67,12 @@ FocusScope {
                 readonly property bool chosen: day.chosen
                 readonly property bool off: day.shift === 2
                 readonly property bool work: day.shift === 3
-                readonly property color ink: chosen ? Theme.accentText : !day.current ? Theme.faint
-                    : off ? Theme.success : work ? Theme.caution : index % 7 > 4 ? Theme.accent : Theme.text
+                readonly property color dayInk: chosen ? Theme.accentText
+                    : !day.current ? Theme.faint
+                    : day.today ? Theme.accent : Theme.text
+                readonly property color captionInk: chosen ? Theme.accentText
+                    : !day.current ? Theme.faint
+                    : day.special ? Theme.accent : Theme.subtext
                 width: grid.cellWidth
                 height: grid.cellHeight
                 Accessible.role: Accessible.Button
@@ -73,7 +81,7 @@ FocusScope {
                 Accessible.onPressAction: grid.planner.select(day.iso)
                 Rectangle {
                     anchors.fill: parent
-                    anchors.margins: 1
+                    anchors.margins: 2
                     radius: Theme.largeControlRadius
                     color: cell.chosen ? Theme.accentFill : hit.containsMouse ? Theme.hover
                         : cell.day.today ? Theme.accentTint : "transparent"
@@ -83,13 +91,13 @@ FocusScope {
                 Column {
                     anchors.centerIn: parent
                     anchors.verticalCenterOffset: cell.day.mark ? -3 : -1
-                    width: parent.width - 6
+                    width: parent.width - 8
                     spacing: 1
                     Text {
                         width: parent.width
                         horizontalAlignment: Text.AlignHCenter
                         text: cell.day.day
-                        color: cell.ink
+                        color: cell.dayInk
                         font.pixelSize: Theme.fontTitle
                         font.weight: cell.day.today || cell.chosen ? Theme.fontStrong : Font.Normal
                         font.preferTypoLineMetrics: true
@@ -98,8 +106,7 @@ FocusScope {
                         width: parent.width
                         horizontalAlignment: Text.AlignHCenter
                         text: cell.day.caption
-                        color: cell.chosen || cell.day.special && cell.day.current ? cell.ink
-                            : cell.day.current ? Theme.subtext : Theme.faint
+                        color: cell.captionInk
                         font.pixelSize: Theme.fontCaption
                         font.preferTypoLineMetrics: true
                         fontSizeMode: Text.HorizontalFit
@@ -107,19 +114,39 @@ FocusScope {
                         elide: Text.ElideRight
                     }
                 }
-                Text {
+                Rectangle {
+                    id: shiftBadge
+                    visible: cell.off || cell.work
                     anchors.right: parent.right
+                    anchors.top: parent.top
                     anchors.rightMargin: 4
-                    y: 2
-                    text: cell.off ? qsTr("休") : cell.work ? qsTr("班") : ""
-                    font.pixelSize: [10, 10, 12][Theme.step]
-                    color: cell.ink
+                    anchors.topMargin: 4
+                    width: [16, 16, 18][Theme.step]
+                    height: [16, 16, 18][Theme.step]
+                    radius: Theme.smallControlRadius
+                    color: cell.chosen
+                        ? Qt.rgba(Theme.accentText.r, Theme.accentText.g, Theme.accentText.b, 0.22)
+                        : !cell.day.current
+                            ? Qt.rgba(Theme.faint.r, Theme.faint.g, Theme.faint.b, 0.10)
+                            : cell.off
+                                ? Qt.rgba(Theme.success.r, Theme.success.g, Theme.success.b, Theme.dark ? 0.20 : 0.13)
+                                : Qt.rgba(Theme.caution.r, Theme.caution.g, Theme.caution.b, Theme.dark ? 0.20 : 0.14)
+                    Text {
+                        anchors.centerIn: parent
+                        text: cell.off ? qsTr("休") : qsTr("班")
+                        font.pixelSize: [10, 10, 12][Theme.step]
+                        font.weight: Font.Medium
+                        font.preferTypoLineMetrics: true
+                        color: cell.chosen ? Theme.accentText
+                            : !cell.day.current ? Theme.faint
+                            : cell.off ? Theme.success : Theme.caution
+                    }
                 }
                 Rectangle {
                     visible: cell.day.mark
                     anchors.horizontalCenter: parent.horizontalCenter
                     anchors.bottom: parent.bottom
-                    anchors.bottomMargin: 3
+                    anchors.bottomMargin: 4
                     width: 4
                     height: 4
                     radius: Theme.pillRadius(4)
@@ -142,6 +169,11 @@ FocusScope {
                         gridTip.dismiss()
                         grid.forceActiveFocus()
                         grid.planner.select(cell.day.iso)
+                    }
+                    onDoubleClicked: {
+                        gridTip.dismiss()
+                        grid.planner.select(cell.day.iso)
+                        grid.dayActivated(cell.day.iso)
                     }
                 }
             }

@@ -1,6 +1,7 @@
 #include "Clock.h"
 
 #include "DiagnosticLog.h"
+#include "OwnInput.h"
 #include "Planner.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -51,9 +52,10 @@ bool hasOtherStyler()
     PROCESSENTRY32W item {};
     item.dwSize = sizeof(item);
     bool conflict = false;
+    // TranslucentTB and ExplorerBlurMica only style the taskbar background, not
+    // DateTimeIconContent. Only Windhawk may directly hook the clock itself.
     for (BOOL ok = Process32FirstW(list, &item); ok; ok = Process32NextW(list, &item)) {
-        if (!_wcsicmp(item.szExeFile, L"TranslucentTB.exe") || !_wcsicmp(item.szExeFile, L"Windhawk.exe")
-            || !_wcsicmp(item.szExeFile, L"ExplorerBlurMica.exe")) {
+        if (!_wcsicmp(item.szExeFile, L"Windhawk.exe")) {
             conflict = true;
             break;
         }
@@ -356,10 +358,26 @@ LRESULT CALLBACK Clock::receive(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             QMetaObject::invokeMethod(
                 self,
                 [self, wp] {
-                    if (wp > static_cast<WPARAM>(link::Gesture::DoubleTap))
+                    if (wp > static_cast<WPARAM>(link::Gesture::NotificationCenter))
                         return;
                     diagnostics::record(u"calendar-clock"_s, {{u"stage"_s, u"gesture"_s}, {u"kind"_s, int(wp)}});
-                    emit self->pressed(static_cast<link::Gesture>(wp) == link::Gesture::Context);
+                    const auto kind = static_cast<link::Gesture>(wp);
+                    if (kind == link::Gesture::NotificationCenter) {
+                        emit self->notificationCenterRequested();
+                        INPUT keys[4] {};
+                        keys[0].type = keys[1].type = keys[2].type = keys[3].type = INPUT_KEYBOARD;
+                        keys[0].ki.wVk = VK_LWIN;
+                        keys[1].ki.wVk = 'N';
+                        keys[2].ki.wVk = 'N';
+                        keys[2].ki.dwFlags = KEYEVENTF_KEYUP;
+                        keys[3].ki.wVk = VK_LWIN;
+                        keys[3].ki.dwFlags = KEYEVENTF_KEYUP;
+                        for (auto& k : keys)
+                            k.ki.dwExtraInfo = ws::kOwnInput;
+                        SendInput(4, keys, sizeof(INPUT));
+                        return;
+                    }
+                    emit self->pressed(kind == link::Gesture::Context);
                 },
                 Qt::QueuedConnection);
             return 0;

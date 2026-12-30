@@ -115,6 +115,7 @@ struct NativeFace {
     x::ElementTheme theme {};
     struct Press {
         UINT32 pointer = 0;
+        UINT32 middle = 0;
         HWND owner = nullptr;
         bool hovering = false;
     };
@@ -365,6 +366,10 @@ struct NativeFace {
                 protect([&] {
                     if (!link::named(press->owner, link::sender))
                         return;
+                    // Shift+Click passes straight through to Windows' native
+                    // Notification Center so users always keep mouse access.
+                    if (kind != link::Gesture::Context && (GetKeyState(VK_SHIFT) & 0x8000))
+                        return;
                     args.Handled(true);
                     PostMessageW(press->owner, link::clicked, static_cast<WPARAM>(kind), 0);
                 });
@@ -385,6 +390,13 @@ struct NativeFace {
                 if (!link::named(press->owner, link::sender))
                     return;
                 auto info = args.GetCurrentPoint(sender.template as<x::UIElement>()).Properties();
+                if (info.IsMiddleButtonPressed()) {
+                    press->middle = args.Pointer().PointerId();
+                    args.Handled(true);
+                    return;
+                }
+                if (info.IsLeftButtonPressed() && (GetKeyState(VK_SHIFT) & 0x8000))
+                    return;
                 if (!info.IsLeftButtonPressed() && !info.IsRightButtonPressed())
                     return;
                 press->pointer = args.Pointer().PointerId();
@@ -393,7 +405,16 @@ struct NativeFace {
         });
         up = target.PointerReleased([press = input](auto const&, const PointerRoutedEventArgs& args) noexcept {
             protect([&] {
-                if (!press->pointer || args.Pointer().PointerId() != press->pointer)
+                const auto id = args.Pointer().PointerId();
+                if (press->middle && id == press->middle) {
+                    press->middle = 0;
+                    if (!link::named(press->owner, link::sender))
+                        return;
+                    args.Handled(true);
+                    PostMessageW(press->owner, link::clicked, static_cast<WPARAM>(link::Gesture::NotificationCenter), 0);
+                    return;
+                }
+                if (!press->pointer || id != press->pointer)
                     return;
                 press->pointer = 0;
                 if (!link::named(press->owner, link::sender))
@@ -401,7 +422,10 @@ struct NativeFace {
                 args.Handled(true);
             });
         });
-        cancelled = target.PointerCanceled([press = input](auto const&, auto const&) noexcept { press->pointer = 0; });
+        cancelled = target.PointerCanceled([press = input](auto const&, auto const&) noexcept {
+            press->pointer = 0;
+            press->middle = 0;
+        });
     }
 
     // The outer button may create a different ToolTip at hover time. Match

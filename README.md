@@ -410,7 +410,7 @@ Some plugins come with WinShun; the rest are installed when you want them from *
 | Search by meaning | `? last year's expense rules` | Plugin library |
 | Translate | `tr sentence` to translate, `dict word`, `dict 银行` and `dict ねこ` for offline English, Chinese and Japanese dictionaries, `aidict word` for AI explanations; supports free models such as Zhipu GLM, Baidu / DeepL / Microsoft machine translation, and local offline models; screenshot translation uses it too | Plugin library |
 | Local models | Runs an AI model on this PC: Translate and Search by meaning work offline with it and nothing leaves the computer; `llm` shows its state | Plugin library |
-| [Clock and calendar](docs/features.en.md#clock-and-calendar) | Customize the native Windows 11 clock and hide its tooltip, check the Chinese calendar and set birthday, anniversary or countdown reminders | Optional plugin |
+| [Clock and calendar](docs/features.en.md#clock-and-calendar) | Customize the native Windows 11 taskbar clock (tabular seconds, lunar/solar terms, zero-flash tooltip suppression, Shift/middle-click Notification Center), native Mica/Acrylic calendar with quick year/month picker, direct lunar entry, milestones, and clickable reminders | Optional plugin |
 | [One line](docs/features.en.md#one-line) | Show a clock or quotes in the empty search box. Import TXT lists and cycle or shuffle at custom intervals | Plugin library |
 | Web search | `baidu 天气`, `zhihu 显卡` | Plugin library |
 | Browser bookmarks | `bm words` searches Chrome and Edge bookmarks, pinyin too; once turned on, `bh words` searches the browsing history | Plugin library |

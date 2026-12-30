@@ -36,6 +36,23 @@ inline Moon lunar(QDate d)
     return {};
 }
 
+inline int leapMonth(int lunarYear)
+{
+    if (lunarYear < 1900 || lunarYear > 2101)
+        return 0;
+    return years[lunarYear - 1900].leap;
+}
+
+inline int lunarDaysInMonth(int lunarYear, int month, bool leap)
+{
+    if (lunarYear < 1900 || lunarYear > 2101 || month < 1 || month > 12)
+        return 0;
+    const Year& info = years[lunarYear - 1900];
+    const bool useLeap = leap && info.leap == month;
+    const int index = month - 1 + int(info.leap && (info.leap < month || useLeap));
+    return info.length(index);
+}
+
 // A leap-month birthday uses the ordinary month when that leap month is absent.
 // Both calendars clamp an absent last day to the last day of the month.
 inline QDate occurrence(Moon m, int y)
@@ -93,6 +110,14 @@ struct Event {
     int lead = 0;
     QTime time {9, 0};
     QDate sent {};
+    bool onDay = false;
+    QDate sentEarly {};
+
+    struct Alert {
+        QDate date;
+        bool early = false;
+        bool valid() const noexcept { return date.isValid(); }
+    };
 
     QDate next(QDate from) const
     {
@@ -110,13 +135,31 @@ struct Event {
         return d >= from ? d : occurrence(m, y + 1);
     }
 
-    QDate due(QDate today, QTime now) const
+    int milestone(QDate target) const
+    {
+        if (kind == Countdown || !date.isValid() || !target.isValid())
+            return 0;
+        const int diff = moon ? (lunar(target).year - lunar(date).year) : (target.year() - date.year());
+        return diff > 0 ? diff : 0;
+    }
+
+    Alert checkDue(QDate today, QTime now) const
     {
         const auto d = next(today);
         if (lead < 0 || !d.isValid() || d <= sent)
             return {};
+        if (lead > 0 && onDay) {
+            if (today == d)
+                return now >= time ? Alert {d, false} : Alert {};
+            const auto notify = d.addDays(-lead);
+            if (d > sentEarly && (today > notify || (today == notify && now >= time)))
+                return Alert {d, true};
+            return {};
+        }
         const auto notify = d.addDays(-lead);
-        return today > notify || (today == notify && now >= time) ? d : QDate();
+        return today > notify || (today == notify && now >= time) ? Alert {d, today < d} : Alert {};
     }
+
+    QDate due(QDate today, QTime now) const { return checkDue(today, now).date; }
 };
 } // namespace ws::calendar

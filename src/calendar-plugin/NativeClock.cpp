@@ -182,11 +182,19 @@ struct ClockSite : winrt::implements<ClockSite, IObjectWithSite, IVisualTreeServ
 
     void remember(InstanceHandle id)
     {
+        for (const auto& existing : clocks) {
+            if (existing->handle == id)
+                return;
+        }
         winrt::com_ptr<::IInspectable> object;
         winrt::check_hresult(diagnostics->GetIInspectableFromHandle(id, object.put()));
         auto time = object.try_as<TextBlock>();
         if (!time || time.Name() != L"TimeInnerTextBlock")
             return;
+        for (const auto& existing : clocks) {
+            if (existing->time.get() == time)
+                return;
+        }
         auto stack = x::Media::VisualTreeHelper::GetParent(time).try_as<x::Controls::StackPanel>();
         if (!stack)
             return;

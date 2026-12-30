@@ -61,7 +61,7 @@ private slots:
         p.tick(late);
         QCOMPARE(notices.size(), 1);
         for (int i = 1; i <= 3; ++i)
-            QVERIFY(notices.front().last().toString().contains(QString::number(i)));
+            QVERIFY(notices.front().at(1).toString().contains(QString::number(i)));
         Planner restarted(dir.path());
         QSignalSpy repeated(&restarted, &Planner::remind);
         restarted.tick(late);
@@ -236,6 +236,115 @@ private slots:
         QVERIFY(!guard.shouldSuppressOpen(5400));
         guard.clear();
         QVERIFY(!guard.shouldSuppressOpen(5150));
+    }
+
+    void directLunarConversionAndLeapMonths()
+    {
+        Planner p(QString {});
+        // 2025 has a leap 6th month: 2025-07-25 is 闰六月初一.
+        QCOMPARE(p.leapMonthOf(2025), 6);
+        QCOMPARE(p.leapMonthOf(2026), 0);
+        QCOMPARE(p.fromLunar(2025, 6, 1, true), u"2025-07-25"_s);
+        const auto back = p.lunarOf(u"2025-07-25"_s);
+        QCOMPARE(back.value(u"year"_s).toInt(), 2025);
+        QCOMPARE(back.value(u"month"_s).toInt(), 6);
+        QCOMPARE(back.value(u"day"_s).toInt(), 1);
+        QCOMPARE(back.value(u"leap"_s).toBool(), true);
+        // 2027-02-06 is 正月初一; lunarMonthDays returns 29 or 30.
+        QCOMPARE(p.fromLunar(2027, 1, 1, false), u"2027-02-06"_s);
+        const int days = p.lunarMonthDays(2027, 1, false);
+        QVERIFY(days == 29 || days == 30);
+        // Requesting day 30 in a 29-day month clamps cleanly to the month's last day.
+        const int shortMonth = [&] {
+            for (int m = 1; m <= 12; ++m)
+                if (p.lunarMonthDays(2027, m, false) == 29)
+                    return m;
+            return 0;
+        }();
+        QVERIFY(shortMonth > 0);
+        QCOMPARE(p.fromLunar(2027, shortMonth, 30, false), p.fromLunar(2027, shortMonth, 29, false));
+    }
+
+    void dualStageEarlyAndOnDayAlerts()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        Planner p(dir.path());
+        QSignalSpy notices(&p, &Planner::remind);
+        QVERIFY(p.save(-1,
+            {{u"title"_s, u"妈妈生日"_s}, {u"date"_s, u"1968-02-06"_s}, {u"kind"_s, Birthday}, {u"moon"_s, true},
+                {u"lead"_s, 3}, {u"onDay"_s, true}, {u"time"_s, u"09:00"_s}}));
+        // 1968-02-06 is lunar 1/8 -> 2027 occurrence is 2027-02-13.
+        p.tick(QDateTime({2027, 2, 10}, {8, 59}));
+        QCOMPARE(notices.size(), 0);
+        p.tick(QDateTime({2027, 2, 10}, {9, 0}));
+        QCOMPARE(notices.size(), 1);
+        QCOMPARE(notices.back().at(2).toString(), u"2027-02-13"_s);
+        // Restarting before the event day must NOT repeat the early alert.
+        Planner afterRestart(dir.path());
+        QSignalSpy afterNotices(&afterRestart, &Planner::remind);
+        afterRestart.tick(QDateTime({2027, 2, 11}, {10, 0}));
+        QCOMPARE(afterNotices.size(), 0);
+        // On the event day itself, the on-day reminder still fires at 09:00.
+        afterRestart.tick(QDateTime({2027, 2, 13}, {8, 59}));
+        QCOMPARE(afterNotices.size(), 0);
+        afterRestart.tick(QDateTime({2027, 2, 13}, {9, 0}));
+        QCOMPARE(afterNotices.size(), 1);
+        QCOMPARE(afterNotices.back().at(2).toString(), u"2027-02-13"_s);
+        // Must not fire again the same day.
+        afterRestart.tick(QDateTime({2027, 2, 13}, {18, 0}));
+        QCOMPARE(afterNotices.size(), 1);
+    }
+
+    void milestonesAndCustomHolidays()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        // Provide custom 2028 holiday schedule via holidays.json.
+        QFile h(dir.filePath(u"holidays.json"_s));
+        QVERIFY(h.open(QIODevice::WriteOnly));
+        h.write(R"({"2028":{"off":["2028-01-01","2028-01-02"],"work":["2028-01-08"]}})");
+        h.close();
+
+        const auto restore = qScopeGuard([locale = QLocale()] { QLocale::setDefault(locale); });
+        QLocale::setDefault(QLocale(QLocale::Chinese, QLocale::China));
+        Planner p(dir.path());
+        QVERIFY(p.save(-1,
+            {{u"title"_s, u"妈妈生日"_s}, {u"date"_s, u"1968-02-06"_s}, {u"kind"_s, Birthday}, {u"moon"_s, true},
+                {u"lead"_s, 0}, {u"time"_s, u"09:00"_s}}));
+        QVERIFY(p.save(-1,
+            {{u"title"_s, u"结婚纪念日"_s}, {u"date"_s, u"2020-12-30"_s}, {u"kind"_s, Anniversary}, {u"moon"_s, false},
+                {u"lead"_s, 0}, {u"time"_s, u"09:00"_s}}));
+        p.select(u"2027-02-13"_s);
+        const auto rows = p.agenda();
+        QCOMPARE(rows.first().toMap().value(u"title"_s).toString(), u"妈妈生日"_s);
+        QCOMPARE(rows.first().toMap().value(u"milestone"_s).toInt(), 59);
+        QVERIFY(rows.first().toMap().value(u"lunarLabel"_s).toString().contains(u"正月初八"_s));
+
+        // Verify 2028 holidays.json takes effect.
+        p.jump(2028, 1);
+        const auto m2028 = p.month();
+        QCOMPARE(m2028.value(u"known"_s).toBool(), true);
+        QVERIFY(p.describe(u"2028-01-01"_s).contains(u"放假"_s));
+        QVERIFY(p.describe(u"2028-01-08"_s).contains(u"补班"_s));
+    }
+
+    void extraClockTokensAndJump()
+    {
+        const auto restore = qScopeGuard([locale = QLocale()] { QLocale::setDefault(locale); });
+        QLocale::setDefault(QLocale(QLocale::Chinese, QLocale::China));
+        QCOMPARE(Planner::clockText(QDateTime({2026, 4, 5}, {10, 0}), u"M/d {term}"_s), u"4/5 清明"_s);
+        QCOMPARE(Planner::clockText(QDateTime({2026, 4, 6}, {10, 0}), u"M/d {term}"_s), u"4/6"_s);
+        QCOMPARE(Planner::clockText(QDateTime({2027, 2, 6}, {10, 0}), u"{lunar_short}"_s), u"正月"_s);
+        QCOMPARE(Planner::clockText(QDateTime({2027, 2, 7}, {10, 0}), u"{lunar_short}"_s), u"初二"_s);
+        QVERIFY(Planner::clockText(QDateTime({2026, 12, 30}, {10, 0}), u"{week}"_s).contains(u"53"_s));
+
+        Planner p(QString {});
+        p.jump(2027, 2);
+        QCOMPARE(p.month().value(u"year"_s).toInt(), 2027);
+        QCOMPARE(p.month().value(u"monthNum"_s).toInt(), 2);
+        QVERIFY(!p.month().value(u"selectedTitle"_s).toString().isEmpty());
+        QVERIFY(!p.month().value(u"selectedSub"_s).toString().isEmpty());
     }
 };
 

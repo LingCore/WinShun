@@ -18,6 +18,7 @@ public:
 signals:
     void approached();
     void pressed(bool settings);
+    void notificationCenterRequested();
     void availability(QString description);
     void systemTimeChanged();
 

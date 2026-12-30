@@ -6,9 +6,16 @@ import WinShun
 ColumnLayout {
     id: form
     required property Planner planner
+    property real dpr: 1
     property int clockTick: 0
     readonly property var settings: planner.clock
-    readonly property var patterns: ["HH:mm", "HH:mm:ss", Qt.locale().name.startsWith("zh") ? "AP h:mm" : "h:mm AP"]
+    readonly property var topPresets: ["HH:mm", "HH:mm:ss", Qt.locale().name.startsWith("zh") ? "AP h:mm" : "h:mm AP"]
+    readonly property var bottomPresets: [
+        { pattern: "M/d ddd", label: "" },
+        { pattern: "M/d {lunar}", label: "" },
+        { pattern: Qt.locale().name.startsWith("zh") ? "M/d {lunar_short}" : "M/d {week}", label: "" },
+        { pattern: "", label: qsTr("仅一行") }
+    ]
     readonly property bool linesFit: form.planner.format(topLine.text.trim()).length < 96
         && form.planner.format(bottomLine.text.trim()).length < 96
     signal done()
@@ -27,31 +34,42 @@ ColumnLayout {
     component Label: Text {
         color: Theme.subtext
         font.pixelSize: Theme.fontBody
-        Layout.preferredWidth: 104
+        Layout.preferredWidth: 96
     }
-    Flickable {
+    Item {
         Layout.fillWidth: true
         Layout.fillHeight: true
-        clip: true
-        contentHeight: fields.implicitHeight + 12
-        boundsBehavior: Flickable.StopAtBounds
-        GridLayout {
-            id: fields
-            x: 20
-            y: 6
-            width: parent.width - 40
-            columns: 2
-            rowSpacing: 12
-            columnSpacing: 8
-            Rectangle {
-                Layout.columnSpan: 2
-                Layout.fillWidth: true
-                implicitHeight: 76
-                radius: Theme.controlRadius
+        Flickable {
+            id: clockFlick
+            anchors.fill: parent
+            anchors.rightMargin: clockScroll.visible ? clockScroll.width : 0
+            clip: true
+            contentHeight: fields.implicitHeight + 12
+            boundsBehavior: Flickable.StopAtBounds
+            ListWheelScroll {
+                view: clockFlick
+                animate: SystemTheme.animations
+            }
+            GridLayout {
+                id: fields
+                x: 20
+                y: 6
+                width: parent.width - 40
+                columns: 2
+                rowSpacing: 9
+                columnSpacing: 8
+                Rectangle {
+                    Layout.columnSpan: 2
+                    Layout.fillWidth: true
+                    implicitHeight: 56
+                radius: Theme.largeControlRadius
                 color: Theme.card
+                border.width: Theme.edge(form.dpr)
+                border.color: Theme.cardBorder
                 Column {
                     anchors.centerIn: parent
                     width: parent.width - 16
+                    spacing: 1
                     Repeater {
                         model: [topLine.text, bottomLine.text]
                         Text {
@@ -66,6 +84,7 @@ ColumnLayout {
                             color: [Theme.text, Theme.accent, Theme.success][tone.currentIndex] ?? Theme.text
                             font.family: ["Segoe UI Variable Text", "Consolas", "Microsoft YaHei UI"][face.currentIndex] ?? "Segoe UI"
                             font.pixelSize: Theme.fontBody
+                            font.preferTypoLineMetrics: true
                         }
                     }
                 }
@@ -74,25 +93,9 @@ ColumnLayout {
             ChoiceBox {
                 id: mode
                 Layout.fillWidth: true
+                dpr: form.dpr
                 model: [qsTr("自定义系统时钟"), qsTr("保留系统时钟")]
                 currentIndex: form.settings.enabled ? 0 : 1
-            }
-            RowLayout {
-                Layout.columnSpan: 2
-                Layout.fillWidth: true
-                spacing: 6
-                Repeater {
-                    model: form.patterns
-                    CalendarKey {
-                        required property string modelData
-                        Layout.fillWidth: true
-                        text: form.planner.format(modelData)
-                        highlighted: topLine.text === modelData
-                        flat: false
-                        fontSize: Theme.fontCaption
-                        onClicked: topLine.text = modelData
-                    }
-                }
             }
             Label { text: qsTr("第一行") }
             InputBox {
@@ -103,6 +106,24 @@ ColumnLayout {
                 placeholder: "HH:mm:ss"
                 onAccepted: form.submit()
             }
+            RowLayout {
+                Layout.columnSpan: 2
+                Layout.fillWidth: true
+                spacing: 6
+                Repeater {
+                    model: form.topPresets
+                    CalendarKey {
+                        required property string modelData
+                        Layout.fillWidth: true
+                        text: (form.clockTick, form.planner.format(modelData))
+                        highlighted: topLine.text === modelData
+                        flat: false
+                        fontSize: Theme.fontCaption
+                        dpr: form.dpr
+                        onClicked: topLine.text = modelData
+                    }
+                }
+            }
             Label { text: qsTr("第二行") }
             InputBox {
                 id: bottomLine
@@ -112,10 +133,28 @@ ColumnLayout {
                 placeholder: qsTr("留空只显示一行")
                 onAccepted: form.submit()
             }
+            RowLayout {
+                Layout.columnSpan: 2
+                Layout.fillWidth: true
+                spacing: 6
+                Repeater {
+                    model: form.bottomPresets
+                    CalendarKey {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        text: modelData.label.length > 0 ? modelData.label : form.planner.format(modelData.pattern)
+                        highlighted: bottomLine.text.trim() === modelData.pattern
+                        flat: false
+                        fontSize: Theme.fontCaption
+                        dpr: form.dpr
+                        onClicked: bottomLine.text = modelData.pattern
+                    }
+                }
+            }
             Text {
                 Layout.columnSpan: 2
                 Layout.fillWidth: true
-                text: qsTr("HH:mm:ss 时分秒  ·  M/d 月日  ·  ddd 星期  ·  {lunar} 农历")
+                text: qsTr("HH:mm:ss 时分秒 · M/d 月日 · ddd 星期 · {lunar}/{lunar_short} 农历 · {term} 节气 · {week} 周次")
                 color: Theme.subtext
                 font.pixelSize: Theme.fontCaption
                 wrapMode: Text.Wrap
@@ -124,6 +163,7 @@ ColumnLayout {
             ChoiceBox {
                 id: face
                 Layout.fillWidth: true
+                dpr: form.dpr
                 model: [qsTr("跟随任务栏"), "Consolas", "Microsoft YaHei UI"]
                 currentIndex: form.settings.font
             }
@@ -131,17 +171,38 @@ ColumnLayout {
             ChoiceBox {
                 id: tone
                 Layout.fillWidth: true
+                dpr: form.dpr
                 model: [qsTr("自动"), qsTr("蓝色"), qsTr("青绿")]
                 currentIndex: form.settings.tone
             }
-            Text {
+            RowLayout {
                 Layout.columnSpan: 2
                 Layout.fillWidth: true
-                text: form.planner.fallback || qsTr("只更改 Windows 11 任务栏时钟，点击时间打开日历。")
-                color: form.planner.fallback ? Theme.caution : Theme.subtext
-                font.pixelSize: Theme.fontCaption
-                wrapMode: Text.Wrap
+                spacing: 8
+                Text {
+                    Layout.fillWidth: true
+                    text: form.planner.fallback || qsTr("中键或 Shift+单击时钟可打开系统通知中心。")
+                    color: form.planner.fallback ? Theme.caution : Theme.subtext
+                    font.pixelSize: Theme.fontCaption
+                    wrapMode: Text.Wrap
+                }
+                CalendarKey {
+                    text: qsTr("系统时间设置")
+                    flat: false
+                    fontSize: Theme.fontCaption
+                    dpr: form.dpr
+                    onClicked: form.planner.openSystemDateTime()
+                }
             }
+            }
+        }
+        ListScrollBar {
+            id: clockScroll
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            flickable: clockFlick
+            dpr: form.dpr
         }
     }
     RowLayout {
@@ -150,6 +211,7 @@ ColumnLayout {
         Layout.bottomMargin: 18
         CalendarKey {
             text: qsTr("恢复默认")
+            dpr: form.dpr
             onClicked: {
                 topLine.text = "HH:mm"
                 bottomLine.text = "M/d ddd"
@@ -157,13 +219,14 @@ ColumnLayout {
             }
         }
         Item { Layout.fillWidth: true }
-        CalendarKey { text: qsTr("取消"); onClicked: form.done() }
+        CalendarKey { text: qsTr("取消"); dpr: form.dpr; onClicked: form.done() }
         CalendarKey {
             id: save
             text: qsTr("保存")
             enabled: mode.currentIndex === 1 || (topLine.text.trim().length > 0 && form.linesFit)
             flat: false
             highlighted: true
+            dpr: form.dpr
             onClicked: form.submit()
         }
     }

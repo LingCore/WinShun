@@ -120,15 +120,48 @@ QString festival(QDate d)
 
 QJsonObject encode(const Event& e)
 {
-    return {{u"title"_s, e.title}, {u"date"_s, iso(e.date)}, {u"kind"_s, e.kind}, {u"moon"_s, e.moon},
+    QJsonObject o {{u"title"_s, e.title}, {u"date"_s, iso(e.date)}, {u"kind"_s, e.kind}, {u"moon"_s, e.moon},
         {u"lead"_s, e.lead}, {u"time"_s, e.time.toString(u"HH:mm"_s)}, {u"sent"_s, iso(e.sent)}};
+    if (e.onDay)
+        o.insert(u"onDay"_s, true);
+    if (e.sentEarly.isValid())
+        o.insert(u"sentEarly"_s, iso(e.sentEarly));
+    return o;
 }
 
 Event decode(const QJsonObject& o)
 {
     return {o.value(u"title").toString().trimmed(), dateOf(o.value(u"date").toString()), o.value(u"kind").toInt(-1),
         o.value(u"moon").toBool(), o.value(u"lead").toInt(-2), timeOf(o.value(u"time").toString()),
-        QDate::fromString(o.value(u"sent").toString(), Qt::ISODate)};
+        QDate::fromString(o.value(u"sent").toString(), Qt::ISODate), o.value(u"onDay").toBool(false),
+        QDate::fromString(o.value(u"sentEarly").toString(), Qt::ISODate)};
+}
+
+QString termName(QDate d)
+{
+    const int i = term(d);
+    if (i < 0)
+        return {};
+    return Planner::tr("小寒|大寒|立春|雨水|惊蛰|春分|清明|谷雨|立夏|小满|芒种|夏至|小暑|大暑|立秋|处暑|白露|秋分|"
+                       "寒露|霜降|立冬|小雪|大雪|冬至")
+        .section(u'|', i, i);
+}
+
+QString weekLabel(QDate d)
+{
+    const int wk = d.weekNumber();
+    return QLocale().language() == QLocale::Chinese ? Planner::tr("第%1周").arg(wk) : u"W"_s + QString::number(wk);
+}
+
+QString selectedHeaderTitle(QDate d, QDate today)
+{
+    const QLocale loc;
+    if (loc.language() == QLocale::Chinese) {
+        const QString fmt = d.year() == today.year() ? u"M月d日 ddd"_s : u"yyyy年M月d日 ddd"_s;
+        return loc.toString(d, fmt);
+    }
+    const QString fmt = d.year() == today.year() ? u"MMM d, ddd"_s : u"MMM d, yyyy · ddd"_s;
+    return loc.toString(d, fmt);
 }
 
 bool valid(const Event& e)
@@ -158,10 +191,50 @@ bool validClock(const QJsonObject& o)
 
 Planner::Planner(const QString& folder)
     : path(folder.isEmpty() ? QString() : QDir(folder).filePath(u"calendar.json"_s))
+    , holidaysPath(folder.isEmpty() ? QString() : QDir(folder).filePath(u"holidays.json"_s))
     , settings {
           {u"enabled"_s, true}, {u"top"_s, u"HH:mm"_s}, {u"bottom"_s, u"M/d ddd"_s}, {u"font"_s, 0}, {u"tone"_s, 0}}
 {
     reload();
+}
+
+Shift Planner::shiftOf(QDate d) const
+{
+    const auto it = customHolidays.constFind(d.year());
+    if (it != customHolidays.constEnd())
+        return it->value(d.month() * 100 + d.day(), Ordinary);
+    return shift(d);
+}
+
+void Planner::loadHolidays()
+{
+    if (holidaysPath.isEmpty() || fileHeld(holidaysPath.toStdWString(), std::chrono::milliseconds(0)))
+        return;
+    QFile file(holidaysPath);
+    if (!file.exists() || !file.open(QIODevice::ReadOnly))
+        return;
+    const auto root = QJsonDocument::fromJson(file.readAll()).object();
+    QHash<int, QHash<int, Shift>> parsed;
+    for (auto it = root.constBegin(); it != root.constEnd(); ++it) {
+        bool ok = false;
+        const int year = it.key().toInt(&ok);
+        if (!ok || year < 1901 || year > 2101 || !it.value().isObject())
+            continue;
+        const auto obj = it.value().toObject();
+        QHash<int, Shift> table;
+        for (const auto& v : obj.value(u"off").toArray()) {
+            const QDate d = dateOf(v.toString(), true);
+            if (d.isValid() && d.year() == year)
+                table.insert(d.month() * 100 + d.day(), Off);
+        }
+        for (const auto& v : obj.value(u"work").toArray()) {
+            const QDate d = dateOf(v.toString(), true);
+            if (d.isValid() && d.year() == year)
+                table.insert(d.month() * 100 + d.day(), Work);
+        }
+        parsed.insert(year, std::move(table));
+    }
+    customHolidays = std::move(parsed);
 }
 
 bool Planner::failed(const char* stage, int code)
@@ -183,6 +256,7 @@ void Planner::reload()
         return;
     if (fileHeld(path.toStdWString(), std::chrono::milliseconds(0)))
         return void(failed("read", int(GetLastError())));
+    loadHolidays();
     QFile file(path);
     if (file.exists()) {
         if (!file.open(QIODevice::ReadOnly))
@@ -247,13 +321,17 @@ bool Planner::save(int index, const QJsonObject& values)
     if (!valid(e) || index < -1 || index >= events.size())
         return false;
     e.sent = {};
+    e.sentEarly = {};
     auto rows = events;
     if (index < 0)
         rows.append(e);
     else {
         const auto& old = events[index];
-        if (old.date == e.date && old.kind == e.kind && old.moon == e.moon && old.lead == e.lead && old.time == e.time)
+        if (old.date == e.date && old.kind == e.kind && old.moon == e.moon && old.lead == e.lead
+            && old.onDay == e.onDay && old.time == e.time) {
             e.sent = old.sent;
+            e.sentEarly = old.sentEarly;
+        }
         rows[index] = e;
     }
     if (!store(rows, settings))
@@ -290,22 +368,32 @@ void Planner::tick(QDateTime now)
     // The host keeps only the newest pending toast. Send the entire group
     // in one, including when waking up with several overdue alerts.
     QStringList due;
+    QDate firstTarget;
     for (auto& e : events) {
-        if (auto d = e.due(today, now.time()); d.isValid()) {
-            e.sent = d;
+        if (auto alert = e.checkDue(today, now.time()); alert.valid()) {
+            if (alert.early && e.onDay && e.lead > 0)
+                e.sentEarly = alert.date;
+            else
+                e.sent = alert.date;
             dirty = true;
-            due << (d == today ? tr("今天") : iso(d)) + u"  "_s + e.title;
+            if (!firstTarget.isValid() || alert.date < firstTarget)
+                firstTarget = alert.date;
+            const qint64 left = today.daysTo(alert.date);
+            const QString prefix = left == 0
+                ? tr("今天")
+                : tr("%1 天后 (%2)").arg(left).arg(alert.date.toString(u"MM-dd"_s));
+            due << prefix + u" · "_s + e.title;
         }
     }
     if (!due.isEmpty())
-        emit remind(tr("日历提醒 · %1").arg(due.size()), due.join(u'\n'));
+        emit remind(tr("日历提醒 · %1").arg(due.size()), due.join(u'\n'), iso(firstTarget));
     if (dirty)
         store(events, settings);
 }
 
-void Planner::select(const QString& iso)
+void Planner::select(const QString& isoText)
 {
-    const auto d = iso.isEmpty() ? today : dateOf(iso);
+    const auto d = isoText.isEmpty() ? today : dateOf(isoText);
     if (d.isValid() && d != selected) {
         selected = d;
         emit changed();
@@ -317,6 +405,61 @@ void Planner::move(int months, int days)
     select(iso(selected.addMonths(months).addDays(days)));
 }
 
+void Planner::jump(int year, int month)
+{
+    if (year < 1901 || year > 2100 || month < 1 || month > 12)
+        return;
+    if (year == today.year() && month == today.month()) {
+        select({});
+        return;
+    }
+    const QDate first(year, month, 1);
+    select(iso(QDate(year, month, qMin(selected.day(), first.daysInMonth()))));
+}
+
+QVariantMap Planner::lunarOf(const QString& text) const
+{
+    const QDate d = dateOf(text, true);
+    const Moon m = d.isValid() ? lunar(d) : Moon {};
+    return {{u"valid"_s, m.year > 0}, {u"year"_s, m.year}, {u"month"_s, m.month}, {u"day"_s, m.day},
+        {u"leap"_s, m.leap}, {u"text"_s, moonName(m, true)}};
+}
+
+QString Planner::fromLunar(int year, int month, int day, bool leap) const
+{
+    if (year < 1901 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 30)
+        return {};
+    const bool validLeap = leap && leapMonth(year) == month;
+    const QDate d = occurrence(Moon {year, month, day, validLeap}, year);
+    return d.isValid() ? iso(d) : QString();
+}
+
+int Planner::leapMonthOf(int year) const
+{
+    return leapMonth(year);
+}
+
+int Planner::lunarMonthDays(int year, int month, bool leap) const
+{
+    return lunarDaysInMonth(year, month, leap);
+}
+
+QString Planner::defaultTimeFor(const QString& text) const
+{
+    const QDate d = dateOf(text);
+    const QTime now = QTime::currentTime();
+    if (d == today && now >= QTime(9, 0)) {
+        const int nextHour = qMin(23, now.hour() + 1);
+        return QTime(nextHour, 0).toString(u"HH:mm"_s);
+    }
+    return u"09:00"_s;
+}
+
+void Planner::openSystemDateTime() const
+{
+    emit openSystemDateTimeRequested();
+}
+
 QString Planner::describe(const QString& text) const
 {
     auto d = dateOf(text, true);
@@ -325,8 +468,9 @@ QString Planner::describe(const QString& text) const
     auto parts = QStringList {QLocale().toString(d, u"ddd"_s), tr("农历 %1").arg(moonName(lunar(d), true))};
     for (const auto& name : festivals(d))
         parts << name;
-    if (shift(d) == Off || shift(d) == Work)
-        parts << (shift(d) == Off ? tr("放假") : tr("补班"));
+    const Shift s = shiftOf(d);
+    if (s == Off || s == Work)
+        parts << (s == Off ? tr("放假") : tr("补班"));
     return parts.join(u" · "_s);
 }
 
@@ -337,29 +481,56 @@ QString Planner::format(const QString& pattern) const
 
 QString Planner::clockText(const QDateTime& now, const QString& pattern)
 {
-    const QString token = u"{lunar}"_s;
-    if (!pattern.contains(token))
-        return QLocale().toString(now, pattern);
-    // Replace {lunar} (and quoted '{lunar}') outside Qt's format parser so
-    // surrounding single quotes never leak as literal apostrophes.
-    const QString lunarText = moonName(lunar(now.date()), true);
-    QString result;
     const QLocale loc;
+    const QDate d = now.date();
+    const Moon m = lunar(d);
+    struct Token {
+        QString key;
+        QString value;
+    };
+    const Token tokens[] = {
+        {u"{lunar_short}"_s, moonName(m, false)},
+        {u"{lunar}"_s, moonName(m, true)},
+        {u"{term}"_s, termName(d)},
+        {u"{week}"_s, weekLabel(d)},
+    };
+    bool any = false;
+    bool hadEmpty = false;
+    for (const auto& t : tokens) {
+        if (pattern.contains(t.key)) {
+            any = true;
+            if (t.value.isEmpty())
+                hadEmpty = true;
+        }
+    }
+    if (!any)
+        return loc.toString(now, pattern);
+    QString result;
     qsizetype pos = 0;
     while (pos < pattern.size()) {
-        const qsizetype hit = pattern.indexOf(token, pos);
-        if (hit < 0) {
+        qsizetype hit = -1;
+        const Token* chosen = nullptr;
+        for (const auto& t : tokens) {
+            const qsizetype idx = pattern.indexOf(t.key, pos);
+            if (idx >= 0 && (hit < 0 || idx < hit)) {
+                hit = idx;
+                chosen = &t;
+            }
+        }
+        if (hit < 0 || !chosen) {
             result += loc.toString(now, pattern.mid(pos));
             break;
         }
-        const bool quoted = hit > pos && pattern.at(hit - 1) == u'\'' && hit + token.size() < pattern.size()
-            && pattern.at(hit + token.size()) == u'\'';
+        const bool quoted = hit > pos && pattern.at(hit - 1) == u'\''
+            && hit + chosen->key.size() < pattern.size() && pattern.at(hit + chosen->key.size()) == u'\'';
         const qsizetype segEnd = quoted ? hit - 1 : hit;
         if (segEnd > pos)
             result += loc.toString(now, pattern.mid(pos, segEnd - pos));
-        result += lunarText;
-        pos = hit + token.size() + (quoted ? 1 : 0);
+        result += chosen->value;
+        pos = hit + chosen->key.size() + (quoted ? 1 : 0);
     }
+    if (hadEmpty)
+        result = result.simplified();
     return result;
 }
 
@@ -368,8 +539,12 @@ QVariantMap Planner::month() const
     const QDate first(selected.year(), selected.month(), 1);
     const auto start = first.addDays(1 - first.dayOfWeek());
     QSet<QDate> marks;
-    for (const auto& e : events)
+    bool hasSelectedEvents = false;
+    for (const auto& e : events) {
         marks.insert(e.next(start));
+        if (e.next(selected) == selected)
+            hasSelectedEvents = true;
+    }
     QVariantList days;
     QStringList week;
     for (int i = 1; i <= 7; ++i)
@@ -382,15 +557,32 @@ QVariantMap Planner::month() const
         days.append(QVariantMap {{u"iso"_s, iso(d)}, {u"day"_s, d.day()}, {u"current"_s, d.month() == first.month()},
             {u"today"_s, d == today}, {u"chosen"_s, d == selected}, {u"special"_s, !name.isEmpty()},
             {u"caption"_s, name.isEmpty() ? moonName(lunar(d), false) : name}, {u"mark"_s, marks.contains(d)},
-            {u"shift"_s, int(shift(d))}});
+            {u"shift"_s, int(shiftOf(d))}});
     }
+    QStringList subParts {tr("农历 %1").arg(moonName(lunar(selected), true)), weekLabel(selected)};
+    for (const auto& name : festivals(selected))
+        subParts << name;
+    const Shift selShift = shiftOf(selected);
+    if (selShift == Off || selShift == Work)
+        subParts << (selShift == Off ? tr("放假") : tr("补班"));
+    const qint64 delta = today.daysTo(selected);
+    if (delta > 0)
+        subParts << tr("%1 天后").arg(delta);
+    else if (delta < 0)
+        subParts << tr("%1 天前").arg(-delta);
+
     return {{u"days"_s, days}, {u"weeks"_s, weeks}, {u"week"_s, week}, {u"selected"_s, iso(selected)},
-        {u"today"_s, iso(today)},
+        {u"today"_s, iso(today)}, {u"year"_s, selected.year()}, {u"monthNum"_s, selected.month()},
+        {u"todayYear"_s, today.year()}, {u"todayMonth"_s, today.month()}, {u"isToday"_s, selected == today},
+        {u"isTodayMonth"_s, selected.year() == today.year() && selected.month() == today.month()},
+        {u"hasSelectedEvents"_s, hasSelectedEvents},
+        {u"selectedTitle"_s, selectedHeaderTitle(selected, today)},
+        {u"selectedSub"_s, subParts.join(u" · "_s)},
         {u"title"_s,
             QLocale().language() == QLocale::Chinese
                 ? QLocale().toString(first, u"yyyy年M月"_s)
                 : QLocale().standaloneMonthName(first.month()) + u' ' + QString::number(first.year())},
-        {u"label"_s, describe(iso(selected))}, {u"known"_s, shift(first) != Unknown}};
+        {u"label"_s, describe(iso(selected))}, {u"known"_s, shiftOf(first) != Unknown}};
 }
 
 QVariantList Planner::agenda() const
@@ -407,6 +599,11 @@ QVariantList Planner::agenda() const
         row.insert(u"here"_s, here);
         row.insert(u"next"_s, iso(d));
         row.insert(u"days"_s, today.daysTo(d));
+        row.insert(u"milestone"_s, e.milestone(d));
+        row.insert(u"lunarLabel"_s,
+            e.moon ? (QLocale().language() == QLocale::Chinese ? moonName(lunar(e.date), true)
+                                                               : tr("农历 %1").arg(moonName(lunar(e.date), true)))
+                   : QString());
         result.append(row);
     }
     std::stable_sort(result.begin(), result.end(), [](const QVariant& a, const QVariant& b) {

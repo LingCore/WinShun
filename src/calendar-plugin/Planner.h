@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Calendar.h"
+#include <QHash>
 #include <QJsonObject>
 #include <QObject>
 #include <QVariantList>
@@ -32,7 +33,14 @@ public:
     QString fallback;
     Q_INVOKABLE void select(const QString& iso);
     Q_INVOKABLE void move(int months, int days);
+    Q_INVOKABLE void jump(int year, int month);
     Q_INVOKABLE QString describe(const QString& iso) const;
+    Q_INVOKABLE QVariantMap lunarOf(const QString& iso) const;
+    Q_INVOKABLE QString fromLunar(int year, int month, int day, bool leap) const;
+    Q_INVOKABLE int leapMonthOf(int year) const;
+    Q_INVOKABLE int lunarMonthDays(int year, int month, bool leap) const;
+    Q_INVOKABLE QString defaultTimeFor(const QString& iso) const;
+    Q_INVOKABLE void openSystemDateTime() const;
     Q_INVOKABLE QString format(const QString& pattern) const;
     static QString clockText(const QDateTime& now, const QString& pattern);
     Q_INVOKABLE bool configure(const QJsonObject& values);
@@ -44,12 +52,16 @@ signals:
     void changed();
     void clockChanged();
     void problem();
-    void remind(QString title, QString text);
+    void remind(QString title, QString text, QString targetDate);
+    void openSystemDateTimeRequested() const;
 
 private:
-    QString path, error;
+    Shift shiftOf(QDate d) const;
+    void loadHolidays();
+    QString path, holidaysPath, error;
     QDate today = QDate::currentDate(), selected = today;
     QList<Event> events;
+    QHash<int, QHash<int, Shift>> customHolidays;
     QJsonObject settings;
     bool loaded = false;
     bool dirty = false;

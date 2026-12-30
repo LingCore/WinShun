@@ -1584,10 +1584,14 @@ void App::createPluginHost()
                         // Only a click on this transfer's notification may start
                         // receiving. Merely typing/pasting a query never does.
                         static const QRegularExpression receive(u"^\\S+ receive:([a-fA-F0-9-]{36})$"_s);
+                        static const QRegularExpression calendarOpen(u"^cal open(?::(\\d{4}-\\d{2}-\\d{2}))?$"_s);
                         const auto match = receive.match(query);
+                        const auto calMatch = calendarOpen.match(query);
                         if (id == u"winshun.sync" && match.hasMatch()) {
                             showLauncher();
                             m_launcher->runPluginCommand(id, u"sync"_s, u"receiveNotice"_s, match.captured(1), {});
+                        } else if (id == u"winshun.calendar" && calMatch.hasMatch()) {
+                            m_launcher->runPluginCommand(id, u"calendar"_s, u"open"_s, calMatch.captured(1), {});
                         } else {
                             showLauncher(query);
                         }
