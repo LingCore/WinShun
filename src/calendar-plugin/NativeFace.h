@@ -515,10 +515,8 @@ struct NativeFace {
             dateVisChange = bottom.RegisterPropertyChangedCallback(x::UIElement::VisibilityProperty(), notify);
             themeChanged = top.ActualThemeChanged(notify);
         }
-        if (!down.value) {
-            auto host = icon.get();
-            connectInput(host ? host : target);
-        }
+        if (!down.value)
+            connectInput(target);
         last = face;
         theme = top.ActualTheme();
         return true;

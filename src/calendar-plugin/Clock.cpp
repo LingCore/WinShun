@@ -364,16 +364,14 @@ LRESULT CALLBACK Clock::receive(HWND w, UINT msg, WPARAM wp, LPARAM lp)
                     const auto kind = static_cast<link::Gesture>(wp);
                     if (kind == link::Gesture::NotificationCenter) {
                         emit self->notificationCenterRequested();
+                        const WORD winScan = static_cast<WORD>(MapVirtualKeyW(VK_LWIN, MAPVK_VK_TO_VSC));
+                        const WORD nScan = static_cast<WORD>(MapVirtualKeyW('N', MAPVK_VK_TO_VSC));
                         INPUT keys[4] {};
                         keys[0].type = keys[1].type = keys[2].type = keys[3].type = INPUT_KEYBOARD;
-                        keys[0].ki.wVk = VK_LWIN;
-                        keys[1].ki.wVk = 'N';
-                        keys[2].ki.wVk = 'N';
-                        keys[2].ki.dwFlags = KEYEVENTF_KEYUP;
-                        keys[3].ki.wVk = VK_LWIN;
-                        keys[3].ki.dwFlags = KEYEVENTF_KEYUP;
-                        for (auto& k : keys)
-                            k.ki.dwExtraInfo = ws::kOwnInput;
+                        keys[0].ki = {VK_LWIN, winScan, KEYEVENTF_EXTENDEDKEY, 0, ws::kOwnInput};
+                        keys[1].ki = {'N', nScan, 0, 0, ws::kOwnInput};
+                        keys[2].ki = {'N', nScan, KEYEVENTF_KEYUP, 0, ws::kOwnInput};
+                        keys[3].ki = {VK_LWIN, winScan, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP, 0, ws::kOwnInput};
                         SendInput(4, keys, sizeof(INPUT));
                         return;
                     }

@@ -302,7 +302,9 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
                     protocol->respond(id, QJsonObject {{u"items"_s, QJsonArray {item}}, {u"cache"_s, 0}});
                 } else if (method == u"action" || method == u"showSettings") {
                     dismissGuard.clear();
-                    const QString targetDate = method == u"action" ? reqParams.value(u"text"_s).toString().trimmed() : QString();
+                    QString targetDate = method == u"action" ? reqParams.value(u"text"_s).toString().trimmed() : QString();
+                    if (targetDate.startsWith(u"open:"_s))
+                        targetDate = targetDate.mid(5);
                     if (!show(method == u"showSettings" ? 2 : 0, false, targetDate)) {
                         protocol->respondError(
                             id, -32002, Planner::tr("无法载入日历界面，请导出 WinShun-diagnostics.zip"));
