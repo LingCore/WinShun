@@ -962,6 +962,21 @@ void panelQuickFilters(QQmlEngine* engine, const QDir& output, Checks& check)
         check(contentHits(3) && field->property("text").toString().isEmpty(),
             u"content: clearing the name filter restores every content hit"_s);
     }
+    // #916: after removing the last extension, the same three .txt files
+    // must be left out, even when the built-in document formats are on.
+    placement.rememberWidth(640, 640);
+    launcher.setPanel(false);
+    for (const bool documents : {true, false}) {
+        launcher.setContentOptions(true, {}, {}, true, documents);
+        launcher.setQuery(documents ? u"agreemen"_s : u"agreem"_s);
+        const bool empty = contentHits(0);
+        const QString label = launcher.contentFilesLabel();
+        check(empty && window->property("showEmptyState").toBool() && label.isEmpty() != documents && !label.contains(u".txt"),
+            u"content: empty extension list excludes txt (documents %1), hits %2, label %3"_s.arg(documents)
+                .arg(launcher.results()->count()).arg(label));
+        check(window->grabWindow().save(output.filePath(documents ? u"documents-only.png"_s : u"no-extensions.png"_s)),
+            u"capture the content scope with no explicit extensions"_s);
+    }
     check(!window->isActive(), u"quick filter checks keep the native window inactive"_s);
     window->hide();
 }

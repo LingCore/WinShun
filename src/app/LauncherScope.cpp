@@ -524,6 +524,8 @@ QString Launcher::shownExtensions() const
 
 QString Launcher::contentFilesLabel() const
 {
+    if (m_contentExtensions.isEmpty())
+        return m_contentDocuments ? tr("文档") : QString();
     if (m_contentDocuments)
         return tr("文档和 %1 等文件").arg(u'.' + m_contentExtensions.first());
     return m_contentExtensions.size() > kShownExtensions ? tr("%1 等文件").arg(shownExtensions())

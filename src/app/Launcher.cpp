@@ -884,8 +884,8 @@ void Launcher::setContentOptions(
             ext.remove(0, 1);
     }
     extensions.removeAll(QString());
-    if (extensions.isEmpty())
-        extensions = {u"txt"_s};
+    // An explicitly empty list means documents alone (if enabled), just
+    // as it does for the content indexer. Defaults belong to Settings.
     m_contentExtensions = extensions;
     m_contentPane->setTextExtensions(extensions); // its 预览 shows them as text, as the content search reads them
     m_contentSizeLimits = sizeLimits;

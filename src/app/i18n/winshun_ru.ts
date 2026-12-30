@@ -4975,6 +4975,14 @@
         <translation>Поиск содержимого файлов…</translation>
     </message>
     <message>
+        <source>还没选择要搜索的文件类型</source>
+        <translation>Не выбраны типы файлов для поиска по содержимому</translation>
+    </message>
+    <message>
+        <source>请到“设置 › 搜索范围 › 文件内容”选择类型</source>
+        <translation>Выберите их в «Настройки › Область поиска › Содержимое файлов»</translation>
+    </message>
+    <message>
         <source>没有 %1包含“%2”</source>
         <translation>В %1 не найдено «%2»</translation>
     </message>
@@ -20090,6 +20098,10 @@
     <message>
         <source>、</source>
         <translation>,</translation>
+    </message>
+    <message>
+        <source>文档</source>
+        <translation>документах</translation>
     </message>
     <message>
         <source>文档和 %1 等文件</source>

@@ -4945,6 +4945,14 @@
         <translation>正在搜尋檔案內容…</translation>
     </message>
     <message>
+        <source>还没选择要搜索的文件类型</source>
+        <translation>還沒選擇要搜尋的檔案類型</translation>
+    </message>
+    <message>
+        <source>请到“设置 › 搜索范围 › 文件内容”选择类型</source>
+        <translation>請到「設定 › 搜尋範圍 › 檔案內容」選擇類型</translation>
+    </message>
+    <message>
         <source>没有 %1包含“%2”</source>
         <translation>沒有 %1包含「%2」</translation>
     </message>
@@ -19858,6 +19866,10 @@
     <message>
         <source>、</source>
         <translation>、</translation>
+    </message>
+    <message>
+        <source>文档</source>
+        <translation>文件</translation>
     </message>
     <message>
         <source>文档和 %1 等文件</source>

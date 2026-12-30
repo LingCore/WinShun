@@ -4960,6 +4960,14 @@
         <translation>Searching file contents…</translation>
     </message>
     <message>
+        <source>还没选择要搜索的文件类型</source>
+        <translation>No file types selected for content search</translation>
+    </message>
+    <message>
+        <source>请到“设置 › 搜索范围 › 文件内容”选择类型</source>
+        <translation>Choose types in Settings › Search scope › File contents</translation>
+    </message>
+    <message>
         <source>没有 %1包含“%2”</source>
         <translation>“%2” was not found in %1</translation>
     </message>
@@ -19974,6 +19982,10 @@ Run it with normal rights to preview this file</translation>
     <message>
         <source>、</source>
         <translation>, </translation>
+    </message>
+    <message>
+        <source>文档</source>
+        <translation>documents</translation>
     </message>
     <message>
         <source>文档和 %1 等文件</source>

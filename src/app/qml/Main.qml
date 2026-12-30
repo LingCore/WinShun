@@ -349,6 +349,7 @@ Window {
         ? qsTr("%1 不在索引里，没法在里面搜").arg(launcher.whereMissing)
         : contentMode && launcher.contentWhere.length > 0 && launcher.contentWords.length === 0
         ? qsTr("在 %1 里搜：接着输入要找的文字").arg(launcher.contentWhere)
+        : contentMode && !launcher.contentFilesLabel ? qsTr("还没选择要搜索的文件类型")
         : contentMode && launcher.contentWhere.length > 0
         ? qsTr("%1 里没有 %2包含“%3”").arg(launcher.contentWhere).arg(launcher.contentFilesLabel)
                                       .arg(launcher.contentWords.replace(/\s+/g, " "))
@@ -359,6 +360,7 @@ Window {
     readonly property string emptyHint: launcher.runPrompt && launcher.runFolder.length > 0
         ? qsTr("例如 mkdir folder01、code .、git status；运行过的命令会列在这里")
         : launcher.runPrompt ? qsTr("例如 ipconfig /all、regedit、shell:startup；运行过的命令会列在这里")
+        : contentMode && !launcher.contentFilesLabel ? qsTr("请到“设置 › 搜索范围 › 文件内容”选择类型")
         : contentMode && launcher.contentWhere.length > 0
         ? qsTr("按 Ctrl+Tab 换个文件夹，Tab 切换范围")
         : contentMode && launcher.folderChips.length > 1 ? qsTr("按 Ctrl+Tab 只搜某个文件夹，Tab 切换范围")
@@ -366,7 +368,7 @@ Window {
         : typeStrip.shown ? qsTr("按 Ctrl+Tab 换个类型，Tab 切换范围")
         // Where Shift+Tab sends the words: the names, or the scope the command was typed in (as the footer says).
         : launcher.pluginKeyword.length > 0 ? qsTr("按 Shift+Tab %1，Esc 清空关键字后面的文字").arg(launcher.keyHints.tab || qsTranslate("ws::Launcher", "改搜文件名"))
-        : launcher.searchesContent ? qsTr("文件名、%1的内容里都没有").arg(launcher.contentFilesLabel)
+        : launcher.searchesContent && launcher.contentFilesLabel ? qsTr("文件名、%1的内容里都没有").arg(launcher.contentFilesLabel)
         : launcher.contentEnabled ? qsTr("按 Tab 切换范围，或搜索文件内容")
         : qsTr("按 Tab 切换范围")
     component EmptyState: Column {
