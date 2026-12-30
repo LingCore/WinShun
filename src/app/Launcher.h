@@ -284,6 +284,7 @@ class Launcher : public QObject {
     // empty otherwise; the command's title and icon for the chip in the
     // scope tabs; its hint, shown after the keyword while nothing follows it.
     Q_PROPERTY(QString pluginKeyword READ pluginKeyword NOTIFY pluginChanged FINAL)
+    Q_PROPERTY(QString keywordWords READ keywordWords NOTIFY pluginChanged FINAL)
     Q_PROPERTY(QString pluginLabel READ pluginLabel NOTIFY pluginChanged FINAL)
     Q_PROPERTY(QString pluginIcon READ pluginIcon NOTIFY pluginChanged FINAL)
     Q_PROPERTY(QString pluginHint READ pluginHint NOTIFY pluginChanged FINAL)
@@ -293,6 +294,7 @@ class Launcher : public QObject {
     // The screenshot history's keyword mode (jt, setScreenshots): Delete
     // removes the row, Ctrl+Z puts it back (Main.qml).
     Q_PROPERTY(bool screenshotMode READ screenshotMode NOTIFY pluginChanged FINAL)
+    Q_PROPERTY(QString screenshotEmptyReason READ screenshotEmptyReason NOTIFY pluginChanged FINAL)
     // Its user keeps favorites (Favorites): listed first with nothing typed.
     Q_PROPERTY(bool hasFavorites READ hasFavorites NOTIFY favoritesChanged FINAL)
     // 内容 in some folders, as the strip under the search box shows it (in
@@ -478,6 +480,7 @@ public:
     // The plugins (may be none): every query goes to them too (全部).
     void setPluginHost(plugin::Host* host);
     QString pluginKeyword() const;
+    QString keywordWords() const;
     QString pluginLabel() const;
     QString pluginIcon() const;
     QString pluginHint() const;
@@ -527,6 +530,7 @@ public:
         std::function<void(qint64 id)> edit; // Shift+Enter: in the editing window
         std::function<void(qint64 id)> remove; // Delete
         std::function<bool()> undo; // Ctrl+Z: false when there is nothing to put back
+        std::function<QString()> emptyReason; // "clipboardOff", "paused", "screenshotsOff", or empty
     };
     // `keyword` empty: no keyword (the capture off, or the word another's).
     void setScreenshots(const QString& keyword, ScreenshotHooks hooks);
@@ -535,6 +539,7 @@ public:
     void setPictureVerbs(bool pin, bool edit) { m_pictureVerbs = {pin, edit}; }
     QString screenshotKeyword() const { return m_shotKeyword; }
     bool screenshotMode() const;
+    QString screenshotEmptyReason() const;
     void refreshScreenshots(); // the history changed: listed again while shown
     Q_INVOKABLE bool undoScreenshotRemoval(); // Ctrl+Z in screenshotMode
 

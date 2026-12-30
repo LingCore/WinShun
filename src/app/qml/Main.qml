@@ -365,7 +365,18 @@ Window {
                                       .arg(launcher.contentWords.replace(/\s+/g, " "))
         : contentMode
         ? qsTr("没有 %1包含“%2”").arg(launcher.contentFilesLabel).arg(shownQuery)
-        : launcher.pluginKeyword.length > 0 ? qsTr("%1 没有找到“%2”").arg(launcher.pluginLabel).arg(shownQuery)
+        : launcher.pluginKeyword.length > 0 && launcher.keywordWords.length > 0
+        ? qsTr("%1 没有找到“%2”").arg(launcher.pluginLabel).arg(launcher.keywordWords.replace(/\s+/g, " "))
+        : launcher.screenshotMode && launcher.screenshotEmptyReason === "clipboardOff"
+        ? qsTr("剪贴板历史未开启，暂无截图历史")
+        : launcher.screenshotMode && launcher.screenshotEmptyReason === "paused"
+        ? qsTr("剪贴板已暂停，暂无截图历史")
+        : launcher.screenshotMode && launcher.screenshotEmptyReason === "screenshotsOff"
+        ? qsTr("未开启“记录截图”，暂无截图历史")
+        : launcher.screenshotMode
+        ? qsTr("还没有截图历史")
+        : launcher.pluginKeyword.length > 0
+        ? qsTr("%1 暂无结果").arg(launcher.pluginLabel)
         : qsTr("没有找到“%1”").arg(shownQuery)
     readonly property string emptyHint: launcher.runPrompt && launcher.runFolder.length > 0
         ? qsTr("例如 mkdir folder01、code .、git status；运行过的命令会列在这里")
@@ -377,7 +388,18 @@ Window {
         : contentMode ? qsTr("按 Tab 回到文件名搜索")
         : typeStrip.shown ? qsTr("按 Ctrl+Tab 换个类型，Tab 切换范围")
         // Where Shift+Tab sends the words: the names, or the scope the command was typed in (as the footer says).
-        : launcher.pluginKeyword.length > 0 ? qsTr("按 Shift+Tab %1，Esc 清空关键字后面的文字").arg(launcher.keyHints.tab || qsTranslate("ws::Launcher", "改搜文件名"))
+        : launcher.pluginKeyword.length > 0 && launcher.keywordWords.length > 0
+        ? qsTr("按 Shift+Tab %1，Esc 清空关键字后面的文字").arg(launcher.keyHints.tab || qsTranslate("ws::Launcher", "改搜文件名"))
+        : launcher.screenshotMode && launcher.screenshotEmptyReason === "clipboardOff"
+        ? qsTr("在“设置 › 剪贴板”开启后即可记录，也可在“历史贴图”查看最近截图")
+        : launcher.screenshotMode && launcher.screenshotEmptyReason === "paused"
+        ? qsTr("恢复剪贴板记录后，新截图会列在这里")
+        : launcher.screenshotMode && launcher.screenshotEmptyReason === "screenshotsOff"
+        ? qsTr("在“设置 › 剪贴板 › 记录截图”开启，也可在“历史贴图”查看最近截图")
+        : launcher.screenshotMode
+        ? qsTr("截过图后会列在这里，接着输入文字可按图中文字筛选")
+        : launcher.pluginKeyword.length > 0
+        ? qsTr("按 Shift+Tab %1，Esc 清空搜索框").arg(launcher.keyHints.tab || qsTranslate("ws::Launcher", "改搜文件名"))
         : launcher.searchesContent && launcher.contentFilesLabel ? qsTr("文件名、%1的内容里都没有").arg(launcher.contentFilesLabel)
         : launcher.contentEnabled ? qsTr("按 Tab 切换范围，或搜索文件内容")
         : qsTr("按 Tab 切换范围")
@@ -399,6 +421,8 @@ Window {
         Text {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            maximumLineCount: 2
             elide: Text.ElideRight
             text: parent.hint
             color: Theme.faint

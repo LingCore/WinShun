@@ -3152,6 +3152,7 @@ bool checkKeywordScope(QQmlEngine* engine, const QDir& output)
         }
         manifest.write(R"({"manifest":1,"id":"test.keys","name":"Keys fixture","version":"1.0.0","commands":[
             {"id":"sum","keyword":"sum","title":"求和","icon":"ph:arrows-clockwise","run":{"items":[{"id":"r","title":"3*7 = 21"}]}},
+            {"id":"empty","keyword":"empty","title":"空列表","run":{"items":[]}},
             {"id":"calc","keyword":"calc","mode":"instant","title":"Calc","run":{"items":[{"id":"r","title":"1+1 = 2"}]}}]})");
     }
     plugin::Host host({.userPluginDir = temporary.filePath(u"plugins"_s)});
@@ -3373,6 +3374,84 @@ bool checkKeywordScope(QQmlEngine* engine, const QDir& output)
         }
         check(foundInside && !leakedOutside, u"#867: folder keyword + space + query searches strictly inside the favorite folder"_s);
         launcher.setFavorites(nullptr);
+    }
+    // #921: empty keyword/screenshot-history states must not say "没有找到“jt”",
+    // non-empty keyword searches must quote only the words after the keyword,
+    // and "jt " must also work inside the search panel's non-All scopes.
+    {
+        std::vector<Launcher::Screenshot> fakeShots;
+        QString reason;
+        Launcher::ScreenshotHooks hooks;
+        hooks.list = [&](const QString& words) {
+            std::vector<Launcher::Screenshot> out;
+            for (const Launcher::Screenshot& s : fakeShots) {
+                if (words.isEmpty() || s.ocr.contains(words, Qt::CaseInsensitive))
+                    out.push_back(s);
+            }
+            return out;
+        };
+        hooks.emptyReason = [&] { return reason; };
+        launcher.setScreenshots(u"jt"_s, std::move(hooks));
+        launcher.setScope(Launcher::All);
+
+        launcher.setQuery(u"jt "_s);
+        settled();
+        const QString blankShotTitle = window->property("emptyTitle").toString();
+        const QString blankShotHint = window->property("emptyHint").toString();
+        check(launcher.screenshotMode() && launcher.results()->count() == 0 && !blankShotTitle.contains(u"jt"_s)
+                && !blankShotHint.isEmpty(),
+            u"#921: empty screenshot history does not claim \"jt\" was not found (got: %1)"_s.arg(blankShotTitle));
+        saveGrab(window, output.filePath(u"keyword-scope-shot-empty.png"_s));
+
+        reason = u"clipboardOff"_s;
+        launcher.refreshScreenshots();
+        settled();
+        const QString clipOffTitle = window->property("emptyTitle").toString();
+        const QString clipOffHint = window->property("emptyHint").toString();
+        check(clipOffTitle != blankShotTitle && clipOffHint != blankShotHint && !clipOffTitle.contains(u"jt"_s),
+            u"#921: clipboardOff screenshot history explains why it is empty (got: %1 | %2)"_s.arg(clipOffTitle, clipOffHint));
+        saveGrab(window, output.filePath(u"keyword-scope-shot-clip-off.png"_s));
+
+        reason = u"paused"_s;
+        launcher.refreshScreenshots();
+        settled();
+        const QString pausedTitle = window->property("emptyTitle").toString();
+        check(pausedTitle != blankShotTitle && pausedTitle != clipOffTitle && !pausedTitle.contains(u"jt"_s),
+            u"#921: paused screenshot history explains clipboard is paused (got: %1)"_s.arg(pausedTitle));
+
+        reason = u"screenshotsOff"_s;
+        launcher.refreshScreenshots();
+        settled();
+        const QString shotsOffTitle = window->property("emptyTitle").toString();
+        check(shotsOffTitle != blankShotTitle && shotsOffTitle != clipOffTitle && !shotsOffTitle.contains(u"jt"_s),
+            u"#921: screenshotsOff screenshot history explains recording is off (got: %1)"_s.arg(shotsOffTitle));
+        saveGrab(window, output.filePath(u"keyword-scope-shot-off.png"_s));
+
+        reason.clear();
+        launcher.setQuery(u"jt 发票"_s);
+        settled();
+        const QString missShotTitle = window->property("emptyTitle").toString();
+        check(launcher.screenshotMode() && launcher.results()->count() == 0 && missShotTitle.contains(u"发票"_s)
+                && !missShotTitle.contains(u"jt"_s),
+            u"#921: screenshot history miss quotes only the search words, not the keyword (got: %1)"_s.arg(missShotTitle));
+
+        launcher.setQuery(u"empty "_s);
+        settled();
+        const QString blankPluginTitle = window->property("emptyTitle").toString();
+        check(launcher.pluginKeyword() == u"empty" && launcher.results()->count() == 0
+                && window->property("showEmptyState").toBool() && !blankPluginTitle.contains(u"empty"_s),
+            u"#921: empty plugin keyword list does not claim the keyword itself was not found (got: %1)"_s.arg(blankPluginTitle));
+
+        fakeShots.push_back({1, {}, u"示例截图文字"_s, 1280, 720, QDateTime::currentMSecsSinceEpoch()});
+        launcher.setPanel(true);
+        launcher.chooseScope(Launcher::Files);
+        launcher.setQuery(u"jt "_s);
+        settled();
+        check(launcher.screenshotMode() && launcher.results()->count() == 1,
+            u"#921: screenshot history keyword \"jt \" works in the search panel's Files scope"_s);
+        launcher.setPanel(false);
+        launcher.setScope(Launcher::All);
+        launcher.setScreenshots({}, {});
     }
     launcher.setQuery({});
     settled();

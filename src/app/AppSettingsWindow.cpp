@@ -127,6 +127,8 @@ void App::setClipboardPaused(bool paused)
     m_clipboardPaused = paused;
     m_clipWatcher->setOptions(clipboardOptions());
     m_clipboard->setState(m_settings.clipboard, m_clipboardPaused, m_clipboardShortcut);
+    if (m_launcher)
+        m_launcher->refreshScreenshots();
 }
 
 void App::setContentIndexPaused(bool paused)

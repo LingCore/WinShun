@@ -722,7 +722,9 @@ Item {
                 id: boxButton
                 visible: !panel.tiled
                 checked: panel.p.boxed === true
-                tip: qsTr("底框")
+                tip: panel.p.boxed === true
+                    ? qsTr("底框：已开启，色块改底框颜色；关闭后改文字颜色")
+                    : qsTr("底框：给文字加背景框（开启后色块改底框颜色）")
                 onClicked: panel.change({boxed: !boxButton.checked})
 
                 Rectangle {

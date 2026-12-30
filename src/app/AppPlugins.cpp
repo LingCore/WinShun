@@ -174,6 +174,15 @@ void App::applyScreenshots()
             m_clipboard->undo();
             return true;
         };
+        hooks.emptyReason = [this]() -> QString {
+            if (!m_settings.clipboard || !m_clipStore || !m_clipStore->isOpen())
+                return u"clipboardOff"_s;
+            if (m_clipboardPaused)
+                return u"paused"_s;
+            if (m_settings.clipboardScreenshots == u"off")
+                return u"screenshotsOff"_s;
+            return {};
+        };
     }
     m_launcher->setScreenshots(keyword, std::move(hooks));
 }

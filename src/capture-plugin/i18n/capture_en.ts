@@ -141,8 +141,12 @@
         <translation>Bold</translation>
     </message>
     <message>
-        <source>底框</source>
-        <translation>Box</translation>
+        <source>底框：已开启，色块改底框颜色；关闭后改文字颜色</source>
+        <translation>Box (on): swatches change the box color; turn off to change text color</translation>
+    </message>
+    <message>
+        <source>底框：给文字加背景框（开启后色块改底框颜色）</source>
+        <translation>Box: add a background behind text (swatches change the box color when on)</translation>
     </message>
     <message>
         <source>描边</source>

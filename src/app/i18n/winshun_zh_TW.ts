@@ -5336,6 +5336,46 @@
         <translation>按 Shift+Tab %1，Esc 清空關鍵字後面的文字</translation>
     </message>
     <message>
+        <source>按 Shift+Tab %1，Esc 清空搜索框</source>
+        <translation>按 Shift+Tab %1，Esc 清空搜尋框</translation>
+    </message>
+    <message>
+        <source>剪贴板历史未开启，暂无截图历史</source>
+        <translation>剪貼簿歷史未開啟，暫無截圖歷史</translation>
+    </message>
+    <message>
+        <source>在“设置 › 剪贴板”开启后即可记录，也可在“历史贴图”查看最近截图</source>
+        <translation>在「設定 › 剪貼簿」開啟後即可記錄，也可在「歷史貼圖」檢視最近截圖</translation>
+    </message>
+    <message>
+        <source>剪贴板已暂停，暂无截图历史</source>
+        <translation>剪貼簿已暫停，暫無截圖歷史</translation>
+    </message>
+    <message>
+        <source>恢复剪贴板记录后，新截图会列在这里</source>
+        <translation>恢復剪貼簿記錄後，新截圖會列在這裡</translation>
+    </message>
+    <message>
+        <source>未开启“记录截图”，暂无截图历史</source>
+        <translation>未開啟「記錄截圖」，暫無截圖歷史</translation>
+    </message>
+    <message>
+        <source>在“设置 › 剪贴板 › 记录截图”开启，也可在“历史贴图”查看最近截图</source>
+        <translation>在「設定 › 剪貼簿 › 記錄截圖」開啟，也可在「歷史貼圖」檢視最近截圖</translation>
+    </message>
+    <message>
+        <source>还没有截图历史</source>
+        <translation>還沒有截圖歷史</translation>
+    </message>
+    <message>
+        <source>截过图后会列在这里，接着输入文字可按图中文字筛选</source>
+        <translation>截過圖後會列在這裡，接著輸入文字可依圖中文字篩選</translation>
+    </message>
+    <message>
+        <source>%1 暂无结果</source>
+        <translation>%1 暫無結果</translation>
+    </message>
+    <message>
         <source>文件名、%1的内容里都没有</source>
         <translation>檔名、%1的內容裡都沒有</translation>
     </message>

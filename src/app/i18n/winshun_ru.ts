@@ -5366,6 +5366,46 @@
         <translation>Shift+Tab: %1; Esc очищает текст после ключевого слова</translation>
     </message>
     <message>
+        <source>按 Shift+Tab %1，Esc 清空搜索框</source>
+        <translation>Shift+Tab: %1; Esc очищает строку поиска</translation>
+    </message>
+    <message>
+        <source>剪贴板历史未开启，暂无截图历史</source>
+        <translation>История буфера отключена — нет истории снимков</translation>
+    </message>
+    <message>
+        <source>在“设置 › 剪贴板”开启后即可记录，也可在“历史贴图”查看最近截图</source>
+        <translation>Включите в «Настройки › Буфер обмена» или откройте «История закреплений»</translation>
+    </message>
+    <message>
+        <source>剪贴板已暂停，暂无截图历史</source>
+        <translation>Запись буфера на паузе — нет истории снимков</translation>
+    </message>
+    <message>
+        <source>恢复剪贴板记录后，新截图会列在这里</source>
+        <translation>Возобновите запись буфера, чтобы здесь появлялись новые снимки</translation>
+    </message>
+    <message>
+        <source>未开启“记录截图”，暂无截图历史</source>
+        <translation>Запись снимков отключена — нет истории снимков</translation>
+    </message>
+    <message>
+        <source>在“设置 › 剪贴板 › 记录截图”开启，也可在“历史贴图”查看最近截图</source>
+        <translation>Включите «Настройки › Буфер › Записывать снимки» или откройте «История закреплений»</translation>
+    </message>
+    <message>
+        <source>还没有截图历史</source>
+        <translation>История снимков пуста</translation>
+    </message>
+    <message>
+        <source>截过图后会列在这里，接着输入文字可按图中文字筛选</source>
+        <translation>Снимки появятся здесь; введите текст для поиска по распознанным словам</translation>
+    </message>
+    <message>
+        <source>%1 暂无结果</source>
+        <translation>%1: нет результатов</translation>
+    </message>
+    <message>
         <source>文件名、%1的内容里都没有</source>
         <translation>Ни в именах файлов, ни в %1</translation>
     </message>

@@ -5351,6 +5351,46 @@
         <translation>Shift+Tab: %1; Esc clears the words after the keyword</translation>
     </message>
     <message>
+        <source>按 Shift+Tab %1，Esc 清空搜索框</source>
+        <translation>Shift+Tab: %1; Esc clears the search box</translation>
+    </message>
+    <message>
+        <source>剪贴板历史未开启，暂无截图历史</source>
+        <translation>Clipboard history is off — no screenshot history yet</translation>
+    </message>
+    <message>
+        <source>在“设置 › 剪贴板”开启后即可记录，也可在“历史贴图”查看最近截图</source>
+        <translation>Turn it on in Settings › Clipboard, or view recent shots in Pin History</translation>
+    </message>
+    <message>
+        <source>剪贴板已暂停，暂无截图历史</source>
+        <translation>Clipboard history is paused — no screenshot history yet</translation>
+    </message>
+    <message>
+        <source>恢复剪贴板记录后，新截图会列在这里</source>
+        <translation>Resume clipboard recording and new screenshots will appear here</translation>
+    </message>
+    <message>
+        <source>未开启“记录截图”，暂无截图历史</source>
+        <translation>Screenshot recording is off — no screenshot history yet</translation>
+    </message>
+    <message>
+        <source>在“设置 › 剪贴板 › 记录截图”开启，也可在“历史贴图”查看最近截图</source>
+        <translation>Turn on Settings › Clipboard › Record screenshots, or check Pin History</translation>
+    </message>
+    <message>
+        <source>还没有截图历史</source>
+        <translation>No screenshot history yet</translation>
+    </message>
+    <message>
+        <source>截过图后会列在这里，接着输入文字可按图中文字筛选</source>
+        <translation>Screenshots appear here; type to filter by text recognized in them</translation>
+    </message>
+    <message>
+        <source>%1 暂无结果</source>
+        <translation>No results from %1</translation>
+    </message>
+    <message>
         <source>文件名、%1的内容里都没有</source>
         <translation>Not in file names, nor in %1</translation>
     </message>

@@ -55,6 +55,11 @@ QString Launcher::pluginKeyword() const
     return m_keyword ? m_keyword->keyword : QString();
 }
 
+QString Launcher::keywordWords() const
+{
+    return m_keyword ? m_keyword->words.trimmed() : QString();
+}
+
 QString Launcher::pluginLabel() const
 {
     return m_keyword ? m_keyword->label : QString();
@@ -218,13 +223,20 @@ void Launcher::setScreenshots(const QString& keyword, ScreenshotHooks hooks)
     const bool changed = keyword != m_shotKeyword;
     m_shotKeyword = keyword;
     m_shotHooks = std::move(hooks);
-    if (changed && m_window && m_window->isVisible())
-        search(); // the keyword typed is one no longer, or now is
+    if ((changed || screenshotMode()) && m_window && m_window->isVisible())
+        search(); // the keyword typed is one no longer, now is, or its empty state changed
+    else if (screenshotMode())
+        emit pluginChanged();
 }
 
 bool Launcher::screenshotMode() const
 {
     return m_keyword && isShotHistory(m_keyword->pluginId, m_keyword->commandId);
+}
+
+QString Launcher::screenshotEmptyReason() const
+{
+    return screenshotMode() && m_shotHooks.emptyReason ? m_shotHooks.emptyReason() : QString();
 }
 
 void Launcher::refreshScreenshots()
@@ -380,10 +392,10 @@ void Launcher::performScreenshot(const SearchResult& result, Action action)
 std::optional<Launcher::KeywordMode> Launcher::matchKeyword(const QString& text) const
 {
     // 全部's (a command typed in another scope brings the box there:
-    // followKeywordScope); the panel's plugins answer in its every scope.
+    // followKeywordScope); the panel's plugins and screenshot history answer in its every scope.
     if (m_scope == All)
         return keywordOf(text, true);
-    return m_panel ? keywordOf(text, false) : std::nullopt;
+    return m_panel ? keywordOf(text, true) : std::nullopt;
 }
 
 std::optional<Launcher::KeywordMode> Launcher::keywordOf(const QString& text, bool shots) const

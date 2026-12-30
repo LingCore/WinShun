@@ -141,8 +141,12 @@
         <translation>粗體</translation>
     </message>
     <message>
-        <source>底框</source>
-        <translation>底框</translation>
+        <source>底框：已开启，色块改底框颜色；关闭后改文字颜色</source>
+        <translation>底框：已開啟，色塊改底框顏色；關閉後改文字顏色</translation>
+    </message>
+    <message>
+        <source>底框：给文字加背景框（开启后色块改底框颜色）</source>
+        <translation>底框：給文字加背景框（開啟後色塊改底框顏色）</translation>
     </message>
     <message>
         <source>描边</source>

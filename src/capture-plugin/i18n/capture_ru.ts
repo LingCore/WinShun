@@ -141,8 +141,12 @@
         <translation>Жирный</translation>
     </message>
     <message>
-        <source>底框</source>
-        <translation>Контур</translation>
+        <source>底框：已开启，色块改底框颜色；关闭后改文字颜色</source>
+        <translation>Подложка (вкл.): палитра меняет цвет подложки; выключите для цвета текста</translation>
+    </message>
+    <message>
+        <source>底框：给文字加背景框（开启后色块改底框颜色）</source>
+        <translation>Подложка: цветной фон под текстом (палитра меняет цвет подложки)</translation>
     </message>
     <message>
         <source>描边</source>
