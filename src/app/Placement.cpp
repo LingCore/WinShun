@@ -457,6 +457,18 @@ void Placement::restoreDisplayGeometry()
     refit();
 }
 
+// The launcher and clipboard calculate their position from their current size.
+// Switch scale and recover the content size before measuring room at the edges.
+// The queued display restore runs after show, too late for the first frame.
+void Placement::preparePopup(QScreen* screen)
+{
+    if (m_panel || m_window->isVisible())
+        return;
+    win::moveToMonitorOf(m_window, screen->geometry().center());
+    if (!m_contentSize.isEmpty() && m_window->size() != m_contentSize)
+        m_window->resize(m_contentSize);
+}
+
 void Placement::placeOn(QScreen* screen)
 {
     avoidNative({}, screen);
@@ -476,6 +488,7 @@ void Placement::avoidNative(const QRect& window, QScreen* screen, bool inside, c
     setTaskbar({});
     m_dropped = false;
     if (m_window && screen) {
+        preparePopup(screen);
         fitWidth(screen);
         if (m_avoid && !inside && !orInto.isEmpty()) {
             // As tall as settleAvoiding has it, from home as there.
@@ -537,8 +550,10 @@ void Placement::attachBy(const QRect& box, QScreen* screen, int gap)
         screen = QGuiApplication::screenAt(box.center());
     if (!screen && m_window)
         screen = m_window->screen();
-    if (m_window && screen)
+    if (m_window && screen) {
+        preparePopup(screen);
         moveWindow(settleBy(screen));
+    }
 }
 
 void Placement::attachNative(const QRect& box)
@@ -597,6 +612,7 @@ void Placement::attachTaskbar(const taskbar::Spot& spot)
     m_taskbarSpot = spot;
     setTaskbar(TaskbarBox {logicalBar, spot.edge,
         {down(spot.anchor.x, origin.x()), down(spot.anchor.y, origin.y())}, bar});
+    preparePopup(screen);
     fitWidth(screen);
     moveWindow(settleByTaskbar(screen));
 }

@@ -76,8 +76,7 @@ Window {
             x = Math.max(area.x, Math.min(x, area.x + area.width - width))
             y = Math.max(area.y, Math.min(y, area.y + area.height - height))
         }
-        tip.x = x
-        tip.y = y
+        tip.setGeometry(Math.round(x), Math.round(y), width, height)
     }
     // The rows changed while shown (another number key setting): still over the button.
     onWidthChanged: if (visible) place()

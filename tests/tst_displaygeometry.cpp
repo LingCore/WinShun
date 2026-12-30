@@ -70,6 +70,35 @@ class DisplayGeometryTest : public QObject {
     Q_OBJECT
 private slots:
 
+    // The delayed display restore is too late for the first frame. Simulate a
+    // hidden window retaining its previous pixel extent in either direction.
+    void hiddenPopupFitsBeforeShow()
+    {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        QWindow window;
+        window.setFlags(Qt::Tool | Qt::FramelessWindowHint);
+        const QSize content(480, 300);
+        window.resize(content);
+        window.create();
+        ws::Placement placement(temporary.filePath(u"state.ini"_s), u"Clipboard"_s);
+        placement.setWindow(&window);
+        placement.setContentSize(content);
+        for (QScreen* screen : QGuiApplication::screens()) {
+            for (const qreal ratio : {1.25 / 1.50, 1.50 / 1.25}) {
+                nativeResize(window, content * ratio);
+                placement.placeOn(screen);
+                QCOMPARE(window.size(), content);
+                nativeResize(window, content * ratio);
+                const QRect work = screen->availableGeometry();
+                placement.attach(QRect(work.bottomRight() - QPoint(8, 8), QSize(1, 1)), screen);
+                QCOMPARE(window.size(), content);
+                QVERIFY(work.contains(window.geometry()));
+                QVERIFY(!window.isVisible());
+            }
+        }
+    }
+
     void centeringKeepsSizeAndSavesEachMode()
     {
         QTemporaryDir temporary;

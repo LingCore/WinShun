@@ -166,6 +166,8 @@ public:
     Q_ENUM(Hint)
     // `elevated`: we run as administrator too. The panel has two lines for it (--long-panel checks every one).
     static QString hintText(Hint hint, bool horizontal, bool elevated);
+    // Position the hidden controls before a run (also exercised by --long-panel).
+    QQuickWindow* placePanel(const QRect& region, HMONITOR monitor);
 
     static constexpr int kPreviewWidth = 260; // vertical mode logical px
     static constexpr int kPreviewHeight = 340;
@@ -187,7 +189,6 @@ private:
     void wrapUp();
     void dumpPanel();
     QQuickWindow* panel();
-    void placePanel(const QRect& region, HMONITOR monitor);
     void showPanel(); // once the first frame is in (start)
     void updateExclusion();
     void hotkeys(bool on);

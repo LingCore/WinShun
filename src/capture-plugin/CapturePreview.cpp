@@ -3060,10 +3060,12 @@ int runLongPanel(const QStringList& args)
         QCoreApplication::installTranslator(&translator);
     QQmlApplicationEngine engine;
     LongCapture capture(&engine, {});
-    QQmlComponent component(&engine, u"WinShun"_s, u"LongCapturePanel"_s);
-    auto* window = qobject_cast<QQuickWindow*>(component.createWithInitialProperties(
-        {{u"capture"_s, QVariant::fromValue(&capture)}, {u"previewVisible"_s, false}}));
-    if (!window) { say(component.errorString()); return 3; }
+    const HMONITOR monitor = ::MonitorFromPoint({}, MONITOR_DEFAULTTOPRIMARY);
+    const QRect region(100, 100, 600, 400);
+    auto* window = capture.placePanel(region, monitor);
+    auto* preview = window ? window->findChild<QQuickWindow*>(u"longCapturePreview"_s) : nullptr;
+    if (!preview) { say(u"long panel: missing controls or preview"_s); return 3; }
+    window->setProperty("previewVisible", false);
     showOffScreen(window);
     settle(window);
     QQuickItem* words = visualItem(window->contentItem(), u"longCaptureHint"_s);
@@ -3111,6 +3113,23 @@ int runLongPanel(const QStringList& args)
         say(u"long panel %1: %2 logical px wide, %3 line(s)%4"_s.arg(name).arg(window->width())
                 .arg(words ? words->property("lineCount").toInt() : 0).arg(cut ? u", CUT SHORT: "_s + text : QString()));
         ok = saveGrab(window, out.filePath(u"long-panel-%1.png"_s.arg(name))) && !cut && ok;
+    }
+    // Hidden windows moved from 125% to 150% used to keep their old pixel extent.
+    const QSize beside = preview->size();
+    window->hide();
+    window->resize(strip * (1.25 / 1.5));
+    preview->resize(beside * (1.25 / 1.5));
+    capture.placePanel(region, monitor);
+    window->setProperty("previewVisible", false);
+    showOffScreen(window);
+    settle(window, 2);
+    auto* copy = visualItem(window->contentItem(), u"longCaptureCopy"_s);
+    if (window->size() != strip || preview->size() != beside || !copy
+        || !window->contentItem()->boundingRect().contains(copy->mapRectToScene(copy->boundingRect()))) {
+        say(u"FAIL: long panel after scale change: %1x%2, preview %3x%4; expected %5x%6 and %7x%8 with Copy fully visible"_s
+            .arg(window->width()).arg(window->height()).arg(preview->width()).arg(preview->height())
+            .arg(strip.width()).arg(strip.height()).arg(beside.width()).arg(beside.height()));
+        ok = false;
     }
     say(u"long panel: %1"_s.arg(ok ? u"passed"_s : u"failed"_s));
     return finish(window, ok);

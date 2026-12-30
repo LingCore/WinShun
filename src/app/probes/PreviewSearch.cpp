@@ -2529,7 +2529,7 @@ bool checkShortcutPanels(QQmlEngine* engine, const QDir& output)
         };
         // Programs made up in the temporary folder: no icon of their own is
         // what the log should say of them (madeUpProgramIcon), not a warning to count.
-        g_madeUpPrograms.append(temporary.path());
+        g_madeUpPrograms.append(QDir::toNativeSeparators(temporary.path() + u'/')); // as Windows logs the path
         for (const AdminCase& test : adminCases) {
             SearchResult result;
             result.name = test.name;

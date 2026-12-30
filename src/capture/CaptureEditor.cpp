@@ -729,10 +729,9 @@ void CaptureEditor::present()
     const int wantHeight = int(std::ceil(canvas.height() / dpr)) + 2 * kPadding + chrome;
     const QSize size(std::clamp(wantWidth, minWidth, maxWidth), std::clamp(wantHeight, minHeight, maxHeight));
 
-    m_window->setScreen(screen);
-    m_window->resize(size);
     m_wantedSize = size;
-    m_window->setPosition(avail.topLeft() + QPoint((avail.width() - size.width()) / 2, (avail.height() - size.height()) / 2));
+    const QPoint at = avail.topLeft() + QPoint((avail.width() - size.width()) / 2, (avail.height() - size.height()) / 2);
+    m_window->setGeometry(QRect(at, size));
     m_wantedPosition = m_window->position();
     setMetrics(size, dpr);
     if (m_hooks.window.show)

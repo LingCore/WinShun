@@ -567,6 +567,21 @@ def small_canvases_hold_no_graphics_device(repo):
 
 
 @rule
+def cross_screen_window_size(repo):
+    """setScreen followed by setPosition can keep the old monitor's pixel size on Windows"""
+    for f in repo.under("src/", ".cpp"):
+        if "setScreen(" not in repo.text(f) or "Preview" in f or "/probes/" in f:
+            continue
+        code = without_comments(repo.text(f))
+        for m in re.finditer(r"\b(\w+)->setScreen\(", code):
+            # Only the next placement of this window in the same block.
+            block = code[m.end():].split("}", 1)[0]
+            move = re.search(rf"\b{m[1]}->(setGeometry|setPosition)\(", block)
+            if move and move[1] == "setPosition":
+                yield f, line_of(code, m.start()), "moveToMonitorOf before measuring, or setGeometry with the logical size"
+
+
+@rule
 def begin_move_is_checked(repo):
     """every beginMoveRows / beginMoveColumns checks its bool result: Qt pushes nothing on false, so an unchecked endMove* pops garbage and crashes"""
     for f in repo.under("src/", ".cpp", ".h"):

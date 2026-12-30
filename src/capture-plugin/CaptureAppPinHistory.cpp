@@ -88,9 +88,7 @@ void CaptureApp::showPinHistory()
             const int margin = 24;
             const int w = std::min(m_pinHistoryWindow->width(), std::max(m_pinHistoryWindow->minimumWidth(), work.width() - 2 * margin));
             const int h = std::min(m_pinHistoryWindow->height(), std::max(m_pinHistoryWindow->minimumHeight(), work.height() - 2 * margin));
-            m_pinHistoryWindow->setScreen(screen);
-            m_pinHistoryWindow->resize(w, h);
-            m_pinHistoryWindow->setPosition(work.x() + (work.width() - w) / 2, work.y() + (work.height() - h) / 2);
+            m_pinHistoryWindow->setGeometry(work.x() + (work.width() - w) / 2, work.y() + (work.height() - h) / 2, w, h);
         }
     }
     if (m_pinHistoryWindow->windowStates() & Qt::WindowMinimized)

@@ -283,7 +283,7 @@ void App::confirmScreenshot(const mcp::ScreenshotRequest& request, std::function
     const int slot = metaObject()->indexOfMethod("screenshotAnswered(int)");
     if (signal >= 0 && slot >= 0)
         QObject::connect(object, object->metaObject()->method(signal), this, metaObject()->method(slot));
-    window->setScreen(screen);
+    win::moveToMonitorOf(window, screen->geometry().center());
     // In the middle of the work area, again when its wrapped text settles
     // its height (after the first layout, the window grew downwards).
     const auto centre = [window, screen = QPointer<QScreen>(screen)] {
@@ -907,7 +907,7 @@ void App::confirmSettingsChange(const mcp::SettingsAsk& ask, std::function<void(
     if (signal >= 0 && answered >= 0)
         QObject::connect(object, object->metaObject()->method(signal), this, metaObject()->method(answered));
     QScreen* screen = screenWithMouse();
-    window->setScreen(screen);
+    win::moveToMonitorOf(window, screen->geometry().center());
     // In the middle of the work area; again when the wrapped text settles its height.
     const auto centre = [window, screen = QPointer<QScreen>(screen)] {
         if (!screen)
@@ -986,12 +986,20 @@ void App::showPointerNote(const QString& words)
     constexpr int kAway = 16;
     const int x = at.x() + kAway + window->width() <= area.right() ? at.x() + kAway : at.x() - kAway - window->width();
     const int y = at.y() + kAway + window->height() <= area.bottom() ? at.y() + kAway : at.y() - kAway - window->height();
-    window->setScreen(screen);
-    window->setPosition(x, y);
+    window->setGeometry(QRect(QPoint(x, y), window->size()));
     window->setProperty("_q_showWithoutActivating", true);
     window->show();
     window->setProperty("_q_showWithoutActivating", QVariant());
     ::SetWindowPos(reinterpret_cast<HWND>(window->winId()), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
+static void placeNotice(QWindow* window)
+{
+    if (!window->screen())
+        return;
+    constexpr int margin = 16;
+    const QRect area = window->screen()->availableGeometry();
+    window->setPosition(area.x() + area.width() - window->width() - margin, area.y() + area.height() - window->height() - margin);
 }
 
 // SettingsNotice.qml: the batch said in the corner of the work area (of the
@@ -1032,13 +1040,7 @@ void App::showSettingsChangedNotice(const SettingsBatch& batch)
                 m_idleTrim->poke();
         });
         // Its corner, kept as it grows (the list, the answer after 撤销).
-        const auto place = [window] {
-            if (!window->screen())
-                return;
-            constexpr int margin = 16; // logical pixels from the work area's edges
-            const QRect area = window->screen()->availableGeometry();
-            window->setPosition(area.x() + area.width() - window->width() - margin, area.y() + area.height() - window->height() - margin);
-        };
+        const auto place = [window] { placeNotice(window); };
         connect(window, &QWindow::heightChanged, window, place);
         connect(window, &QWindow::widthChanged, window, place);
     }
@@ -1046,8 +1048,9 @@ void App::showSettingsChangedNotice(const SettingsBatch& batch)
     QScreen* screen = screenWithMouse();
     if (window->isVisible() && window->screen() != screen)
         window->hide();
-    window->setScreen(screen);
+    win::moveToMonitorOf(window, screen->geometry().center());
     QMetaObject::invokeMethod(window, "present", Q_ARG(QVariant, batch.toVariant()));
+    placeNotice(window); // Equal-sized batches need no resize, even on a different monitor.
     window->setProperty("_q_showWithoutActivating", true);
     window->show();
     window->setProperty("_q_showWithoutActivating", QVariant());

@@ -52,10 +52,11 @@ Window {
             tip.shownText = tip.text
             const p = tip.target.mapToGlobal(0, 0)
             const area = tip.availableArea
-            tip.x = Math.round(Math.max(area.x + 8, Math.min(p.x, area.x + area.width - tip.width - 8)))
+            const x = Math.round(Math.max(area.x + 8, Math.min(p.x, area.x + area.width - tip.width - 8)))
             const above = p.y - tip.height - 6
             const y = above >= area.y + 8 ? above : p.y + tip.target.height + 6
-            tip.y = Math.round(Math.max(area.y + 8, Math.min(y, area.y + area.height - tip.height - 8)))
+            const top = Math.round(Math.max(area.y + 8, Math.min(y, area.y + area.height - tip.height - 8)))
+            tip.setGeometry(x, top, tip.width, tip.height)
             tip.shown = true
             // In front of the host's other windows shown since it was last
             // (the folder menu's columns): shown again, it keeps its place.

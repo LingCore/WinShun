@@ -99,8 +99,7 @@ Window {
             x = Math.max(area.x, Math.min(x, area.x + area.width - width))
             y = Math.max(area.y, Math.min(y, area.y + area.height - height))
         }
-        menu.x = x
-        menu.y = y
+        menu.setGeometry(Math.round(x), Math.round(y), width, height)
         viewport.cancelFlick()
         viewport.contentY = 0
         pointerPosition = Qt.point(-1, -1)

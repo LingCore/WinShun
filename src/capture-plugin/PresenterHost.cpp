@@ -422,8 +422,9 @@ void PresenterHost::placeToolbar()
     QPoint at(area.x() + (area.width() - m_toolbar->width()) / 2, area.y() + kToolbarTop);
     if (!saved.isNull() && area.contains(saved) && area.contains(saved + QPoint(40, 20)))
         at = saved;
-    m_toolbar->setScreen(screen);
+    win::moveToMonitorOf(m_toolbar, area.center());
     m_toolbar->setPosition(at);
+    updateToolbarMask(); // A new scale changes the physical hit region even when the logical layout stays put.
 }
 
 void PresenterHost::updateToolbarMask()

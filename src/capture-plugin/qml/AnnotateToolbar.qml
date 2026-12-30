@@ -205,8 +205,9 @@ Item {
         const fitsBelow = below + popup.height <= area.y + area.height
         const fitsAbove = above >= area.y
         const y = opensDown ? (fitsBelow || !fitsAbove ? below : above) : (fitsAbove || !fitsBelow ? above : below)
-        popup.x = Math.round(Math.max(area.x, Math.min(at.x - popup.width, area.x + area.width - popup.width)))
-        popup.y = Math.round(Math.max(area.y, Math.min(y, area.y + area.height - popup.height)))
+        const x = Math.round(Math.max(area.x, Math.min(at.x - popup.width, area.x + area.width - popup.width)))
+        const top = Math.round(Math.max(area.y, Math.min(y, area.y + area.height - popup.height)))
+        popup.setGeometry(x, top, popup.width, popup.height)
     }
 
     function shows(id) { return hidden.indexOf(id) < 0 }

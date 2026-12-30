@@ -1748,7 +1748,8 @@ void CaptureApp::placeNear(QQuickWindow* window, const QRect& where, QSize pictu
     if (screen && ::GetMonitorInfoW(monitor, &info)) {
         const qreal ratio = screen->devicePixelRatio();
         const QRect work(info.rcWork.left, info.rcWork.top, info.rcWork.right - info.rcWork.left, info.rcWork.bottom - info.rcWork.top);
-        window->setScreen(screen); // first: what it measures depends on it
+        // OCR's picture bounds depend on the target screen's scale.
+        win::moveToMonitorOf(window, screen->geometry().center());
         const QSize box(qRound(window->width() * ratio), qRound(window->height() * ratio));
         const QPointF corner = picture == where.size() ? window->property("pictureCorner").toPointF() : QPointF(-1, -1);
         const QPoint at = corner.x() >= 0 ? capture::placeOver(where, box, (corner * ratio).toPoint(), work)
@@ -1953,11 +1954,10 @@ void CaptureApp::addToCollage(const QImage& image, const QRect& where)
                                                                  - QPoint(info.rcMonitor.left, info.rcMonitor.top)) / ratio,
                 QSize(qRound((info.rcWork.right - info.rcWork.left) / ratio), qRound((info.rcWork.bottom - info.rcWork.top) / ratio)));
             const int margin = 16;
-            m_collageWindow->setScreen(screen);
-            m_collageWindow->resize(std::min(m_collageWindow->width(), work.width() - 2 * margin),
-                std::min(m_collageWindow->height(), work.height() - 2 * margin));
-            m_collageWindow->setPosition(work.right() + 1 - margin - m_collageWindow->width(),
-                work.bottom() + 1 - margin - m_collageWindow->height());
+            const QSize size = m_collageWindow->size().boundedTo(work.size() - QSize(2 * margin, 2 * margin))
+                .expandedTo(m_collageWindow->minimumSize());
+            m_collageWindow->setGeometry(work.right() + 1 - margin - size.width(),
+                work.bottom() + 1 - margin - size.height(), size.width(), size.height());
         }
     }
     if (m_collageWindow->windowStates() & Qt::WindowMinimized)
@@ -2562,8 +2562,8 @@ void CaptureApp::showKeyAgainHint(int id)
     }
     if (screen) {
         const QRect area = screen->geometry();
-        m_keyHintWindow->setScreen(screen);
-        m_keyHintWindow->setPosition(area.x() + (area.width() - m_keyHintWindow->width()) / 2, area.y() + 48);
+        const QPoint at(area.x() + (area.width() - m_keyHintWindow->width()) / 2, area.y() + 48);
+        m_keyHintWindow->setGeometry(QRect(at, m_keyHintWindow->size()));
     }
     m_keyHintWindow->show(); // never raised or activated: the game keeps the keyboard
     m_keyHintTimer.start();

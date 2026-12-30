@@ -110,8 +110,7 @@ Window {
             if (y + height > area.y + area.height) y -= height
             x = Math.max(area.x + 8, Math.min(x, area.x + area.width - width - 8))
         }
-        menu.x = x
-        menu.y = within(y)
+        menu.setGeometry(Math.round(x), Math.round(within(y)), width, height)
         popupTop = menu.y
         layout()
     }

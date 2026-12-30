@@ -296,6 +296,7 @@ private:
     QPoint settleByTaskbar(QScreen* screen); // ... over the taskbar; likewise
     void refit(); // its size changed: where it goes now
     void watchScreen(QScreen* screen);
+    void preparePopup(QScreen* screen);
     void scheduleDisplayRestore();
     void restoreDisplayGeometry();
     void setTaskbar(std::optional<TaskbarBox> box);

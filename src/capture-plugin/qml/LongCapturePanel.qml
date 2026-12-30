@@ -35,8 +35,11 @@ Window {
     color: Theme.background
     title: qsTr("长截图")
     // In steps of 4 logical px: whole device pixels at 125 %, 150 %, 175 %, or a black line is left at the edge.
-    width: Math.ceil(Math.max(actions.implicitWidth + 2 * padding, heading.implicitWidth + automatic.implicitWidth + 3 * padding) / 4) * 4
-    height: Math.ceil((column.implicitHeight + 2 * padding) / 4) * 4
+    readonly property size layoutSize: Qt.size(
+        Math.ceil(Math.max(actions.implicitWidth + 2 * padding, heading.implicitWidth + automatic.implicitWidth + 3 * padding) / 4) * 4,
+        Math.ceil((column.implicitHeight + 2 * padding) / 4) * 4)
+    width: layoutSize.width
+    height: layoutSize.height
     onClosing: (event) => { event.accepted = false; capture.cancel() }
 
     FontMetrics { id: captionMetrics; font.pixelSize: Theme.fontCaption }
@@ -243,8 +246,10 @@ Window {
         visible: panel.visible && panel.previewVisible
         color: Theme.background
         title: qsTr("长图预览")
-        width: panel.capture.previewBox.width + 2 * panel.padding
-        height: previewHeader.implicitHeight + panel.capture.previewBox.height + 3 * panel.padding
+        readonly property size layoutSize: Qt.size(panel.capture.previewBox.width + 2 * panel.padding,
+            previewHeader.implicitHeight + panel.capture.previewBox.height + 3 * panel.padding)
+        width: layoutSize.width
+        height: layoutSize.height
         onClosing: (event) => { event.accepted = false; panel.previewVisible = false }
         // Dragged anywhere, as the panel by its heading: off the region when it covers it (GitHub #378).
         DragHandler {

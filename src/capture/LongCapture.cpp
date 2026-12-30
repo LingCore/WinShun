@@ -480,28 +480,34 @@ void LongCapture::updateExclusion()
 // Keep the controls by the original selection, as the capture toolbar was.
 // The optional preview takes separate room beside it and never displaces
 // the actions. Both stay on the selected monitor's work area.
-void LongCapture::placePanel(const QRect& region, HMONITOR monitor)
+QQuickWindow* LongCapture::placePanel(const QRect& region, HMONITOR monitor)
 {
     MONITORINFO info {sizeof info};
     QScreen* screen = screenOf(monitor);
-    if (!m_panel || !screen || !::GetMonitorInfoW(monitor, &info))
-        return;
-    m_panel->setScreen(screen);
+    if (!screen || !::GetMonitorInfoW(monitor, &info) || !panel())
+        return nullptr;
     const qreal ratio = screen->devicePixelRatio();
+    // A hidden window moved by setPosition can keep the old monitor's pixel size.
+    // Let WM_DPICHANGED run first, then restore the size the content needs in DIPs.
+    const auto prepare = [screen, ratio](QQuickWindow* window) {
+        win::moveToMonitorOf(window, screen->geometry().center());
+        const QSize size = window->property("layoutSize").toSize();
+        window->resize(size);
+        return size * ratio;
+    };
     const QRect work = toRect(info.rcWork);
-    const QSize box(qRound(m_panel->width() * ratio), qRound(m_panel->height() * ratio));
+    const QSize box = prepare(m_panel);
     const int gap = qRound(8 * ratio);
     const int border = std::max(1, qRound(ratio)) + 1;
     const QRect bounds = work.adjusted(gap, gap, -gap, -gap);
     const QRect anchor = region.adjusted(-border, -border, border, border);
     const QPoint at = placeLongCapturePanel(anchor, box, bounds, gap);
     const auto place = [&](QQuickWindow* window, QPoint position) {
-        window->setScreen(screen);
         window->setPosition(screen->geometry().topLeft() + (position - toRect(info.rcMonitor).topLeft()) / ratio);
     };
     place(m_panel, at);
     if (m_previewWindow) {
-        const QSize previewBox(qRound(m_previewWindow->width() * ratio), qRound(m_previewWindow->height() * ratio));
+        const QSize previewBox = prepare(m_previewWindow);
         const QPoint previewAt = placeBeside(anchor, previewBox, bounds, gap);
         const QRect previewRect(previewAt, previewBox);
         // When the selection fills the screen, show the actions first. The
@@ -509,6 +515,7 @@ void LongCapture::placePanel(const QRect& region, HMONITOR monitor)
         m_panel->setProperty("previewVisible", !previewRect.intersects(anchor) && !previewRect.intersects(QRect(at, box)));
         place(m_previewWindow, previewAt);
     }
+    return m_panel;
 }
 
 void LongCapture::setKeys(const CaptureKeys& keys)

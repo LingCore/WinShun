@@ -153,13 +153,14 @@ Item {
             const area = host.screenArea(at)
             const popup = detachedPopup
             if (popup) {
-                popup.x = Math.round(Math.max(area.x, Math.min(at.x + (anchor.width - fullWidth) / 2, area.x + area.width - popup.width)))
+                const x = Math.round(Math.max(area.x, Math.min(at.x + (anchor.width - fullWidth) / 2, area.x + area.width - popup.width)))
                 // Clear of the window's own edge when the window itself is too short;
                 // when only `floor` keeps it out of a native overlay below, stay right under the target.
                 const clearsEdge = floor <= 0 || p.y + anchor.height + gap + bubble.height > parent.height - 4
                 const edge = at.y - p.y + parent.height
                 const below = clearsEdge ? Math.max(at.y + anchor.height + gap, edge + 4) : at.y + anchor.height + gap
-                popup.y = Math.round(Math.max(area.y, below + popup.height <= area.y + area.height ? below : at.y - popup.height - gap))
+                const y = Math.round(Math.max(area.y, below + popup.height <= area.y + area.height ? below : at.y - popup.height - gap))
+                popup.setGeometry(x, y, popup.width, popup.height)
             }
             detached = true // its window is in place before it shows
             return

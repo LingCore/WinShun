@@ -1546,8 +1546,9 @@ void FolderMenu::placeColumn(QWindow* column, QWindow* before, QPointF at, int s
     if (!column)
         return;
     const bool native = before && QGuiApplication::platformName() == u"windows"_s;
-    if (!native || !column->handle()) {
-        column->setPosition(at.toPoint()); // made there; elsewhere, Qt's pixels are all there is
+    if (!native || !column->handle() || column->screen() != before->screen()) {
+        // Measure the column on the parent's monitor before sharing their border.
+        column->setGeometry(QRect(at.toPoint(), column->size()));
         if (!native)
             return;
     }
@@ -1555,7 +1556,7 @@ void FolderMenu::placeColumn(QWindow* column, QWindow* before, QPointF at, int s
     const auto previous = reinterpret_cast<HWND>(before->winId());
     RECT beside {}, own {};
     if (!::GetWindowRect(previous, &beside) || !::GetWindowRect(self, &own)) {
-        column->setPosition(at.toPoint());
+        column->setGeometry(QRect(at.toPoint(), column->size()));
         return;
     }
     // Qt's pixels to the screen's as Qt maps them: the screen's corner is

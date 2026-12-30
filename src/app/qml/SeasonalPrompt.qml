@@ -59,8 +59,6 @@ Item {
                 row.forceLayout()
                 const w = Math.min(host.anchorWindow.width - 16, Math.max(380, Math.ceil(row.implicitWidth) + 32))
                 const h = Math.max(46, Math.ceil(row.implicitHeight) + 18)
-                popup.width = w
-                popup.height = h
                 const anchorX = host.anchorWindow.x
                 const anchorY = host.anchorWindow.y
                 const anchorW = host.anchorWindow.width
@@ -71,8 +69,7 @@ Item {
                 let py = anchorY - h - 10
                 if (area.height > 0 && py < area.y + 6)
                     py = anchorY + host.anchorWindow.height + 10
-                popup.x = px
-                popup.y = py
+                popup.setGeometry(px, py, w, h)
             }
 
             function openAbove() {
