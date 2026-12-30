@@ -294,7 +294,15 @@ LRESULT CALLBACK Clock::receive(HWND w, UINT msg, WPARAM wp, LPARAM lp)
     auto self = reinterpret_cast<Clock*>(GetWindowLongPtrW(w, GWLP_USERDATA));
     if (self && self->receiver) {
         if (msg == link::clicked) {
-            QMetaObject::invokeMethod(self, [self, wp] { emit self->pressed(wp != 0); }, Qt::QueuedConnection);
+            QMetaObject::invokeMethod(
+                self,
+                [self, wp] {
+                    if (wp > static_cast<WPARAM>(link::Gesture::DoubleTap))
+                        return;
+                    diagnostics::record(u"calendar-clock"_s, {{u"stage"_s, u"gesture"_s}, {u"kind"_s, int(wp)}});
+                    emit self->pressed(static_cast<link::Gesture>(wp) == link::Gesture::Context);
+                },
+                Qt::QueuedConnection);
             return 0;
         }
         if (msg == link::status) {

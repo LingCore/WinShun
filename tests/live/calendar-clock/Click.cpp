@@ -2,8 +2,12 @@
 #include <winrt/Windows.UI.Xaml.Hosting.h>
 #include <windows.ui.xaml.hosting.desktopwindowxamlsource.h>
 #include <cstdio>
-int main()
+#include <string_view>
+
+int main(int argc, char** argv)
 {
+    const std::string_view mode = argc > 1 ? argv[1] : "Tap";
+    const bool twice = mode == "Twice", drag = mode == "Drag";
     winrt::init_apartment(winrt::apartment_type::single_threaded);
     try {
         auto mgr = x::Hosting::WindowsXamlManager::InitializeForCurrentThread();
@@ -24,7 +28,16 @@ int main()
         x::Controls::StackPanel parent;
         outer.Children().Append(parent);
         int system = 0, custom = 0;
+        bool correct = !drag;
+        auto end = GetTickCount64() + 60000;
+        if (drag) {
+            parent.PointerReleased([&](auto const&, auto const&) {
+                correct = true;
+                end = GetTickCount64() + 600;
+            });
+        }
         outer.Tapped([&](auto const&, auto const&) { system++; });
+        outer.DoubleTapped([&](auto const&, auto const&) { system++; });
         outer.RightTapped([&](auto const&, auto const&) { system++; });
         TextBlock time, date;
         time.FontSize(32);
@@ -43,13 +56,16 @@ int main()
         test.surface = parent;
         link::Face face {L"10:10", L"12/30", 0, 0};
         ShowWindow(host, SW_SHOW);
-        auto end = GetTickCount64() + 60000;
         while (GetTickCount64() < end && IsWindow(host)) {
             MSG m;
             while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
                 if (m.hwnd == host && m.message == link::clicked) {
+                    auto expected = mode == "Right" ? link::Gesture::Context
+                        : custom                    ? link::Gesture::DoubleTap
+                                                    : link::Gesture::Tap;
+                    correct &= static_cast<link::Gesture>(m.wParam) == expected;
                     custom++;
-                    end = GetTickCount64() + 450;
+                    end = GetTickCount64() + GetDoubleClickTime() + 100;
                 }
                 TranslateMessage(&m);
                 DispatchMessageW(&m);
@@ -62,7 +78,7 @@ int main()
         test.clear();
         src.Close();
         DestroyWindow(host);
-        return custom == 1 && !system ? 0 : 5;
+        return correct && custom == (drag ? 0 : twice ? 2 : 1) && !system ? 0 : 5;
     } catch (winrt::hresult_error const& e) {
         wprintf(L"HR %08x %ls\n", unsigned(e.code()), e.message().c_str());
         return 8;

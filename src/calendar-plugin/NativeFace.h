@@ -93,14 +93,13 @@ struct NativeFace {
     winrt::weak_ref<TextBlock> time, date;
     winrt::weak_ref<FrameworkElement> surface;
     anim::Storyboard board {nullptr};
-    winrt::event_token down {}, up {}, cancelled {}, tap {}, contextTap {};
+    winrt::event_token down {}, up {}, cancelled {}, tap {}, doubleTap {}, contextTap {};
     int64_t timeChange {}, dateChange {};
     HWND sink {};
     link::Face last {};
     x::ElementTheme theme {};
     struct Press {
         UINT32 pointer = 0;
-        bool right = false;
         HWND owner = nullptr;
     };
     std::shared_ptr<Press> input = std::make_shared<Press>();
@@ -129,11 +128,13 @@ struct NativeFace {
                     target.PointerCanceled(cancelled);
                 if (tap.value)
                     target.Tapped(tap);
+                if (doubleTap.value)
+                    target.DoubleTapped(doubleTap);
                 if (contextTap.value)
                     target.RightTapped(contextTap);
             }
         });
-        down = up = cancelled = tap = contextTap = {};
+        down = up = cancelled = tap = doubleTap = contextTap = {};
         protect([&] {
             if (board)
                 board.Stop();
@@ -143,17 +144,22 @@ struct NativeFace {
 
     void connectInput(const FrameworkElement& target)
     {
-        // XAML raises a separate routed gesture even after the pointer events
-        // have been handled. Only the release opens a panel. Stop the gesture
-        // here so that the shell's parent button cannot open a second one.
-        const auto consume = [press = input](auto const&, auto const& args) noexcept {
-            protect([&] {
-                if (link::named(press->owner, link::sender))
+        // PointerReleased does not tell us who owns the gesture. Only open
+        // after consuming it here. The second click raises DoubleTapped
+        // instead of Tapped, and a drag may produce no tap at all.
+        const auto gesture = [press = input](link::Gesture kind) {
+            return [press, kind](auto const&, auto const& args) noexcept {
+                protect([&] {
+                    if (!link::named(press->owner, link::sender))
+                        return;
                     args.Handled(true);
-            });
+                    PostMessageW(press->owner, link::clicked, static_cast<WPARAM>(kind), 0);
+                });
+            };
         };
-        tap = target.Tapped(consume);
-        contextTap = target.RightTapped(consume);
+        tap = target.Tapped(gesture(link::Gesture::Tap));
+        doubleTap = target.DoubleTapped(gesture(link::Gesture::DoubleTap));
+        contextTap = target.RightTapped(gesture(link::Gesture::Context));
         down = target.PointerPressed([press = input](auto const& sender, const PointerRoutedEventArgs& args) noexcept {
             protect([&] {
                 if (!link::named(press->owner, link::sender))
@@ -161,12 +167,11 @@ struct NativeFace {
                 auto info = args.GetCurrentPoint(sender.template as<x::UIElement>()).Properties();
                 if (!info.IsLeftButtonPressed() && !info.IsRightButtonPressed())
                     return;
-                press->right = info.IsRightButtonPressed();
                 press->pointer = args.Pointer().PointerId();
                 args.Handled(true);
             });
         });
-        up = target.PointerReleased([press = input](auto const& sender, const PointerRoutedEventArgs& args) noexcept {
+        up = target.PointerReleased([press = input](auto const&, const PointerRoutedEventArgs& args) noexcept {
             protect([&] {
                 if (!press->pointer || args.Pointer().PointerId() != press->pointer)
                     return;
@@ -174,10 +179,6 @@ struct NativeFace {
                 if (!link::named(press->owner, link::sender))
                     return;
                 args.Handled(true);
-                auto element = sender.template as<FrameworkElement>();
-                auto pt = args.GetCurrentPoint(element).Position();
-                if (pt.X >= 0 && pt.Y >= 0 && pt.X < element.ActualWidth() && pt.Y < element.ActualHeight())
-                    PostMessageW(press->owner, link::clicked, press->right, 0);
             });
         });
         cancelled = target.PointerCanceled([press = input](auto const&, auto const&) noexcept { press->pointer = 0; });

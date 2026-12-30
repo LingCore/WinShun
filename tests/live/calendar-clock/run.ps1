@@ -1,5 +1,6 @@
-# 在 Windows 11 上运行两次，分别左键点时间、右键点日期。每次只点一下。
-# 预期 WinShun=1 Windows=0。外层控件计数为 1 表示手势穿透到了系统按钮。
+# 在时间上单击，Right 右键点日期，Twice 双击时间，Drag 从时间拖到日期再松开。
+# 预期 WinShun=1（双击为 2，拖动为 0），Windows=0。后者非零表示手势到达了系统按钮。
+param([ValidateSet('Tap', 'Twice', 'Right', 'Drag')] [string] $Mode = 'Tap')
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot/../../..").Path
 . "$root/scripts/devshell.ps1"
@@ -10,7 +11,7 @@ try {
         "/I$root/src/calendar-plugin" "$PSScriptRoot/Click.cpp" /link user32.lib ole32.lib oleaut32.lib windowsapp.lib `
         /MANIFEST:EMBED "/MANIFESTINPUT:$PSScriptRoot/Click.manifest"
     if ($LASTEXITCODE) { throw 'Clock probe build failed' }
-    & ./Click.exe
+    & ./Click.exe $Mode
     if ($LASTEXITCODE) { throw "Clock input failed ($LASTEXITCODE)" }
 } finally {
     Pop-Location

@@ -80,6 +80,9 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
         ws::diagnostics::initialize(data);
     Planner planner(data);
     Clock clock;
+    QTimer dismiss;
+    dismiss.setSingleShot(true);
+    dismiss.setInterval(120);
     ws::WindowFrame frame(true);
     frame.setFixedSize(true);
     frame.setCaptionGestures(false, false);
@@ -109,12 +112,32 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
                     engine->collectGarbage();
                     trim.freed();
                 });
+                // The taskbar can take focus on press, before the clock sends
+                // its toggle on release. Give that gesture time to complete,
+                // but never leave an inactive month covering a shell flyout.
+                QObject::connect(&dismiss, &QTimer::timeout, &app, [&] {
+                    if (!panel || !panel->isVisible() || panel->isActive() || panel->property("page").toInt() != 0)
+                        return;
+                    if (clock.underPointer()
+                        && ((GetAsyncKeyState(VK_LBUTTON) | GetAsyncKeyState(VK_RBUTTON)) & 0x8000)) {
+                        dismiss.start();
+                        return;
+                    }
+                    ws::diagnostics::record(u"calendar-clock"_s, {{u"stage"_s, u"lost-focus"_s}});
+                    panel->hide();
+                });
                 QObject::connect(panel.get(), &QWindow::activeChanged, &app, [&] {
-                    if (panel && !panel->isActive() && !clock.underPointer() && panel->property("page").toInt() == 0)
+                    dismiss.stop();
+                    if (!panel || panel->isActive() || panel->property("page").toInt() != 0)
+                        return;
+                    if (clock.underPointer())
+                        dismiss.start();
+                    else
                         panel->hide();
                 });
                 QObject::connect(panel.get(), &QWindow::visibleChanged, &app, [&](bool visible) {
                     if (panel && !visible) {
+                        dismiss.stop();
                         // A closed editor has no live draft. Opening Settings again
                         // must start from the last committed clock preferences.
                         panel->setProperty("page", 0);

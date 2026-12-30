@@ -8,8 +8,9 @@
 namespace ws::calendar::link {
 // Explorer can still have the previous version loaded after a plugin update.
 // Match the class and receiver to the implementation of the input handlers.
-inline constexpr CLSID clockClass {0xd63204cb, 0xd305, 0x47c0, {0x80, 0xdd, 0xcb, 0x23, 0xf4, 0x59, 0x41, 0xee}};
-inline constexpr wchar_t receiver[] = L"WinShun.Clock.Xaml.2";
+inline constexpr CLSID clockClass {0x01a2c57b, 0x3091, 0x70f5, {0xb6, 0x17, 0xa9, 0x26, 0x9b, 0xe7, 0x5f, 0xf9}};
+inline constexpr wchar_t receiver[] = L"WinShun.Clock.Xaml.3";
+enum class Gesture : WPARAM { Tap, Context, DoubleTap };
 inline constexpr wchar_t sender[] = L"WinShun.Calendar.1";
 inline constexpr UINT clicked = WM_APP + 67;
 inline constexpr UINT status = WM_APP + 68;
