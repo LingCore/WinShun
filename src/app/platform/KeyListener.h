@@ -121,6 +121,11 @@ public:
         // A physical Space that reached Raw Input, after the keyboard hooks.
         // Observes an existing registration only. Never asks for one.
         std::function<void(HWND, DWORD)> spacePassed;
+        // Caps Lock let go, as Raw Input saw it after the keyboard hooks, with
+        // the event's time. A typing hook that missed the release clears its
+        // chord state from this (GitHub #875). Unlike spacePassed, this asks
+        // for a keyboard registration when none is active.
+        std::function<void(DWORD)> capsLockReleased;
         // With doubleCtrl: whether Windows keeps the keys pressed in
         // `window` from this process's Raw Input (a window run as
         // administrator, this process with normal rights:
@@ -279,7 +284,10 @@ private:
     bool registerKeyboard(HWND window);
     void removeKeyboard(HWND window);
     bool mouseWanted() const noexcept { return m_callbacks.doubleClick || m_callbacks.middleClick || m_callbacks.dragMenu || m_callbacks.mousePress; }
-    bool keyboardWanted() const noexcept { return m_callbacks.doubleCtrl || m_callbacks.dragMenu; }
+    bool keyboardWanted() const noexcept
+    {
+        return m_callbacks.doubleCtrl || m_callbacks.dragMenu || m_callbacks.capsLockReleased;
+    }
     void followService();
     void frontChanged(HWND front);
     bool keyHeld() const;

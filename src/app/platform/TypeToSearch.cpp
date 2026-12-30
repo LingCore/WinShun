@@ -45,6 +45,7 @@ constexpr UINT kHandOverMessage = WM_APP + 5; // to the hook's thread (handOver)
 constexpr UINT kDialogMessage = WM_APP + 6; // to the hook's thread (setDialog)
 constexpr UINT kCheckFrontMessage = WM_APP + 7; // to the hook's thread (checkFront)
 constexpr UINT kCheckSpaceMessage = WM_APP + 8;
+constexpr UINT kCapsLockMessage = WM_APP + 9; // to the hook's thread: Caps Lock let go (Raw Input)
 constexpr UINT kToUnicodeKeepState = 0x4; // ToUnicodeEx: leave the dead key state alone (Windows 10 1607)
 // Keys for the launcher wait while Win顺 is not in front (GitHub #66): how often
 // to look again, besides at each foreground event.
@@ -313,6 +314,15 @@ TypeToSearch::TypeToSearch(Surfaces surfaces, Callbacks callbacks)
                 lookAtFront();
             else if (msg.hwnd == nullptr && msg.message == kCheckSpaceMessage)
                 spacePassed(reinterpret_cast<HWND>(msg.wParam), static_cast<DWORD>(msg.lParam));
+            else if (msg.hwnd == nullptr && msg.message == kCapsLockMessage) {
+                const DWORD time = static_cast<DWORD>(msg.lParam);
+                // A release older than a Caps Lock event the hook saw itself
+                // belongs to an earlier press: it must not clear this one.
+                if (!m_capsLockEventAt || static_cast<std::int32_t>(time - *m_capsLockEventAt) >= 0) {
+                    m_capsLockHeld = false;
+                    m_capsLockEventAt.reset();
+                }
+            }
             else if (msg.hwnd == nullptr && msg.message == WM_TIMER && m_ownFrontCheckTimer && msg.wParam == m_ownFrontCheckTimer) {
                 ::KillTimer(nullptr, m_ownFrontCheckTimer);
                 m_ownFrontCheckTimer = 0;
@@ -389,6 +399,12 @@ void TypeToSearch::checkSpace(HWND front, DWORD time) noexcept
 {
     if (front && m_surfaces.preview)
         ::PostThreadMessageW(m_threadId.load(), kCheckSpaceMessage, reinterpret_cast<WPARAM>(front), time);
+}
+
+void TypeToSearch::capsLockReleased(DWORD time) noexcept
+{
+    if (const DWORD thread = m_threadId.load())
+        ::PostThreadMessageW(thread, kCapsLockMessage, 0, time);
 }
 
 // Raw Input follows the hook. A Space it saw but we didn't can mean a
@@ -1025,8 +1041,10 @@ bool TypeToSearch::handleKey(WPARAM message, const KBDLLHOOKSTRUCT& event)
     // keyboard).
     if (isOwnInput(event.dwExtraInfo))
         return false;
-    if (vk == VK_CAPITAL)
+    if (vk == VK_CAPITAL) {
         m_capsLockHeld = press;
+        m_capsLockEventAt = event.time;
+    }
     // Keys that leave a text box of the Start menu's: the next one is asked
     // about again, so that a search typed right after goes to Win顺.
     if (press && m_startInFront && (vk == VK_RETURN || vk == VK_ESCAPE || vk == VK_TAB))

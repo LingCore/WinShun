@@ -1156,7 +1156,7 @@ private:
     QStringList m_tapExceptions;
     std::unique_ptr<KeyListener> m_keyListener; // double Ctrl, double clicks for the folder menu
     std::unique_ptr<ServiceKeyListener> m_serviceKeyListener; // destroyed before its target KeyListener
-    int m_keyListenerMode = 0; // 1 double Ctrl, 2 double clicks, 4 drop pie, 16 plain hotkeys relayed; -1 shutting down
+    int m_keyListenerMode = 0; // 1 double Ctrl, 2 double clicks, 4 drop pie, 16 plain hotkeys relayed, 32 typing keys; -1 shutting down
     std::unique_ptr<FolderMenu> m_folderMenu; // before the window: its view-model
     QPointer<QQuickWindow> m_folderMenuWindow;
     std::unique_ptr<DropPie> m_dropPie; // before the window: its view-model

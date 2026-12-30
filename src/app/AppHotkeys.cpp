@@ -136,8 +136,14 @@ void App::applyKeyListener(bool force)
     // windows and tells this one (GitHub #243), double tap or not.
     const std::vector<std::uint32_t> plainKeys = plainkeys::relayed();
     const bool doubleTap = m_settings.anyDoubleTap();
+    // Typing surfaces keep the listener's Raw Input alive for Caps Lock's
+    // release even when no gesture asks for the keyboard (GitHub #875).
+    const bool typing = m_settings.taskbarStartTyping || m_settings.explorerTyping || m_settings.opusTyping
+        || m_settings.oneCommanderTyping || m_settings.arkeTyping || m_settings.desktopTyping
+        || (m_settings.pasteFileEnabled && m_settings.pasteFileCtrlV) || m_settings.spacePreview
+        || (m_settings.dialogBar && m_settings.dialogTyping);
     const int listenTo = (doubleTap ? 1 : 0) | (doubleClicks ? 2 : 0) | (m_dropPie ? 4 : 0) | (middleClicks ? 8 : 0)
-        | (plainKeys.empty() ? 0 : 16);
+        | (plainKeys.empty() ? 0 : 16) | (typing ? 32 : 0);
     {
         const std::scoped_lock lock(m_tapExceptionsMutex);
         m_tapExceptions = m_settings.doubleCtrlExcludedApps;
@@ -159,6 +165,13 @@ void App::applyKeyListener(bool force)
                         m_typing->checkSpace(front, time);
                 }, Qt::QueuedConnection);
             };
+            if (typing)
+                callbacks.capsLockReleased = [this](DWORD time) {
+                    QMetaObject::invokeMethod(this, [this, time] {
+                        if (m_typing)
+                            m_typing->capsLockReleased(time);
+                    }, Qt::QueuedConnection);
+                };
             if (doubleTap)
                 callbacks.doubleCtrl = [this](const KeyListener::Tap& tap) {
                     // A program made the taps: which keys came, for "it opens by itself".

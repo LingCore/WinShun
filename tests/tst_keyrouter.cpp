@@ -575,6 +575,7 @@ private slots:
         std::atomic<int> shows = 0;
         std::atomic<int> closes = 0;
         std::atomic<int> ignoredNotItems = 0;
+        std::atomic<int> ignoredModifiers = 0;
         std::atomic<int> refreshed = 0;
         std::atomic<int> typedDialogs = 0;
         std::atomic<HWND> seenRoot = nullptr;
@@ -592,6 +593,8 @@ private slots:
         callbacks.previewIgnored = [&](TypeToSearch::Callbacks::PreviewIgnored info) {
             if (std::string_view(info.why) == "focus-not-items" && std::string_view(info.surface) == "dialog")
                 ++ignoredNotItems;
+            if (std::string_view(info.why) == "modifiers" && std::string_view(info.surface) == "dialog")
+                ++ignoredModifiers;
             if (std::string_view(info.why) == "hook-refreshed" && std::string_view(info.surface) == "dialog")
                 ++refreshed;
         };
@@ -620,6 +623,66 @@ private slots:
             in[1].ki.dwFlags = KEYEVENTF_KEYUP;
             ::SendInput(2, in, sizeof(INPUT));
         };
+
+        // #875: a release the keyboard hook missed must still clear the Caps
+        // Lock chord state, or every Space in the file list is ignored until
+        // the hook is re-installed. Raw Input sees the release either way.
+        std::atomic<int> capsReleases = 0;
+        KeyListener::Callbacks listenerCallbacks;
+        listenerCallbacks.capsLockReleased = [&typing, &capsReleases](DWORD time) {
+            typing.capsLockReleased(time);
+            ++capsReleases;
+        };
+        KeyListener listener(std::move(listenerCallbacks));
+        QVERIFY(listener.isActive());
+        bool capsToggled = false;
+        const auto restoreCapsLock = qScopeGuard([&] {
+            if (!capsToggled || ::GetForegroundWindow() != dialog)
+                return;
+            INPUT in[2] {};
+            in[0].type = INPUT_KEYBOARD;
+            in[0].ki.wVk = VK_CAPITAL;
+            in[0].ki.wScan = static_cast<WORD>(::MapVirtualKeyW(VK_CAPITAL, MAPVK_VK_TO_VSC));
+            in[0].ki.dwExtraInfo = kTestInput;
+            in[1] = in[0];
+            in[1].ki.dwFlags = KEYEVENTF_KEYUP;
+            ::SendInput(2, in, sizeof(INPUT));
+        });
+        const auto sendCaps = [dialog](bool up, ULONG_PTR extra) {
+            QVERIFY(::GetForegroundWindow() == dialog);
+            INPUT in {};
+            in.type = INPUT_KEYBOARD;
+            in.ki.wVk = VK_CAPITAL;
+            in.ki.wScan = static_cast<WORD>(::MapVirtualKeyW(VK_CAPITAL, MAPVK_VK_TO_VSC));
+            in.ki.dwFlags = up ? KEYEVENTF_KEYUP : 0;
+            in.ki.dwExtraInfo = extra;
+            QVERIFY(::SendInput(1, &in, sizeof(INPUT)) == 1);
+        };
+        // Down reaches the hook; the up is marked ours, so the hook skips it
+        // just as when Windows drops it. KeyListener's Raw Input still sees it.
+        sendCaps(false, kTestInput);
+        capsToggled = true;
+        sendCaps(true, kOwnInput);
+        QTRY_COMPARE_WITH_TIMEOUT(capsReleases.load(), 1, 2000);
+        QTest::qWait(150);
+        tapKey(VK_SPACE);
+        QTRY_COMPARE_WITH_TIMEOUT(shows.load(), 1, 2000);
+        QCOMPARE(ignoredModifiers.load(), 0);
+        // Put Caps Lock's state back (it toggles on the press, not the release).
+        sendCaps(false, kTestInput);
+        sendCaps(true, kTestInput);
+        capsToggled = false;
+        // The Space above opened the preview; close it so the existing checks
+        // below start from a clean state.
+        typing.setPreview(true, false, false);
+        tapKey(VK_ESCAPE);
+        QTRY_COMPARE_WITH_TIMEOUT(closes.load(), 1, 2000);
+        typing.setPreview(false, false, false);
+        QTest::qWait(150);
+        QVERIFY(::IsWindow(dialog) && ::IsWindowVisible(dialog));
+        QCOMPARE(shows.load(), 1);
+        shows = 0;
+        closes = 0;
 
         // #875: simulate Raw Input reporting a press the hook never saw.
         // A stale report is ignored. A fresh one re-arms, never replays.

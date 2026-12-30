@@ -2706,8 +2706,10 @@ void App::applySettings(bool initial)
     applyFolderMenu(); // before the listener, which tells it double clicks
     if (appearanceChanged || changed([](const Settings& s) { return std::tie(s.dropPie, s.dropPieHotkey); }))
         applyDropPie(); // likewise its key
-    if (keyListenerChanged) {
+    if (keyListenerChanged || taskbarChanged) {
         applyKeyListener();
+    }
+    if (keyListenerChanged) {
         refreshDoubleTapNote();
     }
     applyDialogs();
