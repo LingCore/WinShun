@@ -105,6 +105,11 @@ bool Recorder::active() const
     return m_control || m_stage == Counting || (m_stage == Ready && m_panel && m_panel->isVisible());
 }
 
+HWND Recorder::panelHwnd() const
+{
+    return m_panel && m_panel->isVisible() ? reinterpret_cast<HWND>(m_panel->winId()) : nullptr;
+}
+
 QString Recorder::status() const
 {
     switch (m_stage) {

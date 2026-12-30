@@ -3966,8 +3966,8 @@
         <translation>停止並儲存</translation>
     </message>
     <message>
-        <source>按 Enter 开始；再次按截图快捷键停止。控制条不会录入视频。</source>
-        <translation>按 Enter 開始；再次按截圖快捷鍵停止。控制條不會錄入影片。</translation>
+        <source>按 Enter 开始；可点此按钮或在托盘“截图 › 停止录屏”结束。控制条不会录入视频。</source>
+        <translation>按 Enter 開始；可點此按鈕或在系統匣「截圖 › 停止錄影」結束。控制條不會錄入影片。</translation>
     </message>
     <message>
         <source>再录一段</source>
@@ -4489,6 +4489,10 @@
     <message>
         <source>截图晾衣绳已关闭，在截图设置里打开后才能挂</source>
         <translation>截圖晾衣繩已關閉，在截圖設定裡開啟後才能掛</translation>
+    </message>
+    <message>
+        <source>正在录屏，请先结束当前录屏</source>
+        <translation>正在錄影，請先結束目前錄影</translation>
     </message>
     <message>
         <source>%1 : %2</source>
@@ -5342,6 +5346,14 @@
     <message>
         <source>框选区域录成 MP4 或 GIF</source>
         <translation>框選區域錄成 MP4 或 GIF</translation>
+    </message>
+    <message>
+        <source>停止录屏</source>
+        <translation>停止錄影</translation>
+    </message>
+    <message>
+        <source>结束当前录屏并保存</source>
+        <translation>結束目前錄影並儲存</translation>
     </message>
     <message>
         <source>截下来直接复制</source>

@@ -9,6 +9,7 @@
 #include "PinPill.h"
 #include "PinWindow.h"
 #include "AnnotationFormat.h"
+#include "RoundedCorners.h"
 
 #include <QElapsedTimer>
 #include <QGuiApplication>
@@ -313,6 +314,133 @@ private slots:
             QCOMPARE(canvas.pixel(canvas.width() / 2, frame.shadow - 1), beside);
             QCOMPARE(canvas.pixel(canvas.width() / 2, canvas.height() - frame.shadow), beside);
         }
+    }
+
+    void roundedCornerRadiusDetection()
+    {
+        QImage opaque(120, 80, QImage::Format_RGB32);
+        opaque.fill(qRgb(30, 120, 220));
+        QCOMPARE(roundedCornerRadius(opaque), 0);
+
+        for (const int r : {1, 2, 6, 12, 20, 32, 40}) {
+            const QImage rounded = roundedCorners(opaque, r);
+            QCOMPARE(roundedCornerRadius(rounded), r);
+            QCOMPARE(roundedCornerRadius(pinPixels(rounded)), r);
+        }
+
+        QImage big(200, 160, QImage::Format_RGB32);
+        big.fill(qRgb(10, 40, 90));
+        QCOMPARE(roundedCornerRadius(pinPixels(roundedCorners(big, kMaxCornerRadius))), kMaxCornerRadius);
+
+        QImage small(20, 14, QImage::Format_RGB32);
+        small.fill(qRgb(90, 40, 10));
+        QCOMPARE(roundedCornerRadius(pinPixels(roundedCorners(small, 20))), 7);
+
+        // Transparent-background logo: not a rounded-corner box.
+        QImage logo(64, 48, QImage::Format_ARGB32);
+        logo.fill(Qt::transparent);
+        for (int y = 8; y < 40; ++y) {
+            for (int x = 8; x < 56; ++x)
+                logo.setPixel(x, y, qRgba(200, 50, 50, 255));
+        }
+        QCOMPARE(roundedCornerRadius(pinPixels(logo)), 0);
+
+        // A rounded rectangle with a transparent hole inside is see-through, not a solid rounded card.
+        QImage holed = roundedCorners(opaque, 12);
+        holed.setPixel(60, 40, qRgba(0, 0, 0, 0));
+        QCOMPARE(roundedCornerRadius(pinPixels(holed)), 0);
+
+        // Only top corners rounded: asymmetric, rejected.
+        QImage half = roundedCorners(opaque, 12);
+        for (int y = half.height() - 12; y < half.height(); ++y) {
+            for (int x = 0; x < half.width(); ++x)
+                half.setPixel(x, y, qRgba(30, 120, 220, 255));
+        }
+        QCOMPARE(roundedCornerRadius(pinPixels(half)), 0);
+    }
+
+    // A rounded-corner screenshot honours the border-and-shadow setting on
+    // creation (unlike an arbitrary transparent-background PNG), and its
+    // border and shadow follow the rounded corners.
+    void roundedPinKeepsFrameAndFollowsCorners()
+    {
+        QImage base(120, 90, QImage::Format_RGB32);
+        base.fill(qRgb(40, 130, 210));
+        const QImage rounded = roundedCorners(base, 16);
+
+        PinWindow framedPin(rounded, QPoint(80, 80), PinWindow::Host {}, std::nullopt, true);
+        QVERIFY(framedPin.hwnd());
+        QVERIFY(framedPin.framed());
+        QVERIFY(framedPin.windowRect().width() > framedPin.pictureRect().width());
+        QVERIFY(framedPin.windowRect().height() > framedPin.pictureRect().height());
+        QCOMPARE(qAlpha(framedPin.image().pixel(0, 0)), 0);
+        QCOMPARE(qAlpha(framedPin.image().pixel(60, 45)), 255);
+
+        framedPin.setFramed(false);
+        QVERIFY(!framedPin.framed());
+        QCOMPARE(framedPin.windowRect(), framedPin.pictureRect());
+        framedPin.setFramed(true);
+        QVERIFY(framedPin.framed());
+        QVERIFY(framedPin.windowRect().width() > framedPin.pictureRect().width());
+
+        // Rotate, flip, and collapse/expand preserve rounded frame state.
+        framedPin.rotate(true);
+        QVERIFY(framedPin.framed());
+        QCOMPARE(roundedCornerRadius(framedPin.image()), 16);
+        framedPin.flip(true);
+        QVERIFY(framedPin.framed());
+        QCOMPARE(roundedCornerRadius(framedPin.image()), 16);
+        framedPin.collapse(PinForm::Tile);
+        framedPin.expand();
+        QVERIFY(framedPin.framed());
+        QCOMPARE(roundedCornerRadius(framedPin.image()), 16);
+
+        PinWindow barePin(rounded, QPoint(80, 80), PinWindow::Host {}, std::nullopt, false);
+        QVERIFY(barePin.hwnd());
+        QVERIFY(!barePin.framed());
+        QCOMPARE(barePin.windowRect(), barePin.pictureRect());
+
+        // Arbitrary transparent PNG still starts bare even when framed = true.
+        QImage logo(64, 48, QImage::Format_ARGB32);
+        logo.fill(Qt::transparent);
+        for (int y = 10; y < 38; ++y) {
+            for (int x = 10; x < 54; ++x)
+                logo.setPixel(x, y, qRgba(240, 80, 80, 255));
+        }
+        PinWindow logoPin(logo, QPoint(80, 80), PinWindow::Host {}, std::nullopt, true);
+        QVERIFY(logoPin.hwnd());
+        QVERIFY(!logoPin.framed());
+        QCOMPARE(logoPin.windowRect(), logoPin.pictureRect());
+
+        // Rounded frame geometry: shadow hugs the rounded arc, leaving the far
+        // canvas corner transparent and placing the border on the rounded curve
+        // rather than at the square bounding corner.
+        const PinFrame frame = pinFrame(1.0);
+        const int m = frame.margin();
+        QImage canvas(120 + 2 * m, 90 + 2 * m, QImage::Format_ARGB32_Premultiplied);
+        canvas.fill(Qt::transparent);
+        const PinFrame::Corners corners {16.0, 16.0, 16.0, 16.0};
+        const QColor borderColor(0xB4, 0xB4, 0xB4);
+        frame.paintShadow(canvas, corners);
+        frame.paintBorder(canvas, corners, borderColor);
+
+        // Far corner of the canvas is outside the rounded shadow: completely clear.
+        QCOMPARE(qAlpha(canvas.pixel(0, 0)), 0);
+        // The square bounding corner (shadow, shadow) sits ~6.3 px outside the rounded arc:
+        // only the faint outer shadow tail reaches it, never an opaque square border.
+        QVERIFY(qAlpha(canvas.pixel(frame.shadow, frame.shadow)) < 20);
+        // Straight side matches square shadow and border.
+        const int midY = canvas.height() / 2;
+        QVERIFY(qAlpha(canvas.pixel(frame.shadow - 1, midY)) > 40);
+        QCOMPARE(canvas.pixel(frame.shadow, midY), borderColor.rgba());
+        // Along the top-left corner diagonal, right on the outer arc (center at m+16, m+16, outerR=17):
+        // distance from center to (cx - d, cy - d) is d*sqrt(2); outerR = 17 => d ≈ 12.02.
+        const int c = m + 16;
+        const int onBorder = c - 12; // d=12 -> radius 16.97 (inside outerR=17, on border)
+        const int justOutside = c - 14; // d=14 -> radius 19.80 (in shadow, ~2.8 px outside border)
+        QVERIFY(qAlpha(canvas.pixel(onBorder, onBorder)) >= 120);
+        QVERIFY(qAlpha(canvas.pixel(justOutside, justOutside)) > 20);
+        QVERIFY(qAlpha(canvas.pixel(justOutside, justOutside)) < 220);
     }
 
     // Which pictures a pin shows see-through (透明底的 PNG), and what the ones

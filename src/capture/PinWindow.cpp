@@ -2,6 +2,7 @@
 
 #include "AnnotationCommands.h"
 #include "AnnotationFormat.h"
+#include "RoundedCorners.h"
 
 #include <QCache>
 #include <QPainterPath>
@@ -106,6 +107,30 @@ void copyOpaque(const QImage& picture, QImage& canvas, QPoint at)
     }
 }
 
+// Premultiplied `src` composited over premultiplied `dst` (for rounded frames
+// whose border and shadow sit behind the picture's corner arc), with clear
+// pixels floored to `least` alpha so Windows still routes mouse input here.
+inline QRgb overWithFloor(QRgb src, QRgb dst, int least, QRgb floor)
+{
+    const int sa = qAlpha(src);
+    QRgb out;
+    if (sa == 255) {
+        out = src;
+    } else if (sa == 0) {
+        out = dst;
+    } else if (dst == 0) {
+        out = src;
+    } else {
+        const int inv = 255 - sa;
+        const int r = qRed(src) + (qRed(dst) * inv + 127) / 255;
+        const int g = qGreen(src) + (qGreen(dst) * inv + 127) / 255;
+        const int b = qBlue(src) + (qBlue(dst) * inv + 127) / 255;
+        const int a = sa + (qAlpha(dst) * inv + 127) / 255;
+        out = qRgba(std::min(255, r), std::min(255, g), std::min(255, b), std::min(255, a));
+    }
+    return qAlpha(out) >= least ? out : (out & 0x00FFFFFFu) | floor;
+}
+
 // A see-through picture's rows (premultiplied) into the canvas at `at`. Its
 // clear places get the faintest alpha there is, not none: Windows gives the
 // mouse to what is under a layered window wherever its alpha is 0, and the
@@ -120,7 +145,7 @@ void copySeeThrough(const QImage& picture, QImage& canvas, QPoint at, int least)
         const auto* in = reinterpret_cast<const QRgb*>(picture.constScanLine(y));
         auto* out = reinterpret_cast<QRgb*>(canvas.scanLine(at.y() + y)) + at.x();
         for (int x = 0; x < w; ++x)
-            out[x] = qAlpha(in[x]) >= least ? in[x] : (in[x] & 0x00FFFFFFu) | floor;
+            out[x] = overWithFloor(in[x], out[x], least, floor);
     }
 }
 
@@ -149,7 +174,7 @@ void copyPictureRect(const QImage& picture, const QRect& src, QImage& canvas, QP
             const auto* in = reinterpret_cast<const QRgb*>(picture.constScanLine(clipped.top() + y)) + clipped.left();
             auto* out = reinterpret_cast<QRgb*>(canvas.scanLine(at.y() + y)) + at.x();
             for (int x = 0; x < w; ++x)
-                out[x] = qAlpha(in[x]) >= least ? in[x] : (in[x] & 0x00FFFFFFu) | floor;
+                out[x] = overWithFloor(in[x], out[x], least, floor);
         }
     } else {
         for (int y = 0; y < h; ++y) {
@@ -230,11 +255,14 @@ PinWindow::PinWindow(const QImage& image, QPoint origin, Host host, std::optiona
     : m_host(std::move(host))
     , m_image(pinPixels(image))
     , m_imageSize(image.size())
+    , m_cornerRadius(roundedCornerRadius(m_image))
     , m_origin(origin)
     // A see-through picture starts as the picture alone: an edge and a shadow
-    // round its rectangle would box in what has no box. Its menu's 边框和阴影
-    // still gives them; one that comes back is as it was left.
-    , m_framed(framed && (kept || !m_image.hasAlphaChannel()))
+    // round its rectangle would box in what has no box. A rounded-corner
+    // picture IS a box (with rounded corners), so it honours `framed` with a
+    // matching rounded border and shadow. Its menu's 边框和阴影 still gives
+    // them to any pin; one that comes back is as it was left.
+    , m_framed(framed && (kept || !m_image.hasAlphaChannel() || m_cornerRadius > 0))
     , m_bareForSeeThrough(framed && !m_framed)
 {
     registerClass();
@@ -657,6 +685,7 @@ void PinWindow::releasePixels()
     m_dibSize = {};
     m_image = {};
     m_other = {};
+    m_otherCornerRadius = 0;
     m_bakedTranslation = {};
     m_scaled = {};
     m_thumb = {};
@@ -700,8 +729,11 @@ void PinWindow::render()
     canvas.fill(Qt::transparent);
     const int m = m_frame.margin();
     const QRect picture(m, m, window.width() - 2 * m, window.height() - 2 * m);
-    m_frame.paintShadow(canvas);
     const QSize content = m_form == PinForm::Full ? contentSize() : m_thumb.size();
+    const PinFrame::Corners corners = displayedCorners(picture.size(), content);
+    m_frame.paintShadow(canvas, corners);
+    if (corners.any())
+        m_frame.paintBorder(canvas, corners, borderColor());
     const bool scrollable = m_form == PinForm::Full && (content.width() > picture.width() || content.height() > picture.height());
     const bool drawVector = m_form == PinForm::Full && m_translationShown && !m_translateLayout.isEmpty();
     const QImage& renderSource = (drawVector && !m_other.isNull()) ? m_other : m_image;
@@ -769,7 +801,10 @@ void PinWindow::render()
         drawCloseButton(canvas, button.translated(-window.topLeft()));
     if (const QRect button = menuButton(); !button.isEmpty())
         drawMenuButton(canvas, button.translated(-window.topLeft()));
-    paintBorder();
+    if (corners.any())
+        present();
+    else
+        paintBorder();
     syncPills();
 }
 
@@ -1299,25 +1334,57 @@ void PinWindow::drawTextLayer(QImage& canvas, const QRect& picture)
     }
 }
 
-void PinWindow::paintBorder()
+QColor PinWindow::borderColor() const
 {
-    if (!m_bits)
-        return;
-    QImage canvas(m_bits, m_dibSize.width(), m_dibSize.height(), m_dibSize.width() * 4, QImage::Format_ARGB32_Premultiplied);
     const bool dark = m_host.dark && m_host.dark();
     // Theme.windowEdge whether active or not: Win顺's edges are one grey,
     // never the accent; the shadow tells the pin apart.
     // Firmer while a click-through pin is held reachable by Ctrl (#59).
     // The firmer grey has no token: the same in every 界面风格.
     const QColor edge = m_host.edge ? m_host.edge() : QColor();
-    const QColor color = m_reachable ? (dark ? QColor(0xA8, 0xA8, 0xA8) : QColor(0x70, 0x70, 0x70))
-        : edge.isValid()             ? QColor(edge.red(), edge.green(), edge.blue()) // opaque: Source composition
-                                     : (dark ? QColor(0x6A, 0x6A, 0x6A) : QColor(0xB4, 0xB4, 0xB4));
+    return m_reachable ? (dark ? QColor(0xA8, 0xA8, 0xA8) : QColor(0x70, 0x70, 0x70))
+        : edge.isValid() ? QColor(edge.red(), edge.green(), edge.blue()) // opaque: Source composition
+                         : (dark ? QColor(0x6A, 0x6A, 0x6A) : QColor(0xB4, 0xB4, 0xB4));
+}
+
+PinFrame::Corners PinWindow::displayedCorners(const QSize& pictureSize, const QSize& content) const
+{
+    if (m_form != PinForm::Full || m_frame.border < 1)
+        return {};
+    const bool drawVector = m_translationShown && !m_translateLayout.isEmpty();
+    const int baseRadius = (drawVector && !m_other.isNull()) ? m_otherCornerRadius : m_cornerRadius;
+    if (baseRadius <= 0)
+        return {};
+    const double r = std::min({baseRadius * m_zoom, pictureSize.width() * 0.5, pictureSize.height() * 0.5});
+    if (r <= 0.0)
+        return {};
+    const bool atLeft = m_scroll.x() <= 0;
+    const bool atTop = m_scroll.y() <= 0;
+    const bool atRight = m_scroll.x() + pictureSize.width() >= content.width();
+    const bool atBottom = m_scroll.y() + pictureSize.height() >= content.height();
+    return {
+        atLeft && atTop ? r : 0.0,
+        atRight && atTop ? r : 0.0,
+        atLeft && atBottom ? r : 0.0,
+        atRight && atBottom ? r : 0.0,
+    };
+}
+
+void PinWindow::paintBorder()
+{
+    if (!m_bits)
+        return;
+    const QSize content = m_form == PinForm::Full ? contentSize() : m_thumb.size();
+    if (displayedCorners(pictureRect().size(), content).any()) {
+        render(); // rounded border sits behind the picture's anti-aliased corner arc
+        return;
+    }
+    QImage canvas(m_bits, m_dibSize.width(), m_dibSize.height(), m_dibSize.width() * 4, QImage::Format_ARGB32_Premultiplied);
     if (m_frame.border > 0) { // none: the picture alone (setFramed)
         const int s = m_frame.shadow;
         QPainter painter(&canvas);
         painter.setCompositionMode(QPainter::CompositionMode_Source);
-        ring(painter, QRect(s, s, m_dibSize.width() - 2 * s, m_dibSize.height() - 2 * s), m_frame.border, color);
+        ring(painter, QRect(s, s, m_dibSize.width() - 2 * s, m_dibSize.height() - 2 * s), m_frame.border, borderColor());
     }
     present();
 }
@@ -1399,6 +1466,7 @@ void PinWindow::setPicture(const QImage& image, QByteArray project)
     invalidateLines();
     const bool wasSeeThrough = m_image.hasAlphaChannel();
     m_image = pinPixels(image);
+    m_cornerRadius = roundedCornerRadius(m_image);
     m_imageSize = m_image.size();
     m_scaled = {};
     m_wholeFitZoom = fitZoom(m_imageSize, workArea().size());
@@ -1436,6 +1504,7 @@ bool PinWindow::setTranslation(const QImage& translated, const QString& words, i
     m_readState = ReadState::Unread;
     m_marks[1].reset();
     m_other = std::exchange(m_image, translated.convertToFormat(QImage::Format_RGB32));
+    m_otherCornerRadius = std::exchange(m_cornerRadius, 0);
     m_translatedWords = words;
     m_translationShown = true;
     m_translateActive = true;
@@ -1483,9 +1552,12 @@ bool PinWindow::setTranslationPending(const QList<RedactLine>& originalLines, co
     m_readState = ReadState::Ready;
     m_translatedWords.clear();
     m_bakedTranslation = {};
-    if (m_translationShown && !m_other.isNull())
+    if (m_translationShown && !m_other.isNull()) {
         m_image = m_other;
+        m_cornerRadius = m_otherCornerRadius;
+    }
     m_other = {};
+    m_otherCornerRadius = 0;
     m_marks[1].reset();
     m_translateLayout = buildPendingLayout(base, blocks, QGuiApplication::font());
     m_translationShown = true;
@@ -1519,11 +1591,13 @@ bool PinWindow::setTranslationLayout(const TranslatedLayout& layout, const QStri
     if (!m_other.isNull()) {
         if (m_translationShown) {
             std::swap(m_image, m_other);
+            std::swap(m_cornerRadius, m_otherCornerRadius);
             std::swap(m_lines, m_otherLines);
             std::swap(m_readModelKey, m_otherReadModelKey);
             std::swap(m_readState, m_otherReadState);
         }
         m_other = {};
+        m_otherCornerRadius = 0;
     }
     const bool enteringTranslation = m_translateLayout.isEmpty() || !m_translationShown;
     if (!keepOriginal && enteringTranslation && m_otherReadState == ReadState::Unread && m_readState == ReadState::Ready) {
@@ -1621,8 +1695,10 @@ void PinWindow::showOtherSide()
     resetTextInteraction();
     if (!m_hintStays && m_hintAlpha > 0)
         clearHint(); // dismiss a stale "Tab 看原文" pill once the user has already flipped
-    if (!m_other.isNull())
+    if (!m_other.isNull()) {
         std::swap(m_image, m_other);
+        std::swap(m_cornerRadius, m_otherCornerRadius);
+    }
     std::swap(m_lines, m_otherLines);
     std::swap(m_readModelKey, m_otherReadModelKey);
     std::swap(m_readState, m_otherReadState);
@@ -1643,6 +1719,7 @@ void PinWindow::forgetOtherSide()
     m_marks[0].reset();
     m_marks[1].reset();
     m_other = {};
+    m_otherCornerRadius = 0;
     m_bakedTranslation = {};
     m_otherLines.clear();
     m_otherReadModelKey.clear();
@@ -1798,6 +1875,7 @@ void PinWindow::rotate(bool clockwise)
     const QRect before = pictureRect();
     const QImage::Format format = m_image.format();
     m_image = turnedImage(m_image, clockwise).convertToFormat(format); // see-through or not, as it was
+    m_cornerRadius = roundedCornerRadius(m_image);
     m_imageSize = m_image.size();
     m_scaled = {};
     m_customViewportCap = {};
@@ -1824,6 +1902,7 @@ void PinWindow::flip(bool horizontal)
     m_image = image();
     invalidateLines();
     m_image = flippedImage(m_image, horizontal);
+    m_cornerRadius = roundedCornerRadius(m_image);
     m_scaled = {};
     const QPoint most = maxScroll();
     if (horizontal && most.x() > 0)

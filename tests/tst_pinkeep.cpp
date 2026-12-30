@@ -80,25 +80,43 @@ private slots:
         QTemporaryDir temp;
         QVERIFY(temp.isValid());
         const QImage image = roundedCorners(sample({64, 48}, Qt::red), 12);
-        const auto check = [&](PinWindow* pin) {
+        const auto check = [&](PinWindow* pin, bool expectedFramed) {
             QVERIFY(pin && pin->screenshot());
             QCOMPARE(qAlpha(pin->image().pixel(0, 0)), 0);
             QCOMPARE(qAlpha(pin->image().pixel(3, 3)), qAlpha(image.pixel(3, 3)));
             QCOMPARE(qAlpha(pin->image().pixel(32, 24)), 255);
-            QVERIFY(!pin->framed());
+            QCOMPARE(pin->framed(), expectedFramed);
         };
         {
             PinManager manager({});
             manager.setKeepFolder(temp.path());
-            check(manager.pin(image, {60, 80}));
+            check(manager.pin(image, {60, 80}), true);
             manager.flushKept();
         }
-        PinManager restored({});
-        restored.setKeepFolder(temp.path());
-        bool done = false;
-        restored.restoreKept([&] { done = true; });
-        QTRY_VERIFY(done);
-        check(pinOfSize(restored, image.size()));
+        {
+            PinManager restored({});
+            restored.setKeepFolder(temp.path());
+            bool done = false;
+            restored.restoreKept([&] { done = true; });
+            QTRY_VERIFY(done);
+            check(pinOfSize(restored, image.size()), true);
+        }
+        // Turning frame off keeps a rounded screenshot unframed across restarts.
+        QTemporaryDir tempBare;
+        QVERIFY(tempBare.isValid());
+        {
+            PinManager manager({});
+            manager.setFramed(false);
+            manager.setKeepFolder(tempBare.path());
+            check(manager.pin(image, {60, 80}), false);
+            manager.flushKept();
+        }
+        PinManager restoredBare({});
+        restoredBare.setKeepFolder(tempBare.path());
+        bool doneBare = false;
+        restoredBare.restoreKept([&] { doneBare = true; });
+        QTRY_VERIFY(doneBare);
+        check(pinOfSize(restoredBare, image.size()), false);
     }
 
     // A see-through picture (透明底的 PNG) comes back see-through: its clear

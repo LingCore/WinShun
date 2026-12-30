@@ -103,6 +103,7 @@ public:
     void prepare(const QRect& region, HMONITOR monitor, double dpr);
     bool active() const;
     bool running() const { return m_control != nullptr; }
+    HWND panelHwnd() const;
     Stage stage() const { return m_stage; }
     QString status() const;
     QString timeText() const;
@@ -150,7 +151,7 @@ public:
     Q_INVOKABLE void start();
     Q_INVOKABLE void skipCountdown();
     Q_INVOKABLE void pause();
-    Q_INVOKABLE void finish(); // also the screenshot hotkey while recording
+    Q_INVOKABLE void finish(); // stop and save the active recording
     Q_INVOKABLE void discard(); // cancel in-progress recording without saving
     bool canDraw() const { return bool(m_hooks.draw); }
     Q_INVOKABLE void draw() // the pen on the control bar (Hooks::draw)

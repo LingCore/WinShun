@@ -22,4 +22,10 @@ int nextCornerRadius(int radius);
 // null picture, comes back as it is.
 QImage roundedCorners(QImage image, int radius);
 
+// Detects the symmetric corner radius (in picture pixels) of an otherwise
+// opaque rounded-corner picture (such as one produced by roundedCorners).
+// Returns 0 for opaque pictures and for arbitrary transparent-background
+// pictures (logos, cutouts, or pictures with transparent edges or holes).
+int roundedCornerRadius(const QImage& image);
+
 } // namespace ws::capture

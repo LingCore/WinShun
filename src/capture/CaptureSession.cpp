@@ -2583,6 +2583,10 @@ void CaptureSession::finish(Action action)
         showNotice(tr("截图晾衣绳已关闭，在截图设置里打开后才能挂"));
         return;
     }
+    if (action == Action::Record && m_recordingActive) {
+        showNotice(tr("正在录屏，请先结束当前录屏"));
+        return;
+    }
     // A save folder chosen: Save (button, key, mouse) goes straight into it,
     // as before 0.18; 另存为… asks. Past here Save means the picker (#194).
     if (action == Action::Save && saveDirect())

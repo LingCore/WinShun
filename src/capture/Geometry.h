@@ -2,6 +2,7 @@
 
 #include "LineWeight.h"
 
+#include <QColor>
 #include <QDateTime>
 #include <QImage>
 #include <QPoint>
@@ -206,10 +207,19 @@ double nextOpacity(double opacity, int steps);
 // physical size on every monitor, only these follow the DPI. Not `framed`
 // (边框和阴影 turned off for a pin): neither, the window is the picture.
 struct PinFrame {
+    struct Corners {
+        double tl = 0;
+        double tr = 0;
+        double bl = 0;
+        double br = 0;
+        bool any() const { return tl > 0 || tr > 0 || bl > 0 || br > 0; }
+    };
+
     int border = 1;
     int shadow = 8;
     int margin() const { return border + shadow; }
-    void paintShadow(QImage& canvas) const; // outside the bordered picture, into its premultiplied DIB
+    void paintShadow(QImage& canvas, const Corners& corners = {}) const; // outside the bordered picture, into its premultiplied DIB
+    void paintBorder(QImage& canvas, const Corners& corners, const QColor& color) const; // rounded border ring over the shadow
 };
 PinFrame pinFrame(double dpr, bool framed = true);
 // Whether a pin lets the mouse through (WS_EX_TRANSPARENT) right now. A pin

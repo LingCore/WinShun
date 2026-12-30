@@ -367,6 +367,8 @@ private:
     LRESULT handle(UINT message, WPARAM wParam, LPARAM lParam);
     void render(); // the whole window: shadow, border, picture
     void paintBorder(); // the border alone (the focus came or went)
+    QColor borderColor() const;
+    PinFrame::Corners displayedCorners(const QSize& pictureSize, const QSize& content) const;
     void present(); // the DIB onto the screen, at the opacity
     void setZoom(double zoom, QPoint cursor);
     void releasePixels();
@@ -446,6 +448,8 @@ private:
     QImage m_image;
     QImage m_scaled; // the picture at m_zoom when that is not 1
     QSize m_imageSize; // the picture's size, whether or not m_image is there
+    int m_cornerRadius = 0; // detected symmetric rounded-corner radius of m_image (0 for opaque or arbitrary see-through)
+    int m_otherCornerRadius = 0; // m_other's corner radius when swapped across translation
     QPoint m_origin; // the picture's top left, physical (the tile's while collapsed)
     double m_zoom = 1.0;
     double m_fitZoom = 1.0; // the zoom it was pinned at: below 1 for a picture shown fitted (复位 goes back to it)

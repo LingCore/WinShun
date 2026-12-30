@@ -3968,8 +3968,8 @@ Esc — отмена</translation>
         <translation>Остановить и сохранить</translation>
     </message>
     <message>
-        <source>按 Enter 开始；再次按截图快捷键停止。控制条不会录入视频。</source>
-        <translation>Нажмите Enter, чтобы начать; снова нажмите горячую клавишу для остановки. Контроли не будут записываться в видео.</translation>
+        <source>按 Enter 开始；可点此按钮或在托盘“截图 › 停止录屏”结束。控制条不会录入视频。</source>
+        <translation>Нажмите Enter, чтобы начать; нажмите эту кнопку или выберите «Скриншот › Остановить запись» в трее, чтобы завершить. Панель управления не попадает в видео.</translation>
     </message>
     <message>
         <source>再录一段</source>
@@ -4491,6 +4491,10 @@ Esc — отмена</translation>
     <message>
         <source>截图晾衣绳已关闭，在截图设置里打开后才能挂</source>
         <translation>Верёвка для скриншотов выключена; включите её в настройках скриншота, чтобы вешать картинки</translation>
+    </message>
+    <message>
+        <source>正在录屏，请先结束当前录屏</source>
+        <translation>Запись экрана уже идёт; сначала завершите текущую запись</translation>
     </message>
     <message>
         <source>%1 : %2</source>
@@ -5344,6 +5348,14 @@ Esc — отмена</translation>
     <message>
         <source>框选区域录成 MP4 或 GIF</source>
         <translation>Выберите область и запишите её как MP4 или GIF</translation>
+    </message>
+    <message>
+        <source>停止录屏</source>
+        <translation>Остановить запись</translation>
+    </message>
+    <message>
+        <source>结束当前录屏并保存</source>
+        <translation>Остановить и сохранить текущую запись</translation>
     </message>
     <message>
         <source>截下来直接复制</source>

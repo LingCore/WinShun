@@ -712,51 +712,202 @@ bool pinLetsMouseThrough(bool clickThrough, bool ctrlDown, bool cursorOver, bool
     return clickThrough && !busy && !(ctrlDown && cursorOver);
 }
 
-void PinFrame::paintShadow(QImage& canvas) const
+namespace {
+
+struct OuterCorners {
+    double tl = 0;
+    double tr = 0;
+    double bl = 0;
+    double br = 0;
+};
+
+OuterCorners clampOuterCorners(const PinFrame& frame, int width, int height, const PinFrame::Corners& corners)
+{
+    const double maxOuter = std::min(width - 2 * frame.shadow, height - 2 * frame.shadow) * 0.5;
+    const auto radius = [&](double r) { return r > 0.0 ? std::min(r + frame.border, maxOuter) : 0.0; };
+    return {radius(corners.tl), radius(corners.tr), radius(corners.bl), radius(corners.br)};
+}
+
+// Signed distance from pixel centre (px, py) to the rounded outer border box
+// [shadow, width - shadow] x [shadow, height - shadow]: positive outside, negative inside.
+double outerBorderDistance(double px, double py, int shadow, int width, int height, const OuterCorners& o)
+{
+    const double left = shadow;
+    const double top = shadow;
+    const double right = width - shadow;
+    const double bottom = height - shadow;
+    if (o.tl > 0.0 && px < left + o.tl && py < top + o.tl)
+        return std::hypot(left + o.tl - px, top + o.tl - py) - o.tl;
+    if (o.tr > 0.0 && px > right - o.tr && py < top + o.tr)
+        return std::hypot(px - (right - o.tr), top + o.tr - py) - o.tr;
+    if (o.bl > 0.0 && px < left + o.bl && py > bottom - o.bl)
+        return std::hypot(left + o.bl - px, py - (bottom - o.bl)) - o.bl;
+    if (o.br > 0.0 && px > right - o.br && py > bottom - o.br)
+        return std::hypot(px - (right - o.br), py - (bottom - o.br)) - o.br;
+    const double dx = std::max(left - px, px - right);
+    const double dy = std::max(top - py, py - bottom);
+    if (dx > 0.0 || dy > 0.0)
+        return std::hypot(std::max(0.0, dx), std::max(0.0, dy));
+    return std::max(dx, dy);
+}
+
+} // namespace
+
+void PinFrame::paintShadow(QImage& canvas, const Corners& corners) const
 {
     const int width = canvas.width();
     const int height = canvas.height();
     if (shadow < 1 || width <= 2 * shadow || height <= 2 * shadow)
         return;
 
-    // Coverage of a straight edge blurred over `reach` pixels either way.
-    // Multiplying the horizontal and vertical coverage makes each corner fade
-    // on both axes.
-    const auto coverage = [this](int extent, double reach) {
-        const auto edge = [this, reach](int coordinate) {
-            const double t = std::clamp((coordinate + 0.5 - shadow + reach) / (2 * reach), 0.0, 1.0);
-            return t * t * (3.0 - 2.0 * t);
-        };
-        std::vector<double> along(extent);
-        for (int pos = 0; pos < extent; ++pos)
-            along[pos] = edge(pos) - edge(pos - (extent - 2 * shadow));
-        return along;
-    };
-    // Black is nothing on a dark page (GitHub #821): a narrower glow lies over
-    // it. What is behind is not asked: over white the shadow shows, over black
-    // the glow, over a middle grey a light rim and the shadow outside it.
     constexpr double kShade = 150 / 255.0;
     constexpr double kGlow = 190 / 255.0;
     const double glowReach = shadow * 5 / 8.0;
-    const std::vector<double> shadeX = coverage(width, shadow);
-    const std::vector<double> shadeY = coverage(height, shadow);
-    const std::vector<double> glowX = coverage(width, glowReach);
-    const std::vector<double> glowY = coverage(height, glowReach);
+
+    if (!corners.any()) {
+        // Coverage of a straight edge blurred over `reach` pixels either way.
+        // Multiplying the horizontal and vertical coverage makes each corner fade
+        // on both axes.
+        const auto coverage = [this](int extent, double reach) {
+            const auto edge = [this, reach](int coordinate) {
+                const double t = std::clamp((coordinate + 0.5 - shadow + reach) / (2 * reach), 0.0, 1.0);
+                return t * t * (3.0 - 2.0 * t);
+            };
+            std::vector<double> along(extent);
+            for (int pos = 0; pos < extent; ++pos)
+                along[pos] = edge(pos) - edge(pos - (extent - 2 * shadow));
+            return along;
+        };
+        // Black is nothing on a dark page (GitHub #821): a narrower glow lies over
+        // it. What is behind is not asked: over white the shadow shows, over black
+        // the glow, over a middle grey a light rim and the shadow outside it.
+        const std::vector<double> shadeX = coverage(width, shadow);
+        const std::vector<double> shadeY = coverage(height, shadow);
+        const std::vector<double> glowX = coverage(width, glowReach);
+        const std::vector<double> glowY = coverage(height, glowReach);
+        for (int y = 0; y < height; ++y) {
+            auto* row = reinterpret_cast<QRgb*>(canvas.scanLine(y));
+            const auto paint = [&](int from, int to) {
+                for (int x = from; x < to; ++x) {
+                    const double shade = kShade * shadeX[x] * shadeY[y];
+                    const double glow = kGlow * glowX[x] * glowY[y];
+                    const int light = qRound(255 * glow);
+                    row[x] = qRgba(light, light, light, qRound(255 * (glow + shade * (1 - glow))));
+                }
+            };
+            if (y < shadow || y >= height - shadow) {
+                paint(0, width);
+            } else {
+                paint(0, shadow);
+                paint(width - shadow, width);
+            }
+        }
+        return;
+    }
+
+    const OuterCorners o = clampOuterCorners(*this, width, height, corners);
+    const int topBand = shadow + static_cast<int>(std::ceil(std::max(o.tl, o.tr)));
+    const int botBand = shadow + static_cast<int>(std::ceil(std::max(o.bl, o.br)));
+    const int tlX = shadow + static_cast<int>(std::ceil(o.tl));
+    const int trX = shadow + static_cast<int>(std::ceil(o.tr));
+    const int blX = shadow + static_cast<int>(std::ceil(o.bl));
+    const int brX = shadow + static_cast<int>(std::ceil(o.br));
+    const auto smooth = [](double dist, double reach) {
+        const double t = std::clamp((reach - dist) / (2.0 * reach), 0.0, 1.0);
+        return t * t * (3.0 - 2.0 * t);
+    };
     for (int y = 0; y < height; ++y) {
         auto* row = reinterpret_cast<QRgb*>(canvas.scanLine(y));
+        const double py = y + 0.5;
         const auto paint = [&](int from, int to) {
+            from = std::clamp(from, 0, width);
+            to = std::clamp(to, from, width);
             for (int x = from; x < to; ++x) {
-                const double shade = kShade * shadeX[x] * shadeY[y];
-                const double glow = kGlow * glowX[x] * glowY[y];
-                const int light = qRound(255 * glow);
-                row[x] = qRgba(light, light, light, qRound(255 * (glow + shade * (1 - glow))));
+                const double d = outerBorderDistance(x + 0.5, py, shadow, width, height, o);
+                if (d <= -0.5 || d >= shadow)
+                    continue;
+                const double shade = kShade * smooth(d, shadow);
+                const double glow = kGlow * smooth(d, glowReach);
+                const int light = qRound(255.0 * glow);
+                row[x] = qRgba(light, light, light, qRound(255.0 * (glow + shade * (1.0 - glow))));
             }
         };
         if (y < shadow || y >= height - shadow) {
             paint(0, width);
         } else {
-            paint(0, shadow);
-            paint(width - shadow, width);
+            const int leftTo = (y < topBand ? tlX : shadow);
+            const int rightFrom = width - (y < topBand ? trX : shadow);
+            const int leftToBot = (y >= height - botBand ? blX : shadow);
+            const int rightFromBot = width - (y >= height - botBand ? brX : shadow);
+            const int leftEnd = std::max(leftTo, leftToBot);
+            const int rightStart = std::min(rightFrom, rightFromBot);
+            if (leftEnd >= rightStart) {
+                paint(0, width);
+            } else {
+                paint(0, leftEnd);
+                paint(rightStart, width);
+            }
+        }
+    }
+}
+
+void PinFrame::paintBorder(QImage& canvas, const Corners& corners, const QColor& color) const
+{
+    const int width = canvas.width();
+    const int height = canvas.height();
+    if (border < 1 || width <= 2 * shadow || height <= 2 * shadow)
+        return;
+
+    const OuterCorners o = clampOuterCorners(*this, width, height, corners);
+    const int br = color.red();
+    const int bg = color.green();
+    const int bb = color.blue();
+    const QRgb opaque = qRgba(br, bg, bb, 255);
+    const int topBand = shadow + static_cast<int>(std::ceil(std::max(o.tl, o.tr))) + 1;
+    const int botBand = shadow + static_cast<int>(std::ceil(std::max(o.bl, o.br))) + 1;
+    const int tlX = shadow + static_cast<int>(std::ceil(o.tl)) + 1;
+    const int trX = shadow + static_cast<int>(std::ceil(o.tr)) + 1;
+    const int blX = shadow + static_cast<int>(std::ceil(o.bl)) + 1;
+    const int brX = shadow + static_cast<int>(std::ceil(o.br)) + 1;
+
+    for (int y = shadow; y < height - shadow; ++y) {
+        auto* row = reinterpret_cast<QRgb*>(canvas.scanLine(y));
+        const double py = y + 0.5;
+        const auto paint = [&](int from, int to) {
+            from = std::clamp(from, shadow, width - shadow);
+            to = std::clamp(to, from, width - shadow);
+            for (int x = from; x < to; ++x) {
+                const double d = outerBorderDistance(x + 0.5, py, shadow, width, height, o);
+                if (d <= -border - 0.5 || d >= 0.5)
+                    continue;
+                const double cov = std::clamp(0.5 - d, 0.0, 1.0);
+                if (cov >= 1.0) {
+                    row[x] = opaque;
+                } else if (cov > 0.0) {
+                    const int sa = qRound(255.0 * cov);
+                    const int inv = 255 - sa;
+                    const QRgb dst = row[x];
+                    const int r = (br * sa + qRed(dst) * inv + 127) / 255;
+                    const int g = (bg * sa + qGreen(dst) * inv + 127) / 255;
+                    const int b = (bb * sa + qBlue(dst) * inv + 127) / 255;
+                    const int a = sa + (qAlpha(dst) * inv + 127) / 255;
+                    row[x] = qRgba(std::min(255, r), std::min(255, g), std::min(255, b), std::min(255, a));
+                }
+            }
+        };
+        if (y < shadow + border || y >= height - shadow - border) {
+            paint(shadow, width - shadow);
+        } else {
+            const int leftEnd = std::max({shadow + border, y < topBand ? tlX : shadow + border, y >= height - botBand ? blX : shadow + border});
+            const int rightStart = std::min({width - shadow - border,
+                y < topBand ? width - trX : width - shadow - border,
+                y >= height - botBand ? width - brX : width - shadow - border});
+            if (leftEnd >= rightStart) {
+                paint(shadow, width - shadow);
+            } else {
+                paint(shadow, leftEnd);
+                paint(rightStart, width - shadow);
+            }
         }
     }
 }

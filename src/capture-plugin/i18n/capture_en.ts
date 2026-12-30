@@ -3968,8 +3968,8 @@ The unfinished recording is kept at: %1</translation>
         <translation>Stop and save</translation>
     </message>
     <message>
-        <source>按 Enter 开始；再次按截图快捷键停止。控制条不会录入视频。</source>
-        <translation>Press Enter to start; press the screenshot shortcut again to stop. The controls are excluded from the video.</translation>
+        <source>按 Enter 开始；可点此按钮或在托盘“截图 › 停止录屏”结束。控制条不会录入视频。</source>
+        <translation>Press Enter to start; click this button or choose Screenshot › Stop recording in the tray menu to stop. The controls are excluded from the video.</translation>
     </message>
     <message>
         <source>再录一段</source>
@@ -4491,6 +4491,10 @@ The unfinished recording is kept at: %1</translation>
     <message>
         <source>截图晾衣绳已关闭，在截图设置里打开后才能挂</source>
         <translation>The screenshot clothesline is off; turn it on in the capture settings to hang pictures</translation>
+    </message>
+    <message>
+        <source>正在录屏，请先结束当前录屏</source>
+        <translation>A recording is already running; stop it before starting another</translation>
     </message>
     <message>
         <source>%1 : %2</source>
@@ -5344,6 +5348,14 @@ Original video kept at: %2</translation>
     <message>
         <source>框选区域录成 MP4 或 GIF</source>
         <translation>Pick an area and record it as MP4 or GIF</translation>
+    </message>
+    <message>
+        <source>停止录屏</source>
+        <translation>Stop recording</translation>
+    </message>
+    <message>
+        <source>结束当前录屏并保存</source>
+        <translation>Stop and save the active recording</translation>
     </message>
     <message>
         <source>截下来直接复制</source>

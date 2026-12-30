@@ -471,6 +471,7 @@ public:
     // stays down for the rest of it, and Esc on the tool nobody took up or
     // drew with leaves at once, as on a bare selection.
     void setKeepTool(bool on) { m_keepTool = on; }
+    void setRecordingActive(bool on) { m_recordingActive = on; }
     bool gridLines() const { return m_gridLines; }
     void setGridLines(bool on)
     {
@@ -784,6 +785,7 @@ private:
     bool m_active = false;
     bool m_ocrAvailable = false;
     bool m_lineAvailable = false;
+    bool m_recordingActive = false;
     QStringList m_hiddenButtons;
     QStringList m_toolbarRows; // refreshToolbarRows
     QString m_toolbarOrder; // the settings'

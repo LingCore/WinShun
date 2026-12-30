@@ -270,6 +270,47 @@ private slots:
         QCOMPARE(spy.count(), 3);
         QCOMPARE(cs.toolbarBounds(), bigger);
     }
+
+    // Taking a screenshot during an active recording is allowed; trying to start
+    // a second recording from the toolbar or Ctrl+R warns and keeps the selection.
+    void captureWhileRecordingBlocksSecondRecordingButAllowsSnapshotActions()
+    {
+        const auto drag = [](Rig& r, QPoint a, QPoint b) {
+            r.session.pointerMove(0, a);
+            r.session.pointerPress(0, a, Qt::LeftButton);
+            r.session.pointerMove(0, b);
+            r.session.pointerRelease(0, b, Qt::LeftButton);
+        };
+
+        Rig rig;
+        rig.begin();
+        CaptureSession& s = rig.session;
+        s.setRecordingActive(true);
+        drag(rig, {40, 40}, {220, 180});
+        QSignalSpy finished(&s, &CaptureSession::finished);
+
+        s.act(static_cast<int>(CaptureSession::Action::Record));
+        QCOMPARE(finished.count(), 0);
+        QVERIFY(s.active() && s.hasSelection());
+        QVERIFY(!rig.screen.notice().isEmpty());
+
+        QVERIFY(s.key(Qt::Key_R, Qt::ControlModifier));
+        QCOMPARE(finished.count(), 0);
+        QVERIFY(s.active() && s.hasSelection());
+
+        s.act(static_cast<int>(CaptureSession::Action::Pin));
+        QCOMPARE(finished.count(), 1);
+        QCOMPARE(finished[0][0].value<CaptureSession::Action>(), CaptureSession::Action::Pin);
+
+        Rig idle;
+        idle.begin();
+        idle.session.setRecordingActive(false);
+        drag(idle, {40, 40}, {220, 180});
+        QSignalSpy idleFinished(&idle.session, &CaptureSession::finished);
+        idle.session.act(static_cast<int>(CaptureSession::Action::Record));
+        QCOMPARE(idleFinished.count(), 1);
+        QCOMPARE(idleFinished[0][0].value<CaptureSession::Action>(), CaptureSession::Action::Record);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestCaptureSpace)

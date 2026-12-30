@@ -832,10 +832,6 @@ void Capture::destroyOverlays()
 
 void Capture::trigger(HotkeyTiming timing)
 {
-    if (m_recorder && m_recorder->active()) {
-        m_recorder->finish();
-        return;
-    }
     if (m_countdown) { // the hotkey again: the wait is over, nothing is taken
         cancelCountdown();
         return;
@@ -877,8 +873,8 @@ void Capture::triggerCopy(HotkeyTiming timing)
 
 void Capture::triggerRecord()
 {
-    if (m_recorder && m_recorder->active())
-        m_recorder->finish(); // asked again while it records: it stops, as by the hotkey
+    if (recordingActive())
+        m_recorder->finish(); // asked again while recording: stop and save
     else
         triggerQuick(QuickPurpose::Record);
 }
@@ -934,8 +930,7 @@ std::optional<CaptureSession::Action> Capture::pictureAction(QuickPurpose purpos
 
 void Capture::triggerWhole(Whole what, const QString& after)
 {
-    if (what == Whole::None || m_state != State::Idle || (m_recorder && m_recorder->active()) || m_countdown
-        || (m_long && m_long->running()))
+    if (what == Whole::None || m_state != State::Idle || m_countdown || (m_long && m_long->running()))
         return;
     m_whole = what;
     m_wholeAfter = after == u"copy" ? std::optional(CaptureSession::Action::Copy)
@@ -981,7 +976,7 @@ void Capture::triggerQuick(QuickPurpose purpose, HotkeyTiming timing)
 {
     if (purpose == QuickPurpose::None)
         return;
-    if ((m_recorder && m_recorder->active()) || m_countdown || (m_long && m_long->running()))
+    if ((purpose == QuickPurpose::Record && recordingActive()) || m_countdown || (m_long && m_long->running()))
         return;
     if (m_state == State::Idle) {
         start(purpose, timing);
@@ -1053,6 +1048,7 @@ void Capture::start(QuickPurpose purpose, HotkeyTiming timing)
     }
     m_session.setStyles(annot::StyleMemory::fromJson(m_callbacks.annotateStyles ? m_callbacks.annotateStyles() : QString()));
     m_session.setLastTools(m_callbacks.lastTools ? m_callbacks.lastTools() : QStringList());
+    m_session.setRecordingActive(recordingActive());
     // Read before anything of ours shows: the Start menu, search or a shell
     // flyout in front stays in the picture (wanted), and is closed after.
     const HWND foreground = ::GetForegroundWindow();
@@ -1097,6 +1093,10 @@ void Capture::start(QuickPurpose purpose, HotkeyTiming timing)
     for (const Overlay& overlay : m_overlays)
         if (overlay.window)
             overlayWindows.push_back(reinterpret_cast<HWND>(overlay.window->winId()));
+    if (recordingActive()) {
+        if (const HWND panel = m_recorder->panelHwnd())
+            overlayWindows.push_back(panel);
+    }
     m_snapshot = WindowSnapshot::take(overlayWindows);
     m_listMs = m_clock.elapsed();
 

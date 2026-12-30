@@ -537,8 +537,13 @@ void CaptureApp::requested(const QJsonValue& id, const QString& method, const QJ
             u"全屏截图 截全屏 整个屏幕 当前屏幕 显示器 fullscreen screen monitor capture"_s);
         add(u"long"_s, tr("长截图"), tr("框选要滚动的区域，一边滚一边拼成长图"), u"EC8F"_s,
             u"长截图 滚动截图 长图 网页 聊天记录 scroll scrolling long screenshot"_s);
-        add(u"record"_s, tr("录屏"), tr("框选区域录成 MP4 或 GIF"), u"E714"_s,
-            u"录屏 录制 录像 屏幕录制 视频 动图 gif mp4 record recording video"_s);
+        if (m_capture && m_capture->recordingActive()) {
+            add(u"record"_s, tr("停止录屏"), tr("结束当前录屏并保存"), u"E714"_s,
+                u"停止录屏 结束录屏 停止录制 结束录制 录屏 录制 record stop recording"_s);
+        } else {
+            add(u"record"_s, tr("录屏"), tr("框选区域录成 MP4 或 GIF"), u"E714"_s,
+                u"录屏 录制 录像 屏幕录制 视频 动图 gif mp4 record recording video"_s);
+        }
         add(u"ocr"_s, tr("识别屏幕文字"),
             m_settings.options().ocrHotkey.isEmpty() ? tr("框选一块屏幕，识别出的文字直接复制") : tr("快捷键 %1").arg(m_settings.options().ocrHotkey),
             u"E8D2"_s, u"取字 识别 文字 提取文字 复制文字 ocr text recognize extract"_s);
@@ -1026,18 +1031,9 @@ void CaptureApp::apply()
                 m_clicks.reset();
             return m_clicks != nullptr;
         };
-        // The screenshot's hotkey and PrtScn (taken over) end a recording
-        // (Capture::trigger): their keys are not shown in it (GitHub #98).
-        callbacks.recording.ownKeys = [this] {
-            std::vector<capture::keycaps::Hotkey> keys;
-            UINT modifiers = 0;
-            UINT vk = 0;
-            if (hotkeys::parse(m_settings.options().hotkey, &modifiers, &vk))
-                keys.push_back(capture::keycaps::fromRegistered(modifiers, vk));
-            if (m_settings.options().printScreen)
-                keys.push_back({0, VK_SNAPSHOT});
-            return keys;
-        };
+        // Screenshot hotkeys start a capture during recording instead of ending it,
+        // so they stay visible in keycaps when the user records a capture flow.
+        callbacks.recording.ownKeys = [] { return std::vector<capture::keycaps::Hotkey> {}; };
         callbacks.accent = [this] {
             ensureTheme();
             return SystemTheme::nativeColor("accentFill", SystemTheme::accentColor());
@@ -4080,7 +4076,7 @@ QJsonArray CaptureApp::trayMenu() const
                 menuItem(u"captureWindow"_s, tr("截当前窗口")), menuItem(u"captureScreen"_s, tr("截当前屏幕")),
                 menuItem(u"long"_s, tr("长截图")), separator(), menuItem(u"delay3"_s, tr("3 秒后截图"), o.delay == 3),
                 menuItem(u"delay5"_s, tr("5 秒后截图"), o.delay == 5), menuItem(u"delay10"_s, tr("10 秒后截图"), o.delay == 10)}));
-        items.append(menuItem(u"record"_s, tr("录屏")));
+        items.append(menuItem(u"record"_s, m_capture->recordingActive() ? tr("停止录屏") : tr("录屏")));
         items.append(submenu(tr("识别和翻译"),
             {menuItem(u"ocr"_s, withKey(tr("识别屏幕文字"), o.ocrHotkey)),
                 menuItem(u"ocrTable"_s, withKey(tr("识别屏幕表格"), o.ocrTableHotkey)),

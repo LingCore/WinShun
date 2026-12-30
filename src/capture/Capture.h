@@ -301,7 +301,8 @@ public:
     // key does there, the selection (or the window under the pointer) pinned.
     // False when no capture is open, and the hotkey pins the clipboard as ever.
     bool pinByHotkey();
-    bool busy() const { return m_state != State::Idle || m_countdown || (m_long && m_long->running()) || (m_recorder && m_recorder->active()); }
+    bool recordingActive() const { return m_recorder && m_recorder->active(); }
+    bool busy() const { return m_state != State::Idle || m_countdown || (m_long && m_long->running()) || recordingActive(); }
 
     // The overlays made and drawn once out of sight `after` from now, and
     // again whenever the monitors change: the first capture of a run no
