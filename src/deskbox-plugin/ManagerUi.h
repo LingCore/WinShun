@@ -57,6 +57,8 @@ struct ManagerState {
     std::string renameInitial;
     int boxOpacityPct = 72;
     int boxBlurPct = 60;
+    int edgeExpandDelayMs = 0;
+    int edgeCollapseDelayMs = 350;
 };
 
 // Builds the Win顺 `ui_open` / `ui_update` JSON spec for the Manager window.

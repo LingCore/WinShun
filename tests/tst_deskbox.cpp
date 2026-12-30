@@ -150,6 +150,16 @@ private slots:
         QVERIFY(blurIt != m.settings.end());
         QCOMPARE(blurIt->min.value_or(-1.0), 0.0);
         QCOMPARE(blurIt->max.value_or(-1.0), 100.0);
+        const auto expIt = std::ranges::find_if(m.settings, [](const auto& s) { return s.key == u"edgeExpandDelayMs"_s; });
+        QVERIFY(expIt != m.settings.end());
+        QCOMPARE(expIt->defaultValue.toInt(-1), 0);
+        QCOMPARE(expIt->min.value_or(-1.0), 0.0);
+        QCOMPARE(expIt->max.value_or(-1.0), 2000.0);
+        const auto colIt = std::ranges::find_if(m.settings, [](const auto& s) { return s.key == u"edgeCollapseDelayMs"_s; });
+        QVERIFY(colIt != m.settings.end());
+        QCOMPARE(colIt->defaultValue.toInt(-1), 350);
+        QCOMPARE(colIt->min.value_or(-1.0), 0.0);
+        QCOMPARE(colIt->max.value_or(-1.0), 3000.0);
     }
 
     void smartBoxDayRangeSurvivesReload()
@@ -1978,6 +1988,8 @@ private slots:
         // Manager includes live opacity & frosted blur sliders in the Display & Backups tab.
         QCOMPARE(win["values"]["box_opacity"].toInt(-1), 72);
         QCOMPARE(win["values"]["box_blur"].toInt(-1), 60);
+        QCOMPARE(win["values"]["edge_expand_delay"].toInt(-1), 0);
+        QCOMPARE(win["values"]["edge_collapse_delay"].toInt(-1), 350);
         QVERIFY(win["values"]["external_folders"].isBool());
         QVERIFY(!win["values"]["external_folders"].toBool());
 
@@ -3161,6 +3173,135 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(widthOf() <= maxCapsulePx, 1500);
 
         QVERIFY(rpcCall(proc, 2, u"shutdown"_s, {}).contains(u"result"_s));
+        QVERIFY(proc.waitForFinished(5000));
+    }
+
+    void edgeDockConfigurableDelays()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = std::filesystem::path(temp.path().toStdWString());
+        const auto folder = root / L"files";
+        QVERIFY(writeBytes(folder / L"alpha.txt", "edge delay fixture"));
+
+        const RectI work = primaryWorkAreaLogical();
+        POINT cursor {};
+        ::GetCursorPos(&cursor);
+        const UINT dpi = dpiForRect(work);
+        const int cursorLogicalX = ::MulDiv(cursor.x, 96, dpi);
+        const bool dockLeft = cursorLogicalX >= (work.left + work.right) / 2;
+
+        LayoutState layout;
+        layout.nativeDesktop = true;
+        layout.onboardingShown = true;
+        Box box;
+        box.id = "edge";
+        box.width = 300;
+        box.height = 240;
+        box.x = dockLeft ? work.left : work.right - box.width;
+        box.y = work.top + 80;
+        box.edgeDock = true;
+        box.dockEdge = dockLeft ? "left" : "right";
+        box.tabs.push_back(Tab {.id = "folder", .title = "Files", .folderPath = winshun::utf8(folder.wstring())});
+        layout.boxes.push_back(box);
+        QVERIFY(saveLayoutFile(root / L"layout.json", layout));
+
+        QProcess proc;
+        const auto stopProc = qScopeGuard([&] {
+            if (proc.state() != QProcess::NotRunning) {
+                proc.kill();
+                proc.waitForFinished(2000);
+            }
+        });
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.insert(u"WINSHUN_DESKBOX_NO_DESKTOP_TOGGLE"_s, u"1"_s);
+        proc.setProcessEnvironment(env);
+        proc.start(QString::fromUtf8(WINSHUN_DESKBOX_EXE), {});
+        QVERIFY(proc.waitForStarted());
+        int seq = 0;
+        const auto init = rpcCall(proc, ++seq, u"initialize"_s, {
+            {u"dataDir"_s, temp.path()},
+            {u"pluginDir"_s, temp.path()},
+            {u"capabilities"_s, QJsonObject {{u"hostUi"_s, true}}},
+            {u"settings"_s, QJsonObject {{u"edgeExpandDelayMs"_s, 450}, {u"edgeCollapseDelayMs"_s, 650}}},
+        });
+        QVERIFY(init.contains(u"result"_s));
+
+        const auto findWindow = [&](const wchar_t* cls) -> HWND {
+            HWND handle = nullptr;
+            while ((handle = ::FindWindowExW(nullptr, handle, cls, nullptr))) {
+                DWORD pid = 0;
+                ::GetWindowThreadProcessId(handle, &pid);
+                if (pid == static_cast<DWORD>(proc.processId()))
+                    return handle;
+            }
+            return nullptr;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(findWindow(L"WinShunDeskBoxWindow"), 3000);
+        const HWND hwnd = findWindow(L"WinShunDeskBoxWindow");
+        const auto widthOf = [&] {
+            RECT r {};
+            ::GetWindowRect(hwnd, &r);
+            return static_cast<int>(r.right - r.left);
+        };
+        const int maxCapsulePx = ::MulDiv(40, dpiForWindow(hwnd), 96);
+        const int minExpandedPx = ::MulDiv(200, dpiForWindow(hwnd), 96);
+        QTRY_VERIFY_WITH_TIMEOUT(widthOf() <= maxCapsulePx, 2000);
+
+        // 1. With hover-open delay > 0, a brief WM_MOUSEMOVE does not expand immediately.
+        ::PostMessageW(hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(4, 4));
+        QTest::qWait(120);
+        QVERIFY2(widthOf() <= maxCapsulePx, "Edge capsule expanded immediately despite non-zero hover delay");
+
+        // 2. Clicking the tucked capsule always expands immediately without waiting.
+        ::PostMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(4, 4));
+        ::PostMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(4, 4));
+        QTRY_VERIFY_WITH_TIMEOUT(widthOf() >= minExpandedPx, 1500);
+
+        // 3. Leave-close respects the configured 650ms delay (still open at 250ms, tucked by 1500ms).
+        ::PostMessageW(hwnd, WM_MOUSELEAVE, 0, 0);
+        QTest::qWait(250);
+        QVERIFY2(widthOf() >= minExpandedPx, "Edge box tucked before configured collapse delay elapsed");
+        QTRY_VERIFY_WITH_TIMEOUT(widthOf() <= maxCapsulePx, 1500);
+
+        // 4. Updating settings live: 0ms hover-open expands immediately, then 0ms leave-close tucks immediately.
+        const auto pushSettings = [&](int expandMs, int collapseMs) {
+            const QJsonObject notify {
+                {u"jsonrpc"_s, u"2.0"_s},
+                {u"method"_s, u"settingsChanged"_s},
+                {u"params"_s, QJsonObject {{u"settings"_s, QJsonObject {
+                    {u"edgeExpandDelayMs"_s, expandMs}, {u"edgeCollapseDelayMs"_s, collapseMs},
+                }}}},
+            };
+            proc.write(QJsonDocument(notify).toJson(QJsonDocument::Compact) + '\n');
+            QVERIFY(proc.waitForBytesWritten(2000));
+            QVERIFY(rpcCall(proc, ++seq, u"trayMenu"_s, {}).contains(u"result"_s));
+        };
+        pushSettings(0, 500);
+        ::PostMessageW(hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(4, 4));
+        QTRY_VERIFY_WITH_TIMEOUT(widthOf() >= minExpandedPx, 1000);
+
+        pushSettings(0, 0);
+        ::PostMessageW(hwnd, WM_MOUSELEAVE, 0, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(widthOf() <= maxCapsulePx, 250);
+
+        // 5. Manager UI slider changes update settings and persist via settings_update.
+        const QJsonObject uiEv {
+            {u"jsonrpc"_s, u"2.0"_s},
+            {u"method"_s, u"ui/event"_s},
+            {u"params"_s, QJsonObject {
+                {u"windowId"_s, u"main"_s}, {u"id"_s, u"edge_expand_delay"_s},
+                {u"type"_s, u"change"_s}, {u"value"_s, 250},
+            }},
+        };
+        proc.write(QJsonDocument(uiEv).toJson(QJsonDocument::Compact) + '\n');
+        QVERIFY(proc.waitForBytesWritten(2000));
+        QVERIFY(rpcCall(proc, ++seq, u"trayMenu"_s, {}).contains(u"result"_s));
+        ::PostMessageW(hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(4, 4));
+        QTest::qWait(100);
+        QVERIFY2(widthOf() <= maxCapsulePx, "Manager UI hover-open delay change did not take effect");
+
+        QVERIFY(rpcCall(proc, ++seq, u"shutdown"_s, {}).contains(u"result"_s));
         QVERIFY(proc.waitForFinished(5000));
     }
 };

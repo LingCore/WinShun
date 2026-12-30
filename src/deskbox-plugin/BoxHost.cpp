@@ -38,6 +38,7 @@ constexpr UINT_PTR kTimerScroll = 3;
 constexpr UINT_PTR kTimerTooltip = 4;
 constexpr UINT_PTR kTimerDesktopMenu = 6;
 constexpr UINT_PTR kTimerTabScroll = 7;
+constexpr UINT_PTR kTimerEdgeExpand = 8;
 constexpr UINT kDesktopMenuTimeoutMs = 2500;
 constexpr UINT_PTR kTimerCaret = 5;
 constexpr UINT_PTR kTimerHostIconFlush = 1;
@@ -340,6 +341,7 @@ struct BoxHost::BoxWindow {
     int dragHoverTab = -1;
     ULONGLONG dragHoverStartTick = 0;
     bool edgeExpanded = false;
+    bool edgeExpandPending = false;
     bool pendingOwnerRestore = false;
 
     void stopWheel()
@@ -1147,6 +1149,25 @@ bool BoxHost::canEdgeTuck(const BoxWindow& bw) const
         && m_rename.owner() != bw.hwnd;
 }
 
+int BoxHost::edgeExpandDelayMs()
+{
+    const std::lock_guard lock(m_mutex);
+    return std::clamp(m_settings.edgeExpandDelayMs, 0, 2000);
+}
+
+int BoxHost::edgeCollapseDelayMs()
+{
+    const std::lock_guard lock(m_mutex);
+    return std::clamp(m_settings.edgeCollapseDelayMs, 0, 3000);
+}
+
+void BoxHost::cancelEdgeExpand(BoxWindow& bw)
+{
+    if (bw.hwnd)
+        ::KillTimer(bw.hwnd, kTimerEdgeExpand);
+    bw.edgeExpandPending = false;
+}
+
 void BoxHost::scheduleEdgeTuckIfOutside(BoxWindow& bw)
 {
     if (!bw.hwnd || !::IsWindow(bw.hwnd) || !canEdgeTuck(bw))
@@ -1155,7 +1176,11 @@ void BoxHost::scheduleEdgeTuckIfOutside(BoxWindow& bw)
     RECT rc {};
     if (::GetCursorPos(&cur) && ::GetWindowRect(bw.hwnd, &rc) && ::PtInRect(&rc, cur))
         return;
-    ::SetTimer(bw.hwnd, kTimerEdgeTuck, 360, nullptr);
+    const int delayMs = edgeCollapseDelayMs();
+    if (delayMs <= 0)
+        setEdgeCapsuleState(bw, true);
+    else
+        ::SetTimer(bw.hwnd, kTimerEdgeTuck, static_cast<UINT>(delayMs), nullptr);
 }
 
 void BoxHost::scheduleEdgeTuckForId(const std::string& boxId)
@@ -1182,6 +1207,7 @@ void BoxHost::setEdgeCapsuleState(BoxWindow& bw, bool capsule)
     if (bw.state.box.dockEdge == "top")
         bw.state.box.y = expanded.top;
 
+    cancelEdgeExpand(bw);
     if (capsule) {
         ::KillTimer(bw.hwnd, kTimerEdgeTuck);
         bw.state.capsuleMode = true;
@@ -1834,6 +1860,8 @@ void BoxHost::rebuildWindows()
             }
             it->second->state.box = b;
             if (!b.edgeDock) {
+                cancelEdgeExpand(*it->second);
+                ::KillTimer(it->second->hwnd, kTimerEdgeTuck);
                 it->second->state.capsuleMode = false;
                 it->second->edgeExpanded = false;
             }
@@ -2443,6 +2471,17 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             paintBox(bw);
             return 0;
         }
+        if (wp == kTimerEdgeExpand) {
+            cancelEdgeExpand(bw);
+            if (!bw.state.box.edgeDock || !bw.state.capsuleMode || m_menuOpen)
+                return 0;
+            POINT cur {};
+            RECT rc {};
+            if (!::GetCursorPos(&cur) || !::GetWindowRect(bw.hwnd, &rc) || !::PtInRect(&rc, cur))
+                return 0;
+            setEdgeCapsuleState(bw, false);
+            return 0;
+        }
         if (wp == kTimerEdgeTuck) {
             ::KillTimer(bw.hwnd, kTimerEdgeTuck);
             if (!canEdgeTuck(bw))
@@ -2467,7 +2506,13 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         if (bw.state.box.edgeDock) {
             ::KillTimer(bw.hwnd, kTimerEdgeTuck);
             if (bw.state.capsuleMode) {
-                setEdgeCapsuleState(bw, false);
+                const int delayMs = edgeExpandDelayMs();
+                if (delayMs <= 0) {
+                    setEdgeCapsuleState(bw, false);
+                } else if (!bw.edgeExpandPending) {
+                    bw.edgeExpandPending = true;
+                    ::SetTimer(bw.hwnd, kTimerEdgeExpand, static_cast<UINT>(delayMs), nullptr);
+                }
                 return 0;
             }
         }
@@ -2657,6 +2702,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_MOUSELEAVE: {
         bw.trackingMouse = false;
+        cancelEdgeExpand(bw);
         ::KillTimer(bw.hwnd, kTimerTooltip);
         m_tooltip.hide();
         if (bw.state.hoverIndex != -1 || bw.state.hoverTab != -1 || bw.state.hoverButton != HitKind::None) {
@@ -2665,14 +2711,17 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
             bw.state.hoverButton = HitKind::None;
             paintBox(bw);
         }
-        if (canEdgeTuck(bw))
-            ::SetTimer(bw.hwnd, kTimerEdgeTuck, 360, nullptr);
+        scheduleEdgeTuckIfOutside(bw);
         return 0;
     }
     case WM_LBUTTONDOWN: {
         ::KillTimer(bw.hwnd, kTimerTooltip);
         m_tooltip.hide();
         ::SetFocus(bw.hwnd);
+        if (bw.state.box.edgeDock && bw.state.capsuleMode) {
+            setEdgeCapsuleState(bw, false);
+            return 0;
+        }
         const int x = GET_X_LPARAM(lp);
         const int y = GET_Y_LPARAM(lp);
         const HitZone z = BoxRenderer::hitTest(bw.hits, x, y);
@@ -3024,6 +3073,7 @@ LRESULT BoxHost::handleBoxMessage(BoxWindow& bw, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_RBUTTONUP: {
+        cancelEdgeExpand(bw);
         ::KillTimer(bw.hwnd, kTimerTooltip);
         m_tooltip.hide();
         const int x = GET_X_LPARAM(lp);
@@ -3896,6 +3946,7 @@ void BoxHost::showBoxHeaderMenu(BoxWindow& bw, POINT screenPt, const RECT* ancho
             bw.state.box.dockEdge.clear();
             bw.state.capsuleMode = false;
             bw.edgeExpanded = false;
+            cancelEdgeExpand(bw);
             ::KillTimer(bw.hwnd, kTimerEdgeTuck);
             RECT rc {};
             ::GetWindowRect(bw.hwnd, &rc);

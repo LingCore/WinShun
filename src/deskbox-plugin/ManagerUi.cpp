@@ -388,6 +388,8 @@ Json::Array buildBackupsTab(const LayoutState& layout, const ManagerState& ui, c
     values["external_folders"] = layout.externalFolders;
     values["box_opacity"] = std::clamp(ui.boxOpacityPct, 0, 100);
     values["box_blur"] = std::clamp(ui.boxBlurPct, 0, 100);
+    values["edge_expand_delay"] = std::clamp(ui.edgeExpandDelayMs, 0, 2000);
+    values["edge_collapse_delay"] = std::clamp(ui.edgeCollapseDelayMs, 0, 3000);
 
     Json::Array children;
     if (ui.panel == "delete_backup" && ui.pendingDeletion) {
@@ -424,6 +426,24 @@ Json::Array buildBackupsTab(const LayoutState& layout, const ManagerState& ui, c
                 {"control", Json::Object {
                     {"type", "slider"}, {"id", "box_blur"},
                     {"min", 0}, {"max", 100}, {"step", 5}, {"unit", "%"}, {"live", true},
+                }}}),
+            Json(Json::Object {{"type", "settingRow"},
+                {"title", tr(lang, "贴边胶囊悬停展开", "貼邊膠囊懸停展開", "Edge capsule hover-open")},
+                {"description", tr(lang, "0 为碰上立刻展开；点击或拖文件始终立刻展开",
+                    "0 為碰上立刻展開；點擊或拖曳檔案始終立刻展開",
+                    "0 opens right away; click or drop opens at once")},
+                {"control", Json::Object {
+                    {"type", "slider"}, {"id", "edge_expand_delay"},
+                    {"min", 0}, {"max", 2000}, {"step", 50}, {"unit", "ms"},
+                }}}),
+            Json(Json::Object {{"type", "settingRow"},
+                {"title", tr(lang, "离开贴边盒子收起", "離開貼邊盒子收起", "Edge capsule leave-close")},
+                {"description", tr(lang, "移出贴边盒子后多久收回边缘；0 为立刻收起",
+                    "移出貼邊盒子後多久收回邊緣；0 為立刻收起",
+                    "Delay after leaving an edge box (0 = immediate)")},
+                {"control", Json::Object {
+                    {"type", "slider"}, {"id", "edge_collapse_delay"},
+                    {"min", 0}, {"max", 3000}, {"step", 50}, {"unit", "ms"},
                 }}}),
             Json(Json::Object {{"type", "settingRow"},
                 {"title", tr(lang, "用文件管理器打开子文件夹", "用檔案管理員開啟子資料夾", "Open subfolders in file manager")},

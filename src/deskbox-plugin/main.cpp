@@ -1133,6 +1133,26 @@ protected:
                     m_host->applyAppearanceValues(op, bl, true);
                 return;
             }
+            if (id == "edge_expand_delay" || id == "edge_collapse_delay") {
+                deskbox::HostSettings copy;
+                {
+                    const std::lock_guard lock(m_mutex);
+                    if (id == "edge_expand_delay")
+                        m_hostSettings.edgeExpandDelayMs = static_cast<int>(std::clamp(ev["value"].toInt(0), 0ll, 2000ll));
+                    else
+                        m_hostSettings.edgeCollapseDelayMs = static_cast<int>(std::clamp(ev["value"].toInt(350), 0ll, 3000ll));
+                    m_ui.edgeExpandDelayMs = m_hostSettings.edgeExpandDelayMs;
+                    m_ui.edgeCollapseDelayMs = m_hostSettings.edgeCollapseDelayMs;
+                    copy = m_hostSettings;
+                }
+                if (m_host)
+                    m_host->applySettings(copy);
+                updateSettings(Json::Object {
+                    {"edgeExpandDelayMs", copy.edgeExpandDelayMs},
+                    {"edgeCollapseDelayMs", copy.edgeCollapseDelayMs},
+                });
+                return;
+            }
             if (id == "global_privacy" || id == "external_folders") {
                 const bool on = ev["value"].toBool();
                 {
@@ -1648,6 +1668,8 @@ private:
             const bool nextDeskMenu = !s["desktopContextMenu"].isBool() || s["desktopContextMenu"].toBool();
             const int nextOpacity = intSetting(s, "boxOpacity", 72, 0, 100);
             const int nextBlur = intSetting(s, "boxBlur", 60, 0, 100);
+            const int nextEdgeExpand = intSetting(s, "edgeExpandDelayMs", 0, 0, 2000);
+            const int nextEdgeCollapse = intSetting(s, "edgeCollapseDelayMs", 350, 0, 3000);
             const int nextSmartSec = intSetting(s, "smartRefreshSec", 30, 10, 300);
             const std::string nextPeek = winshun::trim(s["peekHotkey"].toString());
             const std::string nextPriv = winshun::trim(s["privacyHotkey"].toString());
@@ -1656,7 +1678,9 @@ private:
             delta.appearanceChanged = initial || nextOpacity != m_hostSettings.boxOpacityPct || nextBlur != m_hostSettings.boxBlurPct;
             delta.behaviorChanged = initial || nextSnap != m_hostSettings.snapToGrid || nextExt != m_hostSettings.showExtensions
                 || nextList != m_hostSettings.defaultListView || nextDbl != m_hostSettings.doubleClickHide
-                || nextDeskMenu != m_hostSettings.desktopContextMenu;
+                || nextDeskMenu != m_hostSettings.desktopContextMenu
+                || nextEdgeExpand != m_hostSettings.edgeExpandDelayMs
+                || nextEdgeCollapse != m_hostSettings.edgeCollapseDelayMs;
             delta.hotkeysChanged = initial || nextPeek != m_peekKey || nextPriv != m_privacyKey || nextToggle != m_toggleKey;
             delta.smartChanged = initial || nextSmartSec != m_smartRefreshSec;
 
@@ -1667,8 +1691,12 @@ private:
             m_hostSettings.desktopContextMenu = nextDeskMenu;
             m_hostSettings.boxOpacityPct = nextOpacity;
             m_hostSettings.boxBlurPct = nextBlur;
+            m_hostSettings.edgeExpandDelayMs = nextEdgeExpand;
+            m_hostSettings.edgeCollapseDelayMs = nextEdgeCollapse;
             m_ui.boxOpacityPct = nextOpacity;
             m_ui.boxBlurPct = nextBlur;
+            m_ui.edgeExpandDelayMs = nextEdgeExpand;
+            m_ui.edgeCollapseDelayMs = nextEdgeCollapse;
             m_smartRefreshSec = nextSmartSec;
             m_peekKey = nextPeek;
             m_privacyKey = nextPriv;
@@ -1902,6 +1930,8 @@ private:
             m_ui.noticeText.clear();
             m_ui.boxOpacityPct = m_hostSettings.boxOpacityPct;
             m_ui.boxBlurPct = m_hostSettings.boxBlurPct;
+            m_ui.edgeExpandDelayMs = m_hostSettings.edgeExpandDelayMs;
+            m_ui.edgeCollapseDelayMs = m_hostSettings.edgeCollapseDelayMs;
             layout = m_layout;
             ui = m_ui;
             dbl = m_hostSettings.doubleClickHide && !m_layout.nativeDesktop;
@@ -1938,6 +1968,8 @@ private:
             const std::lock_guard lock(m_mutex);
             m_ui.boxOpacityPct = m_hostSettings.boxOpacityPct;
             m_ui.boxBlurPct = m_hostSettings.boxBlurPct;
+            m_ui.edgeExpandDelayMs = m_hostSettings.edgeExpandDelayMs;
+            m_ui.edgeCollapseDelayMs = m_hostSettings.edgeCollapseDelayMs;
             layout = m_layout;
             ui = m_ui;
             dbl = m_hostSettings.doubleClickHide && !m_layout.nativeDesktop;

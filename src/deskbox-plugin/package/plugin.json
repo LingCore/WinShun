@@ -99,6 +99,28 @@
       "unit": "%"
     },
     {
+      "key": "edgeExpandDelayMs",
+      "type": "number",
+      "title": {"zh": "贴边胶囊悬停多久展开", "zh_TW": "貼邊膠囊懸停多久展開", "en": "Edge capsule hover-to-open delay"},
+      "hint": {"zh": "鼠标停在贴边胶囊上满这么久才展开，防路过误触；设 0 为碰上立刻展开，点击或拖文件上去始终立刻展开", "zh_TW": "滑鼠停在貼邊膠囊上滿這麼久才展開，防路過誤觸；設 0 為碰上立刻展開，點擊或拖曳檔案上去始終立刻展開", "en": "How long to rest on a tucked edge capsule before opening (0 = immediate). Clicking or dragging files onto it always opens right away"},
+      "default": 0,
+      "min": 0,
+      "max": 2000,
+      "step": 50,
+      "unit": "ms"
+    },
+    {
+      "key": "edgeCollapseDelayMs",
+      "type": "number",
+      "title": {"zh": "离开贴边盒子多久收起", "zh_TW": "離開貼邊盒子多久收起", "en": "Edge capsule leave-to-close delay"},
+      "hint": {"zh": "鼠标移出已展开的贴边盒子后等待这么久自动收回边缘；设 0 为离开立刻收起", "zh_TW": "滑鼠移出已展開的貼邊盒子後等待這麼久自動收回邊緣；設 0 為離開立刻收起", "en": "How long to wait after the pointer leaves an expanded edge box before tucking it back (0 = immediate)"},
+      "default": 350,
+      "min": 0,
+      "max": 3000,
+      "step": 50,
+      "unit": "ms"
+    },
+    {
       "key": "doubleClickHide",
       "type": "bool",
       "title": {"zh": "双击桌面空白处隐藏 / 显示盒子", "zh_TW": "雙擊桌面空白處隱藏 / 顯示盒子", "en": "Double-click blank desktop to toggle boxes"},
