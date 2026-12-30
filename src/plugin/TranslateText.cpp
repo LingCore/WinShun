@@ -67,6 +67,7 @@ struct Asking {
     QString queryText; // with optional :target prefix for the translator plugin
     std::vector<Catalog::Translator> translators;
     std::function<void(QJsonObject)> done;
+    std::function<void(const QString&)> preview;
     bool dictionary = false;
     QJsonObject first; // the first one's answer: what stands when none translates
 
@@ -105,6 +106,13 @@ struct Asking {
             return;
         }
         const Catalog::Translator t = self->translators[i];
+        Host::CommandPartial partial;
+        if (self->preview) {
+            partial = [self](const Items& items) {
+                if (!items.isEmpty() && !items.first().copy.isEmpty())
+                    self->preview(items.first().copy);
+            };
+        }
         self->host->callCommand(t.pluginId, t.commandId, self->queryText, 4,
             [self, i, t](bool ok, const Items& items, const QString& error) {
                 const QJsonObject answer = translationAnswer(ok, items, error);
@@ -116,20 +124,20 @@ struct Asking {
                     next(self, i + 1);
                 else
                     self->done(self->first);
-            });
+            }, std::move(partial));
     }
 };
 
 } // namespace
 
 void translateText(Host& host, const QString& text, std::function<void(QJsonObject)> done, bool dictionary,
-    const QString& target)
+    const QString& target, std::function<void(const QString&)> preview)
 {
     const std::vector<Catalog::Translator> installed = host.catalog().translators();
     QString code = target.trimmed().toLower();
     const bool validTarget = code.size() == 2 && code[0] >= u'a' && code[0] <= u'z' && code[1] >= u'a' && code[1] <= u'z';
     const QString queryText = validTarget ? u':' + code + u'\n' + text : text;
-    auto asking = std::make_shared<Asking>(Asking {&host, text, queryText, {}, std::move(done), dictionary, {}});
+    auto asking = std::make_shared<Asking>(Asking {&host, text, queryText, {}, std::move(done), std::move(preview), dictionary, {}});
     for (const Catalog::Translator& t : installed) {
         if (host.catalog().enabled(t.pluginId))
             asking->translators.push_back(t);

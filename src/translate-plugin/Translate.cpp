@@ -762,6 +762,33 @@ std::string oneLine(std::string text, bool several)
     return winshun::trim(text);
 }
 
+// Numbered translation models keep the ordinal before each block. Withhold
+// a malformed prefix rather than shifting the following blocks on screen.
+std::string unnumbered(const std::vector<std::string>& lines)
+{
+    std::string joined;
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        const auto number = std::to_string(i + 1);
+        const auto& line = lines[i];
+        if (!line.starts_with(number))
+            return {};
+        std::size_t at = number.size();
+        if (at < line.size() && (line[at] == '.' || line[at] == ')'))
+            ++at;
+        else if (line.compare(at, 3, "、") == 0)
+            at += 3;
+        else
+            return {};
+        const auto words = winshun::trim(line.substr(at));
+        if (words.empty())
+            return {};
+        if (i)
+            joined += '\n';
+        joined += words;
+    }
+    return joined;
+}
+
 } // namespace
 
 Answer answerFromText(const Settings& settings, const std::string& content, std::size_t sentLines)
@@ -795,27 +822,63 @@ Answer answerFromText(const Settings& settings, const std::string& content, std:
     // Hunyuan-MT): the numbers off, when each came back in its place.
     // Otherwise the reply is kept as it is.
     if (translationModel(settings) && sentLines > 1) {
-        const std::vector<std::string> lines = linesOf(a.text);
-        std::string joined;
-        bool numbered = lines.size() == sentLines;
-        for (std::size_t i = 0; numbered && i < lines.size(); ++i) {
-            const std::string number = std::to_string(i + 1);
-            const std::string& line = lines[i];
-            std::size_t at = line.starts_with(number) ? number.size() : std::string::npos;
-            if (at != std::string::npos && at < line.size() && (line[at] == '.' || line[at] == ')'))
-                ++at;
-            else if (at != std::string::npos && line.compare(at, 3, "、") == 0) // the Chinese enumeration comma
-                at += 3;
-            else
-                at = std::string::npos;
-            numbered = at != std::string::npos;
-            if (numbered)
-                joined += (joined.empty() ? "" : "\n") + winshun::trim(line.substr(at));
+        const auto lines = linesOf(a.text);
+        if (lines.size() == sentLines) {
+            if (auto joined = unnumbered(lines); !joined.empty())
+                a.text = std::move(joined);
         }
-        if (numbered)
-            a.text = joined;
     }
     return a;
+}
+
+std::string StreamReader::preview(std::size_t lines, bool numbered) const
+{
+    if (!m_error.empty() || m_done || m_text.size() > 32768)
+        return {};
+    if (lines == 1)
+        return winshun::trim(m_text);
+    if (numbered) {
+        const auto end = m_text.rfind('\n');
+        if (end == std::string::npos)
+            return {};
+        const auto completeLines = linesOf(m_text.substr(0, end));
+        return completeLines.size() <= lines ? unnumbered(completeLines) : std::string();
+    }
+    // Parse a prefix ending at a string boundary. A comma inside a quoted
+    // string, or an escape split across events, never ends a block.
+    const auto open = m_text.find_first_not_of(" \t\r\n");
+    if (open == std::string::npos || m_text[open] != '[')
+        return {};
+    std::size_t end = open;
+    bool quoted = false;
+    for (std::size_t i = open + 1; i < m_text.size(); ++i) {
+        if (quoted && m_text[i] == '\\') {
+            ++i;
+        } else if (m_text[i] == '"') {
+            quoted = !quoted;
+            if (!quoted)
+                end = i;
+        } else if (!quoted && m_text[i] == ']') {
+            break;
+        }
+    }
+    if (end == open)
+        return {};
+    const auto prefix = Json::parse(m_text.substr(open, end - open + 1) + "]");
+    if (!prefix || !prefix->isArray() || prefix->toArray().size() > lines)
+        return {};
+    std::string result;
+    for (const auto& entry : prefix->toArray()) {
+        if (!entry.isString())
+            return {};
+        const auto line = oneLine(entry.toString(), true);
+        if (line.empty())
+            break;
+        if (!result.empty())
+            result += '\n';
+        result += line;
+    }
+    return result;
 }
 
 void StreamReader::feed(std::string_view chunk)
@@ -856,6 +919,9 @@ void StreamReader::line(std::string_view text)
     const auto& choices = (*json)["choices"].toArray();
     if (choices.empty())
         return;
+    const auto reason = choices.front()["finish_reason"].toString();
+    if (!reason.empty())
+        m_finishReason = reason;
     const Json& delta = choices.front()["delta"];
     m_text += delta["content"].toString();
     // What the model reasons is not the answer: only that it does is kept

@@ -1470,17 +1470,22 @@ bool PinWindow::setTranslationPending(const QList<RedactLine>& originalLines, co
     m_translateTarget = targetCode;
     m_translateModelKey = modelKey;
     m_translateBlocks = blocks;
-    // Cache OCR lines on the original side so flipping to Original never re-runs PaddleOCR.
-    if (m_translationShown && !m_other.isNull()) {
-        m_otherLines = originalLines;
-        m_otherReadModelKey = modelKey;
-        m_otherReadState = ReadState::Ready;
-    } else {
-        m_lines = originalLines;
-        m_readModelKey = modelKey;
-        m_readState = ReadState::Ready;
-    }
     const QImage base = readableOriginal();
+    // The pending layout already shows the translated side. Keep its original
+    // OCR in the opposite slot, even before the first word arrives.
+    cancelPendingScan();
+    resetTextInteraction();
+    m_otherLines = originalLines;
+    m_otherReadModelKey = modelKey;
+    m_otherReadState = ReadState::Ready;
+    m_lines.clear();
+    m_readModelKey.clear();
+    m_readState = ReadState::Ready;
+    m_translatedWords.clear();
+    m_bakedTranslation = {};
+    if (m_translationShown && !m_other.isNull())
+        m_image = m_other;
+    m_other = {};
     m_marks[1].reset();
     m_translateLayout = buildPendingLayout(base, blocks, QGuiApplication::font());
     m_translationShown = true;
@@ -1499,10 +1504,15 @@ bool PinWindow::setTranslationLayout(const TranslatedLayout& layout, const QStri
 {
     if (!m_hwnd || m_form != PinForm::Full || m_image.isNull() || revision != m_revision || layout.imageSize != m_imageSize)
         return false;
-    cancelPendingScan();
-    m_copyAllWhenReady = false;
-    m_autoScan = false;
-    resetTextInteraction();
+    // A user looking at the original with Tab should stay there and keep
+    // their selection while the hidden translation finishes.
+    const bool keepOriginal = !m_translationShown && m_translateLayout.hasPending();
+    if (!keepOriginal) {
+        cancelPendingScan();
+        m_copyAllWhenReady = false;
+        m_autoScan = false;
+        resetTextInteraction();
+    }
 
     // Keep only ONE full bitmap (m_image = original); m_bakedTranslation is
     // rasterized lazily on copy/save/PinKeep instead of duplicating 8–33 MB per pin.
@@ -1516,21 +1526,26 @@ bool PinWindow::setTranslationLayout(const TranslatedLayout& layout, const QStri
         m_other = {};
     }
     const bool enteringTranslation = m_translateLayout.isEmpty() || !m_translationShown;
-    if (enteringTranslation && m_otherReadState == ReadState::Unread && m_readState == ReadState::Ready) {
+    if (!keepOriginal && enteringTranslation && m_otherReadState == ReadState::Unread && m_readState == ReadState::Ready) {
         m_otherLines = std::move(m_lines);
         m_otherReadModelKey = std::move(m_readModelKey);
         m_otherReadState = m_readState;
     }
 
-    m_translationShown = true;
+    m_translationShown = !keepOriginal;
     m_translateActive = true;
     m_translateTarget = targetCode;
     m_translateLayout = layout;
     m_bakedTranslation = {};
     m_translatedWords = layout.allTranslatedText();
     // Populate selectable text directly from the vector layout: ZERO PaddleOCR re-run!
-    m_lines = layout.selectableLines();
-    m_readState = ReadState::Ready;
+    if (keepOriginal) {
+        m_otherLines = layout.selectableLines();
+        m_otherReadState = ReadState::Ready;
+    } else {
+        m_lines = layout.selectableLines();
+        m_readState = ReadState::Ready;
+    }
     m_project.clear();
     m_scaled = {};
     m_hoveredTranslateBlock = -1;
@@ -1561,8 +1576,17 @@ void PinWindow::setTranslationError(const QString& message, const QString& actio
     // Drop any pending skeleton overlay so the clean original picture stays visible.
     if (m_translateLayout.hasPending()) {
         m_translateLayout = {};
-        if (m_other.isNull())
+        m_bakedTranslation = {};
+        m_translatedWords.clear();
+        if (m_translationShown && m_other.isNull()) {
+            m_lines = std::move(m_otherLines);
+            m_readModelKey = std::move(m_otherReadModelKey);
+            m_readState = m_otherReadState;
             m_translationShown = false;
+        }
+        m_otherLines.clear();
+        m_otherReadModelKey.clear();
+        m_otherReadState = ReadState::Unread;
     }
     m_translateActive = true;
     m_translateBarState = {TranslateBarState::Mode::Error, m_translationShown, hasOtherSide(), m_translateTarget,

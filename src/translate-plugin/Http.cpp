@@ -9,6 +9,8 @@
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
+#include <tuple>
+#include <utility>
 
 namespace tr {
 
@@ -393,14 +395,65 @@ bool busyAnswer(const Response& r)
     return true;
 }
 
+bool BatchGate::enter(Clock::time_point deadline, const std::atomic_bool* canceled)
+{
+    std::unique_lock lock(m_mutex);
+    while (!canceled || !canceled->load()) {
+        const auto now = Clock::now();
+        if (now >= deadline)
+            return false;
+        if (now >= m_pauseUntil && m_active < (now < m_serialUntil ? 1 : m_capacity)) {
+            ++m_active;
+            return true;
+        }
+        m_changed.wait_until(lock, std::min(deadline, now + std::chrono::milliseconds(50)));
+    }
+    return false;
+}
+
+void BatchGate::leave(bool busy, int retryMs)
+{
+    {
+        const std::lock_guard lock(m_mutex);
+        --m_active;
+        if (busy) {
+            m_pauseUntil = Clock::now() + std::chrono::milliseconds(retryMs);
+            m_serialUntil = m_pauseUntil + std::chrono::minutes(1);
+        }
+    }
+    m_changed.notify_all();
+}
+
 Response postRetrying(const std::string& url, const std::string& body, const std::string& authorization, int budgetMs,
     const std::atomic_bool* canceled, const std::map<std::string, std::string>& extraHeaders, const OnData& onData, int retryMs,
-    const std::function<void()>& onRetry)
+    const std::function<void()>& onRetry, BatchGate* gate)
 {
     using Clock = std::chrono::steady_clock;
     const auto deadline = Clock::now() + std::chrono::milliseconds(std::max(0, budgetMs));
-    Response r = post(url, body, authorization, budgetMs, canceled, extraHeaders, onData);
-    for (int retry = 0; retry < kBusyRetries && busyAnswer(r); ++retry) {
+    const auto attempt = [&] {
+        if (gate && !gate->enter(deadline, canceled)) {
+            Response failure;
+            failure.queueTimeout = !canceled || !canceled->load();
+            failure.error = failure.queueTimeout ? ERROR_WINHTTP_TIMEOUT : ERROR_CANCELLED;
+            return std::pair {std::move(failure), false};
+        }
+        struct Slot {
+            BatchGate* gate;
+            int retryMs;
+            bool busy = false;
+            ~Slot()
+            {
+                if (gate)
+                    gate->leave(busy, retryMs);
+            }
+        } slot {gate, retryMs};
+        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count();
+        auto result = post(url, body, authorization, static_cast<int>(left), canceled, extraHeaders, onData);
+        slot.busy = busyAnswer(result);
+        return std::pair {std::move(result), slot.busy};
+    };
+    auto [r, busy] = attempt();
+    for (int retry = 0; retry < kBusyRetries && busy; ++retry) {
         const auto again = Clock::now() + std::chrono::milliseconds(std::max(0, retryMs));
         if (deadline - again < std::chrono::seconds(2)) // no time for an answer after the pause
             return r;
@@ -411,8 +464,7 @@ Response postRetrying(const std::string& url, const std::string& body, const std
                 return r;
             ::Sleep(25);
         }
-        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count();
-        r = post(url, body, authorization, static_cast<int>(left), canceled, extraHeaders, onData);
+        std::tie(r, busy) = attempt();
     }
     return r;
 }
@@ -424,6 +476,8 @@ bool notConnected(const Response& r)
 
 std::string networkError(const Response& r, bool chinese)
 {
+    if (r.queueTimeout)
+        return chinese ? "等待上一批翻译超时，请稍后重试" : "Timed out waiting for the previous batch. Try again.";
     switch (r.error) {
     case ERROR_WINHTTP_CANNOT_CONNECT:
     case ERROR_WINHTTP_CONNECTION_ERROR:

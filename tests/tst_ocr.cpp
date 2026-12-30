@@ -1374,6 +1374,33 @@ private slots:
         QVERIFY(CaptureOcr::mergeLines(u" \n\t "_s).isEmpty());
     }
 
+    void translationRetryIsBounded()
+    {
+        using namespace ws::capture;
+        QList<TextBlock> blocks;
+        for (int i = 0; i < 36; ++i)
+            blocks.append(TextBlock {{}, QString::number(i)});
+        const auto batches = translationBatches(blocks);
+        QCOMPARE(batches.size(), 1);
+        const auto retry = batches.first().retry(blocks);
+        QCOMPARE(retry.size(), 4);
+        QStringList parts;
+        qsizetype next = 0;
+        for (const auto& group : retry) {
+            QCOMPARE(group.first, next);
+            next += group.count;
+            parts.append(group.text);
+            QVERIFY(group.retry(blocks).isEmpty());
+        }
+        QCOMPARE(next, blocks.size());
+        QCOMPARE(parts.join(u'\n'), batches.first().text);
+        blocks[0].text = QString(2400, u'a');
+        const auto split = translationBatches(blocks);
+        QCOMPARE(split.size(), 2);
+        QVERIFY(split.first().retry(blocks).isEmpty());
+        QCOMPARE(split.last().retry(blocks).last().first, 28);
+    }
+
     // Modern in-place translation: improved paragraph/inline grouping, adaptive
     // frosted backdrop on complex/photo grounds, vector layout zoom sharpness,
     // zero-reOCR selectableLines(), and floating bar / hover tip chrome.
@@ -1464,6 +1491,14 @@ private slots:
         const TranslatedLayout pending = buildPendingLayout(gradientPhoto, photoBlocks, font);
         QVERIFY(pending.hasPending());
         QCOMPARE(pending.blocks.size(), 3);
+        const TranslatedLayout preview = buildTranslatedLayout(gradientPhoto, photoBlocks,
+            {u"按下开始"_s, {}, {}}, font, {true, true, true});
+        QVERIFY(preview.hasPending());
+        QCOMPARE(preview.blocks[0].display, u"按下开始"_s);
+        QVERIFY(preview.blocks[1].display.isEmpty());
+        QVERIFY(preview.selectableLines().isEmpty());
+        QVERIFY(preview.allTranslatedText().isEmpty());
+        QVERIFY(renderTranslatedLayout(gradientPhoto, preview) != renderTranslatedLayout(gradientPhoto, pending));
 
         const QStringList photoTranslations {
             u"按下开始键继续你的精彩冒险旅程"_s,
@@ -1587,6 +1622,7 @@ private slots:
             sheetLight.save(QDir(visualOut).filePath(u"translate-light-ui.png"_s));
 
             // (b) Complex dark gradient/photo + frosted glass cards + dark bar + dark tip + pending shimmer.
+            renderTranslatedLayout(gradientPhoto, preview).save(QDir(visualOut).filePath(u"translate-preview.png"_s));
             const QImage photoRendered = renderTranslatedLayout(gradientPhoto, layout);
             QImage photoPending = gradientPhoto.copy();
             {

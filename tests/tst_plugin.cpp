@@ -2115,9 +2115,10 @@ private slots:
         other.keywords = {u"ot"_s};
         other.extra = {{u"translate"_s, u"main"_s}};
         QVERIFY(!f.install(other).isEmpty());
-        const QJsonObject done = translate(*f.host, u"你好\n世界"_s);
-        QCOMPARE(done.value(u"state"_s), u"ok"_s);
-        QCOMPARE(done.value(u"text"_s), u"T:你好\n世界"_s);
+        QStringList events;
+        translateText(*f.host, u"你好\n世界"_s, [&](QJsonObject a) { events.append(a.value(u"text"_s).toString()); },
+            false, {}, [&](const QString& prefix) { events.append(prefix); });
+        QTRY_COMPARE(events, (QStringList {u"preview:你好\n世界"_s, u"T:你好\n世界"_s}));
 
         // Both off: installed, but switched off; the settings can turn one on.
         f.host->setEnabled(unset.id, false);

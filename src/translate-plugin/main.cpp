@@ -34,6 +34,7 @@
 #include <condition_variable>
 #include <deque>
 #include <format>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -720,6 +721,8 @@ private:
         if (stream && stream->events()) {
             if (!stream->error().empty())
                 return {{tr::failedRow(stream->error(), zh)}};
+            if (q.acceptPartial && !stream->complete())
+                return {{tr::failedRow(zh ? "译文传输中断，请重试" : "The translation stream ended early. Try again.", zh)}};
             answer = tr::answerFromText(settings, stream->text(), lines);
         } else {
             answer = tr::parseAnswer(settings, response.body, zh, lines);
@@ -753,13 +756,61 @@ private:
         const auto started = Clock::now();
         if (q.source != "command" && !sleepUnlessCanceled(kSettle, canceled)) // typed: wait for the typing to pause
             return {};
-        const tr::Request request = tr::buildRequest(settings, text, target, q.command == "aidict");
-        const int left = budgetMs - static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - started).count());
-        const tr::Response response = send(settings, request, left, &canceled);
-        logRequest(settings, started, response);
+        const auto lines = tr::linesOf(text).size();
+        bool preview = q.acceptPartial && q.command == "tr" && tr::chatService(settings);
+        const auto service = settings.provider + '\n' + settings.endpoint + '\n' + settings.model;
+        tr::BatchGate* batchGate = nullptr;
+        if (q.acceptPartial) {
+            // Local inference and a known single-slot service start serial.
+            // All other services can use the capture plugin's full parallelism
+            // until they signal a rate limit. Entries live until shutdown.
+            const bool serial = settings.provider == "local"
+                || (settings.provider == "zhipu" && settings.model == "glm-4.7-flash");
+            const std::lock_guard lock(m_serviceMutex);
+            batchGate = &m_batchGates.try_emplace(service, serial ? 1 : 3).first->second;
+            preview = preview && !m_noStream.contains(service);
+        }
+        tr::StreamReader stream;
+        std::string shown;
+        auto last = started - 150ms;
+        tr::OnData receive;
+        if (preview) {
+            const bool numbered = tr::translationModel(settings);
+            receive = [&, numbered](std::string_view chunk) {
+                stream.feed(chunk);
+                const auto now = Clock::now();
+                if (canceled || now - last < 150ms)
+                    return;
+                const std::string prefix = stream.preview(lines, numbered);
+                if (prefix.empty() || prefix == shown)
+                    return;
+                last = now;
+                shown = prefix;
+                partial(q.queryId, {Item("t", prefix).withCopy(prefix)}, true);
+            };
+        }
+        const auto left = [&] {
+            return budgetMs - static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - started).count());
+        };
+        const tr::Request request = tr::buildRequest(settings, text, target, q.command == "aidict", preview);
+        int retries = 0;
+        tr::Response response = send(settings, request, left(), &canceled, receive, 1000, [&] { ++retries; }, batchGate);
+        if (preview && tr::refusedRequest(response.status) && !canceled && left() >= 1000) {
+            // A compatible endpoint may only accept a regular completion.
+            response = send(settings, tr::buildRequest(settings, text, target), left(), &canceled, {}, 1000, [&] { ++retries; }, batchGate);
+            if (!response.error && response.status >= 200 && response.status < 300) {
+                const std::lock_guard lock(m_serviceMutex);
+                m_noStream.insert(service);
+            }
+        }
+        logRequest(settings, started, response, retries);
         if (canceled)
             return {};
-        return conclude(q, settings, response, nullptr, text, target, zh, settingsLinks);
+        Outcome outcome = conclude(q, settings, response, &stream, text, target, zh, settingsLinks);
+        if (q.acceptPartial && lines > 1 && outcome.cacheable
+            && tr::linesOf(outcome.items.front().copy).size() != lines)
+            outcome.cacheable = false; // a malformed batch must not poison the next try
+        return outcome;
     }
 
     // One request to a service, a busy one asked again (postRetrying). A
@@ -768,28 +819,29 @@ private:
     // asked once more without it; when that is answered, this address and
     // model are asked without it from then on.
     tr::Response send(const tr::Settings& settings, const tr::Request& request, int budgetMs, const std::atomic_bool* canceled,
-        const tr::OnData& onData = {}, int retryMs = 1000, const std::function<void()>& onRetry = {})
+        const tr::OnData& onData = {}, int retryMs = 1000, const std::function<void()>& onRetry = {}, tr::BatchGate* batchGate = nullptr)
     {
         const auto started = Clock::now();
         const std::string service = settings.endpoint + '\n' + settings.model;
         bool plain = false;
         if (!request.plainBody.empty()) {
-            const std::lock_guard lock(m_plainMutex);
+            const std::lock_guard lock(m_serviceMutex);
             plain = m_plainOnly.contains(service);
         }
         tr::Response response = tr::postRetrying(request.url, plain ? request.plainBody : request.body, request.authorization, budgetMs,
-            canceled, request.headers, onData, retryMs, onRetry);
+            canceled, request.headers, onData, retryMs, onRetry, batchGate);
         if (plain || request.plainBody.empty() || response.error || !tr::refusedRequest(static_cast<long>(response.status))
+            || (batchGate && onData && response.body.find("stream") != std::string::npos)
             || (canceled && canceled->load()))
             return response;
         const int left = budgetMs - static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - started).count());
         if (left < 1000) // no time for another answer
             return response;
         response = tr::postRetrying(request.url, request.plainBody, request.authorization, left, canceled, request.headers, onData, retryMs,
-            onRetry);
+            onRetry, batchGate);
         if (!response.error && response.status >= 200 && response.status <= 299) {
             {
-                const std::lock_guard lock(m_plainMutex);
+                const std::lock_guard lock(m_serviceMutex);
                 m_plainOnly.insert(service);
             }
             log("info", "request provider=" + settings.provider + " refused with the fields that turn thinking off: sent without them from now on");
@@ -797,11 +849,12 @@ private:
         return response;
     }
 
-    void logRequest(const tr::Settings& settings, Clock::time_point started, const tr::Response& response)
+    void logRequest(const tr::Settings& settings, Clock::time_point started, const tr::Response& response, int retries = 0)
     {
         const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - started).count();
         log("info", "request provider=" + settings.provider + (settings.standingFor.empty() ? "" : " standingFor=" + settings.standingFor)
-                + " durationMs=" + std::to_string(elapsed) + " status=" + std::to_string(response.status) + " error=" + std::to_string(response.error));
+                + " durationMs=" + std::to_string(elapsed) + " status=" + std::to_string(response.status) + " error=" + std::to_string(response.error)
+                + " busyRetries=" + std::to_string(retries) + (response.queueTimeout ? " stage=queue" : ""));
     }
 
     // The launcher's query to a chat service: the job for this text (started
@@ -1069,7 +1122,9 @@ private:
     std::deque<std::string> m_cacheOrder;
     std::mutex m_jobMutex;
     std::shared_ptr<Job> m_job;
-    std::mutex m_plainMutex; // m_plainOnly
+    std::mutex m_serviceMutex; // service limits and capabilities
+    std::map<std::string, tr::BatchGate> m_batchGates;
+    std::set<std::string> m_noStream; // endpoints/models that only accepted a regular completion
     std::set<std::string> m_plainOnly; // the addresses and models that refused the fields that turn thinking off (send)
 };
 

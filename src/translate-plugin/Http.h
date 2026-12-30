@@ -5,6 +5,9 @@
 #include <windows.h>
 
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
 #include <functional>
 #include <map>
 #include <string>
@@ -17,6 +20,7 @@ struct Response {
     std::string body;
     DWORD error = 0; // WinHTTP's, when no usable answer came
     std::string host; // for the error text
+    bool queueTimeout = false;
 };
 
 // The body's bytes as they come (a streamed answer), on the calling thread.
@@ -45,6 +49,24 @@ Response get(const std::string& url, int budgetMs, const std::atomic_bool* cance
 // waiting mends.
 bool busyAnswer(const Response& response);
 
+// Shared by the screenshot batches of one service and model. Admission
+// applies to every HTTP attempt, including retries after simultaneous 429s.
+class BatchGate {
+public:
+    explicit BatchGate(int capacity) : m_capacity(capacity) {}
+    using Clock = std::chrono::steady_clock;
+    bool enter(Clock::time_point deadline, const std::atomic_bool* canceled);
+    void leave(bool busy, int retryMs);
+
+private:
+    const int m_capacity;
+    std::mutex m_mutex;
+    std::condition_variable m_changed;
+    int m_active = 0;
+    Clock::time_point m_pauseUntil {};
+    Clock::time_point m_serialUntil {};
+};
+
 // As post, but a busy answer (busyAnswer) is asked again every `retryMs`, up
 // to kBusyRetries times, while the budget leaves room for an answer after the
 // pause: a free plan takes one request at a time (Zhipu's GLM-4.7-Flash),
@@ -53,7 +75,7 @@ bool busyAnswer(const Response& response);
 inline constexpr int kBusyRetries = 8;
 Response postRetrying(const std::string& url, const std::string& body, const std::string& authorization, int budgetMs,
     const std::atomic_bool* canceled = nullptr, const std::map<std::string, std::string>& extraHeaders = {},
-    const OnData& onData = {}, int retryMs = 1000, const std::function<void()>& onRetry = {});
+    const OnData& onData = {}, int retryMs = 1000, const std::function<void()>& onRetry = {}, BatchGate* gate = nullptr);
 
 // A readable reason for a failed request.
 std::string networkError(const Response& response, bool chinese);

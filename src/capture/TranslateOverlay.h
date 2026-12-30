@@ -43,6 +43,17 @@ struct TextBlock {
 // Columns side by side are kept apart.
 QList<TextBlock> ocrBlocks(const QList<RedactLine>& lines);
 
+// A contiguous range in OCR order. On a line count mismatch, retry in
+// smaller groups once, with a fixed upper bound on extra service calls.
+struct TranslationBatch {
+    qsizetype first = 0;
+    qsizetype count = 0;
+    QString text;
+    bool retried = false;
+    QList<TranslationBatch> retry(const QList<TextBlock>& blocks) const;
+};
+QList<TranslationBatch> translationBatches(const QList<TextBlock>& blocks);
+
 // The ground under a block's words and the colour of the words themselves.
 struct BlockColors {
     QColor paper;
@@ -93,7 +104,7 @@ struct TranslatedBlock {
     QRect cover; // backdrop cover / frosted card rect (image px)
     QRect drawArea; // text layout rect (image px)
     QString original; // source OCR text
-    QString translated; // full translated text (untruncated; empty while pending)
+    QString translated; // full translated text, or a provisional prefix while pending
     QString display; // text actually painted (may be elided when single-line overflows)
     QColor paper; // solid cover colour or frosted glass tint
     QColor ink; // text colour
@@ -105,7 +116,7 @@ struct TranslatedBlock {
     bool bold = false;
     bool wraps = false;
     bool truncated = false; // true when elided or vertically clipped (hover tooltip shows all)
-    bool pending = false; // true while waiting for translation (draws skeleton shimmer)
+    bool pending = false; // previews paint but cannot be selected as finished translations
     QImage blurred; // tiny 1/6-scale pre-blurred patch for frosted cards (~1 KB; 0 per-frame copy/scale)
     friend bool operator==(const TranslatedBlock&, const TranslatedBlock&) = default;
 };
@@ -130,8 +141,7 @@ struct TranslatedLayout {
 TranslatedLayout buildPendingLayout(const QImage& source, const QList<TextBlock>& blocks, const QFont& family);
 
 // Builds the structured layout for `blocks` and `translations`. When `pending`
-// is provided (same size as `blocks`), blocks with `pending[i] == true` stay
-// in skeleton state so progressive/chunked translation updates smoothly.
+// is provided, pending blocks show a skeleton until their first preview.
 TranslatedLayout buildTranslatedLayout(const QImage& source, const QList<TextBlock>& blocks,
     const QStringList& translations, const QFont& family, const QList<bool>& pending = {});
 

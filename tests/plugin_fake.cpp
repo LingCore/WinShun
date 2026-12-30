@@ -365,6 +365,10 @@ struct Server {
                 }
                 if (has(L"--translate")) { // ... and one that translates: the row's copy text
                     json::Value::Object t = item("source", "T:" + text, "");
+                    if (params["acceptPartial"].toBool()) {
+                        t["copy"] = "preview:" + text;
+                        notify("query/partial", {{"queryId", queryId}, {"items", json::Value::Array {json::Value(t)}}, {"replace", true}});
+                    }
                     t["copy"] = "T:" + text;
                     respond(id, json::Value::Object {{"items", json::Value::Array {json::Value(std::move(t))}}});
                     continue;

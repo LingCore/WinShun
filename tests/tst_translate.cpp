@@ -109,7 +109,10 @@ public:
                             + "]}";
                     } else {
                         requests.append(*input);
-                        if (chat.isEmpty()) {
+                        if (refuseStream && input->contains(R"("stream":true)")) {
+                            status = "400 Bad Request";
+                            body = R"({"error":{"message":"stream unsupported"}})";
+                        } else if (chat.isEmpty()) {
                             status = "503 Service Unavailable";
                             body = R"({"error":{"code":503,"type":"winshun_local_model","message":"no model yet"}})";
                         } else {
@@ -129,6 +132,7 @@ public:
     QTcpServer server;
     bool listening = false;
     QByteArray chat = "qwen3.5-2b"; // the chat model it runs; empty: none yet
+    bool refuseStream = false;
     QByteArrayList requests; // the POSTs
 };
 
@@ -146,6 +150,8 @@ public:
                 output.remove(0, end + 1);
                 if (message && (*message)["id"].isNumber())
                     replies[(*message)["id"].toInt()] = *message;
+                else if (message && (*message)["method"].toString() == "query/partial")
+                    partials.push_back((*message)["params"]);
                 else if (message && (*message)["method"].toString() == "winshun/refresh")
                     ++refreshes;
                 else if (message && (*message)["method"].toString() == "winshun/status")
@@ -180,6 +186,7 @@ public:
     QProcess process;
     QByteArray output;
     std::map<long long, Json> replies;
+    std::vector<Json> partials;
     int refreshes = 0;
     std::vector<Json> statuses; // winshun/status: the card's line, as it changed
     std::vector<Json> updates; // winshun/settings/update: what it set itself
@@ -606,6 +613,117 @@ private slots:
             plugin.send("shutdown", Json::Object {}, 4);
             QVERIFY(QTest::qWaitFor([&] { return plugin.process.state() == QProcess::NotRunning; }));
         }
+    }
+
+    void screenshotLearnsWhenStreamingIsUnavailable()
+    {
+        LocalModelsStandIn service;
+        QVERIFY(service.listening);
+        service.refuseStream = true;
+        Runner plugin;
+        plugin.send("initialize", Json::Object {{"locale", "en"},
+            {"settings", Json::Object {{"provider", "openai"}, {"apiKey", "fixture"}, {"endpoint", service.endpoint()}}}}, 1);
+        QVERIFY(plugin.answered(1));
+        for (int id : {2, 3}) {
+            plugin.send("query", Json::Object {{"queryId", id}, {"command", "tr"}, {"source", "command"},
+                {"acceptPartial", true}, {"text", id == 2 ? "Hello" : "Good morning"}}, id);
+            QVERIFY(plugin.answered(id));
+            QCOMPARE(plugin.item(id)["copy"].toString(), std::string("你好"));
+            QCOMPARE(service.requests.size(), id);
+        }
+        QVERIFY(plugin.partials.empty());
+    }
+
+    void screenshotServiceBacksOffTogether()
+    {
+        // A generic OpenAI-compatible endpoint refuses its first two
+        // overlapping requests. Retrying them together would hit 429 again.
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        int requests = 0;
+        int active = 0;
+        int peakAfterLimit = 0;
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            while (auto* socket = server.nextPendingConnection()) {
+                connect(socket, &QTcpSocket::readyRead, socket, [&, socket, input = QByteArray()]() mutable {
+                    input += socket->readAll();
+                    if (!input.endsWith('}'))
+                        return;
+                    const bool busy = ++requests <= 2;
+                    if (!busy)
+                        peakAfterLimit = std::max(peakAfterLimit, ++active);
+                    QTimer::singleShot(busy ? 0 : 250, socket, [&, socket, busy] {
+                        if (!busy)
+                            --active;
+                        const QByteArray body = busy ? R"({"error":{"code":"rate_limit_exceeded"}})"
+                                                     : R"({"choices":[{"message":{"content":"ok"}}]})";
+                        socket->write((busy ? QByteArray("HTTP/1.1 429 Busy") : QByteArray("HTTP/1.1 200 OK"))
+                            + "\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                        socket->disconnectFromHost();
+                    });
+                });
+            }
+        });
+        Runner plugin;
+        plugin.send("initialize", Json::Object {{"locale", "en"}, {"settings", Json::Object {{"provider", "openai"},
+            {"apiKey", "fixture"}, {"endpoint", "http://127.0.0.1:" + std::to_string(server.serverPort())}}}}, 1);
+        QVERIFY(plugin.answered(1));
+        for (int id : {2, 3})
+            plugin.send("query", Json::Object {{"queryId", id}, {"command", "tr"}, {"source", "command"},
+                {"acceptPartial", true}, {"text", id == 2 ? "alpha" : "beta"}}, id);
+        for (int id : {2, 3}) {
+            QVERIFY(plugin.answered(id));
+            QCOMPARE(plugin.item(id)["copy"].toString(), std::string("ok"));
+        }
+        QCOMPARE(requests, 4);
+        QCOMPARE(peakAfterLimit, 1);
+    }
+
+    void screenshotReceivesBlocksBeforeCompletion_data()
+    {
+        QTest::addColumn<bool>("numbered");
+        QTest::newRow("chat") << false;
+        QTest::newRow("local") << true;
+    }
+
+    // Hold back the second block until the screenshot gets the first. A
+    // split escape or the opening of the next string must never be painted.
+    void screenshotReceivesBlocksBeforeCompletion()
+    {
+        QFETCH(bool, numbered);
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QPointer<QTcpSocket> active;
+        QByteArray request;
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            auto* socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+                request += socket->readAll();
+                if (active || !request.endsWith('}'))
+                    return;
+                active = socket;
+                socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n");
+                socket->write(chunk(numbered ? sse("1. 一\"二\n2. 三") : sse("[\"一\\") + sse("\"二\",\"三")));
+            });
+        });
+        Runner plugin;
+        const auto endpoint = "http://127.0.0.1:" + std::to_string(server.serverPort());
+        const Json settings = numbered ? Json::Object {{"provider", "local"}, {"localEndpoint", endpoint}}
+                                       : Json::Object {{"provider", "openai"}, {"apiKey", "fixture"}, {"endpoint", endpoint}};
+        plugin.send("initialize", Json::Object {{"locale", "en"}, {"settings", settings}}, 1);
+        QVERIFY(plugin.answered(1));
+        plugin.send("query", Json::Object {{"queryId", 42}, {"command", "tr"}, {"source", "command"},
+            {"acceptPartial", true}, {"text", "one two\nthree four"}}, 2);
+        QTRY_VERIFY(active);
+        QVERIFY(request.contains(R"("stream":true)"));
+        QTRY_VERIFY(!plugin.partials.empty());
+        QVERIFY(!plugin.replies.contains(2));
+        const auto& first = plugin.partials.front();
+        QCOMPARE(first["queryId"].toInt(), 42LL);
+        QCOMPARE(first["items"].toArray().at(0)["copy"].toString(), std::string("一\"二"));
+        active->write(chunk(sse(numbered ? "四" : "四\"]") + "data: [DONE]\n\n") + "0\r\n\r\n");
+        QVERIFY(plugin.answered(2));
+        QCOMPARE(plugin.item(2)["copy"].toString(), std::string("一\"二\n三四"));
     }
 
     // A chat service typed to in the launcher: the reply as it comes, asked
@@ -1255,6 +1373,26 @@ private slots:
         partial.feed(sse("你").toStdString() + "data: {\"choi");
         QCOMPARE(text(partial.text()), u"你"_s);
         QVERIFY(!partial.done());
+        QVERIFY(!partial.complete());
+        QCOMPARE(text(partial.preview(1)), u"你"_s);
+        QVERIFY(partial.preview(2).empty());
+
+        tr::StreamReader blocks;
+        blocks.feed(sse("[\"a, b\", \"x\\").toStdString());
+        QCOMPARE(blocks.preview(3), std::string("a, b"));
+        blocks.feed(sse("n\\u4e00\", \"last").toStdString());
+        QCOMPARE(blocks.preview(3), std::string("a, b\nx 一"));
+        blocks.feed("data: {\"choices\":[{\"finish_reason\":\"stop\"}]}\n\n");
+        QVERIFY(blocks.complete());
+        tr::StreamReader truncated;
+        truncated.feed("data: {\"choices\":[{\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+        QVERIFY(!truncated.complete());
+        tr::StreamReader numbered;
+        numbered.feed(sse("1、甲\n2) 乙\n3. 未完").toStdString());
+        QCOMPARE(numbered.preview(3, true), std::string("甲\n乙"));
+        tr::StreamReader misaligned;
+        misaligned.feed(sse("1. 甲\n3. 丙\n").toStdString());
+        QVERIFY(misaligned.preview(3, true).empty());
 
         tr::StreamReader failed;
         failed.feed("data: {\"error\":{\"message\":\"context full\"}}\n\n");
@@ -2872,7 +3010,7 @@ bank,[bæŋk],"n. a financial institution\nn. land beside a river","n. 银行\n[
 
         // 3) Auth error (54001) during query returns a "setup" row opening settings.
         mode = u"auth"_s;
-        plugin.send("query", Json::Object {{"queryId", 10}, {"command", "tr"}, {"source", "command"}, {"text", "world"}}, 2);
+        plugin.send("query", Json::Object {{"queryId", 10}, {"command", "tr"}, {"source", "command"}, {"acceptPartial", true}, {"text", "world"}}, 2);
         QVERIFY(plugin.answered(2));
         const Json first = plugin.item(2, 0);
         QCOMPARE(first["id"].toString(), std::string("setup"));

@@ -180,11 +180,14 @@ class StreamReader {
 public:
     void feed(std::string_view chunk);
     const std::string& text() const { return m_text; }
+    // A growing passage, complete JSON strings, or whole numbered lines.
+    std::string preview(std::size_t lines, bool numbered = false) const;
     // The model reasons and has said nothing of the answer yet (its events
     // carry reasoning_content or reasoning, which is not shown).
     bool thinking() const { return m_thinking && m_text.empty(); }
     bool events() const { return m_events; } // at least one "data:" event came
     bool done() const { return m_done; } // "data: [DONE]" came
+    bool complete() const { return m_finishReason.empty() ? m_done : m_finishReason == "stop"; }
     const std::string& error() const { return m_error; } // an error event's message
 
 private:
@@ -195,6 +198,7 @@ private:
     bool m_thinking = false;
     bool m_events = false;
     bool m_done = false;
+    std::string m_finishReason;
 };
 
 // The service's own words from an error body: "error" as a string,

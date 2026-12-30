@@ -745,6 +745,7 @@ struct Query {
     std::vector<std::string> match; // a regex trigger's groups
     int limit = 200;
     Json filters = Json::Object {}; // search-panel bounds; absent fields mean no restriction
+    bool acceptPartial = false; // command caller accepts replacement snapshots before the final reply
 };
 
 // An action as Win顺 sends it.
@@ -1266,6 +1267,7 @@ private:
             q.text = params["text"].toString();
             q.raw = params["raw"].toString();
             q.source = params["source"].toString();
+            q.acceptPartial = params["acceptPartial"].toBool();
             if (params["filters"].isObject()) q.filters = params["filters"];
             q.limit = static_cast<int>(params["limit"].toInt(200));
             for (const Json& group : params["match"].toArray())

@@ -10,6 +10,7 @@
 #include "platform/HotPages.h"
 #include "platform/UiStall.h"
 
+#include <QElapsedTimer>
 #include <QImage>
 #include <QFileSystemWatcher>
 #include <QJsonArray>
@@ -154,7 +155,7 @@ private:
     void translatePin(capture::PinWindow* pin, bool own, const QString& target = {},
         const std::optional<QList<capture::RedactLine>>& prescanned = std::nullopt);
     void translatePinBlocks(capture::PinWindow* pin, int ticket, int revision, const QImage& image,
-        const QList<capture::TextBlock>& blocks, const QString& target);
+        const QList<capture::TextBlock>& blocks, const QString& target, QElapsedTimer elapsed);
     // Bubble: 识别屏幕文字's, copied and said in the card by the region.
     enum class OcrThen { Search, Web, Bubble };
     void captureOcrThen(const QImage& image, double dpr, const QRect& where, OcrThen then);
@@ -271,6 +272,7 @@ private:
     int m_quickOcrTicket = 0; // the latest quick OCR request
     int m_translateTicket = 0; // monotonic ticket across per-pin translations
     std::unordered_map<const capture::PinWindow*, int> m_pinTranslateTickets;
+    std::map<QString, std::function<void(const QString&)>> m_translationPreviews;
     std::unordered_map<const capture::PinWindow*, std::shared_ptr<std::atomic<bool>>> m_pinTranslateCancels;
     QRect m_quickOcrWhere; // the region read, physical: the card goes by it
     QImage m_quickOcrImage; // held only while OcrBubble is visible so 编辑 opens OcrPanel with the original picture

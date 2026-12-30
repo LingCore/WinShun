@@ -8,6 +8,8 @@
 
 离线英语词库来自 [ECDICT](https://github.com/skywind3000/ECDICT)，按其 MIT 许可提供，版权归原作者 Linwei。在线英语词典使用 [Free Dictionary API](https://dictionaryapi.dev/)，词条来源为 Wiktionary；各词条按 API 返回的许可使用，并展示许可名称和 Wiktionary 来源链接。离线日语词库来自 [JMdict](https://www.edrdg.org/jmdict/j_jmdict.html)，数据版权属于 Electronic Dictionary Research and Development Group (EDRDG)，依照 [EDRDG 许可](https://www.edrdg.org/edrdg/licence.html)使用；JSON 转换文件由 [jmdict-simplified](https://github.com/scriptin/jmdict-simplified)发布，该项目说明 JMdict 派生数据继续适用 EDRDG 许可。离线中文词库来自 [CC-CEDICT](https://www.mdbg.net/chinese/dictionary?page=cc-cedict)，由 MDBG 发布，按 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 许可，结果行里注明来源。离线词库由用户主动下载，存放在插件数据目录，不随插件包分发。
 
+**截图翻译**。在线或本地模型支持流式返回时，单段文字边译边显示，多段文字按段预览。等这一批翻译完成后再选中复制。百度、DeepL、微软等机器翻译服务按批显示结果。同一服务和模型遇到临时限流时会自动排队，其他服务不受影响。本地模型和默认的智谱 glm-4.7-flash 从第一批起就排队，其他服务在限流后的一分钟内逐批请求。需要同时更新 Win顺、截图与录屏和翻译插件。旧版仍会显示完整结果。
+
 **免费上手（2.5.0 起）**：装好后默认用智谱 GLM 的免费模型 glm-4.7-flash，只差一个密钥，两步配好：
 
 1. 输入 `tr hello`，第一行回车打开翻译设置，点卡片上的“获取密钥”（需要 Win顺 0.54.0 或更新；也可以在搜索框里选第二行“去智谱 GLM 免费注册，拿一个密钥”），登录智谱开放平台，新建或复制一个 API 密钥。
@@ -50,6 +52,8 @@
 - [微软 Translator](https://learn.microsoft.com/en-us/azure/ai-services/translator/text-translation/reference/v3/translate)
 
 ## English
+
+Streaming online and local models preview a single passage as it grows or show multiple blocks as they arrive. Wait for the batch to finish before selecting and copying. Machine translation services such as Baidu, DeepL and Microsoft return results by batch. Temporary rate limits slow down only the affected service and model. Local models and the default Zhipu glm-4.7-flash process one batch at a time. Other services switch to one batch at a time for a minute after a temporary rate limit. Update WinShun and both plugins for previews. Older versions still show the final translation.
 
 Install from Settings → Plugins → Plugin library. Use `tr sentence` or `fy sentence` for automatic Chinese/English direction; pick Chinese, English, Japanese, Korean, French, German, Spanish or Russian in the card's Target setting, or prefix the text with `:en`, `:zh`, `:ja`, `:ko`, `:fr`, `:de`, `:es`, `:ru` and other supported language codes to force a target, e.g. `tr :ja good morning`. `dict word` detects English, Chinese or Japanese from the text and looks up the matching local dictionary; no language prefix is needed. Chinese words (2.11.0) get pinyin with tone marks, English meanings and measure words, one section per reading, simplified or traditional; a Japanese word written the same is listed under the Chinese one. English entries show slash-delimited phonetics, source-separated English–Chinese and English definitions, and a dedicated part-of-speech column. English senses are listed individually. Exact-case entries take priority, so `who` does not mix in the abbreviation `WHO`. When `tr` translates a single word, a row under the translation shows its reading and first meaning, and Enter opens it in `dict` (2.11.0). Press Ctrl+Enter to add online definitions; use `dictol word` for a direct online lookup or `dictai word` for an AI explanation. Plugin settings control the definition languages, automatic online lookup and the number of definitions shown per source. Source rows identify the data license, and online source URLs are available in the row preview. The first local lookup downloads and indexes the dictionary, the box staying open until the word is shown (2.11.0); later lookups work offline.
 

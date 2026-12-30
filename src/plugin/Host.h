@@ -139,6 +139,8 @@ public:
     bool request(const QString& id, const QString& method, const QJsonObject& params, Reply reply, bool foreground = false);
     bool requestSettings(const QString& id, SettingsReply reply);
     bool notify(const QString& id, const QString& method, const QJsonObject& params, bool foreground = false);
+    // For async tool updates: never send an earlier caller's data to a restarted plugin.
+    std::function<void(const QJsonObject&)> notifier(const QString& id, const QString& method);
     // A plugin's data folder (<id>.data, WS_DATA_DIR), as it is told to it;
     // not made here.
     QString dataDir(const QString& id) const;
@@ -178,7 +180,10 @@ public:
     // is started and the call waits for its initialize. The call's id, for
     // cancelCommand().
     using CommandReply = std::function<void(bool ok, const ws::plugin::Items& items, const QString& error)>;
-    std::uint64_t callCommand(const QString& pluginId, const QString& commandId, const QString& text, int limit, CommandReply reply);
+    // A resident command may also send replacement snapshots before its single final reply.
+    using CommandPartial = std::function<void(const Items&)>;
+    std::uint64_t callCommand(const QString& pluginId, const QString& commandId, const QString& text, int limit, CommandReply reply,
+        CommandPartial partial = {});
     void cancelCommand(std::uint64_t callId); // the reply is not given
     void preload(); // starts the resident plugins that want starting early (eager)
     void shutdown(bool grace = true); // on exit: shutdown requests, two seconds (not without grace), then everything ends

@@ -262,6 +262,7 @@ struct Host::CommandCall {
     QString text;
     int limit = kMaxItems;
     CommandReply reply;
+    CommandPartial partial;
     QTimer timer;
     std::uint64_t rpcId = 0; // resident: the query request, once sent
     bool waitingForStart = false; // resident: sent when initialize is answered
@@ -802,6 +803,15 @@ bool Host::notify(const QString& id, const QString& method, const QJsonObject& p
     }
     it->second->session->notify(method, params);
     return true;
+}
+
+std::function<void(const QJsonObject&)> Host::notifier(const QString& id, const QString& method)
+{
+    return [this, id, method, instance = plugin(id).instance](const QJsonObject& params) {
+        const auto it = m_plugins.find(id);
+        if (it != m_plugins.end() && it->second->instance == instance && m_catalog.enabled(id))
+            notify(id, method, params);
+    };
 }
 
 bool Host::hasQueuedWork(const Plugin& p) const
@@ -1601,6 +1611,14 @@ void Host::onStarted(std::uint64_t instance, quint32 pid)
     handlers.partial = [this, id](const QJsonObject& params) {
         Plugin& q = plugin(id);
         const auto queryId = static_cast<std::uint64_t>(params.value(u"queryId"_s).toDouble());
+        if (const auto it = m_commandCalls.find(queryId); it != m_commandCalls.end()) {
+            const CommandCall& call = *it->second;
+            if (call.pluginId == id && call.rpcId && call.partial && params.value(u"replace"_s).toBool()) {
+                const auto deliver = call.partial; // may cancel the call
+                deliver(parseResult(params.value(u"items"_s)).items);
+            }
+            return;
+        }
         if (!q.inflight || q.inflight->queryId != queryId)
             return;
         const QueryResult result = parseResult(params.value(u"items"_s));
@@ -2449,7 +2467,8 @@ void Host::action(std::uint64_t requestId, const QString& pluginId, const QStrin
 
 // ---- command calls (the AI's) ---------------------------------------------------
 
-std::uint64_t Host::callCommand(const QString& pluginId, const QString& commandId, const QString& text, int limit, CommandReply reply)
+std::uint64_t Host::callCommand(const QString& pluginId, const QString& commandId, const QString& text, int limit, CommandReply reply,
+    CommandPartial partial)
 {
     const std::uint64_t id = m_nextCommandCall++;
     const Entry* e = entry(pluginId);
@@ -2477,6 +2496,7 @@ std::uint64_t Host::callCommand(const QString& pluginId, const QString& commandI
     call->text = text;
     call->limit = std::clamp(limit, 1, kMaxItems);
     call->reply = std::move(reply);
+    call->partial = std::move(partial);
     call->timer.setSingleShot(true);
     connect(&call->timer, &QTimer::timeout, this, [this, id] {
         const auto it = m_commandCalls.find(id);
@@ -2541,6 +2561,8 @@ void Host::sendCommand(Plugin& p, CommandCall& call)
         {u"source"_s, u"command"_s}};
     if (!keyword.isEmpty())
         params.insert(u"keyword"_s, keyword);
+    if (call.partial)
+        params.insert(u"acceptPartial"_s, true);
     const std::uint64_t id = call.id;
     call.rpcId = p.session->request(u"query"_s, params, [this, id](const jsonrpc::Message& response) {
         const auto it = m_commandCalls.find(id);

@@ -898,9 +898,23 @@ private slots:
         QVERIFY(pin.setTranslationPending(pin.recognizedLines(), {block}, u"en"_s, u"正在翻译…"_s, pin.revision(), currentModel));
         QCOMPARE(pin.translateModelKey(), u"own-latin-1"_s);
 
+        const auto preview = buildTranslatedLayout(pic, {block}, {u"Pro"_s}, QGuiApplication::font(), {true});
+        QVERIFY(pin.setTranslationLayout(preview, u"en"_s, u"正在翻译…"_s, pin.revision()));
+        QVERIFY(pin.translatedWords().isEmpty());
+        pin.showOtherSide();
+        QVERIFY(!pin.translationShown());
+        QVERIFY(!pin.recognizedLines().isEmpty());
+        QCOMPARE(pin.recognizedLines().first().text, u"CPU"_s);
         const TranslatedLayout layout = buildTranslatedLayout(pic, {block}, {u"Processor"_s}, QGuiApplication::font());
         QVERIFY(pin.setTranslationLayout(layout, u"en"_s, {}, pin.revision()));
         QCOMPARE(pin.translateModelKey(), u"own-latin-1"_s);
+        // New snapshots and the final reply respect Tab while the model is working.
+        QVERIFY(!pin.translationShown());
+        QVERIFY(!pin.recognizedLines().isEmpty());
+        QCOMPARE(pin.recognizedLines().first().text, u"CPU"_s);
+        pin.showOtherSide();
+        QVERIFY(pin.translationShown());
+        QCOMPARE(pin.translatedWords(), u"Processor"_s);
         // Flipping back to Original keeps the original side's model key intact.
         pin.showOtherSide();
         QVERIFY(!pin.translationShown());

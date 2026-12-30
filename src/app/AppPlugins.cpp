@@ -745,7 +745,7 @@ void App::setUpAppTools()
     // one asked first (where it is set up, or switched on), or at the
     // official one's entry in the library when there is none.
     tools.push_back({u"translate_text"_s, plugin::Permission::Ui,
-        [this](const QString&, const QString&, const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done) {
+        [this](const QString& caller, const QString&, const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done) {
             std::vector<plugin::Catalog::Translator> installed;
             if (m_pluginHost)
                 installed = m_pluginHost->catalog().translators();
@@ -777,9 +777,16 @@ void App::setUpAppTools()
             // bubble that shows it under the translation (the gestures' 划词翻译, #731).
             // `target`: optional 2-letter language code ("zh", "en", "ja", ...) to override auto.
             const QString target = arguments.value(u"target"_s).toString().trimmed().toLower();
+            const QString token = arguments.value(u"previewToken"_s).toString();
+            std::function<void(const QString&)> preview;
+            if (!token.isEmpty() && token.size() <= 64) {
+                preview = [send = m_pluginHost->notifier(caller, u"translationPreview"_s), token](const QString& prefix) {
+                    send({{u"token"_s, token}, {u"text"_s, prefix}});
+                };
+            }
             plugin::translateText(
                 *m_pluginHost, text, [done](const QJsonObject& answer) { done({answer}); },
-                arguments.value(u"dictionary"_s).toBool(), target == u"auto"_s ? QString() : target);
+                arguments.value(u"dictionary"_s).toBool(), target == u"auto"_s ? QString() : target, std::move(preview));
         }});
     // 识别文字并网页搜索 / 语音指定站点搜索: Win顺's default or named web search.
     tools.push_back({u"web_search"_s, plugin::Permission::WinshunOpen,
