@@ -250,9 +250,9 @@ void Planner::tick(QDateTime now)
 
 void Planner::select(const QString& iso)
 {
-    const auto d = dateOf(iso);
-    if (iso.isEmpty() || d.isValid()) {
-        selected = iso.isEmpty() ? today : d;
+    const auto d = iso.isEmpty() ? today : dateOf(iso);
+    if (d.isValid() && d != selected) {
+        selected = d;
         emit changed();
     }
 }

@@ -15,6 +15,17 @@ using namespace Qt::StringLiterals;
 class CalendarTest : public QObject {
     Q_OBJECT
 private slots:
+    void reopeningTodayKeepsPreparedMonth()
+    {
+        Planner planner(QString {});
+        QSignalSpy changed(&planner, &Planner::changed);
+        planner.select({});
+        QCOMPARE(changed.size(), 0);
+        planner.move(0, 1);
+        planner.select({});
+        QCOMPARE(changed.size(), 2);
+    }
+
     void clockFormat()
     {
         QTemporaryDir folder;

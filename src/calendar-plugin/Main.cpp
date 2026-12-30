@@ -2,7 +2,7 @@
 #include "DiagnosticLog.h"
 #include "Planner.h"
 #include "../capture-plugin/Protocol.h"
-#include "../capture/IdleGraphics.h"
+#include "PopupReveal.h"
 #include "Phosphor.h"
 #include "PluginWindow.h"
 #include "QmlRuntime.h"
@@ -80,6 +80,8 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
         ws::diagnostics::initialize(data);
     Planner planner(data);
     Clock clock;
+    ws::PopupReveal reveal;
+    reveal.setReleaseDelay(std::chrono::seconds(20));
     QTimer dismiss;
     dismiss.setSingleShot(true);
     dismiss.setInterval(120);
@@ -88,7 +90,9 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
     frame.setCaptionGestures(false, false);
     ws::IdleTrim trim([]() -> const char* { return nullptr; }, [&] { return panel && panel->isVisible(); });
     trim.setTrimAbove(std::size_t {4} << 20);
-    const auto show = [&](int page) {
+    const auto show = [&](int page, bool prepare = false) {
+        if (prepare && panel && (panel->isVisible() || panel->isSceneGraphInitialized()))
+            return true;
         trim.used();
         if (!engine) {
             ws::phosphor::loadFonts();
@@ -108,10 +112,16 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
             panel->create();
             if (!preview) {
                 frame.setWindow(panel.get());
-                ws::capture::releaseIdleGraphics(panel.get(), std::chrono::seconds(20), [&] {
-                    engine->collectGarbage();
-                    trim.freed();
-                });
+                reveal.setWindow(panel.get());
+                QObject::connect(
+                    panel.get(), &QQuickWindow::sceneGraphInvalidated, &app,
+                    [&] {
+                        if (!engine || !panel || panel->isVisible())
+                            return;
+                        engine->collectGarbage();
+                        trim.freed();
+                    },
+                    Qt::QueuedConnection);
                 // The taskbar can take focus on press, before the clock sends
                 // its toggle on release. Give that gesture time to complete,
                 // but never leave an inactive month covering a shell flyout.
@@ -128,7 +138,7 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
                 });
                 QObject::connect(panel.get(), &QWindow::activeChanged, &app, [&] {
                     dismiss.stop();
-                    if (!panel || panel->isActive() || panel->property("page").toInt() != 0)
+                    if (!panel || reveal.prewarming() || panel->isActive() || panel->property("page").toInt() != 0)
                         return;
                     if (clock.underPointer())
                         dismiss.start();
@@ -148,7 +158,8 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
             ws::win::styleFramelessWindow(panel.get(), false);
         }
         if (!panel->isVisible() || panel->property("page").toInt() == 0) {
-            planner.select(preview ? option(u"--date"_s) : QString());
+            if (!prepare)
+                planner.select(preview ? option(u"--date"_s) : QString());
             panel->setProperty("page", page);
             QScreen* screen = QGuiApplication::screenAt(QCursor::pos());
             if (!screen)
@@ -166,10 +177,13 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
         if (preview) {
             ws::win::setCloaked(panel.get(), true);
             panel->setFlag(Qt::WindowDoesNotAcceptFocus, true);
-        }
-        panel->show();
-        if (!preview)
+            panel->show();
+        } else if (prepare) {
+            reveal.prewarm();
+        } else {
+            reveal.show();
             ws::win::bringToFront(panel.get());
+        }
         return true;
     };
 
@@ -217,8 +231,14 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
                 } else
                     protocol->respondError(id, -32601, u"Unknown method"_s);
             });
+        QObject::connect(&clock, &Clock::approached, &app, [&] { show(0, true); });
+        QTimer::singleShot(1000, &app, [&] {
+            if (!panel)
+                show(0, true);
+        });
         QObject::connect(&clock, &Clock::pressed, &app, [&](bool settings) {
-            if (!settings && panel && panel->isVisible() && panel->property("page").toInt() == 0)
+            if (!settings && panel && panel->isVisible() && !reveal.prewarming()
+                && panel->property("page").toInt() == 0)
                 panel->hide();
             else
                 show(settings ? 2 : 0);

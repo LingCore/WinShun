@@ -4,6 +4,7 @@ target_link_libraries(WinShunCalendarFace PRIVATE winshun_options ole32 oleaut32
 set_target_properties(WinShunCalendarFace PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 winshun_window(WinShunCalendarApp
     SOURCES Main.cpp Calendar.h Planner.h Planner.cpp Clock.h Clock.cpp ../capture-plugin/Protocol.cpp
+        ../app/FrameReveal.cpp ../app/PopupReveal.cpp ../app/PopupReveal.h
     SHARED ChoiceBox ComboPopup InputBox
     OWN qml/CalendarPanel.qml qml/MonthGrid.qml qml/EventEditor.qml qml/ClockEditor.qml qml/CalendarKey.qml)
 qt_add_lupdate(WinShunCalendarApp LUPDATE_TARGET calendar_lupdate

@@ -37,6 +37,7 @@ public:
     bool prewarming() const { return m_prewarming; }
     // How long a frame is waited for before the window is seen all the same.
     void setWait(std::chrono::milliseconds wait);
+    void setReleaseDelay(std::chrono::milliseconds delay) { m_idleRelease.setInterval(delay); }
 
     // Shown, seen with its first frame. Already up, simply shown where it is.
     Q_INVOKABLE void show();

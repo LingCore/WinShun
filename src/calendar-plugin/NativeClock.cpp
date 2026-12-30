@@ -17,14 +17,20 @@ struct ClockSite : winrt::implements<ClockSite, IObjectWithSite, IVisualTreeServ
     DWORD taskbarThread {};
     HWND window {}, client {};
     ULONGLONG received {};
+    ULONGLONG hoverUntil {};
+    winrt::weak_ref<ToolTip> pendingTip;
     link::Face face {};
     std::vector<std::unique_ptr<NativeFace>> clocks;
     std::atomic<HRESULT> subscription {E_PENDING};
 
     void reset()
     {
-        if (window)
+        if (window) {
             KillTimer(window, 1);
+            KillTimer(window, 2);
+        }
+        hoverUntil = 0;
+        pendingTip = nullptr;
         client = nullptr;
         for (auto& clock : clocks)
             clock->clear();
@@ -82,6 +88,29 @@ struct ClockSite : winrt::implements<ClockSite, IObjectWithSite, IVisualTreeServ
             self->face = incoming;
             PostMessageW(w, refresh, 0, 0);
             return TRUE;
+        }
+        if (msg == inspectTips || (msg == WM_TIMER && wp == 2)) {
+            // Some builds report a ToolTip in the visual tree before its
+            // popup is attached. Retry briefly only while over the clock.
+            const auto now = GetTickCount64();
+            if (msg == inspectTips && wp && self->client) {
+                self->hoverUntil = now + 1600;
+                SetTimer(w, 2, 80, nullptr);
+            }
+            bool hovering = false;
+            for (auto& clock : self->clocks) {
+                if (!clock->input->hovering)
+                    continue;
+                hovering = true;
+                protect([&] {
+                    if (!clock->closeFlyout(self->pendingTip.get()))
+                        clock->closeFlyout();
+                });
+            }
+            self->pendingTip = nullptr;
+            if (!hovering || now >= self->hoverUntil)
+                KillTimer(w, 2);
+            return 0;
         }
         if (msg == refresh || msg == WM_TIMER) {
             protect([&] { self->update(); });
@@ -196,6 +225,12 @@ struct ClockSite : winrt::implements<ClockSite, IObjectWithSite, IVisualTreeServ
                 return;
             if (change == Remove) {
                 std::erase_if(clocks, [&](const auto& item) { return item->handle == element.Handle; });
+            } else if (client && change == Add && element.Type
+                && std::wstring_view(element.Type) == L"Windows.UI.Xaml.Controls.ToolTip") {
+                PostMessageW(window, inspectTips, 0, 0);
+                winrt::com_ptr<::IInspectable> object;
+                if (SUCCEEDED(diagnostics->GetIInspectableFromHandle(element.Handle, object.put())) && object)
+                    pendingTip = object.try_as<ToolTip>();
             } else if (change == Add
                 && ((element.Name && std::wstring_view(element.Name) == L"TimeInnerTextBlock")
                     || (element.Type && std::wstring_view(element.Type) == L"Windows.UI.Xaml.Controls.TextBlock"

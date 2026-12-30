@@ -293,6 +293,14 @@ LRESULT CALLBACK Clock::receive(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             w, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams));
     auto self = reinterpret_cast<Clock*>(GetWindowLongPtrW(w, GWLP_USERDATA));
     if (self && self->receiver) {
+        if (msg == link::approach) {
+            if (!self->hoverSeen) {
+                diagnostics::record(u"calendar-clock"_s, {{u"stage"_s, u"first-hover"_s}});
+                self->hoverSeen = true;
+            }
+            QMetaObject::invokeMethod(self, [self] { emit self->approached(); }, Qt::QueuedConnection);
+            return 0;
+        }
         if (msg == link::clicked) {
             QMetaObject::invokeMethod(
                 self,
@@ -306,7 +314,10 @@ LRESULT CALLBACK Clock::receive(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
         if (msg == link::tipStatus) {
-            const auto stage = wp == 2 ? u"popup-closed"_s : wp == 1 ? u"popup-collapsed"_s : u"tooltip-property"_s;
+            const auto stage = wp == 3 ? u"flyout-closed"_s
+                : wp == 2              ? u"popup-closed"_s
+                : wp == 1              ? u"popup-collapsed"_s
+                                       : u"tooltip-property"_s;
             diagnostics::record(u"calendar-clock"_s, {{u"stage"_s, stage}, {u"ok"_s, lp != 0}});
             return 0;
         }

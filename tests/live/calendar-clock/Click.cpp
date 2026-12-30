@@ -57,8 +57,12 @@ int main(int argc, char** argv)
         test.surface = parent;
         link::Face face {L"10:10", L"12/30", 0, 0};
         ShowWindow(host, SW_SHOW);
-        if (mode == "Popup" || mode == "Open") {
+        const bool adjacent = mode == "Adjacent";
+        if (mode == "Popup" || mode == "Open" || mode == "Flyout" || adjacent) {
             test.sink = host;
+            x::Controls::Grid bell;
+            if (adjacent)
+                outer.Children().Append(bell);
             for (int i = 0; i < 30; ++i) {
                 MSG m;
                 while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
@@ -71,7 +75,10 @@ int main(int argc, char** argv)
             auto visible = [&](int stage) {
                 x::Controls::ToolTip tip;
                 tip.Content(winrt::box_value(L"Wednesday, December 30, 2026"));
-                Tips::SetToolTip(parent, tip);
+                const bool separate = mode == "Flyout" || adjacent;
+                Tips::SetToolTip(parent, separate ? x::Controls::ToolTip() : tip);
+                if (separate)
+                    Tips::SetToolTip(outer, tip);
                 if (stage && !test.apply(host, face))
                     throw winrt::hresult_error(E_FAIL);
                 if (stage == 2)
@@ -83,17 +90,26 @@ int main(int argc, char** argv)
                     popup.Child(tip);
                     popup.IsOpen(true);
                 } else {
-                    tip.PlacementTarget(parent);
+                    if (adjacent)
+                        tip.PlacementTarget(bell);
+                    else
+                        tip.PlacementTarget(parent);
                     if (!tip.XamlRoot())
                         tip.XamlRoot(parent.XamlRoot());
                     tip.IsOpen(true);
+                    if (separate && stage == 1) {
+                        test.input->hovering = true;
+                        PostMessageW(host, refresh, 0, 0);
+                    }
                 }
                 const auto until = GetTickCount64() + 750;
                 while (GetTickCount64() < until) {
                     MSG m;
                     while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
-                        if (m.hwnd == host && m.message == refresh && stage == 1)
+                        if (m.hwnd == host && m.message == refresh && stage == 1) {
                             test.apply(host, face);
+                            test.closeFlyout();
+                        }
                         TranslateMessage(&m);
                         DispatchMessageW(&m);
                     }
@@ -101,7 +117,7 @@ int main(int argc, char** argv)
                 }
                 const bool shown = (popup.IsOpen() || tip.IsOpen()) && tip.Visibility() == x::Visibility::Visible
                     && tip.ActualWidth() > 0 && tip.ActualHeight() > 0;
-                if (stage == 1 && tip.IsOpen())
+                if (stage == 1 && !adjacent && tip.IsOpen())
                     correct = false;
                 tip.IsOpen(false);
                 popup.IsOpen(false);
@@ -114,7 +130,7 @@ int main(int argc, char** argv)
             printf("popup before=%d during=%d after=%d\n", before, during, after);
             src.Close();
             DestroyWindow(host);
-            return before && !during && after && correct ? 0 : 7;
+            return before && (during == adjacent) && after && correct ? 0 : 7;
         }
         if (mode == "Tooltip") {
             test.sink = host;

@@ -15,6 +15,7 @@ public:
     void apply(QVariantMap settings);
     bool underPointer() const;
 signals:
+    void approached();
     void pressed(bool settings);
     void availability(QString description);
 
@@ -28,6 +29,7 @@ private:
     DWORD shell = 0;
     bool starting = false;
     bool blocked = false;
+    bool hoverSeen = false;
     ULONGLONG started = 0;
     ULONGLONG acknowledged = 0;
     QTimer timer;

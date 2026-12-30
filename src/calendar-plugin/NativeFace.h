@@ -11,6 +11,7 @@
 #include <winrt/Windows.UI.Input.h>
 #include <winrt/Windows.UI.Xaml.h>
 #include <winrt/Windows.UI.Xaml.Controls.h>
+#include <winrt/Windows.UI.Xaml.Controls.Primitives.h>
 #include <winrt/Windows.UI.Xaml.Input.h>
 #include <winrt/Windows.UI.Xaml.Media.h>
 #include <winrt/Windows.UI.Xaml.Media.Animation.h>
@@ -28,6 +29,7 @@ using x::Controls::TextBlock;
 using x::Controls::ToolTip;
 using x::Input::PointerRoutedEventArgs;
 constexpr UINT refresh = WM_APP + 1;
+constexpr UINT inspectTips = WM_APP + 2;
 
 // All shell callbacks, including the XAML delegates, must return normally.
 template <class F> HRESULT guarded(F& f) noexcept
@@ -102,6 +104,7 @@ struct NativeFace {
     int64_t tipChange {};
     bool tipReported = false;
     winrt::event_token down {}, up {}, cancelled {}, tap {}, doubleTap {}, contextTap {};
+    winrt::event_token entered {}, exited {};
     int64_t timeChange {}, dateChange {};
     HWND sink {};
     link::Face last {};
@@ -109,6 +112,7 @@ struct NativeFace {
     struct Press {
         UINT32 pointer = 0;
         HWND owner = nullptr;
+        bool hovering = false;
     };
     std::shared_ptr<Press> input = std::make_shared<Press>();
 
@@ -128,6 +132,10 @@ struct NativeFace {
         timeChange = dateChange = 0;
         protect([&] {
             if (auto target = surface.get()) {
+                if (entered.value)
+                    target.PointerEntered(entered);
+                if (exited.value)
+                    target.PointerExited(exited);
                 if (down.value)
                     target.PointerPressed(down);
                 if (up.value)
@@ -143,6 +151,7 @@ struct NativeFace {
             }
         });
         down = up = cancelled = tap = doubleTap = contextTap = {};
+        entered = exited = {};
         protect([&] {
             if (board)
                 board.Stop();
@@ -238,6 +247,14 @@ struct NativeFace {
 
     void connectInput(const FrameworkElement& target)
     {
+        entered = target.PointerEntered([press = input, w = sink](auto const&, auto const&) noexcept {
+            if (!w || !link::named(press->owner, link::sender))
+                return;
+            press->hovering = true;
+            PostMessageW(press->owner, link::approach, 0, 0);
+            PostMessageW(w, inspectTips, 1, 0);
+        });
+        exited = target.PointerExited([press = input](auto const&, auto const&) noexcept { press->hovering = false; });
         // PointerReleased does not tell us who owns the gesture. Only open
         // after consuming it here. The second click raises DoubleTapped
         // instead of Tapped, and a drag may produce no tap at all.
@@ -276,6 +293,50 @@ struct NativeFace {
             });
         });
         cancelled = target.PointerCanceled([press = input](auto const&, auto const&) noexcept { press->pointer = 0; });
+    }
+
+    // The outer button may create a different ToolTip at hover time. Match
+    // its placement to this clock, without changing the shared button.
+    bool closeFlyout(const ToolTip& tip)
+    {
+        const auto clock = surface.get();
+        if (!clock || !tip || !tip.IsOpen() || !input->owner || tip.XamlRoot() != clock.XamlRoot())
+            return false;
+        using Tree = x::Media::VisualTreeHelper;
+        const auto placement = tip.PlacementTarget();
+        auto node = placement.try_as<x::DependencyObject>();
+        bool matches = false;
+        for (int i = 0; !matches && node && i < 6; ++i) {
+            matches = node == clock || node == icon.get();
+            if (!matches)
+                node = Tree::GetParent(node);
+        }
+        if (!matches && input->hovering) {
+            matches = !placement;
+            auto ancestor = clock.as<x::DependencyObject>();
+            for (int i = 0; !matches && ancestor && i < 12; ++i) {
+                ancestor = Tree::GetParent(ancestor);
+                matches = ancestor && ancestor == placement;
+            }
+        }
+        if (!matches)
+            return false;
+        tip.IsOpen(false);
+        if (sink)
+            PostMessageW(input->owner, link::tipStatus, 3, !tip.IsOpen());
+        return true;
+    }
+
+    void closeFlyout()
+    {
+        const auto clock = surface.get();
+        if (!clock || !clock.XamlRoot() || !input->owner)
+            return;
+        for (const auto& window : x::Media::VisualTreeHelper::GetOpenPopupsForXamlRoot(clock.XamlRoot())) {
+            const auto child = window.Child();
+            if (child && closeFlyout(child.try_as<ToolTip>()))
+                return;
+        }
     }
 
     bool apply(HWND client, const link::Face& face)
