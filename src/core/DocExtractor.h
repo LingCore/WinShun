@@ -58,9 +58,10 @@ public:
     };
     StartFailure lastStartFailure() const;
 
-    // Bytes of UTF-8 per document. Their text is limited rather than their
-    // size (ContentSizeLimits::Document): most of a large one is pictures.
+    // UTF-8 bytes, independent of the original file size (ContentSizeLimits).
+    // A workbook can repeat a single shared string in millions of cells.
     static constexpr std::size_t kMaxText = 16u << 20;
+    static constexpr std::size_t kMaxWorkbookText = 64u << 20;
 
     struct Result {
         extractproto::Status status = extractproto::Status::Failed;

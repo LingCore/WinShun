@@ -143,7 +143,7 @@ private:
 // little to find, and a search reads them for nearly every phrase, since they
 // have nearly every gram (minified bundles, exported data of tens of MB).
 // Documents are another matter: most of a large one is pictures, and the text
-// read out of one is limited anyway (DocExtractor::kMaxText).
+// read out of one is limited anyway (DocExtractor::kMaxText, kMaxWorkbookText).
 struct ContentSizeLimits {
     enum Kind : std::uint8_t {
         Text, // plain text, notes, logs, tables: what people write and keep (and the extensions not listed)

@@ -562,7 +562,7 @@ set_tests_properties(tst_appearance PROPERTIES ENVIRONMENT
 
 winshun_test(tst_contentmerge LIBRARIES wscore)
 winshun_test(tst_foldersearch LIBRARIES wscore)
-winshun_test(tst_core LIBRARIES wscore wsextract miniz)
+winshun_test(tst_core LIBRARIES wscore wsextract miniz DEPENDS WinShunExtract)
 # The file grew past the object-file format's 65 536 sections (a Debug compile
 # has no /GL to pack them): C1128 stopped the whole Debug build.
 target_compile_options(tst_core PRIVATE /bigobj)

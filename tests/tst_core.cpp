@@ -18480,6 +18480,68 @@ private slots:
         QVERIFY(restored.textOf(5) == a);
     }
 
+    void largeWorkbookSearch()
+    {
+        // A tiny zip can hold much more than 16 MiB of searchable text. Use
+        // repeated references to one string, as Excel does in a dense table.
+        std::string sheet = "<worksheet><sheetData>";
+        for (int i = 0; i < 2654; ++i)
+            sheet += R"(<row><c t="s"><v>0</v></c></row>)";
+        sheet += R"(<row r="38417"><c t="s"><v>1</v></c></row></sheetData></worksheet>)";
+        const QByteArray bytes = makeZip({
+            {"_rels/.rels", R"(<Relationships><Relationship Id="r" Type="x/officeDocument" Target="xl/workbook.xml"/></Relationships>)"},
+            {"xl/workbook.xml", R"(<workbook xmlns:r="r"><sheets><sheet name="明细" r:id="a"/><sheet name="汇总" r:id="b"/></sheets></workbook>)"},
+            {"xl/_rels/workbook.xml.rels", R"(<Relationships><Relationship Id="a" Type="x/worksheet" Target="a.xml"/>)"
+                R"(<Relationship Id="b" Type="x/worksheet" Target="b.xml"/><Relationship Id="s" Type="x/sharedStrings" Target="s.xml"/></Relationships>)"},
+            {"xl/s.xml", "<sst><si><t>" + std::string(16384, 'x') + "</t></si><si><t>尾部合同</t></si></sst>"},
+            {"xl/a.xml", sheet},
+            {"xl/b.xml", R"(<worksheet><sheetData><row r="2"><c t="inlineStr"><is><t>末表金额</t></is></c></row></sheetData></worksheet>)"}});
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QFile file(dir.filePath(u"明细.xlsx"_s));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(bytes), bytes.size());
+        file.close();
+        DocExtractor extractor(1, DocExtractor::Priority::Background, 16u << 20);
+        const auto read = ContentIndexer::readFile(QDir::toNativeSeparators(file.fileName()).toStdWString(),
+            1 << 20, [] { return false; }, &extractor);
+        QCOMPARE(read.outcome, ContentIndexer::Outcome::Indexed);
+        QVERIFY(read.document);
+        QVERIFY(!read.document->truncated);
+        ContentIndex content(dir.path());
+        QVERIFY(content.add(1, read.keys, false, read.stamp, 0, read.text));
+        QCOMPARE(matchesOf(content, u"尾部合同"_s), std::vector<EntryId> {1});
+        QCOMPARE(matchesOf(content, u"末表金额"_s), std::vector<EntryId> {1});
+        const auto cached = content.textOf(1);
+        QVERIFY(cached && cached->text.ends_with("尾部合同\n末表金额\n"));
+        QCOMPARE(doctext::locate(*cached, 2655).number, 38417u);
+        QCOMPARE(doctext::locate(*cached, 2656).sheet, std::string("汇总"));
+    }
+
+    void workbookIndexUpgrade()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        FileIndex index;
+        const EntryId root = index.addRoot("C:");
+        const EntryId book = index.add(root, "book.XLSX", 0);
+        const EntryId doc = index.add(root, "other.docx", 0);
+        const EntryId large = index.add(root, "oversize.xlsx", 0);
+        ContentIndex content(dir.path());
+        QVERIFY(content.add(book, gramsOf(u"明细"_s), false, 1, 0));
+        QVERIFY(content.add(doc, gramsOf(u"其他"_s), false, 2, 0));
+        QVERIFY(content.add(large, {}, true, 3, 0, {}, true));
+        std::vector<std::uint64_t> files;
+        auto state = content.serialize({root, book, doc, large}, files);
+        ContentIndex restored(dir.path());
+        QVERIFY(restored.restore(state, index.slotCount(), &index));
+        QVERIFY(restored.dueEntries().empty());
+        state[0] = 9; // the last version that cut workbooks off at 16 MiB
+        QVERIFY(restored.restore(state, index.slotCount(), &index));
+        QCOMPARE(restored.dueEntries(), std::vector<EntryId> {book});
+        QVERIFY(restored.takeChanged());
+    }
+
     void docExtractorSandbox()
     {
         if (!QFile::exists(QString::fromStdWString(DocExtractor::programPath())))

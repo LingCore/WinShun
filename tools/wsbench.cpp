@@ -3105,7 +3105,8 @@ int runExtractBench(const ws::FileIndex* index, QStringList args)
                     r.truncated = text.truncated;
                     if (r.status == ws::extractproto::Status::Ok) {
                         const std::string blob = ws::doctext::serialize(text);
-                        if (const auto back = ws::doctext::deserialize(blob, ws::DocExtractor::kMaxText);
+                        const auto limit = text.sheets.empty() ? ws::DocExtractor::kMaxText : ws::DocExtractor::kMaxWorkbookText;
+                        if (const auto back = ws::doctext::deserialize(blob, limit);
                             !back || !(*back == text)) {
                             std::lock_guard lock(printMutex);
                             std::printf("  does not read back (%zu places): %s\n", text.places.size(), pathOf(i).c_str());
