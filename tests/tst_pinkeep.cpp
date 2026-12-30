@@ -21,7 +21,7 @@ using namespace ws::capture;
 namespace ws::shell {
 int popupMenu(HWND, const std::vector<MenuItem>&, POINT, std::function<void()>) { return 0; }
 QString pickSaveFile(HWND, const QString&, const QString&, const QString&, const QString&) { return {}; }
-QString pickSaveFile(HWND, const QString&, const QString&, const std::vector<SaveFileFilter>&, int) { return {}; }
+QString pickSaveFile(HWND, const QString&, const QString&, const std::vector<SaveFileFilter>&, int, const ShowSaveDialog&) { return {}; }
 } // namespace ws::shell
 
 namespace {

@@ -2,6 +2,7 @@
 #include "Hdr.h"
 #include "PictureFile.h"
 #include "PictureWrite.h"
+#include "SavePrefs.h"
 
 #include <fpdfview.h>
 #include <webp/decode.h>
@@ -67,6 +68,40 @@ class PictureWriteTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void savePreviewMatchesFile()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QImage image(320, 200, QImage::Format_RGB32);
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x)
+                image.setPixel(x, y, qRgb(x * y % 256, x % 256, y));
+
+        for (const auto format : {SaveFormat::Png, SaveFormat::Pdf, SaveFormat::Jpeg,
+                 SaveFormat::Webp, SaveFormat::Bmp, SaveFormat::Tiff}) {
+            const QString path = dir.filePath(u"shot"_s + fileExtension(format));
+            const auto preview = picturePreview(image, format, 0);
+            QVERIFY(!preview.isEmpty());
+            QVERIFY(writeImageFile(image, path).isEmpty());
+            QCOMPARE(QFileInfo(path).size(), preview.size());
+            QVERIFY(writeImageFile(image, path, 0, preview).isEmpty());
+            {
+                QFile saved(path);
+                QVERIFY(saved.open(QIODevice::ReadOnly));
+                QCOMPARE(saved.readAll(), preview);
+            }
+            if (format == SaveFormat::Jpeg || format == SaveFormat::Webp) {
+                const auto reduced = picturePreview(image, format, 40);
+                QVERIFY(!reduced.isEmpty());
+                QVERIFY(reduced.size() < preview.size());
+                QVERIFY(writeImageFile(image, path, 40).isEmpty());
+                QFile file(path);
+                QVERIFY(file.open(QIODevice::ReadOnly));
+                QCOMPARE(file.readAll(), reduced);
+            }
+        }
+    }
+
     void clipboardHandoffAcrossStrips()
     {
         QTemporaryDir dir;

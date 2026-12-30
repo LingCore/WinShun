@@ -1,5 +1,7 @@
 #pragma once
 
+#include "SavePrefs.h"
+
 #include <QImage>
 #include <QString>
 #include <QStringView>
@@ -28,7 +30,10 @@ bool isWritableSourceFile(const QString& path, const QString& internalDataDir = 
 // `targetPath` atomically via a same-directory temp file so the original file
 // is never left truncated or corrupted on failure. Returns an empty string on
 // success, or a user-facing error message.
-QString writeImageFile(const QImage& image, const QString& targetPath);
+QString writeImageFile(const QImage& image, const QString& targetPath, int quality = 0, QByteArrayView prepared = {});
+
+// Same encoders as the writer, without creating a file. Zero keeps the automatic defaults.
+QByteArray picturePreview(const QImage& image, SaveFormat format, int quality);
 
 // Shortened display name for menus/pills (e.g. "very-long-name…tail.png").
 QString shortFileName(const QString& path, qsizetype maxChars = 28);

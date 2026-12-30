@@ -127,11 +127,12 @@ struct Rig {
             calls.hung.append(image);
             calls.hungProjects.append(p);
         };
-        hooks.save = [this](const QImage& image, const QString& path) {
+        hooks.save = [this](const QImage& image, const PictureTarget& target) {
+            const auto& path = target.path;
             calls.saved.append(image);
             calls.savedPaths.append(path);
         };
-        hooks.chooseSavePath = [this](QQuickWindow*, QSize) { ++calls.savePickers; return savePath; };
+        hooks.chooseSavePath = [this](QQuickWindow*, const QImage&) { ++calls.savePickers; return PictureTarget {savePath}; };
         hooks.pin = [this](const QImage& image, const QByteArray&, QPoint at) {
             calls.pinned.append(image);
             calls.pinnedAt.append(at);
@@ -1776,7 +1777,8 @@ private slots:
             int pickerCalls = 0;
             QSize pickerSize;
             CaptureEditor::Hooks hooks;
-            hooks.save = [&](const QImage&, const QString& path) {
+            hooks.save = [&](const QImage&, const PictureTarget& target) {
+                const auto& path = target.path;
                 ++saveOtherCalls;
                 savedOtherPath = path;
             };
@@ -1784,10 +1786,10 @@ private slots:
                 ++saveSourceCalls;
                 savedSourcePath = path;
             };
-            hooks.chooseSavePath = [&](QQuickWindow*, QSize size) {
+            hooks.chooseSavePath = [&](QQuickWindow*, const QImage& image) {
                 ++pickerCalls;
-                pickerSize = size;
-                return u"C:\\chosen\\copy.png"_s;
+                pickerSize = image.size();
+                return PictureTarget {u"C:\\chosen\\copy.png"_s};
             };
             editor.setHooks(std::move(hooks));
             editor.setMetrics({1000, 700}, 1.0);
@@ -1827,12 +1829,13 @@ private slots:
             QString pdfReturn;
             CaptureEditor pdfEditor;
             CaptureEditor::Hooks pdfHooks;
-            pdfHooks.chooseSavePdfPath = [&](QQuickWindow*, const QString& base, QSize) {
+            pdfHooks.chooseSavePdfPath = [&](QQuickWindow*, const QString& base, const QImage&) {
                 ++pdfPickerCalls;
                 pdfBaseArg = base;
-                return pdfReturn;
+                return PictureTarget {pdfReturn};
             };
-            pdfHooks.save = [&](const QImage&, const QString& path) {
+            pdfHooks.save = [&](const QImage&, const PictureTarget& target) {
+                const auto& path = target.path;
                 ++saveOtherCalls;
                 savedOtherPath = path;
             };

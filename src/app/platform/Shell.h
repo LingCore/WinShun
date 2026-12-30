@@ -14,6 +14,8 @@
 #include <string>
 #include <vector>
 
+struct IFileDialog;
+
 // Thin wrappers over Explorer/Shell behaviour.
 namespace ws::shell {
 
@@ -242,6 +244,8 @@ QString pickFolder(HWND owner, const QString& title, const QString& start = {});
 // The standard "open file" dialog (modal), for one file of the kinds in
 // `filters` ({"插件压缩包", "*.zip;*.wsplugin"} pairs). Empty when cancelled.
 QString pickFile(HWND owner, const QString& title, const std::vector<std::pair<QString, QString>>& filters);
+using ShowSaveDialog = std::function<HRESULT(IFileDialog*, HWND)>;
+
 struct SaveFileFilter {
     QString name;      // display label, e.g. "PDF 文档"
     QString pattern;   // semicolon-separated glob(s), e.g. "*.pdf" or "*.jpg;*.jpeg"
@@ -255,7 +259,7 @@ QString pickSaveFile(HWND owner, const QString& title, const QString& fileName, 
 // The same, offering several file types in the dialog's format dropdown;
 // `defaultFilterIndex` (0-based) selects the initial entry.
 QString pickSaveFile(HWND owner, const QString& title, const QString& fileName,
-    const std::vector<SaveFileFilter>& filters, int defaultFilterIndex = 0);
+    const std::vector<SaveFileFilter>& filters, int defaultFilterIndex = 0, const ShowSaveDialog& show = {});
 
 } // namespace ws::shell
 

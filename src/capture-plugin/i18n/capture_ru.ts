@@ -4600,6 +4600,18 @@ Esc — отмена</translation>
 <context>
     <name>ws::capture::PictureWrite</name>
     <message>
+        <source>画质</source>
+        <translation>Качество</translation>
+    </message>
+    <message>
+        <source>自动</source>
+        <translation>Авто</translation>
+    </message>
+    <message>
+        <source>文件大小</source>
+        <translation>Размер файла</translation>
+    </message>
+    <message>
         <source>PNG 图片</source>
         <translation>PNG-картинка</translation>
     </message>

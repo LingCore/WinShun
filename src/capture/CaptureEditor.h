@@ -2,6 +2,7 @@
 
 #include "AnnotationModel.h"
 #include "EditView.h"
+#include "SavePrefs.h"
 
 #include <QElapsedTimer>
 #include <QImage>
@@ -166,12 +167,12 @@ public:
         std::function<void(const QImage&, const QByteArray& project)> hang;
         // Alt+D, 加入拼图 (#802): into the 拼图 window, `where` (physical) it was on the screen.
         std::function<void(const QImage&, const QRect& where)> collage;
-        std::function<void(const QImage&, const QString& path)> save;
+        std::function<void(const QImage&, const PictureTarget& target)> save;
         // Direct save-back to an image file's original path (#427); falls back to `save` if unset.
         std::function<void(const QImage&, const QString& path)> saveSource;
-        std::function<QString(QQuickWindow*, QSize picture)> chooseSavePath; // empty path: keep editing
+        std::function<PictureTarget(QQuickWindow*, const QImage& picture)> chooseSavePath; // empty path: keep editing
         // Save as PDF picker (empty path: keep editing); falls back to chooseSavePath if unset.
-        std::function<QString(QQuickWindow*, const QString& baseName, QSize picture)> chooseSavePdfPath;
+        std::function<PictureTarget(QQuickWindow*, const QString& baseName, const QImage& picture)> chooseSavePdfPath;
         // F3: a pin of its own, its picture at `origin` (physical).
         std::function<void(const QImage&, const QByteArray& project, QPoint origin)> pin;
         // Optional richer pin callback carrying `sourcePath` (#427); falls back to `pin` if unset.

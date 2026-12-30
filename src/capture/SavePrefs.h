@@ -1,15 +1,25 @@
 #pragma once
 
+#include <QByteArray>
 #include <QSize>
 #include <QString>
 #include <QStringView>
 
 #include <algorithm>
+#include <future>
 
 namespace ws::capture {
 
 // The kinds of file a picture is saved as, in the order of the Save As dialog's list.
 enum class SaveFormat { Png, Pdf, Jpeg, Webp, Bmp, Tiff };
+
+// One Save As. The writer can use the same bytes even if the user clicks
+// Save before the size is ready. Only the background writer waits for them.
+struct PictureTarget {
+    QString path;
+    int quality = 0; // automatic
+    std::shared_future<QByteArray> preview;
+};
 
 // How the user has pictures saved: where 保存 puts them, what they are called, and as what.
 struct SavePrefs {

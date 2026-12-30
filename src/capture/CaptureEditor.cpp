@@ -1458,39 +1458,38 @@ void CaptureEditor::act(int action)
         // When editing a writable image file (#427), Save writes back to sourcePath.
         const bool pick = kind == Action::SaveAs || kind == Action::SavePdf
             || (kind == Action::Save && !toSource && !m_model.saveDirect());
-        QString path = toSource ? m_sourcePath : QString();
+        const QImage image = m_model.composed();
+        if (image.isNull())
+            break;
+        PictureTarget target {toSource ? m_sourcePath : QString()};
         if (pick) {
             const bool pdf = kind == Action::SavePdf;
             if (pdf ? (!m_hooks.chooseSavePdfPath && !m_hooks.chooseSavePath) : !m_hooks.chooseSavePath)
                 break;
-            const QSize size = m_model.cropRect().size();
             m_choosingSave = true;
             if (pdf && m_hooks.chooseSavePdfPath) {
                 const QString base = m_sourcePath.isEmpty() ? QString() : QFileInfo(m_sourcePath).completeBaseName();
-                path = m_hooks.chooseSavePdfPath(m_window, base, size);
+                target = m_hooks.chooseSavePdfPath(m_window, base, image);
             } else {
-                path = m_hooks.chooseSavePath(m_window, size);
+                target = m_hooks.chooseSavePath(m_window, image);
             }
             m_choosingSave = false;
-            if (path.isEmpty() || !m_open)
+            if (target.path.isEmpty() || !m_open)
                 break;
         }
-        const QImage image = m_model.composed();
-        if (image.isNull())
-            break;
         const QByteArray project = packProject();
         if (toSource) {
             // Keep the backing pin in sync with what was just saved back to disk.
             if (fromPin() && m_pin.alive && m_pin.alive() && m_pin.replace)
                 m_pin.replace(image, project);
             if (m_pin.saveSource)
-                m_pin.saveSource(image, path);
+                m_pin.saveSource(image, target.path);
             else if (m_hooks.saveSource)
-                m_hooks.saveSource(image, path);
+                m_hooks.saveSource(image, target.path);
             else if (m_hooks.save)
-                m_hooks.save(image, path);
+                m_hooks.save(image, target);
         } else if (m_hooks.save) {
-            m_hooks.save(image, path);
+            m_hooks.save(image, target);
         }
         if (m_hooks.record)
             m_hooks.record(image, project);

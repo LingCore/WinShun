@@ -20,7 +20,7 @@ QString g_saveReturn;
 int popupMenu(HWND, const std::vector<MenuItem>&, POINT, std::function<void()>) { return 0; }
 QString pickSaveFile(HWND, const QString&, const QString&, const QString&, const QString&) { return {}; }
 QString pickSaveFile(HWND, const QString& title, const QString& fileName, const std::vector<SaveFileFilter>& filters,
-    int defaultFilterIndex)
+    int defaultFilterIndex, const ShowSaveDialog&)
 {
     g_lastSaveCall = {title, fileName, filters, defaultFilterIndex};
     return g_saveReturn;
@@ -346,7 +346,8 @@ private slots:
             }
             return 0;
         };
-        cb.save = [&](const QImage& img, const QString& path) {
+        cb.save = [&](const QImage& img, const PictureTarget& target) {
+            const auto& path = target.path;
             if (!img.isNull()) {
                 ++saveCalls;
                 savedPath = path;

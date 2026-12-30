@@ -40,7 +40,7 @@ public:
     struct Callbacks {
         std::function<void(const QImage&, bool screenshot)> copy; // screenshot: the pin came from a capture
         std::function<void(const QImage&)> copyFile; // 复制为文件: on the clipboard as a PNG file (#589); empty: not offered
-        std::function<void(const QImage&, const QString& path)> save; // empty path: the Screenshots folder
+        std::function<void(const QImage&, const PictureTarget& target)> save; // empty path: the Screenshots folder
         // Direct save-back to the pin's original image file (#427); falls back to `save` if unset.
         std::function<void(PinWindow*, const QImage&, const QString& path)> saveSource;
         std::function<void(const QImage&, double dpr, const QRect& picture)> ocr;

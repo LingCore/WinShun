@@ -54,13 +54,13 @@ namespace ws::capture {
 // thread. The capture's Ctrl+S and the pins' 保存 / 另存为… alike. With
 // `hdr` (the picture's pixels as an HDR monitor showed them), a JPEG XR
 // beside it, of the same name (GitHub #133).
-void saveImage(std::jthread& thread, QObject* context, const QImage& image, const QString& path,
+void saveImage(std::jthread& thread, QObject* context, const QImage& image, const PictureTarget& target,
     std::function<void(const QString& path, const QString& error)> done, const SavePrefs& prefs = {},
     std::shared_ptr<const HdrPixels> hdr = {}, const QString& sourceApp = {});
 
 // Native Save As for a screenshot window. Empty means cancelled.
-QString chooseScreenshotSavePath(QQuickWindow* owner, SaveFormat defaultFormat = SaveFormat::Png,
-    const QString& suggestedBaseName = {}, const QString& nameFormat = {}, QSize imageSize = {},
+PictureTarget chooseScreenshotSavePath(QQuickWindow* owner, SaveFormat defaultFormat = SaveFormat::Png,
+    const QString& suggestedBaseName = {}, const QString& nameFormat = {}, const QImage& image = {},
     const QString& sourceApp = {});
 
 // The screen capture: the grabber thread and per-monitor overlay windows (CaptureOverlay.qml)
@@ -343,7 +343,7 @@ public:
     static constexpr int kDraftMs = 10 * 60 * 1000;
     // Ctrl+S, 保存 on a pin: into the Screenshots folder (or `path`), off the
     // GUI thread; saved() tells how it went.
-    void save(const QImage& image, const QString& path = {}, std::shared_ptr<const HdrPixels> hdr = {});
+    void save(const QImage& image, const PictureTarget& target = {}, std::shared_ptr<const HdrPixels> hdr = {});
 
 private:
     void enqueueAutoSave(const QImage& image, std::shared_ptr<const HdrPixels> hdr = {});

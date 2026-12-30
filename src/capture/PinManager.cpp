@@ -180,7 +180,7 @@ PinWindow* PinManager::add(const QImage& image, QPoint origin, bool screenshot, 
             if (m_callbacks.saveSource)
                 m_callbacks.saveSource(pin, pin->image(), pin->sourcePath());
             else if (m_callbacks.save)
-                m_callbacks.save(pin->image(), pin->sourcePath());
+                m_callbacks.save(pin->image(), {pin->sourcePath()});
             return;
         }
         if (m_callbacks.save)
@@ -1054,7 +1054,7 @@ void PinManager::showMenu(PinWindow* pin, POINT at)
             if (m_callbacks.saveSource)
                 m_callbacks.saveSource(pin, pin->image(), pin->sourcePath());
             else if (m_callbacks.save)
-                m_callbacks.save(pin->image(), pin->sourcePath());
+                m_callbacks.save(pin->image(), {pin->sourcePath()});
         }
         break;
     case SaveCommand:
@@ -1078,11 +1078,12 @@ void PinManager::showMenu(PinWindow* pin, POINT at)
             else if (suffix == u"tif" || suffix == u"tiff")
                 format = SaveFormat::Tiff;
         }
-        const QString path = choosePictureSavePath(hwnd, pdf ? tr("保存为 PDF") : tr("另存为"), format,
+        const QImage image = pin->image();
+        const auto target = choosePictureSavePath(hwnd, pdf ? tr("保存为 PDF") : tr("另存为"), format,
             source.isEmpty() ? QString() : QFileInfo(source).completeBaseName(),
-            prefs.nameFormat, pin->image().size());
-        if (!path.isEmpty() && m_callbacks.save && std::ranges::find(m_pins, pin, &std::unique_ptr<PinWindow>::get) != m_pins.end())
-            m_callbacks.save(pin->image(), path);
+            prefs.nameFormat, image);
+        if (!target.path.isEmpty() && m_callbacks.save && std::ranges::find(m_pins, pin, &std::unique_ptr<PinWindow>::get) != m_pins.end())
+            m_callbacks.save(image, target);
         break;
     }
     case EditCommand:

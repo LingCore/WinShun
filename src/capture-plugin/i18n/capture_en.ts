@@ -4600,6 +4600,18 @@ Click Edit (Enter), then drag an edge to crop or use the redaction tool.</transl
 <context>
     <name>ws::capture::PictureWrite</name>
     <message>
+        <source>画质</source>
+        <translation>Quality</translation>
+    </message>
+    <message>
+        <source>自动</source>
+        <translation>Auto</translation>
+    </message>
+    <message>
+        <source>文件大小</source>
+        <translation>File size</translation>
+    </message>
+    <message>
         <source>PNG 图片</source>
         <translation>PNG image</translation>
     </message>

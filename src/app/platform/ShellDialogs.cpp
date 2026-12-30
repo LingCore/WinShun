@@ -63,14 +63,14 @@ public:
     }
 };
 
-HRESULT showPicker(IFileDialog* dialog, HWND owner)
+HRESULT showPicker(IFileDialog* dialog, HWND owner, const ShowSaveDialog& show = {})
 {
     if (t_pickerCancelled && t_pickerCancelled->load())
         return HRESULT_FROM_WIN32(ERROR_CANCELLED);
     const auto events = Microsoft::WRL::Make<PickerEvents>();
     DWORD cookie = 0;
     const HRESULT advised = dialog->Advise(events.Get(), &cookie);
-    const HRESULT result = dialog->Show(owner);
+    const HRESULT result = show ? show(dialog, owner) : dialog->Show(owner);
     if (SUCCEEDED(advised))
         dialog->Unadvise(cookie);
     return result;
@@ -342,7 +342,7 @@ QString pickSaveFile(
 }
 
 QString pickSaveFile(HWND owner, const QString& title, const QString& fileName,
-    const std::vector<SaveFileFilter>& filters, int defaultFilterIndex)
+    const std::vector<SaveFileFilter>& filters, int defaultFilterIndex, const ShowSaveDialog& show)
 {
     return runPicker([&] {
         const HRESULT init = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
@@ -377,7 +377,7 @@ QString pickSaveFile(HWND owner, const QString& title, const QString& fileName,
                 && (defaultExt.isEmpty() || SUCCEEDED(dialog->SetDefaultExtension(reinterpret_cast<LPCWSTR>(defaultExt.utf16()))))
                 && SUCCEEDED(dialog->SetFileName(reinterpret_cast<LPCWSTR>(fileName.utf16())))
                 && SUCCEEDED(dialog->SetTitle(reinterpret_cast<LPCWSTR>(title.utf16())))
-                && SUCCEEDED(showPicker(dialog.Get(), owner)) && SUCCEEDED(dialog->GetResult(&item))
+                && SUCCEEDED(showPicker(dialog.Get(), owner, show)) && SUCCEEDED(dialog->GetResult(&item))
                 && SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
                 result = onDisk(item.Get(), path, false);
                 ::CoTaskMemFree(path);

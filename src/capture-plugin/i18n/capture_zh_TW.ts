@@ -4598,6 +4598,18 @@
 <context>
     <name>ws::capture::PictureWrite</name>
     <message>
+        <source>画质</source>
+        <translation>畫質</translation>
+    </message>
+    <message>
+        <source>自动</source>
+        <translation>自動</translation>
+    </message>
+    <message>
+        <source>文件大小</source>
+        <translation>檔案大小</translation>
+    </message>
+    <message>
         <source>PNG 图片</source>
         <translation>PNG 圖片</translation>
     </message>
