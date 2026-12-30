@@ -16,6 +16,7 @@
 #include <mutex>
 #include <string_view>
 #include <thread>
+#include <tuple>
 #include <unordered_set>
 #include <utility>
 
@@ -712,7 +713,7 @@ bool foldedLess(std::string_view a, std::string_view b) noexcept
 }
 
 // The children a directory already has in the index, found by name ignoring
-// ASCII case. One sorted array per walker thread, reused for every directory:
+// ASCII case. One array per walker thread, reused for every directory:
 // a node-based map allocated per child and left megabytes of freed nodes in
 // the heap after each walk. Names that differ only in case (case-sensitive
 // folders) each keep their own entry; so do a file and a folder of one name,
@@ -725,7 +726,8 @@ public:
         m_children.clear();
         for (EntryId c = index.entry(dir).firstChild(); c != kNoEntry; c = index.entry(c).nextSibling)
             m_children.push_back({index.name(c), c, index.scan(c).isDir()});
-        std::sort(m_children.begin(), m_children.end(), byName);
+        if (!small())
+            std::sort(m_children.begin(), m_children.end(), byName);
     }
 
     // Takes the child that is `name`, a folder or a file as it is, in this
@@ -752,6 +754,10 @@ private:
         EntryId id;
         bool folder = false;
     };
+    // For a handful of children an exact scan costs less than sorting and
+    // binary searching each name. Bound the scan for wide directories.
+    bool small() const noexcept { return m_children.size() <= 16; }
+
     static bool byName(const Child& a, const Child& b) noexcept { return foldedLess(a.name, b.name); }
 
     // Of several that fit (a share keeps what is gone from it until that is
@@ -759,7 +765,10 @@ private:
     // oldest. Another one each time would be filled again at each reading.
     EntryId take(std::string_view name, bool folder, bool same)
     {
-        const auto [first, last] = std::equal_range(m_children.begin(), m_children.end(), Child {name, kNoEntry}, byName);
+        auto first = m_children.begin();
+        auto last = m_children.end();
+        if (!small())
+            std::tie(first, last) = std::equal_range(first, last, Child {name, kNoEntry}, byName);
         auto pick = last;
         for (auto it = first; it != last; ++it) {
             if (it->id == kNoEntry)
@@ -767,8 +776,11 @@ private:
             const bool spelled = it->name == name;
             const bool kind = it->folder == folder;
             const bool fits = same ? spelled && kind : spelled != kind && (spelled || !m_exactCase);
+            // Only a possible case-only rename needs folding in an unsorted scan.
+            if (!fits || (small() && !spelled && !text::equalsIgnoreAsciiCase(it->name, name)))
+                continue;
             // A rename before a replacement: it keeps what the folder holds.
-            if (fits && (pick == last || kind > (pick->folder == folder) || (kind == (pick->folder == folder) && it->id < pick->id)))
+            if (pick == last || kind > (pick->folder == folder) || (kind == (pick->folder == folder) && it->id < pick->id))
                 pick = it;
         }
         return pick == last ? kNoEntry : std::exchange(pick->id, kNoEntry);

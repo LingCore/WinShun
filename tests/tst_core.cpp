@@ -8846,6 +8846,51 @@ private slots:
         QCOMPARE(names, (std::vector<std::string> {"NEW.txt", "x.txt"}));
     }
 
+    void crawlerChildMapBoundary()
+    {
+        const Crawler crawler({});
+        // The same reconciliation with a linear scan and with a sorted range.
+        for (const int count : {16, 17}) {
+            for (const bool wsl : {false, true}) {
+                FileIndex index;
+                const EntryId root = index.addRoot(wsl ? "\\\\wsl.localhost\\Ubuntu" : "C:");
+                const EntryId unrelated = index.add(root, "miss.txt", 0);
+                const EntryId older = index.add(root, "Dupe.txt", 0);
+                const EntryId newer = index.add(root, "DUPE.TXT", 0);
+                const EntryId folder = index.add(root, "swap", EntryFlag::Directory);
+                const EntryId stable = index.add(root, "keep", 0);
+                std::vector<EntryId> expected {unrelated, newer, folder};
+                if (wsl)
+                    expected.push_back(older);
+                for (int i = 5; i < count; ++i)
+                    expected.push_back(index.add(root, "gone-" + std::to_string(i), 0));
+
+                const Crawler::Lister list = [&](const Crawler::Root& dir, DirListing& out) {
+                    out.clear();
+                    for (const auto name : {"dupe.txt", "swap", "keep"})
+                        crawler.addToListing(out, dir, name, {}, 0, false, 0, 0);
+                    return true;
+                };
+                const std::wstring path = wsl ? L"\\\\wsl.localhost\\Ubuntu" : L"C:";
+                std::vector<EntryId> gone;
+                QVERIFY(crawler.sync(index, {{root, path, 0}}, 1, false, {}, list, &gone, nullptr));
+                QVERIFY(std::ranges::is_permutation(gone, expected));
+                QVERIFY(index.scan(folder).isDir());
+                for (const EntryId id : gone)
+                    index.remove(id);
+
+                QCOMPARE(index.liveCount(), std::size_t {4});
+                QCOMPARE(index.findPath(path + L"\\keep"), stable);
+                const EntryId file = index.findPath(path + L"\\swap");
+                QVERIFY(file != kNoEntry && file != folder && !index.scan(file).isDir());
+                const EntryId renamed = index.findPath(path + L"\\dupe.txt");
+                QVERIFY(renamed != kNoEntry);
+                QCOMPARE(index.name(renamed), std::string_view("dupe.txt"));
+                QCOMPARE(renamed == older, !wsl); // WSL adds a distinct name, Windows reuses the oldest match.
+            }
+        }
+    }
+
     void uncPaths()
     {
         QCOMPARE(unc::normalize(L"\\\\Host\\Share\\"), std::wstring(L"\\\\Host\\Share"));
