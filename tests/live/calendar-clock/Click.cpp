@@ -1,5 +1,6 @@
 #include "NativeFace.h"
 #include <winrt/Windows.UI.Xaml.Controls.Primitives.h>
+#include <winrt/Windows.UI.Xaml.Documents.h>
 #include <winrt/Windows.UI.Xaml.Hosting.h>
 #include <windows.ui.xaml.hosting.desktopwindowxamlsource.h>
 #include <cstdio>
@@ -58,6 +59,73 @@ int main(int argc, char** argv)
         link::Face face {L"10:10", L"12/30", 0, 0};
         ShowWindow(host, SW_SHOW);
         const bool adjacent = mode == "Adjacent";
+        if (mode == "SingleLine") {
+            test.sink = host;
+            outer.UpdateLayout();
+            link::Face oneLine {L"12:34:56", L"", 0, 0};
+            if (!test.apply(host, oneLine))
+                return 9;
+            const bool collapsedFirst = date.Visibility() == x::Visibility::Collapsed;
+            const bool tabular = x::Documents::Typography::GetNumeralAlignment(time) == x::FontNumeralAlignment::Tabular;
+            // Simulate Explorer forcing DateInnerTextBlock back to Visible on a tick.
+            date.Visibility(x::Visibility::Visible);
+            const bool reapplied = test.apply(host, oneLine) && date.Visibility() == x::Visibility::Collapsed;
+            test.clear();
+            const bool restoredVis = date.Visibility() == x::Visibility::Visible;
+            const bool restoredText = time.Text() == L"08:00";
+            const bool restoredNum = x::Documents::Typography::GetNumeralAlignment(time) == x::FontNumeralAlignment::Normal;
+            printf("collapsedFirst=%d tabular=%d reapplied=%d restoredVis=%d restoredText=%d restoredNum=%d\n",
+                collapsedFirst, tabular, reapplied, restoredVis, restoredText, restoredNum);
+            src.Close();
+            DestroyWindow(host);
+            return collapsedFirst && tabular && reapplied && restoredVis && restoredText && restoredNum ? 0 : 10;
+        }
+        if (mode == "OuterTip") {
+            test.sink = host;
+            test.button = outer;
+            x::Controls::Grid bell;
+            outer.Children().Append(bell);
+            // Attach ToolTip directly to outer button (as Windows 11 NotificationCenterButton does),
+            // leaving parent/icon without a local ToolTip.
+            outer.UpdateLayout();
+            using Tips = x::Controls::ToolTipService;
+            x::Controls::ToolTip outerTip;
+            outerTip.Content(winrt::box_value(L"Wednesday, December 30, 2026"));
+            Tips::SetToolTip(outer, outerTip);
+            auto checkOpen = [&](bool hoverClock) {
+                test.setHovering(hoverClock);
+                outerTip.PlacementTarget(outer);
+                if (!outerTip.XamlRoot())
+                    outerTip.XamlRoot(parent.XamlRoot());
+                outerTip.IsOpen(true);
+                for (int i = 0; i < 15; ++i) {
+                    MSG m;
+                    while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
+                        if (m.hwnd == host && m.message == refresh)
+                            test.apply(host, face);
+                        TranslateMessage(&m);
+                        DispatchMessageW(&m);
+                    }
+                    Sleep(10);
+                }
+                const bool visible = outerTip.IsOpen() && outerTip.Visibility() == x::Visibility::Visible;
+                outerTip.IsOpen(false);
+                return visible;
+            };
+            const bool before = checkOpen(true);
+            if (!test.apply(host, face))
+                return 11;
+            // Suppress immediately before opening when hovering the clock (without polling closeFlyout).
+            const bool duringClock = checkOpen(true);
+            // Moving away from clock onto sibling bell should allow the outer tooltip again.
+            const bool duringBell = checkOpen(false);
+            test.clear();
+            const bool after = checkOpen(true);
+            printf("outerTip before=%d duringClock=%d duringBell=%d after=%d\n", before, duringClock, duringBell, after);
+            src.Close();
+            DestroyWindow(host);
+            return before && !duringClock && duringBell && after ? 0 : 12;
+        }
         if (mode == "Popup" || mode == "Open" || mode == "Flyout" || adjacent) {
             test.sink = host;
             x::Controls::Grid bell;

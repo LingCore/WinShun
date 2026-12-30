@@ -10,6 +10,7 @@ Window {
     property var entry: null
     readonly property var info: planner.month
     readonly property int unit: Theme.step
+    readonly property real dpr: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
     readonly property int desiredHeight: 558 + unit * 56
     property int available: desiredHeight
     width: 416 + unit * 42
@@ -17,6 +18,9 @@ Window {
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
     color: Theme.page
     title: qsTr("时钟与日历")
+    WindowEdge {
+        fill: Theme.page
+    }
     function back() {
         page = 0
         grid.forceActiveFocus()
@@ -48,10 +52,12 @@ Window {
             Layout.rightMargin: 10
             Layout.preferredHeight: 54 + panel.unit * 4
             spacing: 2
+            Accessible.role: Accessible.Pane
             CalendarKey {
                 visible: panel.page !== 0
                 icon: "arrow-left"
                 hint: qsTr("返回")
+                dpr: panel.dpr
                 onClicked: panel.back()
             }
             Text {
@@ -69,29 +75,34 @@ Window {
                 visible: !panel.page
                 text: qsTr("今天")
                 flat: false
+                dpr: panel.dpr
                 onClicked: panel.planner.select("")
             }
             CalendarKey {
                 visible: !panel.page
                 icon: "caret-left"
                 hint: qsTr("上个月")
+                dpr: panel.dpr
                 onClicked: panel.planner.move(-1, 0)
             }
             CalendarKey {
                 visible: !panel.page
                 icon: "caret-right"
                 hint: qsTr("下个月")
+                dpr: panel.dpr
                 onClicked: panel.planner.move(1, 0)
             }
             CalendarKey {
                 visible: !panel.page
                 icon: "gear-six"
                 hint: qsTr("任务栏时钟")
+                dpr: panel.dpr
                 onClicked: panel.page = 2
             }
             CalendarKey {
                 icon: "x"
                 hint: qsTr("关闭")
+                dpr: panel.dpr
                 onClicked: panel.hide()
             }
         }
@@ -110,6 +121,7 @@ Window {
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 0
+            Accessible.role: Accessible.Pane
             MonthGrid {
                 id: grid
                 Layout.fillWidth: true
@@ -118,6 +130,7 @@ Window {
                 Layout.preferredHeight: 26 + panel.info.weeks * (48 + panel.unit * 6)
                 Layout.minimumHeight: 26 + panel.info.weeks * (40 + panel.unit * 5)
                 planner: panel.planner
+                dpr: panel.dpr
                 Keys.onReturnPressed: panel.edit(null)
             }
             Text {
@@ -130,7 +143,7 @@ Window {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.topMargin: 9
-                height: Theme.edge(panel.Screen.devicePixelRatio)
+                height: Theme.edge(panel.dpr)
                 color: Theme.divider
             }
             Rectangle {
@@ -138,6 +151,7 @@ Window {
                 Layout.fillHeight: true
                 Layout.minimumHeight: 98
                 color: Theme.card
+                Accessible.role: Accessible.Pane
                 RowLayout {
                     id: selected
                     anchors.left: parent.left
@@ -167,6 +181,7 @@ Window {
                         text: qsTr("添加提醒")
                         highlighted: true
                         flat: false
+                        dpr: panel.dpr
                         onClicked: panel.edit(null)
                     }
                 }
@@ -177,7 +192,7 @@ Window {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.leftMargin: 10
-                    anchors.rightMargin: 10
+                    anchors.rightMargin: agendaScroll.visible ? agendaScroll.width : 10
                     anchors.bottomMargin: 6
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
@@ -186,7 +201,7 @@ Window {
                         id: eventRow
                         required property var modelData
                         readonly property var row: modelData
-                        width: list.width - 6
+                        width: list.width
                         height: 51 + panel.unit * 6
                         radius: Theme.controlRadius
                         color: touch.containsMouse || activeFocus ? Theme.hover : "transparent"
@@ -248,10 +263,12 @@ Window {
                     }
                 }
                 ListScrollBar {
+                    id: agendaScroll
                     anchors.right: parent.right
                     anchors.top: list.top
                     anchors.bottom: list.bottom
                     flickable: list
+                    dpr: panel.dpr
                 }
             }
         }

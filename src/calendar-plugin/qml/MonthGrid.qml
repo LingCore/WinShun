@@ -5,11 +5,18 @@ import WinShun
 FocusScope {
     id: grid
     required property Planner planner
+    property real dpr: 1
+    property Item hoveredCell: null
+    property string hoveredTip: ""
     readonly property var info: planner.month
     readonly property int cellWidth: Math.floor(width / 7)
     readonly property int cellHeight: Math.floor((height - 26) / info.weeks)
     focus: true
     activeFocusOnTab: true
+    onInfoChanged: {
+        hoveredCell = null
+        hoveredTip = ""
+    }
     Keys.onLeftPressed: planner.move(0, -1)
     Keys.onRightPressed: planner.move(0, 1)
     Keys.onUpPressed: planner.move(0, -7)
@@ -67,15 +74,17 @@ FocusScope {
                 Rectangle {
                     anchors.fill: parent
                     anchors.margins: 1
-                    radius: Theme.controlRadius + 3
+                    radius: Theme.largeControlRadius
                     color: cell.chosen ? Theme.accentFill : hit.containsMouse ? Theme.hover
                         : cell.day.today ? Theme.accentTint : "transparent"
-                    border.width: cell.day.today && !cell.chosen || cell.chosen && grid.activeFocus ? 1 : 0
-                    border.color: cell.chosen ? Theme.accentText : Theme.accent
+                    border.width: cell.day.today && !cell.chosen ? Theme.edge(grid.dpr) : 0
+                    border.color: Theme.accent
                 }
                 Column {
                     anchors.centerIn: parent
+                    anchors.verticalCenterOffset: cell.day.mark ? -3 : -1
                     width: parent.width - 6
+                    spacing: 1
                     Text {
                         width: parent.width
                         horizontalAlignment: Text.AlignHCenter
@@ -83,6 +92,7 @@ FocusScope {
                         color: cell.ink
                         font.pixelSize: Theme.fontTitle
                         font.weight: cell.day.today || cell.chosen ? Theme.fontStrong : Font.Normal
+                        font.preferTypoLineMetrics: true
                     }
                     Text {
                         width: parent.width
@@ -91,6 +101,7 @@ FocusScope {
                         color: cell.chosen || cell.day.special && cell.day.current ? cell.ink
                             : cell.day.current ? Theme.subtext : Theme.faint
                         font.pixelSize: Theme.fontCaption
+                        font.preferTypoLineMetrics: true
                         fontSizeMode: Text.HorizontalFit
                         minimumPixelSize: 9
                         elide: Text.ElideRight
@@ -101,33 +112,46 @@ FocusScope {
                     anchors.rightMargin: 4
                     y: 2
                     text: cell.off ? qsTr("休") : cell.work ? qsTr("班") : ""
-                    font.pixelSize: 10
+                    font.pixelSize: [10, 10, 12][Theme.step]
                     color: cell.ink
                 }
                 Rectangle {
                     visible: cell.day.mark
-                    x: 6
-                    y: 8
-                    width: 5
-                    height: 5
-                    radius: 3
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 3
+                    width: 4
+                    height: 4
+                    radius: Theme.pillRadius(4)
                     color: cell.chosen ? Theme.accentText : Theme.accentFill
                 }
                 MouseArea {
                     id: hit
                     anchors.fill: parent
                     hoverEnabled: true
+                    onContainsMouseChanged: {
+                        if (containsMouse) {
+                            grid.hoveredCell = cell
+                            grid.hoveredTip = cell.Accessible.name
+                        } else if (grid.hoveredCell === cell) {
+                            grid.hoveredCell = null
+                            grid.hoveredTip = ""
+                        }
+                    }
                     onClicked: {
+                        gridTip.dismiss()
                         grid.forceActiveFocus()
                         grid.planner.select(cell.day.iso)
                     }
                 }
-                HoverTip {
-                    target: hit.containsMouse ? cell : null
-                    text: cell.Accessible.name
-                    delay: 550
-                }
             }
         }
+    }
+    HoverTip {
+        id: gridTip
+        target: grid.hoveredCell
+        text: grid.hoveredTip
+        dpr: grid.dpr
+        delay: 550
     }
 }

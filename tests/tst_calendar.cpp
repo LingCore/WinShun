@@ -1,4 +1,5 @@
 #include "Calendar.h"
+#include "ClockLink.h"
 #include "Planner.h"
 #include "Manifest.h"
 
@@ -152,6 +153,89 @@ private slots:
         QCOMPARE(e.due({2028, 1, 1}, {12, 0}), QDate(2028, 1, 1));
         e.lead = -1;
         QVERIFY(!e.due({2028, 1, 1}, {12, 0}).isValid());
+    }
+
+    void flexibleDateAndTimeInput()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        Planner p(dir.path());
+        QVERIFY(p.save(-1,
+            {{u"title"_s, u"短格式日期"_s}, {u"date"_s, u"2027-1-5"_s}, {u"kind"_s, Countdown}, {u"moon"_s, false},
+                {u"lead"_s, 0}, {u"time"_s, u"9:5"_s}}));
+        QCOMPARE(p.agenda().first().toMap().value(u"date"_s).toString(), u"2027-01-05"_s);
+        QCOMPARE(p.agenda().first().toMap().value(u"time"_s).toString(), u"09:05"_s);
+        QVERIFY(p.save(0,
+            {{u"title"_s, u"斜杠日期"_s}, {u"date"_s, u"2027/2/6"_s}, {u"kind"_s, Countdown}, {u"moon"_s, false},
+                {u"lead"_s, 0}, {u"time"_s, u"8:30"_s}}));
+        QCOMPARE(p.agenda().first().toMap().value(u"date"_s).toString(), u"2027-02-06"_s);
+        QCOMPARE(p.agenda().first().toMap().value(u"time"_s).toString(), u"08:30"_s);
+    }
+
+    void coOccurringFestivalsInDescription()
+    {
+        const auto restore = qScopeGuard([locale = QLocale()] { QLocale::setDefault(locale); });
+        QLocale::setDefault(QLocale(QLocale::Chinese, QLocale::China));
+        Planner p(QString {});
+        // 2031-10-01 is both Mid-Autumn Festival (lunar 8/15) and National Day (Oct 1).
+        const QString desc = p.describe(u"2031-10-01"_s);
+        QVERIFY2(desc.contains(u"中秋"_s) && desc.contains(u"国庆"_s), qPrintable(desc));
+    }
+
+    void clockTextQuotesAndValidation()
+    {
+        const auto restore = qScopeGuard([locale = QLocale()] { QLocale::setDefault(locale); });
+        QLocale::setDefault(QLocale(QLocale::Chinese, QLocale::China));
+        const QDateTime now(QDate(2027, 2, 6), QTime(13, 14, 15));
+        QCOMPARE(Planner::clockText(now, u"HH:mm '{lunar}'"_s), u"13:14 正月初一"_s);
+        QCOMPARE(Planner::clockText(now, u"'{lunar}' HH:mm"_s), u"正月初一 13:14"_s);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        // Nested missing data directory must be created automatically on store.
+        const QString nested = dir.filePath(u"nested/sub"_s);
+        Planner p(nested);
+        QVERIFY(p.configure({{u"enabled"_s, false}, {u"top"_s, u""_s}, {u"bottom"_s, u""_s}, {u"font"_s, 0}, {u"tone"_s, 0}}));
+        QVERIFY(QFile::exists(nested + u"/calendar.json"_s));
+    }
+
+    void boundaryYear1901Marks()
+    {
+        Planner p(QString {});
+        p.select(u"1901-01-15"_s);
+        const auto m = p.month();
+        QCOMPARE(m.value(u"selected"_s).toString(), u"1901-01-15"_s);
+        QVERIFY(!m.value(u"days"_s).toList().isEmpty());
+        // Lunar event on 1901-01-15 must not break when grid start falls in 1900-12-31.
+        Event e {u"边界"_s, {1901, 1, 15}, Birthday, true};
+        QCOMPARE(e.next({1900, 12, 31}), QDate(1901, 1, 15));
+        Event early {u"早年"_s, {1901, 2, 19}, Birthday, true};
+        QCOMPARE(early.next({1900, 12, 31}), QDate(1901, 2, 19));
+        // Visible spill-over cell 2101-01-01 in December 2100 grid must still describe cleanly.
+        QVERIFY(!p.describe(u"2101-01-01"_s).isEmpty());
+    }
+
+    void watchdogAndDismissGuard()
+    {
+        link::Watchdog wd;
+        wd.sent(1000);
+        QVERIFY(!wd.timedOut(5000));
+        wd.acked();
+        // After a long sleep jump (1 hour), no reply was pending so no false timeout.
+        QVERIFY(!wd.timedOut(3'605'000));
+        // A genuinely unanswered send trips after 10 seconds.
+        wd.sent(3'605'000);
+        QVERIFY(!wd.timedOut(3'614'999));
+        QVERIFY(wd.timedOut(3'615'001));
+        wd.reset();
+        QVERIFY(!wd.timedOut(3'620'000));
+
+        link::DismissGuard guard;
+        QVERIFY(!guard.shouldSuppressOpen(5000));
+        guard.noteFocusHide(5000);
+        QVERIFY(guard.shouldSuppressOpen(5150));
+        QVERIFY(!guard.shouldSuppressOpen(5400));
+        guard.clear();
+        QVERIFY(!guard.shouldSuppressOpen(5150));
     }
 };
 

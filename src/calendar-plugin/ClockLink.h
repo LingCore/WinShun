@@ -8,8 +8,8 @@
 namespace ws::calendar::link {
 // Explorer can still have the previous version loaded after a plugin update.
 // Match the class and receiver to the implementation of the input handlers.
-inline constexpr CLSID clockClass {0x01a2c593, 0xa7ff, 0x7b85, {0x91, 0x24, 0xbe, 0x40, 0x34, 0x01, 0x69, 0x0e}};
-inline constexpr wchar_t receiver[] = L"WinShun.Clock.Xaml.6";
+inline constexpr CLSID clockClass {0x01a2c5a1, 0xb812, 0x7c41, {0x95, 0x42, 0xc3, 0x19, 0x57, 0x82, 0x3a, 0x1f}};
+inline constexpr wchar_t receiver[] = L"WinShun.Clock.Xaml.7";
 enum class Gesture : WPARAM { Tap, Context, DoubleTap };
 inline constexpr wchar_t sender[] = L"WinShun.Calendar.1";
 inline constexpr UINT clicked = WM_APP + 67;
@@ -27,6 +27,36 @@ struct Face {
         return time[0] && time[95] == 0 && date[95] == 0 && font >= 0 && font <= 2 && tone >= 0 && tone <= 2;
     }
     bool operator==(const Face&) const = default;
+};
+struct Watchdog {
+    ULONGLONG sentAt = 0;
+    bool waiting = false;
+    void sent(ULONGLONG now) noexcept
+    {
+        if (!waiting) {
+            sentAt = now;
+            waiting = true;
+        }
+    }
+    void acked() noexcept
+    {
+        waiting = false;
+        sentAt = 0;
+    }
+    void reset() noexcept { acked(); }
+    bool timedOut(ULONGLONG now, ULONGLONG limitMs = 10000) const noexcept
+    {
+        return waiting && now >= sentAt && (now - sentAt) > limitMs;
+    }
+};
+struct DismissGuard {
+    ULONGLONG hiddenAt = 0;
+    void noteFocusHide(ULONGLONG now) noexcept { hiddenAt = now; }
+    void clear() noexcept { hiddenAt = 0; }
+    bool shouldSuppressOpen(ULONGLONG now, ULONGLONG windowMs = 300) const noexcept
+    {
+        return hiddenAt != 0 && now >= hiddenAt && (now - hiddenAt) <= windowMs;
+    }
 };
 inline bool named(HWND window, const wchar_t* name)
 {

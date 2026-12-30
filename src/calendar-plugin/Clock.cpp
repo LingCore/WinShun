@@ -79,10 +79,21 @@ QString extension()
     const auto base = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
     if (id.isEmpty() || base.isEmpty())
         return {};
-    const auto dir = base + u"/clock/"_s + QString::fromLatin1(id);
+    const auto rootDir = base + u"/clock"_s;
+    const auto dir = rootDir + u'/' + QString::fromLatin1(id);
     const auto target = dir + u'/' + name;
     if (!QDir().mkpath(dir))
         return {};
+    // Best-effort cleanup of stale cached copies from earlier plugin versions
+    // (never recursive: delete only the known DLL and empty hash folder).
+    QDir clockCache(rootDir);
+    const auto currentId = QString::fromLatin1(id);
+    for (const auto& entry : clockCache.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        if (entry == currentId)
+            continue;
+        QFile::remove(clockCache.filePath(entry + u'/' + name));
+        clockCache.rmdir(entry);
+    }
     if (!QFile::exists(target) && !QFile::copy(source, target))
         return {};
     return digest(target) == id ? QDir::toNativeSeparators(target) : QString();
@@ -146,6 +157,12 @@ Clock::Clock()
     timer.setSingleShot(true);
     timer.setTimerType(Qt::PreciseTimer);
     connect(&timer, &QTimer::timeout, this, &Clock::tick);
+    hoverTimer.setSingleShot(true);
+    hoverTimer.setInterval(75);
+    connect(&hoverTimer, &QTimer::timeout, this, [this] {
+        if (hovering)
+            emit approached();
+    });
 }
 
 Clock::~Clock()
@@ -155,13 +172,20 @@ Clock::~Clock()
         DestroyWindow(sender);
 }
 
+void Clock::stop()
+{
+    clear();
+}
+
 void Clock::clear()
 {
     timer.stop();
+    hoverTimer.stop();
+    hovering = false;
     if (receiver && processOf(receiver) == shell)
         send(sender, receiver, nullptr);
     receiver = nullptr;
-    acknowledged = 0;
+    watchdog.reset();
 }
 
 void Clock::apply(QVariantMap settings)
@@ -170,6 +194,7 @@ void Clock::apply(QVariantMap settings)
     if (!prefs.value(u"enabled"_s).toBool()) {
         clear();
         blocked = false;
+        quickRestarts = 0;
         report({});
         return;
     }
@@ -212,11 +237,14 @@ void Clock::tick()
         return;
     }
     const auto now = GetTickCount64();
-    if (shell && shell != pid && started && now - started < 60000) {
+    if (shell && shell != pid) {
+        if (started && now - started < 60000 && ++quickRestarts >= 2) {
+            clear();
+            blocked = true;
+            report(tr("任务栏刚刚重启，已保留系统时钟。可搜索 cal 打开日历。"), E_ABORT);
+            return;
+        }
         clear();
-        blocked = true;
-        report(tr("任务栏刚刚重启，已保留系统时钟。可搜索 cal 打开日历。"), E_ABORT);
-        return;
     }
     shell = pid;
     receiver = endpoint(pid);
@@ -266,24 +294,20 @@ void Clock::tick()
     }
     time.toWCharArray(face.time);
     date.toWCharArray(face.date);
-    if (!send(sender, receiver, &face) || (acknowledged && now - acknowledged > 10000)) {
+    if (watchdog.timedOut(now) || !send(sender, receiver, &face)) {
         clear();
         report(tr("任务栏未响应，保留系统时钟并稍后重试。"), HRESULT_FROM_WIN32(ERROR_TIMEOUT));
         timer.start(5000);
         return;
     }
-    if (!acknowledged)
-        acknowledged = now;
+    watchdog.sent(now);
     const int interval = (top + bottom).contains(u's') ? 1000 : 30000;
     timer.start(interval - int(current.toMSecsSinceEpoch() % interval));
 }
 
 bool Clock::underPointer() const
 {
-    POINT point {};
-    GetCursorPos(&point);
-    const auto root = GetAncestor(WindowFromPoint(point), GA_ROOT);
-    return root && (link::named(root, L"Shell_TrayWnd") || link::named(root, L"Shell_SecondaryTrayWnd"));
+    return hovering;
 }
 
 LRESULT CALLBACK Clock::receive(HWND w, UINT msg, WPARAM wp, LPARAM lp)
@@ -292,13 +316,40 @@ LRESULT CALLBACK Clock::receive(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         SetWindowLongPtrW(
             w, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams));
     auto self = reinterpret_cast<Clock*>(GetWindowLongPtrW(w, GWLP_USERDATA));
+    if (self) {
+        if (msg == WM_POWERBROADCAST && wp == PBT_APMSUSPEND) {
+            self->watchdog.reset();
+            return TRUE;
+        }
+        if (msg == WM_TIMECHANGE || (msg == WM_POWERBROADCAST && wp == PBT_APMRESUMEAUTOMATIC)) {
+            self->watchdog.reset();
+            QMetaObject::invokeMethod(
+                self,
+                [self] {
+                    emit self->systemTimeChanged();
+                    self->tick();
+                },
+                Qt::QueuedConnection);
+            return msg == WM_POWERBROADCAST ? TRUE : 0;
+        }
+    }
     if (self && self->receiver) {
         if (msg == link::approach) {
-            if (!self->hoverSeen) {
+            const bool inside = wp != 0;
+            if (inside && !self->hoverSeen) {
                 diagnostics::record(u"calendar-clock"_s, {{u"stage"_s, u"first-hover"_s}});
                 self->hoverSeen = true;
             }
-            QMetaObject::invokeMethod(self, [self] { emit self->approached(); }, Qt::QueuedConnection);
+            QMetaObject::invokeMethod(
+                self,
+                [self, inside] {
+                    self->hovering = inside;
+                    if (inside)
+                        self->hoverTimer.start();
+                    else
+                        self->hoverTimer.stop();
+                },
+                Qt::QueuedConnection);
             return 0;
         }
         if (msg == link::clicked) {
@@ -322,10 +373,10 @@ LRESULT CALLBACK Clock::receive(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
         if (msg == link::status) {
-            self->acknowledged = GetTickCount64();
+            self->watchdog.acked();
             if (wp)
                 self->report({});
-            else if (self->acknowledged - self->started > 5000)
+            else if (GetTickCount64() - self->started > 5000)
                 self->report(tr("未识别系统时钟，已保留原样。可搜索 cal 打开日历。"), HRESULT(lp));
             return 0;
         }

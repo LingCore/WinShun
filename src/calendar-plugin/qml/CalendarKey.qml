@@ -19,5 +19,6 @@ FlatButton {
     HoverTip {
         target: key.hovered && key.icon.length > 0 ? key : null
         text: key.hint
+        dpr: key.dpr
     }
 }

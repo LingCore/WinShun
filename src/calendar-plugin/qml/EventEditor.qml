@@ -9,7 +9,7 @@ ColumnLayout {
     required property var entry
     readonly property var leads: [0, 1, 3, 7, -1]
     readonly property string detail: planner.describe(date.text)
-    readonly property bool validTime: /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(time.text)
+    readonly property bool validTime: /^(?:[01]?[0-9]|2[0-3]):[0-5]?[0-9]$/.test(time.text.trim())
     property bool armed: false
     signal done()
     spacing: 10
@@ -90,7 +90,7 @@ ColumnLayout {
                 id: lead
                 Layout.fillWidth: true
                 model: [qsTr("当天"), qsTr("提前 1 天"), qsTr("提前 3 天"), qsTr("提前 7 天"), qsTr("不提醒")]
-                currentIndex: form.entry ? form.leads.indexOf(form.entry.lead) : 0
+                currentIndex: form.entry ? Math.max(0, form.leads.indexOf(form.entry.lead)) : 0
             }
             Label { text: qsTr("时间") }
             InputBox {

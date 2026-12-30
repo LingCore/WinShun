@@ -12,6 +12,7 @@
 #include <winrt/Windows.UI.Xaml.h>
 #include <winrt/Windows.UI.Xaml.Controls.h>
 #include <winrt/Windows.UI.Xaml.Controls.Primitives.h>
+#include <winrt/Windows.UI.Xaml.Documents.h>
 #include <winrt/Windows.UI.Xaml.Input.h>
 #include <winrt/Windows.UI.Xaml.Media.h>
 #include <winrt/Windows.UI.Xaml.Media.Animation.h>
@@ -78,6 +79,7 @@ void line(const anim::Storyboard& board, const TextBlock& block, const wchar_t* 
         return;
     }
     overrideValue(board, block, L"Text", winrt::box_value(winrt::hstring(text)));
+    overrideValue(board, block, L"(Typography.NumeralAlignment)", winrt::box_value(x::FontNumeralAlignment::Tabular));
     if (face.font) {
         x::Media::FontFamily font(face.font == 1 ? L"Consolas" : L"Microsoft YaHei UI");
         overrideValue(board, block, L"FontFamily", font);
@@ -94,18 +96,20 @@ void line(const anim::Storyboard& board, const TextBlock& block, const wchar_t* 
 struct NativeFace {
     InstanceHandle handle {};
     winrt::weak_ref<TextBlock> time, date;
-    winrt::weak_ref<FrameworkElement> surface, icon;
+    winrt::weak_ref<FrameworkElement> surface, icon, button, inputHost;
     anim::Storyboard board {nullptr};
     anim::Storyboard tooltip {nullptr};
     anim::Storyboard popup {nullptr};
-    winrt::weak_ref<ToolTip> popupTip;
-    winrt::event_token opened {};
+    anim::Storyboard outerTooltip {nullptr};
+    anim::Storyboard outerPopup {nullptr};
+    winrt::weak_ref<ToolTip> popupTip, outerPopupTip;
+    winrt::event_token opened {}, outerOpened {};
     winrt::weak_ref<FrameworkElement> tipOwner;
     int64_t tipChange {};
     bool tipReported = false;
-    winrt::event_token down {}, up {}, cancelled {}, tap {}, doubleTap {}, contextTap {};
-    winrt::event_token entered {}, exited {};
-    int64_t timeChange {}, dateChange {};
+    winrt::event_token down {}, up {}, cancelled {}, tap {}, doubleTap {}, contextTap {}, contextRequested {};
+    winrt::event_token entered {}, exited {}, themeChanged {};
+    int64_t timeChange {}, dateChange {}, dateVisChange {};
     HWND sink {};
     link::Face last {};
     x::ElementTheme theme {};
@@ -115,6 +119,7 @@ struct NativeFace {
         bool hovering = false;
     };
     std::shared_ptr<Press> input = std::make_shared<Press>();
+    std::shared_ptr<NativeFace*> selfRef = std::make_shared<NativeFace*>(this);
 
     void clear() noexcept
     {
@@ -124,14 +129,25 @@ struct NativeFace {
                 if (auto value = time.get())
                     value.UnregisterPropertyChangedCallback(TextBlock::TextProperty(), timeChange);
             });
+        if (themeChanged.value)
+            protect([&] {
+                if (auto value = time.get())
+                    value.ActualThemeChanged(themeChanged);
+            });
         if (dateChange)
             protect([&] {
                 if (auto value = date.get())
                     value.UnregisterPropertyChangedCallback(TextBlock::TextProperty(), dateChange);
             });
-        timeChange = dateChange = 0;
+        if (dateVisChange)
+            protect([&] {
+                if (auto value = date.get())
+                    value.UnregisterPropertyChangedCallback(x::UIElement::VisibilityProperty(), dateVisChange);
+            });
+        timeChange = dateChange = dateVisChange = 0;
+        themeChanged = {};
         protect([&] {
-            if (auto target = surface.get()) {
+            if (auto target = inputHost.get()) {
                 if (entered.value)
                     target.PointerEntered(entered);
                 if (exited.value)
@@ -148,9 +164,12 @@ struct NativeFace {
                     target.DoubleTapped(doubleTap);
                 if (contextTap.value)
                     target.RightTapped(contextTap);
+                if (contextRequested.value)
+                    target.ContextRequested(contextRequested);
             }
         });
-        down = up = cancelled = tap = doubleTap = contextTap = {};
+        inputHost = nullptr;
+        down = up = cancelled = tap = doubleTap = contextTap = contextRequested = {};
         entered = exited = {};
         protect([&] {
             if (board)
@@ -170,6 +189,7 @@ struct NativeFace {
         });
         tooltip = nullptr;
         releasePopup();
+        updateOuterTooltip(false);
     }
 
     void releasePopup() noexcept
@@ -185,6 +205,83 @@ struct NativeFace {
                 popup.Stop();
         });
         popup = nullptr;
+    }
+
+    void releaseOuterPopup() noexcept
+    {
+        protect([&] {
+            if (auto tip = outerPopupTip.get(); tip && outerOpened.value)
+                tip.Opened(outerOpened);
+        });
+        outerOpened = {};
+        outerPopupTip = nullptr;
+        protect([&] {
+            if (outerPopup)
+                outerPopup.Stop();
+        });
+        outerPopup = nullptr;
+    }
+
+    // The outer notification/clock button can host a ToolTip shared with a
+    // sibling notification icon. Mask it only while hovering the clock itself,
+    // and release it immediately when the pointer leaves or the plugin stops.
+    void updateOuterTooltip(bool hide) noexcept
+    {
+        if (!hide || !input->owner) {
+            protect([&] {
+                if (outerTooltip)
+                    outerTooltip.Stop();
+            });
+            outerTooltip = nullptr;
+            releaseOuterPopup();
+            return;
+        }
+        protect([&] {
+            auto btn = button.get();
+            if (!btn)
+                return;
+            using Tips = x::Controls::ToolTipService;
+            auto value = Tips::GetToolTip(btn);
+            if (!value)
+                return;
+            if (auto tip = value.try_as<ToolTip>()) {
+                if (outerPopupTip.get() == tip && outerPopup && tip.Visibility() == x::Visibility::Collapsed) {
+                    if (tip.IsOpen())
+                        tip.IsOpen(false);
+                    return;
+                }
+                releaseOuterPopup();
+                outerPopupTip = tip;
+                if (sink)
+                    outerOpened = tip.Opened([w = sink](auto const&, auto const&) noexcept { PostMessageW(w, inspectTips, 0, 0); });
+                outerPopup = anim::Storyboard();
+                overrideValue(outerPopup, tip, L"Visibility", winrt::box_value(x::Visibility::Collapsed));
+                outerPopup.Begin();
+                outerPopup.SkipToFill();
+                if (tip.IsOpen())
+                    tip.IsOpen(false);
+                return;
+            }
+            if (outerTooltip)
+                outerTooltip.Stop();
+            outerTooltip = anim::Storyboard();
+            overrideValue(outerTooltip, btn, L"(ToolTipService.ToolTip)", nullptr);
+            outerTooltip.Begin();
+            outerTooltip.SkipToFill();
+        });
+    }
+
+    void setHovering(bool on) noexcept
+    {
+        if (input->hovering == on)
+            return;
+        input->hovering = on;
+        updateOuterTooltip(on);
+        if (sink && link::named(input->owner, link::sender)) {
+            PostMessageW(input->owner, link::approach, on ? 1 : 0, 0);
+            if (on)
+                PostMessageW(sink, inspectTips, 1, 0);
+        }
     }
 
     void suppressPopup(const ToolTip& tip)
@@ -212,7 +309,7 @@ struct NativeFace {
     {
         using Tips = x::Controls::ToolTipService;
         // The tooltip can be on the content or on its individual tray icon.
-        // Never override the shared notification button or the tray itself.
+        // Outer shared button tooltips are masked only while hovering the clock.
         auto owner = tipOwner.get();
         if (!owner) {
             owner = Tips::GetToolTip(clock) ? clock : icon.get();
@@ -247,14 +344,19 @@ struct NativeFace {
 
     void connectInput(const FrameworkElement& target)
     {
-        entered = target.PointerEntered([press = input, w = sink](auto const&, auto const&) noexcept {
-            if (!w || !link::named(press->owner, link::sender))
-                return;
-            press->hovering = true;
-            PostMessageW(press->owner, link::approach, 0, 0);
-            PostMessageW(w, inspectTips, 1, 0);
+        inputHost = target;
+        entered = target.PointerEntered([ref = selfRef](auto const&, auto const&) noexcept {
+            protect([&] {
+                if (auto* self = *ref)
+                    self->setHovering(true);
+            });
         });
-        exited = target.PointerExited([press = input](auto const&, auto const&) noexcept { press->hovering = false; });
+        exited = target.PointerExited([ref = selfRef](auto const&, auto const&) noexcept {
+            protect([&] {
+                if (auto* self = *ref)
+                    self->setHovering(false);
+            });
+        });
         // PointerReleased does not tell us who owns the gesture. Only open
         // after consuming it here. The second click raises DoubleTapped
         // instead of Tapped, and a drag may produce no tap at all.
@@ -271,6 +373,13 @@ struct NativeFace {
         tap = target.Tapped(gesture(link::Gesture::Tap));
         doubleTap = target.DoubleTapped(gesture(link::Gesture::DoubleTap));
         contextTap = target.RightTapped(gesture(link::Gesture::Context));
+        contextRequested = target.ContextRequested([press = input](auto const&, const x::Input::ContextRequestedEventArgs& args) noexcept {
+            protect([&] {
+                if (!link::named(press->owner, link::sender))
+                    return;
+                args.Handled(true);
+            });
+        });
         down = target.PointerPressed([press = input](auto const& sender, const PointerRoutedEventArgs& args) noexcept {
             protect([&] {
                 if (!link::named(press->owner, link::sender))
@@ -312,7 +421,7 @@ struct NativeFace {
                 node = Tree::GetParent(node);
         }
         if (!matches && input->hovering) {
-            matches = !placement;
+            matches = !placement || (button.get() && placement == button.get());
             auto ancestor = clock.as<x::DependencyObject>();
             for (int i = 0; !matches && ancestor && i < 12; ++i) {
                 ancestor = Tree::GetParent(ancestor);
@@ -348,14 +457,23 @@ struct NativeFace {
         input->owner = client;
         protect([&] {
             hideTooltip(target);
+            updateOuterTooltip(input->hovering);
             if (auto tip = popupTip.get(); tip && tip.IsOpen()) {
                 tip.IsOpen(false);
                 if (sink)
                     PostMessageW(client, link::tipStatus, 2, !tip.IsOpen());
             }
+            if (auto tip = outerPopupTip.get(); tip && input->hovering && tip.IsOpen()) {
+                tip.IsOpen(false);
+                if (sink)
+                    PostMessageW(client, link::tipStatus, 2, !tip.IsOpen());
+            }
         });
+        const bool bottomMatches = !face.date[0]
+            ? bottom.Visibility() == x::Visibility::Collapsed
+            : (bottom.Visibility() == x::Visibility::Visible && bottom.Text() == face.date);
         if (board && last == face && (!face.tone || theme == top.ActualTheme()) && top.Text() == face.time
-            && (!face.date[0] || bottom.Text() == face.date))
+            && bottomMatches)
             return true;
         if (board)
             board.Stop();
@@ -364,19 +482,27 @@ struct NativeFace {
         line(board, bottom, face.date, face);
         board.Begin();
         board.SkipToFill();
-        // Some versions set Text directly every second. Reapply after the
-        // shell's setter returns, never inside a dependency property callback.
+        // Some versions set Text or Visibility directly on ticks. Reapply
+        // asynchronously after the shell's setter returns.
         if (sink && !timeChange) {
             auto notify = [w = sink](auto const&, auto const&) noexcept { PostMessageW(w, refresh, 0, 0); };
             timeChange = top.RegisterPropertyChangedCallback(TextBlock::TextProperty(), notify);
             dateChange = bottom.RegisterPropertyChangedCallback(TextBlock::TextProperty(), notify);
+            dateVisChange = bottom.RegisterPropertyChangedCallback(x::UIElement::VisibilityProperty(), notify);
+            themeChanged = top.ActualThemeChanged(notify);
         }
-        if (!down.value)
-            connectInput(target);
+        if (!down.value) {
+            auto host = icon.get();
+            connectInput(host ? host : target);
+        }
         last = face;
         theme = top.ActualTheme();
         return true;
     }
-    ~NativeFace() { clear(); }
+    ~NativeFace()
+    {
+        *selfRef = nullptr;
+        clear();
+    }
 };
 } // namespace

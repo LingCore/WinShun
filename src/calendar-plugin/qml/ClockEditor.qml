@@ -6,10 +6,19 @@ import WinShun
 ColumnLayout {
     id: form
     required property Planner planner
+    property int clockTick: 0
     readonly property var settings: planner.clock
     readonly property var patterns: ["HH:mm", "HH:mm:ss", Qt.locale().name.startsWith("zh") ? "AP h:mm" : "h:mm AP"]
+    readonly property bool linesFit: form.planner.format(topLine.text.trim()).length < 96
+        && form.planner.format(bottomLine.text.trim()).length < 96
     signal done()
     spacing: 10
+    Timer {
+        interval: 1000
+        running: true
+        repeat: true
+        onTriggered: form.clockTick++
+    }
     function submit() {
         if (save.enabled && planner.configure({enabled: mode.currentIndex === 0, font: face.currentIndex,
             tone: tone.currentIndex, top: topLine.text.trim(), bottom: bottomLine.text.trim()}))
@@ -51,7 +60,7 @@ ColumnLayout {
                             visible: modelData.length > 0
                             width: parent.width
                             horizontalAlignment: Text.AlignHCenter
-                            text: form.planner.format(modelData)
+                            text: (form.clockTick, form.planner.format(modelData))
                             textFormat: Text.PlainText
                             elide: Text.ElideRight
                             color: [Theme.text, Theme.accent, Theme.success][tone.currentIndex] ?? Theme.text
@@ -152,7 +161,7 @@ ColumnLayout {
         CalendarKey {
             id: save
             text: qsTr("保存")
-            enabled: topLine.text.trim().length > 0
+            enabled: mode.currentIndex === 1 || (topLine.text.trim().length > 0 && form.linesFit)
             flat: false
             highlighted: true
             onClicked: form.submit()

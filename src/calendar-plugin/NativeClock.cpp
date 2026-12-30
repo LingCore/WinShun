@@ -40,7 +40,7 @@ struct ClockSite : winrt::implements<ClockSite, IObjectWithSite, IVisualTreeServ
     {
         if (!client)
             return;
-        if (!link::named(client, link::sender) || GetTickCount64() - received > 35000) {
+        if (!link::named(client, link::sender) || GetTickCount64() - received > 70000) {
             reset();
             return;
         }
@@ -81,7 +81,7 @@ struct ClockSite : winrt::implements<ClockSite, IObjectWithSite, IVisualTreeServ
             memcpy(&incoming, packet->lpData, sizeof(incoming));
             if (!incoming.valid())
                 return FALSE;
-            if (!self->client && !SetTimer(w, 1, 1500, nullptr))
+            if (!self->client && !SetTimer(w, 1, 15000, nullptr))
                 return FALSE;
             self->received = GetTickCount64();
             self->client = from;
@@ -94,25 +94,34 @@ struct ClockSite : winrt::implements<ClockSite, IObjectWithSite, IVisualTreeServ
             // popup is attached. Retry briefly only while over the clock.
             const auto now = GetTickCount64();
             if (msg == inspectTips && wp && self->client) {
-                self->hoverUntil = now + 1600;
-                SetTimer(w, 2, 80, nullptr);
+                self->hoverUntil = now + 800;
+                SetTimer(w, 2, 100, nullptr);
             }
             bool hovering = false;
+            bool closed = false;
             for (auto& clock : self->clocks) {
                 if (!clock->input->hovering)
                     continue;
                 hovering = true;
                 protect([&] {
-                    if (!clock->closeFlyout(self->pendingTip.get()))
+                    clock->updateOuterTooltip(true);
+                    if (clock->closeFlyout(self->pendingTip.get()))
+                        closed = true;
+                    else
                         clock->closeFlyout();
                 });
             }
             self->pendingTip = nullptr;
-            if (!hovering || now >= self->hoverUntil)
+            if (!hovering || closed || now >= self->hoverUntil)
                 KillTimer(w, 2);
             return 0;
         }
-        if (msg == refresh || msg == WM_TIMER) {
+        if (msg == WM_TIMER && wp == 1) {
+            if (self->client && (!link::named(self->client, link::sender) || GetTickCount64() - self->received > 70000))
+                protect([&] { self->reset(); });
+            return 0;
+        }
+        if (msg == refresh) {
             protect([&] { self->update(); });
             return 0;
         }
@@ -130,6 +139,10 @@ struct ClockSite : winrt::implements<ClockSite, IObjectWithSite, IVisualTreeServ
                         DestroyWindow(window);
                     window = nullptr;
                 }
+                if (tree)
+                    tree->UnadviseVisualTreeChange(this);
+                tree = nullptr;
+                diagnostics = nullptr;
                 site = nullptr;
                 return;
             }
@@ -196,16 +209,17 @@ struct ClockSite : winrt::implements<ClockSite, IObjectWithSite, IVisualTreeServ
                 clock->surface = parent;
                 protect([&] {
                     auto ancestor = parent;
-                    for (int depth = 0; depth < 6; ++depth) {
+                    for (int depth = 0; depth < 10; ++depth) {
                         ancestor = x::Media::VisualTreeHelper::GetParent(ancestor).try_as<FrameworkElement>();
                         if (!ancestor)
                             break;
                         const auto type = winrt::get_class_name(ancestor);
-                        if (type == L"SystemTray.IconView") {
+                        if (type == L"SystemTray.IconView" && !clock->icon.get())
                             clock->icon = ancestor;
+                        else if (type == L"SystemTray.NotificationCenterButton" || type == L"SystemTray.OmniButton") {
+                            clock->button = ancestor;
                             break;
-                        }
-                        if (type == L"SystemTray.NotificationCenterButton")
+                        } else if (type == L"SystemTray.SystemTrayFrame" || type == L"Taskbar.TaskbarFrame")
                             break;
                     }
                 });
@@ -233,7 +247,7 @@ struct ClockSite : winrt::implements<ClockSite, IObjectWithSite, IVisualTreeServ
                     pendingTip = object.try_as<ToolTip>();
             } else if (change == Add
                 && ((element.Name && std::wstring_view(element.Name) == L"TimeInnerTextBlock")
-                    || (element.Type && std::wstring_view(element.Type) == L"Windows.UI.Xaml.Controls.TextBlock"
+                    || (client && element.Type && std::wstring_view(element.Type) == L"Windows.UI.Xaml.Controls.TextBlock"
                         && (!element.Name || !*element.Name))))
                 remember(element.Handle);
         });

@@ -8,6 +8,7 @@
 #include "QmlRuntime.h"
 #include "UiLanguage.h"
 #include "WindowFrame.h"
+#include "platform/ClipboardTextMime.h"
 #include "platform/IdleTrim.h"
 #include "platform/WindowEffects.h"
 
@@ -49,6 +50,8 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
             {u"locale"_s, option(u"--locale"_s)}, {u"uiSize"_s, option(u"--size"_s)}};
     const bool software = look.value(u"renderer").toString() == u"software";
     qputenv("QT_QPA_PLATFORM", software ? "windows:fontengine=gdi" : "windows:fontengine=freetype");
+    if (!software)
+        qputenv("QT_D3D_NO_VBLANK_THREAD", "1");
     ws::qmlruntime::prepare();
     QCoreApplication::setLibraryPaths({dir});
     QCoreApplication::setApplicationName(u"WinShunCalendar"_s);
@@ -56,6 +59,7 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
     char name[] = "WinShunCalendar";
     char* argv[] = {name, nullptr};
     QGuiApplication app(argc, argv);
+    ws::clipboardtext::install(); // pasted text in the wrong medium crashed Qt (GitHub #513)
     app.setQuitOnLastWindowClosed(false);
     QQuickWindow::setGraphicsApi(software ? QSGRendererInterface::Software : QSGRendererInterface::Direct3D11);
     QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
@@ -85,6 +89,7 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
     QTimer dismiss;
     dismiss.setSingleShot(true);
     dismiss.setInterval(120);
+    link::DismissGuard dismissGuard;
     ws::WindowFrame frame(true);
     frame.setFixedSize(true);
     frame.setCaptionGestures(false, false);
@@ -113,6 +118,8 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
             if (!preview) {
                 frame.setWindow(panel.get());
                 reveal.setWindow(panel.get());
+                ws::win::keepDarkFrameOnShow(panel.get());
+                ws::win::disableTransitions(panel.get());
                 QObject::connect(
                     panel.get(), &QQuickWindow::sceneGraphInvalidated, &app,
                     [&] {
@@ -133,6 +140,8 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
                         dismiss.start();
                         return;
                     }
+                    if (clock.underPointer())
+                        dismissGuard.noteFocusHide(GetTickCount64());
                     ws::diagnostics::record(u"calendar-clock"_s, {{u"stage"_s, u"lost-focus"_s}});
                     panel->hide();
                 });
@@ -157,21 +166,29 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
             }
             ws::win::styleFramelessWindow(panel.get(), false);
         }
-        if (!panel->isVisible() || panel->property("page").toInt() == 0) {
+        const bool wasVisible = panel->isVisible() && !reveal.prewarming();
+        if (!wasVisible || panel->property("page").toInt() != page)
+            panel->setProperty("page", page);
+        if (!preview)
+            ws::win::setOnTop(panel.get(), page == 0);
+        if (!wasVisible) {
             if (!prepare)
                 planner.select(preview ? option(u"--date"_s) : QString());
-            panel->setProperty("page", page);
-            QScreen* screen = QGuiApplication::screenAt(QCursor::pos());
+            const QPoint cursor = QCursor::pos();
+            QScreen* screen = QGuiApplication::screenAt(cursor);
             if (!screen)
                 screen = app.primaryScreen();
-            panel->setScreen(screen);
-            const auto area = screen->availableGeometry().adjusted(10, 10, -10, -10);
+            if (!preview && screen)
+                ws::win::moveToMonitorOf(panel.get(), screen->geometry().center());
+            const auto full = screen ? screen->geometry() : QRect(0, 0, 1920, 1080);
+            const auto avail = screen ? screen->availableGeometry() : full;
+            const auto area = avail.adjusted(12, 12, -12, -12);
             panel->setProperty("available", preview ? 900 : area.height());
-            const bool above = QCursor::pos().y() < area.top();
-            const bool left = QCursor::pos().x() < area.left();
+            const bool barTop = avail.top() > full.top() || cursor.y() < area.top();
+            const bool barLeft = avail.left() > full.left() || cursor.x() < area.left();
             panel->setPosition(preview ? QPoint(-12000, -12000)
-                                       : QPoint(left ? area.left() : area.right() + 1 - panel->width(),
-                                             above ? area.top() : area.bottom() + 1 - panel->height()));
+                                       : QPoint(barLeft ? area.left() : area.right() + 1 - panel->width(),
+                                             barTop ? area.top() : area.bottom() + 1 - panel->height()));
         }
         ws::win::setDarkFrame(panel.get(), app.styleHints()->colorScheme() == Qt::ColorScheme::Dark);
         if (preview) {
@@ -199,8 +216,16 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
             app.exit(ok ? 0 : 4);
         });
     } else {
+        const auto cleanup = [&] {
+            clock.stop();
+            if (panel)
+                panel->hide();
+        };
         protocol = std::make_unique<Protocol>(pending);
-        QObject::connect(protocol.get(), &Protocol::closed, &app, &QCoreApplication::quit);
+        QObject::connect(protocol.get(), &Protocol::closed, &app, [&] {
+            cleanup();
+            app.quit();
+        });
         QObject::connect(protocol.get(), &Protocol::notified, &app, [&](const QString& method, const QJsonObject& p) {
             if (method == u"appearance") {
                 appearance(p);
@@ -218,6 +243,7 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
                             QJsonArray {QJsonObject {{u"id"_s, u"open"_s}, {u"title"_s, Planner::tr("打开日历")}}}}};
                     protocol->respond(id, QJsonObject {{u"items"_s, QJsonArray {item}}, {u"cache"_s, 0}});
                 } else if (method == u"action" || method == u"showSettings") {
+                    dismissGuard.clear();
                     if (!show(method == u"showSettings" ? 2 : 0)) {
                         protocol->respondError(
                             id, -32002, Planner::tr("无法载入日历界面，请导出 WinShun-diagnostics.zip"));
@@ -226,22 +252,30 @@ extern "C" __declspec(dllexport) int winshunCalendarMain(const wchar_t* host, in
                     protocol->respond(
                         id, QJsonObject {{u"effects"_s, QJsonArray {QJsonObject {{u"type"_s, u"hide"_s}}}}});
                 } else if (method == u"shutdown") {
+                    cleanup();
                     protocol->respond(id, QJsonObject {});
                     app.quit();
                 } else
                     protocol->respondError(id, -32601, u"Unknown method"_s);
             });
         QObject::connect(&clock, &Clock::approached, &app, [&] { show(0, true); });
-        QTimer::singleShot(1000, &app, [&] {
-            if (!panel)
-                show(0, true);
-        });
         QObject::connect(&clock, &Clock::pressed, &app, [&](bool settings) {
+            const auto now = GetTickCount64();
             if (!settings && panel && panel->isVisible() && !reveal.prewarming()
-                && panel->property("page").toInt() == 0)
+                && panel->property("page").toInt() == 0) {
+                dismissGuard.clear();
                 panel->hide();
-            else
+            } else if (!settings && dismissGuard.shouldSuppressOpen(now)) {
+                dismissGuard.clear();
+            } else {
+                dismissGuard.clear();
                 show(settings ? 2 : 0);
+            }
+        });
+        QObject::connect(&clock, &Clock::systemTimeChanged, &app, [&] {
+            const auto now = QDateTime::currentDateTime();
+            planner.tick(now);
+            timer.start(60000 - now.time().msecsSinceStartOfDay() % 60000);
         });
         QObject::connect(&planner, &Planner::remind, &app, [&](const QString& title, const QString& text) {
             const QJsonArray click {QJsonObject {{u"type"_s, u"setQuery"_s}, {u"text"_s, u"cal "_s}}};

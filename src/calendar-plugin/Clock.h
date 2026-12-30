@@ -13,11 +13,13 @@ public:
     Clock();
     ~Clock() override;
     void apply(QVariantMap settings);
+    void stop();
     bool underPointer() const;
 signals:
     void approached();
     void pressed(bool settings);
     void availability(QString description);
+    void systemTimeChanged();
 
 private:
     static LRESULT CALLBACK receive(HWND window, UINT message, WPARAM wp, LPARAM lp);
@@ -30,9 +32,12 @@ private:
     bool starting = false;
     bool blocked = false;
     bool hoverSeen = false;
+    bool hovering = false;
+    int quickRestarts = 0;
     ULONGLONG started = 0;
-    ULONGLONG acknowledged = 0;
+    link::Watchdog watchdog;
     QTimer timer;
+    QTimer hoverTimer;
     QVariantMap prefs;
     QString issue;
 };
