@@ -222,6 +222,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.99.35**
+
+- 截图另存为时能看到文件大小，选 JPEG 或 WebP 还能调画质。把鼠标停在「识别文字」上就能选「识别文字并复制」。
+- 内容搜索可以只收录指定的文档格式。单个 Excel 工作簿的可搜索正文上限从 16 MiB 提高到 64 MiB。
+- 预览音量拖到零后，点喇叭即可恢复。剪贴板逐字输入时，按 Esc 或切换窗口即可停下。
+
+详见 [0.99.35 发布说明](docs/release-notes/v0.99.35.md)。
+
 **0.99.34**
 
 - **只搜应用**。在设置里搜“只搜应用”，开启“应用”标签，从“全部”按 Shift+Tab 切换。快捷方式和已有应用合并后，仍能搜到快捷方式的名字。
@@ -243,14 +251,7 @@ winget install LingCore.WinShun
 - **二进制文件只读十六进制预览**（#895）：按空格或 `Alt+P` 预览 `.bin`、`.rom`、`.fw` 等文件时默认直接显示前 256 KB 十六进制与 ASCII 布局，读完即释句柄不锁编译与烧录，支持窄窗 8 字节自适应与复制；其他本地二进制文件也可在标题栏一键切换。
 - **汇编/文本预览主题统一与滚轮顺滑**（#896）：跳过白底系统文本预览组件，使 `.asm` 等纯文本统一跟随 Win顺 深浅色主题；为文本、目录树与表格预览统一接入平滑滚轮消除过大惯性；修复运行状况页内存分布条与任务进度条溢出边界。
 
-详见 [0.99.32 发布说明](docs/release-notes/v0.99.32.md)。
-
-**0.99.31**
-
-- **一言插件 1.1.0、插件存储位置迁移与文件夹图片预览**：新上架官方插件「一言」，可在空搜索框显示日期、时间、星期或短句，支持导入 TXT 句库与定时轮换；设置 › 常规支持将插件与下载的模型整体移到其他磁盘；预览本地文件夹时在目录树上方显示最多六张图片缩略图，快捷键支持直接录制 `Copilot` 键。
-- **大截图快拷与重点修复**（#893、#894，截图与录屏 1.10.2、桌面盒子 1.15.4、两步验证码 1.0.4）：2K/4K 大截图先写位图并行压缩消除粘贴等待，修复首次截图/白板/全屏面板遍历字体卡顿与桌面盒子 `Win+D`/点击后的窗口层级错乱，插件原生管理窗口小屏支持滚轮下拉。
-
-详见 [0.99.31 发布说明](docs/release-notes/v0.99.31.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.99.32 发布说明](docs/release-notes/v0.99.32.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -536,6 +537,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.99.35**
+
+- Save As shows the estimated screenshot size and lets you adjust JPEG or WebP quality. Hover over Recognize text to copy the text directly.
+- Choose individual document formats for content search. Excel workbooks now support up to 64 MiB of searchable text, up from 16 MiB.
+- Click the speaker to restore preview volume from zero. Press Esc or switch windows to stop typing clipboard text.
+
+See the [0.99.35 release notes](docs/release-notes/v0.99.35.md).
+
 **0.99.34**
 
 - **Search apps only**. Search Settings for “apps only” and enable the Apps tab. Press Shift+Tab from All. Shortcuts keep their searchable names when merged with existing apps.
@@ -557,14 +566,7 @@ See the [0.99.33 release notes](docs/release-notes/v0.99.33.md).
 - **Read-only hexadecimal preview for binary files** (#895): `.bin`, `.rom`, `.fw` and other binary files open directly in a read-only hex and ASCII view of the first 256 KB without locking file handles, with 16/8-byte adaptive width and copy support; other local binaries offer a one-click Hex toggle in the header.
 - **Themed `.asm`/text preview, smooth wheel scroll & Health bar fix** (#896): skips Windows' white-background TXT previewer so `.asm` and plain-text files follow WinShun's light and dark themes; adds smooth wheel scrolling to text, tree and table previews; fixes memory bar and progress bar overflow on the Health page.
 
-See the [0.99.32 release notes](docs/release-notes/v0.99.32.md).
-
-**0.99.31**
-
-- **One line 1.1.0, plugin storage migration and folder image thumbnails.** New official plugin One line puts dates, clocks or quotes in the empty search box with TXT import and timed rotation; Settings › General can move plugins and downloaded models to another drive; local folder previews show up to six image thumbnails above the tree, and the `Copilot` key can be recorded directly.
-- **Faster 2K/4K screenshot copy & key fixes** (#893, #894; Screenshot and recording 1.10.2, Desktop Boxes 1.15.4, Two-step codes 1.0.4). Writes DIB immediately while encoding PNG in parallel to eliminate paste waits, skips font scans on first capture/whiteboard/full-screen panels, fixes Desktop Boxes z-order after clicks and `Win+D`, and fixes scrolling in host-rendered plugin windows on small screens.
-
-See the [0.99.31 release notes](docs/release-notes/v0.99.31.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.99.32 release notes](docs/release-notes/v0.99.32.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
