@@ -101,6 +101,8 @@ public:
                 || (m_callbacks.ownsCompanion && m_callbacks.ownsCompanion(window)));
     }
     HWND dialog() const { return m_dialog; }
+    // How long the current dialog waited in await() before becoming recognisable (0 if immediate).
+    qint64 lastAwaitMs() const { return m_lastAwaitMs; }
 
     // Ctrl+G was pressed: to the folder shown in the file manager window
     // used last; again while the dialog is still there, to the next one.
@@ -164,9 +166,11 @@ private:
     HWND m_pending = nullptr; // the dialog awaited
     bool m_pendingFromManager = false;
     HWINEVENTHOOK m_pendingHook = nullptr; // the awaited dialog's thread: windows made, shown, focused
+    std::chrono::steady_clock::time_point m_pendingSince;
     std::chrono::steady_clock::time_point m_pendingUntil;
     std::chrono::milliseconds m_pendingStep {};
     bool m_pendingFront = false; // in front at the last look
+    qint64 m_lastAwaitMs = 0;
     QTimer m_recheck; // single shot: the next look at the awaited dialog
     HWND m_probing = nullptr; // WPS Office's window being probed, while in front
     bool m_probingFromManager = false;

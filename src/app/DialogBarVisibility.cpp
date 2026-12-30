@@ -16,7 +16,7 @@ void DialogBarVisibility::setWindow(QQuickWindow* window)
     window->installEventFilter(this);
     m_timeout.setSingleShot(true);
     m_timeout.setInterval(300);
-    connect(&m_timeout, &QTimer::timeout, this, [this] { reveal(m_pending.load()); });
+    connect(&m_timeout, &QTimer::timeout, this, [this] { reveal(m_pending.load(), true); });
     connect(window, &QWindow::visibleChanged, this, [this](bool visible) {
         if (!visible) {
             cancel(); // close/Alt+F4 can hide the bar without DialogBar::hideWindow
@@ -29,7 +29,7 @@ void DialogBarVisibility::setWindow(QQuickWindow* window)
     connect(window, &QQuickWindow::frameSwapped, this, [this] {
         // Only the GUI thread reveals the opening represented by this frame.
         if (const quint64 generation = m_synchronized.exchange(0))
-            QMetaObject::invokeMethod(this, [this, generation] { reveal(generation); }, Qt::QueuedConnection);
+            QMetaObject::invokeMethod(this, [this, generation] { reveal(generation, false); }, Qt::QueuedConnection);
     }, Qt::DirectConnection);
 }
 
@@ -56,6 +56,7 @@ void DialogBarVisibility::show(HWND dialog, bool elevated)
     if (m_pending.load() || isRevealed())
         return;
     win::setCloaked(m_window, true);
+    m_shownAt = std::chrono::steady_clock::now();
     m_pending = ++m_generation;
     m_timeout.start();
     m_window->setProperty("_q_showWithoutActivating", true);
@@ -86,7 +87,7 @@ void DialogBarVisibility::cancel()
     m_timeout.stop();
 }
 
-void DialogBarVisibility::reveal(quint64 generation)
+void DialogBarVisibility::reveal(quint64 generation, bool timedOut)
 {
     // A frame from before a drag, foreground switch, or close belongs to
     // that opening. It must not reveal the next one or stop its timeout.
@@ -98,6 +99,10 @@ void DialogBarVisibility::reveal(quint64 generation)
         ::ShowWindow(hwnd, SW_SHOWNOACTIVATE);
     win::setCloaked(m_window, false);
     m_pending = 0;
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - m_shownAt).count();
+    if (m_onRevealed)
+        m_onRevealed(std::max<qint64>(0, elapsed), timedOut);
     QMetaObject::invokeMethod(m_window, "presentNumberHints");
     m_window->update(); // the timeout path may not have painted a frame yet
 }

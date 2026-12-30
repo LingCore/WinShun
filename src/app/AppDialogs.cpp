@@ -497,10 +497,13 @@ void App::applyDialogs()
             }
             if (tessoaPicker && (filedialog::kind(dialog) != filedialog::Kind::Tessoa || elevated))
                 tessoaPickerFront(dialog);
-            if (m_dialogBar && (!dialog || m_barWindow || createBarWindow())) {
-                if (dialog)
-                    barComing();
-                m_dialogBar->setDialog(dialog);
+            if (m_dialogBar) {
+                const bool created = dialog && !m_barWindow && createBarWindow();
+                if (!dialog || m_barWindow) {
+                    if (dialog)
+                        barComing();
+                    m_dialogBar->setDialog(dialog, dialog && m_dialogJump ? m_dialogJump->lastAwaitMs() : 0, created);
+                }
             }
             if (dialog && m_typing)
                 m_typing->checkFront();
@@ -553,7 +556,7 @@ void App::applyDialogs()
     }
     // Turned on with a file dialog in front: under it at once.
     if (m_dialogBar && !m_barWindow && m_dialogJump && m_dialogJump->dialog() && createBarWindow())
-        m_dialogBar->setDialog(m_dialogJump->dialog());
+        m_dialogBar->setDialog(m_dialogJump->dialog(), m_dialogJump->lastAwaitMs(), true);
 }
 
 void App::updateDialogHotkey()

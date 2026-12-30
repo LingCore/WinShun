@@ -1069,10 +1069,13 @@ bool waitForLocation(HWND dialog)
         return true; // where it is cannot be told: nothing to wait for
     const HWND crumbs = crumbBar(dialog);
     return crumbs && waitFor([crumbs] {
+        // Check the kernel-stored caption first (no cross-process message) so we
+        // do not poll TB_BUTTONCOUNT while the dialog is still initializing.
+        if (caption(crumbs).empty())
+            return false;
         DWORD_PTR buttons = 0;
-        return ::SendMessageTimeoutW(crumbs, TB_BUTTONCOUNT, 0, 0, SMTO_ABORTIFHUNG, 500, &buttons) && buttons > 0
-            && !caption(crumbs).empty();
-    }, 1500ms);
+        return ::SendMessageTimeoutW(crumbs, TB_BUTTONCOUNT, 0, 0, SMTO_ABORTIFHUNG, 500, &buttons) && buttons > 0;
+    }, 1500ms, 25ms);
 }
 
 bool goTo(HWND dialog, const std::wstring& folder)

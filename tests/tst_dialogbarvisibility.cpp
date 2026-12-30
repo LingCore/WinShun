@@ -411,15 +411,56 @@ private slots:
         prepare(window);
         ws::DialogBarVisibility visibility;
         visibility.setWindow(&window);
+        int revealed = 0;
+        qint64 lastMs = -1;
+        bool lastTimedOut = false;
+        visibility.setOnRevealed([&](qint64 ms, bool timedOut) {
+            ++revealed;
+            lastMs = ms;
+            lastTimedOut = timedOut;
+        });
         const QSignalBlocker noFrameSignal(&window);
         visibility.show();
         QTRY_VERIFY_WITH_TIMEOUT(visibility.isRevealed(), 1500);
+        QCOMPARE(revealed, 1);
+        QVERIFY(lastMs >= 0);
+        QVERIFY(lastTimedOut);
         QVERIFY(visibility.isRevealed());
         QVERIFY(::IsWindowVisible(handle(window)));
         QCOMPARE(cloaked(window), DWORD(0));
         visibility.hide();
         QVERIFY(!visibility.isRevealed());
         QVERIFY(!window.isVisible());
+    }
+
+    void revealCallbackReportsNormalAndSkipsCancelledShow()
+    {
+        QQuickWindow window;
+        prepare(window);
+        ws::DialogBarVisibility visibility;
+        visibility.setWindow(&window);
+        int revealed = 0;
+        qint64 lastMs = -1;
+        bool lastTimedOut = true;
+        visibility.setOnRevealed([&](qint64 ms, bool timedOut) {
+            ++revealed;
+            lastMs = ms;
+            lastTimedOut = timedOut;
+        });
+        visibility.show();
+        visibility.hide();
+        QTest::qWait(350);
+        QCOMPARE(revealed, 0);
+
+        // Drive the exact render-thread signal pair (hidden test desktops may not swap D3D11 frames within 300 ms).
+        visibility.show();
+        emit window.afterSynchronizing();
+        emit window.frameSwapped();
+        QTRY_VERIFY_WITH_TIMEOUT(visibility.isRevealed(), 1500);
+        QCOMPARE(revealed, 1);
+        QVERIFY(lastMs >= 0);
+        QVERIFY(!lastTimedOut);
+        visibility.hide();
     }
 };
 

@@ -318,8 +318,16 @@ void DialogJump::follow(HWND foreground)
     // only when canFollow allows it); without the service, DialogBar copies
     // the path for manual paste, as for older Tessoa pickers.
     const bool fileDialog = fileWindow(foreground);
-    if (fileDialog && foreground == m_pending)
+    qint64 awaitMs = 0;
+    if (fileDialog && foreground == m_pending) {
+        awaitMs = std::max<qint64>(0,
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - m_pendingSince).count());
         stopAwaiting(); // up, and an event said so this time
+    }
+    if (fileDialog && foreground != m_dialog)
+        m_lastAwaitMs = awaitMs;
+    else if (!fileDialog)
+        m_lastAwaitMs = 0;
     setDialog(fileDialog ? foreground : nullptr, fromManager);
     if (fileDialog)
         return;
@@ -390,7 +398,8 @@ void DialogJump::await(HWND candidate, bool fromManager)
             return;
         stopAwaiting();
         m_pending = candidate;
-        m_pendingUntil = std::chrono::steady_clock::now() + kAwaitFor;
+        m_pendingSince = std::chrono::steady_clock::now();
+        m_pendingUntil = m_pendingSince + kAwaitFor;
         m_pendingStep = kFirstLook;
         m_pendingFront = front;
         // Out of context, its thread only, and only while awaited (onPending).
@@ -417,6 +426,8 @@ void DialogJump::recheck()
     const bool front = ::GetForegroundWindow() == dialog;
     if (fileDialog && front) {
         const bool fromManager = std::erase(m_wentToManager, dialog) > 0 || m_pendingFromManager;
+        m_lastAwaitMs = std::max<qint64>(0,
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - m_pendingSince).count());
         stopAwaiting();
         setDialog(dialog, fromManager);
         return;

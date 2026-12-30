@@ -1,5 +1,6 @@
 #include "DialogBar.h"
 
+#include "DiagnosticLog.h"
 #include "FilePreview.h"
 #include "PathText.h"
 #include "PreviewShortcut.h"
@@ -19,6 +20,7 @@
 #include <QEvent>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QJsonObject>
 #include <QQuickWindow>
 #include <QScopeGuard>
 #include <QScreen>
@@ -257,6 +259,8 @@ DWORD attributesOf(const QString& path)
 // Nothing while another program holds the clipboard: no waiting for it.
 QString clipboardPath()
 {
+    if (const HWND owner = ::GetClipboardOwner(); owner && ::IsHungAppWindow(owner))
+        return {};
     const bool files = ::IsClipboardFormatAvailable(CF_HDROP);
     if ((!files && !::IsClipboardFormatAvailable(CF_UNICODETEXT)) || !::OpenClipboard(nullptr))
         return {};
@@ -296,6 +300,13 @@ QString programOf(HWND hwnd)
     return QString::fromStdWString(path.substr(path.find_last_of(L'\\') + 1));
 }
 
+QLatin1StringView kindName(filedialog::Kind kind)
+{
+    using Kind = filedialog::Kind;
+    return kind == Kind::Open ? "open"_L1 : kind == Kind::Save ? "save"_L1 : kind == Kind::Folder ? "folder"_L1
+        : kind == Kind::Legacy ? "legacy"_L1 : kind == Kind::Browse ? "browse"_L1 : kind == Kind::Tessoa ? "tessoa"_L1 : "none"_L1;
+}
+
 } // namespace
 
 DialogBar::DialogBar(SearchEngine* engine, History* history, Favorites* favorites, Mover mover, QObject* parent)
@@ -332,6 +343,8 @@ DialogBar::DialogBar(SearchEngine* engine, History* history, Favorites* favorite
     m_moveTimeout.setSingleShot(true);
     m_moveTimeout.setInterval(300ms); // it is busy, or keeps to a size of its own
     connect(&m_moveTimeout, &QTimer::timeout, this, [this] {
+        if (m_openDiag.dialog == m_dialog)
+            m_openDiag.moveTimeout = true;
         m_movingTo.reset();
         if (m_inFront)
             follow();
@@ -363,6 +376,26 @@ void DialogBar::setWindow(QQuickWindow* window)
 {
     m_window = window;
     m_visibility.setWindow(window);
+    m_visibility.setOnRevealed([this](qint64 revealMs, bool timedOut) {
+        if (!m_dialog || m_openDiag.dialog != m_dialog || m_openDiag.recorded)
+            return;
+        m_openDiag.recorded = true;
+        if (!diagnostics::enabled())
+            return;
+        diagnostics::record(u"dialog-bar"_s, QJsonObject {
+            {u"program"_s, m_dialogApp},
+            {u"kind"_s, kindName(m_kind)},
+            {u"elevated"_s, m_elevated},
+            {u"hung"_s, ::IsHungAppWindow(m_dialog) != FALSE},
+            {u"await_ms"_s, m_openDiag.awaitMs},
+            {u"visible_ms"_s, std::max<qint64>(0, m_openDiag.visibleMs)},
+            {u"make_room"_s, m_openDiag.makeRoom},
+            {u"move_timeout"_s, m_openDiag.moveTimeout},
+            {u"first_window"_s, m_openDiag.firstWindow},
+            {u"bar_reveal_ms"_s, revealMs},
+            {u"bar_reveal_timeout"_s, timedOut},
+        });
+    });
     // The list opens while the bar has the focus: what is offered, as of now.
     connect(window, &QWindow::activeChanged, this, [this] {
         if (!m_window)
@@ -511,7 +544,7 @@ bool DialogBar::isShown() const
     return m_window && m_window->isVisible() && m_dialog;
 }
 
-void DialogBar::setDialog(HWND dialog)
+void DialogBar::setDialog(HWND dialog, qint64 awaitMs, bool firstWindow)
 {
     m_inFront = dialog != nullptr;
     m_dragged = false; // let go of while not in front: no word of it comes
@@ -533,6 +566,12 @@ void DialogBar::setDialog(HWND dialog)
             recentChanged();
         }
         m_dialog = dialog;
+        m_openDiag = {
+            .dialog = dialog,
+            .attachedAt = std::chrono::steady_clock::now(),
+            .awaitMs = awaitMs,
+            .firstWindow = firstWindow,
+        };
         m_pickerFolder.clear();
         m_dialogApp = programOf(dialog);
         m_side = m_place == Place::Auto ? Place::Below : m_place;
@@ -642,6 +681,11 @@ void DialogBar::follow()
         hideWindow();
         return;
     }
+    if (m_openDiag.dialog == m_dialog && m_openDiag.visibleMs < 0) {
+        m_openDiag.visibleMs = std::max<qint64>(0,
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - m_openDiag.attachedAt).count());
+    }
     makeRoom();
     if (m_restoring == m_dialog && ::IsZoomed(m_dialog) && m_moveTimeout.isActive()) {
         hideWindow(); // till it is restored
@@ -686,6 +730,8 @@ void DialogBar::makeRoom()
         }
         // Its size as restored is not known before: the bar shows once it is.
         m_restoring = m_dialog;
+        if (m_openDiag.dialog == m_dialog)
+            m_openDiag.makeRoom = u"restore"_s;
         m_moveTimeout.start();
         ::ShowWindowAsync(m_dialog, SW_SHOWNOACTIVATE);
         return;
@@ -728,6 +774,8 @@ void DialogBar::makeRoom()
     if (::EqualRect(&to, &frame))
         return;
     m_movingTo = to;
+    if (m_openDiag.dialog == m_dialog)
+        m_openDiag.makeRoom = u"resize"_s;
     m_moveTimeout.start();
     // The window's rect has borders the frame has not: each edge goes as far.
     // Not waiting for the dialog's thread: it moves, the bar follows.
@@ -1742,10 +1790,16 @@ void DialogBar::lookAround()
     FavoriteList favorites = m_favorites && sources.favorites ? m_favorites->items() : FavoriteList();
     FavoriteGroupList favoriteGroups = m_favorites && sources.favorites ? m_favorites->groups() : FavoriteGroupList();
     const bool picker = m_kind == filedialog::Kind::Tessoa && !m_copyOnly;
-    m_worker.post([this, lookup, dialog, picker, foldersOnly, listFiles, recordHistory, sources, history = std::move(history),
-                      favorites = std::move(favorites), favoriteGroups = std::move(favoriteGroups)] {
+    const QString dialogProgram = m_dialogApp;
+    m_worker.post([this, lookup, dialog, dialogProgram, picker, foldersOnly, listFiles, recordHistory, sources,
+                      history = std::move(history), favorites = std::move(favorites),
+                      favoriteGroups = std::move(favoriteGroups)] {
         if (lookup != m_lookups)
             return; // another is on its way
+        const auto startedAt = std::chrono::steady_clock::now();
+        const auto msSince = [](std::chrono::steady_clock::time_point t) {
+            return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t).count();
+        };
         if (picker) {
             // Refresh the search scope before other file managers answer (some
             // may take seconds). A newer lookup or a different dialog wins.
@@ -1760,15 +1814,20 @@ void DialogBar::lookAround()
         }
         Found found;
         // Open file manager folders also power the quick-jump button and auto-jump prompt.
+        auto stepAt = std::chrono::steady_clock::now();
         for (const filemanager::Folder& folder : filemanager::openFolders()) {
             if (found.explorer.isEmpty())
                 found.firstManualOnly = folder.manualOnly;
             found.explorer.append(QString::fromStdWString(folder.path));
             found.explorerKinds.append(folder.shownIn);
         }
+        const qint64 openFoldersMs = msSince(stepAt);
         const LocalDrives drives;
+        stepAt = std::chrono::steady_clock::now();
         if (dialog)
             found.extensions = pathtext::filterExtensions(QString::fromStdWString(filedialog::fileType(dialog)));
+        const qint64 fileTypeMs = msSince(stepAt);
+        stepAt = std::chrono::steady_clock::now();
         if (recordHistory && sources.recent) {
             m_recentReader.recheck(); // this list may wait: whether each is there, asked now
             // Beside a dialog that opens files, the files used lately that it
@@ -1781,6 +1840,8 @@ void DialogBar::lookAround()
             }
             found.recent = m_recentReader.read(history, kMaxRecent, listFile, listFiles ? &found.recentFiles : nullptr);
         }
+        const qint64 recentMs = msSince(stepAt);
+        stepAt = std::chrono::steady_clock::now();
         if (sources.favorites) {
             for (const Favorite& f : favorites) { // one on a network drive or share is kept unasked
                 if (!f.isFileOrFolder() || (foldersOnly && f.kind != Favorite::Kind::Folder))
@@ -1803,6 +1864,8 @@ void DialogBar::lookAround()
                 found.favoriteGroupIds.append(groupName.isEmpty() ? QString() : f.group);
             }
         }
+        const qint64 favoritesMs = msSince(stepAt);
+        stepAt = std::chrono::steady_clock::now();
         if (sources.clipboard) {
             const QString path = clipboardPath();
             const DWORD attributes = drives.contain(path) ? attributesOf(path) : INVALID_FILE_ATTRIBUTES;
@@ -1810,6 +1873,19 @@ void DialogBar::lookAround()
                 found.clipboardIsDir = foldersOnly || (attributes & FILE_ATTRIBUTE_DIRECTORY);
                 found.clipboard = (attributes & FILE_ATTRIBUTE_DIRECTORY) || !foldersOnly ? path : parentOf(path);
             }
+        }
+        const qint64 clipboardMs = msSince(stepAt);
+        const qint64 totalMs = msSince(startedAt);
+        if (totalMs >= 200 && diagnostics::enabled()) {
+            diagnostics::record(u"dialog-bar-slow-look"_s, QJsonObject {
+                {u"program"_s, dialogProgram},
+                {u"total_ms"_s, totalMs},
+                {u"open_folders_ms"_s, openFoldersMs},
+                {u"file_type_ms"_s, fileTypeMs},
+                {u"recent_ms"_s, recentMs},
+                {u"favorites_ms"_s, favoritesMs},
+                {u"clipboard_ms"_s, clipboardMs},
+            });
         }
 
         QMetaObject::invokeMethod(this, [this, lookup, dialog, found = std::move(found)] {

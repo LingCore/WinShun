@@ -62,6 +62,7 @@
 #include "WinShunUri.h"
 #include "platform/ClipboardWatcher.h"
 #include "platform/Credentials.h"
+#include "platform/DialogRules.h"
 #include "platform/DisplaySetup.h"
 #include "platform/SecuritySetup.h"
 #include "platform/ExternalPreview.h"
@@ -76,6 +77,7 @@
 #include "platform/Integrity.h"
 #include "platform/KeyListener.h"
 #include "platform/MessageWindow.h"
+#include "platform/ServiceDialogNav.h"
 #include "CaptureSurfaceProtocol.h"
 #include "platform/Shell.h"
 #include "platform/SiteIcons.h"
@@ -1013,6 +1015,24 @@ void App::exportDiagnostics(std::function<void(const QString&)> done)
     // from going back, here; where it is, on the export thread below.
     if (m_idleTrim)
         context[u"idle_trim"_s] = m_idleTrim->status();
+    // File-dialog integration switches (no paths, titles or excluded app names).
+    context[u"dialog"_s] = QJsonObject {
+        {u"bar"_s, m_settings.dialogBar},
+        {u"bar_place"_s, m_settings.dialogBarPlace},
+        {u"jump"_s, m_settings.dialogJump},
+        {u"auto_jump"_s, m_settings.dialogAutoJump},
+        {u"auto_jump_when"_s, m_settings.dialogAutoJumpWhen},
+        {u"typing"_s, m_settings.dialogTyping},
+        {u"hover"_s, m_settings.dialogBarHover},
+        {u"suggestions"_s, m_settings.dialogBarSuggestions},
+        {u"excluded_apps_count"_s, static_cast<int>(m_settings.dialogBarExcludedApps.size())},
+        {u"custom_rules"_s, dialogrules::any()},
+        {u"elevated_nav"_s, !m_serviceNav ? u"off"_s
+            : m_serviceNav->reach() == ServiceDialogNav::Reach::Available ? u"available"_s
+            : m_serviceNav->reach() == ServiceDialogNav::Reach::OtherCopy ? u"other-copy"_s
+            : m_serviceNav->reach() == ServiceDialogNav::Reach::NoService ? u"no-service"_s
+                                                                          : u"unavailable"_s},
+    };
     // Installed plugins: id, version, switched on (nothing else: no settings, no paths).
     if (m_pluginHost) {
         QJsonArray plugins;
