@@ -6573,6 +6573,26 @@
         <translation>Все</translation>
     </message>
     <message>
+        <source>只看官方</source>
+        <translation>Только официальные</translation>
+    </message>
+    <message>
+        <source>这一类的官方插件都标了不感兴趣</source>
+        <translation>Все официальные плагины этой категории помечены как «Не интересует»</translation>
+    </message>
+    <message>
+        <source>这一类里没有官方插件</source>
+        <translation>В этой категории нет официальных плагинов</translation>
+    </message>
+    <message>
+        <source>官方插件都标了不感兴趣</source>
+        <translation>Все официальные плагины помечены как «Не интересует»</translation>
+    </message>
+    <message>
+        <source>没有找到官方插件</source>
+        <translation>Официальные плагины не найдены</translation>
+    </message>
+    <message>
         <source>这一类的插件都标了不感兴趣</source>
         <translation>Все плагины этой категории помечены как «Не интересует»</translation>
     </message>
@@ -6629,8 +6649,8 @@
         <translation>Библиотека плагинов</translation>
     </message>
     <message>
-        <source>下载插件;安装插件;更新插件;商店;市场;store;gallery;download</source>
-        <translation>скачать плагины;установить плагины;обновить плагины;библиотека;магазин;маркетплейс;галерея;download;install;update;store;marketplace;gallery</translation>
+        <source>下载插件;安装插件;更新插件;官方插件;商店;市场;store;gallery;download;official</source>
+        <translation>скачать плагины;установить плагины;обновить плагины;официальные плагины;библиотека;магазин;маркетплейс;галерея;download;install;update;store;marketplace;gallery;official</translation>
     </message>
     <message>
         <source>刷新</source>

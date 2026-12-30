@@ -117,6 +117,12 @@ constexpr bool listsHidden(bool hidden, bool hiddenOnly, bool filtering)
 // category `chosen`: all of them with none chosen (empty), those with no
 // kind known with kOtherCategory.
 bool inCategory(const QStringList& categories, QStringView chosen);
+// Whether a plugin matches the 插件库's 只看官方 filter: all of them when off,
+// Win顺's own (officialPluginId) when on.
+constexpr bool matchesOfficial(QStringView id, bool officialOnly) noexcept
+{
+    return !officialOnly || officialPluginId(id);
+}
 
 // How the 插件库 is ordered (its 排序): the most installed first, the last
 // listed first, or the last updated first.

@@ -1043,6 +1043,17 @@ private slots:
         QCOMPARE(byId[u"test.b"_s].value(u"verdict"_s).toString(), u"ask"_s);
         QVERIFY(byId[u"test.b"_s].value(u"why"_s).toString().contains(u"processes"_s));
     }
+
+    // 只看官方: all plugins when off, only Win顺's own (winshun.*) when on.
+    void galleryOfficialFilter()
+    {
+        QVERIFY(plugin::gallery::matchesOfficial(u"winshun.capture", false));
+        QVERIFY(plugin::gallery::matchesOfficial(u"other.tool", false));
+        QVERIFY(plugin::gallery::matchesOfficial(u"winshun.capture", true));
+        QVERIFY(plugin::gallery::matchesOfficial(u"WinShun.Translate", true));
+        QVERIFY(!plugin::gallery::matchesOfficial(u"other.tool", true));
+        QVERIFY(!plugin::gallery::matchesOfficial(u"winshun", true));
+    }
 };
 
 } // namespace

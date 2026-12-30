@@ -6557,6 +6557,26 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
         <translation>All</translation>
     </message>
     <message>
+        <source>只看官方</source>
+        <translation>Official only</translation>
+    </message>
+    <message>
+        <source>这一类的官方插件都标了不感兴趣</source>
+        <translation>Every official plugin of this kind is marked Not interested</translation>
+    </message>
+    <message>
+        <source>这一类里没有官方插件</source>
+        <translation>No official plugins of this kind</translation>
+    </message>
+    <message>
+        <source>官方插件都标了不感兴趣</source>
+        <translation>Every official plugin is marked Not interested</translation>
+    </message>
+    <message>
+        <source>没有找到官方插件</source>
+        <translation>No official plugins found</translation>
+    </message>
+    <message>
         <source>这一类的插件都标了不感兴趣</source>
         <translation>Every plugin of this kind is marked Not interested</translation>
     </message>
@@ -6613,8 +6633,8 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
         <translation>Plugin library</translation>
     </message>
     <message>
-        <source>下载插件;安装插件;更新插件;商店;市场;store;gallery;download</source>
-        <translation>download plugins;install plugins;update plugins;store;marketplace;gallery</translation>
+        <source>下载插件;安装插件;更新插件;官方插件;商店;市场;store;gallery;download;official</source>
+        <translation>download plugins;install plugins;update plugins;official plugins;store;marketplace;gallery;official</translation>
     </message>
     <message>
         <source>刷新</source>

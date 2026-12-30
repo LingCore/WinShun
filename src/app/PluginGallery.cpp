@@ -288,6 +288,15 @@ void PluginGallery::setCategory(const QString& category)
     rebuild();
 }
 
+void PluginGallery::setOfficialOnly(bool on)
+{
+    if (m_officialOnly == on)
+        return;
+    m_officialOnly = on;
+    emit officialOnlyChanged();
+    rebuild();
+}
+
 QString PluginGallery::order() const
 {
     return m_settings->galleryOrder();
@@ -313,6 +322,10 @@ void PluginGallery::setUpdatesOnly(bool on)
         m_category.clear();
         emit categoryChanged();
     }
+    if (on && m_officialOnly) {
+        m_officialOnly = false;
+        emit officialOnlyChanged();
+    }
     rebuild();
 }
 
@@ -330,6 +343,10 @@ void PluginGallery::setHiddenOnly(bool on)
     if (on && !m_category.isEmpty()) {
         m_category.clear();
         emit categoryChanged();
+    }
+    if (on && m_officialOnly) {
+        m_officialOnly = false;
+        emit officialOnlyChanged();
     }
     rebuild();
 }
@@ -675,6 +692,11 @@ void PluginGallery::rebuild()
         m_category.clear(); // the list has none of that kind now
         emit categoryChanged();
     }
+    m_hasOfficial = anyOf([](const PluginGalleryModel::Row& r) { return plugin::officialPluginId(r.id); });
+    if (m_officialOnly && !m_hasOfficial) {
+        m_officialOnly = false;
+        emit officialOnlyChanged();
+    }
     // 不感兴趣 (GitHub #442): away from the list, never one that is installed all the same.
     const QStringList& away = m_settings->galleryHidden();
     const bool filtering = !m_filter.trimmed().isEmpty();
@@ -687,10 +709,16 @@ void PluginGallery::rebuild()
         m_hiddenOnly = false;
         emit hiddenOnlyChanged();
     }
+    bool anyHiddenMatch = false;
     for (PluginGalleryModel::Row& r : rows) {
-        r.shown = gallery::fitsFilter(r.words, m_filter) && gallery::inCategory(r.categories, m_category)
-            && (!m_updatesOnly || (m_preview ? r.updatable : r.needsYou)) && gallery::listsHidden(r.hidden, m_hiddenOnly, filtering);
+        const bool matches = gallery::fitsFilter(r.words, m_filter) && gallery::inCategory(r.categories, m_category)
+            && gallery::matchesOfficial(r.id, m_officialOnly)
+            && (!m_updatesOnly || (m_preview ? r.updatable : r.needsYou));
+        r.shown = matches && gallery::listsHidden(r.hidden, m_hiddenOnly, filtering);
+        if (matches && r.hidden && !m_hiddenOnly && !filtering)
+            anyHiddenMatch = true;
     }
+    m_hasHiddenMatches = anyHiddenMatch;
     m_list.setRows(std::move(rows));
     emit listChanged();
     if (const int count = updateCount(); count != m_announcedCount) {

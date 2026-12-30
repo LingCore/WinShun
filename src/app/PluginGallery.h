@@ -147,6 +147,9 @@ class PluginGallery : public QObject {
     // none; empty when the list names no kinds (an older list).
     Q_PROPERTY(QVariantList categories READ categories NOTIFY listChanged FINAL)
     Q_PROPERTY(QString category READ category WRITE setCategory NOTIFY categoryChanged FINAL) // the kind listed alone; empty: all
+    Q_PROPERTY(bool officialOnly READ officialOnly WRITE setOfficialOnly NOTIFY officialOnlyChanged FINAL) // 只看官方: Win顺's own alone
+    Q_PROPERTY(bool hasOfficial READ hasOfficial NOTIFY listChanged FINAL) // at least one official plugin in the list
+    Q_PROPERTY(bool hasHiddenMatches READ hasHiddenMatches NOTIFY listChanged FINAL) // matching rows exist, all put away as 不感兴趣
     // 排序: installs (the most installed first), newest (the last listed) or updated; kept in the settings.
     Q_PROPERTY(QString order READ order WRITE setOrder NOTIFY orderChanged FINAL)
     // Only the plugins with a newer version (the tray line and the badge lead here).
@@ -183,6 +186,10 @@ public:
     QVariantList categories() const { return m_categories; }
     QString category() const { return m_category; }
     void setCategory(const QString& category);
+    bool officialOnly() const { return m_officialOnly; }
+    void setOfficialOnly(bool on);
+    bool hasOfficial() const { return m_hasOfficial; }
+    bool hasHiddenMatches() const { return m_hasHiddenMatches; }
     QString order() const;
     void setOrder(const QString& order);
     bool updatesOnly() const { return m_updatesOnly; }
@@ -239,6 +246,7 @@ signals:
     void listChanged();
     void filterChanged();
     void categoryChanged();
+    void officialOnlyChanged();
     void orderChanged();
     void updatesOnlyChanged();
     void hiddenOnlyChanged();
@@ -280,6 +288,9 @@ private:
     QString m_filter;
     QString m_category;
     QVariantList m_categories;
+    bool m_officialOnly = false;
+    bool m_hasOfficial = false;
+    bool m_hasHiddenMatches = false;
     bool m_updatesOnly = false;
     bool m_hiddenOnly = false;
     int m_announcedCount = -1; // updateCount() as last announced

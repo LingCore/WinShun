@@ -6541,6 +6541,26 @@
         <translation>全部</translation>
     </message>
     <message>
+        <source>只看官方</source>
+        <translation>只看官方</translation>
+    </message>
+    <message>
+        <source>这一类的官方插件都标了不感兴趣</source>
+        <translation>這一類的官方外掛都標了不感興趣</translation>
+    </message>
+    <message>
+        <source>这一类里没有官方插件</source>
+        <translation>這一類裡沒有官方外掛</translation>
+    </message>
+    <message>
+        <source>官方插件都标了不感兴趣</source>
+        <translation>官方外掛都標了不感興趣</translation>
+    </message>
+    <message>
+        <source>没有找到官方插件</source>
+        <translation>沒有找到官方外掛</translation>
+    </message>
+    <message>
         <source>这一类的插件都标了不感兴趣</source>
         <translation>這一類的外掛都標了不感興趣</translation>
     </message>
@@ -6597,8 +6617,8 @@
         <translation>外掛庫</translation>
     </message>
     <message>
-        <source>下载插件;安装插件;更新插件;商店;市场;store;gallery;download</source>
-        <translation>下載外掛;安裝外掛;更新外掛;商店;市場;store;gallery;download</translation>
+        <source>下载插件;安装插件;更新插件;官方插件;商店;市场;store;gallery;download;official</source>
+        <translation>下載外掛;安裝外掛;更新外掛;官方外掛;商店;市場;store;gallery;download;official</translation>
     </message>
     <message>
         <source>刷新</source>

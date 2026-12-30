@@ -84,10 +84,11 @@ SettingsSection {
 
         title: qsTr("插件库")
         tip: qsTr("只安装你需要的功能。下载后先核对文件，安装并启用时会先列出它要的权限，同意后即可使用。")
-        keywords: qsTr("下载插件;安装插件;更新插件;商店;市场;store;gallery;download").split(";")
+        keywords: qsTr("下载插件;安装插件;更新插件;官方插件;商店;市场;store;gallery;download;official").split(";")
         // Filtered, how many of them are listed: "44 个插件" over one tile read as a fault.
         description: gallerySection.gallery.status.length > 0
-                         && (gallerySection.gallery.filter.trim().length > 0 || gallerySection.gallery.category.length > 0)
+                         && (gallerySection.gallery.filter.trim().length > 0 || gallerySection.gallery.category.length > 0
+                             || gallerySection.gallery.officialOnly)
                          && gallerySection.gallery.shownCount < gallerySection.gallery.count
                      ? qsTr("%1，筛选后显示 %2 个").arg(gallerySection.gallery.status).arg(gallerySection.gallery.shownCount)
                      : gallerySection.gallery.status
@@ -356,24 +357,55 @@ SettingsSection {
                     }
                 }
             },
-            // The kinds of plugin, one at a time (全部: all of them); not in
-            // the short lists of 只看可更新 and 不感兴趣, nor from a list that
-            // names no kinds.
+            // The official filter and the kinds of plugin, one kind at a time
+            // (全部: all of them); not in the short lists of 只看可更新 and
+            // 不感兴趣.
             Flow {
                 objectName: "galleryCategories"
-                visible: !gallerySection.detailOpen && gallerySection.gallery.count > 0 && gallerySection.gallery.categories.length > 0
+                visible: !gallerySection.detailOpen && gallerySection.gallery.count > 0
+                         && (gallerySection.gallery.hasOfficial || gallerySection.gallery.categories.length > 0)
                          && !gallerySection.gallery.updatesOnly && !gallerySection.gallery.hiddenOnly
                 width: parent.width
                 spacing: 6
                 Accessible.role: Accessible.Grouping
                 Accessible.name: qsTr("分类")
 
+                ContentChip {
+                    id: officialChip
+                    objectName: "galleryOfficial"
+                    visible: gallerySection.gallery.hasOfficial
+                    dpr: gallerySection.dpr
+                    iconName: "seal-check"
+                    iconColor: checked ? inkColor : Theme.success
+                    text: qsTr("只看官方")
+                    checkable: false
+                    checked: gallerySection.gallery.officialOnly
+                    Accessible.role: Accessible.CheckBox
+                    Accessible.checked: checked
+                    onClicked: gallerySection.gallery.officialOnly = !gallerySection.gallery.officialOnly
+                }
+                Item {
+                    visible: officialChip.visible && gallerySection.gallery.categories.length > 0
+                    width: Theme.edge(gallerySection.dpr) + 4
+                    height: 28
+
+                    Rectangle {
+                        x: Theme.snap((parent.width - width) / 2, gallerySection.dpr)
+                        y: Theme.snap((parent.height - height) / 2, gallerySection.dpr)
+                        width: Theme.edge(gallerySection.dpr)
+                        height: 14
+                        color: Theme.divider
+                    }
+                }
                 Repeater {
-                    model: [{ key: "", label: qsTr("全部") }].concat(gallerySection.gallery.categories)
+                    model: gallerySection.gallery.categories.length > 0
+                           ? [{ key: "", label: qsTr("全部") }].concat(gallerySection.gallery.categories)
+                           : []
 
                     delegate: ContentChip {
                         required property var modelData
                         objectName: "galleryCategory-" + (modelData.key.length > 0 ? modelData.key : "all")
+                        dpr: gallerySection.dpr
                         text: modelData.label
                         isAll: modelData.key.length === 0
                         checkable: false
@@ -417,6 +449,10 @@ SettingsSection {
                 text: filterBox.text.trim().length > 0 ? qsTr("没有找到“%1”").arg(filterBox.text.trim())
                     : gallerySection.gallery.updatesOnly ? qsTr("插件都是最新的")
                     : gallerySection.gallery.hiddenOnly ? qsTr("这里没有可更新的") // both views at once
+                    : gallerySection.gallery.officialOnly && gallerySection.gallery.category.length > 0
+                        ? (gallerySection.gallery.hasHiddenMatches ? qsTr("这一类的官方插件都标了不感兴趣") : qsTr("这一类里没有官方插件"))
+                    : gallerySection.gallery.officialOnly
+                        ? (gallerySection.gallery.hasHiddenMatches ? qsTr("官方插件都标了不感兴趣") : qsTr("没有找到官方插件"))
                     : gallerySection.gallery.category.length > 0 ? qsTr("这一类的插件都标了不感兴趣") // a kind is listed only when some plugin is of it
                     : gallerySection.gallery.hiddenCount > 0 ? qsTr("剩下的插件都标了不感兴趣")
                     : qsTr("没有找到“%1”").arg(filterBox.text.trim())
