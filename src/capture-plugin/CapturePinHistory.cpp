@@ -2,11 +2,13 @@
 
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QImageReader>
 #include <QMetaObject>
 #include <QPointer>
 #include <QSet>
 
 #include <algorithm>
+#include <cmath>
 
 using namespace Qt::StringLiterals;
 
@@ -77,14 +79,20 @@ QVariant CapturePinHistory::data(const QModelIndex& index, int role) const
         return formatTimestamp(item.timestampMs, QDateTime::currentMSecsSinceEpoch());
     case TextRole:
         return item.copiedText;
+    case OcrTextRole:
+        return item.ocrText;
     case OpenRole:
         return item.onScreen;
     case AnnotatedRole:
         return item.annotated;
     case DiskOnlyRole:
         return item.diskOnly;
+    case ClipOnlyRole:
+        return item.clipOnly;
     case PinnedRole:
         return item.pinned;
+    case ScreenshotRole:
+        return item.screenshot;
     case RestoreRankRole:
         return item.restoreRank;
     default:
@@ -101,12 +109,53 @@ QHash<int, QByteArray> CapturePinHistory::roleNames() const
         {SizeRole, "pixels"},
         {TimeRole, "timeText"},
         {TextRole, "copiedText"},
+        {OcrTextRole, "ocrText"},
         {OpenRole, "onScreen"},
         {AnnotatedRole, "annotated"},
         {DiskOnlyRole, "diskOnly"},
+        {ClipOnlyRole, "clipOnly"},
         {PinnedRole, "pinned"},
+        {ScreenshotRole, "isScreenshot"},
         {RestoreRankRole, "restoreRank"},
     };
+}
+
+void CapturePinHistory::setFilterMode(const QString& mode)
+{
+    const QString normalized = (mode == u"screenshots"_s || mode == u"pins"_s) ? mode : u"all"_s;
+    if (m_filterMode == normalized)
+        return;
+    m_filterMode = normalized;
+    emit filterChanged();
+    if (m_active)
+        applyFilter();
+}
+
+void CapturePinHistory::setSearchText(const QString& text)
+{
+    if (m_searchText == text)
+        return;
+    m_searchText = text;
+    emit filterChanged();
+    if (m_active)
+        applyFilter();
+}
+
+bool CapturePinHistory::matchesFilter(const Entry& entry, const QString& filterMode, const QStringList& terms)
+{
+    if (filterMode == u"pins"_s && !entry.pinned)
+        return false;
+    if (filterMode == u"screenshots"_s && !entry.screenshot)
+        return false;
+    if (terms.isEmpty())
+        return true;
+    for (const QString& term : terms) {
+        const bool inOcr = !entry.ocrText.isEmpty() && entry.ocrText.contains(term, Qt::CaseInsensitive);
+        const bool inText = !entry.copiedText.isEmpty() && entry.copiedText.contains(term, Qt::CaseInsensitive);
+        if (!inOcr && !inText)
+            return false;
+    }
+    return true;
 }
 
 void CapturePinHistory::setActive(bool on)
@@ -146,7 +195,8 @@ QString CapturePinHistory::formatBytes(std::size_t bytes)
 }
 
 void CapturePinHistory::refresh(const capture::PinHistory& history, const std::function<bool(quint64)>& isOpen,
-    const QString& diskFolder, const QStringList& diskIds, const QString& pinHotkey)
+    const QString& diskFolder, const QStringList& diskIds, const QString& pinHotkey,
+    const std::vector<ClipScreenshot>& clipShots)
 {
     if (!m_active)
         return;
@@ -157,14 +207,33 @@ void CapturePinHistory::refresh(const capture::PinHistory& history, const std::f
     m_orderLabel = history.order() == capture::PinHistoryOrder::CreatedTime ? tr("按截图时间") : tr("最近关闭优先");
     m_hotkeyText = pinHotkey;
 
-    std::vector<Entry> next;
-    std::vector<DecodeTask> decodeQueue;
+    std::vector<Entry> all;
     QSet<QString> keptCacheKeys;
     int restorable = 0;
 
+    std::vector<bool> clipConsumed(clipShots.size(), false);
+    const auto attachClip = [&](Entry& row, qint64 createdMs) {
+        if (!row.screenshot || !row.pixelSize.isValid() || createdMs <= 0)
+            return;
+        for (std::size_t i = 0; i < clipShots.size(); ++i) {
+            if (clipConsumed[i])
+                continue;
+            const ClipScreenshot& c = clipShots[i];
+            if (c.pixelSize == row.pixelSize && std::abs(c.createdMs - createdMs) <= 5000) {
+                clipConsumed[i] = true;
+                row.clipId = c.clipId;
+                if (row.filePath.isEmpty())
+                    row.filePath = c.filePath;
+                if (row.ocrText.isEmpty() && !c.ocrText.isEmpty())
+                    row.ocrText = c.ocrText.simplified();
+                return;
+            }
+        }
+    };
+
     if (history.enabled()) {
         const auto ordered = history.ordered();
-        next.reserve(ordered.size() + static_cast<std::size_t>(diskIds.size()));
+        all.reserve(ordered.size() + static_cast<std::size_t>(diskIds.size()) + clipShots.size());
         for (const capture::PinHistoryEntry* entry : ordered) {
             if (!entry)
                 continue;
@@ -184,21 +253,19 @@ void CapturePinHistory::refresh(const capture::PinHistory& history, const std::f
             row.annotated = !entry->project.isEmpty();
             row.diskOnly = false;
             row.pinned = entry->pinned;
+            row.screenshot = entry->screenshot && entry->copiedText.isEmpty();
             if (eligible)
                 row.restoreRank = ++restorable;
+            attachClip(row, entry->createdMs);
 
             keptCacheKeys.insert(row.cacheKey);
             if (const auto cached = m_thumbCache.constFind(row.cacheKey); cached != m_thumbCache.constEnd()) {
                 row.thumbnail = *cached;
             } else {
-                DecodeTask task;
-                task.key = row.key;
-                task.cacheKey = row.cacheKey;
-                task.rawImage = entry->image;
-                task.png = entry->png;
-                decodeQueue.push_back(std::move(task));
+                row.decodeRaw = entry->image;
+                row.decodePng = entry->png;
             }
-            next.push_back(std::move(row));
+            all.push_back(std::move(row));
         }
 
         // Unloaded on-disk CaptureHistory shots are also recalled after a restart
@@ -223,23 +290,45 @@ void CapturePinHistory::refresh(const capture::PinHistory& history, const std::f
                 row.annotated = summary->annotated;
                 row.diskOnly = true;
                 row.pinned = false;
+                row.screenshot = true;
                 row.restoreRank = ++restorable;
+                attachClip(row, summary->createdMs);
 
                 keptCacheKeys.insert(row.cacheKey);
                 if (const auto cached = m_thumbCache.constFind(row.cacheKey); cached != m_thumbCache.constEnd()) {
                     row.thumbnail = *cached;
                 } else {
-                    DecodeTask task;
-                    task.key = row.key;
-                    task.cacheKey = row.cacheKey;
-                    task.diskFolder = diskFolder;
-                    task.diskId = diskId;
-                    decodeQueue.push_back(std::move(task));
+                    row.decodeDiskFolder = diskFolder;
                 }
-                next.push_back(std::move(row));
+                all.push_back(std::move(row));
                 ++addedDisk;
             }
         }
+    }
+
+    // Merge remaining host clipboard screenshots (with recognized OCR text) so
+    // the unified visual panel can browse and search all recorded screenshots (#921).
+    for (std::size_t i = 0; i < clipShots.size(); ++i) {
+        if (clipConsumed[i])
+            continue;
+        const ClipScreenshot& c = clipShots[i];
+        if (c.clipId <= 0 || c.filePath.isEmpty())
+            continue;
+        Entry row;
+        row.key = u"clip:"_s + QString::number(c.clipId);
+        row.cacheKey = row.key;
+        row.clipId = c.clipId;
+        row.filePath = c.filePath;
+        row.pixelSize = c.pixelSize;
+        row.timestampMs = c.createdMs;
+        row.ocrText = c.ocrText.simplified();
+        row.clipOnly = true;
+        row.pinned = false;
+        row.screenshot = true;
+        keptCacheKeys.insert(row.cacheKey);
+        if (const auto cached = m_thumbCache.constFind(row.cacheKey); cached != m_thumbCache.constEnd())
+            row.thumbnail = *cached;
+        all.push_back(std::move(row));
     }
 
     // Evict stale cache entries for items no longer listed.
@@ -251,20 +340,52 @@ void CapturePinHistory::refresh(const capture::PinHistory& history, const std::f
     }
 
     const std::size_t memBytes = history.visibleBytes();
-    if (next.empty())
+    if (all.empty())
         m_usageText.clear();
     else if (memBytes > 0)
-        m_usageText = tr("%1 项 · %2").arg(next.size()).arg(formatBytes(memBytes));
+        m_usageText = tr("%1 项 · %2").arg(all.size()).arg(formatBytes(memBytes));
     else
-        m_usageText = tr("%1 项").arg(next.size());
+        m_usageText = tr("%1 项").arg(all.size());
+
+    m_allItems = std::move(all);
+    m_restorableCount = restorable;
+    applyFilter();
+    emit stateChanged();
+}
+
+void CapturePinHistory::applyFilter()
+{
+    stopDecode();
+    const QStringList terms = m_searchText.trimmed().split(u' ', Qt::SkipEmptyParts);
+    std::vector<Entry> filtered;
+    std::vector<DecodeTask> decodeQueue;
+    filtered.reserve(m_allItems.size());
+    for (Entry& item : m_allItems) {
+        if (!matchesFilter(item, m_filterMode, terms))
+            continue;
+        if (item.thumbnail.isNull()) {
+            if (const auto cached = m_thumbCache.constFind(item.cacheKey); cached != m_thumbCache.constEnd()) {
+                item.thumbnail = *cached;
+            } else if (!item.decodeRaw.isNull() || !item.decodePng.isEmpty() || !item.decodeDiskFolder.isEmpty()
+                || !item.filePath.isEmpty()) {
+                DecodeTask task;
+                task.key = item.key;
+                task.cacheKey = item.cacheKey;
+                task.rawImage = item.decodeRaw;
+                task.png = item.decodePng;
+                task.diskFolder = item.decodeDiskFolder;
+                task.diskId = item.captureHistoryId;
+                task.filePath = item.filePath;
+                decodeQueue.push_back(std::move(task));
+            }
+        }
+        filtered.push_back(item);
+    }
 
     beginResetModel();
-    m_items = std::move(next);
-    m_restorableCount = restorable;
+    m_items = std::move(filtered);
     endResetModel();
-
     emit countChanged();
-    emit stateChanged();
 
     if (!decodeQueue.empty())
         startDecode(std::move(decodeQueue));
@@ -274,7 +395,9 @@ void CapturePinHistory::releaseThumbnails()
 {
     stopDecode();
     m_thumbCache.clear();
-    if (!m_items.empty()) {
+    const bool had = !m_items.empty() || !m_allItems.empty();
+    m_allItems.clear();
+    if (had) {
         beginResetModel();
         m_items.clear();
         m_restorableCount = 0;
@@ -294,8 +417,8 @@ void CapturePinHistory::setPreviewState(bool historyEnabled, bool pinsOnly, cons
     m_usageText = usageText;
     m_hotkeyText = hotkeyText;
 
-    std::vector<Entry> next;
-    next.reserve(entries.size());
+    std::vector<Entry> all;
+    all.reserve(entries.size());
     int restorable = 0;
     for (PreviewEntry& src : entries) {
         Entry row;
@@ -305,20 +428,23 @@ void CapturePinHistory::setPreviewState(bool historyEnabled, bool pinsOnly, cons
         row.pixelSize = src.pixelSize;
         row.timestampMs = src.timestampMs;
         row.copiedText = std::move(src.copiedText);
+        row.ocrText = std::move(src.ocrText);
         row.onScreen = src.onScreen;
         row.annotated = src.annotated;
         row.diskOnly = src.diskOnly;
+        row.clipOnly = src.clipOnly;
         row.pinned = src.pinned;
+        row.screenshot = src.screenshot && row.copiedText.isEmpty();
         row.restoreRank = src.restoreRank;
+        if (!row.thumbnail.isNull())
+            m_thumbCache.insert(row.cacheKey, row.thumbnail);
         if (row.restoreRank > 0)
             ++restorable;
-        next.push_back(std::move(row));
+        all.push_back(std::move(row));
     }
-    beginResetModel();
-    m_items = std::move(next);
+    m_allItems = std::move(all);
     m_restorableCount = restorable;
-    endResetModel();
-    emit countChanged();
+    applyFilter();
     emit stateChanged();
 }
 
@@ -327,7 +453,7 @@ void CapturePinHistory::restore(int index)
     if (index < 0 || index >= count())
         return;
     const Entry& item = m_items[static_cast<std::size_t>(index)];
-    emit restoreRequested(item.memoryId, item.captureHistoryId);
+    emit restoreRequested(item.memoryId, item.captureHistoryId, item.clipId, item.filePath);
 }
 
 void CapturePinHistory::copy(int index)
@@ -335,7 +461,7 @@ void CapturePinHistory::copy(int index)
     if (index < 0 || index >= count())
         return;
     const Entry& item = m_items[static_cast<std::size_t>(index)];
-    emit copyRequested(item.memoryId, item.captureHistoryId);
+    emit copyRequested(item.memoryId, item.captureHistoryId, item.clipId, item.filePath);
 }
 
 void CapturePinHistory::edit(int index)
@@ -343,7 +469,7 @@ void CapturePinHistory::edit(int index)
     if (index < 0 || index >= count())
         return;
     const Entry& item = m_items[static_cast<std::size_t>(index)];
-    emit editRequested(item.memoryId, item.captureHistoryId);
+    emit editRequested(item.memoryId, item.captureHistoryId, item.clipId, item.filePath);
 }
 
 void CapturePinHistory::remove(int index)
@@ -351,7 +477,7 @@ void CapturePinHistory::remove(int index)
     if (index < 0 || index >= count())
         return;
     const Entry& item = m_items[static_cast<std::size_t>(index)];
-    emit removeRequested(item.memoryId, item.captureHistoryId);
+    emit removeRequested(item.memoryId, item.captureHistoryId, item.clipId);
 }
 
 void CapturePinHistory::clearAll()
@@ -387,6 +513,10 @@ void CapturePinHistory::startDecode(std::vector<DecodeTask> tasks)
                         if (const auto rendered = capture::renderHistoryShot(*shot))
                             source = std::move(rendered->image);
                     }
+                } else if (!task.filePath.isEmpty()) {
+                    QImageReader reader(task.filePath);
+                    reader.setAutoTransform(true);
+                    source = reader.read();
                 }
             } catch (...) {
                 source = {};
@@ -418,6 +548,14 @@ void CapturePinHistory::applyDecoded(
     if (token != m_loadToken.load(std::memory_order_acquire) || thumb.isNull())
         return;
     m_thumbCache.insert(cacheKey, thumb);
+    for (Entry& item : m_allItems) {
+        if (item.key == key) {
+            item.thumbnail = thumb;
+            if (item.pixelSize.isEmpty() && decodedSize.isValid())
+                item.pixelSize = decodedSize;
+            break;
+        }
+    }
     for (int i = 0; i < count(); ++i) {
         Entry& item = m_items[static_cast<std::size_t>(i)];
         if (item.key == key) {

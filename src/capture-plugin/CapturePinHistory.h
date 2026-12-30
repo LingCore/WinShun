@@ -17,23 +17,25 @@
 
 namespace ws::captureplugin {
 
-// 历史贴图 overview (GitHub #868), what PinHistoryPanel.qml shows:
-// every entry currently recallable by the pin hotkey (in-memory PinHistory in
-// exact recall order, plus unloaded on-disk CaptureHistory shots when not in
-// pins-only mode), along with quick links to the existing screenshot history
-// (jt) and recording / screenshot save folders. Thumbnails are decoded and
-// scaled off the GUI thread and released completely when the window closes.
+// Unified 截图与贴图历史 overview (GitHub #868, #921), what PinHistoryPanel.qml
+// shows: every entry recallable by the pin hotkey (in-memory PinHistory + on-disk
+// CaptureHistory), merged with host clipboard screenshot history + OCR text when
+// available, with live filter tabs ("all" / "screenshots" / "pins") and text search.
+// Thumbnails are decoded off the GUI thread and released completely when closed.
 class CapturePinHistory : public QAbstractListModel {
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("Provided by the application")
     Q_PROPERTY(int count READ count NOTIFY countChanged FINAL)
+    Q_PROPERTY(int totalCount READ totalCount NOTIFY countChanged FINAL)
     Q_PROPERTY(int restorableCount READ restorableCount NOTIFY countChanged FINAL)
     Q_PROPERTY(bool historyEnabled READ historyEnabled NOTIFY stateChanged FINAL)
     Q_PROPERTY(bool pinsOnly READ pinsOnly NOTIFY stateChanged FINAL)
     Q_PROPERTY(QString orderLabel READ orderLabel NOTIFY stateChanged FINAL)
     Q_PROPERTY(QString usageText READ usageText NOTIFY stateChanged FINAL)
     Q_PROPERTY(QString hotkeyText READ hotkeyText NOTIFY stateChanged FINAL)
+    Q_PROPERTY(QString filterMode READ filterMode WRITE setFilterMode NOTIFY filterChanged FINAL)
+    Q_PROPERTY(QString searchText READ searchText WRITE setSearchText NOTIFY filterChanged FINAL)
 
 public:
     enum Role {
@@ -43,11 +45,22 @@ public:
         SizeRole,
         TimeRole,
         TextRole,
+        OcrTextRole,
         OpenRole,
         AnnotatedRole,
         DiskOnlyRole,
+        ClipOnlyRole,
         PinnedRole,
+        ScreenshotRole,
         RestoreRankRole,
+    };
+
+    struct ClipScreenshot {
+        qint64 clipId = 0;
+        QString filePath;
+        QString ocrText;
+        QSize pixelSize;
+        qint64 createdMs = 0;
     };
 
     struct PreviewEntry {
@@ -61,6 +74,9 @@ public:
         bool diskOnly = false;
         bool pinned = true;
         int restoreRank = 0;
+        QString ocrText;
+        bool screenshot = true;
+        bool clipOnly = false;
     };
 
     explicit CapturePinHistory(QObject* parent = nullptr);
@@ -71,6 +87,7 @@ public:
     QHash<int, QByteArray> roleNames() const override;
 
     int count() const { return static_cast<int>(m_items.size()); }
+    int totalCount() const { return static_cast<int>(m_allItems.size()); }
     int restorableCount() const { return m_restorableCount; }
     int cachedThumbnails() const { return static_cast<int>(m_thumbCache.size()); }
     bool active() const { return m_active; }
@@ -79,15 +96,21 @@ public:
     QString orderLabel() const { return m_orderLabel; }
     QString usageText() const { return m_usageText; }
     QString hotkeyText() const { return m_hotkeyText; }
+    QString filterMode() const { return m_filterMode; }
+    void setFilterMode(const QString& mode);
+    QString searchText() const { return m_searchText; }
+    void setSearchText(const QString& text);
 
     // Inactive while the panel window is hidden: release cached thumbnails and
     // ignore passive refresh() calls so idle memory and background decoding stay zero.
     void setActive(bool on);
 
-    // Rebuilds the view model from live PinHistory + optional on-disk CaptureHistory.
+    // Rebuilds the view model from live PinHistory + optional on-disk CaptureHistory
+    // + optional host clipboard screenshots (with OCR text).
     // Reuses cached thumbnails for unchanged entries and decodes missing ones asynchronously.
     void refresh(const capture::PinHistory& history, const std::function<bool(quint64)>& isOpen,
-        const QString& diskFolder, const QStringList& diskIds, const QString& pinHotkey);
+        const QString& diskFolder, const QStringList& diskIds, const QString& pinHotkey,
+        const std::vector<ClipScreenshot>& clipShots = {});
 
     // Releases all rows and cached thumbnails when the window is hidden/destroyed.
     void releaseThumbnails();
@@ -114,11 +137,12 @@ public:
 signals:
     void countChanged();
     void stateChanged();
+    void filterChanged();
     void noticed(const QString& text, bool failed);
-    void restoreRequested(quint64 memoryId, const QString& captureHistoryId);
-    void copyRequested(quint64 memoryId, const QString& captureHistoryId);
-    void editRequested(quint64 memoryId, const QString& captureHistoryId);
-    void removeRequested(quint64 memoryId, const QString& captureHistoryId);
+    void restoreRequested(quint64 memoryId, const QString& captureHistoryId, qint64 clipId, const QString& filePath);
+    void copyRequested(quint64 memoryId, const QString& captureHistoryId, qint64 clipId, const QString& filePath);
+    void editRequested(quint64 memoryId, const QString& captureHistoryId, qint64 clipId, const QString& filePath);
+    void removeRequested(quint64 memoryId, const QString& captureHistoryId, qint64 clipId);
     void clearAllRequested();
     void screenshotHistoryRequested();
     void recordingFolderRequested();
@@ -132,15 +156,24 @@ private:
         QString cacheKey;
         quint64 memoryId = 0;
         QString captureHistoryId;
+        qint64 clipId = 0;
+        QString filePath;
         QImage thumbnail;
         QSize pixelSize;
         qint64 timestampMs = 0;
         QString copiedText;
+        QString ocrText;
         bool onScreen = false;
         bool annotated = false;
         bool diskOnly = false;
+        bool clipOnly = false;
         bool pinned = true;
+        bool screenshot = true;
         int restoreRank = 0;
+        // Backing source for on-demand thumbnail decoding when filter reveals an entry.
+        QImage decodeRaw;
+        QByteArray decodePng;
+        QString decodeDiskFolder;
     };
 
     struct DecodeTask {
@@ -150,14 +183,18 @@ private:
         QByteArray png;
         QString diskFolder;
         QString diskId;
+        QString filePath;
     };
 
     static QString formatTimestamp(qint64 ms, qint64 nowMs);
     static QString formatBytes(std::size_t bytes);
+    static bool matchesFilter(const Entry& entry, const QString& filterMode, const QStringList& terms);
+    void applyFilter();
     void startDecode(std::vector<DecodeTask> tasks);
     void stopDecode();
     void applyDecoded(quint64 token, const QString& key, const QString& cacheKey, QImage thumb, QSize decodedSize);
 
+    std::vector<Entry> m_allItems;
     std::vector<Entry> m_items;
     QHash<QString, QImage> m_thumbCache;
     int m_restorableCount = 0;
@@ -167,6 +204,8 @@ private:
     QString m_orderLabel;
     QString m_usageText;
     QString m_hotkeyText;
+    QString m_filterMode = QStringLiteral("all");
+    QString m_searchText;
     std::atomic<quint64> m_loadToken {0};
     std::jthread m_loader;
 };

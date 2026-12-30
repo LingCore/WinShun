@@ -19,6 +19,8 @@
 #include <QDateTime>
 #include <QDir>
 #include <QGuiApplication>
+#include <QImageReader>
+#include <QJsonArray>
 #include <QMetaObject>
 #include <QQmlComponent>
 #include <QQuickWindow>
@@ -52,7 +54,7 @@ CapturePinHistory& CaptureApp::pinHistoryModel()
     return *model;
 }
 
-void CaptureApp::showPinHistory()
+void CaptureApp::showPinHistory(const QString& initialFilter)
 {
     ensureUiFonts();
     if (!m_pinHistoryWindow) {
@@ -67,7 +69,7 @@ void CaptureApp::showPinHistory()
         if (!window) {
             qWarning().noquote() << "Screen capture: no pin history window:" << component.errorString();
             delete object;
-            notify(tr("历史贴图"), tr("没能打开历史贴图窗口。"));
+            notify(tr("截图与贴图历史"), tr("没能打开截图与贴图历史窗口。"));
             return;
         }
         prepareWindow(window, true);
@@ -76,8 +78,13 @@ void CaptureApp::showPinHistory()
         m_pinHistoryWindow = window;
     }
 
+    if (!initialFilter.isEmpty()) {
+        m_pinHistoryModel->setSearchText({});
+        m_pinHistoryModel->setFilterMode(initialFilter);
+    }
     m_pinHistoryModel->setActive(true);
     refreshPinHistoryWindow(true);
+    fetchClipScreenshots();
 
     if (!m_pinHistoryWindow->isVisible()) {
         QScreen* screen = QGuiApplication::screenAt(QCursor::pos());
@@ -109,11 +116,41 @@ void CaptureApp::refreshPinHistoryWindow(bool force)
     const auto isOpen = [this](quint64 id) { return m_pins && m_pins->hasHistoryPin(id); };
     const QString diskFolder = m_capture ? m_capture->historyFolder() : QString();
     const QStringList diskIds = m_capture ? m_capture->historyIds() : QStringList();
-    m_pinHistoryModel->refresh(m_pinHistory, isOpen, diskFolder, diskIds, m_settings.options().lastPinHotkey);
+    m_pinHistoryModel->refresh(m_pinHistory, isOpen, diskFolder, diskIds, m_settings.options().lastPinHotkey, m_clipScreenshots);
+}
+
+void CaptureApp::fetchClipScreenshots()
+{
+    if (!m_pinHistoryModel || !m_pinHistoryModel->active())
+        return;
+    const quint64 gen = ++m_clipShotFetchGen;
+    QPointer<CaptureApp> self(this);
+    m_protocol.tool(u"screenshot_history"_s, {{u"limit"_s, 200}}, [self, gen](const QJsonValue& result, const QString& error) {
+        if (!self || gen != self->m_clipShotFetchGen || !error.isEmpty())
+            return;
+        std::vector<CapturePinHistory::ClipScreenshot> shots;
+        const QJsonArray arr = result.toObject().value(u"items"_s).toArray();
+        shots.reserve(static_cast<std::size_t>(arr.size()));
+        for (const QJsonValue& v : arr) {
+            const QJsonObject o = v.toObject();
+            CapturePinHistory::ClipScreenshot s;
+            s.clipId = o.value(u"id"_s).toInteger();
+            s.filePath = o.value(u"file"_s).toString();
+            s.ocrText = o.value(u"ocr"_s).toString();
+            s.pixelSize = QSize(o.value(u"width"_s).toInt(), o.value(u"height"_s).toInt());
+            s.createdMs = o.value(u"created"_s).toInteger();
+            if (s.clipId > 0 && !s.filePath.isEmpty())
+                shots.push_back(std::move(s));
+        }
+        self->m_clipScreenshots = std::move(shots);
+        self->refreshPinHistoryWindow();
+    });
 }
 
 void CaptureApp::closePinHistory(bool destroy)
 {
+    ++m_clipShotFetchGen;
+    m_clipScreenshots.clear();
     if (m_pinHistoryModel)
         m_pinHistoryModel->setActive(false);
     if (m_pinHistoryWindow) {
@@ -132,8 +169,9 @@ void CaptureApp::closePinHistory(bool destroy)
     }
 }
 
-void CaptureApp::restorePinHistoryFromPanel(quint64 memoryId, const QString& captureHistoryId)
+void CaptureApp::restorePinHistoryFromPanel(quint64 memoryId, const QString& captureHistoryId, qint64 clipId, const QString& filePath)
 {
+    Q_UNUSED(clipId);
     if (memoryId != 0) {
         if (m_pins && m_pins->revealHistoryPin(memoryId)) {
             if (m_pinHistoryModel)
@@ -148,48 +186,55 @@ void CaptureApp::restorePinHistoryFromPanel(quint64 memoryId, const QString& cap
             return;
         }
     }
-    if (captureHistoryId.isEmpty() || !m_capture)
+    if (!captureHistoryId.isEmpty() && m_capture) {
+        const QString folder = m_capture->historyFolder();
+        QPointer<CaptureApp> self(this);
+        std::thread([self, folder, captureHistoryId] {
+            std::optional<capture::RenderedHistoryShot> rendered;
+            try {
+                if (const auto shot = capture::CaptureHistory::read(folder, captureHistoryId))
+                    rendered = capture::renderHistoryShot(*shot);
+            } catch (...) {
+            }
+            QMetaObject::invokeMethod(qApp, [self, captureHistoryId, rendered = std::move(rendered)]() mutable {
+                if (!self)
+                    return;
+                if (!rendered || rendered->image.isNull()) {
+                    if (self->m_pinHistoryModel)
+                        self->m_pinHistoryModel->say(tr("这条历史记录已无法读取"), true);
+                    return;
+                }
+                capture::PinHistoryEntry entry;
+                entry.image = std::move(rendered->image);
+                entry.project = std::move(rendered->project);
+                entry.origin = rendered->origin;
+                entry.anchor = rendered->origin;
+                entry.fitted = false;
+                entry.screenshot = true;
+                entry.captureHistoryId = captureHistoryId;
+                bool ok = false;
+                const qint64 ts = captureHistoryId.toLongLong(&ok);
+                entry.createdMs = ok && ts > 0 ? ts : QDateTime::currentMSecsSinceEpoch();
+                const quint64 id = self->recordPinHistory(std::move(entry), nullptr);
+                if (const auto* stored = self->m_pinHistory.find(id)) {
+                    self->restorePinHistoryEntry(*stored);
+                    if (self->m_pinHistoryModel)
+                        self->m_pinHistoryModel->say(tr("已贴回屏幕"));
+                }
+            }, Qt::QueuedConnection);
+        }).detach();
         return;
-    const QString folder = m_capture->historyFolder();
-    QPointer<CaptureApp> self(this);
-    std::thread([self, folder, captureHistoryId] {
-        std::optional<capture::RenderedHistoryShot> rendered;
-        try {
-            if (const auto shot = capture::CaptureHistory::read(folder, captureHistoryId))
-                rendered = capture::renderHistoryShot(*shot);
-        } catch (...) {
-        }
-        QMetaObject::invokeMethod(qApp, [self, captureHistoryId, rendered = std::move(rendered)]() mutable {
-            if (!self)
-                return;
-            if (!rendered || rendered->image.isNull()) {
-                if (self->m_pinHistoryModel)
-                    self->m_pinHistoryModel->say(tr("这条历史记录已无法读取"), true);
-                return;
-            }
-            capture::PinHistoryEntry entry;
-            entry.image = std::move(rendered->image);
-            entry.project = std::move(rendered->project);
-            entry.origin = rendered->origin;
-            entry.anchor = rendered->origin;
-            entry.fitted = false;
-            entry.screenshot = true;
-            entry.captureHistoryId = captureHistoryId;
-            bool ok = false;
-            const qint64 ts = captureHistoryId.toLongLong(&ok);
-            entry.createdMs = ok && ts > 0 ? ts : QDateTime::currentMSecsSinceEpoch();
-            const quint64 id = self->recordPinHistory(std::move(entry), nullptr);
-            if (const auto* stored = self->m_pinHistory.find(id)) {
-                self->restorePinHistoryEntry(*stored);
-                if (self->m_pinHistoryModel)
-                    self->m_pinHistoryModel->say(tr("已贴回屏幕"));
-            }
-        }, Qt::QueuedConnection);
-    }).detach();
+    }
+    if (!filePath.isEmpty()) {
+        pinPicture(filePath, true, 0, false);
+        if (m_pinHistoryModel)
+            m_pinHistoryModel->say(tr("已贴回屏幕"));
+    }
 }
 
-void CaptureApp::copyPinHistoryFromPanel(quint64 memoryId, const QString& captureHistoryId)
+void CaptureApp::copyPinHistoryFromPanel(quint64 memoryId, const QString& captureHistoryId, qint64 clipId, const QString& filePath)
 {
+    Q_UNUSED(clipId);
     if (memoryId != 0) {
         if (const capture::PinHistoryEntry* entry = m_pinHistory.find(memoryId)) {
             if (!entry->copiedText.isEmpty()) {
@@ -207,34 +252,56 @@ void CaptureApp::copyPinHistoryFromPanel(quint64 memoryId, const QString& captur
             }
         }
     }
-    if (captureHistoryId.isEmpty() || !m_capture)
-        return;
-    const QString folder = m_capture->historyFolder();
-    QPointer<CaptureApp> self(this);
-    std::thread([self, folder, captureHistoryId] {
-        std::optional<capture::RenderedHistoryShot> rendered;
-        try {
-            if (const auto shot = capture::CaptureHistory::read(folder, captureHistoryId))
-                rendered = capture::renderHistoryShot(*shot);
-        } catch (...) {
-        }
-        QMetaObject::invokeMethod(qApp, [self, rendered = std::move(rendered)]() mutable {
-            if (!self)
-                return;
-            if (!rendered || rendered->image.isNull()) {
-                if (self->m_pinHistoryModel)
-                    self->m_pinHistoryModel->say(tr("这条历史记录已无法读取"), true);
-                return;
+    if (!captureHistoryId.isEmpty() && m_capture) {
+        const QString folder = m_capture->historyFolder();
+        QPointer<CaptureApp> self(this);
+        std::thread([self, folder, captureHistoryId] {
+            std::optional<capture::RenderedHistoryShot> rendered;
+            try {
+                if (const auto shot = capture::CaptureHistory::read(folder, captureHistoryId))
+                    rendered = capture::renderHistoryShot(*shot);
+            } catch (...) {
             }
-            self->copyImage(rendered->image, rendered->project, true, true);
-            if (self->m_pinHistoryModel)
-                self->m_pinHistoryModel->say(tr("已复制图片"));
-        }, Qt::QueuedConnection);
-    }).detach();
+            QMetaObject::invokeMethod(qApp, [self, rendered = std::move(rendered)]() mutable {
+                if (!self)
+                    return;
+                if (!rendered || rendered->image.isNull()) {
+                    if (self->m_pinHistoryModel)
+                        self->m_pinHistoryModel->say(tr("这条历史记录已无法读取"), true);
+                    return;
+                }
+                self->copyImage(rendered->image, rendered->project, true, true);
+                if (self->m_pinHistoryModel)
+                    self->m_pinHistoryModel->say(tr("已复制图片"));
+            }, Qt::QueuedConnection);
+        }).detach();
+        return;
+    }
+    if (!filePath.isEmpty()) {
+        QPointer<CaptureApp> self(this);
+        std::thread([self, filePath] {
+            QImageReader reader(filePath);
+            reader.setAutoTransform(true);
+            QImage image = reader.read();
+            QMetaObject::invokeMethod(qApp, [self, image = std::move(image)]() mutable {
+                if (!self)
+                    return;
+                if (image.isNull()) {
+                    if (self->m_pinHistoryModel)
+                        self->m_pinHistoryModel->say(tr("这条历史记录已无法读取"), true);
+                    return;
+                }
+                self->copyImage(image, {}, true, true);
+                if (self->m_pinHistoryModel)
+                    self->m_pinHistoryModel->say(tr("已复制图片"));
+            }, Qt::QueuedConnection);
+        }).detach();
+    }
 }
 
-void CaptureApp::editPinHistoryFromPanel(quint64 memoryId, const QString& captureHistoryId)
+void CaptureApp::editPinHistoryFromPanel(quint64 memoryId, const QString& captureHistoryId, qint64 clipId, const QString& filePath)
 {
+    Q_UNUSED(clipId);
     if (memoryId != 0) {
         if (const capture::PinHistoryEntry* entry = m_pinHistory.find(memoryId)) {
             if (!entry->copiedText.isEmpty())
@@ -248,30 +315,48 @@ void CaptureApp::editPinHistoryFromPanel(quint64 memoryId, const QString& captur
             return;
         }
     }
-    if (captureHistoryId.isEmpty() || !m_capture)
-        return;
-    const QString folder = m_capture->historyFolder();
-    QPointer<CaptureApp> self(this);
-    std::thread([self, folder, captureHistoryId] {
-        std::optional<capture::RenderedHistoryShot> rendered;
-        try {
-            if (const auto shot = capture::CaptureHistory::read(folder, captureHistoryId))
-                rendered = capture::renderHistoryShot(*shot);
-        } catch (...) {
-        }
-        QMetaObject::invokeMethod(qApp, [self, rendered = std::move(rendered)]() mutable {
-            if (!self)
-                return;
-            capture::CaptureEditor* ed = self->editor();
-            if (!rendered || rendered->image.isNull() || !ed || !ed->openImage(rendered->image, {}, rendered->project)) {
-                if (self->m_pinHistoryModel)
-                    self->m_pinHistoryModel->say(tr("没能打开编辑窗口"), true);
+    if (!captureHistoryId.isEmpty() && m_capture) {
+        const QString folder = m_capture->historyFolder();
+        QPointer<CaptureApp> self(this);
+        std::thread([self, folder, captureHistoryId] {
+            std::optional<capture::RenderedHistoryShot> rendered;
+            try {
+                if (const auto shot = capture::CaptureHistory::read(folder, captureHistoryId))
+                    rendered = capture::renderHistoryShot(*shot);
+            } catch (...) {
             }
-        }, Qt::QueuedConnection);
-    }).detach();
+            QMetaObject::invokeMethod(qApp, [self, rendered = std::move(rendered)]() mutable {
+                if (!self)
+                    return;
+                capture::CaptureEditor* ed = self->editor();
+                if (!rendered || rendered->image.isNull() || !ed || !ed->openImage(rendered->image, {}, rendered->project)) {
+                    if (self->m_pinHistoryModel)
+                        self->m_pinHistoryModel->say(tr("没能打开编辑窗口"), true);
+                }
+            }, Qt::QueuedConnection);
+        }).detach();
+        return;
+    }
+    if (!filePath.isEmpty()) {
+        QPointer<CaptureApp> self(this);
+        std::thread([self, filePath] {
+            QImageReader reader(filePath);
+            reader.setAutoTransform(true);
+            QImage image = reader.read();
+            QMetaObject::invokeMethod(qApp, [self, image = std::move(image)]() mutable {
+                if (!self)
+                    return;
+                capture::CaptureEditor* ed = self->editor();
+                if (image.isNull() || !ed || !ed->openImage(image, {}, {})) {
+                    if (self->m_pinHistoryModel)
+                        self->m_pinHistoryModel->say(tr("没能打开编辑窗口"), true);
+                }
+            }, Qt::QueuedConnection);
+        }).detach();
+    }
 }
 
-void CaptureApp::removePinHistoryFromPanel(quint64 memoryId, const QString& captureHistoryId)
+void CaptureApp::removePinHistoryFromPanel(quint64 memoryId, const QString& captureHistoryId, qint64 clipId)
 {
     QString diskId = captureHistoryId;
     if (memoryId != 0) {
@@ -288,6 +373,10 @@ void CaptureApp::removePinHistoryFromPanel(quint64 memoryId, const QString& capt
     if (!diskId.isEmpty() && m_capture) {
         m_capture->removeHistory(diskId);
         m_diskHistoryTried.removeAll(diskId);
+    }
+    if (clipId > 0) {
+        std::erase_if(m_clipScreenshots, [clipId](const CapturePinHistory::ClipScreenshot& s) { return s.clipId == clipId; });
+        m_protocol.tool(u"screenshot_history_remove"_s, {{u"id"_s, clipId}});
     }
     refreshPinHistoryWindow();
     if (m_idleTrim)

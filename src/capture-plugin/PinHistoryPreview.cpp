@@ -110,6 +110,14 @@ int runPinHistory(const QStringList& args)
         } else {
             clearFits = headerLeftRight <= window->width();
         }
+        bool filterFits = true;
+        if (const QQuickItem* tabs = part(u"pinHistoryFilterTabs"_s); tabs && tabs->isVisible()) {
+            const QRectF tr = tabs->mapRectToScene(QRectF(0, 0, tabs->width(), tabs->height()));
+            if (const QQuickItem* search = part(u"pinHistorySearch"_s); search && search->isVisible()) {
+                const QRectF sr = search->mapRectToScene(QRectF(0, 0, search->width(), search->height()));
+                filterFits = sr.left() >= tr.right() + 4 && sr.right() <= window->width() && sr.width() >= 140;
+            }
+        }
         bool gridFits = true;
         int cols = 0;
         if (const QQuickItem* grid = part(u"pinHistoryGrid"_s); grid && grid->isVisible()) {
@@ -117,9 +125,10 @@ int runPinHistory(const QStringList& args)
             const qreal cellW = grid->property("cellWidth").toReal();
             gridFits = cols >= 2 && cols * cellW <= grid->width() + 0.5;
         }
-        check(rightEdge <= window->width() && clearFits && gridFits,
-            u"%1: %2 x %3 logical, cols=%4, headerLeftRight=%5, footer buttons right=%6, clearFits=%7"_s.arg(name).arg(window->width())
-                .arg(window->height()).arg(cols).arg(headerLeftRight).arg(rightEdge).arg(clearFits));
+        check(rightEdge <= window->width() && clearFits && filterFits && gridFits,
+            u"%1: %2 x %3 logical, cols=%4, headerLeftRight=%5, footer buttons right=%6, clearFits=%7, filterFits=%8"_s
+                .arg(name).arg(window->width()).arg(window->height()).arg(cols).arg(headerLeftRight).arg(rightEdge)
+                .arg(clearFits).arg(filterFits));
     };
 
     const auto shot = [&](const QString& name) {
@@ -136,27 +145,27 @@ int runPinHistory(const QStringList& args)
     entries.push_back({u"mem:1"_s,
         CapturePinHistory::makeThumbnail(samplePicture({640, 380}, QColor(248, 250, 252), QColor(37, 99, 235), QColor(24, 34, 48),
             u"Q3 Sprint Board"_s, {u"API migration: done"_s, u"UI polish & i18n review"_s, u"Release checklist ready"_s})),
-        {1920, 1080}, now - 25 * 1000, {}, true, true, false, true, 0});
+        {1920, 1080}, now - 25 * 1000, {}, true, true, false, true, 0, u"Q3 Sprint Board API migration done"_s, true, false});
     entries.push_back({u"mem:2"_s,
         CapturePinHistory::makeThumbnail(samplePicture({560, 340}, QColor(255, 251, 235), QColor(217, 119, 6), QColor(68, 45, 20),
             u"Invoice #2026-12"_s, {u"Subtotal: 1,280.00"_s, u"Tax: 102.40"_s, u"Total: 1,382.40"_s})),
-        {1280, 720}, now - 4 * 60 * 1000, {}, false, true, false, true, 1});
+        {1280, 720}, now - 4 * 60 * 1000, {}, false, true, false, true, 1, u"Invoice #2026-12 Total 1,382.40"_s, true, false});
     entries.push_back({u"mem:3"_s,
         CapturePinHistory::makeThumbnail(samplePicture({480, 260}, QColor(243, 244, 246), QColor(16, 185, 129), QColor(31, 41, 55),
             u"curl -s https://api.example.com"_s, {u"Authorization: Bearer ****"_s, u"200 OK · 42 ms"_s})),
-        {480, 260}, now - 18 * 60 * 1000, u"curl -s https://api.example.com/v2/status"_s, false, false, false, true, 2});
+        {480, 260}, now - 18 * 60 * 1000, u"curl -s https://api.example.com/v2/status"_s, false, false, false, true, 2, {}, false, false});
     entries.push_back({u"mem:4"_s,
         CapturePinHistory::makeThumbnail(samplePicture({600, 360}, QColor(239, 246, 255), QColor(99, 102, 241), QColor(30, 41, 59),
             u"Architecture Notes"_s, {u"1. Zero idle memory"_s, u"2. Async thumbnail decode"_s, u"3. Direct folder shortcuts"_s})),
-        {1440, 900}, now - 75 * 60 * 1000, {}, false, false, false, false, 3});
+        {1440, 900}, now - 75 * 60 * 1000, {}, false, false, false, false, 3, u"Architecture Notes Zero idle memory"_s, true, false});
     entries.push_back({u"disk:1700000000000"_s,
         CapturePinHistory::makeThumbnail(samplePicture({640, 380}, QColor(245, 243, 255), QColor(139, 92, 246), QColor(46, 16, 101),
             u"Previous Session"_s, {u"Saved in capture-history"_s, u"Restorable after restart"_s})),
-        {2560, 1440}, now - 5 * 3600 * 1000, {}, false, false, true, false, 4});
-    entries.push_back({u"mem:6"_s,
+        {2560, 1440}, now - 5 * 3600 * 1000, {}, false, false, true, false, 4, u"Previous Session capture-history"_s, true, false});
+    entries.push_back({u"clip:901"_s,
         CapturePinHistory::makeThumbnail(samplePicture({500, 320}, QColor(254, 242, 242), QColor(239, 68, 68), QColor(69, 10, 10),
-            u"Error Stack"_s, {u"Line 42: null handle"_s, u"Fixed in commit #868"_s})),
-        {1024, 640}, now - 9 * 3600 * 1000, {}, false, false, false, true, 5});
+            u"Error Stack"_s, {u"Line 42: null handle"_s, u"Fixed in commit #921"_s})),
+        {1024, 640}, now - 9 * 3600 * 1000, {}, false, false, false, false, 0, u"Error Stack Line 42 null handle"_s, true, true});
 
     std::vector<CapturePinHistory::PreviewEntry> pinsOnlyEntries;
     pinsOnlyEntries.push_back(entries[0]);
@@ -178,6 +187,17 @@ int runPinHistory(const QStringList& args)
     QObject::connect(&model, &CapturePinHistory::restoreRequested, window, [&] { ++restored; });
     pressThumbnail(grid);
     check(restored == 1, u"one click restores one pin after scrolling"_s);
+
+    // 2b. Filter tabs and OCR search (#921).
+    model.setFilterMode(u"screenshots"_s);
+    settle(window);
+    check(model.count() == 5, u"#921: screenshots filter hides text-only pin (count=%1)"_s.arg(model.count()));
+    model.setSearchText(u"Invoice"_s);
+    settle(window);
+    check(model.count() == 1, u"#921: OCR search narrows to matching screenshot (count=%1)"_s.arg(model.count()));
+    shot(u"search"_s);
+    model.setSearchText({});
+    model.setFilterMode(u"all"_s);
 
     // 3. Pins-only mode.
     window->resize(760, 560);

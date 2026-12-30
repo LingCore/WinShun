@@ -712,6 +712,53 @@ void App::setUpAppTools()
             else
                 done({});
         }});
+    // Visual screenshot history panel (GitHub #921): lets the capture plugin merge
+    // clipboard-stored screenshots and their recognized OCR text into its overview.
+    tools.push_back({u"screenshot_history"_s, plugin::Permission::ClipboardRead,
+        [this](const QString& caller, const QString&, const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done) {
+            if (caller != kScreenshotPlugin) {
+                done(toolError(u"Not allowed for this plugin"_s));
+                return;
+            }
+            QJsonArray items;
+            const int limit = std::clamp(arguments.value(u"limit"_s).toInt(200), 1, 500);
+            if (m_clipStore && m_clipStore->isOpen()) {
+                ClipFilter filter;
+                filter.screenshots = true;
+                const std::vector<Clip>& clips = m_clipStore->clips();
+                for (const int i : m_clipStore->find(filter)) {
+                    if (items.size() >= limit)
+                        break;
+                    const Clip& c = clips[static_cast<std::size_t>(i)];
+                    const QString file = m_clipStore->imagePath(c.id);
+                    if (file.isEmpty())
+                        continue;
+                    items.append(QJsonObject {
+                        {u"id"_s, c.id},
+                        {u"file"_s, QDir::toNativeSeparators(file)},
+                        {u"ocr"_s, c.ocr},
+                        {u"width"_s, c.width},
+                        {u"height"_s, c.height},
+                        {u"created"_s, c.created},
+                    });
+                }
+            }
+            done({{{u"items"_s, items}}});
+        }});
+    tools.push_back({u"screenshot_history_remove"_s, plugin::Permission::ClipboardWrite,
+        [this](const QString& caller, const QString&, const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done) {
+            if (caller != kScreenshotPlugin) {
+                done(toolError(u"Not allowed for this plugin"_s));
+                return;
+            }
+            const qint64 id = arguments.value(u"id"_s).toInteger();
+            if (id <= 0) {
+                done(toolError(u"id must be positive"_s));
+                return;
+            }
+            m_clipboard->removeEntries({id});
+            done({{{u"removed"_s, true}}});
+        }});
     // 识别文字并搜索: the launcher with the words. `toggle` (0.74.0, the
     // gestures' 搜索框, GitHub #605): shown or hidden as the tray icon does
     // it, where the shortcut shows it; the text is not used then. It went by

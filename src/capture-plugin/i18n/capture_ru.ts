@@ -3431,12 +3431,36 @@ Esc — отмена</translation>
         <translation>История закреплений</translation>
     </message>
     <message>
+        <source>截图与贴图历史</source>
+        <translation>История снимков и закреплений</translation>
+    </message>
+    <message>
         <source>贴图历史已关闭</source>
         <translation>История отключена</translation>
     </message>
     <message>
         <source>暂无历史贴图</source>
         <translation>История пуста</translation>
+    </message>
+    <message>
+        <source>暂无记录</source>
+        <translation>История пуста</translation>
+    </message>
+    <message>
+        <source>全部</source>
+        <translation>Все</translation>
+    </message>
+    <message>
+        <source>仅截图</source>
+        <translation>Снимки</translation>
+    </message>
+    <message>
+        <source>仅贴图</source>
+        <translation>Пины</translation>
+    </message>
+    <message>
+        <source>搜索图中文字或贴图文字…</source>
+        <translation>Поиск текста на снимках и пинах…</translation>
     </message>
     <message>
         <source>仅历史贴图</source>
@@ -3475,6 +3499,10 @@ Esc — отмена</translation>
         <translation>Снимок %1, %2</translation>
     </message>
     <message>
+        <source>截图 %1，%2</source>
+        <translation>Снимок %1, %2</translation>
+    </message>
+    <message>
         <source>显示中</source>
         <translation>На экране</translation>
     </message>
@@ -3489,6 +3517,10 @@ Esc — отмена</translation>
     <message>
         <source>截图</source>
         <translation>Снимок</translation>
+    </message>
+    <message>
+        <source>历史截图</source>
+        <translation>История</translation>
     </message>
     <message>
         <source>磁盘截图</source>
@@ -3519,8 +3551,28 @@ Esc — отмена</translation>
         <translation>Пока нет истории закреплений</translation>
     </message>
     <message>
+        <source>没有找到包含“%1”的记录</source>
+        <translation>Ничего не найдено по «%1»</translation>
+    </message>
+    <message>
+        <source>当前筛选下暂无记录</source>
+        <translation>В этой вкладке пусто</translation>
+    </message>
+    <message>
+        <source>还没有截图或贴图记录</source>
+        <translation>Пока нет снимков и закреплений</translation>
+    </message>
+    <message>
         <source>在“截图设置 › 贴图”里开启保留张数后，关掉的贴图和截图会列在这里，方便直接找回或删除。</source>
         <translation>Включите хранение истории в «Настройки снимков › Закрепления», чтобы просматривать и удалять записи здесь.</translation>
+    </message>
+    <message>
+        <source>换个关键词试试，或切换到“全部”查看所有记录。</source>
+        <translation>Попробуйте другой запрос или переключитесь на «Все».</translation>
+    </message>
+    <message>
+        <source>可以切换到“全部”查看其余截图与贴图。</source>
+        <translation>Переключитесь на «Все», чтобы увидеть остальные записи.</translation>
     </message>
     <message>
         <source>当前为“仅历史贴图”模式，贴到屏幕后再关闭的贴图会列在这里，可点击贴回或单条删除。</source>
@@ -3531,12 +3583,28 @@ Esc — отмена</translation>
         <translation>Снимки и закрытые закрепления показаны в порядке возврата — нажмите на карточку, чтобы вернуть её на экран.</translation>
     </message>
     <message>
+        <source>完成截图或关闭贴图后会列在这里，支持点击贴回、复制、编辑或按图中文字搜索。</source>
+        <translation>Снимки и закрытые закрепления появятся здесь — их можно вернуть на экран, скопировать, изменить или найти по тексту.</translation>
+    </message>
+    <message>
+        <source>清空搜索</source>
+        <translation>Сбросить поиск</translation>
+    </message>
+    <message>
+        <source>查看全部</source>
+        <translation>Показать все</translation>
+    </message>
+    <message>
         <source>前往截图设置</source>
         <translation>Открыть настройки</translation>
     </message>
     <message>
         <source>截图历史</source>
         <translation>Снимки</translation>
+    </message>
+    <message>
+        <source>搜索框查找</source>
+        <translation>В поиске</translation>
     </message>
     <message>
         <source>在搜索框里打开截图历史（支持按图中文字搜索）</source>
@@ -5983,6 +6051,10 @@ Esc — отмена</translation>
         <translation>Список прошлых снимков в поиске с OCR-поиском и удалением</translation>
     </message>
     <message>
+        <source>直观查看全部截图与贴图，支持按图中文字搜索</source>
+        <translation>Визуальный просмотр всех снимков и закреплений с поиском по тексту</translation>
+    </message>
+    <message>
         <source>打开录屏文件夹</source>
         <translation>Открыть папку записей</translation>
     </message>
@@ -6005,6 +6077,14 @@ Esc — отмена</translation>
     <message>
         <source>没能打开历史贴图窗口。</source>
         <translation>Не удалось открыть окно истории закреплений.</translation>
+    </message>
+    <message>
+        <source>截图与贴图历史</source>
+        <translation>История снимков и закреплений</translation>
+    </message>
+    <message>
+        <source>没能打开截图与贴图历史窗口。</source>
+        <translation>Не удалось открыть окно истории снимков и закреплений.</translation>
     </message>
     <message>
         <source>已定位到屏幕上的贴图</source>

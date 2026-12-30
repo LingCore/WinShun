@@ -571,6 +571,44 @@ private slots:
         model.refresh(history, noneOpen, folder, disk.ids(), u"F3"_s);
         QCOMPARE(model.count(), 3);
         QTRY_VERIFY(model.cachedThumbnails() == 3);
+
+        // #921: host clipboard screenshots merge with OCR text, deduplicate matching local entries,
+        // and filter cleanly by mode ("all" / "screenshots" / "pins") and search terms.
+        const QString clipFile1 = temp.filePath(u"clip-match.png"_s);
+        const QString clipFile2 = temp.filePath(u"clip-older.png"_s);
+        QVERIFY(solidImage({100, 70}, Qt::blue).save(clipFile1, "PNG"));
+        QVERIFY(solidImage({90, 50}, Qt::darkGreen).save(clipFile2, "PNG"));
+        std::vector<ws::captureplugin::CapturePinHistory::ClipScreenshot> clips {
+            {42, clipFile1, u"发票编号 INV-9001"_s, {100, 70}, 200}, // matches pinId (100x70, t=200) -> attaches OCR, no duplicate
+            {99, clipFile2, u"订单详情 ORDER-7788"_s, {90, 50}, 50}, // older clipboard-only screenshot
+        };
+        model.refresh(history, noneOpen, folder, disk.ids(), u"F3"_s, clips);
+        QCOMPARE(model.totalCount(), 4);
+        QCOMPARE(model.count(), 4);
+        QCOMPARE(model.data(model.index(0), ws::captureplugin::CapturePinHistory::OcrTextRole).toString(), u"发票编号 INV-9001"_s);
+        QCOMPARE(model.data(model.index(3), ws::captureplugin::CapturePinHistory::ClipOnlyRole).toBool(), true);
+        QTRY_VERIFY(model.cachedThumbnails() == 4);
+
+        model.setFilterMode(u"pins"_s);
+        QCOMPARE(model.count(), 1);
+        model.setFilterMode(u"screenshots"_s);
+        QCOMPARE(model.count(), 4);
+        model.setSearchText(u"ORDER-7788"_s);
+        QCOMPARE(model.count(), 1);
+        QCOMPARE(model.data(model.index(0), ws::captureplugin::CapturePinHistory::ClipOnlyRole).toBool(), true);
+        qint64 removedClip = 0;
+        QObject::connect(&model, &ws::captureplugin::CapturePinHistory::removeRequested, &model,
+            [&](quint64, const QString&, qint64 clipId) { removedClip = clipId; });
+        model.remove(0);
+        QCOMPARE(removedClip, qint64(99));
+
+        model.setSearchText(u"INV-9001"_s);
+        QCOMPARE(model.count(), 1);
+        QCOMPARE(model.data(model.index(0), ws::captureplugin::CapturePinHistory::PinnedRole).toBool(), true);
+
+        model.setSearchText({});
+        model.setFilterMode(u"all"_s);
+        QCOMPARE(model.count(), 4);
     }
 };
 

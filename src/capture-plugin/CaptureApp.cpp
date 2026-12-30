@@ -569,7 +569,7 @@ void CaptureApp::requested(const QJsonValue& id, const QString& method, const QJ
                 : tr("查看、恢复或删除历史贴图与最近截图");
         add(u"pinHistory"_s, tr("历史贴图"), historyDesc,
             u"E81C"_s, u"历史贴图 贴图历史 恢复贴图 找回贴图 贴图总览 pin history recall"_s);
-        add(u"screenshotHistory"_s, tr("截图历史"), tr("在搜索框列出截过的图，支持按图中文字查找与删除"), u"E8B9"_s,
+        add(u"screenshotHistory"_s, tr("截图历史"), tr("直观查看全部截图与贴图，支持按图中文字搜索"), u"E8B9"_s,
             u"截图历史 历史截图 jt screenshot history"_s);
         add(u"openRecordingFolder"_s, tr("打开录屏文件夹"), tr("查看或管理录屏保存的 MP4 / GIF 文件"), u"E714"_s,
             u"录屏历史 录屏文件夹 录像文件夹 视频文件夹 recording folder video history"_s);
@@ -618,12 +618,6 @@ void CaptureApp::requested(const QJsonValue& id, const QString& method, const QJ
         m_protocol.respond(id, QJsonObject {{u"items"_s, items}});
     } else if (method == u"action") {
         const QString item = params.value(u"item"_s).toObject().value(u"id"_s).toString();
-        if (item == u"screenshotHistory") {
-            // Keep the launcher visible and switch straight into the screenshot history keyword.
-            m_protocol.respond(id, QJsonObject {{u"effects"_s, QJsonArray {}}});
-            openScreenshotHistory();
-            return;
-        }
         m_protocol.respond(id, QJsonObject {{u"effects"_s, QJsonArray {QJsonObject {{u"type"_s, u"hide"_s}}}}});
         const auto run = [this, item] {
             if (item == u"settings")
@@ -650,7 +644,9 @@ void CaptureApp::requested(const QJsonValue& id, const QString& method, const QJ
             else if (item == u"last")
                 pinCurrentImage();
             else if (item == u"pinHistory")
-                showPinHistory();
+                showPinHistory(m_settings.options().pinSource == u"pins"_s ? u"pins"_s : u"all"_s);
+            else if (item == u"screenshotHistory")
+                showPinHistory(u"screenshots"_s);
             else if (item == u"openRecordingFolder")
                 openRecordingFolder();
             else if (item == u"openSaveFolder")
@@ -4162,9 +4158,9 @@ void CaptureApp::menuChosen(const QString& id)
     } else if (id == u"pinLast") {
         pinCurrentImage();
     } else if (id == u"pinHistory") {
-        showPinHistory();
+        showPinHistory(m_settings.options().pinSource == u"pins"_s ? u"pins"_s : u"all"_s);
     } else if (id == u"screenshotHistory") {
-        openScreenshotHistory();
+        showPinHistory(u"screenshots"_s);
     } else if (id == u"openRecordingFolder") {
         openRecordingFolder();
     } else if (id == u"line") {
@@ -4432,7 +4428,7 @@ void CaptureApp::hotkey(int id, HotkeyTiming timing, bool listened)
         cyclePinGroup();
         break;
     case PinHistoryKey:
-        showPinHistory();
+        showPinHistory(m_settings.options().pinSource == u"pins"_s ? u"pins"_s : u"all"_s);
         break;
     default:
         break;

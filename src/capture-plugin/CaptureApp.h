@@ -1,5 +1,6 @@
 #pragma once
 
+#include "CapturePinHistory.h"
 #include "CaptureSettings.h"
 #include "GameGuard.h"
 #include "HotkeyTiming.h"
@@ -53,7 +54,6 @@ namespace recording { class ClickStream; }
 namespace ws::captureplugin {
 
 class CaptureCollage;
-class CapturePinHistory;
 class LineHost;
 class OcrBubbleWatch;
 class Protocol;
@@ -131,15 +131,16 @@ private:
     void saveCollage(const QImage& whole, bool ask);
     void pinCollage(const QImage& whole);
     void closeCollage(bool destroy = false);
-    // 历史贴图 overview window (#868, CaptureAppPinHistory.cpp).
+    // 截图与贴图历史 overview window (#868, #921, CaptureAppPinHistory.cpp).
     CapturePinHistory& pinHistoryModel();
-    void showPinHistory();
+    void showPinHistory(const QString& initialFilter = {});
     void refreshPinHistoryWindow(bool force = false);
+    void fetchClipScreenshots();
     void closePinHistory(bool destroy = false);
-    void restorePinHistoryFromPanel(quint64 memoryId, const QString& captureHistoryId);
-    void copyPinHistoryFromPanel(quint64 memoryId, const QString& captureHistoryId);
-    void editPinHistoryFromPanel(quint64 memoryId, const QString& captureHistoryId);
-    void removePinHistoryFromPanel(quint64 memoryId, const QString& captureHistoryId);
+    void restorePinHistoryFromPanel(quint64 memoryId, const QString& captureHistoryId, qint64 clipId, const QString& filePath);
+    void copyPinHistoryFromPanel(quint64 memoryId, const QString& captureHistoryId, qint64 clipId, const QString& filePath);
+    void editPinHistoryFromPanel(quint64 memoryId, const QString& captureHistoryId, qint64 clipId, const QString& filePath);
+    void removePinHistoryFromPanel(quint64 memoryId, const QString& captureHistoryId, qint64 clipId);
     void clearPinHistoryFromPanel();
     void openScreenshotHistory();
     void openRecordingFolder();
@@ -300,6 +301,8 @@ private:
     QPointer<QQuickWindow> m_collageWindow;
     QTimer m_collageKeep; // its layout written down once the user has stopped changing it
     std::unique_ptr<CapturePinHistory> m_pinHistoryModel;
+    std::vector<CapturePinHistory::ClipScreenshot> m_clipScreenshots;
+    quint64 m_clipShotFetchGen = 0;
     std::unique_ptr<WindowFrame> m_pinHistoryFrame;
     QPointer<QQuickWindow> m_pinHistoryWindow;
     std::unique_ptr<WindowFrame> m_settingsFrame;
