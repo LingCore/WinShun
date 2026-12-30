@@ -900,9 +900,14 @@ PlaceInfo settingsPlace(const QString& name, const QString& icon)
     return settings;
 }
 
+bool isHelpPlace(const PlaceInfo& place) noexcept
+{
+    return place.key.startsWith(kHelpPlaceKeyPrefix);
+}
+
 bool isOwnPlace(const PlaceInfo& place) noexcept
 {
-    return place.key == u"winshun/settings" || place.key.startsWith(u"winshun/settings/");
+    return place.key == u"winshun/settings" || place.key.startsWith(u"winshun/settings/") || isHelpPlace(place);
 }
 
 bool isOwnCommand(QStringView command) noexcept

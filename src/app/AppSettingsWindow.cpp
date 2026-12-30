@@ -350,6 +350,7 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
         connect(editor, &SettingsEditor::settingsPlaceRequested, this,
             [this](const QString& command) { showSettingsAt(winshunuri::parse(command)); }, Qt::QueuedConnection);
         connect(editor, &SettingsEditor::featureRequested, this, &App::tryFeature, Qt::QueuedConnection);
+        connect(editor->plugins()->gallery(), &PluginGallery::indexUpdated, this, &App::applyOwnPlaces);
         connect(editor, &SettingsEditor::giveBackRequested, this, &App::giveBackWinKey);
         connect(editor, &SettingsEditor::autostartRequested, this, &App::setAutostart);
         // 打开时显示's list: the tabs as the window has them, groups renamed, added or removed too.
@@ -765,6 +766,10 @@ void App::showSettingsAt(const winshunuri::Request& request)
         showPluginSettings(request.plugin);
     } else if (!request.option.isEmpty() && !openAiSettings(request.option, {}).isError) {
         // there
+    } else if (!request.page.isEmpty() && request.page == u"syntax") {
+        showSettings([](QQuickWindow* window) {
+            QMetaObject::invokeMethod(window, "showSyntaxPage");
+        });
     } else if (!request.page.isEmpty() && aisettings::sectionOf(request.page)) {
         openAiSettings({}, request.page);
     } else if (std::ranges::find(aisettings::otherPages(), request.page, &aisettings::Section::id) != aisettings::otherPages().end()) {
@@ -781,6 +786,9 @@ void App::tryFeature(const QString& what)
     if (what == u"search") {
         m_launcher->setScope(Launcher::All);
         showLauncher();
+    } else if (what == u"panel") {
+        m_launcher->setScope(Launcher::All);
+        showSearchPanel();
     } else if (what == u"content") {
         m_launcher->setScope(Launcher::Content);
         showLauncher();

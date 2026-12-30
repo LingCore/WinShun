@@ -225,6 +225,13 @@ public:
     Q_INVOKABLE void openNotes(const QString& id); // 更新内容: what changed in the list's version (GitHub #337)
     Q_INVOKABLE void openHomepage(const QString& id); // the entry's 主页: the plugin's own page, in the browser (GitHub #248)
     Q_INVOKABLE void openSettings(const QString& id); // the installed plugin's own standalone settings window (settingsWindow)
+    // Uninstalled plugins in the cached/offline library that fit `query` (by
+    // name, pinyin, keywords, category or description), best first, at most
+    // `max`: [{id, name, description, icon, official, installs}]. Never hits the network.
+    Q_INVOKABLE QVariantList findPlugins(const QString& query, int max = 4, bool dark = false);
+    // Reads the cached plugin-index.json (else the offline setup's index) with
+    // no network I/O. Used by the launcher's help/settings search too.
+    static std::optional<plugin::gallery::Index> loadLocalIndex(const QString& cachePath, const QString& appDir);
     // ws plugin install <id> (PluginCommands): as the row's 安装 or 更新到,
     // on the page, where its progress and its questions show; the list is
     // fetched first when this run has not fetched it lately. `done` once:
@@ -253,6 +260,7 @@ signals:
     void activeChanged();
     void stateChanged();
     void updateCountChanged();
+    void indexUpdated(); // a fresh list was fetched and saved to disk
 
 private:
     struct Download;

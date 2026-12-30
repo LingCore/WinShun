@@ -492,6 +492,37 @@ QString pluginSettingsQuery(const QString& text)
     return words.join(u' ');
 }
 
+// Strips a trailing question particle/punctuation ("怎么预览？" -> "预览")
+// and normalizes full-width spaces/colons.
+QString cleanHelpTopic(QStringView topic)
+{
+    QString out = topic.trimmed().toString();
+    while (!out.isEmpty()) {
+        const QChar c = out.back();
+        if (c == u'?' || c == u'？' || c == u'!' || c == u'！' || c == u'。' || c == u'吗' || c == u'呢')
+            out.chop(1);
+        else
+            break;
+    }
+    return out.trimmed();
+}
+
+// Fallback when a colloquial Chinese question starts with an action verb
+// ("改快捷键" -> "快捷键", "关闭缩略图" -> "缩略图"). Only used if the raw
+// topic matched nothing, so phrases like "开机自启" are never mangled.
+QString stripHelpActionVerb(const QString& topic)
+{
+    static constexpr QStringView kVerbs[] {
+        u"怎么用", u"如何用", u"怎么", u"如何", u"打开", u"开启", u"启用", u"关闭", u"关掉", u"停用", u"禁用", u"修改", u"更改",
+        u"调整", u"取消", u"使用", u"添加", u"新建", u"设置", u"配置", u"查看", u"找回", u"改",
+    };
+    for (const QStringView verb : kVerbs) {
+        if (topic.startsWith(verb) && topic.size() - verb.size() >= 2)
+            return topic.mid(verb.size()).trimmed();
+    }
+    return {};
+}
+
 SearchResult fromPlace(const PlaceInfo& place, bool recent)
 {
     SearchResult r;
@@ -2232,20 +2263,25 @@ void SearchEngine::runNameSearch(const Job& job)
             std::vector<Ranked> ranked;
             // Win顺's own places (GitHub #389, #390, #601), whether or not
             // places are searched, remembered as any place: its settings as a
-            // place is found; a plugin's, a page's and an option's only for
-            // their name with a word for settings ("截图设置", "translate
-            // settings", "备份设置"), so that 设置 alone does not list them
-            // all. The few hundred of them are copied only when asked for.
+            // place is found; a plugin's, a page's and an option's for their
+            // name with a word for settings ("截图设置", "translate settings",
+            // "备份设置"), or without one when asked explicitly with a help
+            // prefix ("帮助 预览", "怎么改快捷键", "help hotkey"), which also
+            // searches curated feature guides and gallery plugins.
             if (request.ownPlaces) {
                 const QString asked = pluginSettingsQuery(request.text);
+                const QString askedHelp = asked.isEmpty() ? helpSearchQuery(request.text) : QString();
                 PlaceList settings;
                 PlaceList within; // a plugin's, a page, an option
+                PlaceList help; // everything of Win顺's own, feature guides included
                 for (const PlaceInfo& place : *places) {
                     if (!isOwnPlace(place))
                         continue;
                     if (place.command == kSettingsCommand)
                         settings.push_back(place);
-                    else if (!asked.isEmpty())
+                    else if (!askedHelp.isEmpty())
+                        help.push_back(place);
+                    else if (!asked.isEmpty() && !isHelpPlace(place))
                         within.push_back(place);
                 }
                 for (const PlaceHit& hit : searchPlaces(settings, query, matcher, request.history, request.historyAffinity))
@@ -2258,6 +2294,27 @@ void SearchEngine::runNameSearch(const Job& job)
                         if (shownWithin++ >= kPlacesShown)
                             break;
                         ranked.push_back({hit.score + 50, fromPlace(within[hit.index], false)});
+                    }
+                }
+                if (!help.empty()) {
+                    const auto runHelp = [&](const QString& topic) {
+                        const ParsedQuery helpQuery = parseQuery(topic);
+                        const NameMatcher helpMatcher(helpQuery);
+                        return searchPlaces(help, helpQuery, helpMatcher, request.history, request.historyAffinity);
+                    };
+                    std::vector<PlaceHit> helpHits = runHelp(askedHelp);
+                    if (helpHits.empty()) {
+                        if (const QString fallback = stripHelpActionVerb(askedHelp); !fallback.isEmpty())
+                            helpHits = runHelp(fallback);
+                    }
+                    constexpr std::size_t kHelpShown = 8;
+                    std::size_t shownHelp = 0;
+                    for (const PlaceHit& hit : helpHits) {
+                        if (shownHelp++ >= kHelpShown)
+                            break;
+                        const PlaceInfo& place = help[hit.index];
+                        const int bonus = isHelpPlace(place) ? 65 : 50;
+                        ranked.push_back({hit.score + bonus, fromPlace(place, false)});
                     }
                 }
             }
@@ -3770,6 +3827,37 @@ void SearchEngine::runContentSearch(const Job& job)
     enter("giving its memory back");
     candidates = decltype(candidates)(); // free them before compacting (`= {}` keeps the capacity)
     ::HeapCompact(::GetProcessHeap(), 0); // return the scan's scratch memory to the OS
+}
+
+QString helpSearchQuery(const QString& text)
+{
+    QString s = text;
+    s.replace(QChar(0x3000), u' ');
+    s = s.trimmed();
+    if (s.isEmpty())
+        return {};
+    const auto isSep = [](QChar c) { return c == u' ' || c == u':' || c == u'：'; };
+    // Explicit help/question prefixes followed by a space or colon ("帮助 预览", "help hotkey", "bz 剪贴板").
+    static constexpr QStringView kSpaced[] {
+        u"how to", u"怎么用", u"帮助", u"怎么", u"如何", u"用法", u"功能", u"教程", u"说明", u"求助", u"guide", u"help", u"how", u"bz",
+    };
+    for (const QStringView prefix : kSpaced) {
+        if (s.compare(prefix, Qt::CaseInsensitive) == 0)
+            return {};
+        if (s.size() > prefix.size() && s.startsWith(prefix, Qt::CaseInsensitive) && isSep(s[prefix.size()])) {
+            qsizetype pos = prefix.size();
+            while (pos < s.size() && isSep(s[pos]))
+                ++pos;
+            return cleanHelpTopic(QStringView(s).mid(pos));
+        }
+    }
+    // Natural Chinese question starters written without a space ("怎么改快捷键", "如何同步", "帮助截图").
+    static constexpr QStringView kDirect[] {u"怎么用", u"帮助", u"怎么", u"如何"};
+    for (const QStringView prefix : kDirect) {
+        if (s.size() > prefix.size() && s.startsWith(prefix))
+            return cleanHelpTopic(QStringView(s).mid(prefix.size()));
+    }
+    return {};
 }
 
 } // namespace ws

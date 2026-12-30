@@ -24,6 +24,7 @@ Window {
     // "keys", or "syntax" (only where syntaxOffered: the launcher's)
     property string page: "keys"
     property bool syntaxOffered: false
+    property bool guideOffered: false
     property var syntaxGroups: [] // SearchSyntax.groups()
 
     readonly property int padding: 12
@@ -33,6 +34,7 @@ Window {
     property real roomHeight: Infinity
 
     signal settingsRequested()
+    signal guideRequested()
     signal syntaxPicked(string example, bool replace)
     signal quickFiltersRequested()
 
@@ -207,10 +209,13 @@ Window {
             dpr: Screen.devicePixelRatio
         }
 
-        Item { // keys: all of them, in the settings, and the syntax; syntax: back, and a quick filter
+        Item { // keys: all of them, in the settings, 功能一览, and the syntax; syntax: back, and a quick filter
             id: links
-            width: Math.max(tip.syntaxPage ? syntaxLoader.implicitWidth : grid.implicitWidth, implicitWidth)
-            implicitWidth: first.implicitWidth + (second.visible ? 24 + second.implicitWidth : 0)
+            readonly property real minWidth: first.implicitWidth
+                + (guideLink.visible ? 18 + guideLink.implicitWidth : 0)
+                + (second.visible ? (guideLink.visible ? 18 : 24) + second.implicitWidth : 0)
+            width: Math.max(tip.syntaxPage ? syntaxLoader.implicitWidth : grid.implicitWidth, minWidth)
+            implicitWidth: minWidth
             height: first.implicitHeight + 8
 
             LinkText {
@@ -218,6 +223,14 @@ Window {
                 objectName: tip.syntaxPage ? "syntaxBackLink" : "shortcutLink"
                 text: tip.syntaxPage ? "‹  " + qsTr("快捷键") : qsTr("全部快捷键…") + "  ›"
                 onClicked: tip.syntaxPage ? tip.page = "keys" : tip.settingsRequested()
+            }
+            LinkText {
+                id: guideLink
+                objectName: "shortcutGuideLink"
+                visible: !tip.syntaxPage && tip.guideOffered
+                x: Math.round(first.width + (links.width - first.width - (second.visible ? second.width : 0) - width) / 2)
+                text: qsTr("功能一览") + "  ›"
+                onClicked: tip.guideRequested()
             }
             LinkText {
                 id: second

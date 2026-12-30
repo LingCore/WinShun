@@ -9,6 +9,7 @@
 #include "PluginUpdates.h"
 #include "Programs.h"
 #include "Settings.h"
+#include "SettingsMatch.h"
 #include "platform/Http.h"
 #include "platform/Shell.h"
 
@@ -265,6 +266,99 @@ QString PluginGallery::cachePath() const
     return Settings::dataDir() + u"\\plugin-index.json"_s;
 }
 
+std::optional<gallery::Index> PluginGallery::loadLocalIndex(const QString& cachePath, const QString& appDir)
+{
+    if (!cachePath.isEmpty()) {
+        QFile file(cachePath);
+        if (file.open(QIODevice::ReadOnly)) {
+            if (std::optional<gallery::Index> kept = gallery::parse(file.read(gallery::kMaxIndexBytes), QString::fromUtf16(gallery::kIndexUrl), nullptr))
+                return kept;
+        }
+    }
+    if (!appDir.isEmpty()) {
+        const QString offlinePath = gallery::offlineIndexPath(appDir);
+        if (std::optional<gallery::Index> offline = gallery::readOffline(offlinePath, nullptr))
+            return offline;
+    }
+    return std::nullopt;
+}
+
+QVariantList PluginGallery::findPlugins(const QString& query, int max, bool dark)
+{
+    QVariantList found;
+    const settingsmatch::Query parsed = settingsmatch::parse(query);
+    if (parsed.isEmpty() || max <= 0)
+        return found;
+    if (!m_preview && !m_hasIndex && !m_cacheRead) {
+        readCache();
+        if (!m_hasIndex)
+            useOfflineList();
+    }
+    struct Hit {
+        int score = -1;
+        qint64 installs = -1;
+        const PluginGalleryModel::Row* row = nullptr;
+    };
+    std::vector<Hit> hits;
+    for (const PluginGalleryModel::Row& r : m_list.rows()) {
+        if (r.installed || r.stage == u"bundled")
+            continue;
+        settingsmatch::Fields fields;
+        fields.title = r.name;
+        fields.description = r.description;
+        QStringList kw = r.keywords;
+        const QString tail = r.id.section(u'.', -1);
+        if (!tail.isEmpty())
+            kw.append(tail);
+        for (const QString& cat : r.categories) {
+            kw.append(cat);
+            kw.append(categoryLabel(cat));
+        }
+        if (m_hasIndex) {
+            if (const gallery::Item* item = m_index.find(r.id)) {
+                if (!item->name.zh.isEmpty() && item->name.zh != r.name)
+                    kw.append(item->name.zh);
+                if (!item->name.en.isEmpty() && item->name.en != r.name)
+                    kw.append(item->name.en);
+                if (!item->description.zh.isEmpty() && item->description.zh != r.description)
+                    fields.tip = item->description.zh;
+                else if (!item->description.en.isEmpty() && item->description.en != r.description)
+                    fields.tip = item->description.en;
+            }
+        }
+        kw.removeAll(QString());
+        kw.removeDuplicates();
+        fields.keywords = std::move(kw);
+        const settingsmatch::Match m = settingsmatch::match(parsed, fields);
+        if (m.score >= 0)
+            hits.push_back({m.score, r.rank.installs, &r});
+    }
+    std::ranges::stable_sort(hits, [](const Hit& a, const Hit& b) {
+        if (a.score != b.score)
+            return a.score > b.score;
+        return a.installs > b.installs;
+    });
+    const int limit = std::min<int>(max, static_cast<int>(hits.size()));
+    found.reserve(limit);
+    for (int i = 0; i < limit; ++i) {
+        const PluginGalleryModel::Row& r = *hits[i].row;
+        QString icon = r.icon;
+        if (icon.endsWith(u"/light"))
+            icon = dark ? icon.chopped(6) + u"/dark"_s : icon;
+        else if (icon.endsWith(u"/dark"))
+            icon = dark ? icon : icon.chopped(5) + u"/light"_s;
+        found.append(QVariantMap {
+            {u"id"_s, r.id},
+            {u"name"_s, r.name},
+            {u"description"_s, r.description},
+            {u"icon"_s, icon},
+            {u"official"_s, plugin::officialPluginId(r.id)},
+            {u"installs"_s, r.installCount},
+        });
+    }
+    return found;
+}
+
 int PluginGallery::shownCount() const
 {
     return static_cast<int>(std::ranges::count_if(m_list.rows(), [](const PluginGalleryModel::Row& r) { return r.shown; }));
@@ -508,6 +602,7 @@ void PluginGallery::finishFetch(const QString& from, const gallery::Fetched& fet
         m_updates->setList(fetched.body); // for the badge: hints, never installed from
     rebuild();
     emit stateChanged();
+    emit indexUpdated();
 }
 
 // The offline setup's list (gallery::readOffline): its packages are files

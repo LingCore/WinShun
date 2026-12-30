@@ -465,6 +465,11 @@ SearchResult appResult(const AppInfo& app, bool recent = false, int otherName = 
 SearchResult favoriteResult(const Favorite& favorite, const AppList* apps, const PlaceList* places,
     QStringView typed = {}, const FavoriteGroupList* groups = nullptr);
 
+// What explicitly asks how to use Win顺 or where a feature/setting lives
+// ("帮助 预览", "怎么改快捷键", "help hotkey"): returns the topic after the
+// help prefix, or empty when the text is a regular query or bare "帮助".
+QString helpSearchQuery(const QString& text);
+
 } // namespace ws
 
 Q_DECLARE_METATYPE(ws::ContentLeftOut)

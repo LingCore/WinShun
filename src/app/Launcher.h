@@ -1203,6 +1203,7 @@ public:
     // the settings window (settingsRequested).
     Q_INVOKABLE void openSettings() { emit settingsRequested(); }
     Q_INVOKABLE void openShortcutSettings() { emit shortcutSettingsRequested(); } // the shortcut panel's last row
+    Q_INVOKABLE void openGuide() { emit guideRequested(); } // the shortcut panel's 功能一览 link
     Q_INVOKABLE void openUpdate() { emit updateRequested(); } // the footer's 新版本: what is new, and the update
     // Ctrl++ / Ctrl+- / Ctrl+0: request a step of 界面大小 (+1 larger, -1 smaller, 0 reset).
     Q_INVOKABLE void adjustUiSize(int delta) { emit uiSizeStepRequested(delta); }
@@ -1372,6 +1373,7 @@ signals:
     void seasonalPromptDismissed();
     void settingsRequested();
     void shortcutSettingsRequested(); // the settings' overview of all shortcuts
+    void guideRequested(); // the settings' 功能一览 page
     void updateVersionChanged();
     void updateRequested(); // the update dialog (App::showUpdate)
     void uiSizeStepRequested(int delta); // Ctrl++ / Ctrl+- / Ctrl+0 (App::stepUiSize)

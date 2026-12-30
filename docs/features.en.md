@@ -6,7 +6,7 @@ Everything WinShun does, area by area. Back to the [README](../README.md#english
 
 On a fresh install the search bar beside Open / Save dialogs, the folder menu and typing to search in File Explorer start switched on, as Listary has them (0.36.0; an upgrade keeps what you had), each a card under Settings › Plugins › Installed › Built-in features where it can be turned off. Some built-in feature cards (typing in Directory Opus, typing in OneCommander, the drop pie) have a More settings link that jumps to the related settings. Some extras start switched off: Paste as file, the clipboard history taking over `Win+V`, the taskbar search box and the system switches. Plugins described as in the plugin library are installed from Settings › Plugins › Plugin library.
 
-**Not sure what it can do?** Type `help` in the search box, or right-click the tray icon › Features: the common things, by what you want to do, each with your current keys and a click to try it (a feature that is off takes you to its switch).
+**Not sure what it can do?** Type `help` in the search box, click **Features** in the footer's `i` shortcut popup, or right-click the tray icon › Features: common capabilities and plugin highlights grouped by what you want to do, each with your current keys and a click to try or enable. To jump straight to a specific feature, setting, or uninstalled library plugin without guessing exact setting names, type `help <topic>` or `how to <topic>` (e.g. `help preview`, `help syntax`, `help deskbox`) right in the search box. Searching in the Settings window also matches Features descriptions and surfaces matching uninstalled plugins from the plugin library.
 
 ## File search
 

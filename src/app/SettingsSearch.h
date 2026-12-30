@@ -119,6 +119,7 @@ private:
     struct Option {
         settingsmatch::Fields fields;
         bool shown = true;
+        int maxScore = -1; // > 0: cap score (GuidePage rows stay below real settings)
         QList<qsizetype> unlocks; // the page's options that show only while this one is on
     };
     struct Page {

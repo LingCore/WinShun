@@ -1176,6 +1176,9 @@ Window {
 
     // The settings, searched: the box above the categories, the options on
     // the right narrowed down to those that fit (SettingRow, SettingsSection).
+    readonly property var gallerySearchMatches: searching && appliedQuery.trim().length > 0
+        && window.editor.plugins.gallery.count >= 0 ? window.editor.plugins.gallery.findPlugins(appliedQuery, 4, Theme.dark) : []
+
     SettingsSearch {
         id: settingsSearch
         query: window.appliedQuery
@@ -1540,6 +1543,7 @@ Window {
     }
     function showWebPage() { showPluginPage("winshun.web") } // App::showWebSettings
     function showShortcutsPage() { showPage(keysPage, keysListTab) } // App::showShortcutSettings: the shortcut panels' last row
+    function showSyntaxPage() { showPage(keysPage, keysSyntaxTab) } // winshun:settings/syntax
     // App::showQuickFilterSettings: the + of the search panel's quick filters, what was typed there as a new one's query
     function showQuickFiltersPage(draft) {
         const section = part(resultsPage, "quickFiltersSection")
@@ -1675,10 +1679,12 @@ Window {
             navHistory.updateScroll(flick.contentY)
         })
     }
-    function showPluginLibrary(pluginId) {
+    function showPluginLibrary(pluginId, categoryKey) {
         pageItem(pluginsPage)?.parts.pluginGallerySection?.closeDetail()
-        window.editor.plugins.gallery.updatesOnly = false
-        window.editor.plugins.gallery.filter = pluginId
+        const g = window.editor.plugins.gallery
+        g.updatesOnly = false; g.hiddenOnly = false; g.officialOnly = false
+        g.category = categoryKey ?? ""
+        g.filter = pluginId ?? ""
         showPage(pluginsPage, 1)
     }
     function showPluginUpdates() {
@@ -2481,6 +2487,8 @@ Window {
                 query: window.appliedQuery
                 editor: window.editor
                 dpr: window.dpr
+                pluginMatches: window.gallerySearchMatches
+                onPluginPicked: (pluginId) => window.showPluginLibrary(pluginId)
             }
 
             PageSlot {
@@ -10284,6 +10292,7 @@ Window {
                     clipboardKeys: window.clipboardOpenKeys
                     onCaptureCardRequested: window.showCaptureCard()
                     onNewCommandRequested: window.showNewCommand()
+                    onPluginLibraryRequested: (categoryKey) => window.showPluginLibrary("", categoryKey)
                 } }
             }
 
@@ -10299,6 +10308,16 @@ Window {
                     shown: window.visible && window.visibility !== Window.Minimized
                         && window.currentPage === window.healthPage && !window.searching
                 } }
+            }
+
+            SettingsPluginMatches {
+                objectName: "settingsGalleryMatches"
+                visible: window.searching && settingsSearch.total > 0 && settingsSearch.waiting < 0 && window.gallerySearchMatches.length > 0
+                width: parent.width
+                dpr: window.dpr
+                heading: qsTr("插件库里的相关功能")
+                items: window.gallerySearchMatches
+                onPluginPicked: (pluginId) => window.showPluginLibrary(pluginId)
             }
 
         }

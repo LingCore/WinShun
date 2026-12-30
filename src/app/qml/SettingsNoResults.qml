@@ -9,6 +9,9 @@ Column {
     required property string query
     required property SettingsEditor editor
     required property real dpr
+    property var pluginMatches: []
+
+    signal pluginPicked(string pluginId)
 
     // What it may be instead: a setting of Windows (as the
     // launcher finds them), such as 蓝牙 or 显示器. Depends on
@@ -16,6 +19,7 @@ Column {
     readonly property var windowsSettings: !visible ? []
         : Theme.dark ? noResults.editor.findWindowsSettings(noResults.query, 3)
                      : noResults.editor.findWindowsSettings(noResults.query, 3)
+    readonly property bool hasPlugins: pluginMatches && pluginMatches.length > 0
 
     spacing: 8
 
@@ -28,10 +32,26 @@ Column {
         elide: Text.ElideRight
     }
     Text {
+        visible: !noResults.hasPlugins && noResults.windowsSettings.length === 0
         width: parent.width
-        text: noResults.windowsSettings.length > 0
-              ? qsTr("要找的可能是 Windows 的设置：")
-              : qsTr("换个说法、少输几个字，或者用拼音首字母试试，例如 jtb 找“剪贴板”")
+        text: qsTr("换个说法、少输几个字，或者用拼音首字母试试，例如 jtb 找“剪贴板”")
+        color: Theme.subtext
+        font.pixelSize: Theme.fontCaption
+        wrapMode: Text.Wrap
+    }
+    SettingsPluginMatches {
+        visible: noResults.hasPlugins
+        width: parent.width
+        dpr: noResults.dpr
+        heading: qsTr("要找的功能可能在插件库里：")
+        items: noResults.pluginMatches
+        onPluginPicked: (pluginId) => noResults.pluginPicked(pluginId)
+    }
+    Text {
+        visible: noResults.windowsSettings.length > 0
+        width: parent.width
+        topPadding: noResults.hasPlugins ? 8 : 0
+        text: qsTr("要找的可能是 Windows 的设置：")
         color: Theme.subtext
         font.pixelSize: Theme.fontCaption
         wrapMode: Text.Wrap

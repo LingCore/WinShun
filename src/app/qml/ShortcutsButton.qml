@@ -69,6 +69,7 @@ Rectangle {
             tip.rows = Shortcuts.entries(info.where, info.context, true)
             tip.page = "keys"
             tip.syntaxOffered = info.where === "launcher"
+            tip.guideOffered = info.where === "launcher"
             if (tip.syntaxOffered) {
                 const typed = (info.host as Launcher).fileTypes.find(type => (type.keyword ?? "").length > 0)
                 tip.syntaxGroups = SearchSyntax.groups({ typeKeyword: typed?.keyword ?? "", typeName: typed?.name ?? "" })
@@ -101,6 +102,10 @@ Rectangle {
             onSettingsRequested: {
                 info.close()
                 info.host.openShortcutSettings()
+            }
+            onGuideRequested: {
+                info.close()
+                info.host.openGuide()
             }
             // Added to what is typed, or the whole of it (a path to go into); the caret after it.
             onSyntaxPicked: (example, replace) => {

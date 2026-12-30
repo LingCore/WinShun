@@ -937,6 +937,42 @@ bool checkSettingsSearch(QQuickWindow* window, QQuickItem* input, QObject* setti
     }
     if (countsConn)
         QObject::disconnect(countsConn);
+    // Uninstalled plugin library fallback in Settings search (SettingsNoResults + SettingsPluginMatches).
+    if (onlyPage < 0) {
+        const QString galleryWord = QCoreApplication::translate("ws::PluginGallery", "天气");
+        input->setProperty("text", galleryWord);
+        settle(window, 3);
+        pump(200);
+        const QVariantList matches = window->property("gallerySearchMatches").toList();
+        const bool foundWeather = std::ranges::any_of(matches, [](const QVariant& item) {
+            return item.toMap().value(u"id"_s).toString() == u"lingcore.weather";
+        });
+        if (!foundWeather) {
+            passed = false;
+            qWarning("preview: gallery search fallback for '%s' missed lingcore.weather (got %lld)",
+                qUtf8Printable(galleryWord), static_cast<long long>(matches.size()));
+        }
+        if (pictures)
+            saved = saveGrab(window, out.filePath(u"search-gallery-fallback.png"_s)) && saved;
+        input->setProperty("text", QString());
+        settle(window, 2);
+
+        // GuidePage colloquial phrasing is searchable and Enter lands on 功能一览.
+        const QString guideWord = QCoreApplication::translate("GuidePage", "展开完整搜索面板筛选和看大图");
+        const int guidePage = window->property("guidePage").toInt();
+        input->setProperty("text", guideWord);
+        settle(window, 3);
+        pump(200);
+        QMetaObject::invokeMethod(window, "goToCurrent");
+        pump(100);
+        if (window->property("currentPage").toInt() != guidePage) {
+            passed = false;
+            qWarning("preview: guide search '%s' went to page %d, not %d",
+                qUtf8Printable(guideWord), window->property("currentPage").toInt(), guidePage);
+        }
+        input->setProperty("text", QString());
+        settle(window, 2);
+    }
     say(u"settings search: %1 word(s) tried, max countsChanged/query=%2, %3"_s.arg(tried).arg(maxCountsPerQuery)
             .arg(passed ? u"all landed"_s : u"FAILED"_s));
     return passed && tried > 0;

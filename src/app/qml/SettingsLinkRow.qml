@@ -15,6 +15,11 @@ Item {
     property string destination // short breadcrumb on the right, e.g. "系统整合 › 文件夹菜单"
     property bool sub: false
     property bool shown: true
+    // Set true on GuidePage rows so colloquial feature descriptions participate
+    // in SettingsSearch; cross-reference links on other pages leave this false
+    // so they never duplicate the real setting row.
+    property bool searchable: false
+    property list<string> keywords
     // Target passed to SettingsPage.openPart / openPage when clicked.
     // Leave both empty to handle `activated` manually.
     property var targetPage: ""
@@ -22,14 +27,68 @@ Item {
     property string targetPart: ""
 
     signal activated()
+    signal revealRequested()
 
     readonly property SettingsSection section: parent && parent.section !== undefined ? parent.section : null
+    readonly property SettingsSearch search: searchable && section ? section.search : null
     readonly property bool searching: section ? section.searching : false
     readonly property real dpr: section ? section.dpr : Screen.devicePixelRatio
     readonly property real edge: Theme.edge(dpr)
     readonly property int leftInset: sub ? 36 : 18
     readonly property bool hasIcon: iconName.length > 0 || glyph.length > 0
     readonly property bool interactive: area.containsMouse || activeFocus
+
+    function fields(): var {
+        return {
+            title: linkRow.title,
+            description: linkRow.description,
+            tip: "",
+            keywords: linkRow.keywords,
+            options: linkRow.destination.length > 0 ? [linkRow.destination] : [],
+            context: section ? section.contextWords : [],
+            values: [],
+            inner: []
+        }
+    }
+    function words(): var {
+        if (!searchable || !search)
+            return null
+        const w = fields()
+        w.shown = shown
+        w.maxScore = 10
+        w.unlocks = []
+        return w
+    }
+    readonly property var prepared: searchable && searching && search ? search.prepare(fields()) : undefined
+    readonly property var hit: prepared && search ? search.matchPrepared(search.revision, prepared) : undefined
+    readonly property bool found: !!hit
+    // Strictly below real SettingRows so settings always keep priority for
+    // Enter when both match, while colloquial queries hit GuidePage cleanly.
+    readonly property int score: !searchable || !searching || !shown || !found ? -1 : Math.min(10, Math.max(1, Math.floor(hit.score / 10)))
+    readonly property bool current: searchable && searching && search !== null && search.current === linkRow
+
+    onScoreChanged: if (search && section) search.report(linkRow, section, section.page, score)
+    Component.onCompleted: if (search && section && score >= 0) search.report(linkRow, section, section.page, score)
+
+    function orderKey(): int {
+        const indexIn = (list, item) => {
+            for (let i = 0; i < list.length; ++i) {
+                if (list[i] === item)
+                    return i
+            }
+            return -1
+        }
+        if (!section)
+            return 0
+        return indexIn(section.parent.children, section) * 1000 + indexIn(linkRow.parent.children, linkRow)
+    }
+    function focusControl(): bool {
+        linkRow.forceActiveFocus(Qt.TabFocusReason)
+        return true
+    }
+    function flash(): void {
+        flashAnim.restart()
+    }
 
     function trigger(): void {
         if (section && section.column) {
@@ -43,8 +102,8 @@ Item {
 
     width: parent ? parent.width : 0
     implicitHeight: Theme.snap(content.implicitHeight + (sub ? 20 : 24), dpr)
-    visible: shown && !searching
-    activeFocusOnTab: visible
+    visible: shown && (!searching || (searchable && score >= 0))
+    activeFocusOnTab: true
 
     Accessible.role: Accessible.Button
     Accessible.name: destination.length > 0 ? title + " · " + destination : title
@@ -66,13 +125,28 @@ Item {
         dpr: linkRow.dpr
     }
 
-    Hook { // hover highlight across the row, inside the card's border
+    Hook { // hover or search-current highlight across the row, inside the card's border
         anchors.fill: parent
         anchors.margins: linkRow.edge
-        part: area.containsMouse ? Theme.rowHighlight : null
-        hovered: true
+        part: area.containsMouse || linkRow.current ? Theme.rowHighlight : null
+        hovered: area.containsMouse && !linkRow.current
         role: "panel"
         dpr: linkRow.dpr
+    }
+
+    Rectangle { // brief flash after jumping here from search (goTo)
+        id: flashMark
+        anchors.fill: parent
+        anchors.margins: linkRow.edge
+        radius: Theme.insetCardRadius
+        color: Theme.accent
+        opacity: 0
+        visible: opacity > 0
+        SequentialAnimation {
+            id: flashAnim
+            NumberAnimation { target: flashMark; property: "opacity"; to: 0.16; duration: 120 }
+            NumberAnimation { target: flashMark; property: "opacity"; to: 0; duration: 520; easing.type: Easing.OutCubic }
+        }
     }
 
     Rectangle { // sub-row accent bar, matching SettingRow.sub
@@ -125,8 +199,8 @@ Item {
 
             Text {
                 width: parent.width
-                text: linkRow.title
-                textFormat: Text.PlainText
+                text: linkRow.found ? linkRow.hit.title : linkRow.title
+                textFormat: linkRow.found ? Text.StyledText : Text.PlainText
                 color: Theme.text
                 font.pixelSize: Theme.fontBody
                 wrapMode: Text.Wrap
@@ -135,8 +209,8 @@ Item {
             Text {
                 width: parent.width
                 visible: text.length > 0
-                text: linkRow.description
-                textFormat: Text.PlainText
+                text: linkRow.found ? linkRow.hit.description : linkRow.description
+                textFormat: linkRow.found ? Text.StyledText : Text.PlainText
                 color: Theme.subtext
                 font.pixelSize: Theme.fontCaption
                 wrapMode: Text.Wrap

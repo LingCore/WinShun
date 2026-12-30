@@ -2163,6 +2163,90 @@ PlaceList settingsPlaces(const QString& settings, const QString& icon)
     return places;
 }
 
+PlaceList featurePlaces(const QString& icon)
+{
+    PlaceList places;
+    const auto add = [&](QStringView id, const char* name, const char* how, QStringView words, QStringView command) {
+        PlaceInfo place;
+        place.name = translated(name);
+        place.key = kHelpPlaceKeyPrefix.toString() + id.toString();
+        place.command = command.toString();
+        place.kind = AppKind::Tool;
+        place.icon = icon;
+        place.origin = translated(how);
+        QStringList kw = words.toString().split(u' ', Qt::SkipEmptyParts);
+        kw.prepend(QString::fromUtf8(name));
+        kw.removeDuplicates();
+        place.ownKeywords = std::move(kw);
+        places.push_back(std::move(place));
+    };
+    add(u"space-preview", QT_TRANSLATE_NOOP("AiSettings", "按空格快速预览文件"),
+        QT_TRANSLATE_NOOP("AiSettings", "在资源管理器、桌面或对话框选中文件按空格预览，搜索框里按 Alt+P"),
+        u"空格 预览 快速查看 不打开 看图片 看文档 看PDF 看视频 quicklook space preview alt+p",
+        u"winshun:settings/option/Launcher/SpacePreview");
+    add(u"search-panel", QT_TRANSLATE_NOOP("AiSettings", "展开完整搜索面板（Ctrl+E）"),
+        QT_TRANSLATE_NOOP("AiSettings", "搜索框按 Ctrl+E 展开，按类型、时间、大小、位置筛选，支持分栏预览和大图浏览"),
+        u"搜索面板 大面板 展开 筛选 排序 大图 缩略图 分栏 预览 快捷筛选 ctrl+e f11 panel filter",
+        u"winshun:settings/option/Launcher/PanelHotkey");
+    add(u"search-syntax", QT_TRANSLATE_NOOP("AiSettings", "搜索语法与精确筛选"),
+        QT_TRANSLATE_NOOP("AiSettings", "支持 ext:pdf、dm:7d、size:>10mb、:folder、拼音与同音字、正则等组合条件"),
+        u"语法 搜索语法 筛选 条件 扩展名 后缀 日期 大小 正则 regex ext dm size folder syntax",
+        u"winshun:settings/syntax");
+    add(u"content-search", QT_TRANSLATE_NOOP("AiSettings", "搜文件里的文字（全文搜索）"),
+        QT_TRANSLATE_NOOP("AiSettings", "在搜索框按 Tab 切到“内容”，搜索 Word、Excel、PDF、代码和文本里的字"),
+        u"内容 搜内容 全文 正文 文件里的字 文档 word excel pdf wps 表格 文本 content fulltext",
+        u"winshun:settings/option/Content/Enabled");
+    add(u"clipboard", QT_TRANSLATE_NOOP("AiSettings", "剪贴板历史"),
+        QT_TRANSLATE_NOOP("AiSettings", "保存复制过的文字、图片和文件，支持分组、固定、拼音搜索和纯文本粘贴"),
+        u"剪贴板 剪切板 粘贴板 历史 复制 粘贴 纯文本 分组 win+v clipboard paste history",
+        u"winshun:settings/option/Clipboard/Enabled");
+    add(u"dialog-bar", QT_TRANSLATE_NOOP("AiSettings", "“打开 / 另存为”对话框快速跳转"),
+        QT_TRANSLATE_NOOP("AiSettings", "对话框旁多一个搜索框，直接打字搜路径，按 Ctrl+G 跳到资源管理器正开着的文件夹"),
+        u"对话框 打开 另存为 保存 跳转 文件选择 ctrl+g dialog open save jump",
+        u"winshun:settings/option/Launcher/DialogBar");
+    add(u"folder-menu", QT_TRANSLATE_NOOP("AiSettings", "双击空白处弹出常用文件夹菜单"),
+        QT_TRANSLATE_NOOP("AiSettings", "在资源管理器或桌面空白处双击，快速打开收藏、最近和已打开的文件夹"),
+        u"双击 空白处 文件夹菜单 常用文件夹 中键 桌面 资源管理器 folder menu double click",
+        u"winshun:settings/option/Launcher/FolderMenu");
+    add(u"explorer-typing", QT_TRANSLATE_NOOP("AiSettings", "在资源管理器里直接打字搜索"),
+        QT_TRANSLATE_NOOP("AiSettings", "在文件夹窗口的文件列表里直接打拼音或关键词定位并搜索文件"),
+        u"资源管理器 直接打字 拼音定位 文件夹搜索 explorer typing",
+        u"winshun:settings/option/Launcher/ExplorerTyping");
+    add(u"drop-pie", QT_TRANSLATE_NOOP("AiSettings", "拖文件时弹出收藏圆盘"),
+        QT_TRANSLATE_NOOP("AiSettings", "拖动文件时按 ` 键或点中键，松手即可移动或复制到收藏文件夹"),
+        u"圆盘 收藏圆盘 拖放 拖拽 移动文件 复制文件 归档 中键 drop pie drag",
+        u"winshun:settings/option/Favorites/DropPie");
+    add(u"favorites-commands", QT_TRANSLATE_NOOP("AiSettings", "收藏夹与自定义命令"),
+        QT_TRANSLATE_NOOP("AiSettings", "点搜索框星标或按 Alt+B 管理收藏，可给文件、文件夹和命令设关键词或快捷键"),
+        u"收藏 收藏夹 星标 关键词 自定义命令 快捷启动 alt+b favorites command",
+        u"winshun:settings/favorites");
+    add(u"taskbar-search", QT_TRANSLATE_NOOP("AiSettings", "任务栏搜索框与 Win+S"),
+        QT_TRANSLATE_NOOP("AiSettings", "在 Windows 任务栏放一个 Win顺 搜索框，或用 Win+S 直接唤出"),
+        u"任务栏 搜索框 win+s 托盘 开始菜单 taskbar tray",
+        u"winshun:settings/option/Taskbar/SearchBox");
+    add(u"shortcuts-overview", QT_TRANSLATE_NOOP("AiSettings", "修改快捷键与按键一览"),
+        QT_TRANSLATE_NOOP("AiSettings", "修改双击 Ctrl / Alt / Shift 或组合键，查看所有快捷键和搜索语法"),
+        u"快捷键 热键 按键 双击 ctrl alt shift 呼出 唤出 冲突 copilot shortcut hotkey",
+        u"winshun:settings/shortcuts");
+    add(u"capture", QT_TRANSLATE_NOOP("AiSettings", "截图、长截图、录屏、贴图与识字"),
+        QT_TRANSLATE_NOOP("AiSettings", "安装“截图与录屏”插件即可截图、标注打码、长截图、录屏、贴图、OCR 与翻译"),
+        u"截图 长截图 录屏 gif 贴图 标注 打码 二维码 识别文字 ocr 翻译 screenshot capture pin record",
+        u"winshun:settings/plugin/winshun.capture");
+    add(u"plugin-library", QT_TRANSLATE_NOOP("AiSettings", "插件库（翻译、桌面盒子、手势、验证码等）"),
+        QT_TRANSLATE_NOOP("AiSettings", "在插件库按需安装官方与社区插件：翻译、桌面盒子、鼠标手势、日历、压缩包搜索等"),
+        u"插件 插件库 扩展 翻译 本地模型 按意思找 桌面盒子 手势 验证码 农历 日历 压缩包 同步 云备份 置顶 窗内定位 plugins gallery",
+        u"winshun:settings/plugins");
+    add(u"ai-mcp-cli", QT_TRANSLATE_NOOP("AiSettings", "AI 助手（MCP）与命令行 ws"),
+        QT_TRANSLATE_NOOP("AiSettings", "让 Claude、Cursor 等 AI 助手搜你的文件，或在终端里用 ws 命令搜索"),
+        u"ai mcp 人工智能 命令行 终端 ws claude cursor codex cli",
+        u"winshun:settings/ai");
+    add(u"backup-sync", QT_TRANSLATE_NOOP("AiSettings", "设置备份、迁移与换电脑"),
+        QT_TRANSLATE_NOOP("AiSettings", "自动备份设置与收藏，一键导出迁移，或配合云备份插件同步到 WebDAV / GitHub"),
+        u"备份 恢复 迁移 换电脑 导入 导出 同步 backup restore migrate export",
+        u"winshun:settings/general");
+    return places;
+}
+
 const Entry* find(const QString& key)
 {
     const QString wanted = key.trimmed();

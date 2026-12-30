@@ -160,6 +160,11 @@ inline bool visible(const Entry& e) noexcept { return e.access != Access::Hidden
 // `settings`: what the settings are called ("Win顺 设置", translated).
 PlaceList settingsPlaces(const QString& settings, const QString& icon);
 
+// Curated feature-guide entries ("winshun/help/...") found when the user asks
+// explicitly with a help prefix ("帮助 预览", "怎么改快捷键", "help syntax").
+// Each points directly to the corresponding settings page, option, or plugin.
+PlaceList featurePlaces(const QString& icon);
+
 // The value as AI reads it: true/false, a choice's value, a number, a text,
 // an array of strings; for web shortcuts an array of {keyword, name, url,
 // home, suggest, icon}. `state` is read, not changed.

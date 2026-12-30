@@ -14477,6 +14477,106 @@ private slots:
         QVERIFY(search(u"WinShun"_s).value(0).isSettings());
     }
 
+    void launcherHelpSearch()
+    {
+        // Explicit help prefixes extract the topic; bare help words and regular queries return empty.
+        QCOMPARE(ws::helpSearchQuery(u"帮助 预览"_s), u"预览"_s);
+        QCOMPARE(ws::helpSearchQuery(u"帮助：截图"_s), u"截图"_s);
+        QCOMPARE(ws::helpSearchQuery(u"帮助　桌面盒子"_s), u"桌面盒子"_s);
+        QCOMPARE(ws::helpSearchQuery(u"怎么预览？"_s), u"预览"_s);
+        QCOMPARE(ws::helpSearchQuery(u"怎么改快捷键"_s), u"改快捷键"_s);
+        QCOMPARE(ws::helpSearchQuery(u"怎么用 剪贴板"_s), u"剪贴板"_s);
+        QCOMPARE(ws::helpSearchQuery(u"怎么用剪贴板呢"_s), u"剪贴板"_s);
+        QCOMPARE(ws::helpSearchQuery(u"如何同步？"_s), u"同步"_s);
+        QCOMPARE(ws::helpSearchQuery(u"功能 翻译"_s), u"翻译"_s);
+        QCOMPARE(ws::helpSearchQuery(u"bz 剪贴板"_s), u"剪贴板"_s);
+        QCOMPARE(ws::helpSearchQuery(u"help hotkey"_s), u"hotkey"_s);
+        QCOMPARE(ws::helpSearchQuery(u"How to preview?"_s), u"preview"_s);
+        QCOMPARE(ws::helpSearchQuery(u"guide syntax"_s), u"syntax"_s);
+        for (const QString& nonHelp : {u""_s, u"   "_s, u"帮助"_s, u"怎么用"_s, u"help"_s, u"guide"_s, u"预览"_s, u"截图"_s, u"年度报告"_s})
+            QVERIFY2(ws::helpSearchQuery(nonHelp).isEmpty(), qPrintable(nonHelp));
+
+        QTemporaryDir dir;
+        IndexService service(dir.filePath(u"index"_s), IndexService::Options{});
+        AppCatalog apps;
+        apps.setApps(std::make_shared<const AppList>());
+        SystemCatalog places;
+        PlaceList own;
+        {
+            PlaceInfo help;
+            help.name = u"按空格快速预览文件"_s;
+            help.key = u"winshun/help/space-preview"_s;
+            help.command = u"winshun:settings/option/Launcher/SpacePreview"_s;
+            help.kind = AppKind::Tool;
+            help.origin = u"选中文件按空格预览"_s;
+            help.ownKeywords = {u"空格"_s, u"预览"_s, u"space"_s, u"preview"_s};
+            own.push_back(std::move(help));
+        }
+        {
+            PlaceInfo opt;
+            opt.name = u"快捷键"_s;
+            opt.key = u"winshun/settings/shortcuts"_s;
+            opt.command = u"winshun:settings/shortcuts"_s;
+            opt.kind = AppKind::Tool;
+            opt.origin = u"设置页"_s;
+            opt.ownKeywords = {u"快捷键"_s, u"热键"_s, u"hotkey"_s, u"设置"_s, u"settings"_s};
+            own.push_back(std::move(opt));
+        }
+        {
+            PlaceInfo gallery;
+            gallery.name = u"桌面盒子"_s;
+            gallery.key = u"winshun/settings/plugin/winshun.deskbox"_s;
+            gallery.command = u"winshun:settings/plugin/winshun.deskbox"_s;
+            gallery.kind = AppKind::Tool;
+            gallery.origin = u"插件库 · 整理桌面图标"_s;
+            gallery.ownKeywords = {u"deskbox"_s, u"桌面盒子"_s, u"桌面"_s, u"设置"_s, u"settings"_s};
+            own.push_back(std::move(gallery));
+        }
+        places.setOwnPlaces(std::move(own));
+        QVERIFY(ws::isHelpPlace(places.places()->front()));
+        QVERIFY(ws::isOwnPlace(places.places()->front()));
+
+        SearchEngine engine(&service, &apps, &places);
+        QSignalSpy spy(&engine, &SearchEngine::resultsReady);
+        const auto search = [&](const QString& text, bool ownAllowed = true, Scope scope = Scope::All) {
+            SearchEngine::Request request;
+            request.text = text;
+            request.ownPlaces = ownAllowed;
+            request.scope = scope;
+            request.apps = false;
+            request.places = false;
+            spy.clear();
+            engine.submit(std::move(request));
+            [&] { QTRY_VERIFY_WITH_TIMEOUT(!spy.isEmpty(), 5000); }();
+            return spy.isEmpty() ? SearchResults() : spy.first().at(1).value<SearchResults>();
+        };
+        const auto targets = [](const SearchResults& rows) {
+            QStringList out;
+            for (const SearchResult& r : rows)
+                out.append(r.target);
+            return out;
+        };
+
+        // Explicit help queries find feature guides, settings, and gallery plugins without typing "设置".
+        QCOMPARE(targets(search(u"帮助 预览"_s)), QStringList {u"winshun:settings/option/Launcher/SpacePreview"_s});
+        QCOMPARE(targets(search(u"怎么预览？"_s)), QStringList {u"winshun:settings/option/Launcher/SpacePreview"_s});
+        QCOMPARE(targets(search(u"how to preview"_s)), QStringList {u"winshun:settings/option/Launcher/SpacePreview"_s});
+        // Colloquial Chinese verb prefix falls back to stripping "改".
+        QCOMPARE(targets(search(u"怎么改快捷键"_s)), QStringList {u"winshun:settings/shortcuts"_s});
+        QCOMPARE(targets(search(u"help hotkey"_s)), QStringList {u"winshun:settings/shortcuts"_s});
+        QCOMPARE(targets(search(u"bz 桌面盒子"_s)), QStringList {u"winshun:settings/plugin/winshun.deskbox"_s});
+        // Ordinary queries and settings-only queries never surface help-only entries.
+        for (const QString& ordinary : {u"预览"_s, u"preview"_s, u"快捷键"_s, u"桌面盒子"_s, u"帮助"_s})
+            QVERIFY2(targets(search(ordinary)).isEmpty(), qPrintable(ordinary));
+        QVERIFY(!targets(search(u"预览设置"_s)).contains(u"winshun:settings/option/Launcher/SpacePreview"_s));
+        // Uninstalled gallery plugins are still reachable via "<name>设置".
+        QCOMPARE(targets(search(u"桌面盒子设置"_s)), QStringList {u"winshun:settings/plugin/winshun.deskbox"_s});
+        // Not returned when ownPlaces is off or outside Scope::All.
+        QVERIFY(search(u"帮助 预览"_s, false).isEmpty());
+        for (const auto scope : {Scope::Files, Scope::Folders, Scope::Content})
+            QVERIFY(search(u"帮助 预览"_s, true, scope).isEmpty());
+    }
+
     void switchRowsInSearch()
     {
         QTemporaryDir dir;

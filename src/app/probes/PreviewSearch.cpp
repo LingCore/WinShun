@@ -2216,8 +2216,9 @@ bool checkShortcutPanels(QQmlEngine* engine, const QDir& output)
     Placement clipPlacement(temporary.filePath(u"clipboard.ini"_s), u"Clipboard"_s);
     WindowFrame frame(false);
     WindowFrame clipFrame(false);
-    int launcherAsked = 0, clipboardAsked = 0; // the last row's requests for the settings
+    int launcherAsked = 0, clipboardAsked = 0, guideAsked = 0; // the last row's requests for the settings
     QObject::connect(&launcher, &Launcher::shortcutSettingsRequested, [&] { ++launcherAsked; });
+    QObject::connect(&launcher, &Launcher::guideRequested, [&] { ++guideAsked; });
     QObject::connect(&clipboard, &Clipboard::shortcutSettingsRequested, [&] { ++clipboardAsked; });
     QJsonArray checks;
     bool passed = true;
@@ -2271,9 +2272,20 @@ bool checkShortcutPanels(QQmlEngine* engine, const QDir& output)
         for (const QString& key : absent)
             check(!keys.contains(key), name + u": leaves out " + key);
         check(visualNamed(tip->contentItem(), u"shortcutLink"_s) != nullptr, name + u": the last row leads to all shortcuts"_s);
-        { // the search syntax (GitHub #516): the launcher's alone
+        { // the search syntax (GitHub #516) and 功能一览 link: the launcher's alone, no overlap
+            const QQuickItem* allLink = visualNamed(tip->contentItem(), u"shortcutLink"_s);
+            const QQuickItem* guideLink = visualNamed(tip->contentItem(), u"shortcutGuideLink"_s);
             const QQuickItem* syntax = visualNamed(tip->contentItem(), u"shortcutSyntaxLink"_s);
             check((syntax && syntax->isVisible()) == (name == u"launcher"), name + u": the search syntax only on the launcher's card"_s);
+            check((guideLink && guideLink->isVisible()) == (name == u"launcher"), name + u": the guide link only on the launcher's card"_s);
+            if (name == u"launcher" && allLink && guideLink && syntax) {
+                const qreal allRight = allLink->mapToScene({allLink->width(), 0}).x();
+                const qreal guideLeft = guideLink->mapToScene({0, 0}).x();
+                const qreal guideRight = guideLink->mapToScene({guideLink->width(), 0}).x();
+                const qreal syntaxLeft = syntax->mapToScene({0, 0}).x();
+                check(guideLeft >= allRight + 8 && syntaxLeft >= guideRight + 8,
+                    name + u": footer links have clean spacing (%1 / %2..%3 / %4)"_s.arg(allRight).arg(guideLeft).arg(guideRight).arg(syntaxLeft));
+            }
         }
         { // what a key does in a menu's words at this 界面大小, as the capture's and the pin's key cards
             const QObject* theme = engine->singletonInstance<QObject*>(u"WinShun"_s, u"Theme"_s);
@@ -2295,6 +2307,13 @@ bool checkShortcutPanels(QQmlEngine* engine, const QDir& output)
         QQuickItem* link = tip ? visualNamed(tip->contentItem(), u"shortcutLink"_s) : nullptr;
         if (link) click(tip, link);
         check(asked == 1 && !tipWindow(), name + u": the last row asks for the settings and closes the panel"_s);
+        if (name == u"launcher") {
+            click(window, button);
+            tip = tipWindow();
+            QQuickItem* guide = tip ? visualNamed(tip->contentItem(), u"shortcutGuideLink"_s) : nullptr;
+            if (guide) click(tip, guide);
+            check(guideAsked == 1 && !tipWindow(), name + u": the guide link asks for 功能一览 and closes the panel"_s);
+        }
     };
 
     {

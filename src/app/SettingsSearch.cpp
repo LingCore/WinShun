@@ -196,7 +196,7 @@ void SettingsSearch::learn(int page, QQuickItem* made, const QVariantList& more)
     QHash<QObject*, qsizetype> places;
     QList<QVariantList> unlocks;
     const auto add = [&](const QVariantMap& words) {
-        read.options.append({fieldsOf(words), words.value(u"shown"_s, true).toBool(), {}});
+        read.options.append({fieldsOf(words), words.value(u"shown"_s, true).toBool(), words.value(u"maxScore"_s, -1).toInt(), {}});
         unlocks.append(words.value(u"unlocks"_s).toList());
     };
     QHash<const QMetaObject*, bool> isRow; // one look per type
@@ -340,6 +340,8 @@ const SettingsSearch::Hits& SettingsSearch::hitsOn(int page, Lookup& lookup) con
             score = 1;
         if (score < 0)
             continue;
+        if (option.maxScore > 0)
+            score = std::min(option.maxScore, std::max(1, score / 10));
         ++hits.count;
         hits.best = std::max(hits.best, score);
     }

@@ -36,6 +36,7 @@
 #include "Onboarding.h"
 #include "MovedPlugins.h"
 #include "PluginCommands.h"
+#include "PluginGallery.h"
 #include "PluginSettings.h"
 #include "PluginUiManager.h"
 #include "PluginUpdates.h"
@@ -1376,6 +1377,7 @@ void App::createPluginHost()
         m_pluginUpdates->setPolicy(m_settings.pluginDeveloperMode, m_settings.plugins);
         m_pluginUpdates->setChecks(m_settings.autoUpdate);
         m_pluginUpdates->setAutomatic(m_settings.pluginAutoUpdate);
+        connect(m_pluginUpdates.get(), &PluginUpdates::changed, this, &App::applyOwnPlaces);
         // A newer version that asks for permissions the user has not agreed to,
         // of a plugin that is on: told once per version, not over the settings
         // window (it shows them there).
@@ -1796,22 +1798,26 @@ void App::applySwitches()
 }
 
 // Win顺's own places (SystemCatalog::setOwnPlaces, GitHub #389, #390, #601): its
-// settings, their pages and options, and each plugin's, found in the search box, remembered and kept
-// among the favorites (with a keyword: a word of one's own for them) as any
-// place is; in Win顺's language, so again when that changes or plugins come
-// and go.
+// settings, their pages and options, feature guides (for "帮助 <词>"), installed
+// plugins, and uninstalled plugins from the cached/offline gallery list. Found
+// in the search box, remembered and kept among the favorites as any place is;
+// in Win顺's language, so again when that changes or plugins come and go.
 void App::applyOwnPlaces()
 {
     if (!m_places)
         return;
     const QString logo = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
     PlaceList own {settingsPlace(tr("Win顺 设置"), logo)};
-    // Its pages and options (GitHub #601), found as a plugin's settings are: with a word for settings.
+    // Its pages and options (GitHub #601), found as a plugin's settings are: with a word for settings,
+    // or without one via an explicit help query ("帮助 <词>").
     std::ranges::move(aisettings::settingsPlaces(tr("Win顺 设置"), logo), std::back_inserter(own));
+    std::ranges::move(aisettings::featurePlaces(logo), std::back_inserter(own));
     static const std::vector<plugin::Entry> kNone;
+    QSet<QString> installedIds;
     for (const plugin::Entry& e : m_pluginHost ? m_pluginHost->catalog().entries() : kNone) {
         if (!e.usable())
             continue;
+        installedIds.insert(e.id);
         const QString name = e.manifest->name.pick(m_language);
         PlaceInfo place;
         place.name = tr("%1 设置").arg(name.isEmpty() ? e.id : name);
@@ -1819,13 +1825,49 @@ void App::applyOwnPlaces()
         place.command = kPluginSettingsCommand.toString() + e.id;
         place.kind = AppKind::Tool;
         place.icon = logo;
-        // Found only with a word for settings (SearchEngine), so those may be keywords. The id's
-        // last part only ("capture"): "winshun" begins every official one's, and would list them all.
-        place.ownKeywords = {e.id.section(u'.', -1), e.manifest->name.zh, e.manifest->name.en, u"设置"_s, u"配置"_s,
+        // Found only with a word for settings or a help query (SearchEngine), so those may be keywords.
+        // The id's last part only ("capture"): "winshun" begins every official one's, and would list them all.
+        QStringList words {e.id.section(u'.', -1), e.manifest->name.zh, e.manifest->name.en, u"设置"_s, u"配置"_s,
             u"settings"_s, u"config"_s};
-        place.ownKeywords.removeAll(QString());
-        place.ownKeywords.removeDuplicates();
+        for (const plugin::Command& cmd : e.manifest->commands) {
+            words += cmd.keywords;
+            words.append(cmd.title.zh);
+            words.append(cmd.title.en);
+        }
+        words.removeAll(QString());
+        words.removeDuplicates();
+        place.ownKeywords = std::move(words);
         own.push_back(std::move(place));
+    }
+    // Uninstalled plugins from the local gallery cache or offline setup list (no network I/O):
+    // clicking opens 插件 › 插件库 filtered to that plugin.
+    if (const std::optional<plugin::gallery::Index> gallery
+        = PluginGallery::loadLocalIndex(Settings::dataDir() + u"\\plugin-index.json"_s, QCoreApplication::applicationDirPath())) {
+        for (const plugin::gallery::Item& item : gallery->items) {
+            if (item.bundled || installedIds.contains(item.id))
+                continue;
+            const QString name = item.name.pick(m_language);
+            QString desc = item.description.pick(m_language).simplified();
+            if (desc.size() > 64) {
+                const qsizetype cut = desc.indexOf(u'。');
+                desc = (cut > 0 && cut <= 64) ? desc.left(cut) : desc.left(63) + u'…';
+            }
+            PlaceInfo place;
+            place.name = name.isEmpty() ? item.id : name;
+            place.key = u"winshun/settings/plugin/"_s + item.id;
+            place.command = kPluginSettingsCommand.toString() + item.id;
+            place.kind = AppKind::Tool;
+            place.icon = logo;
+            place.origin = desc.isEmpty() ? tr("插件库") : tr("插件库 · %1").arg(desc);
+            QStringList words {item.id.section(u'.', -1), item.name.zh, item.name.en, u"设置"_s, u"配置"_s,
+                u"settings"_s, u"config"_s, u"插件"_s, u"plugin"_s};
+            words += item.keywords;
+            words += item.categories;
+            words.removeAll(QString());
+            words.removeDuplicates();
+            place.ownKeywords = std::move(words);
+            own.push_back(std::move(place));
+        }
     }
     m_places->setOwnPlaces(std::move(own));
 }

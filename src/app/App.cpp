@@ -1094,6 +1094,8 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
         m_settings.save();
     });
     connect(m_launcher.get(), &Launcher::shortcutSettingsRequested, this, &App::showShortcutSettings);
+    connect(m_launcher.get(), &Launcher::guideRequested, this,
+        [this] { showSettingsAt(winshunuri::parse(u"winshun:settings/guide"_s)); });
     connect(m_launcher.get(), &Launcher::uiSizeStepRequested, this, [this](int delta) { stepUiSize(delta, false); });
     // Only the chosen folders are indexed (GitHub #52): the notes under the results.
     connect(m_launcher.get(), &Launcher::folderSettingsRequested, this, [this] { showSettingsFor(u"Index/Folders"_s); });
