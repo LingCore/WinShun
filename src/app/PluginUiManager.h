@@ -124,6 +124,11 @@ public:
 
     // Read a node property with live patch overrides (avoids rebuilding QML tree).
     Q_INVOKABLE QVariant nodeProp(const QVariantMap& node, const QString& key, const QVariant& fallback = {}) const;
+    // Whether a node can stretch vertically (fill: true on fixed-height controls
+    // like input/choice/text/button expands horizontally only, never vertically).
+    Q_INVOKABLE bool nodeFillsHeight(const QVariantMap& node, bool listByDefault = false) const;
+    // Whether any currently visible node in a vertical list stretches vertically.
+    Q_INVOKABLE bool listHasVerticalFill(const QVariantList& nodes, bool listByDefault = false) const;
     Q_INVOKABLE QVariant valueOf(const QString& id, const QVariant& fallback = {}) const;
     Q_INVOKABLE void setValue(const QString& id, const QVariant& value, bool emitEvent = true, const QString& eventType = QStringLiteral("change"));
     Q_INVOKABLE void clickButton(const QString& id, const QString& copy, const QString& copyFrom, const QString& openUrl, bool closeAfter);

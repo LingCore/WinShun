@@ -73,10 +73,13 @@ inline Json option(const std::string& value, const std::string& title)
     return Obj{{"value", value}, {"title", title}};
 }
 
-inline Json choice(const std::string& id, const std::string& label, const std::string& current, Arr options)
+inline Json choice(const std::string& id, const std::string& label, const std::string& current, Arr options, bool fill = true)
 {
-    return Obj{{"type", "choice"}, {"id", id}, {"label", label}, {"fill", true},
+    Obj node{{"type", "choice"}, {"id", id}, {"label", label},
         {"value", current}, {"options", std::move(options)}};
+    if (fill)
+        node["fill"] = true;
+    return node;
 }
 
 inline Json button(const std::string& id, const std::string& label)
@@ -165,7 +168,7 @@ struct View {
         timing.set("id", "custom").set("visible", custom);
         auto sequence = choice("order", t("展示顺序", "顯示順序", "Order", "Порядок"), order, {
             option("shuffle", t("随机，每轮不重复", "隨機，每輪不重複", "Shuffle without repeats", "Случайно без повторов")),
-            option("sequence", t("按顺序循环", "依序循環", "In order, then repeat", "По порядку, по кругу"))});
+            option("sequence", t("按顺序循环", "依序循環", "In order, then repeat", "По порядку, по кругу"))}, false);
         sequence.set("visible", !online);
 
         Arr boxes;
@@ -181,7 +184,7 @@ struct View {
         add("c", t("游戏", "遊戲", "Games", "Игры"));
         add("h", t("影视", "影視", "Film and TV", "Кино и ТВ"));
         Json remote = Obj{{"type", "column"}, {"id", "remote"}, {"visible", online}, {"children", Arr{
-            Obj{{"type", "text"}, {"variant", "caption"}, {"tone", "muted"}, {"fill", true},
+            Obj{{"type", "text"}, {"variant", "caption"}, {"tone", "muted"},
                 {"text", t("从 hitokoto.cn 获取中文短句。预览使用示例，断网时使用缓存或本地短句。",
                     "從 hitokoto.cn 取得中文短句。預覽使用範例，離線時使用快取或本機短句。",
                     "Chinese quotes from hitokoto.cn. Sample preview. Offline uses cached or local lines.",
@@ -191,7 +194,7 @@ struct View {
             row({Obj{{"type", "text"}, {"id", "count"}, {"text", count}, {"tone", "muted"}, {"fill", true}},
                 button("import", t("追加 TXT…", "附加 TXT…", "Import TXT…", "Добавить TXT…")),
                 button("export", t("导出 TXT…", "匯出 TXT…", "Export TXT…", "Экспорт TXT…"))}),
-            Obj{{"type", "textarea"}, {"id", "lines"}, {"value", v["lines"]}, {"fill", true},
+            Obj{{"type", "textarea"}, {"id", "lines"}, {"value", v["lines"]},
                 {"minLines", 4}, {"maxLines", 4}, {"live", true},
                 {"placeholder", t("每行一句，自动忽略空行和重复句", "每行一句，自動忽略空行和重複句",
                     "One line per quote. Blank lines and duplicates are ignored.", "По одной фразе в строке. Пустые строки и повторы пропускаются.")}}}}};
@@ -200,7 +203,7 @@ struct View {
         Json previewCard = Obj{{"type", "card"}, {"padding", 10}, {"children", Arr{row({
             Obj{{"type", "text"}, {"variant", "caption"}, {"tone", "muted"}, {"text", t("预览", "預覽", "Preview", "Просмотр")}},
             Obj{{"type", "text"}, {"id", "preview"}, {"variant", "title"}, {"text", preview}, {"fill", true}, {"maxLines", 1}}})}}};
-        Json format = Obj{{"type", "input"}, {"id", "format"}, {"value", zh && v["format"].toString() == "{quote}" ? Json("{一言}") : v["format"]}, {"fill", true},
+        Json format = Obj{{"type", "input"}, {"id", "format"}, {"value", zh && v["format"].toString() == "{quote}" ? Json("{一言}") : v["format"]},
             {"label", t("搜索框文字", "搜尋框文字", "Search box text", "Текст в строке поиска")},
             {"live", true}, {"maxLength", 512}, {"clearable", true},
             {"placeholder", t("写一句话或点击下方变量", "寫一句話或點選下方變數", "Type text or insert a field below", "Напишите фразу или вставьте поле ниже")}};
@@ -209,8 +212,9 @@ struct View {
         cancel.set("close", true);
         auto save = button("save", t("保存", "儲存", "Save", "Сохранить"));
         save.set("variant", "primary").set("disabled", !problem.empty());
+        const int height = !quote ? 440 : personal ? (custom ? 690 : 620) : online ? (custom ? 600 : 540) : (custom ? 530 : 460);
         return Obj{{"id", "main"}, {"title", t("搜索框设置", "搜尋框設定", "Search box settings", "Настройки поиска")},
-            {"icon", "ph:quotes"}, {"width", 560}, {"minWidth", 480}, {"height", 690}, {"minHeight", 440},
+            {"icon", "ph:quotes"}, {"width", 560}, {"minWidth", 480}, {"height", height}, {"minHeight", 440},
             {"body", Arr{previewCard, error, format, tokens, rules}},
             {"footer", Obj{{"actions", Arr{cancel, save}}}}};
     }

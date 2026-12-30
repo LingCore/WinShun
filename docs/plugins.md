@@ -334,6 +334,7 @@ def on_ui_event(ev, plugin):
 | 展示 | `text`、`code`、`badge`、`banner`、`progress`、`kv`、`image`、`empty` | `text`、`variant`（`display`/`title`/`body`/`caption`/`mono`）、`tone`（`default`/`muted`/`faint`/`accent`/`ok`/`warn`/`error`）、`selectable`、`language`、`copyable`、`value`（0–1）、`items`（`[{label, value, mono, tone, copyable}]`）、`source`、`fit`、`icon`、`action` |
 | 交互 | `button`、`input`、`textarea`、`toggle`、`checkbox`、`choice`、`slider`、`file`、`folder`、`settingRow`、`list` | `id`、`label`/`title`/`description`、`value`、`placeholder`、`disabled`、`visible`、`live`、`variant`（`default`/`primary`/`danger`/`subtle`）、`options`、`min`/`max`/`step`/`decimals`/`unit`、`extensions`、`control`（`settingRow` 右侧控件）、`items`/`searchable`/`selected`（虚拟化列表，支持行 `badge` 与行内 `actions`） |
 
+- **缩放填充（`fill`）**：在 `row` 中设为 `fill: true` 表示平分或占满剩余宽度；在纵向容器（`body`、`column`、`tabs`）中，仅 `list`、`textarea`、`code`、`split`、`tabs`、`column`、`image` 与 `spacer` 会按 `fill: true` 纵向拉伸，单行或固定高度控件（`input`、`choice`、`text`、`button` 等）只横向铺满、不会被拉高撕开；没有可见的纵向拉伸项时，内容始终紧凑靠顶排列。
 - **键盘**（0.84.0 起，#640）：`Tab` / `Shift+Tab` 按节点书写顺序在控件间移动，要去的控件不在可见范围时自动滚过去。`textarea` 里按 `Tab` 同样跳到下一个控件；`mono: true`（用来写代码）时 `Tab` 输入制表符，`Ctrl+Tab` 跳走。
 - **在光标处插入文字**。给 `button` 写 `"insertInto": "format", "insertText": "{日期}"`，点击后把文字插进同一窗口中 id 为 `format` 的可编辑单行 `input`，有选区就替换，并发送 `change`。不会修改密码、只读、隐藏或停用的输入框。
 - **零往返本地按钮动作**：`button` 支持 `copy`（复制固定文本）、`copyFrom`（复制窗口内指定 `id` 控件的当前值或 `code`/`text` 内容）、`openUrl`（打开 `http`/`https`/`mailto` 链接）和 `close: true`（关闭当前窗口），点击由主程序立即执行；若同时给了 `id`，仍会照常通知插件。

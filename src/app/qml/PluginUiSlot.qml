@@ -33,7 +33,8 @@ Item {
                       || (nodeType === "column" && !inToolbar && !inFooter)
                       || (nodeType === "row" && !inToolbar && !inFooter)
                       || (nodeType === "spacer" && !(node && node.size !== undefined))
-    Layout.fillHeight: nodeFill || nodeType === "split"
+    Layout.fillHeight: controller !== null && node !== null && node !== undefined
+                       && controller.nodeFillsHeight(node, false)
     Layout.preferredWidth: explicitW > 0 ? explicitW : -1
     Layout.preferredHeight: explicitH > 0 ? explicitH : -1
 

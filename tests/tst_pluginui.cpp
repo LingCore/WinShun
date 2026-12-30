@@ -1116,6 +1116,200 @@ private slots:
         manager.closeAll();
     }
 
+    // Regression: in tall plugin windows, fill=true on fixed-height controls
+    // (input/choice/text/button) must only expand horizontally, never stretch
+    // their vertical layout (which tore labels apart from fields in yiyan);
+    // fixedContent, tabs and columns with no visible vertical filler must stay
+    // packed at the top instead of spreading children across the viewport.
+    void tallWindowKeepsFixedHeightControlsCompact()
+    {
+        QQmlApplicationEngine engine;
+        PluginUiManager::Options opts;
+        opts.engine = [&engine] { return static_cast<QQmlEngine*>(&engine); };
+        opts.offscreen = true;
+        opts.pluginDisplayName = [](const QString&) { return u"一言"_s; };
+        PluginUiManager manager(std::move(opts));
+
+        const auto sceneRect = [](QQuickItem* item) {
+            const QPointF tl = item->mapToScene(QPointF(0, 0));
+            return QRectF(tl.x(), tl.y(), item->width(), item->height());
+        };
+
+        // 1. Scrollable tall window matching yiyan's layout: fill=true on an
+        // input in body and choice in column must NOT stretch them vertically.
+        QString err;
+        QVERIFY2(!manager.openWindow(u"winshun.yiyan"_s, {}, QJsonObject {
+            {u"id"_s, u"main"_s},
+            {u"title"_s, u"搜索框设置"_s},
+            {u"width"_s, 560},
+            {u"height"_s, 820},
+            {u"minWidth"_s, 480},
+            {u"minHeight"_s, 440},
+            {u"scrollable"_s, true},
+            {u"body"_s, QJsonArray {
+                QJsonObject {{u"type"_s, u"card"_s}, {u"id"_s, u"preview_card"_s}, {u"padding"_s, 10}, {u"children"_s, QJsonArray {
+                    QJsonObject {{u"type"_s, u"text"_s}, {u"id"_s, u"preview"_s}, {u"variant"_s, u"title"_s}, {u"text"_s, u"一次做好一件事"_s}},
+                }}},
+                QJsonObject {{u"type"_s, u"input"_s}, {u"id"_s, u"format"_s}, {u"label"_s, u"搜索框文字"_s}, {u"value"_s, u"{一言}"_s}, {u"fill"_s, true}},
+                QJsonObject {{u"type"_s, u"row"_s}, {u"id"_s, u"tokens"_s}, {u"children"_s, QJsonArray {
+                    QJsonObject {{u"type"_s, u"button"_s}, {u"id"_s, u"tok_quote"_s}, {u"text"_s, u"一言"_s}},
+                }}},
+                QJsonObject {{u"type"_s, u"column"_s}, {u"id"_s, u"rules"_s}, {u"spacing"_s, 10}, {u"children"_s, QJsonArray {
+                    QJsonObject {{u"type"_s, u"choice"_s}, {u"id"_s, u"order"_s}, {u"label"_s, u"展示顺序"_s}, {u"fill"_s, true}, {u"value"_s, u"shuffle"_s}, {u"options"_s, QJsonArray {
+                        QJsonObject {{u"value"_s, u"shuffle"_s}, {u"title"_s, u"随机，每轮不重复"_s}},
+                    }}},
+                }}},
+            }},
+            {u"footer"_s, QJsonObject {{u"actions"_s, QJsonArray {
+                QJsonObject {{u"type"_s, u"button"_s}, {u"id"_s, u"save"_s}, {u"text"_s, u"保存"_s}, {u"variant"_s, u"primary"_s}},
+            }}}},
+        }, &err).isEmpty(), qUtf8Printable(err));
+
+        QQuickWindow* win = manager.windowFor(u"winshun.yiyan"_s, u"main"_s);
+        QVERIFY(win);
+        win->setProperty("_q_showWithoutActivating", true);
+        win->show();
+        QVERIFY(QTest::qWaitForWindowExposed(win));
+        QTRY_VERIFY(win->contentItem()->height() >= 800);
+
+        QQuickItem* previewCard = findVisual(win->contentItem(), u"pluginUiNode_preview_card"_s);
+        QQuickItem* formatNode = findVisual(win->contentItem(), u"pluginUiNode_format"_s);
+        QQuickItem* formatInput = findVisual(win->contentItem(), u"pluginUiInput_format"_s);
+        QQuickItem* tokensNode = findVisual(win->contentItem(), u"pluginUiNode_tokens"_s);
+        QQuickItem* orderNode = findVisual(win->contentItem(), u"pluginUiNode_order"_s);
+        QVERIFY(previewCard && formatNode && formatInput && tokensNode && orderNode);
+        QTRY_VERIFY(formatNode->width() > 400.0 && formatInput->height() > 24.0);
+
+        // Input node must stay near its natural height (label + 4px + box <= ~90 px),
+        // not swallow hundreds of pixels of extra viewport height.
+        QVERIFY2(formatNode->height() < 100.0,
+            qPrintable(u"fill=true input stretched vertically to height=%1"_s.arg(formatNode->height())));
+        const QRectF previewR = sceneRect(previewCard);
+        const QRectF formatR = sceneRect(formatNode);
+        const QRectF tokensR = sceneRect(tokensNode);
+        QVERIFY2(formatR.top() - previewR.bottom() <= 20.0,
+            qPrintable(u"unexpected vertical gap above input: %1"_s.arg(formatR.top() - previewR.bottom())));
+        QVERIFY2(tokensR.top() - formatR.bottom() <= 20.0,
+            qPrintable(u"unexpected vertical gap below input: %1"_s.arg(tokensR.top() - formatR.bottom())));
+        QVERIFY2(orderNode->height() < 100.0,
+            qPrintable(u"fill=true choice stretched vertically to height=%1"_s.arg(orderNode->height())));
+
+        // 2. Non-scrollable tall window with NO vertical filler must keep
+        // controls packed at the top instead of spreading them across the body.
+        QVERIFY2(!manager.updateWindow(u"winshun.yiyan"_s, {}, QJsonObject {
+            {u"id"_s, u"main"_s},
+            {u"scrollable"_s, false},
+            {u"body"_s, QJsonArray {
+                QJsonObject {{u"type"_s, u"banner"_s}, {u"id"_s, u"b1"_s}, {u"text"_s, u"提示信息"_s}},
+                QJsonObject {{u"type"_s, u"input"_s}, {u"id"_s, u"i1"_s}, {u"label"_s, u"名称"_s}, {u"fill"_s, true}},
+                QJsonObject {{u"type"_s, u"choice"_s}, {u"id"_s, u"c1"_s}, {u"label"_s, u"模式"_s}, {u"fill"_s, true}, {u"value"_s, u"a"_s}, {u"options"_s, QJsonArray {
+                    QJsonObject {{u"value"_s, u"a"_s}, {u"title"_s, u"A"_s}},
+                }}},
+            }},
+        }, &err).isEmpty(), qUtf8Printable(err));
+
+        QQuickItem* b1 = nullptr;
+        QQuickItem* i1 = nullptr;
+        QQuickItem* c1 = nullptr;
+        QTRY_VERIFY((b1 = findVisual(win->contentItem(), u"pluginUiNode_b1"_s)) != nullptr
+            && (i1 = findVisual(win->contentItem(), u"pluginUiNode_i1"_s)) != nullptr
+            && (c1 = findVisual(win->contentItem(), u"pluginUiNode_c1"_s)) != nullptr
+            && i1->width() > 400.0);
+        const QRectF b1R = sceneRect(b1);
+        const QRectF i1R = sceneRect(i1);
+        const QRectF c1R = sceneRect(c1);
+        QVERIFY2(i1R.height() < 100.0, qPrintable(u"fixedContent input stretched: h=%1"_s.arg(i1R.height())));
+        QVERIFY2(i1R.top() - b1R.bottom() <= 20.0,
+            qPrintable(u"fixedContent spread banner and input apart: gap=%1"_s.arg(i1R.top() - b1R.bottom())));
+        QVERIFY2(c1R.top() - i1R.bottom() <= 20.0,
+            qPrintable(u"fixedContent spread input and choice apart: gap=%1"_s.arg(c1R.top() - i1R.bottom())));
+
+        // 3. Tabs with fill=true whose active tab has NO vertical filler must
+        // keep both PageTabs and its controls packed at the top.
+        QVERIFY2(!manager.updateWindow(u"winshun.yiyan"_s, {}, QJsonObject {
+            {u"id"_s, u"main"_s},
+            {u"scrollable"_s, true},
+            {u"body"_s, QJsonArray {
+                QJsonObject {{u"type"_s, u"tabs"_s}, {u"id"_s, u"t1"_s}, {u"fill"_s, true}, {u"current"_s, u"form"_s}, {u"tabs"_s, QJsonArray {
+                    QJsonObject {{u"id"_s, u"form"_s}, {u"title"_s, u"表单"_s}, {u"body"_s, QJsonArray {
+                        QJsonObject {{u"type"_s, u"input"_s}, {u"id"_s, u"ti1"_s}, {u"label"_s, u"第一项"_s}},
+                        QJsonObject {{u"type"_s, u"input"_s}, {u"id"_s, u"ti2"_s}, {u"label"_s, u"第二项"_s}},
+                    }}},
+                }}},
+            }},
+        }, &err).isEmpty(), qUtf8Printable(err));
+
+        QQuickItem* ti1 = nullptr;
+        QQuickItem* ti2 = nullptr;
+        QTRY_VERIFY((ti1 = findVisual(win->contentItem(), u"pluginUiNode_ti1"_s)) != nullptr
+            && (ti2 = findVisual(win->contentItem(), u"pluginUiNode_ti2"_s)) != nullptr
+            && ti1->width() > 400.0);
+        const QRectF ti1R = sceneRect(ti1);
+        const QRectF ti2R = sceneRect(ti2);
+        QVERIFY2(ti2R.top() - ti1R.bottom() <= 20.0,
+            qPrintable(u"fill=true tabs spread tab items apart: gap=%1"_s.arg(ti2R.top() - ti1R.bottom())));
+
+        // 4. Column with fill=true holding a fill=true textarea: expands when
+        // textarea is visible, and packs remaining items at top when patched hidden.
+        QVERIFY2(!manager.updateWindow(u"winshun.yiyan"_s, {}, QJsonObject {
+            {u"id"_s, u"main"_s},
+            {u"scrollable"_s, true},
+            {u"body"_s, QJsonArray {
+                QJsonObject {{u"type"_s, u"column"_s}, {u"id"_s, u"col_fill"_s}, {u"fill"_s, true}, {u"spacing"_s, 10}, {u"children"_s, QJsonArray {
+                    QJsonObject {{u"type"_s, u"input"_s}, {u"id"_s, u"ci1"_s}, {u"label"_s, u"标题"_s}, {u"fill"_s, true}},
+                    QJsonObject {{u"type"_s, u"input"_s}, {u"id"_s, u"ci2"_s}, {u"label"_s, u"副标题"_s}},
+                    QJsonObject {{u"type"_s, u"textarea"_s}, {u"id"_s, u"ta1"_s}, {u"label"_s, u"正文"_s}, {u"fill"_s, true}, {u"minLines"_s, 4}, {u"maxLines"_s, 4}},
+                }}},
+            }},
+        }, &err).isEmpty(), qUtf8Printable(err));
+
+        QQuickItem* ci1 = nullptr;
+        QQuickItem* ci2 = nullptr;
+        QQuickItem* ta1 = nullptr;
+        QTRY_VERIFY((ci1 = findVisual(win->contentItem(), u"pluginUiNode_ci1"_s)) != nullptr
+            && (ci2 = findVisual(win->contentItem(), u"pluginUiNode_ci2"_s)) != nullptr
+            && (ta1 = findVisual(win->contentItem(), u"pluginUiNode_ta1"_s)) != nullptr
+            && ta1->width() > 400.0);
+        // Textarea expands to absorb remaining height while fill=true input stays compact.
+        QTRY_VERIFY2(ta1->height() > 350.0,
+            qPrintable(u"fill=true textarea did not expand inside fill=true column: h=%1"_s.arg(ta1->height())));
+        QVERIFY2(ci1->height() < 100.0,
+            qPrintable(u"fill=true input stole height from textarea: h=%1"_s.arg(ci1->height())));
+
+        // Patch textarea hidden: remaining two inputs must stay tightly packed at top.
+        QVERIFY2(!manager.updateWindow(u"winshun.yiyan"_s, {}, QJsonObject {
+            {u"id"_s, u"main"_s},
+            {u"patch"_s, QJsonObject {{u"ta1"_s, QJsonObject {{u"visible"_s, false}}}}},
+        }, &err).isEmpty(), qUtf8Printable(err));
+        QTRY_COMPARE(ta1->isVisible(), false);
+        QTRY_VERIFY2(sceneRect(ci2).top() - sceneRect(ci1).bottom() <= 20.0,
+            qPrintable(u"hiding fill=true textarea spread remaining inputs apart: gap=%1"_s
+                .arg(sceneRect(ci2).top() - sceneRect(ci1).bottom())));
+
+        // 5. Split pane with fill=true input must not stretch the input vertically.
+        QVERIFY2(!manager.updateWindow(u"winshun.yiyan"_s, {}, QJsonObject {
+            {u"id"_s, u"main"_s},
+            {u"scrollable"_s, false},
+            {u"body"_s, QJsonArray {
+                QJsonObject {{u"type"_s, u"split"_s}, {u"ratio"_s, 0.5},
+                    {u"first"_s, QJsonObject {{u"type"_s, u"input"_s}, {u"id"_s, u"sp_in"_s}, {u"label"_s, u"左侧输入"_s}, {u"fill"_s, true}}},
+                    {u"second"_s, QJsonObject {{u"type"_s, u"code"_s}, {u"id"_s, u"sp_code"_s}, {u"fill"_s, true}, {u"text"_s, u"hello"_s}}}},
+            }},
+        }, &err).isEmpty(), qUtf8Printable(err));
+
+        QQuickItem* spIn = nullptr;
+        QQuickItem* spCode = nullptr;
+        QTRY_VERIFY((spIn = findVisual(win->contentItem(), u"pluginUiNode_sp_in"_s)) != nullptr
+            && (spCode = findVisual(win->contentItem(), u"pluginUiNode_sp_code"_s)) != nullptr
+            && spIn->width() > 150.0);
+        QVERIFY2(spIn->height() < 100.0,
+            qPrintable(u"split pane stretched fill=true input vertically: h=%1"_s.arg(spIn->height())));
+        QTRY_VERIFY2(spCode->height() > 500.0,
+            qPrintable(u"split pane did not expand fill=true code viewer: h=%1"_s.arg(spCode->height())));
+
+        manager.closeAll();
+    }
+
     // QQuickTextInput::setCursorDelegate() deletes the old cursorItem synchronously.
     // Toggling cursorDelegate inside a textChanged / cursorPositionChanged / activeFocusChanged
     // reaction (e.g. SettingsSearchBox flipping `warm` when clearing a search on 拾穗计划)

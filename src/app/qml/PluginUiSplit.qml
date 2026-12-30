@@ -61,7 +61,7 @@ Item {
 
             PluginUiSlot {
                 id: firstChild
-                readonly property bool fillsViewport: Boolean(root.node.first && (root.node.first.fill || root.node.first.type === "list" || root.node.first.type === "split"))
+                readonly property bool fillsViewport: Boolean(root.node.first) && root.controller.nodeFillsHeight(root.node.first, true)
                 width: Math.max(0, firstFlick.width - (firstPane.reserveScrollBar ? firstScroll.width : 0))
                 height: fillsViewport ? firstFlick.height : implicitHeight
                 node: root.node.first
@@ -147,7 +147,7 @@ Item {
 
             PluginUiSlot {
                 id: secondChild
-                readonly property bool fillsViewport: Boolean(root.node.second && (root.node.second.fill || root.node.second.type === "list" || root.node.second.type === "split"))
+                readonly property bool fillsViewport: Boolean(root.node.second) && root.controller.nodeFillsHeight(root.node.second, true)
                 width: Math.max(0, secondFlick.width - (secondPane.reserveScrollBar ? secondScroll.width : 0))
                 height: fillsViewport ? secondFlick.height : implicitHeight
                 node: root.node.second

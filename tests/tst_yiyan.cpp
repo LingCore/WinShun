@@ -1,5 +1,6 @@
 #include <QTemporaryDir>
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
@@ -93,7 +94,30 @@ private slots:
             {u"settings"_s, draft}, {u"locale"_s, u"zh"_s}, {u"capabilities"_s, QJsonObject{{u"hostUi"_s, true}}}}}});
         send({{u"id"_s, 2}, {u"method"_s, u"showSettings"_s}});
         const auto tool = u"winshun/tool"_s;
-        QCOMPARE(receive(tool).value(u"name"_s).toString(), u"ui_open"_s);
+        const auto openCall = receive(tool);
+        QCOMPARE(openCall.value(u"name"_s).toString(), u"ui_open"_s);
+        // Non-row controls must not set fill=true so older WinShun hosts never stretch
+        // them vertically on tall windows; row siblings keep fill=true to split width.
+        const auto openArgs = openCall.value(u"arguments"_s).toObject();
+        const auto findNode = [](const auto& self, const QJsonArray& arr, QStringView id) -> QJsonObject {
+            for (const QJsonValue& v : arr) {
+                const QJsonObject o = v.toObject();
+                if (o.value(u"id"_s).toString() == id)
+                    return o;
+                if (o.value(u"children"_s).isArray()) {
+                    if (const QJsonObject found = self(self, o.value(u"children"_s).toArray(), id); !found.isEmpty())
+                        return found;
+                }
+            }
+            return {};
+        };
+        const QJsonArray body = openArgs.value(u"body"_s).toArray();
+        QCOMPARE(findNode(findNode, body, u"format").value(u"fill"_s).toBool(false), false);
+        QCOMPARE(findNode(findNode, body, u"order").value(u"fill"_s).toBool(false), false);
+        QCOMPARE(findNode(findNode, body, u"source").value(u"fill"_s).toBool(false), true);
+        QCOMPARE(findNode(findNode, body, u"frequency").value(u"fill"_s).toBool(false), true);
+        QCOMPARE(findNode(findNode, body, u"interval").value(u"fill"_s).toBool(false), true);
+        QCOMPARE(findNode(findNode, body, u"unit").value(u"fill"_s).toBool(false), true);
         const auto event = [&](QString type, QString id) {
             send({{u"method"_s, u"ui/event"_s}, {u"params"_s, QJsonObject{{u"type"_s, type},
                 {u"id"_s, id}, {u"values"_s, draft}}}});

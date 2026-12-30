@@ -309,8 +309,10 @@ Window {
         Accessible.role: Accessible.Pane
         Accessible.name: window.controller.title
 
-        readonly property bool bodyHasFill: window.asList(window.controller.body).some(
-            n => Boolean(n && (n.fill || n.type === "split")))
+        readonly property bool bodyHasFill: window.controller.patchSeq >= 0
+            && window.controller.listHasVerticalFill(window.controller.body, false)
+        readonly property bool fixedHasFill: window.controller.patchSeq >= 0
+            && window.controller.listHasVerticalFill(window.controller.body, true)
         property bool reserveScrollBar: false
         function syncScrollBar() { reserveScrollBar = bodyScrollBar.visible }
         readonly property real scrollRightPadding: reserveScrollBar
@@ -365,7 +367,10 @@ Window {
 
                 ColumnLayout {
                     id: scrollLayout
-                    anchors.fill: parent
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.bottom: bodyHost.bodyHasFill ? parent.bottom : undefined
                     spacing: 12
 
                     Repeater {
@@ -403,7 +408,10 @@ Window {
             id: fixedContent
             objectName: "pluginUiFixedContent"
             visible: !window.controller.scrollable
-            anchors.fill: parent
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.bottom: bodyHost.fixedHasFill ? parent.bottom : undefined
             anchors.margins: window.controller.padding
             spacing: 10
 
@@ -412,7 +420,7 @@ Window {
                 delegate: PluginUiNode {
                     required property var modelData
                     Layout.fillWidth: true
-                    Layout.fillHeight: Boolean(modelData && (modelData.fill || modelData.type === "split" || modelData.type === "list"))
+                    Layout.fillHeight: Boolean(modelData) && window.controller.nodeFillsHeight(modelData, true)
                     node: modelData
                     controller: window.controller
                     windowFrame: window.frame
