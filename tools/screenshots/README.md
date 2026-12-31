@@ -14,7 +14,7 @@
 | 文件 / 目录 | 作用 |
 | --- | --- |
 | `poster_pipeline.py` | 公共离屏预览采集（`capture_previews`）与方形海报导出（`export_posters`）模块 |
-| `release09932.py`～`release09936.py` | 近期补拍海报的脚本。0.99.36 包含时钟与日历（月历与任务栏时钟设置）以及收藏仅图标无字模式。0.99.35 包含收藏、文档格式、截图标注、识别与贴图。用 `--app-dir` 采集预览，另在工作目录放入同一示例图的三个原生另存为窗口截图（150% 最小宽度，`save-png.png`、`save-jpeg.png`、`save-webp.png`），再用 `--export-only` 导出，确认路径没有入图。设置和桌面盒子管理窗口见 0.99.34，截图工具条见 0.99.33。需要上屏实拍时参考 `git show v0.99.17:tools/screenshots/release09915.py`，等电脑空闲再跑。更早的脚本保留在 git 历史里。 |
+| `release09932.py`～`release09937.py` | 近期补拍海报的脚本。0.99.37 包含统一可视化截图与贴图历史、插件库“只看官方”筛选和设置搜索插件兜底。0.99.36 包含时钟与日历（月历与任务栏时钟设置）以及收藏仅图标无字模式。0.99.35 包含收藏、文档格式、截图标注、识别与贴图。用 `--app-dir` 采集预览，另在工作目录放入同一示例图的三个原生另存为窗口截图（150% 最小宽度，`save-png.png`、`save-jpeg.png`、`save-webp.png`），再用 `--export-only` 导出，确认路径没有入图。设置和桌面盒子管理窗口见 0.99.34，截图工具条见 0.99.33。需要上屏实拍时参考 `git show v0.99.17:tools/screenshots/release09915.py`，等电脑空闲再跑。更早的脚本保留在 git 历史里。 |
 | `shots.py` | 命令行总入口：`scene` / `restore` / `profile` / `shoot` / `matte` / `compose` / `cover` / `taskbar` / `sheet` / `render` |
 | `art.py` | 海报排版、背景、去原生阴影（`lifted`）与三层柔和阴影合成 |
 | `capture.py` | 黑/白背板两次抠图还原真实透明通道，第三张黑背板检测闪烁光标或未停止动画 |
