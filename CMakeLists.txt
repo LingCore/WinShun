@@ -121,6 +121,9 @@ add_custom_target(bundled_plugins ALL
     VERBATIM)
 install(DIRECTORY "${bundled_plugins_dir}/" DESTINATION plugins)
 
+# Standalone support tool for a file dialog on the user's installed version.
+add_subdirectory(tools/dialogreport EXCLUDE_FROM_ALL)
+
 # Developer tool: index memory and search timings on the real snapshot.
 qt_add_executable(wsbench tools/wsbench.cpp src/app/Settings.cpp src/app/platform/IniStore.cpp src/app/platform/Http.cpp
     src/app/platform/RegistryWatch.cpp src/app/platform/SettingBroadcast.cpp src/switches-plugin/platform/SwitchAudio.cpp

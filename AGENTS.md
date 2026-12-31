@@ -17,6 +17,7 @@ C++20 + Qt 6 Quick 的 Windows 搜索与启动工具。代码、注释和测试�
 | 线程、DPI、异常提示与诊断、安全和隐私边界（各处通用） | [pitfalls.md](docs/pitfalls.md) |
 | 主题部件 `Look.qml`、`Hook`，颜色令牌（用法写在 `Theme.qml` 旁） | [themes/README.md](src/app/qml/themes/README.md) |
 | AutoCAD、Blender、WPS、Tessoa、XYplorer 等自绘文件窗口 | [dialog-compatibility.md](docs/dialog-compatibility.md) |
+| 文件对话框搜索条不见、跳转失败的现场诊断 | [独立对话框诊断工具](tools/dialogreport/README.md) |
 | 插件协议、宿主界面、SDK；同步协议 | [plugins.md](docs/plugins.md)、[DEVELOPMENT.md](src/plugins-sdk/DEVELOPMENT.md)、[shunsync-protocol.md](docs/shunsync-protocol.md) |
 | 发布新版本、海报和截图、插件库、CNB 镜像 | [releasing.md](docs/releasing.md)、[screenshots/README.md](tools/screenshots/README.md) |
 | OCR 准确率、内存占用的测量 | [ocrtest/README.md](tools/ocrtest/README.md)、[memreport/README.md](tools/memreport/README.md) |
@@ -26,6 +27,7 @@ C++20 + Qt 6 Quick 的 Windows 搜索与启动工具。代码、注释和测试�
 - 本体只做核心：找文件和文件里的字、打开应用和系统设置、剪贴板历史、“打开/另存为”对话框集成，以及它们的速度、稳定性和内存。
 - 其余新功能做成插件；既不属于核心、又不适合做插件的不做。“某软件有这个功能”不构成理由，要看它解决了本项目用户的什么具体麻烦。
 - 修 bug 找根因：先写能复现的测试，再改实现；同类入口一并检查，不在症状处加特判。
+- 只有反馈者现场能验证的问题，先查代码和已有日志。证据仍不足时，直接在原 issue 回复里提供独立诊断工具，不让对方等下一版。按可能的原因一次收齐正常与失败路径、环境、阶段和错误码；先在本机验证能运行、报告够用且不含个人内容。让对方尽量只操作一次、回传一个文件，工具不自动上传。
 
 ## 安全边界
 
