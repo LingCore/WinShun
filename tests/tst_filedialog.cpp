@@ -1,3 +1,4 @@
+#include "FixtureIme.h"
 #include "FakeFileDialog.h"
 #include "FakeCustomFileDialog.h"
 #include "FakePathBoxDialog.h"
@@ -99,6 +100,34 @@ int pickerFixture(std::string_view owner, bool dedicatedClass)
     while (std::fread(buffer, 1, sizeof buffer, stdin) > 0) {
     }
     ::DestroyWindow(window);
+    return 0;
+}
+
+// A cross-process stand-in for a frozen/white-screened Open dialog: creates
+// FakeFileDialog, prints its handle, then blocks on stdin without pumping
+// messages until the parent closes stdin; drains queued messages on wake and
+// reports whether goByName ever accepted IDOK or changed the draft file name.
+int stalledDialogFixture(const QString& startFolder, bool hasBox)
+{
+    fakedialog::OpenDialog dialog(startFolder.toStdWString(),
+        hasBox ? fakedialog::AddressBox::Hidden : fakedialog::AddressBox::ShownByClick);
+    if (!dialog.valid())
+        return 1;
+    dialog.enableNameFallback();
+    dialog.setFileName(L"keep-me.cdr");
+    std::printf("%llu\n", static_cast<unsigned long long>(reinterpret_cast<quintptr>(dialog.handle())));
+    std::fflush(stdout);
+    char buffer[64];
+    while (std::fread(buffer, 1, sizeof buffer, stdin) > 0) {
+    }
+    MSG msg {};
+    while (::PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+        ::TranslateMessage(&msg);
+        ::DispatchMessageW(&msg);
+    }
+    const QByteArray name = QString::fromStdWString(dialog.fileName()).toUtf8();
+    std::printf("%d\n%s\n", dialog.nameAccepted(), name.constData());
+    std::fflush(stdout);
     return 0;
 }
 
@@ -1013,12 +1042,113 @@ private slots:
         QVERIFY(!::IsWindowVisible(dialog.addressEdit()));
     }
 
+    // A responsive dialog whose address bar rejects the text still falls back
+    // to the file name box; an unresponsive dialog (stalled UI thread, e.g.
+    // white-screened during Shell init) must abort without falling back to
+    // goByName (which would waste another 2 s and queue OK clicks).
+    void unresponsiveDialogSkipsFileNameFallback()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString base = QDir::toNativeSeparators(root.path());
+        const QString target = base + QLatin1Char('\\') + QStringLiteral("target");
+        QVERIFY(QDir(root.path()).mkdir(QStringLiteral("target")));
+
+        // 1. Responsive dialog with rejecting address bar: falls back to goByName.
+        {
+            fakedialog::OpenDialog dialog((base + QStringLiteral("\\start")).toStdWString());
+            QVERIFY(dialog.valid());
+            dialog.enableNameFallback();
+            dialog.setFileName(L"draft.cdr");
+            dialog.setRejectAddressText(true);
+            QVERIFY(fd::goTo(dialog.handle(), target.toStdWString()));
+            QCOMPARE(dialog.nameAccepted(), 1);
+            QCOMPARE(QString::fromStdWString(fd::currentFolder(dialog.handle())), target);
+            QCOMPARE(QString::fromStdWString(dialog.fileName()), QStringLiteral("draft.cdr"));
+        }
+
+        // 2. Unresponsive cross-process dialog (both with an existing hidden
+        //    address box and before the box is created): must abort without
+        //    falling back to goByName (saving the extra 2 s timeout and never
+        //    queueing IDOK or overwriting the draft name).
+        for (const bool hasBox : {true, false}) {
+            QCoreApplication::processEvents();
+            QProcess child;
+            child.start(QCoreApplication::applicationFilePath(),
+                {QStringLiteral("--stalled-dialog-fixture"), base + QStringLiteral("\\start"),
+                    QString::number(hasBox ? 1 : 0)});
+            QVERIFY(child.waitForStarted(5000));
+            QElapsedTimer waitStart;
+            waitStart.start();
+            while (!child.canReadLine() && waitStart.elapsed() < 5000)
+                child.waitForReadyRead(100);
+            const HWND hwnd = reinterpret_cast<HWND>(static_cast<quintptr>(child.readLine().trimmed().toULongLong()));
+            QVERIFY(hwnd != nullptr);
+
+            QElapsedTimer elapsed;
+            elapsed.start();
+            const bool went = fd::goTo(hwnd, target.toStdWString());
+            const qint64 tookMs = elapsed.elapsed();
+
+            child.closeWriteChannel();
+            QVERIFY(child.waitForFinished(5000));
+            const QList<QByteArray> out = child.readAllStandardOutput().trimmed().split('\n');
+            QVERIFY2(out.size() >= 2, out.join(" | ").constData());
+            const int accepted = out[0].trimmed().toInt();
+            const QString finalDraft = QString::fromUtf8(out[1].trimmed());
+
+            QVERIFY(!went);
+            QCOMPARE(accepted, 0);
+            QCOMPARE(finalDraft, QStringLiteral("keep-me.cdr"));
+            const qint64 limitMs = hasBox ? 3200 : 2200;
+            QVERIFY2(tookMs < limitMs,
+                qPrintable(QStringLiteral("Unresponsive goTo (hasBox=%1) fell back to goByName (%2 ms)")
+                               .arg(hasBox).arg(tookMs)));
+        }
+    }
+
+    // waitForLocation returns true for XP-style Legacy dialogs (which have no
+    // breadcrumb bar to wait on) and false for modern dialogs whose breadcrumb
+    // bar never populates (still initializing / white-screened).
+    void waitForLocationHandlesLegacyAndUnready()
+    {
+        // Legacy XP-style dialog: SHELLDLL_DefView + fileNameBox + IDOK, no crumbBar.
+        {
+            registerClass(L"SHELLDLL_DefView");
+            const Window dialog(L"#32770");
+            const Window view(L"SHELLDLL_DefView", dialog.handle);
+            const HWND combo = ::CreateWindowExW(0, L"ComboBox", L"", WS_CHILD | WS_VISIBLE | CBS_DROPDOWN,
+                0, 0, 100, 24, dialog.handle, reinterpret_cast<HMENU>(static_cast<INT_PTR>(0x47C)),
+                ::GetModuleHandleW(nullptr), nullptr);
+            const HWND ok = ::CreateWindowExW(0, L"Button", L"OK", WS_CHILD | WS_VISIBLE,
+                0, 30, 60, 24, dialog.handle, reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDOK)),
+                ::GetModuleHandleW(nullptr), nullptr);
+            QVERIFY(dialog.handle && view.handle && combo && ok);
+            QCOMPARE(fd::kind(dialog.handle), Kind::Legacy);
+            QVERIFY(fd::waitForLocation(dialog.handle));
+        }
+
+        // Modern dialog whose breadcrumb caption is still empty (uninitialized):
+        // waitForLocation must report false instead of claiming ready.
+        {
+            fakedialog::OpenDialog unready(L"");
+            QVERIFY(unready.valid());
+            ::SetWindowTextW(unready.crumbs(), L"");
+            QCOMPARE(fd::kind(unready.handle()), Kind::Open);
+            QVERIFY(!fd::waitForLocation(unready.handle()));
+        }
+        QCoreApplication::processEvents();
+    }
+
 };
 
 int main(int argc, char** argv)
 {
+    disableFixtureIme();
     if (argc == 4 && std::string_view(argv[1]) == "--tessoa-picker-fixture")
         return pickerFixture(argv[2], std::string_view(argv[3]) == "1");
+    if (argc == 4 && std::string_view(argv[1]) == "--stalled-dialog-fixture")
+        return stalledDialogFixture(QString::fromLocal8Bit(argv[2]), std::string_view(argv[3]) == "1");
     QCoreApplication app(argc, argv);
     if (argc == 5 && std::string_view(argv[1]) == "--keep-name-fixture")
         return saveFixture(app.arguments());

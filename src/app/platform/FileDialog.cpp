@@ -219,6 +219,12 @@ bool send(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
     return ::SendMessageTimeoutW(hwnd, msg, wParam, lParam, SMTO_ABORTIFHUNG, 2000, &result) != 0;
 }
 
+bool isHungWindow(HWND hwnd)
+{
+    const DWORD thread = hwnd ? ::GetWindowThreadProcessId(hwnd, nullptr) : 0;
+    return thread && thread != ::GetCurrentThreadId() && ::IsHungAppWindow(hwnd);
+}
+
 // A dialog's accept button that opens rather than saves: "打开(&O)", "開啟",
 // "&Open".
 bool saysOpen(std::wstring label)
@@ -351,18 +357,25 @@ HWND focusedControl(HWND dialog)
     return thread && ::GetGUIThreadInfo(thread, &info) ? info.hwndFocus : nullptr;
 }
 
+enum class AddressResult { Went, Rejected, Unresponsive };
+
 // Types the folder into the address bar, as in Explorer. Unlike the file
 // name box, the address bar never accepts the dialog: in a folder picker,
 // OK with a folder in the box would choose it and close the dialog. It goes
 // in with a trailing backslash, which the address bar resolves only as a
 // folder (a folder named "a.txt" is never taken for a file to open), and is
 // checked again right before, as by the service's helper (DialogNav.cpp).
-bool goByAddress(HWND dialog, const std::wstring& folder)
+// Distinguishes a responsive rejection (safe to fall back to goByName) from an
+// unresponsive/hung dialog (never fall back to goByName, which would stall for
+// another 2 s and queue OK clicks into the frozen dialog).
+AddressResult goByAddress(HWND dialog, const std::wstring& folder)
 {
+    if (isHungWindow(dialog))
+        return AddressResult::Unresponsive;
     const HWND bar = addressBar(dialog);
     const HWND crumbs = crumbBar(dialog);
     if (!bar || !crumbs)
-        return false;
+        return AddressResult::Rejected;
     const HWND focus = focusedControl(dialog);
     const std::wstring shown = caption(crumbs); // "Address: <folder>"
     // The text box: shown while the user edits the address, else hidden
@@ -380,19 +393,33 @@ bool goByAddress(HWND dialog, const std::wstring& folder)
         ::SetThreadDpiAwarenessContext(ours);
         const LPARAM at = MAKELPARAM(std::max<LONG>(client.right - 4, 0), client.bottom / 2);
         for (int attempt = 0; attempt < 3 && !box; ++attempt) {
+            if (isHungWindow(dialog))
+                return AddressResult::Unresponsive;
             ::PostMessageW(crumbs, WM_LBUTTONDOWN, MK_LBUTTON, at);
             ::PostMessageW(crumbs, WM_LBUTTONUP, 0, at);
             waitFor([&] { return (box = addressBox(dialog)) && ::IsWindowVisible(box); }, 300ms);
         }
-        if (!box)
-            return false;
+        if (!box) {
+            DWORD_PTR probe = 0;
+            if (isHungWindow(dialog) || !::SendMessageTimeoutW(crumbs, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 200, &probe))
+                return AddressResult::Unresponsive;
+            return AddressResult::Rejected;
+        }
     }
     // Enter only once the box holds the folder (still one) just typed: never
     // on what it held before.
     const std::wstring typed = folder.ends_with(L'\\') ? folder : folder + L'\\';
-    if (!isFolder(folder) || !setText(box, typed) || controlText(box) != typed
-        || !send(box, WM_KEYDOWN, VK_RETURN, 0x001C0001) || !send(box, WM_KEYUP, VK_RETURN, 0xC01C0001))
-        return false;
+    if (!isFolder(folder))
+        return AddressResult::Rejected;
+    if (!setText(box, typed))
+        return AddressResult::Unresponsive;
+    const std::optional<std::wstring> read = readControlText(box);
+    if (!read)
+        return AddressResult::Unresponsive;
+    if (*read != typed)
+        return AddressResult::Rejected;
+    if (!send(box, WM_KEYDOWN, VK_RETURN, 0x001C0001) || !send(box, WM_KEYUP, VK_RETURN, 0xC01C0001))
+        return AddressResult::Unresponsive;
     // Gone there (or it was there already): the crumbs show it, and the text
     // box has closed, which leaves the keyboard focus on the crumbs. Back to
     // where it was (usually the file name); not if the user has gone on
@@ -408,7 +435,7 @@ bool goByAddress(HWND dialog, const std::wstring& folder)
     if (focus && ::GetForegroundWindow() == dialog && now != focus && (!now || now == bar || ::IsChild(bar, now))
         && !::IsChild(bar, focus) && ::IsChild(dialog, focus) && ::IsWindowVisible(focus))
         send(dialog, WM_NEXTDLGCTL, reinterpret_cast<WPARAM>(focus), TRUE);
-    return true;
+    return AddressResult::Went;
 }
 
 // The folder into the file name box, and OK opens it; then the name typed
@@ -1059,6 +1086,8 @@ bool waitForFront(HWND dialog)
 
 bool waitForLocation(HWND dialog)
 {
+    if (!dialog || !::IsWindow(dialog) || isHungWindow(dialog))
+        return false;
     if (blenderdialog::isOne(dialog) || hasClass(dialog, L"tessoa.picker"))
         return true;
     if (folderBox(dialog) || isPulsePicker(dialog))
@@ -1068,7 +1097,16 @@ bool waitForLocation(HWND dialog)
     if (byRule(dialog))
         return true; // where it is cannot be told: nothing to wait for
     const HWND crumbs = crumbBar(dialog);
-    return crumbs && waitFor([crumbs] {
+    if (!crumbs) {
+        const Kind k = kind(dialog);
+        return k == Kind::Legacy || k == Kind::Browse;
+    }
+    bool hung = false;
+    const bool ready = waitFor([dialog, crumbs, &hung] {
+        if (isHungWindow(dialog)) {
+            hung = true;
+            return true;
+        }
         // Check the kernel-stored caption first (no cross-process message) so we
         // do not poll TB_BUTTONCOUNT while the dialog is still initializing.
         if (caption(crumbs).empty())
@@ -1076,10 +1114,13 @@ bool waitForLocation(HWND dialog)
         DWORD_PTR buttons = 0;
         return ::SendMessageTimeoutW(crumbs, TB_BUTTONCOUNT, 0, 0, SMTO_ABORTIFHUNG, 500, &buttons) && buttons > 0;
     }, 1500ms, 25ms);
+    return ready && !hung;
 }
 
 bool goTo(HWND dialog, const std::wstring& folder)
 {
+    if (!dialog || !::IsWindow(dialog) || isHungWindow(dialog))
+        return false;
     // Written into the window's own box, and no Enter: that would accept
     // the window, rather than let the user review it.
     if (const pathbox::Box box = folderBox(dialog))
@@ -1103,8 +1144,14 @@ bool goTo(HWND dialog, const std::wstring& folder)
         return kingsoft::goTo(dialog, folder);
     if (pathtext::sameFolder(QString::fromStdWString(currentFolder(dialog)), QString::fromStdWString(folder)))
         return true;
-    if (goByAddress(dialog, folder))
+    switch (goByAddress(dialog, folder)) {
+    case AddressResult::Went:
         return true;
+    case AddressResult::Unresponsive:
+        return false;
+    case AddressResult::Rejected:
+        break;
+    }
     if (k == Kind::Folder)
         return false;
     qWarning() << "The file dialog's address bar did not take the folder: through the file name box instead";

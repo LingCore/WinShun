@@ -857,9 +857,16 @@ std::wstring quoteArgument(std::wstring_view argument)
     return quoted;
 }
 
+bool isHungWindow(HWND hwnd)
+{
+    const DWORD thread = hwnd ? ::GetWindowThreadProcessId(hwnd, nullptr) : 0;
+    return thread && thread != ::GetCurrentThreadId() && ::IsHungAppWindow(hwnd);
+}
+
 bool navigateToFolder(HWND dialog, const std::wstring& folder)
 {
-    if (!dialog || !::IsWindow(dialog) || !isValidFolderRequest(folder) || !isExistingDirectory(folder.c_str()))
+    if (!dialog || !::IsWindow(dialog) || isHungWindow(dialog) || !isValidFolderRequest(folder)
+        || !isExistingDirectory(folder.c_str()))
         return false;
     if (const pathbox::Box box = pathbox::find(dialog)) {
         // Into the window's own box (pathbox), never with Enter (that accepts
@@ -885,7 +892,7 @@ bool navigateToFolder(HWND dialog, const std::wstring& folder)
 
 bool putFileName(HWND dialog, const std::wstring& name)
 {
-    if (!dialog || !::IsWindow(dialog) || !isValidFileName(name))
+    if (!dialog || !::IsWindow(dialog) || isHungWindow(dialog) || !isValidFileName(name))
         return false;
     NameBox box;
     switch (classify(dialog)) {

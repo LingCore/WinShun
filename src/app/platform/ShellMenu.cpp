@@ -13,9 +13,13 @@
 #include <shobjidl.h>
 #include <wrl/client.h>
 
+#include <mutex>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
+#include <utility>
 #include <vector>
 
 namespace ws::shellmenu {
@@ -308,32 +312,37 @@ void applyCommands(const QList<MenuCommand>& commands)
         ::SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
 }
 
-void applyLanSend(bool on)
+namespace {
+
+void applyLanSendWith(const Stub& stub, const std::wstring& folder, bool on)
 {
     using Microsoft::WRL::ComPtr;
-    const Stub stub;
+    if (folder.empty())
+        return;
     if (on && ::GetFileAttributesW(stub.path.c_str()) == INVALID_FILE_ATTRIBUTES)
         return; // a build without it (run from the build folder)
-    PWSTR known = nullptr;
-    if (FAILED(::SHGetKnownFolderPath(FOLDERID_SendTo, KF_FLAG_DEFAULT, nullptr, &known)))
-        return;
-    const std::wstring folder = known;
-    ::CoTaskMemFree(known);
     const auto language = explorerlang::system();
+    ComPtr<IShellLinkW> reader;
+    ComPtr<IPersistFile> readerFile;
     // Windows may have changed languages since the shortcut was written.
     using explorerlang::Language;
     for (const auto named : {Language::Chinese, Language::ChineseTraditional, Language::English, Language::Russian}) {
         const std::wstring link = folder + L'\\' + std::wstring(explorerlang::lanSendTitle(named)) + L".lnk";
         const bool wanted = on && named == language;
         const bool there = ::GetFileAttributesW(link.c_str()) != INVALID_FILE_ATTRIBUTES;
-        ComPtr<IShellLinkW> shortcut;
-        ComPtr<IPersistFile> file;
-        if (FAILED(::CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&shortcut)))
-            || FAILED(shortcut.As(&file)))
-            return;
+        if (!there && !wanted)
+            continue;
+        bool read = false;
         wchar_t target[MAX_PATH] {};
-        const bool read = there && SUCCEEDED(file->Load(link.c_str(), STGM_READ))
-            && shortcut->GetPath(target, MAX_PATH, nullptr, SLGP_RAWPATH) == S_OK;
+        if (there) {
+            if (!reader) {
+                if (FAILED(::CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&reader)))
+                    || FAILED(reader.As(&readerFile)))
+                    return;
+            }
+            read = SUCCEEDED(readerFile->Load(link.c_str(), STGM_READ))
+                && reader->GetPath(target, MAX_PATH, nullptr, SLGP_RAWPATH) == S_OK;
+        }
         const bool ours = read && scoop::sameCopy(QString::fromWCharArray(target), QString::fromStdWString(stub.path));
         if (!wanted) {
             // Only ours, or one to a program that is gone: another copy's stays.
@@ -346,11 +355,92 @@ void applyLanSend(bool on)
         ComPtr<IShellLinkW> made;
         ComPtr<IPersistFile> saved;
         const std::wstring icon = stub.folder + L"\\WinShun.exe";
-        if (SUCCEEDED(::CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&made)))
-            && SUCCEEDED(made->SetPath(stub.path.c_str())) && SUCCEEDED(made->SetArguments(L"--lan-send"))
+        if (FAILED(::CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&made))))
+            continue;
+        // Opt out of LinkInfo before SetPath/Save: otherwise Windows embeds
+        // network share metadata via ntshrui!GetNetResourceFromLocalPathW ->
+        // NetShareEnum, which stalls for ~40 s when Server/srvsvc is broken.
+        if (ComPtr<IShellLinkDataList> dataList; SUCCEEDED(made.As(&dataList))) {
+            DWORD flags = 0;
+            if (SUCCEEDED(dataList->GetFlags(&flags)))
+                dataList->SetFlags(flags | SLDF_FORCE_NO_LINKINFO);
+        }
+        if (SUCCEEDED(made->SetPath(stub.path.c_str())) && SUCCEEDED(made->SetArguments(L"--lan-send"))
             && SUCCEEDED(made->SetIconLocation(icon.c_str(), 0)) && SUCCEEDED(made.As(&saved)))
             saved->Save(link.c_str(), TRUE);
     }
+}
+
+struct LanSendQueue {
+    std::mutex mutex;
+    bool running = false;
+    std::optional<std::pair<Stub, bool>> pending;
+};
+
+LanSendQueue& lanSendQueue()
+{
+    static auto* queue = new LanSendQueue; // intentionally leaked so a detached worker outliving exit never touches freed memory
+    return *queue;
+}
+
+} // namespace
+
+void applyLanSendIn(const std::wstring& folder, bool on)
+{
+    applyLanSendWith(Stub {}, folder, on);
+}
+
+void applyLanSend(bool on)
+{
+    PWSTR known = nullptr;
+    if (FAILED(::SHGetKnownFolderPath(FOLDERID_SendTo, KF_FLAG_DEFAULT, nullptr, &known)))
+        return;
+    const std::wstring folder = known;
+    ::CoTaskMemFree(known);
+    applyLanSendWith(Stub {}, folder, on);
+}
+
+void applyLanSendAsync(bool on)
+{
+    const Stub stub;
+    if (on && ::GetFileAttributesW(stub.path.c_str()) == INVALID_FILE_ATTRIBUTES)
+        return; // a build without it (run from the build folder)
+    LanSendQueue& queue = lanSendQueue();
+    {
+        std::scoped_lock lock(queue.mutex);
+        queue.pending = std::make_pair(stub, on);
+        if (queue.running)
+            return;
+        queue.running = true;
+    }
+    std::thread([&queue] {
+        try {
+            const HRESULT com = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+            for (;;) {
+                std::pair<Stub, bool> job;
+                {
+                    std::scoped_lock lock(queue.mutex);
+                    if (!queue.pending) {
+                        queue.running = false;
+                        break;
+                    }
+                    job = std::move(*queue.pending);
+                    queue.pending.reset();
+                }
+                PWSTR known = nullptr;
+                if (SUCCEEDED(::SHGetKnownFolderPath(FOLDERID_SendTo, KF_FLAG_DEFAULT, nullptr, &known))) {
+                    const std::wstring folder = known;
+                    ::CoTaskMemFree(known);
+                    applyLanSendWith(job.first, folder, job.second);
+                }
+            }
+            if (SUCCEEDED(com))
+                ::CoUninitialize();
+        } catch (...) {
+            std::scoped_lock lock(queue.mutex);
+            queue.running = false;
+        }
+    }).detach();
 }
 
 } // namespace ws::shellmenu

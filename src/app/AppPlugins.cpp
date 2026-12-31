@@ -1930,6 +1930,10 @@ void App::applyOwnPlaces()
 
 void App::pluginsChanged()
 {
+    if (m_applyingPlugins) {
+        m_pluginsChangedDuringApply = true;
+        return;
+    }
     applyOwnPlaces();
     applySwitches();
     applyWebSearch();
@@ -1943,7 +1947,7 @@ void App::pluginsChanged()
     const bool update = localSendNeedsUpdate(m_pluginHost->catalog());
     if (m_clipboard)
         m_clipboard->setLanSendAvailable(m_pluginHost->catalog().enabled(u"winshun.localsend"_s) && !update, update);
-    shellmenu::applyLanSend(m_pluginHost->catalog().enabled(u"winshun.localsend"_s) && !update);
+    shellmenu::applyLanSendAsync(m_pluginHost->catalog().enabled(u"winshun.localsend"_s) && !update);
     applyScreenshots();
     const QString dataDir = Settings::dataDir();
     const QStringList pendingAll = backupfiles::pendingLibraryPlugins(dataDir);
@@ -1996,36 +2000,58 @@ void App::applyPlugins()
     // it is on (Catalog::setConfirmed; the bundled ones are trusted).
     // Allowed ones that had been switched off after repeated crashes start
     // fresh, as when switched off and on (Host::setEnabled forgets them).
-    for (const QString& id : catalog.setConfirmed(std::move(confirmed))) {
-        if (enabled.contains(id))
-            m_pluginHost->setEnabled(id, true);
+    // Suppress re-entrant pluginsChanged() during the batch so earlier
+    // plugins in the loop never trigger applyLanSend(false) and delete the
+    // SendTo shortcut right before winshun.localsend is enabled.
+    const bool wasApplying = std::exchange(m_applyingPlugins, true);
+    m_pluginsChangedDuringApply = false;
+    {
+        const auto finishBatch = qScopeGuard([this, wasApplying] { m_applyingPlugins = wasApplying; });
+        for (const QString& id : catalog.setConfirmed(std::move(confirmed))) {
+            if (enabled.contains(id))
+                m_pluginHost->setEnabled(id, true);
+        }
+        // Through the host where the switch changes (it forgets a plugin's
+        // crashes when it is turned on again), the catalog otherwise. The
+        // switch, not enabled(): one waiting for the user's OK is still on.
+        for (const plugin::Entry& e : catalog.entries()) {
+            if (catalog.switchedOn(e.id) != enabled.contains(e.id))
+                m_pluginHost->setEnabled(e.id, enabled.contains(e.id));
+        }
+        catalog.setEnabled(enabled); // the ones not installed yet count too
+        m_pluginHost->setKeywordOverrides(PluginSettings::keywordOverrides(m_settings.plugins));
+        applyWebSearch();
+        m_pluginHost->setFavoriteKeywords(favoriteKeywords(*m_favorites)); // so do the favorites
+        applyScreenshots(); // and the screenshot history's (Win顺's own)
+        // Each plugin's settings: the INI's values by the manifest's types, the
+        // passwords from the Credential Manager (never in the INI).
+        for (const plugin::Entry& e : catalog.entries()) {
+            if (!e.manifest || e.manifest->settings.isEmpty())
+                continue;
+            const PluginConfig* c = m_settings.plugin(e.id);
+            m_pluginHost->setPluginSettings(e.id, plugin::secrets::settingsOf(e.id, *e.manifest, c ? c->settings : QList<std::pair<QString, QString>>()));
+        }
     }
-    // Through the host where the switch changes (it forgets a plugin's
-    // crashes when it is turned on again), the catalog otherwise. The
-    // switch, not enabled(): one waiting for the user's OK is still on.
-    for (const plugin::Entry& e : catalog.entries()) {
-        if (catalog.switchedOn(e.id) != enabled.contains(e.id))
-            m_pluginHost->setEnabled(e.id, enabled.contains(e.id));
-    }
-    catalog.setEnabled(enabled); // the ones not installed yet count too
-    m_pluginHost->setKeywordOverrides(PluginSettings::keywordOverrides(m_settings.plugins));
-    applyWebSearch();
-    m_pluginHost->setFavoriteKeywords(favoriteKeywords(*m_favorites)); // so do the favorites
-    applyScreenshots(); // and the screenshot history's (Win顺's own)
-    // Each plugin's settings: the INI's values by the manifest's types, the
-    // passwords from the Credential Manager (never in the INI).
-    for (const plugin::Entry& e : catalog.entries()) {
-        if (!e.manifest || e.manifest->settings.isEmpty())
-            continue;
-        const PluginConfig* c = m_settings.plugin(e.id);
-        m_pluginHost->setPluginSettings(e.id, plugin::secrets::settingsOf(e.id, *e.manifest, c ? c->settings : QList<std::pair<QString, QString>>()));
+    if (std::exchange(m_pluginsChangedDuringApply, false)) {
+        applyOwnPlaces();
+        QHash<QString, QString> folders;
+        for (const plugin::Entry& e : catalog.entries())
+            folders.insert(e.id, e.dir);
+        FileIconProvider::setPluginFolders(std::move(folders));
+        const QString dataDir = Settings::dataDir();
+        const QStringList pendingAll = backupfiles::pendingLibraryPlugins(dataDir);
+        const QStringList pendingMissing = moved::missingFrom(catalog, pendingAll);
+        if (pendingMissing != pendingAll)
+            backupfiles::savePendingLibraryPlugins(dataDir, pendingMissing);
+        if (!m_pluginRecoveryBusy && moved::missing(catalog, m_settings.plugins).isEmpty() && pendingMissing.isEmpty())
+            setPluginRecoveryState({});
     }
     applyAiBridge(); // the cards' "给 AI 用" switches
     pluginPicturesChanged(); // 贴到屏幕 and 编辑 come and go with the screenshot plugin's switch
     applySwitches();
     const bool update = localSendNeedsUpdate(catalog);
     m_clipboard->setLanSendAvailable(catalog.enabled(u"winshun.localsend"_s) && !update, update);
-    shellmenu::applyLanSend(catalog.enabled(u"winshun.localsend"_s) && !update);
+    shellmenu::applyLanSendAsync(catalog.enabled(u"winshun.localsend"_s) && !update);
     applyScreenshots(); // and 截图历史
     restorePrintScreen();
     applyCommandHotkeys(); // the keywords in place: what the shortcuts type

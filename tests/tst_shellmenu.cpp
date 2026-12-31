@@ -2,17 +2,26 @@
 // where it is written, and what an update or turning it off leaves behind.
 // HKCU of this process is a key under the real one: nothing of the user's
 // verbs is read or changed.
+#include "ExplorerLanguage.h"
 #include "PictureFile.h"
 #include "platform/ShellMenu.h"
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QScopeGuard>
+#include <QTemporaryDir>
 #include <QUuid>
 #include <QtTest>
 
 #include <windows.h>
+#include <shlobj.h>
+#include <shobjidl.h>
+#include <wrl/client.h>
 
+#include <cstdint>
+#include <cstring>
 #include <string>
 
 using namespace Qt::StringLiterals;
@@ -201,6 +210,82 @@ private slots:
         ws::shellmenu::applyPinPicture(false);
         QCOMPARE(value(verbOf(u"png") + L"\\command", nullptr), other);
         QCOMPARE(value(kAllFiles + L"\\command", nullptr), other);
+    }
+
+    // SendTo shortcut for LAN transfer: must opt out of LinkInfo so creating or
+    // reading it never triggers ntshrui!NetShareEnum (which can stall for 40 s
+    // when Server/SMB RPC pipes hang), stay untouched on repeated calls, and
+    // leave another copy's shortcut alone when turned off.
+    void lanSendShortcutOmitsLinkInfoAndStaysUntouched()
+    {
+        const HRESULT com = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        const auto uninit = qScopeGuard([com] {
+            if (SUCCEEDED(com))
+                ::CoUninitialize();
+        });
+        QTemporaryDir sendTo;
+        QVERIFY(sendTo.isValid());
+        const std::wstring dir = QDir::toNativeSeparators(sendTo.path()).toStdWString();
+        const std::wstring title(ws::explorerlang::lanSendTitle(ws::explorerlang::system()));
+        const QString linkPath = QDir::toNativeSeparators(sendTo.path() + u'\\' + QString::fromStdWString(title) + u".lnk"_s);
+        const std::wstring linkWide = linkPath.toStdWString();
+
+        ws::shellmenu::applyLanSendIn(dir, true);
+        QVERIFY(QFileInfo::exists(linkPath));
+
+        // Verify IShellLink target, arguments, and SLDF_FORCE_NO_LINKINFO.
+        Microsoft::WRL::ComPtr<IShellLinkW> link;
+        Microsoft::WRL::ComPtr<IPersistFile> file;
+        Microsoft::WRL::ComPtr<IShellLinkDataList> dataList;
+        QVERIFY(SUCCEEDED(::CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link))));
+        QVERIFY(SUCCEEDED(link.As(&file)));
+        QVERIFY(SUCCEEDED(link.As(&dataList)));
+        QVERIFY(SUCCEEDED(file->Load(linkWide.c_str(), STGM_READ)));
+        wchar_t target[MAX_PATH] {};
+        wchar_t args[128] {};
+        QCOMPARE(link->GetPath(target, MAX_PATH, nullptr, SLGP_RAWPATH), S_OK);
+        QVERIFY(SUCCEEDED(link->GetArguments(args, 128)));
+        QCOMPARE(QString::fromWCharArray(target).toLower(), m_stub.toLower());
+        QCOMPARE(QString::fromWCharArray(args), u"--lan-send"_s);
+        DWORD slFlags = 0;
+        QVERIFY(SUCCEEDED(dataList->GetFlags(&slFlags)));
+        QVERIFY2((slFlags & SLDF_FORCE_NO_LINKINFO) != 0,
+            "LAN Send shortcut must set SLDF_FORCE_NO_LINKINFO to avoid LinkInfo/NetShareEnum stalls");
+
+        // Verify the binary .lnk header (LinkFlags at offset 20) does not embed LinkInfo (bit 0x02).
+        QFile raw(linkPath);
+        QVERIFY(raw.open(QIODevice::ReadOnly));
+        const QByteArray bytes = raw.read(24);
+        raw.close();
+        QCOMPARE(bytes.size(), 24);
+        std::uint32_t linkFlags = 0;
+        std::memcpy(&linkFlags, bytes.constData() + 20, sizeof(linkFlags));
+        QVERIFY2((linkFlags & 0x00000002u) == 0, "Binary .lnk header must not set HasLinkInfo");
+
+        // Repeated applyLanSendIn(true) must leave the existing shortcut untouched.
+        WIN32_FILE_ATTRIBUTE_DATA before {};
+        QVERIFY(::GetFileAttributesExW(linkWide.c_str(), GetFileExInfoStandard, &before));
+        ws::shellmenu::applyLanSendIn(dir, true);
+        WIN32_FILE_ATTRIBUTE_DATA after {};
+        QVERIFY(::GetFileAttributesExW(linkWide.c_str(), GetFileExInfoStandard, &after));
+        QCOMPARE(::CompareFileTime(&before.ftLastWriteTime, &after.ftLastWriteTime), 0);
+
+        // Turning off removes our shortcut.
+        ws::shellmenu::applyLanSendIn(dir, false);
+        QVERIFY(!QFileInfo::exists(linkPath));
+
+        // Another copy's shortcut stays when turned off.
+        wchar_t system[MAX_PATH] {};
+        QVERIFY(::GetSystemDirectoryW(system, MAX_PATH) > 0);
+        const std::wstring otherTarget = std::wstring(system) + L"\\cmd.exe";
+        Microsoft::WRL::ComPtr<IShellLinkW> otherLink;
+        Microsoft::WRL::ComPtr<IPersistFile> otherFile;
+        QVERIFY(SUCCEEDED(::CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&otherLink))));
+        QVERIFY(SUCCEEDED(otherLink->SetPath(otherTarget.c_str())));
+        QVERIFY(SUCCEEDED(otherLink.As(&otherFile)));
+        QVERIFY(SUCCEEDED(otherFile->Save(linkWide.c_str(), TRUE)));
+        ws::shellmenu::applyLanSendIn(dir, false);
+        QVERIFY(QFileInfo::exists(linkPath));
     }
 
 private:

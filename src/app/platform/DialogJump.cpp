@@ -137,7 +137,8 @@ void recordMove(QLatin1StringView how, HWND dialog, bool went, std::chrono::stea
 
 // A move asked for and not tried, which shows nothing: no file manager
 // folder was found ("no-folder"), the dialog was not in front ("not-front"),
-// or the file managers have not answered yet ("waiting").
+// it was hung ("hung") or still initializing ("not-ready"), or the file
+// managers have not answered yet ("waiting").
 void recordSkipped(QLatin1StringView how, HWND dialog, QLatin1StringView why)
 {
     if (diagnostics::enabled())
@@ -616,12 +617,24 @@ void DialogJump::autoJump(HWND dialog, bool first, std::atomic<bool>& told)
         noteSent(dialog, folder, folder);
         return;
     }
+    if (::IsHungAppWindow(dialog)) {
+        recordSkipped("auto"_L1, dialog, "hung"_L1);
+        return;
+    }
     filedialog::waitForFront(dialog);
-    if (first) // where it opened: to go back to, and not to be gone to after us
-        filedialog::waitForLocation(dialog);
+    if (first && !filedialog::waitForLocation(dialog)) {
+        // Still initializing (white-screened / empty crumbs) or hung: do not
+        // click its address bar or fall back to its file name box.
+        recordSkipped("auto"_L1, dialog, ::IsHungAppWindow(dialog) ? "hung"_L1 : "not-ready"_L1);
+        return;
+    }
     if (::GetForegroundWindow() != dialog) {
         recordSkipped("auto"_L1, dialog, "not-front"_L1);
         return; // the user has gone on
+    }
+    if (::IsHungAppWindow(dialog)) {
+        recordSkipped("auto"_L1, dialog, "hung"_L1);
+        return;
     }
     const std::wstring from = filedialog::currentFolder(dialog);
     if (sameFolder(from, folder)) {

@@ -3,6 +3,8 @@
 #include <QList>
 #include <QString>
 
+#include <string>
+
 // Explorer's right-click verbs and the winshun:// protocol, run by WinShunSearch.exe (src/stub):
 // "用 Win顺 搜索此处" (GitHub #20) on a folder, in a folder's empty space,
 // and on a drive (--search-here "<folder>", which hands the folder to
@@ -60,5 +62,10 @@ void applyCommands(const QList<MenuCommand>& commands);
 // once a file). There while the LAN transfer plugin is on; `!on` removes this copy's, and one
 // whose program is gone.
 void applyLanSend(bool on);
+// Same, targeting a specific SendTo directory (for isolated tests).
+void applyLanSendIn(const std::wstring& folder, bool on);
+// Off the GUI thread: IShellLinkW::SetPath can call ntshrui!NetShareEnum and block for 40 s on
+// stalled Server/SMB pipes. Coalesces rapid toggles and keeps only value copies so exit never blocks.
+void applyLanSendAsync(bool on);
 
 } // namespace ws::shellmenu

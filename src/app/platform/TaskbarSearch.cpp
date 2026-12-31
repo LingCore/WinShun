@@ -289,6 +289,11 @@ std::wstring buttonShortcut(const std::wstring& button, const std::wstring& name
             return {};
         link = programs + L'\\' + name + L".lnk";
         const std::wstring folder = std::filesystem::path(button).parent_path().wstring();
+        if (ComPtr<IShellLinkDataList> dataList; SUCCEEDED(shortcut.As(&dataList))) {
+            DWORD flags = 0;
+            if (SUCCEEDED(dataList->GetFlags(&flags)))
+                dataList->SetFlags(flags | SLDF_FORCE_NO_LINKINFO);
+        }
         if (FAILED(shortcut->SetPath(button.c_str())) || FAILED(shortcut->SetWorkingDirectory(folder.c_str())))
             return {};
     }
