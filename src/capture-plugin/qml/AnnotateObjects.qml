@@ -36,7 +36,7 @@ Item {
                                        && x < editArea.x + editArea.width && y < editArea.y + editArea.height)
     }
 
-    // The save or pin key (Ctrl+S, F3 by default) pressed in the text box, for whoever owns the keys.
+    // A finish key (Ctrl+S, F3, F4, Alt+D by default) pressed in the text box, for whoever owns the keys.
     signal keyForwarded(int key, int modifiers)
 
     // ---- geometry, logical px unless named image px ----

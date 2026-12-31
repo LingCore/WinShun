@@ -1665,15 +1665,28 @@ private slots:
     void textBoxHandsOverTheFinishKeys()
     {
         AnnotationModel model;
-        // Today's keys until the owner sets others.
+        // Today's keys until the owner sets others: Save, Pin, Hang (F4), Collage (Alt+D).
         QVERIFY(model.isFinishKey(Qt::Key_S, Qt::ControlModifier));
         QVERIFY(model.isFinishKey(Qt::Key_F3, 0));
+        QVERIFY(model.isFinishKey(Qt::Key_F4, 0));
+        QVERIFY(model.isFinishKey(Qt::Key_D, Qt::AltModifier));
         QVERIFY(!model.isFinishKey(Qt::Key_S, 0));
+        QVERIFY(!model.isFinishKey(Qt::Key_D, 0));
         CaptureKeys keys;
         keys.set(KeyAction::Pin, QKeyCombination(Qt::AltModifier, Qt::Key_P));
+        keys.set(KeyAction::Hang, QKeyCombination(Qt::Key_F6));
+        keys.set(KeyAction::Collage, QKeyCombination(Qt::ControlModifier, Qt::Key_G));
         model.setKeys(keys);
         QVERIFY(model.isFinishKey(Qt::Key_P, Qt::AltModifier));
+        QVERIFY(model.isFinishKey(Qt::Key_F6, 0));
+        QVERIFY(model.isFinishKey(Qt::Key_G, Qt::ControlModifier));
         QVERIFY(!model.isFinishKey(Qt::Key_F3, 0));
+        QVERIFY(!model.isFinishKey(Qt::Key_F4, 0));
+        QVERIFY(!model.isFinishKey(Qt::Key_D, Qt::AltModifier));
+        // A plain letter bound to a finish action stays typed into the text box.
+        keys.set(KeyAction::Hang, QKeyCombination(Qt::Key_L));
+        model.setKeys(keys);
+        QVERIFY(!model.isFinishKey(Qt::Key_L, 0));
     }
 
     void pinKeysRemapped()

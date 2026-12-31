@@ -368,12 +368,16 @@ public:
         emit keysChanged();
     }
     bool saveDirect() const { return m_saveDirect; }
+    // A finish key pressed while a text box has focus commits the words and
+    // forwards the key to the session / editor (Pin, Save, Hang, Collage).
+    // A plain letter stays typed into the text box.
     Q_INVOKABLE bool isFinishKey(int key, int modifiers) const
     {
         const auto mods = Qt::KeyboardModifiers(modifiers);
         if (keys::isPlainLetter(QKeyCombination(mods & ~Qt::KeypadModifier, Qt::Key(key))))
             return false; // a letter alone (#455) is typed into the text
-        return m_keys.matches(KeyAction::Pin, key, mods) || m_keys.matches(KeyAction::Save, key, mods);
+        return m_keys.matches(KeyAction::Pin, key, mods) || m_keys.matches(KeyAction::Save, key, mods)
+            || m_keys.matches(KeyAction::Hang, key, mods) || m_keys.matches(KeyAction::Collage, key, mods);
     }
     // Esc, steps 2 and 3 of 3.6: commit the text under way, or cancel the
     // gesture under way; before either, close a number's edit box. True
@@ -382,7 +386,7 @@ public:
     bool editingText() const { return m_editing.has_value(); }
     bool editingNumber() const { return m_numberEdit.has_value(); }
     Q_INVOKABLE void cancelGesture();
-    // Commits a text under way (for Ctrl+S / F3 / Enter, and the hotkey).
+    // Commits a text under way (for Ctrl+S / F3 / F4 / Alt+D / Enter, and the hotkey).
     void commitPending();
 
     // ---- from QML ----
