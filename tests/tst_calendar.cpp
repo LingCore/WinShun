@@ -577,6 +577,58 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(connectCalls.load(), 2, 2000);
         QVERIFY(ready.load());
     }
+
+    void clockAlignmentValidationAndBackCompat()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        // Legacy calendar.json without "align" must load cleanly and default align to 0.
+        {
+            QFile file(dir.filePath(u"calendar.json"_s));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(R"({"version":1,"clock":{"enabled":true,"top":"HH:mm","bottom":"M/d ddd","font":0,"tone":0},"events":[]})");
+            file.close();
+        }
+        Planner legacy(dir.path());
+        QVERIFY(legacy.issue().isEmpty());
+        QCOMPARE(legacy.clock().value(u"align"_s).toInt(), 0);
+
+        // Configure center alignment (1) and persist.
+        QVERIFY(legacy.configure({{u"enabled"_s, true}, {u"top"_s, u"HH:mm"_s}, {u"bottom"_s, u"M/d ddd"_s},
+            {u"font"_s, 0}, {u"tone"_s, 0}, {u"align"_s, 1}}));
+        QCOMPARE(Planner(dir.path()).clock().value(u"align"_s).toInt(), 1);
+
+        // Invalid align values must be rejected.
+        QVERIFY(!legacy.configure({{u"enabled"_s, true}, {u"top"_s, u"HH:mm"_s}, {u"bottom"_s, u"M/d ddd"_s},
+            {u"font"_s, 0}, {u"tone"_s, 0}, {u"align"_s, -1}}));
+        QVERIFY(!legacy.configure({{u"enabled"_s, true}, {u"top"_s, u"HH:mm"_s}, {u"bottom"_s, u"M/d ddd"_s},
+            {u"font"_s, 0}, {u"tone"_s, 0}, {u"align"_s, 2}}));
+
+        // link::Face validation accepts 0 and 1, rejects out-of-range values.
+        link::Face okDefault {L"15:31", L"12/31", 0, 0, 0};
+        link::Face okCenter {L"15:31", L"12/31", 0, 0, 1};
+        link::Face badLow {L"15:31", L"12/31", 0, 0, -1};
+        link::Face badHigh {L"15:31", L"12/31", 0, 0, 2};
+        QVERIFY(okDefault.valid());
+        QVERIFY(okCenter.valid());
+        QVERIFY(!badLow.valid());
+        QVERIFY(!badHigh.valid());
+
+        // Clock forwards prefs["align"] into link::Face::align.
+        int sentAlign = -1;
+        Clock::Hooks hooks;
+        hooks.taskbarProcess = []() -> DWORD { return 501; };
+        hooks.endpoint = [](DWORD) -> HWND { return reinterpret_cast<HWND>(static_cast<uintptr_t>(0x50501)); };
+        hooks.send = [&](HWND, HWND, link::Face* face) {
+            if (face)
+                sentAlign = face->align;
+            return true;
+        };
+        Clock clock(std::move(hooks));
+        clock.apply({{u"enabled"_s, true}, {u"top"_s, u"HH:mm"_s}, {u"bottom"_s, u"M/d ddd"_s}, {u"font"_s, 0},
+            {u"tone"_s, 0}, {u"align"_s, 1}});
+        QCOMPARE(sentAlign, 1);
+    }
 };
 
 QTEST_GUILESS_MAIN(CalendarTest)

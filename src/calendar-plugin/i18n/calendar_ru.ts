@@ -207,6 +207,16 @@
         <translation>Бирюзовый</translation>
     </message>
     <message>
+        <location filename="../qml/ClockEditor.qml" line="191" />
+        <source>对齐</source>
+        <translation>Выравнивание</translation>
+    </message>
+    <message>
+        <location filename="../qml/ClockEditor.qml" line="196" />
+        <source>居中</source>
+        <translation>По центру</translation>
+    </message>
+    <message>
         <location filename="../qml/ClockEditor.qml" line="173" />
         <source>中键或 Shift+单击时钟可打开系统通知中心。</source>
         <translation>Средний клик или Shift+клик открывают Центр уведомлений.</translation>

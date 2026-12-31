@@ -8,8 +8,8 @@
 namespace ws::calendar::link {
 // Explorer can still have the previous version loaded after a plugin update.
 // Match the class and receiver to the implementation of the input handlers.
-inline constexpr CLSID clockClass {0x01a2c5b4, 0xc925, 0x7d62, {0x98, 0x51, 0xd4, 0x28, 0x66, 0x91, 0x4b, 0x31}};
-inline constexpr wchar_t receiver[] = L"WinShun.Clock.Xaml.11";
+inline constexpr CLSID clockClass {0x01a2c5b4, 0xc925, 0x7d62, {0x98, 0x51, 0xd4, 0x28, 0x66, 0x91, 0x4b, 0x32}};
+inline constexpr wchar_t receiver[] = L"WinShun.Clock.Xaml.12";
 enum class Gesture : WPARAM { Tap, Context, DoubleTap, NotificationCenter };
 inline constexpr wchar_t sender[] = L"WinShun.Calendar.1";
 inline constexpr UINT clicked = WM_APP + 67;
@@ -23,6 +23,7 @@ struct Face {
     wchar_t date[96] {};
     int font = 0;
     int tone = 0;
+    int align = 0;
     bool valid() const noexcept
     {
         auto clean = [](const wchar_t (&buf)[96]) noexcept {
@@ -39,7 +40,8 @@ struct Face {
             }
             return true;
         };
-        return time[0] && clean(time) && clean(date) && font >= 0 && font <= 2 && tone >= 0 && tone <= 2;
+        return time[0] && clean(time) && clean(date) && font >= 0 && font <= 2 && tone >= 0 && tone <= 2
+            && align >= 0 && align <= 1;
     }
     bool operator==(const Face&) const = default;
 };

@@ -85,9 +85,12 @@ void line(const anim::Storyboard& board, const TextBlock& block, const wchar_t* 
     overrideValue(board, block, L"Text", winrt::box_value(winrt::hstring(text)));
     overrideValue(board, block, L"(Typography.NumeralAlignment)", winrt::box_value(x::FontNumeralAlignment::Tabular));
     const bool hasNewline = wcschr(text, L'\n') != nullptr;
-    if ((vertical && maxWidth > 0.0) || hasNewline) {
+    const bool centered = face.align == 1 || (vertical && maxWidth > 0.0) || hasNewline;
+    if (centered) {
         overrideValue(board, block, L"TextAlignment", winrt::box_value(x::TextAlignment::Center));
         overrideValue(board, block, L"HorizontalAlignment", winrt::box_value(x::HorizontalAlignment::Center));
+    }
+    if ((vertical && maxWidth > 0.0) || hasNewline) {
         overrideValue(board, block, L"MaxLines", winrt::box_value(int32_t(0)));
     }
     if (vertical && maxWidth > 0.0) {
@@ -531,6 +534,7 @@ struct NativeFace {
         if (board)
             board.Stop();
         board = anim::Storyboard();
+        const auto host = x::Media::VisualTreeHelper::GetParent(top).try_as<FrameworkElement>();
         const bool multiline = vertical || wcschr(face.time, L'\n') != nullptr
             || (bottom && wcschr(face.date, L'\n') != nullptr);
         if (multiline) {
@@ -538,10 +542,11 @@ struct NativeFace {
             const auto autoHeight = winrt::box_value(std::numeric_limits<double>::quiet_NaN());
             if (!std::isnan(target.Height()))
                 overrideValue(board, target, L"Height", autoHeight);
-            if (auto host = x::Media::VisualTreeHelper::GetParent(top).try_as<FrameworkElement>();
-                host && host != target && !std::isnan(host.Height()))
+            if (host && host != target && !std::isnan(host.Height()))
                 overrideValue(board, host, L"Height", autoHeight);
         }
+        if ((face.align == 1 || vertical) && host && host != target)
+            overrideValue(board, host, L"HorizontalAlignment", winrt::box_value(x::HorizontalAlignment::Center));
         line(board, top, face.time, face, vertical, double(maxWidth));
         if (bottom)
             line(board, bottom, face.date, face, vertical, double(maxWidth));

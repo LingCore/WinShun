@@ -207,6 +207,16 @@
         <translation>青綠</translation>
     </message>
     <message>
+        <location filename="../qml/ClockEditor.qml" line="191" />
+        <source>对齐</source>
+        <translation>對齊</translation>
+    </message>
+    <message>
+        <location filename="../qml/ClockEditor.qml" line="196" />
+        <source>居中</source>
+        <translation>置中</translation>
+    </message>
+    <message>
         <location filename="../qml/ClockEditor.qml" line="173" />
         <source>中键或 Shift+单击时钟可打开系统通知中心。</source>
         <translation>中鍵或 Shift+單擊時鐘可開啟系統通知中心。</translation>

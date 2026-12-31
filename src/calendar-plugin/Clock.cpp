@@ -390,6 +390,7 @@ void Clock::tick()
     const auto time = Planner::clockText(current, top), date = Planner::clockText(current, bottom);
     face.font = prefs.value(u"font"_s).toInt();
     face.tone = prefs.value(u"tone"_s).toInt();
+    face.align = prefs.value(u"align"_s).toInt();
     if (time.isEmpty() || time.size() >= 96 || date.size() >= 96) {
         clear();
         report(tr("时钟文字过长或为空，请缩短格式。"), E_INVALIDARG);

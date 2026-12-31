@@ -32,13 +32,13 @@ ColumnLayout {
     }
     function submit() {
         if (save.enabled && planner.configure({enabled: mode.currentIndex === 0, font: face.currentIndex,
-            tone: tone.currentIndex, top: topLine.text.trim(), bottom: bottomLine.text.trim()}))
+            tone: tone.currentIndex, align: alignBox.currentIndex, top: topLine.text.trim(), bottom: bottomLine.text.trim()}))
             done()
     }
     component Label: Text {
         color: Theme.subtext
         font.pixelSize: Theme.fontBody
-        Layout.preferredWidth: 96
+        Layout.minimumWidth: 96
     }
     Item {
         Layout.fillWidth: true
@@ -63,6 +63,7 @@ ColumnLayout {
                 rowSpacing: 9
                 columnSpacing: 8
                 Rectangle {
+                    id: previewCard
                     Layout.columnSpan: 2
                     Layout.fillWidth: true
                     implicitHeight: Math.max(56, previewCol.implicitHeight + 18)
@@ -70,10 +71,9 @@ ColumnLayout {
                 color: Theme.card
                 border.width: Theme.edge(form.dpr)
                 border.color: Theme.cardBorder
-                Column {
+                ColumnLayout {
                     id: previewCol
                     anchors.centerIn: parent
-                    width: parent.width - 16
                     spacing: 1
                     Repeater {
                         model: [topLine.text, bottomLine.text]
@@ -81,8 +81,9 @@ ColumnLayout {
                             required property int index
                             required property string modelData
                             visible: modelData.length > 0
-                            width: parent.width
-                            horizontalAlignment: Text.AlignHCenter
+                            Layout.alignment: alignBox.currentIndex === 1 ? Qt.AlignHCenter : Qt.AlignRight
+                            Layout.maximumWidth: previewCard.width - 16
+                            horizontalAlignment: alignBox.currentIndex === 1 ? Text.AlignHCenter : Text.AlignRight
                             text: (form.clockTick, form.planner.format(modelData))
                             textFormat: Text.PlainText
                             elide: Text.ElideRight
@@ -180,6 +181,14 @@ ColumnLayout {
                 model: [qsTr("自动"), qsTr("蓝色"), qsTr("青绿")]
                 currentIndex: form.settings.tone
             }
+            Label { text: qsTr("对齐") }
+            ChoiceBox {
+                id: alignBox
+                Layout.fillWidth: true
+                dpr: form.dpr
+                model: [qsTr("跟随任务栏"), qsTr("居中")]
+                currentIndex: form.settings.align ?? 0
+            }
             RowLayout {
                 Layout.columnSpan: 2
                 Layout.fillWidth: true
@@ -220,7 +229,7 @@ ColumnLayout {
             onClicked: {
                 topLine.text = "HH:mm"
                 bottomLine.text = "M/d ddd"
-                mode.currentIndex = face.currentIndex = tone.currentIndex = 0
+                mode.currentIndex = face.currentIndex = tone.currentIndex = alignBox.currentIndex = 0
             }
         }
         Item { Layout.fillWidth: true }

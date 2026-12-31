@@ -59,6 +59,68 @@ int main(int argc, char** argv)
         link::Face face {L"10:10", L"12/30", 0, 0};
         ShowWindow(host, SW_SHOW);
         const bool adjacent = mode == "Adjacent";
+        if (mode == "CenterAlign") {
+            test.sink = host;
+            x::Controls::StackPanel inner;
+            outer.Children().Clear();
+            outer.Children().Append(parent);
+            parent.Children().Clear();
+            parent.Children().Append(inner);
+            inner.Children().Append(time);
+            inner.Children().Append(date);
+            inner.HorizontalAlignment(x::HorizontalAlignment::Right);
+            time.HorizontalAlignment(x::HorizontalAlignment::Right);
+            date.HorizontalAlignment(x::HorizontalAlignment::Right);
+            time.TextAlignment(x::TextAlignment::Right);
+            date.TextAlignment(x::TextAlignment::Right);
+            for (int i = 0; i < 10; ++i) {
+                MSG m;
+                while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
+                    TranslateMessage(&m);
+                    DispatchMessageW(&m);
+                }
+                Sleep(10);
+            }
+            outer.UpdateLayout();
+
+            link::Face defaultFace {L"15:31", L"12/31 \u5468\u56db", 0, 0, 0};
+            if (!test.apply(host, defaultFace))
+                return 16;
+            outer.UpdateLayout();
+            const bool keptDefault = time.TextAlignment() == x::TextAlignment::Right
+                && date.TextAlignment() == x::TextAlignment::Right
+                && time.HorizontalAlignment() == x::HorizontalAlignment::Right
+                && inner.HorizontalAlignment() == x::HorizontalAlignment::Right;
+
+            link::Face centerFace {L"15:31", L"12/31 \u5468\u56db", 0, 0, 1};
+            if (!test.apply(host, centerFace))
+                return 17;
+            outer.UpdateLayout();
+            const bool centered = time.TextAlignment() == x::TextAlignment::Center
+                && date.TextAlignment() == x::TextAlignment::Center
+                && time.HorizontalAlignment() == x::HorizontalAlignment::Center
+                && date.HorizontalAlignment() == x::HorizontalAlignment::Center
+                && inner.HorizontalAlignment() == x::HorizontalAlignment::Center;
+
+            if (!test.apply(host, defaultFace))
+                return 18;
+            outer.UpdateLayout();
+            const bool restoredByDefault = time.TextAlignment() == x::TextAlignment::Right
+                && date.TextAlignment() == x::TextAlignment::Right
+                && time.HorizontalAlignment() == x::HorizontalAlignment::Right
+                && inner.HorizontalAlignment() == x::HorizontalAlignment::Right;
+
+            test.clear();
+            outer.UpdateLayout();
+            const bool restoredByClear = time.TextAlignment() == x::TextAlignment::Right
+                && inner.HorizontalAlignment() == x::HorizontalAlignment::Right
+                && time.Text() == L"08:00";
+            printf("centerAlign keptDefault=%d centered=%d restoredByDefault=%d restoredByClear=%d\n",
+                keptDefault, centered, restoredByDefault, restoredByClear);
+            src.Close();
+            DestroyWindow(host);
+            return keptDefault && centered && restoredByDefault && restoredByClear ? 0 : 19;
+        }
         if (mode == "Vertical") {
             test.sink = host;
             SetWindowPos(host, nullptr, 450, 240, 88, 320, SWP_NOZORDER);

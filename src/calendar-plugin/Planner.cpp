@@ -173,7 +173,8 @@ bool valid(const Event& e)
 bool validClock(const QJsonObject& o)
 {
     if (!o.value(u"enabled").isBool() || o.value(u"font").toInt(-1) < 0 || o.value(u"font").toInt(-1) > 2
-        || o.value(u"tone").toInt(-1) < 0 || o.value(u"tone").toInt(-1) > 2)
+        || o.value(u"tone").toInt(-1) < 0 || o.value(u"tone").toInt(-1) > 2
+        || (o.contains(u"align"_s) && (o.value(u"align").toInt(-1) < 0 || o.value(u"align").toInt(-1) > 1)))
         return false;
     const bool enabled = o.value(u"enabled").toBool();
     const auto top = o.value(u"top").toString().trimmed();
@@ -196,7 +197,8 @@ Planner::Planner(const QString& folder)
     : path(folder.isEmpty() ? QString() : QDir(folder).filePath(u"calendar.json"_s))
     , holidaysPath(folder.isEmpty() ? QString() : QDir(folder).filePath(u"holidays.json"_s))
     , settings {
-          {u"enabled"_s, true}, {u"top"_s, u"HH:mm"_s}, {u"bottom"_s, u"M/d ddd"_s}, {u"font"_s, 0}, {u"tone"_s, 0}}
+          {u"enabled"_s, true}, {u"top"_s, u"HH:mm"_s}, {u"bottom"_s, u"M/d ddd"_s}, {u"font"_s, 0}, {u"tone"_s, 0},
+          {u"align"_s, 0}}
 {
     reload();
 }
@@ -277,6 +279,8 @@ void Planner::reload()
         }
         events = rows;
         settings = obj.value(u"clock").toObject();
+        if (!settings.contains(u"align"_s))
+            settings.insert(u"align"_s, 0);
     }
     loaded = true;
     error.clear();
@@ -311,9 +315,14 @@ bool Planner::store(const QList<Event>& rows, const QJsonObject& prefs)
 bool Planner::configure(const QJsonObject& values)
 {
     const auto lines = values.value(u"top").toString() + values.value(u"bottom").toString();
-    if (!validClock(values) || lines.contains(u'\n') || lines.contains(u'\r') || !store(events, values))
+    if (!validClock(values) || lines.contains(u'\n') || lines.contains(u'\r'))
         return false;
-    settings = values;
+    QJsonObject normalized = values;
+    if (!normalized.contains(u"align"_s))
+        normalized.insert(u"align"_s, 0);
+    if (!store(events, normalized))
+        return false;
+    settings = normalized;
     emit clockChanged();
     return true;
 }
