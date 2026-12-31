@@ -69,6 +69,9 @@ public:
         // (DialogBar's preview window, a COM preview handler popup, or an
         // external previewer like QuickLook/Seer; GitHub #836).
         std::function<bool(HWND window)> ownsCompanion;
+        // Per-program remembered folder (called on the worker thread).
+        std::function<std::wstring(const QString& program)> rememberedFolder;
+        std::function<void(const QString& program, const std::wstring& folder)> rememberFolder;
     };
 
     explicit DialogJump(Callbacks callbacks);
@@ -89,6 +92,15 @@ public:
     {
         m_autoJump = on;
         m_atOpen = atOpen;
+    }
+    // On: remember each program's last folder used in Open / Save dialogs and
+    // automatically restore it when that program next opens a dialog (unless
+    // setAutoJump already jumped to an open file manager folder).
+    void setRememberFolder(bool on)
+    {
+        m_rememberFolder = on;
+        if (!on)
+            m_rememberTimer.stop();
     }
     // Windows of ours that go with the dialog (the bar; the clipboard, opened
     // from the bar or over the dialog): while one is in front, the dialog
@@ -144,7 +156,9 @@ private:
     // can drive for us. `elevatedNav`: elevated AND the service can.
     bool canFollow(HWND dialog) const;
     bool elevatedNav(HWND dialog) const;
-    void autoJump(HWND dialog, bool first, std::atomic<bool>& told); // on the worker
+    void autoJump(HWND dialog, bool first, bool fallbackRemember, std::atomic<bool>& told); // on the worker
+    void rememberJump(HWND dialog); // on the worker
+    void recordCurrentFolder(HWND dialog); // on the worker
     // On the worker: the dialog was sent to `folder` (or found there), with
     // `front` the folder in front in the file manager.
     void noteSent(HWND dialog, const std::wstring& folder, const std::wstring& front);
@@ -160,6 +174,8 @@ private:
     bool m_warned = false;
     bool m_autoJump = false;
     bool m_atOpen = true;
+    bool m_rememberFolder = false;
+    QTimer m_rememberTimer; // debounced folder snapshot after dialog UI updates
     HWND m_lastDialog = nullptr; // the file dialog in front last, maybe still open behind others
     // Dialogs a file manager came to the front after (and none of them since).
     std::vector<HWND> m_wentToManager;

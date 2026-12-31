@@ -2264,6 +2264,14 @@ void SettingsEditor::setDialogAutoJumpWhen(const QString& when)
     commit();
 }
 
+void SettingsEditor::setDialogRememberFolder(bool on)
+{
+    if (m_settings.dialogRememberFolder == on)
+        return;
+    m_settings.dialogRememberFolder = on;
+    commit();
+}
+
 void SettingsEditor::removeDialogBarExcludedApp(int index)
 {
     if (index < 0 || index >= m_settings.dialogBarExcludedApps.size())

@@ -827,6 +827,18 @@
         <translation>對話方塊自動轉到檔案管理器的資料夾</translation>
     </message>
     <message>
+        <source>按程序记住上次打开的文件夹</source>
+        <translation>按程式記住上次開啟的資料夾</translation>
+    </message>
+    <message>
+        <source>记住;记忆;上次;文件夹;目录;程序;对话框;另存为;自动定位;Listary</source>
+        <translation>記住;記憶;上次;資料夾;目錄;程式;對話方塊;另存新檔;自動定位;Listary</translation>
+    </message>
+    <message>
+        <source>每个程序下次弹出打开/保存对话框时自动定位到它上次用过的文件夹；已开启上方自动跟随且有文件管理器打开时优先跟随文件管理器</source>
+        <translation>每個程式下次彈出開啟/儲存對話方塊時自動定位到它上次用過的資料夾；已開啟上方自動跟隨且有檔案管理器開啟時優先跟隨檔案管理器</translation>
+    </message>
+    <message>
         <source>什么时候转</source>
         <translation>什麼時候轉</translation>
     </message>
@@ -10434,6 +10446,18 @@
     <message>
         <source>对话框自动转到文件管理器的文件夹</source>
         <translation>對話方塊自動轉到檔案管理器的資料夾</translation>
+    </message>
+    <message>
+        <source>按程序记住上次打开的文件夹</source>
+        <translation>按程式記住上次開啟的資料夾</translation>
+    </message>
+    <message>
+        <source>记住;记忆;上次;文件夹;目录;程序;对话框;另存为;自动定位;Listary</source>
+        <translation>記住;記憶;上次;資料夾;目錄;程式;對話方塊;另存新檔;自動定位;Listary</translation>
+    </message>
+    <message>
+        <source>每个程序下次弹出打开/保存对话框时自动定位到它上次用过的文件夹；已开启上方自动跟随且有文件管理器打开时优先跟随文件管理器</source>
+        <translation>每個程式下次彈出開啟/儲存對話方塊時自動定位到它上次用過的資料夾；已開啟上方自動跟隨且有檔案管理器開啟時優先跟隨檔案管理器</translation>
     </message>
     <message>
         <source>自动跳转;跟随;对话框;另存为;资源管理器;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles</source>

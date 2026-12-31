@@ -81,6 +81,14 @@ constexpr bool goesByItself(bool first, bool fromManager, bool atOpen, bool ownB
     return fromManager || (first && atOpen);
 }
 
+// Whether a newly opened dialog should restore the program's remembered last
+// folder when no file manager folder took precedence: only on first open, and
+// never over a program's own prefilled folder box (pathbox, GitHub #644).
+constexpr bool remembersOnOpen(bool first, bool rememberOn, bool ownBox)
+{
+    return first && rememberOn && !ownBox;
+}
+
 // Where a dialog was last sent, by Ctrl+G or by itself: the folder, and the
 // first of the folders then (the one in front in the file manager).
 struct Sent {

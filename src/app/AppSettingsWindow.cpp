@@ -1037,6 +1037,7 @@ void App::exportDiagnostics(std::function<void(const QString&)> done)
         {u"jump"_s, m_settings.dialogJump},
         {u"auto_jump"_s, m_settings.dialogAutoJump},
         {u"auto_jump_when"_s, m_settings.dialogAutoJumpWhen},
+        {u"remember_folder"_s, m_settings.dialogRememberFolder},
         {u"typing"_s, m_settings.dialogTyping},
         {u"hover"_s, m_settings.dialogBarHover},
         {u"suggestions"_s, m_settings.dialogBarSuggestions},

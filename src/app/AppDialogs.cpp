@@ -32,6 +32,7 @@
 #include "WinShunUri.h"
 #include "platform/Credentials.h"
 #include "platform/DialogJump.h"
+#include "DialogMemory.h"
 #include "DialogRuleStore.h"
 #include "platform/ExternalPreview.h"
 #include "platform/FileDialog.h"
@@ -462,7 +463,12 @@ void App::applyDialogs()
         m_dialogBar->setElevatedNavAvailable(m_serviceNav && m_serviceNav->available());
     }
 
-    const bool followDialogs = m_settings.dialogJump || m_settings.dialogBar || m_settings.dialogAutoJump;
+    const bool followDialogs = m_settings.dialogJump || m_settings.dialogBar || m_settings.dialogAutoJump
+        || m_settings.dialogRememberFolder;
+    if (m_settings.dialogRememberFolder && !m_dialogMemory) {
+        m_dialogMemory = std::make_unique<DialogMemory>(Settings::dataDir() + u"/dialog-folders.json"_s);
+        m_dialogMemory->load();
+    }
     if (followDialogs && !m_serviceNav) {
         // The background pipe client that asks the service to navigate elevated
         // dialogs (#104); it tells us when that ability appears or goes.
@@ -551,6 +557,13 @@ void App::applyDialogs()
             return (m_dialogPreview && m_dialogPreview->owns(window))
                 || (m_quickLook && m_quickLook->preview() && m_quickLook->preview()->owns(window));
         };
+        callbacks.rememberedFolder = [this](const QString& program) -> std::wstring {
+            return m_dialogMemory ? m_dialogMemory->folderFor(program).toStdWString() : std::wstring();
+        };
+        callbacks.rememberFolder = [this](const QString& program, const std::wstring& folder) {
+            if (m_dialogMemory)
+                m_dialogMemory->remember(program, QString::fromStdWString(folder));
+        };
         m_dialogJump = std::make_unique<DialogJump>(std::move(callbacks));
         updateCompanions();
     } else if (!followDialogs) {
@@ -560,6 +573,7 @@ void App::applyDialogs()
     if (m_dialogJump) {
         updateDialogHotkey();
         m_dialogJump->setAutoJump(m_settings.dialogAutoJump, m_settings.dialogAutoJumpWhen != u"back");
+        m_dialogJump->setRememberFolder(m_settings.dialogRememberFolder);
     }
     // Turned on with a file dialog in front: under it at once.
     if (m_dialogBar && !m_barWindow && m_dialogJump && m_dialogJump->dialog() && createBarWindow())

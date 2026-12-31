@@ -543,6 +543,9 @@ std::vector<Entry> buildCatalog()
         &Settings::dialogAutoJumpWhen,
         {{u"open"_s, u"as soon as the dialog comes up"_s, QT_TRANSLATE_NOOP("AiSettings", "打开时")},
             {u"back"_s, u"when the user comes back to the dialog from the file manager"_s, QT_TRANSLATE_NOOP("AiSettings", "切回来时")}}));
+    add(boolean({"Launcher/DialogRememberFolder", QT_TRANSLATE_NOOP("AiSettings", "按程序记住上次打开的文件夹"), "files_and_dialogs", 3,
+                    "Remember the last folder each program used in Open/Save dialogs and automatically jump there next time (file manager auto-jump takes precedence when active)."},
+        &Settings::dialogRememberFolder));
     add(list({"Launcher/DialogBarExcludedApps", QT_TRANSLATE_NOOP("AiSettings", "在这些程序的对话框里停用"), "files_and_dialogs", 3,
                  "Program files (like notepad.exe) whose file dialogs are left alone: no search bar under them, and they do "
                  "not go to a folder by themselves (the jump shortcut still works if enabled)."},

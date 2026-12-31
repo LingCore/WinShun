@@ -90,6 +90,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(bool dialogTyping READ dialogTyping WRITE setDialogTyping NOTIFY changed FINAL)
     Q_PROPERTY(bool dialogAutoJump READ dialogAutoJump WRITE setDialogAutoJump NOTIFY changed FINAL)
     Q_PROPERTY(QString dialogAutoJumpWhen READ dialogAutoJumpWhen WRITE setDialogAutoJumpWhen NOTIFY changed FINAL)
+    Q_PROPERTY(bool dialogRememberFolder READ dialogRememberFolder WRITE setDialogRememberFolder NOTIFY changed FINAL)
     Q_PROPERTY(QStringList dialogBarExcludedApps READ dialogBarExcludedApps NOTIFY changed FINAL)
     // Where folders open (Settings::fileManager), and what there is to choose
     // from: "explorer" and the others installed, looked for again as the
@@ -644,7 +645,9 @@ public:
     bool dialogAutoJump() const { return m_settings.dialogAutoJump; }
     void setDialogAutoJump(bool on);
     QString dialogAutoJumpWhen() const { return m_settings.dialogAutoJumpWhen; }
-    void setDialogAutoJumpWhen(const QString& when); // "open", "back"
+    void setDialogAutoJumpWhen(const QString& when);
+    bool dialogRememberFolder() const { return m_settings.dialogRememberFolder; }
+    void setDialogRememberFolder(bool on); // "open", "back"
     QStringList dialogBarExcludedApps() const { return m_settings.dialogBarExcludedApps; }
     QString fileManager() const { return m_settings.fileManager; }
     void setFileManager(const QString& manager);

@@ -182,6 +182,7 @@ struct Settings {
     QString dialogAutoJumpWhen = QStringLiteral("open");
     // The user was asked under the dialog bar whether to go by itself (or set it in Settings): asked once.
     bool dialogAutoJumpAsked = false;
+    bool dialogRememberFolder = false; // remember each program's last folder used in Open / Save dialogs
     QStringList dialogBarExcludedApps; // program files ("notepad.exe") whose file dialogs are left alone: no bar, no going by themselves
     // filemanager::kSettingNames: where folders
     // open and items are shown (shell::setFileManager); Explorer while the one

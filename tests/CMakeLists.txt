@@ -563,6 +563,7 @@ set_tests_properties(tst_appearance PROPERTIES ENVIRONMENT
 winshun_test(tst_contentmerge LIBRARIES wscore)
 winshun_test(tst_foldersearch LIBRARIES wscore)
 winshun_test(tst_core LIBRARIES wscore wsextract miniz DEPENDS WinShunExtract)
+winshun_test(tst_dialogmemory INCLUDES app LIBRARIES wscore)
 winshun_test(tst_ofd LIBRARIES wscore wsextract miniz DEPENDS WinShunExtract)
 # The file grew past the object-file format's 65 536 sections (a Debug compile
 # has no /GL to pack them): C1128 stopped the whole Debug build.
@@ -873,7 +874,8 @@ winshun_test(tst_shunsync LIBRARIES wsshunsync DEFINITIONS SHUNSYNC_VECTORS="${P
 
 winshun_app_test(tst_placeholder 30 --preview-results --placeholder --renderer d3d11)
 winshun_test(tst_calendar SOURCES calendar-plugin/Planner.cpp calendar-plugin/Planner.h
-    INCLUDES calendar-plugin core LIBRARIES wsplugin Qt6::QmlIntegration
+    calendar-plugin/Clock.cpp calendar-plugin/Clock.h
+    INCLUDES calendar-plugin core LIBRARIES wsplugin Qt6::QmlIntegration user32 ole32
     DEFINITIONS WINSHUN_CALENDAR_MANIFEST="${CMAKE_BINARY_DIR}/generated/winshun.calendar.json")
 winshun_test(tst_yiyan DEFINITIONS YIYAN_EXE="$<TARGET_FILE:WinShunYiyan>" DEPENDS WinShunYiyan WinShunPluginHost)
 

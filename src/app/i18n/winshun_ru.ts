@@ -827,6 +827,18 @@
         <translation>Автопереход диалогов к папке из файлового менеджера</translation>
     </message>
     <message>
+        <source>按程序记住上次打开的文件夹</source>
+        <translation>Запоминать последнюю папку для каждой программы</translation>
+    </message>
+    <message>
+        <source>记住;记忆;上次;文件夹;目录;程序;对话框;另存为;自动定位;Listary</source>
+        <translation>запоминать;память;последняя;папка;каталог;программа;диалог;сохранить;Listary</translation>
+    </message>
+    <message>
+        <source>每个程序下次弹出打开/保存对话框时自动定位到它上次用过的文件夹；已开启上方自动跟随且有文件管理器打开时优先跟随文件管理器</source>
+        <translation>Автоматически открывать последнюю папку программы в диалогах «Открыть/Сохранить»; при включённом автопереходе выше приоритет у открытого файлового менеджера</translation>
+    </message>
+    <message>
         <source>什么时候转</source>
         <translation>Когда переходить</translation>
     </message>
@@ -10492,6 +10504,18 @@
     <message>
         <source>对话框自动转到文件管理器的文件夹</source>
         <translation>Диалоговые окна автоматически переходят в папку файловый менеджер</translation>
+    </message>
+    <message>
+        <source>按程序记住上次打开的文件夹</source>
+        <translation>Запоминать последнюю папку для каждой программы</translation>
+    </message>
+    <message>
+        <source>记住;记忆;上次;文件夹;目录;程序;对话框;另存为;自动定位;Listary</source>
+        <translation>запоминать;память;последняя;папка;каталог;программа;диалог;сохранить;Listary</translation>
+    </message>
+    <message>
+        <source>每个程序下次弹出打开/保存对话框时自动定位到它上次用过的文件夹；已开启上方自动跟随且有文件管理器打开时优先跟随文件管理器</source>
+        <translation>Автоматически открывать последнюю папку программы в диалогах «Открыть/Сохранить»; при включённом автопереходе выше приоритет у открытого файлового менеджера</translation>
     </message>
     <message>
         <source>自动跳转;跟随;对话框;另存为;资源管理器;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles</source>

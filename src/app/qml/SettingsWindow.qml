@@ -8590,26 +8590,16 @@ Window {
 
                 SettingRow {
                     id: dialogBarSuggestionSourcesRow
-                    sub: true
-                    shown: window.editor.dialogBar
-                    stackControl: true
+                    sub: true; shown: window.editor.dialogBar; stackControl: true
                     title: qsTr("常用位置里列出的内容")
                     keywords: qsTr("常用位置;弹出;已打开;目录;文件夹;剪贴板;收藏夹;最近;隐私;对话框;open;clipboard;favorites;recent;privacy").split(";")
                     tip: qsTr("全部取消则只保留搜索。“最近使用”取自 Windows 与 Win顺 历史（不含网络盘），关闭“记住搜索和打开过的项目”后不列；打开文件窗列最近文件，其余列文件夹")
-
                     ScopeTabs {
                         objectName: "dialogBarSuggestionSourcesTabs"
-                        multiSelect: true
-                        dpr: window.dpr
+                        multiSelect: true; dpr: window.dpr
                         labels: [qsTr("已打开文件夹"), qsTr("剪贴板"), qsTr("收藏夹"), qsTr("最近使用")]
-                        checkedIndices: {
-                            const list = []
-                            if (window.editor.dialogBarSuggestOpen) list.push(0)
-                            if (window.editor.dialogBarSuggestClipboard) list.push(1)
-                            if (window.editor.dialogBarSuggestFavorites) list.push(2)
-                            if (window.editor.dialogBarSuggestRecent) list.push(3)
-                            return list
-                        }
+                        checkedIndices: [window.editor.dialogBarSuggestOpen ? 0 : -1, window.editor.dialogBarSuggestClipboard ? 1 : -1,
+                            window.editor.dialogBarSuggestFavorites ? 2 : -1, window.editor.dialogBarSuggestRecent ? 3 : -1].filter(i => i >= 0)
                         onToggled: (index, on) => {
                             if (index === 0) window.editor.dialogBarSuggestOpen = on
                             else if (index === 1) window.editor.dialogBarSuggestClipboard = on
@@ -8618,34 +8608,31 @@ Window {
                         }
                     }
                 }
-
                 SettingRow {
                     title: qsTr("对话框自动转到文件管理器的文件夹")
                     keywords: qsTr("自动跳转;跟随;对话框;另存为;资源管理器;Total Commander;Directory Opus;XYplorer;Pulse;OneCommander;Arke;Tessoa;Rustyfiles").split(";")
                     unlocks: [dialogAutoJumpWhenRow]
-
-                    ToggleSwitch {
-                        dpr: window.dpr
-                        checked: window.editor.dialogAutoJump
-                        onToggled: (on) => window.editor.dialogAutoJump = on
-                    }
+                    ToggleSwitch { dpr: window.dpr; checked: window.editor.dialogAutoJump; onToggled: (on) => window.editor.dialogAutoJump = on }
                 }
-
                 SettingRow {
                     id: dialogAutoJumpWhenRow
-                    sub: true
-                    shown: window.editor.dialogAutoJump
+                    sub: true; shown: window.editor.dialogAutoJump
                     title: qsTr("什么时候转")
                     keywords: qsTr("自动跳转;切回来;上次保存的位置;对话框").split(";")
                     description: window.editor.dialogAutoJumpWhen === "back"
-                                 ? qsTr("从文件管理器切回对话框时再转过去")
-                                 : qsTr("对话框一出现即转过去；可点“回到…”恢复原位置")
-
+                                 ? qsTr("从文件管理器切回对话框时再转过去") : qsTr("对话框一出现即转过去；可点“回到…”恢复原位置")
                     ScopeTabs {
                         labels: [qsTr("打开时"), qsTr("切回来时")]
                         current: window.editor.dialogAutoJumpWhen === "back" ? 1 : 0
                         onActivated: (index) => window.editor.dialogAutoJumpWhen = index === 1 ? "back" : "open"
                     }
+                }
+                SettingRow {
+                    objectName: "dialogRememberFolderRow"
+                    title: qsTr("按程序记住上次打开的文件夹")
+                    keywords: qsTr("记住;记忆;上次;文件夹;目录;程序;对话框;另存为;自动定位;Listary").split(";")
+                    description: qsTr("每个程序下次弹出打开/保存对话框时自动定位到它上次用过的文件夹；已开启上方自动跟随且有文件管理器打开时优先跟随文件管理器")
+                    ToggleSwitch { dpr: window.dpr; checked: window.editor.dialogRememberFolder; onToggled: (on) => window.editor.dialogRememberFolder = on }
                 }
 
                 SettingRow {

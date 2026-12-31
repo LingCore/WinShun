@@ -3,6 +3,7 @@
 // AppPlugins.cpp, AppAi.cpp and AppTray.cpp.
 #include "App.h"
 #include "AppParts.h"
+#include "DialogMemory.h"
 #include "DialogRuleStore.h"
 #include "platform/PluginHotkeys.h"
 #include "platform/PointerWatch.h"

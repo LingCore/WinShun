@@ -78,6 +78,7 @@ class PluginSettings;
 class ComWorker;
 class DialogBar;
 class DialogJump;
+class DialogMemory;
 class DialogRuleStore;
 class Favorites;
 class FilePreview;
@@ -1174,6 +1175,7 @@ private:
     // the dialogs' following, or when the settings page asks for it.
     std::unique_ptr<DialogRuleStore> m_dialogRules;
     DialogRuleStore& dialogRules();
+    std::unique_ptr<DialogMemory> m_dialogMemory; // per-program remembered folder for file dialogs
     std::unique_ptr<ServiceDialogNav> m_serviceNav; // navigates elevated dialogs via the service (#104)
     QDeadlineTimer m_barFocusDeadline; // gone back to from the clipboard: until then, it takes the keyboard as it shows
     std::unique_ptr<Placement> m_placement; // where the launcher opens; moving it

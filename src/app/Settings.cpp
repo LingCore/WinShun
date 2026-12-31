@@ -1235,6 +1235,7 @@ void Settings::load()
         dialogAutoJumpWhen = d.dialogAutoJumpWhen;
     // Turned on before there was the question: no need to ask.
     dialogAutoJumpAsked = readOrDefault(s, u"Launcher/DialogAutoJumpAsked"_s, dialogAutoJump);
+    dialogRememberFolder = readOrDefault(s, u"Launcher/DialogRememberFolder"_s, d.dialogRememberFolder);
     dialogBarExcludedApps = readOrDefault(s, u"Launcher/DialogBarExcludedApps"_s, d.dialogBarExcludedApps);
     fileManager = readOrDefault(s, u"Launcher/FileManager"_s, d.fileManager).trimmed().toLower();
     if (std::ranges::none_of(filemanager::kSettingNames, [&](const auto& entry) { return fileManager == QLatin1StringView(entry.second); }))
@@ -1914,6 +1915,7 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Launcher/DialogAutoJump"_s, dialogAutoJump);
     s.setValue(u"Launcher/DialogAutoJumpWhen"_s, dialogAutoJumpWhen);
     s.setValue(u"Launcher/DialogAutoJumpAsked"_s, dialogAutoJumpAsked);
+    s.setValue(u"Launcher/DialogRememberFolder"_s, dialogRememberFolder);
     s.setValue(u"Launcher/DialogBarExcludedApps"_s, dialogBarExcludedApps);
     s.setValue(u"Launcher/FileManager"_s, fileManager);
     s.setValue(u"Launcher/FileManagerOpenCommand"_s, fileManagerOpenCommand);
