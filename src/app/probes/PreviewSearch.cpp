@@ -1974,9 +1974,13 @@ bool checkPreviewReveal(QQmlEngine* engine, const QDir& output)
         pump(20);
         check(!lookWin->isVisible() && !isCloaked(lookWin), u"#844: closed preview is hidden and not left cloaked"_s);
         const auto closed = quickLook.diagnosticStatus().value(u"last_closed"_s).toObject();
+        const auto closedRect = closed.value(u"rect"_s).toArray();
         check(closed.value(u"visible"_s).toBool() && closed.value(u"on_monitor"_s).toBool()
-                && !closed.value(u"cloaked"_s).toBool(true),
-            u"diagnostics retain the preview's display state from before it was hidden"_s);
+                && closed.value(u"topmost"_s).toBool() && !closed.value(u"cloaked"_s).toBool(true)
+                && closed.value(u"cloaked_bits"_s).toInt(-1) == 0 && !closed.value(u"preview_cloaked"_s).toBool(true)
+                && !closed.value(u"reveal_pending"_s).toBool(true) && closed.value(u"reason"_s).toString() == u"asked"_s
+                && closedRect.size() == 4 && closedRect.at(2).toInt() > 0 && closedRect.at(3).toInt() > 0,
+            u"diagnostics retain the preview's display state, topmost, rect and reason from before it was hidden"_s);
 
         // #875: opening settings changes the foreground, and the second
         // report falls inside the journal's throttle for the same reason.

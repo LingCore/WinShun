@@ -263,6 +263,9 @@ public:
     // That window is the preview's (a click on it is not a click elsewhere).
     bool owns(HWND window) const;
     QQuickWindow* window() const { return m_window; }
+    bool cloaked() const { return m_cloaked; }
+    bool revealPending() const { return m_reveal.pending(); }
+    bool revealTimedOut() const { return m_reveal.timedOut(); }
 
     Kind kind() const { return m_kind; }
     QString name() const { return m_shown.name; }

@@ -129,6 +129,7 @@ private:
     bool giveSpaceBack();
     void countForHint();
     void journal(const QString& step, QJsonObject details = {});
+    void closeWithReason(const char* why);
 
     const QString m_stateFile;
     std::unique_ptr<FilePreview> m_preview;
