@@ -4800,12 +4800,28 @@
         <translation>縮放 / 透明度</translation>
     </message>
     <message>
+        <source>中键拖动</source>
+        <translation>中鍵拖動</translation>
+    </message>
+    <message>
+        <source>Shift+拖动</source>
+        <translation>Shift+拖動</translation>
+    </message>
+    <message>
+        <source>平移图片</source>
+        <translation>平移圖片</translation>
+    </message>
+    <message>
         <source>Alt+滚轮</source>
         <translation>Alt+滾輪</translation>
     </message>
     <message>
-        <source>滚动浏览</source>
-        <translation>捲動瀏覽</translation>
+        <source>Shift+滚轮</source>
+        <translation>Shift+滾輪</translation>
+    </message>
+    <message>
+        <source>上下 / 左右滚动</source>
+        <translation>上下 / 左右捲動</translation>
     </message>
     <message>
         <source>截图设置里可关闭</source>
@@ -5245,12 +5261,12 @@
         <translation>編輯後不再是透明底</translation>
     </message>
     <message>
-        <source>Alt+滚轮 滚动 · PgUp/PgDn 翻页</source>
-        <translation>Alt+滾輪 捲動 · PgUp/PgDn 翻頁</translation>
+        <source>中键或 Shift+拖动 平移 · Alt+滚轮 滚动</source>
+        <translation>中鍵或 Shift+拖動 平移 · Alt+滾輪 捲動</translation>
     </message>
     <message>
-        <source>%1% · Alt+滚轮 / Shift+滚轮 滚动</source>
-        <translation>%1% · Alt+滾輪 / Shift+滾輪 捲動</translation>
+        <source>%1% · 中键或 Shift+拖动 平移 · Alt+滚轮 滚动</source>
+        <translation>%1% · 中鍵或 Shift+拖動 平移 · Alt+滾輪 捲動</translation>
     </message>
 </context>
 <context>

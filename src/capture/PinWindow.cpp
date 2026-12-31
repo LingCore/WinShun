@@ -328,7 +328,7 @@ PinWindow::PinWindow(const QImage& image, QPoint origin, Host host, std::optiona
     ::SetForegroundWindow(m_hwnd); // Esc closes it at once; Win顺 is in front (the overlay was)
     if (fitAbout && canScroll()) {
         m_scrollHintShown = true;
-        showHint(QCoreApplication::translate("ws::capture::PinWindow", "Alt+滚轮 滚动 · PgUp/PgDn 翻页"), 2400);
+        showHint(QCoreApplication::translate("ws::capture::PinWindow", "中键或 Shift+拖动 平移 · Alt+滚轮 滚动"), 2400);
         syncPills();
     }
 }
@@ -851,7 +851,8 @@ int PinWindow::hitScrollbar(QPoint cursor) const
 void PinWindow::updateScrollHover(QPoint cursor)
 {
     const int hot = m_scrollDrag != 0 ? m_scrollDrag
-        : (m_dragging || m_picking || m_closePressed || m_menuPressed || closeButton().contains(cursor) || menuButton().contains(cursor))
+        : (m_dragging || m_panning || m_middleDown || m_picking || m_closePressed || m_menuPressed
+              || closeButton().contains(cursor) || menuButton().contains(cursor))
         ? 0
         : hitScrollbar(cursor);
     if (hot != m_scrollHot) {
@@ -1226,7 +1227,7 @@ void PinWindow::showTranslateTipFor(int blockIndex)
 void PinWindow::updateTranslateHover(QPoint cursor)
 {
     if (!m_hwnd || m_form != PinForm::Full || !m_translationShown || m_translateLayout.isEmpty()
-        || m_dragging || m_picking || m_closePressed || m_menuPressed || m_scrollDrag != 0
+        || m_dragging || m_panning || m_middleDown || m_picking || m_closePressed || m_menuPressed || m_scrollDrag != 0
         || closeButton().contains(cursor) || menuButton().contains(cursor) || hitScrollbar(cursor) != 0) {
         if (m_hoveredTranslateBlock != -1) {
             m_hoveredTranslateBlock = -1;
@@ -1430,7 +1431,7 @@ void PinWindow::setZoom(double zoom, QPoint cursor)
     const int pct = static_cast<int>(std::lround(zoom * 100));
     if (!wasScrollable && canScroll() && !m_scrollHintShown) {
         m_scrollHintShown = true;
-        showHint(QCoreApplication::translate("ws::capture::PinWindow", "%1% · Alt+滚轮 / Shift+滚轮 滚动").arg(pct), 2400);
+        showHint(QCoreApplication::translate("ws::capture::PinWindow", "%1% · 中键或 Shift+拖动 平移 · Alt+滚轮 滚动").arg(pct), 2400);
     } else {
         showHint(QString::number(pct) + u'%', kHintHoldMs);
     }
@@ -2471,10 +2472,24 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
         }
         return 0;
     case WM_RBUTTONDOWN:
+        if (m_host.input)
+            m_host.input(this, PinInput::Press);
+        break; // the menu comes with the button up (WM_CONTEXTMENU)
     case WM_MBUTTONDOWN:
         if (m_host.input)
             m_host.input(this, PinInput::Press);
-        break; // the menu comes with the button up (WM_CONTEXTMENU), the middle button's tile too
+        dismissAutoReadyPill();
+        hideTranslateTip();
+        m_press = cursorNow();
+        m_moved = false;
+        if (m_form == PinForm::Full && canScroll()) {
+            m_middleDown = true;
+            m_panning = false;
+            m_panStartScroll = m_scroll;
+            ::SetCapture(hwnd);
+            return 0;
+        }
+        break;
     case WM_RBUTTONUP:
         if (m_host.input)
             m_host.input(this, PinInput::Release);
@@ -2496,12 +2511,16 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
             shape = IDC_ARROW;
         } else if (m_picking) {
             shape = IDC_IBEAM;
+        } else if (m_panning) {
+            shape = IDC_HAND;
         } else {
             const Corner corner = m_corner != Corner::None ? m_corner : cornerAt(pictureRect(), at, reach);
             if (corner == Corner::TopLeft || corner == Corner::BottomRight)
                 shape = IDC_SIZENWSE;
             else if (corner == Corner::TopRight || corner == Corner::BottomLeft)
                 shape = IDC_SIZENESW;
+            else if (!m_dragging && canScroll() && ::GetKeyState(VK_SHIFT) < 0)
+                shape = IDC_HAND;
             else if (!m_dragging && canDirectSelect() && ::GetKeyState(VK_MENU) >= 0 && hitText(at))
                 shape = IDC_IBEAM;
         }
@@ -2569,6 +2588,17 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
         if (m_form == PinForm::Full) {
             m_corner = cornerAt(pictureRect(), at, reach);
             m_scrollResize = m_corner != Corner::None && canScroll();
+            const bool shiftHeld = (wParam & MK_SHIFT) != 0 || ::GetKeyState(VK_SHIFT) < 0;
+            if (m_corner == Corner::None && canScroll() && shiftHeld) {
+                if (!m_picked.isEmpty())
+                    clearSelection();
+                m_panning = true;
+                m_middleDown = false;
+                m_panStartScroll = m_scroll;
+                ::SetCapture(hwnd);
+                refreshCursor();
+                return 0;
+            }
             if (m_corner == Corner::None && canDirectSelect() && ::GetKeyState(VK_MENU) >= 0 && hitText(at)) {
                 m_picking = true;
                 m_pickDirect = true;
@@ -2609,6 +2639,16 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
         }
         if (m_scrollDrag != 0 && ::GetCapture() == hwnd) {
             dragScrollbar(cursorNow());
+        } else if ((m_panning || m_middleDown) && ::GetCapture() == hwnd) {
+            const QPoint at = cursorNow();
+            if (!m_panning) {
+                if ((at - m_press).manhattanLength() <= std::max(3, static_cast<int>(std::lround(3 * dpr()))))
+                    return 0;
+                m_panning = true;
+                m_moved = true;
+                refreshCursor();
+            }
+            scrollTo(m_panStartScroll - (at - m_press));
         } else if (m_closePressed || m_menuPressed) {
             // The button stays down on the close or the menu button; nothing moves.
         } else if (m_picking && ::GetCapture() == hwnd) {
@@ -2673,6 +2713,13 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
             render();
             return 0;
         }
+        if (m_panning && !m_middleDown) {
+            m_panning = false;
+            if (::GetCapture() == hwnd)
+                ::ReleaseCapture();
+            refreshCursor();
+            return 0;
+        }
         if (m_closePressed) {
             const bool on = closeButton().contains(cursorNow());
             m_closePressed = false;
@@ -2731,6 +2778,8 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
             return 0;
         }
         m_dragging = false;
+        m_panning = false;
+        m_middleDown = false;
         m_corner = Corner::None;
         m_scrollResize = false;
         if (::GetCapture() == hwnd)
@@ -2746,6 +2795,16 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
     case WM_MBUTTONUP:
         if (m_host.input)
             m_host.input(this, PinInput::Release);
+        if (m_middleDown) {
+            const bool panned = m_panning;
+            m_middleDown = false;
+            m_panning = false;
+            if (::GetCapture() == hwnd)
+                ::ReleaseCapture();
+            refreshCursor();
+            if (panned)
+                return 0;
+        }
         if (m_form == PinForm::Full)
             collapse(PinForm::Tile);
         else
@@ -2787,6 +2846,8 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
             render();
         }
         m_dragging = false;
+        m_panning = false;
+        m_middleDown = false;
         m_corner = Corner::None;
         m_scrollResize = false;
         settleEdgeTab(); // a drag taken away (Alt+Tab): the tab rests where it got to
@@ -2913,12 +2974,12 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
         break;
     case WM_SYSKEYUP:
     case WM_KEYUP:
-        if (wParam == VK_MENU)
+        if (wParam == VK_MENU || wParam == VK_SHIFT)
             refreshCursor();
         break;
     case WM_SYSKEYDOWN: // Alt chords and F10 come here; what is not ours goes to Windows (Alt+F4)
     case WM_KEYDOWN: {
-        if (wParam == VK_MENU)
+        if (wParam == VK_MENU || wParam == VK_SHIFT)
             refreshCursor();
         const bool ctrl = ::GetKeyState(VK_CONTROL) < 0;
         const bool shift = ::GetKeyState(VK_SHIFT) < 0;

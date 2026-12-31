@@ -985,11 +985,11 @@ private slots:
         qInfo() << "Ultra-tall pin (1000x30000 @" << int(std::lround(upin.zoom() * 100)) << "%) 40 scroll frames:" << elapsedMs << "ms, viewport" << upin.pictureRect().size();
         QVERIFY(upin.scrollOffset().y() > 0);
 
-        // Key card adds the scroll row only when scrollable.
+        // Key card adds the pan and scroll rows only when scrollable.
         const CaptureKeys keys;
         const auto normalRows = pinKeyRows(keys, false, false, false, false, false);
         const auto scrollRows = pinKeyRows(keys, false, false, false, false, true);
-        QCOMPARE(scrollRows.size(), normalRows.size() + 1);
+        QCOMPARE(scrollRows.size(), normalRows.size() + 2);
     }
 
     // A regular large picture (e.g. 2600x1500 on a 1080p screen) opens fitted
@@ -1019,6 +1019,80 @@ private slots:
         ::SendMessageW(pin.hwnd(), WM_KEYDOWN, VK_OEM_PLUS, 0);
         QVERIFY2(!pin.hintText().contains(u"Alt+"_s) && pin.hintText().endsWith(u'%'),
             qPrintable(u"expected compact zoom percent after hint shown once, got: %1"_s.arg(pin.hintText())));
+    }
+
+    // Middle-button drag and Shift+left-button drag pan a zoomed scrollable pin
+    // in 2D without moving the window or collapsing to a tile, while plain left
+    // drag still moves the window and a stationary middle click still collapses (#928).
+    void middleAndShiftDragPanScrollablePin()
+    {
+        const DPI_AWARENESS_CONTEXT was = ::SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        const auto restoreDpi = qScopeGuard([was] { ::SetThreadDpiAwarenessContext(was); });
+
+        QPoint fakeCursor(300, 300);
+        PinWindow::Host host;
+        host.cursor = [&] { return fakeCursor; };
+
+        QImage big(3600, 2400, QImage::Format_RGB32);
+        big.fill(QColor(15, 25, 35));
+        const QPoint anchor(150, 120);
+        PinWindow pin(big, anchor, std::move(host), anchor);
+        QVERIFY(pin.hwnd());
+        QVERIFY(!pin.canScroll());
+
+        // Zoom until both X and Y can scroll.
+        for (int i = 0; i < 12 && !(pin.canScrollX() && pin.canScrollY()); ++i)
+            ::SendMessageW(pin.hwnd(), WM_KEYDOWN, VK_OEM_PLUS, 0);
+        QVERIFY(pin.canScrollX() && pin.canScrollY());
+        pin.scrollTo(QPoint(120, 120));
+        const QPoint originBefore = pin.pictureRect().topLeft();
+        const QPoint scrollBefore = pin.scrollOffset();
+
+        // Middle-button drag pans content (dragging pointer left/up increases scroll).
+        fakeCursor = pin.pictureRect().center();
+        ::SendMessageW(pin.hwnd(), WM_MBUTTONDOWN, MK_MBUTTON, 0);
+        fakeCursor += QPoint(-60, -45);
+        ::SendMessageW(pin.hwnd(), WM_MOUSEMOVE, MK_MBUTTON, 0);
+        ::SendMessageW(pin.hwnd(), WM_MBUTTONUP, 0, 0);
+        QCOMPARE(pin.form(), PinForm::Full); // drag did NOT collapse to tile
+        QCOMPARE(pin.pictureRect().topLeft(), originBefore); // window did NOT move
+        QVERIFY2(pin.scrollOffset().x() > scrollBefore.x() && pin.scrollOffset().y() > scrollBefore.y(),
+            qPrintable(u"expected middle drag to pan scroll from (%1,%2), got (%3,%4)"_s
+                           .arg(scrollBefore.x())
+                           .arg(scrollBefore.y())
+                           .arg(pin.scrollOffset().x())
+                           .arg(pin.scrollOffset().y())));
+
+        // Shift+left-button drag also pans content without moving the window.
+        const QPoint scrollMid = pin.scrollOffset();
+        fakeCursor = pin.pictureRect().center();
+        ::SendMessageW(pin.hwnd(), WM_LBUTTONDOWN, MK_LBUTTON | MK_SHIFT, 0);
+        fakeCursor += QPoint(40, 30);
+        ::SendMessageW(pin.hwnd(), WM_MOUSEMOVE, MK_LBUTTON | MK_SHIFT, 0);
+        ::SendMessageW(pin.hwnd(), WM_LBUTTONUP, MK_SHIFT, 0);
+        QCOMPARE(pin.pictureRect().topLeft(), originBefore);
+        QVERIFY2(pin.scrollOffset().x() < scrollMid.x() && pin.scrollOffset().y() < scrollMid.y(),
+            qPrintable(u"expected Shift+drag to pan back from (%1,%2), got (%3,%4)"_s
+                           .arg(scrollMid.x())
+                           .arg(scrollMid.y())
+                           .arg(pin.scrollOffset().x())
+                           .arg(pin.scrollOffset().y())));
+
+        // Plain left-button drag still moves the pin window itself.
+        const QPoint scrollAfterPan = pin.scrollOffset();
+        fakeCursor = pin.pictureRect().center();
+        ::SendMessageW(pin.hwnd(), WM_LBUTTONDOWN, MK_LBUTTON, 0);
+        fakeCursor += QPoint(25, 20);
+        ::SendMessageW(pin.hwnd(), WM_MOUSEMOVE, MK_LBUTTON, 0);
+        ::SendMessageW(pin.hwnd(), WM_LBUTTONUP, 0, 0);
+        QCOMPARE(pin.pictureRect().topLeft(), originBefore + QPoint(25, 20));
+        QCOMPARE(pin.scrollOffset(), scrollAfterPan);
+
+        // Stationary middle click still collapses to a tile.
+        fakeCursor = pin.pictureRect().center();
+        ::SendMessageW(pin.hwnd(), WM_MBUTTONDOWN, MK_MBUTTON, 0);
+        ::SendMessageW(pin.hwnd(), WM_MBUTTONUP, 0, 0);
+        QCOMPARE(pin.form(), PinForm::Tile);
     }
 
     // Cached OCR lines and translation blocks remember which OCR model produced

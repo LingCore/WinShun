@@ -4802,12 +4802,28 @@ Esc — отмена</translation>
         <translation>Зум / прозрачность</translation>
     </message>
     <message>
+        <source>中键拖动</source>
+        <translation>СКМ+перетаск.</translation>
+    </message>
+    <message>
+        <source>Shift+拖动</source>
+        <translation>Shift+перетаск.</translation>
+    </message>
+    <message>
+        <source>平移图片</source>
+        <translation>Сдвиг изображения</translation>
+    </message>
+    <message>
         <source>Alt+滚轮</source>
         <translation>Alt+колесо</translation>
     </message>
     <message>
-        <source>滚动浏览</source>
-        <translation>Прокрутка</translation>
+        <source>Shift+滚轮</source>
+        <translation>Shift+колесо</translation>
+    </message>
+    <message>
+        <source>上下 / 左右滚动</source>
+        <translation>Прокрутка (верт. / гориз.)</translation>
     </message>
     <message>
         <source>截图设置里可关闭</source>
@@ -5247,12 +5263,12 @@ Esc — отмена</translation>
         <translation>После редактирования больше не прозрачный фон</translation>
     </message>
     <message>
-        <source>Alt+滚轮 滚动 · PgUp/PgDn 翻页</source>
-        <translation>Alt+колесо: прокрутка · PgUp/PgDn: листание</translation>
+        <source>中键或 Shift+拖动 平移 · Alt+滚轮 滚动</source>
+        <translation>СКМ / Shift+перетаск.: сдвиг · Alt+колесо: прокрутка</translation>
     </message>
     <message>
-        <source>%1% · Alt+滚轮 / Shift+滚轮 滚动</source>
-        <translation>%1% · Alt+колесо / Shift+колесо: прокрутка</translation>
+        <source>%1% · 中键或 Shift+拖动 平移 · Alt+滚轮 滚动</source>
+        <translation>%1% · СКМ / Shift+перетаск.: сдвиг · Alt+колесо</translation>
     </message>
 </context>
 <context>

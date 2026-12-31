@@ -4802,12 +4802,28 @@ Click Edit (Enter), then drag an edge to crop or use the redaction tool.</transl
         <translation>Zoom / opacity</translation>
     </message>
     <message>
+        <source>中键拖动</source>
+        <translation>Middle-drag</translation>
+    </message>
+    <message>
+        <source>Shift+拖动</source>
+        <translation>Shift+drag</translation>
+    </message>
+    <message>
+        <source>平移图片</source>
+        <translation>Pan image</translation>
+    </message>
+    <message>
         <source>Alt+滚轮</source>
         <translation>Alt+wheel</translation>
     </message>
     <message>
-        <source>滚动浏览</source>
-        <translation>Scroll</translation>
+        <source>Shift+滚轮</source>
+        <translation>Shift+wheel</translation>
+    </message>
+    <message>
+        <source>上下 / 左右滚动</source>
+        <translation>Scroll vertically / horizontally</translation>
     </message>
     <message>
         <source>截图设置里可关闭</source>
@@ -5247,12 +5263,12 @@ Click Edit (Enter), then drag an edge to crop or use the redaction tool.</transl
         <translation>No longer see-through after editing</translation>
     </message>
     <message>
-        <source>Alt+滚轮 滚动 · PgUp/PgDn 翻页</source>
-        <translation>Alt+wheel to scroll · PgUp/PgDn to page</translation>
+        <source>中键或 Shift+拖动 平移 · Alt+滚轮 滚动</source>
+        <translation>Middle or Shift+drag to pan · Alt+wheel to scroll</translation>
     </message>
     <message>
-        <source>%1% · Alt+滚轮 / Shift+滚轮 滚动</source>
-        <translation>%1% · Alt+wheel / Shift+wheel to scroll</translation>
+        <source>%1% · 中键或 Shift+拖动 平移 · Alt+滚轮 滚动</source>
+        <translation>%1% · Middle or Shift+drag to pan · Alt+wheel to scroll</translation>
     </message>
 </context>
 <context>

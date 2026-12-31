@@ -503,7 +503,10 @@ private:
     int m_revision = 0;
     bool m_hintStays = false;
     bool m_dragging = false;
+    bool m_panning = false;
+    bool m_middleDown = false;
     QPoint m_grab; // the cursor less m_origin at the press
+    QPoint m_panStartScroll; // m_scroll at the pan press
     int m_wheel = 0; // wheel delta not yet a whole notch (touchpads)
     // "150%", "透明度 80%", "正在翻译…", "Tab 看原文" in a floating pill beside the picture (#164, #191).
     QString m_hint;
