@@ -119,4 +119,32 @@ bool DialogBarVisibility::isRevealed() const
     return cloaked == 0;
 }
 
+QJsonObject DialogBarVisibility::openingState() const
+{
+    using namespace Qt::StringLiterals;
+    // Do not create a native window just to diagnose a missing one.
+    const HWND bar = m_window && m_window->handle() ? reinterpret_cast<HWND>(m_window->winId()) : nullptr;
+    QJsonObject state {{u"qt_visible"_s, m_window && m_window->isVisible()},
+        {u"pending"_s, m_pending.load() != 0}, {u"native_visible"_s, ::IsWindowVisible(bar) != FALSE}};
+    if (!bar)
+        return state;
+    state.insert(u"iconic"_s, ::IsIconic(bar) != FALSE);
+    state.insert(u"topmost"_s, (::GetWindowLongPtrW(bar, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0);
+    state.insert(u"bar_front"_s, ::GetForegroundWindow() == bar);
+    DWORD cloaked = 0;
+    if (SUCCEEDED(::DwmGetWindowAttribute(bar, DWMWA_CLOAKED, &cloaked, sizeof cloaked)))
+        state.insert(u"cloaked"_s, static_cast<int>(cloaked));
+    RECT rect {};
+    if (::GetWindowRect(bar, &rect)) {
+        const bool onScreen = ::MonitorFromRect(&rect, MONITOR_DEFAULTTONULL) != nullptr;
+        state.insert(u"on_screen"_s, onScreen);
+        // A hit at the centre is one observation, not proof of full visibility.
+        if (onScreen && ::IsWindowVisible(bar) && !::IsIconic(bar)) {
+            const POINT centre {(rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2};
+            state.insert(u"centre_hit"_s, ::GetAncestor(::WindowFromPoint(centre), GA_ROOT) == bar);
+        }
+    }
+    return state;
+}
+
 } // namespace ws

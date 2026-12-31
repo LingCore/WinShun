@@ -930,7 +930,12 @@ void DialogJump::go(HWND dialog, std::wstring path, filedialog::Destination dest
             return;
         }
         if (destination == filedialog::Destination::FileLocation) {
-            const bool went = inFront && filedialog::revealFile(dialog, path);
+            if (!inFront) {
+                // No move was attempted. lastMoveTrace() still describes the previous request.
+                recordSkipped("bar-file-location"_L1, dialog, "not-front"_L1);
+                return;
+            }
+            const bool went = filedialog::revealFile(dialog, path);
             recordMove("bar-file-location"_L1, dialog, went, began);
             if (went && m_rememberFolder && m_callbacks.rememberFolder) {
                 const QFileInfo info(QString::fromStdWString(path));
@@ -942,7 +947,7 @@ void DialogJump::go(HWND dialog, std::wstring path, filedialog::Destination dest
         if (destination == filedialog::Destination::Folder) {
             const std::wstring dest = jumptargets::destination(path, false);
             const bool went = filedialog::goTo(dialog, dest);
-            recordMove("bar-folder"_L1, dialog, went, began, path);
+            recordMove("bar-folder"_L1, dialog, went, began, dest);
             if (went && m_rememberFolder && m_callbacks.rememberFolder)
                 m_callbacks.rememberFolder(foreground::programOf(dialog), dest);
             if (!went)
@@ -956,7 +961,7 @@ void DialogJump::go(HWND dialog, std::wstring path, filedialog::Destination dest
             const QString folder = QDir::toNativeSeparators(info.isDir() ? info.filePath() : info.path());
             m_callbacks.rememberFolder(foreground::programOf(dialog), folder.toStdWString());
         }
-        if (!open) // opened, the dialog is gone: nothing of it to tell
+        if (!open || !went) // on successful Open the dialog is gone
             recordMove("bar-file"_L1, dialog, went, began);
         if (!went)
             qWarning() << "The file dialog did not take a file found in it";

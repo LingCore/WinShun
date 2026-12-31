@@ -6,6 +6,7 @@
 #include <QCoreApplication>
 #include <QEvent>
 #include <QGuiApplication>
+#include <QJsonObject>
 #include <QQuickItem>
 #include <QResizeEvent>
 #include <QSignalBlocker>
@@ -403,6 +404,31 @@ private slots:
         }
         window.resize(540, 62); // and a size it does get
         QTRY_COMPARE(window.contentItem()->size(), QSizeF(540, 62));
+    }
+
+    // #932: a frame was presented, but that does not say whether the bar
+    // was still on the desktop when the user looked for it.
+    void openingStateTracksTheNativeWindowAfterReveal()
+    {
+        QQuickWindow window;
+        prepare(window);
+        ws::DialogBarVisibility visibility;
+        visibility.setWindow(&window);
+        visibility.show();
+        QTRY_VERIFY_WITH_TIMEOUT(visibility.isRevealed(), 1500);
+        const auto shown = visibility.openingState();
+        QCOMPARE(shown.value(QStringLiteral("native_visible")).toBool(), true);
+        QCOMPARE(shown.value(QStringLiteral("on_screen")).toBool(), true);
+        QCOMPARE(shown.value(QStringLiteral("cloaked")).toInt(-1), 0);
+
+        const int outside = ::GetSystemMetrics(SM_XVIRTUALSCREEN) + ::GetSystemMetrics(SM_CXVIRTUALSCREEN) + 200;
+        QVERIFY(::SetWindowPos(handle(window), nullptr, outside, 0, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE));
+        const auto away = visibility.openingState();
+        QCOMPARE(away.value(QStringLiteral("native_visible")).toBool(), true);
+        QCOMPARE(away.value(QStringLiteral("on_screen")).toBool(true), false);
+
+        visibility.hide();
+        QCOMPARE(visibility.openingState().value(QStringLiteral("native_visible")).toBool(true), false);
     }
 
     void timeoutShowsWindowWithoutFrameSignal()

@@ -465,6 +465,7 @@ private:
     static inline DialogBar* s_instance = nullptr; // the one there is, to place again
     void showWindow();
     void hideWindow();
+    void recordOpeningState(bool replaced);
     void follow(); // shown under the dialog, or hidden while it is not to be seen
     void lookForStrip(); // placed again once another program's strip is by the dialog (m_taken)
     void makeRoom(); // by the dialog, as it first shows: for the bar and the list
@@ -629,6 +630,7 @@ private:
         bool firstWindow = false;
         bool recorded = false;
     } m_openDiag;
+    QTimer m_openCheck;
     DialogBarVisibility m_visibility;
     recentfolders::Reader m_recentReader; // m_worker's only
     // Peeking out from behind the bar, off the dialog. Where place() put the

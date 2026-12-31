@@ -340,6 +340,10 @@ DialogBar::DialogBar(SearchEngine* engine, History* history, Favorites* favorite
     m_typingWait.setSingleShot(true);
     m_typingWait.setInterval(500ms); // refused the front: the keys go back to the dialog
     connect(&m_typingWait, &QTimer::timeout, this, [this] { finishTyping(false); });
+    // A dialog can take 300 ms to move and the bar another 300 ms to paint.
+    // Check once even if no frame made it to the reveal callback (#932).
+    m_openCheck.setSingleShot(true);
+    connect(&m_openCheck, &QTimer::timeout, this, [this] { recordOpeningState(false); });
     m_moveTimeout.setSingleShot(true);
     m_moveTimeout.setInterval(300ms); // it is busy, or keeps to a size of its own
     connect(&m_moveTimeout, &QTimer::timeout, this, [this] {
@@ -544,8 +548,33 @@ bool DialogBar::isShown() const
     return m_window && m_window->isVisible() && m_dialog;
 }
 
+void DialogBar::recordOpeningState(bool replaced)
+{
+    if (!diagnostics::enabled())
+        return;
+    auto state = m_visibility.openingState();
+    state.insert(u"program"_s, m_dialogApp);
+    state.insert(u"kind"_s, kindName(m_kind));
+    state.insert(u"elapsed_ms"_s, std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - m_openDiag.attachedAt).count());
+    state.insert(u"replaced"_s, replaced);
+    state.insert(u"revealed"_s, m_openDiag.recorded);
+    state.insert(u"following"_s, m_inFront);
+    state.insert(u"hidden"_s, hidden());
+    state.insert(u"dragged"_s, m_dragged);
+    state.insert(u"dialog_exists"_s, ::IsWindow(m_dialog) != FALSE);
+    state.insert(u"dialog_visible"_s, ::IsWindowVisible(m_dialog) != FALSE);
+    state.insert(u"dialog_front"_s, ::GetForegroundWindow() == m_dialog);
+    state.insert(u"hung"_s, ::IsHungAppWindow(m_dialog) != FALSE);
+    diagnostics::record(u"dialog-bar-check"_s, std::move(state));
+}
+
 void DialogBar::setDialog(HWND dialog, qint64 awaitMs, bool firstWindow)
 {
+    if (dialog && dialog != m_dialog && m_openCheck.isActive()) {
+        m_openCheck.stop();
+        recordOpeningState(true);
+    }
     m_inFront = dialog != nullptr;
     m_dragged = false; // let go of while not in front: no word of it comes
     if (!dialog) {
@@ -572,6 +601,8 @@ void DialogBar::setDialog(HWND dialog, qint64 awaitMs, bool firstWindow)
             .awaitMs = awaitMs,
             .firstWindow = firstWindow,
         };
+        if (diagnostics::enabled())
+            m_openCheck.start(800ms);
         m_pickerFolder.clear();
         m_dialogApp = programOf(dialog);
         m_side = m_place == Place::Auto ? Place::Below : m_place;

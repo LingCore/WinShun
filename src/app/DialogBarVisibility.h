@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QJsonObject>
 #include <QObject>
 #include <QPointer>
 #include <QQuickWindow>
@@ -23,6 +24,7 @@ public:
     void show(HWND dialog = nullptr, bool elevated = false);
     void hide();
     bool isRevealed() const;
+    QJsonObject openingState() const;
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
