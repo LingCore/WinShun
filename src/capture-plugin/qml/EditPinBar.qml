@@ -18,6 +18,7 @@ Window {
     readonly property real stripY: editor.toolbarBelow ? editor.toolbarRow : 0
     readonly property int rowsWidth: Math.ceil(Math.max(gripWidth + bar.implicitWidth,
                                                         status.implicitWidth + 2 * margin,
+                                                        cropHint.implicitWidth + status.implicitWidth + 3 * margin,
                                                         panel.visible ? panel.implicitWidth + status.implicitWidth + 3 * margin : 0))
 
     function onPixel(v) { return Math.round(v * dpr) / dpr }
@@ -147,13 +148,18 @@ Window {
             y: window.onPixel((strip.height - height) / 2)
         }
 
-        Text {
-            visible: !panel.visible && !smartHint.visible && (window.editor.cropEdgeHovered || window.annotation.cropping)
+        Text { // shown while idle with no tool, or at the crop's edge, where nothing else is said (#930)
+            id: cropHint
+            visible: !panel.visible && !smartHint.visible
+                     && (window.editor.cropEdgeHovered || window.annotation.cropping
+                         || (window.annotation.tool < 0 && !window.annotation.erasing))
             x: window.margin
+            width: Math.max(0, status.x - x - window.margin)
             anchors.verticalCenter: parent.verticalCenter
             text: qsTr("拖动边或角，裁剪图片")
             color: Theme.subtext
             font.pixelSize: Theme.fontCaption
+            elide: Text.ElideRight
         }
 
         AnnotateStylePanel {
