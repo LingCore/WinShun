@@ -2,6 +2,7 @@
 
 #include "FrameReveal.h"
 #include "PieGeometry.h"
+#include "RecentFolders.h"
 #include "platform/ComWorker.h"
 #include "platform/PieDrop.h"
 
@@ -137,6 +138,11 @@ class DropPie : public QObject, private piedrop::Handler {
     Q_PROPERTY(bool starFilled READ starFilled NOTIFY stateChanged FINAL)
     Q_PROPERTY(bool starDisabled READ starDisabled NOTIFY stateChanged FINAL)
     Q_PROPERTY(bool onStar READ onStar NOTIFY stateChanged FINAL)
+    // 最近: beside 收藏; hovering opens a column of recently used folders.
+    Q_PROPERTY(QRectF recentRect READ recentRect NOTIFY layoutChanged FINAL)
+    Q_PROPERTY(QString recentText READ recentText NOTIFY layoutChanged FINAL)
+    Q_PROPERTY(bool onRecent READ onRecent NOTIFY stateChanged FINAL)
+    Q_PROPERTY(bool recentOpened READ recentOpened NOTIFY stateChanged FINAL)
     // Up for files chosen already, not dragged (openFor): the pointer chooses
     // and a click puts them there.
     Q_PROPERTY(bool picking READ picking NOTIFY pickingChanged FINAL)
@@ -147,7 +153,11 @@ public:
     // Where 收藏 hands its change: unset, the favorites given are changed
     // here; the helper's goes to Win顺 (DropPieHelper).
     using FavoriteSink = std::function<void(const FavoriteRequest& request)>;
+    // Win顺's own recent-history snapshot, merged with Windows' Recent folders.
+    using RecentSource = std::function<QList<recentfolders::TimedPath>()>;
     static constexpr std::size_t kMaxStarItems = 10;
+    static constexpr int kMaxRecent = 12;
+    static constexpr int kRecentOpener = -2;
 
     // `operations` is the application's (it outlives the pie and waits for
     // copies under way when the application goes); `notify` tells the user
@@ -188,6 +198,9 @@ public:
     // object of its own over it as OLE would (--drop-pie-sources).
     IDropTarget* dropSite() { return takeDropSite() ? m_target.Get() : nullptr; }
     void setFavoriteSink(FavoriteSink sink) { m_favoriteSink = std::move(sink); }
+    void setRecentSource(RecentSource source) { m_recentSource = std::move(source); }
+    void setRecentFoldersForPreview(const QStringList& paths);
+    bool previewOpenRecent();
 
     // For files and folders on disk chosen already, at `pt` (a hotkey's,
     // GitHub #687: a mouse gesture cannot hold a file and press the key).
@@ -243,7 +256,7 @@ public:
     bool onFolder() const noexcept { return pointedFolder() != nullptr; }
     QVariantList columns() const { return m_columnItems; }
     QVariantList columnStates() const;
-    int openedSector() const noexcept { return m_columns.empty() ? -1 : m_columns.front().from; }
+    int openedSector() const noexcept { return m_columns.empty() || m_columns.front().from < 0 ? -1 : m_columns.front().from; }
     QString statusVerb() const { return m_statusVerb; }
     QString statusName() const { return m_statusName; }
     QString statusDetail() const { return m_statusDetail; }
@@ -254,6 +267,10 @@ public:
     bool starFilled() const noexcept { return starRemoves() != m_starChanged; }
     bool starDisabled() const noexcept { return m_star == Star::NotFiles || m_star == Star::TooMany; }
     bool onStar() const noexcept { return m_spot.part == Part::Star; }
+    QRectF recentRect() const noexcept { return m_recentRect; }
+    QString recentText() const;
+    bool onRecent() const noexcept { return m_spot.part == Part::Recent; }
+    bool recentOpened() const noexcept { return !m_columns.empty() && m_columns.front().from == kRecentOpener; }
 
     // `text` shortened in its middle with "…" to `width` logical pixels, in
     // the application's font at `pixelSize` (Bold if `bold`): the same
@@ -284,7 +301,7 @@ private:
     // sector, -1 when none is chosen yet); in column `level` (from 1) on a
     // row (`index`), on a strip, elsewhere in it or near it (Box); on 收藏
     // (Star), or on its way there (Box at level 0); outside all.
-    enum class Part { Outside, Middle, Chip, Row, Box, Up, Down, Star };
+    enum class Part { Outside, Middle, Chip, Row, Box, Up, Down, Star, Recent };
     // What letting go on 收藏 does with what is dragged: adds those not
     // there yet; takes them all out (all there); nothing, as they are not
     // lasting files and folders, or are too many.
@@ -373,6 +390,9 @@ private:
     QPointF apex(QPointF local) const; // where the pointer was a little way back (m_trace)
     void setItems(std::vector<std::wstring> paths); // m_items, and what blockOf looks them up by
     void openColumn(int level, int index); // the column of `index` at `level`, now or once read
+    void openRecentColumn(); // level-1 column of recently used folders
+    void gatherRecentFolders(); // Windows Recent + WinShun history on m_worker
+    void applyRecentFolders(std::vector<Folder> folders);
     void showColumn(int level, int index, const QStringList* names); // up, its rows or "reading"
     void closeColumnsFrom(int level); // columns level+1 on (level 0: all)
     void listFolder(const QString& path);
@@ -469,7 +489,15 @@ private:
     bool m_starChanged = false; // ... and the favorites changed
     QRectF m_starRect; // in the window
     double m_starWidth = 0; // as wide as its longer words want
+    QRectF m_recentRect; // beside 收藏, in the window
+    double m_recentWidth = 0;
     FavoriteSink m_favoriteSink;
+    RecentSource m_recentSource;
+    std::optional<QStringList> m_recentOverride; // deterministic folders for previews/tests
+    std::vector<Folder> m_recentFolders;
+    bool m_recentLoaded = false;
+    bool m_recentLoading = false;
+    recentfolders::Reader m_recentReader; // used only on m_worker
     // The favorites changed while 收藏 shows what it did: its folders come
     // once the pie has gone (the chips are not to move under it).
     std::optional<std::vector<Folder>> m_nextFolders;

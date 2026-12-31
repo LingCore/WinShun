@@ -459,6 +459,7 @@ void DropPie::open(POINT pt)
     m_shownClock.start();
     showWindow();
     checkFolders();
+    gatherRecentFolders();
 }
 
 // Shown, but kept off the screen by DWM until a frame of this showing is
@@ -544,6 +545,26 @@ void DropPie::previewPage(int page, int hovered)
     emit stateChanged();
 }
 
+void DropPie::setRecentFoldersForPreview(const QStringList& paths)
+{
+    m_recentOverride = paths;
+    gatherRecentFolders();
+}
+
+bool DropPie::previewOpenRecent()
+{
+    if (!m_open)
+        return false;
+    if (!m_recentLoaded)
+        gatherRecentFolders();
+    m_spot = {0, kRecentOpener, Part::Recent};
+    m_hovered = m_picked = -1;
+    openRecentColumn();
+    updateTexts();
+    emit stateChanged();
+    return recentOpened();
+}
+
 bool DropPie::previewOpen(int index)
 {
     const int level = static_cast<int>(m_columns.size());
@@ -618,6 +639,7 @@ void DropPie::openFor(POINT pt, const std::vector<std::wstring>& paths)
     qInfo().noquote() << u"Drop pie: picking a folder for %1 files at %2,%3"_s.arg(paths.size()).arg(pt.x).arg(pt.y);
     showWindow();
     checkFolders();
+    gatherRecentFolders();
     reveal(0, pt);
     // The hotkey just pressed lets this process take the front: Esc works, and
     // a click elsewhere closes it.
@@ -646,6 +668,8 @@ void DropPie::choose(QPointF local, int modifiers)
     m_aim.stop();
     if (m_spot.part == Part::Star) {
         dropOnStar();
+    } else if (m_spot.part == Part::Recent) {
+        openRecentColumn();
     } else if (const Folder* target = targetFolder()) {
         putInto(*target, m_spot.level, nullptr, pt);
     } else if (m_spot.part == Part::Middle) {
@@ -685,7 +709,7 @@ DWORD DropPie::previewDrop(QPointF local)
 
 QRectF DropPie::drawnRect() const
 {
-    QRectF drawn = m_allBounds.translated(m_centre).united(m_statusRect).united(m_starRect);
+    QRectF drawn = m_allBounds.translated(m_centre).united(m_statusRect).united(m_starRect).united(m_recentRect);
     for (const Column& c : m_columns)
         drawn = drawn.united(c.box.rect);
     constexpr double kShadow = 16; // the soft shadows round the chips and the boxes
@@ -699,33 +723,41 @@ QRect DropPie::place(QScreen* screen, POINT pt)
     const QPointF cursor = logicalOf(pt, screen);
     const QRectF chips = m_allBounds.adjusted(-8 * m_scale, -8 * m_scale, 8 * m_scale, 8 * m_scale);
     const QSizeF status = m_statusRect.size();
-    const QSizeF star(m_starWidth, m_metrics.chipHeight);
     const double starGap = kStarGap * m_scale;
-    // The line and 收藏 past it: under the chips, or above them both.
+    const double totalBottomW = m_starWidth + starGap + m_recentWidth;
+    const double starX = -totalBottomW / 2;
+    const double recentX = starX + m_starWidth + starGap;
+    // The line and 收藏 / 最近 past it: under the chips, or above them both.
     const QRectF below(-status.width() / 2, m_allBounds.bottom() + kStatusGap * m_scale, status.width(), status.height());
     const QRectF above = below.translated(0, m_allBounds.top() - kStatusGap * m_scale - status.height() - below.top());
-    const QRectF starBelow(-star.width() / 2, below.bottom() + starGap, star.width(), star.height());
-    const QRectF starAbove(-star.width() / 2, above.top() - starGap - star.height(), star.width(), star.height());
+    const QRectF starBelow(starX, below.bottom() + starGap, m_starWidth, m_metrics.chipHeight);
+    const QRectF recentBelow(recentX, below.bottom() + starGap, m_recentWidth, m_metrics.chipHeight);
+    const QRectF starAbove(starX, above.top() - starGap - m_metrics.chipHeight, m_starWidth, m_metrics.chipHeight);
+    const QRectF recentAbove(recentX, above.top() - starGap - m_metrics.chipHeight, m_recentWidth, m_metrics.chipHeight);
+    const QRectF bottomBelow = starBelow.united(recentBelow);
+    const QRectF bottomAbove = starAbove.united(recentAbove);
     const QRectF area(screen->availableGeometry());
     const double safe = m_metrics.dead - 4 * m_scale;
-    const pie::Placement low = pie::placeCentre(cursor, area, chips.united(below).united(starBelow), safe);
-    const pie::Placement high = pie::placeCentre(cursor, area, chips.united(above).united(starAbove), safe);
+    const pie::Placement low = pie::placeCentre(cursor, area, chips.united(below).united(bottomBelow), safe);
+    const pie::Placement high = pie::placeCentre(cursor, area, chips.united(above).united(bottomAbove), safe);
     const auto shift = [&](const pie::Placement& p) { return std::hypot(p.centre.x() - cursor.x(), p.centre.y() - cursor.y()); };
     const bool flipped = shift(high) + 0.5 < shift(low);
     const pie::Placement placement = flipped ? high : low;
     const QRectF statusBox = flipped ? above : below;
     const QRectF starBox = flipped ? starAbove : starBelow;
+    const QRectF recentBox = flipped ? recentAbove : recentBelow;
     // The pointer inside the window, wherever the pie went: else the drag
     // never enters it. The whole work area too, for the columns to come in
     // without the window changing while it is seen (DropPie's class note).
     const QRectF pointer(cursor - placement.centre, QSizeF(1, 1));
     const QRectF work = area.translated(-placement.centre);
     const QRect rect = pie::windowRect(placement.centre,
-        m_layout.reach.united(statusBox).united(starBox).united(pointer).united(work), wholeOf(screen),
+        m_layout.reach.united(statusBox).united(starBox).united(recentBox).united(pointer).united(work), wholeOf(screen),
         screen->devicePixelRatio());
     m_centre = placement.centre - rect.topLeft();
     m_statusRect = statusBox.translated(m_centre);
     m_starRect = starBox.translated(m_centre);
+    m_recentRect = recentBox.translated(m_centre);
     m_area = area.translated(-QPointF(rect.topLeft())).intersected(QRectF(QPointF(), QSizeF(rect.size())));
     m_warp = placement.warp;
     return rect;
@@ -1134,6 +1166,11 @@ QString DropPie::starText() const
     return m_star == Star::Remove ? tr("取消收藏") : tr("收藏");
 }
 
+QString DropPie::recentText() const
+{
+    return tr("最近");
+}
+
 // From the window's own corner in physical pixels: Qt's rectangle times the
 // scale is off by a pixel at fractional scales.
 QPointF DropPie::localOf(POINT pt) const
@@ -1167,11 +1204,13 @@ DropPie::Spot DropPie::spotAt(QPointF local) const
             return {level, -1, Part::Box};
         }
     }
-    // On 收藏 (or within half a chips' gap of it), wherever a chip's
+    // On 收藏 or 最近 (or within half a chips' gap of them), wherever a chip's
     // direction goes.
     const double half = m_metrics.chipGap / 2;
     if (m_starRect.adjusted(-half, -half, half, half).contains(local))
         return {0, -1, Part::Star};
+    if (m_recentRect.adjusted(-half, -half, half, half).contains(local))
+        return {0, kRecentOpener, Part::Recent};
     const pie::Hit hit = pie::hitTest(local - m_centre, m_layout, m_metrics);
     if (hit.zone == pie::Zone::Dead)
         return {0, -1, Part::Middle};
@@ -1188,13 +1227,16 @@ DropPie::Spot DropPie::spotAt(QPointF local) const
     }
     // On the way from what a column came from to the column, which may be
     // well below it: across the gap between them (GitHub #463).
+    const QRectF line = m_statusRect.united(m_starRect).united(m_recentRect);
     for (int level = count; level >= 1; --level) {
-        if (pie::inHullOf(local, around(level - 1), around(level)))
+        const QRectF fromRect = level == 1 && m_columns.front().from == kRecentOpener
+            ? m_recentRect.adjusted(-reach, -reach, reach, reach)
+            : around(level - 1);
+        if (pie::inHullOf(local, fromRect, around(level)))
             return {level, -1, Part::Box};
     }
-    // On the line under the chips, near 收藏, or on the way to them: still
-    // on the pie, nothing chosen.
-    const QRectF line = m_statusRect.united(m_starRect);
+    // On the line under the chips, near 收藏 / 最近, or on the way to them:
+    // still on the pie, nothing chosen.
     if (line.adjusted(-reach, -reach, reach, reach).contains(local) || pie::inHullOf(local, around(0), line))
         return {0, -1, Part::Box};
     return {};
@@ -1250,6 +1292,8 @@ const DropPie::Folder* DropPie::targetFolder() const
 
 bool DropPie::isOpener(const Spot& spot) const noexcept
 {
+    if (spot.level == 0 && spot.part == Part::Recent)
+        return !m_columns.empty() && m_columns.front().from == kRecentOpener;
     const bool folder = spot.level == 0 ? spot.part == Part::Chip : spot.part == Part::Row;
     return folder && spot.index >= 0 && spot.level < static_cast<int>(m_columns.size())
         && m_columns[static_cast<std::size_t>(spot.level)].from == spot.index;
@@ -1403,14 +1447,21 @@ void DropPie::updateTexts()
             : pielabels::elidePath(folder, fine, detailWidth);
         return;
     }
-    if (m_folders.empty()) {
-        m_statusName = tr("还没有收藏文件夹");
-        m_statusDetail = m_picking ? tr("点“收藏”把选中的文件夹加进来") : tr("把文件夹拖到“收藏”上就加进来");
+    if (m_spot.part == Part::Recent) {
+        m_statusName = tr("最近用过的文件夹");
+        m_statusDetail = m_recentLoaded && m_recentFolders.empty()
+            ? tr("还没有最近用过的文件夹")
+            : m_picking ? tr("从旁边列表点选文件夹放进去") : tr("移到旁边列表，松开就放进去");
         return;
     }
     Block block = Block::None;
     const Folder* folder = folderAt(m_spot, &block);
     if (!folder) {
+        if (m_folders.empty()) {
+            m_statusName = tr("还没有收藏文件夹");
+            m_statusDetail = m_picking ? tr("点“收藏”加进来，或从“最近”选择") : tr("拖到“收藏”加进来，或从“最近”选择");
+            return;
+        }
         m_statusName = m_picking ? tr("指向文件夹，点一下放进去") : tr("朝文件夹拖，松开就放进去");
         m_statusDetail = m_picking ? tr("点中间或按 Esc 取消") : tr("在中间松开或按 Esc 取消");
         if (m_pages > 1)
@@ -1657,9 +1708,12 @@ void DropPie::updateSectors()
     const double starWords = std::max(label.horizontalAdvance(tr("收藏")), label.horizontalAdvance(tr("取消收藏")));
     const double starWidth = std::max(kMinChip * m_scale,
         (kChipPadStart + kGlyph + kGlyphGap + kChipPadEnd) * m_scale + std::ceil(starWords));
-    if (statusWidth != m_statusRect.width() || starWidth != m_starWidth) {
+    const double recentWidth = std::max(kMinChip * m_scale,
+        (kChipPadStart + kGlyph + kGlyphGap + kChipPadEnd) * m_scale + std::ceil(label.horizontalAdvance(tr("最近"))));
+    if (statusWidth != m_statusRect.width() || starWidth != m_starWidth || recentWidth != m_recentWidth) {
         m_statusRect.setWidth(statusWidth);
         m_starWidth = starWidth;
+        m_recentWidth = recentWidth;
         emit layoutChanged();
     }
     const bool itemsChanged = items != m_sectorItems;
@@ -1755,6 +1809,11 @@ void DropPie::pointerMoved()
         return;
     }
     m_scroll.stop();
+    if (m_spot.part == Part::Recent) {
+        m_dwell.stop();
+        openRecentColumn();
+        return;
+    }
     m_dwell.start();
 }
 
@@ -1779,6 +1838,105 @@ bool DropPie::opens(const Spot& spot) const
     Block block = Block::None;
     const Folder* folder = folderAt(spot, &block);
     return folder && (block == Block::None || block == Block::Source);
+}
+
+void DropPie::gatherRecentFolders()
+{
+    const auto buildFolders = [](const QStringList& raw) {
+        QStringList paths;
+        QStringList names;
+        paths.reserve(raw.size());
+        names.reserve(raw.size());
+        for (const QString& item : raw) {
+            const QString path = normalized(item);
+            if (path.isEmpty())
+                continue;
+            paths.append(path);
+            names.append(pielabels::lastName(path));
+        }
+        const QStringList hints = pielabels::parentHints(names, paths);
+        std::vector<Folder> folders;
+        folders.reserve(static_cast<std::size_t>(paths.size()));
+        for (qsizetype i = 0; i < paths.size(); ++i) {
+            const QString label = hints.value(i).isEmpty() ? names[i] : u"%1 · %2"_s.arg(names[i], hints[i]);
+            folders.push_back({paths[i], label, isNetworkPath(paths[i].toStdWString())});
+        }
+        return folders;
+    };
+    if (m_recentOverride) {
+        m_recentLoading = false;
+        applyRecentFolders(buildFolders(*m_recentOverride));
+        return;
+    }
+    m_recentLoading = true;
+    const QList<recentfolders::TimedPath> history = m_recentSource ? m_recentSource() : QList<recentfolders::TimedPath> {};
+    const std::uint64_t opening = m_opening;
+    m_worker.post([this, opening, history, buildFolders] {
+        const QStringList paths = m_recentReader.read(history, kMaxRecent);
+        m_recentReader.recheck();
+        std::vector<Folder> folders = buildFolders(paths);
+        QMetaObject::invokeMethod(this, [this, opening, folders = std::move(folders)]() mutable {
+            m_recentLoading = false;
+            if (opening != m_opening && !m_open)
+                return;
+            applyRecentFolders(std::move(folders));
+        }, Qt::QueuedConnection);
+    });
+}
+
+void DropPie::applyRecentFolders(std::vector<Folder> folders)
+{
+    m_recentFolders = std::move(folders);
+    m_recentLoaded = true;
+    if (m_open && !m_confirming && recentOpened()) {
+        Column& column = m_columns.front();
+        column.rows = m_recentFolders;
+        column.blocks.clear();
+        column.blocks.reserve(column.rows.size());
+        for (const Folder& row : column.rows)
+            column.blocks.push_back(blockOf(row));
+        column.message = column.rows.empty() ? tr("还没有最近用过的文件夹") : QString();
+        column.width = columnWidth(column);
+        closeColumnsFrom(1);
+        layOutColumns();
+        updateColumnItems();
+        updateTexts();
+        emit columnsChanged();
+        emit stateChanged();
+    }
+}
+
+void DropPie::openRecentColumn()
+{
+    if (recentOpened()) {
+        closeColumnsFrom(1);
+        return;
+    }
+    Column column;
+    column.from = kRecentOpener;
+    if (!m_recentLoaded) {
+        column.message = tr("正在读取…");
+        if (!m_recentLoading)
+            gatherRecentFolders();
+    } else if (m_recentFolders.empty()) {
+        column.message = tr("还没有最近用过的文件夹");
+    } else {
+        column.rows = m_recentFolders;
+        column.blocks.reserve(column.rows.size());
+        for (const Folder& row : column.rows)
+            column.blocks.push_back(blockOf(row));
+    }
+    column.width = columnWidth(column);
+    closeColumnsFrom(0);
+    m_columns.push_back(std::move(column));
+    layOutColumns();
+    if (m_entered && m_columns.back().box.rect.contains(localOf(m_lastAt))) {
+        m_keepUntilMove = true;
+        m_turnedAt = m_lastAt;
+    }
+    updateColumnItems();
+    emit columnsChanged();
+    emit stateChanged();
 }
 
 void DropPie::openColumn(int level, int index)
@@ -1918,16 +2076,20 @@ void DropPie::layOutColumns()
         Column& column = m_columns[i];
         const int rows = std::max(1, static_cast<int>(column.rows.size()));
         if (i == 0) {
-            const auto from = static_cast<std::size_t>(column.from);
-            const QRectF chip = from < m_layout.chips.size() ? m_layout.chips[from].translated(m_centre) : pieBox;
-            const int side = chip.center().x() < m_centre.x() - 0.5 ? -1 : 1;
+            const QRectF line = m_statusRect.united(m_starRect).united(m_recentRect); // and 收藏 / 最近 past it
             pie::ColumnMetrics first = metrics;
             first.gap = m_metrics.chipGap;
-            column.box = pie::placeColumn(pieBox, chip.center().y(), side, column.width, rows, m_area, first);
-            const QRectF line = m_statusRect.united(m_starRect); // and 收藏 past it
-            if (column.box.rect.intersects(line))
-                column.box = pie::placeColumn(pieBox.united(line), chip.center().y(), side, column.width, rows,
-                    m_area, first);
+            if (column.from == kRecentOpener) {
+                column.box = pie::placeColumn(line, m_recentRect.center().y(), 1, column.width, rows, m_area, first);
+            } else {
+                const auto from = static_cast<std::size_t>(column.from);
+                const QRectF chip = from < m_layout.chips.size() ? m_layout.chips[from].translated(m_centre) : pieBox;
+                const int side = chip.center().x() < m_centre.x() - 0.5 ? -1 : 1;
+                column.box = pie::placeColumn(pieBox, chip.center().y(), side, column.width, rows, m_area, first);
+                if (column.box.rect.intersects(line))
+                    column.box = pie::placeColumn(pieBox.united(line), chip.center().y(), side, column.width, rows,
+                        m_area, first);
+            }
         } else {
             const Column& before = m_columns[i - 1];
             const double levelY = before.box.rowsTop(metrics) + (column.from - before.first + 0.5) * metrics.row;

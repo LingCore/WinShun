@@ -209,6 +209,44 @@ bool checkDropPieSources(QQmlEngine* engine, const QDir& output)
         check(wait([&] { return arrived(files); }), u"... and there"_s);
         check(wait([&] { return !data->inOperation(); }), u"... and the source let go after"_s);
     }
+    check(wait([&] { return !pie.revealed(); }), u"the pie gone after async copy"_s);
+    { // Recent folders chip: hovering opens the recent column and dropping on a row copies there
+        const QString recentDir = QDir::toNativeSeparators(temporary.filePath(u"最近目录"_s));
+        const QString recentSub = QDir::toNativeSeparators(QDir(recentDir).filePath(u"子目录"_s));
+        QDir().mkpath(recentSub);
+        pie.setRecentFoldersForPreview({recentDir});
+        const QStringList files {make(u"发票.pdf"_s)};
+        const auto data = dragout::fileNamesObject(files, false);
+        pie.preview(at, -1);
+        IDropTarget* target = pie.dropSite();
+        check(target != nullptr, u"recent: drop site"_s);
+        if (target) {
+            const DWORD allowed = DROPEFFECT_COPY | DROPEFFECT_MOVE;
+            DWORD effect = allowed;
+            target->DragEnter(data.Get(), MK_LBUTTON | MK_CONTROL, POINTL {at.x, at.y}, &effect);
+            RECT rect {};
+            ::GetWindowRect(reinterpret_cast<HWND>(window->winId()), &rect);
+            const QPointF recentCenter = pie.recentRect().center();
+            const POINTL overRecent {rect.left + static_cast<LONG>(std::lround(recentCenter.x() * scale)),
+                rect.top + static_cast<LONG>(std::lround(recentCenter.y() * scale))};
+            effect = allowed;
+            target->DragOver(MK_LBUTTON | MK_CONTROL, overRecent, &effect);
+            check(pie.onRecent() && pie.recentOpened() && pie.columns().size() == 1,
+                u"recent: hovering opens the recent column immediately"_s);
+            check(pie.openedSector() == -1, u"recent: sector dot stays hidden for recent column"_s);
+            const QVariantMap col = pie.columns().value(0).toMap();
+            const QPointF row0(col.value(u"x"_s).toReal() + col.value(u"width"_s).toReal() / 2,
+                col.value(u"y"_s).toReal() + 20);
+            const POINTL overRow {rect.left + static_cast<LONG>(std::lround(row0.x() * scale)),
+                rect.top + static_cast<LONG>(std::lround(row0.y() * scale))};
+            effect = allowed;
+            target->DragOver(MK_LBUTTON | MK_CONTROL, overRow, &effect);
+            check(pie.onFolder() && pie.statusName() == u"最近目录"_s, u"recent: row hovered"_s);
+            effect = allowed;
+            target->Drop(data.Get(), MK_CONTROL, overRow, &effect);
+            check(QFile::exists(QDir(recentDir).filePath(u"发票.pdf"_s)), u"recent: file copied into recent folder"_s);
+        }
+    }
     say(passed ? u"drop pie sources: passed"_s : u"drop pie sources: failed"_s);
     return passed;
 }

@@ -279,6 +279,12 @@ void App::applyDropPie()
             }, Qt::QueuedConnection);
         };
         auto pie = std::make_unique<DropPie>(m_favorites.get(), m_places.get(), m_fileOperations.get(), notify);
+        pie->setRecentSource([this] {
+            if (!m_history)
+                return QList<recentfolders::TimedPath> {};
+            const auto apps = m_apps ? m_apps->apps() : nullptr;
+            return recentfolders::fromHistory(*m_history, apps.get());
+        });
         QQmlComponent component(m_qml.get(), u"WinShun"_s, u"DropPieWindow"_s);
         QObject* object = component.createWithInitialProperties({{u"dropPie"_s, QVariant::fromValue(pie.get())}});
         auto* window = qobject_cast<QQuickWindow*>(object);

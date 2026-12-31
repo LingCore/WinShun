@@ -18489,6 +18489,34 @@ Content index: %5</translation>
 <context>
     <name>ws::DropPie</name>
     <message>
+        <source>最近</source>
+        <translation>Recent</translation>
+    </message>
+    <message>
+        <source>最近用过的文件夹</source>
+        <translation>Recent folders</translation>
+    </message>
+    <message>
+        <source>还没有最近用过的文件夹</source>
+        <translation>No recent folders yet</translation>
+    </message>
+    <message>
+        <source>从旁边列表点选文件夹放进去</source>
+        <translation>Click a folder in the list beside it</translation>
+    </message>
+    <message>
+        <source>移到旁边列表，松开就放进去</source>
+        <translation>Move to the list beside it and let go</translation>
+    </message>
+    <message>
+        <source>点“收藏”加进来，或从“最近”选择</source>
+        <translation>Click Favorite to add, or pick from Recent</translation>
+    </message>
+    <message>
+        <source>拖到“收藏”加进来，或从“最近”选择</source>
+        <translation>Drop on Favorite to add, or pick from Recent</translation>
+    </message>
+    <message>
         <source>点中间或按 Esc 取消</source>
         <translation>Click the middle or press Esc to cancel</translation>
     </message>

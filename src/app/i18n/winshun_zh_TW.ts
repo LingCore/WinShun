@@ -18417,6 +18417,34 @@
 <context>
     <name>ws::DropPie</name>
     <message>
+        <source>最近</source>
+        <translation>最近</translation>
+    </message>
+    <message>
+        <source>最近用过的文件夹</source>
+        <translation>最近用過的資料夾</translation>
+    </message>
+    <message>
+        <source>还没有最近用过的文件夹</source>
+        <translation>還沒有最近用過的資料夾</translation>
+    </message>
+    <message>
+        <source>从旁边列表点选文件夹放进去</source>
+        <translation>從旁邊清單點選資料夾放進去</translation>
+    </message>
+    <message>
+        <source>移到旁边列表，松开就放进去</source>
+        <translation>移到旁邊清單，鬆開就放進去</translation>
+    </message>
+    <message>
+        <source>点“收藏”加进来，或从“最近”选择</source>
+        <translation>點「收藏」加進來，或從「最近」選擇</translation>
+    </message>
+    <message>
+        <source>拖到“收藏”加进来，或从“最近”选择</source>
+        <translation>拖到「收藏」加進來，或從「最近」選擇</translation>
+    </message>
+    <message>
         <source>点中间或按 Esc 取消</source>
         <translation>點中間或按 Esc 取消</translation>
     </message>

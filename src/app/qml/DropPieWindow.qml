@@ -422,6 +422,50 @@ Window {
             }
         }
 
+        // 最近: beside 收藏; hovering opens a column of recently used folders.
+        SoftShadow {
+            x: recent.x
+            y: recent.y
+            width: recent.width
+            height: recent.height
+            radius: recent.radius
+        }
+
+        Rectangle {
+            id: recent
+
+            readonly property bool active: pie.dropPie.onRecent || pie.dropPie.recentOpened
+
+            objectName: "pieRecent"
+            x: Theme.snap(pie.dropPie.recentRect.x, pie.dpr)
+            y: Theme.snap(pie.dropPie.recentRect.y, pie.dpr)
+            width: Theme.snap(pie.dropPie.recentRect.width, pie.dpr)
+            height: pie.chipHeight
+            radius: pie.chipRadius
+            color: active ? Theme.pieHover : Theme.menuBackground
+            border.width: Theme.edge(pie.dpr)
+            border.color: Theme.windowEdge
+
+            Row {
+                anchors.centerIn: parent
+                spacing: 6 * pie.k
+
+                Glyph {
+                    anchors.verticalCenter: parent.verticalCenter
+                    glyph: recent.active ? "ph-fill:clock" : "ph:clock"
+                    size: 18 * pie.k
+                    color: Theme.text
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: pie.dropPie.recentText
+                    textFormat: Text.PlainText
+                    color: Theme.text
+                    font.pixelSize: pie.labelSize
+                }
+            }
+        }
+
         // The folders inside the chip's folder, and inside a row's, over
         // the rest (GitHub #463).
         Repeater {
@@ -450,7 +494,8 @@ Window {
         focus: enabled
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
-        cursorShape: pie.dropPie.picked >= 0 || pie.dropPie.onStar ? Qt.PointingHandCursor : Qt.ArrowCursor
+        cursorShape: pie.dropPie.picked >= 0 || pie.dropPie.onStar || pie.dropPie.onRecent
+            ? Qt.PointingHandCursor : Qt.ArrowCursor
         onPositionChanged: (mouse) => pie.dropPie.aim(Qt.point(mouse.x, mouse.y), mouse.modifiers)
         onClicked: (mouse) => {
             if (mouse.button === Qt.RightButton)

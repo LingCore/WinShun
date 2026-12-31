@@ -18561,6 +18561,34 @@
 <context>
     <name>ws::DropPie</name>
     <message>
+        <source>最近</source>
+        <translation>Недавние</translation>
+    </message>
+    <message>
+        <source>最近用过的文件夹</source>
+        <translation>Недавние папки</translation>
+    </message>
+    <message>
+        <source>还没有最近用过的文件夹</source>
+        <translation>Недавних папок пока нет</translation>
+    </message>
+    <message>
+        <source>从旁边列表点选文件夹放进去</source>
+        <translation>Выберите папку в списке рядом</translation>
+    </message>
+    <message>
+        <source>移到旁边列表，松开就放进去</source>
+        <translation>Переведите на список рядом и отпустите</translation>
+    </message>
+    <message>
+        <source>点“收藏”加进来，或从“最近”选择</source>
+        <translation>Нажмите «В избранное» или выберите в «Недавних»</translation>
+    </message>
+    <message>
+        <source>拖到“收藏”加进来，或从“最近”选择</source>
+        <translation>Перетащите на «В избранное» или выберите в «Недавних»</translation>
+    </message>
+    <message>
         <source>点中间或按 Esc 取消</source>
         <translation>Щёлкните в центре или нажмите Esc для отмены</translation>
     </message>

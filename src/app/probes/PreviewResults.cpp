@@ -2780,12 +2780,23 @@ bool checkStyleWindows(QQmlEngine* engine, const QDir& output)
             QScreen* primary = QGuiApplication::primaryScreen();
             const QPoint centre = primary->geometry().center();
             const qreal scale = primary->devicePixelRatio();
+            QStringList recent;
+            for (const QString& name : {u"季度汇报"_s, u"设计初稿"_s, u"报销凭证"_s, u"交付归档"_s}) {
+                const QString folder = temporary.filePath(u"recent/"_s + name);
+                QDir().mkpath(folder);
+                recent.append(QDir::toNativeSeparators(folder));
+            }
+            pie.setRecentFoldersForPreview(recent);
             pie.preview(POINT {LONG(std::lround(centre.x() * scale)), LONG(std::lround(centre.y() * scale))}, 1);
             const QSize size = window->size();
             showOffScreen(window);
             window->resize(size);
             pump(400); // its reveal
             shoot(window, u"style-droppie"_s, pie.drawnRect());
+            pie.previewOpenRecent();
+            pie.previewColumnPointer(0, 1);
+            pump(120);
+            shoot(window, u"style-droppie-recent"_s, pie.drawnRect());
             window->hide();
         }
     }
