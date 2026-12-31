@@ -992,6 +992,35 @@ private slots:
         QCOMPARE(scrollRows.size(), normalRows.size() + 1);
     }
 
+    // A regular large picture (e.g. 2600x1500 on a 1080p screen) opens fitted
+    // without scrollbars; zooming it past the viewport cap enters scrollable
+    // mode and shows the scroll hint once (#928).
+    void largePictureZoomShowsScrollHintOnce()
+    {
+        const DPI_AWARENESS_CONTEXT was = ::SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        const auto restoreDpi = qScopeGuard([was] { ::SetThreadDpiAwarenessContext(was); });
+
+        QImage big(3200, 2000, QImage::Format_RGB32);
+        big.fill(QColor(10, 21, 32));
+        const QPoint anchor(200, 200);
+        PinWindow pin(big, anchor, PinWindow::Host {}, anchor);
+        QVERIFY(pin.hwnd());
+        QVERIFY(!pin.canScroll());
+
+        // Zoom in until the zoomed picture exceeds the viewport.
+        for (int i = 0; i < 10 && !pin.canScroll(); ++i)
+            ::SendMessageW(pin.hwnd(), WM_KEYDOWN, VK_OEM_PLUS, 0);
+        QVERIFY(pin.canScroll());
+        QCOMPARE(pin.hintAlpha(), 255);
+        QVERIFY2(pin.hintText().contains(u"Alt+"_s) && pin.hintText().contains(u"Shift+"_s),
+            qPrintable(u"expected scroll hint on first zoom overflow, got: %1"_s.arg(pin.hintText())));
+
+        // Further zoom steps show the compact percentage again.
+        ::SendMessageW(pin.hwnd(), WM_KEYDOWN, VK_OEM_PLUS, 0);
+        QVERIFY2(!pin.hintText().contains(u"Alt+"_s) && pin.hintText().endsWith(u'%'),
+            qPrintable(u"expected compact zoom percent after hint shown once, got: %1"_s.arg(pin.hintText())));
+    }
+
     // Cached OCR lines and translation blocks remember which OCR model produced
     // them so changing the OCR language invalidates stale results (#861).
     void translateAndRecognizedModelKey()

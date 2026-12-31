@@ -5248,6 +5248,10 @@
         <source>Alt+滚轮 滚动 · PgUp/PgDn 翻页</source>
         <translation>Alt+滾輪 捲動 · PgUp/PgDn 翻頁</translation>
     </message>
+    <message>
+        <source>%1% · Alt+滚轮 / Shift+滚轮 滚动</source>
+        <translation>%1% · Alt+滾輪 / Shift+滾輪 捲動</translation>
+    </message>
 </context>
 <context>
     <name>ws::capture::Presenter</name>

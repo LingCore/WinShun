@@ -328,7 +328,7 @@ std::vector<PinScrollbar> pinScrollbars(const QRect& picture, QSize content, QPo
     const bool hasH = content.width() > picture.width();
     if (!hasV && !hasH)
         return out;
-    const int barW = std::max(4, static_cast<int>(std::lround(5 * dpr)));
+    const int barW = std::max(5, static_cast<int>(std::lround(6 * dpr)));
     const int inset = std::max(3, static_cast<int>(std::lround(4 * dpr)));
     const int hitW = std::max(12, static_cast<int>(std::lround(14 * dpr)));
     const int endPad = std::max(12, static_cast<int>(std::lround(14 * dpr)));

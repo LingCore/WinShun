@@ -327,6 +327,7 @@ PinWindow::PinWindow(const QImage& image, QPoint origin, Host host, std::optiona
     ::ShowWindow(m_hwnd, SW_SHOW);
     ::SetForegroundWindow(m_hwnd); // Esc closes it at once; Win顺 is in front (the overlay was)
     if (fitAbout && canScroll()) {
+        m_scrollHintShown = true;
         showHint(QCoreApplication::translate("ws::capture::PinWindow", "Alt+滚轮 滚动 · PgUp/PgDn 翻页"), 2400);
         syncPills();
     }
@@ -828,8 +829,8 @@ void PinWindow::drawScrollbars(QImage& canvas, const QRect& window)
                 thumb.adjust(-grow, 0, 0, 0);
         }
         const qreal radius = std::min(thumb.width(), thumb.height()) * 0.5;
-        painter.setBrush(QColor(0, 0, 0, active ? 185 : 115));
-        painter.setPen(QPen(QColor(255, 255, 255, active ? 160 : 100), stroke));
+        painter.setBrush(QColor(20, 20, 20, active ? 210 : 155));
+        painter.setPen(QPen(QColor(255, 255, 255, active ? 225 : 170), stroke));
         painter.drawRoundedRect(QRectF(thumb).adjusted(stroke * 0.5, stroke * 0.5, -stroke * 0.5, -stroke * 0.5),
             radius, radius);
     }
@@ -1409,6 +1410,7 @@ void PinWindow::setZoom(double zoom, QPoint cursor)
 {
     if (m_form != PinForm::Full)
         return;
+    const bool wasScrollable = canScroll();
     updateViewportBase(pictureRect().center());
     zoom = std::clamp(zoom, minZoom(), maxAllowedZoom());
     if (m_pillKind == PillKind::AutoReady)
@@ -1424,7 +1426,14 @@ void PinWindow::setZoom(double zoom, QPoint cursor)
             m_customViewportCap = {};
     }
     // The percent shows at the ends too, where the notch changes nothing.
-    showHint(QString::number(static_cast<int>(std::lround(zoom * 100))) + u'%', kHintHoldMs);
+    // The first time zooming pushes a pin past its viewport, also hint how to scroll it (#928).
+    const int pct = static_cast<int>(std::lround(zoom * 100));
+    if (!wasScrollable && canScroll() && !m_scrollHintShown) {
+        m_scrollHintShown = true;
+        showHint(QCoreApplication::translate("ws::capture::PinWindow", "%1% · Alt+滚轮 / Shift+滚轮 滚动").arg(pct), 2400);
+    } else {
+        showHint(QString::number(pct) + u'%', kHintHoldMs);
+    }
     render();
 }
 

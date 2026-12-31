@@ -5250,6 +5250,10 @@ Click Edit (Enter), then drag an edge to crop or use the redaction tool.</transl
         <source>Alt+滚轮 滚动 · PgUp/PgDn 翻页</source>
         <translation>Alt+wheel to scroll · PgUp/PgDn to page</translation>
     </message>
+    <message>
+        <source>%1% · Alt+滚轮 / Shift+滚轮 滚动</source>
+        <translation>%1% · Alt+wheel / Shift+wheel to scroll</translation>
+    </message>
 </context>
 <context>
     <name>ws::capture::Presenter</name>

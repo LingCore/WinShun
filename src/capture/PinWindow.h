@@ -346,6 +346,7 @@ public:
     // The status/hint pill's alpha (255 while shown, 0 when hidden) and the
     // floating pills' body rects (physical, virtual desktop; empty when hidden). For tests.
     int hintAlpha() const { return m_hintAlpha; }
+    QString hintText() const { return m_hint; }
     QRect hintPillRect() const { return m_hintPill.rect(); }
     QRect textPillRect() const { return m_textPill.rect(); }
     HWND hintPillHwnd() const { return m_hintPill.hwnd(); }
@@ -461,6 +462,7 @@ private:
     int m_scrollHot = 0; // 0: none, 1: vertical bar, 2: horizontal bar
     int m_scrollDrag = 0; // active scrollbar drag (1: vertical, 2: horizontal)
     int m_scrollGrab = 0; // cursor offset from thumb start when drag began
+    bool m_scrollHintShown = false; // opening or first zoom-into-scroll hint already shown
     bool m_altWheeled = false; // Alt+wheel used: swallow SC_KEYMENU on Alt release
     bool m_scrollResize = false; // corner drag is resizing the viewport rather than zooming
     double m_opacity = 1.0;
