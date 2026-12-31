@@ -550,9 +550,32 @@
         <translation>工作列未回應，保留系統時鐘並稍後重試。</translation>
     </message>
     <message>
-        <location filename="../Clock.cpp" line="398" />
-        <source>未识别系统时钟，已保留原样。可搜索 cal 打开日历。</source>
-        <translation>未識別系統時鐘，已保留原樣。可搜尋 cal 開啟日曆。</translation>
+        <source>无法监听任务栏时钟</source>
+        <translation>無法監聽工作列時鐘</translation>
+    </message>
+    <message>
+        <source>读取任务栏时钟出错</source>
+        <translation>讀取工作列時鐘時出錯</translation>
+    </message>
+    <message>
+        <source>未找到时钟，请确认任务栏已显示时间</source>
+        <translation>找不到時鐘，請確認工作列已顯示時間</translation>
+    </message>
+    <message>
+        <source>时钟控件尚未就绪</source>
+        <translation>時鐘控制項尚未就緒</translation>
+    </message>
+    <message>
+        <source>无法应用时钟样式</source>
+        <translation>無法套用時鐘樣式</translation>
+    </message>
+    <message>
+        <source>任务栏时钟不可用</source>
+        <translation>工作列時鐘無法使用</translation>
+    </message>
+    <message>
+        <source>%1。可搜索 cal 打开日历。请尝试重启 Windows 资源管理器，若仍异常，请到设置 › 常规 › 诊断日志导出 WinShun-diagnostics.zip。</source>
+        <translation>%1。可搜尋 cal 開啟日曆。請嘗試重新啟動 Windows 檔案總管，若仍異常，請到設定 › 一般 › 診斷記錄匯出 WinShun-diagnostics.zip。</translation>
     </message>
 </context>
 <context>

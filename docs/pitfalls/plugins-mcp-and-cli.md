@@ -116,6 +116,8 @@
 
 ### 时钟与日历（`winshun.calendar`）
 
+- **旧版“未识别系统时钟”不能据此认定控件不存在**：活动时钟数为 0 时，订阅和样式应用均可能返回同一个 HRESULT。新版用 `link::status` 低字传活动数，高字传失败阶段；查诊断包 `calendar/events.jsonl` 的 `phase`，必要时再用[时钟诊断工具](../../tools/clockreport/README.md)对照接收窗口和辅助功能树。复用驻留扩展会跳过连接过程，等待时间从首次零反馈开始算，不复用防崩溃的 `startedAt`。只有订阅明确失败才可有限重试，成功或仍在执行时不能重复订阅。
+
 - **任务栏时钟输入与右键拦截必须挂在子元素 `SystemTray.DateTimeIconContent`，不可上移到 `SystemTray.IconView`（#920）**：Windows 11 26300 实机验证，Explorer 在创建任务栏时已先在 `SystemTray.IconView`/`OmniButton` 上注册处理器；若后加载的扩展把 `PointerPressed`、`Tapped`、`RightTapped`、`ContextRequested` 挂到 `IconView`，同节点按注册顺序先跑系统处理器，导致左键被原生吞掉直接弹系统日历、右键同时漏出「调整日期和时间 / 通知设置」菜单 → 输入监听与 `ContextRequested` 一律挂在更深层的 `SystemTray.DateTimeIconContent`，在冒泡到 `IconView` 之前设 `Handled(true)` 截停；修改 `NativeFace.h` 后同步递增 `ClockLink.h` 的 `clockClass` 与 `receiver` 类名，避免已驻留 `explorer.exe` 的旧版 DLL 抢占窗口类。
 - **合成 `Win+N` 打开系统通知中心须带 `KEYEVENTF_EXTENDEDKEY` 与扫描码（#920）**：仅传 `VK_LWIN` + `'N'` 而不带扩展键标志和扫描码时，Windows 11 外壳会忽略该组合键 → `VK_LWIN` 按下与抬起均带 `KEYEVENTF_EXTENDEDKEY` 并配 `MapVirtualKeyW(..., MAPVK_VK_TO_VSC)` 扫描码。
 - **时钟消息窗用 `HWND_MESSAGE` 漏收系统广播且单次启动竞态即永久停用（#927）**：`Clock::sender` 建为 `HWND_MESSAGE` 会漏掉 `TaskbarCreated`、`WM_TIMECHANGE` 和 `WM_POWERBROADCAST`；此前处于经典任务栏（`ERROR_NOT_SUPPORTED`）或在重启资源管理器后 XAML 岛尚未就绪时单次连接失败即永久置 `blocked=true` 并停掉定时器，导致切回 Windows 11 任务栏并重启资源管理器后插件仍不接管时钟 → `Clock::sender` 改为隐藏顶层窗口（`WS_POPUP` + `WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE`）并放行 `TaskbarCreated` 与扩展回传消息；`link::ConnectGuard` 区分崩溃保护（仅实际探测过外壳且 60 秒内连崩两次才锁定）与可恢复故障，对启动瞬态失败按 2/4/8/12 秒退避重试，收到 `TaskbarCreated` 后等 1.5 秒自动重新接管（`tst_calendar` 覆盖）。

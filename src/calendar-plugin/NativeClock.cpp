@@ -22,6 +22,31 @@ struct ClockSite : winrt::implements<ClockSite, IObjectWithSite, IVisualTreeServ
     link::Face face {};
     std::vector<std::unique_ptr<NativeFace>> clocks;
     std::atomic<HRESULT> subscription {E_PENDING};
+    link::SubscriptionRetry retry;
+    HRESULT lookup = S_OK;
+    InstanceHandle pendingTime {};
+    int lookupRetries {};
+    ULONGLONG nextLookup {};
+
+    void subscribe()
+    {
+        // Advise calls back on this thread. Never wait here or race a cleared tree.
+        subscription = E_PENDING;
+        const auto hr = protect([&] {
+            std::thread([self = get_strong(), service = tree]() noexcept {
+                try {
+                    winrt::init_apartment(winrt::apartment_type::multi_threaded);
+                    const auto result = service->AdviseVisualTreeChange(self.get());
+                    winrt::uninit_apartment();
+                    self->subscription = result;
+                } catch (...) {
+                    self->subscription = winrt::to_hresult();
+                }
+            }).detach();
+        });
+        if (FAILED(hr))
+            subscription = hr;
+    }
 
     void reset()
     {
@@ -44,18 +69,22 @@ struct ClockSite : winrt::implements<ClockSite, IObjectWithSite, IVisualTreeServ
             reset();
             return;
         }
-        int active = 0;
-        HRESULT error = subscription.load();
+        const auto now = GetTickCount64();
+        if (clocks.empty() && tree && retry.due(subscription.load(), now))
+            subscribe();
+        if (pendingTime && now >= nextLookup && lookupRetries < 3) {
+            ++lookupRetries;
+            findTime(pendingTime);
+        }
+        link::NativeResult result(subscription.load(), lookup);
         for (auto& clock : clocks) {
             bool applied = false;
             auto hr = protect([&] { applied = clock->apply(client, face); });
             if (!applied)
                 clock->clear();
-            if (FAILED(hr))
-                error = hr;
-            active += int(applied);
+            result.applied(applied, hr);
         }
-        PostMessageW(client, link::status, active, error);
+        PostMessageW(client, link::status, result.packed(), result.active ? S_OK : result.code);
     }
 
     static LRESULT CALLBACK receive(HWND w, UINT msg, WPARAM wp, LPARAM lp)
@@ -83,6 +112,8 @@ struct ClockSite : winrt::implements<ClockSite, IObjectWithSite, IVisualTreeServ
                 return FALSE;
             if (!self->client && !SetTimer(w, 1, 15000, nullptr))
                 return FALSE;
+            if (self->client != from)
+                self->retry = {};
             self->received = GetTickCount64();
             self->client = from;
             self->face = incoming;
@@ -135,6 +166,9 @@ struct ClockSite : winrt::implements<ClockSite, IObjectWithSite, IVisualTreeServ
                 if (GetCurrentThreadId() == taskbarThread) {
                     reset();
                     clocks.clear();
+                    pendingTime = 0;
+                    lookup = S_OK;
+                    retry = {};
                     if (window)
                         DestroyWindow(window);
                     window = nullptr;
@@ -162,16 +196,7 @@ struct ClockSite : winrt::implements<ClockSite, IObjectWithSite, IVisualTreeServ
             window = CreateWindowExW(0, link::receiver, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, wc.hInstance, this);
             if (!window)
                 return;
-            // Advise dispatches back to this XAML thread. Never wait for it here.
-            std::thread([self = get_strong()]() noexcept {
-                try {
-                    winrt::init_apartment(winrt::apartment_type::multi_threaded);
-                    self->subscription = self->tree->AdviseVisualTreeChange(self.get());
-                    winrt::uninit_apartment();
-                } catch (...) {
-                    self->subscription = winrt::to_hresult();
-                }
-            }).detach();
+            subscribe();
         });
     }
 
@@ -180,20 +205,30 @@ struct ClockSite : winrt::implements<ClockSite, IObjectWithSite, IVisualTreeServ
         return site ? HRESULT(site.as(iid, out)) : E_FAIL;
     }
 
-    void remember(InstanceHandle id)
+    // An Add can precede attachment to DateTimeIconContent. Revisit only a
+    // named time block, with a small budget and never after its Remove.
+    void findTime(InstanceHandle id)
+    {
+        bool found = false;
+        lookup = protect([&] { found = remember(id); });
+        pendingTime = found ? 0 : id;
+        nextLookup = GetTickCount64() + 500;
+    }
+
+    bool remember(InstanceHandle id)
     {
         for (const auto& existing : clocks) {
             if (existing->handle == id)
-                return;
+                return true;
         }
         winrt::com_ptr<::IInspectable> object;
         winrt::check_hresult(diagnostics->GetIInspectableFromHandle(id, object.put()));
         auto time = object.try_as<TextBlock>();
         if (!time || time.Name() != L"TimeInnerTextBlock")
-            return;
+            return false;
         for (const auto& existing : clocks) {
             if (existing->time.get() == time)
-                return;
+                return true;
         }
         auto panel = x::Media::VisualTreeHelper::GetParent(time).try_as<x::Controls::Panel>();
         TextBlock date {nullptr};
@@ -232,10 +267,11 @@ struct ClockSite : winrt::implements<ClockSite, IObjectWithSite, IVisualTreeServ
                 });
                 clocks.push_back(std::move(clock));
                 PostMessageW(window, refresh, 0, 0);
-                return;
+                return true;
             }
             parent = x::Media::VisualTreeHelper::GetParent(parent).try_as<FrameworkElement>();
         }
+        return false;
     }
 
     HRESULT STDMETHODCALLTYPE OnVisualTreeChange(
@@ -245,6 +281,10 @@ struct ClockSite : winrt::implements<ClockSite, IObjectWithSite, IVisualTreeServ
             if (GetCurrentThreadId() != taskbarThread || !window)
                 return;
             if (change == Remove) {
+                if (pendingTime == element.Handle) {
+                    pendingTime = 0;
+                    lookup = S_OK;
+                }
                 std::erase_if(clocks, [&](const auto& item) { return item->handle == element.Handle; });
             } else if (client && change == Add && element.Type
                 && std::wstring_view(element.Type) == L"Windows.UI.Xaml.Controls.ToolTip") {
@@ -252,10 +292,12 @@ struct ClockSite : winrt::implements<ClockSite, IObjectWithSite, IVisualTreeServ
                 winrt::com_ptr<::IInspectable> object;
                 if (SUCCEEDED(diagnostics->GetIInspectableFromHandle(element.Handle, object.put())) && object)
                     pendingTip = object.try_as<ToolTip>();
-            } else if (change == Add
-                && ((element.Name && std::wstring_view(element.Name) == L"TimeInnerTextBlock")
-                    || (client && element.Type && std::wstring_view(element.Type) == L"Windows.UI.Xaml.Controls.TextBlock"
-                        && (!element.Name || !*element.Name))))
+            } else if (change == Add && element.Name && std::wstring_view(element.Name) == L"TimeInnerTextBlock") {
+                lookupRetries = 0;
+                findTime(element.Handle);
+            } else if (change == Add && client && element.Type
+                && std::wstring_view(element.Type) == L"Windows.UI.Xaml.Controls.TextBlock"
+                && (!element.Name || !*element.Name))
                 remember(element.Handle);
         });
         SysFreeString(element.SrcInfo.FileName);

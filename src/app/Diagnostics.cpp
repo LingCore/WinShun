@@ -252,6 +252,10 @@ Exported exportArchive(Log& log, const QString& dataFolder, const QString& servi
         const QString captureJournal = QDir(plugins).filePath(u"winshun.capture.data/diagnostics"_s);
         add(captureJournal, u"events.jsonl"_s, u"capture/events.jsonl"_s);
         add(captureJournal, u"events.1.jsonl"_s, u"capture/events.1.jsonl"_s);
+        // The clock extension reports stages and HRESULTs here. Never include calendar.json.
+        const QString calendarJournal = QDir(plugins).filePath(u"winshun.calendar.data/diagnostics"_s);
+        add(calendarJournal, u"events.jsonl"_s, u"calendar/events.jsonl"_s);
+        add(calendarJournal, u"events.1.jsonl"_s, u"calendar/events.1.jsonl"_s);
     }
     add(serviceFolder, u"service.log"_s, u"service/service.log"_s);
     add(serviceFolder, u"service.old.log"_s, u"service/service.old.log"_s);

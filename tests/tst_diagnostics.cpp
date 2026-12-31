@@ -204,7 +204,10 @@ private slots:
         write(data + u"/plugins.log"_s, QByteArray(300 * 1024, 'p') + "plugin log tail");
         // The screenshot plugin's journal goes along; its settings and pictures do not.
         write(data + u"/plugins/winshun.capture.data/diagnostics/events.jsonl"_s, "capture journal");
+        write(data + u"/plugins/winshun.calendar.data/diagnostics/events.jsonl"_s, "clock journal");
+        write(data + u"/plugins/winshun.calendar.data/diagnostics/events.1.jsonl"_s, "previous clock journal");
         for (const QString& name : {u"WinShun.ini"_s, u"clipboard/clipboard.db"_s, u"history.txt"_s, u"mcp.log"_s,
+                 u"plugins/winshun.calendar.data/calendar.json"_s,
                  u"content/document.texts"_s, u"plugins/winshun.capture.data/capture.ini"_s,
                  u"plugins/winshun.capture.data/capture-history/1.png"_s})
             write(data + u'/' + name, "PRIVATE_DATA_DO_NOT_EXPORT");
@@ -213,7 +216,9 @@ private slots:
         const auto first = diagnostics::exportArchive(log, data, service, {{u"run"_s, 1}, {u"clipboard"_s, clipboard}});
         QVERIFY2(first.error.isEmpty(), qPrintable(first.error));
         auto files = unpack(first.path);
-        QCOMPARE(files.size(), 6);
+        QCOMPARE(files.size(), 8);
+        QCOMPARE(files[u"calendar/events.jsonl"_s], QByteArray("clock journal"));
+        QCOMPARE(files[u"calendar/events.1.jsonl"_s], QByteArray("previous clock journal"));
         QCOMPARE(files[u"capture/events.jsonl"_s], QByteArray("capture journal"));
         QVERIFY(files.contains(u"app/plugins.log"_s));
         QVERIFY(files[u"app/plugins.log"_s].endsWith("plugin log tail"));

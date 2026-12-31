@@ -1,6 +1,7 @@
 #include "Calendar.h"
 #include "Clock.h"
 #include "ClockLink.h"
+#include "DiagnosticLog.h"
 #include "Planner.h"
 #include "Manifest.h"
 
@@ -370,6 +371,91 @@ private slots:
         QVERIFY(validMulti.valid());
         link::Face invalidCtrl {L"09:47", L"12/31\r\u5468\u56db", 0, 0};
         QVERIFY(!invalidCtrl.valid());
+    }
+
+    void clockReusedReceiverFailureAndRecovery()
+    {
+        QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        ws::diagnostics::initialize(folder.path());
+        const auto done = qScopeGuard([] { ws::diagnostics::initialize({}); });
+        ULONGLONG now = 90'000;
+        Clock::Hooks hooks;
+        hooks.taskbarProcess = [] { return DWORD(41); };
+        hooks.endpoint = [](DWORD) { return reinterpret_cast<HWND>(0x10101); };
+        hooks.send = [](HWND, HWND, link::Face*) { return true; };
+        hooks.now = [&] { return now; };
+        Clock clock(std::move(hooks));
+        QSignalSpy changes(&clock, &Clock::availability);
+        clock.apply({{u"enabled"_s, true}, {u"top"_s, u"HH:mm"_s}});
+        const auto status = [&](link::NativeResult result) {
+            SendMessageW(clock.windowHandle(), link::status, result.packed(), result.code);
+        };
+        link::NativeResult subscription(E_UNEXPECTED, S_OK);
+        // An already resident receiver used to skip the grace period altogether.
+        status(subscription);
+        QVERIFY(changes.isEmpty());
+        now += 5100;
+        status(subscription);
+        QCOMPARE(changes.size(), 1);
+        QVERIFY(changes.last().first().toString().contains(u"0x8000FFFF"));
+        QVERIFY(changes.last().first().toString().contains(u"WinShun-diagnostics.zip"));
+        status(subscription);
+        QCOMPARE(changes.size(), 1);
+        const auto first = changes.last().first().toString();
+        link::NativeResult style(S_OK, S_OK);
+        style.applied(false, E_UNEXPECTED);
+        status(style);
+        QCOMPARE(changes.size(), 2);
+        QVERIFY(changes.last().first().toString() != first);
+        QVERIFY(changes.last().first().toString().contains(u"0x8000FFFF"));
+        status({S_OK, S_OK});
+        QCOMPARE(changes.size(), 3);
+        QVERIFY(!changes.last().first().toString().contains(u"0x00000000"));
+        style.applied(true, S_OK); // a second monitor succeeded
+        status(style);
+        QCOMPARE(changes.size(), 4);
+        QVERIFY(changes.last().first().toString().isEmpty());
+        status(subscription);
+        QCOMPARE(changes.size(), 4); // a new outage gets its own grace period
+        clock.apply({{u"enabled"_s, false}});
+        now += 6000;
+        status(subscription);
+        QCOMPARE(changes.size(), 4);
+        const auto logs = ws::diagnostics::current()->snapshot();
+        QCOMPARE(logs.size(), 1u);
+        const auto& events = logs.front().bytes;
+        QCOMPARE(events.count("\"stage\":\"native\""), 3);
+        QVERIFY(events.contains("\"phase\":\"subscribe\""));
+        QVERIFY(events.contains("\"phase\":\"apply\""));
+        QVERIFY(events.contains("\"phase\":\"find\""));
+        QVERIFY(events.contains("\"stage\":\"active\""));
+        QVERIFY(!events.contains("HH:mm"));
+    }
+
+    void clockNativeStagesAndSubscriptionBackoff()
+    {
+        link::NativeResult result(S_OK, E_UNEXPECTED);
+        QCOMPARE(result.stage, link::Stage::Find);
+        QCOMPARE(result.code, E_UNEXPECTED);
+        result.applied(false, S_OK);
+        QCOMPARE(result.stage, link::Stage::Detached);
+        result.applied(false, E_UNEXPECTED);
+        result.applied(false, S_OK);
+        QCOMPARE(result.stage, link::Stage::Apply);
+        QCOMPARE(result.code, E_UNEXPECTED);
+        QCOMPARE(LOWORD(result.packed()), 0);
+        link::SubscriptionRetry retry;
+        QVERIFY(!retry.due(E_UNEXPECTED, 100));
+        QVERIFY(!retry.due(E_UNEXPECTED, 1099));
+        QVERIFY(retry.due(E_UNEXPECTED, 1100));
+        QVERIFY(!retry.due(E_PENDING, 3500));
+        QVERIFY(!retry.due(S_OK, 4000));
+        QVERIFY(!retry.due(E_ACCESSDENIED, 5000));
+        QVERIFY(!retry.due(E_FAIL, 5100));
+        QVERIFY(retry.due(E_FAIL, 7100));
+        QVERIFY(!retry.due(E_UNEXPECTED, 8800));
+        QVERIFY(!retry.due(E_UNEXPECTED, 18000));
     }
 
     void clockSenderReceivesBroadcastsAndRecoversAfterExplorerRestart()

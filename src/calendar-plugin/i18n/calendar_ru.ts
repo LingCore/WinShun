@@ -550,9 +550,32 @@
         <translation>Панель задач не отвечает. Часы Windows сохранены. Повторим попытку позже.</translation>
     </message>
     <message>
-        <location filename="../Clock.cpp" line="398" />
-        <source>未识别系统时钟，已保留原样。可搜索 cal 打开日历。</source>
-        <translation>Часы не распознаны и не изменены. Введите cal для открытия календаря.</translation>
+        <source>无法监听任务栏时钟</source>
+        <translation>Не удалось подписаться на события часов</translation>
+    </message>
+    <message>
+        <source>读取任务栏时钟出错</source>
+        <translation>Не удалось прочитать часы на панели задач</translation>
+    </message>
+    <message>
+        <source>未找到时钟，请确认任务栏已显示时间</source>
+        <translation>Часы не найдены. Проверьте, видны ли они на панели задач</translation>
+    </message>
+    <message>
+        <source>时钟控件尚未就绪</source>
+        <translation>Элемент часов ещё не готов</translation>
+    </message>
+    <message>
+        <source>无法应用时钟样式</source>
+        <translation>Не удалось применить стиль часов</translation>
+    </message>
+    <message>
+        <source>任务栏时钟不可用</source>
+        <translation>Часы панели задач недоступны</translation>
+    </message>
+    <message>
+        <source>%1。可搜索 cal 打开日历。请尝试重启 Windows 资源管理器，若仍异常，请到设置 › 常规 › 诊断日志导出 WinShun-diagnostics.zip。</source>
+        <translation>%1. Календарь — cal. Перезапустите Проводник. При повторе экспортируйте WinShun-diagnostics.zip в «Настройки › Общие › Диагностика».</translation>
     </message>
 </context>
 <context>

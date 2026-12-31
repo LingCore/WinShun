@@ -146,6 +146,12 @@ target_compile_definitions(WinShunMemReport PRIVATE MINIZ_NO_STDIO MINIZ_NO_TIME
 target_link_libraries(WinShunMemReport PRIVATE winshun_options advapi32 ole32 pdh psapi shell32 user32 version wevtapi)
 winshun_standalone(WinShunMemReport "Win顺 内存诊断 · WinShun memory report")
 
+# Standalone, read-only support tool. Never shipped with the clock extension.
+add_executable(WinShunClockReport EXCLUDE_FROM_ALL tools/clockreport/main.cpp src/plugin/runner/Json.cpp resources/plugin.manifest)
+target_include_directories(WinShunClockReport PRIVATE src)
+target_link_libraries(WinShunClockReport PRIVATE winshun_options advapi32 ole32 oleaut32 shell32 user32 version)
+winshun_standalone(WinShunClockReport "Win顺 时钟诊断 · WinShun clock report")
+
 # What reading the clipboard history's pictures does on a user's PC
 # (tools/ocrtest/README.md): their pictures and OCR component, each reading
 # watched from outside. Qt beside it, deployed by scripts/ocrtest.ps1; its

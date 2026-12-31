@@ -55,6 +55,7 @@ winshun_test(tst_mojibake LIBRARIES wscore)
 # No mojibake: text files are UTF-8, PowerShell scripts with Chinese carry a
 # BOM, and only listed sources meet the ANSI / OEM code page.
 winshun_test(tst_encoding LIBRARIES Qt6::Core)
+winshun_test(tst_clockreport SOURCES plugin/runner/Json.cpp INCLUDES . ../tools/clockreport)
 # Exercise the same embedded catalogs as the application and plugin processes.
 winshun_test(tst_uilanguage INCLUDES app LIBRARIES Qt6::Core)
 foreach(catalog IN ITEMS app/i18n/winshun capture-plugin/i18n/capture devtools-plugin/i18n/devtools
@@ -1453,7 +1454,7 @@ function(winshun_describe_programs)
     set(description "")
     foreach(target IN LISTS targets)
         get_target_property(type ${target} TYPE)
-        if(NOT type MATCHES "EXECUTABLE|STATIC_LIBRARY|SHARED_LIBRARY" OR target MATCHES "^(wsbench|WinShunMemReport|WinShunOcrTest|WinShunShipped|recording-probe)$")
+        if(NOT type MATCHES "EXECUTABLE|STATIC_LIBRARY|SHARED_LIBRARY" OR target MATCHES "^(wsbench|WinShunMemReport|WinShunClockReport|WinShunOcrTest|WinShunShipped|recording-probe)$")
             continue()
         endif()
         get_target_property(links ${target} LINK_LIBRARIES)

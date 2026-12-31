@@ -214,6 +214,7 @@ void Clock::clear(bool notifyReceiver)
             send(sender, receiver, nullptr);
     }
     receiver = nullptr;
+    unavailableSince.reset();
     watchdog.reset();
 }
 
@@ -285,17 +286,75 @@ void Clock::handleTaskbarCreated()
     timer.start(hooks.taskbarSettleMs);
 }
 
-void Clock::report(const QString& reason, HRESULT code)
+void Clock::report(const QString& reason, HRESULT code, const char* phase)
 {
     if (issue == reason)
         return;
     issue = reason;
     if (!issue.isEmpty()) {
-        qWarning("calendar: native clock unavailable (0x%08lx)", static_cast<unsigned long>(code));
-        diagnostics::record(
-            u"calendar-clock"_s, {{u"stage"_s, u"native"_s}, {u"code"_s, int(code)}, {u"fallback"_s, true}});
+        qWarning("calendar: native clock %s (0x%08lx)", phase, static_cast<unsigned long>(code));
+        diagnostics::record(u"calendar-clock"_s, {{u"stage"_s, u"native"_s}, {u"phase"_s, QString::fromLatin1(phase)},
+            {u"code"_s, int(code)}, {u"fallback"_s, true}});
     }
     emit availability(issue);
+}
+
+void Clock::nativeStatus(WPARAM packed, HRESULT hr)
+{
+    watchdog.acked();
+    const auto count = LOWORD(packed);
+    if (count) {
+        unavailableSince.reset();
+        if (!activeLogged) {
+            activeLogged = true;
+            diagnostics::record(u"calendar-clock"_s, {{u"stage"_s, u"active"_s}, {u"count"_s, int(count)}});
+        }
+        report({});
+        return;
+    }
+    // Reusing a resident receiver skips connectClock entirely. Measure the
+    // outage from its first negative reply, independently of crash protection.
+    activeLogged = false;
+    const auto now = currentTimeMs();
+    const char* phase = "status";
+    QString reason;
+    switch (static_cast<link::Stage>(HIWORD(packed))) {
+    case link::Stage::Subscribe:
+        phase = "subscribe";
+        reason = tr("无法监听任务栏时钟");
+        break;
+    case link::Stage::Find:
+        phase = "find";
+        reason = FAILED(hr) ? tr("读取任务栏时钟出错") : tr("未找到时钟，请确认任务栏已显示时间");
+        break;
+    case link::Stage::Detached:
+        phase = "detached";
+        reason = tr("时钟控件尚未就绪");
+        break;
+    case link::Stage::Apply:
+        phase = "apply";
+        reason = tr("无法应用时钟样式");
+        break;
+    default:
+        reason = tr("任务栏时钟不可用");
+        break;
+    }
+    if (!unavailableSince) {
+        unavailableSince = now;
+        if (FAILED(hr) && hr != E_PENDING)
+            diagnostics::record(u"calendar-clock"_s, {{u"stage"_s, u"retry"_s}, {u"phase"_s, QString::fromLatin1(phase)},
+                {u"code"_s, int(hr)}});
+    }
+    // A retry may still be in flight at the end of the normal grace period.
+    if (now - *unavailableSince < (hr == E_PENDING ? 10000u : 5000u)) {
+        if (!timer.isActive() || timer.remainingTime() > 1000)
+            timer.start(1000);
+        return;
+    }
+    if (FAILED(hr))
+        reason += u" (0x%1)"_s.arg(QString::number(ULONG(hr), 16).rightJustified(8, u'0').toUpper());
+    report(tr("%1。可搜索 cal 打开日历。请尝试重启 Windows 资源管理器，若仍异常，请到设置 › 常规 › 诊断日志导出 WinShun-diagnostics.zip。").arg(reason),
+        hr, phase);
 }
 
 void Clock::tick()
@@ -323,7 +382,10 @@ void Clock::tick()
         clear(false);
     }
     shell = pid;
-    receiver = currentEndpoint(pid);
+    const auto ep = currentEndpoint(pid);
+    if (receiver && receiver != ep)
+        clear(false);
+    receiver = ep;
     if (!receiver) {
         starting = true;
         guard.startedAt = now;
@@ -401,7 +463,7 @@ void Clock::tick()
     const bool delivered = hooks.send ? hooks.send(sender, receiver, &face) : send(sender, receiver, &face);
     if (watchdog.timedOut(now) || !delivered) {
         clear();
-        report(tr("任务栏未响应，保留系统时钟并稍后重试。"), HRESULT_FROM_WIN32(ERROR_TIMEOUT));
+        report(tr("任务栏未响应，保留系统时钟并稍后重试。"), HRESULT_FROM_WIN32(ERROR_TIMEOUT), "timeout");
         timer.start(5000);
         return;
     }
@@ -508,16 +570,7 @@ LRESULT CALLBACK Clock::receive(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
         if (msg == link::status) {
-            self->watchdog.acked();
-            if (wp) {
-                if (!self->activeLogged) {
-                    self->activeLogged = true;
-                    diagnostics::record(u"calendar-clock"_s, {{u"stage"_s, u"active"_s}, {u"count"_s, int(wp)}});
-                }
-                self->report({});
-            } else if (self->currentTimeMs() - self->guard.startedAt > 5000) {
-                self->report(tr("未识别系统时钟，已保留原样。可搜索 cal 打开日历。"), HRESULT(lp));
-            }
+            self->nativeStatus(wp, HRESULT(lp));
             return 0;
         }
     }

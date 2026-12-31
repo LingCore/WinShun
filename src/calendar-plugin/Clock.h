@@ -5,6 +5,7 @@
 #include <QTimer>
 #include <QVariantMap>
 #include <functional>
+#include <optional>
 
 namespace ws::calendar {
 
@@ -38,7 +39,8 @@ private:
     void tick();
     void handleTaskbarCreated();
     void clear(bool notifyReceiver = true);
-    void report(const QString& reason, HRESULT code = S_OK);
+    void report(const QString& reason, HRESULT code = S_OK, const char* phase = "connect");
+    void nativeStatus(WPARAM packed, HRESULT hr);
     DWORD currentShell() const;
     HWND currentEndpoint(DWORD pid) const;
     ULONGLONG currentTimeMs() const;
@@ -53,6 +55,7 @@ private:
     bool activeLogged = false;
     link::ConnectGuard guard;
     link::Watchdog watchdog;
+    std::optional<ULONGLONG> unavailableSince;
     QTimer timer;
     QTimer hoverTimer;
     QVariantMap prefs;

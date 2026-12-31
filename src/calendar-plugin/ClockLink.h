@@ -8,12 +8,59 @@
 namespace ws::calendar::link {
 // Explorer can still have the previous version loaded after a plugin update.
 // Match the class and receiver to the implementation of the input handlers.
-inline constexpr CLSID clockClass {0x01a2c5b4, 0xc925, 0x7d62, {0x98, 0x51, 0xd4, 0x28, 0x66, 0x91, 0x4b, 0x32}};
-inline constexpr wchar_t receiver[] = L"WinShun.Clock.Xaml.12";
+inline constexpr CLSID clockClass {0x01a2c5b4, 0xc925, 0x7d62, {0x98, 0x51, 0xd4, 0x28, 0x66, 0x91, 0x4b, 0x33}};
+inline constexpr wchar_t receiver[] = L"WinShun.Clock.Xaml.13";
 enum class Gesture : WPARAM { Tap, Context, DoubleTap, NotificationCenter };
 inline constexpr wchar_t sender[] = L"WinShun.Calendar.1";
 inline constexpr UINT clicked = WM_APP + 67;
 inline constexpr UINT status = WM_APP + 68;
+// status carries the active count and, only when zero, the failing stage.
+// LPARAM preserves the HRESULT. An empty tree or detached root need not throw.
+enum class Stage : WORD { Unknown, Subscribe, Find, Detached, Apply };
+struct NativeResult {
+    Stage stage;
+    HRESULT code;
+    WORD active = 0;
+
+    NativeResult(HRESULT subscription, HRESULT lookup)
+        : stage(FAILED(subscription) ? Stage::Subscribe : Stage::Find)
+        , code(FAILED(subscription) ? subscription : lookup)
+    {
+    }
+    void applied(bool ok, HRESULT hr)
+    {
+        if (ok)
+            ++active;
+        else if (FAILED(hr)) {
+            stage = Stage::Apply;
+            code = hr;
+        } else if (stage != Stage::Apply && stage != Stage::Subscribe) {
+            stage = Stage::Detached;
+            code = S_OK;
+        }
+    }
+    WPARAM packed() const { return active ? WPARAM(active) : MAKEWPARAM(0, static_cast<WORD>(stage)); }
+};
+
+// Only the taskbar thread advances the retry budget. A pending or successful
+// subscription must never be started again as a result of a clock refresh.
+struct SubscriptionRetry {
+    int retries = 0;
+    ULONGLONG next = 0;
+    bool due(HRESULT hr, ULONGLONG now)
+    {
+        if (retries >= 2 || (hr != E_UNEXPECTED && hr != E_FAIL && hr != HRESULT_FROM_WIN32(ERROR_TIMEOUT)
+                && hr != HRESULT_FROM_WIN32(ERROR_NOT_READY) && hr != RPC_E_SERVERCALL_RETRYLATER))
+            return false;
+        if (!next)
+            next = now + (retries ? 2000 : 1000);
+        if (now < next)
+            return false;
+        next = 0;
+        ++retries;
+        return true;
+    }
+};
 inline constexpr UINT tipStatus = WM_APP + 69;
 inline constexpr UINT approach = WM_APP + 70;
 inline constexpr UINT layoutInfo = WM_APP + 71;
