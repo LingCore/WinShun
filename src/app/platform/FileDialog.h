@@ -129,7 +129,8 @@ bool accept(HWND dialog);
 
 // A file found from the dialog's bar (GitHub #353): its folder gone to and
 // its name in the box, and, when `open`, Open pressed for it. Where the
-// dialog does not go, the whole path in the box does as well. Blender's
+// dialog rejects navigation, the whole path in the box does as well. A
+// timeout stops the action before any further write or confirmation. Blender's
 // window takes folder and name in one request, and a window a user's rule
 // drives opens a file by its whole path in its one box. Waits as goTo.
 bool goToFile(HWND dialog, const std::wstring& path, bool open);

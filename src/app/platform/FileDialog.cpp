@@ -464,7 +464,7 @@ HWND focusedControl(HWND dialog)
     return thread && ::GetGUIThreadInfo(thread, &info) ? info.hwndFocus : nullptr;
 }
 
-enum class AddressResult { Went, Rejected, Unresponsive };
+enum class MoveResult { Went, Rejected, Unresponsive };
 
 // Types the folder into the address bar, as in Explorer. Unlike the file
 // name box, the address bar never accepts the dialog: in a folder picker,
@@ -475,19 +475,19 @@ enum class AddressResult { Went, Rejected, Unresponsive };
 // Distinguishes a responsive rejection (safe to fall back to goByName) from an
 // unresponsive/hung dialog (never fall back to goByName, which would stall for
 // another 2 s and queue OK clicks into the frozen dialog).
-AddressResult goByAddress(HWND dialog, const std::wstring& folder)
+MoveResult goByAddress(HWND dialog, const std::wstring& folder)
 {
     MoveTrace::Step& step = t_moveTrace.address;
     step = {};
     if (isHungWindow(dialog)) {
         step.stage = "hung";
-        return AddressResult::Unresponsive;
+        return MoveResult::Unresponsive;
     }
     const HWND bar = addressBar(dialog);
     const HWND crumbs = crumbBar(dialog);
     if (!bar || !crumbs) {
         step.stage = "no-bar";
-        return AddressResult::Rejected;
+        return MoveResult::Rejected;
     }
     const HWND focus = focusedControl(dialog);
     const std::wstring shown = caption(crumbs); // "Address: <folder>"
@@ -509,7 +509,7 @@ AddressResult goByAddress(HWND dialog, const std::wstring& folder)
         for (int attempt = 0; attempt < 3 && !box; ++attempt) {
             if (isHungWindow(dialog)) {
                 step.stage = "hung-click";
-                return AddressResult::Unresponsive;
+                return MoveResult::Unresponsive;
             }
             ::PostMessageW(crumbs, WM_LBUTTONDOWN, MK_LBUTTON, at);
             ::PostMessageW(crumbs, WM_LBUTTONUP, 0, at);
@@ -523,10 +523,10 @@ AddressResult goByAddress(HWND dialog, const std::wstring& folder)
             if (!alive) {
                 step.stage = "no-box-unresponsive";
                 step.win32Error = ::GetLastError();
-                return AddressResult::Unresponsive;
+                return MoveResult::Unresponsive;
             }
             step.stage = "no-box";
-            return AddressResult::Rejected;
+            return MoveResult::Rejected;
         }
     }
     captureBoxProps(box, step);
@@ -538,7 +538,7 @@ AddressResult goByAddress(HWND dialog, const std::wstring& folder)
     if (!isFolder(folder)) {
         step.stage = "not-folder";
         step.win32Error = ::GetLastError();
-        return AddressResult::Rejected;
+        return MoveResult::Rejected;
     }
     DWORD_PTR lresult = 0;
     DWORD err = 0;
@@ -546,7 +546,7 @@ AddressResult goByAddress(HWND dialog, const std::wstring& folder)
         step.stage = "set-send-fail";
         step.win32Error = err;
         captureBoxProps(box, step, true);
-        return isHungOrTimedOut(dialog, err) ? AddressResult::Unresponsive : AddressResult::Rejected;
+        return isHungOrTimedOut(dialog, err) ? MoveResult::Unresponsive : MoveResult::Rejected;
     }
     step.setResult = static_cast<long long>(lresult);
     const std::optional<std::wstring> read = readControlText(box, 2000, &err);
@@ -554,21 +554,21 @@ AddressResult goByAddress(HWND dialog, const std::wstring& folder)
         step.stage = "read-fail";
         step.win32Error = err;
         captureBoxProps(box, step, true);
-        return isHungOrTimedOut(dialog, err) ? AddressResult::Unresponsive : AddressResult::Rejected;
+        return isHungOrTimedOut(dialog, err) ? MoveResult::Unresponsive : MoveResult::Rejected;
     }
     if (*read != typed) {
         step.stage = "text-mismatch";
         step.gotLen = static_cast<int>(read->size());
         step.diff = describeMismatch(typed, *read);
         captureBoxProps(box, step, true);
-        return AddressResult::Rejected;
+        return MoveResult::Rejected;
     }
     if (!sendWith(box, WM_KEYDOWN, VK_RETURN, 0x001C0001, nullptr, &err)
         || !sendWith(box, WM_KEYUP, VK_RETURN, 0xC01C0001, nullptr, &err)) {
         step.stage = "enter-fail";
         step.win32Error = err;
         captureBoxProps(box, step, true);
-        return isHungOrTimedOut(dialog, err) ? AddressResult::Unresponsive : AddressResult::Rejected;
+        return isHungOrTimedOut(dialog, err) ? MoveResult::Unresponsive : MoveResult::Rejected;
     }
     // Gone there (or it was there already): the crumbs show it, and the text
     // box has closed, which leaves the keyboard focus on the crumbs. Back to
@@ -586,7 +586,7 @@ AddressResult goByAddress(HWND dialog, const std::wstring& folder)
         && !::IsChild(bar, focus) && ::IsChild(dialog, focus) && ::IsWindowVisible(focus))
         send(dialog, WM_NEXTDLGCTL, reinterpret_cast<WPARAM>(focus), TRUE);
     step.stage = "went";
-    return AddressResult::Went;
+    return MoveResult::Went;
 }
 
 // The folder into the file name box, and OK opens it; then the name typed
@@ -594,8 +594,9 @@ AddressResult goByAddress(HWND dialog, const std::wstring& folder)
 // for a file name: a folder that is gone only gets an error message. The
 // only way in the Windows XP style, which has no address bar; never in a
 // folder picker, which would choose the folder and close.
-bool goByName(HWND dialog, const std::wstring& folder)
+MoveResult goByName(HWND dialog, const std::wstring& folder)
 {
+    using enum MoveResult;
     MoveTrace::Step& step = t_moveTrace.name;
     step = {};
     const HWND box = fileNameBox(dialog);
@@ -603,7 +604,7 @@ bool goByName(HWND dialog, const std::wstring& folder)
     const HWND crumbs = crumbBar(dialog);
     if (!box || !ok) {
         step.stage = !box ? "no-box" : "no-ok";
-        return false;
+        return Rejected;
     }
     captureBoxProps(box, step);
     DWORD err = 0;
@@ -612,7 +613,7 @@ bool goByName(HWND dialog, const std::wstring& folder)
         step.stage = "read-before-fail";
         step.win32Error = err;
         captureBoxProps(box, step, true);
-        return false;
+        return isHungOrTimedOut(dialog, err) ? Unresponsive : Rejected;
     }
     step.beforeLen = static_cast<int>(typed->size());
     const std::wstring shown = crumbs ? caption(crumbs) : std::wstring();
@@ -624,20 +625,24 @@ bool goByName(HWND dialog, const std::wstring& folder)
     if (!isFolder(folder)) {
         step.stage = "not-folder";
         step.win32Error = ::GetLastError();
-        return false;
+        return Rejected;
     }
     if (!setFileBoxText(dialog, box, target, &step, "set-target-fail", "verify-target-fail", "verify-target-mismatch",
             std::wstring_view(*typed))) {
+        if (isHungOrTimedOut(dialog, step.win32Error))
+            return Unresponsive;
         if (::IsChild(dialog, box) && readControlText(box) == target)
             setFileBoxText(dialog, box, *typed);
-        return false;
+        return Rejected;
     }
     if (!sendWith(dialog, WM_COMMAND, MAKEWPARAM(IDOK, BN_CLICKED), reinterpret_cast<LPARAM>(ok), nullptr, &err)) {
         step.stage = "ok-fail";
         step.win32Error = err;
+        if (isHungOrTimedOut(dialog, step.win32Error))
+            return Unresponsive;
         if (::IsChild(dialog, box) && readControlText(box) == target)
             setFileBoxText(dialog, box, *typed);
-        return false;
+        return Rejected;
     }
     // Both styles go there after OK returns and then clear the box: Windows
     // Vista's and later shows the folder in its crumbs, the Windows XP style
@@ -654,20 +659,20 @@ bool goByName(HWND dialog, const std::wstring& folder)
         step.stage = "read-after-fail";
         step.win32Error = err;
         captureBoxProps(box, step, true);
-        return false;
+        return isHungOrTimedOut(dialog, err) ? Unresponsive : Rejected;
     }
     // A new nonempty edit made during the move is the user's to keep.
     if (!now->empty() && *now != target) {
         step.stage = "went";
-        return true;
+        return Went;
     }
     if (!setFileBoxText(dialog, box, *typed, &step, "restore-set-fail", "restore-verify-fail", "restore-verify-mismatch",
             std::wstring_view(*now)))
-        return false;
+        return isHungOrTimedOut(dialog, step.win32Error) ? Unresponsive : Rejected;
     step.wantLen = targetLen;
     step.wantAscii = targetAscii;
     step.stage = "went";
-    return true;
+    return Went;
 }
 
 // An exact visible name is still ambiguous when a file-type filter hides one
@@ -1314,64 +1319,72 @@ MoveTrace lastMoveTrace()
     return t_moveTrace;
 }
 
-bool goTo(HWND dialog, const std::wstring& folder)
+namespace {
+
+MoveResult moveToFolder(HWND dialog, const std::wstring& folder)
 {
+    using enum MoveResult;
+    const auto result = [](bool went) { return went ? Went : Rejected; };
     t_moveTrace = {};
     if (!dialog || !::IsWindow(dialog) || isHungWindow(dialog)) {
         t_moveTrace.address.stage = !dialog || !::IsWindow(dialog) ? "no-dialog" : "hung";
-        return false;
+        return Unresponsive;
     }
     // Written into the window's own box, and no Enter: that would accept
     // the window, rather than let the user review it.
     if (const pathbox::Box box = folderBox(dialog))
-        return pathbox::setFolder(box, folder);
+        return result(pathbox::setFolder(box, folder));
     if (!isFolder(folder)) {
         t_moveTrace.address.stage = "not-folder";
         t_moveTrace.address.win32Error = ::GetLastError();
         t_moveTrace.address.wantLen = static_cast<int>(folder.size());
         t_moveTrace.address.wantAscii = isAscii(folder);
-        return false; // gone (or a file): nothing is typed anywhere
+        return Rejected; // gone (or a file): nothing is typed anywhere
     }
     if (isPulsePicker(dialog))
-        return pulsepicker::goTo(dialog, folder);
+        return result(pulsepicker::goTo(dialog, folder));
     const Kind k = kind(dialog);
     if (blenderdialog::isOne(dialog))
-        return blenderdialog::goTo(dialog, folder);
+        return result(blenderdialog::goTo(dialog, folder));
     if (byRule(dialog))
-        return dialogrules::goTo(dialog, folder);
+        return result(dialogrules::goTo(dialog, folder));
     if (k == Kind::Legacy)
         return goByName(dialog, folder);
     if (k == Kind::Browse)
-        return goByTree(dialog, folder);
+        return result(goByTree(dialog, folder));
     if (k == Kind::None || k == Kind::Tessoa) {
         t_moveTrace.address.stage = k == Kind::None ? "no-kind" : "tessoa";
-        return false; // Tessoa pickers are driven via tessoa::navigate in DialogJump
+        return Rejected; // Tessoa pickers are driven via tessoa::navigate in DialogJump
     }
     if (kingsoft::isOne(dialog))
-        return kingsoft::goTo(dialog, folder);
+        return result(kingsoft::goTo(dialog, folder));
     if (pathtext::sameFolder(QString::fromStdWString(currentFolder(dialog)), QString::fromStdWString(folder))) {
         t_moveTrace.address.stage = "same";
         t_moveTrace.address.wantLen = static_cast<int>(folder.size());
         t_moveTrace.address.wantAscii = isAscii(folder);
-        return true;
+        return Went;
     }
-    switch (goByAddress(dialog, folder)) {
-    case AddressResult::Went:
-        return true;
-    case AddressResult::Unresponsive:
-        return false;
-    case AddressResult::Rejected:
-        break;
-    }
-    if (k == Kind::Folder)
-        return false;
+    const auto address = goByAddress(dialog, folder);
+    if (address != Rejected || k == Kind::Folder)
+        return address;
     qWarning() << "The file dialog's address bar did not take the folder: through the file name box instead";
     return goByName(dialog, folder);
+}
+
+} // namespace
+
+bool goTo(HWND dialog, const std::wstring& folder)
+{
+    return moveToFolder(dialog, folder) == MoveResult::Went;
 }
 
 bool setFileName(HWND dialog, const std::wstring& name)
 {
     t_moveTrace.file = {};
+    if (!::IsWindow(dialog) || isHungWindow(dialog)) {
+        t_moveTrace.file.stage = ::IsWindow(dialog) ? "hung" : "no-dialog";
+        return false;
+    }
     if (blenderdialog::isOne(dialog))
         return blenderdialog::setFileName(dialog, name);
     if (folderBox(dialog) || isPulsePicker(dialog) || kind(dialog) == Kind::Tessoa)
@@ -1394,6 +1407,8 @@ bool setFileName(HWND dialog, const std::wstring& name)
 
 bool accept(HWND dialog)
 {
+    if (!::IsWindow(dialog) || isHungWindow(dialog))
+        return false;
     if (blenderdialog::isOne(dialog))
         return blenderdialog::accept(dialog);
     if (folderBox(dialog) || isPulsePicker(dialog) || kind(dialog) == Kind::Tessoa)
@@ -1415,7 +1430,12 @@ bool goToFile(HWND dialog, const std::wstring& path, bool open)
         named = setFileName(dialog, path);
     } else {
         const std::wstring folder = path.substr(0, slash == 2 ? 3 : slash); // "C:\" for a file at the root
-        named = goTo(dialog, folder) ? setFileName(dialog, path.substr(slash + 1)) : setFileName(dialog, path);
+        // A responsive rejection can take the full path. On timeout, stop
+        // here: another WM_SETTEXT could overwrite the draft on recovery (#932).
+        const auto move = moveToFolder(dialog, folder);
+        if (move == MoveResult::Unresponsive)
+            return false;
+        named = move == MoveResult::Went ? setFileName(dialog, path.substr(slash + 1)) : setFileName(dialog, path);
     }
     return named && (!open || accept(dialog));
 }
@@ -1424,7 +1444,7 @@ bool revealFile(HWND dialog, const std::wstring& path)
 {
     t_moveTrace = {};
     const auto slash = path.find_last_of(L'\\');
-    if (slash == std::wstring::npos || slash + 1 == path.size() || byRule(dialog))
+    if (!::IsWindow(dialog) || isHungWindow(dialog) || slash == std::wstring::npos || slash + 1 == path.size() || byRule(dialog))
         return false;
     const std::wstring folder = path.substr(0, slash == 2 ? 3 : slash);
     const HWND box = fileNameBox(dialog);
