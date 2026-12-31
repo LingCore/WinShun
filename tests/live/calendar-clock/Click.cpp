@@ -63,6 +63,7 @@ int main(int argc, char** argv)
             test.sink = host;
             SetWindowPos(host, nullptr, 450, 240, 88, 320, SWP_NOZORDER);
             SetWindowPos(pane, nullptr, 0, 0, 60, 260, SWP_SHOWWINDOW);
+            parent.Height(36); // simulate a fixed-height taskbar clock container
             time.FontSize(12);
             date.FontSize(12);
             for (int i = 0; i < 20; ++i) {
@@ -81,21 +82,28 @@ int main(int argc, char** argv)
             outer.UpdateLayout();
             const double width = date.ActualWidth();
             const double height = date.ActualHeight();
+            const double parentHeight = parent.ActualHeight();
             const bool wrapped = date.TextWrapping() == x::TextWrapping::Wrap;
             const bool centered = date.TextAlignment() == x::TextAlignment::Center;
             const bool fitsWidth = width <= rootSize.Width - 6.0 && width > 0;
-            // Two wrapped lines at 12pt take noticeably more height than one (~16px vs ~32px).
+            // Two wrapped lines at 12pt take noticeably more height than one (~16px vs ~32px),
+            // and the container must expand past its original 36px fixed height to avoid clipping.
             const bool multiLine = height >= 26.0;
+            const bool expandedContainer = parentHeight > 45.0;
             test.clear();
             outer.UpdateLayout();
             const bool restoredWrap = date.TextWrapping() == x::TextWrapping::NoWrap;
             const bool restoredText = date.Text() == L"12/30";
-            printf("vertical root=%.0fx%.0f date=%.1fx%.1f wrapped=%d centered=%d fits=%d multi=%d restoredWrap=%d restoredText=%d\n",
-                rootSize.Width, rootSize.Height, width, height, wrapped, centered, fitsWidth, multiLine, restoredWrap,
-                restoredText);
+            const bool restoredHeight = parent.Height() == 36.0;
+            printf("vertical root=%.0fx%.0f date=%.1fx%.1f parentH=%.1f wrapped=%d centered=%d fits=%d multi=%d expanded=%d restoredWrap=%d restoredText=%d restoredH=%d\n",
+                rootSize.Width, rootSize.Height, width, height, parentHeight, wrapped, centered, fitsWidth, multiLine,
+                expandedContainer, restoredWrap, restoredText, restoredHeight);
             src.Close();
             DestroyWindow(host);
-            return wrapped && centered && fitsWidth && multiLine && restoredWrap && restoredText ? 0 : 14;
+            return wrapped && centered && fitsWidth && multiLine && expandedContainer && restoredWrap && restoredText
+                    && restoredHeight
+                ? 0
+                : 14;
         }
         if (mode == "TimeOnly") {
             test.sink = host;

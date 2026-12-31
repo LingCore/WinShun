@@ -185,7 +185,10 @@ bool validClock(const QJsonObject& o)
     if (top.isEmpty())
         return false;
     const auto sample = QDateTime::currentDateTime();
-    return Planner::clockText(sample, top).size() < 96 && Planner::clockText(sample, bottom).size() < 96;
+    const auto topText = Planner::clockText(sample, top);
+    const auto bottomText = Planner::clockText(sample, bottom);
+    return !topText.isEmpty() && topText.size() < 96 && bottomText.size() < 96
+        && topText.count(u'\n') <= 2 && bottomText.count(u'\n') <= 2;
 }
 } // namespace
 
@@ -493,14 +496,18 @@ QString Planner::clockText(const QDateTime& now, const QString& pattern)
         {u"{lunar}"_s, moonName(m, true)},
         {u"{term}"_s, termName(d)},
         {u"{week}"_s, weekLabel(d)},
+        {u"{n}"_s, u"\n"_s},
     };
     bool any = false;
     bool hadEmpty = false;
+    bool hadNewline = false;
     for (const auto& t : tokens) {
         if (pattern.contains(t.key)) {
             any = true;
             if (t.value.isEmpty())
                 hadEmpty = true;
+            else if (t.value == u"\n"_s)
+                hadNewline = true;
         }
     }
     if (!any)
@@ -529,8 +536,19 @@ QString Planner::clockText(const QDateTime& now, const QString& pattern)
         result += chosen->value;
         pos = hit + chosen->key.size() + (quoted ? 1 : 0);
     }
-    if (hadEmpty)
+    if (hadNewline) {
+        const auto rawLines = result.split(u'\n');
+        QStringList cleanLines;
+        cleanLines.reserve(rawLines.size());
+        for (const auto& seg : rawLines) {
+            const QString s = seg.simplified();
+            if (!s.isEmpty())
+                cleanLines << s;
+        }
+        result = cleanLines.join(u'\n');
+    } else if (hadEmpty) {
         result = result.simplified();
+    }
     return result;
 }
 

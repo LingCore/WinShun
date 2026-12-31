@@ -16,8 +16,12 @@ ColumnLayout {
         { pattern: Qt.locale().name.startsWith("zh") ? "M/d {lunar_short}" : "M/d {week}", label: "" },
         { pattern: "", label: qsTr("仅一行") }
     ]
-    readonly property bool linesFit: form.planner.format(topLine.text.trim()).length < 96
-        && form.planner.format(bottomLine.text.trim()).length < 96
+    readonly property bool linesFit: {
+        const t = form.planner.format(topLine.text.trim())
+        const b = form.planner.format(bottomLine.text.trim())
+        return t.length > 0 && t.length < 96 && b.length < 96
+            && t.split("\n").length <= 3 && b.split("\n").length <= 3
+    }
     signal done()
     spacing: 10
     Timer {
@@ -61,12 +65,13 @@ ColumnLayout {
                 Rectangle {
                     Layout.columnSpan: 2
                     Layout.fillWidth: true
-                    implicitHeight: 56
+                    implicitHeight: Math.max(56, previewCol.implicitHeight + 18)
                 radius: Theme.largeControlRadius
                 color: Theme.card
                 border.width: Theme.edge(form.dpr)
                 border.color: Theme.cardBorder
                 Column {
+                    id: previewCol
                     anchors.centerIn: parent
                     width: parent.width - 16
                     spacing: 1
@@ -154,7 +159,7 @@ ColumnLayout {
             Text {
                 Layout.columnSpan: 2
                 Layout.fillWidth: true
-                text: qsTr("HH:mm:ss 时分秒 · M/d 月日 · ddd 星期 · {lunar}/{lunar_short} 农历 · {term} 节气 · {week} 周次")
+                text: qsTr("HH:mm:ss 时分秒 · M/d 月日 · ddd 星期 · {lunar}/{lunar_short} 农历 · {term} 节气 · {week} 周次 · {n} 换行")
                 color: Theme.subtext
                 font.pixelSize: Theme.fontCaption
                 wrapMode: Text.Wrap

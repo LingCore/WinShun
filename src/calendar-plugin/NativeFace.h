@@ -19,6 +19,9 @@
 
 #include "ClockLink.h"
 #include <algorithm>
+#include <cmath>
+#include <cwchar>
+#include <limits>
 #include <memory>
 
 namespace {
@@ -81,12 +84,15 @@ void line(const anim::Storyboard& board, const TextBlock& block, const wchar_t* 
     }
     overrideValue(board, block, L"Text", winrt::box_value(winrt::hstring(text)));
     overrideValue(board, block, L"(Typography.NumeralAlignment)", winrt::box_value(x::FontNumeralAlignment::Tabular));
-    if (vertical && maxWidth > 0.0) {
-        overrideValue(board, block, L"TextWrapping", winrt::box_value(x::TextWrapping::Wrap));
+    const bool hasNewline = wcschr(text, L'\n') != nullptr;
+    if ((vertical && maxWidth > 0.0) || hasNewline) {
         overrideValue(board, block, L"TextAlignment", winrt::box_value(x::TextAlignment::Center));
         overrideValue(board, block, L"HorizontalAlignment", winrt::box_value(x::HorizontalAlignment::Center));
-        overrideValue(board, block, L"MaxWidth", winrt::box_value(maxWidth));
         overrideValue(board, block, L"MaxLines", winrt::box_value(int32_t(0)));
+    }
+    if (vertical && maxWidth > 0.0) {
+        overrideValue(board, block, L"TextWrapping", winrt::box_value(x::TextWrapping::Wrap));
+        overrideValue(board, block, L"MaxWidth", winrt::box_value(maxWidth));
     }
     if (face.font) {
         x::Media::FontFamily font(face.font == 1 ? L"Consolas" : L"Microsoft YaHei UI");
@@ -525,6 +531,17 @@ struct NativeFace {
         if (board)
             board.Stop();
         board = anim::Storyboard();
+        const bool multiline = vertical || wcschr(face.time, L'\n') != nullptr
+            || (bottom && wcschr(face.date, L'\n') != nullptr);
+        if (multiline) {
+            // Allow fixed-height taskbar clock containers to grow vertically for wrapped/multi-line text.
+            const auto autoHeight = winrt::box_value(std::numeric_limits<double>::quiet_NaN());
+            if (!std::isnan(target.Height()))
+                overrideValue(board, target, L"Height", autoHeight);
+            if (auto host = x::Media::VisualTreeHelper::GetParent(top).try_as<FrameworkElement>();
+                host && host != target && !std::isnan(host.Height()))
+                overrideValue(board, host, L"Height", autoHeight);
+        }
         line(board, top, face.time, face, vertical, double(maxWidth));
         if (bottom)
             line(board, bottom, face.date, face, vertical, double(maxWidth));

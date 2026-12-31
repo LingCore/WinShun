@@ -172,9 +172,9 @@
         <translation type="vanished">HH:mm:ss time  ·  M/d date  ·  ddd weekday  ·  {lunar} lunar</translation>
     </message>
     <message>
-        <location filename="../qml/ClockEditor.qml" line="148" />
-        <source>HH:mm:ss 时分秒 · M/d 月日 · ddd 星期 · {lunar}/{lunar_short} 农历 · {term} 节气 · {week} 周次</source>
-        <translation>HH:mm:ss time · M/d date · ddd weekday · {lunar}/{lunar_short} lunar · {term} solar term · {week} week</translation>
+        <location filename="../qml/ClockEditor.qml" line="152" />
+        <source>HH:mm:ss 时分秒 · M/d 月日 · ddd 星期 · {lunar}/{lunar_short} 农历 · {term} 节气 · {week} 周次 · {n} 换行</source>
+        <translation>HH:mm:ss time · M/d date · ddd day · {lunar}/{lunar_short} lunar · {term} term · {week} week · {n} newline</translation>
     </message>
     <message>
         <location filename="../qml/ClockEditor.qml" line="153" />

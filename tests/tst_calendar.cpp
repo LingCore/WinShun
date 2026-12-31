@@ -346,6 +346,29 @@ private slots:
         QVERIFY(!p.month().value(u"selectedTitle"_s).toString().isEmpty());
         QVERIFY(!p.month().value(u"selectedSub"_s).toString().isEmpty());
     }
+
+    void clockNewlineTokenAndFaceValidation()
+    {
+        const auto restore = qScopeGuard([locale = QLocale()] { QLocale::setDefault(locale); });
+        QLocale::setDefault(QLocale(QLocale::Chinese, QLocale::China));
+        const QDateTime now(QDate(2027, 2, 6), QTime(9, 47, 0));
+        QCOMPARE(Planner::clockText(now, u"M/d{n}ddd"_s), u"2/6\n周六"_s);
+        QCOMPARE(Planner::clockText(now, u"M/d {n} {lunar_short}"_s), u"2/6\n正月"_s);
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        Planner p(dir.path());
+        QVERIFY(p.configure({{u"enabled"_s, true}, {u"top"_s, u"HH:mm"_s}, {u"bottom"_s, u"M/d{n}ddd"_s},
+            {u"font"_s, 0}, {u"tone"_s, 0}}));
+        // More than 2 explicit line breaks in one field is rejected.
+        QVERIFY(!p.configure({{u"enabled"_s, true}, {u"top"_s, u"HH:mm"_s}, {u"bottom"_s, u"M{n}d{n}ddd{n}x"_s},
+            {u"font"_s, 0}, {u"tone"_s, 0}}));
+
+        link::Face validMulti {L"09:47", L"12/31\n\u5468\u56db", 0, 0};
+        QVERIFY(validMulti.valid());
+        link::Face invalidCtrl {L"09:47", L"12/31\r\u5468\u56db", 0, 0};
+        QVERIFY(!invalidCtrl.valid());
+    }
 };
 
 QTEST_GUILESS_MAIN(CalendarTest)
