@@ -44,6 +44,18 @@ HWND endpoint(DWORD pid)
     return w && processOf(w) == pid ? w : nullptr;
 }
 
+bool hasClassicTaskbarClock()
+{
+    const HWND tray = FindWindowW(L"Shell_TrayWnd", nullptr);
+    if (!tray)
+        return false;
+    const HWND notify = FindWindowExW(tray, nullptr, L"TrayNotifyWnd", nullptr);
+    if (!notify)
+        return false;
+    const HWND clock = FindWindowExW(notify, nullptr, L"TrayClockWClass", nullptr);
+    return clock && IsWindowVisible(clock);
+}
+
 bool hasOtherStyler()
 {
     const auto list = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -108,6 +120,8 @@ HRESULT connectClock()
         return HRESULT_FROM_WIN32(ERROR_NOT_READY);
     if (endpoint(pid))
         return S_OK;
+    if (hasClassicTaskbarClock())
+        return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
     if (hasOtherStyler())
         return HRESULT_FROM_WIN32(ERROR_BUSY);
     const auto path = extension().toStdWString();
@@ -200,6 +214,8 @@ void Clock::apply(QVariantMap settings)
         report({});
         return;
     }
+    if (blocked && quickRestarts < 2)
+        blocked = false;
     if (!sender) {
         WNDCLASSW wc {};
         wc.hInstance = GetModuleHandleW(nullptr);
@@ -270,11 +286,13 @@ void Clock::tick()
                         return;
                     if (FAILED(hr) || !endpoint(self->shell)) {
                         self->blocked = true;
-                        self->report(hr == HRESULT_FROM_WIN32(ERROR_BUSY)
-                                ? tr("其他工具正在调整任务栏，已保留系统时钟。可搜索 cal 打开日历。")
-                                : tr("系统时钟未改动，可搜索 cal 打开日历。请导出 WinShun-diagnostics.zip（%1）")
-                                      .arg(QString::number(ULONG(hr), 16)),
-                            hr);
+                        const QString message = hr == HRESULT_FROM_WIN32(ERROR_BUSY)
+                            ? tr("其他工具正在调整任务栏，已保留系统时钟。可搜索 cal 打开日历。")
+                            : hr == HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED)
+                            ? tr("当前为经典样式任务栏，原生时钟仅支持 Windows 11 任务栏。可搜索 cal 打开日历。")
+                            : tr("系统时钟未改动，可搜索 cal 打开日历。请导出 WinShun-diagnostics.zip（%1）")
+                                  .arg(QString::number(ULONG(hr), 16));
+                        self->report(message, hr);
                         return;
                     }
                     self->tick();
@@ -386,6 +404,18 @@ LRESULT CALLBACK Clock::receive(HWND w, UINT msg, WPARAM wp, LPARAM lp)
                 : wp == 1              ? u"popup-collapsed"_s
                                        : u"tooltip-property"_s;
             diagnostics::record(u"calendar-clock"_s, {{u"stage"_s, stage}, {u"ok"_s, lp != 0}});
+            return 0;
+        }
+        if (msg == link::layoutInfo) {
+            const bool vertical = (wp & 1u) != 0;
+            const bool hasDate = (wp & 2u) != 0;
+            const int xamlW = int((wp >> 2) & 0x3FFFu);
+            const int xamlH = int((wp >> 16) & 0x3FFFu);
+            const int surfaceW = int(lp & 0xFFFF);
+            const int surfaceH = int((lp >> 16) & 0xFFFF);
+            diagnostics::record(u"calendar-clock"_s,
+                {{u"stage"_s, u"layout"_s}, {u"vertical"_s, vertical}, {u"has_date"_s, hasDate}, {u"xaml_w"_s, xamlW},
+                    {u"xaml_h"_s, xamlH}, {u"surface_w"_s, surfaceW}, {u"surface_h"_s, surfaceH}});
             return 0;
         }
         if (msg == link::status) {

@@ -195,25 +195,24 @@ struct ClockSite : winrt::implements<ClockSite, IObjectWithSite, IVisualTreeServ
             if (existing->time.get() == time)
                 return;
         }
-        auto stack = x::Media::VisualTreeHelper::GetParent(time).try_as<x::Controls::StackPanel>();
-        if (!stack)
-            return;
+        auto panel = x::Media::VisualTreeHelper::GetParent(time).try_as<x::Controls::Panel>();
         TextBlock date {nullptr};
-        for (auto child : stack.Children()) {
-            auto text = child.try_as<TextBlock>();
-            if (text && text.Name() == L"DateInnerTextBlock")
-                date = text;
+        if (panel) {
+            for (auto child : panel.Children()) {
+                auto text = child.try_as<TextBlock>();
+                if (text && text.Name() == L"DateInnerTextBlock")
+                    date = text;
+            }
         }
-        if (!date)
-            return;
-        auto parent = stack.as<FrameworkElement>();
+        auto parent = x::Media::VisualTreeHelper::GetParent(time).try_as<FrameworkElement>();
         for (int i = 0; i < 6 && parent; ++i) {
             if (winrt::get_class_name(parent) == L"SystemTray.DateTimeIconContent") {
                 auto clock = std::make_unique<NativeFace>();
                 clock->sink = window;
                 clock->handle = id;
                 clock->time = time;
-                clock->date = date;
+                if (date)
+                    clock->date = date;
                 clock->surface = parent;
                 protect([&] {
                     auto ancestor = parent;

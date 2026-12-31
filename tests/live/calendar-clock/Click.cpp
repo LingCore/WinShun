@@ -59,6 +59,58 @@ int main(int argc, char** argv)
         link::Face face {L"10:10", L"12/30", 0, 0};
         ShowWindow(host, SW_SHOW);
         const bool adjacent = mode == "Adjacent";
+        if (mode == "Vertical") {
+            test.sink = host;
+            SetWindowPos(host, nullptr, 450, 240, 88, 320, SWP_NOZORDER);
+            SetWindowPos(pane, nullptr, 0, 0, 60, 260, SWP_SHOWWINDOW);
+            time.FontSize(12);
+            date.FontSize(12);
+            for (int i = 0; i < 20; ++i) {
+                MSG m;
+                while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
+                    TranslateMessage(&m);
+                    DispatchMessageW(&m);
+                }
+                Sleep(10);
+            }
+            outer.UpdateLayout();
+            const auto rootSize = parent.XamlRoot().Size();
+            link::Face verticalFace {L"09:47", L"12/31 \u5468\u56db", 0, 0};
+            if (!test.apply(host, verticalFace))
+                return 13;
+            outer.UpdateLayout();
+            const double width = date.ActualWidth();
+            const double height = date.ActualHeight();
+            const bool wrapped = date.TextWrapping() == x::TextWrapping::Wrap;
+            const bool centered = date.TextAlignment() == x::TextAlignment::Center;
+            const bool fitsWidth = width <= rootSize.Width - 6.0 && width > 0;
+            // Two wrapped lines at 12pt take noticeably more height than one (~16px vs ~32px).
+            const bool multiLine = height >= 26.0;
+            test.clear();
+            outer.UpdateLayout();
+            const bool restoredWrap = date.TextWrapping() == x::TextWrapping::NoWrap;
+            const bool restoredText = date.Text() == L"12/30";
+            printf("vertical root=%.0fx%.0f date=%.1fx%.1f wrapped=%d centered=%d fits=%d multi=%d restoredWrap=%d restoredText=%d\n",
+                rootSize.Width, rootSize.Height, width, height, wrapped, centered, fitsWidth, multiLine, restoredWrap,
+                restoredText);
+            src.Close();
+            DestroyWindow(host);
+            return wrapped && centered && fitsWidth && multiLine && restoredWrap && restoredText ? 0 : 14;
+        }
+        if (mode == "TimeOnly") {
+            test.sink = host;
+            test.date = nullptr;
+            outer.UpdateLayout();
+            link::Face oneLine {L"08:38:21", L"12/31", 0, 0};
+            const bool applied = test.apply(host, oneLine);
+            const bool updated = applied && time.Text() == L"08:38:21";
+            test.clear();
+            const bool restored = time.Text() == L"08:00";
+            printf("timeOnly applied=%d updated=%d restored=%d\n", applied, updated, restored);
+            src.Close();
+            DestroyWindow(host);
+            return applied && updated && restored ? 0 : 15;
+        }
         if (mode == "SingleLine") {
             test.sink = host;
             outer.UpdateLayout();

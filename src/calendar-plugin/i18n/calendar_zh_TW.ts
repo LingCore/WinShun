@@ -521,6 +521,10 @@
         <translation>其他工具正在調整工作列，已保留系統時鐘。可搜尋 cal 開啟日曆。</translation>
     </message>
     <message>
+        <source>当前为经典样式任务栏，原生时钟仅支持 Windows 11 任务栏。可搜索 cal 打开日历。</source>
+        <translation>目前為傳統樣式工作列，原生時鐘僅支援 Windows 11 工作列。可搜尋 cal 開啟日曆。</translation>
+    </message>
+    <message>
         <location filename="../Clock.cpp" line="275" />
         <source>系统时钟未改动，可搜索 cal 打开日历。请导出 WinShun-diagnostics.zip（%1）</source>
         <translation>系統時鐘未改動，可搜尋 cal 開啟日曆。請匯出 WinShun-diagnostics.zip（%1）</translation>

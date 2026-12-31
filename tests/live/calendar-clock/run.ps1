@@ -5,7 +5,8 @@
 # Flyout 由外层按钮另开一个指向时钟的提示，不复用附加属性中的对象。
 # Adjacent 的提示指向相邻图标，应当始终显示。
 # SingleLine 检查单行折叠恢复与等宽数字；OuterTip 检查外层按钮自带提示在时钟悬停时即时隐藏、移到相邻图标与停用后恢复。
-param([ValidateSet('Tap', 'Twice', 'Right', 'Drag', 'Tooltip', 'Popup', 'Open', 'Flyout', 'Adjacent', 'SingleLine', 'OuterTip')] [string] $Mode = 'Tap')
+# Vertical 检查竖向任务栏下日期自动换行防裁切与停用恢复；TimeOnly 检查无 DateInnerTextBlock 时的单行时钟接管与恢复。
+param([ValidateSet('Tap', 'Twice', 'Right', 'Drag', 'Tooltip', 'Popup', 'Open', 'Flyout', 'Adjacent', 'SingleLine', 'OuterTip', 'Vertical', 'TimeOnly')] [string] $Mode = 'Tap')
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot/../../..").Path
 . "$root/scripts/devshell.ps1"

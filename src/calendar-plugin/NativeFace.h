@@ -72,7 +72,8 @@ void overrideValue(const anim::Storyboard& board, const FrameworkElement& block,
     board.Children().Append(animation);
 }
 
-void line(const anim::Storyboard& board, const TextBlock& block, const wchar_t* text, const link::Face& face)
+void line(const anim::Storyboard& board, const TextBlock& block, const wchar_t* text, const link::Face& face,
+    bool vertical, double maxWidth)
 {
     if (!*text) {
         overrideValue(board, block, L"Visibility", winrt::box_value(x::Visibility::Collapsed));
@@ -80,6 +81,13 @@ void line(const anim::Storyboard& board, const TextBlock& block, const wchar_t* 
     }
     overrideValue(board, block, L"Text", winrt::box_value(winrt::hstring(text)));
     overrideValue(board, block, L"(Typography.NumeralAlignment)", winrt::box_value(x::FontNumeralAlignment::Tabular));
+    if (vertical && maxWidth > 0.0) {
+        overrideValue(board, block, L"TextWrapping", winrt::box_value(x::TextWrapping::Wrap));
+        overrideValue(board, block, L"TextAlignment", winrt::box_value(x::TextAlignment::Center));
+        overrideValue(board, block, L"HorizontalAlignment", winrt::box_value(x::HorizontalAlignment::Center));
+        overrideValue(board, block, L"MaxWidth", winrt::box_value(maxWidth));
+        overrideValue(board, block, L"MaxLines", winrt::box_value(int32_t(0)));
+    }
     if (face.font) {
         x::Media::FontFamily font(face.font == 1 ? L"Consolas" : L"Microsoft YaHei UI");
         overrideValue(board, block, L"FontFamily", font);
@@ -108,11 +116,14 @@ struct NativeFace {
     int64_t tipChange {};
     bool tipReported = false;
     winrt::event_token down {}, up {}, cancelled {}, tap {}, doubleTap {}, contextTap {}, contextRequested {};
-    winrt::event_token entered {}, exited {}, themeChanged {};
+    winrt::event_token entered {}, exited {}, themeChanged {}, sizeChanged {};
     int64_t timeChange {}, dateChange {}, dateVisChange {};
     HWND sink {};
     link::Face last {};
     x::ElementTheme theme {};
+    bool lastVertical = false;
+    int lastMaxWidth = 0;
+    bool layoutReported = false;
     struct Press {
         UINT32 pointer = 0;
         UINT32 middle = 0;
@@ -135,6 +146,11 @@ struct NativeFace {
                 if (auto value = time.get())
                     value.ActualThemeChanged(themeChanged);
             });
+        if (sizeChanged.value)
+            protect([&] {
+                if (auto value = surface.get())
+                    value.SizeChanged(sizeChanged);
+            });
         if (dateChange)
             protect([&] {
                 if (auto value = date.get())
@@ -146,7 +162,10 @@ struct NativeFace {
                     value.UnregisterPropertyChangedCallback(x::UIElement::VisibilityProperty(), dateVisChange);
             });
         timeChange = dateChange = dateVisChange = 0;
-        themeChanged = {};
+        themeChanged = sizeChanged = {};
+        lastVertical = false;
+        lastMaxWidth = 0;
+        layoutReported = false;
         protect([&] {
             if (auto target = inputHost.get()) {
                 if (entered.value)
@@ -476,7 +495,7 @@ struct NativeFace {
     {
         const auto top = time.get(), bottom = date.get();
         const auto target = surface.get();
-        if (!top || !bottom || !target || !target.XamlRoot())
+        if (!top || !target || !target.XamlRoot())
             return false;
         input->owner = client;
         protect([&] {
@@ -493,17 +512,22 @@ struct NativeFace {
                     PostMessageW(client, link::tipStatus, 2, !tip.IsOpen());
             }
         });
-        const bool bottomMatches = !face.date[0]
-            ? bottom.Visibility() == x::Visibility::Collapsed
-            : (bottom.Visibility() == x::Visibility::Visible && bottom.Text() == face.date);
-        if (board && last == face && (!face.tone || theme == top.ActualTheme()) && top.Text() == face.time
-            && bottomMatches)
+        const auto rootSize = target.XamlRoot().Size();
+        const bool vertical = rootSize.Height > rootSize.Width && rootSize.Width > 0.0f;
+        const int maxWidth = vertical ? std::clamp(int(rootSize.Width - 8.0f), 24, 200) : 0;
+        const bool bottomMatches = !bottom
+            || (!face.date[0] ? bottom.Visibility() == x::Visibility::Collapsed
+                              : (bottom.Visibility() == x::Visibility::Visible && bottom.Text() == face.date));
+        if (board && last == face && lastVertical == vertical && lastMaxWidth == maxWidth
+            && (!face.tone || theme == top.ActualTheme()) && top.Text() == face.time && bottomMatches)
             return true;
+        const bool layoutChanged = !layoutReported || lastVertical != vertical || lastMaxWidth != maxWidth;
         if (board)
             board.Stop();
         board = anim::Storyboard();
-        line(board, top, face.time, face);
-        line(board, bottom, face.date, face);
+        line(board, top, face.time, face, vertical, double(maxWidth));
+        if (bottom)
+            line(board, bottom, face.date, face, vertical, double(maxWidth));
         board.Begin();
         board.SkipToFill();
         // Some versions set Text or Visibility directly on ticks. Reapply
@@ -511,14 +535,28 @@ struct NativeFace {
         if (sink && !timeChange) {
             auto notify = [w = sink](auto const&, auto const&) noexcept { PostMessageW(w, refresh, 0, 0); };
             timeChange = top.RegisterPropertyChangedCallback(TextBlock::TextProperty(), notify);
-            dateChange = bottom.RegisterPropertyChangedCallback(TextBlock::TextProperty(), notify);
-            dateVisChange = bottom.RegisterPropertyChangedCallback(x::UIElement::VisibilityProperty(), notify);
+            if (bottom) {
+                dateChange = bottom.RegisterPropertyChangedCallback(TextBlock::TextProperty(), notify);
+                dateVisChange = bottom.RegisterPropertyChangedCallback(x::UIElement::VisibilityProperty(), notify);
+            }
             themeChanged = top.ActualThemeChanged(notify);
+            sizeChanged = target.SizeChanged(notify);
         }
         if (!down.value)
             connectInput(target);
         last = face;
         theme = top.ActualTheme();
+        lastVertical = vertical;
+        lastMaxWidth = maxWidth;
+        if (layoutChanged) {
+            layoutReported = true;
+            const WPARAM wp = (vertical ? 1u : 0u) | (bottom ? 2u : 0u)
+                | (WPARAM(std::clamp(int(rootSize.Width), 0, 0x3FFF)) << 2)
+                | (WPARAM(std::clamp(int(rootSize.Height), 0, 0x3FFF)) << 16);
+            const LPARAM lp = LPARAM(std::clamp(int(target.ActualWidth()), 0, 0xFFFF))
+                | (LPARAM(std::clamp(int(target.ActualHeight()), 0, 0xFFFF)) << 16);
+            PostMessageW(client, link::layoutInfo, wp, lp);
+        }
         return true;
     }
     ~NativeFace()

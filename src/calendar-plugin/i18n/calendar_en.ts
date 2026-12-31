@@ -521,6 +521,10 @@
         <translation>Another tool is styling the taskbar. Windows clock retained. Search cal for the calendar.</translation>
     </message>
     <message>
+        <source>当前为经典样式任务栏，原生时钟仅支持 Windows 11 任务栏。可搜索 cal 打开日历。</source>
+        <translation>Classic taskbar detected. The native clock supports the Windows 11 taskbar only. Search cal for the calendar.</translation>
+    </message>
+    <message>
         <location filename="../Clock.cpp" line="275" />
         <source>系统时钟未改动，可搜索 cal 打开日历。请导出 WinShun-diagnostics.zip（%1）</source>
         <translation>Clock unchanged. Search cal for the calendar. Export WinShun-diagnostics.zip (%1).</translation>

@@ -521,6 +521,10 @@
         <translation>Панель задач изменена другой программой. Часы Windows сохранены. Введите cal для открытия календаря.</translation>
     </message>
     <message>
+        <source>当前为经典样式任务栏，原生时钟仅支持 Windows 11 任务栏。可搜索 cal 打开日历。</source>
+        <translation>Обнаружена классическая панель задач. Встроенные часы поддерживают только панель задач Windows 11. Введите cal для открытия календаря.</translation>
+    </message>
+    <message>
         <location filename="../Clock.cpp" line="275" />
         <source>系统时钟未改动，可搜索 cal 打开日历。请导出 WinShun-diagnostics.zip（%1）</source>
         <translation>Часы не изменены. Введите cal для открытия календаря. Экспортируйте WinShun-diagnostics.zip (%1).</translation>
