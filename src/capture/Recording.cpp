@@ -272,10 +272,15 @@ public:
         };
         // GitHub #214: a driver without D3D11 video (a virtual machine's, the
         // basic display adapter, an old one) refuses the flag with
-        // DXGI_ERROR_UNSUPPORTED. Such a device still captures the screen;
-        // the CPU then makes the NV12 for the software encoder.
+        // DXGI_ERROR_UNSUPPORTED, or accepts the flag yet does not expose
+        // ID3D11VideoDevice / ID3D11VideoContext (e.g. VMware SVGA 3D on
+        // Windows 10 1809, throwing E_NOINTERFACE in Converter). Such a device
+        // still captures the screen; the CPU then makes the NV12 for the
+        // software encoder.
         video = withVideo && SUCCEEDED(create(D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT));
-        if (!video)
+        if (video && (!device.try_as<ID3D11VideoDevice>() || !context.try_as<ID3D11VideoContext>()))
+            video = false;
+        if (!device)
             check(create(D3D11_CREATE_DEVICE_BGRA_SUPPORT), "D3D11 device");
         if (auto threading = context.try_as<ID3D10Multithread>())
             threading->SetMultithreadProtected(TRUE); // MF's encoder may use this device on its own threads
@@ -319,8 +324,10 @@ class Converter {
 public:
     Converter(Graphics& graphics, QSize input, QSize output, int fps)
     {
-        m_device = graphics.device.as<ID3D11VideoDevice>();
-        m_context = graphics.context.as<ID3D11VideoContext>();
+        m_device = graphics.device.try_as<ID3D11VideoDevice>();
+        m_context = graphics.context.try_as<ID3D11VideoContext>();
+        if (!m_device || !m_context)
+            throw Failure {u"D3D11 video interface"_s, E_NOINTERFACE};
         D3D11_VIDEO_PROCESSOR_CONTENT_DESC desc {};
         desc.InputFrameFormat = D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE;
         desc.InputFrameRate = {UINT(fps), 1};
@@ -1178,6 +1185,9 @@ Result run(const Options& options, Control& control, const std::function<void(co
         // Opens the first of the ways from `first` on that an encoder takes,
         // and with `frame` writes it: some refuse only then. What refused
         // goes into the log, the last way's refusal to the caller.
+        // If D3D11 video processor creation fails on a software way (e.g. a
+        // virtual GPU driver that exposes ID3D11VideoDevice yet refuses
+        // CreateVideoProcessor), fall back once to CPU NV12 conversion.
         const auto open = [&](size_t first, ID3D11Texture2D* frame = nullptr, qint64 time = 0, qint64 duration = 0) {
             for (size_t way = first; way < ways.size(); ++way) {
                 const auto [hardware, scale] = ways[way];
@@ -1194,6 +1204,13 @@ Result run(const Options& options, Control& control, const std::function<void(co
                 } catch (const Failure& failure) {
                     result.refused += u"%1 %2x: %3 0x%4; "_s.arg(hardware ? u"GPU"_s : u"software"_s).arg(scale)
                         .arg(failure.stage).arg(quint32(failure.hr), 8, 16, QChar(u'0'));
+                    if (!hardware && graphics.video
+                        && (failure.stage == u"D3D11 video interface" || failure.stage == u"video processor enumeration"
+                            || failure.stage == u"video processor")) {
+                        graphics.video = false;
+                        --way; // retry this software way with CPU NV12 conversion
+                        continue;
+                    }
                     if (way + 1 == ways.size()) throw;
                 }
             }
