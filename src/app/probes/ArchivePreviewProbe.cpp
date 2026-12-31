@@ -124,7 +124,7 @@ bool checkArchivePreview(QQmlEngine* engine, const QDir& output, const QString& 
     const QString& designManifest, const QString& sample)
 {
     // Windows come up in the middle of the screen: never on the user's.
-    if (!designManifest.isEmpty())
+    if (!designManifest.isEmpty() || !sample.isEmpty())
         keepWindowsUnseen();
     else if (QGuiApplication::platformName() != u"offscreen")
         return false;
@@ -238,6 +238,31 @@ bool checkArchivePreview(QQmlEngine* engine, const QDir& output, const QString& 
         catalog.setEnabled(u"winshun.design"_s, false);
         showFile(drawing);
         check(look.kind() != FilePreview::Picture, u"disabled plugin leaves preview alone"_s);
+        look.close();
+        root.reset();
+        return passed;
+    }
+
+    if (!sample.isEmpty()) {
+        showFile(sample);
+        check(look.kind() == FilePreview::Archive && rows() > 0, u"sample archive list"_s);
+        grab(u"archive-sample.png"_s);
+        auto* model = look.archiveRows();
+        for (int row = 0; row < rows(); ++row) {
+            const auto index = model->index(row, 0);
+            const int document = index.data(ArchiveRows::DocumentRole).toInt();
+            if (document < 0 || !index.data(ArchiveRows::NameRole).toString().endsWith(u".pdf", Qt::CaseInsensitive))
+                continue;
+            look.openArchiveDocument(document);
+            QElapsedTimer timer;
+            timer.start();
+            while (look.reading() && timer.elapsed() < 8000)
+                wait(20);
+            wait(500);
+            break;
+        }
+        check(look.kind() == FilePreview::Pages && !look.archiveDocument().isEmpty(), u"sample PDF in archive"_s);
+        grab(u"archive-sample-pdf.png"_s);
         look.close();
         root.reset();
         return passed;
