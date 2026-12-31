@@ -14574,8 +14574,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Open the clipboard</translation>
     </message>
     <message>
-        <source>截图</source>
-        <translation>Screenshot</translation>
+        <source>截图与识别文字</source>
+        <translation>Screenshot and OCR</translation>
     </message>
     <message>
         <source>移动</source>
@@ -20508,6 +20508,10 @@ Run it with normal rights to preview this file</translation>
     <message>
         <source>按 Tab 补全；Enter 直接进入</source>
         <translation>Tab completes it; Enter goes straight in</translation>
+    </message>
+    <message>
+        <source>Enter 执行 · 关键词 %1</source>
+        <translation>Enter to run · keyword %1</translation>
     </message>
     <message>
         <source>索引尚未建完</source>

@@ -509,6 +509,8 @@ void Launcher::startPluginQuery(const QString& text, std::optional<KeywordMode> 
         kinds && m_contentFolder.isEmpty() && m_folderFilter.isEmpty() ? contentTypeFolders() : QStringList());
     m_merge->setContentFiles(kinds ? splitContentQuery(text, m_regexMode).files : QStringList());
     // The keywords offered as rows are 全部's (matchKeyword): in 文件 and 文件夹 they could not be run.
+    m_merge->setSuggestionsEnabled(m_scope == All && !m_panel && !m_folderSearch && !m_filePrefix && !m_regexMode
+        && m_typingPrefix.isEmpty() && typedQuick().filters.isEmpty() && !favoriteFolderKeyword());
     m_merge->begin(id, text, m_keyword ? m_keyword->pluginId : QString(), m_keyword ? m_keyword->commandId : QString(),
         m_scope == Content, m_scope == All || m_panel);
     m_pluginTimer.start();

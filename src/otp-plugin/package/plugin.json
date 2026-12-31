@@ -19,6 +19,15 @@
     "icon": "ph:password",
     "hint": {"zh": "网站或账号名", "en": "Site name"},
     "history": false,
+    "suggest": [
+      {
+        "regex": "^(?i)otpauth(?:-migration)?://\\S+$",
+        "minLength": 12,
+        "maxLength": 4096,
+        "whenEmpty": false,
+        "title": {"zh": "添加到两步验证码", "zh_TW": "新增到兩步驗證碼", "en": "Add to Two-step codes", "ru": "Добавить в коды 2FA"}
+      }
+    ],
     "actions": [
       {"id": "copy", "title": {"zh": "复制验证码", "en": "Copy the code"}, "key": "Enter"},
       {"id": "manage", "title": {"zh": "管理账号", "en": "Manage the accounts"}, "key": "Ctrl+Enter"}

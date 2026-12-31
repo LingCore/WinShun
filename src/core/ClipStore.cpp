@@ -149,6 +149,39 @@ QString searchFillOf(const QString& copied)
     return words.size() <= kSearchFillLength || typedWebAddress(words) ? words : QString();
 }
 
+QString normalizePastedQuery(const QString& text)
+{
+    if (!text.contains(u'\n') && !text.contains(u'\r'))
+        return text;
+    qsizetype start = 0;
+    qsizetype end = text.size();
+    while (start < end && (text[start] == u'\r' || text[start] == u'\n'))
+        ++start;
+    while (end > start && (text[end - 1] == u'\r' || text[end - 1] == u'\n'))
+        --end;
+    if (start >= end)
+        return {};
+    QString out;
+    out.reserve(end - start);
+    for (qsizetype i = start; i < end;) {
+        if (text[i] == u'\r' || text[i] == u'\n') {
+            while (i < end && (text[i] == u'\r' || text[i] == u'\n'))
+                ++i;
+            const bool spaceBefore = !out.isEmpty() && out.back() == u' ';
+            const bool spaceAfter = i < end && text[i] == u' ';
+            if (spaceBefore && spaceAfter) {
+                while (i < end && text[i] == u' ')
+                    ++i;
+            } else if (!spaceBefore && !spaceAfter) {
+                out.append(u' ');
+            }
+        } else {
+            out.append(text[i++]);
+        }
+    }
+    return out;
+}
+
 QByteArray clipHash(ClipKind kind, const QString& text)
 {
     QCryptographicHash hash(QCryptographicHash::Sha1);

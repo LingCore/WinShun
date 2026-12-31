@@ -76,6 +76,9 @@
 //     is not kept (GitHub #263); scope-memory.json lists what failed.
 //     --search-navigation also checks the production result menus in the
 //     search box and panel: arrows, Ctrl+O, caret/selection, IME, and Enter.
+//     --plugin-suggest checks content-matched command suggestions
+//     (commands[].suggest) in production Main.qml/Launcher/plugin::Host across
+//     locales, themes and widths (--narrow / --width), saving plugin-suggest.png.
 //     --preview-reveal checks that reopening a hidden PreviewWindow (e.g.
 //     desktop space preview -> Arke previewFile) stays cloaked until a fresh
 //     frame swaps, uncloaks on close or timeout, and never flashes stale frames.

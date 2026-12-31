@@ -893,7 +893,10 @@ void Launcher::refreshKeyHints()
             if (!p.setQuery.isEmpty() || !p.searchQuery.isEmpty()) {
                 // Enter drills (performPlugin prefers setQuery over actions for
                 // a row that has both): the hint must say so, not name action 0.
-                enter = !p.searchQuery.isEmpty() ? tr("搜索") : tr("填入搜索框");
+                enter = !p.searchQuery.isEmpty() ? tr("搜索")
+                    : plugin::isHintRow(*r)      ? tr("进入")
+                    : plugin::isSuggestRow(*r)   ? tr("执行")
+                                                 : tr("填入搜索框");
                 if (p.actions.size() > 1) {
                     secondKeys = p.actions[1].key.isEmpty() ? u"Ctrl+Enter"_s : p.actions[1].key;
                     second = p.actions[1].title;
@@ -909,9 +912,6 @@ void Launcher::refreshKeyHints()
                                                                      : !pluginCommandLinkPath(p.openTarget).isEmpty()                ? tr("开始")
                                                                                                                                : tr("打开网址"))
                     : p.openKind == PluginRow::OpenKind::Path ? tr("打开")
-                    : !p.searchQuery.isEmpty()                ? tr("搜索")
-                    : plugin::isHintRow(*r)                   ? tr("进入")
-                    : !p.setQuery.isEmpty()                   ? tr("填入搜索框")
                                                               : tr("复制"); // the plugin's default action copies the row's text
             }
             // A file's row (GitHub #448): Ctrl+Enter shows it in its folder

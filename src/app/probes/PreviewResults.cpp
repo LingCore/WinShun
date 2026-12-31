@@ -47,6 +47,7 @@
 #include "FolderMenu.h"
 #include "Query.h"
 #include "Host.h"
+#include "Merge.h"
 #include "Version.h"
 #include "PdfPreviewProbe.h"
 #include "Secrets.h"
@@ -2263,6 +2264,195 @@ bool checkEmptyFooter(QQuickWindow* window, Launcher& launcher, Favorites& favor
     return passed;
 }
 
+// --plugin-suggest: production Main.qml/Launcher/SearchEngine/plugin::Host.
+// Verifies content-matched command suggestions (commands[].suggest): appears
+// at row 0 above web fallback when no local result matches, Enter enters
+// `<keyword> <input>`, stays out of the way when local apps/files match, and
+// captures plugin-suggest.png at the requested width/locale/theme.
+bool checkPluginSuggest(QQmlEngine* qml, const QDir& output, int width)
+{
+    keepWindowsUnseen();
+    QTemporaryDir temporary;
+    if (!temporary.isValid()) return false;
+    IndexService::Options opts;
+    opts.content.enabled = false;
+    opts.volumeAccess = std::make_shared<ntfs::NoVolumeAccess>();
+    opts.selectedDrives = std::vector<std::wstring> {};
+    opts.rescanOnStartup = false;
+    IndexService index(temporary.filePath(u"index"_s), opts);
+
+    AppCatalog apps;
+    apps.setApps(std::make_shared<const AppList>());
+    SystemCatalog places;
+    PlaceInfo place;
+    place.name = u"Unified Monitor"_s;
+    place.key = u"test/unified-monitor"_s;
+    place.command = u"C:\\Windows\\notepad.exe"_s;
+    place.icon = u"C:\\Windows\\notepad.exe"_s;
+    place.kind = AppKind::Tool;
+    place.prepare();
+    places.setPlaces(std::make_shared<const PlaceList>(PlaceList {place}));
+    History history(temporary.filePath(u"history.tsv"_s));
+    SearchEngine search(&index, &apps, &places);
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    launcher.setContentOptions(false, {u"txt"_s}, ContentSizeLimits {}, false, false);
+    WebShortcut baidu;
+    baidu.keyword = u"baidu"_s;
+    baidu.name = u"百度"_s;
+    baidu.url = u"https://www.baidu.com/s?wd=%s"_s;
+    launcher.setWebShortcuts({baidu});
+    launcher.setWebFallback(true);
+
+    const QString userDir = temporary.filePath(u"plugins"_s);
+    const auto writeJson = [&](const QString& id, const QJsonObject& obj) {
+        const QString dir = userDir + u'/' + id;
+        if (!QDir().mkpath(dir)) return false;
+        QFile f(dir + u"/plugin.json"_s);
+        return f.open(QIODevice::WriteOnly | QIODevice::Truncate)
+            && f.write(QJsonDocument(obj).toJson(QJsonDocument::Compact)) > 0;
+    };
+    const QJsonObject trManifest {
+        {u"manifest"_s, 1},
+        {u"id"_s, u"winshun.translate"_s},
+        {u"name"_s, QJsonObject {{u"zh"_s, u"翻译"_s}, {u"zh_TW"_s, u"翻譯"_s}, {u"en"_s, u"Translate"_s}, {u"ru"_s, u"Перевод"_s}}},
+        {u"version"_s, u"2.16.0"_s},
+        {u"commands"_s, QJsonArray {
+            QJsonObject {
+                {u"id"_s, u"tr"_s},
+                {u"keyword"_s, QJsonArray {u"tr"_s, u"fy"_s}},
+                {u"title"_s, QJsonObject {{u"zh"_s, u"翻译"_s}, {u"zh_TW"_s, u"翻譯"_s}, {u"en"_s, u"Translate"_s}, {u"ru"_s, u"Перевод"_s}}},
+                {u"icon"_s, u"glyph:U+E8C1"_s},
+                {u"run"_s, QJsonObject {{u"items"_s, QJsonArray {QJsonObject {{u"id"_s, u"ok"_s}, {u"title"_s, u"translated"_s}}}}}},
+                {u"suggest"_s, QJsonArray {
+                    QJsonObject {
+                        {u"regex"_s, u"^(?!\\s*(?:[\\{\\[/]|~/))(?!.*(?:://|\\\\\\\\|[A-Za-z]:\\\\))(?=.*[A-Za-z]{2,}\\s+.*[A-Za-z]{2,})[\\s\\S]{4,4000}$"_s},
+                        {u"minLength"_s, 4},
+                        {u"maxLength"_s, 4000},
+                        {u"whenEmpty"_s, true},
+                        {u"title"_s, QJsonObject {{u"zh"_s, u"翻译这段文字"_s}, {u"zh_TW"_s, u"翻譯這段文字"_s}, {u"en"_s, u"Translate this text"_s}, {u"ru"_s, u"Перевести этот текст"_s}}},
+                    },
+                }},
+            },
+        }},
+    };
+    const QJsonObject otpManifest {
+        {u"manifest"_s, 1},
+        {u"id"_s, u"winshun.otp"_s},
+        {u"name"_s, QJsonObject {{u"zh"_s, u"两步验证码"_s}, {u"zh_TW"_s, u"兩步驗證碼"_s}, {u"en"_s, u"Two-step codes"_s}, {u"ru"_s, u"Коды 2FA"_s}}},
+        {u"version"_s, u"1.0.4"_s},
+        {u"commands"_s, QJsonArray {
+            QJsonObject {
+                {u"id"_s, u"otp"_s},
+                {u"keyword"_s, u"otp"_s},
+                {u"title"_s, QJsonObject {{u"zh"_s, u"两步验证码"_s}, {u"en"_s, u"Two-step codes"_s}}},
+                {u"icon"_s, u"ph:password"_s},
+                {u"run"_s, QJsonObject {{u"items"_s, QJsonArray {QJsonObject {{u"id"_s, u"ok"_s}, {u"title"_s, u"otp"_s}}}}}},
+                {u"suggest"_s, QJsonArray {
+                    QJsonObject {
+                        {u"regex"_s, u"^(?i)otpauth(?:-migration)?://\\S+$"_s},
+                        {u"minLength"_s, 12},
+                        {u"maxLength"_s, 4096},
+                        {u"whenEmpty"_s, false},
+                        {u"title"_s, QJsonObject {{u"zh"_s, u"添加到两步验证码"_s}, {u"zh_TW"_s, u"新增到兩步驗證碼"_s}, {u"en"_s, u"Add to Two-step codes"_s}, {u"ru"_s, u"Добавить в коды 2FA"_s}}},
+                    },
+                }},
+            },
+        }},
+    };
+    if (!writeJson(u"winshun.translate"_s, trManifest) || !writeJson(u"winshun.otp"_s, otpManifest))
+        return false;
+
+    plugin::Host::Options hostOpts;
+    hostOpts.userPluginDir = userDir;
+    hostOpts.dataRoot = temporary.filePath(u"plugin-data"_s);
+    plugin::Host host(hostOpts);
+    host.catalog().scan();
+    host.catalog().setEnabled({u"winshun.translate"_s, u"winshun.otp"_s});
+    launcher.setPluginHost(&host);
+
+    ClipStore store(temporary.filePath(u"clipboard"_s));
+    if (!store.open(QDateTime::currentMSecsSinceEpoch())) return false;
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Launcher"_s);
+    const int boxWidth = width > 0 ? width : 640;
+    placement.rememberWidth(boxWidth, 640);
+    WindowFrame frame(false);
+    QQmlComponent component(qml, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { say(component.errorString()); return false; }
+    window->create();
+    window->setWidth(boxWidth);
+    launcher.setWindow(window);
+    frame.setWindow(window);
+    placement.setWindow(window);
+    showOffScreen(window);
+
+    const auto waitFor = [&](const std::function<bool()>& done, int limit = 8000) {
+        QElapsedTimer timer;
+        timer.start();
+        while (!done() && timer.elapsed() < limit)
+            pump(15);
+        settle(window, 3);
+        return done();
+    };
+    const auto settled = [&] { return waitFor([&] { return !launcher.searching() && !launcher.stale(); }); };
+
+    QJsonObject report;
+    bool passed = true;
+    const auto check = [&](const QString& name, bool okay) {
+        report.insert(name, okay);
+        passed = passed && okay;
+        if (!okay) say(u"plugin suggest failed: "_s + name);
+    };
+
+    // 1. English sentence with no local match -> translate suggestion at row 0 above web fallback.
+    const QString sentence = u"Unified stat ...... log guard"_s;
+    launcher.setQuery(sentence);
+    check(u"sentence_settled"_s, settled());
+    check(u"sentence_has_two_rows"_s, launcher.results()->count() == 2);
+    const SearchResult* row0 = launcher.results()->at(0);
+    const SearchResult* row1 = launcher.results()->at(1);
+    check(u"row0_is_suggest"_s, row0 && plugin::isSuggestRow(*row0) && row0->plugin->pluginId == u"winshun.translate"_s);
+    check(u"row1_is_web_fallback"_s, row1 && row1->isWeb());
+    launcher.chooseRow(0);
+    settle(window, 4);
+    check(u"enter_hint_says_run"_s, launcher.keyHints().value(u"enter"_s).toString() == Launcher::tr("执行"));
+    const QVariantList menu = launcher.menuItems(0);
+    int enterEntries = 0;
+    for (const QVariant& v : menu)
+        enterEntries += v.toMap().value(u"shortcut"_s).toString() == u"Enter"_s;
+    check(u"menu_single_enter_run"_s, enterEntries == 1 && !menu.isEmpty()
+        && menu[0].toMap().value(u"text"_s).toString() == Launcher::tr("执行"));
+    check(u"screenshot_saved"_s, saveGrab(window, output.filePath(u"plugin-suggest.png"_s)));
+
+    // 2. Enter on row 0 switches to `tr <sentence>` and enters keyword mode.
+    launcher.trigger(0, Launcher::Open);
+    check(u"enter_enters_keyword"_s, settled() && launcher.query() == u"tr "_s + sentence && launcher.pluginKeyword() == u"tr"_s);
+
+    // 3. Matching local app suppresses whenEmpty suggestion.
+    launcher.setQuery(u"Unified Monitor"_s);
+    check(u"local_app_settled"_s, settled());
+    bool anySuggest = false;
+    for (int i = 0; i < launcher.results()->count(); ++i)
+        anySuggest = anySuggest || (launcher.results()->at(i) && plugin::isSuggestRow(*launcher.results()->at(i)));
+    check(u"local_app_suppresses_when_empty"_s, !anySuggest && launcher.results()->count() >= 1);
+
+    // 4. whenEmpty: false (otpauth://) appears cleanly.
+    launcher.setQuery(u"otpauth://totp/Example:me?secret=JBSWY3DPEHPK3PXP"_s);
+    check(u"otp_settled"_s, settled());
+    const SearchResult* otp0 = launcher.results()->at(0);
+    check(u"otp_suggested"_s, otp0 && plugin::isSuggestRow(*otp0) && otp0->plugin->pluginId == u"winshun.otp"_s);
+
+    QFile out(output.filePath(u"plugin-suggest.json"_s));
+    if (out.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        out.write(QJsonDocument(report).toJson(QJsonDocument::Indented));
+    return passed;
+}
+
 // --plugin-favorite-reopen: production Main.qml/Launcher/SearchEngine. A
 // plugin's function kept in the favorites (局域网传输, the command's own row)
 // came once more each time the window was closed and opened again
@@ -2898,6 +3088,12 @@ int runResults(const QStringList& args)
     if (args.contains(u"--preferred-folders"_s)) {
         engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
         return checkPreferredFolders(&engine, out) ? std::min(g_warnings, 100) : 4;
+    }
+    if (args.contains(u"--plugin-suggest"_s)) {
+        QLocale::setDefault(QLocale(previewLanguage(args)));
+        engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
+        return checkPluginSuggest(&engine, out, args.contains(u"--narrow"_s) ? 640 : valueAfter(args, u"--width").toInt())
+            ? std::min(g_warnings, 100) : 4;
     }
     if (args.contains(u"--plugin-favorite-reopen"_s) || args.contains(u"--empty-footer"_s)) {
         engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);

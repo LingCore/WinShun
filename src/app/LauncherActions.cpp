@@ -6,6 +6,7 @@
 #include "Phosphor.h"
 #include "RenameCheck.h"
 #include "Wsl.h"
+#include "ClipStore.h"
 #include "CommandLaunch.h"
 #include "Details.h"
 #include "WebFavorites.h"
@@ -39,6 +40,7 @@
 
 #include <QDateTime>
 #include <QFileInfo>
+#include <QClipboard>
 #include <QGuiApplication>
 #include <QHash>
 #include <QPointer>
@@ -1599,6 +1601,13 @@ bool Launcher::clipboardHasText() const
     // Clipboard change signals are blocked app-wide. Ask Windows on demand
     // without opening the clipboard or making its owner render the text.
     return ::IsClipboardFormatAvailable(CF_UNICODETEXT) != FALSE;
+}
+
+QString Launcher::clipboardPasteText() const
+{
+    if (!clipboardHasText())
+        return {};
+    return normalizePastedQuery(QGuiApplication::clipboard()->text());
 }
 
 } // namespace ws

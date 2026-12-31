@@ -48,6 +48,10 @@ bool isPluginPath(QStringView path) noexcept;
 // "uu"): Enter or Tab puts "kill " in the box (hintRow).
 inline constexpr QStringView kHintItem = u"#hint";
 bool isHintRow(const SearchResult& row) noexcept;
+// The item id of a content-matched command suggestion (commands[].suggest):
+// Enter or Tab puts `<keyword> <input>` in the box to run the command.
+inline constexpr QStringView kSuggestItem = u"#suggest";
+bool isSuggestRow(const SearchResult& row) noexcept;
 
 // An item as a row: the command's and the plugin's icon and actions fill
 // in what it left out, titles in `locale`; `index`, its place in the
@@ -59,6 +63,7 @@ SearchResult toRow(const Entry& entry, const Command& command, const Item& item,
 // begins with: that keyword alone). A partial one scores low: it goes among
 // the rows, not first. It can be kept in the favorites, as the command.
 SearchResult hintRow(const Match& hint, const QString& subtitle, const QString& locale);
+SearchResult suggestRow(const Suggestion& suggestion, const QString& defaultSubtitle, const QString& locale);
 
 // A plugin favorite's row (pluginFavoriteRow) made as its plugin would make
 // it now: its icon, what Enter does (open, a search, the action kept, which
@@ -90,6 +95,7 @@ class Merge {
 public:
     static constexpr int kPerPlugin = 3; // rows one plugin may push
     static constexpr int kTotal = 6; // ... all plugins together
+    static constexpr int kMaxSuggestions = 3; // content-matched command suggestions per query
     // Content providers (commands[].contentSearch): this many of their rows
     // go on the first screen, after this many name rows; the rest follow
     // the native content matches.
@@ -106,6 +112,8 @@ public:
     // of the rows for keywords that begin with what was typed.
     void setHintText(const QString& text) { m_hintText = text; }
     void setPrefixHintText(const QString& text) { m_prefixHintText = text; }
+    void setSuggestText(const QString& format) { m_suggestText = format; }
+    void setSuggestionsEnabled(bool on) { m_suggestionsEnabled = on; }
     // 内容 narrowed to kinds of file (GitHub #447): a content provider's row
     // goes in only when its file has one of these extensions (no dot, any
     // case) and, when folders are given, lies in one of them; a row with no
@@ -127,8 +135,10 @@ public:
     bool keywordMode() const noexcept { return !m_keywordPlugin.isEmpty(); }
     // Push mode: the name search's rows are in the sink now; what was held
     // for them goes in, and the hint rows: a keyword typed alone first,
-    // keywords it begins among the rows (placeHint).
-    void namesShown();
+    // keywords it begins among the rows (placeHint), plus content-matched
+    // command suggestions (placeSuggestions). `noLocalResults` overrides the
+    // sink-empty check when the sink holds only fallback or approximate rows.
+    void namesShown(std::optional<bool> noLocalResults = std::nullopt);
     bool namesReady() const noexcept { return m_namesReady; }
     bool contentOnly() const noexcept { return m_contentOnly; }
     // Content only (内容): no name search to wait for, only for the list to
@@ -172,6 +182,7 @@ private:
     void applyAlone(const Batch& batch);
     void placeHint();
     void placeAloneHint();
+    void placeSuggestions(bool noLocal);
     int floorRow() const;
     int firstScreenRow() const;
     int placeFor(int score) const;
@@ -182,6 +193,8 @@ private:
     QString m_moreText = QStringLiteral("（%1 查看全部）");
     QString m_hintText = QStringLiteral("按空格进入；Enter 或 Tab 也行");
     QString m_prefixHintText = QStringLiteral("按 Tab 补全；Enter 直接进入");
+    QString m_suggestText = QStringLiteral("Enter 执行 · 关键词 %1");
+    bool m_suggestionsEnabled = true;
     QStringList m_contentExtensions; // setContentKinds: folded, no dot
     QStringList m_contentFolders; // ... ending in "\"
     std::optional<NameMatcher> m_contentFiles; // setContentFiles

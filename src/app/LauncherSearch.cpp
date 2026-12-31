@@ -661,13 +661,16 @@ void Launcher::showRows(SearchResults rows, QStringList highlights, QStringList 
         rows = std::move(sorted);
     }
     m_webFallbackOnly = false;
+    const bool hadDirectLocal = !rows.isEmpty() && !m_approximate;
     if (rows.isEmpty()) {
         if (std::optional<SearchResult> web = webFallbackRow()) {
             rows.append(std::move(*web)); // Enter looks the words up instead of 没有找到 (GitHub #320)
             m_webFallbackOnly = true;
         }
     }
+    bool hadWebAddress = false;
     if (std::optional<SearchResult> address = webAddressRow()) {
+        hadWebAddress = true;
         // First, but after a file or an app of that very name ("baidu.txt"
         // there on the disk is what Enter opens; the address is the next row).
         const bool named = !rows.isEmpty() && !rows.first().isWeb()
@@ -811,7 +814,7 @@ void Launcher::showRows(SearchResults rows, QStringList highlights, QStringList 
     // Plugins that answered before the names: their rows go in now, among
     // these (after the first row is current again, so they are placed by it).
     if (m_merge && !m_merge->keywordMode()) {
-        m_merge->namesShown();
+        m_merge->namesShown(!hadDirectLocal && !hadWebAddress);
         if (m_merge->takeBetterFirstRow())
             emit betterFirstRow();
     }
@@ -1132,7 +1135,7 @@ void Launcher::syncContentPane()
         }
         rows = paneFiles(all);
         for (const SearchResult& row : all)
-            pluginRows += row.isPlugin() && !plugin::isHintRow(row);
+            pluginRows += row.isPlugin() && !plugin::isHintRow(row) && !plugin::isSuggestRow(row);
         pluginRows -= static_cast<int>(rows.size() - std::ranges::count_if(all, [](const SearchResult& row) {
             return !row.isDir && row.app == AppKind::None;
         }));
@@ -1271,7 +1274,7 @@ void Launcher::onResults(quint64 id, const SearchResults& results, qint64 total,
         // every reopening (feedback 2026-11-30: 局域网传输 tiles).
         for (int row = 0; row < m_results.count(); ++row) {
             const SearchResult* r = m_results.at(row);
-            if (r->isPlugin() && !r->favorite)
+            if (r->isPlugin() && !r->favorite && !plugin::isSuggestRow(*r))
                 rows.insert(std::min<qsizetype>(row, rows.size()), *r);
         }
         // Typed in a folder's window, one of the rows found elsewhere when it

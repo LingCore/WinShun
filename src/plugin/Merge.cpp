@@ -18,6 +18,9 @@ constexpr QStringView kPathPrefix = u"winshun-plugin:";
 // A prefix hint's score (0–100, the apps' scale): placeFor() puts it past
 // the apps that match as well or better, before the files.
 constexpr int kPrefixHintScore = 30;
+// Content-matched command suggestion: above prefix hints (30) and the web
+// fallback row (0), below live plugin results (default 50) and high-score apps.
+constexpr int kSuggestScore = 35;
 
 // An icon spec back as the item wrote it (the model maps it to an image URL).
 QString iconText(const IconSpec& spec)
@@ -52,6 +55,52 @@ bool isPluginPath(QStringView path) noexcept
 bool isHintRow(const SearchResult& row) noexcept
 {
     return row.isPlugin() && row.plugin->itemId == kHintItem;
+}
+
+bool isSuggestRow(const SearchResult& row) noexcept
+{
+    return row.isPlugin() && row.plugin->itemId == kSuggestItem;
+}
+
+SearchResult suggestRow(const Suggestion& suggestion, const QString& defaultSubtitle, const QString& locale)
+{
+    const Entry& entry = *suggestion.entry;
+    const Command& command = *suggestion.command;
+    const Suggest& rule = *suggestion.rule;
+    auto p = std::make_shared<PluginRow>();
+    p->pluginId = entry.id;
+    p->commandId = command.id;
+    p->itemId = kSuggestItem.toString();
+    p->source = entry.manifest ? entry.manifest->name.pick(locale) : entry.id;
+    QString subtitle = rule.subtitle.pick(locale);
+    if (subtitle.isEmpty())
+        subtitle = defaultSubtitle.contains(u"%1") ? defaultSubtitle.arg(suggestion.keyword) : defaultSubtitle;
+    p->subtitle = std::move(subtitle);
+    p->icon = iconText(parseIcon(command.icon));
+    if (p->icon.isEmpty() && entry.manifest)
+        p->icon = iconText(parseIcon(entry.manifest->icon));
+    if (p->icon.isEmpty())
+        p->icon = u"glyph:U+EA86"_s; // Puzzle
+    p->setQuery = suggestion.keyword + u' ' + suggestion.text;
+    p->autocomplete = p->setQuery;
+    p->favorite = false;
+    p->score = kSuggestScore;
+
+    QString title = rule.title.pick(locale);
+    if (title.isEmpty())
+        title = command.title.pick(locale);
+    if (title.isEmpty() && entry.manifest)
+        title = entry.manifest->name.pick(locale);
+    if (title.isEmpty())
+        title = suggestion.keyword;
+
+    SearchResult r;
+    r.name = std::move(title);
+    r.path = pluginPath(entry.id, command.id, p->itemId);
+    r.app = AppKind::Plugin;
+    r.score = p->score;
+    r.plugin.row = std::move(p);
+    return r;
 }
 
 SearchResult hintRow(const Match& hint, const QString& subtitle, const QString& locale)
@@ -229,12 +278,14 @@ void Merge::begin(std::uint64_t queryId, const QString& text, const QString& key
     m_betterFirstRow = false;
 }
 
-void Merge::namesShown()
+void Merge::namesShown(std::optional<bool> noLocalResults)
 {
+    const bool noLocal = noLocalResults.value_or(m_sink.count() == 0);
     m_namesReady = true;
     if (!keywordMode() && !m_contentOnly && m_hints) {
         placeHint();
         placeAloneHint();
+        placeSuggestions(noLocal);
     }
     for (auto it = m_held.begin(); it != m_held.end();) {
         if (it->second.complete) {
@@ -329,6 +380,29 @@ void Merge::placeAloneHint()
         m_betterFirstRow = m_betterFirstRow || m_sink.currentRow() == 0;
         m_sink.insert(0, hintRow(m, m_hintText, m_locale));
         return;
+    }
+}
+
+void Merge::placeSuggestions(bool noLocal)
+{
+    if (!m_suggestionsEnabled)
+        return;
+    int placed = 0;
+    for (const Suggestion& suggestion : m_catalog.suggestions(m_text)) {
+        if (suggestion.whenEmpty && !noLocal)
+            continue;
+        if (placed >= kMaxSuggestions)
+            break;
+        const SearchResult row = suggestRow(suggestion, m_suggestText, m_locale);
+        bool there = false;
+        for (int i = 0; i < m_sink.count() && !there; ++i)
+            there = m_sink.row(i).path == row.path;
+        if (there)
+            continue;
+        const int at = placeFor(row.score);
+        m_betterFirstRow = m_betterFirstRow || (at == 0 && (m_sink.currentRow() == 0 || m_sink.count() == 0));
+        m_sink.insert(at, row);
+        ++placed;
     }
 }
 
@@ -566,8 +640,8 @@ void Merge::apply(const Batch& batch)
     std::map<QString, int> existing; // item path -> row, of this command
     for (int i = 0; i < m_sink.count(); ++i) {
         const SearchResult& r = m_sink.row(i);
-        if (!r.isPlugin() || isHintRow(r) || r.favorite)
-            continue; // the hint row is nobody's answer, a favorite's is its user's: outside the quota
+        if (!r.isPlugin() || isHintRow(r) || isSuggestRow(r) || r.favorite)
+            continue; // hints, suggestions and favorites stay outside the live push quota
         if (!content && contentRow(r))
             continue;
         if (r.plugin->pluginId != batch.pluginId)

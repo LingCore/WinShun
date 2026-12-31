@@ -14542,8 +14542,8 @@
         <translation>開啟剪貼簿</translation>
     </message>
     <message>
-        <source>截图</source>
-        <translation>截圖</translation>
+        <source>截图与识别文字</source>
+        <translation>截圖與辨識文字</translation>
     </message>
     <message>
         <source>移动</source>
@@ -20392,6 +20392,10 @@
     <message>
         <source>按 Tab 补全；Enter 直接进入</source>
         <translation>按 Tab 補全；Enter 直接進入</translation>
+    </message>
+    <message>
+        <source>Enter 执行 · 关键词 %1</source>
+        <translation>Enter 執行 · 關鍵詞 %1</translation>
     </message>
     <message>
         <source>索引尚未建完</source>

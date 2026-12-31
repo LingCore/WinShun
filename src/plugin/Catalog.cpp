@@ -312,6 +312,7 @@ void Catalog::rebuildIndex()
     m_conflicts.clear();
     m_regexes.clear();
     m_pushes.clear();
+    m_suggests.clear();
 
     // Who wants which keyword. The [WebSearch] entries and the favorites'
     // win over every plugin's; keywords the user set win over plugins'
@@ -395,6 +396,11 @@ void Catalog::rebuildIndex()
                     m_regexes.push_back({&entry, &command, &trigger, std::move(regex)});
                 } else if (trigger.kind == Trigger::Kind::Push)
                     m_pushes.push_back({&entry, &command, &trigger, {}});
+            }
+            for (const Suggest& rule : command.suggest) {
+                QRegularExpression regex(rule.regex);
+                regex.optimize();
+                m_suggests.push_back({&entry, &command, &rule, std::move(regex)});
             }
         }
     }
@@ -594,6 +600,45 @@ std::vector<Match> Catalog::hints(const QString& typed) const
         m.partial = true;
         out.push_back(std::move(m));
         ++partial;
+    }
+    return out;
+}
+
+std::vector<Suggestion> Catalog::suggestions(const QString& typed) const
+{
+    std::vector<Suggestion> out;
+    if (m_suggests.empty())
+        return out;
+    qsizetype start = 0;
+    while (start < typed.size() && typed[start].isSpace())
+        ++start;
+    const QString text = typed.mid(start);
+    const QString plain = text.trimmed();
+    if (plain.isEmpty() || loneKeyword(typed))
+        return out;
+    // Already in a command's keyword mode ("tr hello", "tr "): no suggestions.
+    const qsizetype space = text.indexOf(u' ');
+    if (space > 0 && m_keywords.contains(text.left(space).toLower()))
+        return out;
+
+    const auto liveMatches = [&](const Command* command) {
+        return std::ranges::any_of(m_regexes, [&](const Compiled& r) {
+            return r.command == command && plain.size() >= r.trigger->minLength && plain.size() <= r.trigger->maxLength
+                && r.regex.match(plain).hasMatch();
+        });
+    };
+
+    for (const CompiledSuggest& c : m_suggests) {
+        if (plain.size() < c.rule->minLength || plain.size() > c.rule->maxLength)
+            continue;
+        if (std::ranges::any_of(out, [&](const Suggestion& s) { return s.command == c.command; }))
+            continue;
+        const QStringList keywords = keywordsOf(c.entry->id, c.command->id);
+        if (keywords.isEmpty() || liveMatches(c.command))
+            continue;
+        if (!c.regex.match(plain).hasMatch())
+            continue;
+        out.push_back(Suggestion {c.entry, c.command, c.rule, keywords.first(), plain, c.rule->whenEmpty});
     }
     return out;
 }

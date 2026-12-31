@@ -685,6 +685,9 @@ winshun_test(tst_plugincommands
     INCLUDES app
     LIBRARIES wscore wsmcp wsplugin miniz winhttp ws2_32 bcrypt)
 
+# Lightweight content-matched plugin command suggestions (commands[].suggest).
+winshun_test(tst_pluginsuggest LIBRARIES wscore wsplugin)
+
 # The proxy setting (GitHub #84): the address check, and WinHTTP going where
 # the setting says, against two small servers of the test's own.
 winshun_test(tst_proxy SOURCES app/platform/Http.cpp INCLUDES app LIBRARIES wscore winhttp ws2_32)

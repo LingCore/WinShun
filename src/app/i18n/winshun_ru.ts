@@ -14606,8 +14606,8 @@
         <translation>Открыть буфер обмена</translation>
     </message>
     <message>
-        <source>截图</source>
-        <translation>Скриншот</translation>
+        <source>截图与识别文字</source>
+        <translation>Снимки и OCR</translation>
     </message>
     <message>
         <source>移动</source>
@@ -20624,6 +20624,10 @@
     <message>
         <source>按 Tab 补全；Enter 直接进入</source>
         <translation>Tab завершает ввод; Enter сразу открывает</translation>
+    </message>
+    <message>
+        <source>Enter 执行 · 关键词 %1</source>
+        <translation>Enter — выполнить · ключевое слово %1</translation>
     </message>
     <message>
         <source>索引尚未建完</source>

@@ -78,6 +78,18 @@ struct Match {
     bool alone = false;
 };
 
+// One content-matched command suggestion (commands[].suggest): shown as a
+// lightweight row without running the plugin process; Enter fills
+// `<keyword> <text>` to execute the command.
+struct Suggestion {
+    const Entry* entry = nullptr;
+    const Command* command = nullptr;
+    const Suggest* rule = nullptr;
+    QString keyword; // first effective keyword in use
+    QString text; // trimmed input text
+    bool whenEmpty = true;
+};
+
 class Catalog : public QObject {
     Q_OBJECT
 
@@ -173,6 +185,9 @@ public:
     static constexpr int kPrefixHints = 2;
     static constexpr int kPrefixCandidates = 4;
     std::vector<Match> hints(const QString& text) const;
+    // Content-matched command suggestions (commands[].suggest) for `text`:
+    // evaluated against compiled regexes without waking any plugin process.
+    std::vector<Suggestion> suggestions(const QString& text) const;
 
     // The enabled commands whose `files` trigger takes these files and
     // folders (`folders[i]`: paths[i] is one), for the result menu: each
@@ -208,6 +223,12 @@ private:
         const Trigger* trigger;
         QRegularExpression regex;
     };
+    struct CompiledSuggest {
+        const Entry* entry;
+        const Command* command;
+        const Suggest* rule;
+        QRegularExpression regex;
+    };
     void scanFolder(const QString& folder, Entry::Source source, std::vector<Entry>& out);
     void rebuildIndex();
     void onFsChanges(const std::vector<QString>& paths); // the watcher's, on this thread
@@ -231,6 +252,7 @@ private:
     std::vector<KeywordConflict> m_conflicts;
     std::vector<Compiled> m_regexes;
     std::vector<Compiled> m_pushes;
+    std::vector<CompiledSuggest> m_suggests;
     std::unique_ptr<ChangeWatcher> m_watcher;
     QTimer m_rescan;
     QSet<QString> m_scriptHits; // plugins whose files changed, until m_scriptTimer tells

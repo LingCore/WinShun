@@ -530,6 +530,7 @@ void Launcher::setPluginHost(plugin::Host* host)
     m_merge->setMoreText(tr("（%1 查看全部）"));
     m_merge->setHintText(tr("按空格进入；Enter 或 Tab 也行"));
     m_merge->setPrefixHintText(tr("按 Tab 补全；Enter 直接进入"));
+    m_merge->setSuggestText(tr("Enter 执行 · 关键词 %1"));
     connect(&host->catalog(), &plugin::Catalog::changed, this, &Launcher::updatePlaceholderProvider);
     connect(host, &plugin::Host::placeholderSettingsChanged, this, [this](const QString& id) {
         if (id == m_placeholderProvider)
@@ -1560,6 +1561,7 @@ void Launcher::retranslate()
         m_merge->setMoreText(tr("（%1 查看全部）"));
         m_merge->setHintText(tr("按空格进入；Enter 或 Tab 也行"));
         m_merge->setPrefixHintText(tr("按 Tab 补全；Enter 直接进入"));
+        m_merge->setSuggestText(tr("Enter 执行 · 关键词 %1"));
     }
     emit scopeChanged(); // placeholder, contentFilesLabel
     refreshStatus();

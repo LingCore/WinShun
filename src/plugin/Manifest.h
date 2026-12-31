@@ -119,6 +119,19 @@ struct Trigger {
     friend bool operator==(const Trigger&, const Trigger&) = default;
 };
 
+// Lightweight content-matched command suggestion (commands[].suggest):
+// evaluated by the host without waking the plugin process or sending network
+// requests; Enter fills `<keyword> <input>` to run the command.
+struct Suggest {
+    QString regex;
+    int minLength = 1;
+    int maxLength = 4096;
+    bool whenEmpty = true; // true: only when no direct local file/app result matched
+    Text title; // empty: the command's title
+    Text subtitle; // empty: the host's default hint
+    friend bool operator==(const Suggest&, const Suggest&) = default;
+};
+
 struct Action {
     QString id;
     Text title;
@@ -154,6 +167,7 @@ struct Command {
     QString icon;
     QStringList keywords;
     QList<Trigger> triggers;
+    QList<Suggest> suggest;
     enum class Mode { List, Instant };
     Mode mode = Mode::List;
     QList<Action> actions;

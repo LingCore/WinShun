@@ -142,7 +142,7 @@ Item {
                     switch (action) {
                     case SearchBar.Cut: if (bar.hasSelection) input.cut(); break
                     case SearchBar.Copy: if (bar.hasSelection) input.copy(); break
-                    case SearchBar.Paste: if (bar.launcher.clipboardHasText()) input.paste(); break
+                    case SearchBar.Paste: if (bar.launcher.clipboardHasText()) bar.pasteFromClipboard(); break
                     case SearchBar.SelectAll: input.selectAll(); bar.selectionGiven = false; break
                     case SearchBar.PickFolder: bar.launcher.pickFolderFilter(); break
                     case SearchBar.ClearFolder: bar.launcher.setFolderFilter(""); break
@@ -306,10 +306,30 @@ Item {
         input.text = completed
         return true
     }
+    function pasteFromClipboard() {
+        const pasted = launcher.clipboardPasteText()
+        if (pasted.length === 0)
+            return
+        const from = Math.min(input.selectionStart, input.selectionEnd)
+        const to = Math.max(input.selectionStart, input.selectionEnd)
+        input.remove(from, to)
+        input.insert(from, pasted)
+        selectionGiven = false
+        historyPicker.close()
+        typed()
+    }
     function handleKey(event) {
+        const mods = event.modifiers & ~Qt.KeypadModifier
         // Ctrl+A over words already all selected moves no selection, yet is the user's own.
-        if (event.key === Qt.Key_A && (event.modifiers & ~Qt.KeypadModifier) === Qt.ControlModifier)
+        if (event.key === Qt.Key_A && mods === Qt.ControlModifier)
             selectionGiven = false
+        if (!input.readOnly && input.preeditText.length === 0
+                && ((event.key === Qt.Key_V && mods === Qt.ControlModifier)
+                    || (event.key === Qt.Key_Insert && mods === Qt.ShiftModifier))) {
+            pasteFromClipboard()
+            event.accepted = true
+            return
+        }
         if (input.preeditText.length === 0 && historyPicker.handleKey(event)) { event.accepted = true; return }
         if (completeKeyword(event)) {
             historyPicker.close()

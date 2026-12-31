@@ -19,6 +19,22 @@
     "icon": "glyph:U+E8C1",
     "shortcutTakesSelection": true,
     "hint": {"zh": "要翻译的句子", "en": "a sentence to translate"},
+    "suggest": [
+      {
+        "regex": "^(?!\\s*(?:[\\{\\[/]|~/))(?!.*(?:://|\\\\\\\\|[A-Za-z]:\\\\))(?!.*\\b(?:ext|dm|dc|size|path|in|type):)(?=.*[A-Za-z]{2,}\\s+.*[A-Za-z]{2,})[\\s\\S]{4,4000}$",
+        "minLength": 4,
+        "maxLength": 4000,
+        "whenEmpty": true,
+        "title": {"zh": "翻译这段文字", "zh_TW": "翻譯這段文字", "en": "Translate this text", "ru": "Перевести этот текст"}
+      },
+      {
+        "regex": "^(?!\\s*(?:[\\{\\[/]|~/))(?!.*(?:://|\\\\\\\\|[A-Za-z]:\\\\))(?=.*[\u3040-\u30ff\uac00-\ud7af\u0400-\u04ff\u0370-\u03ff\u0600-\u06ff\u0e00-\u0e7f])[\\s\\S]{2,4000}$",
+        "minLength": 2,
+        "maxLength": 4000,
+        "whenEmpty": true,
+        "title": {"zh": "翻译这段文字", "zh_TW": "翻譯這段文字", "en": "Translate this text", "ru": "Перевести этот текст"}
+      }
+    ],
     "ai": {"description": "Translate a sentence with the user's configured translation service (an online API or the local model on this computer; the local model also stands in while the service's key is missing): Chinese to English, other languages to Chinese. The first item's title is the translation; when no service or key is set up the item says so."}
   }, {
     "id": "dict",
@@ -28,7 +44,16 @@
     "icon": "glyph:U+E8C1",
     "shortcutTakesSelection": true,
     "wordLookup": true,
-    "hint": {"zh": "要查的单词", "en": "a word to look up"}
+    "hint": {"zh": "要查的单词", "en": "a word to look up"},
+    "suggest": [
+      {
+        "regex": "^[A-Za-z][A-Za-z'-]{2,31}$",
+        "minLength": 3,
+        "maxLength": 32,
+        "whenEmpty": true,
+        "title": {"zh": "查词典", "zh_TW": "查詞典", "en": "Look up in dictionary", "ru": "Найти в словаре"}
+      }
+    ]
   }, {
     "id": "aidict",
     "keyword": ["aidict", "dictai", "AI释义"],

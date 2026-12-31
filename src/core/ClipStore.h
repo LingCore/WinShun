@@ -44,6 +44,10 @@ ClipKind kindOfText(const QString& text);
 // with its query); else nothing (a paragraph is not something to search for).
 constexpr qsizetype kSearchFillLength = 200;
 QString searchFillOf(const QString& copied);
+// Multi-line text pasted into the single-line search box: trims outer line
+// breaks and joins internal ones with a single space, leaving single-line text
+// untouched.
+QString normalizePastedQuery(const QString& text);
 
 // What tells copied text (or files) from any other: the same again is the
 // same entry. Any thread.

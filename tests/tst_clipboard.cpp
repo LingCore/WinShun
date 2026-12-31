@@ -892,6 +892,19 @@ private slots:
         QVERIFY(searchFillOf(u"https://a.com/"_s + QString(2048, u'x')).isEmpty()); // longer than a link is
     }
 
+    // Pasting multi-line text into the single-line search box collapses line breaks
+    // into spaces while leaving single-line text untouched.
+    void pasteIntoSearchBox()
+    {
+        QCOMPARE(normalizePastedQuery(u"plain text"_s), u"plain text"_s);
+        QCOMPARE(normalizePastedQuery(u"  keep spaces  "_s), u"  keep spaces  "_s);
+        QCOMPARE(normalizePastedQuery(u"Unified stat\r\nlog guard"_s), u"Unified stat log guard"_s);
+        QCOMPARE(normalizePastedQuery(u"Unified stat \r\n log guard\r\n"_s), u"Unified stat log guard"_s);
+        QCOMPARE(normalizePastedQuery(u"First paragraph\n\nSecond paragraph\n"_s), u"First paragraph Second paragraph"_s);
+        QCOMPARE(normalizePastedQuery(u"\r\n\n"_s), QString());
+        QCOMPARE(normalizePastedQuery(u"{\r\n  \"a\": 1,\r\n  \"b\": 2\r\n}"_s), u"{  \"a\": 1,  \"b\": 2 }"_s);
+    }
+
     // An entry's text changed by the user (GitHub #267).
     void editedText()
     {
