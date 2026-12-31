@@ -682,7 +682,10 @@ SettingsSection {
                                     plugins: pluginsSection.plugins
                                     animated: !pluginsSection.plugins.preview
                                     expanded: cardSlot.expanded
-                                    marked: listRow.valueFound(cardSlot.name) || cardSlot.foundInside
+                                    marked: listRow.valueFound(cardSlot.name)
+                                            || listRow.valueFound(cardSlot.description)
+                                            || cardSlot.keywords.some(k => listRow.valueFound(k.description ?? ""))
+                                            || cardSlot.foundInside
                                             || (pluginsSection.revealed.length > 0 && cardSlot.pluginId === pluginsSection.revealed)
                                     pluginId: cardSlot.pluginId
                                     name: cardSlot.name

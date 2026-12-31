@@ -834,6 +834,7 @@ bool checkSettingsSearch(QQuickWindow* window, QQuickItem* input, QObject* setti
         {QCoreApplication::translate("SettingsWindow", "插件库"), pluginsPage, 1},
         {QCoreApplication::translate("PluginDevSection", "消息记录"), pluginsPage, 2}, // the 开发者 tab
         {PluginSettings::tr("API 密钥"), pluginsPage, 0}, // a plugin's own setting
+        {chinese ? u"子进程"_s : traditional ? u"子處理程序"_s : u"PID"_s, pluginsPage, 0}, // an installed plugin's description remains searchable after install
         {QCoreApplication::translate("PasteFileCard", "粘贴为文件"), pluginsPage, 0}, // a built-in card
         // Shown as 内置功能 cards too, the rows of their own page first (open_settings searches them by title).
         {QCoreApplication::translate("SettingsWindow", "在空白处弹出文件夹快捷菜单"), integrationPage, 2}, // 文件夹菜单
