@@ -834,7 +834,21 @@ std::optional<Manifest> Manifest::parse(const QByteArray& json, QString* error)
     if (m.webSearch && m.runtime)
         check.fail(u"webSearch 是零代码网址功能，不能声明 runtime"_s);
     const QJsonValue commands = o.value(u"commands"_s);
-    if (!commands.isArray() || (commands.toArray().isEmpty() && !m.webSearch))
+    if (o.contains(u"embeddedPng"_s)) {
+        m.embeddedPng = o.value(u"embeddedPng"_s).toObject();
+        if (m.id != u"winshun.design" || m.runtime || !commands.toArray().isEmpty())
+            check.fail(u"embeddedPng 仅用于官方设计文件预览插件，不能声明程序或命令"_s);
+        if (m.embeddedPng.isEmpty() || m.embeddedPng.size() > 32)
+            check.fail(u"embeddedPng 需要 1 到 32 个文件类型"_s);
+        const QRegularExpression extension(u"^[a-z0-9]{1,16}$"_s);
+        for (auto it = m.embeddedPng.constBegin(); it != m.embeddedPng.constEnd(); ++it) {
+            const QString path = it.value().toString();
+            if (!extension.match(it.key()).hasMatch() || !insideFolder(path) || path.size() > 240
+                || path.contains(QChar::Null) || !path.endsWith(u".png", Qt::CaseInsensitive))
+                check.fail(u"embeddedPng 应从小写扩展名指向文件内的 PNG 相对路径"_s);
+        }
+    }
+    if (!commands.isArray() || (commands.toArray().isEmpty() && !m.webSearch && m.embeddedPng.isEmpty()))
         check.fail(u"commands 要至少有一个命令"_s);
     else {
         int i = 0;

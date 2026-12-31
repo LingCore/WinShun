@@ -136,7 +136,8 @@ effects 的辅助：Python `winshun.hide() / keep() / notify(text) / copy(text) 
 | `minWinShun` | 否 | 低于它不启用 |
 | `runtime` | 脚本 / 常驻必需 | 见下 |
 | `permissions` | 否 | 见"权限" |
-| `commands` | 是 | 至少一个 |
+| `commands` | 是 | 至少一个。官方声明式插件 `winshun.web` 和 `winshun.design` 可留空数组 |
+| `embeddedPng` | 否 | 仅供 `winshun.design` 使用，按扩展名指定文件内的 PNG 路径，如 `{"cdr":"previews/thumbnail.png"}`。不声明 `runtime`，`commands` 为空数组。只影响内置预览 |
 | `settings` | 否 | 见"设置项" |
 | `ai` | 否 | `{"expose": true}`：允许命令成为 AI 的工具（用户还要在设置里打开），见"给 AI 用" |
 | `trayMenu` | 否 | 托盘菜单里一个子菜单的标题（文字），见下面"有自己窗口的常驻插件" |

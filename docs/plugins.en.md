@@ -132,7 +132,8 @@ Top level:
 | `minWinShun` | no | not enabled below it |
 | `runtime` | once / resident | see below |
 | `permissions` | no | see "Permissions" |
-| `commands` | yes | at least one |
+| `commands` | yes | At least one. The declarative providers `winshun.web` and `winshun.design` can supply an empty array. |
+| `embeddedPng` | no | Reserved for `winshun.design`. Maps file extensions to embedded PNG paths, e.g. `{"cdr":"previews/thumbnail.png"}`. Requires an empty `commands` array and no `runtime`. Only affects built-in previews. |
 | `settings` | no | see "Settings" |
 | `ai` | no | `{"expose": true}`: the commands may become AI tools (the user still has to allow it); see "For AI" |
 | `trayMenu` | no | the title (text) of a submenu in the tray menu; see "Resident plugins with windows of their own" below |

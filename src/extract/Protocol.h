@@ -19,7 +19,9 @@
 // MemberPath and that many bytes of the member's path as the list gave it;
 // `maxText` is its index in the list. Ok: the payload is its bytes, at most
 // kMaxMemberBytes; Encrypted: it needs a password; Unsupported: it is larger;
-// Broken: not there any more, damaged, or it took too long. A request with
+// Broken: not there any more, damaged, or it took too long. kPreviewPngMagic
+// has the same MemberPath but no index: look up a small preview in the ZIP
+// directory directly, without listing or unpacking the drawing. A request with
 // kTableMagic asks for a spreadsheet's sparse cells in their real
 // columns (TableProtocol.h, for the content pane's table preview): `maxText` is
 // the text-byte cap. A request with kPagesMagic opens a PDF to look at its pages
@@ -45,6 +47,8 @@ inline constexpr std::uint32_t kRenderMagic = 0x50525857; // "WXRP": a Request f
 inline constexpr std::uint32_t kListMagic = 0x534C5857; // "WXLS": a Request for the members of an archive
 inline constexpr std::uint32_t kTableMagic = 0x42545857; // "WXTB": a Request for structured spreadsheet cells
 inline constexpr std::uint32_t kMemberMagic = 0x424D5857; // "WXMB": a Request for one member of an archive
+inline constexpr std::uint32_t kPreviewPngMagic = 0x4E505857; // "WXPN": embedded preview by name
+inline constexpr std::uint64_t kMaxPreviewPngBytes = std::uint64_t {4} << 20;
 inline constexpr std::uint32_t kPagesMagic = 0x47505857; // "WXPG": a Request that opens a PDF for its pages
 inline constexpr std::uint32_t kDrawMagic = 0x52445857; // "WXDR": a Request for part of a page of it
 inline constexpr std::uint32_t kFindMagic = 0x44465857; // "WXFD": a Request for the first of the words in it

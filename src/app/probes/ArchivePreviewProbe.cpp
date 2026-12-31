@@ -1,12 +1,15 @@
 #include "ArchivePreviewProbe.h"
 
 #include "ArchiveRows.h"
+#include "Catalog.h"
 #include "FilePreview.h"
+#include "Preview.h"
 #include "WindowFrame.h"
 
 #include <QBuffer>
 #include <QCoreApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
 #include <QGuiApplication>
@@ -116,10 +119,13 @@ QByteArray landscape(QSize size, QColor tone)
 
 } // namespace
 
-bool checkArchivePreview(QQmlEngine* engine, const QDir& output, const QString& fixtures, bool narrow, int width)
+bool checkArchivePreview(QQmlEngine* engine, const QDir& output, const QString& fixtures, bool narrow, int width,
+    const QString& designManifest, const QString& sample)
 {
     // Windows come up in the middle of the screen: never on the user's.
-    if (QGuiApplication::platformName() != u"offscreen")
+    if (!designManifest.isEmpty())
+        keepWindowsUnseen();
+    else if (QGuiApplication::platformName() != u"offscreen")
         return false;
     bool passed = true;
     const auto check = [&](bool okay, const QString& what) {
@@ -127,31 +133,10 @@ bool checkArchivePreview(QQmlEngine* engine, const QDir& output, const QString& 
         qInfo().noquote() << (okay ? u"ok: "_s : u"FAILED: "_s) + what;
     };
     QTemporaryDir temp;
+    if (!temp.isValid())
+        return false;
     const QString zips = temp.filePath(u"archives"_s);
     QDir().mkpath(zips);
-
-    // A project's folder: one folder at the top, as most are packed.
-    const QString project = zips + u"/WinShun 资料.zip"_s;
-    QList<QPair<QString, int>> names {
-        {u"WinShun 资料/README.md"_s, 3'400},
-        {u"WinShun 资料/合同/2026 年度采购合同.docx"_s, 123'000},
-        {u"WinShun 资料/合同/附件/报价单.xlsx"_s, 48'000},
-        {u"WinShun 资料/合同/附件/付款计划.pdf"_s, 1'200'000},
-        {u"WinShun 资料/会议纪要/2026-03-14 周会.md"_s, 2'100},
-        {u"WinShun 资料/会议纪要/2026-03-21 周会.md"_s, 2'300},
-        {u"WinShun 资料/a-very-long-file-name-that-does-not-fit-in-a-narrow-preview-window-at-all-and-goes-on.txt"_s, 90},
-        {u"WinShun 资料/空文件.txt"_s, 0},
-    };
-    for (int i = 1; i <= 24; ++i)
-        names.append({u"WinShun 资料/截图/屏幕截图 %1.png"_s.arg(i, 3, 10, QLatin1Char('0')), 80'000 + i * 3'111});
-    check(writeZip(project, names), u"made the project zip"_s);
-    const QString many = zips + u"/批量导出.zip"_s;
-    QList<QPair<QString, int>> lots;
-    for (int i = 0; i < 6200; ++i)
-        lots.append({u"导出/第 %1 批/记录 %2.csv"_s.arg(i / 100 + 1).arg(i + 1), 100 + i});
-    check(writeZip(many, lots), u"made the zip of many files"_s);
-    const QString empty = zips + u"/空的.zip"_s;
-    check(writeZip(empty, {}), u"made the empty zip"_s);
 
     FilePreview look;
     look.setBuiltInOnly(true);
@@ -176,9 +161,13 @@ bool checkArchivePreview(QQmlEngine* engine, const QDir& output, const QString& 
 
     const auto showFile = [&](const QString& path) {
         const QString native = QDir::toNativeSeparators(path);
+        QElapsedTimer elapsed;
+        elapsed.start();
         look.show({.path = native, .name = QFileInfo(path).fileName()});
-        for (int i = 0; i < 400 && (look.reading() || !look.isShowing(native) || look.kind() == FilePreview::Loading); ++i)
-            wait(20);
+        while (elapsed.elapsed() < 8000 && (look.reading() || !look.isShowing(native) || look.kind() == FilePreview::Loading))
+            wait(designManifest.isEmpty() ? 20 : 1);
+        if (!designManifest.isEmpty())
+            qInfo() << "Design preview: elapsed ms, kind, pixels" << elapsed.elapsed() << look.kind() << look.imageSize();
         wait(150);
         window->grabWindow(); // drawn once
     };
@@ -192,6 +181,89 @@ bool checkArchivePreview(QQmlEngine* engine, const QDir& output, const QString& 
         auto* item = named(window->contentItem(), object);
         return item ? item->property("text").toString() : QString();
     };
+
+    if (!designManifest.isEmpty()) {
+        const QString plugins = temp.filePath(u"plugins"_s);
+        const QString dir = plugins + u"/winshun.design"_s;
+        check(QDir().mkpath(dir) && QFile::copy(designManifest, dir + u"/plugin.json"_s), u"installed design manifest"_s);
+        plugin::Catalog catalog(plugins, {});
+        catalog.scan();
+        FilePreview::setDesignCatalog(&catalog);
+        const auto* entry = catalog.find(u"winshun.design");
+        check(entry && entry->usable() && !entry->manifest->runtime, u"design plugin runs no code"_s);
+        const QString drawing = zips + u"/设计稿.CDR"_s;
+        const QString page = u"previews/page1.png"_s;
+        const QString canvas = u"Previews/Thumbnail.PNG"_s;
+        QImage paper(181, 256, QImage::Format_RGB32);
+        paper.fill(Qt::white);
+        QByteArray blank;
+        QBuffer buffer(&blank);
+        buffer.open(QIODevice::WriteOnly);
+        check(paper.save(&buffer, "PNG") && writeZipOf(drawing, {{page, blank}, {canvas, landscape({452, 256}, Qt::blue)}}),
+            u"blank first page before a wider canvas"_s);
+        catalog.setEnabled(u"winshun.design"_s, true);
+        showFile(drawing);
+        check(look.kind() == FilePreview::Picture && look.imageSize() == QSize(452, 256), u"shows canvas, not page one"_s);
+        grab(u"design.png"_s);
+        auto* bar = named(window->contentItem(), u"previewPictureBar");
+        check(bar && !bar->isVisible(), u"no vertical bar when the drawing fits"_s);
+        auto* summary = named(window->contentItem(), u"previewSummary");
+        check(summary && summary->isVisible() && !summary->property("truncated").toBool(), u"drawing summary fits"_s);
+        auto* view = named(window->contentItem(), u"previewPictureFlick");
+        check(view && view->isVisible() && look.zoom(FilePreview::ZoomIn) && view->property("zoom").toReal() > 0,
+            u"canvas zooms like a picture"_s);
+        for (int i = 0; i < 8; ++i)
+            look.zoom(FilePreview::ZoomIn);
+        check(bar && bar->isVisible(), u"enlarged drawing can scroll"_s);
+        if (!sample.isEmpty()) {
+            showFile(sample);
+            check(look.kind() == FilePreview::Picture, u"real design file"_s);
+            grab(u"design-real.png"_s);
+        }
+        const QString missing = zips + u"/page-only.cdr"_s;
+        check(writeZipOf(missing, {{page, blank}}), u"page only"_s);
+        showFile(missing);
+        check(!look.reading() && look.kind() != FilePreview::Picture, u"missing canvas falls through"_s);
+        const QString broken = zips + u"/broken.cdr"_s;
+        check(writeZipOf(broken, {{canvas, "bad"}, {page, blank}}), u"damaged preview"_s);
+        showFile(broken);
+        check(!look.reading() && look.kind() != FilePreview::Picture, u"damaged canvas falls through"_s);
+        const QString large = zips + u"/large.cdr"_s;
+        QByteArray padded = landscape({452, 256}, Qt::red);
+        padded.append(QByteArray(4 * 1024 * 1024, '\0'));
+        check(writeZipOf(large, {{canvas, padded}}), u"tiny ZIP with oversized preview"_s);
+        showFile(large);
+        check(!look.reading() && look.kind() != FilePreview::Picture, u"oversized preview falls through"_s);
+        catalog.setEnabled(u"winshun.design"_s, false);
+        showFile(drawing);
+        check(look.kind() != FilePreview::Picture, u"disabled plugin leaves preview alone"_s);
+        look.close();
+        root.reset();
+        return passed;
+    }
+
+    // A project's folder: one folder at the top, as most are packed.
+    const QString project = zips + u"/WinShun 资料.zip"_s;
+    QList<QPair<QString, int>> names {
+        {u"WinShun 资料/README.md"_s, 3'400},
+        {u"WinShun 资料/合同/2026 年度采购合同.docx"_s, 123'000},
+        {u"WinShun 资料/合同/附件/报价单.xlsx"_s, 48'000},
+        {u"WinShun 资料/合同/附件/付款计划.pdf"_s, 1'200'000},
+        {u"WinShun 资料/会议纪要/2026-03-14 周会.md"_s, 2'100},
+        {u"WinShun 资料/会议纪要/2026-03-21 周会.md"_s, 2'300},
+        {u"WinShun 资料/a-very-long-file-name-that-does-not-fit-in-a-narrow-preview-window-at-all-and-goes-on.txt"_s, 90},
+        {u"WinShun 资料/空文件.txt"_s, 0},
+    };
+    for (int i = 1; i <= 24; ++i)
+        names.append({u"WinShun 资料/截图/屏幕截图 %1.png"_s.arg(i, 3, 10, QLatin1Char('0')), 80'000 + i * 3'111});
+    check(writeZip(project, names), u"made the project zip"_s);
+    const QString many = zips + u"/批量导出.zip"_s;
+    QList<QPair<QString, int>> lots;
+    for (int i = 0; i < 6200; ++i)
+        lots.append({u"导出/第 %1 批/记录 %2.csv"_s.arg(i / 100 + 1).arg(i + 1), 100 + i});
+    check(writeZip(many, lots), u"made the zip of many files"_s);
+    const QString empty = zips + u"/空的.zip"_s;
+    check(writeZip(empty, {}), u"made the empty zip"_s);
 
     // The project: its folder opens at first, the folders in it closed.
     showFile(project);

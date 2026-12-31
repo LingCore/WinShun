@@ -1440,6 +1440,7 @@ void App::createPluginHost()
     m_pluginsUpdatedAtStart = static_cast<int>(
         std::ranges::count_if(applied, [](const plugin::updates::Applied& a) { return !a.dropped && a.error.isEmpty(); }));
     m_pluginHost = std::make_unique<plugin::Host>(options);
+    FilePreview::setDesignCatalog(&m_pluginHost->catalog());
     m_pluginKeyRelay = std::make_unique<PluginHotkeys>([this](const QString& owner, const QString& key, quint64 pressedAt) {
         if (owner == kCommandKeysOwner)
             commandHotkey(key);

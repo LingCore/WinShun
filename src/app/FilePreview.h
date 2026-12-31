@@ -46,6 +46,9 @@ namespace ws {
 
 class ComWorker;
 class PreviewHost;
+namespace plugin {
+class Catalog;
+}
 namespace preview {
 struct SpreadsheetProbe;
 }
@@ -230,6 +233,7 @@ public:
     void pin(const QRect& pane);
     void unpin();
     void setBuiltInOnly(bool on) { m_builtInOnly = on || m_embedded; } // 预览方式: 内置
+    static void setDesignCatalog(plugin::Catalog* catalog);
     void setDark(bool dark);
     // Text files besides the usual ones (the content search's kinds).
     void setTextExtensions(QStringList extensions);

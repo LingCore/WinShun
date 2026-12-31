@@ -172,6 +172,7 @@ struct DocExtractor::Process {
             if (count <= 8 || count % 32 == 0) {
                 const char* purpose = request.magic == extractproto::kPagesMagic ? "pdf-pages"
                     : request.magic == extractproto::kRenderMagic ? "render"
+                    : request.magic == extractproto::kPreviewPngMagic ? "preview-png"
                     : request.magic == extractproto::kListMagic || request.magic == extractproto::kMemberMagic ? "archive"
                     : request.magic == extractproto::kTableMagic ? "table" : "text";
                 diagnostics::record(QStringLiteral("document-extractor-started"),
@@ -758,7 +759,7 @@ DocExtractor::Listed DocExtractor::listArchive(
 }
 
 DocExtractor::Member DocExtractor::readArchiveMember(
-    std::wstring_view path, const std::string& member, std::uint32_t index, const std::function<bool()>& cancelled)
+    std::wstring_view path, const std::string& member, std::optional<std::uint32_t> index, const std::function<bool()>& cancelled)
 {
     Member result;
     if (member.empty() || member.size() > extractproto::kMaxMemberPath)
@@ -781,8 +782,10 @@ DocExtractor::Member DocExtractor::readArchiveMember(
     std::string payload;
     extractproto::Status status = extractproto::Status::Failed;
     // The process stays for the next one: a member is read into one string.
-    if (!ask(file.get(), static_cast<std::uint64_t>(size.QuadPart), extractproto::kMemberMagic, index,
-            extractproto::kMaxMemberBytes, false, cancelled, status, payload, result.retry, std::move(after)))
+    const auto magic = index ? extractproto::kMemberMagic : extractproto::kPreviewPngMagic;
+    const auto limit = index ? extractproto::kMaxMemberBytes : extractproto::kMaxPreviewPngBytes;
+    if (!ask(file.get(), static_cast<std::uint64_t>(size.QuadPart), magic, index.value_or(0),
+            limit, false, cancelled, status, payload, result.retry, std::move(after)))
         return result;
     result.status = status;
     if (status == extractproto::Status::Ok)

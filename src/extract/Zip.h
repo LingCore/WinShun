@@ -47,6 +47,8 @@ public:
     std::unique_ptr<Entry> open(std::size_t i);
     // The whole entry, up to `limit` bytes. False if it could not be read.
     bool readAll(std::size_t i, std::string& out, std::size_t limit);
+    // All or nothing, including the CRC check. Never return a truncated preview.
+    bool readComplete(std::size_t i, std::string& out);
 
 private:
     struct Archive;

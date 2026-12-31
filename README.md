@@ -114,6 +114,7 @@
 | [云备份](docs/使用说明.md#外观设置和备份) | 设置自动备份到 WebDAV（坚果云、NAS）或 GitHub 私有仓库，`cloud` 立即备份；云端的备份可选内容恢复、存到本机或删除 | 插件库 |
 | 开发工具 | `json` 格式化、压缩、转义剪贴板里的 JSON，`Enter` 打开树形窗口查看、搜索键名和值；直接粘贴 JSON 也认 | 插件库 |
 | [模型预览](src/modelview-plugin/package/README.md) | 打开 FBX、OBJ 模型，旋转、平移、缩放着看；在搜索结果里右键选“预览模型”，也可以在窗口里打开开关，让双击直接打开；`模型` 开窗 | 插件库 |
+| [设计文件预览增强](src/design-plugin/package/README.md) | 预览 CorelDRAW（`.cdr`）文件自带的画布图，能看到保存在图里的页外素材，支持缩放，无需安装 CorelDRAW | 插件库 |
 | [媒体预览增强](src/media-plugin/package/README.md) | 为空格预览补充独立进程 FFmpeg 解码器：自动接管系统播不了的索尼 H.265 10-bit 4:2:2 + LPCM MP4、MKV/MOV/MXF/ProRes 及高精度 WAV，关窗即释放全部内存 | 插件库 |
 | [语音与麦克风](src/mic-feedback-plugin/package/README.md) | 集纯本地麦克风波形检测（不录音、不联网）与全局语音输入/语音控制 Win顺 于一体；支持离线多模型（含 Vulkan GPU 加速）与云端识别、个人热词多音字纠偏、可选 AI 润色与语音历史 | 插件库 |
 
@@ -433,6 +434,7 @@ Some plugins come with WinShun; the rest are installed when you want them from *
 | [Cloud backup](docs/features.en.md#looks-and-settings) | Keeps the settings backup on a WebDAV server or in a private GitHub repository; `cloud` backs up; the cloud's backups restore with a choice of parts, save to this PC or are removed | Plugin library |
 | Developer tools | `json` formats, minifies or escapes the JSON on the clipboard, `Enter` opens a tree to browse and search it; JSON pasted into the box works too | Plugin library |
 | [Model preview](src/modelview-plugin/package/README.md) | Look at an FBX or OBJ model: turn, move and zoom it; right-click a result for Preview model, or turn on the switch in the window to have a double-click open it; `model` opens the window | Plugin library |
+| [Design file previews](src/design-plugin/package/README.md) | Zoom the canvas image saved in a CorelDRAW (`.cdr`) file to see off-page artwork when included. No CorelDRAW installation required. | Plugin library |
 | [Media preview](src/media-plugin/package/README.md) | Isolated FFmpeg (LGPL) fallback decoder for Space and `Alt+P` previews: takes over Sony H.265 10-bit 4:2:2 + LPCM MP4, MKV/MOV/AV1/ProRes and high-bit-depth WAV/FLAC when Windows cannot play them, exiting on close to free all memory | Plugin library |
 | [Voice & Mic](src/mic-feedback-plugin/package/README.md) | Pure local microphone waveform monitor (no recording/network) plus global voice dictation and voice control for WinShun & Windows, with offline multi-model / Vulkan GPU ASR, cloud ASR, hotword homophone correction, optional AI polish, and voice history | Plugin library |
 

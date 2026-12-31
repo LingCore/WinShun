@@ -257,7 +257,7 @@ Item {
     }
     ListScrollBar {
         objectName: "previewPictureBar"
-        visible: picture.shown
+        visible: picture.shown && scrollable
         dpr: body.dpr
         flickable: picture
         anchors.right: parent.right

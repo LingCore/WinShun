@@ -1,0 +1,1 @@
+winshun_library_plugin(winshun.design NEEDS_THIS_VERSION)

@@ -24,6 +24,7 @@
 #include "Protocol.h"
 #include "Render.h"
 #include "TableProtocol.h"
+#include "Zip.h"
 #include "Thumbnails.h"
 
 #include <windows.h>
@@ -126,7 +127,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int)
             return 0; // WinShun closed the pipe
         if (request.magic != ws::extractproto::kRequestMagic && request.magic != ws::extractproto::kRenderMagic
             && request.magic != ws::extractproto::kListMagic && request.magic != ws::extractproto::kTableMagic
-            && request.magic != ws::extractproto::kMemberMagic && request.magic != ws::extractproto::kPagesMagic
+            && request.magic != ws::extractproto::kMemberMagic && request.magic != ws::extractproto::kPreviewPngMagic
+            && request.magic != ws::extractproto::kPagesMagic
             && request.magic != ws::extractproto::kDrawMagic && request.magic != ws::extractproto::kFindMagic)
             return 3;
         const auto file = reinterpret_cast<HANDLE>(static_cast<std::uintptr_t>(request.file));
@@ -184,7 +186,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int)
                 return 0;
             continue;
         }
-        if (request.magic == ws::extractproto::kMemberMagic) { // one member of an archive
+        if (request.magic == ws::extractproto::kMemberMagic || request.magic == ws::extractproto::kPreviewPngMagic) {
             ws::extractproto::MemberPath named;
             if (!readExact(pipe, &named, sizeof named) || named.bytes > ws::extractproto::kMaxMemberPath)
                 return 3;
@@ -192,7 +194,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int)
             if (named.bytes > 0 && !readExact(pipe, path.data(), path.size()))
                 return 0;
             std::string payload;
-            const ws::extractproto::Status status = ws::extract::readMember(file, request.codePage, path, request.maxText, payload);
+            ws::extractproto::Status status;
+            if (request.magic == ws::extractproto::kPreviewPngMagic) {
+                ws::extract::HandleSource source(file, request.fileSize);
+                ws::extract::Zip zip(source, ws::extractproto::kMaxPreviewPngBytes);
+                const auto index = zip.find(path);
+                status = index && zip.readComplete(*index, payload) ? ws::extractproto::Status::Ok : ws::extractproto::Status::Unsupported;
+            } else {
+                status = ws::extract::readMember(file, request.codePage, path, request.maxText, payload);
+            }
             ::CloseHandle(file);
             ws::extractproto::ResponseHeader header;
             header.status = status;

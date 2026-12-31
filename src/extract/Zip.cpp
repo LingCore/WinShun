@@ -101,6 +101,21 @@ std::unique_ptr<Zip::Entry> Zip::open(std::size_t i)
     return std::unique_ptr<Entry>(new Entry(*this, state));
 }
 
+bool Zip::readComplete(std::size_t i, std::string& out)
+{
+    out.clear();
+    mz_zip_archive_file_stat stat {};
+    if (!m_ok || i >= count() || !mz_zip_reader_file_stat(&m_archive->zip, static_cast<mz_uint>(i), &stat)
+        || stat.m_is_encrypted || !stat.m_is_supported || !stat.m_uncomp_size || stat.m_uncomp_size > m_budget)
+        return false;
+    m_budget -= stat.m_uncomp_size;
+    out.resize(static_cast<std::size_t>(stat.m_uncomp_size));
+    if (mz_zip_reader_extract_to_mem(&m_archive->zip, static_cast<mz_uint>(i), out.data(), out.size(), 0))
+        return true;
+    out.clear();
+    return false;
+}
+
 bool Zip::readAll(std::size_t i, std::string& out, std::size_t limit)
 {
     out.clear();

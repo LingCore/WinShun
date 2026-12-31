@@ -163,6 +163,7 @@ winshun_test(tst_contentdetails
 winshun_app_test(tst_contentpane 120 --preview-results --content-pane --renderer d3d11)
 winshun_app_test(tst_spreadsheetpreview 60 --preview-results --spreadsheet-preview --renderer d3d11 --russian --size roomy --width 580)
 winshun_app_test(tst_hexpreviewui 60 --preview-results --hex-preview --renderer d3d11)
+winshun_app_test(tst_designpreview 45 --preview-results --design-preview "${CMAKE_BINARY_DIR}/generated/winshun.design.json" --renderer d3d11 --narrow)
 winshun_app_test(tst_hexpreviewnarrow 60 --preview-results --hex-preview --renderer d3d11 --narrow --russian --size roomy)
 winshun_app_test(tst_previewvolume 45 --preview-results --audio-preview --volume-controls --renderer d3d11 --narrow)
 

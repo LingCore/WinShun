@@ -3026,9 +3026,10 @@ int runResults(const QStringList& args)
         return checkPreviewInteractions(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--preview-reveal"_s))
         return checkPreviewReveal(&engine, out) ? std::min(g_warnings, 100) : 4;
-    if (args.contains(u"--archive-preview"_s))
+    if (args.contains(u"--archive-preview"_s) || args.contains(u"--design-preview"_s))
         return checkArchivePreview(&engine, out, valueAfter(args, u"--fixtures"), args.contains(u"--narrow"_s),
-                   valueAfter(args, u"--width").toInt()) ? std::min(g_warnings, 100) : 4;
+                   valueAfter(args, u"--width").toInt(), valueAfter(args, u"--design-preview"), valueAfter(args, u"--file"))
+            ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--pdf-preview"_s))
         return checkPdfPreview(&engine, out, valueAfter(args, u"--file"), args.contains(u"--narrow"_s)) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--audio-preview"_s))

@@ -1,6 +1,7 @@
 #include "FilePreview.h"
 
 #include "ArchiveTree.h"
+#include "Catalog.h"
 #include "DiagnosticLog.h"
 #include "DocExtractor.h"
 #include "Documents.h"
@@ -151,6 +152,8 @@ bool isPicture(const QString& suffix)
         u"dds"_s, u"dng"_s, u"cr2"_s, u"cr3"_s, u"nef"_s, u"arw"_s, u"orf"_s, u"rw2"_s, u"raf"_s};
     return kTypes.contains(suffix);
 }
+
+QPointer<plugin::Catalog> designCatalog; // GUI thread only, never held by a preview worker
 
 // Drawings and layered pictures no codec of Windows reads (GitHub #297):
 // drawn in the document reader's process (DocExtractor::renderFile), an
@@ -886,6 +889,11 @@ bool FilePreview::showsElsewhere() const
 bool FilePreview::isShowing(const QString& path) const
 {
     return m_open && m_item.path.compare(path, Qt::CaseInsensitive) == 0;
+}
+
+void FilePreview::setDesignCatalog(plugin::Catalog* catalog)
+{
+    designCatalog = catalog;
 }
 
 void FilePreview::show(const Item& item)
@@ -1776,8 +1784,17 @@ void FilePreview::load(const Item& item, LoadMode mode)
         m_hexView.reset();
     }
     const auto cached = mode == LoadMode::Hex ? m_hexView : m_hexFacts;
+    // Snapshot only the declarative rules. Disabling or removing the plugin
+    // takes effect on the next load, also in Space and embedded previews.
+    QJsonObject embeddedPng;
+    if (designCatalog && designCatalog->enabled(u"winshun.design")) {
+        const auto* entry = designCatalog->find(u"winshun.design");
+        if (entry && entry->manifest)
+            embeddedPng = entry->manifest->embeddedPng;
+    }
     Lane* const lane = laneForNext();
-    lane->worker.post([self, lane, item, cached, textTypes, noHandler, failed, generation, stale, split, language, pdf, mode, drives = m_drives] {
+    lane->worker.post([self, lane, item, cached, textTypes, noHandler, failed, generation, stale, split, language, pdf, mode,
+                          embeddedPng, drives = m_drives] {
         if (stale())
             return;
         // What the thread is at, until this file is done with (however it ends).
@@ -1893,6 +1910,24 @@ void FilePreview::load(const Item& item, LoadMode mode)
             QString pdfWhy; // a PDF whose pages could not be shown: why, among its facts
             QString docWhy; // a document whose text could not be read: why, among its facts
             QString hexWhy; // a binary file whose head bytes could not be read: why, among its facts
+            const auto readDesignPreview = [&] {
+                const QString member = embeddedPng.value(suffix).toString();
+                if (member.isEmpty() || stale())
+                    return false;
+                step("reading the embedded design preview (the document reader)");
+                const auto read = previewReader().readArchiveMember(native, member.toStdString(), std::nullopt, stale);
+                if (read.status != extractproto::Status::Ok || stale() || !read.bytes.starts_with("\x89PNG\r\n\x1a\n"))
+                    return false;
+                constexpr qint64 maxPixels = 4 * 1024 * 1024;
+                QImage image = decodePictureData(QByteArray::fromRawData(read.bytes.data(), static_cast<qsizetype>(read.bytes.size())),
+                    kLargestPicture, nullptr, 0, nullptr, maxPixels);
+                if (image.isNull())
+                    return false;
+                loaded->kind = Picture;
+                loaded->imageSize = image.size();
+                loaded->image = std::move(image);
+                return true; // its pixel size is not the drawing's dimensions
+            };
             const auto readHex = [&] {
                 step("reading binary bytes");
                 if (bytes == 0) {
@@ -2178,6 +2213,8 @@ void FilePreview::load(const Item& item, LoadMode mode)
                                               : tr("没能读出来");
                     break;
                 }
+            } else if (!cloudOnly && !embeddedPng.isEmpty() && readDesignPreview()) {
+                done = true;
             } else if (!cloudOnly && mode != LoadMode::LeaveHex && isHexBinarySuffix(suffix) && !textTypes.contains(suffix)) {
                 done = readHex();
             } else if (!cloudOnly && !isPdf && mode != LoadMode::LeaveHex
@@ -2371,6 +2408,11 @@ void FilePreview::load(const Item& item, LoadMode mode)
                     loaded->image = FileIconProvider::largeImage(path, kThumbnailPx);
                 }
             }
+            // Omit the shell's type name and the timestamp in a narrow header.
+            // Drawings without intrinsic pixel dimensions keep their format and size.
+            if (loaded->kind == Picture)
+                loaded->textSummary = summary.size() == 3 ? suffix.toUpper() + u" · "_s + summary.at(1)
+                                                          : summary.mid(1, 2).join(u" · "_s);
             summary.removeAll(QString());
             loaded->summary = summary.join(u"  ·  "_s);
         }
