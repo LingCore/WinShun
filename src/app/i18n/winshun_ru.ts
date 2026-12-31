@@ -17197,6 +17197,10 @@
 <context>
     <name>ws::Clipboard</name>
     <message>
+        <source>翻译</source>
+        <translation>Перевести</translation>
+    </message>
+    <message>
         <source>发送到同步设备…</source>
         <translation>Отправить на связанное устройство…</translation>
     </message>

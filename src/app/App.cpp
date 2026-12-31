@@ -1361,6 +1361,14 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     connect(m_clipboard.get(), &Clipboard::pinRequested, this,
         [this](qint64 id, const QString& file, int slot) { pictureAction(u"pin"_s, id, file, false, slot); });
     connect(m_clipboard.get(), &Clipboard::pinTextRequested, this, &App::pinText);
+    connect(m_clipboard.get(), &Clipboard::translateTextRequested, this, [this](const QString& text) {
+        const QString keyword = translatorKeyword();
+        if (keyword.isEmpty() || text.isEmpty())
+            return;
+        if (m_launcher && m_launcher->panel())
+            setPanel(false);
+        openCommand(keyword + u' ', text);
+    });
     connect(m_clipboard.get(), &Clipboard::editRequested, this,
         [this](qint64 id, const QString& file) { pictureAction(u"edit"_s, id, file, false); });
     connect(m_clipboard.get(), &Clipboard::syncRequested, this, [this](const QString& text, const QStringList& files) {

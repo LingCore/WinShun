@@ -3180,6 +3180,8 @@ QVariantList Clipboard::menuItems(int row) const
             items.append(entry(OpenLink, tr("在浏览器中打开"), QString(), u""_s));
         else if (c.kind == ClipKind::Files || c.kind == ClipKind::Path)
             items.append(entry(Reveal, tr("打开所在位置"), QString(), u""_s));
+        else if (c.kind == ClipKind::Text && m_translateAvailable && !c.masked && !c.text.trimmed().isEmpty())
+            items.append(entry(TranslateText, tr("翻译"), QString(), u"ph:translate"_s));
     }
     if (!shown.empty() && m_pictureVerbs.pin) {
         const auto count = static_cast<int>(shown.size());
@@ -3443,6 +3445,16 @@ void Clipboard::trigger(int row, int action)
     case SendLan:
         sendSelection(row, action == SendSync);
         break;
+    case TranslateText: {
+        const Clip* c = one();
+        if (c && m_translateAvailable && c->kind == ClipKind::Text && !c->masked) {
+            const QString full = c->textLength > c->text.size() ? m_store->payload(c->id).text : c->text;
+            const QString words = normalizePastedQuery(full).trimmed().left(4000);
+            if (!words.isEmpty())
+                emit translateTextRequested(words);
+        }
+        break;
+    }
     case Compare:
         compare(row);
         break;

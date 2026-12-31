@@ -1039,6 +1039,54 @@ bool checkClipboardInteractions(QQmlEngine* engine, const QDir& output, Clipboar
         QObject::disconnect(sendConnection);
     }
     {
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        const qint64 multiId = store.add(ClipCapture {.kind = ClipKind::Text, .text = u"Unified stat\r\nlog guard\r\n"_s}, now + 2);
+        const qint64 linkId = store.add(ClipCapture {.kind = ClipKind::Link, .text = u"https://example.com"_s}, now + 3);
+        clipboard.historyChanged();
+        const auto hasTranslate = [&](int row) {
+            for (const QVariant& item : clipboard.menuItems(row)) {
+                if (item.toMap().value(u"action"_s).toInt() == Clipboard::TranslateText)
+                    return true;
+            }
+            return false;
+        };
+        const int multiRow = clipboard.items()->rowOf(multiId);
+        const int linkRow = clipboard.items()->rowOf(linkId);
+        check(multiRow >= 0 && linkRow >= 0, "translate fixture rows missing");
+        check(!hasTranslate(multiRow), "translate offered while no translator is enabled");
+        clipboard.setTranslateAvailable(true);
+        check(hasTranslate(multiRow), "translate missing for unmasked text entry");
+        check(!hasTranslate(linkRow), "translate unexpectedly offered for link entry");
+        QString translated;
+        const auto trConn = QObject::connect(&clipboard, &Clipboard::translateTextRequested, &clipboard,
+            [&](const QString& text) { translated = text; });
+        settle(window);
+        check(QMetaObject::invokeMethod(page, "openContextMenu", Q_ARG(QVariant, QVariant(multiRow)), Q_ARG(QVariant, QVariant())),
+            "clipboard translate context menu did not open");
+        if (auto* menu = qobject_cast<QQuickWindow*>(page->property("contextMenu").value<QObject*>())) {
+            settle(menu);
+            check(saveGrab(menu, output.filePath(u"clipboard-translate-menu.png"_s)), "translate menu did not render");
+            QMetaObject::invokeMethod(menu, "triggered", Q_ARG(int, multiRow), Q_ARG(int, Clipboard::TranslateText));
+            QMetaObject::invokeMethod(menu, "dismiss");
+        } else {
+            check(false, "production translate menu is missing");
+        }
+        check(translated == u"Unified stat log guard"_s, "translate did not emit normalized text");
+        // Masked entries and multi-selection must not offer translate.
+        const std::array<qint64, 1> maskedIds {multiId};
+        store.setMasked(maskedIds, true);
+        clipboard.historyChanged();
+        check(!hasTranslate(clipboard.items()->rowOf(multiId)), "translate offered for masked text");
+        store.setMasked(maskedIds, false);
+        clipboard.historyChanged();
+        clipboard.toggleSelected(0);
+        clipboard.toggleSelected(1);
+        check(!hasTranslate(0), "translate offered for multi-selection");
+        clipboard.clearSelection();
+        clipboard.setTranslateAvailable(false);
+        QObject::disconnect(trConn);
+    }
+    {
         // #137: own-window browsing uses the actual QML selection and wraps
         // without the external-target hold's release-to-paste hint.
         auto* entries = visualNamed(window->contentItem(), u"clipboardEntries"_s);

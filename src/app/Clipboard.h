@@ -232,6 +232,7 @@ public:
         OnlySource, // 只看从这个程序复制的: the search names the entry's program ("@微信"; GitHub #598)
         PasteTrimmed, PasteSpaces, PasteTabs, PasteJoined, PasteUpper, PasteLower,
         SendSync,
+        TranslateText, // open the search box with the enabled translate plugin's keyword and text
         ShowTab = 500, // on a tab, + the hidden tab's place (hiddenTabKeys): back into the row
         MoveToGroup = 1000, // + the group's id
     };
@@ -450,6 +451,7 @@ public:
     // several copied files or picked entries.
     static constexpr int kPinAtOnce = 10;
     void setLanSendAvailable(bool available, bool update = false) { m_lanSendAvailable = available; m_lanSendUpdate = update; }
+    void setTranslateAvailable(bool available) { m_translateAvailable = available; }
     // A picture (a screen capture, a pin) onto the clipboard, the way copyText
     // puts text there: with `remember`, as a new history entry on top, whose
     // words are then read like any copied picture's; `screenshot`: one Win顺's
@@ -647,6 +649,7 @@ signals:
     void pinRequested(qint64 id, const QString& file, int slot);
     void pinTextRequested(const QString& text); // 贴到屏幕 on words (GitHub #388)
     void editRequested(qint64 id, const QString& file);
+    void translateTextRequested(const QString& text); // 翻译 on a text entry (when a translate plugin is enabled)
 
 private:
     struct { bool pin = false; bool edit = false; } m_pictureVerbs;
@@ -791,6 +794,7 @@ private:
     int m_syncPending = 0;
     bool m_lanSendAvailable = false;
     bool m_lanSendUpdate = false;
+    bool m_translateAvailable = false;
     bool m_active = false;
     bool m_keysRouted = false;
     bool m_pinned = false;

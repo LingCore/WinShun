@@ -17099,6 +17099,10 @@
 <context>
     <name>ws::Clipboard</name>
     <message>
+        <source>翻译</source>
+        <translation>翻譯</translation>
+    </message>
+    <message>
         <source>发送到同步设备…</source>
         <translation>傳送到同步裝置…</translation>
     </message>

@@ -328,6 +328,7 @@ private:
     // The plugin on and running that does `verb` ("pin", "edit") with
     // pictures; empty: none, and the entries are not offered.
     QString picturePlugin(const QString& verb) const;
+    QString translatorKeyword() const;
     void pluginPicturesChanged(); // which of them are on offer: to the launcher and the clipboard
     // A lent picture's edit is over: its owner hears `pictureEdited` (`saved` false: nothing was written).
     void pictureEdited(const QString& session, const pictureedit::Session& edit, QJsonObject result);

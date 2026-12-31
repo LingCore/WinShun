@@ -290,14 +290,30 @@ QString App::picturePlugin(const QString& verb) const
     return {};
 }
 
+QString App::translatorKeyword() const
+{
+    if (!m_pluginHost)
+        return {};
+    const plugin::Catalog& catalog = m_pluginHost->catalog();
+    for (const plugin::Catalog::Translator& t : catalog.translators()) {
+        if (!catalog.enabled(t.pluginId))
+            continue;
+        if (const QString keyword = catalog.keywordsOf(t.pluginId, t.commandId).value(0); !keyword.isEmpty())
+            return keyword;
+    }
+    return {};
+}
+
 void App::pluginPicturesChanged()
 {
     const bool pin = !picturePlugin(u"pin"_s).isEmpty();
     const bool edit = !picturePlugin(u"edit"_s).isEmpty();
     if (m_launcher)
         m_launcher->setPictureVerbs(pin, edit);
-    if (m_clipboard)
+    if (m_clipboard) {
         m_clipboard->setPictureVerbs(pin, edit);
+        m_clipboard->setTranslateAvailable(!translatorKeyword().isEmpty());
+    }
     shellmenu::applyPinPicture(pin && m_settings.explorerPinPicture); // Explorer's 贴到屏幕 on a picture, while enabled and something pins
     shellmenu::applyHangPicture(pin && m_settings.explorerHangPicture); // 挂到晾衣绳 under it: the same plugin's
     updateScreenshotPlugin();

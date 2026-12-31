@@ -17148,6 +17148,10 @@ Double-click grip: expand/collapse search panel</translation>
 <context>
     <name>ws::Clipboard</name>
     <message>
+        <source>翻译</source>
+        <translation>Translate</translation>
+    </message>
+    <message>
         <source>发送到同步设备…</source>
         <translation>Send to a synced device…</translation>
     </message>
