@@ -335,6 +335,7 @@ private:
     // its place among several pinned at once.
     void pictureAction(const QString& verb, qint64 clipId, const QString& path, bool screenshot, int slot = 0);
     void prefetchTrayMenus();
+    void prefetchTrayMenu(const QString& id);
     QJsonObject pluginLook() const; // the look plugin::Host::setAppearance passes on
     void setUpAppTools(); // plugin::Host::setAppTools: what the screenshot plugin asks of Win顺
     // PrtScn taken over by a Win顺 before 0.17 ([Capture] PrintScreenBefore),

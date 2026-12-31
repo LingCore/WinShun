@@ -414,6 +414,23 @@ void App::hangPicture(const QString& file)
         m_messages->showNotification(tr("截图插件还没准备好"), tr("请稍后再试。"));
 }
 
+void App::prefetchTrayMenu(const QString& id)
+{
+    if (!m_pluginHost)
+        return;
+    const plugin::Entry* e = m_pluginHost->catalog().find(id);
+    if (!e || !e->manifest || e->manifest->trayMenu.isEmpty())
+        return;
+    if (!m_pluginHost->catalog().enabled(id)) {
+        m_trayMenus.erase(id);
+        return;
+    }
+    m_pluginHost->request(id, u"trayMenu"_s, {}, [this, id](bool ok, const QJsonValue& result) {
+        if (ok)
+            m_trayMenus[id] = result.toObject().value(u"items"_s).toArray();
+    });
+}
+
 // The tray icon is pressed: each plugin's submenu is asked for, and is here
 // (a millisecond or two) before the button comes up and the menu is shown.
 void App::prefetchTrayMenus()
@@ -423,14 +440,7 @@ void App::prefetchTrayMenus()
     for (const plugin::Entry& e : m_pluginHost->catalog().entries()) {
         if (!e.manifest || e.manifest->trayMenu.isEmpty())
             continue;
-        if (!m_pluginHost->catalog().enabled(e.id)) {
-            m_trayMenus.erase(e.id);
-            continue;
-        }
-        m_pluginHost->request(e.id, u"trayMenu"_s, {}, [this, id = e.id](bool ok, const QJsonValue& result) {
-            if (ok)
-                m_trayMenus[id] = result.toObject().value(u"items"_s).toArray();
-        });
+        prefetchTrayMenu(e.id);
     }
 }
 
@@ -1559,8 +1569,13 @@ void App::createPluginHost()
         if (!m_pluginHost->catalog().enabled(id)) {
             m_pluginKeyRelay->remove(id);
             setPluginHotkeyErrors(id, {});
+            m_trayMenus.erase(id);
             if (m_pluginUi)
                 m_pluginUi->closePluginWindows(id);
+        } else if (m_pluginHost->state(id).status == plugin::Host::State::Status::Running) {
+            // Warm the plugin's tray submenu as soon as it is ready so the
+            // very first right-click on the tray icon already includes it.
+            prefetchTrayMenu(id);
         }
         // A deferred install completed later from the regular plugin page.
         if (!m_onboarding && id == u"winshun.capture" && m_settings.onboardingCapturePending
