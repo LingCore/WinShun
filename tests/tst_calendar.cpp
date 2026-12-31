@@ -1,4 +1,5 @@
 #include "Calendar.h"
+#include "Clock.h"
 #include "ClockLink.h"
 #include "Planner.h"
 #include "Manifest.h"
@@ -9,6 +10,7 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <atomic>
 
 using namespace ws::calendar;
 using namespace Qt::StringLiterals;
@@ -368,6 +370,212 @@ private slots:
         QVERIFY(validMulti.valid());
         link::Face invalidCtrl {L"09:47", L"12/31\r\u5468\u56db", 0, 0};
         QVERIFY(!invalidCtrl.valid());
+    }
+
+    void clockSenderReceivesBroadcastsAndRecoversAfterExplorerRestart()
+    {
+        std::atomic<DWORD> currentPid {101};
+        std::atomic<bool> ready {false};
+        std::atomic<int> connectCalls {0};
+        std::atomic<int> faceSends {0};
+        std::atomic<ULONGLONG> fakeNow {10'000};
+        auto fakeEndpoint = [](DWORD pid) { return reinterpret_cast<HWND>(static_cast<uintptr_t>(0x10000 + pid)); };
+
+        Clock::Hooks hooks;
+        hooks.taskbarProcess = [&] { return currentPid.load(); };
+        hooks.endpoint = [&](DWORD pid) -> HWND { return ready.load() ? fakeEndpoint(pid) : nullptr; };
+        hooks.connect = [&](DWORD pid) -> link::ConnectOutcome {
+            const int call = ++connectCalls;
+            if (pid == 101)
+                return {HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED), false, 0};
+            // On the new Win11 Explorer (pid 202), simulate XAML island still booting on the first 2 attempts.
+            if (call <= 3)
+                return {call == 2 ? HRESULT_FROM_WIN32(ERROR_NOT_FOUND) : E_FAIL, true, 0};
+            ready = true;
+            return {S_OK, true, 2};
+        };
+        hooks.send = [&](HWND, HWND, link::Face* face) {
+            if (face)
+                ++faceSends;
+            return true;
+        };
+        hooks.now = [&] { return fakeNow.load(); };
+        hooks.taskbarSettleMs = 20;
+        hooks.retryDelayMs = [](int) { return 20; };
+
+        Clock clock(std::move(hooks));
+        QSignalSpy avail(&clock, &Clock::availability);
+        QSignalSpy timeChanged(&clock, &Clock::systemTimeChanged);
+        clock.apply({{u"enabled"_s, true}, {u"top"_s, u"HH:mm"_s}, {u"bottom"_s, u"M/d ddd"_s}, {u"font"_s, 0},
+            {u"tone"_s, 0}});
+
+        // The sender window must be a hidden top-level window (NOT HWND_MESSAGE) so Windows delivers
+        // TaskbarCreated, WM_TIMECHANGE and WM_POWERBROADCAST broadcasts.
+        const HWND hwnd = clock.windowHandle();
+        QVERIFY(hwnd != nullptr);
+        QVERIFY(::IsWindow(hwnd));
+        QVERIFY(!::IsWindowVisible(hwnd));
+        bool inMessageOnly = false;
+        for (HWND c = ::FindWindowExW(HWND_MESSAGE, nullptr, nullptr, nullptr); c;
+             c = ::FindWindowExW(HWND_MESSAGE, c, nullptr, nullptr)) {
+            if (c == hwnd) {
+                inMessageOnly = true;
+                break;
+            }
+        }
+        QVERIFY2(!inMessageOnly, "Clock::sender must not be HWND_MESSAGE (misses TaskbarCreated/WM_TIMECHANGE/WM_POWERBROADCAST)");
+
+        // Initial classic taskbar reports unsupported and stops retrying.
+        QTRY_COMPARE_WITH_TIMEOUT(connectCalls.load(), 1, 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(!avail.isEmpty() && !avail.back().at(0).toString().isEmpty(), 2000);
+
+        // WM_TIMECHANGE is delivered to sender and emits systemTimeChanged.
+        ::SendMessageW(hwnd, WM_TIMECHANGE, 0, 0);
+        QTRY_COMPARE_WITH_TIMEOUT(timeChanged.size(), 1, 1000);
+
+        // User switches ExplorerPatcher to Win11 and restarts Explorer (within 5s of startup!).
+        // Classic taskbar never injected into pid 101, so this must NOT trip crash-loop protection.
+        fakeNow = 15'000;
+        currentPid = 202;
+        const UINT taskbarCreated = ::RegisterWindowMessageW(L"TaskbarCreated");
+        ::SendMessageW(hwnd, taskbarCreated, 0, 0);
+
+        // Clock must wake up, retry past the 2 transient startup failures, connect on attempt 3, and send Face.
+        QTRY_VERIFY_WITH_TIMEOUT(faceSends.load() >= 1, 3000);
+        QCOMPARE(connectCalls.load(), 4);
+        // Once NativeClock acks active=1, availability error clears.
+        ::SendMessageW(hwnd, link::status, 1, S_OK);
+        QTRY_VERIFY_WITH_TIMEOUT(avail.back().at(0).toString().isEmpty(), 1000);
+    }
+
+    void clockCrashLoopProtectionStaysBlockedAcrossTaskbarCreated()
+    {
+        std::atomic<DWORD> currentPid {301};
+        std::atomic<bool> ready {false};
+        std::atomic<int> connectCalls {0};
+        std::atomic<ULONGLONG> fakeNow {100'000};
+        auto fakeEndpoint = [](DWORD pid) { return reinterpret_cast<HWND>(static_cast<uintptr_t>(0x20000 + pid)); };
+
+        Clock::Hooks hooks;
+        hooks.taskbarProcess = [&] { return currentPid.load(); };
+        hooks.endpoint = [&](DWORD pid) -> HWND { return ready.load() ? fakeEndpoint(pid) : nullptr; };
+        hooks.connect = [&](DWORD) -> link::ConnectOutcome {
+            ++connectCalls;
+            ready = true;
+            return {S_OK, true, 1};
+        };
+        hooks.send = [](HWND, HWND, link::Face*) { return true; };
+        hooks.now = [&] { return fakeNow.load(); };
+        hooks.taskbarSettleMs = 20;
+        hooks.retryDelayMs = [](int) { return 20; };
+
+        Clock clock(std::move(hooks));
+        QSignalSpy avail(&clock, &Clock::availability);
+        clock.apply({{u"enabled"_s, true}, {u"top"_s, u"HH:mm"_s}, {u"bottom"_s, u"M/d ddd"_s}, {u"font"_s, 0},
+            {u"tone"_s, 0}});
+        QTRY_COMPARE_WITH_TIMEOUT(connectCalls.load(), 1, 2000);
+
+        const UINT taskbarCreated = ::RegisterWindowMessageW(L"TaskbarCreated");
+        const HWND hwnd = clock.windowHandle();
+
+        // 1st quick restart after injection (within 60s): allowed to reconnect once.
+        fakeNow = 110'000;
+        ready = false;
+        currentPid = 302;
+        ::SendMessageW(hwnd, taskbarCreated, 0, 0);
+        QTRY_COMPARE_WITH_TIMEOUT(connectCalls.load(), 2, 2000);
+
+        // 2nd quick restart after injection (within 60s): must trip crash protection and stay blocked.
+        fakeNow = 120'000;
+        ready = false;
+        currentPid = 303;
+        ::SendMessageW(hwnd, taskbarCreated, 0, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(!avail.isEmpty() && !avail.back().at(0).toString().isEmpty(), 2000);
+        QCOMPARE(connectCalls.load(), 2);
+
+        // Further TaskbarCreated broadcasts must NOT bypass crash protection.
+        fakeNow = 130'000;
+        currentPid = 304;
+        ::SendMessageW(hwnd, taskbarCreated, 0, 0);
+        QTest::qWait(80);
+        QCOMPARE(connectCalls.load(), 2);
+
+        // Explicitly disabling and re-enabling clears crash protection.
+        clock.apply({{u"enabled"_s, false}});
+        clock.apply({{u"enabled"_s, true}, {u"top"_s, u"HH:mm"_s}, {u"bottom"_s, u"M/d ddd"_s}, {u"font"_s, 0},
+            {u"tone"_s, 0}});
+        QTRY_COMPARE_WITH_TIMEOUT(connectCalls.load(), 3, 2000);
+    }
+
+    void connectGuardPoliciesAndInFlightTaskbarCreated()
+    {
+        // Exhausting transient retries blocks cleanly, then TaskbarCreated resets retries.
+        link::ConnectGuard guard;
+        QCOMPARE(guard.onConnectFailed(HRESULT_FROM_WIN32(ERROR_NOT_FOUND), true), 2000);
+        QCOMPARE(guard.onConnectFailed(E_FAIL, true), 4000);
+        QCOMPARE(guard.onConnectFailed(HRESULT_FROM_WIN32(ERROR_NOT_READY), true), 8000);
+        QCOMPARE(guard.onConnectFailed(RPC_E_DISCONNECTED, true), 12000);
+        QCOMPARE(guard.onConnectFailed(E_FAIL, true), 0);
+        QVERIFY(guard.blocked);
+        QVERIFY(!guard.crashBlocked);
+        QVERIFY(guard.onTaskbarCreated());
+        QVERIFY(!guard.blocked);
+        QCOMPARE(guard.transientRetries, 0);
+
+        // Non-transient conflict (Windhawk / ERROR_BUSY) stops immediately without retrying.
+        QCOMPARE(guard.onConnectFailed(HRESULT_FROM_WIN32(ERROR_BUSY), false), 0);
+        QVERIFY(guard.blocked);
+
+        // Stable run (>60s) resets quickRestarts when shell later restarts.
+        guard.onUserApplied(false);
+        guard.startedAt = 10'000;
+        guard.onConnected(true);
+        QVERIFY(guard.onShellChanged(20'000));
+        QCOMPARE(guard.quickRestarts, 1);
+        guard.startedAt = 20'000;
+        guard.onConnected(true);
+        QVERIFY(guard.onShellChanged(90'000));
+        QCOMPARE(guard.quickRestarts, 0);
+
+        // TaskbarCreated arriving while an older connect attempt is still in flight triggers a rescan.
+        std::atomic<DWORD> currentPid {401};
+        std::atomic<bool> ready {false};
+        std::atomic<int> connectCalls {0};
+        std::atomic<bool> firstEntered {false};
+        std::atomic<bool> releaseFirst {false};
+        auto fakeEndpoint = [](DWORD pid) { return reinterpret_cast<HWND>(static_cast<uintptr_t>(0x30000 + pid)); };
+
+        Clock::Hooks hooks;
+        hooks.taskbarProcess = [&] { return currentPid.load(); };
+        hooks.endpoint = [&](DWORD pid) -> HWND { return ready.load() ? fakeEndpoint(pid) : nullptr; };
+        hooks.connect = [&](DWORD pid) -> link::ConnectOutcome {
+            const int call = ++connectCalls;
+            if (call == 1) {
+                firstEntered = true;
+                while (!releaseFirst.load())
+                    Sleep(5);
+                return {E_ACCESSDENIED, true, 0}; // stale failure on old Explorer must be discarded by rescanPending
+            }
+            if (pid == 402) {
+                ready = true;
+                return {S_OK, true, 1};
+            }
+            return {E_FAIL, true, 0};
+        };
+        hooks.send = [](HWND, HWND, link::Face*) { return true; };
+        hooks.taskbarSettleMs = 20;
+        hooks.retryDelayMs = [](int) { return 20; };
+
+        Clock clock(std::move(hooks));
+        clock.apply({{u"enabled"_s, true}, {u"top"_s, u"HH:mm"_s}, {u"bottom"_s, u"M/d ddd"_s}, {u"font"_s, 0},
+            {u"tone"_s, 0}});
+        QTRY_VERIFY_WITH_TIMEOUT(firstEntered.load(), 2000);
+        currentPid = 402;
+        ::SendMessageW(clock.windowHandle(), ::RegisterWindowMessageW(L"TaskbarCreated"), 0, 0);
+        QTest::qWait(30); // let queued handleTaskbarCreated set rescanPending while call 1 is in flight
+        releaseFirst = true;
+        QTRY_COMPARE_WITH_TIMEOUT(connectCalls.load(), 2, 2000);
+        QVERIFY(ready.load());
     }
 };
 

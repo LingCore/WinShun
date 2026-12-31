@@ -10,6 +10,7 @@
 #include <QFile>
 #include <QOperatingSystemVersion>
 #include <QPointer>
+#include <QScopeGuard>
 #include <QStandardPaths>
 #include <QThreadPool>
 #include <tlhelp32.h>
@@ -113,34 +114,38 @@ QString extension()
     return digest(target) == id ? QDir::toNativeSeparators(target) : QString();
 }
 
-HRESULT connectClock()
+link::ConnectOutcome connectClock(DWORD pid)
 {
-    const DWORD pid = taskbarProcess();
     if (!pid)
-        return HRESULT_FROM_WIN32(ERROR_NOT_READY);
+        return {HRESULT_FROM_WIN32(ERROR_NOT_READY), false, 0};
     if (endpoint(pid))
-        return S_OK;
+        return {S_OK, false, 0};
     if (hasClassicTaskbarClock())
-        return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
+        return {HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED), false, 0};
     if (hasOtherStyler())
-        return HRESULT_FROM_WIN32(ERROR_BUSY);
+        return {HRESULT_FROM_WIN32(ERROR_BUSY), false, 0};
     const auto path = extension().toStdWString();
     if (path.empty())
-        return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
+        return {HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND), false, 0};
     const auto xaml = LoadLibraryExW(L"Windows.UI.Xaml.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!xaml)
-        return HRESULT_FROM_WIN32(GetLastError());
+        return {HRESULT_FROM_WIN32(GetLastError()), false, 0};
+    const auto freeXaml = qScopeGuard([xaml] { FreeLibrary(xaml); });
     const auto initialize
         = reinterpret_cast<decltype(&InitializeXamlDiagnosticsEx)>(GetProcAddress(xaml, "InitializeXamlDiagnosticsEx"));
     if (!initialize)
-        return E_NOTIMPL;
+        return {E_NOTIMPL, false, 0};
     HRESULT result = E_FAIL;
+    bool touched = false;
     // Each XAML island has its own diagnostics endpoint. Only the site on
-    // the primary taskbar's UI thread publishes a clock receiver.
-    for (int index = 1; index <= 8 && taskbarProcess() == pid; ++index) {
+    // the primary taskbar's UI thread publishes a clock receiver. Scan up to 16
+    // slots because multi-monitor setups and shell extensions can create
+    // additional XAML islands before the taskbar.
+    for (int index = 1; index <= 16 && taskbarProcess() == pid; ++index) {
         if (endpoint(pid))
-            return S_OK;
+            return {S_OK, touched, index};
         const auto name = L"VisualDiagConnection" + std::to_wstring(index);
+        touched = true;
         std::jthread([&]() noexcept {
             try {
                 result = initialize(name.c_str(), pid, nullptr, path.c_str(), link::clockClass, nullptr);
@@ -151,11 +156,13 @@ HRESULT connectClock()
         if (SUCCEEDED(result)) {
             for (int n = 0; n < 10 && !endpoint(pid); ++n)
                 Sleep(30);
+            if (endpoint(pid))
+                return {S_OK, touched, index};
         }
         if (result == E_ACCESSDENIED)
             break;
     }
-    return endpoint(pid) ? S_OK : FAILED(result) ? result : HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
+    return {endpoint(pid) ? S_OK : FAILED(result) ? result : HRESULT_FROM_WIN32(ERROR_NOT_FOUND), touched, 0};
 }
 
 bool send(HWND from, HWND to, link::Face* face)
@@ -168,7 +175,8 @@ bool send(HWND from, HWND to, link::Face* face)
 }
 } // namespace
 
-Clock::Clock()
+Clock::Clock(Hooks h)
+    : hooks(std::move(h))
 {
     timer.setSingleShot(true);
     timer.setTimerType(Qt::PreciseTimer);
@@ -193,15 +201,35 @@ void Clock::stop()
     clear();
 }
 
-void Clock::clear()
+void Clock::clear(bool notifyReceiver)
 {
     timer.stop();
     hoverTimer.stop();
     hovering = false;
-    if (receiver && processOf(receiver) == shell)
-        send(sender, receiver, nullptr);
+    activeLogged = false;
+    if (notifyReceiver && receiver) {
+        if (hooks.send)
+            hooks.send(sender, receiver, nullptr);
+        else if (processOf(receiver) == shell)
+            send(sender, receiver, nullptr);
+    }
     receiver = nullptr;
     watchdog.reset();
+}
+
+DWORD Clock::currentShell() const
+{
+    return hooks.taskbarProcess ? hooks.taskbarProcess() : taskbarProcess();
+}
+
+HWND Clock::currentEndpoint(DWORD pid) const
+{
+    return hooks.endpoint ? hooks.endpoint(pid) : endpoint(pid);
+}
+
+ULONGLONG Clock::currentTimeMs() const
+{
+    return hooks.now ? hooks.now() : GetTickCount64();
 }
 
 void Clock::apply(QVariantMap settings)
@@ -209,22 +237,52 @@ void Clock::apply(QVariantMap settings)
     prefs = std::move(settings);
     if (!prefs.value(u"enabled"_s).toBool()) {
         clear();
-        blocked = false;
-        quickRestarts = 0;
+        rescanPending = false;
+        guard.onUserApplied(false);
         report({});
         return;
     }
-    if (blocked && quickRestarts < 2)
-        blocked = false;
+    guard.onUserApplied(true);
+    rescanPending = false;
     if (!sender) {
         WNDCLASSW wc {};
         wc.hInstance = GetModuleHandleW(nullptr);
         wc.lpfnWndProc = receive;
         wc.lpszClassName = link::sender;
         RegisterClassW(&wc);
-        sender = CreateWindowExW(0, link::sender, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, wc.hInstance, this);
+        // A hidden top-level window rather than HWND_MESSAGE: message-only windows
+        // never receive TaskbarCreated, WM_TIMECHANGE or WM_POWERBROADCAST.
+        sender = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, link::sender, L"", WS_POPUP, 0, 0, 0, 0, nullptr,
+            nullptr, wc.hInstance, this);
+        if (sender) {
+            taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
+            const UINT allowed[]
+                = {taskbarCreated, link::clicked, link::status, link::tipStatus, link::approach, link::layoutInfo};
+            for (const UINT message : allowed) {
+                if (message)
+                    ChangeWindowMessageFilterEx(sender, message, MSGFLT_ALLOW, nullptr);
+            }
+        }
     }
     tick();
+}
+
+void Clock::handleTaskbarCreated()
+{
+    diagnostics::record(u"calendar-clock"_s, {{u"stage"_s, u"taskbar-created"_s}});
+    if (!prefs.value(u"enabled"_s).toBool())
+        return;
+    if (!guard.onTaskbarCreated())
+        return;
+    if (starting) {
+        rescanPending = true;
+        return;
+    }
+    const DWORD pid = currentShell();
+    const HWND ep = pid ? currentEndpoint(pid) : nullptr;
+    if (pid != shell || !ep || ep != receiver)
+        clear(false);
+    timer.start(hooks.taskbarSettleMs);
 }
 
 void Clock::report(const QString& reason, HRESULT code)
@@ -242,50 +300,73 @@ void Clock::report(const QString& reason, HRESULT code)
 
 void Clock::tick()
 {
-    if (starting || blocked || !prefs.value(u"enabled"_s).toBool())
+    if (starting || guard.blocked || !prefs.value(u"enabled"_s).toBool())
         return;
     if (!sender || QOperatingSystemVersion::current().microVersion() < 22621) {
         report(tr("原生时钟需要 Windows 11 22H2 或更高版本，可搜索 cal 打开日历。"), E_NOTIMPL);
         return;
     }
-    const auto pid = taskbarProcess();
+    const auto pid = currentShell();
     if (!pid) {
-        clear();
+        clear(false);
         timer.start(3000);
         return;
     }
-    const auto now = GetTickCount64();
+    const auto now = currentTimeMs();
     if (shell && shell != pid) {
-        if (started && now - started < 60000 && ++quickRestarts >= 2) {
-            clear();
-            blocked = true;
+        if (!guard.onShellChanged(now)) {
+            clear(false);
+            shell = pid;
             report(tr("任务栏刚刚重启，已保留系统时钟。可搜索 cal 打开日历。"), E_ABORT);
             return;
         }
-        clear();
+        clear(false);
     }
     shell = pid;
-    receiver = endpoint(pid);
+    receiver = currentEndpoint(pid);
     if (!receiver) {
         starting = true;
-        started = now;
-        QThreadPool::globalInstance()->start([self = QPointer<Clock>(this)] {
-            HRESULT hr = E_FAIL;
+        guard.startedAt = now;
+        activeLogged = false;
+        auto connectFn = hooks.connect;
+        QThreadPool::globalInstance()->start([self = QPointer<Clock>(this), pid, connectFn = std::move(connectFn)] {
+            link::ConnectOutcome out;
             try {
-                hr = connectClock();
+                out = connectFn ? connectFn(pid) : connectClock(pid);
             } catch (...) {
-                hr = E_FAIL;
+                out = {E_FAIL, false, 0};
             }
             QMetaObject::invokeMethod(
                 qApp,
-                [self, hr] {
+                [self, pid, out] {
                     if (!self)
                         return;
                     self->starting = false;
-                    if (!self->prefs.value(u"enabled"_s).toBool())
+                    if (!self->prefs.value(u"enabled"_s).toBool()) {
+                        self->rescanPending = false;
                         return;
-                    if (FAILED(hr) || !endpoint(self->shell)) {
-                        self->blocked = true;
+                    }
+                    if (self->rescanPending) {
+                        self->rescanPending = false;
+                        if (out.touchedShell && pid == self->shell)
+                            self->guard.touchedLastShell = true;
+                        self->timer.start(self->hooks.taskbarSettleMs);
+                        return;
+                    }
+                    const HWND ep = self->currentEndpoint(self->shell);
+                    const HRESULT hr = FAILED(out.hr) ? out.hr : ep ? S_OK : HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
+                    if (FAILED(hr)) {
+                        const int delay = self->guard.onConnectFailed(hr, out.touchedShell);
+                        if (delay > 0) {
+                            const int waitMs = self->hooks.retryDelayMs
+                                ? self->hooks.retryDelayMs(self->guard.transientRetries - 1)
+                                : delay;
+                            diagnostics::record(u"calendar-clock"_s,
+                                {{u"stage"_s, u"retry"_s}, {u"code"_s, int(hr)},
+                                    {u"attempt"_s, self->guard.transientRetries}, {u"wait_ms"_s, waitMs}});
+                            self->timer.start(waitMs);
+                            return;
+                        }
                         const QString message = hr == HRESULT_FROM_WIN32(ERROR_BUSY)
                             ? tr("其他工具正在调整任务栏，已保留系统时钟。可搜索 cal 打开日历。")
                             : hr == HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED)
@@ -295,6 +376,8 @@ void Clock::tick()
                         self->report(message, hr);
                         return;
                     }
+                    self->guard.onConnected(out.touchedShell);
+                    diagnostics::record(u"calendar-clock"_s, {{u"stage"_s, u"connected"_s}, {u"slot"_s, out.slot}});
                     self->tick();
                 },
                 Qt::QueuedConnection);
@@ -314,7 +397,8 @@ void Clock::tick()
     }
     time.toWCharArray(face.time);
     date.toWCharArray(face.date);
-    if (watchdog.timedOut(now) || !send(sender, receiver, &face)) {
+    const bool delivered = hooks.send ? hooks.send(sender, receiver, &face) : send(sender, receiver, &face);
+    if (watchdog.timedOut(now) || !delivered) {
         clear();
         report(tr("任务栏未响应，保留系统时钟并稍后重试。"), HRESULT_FROM_WIN32(ERROR_TIMEOUT));
         timer.start(5000);
@@ -337,6 +421,10 @@ LRESULT CALLBACK Clock::receive(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             w, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams));
     auto self = reinterpret_cast<Clock*>(GetWindowLongPtrW(w, GWLP_USERDATA));
     if (self) {
+        if (self->taskbarCreated && msg == self->taskbarCreated) {
+            QMetaObject::invokeMethod(self, [self] { self->handleTaskbarCreated(); }, Qt::QueuedConnection);
+            return 0;
+        }
         if (msg == WM_POWERBROADCAST && wp == PBT_APMSUSPEND) {
             self->watchdog.reset();
             return TRUE;
@@ -420,10 +508,15 @@ LRESULT CALLBACK Clock::receive(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         }
         if (msg == link::status) {
             self->watchdog.acked();
-            if (wp)
+            if (wp) {
+                if (!self->activeLogged) {
+                    self->activeLogged = true;
+                    diagnostics::record(u"calendar-clock"_s, {{u"stage"_s, u"active"_s}, {u"count"_s, int(wp)}});
+                }
                 self->report({});
-            else if (GetTickCount64() - self->started > 5000)
+            } else if (self->currentTimeMs() - self->guard.startedAt > 5000) {
                 self->report(tr("未识别系统时钟，已保留原样。可搜索 cal 打开日历。"), HRESULT(lp));
+            }
             return 0;
         }
     }

@@ -43,6 +43,93 @@ struct Face {
     }
     bool operator==(const Face&) const = default;
 };
+struct ConnectOutcome {
+    HRESULT hr = E_FAIL;
+    bool touchedShell = false;
+    int slot = 0;
+};
+struct ConnectGuard {
+    bool blocked = false;
+    bool crashBlocked = false;
+    bool touchedLastShell = false;
+    int quickRestarts = 0;
+    int transientRetries = 0;
+    ULONGLONG startedAt = 0;
+
+    static constexpr bool isTransient(HRESULT hr) noexcept
+    {
+        return hr == HRESULT_FROM_WIN32(ERROR_NOT_READY)
+            || hr == HRESULT_FROM_WIN32(ERROR_NOT_FOUND)
+            || hr == E_FAIL
+            || hr == E_PENDING
+            || hr == RPC_E_DISCONNECTED
+            || hr == HRESULT_FROM_WIN32(RPC_S_SERVER_UNAVAILABLE);
+    }
+
+    int onConnectFailed(HRESULT hr, bool touchedShell) noexcept
+    {
+        if (touchedShell)
+            touchedLastShell = true;
+        if (isTransient(hr) && transientRetries < 4) {
+            static constexpr int kBackoffMs[] = {2000, 4000, 8000, 12000};
+            return kBackoffMs[transientRetries++];
+        }
+        blocked = true;
+        return 0;
+    }
+
+    void onConnected(bool touchedShell) noexcept
+    {
+        if (touchedShell)
+            touchedLastShell = true;
+        blocked = false;
+        transientRetries = 0;
+    }
+
+    bool onShellChanged(ULONGLONG now) noexcept
+    {
+        if (touchedLastShell && startedAt && now >= startedAt && (now - startedAt) < 60000) {
+            if (++quickRestarts >= 2) {
+                crashBlocked = true;
+                blocked = true;
+                return false;
+            }
+        } else {
+            quickRestarts = 0;
+        }
+        touchedLastShell = false;
+        transientRetries = 0;
+        if (!crashBlocked)
+            blocked = false;
+        return !crashBlocked;
+    }
+
+    bool onTaskbarCreated() noexcept
+    {
+        if (crashBlocked)
+            return false;
+        blocked = false;
+        transientRetries = 0;
+        return true;
+    }
+
+    void onUserApplied(bool enabled) noexcept
+    {
+        if (!enabled) {
+            blocked = false;
+            crashBlocked = false;
+            touchedLastShell = false;
+            quickRestarts = 0;
+            transientRetries = 0;
+            startedAt = 0;
+            return;
+        }
+        if (!crashBlocked) {
+            blocked = false;
+            transientRetries = 0;
+        }
+    }
+};
 struct Watchdog {
     ULONGLONG sentAt = 0;
     bool waiting = false;
