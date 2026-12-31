@@ -225,6 +225,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.99.38**
+
+- **搜索框智能内容推荐与剪贴板右键直翻**：直接输入或粘贴英文单词、外语句子、Base64 字符串或 `otpauth://` 链接，无本地匹配时自动推荐翻译、查词、解码或添加两步验证码入口（不提前扣额度）；剪贴板历史文本条目右键可直接「翻译」（配套 **翻译 2.17.0**、**两步验证码 1.1.0**）。
+- **OFD 正文搜索、对话框按程序记目录与收藏圆盘「最近」**：新增隔离进程 OFD 发票/公文正文提取、索引与空格预览（**按意思找 1.3.11** 同步支持）；文件对话框可选按程序记住上次本地目录；收藏圆盘「收藏」旁新增「最近」芯片展开最近文件夹。
+- **官方插件更新与稳定性修复**（#875、#927、#930、#932）：**时钟与日历 1.4.0** 新增任务栏时钟居中对齐并修复重启资源管理器后自动重连；**截图与录屏 1.13.1** 支持录屏回退 CPU NV12、编辑窗默认裁剪提示、文本框内 `F4`/`Alt+D` 及晾衣绳原地更新高亮；**鼠标手势 2.15.0** 支持 `{process_path}`/`{process_dir}`；修复漏收 Caps Lock 松开导致空格预览失效、文件夹/对话框“搜索前缀+空格”、对话框文件名框回退竞态、剪贴板置顶空窗、部署版 `QT_PLUGIN_PATH` 冲突及首次右键缺失托盘子菜单。
+
+详见 [0.99.38 发布说明](docs/release-notes/v0.99.38.md)。
+
 **0.99.37**
 
 - **截图与录屏 1.13.0**（#921、#922、#928）：统一可视化「截图与贴图历史」窗口，支持按类型筛选与 `Ctrl+F` 搜索截图内文字；HDR 截屏/录屏升级 ITU-R BT.2390 色调映射；贴图放大超屏后支持中键拖动或 `Shift`+拖动自由二维平移。
@@ -247,15 +255,7 @@ winget install LingCore.WinShun
 - 内容搜索可以只收录指定的文档格式。单个 Excel 工作簿的可搜索正文上限从 16 MiB 提高到 64 MiB。
 - 预览音量拖到零后，点喇叭即可恢复。剪贴板逐字输入时，按 Esc 或切换窗口即可停下。
 
-详见 [0.99.35 发布说明](docs/release-notes/v0.99.35.md)。
-
-**0.99.34**
-
-- **只搜应用**。在设置里搜“只搜应用”，开启“应用”标签，从“全部”按 Shift+Tab 切换。支持运行/常用/收藏/全部四视图、全部视图 A–Z 拼音字母索引条快速定位、收藏分组与拖拽/`Alt+←→` 排序。快捷方式和已有应用合并后，仍能搜到快捷方式的名字。
-- **桌面盒子 1.15.5** 可以让双击和回车直接用文件管理器打开子文件夹。空闲后切回桌面，已显示的图标不再重新加载。
-- **截图与录屏 1.10.5** 支持拖动选区内的空心圆调圆角，拖动中按 Esc 撤销。
-
-详见 [0.99.34 发布说明](docs/release-notes/v0.99.34.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.99.35 发布说明](docs/release-notes/v0.99.35.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -544,6 +544,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.99.38**
+
+- **Smart command suggestions & clipboard Translate**: pasting or typing foreign sentences, English words, Base64 text, or `otpauth://` links suggests Translate, Dictionary, Base64 decode, or Two-step codes when no local match exists (without pre-spending API quota); clipboard text entries also offer right-click **Translate** (**Translate 2.17.0**, **Two-step codes 1.1.0**).
+- **OFD text search, dialog folder memory & Drop pie Recent**: sandboxed OFD invoice/document full-text search, indexing and Space preview (**Search by meaning 1.3.11**); optional per-app last-folder memory for Open/Save dialogs; a **Recent** chip beside Favorite on the drag drop pie.
+- **Plugin updates & reliability fixes** (#875, #927, #930, #932): **Clock and calendar 1.4.0** adds centered clock alignment and Explorer-restart reconnection; **Screenshot and recording 1.13.1** adds CPU NV12 recording fallback, default edge-crop hints, `F4`/`Alt+D` in text boxes, and clothesline update highlighting; **Mouse gestures 2.15.0** adds `{process_path}`/`{process_dir}`; fixes missed Caps Lock release stalling Space preview, folder/dialog prefix-space completion, dialog filename-box clear race, orphaned clipboard windows, inherited `QT_PLUGIN_PATH` startup crashes, and first-click tray submenu gaps.
+
+See the [0.99.38 release notes](docs/release-notes/v0.99.38.md).
+
 **0.99.37**
 
 - **Screenshot and recording 1.13.0** (#921, #922, #928): unified visual Screenshot & Pin History window with type filters and `Ctrl+F` in-image text search; ITU-R BT.2390 perceptual HDR-to-SDR tone mapping; middle-drag and `Shift`+drag 2D panning on zoomed pins.
@@ -566,15 +574,7 @@ See the [0.99.36 release notes](docs/release-notes/v0.99.36.md).
 - Choose individual document formats for content search. Excel workbooks now support up to 64 MiB of searchable text, up from 16 MiB.
 - Click the speaker to restore preview volume from zero. Press Esc or switch windows to stop typing clipboard text.
 
-See the [0.99.35 release notes](docs/release-notes/v0.99.35.md).
-
-**0.99.34**
-
-- **Search apps only**. Search Settings for “apps only” and enable the Apps tab. Press Shift+Tab from All. Includes Running, Most used, Favorites (with favorite groups, drag and `Alt+←`/`→` reordering), and All with an A–Z / # quick-jump rail. Shortcuts keep their searchable names when merged with existing apps.
-- **Desktop Boxes 1.15.5** can open subfolders in your file manager with a double-click or Enter. Visible icons stay loaded while idle.
-- **Screenshot and recording 1.10.5** lets you drag a circle inside the selection to round its corners. Press Esc during the drag to cancel.
-
-See the [0.99.34 release notes](docs/release-notes/v0.99.34.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.99.35 release notes](docs/release-notes/v0.99.35.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
