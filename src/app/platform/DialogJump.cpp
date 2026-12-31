@@ -128,12 +128,28 @@ void recordMove(QLatin1StringView how, HWND dialog, bool went, std::chrono::stea
         {u"in_front"_s, ::GetForegroundWindow() == dialog},
         {u"focus"_s, known ? className(info.hwndFocus) : u"?"_s},
         {u"capture"_s, known ? className(info.hwndCapture) : u"?"_s}};
-    if (const std::wstring here = folder.empty() ? std::wstring() : filedialog::currentFolder(dialog); !here.empty())
-        details.insert(u"arrived"_s, sameFolder(here, folder));
+    std::optional<bool> arrived;
+    if (const std::wstring here = folder.empty() ? std::wstring() : filedialog::currentFolder(dialog); !here.empty()) {
+        arrived = sameFolder(here, folder);
+        details.insert(u"arrived"_s, *arrived);
+    }
     if (!from.isEmpty())
         details.insert(u"from"_s, from);
-    if (!went) {
+    if (filedialog::kind(dialog) != filedialog::Kind::Tessoa) {
         const filedialog::MoveTrace trace = filedialog::lastMoveTrace();
+        const auto stageEq = [](const char* s, const char* expect) {
+            return s && std::string_view(s) == expect;
+        };
+        const bool addrSame = stageEq(trace.address.stage, "same");
+        const bool addrWent = stageEq(trace.address.stage, "went");
+        const bool nameWent = stageEq(trace.name.stage, "went");
+        if (addrSame)
+            details.insert(u"via"_s, u"same"_s);
+        else if (addrWent)
+            details.insert(u"via"_s, u"addr"_s);
+        else if (nameWent)
+            details.insert(u"via"_s, u"name"_s);
+
         const auto addStep = [&](const QString& prefix, const filedialog::MoveTrace::Step& s, bool withHadBox) {
             if (!s.stage || !s.stage[0])
                 return;
@@ -142,19 +158,53 @@ void recordMove(QLatin1StringView how, HWND dialog, bool went, std::chrono::stea
                 details.insert(prefix + u"_err"_s, static_cast<qint64>(s.win32Error));
             if (s.setResult >= 0)
                 details.insert(prefix + u"_lresult"_s, static_cast<qint64>(s.setResult));
-            if (s.wantLen >= 0)
+            if (s.wantLen >= 0) {
                 details.insert(prefix + u"_want"_s, s.wantLen);
+                details.insert(prefix + u"_ascii"_s, s.wantAscii);
+            }
             if (s.gotLen >= 0)
                 details.insert(prefix + u"_got"_s, s.gotLen);
+            if (s.beforeLen >= 0)
+                details.insert(prefix + u"_before"_s, s.beforeLen);
             if (s.diff && s.diff[0])
                 details.insert(prefix + u"_diff"_s, QString::fromLatin1(s.diff));
             details.insert(prefix + u"_vis"_s, s.boxVisible);
+            if (!s.boxUnicode)
+                details.insert(prefix + u"_unicode"_s, false);
+            if (s.boxReadOnly)
+                details.insert(prefix + u"_readonly"_s, true);
+            if (s.boxDisabled)
+                details.insert(prefix + u"_disabled"_s, true);
+            if (s.boxLimit >= 0)
+                details.insert(prefix + u"_limit"_s, s.boxLimit);
             if (withHadBox)
                 details.insert(prefix + u"_had_box"_s, s.hadBox);
         };
-        addStep(u"addr"_s, trace.address, true);
-        addStep(u"name"_s, trace.name, false);
-        addStep(u"file"_s, trace.file, false);
+
+        const bool failed = !went || (arrived && !*arrived);
+        if (failed) {
+            addStep(u"addr"_s, trace.address, true);
+            addStep(u"name"_s, trace.name, false);
+            addStep(u"file"_s, trace.file, false);
+        } else {
+            // Even when navigation succeeded, record compact target shape and
+            // any address-bar failure that fell back to goByName (#932).
+            if (addrSame || addrWent) {
+                if (trace.address.wantLen >= 0) {
+                    details.insert(u"addr_want"_s, trace.address.wantLen);
+                    details.insert(u"addr_ascii"_s, trace.address.wantAscii);
+                }
+                if (addrWent)
+                    details.insert(u"addr_had_box"_s, trace.address.hadBox);
+            } else if (nameWent) {
+                if (trace.address.stage && trace.address.stage[0])
+                    addStep(u"addr"_s, trace.address, true);
+                if (trace.name.wantLen >= 0) {
+                    details.insert(u"name_want"_s, trace.name.wantLen);
+                    details.insert(u"name_ascii"_s, trace.name.wantAscii);
+                }
+            }
+        }
     }
     diagnostics::record(u"dialog-move"_s, std::move(details));
 }

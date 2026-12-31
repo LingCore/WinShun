@@ -243,6 +243,26 @@ bool isHungOrTimedOut(HWND dialog, DWORD error)
     return error == ERROR_TIMEOUT || isHungWindow(dialog);
 }
 
+bool isAscii(std::wstring_view text)
+{
+    return std::ranges::all_of(text, [](wchar_t ch) { return ch < 0x80; });
+}
+
+void captureBoxProps(HWND box, MoveTrace::Step& step, bool queryLimit = false)
+{
+    if (!box)
+        return;
+    step.boxVisible = ::IsWindowVisible(box) != FALSE;
+    step.boxUnicode = ::IsWindowUnicode(box) != FALSE;
+    step.boxReadOnly = (::GetWindowLongPtrW(box, GWL_STYLE) & ES_READONLY) != 0;
+    step.boxDisabled = !::IsWindowEnabled(box);
+    if (queryLimit) {
+        DWORD_PTR limit = 0;
+        if (::SendMessageTimeoutW(box, EM_GETLIMITTEXT, 0, 0, SMTO_ABORTIFHUNG, 250, &limit))
+            step.boxLimit = static_cast<int>(std::min<DWORD_PTR>(limit, static_cast<DWORD_PTR>(INT_MAX)));
+    }
+}
+
 // Privacy-safe classification of how a readback string differs from what was
 // sent to an Edit control: never records any characters.
 const char* describeMismatch(std::wstring_view want, std::wstring_view got, std::optional<std::wstring_view> before = std::nullopt)
@@ -321,12 +341,14 @@ bool setFileBoxText(HWND dialog, HWND box, const std::wstring& text, MoveTrace::
     DWORD err = 0;
     if (trace) {
         trace->wantLen = static_cast<int>(text.size());
-        trace->boxVisible = ::IsWindowVisible(box) != FALSE;
+        trace->wantAscii = isAscii(text);
+        captureBoxProps(box, *trace);
     }
     if (!setText(box, text, &lresult, &err)) {
         if (trace) {
             trace->stage = setFailStage;
             trace->win32Error = err;
+            captureBoxProps(box, *trace, true);
         }
         return false;
     }
@@ -337,6 +359,7 @@ bool setFileBoxText(HWND dialog, HWND box, const std::wstring& text, MoveTrace::
         if (trace) {
             trace->stage = readFailStage;
             trace->win32Error = err;
+            captureBoxProps(box, *trace, true);
         }
         return false;
     }
@@ -345,6 +368,7 @@ bool setFileBoxText(HWND dialog, HWND box, const std::wstring& text, MoveTrace::
             trace->stage = mismatchStage;
             trace->gotLen = static_cast<int>(read->size());
             trace->diff = describeMismatch(text, *read, before);
+            captureBoxProps(box, *trace, true);
         }
         return false;
     }
@@ -505,13 +529,15 @@ AddressResult goByAddress(HWND dialog, const std::wstring& folder)
             return AddressResult::Rejected;
         }
     }
-    step.boxVisible = ::IsWindowVisible(box) != FALSE;
+    captureBoxProps(box, step);
     // Enter only once the box holds the folder (still one) just typed: never
     // on what it held before.
     const std::wstring typed = folder.ends_with(L'\\') ? folder : folder + L'\\';
     step.wantLen = static_cast<int>(typed.size());
+    step.wantAscii = isAscii(typed);
     if (!isFolder(folder)) {
         step.stage = "not-folder";
+        step.win32Error = ::GetLastError();
         return AddressResult::Rejected;
     }
     DWORD_PTR lresult = 0;
@@ -519,6 +545,7 @@ AddressResult goByAddress(HWND dialog, const std::wstring& folder)
     if (!setText(box, typed, &lresult, &err)) {
         step.stage = "set-send-fail";
         step.win32Error = err;
+        captureBoxProps(box, step, true);
         return isHungOrTimedOut(dialog, err) ? AddressResult::Unresponsive : AddressResult::Rejected;
     }
     step.setResult = static_cast<long long>(lresult);
@@ -526,18 +553,21 @@ AddressResult goByAddress(HWND dialog, const std::wstring& folder)
     if (!read) {
         step.stage = "read-fail";
         step.win32Error = err;
+        captureBoxProps(box, step, true);
         return isHungOrTimedOut(dialog, err) ? AddressResult::Unresponsive : AddressResult::Rejected;
     }
     if (*read != typed) {
         step.stage = "text-mismatch";
         step.gotLen = static_cast<int>(read->size());
         step.diff = describeMismatch(typed, *read);
+        captureBoxProps(box, step, true);
         return AddressResult::Rejected;
     }
     if (!sendWith(box, WM_KEYDOWN, VK_RETURN, 0x001C0001, nullptr, &err)
         || !sendWith(box, WM_KEYUP, VK_RETURN, 0xC01C0001, nullptr, &err)) {
         step.stage = "enter-fail";
         step.win32Error = err;
+        captureBoxProps(box, step, true);
         return isHungOrTimedOut(dialog, err) ? AddressResult::Unresponsive : AddressResult::Rejected;
     }
     // Gone there (or it was there already): the crumbs show it, and the text
@@ -575,18 +605,25 @@ bool goByName(HWND dialog, const std::wstring& folder)
         step.stage = !box ? "no-box" : "no-ok";
         return false;
     }
-    step.boxVisible = ::IsWindowVisible(box) != FALSE;
+    captureBoxProps(box, step);
     DWORD err = 0;
     const auto typed = readControlText(box, 2000, &err);
     if (!typed) {
         step.stage = "read-before-fail";
         step.win32Error = err;
+        captureBoxProps(box, step, true);
         return false;
     }
+    step.beforeLen = static_cast<int>(typed->size());
     const std::wstring shown = crumbs ? caption(crumbs) : std::wstring();
     const std::wstring target = folder.ends_with(L'\\') ? folder : folder + L'\\';
+    const int targetLen = static_cast<int>(target.size());
+    const bool targetAscii = isAscii(target);
+    step.wantLen = targetLen;
+    step.wantAscii = targetAscii;
     if (!isFolder(folder)) {
         step.stage = "not-folder";
+        step.win32Error = ::GetLastError();
         return false;
     }
     if (!setFileBoxText(dialog, box, target, &step, "set-target-fail", "verify-target-fail", "verify-target-mismatch",
@@ -604,16 +641,19 @@ bool goByName(HWND dialog, const std::wstring& folder)
     }
     // Both styles go there after OK returns and then clear the box: Windows
     // Vista's and later shows the folder in its crumbs, the Windows XP style
-    // only empties the box (some 40 ms on). A name put back before that
-    // would be cleared with it.
-    if (crumbs)
-        waitFor([&] { return caption(crumbs) != shown; }, 1500ms);
-    else
+    // only empties the box (some 40 ms on). A name put back before the box is
+    // cleared would be wiped right after (GitHub #932).
+    if (crumbs) {
+        if (waitFor([&] { return caption(crumbs) != shown; }, 1500ms) && controlText(box, 250) == target)
+            waitFor([&] { return controlText(box, 250) != target; }, 250ms);
+    } else {
         waitFor([&] { return controlText(box, 250) != target; }, 1500ms);
+    }
     const auto now = readControlText(box, 2000, &err);
     if (!now) {
         step.stage = "read-after-fail";
         step.win32Error = err;
+        captureBoxProps(box, step, true);
         return false;
     }
     // A new nonempty edit made during the move is the user's to keep.
@@ -624,6 +664,8 @@ bool goByName(HWND dialog, const std::wstring& folder)
     if (!setFileBoxText(dialog, box, *typed, &step, "restore-set-fail", "restore-verify-fail", "restore-verify-mismatch",
             std::wstring_view(*now)))
         return false;
+    step.wantLen = targetLen;
+    step.wantAscii = targetAscii;
     step.stage = "went";
     return true;
 }
@@ -1283,8 +1325,13 @@ bool goTo(HWND dialog, const std::wstring& folder)
     // the window, rather than let the user review it.
     if (const pathbox::Box box = folderBox(dialog))
         return pathbox::setFolder(box, folder);
-    if (!isFolder(folder))
+    if (!isFolder(folder)) {
+        t_moveTrace.address.stage = "not-folder";
+        t_moveTrace.address.win32Error = ::GetLastError();
+        t_moveTrace.address.wantLen = static_cast<int>(folder.size());
+        t_moveTrace.address.wantAscii = isAscii(folder);
         return false; // gone (or a file): nothing is typed anywhere
+    }
     if (isPulsePicker(dialog))
         return pulsepicker::goTo(dialog, folder);
     const Kind k = kind(dialog);
@@ -1296,12 +1343,18 @@ bool goTo(HWND dialog, const std::wstring& folder)
         return goByName(dialog, folder);
     if (k == Kind::Browse)
         return goByTree(dialog, folder);
-    if (k == Kind::None || k == Kind::Tessoa)
+    if (k == Kind::None || k == Kind::Tessoa) {
+        t_moveTrace.address.stage = k == Kind::None ? "no-kind" : "tessoa";
         return false; // Tessoa pickers are driven via tessoa::navigate in DialogJump
+    }
     if (kingsoft::isOne(dialog))
         return kingsoft::goTo(dialog, folder);
-    if (pathtext::sameFolder(QString::fromStdWString(currentFolder(dialog)), QString::fromStdWString(folder)))
+    if (pathtext::sameFolder(QString::fromStdWString(currentFolder(dialog)), QString::fromStdWString(folder))) {
+        t_moveTrace.address.stage = "same";
+        t_moveTrace.address.wantLen = static_cast<int>(folder.size());
+        t_moveTrace.address.wantAscii = isAscii(folder);
         return true;
+    }
     switch (goByAddress(dialog, folder)) {
     case AddressResult::Went:
         return true;
@@ -1369,6 +1422,7 @@ bool goToFile(HWND dialog, const std::wstring& path, bool open)
 
 bool revealFile(HWND dialog, const std::wstring& path)
 {
+    t_moveTrace = {};
     const auto slash = path.find_last_of(L'\\');
     if (slash == std::wstring::npos || slash + 1 == path.size() || byRule(dialog))
         return false;

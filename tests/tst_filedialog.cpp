@@ -1170,14 +1170,23 @@ private slots:
             QCOMPARE(QByteArray(trace.address.stage), QByteArray("text-mismatch"));
             QCOMPARE(trace.address.setResult, 1LL);
             QCOMPARE(trace.address.wantLen, wantFolderLen);
+            QVERIFY(trace.address.wantAscii);
             QCOMPARE(trace.address.gotLen, 0);
             QCOMPARE(QByteArray(trace.address.diff), QByteArray("empty"));
             QVERIFY(trace.address.hadBox);
+            QVERIFY(trace.address.boxUnicode);
+            QVERIFY(!trace.address.boxReadOnly);
+            QVERIFY(!trace.address.boxDisabled);
+            QVERIFY(trace.address.boxLimit > 0);
             QCOMPARE(QByteArray(trace.name.stage), QByteArray("verify-target-mismatch"));
             QCOMPARE(trace.name.setResult, 1LL);
             QCOMPARE(trace.name.wantLen, wantFolderLen);
+            QVERIFY(trace.name.wantAscii);
+            QCOMPARE(trace.name.beforeLen, 9);
             QCOMPARE(trace.name.gotLen, 9); // "draft.pdf" left unchanged
             QCOMPARE(QByteArray(trace.name.diff), QByteArray("unchanged"));
+            QVERIFY(trace.name.boxUnicode);
+            QVERIFY(trace.name.boxLimit > 0);
         }
 
         // 2. Address bar truncates text; file name box navigates, then refuses
@@ -1198,6 +1207,7 @@ private slots:
             QCOMPARE(QByteArray(trace.name.stage), QByteArray("restore-verify-mismatch"));
             QCOMPARE(trace.name.setResult, 0LL);
             QCOMPARE(trace.name.wantLen, 5); // "1.pdf"
+            QVERIFY(trace.name.wantAscii);
             QCOMPARE(trace.name.gotLen, 0);
             QCOMPARE(QByteArray(trace.name.diff), QByteArray("empty"));
         }
@@ -1213,9 +1223,73 @@ private slots:
             QCOMPARE(QByteArray(trace.file.stage), QByteArray("verify-mismatch"));
             QCOMPARE(trace.file.setResult, 1LL);
             QCOMPARE(trace.file.wantLen, 7);
+            QVERIFY(trace.file.wantAscii);
             QCOMPARE(trace.file.gotLen, 7);
             QCOMPARE(QByteArray(trace.file.diff), QByteArray("other"));
         }
+
+        // 4. Already-there, missing-folder, and non-ASCII fallback success traces.
+        {
+            const QString cjkTarget = base + QLatin1Char('\\') + QStringLiteral("展会");
+            QVERIFY(QDir(root.path()).mkdir(QStringLiteral("展会")));
+            const std::wstring cjkW = cjkTarget.toStdWString();
+            fakedialog::OpenDialog dialog((base + QStringLiteral("\\start")).toStdWString());
+            QVERIFY(dialog.valid());
+            dialog.enableNameFallback();
+            dialog.setFileName(L"1.pdf");
+            dialog.setRejectAddressText(true);
+            QVERIFY(fd::goTo(dialog.handle(), cjkW));
+            const fd::MoveTrace fallbackTrace = fd::lastMoveTrace();
+            QCOMPARE(QByteArray(fallbackTrace.address.stage), QByteArray("text-mismatch"));
+            QVERIFY(!fallbackTrace.address.wantAscii);
+            QCOMPARE(QByteArray(fallbackTrace.name.stage), QByteArray("went"));
+            QCOMPARE(fallbackTrace.name.wantLen, static_cast<int>(cjkW.size() + 1));
+            QVERIFY(!fallbackTrace.name.wantAscii);
+
+            // Second call to the same folder short-circuits with stage "same".
+            QVERIFY(fd::goTo(dialog.handle(), cjkW));
+            const fd::MoveTrace sameTrace = fd::lastMoveTrace();
+            QCOMPARE(QByteArray(sameTrace.address.stage), QByteArray("same"));
+            QVERIFY(!sameTrace.address.wantAscii);
+
+            // Non-existent folder records stage "not-folder".
+            QVERIFY(!fd::goTo(dialog.handle(), (base + QStringLiteral("\\no-such-dir")).toStdWString()));
+            const fd::MoveTrace missingTrace = fd::lastMoveTrace();
+            QCOMPARE(QByteArray(missingTrace.address.stage), QByteArray("not-folder"));
+            QVERIFY(missingTrace.address.win32Error != 0);
+        }
+    }
+
+    // Regression for #932: in a Vista+ dialog, goByName must wait for the
+    // dialog's post-navigation clear of the file name box before restoring the
+    // draft name, otherwise the delayed clear wipes the restored name right
+    // after crumbs change.
+    void nameFallbackWaitsForDelayedBoxClear()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString base = QDir::toNativeSeparators(root.path());
+        const QString target = base + QLatin1Char('\\') + QStringLiteral("target");
+        QVERIFY(QDir(root.path()).mkdir(QStringLiteral("target")));
+        const std::wstring targetW = target.toStdWString();
+
+        fakedialog::OpenDialog dialog((base + QStringLiteral("\\start")).toStdWString());
+        QVERIFY(dialog.valid());
+        dialog.enableNameFallback();
+        dialog.setRejectAddressText(true);
+        dialog.setDelayNameClearMs(50);
+        dialog.setFileName(L"1.pdf");
+
+        auto future = std::async(std::launch::async, [hwnd = dialog.handle(), targetW] {
+            return fd::goTo(hwnd, targetW);
+        });
+        while (future.wait_for(std::chrono::milliseconds(5)) != std::future_status::ready)
+            QCoreApplication::processEvents();
+        QVERIFY(future.get());
+        // Let any still-pending clear timer fire before checking the restored name.
+        QTest::qWait(80);
+        QCOMPARE(QString::fromStdWString(fd::currentFolder(dialog.handle())), target);
+        QCOMPARE(QString::fromStdWString(dialog.fileName()), QStringLiteral("1.pdf"));
     }
 
 };

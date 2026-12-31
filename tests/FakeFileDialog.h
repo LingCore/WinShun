@@ -68,6 +68,7 @@ public:
     ~OpenDialog()
     {
         if (m_dialog && m_dialogProc) {
+            ::KillTimer(m_dialog, kClearTimerId);
             ::SetWindowLongPtrW(m_dialog, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(m_dialogProc));
             ::RemovePropW(m_dialog, kSelf);
         }
@@ -114,6 +115,7 @@ public:
     void setTruncateAddressChars(int maxChars) { m_truncateAddressChars = maxChars; }
     void setRejectNameText(bool reject) { m_rejectNameText = reject; }
     void setRejectNameRestore(bool reject) { m_rejectNameRestore = reject; }
+    void setDelayNameClearMs(UINT ms) { m_delayNameClearMs = ms; }
     int nameAccepted() const { return m_nameAccepted; }
     // What the address box held each time Enter was pressed in it.
     const std::vector<std::wstring>& entered() const { return m_entered; }
@@ -121,6 +123,7 @@ public:
 
 private:
     static constexpr const wchar_t* kSelf = L"WinShunFakeDialog";
+    static constexpr UINT_PTR kClearTimerId = 1;
 
     static HWND make(const wchar_t* type, HWND parent, DWORD style = 0, int id = 0, bool visible = true)
     {
@@ -162,13 +165,21 @@ private:
     static LRESULT CALLBACK dialogProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
     {
         auto* self = static_cast<OpenDialog*>(::GetPropW(hwnd, kSelf));
+        if (self && msg == WM_TIMER && wParam == kClearTimerId) {
+            ::KillTimer(hwnd, kClearTimerId);
+            ::CallWindowProcW(self->m_nameBoxProc, self->m_nameBox, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L""));
+            return 0;
+        }
         if (self && msg == WM_COMMAND && LOWORD(wParam) == IDOK && HIWORD(wParam) == BN_CLICKED) {
             ++self->m_nameAccepted;
             std::wstring folder = text(self->m_nameBox);
             if (folder.size() > 3 && folder.ends_with(L'\\'))
                 folder.pop_back();
             ::SetWindowTextW(self->m_crumbs, (L"Address: " + folder).c_str());
-            ::CallWindowProcW(self->m_nameBoxProc, self->m_nameBox, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L""));
+            if (self->m_delayNameClearMs > 0)
+                ::SetTimer(hwnd, kClearTimerId, self->m_delayNameClearMs, nullptr);
+            else
+                ::CallWindowProcW(self->m_nameBoxProc, self->m_nameBox, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L""));
             return 0;
         }
         return ::CallWindowProcW(self ? self->m_dialogProc : ::DefWindowProcW, hwnd, msg, wParam, lParam);
@@ -230,6 +241,7 @@ private:
     int m_truncateAddressChars = 0;
     bool m_rejectNameText = false;
     bool m_rejectNameRestore = false;
+    UINT m_delayNameClearMs = 0;
     int m_nameAccepted = 0;
     std::vector<std::wstring> m_entered;
     int m_clicks = 0;

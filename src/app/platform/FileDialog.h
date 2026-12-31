@@ -93,18 +93,24 @@ bool waitForLocation(HWND dialog);
 // dialog (up to a few seconds): not on its thread.
 bool goTo(HWND dialog, const std::wstring& folder);
 
-// Privacy-safe trace of the most recent goTo / goToFile / setFileName call on
-// the calling thread, attached to dialog-move diagnostics when navigation
-// fails (GitHub #932). Never records paths, file names, or control text.
+// Privacy-safe trace of the most recent goTo / goToFile / setFileName /
+// revealFile call on the calling thread, attached to dialog-move diagnostics
+// (GitHub #932). Never records paths, file names, or control text.
 struct MoveTrace {
     struct Step {
-        const char* stage = ""; // e.g. "hung", "no-box", "set-send-fail", "text-mismatch"
-        unsigned long win32Error = 0; // GetLastError() on SendMessageTimeoutW failure
+        const char* stage = ""; // e.g. "same", "went", "hung", "no-box", "set-send-fail", "text-mismatch"
+        unsigned long win32Error = 0; // GetLastError() on SendMessageTimeoutW / GetFileAttributesW failure
         long long setResult = -1; // LRESULT of WM_SETTEXT (-1 when not called)
         int wantLen = -1; // UTF-16 length written
         int gotLen = -1; // UTF-16 length read back
+        int beforeLen = -1; // UTF-16 length in control before WM_SETTEXT (when already read)
+        int boxLimit = -1; // EM_GETLIMITTEXT (queried only on failure)
         const char* diff = ""; // "empty", "unchanged", "truncated", "appended", "shorter", "longer", "other"
+        bool wantAscii = true; // whether every UTF-16 unit written is < 0x80 (privacy-safe)
         bool boxVisible = false;
+        bool boxUnicode = true; // IsWindowUnicode(box)
+        bool boxReadOnly = false; // (GWL_STYLE & ES_READONLY) != 0
+        bool boxDisabled = false; // !IsWindowEnabled(box)
         bool hadBox = false;
     };
     Step address;
