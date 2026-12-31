@@ -433,7 +433,8 @@ Item {
         function roomWith(shown) { return statusRoom - widthOf(shown) } // the status's, with these hints shown
         readonly property real allWidth: visible ? widthOf([enterHint, secondHint, tabHint]) : 0
         readonly property int given: statusNeeds <= roomWith([enterHint, secondHint, tabHint]) ? 0
-                                     : statusNeeds <= roomWith([enterHint, tabHint]) ? 1 : 2
+                                     : statusNeeds <= roomWith([enterHint, tabHint]) ? 1
+                                     : statusNeeds <= roomWith([tabHint]) ? 2 : 3
 
         TextMetrics {
             id: statusMetrics
@@ -444,7 +445,7 @@ Item {
 
         KeyHint { dpr: footer.dpr; id: enterHint; visible: hints.given < 2 && label.length > 0; keys: "Enter"; label: hints.keyHints.enter ?? "" }
         KeyHint { dpr: footer.dpr; id: secondHint; visible: hints.given < 1 && label.length > 0; keys: hints.keyHints.secondKeys ?? ""; label: hints.keyHints.second ?? "" }
-        KeyHint { dpr: footer.dpr; id: tabHint; objectName: "footerTabHint"; readonly property bool wanted: label.length > 0 && label !== qsTranslate("ws::Launcher", "切换范围"); visible: wanted; keys: hints.keyHints.tabKeys || "Tab"; label: hints.keyHints.tab ?? "" }
+        KeyHint { dpr: footer.dpr; id: tabHint; objectName: "footerTabHint"; readonly property bool wanted: label.length > 0 && label !== qsTranslate("ws::Launcher", "切换范围"); visible: hints.given < 3 && wanted; keys: hints.keyHints.tabKeys || "Tab"; label: hints.keyHints.tab ?? "" }
     }
 
     // A newer Win顺 is out (Launcher.updateVersion, while the tray icon has its
