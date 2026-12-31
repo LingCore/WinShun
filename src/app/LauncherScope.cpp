@@ -289,17 +289,23 @@ QString Launcher::typingFolder() const
 
 const QString& Launcher::typedWithoutKind() const
 {
-    return m_filePrefix ? m_prefixWords : m_query;
+    return m_filePrefix ? m_prefixWords : typedQuick().filters.isEmpty() ? m_query : typedQuick().words;
 }
 
 bool Launcher::typedInFolder() const
 {
-    // A kind of file named after the folder ("D:\work\ doc: 报告") is taken
-    // out of the box's text (updateQueryPrefix); what is left still starts
-    // with the folder, and its words are looked for there first, then
-    // elsewhere, as without it (GitHub #366).
-    return !m_typingPrefix.isEmpty() && m_scope != Content && !m_panel
-        && typedWithoutKind().startsWith(m_typingPrefix, Qt::CaseInsensitive);
+    // A kind of file or quick filter named after the folder ("D:\work\ doc: 报告",
+    // "D:\work\ doc: ", "D:\work\ :nobin ") is taken out of the box's text; what
+    // is left still starts with the folder (or equals it once trailing space is
+    // trimmed), and its words are looked for there first, then elsewhere (GitHub #366,
+    // website feedback 557c2fe5).
+    if (m_typingPrefix.isEmpty() || m_scope == Content || m_panel)
+        return false;
+    const QString& text = typedWithoutKind();
+    if (text.startsWith(m_typingPrefix, Qt::CaseInsensitive))
+        return true;
+    const QStringView prefix = QStringView(m_typingPrefix).trimmed();
+    return !prefix.isEmpty() && text.compare(prefix, Qt::CaseInsensitive) == 0;
 }
 
 QString Launcher::terminalTypedIn(const SearchResult& r) const
@@ -328,14 +334,19 @@ bool Launcher::openTerminalTypedIn(const SearchResult& r, bool asAdministrator)
 
 QString Launcher::typingWords() const
 {
-    return typedInFolder() ? typedWithoutKind().mid(m_typingPrefix.size()).trimmed() : QString();
+    if (!typedInFolder())
+        return {};
+    const QString& text = typedWithoutKind();
+    return text.size() > m_typingPrefix.size() ? text.mid(m_typingPrefix.size()).trimmed() : QString();
 }
 
 QString Launcher::nameText() const
 {
-    const QString words = typingWords();
-    if (!words.isEmpty())
-        return words;
+    if (typedInFolder()) {
+        const QString words = typingWords();
+        if (!words.isEmpty() || m_filePrefix || !typedQuick().filters.isEmpty())
+            return words;
+    }
     if (const auto files = commandFiles())
         return files->words;
     return searchText();

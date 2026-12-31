@@ -111,11 +111,23 @@ FileTypeQuery splitFileTypeQuery(const QString& text, const FileTypes& types, QS
 
 QString keywordCompleted(QStringView text, const FileTypes& types, QStringView folderKeyword, const QuickFilters& filters)
 {
-    if (text.isEmpty() || text.size() > 32)
+    QStringView head;
+    QStringView word = text;
+    // Also after an explicit folder path prefix ("D:\work\ doc" → "D:\work\ doc: ",
+    // website feedback 557c2fe5).
+    if (const qsizetype space = text.lastIndexOf(u' '); space >= 0) {
+        const QStringView prefix = text.left(space).trimmed();
+        if (!prefix.isEmpty() && (prefix.endsWith(u'\\') || prefix.endsWith(u'/'))
+            && !pathtext::pathFromText(prefix.toString()).isEmpty()) {
+            head = text.left(space + 1);
+            word = text.mid(space + 1);
+        }
+    }
+    if (word.isEmpty() || word.size() > 32)
         return {};
-    const auto is = [text](QStringView keyword) { return !keyword.isEmpty() && text.compare(keyword, Qt::CaseInsensitive) == 0; };
+    const auto is = [word](QStringView keyword) { return !keyword.isEmpty() && word.compare(keyword, Qt::CaseInsensitive) == 0; };
     if (is(folderKeyword) || std::ranges::any_of(types, is, &FileType::keyword) || std::ranges::any_of(filters, is, &QuickFilter::keyword))
-        return text.toString() + u": "_s;
+        return head.toString() + word.toString() + u": "_s;
     return {};
 }
 

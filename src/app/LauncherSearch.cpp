@@ -544,9 +544,10 @@ void Launcher::search(bool more)
         request.currentFolder = folderKey->favorite.path;
         request.currentFolderOnly = true;
     }
-    // Typed in a folder's window (GitHub #110): its words, there first (or
-    // only there). The folder alone is listed as the path typed it is.
-    if (!typingWords().isEmpty()) {
+    // Typed in a folder's window (GitHub #110): its words (or a prefix/filter
+    // alone, website feedback 557c2fe5), there first (or only there). The
+    // folder alone is listed as the path typed it is.
+    if (!typingWords().isEmpty() || (typedInFolder() && (m_filePrefix || !typedQuick().filters.isEmpty()))) {
         request.currentFolder = m_typingFolder;
         request.currentFolderOnly = m_typingOnly;
         request.currentFolderLevel = m_typingOnly && m_typingLevel;
@@ -1529,8 +1530,9 @@ QString Launcher::countLabel(qint64 count) const
 
 QString Launcher::keywordSpaceCompletion(const QString& text) const
 {
-    // Not where a keyword is none: a plugin's own box, a folder's search, the apps.
-    if (!m_typeKeywordSpace || m_keyword || m_folderSearch || m_scope == Apps)
+    // Not where a keyword is none: a plugin's own box or the apps tab.
+    // Folder typing (m_folderSearch) supports file-type and quick-filter prefixes too (feedback 557c2fe5).
+    if (!m_typeKeywordSpace || m_keyword || m_scope == Apps)
         return {};
     return keywordCompleted(text, m_fileTypes, m_folderKeyword, m_quickFilters);
 }

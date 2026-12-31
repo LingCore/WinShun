@@ -1525,6 +1525,13 @@ void DialogBar::setKinds(const FileTypes& types, const QString& folderKeyword, c
         relist(); // a keyword typed may mean something else now
 }
 
+QString DialogBar::keywordSpaceCompletion(const QString& text) const
+{
+    if (!m_typeKeywordSpace)
+        return {};
+    return keywordCompleted(text, m_fileTypes, m_folderKeyword, m_quickFilters);
+}
+
 dialogbar::KindQuery DialogBar::kinds() const
 {
     return dialogbar::kindQuery(m_query, m_fileTypes, m_folderKeyword, m_quickFilters, foldersOnly());

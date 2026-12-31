@@ -393,8 +393,15 @@ private slots:
         QCOMPARE(splitQuickFilterQuery(completed(u"nobin"_s), filters).filters, (QList<int> {0}));
         // Anything else: the space is a space.
         for (const QString& plain : {QString(), u"pi"_s, u"pics"_s, u"pic "_s, u" pic"_s, u"my pic"_s, u"pic:"_s, u":pic"_s, u"报告"_s,
-                 u"\"pic\""_s, QString(40, u'a')})
+                 u"\"pic\""_s, QString(40, u'a'), uR"(D:\work\pic)"_s, uR"(D:\work\ my pic)"_s, uR"(D:\work\ pic )"_s, uR"(D:\work\ )"_s})
             QVERIFY2(completed(plain).isEmpty(), qPrintable(plain));
+        // After an explicit folder path prefix (website feedback 557c2fe5):
+        // typing a search prefix followed by space completes it there too.
+        QCOMPARE(completed(uR"(D:\work\ pic)"_s), uR"(D:\work\ pic: )"_s);
+        QCOMPARE(completed(uR"(D:\work\ folder)"_s), uR"(D:\work\ folder: )"_s);
+        QCOMPARE(completed(uR"(D:\work\ nobin)"_s), uR"(D:\work\ nobin: )"_s);
+        QCOMPARE(completed(uR"(\\nas\share\ pic)"_s), uR"(\\nas\share\ pic: )"_s);
+        QCOMPARE(completed(u"C:/ pic"_s), u"C:/ pic: "_s);
         QVERIFY(keywordCompleted(u"folder", types, {}, filters).isEmpty()); // the folders' keyword switched off
     }
 

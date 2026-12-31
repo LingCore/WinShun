@@ -412,6 +412,26 @@ Window {
         numberHints.release(event)
     }
 
+    // Settings::typeKeywordSpace (GitHub #599, feedback 557c2fe5): space after
+    // a prefix puts its colon in; a second space right then takes it back.
+    property string spaceCompleted
+    function completeKeyword(event): bool {
+        if (event.key !== Qt.Key_Space || event.modifiers !== Qt.NoModifier || input.preeditText.length > 0
+                || input.selectedText.length > 0 || input.cursorPosition !== input.length)
+            return false
+        if (spaceCompleted.length > 0 && input.text === spaceCompleted) {
+            spaceCompleted = ""
+            input.text = input.text.slice(0, -2) + " "
+            return true
+        }
+        const completed = window.bar.keywordSpaceCompletion(input.text)
+        if (completed.length === 0)
+            return false
+        spaceCompleted = completed
+        input.text = completed
+        return true
+    }
+
     function handleKey(event) {
         nameTip.dismiss() // as Windows' tips go on a key
         barTip.dismiss()
@@ -443,6 +463,10 @@ Window {
                 event.accepted = true
                 return
             }
+        }
+        if (completeKeyword(event)) {
+            event.accepted = true
+            return
         }
         if (input.preeditText.length === 0 && (event.modifiers & ~Qt.KeypadModifier) === Qt.AltModifier) {
             if (event.key === Qt.Key_B && window.bar.hasFavorites) {

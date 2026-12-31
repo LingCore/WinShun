@@ -539,7 +539,73 @@ void keywordSpace(QQmlEngine* engine, Checks& check)
     key(field, Qt::Key_Space);
     settle(window);
     check(field->property("text").toString() == u"folder x", u"not in the middle of what is typed"_s);
+    // Website feedback 557c2fe5: prefix + space also works in Explorer folder typing,
+    // and keeps the folder context intact when only a prefix or quick filter is typed.
+    launcher.setQuickFilters({{u"排除回收站"_s, u"!$RECYCLE.BIN\\"_s, u"nobin"_s}});
+    launcher.setFolderSearch(true);
+    launcher.setTypingFolder(uR"(D:\work\ )"_s);
+    const QString folderCompleted = typed(u"folder"_s);
+    check(folderCompleted == u"folder: " && launcher.query() == uR"(D:\work\ folder: )"_s
+            && launcher.scope() == Launcher::Folders && launcher.switchTypingFolder(),
+        u"folder typing completes prefix + space and keeps folder scope: \"%1\" / \"%2\""_s.arg(folderCompleted, launcher.query()));
+    key(field, Qt::Key_Space);
+    settle(window);
+    check(field->property("text").toString() == u"folder " && launcher.query() == uR"(D:\work\ folder )"_s
+            && launcher.scope() != Launcher::Folders,
+        u"second space reverts prefix + space in folder typing: \"%1\""_s.arg(launcher.query()));
+    const QString filterCompleted = typed(u"nobin"_s);
+    check(filterCompleted == u"nobin: " && launcher.query() == uR"(D:\work\ nobin: )"_s && launcher.switchTypingFolder(),
+        u"folder typing completes quick filter + space and keeps folder scope: \"%1\""_s.arg(filterCompleted));
+    launcher.setTypingFolder({});
+    launcher.setFolderSearch(false);
+    // Main search box after entering an explicit folder path ("D:\work\ folder" + Space).
+    const QString pathCompleted = typed(uR"(D:\work\ folder)"_s);
+    check(pathCompleted == uR"(D:\work\ folder: )"_s && launcher.scope() == Launcher::Folders,
+        u"explicit folder path completes prefix + space: \"%1\""_s.arg(pathCompleted));
+    key(field, Qt::Key_Space);
+    settle(window);
+    check(field->property("text").toString() == uR"(D:\work\ folder )"_s && launcher.scope() != Launcher::Folders,
+        u"second space reverts prefix + space after explicit folder path: \"%1\""_s.arg(launcher.query()));
     window->hide();
+
+    // Dialog search bar honors typeKeywordSpace too (website feedback 557c2fe5).
+    Favorites dialogFavorites(profile.filePath(u"dialog-favorites.json"_s));
+    DialogBar dialogBar(&search, &history, &dialogFavorites, {});
+    dialogBar.setKinds({{u"图片"_s, {u"png"_s}, u"pictures"_s, u"pic"_s}}, u"folder"_s,
+        {{u"排除回收站"_s, u"!$RECYCLE.BIN\\"_s, u"nobin"_s}});
+    QQmlComponent dialogComp(engine, u"WinShun"_s, u"DialogBarWindow"_s);
+    std::unique_ptr<QObject> dialogRoot(dialogComp.createWithInitialProperties({
+        {u"bar"_s, QVariant::fromValue(&dialogBar)}}));
+    auto* dialogWin = qobject_cast<QQuickWindow*>(dialogRoot.get());
+    check(dialogWin != nullptr, u"dialog bar loads for keyword space: "_s + dialogComp.errorString());
+    if (dialogWin) {
+        dialogBar.setWindow(dialogWin);
+        showOffscreen(dialogWin);
+        if (auto* dialogField = item(dialogWin->contentItem(), u"dialogSearchField"_s)) {
+            dialogField->forceActiveFocus();
+            const auto dialogTyped = [&](const QString& text) {
+                dialogField->setProperty("text", text);
+                dialogField->setProperty("cursorPosition", text.size());
+                QKeyEvent ev(QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier, u" "_s);
+                QCoreApplication::sendEvent(dialogWin, &ev);
+                settle(dialogWin);
+                return dialogField->property("text").toString();
+            };
+            dialogBar.setTypeKeywordSpace(false);
+            check(dialogTyped(u"pic"_s) == u"pic ", u"dialog bar ignores keyword space when switched off"_s);
+            dialogBar.setTypeKeywordSpace(true);
+            check(dialogTyped(u"pic"_s) == u"pic: " && dialogBar.query() == u"pic: ",
+                u"dialog bar completes prefix + space"_s);
+            QKeyEvent revert(QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier, u" "_s);
+            QCoreApplication::sendEvent(dialogWin, &revert);
+            settle(dialogWin);
+            check(dialogField->property("text").toString() == u"pic " && dialogBar.query() == u"pic ",
+                u"dialog bar second space reverts prefix + space"_s);
+            check(dialogTyped(uR"(D:\work\ pic)"_s) == uR"(D:\work\ pic: )"_s,
+                u"dialog bar completes prefix + space after explicit folder path"_s);
+        }
+        dialogWin->hide();
+    }
 }
 
 void panelSidebar(QQmlEngine* engine, const QDir& output, Checks& check)

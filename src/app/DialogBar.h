@@ -269,6 +269,10 @@ public:
     // The keywords read as the launcher reads them (GitHub #552): the kinds of
     // file (":doc"), the folders' (":folder") and the quick filters' (":nobin").
     void setKinds(const FileTypes& types, const QString& folderKeyword, const QuickFilters& filters);
+    // Settings::typeKeywordSpace (GitHub #599, feedback 557c2fe5): space after
+    // a prefix completes it with its colon ("doc" → "doc: ").
+    void setTypeKeywordSpace(bool on) { m_typeKeywordSpace = on; }
+    Q_INVOKABLE QString keywordSpaceCompletion(const QString& text) const;
     void setExcludedApps(const QStringList& apps); // program files ("notepad.exe") whose dialogs go without
     void setPlace(const QString& name); // Settings::dialogBarPlace: "auto", "below", "left", "right"
     // Settings::dialogBarFolderOnly, Settings::dialogBarFolderFirst.
@@ -530,6 +534,7 @@ private:
     FileTypes m_fileTypes; // setKinds
     QString m_folderKeyword;
     QuickFilters m_quickFilters;
+    bool m_typeKeywordSpace = false; // setTypeKeywordSpace
     QStringList m_excludedApps;
     HWND m_hiddenUnder = nullptr; // HideHere
     std::vector<HWND> m_roomMade; // the dialogs makeRoom() is done with
