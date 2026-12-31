@@ -1684,16 +1684,11 @@ Window {
         pageItem(pluginsPage)?.parts.pluginGallerySection?.closeDetail()
         const g = window.editor.plugins.gallery
         g.updatesOnly = false; g.hiddenOnly = false; g.officialOnly = false
-        g.category = categoryKey ?? ""
-        g.filter = pluginId ?? ""
+        g.category = categoryKey ?? ""; g.filter = pluginId ?? ""
         showPage(pluginsPage, 1)
     }
-    function showPluginLibrary(pluginId) {
-        openPluginLibrary(pluginId, "")
-    }
-    function showPluginLibraryCategory(categoryKey) {
-        openPluginLibrary("", categoryKey)
-    }
+    function showPluginLibrary(pluginId) { openPluginLibrary(pluginId, "") }
+    function showPluginLibraryCategory(categoryKey) { openPluginLibrary("", categoryKey) }
     function showPluginUpdates() {
         pageItem(pluginsPage)?.parts.pluginGallerySection?.closeDetail()
         window.editor.plugins.gallery.filter = ""
