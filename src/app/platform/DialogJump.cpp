@@ -132,6 +132,30 @@ void recordMove(QLatin1StringView how, HWND dialog, bool went, std::chrono::stea
         details.insert(u"arrived"_s, sameFolder(here, folder));
     if (!from.isEmpty())
         details.insert(u"from"_s, from);
+    if (!went) {
+        const filedialog::MoveTrace trace = filedialog::lastMoveTrace();
+        const auto addStep = [&](const QString& prefix, const filedialog::MoveTrace::Step& s, bool withHadBox) {
+            if (!s.stage || !s.stage[0])
+                return;
+            details.insert(prefix + u"_step"_s, QString::fromLatin1(s.stage));
+            if (s.win32Error)
+                details.insert(prefix + u"_err"_s, static_cast<qint64>(s.win32Error));
+            if (s.setResult >= 0)
+                details.insert(prefix + u"_lresult"_s, static_cast<qint64>(s.setResult));
+            if (s.wantLen >= 0)
+                details.insert(prefix + u"_want"_s, s.wantLen);
+            if (s.gotLen >= 0)
+                details.insert(prefix + u"_got"_s, s.gotLen);
+            if (s.diff && s.diff[0])
+                details.insert(prefix + u"_diff"_s, QString::fromLatin1(s.diff));
+            details.insert(prefix + u"_vis"_s, s.boxVisible);
+            if (withHadBox)
+                details.insert(prefix + u"_had_box"_s, s.hadBox);
+        };
+        addStep(u"addr"_s, trace.address, true);
+        addStep(u"name"_s, trace.name, false);
+        addStep(u"file"_s, trace.file, false);
+    }
     diagnostics::record(u"dialog-move"_s, std::move(details));
 }
 

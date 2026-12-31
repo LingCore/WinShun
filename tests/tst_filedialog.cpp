@@ -1098,6 +1098,10 @@ private slots:
             const QString finalDraft = QString::fromUtf8(out[1].trimmed());
 
             QVERIFY(!went);
+            const fd::MoveTrace trace = fd::lastMoveTrace();
+            QCOMPARE(QByteArray(trace.address.stage),
+                QByteArray(hasBox ? "set-send-fail" : "no-box-unresponsive"));
+            QCOMPARE(QByteArray(trace.name.stage), QByteArray(""));
             QCOMPARE(accepted, 0);
             QCOMPARE(finalDraft, QStringLiteral("keep-me.cdr"));
             const qint64 limitMs = hasBox ? 3200 : 2200;
@@ -1138,6 +1142,80 @@ private slots:
             QVERIFY(!fd::waitForLocation(unready.handle()));
         }
         QCoreApplication::processEvents();
+    }
+
+    // Privacy-safe failure diagnostics (GitHub #932): record which step failed,
+    // WM_SETTEXT LRESULT, and length/shape of readback mismatches without
+    // storing any paths or file names.
+    void moveTraceRecordsAddressAndNameFailures()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString base = QDir::toNativeSeparators(root.path());
+        const QString target = base + QLatin1Char('\\') + QStringLiteral("target");
+        QVERIFY(QDir(root.path()).mkdir(QStringLiteral("target")));
+        const std::wstring targetW = target.toStdWString();
+        const int wantFolderLen = static_cast<int>(targetW.size() + 1); // trailing backslash
+
+        // 1. Both address bar and file name box silently ignore WM_SETTEXT.
+        {
+            fakedialog::OpenDialog dialog((base + QStringLiteral("\\start")).toStdWString());
+            QVERIFY(dialog.valid());
+            dialog.enableNameFallback();
+            dialog.setFileName(L"draft.pdf");
+            dialog.setRejectAddressText(true);
+            dialog.setRejectNameText(true);
+            QVERIFY(!fd::goTo(dialog.handle(), targetW));
+            const fd::MoveTrace trace = fd::lastMoveTrace();
+            QCOMPARE(QByteArray(trace.address.stage), QByteArray("text-mismatch"));
+            QCOMPARE(trace.address.setResult, 1LL);
+            QCOMPARE(trace.address.wantLen, wantFolderLen);
+            QCOMPARE(trace.address.gotLen, 0);
+            QCOMPARE(QByteArray(trace.address.diff), QByteArray("empty"));
+            QVERIFY(trace.address.hadBox);
+            QCOMPARE(QByteArray(trace.name.stage), QByteArray("verify-target-mismatch"));
+            QCOMPARE(trace.name.setResult, 1LL);
+            QCOMPARE(trace.name.wantLen, wantFolderLen);
+            QCOMPARE(trace.name.gotLen, 9); // "draft.pdf" left unchanged
+            QCOMPARE(QByteArray(trace.name.diff), QByteArray("unchanged"));
+        }
+
+        // 2. Address bar truncates text; file name box navigates, then refuses
+        //    restoring the draft name (WM_SETTEXT returns FALSE).
+        {
+            fakedialog::OpenDialog dialog((base + QStringLiteral("\\start")).toStdWString());
+            QVERIFY(dialog.valid());
+            dialog.enableNameFallback();
+            dialog.setFileName(L"1.pdf");
+            dialog.setTruncateAddressChars(5);
+            dialog.setRejectNameRestore(true);
+            QVERIFY(!fd::goTo(dialog.handle(), targetW));
+            QCOMPARE(QString::fromStdWString(fd::currentFolder(dialog.handle())), target);
+            const fd::MoveTrace trace = fd::lastMoveTrace();
+            QCOMPARE(QByteArray(trace.address.stage), QByteArray("text-mismatch"));
+            QCOMPARE(trace.address.gotLen, 5);
+            QCOMPARE(QByteArray(trace.address.diff), QByteArray("truncated"));
+            QCOMPARE(QByteArray(trace.name.stage), QByteArray("restore-verify-mismatch"));
+            QCOMPARE(trace.name.setResult, 0LL);
+            QCOMPARE(trace.name.wantLen, 5); // "1.pdf"
+            QCOMPARE(trace.name.gotLen, 0);
+            QCOMPARE(QByteArray(trace.name.diff), QByteArray("empty"));
+        }
+
+        // 3. setFileName failure records file trace.
+        {
+            fakedialog::OpenDialog dialog((base + QStringLiteral("\\start")).toStdWString());
+            QVERIFY(dialog.valid());
+            dialog.setFileName(L"old.txt");
+            dialog.setRejectNameText(true);
+            QVERIFY(!fd::setFileName(dialog.handle(), L"new.txt"));
+            const fd::MoveTrace trace = fd::lastMoveTrace();
+            QCOMPARE(QByteArray(trace.file.stage), QByteArray("verify-mismatch"));
+            QCOMPARE(trace.file.setResult, 1LL);
+            QCOMPARE(trace.file.wantLen, 7);
+            QCOMPARE(trace.file.gotLen, 7);
+            QCOMPARE(QByteArray(trace.file.diff), QByteArray("other"));
+        }
     }
 
 };

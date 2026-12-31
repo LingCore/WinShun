@@ -93,6 +93,27 @@ bool waitForLocation(HWND dialog);
 // dialog (up to a few seconds): not on its thread.
 bool goTo(HWND dialog, const std::wstring& folder);
 
+// Privacy-safe trace of the most recent goTo / goToFile / setFileName call on
+// the calling thread, attached to dialog-move diagnostics when navigation
+// fails (GitHub #932). Never records paths, file names, or control text.
+struct MoveTrace {
+    struct Step {
+        const char* stage = ""; // e.g. "hung", "no-box", "set-send-fail", "text-mismatch"
+        unsigned long win32Error = 0; // GetLastError() on SendMessageTimeoutW failure
+        long long setResult = -1; // LRESULT of WM_SETTEXT (-1 when not called)
+        int wantLen = -1; // UTF-16 length written
+        int gotLen = -1; // UTF-16 length read back
+        const char* diff = ""; // "empty", "unchanged", "truncated", "appended", "shorter", "longer", "other"
+        bool boxVisible = false;
+        bool hadBox = false;
+    };
+    Step address;
+    Step name;
+    Step file;
+};
+
+MoveTrace lastMoveTrace();
+
 // Puts `name` in the file name box (standard dialogs also focus the box).
 bool setFileName(HWND dialog, const std::wstring& name);
 

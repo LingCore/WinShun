@@ -213,16 +213,53 @@ pathbox::Box folderBox(HWND dialog)
     return box;
 }
 
-bool send(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+thread_local MoveTrace t_moveTrace;
+
+bool sendWith(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, DWORD_PTR* outResult = nullptr, DWORD* outError = nullptr)
 {
     DWORD_PTR result = 0;
-    return ::SendMessageTimeoutW(hwnd, msg, wParam, lParam, SMTO_ABORTIFHUNG, 2000, &result) != 0;
+    ::SetLastError(0);
+    const bool ok = ::SendMessageTimeoutW(hwnd, msg, wParam, lParam, SMTO_ABORTIFHUNG, 2000, &result) != 0;
+    if (!ok && outError)
+        *outError = ::GetLastError();
+    if (outResult)
+        *outResult = result;
+    return ok;
+}
+
+bool send(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    return sendWith(hwnd, msg, wParam, lParam);
 }
 
 bool isHungWindow(HWND hwnd)
 {
     const DWORD thread = hwnd ? ::GetWindowThreadProcessId(hwnd, nullptr) : 0;
     return thread && thread != ::GetCurrentThreadId() && ::IsHungAppWindow(hwnd);
+}
+
+bool isHungOrTimedOut(HWND dialog, DWORD error)
+{
+    return error == ERROR_TIMEOUT || isHungWindow(dialog);
+}
+
+// Privacy-safe classification of how a readback string differs from what was
+// sent to an Edit control: never records any characters.
+const char* describeMismatch(std::wstring_view want, std::wstring_view got, std::optional<std::wstring_view> before = std::nullopt)
+{
+    if (got.empty())
+        return "empty";
+    if (before && got == *before)
+        return "unchanged";
+    if (got.size() < want.size() && want.starts_with(got))
+        return "truncated";
+    if (got.size() > want.size() && got.starts_with(want))
+        return "appended";
+    if (got.size() < want.size())
+        return "shorter";
+    if (got.size() > want.size())
+        return "longer";
+    return "other";
 }
 
 // A dialog's accept button that opens rather than saves: "打开(&O)", "開啟",
@@ -236,16 +273,24 @@ bool saysOpen(std::wstring label)
 
 // What a control of another program holds: GetWindowText does not ask
 // another program's controls (WM_GETTEXT). Each message waits `timeout` ms at most.
-std::optional<std::wstring> readControlText(HWND hwnd, UINT timeout = 2000)
+std::optional<std::wstring> readControlText(HWND hwnd, UINT timeout = 2000, DWORD* outError = nullptr)
 {
     DWORD_PTR length = 0;
-    if (!::SendMessageTimeoutW(hwnd, WM_GETTEXTLENGTH, 0, 0, SMTO_ABORTIFHUNG, timeout, &length))
+    ::SetLastError(0);
+    if (!::SendMessageTimeoutW(hwnd, WM_GETTEXTLENGTH, 0, 0, SMTO_ABORTIFHUNG, timeout, &length)) {
+        if (outError)
+            *outError = ::GetLastError();
         return {};
+    }
     std::wstring text(length + 1, L'\0');
     DWORD_PTR copied = 0;
+    ::SetLastError(0);
     if (!::SendMessageTimeoutW(hwnd, WM_GETTEXT, text.size(), reinterpret_cast<LPARAM>(text.data()), SMTO_ABORTIFHUNG,
-            timeout, &copied))
+            timeout, &copied)) {
+        if (outError)
+            *outError = ::GetLastError();
         return {};
+    }
     text.resize(std::min<std::size_t>(copied, length));
     return text;
 }
@@ -263,20 +308,58 @@ std::wstring caption(HWND hwnd)
     return text;
 }
 
-bool setText(HWND hwnd, const std::wstring& text)
+bool setText(HWND hwnd, const std::wstring& text, DWORD_PTR* outResult = nullptr, DWORD* outError = nullptr)
 {
-    return send(hwnd, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(text.c_str()));
+    return sendWith(hwnd, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(text.c_str()), outResult, outError);
 }
 
-bool setFileBoxText(HWND dialog, HWND box, const std::wstring& text)
+bool setFileBoxText(HWND dialog, HWND box, const std::wstring& text, MoveTrace::Step* trace = nullptr,
+    const char* setFailStage = "set-fail", const char* readFailStage = "verify-fail",
+    const char* mismatchStage = "verify-mismatch", std::optional<std::wstring_view> before = std::nullopt)
 {
-    if (!setText(box, text) || controlText(box) != text)
+    DWORD_PTR lresult = 0;
+    DWORD err = 0;
+    if (trace) {
+        trace->wantLen = static_cast<int>(text.size());
+        trace->boxVisible = ::IsWindowVisible(box) != FALSE;
+    }
+    if (!setText(box, text, &lresult, &err)) {
+        if (trace) {
+            trace->stage = setFailStage;
+            trace->win32Error = err;
+        }
         return false;
+    }
+    if (trace)
+        trace->setResult = static_cast<long long>(lresult);
+    const std::optional<std::wstring> read = readControlText(box, 2000, &err);
+    if (!read) {
+        if (trace) {
+            trace->stage = readFailStage;
+            trace->win32Error = err;
+        }
+        return false;
+    }
+    if (*read != text) {
+        if (trace) {
+            trace->stage = mismatchStage;
+            trace->gotLen = static_cast<int>(read->size());
+            trace->diff = describeMismatch(text, *read, before);
+        }
+        return false;
+    }
     // WM_SETTEXT is not a user edit. A custom combo owner can keep its own
     // file-name model, updated only on CBN_EDITCHANGE (MFC's OnEditChange).
     if (customFileBoxes(dialog).name == box) {
         const HWND combo = ::GetParent(box);
-        return send(::GetParent(combo), WM_COMMAND, MAKEWPARAM(::GetDlgCtrlID(combo), CBN_EDITCHANGE), reinterpret_cast<LPARAM>(combo));
+        if (!sendWith(::GetParent(combo), WM_COMMAND, MAKEWPARAM(::GetDlgCtrlID(combo), CBN_EDITCHANGE),
+                reinterpret_cast<LPARAM>(combo), nullptr, &err)) {
+            if (trace) {
+                trace->stage = "notify-fail";
+                trace->win32Error = err;
+            }
+            return false;
+        }
     }
     return true;
 }
@@ -370,12 +453,18 @@ enum class AddressResult { Went, Rejected, Unresponsive };
 // another 2 s and queue OK clicks into the frozen dialog).
 AddressResult goByAddress(HWND dialog, const std::wstring& folder)
 {
-    if (isHungWindow(dialog))
+    MoveTrace::Step& step = t_moveTrace.address;
+    step = {};
+    if (isHungWindow(dialog)) {
+        step.stage = "hung";
         return AddressResult::Unresponsive;
+    }
     const HWND bar = addressBar(dialog);
     const HWND crumbs = crumbBar(dialog);
-    if (!bar || !crumbs)
+    if (!bar || !crumbs) {
+        step.stage = "no-bar";
         return AddressResult::Rejected;
+    }
     const HWND focus = focusedControl(dialog);
     const std::wstring shown = caption(crumbs); // "Address: <folder>"
     // The text box: shown while the user edits the address, else hidden
@@ -385,6 +474,7 @@ AddressResult goByAddress(HWND dialog, const std::wstring& folder)
     // In a program that is not DPI aware the click makes the box but never
     // shows it, and the hidden box is taken all the same (docs/pitfalls.md).
     HWND box = addressBox(dialog);
+    step.hadBox = box != nullptr;
     if (!box) {
         // In the dialog's own coordinates: a program that is not DPI aware has scaled ones.
         RECT client {};
@@ -393,33 +483,63 @@ AddressResult goByAddress(HWND dialog, const std::wstring& folder)
         ::SetThreadDpiAwarenessContext(ours);
         const LPARAM at = MAKELPARAM(std::max<LONG>(client.right - 4, 0), client.bottom / 2);
         for (int attempt = 0; attempt < 3 && !box; ++attempt) {
-            if (isHungWindow(dialog))
+            if (isHungWindow(dialog)) {
+                step.stage = "hung-click";
                 return AddressResult::Unresponsive;
+            }
             ::PostMessageW(crumbs, WM_LBUTTONDOWN, MK_LBUTTON, at);
             ::PostMessageW(crumbs, WM_LBUTTONUP, 0, at);
             waitFor([&] { return (box = addressBox(dialog)) && ::IsWindowVisible(box); }, 300ms);
         }
         if (!box) {
             DWORD_PTR probe = 0;
-            if (isHungWindow(dialog) || !::SendMessageTimeoutW(crumbs, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 200, &probe))
+            ::SetLastError(0);
+            const bool alive = !isHungWindow(dialog)
+                && ::SendMessageTimeoutW(crumbs, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 200, &probe) != 0;
+            if (!alive) {
+                step.stage = "no-box-unresponsive";
+                step.win32Error = ::GetLastError();
                 return AddressResult::Unresponsive;
+            }
+            step.stage = "no-box";
             return AddressResult::Rejected;
         }
     }
+    step.boxVisible = ::IsWindowVisible(box) != FALSE;
     // Enter only once the box holds the folder (still one) just typed: never
     // on what it held before.
     const std::wstring typed = folder.ends_with(L'\\') ? folder : folder + L'\\';
-    if (!isFolder(folder))
+    step.wantLen = static_cast<int>(typed.size());
+    if (!isFolder(folder)) {
+        step.stage = "not-folder";
         return AddressResult::Rejected;
-    if (!setText(box, typed))
-        return AddressResult::Unresponsive;
-    const std::optional<std::wstring> read = readControlText(box);
-    if (!read)
-        return AddressResult::Unresponsive;
-    if (*read != typed)
+    }
+    DWORD_PTR lresult = 0;
+    DWORD err = 0;
+    if (!setText(box, typed, &lresult, &err)) {
+        step.stage = "set-send-fail";
+        step.win32Error = err;
+        return isHungOrTimedOut(dialog, err) ? AddressResult::Unresponsive : AddressResult::Rejected;
+    }
+    step.setResult = static_cast<long long>(lresult);
+    const std::optional<std::wstring> read = readControlText(box, 2000, &err);
+    if (!read) {
+        step.stage = "read-fail";
+        step.win32Error = err;
+        return isHungOrTimedOut(dialog, err) ? AddressResult::Unresponsive : AddressResult::Rejected;
+    }
+    if (*read != typed) {
+        step.stage = "text-mismatch";
+        step.gotLen = static_cast<int>(read->size());
+        step.diff = describeMismatch(typed, *read);
         return AddressResult::Rejected;
-    if (!send(box, WM_KEYDOWN, VK_RETURN, 0x001C0001) || !send(box, WM_KEYUP, VK_RETURN, 0xC01C0001))
-        return AddressResult::Unresponsive;
+    }
+    if (!sendWith(box, WM_KEYDOWN, VK_RETURN, 0x001C0001, nullptr, &err)
+        || !sendWith(box, WM_KEYUP, VK_RETURN, 0xC01C0001, nullptr, &err)) {
+        step.stage = "enter-fail";
+        step.win32Error = err;
+        return isHungOrTimedOut(dialog, err) ? AddressResult::Unresponsive : AddressResult::Rejected;
+    }
     // Gone there (or it was there already): the crumbs show it, and the text
     // box has closed, which leaves the keyboard focus on the crumbs. Back to
     // where it was (usually the file name); not if the user has gone on
@@ -435,6 +555,7 @@ AddressResult goByAddress(HWND dialog, const std::wstring& folder)
     if (focus && ::GetForegroundWindow() == dialog && now != focus && (!now || now == bar || ::IsChild(bar, now))
         && !::IsChild(bar, focus) && ::IsChild(dialog, focus) && ::IsWindowVisible(focus))
         send(dialog, WM_NEXTDLGCTL, reinterpret_cast<WPARAM>(focus), TRUE);
+    step.stage = "went";
     return AddressResult::Went;
 }
 
@@ -445,20 +566,38 @@ AddressResult goByAddress(HWND dialog, const std::wstring& folder)
 // folder picker, which would choose the folder and close.
 bool goByName(HWND dialog, const std::wstring& folder)
 {
+    MoveTrace::Step& step = t_moveTrace.name;
+    step = {};
     const HWND box = fileNameBox(dialog);
     const HWND ok = ::GetDlgItem(dialog, IDOK);
     const HWND crumbs = crumbBar(dialog);
-    if (!box || !ok)
+    if (!box || !ok) {
+        step.stage = !box ? "no-box" : "no-ok";
         return false;
-    const auto typed = readControlText(box);
-    if (!typed)
+    }
+    step.boxVisible = ::IsWindowVisible(box) != FALSE;
+    DWORD err = 0;
+    const auto typed = readControlText(box, 2000, &err);
+    if (!typed) {
+        step.stage = "read-before-fail";
+        step.win32Error = err;
         return false;
+    }
     const std::wstring shown = crumbs ? caption(crumbs) : std::wstring();
     const std::wstring target = folder.ends_with(L'\\') ? folder : folder + L'\\';
-    if (!isFolder(folder))
+    if (!isFolder(folder)) {
+        step.stage = "not-folder";
         return false;
-    if (!setFileBoxText(dialog, box, target)
-        || !send(dialog, WM_COMMAND, MAKEWPARAM(IDOK, BN_CLICKED), reinterpret_cast<LPARAM>(ok))) {
+    }
+    if (!setFileBoxText(dialog, box, target, &step, "set-target-fail", "verify-target-fail", "verify-target-mismatch",
+            std::wstring_view(*typed))) {
+        if (::IsChild(dialog, box) && readControlText(box) == target)
+            setFileBoxText(dialog, box, *typed);
+        return false;
+    }
+    if (!sendWith(dialog, WM_COMMAND, MAKEWPARAM(IDOK, BN_CLICKED), reinterpret_cast<LPARAM>(ok), nullptr, &err)) {
+        step.stage = "ok-fail";
+        step.win32Error = err;
         if (::IsChild(dialog, box) && readControlText(box) == target)
             setFileBoxText(dialog, box, *typed);
         return false;
@@ -471,11 +610,22 @@ bool goByName(HWND dialog, const std::wstring& folder)
         waitFor([&] { return caption(crumbs) != shown; }, 1500ms);
     else
         waitFor([&] { return controlText(box, 250) != target; }, 1500ms);
-    const auto now = readControlText(box);
-    if (!now)
+    const auto now = readControlText(box, 2000, &err);
+    if (!now) {
+        step.stage = "read-after-fail";
+        step.win32Error = err;
         return false;
+    }
     // A new nonempty edit made during the move is the user's to keep.
-    return (!now->empty() && *now != target) || setFileBoxText(dialog, box, *typed);
+    if (!now->empty() && *now != target) {
+        step.stage = "went";
+        return true;
+    }
+    if (!setFileBoxText(dialog, box, *typed, &step, "restore-set-fail", "restore-verify-fail", "restore-verify-mismatch",
+            std::wstring_view(*now)))
+        return false;
+    step.stage = "went";
+    return true;
 }
 
 // An exact visible name is still ambiguous when a file-type filter hides one
@@ -1117,10 +1267,18 @@ bool waitForLocation(HWND dialog)
     return ready && !hung;
 }
 
+MoveTrace lastMoveTrace()
+{
+    return t_moveTrace;
+}
+
 bool goTo(HWND dialog, const std::wstring& folder)
 {
-    if (!dialog || !::IsWindow(dialog) || isHungWindow(dialog))
+    t_moveTrace = {};
+    if (!dialog || !::IsWindow(dialog) || isHungWindow(dialog)) {
+        t_moveTrace.address.stage = !dialog || !::IsWindow(dialog) ? "no-dialog" : "hung";
         return false;
+    }
     // Written into the window's own box, and no Enter: that would accept
     // the window, rather than let the user review it.
     if (const pathbox::Box box = folderBox(dialog))
@@ -1160,6 +1318,7 @@ bool goTo(HWND dialog, const std::wstring& folder)
 
 bool setFileName(HWND dialog, const std::wstring& name)
 {
+    t_moveTrace.file = {};
     if (blenderdialog::isOne(dialog))
         return blenderdialog::setFileName(dialog, name);
     if (folderBox(dialog) || isPulsePicker(dialog) || kind(dialog) == Kind::Tessoa)
@@ -1169,8 +1328,13 @@ bool setFileName(HWND dialog, const std::wstring& name)
     if (byRule(dialog))
         return dialogrules::setFileName(dialog, name);
     const HWND box = fileNameBox(dialog);
-    if (!box || !setFileBoxText(dialog, box, name))
+    if (!box) {
+        t_moveTrace.file.stage = "no-box";
         return false;
+    }
+    if (!setFileBoxText(dialog, box, name, &t_moveTrace.file))
+        return false;
+    t_moveTrace.file.stage = "went";
     send(dialog, WM_NEXTDLGCTL, reinterpret_cast<WPARAM>(box), TRUE); // which also selects the name
     return true;
 }
@@ -1191,6 +1355,7 @@ bool accept(HWND dialog)
 
 bool goToFile(HWND dialog, const std::wstring& path, bool open)
 {
+    t_moveTrace = {};
     const std::size_t slash = path.find_last_of(L'\\');
     bool named = false;
     if (slash == std::wstring::npos || blenderdialog::isOne(dialog) || (open && byRule(dialog))) {
