@@ -380,6 +380,23 @@ int main(int argc, char* argv[])
     if (ws::Settings::profile().isEmpty())
         ws::migrateFromQuickFind(); // before anything reads the settings
 
+    // Deployed copies ship their own Qt platform plugin beside WinShun.exe:
+    // clear inherited QT_PLUGIN_PATH / QT_QPA_PLATFORM_PLUGIN_PATH and pin
+    // library paths so a third-party Qt 5 installation (emulators, Python,
+    // CAD tools) cannot hijack qwindows.dll at logon or manual start.
+    {
+        std::wstring module(MAX_PATH * 4, L'\0');
+        const DWORD len = ::GetModuleFileNameW(nullptr, module.data(), static_cast<DWORD>(module.size()));
+        if (len > 0 && len < module.size()) {
+            const QString exeDir = QFileInfo(QString::fromWCharArray(module.data(), static_cast<qsizetype>(len))).absolutePath();
+            if (QFileInfo::exists(exeDir + u"/platforms/qwindows.dll"_s)) {
+                qunsetenv("QT_PLUGIN_PATH");
+                qunsetenv("QT_QPA_PLATFORM_PLUGIN_PATH");
+                QCoreApplication::setLibraryPaths({exeDir});
+            }
+        }
+    }
+
     // Font engine. The UI font (Alibaba PuHuiTi, below) has no hinting, so GDI
     // and DirectWrite smear its horizontal strokes across two pixel rows;
     // FreeType with vertical hinting snaps them to the grid. But the software
