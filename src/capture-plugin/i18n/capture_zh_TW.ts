@@ -2884,6 +2884,14 @@
         <translation>拖動邊或角，裁剪圖片</translation>
     </message>
     <message>
+        <source>拖动边或角裁剪 · 按 %1 更新回晾衣绳</source>
+        <translation>拖動邊或角裁剪 · 按 %1 更新回晾衣繩</translation>
+    </message>
+    <message>
+        <source>拖动边或角裁剪 · 点衣架更新回晾衣绳</source>
+        <translation>拖動邊或角裁剪 · 點衣架更新回晾衣繩</translation>
+    </message>
+    <message>
         <source>编辑图片</source>
         <translation>編輯圖片</translation>
     </message>

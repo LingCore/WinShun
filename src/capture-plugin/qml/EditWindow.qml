@@ -364,7 +364,12 @@ Window {
             x: window.margin
             width: Math.max(0, status.x - x - window.margin)
             anchors.verticalCenter: parent.verticalCenter
-            text: qsTr("拖动边或角，裁剪图片")
+            text: window.editor.fromLine && window.editor.hangable
+                  && !content.nearEdge && !window.annotation.cropping
+                  ? (window.annotation.hangKeyText.length > 0
+                     ? qsTr("拖动边或角裁剪 · 按 %1 更新回晾衣绳").arg(window.annotation.hangKeyText)
+                     : qsTr("拖动边或角裁剪 · 点衣架更新回晾衣绳"))
+                  : qsTr("拖动边或角，裁剪图片")
             color: Theme.subtext
             font.pixelSize: Theme.fontCaption
             elide: Text.ElideRight

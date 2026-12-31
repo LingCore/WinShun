@@ -2886,6 +2886,14 @@ Esc — отмена</translation>
         <translation>Потяните край или угол, чтобы обрезать изображение</translation>
     </message>
     <message>
+        <source>拖动边或角裁剪 · 按 %1 更新回晾衣绳</source>
+        <translation>Потяните край для обрезки · %1 — обновить на верёвке</translation>
+    </message>
+    <message>
+        <source>拖动边或角裁剪 · 点衣架更新回晾衣绳</source>
+        <translation>Потяните край для обрезки · кнопка вешалки обновит на верёвке</translation>
+    </message>
+    <message>
         <source>编辑图片</source>
         <translation>Редактировать изображение</translation>
     </message>

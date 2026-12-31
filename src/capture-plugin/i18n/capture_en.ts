@@ -2886,6 +2886,14 @@ Esc to cancel</translation>
         <translation>Drag an edge or a corner to crop the picture</translation>
     </message>
     <message>
+        <source>拖动边或角裁剪 · 按 %1 更新回晾衣绳</source>
+        <translation>Drag edges to crop · %1 to update on clothesline</translation>
+    </message>
+    <message>
+        <source>拖动边或角裁剪 · 点衣架更新回晾衣绳</source>
+        <translation>Drag edges to crop · click hanger to update on clothesline</translation>
+    </message>
+    <message>
         <source>编辑图片</source>
         <translation>Edit picture</translation>
     </message>
