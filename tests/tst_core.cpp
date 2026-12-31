@@ -19769,6 +19769,53 @@ private slots:
         QVERIFY(wantsHook(false, false, false, true)); // foreign window in front + waiting behind (#648) -> keep hook
         QVERIFY(wantsHook(false, false, true, false)); // watched window in front -> keep hook
         QVERIFY(!wantsHook(false, false, false, false)); // nothing watched -> unhook
+        // Caps Lock held as a chord (CapsLock+ / AHK *CapsLock::, GitHub #875):
+        // self-heals on missed key-up without requiring permanent Raw Input.
+        {
+            CapsLockChord chord;
+            QVERIFY(!chord.isHeld(1000, false));
+            // 1. Swallowed by AHK (asyncDown stays false): held during chord,
+            //    refreshed by hardware auto-repeat, cleared on normal release.
+            chord.onKey(true, 1000, false);
+            QVERIFY(chord.isHeld(1200, false));
+            chord.onKey(true, 2500, false); // hardware auto-repeat while held
+            QVERIFY(chord.isHeld(3500, false));
+            chord.onKey(false, 3600, false);
+            QVERIFY(!chord.isHeld(3600, false));
+            // 2. AHK swallowed + missed key-up in the same window: self-heals
+            //    once kStaleMs elapses without a down/repeat.
+            chord.onKey(true, 5000, false);
+            QVERIFY(chord.isHeld(6999, false));
+            QVERIFY(!chord.isHeld(7000, false));
+            // 3. AHK swallowed + missed key-up across foreground switch
+            //    (e.g. elevated window / desktop <-> Opus): clears at once.
+            chord.onKey(true, 8000, false);
+            chord.onForegroundChanged(false);
+            QVERIFY(!chord.isHeld(8050, false));
+            // 4. Not swallowed (system saw asyncDown): clears as soon as
+            //    Windows reports asyncDown == false, even before kStaleMs.
+            chord.onKey(true, 9000, false); // LL hook runs before async state flips
+            QVERIFY(chord.isHeld(9020, true)); // system confirms key is down
+            chord.onForegroundChanged(true); // held across switch -> stays held
+            QVERIFY(chord.isHeld(9100, true));
+            QVERIFY(!chord.isHeld(9150, false)); // released without hook seeing up
+            // 5. Passive Raw Input release: clears a missed release, even on
+            //    the same tick; never clears a newer press after an already-seen
+            //    hook release on that same tick.
+            chord.reset();
+            chord.onKey(true, 10000, false);
+            chord.onRawRelease(10000); // fast tap same tick, hook missed up
+            QVERIFY(!chord.isHeld(10010, false));
+            chord.onKey(true, 11000, false);
+            chord.onKey(false, 11000, false); // hook saw release at 11000
+            chord.onKey(true, 11000, false); // fresh press at 11000
+            chord.onRawRelease(11000); // delayed Raw Input from the prior release
+            QVERIFY(chord.isHeld(11050, false)); // fresh press stays held
+            chord.onRawRelease(10990); // older timestamp never clears
+            QVERIFY(chord.isHeld(11060, false));
+            chord.onRawRelease(11080); // newer release clears
+            QVERIFY(!chord.isHeld(11090, false));
+        }
         // The keys typed again go by first; the ones typed meanwhile wait
         // behind the last of them (GitHub #39: "qz" came out "zq").
         Retyped retyped;

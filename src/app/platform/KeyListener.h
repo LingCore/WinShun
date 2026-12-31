@@ -121,6 +121,9 @@ public:
         // A physical Space that reached Raw Input, after the keyboard hooks.
         // Observes an existing registration only. Never asks for one.
         std::function<void(HWND, DWORD)> spacePassed;
+        // Caps Lock let go as Raw Input saw it after the keyboard hooks.
+        // Observes an existing registration only. Never asks for one (#875).
+        std::function<void(DWORD)> capsLockReleased;
         // With doubleCtrl: whether Windows keeps the keys pressed in
         // `window` from this process's Raw Input (a window run as
         // administrator, this process with normal rights:

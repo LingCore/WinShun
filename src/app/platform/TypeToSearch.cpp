@@ -45,6 +45,7 @@ constexpr UINT kHandOverMessage = WM_APP + 5; // to the hook's thread (handOver)
 constexpr UINT kDialogMessage = WM_APP + 6; // to the hook's thread (setDialog)
 constexpr UINT kCheckFrontMessage = WM_APP + 7; // to the hook's thread (checkFront)
 constexpr UINT kCheckSpaceMessage = WM_APP + 8;
+constexpr UINT kCapsLockReleaseMessage = WM_APP + 9; // to the hook's thread: Caps Lock let go (Raw Input)
 constexpr UINT kToUnicodeKeepState = 0x4; // ToUnicodeEx: leave the dead key state alone (Windows 10 1607)
 // Keys for the launcher wait while Win顺 is not in front (GitHub #66): how often
 // to look again, besides at each foreground event.
@@ -313,6 +314,8 @@ TypeToSearch::TypeToSearch(Surfaces surfaces, Callbacks callbacks)
                 lookAtFront();
             else if (msg.hwnd == nullptr && msg.message == kCheckSpaceMessage)
                 spacePassed(reinterpret_cast<HWND>(msg.wParam), static_cast<DWORD>(msg.lParam));
+            else if (msg.hwnd == nullptr && msg.message == kCapsLockReleaseMessage)
+                m_capsLock.onRawRelease(static_cast<DWORD>(msg.lParam));
             else if (msg.hwnd == nullptr && msg.message == WM_TIMER && m_ownFrontCheckTimer && msg.wParam == m_ownFrontCheckTimer) {
                 ::KillTimer(nullptr, m_ownFrontCheckTimer);
                 m_ownFrontCheckTimer = 0;
@@ -389,6 +392,12 @@ void TypeToSearch::checkSpace(HWND front, DWORD time) noexcept
 {
     if (front && m_surfaces.preview)
         ::PostThreadMessageW(m_threadId.load(), kCheckSpaceMessage, reinterpret_cast<WPARAM>(front), time);
+}
+
+void TypeToSearch::capsLockReleased(DWORD time) noexcept
+{
+    if (const DWORD thread = m_threadId.load())
+        ::PostThreadMessageW(thread, kCapsLockReleaseMessage, 0, time);
 }
 
 // Raw Input follows the hook. A Space it saw but we didn't can mean a
@@ -659,6 +668,7 @@ void TypeToSearch::foregroundChanged(HWND window, HWND named)
         window, {{counted(named), true}, {counted(left), activeBehind(left)}, {counted(kept), activeBehind(kept)}, {counted(desktop), true}});
     m_pasteTaken = false; // V's release goes where the front went
     m_previewKeys.frontChanged();
+    m_capsLock.onForegroundChanged(held(VK_CAPITAL));
     m_elsewhereAt.reset(); // OneCommander, Arke / attached desktop cooldown: not after the front moved
     DWORD process = 0;
     if (window)
@@ -717,7 +727,7 @@ bool TypeToSearch::installHook()
     }
     if (const HHOOK old = std::exchange(m_hook, next)) {
         ::UnhookWindowsHookEx(old);
-        m_capsLockHeld = false;
+        m_capsLock.reset();
     }
     m_hooked.store(true, std::memory_order_release);
     return true;
@@ -735,7 +745,7 @@ void TypeToSearch::setHooked(bool hooked)
         m_hooked.store(false, std::memory_order_release);
         // Nothing is seen go by now: a Caps Lock let go of while unhooked
         // would never be seen coming up, and would keep every key a chord.
-        m_capsLockHeld = false;
+        m_capsLock.reset();
     }
 }
 
@@ -909,11 +919,13 @@ bool TypeToSearch::handlePreviewKey(UINT vk, bool press)
         else if (!m_desktopAttached && desktopFocus(focus) == folderview::DesktopFocus::Shell)
             root = m_desktop;
     }
+    const DWORD nowMs = ::GetTickCount();
+    const bool capsHeld = m_capsLock.isHeld(nowMs, held(VK_CAPITAL));
     if (root) {
         now.files = true;
         now.ctrl = held(VK_CONTROL);
         now.shift = held(VK_SHIFT);
-        now.altOrWin = held(VK_MENU) || held(VK_LWIN) || held(VK_RWIN) || m_capsLockHeld;
+        now.altOrWin = held(VK_MENU) || held(VK_LWIN) || held(VK_RWIN) || capsHeld;
         now.dragging = held(VK_LBUTTON) || held(VK_RBUTTON) || held(VK_MBUTTON);
         now.others = vk == VK_SPACE && !now.showing && extpreview::othersRunning();
         now.textPicked = (state & kPreviewTextPicked) != 0;
@@ -923,7 +935,7 @@ bool TypeToSearch::handlePreviewKey(UINT vk, bool press)
         now.canScroll = (state & kPreviewCanScroll) != 0;
         now.canZoom = (state & kPreviewCanZoom) != 0;
     }
-    const spacepreview::Decision decision = m_previewKeys.key(vk, press, now, ::GetTickCount());
+    const spacepreview::Decision decision = m_previewKeys.key(vk, press, now, nowMs);
     if (decision.act != spacepreview::Act::None) {
         // At once, not once App has caught up: a second Space right after closes.
         if (decision.act == spacepreview::Act::Show)
@@ -975,7 +987,7 @@ bool TypeToSearch::handlePreviewKey(UINT vk, bool press)
             info.routed = routed;
             info.showing = now.showing;
             info.modifiers = (held(VK_CONTROL) ? 1u : 0u) | (held(VK_SHIFT) ? 2u : 0u) | (held(VK_MENU) ? 4u : 0u)
-                | ((held(VK_LWIN) || held(VK_RWIN)) ? 8u : 0u) | (m_capsLockHeld ? 16u : 0u)
+                | ((held(VK_LWIN) || held(VK_RWIN)) ? 8u : 0u) | (capsHeld ? 16u : 0u)
                 | (held(VK_LBUTTON) ? 32u : 0u) | (held(VK_RBUTTON) ? 64u : 0u) | (held(VK_MBUTTON) ? 128u : 0u);
             if (reason == spacepreview::IgnoreReason::NotFiles && routed == 0) {
                 const HWND watchedRoot = m_explorer ? m_explorer : m_opus ? m_opus : m_dialog ? m_dialog : m_desktop;
@@ -1026,7 +1038,7 @@ bool TypeToSearch::handleKey(WPARAM message, const KBDLLHOOKSTRUCT& event)
     if (isOwnInput(event.dwExtraInfo))
         return false;
     if (vk == VK_CAPITAL)
-        m_capsLockHeld = press;
+        m_capsLock.onKey(press, event.time, held(VK_CAPITAL));
     // Keys that leave a text box of the Start menu's: the next one is asked
     // about again, so that a search typed right after goes to Win顺.
     if (press && m_startInFront && (vk == VK_RETURN || vk == VK_ESCAPE || vk == VK_TAB))
@@ -1077,7 +1089,7 @@ bool TypeToSearch::startsHold(UINT vk, bool press)
     // state (nothing else in this file is read that way either, and
     // docs/pitfalls.md warns about it).
     const bool combination = held(VK_CONTROL) || held(VK_MENU) || held(VK_LWIN) || held(VK_RWIN)
-        || m_capsLockHeld;
+        || m_capsLock.isHeld(::GetTickCount(), held(VK_CAPITAL));
     if (!press || combination)
         return false; // AltGr too: its left Ctrl is down
     // A mouse button down: a file pressed or being dragged. A key then is the drag's (the drop

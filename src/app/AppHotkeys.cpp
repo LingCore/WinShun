@@ -159,6 +159,12 @@ void App::applyKeyListener(bool force)
                         m_typing->checkSpace(front, time);
                 }, Qt::QueuedConnection);
             };
+            callbacks.capsLockReleased = [this](DWORD time) {
+                QMetaObject::invokeMethod(this, [this, time] {
+                    if (m_typing)
+                        m_typing->capsLockReleased(time);
+                }, Qt::QueuedConnection);
+            };
             if (doubleTap)
                 callbacks.doubleCtrl = [this](const KeyListener::Tap& tap) {
                     // A program made the taps: which keys came, for "it opens by itself".

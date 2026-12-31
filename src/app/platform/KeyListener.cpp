@@ -515,6 +515,9 @@ void KeyListener::onInput(HRAWINPUT input)
     if (m_callbacks.spacePassed && raw.header.hDevice && raw.data.keyboard.VKey == VK_SPACE
         && !(raw.data.keyboard.Flags & RI_KEY_BREAK))
         m_callbacks.spacePassed(::GetForegroundWindow(), time);
+    if (m_callbacks.capsLockReleased && raw.data.keyboard.VKey == VK_CAPITAL
+        && (raw.data.keyboard.Flags & RI_KEY_BREAK))
+        m_callbacks.capsLockReleased(time);
     onKeyboard(raw.data.keyboard, raw.header.hDevice != nullptr, time, late > 0 ? static_cast<std::uint32_t>(late) : 0);
 }
 

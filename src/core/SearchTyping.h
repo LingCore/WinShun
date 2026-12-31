@@ -320,6 +320,99 @@ constexpr bool wantsHook(bool holding, bool frontOurs, bool watchedInFront, bool
     return holding || (!frontOurs && (watchedInFront || waitingBehind));
 }
 
+// Caps Lock held down as a modifier (CapsLock+ / AutoHotkey *CapsLock::,
+// GitHub #875). A downstream hook that swallows Caps Lock keeps Windows'
+// GetAsyncKeyState(VK_CAPITAL) at 0, so the press is tracked by the low-level
+// hook itself — but a missed key-up (hook skipped, UIPI over an elevated
+// window, sleep/resume, or AHK re-hooking) must never leave every later Space
+// preview or type-to-search stuck as a chord.
+//
+// Self-heals without requiring a permanent Raw Input registration:
+// 1. Normal key-up seen by the hook clears it immediately.
+// 2. If Windows ever reported asyncDown while held (not swallowed), any later
+//    query with !asyncDown clears it immediately.
+// 3. Foreground window changed while !asyncDown clears it immediately (if
+//    physically held across a switch, hardware auto-repeat refreshes it).
+// 4. No Caps Lock down/repeat seen for kStaleMs while !asyncDown clears it
+//    automatically (a held physical key repeats well within 2 s and refreshes
+//    onKey(true), even when AHK swallows it behind our hook).
+// 5. Passive Raw Input release (only when KeyListener is already active) clears
+//    it immediately unless that timestamp was already handled by the hook.
+class CapsLockChord {
+public:
+    static constexpr std::uint32_t kStaleMs = 2000;
+
+    void onKey(bool press, std::uint32_t timeMs, bool asyncDown) noexcept
+    {
+        if (press) {
+            m_held = true;
+            m_lastDownMs = timeMs;
+            m_systemSawDown = m_systemSawDown || asyncDown;
+        } else {
+            m_held = false;
+            m_systemSawDown = false;
+            m_lastUpMs = timeMs;
+            m_hasUp = true;
+        }
+    }
+
+    void onRawRelease(std::uint32_t timeMs) noexcept
+    {
+        if (!m_held)
+            return;
+        if (static_cast<std::int32_t>(timeMs - m_lastDownMs) < 0)
+            return;
+        if (m_hasUp && static_cast<std::int32_t>(timeMs - m_lastUpMs) <= 0)
+            return;
+        m_held = false;
+        m_systemSawDown = false;
+    }
+
+    void onForegroundChanged(bool asyncDown) noexcept
+    {
+        if (!m_held)
+            return;
+        if (asyncDown) {
+            m_systemSawDown = true;
+        } else {
+            m_held = false;
+            m_systemSawDown = false;
+        }
+    }
+
+    void reset() noexcept
+    {
+        m_held = false;
+        m_systemSawDown = false;
+        m_lastDownMs = 0;
+        m_lastUpMs = 0;
+        m_hasUp = false;
+    }
+
+    bool isHeld(std::uint32_t nowMs, bool asyncDown) noexcept
+    {
+        if (!m_held)
+            return false;
+        if (asyncDown) {
+            m_systemSawDown = true;
+            return true;
+        }
+        if (m_systemSawDown || static_cast<std::uint32_t>(nowMs - m_lastDownMs) >= kStaleMs) {
+            m_held = false;
+            m_systemSawDown = false;
+            return false;
+        }
+        return true;
+    }
+
+private:
+    bool m_held = false;
+    bool m_systemSawDown = false;
+    bool m_hasUp = false;
+    std::uint32_t m_lastDownMs = 0;
+    std::uint32_t m_lastUpMs = 0;
+};
+
 // What to do with the keys held back once the launcher says it has the
 // keyboard (or the next batch of them is due). They go out only while a window
 // of Win顺's is really in front: Qt can call the launcher active while the

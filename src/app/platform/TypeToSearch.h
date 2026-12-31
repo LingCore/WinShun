@@ -241,6 +241,9 @@ public:
     // EVENT_SYSTEM_FOREGROUND, GitHub #770). Any thread.
     void checkFront() noexcept;
     void checkSpace(HWND front, DWORD time) noexcept;
+    // Raw Input saw Caps Lock let go on an existing KeyListener registration,
+    // after the low-level hook may have missed it (GitHub #875). Any thread.
+    void capsLockReleased(DWORD time) noexcept;
     // Whether WH_KEYBOARD_LL is currently installed (diagnostics / tests).
     bool isHooked() const noexcept { return m_hooked.load(std::memory_order_acquire); }
     // Snapshot for summary.json (any thread, lock-free; no titles or paths).
@@ -374,7 +377,7 @@ private:
     bool m_pasteTaken = false; // Ctrl+V taken, V not let go yet: its repeats and release are taken too
     spacepreview::Keys m_previewKeys;
     bool m_windowsSearch = false; // Left Alt in the Start menu: its own search this time
-    bool m_capsLockHeld = false; // Caps Lock down, seen going by here: a chord, as CapsLock+ has it
+    searchtyping::CapsLockChord m_capsLock; // Caps Lock held as a chord (CapsLock+ / AHK, #875)
     // The keys held back for the launcher (or the file display they were
     // typed in), the keys typed again, Shift, and how the hold ends.
     searchtyping::Hold m_hold;
