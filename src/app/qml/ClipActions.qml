@@ -28,7 +28,8 @@ Item {
         if (!host)
             return
         cachedRowButtons = host.rowButtons
-        cachedDense = host.metrics.dense
+        if (host.metrics)
+            cachedDense = host.metrics.dense
         cachedMovable = host.movable
         cachedClickToPaste = host.clickToPaste
         cachedPinned = host.pinned
@@ -40,18 +41,18 @@ Item {
 
     Connections {
         target: bar.host
-        function onRowButtonsChanged() { bar.cachedRowButtons = bar.host.rowButtons }
-        function onMetricsChanged() { bar.cachedDense = bar.host.metrics.dense }
-        function onMovableChanged() { bar.cachedMovable = bar.host.movable }
-        function onClickToPasteChanged() { bar.cachedClickToPaste = bar.host.clickToPaste }
-        function onPinnedChanged() { bar.cachedPinned = bar.host.pinned }
-        function onPasteTipChanged() { bar.cachedPasteTip = bar.host.pasteTip }
-        function onPreviewShortcutChanged() { bar.cachedPreviewShortcut = bar.host.previewShortcut }
-        function onPinShortcutChanged() { bar.cachedPinShortcut = bar.host.pinShortcut }
+        function onRowButtonsChanged() { if (bar.host) bar.cachedRowButtons = bar.host.rowButtons }
+        function onMetricsChanged() { if (bar.host && bar.host.metrics) bar.cachedDense = bar.host.metrics.dense }
+        function onMovableChanged() { if (bar.host) bar.cachedMovable = bar.host.movable }
+        function onClickToPasteChanged() { if (bar.host) bar.cachedClickToPaste = bar.host.clickToPaste }
+        function onPinnedChanged() { if (bar.host) bar.cachedPinned = bar.host.pinned }
+        function onPasteTipChanged() { if (bar.host) bar.cachedPasteTip = bar.host.pasteTip }
+        function onPreviewShortcutChanged() { if (bar.host) bar.cachedPreviewShortcut = bar.host.previewShortcut }
+        function onPinShortcutChanged() { if (bar.host) bar.cachedPinShortcut = bar.host.pinShortcut }
     }
     Connections {
         target: bar.host ? bar.host.metrics : null
-        function onDenseChanged() { if (bar.host) bar.cachedDense = bar.host.metrics.dense }
+        function onDenseChanged() { if (bar.host && bar.host.metrics) bar.cachedDense = bar.host.metrics.dense }
     }
 
     // For the row: the room the buttons take and the button the mouse rests
