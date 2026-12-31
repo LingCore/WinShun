@@ -69,7 +69,7 @@ constexpr std::size_t kAtLeast = 1;
 constexpr float kCloseToBest = 0.85f; // the others: at least this share of the best score
 
 const char* const kNoteExtensions[] = {"txt", "md", "markdown"};
-const char* const kDocumentExtensions[] = {"doc", "docm", "docx", "dot", "dotm", "dotx", "dps", "dpt", "et", "ett", "pdf",
+const char* const kDocumentExtensions[] = {"doc", "docm", "docx", "dot", "dotm", "dotx", "dps", "dpt", "et", "ett", "ofd", "pdf",
     "pot", "potm", "potx", "pps", "ppsm", "ppsx", "ppt", "pptm", "pptx", "rtf", "wps", "wpt", "xls", "xlsm", "xlsx", "xlt", "xltm", "xltx"};
 
 std::string fileName(const std::string& path)

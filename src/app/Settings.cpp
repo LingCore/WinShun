@@ -370,7 +370,7 @@ struct BuiltInFileType {
 };
 constexpr BuiltInFileType kBuiltInFileTypes[] {
     {"documents", QT_TRANSLATE_NOOP("ws::Settings", "文档"),
-        "doc docx docm dot dotx rtf odt wps wpd txt md pdf xls xlsx xlsm xlsb csv ods et ppt pptx pptm pps ppsx odp dps "
+        "doc docx docm dot dotx rtf odt wps wpd txt md pdf ofd xls xlsx xlsm xlsb csv ods et ppt pptx pptm pps ppsx odp dps "
         "vsd vsdx one pages numbers key"},
     {"pictures", QT_TRANSLATE_NOOP("ws::Settings", "图片"),
         "jpg jpeg jfif png gif bmp webp heic heif avif tif tiff ico svg psd ai raw cr2 cr3 nef arw dng orf rw2"},

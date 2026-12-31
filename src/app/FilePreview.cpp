@@ -2293,8 +2293,8 @@ void FilePreview::load(const Item& item, LoadMode mode)
                 } else if (const bool has = PreviewHost::handlerFor(path).has_value(); has && fromInternet) {
                     loaded->plain = FromInternet;
                 } else if (!has && isDocumentPath(native) && !path.endsWith(u".epub", Qt::CaseInsensitive)
-                    && !path.endsWith(u".rtf", Qt::CaseInsensitive)) {
-                    loaded->plain = NoHandler; // (an e-book or RTF has no Office handler to wish for: its text is shown)
+                    && !path.endsWith(u".rtf", Qt::CaseInsensitive) && !path.endsWith(u".ofd", Qt::CaseInsensitive)) {
+                    loaded->plain = NoHandler; // (an e-book, RTF or OFD has no Office handler to wish for: its text is shown)
                     loaded->plainNote = PreviewHost::noHandlerMessage(PreviewHost::inspect(path, {}, false));
                 }
             }

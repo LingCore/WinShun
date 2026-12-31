@@ -9676,8 +9676,8 @@
         <translation>留空時沿用檔名搜尋的本地範圍</translation>
     </message>
     <message>
-        <source>Word、Excel、PPT、PDF、WPS、RTF 和 epub（不含图片内文字）</source>
-        <translation>Word、Excel、PPT、PDF、WPS、RTF 和 epub（不含圖片內文字）</translation>
+        <source>Word、Excel、PPT、PDF、OFD、WPS、RTF 和 epub（不含图片内文字）</source>
+        <translation>Word、Excel、PPT、PDF、OFD、WPS、RTF 和 epub（不含圖片內文字）</translation>
     </message>
     <message>
         <source>后台建立索引可大幅提速，约占一两百 MB；关闭会清空索引</source>
@@ -10592,8 +10592,8 @@
         <translation>關閉</translation>
     </message>
     <message>
-        <source>Word;Excel;PowerPoint;PPT;PDF;WPS;RTF;epub;电子书;docx;xlsx</source>
-        <translation>Word;Excel;PowerPoint;PPT;PDF;WPS;RTF;epub;電子書;docx;xlsx</translation>
+        <source>Word;Excel;PowerPoint;PPT;PDF;OFD;WPS;RTF;epub;电子书;发票;公文;docx;xlsx</source>
+        <translation>Word;Excel;PowerPoint;PPT;PDF;OFD;WPS;RTF;epub;電子書;發票;公文;docx;xlsx</translation>
     </message>
     <message>
         <source>扩展名;后缀;文件类型;txt;md;extension</source>
@@ -12319,8 +12319,8 @@
         <translation>文件的大小上限</translation>
     </message>
     <message>
-        <source>Word、Excel、PowerPoint、PDF、WPS、RTF 和 epub 文件</source>
-        <translation>Word、Excel、PowerPoint、PDF、WPS、RTF 和 epub 檔案</translation>
+        <source>Word、Excel、PowerPoint、PDF、OFD、WPS、RTF 和 epub 文件</source>
+        <translation>Word、Excel、PowerPoint、PDF、OFD、WPS、RTF 和 epub 檔案</translation>
     </message>
     <message>
         <source>列表里没有这类文件</source>

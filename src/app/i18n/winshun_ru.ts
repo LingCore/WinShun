@@ -9734,8 +9734,8 @@
         <translation>Если пусто, используется локальная область поиска по именам</translation>
     </message>
     <message>
-        <source>Word、Excel、PPT、PDF、WPS、RTF 和 epub（不含图片内文字）</source>
-        <translation>Word, Excel, PPT, PDF, WPS, RTF и epub (без текста на изображениях)</translation>
+        <source>Word、Excel、PPT、PDF、OFD、WPS、RTF 和 epub（不含图片内文字）</source>
+        <translation>Word, Excel, PPT, PDF, OFD, WPS, RTF и epub (без текста на изображениях)</translation>
     </message>
     <message>
         <source>后台建立索引可大幅提速，约占一两百 MB；关闭会清空索引</source>
@@ -10650,8 +10650,8 @@
         <translation>Отключить</translation>
     </message>
     <message>
-        <source>Word;Excel;PowerPoint;PPT;PDF;WPS;RTF;epub;电子书;docx;xlsx</source>
-        <translation>Word;Excel;PowerPoint;PPT;PDF;WPS;RTF;epub;электронная книга;книга;docx;xlsx</translation>
+        <source>Word;Excel;PowerPoint;PPT;PDF;OFD;WPS;RTF;epub;电子书;发票;公文;docx;xlsx</source>
+        <translation>Word;Excel;PowerPoint;PPT;PDF;OFD;WPS;RTF;epub;электронная книга;книга;docx;xlsx</translation>
     </message>
     <message>
         <source>扩展名;后缀;文件类型;txt;md;extension</source>
@@ -12379,8 +12379,8 @@
         <translation>Лимит размера документов</translation>
     </message>
     <message>
-        <source>Word、Excel、PowerPoint、PDF、WPS、RTF 和 epub 文件</source>
-        <translation>Word, Excel, PowerPoint, PDF, WPS, RTF и EPUB</translation>
+        <source>Word、Excel、PowerPoint、PDF、OFD、WPS、RTF 和 epub 文件</source>
+        <translation>Word, Excel, PowerPoint, PDF, OFD, WPS, RTF и EPUB</translation>
     </message>
     <message>
         <source>列表里没有这类文件</source>

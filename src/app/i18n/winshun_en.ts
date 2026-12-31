@@ -9705,8 +9705,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Leave empty to follow the local filename search scope</translation>
     </message>
     <message>
-        <source>Word、Excel、PPT、PDF、WPS、RTF 和 epub（不含图片内文字）</source>
-        <translation>Word, Excel, PPT, PDF, WPS, RTF, and epub (excluding text in images)</translation>
+        <source>Word、Excel、PPT、PDF、OFD、WPS、RTF 和 epub（不含图片内文字）</source>
+        <translation>Word, Excel, PPT, PDF, OFD, WPS, RTF, and epub (excluding text in images)</translation>
     </message>
     <message>
         <source>后台建立索引可大幅提速，约占一两百 MB；关闭会清空索引</source>
@@ -10621,8 +10621,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Off</translation>
     </message>
     <message>
-        <source>Word;Excel;PowerPoint;PPT;PDF;WPS;RTF;epub;电子书;docx;xlsx</source>
-        <translation>Word;Excel;PowerPoint;PPT;PDF;WPS;RTF;epub;ebook;e-book;docx;xlsx</translation>
+        <source>Word;Excel;PowerPoint;PPT;PDF;OFD;WPS;RTF;epub;电子书;发票;公文;docx;xlsx</source>
+        <translation>Word;Excel;PowerPoint;PPT;PDF;OFD;WPS;RTF;epub;ebook;e-book;invoice;docx;xlsx</translation>
     </message>
     <message>
         <source>扩展名;后缀;文件类型;txt;md;extension</source>
@@ -12349,8 +12349,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Size limit for documents</translation>
     </message>
     <message>
-        <source>Word、Excel、PowerPoint、PDF、WPS、RTF 和 epub 文件</source>
-        <translation>Word, Excel, PowerPoint, PDF, WPS, RTF and EPUB files</translation>
+        <source>Word、Excel、PowerPoint、PDF、OFD、WPS、RTF 和 epub 文件</source>
+        <translation>Word, Excel, PowerPoint, PDF, OFD, WPS, RTF and EPUB files</translation>
     </message>
     <message>
         <source>列表里没有这类文件</source>

@@ -41,6 +41,7 @@ add_library(wsextract STATIC
     Formats.h
     Markup.cpp
     Mhtml.cpp
+    Ofd.cpp
     Ooxml.cpp
     Pdf.cpp PdfFile.h
     PdfPages.cpp PdfPages.h

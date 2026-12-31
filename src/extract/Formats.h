@@ -22,6 +22,8 @@ Status extractPpt(Cfb& cfb, Writer& out); // PowerPoint 97–2003
 Status extractPdf(Source& source, Writer& out);
 // An e-book: the title, the authors and the pages' text in reading order.
 Status extractEpub(Zip& zip, Writer& out, unsigned codePage);
+// OFD (GB/T 33190): Chinese electronic invoices and official documents.
+Status extractOfd(Zip& zip, Writer& out);
 // Rich Text Format (often saved with a ".doc" extension by WordPad/WPS/OA systems).
 Status extractRtf(std::string_view bytes, Writer& out, unsigned codePage);
 bool looksLikeRtf(std::string_view head);

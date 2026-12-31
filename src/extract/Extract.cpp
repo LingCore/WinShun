@@ -57,6 +57,8 @@ Status extract(Source& source, const Options& options, doctext::DocText& out)
             status = Status::Broken;
         else if (zip.find("META-INF/container.xml")) // an EPUB; Office's packages have none
             status = extractEpub(zip, writer, codePage);
+        else if (zip.find("OFD.xml")) // an OFD document (GB/T 33190)
+            status = extractOfd(zip, writer);
         else
             status = extractOoxml(zip, writer, out);
     } else if (Cfb::isCfb(head)) {
@@ -109,7 +111,7 @@ Status extractTable(Source& source, const Options& options, tableproto::Workbook
         Zip zip(source, options.unpackBudget);
         if (!zip.ok())
             return Status::Broken;
-        if (zip.find("META-INF/container.xml"))
+        if (zip.find("META-INF/container.xml") || zip.find("OFD.xml"))
             return Status::Unsupported;
         return extractOoxmlTable(zip, options, out);
     }
