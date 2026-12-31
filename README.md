@@ -91,12 +91,12 @@
 | 小工具 | `= 1+2*3` 计算（只打 `=` 列出算过的账），`12 inch to cm` 换算，`#ff8800` 颜色，还有时间戳、UUID、Base64、哈希 | 随包 |
 | 结束进程 | `kill 进程名` | 随包 |
 | [系统开关](docs/使用说明.md#系统开关) | 深色模式、蓝牙、WLAN、音量等一键切换：`关蓝牙`、`静音`、`音量 30`、`保持唤醒 1小时`；还有 `关机`、`重启`、`锁屏`（关机、重启要先确认，可单独关掉） | 随包，默认关 |
-| [截图与录屏](docs/使用说明.md#截图) | 截图（HDR 屏幕自动按 BT.2390 色调映射输出 SDR 并可选同步保存 `.jxr`）、从“识别文字”菜单直接复制文字（`Shift+C`）、`Ctrl` + 单击二维码旁的按钮打开网页、标注（文字和序号可选字号）、打码、聚光灯、横向和竖向长截图（控制条和预览随选区所在屏幕缩放，点“编辑”后拖动图片边缘裁剪）、拼图（滚轮浏览、拖动缩略图排序）、贴图（按 `E` 后拖边裁剪、可设双击选整行、拖选文字后可复制或加高亮、下划线、波浪线，分组、可视化截图与贴图历史总览与图中文字搜索、删除单条记录、可屏蔽文字或仅找回历史贴图）、识别结果和译文可选段复制，原位截图翻译（本机识字，沿用翻译插件的服务，支持流式返回的在线和本地模型可边译边看，遇到限流自动减速，工具条跟随界面语言，可拖选部分译文后右键复制）、自动保存、另存为时预览文件大小并调节 JPEG 和 WebP 画质、拖动选区内的空心圆调整截图圆角（默认直角）、设置默认圆角、窄屏自适应标注栏、录屏和 GIF、演示白板。首次截图或打开白板时跳过隐藏标题栏的字体查找，2K/4K 大截图截完即拷减少粘贴等待，取不到画面时给出提示并可立即重试 | 随安装包附带，插件库更新 |
+| [截图与录屏](docs/使用说明.md#截图) | 截图（HDR 屏幕自动按 BT.2390 色调映射输出 SDR 并可选同步保存 `.jxr`）、从“识别文字”菜单直接复制文字（`Shift+C`）、`Ctrl` + 单击二维码旁的按钮打开网页、标注（文字和序号可选字号）、打码、聚光灯、横向和竖向长截图（控制条和预览随选区所在屏幕缩放，点“编辑”后拖动图片边缘裁剪）、拼图（滚轮浏览、拖动缩略图排序）、贴图（按 `E` 后拖边裁剪、放大超屏后支持中键拖动或 `Shift`+拖动二维平移、可设双击选整行、拖选文字后可复制或加高亮、下划线、波浪线，分组、可视化截图与贴图历史总览与图中文字搜索、删除单条记录、可屏蔽文字或仅找回历史贴图）、识别结果和译文可选段复制，原位截图翻译（本机识字，沿用翻译插件的服务，支持流式返回的在线和本地模型可边译边看，遇到限流自动减速，工具条跟随界面语言，可拖选部分译文后右键复制）、自动保存、另存为时预览文件大小并调节 JPEG 和 WebP 画质、拖动选区内的空心圆调整截图圆角（默认直角）、设置默认圆角、窄屏自适应标注栏、录屏和 GIF、演示白板。首次截图或打开白板时跳过隐藏标题栏的字体查找，2K/4K 大截图截完即拷减少粘贴等待，取不到画面时给出提示并可立即重试 | 随安装包附带，插件库更新 |
 | [图片文字搜索](docs/使用说明.md#图片文字搜索) | 搜图片和扫描件里的字，或 `ocr 关键词` | 插件库 |
 | [按意思找](docs/使用说明.md#ai-与模型) | `? 去年报销的规定`，不记得原词也能按意思找到文档 | 插件库 |
 | [翻译](docs/使用说明.md#ai-与模型) | `tr 句子` 翻译，`dict 单词` 查离线英汉词典，`dict ねこ` 查离线日英词典，`aidict 单词` 用 AI 解释；支持智谱 GLM 等免费模型、百度翻译 / DeepL / 微软机器翻译和本地离线模型，截图翻译也用它 | 插件库 |
 | [本地模型](docs/使用说明.md#ai-与模型) | 在这台电脑上跑 AI 模型，内容不出本机：翻译、AI 释义、按意思找选它就能离线用，也能在浏览器里和它对话、给别的软件当接口；`llm` 看状态 | 插件库 |
-| [时钟与日历](docs/使用说明.md#时钟与日历) | 自定义 Windows 11 原生任务栏时钟并隐藏时钟悬浮提示，查看农历、节气和调休，记录生日、纪念日和倒数日 | 插件库 |
+| [时钟与日历](docs/使用说明.md#时钟与日历) | 自定义 Windows 11 原生任务栏时钟（支持 `{n}` 手动换行与竖向任务栏自动折行）并隐藏时钟悬浮提示，查看农历、节气和调休，记录生日、纪念日和倒数日 | 插件库 |
 | [一言](docs/使用说明.md#一言) | 空搜索框显示日期、时间或短句。可导入 TXT 句库，按自定间隔顺序或随机轮换 | 插件库 |
 | [网页搜索](docs/使用说明.md#网页搜索) | `baidu 天气`、`zhihu 显卡` | 插件库 |
 | 浏览器书签 | `bm 关键词`，搜 Chrome、Edge 的书签，拼音也行；打开开关后 `bh 关键词` 搜浏览历史 | 插件库 |
@@ -225,6 +225,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.99.37**
+
+- **截图与录屏 1.13.0**（#921、#922、#928）：统一可视化「截图与贴图历史」窗口，支持按类型筛选与 `Ctrl+F` 搜索截图内文字；HDR 截屏/录屏升级 ITU-R BT.2390 色调映射；贴图放大超屏后支持中键拖动或 `Shift`+拖动自由二维平移。
+- **功能发现、应用面板与插件库**：搜索框支持「帮助 <词>」直查功能/设置/插件库，设置搜索兜底匹配未装插件；应用面板新增拼音 A–Z 索引栏、收藏分组与重排；插件库新增「只看官方」筛选开关。
+- **音视频预览与官方插件更新**：音视频预览记住上次音量和静音状态（#923）；**时钟与日历 1.3.0** 支持 `{n}` 手动换行并修复竖向/单行任务栏时钟截断与经典任务栏提示（#929、#927）；**桌面盒子 1.16.0** 支持自定义贴边胶囊展开/收起延迟并修复重命名误收起；修复 `Server/srvsvc` 异常下的快捷方式创建卡顿、卡死对话框跳转及插件原生界面纵向拉伸问题（**一言 1.1.1**）。
+
+详见 [0.99.37 发布说明](docs/release-notes/v0.99.37.md)。
+
 **0.99.36**
 
 - **时钟与日历 1.2.0**（#920）：自定义 Windows 11 原生任务栏时钟、农历/节气/调休月历与可点击跳转的农历/公历提醒。
@@ -247,15 +255,7 @@ winget install LingCore.WinShun
 - **桌面盒子 1.15.5** 可以让双击和回车直接用文件管理器打开子文件夹。空闲后切回桌面，已显示的图标不再重新加载。
 - **截图与录屏 1.10.5** 支持拖动选区内的空心圆调圆角，拖动中按 Esc 撤销。
 
-详见 [0.99.34 发布说明](docs/release-notes/v0.99.34.md)。
-
-**0.99.33**
-
-- **剪贴板同步 1.0.12** 增加文件收件箱。关掉通知后，搜「同步 收件箱」就能稍后接收。剪贴板顶栏显示待收批数，空间够时直接列出四种内容类型。
-- **打开和另存为** 对话框里的 Ctrl+G 可以改键。**截图与录屏 1.10.3** 支持拖动滑条预览圆角，滚轮每格微调 1 像素。
-- **十六进制预览** 在文件属性未变时复用已显示的内容，来回切换更快（#901）。
-
-详见 [0.99.33 发布说明](docs/release-notes/v0.99.33.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.99.34 发布说明](docs/release-notes/v0.99.34.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -544,6 +544,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.99.37**
+
+- **Screenshot and recording 1.13.0** (#921, #922, #928): unified visual Screenshot & Pin History window with type filters and `Ctrl+F` in-image text search; ITU-R BT.2390 perceptual HDR-to-SDR tone mapping; middle-drag and `Shift`+drag 2D panning on zoomed pins.
+- **Feature discovery, Apps grid & Plugin library**: type `help <topic>` to search built-in features, settings and library plugins directly, with uninstalled plugin fallback in Settings search; Apps grid adds an A–Z / # quick-jump rail, favorite groups and drag/`Alt+←`/`→` reordering; Plugin library adds an **Official only** filter.
+- **Media preview & plugin updates**: audio and video previews remember volume and mute across restarts (#923); **Clock and calendar 1.3.0** adds `{n}` manual line breaks and fixes vertical/single-line taskbar clock clipping (#929, #927); **Desktop Boxes 1.16.0** adds configurable edge capsule expand/collapse delays; fixes 40 s shortcut creation stalls under broken `Server/srvsvc`, hung file-dialog jumps and tall native plugin UI stretching (**One line 1.1.1**).
+
+See the [0.99.37 release notes](docs/release-notes/v0.99.37.md).
+
 **0.99.36**
 
 - **Clock and calendar 1.2.0** (#920): native Windows 11 taskbar clock customization, Chinese lunar/solar-term/holiday calendar, and clickable solar/lunar reminders.
@@ -566,15 +574,7 @@ See the [0.99.35 release notes](docs/release-notes/v0.99.35.md).
 - **Desktop Boxes 1.15.5** can open subfolders in your file manager with a double-click or Enter. Visible icons stay loaded while idle.
 - **Screenshot and recording 1.10.5** lets you drag a circle inside the selection to round its corners. Press Esc during the drag to cancel.
 
-See the [0.99.34 release notes](docs/release-notes/v0.99.34.md).
-
-**0.99.33**
-
-- **Clipboard sync 1.0.12** adds a file inbox. Dismiss a notification and type “sync inbox” to receive files later. The clipboard header counts pending batches and shows all four type filters when space allows.
-- **Open and Save As** dialogs now let you reassign Ctrl+G. In **Screenshot and recording 1.10.3**, drag the slider to preview rounded corners or turn the wheel one pixel at a time.
-- **Hex preview** switches back to previously shown bytes or file details faster when file attributes are unchanged (#901).
-
-See the [0.99.33 release notes](docs/release-notes/v0.99.33.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.99.34 release notes](docs/release-notes/v0.99.34.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 

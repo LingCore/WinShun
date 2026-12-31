@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "winshun.yiyan",
   "name": {"zh": "一言", "zh_TW": "一言", "en": "One line", "ru": "Одна строка"},
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": {"zh": "在空搜索框显示日期、时间或短句", "zh_TW": "在空白搜尋框顯示日期、時間或短句", "en": "Show the date, time or a quote in the empty search box", "ru": "Дата, время или цитата в пустой строке поиска"},
   "author": "LingCore",
   "homepage": "https://github.com/LingCore/WinShun",
