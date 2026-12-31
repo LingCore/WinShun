@@ -19,7 +19,7 @@
 - **动作**：后退、前进、刷新、回到顶部、到底部；新建、关闭、重新打开、切换标签页；关闭、最小化、最大化、置顶窗口，显示桌面、任务视图、切到上一个窗口、这个程序里不用手势（排除当前程序）；复制、剪切、粘贴、撤销、重做、全选，网页搜索、用 Win顺 搜、翻译、生成二维码、大写金额；鼠标左键、右键、中键单击，后退键、前进键，滚轮上下一格或五格（在手势起笔的地方做；贴着屏幕边滚时，边上是空的桌面，就滚前面那个窗口）；打开 Win顺 搜索框，截图、贴图、识别文字；静音、音量、亮度、播放暂停、上一首下一首；锁屏、关闭屏幕、睡眠、关机、重启、注销。也可以按任意组合键、打开文件夹或程序、打开网址、运行命令、输入一段文字。
 - **打开下载文件夹这类**：“打开文件夹或程序…”里下载、桌面、文档、此电脑、回收站点一下就设好；别的文件夹、文件、程序可以选或直接写。
 - **运行命令**（要 Win顺 0.85.0）：和在“运行”框（Win+R）里输入一样，比如 `ipconfig /all`、`D:\脚本\备份.bat`，命令行的结果留在窗口里；可以选“不显示窗口”“以管理员身份运行”。
-- **用选中的文字**：网址和命令里写 `{query}`，执行时换成选中的文字，比如 `https://search.bilibili.com/all?keyword={query}`、`ping {query}`。要经过命令提示符而选中的文字里有 `& | < > %` 这类符号时不运行。
+- **用选中的文字与当前程序路径**：网址、路径和命令里写 `{query}` 会在执行时换成选中的文字（比如 `https://search.bilibili.com/all?keyword={query}`、`ping {query}`；要经过命令提示符而选中的文字里有 `& | < > %` 这类符号时不运行）。打开和运行命令里还可以写 `{process_path}`（当前窗口所属程序的完整路径）与 `{process_dir}`（所在目录），比如运行 `explorer /select,"{process_path}"` 定位当前程序，或在“打开文件夹或程序”里直接填 `{process_dir}` 打开它所在的目录。
 - **生成二维码**：选中一段文字画手势，指针旁出现它的二维码，手机一扫就拿到；点一下复制二维码图片。
 - **大写金额**：选中数字金额（如 `123.02`、`¥1,234.50`）后点划词工具条按钮、画手势或按快捷键，自动转成人民币财务大写（如 `壹佰贰拾叁元零贰分`）并直接复制到剪贴板，指针旁同步显示结果便于核对；可在「选中文字时」把“大写金额”加进划词工具条。
 - **截图、贴图、识别文字**（要装“截图与录屏”插件和 Win顺 0.85.0）：画一下就框选截图；或把刚复制的图钉在屏幕上（剪贴板里没有图就贴最近一次截图）；或框一块屏幕，里面的字直接复制。
@@ -120,7 +120,7 @@ A resident C++ plugin from the plugin library (Settings → Plugins → Plugin l
 - **Actions**: page, tab, window (including “No gestures in this program”), text, WinShun, media and system actions (lock, screen off, sleep, shut down, restart, sign out), any keys, open a folder, program or address, run a command, or type some text.
 - **Downloads and the like**: Downloads, Desktop, Documents, This PC and the Recycle Bin are one click in the open panel; any other folder, file or program can be chosen or typed.
 - **Run a command** (needs WinShun 0.85.0): as in the Run box (Win+R), e.g. `ipconfig /all` or a `.bat`; a console's output stays in its window. Optionally with no window, or as administrator.
-- **With the selected text**: `{query}` in an address or command becomes the selected text, e.g. `https://search.bilibili.com/all?keyword={query}` or `ping {query}`. A command that goes through the command prompt does not run when the text has `& | < > %` and the like.
+- **With the selected text or active program path**: `{query}` in an address, path or command becomes the selected text, e.g. `https://search.bilibili.com/all?keyword={query}` or `ping {query}` (a command that goes through the command prompt does not run when the text has `& | < > %` and the like). In Open and Run actions, `{process_path}` and `{process_dir}` expand to the target window's executable path and folder — e.g. run `explorer /select,"{process_path}"` to reveal the app in Explorer, or open `{process_dir}`.
 - **QR code**: select some text and draw; its QR code appears by the pointer for your phone, and a click copies the picture.
 - **Screenshot, pin, read text** (needs the Screenshot plugin and WinShun 0.85.0): draw to take a screenshot; to pin the picture you just copied on the screen (or the last screenshot); or to box a piece of the screen and copy the text in it.
 - **Screen off without sleeping** (#636): on laptops with Modern Standby, turning the display off puts the whole computer to sleep and stops what is playing. There, “screen off” blacks the screens out instead; the computer and playback go on, and moving the mouse or pressing a key brings the screen back. Other computers turn the display off as before.

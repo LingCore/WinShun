@@ -60,6 +60,10 @@
         <translation>其他的寫在下面，或者選一個</translation>
     </message>
     <message>
+        <source>也支持 %1（当前窗口程序所在目录）或 %2（选中文字）</source>
+        <translation>也支援 %1（目前視窗程式所在目錄）或 %2（選中文字）</translation>
+    </message>
+    <message>
         <source>选文件…</source>
         <translation>選檔案…</translation>
     </message>
@@ -108,8 +112,8 @@
         <translation>以系統管理員身分執行</translation>
     </message>
     <message>
-        <source>命令里写 %1 的地方会换成选中的文字，比如 ping %1</source>
-        <translation>命令裡寫 %1 的地方會換成選中的文字，比如 ping %1</translation>
+        <source>命令里可用 %1（选中文字）、%2（当前窗口程序路径）、%3（所在目录），比如 explorer /select,"%2"</source>
+        <translation>命令裡可用 %1（選中文字）、%2（目前視窗程式路徑）、%3（所在目錄），例如 explorer /select,"%2"</translation>
     </message>
     <message>
         <source>这段文字会打到光标所在的地方</source>

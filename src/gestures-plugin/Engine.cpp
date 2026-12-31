@@ -338,14 +338,30 @@ DWORD aboveInFront()
     return above ? pid : 0;
 }
 
+// The program's full image path on disk.
+std::wstring processPathOf(HANDLE process)
+{
+    if (!process)
+        return {};
+    std::wstring path(MAX_PATH * 2, L'\0');
+    for (;;) {
+        DWORD size = static_cast<DWORD>(path.size());
+        if (::QueryFullProcessImageNameW(process, 0, path.data(), &size)) {
+            path.resize(size);
+            return path;
+        }
+        if (::GetLastError() != ERROR_INSUFFICIENT_BUFFER || path.size() >= 32768)
+            return {};
+        path.resize(path.size() * 2);
+    }
+}
+
 // The program's file name in lower case, as the rules name programs.
 std::wstring programOf(HANDLE process)
 {
-    wchar_t path[MAX_PATH * 2] {};
-    DWORD size = MAX_PATH * 2;
-    if (!process || !::QueryFullProcessImageNameW(process, 0, path, &size))
+    std::wstring name = processPathOf(process);
+    if (name.empty())
         return {};
-    std::wstring name(path, size);
     if (const std::size_t slash = name.find_last_of(L"\\/"); slash != std::wstring::npos)
         name.erase(0, slash + 1);
     for (wchar_t& c : name) {
@@ -395,6 +411,46 @@ void noteReplay(UINT sentDown, UINT sentUp, DWORD downError)
         utf8(programOfWindow(top)).c_str(), above ? " (above this plugin)" : "",
         utf8(className(::GetForegroundWindow())).c_str(), ownLevel());
     std::fflush(stderr);
+}
+
+// For UWP ApplicationFrameWindow hosts, resolve the hosted child app's PID.
+DWORD contentPidOfWindow(HWND root)
+{
+    DWORD pid = 0;
+    if (!root || !::GetWindowThreadProcessId(root, &pid) || pid == 0)
+        return 0;
+    if (className(root) != L"ApplicationFrameWindow")
+        return pid;
+    struct Ctx {
+        DWORD hostPid;
+        DWORD contentPid;
+    } ctx {pid, pid};
+    ::EnumChildWindows(
+        root,
+        [](HWND child, LPARAM lp) -> BOOL {
+            auto* c = reinterpret_cast<Ctx*>(lp);
+            DWORD childPid = 0;
+            ::GetWindowThreadProcessId(child, &childPid);
+            if (childPid && childPid != c->hostPid) {
+                c->contentPid = childPid;
+                return FALSE;
+            }
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&ctx));
+    return ctx.contentPid;
+}
+
+std::wstring processPathOfWindow(HWND root)
+{
+    const DWORD pid = contentPidOfWindow(root);
+    if (pid == 0)
+        return {};
+    const HANDLE process = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    std::wstring path = processPathOf(process);
+    if (process)
+        ::CloseHandle(process);
+    return path;
 }
 
 std::wstring programOfWindow(HWND root)
@@ -2555,6 +2611,15 @@ void Engine::perform(const Rule& rule, const Target& target)
             readWords(rule, target);
         return;
     }
+    std::wstring processPath;
+    if (needsProcessPath(a)) {
+        processPath = processPathOfWindow(target.root);
+        if (processPath.empty()) {
+            const bool zh = shared()->look.chinese;
+            note(target.at, NoteIcon::Info, zh ? L"拿不到这个窗口的程序路径" : L"Cannot read this window's program path");
+            return;
+        }
+    }
     switch (a.kind) {
     case Action::Kind::Nothing:
     case Action::Kind::Invalid:
@@ -2564,18 +2629,19 @@ void Engine::perform(const Rule& rule, const Target& target)
         break;
     case Action::Kind::Open: {
         // An address as it is; a path with its %VARIABLES% (those of the
-        // rule, not any the words selected may spell).
+        // rule, not any the words selected or program path may spell).
         if (isWebAddress(a.target)) {
-            m_options.open(addressWithWords(a.target, target.words));
+            m_options.open(addressWithVars(a.target, target.words, processPath));
             break;
         }
         wchar_t expanded[2048] {};
         const DWORD n = ::ExpandEnvironmentStringsW(a.target.c_str(), expanded, 2048);
-        m_options.open(pathWithWords(n > 0 && n <= 2048 ? std::wstring_view(expanded) : std::wstring_view(a.target), target.words));
+        m_options.open(pathWithVars(n > 0 && n <= 2048 ? std::wstring_view(expanded) : std::wstring_view(a.target),
+            target.words, processPath));
         break;
     }
     case Action::Kind::Run:
-        m_options.run(a.target, target.words, a.hidden, a.admin);
+        m_options.run(processPath.empty() ? a.target : commandWithProcess(a.target, processPath), target.words, a.hidden, a.admin);
         break;
     case Action::Kind::Type:
         if (target.root && bringToFront(target.root))

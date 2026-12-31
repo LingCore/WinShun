@@ -476,6 +476,14 @@ PickerPanel {
                 onClicked: picker.choose("open", pathInput.text.trim())
             }
         }
+        Text {
+            width: parent.width
+            topPadding: 6
+            text: qsTr("也支持 %1（当前窗口程序所在目录）或 %2（选中文字）").arg("{process_dir}").arg("{query}")
+            color: Theme.subtext
+            font.pixelSize: Theme.fontCaption
+            wrapMode: Text.Wrap
+        }
     }
 
     Column { // a web address
@@ -600,7 +608,8 @@ PickerPanel {
         Text {
             width: parent.width
             topPadding: 6
-            text: qsTr("命令里写 %1 的地方会换成选中的文字，比如 ping %1").arg("{query}")
+            text: qsTr("命令里可用 %1（选中文字）、%2（当前窗口程序路径）、%3（所在目录），比如 explorer /select,\"%2\"")
+                .arg("{query}").arg("{process_path}").arg("{process_dir}")
             color: Theme.subtext
             font.pixelSize: Theme.fontCaption
             wrapMode: Text.Wrap

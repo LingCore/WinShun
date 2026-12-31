@@ -862,16 +862,42 @@ std::wstring oneLine(std::wstring_view words)
     return out;
 }
 
-std::wstring replaced(std::wstring_view text, std::wstring_view what, std::wstring_view with)
+std::wstring percentEncoded(std::wstring_view text)
+{
+    std::wstring encoded;
+    for (const char c : winshun::utf8(std::wstring(text))) {
+        const auto byte = static_cast<unsigned char>(c);
+        if ((byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9') || byte == '-'
+            || byte == '_' || byte == '.' || byte == '~') {
+            encoded += static_cast<wchar_t>(byte);
+        } else {
+            constexpr wchar_t kHex[] = L"0123456789ABCDEF";
+            encoded += L'%';
+            encoded += kHex[byte >> 4];
+            encoded += kHex[byte & 15];
+        }
+    }
+    return encoded;
+}
+
+std::wstring replaceMarks(std::wstring_view text,
+    std::span<const std::pair<std::wstring_view, std::wstring>> marks)
 {
     std::wstring out;
-    std::size_t from = 0;
-    for (std::size_t at = text.find(what); at != std::wstring_view::npos; at = text.find(what, from)) {
-        out += text.substr(from, at - from);
-        out += with;
-        from = at + what.size();
+    out.reserve(text.size());
+    for (std::size_t i = 0; i < text.size();) {
+        bool matched = false;
+        for (const auto& [mark, value] : marks) {
+            if (!mark.empty() && text.substr(i, mark.size()) == mark) {
+                out += value;
+                i += mark.size();
+                matched = true;
+                break;
+            }
+        }
+        if (!matched)
+            out += text[i++];
     }
-    out += text.substr(from);
     return out;
 }
 
@@ -906,27 +932,76 @@ bool needsWords(const Action& action)
     }
 }
 
+bool needsProcessPath(const Action& action)
+{
+    if (action.kind != Action::Kind::Open && action.kind != Action::Kind::Run)
+        return false;
+    return action.target.find(kProcessPathMark) != std::wstring::npos
+        || action.target.find(kProcessDirMark) != std::wstring::npos;
+}
+
+std::wstring processDirOf(std::wstring_view processPath)
+{
+    const std::size_t slash = processPath.find_last_of(L"\\/");
+    if (slash == std::wstring_view::npos || slash == 0)
+        return {};
+    if (slash == 1 && (processPath[0] == L'\\' || processPath[0] == L'/'))
+        return {};
+    if (slash == 2 && processPath[1] == L':')
+        return std::wstring(processPath.substr(0, 3));
+    std::size_t end = slash;
+    while (end > 0 && (processPath[end - 1] == L'\\' || processPath[end - 1] == L'/'))
+        --end;
+    if (end == 0)
+        return {};
+    if (end == 2 && processPath[1] == L':')
+        return std::wstring(processPath.substr(0, 3));
+    return std::wstring(processPath.substr(0, end));
+}
+
 std::wstring addressWithWords(std::wstring_view address, std::wstring_view words)
 {
-    std::wstring encoded;
-    for (const char c : winshun::utf8(oneLine(words))) {
-        const auto byte = static_cast<unsigned char>(c);
-        if ((byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9') || byte == '-'
-            || byte == '_' || byte == '.' || byte == '~') {
-            encoded += static_cast<wchar_t>(byte);
-        } else {
-            constexpr wchar_t kHex[] = L"0123456789ABCDEF";
-            encoded += L'%';
-            encoded += kHex[byte >> 4];
-            encoded += kHex[byte & 15];
-        }
-    }
-    return replaced(address, kQueryMark, encoded);
+    const std::pair<std::wstring_view, std::wstring> marks[] = {
+        {kQueryMark, percentEncoded(oneLine(words))},
+    };
+    return replaceMarks(address, marks);
+}
+
+std::wstring addressWithVars(std::wstring_view address, std::wstring_view words, std::wstring_view processPath)
+{
+    const std::pair<std::wstring_view, std::wstring> marks[] = {
+        {kQueryMark, percentEncoded(oneLine(words))},
+        {kProcessPathMark, percentEncoded(processPath)},
+        {kProcessDirMark, percentEncoded(processDirOf(processPath))},
+    };
+    return replaceMarks(address, marks);
 }
 
 std::wstring pathWithWords(std::wstring_view path, std::wstring_view words)
 {
-    return replaced(path, kQueryMark, oneLine(words));
+    const std::pair<std::wstring_view, std::wstring> marks[] = {
+        {kQueryMark, oneLine(words)},
+    };
+    return replaceMarks(path, marks);
+}
+
+std::wstring pathWithVars(std::wstring_view path, std::wstring_view words, std::wstring_view processPath)
+{
+    const std::pair<std::wstring_view, std::wstring> marks[] = {
+        {kQueryMark, oneLine(words)},
+        {kProcessPathMark, std::wstring(processPath)},
+        {kProcessDirMark, processDirOf(processPath)},
+    };
+    return replaceMarks(path, marks);
+}
+
+std::wstring commandWithProcess(std::wstring_view line, std::wstring_view processPath)
+{
+    const std::pair<std::wstring_view, std::wstring> marks[] = {
+        {kProcessPathMark, std::wstring(processPath)},
+        {kProcessDirMark, processDirOf(processPath)},
+    };
+    return replaceMarks(line, marks);
 }
 
 const std::vector<Place>& places()

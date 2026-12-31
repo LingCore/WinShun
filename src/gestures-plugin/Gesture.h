@@ -221,10 +221,13 @@ Action builtinAction(Builtin builtin);
 // language, the keys or the target as written. Empty for Nothing.
 std::wstring actionTitle(const Action& action, bool chinese);
 
-// ---- the words selected, in an address or a command ----
+// ---- the words selected and the target window's program, in an address or a command ----
 
-// In an address or a command line: where the words selected go.
+// In an address or a command line: where the words selected go, or the
+// target window's executable path and folder.
 inline constexpr std::wstring_view kQueryMark = L"{query}";
+inline constexpr std::wstring_view kProcessPathMark = L"{process_path}";
+inline constexpr std::wstring_view kProcessDirMark = L"{process_dir}";
 // An http or https address.
 bool isWebAddress(std::wstring_view target);
 // Whether words that are translated are short enough to be a word or a phrase
@@ -234,11 +237,22 @@ bool worthLookingUp(std::wstring_view words);
 // Whether doing it takes the words selected: a built-in that works on them, or
 // an address or command with {query} in it.
 bool needsWords(const Action& action);
+// Whether doing it takes the target window's program path: an Open or Run
+// action with {process_path} or {process_dir} in it.
+bool needsProcessPath(const Action& action);
+// The folder holding `processPath` (no trailing slash unless a drive root like C:\).
+std::wstring processDirOf(std::wstring_view processPath);
 // `address` with every {query} replaced by `words` as an address carries them:
 // on one line, UTF-8, percent-encoded.
 std::wstring addressWithWords(std::wstring_view address, std::wstring_view words);
+// The same, also replacing {process_path} and {process_dir} in one pass.
+std::wstring addressWithVars(std::wstring_view address, std::wstring_view words, std::wstring_view processPath);
 // The same, as they are (on one line): a path with {query} in it.
 std::wstring pathWithWords(std::wstring_view path, std::wstring_view words);
+// The same, also replacing {process_path} and {process_dir} in one pass.
+std::wstring pathWithVars(std::wstring_view path, std::wstring_view words, std::wstring_view processPath);
+// A command line with {process_path} and {process_dir} replaced in one pass ({query} stays for the host).
+std::wstring commandWithProcess(std::wstring_view line, std::wstring_view processPath);
 
 // ---- places in Windows ----
 

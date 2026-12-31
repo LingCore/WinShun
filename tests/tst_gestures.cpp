@@ -648,6 +648,43 @@ private slots:
             std::wstring(L"在 search.bilibili.com 搜索"));
     }
 
+    // {process_path} and {process_dir}: target window's executable path and folder.
+    void processPathInAnAction()
+    {
+        QVERIFY(needsProcessPath(openAction(L"{process_dir}")));
+        QVERIFY(needsProcessPath(openAction(L"https://example.com/?p={process_path}")));
+        QVERIFY(needsProcessPath(runAction(L"explorer /select,\"{process_path}\"")));
+        QVERIFY(needsProcessPath(runAction(L"cmd /k cd /d \"{process_dir}\"")));
+        QVERIFY(!needsProcessPath(openAction(L"C:\\Windows\\notepad.exe")));
+        QVERIFY(!needsProcessPath(runAction(L"ping {query}")));
+        QVERIFY(!needsProcessPath(typeAction(L"{process_path}"))); // typed literally
+        QVERIFY(!needsProcessPath(keysAction(L"Ctrl+C")));
+        QVERIFY(!needsProcessPath(builtinAction(Builtin::Copy)));
+
+        QCOMPARE(processDirOf(L"C:\\Program Files\\My App\\app.exe"), std::wstring(L"C:\\Program Files\\My App"));
+        QCOMPARE(processDirOf(L"C:\\tool.exe"), std::wstring(L"C:\\"));
+        QCOMPARE(processDirOf(L"C:/Program Files/App//app.exe"), std::wstring(L"C:/Program Files/App"));
+        QCOMPARE(processDirOf(L"\\\\server\\share\\bin\\tool.exe"), std::wstring(L"\\\\server\\share\\bin"));
+        QCOMPARE(processDirOf(L"\\\\server\\share\\tool.exe"), std::wstring(L"\\\\server\\share"));
+        QCOMPARE(processDirOf(L"\\\\server"), std::wstring());
+        QCOMPARE(processDirOf(L"notepad.exe"), std::wstring());
+        QCOMPARE(processDirOf(L""), std::wstring());
+
+        const std::wstring exe = L"C:\\Program Files\\My App\\app.exe";
+        QCOMPARE(commandWithProcess(L"explorer /select,\"{process_path}\"", exe),
+            std::wstring(L"explorer /select,\"C:\\Program Files\\My App\\app.exe\""));
+        QCOMPARE(commandWithProcess(L"wt -d \"{process_dir}\" -- {query}", exe),
+            std::wstring(L"wt -d \"C:\\Program Files\\My App\" -- {query}"));
+        // Single-pass: a folder literally named {process_dir} or {query} is not re-expanded.
+        const std::wstring tricky = L"D:\\{process_dir}\\{query}\\tool.exe";
+        QCOMPARE(commandWithProcess(L"explorer /select,\"{process_path}\"", tricky),
+            std::wstring(L"explorer /select,\"D:\\{process_dir}\\{query}\\tool.exe\""));
+        QCOMPARE(pathWithVars(L"{process_dir}\\{query}.log", L"{process_path}", tricky),
+            std::wstring(L"D:\\{process_dir}\\{query}\\{process_path}.log"));
+        QCOMPARE(addressWithVars(L"https://a.b/?q={query}&p={process_path}&d={process_dir}", L"hi", L"D:\\工具\\app.exe"),
+            std::wstring(L"https://a.b/?q=hi&p=D%3A%5C%E5%B7%A5%E5%85%B7%5Capp.exe&d=D%3A%5C%E5%B7%A5%E5%85%B7"));
+    }
+
     // GitHub #731: a word or a phrase is also asked of the dictionary, a sentence is not.
     void wordsWorthLookingUp()
     {

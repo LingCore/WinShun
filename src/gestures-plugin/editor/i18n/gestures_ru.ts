@@ -60,6 +60,10 @@
         <translation>Всё остальное: впишите ниже или выберите</translation>
     </message>
     <message>
+        <source>也支持 %1（当前窗口程序所在目录）或 %2（选中文字）</source>
+        <translation>Также доступны %1 (папка программы окна) и %2 (выделенный текст)</translation>
+    </message>
+    <message>
         <source>选文件…</source>
         <translation>Файл…</translation>
     </message>
@@ -108,8 +112,8 @@
         <translation>Запустить от имени администратора</translation>
     </message>
     <message>
-        <source>命令里写 %1 的地方会换成选中的文字，比如 ping %1</source>
-        <translation>%1 в команде заменяется на выделенный текст, например ping %1</translation>
+        <source>命令里可用 %1（选中文字）、%2（当前窗口程序路径）、%3（所在目录），比如 explorer /select,"%2"</source>
+        <translation>Доступны %1 (выделенный текст), %2 (путь к программе окна) и %3 (её папка), например explorer /select,"%2"</translation>
     </message>
     <message>
         <source>这段文字会打到光标所在的地方</source>
