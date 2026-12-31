@@ -271,13 +271,12 @@ def window_box(alpha):
     shadow nor the logo peeking out from behind it."""
     opaque = alpha >= 0.9
     ys, xs = np.nonzero(opaque.mean(axis=1) > 0.5)[0], np.nonzero(opaque.mean(axis=0) > 0.5)[0]
-    box = int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
-    # Two windows side by side (the preview beside the launcher): much of
-    # what is opaque lies outside that box. Then the box round both, which
-    # still leaves out the logo (a sliver of any row or column).
-    if opaque[box[1]:box[3], box[0]:box[2]].sum() < 0.85 * opaque.sum():
+    # Two windows side by side (the preview beside the launcher, or floating pie + column):
+    # much of what is opaque lies outside a single >50% box, or no row/column reaches 50%.
+    # Then the box round both, which still leaves out the logo (a sliver of any row or column).
+    if not xs.size or not ys.size or opaque[int(ys.min()):int(ys.max()) + 1, int(xs.min()):int(xs.max()) + 1].sum() < 0.85 * opaque.sum():
         ys, xs = np.nonzero(opaque.mean(axis=1) > 0.15)[0], np.nonzero(opaque.mean(axis=0) > 0.15)[0]
-        box = int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
+    box = int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
     return box
 
 
