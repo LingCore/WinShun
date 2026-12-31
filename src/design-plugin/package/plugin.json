@@ -3,7 +3,7 @@
   "id": "winshun.design",
   "name": {"zh": "设计文件预览增强", "en": "Design file previews"},
   "version": "1.0.0",
-  "minWinShun": "0.99.38",
+  "minWinShun": "0.99.39",
   "description": {
     "zh": "预览 CorelDRAW (.cdr) 保存的画布图，方便辨认页面外的素材。可放大查看，无需安装 CorelDRAW。",
     "en": "View and zoom the canvas preview saved in CorelDRAW (.cdr) files, including off-page artwork when available. No CorelDRAW installation required."

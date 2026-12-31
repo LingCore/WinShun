@@ -226,6 +226,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.99.39**
+
+- **压缩包内预览**（#925）。在资源管理器进入 ZIP，选中图片、PDF、文本或代码按空格。也可以对压缩包按空格，点清单里的文件查看，返回时保留原位置。
+- **设计文件预览增强 1.0.0**。安装插件后，按空格查看 CorelDRAW 文件自带的画布图。保存时包含的页外素材也能看到。
+- **时钟与日历 1.4.1** 在任务栏暂时不可用时自动重试。打开或另存为窗口的地址栏超时后，Win顺 会停止跳转，保留文件名框里的内容。
+
+详见 [0.99.39 发布说明](docs/release-notes/v0.99.39.md)。
+
 **0.99.38**
 
 - **搜索框智能内容推荐与剪贴板右键直翻**：直接输入或粘贴英文单词、外语句子、Base64 字符串或 `otpauth://` 链接，无本地匹配时自动推荐翻译、查词、解码或添加两步验证码入口（不提前扣额度）；剪贴板历史文本条目右键可直接「翻译」（配套 **翻译 2.17.0**、**两步验证码 1.1.0**）。
@@ -248,15 +256,7 @@ winget install LingCore.WinShun
 - **收藏仅图标无字模式**：在「设置 › 结果列表 › 收藏的样式」三选一中新增「仅图标」，收紧网格、隐藏常驻名称，悬停查看全名与路径。
 - **截图与录屏 1.12.0 & 翻译 2.16.0**：截图翻译支持在线与本地模型流式预览和限流协调重试；支持录屏中正常截图、圆角贴图边框与阴影、Ctrl 单击二维码按钮直达网页（#919），并修复跨 DPI 缩放切屏时的窗口裁切问题。
 
-详见 [0.99.36 发布说明](docs/release-notes/v0.99.36.md)。
-
-**0.99.35**
-
-- 截图另存为时能看到文件大小，选 JPEG 或 WebP 还能调画质。把鼠标停在「识别文字」上就能选「识别文字并复制」。
-- 内容搜索可以只收录指定的文档格式。单个 Excel 工作簿的可搜索正文上限从 16 MiB 提高到 64 MiB。
-- 预览音量拖到零后，点喇叭即可恢复。剪贴板逐字输入时，按 Esc 或切换窗口即可停下。
-
-详见 [0.99.35 发布说明](docs/release-notes/v0.99.35.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.99.36 发布说明](docs/release-notes/v0.99.36.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -546,6 +546,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.99.39**
+
+- **Preview files inside archives** (#925). Open a ZIP in File Explorer and press Space on an image, PDF, text file or source file. You can also press Space on the archive and click a file in the list. Going back restores your place.
+- **Design file previews 1.0.0** shows the canvas image saved in a CorelDRAW drawing, including any off-page artwork in that image.
+- **Clock and calendar 1.4.1** retries when the taskbar clock is temporarily unavailable. If the address bar times out in an Open or Save As dialog, WinShun stops the jump and leaves the file name alone.
+
+See the [0.99.39 release notes](docs/release-notes/v0.99.39.md).
+
 **0.99.38**
 
 - **Smart command suggestions & clipboard Translate**: pasting or typing foreign sentences, English words, Base64 text, or `otpauth://` links suggests Translate, Dictionary, Base64 decode, or Two-step codes when no local match exists (without pre-spending API quota); clipboard text entries also offer right-click **Translate** (**Translate 2.17.0**, **Two-step codes 1.1.0**).
@@ -568,15 +576,7 @@ See the [0.99.37 release notes](docs/release-notes/v0.99.37.md).
 - **Icons only favorites mode**: added **Icons only** to Settings › Result list › Favorites style for a tighter caption-free icon grid with full name and path on hover.
 - **Screenshot and recording 1.12.0 & Translate 2.16.0**: live streaming translation preview for online and local models with coordinated rate-limit backoff; capture during active recording, curved borders and soft shadows for rounded pins, Ctrl-click QR buttons to open links directly (#919), and cross-DPI window clipping fixes.
 
-See the [0.99.36 release notes](docs/release-notes/v0.99.36.md).
-
-**0.99.35**
-
-- Save As shows the estimated screenshot size and lets you adjust JPEG or WebP quality. Hover over Recognize text to copy the text directly.
-- Choose individual document formats for content search. Excel workbooks now support up to 64 MiB of searchable text, up from 16 MiB.
-- Click the speaker to restore preview volume from zero. Press Esc or switch windows to stop typing clipboard text.
-
-See the [0.99.35 release notes](docs/release-notes/v0.99.35.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.99.36 release notes](docs/release-notes/v0.99.36.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
