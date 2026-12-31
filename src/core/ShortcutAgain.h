@@ -48,4 +48,20 @@ inline ShortcutAction shortcutAction(bool shown, bool active, bool panel, bool e
     return expandOnAgain && !panel ? ShortcutAction::ExpandPanel : ShortcutAction::Hide;
 }
 
+// What pressing the clipboard shortcut does (website feedback cad5f25b).
+// CloseOrphaned: the window is visible (not prewarming, not awaiting its first
+// frame), yet neither active, routed nor pinned — close it instead of leaving
+// an uncloseable topmost shell behind.
+enum class ClipboardToggleAction { Show, Hide, CloseOrphaned };
+
+constexpr ClipboardToggleAction clipboardToggleAction(
+    bool visible, bool inCharge, bool pinnedUp, bool revealPending, bool seen) noexcept
+{
+    if ((inCharge || pinnedUp) && seen)
+        return ClipboardToggleAction::Hide;
+    if (visible && !inCharge && !pinnedUp && !revealPending)
+        return ClipboardToggleAction::CloseOrphaned;
+    return ClipboardToggleAction::Show;
+}
+
 } // namespace ws

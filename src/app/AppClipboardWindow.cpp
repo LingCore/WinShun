@@ -171,8 +171,12 @@ void App::toggleClipboard(std::optional<std::uint64_t> pressedAt)
     // program's again, so Esc goes there, and the key that opened it is the
     // one left to close it (GitHub #550). Not by a press made before it was
     // there to be seen (seenBy, GitHub #111): it comes, and stays.
-    const bool pinnedUp = m_clipboard->pinned() && m_clipWindow && m_clipWindow->isVisible() && !m_clipPrewarming.load();
-    if ((clipboardInCharge() || pinnedUp) && seenBy(m_clipRevealedAt, pressedAt.value_or(::GetTickCount64()))) {
+    const bool visible = m_clipWindow && m_clipWindow->isVisible() && !m_clipPrewarming.load();
+    const bool inCharge = clipboardInCharge();
+    const bool pinnedUp = m_clipboard->pinned() && visible;
+    switch (clipboardToggleAction(
+        visible, inCharge, pinnedUp, m_clipReveal.pending(), seenBy(m_clipRevealedAt, pressedAt.value_or(::GetTickCount64())))) {
+    case ClipboardToggleAction::Hide:
         // Told apart from the panel going by itself ("clipboard-hidden" says "asked" for both, GitHub #452).
         diagnostics::record(u"clipboard-shortcut-again"_s,
             {{u"shown_ms"_s, static_cast<qint64>(::GetTickCount64() - m_clipOver.at)}, {u"focus_taken"_s, m_clipOver.focusTaken},
@@ -184,9 +188,20 @@ void App::toggleClipboard(std::optional<std::uint64_t> pressedAt)
         if (m_triggers)
             m_triggers->decided("clipboard-back");
         return;
+    case ClipboardToggleAction::CloseOrphaned:
+        // Website feedback cad5f25b: never trap a visible unrouted/unactivated clipboard window on screen.
+        diagnostics::record(u"clipboard-orphaned-toggle"_s,
+            {{u"active"_s, m_clipWindow->isActive()}, {u"routed"_s, static_cast<bool>(m_keyRouter)},
+                {u"clipboard_active"_s, m_clipboard->active()}});
+        hideClipboard(false, "orphaned-toggle");
+        if (m_triggers)
+            m_triggers->decided("clipboard-back");
+        return;
+    case ClipboardToggleAction::Show:
+        break;
     }
     if (m_triggers) // in front and still coming: it comes, as it is
-        m_triggers->decided(clipboardInCharge() ? "raise" : "show", TriggerWindow::Clipboard);
+        m_triggers->decided(inCharge ? "raise" : "show", TriggerWindow::Clipboard);
     showClipboard();
     if (m_clipWindow && !m_clipReveal.pending()) // up already
         openingSeen(TriggerWindow::Clipboard);
@@ -244,7 +259,7 @@ void App::showClipboard()
     }
     const bool prewarming = m_clipPrewarming.exchange(false); // up already, cloaked
     bool keepFocus = false; // where it is, with the program it pastes into
-    if (!m_clipWindow->isVisible() || prewarming) {
+    if (!m_clipWindow->isVisible() || prewarming || !m_clipboard->active()) {
         m_clipWindow->setProperty("controllerEventsEnabled", true);
         m_clipWindow->setProperty("shellWidth", 0);
         m_clipDisplayWanted = false;
@@ -363,13 +378,20 @@ void App::showClipboard()
             m_triggers->showDone();
         return;
     }
+    // Never leave WS_EX_NOACTIVATE behind from a previous routed or shell-flyout opening (feedback cad5f25b).
+    m_clipFrame->setNoActivate(false);
     m_clipWindow->show();
     const bool inFront = toFront(m_clipWindow) != win::Front::Refused;
     m_clipWindow->requestActivate();
     if (m_triggers)
         m_triggers->showDone();
-    if (!m_clipOver.focusTaken)
+    if (!m_clipOver.focusTaken) {
+        // Without key routing or foreground activation, an unpinned topmost panel
+        // cannot receive Esc or auto-hide on focus loss; hide it instead of stranding it.
+        if (!inFront && !m_clipWindow->isActive())
+            hideClipboard(true, "front-refused");
         return;
+    }
     // In front, the game is asked off the screen: left to itself, a game may
     // keep the screen for seconds after losing the focus, the panel up behind
     // it unseen and its user pressing the shortcut again, which closes it
@@ -544,9 +566,10 @@ void App::stopKeyRouting()
             m_typing->setRouted(TypeToSearch::Router::Clipboard, false);
     }
     m_keyRouterTarget = nullptr;
+    if (m_clipFrame)
+        m_clipFrame->setNoActivate(false);
     if (!m_clipboard->keysRouted())
         return;
-    m_clipFrame->setNoActivate(false);
     m_clipboard->setKeysRouted(false);
 }
 

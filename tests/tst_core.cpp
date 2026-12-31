@@ -21755,6 +21755,14 @@ private slots:
             QCOMPARE(shortcutAction(true, true, false, false, seenBy(10'000, 10'000 + kSeenBeforeMs)),
                 ShortcutAction::Hide);
         }
+        // Website feedback cad5f25b: an orphaned visible clipboard window
+        // (neither active, routed nor pinned, and not still revealing) closes on shortcut.
+        QCOMPARE(clipboardToggleAction(false, false, false, false, false), ClipboardToggleAction::Show);
+        QCOMPARE(clipboardToggleAction(true, true, false, false, true), ClipboardToggleAction::Hide);
+        QCOMPARE(clipboardToggleAction(true, false, true, false, true), ClipboardToggleAction::Hide);
+        QCOMPARE(clipboardToggleAction(true, true, false, false, false), ClipboardToggleAction::Show); // too soon
+        QCOMPARE(clipboardToggleAction(true, false, false, true, false), ClipboardToggleAction::Show); // still revealing
+        QCOMPARE(clipboardToggleAction(true, false, false, false, false), ClipboardToggleAction::CloseOrphaned);
         { // A tap of the other Ctrl starts over: the double tap begins at the next tap.
             DoubleTapDetector d;
             d.keyDown(0xA3, 1000, 0, 0);
