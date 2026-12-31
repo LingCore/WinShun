@@ -827,6 +827,9 @@ bool checkSettingsSearch(QQuickWindow* window, QQuickItem* input, QObject* setti
         // 快捷键 › 搜索语法 (GitHub #516): by its name, and by what one of its rows does
         {QCoreApplication::translate("SettingsWindow", "搜索语法"), syntaxPage, syntaxTab},
         {QCoreApplication::translate("SearchSyntax", "按正则表达式匹配名字"), syntaxPage, syntaxTab},
+        // Searching for screen-OCR hotkeys reaches the capture hotkey entry under 快捷键.
+        {chinese ? u"识别屏幕文字"_s : traditional ? u"辨識螢幕文字"_s : english ? u"OCR hotkeys"_s : u"Клавиши снимков и OCR"_s,
+            syntaxPage, 0},
         {QCoreApplication::translate("SettingsWindow", "插件"), pluginsPage, 0},
         {QCoreApplication::translate("SettingsWindow", "插件库"), pluginsPage, 1},
         {QCoreApplication::translate("PluginDevSection", "消息记录"), pluginsPage, 2}, // the 开发者 tab
@@ -1151,6 +1154,8 @@ int runSettings(const QStringList& args)
         ocr::setComponentsRoot(none);
         editor->useOcrPackage(new OcrPackage(editor, none));
         editor->setScreenshotPlugin(true, false, {});
+    } else {
+        editor->setScreenshotPlugin(true, true, {u"Ctrl+Alt+A"_s});
     }
     auto* frame = new WindowFrame(true, editor);
     auto* updater = new Updater(editor); // never setAutomatic() or check(): no network
@@ -2209,6 +2214,16 @@ int runSettings(const QStringList& args)
         editor->setClipboardWinV(winVBefore);
         editor->setTaskbarWinS(winSBefore);
         editor->setFolderMenuHotkey(fmKeyBefore);
+        // PluginSettings::canShowSettings distinguishes healthy standalone-settings cards from crashed/missing/windowless ones.
+        if (PluginSettings* ps = editor->plugins()) {
+            const bool healthy = ps->canShowSettings(u"winshun.web"_s);
+            const bool noWindow = ps->canShowSettings(u"lingcore.kill"_s);
+            const bool crashed = ps->canShowSettings(u"winshun.tools"_s);
+            const bool missing = ps->canShowSettings(u"nonexistent.plugin"_s);
+            if (!healthy || noWindow || crashed || missing)
+                qWarning("preview: canShowSettings unexpected (healthy=%d noWindow=%d crashed=%d missing=%d)",
+                    int(healthy), int(noWindow), int(crashed), int(missing));
+        }
         // 序号提示 stays accessible whenever either number keys or 字母直达 is enabled.
         {
             const QString numKeysBefore = editor->numberKeys();

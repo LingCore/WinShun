@@ -225,6 +225,9 @@ public:
     PluginListModel* list() { return &m_list; }
     int count() const { return m_list.rowCount(); }
     Q_INVOKABLE bool hasPlugin(const QString& id) const;
+    // Whether the plugin can open its standalone settings window right now
+    // (installed, usable, enabled, and not crashed).
+    Q_INVOKABLE bool canShowSettings(const QString& id) const;
     // What the settings search finds the card at `row` by: searchTitles(), the titles of what it
     // holds (its name, commands, settings), counted nearly as a row's own title; searchValues(),
     // what the user filled in (the commands' keywords, the sites), word for word at the bottom;

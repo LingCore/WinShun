@@ -4887,8 +4887,8 @@
         <translation>Copy text off the screen</translation>
     </message>
     <message>
-        <source>打“识别文字”，框一下，图片、视频里的字就复制好了</source>
-        <translation>Type “ocr” and drag over words in a picture or video: they are copied</translation>
+        <source>打“识别文字”，或在截图设置里录快捷键；框一下，图片、视频里的字就复制好了</source>
+        <translation>Type “ocr” or set a shortcut in Screenshot Settings, then drag over words in a picture or video</translation>
     </message>
     <message>
         <source>把图钉在屏幕上对照着看</source>
@@ -11137,12 +11137,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Screenshot plugin is off; enable it on the Plugins page</translation>
     </message>
     <message>
-        <source>当前为 %1，在插件卡片中修改</source>
-        <translation>Currently %1; change it on the plugin card</translation>
+        <source>当前为 %1，可在截图设置里修改截图、识别屏幕文字、翻译和贴图快捷键</source>
+        <translation>Currently %1; change screenshot, screen OCR, translate and pin hotkeys in Screenshot Settings</translation>
     </message>
     <message>
-        <source>未设置，在插件卡片中录制</source>
-        <translation>Not set; record it on the plugin card</translation>
+        <source>未设置，可在截图设置里录制截图、识别屏幕文字、翻译和贴图快捷键</source>
+        <translation>Not set; record screenshot, screen OCR, translate and pin hotkeys in Screenshot Settings</translation>
     </message>
     <message>
         <source>搜索框已打开时再按一次呼出键（组合键或双击修饰键）：可直接关闭，或展开为搜索面板并保留已输入的字；面板里再按一次才关闭</source>
@@ -11597,12 +11597,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>extension;script;PowerShell;Python;built-in features;module;web search;search engine;URL;web;plugin</translation>
     </message>
     <message>
-        <source>截图的快捷键</source>
-        <translation>Screenshot shortcut</translation>
+        <source>截图与识别文字快捷键</source>
+        <translation>Screenshot and OCR hotkeys</translation>
     </message>
     <message>
-        <source>截图;截屏;快捷键;热键;F1;PrtScn;PixPin;Snipaste;screenshot</source>
-        <translation>screenshot;screen capture;hotkey;shortcut;F1;PrtScn;PixPin;Snipaste;screenshot</translation>
+        <source>截图;截屏;识别文字;文字识别;识别屏幕文字;OCR;识别表格;截图翻译;贴图;录屏;白板;快捷键;热键;F1;PrtScn;PixPin;Snipaste;screenshot;ocr;text recognition;translate;pin</source>
+        <translation>screenshot;screen capture;text recognition;read text on screen;OCR;table;translate;pin;record;whiteboard;hotkey;shortcut;F1;PrtScn;PixPin;Snipaste</translation>
     </message>
     <message>
         <source>去设置</source>

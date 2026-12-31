@@ -179,7 +179,7 @@ SettingsPage {
             shown: guide.capture
             iconName: "text-aa"
             title: qsTr("把画面里的字复制出来")
-            description: qsTr("打“识别文字”，框一下，图片、视频里的字就复制好了")
+            description: qsTr("打“识别文字”，或在截图设置里录快捷键；框一下，图片、视频里的字就复制好了")
             keywords: qsTr("识别文字;OCR;提取文字;二维码;翻译;截图翻译;text recognition").split(";")
             destination: guide.tryIt
             onActivated: guide.tryCapture("ocr")

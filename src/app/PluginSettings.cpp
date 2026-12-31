@@ -996,6 +996,12 @@ bool PluginSettings::hasPlugin(const QString& id) const
     return m_list.card(id) != nullptr;
 }
 
+bool PluginSettings::canShowSettings(const QString& id) const
+{
+    const auto* card = m_list.card(id);
+    return card && card->settingsWindow && card->usable && card->enabled && !card->crashed;
+}
+
 QStringList PluginSettings::searchTitles(int row) const
 {
     const auto* card = m_list.card(m_list.data(m_list.index(row, 0), PluginListModel::IdRole).toString());

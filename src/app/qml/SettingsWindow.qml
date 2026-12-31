@@ -1719,9 +1719,18 @@ Window {
             }
         }
     }
-    // The capture's card, unfolded at its hotkeys (快捷键 › 打开 Win顺's 截图的快捷键 row); its library entry when it is not installed.
+    // The capture's card on the Plugins page (to enable/retry), or its library entry when not installed.
     function showCaptureCard() {
         showPluginPage("winshun.capture")
+    }
+    // Open the capture plugin's standalone settings window directly when it is ready;
+    // otherwise fall back to its plugin card or library entry.
+    function showCaptureSettings() {
+        if (window.editor.screenshotInstalled && window.editor.screenshotHistory
+            && window.editor.plugins.canShowSettings("winshun.capture"))
+            window.editor.plugins.showSettings("winshun.capture")
+        else
+            showCaptureCard()
     }
     Connections {
         target: window
@@ -3625,23 +3634,23 @@ Window {
                     }
                 }
 
-                // The capture's own hotkey is recorded on its card (插件 › 截图);
-                // here so that whoever looks among the hotkeys finds it.
+                // Capture and screen-OCR hotkeys live in the capture plugin's own
+                // settings window; listed here so searching or browsing Hotkeys reaches them directly.
                 SettingRow {
                     objectName: "captureHotkeyRow"
-                    title: qsTr("截图的快捷键")
-                    keywords: qsTr("截图;截屏;快捷键;热键;F1;PrtScn;PixPin;Snipaste;screenshot").split(";")
+                    title: qsTr("截图与识别文字快捷键")
+                    keywords: qsTr("截图;截屏;识别文字;文字识别;识别屏幕文字;OCR;识别表格;截图翻译;贴图;录屏;白板;快捷键;热键;F1;PrtScn;PixPin;Snipaste;screenshot;ocr;text recognition;translate;pin").split(";")
                     values: window.editor.screenshotHotkeys
                     description: !window.editor.screenshotInstalled ? qsTr("需先在插件库安装“截图”插件")
                                : !window.editor.screenshotHistory ? qsTr("截图插件未开启，请先在插件页启用")
-                               : window.editor.screenshotHotkeys.length > 0 ? qsTr("当前为 %1，在插件卡片中修改").arg(window.editor.screenshotHotkeys.join(" / "))
-                               : qsTr("未设置，在插件卡片中录制")
+                               : window.editor.screenshotHotkeys.length > 0 ? qsTr("当前为 %1，可在截图设置里修改截图、识别屏幕文字、翻译和贴图快捷键").arg(window.editor.screenshotHotkeys.join(" / "))
+                               : qsTr("未设置，可在截图设置里录制截图、识别屏幕文字、翻译和贴图快捷键")
 
                     FlatButton {
                         dpr: window.dpr
                         objectName: "captureHotkeyButton"
                         text: window.editor.screenshotInstalled ? qsTr("去设置") : qsTr("去插件库")
-                        onClicked: window.showCaptureCard()
+                        onClicked: window.showCaptureSettings()
                     }
                 }
 
@@ -3781,7 +3790,7 @@ Window {
                                     onClicked: {
                                         const target = shortcutRow.modelData.setting
                                         if (target.capture)
-                                            window.showCaptureCard()
+                                            window.showCaptureSettings()
                                         else if (target.part)
                                             window.showPart(target.page, target.part)
                                         else

@@ -4902,8 +4902,8 @@
         <translation>Копирование текста с экрана (OCR)</translation>
     </message>
     <message>
-        <source>打“识别文字”，框一下，图片、视频里的字就复制好了</source>
-        <translation>Введите «ocr» или «текст», выделите область, и текст с картинки или видео будет скопирован</translation>
+        <source>打“识别文字”，或在截图设置里录快捷键；框一下，图片、视频里的字就复制好了</source>
+        <translation>Введите «ocr» или задайте клавишу в настройках снимков, выделите область — текст будет скопирован</translation>
     </message>
     <message>
         <source>把图钉在屏幕上对照着看</source>
@@ -11167,12 +11167,12 @@
         <translation>Плагин «Скриншот» выключен; включите его на странице плагинов</translation>
     </message>
     <message>
-        <source>当前为 %1，在插件卡片中修改</source>
-        <translation>Сейчас %1; изменяется на карточке плагина</translation>
+        <source>当前为 %1，可在截图设置里修改截图、识别屏幕文字、翻译和贴图快捷键</source>
+        <translation>Сейчас %1; клавиши снимков, OCR с экрана, перевода и закрепления меняются в настройках снимков</translation>
     </message>
     <message>
-        <source>未设置，在插件卡片中录制</source>
-        <translation>Не задано; запишите на карточке плагина</translation>
+        <source>未设置，可在截图设置里录制截图、识别屏幕文字、翻译和贴图快捷键</source>
+        <translation>Не задано; запишите клавиши снимков, OCR с экрана, перевода и закрепления в настройках снимков</translation>
     </message>
     <message>
         <source>搜索框已打开时再按一次呼出键（组合键或双击修饰键）：可直接关闭，或展开为搜索面板并保留已输入的字；面板里再按一次才关闭</source>
@@ -11627,12 +11627,12 @@
         <translation>расширение;скрипт;PowerShell;Python;встроенные функции;модуль;поиск в вебе;поисковый движок;URL;веб;плагин;расширение;модуль</translation>
     </message>
     <message>
-        <source>截图的快捷键</source>
-        <translation>скриншот</translation>
+        <source>截图与识别文字快捷键</source>
+        <translation>Клавиши снимков и OCR</translation>
     </message>
     <message>
-        <source>截图;截屏;快捷键;热键;F1;PrtScn;PixPin;Snipaste;screenshot</source>
-        <translation>скриншот;захват экрана;горячая клавиша;ярлык;F1;PrtScn;PixPin;Snipaste;скриншот</translation>
+        <source>截图;截屏;识别文字;文字识别;识别屏幕文字;OCR;识别表格;截图翻译;贴图;录屏;白板;快捷键;热键;F1;PrtScn;PixPin;Snipaste;screenshot;ocr;text recognition;translate;pin</source>
+        <translation>скриншот;захват экрана;распознавание текста;текст с экрана;OCR;таблица;перевод;закрепление;запись;доска;горячая клавиша;ярлык;F1;PrtScn;PixPin;Snipaste;screenshot;ocr</translation>
     </message>
     <message>
         <source>去设置</source>

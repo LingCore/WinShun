@@ -4872,8 +4872,8 @@
         <translation>把畫面裡的字複製出來</translation>
     </message>
     <message>
-        <source>打“识别文字”，框一下，图片、视频里的字就复制好了</source>
-        <translation>打「辨識文字」，框一下，圖片、影片裡的字就複製好了</translation>
+        <source>打“识别文字”，或在截图设置里录快捷键；框一下，图片、视频里的字就复制好了</source>
+        <translation>打「辨識文字」，或在截圖設定裡錄快捷鍵；框一下，圖片、影片裡的字就複製好了</translation>
     </message>
     <message>
         <source>把图钉在屏幕上对照着看</source>
@@ -11107,12 +11107,12 @@
         <translation>截圖外掛未開啟，請先在外掛頁啟用</translation>
     </message>
     <message>
-        <source>当前为 %1，在插件卡片中修改</source>
-        <translation>目前為 %1，在外掛卡片中修改</translation>
+        <source>当前为 %1，可在截图设置里修改截图、识别屏幕文字、翻译和贴图快捷键</source>
+        <translation>目前為 %1，可在截圖設定裡修改截圖、辨識螢幕文字、翻譯和貼圖快捷鍵</translation>
     </message>
     <message>
-        <source>未设置，在插件卡片中录制</source>
-        <translation>未設定，在外掛卡片中錄製</translation>
+        <source>未设置，可在截图设置里录制截图、识别屏幕文字、翻译和贴图快捷键</source>
+        <translation>未設定，可在截圖設定裡錄製截圖、辨識螢幕文字、翻譯和貼圖快捷鍵</translation>
     </message>
     <message>
         <source>搜索框已打开时再按一次呼出键（组合键或双击修饰键）：可直接关闭，或展开为搜索面板并保留已输入的字；面板里再按一次才关闭</source>
@@ -11567,12 +11567,12 @@
         <translation>擴充套件;指令碼;PowerShell;Python;內建功能;模組;網頁搜尋;搜尋引擎;網址;web;plugin;extension;module</translation>
     </message>
     <message>
-        <source>截图的快捷键</source>
-        <translation>截圖的快捷鍵</translation>
+        <source>截图与识别文字快捷键</source>
+        <translation>截圖與辨識文字快捷鍵</translation>
     </message>
     <message>
-        <source>截图;截屏;快捷键;热键;F1;PrtScn;PixPin;Snipaste;screenshot</source>
-        <translation>截圖;螢幕截圖;快捷鍵;熱鍵;F1;PrtScn;PixPin;Snipaste;screenshot</translation>
+        <source>截图;截屏;识别文字;文字识别;识别屏幕文字;OCR;识别表格;截图翻译;贴图;录屏;白板;快捷键;热键;F1;PrtScn;PixPin;Snipaste;screenshot;ocr;text recognition;translate;pin</source>
+        <translation>截圖;螢幕截圖;辨識文字;文字辨識;辨識螢幕文字;OCR;辨識表格;截圖翻譯;貼圖;錄影;白板;快捷鍵;熱鍵;F1;PrtScn;PixPin;Snipaste;screenshot;ocr;text recognition;translate;pin</translation>
     </message>
     <message>
         <source>去设置</source>
