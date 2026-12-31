@@ -19204,6 +19204,26 @@ Run it with normal rights to preview this file</translation>
         <translation>This picture cannot be shown: this PC does not read its format, or it is damaged</translation>
     </message>
     <message>
+        <source>文件已加密，请解压后再查看</source>
+        <translation>This file is encrypted. Extract it with the password to view it.</translation>
+    </message>
+    <message>
+        <source>文件超过 64 MB，请解压后再查看</source>
+        <translation>This file exceeds 64 MB. Extract it to view it.</translation>
+    </message>
+    <message>
+        <source>无法读取此文件，压缩包可能已更改或损坏</source>
+        <translation>Cannot read this file. The archive may have changed or be damaged.</translation>
+    </message>
+    <message>
+        <source>暂不支持在压缩包内预览此类文件</source>
+        <translation>This file type cannot be previewed inside an archive.</translation>
+    </message>
+    <message>
+        <source>无法唯一确定压缩包内的文件，请在压缩包清单中选择</source>
+        <translation>Cannot identify the selected file. Select it in the archive preview instead.</translation>
+    </message>
+    <message>
         <source>这张图片加了密码，解压时输入密码才能看</source>
         <translation>This picture is behind a password: extract it with the password to see it</translation>
     </message>

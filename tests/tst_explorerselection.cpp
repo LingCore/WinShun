@@ -127,6 +127,27 @@ private slots:
         QVERIFY(make(u"alpha.txt"_s, m_alpha) && make(u"beta.txt"_s, m_beta) && make(u"gamma.txt"_s, m_gamma));
     }
 
+    void selectedArchiveEntry()
+    {
+        const QString source = QStringLiteral(WINSHUN_ARCHIVE_FIXTURES "/names-utf8.zip");
+        const QString path = QDir::toNativeSeparators(m_dir.filePath(u"资料 2026.zip"_s));
+        QVERIFY(QFile::copy(source, path));
+        const auto inspect = [&](const QString& relative) {
+            ComPtr<IShellItem> item;
+            const std::wstring full = (path + u'\\' + relative).toStdWString();
+            const HRESULT result = SHCreateItemFromParsingName(full.c_str(), nullptr, IID_PPV_ARGS(&item));
+            if (FAILED(result))
+                QSKIP("The Windows compressed folder namespace is unavailable");
+            const auto selected = ws::explorerselection::describe(item.Get());
+            QCOMPARE(QString::fromStdWString(selected.path), path);
+            QCOMPARE(QString::fromStdWString(selected.archiveMember), relative);
+            QVERIFY(!selected.folder);
+        };
+        inspect(u"notes\\Read Me.TXT"_s);
+        inspect(u"notes\\会议纪要.md"_s);
+        QVERIFY(ws::explorerselection::describe(m_alpha.Get()).archiveMember.empty());
+    }
+
     void cleanupTestCase()
     {
         m_alpha.Reset();

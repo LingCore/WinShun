@@ -49,6 +49,9 @@ inline constexpr std::uint32_t kTableMagic = 0x42545857; // "WXTB": a Request fo
 inline constexpr std::uint32_t kMemberMagic = 0x424D5857; // "WXMB": a Request for one member of an archive
 inline constexpr std::uint32_t kPreviewPngMagic = 0x4E505857; // "WXPN": embedded preview by name
 inline constexpr std::uint64_t kMaxPreviewPngBytes = std::uint64_t {4} << 20;
+// As kPagesMagic, with MemberPath + UTF-8 path after the words. maxText is the
+// listing index, so duplicate names cannot silently open a different entry.
+inline constexpr std::uint32_t kMemberPagesMagic = 0x504D5857; // "WXMP"
 inline constexpr std::uint32_t kPagesMagic = 0x47505857; // "WXPG": a Request that opens a PDF for its pages
 inline constexpr std::uint32_t kDrawMagic = 0x52445857; // "WXDR": a Request for part of a page of it
 inline constexpr std::uint32_t kFindMagic = 0x44465857; // "WXFD": a Request for the first of the words in it

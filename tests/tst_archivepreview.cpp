@@ -186,6 +186,30 @@ private slots:
             m_reader->closeIdle();
     }
 
+    void duplicateNamesRequireExactPosition()
+    {
+        QTemporaryDir dir;
+        mz_zip_archive zip {};
+        QVERIFY(mz_zip_writer_init_heap(&zip, 0, 0));
+        QVERIFY(mz_zip_writer_add_mem(&zip, "notes.txt", "first", 5, MZ_NO_COMPRESSION));
+        QVERIFY(mz_zip_writer_add_mem(&zip, "notes.txt", "second", 6, MZ_NO_COMPRESSION));
+        void* buffer = nullptr;
+        size_t size = 0;
+        QVERIFY(mz_zip_writer_finalize_heap_archive(&zip, &buffer, &size));
+        mz_zip_writer_end(&zip);
+        const std::unique_ptr<void, decltype(&mz_free)> data(buffer, &mz_free);
+        QFile out(dir.filePath(u"duplicate.zip"_s));
+        QVERIFY(out.open(QIODevice::WriteOnly));
+        QCOMPARE(out.write(static_cast<const char*>(data.get()), size), static_cast<qint64>(size));
+        out.close();
+
+        const auto archive = QDir::toNativeSeparators(out.fileName()).toStdWString();
+        const auto read = [&](int i) { return m_reader->readArchiveMember(archive, "notes.txt", i, {}); };
+        QCOMPARE(read(0).bytes, std::string("first"));
+        QCOMPARE(read(1).bytes, std::string("second"));
+        QCOMPARE(read(2).status, extractproto::Status::Broken);
+    }
+
     // ---- the payload ---------------------------------------------------------------
 
     void payloadRoundTrips()

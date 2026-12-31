@@ -569,7 +569,8 @@ void QuickLook::looked(quint64 session, std::optional<explorerselection::Item> i
     if (item) {
         FilePreview::Item shown;
         shown.path = QString::fromStdWString(item->path);
-        shown.name = QFileInfo(shown.path).fileName();
+        shown.archiveMember = QString::fromStdWString(item->archiveMember);
+        shown.name = shown.archiveMember.isEmpty() ? QFileInfo(shown.path).fileName() : shown.archiveMember.section(u'\\', -1);
         if (shown.name.isEmpty()) // a drive, or nothing on disk
             shown.name = QString::fromStdWString(item->name);
         shown.isDir = item->folder;
@@ -579,7 +580,7 @@ void QuickLook::looked(quint64 session, std::optional<explorerselection::Item> i
         if (m_waiting) {
             // Not a kind to open (another program's asking is), or a thing the user
             // did not pick themselves with nothing to show (此电脑 on the desktop).
-            if ((!m_external && spacepreview::skipped(shown.path, shown.isDir, m_skipTypes, m_folders))
+            if ((!m_external && spacepreview::skipped(shown.archiveMember.isEmpty() ? shown.path : shown.name, shown.isDir, m_skipTypes, m_folders))
                 || (m_afterSpace > 0 && shown.path.isEmpty())) {
                 journal(u"skipped"_s, {{u"folder"_s, shown.isDir}, {u"after_space"_s, m_afterSpace}});
                 closeWithReason("skipped");

@@ -310,7 +310,7 @@ Item {
 
         visible: shown
         anchors.fill: parent
-        anchors.topMargin: 8
+        anchors.topMargin: 8 + archiveDocumentBar.height
         anchors.bottomMargin: why.visible ? why.height : 8
         clip: true
         model: shown ? body.preview.lines : null
@@ -1405,6 +1405,51 @@ Item {
         anchors.bottom: markdown.bottom
     }
 
+    // Keep the archive model alive underneath so Back preserves the
+    // expanded branches and scroll position. Reuse the normal text/PDF panes.
+    Item {
+        id: archiveDocumentBar
+        objectName: "previewArchiveDocumentBar"
+        visible: body.preview.archiveDocument.length > 0
+        width: parent.width
+        height: visible ? Math.max(40, documentBack.implicitHeight + 8) : 0
+        FlatButton {
+            id: documentBack
+            objectName: "previewArchiveDocumentBack"
+            anchors.left: parent.left
+            anchors.leftMargin: 6
+            anchors.verticalCenter: parent.verticalCenter
+            dpr: body.dpr
+            height: 32
+            flat: true
+            keyboardActivation: false
+            glyph: "ph:arrow-left"
+            text: qsTr("返回清单")
+            onClicked: body.preview.closeArchiveDocument()
+        }
+        Text {
+            objectName: "previewArchiveDocumentName"
+            anchors.left: documentBack.right
+            anchors.right: parent.right
+            anchors.leftMargin: 10
+            anchors.rightMargin: body.padding
+            anchors.verticalCenter: parent.verticalCenter
+            text: body.preview.archiveDocument
+            textFormat: Text.PlainText
+            elide: Text.ElideMiddle
+            font.pixelSize: Theme.uiBody
+            color: Theme.text
+            font.contextFontMerging: true
+        }
+        Hook {
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: Theme.edge(body.dpr)
+            part: Theme.separator
+            dpr: body.dpr
+        }
+    }
+
     // What is inside an archive (GitHub #739): what it holds in all, and what
     // else there is to say of it (cut short, a password), over the tree of its
     // folders. A click on a folder opens or closes it; the rows of an open
@@ -1491,7 +1536,7 @@ Item {
             anchors.bottomMargin: 6
             visible: !archivePicture.shown // kept as it was underneath: back from a picture, the list is where it was left
             clip: true
-            model: archive.shown ? body.preview.archiveRows : null
+            model: body.preview.archiveRows
             boundsBehavior: Flickable.StopAtBounds
             reuseItems: true
 
@@ -1504,9 +1549,9 @@ Item {
 
             Connections {
                 target: body.preview
-                function onContentChanged() { archiveList.positionViewAtBeginning() }
                 function onScrollRequested(action) {
-                    body.scrollList(archiveList, action, archive.rowHeight * 3)
+                    if (archive.shown)
+                        body.scrollList(archiveList, action, archive.rowHeight * 3)
                 }
             }
 
@@ -1522,13 +1567,25 @@ Item {
                 required property bool locked
                 required property bool more
                 required property int picture
+                required property int document
                 readonly property real indent: body.padding + Math.min(row.depth, 12) * 16
-                readonly property bool clickable: row.folder || row.picture >= 0
+                readonly property bool clickable: row.folder || row.picture >= 0 || row.document >= 0
+                function activateRow() {
+                    if (row.folder)
+                        body.preview.toggleArchiveFolder(row.index)
+                    else if (row.picture >= 0)
+                        body.preview.openArchivePicture(row.picture)
+                    else if (row.document >= 0)
+                        body.preview.openArchiveDocument(row.document)
+                }
+                Accessible.role: clickable ? Accessible.Button : Accessible.StaticText
+                Accessible.name: row.name
+                Accessible.onPressAction: activateRow()
 
                 width: archiveList.width
                 height: archive.rowHeight
 
-                Rectangle { // a folder, or a picture, is a button: it answers the pointer
+                Rectangle { // Folders and previewable files respond to the pointer.
                     anchors.fill: parent
                     anchors.leftMargin: 6
                     anchors.rightMargin: 6
@@ -1542,7 +1599,7 @@ Item {
                 }
                 TapHandler {
                     enabled: row.clickable
-                    onTapped: row.folder ? body.preview.toggleArchiveFolder(row.index) : body.preview.openArchivePicture(row.picture)
+                    onTapped: row.activateRow()
                 }
 
                 Glyph {
@@ -1559,8 +1616,9 @@ Item {
                     x: row.indent + 18
                     anchors.verticalCenter: parent.verticalCenter
                     size: 18
-                    iconName: row.folder ? (row.open ? "folder-open" : "folder") : row.picture >= 0 ? "image" : "file"
-                    color: Theme.subtext
+                    iconName: row.folder ? (row.open ? "folder-open" : "folder") : row.picture >= 0 ? "image"
+                              : row.document >= 0 ? (row.name.toLowerCase().endsWith(".pdf") ? "file-pdf" : "text-t") : "file"
+                    color: row.clickable && !row.folder ? Theme.accent : Theme.subtext
                     visible: !row.more
                 }
                 Text {
@@ -1759,6 +1817,7 @@ Item {
     PdfPreview {
         id: pdf
         anchors.fill: parent
+        anchors.topMargin: archiveDocumentBar.height
         preview: body.preview
         dpr: body.dpr
         resizeMargin: body.resizeMargin

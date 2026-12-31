@@ -157,7 +157,8 @@ public:
         bool retry = false;
     };
     // As extractFile for what cannot be opened or is not on this computer.
-    Opened openPages(std::wstring_view path, const std::vector<std::u16string>& words, const std::function<bool()>& cancelled);
+    Opened openPages(std::wstring_view path, const std::vector<std::u16string>& words, const std::function<bool()>& cancelled,
+        const std::string& member = {}, std::uint32_t index = 0);
 
     void closeIdle(); // ends the extractor processes not reading now
 

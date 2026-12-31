@@ -22,12 +22,15 @@ Microsoft::WRL::ComPtr<IShellItemArray> selectionOf(IFolderView2* view);
 Microsoft::WRL::ComPtr<IShellItem> chosenIn(IFolderView2* view);
 
 struct Item {
-    std::wstring path; // on disk; empty for what is not (a phone's files, the inside of a zip, 此电脑 on the desktop)
+    std::wstring path; // on disk; empty for what is not (a phone's files, 此电脑 on the desktop)
     std::wstring name; // as Explorer shows it
     bool folder = false; // a folder, not a zip file that opens like one
     // Single-column list (Explorer Details / Content, Opus Details / Power): Left / Right do not switch files (#762).
     bool singleColumn = false;
+    std::wstring archiveMember; // relative parsing name, never a path to open on disk
 };
+
+Item describe(IShellItem* chosen);
 
 // The files and folders selected in the window in front (its top level):
 // File Explorer's active tab, the desktop, a Directory Opus lister's file

@@ -146,6 +146,7 @@ class FilePreview : public QObject {
     // A picture in the archive, shown where its list was (官网 66d5f578): which
     // of its archivePictureCount (in the list's order; -1: the list shows), its
     // name, its picture once read (else none), or why it cannot be shown.
+    Q_PROPERTY(QString archiveDocument READ archiveDocument NOTIFY contentChanged FINAL)
     Q_PROPERTY(int archivePicture READ archivePicture NOTIFY archivePictureChanged FINAL)
     Q_PROPERTY(int archivePictureCount READ archivePictureCount NOTIFY contentChanged FINAL)
     Q_PROPERTY(QString archivePictureName READ archivePictureName NOTIFY archivePictureChanged FINAL)
@@ -194,11 +195,13 @@ public:
         QString message;
         // The words searched for, marked in a text file's lines (GitHub #291).
         QStringList words;
+        QString archiveMember; // path inside path, never used as a file-system path
+        int archiveIndex = -1; // known when clicked in the archive list
         bool inPlace() const { return text || !message.isEmpty(); }
         bool same(const Item& other) const
         {
             return path.compare(other.path, Qt::CaseInsensitive) == 0 && text == other.text && message == other.message
-                && words == other.words;
+                && words == other.words && archiveMember == other.archiveMember && archiveIndex == other.archiveIndex;
         }
     };
 
@@ -273,7 +276,7 @@ public:
 
     Kind kind() const { return m_kind; }
     QString name() const { return m_shown.name; }
-    QString path() const { return m_shown.path; }
+    QString path() const { return m_shown.archiveMember.isEmpty() ? m_shown.path : QString(); }
     QString iconUrl() const;
     QString source() const { return m_source; }
     // Why a file's attributes cannot be read (Windows' `error`), as the window
@@ -352,6 +355,9 @@ public:
     QString archiveSummary() const { return m_archiveSummary; }
     QString archiveNote() const { return m_archiveNote; }
     Q_INVOKABLE void toggleArchiveFolder(int row) { m_archive.toggle(row); }
+    QString archiveDocument() const { return m_archiveDocument; }
+    Q_INVOKABLE void openArchiveDocument(int document);
+    Q_INVOKABLE void closeArchiveDocument();
     int archivePicture() const { return m_archivePicture; }
     int archivePictureCount() const { return static_cast<int>(m_archivePictures.size()); }
     QString archivePictureName() const;
@@ -364,7 +370,7 @@ public:
     Q_INVOKABLE void closeArchivePicture();
     Q_INVOKABLE void stepArchivePicture(int delta);
     PdfPageModel* pages() { return &m_pages; }
-    bool paged() const { return m_kind == Pages || m_pagesAsText; }
+    bool paged() const { return (m_kind == Pages || m_pagesAsText) && m_archiveDocument.isEmpty() && m_shown.archiveMember.isEmpty(); }
     bool pdfThumbnails() const { return s_pdfThumbnails; }
     Q_INVOKABLE void togglePdfThumbnails();
     static void setPdfThumbnails(bool on, std::function<void(bool)> keep);
@@ -462,7 +468,7 @@ private:
     class Images;
 
     QString textRange(int firstRow, int firstPos, int lastRow, int lastPos) const;
-    enum class LoadMode { Default, Follow, Table, LeaveTable, Hex, LeaveHex }; // Follow: a handler waits until the row stayed
+    enum class LoadMode { Default, Follow, Table, LeaveTable, Hex, LeaveHex, ArchiveDocument }; // Follow: a handler waits until the row stayed
     void load(const Item& item, LoadMode mode = LoadMode::Default);
     void clearTable();
     void showReading(); // nothing of the file yet: its name, and that it is being read
@@ -482,7 +488,8 @@ private:
     void showExternal(const Item& item);
     void setWaiting(bool slow, bool stalled = false);
     static QString openPages(Loaded& loaded, const std::wstring& path, const QStringList& words, int at, qreal width, qreal dpr,
-        bool widthIsWindow, bool showThumbs, const std::function<bool()>& stale); // on the reading thread
+        bool widthIsWindow, bool showThumbs, const std::function<bool()>& stale,
+        const std::string& member = {}, std::uint32_t index = 0); // on the reading thread
     void closePages();
     Lane* laneForNext();
 
@@ -594,15 +601,19 @@ private:
     QStringList m_folderThumbnails;
     QString m_archiveSummary;
     QString m_archiveNote;
-    // The pictures in the archive shown (ArchiveRows' picture role): the
+    // Pictures and documents in the archive, kept in separate lists: the
     // member's path and index as listed, and its name.
-    struct ArchivePicture {
+    struct ArchiveEntry {
         std::string member;
         std::uint32_t index = 0;
         QString name;
     };
     std::wstring m_archivePath; // the archive they are in, as it was read
-    QList<ArchivePicture> m_archivePictures;
+    QList<ArchiveEntry> m_archivePictures;
+    QList<ArchiveEntry> m_archiveDocuments;
+    QString m_archiveDocument; // nonempty while looking inside a list row
+    QString m_archiveOuterSummary;
+    QString m_archiveOuterShortSummary;
     int m_archivePicture = -1; // shown; -1: the list
     QString m_archivePictureUrl;
     QString m_archivePictureNote;

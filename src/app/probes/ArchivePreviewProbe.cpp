@@ -16,6 +16,7 @@
 #include <QImage>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPdfWriter>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
@@ -301,17 +302,23 @@ bool checkArchivePreview(QQmlEngine* engine, const QDir& output, const QString& 
     };
     const int firstRow = static_cast<ArchiveRows*>(look.archiveRows())->visibleRowOfPicture(0);
     check(firstRow >= 0, u"the first picture's row shows"_s);
-    if (QQuickItem* list = named(window->contentItem(), u"previewArchiveRows"); list && firstRow >= 0) {
-        QQuickItem* item = nullptr;
-        QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(int, firstRow));
-        if (item) {
-            const QPointF at = item->mapToScene({item->width() / 2, item->height() / 2});
-            for (const auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
-                QMouseEvent click(type, at, window->mapToGlobal(at), Qt::LeftButton, type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, {});
-                QCoreApplication::sendEvent(window, &click);
-            }
+    const auto clickItem = [&](QQuickItem* item) {
+        check(item && item->isVisible(), u"click target is visible"_s);
+        if (!item)
+            return;
+        const QPointF at = item->mapToScene({item->width() / 2, item->height() / 2});
+        for (const auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+            QMouseEvent click(type, at, window->mapToGlobal(at), Qt::LeftButton, type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, {});
+            QCoreApplication::sendEvent(window, &click);
         }
-    }
+    };
+    const auto clickRow = [&](int row) {
+        QQuickItem* item = nullptr;
+        if (auto* list = named(window->contentItem(), u"previewArchiveRows"))
+            QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(int, row));
+        clickItem(item);
+    };
+    clickRow(firstRow);
     pictureShown();
     check(look.archivePicture() == 0 && !look.archivePictureUrl().isEmpty(),
         u"a click on its row shows the first picture: %1 %2"_s.arg(look.archivePictureName(), look.archivePictureNote()));
@@ -338,6 +345,95 @@ bool checkArchivePreview(QQmlEngine* engine, const QDir& output, const QString& 
     wait(50);
     check(look.archivePicture() < 0, u"a click on the picture is the list again"_s);
 
+    // #925: an actual two-page PDF and Unicode text, alongside a broken
+    // PDF. Returning keeps the tree, and reading one never opens another.
+    QByteArray pdf;
+    {
+        QBuffer buffer(&pdf);
+        buffer.open(QIODevice::WriteOnly);
+        QPdfWriter writer(&buffer);
+        writer.setResolution(96);
+        QPainter painter(&writer);
+        painter.setFont(QFont(u"Segoe UI"_s, 32));
+        painter.drawText(48, 96, u"Archive preview"_s);
+        writer.newPage();
+        painter.drawText(48, 96, u"Page 2"_s);
+    }
+    const QString docs = zips + u"/Documents.zip"_s;
+    check(writeZipOf(docs, {{u"01 Notes.txt"_s, u"会议纪要 · Notes\n\nRésumé 2026\nПример текста"_s.toUtf8()},
+        {u"02 Report.pdf"_s, pdf}, {u"03 Broken.pdf"_s, QByteArray("invalid")}, {u"04 App.exe"_s, "MZ"}}), u"made documents"_s);
+    showFile(docs);
+    QElapsedTimer readTime;
+    const auto settle = [&] {
+        QElapsedTimer timer;
+        timer.start();
+        while (look.reading() && timer.elapsed() < 8000)
+            wait(2);
+        if (readTime.isValid()) {
+            qInfo("Archive click to ready: kind %d, %lld ms", static_cast<int>(look.kind()), readTime.elapsed());
+            readTime.invalidate();
+        }
+        wait(150);
+    };
+    const auto doc = [&](int row) {
+        const auto* model = look.archiveRows();
+        return model->index(row, 0).data(ArchiveRows::DocumentRole).toInt();
+    };
+    check(rows() == 4 && doc(0) >= 0 && doc(1) >= 0 && doc(3) == -1, u"only safe document rows are clickable"_s);
+    grab(u"archive-documents.png"_s);
+    const auto checkSummary = [&] {
+        auto* summary = named(window->contentItem(), u"previewSummary");
+        check(summary && !summary->property("truncated").toBool(), u"archive header fits"_s);
+    };
+    if (narrow)
+        checkSummary();
+    readTime.start();
+    clickRow(0);
+    settle();
+    check(look.kind() == FilePreview::Text && look.hasText() && look.lineCount() == 4, u"Unicode text, four lines"_s);
+    grab(u"archive-text.png"_s);
+    auto* title = named(window->contentItem(), u"previewArchiveDocumentName");
+    check(title && !title->property("truncated").toBool(), u"the name fits next to Back"_s);
+    clickItem(named(window->contentItem(), u"previewArchiveDocumentBack"));
+    wait(50);
+    check(look.kind() == FilePreview::Archive && rows() == 4, u"back to the same list"_s);
+    if (narrow)
+        checkSummary();
+    readTime.start();
+    clickRow(1);
+    settle();
+    check(look.kind() == FilePreview::Pages && look.pages()->pageCount() == 2 && !look.paged(), u"two PDF pages in memory"_s);
+    grab(u"archive-pdf.png"_s);
+    look.scroll(FilePreview::PageDown);
+    wait(350);
+    grab(u"archive-page-down.png"_s);
+    look.closeArchiveDocument();
+    look.openArchiveDocument(doc(2));
+    settle();
+    check(look.kind() == FilePreview::Message && !look.message().isEmpty(), u"damaged PDF has a reason"_s);
+    grab(u"archive-broken.png"_s);
+    look.closeArchiveDocument();
+    look.openArchiveDocument(doc(1));
+    look.closeArchiveDocument();
+    wait(100);
+    check(look.kind() == FilePreview::Archive, u"cancelled PDF cannot replace the list"_s);
+    look.show({.path = QDir::toNativeSeparators(docs), .name = u"01 Notes.txt"_s, .archiveMember = u"01 Notes.txt"_s});
+    settle();
+    check(look.kind() == FilePreview::Text && look.hasText() && look.path().isEmpty(), u"selected entry never opens the outer ZIP"_s);
+    grab(u"archive-direct.png"_s);
+    look.follow(FilePreview::Item {.path = QDir::toNativeSeparators(docs), .name = u"02 Report.pdf"_s, .archiveMember = u"02 Report.pdf"_s});
+    settle();
+    check(look.kind() == FilePreview::Pages && look.pages()->pageCount() == 2, u"follow another entry in the same ZIP"_s);
+
+    const QString duplicates = zips + u"/Duplicates.zip"_s;
+    check(writeZipOf(duplicates, {{u"same.txt"_s, "one"}, {u"same.txt"_s, "two"}}), u"made duplicate names"_s);
+    look.follow(FilePreview::Item {.path = QDir::toNativeSeparators(duplicates), .name = u"same.txt"_s, .archiveMember = u"same.txt"_s});
+    settle();
+    check(look.kind() == FilePreview::Message && !look.hasText(), u"ambiguous selection does not guess"_s);
+    look.follow(FilePreview::Item {.path = QDir::toNativeSeparators(album), .name = u"01 海边.png"_s, .archiveMember = u"旅行照片\\01 海边.png"_s});
+    settle();
+    check(look.kind() == FilePreview::Picture && !look.imageUrl().isEmpty(), u"nested image selected directly"_s);
+
     // Thousands of files: the tree is cut, and says so.
     showFile(many);
     check(look.kind() == FilePreview::Archive, u"a zip of thousands is an archive too"_s);
@@ -356,28 +452,28 @@ bool checkArchivePreview(QQmlEngine* engine, const QDir& output, const QString& 
     }
     check(closedFolder >= 0, u"a closed folder is in the list"_s);
     if (closedFolder >= 0) {
-        QQuickItem* list = named(window->contentItem(), u"previewArchiveRows");
-        QQuickItem* item = nullptr;
-        QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(int, closedFolder));
-        check(item, u"the closed folder's row is made"_s);
-        if (item) {
-            const QPointF at = item->mapToScene({item->width() / 2, item->height() / 2});
-            for (const auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
-                QMouseEvent click(type, at, window->mapToGlobal(at), Qt::LeftButton,
-                    type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, {});
-                QCoreApplication::sendEvent(window, &click);
-            }
+        clickRow(closedFolder);
+        wait(50);
+        const int expanded = rows();
+        check(expanded > before, u"a click on the folder opens it: %1 -> %2 rows"_s.arg(before).arg(expanded));
+        grab(u"archive-many-opened.png"_s);
+        if (auto* list = named(window->contentItem(), u"previewArchiveRows")) {
+            list->setProperty("contentY", 600);
             wait(50);
-            check(rows() > before, u"a click on the folder opens it: %1 -> %2 rows"_s.arg(before).arg(rows()));
-            grab(u"archive-many-opened.png"_s);
-            for (const auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
-                QMouseEvent click(type, at, window->mapToGlobal(at), Qt::LeftButton,
-                    type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, {});
-                QCoreApplication::sendEvent(window, &click);
-            }
+            const qreal leftAt = list->property("contentY").toReal();
+            look.openArchiveDocument(doc(closedFolder + 20));
+            settle();
+            check(!look.archiveDocument().isEmpty(), u"opened an entry down the list"_s);
+            look.closeArchiveDocument();
             wait(50);
-            check(rows() == before, u"another click closes it: %1 rows"_s.arg(rows()));
+            check(leftAt > 0 && qAbs(leftAt - list->property("contentY").toReal()) < 1 && rows() == expanded,
+                u"Back keeps the scroll position and the folder open"_s);
+            QMetaObject::invokeMethod(list, "positionViewAtBeginning");
+            wait(50);
         }
+        clickRow(closedFolder);
+        wait(50);
+        check(rows() == before, u"another click closes it: %1 rows"_s.arg(rows()));
     }
 
     // The empty one.

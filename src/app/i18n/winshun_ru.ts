@@ -19297,6 +19297,26 @@
         <translation>Не удалось показать изображение: этот ПК не читает его формат, или оно повреждено</translation>
     </message>
     <message>
+        <source>文件已加密，请解压后再查看</source>
+        <translation>Файл зашифрован. Распакуйте его с паролем для просмотра.</translation>
+    </message>
+    <message>
+        <source>文件超过 64 MB，请解压后再查看</source>
+        <translation>Файл больше 64 МБ. Для просмотра распакуйте его.</translation>
+    </message>
+    <message>
+        <source>无法读取此文件，压缩包可能已更改或损坏</source>
+        <translation>Не удалось прочитать файл. Архив мог измениться или повредиться.</translation>
+    </message>
+    <message>
+        <source>暂不支持在压缩包内预览此类文件</source>
+        <translation>Предпросмотр файлов этого типа внутри архива пока недоступен.</translation>
+    </message>
+    <message>
+        <source>无法唯一确定压缩包内的文件，请在压缩包清单中选择</source>
+        <translation>Не удалось однозначно определить файл. Выберите его в списке предпросмотра архива.</translation>
+    </message>
+    <message>
         <source>这张图片加了密码，解压时输入密码才能看</source>
         <translation>Изображение защищено паролем: извлеките его с паролем, чтобы посмотреть</translation>
     </message>

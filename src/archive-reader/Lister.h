@@ -94,7 +94,7 @@ Taken take(const std::wstring& file, const std::string& path, std::size_t index,
 
 // ... of a file already open (as list's handle), into `bytes`: for the reader
 // of documents, which is given handles and writes no files (the preview of a
-// picture inside an archive). `bytes` is empty unless Done.
+// file inside an archive). Both index and path must match. `bytes` is empty unless Done.
 Taken read(void* file, const std::string& path, std::size_t index, std::string& bytes, const TakeLimits& limits,
     std::string* problem = nullptr);
 

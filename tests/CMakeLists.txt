@@ -193,6 +193,7 @@ winshun_test(tst_panelcolumns SOURCES app/PanelColumns.cpp app/platform/IniStore
 
 winshun_test(tst_explorerview SOURCES app/platform/FolderViewHit.cpp INCLUDES app LIBRARIES oleacc oleaut32 ole32 user32)
 winshun_test(tst_explorerselection
+    DEFINITIONS WINSHUN_ARCHIVE_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/archives"
     SOURCES app/platform/ExplorerSelection.cpp app/platform/FileDialog.cpp app/platform/DialogRules.cpp
         app/platform/BlenderFileDialog.cpp app/platform/FileManagers.cpp app/platform/IniStore.cpp
         app/platform/FolderViewHit.cpp app/platform/Integrity.cpp app/platform/Shell.cpp

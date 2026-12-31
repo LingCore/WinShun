@@ -78,6 +78,9 @@ struct OpenPdf {
     }
     HANDLE file;
     ws::extract::HandleSource source;
+    // MemorySource refers to these bytes for as long as PDFium requests pages.
+    std::string member;
+    std::unique_ptr<ws::extract::MemorySource> memory;
     std::unique_ptr<ws::extract::PdfPages> pages;
 };
 
@@ -128,7 +131,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int)
         if (request.magic != ws::extractproto::kRequestMagic && request.magic != ws::extractproto::kRenderMagic
             && request.magic != ws::extractproto::kListMagic && request.magic != ws::extractproto::kTableMagic
             && request.magic != ws::extractproto::kMemberMagic && request.magic != ws::extractproto::kPreviewPngMagic
-            && request.magic != ws::extractproto::kPagesMagic
+            && request.magic != ws::extractproto::kPagesMagic && request.magic != ws::extractproto::kMemberPagesMagic
             && request.magic != ws::extractproto::kDrawMagic && request.magic != ws::extractproto::kFindMagic)
             return 3;
         const auto file = reinterpret_cast<HANDLE>(static_cast<std::uintptr_t>(request.file));
@@ -138,7 +141,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int)
             header.payloadBytes = bytes;
             return writeExact(pipe, &header, sizeof header) && writeExact(pipe, payload, bytes);
         };
-        if (request.magic == ws::extractproto::kPagesMagic) { // a PDF opened for its pages
+        if (request.magic == ws::extractproto::kPagesMagic || request.magic == ws::extractproto::kMemberPagesMagic) {
             pdf.reset();
             ws::extractproto::WordsHeader sent;
             if (!readExact(pipe, &sent, sizeof sent) || sent.bytes > ws::extractproto::kMaxWords || sent.bytes % 2 != 0)
@@ -154,7 +157,24 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int)
             }
             auto opened = std::make_unique<OpenPdf>(file, request.fileSize);
             ws::extractproto::Status status = ws::extractproto::Status::Broken;
-            opened->pages = ws::extract::PdfPages::open(opened->source, std::move(words), status);
+            ws::extract::Source* source = &opened->source;
+            if (request.magic == ws::extractproto::kMemberPagesMagic) {
+                ws::extractproto::MemberPath named;
+                if (!readExact(pipe, &named, sizeof named) || !named.bytes || named.bytes > ws::extractproto::kMaxMemberPath)
+                    return 3;
+                std::string path(named.bytes, '\0');
+                if (!readExact(pipe, path.data(), path.size()))
+                    return 0;
+                status = ws::extract::readMember(file, request.codePage, path, request.maxText, opened->member);
+                if (status != ws::extractproto::Status::Ok) {
+                    if (!answer(status, nullptr, 0))
+                        return 0;
+                    continue;
+                }
+                opened->memory = std::make_unique<ws::extract::MemorySource>(opened->member);
+                source = opened->memory.get();
+            }
+            opened->pages = ws::extract::PdfPages::open(*source, std::move(words), status);
             if (!opened->pages) {
                 if (!answer(status, nullptr, 0))
                     return 0;

@@ -19111,6 +19111,26 @@
         <translation>這張圖片顯示不了：這臺電腦讀不了它的格式，或者它已經損壞</translation>
     </message>
     <message>
+        <source>文件已加密，请解压后再查看</source>
+        <translation>檔案已加密，請解壓縮後再查看</translation>
+    </message>
+    <message>
+        <source>文件超过 64 MB，请解压后再查看</source>
+        <translation>檔案超過 64 MB，請解壓縮後再查看</translation>
+    </message>
+    <message>
+        <source>无法读取此文件，压缩包可能已更改或损坏</source>
+        <translation>無法讀取此檔案，壓縮檔可能已變更或損毀</translation>
+    </message>
+    <message>
+        <source>暂不支持在压缩包内预览此类文件</source>
+        <translation>暫不支援在壓縮檔內預覽這類檔案</translation>
+    </message>
+    <message>
+        <source>无法唯一确定压缩包内的文件，请在压缩包清单中选择</source>
+        <translation>無法唯一確定壓縮檔內的檔案，請在壓縮檔清單中選取</translation>
+    </message>
+    <message>
         <source>这张图片加了密码，解压时输入密码才能看</source>
         <translation>這張圖片加了密碼，解壓時輸入密碼才能看</translation>
     </message>

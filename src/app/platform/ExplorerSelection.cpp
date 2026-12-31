@@ -287,6 +287,44 @@ std::optional<Item> Reader::readDialog(HWND dialog, HWND view)
     };
 }
 
+Item describe(IShellItem* chosen)
+{
+    Item item;
+    item.path = nameOf(chosen, SIGDN_FILESYSPATH);
+    item.name = nameOf(chosen, SIGDN_NORMALDISPLAY);
+    SFGAOF attributes = 0;
+    if (SUCCEEDED(chosen->GetAttributes(SFGAO_FOLDER | SFGAO_STREAM | SFGAO_FILESYSTEM, &attributes)))
+        item.folder = (attributes & SFGAO_FOLDER) && !(attributes & SFGAO_STREAM);
+    if (item.folder || (!item.path.empty() && (attributes & SFGAO_FILESYSTEM)))
+        return item;
+
+    // Windows compressed folders expose virtual children. Walk up to the
+    // physical archive instead of guessing from a displayed (possibly hidden)
+    // extension. A regular folder named *.zip is not an archive.
+    ComPtr<IShellItem> current = chosen;
+    std::wstring relative;
+    for (int depth = 0; depth < 64; ++depth) {
+        const auto part = nameOf(current.Get(), SIGDN_PARENTRELATIVEPARSING);
+        if (part.empty() || part == L"." || part == L".." || part.find_first_of(L"\\/:") != std::wstring::npos)
+            break;
+        relative = relative.empty() ? part : part + L'\\' + relative;
+        ComPtr<IShellItem> parent;
+        if (FAILED(current->GetParent(&parent)) || !parent)
+            break;
+        const auto path = nameOf(parent.Get(), SIGDN_FILESYSPATH);
+        if (!path.empty()) {
+            const DWORD flags = attributesOf(path);
+            if (flags != INVALID_FILE_ATTRIBUTES && !(flags & FILE_ATTRIBUTE_DIRECTORY)) {
+                item.path = path;
+                item.archiveMember = std::move(relative);
+            }
+            break;
+        }
+        current = std::move(parent);
+    }
+    return item;
+}
+
 std::optional<Item> Reader::read(HWND tab)
 {
     if (tab && folderview::isOpusFileDisplay(::GetAncestor(tab, GA_ROOT), tab))
@@ -319,12 +357,7 @@ std::optional<Item> Reader::read(HWND tab)
     const ComPtr<IShellItem> chosen = chosenIn(view.Get());
     if (!chosen)
         return std::nullopt;
-    Item item;
-    item.path = nameOf(chosen.Get(), SIGDN_FILESYSPATH);
-    item.name = nameOf(chosen.Get(), SIGDN_NORMALDISPLAY);
-    SFGAOF attributes = 0;
-    if (SUCCEEDED(chosen->GetAttributes(SFGAO_FOLDER | SFGAO_STREAM, &attributes)))
-        item.folder = (attributes & SFGAO_FOLDER) && !(attributes & SFGAO_STREAM);
+    Item item = describe(chosen.Get());
     if (tab) {
         UINT mode = 0;
         if (SUCCEEDED(view->GetCurrentViewMode(&mode)))
