@@ -1680,13 +1680,19 @@ Window {
             navHistory.updateScroll(flick.contentY)
         })
     }
-    function showPluginLibrary(pluginId, categoryKey) {
+    function openPluginLibrary(pluginId, categoryKey) {
         pageItem(pluginsPage)?.parts.pluginGallerySection?.closeDetail()
         const g = window.editor.plugins.gallery
         g.updatesOnly = false; g.hiddenOnly = false; g.officialOnly = false
         g.category = categoryKey ?? ""
         g.filter = pluginId ?? ""
         showPage(pluginsPage, 1)
+    }
+    function showPluginLibrary(pluginId) {
+        openPluginLibrary(pluginId, "")
+    }
+    function showPluginLibraryCategory(categoryKey) {
+        openPluginLibrary("", categoryKey)
     }
     function showPluginUpdates() {
         pageItem(pluginsPage)?.parts.pluginGallerySection?.closeDetail()
@@ -10293,7 +10299,7 @@ Window {
                     clipboardKeys: window.clipboardOpenKeys
                     onCaptureCardRequested: window.showCaptureCard()
                     onNewCommandRequested: window.showNewCommand()
-                    onPluginLibraryRequested: (categoryKey) => window.showPluginLibrary("", categoryKey)
+                    onPluginLibraryRequested: (categoryKey) => window.showPluginLibraryCategory(categoryKey)
                 } }
             }
 
