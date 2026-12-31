@@ -105,9 +105,9 @@ struct Runtime {
 };
 
 struct Trigger {
-    enum class Kind { Regex, Push, Files, Clipboard };
+    enum class Kind { Regex, Push, Files };
     Kind kind = Kind::Regex;
-    QString regex; // Regex, Clipboard
+    QString regex; // Regex
     int minLength = 1;
     int maxLength = 64;
     int maxItems = 3; // Push: how many rows it may push (3 at most)

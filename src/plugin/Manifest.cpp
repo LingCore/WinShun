@@ -393,14 +393,8 @@ Trigger readTrigger(const QJsonValue& value, const QString& where, Check& check)
         t.title = readText(files.value(u"title"_s), where + u".files.title"_s, check).value_or(Text {});
         if (files.contains(u"if"_s))
             t.setting = stringField(files, u"if"_s, where + u".files"_s, check);
-    } else if (o.contains(u"clipboard"_s)) {
-        t.kind = Trigger::Kind::Clipboard;
-        const QJsonObject clip = o.value(u"clipboard"_s).toObject();
-        t.regex = stringField(clip, u"regex"_s, where + u".clipboard"_s, check);
-        if (!t.regex.isEmpty() && !QRegularExpression(t.regex).isValid())
-            check.fail(where + u".clipboard.regex 不是有效的正则表达式"_s);
     } else
-        check.fail(where + u" 要是 regex、push、files 或 clipboard 之一"_s);
+        check.fail(where + u" 要是 regex、push 或 files 之一"_s);
     return t;
 }
 
