@@ -320,7 +320,11 @@ private slots:
                 child.waitForFinished();
             }
         });
-        QTRY_VERIFY_WITH_TIMEOUT((window = ::FindWindowW(L"#32770", reinterpret_cast<LPCWSTR>(title.utf16()))) != nullptr, 6000);
+        // The title is set before Show. As in selectionInOpenAndSaveDialogs,
+        // hand off the foreground only once the native picker is visible.
+        QTRY_VERIFY_WITH_TIMEOUT((window = ::FindWindowW(L"#32770", reinterpret_cast<LPCWSTR>(title.utf16()))) != nullptr
+                && ::IsWindowVisible(window) && fd::kind(window) == Kind::Save,
+            6000);
         DWORD pid = 0;
         ::GetWindowThreadProcessId(window, &pid);
         QCOMPARE(pid, DWORD(child.processId()));
